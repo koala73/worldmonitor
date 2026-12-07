@@ -38,6 +38,7 @@ import { analystMaxTokens, findLanguageDrift } from '../server/worldmonitor/inte
 import { callLlmReasoningStream } from '../server/_shared/llm';
 import { getAiRoutingDecisionForUser, toLlmRoutingPolicy } from '../server/_shared/ai-routing-policy';
 import { sanitizeForPrompt } from '../server/_shared/llm-sanitize.js';
+import { auditCitationMarkers } from '../shared/analyst-citations';
 
 const MAX_QUERY_LEN = 500;
 const MAX_HISTORY_MESSAGES = 20;
@@ -379,10 +380,11 @@ export default async function handler(req: Request): Promise<Response> {
     // The quota wrapper stays directly on the provider stream: whether answer
     // content was served is judged on the raw bytes, with no stage in between.
     const groundText = buildAnalystPriceGroundText({ context, domainFocus, history, query, productHelp });
+    const meta = buildAnalystMetaEvent(context, domainFocus);
     const stream = withPriceGrounding(
       prependSseEvents(
         [
-          { meta: buildAnalystMetaEvent(context, domainFocus) },
+          { meta },
           ...actions.map((a) => ({ action: a })),
         ],
         llmStream,
@@ -408,17 +410,28 @@ export default async function handler(req: Request): Promise<Response> {
           });
         }
       },
-      // An answer in another language than the question, or with stray
-      // Chinese, Japanese or Korean characters (#12016). The text is already
-      // streamed, so the miss is counted rather than corrected.
+      // Post-stream answer audits: language drift (#12016) and unlinked
+      // citation markers (#12013). The text is already streamed, so both
+      // misses are reported rather than corrected.
       (answer) => {
         const drift = findLanguageDrift(query, answer);
-        if (!drift) return;
-        console.warn(`[chat-analyst] answer language drift: ${drift}`);
-        void captureSilentError(new Error(`chat-analyst answer language drift: ${drift}`), {
-          tags: { route: 'api/chat-analyst', step: 'language-drift', drift },
-          fingerprint: ['api/chat-analyst', 'language-drift', drift],
-        });
+        if (drift) {
+          console.warn(`[chat-analyst] answer language drift: ${drift}`);
+          void captureSilentError(new Error(`chat-analyst answer language drift: ${drift}`), {
+            tags: { route: 'api/chat-analyst', step: 'language-drift', drift },
+            fingerprint: ['api/chat-analyst', 'language-drift', drift],
+          });
+        }
+        const audit = auditCitationMarkers(answer, meta.citations ?? []);
+        const dropped = audit.unsupported + audit.unlisted;
+        if (dropped > 0) {
+          const summary = `${dropped} of ${audit.markers} citation marker(s) not linked (${audit.unsupported} unsupported, ${audit.unlisted} unlisted)`;
+          console.warn(`[chat-analyst] ${summary}`);
+          void captureSilentError(new Error(`chat-analyst answer: ${summary}`), {
+            tags: { route: 'api/chat-analyst', step: 'citation-grounding' },
+            fingerprint: ['api/chat-analyst', 'citation-grounding'],
+          });
+        }
       },
     );
 

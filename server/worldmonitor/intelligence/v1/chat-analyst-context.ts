@@ -45,6 +45,8 @@ import {
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
+import { dropGenericQuestionWords, isSameStory, singularKeyword, toStory, type Story } from './chat-analyst-retrieval';
+import { stripSourceSuffix } from '../../../../shared/headline-words';
 import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
 import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
@@ -62,7 +64,7 @@ import { cacheSuccessfulHistoryRead } from '../../../_shared/intel-history-contr
 import { PRECEDENT_MIN_SCORE } from './get-similar-events';
 import { isPublicInvestigationRecord } from '../../../../shared/investigation-domain';
 import { INVESTIGATIONS_INDEX_KEY } from '../../../_shared/investigations-client';
-import { formatCitationDate, neutralizeCitationMarkers, stripFormatControls, toCitation, type AnalystCitation } from '../../../../shared/analyst-citations';
+import { MAX_ANALYST_CITATIONS, formatCitationDate, neutralizeCitationMarkers, stripFormatControls, toCitation, type AnalystCitation } from '../../../../shared/analyst-citations';
 
 // TODO: multi-language digest search — currently only queries news:digest:v1:full:en.
 // When multi-language digests are available, fan out to news:digest:v1:full:<lang>
@@ -103,6 +105,16 @@ export interface AnalystContext {
    * Empty or absent when no matched article carries a usable URL (#11958).
    */
   articleCitations?: AnalystCitation[];
+  /** The World Brief Top Events numbered in `worldBrief`, after the articles (#12013). */
+  briefCitations?: AnalystCitation[];
+  /**
+   * `worldBrief` was built with its Top Events numbered: every `[n]` in it is
+   * a citation number, its own or a matched article's. True with no
+   * `briefCitations` when each linked Top Event reuses an article's number.
+   */
+  briefNumbered?: boolean;
+  /** The headlines numbered in `liveHeadlines`, after the articles and the brief (#12013). */
+  headlineCitations?: AnalystCitation[];
   /**
    * World Monitor datasets the question asks for (#12011): earthquakes,
    * chokepoints, sanctions and the rest of chat-analyst-datasets.ts. Empty
@@ -170,9 +182,48 @@ export function buildActiveInvestigations(data: unknown, countryIso2?: string | 
  * Saturday's Hamas strike, listed here undated, as its cause.
  */
 export function buildWorldBrief(data: unknown, nowMs?: number, lastCloseMs: number | null = null): string {
-  if (!data || typeof data !== 'object') return '';
+  return composeWorldBrief(data, undefined, nowMs, lastCloseMs).text;
+}
+
+export interface WorldBrief {
+  text: string;
+  /** One entry per Top Event numbered here, continuing the articles' numbers. */
+  citations: AnalystCitation[];
+}
+
+/**
+ * The World Brief with each Top Event that carries a usable link numbered
+ * like a matched article, so the answer can cite it (#12013). On 2026-12-06
+ * answers took facts from these unnumbered headlines and attached the number
+ * of an unrelated matched article, because the matched articles were the only
+ * numbered lines in the prompt.
+ *
+ * Numbers continue after `articles`; an event whose link is one of those
+ * articles takes that article's number. `revokedUrls` is the operator
+ * suppression set: a revoked link is never numbered.
+ */
+export function buildCitableWorldBrief(
+  data: unknown,
+  articles: readonly AnalystCitation[],
+  revokedUrls: ReadonlySet<string>,
+  nowMs?: number,
+  lastCloseMs: number | null = null,
+): WorldBrief {
+  return composeWorldBrief(data, { articles, revokedUrls }, nowMs, lastCloseMs);
+}
+
+function composeWorldBrief(
+  data: unknown,
+  numbering?: { articles: readonly AnalystCitation[]; revokedUrls: ReadonlySet<string> },
+  nowMs?: number,
+  lastCloseMs: number | null = null,
+): WorldBrief {
+  if (!data || typeof data !== 'object') return { text: '', citations: [] };
   const d = data as Record<string, unknown>;
   const lines: string[] = [];
+  const citations: AnalystCitation[] = [];
+  // Story position in the payload (1-based) to the number its line carries.
+  const storyNumbers = new Map<number, number>();
 
   // Production payload (news:insights:v1, see scripts/seed-insights.mjs) uses
   // `worldBrief` for the LLM-generated paragraph and `topStories[].primaryTitle`
@@ -186,24 +237,91 @@ export function buildWorldBrief(data: unknown, nowMs?: number, lastCloseMs: numb
   // lead paragraph (composeSynthesizedBrief caps it at 2-3 sentences / 80
   // words) or a single headline, so it has no newlines to lose — while an
   // injected one would let the feed open its own `Top Events:` block below.
-  const briefText = sanitizeForPromptLine(safeStr(d.worldBrief || d.brief || d.summary || d.content || d.text));
-  if (briefText) lines.push(briefText.slice(0, 600));
+  const rawBrief = safeStr(d.worldBrief || d.brief || d.summary || d.content || d.text);
+  const briefText = sanitizeForPromptLine(numbering ? stripFormatControls(rawBrief) : rawBrief);
 
   const stories = Array.isArray(d.topStories) ? d.topStories : Array.isArray(d.stories) ? d.stories : [];
-  if (stories.length > 0) {
-    lines.push('Top Events:');
-    for (const s of stories.slice(0, 12)) {
-      const story = s as Record<string, unknown>;
-      const title = sanitizeForPromptLine(safeStr(story.primaryTitle || story.headline || story.title || s));
-      // The insights seed carries pubDate as epoch ms or as an ISO string.
-      const published = typeof story.pubDate === 'string' ? Date.parse(story.pubDate) : Number(story.pubDate);
-      const meta = nowMs !== undefined && published > 0
-        ? [formatHeadlineAge(published, nowMs), afterCloseTag(published, lastCloseMs)].filter(Boolean).join(', ')
-        : '';
-      if (title) lines.push(`- ${title}${meta ? ` (${meta})` : ''}`);
+  const eventLines: string[] = [];
+  stories.slice(0, 12).forEach((s, i) => {
+    const story = s as Record<string, unknown>;
+    const rawTitle = safeStr(story.primaryTitle || story.headline || story.title || s);
+    // The insights seed carries pubDate as epoch ms or as an ISO string.
+    const published = typeof story.pubDate === 'string' ? Date.parse(story.pubDate) : Number(story.pubDate);
+    const meta = nowMs !== undefined && published > 0
+      ? [formatHeadlineAge(published, nowMs), afterCloseTag(published, lastCloseMs)].filter(Boolean).join(', ')
+      : '';
+    const suffix = meta ? ` (${meta})` : '';
+    if (!numbering) {
+      const title = sanitizeForPromptLine(rawTitle);
+      if (title) eventLines.push(`- ${title}${suffix}`);
+      return;
     }
+    // As for a matched article: an inline `[n]` in feed text becomes `(n)`,
+    // so only the prefix below reads as a number.
+    const title = neutralizeCitationMarkers(sanitizeForPromptLine(stripFormatControls(rawTitle)));
+    if (!title) return;
+    const n = numberTopEvent(story, numbering.articles, numbering.revokedUrls, citations);
+    if (n !== null) storyNumbers.set(i + 1, n);
+    eventLines.push(n === null ? `- ${title}${suffix}` : `[${n}] ${title}${suffix}`);
+  });
+
+  if (briefText) {
+    lines.push((numbering ? remapBriefMarkers(briefText, storyNumbers) : briefText).slice(0, 600));
   }
-  return lines.join('\n');
+  if (stories.length > 0) lines.push('Top Events:', ...eventLines);
+  return { text: lines.join('\n'), citations };
+}
+
+/**
+ * The seeder's paragraph cites its stories by position ("… in Gaza [2]").
+ * Point each at the number the story has here; one whose story has no number
+ * goes. Anything else shaped like a marker (`\[2\]`, `［2］`) becomes `(2)`,
+ * as in every other section: this one is exempt from the prompt's own pass.
+ */
+function remapBriefMarkers(brief: string, storyNumbers: ReadonlyMap<number, number>): string {
+  const position = (marker: string) => Number(marker.replace(/\D/g, ''));
+  const kept = brief.replace(/[ \t]*\[\d{1,2}\]/g, (marker) => (storyNumbers.has(position(marker)) ? marker : ''));
+  // Split after the removals, so text they join ("［" + "2］") is read as one run.
+  return kept
+    .split(/([ \t]*\[\d{1,2}\])/)
+    .map((part, i) => {
+      if (i % 2 === 0) return neutralizeCitationMarkers(part);
+      const n = storyNumbers.get(position(part));
+      return n === undefined ? `(${position(part)})` : `[${n}]`;
+    })
+    .join('');
+}
+
+/** The number a Top Event's line carries, or null when it has no usable link. */
+function numberTopEvent(
+  story: Record<string, unknown>,
+  articles: readonly AnalystCitation[],
+  revokedUrls: ReadonlySet<string>,
+  citations: AnalystCitation[],
+): number | null {
+  // The seeder stores epoch milliseconds; older payloads and fixtures an ISO string.
+  const publishedAt = typeof story.pubDate === 'number' ? story.pubDate : Date.parse(safeStr(story.pubDate));
+  const citation = nextCitation(
+    { title: story.primaryTitle, link: story.primaryLink, source: story.primarySource, publishedAt },
+    articles.length + citations.length + 1,
+    revokedUrls,
+  );
+  if (!citation) return null;
+  const same = [...articles, ...citations].find((c) => c.url === citation.url);
+  if (same) return same.n;
+  if (citation.n > MAX_ANALYST_CITATIONS) return null;
+  citations.push(citation);
+  return citation.n;
+}
+
+/** Citation `n` for a headline, or null when its link is unusable or revoked. */
+function nextCitation(
+  item: { title: unknown; link: unknown; source: unknown; publishedAt: number },
+  n: number,
+  revokedUrls: ReadonlySet<string>,
+): AnalystCitation | null {
+  if (filterRevokedUrls([{ link: item.link }], revokedUrls).kept.length === 0) return null;
+  return toCitation(n, { ...item, publishedAt: Number.isFinite(item.publishedAt) ? item.publishedAt : undefined });
 }
 
 // Reads the GetRiskScoresResponse that get-risk-scores.ts caches under
@@ -1332,6 +1450,7 @@ const DOMAIN_TOPIC_IDS: Record<string, readonly string[]> = {
 
 interface SeededGdeltArticle {
   title?: unknown;
+  url?: unknown;
   source?: unknown;
   date?: unknown;
 }
@@ -1369,15 +1488,58 @@ export function buildHeadlinesFromGdeltIntel(
   /** Set on a market question outside a US session: newer lines are tagged (#12014). */
   lastCloseMs: number | null = null,
 ): string {
-  if (!payload || typeof payload !== 'object') return '';
+  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, undefined, lastCloseMs).text;
+}
+
+export interface LiveHeadlines {
+  text: string;
+  /** One entry per headline numbered here, continuing after `numbered`. */
+  citations: AnalystCitation[];
+}
+
+/**
+ * The live headlines with each one that carries a usable link numbered, so
+ * the answer can cite it (#12013). Numbers continue after `numbered`, the
+ * citations the matched articles and the World Brief already hold; a headline
+ * whose link is one of those keeps its plain line, since its story is citable
+ * where it was numbered. `revokedUrls` is the operator suppression set.
+ */
+export function buildCitableLiveHeadlines(
+  payload: unknown,
+  domainFocus: string,
+  keywords: string[],
+  nowMs: number,
+  numbered: readonly AnalystCitation[],
+  revokedUrls: ReadonlySet<string>,
+  lastCloseMs: number | null = null,
+): LiveHeadlines {
+  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, { numbered, revokedUrls }, lastCloseMs);
+}
+
+function composeLiveHeadlines(
+  payload: unknown,
+  domainFocus: string,
+  keywords: string[],
+  nowMs: number,
+  numbering?: LiveHeadlineNumbering,
+  lastCloseMs: number | null = null,
+): LiveHeadlines {
+  const none: LiveHeadlines = { text: '', citations: [] };
+  if (!payload || typeof payload !== 'object') return none;
   const rawTopics = (payload as { topics?: unknown }).topics;
-  if (!Array.isArray(rawTopics)) return '';
+  if (!Array.isArray(rawTopics)) return none;
 
   const snapshotFetchedAt = Date.parse(safeStr((payload as { fetchedAt?: unknown }).fetchedAt));
   const inScope = new Set<string>(DOMAIN_TOPIC_IDS[domainFocus] ?? ALL_TOPIC_IDS);
 
+  // As for a matched article: when lines are numbered, a `[n]` in feed text
+  // becomes `(n)`, so only the prefix below reads as a number.
+  const promptLine = (value: unknown) => (numbering
+    ? neutralizeCitationMarkers(sanitizeForPromptLine(stripFormatControls(safeStr(value))))
+    : sanitizeForPromptLine(safeStr(value)));
+
   // `dated`: `at` is the article's own seendate, not a fetch-time fallback.
-  const candidates: Array<{ title: string; source: string; topic: string; at: number; dated: boolean; score: number }> = [];
+  const candidates: Array<{ title: string; source: string; topic: string; at: number; dated: boolean; score: number; raw: SeededGdeltArticle }> = [];
   for (const rawTopic of rawTopics as SeededGdeltTopic[]) {
     if (!rawTopic || typeof rawTopic !== 'object') continue;
     const topicId = safeStr(rawTopic.id);
@@ -1391,7 +1553,7 @@ export function buildHeadlinesFromGdeltIntel(
 
     for (const rawArticle of rawTopic.articles as SeededGdeltArticle[]) {
       if (!rawArticle || typeof rawArticle !== 'object') continue;
-      const title = sanitizeForPromptLine(safeStr(rawArticle.title));
+      const title = promptLine(rawArticle.title);
       if (!title) continue;
       const seenAt = gdeltSeenDateToMs(safeStr(rawArticle.date));
       const at = Number.isFinite(seenAt)
@@ -1403,16 +1565,17 @@ export function buildHeadlinesFromGdeltIntel(
         // that ALL feed-derived text reaching the system prompt is sanitized,
         // and the source domain is feed-derived. (`topic` is not — it can only
         // be one of the ids in the allowlist above.)
-        source: sanitizeForPromptLine(safeStr(rawArticle.source)).slice(0, 40),
+        source: promptLine(rawArticle.source).slice(0, 40),
         topic: topicId,
         at,
         dated: Number.isFinite(seenAt),
         score: keywords.length > 0 ? scoreArticle(title, keywords) : 0,
+        raw: rawArticle,
       });
     }
   }
 
-  if (candidates.length === 0) return '';
+  if (candidates.length === 0) return none;
 
   // Syndicated wire stories appear as N identical titles across source domains
   // (live payload at review time: 4-6 copies per topic); dedup on normalized
@@ -1443,18 +1606,51 @@ export function buildHeadlinesFromGdeltIntel(
     .sort((a, b) => (b.score - a.score) || (b.at - a.at))
     .slice(0, MAX_LIVE_HEADLINES);
 
+  const citations: AnalystCitation[] = [];
   const lines = selected.map((c) => {
     // An undated article's age is the fetch's: say so, so it is not read as
     // published after the close.
     const age = c.dated ? formatHeadlineAge(c.at, nowMs) : `fetched ${formatHeadlineAge(c.at, nowMs)}, publication time unknown`;
     const meta = [c.source, c.topic, age, c.dated ? afterCloseTag(c.at, lastCloseMs) : ''].filter(Boolean).join(', ');
-    return `- ${c.title}${meta ? ` (${meta})` : ''}`;
+    const n = numbering ? numberLiveHeadline(c, numbering, citations) : null;
+    return `${n === null ? '-' : `[${n}]`} ${c.title}${meta ? ` (${meta})` : ''}`;
   });
 
-  return lines.length ? `Latest Headlines:\n${lines.join('\n')}` : '';
+  return { text: lines.length ? `Latest Headlines:\n${lines.join('\n')}` : '', citations };
 }
 
-async function buildLiveHeadlines(domainFocus: string, keywords: string[], nowMs: number, lastCloseMs: number | null): Promise<string> {
+interface LiveHeadlineNumbering {
+  /** The citations the matched articles and the World Brief hold: headline numbers continue after them. */
+  numbered: readonly AnalystCitation[];
+  /**
+   * Those of `numbered` this turn's prompt shows. A headline with the link of
+   * one keeps a plain line; one whose link is numbered only in a section the
+   * domain focus leaves out has no other line to cite, and gets a number.
+   * Defaults to `numbered`.
+   */
+  shown?: readonly AnalystCitation[];
+  revokedUrls: ReadonlySet<string>;
+}
+
+/** The number a live headline's line carries, or null: no usable link, one already cited, or a full list. */
+function numberLiveHeadline(
+  headline: { at: number; raw: SeededGdeltArticle },
+  numbering: LiveHeadlineNumbering,
+  citations: AnalystCitation[],
+): number | null {
+  const citation = nextCitation(
+    { title: headline.raw.title, link: headline.raw.url, source: headline.raw.source, publishedAt: headline.at },
+    numbering.numbered.length + citations.length + 1,
+    numbering.revokedUrls,
+  );
+  if (!citation || citation.n > MAX_ANALYST_CITATIONS) return null;
+  if ([...(numbering.shown ?? numbering.numbered), ...citations].some((c) => c.url === citation.url)) return null;
+  citations.push(citation);
+  return citation.n;
+}
+
+/** The materialized headlines payload, or null when the key is absent or unreadable. */
+async function readLiveHeadlinesPayload(): Promise<unknown> {
   // readCachedJson, not getCachedJson: a Redis failure must not be
   // indistinguishable from an absent key here. Silently swallowing the failure
   // is precisely what kept the dead GDELT fetch invisible for weeks.
@@ -1475,12 +1671,21 @@ async function buildLiveHeadlines(domainFocus: string, keywords: string[], nowMs
     void captureSilentError(read.error, {
       tags: { route: 'intelligence/chat-analyst-context', step: 'gdelt-intel-seed-read' },
     });
-    return '';
+    return null;
   }
-  if (read.status === 'miss') return '';
+  return read.status === 'miss' ? null : read.value;
+}
 
+function buildLiveHeadlines(
+  payload: unknown,
+  domainFocus: string,
+  keywords: string[],
+  nowMs: number,
+  lastCloseMs: number | null,
+  numbering?: LiveHeadlineNumbering,
+): LiveHeadlines {
   try {
-    return buildHeadlinesFromGdeltIntel(read.value, domainFocus, keywords, nowMs, lastCloseMs);
+    return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, numbering, lastCloseMs);
   } catch (err) {
     console.warn(
       `[chat-analyst] ${GDELT_INTEL_KEY} payload unusable, dropping live headlines: `,
@@ -1489,7 +1694,7 @@ async function buildLiveHeadlines(domainFocus: string, keywords: string[], nowMs
     void captureSilentError(err, {
       tags: { route: 'intelligence/chat-analyst-context', step: 'gdelt-intel-format' },
     });
-    return '';
+    return { text: '', citations: [] };
   }
 }
 
@@ -1530,10 +1735,16 @@ export function flattenDigest(digest: unknown): DigestItem[] {
   return [];
 }
 
-function scoreArticle(title: string, keywords: string[]): number {
+function scoreArticle(title: string, keywords: string[], matchSingular = false, names: ReadonlySet<string> = new Set()): number {
   const tokens = tokenizeForMatch(title);
-  const matched = findMatchingKeywords(tokens, keywords);
-  const hits = matched.length;
+  // For article retrieval a plural question word also matches its singular in
+  // the headline (#12012). Forecast and market rows keep the exact word: with
+  // it, "electricity prices" would pull in "Oil price impact from … Hormuz".
+  // A name is not a plural: "Hamas" is not "Hama", "Texas" not "Texan".
+  const hits = keywords.filter((keyword) => {
+    const singular = matchSingular && !names.has(keyword) ? singularKeyword(keyword) : null;
+    return findMatchingKeywords(tokens, singular ? [keyword, singular] : [keyword]).length > 0;
+  }).length;
   if (hits === 0) return 0;
   // Boost when any two adjacent keywords co-occur consecutively in the title.
   // Using raw substring on lowercased title for the pair check is intentional:
@@ -1542,33 +1753,6 @@ function scoreArticle(title: string, keywords: string[]): number {
   const hasAdjacentPair = keywords.length > 1 &&
     keywords.slice(0, -1).some((kw, i) => lower.includes(`${kw} ${keywords[i + 1]!}`));
   return (hasAdjacentPair ? 3 : 1) * hits;
-}
-
-// "… grows to 22 - AP News": Google News appends the outlet after a spaced
-// hyphen (or a bar). Strip that tail for keyword scoring only, and only when
-// it reads as a name: up to five words, each capitalized or a joining word
-// ("Times of India"). "Markets rally - Brazil cuts rates" keeps its tail.
-// Places are matched on the full title, so a stripped tail can never hide one.
-// Hand-scanned rather than a regex: a title is untrusted feed text, and an
-// anchored whitespace pattern backtracks quadratically on long runs.
-const SOURCE_SEPARATORS = [' - ', ' | '];
-const SOURCE_JOINING_WORDS = new Set(['of', 'the', 'and', 'de', 'la', 'el', 'du', 'des', '&']);
-
-function stripSourceSuffix(title: string): string {
-  let cut = -1;
-  let sepLength = 0;
-  for (const sep of SOURCE_SEPARATORS) {
-    const at = title.lastIndexOf(sep);
-    if (at > cut) {
-      cut = at;
-      sepLength = sep.length;
-    }
-  }
-  if (cut <= 0) return title;
-  const words = title.slice(cut + sepLength).trim().split(' ').filter(Boolean);
-  if (words.length === 0 || words.length > 5) return title;
-  const nameLike = words.every((word) => SOURCE_JOINING_WORDS.has(word) || /^[\p{Lu}\p{N}]/u.test(word));
-  return nameLike ? title.slice(0, cut) : title;
 }
 
 // Slots kept for topic-only headlines when a question names places, so
@@ -1603,6 +1787,19 @@ export interface QuestionScope {
   scope: GeoScope;
   scoped: boolean;
   keywords: string[];
+  /** Words the question writes as names: capitalized, not at a sentence start. Lowercased. */
+  names: Set<string>;
+}
+
+/** The words a question capitalizes where a sentence does not begin. */
+function capitalizedNames(query: string): Set<string> {
+  const names = new Set<string>();
+  for (const match of query.matchAll(/\p{Lu}[\p{L}\p{M}'’-]*/gu)) {
+    const before = query.slice(0, match.index).trimEnd();
+    if (before === '' || /[.?!:;\n]$/.test(before)) continue;
+    names.add(match[0].toLowerCase());
+  }
+  return names;
 }
 
 export function resolveQuestionScope(query: string, currentTurn?: string): QuestionScope {
@@ -1613,7 +1810,13 @@ export function resolveQuestionScope(query: string, currentTurn?: string): Quest
   const fullScope = resolveGeoScope(query);
   const scope = currentScope && hasGeoScope(currentScope) ? currentScope : fullScope;
   const scoped = hasGeoScope(scope);
-  return { scope, scoped, keywords: extractKeywords(scoped ? fullScope.residualQuery : query) };
+  // Words that only frame the question ("today", "situation") select nothing
+  // (#12012). Filtered here, not in extractKeywords, which also names the
+  // instruments a question asks about.
+  // Before the cap: eight framing words would otherwise use every slot and
+  // cut the topic off a long question.
+  const terms = dropGenericQuestionWords(extractKeywords(scoped ? fullScope.residualQuery : query, Number.POSITIVE_INFINITY));
+  return { scope, scoped, keywords: terms.slice(0, MAX_KEYWORDS), names: capitalizedNames(query) };
 }
 
 export function selectRelevantArticles(
@@ -1622,42 +1825,54 @@ export function selectRelevantArticles(
   currentTurn?: string,
   lastCloseMs: number | null = null,
 ): RelevantArticles {
-  const { scope, scoped, keywords } = resolveQuestionScope(query, currentTurn);
+  const { scope, scoped, keywords, names } = resolveQuestionScope(query, currentTurn);
   if (!scoped && keywords.length === 0) return noRelevantArticles();
 
-  type Scored = { item: DigestItem; inScope: boolean; total: number };
+  type Scored = { item: DigestItem; placeScore: number; total: number };
   const coveredCountries = new Set<string>();
   const coveredRegions = new Set<string>();
-  const scored = items
+  const ranked = items
     .map((item): Scored | null => {
       const title = safeStr(item.title);
       if (!title) return null;
+      // Without the outlet suffix: "- AP News" is no topic word, and "- The
+      // New York Times" does not put a Beirut story in the United States.
       const scoringTitle = stripSourceSuffix(title);
-      const kwScore = keywords.length > 0 ? scoreArticle(scoringTitle, keywords) : 0;
+      const kwScore = keywords.length > 0 ? scoreArticle(scoringTitle, keywords, true, names) : 0;
       let placeScore = 0;
       if (scoped) {
-        const places = matchPlaces(scope, title, safeStr(item.category) || undefined);
+        const places = matchPlaces(scope, scoringTitle, safeStr(item.category) || undefined);
         for (const code of places.countries) coveredCountries.add(code);
         for (const label of places.regions) coveredRegions.add(label);
         placeScore = places.score;
       }
       if (placeScore === 0 && kwScore === 0) return null;
       const importance = Math.log1p(Math.max(safeNum(item.importanceScore), 1));
-      return { item, inScope: placeScore > 0, total: (placeScore + kwScore) * importance };
+      return { item, placeScore, total: (placeScore + kwScore) * importance };
     })
     .filter((x): x is Scored => x !== null)
-    .sort((a, b) => b.total - a.total)
-    // The same wire story arrives through several feeds and buckets; after
-    // ranking, so the copy filed under the asked region is the one kept.
-    .filter(((seen) => (s: Scored) => {
-      const key = safeStr(s.item.title).trim().toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })(new Set<string>()));
+    .sort((a, b) => b.total - a.total);
 
-  const inScope = scored.filter((s) => s.inScope);
-  const topicOnly = scored.filter((s) => !s.inScope);
+  // The same wire story arrives through several feeds and buckets, often
+  // reworded by each outlet (#12012: six wordings of one story took six of
+  // eight slots). One copy stays, in the slot of the best-ranked: the copy
+  // that covers most of the asked places, so a place counted as covered above
+  // keeps a headline that names it. A copy that names two places ("… strikes
+  // Japan and Taiwan") stands for the copy of each.
+  const scored: (Scored & { story: Story })[] = [];
+  for (const candidate of ranked) {
+    const story = toStory(stripSourceSuffix(safeStr(candidate.item.title)));
+    const twins = scored.filter((kept) => isSameStory(story, kept.story));
+    if (twins.length === 0) {
+      scored.push({ ...candidate, story });
+    } else if (twins.every((twin) => candidate.placeScore > twin.placeScore)) {
+      scored[scored.indexOf(twins[0]!)] = { ...candidate, story };
+      for (const twin of twins.slice(1)) scored.splice(scored.indexOf(twin), 1);
+    }
+  }
+
+  const inScope = scored.filter((s) => s.placeScore > 0);
+  const topicOnly = scored.filter((s) => s.placeScore === 0);
   let selected = scored.slice(0, MAX_RELEVANT_ARTICLES);
   if (scoped) {
     const placeTaken = inScope.slice(0, MAX_RELEVANT_ARTICLES - Math.min(TOPIC_ONLY_SLOTS, topicOnly.length));
@@ -2078,6 +2293,8 @@ export async function assembleAnalystContext(
   const needsElectricityMix = iso2 != null && new Set(['economic', 'geo', 'all']).has(resolvedDomain);
   const needsSiteImagery = isOrbitalWatchEnabled() && new Set(['geo', 'military', 'all']).has(resolvedDomain);
 
+  // Shares `searchDigest`'s read of the suppression set (it is memoized).
+  const revokedRead = readRevokedUrlSet().catch(() => null);
   // One instant for the prompt's "as of", the quotes' session labels and the
   // news lines' ages and after-close tags.
   const nowMs = Date.now();
@@ -2123,7 +2340,7 @@ export async function assembleAnalystContext(
     getCachedJson(keys.macroSignals, true),
     getCachedJson(keys.predictions, true),
     needsEnergyExposure ? getCachedJson(keys.energyExposure, true) : Promise.resolve(null),
-    buildLiveHeadlines(resolvedDomain, keywords, nowMs, lastCloseMs),
+    readLiveHeadlinesPayload(),
     userQuery ? searchDigest(userQuery, currentTurn, lastCloseMs) : Promise.resolve(noRelevantArticles()),
     needsGasStorage ? buildGasStorage() : Promise.resolve(undefined),
     needsElectricity ? buildElectricityPrices() : Promise.resolve(undefined),
@@ -2147,9 +2364,6 @@ export async function assembleAnalystContext(
   const get = (r: PromiseSettledResult<unknown>) =>
     r.status === 'fulfilled' ? r.value : null;
 
-  const getStr = (r: PromiseSettledResult<unknown>): string =>
-    r.status === 'fulfilled' && typeof r.value === 'string' ? r.value : '';
-
   const getOptStr = (r: PromiseSettledResult<unknown>): string | undefined => {
     if (r.status !== 'fulfilled') return undefined;
     return typeof r.value === 'string' ? r.value : undefined;
@@ -2170,9 +2384,35 @@ export async function assembleAnalystContext(
     ? relevantArticlesResult.value as RelevantArticles
     : noRelevantArticles();
 
+  // Numbered only when the suppression set was read: a Top Event's or a live
+  // headline's link goes to the panel, so it fails closed like the matched
+  // articles.
+  const revoked = await revokedRead;
+  const worldBrief = revoked?.readable
+    ? buildCitableWorldBrief(get(insightsResult), relevantArticles.citations, revoked.urls, nowMs, lastCloseMs)
+    : { text: buildWorldBrief(get(insightsResult), nowMs, lastCloseMs), citations: [] };
+  // As `analystCitations` decides it: the brief is citable where its section
+  // is shown beside the articles whose numbers it may reuse.
+  const articlesShown = isDomainSectionIncluded('relevantArticles', resolvedDomain);
+  const briefShown = isDomainSectionIncluded('worldBrief', resolvedDomain) && (articlesShown || relevantArticles.citations.length === 0);
+  const liveHeadlines = buildLiveHeadlines(
+    get(headlinesResult),
+    resolvedDomain,
+    keywords,
+    nowMs,
+    lastCloseMs,
+    revoked?.readable
+      ? {
+          numbered: [...relevantArticles.citations, ...worldBrief.citations],
+          shown: [...(articlesShown ? relevantArticles.citations : []), ...(briefShown ? worldBrief.citations : [])],
+          revokedUrls: revoked.urls,
+        }
+      : undefined,
+  );
+
   const ctx: AnalystContext = {
     timestamp: new Date(nowMs).toUTCString(),
-    worldBrief: buildWorldBrief(get(insightsResult), nowMs, lastCloseMs),
+    worldBrief: worldBrief.text,
     riskScores: buildRiskScores(get(riskResult), geoIso2 ? [...askedIso2, geoIso2] : askedIso2),
     marketImplications: buildMarketImplications(get(marketImplResult)),
     forecasts: buildForecasts(get(forecastsResult), question),
@@ -2182,9 +2422,12 @@ export async function assembleAnalystContext(
     coalSpotPrice: needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'MTF=F', 'Newcastle coal', '$', '/t') : '',
     gasSpotTtf:    needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'TTF=F', 'TTF gas', '€')            : '',
     predictionMarkets: buildPredictionMarkets(get(predResult), question),
-    liveHeadlines: getStr(headlinesResult),
+    liveHeadlines: liveHeadlines.text,
     relevantArticles: relevantArticles.text,
     articleCitations: relevantArticles.citations,
+    briefCitations: worldBrief.citations,
+    briefNumbered: Boolean(revoked?.readable),
+    headlineCitations: liveHeadlines.citations,
     activeSources: [],
     degraded: failCount > 4,
     gasStorage: getOptStr(gasStorageResult),

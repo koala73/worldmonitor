@@ -652,7 +652,7 @@ export function withPriceGrounding(
   stream: ReadableStream<Uint8Array>,
   groundText: string,
   onUnsupported?: (figures: UnsupportedFigures, answer: string) => void,
-  /** Called once with the finished answer, before the terminal event is forwarded. */
+  /** Called once with the finished answer (caveat included), before the terminal event is forwarded. */
   onAnswer?: (answer: string) => void,
 ): ReadableStream<Uint8Array> {
   const enc = new TextEncoder();
@@ -675,7 +675,6 @@ export function withPriceGrounding(
       if (event && typeof event.delta === 'string') {
         answer += event.delta;
       } else if (event && event.done === true) {
-        onAnswer?.(answer);
         const figures = findUnsupportedFigures(answer, groundText);
         const unsupported = allFigures(figures);
         // Post-close news given as a cause is reported, never captioned (#12035):
@@ -683,8 +682,12 @@ export function withPriceGrounding(
         // on a correct answer.
         if (unsupported.length > 0 || figures.postCloseCauses.length > 0) onUnsupported?.(figures, answer);
         if (unsupported.length > 0) {
-          controller.enqueue(enc.encode(`data: ${JSON.stringify({ delta: formatPriceCaveat(unsupported) })}\n\n`));
+          const caveat = formatPriceCaveat(unsupported);
+          controller.enqueue(enc.encode(`data: ${JSON.stringify({ delta: caveat })}\n\n`));
+          answer += caveat;
         }
+        // After the caveat: the reporter reads the answer the panel shows.
+        onAnswer?.(answer);
       }
     }
     controller.enqueue(enc.encode(terminated ? `${line}\n` : line));

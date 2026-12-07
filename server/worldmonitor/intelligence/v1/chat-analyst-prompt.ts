@@ -201,8 +201,26 @@ export interface AnalystLlmMessage {
  * panel never receives a list for articles the prompt left out.
  */
 export function analystCitations(ctx: AnalystContext, domainFocus?: string): AnalystCitation[] {
-  if (!ctx.relevantArticles || !isDomainSectionIncluded('relevantArticles', domainFocus)) return [];
-  return ctx.articleCitations ?? [];
+  const articles = sectionShown(ctx, 'relevantArticles', domainFocus) ? ctx.articleCitations ?? [] : [];
+  const brief = briefNumbersCite(ctx, domainFocus) ? ctx.briefCitations ?? [] : [];
+  // A live headline's number is its own, whichever sections come before it.
+  const headlines = sectionShown(ctx, 'liveHeadlines', domainFocus) ? ctx.headlineCitations ?? [] : [];
+  return [...articles, ...brief, ...headlines];
+}
+
+function sectionShown(ctx: AnalystContext, field: 'relevantArticles' | 'worldBrief' | 'liveHeadlines', domainFocus?: string): boolean {
+  return Boolean(ctx[field]) && isDomainSectionIncluded(field, domainFocus);
+}
+
+/**
+ * Whether a number on a World Brief line cites an article in this prompt. A
+ * Top Event may carry the number of the matched article with the same link
+ * (#12013), so the brief's numbers hold only when the article section is
+ * shown too, or no article was numbered.
+ */
+function briefNumbersCite(ctx: AnalystContext, domainFocus?: string): boolean {
+  return sectionShown(ctx, 'worldBrief', domainFocus)
+    && (sectionShown(ctx, 'relevantArticles', domainFocus) || (ctx.articleCitations ?? []).length === 0);
 }
 
 export interface AnalystMetaEvent {
@@ -249,14 +267,26 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
   const include = (field: AnalystContextSourceField) => isDomainSectionIncluded(field, domainFocus);
 
   const contextSections: string[] = [];
+  // The sections whose lines carry citation numbers, by position.
+  const citations = analystCitations(ctx, domainFocus);
+  const cites = (group?: readonly AnalystCitation[]) => (group ?? []).some((c) => citations.includes(c));
+  const numberedSections = new Set<number>();
 
-  if (ctx.relevantArticles && include('relevantArticles'))
+  if (ctx.relevantArticles && include('relevantArticles')) {
+    numberedSections.add(contextSections.length);
     contextSections.push(`${ARTICLES_HEADING}${ctx.relevantArticles}`);
+  }
   // After the articles (whose section must stay first for citations) and
   // ahead of the standing blocks: the question asked for these.
   for (const block of ctx.datasetBlocks ?? []) contextSections.push(`## ${block.text}`);
-  if (ctx.worldBrief && include('worldBrief'))
+  if (ctx.worldBrief && include('worldBrief')) {
+    // Numbered too when every linked Top Event reuses an article's number:
+    // the brief then has no citation of its own, and its lines still cite.
+    if (cites(ctx.briefCitations) || (ctx.briefNumbered === true && briefNumbersCite(ctx, domainFocus))) {
+      numberedSections.add(contextSections.length);
+    }
     contextSections.push(`## Current Situation\n${ctx.worldBrief}`);
+  }
   if (ctx.riskScores && include('riskScores'))
     contextSections.push(`## ${ctx.riskScores}`);
   if (ctx.marketImplications && include('marketImplications'))
@@ -295,8 +325,10 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
   }
   if (ctx.predictionMarkets && include('predictionMarkets'))
     contextSections.push(`## ${ctx.predictionMarkets}`);
-  if (ctx.liveHeadlines && include('liveHeadlines'))
+  if (ctx.liveHeadlines && include('liveHeadlines')) {
+    if (cites(ctx.headlineCitations)) numberedSections.add(contextSections.length);
     contextSections.push(`## ${ctx.liveHeadlines}`);
+  }
   if (ctx.watchedSiteImagery && include('watchedSiteImagery'))
     contextSections.push(`## ${ctx.watchedSiteImagery}`);
   if (ctx.intelHistory && include('intelHistory'))
@@ -305,13 +337,14 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
     contextSections.push(`## Active Living Investigations\n${ctx.activeInvestigations}`);
 
   if (contextSections.length === 0) return NO_LIVE_CONTEXT;
-  // When the answer may cite, only the numbered article lines may carry an
-  // [n]. A feed headline elsewhere ("strike hit depot [1]") would otherwise
-  // read as a citation of article 1. The article section was neutralized
-  // field by field when it was built, so its own prefixes stay.
-  const citable = analystCitations(ctx, domainFocus).length > 0;
+  // When the answer may cite, only the numbered article, Top Event and live
+  // headline lines may carry an [n]. A feed headline elsewhere ("strike hit
+  // depot [1]") would otherwise read as a citation of article 1. The numbered
+  // sections were neutralized field by field when they were built, so their
+  // own prefixes stay.
+  const citable = citations.length > 0;
   return contextSections
-    .map((section, i) => (citable && !(i === 0 && section.startsWith(ARTICLES_HEADING))
+    .map((section, i) => (citable && !numberedSections.has(i)
       ? neutralizeCitationMarkers(section)
       : section))
     .join('\n\n')
@@ -366,7 +399,7 @@ Write for a reader who cannot see this prompt: state facts about the world direc
 ${ctx.watchedSiteImagery && isDomainSectionIncluded('watchedSiteImagery', domainFocus) ? 'When "Watched-Site Imagery" appears in context, give a listed site\'s latest image date and next imaging pass only if the question asks about imagery or names that site; state the dates once, in one sentence, and answer the rest of the question as usual. Do not write an imagery credit or name an imagery source; the panel shows the credit under the answer. These lines say only when a site was imaged; never describe what an image shows or infer why anything happened there.\n' : ''}\
 ${hasArticles ? 'When "Matched News Articles" appear in context, treat them as the primary factual basis for your response, ahead of forecast probabilities or risk scores.\n' : ''}\
 ${ctx.datasetBlocks?.length ? `Sections titled "${DATASET_SECTION_PREFIX}…" hold World Monitor's own live datasets, loaded because the question asks about them. Answer the question from them first, with their figures, dates and stated limits. A Matched News Article that only shares a word with the question is not an answer to it. A section that does not bear on what the question asks stays out of the answer. Each of these sections ends with an "In World Monitor:" line naming the panel or map layer that shows the data: you may name that panel or layer, and it is where to send the user for more. Never send the user to an outside service or website for data these sections cover. When a section says its dataset did not load, say that plainly and point to its panel or layer.\n` : ''}\
-${citable ? 'CITATIONS: Matched News Articles lines that begin with a number in square brackets, such as [1], are citable. When a sentence states a fact taken from one of those articles, end the sentence with that article\'s number in square brackets, for example: "Talks stalled on Tuesday.[2]" Cite two articles as [1][3]. Cite only for facts those numbered articles report, never for facts from any other section. Use only numbers that appear in the block. Write only the bracketed number: no article titles, outlet names, URLs, markdown links, or source list, because the numbers become the links.\n' : ''}\
+${citable ? 'CITATIONS: A line in Matched News Articles, Top Events or Latest Headlines that begins with a number in square brackets, such as [1], is the headline of a citable article. When a sentence states a fact that headline reports, end the sentence with its number in square brackets, for example: "Talks stalled on Tuesday.[2]" Cite two articles as [1][3]. Cite a number only for what its own headline says: a fact from an unnumbered line or from any other section takes no number, and a sentence about one event never takes the number of a headline about another. Use only numbers that appear in the context. Write only the bracketed number: no article titles, outlet names, URLs, markdown links, or source list, because the numbers become the links.\n' : ''}\
 ${emphasis ? `\n${emphasis}\n` : ''}\
 ${productHelp ? `\n--- PRODUCT HELP (TRUSTED CANONICAL FACTS) ---\n${productHelp}\n--- END PRODUCT HELP ---\nWhen the user asks about World Monitor plans, upgrades, billing, settings, data sources and freshness, or dashboard panels, answer directly and accurately using only the trusted product facts above (you do not need ${headerLabel} headers for product help). Naming the data sources listed above is allowed. Never invent plan prices, quotas, or settings controls not listed above.\n` : ''}\
 ${actionsBlock}
