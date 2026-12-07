@@ -661,6 +661,18 @@ describe('counted list requests and company-beneficiary guidance', () => {
     ]) assert.notEqual(analystReplyShape(nonList), 'list', nonList);
   });
 
+  // A one-page CEO briefing with sections and a bottom line ran 358 to 395
+  // words and stopped mid-sentence at the 600-token cap in 1 of 4 runs
+  // (2026-12-07, #12015). A document the question describes gets the larger
+  // cap; a question that asks for something short keeps the smaller one.
+  it('gives a requested document the larger output token cap, and a short answer the smaller', () => {
+    assert.equal(analystMaxTokens('Write a one-page briefing for my CEO on the Strait of Hormuz with sections and a bottom line.'), 900);
+    assert.equal(analystMaxTokens('Draft a memo on Iran sanctions for the board.'), 900);
+    assert.equal(analystMaxTokens('Give me a brief on Sudan with sections for security and humanitarian access.'), 900);
+    assert.equal(analystMaxTokens('Summarize the Iran talks in two sentences.'), 600);
+    assert.equal(analystMaxTokens('Iran talks in under 100 words'), 600);
+  });
+
   it('gives lists of 5 or more items the larger output token cap', () => {
     assert.equal(analystMaxTokens('Give me 10 companies that will benefit from what is happening with cyber.'), 900);
     assert.equal(analystMaxTokens('Give me 5 companies that will benefit from what is happening in cyber security now.'), 900);

@@ -298,15 +298,22 @@ function requestedListCount(query: string): number {
   );
 }
 
+/** Whether the question describes a document of its own (a memo, a one-page brief, sections). */
+function asksForDocument(query: string): boolean {
+  return DOCUMENT_RE.test(query.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim());
+}
+
 /**
  * Output cap for one answer. A word costs more tokens outside English, so the
  * English cap cut German answers mid-sentence in 3 of 6 runs and Turkish ones
  * in 3 of 4 (2026-12-06). The larger cap goes with the smaller word budget the
  * prompt gives those answers. Counted lists of 5 or more items also get the
- * larger cap so a 5-to-10-item list does not end mid-sentence.
+ * larger cap so a 5-to-10-item list does not end mid-sentence, and so does a
+ * document the question describes: a one-page CEO briefing with sections ran
+ * to about 390 words and stopped mid-sentence in 1 of 4 runs (2026-12-07).
  */
 export function analystMaxTokens(query: string): number {
-  return isNonEnglishQuestion(query) || requestedListCount(query) >= 5 ? 900 : 600;
+  return isNonEnglishQuestion(query) || requestedListCount(query) >= 5 || asksForDocument(query) ? 900 : 600;
 }
 
 /** What the question itself asks of the reply: a shape by name, a language other than English. */
