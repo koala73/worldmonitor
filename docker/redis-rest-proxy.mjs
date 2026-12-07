@@ -649,6 +649,8 @@ const RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT = [
   "redis.call('SET', KEYS[3], activity_value, 'PX', ARGV[2])",
   'return {1}',
 ].join('\n');
+// Dual-pinned V2 allowance reservation script (adds {calls, requests} tuple
+// return ahead of shared/free-account-allowance-scripts.mjs rollout).
 const RESERVE_FREE_ACCOUNT_ALLOWANCE_V2_SCRIPT = [
   'local function non_negative_integer(raw)',
   '  if raw == false or raw == nil then return 0 end',

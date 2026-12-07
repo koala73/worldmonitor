@@ -287,6 +287,154 @@ test("relay /relay/create-checkout maps ACCOUNT_DELETION_IN_PROGRESS to HTTP 409
   });
 
   expect(response.status).toBe(409);
-  expect(await response.json()).toEqual({ error: "ACCOUNT_DELETION_IN_PROGRESS" });
+  expect(await response.json()).toMatchObject({
+    error: "ACCOUNT_DELETION_IN_PROGRESS",
+    message: expect.any(String),
+  });
+  expect(createDodoCheckoutSession).not.toHaveBeenCalled();
+});
+
+test("returns subscription block (not null hasBillingPortal:false) when user holds both active subscription and entitlement", async () => {
+  const t = convexTest(schema, modules);
+  const now = Date.now();
+  await t.run(async (ctx) => {
+    await ctx.db.insert("subscriptions", {
+      userId: buyer.subject,
+      dodoSubscriptionId: "sub_both_pro",
+      dodoProductId: PRODUCT_CATALOG.pro_monthly.dodoProductId!,
+      planKey: "pro_monthly",
+      status: "active",
+      currentPeriodStart: now - DAY_MS,
+      currentPeriodEnd: now + 29 * DAY_MS,
+      rawPayload: {},
+      updatedAt: now,
+    });
+    await ctx.db.insert("entitlements", {
+      userId: buyer.subject,
+      planKey: "pro_monthly",
+      features: getFeaturesForPlan("pro_monthly"),
+      validUntil: now + 29 * DAY_MS,
+      updatedAt: now,
+    });
+  });
+
+  const result = await invoke(t, PRO_MONTHLY_MCP_PRODUCT_ID, false, {
+    checkoutChannel: "mcp",
+    attributionSource: "mcp-upgrade-web",
+  });
+
+  expect(result).toMatchObject({
+    blocked: true,
+    code: "ACTIVE_SUBSCRIPTION_EXISTS",
+    subscription: { planKey: "pro_monthly", status: "active" },
+  });
+  expect("hasBillingPortal" in (result as Record<string, unknown>)).toBe(false);
+  expect(createDodoCheckoutSession).not.toHaveBeenCalled();
+});
+
+test("admits pro_monthly_mcp checkout when account holds an active tier-0 free entitlement row", async () => {
+  const t = convexTest(schema, modules);
+  const now = Date.now();
+  await t.run(async (ctx) => {
+    await ctx.db.insert("entitlements", {
+      userId: buyer.subject,
+      planKey: "free",
+      features: getFeaturesForPlan("free"),
+      validUntil: now + 30 * DAY_MS,
+      updatedAt: now,
+    });
+  });
+  vi.mocked(createDodoCheckoutSession).mockResolvedValue({ checkout_url: "https://checkout.example/free-row" });
+
+  await expect(
+    invoke(t, PRO_MONTHLY_MCP_PRODUCT_ID, false, {
+      checkoutChannel: "mcp",
+      attributionSource: "mcp-upgrade-web",
+    }),
+  ).resolves.toEqual({ checkout_url: "https://checkout.example/free-row" });
+});
+
+test("subscription-less pro_pass_30d entitlement does not block non-MCP pro_monthly or api_starter checkout", async () => {
+  const t = convexTest(schema, modules);
+  const now = Date.now();
+  await t.run(async (ctx) => {
+    await ctx.db.insert("entitlements", {
+      userId: buyer.subject,
+      planKey: "pro_pass_30d",
+      features: getFeaturesForPlan("pro_pass_30d"),
+      validUntil: now + 15 * DAY_MS,
+      updatedAt: now,
+    });
+  });
+  vi.mocked(createDodoCheckoutSession).mockResolvedValue({ checkout_url: "https://checkout.example/regular" });
+
+  for (const planKey of ["pro_monthly", "api_starter"] as const) {
+    await expect(invoke(t, PRODUCT_CATALOG[planKey].dodoProductId!)).resolves.toEqual({
+      checkout_url: "https://checkout.example/regular",
+    });
+  }
+});
+
+test("ignores bypassPendingGuard for pro_monthly_mcp when cross-family payment is pending, and admits once resolved", async () => {
+  const t = convexTest(schema, modules);
+  const now = Date.now();
+  await t.run(async (ctx) => {
+    await ctx.db.insert("paymentEvents", {
+      userId: buyer.subject,
+      dodoPaymentId: "pay_pending_cross_family",
+      type: "charge",
+      amount: 19900,
+      currency: "USD",
+      status: "processing",
+      planKey: "api_starter",
+      rawPayload: {},
+      occurredAt: now - 60_000,
+    });
+  });
+
+  const blocked = await invoke(t, PRO_MONTHLY_MCP_PRODUCT_ID, true, {
+    checkoutChannel: "mcp",
+    attributionSource: "mcp-upgrade-web",
+  });
+  expect(blocked).toMatchObject({
+    blocked: true,
+    code: "PAYMENT_IN_PROGRESS",
+    pendingPayment: { planKey: "api_starter" },
+  });
+  expect(createDodoCheckoutSession).not.toHaveBeenCalled();
+
+  await t.run(async (ctx) => {
+    await ctx.db.insert("paymentEvents", {
+      userId: buyer.subject,
+      dodoPaymentId: "pay_pending_cross_family",
+      type: "charge",
+      amount: 19900,
+      currency: "USD",
+      status: "failed",
+      planKey: "api_starter",
+      rawPayload: {},
+      occurredAt: now - 30_000,
+    });
+  });
+  vi.mocked(createDodoCheckoutSession).mockResolvedValue({ checkout_url: "https://checkout.example/after-resolved" });
+
+  await expect(
+    invoke(t, PRO_MONTHLY_MCP_PRODUCT_ID, false, {
+      checkoutChannel: "mcp",
+      attributionSource: "mcp-upgrade-web",
+    }),
+  ).resolves.toEqual({ checkout_url: "https://checkout.example/after-resolved" });
+});
+
+test("rejects anonymous userId for pro_monthly_mcp checkout", async () => {
+  const t = convexTest(schema, modules);
+  await expect(
+    t.action(internal.payments.checkout.internalCreateCheckout, {
+      userId: "11111111-1111-4111-8111-111111111111",
+      productId: PRO_MONTHLY_MCP_PRODUCT_ID,
+      checkoutChannel: "mcp",
+      attributionSource: "mcp-upgrade-web",
+    }),
+  ).rejects.toThrow("INVALID_CHECKOUT_PRODUCT");
   expect(createDodoCheckoutSession).not.toHaveBeenCalled();
 });

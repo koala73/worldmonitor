@@ -255,9 +255,9 @@ function isNonChatGptGrantRow(row: {
   clientSource?: string;
 }): boolean {
   if (row.isChatGpt === true) return false;
+  if (row.clientId === CHATGPT_CLIENT_ID) return false;
   if (row.isChatGpt === false) return true;
   if (row.redirectHost) return !isChatGptRedirectHost(row.redirectHost);
-  if (row.clientId === CHATGPT_CLIENT_ID) return false;
   const source = mcpGrantClientSource(row.name) ?? row.clientSource ?? null;
   return source !== null && source !== "chatgpt";
 }

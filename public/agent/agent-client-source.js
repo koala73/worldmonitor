@@ -72,7 +72,7 @@ export function mcpGrantClientSource(grantName) {
 /** True when a redirect host belongs to ChatGPT's OAuth callback domains. */
 export function isChatGptRedirectHost(host) {
   if (typeof host !== 'string') return false;
-  const normalized = host.trim().toLowerCase();
+  const normalized = host.trim().toLowerCase().replace(/\.+$/, '');
   return (
     normalized === 'chatgpt.com'
     || normalized.endsWith('.chatgpt.com')

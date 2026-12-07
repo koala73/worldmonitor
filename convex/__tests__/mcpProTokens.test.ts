@@ -1065,4 +1065,109 @@ describe("HTTP route /relay/mcp-grant-status", () => {
     expect(await queryStatus("user-revoked-only")).toEqual({ hasNonChatGptMcpGrant: false });
     expect(await queryStatus("user-none")).toEqual({ hasNonChatGptMcpGrant: false });
   });
+
+  test("covers legacy redirectHost/clientId/clientSource fallbacks, CHATGPT_CLIENT_ID precedence, multi-grant aggregation, and 400 validation", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      // Legacy rows with redirectHost but no isChatGpt flag
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-legacy-host-chatgpt",
+        redirectHost: "chatgpt.com",
+        createdAt: NOW,
+      });
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-legacy-host-claude",
+        redirectHost: "claude.ai",
+        createdAt: NOW,
+      });
+      // CHATGPT_CLIENT_ID must override even an explicit isChatGpt: false
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-chatgpt-clientid-false",
+        clientId: "https://chatgpt.com/oauth/client.json",
+        redirectHost: "custom.example.com",
+        isChatGpt: false,
+        createdAt: NOW,
+      });
+      // Legacy row with CHATGPT_CLIENT_ID and no name/redirectHost
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-legacy-chatgpt-clientid",
+        clientId: "https://chatgpt.com/oauth/client.json",
+        createdAt: NOW,
+      });
+      // Legacy row with unrecognized name falling back to clientSource
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-legacy-source-fallback",
+        name: "",
+        clientSource: "claude",
+        createdAt: NOW,
+      });
+      // Multi-grant: active ChatGPT + active Codex -> true
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-multi-eligible",
+        clientId: "https://chatgpt.com/oauth/client.json",
+        redirectHost: "chatgpt.com",
+        isChatGpt: true,
+        createdAt: NOW - 5_000,
+      });
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-multi-eligible",
+        clientId: "https://codex.local/client.json",
+        redirectHost: "localhost",
+        isChatGpt: false,
+        createdAt: NOW,
+      });
+      // Multi-grant: revoked Claude + active ChatGPT -> false
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-multi-revoked",
+        redirectHost: "claude.ai",
+        isChatGpt: false,
+        createdAt: NOW - 10_000,
+        revokedAt: NOW - 5_000,
+      });
+      await ctx.db.insert("mcpProTokens", {
+        userId: "user-multi-revoked",
+        redirectHost: "chatgpt.com",
+        isChatGpt: true,
+        createdAt: NOW,
+      });
+    });
+
+    const postRaw = (body: string) =>
+      t.fetch("/relay/mcp-grant-status", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${RELAY_SECRET}`,
+        },
+        body,
+      });
+
+    const queryStatus = async (userId: string) => {
+      const res = await postRaw(JSON.stringify({ userId }));
+      expect(res.status).toBe(200);
+      return (await res.json()) as { hasNonChatGptMcpGrant: boolean };
+    };
+
+    expect(await queryStatus("user-legacy-host-chatgpt")).toEqual({ hasNonChatGptMcpGrant: false });
+    expect(await queryStatus("user-legacy-host-claude")).toEqual({ hasNonChatGptMcpGrant: true });
+    expect(await queryStatus("user-chatgpt-clientid-false")).toEqual({ hasNonChatGptMcpGrant: false });
+    expect(await queryStatus("user-legacy-chatgpt-clientid")).toEqual({ hasNonChatGptMcpGrant: false });
+    expect(await queryStatus("user-legacy-source-fallback")).toEqual({ hasNonChatGptMcpGrant: true });
+    expect(await queryStatus("user-multi-eligible")).toEqual({ hasNonChatGptMcpGrant: true });
+    expect(await queryStatus("user-multi-revoked")).toEqual({ hasNonChatGptMcpGrant: false });
+
+    const invalidJson = await postRaw("not-json");
+    expect(invalidJson.status).toBe(400);
+    expect(await invalidJson.json()).toEqual({ error: "INVALID_JSON" });
+
+    const arrayJson = await postRaw("[]");
+    expect(arrayJson.status).toBe(400);
+    expect(await arrayJson.json()).toEqual({ error: "INVALID_JSON" });
+
+    for (const payload of [{}, { userId: "" }, { userId: 123 }]) {
+      const missing = await postRaw(JSON.stringify(payload));
+      expect(missing.status).toBe(400);
+      expect(await missing.json()).toEqual({ error: "MISSING_FIELDS", required: ["userId"] });
+    }
+  });
 });

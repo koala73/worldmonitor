@@ -15,13 +15,15 @@
 
 import { CLIENT_METADATA_SNAPSHOTS } from './_client-metadata-snapshots.js';
 
+export const CHATGPT_OAUTH_CLIENT_ID = 'https://chatgpt.com/oauth/client.json';
+
 // Exact client_id URLs, as each vendor publishes them.
 const TRUSTED_CLIENT_METADATA_URLS = new Set([
   // Claude, Claude Code
   'https://claude.ai/oauth/mcp-oauth-client-metadata',
   'https://claude.ai/oauth/claude-code-client-metadata',
   // ChatGPT (stable document, used because we return RFC 9207 `iss`) and Codex
-  'https://chatgpt.com/oauth/client.json',
+  CHATGPT_OAUTH_CLIENT_ID,
   'https://chatgpt.com/oauth/codex/client.json',
   // Cursor (also lists Grok Bot's callback)
   'https://cursor.com/oauth/mcp-client.json',

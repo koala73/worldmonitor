@@ -16,6 +16,7 @@ import {
   clearAgentRef,
   classifyAgentClient,
   classifyAgentClientHints,
+  isChatGptRedirectHost,
   loadAgentRef,
   mcpGrantClientSource,
   mcpGrantName,
@@ -93,6 +94,40 @@ describe('classifyAgentClient', () => {
     assert.equal(classifyAgentClientHints(['claude-ai', 'node']), 'claude');
     assert.equal(classifyAgentClientHints(['node', '']), 'other');
     assert.equal(classifyAgentClientHints([null, '']), null);
+  });
+});
+
+describe('isChatGptRedirectHost', () => {
+  it('matches ChatGPT callback domains, subdomains, case/whitespace, and trailing DNS dots', () => {
+    for (const host of [
+      'chatgpt.com',
+      'sub.chatgpt.com',
+      'chatgpt.com.',
+      'sub.chatgpt.com..',
+      'chat.openai.com',
+      'auth.chat.openai.com',
+      ' CHATGPT.COM ',
+    ]) {
+      assert.equal(isChatGptRedirectHost(host), true, host);
+    }
+  });
+
+  it('rejects lookalike suffixes, non-ChatGPT hosts, and non-string/empty inputs', () => {
+    for (const host of [
+      'notchatgpt.com',
+      'evilchat.openai.com',
+      'chatgpt.com.evil.com',
+      'claude.ai',
+      'localhost',
+      '',
+      '   ',
+      '.',
+      null,
+      undefined,
+      42,
+    ]) {
+      assert.equal(isChatGptRedirectHost(host), false, String(host));
+    }
   });
 });
 

@@ -2528,10 +2528,10 @@ http.route({
         "blocked" in result &&
         result.blocked === true
       ) {
-        // Both blocked shapes share { code, message }; the duplicate-subscription
-        // block carries `subscription`, the pending-payment block (#4438) carries
-        // `pendingPayment`. Forward whichever is present so the client dialog can
-        // render. Both return 409 — the client discriminates on `error` (code).
+        // Blocked responses share { code, message } and return HTTP 409; callers
+        // discriminate on `error` (code) and forward whichever context fields
+        // (`subscription`, `entitlementPlanKey`, `hasBillingPortal`, `pendingPayment`)
+        // are present.
         const blockedBody: Record<string, unknown> = {
           error: result.code,
           message: result.message,
@@ -2555,7 +2555,13 @@ http.route({
         return Response.json({ error: "INVALID_CHECKOUT_PRODUCT" }, { status: 400 });
       }
       if (errorCode === "ACCOUNT_DELETION_IN_PROGRESS") {
-        return Response.json({ error: "ACCOUNT_DELETION_IN_PROGRESS" }, { status: 409 });
+        return Response.json(
+          {
+            error: "ACCOUNT_DELETION_IN_PROGRESS",
+            message: "This account is scheduled for deletion and cannot start a new checkout.",
+          },
+          { status: 409 },
+        );
       }
       console.error("[create-checkout] Operation failed", err);
       return new Response(JSON.stringify({ error: "Operation failed" }), {

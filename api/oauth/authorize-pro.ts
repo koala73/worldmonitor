@@ -91,7 +91,7 @@ import { isChatGptRedirectHost, mcpGrantName } from '../../shared/agent-client-s
 // @ts-expect-error — JS module, no declaration file
 import { checkRateLimit } from '../_rate-limit.js';
 // @ts-expect-error — JS module, no declaration file
-import { clientAllowsRedirectUri, describeClientFailure, isClientMetadataDocumentId, resolveOAuthClient } from './_client-metadata.js';
+import { CHATGPT_OAUTH_CLIENT_ID, clientAllowsRedirectUri, describeClientFailure, isClientMetadataDocumentId, resolveOAuthClient } from './_client-metadata.js';
 // @ts-expect-error — JS module, no declaration file
 import { isAllowedRedirectUri, redirectDisplayHost } from './_redirect-uri.js';
 import { getEmaSetupContext } from '../../server/_shared/ema-convex';
@@ -545,7 +545,7 @@ export async function authorizeProHandler(req: Request, deps: AuthorizeProDeps):
 
   // ----- 8. Issue the Convex mcpProTokens row -----
   const redirectHost = redirectDisplayHost(redirect_uri);
-  const isChatGpt = isChatGptRedirectHost(redirectHost);
+  const isChatGpt = isChatGptRedirectHost(redirectHost) || client_id === CHATGPT_OAUTH_CLIENT_ID;
   let issueResult: { tokenId: string };
   try {
     issueResult = await deps.issueProMcpTokenForUser(
