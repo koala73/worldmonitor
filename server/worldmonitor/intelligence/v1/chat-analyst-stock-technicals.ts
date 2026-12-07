@@ -10,7 +10,16 @@
  */
 
 import stockConfig from '../../../../shared/stocks.json';
-import { cachedFetchJson } from '../../../_shared/redis';
+import {
+  CACHED_FETCH_NEGATIVE_TTL_SECONDS,
+  cachedFetchJsonWithMeta,
+  getCachedJsonBatch,
+  runRedisPipeline,
+} from '../../../_shared/redis';
+import {
+  reserveAnalystStockProviderQuota,
+  type AnalystStockQuotaReservation,
+} from '../../../_shared/analyst-stock-quota';
 import { sanitizeForPromptLine } from '../../../_shared/llm-sanitize.js';
 import {
   buildTechnicalSnapshot,
@@ -21,6 +30,7 @@ import { sanitizeSymbol } from '../../market/v1/_shared';
 import { DATASET_SECTION_PREFIX } from './chat-analyst-datasets';
 
 export const MAX_STOCK_TECHNICAL_SYMBOLS = 6;
+export const MAX_UNCACHED_FETCHES_PER_TURN = MAX_STOCK_TECHNICAL_SYMBOLS;
 const HISTORY_CACHE_TTL_SECONDS = 900;
 const SIX_MONTHS_MS = 183 * 86_400_000;
 const MIN_INDICATOR_PERIOD = 2;
@@ -34,11 +44,13 @@ const STOCK_TECHNICALS_BUDGET_MS = process.env.NODE_TEST_CONTEXT ? 300 : 7_500;
 export interface StockHistoryResult {
   candles: Candle[];
   currency: string;
+  regularSessionStartMs?: number;
+  regularSessionEndMs?: number;
 }
 
 export type StockHistoryFetcher = (symbol: string) => Promise<StockHistoryResult | null>;
 
-export type ZScoreSeries = 'ma_distance' | 'price' | 'returns' | 'unsupported';
+export type ZScoreSeries = 'ma_distance' | 'price' | 'returns' | 'log_returns' | 'unsupported';
 
 export interface DerivedMetricSpec {
   maType: 'ema' | 'sma' | null;
@@ -65,6 +77,12 @@ export interface LoadStockTechnicalsInput {
   priorUserTurns?: readonly string[];
   nowMs?: number;
   signal?: AbortSignal;
+  /** Optional wall-clock budget override (ms); defaults to STOCK_TECHNICALS_BUDGET_MS. */
+  budgetMs?: number;
+  /** Caller identity for the per-user daily Yahoo provider-work quota. */
+  quotaUserId?: string | null;
+  /** Test hook overriding the daily provider-work quota reservation. */
+  reserveProviderQuota?: () => Promise<AnalystStockQuotaReservation>;
   fetchHistory?: StockHistoryFetcher;
 }
 
@@ -212,7 +230,7 @@ const KNOWN_COMPANY_ENTRIES: readonly CompanyEntry[] = [
   .sort((a, b) => b.lowerName.length - a.lowerName.length);
 
 const EXCHANGE_PREFIX_SOURCE = '(?:NYSE(?:\\s+ARCA|\\s+AMERICAN)?|NASDAQ|AMEX|LSE|TSX|HKEX|TSE|TYO|EPA|ETR|XETRA|SWX|SIX|BIT|KRX|NSE|BSE|ASX|TADAWUL)';
-const PAREN_TICKER_SOURCE = `\\((?:(${EXCHANGE_PREFIX_SOURCE})\\s*:\\s*)?\\$?([A-Z0-9][A-Z0-9&]{0,11}(?:[.-][A-Z0-9]{1,4})?)\\)`;
+const PAREN_TICKER_SOURCE = `\\((?:(${EXCHANGE_PREFIX_SOURCE})\\s*:\\s*)?(\\$)?([A-Z0-9][A-Z0-9&]{0,11}(?:[.-][A-Z0-9]{1,4})?)\\)`;
 const PAREN_TICKER_RE = new RegExp(PAREN_TICKER_SOURCE, 'g');
 const LEADING_PAREN_TICKER_RE = new RegExp(`^\\s*${PAREN_TICKER_SOURCE}`);
 const DOLLAR_TICKER_RE = /\$([A-Z][A-Z0-9&]{0,11}(?:[.-][A-Z0-9]{1,4})?|\d{1,6}\.(?:NS|SS|SZ|HK|SR|T|TO|SW|MI|KS|AE|L|DE|PA|AS|AX|BO))(?:'s|’s)?\b/g;
@@ -265,25 +283,28 @@ function extractSymbolsFromText(text: string, allowStandaloneUppercase: boolean)
     if (sym && !found.includes(sym)) found.push(sym);
   };
 
-  for (const m of text.matchAll(DOLLAR_TICKER_RE)) {
+  // Mask parenthesized tickers (including exchange-qualified ones like "(LSE: $BA)")
+  // before the dollar, suffixed, and standalone passes so one listing is never added twice.
+  const withoutParens = text.replace(PAREN_TICKER_RE, ' ');
+  for (const m of withoutParens.matchAll(DOLLAR_TICKER_RE)) {
     add(normalizeCandidate(m[1]!, { allowSingleLetter: true, explicit: true }));
   }
   for (const m of text.matchAll(PAREN_TICKER_RE)) {
     const exchange = m[1];
-    const rawTicker = m[2]!;
+    const hasDollar = Boolean(m[2]);
+    const rawTicker = m[3]!;
     const hasExchangePrefix = Boolean(exchange);
-    const singleLetterCompany = !hasExchangePrefix && isSingleLetterCompanyTicker(text, m.index ?? 0, rawTicker);
+    const singleLetterCompany = !hasExchangePrefix && !hasDollar && isSingleLetterCompanyTicker(text, m.index ?? 0, rawTicker);
     const qualified = applyExchangeSuffix(exchange, rawTicker);
     add(normalizeCandidate(qualified, {
-      allowSingleLetter: hasExchangePrefix || singleLetterCompany,
-      explicit: hasExchangePrefix || singleLetterCompany,
+      allowSingleLetter: hasExchangePrefix || hasDollar || singleLetterCompany,
+      explicit: hasExchangePrefix || hasDollar || singleLetterCompany,
     }));
   }
-  for (const m of text.matchAll(SUFFIXED_TICKER_RE)) {
+  for (const m of withoutParens.matchAll(SUFFIXED_TICKER_RE)) {
     add(normalizeCandidate(m[1]!, { allowSingleLetter: false, explicit: false }));
   }
   if (allowStandaloneUppercase && !isAllCapsProse(text)) {
-    const withoutParens = text.replace(PAREN_TICKER_RE, ' ');
     for (const m of withoutParens.matchAll(STANDALONE_TICKER_RE)) {
       add(normalizeCandidate(m[1]!, { allowSingleLetter: false, explicit: false }));
     }
@@ -340,10 +361,13 @@ export function extractStockSymbols(
 const MA_BEFORE_TYPE_RE = /\b(\d{1,4})\s*[-]?\s*(?:d|day)\s+(ema|sma|ma|exponential\s+moving\s+average|simple\s+moving\s+average|moving\s+average)\b/i;
 const MA_AFTER_TYPE_RE = /\b(ema|sma|ma)\s*\(?\s*(\d{1,4})\s*\)?\b/i;
 const Z_SCORE_CUE_RE = /\bz[\s-]?scores?\b/i;
-const Z_RETURNS_CUE_RE = /\b(?:daily\s+|log\s+)?returns?\b/i;
-const Z_PRICE_CUE_RE = /\b(?:closing\s+prices?|close\s+prices?|prices?)\b/i;
+const Z_LOG_RETURNS_CUE_RE = /\blog(?:arithmic)?\s+(?:daily\s+)?returns?\b/i;
+const Z_RETURNS_CUE_RE = /\b(?:daily\s+|simple\s+)?returns?\b/i;
+const Z_DISTANCE_CUE_RE = /\b(?:distance|deviation|spread|gap|bias)\b/i;
+const Z_PRICE_CUE_RE = /\b(?:closing[\s-]+prices?|close[\s-]+prices?|prices?)\b/i;
+const Z_INDICATOR_OPERAND_RE = /^(?:atr|rsi|macd|vwap|adx|obv|ema|sma|ma|iv|hv|vol|volume|beta|pe|p\/e|eps|ebitda|roe|roa|fcf|roc|cci|mfi|std|stddev|stdev|volatility|drawdown|yield)$/i;
 const Z_UNSUPPORTED_SERIES_RE = /\bz[\s-]?scores?\s+of\s+(?:(?:its|their|the|a|an)\s+)?([a-z][a-z0-9\s/-]{1,32}?)(?:\s+(?:with|over|for|using|on|in|instead)\b|[?.!,;]|$)/i;
-const Z_SUPPORTED_SERIES_HEAD_RE = /^(?:(?:percentage|pct|%)\s+)?(?:distance|deviation)\b|^(?:closing\s+|close\s+)?prices?\b|^(?:daily\s+|log\s+)?returns?\b|^that\s+(?:distance|deviation)\b/i;
+const Z_SUPPORTED_SERIES_HEAD_RE = /^(?:(?:percentage|pct|%)\s+)?(?:distance|deviation)\b|^(?:closing[\s-]+|close[\s-]+)?prices?\b|^(?:(?:daily|simple|log(?:arithmic)?)\s+)?returns?\b|^that\s+(?:distance|deviation)\b/i;
 const Z_LOOKBACK_RES: readonly RegExp[] = [
   /\b(?:z[\s-]?score\s+)?(?:lookback|window)\s+(?:of\s+)?(\d{1,4})\s*(?:trading\s+)?(?:d|days?)?\b/i,
   /\b(\d{1,4})\s*[-]?\s*(?:d|day)\s+(?:rolling\s+)?(?:lookback|window|z[\s-]?score)\b/i,
@@ -392,22 +416,34 @@ export function parseDerivedMetricSpec(query: string): DerivedMetricSpec | null 
   let zSeries: ZScoreSeries | null = null;
   let unsupportedSeries: string | null = null;
   if (zLookback !== null) {
-    if (maType && maPeriod !== null) {
-      zSeries = 'ma_distance';
+    const seriesMatch = Z_UNSUPPORTED_SERIES_RE.exec(query)?.[1]?.trim();
+    if (Z_LOG_RETURNS_CUE_RE.test(query)) {
+      zSeries = 'log_returns';
     } else if (Z_RETURNS_CUE_RE.test(query)) {
       zSeries = 'returns';
-    } else {
-      const seriesMatch = Z_UNSUPPORTED_SERIES_RE.exec(query)?.[1]?.trim();
-      // Ignore ticker/company target phrases like "z-score of AAPL" or "z-score of their..."
-      const looksLikeSymbolTarget = !seriesMatch || /^[A-Z0-9^][A-Z0-9.&-]{0,12}$/.test(seriesMatch);
-      if (seriesMatch && !looksLikeSymbolTarget && !Z_SUPPORTED_SERIES_HEAD_RE.test(seriesMatch)) {
+    } else if (Z_DISTANCE_CUE_RE.test(query)) {
+      zSeries = 'ma_distance';
+    } else if (seriesMatch) {
+      const isIndicatorOperand = Z_INDICATOR_OPERAND_RE.test(seriesMatch);
+      // Ignore ticker/company target phrases like "z-score of AAPL", but never
+      // treat known indicator acronyms like "ATR" or "RSI" as symbols.
+      const looksLikeSymbolTarget = !isIndicatorOperand && /^[A-Z0-9^][A-Z0-9.&-]{0,12}$/.test(seriesMatch);
+      if (isIndicatorOperand || (!looksLikeSymbolTarget && !Z_SUPPORTED_SERIES_HEAD_RE.test(seriesMatch))) {
         zSeries = 'unsupported';
         unsupportedSeries = sanitizeForPromptLine(seriesMatch).slice(0, 32);
       } else if (Z_PRICE_CUE_RE.test(query)) {
         zSeries = 'price';
+      } else if (maType && maPeriod !== null) {
+        zSeries = 'ma_distance';
       } else {
         zSeries = 'price';
       }
+    } else if (Z_PRICE_CUE_RE.test(query)) {
+      zSeries = 'price';
+    } else if (maType && maPeriod !== null) {
+      zSeries = 'ma_distance';
+    } else {
+      zSeries = 'price';
     }
   }
 
@@ -418,6 +454,12 @@ export function parseDerivedMetricSpec(query: string): DerivedMetricSpec | null 
     ...(zSeries ? { zSeries } : {}),
     ...(unsupportedSeries ? { unsupportedSeries } : {}),
   };
+}
+
+function hasExplicitZSeries(query: string, spec: DerivedMetricSpec): boolean {
+  if (!spec.zSeries) return false;
+  if (spec.zSeries === 'price') return Z_PRICE_CUE_RE.test(query);
+  return true;
 }
 
 function smaSeededEmaSeries(closes: readonly number[], period: number): number[] {
@@ -536,12 +578,44 @@ class StockHistoryFetchError extends Error {
   }
 }
 
+type SymbolFetchSkipReason = 'cap-exceeded' | 'quota-unavailable' | null;
+
+interface SymbolHistoryOutcome {
+  symbol: string;
+  history: StockHistoryResult | null;
+  skippedReason?: SymbolFetchSkipReason;
+}
+
+interface CachedHistoryGate {
+  signal?: AbortSignal;
+  isBudgetExpired: () => boolean;
+  hasTurnSlot: () => boolean;
+  consumeTurnSlot: () => void;
+  reserveProviderSlot: () => Promise<AnalystStockQuotaReservation>;
+}
+
+function stockCandlesCacheKey(symbol: string): string {
+  return `market:stock-candles:v1:${symbol}:2y`;
+}
+
+function isValidStockHistory(value: unknown): value is StockHistoryResult {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<StockHistoryResult>;
+  return Array.isArray(candidate.candles) && typeof candidate.currency === 'string';
+}
+
 // Shared cache loader runs under Yahoo's service-owned UPSTREAM_TIMEOUT_MS,
 // NEVER a single caller's AbortSignal: cancelling or timing out one chat must
 // not fail coalesced followers or write a 30s negative sentinel for other users.
-async function fetchCachedDailyHistory(symbol: string): Promise<StockHistoryResult | null> {
-  return cachedFetchJson<StockHistoryResult>(
-    `market:stock-candles:v1:${symbol}:2y`,
+// Provider-work admission runs in `shouldFetch` AFTER Redis cache and in-flight
+// coalescing checks so cache hits and followers consume zero daily budget.
+async function fetchCachedDailyHistory(
+  symbol: string,
+  gate: CachedHistoryGate,
+): Promise<{ history: StockHistoryResult | null; skippedReason: SymbolFetchSkipReason }> {
+  let skippedReason: SymbolFetchSkipReason = null;
+  const result = await cachedFetchJsonWithMeta<StockHistoryResult>(
+    stockCandlesCacheKey(symbol),
     HISTORY_CACHE_TTL_SECONDS,
     async () => {
       const outcome = await fetchYahooHistoryOutcome(symbol, '2y');
@@ -550,7 +624,36 @@ async function fetchCachedDailyHistory(symbol: string): Promise<StockHistoryResu
       }
       return outcome.status === 'success' ? outcome.history : null;
     },
+    CACHED_FETCH_NEGATIVE_TTL_SECONDS,
+    {
+      usage: {
+        provider: 'yahoo-finance',
+        operation: 'analyst-stock-history',
+        host: 'query1.finance.yahoo.com',
+      },
+      cacheFetcherErrors: false,
+      shouldFetch: async () => {
+        if (gate.signal?.aborted || gate.isBudgetExpired()) return false;
+        if (!gate.hasTurnSlot()) {
+          skippedReason = 'cap-exceeded';
+          return false;
+        }
+        const reservation = await gate.reserveProviderSlot();
+        if (!reservation.ok) {
+          skippedReason = reservation.reason === 'cap-exceeded'
+            ? 'cap-exceeded'
+            : 'quota-unavailable';
+          return false;
+        }
+        gate.consumeTurnSlot();
+        return true;
+      },
+    },
   );
+  return {
+    history: isValidStockHistory(result.data) ? result.data : null,
+    skippedReason: result.source === 'skipped' ? skippedReason : null,
+  };
 }
 
 // ── Formatting ───────────────────────────────────────────────────────────────
@@ -603,14 +706,94 @@ function utcMinute(ms: number): string {
   return Number.isNaN(d.getTime()) ? 'time unknown' : `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
+/**
+ * Exclude an in-progress daily session bar so "latest close" and all computed
+ * technicals reflect completed trading sessions only.
+ */
+function settledDailyCandles(history: StockHistoryResult, nowMs: number): Candle[] {
+  const candles = history.candles;
+  if (candles.length === 0) return candles;
+  const endMs = history.regularSessionEndMs;
+  if (endMs !== undefined && Number.isFinite(endMs) && nowMs < endMs) {
+    const startMs = history.regularSessionStartMs;
+    const lastTs = candles[candles.length - 1]!.timestamp;
+    const isInProgress = startMs !== undefined && Number.isFinite(startMs)
+      ? lastTs >= startMs
+      : lastTs >= endMs - 86_400_000;
+    if (isInProgress) return candles.slice(0, -1);
+  }
+  return candles;
+}
+
+function formatIndependentZScore(
+  closes: readonly number[],
+  sign: string,
+  derived: DerivedMetricSpec,
+  lookback: number,
+  zOutOfRange: boolean,
+): string {
+  if (derived.zSeries === 'unsupported') {
+    const seriesName = derived.unsupportedSeries || 'requested series';
+    return `Requested: ${lookback}d z-score of ${seriesName}: unavailable (only moving-average distance, daily-return, log-return, and closing-price z-scores are computed)`;
+  }
+  if (zOutOfRange) {
+    return `Requested: ${lookback}d z-score unavailable (supported lookback range is ${MIN_INDICATOR_PERIOD}-${MAX_Z_LOOKBACK} trading days)`;
+  }
+  if (derived.zSeries === 'returns' || derived.zSeries === 'log_returns') {
+    const isLog = derived.zSeries === 'log_returns';
+    const label = isLog ? 'log-return' : 'daily-return';
+    const needed = lookback + 1;
+    if (closes.length < needed) {
+      return `Requested: ${lookback}d ${label} z-score unavailable (only ${closes.length} daily bars available; need at least ${needed})`;
+    }
+    const returns: number[] = [];
+    for (let i = closes.length - lookback; i < closes.length; i += 1) {
+      const prev = closes[i - 1]!;
+      const curr = closes[i]!;
+      if (isLog) {
+        if (curr <= 0 || prev <= 0) {
+          return `Requested: ${lookback}d ${label} z-score unavailable (non-positive close in lookback window)`;
+        }
+        returns.push(Math.log(curr / prev) * 100);
+      } else {
+        returns.push(((curr - prev) / prev) * 100);
+      }
+    }
+    const stats = sampleMeanAndStd(returns);
+    const latestRet = returns[returns.length - 1]!;
+    if (stats && stats.std > 0) {
+      const z = (latestRet - stats.mean) / stats.std;
+      return `Requested: ${lookback}d ${label} z-score = ${fmtSigned(z, 2)} (latest ${fmtSigned(latestRet, 2, '%')}, ${lookback}d mean ${fmtSigned(stats.mean, 2, '%')}, std ${stats.std.toFixed(2)}%)`;
+    }
+    return `Requested: ${lookback}d ${label} z-score unavailable (zero variance over lookback window)`;
+  }
+
+  const priceWin = closes.slice(-lookback);
+  const priceStats = closes.length >= lookback ? sampleMeanAndStd(priceWin) : null;
+  const priceZ = priceStats && priceStats.std > 0
+    ? (closes[closes.length - 1]! - priceStats.mean) / priceStats.std
+    : null;
+  if (priceZ !== null && priceStats) {
+    return `Requested: ${lookback}d closing-price z-score = ${fmtSigned(priceZ, 2)} (${lookback}d mean ${fmtPrice(sign, priceStats.mean)}, std ${fmtPrice(sign, priceStats.std)})`;
+  }
+  const reason = closes.length < lookback
+    ? `only ${closes.length} daily bars available; need at least ${lookback}`
+    : 'zero variance over lookback window';
+  return `Requested: ${lookback}d closing-price z-score unavailable (${reason})`;
+}
+
 function formatSymbolTechnicals(
   symbol: string,
   history: StockHistoryResult,
   derived: DerivedMetricSpec | null,
+  nowMs: number,
 ): string {
-  const candles = history.candles;
+  const candles = settledDailyCandles(history, nowMs);
   const latestTs = candles[candles.length - 1]?.timestamp ?? 0;
-  const sixMonthSlice = candles.filter((c) => c.timestamp >= latestTs - SIX_MONTHS_MS);
+  // Anchor the 6-month risk slice to request time (`nowMs`), matching the
+  // Stock Analysis panel's rolling Yahoo `range=6mo` window even for halted
+  // listings whose latest bar is weeks old.
+  const sixMonthSlice = candles.filter((c) => c.timestamp >= nowMs - SIX_MONTHS_MS);
   const panelCandles = sixMonthSlice.length >= 30 ? sixMonthSlice : candles;
   const tech = buildTechnicalSnapshot(panelCandles);
   const sign = currencySign(history.currency);
@@ -638,12 +821,18 @@ function formatSymbolTechnicals(
       && (derived.maPeriod < MIN_INDICATOR_PERIOD || derived.maPeriod > MAX_MA_PERIOD);
     const zOutOfRange = derived.zLookback !== null
       && (derived.zLookback < MIN_INDICATOR_PERIOD || derived.zLookback > MAX_Z_LOOKBACK);
+    const combinedMaDistanceZ = Boolean(
+      derived.maType
+      && derived.maPeriod !== null
+      && derived.zLookback !== null
+      && derived.zSeries === 'ma_distance',
+    );
 
-    if (derived.maType && derived.maPeriod !== null) {
+    if (combinedMaDistanceZ && derived.maType && derived.maPeriod !== null && derived.zLookback !== null) {
       const label = `${derived.maPeriod}d ${derived.maType.toUpperCase()}`;
       if (maOutOfRange) {
         parts.push(`Requested ${label}: unavailable (supported period range is ${MIN_INDICATOR_PERIOD}-${MAX_MA_PERIOD} trading days)`);
-      } else if (zOutOfRange && derived.zLookback !== null) {
+      } else if (zOutOfRange) {
         const maOnly = computeMaDistanceMetrics(closes, derived.maType, derived.maPeriod, null);
         const maText = maOnly
           ? `${label} ${fmtPrice(sign, maOnly.maValue)} (distance ${fmtSigned(maOnly.distancePct, 2, '%')}); `
@@ -653,64 +842,35 @@ function formatSymbolTechnicals(
         const metrics = computeMaDistanceMetrics(closes, derived.maType, derived.maPeriod, derived.zLookback);
         if (!metrics) {
           parts.push(`Requested ${label}: unavailable (only ${candles.length} daily bars available; need at least ${derived.maPeriod})`);
-        } else if (derived.zLookback !== null) {
-          if (metrics.zScore !== null && metrics.zMeanPct !== null && metrics.zStdPct !== null) {
-            parts.push(
-              `Requested: ${label} ${fmtPrice(sign, metrics.maValue)} (distance ${fmtSigned(metrics.distancePct, 2, '%')}); ${derived.zLookback}d z-score of % distance from ${label} = ${fmtSigned(metrics.zScore, 2)} (${derived.zLookback}d mean ${fmtSigned(metrics.zMeanPct, 2, '%')}, std ${metrics.zStdPct.toFixed(2)}%)`,
-            );
-          } else {
-            const reason = metrics.neededBarsForZ && candles.length < metrics.neededBarsForZ
-              ? `only ${candles.length} daily bars available; need at least ${metrics.neededBarsForZ}`
-              : 'zero variance over lookback window';
-            parts.push(
-              `Requested: ${label} ${fmtPrice(sign, metrics.maValue)} (distance ${fmtSigned(metrics.distancePct, 2, '%')}); ${derived.zLookback}d z-score unavailable (${reason})`,
-            );
-          }
+        } else if (metrics.zScore !== null && metrics.zMeanPct !== null && metrics.zStdPct !== null) {
+          parts.push(
+            `Requested: ${label} ${fmtPrice(sign, metrics.maValue)} (distance ${fmtSigned(metrics.distancePct, 2, '%')}); ${derived.zLookback}d z-score of % distance from ${label} = ${fmtSigned(metrics.zScore, 2)} (${derived.zLookback}d mean ${fmtSigned(metrics.zMeanPct, 2, '%')}, std ${metrics.zStdPct.toFixed(2)}%)`,
+          );
         } else {
-          parts.push(`Requested: ${label} ${fmtPrice(sign, metrics.maValue)} (distance ${fmtSigned(metrics.distancePct, 2, '%')})`);
+          const reason = metrics.neededBarsForZ && candles.length < metrics.neededBarsForZ
+            ? `only ${candles.length} daily bars available; need at least ${metrics.neededBarsForZ}`
+            : 'zero variance over lookback window';
+          parts.push(
+            `Requested: ${label} ${fmtPrice(sign, metrics.maValue)} (distance ${fmtSigned(metrics.distancePct, 2, '%')}); ${derived.zLookback}d z-score unavailable (${reason})`,
+          );
         }
       }
-    } else if (derived.zLookback !== null) {
-      const lookback = derived.zLookback;
-      if (derived.zSeries === 'unsupported') {
-        const seriesName = derived.unsupportedSeries || 'requested series';
-        parts.push(`Requested: ${lookback}d z-score of ${seriesName}: unavailable (only moving-average distance, daily-return, and closing-price z-scores are computed)`);
-      } else if (zOutOfRange) {
-        parts.push(`Requested: ${lookback}d z-score unavailable (supported lookback range is ${MIN_INDICATOR_PERIOD}-${MAX_Z_LOOKBACK} trading days)`);
-      } else if (derived.zSeries === 'returns') {
-        const needed = lookback + 1;
-        if (closes.length < needed) {
-          parts.push(`Requested: ${lookback}d daily-return z-score unavailable (only ${candles.length} daily bars available; need at least ${needed})`);
+    } else {
+      if (derived.maType && derived.maPeriod !== null) {
+        const label = `${derived.maPeriod}d ${derived.maType.toUpperCase()}`;
+        if (maOutOfRange) {
+          parts.push(`Requested ${label}: unavailable (supported period range is ${MIN_INDICATOR_PERIOD}-${MAX_MA_PERIOD} trading days)`);
         } else {
-          const returns: number[] = [];
-          for (let i = closes.length - lookback; i < closes.length; i += 1) {
-            const prev = closes[i - 1]!;
-            const curr = closes[i]!;
-            returns.push(((curr - prev) / prev) * 100);
-          }
-          const stats = sampleMeanAndStd(returns);
-          const latestRet = returns[returns.length - 1]!;
-          if (stats && stats.std > 0) {
-            const z = (latestRet - stats.mean) / stats.std;
-            parts.push(`Requested: ${lookback}d daily-return z-score = ${fmtSigned(z, 2)} (latest ${fmtSigned(latestRet, 2, '%')}, ${lookback}d mean ${fmtSigned(stats.mean, 2, '%')}, std ${stats.std.toFixed(2)}%)`);
+          const metrics = computeMaDistanceMetrics(closes, derived.maType, derived.maPeriod, null);
+          if (!metrics) {
+            parts.push(`Requested ${label}: unavailable (only ${candles.length} daily bars available; need at least ${derived.maPeriod})`);
           } else {
-            parts.push(`Requested: ${lookback}d daily-return z-score unavailable (zero variance over lookback window)`);
+            parts.push(`Requested: ${label} ${fmtPrice(sign, metrics.maValue)} (distance ${fmtSigned(metrics.distancePct, 2, '%')})`);
           }
         }
-      } else {
-        const priceWin = closes.slice(-lookback);
-        const priceStats = closes.length >= lookback ? sampleMeanAndStd(priceWin) : null;
-        const priceZ = priceStats && priceStats.std > 0
-          ? (closes[closes.length - 1]! - priceStats.mean) / priceStats.std
-          : null;
-        if (priceZ !== null && priceStats) {
-          parts.push(`Requested: ${lookback}d closing-price z-score = ${fmtSigned(priceZ, 2)} (${lookback}d mean ${fmtPrice(sign, priceStats.mean)}, std ${fmtPrice(sign, priceStats.std)})`);
-        } else {
-          const reason = candles.length < lookback
-            ? `only ${candles.length} daily bars available; need at least ${lookback}`
-            : 'zero variance over lookback window';
-          parts.push(`Requested: ${lookback}d closing-price z-score unavailable (${reason})`);
-        }
+      }
+      if (derived.zLookback !== null) {
+        parts.push(formatIndependentZScore(closes, sign, derived, derived.zLookback, zOutOfRange));
       }
     }
   }
@@ -743,14 +903,21 @@ function findPriorTechnicalTurn(priorUserTurns: readonly string[] | undefined, p
   return null;
 }
 
-function findPriorMaSpec(priorUserTurns: readonly string[] | undefined, prevUserTurn: string | undefined): DerivedMetricSpec | null {
+function findPriorDerivedSpec(
+  priorUserTurns: readonly string[] | undefined,
+  prevUserTurn: string | undefined,
+): DerivedMetricSpec | null {
   const turns = priorUserTurns && priorUserTurns.length > 0
     ? priorUserTurns
     : prevUserTurn ? [prevUserTurn] : [];
   for (let i = turns.length - 1; i >= 0; i -= 1) {
     const turn = turns[i]!;
     const spec = parseDerivedMetricSpec(turn);
-    if (spec?.maType && spec.maPeriod !== null) return spec;
+    // Stop at the most recent turn with any explicit derived calculation so
+    // an older MA is never revived past a newer return/price/indicator query.
+    if (spec && ((spec.maType && spec.maPeriod !== null) || hasExplicitZSeries(turn, spec))) {
+      return spec;
+    }
     const turnSymbols = extractSymbolsFromText(turn, true);
     if (!asksForStockTechnicals(turn) && !isTickerOnlyFollowUp(turn, turnSymbols)) break;
   }
@@ -778,24 +945,40 @@ export async function loadAnalystStockTechnicals(
     ?? (priorTechnicalTurn ? parseDerivedMetricSpec(priorTechnicalTurn) : null);
 
   // Follow-ups that ask for a z-score of "that distance" or adjust only the
-  // lookback window ("Use a 30-day z-score instead") inherit the prior turn's
-  // MA type and period unless the current turn explicitly asks for prices,
-  // returns, or another series.
+  // lookback window ("Use a 30-day z-score instead") inherit the most recent
+  // explicit derived series (MA distance, returns, log returns, etc.) unless
+  // the current turn explicitly names a different series.
   if (
     derived
     && derived.maType === null
     && derived.zLookback !== null
-    && derived.zSeries === 'price'
-    && !Z_PRICE_CUE_RE.test(currentTurn)
+    && (!hasExplicitZSeries(currentTurn, derived) || derived.zSeries === 'ma_distance')
   ) {
-    const priorMa = findPriorMaSpec(input.priorUserTurns, input.prevUserTurn);
-    if (priorMa?.maType && priorMa.maPeriod !== null) {
-      derived = {
-        ...derived,
-        maType: priorMa.maType,
-        maPeriod: priorMa.maPeriod,
-        zSeries: 'ma_distance',
-      };
+    const priorSpec = findPriorDerivedSpec(input.priorUserTurns, input.prevUserTurn);
+    if (priorSpec) {
+      if (derived.zSeries === 'ma_distance') {
+        if (priorSpec.maType && priorSpec.maPeriod !== null) {
+          derived = {
+            ...derived,
+            maType: priorSpec.maType,
+            maPeriod: priorSpec.maPeriod,
+            zSeries: 'ma_distance',
+          };
+        }
+      } else if (priorSpec.zSeries && priorSpec.zSeries !== 'ma_distance') {
+        derived = {
+          ...derived,
+          zSeries: priorSpec.zSeries,
+          ...(priorSpec.unsupportedSeries ? { unsupportedSeries: priorSpec.unsupportedSeries } : {}),
+        };
+      } else if (priorSpec.maType && priorSpec.maPeriod !== null) {
+        derived = {
+          ...derived,
+          maType: priorSpec.maType,
+          maPeriod: priorSpec.maPeriod,
+          zSeries: 'ma_distance',
+        };
+      }
     }
   }
 
@@ -814,10 +997,14 @@ export async function loadAnalystStockTechnicals(
   // If the caller already disconnected, avoid launching shared upstream fetches.
   if (input.signal?.aborted) return undefined;
 
-  const fetchHistory = input.fetchHistory ?? fetchCachedDailyHistory;
+  let budgetExpired = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const budgetMs = input.budgetMs ?? STOCK_TECHNICALS_BUDGET_MS;
   const expired = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), STOCK_TECHNICALS_BUDGET_MS);
+    timer = setTimeout(() => {
+      budgetExpired = true;
+      resolve(null);
+    }, budgetMs);
   });
   let onParentAbort: (() => void) | undefined;
   const parentAborted = input.signal
@@ -828,21 +1015,106 @@ export async function loadAnalystStockTechnicals(
     : null;
   const races: Promise<null>[] = parentAborted ? [expired, parentAborted] : [expired];
 
-  let settled: Array<{ symbol: string; history: StockHistoryResult | null }>;
+  let settled: SymbolHistoryOutcome[];
   try {
-    settled = await Promise.all(
-      symbols.map(async (symbol): Promise<{ symbol: string; history: StockHistoryResult | null }> => {
-        try {
-          const history = await Promise.race([
-            fetchHistory(symbol).catch(() => null),
-            ...races,
-          ]);
-          return { symbol, history: history && history.candles.length >= 30 ? history : null };
-        } catch {
-          return { symbol, history: null };
+    if (input.fetchHistory) {
+      const fetchHistory = input.fetchHistory;
+      settled = await Promise.all(
+        symbols.map(async (symbol): Promise<SymbolHistoryOutcome> => {
+          try {
+            const history = await Promise.race([
+              fetchHistory(symbol).catch(() => null),
+              ...races,
+            ]);
+            return {
+              symbol,
+              history: history && settledDailyCandles(history, nowMs).length >= 30 ? history : null,
+            };
+          } catch {
+            return { symbol, history: null };
+          }
+        }),
+      );
+    } else {
+      // Phase 1: resolve cached tickers in one Redis pipeline round-trip (free,
+      // zero Yahoo provider budget spent).
+      const bySymbol = new Map<string, SymbolHistoryOutcome>();
+      const cachedBatch = await Promise.race([
+        getCachedJsonBatch(symbols.map(stockCandlesCacheKey)).catch(() => new Map<string, unknown>()),
+        ...races,
+      ]);
+      if (cachedBatch instanceof Map) {
+        for (const symbol of symbols) {
+          const hit = cachedBatch.get(stockCandlesCacheKey(symbol));
+          if (isValidStockHistory(hit)) {
+            bySymbol.set(symbol, {
+              symbol,
+              history: settledDailyCandles(hit, nowMs).length >= 30 ? hit : null,
+            });
+          }
         }
-      }),
-    );
+      }
+
+      // Phase 2: fetch remaining uncached tickers sequentially through the
+      // per-user daily Yahoo provider-work quota. `yahooGate` already
+      // serializes isolate Yahoo requests at 600 ms spacing, so running misses
+      // sequentially avoids queueing trailing gate turns if the caller aborts,
+      // the turn budget expires, or the user hits their daily cap mid-turn.
+      let uncachedStarted = 0;
+      let stickySkipReason: SymbolFetchSkipReason = null;
+      const reserveProviderSlot = input.reserveProviderQuota
+        ?? (() => reserveAnalystStockProviderQuota({
+          userId: input.quotaUserId,
+          pipeline: (cmds) => runRedisPipeline(cmds, true),
+        }));
+      const gate: CachedHistoryGate = {
+        signal: input.signal,
+        isBudgetExpired: () => budgetExpired,
+        hasTurnSlot: () => uncachedStarted < MAX_UNCACHED_FETCHES_PER_TURN,
+        consumeTurnSlot: () => { uncachedStarted += 1; },
+        reserveProviderSlot,
+      };
+
+      for (const symbol of symbols) {
+        if (bySymbol.has(symbol)) continue;
+        if (input.signal?.aborted || budgetExpired) {
+          bySymbol.set(symbol, { symbol, history: null });
+          continue;
+        }
+        if (stickySkipReason) {
+          bySymbol.set(symbol, { symbol, history: null, skippedReason: stickySkipReason });
+          continue;
+        }
+        try {
+          const outcome = await Promise.race([
+            fetchCachedDailyHistory(symbol, gate).catch(
+              (): { history: StockHistoryResult | null; skippedReason: SymbolFetchSkipReason } => ({
+                history: null,
+                skippedReason: null,
+              }),
+            ),
+            ...races.map((r) => r.then(
+              (): { history: StockHistoryResult | null; skippedReason: SymbolFetchSkipReason } => ({
+                history: null,
+                skippedReason: null,
+              }),
+            )),
+          ]);
+          if (outcome.skippedReason) stickySkipReason = outcome.skippedReason;
+          bySymbol.set(symbol, {
+            symbol,
+            history: outcome.history && settledDailyCandles(outcome.history, nowMs).length >= 30
+              ? outcome.history
+              : null,
+            skippedReason: outcome.skippedReason,
+          });
+        } catch {
+          bySymbol.set(symbol, { symbol, history: null });
+        }
+      }
+
+      settled = symbols.map((symbol) => bySymbol.get(symbol) ?? { symbol, history: null });
+    }
   } finally {
     clearTimeout(timer);
     if (onParentAbort) input.signal?.removeEventListener('abort', onParentAbort);
@@ -854,10 +1126,14 @@ export async function loadAnalystStockTechnicals(
     `Computed from daily price history (same technical engine as the Stock Analysis panel). Snapshot ${utcMinute(nowMs)}.`,
   ];
 
-  for (const { symbol, history } of settled) {
+  for (const { symbol, history, skippedReason } of settled) {
     if (history) {
       loadedCount += 1;
-      lines.push(formatSymbolTechnicals(symbol, history, derived));
+      lines.push(formatSymbolTechnicals(symbol, history, derived, nowMs));
+    } else if (skippedReason === 'cap-exceeded') {
+      lines.push(`- ${symbol}: live daily price history skipped (daily stock technical lookup budget reached; cached tickers remain available and the budget resets at UTC midnight — or open the Stock Analysis panel).`);
+    } else if (skippedReason === 'quota-unavailable') {
+      lines.push(`- ${symbol}: live daily price history temporarily unavailable (quota service unavailable).`);
     } else {
       lines.push(`- ${symbol}: daily price history unavailable (symbol not found, delisted, insufficient history, or upstream timeout).`);
     }

@@ -956,7 +956,15 @@ export async function fetchExtendedHoursQuote(
 }
 
 export type YahooHistoryOutcome =
-  | { status: 'success'; history: { candles: Candle[]; currency: string } }
+  | {
+      status: 'success';
+      history: {
+        candles: Candle[];
+        currency: string;
+        regularSessionStartMs?: number;
+        regularSessionEndMs?: number;
+      };
+    }
   | { status: 'invalid-symbol' }
   | { status: 'unavailable' }
   /** The request itself rejected (timeout, network). Transient, so never negatively cached as absence. */
@@ -1041,9 +1049,21 @@ export async function fetchYahooHistoryOutcome(
   }
 
   if (candles.length < 30) return { status: 'unavailable' };
+  const regular = result?.meta?.currentTradingPeriod?.regular;
+  const regularSessionStartMs = typeof regular?.start === 'number' && Number.isFinite(regular.start)
+    ? regular.start * 1000
+    : undefined;
+  const regularSessionEndMs = typeof regular?.end === 'number' && Number.isFinite(regular.end)
+    ? regular.end * 1000
+    : undefined;
   return {
     status: 'success',
-    history: { candles, currency: result?.meta?.currency || 'USD' },
+    history: {
+      candles,
+      currency: result?.meta?.currency || 'USD',
+      ...(regularSessionStartMs !== undefined ? { regularSessionStartMs } : {}),
+      ...(regularSessionEndMs !== undefined ? { regularSessionEndMs } : {}),
+    },
   };
 }
 

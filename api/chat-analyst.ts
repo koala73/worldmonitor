@@ -327,12 +327,16 @@ export default async function handler(req: Request): Promise<Response> {
     // from its allowed providers (ai-routing-policy.ts). The routing lookup
     // reads only the caller, so it runs alongside the context reads instead of
     // adding its round trip before the first streamed token.
+    const stockTechnicalsQuotaUserId = premiumIdentity.kind === 'enterprise'
+      ? premiumIdentity.quotaUserId
+      : premiumIdentity.userId;
     const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
     const [context, routingDecision, entitlements] = await Promise.all([
       assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, {
         routingDecisionPromise,
         priorUserTurns,
         prevAssistantTurn,
+        stockTechnicalsQuotaUserId,
         signal: req.signal,
         onProviderAccepted: markQuotaAccepted,
       }),

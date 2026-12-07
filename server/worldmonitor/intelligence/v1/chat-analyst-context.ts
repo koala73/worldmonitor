@@ -2024,6 +2024,8 @@ export interface AssembleAnalystContextOptions {
   intelHistoryFetcher?: IntelHistoryFetcher;
   /** Injectable test hook to bypass live Yahoo/Redis daily-candle calls (#12097). */
   stockHistoryFetcher?: StockHistoryFetcher;
+  /** Caller principal for the per-user daily Yahoo provider-work quota (#12097). */
+  stockTechnicalsQuotaUserId?: string | null;
   /** The conversation's earlier user turns, oldest first: a run of place-only follow-ups keeps its dataset. */
   priorUserTurns?: readonly string[];
   /** The most recent assistant answer, used to resolve tickers on follow-up technical questions (#12097). */
@@ -2609,6 +2611,7 @@ export async function assembleAnalystContext(
         priorUserTurns: effectivePriorUserTurns,
         nowMs,
         signal: options?.signal,
+        quotaUserId: options?.stockTechnicalsQuotaUserId,
         fetchHistory: options?.stockHistoryFetcher,
       }),
     ]),
