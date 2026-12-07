@@ -247,6 +247,10 @@ describe('paintShellHeadlines in the boot skeleton', () => {
     expect(INDEX_HTML).toContain('.skeleton-panel[data-shell-headlines] .skeleton-panel-body{');
     expect(INDEX_HTML).toContain('.skeleton-panel .item-title{');
     expect(INDEX_HTML).toContain('.skeleton-panel .item-snippet{');
+    expect(INDEX_HTML).not.toContain('.skeleton-panel .item-snippet{font-size:14px}');
+    const mainCss = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+    expect(mainCss).toMatch(/\.item-snippet\s*\{[^}]*font-size:\s*calc\(var\(--fs-sm\)\s*\*\s*var\(--wm-panel-effective-scale,\s*1\)\)/);
+    expect(mainCss).toMatch(/\.item-snippet\s*\{[^}]*color:\s*var\(--text-dim\)/);
   });
 });
 

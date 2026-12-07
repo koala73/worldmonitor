@@ -208,8 +208,9 @@ export function createMissionPickerPopover(
   } = options;
 
   const popover = document.createElement('div');
+  const initiallyCollapsed = mobile && trigger === 'auto' && !activePreset;
   const mobileClasses = mobile
-    ? ` mission-preset-popover--mobile${trigger === 'auto' ? ' mission-preset-popover--mobile-auto' : ''}`
+    ? ` mission-preset-popover--mobile${trigger === 'auto' ? ' mission-preset-popover--mobile-auto' : ''}${initiallyCollapsed ? ' mission-preset-popover--mobile-collapsed' : ''}`
     : '';
   popover.className = `mission-preset-popover${mobileClasses}`;
   popover.setAttribute('role', 'dialog');
@@ -276,13 +277,16 @@ export function createMissionPickerPopover(
         <strong>${escapeHtml(heading)}</strong>
       </div>
       <div class="mission-preset-popover__actions">
+        ${initiallyCollapsed ? '<button type="button" class="mission-preset-expand" data-mission-expand aria-expanded="false" aria-controls="missionPresetBody">Choose</button>' : ''}
         ${showReset ? '<button type="button" class="mission-preset-reset" data-mission-reset>Reset</button>' : ''}
         <button type="button" class="mission-preset-close" data-mission-close aria-label="Close mission presets">×</button>
       </div>
     </div>
-    <div class="mission-preset-popover__list mission-preset-popover__list--primary">${primaryHtml}</div>
-    ${secondarySection}
-    ${footerSection}
+    <div id="missionPresetBody" class="mission-preset-popover__body" data-mission-body ${initiallyCollapsed ? 'hidden' : ''}>
+      <div class="mission-preset-popover__list mission-preset-popover__list--primary">${primaryHtml}</div>
+      ${secondarySection}
+      ${footerSection}
+    </div>
   `, 'Mission preset popover renders static preset metadata and curated country names with escaped values'));
 
   const countryNameByCode = new Map(countryJump.all.map((entry) => [entry.code, entry.name]));
@@ -322,6 +326,22 @@ export function createMissionPickerPopover(
     if (!code) return;
     const name = countryNameByCode.get(code) ?? code;
     onSelectCountry(code, name);
+  });
+
+  const expandBtn = popover.querySelector<HTMLButtonElement>('[data-mission-expand]');
+  const bodyEl = popover.querySelector<HTMLElement>('[data-mission-body]');
+  expandBtn?.addEventListener('click', () => {
+    if (!bodyEl) return;
+    popover.classList.remove('mission-preset-popover--mobile-collapsed');
+    bodyEl.hidden = false;
+    expandBtn.setAttribute('aria-expanded', 'true');
+    if (document.activeElement === expandBtn) {
+      const nextFocus = bodyEl.querySelector<HTMLElement>('button:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        ?? popover.querySelector<HTMLElement>('[data-mission-close]');
+      nextFocus?.focus();
+    }
+    expandBtn.hidden = true;
+    onLayoutChange?.();
   });
 
   const moreToggle = popover.querySelector<HTMLButtonElement>('[data-mission-more-toggle]');
