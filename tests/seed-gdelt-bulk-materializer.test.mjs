@@ -50,6 +50,7 @@ function exportRow({
   id = 'event-1',
   timestamp = '20260730120000',
   country = 'SU',
+  url = `https://example.com/${id}`,
 }) {
   const fields = Array.from({ length: 61 }, () => '');
   fields[0] = id;
@@ -64,7 +65,7 @@ function exportRow({
   fields[34] = '-3';
   fields[53] = country;
   fields[59] = timestamp;
-  fields[60] = `https://example.com/${id}`;
+  fields[60] = url;
   return fields.join('\t');
 }
 
@@ -543,6 +544,45 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
       ['gdelt-event-event-1', 'gdelt-event-prior'],
     );
     assert.equal(result.topics.find((topic) => topic.id === 'military').articles.length, 1);
+  });
+
+  it('gives a conflict event the headline of its source article when the headline names its country (#12015)', async () => {
+    const longTail = ' after talks collapse'.repeat(20);
+    const result = await fetchMaterializedGdelt({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
+      _now: () => Date.parse('2026-07-30T12:05:00Z'),
+      _readSnapshot: async () => null,
+      _fetchFiles: async () => [
+        {
+          descriptor: { kind: 'gkg', timestamp: '20260730120000' },
+          csv: [
+            gkgRow({}),
+            gkgRow({ id: 'gkg-sudan', url: 'https://example.com/named', title: 'Sudanese army shells RSF positions in El Fasher' }),
+            gkgRow({ id: 'gkg-ohio', url: 'https://example.com/elsewhere', title: 'Family remembers Springfield father shot outside store' }),
+            gkgRow({ id: 'gkg-long', url: 'https://example.com/long', title: `Sudan ceasefire breaks down${longTail}` }),
+          ].join('\n'),
+        },
+        {
+          descriptor: { kind: 'export', timestamp: '20260730120000' },
+          csv: [
+            exportRow({ id: 'named' }),
+            exportRow({ id: 'elsewhere' }),
+            exportRow({ id: 'long' }),
+            exportRow({ id: 'no-article' }),
+            exportRow({ id: 'fragment', url: 'https://EXAMPLE.com/named#comments' }),
+          ].join('\n'),
+        },
+      ],
+    });
+
+    const titles = Object.fromEntries(result._conflict.events.map((event) => [event.id, event.title]));
+    assert.equal(titles['gdelt-event-named'], 'Sudanese army shells RSF positions in El Fasher');
+    assert.equal(titles['gdelt-event-elsewhere'], undefined, 'a headline that does not name the country is not attached');
+    assert.equal(titles['gdelt-event-no-article'], undefined);
+    assert.equal(titles['gdelt-event-fragment'], 'Sudanese army shells RSF positions in El Fasher', 'the export URL is matched in the GKG URL form');
+    assert.ok(titles['gdelt-event-long'].startsWith('Sudan ceasefire breaks down after talks collapse'));
+    assert.ok(titles['gdelt-event-long'].length <= 200, `headline is capped; got ${titles['gdelt-event-long'].length}`);
   });
 
   it('reads the previous per-country index from its own key and merges the cohort into it (#7748)', async () => {

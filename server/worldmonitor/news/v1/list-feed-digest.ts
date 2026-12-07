@@ -538,7 +538,7 @@ export function suppressRevoked(
     next.coverage = {
       ...next.coverage,
       itemsServed: items.length,
-      publisherCount: new Set(items.map((i) => publisherFamilyFor(i?.source ?? ''))).size,
+      publisherCount: new Set(items.map((i) => publisherFamilyFor(i?.publisherName || i?.source || ''))).size,
     };
   }
   return { data: next, dropped };
@@ -681,10 +681,10 @@ function markFallbackCoverageStale(
       state: 'stale',
       attemptedAt,
       itemsServed: items.length,
-      publisherCount: new Set(items.map(item => publisherFamilyFor(item?.source ?? ''))).size,
+      publisherCount: new Set(items.map(item => publisherFamilyFor(item?.publisherName || item?.source || ''))).size,
       // No record of the ranked pool survives in pre-coverage content.
       itemsConsidered: items.length,
-      publishersConsidered: new Set(items.map(item => publisherFamilyFor(item?.source ?? ''))).size,
+      publishersConsidered: new Set(items.map(item => publisherFamilyFor(item?.publisherName || item?.source || ''))).size,
       feedTotal: 0,
       feedCompleted: 0,
       categoryTotal: Object.keys(categoryStates).length,
