@@ -8,9 +8,17 @@ World Monitor 的所有重要变更均记录于此。通过 [RSS](https://www.wo
 
 <Update label="Unreleased" description="Unreleased">
 
+</Update>
+
+<Update label="v2.11.11 - December 07, 2026" description="v2.11.11">
+
 ### 新增
 
 - **跨模态物理验证方法论与 MCP `verify_claim` 物理模式文档**（#11761、#11762、#11763、#11764、#11766、#11767、#11814）：补充 `POST /api/news/v1/verify-claim-physical`（每客户端每 `60 s` 限流 `15` 次）与 MCP `verify_claim`（`include_physical: true`，可选 `lat`、`lon`、`claimed_at_ms`、`media_urls`）方法论及参考文档，涵盖 STAC 轨道过境、NASA FIRMS 火点、UKMTO/NGA 海事警告、航空 NOTAM/延误、Cloudflare Radar 国家断网及 USGS/NRCan `M4.5+` 地震目录；说明在线 RPC 对 `media:sighting:v1:url:<sha256>` 执行只读规范化 URL / 精确哈希目击检索（不发起 HTTP 抓取），并区分仅在输入项携带指纹（如离线回放）时触发的感知 `dHash`（汉明距离 `<= 6`）聚类与 `>= 24 h` 旧图复用检测、基于合成上传者隔离夹具集 `tests/fixtures/physical-verify/uploader-holdout.json`（`18`/`12`）校准的 `0.75` 定位门槛、`sensors-blind` 与 `observed-quiet` 的边界、可重放 `VerdictTrace` 审计，以及 `/verify`、突发警报徽章与 `scripts/replay-physical-verdicts.mjs`。[方法论](https://www.worldmonitor.app/docs/zh/methodology/physical-verification)。
+
+### 修复
+
+- **桌面版 WM Analyst 不再报 Error 404**（#12079）：桌面应用改为从云端流式返回 Analyst 和 Widget Builder 的回答，不再在 3 秒后超时，超时时返回 504 而非 404。
 
 </Update>
 

@@ -1,4 +1,6 @@
 import { readChunkModule } from '@/bootstrap/chunk-reload';
+import { fillDeferredHeadlines } from '@/bootstrap/shell-headlines';
+import { FIRST_HEADLINES_CATEGORY, primedFirstHeadlines } from '@/services/first-headlines-prefetch';
 import { whenDashboardStylesReady } from '@/bootstrap/dashboard-styles';
 import { launchWidgetBuilder, type WidgetBuilderLaunchOutcome } from '@/app/widget-builder-launch';
 import { clearTelegramIntelCache } from '@/services/telegram-intel-generation';
@@ -30,7 +32,7 @@ import {
 } from '@/app/responsive-zone-listener';
 import { getLoadedAlertsNearLocation } from '@/services/geo-convergence-lazy';
 import { effectivePubDateMs } from '@/services/feed-date';
-import type { ClusteredEvent, MapLayers, PanelConfig } from '@/types';
+import type { ClusteredEvent, MapLayers, NewsItem, PanelConfig } from '@/types';
 import type { RelatedAsset } from '@/types';
 import type { TheaterPostureSummary } from '@/services/military-surge';
 import type { NewsPanel } from '@/components/NewsPanel';
@@ -58,14 +60,15 @@ import {
   countAvailableHiddenPanels,
   enforceFreePanelLimit,
 } from '@/config';
-import { CANONICAL_FEEDS_META as CANONICAL_FEEDS } from '@/config/feeds-meta';
+import { CANONICAL_FEEDS_META as CANONICAL_FEEDS, FEEDS_META as FEEDS } from '@/config/feeds-meta';
 import { BETA_MODE } from '@/config/beta';
 import {
   DYNAMIC_PANEL_NATURAL_FOOTPRINTS,
   PANEL_NATURAL_FOOTPRINTS,
 } from '@/config/panel-footprints';
 import { NQ_PULSE_DISCLOSURE } from '@/config/nq-context';
-import { t } from '@/services/i18n';
+import { getCurrentLanguage, t } from '@/services/i18n';
+import { protoItemToNewsItem } from '@/services/news-digest-items';
 import { getPanelDisplayName } from '@/services/panel-display-name';
 import { getCurrentTheme } from '@/utils';
 import { trackCriticalBannerAction, trackCheckoutSuccess, trackCheckoutFailed, trackGateHit, trackMapViewChange, trackLayoutCustomized, replayPendingCheckoutSuccess, replayPendingProFunnelEvents, replayPendingConversionEvents, replayPendingMissionReturn, bucketAnalystTier, type AnalystEntrySurface } from '@/services/analytics';
@@ -3823,7 +3826,7 @@ export class PanelLayoutManager implements AppModule {
       // the second news load re-rendered every category; now that the load runs
       // once per work-list that second chance is gone and the panel spins until the
       // 20-minute refresh (#5376). `renderNews([])` is what shows the empty state.
-      const existingItems = this.ctx.newsByCategory[categoryKey];
+      const existingItems = this.ctx.newsByCategory[categoryKey] ?? this.firstHeadlinesPreviewItems(categoryKey);
       if (existingItems) {
         const filteredItems = this.filterItemsByTimeRange(existingItems);
         if (filteredItems.length === 0 && existingItems.length > 0) {
@@ -4030,6 +4033,27 @@ export class PanelLayoutManager implements AppModule {
     });
   }
 
+  /** The first panel's sources NewsPanel will show: its feeds the visitor has not turned off (as loadNewsCategory filters). */
+  private firstHeadlinesSourceFilter(): (source: string) => boolean {
+    const feeds = FEEDS[FIRST_HEADLINES_CATEGORY] ?? CANONICAL_FEEDS[FIRST_HEADLINES_CATEGORY] ?? [];
+    const feedNames = new Set(feeds.map((feed) => feed.name));
+    return (source) => feedNames.has(source) && !this.ctx.disabledSources.has(source);
+  }
+
+  /**
+   * The headlines the deferred shell was showing, for a NewsPanel that mounts
+   * before the news load has delivered its category. Rendered only: the data
+   * loader still owns `newsByCategory`, so these never count as loaded news.
+   */
+  private firstHeadlinesPreviewItems(categoryKey: string): NewsItem[] | undefined {
+    if (categoryKey !== FIRST_HEADLINES_CATEGORY) return undefined;
+    const items = primedFirstHeadlines(SITE_VARIANT, getCurrentLanguage())?.categories[categoryKey]?.items;
+    if (!items) return undefined;
+    const isEnabled = this.firstHeadlinesSourceFilter();
+    const shown = items.map(protoItemToNewsItem).filter((item) => isEnabled(item.source));
+    return shown.length > 0 ? shown : undefined;
+  }
+
   private deferPanelMount(key: string, panel: Panel | null, grid: HTMLElement | null, withShell: boolean): void {
     const placeholder = withShell && grid
       ? createDeferredPanelShell(key, this.ctx.panelSettings[key]?.name ?? key, this.getDeferredPanelShellFootprint(key))
@@ -4046,6 +4070,10 @@ export class PanelLayoutManager implements AppModule {
       applyPanelFontScale(placeholder, this.ctx.panelSettings[key]?.fontScale);
       this.insertByOrder(grid, placeholder, key);
       this.mobilePanelNav?.applyToNewPanel(placeholder);
+      // Keep the headlines the boot skeleton was showing on screen until
+      // NewsPanel mounts, narrowed to the sources it will show: the category's
+      // feeds the visitor has not turned off (as loadNewsCategory filters).
+      if (key === FIRST_HEADLINES_CATEGORY) fillDeferredHeadlines(placeholder, this.firstHeadlinesSourceFilter());
     }
     const existing = this.deferredPanelMounts.get(key);
     existing?.observer?.disconnect();
@@ -5217,7 +5245,14 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private applyTimeRangeFilterToNewsPanels(): void {
-    Object.entries(this.ctx.newsByCategory).forEach(([category, items]) => {
+    const byCategory = Object.entries(this.ctx.newsByCategory);
+    // A panel that mounted from the primed first headlines has no loaded
+    // category yet; it follows the range from the same preview rows.
+    if (!(FIRST_HEADLINES_CATEGORY in this.ctx.newsByCategory)) {
+      const preview = this.firstHeadlinesPreviewItems(FIRST_HEADLINES_CATEGORY);
+      if (preview) byCategory.push([FIRST_HEADLINES_CATEGORY, preview]);
+    }
+    byCategory.forEach(([category, items]) => {
       const panel = this.ctx.newsPanels[category];
       if (!panel) return;
       const filtered = this.filterItemsByTimeRange(items);

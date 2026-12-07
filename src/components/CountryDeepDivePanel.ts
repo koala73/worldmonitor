@@ -4795,8 +4795,14 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       // scroll: scrolling it shifts the map overlays (#12062). If the saved
       // target is the map container itself or outside it, allow outer scrolling
       // so off-screen focus stays visible.
-      const insideMap = Boolean(this.lastFocusedElement.parentElement?.closest('.map-container'));
-      this.lastFocusedElement.focus({ preventScroll: inView || insideMap });
+      const map = this.lastFocusedElement.parentElement?.closest<HTMLElement>('.map-container');
+      // A marker's map can itself be scrolled off the page. Scroll the page to
+      // the map (scrollIntoView moves the map's ancestors, not its content),
+      // then focus the marker without scrolling.
+      if (map && !this.isElementVisibleForFocus(map)) {
+        map.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+      this.lastFocusedElement.focus({ preventScroll: inView || Boolean(map) });
     }
   }
 
