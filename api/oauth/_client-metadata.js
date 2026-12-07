@@ -15,9 +15,9 @@
 
 import { CLIENT_METADATA_SNAPSHOTS } from './_client-metadata-snapshots.js';
 
-import { CHATGPT_OAUTH_CLIENT_ID } from '../../shared/agent-client-source.js';
-
-export { CHATGPT_OAUTH_CLIENT_ID };
+// Kept as a literal: the desktop sidecar ships api/ without shared/agent-client-source.js.
+// tests/agent-client-source.test.mjs pins it equal to the shared constant.
+export const CHATGPT_OAUTH_CLIENT_ID = 'https://chatgpt.com/oauth/client.json';
 
 // Exact client_id URLs, as each vendor publishes them.
 const TRUSTED_CLIENT_METADATA_URLS = new Set([

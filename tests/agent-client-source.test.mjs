@@ -295,4 +295,10 @@ describe('stored fields', () => {
     const register = await readFile(new URL('../api/oauth/register.js', import.meta.url), 'utf8');
     assert.ok(register.includes(`: '${UNKNOWN_CLIENT_NAME}'`), 'api/oauth/register.js placeholder must equal UNKNOWN_CLIENT_NAME');
   });
+
+  it('keeps the legacy OAuth ChatGPT client id equal to the shared constant', async () => {
+    const shared = await import('../shared/agent-client-source.js');
+    const legacy = await import('../api/oauth/_client-metadata.js');
+    assert.equal(legacy.CHATGPT_OAUTH_CLIENT_ID, shared.CHATGPT_OAUTH_CLIENT_ID);
+  });
 });
