@@ -60,18 +60,18 @@ function request(ip = '192.0.2.1', clientId = 'registered-client') {
 
 it('limits GET by trusted IP before client reads or nonce writes, even when client IDs rotate', async () => {
   for (let i = 0; i < 10; i++) {
-    assert.equal((await handler(request('192.0.2.1', `client-${i}`))).status, 200);
+    assert.equal((await handler(request('192.0.2.1', `client-${i}`))).status, 302);
   }
   commands.length = 0;
   assert.equal((await handler(request('192.0.2.1', 'another-client'))).status, 429);
   assert.ok(commands.every((c) => !['GET', 'SET'].includes(c[0])));
-  assert.equal((await handler(request('192.0.2.2'))).status, 200);
+  assert.equal((await handler(request('192.0.2.2'))).status, 302);
 });
 
-it('renders consent and stores a nonce without renewing the client registration', async () => {
+it('hands off to the grant page and stores a nonce without renewing the client registration', async () => {
   const response = await handler(request());
-  assert.equal(response.status, 200);
-  assert.match(await response.text(), /Authorize/);
+  assert.equal(response.status, 302);
+  assert.match(response.headers.get('Location'), /^https:\/\/worldmonitor\.app\/mcp-grant\?nonce=/);
   const writes = commands.filter((c) => c[0] === 'SET');
   assert.equal(writes.length, 1);
   assert.match(writes[0][1], /^oauth:nonce:/);
