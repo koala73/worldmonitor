@@ -424,7 +424,7 @@ export class MapComponent {
 
   constructor(container: HTMLElement, initialState: MapState, options: MapComponentOptions = {}) {
     this.container = container;
-    this.state = initialState;
+    this.state = { ...initialState, layers: { ...initialState.layers } };
     this.syncZoomOverridesForEnabledLayers();
     this.hotspots = [...INTEL_HOTSPOTS];
     const chrome = options.chrome ?? true;

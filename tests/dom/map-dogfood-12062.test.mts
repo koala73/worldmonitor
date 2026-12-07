@@ -292,4 +292,32 @@ describe('Dogfood #12062 Country Brief focus restore', () => {
 
     expect(restoreFocusFrom(btn)).toEqual({ preventScroll: false });
   });
+
+  it('still scrolls the off-screen map container itself back into view', () => {
+    const map = document.createElement('div');
+    map.className = 'map-container test-focus-host';
+    map.tabIndex = -1;
+    document.body.appendChild(map);
+
+    expect(restoreFocusFrom(map)).toEqual({ preventScroll: false });
+  });
+
+  it('scrolls a control clipped by an overflow-auto ancestor back into view', () => {
+    const panel = document.createElement('div');
+    panel.className = 'test-focus-host';
+    panel.style.overflowY = 'auto';
+    panel.getBoundingClientRect = () => new DOMRect(0, 100, 300, 200);
+    const btn = document.createElement('button');
+    panel.appendChild(btn);
+    document.body.appendChild(panel);
+
+    btn.getBoundingClientRect = () => new DOMRect(10, 400, 100, 24);
+    btn.focus();
+    const focusSpy = vi.spyOn(btn, 'focus');
+    const deepDive = new CountryDeepDivePanel();
+    deepDive.show('Italy', 'IT', null, null);
+    document.getElementById('deep-dive-close')!.click();
+    const calls = focusSpy.mock.calls;
+    expect(calls[calls.length - 1]?.[0]).toEqual({ preventScroll: false });
+  });
 });
