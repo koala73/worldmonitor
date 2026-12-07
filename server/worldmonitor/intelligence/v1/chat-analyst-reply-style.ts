@@ -60,10 +60,15 @@ const LIST_RE = new RegExp([
 
 // A document with its own structure: a memo, a briefing for a named reader,
 // "with sections", "a bottom line". A bare "brief" or "summary" is the
-// standard brief and stays out.
+// standard brief and stays out. "for the leadership/minister/investors/board"
+// needs a document or request cue so analytical questions ("What does this
+// mean for the leadership in Tehran?") keep the standard brief.
+const NAMED_READER = '(?:ceo|cfo|coo|boss|board|manager|team|clients?|investors?|principal|minister|director|executives?|leadership|management|colleagues)';
+const BRIEF_NOUN = '(?:brief|briefing|summary|update|note|report|readout|memo|overview|pitch|deck|takeaways)';
 const DOCUMENT_RE = new RegExp([
   String.raw`\b${REQUEST_VERB}\b.{0,40}?\b(?:memo|memorandum|e-?mail|letter|press release|talking points|speech|one[- ]pager|executive summary)\b`,
-  String.raw`\bfor (?:my|our|the) (?:ceo|cfo|coo|boss|board|manager|team|clients?|investors?|principal|minister|director|executives?|leadership|management|colleagues)\b`,
+  String.raw`\bfor (?:my|our) ${NAMED_READER}\b`,
+  String.raw`\b(?:${BRIEF_NOUN}|${REQUEST_VERB})\b.{0,40}?\bfor the ${NAMED_READER}\b`,
   String.raw`\bwith (?:[\w-]+ ){0,2}(?:sections|headings|headers|subheadings)\b`,
   String.raw`\bbottom[- ]line\b|\bone[- ]page\b`,
 ].join('|'));

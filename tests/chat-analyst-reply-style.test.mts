@@ -122,8 +122,15 @@ describe('#12015 — the shape a question asks for is decided server-side', () =
       'Give me a brief on Lebanon',
       'Give me a summary of the Red Sea situation',
       'What did the leaked Pentagon memo say?',
+      'What does this mean for the leadership in Tehran?',
+      'What are the risks for the investors after the rate decision?',
+      'What does the vote mean for the minister?',
+      'What is at stake for the board of governors meeting?',
       '',
     ]) assert.equal(analystReplyShape(query), null, query);
+    assert.equal(analystReplyShape('Prepare an update for the board on Middle East risk'), 'custom');
+    assert.equal(analystReplyShape('Briefing for the CEO on Iran'), 'custom');
+    assert.equal(analystReplyShape('Iran risk for my boss'), 'custom');
   });
 
   it('keeps the brief when the question refers to a table or a ranking that already exists', () => {
