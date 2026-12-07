@@ -219,4 +219,49 @@ describe('markTableOverflow (#12024)', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('measures table overflow after citation markers are linked', async () => {
+    const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const scrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollWidth');
+    // Simulate a table that only overflows once [1] is linked into a superscript badge.
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement) { return this.classList?.contains('chat-table-scroll') ? 352 : 0; },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (!this.classList?.contains('chat-table-scroll')) return 0;
+        return this.querySelector('a.chat-cite-link') ? 404 : 352;
+      },
+    });
+    try {
+      const body = '| Country | Note |\n|---|---|\n| Iran | Escalation [1] |';
+      const meta = {
+        sources: ['Articles'],
+        degraded: false,
+        citations: [{ n: 1, title: 'Iran escalation update', url: 'https://example.com/1' }],
+      };
+      vi.mocked(premiumFetch).mockImplementation(async () => streamOf(
+        JSON.stringify({ meta }),
+        JSON.stringify({ delta: body }),
+        '{"done":true}',
+      ));
+      const panel = new ChatAnalystPanel();
+      document.body.append(panel.getElement());
+      await panel.send('Table of Iran');
+      await vi.waitFor(() => {
+        const box = panel.getElement().querySelector<HTMLElement>('.chat-msg-assistant .chat-table-scroll');
+        expect(box).not.toBeNull();
+        expect(box!.querySelector('a.chat-cite-link')).not.toBeNull();
+        expect(box!.classList.contains('more-right')).toBe(true);
+      });
+      panel.destroy();
+    } finally {
+      if (clientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidth);
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      if (scrollWidth) Object.defineProperty(HTMLElement.prototype, 'scrollWidth', scrollWidth);
+      else delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+    }
+  });
 });

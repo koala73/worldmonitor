@@ -1125,11 +1125,11 @@ export class ChatAnalystPanel extends Panel {
     const offsets = tableScrollOffsets(bodyEl);
     setTrustedHtml(bodyEl, renderAnalystMarkdown(balanceStreamingMarkdown(trimPartialCitationMarker(text))));
     bodyEl.dir = textDirection(bodyEl.textContent ?? '');
-    // Each frame replaces the table boxes, so each frame restores the reader's
-    // place in them and marks its own.
+    // Each frame replaces the table boxes, so link citations first, then
+    // restore the reader's scroll place and measure overflow on the final DOM.
+    linkCitationMarkers(bodyEl, this.answerCitations.get(bodyEl) ?? []);
     restoreTableScroll(bodyEl, offsets);
     markTableOverflow(bodyEl);
-    linkCitationMarkers(bodyEl, this.answerCitations.get(bodyEl) ?? []);
     bodyEl.appendChild(h('span', { className: 'chat-streaming-dot' }));
     this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
   }
@@ -1144,9 +1144,9 @@ export class ChatAnalystPanel extends Panel {
       const offsets = tableScrollOffsets(el);
       setTrustedHtml(el, renderAnalystMarkdown(content));
       el.dir = textDirection(el.textContent ?? '');
+      this.renderCitationList(el, linkCitationMarkers(el, this.answerCitations.get(el) ?? []));
       restoreTableScroll(el, offsets);
       markTableOverflow(el);
-      this.renderCitationList(el, linkCitationMarkers(el, this.answerCitations.get(el) ?? []));
       // Scroll AFTER the markdown DOM lands — rendered markdown (headers, code
       // fences, lists) is taller than the raw streaming text, so scrolling before
       // this undershoots the true bottom on every completion (#4537 follow-up).
