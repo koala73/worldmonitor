@@ -816,11 +816,9 @@ async function buildDigest(rule, windowStartMs) {
     windowEndMs,
     [...BASE_STORY_TRACK_FIELDS, storyCorroborationField(variant, lang)],
   );
-  if (windowData === null) return uncacheableDigestResult(null);
-  let cacheablePool = !windowData.incomplete;
-  if (windowData.hashes.length === 0) {
-    return cacheablePool ? null : uncacheableDigestResult(null);
-  }
+  if (windowData === null || windowData.incomplete) return uncacheableDigestResult(null);
+  let cacheablePool = true;
+  if (windowData.hashes.length === 0) return null;
   const { hashes, trackResults } = windowData;
 
   // READ-time freshness cutoff is anchored to the rule's own digest

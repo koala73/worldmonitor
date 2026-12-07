@@ -379,7 +379,12 @@ export async function recordCollectorHealthAggregates(
 
   // Build one combined pipeline across all cohorts in this request:
   //   - INCRBY only for non-zero deltas.
-  //   - Always refresh EXPIRE on writes, manual-timeout-writes, and failures
+  //   - Emit failures (INCRBY + EXPIRE) BEFORE writes (INCRBY + EXPIRE) so a
+  //     concurrent next-window MGET interleaving between pipeline commands can
+  //     never observe an incremented writes key while failures is still absent
+  //     (which would otherwise default missing previousFailures to 0 and train
+  //     the baseline on an outage window).
+  //   - Always refresh EXPIRE on failures, writes, and manual-timeout-writes
   //     in lockstep (EXPIRE on a missing key is a no-op returning 0) so a
   //     delayed zero-delta report cannot extend writes past an existing
   //     failures key and let an outage window train the baseline as healthy.
@@ -399,6 +404,10 @@ export async function recordCollectorHealthAggregates(
     const manualTimeoutDelta = report.manualTimeoutWrites ?? 0;
 
     const cmdStartIdx = commands.length;
+    if (report.failures > 0) {
+      commands.push(['INCRBY', failuresKey, String(report.failures)]);
+    }
+    commands.push(['EXPIRE', failuresKey, String(HEALTH_KEY_TTL_SECONDS)]);
     commands.push(
       ['INCRBY', writesKey, String(report.writes)],
       ['EXPIRE', writesKey, String(HEALTH_KEY_TTL_SECONDS)],
@@ -407,10 +416,6 @@ export async function recordCollectorHealthAggregates(
       commands.push(['INCRBY', manualTimeoutWritesKey, String(manualTimeoutDelta)]);
     }
     commands.push(['EXPIRE', manualTimeoutWritesKey, String(HEALTH_KEY_TTL_SECONDS)]);
-    if (report.failures > 0) {
-      commands.push(['INCRBY', failuresKey, String(report.failures)]);
-    }
-    commands.push(['EXPIRE', failuresKey, String(HEALTH_KEY_TTL_SECONDS)]);
     const cmdEndIdx = commands.length;
 
     const writesMgetIdx = addMgetKey(writesKey);
@@ -518,7 +523,7 @@ export async function recordCollectorHealthAggregates(
       allOk = false;
       continue;
     }
-    if (manualTimeoutWrites > writes) {
+    if (manualTimeoutWrites > writes || failures > writes) {
       allOk = false;
       continue;
     }

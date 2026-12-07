@@ -418,4 +418,80 @@ describe('digest-accumulator-cache', () => {
     assert.ok(recovered !== null);
     assert.deepEqual(recovered.hashes, ['h1']);
   });
+
+  it('isolates single-accumulator ZRANGEBYSCORE failure in watchlist scan while still bailing on track-chunk failure', async () => {
+    let failFinanceRange = true;
+    let failTrackChunks = false;
+    const upstashRest = async (...args) => {
+      if (args[0] === 'ZRANGEBYSCORE') {
+        if (args[1].includes(':full:')) return ['full1', '9000'];
+        if (args[1].includes(':finance:')) {
+          if (failFinanceRange) return null;
+          return ['fin1', '9500'];
+        }
+        return [];
+      }
+      if (args[0] === 'SET') return 'OK';
+      if (args[0] === 'LPUSH') return 1;
+      throw new Error(`unexpected ${args[0]}`);
+    };
+    const upstashPipeline = async (commands) => {
+      if (commands[0]?.[0] === 'HMGET') {
+        if (failTrackChunks) return [];
+        return commands.map((cmd) => ({
+          result: cmd.slice(2).map((field) => {
+            if (field === 'title') {
+              return cmd[1].endsWith('full1')
+                ? 'Microsoft unveils new cloud chips'
+                : 'Nvidia raises quarterly guidance';
+            }
+            if (field === 'currentScore') return '85';
+            if (field === 'severity') return 'high';
+            if (field === 'link') return 'https://www.reuters.com/markets/story';
+            return null;
+          }),
+        }));
+      }
+      if (commands[0]?.[0] === 'SMEMBERS') {
+        return commands.map(() => ({ result: ['Reuters'] }));
+      }
+      throw new Error(`unexpected pipeline: ${JSON.stringify(commands)}`);
+    };
+
+    const cache = createDigestAccumulatorCache({
+      upstashRest,
+      upstashPipeline,
+      readStoryTracksChunked,
+    });
+    const dictionary = buildTickerDictionary([
+      { symbol: 'MSFT', name: 'Microsoft' },
+      { symbol: 'NVDA', name: 'Nvidia' },
+    ]);
+
+    const isolated = await scanAndEnqueueWatchlistStoryEvents(10_000, {
+      env: { WATCHLIST_STORY_SCORE_MIN: '69' },
+      upstashRest,
+      accumulatorCache: cache,
+      fieldsForAccumulator: () => [...BASE_STORY_TRACK_FIELDS],
+      tickerDictionary: dictionary,
+      logger: { log() {}, warn() {} },
+    });
+    assert.equal(isolated.skipped, undefined, 'single accumulator ZRANGEBYSCORE failure must not abort the scan');
+    assert.equal(isolated.enqueued, 1, 'already-loaded full:en event must still enqueue');
+
+    // Failed finance:en range must not have been cached as empty, and a
+    // subsequent story-track chunk failure must still bail the whole tick.
+    failFinanceRange = false;
+    failTrackChunks = true;
+    const trackBail = await scanAndEnqueueWatchlistStoryEvents(10_000, {
+      env: { WATCHLIST_STORY_SCORE_MIN: '69' },
+      upstashRest,
+      accumulatorCache: cache,
+      fieldsForAccumulator: () => [...BASE_STORY_TRACK_FIELDS],
+      tickerDictionary: dictionary,
+      logger: { log() {}, warn() {} },
+    });
+    assert.equal(trackBail.skipped, 'track_read_failed', 'track-chunk failure must preserve whole-tick bail-out');
+    assert.equal(trackBail.enqueued, 0);
+  });
 });

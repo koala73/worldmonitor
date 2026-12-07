@@ -135,21 +135,37 @@ export function createDigestAccumulatorCache({
 
   /**
    * Read matching hashes and their `story:track:v1:<hash>` fields for one
-   * accumulator window. Returns `null` on Redis/chunk failure (bail-on-failure
+   * accumulator window. Returns `null` on track-chunk failure (bail-on-failure
    * contract) so callers skip the tick instead of shipping a partial digest.
+   * When `skipOnRangeFailure` is true, a failed `ZRANGEBYSCORE` returns
+   * `{ hashes: [], trackResults: [], incomplete: true, rangeReadFailed: true }`
+   * without caching an empty range so multi-accumulator callers (e.g.
+   * Watchlist scan) can skip only the failed accumulator while still bailing
+   * on track-chunk failures.
    *
    * @param {string} accKey
    * @param {number} windowStartMs
    * @param {number} windowEndMs
    * @param {readonly string[]} fields
-   * @returns {Promise<{ hashes: string[], trackResults: Array<{ result: string[] }> } | null>}
+   * @param {{ skipOnRangeFailure?: boolean }} [options]
+   * @returns {Promise<{ hashes: string[], trackResults: Array<{ result: string[] }>, incomplete?: boolean, rangeReadFailed?: boolean } | null>}
    */
-  async function getAccumulatorWindow(accKey, windowStartMs, windowEndMs, fields) {
+  async function getAccumulatorWindow(
+    accKey,
+    windowStartMs,
+    windowEndMs,
+    fields,
+    { skipOnRangeFailure = false } = {},
+  ) {
     if (!Array.isArray(fields) || fields.length === 0) {
       throw new Error('Story-track fields are required');
     }
     const acc = await ensureAccumulatorRange(accKey, windowStartMs, windowEndMs);
-    if (!acc) return null;
+    if (!acc) {
+      return skipOnRangeFailure
+        ? { hashes: [], trackResults: [], incomplete: true, rangeReadFailed: true }
+        : null;
+    }
 
     const matching = [];
     for (const [hash, scoreMs] of acc.entries) {

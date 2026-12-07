@@ -142,5 +142,10 @@ describe('createDigestMemo', () => {
     assert.match(cron, /createDigestMemo\(buildDigest, \{ nowMs, lookbackMs: DIGEST_LOOKBACK_MS \}\)/);
     assert.doesNotMatch(cron, /const digestCache = new Map\(\)/, 'the inline memo must not come back beside the helper');
     assert.doesNotMatch(cron, /const runBuiltDigestPools = new Map\(\)/, 'duplicate inline pool memo must not sit beside createDigestMemo');
+    assert.match(
+      cron,
+      /if \(windowData === null \|\| windowData\.incomplete\) return uncacheableDigestResult\(null\);/,
+      'buildDigest must bail with uncacheableDigestResult(null) on incomplete track reads instead of shipping a partial pool',
+    );
   });
 });

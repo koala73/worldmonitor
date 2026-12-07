@@ -34,18 +34,20 @@ function pipelineResults({
   report = REPORT,
 }) {
   const mgetVal = (value) => (value === null ? null : String(value));
-  const replies = [{ result: writes }, { result: 1 }];
-
-  if ((report.manualTimeoutWrites ?? 0) > 0) {
-    replies.push({ result: manualTimeoutWrites }, { result: 1 });
-  } else {
-    replies.push({ result: manualTimeoutWrites > 0 ? 1 : 0 });
-  }
+  const replies = [];
 
   if (report.failures > 0) {
     replies.push({ result: failures }, { result: 1 });
   } else {
     replies.push({ result: failures > 0 ? 1 : 0 });
+  }
+
+  replies.push({ result: writes }, { result: 1 });
+
+  if ((report.manualTimeoutWrites ?? 0) > 0) {
+    replies.push({ result: manualTimeoutWrites }, { result: 1 });
+  } else {
+    replies.push({ result: manualTimeoutWrites > 0 ? 1 : 0 });
   }
 
   replies.push({
@@ -312,12 +314,12 @@ describe('recordCollectorHealthAggregate', () => {
     });
     const p = 'analytics:collector-health:v1:production';
     assert.deepEqual(calls[0], [
+      ['INCRBY', `${p}:1000:event:failures`, '2'],
+      ['EXPIRE', `${p}:1000:event:failures`, '120'],
       ['INCRBY', `${p}:1000:event:writes`, '3'],
       ['EXPIRE', `${p}:1000:event:writes`, '120'],
       ['INCRBY', `${p}:1000:event:manual-timeout-writes`, '2'],
       ['EXPIRE', `${p}:1000:event:manual-timeout-writes`, '120'],
-      ['INCRBY', `${p}:1000:event:failures`, '2'],
-      ['EXPIRE', `${p}:1000:event:failures`, '120'],
       [
         'MGET',
         `${p}:1000:event:writes`,
@@ -364,10 +366,10 @@ describe('recordCollectorHealthAggregate', () => {
     assert.equal(recorded, true);
     assert.equal(calls.length, 1, 'already-finalized healthy window must skip the SET NX round trip');
     assert.deepEqual(calls[0], [
+      ['EXPIRE', `${p}:1001:event:failures`, '120'],
       ['INCRBY', `${p}:1001:event:writes`, '5'],
       ['EXPIRE', `${p}:1001:event:writes`, '120'],
       ['EXPIRE', `${p}:1001:event:manual-timeout-writes`, '120'],
-      ['EXPIRE', `${p}:1001:event:failures`, '120'],
       [
         'MGET',
         `${p}:1001:event:writes`,
@@ -705,7 +707,7 @@ describe('recordCollectorHealthAggregate', () => {
 
   it('still excludes a failing bucket from baseline training when both INCRBY failures and trailing MGET error', async () => {
     const results = pipelineResults({ writes: 200, failures: 190, streak: '2:1001' });
-    results[3] = { error: 'ERR failures increment failed' };
+    results[0] = { error: 'ERR failures increment failed' };
     results[results.length - 1] = { error: 'ERR mget unavailable' };
     const { recorded, captures, calls } = await drive({ report: REPORT, bucket: 1_002, results });
     assert.equal(recorded, false);
@@ -713,6 +715,13 @@ describe('recordCollectorHealthAggregate', () => {
     assert.deepEqual(calls[1], [
       ['SET', 'analytics:collector-health:v1:production:baseline-finalized:1002:event', '0', 'EX', '172800'],
     ]);
+  });
+
+  it('fails closed without alerting when a transient mid-pipeline snapshot has failures > writes', async () => {
+    const results = pipelineResults({ writes: 100, failures: 190, streak: '2:1001' });
+    const { recorded, captures } = await drive({ report: REPORT, bucket: 1_002, results });
+    assert.equal(recorded, false);
+    assert.equal(captures.length, 0);
   });
 
   it('fails closed when the atomic streak transition errors', async () => {

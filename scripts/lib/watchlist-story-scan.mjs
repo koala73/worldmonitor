@@ -93,10 +93,20 @@ export async function scanAndEnqueueWatchlistStoryEvents(nowMs, {
         const fields = typeof fieldsForAccumulator === 'function'
           ? fieldsForAccumulator(accKey)
           : ['title', 'currentScore', 'description', 'link'];
-        const win = await accumulatorCache.getAccumulatorWindow(accKey, windowStartMs, nowMs, fields);
+        const win = await accumulatorCache.getAccumulatorWindow(
+          accKey,
+          windowStartMs,
+          nowMs,
+          fields,
+          { skipOnRangeFailure: true },
+        );
         if (win === null) {
           logger.warn?.('[digest] watchlist scan: story-track read failed - skipping this tick');
           return { hashes: 0, candidates: 0, events: 0, enqueued: 0, scoreMin, skipped: 'track_read_failed' };
+        }
+        if (win.rangeReadFailed) {
+          logger.warn?.(`[digest] watchlist scan: accumulator range read failed for ${accKey} - skipping accumulator`);
+          continue;
         }
         windows.push(win);
       }
