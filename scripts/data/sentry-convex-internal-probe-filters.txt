@@ -281,6 +281,7 @@
 *Could not find public function for 'lifecycle/send:sendLifecycleEmail'*
 *Could not find public function for 'lifecycle/send:sendLifecycleTestPreview'*
 *Could not find public function for 'lifecycle/send:storeLifecyclePayload'*
+*Could not find public function for 'mcpProTokens:hasNonChatGptMcpGrant'*
 *Could not find public function for 'mcpProTokens:internalRevokeProMcpToken'*
 *Could not find public function for 'mcpProTokens:issueProMcpToken'*
 *Could not find public function for 'mcpProTokens:touchProMcpTokenLastUsed'*
@@ -325,6 +326,7 @@
 *Could not find public function for 'payments/billing:finishTypoBillingEmailRepair'*
 *Could not find public function for 'payments/billing:getActiveSubscription'*
 *Could not find public function for 'payments/billing:getBlockingPendingPayment'*
+*Could not find public function for 'payments/billing:getCheckoutBlockingPaidEntitlement'*
 *Could not find public function for 'payments/billing:getCheckoutBlockingSubscription'*
 *Could not find public function for 'payments/billing:getCustomerByUserId'*
 *Could not find public function for 'payments/billing:getDodoCustomerIdForUserPortal'*
