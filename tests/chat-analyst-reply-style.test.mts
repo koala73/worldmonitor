@@ -206,6 +206,14 @@ describe('#12015 — the shape a question asks for is decided server-side', () =
     assert.match(analystShapeNote('timeline'), /end with one line naming the days they do cover/);
   });
 
+  // The system prompt files history records as precedents, "never as current
+  // live conditions". A timeline's history block is the window's own events:
+  // told nothing more, the model listed one day and called the rest unreported
+  // in 1 of 4 runs with 21 dated records in front of it (#12015).
+  it('tells a timeline that the dated history records are events of its window', () => {
+    assert.match(analystShapeNote('timeline'), /Historical Intelligence Memory .*events (?:of|in) this window/);
+  });
+
   it('leaves the standard brief as it was for a question that names no shape', () => {
     const { system, user } = turn('How is Japan doing right now? Give me the risk picture.');
     assert.match(system, THREE_SECTION_RULE);
