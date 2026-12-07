@@ -668,6 +668,35 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(neither, /\nOutlook: /);
   });
 
+  it('cyclone bulletins: a named sea keeps the sea states that fit, and the areas with no warning beside the warned ones', () => {
+    // No warning, and more areas than one line has room for: the areas that fit are listed and the rest are counted.
+    const crowded = payload('weather:imd-cyclone-marine:v1');
+    const calm = crowded.seaBulletins.filter((b: any) => b.page === 'arabian-sea');
+    crowded.seaBulletins = [
+      ...crowded.seaBulletins.filter((b: any) => b.page !== 'arabian-sea'),
+      ...Array.from({ length: 40 }, (_, i) => ({ ...calm[i % calm.length], area: `Arabian Sea shipping forecast area ${i + 1}`, wind: '' })),
+    ];
+    const text = buildCycloneBulletins(crowded, input('What is the sea state in the Arabian Sea for shipping today?'))!;
+    assert.ok(text.length <= MAX_DATASET_BLOCK_CHARS, `${text.length} chars`);
+    const line = text.split('\n').find((l) => l.startsWith('Sea state by area: '));
+    assert.ok(line, 'the sea states that fit are kept when all forty do not');
+    const listed = Number(line!.match(/ Sea state is listed for (\d+) of the 40 areas\.$/)?.[1]);
+    assert.ok(listed >= 5 && listed < 40, line);
+    assert.equal(line!.match(/Arabian Sea shipping forecast area \d+ /g)?.length, listed);
+
+    // One of three areas has no warning: its sea state is given after the warned areas' rows.
+    const mixed = payload('weather:imd-cyclone-marine:v1');
+    const lifted = mixed.seaBulletins.find((b: any) => b.area === 'West Central Bay');
+    lifted.hasTttWarning = false;
+    lifted.tttWarning = '';
+    const bay = buildCycloneBulletins(mixed, input('Any cyclone warnings in the Bay of Bengal?'))!;
+    assert.match(bay, /\nBay of Bengal, 3 sea areas, [^\n]*: 2 of 3 under warning\./);
+    assert.match(bay, /\n- South East Bay: wind [^\n]*\nSea state in the areas not under warning: West Central Bay Smooth to Slight\.\n/);
+    // A sea the question does not name keeps its header only.
+    const other = buildCycloneBulletins(mixed, input('What is the sea state in the Arabian Sea for shipping today?'))!;
+    assert.doesNotMatch(other, /not under warning: West Central Bay/);
+  });
+
   it('cyclone bulletins: the outlook keeps the nearest land and the nearest point in India', () => {
     const text = buildCycloneBulletins(payload('weather:imd-cyclone-marine:v1'), input("Is a storm brewing off India's east coast?"))!;
     assert.match(text, /near Latitude 3\.9°N and Longitude 82\.7°E, about 300 km southeast of Hambantota \(Sri Lanka\) and 740 km southeast of Kanniyakumari \(Tamil Nadu, India\)\. It is very likely to move west-southwestwards/);
@@ -719,6 +748,25 @@ describe('router-only blocks from a production snapshot', () => {
     const first = buildFreightRates(firstSeed, null, input('Have container shipping rates gone up this month?'))!;
     assert.match(first.split('\n')[1]!, /^- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04; \+1\.0% from 3,570 on 2026-11-27$/);
     assert.match(first, /\n- BDI - Baltic Dry Index: 3,298 on 2026-12-04; \+2\.1% from 3,229, the reading before it\n/);
+    // The Shanghai exchange rows carry a proven prior reading or none. `previousValue` is a display field the
+    // seeder fills with the current level when the exchange gave no prior, so it is never read as a change.
+    const scfi = (edit: (idx: any) => void) => {
+      const data = payload('supply_chain:shipping:v2');
+      for (const idx of data.indices) idx.history = idx.history.slice(-1);
+      edit(data.indices.find((idx: any) => idx.indexId === 'SCFI'));
+      return buildFreightRates(data, null, input('Have container shipping rates gone up this month?'))!.split('\n')[1]!;
+    };
+    assert.equal(scfi((idx) => Object.assign(idx, { previousValue: idx.currentValue, changePct: 0, periodChangePct: null, priorPeriodValue: null, priorPeriodDate: null })),
+      '- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04', 'no prior reading was published');
+    assert.equal(scfi((idx) => Object.assign(idx, { periodChangePct: null, priorPeriodValue: null, priorPeriodDate: null })),
+      '- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04', 'a prior level the exchange did not date is not a comparison');
+    assert.equal(scfi((idx) => Object.assign(idx, { previousValue: idx.currentValue, changePct: 0, periodChangePct: 0, priorPeriodValue: idx.currentValue })),
+      '- SCFI - Shanghai Container Freight: 3,606 on 2026-12-04; 0.0% from 3,606 on 2026-11-27', 'a week the exchange published as unchanged');
+    // A Baltic article that states no point change leaves `previousValue` at the current level.
+    const noDelta = payload('supply_chain:shipping:v2');
+    for (const idx of noDelta.indices) idx.history = idx.history.slice(-1);
+    Object.assign(noDelta.indices.find((idx: any) => idx.indexId === 'BDI'), { previousValue: 3298, changePct: 0 });
+    assert.match(buildFreightRates(noDelta, null, input('What is the Baltic Dry Index doing?'))!, /\n- BDI - Baltic Dry Index: 3,298 on 2026-12-04\n/);
     // The carriers payload alone still renders, and says nothing about indices it does not have.
     const carriersOnly = buildFreightRates(null, payload('supply_chain:shipping_stress:v1'), input('shipping stocks'))!;
     assert.match(carriersOnly, /^Listed shipping equities, shipping stress score 39 of 100 \(moderate\): BDRY /);
@@ -735,7 +783,28 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(world, /\nOutflow flight \(residents moving money out\): Solomon Islands \(z \+2\.21\), Lithuania \(z \+2\.20\), Spain \(z \+1\.92\), Costa Rica \(z \+1\.62\)\.\n/);
     assert.match(world, /\nForeign inflows negative over the four quarters: Iraq -\$13\.4 bn, Russia -\$6\.4 bn, Papua New Guinea -\$4\.3 bn\.\n/);
     assert.match(world, /\n- Papua New Guinea \(four quarters to 2026-Q1\): foreign inflows -\$4\.3 bn \(-13\.3% of GDP\), residents' outflows \$2\.4 bn, net -\$6\.7 bn; inflow z -2\.70, outflow z -1\.05; episode: inflow stop, outflow none\n/);
-    assert.match(world, /\nShows \d of 16 countries in detail\. The lists above, not these rows, name every flagged country\.$/);
+    assert.match(world, /\nOutflow retrenchment \(residents bringing money home\): Iceland \(z -2\.02\)\.\n/);
+    assert.match(world, /\nShows \d of 16 countries in detail\. The lists above, not these rows, count every country in an episode\.$/);
+    // A list names eight countries and counts the rest, so the notice does not say every country is named.
+    const crowded = payload('economic:capital-flows:v1');
+    for (let i = 0; i < 10; i += 1) {
+      crowded.countries[`X${i}`] = structuredClone(crowded.countries.PG);
+      crowded.countries[`X${i}`].bop.state.inflowZ = -1.5 - i / 10;
+    }
+    assert.match(buildCapitalFlows(crowded, input('Where is foreign capital flowing out of emerging markets?'))!, /\nInflow stop \(foreign capital pulling back\): [^\n]*, and 6 more\.\n/);
+    // Every list full of long names: the lists name fewer countries each, and the closing line is never the part cut.
+    const full = payload('economic:capital-flows:v1');
+    const longNames = ['BA', 'VC', 'CD', 'CF', 'DO', 'GQ', 'AE', 'GB', 'TT', 'KN', 'ST', 'MK', 'NZ', 'SA', 'ZA', 'SL', 'SS', 'LK', 'KR', 'AG', 'MH', 'FM', 'BF', 'TL'];
+    longNames.forEach((code, i) => {
+      full.countries[code] = structuredClone(full.countries.PG);
+      full.countries[code].bop.state = i % 2 ? { inflow: 'stop', outflow: 'flight', inflowZ: -2 - i / 100, outflowZ: 2 + i / 100 } : { inflow: 'surge', outflow: 'retrenchment', inflowZ: 2 + i / 100, outflowZ: -2 - i / 100 };
+      full.countries[code].bop.trailing4q.inflowsUsdBn = -1 - i;
+    });
+    const packed = buildCapitalFlows(full, input('Where is foreign capital flowing out of emerging markets?'))!;
+    assert.ok(packed.length <= MAX_DATASET_BLOCK_CHARS, `${packed.length} chars`);
+    assert.match(packed, /\nInflow stop \(foreign capital pulling back\): [^\n]*, and \d+ more\.\n/);
+    assert.match(packed, /\nOutflow retrenchment \(residents bringing money home\): [^\n]*, and \d+ more\.\n/);
+    assert.match(packed, /\nShows 0 of 40 countries in detail\. The lists above, not these rows, count every country in an episode\.$/);
 
     const turkey = buildCapitalFlows(payload('economic:capital-flows:v1'), input('Are foreign investors pulling money out of Turkey?'))!;
     assert.match(turkey, /\n- Türkiye \(four quarters to 2026-Q2\): foreign inflows \$87\.3 bn \(5\.5% of GDP\), residents' outflows \$49\.6 bn, net \$37\.7 bn; inflow z \+1\.53, outflow z \+0\.62; episode: none\n {2}Latest quarter 2026-Q2, foreign inflows by type: direct investment \$1\.6 bn, portfolio \(stocks and bonds\) \$9\.3 bn, loans and deposits \$18\.4 bn\n {2}Foreign holdings of its securities: \+5\.4% in 2025$/);
@@ -795,6 +864,18 @@ describe('router-only blocks from a production snapshot', () => {
     const both = buildCapitalFlows(data, input('Compare capital flows for Monaco and Spain'))!;
     assert.match(both, /\n- Spain \(four quarters to 2026-Q2\): /);
     assert.match(both, /\n- Monaco: no balance-of-payments flows in this dataset\. /);
+    // Beside a region, the named country keeps its line, ahead of the region's own holdings-only members.
+    const wide = payload('economic:capital-flows:v1');
+    for (const code of ['FO', 'GG', 'GI', 'IM', 'JE', 'MC']) {
+      wide.countries[code] = { gdpUsdBn: 3, bop: null, bank: null, portfolio: { year: 2025, foreignHoldingsUsdBn: 0.1, changePct: code === 'MC' ? 100.73 : 5 }, fdi: null };
+    }
+    const region = buildCapitalFlows(wide, input('Compare capital flows into Monaco with the rest of Europe and Asia'))!;
+    assert.ok(region.length <= MAX_DATASET_BLOCK_CHARS, `${region.length} chars`);
+    assert.match(region, /\nOf \d+ countries in Monaco, Europe, Asia/);
+    assert.match(region, /\n- Monaco: no balance-of-payments flows in this dataset\. Foreign holdings of its securities: \+100\.7% in 2025\n/);
+    assert.doesNotMatch(region, /Faroe|Guernsey|Gibraltar|Isle of Man|Jersey/, 'a region\'s holdings-only members are not listed beside its flows');
+    const few = buildCapitalFlows(wide, input('Capital flows for Monaco, Jersey, Guernsey, Gibraltar and the Isle of Man'))!;
+    assert.match(few, /\n- Monaco: no balance-of-payments flows in this dataset\. /);
   });
 
   it('policy rates: the bank the question names first, and no rate the dataset does not carry', () => {

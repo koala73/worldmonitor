@@ -56,8 +56,10 @@
 // model's response time, and prompt size. A block that loaded without one of
 // its payloads is reported as partial and does not count as reached. The run
 // fails when the router ran for no question at all: a harness that never calls
-// it measures nothing. It also fails when any answer came back empty or was
-// cut off before the provider finished it.
+// it measures nothing. It also fails when any answer came back empty, or when
+// the stream broke with an error after text had arrived. A provider that ends
+// its stream early without an error is not caught: the stream client reports
+// that answer as done (#12121).
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -245,7 +247,8 @@ async function ask(messages: Array<{ role: string; content: string }>, question:
       // A keep-alive or a partial frame carries no answer text.
     }
   }
-  // The stream closes without `done` when the provider stops partway. The text is kept for reading, and the run fails.
+  // The stream closes without `done` when a read fails after text arrived. The text is kept for reading, and the run fails.
+  // An early close with no error still ends in `done` (#12121), so this does not catch every cut-off answer.
   if (text.trim() && !done) cutOffAnswers += 1;
   return text;
 }
@@ -388,7 +391,7 @@ if (emptyAnswers > 0) {
   process.exit(1);
 }
 if (cutOffAnswers > 0) {
-  console.error(`${cutOffAnswers} answers were cut off before the provider finished them. Their text is kept in the output: rerun before scoring it.`);
+  console.error(`${cutOffAnswers} answers broke off on a stream error. Their text is kept in the output: rerun before scoring it.`);
   process.exit(1);
 }
 const routerRan = out.some((r) => r.routerStatus === 'picked' || r.routerStatus === 'cached');
