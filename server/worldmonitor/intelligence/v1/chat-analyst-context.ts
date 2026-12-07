@@ -290,7 +290,11 @@ function remapBriefMarkers(brief: string, storyNumbers: ReadonlyMap<number, numb
       const n = storyNumbers.get(position(part));
       return n === undefined ? `(${position(part)})` : `[${n}]`;
     })
-    .join('');
+    .join('')
+    // A marker cites the text before it, so a run of them that opens the
+    // paragraph cites nothing; kept, it would make the paragraph read as that story's headline
+    // under the prompt's cite rule (#12029).
+    .replace(/^(?:\s*\[\d{1,2}\])+\s*/, '');
 }
 
 /** The number a Top Event's line carries, or null when it has no usable link. */
