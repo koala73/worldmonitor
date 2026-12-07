@@ -829,9 +829,12 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
             maxTokens,
             effort: enableReasoning ? 'medium' : 'low',
             timeoutMs: attemptTimeoutMs,
+            signal: clientSignal,
+            onAccepted: () => {
+              recordModelSuccess(creds.apiUrl, creds.model);
+              onProviderAccepted?.();
+            },
           });
-          recordModelSuccess(creds.apiUrl, creds.model);
-          onProviderAccepted?.();
           completion = {
             rawContent: result.content,
             finishReason: result.finishReason,
