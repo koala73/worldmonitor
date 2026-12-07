@@ -159,4 +159,84 @@ describe('createMissionPickerPopover (DOM)', () => {
     document.removeEventListener('keydown', modalEscapeSeen);
     handle.destroy();
   });
+
+  it('starts collapsed as a compact bar on mobile auto-open and expands on click (#12093)', () => {
+    const groups = getMissionPickerGroups({ variant: 'full', includeFocusLocked: false });
+    const countryJump = getMissionCountryJumpOptions();
+    const onLayoutChange = vi.fn();
+    const onDismiss = vi.fn();
+
+    const handle = createMissionPickerPopover({
+      activePreset: null,
+      groups,
+      countryJump,
+      mobile: true,
+      trigger: 'auto',
+      onSelectPreset: vi.fn(),
+      onSelectCountry: vi.fn(),
+      onReset: vi.fn(),
+      onDismiss,
+      onLayoutChange,
+    });
+    document.body.appendChild(handle.element);
+
+    const expandBtn = handle.element.querySelector<HTMLButtonElement>('[data-mission-expand]');
+    const body = handle.element.querySelector<HTMLElement>('[data-mission-body]');
+    expect(handle.element.classList.contains('mission-preset-popover--mobile-collapsed')).toBe(true);
+    expect(expandBtn).not.toBeNull();
+    expect(expandBtn?.getAttribute('aria-expanded')).toBe('false');
+    expect(body?.hidden).toBe(true);
+
+    expandBtn?.focus();
+    expandBtn?.click();
+    expect(handle.element.classList.contains('mission-preset-popover--mobile-collapsed')).toBe(false);
+    expect(expandBtn?.getAttribute('aria-expanded')).toBe('true');
+    expect(expandBtn?.hidden).toBe(true);
+    expect(body?.hidden).toBe(false);
+    expect(handle.element.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(expandBtn);
+    expect(onLayoutChange).toHaveBeenCalledTimes(1);
+
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(onDismiss).toHaveBeenCalledWith('escape');
+
+    handle.destroy();
+  });
+
+  it('does not start collapsed on manual mobile open or desktop auto-open (#12093)', () => {
+    const groups = getMissionPickerGroups({ variant: 'full', includeFocusLocked: false });
+    const countryJump = getMissionCountryJumpOptions();
+
+    const manualMobile = createMissionPickerPopover({
+      activePreset: null,
+      groups,
+      countryJump,
+      mobile: true,
+      trigger: 'manual',
+      onSelectPreset: vi.fn(),
+      onSelectCountry: vi.fn(),
+      onReset: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(manualMobile.element.classList.contains('mission-preset-popover--mobile-collapsed')).toBe(false);
+    expect(manualMobile.element.querySelector('[data-mission-expand]')).toBeNull();
+    expect(manualMobile.element.querySelector<HTMLElement>('[data-mission-body]')?.hidden).toBe(false);
+    manualMobile.destroy();
+
+    const autoDesktop = createMissionPickerPopover({
+      activePreset: null,
+      groups,
+      countryJump,
+      mobile: false,
+      trigger: 'auto',
+      onSelectPreset: vi.fn(),
+      onSelectCountry: vi.fn(),
+      onReset: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(autoDesktop.element.classList.contains('mission-preset-popover--mobile-collapsed')).toBe(false);
+    expect(autoDesktop.element.querySelector('[data-mission-expand]')).toBeNull();
+    expect(autoDesktop.element.querySelector<HTMLElement>('[data-mission-body]')?.hidden).toBe(false);
+    autoDesktop.destroy();
+  });
 });
