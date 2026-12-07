@@ -44,6 +44,9 @@ const ALLOW_PRIVATE_NETWORK_FETCH = Symbol('worldmonitor.allowPrivateNetworkFetc
 // (/api/chat-analyst, /api/widget-agent): text/event-stream responses would
 // otherwise buffer inside the short headers timeout until the stream closes.
 const STREAM_RESPONSE_FETCH = Symbol('worldmonitor.streamResponseFetch');
+// Per-request socket idle timeout floor for buffered cloud routes whose outer
+// deadline exceeds the generic 12s _upstreamIdleTimeoutMs (e.g. slow LLM RPCs).
+const UPSTREAM_IDLE_TIMEOUT_MS_FETCH = Symbol('worldmonitor.upstreamIdleTimeoutMs');
 // Socket inactivity bound for a streamed body. An SSE answer can pause while
 // the model thinks; this matches nginx's 120s proxy_read_timeout on /api/.
 const STREAM_BODY_IDLE_TIMEOUT_MS = 120_000;
@@ -377,11 +380,20 @@ globalThis.fetch = async function ipv4Fetch(input, init) {
       // Catches a peer that accepts the connection and then goes silent
       // forever (no error, no close, no data) -- the only stall shape none
       // of the listeners above ever observe.
-      // A streamed (relay) request carries its own time-to-headers deadline in
-      // init.signal, so the generic 12s idle limit must not cut it short.
+      // A streamed (relay/SSE) request carries its own time-to-headers deadline
+      // in init.signal, and slow buffered cloud routes carry their own outer
+      // deadline in UPSTREAM_IDLE_TIMEOUT_MS_FETCH, so the generic 12s idle
+      // limit must not cut either short.
+      const requestedIdleTimeoutMs =
+        Number.isFinite(init?.[UPSTREAM_IDLE_TIMEOUT_MS_FETCH]) && init[UPSTREAM_IDLE_TIMEOUT_MS_FETCH] > 0
+          ? init[UPSTREAM_IDLE_TIMEOUT_MS_FETCH]
+          : 0;
       const idleTimeoutMs = init?.[STREAM_RESPONSE_FETCH] === true
         ? STREAM_BODY_IDLE_TIMEOUT_MS
-        : isConfiguredOllamaOrigin(url) ? _ollamaIdleTimeoutMs : _upstreamIdleTimeoutMs;
+        : Math.max(
+            isConfiguredOllamaOrigin(url) ? _ollamaIdleTimeoutMs : _upstreamIdleTimeoutMs,
+            requestedIdleTimeoutMs,
+          );
       req.setTimeout(idleTimeoutMs, () => {
         req.destroy();
         settle(reject, new Error('upstream request idle-timed out'));
@@ -979,8 +991,9 @@ function pickCloudSessionCookies(raw) {
 
 // `relayKey` (self-host relay, KTD7): send exactly this key and no other
 // credential. `signal` replaces the default 3s deadline; `streamResponse`
-// resolves at headers with a streaming body.
-async function proxyToCloud(requestUrl, req, context, { relayKey = null, signal = null, streamResponse = false } = {}) {
+// resolves at headers with a streaming body; `idleTimeoutMs` raises the socket
+// idle floor for slow buffered routes whose outer deadline exceeds 12s.
+async function proxyToCloud(requestUrl, req, context, { relayKey = null, signal = null, streamResponse = false, idleTimeoutMs = null } = {}) {
   // One budget covers session minting and the fetch, so a cold session cannot
   // stretch a request past the renderer's fallback timeout.
   const deadline = signal ?? AbortSignal.timeout(CLOUD_PROXY_TIMEOUT_MS);
@@ -1048,6 +1061,7 @@ async function proxyToCloud(requestUrl, req, context, { relayKey = null, signal 
       body,
       signal: AbortSignal.any([clientAbort.signal, deadline]),
       ...(streamResponse ? { [STREAM_RESPONSE_FETCH]: true } : {}),
+      ...(idleTimeoutMs != null ? { [UPSTREAM_IDLE_TIMEOUT_MS_FETCH]: idleTimeoutMs } : {}),
     });
   } finally {
     req.socket.off('close', onClientClose);
@@ -1904,7 +1918,12 @@ async function tryCloudFallback(requestUrl, req, context, reason, failureOut = n
       requestUrl,
       req,
       context,
-      { signal: deadline.signal, ...(streamResponse ? { streamResponse: true } : {}) },
+      {
+        signal: deadline.signal,
+        // Give the socket idle timer 1s of headroom past the outer deadline so
+        // the deadline signal always wins the race and classifies timeouts as 504.
+        ...(streamResponse ? { streamResponse: true } : { idleTimeoutMs: timeoutMs + 1000 }),
+      },
     );
     if (!resp.ok) {
       context.logger.warn(`${prefix} cloud returned ${resp.status} for ${requestUrl.pathname} ${timing()}`);

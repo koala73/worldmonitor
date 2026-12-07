@@ -6193,3 +6193,74 @@ test('desktop cloud fallback returns 504 on timeout and 502 on disconnect for cl
     }
   }
 });
+
+test('desktop buffered slow cloud routes raise the socket idle timeout alongside their outer deadline', async () => {
+  let delayMs = 160;
+  const remote = createServer((req, res) => {
+    if (answerSessionMint(req, res)) return;
+    const timer = setTimeout(() => {
+      if (res.writableEnded || res.destroyed) return;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, waitedMs: delayMs }));
+    }, delayMs);
+    req.on('close', () => clearTimeout(timer));
+  });
+  const remotePort = await listen(remote);
+  const localApi = await setupApiDir({});
+  const app = await createLocalApiServer({
+    port: 0,
+    apiDir: localApi.apiDir,
+    remoteBase: `http://127.0.0.1:${remotePort}`,
+    cloudFallback: 'true',
+    allowPrivateRemoteBase: true,
+    logger: { log() {}, warn() {}, error() {} },
+  });
+  const { port } = await app.start();
+  __testing__.setUpstreamIdleTimeoutMs(60);
+  __testing__.setCloudFallbackTimeoutOverrideMs(350);
+  const postMcpProxy = () => new Promise((resolve, reject) => {
+    const payload = JSON.stringify({ jsonrpc: '2.0', method: 'ping' });
+    const req = httpRequest({
+      hostname: '127.0.0.1',
+      port,
+      path: '/api/mcp-proxy',
+      method: 'POST',
+      headers: {
+        'X-WorldMonitor-Local-Token': TEST_LOCAL_API_TOKEN,
+        'Content-Type': 'application/json',
+        'Content-Length': String(Buffer.byteLength(payload)),
+      },
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve({ status: res.statusCode, headers: res.headers, json: JSON.parse(text) });
+      });
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.write(payload);
+    req.end();
+  });
+  try {
+    // 160ms exceeds the 60ms generic socket idle timeout, but is within the
+    // 350ms per-route outer deadline -> must succeed rather than aborting at 60ms.
+    const okRes = await postMcpProxy();
+    assert.equal(okRes.status, 200);
+    assert.deepEqual(okRes.json, { ok: true, waitedMs: 160 });
+
+    // 600ms exceeds the 350ms outer deadline -> must time out with 504.
+    delayMs = 600;
+    const timedOutRes = await postMcpProxy();
+    assert.equal(timedOutRes.status, 504);
+    assert.equal(timedOutRes.headers['cache-control'], 'no-store');
+  } finally {
+    __testing__.setUpstreamIdleTimeoutMs(12000);
+    __testing__.resetSelfHostTimings();
+    remote.closeAllConnections();
+    await new Promise(resolve => remote.close(resolve));
+    await app.close();
+    await localApi.cleanup();
+  }
+});
