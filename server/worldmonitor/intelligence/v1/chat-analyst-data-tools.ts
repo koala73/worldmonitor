@@ -186,7 +186,13 @@ export function buildAirQuality(data: unknown, input: DatasetBuildInput): string
   const all = rows(data.stations).filter((s) => num(s.aqi) !== null);
   const codes = input.scope ? scopeCodes(input.scope) : null;
   const byAqi = (a: Row, b: Row) => num(b.aqi)! - num(a.aqi)!;
-  const listed = (codes ? all.filter((s) => codes.has(iso2(s.country_code))) : all).sort(byAqi);
+  const byReading = (codes ? all.filter((s) => codes.has(iso2(s.country_code))) : all).sort(byAqi);
+  // A station matches when the question holds a part of its name whole: "San Francisco" in
+  // "San Francisco-Oakland-Fremont". Its country is the scope's job, and a short part is too common a word.
+  const matching = byReading.filter((s) => clean(s.city, 60).split(/[-,/()|]/).map(normalizePhrase)
+    .some((part) => part.length >= 5 && part !== normalizePhrase(countryName(s.country_code)) && input.question.includes(` ${part} `)));
+  const listed = matching.length ? [...matching, ...byReading.filter((s) => !matching.includes(s))] : byReading;
+  const highest = matching.length ? 'Stations matching the question first, then the highest readings' : 'Highest readings';
   const risk = (s: Row) => clean(s.risk_level, 30).toLowerCase();
   // Some operators name a sensor after its country. Bare, that row reads as the national figure.
   const stationName = (s: Row) => {
@@ -205,15 +211,15 @@ export function buildAirQuality(data: unknown, input: DatasetBuildInput): string
     return lines.join('\n');
   }
   if (codes) {
-    lines.push(`In ${scopeLabel(input.scope!)}: ${int(listed.length)} stations (${tally(countBy(listed, risk), 5)}). Highest readings:`);
+    lines.push(`In ${scopeLabel(input.scope!)}: ${int(listed.length)} stations (${tally(countBy(listed, risk), 5)}). ${highest}:`);
   } else {
     const hazardous = all.filter((s) => risk(s) === 'hazardous');
     const worst = all.filter((s) => risk(s) === 'hazardous' || risk(s) === 'unhealthy');
     if (worst.length) lines.push(`${int(worst.length)} stations read unhealthy or hazardous. By country: ${tally(countBy(worst, (s) => countryName(s.country_code)), 8)}.`);
     if (hazardous.length) lines.push(`The ${int(hazardous.length)} hazardous stations, by country: ${tally(countBy(hazardous, (s) => countryName(s.country_code)), 8)}.`);
-    lines.push('Highest readings worldwide:');
+    lines.push(`${highest} worldwide:`);
   }
-  return fitRows(lines, listed.map(stationLine), 'stations, highest first', 10).join('\n');
+  return fitRows(lines, listed.map(stationLine), matching.length ? 'stations, the ones matching the question first' : 'stations, highest first', 10).join('\n');
 }
 
 // ── Reservoir levels ─────────────────────────────────────────────────────────
@@ -493,6 +499,7 @@ export function buildFreightRates(rates: unknown, stress: unknown, input: Datase
 
 interface FlowRow {
   code: string;
+  yearly: boolean;
   period: string;
   inflowState: string;
   outflowState: string;
@@ -512,6 +519,8 @@ function flowRow(code: string, entry: Row): FlowRow | null {
   const totals = isRow(bop.trailing4q) ? bop.trailing4q : isRow(bop.latestYear) ? bop.latestYear : {};
   return {
     code,
+    // The seeder writes one year's totals, and no episode state, for a country that reports once a year.
+    yearly: !isRow(bop.trailing4q) && isRow(bop.latestYear),
     period: clean(bop.latestPeriod, 10),
     inflowState: clean(state.inflow, 16),
     outflowState: clean(state.outflow, 16),
@@ -531,17 +540,18 @@ function usdBn(n: number | null): string {
 
 function flowLine(r: FlowRow, detail: boolean): string {
   const episodes = [r.inflowState && `inflow ${r.inflowState}`, r.outflowState && `outflow ${r.outflowState}`].filter(Boolean).join(', ');
-  let line = `- ${countryName(r.code)} (four quarters to ${r.period || 'a period not given'}): foreign inflows ${usdBn(r.inflows)}`
+  const span = r.yearly ? `the year ${r.period || 'not given'}, yearly data` : `four quarters to ${r.period || 'a period not given'}`;
+  let line = `- ${countryName(r.code)} (${span}): foreign inflows ${usdBn(r.inflows)}`
     + `${r.inflowsPctGdp !== null ? ` (${r.inflowsPctGdp.toFixed(1)}% of GDP)` : ''}, residents' outflows ${usdBn(r.outflows)}, net ${usdBn(r.net)}`
     + `${r.inflowZ !== null ? `; inflow z ${signed(r.inflowZ, 2)}` : ''}${r.outflowZ !== null ? `, outflow z ${signed(r.outflowZ, 2)}` : ''}`
-    + `; episode: ${episodes || 'none'}`;
+    + `; episode: ${r.yearly ? 'not assessed for a country that reports yearly' : episodes || 'none'}`;
   if (!detail) return line;
   const bop = isRow(r.entry.bop) ? r.entry.bop : {};
   const series = rows(bop.series);
   const quarter = series[series.length - 1];
   const inflows = quarter && isRow(quarter.inflows) ? quarter.inflows : null;
   if (quarter && inflows) {
-    line += `\n  Latest quarter ${clean(quarter.period, 10)}, foreign inflows by type: direct investment ${usdBn(num(inflows.fdi))}, portfolio (stocks and bonds) ${usdBn(num(inflows.portfolio))}, loans and deposits ${usdBn(num(inflows.other))}`;
+    line += `\n  ${r.yearly ? 'The year' : 'Latest quarter'} ${clean(quarter.period, 10)}, foreign inflows by type: direct investment ${usdBn(num(inflows.fdi))}, portfolio (stocks and bonds) ${usdBn(num(inflows.portfolio))}, loans and deposits ${usdBn(num(inflows.other))}`;
   }
   const portfolio = isRow(r.entry.portfolio) ? r.entry.portfolio : {};
   const change = num(portfolio.changePct);
@@ -573,13 +583,18 @@ export function buildCapitalFlows(data: unknown, input: DatasetBuildInput): stri
   const stops = pool.filter((r) => r.inflowState === 'stop').sort((a, b) => (a.inflowZ ?? 0) - (b.inflowZ ?? 0));
   const flights = pool.filter((r) => r.outflowState === 'flight').sort((a, b) => (b.outflowZ ?? 0) - (a.outflowZ ?? 0));
   const surges = pool.filter((r) => r.inflowState === 'surge').sort((a, b) => (b.inflowZ ?? 0) - (a.inflowZ ?? 0));
-  const withdrawn = pool.filter((r) => (r.inflows ?? 0) <= -0.05).sort((a, b) => a.inflows! - b.inflows!);
+  const yearly = pool.filter((r) => r.yearly);
+  const negative = (list: FlowRow[], cap: number) => list.filter((r) => (r.inflows ?? 0) <= -0.05).sort((a, b) => a.inflows! - b.inflows!)
+    .slice(0, cap).map((r) => `${countryName(r.code)} ${usdBn(r.inflows)}`).join(', ');
   lines.push(
-    `Of ${pool.length} countries${where}:`,
+    yearly.length
+      ? `Of ${pool.length} countries${where}, ${pool.length - yearly.length} report quarterly and are checked for an episode. ${yearly.length} ${yearly.length === 1 ? 'reports yearly and is' : 'report yearly and are'} not.`
+      : `Of ${pool.length} countries${where}:`,
     `Inflow stop (foreign capital pulling back): ${named(stops, (r) => r.inflowZ, 8)}.`,
     `Outflow flight (residents moving money out): ${named(flights, (r) => r.outflowZ, 8)}.`,
     `Inflow surge: ${named(surges, (r) => r.inflowZ, 8)}.`,
-    `Foreign inflows negative over the four quarters: ${withdrawn.slice(0, 6).map((r) => `${countryName(r.code)} ${usdBn(r.inflows)}`).join(', ') || 'none'}.`,
+    `Foreign inflows negative over the four quarters: ${negative(pool.filter((r) => !r.yearly), 6) || 'none'}.`,
+    ...(negative(yearly, 4) ? [`Foreign inflows negative over the latest year, yearly reporters: ${negative(yearly, 4)}.`] : []),
   );
   // The rows behind the lists: the countries in a stop or a flight, then the largest by inflows.
   const flagged = [...stops, ...flights.filter((r) => !stops.includes(r))];
@@ -881,8 +896,11 @@ export function parseDataToolPicks(reply: unknown): DataToolPick[] | null {
     const tool = isRow(item) && typeof item.name === 'string' ? TOOL_BY_NAME.get(item.name.trim()) : undefined;
     if (!tool) continue;
     const named = isRow(item) && Array.isArray(item.datasets) ? item.datasets : [];
+    const valid = named.flatMap((name) => (typeof name === 'string' && Object.prototype.hasOwnProperty.call(tool.datasets, name.trim()) ? [name.trim()] : []));
+    // Names were given and none is this tool's: load nothing for it, not every dataset it has.
+    if (named.length > 0 && valid.length === 0 && Object.keys(tool.datasets).length > 1) continue;
     const datasets = picks.get(tool.tool) ?? new Set<string>();
-    for (const name of named) if (typeof name === 'string' && Object.prototype.hasOwnProperty.call(tool.datasets, name.trim())) datasets.add(name.trim());
+    for (const name of valid) datasets.add(name);
     picks.set(tool.tool, datasets);
   }
   return [...picks.entries()].slice(0, MAX_DATA_TOOL_PICKS).map(([tool, datasets]) => ({ tool, datasets: [...datasets] }));

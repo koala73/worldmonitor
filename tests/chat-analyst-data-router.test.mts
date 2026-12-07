@@ -236,6 +236,23 @@ describe('parseDataToolPicks', () => {
     ]);
   });
 
+  it('drops a pick whose dataset names were all rejected, instead of loading every dataset', () => {
+    const reply = JSON.stringify({
+      tools: [
+        { name: 'get_climate_data', datasets: ['sea_ice'] },
+        { name: 'get_capital_flows', datasets: ['whatever'] },
+        { name: 'get_health_signals', datasets: [] },
+      ],
+    });
+    // A tool with one dataset has nothing to choose between, so a stray name there changes nothing.
+    assert.deepEqual(parseDataToolPicks(reply), [
+      { tool: 'get_capital_flows', datasets: [] },
+      { tool: 'get_health_signals', datasets: [] },
+    ]);
+    const second = picks(['get_climate_data', 'sea_ice'], ['get_climate_data', 'weather_alerts']);
+    assert.deepEqual(parseDataToolPicks(second), [{ tool: 'get_climate_data', datasets: ['weather_alerts'] }]);
+  });
+
   it('merges a tool named twice and keeps at most three tools', () => {
     const reply = picks(['get_climate_data', 'weather_alerts'], ['get_climate_data', 'temperature_anomalies'], ['get_capital_flows'], ['get_reservoir_levels'], ['get_aviation_status']);
     const parsed = parseDataToolPicks(reply)!;
@@ -531,6 +548,21 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(bare, /\n- Unnamed station: AQI 140, /);
   });
 
+  it('air quality: a station the question names is listed before the highest readings', () => {
+    const named = buildAirQuality(payload('health:air-quality:v1'), input('What is the air quality in San Francisco right now?'))!;
+    assert.match(named, /\nStations matching the question first, then the highest readings worldwide:\n- San Francisco-Oakland-Fremont, United States: AQI 50, PM2\.5 [\d.]+ µg\/m³, [a-z ]+\n- Janakpurdham Sub-metropolitian City Office, Nepal: AQI 500, /);
+    assert.match(named, /\nShows 10 of \d+ stations, the ones matching the question first\.$/);
+    // A country is the scope's job, not a station name's: "Meguro, Japan" is not named by "Japan".
+    const station = (city: string, country_code: string, aqi: number) => ({ city, country_code, aqi, pm25: aqi / 2, risk_level: 'moderate' });
+    const japan = buildAirQuality({ stations: [station('Shinjuku', 'JP', 90), station('Meguro, Japan', 'JP', 60)] }, input('How is the air in Japan?'))!;
+    assert.match(japan, /\nIn Japan: 2 stations \(moderate 2\)\. Highest readings:\n- Shinjuku: AQI 90, /);
+    // A short part of a name ("Lake", "City") is too common a word to count as the station being named.
+    const short = buildAirQuality({ stations: [station('Denver', 'US', 90), station('Salt Lake', 'US', 60), station('Lake', 'US', 40)] }, input('Is the air bad near the lake today?'))!;
+    assert.match(short, /\nHighest readings worldwide:\n- Denver, United States: AQI 90, /);
+    const scoped = buildAirQuality({ stations: [station('Maiden Lane, London', 'GB', 60), station('Leeds Centre', 'GB', 90)] }, input('How clean is the air in London, United Kingdom?'))!;
+    assert.match(scoped, /\nIn [^\n]*: 2 stations \(moderate 2\)\. Stations matching the question first, then the highest readings:\n- Maiden Lane, London: AQI 60, [^\n]*\n- Leeds Centre: AQI 90, /);
+  });
+
   it('reservoir levels: named and in-scope reservoirs first, and a country with none says so', () => {
     const mead = buildReservoirLevels(payload('climate:reservoir-levels:v1'), input('Is Lake Mead still dropping?'))!;
     assert.match(mead, /It is a level in metres, not a stored volume or a percent full/);
@@ -642,6 +674,30 @@ describe('router-only blocks from a production snapshot', () => {
     const turkey = buildCapitalFlows(payload('economic:capital-flows:v1'), input('Are foreign investors pulling money out of Turkey?'))!;
     assert.match(turkey, /\n- Türkiye \(four quarters to 2026-Q2\): foreign inflows \$87\.3 bn \(5\.5% of GDP\), residents' outflows \$49\.6 bn, net \$37\.7 bn; inflow z \+1\.53, outflow z \+0\.62; episode: none\n {2}Latest quarter 2026-Q2, foreign inflows by type: direct investment \$1\.6 bn, portfolio \(stocks and bonds\) \$9\.3 bn, loans and deposits \$18\.4 bn\n {2}Foreign holdings of its securities: \+5\.4% in 2025$/);
     assert.doesNotMatch(turkey, /Papua New Guinea/);
+    // The seeder writes yearly figures, and no episode state, for a country that reports once a year.
+    const withAnnual = payload('economic:capital-flows:v1');
+    withAnnual.countries.KE = {
+      gdpUsdBn: 135.94,
+      bop: {
+        frequency: 'annual',
+        latestPeriod: '2025',
+        state: null,
+        episodes: null,
+        latestYear: { inflowsUsdBn: -4.72, outflowsUsdBn: 0.82, netUsdBn: -5.54, inflowsPctGdp: -3.47, outflowsPctGdp: 0.6 },
+        series: [
+          { period: '2024', inflows: { fdi: 0.78, portfolio: 0.43, other: 4.4, total: 5.61 }, outflows: { total: 0.4 } },
+          { period: '2025', inflows: { fdi: 1.11, portfolio: 1.85, other: -7.68, total: -4.72 }, outflows: { total: 0.82 } },
+        ],
+      },
+    };
+    const kenya = buildCapitalFlows(withAnnual, input('Is foreign capital leaving Kenya?'))!;
+    assert.match(kenya, /\n- Kenya \(the year 2025, yearly data\): foreign inflows -\$4\.7 bn \(-3\.5% of GDP\), residents' outflows \$0\.8 bn, net -\$5\.5 bn; episode: not assessed for a country that reports yearly\n {2}The year 2025, foreign inflows by type: direct investment \$1\.1 bn, portfolio \(stocks and bonds\) \$1\.9 bn, loans and deposits -\$7\.7 bn$/);
+    assert.doesNotMatch(kenya, /four quarters to 2025|Latest quarter 2025|episode: none/);
+    const mixed = buildCapitalFlows(withAnnual, input('Where is foreign capital flowing out of emerging markets?'))!;
+    assert.match(mixed, /\nOf 17 countries, 16 report quarterly and are checked for an episode\. 1 reports yearly and is not\.\n/);
+    assert.match(mixed, /\nForeign inflows negative over the four quarters: Iraq -\$13\.4 bn, Russia -\$6\.4 bn, Papua New Guinea -\$4\.3 bn\.\nForeign inflows negative over the latest year, yearly reporters: Kenya -\$4\.7 bn\.\n/);
+    assert.match(world, /\nOf 16 countries:\n/, 'no yearly line when every country reports quarterly');
+
     const absent = buildCapitalFlows(payload('economic:capital-flows:v1'), input('Capital flight from Argentina?'))!;
     assert.match(absent, /No country in Argentina is in the dataset\.$/);
   });
