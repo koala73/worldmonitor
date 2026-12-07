@@ -382,6 +382,7 @@ describe('#12041 review — a name is not read as a plural', () => {
 function withStubbedRetrievalEnv(
   digestItems: ReturnType<typeof item>[],
   translateResponse: (userMessage: string) => { status?: number; content?: string } | Error,
+  extraKeys: Record<string, unknown> = {},
 ) {
   const originalFetch = globalThis.fetch;
   const originalEnv = {
@@ -403,6 +404,9 @@ function withStubbedRetrievalEnv(
   redisStore.set('news:digest:v1:full:en', JSON.stringify({
     categories: { world: { items: digestItems } },
   }));
+  for (const [k, v] of Object.entries(extraKeys)) {
+    redisStore.set(k, JSON.stringify(v));
+  }
 
   const llmCalls: string[] = [];
   const llmModels: string[] = [];
@@ -907,8 +911,9 @@ describe('cyber and company-beneficiary retrieval', () => {
     assert.ok(forecasts.includes('Cyber attack disrupts European payments'), forecasts);
     assert.ok(!forecasts.includes('Oil transit halted in Hormuz'), forecasts);
 
-    // A multi-word region ("Middle East") passed as one phrase must not match an
-    // unrelated headline that only carries the word "East" ("Copper Mountain East").
+    // A multi-word region ("Middle East") matched via GeoScope must not match an
+    // unrelated headline that only carries the word "East" ("Copper Mountain East"),
+    // and abbreviated country questions ("the UK") must still match UK/Britain aliases.
     const regionGdelt = {
       fetchedAt: '2026-12-07T12:30:00.000Z',
       topics: [{
@@ -917,13 +922,37 @@ describe('cyber and company-beneficiary retrieval', () => {
         articles: [
           { title: 'Copper Mountain East, Wyoming uranium drill targets defined', source: 'nugget.ca', date: '20261207T120000Z' },
           { title: 'Middle East diplomatic talks stall over Gulf shipping', source: 'reuters.com', date: '20261207T115000Z' },
+          { title: 'UK naval task force deploys near Hormuz as Britain weighs escorts', source: 'bbc.co.uk', date: '20261207T114000Z' },
         ],
       }],
     };
     const meScope = resolveQuestionScope('Give me 5 companies that will be hurt by what is happening in the Middle East.');
-    const meKeywords = [...meScope.keywords, ...meScope.scope.regions.map((r) => (r.phrases[0] ?? r.label.replace(/^the\s+/i, '')).toLowerCase())];
-    const meLive = buildHeadlinesFromGdeltIntel(regionGdelt, 'all', meKeywords, Date.UTC(2026, 11, 7, 12, 40), null, meScope.names);
+    const meLive = buildHeadlinesFromGdeltIntel(regionGdelt, 'all', meScope.keywords, Date.UTC(2026, 11, 7, 12, 40), null, meScope.names, meScope.scope);
     assert.ok(meLive.includes('Middle East diplomatic talks'), meLive);
-    assert.ok(!meLive.includes('Copper Mountain East'), 'Middle East phrase must not match standalone "East" in Wyoming');
+    assert.ok(!meLive.includes('Copper Mountain East'), 'Middle East scope must not match standalone "East" in Wyoming');
+  });
+
+  it('matches abbreviated country names (UK/Britain) in assembleAnalystContext live headlines', async () => {
+    const gdelt = {
+      fetchedAt: '2026-12-07T12:30:00.000Z',
+      topics: [{
+        id: 'military',
+        fetchedAt: '2026-12-07T12:30:00.000Z',
+        articles: [
+          { title: 'UK military barracks evacuated after suspicious package', source: 'bbc.co.uk', date: '20261207T110000Z' },
+          { title: 'Britain expands North Sea naval patrols', source: 'reuters.com', date: '20261207T105000Z' },
+          { title: 'Brazil announces Amazon border radar upgrade', source: 'example.com', date: '20261207T122500Z' },
+        ],
+      }],
+    };
+    const env = withStubbedRetrievalEnv([], () => ({ content: '' }), { 'intelligence:gdelt-intel:v1': gdelt });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What is happening in the UK?', 'What is happening in the UK?');
+      assert.ok(ctx.liveHeadlines.includes('UK military barracks evacuated'), ctx.liveHeadlines);
+      assert.ok(ctx.liveHeadlines.includes('Britain expands North Sea naval patrols'), ctx.liveHeadlines);
+      assert.ok(!ctx.liveHeadlines.includes('Brazil announces Amazon'), ctx.liveHeadlines);
+    } finally {
+      env.restore();
+    }
   });
 });
