@@ -691,7 +691,7 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(world, /\nInflow stop \(foreign capital pulling back\): Papua New Guinea \(z -2\.70\), Iceland \(z -2\.34\), Namibia \(z -1\.31\), Philippines \(z -1\.16\)\.\n/);
     assert.match(world, /\nOutflow flight \(residents moving money out\): Solomon Islands \(z \+2\.21\), Lithuania \(z \+2\.20\), Spain \(z \+1\.92\), Costa Rica \(z \+1\.62\)\.\n/);
     assert.match(world, /\nForeign inflows negative over the four quarters: Iraq -\$13\.4 bn, Russia -\$6\.4 bn, Papua New Guinea -\$4\.3 bn\.\n/);
-    assert.match(world, /\n- Papua New Guinea \(four quarters to 2026-Q1\): foreign inflows -\$4\.3 bn \(-13\.3% of GDP\), residents' outflows \$2\.4 bn, net -\$6\.7 bn; inflow z -2\.70, outflow z -1\.05; episode: inflow stop\n/);
+    assert.match(world, /\n- Papua New Guinea \(four quarters to 2026-Q1\): foreign inflows -\$4\.3 bn \(-13\.3% of GDP\), residents' outflows \$2\.4 bn, net -\$6\.7 bn; inflow z -2\.70, outflow z -1\.05; episode: inflow stop, outflow none\n/);
     assert.match(world, /\nShows \d of 16 countries in detail\. The lists above, not these rows, name every flagged country\.$/);
 
     const turkey = buildCapitalFlows(payload('economic:capital-flows:v1'), input('Are foreign investors pulling money out of Turkey?'))!;
@@ -728,6 +728,9 @@ describe('router-only blocks from a production snapshot', () => {
   it('capital flows: every named country keeps its totals under the cap, and the detail left out is counted', () => {
     const four = buildCapitalFlows(payload('economic:capital-flows:v1'), input('Compare capital flows for Papua New Guinea, Spain, Costa Rica and the United States'))!;
     assert.ok(four.length <= MAX_DATASET_BLOCK_CHARS, `${four.length} chars`);
+    // One side flagged says so for the other: an unflagged z-score beside "inflow stop" was read as a retrenchment.
+    assert.match(four, /outflow z -1\.05; episode: inflow stop, outflow none\n/);
+    assert.match(four, /outflow z \+1\.53; episode: none\n/);
     for (const name of ['Papua New Guinea', 'Spain', 'Costa Rica', 'United States']) {
       assert.match(four, new RegExp(`\\n- ${name} \\(four quarters to 2026-Q[12]\\): foreign inflows `), name);
     }

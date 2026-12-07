@@ -542,7 +542,8 @@ function usdBn(n: number | null): string {
 }
 
 function flowLine(r: FlowRow): string {
-  const episodes = [r.inflowState && `inflow ${r.inflowState}`, r.outflowState && `outflow ${r.outflowState}`].filter(Boolean).join(', ');
+  // Both sides are named once either is flagged: beside "inflow stop" alone, an unflagged outflow z-score was read as an episode.
+  const episodes = r.inflowState || r.outflowState ? `inflow ${r.inflowState || 'none'}, outflow ${r.outflowState || 'none'}` : '';
   const span = r.yearly ? `the year ${r.period || 'not given'}, yearly data` : `four quarters to ${r.period || 'a period not given'}`;
   return `- ${countryName(r.code)} (${span}): foreign inflows ${usdBn(r.inflows)}`
     + `${r.inflowsPctGdp !== null ? ` (${r.inflowsPctGdp.toFixed(1)}% of GDP)` : ''}, residents' outflows ${usdBn(r.outflows)}, net ${usdBn(r.net)}`
