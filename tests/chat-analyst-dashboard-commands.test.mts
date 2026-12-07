@@ -916,7 +916,6 @@ describe('WM Analyst dashboard commands — chip labels and the reply prompt', (
       marketData: '',
       macroSignals: '',
       predictionMarkets: '',
-      countryBrief: '',
       liveHeadlines: '',
       relevantArticles: '',
       energyExposure: '',

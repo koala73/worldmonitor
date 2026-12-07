@@ -10,6 +10,7 @@ export const MCP_UPGRADE_UTM_MEDIUM = 'agent';
 export const MCP_UPGRADE_UTM_CAMPAIGN = 'mcp-paid-funnel';
 
 export const MCP_ATTRIBUTION_SOURCE = MCP_UPGRADE_UTM_CAMPAIGN;
+export const MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE = 'mcp-upgrade-web';
 
 export const MCP_UPGRADE_URL =
   `https://worldmonitor.app/pro`
@@ -18,7 +19,7 @@ export const MCP_UPGRADE_URL =
   + `&utm_campaign=${MCP_UPGRADE_UTM_CAMPAIGN}`;
 
 export function isMcpAttributionSource(value: unknown): value is string {
-  return value === MCP_ATTRIBUTION_SOURCE;
+  return value === MCP_ATTRIBUTION_SOURCE || value === MCP_UPGRADE_WEB_ATTRIBUTION_SOURCE;
 }
 
 export function normalizeCheckoutAttributionSource(value: unknown): string | undefined {
@@ -39,5 +40,5 @@ export function readMcpAttributionFromSearch(search: string): string | undefined
     ? search.slice(1)
     : search;
   const campaign = new URLSearchParams(normalized).get('utm_campaign');
-  return isMcpAttributionSource(campaign) ? campaign : undefined;
+  return campaign === MCP_ATTRIBUTION_SOURCE ? campaign : undefined;
 }

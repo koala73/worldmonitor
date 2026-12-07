@@ -1777,6 +1777,8 @@ export default defineSchema({
     productId: v.string(),
     // Dodo session id; joins to a payment's `checkout_session_id`.
     sessionId: v.optional(v.string()),
+    checkoutChannel: v.optional(v.string()),
+    attributionSource: v.optional(v.string()),
     anonymous: v.boolean(),
     occurredAt: v.number(),
   })
@@ -2379,6 +2381,8 @@ export default defineSchema({
     // from its registered client_name (shared/agent-client-source.js). Set on
     // insert. OPTIONAL and not backfilled.
     clientSource: v.optional(v.string()),
+    redirectHost: v.optional(v.string()),
+    isChatGpt: v.optional(v.boolean()),
     // Set on the one grant Enterprise Managed Auth reuses for a member of this
     // account (convex/enterpriseSeats.ts issueOrReuseEmaMcpToken).
     emaAccountId: v.optional(v.id("enterpriseAccounts")),

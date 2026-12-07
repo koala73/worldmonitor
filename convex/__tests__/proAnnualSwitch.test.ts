@@ -384,6 +384,48 @@ describe("switch action", () => {
     expect(await claims(t)).toEqual([]);
   });
 
+  // A renewal charged while the wait runs is not this change's charge: its
+  // decline must not tell the user the plan is unchanged, and its success
+  // must not report a switch that was declined.
+  test("a renewal declined during the wait is not read as this change's decline", async () => {
+    const t = await setup(DURING);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+    changePlan.mockResolvedValue(undefined);
+    const renewal = { payment_id: "pay_renewal", status: "failed", charge_type: "subscription" };
+    listPayments
+      .mockResolvedValueOnce({ items: [] })
+      .mockResolvedValueOnce({ items: [renewal] })
+      .mockResolvedValue({ items: [renewal, { payment_id: "pay_now", status: "succeeded", charge_type: "plan_change" }] });
+    await expect(run(t, { confirm: true, discounted: true })).resolves.toMatchObject({ kind: "upgraded" });
+  });
+
+  test("a renewal that succeeds during the wait is not read as this change's success", async () => {
+    const t = await setup(DURING);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+    changePlan.mockResolvedValue(undefined);
+    const renewal = { payment_id: "pay_renewal", status: "succeeded", charge_type: "subscription" };
+    listPayments
+      .mockResolvedValueOnce({ items: [] })
+      .mockResolvedValue({ items: [renewal, { payment_id: "pay_now", status: "failed", charge_type: "plan_change" }] });
+    await expect(run(t, { confirm: true, discounted: true })).rejects.toThrow(/PLAN_CHANGE_PAYMENT_FAILED/);
+  });
+
+  test("when Dodo names the change's payment, only that payment answers", async () => {
+    const t = await setup(DURING);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    retrieve.mockResolvedValue({ product_id: PRO_MONTHLY });
+    changePlan.mockResolvedValue({ payment_id: "pay_now" });
+    // A decline with no charge type, from another charge, then this change's success.
+    const other = { payment_id: "pay_other", status: "failed" };
+    listPayments
+      .mockResolvedValueOnce({ items: [] })
+      .mockResolvedValueOnce({ items: [other] })
+      .mockResolvedValue({ items: [other, { payment_id: "pay_now", status: "succeeded" }] });
+    await expect(run(t, { confirm: true, discounted: true })).resolves.toMatchObject({ kind: "upgraded" });
+  });
+
   test("when the pre-send payments read fails, a listed decline is not trusted", async () => {
     const t = await setup(DURING);
     vi.spyOn(console, "log").mockImplementation(() => {});

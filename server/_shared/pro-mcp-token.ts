@@ -180,10 +180,16 @@ async function writeNegCache(tokenId: string): Promise<void> {
  *     returns 503 (the OAuth flow is replayable — Claude will retry).
  *   - `config`: edge env missing. U5 returns 500.
  */
+export interface IssueProMcpTokenOptions {
+  redirectHost?: string;
+  isChatGpt?: boolean;
+}
+
 export async function issueProMcpTokenForUser(
   userId: string,
   clientId?: string,
   name?: string,
+  options?: IssueProMcpTokenOptions,
 ): Promise<ProMcpIssueResult> {
   const env = getConvexEnv();
   if (!env) {
@@ -198,7 +204,13 @@ export async function issueProMcpTokenForUser(
     resp = await fetch(`${env.siteUrl}/api/internal-issue-pro-mcp-token`, {
       method: 'POST',
       headers: convexHeaders(env.sharedSecret),
-      body: JSON.stringify({ userId, clientId, name }),
+      body: JSON.stringify({
+        userId,
+        clientId,
+        name,
+        ...(options?.redirectHost !== undefined ? { redirectHost: options.redirectHost } : {}),
+        ...(typeof options?.isChatGpt === 'boolean' ? { isChatGpt: options.isChatGpt } : {}),
+      }),
       signal: AbortSignal.timeout(CONVEX_TIMEOUT_MS),
     });
   } catch (err) {

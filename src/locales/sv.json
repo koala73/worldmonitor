@@ -3181,7 +3181,12 @@
       "gateDescription": "Landsbevakning ingår i Pro. Se hur medier i varje land bevakade vilket land som helst, och varifrån bevakning saknades.",
       "noOutletFromRegion": "Inget medium från {{region}} bevakade {{country}} under perioden.",
       "intlOrganisations": "Internationella organisationer",
-      "checkingPlan": "Kontrollerar din plan…"
+      "checkingPlan": "Kontrollerar din plan…",
+      "storyMethodSharedWording": "\"Samma formulering\" visar fem eller fler ord i följd som rubriker från olika redaktioner har gemensamt. Det är byråtext när Reuters, AP eller AFP också använde orden, eller när en rubrik anger en av dem som källa. En träff visar att orden är desamma, inte varför.",
+      "sameWording": "Samma formulering",
+      "sameWordingWire": "Byråtext, medier: {{count}}",
+      "sameWordingUnrelated": "Orelaterade medier: {{count}}",
+      "audienceDiaspora": "Diasporapublik"
     },
     "widgetBuilder": {
       "loadFailed": "Det gick inte att öppna Widgetbyggaren. Ladda om sidan och försök igen."
@@ -6170,7 +6175,9 @@
         "failedBody": "Vi kunde inte bekräfta bytet. Kontrollera din plan i faktureringsportalen innan du försöker igen, eller mejla support@worldmonitor.app.",
         "accountChangedTitle": "Kontot har bytts",
         "accountChangedBody": "Du bytte konto efter den här prisuppgiften. Starta bytet igen från det konto som du vill flytta till Pro Yearly.",
-        "unavailable": "Vi kan inte räkna ut priset för bytet just nu. Försök igen om några minuter, eller mejla support@worldmonitor.app."
+        "unavailable": "Vi kan inte räkna ut priset för bytet just nu. Försök igen om några minuter, eller mejla support@worldmonitor.app.",
+        "declinedTitle": "Betalningen nekades",
+        "declinedBody": "Din betalning nekades och din plan har inte ändrats. Uppdatera din betalningsmetod i faktureringsportalen och försök sedan igen."
       },
       "dataExport": {
         "heading": "Dina data",

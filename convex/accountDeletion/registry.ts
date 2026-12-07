@@ -243,6 +243,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "relay:digest-trial:{userId}",
   },
   {
+    target: "redis:mcp-eligible-user",
+    action: "delete",
+    notes: "mcp:eligible-user:{userId}",
+  },
+  {
     target: "redis:user-api-key",
     action: "delete",
     notes: "user-api-key:<sha256> and bootstrap-user-api-key-invalid:<sha256>",

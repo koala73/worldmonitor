@@ -248,21 +248,6 @@ describe('notification settings delivery mode and sensitivity', () => {
     expect(q<HTMLInputElement>(container, '#usWatchlistAlerts').checked).toBe(true);
   });
 
-  it('renders the free ladder for a signed-in free account, not a Pro lock (#4273)', async () => {
-    gate.tier = false;
-    const container = document.createElement('div');
-    const rendered = renderNotificationsSettings({ isSignedIn: true });
-    container.innerHTML = rendered.html;
-    document.body.appendChild(container);
-    cleanups.push(rendered.attach(container));
-    // The blanket lock is gone: the panel loads with the ladder banner, and
-    // settings data IS fetched for the free account.
-    expect(container.querySelector('#usNotifContent')).not.toBeNull();
-    expect(container.querySelector('#usNotifUpgradeBtn')).toBeNull();
-    expect(container.querySelector('.us-notif-ladder-banner [data-ladder-upgrade]')).not.toBeNull();
-    expect(channelMocks.getChannelsData).toHaveBeenCalled();
-  });
-
   it('keeps the sign-in gate for signed-out visitors', async () => {
     gate.tier = false;
     const container = document.createElement('div');

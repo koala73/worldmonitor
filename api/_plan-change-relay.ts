@@ -18,6 +18,7 @@ import {
   peekStandaloneIdempotency,
 } from './_idempotency.js';
 import { validateBearerToken } from '../server/auth-session';
+import { PLAN_CHANGE_REFUSAL_KINDS } from '../shared/plan-change-refusals';
 
 const CONVEX_SITE_URL =
   process.env.CONVEX_SITE_URL ??
@@ -40,20 +41,9 @@ export const PLAN_CHANGE_RATE_LIMIT = {
 } as const;
 
 /** Refusals the client turns into copy; everything else is a generic failure. */
-const PASSTHROUGH_ERRORS = new Set([
-  'NO_UPGRADEABLE_PRO',
-  'ALREADY_PRO_BUSINESS',
-  'PRO_CANCEL_SCHEDULED',
-  'UPGRADE_IN_PROGRESS',
-  'UPGRADE_RATE_LIMITED',
-  'ACCOUNT_DELETION_IN_PROGRESS',
+const PASSTHROUGH_ERRORS = new Set<string>([
+  ...PLAN_CHANGE_REFUSAL_KINDS,
   'DODO_PLAN_CHANGE_ERROR',
-  'ALREADY_PRO_ANNUAL',
-  'PROMO_ENDED',
-  'PROMO_CODE_REJECTED',
-  'CHARGE_CHANGED',
-  'ALREADY_API_PLAN',
-  'PLAN_CHANGE_PAYMENT_FAILED',
 ]);
 
 type EdgeCtx = { waitUntil: (p: Promise<unknown>) => void };

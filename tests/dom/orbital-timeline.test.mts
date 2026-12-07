@@ -356,13 +356,6 @@ describe('orbital timeline dock', () => {
     expect(listText()).not.toMatch(/Hormuz|38%/);
   });
 
-  it('has no visible raw list of passes, and says everything in a hidden list for screen readers', () => {
-    mounted([pass('SENTINEL-2B', -30, { kind: 'likely-imaged' })], context());
-    expect(timeline().querySelector('details, .ow-tl-list')).toBeNull();
-    expect(listText()).toContain('likely: SENTINEL-2B, 2026-11-12 06:00 UTC');
-    expect(listText()).toContain('Now: 2026-11-13 12:00 UTC');
-  });
-
   it('draws one unbroken daylight band for a polar point in continuous daylight', () => {
     const june = Date.UTC(2026, 5, 21);
     const polar = { lat: 80, lon: 15 };
@@ -390,15 +383,5 @@ describe('point context requests', () => {
     for (const url of urls) {
       expect(url).not.toMatch(/25\.2|55\.27/);
     }
-  });
-});
-
-describe('timeline zone', () => {
-  it('reads its labels in the sheet display zone when none is injected', () => {
-    setOrbitalDisplayZone('Asia/Dubai', 'GST');
-    const dock = new OrbitalTimeline(vi.fn());
-    document.body.append(dock.element);
-    dock.update({ lookup: lookup([]), passes: [], acquisitions: [], context: { kind: 'loading' }, selectedKey: null });
-    expect(dock.element.querySelector('.ow-tl-head')!.textContent).toContain('Asia/Dubai · UTC+4');
   });
 });

@@ -109,6 +109,32 @@ describe('runProBusinessUpgradeFlow', () => {
     assert.match(h.dialogs[1]!.body, /could not confirm/);
   });
 
+  // Dodo declined the charge and the server kept the old plan, so the user is
+  // told exactly that and sent to fix the payment method. Not a failure to report.
+  it('says a declined payment left the plan unchanged and opens the billing portal', async () => {
+    let n = 0;
+    let portal = 0;
+    const reported: string[] = [];
+    const h = harness({
+      requestUpgrade: async () => {
+        n += 1;
+        if (n === 1) return PREVIEW;
+        throw Object.assign(new Error('x'), { data: { kind: 'PLAN_CHANGE_PAYMENT_FAILED' } });
+      },
+      openPortal: () => { portal += 1; },
+      reportError: (action) => { reported.push(action); },
+    });
+    await runProBusinessUpgradeFlow(h.options);
+    h.dialogs[0]!.onConfirm();
+    await settle();
+    assert.equal(h.dialogs[1]?.title, 'Payment declined');
+    assert.match(h.dialogs[1]!.body, /plan has not changed/);
+    assert.equal(h.dialogs[1]?.confirmLabel, 'Open billing portal');
+    h.dialogs[1]!.onConfirm();
+    assert.equal(portal, 1);
+    assert.deepEqual(reported, []);
+  });
+
   it('falls back for plans it cannot upgrade in place or without a user', async () => {
     const api = harness({ planKey: 'api_starter' });
     await runProBusinessUpgradeFlow(api.options);
@@ -313,6 +339,29 @@ describe('runProAnnualSwitchFlow', () => {
     assert.doesNotMatch(h.dialogs[1]!.body, /no charge|not been charged/i);
   });
 
+  it('says a declined payment left Pro Monthly unchanged and opens the billing portal', async () => {
+    let portal = 0;
+    const reported: string[] = [];
+    const h = switchHarness(
+      async (call) => {
+        if (call.confirm) throw refusal('PLAN_CHANGE_PAYMENT_FAILED');
+        return SWITCH_QUOTE;
+      },
+      { openPortal: () => { portal += 1; }, reportError: (action) => { reported.push(action); } },
+    );
+    await runProAnnualSwitchFlow(h.options);
+    h.dialogs[0]!.onConfirm();
+    await settle();
+    assert.equal(h.calls.length, 2, 'a declined payment is not re-quoted');
+    assert.equal(h.dialogs[1]?.title, 'Payment declined');
+    assert.match(h.dialogs[1]!.body, /plan has not changed/);
+    assert.equal(h.dialogs[1]?.confirmLabel, 'Open billing portal');
+    h.dialogs[1]!.onConfirm();
+    assert.equal(portal, 1);
+    assert.deepEqual(reported, []);
+    assert.equal(h.succeeded(), false);
+  });
+
   it('asks a cancelling Pro Monthly to resume first', async () => {
     const h = switchHarness(async () => { throw refusal('PRO_CANCEL_SCHEDULED'); });
     await runProAnnualSwitchFlow(h.options);
@@ -484,5 +533,45 @@ describe('runProAnnualSwitchFlow', () => {
     assert.equal(up.fellBack(), true);
     assert.equal(up.dialogs.length, 0);
     assert.equal(reported, 0);
+  });
+
+  it('skips reportError for expected plan-change refusals but still reports DODO_PLAN_CHANGE_ERROR', async () => {
+    const reported: string[] = [];
+    const noProAnnual = switchHarness(async () => { throw refusal('NO_UPGRADEABLE_PRO'); }, {
+      reportError: (action) => { reported.push(action); },
+    });
+    await runProAnnualSwitchFlow(noProAnnual.options);
+    assert.equal(noProAnnual.fellBack(), true);
+
+    const noProBusiness = harness({
+      reportError: (action) => { reported.push(action); },
+      requestUpgrade: async () => { throw refusal('NO_UPGRADEABLE_PRO'); },
+    });
+    await runProBusinessUpgradeFlow(noProBusiness.options);
+    assert.equal(noProBusiness.fellBack(), true);
+    assert.deepEqual(reported, []);
+
+    const dodoAnnual = switchHarness(
+      async (call) => {
+        if (call.confirm) throw refusal('DODO_PLAN_CHANGE_ERROR');
+        return SWITCH_QUOTE;
+      },
+      { reportError: (action) => { reported.push(action); } },
+    );
+    await runProAnnualSwitchFlow(dodoAnnual.options);
+    dodoAnnual.dialogs[0]!.onConfirm();
+    await settle();
+
+    const dodoBusiness = harness({
+      reportError: (action) => { reported.push(action); },
+      requestUpgrade: async (confirm) => {
+        if (confirm) throw refusal('DODO_PLAN_CHANGE_ERROR');
+        return PREVIEW;
+      },
+    });
+    await runProBusinessUpgradeFlow(dodoBusiness.options);
+    dodoBusiness.dialogs[0]!.onConfirm();
+    await settle();
+    assert.deepEqual(reported, ['applyProAnnualSwitch', 'applyProBusinessUpgrade']);
   });
 });

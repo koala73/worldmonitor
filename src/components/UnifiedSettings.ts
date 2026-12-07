@@ -2828,6 +2828,35 @@ export class UnifiedSettings {
     return this.apiKeys.filter(k => !k.revokedAt).length;
   }
 
+  private sharedKeyCreateErrorMessage(raw: string): string | null {
+    if (raw === 'service_unavailable') {
+      return 'Key creation is temporarily unavailable. Wait a few seconds and try again — if you use a VPN or proxy, switching routes can also help.';
+    }
+    if (raw === 'unauthenticated') {
+      return 'Your session expired. Refresh the page or sign in again, then try creating the key again.';
+    }
+    if (raw === 'Too many requests') {
+      return 'Too many key creation attempts. Wait a few minutes and try again.';
+    }
+    if (raw.includes('ACCOUNT_DELETION_IN_PROGRESS')) {
+      return 'Keys cannot be created while account deletion is in progress.';
+    }
+    return null;
+  }
+
+  private apiKeyErrorMessage(err: unknown): string {
+    const raw = err instanceof Error ? err.message : '';
+    const shared = this.sharedKeyCreateErrorMessage(raw);
+    if (shared) return shared;
+    if (raw.includes('KEY_LIMIT_REACHED')) {
+      return 'Maximum of 5 active keys reached. Revoke an existing key first.';
+    }
+    if (raw.includes('API_ACCESS_REQUIRED')) {
+      return 'API keys require an API access subscription (API Starter or higher).';
+    }
+    return raw || 'Failed to create key';
+  }
+
   private desktopKeyErrorMessage(err: unknown): string {
     const data = (err as { data?: unknown } | null)?.data;
     const raw = typeof data === 'string' ? data : err instanceof Error ? err.message : '';
@@ -2844,6 +2873,8 @@ export class UnifiedSettings {
     if (raw.includes('INVALID_API_KEY_SCOPES')) {
       return 'Desktop keys cannot have API scopes.';
     }
+    const shared = this.sharedKeyCreateErrorMessage(raw);
+    if (shared) return shared;
     return raw || 'Failed to create desktop key';
   }
 
@@ -3164,15 +3195,10 @@ export class UnifiedSettings {
       await this.loadApiKeys();
     } catch (err) {
       if (!this.isAccountRequestCurrent(request)) return;
-      const msg = err instanceof Error ? err.message : 'Failed to create key';
       // Desktop codes first: DESKTOP_KEY_LIMIT_REACHED contains KEY_LIMIT_REACHED.
       this.apiKeysError = desktop
         ? this.desktopKeyErrorMessage(err)
-        : msg.includes('KEY_LIMIT_REACHED')
-        ? 'Maximum of 5 active keys reached. Revoke an existing key first.'
-        : msg.includes('API_ACCESS_REQUIRED')
-        ? 'API keys require an API access subscription (API Starter or higher).'
-        : msg;
+        : this.apiKeyErrorMessage(err);
       this.renderApiKeysError();
     } finally {
       if (this.isAccountRequestCurrent(request)) {

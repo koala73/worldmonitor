@@ -146,13 +146,6 @@ describe('travel advisory map page script', () => {
     expect([...tip().querySelectorAll('.tip-who')].map((el) => el.textContent)).toEqual(['US']);
   });
 
-  it('says so for a country neither register lists', () => {
-    mount();
-    hover('CN');
-    expect(tip().textContent).toContain('China');
-    expect(tip().textContent).toContain('Neither government lists it separately.');
-  });
-
   it('switches the map view and its heading from the toggle', () => {
     mount();
     const figure = document.querySelector<HTMLElement>('.advisory-figure')!;

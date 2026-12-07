@@ -430,14 +430,16 @@ describe('handler — Enterprise Managed Auth setup scope', () => {
     };
   }
 
-  function authorizeGet(params) {
-    const url = new URL('https://api.worldmonitor.app/oauth/authorize');
+  // api.worldmonitor.app redirects to the grant page; a preview host, where the
+  // grant page cannot read the binding cookie, still renders the consent page.
+  function authorizeGet(params, host = 'api.worldmonitor.app') {
+    const url = new URL(`https://${host}/oauth/authorize`);
     url.search = new URLSearchParams({
       client_id: CLAUDE_CLIENT, redirect_uri: CLAUDE_REDIRECT, response_type: 'code',
       code_challenge: 'a'.repeat(43), code_challenge_method: 'S256', state: 's',
       ...params,
     }).toString();
-    return authorizeHandler(new Request(url, { headers: { host: 'api.worldmonitor.app' } }));
+    return authorizeHandler(new Request(url, { headers: { host } }));
   }
 
   function storedNonce() {
@@ -445,9 +447,18 @@ describe('handler — Enterprise Managed Auth setup scope', () => {
     return key ? { key, data: JSON.parse(store.get(key)) } : null;
   }
 
-  it('renders the setup consent for Claude and stores the setup scope on the nonce', async () => {
+  it('sends the setup request to the grant page and stores the setup scope on the nonce', async () => {
     installRedis();
     const res = await authorizeGet({ scope: 'ema_issuer:manage' });
+    assert.equal(res.status, 302);
+    const nonce = storedNonce();
+    assert.equal(res.headers.get('Location'), `https://worldmonitor.app/mcp-grant?nonce=${nonce.key.slice('oauth:nonce:'.length)}`);
+    assert.equal(nonce.data.requested_scope, 'ema_issuer:manage');
+  });
+
+  it('renders the setup consent with no API-key form where it is the first screen', async () => {
+    installRedis();
+    const res = await authorizeGet({ scope: 'ema_issuer:manage' }, 'wm-preview.vercel.app');
     const html = await res.text();
     assert.equal(res.status, 200, html.slice(0, 200));
     assert.match(html, /wants to set up Enterprise Managed Auth/);
@@ -471,7 +482,7 @@ describe('handler — Enterprise Managed Auth setup scope', () => {
 
   it('drops the setup scope when mixed with others: an ordinary read sign-in', async () => {
     installRedis();
-    const html = await (await authorizeGet({ scope: 'mcp ema_issuer:manage' })).text();
+    const html = await (await authorizeGet({ scope: 'mcp ema_issuer:manage' }, 'wm-preview.vercel.app')).text();
     assert.match(html, /wants access/);
     assert.doesNotMatch(html, /Enterprise Managed Auth/);
     assert.equal(storedNonce().data.requested_scope, 'mcp');

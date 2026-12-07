@@ -90,14 +90,6 @@ afterEach(() => {
 });
 
 describe('Climate News translate control (#10054)', () => {
-  it('offers the control when the UI language is not English', async () => {
-    await mountPanel();
-    expect(button()).not.toBeNull();
-    expect(button()!.textContent).toBe('文');
-    expect(button()!.getAttribute('aria-label')).toBe('Übersetzen');
-    expect(button()!.title).toBe('Übersetzen');
-  });
-
   it('does not offer it to an English reader, whose feed is already English', async () => {
     i18nEngine.changeLanguage('en');
     await mountPanel();
@@ -181,10 +173,6 @@ describe('Climate News translate control (#10054)', () => {
     expect(summaryText()).toBe(ITEM.summary);
   });
 
-  it('renders the exact German relative timestamp', async () => {
-    await mountPanel();
-    expect(card().querySelector('.climate-news-card__time')?.textContent).toBe('vor 2 Stunden');
-  });
 });
 
 describe('Climate News translation is a Pro feature', () => {

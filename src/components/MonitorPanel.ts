@@ -14,12 +14,16 @@ const UNSPACED_SCRIPT = new RegExp(`[${UNSPACED_SCRIPTS}]`, 'u');
 // `\b` only knows ASCII word characters, so the boundary is spelled out to
 // cover letters and digits of every other script.
 const WORD_CHAR = `(?![${UNSPACED_SCRIPTS}])[\\p{L}\\p{M}\\p{N}_]`;
+// The start boundary consumes the character before the keyword instead of
+// looking behind at it: Safari before 16.4 has no lookbehind and throws when
+// the pattern is built. The pattern is only ever tested, never used for indexes.
+const NON_WORD_CHAR = `(?:[${UNSPACED_SCRIPTS}]|[^\\p{L}\\p{M}\\p{N}_])`;
 const REGEX_SPECIAL_CHARS = /[.*+?^${}()|[\]\\]/g;
 
 function keywordPattern(keyword: string): RegExp {
   const escaped = keyword.replace(REGEX_SPECIAL_CHARS, '\\$&');
   const characters = Array.from(keyword);
-  const start = UNSPACED_SCRIPT.test(characters[0] ?? '') ? '' : `(?<!${WORD_CHAR})`;
+  const start = UNSPACED_SCRIPT.test(characters[0] ?? '') ? '' : `(?:^|${NON_WORD_CHAR})`;
   const end = UNSPACED_SCRIPT.test(characters[characters.length - 1] ?? '') ? '' : `(?!${WORD_CHAR})`;
   return new RegExp(`${start}${escaped}${end}`, 'iu');
 }

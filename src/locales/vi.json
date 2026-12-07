@@ -3572,7 +3572,12 @@
       "gateDescription": "Tin theo quốc gia là một phần của Pro. Xem báo chí ở mỗi nước đã đưa tin về bất kỳ nước nào ra sao, và nơi nào không có tin.",
       "noOutletFromRegion": "Không cơ quan báo chí nào từ {{region}} đưa tin về {{country}} trong khoảng thời gian này.",
       "intlOrganisations": "Tổ chức quốc tế",
-      "checkingPlan": "Đang kiểm tra gói của bạn…"
+      "checkingPlan": "Đang kiểm tra gói của bạn…",
+      "storyMethodSharedWording": "\"Lời lẽ giống nhau\" hiển thị năm từ liên tiếp trở lên mà tiêu đề của các tòa soạn khác nhau cùng dùng. Đó là bản tin hãng thông tấn khi Reuters, AP hoặc AFP cũng dùng những từ đó, hoặc tiêu đề ghi nguồn là một trong các hãng này. Một kết quả trùng khớp cho thấy các từ giống nhau, không cho biết lý do.",
+      "sameWording": "Lời lẽ giống nhau",
+      "sameWordingWire": "Bản tin hãng thông tấn, cơ quan: {{count}}",
+      "sameWordingUnrelated": "Cơ quan không liên quan: {{count}}",
+      "audienceDiaspora": "Độc giả kiều bào"
     },
     "widgetBuilder": {
       "loadFailed": "Không thể mở Trình tạo tiện ích. Tải lại trang và thử lại."
@@ -6126,7 +6131,9 @@
         "failedBody": "Chúng tôi không thể xác nhận việc chuyển đổi. Hãy kiểm tra gói của bạn trong cổng thông tin thanh toán trước khi thử lại, hoặc gửi email đến support@worldmonitor.app.",
         "accountChangedTitle": "Tài khoản đã thay đổi",
         "accountChangedBody": "Bạn đã đổi tài khoản sau khi nhận báo giá này. Hãy bắt đầu lại từ tài khoản bạn muốn chuyển sang Pro Yearly.",
-        "unavailable": "Hiện chúng tôi không thể tính giá cho việc chuyển đổi. Hãy thử lại sau vài phút, hoặc gửi email đến support@worldmonitor.app."
+        "unavailable": "Hiện chúng tôi không thể tính giá cho việc chuyển đổi. Hãy thử lại sau vài phút, hoặc gửi email đến support@worldmonitor.app.",
+        "declinedTitle": "Thanh toán bị từ chối",
+        "declinedBody": "Thanh toán của bạn bị từ chối và gói của bạn chưa thay đổi. Cập nhật phương thức thanh toán của bạn trong cổng thông tin thanh toán, sau đó thử lại."
       },
       "dataExport": {
         "heading": "Dữ liệu của bạn",

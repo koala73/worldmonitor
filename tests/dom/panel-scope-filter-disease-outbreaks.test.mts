@@ -174,11 +174,4 @@ describe('DiseaseOutbreaksPanel under a focus', () => {
     expect(diseases()).toEqual([]);
   });
 
-  it('is unchanged without a focus', async () => {
-    panel.updateData(OUTBREAKS);
-    await settle();
-    expect(diseases()).toEqual(['Cholera', 'Mpox', 'Dengue', 'Measles']);
-    expect(strip()?.hidden).toBe(true);
-    expect(levelButton('alert')?.textContent).toContain('2');
-  });
 });

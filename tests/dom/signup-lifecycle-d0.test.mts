@@ -17,6 +17,7 @@ import {
   createDigestTrialIntent,
   isCheckoutOrProFlow,
   loadD0LifecycleState,
+  loadDigestTrialNotice,
   markD0Action,
   markD0Shown,
   startDigestTrialForUser,
@@ -157,7 +158,7 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     handle.close();
   });
 
-  it('renders a non-retryable terminal state on lapsed-Pro or already-used trial errors', async () => {
+  it('replaces the offer with a notice, not an error, when a start is refused as lapsed-Pro', async () => {
     const deps = makeOverlayDeps({
       startTrial: vi.fn(async () => ({
         ok: false as const,
@@ -179,8 +180,126 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     startBtn.click();
     await flush();
     expect(deps.startTrial).toHaveBeenCalledWith('s0');
-    expect(startBtn.disabled).toBe(true);
-    expect(el.textContent).toContain('not eligible');
+    expect(el.getAttribute('data-lifecycle-notice')).toBe('ineligible');
+    expect(el.querySelector('[data-lifecycle-start-trial]')).toBeNull();
+    expect(el.querySelector('.wm-lifecycle-status--error')).toBeNull();
+    expect(el.textContent).toContain('never had Pro');
+  });
+
+  it('opens the S0 link on the trial state, with no offer, for an account that already has a trial', () => {
+    const deps = makeOverlayDeps();
+    mountSignupLifecycleOverlay({
+      mode: 's0-confirm',
+      emailVerified: true,
+      notice: { state: 'active', endsAt: Date.parse('2026-12-13T20:11:00Z') },
+      deps,
+    });
+    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    expect(el.querySelector('[data-lifecycle-start-trial]')).toBeNull();
+    expect(el.querySelector('#wm-lifecycle-title')?.textContent).toBe('Your Pro digest trial is already active');
+    expect(el.textContent).toContain('until 13 Dec 2026');
+    expect(el.textContent).not.toMatch(/Confirm|Start 7-day/);
+    expect(document.activeElement).toBe(el.querySelector('[data-lifecycle-dismiss]'));
+  });
+
+  it('shows the end date and a Pro plans link for an account whose trial has ended', () => {
+    mountSignupLifecycleOverlay({
+      mode: 's0-confirm',
+      emailVerified: true,
+      notice: { state: 'ended', endsAt: Date.parse('2026-12-06T20:11:00Z') },
+      deps: makeOverlayDeps(),
+    });
+    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    expect(el.querySelector('[data-lifecycle-start-trial]')).toBeNull();
+    expect(el.textContent).toContain('ended on 6 Dec 2026');
+    // An absolute URL, so the desktop app (tauri://localhost) reaches the public plans page.
+    expect(el.querySelector<HTMLAnchorElement>('[data-lifecycle-pro-plans]')?.getAttribute('href')).toBe('https://worldmonitor.app/pro#pricing');
+  });
+
+  it('turns a TRIAL_ALREADY_USED refusal at click time into the active-trial notice', async () => {
+    const endsAt = Date.now() + 3 * 86_400_000;
+    const deps = makeOverlayDeps({
+      startTrial: vi.fn(async () => ({
+        ok: false as const,
+        code: 'TRIAL_ALREADY_USED' as const,
+        message: 'This account has already used its 7-day Pro digest trial.',
+        terminal: true,
+        endsAt,
+      })),
+    });
+    mountSignupLifecycleOverlay({ mode: 's0-confirm', emailVerified: true, deps });
+    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!.click();
+    await flush();
+    expect(el.getAttribute('data-lifecycle-notice')).toBe('active');
+    expect(el.querySelector('[data-lifecycle-start-trial]')).toBeNull();
+    expect(el.querySelector('.wm-lifecycle-status--error')).toBeNull();
+    expect(el.textContent).not.toContain('already used its');
+    // The removed button held focus: the explanation takes it, so a screen
+    // reader says why the offer went away.
+    const subtitle = el.querySelector<HTMLElement>('.wm-lifecycle-subtitle')!;
+    expect(document.activeElement).toBe(subtitle);
+    expect(el.getAttribute('aria-describedby')).toBe(subtitle.id);
+  });
+
+  it('loads the trial notice for the S0 link and falls back to the offer when the status is unknown', async () => {
+    __setClerkInstanceForTests({
+      user: { id: 'user_s0', primaryEmailAddress: { emailAddress: 's0@worldmonitor-qa.io' } },
+      session: { getToken: async () => 'jwt_test' },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    const query = vi.fn();
+    __setConvexClientForTests({
+      query,
+      // users:ensureRecord succeeds, so the users-row wait resolves at once.
+      mutation: vi.fn(async () => ({ ok: true })),
+      setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
+        onChange?.(true);
+      },
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    expect(await waitForUserRecordEnsured('user_s0', 1_000)).toBe(true);
+
+    query.mockResolvedValueOnce({ state: 'active', endsAt: 5_000 });
+    expect(await loadDigestTrialNotice('user_s0')).toEqual({ state: 'active', endsAt: 5_000 });
+    query.mockResolvedValueOnce({ state: 'ended', endsAt: 4_000 });
+    expect(await loadDigestTrialNotice('user_s0')).toEqual({ state: 'ended', endsAt: 4_000 });
+    query.mockResolvedValueOnce({ state: 'ineligible', reason: 'PRO_OR_LAPSED_PRO' });
+    expect(await loadDigestTrialNotice('user_s0')).toMatchObject({ state: 'ineligible' });
+    query.mockResolvedValueOnce({ state: 'eligible' });
+    expect(await loadDigestTrialNotice('user_s0')).toBeNull();
+    // A Convex deployment without the query, or any other failure, offers the trial.
+    query.mockRejectedValueOnce(new Error("Could not find public function for 'digestTrials:getMyDigestTrialStatus'"));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await loadDigestTrialNotice('user_s0')).toBeNull();
+    query.mockResolvedValueOnce({ state: 'unknown' });
+    expect(await loadDigestTrialNotice('user_s0')).toBeNull();
+    vi.useFakeTimers();
+    query.mockReturnValueOnce(new Promise(() => {}));
+    const pending = loadDigestTrialNotice('user_s0');
+    await vi.advanceTimersByTimeAsync(6_100);
+    expect(await pending).toBeNull();
+  });
+
+  it('bounds the S0 status load by one deadline that covers the Convex sign-in wait', async () => {
+    __setClerkInstanceForTests({
+      user: { id: 'user_s0_slow', primaryEmailAddress: { emailAddress: 's0@worldmonitor-qa.io' } },
+      session: { getToken: async () => 'jwt_test' },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    const query = vi.fn(async () => ({ state: 'active', endsAt: 5_000 }));
+    // Convex auth never confirms.
+    __setConvexClientForTests({
+      query,
+      mutation: vi.fn(),
+      setAuth: () => {},
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    vi.useFakeTimers();
+    let settled = false;
+    const pending = loadDigestTrialNotice('user_s0_slow').finally(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(6_100);
+    expect(settled).toBe(true);
+    expect(await pending).toBeNull();
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('strips ?action=start-digest-trial, handles logged-out sign-in + OAuth redirect + SecurityError storage', () => {
@@ -485,6 +604,15 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
       ok: false,
       code: 'TRIAL_ALREADY_USED',
       terminal: true,
+    });
+
+    // TRIAL_ALREADY_USED carries the existing trial's end date
+    mutation.mockRejectedValueOnce({
+      data: { code: 'TRIAL_ALREADY_USED', message: 'used', endsAt: 9_000 },
+    });
+    expect(await startDigestTrialForUser('user_rpc_1', 's0')).toMatchObject({
+      code: 'TRIAL_ALREADY_USED',
+      endsAt: 9_000,
     });
 
     // startDigestTrialForUser handles transient network error (non-terminal)

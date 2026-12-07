@@ -33,6 +33,7 @@ import {
 } from '../scripts/crawlable-live-tools.mjs';
 import { chokepointAnswerHead, chokepointPulseRecord, renderChokepointLiveSection } from '../scripts/crawlable-chokepoint-live.mjs';
 import { MAX_PUBLISHED_PIZZA_INDEX_AGE_MS, pizzaIndexReading, renderPizzaIndexSection } from '../scripts/live-pages/pentagon-pizza-index.mjs';
+import { assertPulseChokepointRecord } from './helpers/crawlable-live-pulse-shape.mjs';
 
 const NOW = Date.UTC(2026, 6, 24, 12);
 
@@ -658,9 +659,13 @@ describe('crawlable live intelligence view models', () => {
 
     const babView = chokepointStatusViewModel(babPayload, 'bab_el_mandeb', Date.now());
     assert.deepEqual(babView.liveMonitor, { in24h: 30, out24h: 36, oil7d: 9.59, bypass7d: 0, darkOut: 0 });
+    const babRecord = chokepointPulseRecord(babView);
+    assertPulseChokepointRecord(babRecord, 'bab_el_mandeb');
+    const hormuzView = chokepointStatusViewModel(babPayload, 'hormuz_strait', Date.now());
+    assertPulseChokepointRecord(chokepointPulseRecord(hormuzView), 'hormuz_strait');
     const html = renderChokepointLiveSection({
       chokepoint: { id: 'bab_el_mandeb', displayName: 'Bab el-Mandeb Strait' },
-      pulse: chokepointPulseRecord(babView),
+      pulse: babRecord,
       live: true,
     });
     const { document } = new Window({ url: 'https://www.worldmonitor.app/chokepoints/bab-el-mandeb/' });

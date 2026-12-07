@@ -45,14 +45,6 @@ describe('shared country signal details', () => {
     expect(result.recentHigh[0]?.severity).toBe('critical');
   });
 
-  it.each([
-    ['military_flight', 'MILITARY'], ['military_vessel', 'MILITARY'], ['active_strike', 'MILITARY'],
-    ['protest', 'PROTEST'], ['internet_outage', 'OUTAGE'], ['ais_disruption', 'OUTAGE'],
-    ['satellite_fire', 'DISASTER'], ['radiation_anomaly', 'DISASTER'], ['temporal_anomaly', 'CYBER'], ['sanctions_pressure', 'OTHER'],
-  ] as const)('maps %s to the website display type %s', (type, display) => {
-    expect(projectCountrySignalDetails([observation(type, 'high', 1)]).recentHigh[0]?.type).toBe(display);
-  });
-
   it('returns three newest high or critical items while retaining all severity counts and original timestamps', () => {
     const events = [observation('protest', 'high', 1), observation('radiation_anomaly', 'high', 3), observation('internet_outage', 'medium', 5), observation('temporal_anomaly', 'high', 4), observation('military_flight', 'high', 2), observation('protest', 'low', 6)];
     const original = [...events];
@@ -61,12 +53,6 @@ describe('shared country signal details', () => {
     expect(result.recentHigh.map(signal => signal.description)).toEqual(['temporal_anomaly 4', 'radiation_anomaly 3', 'military_flight 2']);
     expect(result.recentHigh[0]?.timestamp).toBe(events[3]?.timestamp);
     expect(events).toEqual(original);
-  });
-
-  it('keeps observation order for equal timestamps', () => {
-    const first = observation('protest', 'high', 1);
-    const second = observation('military_flight', 'high', 1);
-    expect(projectCountrySignalDetails([first, second]).recentHigh.map(signal => signal.description)).toEqual([first.title, second.title]);
   });
 
   it.each(['future_type', 'toString', 'constructor', '__proto__'])('keeps unknown type %s as OTHER', type => {

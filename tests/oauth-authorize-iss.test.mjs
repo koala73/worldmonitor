@@ -100,7 +100,9 @@ async function startFlow(host) {
     state: 'state_abc',
   }).toString();
   const res = await authorizeHandler(new Request(url, { headers: { host } }));
-  assert.equal(res.status, 200, 'consent page renders');
+  // Our hosts hand off to the grant page; elsewhere the consent page renders.
+  const ours = host === 'worldmonitor.app' || host.endsWith('.worldmonitor.app');
+  assert.equal(res.status, ours ? 302 : 200, 'authorize starts the flow');
   flowCookie = (res.headers.get('Set-Cookie') ?? '').split(';')[0];
   const nonceKey = [...store.keys()].find((k) => k.startsWith('oauth:nonce:'));
   assert.ok(nonceKey, 'GET stores the nonce');

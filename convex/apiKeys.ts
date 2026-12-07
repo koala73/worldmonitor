@@ -134,7 +134,8 @@ export const createApiKeyForUser = internalMutation({
       throw new ConvexError("COMPANY_MONITORING_ACCESS_DENIED");
     }
 
-    if (!args.name.trim()) {
+    const trimmedName = args.name.trim();
+    if (!trimmedName) {
       throw new ConvexError("INVALID_NAME");
     }
     if (!/^wm_[a-f0-9]{5}$/.test(args.keyPrefix)) {
@@ -142,6 +143,30 @@ export const createApiKeyForUser = internalMutation({
     }
     if (!/^[a-f0-9]{64}$/.test(args.keyHash)) {
       throw new ConvexError("INVALID_HASH");
+    }
+
+    // Idempotent same-user replay: if the browser retried with the exact same
+    // client-generated keyHash after a lost relay response, return the created
+    // key's metadata before enforcing the cap so the caller can still show the
+    // plaintext key instead of stranding an orphaned slot.
+    const replay = await findIdempotentKeyReplay(ctx, {
+      userId,
+      keyHash: args.keyHash,
+      keyKind: "api",
+      name: trimmedName,
+      keyPrefix: args.keyPrefix,
+      scopes,
+      companyMonitoringAccountId: companyMonitoringAccount?.logicalAccountId,
+    });
+    if (replay) {
+      return {
+        id: replay._id,
+        name: replay.name,
+        keyPrefix: replay.keyPrefix,
+        scopes: replay.scopes,
+        companyMonitoringAccountId: replay.companyMonitoringAccountId,
+        keyKind: "api" as const,
+      };
     }
 
     // Enforce per-user key limit (count only non-revoked keys).
@@ -176,7 +201,7 @@ export const createApiKeyForUser = internalMutation({
 
     const id = await ctx.db.insert("userApiKeys", {
       userId,
-      name: args.name.trim(),
+      name: trimmedName,
       keyPrefix: args.keyPrefix,
       keyHash: args.keyHash,
       scopes,
@@ -188,7 +213,7 @@ export const createApiKeyForUser = internalMutation({
 
     return {
       id,
-      name: args.name.trim(),
+      name: trimmedName,
       keyPrefix: args.keyPrefix,
       scopes,
       companyMonitoringAccountId: companyMonitoringAccount?.logicalAccountId,
@@ -196,6 +221,41 @@ export const createApiKeyForUser = internalMutation({
     };
   },
 });
+
+/** Window during which an identical retry for a lost response may recover metadata. */
+const IDEMPOTENT_REPLAY_WINDOW_MS = 5 * 60 * 1000;
+
+function sameScopes(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  return left.length === right.length && left.every((scope, idx) => scope === right[idx]);
+}
+
+async function findIdempotentKeyReplay(
+  ctx: MutationCtx,
+  params: {
+    userId: string;
+    keyHash: string;
+    keyKind: ApiKeyKind;
+    name: string;
+    keyPrefix: string;
+    scopes: readonly string[] | undefined;
+    companyMonitoringAccountId: string | undefined;
+  },
+): Promise<Doc<"userApiKeys"> | null> {
+  const existing = await ctx.db
+    .query("userApiKeys")
+    .withIndex("by_keyHash", (q) => q.eq("keyHash", params.keyHash))
+    .first();
+  if (!existing) return null;
+  if (existing.userId !== params.userId || existing.revokedAt) return null;
+  if (keyKindOf(existing) !== params.keyKind) return null;
+  if (existing.name !== params.name || existing.keyPrefix !== params.keyPrefix) return null;
+  if (!sameScopes(existing.scopes, params.scopes)) return null;
+  if (existing.companyMonitoringAccountId !== params.companyMonitoringAccountId) return null;
+  if (Date.now() - existing.createdAt > IDEMPOTENT_REPLAY_WINDOW_MS) return null;
+  return existing;
+}
 
 // Guard against duplicate hash (astronomically unlikely, but belt-and-suspenders)
 async function assertUniqueKeyHash(ctx: MutationCtx, keyHash: string) {
@@ -246,7 +306,8 @@ async function createDesktopKey(
     throw new ConvexError("INVALID_API_KEY_SCOPES");
   }
 
-  if (!args.name.trim()) {
+  const trimmedName = args.name.trim();
+  if (!trimmedName) {
     throw new ConvexError("INVALID_NAME");
   }
   if (!/^wm_[a-f0-9]{5}$/.test(args.keyPrefix)) {
@@ -254,6 +315,26 @@ async function createDesktopKey(
   }
   if (!/^[a-f0-9]{64}$/.test(args.keyHash)) {
     throw new ConvexError("INVALID_HASH");
+  }
+
+  const replay = await findIdempotentKeyReplay(ctx, {
+    userId,
+    keyHash: args.keyHash,
+    keyKind: "desktop",
+    name: trimmedName,
+    keyPrefix: args.keyPrefix,
+    scopes: undefined,
+    companyMonitoringAccountId: undefined,
+  });
+  if (replay) {
+    return {
+      id: replay._id,
+      name: replay.name,
+      keyPrefix: replay.keyPrefix,
+      scopes: undefined,
+      companyMonitoringAccountId: undefined,
+      keyKind: "desktop" as const,
+    };
   }
 
   // R5 / KTD5: an owner without apiAccess (a downgraded API customer) keeps
@@ -271,7 +352,7 @@ async function createDesktopKey(
 
   const id = await ctx.db.insert("userApiKeys", {
     userId,
-    name: args.name.trim(),
+    name: trimmedName,
     keyPrefix: args.keyPrefix,
     keyHash: args.keyHash,
     keyKind: "desktop",
@@ -281,7 +362,7 @@ async function createDesktopKey(
 
   return {
     id,
-    name: args.name.trim(),
+    name: trimmedName,
     keyPrefix: args.keyPrefix,
     scopes: undefined,
     companyMonitoringAccountId: undefined,

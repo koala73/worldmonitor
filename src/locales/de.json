@@ -3601,7 +3601,12 @@
       "gateDescription": "Die Länderberichterstattung ist Teil von Pro. Sehen Sie, wie Medien aus jedem Land über jedes Land berichtet haben und woher keine Berichterstattung kam.",
       "noOutletFromRegion": "Kein Medium aus {{region}} hat in diesem Zeitraum über {{country}} berichtet.",
       "intlOrganisations": "Internationale Organisationen",
-      "checkingPlan": "Ihr Tarif wird geprüft…"
+      "checkingPlan": "Ihr Tarif wird geprüft…",
+      "storyMethodSharedWording": "„Gleiche Formulierung“ zeigt fünf oder mehr aufeinanderfolgende Wörter, die Schlagzeilen verschiedener Redaktionen gemeinsam haben. Es ist eine Agenturmeldung, wenn auch Reuters, AP oder AFP die Wörter verwendet haben oder eine Schlagzeile eine dieser Agenturen als Quelle nennt. Eine Übereinstimmung zeigt, dass die Wörter gleich sind, nicht warum.",
+      "sameWording": "Gleiche Formulierung",
+      "sameWordingWire": "Agenturmeldung, Medienorgane: {{count}}",
+      "sameWordingUnrelated": "Nicht verbundene Medienorgane: {{count}}",
+      "audienceDiaspora": "Diaspora-Publikum"
     },
     "widgetBuilder": {
       "loadFailed": "Der Widget-Generator konnte nicht geöffnet werden. Laden Sie die Seite neu und versuchen Sie es erneut."
@@ -6170,7 +6175,9 @@
         "failedBody": "Wir konnten den Wechsel nicht bestätigen. Prüfen Sie Ihren Plan im Abrechnungsportal, bevor Sie es erneut versuchen, oder schreiben Sie an support@worldmonitor.app.",
         "accountChangedTitle": "Konto geändert",
         "accountChangedBody": "Sie haben nach dieser Preisberechnung das Konto gewechselt. Starten Sie den Wechsel erneut über das Konto, das Sie auf Pro Yearly umstellen möchten.",
-        "unavailable": "Wir können den Preis für den Wechsel gerade nicht berechnen. Versuchen Sie es in ein paar Minuten erneut oder schreiben Sie an support@worldmonitor.app."
+        "unavailable": "Wir können den Preis für den Wechsel gerade nicht berechnen. Versuchen Sie es in ein paar Minuten erneut oder schreiben Sie an support@worldmonitor.app.",
+        "declinedTitle": "Zahlung abgelehnt",
+        "declinedBody": "Ihre Zahlung wurde abgelehnt und Ihr Plan hat sich nicht geändert. Aktualisieren Sie Ihre Zahlungsmethode im Abrechnungsportal und versuchen Sie es erneut."
       },
       "dataExport": {
         "heading": "Ihre Daten",

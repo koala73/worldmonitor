@@ -179,7 +179,7 @@ describe('ChatAnalystPanel export (#11963)', () => {
       'Taiwan chip exports rose **sharply** and *quickly*.[1] Use `arr[1]` or `` a`b `` or <code> x </code>.',
       '',
       '- Foundries',
-      '  - TSMC [2]',
+      '  - TSMC reshapes its supply chain [2]',
       '  - UMC',
       '- Tooling: 2024. was flat',
       '',

@@ -6845,7 +6845,14 @@
       "baselineTo": null,
       "weekMovement": "-14.3% vs prior week",
       "partial": true,
-      "asOf": "2026-01-15T08:18:47.749Z"
+      "asOf": "2026-01-15T08:18:47.749Z",
+      "liveMonitor": {
+        "in24h": 13,
+        "out24h": 11,
+        "oil7d": 0.5,
+        "bypass7d": 4.66,
+        "darkOut": 10
+      }
     },
     "bab_el_mandeb": {
       "disruptionScore": "40",

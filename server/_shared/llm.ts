@@ -293,6 +293,10 @@ export interface LlmCallOptions {
   retryOnLengthLimit?: boolean;
   /** Customer AI routing restriction; see LlmRoutingPolicy. Null/undefined = unrestricted. */
   routingPolicy?: LlmRoutingPolicy | null;
+  /** Optional caller abort signal (e.g. req.signal); stops provider fetches on client disconnect. */
+  signal?: AbortSignal;
+  /** Called once a provider accepts a completion request with HTTP success (billable work started). */
+  onProviderAccepted?: () => void;
 }
 
 export interface LlmCallResult {
@@ -705,6 +709,8 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
     systemAppend,
     enableReasoning = false,
     retryOnLengthLimit = false,
+    signal: clientSignal,
+    onProviderAccepted,
   } = opts;
 
   let messages = rawMessages;
@@ -734,6 +740,7 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
 
   try {
     for (let providerIndex = 0; providerIndex < providers.length; providerIndex += 1) {
+      if (clientSignal?.aborted) return null;
       const providerName = providers[providerIndex]!;
       if (skipRemainingOpenRouter && isOpenRouterProvider(providerName)) continue;
 
@@ -822,8 +829,12 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
             maxTokens,
             effort: enableReasoning ? 'medium' : 'low',
             timeoutMs: attemptTimeoutMs,
+            signal: clientSignal,
+            onAccepted: () => {
+              recordModelSuccess(creds.apiUrl, creds.model);
+              onProviderAccepted?.();
+            },
           });
-          recordModelSuccess(creds.apiUrl, creds.model);
           completion = {
             rawContent: result.content,
             finishReason: result.finishReason,
@@ -847,7 +858,9 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
             // #5246: DeepSeek V4 Flash is bimodal — healthy calls finish near 2s,
             // while stalled calls hang to the old 25s clamp. Cut only this model's
             // dead tail so the existing provider chain can reach its fallback.
-            signal: AbortSignal.timeout(attemptTimeoutMs),
+            signal: clientSignal
+              ? AbortSignal.any([AbortSignal.timeout(attemptTimeoutMs), clientSignal])
+              : AbortSignal.timeout(attemptTimeoutMs),
           });
 
           if (!resp.ok) {
@@ -868,6 +881,7 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
           // Provider acceptance is the model-health signal. Output validation,
           // token limits, and content policy are separate application concerns.
           recordModelSuccess(creds.apiUrl, creds.model);
+          onProviderAccepted?.();
 
           const data = (await resp.json()) as {
             choices?: Array<{ message?: { content?: string }; finish_reason?: string | null }>;

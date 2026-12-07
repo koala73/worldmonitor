@@ -3630,7 +3630,12 @@
       "gateDescription": "La couverture par pays fait partie de Pro. Voyez comment les médias de chaque pays ont couvert n'importe quel pays, et d'où aucune couverture n'est venue.",
       "noOutletFromRegion": "Aucun média de {{region}} n'a couvert {{country}} sur cette période.",
       "intlOrganisations": "Organisations internationales",
-      "checkingPlan": "Vérification de votre offre…"
+      "checkingPlan": "Vérification de votre offre…",
+      "storyMethodSharedWording": "« Même formulation » affiche cinq mots ou plus consécutifs que des titres de différentes salles de rédaction partagent. Il s'agit de dépêches quand Reuters, AP ou AFP ont utilisé les mots aussi, ou qu'un titre en crédite l'une d'elles. Une correspondance montre que les mots sont identiques, pas pourquoi.",
+      "sameWording": "Même formulation",
+      "sameWordingWire": "Dépêches, médias : {{count}}",
+      "sameWordingUnrelated": "Médias sans lien : {{count}}",
+      "audienceDiaspora": "Audience diaspora"
     },
     "widgetBuilder": {
       "loadFailed": "Impossible d’ouvrir le Générateur de Widget. Rechargez la page et réessayez."
@@ -6214,7 +6219,9 @@
         "failedBody": "Nous n'avons pas pu confirmer le changement. Vérifiez votre plan dans le portail de facturation avant de réessayer, ou écrivez à support@worldmonitor.app.",
         "accountChangedTitle": "Compte modifié",
         "accountChangedBody": "Vous avez changé de compte après ce devis. Recommencez le changement depuis le compte que vous souhaitez faire passer à Pro Annuel.",
-        "unavailable": "Nous ne pouvons pas calculer le tarif du changement pour le moment. Réessayez dans quelques minutes, ou écrivez à support@worldmonitor.app."
+        "unavailable": "Nous ne pouvons pas calculer le tarif du changement pour le moment. Réessayez dans quelques minutes, ou écrivez à support@worldmonitor.app.",
+        "declinedTitle": "Paiement refusé",
+        "declinedBody": "Votre paiement a été refusé et votre plan n'a pas changé. Mettez à jour votre moyen de paiement dans le portail de facturation, puis réessayez."
       },
       "dataExport": {
         "heading": "Vos données",

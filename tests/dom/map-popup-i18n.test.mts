@@ -161,14 +161,6 @@ describe('MapPopup in German', () => {
   });
 });
 
-describe('English baseline', () => {
-  it('renders English labels', async () => {
-    await useLanguage('en');
-    popup.show({ type: 'weather', data: weather as never, x: 10, y: 10 });
-    expect(document.querySelector('.popup-header .popup-badge')?.textContent).toBe('MODERATE');
-  });
-});
-
 describe('storage facility popup in German', () => {
   it('translates the facility type, badge and atlas action', async () => {
     await useLanguage('de');

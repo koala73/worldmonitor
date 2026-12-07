@@ -3670,7 +3670,12 @@
       "gateDescription": "Az országonkénti tudósítás a Pro része. Nézze meg, hogyan számoltak be az egyes országok médiumai bármely országról, és honnan hiányzott a tudósítás.",
       "noOutletFromRegion": "Ebben az időszakban egyetlen {{region}} régióbeli médium sem számolt be erről: {{country}}.",
       "intlOrganisations": "Nemzetközi szervezetek",
-      "checkingPlan": "Az előfizetés ellenőrzése…"
+      "checkingPlan": "Az előfizetés ellenőrzése…",
+      "storyMethodSharedWording": "Az „Azonos szövegezés” öt vagy több egymást követő szót mutat, amely különböző szerkesztőségek címeiben megegyezik. Hírügynökségi anyag, ha a Reuters, az AP vagy az AFP is ugyanezeket a szavakat használta, vagy egy cím valamelyiküket forrásként nevezi meg. Az egyezés azt mutatja, hogy a szavak azonosak, azt nem, hogy miért.",
+      "sameWording": "Azonos szövegezés",
+      "sameWordingWire": "Hírügynökségi anyag, médiumok: {{count}}",
+      "sameWordingUnrelated": "Nem kapcsolódó médiumok: {{count}}",
+      "audienceDiaspora": "Diaszpóra közönség"
     },
     "widgetBuilder": {
       "loadFailed": "A Widget szerkesztőt nem sikerült megnyitni. Töltsd újra az oldalt, és próbáld újra."
@@ -6170,7 +6175,9 @@
         "failedBody": "Nem tudtuk megerősíteni a váltást. Mielőtt újra próbálkozna, ellenőrizze csomagját a számlázási portálon, vagy írjon a support@worldmonitor.app címre.",
         "accountChangedTitle": "A fiók megváltozott",
         "accountChangedBody": "Az árajánlat után fiókot váltott. Indítsa újra a váltást abból a fiókból, amelyet Pro Éves csomagra szeretne váltani.",
-        "unavailable": "Most nem tudtuk kiszámítani a váltás árát. Próbálja újra néhány perc múlva, vagy írjon a support@worldmonitor.app címre."
+        "unavailable": "Most nem tudtuk kiszámítani a váltás árát. Próbálja újra néhány perc múlva, vagy írjon a support@worldmonitor.app címre.",
+        "declinedTitle": "Fizetés elutasítva",
+        "declinedBody": "A fizetését elutasították, és a csomagja nem változott. Frissítse fizetési módját a számlázási portálon, majd próbálja újra."
       },
       "dataExport": {
         "heading": "Az adataid",

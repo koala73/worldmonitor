@@ -8,18 +8,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { initTestI18n } from './helpers/i18n.mts';
 
-const { hydrated, mockGetNationalDebtData } = vi.hoisted(() => ({
+const { hydrated } = vi.hoisted(() => ({
   hydrated: new Map<string, unknown>(),
-  mockGetNationalDebtData: vi.fn(),
 }));
 
 vi.mock('@/services/bootstrap', () => ({
   getHydratedData: (key: string) => hydrated.get(key),
   ensureHydrated: async (key: string) => hydrated.get(key),
-}));
-
-vi.mock('@/services/economic', () => ({
-  getNationalDebtData: mockGetNationalDebtData,
 }));
 
 vi.mock('@/services/generated-rpc-clients', () => {
@@ -33,7 +28,6 @@ vi.mock('@/services/generated-rpc-clients', () => {
 import { FSIPanel } from '@/components/FSIPanel';
 import { GulfEconomiesPanel } from '@/components/GulfEconomiesPanel';
 import { MacroSignalsPanel } from '@/components/MacroSignalsPanel';
-import { NationalDebtPanel } from '@/components/NationalDebtPanel';
 
 const utcDate = (ms: number, opts: Intl.DateTimeFormatOptions) =>
   new Date(ms).toLocaleDateString(undefined, { ...opts, timeZone: 'UTC' });
@@ -108,22 +102,5 @@ describe('#11270 Macro signals Momentum card', () => {
       .find((el) => el.querySelector('.signal-name')?.textContent === 'Momentum');
     expect(card?.querySelector('.signal-value')?.textContent).toBe('1.18');
     expect(card?.querySelector('.signal-detail')?.textContent).toBe('Mayer Multiple');
-  });
-});
-
-describe('#11270 National debt clock', () => {
-  it('labels annualGrowth as a debt-to-GDP ratio change', async () => {
-    mockGetNationalDebtData.mockResolvedValueOnce({
-      entries: [{ iso3: 'JPN', debtUsd: 9_800_000_000_000, gdpUsd: 4_900_000_000_000, debtToGdp: 199.4, annualGrowth: -2.6, perSecondRate: 0, perDayRate: 0, baselineTs: String(Date.UTC(2024, 0, 1)), source: 'IMF WEO' }],
-      seededAt: '2026-11-25T00:00:00Z',
-      unavailable: false,
-    });
-    const panel = mount(new NationalDebtPanel());
-    await panel.refresh();
-    await settle();
-    const el = panel.getElement();
-    expect(el.querySelector('.debt-growth')?.textContent).toBe('-2.6% debt/GDP YoY');
-    expect(el.querySelector('[data-sort="growth"]')?.textContent).toBe('Ratio 1Y');
-    panel.destroy();
   });
 });

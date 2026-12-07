@@ -362,6 +362,77 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     assert.deepEqual(replay._dyads, first._dyads);
     assert.equal(first._dyads.days['2026-07-30'].pairs.usa_russia.intensity, 10);
   });
+  it('ranks outlets the dashboard carries first in the published topic list (#12042)', async () => {
+    const record = (id, source, title) => ({
+      id,
+      date: '2026-07-30T12:00:00.000Z',
+      url: `http://${source}/${id}`,
+      source,
+      title,
+      image: '',
+      tone: -1,
+      themes: ['MILITARY'],
+      locations: [],
+    });
+    const result = await fetchMaterializedGdelt({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
+      _now: () => Date.parse('2026-07-30T12:05:00Z'),
+      _readSnapshot: async () => null,
+      _fetchFiles: async () => materializationFiles({
+        records: [
+          record('a', 'aa.example', 'Troops deploy to the border'),
+          record('b', 'carried.example', 'Army reinforces the border'),
+        ],
+      }),
+      _loadCarriedOutletMatcher: () => (source) => source === 'carried.example',
+    });
+    assert.deepEqual(
+      result.topics.find((topic) => topic.id === 'military').articles.map((article) => article.source),
+      ['carried.example', 'aa.example'],
+    );
+  });
+  it('keeps a row the gate admitted on a corroborated word through the next run (#12042)', async () => {
+    const record = (id, timestamp, title) => ({
+      id,
+      date: `${timestamp.slice(0, 4)}-${timestamp.slice(4, 6)}-${timestamp.slice(6, 8)}T${timestamp.slice(8, 10)}:${timestamp.slice(10, 12)}:00.000Z`,
+      url: `https://example.com/${id}`,
+      source: 'example.com',
+      title,
+      image: '',
+      tone: -1,
+      themes: ['MILITARY'],
+      locations: [],
+    });
+    const first = await fetchMaterializedGdelt({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
+      _now: () => Date.parse('2026-07-30T12:05:00Z'),
+      _readSnapshot: async () => null,
+      _fetchFiles: async () => materializationFiles({
+        records: [record('strike', '20260730120000', 'Israeli strike hits Gaza City')],
+      }),
+    });
+    assert.equal(first._state.topicGate, 'headline-v1');
+    const second = await fetchMaterializedGdelt({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
+      _now: () => Date.parse('2026-07-30T12:20:00Z'),
+      _readSnapshot: async (key) => {
+        if (key === GDELT_BULK_STATE_KEY) return first._state;
+        if (key === GDELT_INTEL_KEY) return first;
+        return null;
+      },
+      _fetchFiles: async () => materializationFiles({
+        timestamp: '20260730121500',
+        records: [record('troops', '20260730121500', 'Troops reach the border')],
+      }),
+    });
+    assert.deepEqual(
+      second.topics.find((topic) => topic.id === 'military').articles.map((article) => article.url),
+      ['https://example.com/troops', 'https://example.com/strike'],
+    );
+  });
   it('accepts a cohort GDELT published before its nominal timestamp', async () => {
     // GDELT lists 193000 at ~19:18:45; a run starting then crashed every
     // retry with "Invalid dyad cohort timestamp" (seed-gdelt-intel, 2026-10-03).

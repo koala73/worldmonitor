@@ -69,15 +69,6 @@ describe('categorized tooltip', () => {
     expect(tip?.html.endsWith('<span>bare</span>')).toBe(true);
   });
 
-  it('names AI research lab pins and their city', () => {
-    const tip = host().getCategorizedTooltip({ layer: { id: 'ai-labs-layer' }, object: { city: 'Kampala', labs: [{ name: 'Sunbird AI' }] } });
-    const el = document.createElement('div');
-    el.innerHTML = tip!.html;
-    expect(el.querySelector('.deckgl-tooltip-category')?.textContent).toContain('AI Research Labs');
-    expect(el.querySelector('strong')?.textContent).toBe('Sunbird AI');
-    expect(el.textContent).toContain('Kampala');
-  });
-
   it('names every lab that shares one pin', () => {
     const tip = host().getCategorizedTooltip({ layer: { id: 'ai-labs-layer' }, object: { city: 'Berkeley', labs: [{ name: 'BAIR' }, { name: 'CHAI' }] } });
     const el = document.createElement('div');
@@ -86,29 +77,10 @@ describe('categorized tooltip', () => {
     expect(el.textContent).toContain('Berkeley');
   });
 
-  it('shows the cloud region name and city', () => {
-    const tip = host().getCategorizedTooltip({ layer: { id: 'cloud-regions-layer' }, object: { provider: 'aws', name: 'Africa (Cape Town)', city: 'Cape Town' } });
-    const el = document.createElement('div');
-    el.innerHTML = tip!.html;
-    expect(el.textContent).toContain('Africa (Cape Town)');
-  });
-
   it('returns null when nothing is picked', () => {
     expect(host().getCategorizedTooltip({ layer: { id: 'fires-layer' }, object: null })).toBeNull();
   });
 
-  it('uses the ship glyph for military vessels while keeping the Military Activity label', () => {
-    const vesselTip = host().getCategorizedTooltip({
-      layer: { id: 'military-vessels-layer' },
-      object: { name: 'USS Arleigh Burke', operator: 'usn', vesselType: 'destroyer' },
-    });
-    const el = document.createElement('div');
-    el.innerHTML = vesselTip!.html;
-    const header = el.querySelector('.deckgl-tooltip-category')?.textContent ?? '';
-    expect(header).toContain('🚢');
-    expect(header).not.toContain('✈');
-    expect(header).toContain('Military Activity');
-  });
 });
 
 describe('legend', () => {

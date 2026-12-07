@@ -1452,7 +1452,7 @@ describe('CI workflow coverage', () => {
     assert.match(buildStep, /npm run build:crawlable-corpus/, 'the coverage floor that rejects a capture lives in the build step');
     const verifyStep = workflowStepBlock(pulseWorkflow, 'Verify published artifacts');
     assert.match(verifyStep, /^\s+id: verify$/m);
-    assert.match(verifyStep, /node --import tsx --test/);
+    assert.match(verifyStep, /node scripts\/run-data-tests\.mjs/);
     assert.doesNotMatch(
       verifyStep,
       /continue-on-error/,
@@ -1473,8 +1473,11 @@ describe('CI workflow coverage', () => {
       'verify the pruned snapshot set that the PR will publish',
     );
     assert.ok(pulseWorkflow.indexOf(openPrStep) > pulseWorkflow.indexOf(verifyStep));
-    assert.match(verifyStep, /tests\/brief-relevance\.test\.mjs/);
-    assert.match(verifyStep, /tests\/ci-workflow-coverage\.test\.mts/);
+    const pulseConsumers = verifyStep.match(/PULSE_CONSUMERS:\s*'([^']+)'/)?.[1];
+    assert.ok(pulseConsumers, 'Verify published artifacts must declare PULSE_CONSUMERS');
+    for (const suite of ['tests/brief-relevance.test.mjs', 'tests/ci-workflow-coverage.test.mts']) {
+      assert.match(read(resolve(root, suite)), new RegExp(pulseConsumers), `PULSE_CONSUMERS must select ${suite}`);
+    }
     assert.match(openPrStep, /VERIFY_OUTCOME: \$\{\{ steps\.verify\.outcome \}\}/);
     assert.match(openPrStep, /if \[ "\$VERIFY_OUTCOME" != "success" \]; then\n\s+draft=\(--draft\)/);
     assert.match(openPrStep, /gh pr create[\s\S]*"\$\{draft\[@\]\}"/);

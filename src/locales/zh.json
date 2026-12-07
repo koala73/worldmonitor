@@ -3572,7 +3572,12 @@
       "gateDescription": "按国家查看报道是 Pro 功能。查看各国媒体如何报道任意国家，以及哪些地方没有报道。",
       "noOutletFromRegion": "此期间没有来自{{region}}的媒体报道{{country}}。",
       "intlOrganisations": "国际组织",
-      "checkingPlan": "正在检查你的套餐…"
+      "checkingPlan": "正在检查你的套餐…",
+      "storyMethodSharedWording": "\"相同措辞\"显示不同新闻机构的标题中连续相同的五个或更多词语。如果路透社、美联社或法新社也使用了这些词语，或标题注明来源为其中之一，则视为通讯社稿件。匹配只说明词语相同，不说明原因。",
+      "sameWording": "相同措辞",
+      "sameWordingWire": "通讯社稿件，媒体：{{count}}",
+      "sameWordingUnrelated": "无关媒体：{{count}}",
+      "audienceDiaspora": "海外受众"
     },
     "widgetBuilder": {
       "loadFailed": "无法打开小组件生成器。请刷新页面后重试。"
@@ -6126,7 +6131,9 @@
         "failedBody": "我们无法确认此次切换。重试前请先在计费门户中查看您的套餐，或发送邮件至 support@worldmonitor.app。",
         "accountChangedTitle": "账户已更改",
         "accountChangedBody": "您在获取此报价后切换了账户。请在要切换到 Pro 年度版的账户中重新开始切换。",
-        "unavailable": "我们目前无法计算此次切换的价格。请几分钟后重试，或发送邮件至 support@worldmonitor.app。"
+        "unavailable": "我们目前无法计算此次切换的价格。请几分钟后重试，或发送邮件至 support@worldmonitor.app。",
+        "declinedTitle": "支付被拒绝",
+        "declinedBody": "您的支付被拒绝，套餐未发生变更。请在计费门户中更新您的支付方式，然后重试。"
       },
       "dataExport": {
         "heading": "您的数据",

@@ -3,6 +3,11 @@
  * countries the question names, each site's latest archive image with its date and the
  * next imaging pass. Same keys, currency rule and projection as the Orbital REST RPC.
  * The question is matched in memory only; it is never logged or sent anywhere.
+ *
+ * The section loads only for a question about imagery, or one that names a watched site
+ * (#12020). A country question ("What's happening in Taiwan?") is neither: every country
+ * has sites, and listing their image dates padded country, displacement and alert-setup
+ * answers. The credit line stays out of the model-visible text; the panel shows it.
  */
 import { countryDisplayName, countryMentionTerms, mentionsCountry } from '../../../../shared/country-mention.js';
 import { ORBITAL_COUNTRY_KEY_PREFIX, ORBITAL_SITES_KEY } from '../../../_shared/cache-keys';
@@ -44,32 +49,121 @@ function siteLine(site: SiteImagery): string {
   return `- ${label(site.name)}: ${image}; ${pass}`;
 }
 
-/** Sites the question names come first; the rest keep newest-image order. */
-export function formatSiteImagery(imagery: CountrySiteImagery, keywords: readonly string[]): string {
-  if (imagery.stale || imagery.sites.length === 0) return '';
-  const named = (site: SiteImagery) => keywords.some((word) => word.length >= 4 && site.name.toLowerCase().includes(word.toLowerCase()));
-  const sites = [...imagery.sites.filter(named), ...imagery.sites.filter((site) => !named(site))].slice(0, MAX_IMAGERY_SITES);
+/** Lowercase words with diacritics folded ("Ōi" reads as "oi"), possessives and apostrophes dropped. */
+function words(text: string): string[] {
+  return text
+    .normalize('NFKD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/['’‘`]s\b/g, '')
+    .replace(/['’‘`]/g, '')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+// A question asks about imagery when it uses one of these words. Not "image" or
+// "picture" alone: "the risk picture" and "the country's image abroad" ask for none.
+const IMAGERY_WORDS = new Set([
+  'imagery', 'imaged', 'imaging', 'satellite', 'satellites', 'sentinel', 'landsat', 'overhead',
+  'imagerie', 'satellitaire', 'satellitaires', 'satelital', 'satelitales', 'satelite', 'satelites',
+]);
+// Arabic attaches articles and prefixes, so these match inside a word.
+const IMAGERY_FRAGMENTS = ['أقمار', 'قمر صناعي', 'القمر الصناعي'];
+
+/** Whether the question asks about satellite imagery or overhead verification. */
+export function asksAboutImagery(question: string): boolean {
+  return words(question).some((word) => IMAGERY_WORDS.has(word))
+    || IMAGERY_FRAGMENTS.some((fragment) => question.includes(fragment));
+}
+
+// Words a site name shares with many sites, so none of them names one site.
+const GENERIC_SITE_WORDS = new Set([
+  'activities', 'air', 'airbase', 'airfield', 'airport', 'and', 'base', 'bay', 'camp', 'center', 'centre', 'city',
+  'civil', 'complex', 'conflict', 'corps', 'crisis', 'dam', 'demonstration', 'destroyed', 'east', 'enrichment',
+  'facility', 'field', 'fleet', 'fuel', 'harbor', 'harbour', 'headquarters', 'island', 'lake', 'main', 'marine',
+  'military', 'naval', 'north', 'nuclear', 'of', 'plant', 'port', 'power', 'radar', 'refinery', 'reprocessing',
+  'research', 'reservoir', 'river', 'sea', 'site', 'south', 'spent', 'station', 'storage', 'strait', 'terminal',
+  'the', 'theater', 'theatre', 'unnamed', 'uranium', 'valley', 'victory', 'war', 'west', 'zone',
+]);
+
+/** A site's own words: its name less generic words and its country's name. */
+function ownWords(siteName: string, countryCode: string): string[] {
+  const terms = countryMentionTerms(countryCode);
+  // The display name's words too: "korea" alone mentions neither Korea, yet "KOREA STRAIT" is South Korea's.
+  const countryWords = new Set(words(countryDisplayName(countryCode)));
+  const country = { ...terms, weakNames: [] };
+  // Demonyms match only capitalized ("Armenian Nuclear Power Plant").
+  return words(siteName).filter((word) => !GENERIC_SITE_WORDS.has(word) && !countryWords.has(word)
+    && !mentionsCountry(word, country) && !mentionsCountry(word[0]!.toUpperCase() + word.slice(1), country));
+}
+
+/**
+ * Whether the question names this site: all of its own words, in order ("Kadena",
+ * "Tel Aviv", "Fukushima Daiichi"), with only generic words between them, a lone
+ * word needing five letters or more. Its own
+ * words leave out generic ones and its country's name, so "TAIWAN STRAIT" and "Sudan
+ * Civil War" are named by no country question, and "Dead" Sea or "Fuji" by no
+ * ordinary sentence. Every word must match because site names carry ordinary words
+ * ("Joint Intelligence Training Center") that a question uses for other things.
+ * `loose` also accepts any own word of five letters or more; it only orders a list.
+ */
+export function namesSite(siteName: string, countryCode: string, question: string, loose = false): boolean {
+  const asked = words(question);
+  const own = ownWords(siteName, countryCode);
+  if (asked.length === 0 || own.length === 0) return false;
+  // Generic words may sit between them: "Cape of Good Hope" is "cape good hope".
+  const askedOwn = asked.filter((word) => !GENERIC_SITE_WORDS.has(word));
+  const strict = !(own.length === 1 && own[0]!.length < 5) && ` ${askedOwn.join(' ')} `.includes(` ${own.join(' ')} `);
+  // Loose still puts a strictly named site first ("Ling Ao" has no five-letter word).
+  if (loose) return strict || own.some((word) => word.length >= 5 && asked.includes(word));
+  return strict;
+}
+
+export interface SiteImageryBlock {
+  /** The section text the model reads; it carries no credit line. */
+  text: string;
+  /** The credits the listed sites owe, for the panel to show under the answer. */
+  credits: string[];
+  sites: SiteImagery[];
+}
+
+/**
+ * The section for one country. A question about imagery lists the sites it names first,
+ * then the rest by newest image; otherwise only the sites it names, or nothing.
+ */
+export function formatSiteImagery(imagery: CountrySiteImagery, question: string, imageryAsked = true): SiteImageryBlock | null {
+  if (imagery.stale || imagery.sites.length === 0) return null;
+  const named = (site: SiteImagery) => namesSite(site.name, imagery.countryCode, question, imageryAsked);
+  const listed = imageryAsked
+    ? [...imagery.sites.filter(named), ...imagery.sites.filter((site) => !named(site))]
+    : imagery.sites.filter(named);
+  const sites = listed.slice(0, MAX_IMAGERY_SITES);
+  if (sites.length === 0) return null;
   const country = countryDisplayName(imagery.countryCode) || imagery.countryCode;
-  const credits = imageryCredits(sites);
-  return [
-    `Watched-Site Imagery — ${country} (evaluated ${day(new Date(imagery.asOf).toISOString())}, ${sites.length} of ${imagery.siteCount} sites)`,
-    ...sites.map(siteLine),
-    ...(credits.length ? [`Credits: ${credits.join('; ')}`] : []),
-  ].join('\n');
+  return {
+    text: [
+      `Watched-Site Imagery — ${country} (evaluated ${day(new Date(imagery.asOf).toISOString())}, ${sites.length} of ${imagery.siteCount} sites)`,
+      ...sites.map(siteLine),
+    ].join('\n'),
+    credits: imageryCredits(sites),
+    sites,
+  };
 }
 
 export async function buildWatchedSiteImagery(
   focus: string | null,
-  query: string,
-  keywords: readonly string[],
+  question: string,
   nowMs: number = Date.now(),
-): Promise<string | undefined> {
+): Promise<SiteImageryBlock | undefined> {
   const index = await getCachedJson(ORBITAL_SITES_KEY, true);
-  const codes = imageryCountries(index, focus, query);
+  const codes = imageryCountries(index, focus, question);
   if (codes.length === 0) return undefined;
+  const imageryAsked = asksAboutImagery(question);
   const rollups = await Promise.all(codes.map((code) => getCachedJson(`${ORBITAL_COUNTRY_KEY_PREFIX}${code}`, true)));
   const blocks = codes
-    .map((code, i) => formatSiteImagery(countrySiteImagery(toCountryEvidence(code, index, rollups[i], nowMs), nowMs), keywords))
-    .filter(Boolean);
-  return blocks.length ? blocks.join('\n\n') : undefined;
+    .map((code, i) => formatSiteImagery(countrySiteImagery(toCountryEvidence(code, index, rollups[i], nowMs), nowMs), question, imageryAsked))
+    .filter((block): block is SiteImageryBlock => block !== null);
+  if (blocks.length === 0) return undefined;
+  const sites = blocks.flatMap((block) => block.sites);
+  return { text: blocks.map((block) => block.text).join('\n\n'), credits: imageryCredits(sites), sites };
 }

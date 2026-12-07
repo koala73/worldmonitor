@@ -3630,7 +3630,12 @@
       "gateDescription": "Relatările pe țări fac parte din Pro. Vedeți cum au relatat publicațiile din fiecare țară despre orice țară și de unde au lipsit relatările.",
       "noOutletFromRegion": "Nicio publicație din {{region}} nu a relatat despre {{country}} în această perioadă.",
       "intlOrganisations": "Organizații internaționale",
-      "checkingPlan": "Se verifică planul tău…"
+      "checkingPlan": "Se verifică planul tău…",
+      "storyMethodSharedWording": "„Același text\" arată cinci sau mai multe cuvinte consecutive pe care titlurile din diferite redacții le împărtășesc. Este text preluat de la agenție când Reuters, AP sau AFP au folosit și ei cuvintele respective, sau un titlu creditează una dintre ele. Un match arată că cuvintele sunt identice, nu și motivul.",
+      "sameWording": "Același text",
+      "sameWordingWire": "Text preluat de la agenție, surse: {{count}}",
+      "sameWordingUnrelated": "Surse neînrudite: {{count}}",
+      "audienceDiaspora": "Public din diasporă"
     },
     "widgetBuilder": {
       "loadFailed": "Constructorul de Widget nu a putut fi deschis. Reîncărcați pagina și încercați din nou."
@@ -6214,7 +6219,9 @@
         "failedBody": "Nu am putut confirma schimbarea. Verificați planul dvs. în portalul de facturare înainte de a încerca din nou sau trimiteți un email la support@worldmonitor.app.",
         "accountChangedTitle": "Cont schimbat",
         "accountChangedBody": "Ați schimbat contul după această estimare. Porniți din nou schimbarea din contul pe care doriți să-l treceți la Pro Yearly.",
-        "unavailable": "Nu putem calcula prețul schimbării în acest moment. Încercați din nou peste câteva minute sau trimiteți un email la support@worldmonitor.app."
+        "unavailable": "Nu putem calcula prețul schimbării în acest moment. Încercați din nou peste câteva minute sau trimiteți un email la support@worldmonitor.app.",
+        "declinedTitle": "Plată refuzată",
+        "declinedBody": "Plata dvs. a fost refuzată și planul dvs. nu s-a schimbat. Actualizați metoda de plată în portalul de facturare, apoi încercați din nou."
       },
       "dataExport": {
         "heading": "Datele tale",

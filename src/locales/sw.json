@@ -3670,7 +3670,12 @@
       "gateDescription": "Uripoti wa nchi ni sehemu ya Pro. Ona jinsi vyombo vya kila nchi vilivyoripoti nchi yoyote, na mahali ambapo hapakuwa na uripoti.",
       "noOutletFromRegion": "Hakuna chombo kutoka {{region}} kilichoripoti {{country}} katika kipindi hiki.",
       "intlOrganisations": "Mashirika ya kimataifa",
-      "checkingPlan": "Inakagua mpango wako…"
+      "checkingPlan": "Inakagua mpango wako…",
+      "storyMethodSharedWording": "\"Maneno sawa\" inaonyesha maneno matano au zaidi mfululizo yanayopatikana katika vichwa vya habari vya vyumba vya habari tofauti. Ni habari za shirika la habari wakati Reuters, AP au AFP pia walitumia maneno hayo, au kichwa cha habari kinataja mojawapo kama chanzo. Ulinganifu unaonyesha kwamba maneno ni sawa, si sababu yake.",
+      "sameWording": "Maneno sawa",
+      "sameWordingWire": "Habari za shirika la habari, vyombo: {{count}}",
+      "sameWordingUnrelated": "Vyombo vya habari visivyohusiana: {{count}}",
+      "audienceDiaspora": "Wasikilizaji diaspora"
     },
     "widgetBuilder": {
       "loadFailed": "Haikuweza kufungua Mjenzi wa Wijeti. Pakia upya ukurasa na jaribu tena."
@@ -6170,7 +6175,9 @@
         "failedBody": "Hatukuweza kuthibitisha mabadiliko. Angalia mpango wako kwenye lango la malipo kabla ya kujaribu tena, au tuma barua pepe kwa support@worldmonitor.app.",
         "accountChangedTitle": "Akaunti imebadilika",
         "accountChangedBody": "Ulibadilisha akaunti baada ya makadirio haya. Anza mabadiliko upya kutoka kwenye akaunti unayotaka kuihamishia Pro Yearly.",
-        "unavailable": "Hatukuweza kukokotoa bei ya mabadiliko kwa sasa. Jaribu tena baada ya dakika chache, au tuma barua pepe kwa support@worldmonitor.app."
+        "unavailable": "Hatukuweza kukokotoa bei ya mabadiliko kwa sasa. Jaribu tena baada ya dakika chache, au tuma barua pepe kwa support@worldmonitor.app.",
+        "declinedTitle": "Malipo yalikataliwa",
+        "declinedBody": "Malipo yako yalikataliwa na mpango wako haujabadilika. Sasisha njia yako ya malipo kwenye lango la malipo, kisha jaribu tena."
       },
       "dataExport": {
         "heading": "Data yako",

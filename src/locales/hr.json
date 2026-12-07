@@ -3705,7 +3705,12 @@
       "gateDescription": "Izvještavanje po zemljama dio je Pro paketa. Pogledajte kako su mediji iz svake zemlje izvještavali o bilo kojoj zemlji i odakle izvještaja nije bilo.",
       "noOutletFromRegion": "Nijedan medij iz regije {{region}} nije izvijestio o zemlji {{country}} u ovom razdoblju.",
       "intlOrganisations": "Međunarodne organizacije",
-      "checkingPlan": "Provjera vašeg paketa…"
+      "checkingPlan": "Provjera vašeg paketa…",
+      "storyMethodSharedWording": "\"Ista formulacija\" prikazuje pet ili više uzastopnih riječi koje naslovi različitih redakcija dijele. To je agenturna kopija kada su Reuters, AP ili AFP koristili te riječi, ili naslov jednu od njih navodi kao izvor. Pronalazak pokazuje da su riječi identične, ali ne zašto.",
+      "sameWording": "Ista formulacija",
+      "sameWordingWire": "Agenturna kopija, mediji: {{count}}",
+      "sameWordingUnrelated": "Nepovezani mediji: {{count}}",
+      "audienceDiaspora": "Publika u dijaspori"
     },
     "widgetBuilder": {
       "loadFailed": "Graditelj Widgeta nije moguće otvoriti. Ponovno učitajte stranicu i pokušajte ponovno."
@@ -6224,7 +6229,9 @@
         "failedBody": "Nismo mogli potvrditi prijelaz. Prije ponovnog pokušaja provjerite svoj plan u portalu za naplatu ili pošaljite e-poštu na support@worldmonitor.app.",
         "accountChangedTitle": "Račun je promijenjen",
         "accountChangedBody": "Nakon ovog izračuna promijenili ste račun. Ponovno započnite prijelaz s računa koji želite prebaciti na Pro Godišnje.",
-        "unavailable": "Trenutačno ne možemo izračunati cijenu prijelaza. Pokušajte ponovno za nekoliko minuta ili pošaljite e-poštu na support@worldmonitor.app."
+        "unavailable": "Trenutačno ne možemo izračunati cijenu prijelaza. Pokušajte ponovno za nekoliko minuta ili pošaljite e-poštu na support@worldmonitor.app.",
+        "declinedTitle": "Plaćanje odbijeno",
+        "declinedBody": "Vaše plaćanje je odbijeno i vaš plan se nije promijenio. Ažurirajte svoju metodu plaćanja u portalu za naplatu, zatim pokušajte ponovno."
       },
       "dataExport": {
         "heading": "Vaši podaci",

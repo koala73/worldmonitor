@@ -866,7 +866,15 @@ export function buildFanoutSnapshot({
 }
 
 const pct = (count, total) => (total > 0 ? `${((count / total) * 100).toFixed(1)}%` : 'n/a');
-const mdCell = (text) => String(text ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+/**
+ * Escape text for a Markdown table cell. Outside code spans a backslash or a
+ * pipe gets a backslash. Inside a code span Markdown shows backslashes as
+ * written, so only the pipe is escaped there: the table parser still reads
+ * `\|` as a literal pipe before the span is parsed.
+ */
+const MD_TABLE_TOKEN_RE = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|[\\|]/g;
+const escapeTableText = (text) => text.replace(MD_TABLE_TOKEN_RE, (match, ticks) => (ticks ? match.split('|').join('\\|') : `\\${match}`));
+const mdCell = (text) => escapeTableText(String(text ?? '')).replace(/\s+/g, ' ').trim();
 
 export function renderFanoutMarkdown(snapshot) {
   const { overall } = snapshot;

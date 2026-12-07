@@ -40,7 +40,6 @@
 export const config = { runtime: 'edge', regions: ['iad1', 'lhr1', 'fra1', 'sfo1'] };
 
 import { authenticateInternalRequest } from '../../server/_shared/internal-auth';
-import { normalizeCountryToIso2 } from '../../server/_shared/country-normalize';
 import { assembleBriefStoryContext } from '../../server/worldmonitor/intelligence/v1/brief-story-context';
 import {
   buildAnalystWhyMattersPrompt,
@@ -234,9 +233,9 @@ function rejectLengthLimitedCompletion(path: 'analyst' | 'gemini', finishReason:
   return true;
 }
 
-async function runAnalystPath(story: StoryPayload, iso2: string | null): Promise<string | null> {
+async function runAnalystPath(story: StoryPayload): Promise<string | null> {
   try {
-    const context = await assembleBriefStoryContext({ iso2, category: story.category });
+    const context = await assembleBriefStoryContext();
     const { system, user, policyLabel } = buildAnalystWhyMattersPrompt(story, context);
     // One line per call so we can verify in Vercel logs that humanitarian
     // / aviation stories are NOT seeing marketData, without dumping the
@@ -407,10 +406,6 @@ export default async function handler(req: Request, ctx?: EdgeContext): Promise<
   }
   const story = validation.story;
 
-  // Normalize country to ISO2 for context lookup; unknown/Global → null
-  // (analyst path will skip country-specific fields).
-  const iso2 = normalizeCountryToIso2(story.country);
-
   // Resolve config + runtime flags.
   const cfg = readConfig();
   if (cfg.invalidPrimaryRaw !== null) {
@@ -496,7 +491,7 @@ export default async function handler(req: Request, ctx?: EdgeContext): Promise<
 
   if (runShadow) {
     const [a, g] = await Promise.allSettled([
-      runAnalystPath(story, iso2),
+      runAnalystPath(story),
       runGeminiPath(story),
     ]);
     analystResult = a.status === 'fulfilled' ? a.value : null;
@@ -510,7 +505,7 @@ export default async function handler(req: Request, ctx?: EdgeContext): Promise<
       chosenValue = geminiResult ?? analystResult;
     }
   } else if (cfg.primary === 'analyst') {
-    analystResult = await runAnalystPath(story, iso2);
+    analystResult = await runAnalystPath(story);
     chosenProducer = 'analyst';
     chosenValue = analystResult;
   } else {

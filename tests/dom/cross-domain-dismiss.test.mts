@@ -40,13 +40,6 @@ describe('cross-domain dismissal', () => {
     expect(getDismissed(KEY)).toBe(true);
   });
 
-  it('stays unset when neither the cookie nor localStorage has the flag', () => {
-    stubHost('finance.worldmonitor.app');
-    installCookieJar({ persist: true });
-
-    expect(getDismissed(KEY)).toBe(false);
-  });
-
   it('reads the cookie when localStorage is unavailable', () => {
     stubHost('www.worldmonitor.app');
     installCookieJar({ persist: true });

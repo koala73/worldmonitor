@@ -3208,7 +3208,12 @@
       "gateDescription": "A cobertura por país faz parte do Pro. Veja como os veículos de cada país cobriram qualquer país e de onde não houve cobertura.",
       "noOutletFromRegion": "Nenhum veículo de {{region}} cobriu {{country}} neste período.",
       "intlOrganisations": "Organizações internacionais",
-      "checkingPlan": "Verificando seu plano…"
+      "checkingPlan": "Verificando seu plano…",
+      "storyMethodSharedWording": "\"Mesma redação\" mostra cinco ou mais palavras seguidas que manchetes de diferentes redações compartilham. É cópia de agência quando Reuters, AP ou AFP usaram as palavras também, ou uma manchete credita uma delas. Uma correspondência mostra que as palavras são iguais, não o porquê.",
+      "sameWording": "Mesma redação",
+      "sameWordingWire": "Cópia de agência, veículos: {{count}}",
+      "sameWordingUnrelated": "Veículos não relacionados: {{count}}",
+      "audienceDiaspora": "Público da diáspora"
     },
     "widgetBuilder": {
       "loadFailed": "Não foi possível abrir o Construtor de Widget. Recarregue a página e tente novamente."
@@ -6214,7 +6219,9 @@
         "failedBody": "Não conseguimos confirmar a mudança. Verifique seu plano no portal de faturamento antes de tentar novamente, ou envie um email para support@worldmonitor.app.",
         "accountChangedTitle": "Conta alterada",
         "accountChangedBody": "Você trocou de conta após esta cotação. Inicie a mudança novamente a partir da conta que deseja mudar para o Pro Anual.",
-        "unavailable": "Não conseguimos calcular o preço da mudança no momento. Tente novamente em alguns minutos, ou envie um email para support@worldmonitor.app."
+        "unavailable": "Não conseguimos calcular o preço da mudança no momento. Tente novamente em alguns minutos, ou envie um email para support@worldmonitor.app.",
+        "declinedTitle": "Pagamento recusado",
+        "declinedBody": "Seu pagamento foi recusado e seu plano não foi alterado. Atualize seu método de pagamento no portal de faturamento e tente novamente."
       },
       "dataExport": {
         "heading": "Seus dados",

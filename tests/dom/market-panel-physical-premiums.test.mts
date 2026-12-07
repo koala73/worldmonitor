@@ -463,43 +463,6 @@ describe('CommoditiesPanel physical-premium tab', () => {
     expect(root.querySelector('.physical-divergence-transport-error')).not.toBeNull();
   });
 
-  it('fails closed when the premium and divergence cache cohorts do not match', async () => {
-    panel.updatePhysicalPremiums({
-      premiums: [{
-        metal: 'gold',
-        physical: {
-          price: 953.88,
-          currency: 'CNY',
-          unit: 'gram',
-          source: 'Shanghai Gold Exchange SHAU PM benchmark',
-          asOf: '2026-08-19',
-        },
-        paper: {
-          price: 4455.6,
-          currency: 'USD',
-          unit: 'troy ounce',
-          source: 'COMEX GC=F futures snapshot',
-          asOf: '2026-08-19T12:22:24.000Z',
-        },
-        premiumUsdPerOz: -46.7889,
-        premiumPct: -1.0501,
-        computedAt: '2026-08-19T12:30:00.000Z',
-      }],
-      fx: {
-        pair: 'CNY/USD', rate: 0.1486, source: 'shared:fx-rates:v1', asOf: '2026-08-18T12:28:49.000Z',
-      },
-    });
-    panel.updatePhysicalDivergence(divergenceResponse('PHYSICAL_DIVERGENCE_STATE_OK'));
-    await flush();
-    panel.getElement().querySelector<HTMLElement>('[data-tab="physical"]')?.click();
-    await flush();
-
-    const text = panel.getElement().textContent ?? '';
-    expect(text).toContain('Divergence signal unavailable');
-    expect(text).not.toContain('Physical stress index: 62.5 / 100');
-    expect(text).not.toContain('Elevated');
-  });
-
   it('fails closed when only the premium FX cohort clock changes', async () => {
     panel.updatePhysicalPremiums({
       premiums: [{

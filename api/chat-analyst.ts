@@ -34,9 +34,11 @@ import { buildAnalystMessages, buildAnalystMetaEvent, buildAnalystPriceGroundTex
 import { buildActionEvents } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions';
 import { buildProductHelpContext, resolveProductHelpTopic } from '../server/worldmonitor/intelligence/v1/chat-analyst-product-help';
 import { withPriceGrounding } from '../server/worldmonitor/intelligence/v1/chat-analyst-grounding';
+import { analystMaxTokens, findLanguageDrift } from '../server/worldmonitor/intelligence/v1/chat-analyst-reply-style';
 import { callLlmReasoningStream } from '../server/_shared/llm';
 import { getAiRoutingDecisionForUser, toLlmRoutingPolicy } from '../server/_shared/ai-routing-policy';
 import { sanitizeForPrompt } from '../server/_shared/llm-sanitize.js';
+import { auditCitationMarkers } from '../shared/analyst-citations';
 
 const MAX_QUERY_LEN = 500;
 const MAX_HISTORY_MESSAGES = 20;
@@ -153,6 +155,7 @@ function prependSseEvents(
 export default async function handler(req: Request): Promise<Response> {
   const corsHeaders = getCorsHeaders(req) as Record<string, string>;
   let rollbackQuota: (() => Promise<void>) | null = null;
+  const markQuotaAccepted = () => { rollbackQuota = null; };
   const rollbackUnservedQuota = async () => {
     const rollback = rollbackQuota;
     rollbackQuota = null;
@@ -305,7 +308,9 @@ export default async function handler(req: Request): Promise<Response> {
     // extraction cap before prior-turn terms. This ensures pivot words like
     // "Germany" in "What about Germany?" are never crowded out by a long
     // previous question. Prior turn backfills remaining slots for topic continuity.
-    const prevUserTurn = history.filter((m) => m.role === 'user').slice(-1)[0]?.content ?? '';
+    const priorUserTurns = history.filter((m) => m.role === 'user').map((m) => m.content);
+    const prevUserTurn = priorUserTurns[priorUserTurns.length - 1] ?? '';
+    const earlierUserTurns = priorUserTurns.slice(0, -1);
     const retrievalQuery = prevUserTurn ? `${query} ${prevUserTurn}` : query;
 
     // Canonical World Monitor product/plan/settings help is derived strictly
@@ -315,7 +320,7 @@ export default async function handler(req: Request): Promise<Response> {
     // paying subscribers moving across tiers (Pro -> Annual/Business/API/Enterprise)
     // without weakening the frontier-LLM gate for unauthenticated/Free callers.
     // Billing answers start from the caller's own plan, read alongside the context.
-    const productHelpTopic = resolveProductHelpTopic(query, prevUserTurn);
+    const productHelpTopic = resolveProductHelpTopic(query, prevUserTurn, earlierUserTurns);
 
     // Chat turns are the caller's own text: a restricted account streams only
     // from its allowed providers (ai-routing-policy.ts). The routing lookup
@@ -323,7 +328,12 @@ export default async function handler(req: Request): Promise<Response> {
     // adding its round trip before the first streamed token.
     const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
     const [context, routingDecision, entitlements] = await Promise.all([
-      assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, { routingDecisionPromise }),
+      assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, {
+        routingDecisionPromise,
+        priorUserTurns,
+        signal: req.signal,
+        onProviderAccepted: markQuotaAccepted,
+      }),
       routingDecisionPromise,
       productHelpTopic === 'billing' && premiumIdentity.userId
         ? getEntitlements(premiumIdentity.userId).catch(() => null)
@@ -349,7 +359,7 @@ export default async function handler(req: Request): Promise<Response> {
     const llmStream = callLlmReasoningStream({
       messages,
       routingPolicy,
-      maxTokens: 600,
+      maxTokens: analystMaxTokens(query),
       // 600 tokens cannot carry DeepSeek V4 Flash's hidden reasoning: with it
       // on, the model returned empty or cut answers (eval 2026-10-26; #9195
       // measured the same for deduct-situation). Reasoning off answers in ~5s.
@@ -361,7 +371,7 @@ export default async function handler(req: Request): Promise<Response> {
       // A provider that took the request has done billable work, so the
       // reservation stands even if the client cancels before any answer
       // content (GHSA-cgm2-fpj5-427h).
-      onProviderAccepted: () => { rollbackQuota = null; },
+      onProviderAccepted: markQuotaAccepted,
     });
 
     // Always prepend a meta event so the client knows which sources are live
@@ -376,22 +386,58 @@ export default async function handler(req: Request): Promise<Response> {
     // The quota wrapper stays directly on the provider stream: whether answer
     // content was served is judged on the raw bytes, with no stage in between.
     const groundText = buildAnalystPriceGroundText({ context, domainFocus, history, query, productHelp });
+    const meta = buildAnalystMetaEvent(context, domainFocus);
     const stream = withPriceGrounding(
       prependSseEvents(
         [
-          { meta: buildAnalystMetaEvent(context, domainFocus) },
+          { meta },
           ...actions.map((a) => ({ action: a })),
         ],
         llmStream,
         rollbackUnservedQuota,
       ),
       groundText,
-      (prices) => {
-        console.warn(`[chat-analyst] answer stated prices absent from the live context: ${prices.join(', ')}`);
-        void captureSilentError(new Error(`chat-analyst answer stated unsupported price(s): ${prices.join(', ')}`), {
-          tags: { route: 'api/chat-analyst', step: 'price-grounding' },
-          fingerprint: ['api/chat-analyst', 'price-grounding'],
-        });
+      // One Sentry fingerprint per kind, so each miss rate is measured on its
+      // own (#12023): prices, instability scores, forecast probabilities, and
+      // post-close news given as a cause of the closed session (#12035).
+      (figures) => {
+        const kinds = [
+          { step: 'price-grounding', what: 'stated unsupported price(s)', items: figures.prices },
+          { step: 'score-grounding', what: 'stated unsupported instability score(s)', items: figures.scores },
+          { step: 'probability-grounding', what: 'stated unsupported probabilit(ies)', items: figures.probabilities },
+          { step: 'post-close-attribution', what: 'gave news from after the last US close as a cause of that session', items: figures.postCloseCauses },
+        ] as const;
+        for (const { step, what, items } of kinds) {
+          if (items.length === 0) continue;
+          console.warn(`[chat-analyst] answer ${what}: ${items.join(', ')}`);
+          void captureSilentError(new Error(`chat-analyst answer ${what}: ${items.join(', ')}`), {
+            tags: { route: 'api/chat-analyst', step },
+            fingerprint: ['api/chat-analyst', step],
+          });
+        }
+      },
+      // Post-stream answer audits: language drift (#12016) and unlinked
+      // citation markers (#12013). The text is already streamed, so both
+      // misses are reported rather than corrected.
+      (answer) => {
+        const drift = findLanguageDrift(query, answer);
+        if (drift) {
+          console.warn(`[chat-analyst] answer language drift: ${drift}`);
+          void captureSilentError(new Error(`chat-analyst answer language drift: ${drift}`), {
+            tags: { route: 'api/chat-analyst', step: 'language-drift', drift },
+            fingerprint: ['api/chat-analyst', 'language-drift', drift],
+          });
+        }
+        const audit = auditCitationMarkers(answer, meta.citations ?? []);
+        const dropped = audit.unsupported + audit.unlisted;
+        if (dropped > 0) {
+          const summary = `${dropped} of ${audit.markers} citation marker(s) not linked (${audit.unsupported} unsupported, ${audit.unlisted} unlisted)`;
+          console.warn(`[chat-analyst] ${summary}`);
+          void captureSilentError(new Error(`chat-analyst answer: ${summary}`), {
+            tags: { route: 'api/chat-analyst', step: 'citation-grounding' },
+            fingerprint: ['api/chat-analyst', 'citation-grounding'],
+          });
+        }
       },
     );
 

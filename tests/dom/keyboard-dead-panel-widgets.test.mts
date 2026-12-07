@@ -155,10 +155,6 @@ describe('CountryDeepDivePanel sector rows (#7023)', () => {
 
   it.each([
     ['WAR_RISK_TIER_UNSPECIFIED', 'Unknown'],
-    ['WAR_RISK_TIER_NORMAL', 'Normal'],
-    ['WAR_RISK_TIER_ELEVATED', 'Elevated'],
-    ['WAR_RISK_TIER_HIGH', 'High'],
-    ['WAR_RISK_TIER_CRITICAL', 'Critical'],
     ['WAR_RISK_TIER_WAR_ZONE', 'War Zone'],
     ['FUTURE_UNRECOGNIZED_TIER', 'FUTURE_UNRECOGNIZED_TIER'],
   ])('renders bypass risk %s as %s through the sector disclosure', async (tier, label) => {

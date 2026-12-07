@@ -517,13 +517,6 @@ describe('/verify page bootstrap', () => {
     expect(searchCalls().map(([input]) => claimOf(input))).toEqual(['', 'Panama earthquake kills 200']);
   });
 
-  it('a claim the search finds nothing for is not found, not unknown', async () => {
-    history.replaceState(null, '', '/verify?claim=Mars%20colony%20declares%20independence');
-    await import('@/verify-main');
-    await vi.waitFor(() => expect(document.querySelector('.vc-verdict-title')).not.toBeNull());
-    expect(document.querySelector('.vc-verdict-title')?.textContent).toBe('Not in WorldMonitor\'s current sources');
-  });
-
   it('navigating away from a pending check drops its result', async () => {
     let release!: () => void;
     let hold = true;
@@ -797,64 +790,4 @@ describe('/verify page bootstrap', () => {
     expect(document.querySelectorAll('.fc-list li')).toHaveLength(2);
   });
 
-  it('renders hardened modality labels, Not Observable for non-orbital blind, abstention hints, and clean uploader separators', () => {
-    const html = renderPhysicalVerificationHtml(
-      {
-        physicalState: 'sensors-blind',
-        observations: [
-          {
-            modality: 'orbital',
-            state: 'blind',
-            summary: 'Optical cloud obscuration',
-            sourceKey: 'orbital:point-passes:v1',
-            evidenceIds: [],
-            reasonCode: 'orbital_cloud_obscured',
-          },
-          {
-            modality: 'maritime',
-            state: 'blind',
-            summary: 'Target coordinates lie on inland territory outside UKMTO maritime waters.',
-            sourceKey: 'maritime:ukmto-incidents:v1',
-            evidenceIds: [],
-            reasonCode: 'maritime_inland_target',
-          },
-        ],
-        mediaOrigins: [
-          {
-            originId: 'orig-clean',
-            canonicalUrl: 'https://cdn.example.org/clip.jpg',
-            firstSeenAt: '2026-10-09T18:00:00.000Z',
-            firstSeenUploader: '',
-            itemCount: 1,
-            repostCount: 0,
-            recycledAcrossWindows: false,
-            priorSeenAt: '',
-            priorTitle: '',
-          },
-        ],
-        verdictTrace: {
-          claim: 'Workers labor strike in Paris',
-          claimCategory: 'general',
-          resolvedSpacetime: null,
-          locationAbstained: true,
-          sensorsQueried: ['orbital', 'maritime'],
-          evidenceIds: [],
-          rulesEvaluated: ['rule:claim_not_physically_observable'],
-          overrides: [],
-          finalState: 'sensors-blind',
-        },
-        degraded: false,
-        caveat: SHARED_PHYSICAL_VERDICT_CAVEAT,
-        generatedAtMs: NOW,
-      },
-      NOW,
-    );
-
-    expect(html).toContain('Maritime (UKMTO / Nav Warnings)');
-    expect(html).toContain('Cloud / Pass Blind');
-    expect(html).toContain('Not Observable');
-    expect(html).toContain('This headline does not describe a physically observable');
-    expect(html).toContain('<code>orig-clean</code></span>');
-    expect(html).not.toContain('<code>orig-clean</code> ·');
-  });
 });

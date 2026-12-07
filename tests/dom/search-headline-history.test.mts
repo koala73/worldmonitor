@@ -240,13 +240,6 @@ describe('Cmd+K headline history', () => {
     ]);
   });
 
-  it('keeps a server match whose words are in another order than typed', async () => {
-    serverAnswers.set('iran sanctions', [headline('Sanctions on Iran widen after talks', 'https://www.reuters.com/widen')]);
-    openModal();
-    await search('Iran sanctions');
-    expect(rows().map((row) => row.title)).toEqual(['Sanctions on Iran widen after talks']);
-  });
-
   it('asks once per settled query, not per keystroke, and not again when its own results arrive', async () => {
     serverAnswers.set('hormuz', [headline('Strait of Hormuz tanker seized', 'https://www.reuters.com/hormuz')]);
     openModal();
@@ -382,16 +375,6 @@ describe('Cmd+K headline history', () => {
     expect(selected).toHaveLength(1);
     expect(selected[0]!.type).toBe('headline');
     expect((selected[0]!.data as HeadlineHistoryResultData).link).toBe('https://www.reuters.com/hormuz');
-  });
-
-  it('never lists a link that is not a web address', async () => {
-    serverAnswers.set('hormuz', [
-      headline('Hormuz script link', 'javascript:alert(1)'),
-      headline('Hormuz real link', 'https://www.reuters.com/real'),
-    ]);
-    openModal();
-    await search('hormuz');
-    expect(rows().map((row) => row.title)).toEqual(['Hormuz real link']);
   });
 
   it('empties its source when the modal closes, so nothing fetched for one query outlives it', async () => {

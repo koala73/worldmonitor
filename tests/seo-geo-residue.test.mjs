@@ -303,7 +303,13 @@ describe('GEO residue #7463', () => {
     const workflow = read('.github/workflows/crawlable-pulse-refresh.yml');
     assert.match(workflow, /npm run build:llms-full/);
     assert.match(workflow, /git add "\$snapshot_path"\n\s+git add --update\n/);
-    assert.match(workflow, /tests\/seo-geo-residue\.test\.mjs/);
+    const consumers = workflow.match(/PULSE_CONSUMERS:\s*'([^']+)'/)?.[1];
+    assert.ok(consumers, 'crawlable-pulse-refresh.yml must declare PULSE_CONSUMERS');
+    assert.match(
+      read('tests/seo-geo-residue.test.mjs'),
+      new RegExp(consumers),
+      'PULSE_CONSUMERS must select tests/seo-geo-residue.test.mjs',
+    );
   });
 });
 

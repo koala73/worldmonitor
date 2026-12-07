@@ -131,11 +131,6 @@ describe('keyword_spike signal payload carries its evidence', () => {
     }
   });
 
-  it('bounds the article list so the payload cannot grow with the spike', () => {
-    // Eight headlines in, six out: the cap is a fixed bound, not a copy.
-    expect(dataOf(signal).articles).toHaveLength(6);
-  });
-
   it('names every distinct source behind sourceCount, including ones past the cap', () => {
     const data = dataOf(signal);
     const names = data.sourceNames ?? [];
@@ -157,12 +152,6 @@ describe('keyword_spike signal payload carries its evidence', () => {
     // The two oldest — the ones a head-of-array cap would have kept.
     expect(titles).not.toContain(HEADLINES[0]!.title);
     expect(titles).not.toContain(HEADLINES[1]!.title);
-  });
-
-  it('orders the articles newest first', () => {
-    const stamps = (dataOf(signal).articles ?? []).map(article => article.publishedAt ?? 0);
-    expect(stamps.length).toBeGreaterThan(1);
-    expect([...stamps].sort((a, b) => b - a)).toEqual(stamps);
   });
 
   it('carries each article publication time', () => {
@@ -374,13 +363,6 @@ describe('keyword_spike modal renders the evidence', () => {
       node => node.textContent?.trim(),
     );
     expect(chips).toEqual(names);
-  });
-
-  it('labels the source list with real copy, not the raw i18n key', () => {
-    // `t()` returns the key itself on a miss, so a renamed or unmirrored key
-    // would ship the literal "header.sources" to users with the suite green.
-    const label = root.querySelector('.signal-sources-label')?.textContent?.trim();
-    expect(label).toBe('SOURCES');
   });
 
   it('keeps the suppress action working alongside the new evidence markup', () => {

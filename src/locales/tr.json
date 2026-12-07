@@ -3601,7 +3601,12 @@
       "gateDescription": "Ülke kapsamı Pro'nun bir parçasıdır. Her ülkedeki yayın organlarının herhangi bir ülkeyi nasıl işlediğini ve nereden kapsam gelmediğini görün.",
       "noOutletFromRegion": "Bu dönemde {{region}} bölgesinden hiçbir yayın organı {{country}} hakkında haber yapmadı.",
       "intlOrganisations": "Uluslararası kuruluşlar",
-      "checkingPlan": "Planınız kontrol ediliyor…"
+      "checkingPlan": "Planınız kontrol ediliyor…",
+      "storyMethodSharedWording": "\"Aynı ifade\", farklı haber kuruluşlarının başlıklarında arka arkaya beş veya daha fazla kelimeyi paylaştığını gösterir. Reuters, AP veya AFP de bu kelimeleri kullandıysa veya bir başlık bunlardan birini belirtiyorsa, haber ajansı kopyasıdır. Bir eşleşme kelimelerin aynı olduğunu gösterir, fakat nedenini değil.",
+      "sameWording": "Aynı ifade",
+      "sameWordingWire": "Haber ajansı kopyası, kuruluş: {{count}}",
+      "sameWordingUnrelated": "İlgisiz kuruluş: {{count}}",
+      "audienceDiaspora": "Diaspora kitlesi"
     },
     "widgetBuilder": {
       "loadFailed": "Widget Oluşturucu açılamadı. Sayfayı yenileyip tekrar deneyin."
@@ -6170,7 +6175,9 @@
         "failedBody": "Geçişi onaylayamadık. Tekrar denemeden önce planınızı faturalama portalında kontrol edin veya support@worldmonitor.app adresine e-posta gönderin.",
         "accountChangedTitle": "Hesap Değişti",
         "accountChangedBody": "Bu fiyat teklifinden sonra hesap değiştirdiniz. Geçişi, Pro Yıllık'a geçirmek istediğiniz hesaptan yeniden başlatın.",
-        "unavailable": "Geçişin fiyatını şu anda hesaplayamadık. Birkaç dakika sonra tekrar deneyin veya support@worldmonitor.app adresine e-posta gönderin."
+        "unavailable": "Geçişin fiyatını şu anda hesaplayamadık. Birkaç dakika sonra tekrar deneyin veya support@worldmonitor.app adresine e-posta gönderin.",
+        "declinedTitle": "Ödeme reddedildi",
+        "declinedBody": "Ödemeniz reddedildi ve planınız değişmedi. Faturalama portalında ödeme yönteminizi güncelleyin ve yeniden deneyin."
       },
       "dataExport": {
         "heading": "Verileriniz",

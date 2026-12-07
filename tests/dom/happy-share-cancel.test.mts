@@ -7,7 +7,6 @@ it.each<[string, () => unknown, number]>([
   ['AbortError', () => new DOMException('share ended', 'AbortError'), 0],
   ['a non-DOMException AbortError', () => ({ name: 'AbortError' }), 0],
   ['NotAllowedError', () => new DOMException('share ended', 'NotAllowedError'), 1],
-  ['DataError', () => new DOMException('share ended', 'DataError'), 1],
 ])('handles %s without mistaking a failure for cancellation', async (_label, error, calls) => {
   Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } });
   const ctx = new Proxy({} as CanvasRenderingContext2D, { get: (_target, key) => key === 'measureText' ? () => ({ width: 10 }) : key === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => {} });

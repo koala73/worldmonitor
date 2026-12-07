@@ -33,7 +33,7 @@ const strikeStory = cluster('strike', [
 ]);
 
 const tradeStory = cluster('trade', [
-  item('Al Jazeera', 'Qatar hosts Gulf trade talks on shipping tariffs'),
+  item('Kuwait News Agency', 'Kuwait joins Gulf trade talks on shipping tariffs'),
   item('Reuters', 'Gulf states open trade talks on shipping tariffs in Doha'),
   item('White House', 'Statement on Gulf shipping tariff talks'),
 ], '2026-11-29T11:00:00Z');
@@ -54,13 +54,19 @@ describe('media perspective story view', () => {
 
   it('groups outlets by state affiliation first, then by outlet type', () => {
     assert.equal(outletGroupFor('TASS'), 'state');
-    assert.equal(outletGroupFor('Al Jazeera'), 'state');
+    assert.equal(outletGroupFor('Bernama'), 'state', 'a state-owned newsroom with no independence charter stays state-affiliated');
     assert.equal(outletGroupFor('Reuters'), 'wire');
     assert.equal(outletGroupFor('State Dept'), 'official', 'a government source is the state itself, not a state-affiliated outlet');
     assert.deepEqual(
       strike.covered.map((coverage) => [coverage.group.id, coverage.outlets]),
       [['state', ['TASS']], ['wire', ['Reuters', 'AP News']], ['mainstream', ['BBC World']]],
     );
+  });
+
+  it('groups state-funded broadcasters with an independence charter with other public broadcasters, not with state media', () => {
+    for (const outlet of ['CBC News', 'Radio-Canada', 'DW News', 'France 24', 'RFI', 'Al Jazeera', 'BBC World', 'NPR News']) {
+      assert.equal(outletGroupFor(outlet), 'mainstream', outlet);
+    }
   });
 
   it('lists groups that covered other current stories but not this one', () => {
@@ -161,5 +167,178 @@ describe('media perspective story view', () => {
     ]);
     const [perspective] = buildStoryPerspectives([story]);
     assert.deepEqual(perspective!.covered.find((coverage) => coverage.group.id === 'mainstream')?.outlets, ['BBC World']);
+  });
+
+  describe('shared wording', () => {
+    const wordingOf = (items: NewsItem[]) => buildStoryPerspectives([cluster('wording', items)])[0]!.sharedWording;
+
+    it('counts a run a wire also used as wire copy, with the outlets that used it', () => {
+      const wording = wordingOf([
+        item('Reuters', 'Flooding closes ports along the Bangladesh coast as cyclone nears'),
+        item('BBC World', 'Flooding closes ports along the Bangladesh coast, officials say'),
+        item('Al Jazeera', 'Bangladesh braces as storm nears'),
+      ]);
+      assert.deepEqual(wording, [
+        { kind: 'wire', phrase: 'Flooding closes ports along the Bangladesh coast', outlets: ['Reuters', 'BBC World'] },
+      ]);
+    });
+
+    it('counts a run whose headlines credit a wire as wire copy when the wire item is absent', () => {
+      const wording = wordingOf([
+        item('The Hindu', 'Flooding closes ports along the Bangladesh coast - Reuters'),
+        item('Dawn', 'Flooding closes ports along the Bangladesh coast'),
+        item('Al Jazeera', 'Bangladesh braces as storm nears'),
+      ]);
+      assert.deepEqual(wording.map((entry) => [entry.kind, entry.outlets]), [['wire', ['The Hindu', 'Dawn']]]);
+    });
+
+    it('lists a run shared by unrelated newsrooms, none of them a wire, separately', () => {
+      const wording = wordingOf([
+        item('BBC World', 'Opposition leader detained after rally in the capital overnight'),
+        item('CNN World', 'Opposition leader detained after rally in the capital, police say'),
+        item('Reuters', 'Police hold opposition figure following protest'),
+      ]);
+      assert.deepEqual(wording, [
+        { kind: 'unrelated', phrase: 'Opposition leader detained after rally in the capital', outlets: ['BBC World', 'CNN World'] },
+      ]);
+    });
+
+    it('ignores runs shorter than five words or made of filler words', () => {
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Ceasefire talks resume in Cairo today'),
+        item('CNN World', 'Ceasefire talks resume in Cairo with hostages on agenda'),
+        item('Reuters', 'Mediators meet again over Gaza truce'),
+      ]).length, 1, 'six shared words count');
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Ceasefire talks resume as mediators gather'),
+        item('CNN World', 'Ceasefire talks resume after a pause'),
+        item('Reuters', 'Mediators meet again over Gaza truce'),
+      ]), [], 'three shared words do not');
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'What we know so far about it and the blast'),
+        item('CNN World', 'Port blast: what we know so far about it'),
+        item('Reuters', 'Explosion rocks port district'),
+      ]), [], 'a run of filler words does not');
+    });
+
+    it('does not match a newsroom with its own editions', () => {
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Flooding closes ports along the Bangladesh coast'),
+        item('BBC Asia', 'Flooding closes ports along the Bangladesh coast'),
+        item('CNN World', 'Bangladesh storm shuts harbours'),
+        item('Al Jazeera', 'Cyclone approaches Bangladesh'),
+      ]), []);
+    });
+
+    it('does not compare headlines across languages', () => {
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Earthquake shakes central Japan, no tsunami warning issued'),
+        item('CNN World', 'Strong earthquake jolts Japan'),
+        item('Reuters', 'Japan quake: officials assess damage'),
+        item('Le Monde', 'Earthquake shakes central Japan, no tsunami warning issued', { lang: 'fr' }),
+      ]), []);
+    });
+
+    it('finds a valid run when a filler run of the same length comes first', () => {
+      const wording = wordingOf([
+        item('BBC World', 'What we know so far: rescue crews search damaged buildings'),
+        item('CNN World', 'Rescue crews search damaged buildings: what we know so far'),
+        item('Al Jazeera', 'Quake toll rises overnight'),
+      ]);
+      assert.deepEqual(wording.map((entry) => [entry.kind, entry.phrase.toLowerCase(), entry.outlets]), [
+        ['unrelated', 'rescue crews search damaged buildings', ['BBC World', 'CNN World']],
+      ]);
+    });
+
+    it('does not count a wire credit as a shared word', () => {
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Flooding closes Bangladesh ports - Reuters'),
+        item('CNN World', 'Flooding closes Bangladesh ports - Reuters'),
+        item('Al Jazeera', 'Cyclone nears Bangladesh'),
+      ]), [], 'four headline words plus a credit');
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Flooding closes ports along the Bangladesh coast - Reuters'),
+        item('CNN World', 'Flooding closes ports along the Bangladesh coast - Reuters'),
+        item('Al Jazeera', 'Cyclone nears Bangladesh'),
+      ]).map((entry) => [entry.kind, entry.phrase]), [['wire', 'Flooding closes ports along the Bangladesh coast']]);
+    });
+
+    it('treats an "AP" credit as a wire credit', () => {
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Flooding closes Bangladesh ports - AP'),
+        item('CNN World', 'Flooding closes Bangladesh ports - AP'),
+        item('Al Jazeera', 'Cyclone nears Bangladesh'),
+      ]), [], 'four headline words plus an AP credit');
+      assert.deepEqual(wordingOf([
+        item('BBC World', 'Flooding closes ports along the Bangladesh coast - AP'),
+        item('CNN World', 'Flooding closes ports along the Bangladesh coast'),
+        item('Al Jazeera', 'Cyclone nears Bangladesh'),
+      ]).map((entry) => [entry.kind, entry.phrase]), [['wire', 'Flooding closes ports along the Bangladesh coast']]);
+    });
+
+    it('keeps the wire credit of a repeated headline whichever copy comes first', () => {
+      const phrase = 'Flooding closes ports along the Bangladesh coast';
+      for (const [first, second] of [[phrase, `${phrase} - Reuters`], [`${phrase} - Reuters`, phrase]]) {
+        const wording = wordingOf([
+          item('BBC World', first!),
+          item('BBC World', second!),
+          item('CNN World', phrase),
+          item('Al Jazeera', 'Cyclone nears Bangladesh'),
+        ]);
+        assert.deepEqual(wording.map((entry) => [entry.kind, entry.outlets]), [['wire', ['BBC World', 'CNN World']]], first);
+      }
+    });
+
+    it('keeps a wire credit that sits before the outlet suffix', () => {
+      const wording = wordingOf([
+        item('The Hindu', 'Flooding closes ports along the Bangladesh coast - Reuters - The Hindu'),
+        item('Dawn', 'Flooding closes ports along the Bangladesh coast'),
+        item('Al Jazeera', 'Cyclone nears Bangladesh'),
+      ]);
+      assert.deepEqual(wording.map((entry) => [entry.kind, entry.phrase]), [['wire', 'Flooding closes ports along the Bangladesh coast']]);
+    });
+
+    it('shows the phrase the most newsrooms share even when no pair has it as their longest run', () => {
+      const p = 'Rescue crews search damaged buildings';
+      const x = 'officials order evacuation of all coastal towns';
+      const y = 'emergency shelters open across severely flooded districts';
+      const z = 'hospitals prepare extra beds for injured residents';
+      const wording = wordingOf([
+        item('BBC World', `${p}: ${x}; ${y}`),
+        item('CNN World', `${p}: ${x}; ${z}`),
+        item('Al Jazeera', `${p}: ${y}; ${z}`),
+      ]);
+      assert.deepEqual(wording.map((entry) => [entry.phrase, entry.outlets.length]), [[p, 3]]);
+    });
+
+    it('keeps vowel signs inside words, so the phrase matches the headline', () => {
+      const first = 'बाढ़ के कारण बांग्लादेश के तट पर बंदरगाह बंद';
+      const wording = wordingOf([
+        item('BBC World', first, { lang: 'hi' }),
+        item('CNN World', `${first}, अधिकारियों ने कहा`, { lang: 'hi' }),
+        item('Al Jazeera', 'चक्रवात से पहले तैयारी तेज', { lang: 'hi' }),
+      ]);
+      assert.equal(wording.length, 1);
+      assert.ok(first.includes(wording[0]!.phrase), wording[0]!.phrase);
+    });
+
+    it('compares a main-language pair even when the third outlet writes in another language', () => {
+      const wording = wordingOf([
+        item('Reuters', 'Flooding closes ports along the Bangladesh coast'),
+        item('BBC World', 'Flooding closes ports along the Bangladesh coast'),
+        item('Le Monde', 'Les inondations ferment les ports du Bangladesh', { lang: 'fr' }),
+      ]);
+      assert.deepEqual(wording.map((entry) => [entry.kind, entry.outlets]), [['wire', ['Reuters', 'BBC World']]]);
+    });
+
+    it('compares only the first 40 headlines of a story, so a large story stays cheap', () => {
+      const filler = Array.from({ length: 40 }, (_, i) => item(`Desk ${i}`, `Local report ${i} on regional ${i} events`));
+      const shared = [
+        item('BBC World', 'Flooding closes ports along the Bangladesh coast'),
+        item('CNN World', 'Flooding closes ports along the Bangladesh coast'),
+      ];
+      assert.equal(wordingOf([...shared, ...filler]).length, 1, 'within the first 40');
+      assert.deepEqual(wordingOf([...filler, ...shared]), [], 'after the first 40');
+    });
   });
 });

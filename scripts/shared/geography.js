@@ -79,7 +79,7 @@ export const REGIONS = [
     // 'europe' is long enough to avoid substring false-positives; bare 'eu' was
     // removed because it would match 'fuel', 'neutral zone', etc. under the
     // substring-includes matching in isSignalInRegion.
-    signalAliases: ['europe', 'european union'],
+    signalAliases: ['europe', 'european union', 'central asia'],
     feedRegion: 'europe',
     mapView: 'eu',
     keyCountries: ['DE', 'FR', 'GB', 'UA', 'RU', 'PL', 'IT'],

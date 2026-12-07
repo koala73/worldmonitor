@@ -3572,7 +3572,12 @@
       "gateDescription": "按國家檢視報道是 Pro 功能。檢視各國媒體如何報道任意國家，以及哪些地方沒有報道。",
       "noOutletFromRegion": "此期間沒有來自{{region}}的媒體報道{{country}}。",
       "intlOrganisations": "國際組織",
-      "checkingPlan": "正在檢查你的套餐…"
+      "checkingPlan": "正在檢查你的套餐…",
+      "storyMethodSharedWording": "\"相同措辭\"顯示不同新聞機構的標題中連續相同的五個或更多詞語。如果路透社、美聯社或法新社也使用了這些詞語，或標題註明來源為其中之一，則視為通訊社稿件。匹配只說明詞語相同，不說明原因。",
+      "sameWording": "相同措辭",
+      "sameWordingWire": "通訊社稿件，媒體：{{count}}",
+      "sameWordingUnrelated": "無關媒體：{{count}}",
+      "audienceDiaspora": "海外受眾"
     },
     "widgetBuilder": {
       "loadFailed": "無法開啟小工具生成器。請重新整理頁面後重試。"
@@ -6126,7 +6131,9 @@
         "failedBody": "我們無法確認此次切換。重試前請先在計費門戶中檢視您的套餐，或傳送郵件至 support@worldmonitor.app。",
         "accountChangedTitle": "帳戶已更改",
         "accountChangedBody": "您在獲取此報價後切換了帳戶。請在要切換到 Pro 年度版的帳戶中重新開始切換。",
-        "unavailable": "我們目前無法計算此次切換的價格。請幾分鐘後重試，或傳送郵件至 support@worldmonitor.app。"
+        "unavailable": "我們目前無法計算此次切換的價格。請幾分鐘後重試，或傳送郵件至 support@worldmonitor.app。",
+        "declinedTitle": "支付被拒絕",
+        "declinedBody": "您的支付被拒絕，套餐未發生變更。請在計費門戶中更新您的支付方式，然後重試。"
       },
       "dataExport": {
         "heading": "您的資料",

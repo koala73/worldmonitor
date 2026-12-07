@@ -3572,7 +3572,12 @@
       "gateDescription": "国別の報道はProの機能です。各国のメディアがあらゆる国をどう報じたか、どこから報道がなかったかを確認できます。",
       "noOutletFromRegion": "この期間に{{region}}のメディアで{{country}}を報じたものはありません。",
       "intlOrganisations": "国際機関",
-      "checkingPlan": "プランを確認中…"
+      "checkingPlan": "プランを確認中…",
+      "storyMethodSharedWording": "「同じ文言」は、異なる報道機関の見出しに共通する、連続した5語以上の語句を示します。ロイター、AP、AFPのいずれかも同じ語句を使った場合、または見出しがそのいずれかを出典としている場合は、通信社配信記事とします。一致は語句が同じであることを示すだけで、その理由は示しません。",
+      "sameWording": "同じ文言",
+      "sameWordingWire": "通信社配信記事、媒体: {{count}}",
+      "sameWordingUnrelated": "関連のない媒体: {{count}}",
+      "audienceDiaspora": "ディアスポラ向け"
     },
     "widgetBuilder": {
       "loadFailed": "ウィジェットビルダーを開けませんでした。ページを再読み込みしてもう一度お試しください。"
@@ -6126,7 +6131,9 @@
         "failedBody": "切り替えを確認できませんでした。もう一度お試しになる前に課金ポータルでプランをご確認いただくか、support@worldmonitor.app までメールでお問い合わせください。",
         "accountChangedTitle": "アカウントが変更されました",
         "accountChangedBody": "お見積もりの取得後にアカウントが切り替えられました。Pro 年間プランに移行したいアカウントで、もう一度切り替えを開始してください。",
-        "unavailable": "現在、切り替え価格を算出できません。数分後にもう一度お試しいただくか、support@worldmonitor.app までメールでお問い合わせください。"
+        "unavailable": "現在、切り替え価格を算出できません。数分後にもう一度お試しいただくか、support@worldmonitor.app までメールでお問い合わせください。",
+        "declinedTitle": "お支払いが承認されませんでした",
+        "declinedBody": "お支払いが承認されず、プランは変更されていません。課金ポータルでお支払い方法を更新してからもう一度お試しください。"
       },
       "dataExport": {
         "heading": "あなたのデータ",

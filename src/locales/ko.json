@@ -3572,7 +3572,12 @@
       "gateDescription": "국가별 보도는 Pro 기능입니다. 각 나라의 매체가 어떤 나라를 어떻게 보도했는지, 어디에서 보도가 없었는지 확인하세요.",
       "noOutletFromRegion": "이 기간에 {{region}} 매체 중 {{country}}을(를) 보도한 곳이 없습니다.",
       "intlOrganisations": "국제기구",
-      "checkingPlan": "요금제를 확인하는 중…"
+      "checkingPlan": "요금제를 확인하는 중…",
+      "storyMethodSharedWording": "\"동일 표현\"은 여러 뉴스룸의 헤드라인에서 연속된 5개 이상의 단어가 일치하는 경우를 보여줍니다. Reuters, AP, AFP가 같은 단어를 사용했거나 헤드라인이 이들 중 하나를 출처로 명시한 경우 통신사 배포 기사입니다. 일치 항목은 단어가 같다는 것을 나타낼 뿐, 그 이유를 설명하지는 않습니다.",
+      "sameWording": "동일 표현",
+      "sameWordingWire": "통신사 배포 기사, 매체: {{count}}",
+      "sameWordingUnrelated": "무관 매체: {{count}}",
+      "audienceDiaspora": "디아스포라 청중"
     },
     "widgetBuilder": {
       "loadFailed": "위젯 빌더를 열지 못했습니다. 페이지를 새로고침한 후 다시 시도해 주세요."
@@ -6126,7 +6131,9 @@
         "failedBody": "전환을 확인할 수 없습니다. 다시 시도하기 전에 결제 포털에서 요금제를 확인하거나 support@worldmonitor.app으로 이메일을 보내세요.",
         "accountChangedTitle": "계정 변경됨",
         "accountChangedBody": "견적을 받은 후 계정이 전환되었습니다. Pro 연간 요금제로 전환할 계정에서 다시 시작하세요.",
-        "unavailable": "지금은 전환 가격을 계산할 수 없습니다. 몇 분 후 다시 시도하거나 support@worldmonitor.app으로 이메일을 보내세요."
+        "unavailable": "지금은 전환 가격을 계산할 수 없습니다. 몇 분 후 다시 시도하거나 support@worldmonitor.app으로 이메일을 보내세요.",
+        "declinedTitle": "결제 거절됨",
+        "declinedBody": "결제가 거절되어 요금제가 변경되지 않았습니다. 결제 포털에서 결제 수단을 업데이트한 후 다시 시도하세요."
       },
       "dataExport": {
         "heading": "내 데이터",

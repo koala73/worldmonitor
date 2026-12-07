@@ -71,6 +71,10 @@ export const API_SWITCH_FAILED_TITLE = 'Switch not confirmed';
 // A lost response can follow an accepted change, so this never promises "no charge".
 export const API_SWITCH_FAILED_BODY =
   'We could not confirm the switch. Check your plan in the billing portal before you try again, or email support@worldmonitor.app.';
+// PLAN_CHANGE_PAYMENT_FAILED: Dodo declined the charge and the server kept the old plan.
+export const API_SWITCH_DECLINED_TITLE = 'Payment declined';
+export const API_SWITCH_DECLINED_BODY =
+  'Your payment was declined and your plan has not changed. Update your payment method in the billing portal, then try again.';
 // Shown above the fresh quote after a typed CHARGE_CHANGED: the server refused before any change.
 export const API_SWITCH_CHARGE_CHANGED_NOTICE =
   'The price changed since your quote and your plan has not changed. Here is the new price.';

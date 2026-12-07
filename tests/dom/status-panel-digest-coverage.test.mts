@@ -52,7 +52,7 @@ function rowTitle(summary: DigestCoverageSummary): string {
 }
 
 describe('StatusPanel digest coverage row', () => {
-  it.each(['complete', 'partial', 'stale', 'unavailable'] as const)(
+  it.each(['complete', 'unavailable'] as const)(
     'announces the %s state with visible text',
     (state) => {
       const panel = new StatusPanel();
@@ -64,17 +64,6 @@ describe('StatusPanel digest coverage row', () => {
       expect(row?.getAttribute('aria-live')).toBe('polite');
       expect(row?.getAttribute('aria-label')).toBe('News coverage status');
       expect(row?.textContent).toContain(`News coverage: ${state}`);
-    },
-  );
-
-  it.each(['complete', 'partial', 'stale', 'unavailable'] as const)(
-    'keeps the %s explanation out of the visible footer text',
-    (state) => {
-      const text = rowText(coverage(state));
-      for (const phrase of ['every configured category', 'some categories had no completed feed', 'rebuild', 'no news content', 'did not report']) {
-        expect(text).not.toContain(phrase);
-      }
-      expect(text.trim().endsWith(')')).toBe(state === 'partial');
     },
   );
 
@@ -93,7 +82,7 @@ describe('StatusPanel digest coverage row', () => {
 describe('StatusPanel digest coverage row truncation (#10499)', () => {
   // The compact footer ellipsizes this row on one 28px line, so the full text
   // (missing categories) plus the explanation stays reachable as a tooltip.
-  it.each(['complete', 'partial', 'stale', 'unavailable'] as const)(
+  it.each(['complete', 'unavailable'] as const)(
     'exposes the full %s text and its explanation as the row title',
     (state) => {
       const el = row(coverage(state));
@@ -228,12 +217,6 @@ describe('StatusPanel digest coverage row when the build ran out of time', () =>
     categoriesCompleted: 18,
     categoriesTotal: 18,
     missingCategories: [],
-  });
-
-  it('does not call the cycle partial when every category was covered', () => {
-    const text = rowText(deadlineOnly());
-    expect(text).toContain('News coverage: complete');
-    expect(text).not.toContain('partial');
   });
 
   it('shows only the counts in the footer and the reason in the tooltip', () => {

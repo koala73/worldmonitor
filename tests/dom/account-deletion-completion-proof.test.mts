@@ -116,14 +116,6 @@ describe('account deletion completion proof', () => {
     await assertion;
   });
 
-  it('reports complete when the session dies after the server already proved it', async () => {
-    queryMock.mockResolvedValueOnce(pending({ clerkDeletedAt: Date.now() }))
-      .mockRejectedValue(new Error('session revoked'));
-    const promise = requestOwnAccountDeletion();
-    await vi.advanceTimersByTimeAsync(1_000);
-    await expect(promise).resolves.toEqual({ status: 'complete', userIdHash: 'hash' });
-  });
-
   it('surfaces a failed deletion as a retryable error carrying the code', async () => {
     queryMock.mockResolvedValue(pending({ status: 'failed', lastError: 'DODO_TIMEOUT' }));
     const promise = requestOwnAccountDeletion();

@@ -18,6 +18,11 @@ import {
   assertAccountStillCurrent,
   settleAccountOperation,
 } from './account-operation';
+import { isDesktopRuntime } from './desktop-runtime';
+import {
+  isRetryableProFailoverStatus,
+  resolveDashboardApiFallbackUrl,
+} from '../../shared/checkout-api-origin';
 
 export interface ApiKeyInfo {
   id: string;
@@ -58,12 +63,128 @@ async function sha256Hex(input: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Exceeds the full edge route budget (5s rate-limit + 3s Clerk liveness +
+// 15s Convex relay = 23s) plus cold-start JWKS headroom, so the browser does
+// not abort a valid in-flight key creation and lose the plaintext key.
+export const API_KEY_CREATE_ATTEMPT_TIMEOUT_MS = 30_000;
+export const API_KEY_CREATE_RETRY_DELAY_MS = 1_500;
+export const API_KEY_CREATE_MAX_RETRY_DELAY_MS = 5_000;
+
+export interface ApiKeyCreateTransportDeps {
+  fetch: (url: string, init: RequestInit) => Promise<Response>;
+  delay: (ms: number) => Promise<void>;
+  createTimeoutSignal: (ms: number) => AbortSignal;
+  beforeRetry?: () => void;
+}
+
+export interface PostCreateApiKeyArgs {
+  url: string;
+  fallbackUrl?: string;
+  token: string;
+  payload: Record<string, unknown>;
+}
+
+function isTimeoutOrAbort(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name;
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+function isHostSpecificBlock403(result: unknown): boolean {
+  if (!result || typeof result !== 'object') return true;
+  const body = result as { error?: unknown; code?: unknown };
+  // Real application 403s from convex/http.ts carry an error code string (e.g.
+  // API_ACCESS_REQUIRED, ACCOUNT_DELETION_IN_PROGRESS) and no Cloudflare
+  // `agent_request_blocked` marker. Non-JSON HTML pages parse as null above.
+  return typeof body.error !== 'string' || body.code === 'agent_request_blocked';
+}
+
+function parseRetryDelayMs(retryAfterHeader: string | null): number {
+  const seconds = Number(retryAfterHeader);
+  if (!Number.isFinite(seconds) || seconds <= 0) return API_KEY_CREATE_RETRY_DELAY_MS;
+  return Math.min(Math.max(Math.ceil(seconds * 1_000), API_KEY_CREATE_RETRY_DELAY_MS), API_KEY_CREATE_MAX_RETRY_DELAY_MS);
+}
+
+/**
+ * POST /api/user-api-keys with at most one failover/retry.
+ *
+ * The client generates `keyHash` once and sends the same payload on any retry,
+ * so Convex's `assertUniqueKeyHash` guarantees a retry can never mint a second
+ * key. Timeouts/aborts stay single-shot, and application 4xx refusals (400,
+ * 401, application JSON 403, 409, 429) return immediately without retrying.
+ */
+export async function postCreateApiKey(
+  deps: ApiKeyCreateTransportDeps,
+  args: PostCreateApiKeyArgs,
+): Promise<{ response: Response; result: Record<string, unknown> | null }> {
+  const fallbackUrl =
+    typeof args.fallbackUrl === 'string' && args.fallbackUrl.length > 0 && args.fallbackUrl !== args.url
+      ? args.fallbackUrl
+      : undefined;
+  const serializedBody = JSON.stringify(args.payload);
+
+  const attempt = async (targetUrl: string): Promise<{ response: Response; result: Record<string, unknown> | null }> => {
+    const response = await deps.fetch(targetUrl, {
+      signal: deps.createTimeoutSignal(API_KEY_CREATE_ATTEMPT_TIMEOUT_MS),
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${args.token}` },
+      body: serializedBody,
+    });
+    const raw = await response.json().catch((err: unknown) => {
+      if (isTimeoutOrAbort(err)) throw err;
+      return null;
+    });
+    const result = raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? raw as Record<string, unknown>
+      : null;
+    return { response, result };
+  };
+
+  let immediateFailover = false;
+  let retryDelayMs = API_KEY_CREATE_RETRY_DELAY_MS;
+
+  try {
+    const first = await attempt(args.url);
+    if (first.response.ok) return first;
+
+    const status = first.response.status;
+    // Billing-verification 503s were already retried once by withBillingVerificationRetry.
+    if (status === 503 && first.response.headers.get('X-Billing-Verification')) {
+      return first;
+    }
+
+    if (status === 403) {
+      if (!fallbackUrl || !isHostSpecificBlock403(first.result)) return first;
+      immediateFailover = true;
+    } else if (isRetryableProFailoverStatus(status)) {
+      if (fallbackUrl && typeof first.result?.error !== 'string') {
+        // Non-JSON 5xx (Cloudflare/proxy error page) on primary host: fail over immediately.
+        immediateFailover = true;
+      } else {
+        retryDelayMs = parseRetryDelayMs(first.response.headers.get('Retry-After'));
+      }
+    } else {
+      return first;
+    }
+  } catch (err) {
+    if (isTimeoutOrAbort(err)) throw err;
+    if (fallbackUrl) immediateFailover = true;
+  }
+
+  deps.beforeRetry?.();
+  if (!immediateFailover) {
+    await deps.delay(retryDelayMs);
+    deps.beforeRetry?.();
+  }
+  return attempt(fallbackUrl ?? args.url);
+}
+
 /**
  * Create a new API key (or, with `keyKind: 'desktop'`, a desktop key) for the
  * current user. Returns the full plaintext key (shown once) and metadata.
  */
 export async function createApiKey(name: string, keyKind: ApiKeyKind = 'api'): Promise<CreateApiKeyResult> {
   const noun = keyKind === 'desktop' ? 'desktop key' : 'API key';
+  const action = `creating the ${noun}`;
   const userId = getCurrentClerkUser()?.id;
   if (!userId) throw new Error(`Sign in to create ${keyKind === 'desktop' ? 'a' : 'an'} ${noun}.`);
 
@@ -71,21 +192,37 @@ export async function createApiKey(name: string, keyKind: ApiKeyKind = 'api'): P
   const keyPrefix = plaintext.slice(0, 8);
   const keyHash = await sha256Hex(plaintext);
 
-  const token = await settleAccountOperation(userId, `creating the ${noun}`, getClerkSessionToken);
-  if (!token) throw new Error(`Account changed while creating the ${noun}. Try again.`);
-  assertAccountStillCurrent(userId, `creating the ${noun}`);
-  const response = await settleAccountOperation(userId, `creating the ${noun}`, () => fetch('/api/user-api-keys', {
-    signal: createTimeoutSignal(60_000),
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(keyKind === 'desktop'
-      ? { name: name.trim(), keyPrefix, keyHash, keyKind }
-      : { name: name.trim(), keyPrefix, keyHash }),
-  }));
-  assertAccountStillCurrent(userId, `creating the ${noun}`);
-  const result = await settleAccountOperation(userId, `creating the ${noun}`, () => response.json().catch(() => null));
-  assertAccountStillCurrent(userId, `creating the ${noun}`);
+  const token = await settleAccountOperation(userId, action, getClerkSessionToken);
+  if (!token) throw new Error(`Account changed while ${action}. Try again.`);
+  assertAccountStillCurrent(userId, action);
+
+  const payload = keyKind === 'desktop'
+    ? { name: name.trim(), keyPrefix, keyHash, keyKind }
+    : { name: name.trim(), keyPrefix, keyHash };
+
+  const { response, result } = await settleAccountOperation(
+    userId,
+    action,
+    () => postCreateApiKey(
+      {
+        fetch: (url, init) => fetch(url, init),
+        delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        createTimeoutSignal,
+        beforeRetry: () => assertAccountStillCurrent(userId, action),
+      },
+      {
+        url: '/api/user-api-keys',
+        fallbackUrl: resolveDashboardApiFallbackUrl('/user-api-keys', isDesktopRuntime()),
+        token,
+        payload,
+      },
+    ),
+  );
+  assertAccountStillCurrent(userId, action);
   if (!response.ok) throw new Error(typeof result?.error === 'string' ? result.error : 'service_unavailable');
+  if (!result || typeof result.id !== 'string' || typeof result.name !== 'string' || typeof result.keyPrefix !== 'string') {
+    throw new Error('service_unavailable');
+  }
 
   return { id: result.id, name: result.name, keyPrefix: result.keyPrefix, key: plaintext };
 }

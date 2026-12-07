@@ -154,6 +154,13 @@ describe('summary never contradicts a curated fact (#6419)', () => {
     assert.deepEqual(offenders, []);
   });
 
+  it('editoriallyIndependent marks only a state-affiliated, non-high-risk outlet', () => {
+    const offenders = Object.entries(SOURCE_PROPAGANDA_RISK)
+      .filter(([, profile]) => profile.editoriallyIndependent && (!profile.stateAffiliated || profile.risk === 'high'))
+      .map(([name]) => name);
+    assert.deepEqual(offenders, []);
+  });
+
   it('official government sources are never called state-affiliated', () => {
     const offenders = registryNames().filter((name) => {
       const state = getSourceProvenanceState(name);

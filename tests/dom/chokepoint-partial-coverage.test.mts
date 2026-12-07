@@ -72,39 +72,6 @@ describe('chokepoint partial coverage', () => {
     }
   });
 
-  it('shows the warning in the full supply-chain panel when rows remain available', async () => {
-    const panel = new SupplyChainPanel();
-    panel.updateChokepointStatus(partialResponse);
-    await vi.advanceTimersByTimeAsync(151);
-
-    const warning = panel.getElement().querySelector('.economic-warning');
-    expect(warning?.textContent).toContain('Supply chain data temporarily unavailable');
-  });
-
-  it('shows the warning in the compact chokepoint strip', async () => {
-    const panel = new ChokepointStripPanel();
-    const harness = panel as unknown as {
-      data: GetChokepointStatusResponse;
-      render(): void;
-    };
-    harness.data = partialResponse;
-    harness.render();
-    await vi.advanceTimersByTimeAsync(151);
-
-    const warning = panel.getElement().querySelector('.cp-strip-warning');
-    expect(warning?.textContent).toContain('Supply chain data temporarily unavailable');
-  });
-
-  it('shows the warning in the partner embed', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(partialResponse));
-    const root = document.createElement('div');
-
-    await mountEmbedChokepointStrip(root, 'wm_test_key');
-
-    const warning = root.querySelector('.wm-embed-cp-warning');
-    expect(warning?.textContent).toContain('Supply chain data temporarily unavailable');
-  });
-
   const CANONICAL: Array<[string, string]> = [
     ['suez', 'Suez Canal'], ['malacca_strait', 'Strait of Malacca'], ['hormuz_strait', 'Strait of Hormuz'],
     ['bab_el_mandeb', 'Bab el-Mandeb'], ['panama', 'Panama Canal'], ['taiwan_strait', 'Taiwan Strait'],

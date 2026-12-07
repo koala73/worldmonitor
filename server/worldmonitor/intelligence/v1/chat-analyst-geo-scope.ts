@@ -8,6 +8,12 @@
  * A region phrase now selects its digest category plus headlines that mention
  * a member country; a country name matches through `shared/country-mention.js`
  * (names, aliases, demonyms, exclusions).
+ *
+ * #12012 added two more ways to name a place. A headline covers a country
+ * when it names one of its cities or regions ("Beirut clashes" is Lebanon),
+ * through the gazetteer `geo-extract.mjs` already uses for headlines. And a
+ * question may name its country in any of the dashboard's languages
+ * (`chat-analyst-localized-places.ts`).
  */
 import {
   CODE_TOKEN_ALLOWLIST,
@@ -18,6 +24,8 @@ import {
   type CountryMentionTerms,
 } from '../../../../shared/country-mention.js';
 import { resolveCountryCode } from '../../../../shared/country-code-resolve';
+import NEWS_PLACES from '../../../../scripts/shared/news-places.json';
+import { extractLocalizedCountries } from './chat-analyst-localized-places';
 import {
   getCountryForecastMacroRegion,
   getForecastMacroRegionMembers,
@@ -203,7 +211,10 @@ function resolveCountryPhrase(raw: string[], lower: string): string | null {
 }
 
 export function resolveGeoScope(query: string): GeoScope {
-  const tokens = query.normalize('NFKD').replace(/\p{Diacritic}/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  // Names in another language come out first; what is left is read as English.
+  const localized = extractLocalizedCountries(query);
+  const wordsOf = (text: string) => text.normalize('NFKD').replace(/\p{Diacritic}/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const tokens = wordsOf(localized.text);
   const countries: GeoCountry[] = [];
   const regions: GeoRegion[] = [];
   const residual: string[] = [];
@@ -251,6 +262,15 @@ export function resolveGeoScope(query: string): GeoScope {
     i += consumed;
   }
 
+  for (const code of localized.codes) {
+    const label = countryDisplayName(code);
+    if (!label || countries.some((c) => c.code === code)) continue;
+    if (countries.length < MAX_SCOPE_COUNTRIES) countries.push({ code, label, terms: termsFor(code) });
+    // Past the cap the country is a plain keyword, as above: its English
+    // name, the one a digest headline uses.
+    else residual.push(...wordsOf(label));
+  }
+
   return { countries, regions, residualQuery: residual.join(' ') };
 }
 
@@ -270,6 +290,134 @@ function mentions(rawTitle: string, normalizedTitle: string, terms: CountryMenti
   return candidate && mentionsCountry(rawTitle, terms);
 }
 
+const PLACE_COUNTRY: Record<string, string> = Object.assign(Object.create(null), NEWS_PLACES);
+/** Longest gazetteer name, in words ("ho chi minh city"). */
+const MAX_PLACE_WORDS = 4;
+
+/**
+ * Countries whose cities or regions a headline names. The gazetteer
+ * (`scripts/build-news-places.mjs`) already leaves out names that are English
+ * words, given names or shared by two countries. The name must also start
+ * with a capital here: "Minister tours factories" is not Tours, France.
+ */
+function placeCountries(title: string): Set<string> {
+  const codes = new Set<string>();
+  const words = title.normalize('NFKD').replace(/\p{Diacritic}/gu, '').split(/[^A-Za-z]+/).filter(Boolean);
+  for (let i = 0; i < words.length;) {
+    let consumed = 1;
+    if (/^[A-Z]/.test(words[i]!)) {
+      for (let n = Math.min(MAX_PLACE_WORDS, words.length - i); n >= 1; n -= 1) {
+        const code = PLACE_COUNTRY[words.slice(i, i + n).join(' ').toLowerCase()];
+        if (code) {
+          codes.add(code);
+          consumed = n;
+          break;
+        }
+      }
+    }
+    i += consumed;
+  }
+  return codes;
+}
+
+interface HeadlinePlace {
+  /** The name as the headline writes it, lowercase ("south korea", "kharkiv"). */
+  name: string;
+  code: string;
+  /** A country by name, not a city or region inside one. */
+  country: boolean;
+}
+
+/** The countries and gazetteer places a headline names. A name starts with a capital, as in `placeCountries`. */
+function headlinePlaces(title: string): HeadlinePlace[] {
+  const found = new Map<string, HeadlinePlace>();
+  const words = title.normalize('NFKD').replace(/\p{Diacritic}/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  for (let i = 0; i < words.length;) {
+    let consumed = 1;
+    if (/^\p{Lu}/u.test(words[i]!)) {
+      for (let n = Math.min(MAX_PHRASE_TOKENS, words.length - i); n >= 1; n -= 1) {
+        const raw = words.slice(i, i + n);
+        const name = raw.join(' ').toLowerCase();
+        const countryCode = resolveCountryPhrase(raw, name);
+        const code = countryCode ?? PLACE_COUNTRY[name];
+        if (code) {
+          found.set(name, { name, code, country: countryCode !== null });
+          consumed = n;
+          break;
+        }
+      }
+    }
+    i += consumed;
+  }
+  return [...found.values()];
+}
+
+/** The places of one headline that the other does not name. A demonym names its country. */
+function placesMissingFrom(places: HeadlinePlace[], other: string, otherPlaces: HeadlinePlace[]): HeadlinePlace[] {
+  const normalized = normalizeMentionText(other);
+  return places.filter((place) => (place.country
+    ? !mentions(other, normalized, termsFor(place.code))
+    : !otherPlaces.some((p) => p.name === place.name)));
+}
+
+/** Letters Unicode does not split into a base letter and a mark. */
+const BASE_LETTERS: Record<string, string> = { ı: 'i', ə: 'a', ǝ: 'a', ø: 'o', ł: 'l', đ: 'd', ð: 'd', ħ: 'h' };
+
+/**
+ * A place name with the differences between two romanizations of it removed:
+ * spaces, apostrophes and marks ("Xi'an", "Xi an"; "Balıkesir", "Balikesir"),
+ * an umlaut written out ("Zuerich", "Zurich"), and "i" against "y"
+ * ("Zaporizhzhia", "Zaporizhzhya"; "Mykolaiv", "Mykolayiv"). These are the
+ * ways the gazetteer itself spells one place twice: within a country they
+ * pair 184 sets of its names, each one place. Nothing looser: one vowel apart
+ * is another place (Hebei and Hubei, Henan and Hunan).
+ */
+function spellingKey(name: string): string {
+  return name
+    .replace(/[ıəǝøłđðħ]/g, (letter) => BASE_LETTERS[letter]!)
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]/g, '')
+    .replace(/([aou])e/g, '$1')
+    .replace(/iy|yi/g, 'i')
+    .replace(/y/g, 'i');
+}
+
+/** Whether a country is the only place its headline gives there: "Ukraine", not "Ukraine's Odesa". */
+function standsAlone(country: HeadlinePlace, itsHeadline: readonly HeadlinePlace[]): boolean {
+  return !itsHeadline.some((p) => !p.country && p.code === country.code);
+}
+
+/**
+ * Whether two names from two headlines are one place: a city and its country
+ * where the other headline names no city of its own ("Hokkaido", "northern
+ * Japan"), or two spellings of one city ("Zaporizhzhia", "Zaporizhzhya").
+ * Kharkiv and "Ukraine's Odesa" are two places.
+ */
+function samePlace(a: HeadlinePlace, placesA: readonly HeadlinePlace[], b: HeadlinePlace, placesB: readonly HeadlinePlace[]): boolean {
+  if (a.code !== b.code) return false;
+  if (a.country) return b.country || standsAlone(a, placesA);
+  if (b.country) return standsAlone(b, placesB);
+  return spellingKey(a.name) === spellingKey(b.name);
+}
+
+/**
+ * The place names each of two headlines has and the other lacks, when they
+ * name different places: "Japan" and "Taiwan", or "Kharkiv" and "Odesa". Null
+ * when, once the names for one place are paired off, only one headline has a
+ * place left over.
+ */
+export function differingPlaces(a: string, b: string): { onlyA: string[]; onlyB: string[] } | null {
+  const placesA = headlinePlaces(a);
+  const placesB = placesA.length > 0 ? headlinePlaces(b) : [];
+  if (placesB.length === 0) return null;
+  const onlyA = placesMissingFrom(placesA, b, placesB);
+  if (onlyA.length === 0) return null;
+  const onlyB = placesMissingFrom(placesB, a, placesA);
+  const unpairedA = onlyA.some((p) => !onlyB.some((q) => samePlace(p, placesA, q, placesB)));
+  const unpairedB = onlyB.some((q) => !onlyA.some((p) => samePlace(p, placesA, q, placesB)));
+  return unpairedA && unpairedB ? { onlyA: onlyA.map((p) => p.name), onlyB: onlyB.map((p) => p.name) } : null;
+}
+
 export interface PlaceMatch {
   countries: Set<string>;
   regions: Set<string>;
@@ -287,15 +435,21 @@ export function matchPlaces(scope: GeoScope, title: string, category: string | u
   const countries = new Set<string>();
   const regions = new Set<string>();
   let score = 0;
+  let places: Set<string> | null = null;
+  const covers = (terms: CountryMentionTerms): boolean => {
+    if (mentions(title, normalized, terms)) return true;
+    places ??= placeCountries(title);
+    return places.has(terms.code);
+  };
   for (const country of scope.countries) {
-    if (mentions(title, normalized, country.terms)) {
+    if (covers(country.terms)) {
       countries.add(country.code);
       score += 1;
     }
   }
   for (const region of scope.regions) {
     const namesRegion = region.phrases.some((phrase) => new RegExp(`(^|[^a-z0-9])${phrase}(?=$|[^a-z0-9])`).test(normalized));
-    if (namesRegion || region.members.some((terms) => mentions(title, normalized, terms))) {
+    if (namesRegion || region.members.some(covers)) {
       regions.add(region.label);
       score += 1;
     } else if (region.bucketCounts && category && category === region.category) {

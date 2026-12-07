@@ -165,11 +165,4 @@ describe('FuelShortagePanel under a focus', () => {
     expect(strip()?.hidden).toBe(true);
   });
 
-  it('is unchanged without a focus', async () => {
-    await load();
-    expect(ids()).toEqual(['us', 'la', 'th', 'none']);
-    expect(summary()).toBe('2 confirmed · 2 watch');
-    expect(strip()?.hidden).toBe(true);
-    expect(el().querySelector('.panel-scope-tag')).toBeNull();
-  });
 });

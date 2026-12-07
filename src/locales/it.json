@@ -3630,7 +3630,12 @@
       "gateDescription": "La copertura per paese fa parte di Pro. Scopri come le testate di ogni paese hanno coperto qualsiasi paese e da dove non è arrivata copertura.",
       "noOutletFromRegion": "Nessuna testata di {{region}} ha coperto {{country}} in questo periodo.",
       "intlOrganisations": "Organizzazioni internazionali",
-      "checkingPlan": "Verifica del tuo piano…"
+      "checkingPlan": "Verifica del tuo piano…",
+      "storyMethodSharedWording": "\"Stessa formulazione\" mostra cinque o più parole consecutive che titoli da diverse redazioni condividono. È copia d'agenzia quando Reuters, AP o AFP hanno usato le stesse parole, oppure un titolo cita una di queste agenzie. Un match indica che le parole sono identiche, non il perché.",
+      "sameWording": "Stessa formulazione",
+      "sameWordingWire": "Copia d'agenzia, testate: {{count}}",
+      "sameWordingUnrelated": "Testate non correlate: {{count}}",
+      "audienceDiaspora": "Pubblico della diaspora"
     },
     "widgetBuilder": {
       "loadFailed": "Impossibile aprire il Generatore di widget. Ricarica la pagina e riprova."
@@ -6214,7 +6219,9 @@
         "failedBody": "Non è stato possibile confermare il passaggio. Controlla il tuo piano nel portale di fatturazione prima di riprovare, o invia un'email a support@worldmonitor.app.",
         "accountChangedTitle": "Account modificato",
         "accountChangedBody": "Hai cambiato account dopo questo preventivo. Riavvia il passaggio dall'account che vuoi portare a Pro Annuale.",
-        "unavailable": "Al momento non è possibile calcolare il prezzo del passaggio. Riprova tra qualche minuto o invia un'email a support@worldmonitor.app."
+        "unavailable": "Al momento non è possibile calcolare il prezzo del passaggio. Riprova tra qualche minuto o invia un'email a support@worldmonitor.app.",
+        "declinedTitle": "Pagamento rifiutato",
+        "declinedBody": "Il pagamento è stato rifiutato e il tuo piano non è stato modificato. Aggiorna il metodo di pagamento nel portale di fatturazione e riprova."
       },
       "dataExport": {
         "heading": "I tuoi dati",

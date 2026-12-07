@@ -998,7 +998,7 @@ describe('newly readable sources preserve semantics and time', () => {
 
     assert.deepEqual(
       signals.map((signal) => signal.theater),
-      ['Western Europe', 'South Asia'],
+      ['Central Asia', 'South Asia'],
       'the cap must use canonical theaters and retain the highest alert counts',
     );
     assert.ok(signals[0].severityScore > signals[1].severityScore);

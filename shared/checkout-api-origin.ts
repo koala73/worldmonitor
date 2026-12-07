@@ -149,18 +149,19 @@ export function resolveProCheckoutFallbackUrl(primaryApiBase: string): string | 
 }
 
 /**
- * Alternate host URL for the dashboard's create-checkout POST.
+ * Alternate same-origin URL for a dashboard API POST (e.g. `'/create-checkout'`
+ * or `'/user-api-keys'`).
  *
  * On production web hosts, `installWebApiRedirect()` rewrites relative
- * `/api/create-checkout` to `https://api.worldmonitor.app/api/create-checkout`
- * and does not retry POST on failure. Passing an absolute same-origin URL
- * bypasses the redirect wrapper and hits `${origin}/api/create-checkout`
- * directly if `api.worldmonitor.app` blocks or drops the first attempt.
+ * `/api/...` calls to `https://api.worldmonitor.app/api/...` and does not retry
+ * POST on failure. Passing an absolute same-origin URL bypasses the redirect
+ * wrapper and hits `${origin}/api<endpointPath>` directly if
+ * `api.worldmonitor.app` blocks or drops the first attempt.
  *
- * Disabled on desktop runtimes and Vercel previews (different idempotency key
- * namespace from production).
+ * Disabled on desktop runtimes, bare apex (301 redirect), and Vercel previews.
  */
-export function resolveDashboardCheckoutFallbackUrl(
+export function resolveDashboardApiFallbackUrl(
+  endpointPath: string,
   desktopRuntime: boolean,
   locationHref?: string,
 ): string | undefined {
@@ -170,9 +171,20 @@ export function resolveDashboardCheckoutFallbackUrl(
   try {
     const parsed = new URL(href);
     if (!isProductionDirectHttpsOrigin(parsed)) return undefined;
-    const candidate = `${parsed.origin}/api/create-checkout`;
-    return candidate === `${CANONICAL_API_BASE}/create-checkout` ? undefined : candidate;
+    const normalizedPath = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
+    const candidate = `${parsed.origin}/api${normalizedPath}`;
+    return candidate === `${CANONICAL_API_BASE}${normalizedPath}` ? undefined : candidate;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Alternate host URL for the dashboard's create-checkout POST.
+ */
+export function resolveDashboardCheckoutFallbackUrl(
+  desktopRuntime: boolean,
+  locationHref?: string,
+): string | undefined {
+  return resolveDashboardApiFallbackUrl('/create-checkout', desktopRuntime, locationHref);
 }
