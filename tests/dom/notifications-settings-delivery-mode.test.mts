@@ -545,6 +545,34 @@ describe('notification settings delivery mode and sensitivity', () => {
     expect(channelMocks.saveWatchlistAlertScope).toHaveBeenCalledTimes(2);
   });
 
+  it('initializes the scope when an opt-in follows an opt-out whose reply is slow', async () => {
+    setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
+    let settleOptOut!: (result: { enabled: boolean }) => void;
+    channelMocks.saveAlertRules
+      .mockImplementationOnce(() => new Promise((resolve) => { settleOptOut = resolve; }))
+      .mockResolvedValue({ enabled: true });
+    const container = await mount(rule({ digestMode: 'realtime', sensitivity: 'critical', eventTypes: ['watchlist_story_alert'], tickers: ['NVDA'] }));
+    expect(channelMocks.saveWatchlistAlertScope).not.toHaveBeenCalled();
+
+    vi.useFakeTimers();
+    const toggle = q<HTMLInputElement>(container, '#usWatchlistAlerts');
+    toggle.checked = false;
+    change(toggle);
+    await vi.advanceTimersByTimeAsync(1000);
+    toggle.checked = true;
+    change(toggle);
+    await vi.advanceTimersByTimeAsync(1000);
+    // The opt-in reply has arrived; the opt-out's arrives after it.
+    settleOptOut({ enabled: true });
+    await vi.advanceTimersByTimeAsync(0);
+    vi.useRealTimers();
+
+    await vi.waitFor(() => expect(channelMocks.saveWatchlistAlertScope).toHaveBeenCalledExactlyOnceWith({
+      variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers: [],
+    }, 'user_mode', undefined));
+    expect(channelMocks.saveAlertRules.mock.calls.map(([state]) => state.eventTypes)).toEqual([[], ['watchlist_story_alert']]);
+  });
+
   it('fills an opt-in scope when account preferences become ready after the panel closes', async () => {
     gate.cloudPrefsReady = false;
     setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });

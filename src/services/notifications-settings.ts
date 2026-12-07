@@ -1231,6 +1231,19 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       let watchlistScopeInitRetried = false;
       // Counts rule saves that set the tickers, such as an opt-out's [].
       let watchlistRuleTickersRevision = 0;
+      // Rule saves overlap and their replies can arrive out of order, so the
+      // watchlist rule is tracked by the order the saves were sent.
+      const ruleSaveOrder = new WeakMap<Pick<AlertRule, 'eventTypes' | 'tickers'>, number>();
+      let ruleSavesSent = 0;
+      let watchlistRuleSaveOrder = 0;
+      let watchlistScopeClearedOrder = 0;
+      let watchlistScopeActivatedOrder = 0;
+      function noteRuleSave(state: Pick<AlertRule, 'eventTypes' | 'tickers'>): void {
+        ruleSavesSent += 1;
+        ruleSaveOrder.set(state, ruleSavesSent);
+        // An opt-out clears the stored tickers.
+        if (state.tickers?.length === 0) watchlistScopeClearedOrder = ruleSavesSent;
+      }
       let watchlistScopeReadyWaitUserId: string | null = null;
       function readAccountWatchlistScope(): ReturnType<typeof getWatchlistAlertScope> | undefined {
         if (!renderedUserId || getCurrentClerkUser()?.id !== renderedUserId
@@ -1682,6 +1695,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       // getCurrentAlertRuleFormState so `countries` flows through every time.
       function saveCurrentAlertRule(opts?: { flush?: boolean }): void {
         const state = getCurrentAlertRuleFormState();
+        noteRuleSave(state);
         // flush: the panel is closing and `signal` is already aborted —
         // passing it would cancel the very request the flush exists to send.
         fireForgetSave(afterRuleSave(saveAlertRules({
@@ -1693,19 +1707,28 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       function rememberWatchlistRule(result: Partial<RuleSaveResult>, state: Pick<AlertRule, 'eventTypes' | 'tickers'>): void {
         if (result.enabled === undefined) return;
         if (state.tickers !== undefined) watchlistRuleTickersRevision += 1;
+        const order = ruleSaveOrder.get(state) ?? 0;
+        // A later save's reply already set the rule.
+        if (order < watchlistRuleSaveOrder) return;
+        watchlistRuleSaveOrder = order;
         const wasActive = watchlistRule?.enabled && watchlistRule.eventTypes?.includes(WATCHLIST_STORY_EVENT_TYPE);
         const isActive = result.enabled && state.eventTypes.includes(WATCHLIST_STORY_EVENT_TYPE);
+        // An opt-out sent before this save cleared the tickers, even when its
+        // reply has not arrived yet.
+        const cleared = watchlistScopeClearedOrder > watchlistScopeActivatedOrder && watchlistScopeClearedOrder < order;
         watchlistRule = {
           variant: SITE_VARIANT,
           enabled: result.enabled,
           eventTypes: state.eventTypes,
-          tickers: state.tickers ?? watchlistRule?.tickers,
+          tickers: state.tickers ?? (cleared ? [] : watchlistRule?.tickers),
         };
-        if (isActive && !wasActive) {
+        const activated = isActive && (!wasActive || cleared);
+        if (activated) {
           watchlistScopeActivation += 1;
           watchlistScopeInitRetried = false;
+          watchlistScopeActivatedOrder = order;
         }
-        watchlistScopeNeedsInitialization = isActive && (!wasActive || watchlistScopeNeedsInitialization);
+        watchlistScopeNeedsInitialization = activated || (isActive && watchlistScopeNeedsInitialization);
         // An opt-in can finish after a Markets edit or after this panel closes.
         if (watchlistScopeNeedsInitialization) repairWatchlistScope();
       }
@@ -1778,6 +1801,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         container.querySelector<HTMLElement>(`[data-channel-type="${newChannel}"]`)?.classList.add('us-notif-ch-on');
         pendingConnects.add(newChannel);
         const state = getCurrentAlertRuleFormState();
+        noteRuleSave(state);
         // Augment channels with the newly connected one (set semantics).
         const channels = [...new Set([...state.channels, newChannel])];
         const save = afterRuleSave(saveAlertRules({
@@ -2014,6 +2038,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             void (async () => {
               try {
                 const state = getCurrentAlertRuleFormState();
+                noteRuleSave(state);
                 showRuleSaveResult(await setNotificationConfig({
                   variant: SITE_VARIANT,
                   ...state,
@@ -2080,6 +2105,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             // reads from the DOM, which has already been updated by the time
             // the debounce fires, but explicit override avoids any race).
             const state = getCurrentAlertRuleFormState();
+            noteRuleSave(state);
             fireForgetSave(afterRuleSave(saveAlertRules({
               variant: SITE_VARIANT,
               ...state,
@@ -2119,6 +2145,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             alertRuleDebounceTimer = null;
             // Source from the centralized helper so `countries` flows through.
             const state = getCurrentAlertRuleFormState();
+            noteRuleSave(state);
             fireForgetSave(afterRuleSave(saveAlertRules({
               variant: SITE_VARIANT,
               ...state,

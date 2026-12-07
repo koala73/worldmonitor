@@ -454,7 +454,8 @@ export function isCloudSyncEnabled(): boolean {
 
 /** Local prefs can drive an account write once this sign-in has reconciled. */
 export function cloudPrefsReadyForAccount(userId: string): boolean {
-  return !isEnabled() || (_pendingSignInMetadataUserId === null
+  if (!isEnabled()) return !accountSwitchUnfinished();
+  return (_pendingSignInMetadataUserId === null
     && _dirtyKeysUserId === userId && _reconciledAuthGeneration === _authGeneration);
 }
 
@@ -640,9 +641,21 @@ function readAccountWatchlists(): AccountWatchlists | undefined {
   return watchlists;
 }
 
-function writeAccountWatchlists({ accounts, leaving }: AccountWatchlists): boolean {
+/**
+ * Without cloud sync, storage can hold part of another account's picks until
+ * a switch away from the stored account finishes, so they are not the stored
+ * account's watchlist yet.
+ */
+function accountSwitchUnfinished(): boolean {
+  const owner = safeStorageGetChecked(LAST_SIGNED_IN_AS_KEY);
+  const watchlists = readAccountWatchlists();
+  if (!owner.ok || !watchlists) return true;
+  return owner.value !== null && watchlists.leaving === owner.value;
+}
+
+function writeAccountWatchlists({ accounts, leaving }: AccountWatchlists, { cap = true } = {}): boolean {
   // Insertion order is recency: the most recently stored accounts are kept.
-  const kept = Object.keys(accounts).slice(-ACCOUNT_WATCHLISTS_MAX);
+  const kept = cap ? Object.keys(accounts).slice(-ACCOUNT_WATCHLISTS_MAX) : Object.keys(accounts);
   if (kept.length === 0 && leaving === null) return safeStorageRemoveChecked(MARKET_ACCOUNT_WATCHLISTS_KEY);
   return safeStorageSetChecked(MARKET_ACCOUNT_WATCHLISTS_KEY, JSON.stringify({
     accounts: Object.fromEntries(kept.map((account) => [account, accounts[account]])),
@@ -728,7 +741,8 @@ function prepareLocalPrefsForAccount(userId: string): boolean {
       accounts[userId] = incoming;
     }
     accountWatchlists.leaving = lastSignedInAs;
-    if (!writeAccountWatchlists(accountWatchlists)) return false;
+    // The limit applies once the switch finishes and drops the incoming entry.
+    if (!writeAccountWatchlists(accountWatchlists, { cap: false })) return false;
   }
   const restored = accountWatchlists?.accounts[userId];
   // Suppress dirty tracking so clearing device or prior-account picks cannot
@@ -766,10 +780,11 @@ function prepareLocalPrefsForAccount(userId: string): boolean {
   if (accountWatchlists) {
     // The switch is finished once the stored account changes, so a failed
     // cleanup only leaves this account's saved picks until its next switch
-    // away replaces them.
+    // away replaces them. A recovery for the stored account is not finished
+    // until the cleanup lands.
     delete accountWatchlists.accounts[userId];
     accountWatchlists.leaving = null;
-    writeAccountWatchlists(accountWatchlists);
+    if (!writeAccountWatchlists(accountWatchlists) && !switching) return false;
   }
   dispatchCloudPrefsApplied(changedKeys);
   return true;

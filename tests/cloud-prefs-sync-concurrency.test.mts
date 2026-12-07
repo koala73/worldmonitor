@@ -1109,6 +1109,77 @@ describe('cloud preference write serialization', () => {
     }, { enabled: false });
   });
 
+  it('keeps every other saved watchlist while a switch to a saved account is retried', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      const catalog = 'wm-market-catalog-selection-v1';
+      const custom = 'wm-market-watchlist-v1';
+      const accounts = ['user-1', 'user-2', 'user-3', 'user-4', 'user-b'];
+      for (const account of accounts) {
+        await cloudPrefs.onSignIn(account, 'full');
+        localStorage.setItem(catalog, JSON.stringify([account]));
+        localStorage.setItem(custom, '[{"symbol":"TSLA"}]');
+      }
+      await cloudPrefs.onSignIn('user-a', 'full');
+      localStorage.setItem(catalog, '["MSFT"]');
+      localStorage.setItem(custom, '[{"symbol":"PLTR"}]');
+
+      controls.rejectWritesTo(custom);
+      await cloudPrefs.onSignIn('user-b', 'full');
+      controls.allowWritesTo(custom);
+      await cloudPrefs.onSignIn('user-b', 'full');
+      assert.equal(localStorage.getItem(catalog), '["user-b"]');
+
+      // Five saved accounts fit once the switch commits: A and users 1-4.
+      for (const account of ['user-1', 'user-2', 'user-3', 'user-4', 'user-a']) {
+        await cloudPrefs.onSignIn(account, 'full');
+        assert.equal(localStorage.getItem(catalog), account === 'user-a' ? '["MSFT"]' : JSON.stringify([account]), account);
+      }
+    }, { enabled: false });
+  });
+
+  it('keeps watchlist readers waiting while a switch without cloud sync is unfinished', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      const custom = 'wm-market-watchlist-v1';
+      await cloudPrefs.onSignIn('user-b', 'full');
+      localStorage.setItem(custom, '[{"symbol":"TSLA"}]');
+      await cloudPrefs.onSignIn('user-a', 'full');
+      localStorage.setItem(custom, '[{"symbol":"PLTR"}]');
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-a'), true);
+
+      controls.rejectWritesTo(custom);
+      await cloudPrefs.onSignIn('user-b', 'full');
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-a'), false);
+      // Recovering A's picks fails too.
+      await cloudPrefs.onSignIn('user-a', 'full');
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-a'), false);
+
+      controls.allowWritesTo(custom);
+      await cloudPrefs.onSignIn('user-a', 'full');
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-a'), true);
+      assert.equal(localStorage.getItem(custom), '[{"symbol":"PLTR"}]');
+    }, { enabled: false });
+  });
+
+  it('does not report a recovered account ready when clearing the unfinished switch fails', async () => {
+    await runHarness(async (cloudPrefs, controls) => {
+      const custom = 'wm-market-watchlist-v1';
+      await cloudPrefs.onSignIn('user-b', 'full');
+      localStorage.setItem(custom, '[{"symbol":"TSLA"}]');
+      await cloudPrefs.onSignIn('user-a', 'full');
+      localStorage.setItem(custom, '[{"symbol":"PLTR"}]');
+
+      controls.rejectWritesTo(custom);
+      await cloudPrefs.onSignIn('user-b', 'full');
+      controls.allowWritesTo(custom);
+      controls.rejectWritesTo('wm-market-account-watchlists-v1');
+      controls.events.length = 0;
+      await cloudPrefs.onSignIn('user-a', 'full');
+      assert.equal(localStorage.getItem(custom), '[{"symbol":"PLTR"}]');
+      assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-a'), false);
+      assert.ok(!controls.events.some((event) => event.type === 'wm:cloud-prefs-ready'));
+    }, { enabled: false });
+  });
+
   it('ignores a late watchlist download after another tab changes the stored account', async () => {
     await runHarness(async (cloudPrefs, controls) => {
       const key = 'wm-market-catalog-selection-v1';
