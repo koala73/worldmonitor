@@ -1203,6 +1203,29 @@ test.describe('MCP Grant Consent — single consent screen', () => {
     expect(mintBodies[0]).toEqual({ nonce: 'test-nonce-e2e', approve_write_scope: true });
   });
 
+  test('an unticked write option submits a read-only grant', async ({ page }) => {
+    await stubClerkModule(page);
+    await interceptGrantRedirect(page);
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ client_name: 'Google Antigravity', redirect_host: 'antigravity.google', requests_write_scope: true }),
+      });
+    });
+    const mintBodies: unknown[] = [];
+    await page.route('**/api/internal/mcp-grant-mint', async (route) => {
+      mintBodies.push(route.request().postDataJSON());
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ redirect: GRANT_REDIRECT }) });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#approveWriteScope')).not.toBeChecked();
+    await page.locator('#authorizeBtn').click();
+    await expect.poll(() => mintBodies.length).toBe(1);
+    expect(mintBodies[0]).toEqual({ nonce: 'test-nonce-e2e' });
+  });
+
   test('API-key view: after a rejected key, "sign in instead" carries the fresh nonce', async ({ page }) => {
     // @ts-expect-error -- plain-JS edge handler ships no declarations; the test renders its real markup.
     const { consentPage } = await import('../api/oauth/authorize.js');

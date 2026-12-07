@@ -190,7 +190,7 @@ Pro subscribers (and API Starter+ users who'd rather not paste a key) can author
 
    This is the only product MCP transport endpoint. Listed production aliases (the dashboard variants) are not additional servers. Ordinary GET/HEAD `/mcp` and `/api/mcp` on those hosts redirect (308) to `https://worldmonitor.app/mcp`; ordinary GET/HEAD `/.well-known/mcp` and `/.well-known/mcp.json` redirect (308) to `https://worldmonitor.app/.well-known/mcp` and `https://worldmonitor.app/.well-known/mcp.json`. Query is not forwarded. A transport POST/SSE/replay receives HTTP 410 with JSON-RPC `-32000` telling the client to use `https://worldmonitor.app/mcp`. The `api` and `www` hosts keep serving the transport for connectors configured with them, and their `/.well-known/mcp` cards still redirect; configure new clients with `https://worldmonitor.app/mcp`.
 
-2. **Sign in and click "Authorize"** on the consent page. Your client opens `worldmonitor.app/mcp-grant` (Clerk-protected; sign in if needed), which names the client and the access it asks for. Write actions (pinning investigations, following tripwires, voting) are an optional checkbox, unticked by default. Authorize returns through `api.worldmonitor.app/oauth/authorize-pro` to your client's redirect.
+2. **Sign in and click "Authorize"** on the consent page. Your client opens `worldmonitor.app/mcp-grant` (Clerk-protected; sign in if needed), which names the client and the access it asks for. If the client requests write access (`mcp:write`), the page also shows an optional checkbox for write actions (pinning investigations, following tripwires, voting), unticked by default; leave it unticked for read-only access. Clients that request only read access see no checkbox. Authorize returns through `api.worldmonitor.app/oauth/authorize-pro` to your client's redirect.
 
 3. **Done.** No `wm_…` key is created or stored on your machine. The client receives a standard OAuth 2.1 access token (1 h TTL, refresh token valid for 30 days after the last refresh).
 
@@ -198,7 +198,7 @@ Pro subscribers (and API Starter+ users who'd rather not paste a key) can author
 If the sign-in step reports that your subscription could not be verified — a `503` page, or `503 TIER_VERIFICATION_UNAVAILABLE` from the grant endpoints — that is transient and says nothing about your subscription. Wait the advertised `Retry-After` and start the connection again from your client; the authorization session is single-use, so restart it rather than reloading the page. A confirmed account with an expired or disabled paid entitlement **without** a provider-confirmed lapse gets `403 INSUFFICIENT_TIER` instead. A confirmed free account, including a provider-confirmed lapse reclassified by the shared gate, completes the flow with a restricted, allowance-metered token. See [Error handling](/usage-errors).
 </Note>
 
-If you'd rather paste an API key (Starter+ / scripted clients), click "Use API key instead" on the consent page and submit your `wm_` user key or operator-issued enterprise key.
+If you'd rather paste an API key (Starter+ / scripted clients), click "Use API key instead" at the bottom of the page. If you are signed out, the sign-in window opens first; close it to reach the link. Then submit your `wm_` user key or operator-issued enterprise key.
 
 ### Daily limit (Pro tier)
 
