@@ -478,16 +478,17 @@ describe('router-only blocks from a production snapshot', () => {
   it('weather alerts: the question\'s country first, with what the capped feed can and cannot show', () => {
     const us = buildWeatherAlerts(payload('weather:alerts:v1'), input('Are there any severe weather alerts in the US right now?'))!;
     assert.match(us, /^Weather alerts in force .*: 16 in this snapshot \(severe \d+, extreme \d+(, moderate \d+)?\)\. The feed keeps the strongest alerts up to a cap of 50 across all countries, so it is not every alert in force\./);
-    assert.match(us, /\nIn United States: 8\. By type: /);
+    // The opening line splits all alerts by severity. Without the country's own split the model applied that one to the US.
+    assert.match(us, /\nIn United States: 8 \((severe|extreme|moderate) \d+[^)]*\)\. By type: /);
     assert.match(us, /\n- High Wind Warning \(severe\), North Snowy Range Foothills: issued December 7 at 12:53PM MST until December 9 at 11:00PM MST by NWS Cheyenne WY\n/);
     assert.ok(us.split('\n').filter((line) => line.startsWith('- ')).every((line) => /by NWS /.test(line)), 'only US rows are listed');
 
     // A question that names the issuing agency and no country is about that agency's country.
     const nws = buildWeatherAlerts(payload('weather:alerts:v1'), input('Is the National Weather Service warning about anything dangerous tonight?'))!;
-    assert.match(nws, /\nIn the United States: 8\. By type: /);
+    assert.match(nws, /\nIn the United States: 8 \([^)]+\)\. By type: /);
     assert.ok(nws.split('\n').filter((line) => line.startsWith('- ')).every((line) => /by NWS /.test(line)), 'an NWS question lists only US rows');
     const canada = buildWeatherAlerts(payload('weather:alerts:v1'), input('What has Environment Canada issued today?'))!;
-    assert.match(canada, /\nIn Canada: 3\. By type: /);
+    assert.match(canada, /\nIn Canada: 3 \([^)]+\)\. By type: /);
 
     const france = buildWeatherAlerts(payload('weather:alerts:v1'), input('Any storm warnings in France?'))!;
     assert.match(france, /None of the alerts listed is in France\. The list is capped, so that does not show no alert is in force there\.$/);

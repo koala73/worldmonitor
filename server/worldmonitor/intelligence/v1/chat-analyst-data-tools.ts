@@ -137,7 +137,7 @@ export function buildWeatherAlerts(data: unknown, input: DatasetBuildInput): str
     lines.push(`None of the alerts listed is in ${where}. The list is capped, so that does not show no alert is in force there.`);
     return lines.join('\n');
   }
-  if (codes) lines.push(`In ${where}: ${listed.length}. By type: ${tally(countBy(listed, (a) => clean(a.event, 40)), 6)}.`);
+  if (codes) lines.push(`In ${where}: ${listed.length} (${tally(countBy(listed, severity), 4)}). By type: ${tally(countBy(listed, (a) => clean(a.event, 40)), 6)}.`);
   const alertLines = listed.map((a) => {
     const event = clean(a.event, 40) || 'Alert';
     // An NWS headline opens by repeating the event name; what follows is the timing.
