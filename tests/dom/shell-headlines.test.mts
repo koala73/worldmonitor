@@ -107,6 +107,10 @@ describe('shellHeadlinesFromDigest', () => {
       .toEqual(['Top story', 'Second by importance', 'Newer tie', 'Older tie']);
   });
 
+  it('orders rows by recency alone for a visitor who chose "newest"', () => {
+    expect(shellHeadlinesFromDigest(SAMPLE, 'politics', true).map((row) => row.title)[0]).toBe('Newer tie');
+  });
+
   it('drops rows without a title or a source and tolerates a malformed payload', () => {
     const rows = shellHeadlinesFromDigest(digest([null, { title: 'No source' }, { source: 'BBC World', title: '  ' }, item('BBC World', 'Kept', 1)]), 'politics');
     expect(rows.map((row) => row.title)).toEqual(['Kept']);
@@ -412,6 +416,38 @@ describe('primeFirstHeadlines', () => {
     localStorage.setItem('worldmonitor-panels', JSON.stringify({ [FIRST_HEADLINES_CATEGORY]: { enabled: false } }));
     primeFirstHeadlines();
     expect(calls).toHaveLength(0);
+  });
+
+  it('paints newest first when the visitor chose that order for the panel', async () => {
+    // The keys are NewsPanel's and the tab store's own; these files cannot be imported into the entry chunk.
+    expect(readFileSync(resolve(ROOT, 'src/components/NewsPanel.ts'), 'utf8')).toContain('`wm_sort_${SITE_VARIANT}_${this.panelId}`');
+    localStorage.setItem(DISABLED_FEEDS_STORAGE_KEY, '[]');
+    localStorage.setItem('wm_sort_full_politics', 'newest');
+    respondWith(SAMPLE);
+    primeFirstHeadlines();
+    await settle();
+    expect(titles(skeletonPanels()[0]!)[0]).toBe('Newer tie');
+  });
+
+  it('does not ask when the active tab has a country focus or the link narrows the time range', () => {
+    expect(readFileSync(resolve(ROOT, 'src/services/tab-store.ts'), 'utf8')).toContain('`worldmonitor-tabs-v1:${SITE_VARIANT}`');
+    const calls = respondWith(SAMPLE);
+    const tabs = (scope?: unknown) => JSON.stringify({ activeTabId: 'b', tabs: [{ id: 'a', scope: scope && null }, { id: 'b', ...(scope ? { scope } : {}) }] });
+    localStorage.setItem('worldmonitor-tabs-v1:full', tabs({ countries: ['FR'], includeNeighbours: true }));
+    primeFirstHeadlines();
+    expect(calls).toHaveLength(0);
+
+    localStorage.setItem('worldmonitor-tabs-v1:full', tabs());
+    history.replaceState(null, '', '/dashboard?timeRange=24h');
+    try {
+      primeFirstHeadlines();
+      expect(calls).toHaveLength(0);
+      history.replaceState(null, '', '/dashboard?timeRange=7d');
+      primeFirstHeadlines();
+      expect(calls).toHaveLength(1);
+    } finally {
+      history.replaceState(null, '', '/');
+    }
   });
 
   it('does not paint when World News was turned off while the request was in flight', async () => {

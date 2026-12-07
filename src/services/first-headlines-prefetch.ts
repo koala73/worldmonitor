@@ -78,6 +78,34 @@ function firstPanelDisabled(): boolean {
   }
 }
 
+/** NewsPanel.sortStorageKey for the first panel. */
+const sortStorageKey = (): string => `wm_sort_${SITE_VARIANT}_${FIRST_HEADLINES_CATEGORY}`;
+/** TABS_STORAGE_KEY in services/tab-store.ts. */
+const tabsStorageKey = (): string => `worldmonitor-tabs-v1:${SITE_VARIANT}`;
+
+/**
+ * True when the panel will not show the category's top rows as they come:
+ * the active tab has a country focus, or the link carries a time range other
+ * than the default. Rows painted here would then differ from the panel's, so
+ * such a visit keeps the plain skeleton.
+ */
+function panelViewIsNarrowed(): boolean {
+  if (typeof location !== 'undefined') {
+    try {
+      const range = new URLSearchParams(location.search).get('timeRange');
+      if (range && range !== '7d') return true;
+    } catch { /* unparseable query: no time range */ }
+  }
+  const saved = safeStorageGet(tabsStorageKey());
+  if (!saved) return false;
+  try {
+    const state = JSON.parse(saved) as { activeTabId?: unknown; tabs?: Array<{ id?: unknown; scope?: unknown } | null> } | null;
+    return Array.isArray(state?.tabs) && state.tabs.some((tab) => tab?.id === state.activeTabId && tab?.scope != null);
+  } catch {
+    return false;
+  }
+}
+
 interface PrimedHeadlines {
   language: string;
   digest: ListFeedDigestResponse | null;
@@ -89,7 +117,7 @@ export function primeFirstHeadlines(): void {
   if (primed || typeof fetch !== 'function' || typeof document === 'undefined') return;
   if (SITE_VARIANT !== 'full' || isDesktopRuntime()) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-  if (firstPanelDisabled()) return;
+  if (firstPanelDisabled() || panelViewIsNarrowed()) return;
 
   const language = initialDigestLanguage();
   const entry: PrimedHeadlines = { language, digest: null };
@@ -106,7 +134,7 @@ export function primeFirstHeadlines(): void {
   fetch(firstHeadlinesUrl(SITE_VARIANT, language), { method: 'GET', credentials: 'omit', signal: controller.signal })
     .then((resp) => (resp.ok ? resp.json() : null))
     .then((payload: unknown) => {
-      const rows = shellHeadlinesFromDigest(payload, FIRST_HEADLINES_CATEGORY);
+      const rows = shellHeadlinesFromDigest(payload, FIRST_HEADLINES_CATEGORY, safeStorageGet(sortStorageKey()) === 'newest');
       if (rows.length === 0) return fail();
       entry.digest = payload as ListFeedDigestResponse;
       // The visitor can turn the panel off in another tab while this loads.

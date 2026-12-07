@@ -77,10 +77,11 @@ export function setShellHeadlinesExpected(value: boolean): void {
 }
 
 /**
- * Reads the rows of one digest category in NewsPanel's default order:
- * importance, then recency. Anything malformed yields no rows.
+ * Reads the rows of one digest category in NewsPanel's order: importance then
+ * recency, or recency alone when the visitor chose "newest" for the panel.
+ * Anything malformed yields no rows.
  */
-export function shellHeadlinesFromDigest(payload: unknown, category: string): ShellHeadline[] {
+export function shellHeadlinesFromDigest(payload: unknown, category: string, newestFirst = false): ShellHeadline[] {
   const items = (payload as { categories?: Record<string, { items?: unknown } | undefined> } | null)
     ?.categories?.[category]?.items;
   if (!Array.isArray(items)) return [];
@@ -96,7 +97,7 @@ export function shellHeadlinesFromDigest(payload: unknown, category: string): Sh
       publishedAt: typeof item.publishedAt === 'number' ? item.publishedAt : 0,
     });
   }
-  return rows.sort((a, b) => b.importance - a.importance || b.publishedAt - a.publishedAt);
+  return rows.sort((a, b) => (newestFirst ? 0 : b.importance - a.importance) || b.publishedAt - a.publishedAt);
 }
 
 /** The sources a returning visitor turned off, or that the free-tier cap turned off for them. */
