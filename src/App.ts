@@ -282,6 +282,7 @@ import { createAccountSettingsIntent } from '@/services/settings-account-intent'
 import {
   createDigestTrialIntent,
   isCheckoutOrProFlow,
+  loadDigestTrialNotice,
   startDigestTrialForUser,
 } from '@/services/signup-lifecycle';
 import {
@@ -394,6 +395,8 @@ export class App {
       this.digestTrialD0Reservation = null;
       return;
     }
+    // An account that already has (or had) a trial sees that, not a second offer.
+    const notice = await loadDigestTrialNotice(userId);
     if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
       this.digestTrialD0Reservation?.release();
       this.digestTrialD0Reservation = null;
@@ -403,6 +406,7 @@ export class App {
     const overlay = mountSignupLifecycleOverlay({
       mode: 's0-confirm',
       emailVerified,
+      notice,
       deps: {
         startTrial: (source) => startDigestTrialForUser(userId, source),
         openNotificationsSettings: () => this.state.unifiedSettings?.open('notifications'),
