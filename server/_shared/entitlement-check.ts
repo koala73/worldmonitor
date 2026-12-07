@@ -813,33 +813,28 @@ async function _getEntitlementsImpl(
     const result = await response.json() as CachedEntitlements | null;
 
     if (result) {
-      // Bypass reads (e.g., post-payment activation polling) stay read-only
-      // with respect to Redis so an older in-flight free read cannot race past
-      // a newer Pro confirmation + eviction and repopulate stale free state.
-      if (!options.bypassCache) {
-        // Populate Redis cache for subsequent requests (15-min TTL, raw key).
-        //
-        // Cache-write failures must NOT collapse "entitlement confirmed by Convex"
-        // into the null-means-no-entitlement return. Today setCachedJson swallows
-        // its own Upstash errors via an internal try/catch (server/_shared/redis.ts),
-        // but that contract is fragile — the tauri-sidecar dynamic import path at
-        // redis.ts:142-146 is OUTSIDE the inner try/catch, and any future code
-        // motion could let other errors propagate. Wrap explicitly here so the
-        // property "Convex said yes ⇒ caller sees yes" is local and load-bearing.
-        // Without this, an Upstash hiccup would 403 every paying customer on the
-        // very call paths this file gates — the same shape PR #3505 fixed for the
-        // Clerk-only-no-Convex outlier in api/widget-agent.ts.
-        try {
-          await setCachedJson(
-            `entitlements:${ENV_PREFIX}:${userId}`,
-            result,
-            entitlementMarkerTtlSeconds(result) ?? ENTITLEMENT_CACHE_TTL_SECONDS,
-            true,
-          );
-        } catch (cacheErr) {
-          // sentry-coverage-ok: best-effort Redis cache fill; Convex already confirmed entitlements and a cache-write failure must never fail the caller.
-          console.warn('[entitlement-check] cache write failed (non-fatal):', cacheErr instanceof Error ? cacheErr.message : String(cacheErr));
-        }
+      if (options.bypassCache) return result as CachedEntitlements;
+      // Populate Redis cache for subsequent requests (15-min TTL, raw key).
+      //
+      // Cache-write failures must NOT collapse "entitlement confirmed by Convex"
+      // into the null-means-no-entitlement return. Today setCachedJson swallows
+      // its own Upstash errors via an internal try/catch (server/_shared/redis.ts),
+      // but that contract is fragile — the tauri-sidecar dynamic import path at
+      // redis.ts:142-146 is OUTSIDE the inner try/catch, and any future code
+      // motion could let other errors propagate. Wrap explicitly here so the
+      // property "Convex said yes ⇒ caller sees yes" is local and load-bearing.
+      // Without this, an Upstash hiccup would 403 every paying customer on the
+      // very call paths this file gates — the same shape PR #3505 fixed for the
+      // Clerk-only-no-Convex outlier in api/widget-agent.ts.
+      try {
+        await setCachedJson(
+          `entitlements:${ENV_PREFIX}:${userId}`,
+          result,
+          entitlementMarkerTtlSeconds(result) ?? ENTITLEMENT_CACHE_TTL_SECONDS,
+          true,
+        );
+      } catch (cacheErr) {
+        console.warn('[entitlement-check] cache write failed (non-fatal):', cacheErr instanceof Error ? cacheErr.message : String(cacheErr));
       }
       return result as CachedEntitlements;
     }
