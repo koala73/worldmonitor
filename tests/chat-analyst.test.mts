@@ -2012,6 +2012,98 @@ describe('instrument matching reads the whole question, not the eight-term retri
   });
 });
 
+// #12106: bitcoin, European indices and the dollar index never reached the
+// block, which read only the stock and commodity bootstraps.
+const LIVE_CRYPTO = { quotes: [
+  { name: 'Bitcoin', symbol: 'BTC', price: 47645, change: 2.07188, sparkline: [] },
+  { name: 'Ethereum', symbol: 'ETH', price: 1890.5, change: -1.2, sparkline: [] },
+  { name: 'Chainlink', symbol: 'LINK', price: 11.2, change: 0.4, sparkline: [] },
+] };
+const LIVE_GOLD_EXTENDED = { drivers: [
+  { symbol: '^TNX', label: 'US 10Y Yield', value: 5.01, changePct: -0.2, correlation30d: 0.083 },
+  { symbol: 'DX-Y.NYB', label: 'DXY', value: 104.66, changePct: -0.23, correlation30d: 0.005 },
+] };
+function europeanEquitiesFixture() {
+  const rows: Array<[string, string, number, number]> = [
+    ['^GSPC', 'S&P 500', 7206.27, -1.24], ['AAPL', 'Apple', 230, 0.8], ['MSFT', 'Microsoft', 410, 0.3],
+    ['NVDA', 'NVIDIA', 128, 3.4], ['GOOGL', 'Alphabet', 170, -0.2], ['AMZN', 'Amazon', 185, 0.1], ['META', 'Meta', 600, 0.2],
+    ['^FTSE', 'FTSE 100', 9650.1, 0.31], ['^GDAXI', 'DAX', 23950.4, -0.42], ['^FCHI', 'CAC 40', 8010.7, 0.12], ['ASML', 'ASML', 900, 1.1],
+  ];
+  return { quotes: rows.map(([symbol, name, price, change]) => ({ symbol, name, display: symbol, price, change, sparkline: [] })) };
+}
+
+describe('#12106 — crypto, European indices and the dollar index reach the Market Data block', () => {
+  it('a bitcoin question carries the bitcoin quote and its 24h change', () => {
+    const out = buildMarketData(null, null, extractKeywords('Is bitcoin up or down today?'), undefined, { crypto: LIVE_CRYPTO });
+    assert.match(out, /^Crypto: Bitcoin \(BTC\) \$47645\.00 \(\+2\.07%, 24h change\)$/m, `got:\n${out}`);
+    assert.ok(!out.includes('ETH'), `only the named coin; got:\n${out}`);
+  });
+
+  it('"crypto" names every coin, and a coin\'s ambiguous ticker word does not', () => {
+    assert.match(buildMarketData(null, null, extractKeywords('How is crypto doing?'), undefined, { crypto: LIVE_CRYPTO }), /Ethereum \(ETH\)/);
+    assert.equal(buildMarketData(null, null, extractKeywords('Is there a link between oil and inflation?'), undefined, { crypto: LIVE_CRYPTO }), '');
+  });
+
+  it('"European stocks" selects the European indices', () => {
+    const out = buildMarketData(europeanEquitiesFixture(), null, extractKeywords('How are European stocks doing today?'));
+    for (const index of [/FTSE 100 \(\^FTSE\) 9650\.10 \(\+0\.31%\)/, /DAX \(\^GDAXI\) 23950\.40 \(-0\.42%\)/, /CAC 40 \(\^FCHI\) 8010\.70 \(\+0\.12%\)/]) {
+      assert.match(out, index, `got:\n${out}`);
+    }
+  });
+
+  it('a dollar index question carries DXY, and the 10-year yield beside it does not come along', () => {
+    const out = buildMarketData(null, liveCommoditiesFixture(), extractKeywords('What is the dollar index doing?'), undefined, { goldExtended: LIVE_GOLD_EXTENDED });
+    assert.match(commodityLine(out), /^Commodities: US Dollar Index \(DX-Y\.NYB\) 104\.66 \(-0\.23%\)/, `got:\n${out}`);
+    assert.ok(!out.includes('^TNX'), `got:\n${out}`);
+  });
+
+  it('an unnamed DXY is not in the block', () => {
+    const out = buildMarketData(null, liveCommoditiesFixture(), extractKeywords('Why is Brent up today?'), undefined, { goldExtended: LIVE_GOLD_EXTENDED });
+    assert.ok(!out.includes('DX-Y'), `got:\n${out}`);
+  });
+});
+
+describe('#12106 — assembleAnalystContext reads crypto and the dollar index only when asked', { concurrency: 1 }, () => {
+  const payloads = () => ({
+    'market:commodities-bootstrap:v1': liveCommoditiesFixture(),
+    'market:crypto:v1': LIVE_CRYPTO,
+    'market:gold-extended:v1': LIVE_GOLD_EXTENDED,
+  });
+
+  it('a bitcoin question reads market:crypto:v1 and grounds the quote', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'Is bitcoin up or down today?', 'Is bitcoin up or down today?');
+      assert.match(ctx.marketData, /Bitcoin \(BTC\) \$47645\.00 \(\+2\.07%, 24h change\)/, `got:\n${ctx.marketData}`);
+      assert.ok(!harness.requestedKeys.includes('market:gold-extended:v1'));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('a dollar index question reads market:gold-extended:v1 and grounds DXY', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What is the dollar index doing?', 'What is the dollar index doing?');
+      assert.match(ctx.marketData, /US Dollar Index \(DX-Y\.NYB\) 104\.66 \(-0\.23%/, `got:\n${ctx.marketData}`);
+      assert.ok(!harness.requestedKeys.includes('market:crypto:v1'));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('an unrelated question reads neither key', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      await assembleAnalystContext(undefined, 'all', 'Why is Brent up today?', 'Why is Brent up today?');
+      assert.ok(!harness.requestedKeys.includes('market:crypto:v1'), `read ${harness.requestedKeys.join(', ')}`);
+      assert.ok(!harness.requestedKeys.includes('market:gold-extended:v1'), `read ${harness.requestedKeys.join(', ')}`);
+    } finally {
+      harness.restore();
+    }
+  });
+});
+
 describe('assembleAnalystContext — the named instrument reaches the Market Data block', { concurrency: 1 }, () => {
   it('a Brent question grounds the Brent quote in the user turn', async () => {
     const harness = withStubbedRedis({ 'market:commodities-bootstrap:v1': liveCommoditiesFixture() });
