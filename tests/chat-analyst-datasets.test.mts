@@ -352,6 +352,10 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.doesNotMatch(text, /\b\d{1,3}(\.\d{1,3}){3}\b/, 'no IP address in the block');
     assert.match(buildCyberThreats(data, input('cyber threats hosted in China'))!, /Hosted in China: 8\.\nBy severity: 4 critical, 4 high\./);
     assert.match(buildCyberThreats(data, input('cyber threats hosted in Japan'))!, /None is hosted in Japan\./);
+    // Severity and type as two separate tallies left the model to guess which type was critical (#12102).
+    const threat = (type: string, level: string) => ({ country: 'RU', severity: `CRITICALITY_LEVEL_${level}`, type: `CYBER_THREAT_TYPE_${type}` });
+    const mixed = { threats: [...Array.from({ length: 3 }, () => threat('MALWARE_HOST', 'CRITICAL')), threat('MALWARE_HOST', 'HIGH'), ...Array.from({ length: 2 }, () => threat('C2_SERVER', 'HIGH'))] };
+    assert.match(buildCyberThreats(mixed, input('command and control servers in Russia'))!, /\nBy severity: 3 critical, 3 high\.\nBy type: 4 malware host \(3 critical, 1 high\), 2 c2 server \(all high\)\.\n/);
   });
 
   it('internet outages: an ended outage is not reported as ongoing', () => {
