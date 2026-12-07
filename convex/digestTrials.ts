@@ -173,6 +173,8 @@ export const getDigestTrialByUserId = internalQuery({
 
 export type MyDigestTrialStatus =
   | { state: "signed_out" }
+  // No users row yet (a new account mid-signup): the client keeps the offer.
+  | { state: "unknown" }
   | { state: "eligible" }
   | { state: "active" | "ended"; endsAt: number }
   | { state: "ineligible"; reason: Exclude<DigestTrialIneligibleReason, "TRIAL_ALREADY_USED"> };
@@ -191,6 +193,15 @@ export const getMyDigestTrialStatus = query({
     const email = typeof identity.email === "string" ? identity.email.trim().toLowerCase() : "";
     const eligibility = await isDigestTrialEligible(ctx, identity.subject, email, now);
     if (eligibility.eligible) return { state: "eligible" };
+    if (eligibility.reason === "ACCOUNT_PRE_LAUNCH") {
+      // isDigestTrialEligible also says pre-launch when the users row is
+      // missing, which for a brand-new account only means "not written yet".
+      const userRow = await ctx.db
+        .query("users")
+        .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
+        .first();
+      if (!userRow) return { state: "unknown" };
+    }
     if (eligibility.reason === "TRIAL_ALREADY_USED") {
       const endsAt = eligibility.trialEndsAt;
       return { state: now < endsAt ? "active" : "ended", endsAt };

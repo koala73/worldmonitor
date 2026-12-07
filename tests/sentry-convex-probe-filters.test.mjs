@@ -358,11 +358,21 @@ describe('sentry digest-trial refusal filters', () => {
     assert.equal(DIGEST_TRIAL_REFUSAL_CODES.includes('EMAIL_NOT_VERIFIED'), false);
   });
 
-  it('removes a live refusal filter whose code left the list, keeping the plan-change cohort', () => {
+  it('keeps a hand-added filter for another ConvexError code', () => {
+    const other = '*Uncaught ConvexError: *"code":"ENTITLEMENT_REQUIRED"*';
+    const all = generatedFilterPatterns(expectedInternalPatternsFromSource(REPO_CONVEX));
+    const { merged, removed } = mergeErrorMessageFilters([other, ...all], all);
+    assert.ok(merged.includes(other));
+    assert.equal(removed.includes(other), false);
+  });
+
+  it('removes a live refusal filter whose code was retired, keeping the plan-change cohort', () => {
     const stale = digestTrialRefusalPattern('RETIRED_TRIAL_REFUSAL');
     const all = generatedFilterPatterns(expectedInternalPatternsFromSource(REPO_CONVEX));
     const current = [stale, stale.toLowerCase(), ...all, ...PROTECTED_ERROR_MESSAGE_FILTERS];
-    const { merged, removed } = mergeErrorMessageFilters(current, all);
+    const { merged, removed } = mergeErrorMessageFilters(current, all, {
+      retiredDigestTrialCodes: ['RETIRED_TRIAL_REFUSAL'],
+    });
     assert.equal(merged.includes(stale), false);
     assert.equal(merged.includes(stale.toLowerCase()), false);
     assert.ok(removed.includes(stale));

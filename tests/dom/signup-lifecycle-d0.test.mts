@@ -212,7 +212,8 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
     expect(el.querySelector('[data-lifecycle-start-trial]')).toBeNull();
     expect(el.textContent).toContain('ended on 6 Dec 2026');
-    expect(el.querySelector<HTMLAnchorElement>('[data-lifecycle-pro-plans]')?.getAttribute('href')).toBe('/pro#pricing');
+    // An absolute URL, so the desktop app (tauri://localhost) reaches the public plans page.
+    expect(el.querySelector<HTMLAnchorElement>('[data-lifecycle-pro-plans]')?.getAttribute('href')).toBe('https://worldmonitor.app/pro#pricing');
   });
 
   it('turns a TRIAL_ALREADY_USED refusal at click time into the active-trial notice', async () => {
@@ -234,6 +235,11 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(el.querySelector('[data-lifecycle-start-trial]')).toBeNull();
     expect(el.querySelector('.wm-lifecycle-status--error')).toBeNull();
     expect(el.textContent).not.toContain('already used its');
+    // The removed button held focus: the explanation takes it, so a screen
+    // reader says why the offer went away.
+    const subtitle = el.querySelector<HTMLElement>('.wm-lifecycle-subtitle')!;
+    expect(document.activeElement).toBe(subtitle);
+    expect(el.getAttribute('aria-describedby')).toBe(subtitle.id);
   });
 
   it('loads the trial notice for the S0 link and falls back to the offer when the status is unknown', async () => {
@@ -244,11 +250,13 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     const query = vi.fn();
     __setConvexClientForTests({
       query,
-      mutation: vi.fn(),
+      // users:ensureRecord succeeds, so the users-row wait resolves at once.
+      mutation: vi.fn(async () => ({ ok: true })),
       setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
         onChange?.(true);
       },
     } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    expect(await waitForUserRecordEnsured('user_s0', 1_000)).toBe(true);
 
     query.mockResolvedValueOnce({ state: 'active', endsAt: 5_000 });
     expect(await loadDigestTrialNotice('user_s0')).toEqual({ state: 'active', endsAt: 5_000 });
@@ -262,11 +270,36 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     query.mockRejectedValueOnce(new Error("Could not find public function for 'digestTrials:getMyDigestTrialStatus'"));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(await loadDigestTrialNotice('user_s0')).toBeNull();
+    query.mockResolvedValueOnce({ state: 'unknown' });
+    expect(await loadDigestTrialNotice('user_s0')).toBeNull();
     vi.useFakeTimers();
     query.mockReturnValueOnce(new Promise(() => {}));
     const pending = loadDigestTrialNotice('user_s0');
-    await vi.advanceTimersByTimeAsync(5_100);
+    await vi.advanceTimersByTimeAsync(6_100);
     expect(await pending).toBeNull();
+  });
+
+  it('bounds the S0 status load by one deadline that covers the Convex sign-in wait', async () => {
+    __setClerkInstanceForTests({
+      user: { id: 'user_s0_slow', primaryEmailAddress: { emailAddress: 's0@worldmonitor-qa.io' } },
+      session: { getToken: async () => 'jwt_test' },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    const query = vi.fn(async () => ({ state: 'active', endsAt: 5_000 }));
+    // Convex auth never confirms.
+    __setConvexClientForTests({
+      query,
+      mutation: vi.fn(),
+      setAuth: () => {},
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    vi.useFakeTimers();
+    let settled = false;
+    const pending = loadDigestTrialNotice('user_s0_slow').finally(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(6_100);
+    expect(settled).toBe(true);
+    expect(await pending).toBeNull();
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('strips ?action=start-digest-trial, handles logged-out sign-in + OAuth redirect + SecurityError storage', () => {

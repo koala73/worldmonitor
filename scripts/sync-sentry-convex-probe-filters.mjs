@@ -56,7 +56,10 @@ import { parseArgs } from 'node:util';
 
 import { isMainModule } from './lib/main-module.mjs';
 import { PLAN_CHANGE_REFUSAL_KINDS } from '../shared/plan-change-refusals.ts';
-import { DIGEST_TRIAL_REFUSAL_CODES } from '../shared/digest-trial-refusals.ts';
+import {
+  DIGEST_TRIAL_REFUSAL_CODES,
+  RETIRED_DIGEST_TRIAL_REFUSAL_CODES,
+} from '../shared/digest-trial-refusals.ts';
 import {
   convexMissingPublicFunctionPattern,
   listInternalMissingPublicFunctionPatterns,
@@ -163,6 +166,22 @@ export function digestTrialRefusalPatterns(codes = DIGEST_TRIAL_REFUSAL_CODES) {
 }
 
 /**
+ * True for a live line that this script manages as a digest-trial refusal
+ * filter: one for a current or retired code. Filters for other ConvexError
+ * codes share the prefix and are left alone.
+ *
+ * @param {string} line
+ * @param {readonly string[]} retiredCodes
+ * @returns {boolean}
+ */
+function isManagedDigestTrialFilter(line, retiredCodes) {
+  const lower = line.toLowerCase();
+  return [...DIGEST_TRIAL_REFUSAL_CODES, ...retiredCodes].some(
+    (code) => lower === digestTrialRefusalPattern(code).toLowerCase(),
+  );
+}
+
+/**
  * Every source-generated pattern, in committed-list order.
  *
  * @param {string[]} internalPatterns
@@ -197,18 +216,25 @@ export function joinErrorMessageFilters(lines) {
  *
  * - Generated internal patterns become the sole Convex "missing public
  *   function" cohort (legacy tutorial globs are dropped).
- * - Generated plan-change and digest-trial refusal patterns become the sole
- *   refusal cohorts: a live refusal filter whose kind or code left its shared
- *   list is removed, so it reports again.
+ * - Generated plan-change refusal patterns become the sole plan-change
+ *   cohort: a live filter whose kind left its list is removed. A digest-trial
+ *   code filter is removed only when its code is listed in
+ *   RETIRED_DIGEST_TRIAL_REFUSAL_CODES, so a hand-added filter for another
+ *   ConvexError code survives.
  * - Protected non-probe lines are always retained.
  * - Any other non-Convex-probe line from the live option is retained so an
  *   unrelated hand-added filter is not wiped by this sync.
  *
  * @param {string[]} currentLines
  * @param {string[]} generatedInternalPatterns
+ * @param {{ retiredDigestTrialCodes?: readonly string[] }} [options]
  * @returns {{ merged: string[], appended: string[], removed: string[], preservedOther: string[] }}
  */
-export function mergeErrorMessageFilters(currentLines, generatedInternalPatterns) {
+export function mergeErrorMessageFilters(
+  currentLines,
+  generatedInternalPatterns,
+  { retiredDigestTrialCodes = RETIRED_DIGEST_TRIAL_REFUSAL_CODES } = {},
+) {
   const generatedSet = new Set(generatedInternalPatterns);
   const protectedSet = new Set(PROTECTED_ERROR_MESSAGE_FILTERS);
   const legacySet = new Set(LEGACY_TUTORIAL_PROBE_FILTERS);
@@ -227,7 +253,7 @@ export function mergeErrorMessageFilters(currentLines, generatedInternalPatterns
       // Sentry matches case-insensitively, so a hand-edited lowercase copy of
       // a retired refusal filter would still drop events.
       || line.toLowerCase().startsWith(PLAN_CHANGE_REFUSAL_FILTER_PREFIX.toLowerCase())
-      || line.toLowerCase().startsWith(DIGEST_TRIAL_REFUSAL_FILTER_PREFIX.toLowerCase())
+      || isManagedDigestTrialFilter(line, retiredDigestTrialCodes)
     ) {
       removed.push(line);
       continue;

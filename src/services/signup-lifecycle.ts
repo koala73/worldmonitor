@@ -229,7 +229,9 @@ export function digestTrialNoticeFromResult(
   return message ? { state: 'ineligible', message } : null;
 }
 
-const TRIAL_STATUS_TIMEOUT_MS = 5_000;
+// One deadline for the whole optional load (Convex sign-in, the users row,
+// the query), so the S0 screen never waits longer than this to open.
+const TRIAL_STATUS_TIMEOUT_MS = 6_000;
 
 /**
  * Before the S0 email link offers the trial, ask Convex whether this account
@@ -239,13 +241,24 @@ const TRIAL_STATUS_TIMEOUT_MS = 5_000;
  */
 export async function loadDigestTrialNotice(userId: string): Promise<DigestTrialNotice | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let expired = false;
+  const load = async () => {
+    // Like loadD0LifecycleState: a new account's users row may not exist yet.
+    const [, bound] = await Promise.all([
+      waitForUserRecordEnsured(userId, TRIAL_STATUS_TIMEOUT_MS),
+      boundClient(userId),
+    ]);
+    if (!bound || expired) return null;
+    return bound.client.query(bound.api.digestTrials.getMyDigestTrialStatus, {});
+  };
   try {
-    const bound = await boundClient(userId);
-    if (!bound) return null;
     const status = await Promise.race([
-      bound.client.query(bound.api.digestTrials.getMyDigestTrialStatus, {}),
+      load(),
       new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), TRIAL_STATUS_TIMEOUT_MS);
+        timer = setTimeout(() => {
+          expired = true;
+          resolve(null);
+        }, TRIAL_STATUS_TIMEOUT_MS);
       }),
     ]);
     if (!status) return null;

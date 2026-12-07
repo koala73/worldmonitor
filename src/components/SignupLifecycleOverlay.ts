@@ -1,4 +1,6 @@
 import { CURATED_COUNTRIES } from '@/config/countries';
+import { WEB_APP_ORIGIN } from '@/config/web-origin';
+import { openExternalUrl } from '@/services/external-navigation';
 import type { FollowMutationResult } from '@/services/followed-countries';
 import {
   digestTrialNoticeFromResult,
@@ -102,6 +104,9 @@ const OVERLAY_CSS = `
 .wm-lifecycle-close:focus-visible {
   color: #ffffff;
   border-color: #4b5a6e;
+  outline: none;
+}
+.wm-lifecycle-subtitle:focus {
   outline: none;
 }
 .wm-lifecycle-subtitle {
@@ -348,7 +353,10 @@ export function mountSignupLifecycleOverlay(
   header.append(headingWrap, closeBtn);
 
   const subtitle = doc.createElement('p');
+  subtitle.id = 'wm-lifecycle-subtitle';
   subtitle.className = 'wm-lifecycle-subtitle';
+  subtitle.tabIndex = -1;
+  overlay.setAttribute('aria-describedby', subtitle.id);
   subtitle.textContent = isD0
     ? 'Daily AI intelligence brief emailed every morning. No card required — it stops cleanly after day 7.'
     : 'Start one free 7-day trial of the daily Pro intelligence brief. No payment method is required and nothing bills after day 7.';
@@ -398,25 +406,32 @@ export function mountSignupLifecycleOverlay(
   // Replaces the offer with the account's trial state. Used when the account
   // is known to be ineligible before the overlay opens, and when a start is
   // refused, so the user never sees an offer followed by an error.
-  const showNotice = (notice: DigestTrialNotice): void => {
+  const showNotice = (notice: DigestTrialNotice, moveFocus: boolean): void => {
     const copy = noticeCopy(notice);
     overlay.setAttribute('data-lifecycle-notice', notice.state);
     title.textContent = copy.title;
     subtitle.textContent = copy.body;
-    const hadFocus = trialSection.contains(doc.activeElement);
     if (notice.state === 'ended') {
       const proLink = doc.createElement('a');
       proLink.className = 'wm-lifecycle-primary';
-      proLink.href = '/pro#pricing';
+      // Absolute, and opened like the other upgrade links, so the desktop
+      // app (tauri://localhost) reaches the public plans page.
+      proLink.href = `${WEB_APP_ORIGIN}/pro#pricing`;
+      proLink.addEventListener('click', (event) => {
+        event.preventDefault();
+        void openExternalUrl(proLink.href);
+      });
       proLink.setAttribute('data-lifecycle-pro-plans', '');
       proLink.setAttribute('data-umami-event', `${umamiPrefix}-trial-ended-pro`);
       proLink.textContent = 'See Pro plans';
       trialSection.replaceWith(proLink);
-      if (hadFocus) proLink.focus();
     } else {
       trialSection.remove();
-      if (hadFocus) dismissBtn.focus();
     }
+    // After a refused start the clicked button is gone (and a disabled button
+    // may already have dropped focus): move focus to the explanation so a
+    // screen reader says why the offer went away.
+    if (moveFocus) subtitle.focus();
   };
 
   if (isD0 && options.deps.followCountry) {
@@ -588,7 +603,7 @@ export function mountSignupLifecycleOverlay(
 
     const notice = digestTrialNoticeFromResult(result);
     if (notice) {
-      showNotice(notice);
+      showNotice(notice, true);
       return;
     }
     trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
@@ -603,7 +618,7 @@ export function mountSignupLifecycleOverlay(
   });
 
   let closed = false;
-  if (options.notice) showNotice(options.notice);
+  if (options.notice) showNotice(options.notice, false);
   const focusTrap = createFocusTrap(overlay, {
     onEscape: () => dismiss(),
     initialFocus: options.notice || startBtn.disabled ? dismissBtn : startBtn,

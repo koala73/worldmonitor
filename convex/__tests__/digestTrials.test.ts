@@ -756,6 +756,10 @@ describe("7-day Pro digest trial (#11548)", () => {
   test("getMyDigestTrialStatus reports eligible, active, ended and ineligible accounts so the S0 link never offers a second trial", async () => {
     const t = convexTest(schema, modules);
     expect(await t.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({ state: "signed_out" });
+    // A brand-new account whose users row is not written yet is not pre-launch.
+    expect(
+      await t.withIdentity(VERIFIED_USER).query(api.digestTrials.getMyDigestTrialStatus, {}),
+    ).toEqual({ state: "unknown" });
 
     await t.run(async (ctx) => {
       await ctx.db.insert("users", {

@@ -17,4 +17,10 @@ export const DIGEST_TRIAL_REFUSAL_CODES = [
   "ACCOUNT_DELETING",
 ] as const;
 
+/**
+ * Codes moved out of DIGEST_TRIAL_REFUSAL_CODES. The sync removes their live
+ * Sentry filters so they report again. Other `"code":` filters are kept.
+ */
+export const RETIRED_DIGEST_TRIAL_REFUSAL_CODES: readonly string[] = [];
+
 export type DigestTrialRefusalCode = (typeof DIGEST_TRIAL_REFUSAL_CODES)[number];
