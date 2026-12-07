@@ -13,6 +13,7 @@ import {
   selectRelevantArticles,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-context.ts';
 import type { AiRoutingDecision } from '../server/_shared/ai-routing-policy.ts';
+import { DATA_ROUTE_SYSTEM_PROMPT } from '../server/worldmonitor/intelligence/v1/chat-analyst-data-router.ts';
 import { matchPlaces, resolveGeoScope } from '../server/worldmonitor/intelligence/v1/chat-analyst-geo-scope.ts';
 import { sameStory } from '../server/worldmonitor/intelligence/v1/chat-analyst-retrieval.ts';
 
@@ -418,6 +419,13 @@ function withStubbedRetrievalEnv(
     if (url.includes('openrouter.ai') && url.includes('/chat/completions')) {
       const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string; messages?: Array<{ role: string; content: string }> };
       const userMsg = body.messages?.find((m) => m.role === 'user')?.content ?? '';
+      // The data router (#12102) asks the same provider beside the translator. These
+      // tests count translator calls, so its call is answered ("no data tool") and not counted.
+      if (body.messages?.some((m) => m.role === 'system' && m.content === DATA_ROUTE_SYSTEM_PROMPT)) {
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: '{"tools":[]}' }, finish_reason: 'stop' }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
       llmCalls.push(userMsg);
       if (typeof body.model === 'string') llmModels.push(body.model);
       const reply = translateResponse(userMsg);
@@ -763,13 +771,14 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
         routingDecisionPromise: DEFAULT_ROUTING,
         onProviderAccepted: () => { accepted += 1; },
       });
-      assert.equal(accepted, 1);
+      // The translator and the data router (#12102) each reach a provider once.
+      assert.equal(accepted, 2);
 
       await assembleAnalystContext(undefined, 'all', frQuake, frQuake, {
         routingDecisionPromise: DEFAULT_ROUTING,
         onProviderAccepted: () => { accepted += 1; },
       });
-      assert.equal(accepted, 1, 'cache hit must not fire onProviderAccepted');
+      assert.equal(accepted, 2, 'cache hit must not fire onProviderAccepted');
       assert.equal(quotaEnv.llmCalls.length, 1);
     } finally {
       quotaEnv.restore();
