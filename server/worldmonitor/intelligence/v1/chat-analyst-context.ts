@@ -2319,9 +2319,6 @@ export async function assembleAnalystContext(
     { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
   );
 
-  const headlineKeywords = effectiveQuery
-    ? dropGenericQuestionWords(extractKeywords(normalizeRetrievalQuery(effectiveQuery), Number.POSITIVE_INFINITY)).slice(0, MAX_KEYWORDS)
-    : [];
   // Every term, not the retrieval cap: the instrument a long question names
   // may sit past its eighth content word.
   const instrumentTerms = effectiveQuery ? extractKeywords(effectiveQuery, Number.POSITIVE_INFINITY) : [];
@@ -2343,6 +2340,15 @@ export async function assembleAnalystContext(
   // the brief open in the panel; else one carried from the prior turn. With
   // two or more named countries there is no single focus.
   const question = effectiveQuery ? resolveQuestionScope(effectiveQuery, effectiveCurrentTurn) : undefined;
+  // Combine filtered topic keywords with resolved place phrases (e.g. "middle east"
+  // as one phrase rather than split "middle" + "east", which matched "Copper Mountain East").
+  const headlineKeywords = question
+    ? [...new Set([
+        ...question.keywords,
+        ...question.scope.countries.map((c) => c.label.replace(/^the\s+/i, '').toLowerCase()),
+        ...question.scope.regions.map((r) => (r.phrases[0] ?? r.label.replace(/^the\s+/i, '')).toLowerCase()),
+      ])].slice(0, MAX_KEYWORDS)
+    : [];
   const askedIso2 = question?.scope.countries.map((c) => c.code) ?? [];
   const currentIso2 = effectiveCurrentTurn ? resolveQuestionScope(effectiveCurrentTurn).scope.countries.map((c) => c.code) : askedIso2;
   const geoIso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext) ? geoContext.toUpperCase() : null;

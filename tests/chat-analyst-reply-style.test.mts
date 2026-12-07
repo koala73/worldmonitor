@@ -666,12 +666,14 @@ describe('counted list requests and company-beneficiary guidance', () => {
 
   it('adds targeted company guidance beside beneficiary and exposure questions only', () => {
     const ben = analystCompanyNote('Give me 10 companies that will benefit from what is happening with cyber.');
-    assert.match(ben, /Name real, specific companies/);
+    assert.match(ben, /Name distinct, real, specific companies/);
+    assert.match(ben, /never repeat the same company/);
     assert.match(ben, /never victims/);
     assert.match(ben, /never generic categories/);
 
     const exp = analystCompanyNote('Which companies are hurt by recent cyber attacks?');
-    assert.match(exp, /Name real, specific companies directly affected/);
+    assert.match(exp, /Name distinct, real, specific companies directly affected/);
+    assert.match(exp, /never default to unrelated big-tech/);
     assert.doesNotMatch(exp, /never victims/);
 
     for (const nonCompany of [

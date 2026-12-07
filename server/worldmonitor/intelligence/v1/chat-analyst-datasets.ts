@@ -973,7 +973,8 @@ export const ANALYST_DATASETS: readonly DatasetDefinition[] = [
     panels: [],
     layers: ['natural'],
     phrases: [
-      'natural disaster', 'natural disasters', 'natural hazard', 'natural hazards', 'hurricane', 'hurricanes',
+      'natural disaster', 'natural disasters', 'natural hazard', 'natural hazards', 'extreme weather', 'severe weather',
+      'severe storm', 'severe storms', 'hurricane', 'hurricanes',
       'cyclone', 'cyclones', 'typhoon', 'typhoons', 'tropical storm', 'tropical storms', 'volcano', 'volcanoes',
       'volcanic', 'eruption', 'eruptions', 'flooding', 'floods in', 'flash flood', 'flash floods', 'flood warning',
       'flood warnings', 'drought', 'droughts', 'landslide', 'landslides',

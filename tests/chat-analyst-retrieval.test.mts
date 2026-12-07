@@ -801,6 +801,10 @@ describe('cyber and company-beneficiary retrieval', () => {
       resolveQuestionScope('Which companies are affected by recent cyber attacks and cyber threats?').keywords,
       ['cyberattacks', 'cyberthreats'],
     );
+    assert.deepEqual(
+      resolveQuestionScope('Give me 5 companies that will be hurt by what is happening in the Middle East.').keywords,
+      [],
+    );
   });
 
   it('matches real cybersecurity/cyberattack articles and rejects unrelated "companies" and "security" noise', () => {
@@ -902,5 +906,24 @@ describe('cyber and company-beneficiary retrieval', () => {
     }, japanCyber);
     assert.ok(forecasts.includes('Cyber attack disrupts European payments'), forecasts);
     assert.ok(!forecasts.includes('Oil transit halted in Hormuz'), forecasts);
+
+    // A multi-word region ("Middle East") passed as one phrase must not match an
+    // unrelated headline that only carries the word "East" ("Copper Mountain East").
+    const regionGdelt = {
+      fetchedAt: '2026-12-07T12:30:00.000Z',
+      topics: [{
+        id: 'nuclear',
+        fetchedAt: '2026-12-07T12:30:00.000Z',
+        articles: [
+          { title: 'Copper Mountain East, Wyoming uranium drill targets defined', source: 'nugget.ca', date: '20261207T120000Z' },
+          { title: 'Middle East diplomatic talks stall over Gulf shipping', source: 'reuters.com', date: '20261207T115000Z' },
+        ],
+      }],
+    };
+    const meScope = resolveQuestionScope('Give me 5 companies that will be hurt by what is happening in the Middle East.');
+    const meKeywords = [...meScope.keywords, ...meScope.scope.regions.map((r) => (r.phrases[0] ?? r.label.replace(/^the\s+/i, '')).toLowerCase())];
+    const meLive = buildHeadlinesFromGdeltIntel(regionGdelt, 'all', meKeywords, Date.UTC(2026, 11, 7, 12, 40), null, meScope.names);
+    assert.ok(meLive.includes('Middle East diplomatic talks'), meLive);
+    assert.ok(!meLive.includes('Copper Mountain East'), 'Middle East phrase must not match standalone "East" in Wyoming');
   });
 });
