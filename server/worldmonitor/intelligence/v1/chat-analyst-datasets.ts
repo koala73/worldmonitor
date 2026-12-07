@@ -151,13 +151,14 @@ function countBy<T>(items: readonly T[], key: (item: T) => string): Array<[strin
  * holds: a capped list was read as complete (#12104). On a ranked list `ranked`
  * says what the unlisted rows are ("are no larger"); otherwise one not named is
  * not ruled out. Worded about the world, not the list: "not itemized" was
- * copied into answers. `floor` marks a total that is only a lower bound.
+ * copied into answers. `floor` marks a total that is only a lower bound, and
+ * `detail` breaks down the rows left out.
  */
-function cappedList(order: string, shown: number, total: number, opts: { ranked?: string; floor?: boolean } = {}): string {
+function cappedList(order: string, shown: number, total: number, opts: { ranked?: string; floor?: boolean; detail?: string } = {}): string {
   if (shown >= total && !opts.floor) return `${order}:`;
   const rest = opts.ranked
     ? `${opts.floor ? 'the others' : `the other ${total - shown}`} ${opts.ranked}`
-    : `${opts.floor ? 'more' : `${total - shown} more`} are tracked: one not named below is not ruled out`;
+    : `${opts.floor ? 'more' : `${total - shown} more`} are tracked${opts.detail ? `: ${opts.detail};` : ':'} one not named below is not ruled out`;
   return `${order}, ${shown} of ${opts.floor ? 'at least ' : ''}${total} (${rest}):`;
 }
 
@@ -1010,7 +1011,13 @@ export function buildDiseaseOutbreaks(data: unknown, input: DatasetBuildInput): 
   // is the count of rows the model reads.
   const order = lead.size ? 'Reports naming those diseases first, then highest alert level and newest' : 'Highest alert level and newest first';
   for (let k = rowLines.length; k > 0; k -= 1) {
-    const body = [...lines, cappedList(order, k, pool.length), ...rowLines.slice(0, k)].join('\n');
+    // The levels of the rows left out: "eight on alert" was read off 8 rows
+    // while the header counted 20 alert (#12104).
+    const listed = new Set(shown.slice(0, k));
+    const left = [...countBy(pool.filter((o) => !listed.has(o)), level)]
+      .sort((a, b) => (OUTBREAK_RANK[b[0]] ?? 0) - (OUTBREAK_RANK[a[0]] ?? 0));
+    const detail = andList(left.map(([l, n]) => `${n} ${l || 'unrated'}`));
+    const body = [...lines, cappedList(order, k, pool.length, { detail }), ...rowLines.slice(0, k)].join('\n');
     if (body.length <= MAX_DATASET_BLOCK_CHARS || k === 1) return body;
   }
   return lines.join('\n');

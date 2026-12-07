@@ -609,7 +609,7 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
     assert.equal(rows.length, 8);
     assert.match(rows[0]!, /^- Ebola, CD: alert/);
     assert.ok(rows.some((r) => r.startsWith('- Measles, Cholera, NG: watch')), rows.join('\n'));
-    assert.match(text, /Reports naming those diseases first, then highest alert level and newest, 8 of 63 \(55 more are tracked: one not named below is not ruled out\):/);
+    assert.match(text, /Reports naming those diseases first, then highest alert level and newest, 8 of 63 \(55 more are tracked: [^;]+; one not named below is not ruled out\):/);
     // Every row the heading counts fits under the block cap, long summaries and all.
     const long = outbreaks();
     for (const o of long.outbreaks) Object.assign(o, { summary: 'x'.repeat(300), location: 'Democratic Republic of the Congo', cases: 25_269 });
@@ -625,7 +625,16 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
   it('disease outbreaks: a question naming no disease is told the rows are a subset', () => {
     const text = buildDiseaseOutbreaks(outbreaks(), input('Any disease outbreaks?'))!;
     assert.doesNotMatch(text, /Reports naming/);
-    assert.match(text, /\nHighest alert level and newest first, 8 of 63 \(55 more are tracked: one not named below is not ruled out\):\n- Measles, BD: alert/);
+    assert.match(text, /\nHighest alert level and newest first, 8 of 63 \(55 more are tracked: [^;]+; one not named below is not ruled out\):\n- Measles, BD: alert/);
+  });
+
+  it('disease outbreaks: a capped list says how many of each alert level it leaves out', () => {
+    // "Eight outbreaks are on alert" was read off 8 rows while the header counted 20 (#12104).
+    const report = (alertLevel: string, i: number) => ({ disease: 'Measles', location: `Place ${i}`, countryCode: 'BD', alertLevel, publishedAt: now - i * 60_000 });
+    const data = { fetchedAt: now, outbreaks: [...Array.from({ length: 10 }, (_, i) => report('alert', i)), ...Array.from({ length: 3 }, (_, i) => report('watch', 10 + i))] };
+    const text = buildDiseaseOutbreaks(data, input('Which disease outbreaks are on alert right now?'))!;
+    assert.match(text, /^Disease outbreak reports tracked: 13 \(10 alert, 3 watch\)\. /);
+    assert.match(text, /\nHighest alert level and newest first, 8 of 13 \(5 more are tracked: 2 alert and 3 watch; one not named below is not ruled out\):\n/);
   });
 
   function hazards() {
