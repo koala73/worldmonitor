@@ -147,14 +147,18 @@ function countBy<T>(items: readonly T[], key: (item: T) => string): Array<[strin
 }
 
 /**
- * The heading of a list cut to its first rows. The model read a missing row
- * as a missing thing (#12104), so the heading says the rest exist.
+ * The heading of a list that may be cut short, saying how many of how many it
+ * holds: a capped list was read as complete (#12104). On a ranked list `ranked`
+ * says what the unlisted rows are ("are no larger"); otherwise one not named is
+ * not ruled out. Worded about the world, not the list: "not itemized" was
+ * copied into answers. `floor` marks a total that is only a lower bound.
  */
-function cappedList(order: string, shown: number, total: number, totalIsFloor = false): string {
-  if (totalIsFloor) return `${order}, ${shown} of at least ${total} (the others are not itemized: a missing one is not evidence of absence):`;
-  return shown < total
-    ? `${order}, ${shown} of ${total} (the other ${total - shown} are not itemized: a missing one is not evidence of absence):`
-    : `${order}:`;
+function cappedList(order: string, shown: number, total: number, opts: { ranked?: string; floor?: boolean } = {}): string {
+  if (shown >= total && !opts.floor) return `${order}:`;
+  const rest = opts.ranked
+    ? `${opts.floor ? 'the others' : `the other ${total - shown}`} ${opts.ranked}`
+    : `${opts.floor ? 'more' : `${total - shown} more`} are tracked: one not named below is not ruled out`;
+  return `${order}, ${shown} of ${opts.floor ? 'at least ' : ''}${total} (${rest}):`;
 }
 
 /** `10% above`, `98% below`, `level with`: the model misjudged the direction itself (#12104). */
@@ -217,19 +221,19 @@ export function buildEarthquakes(data: unknown, input: DatasetBuildInput): strin
   const lines = [
     `The feed holds magnitude 4.5 and larger earthquakes worldwide for the past 7 days (${quakes.length} in total). ${snapshotLine(input.fetchedAt)}`.trim(),
     last24.length
-      ? `Last 24 hours: ${last24.length} at M4.5+, ${m5} of them M5.0 or larger. ${cappedList('Largest first', Math.min(6, last24.length), last24.length)}`
+      ? `Last 24 hours: ${last24.length} at M4.5+, ${m5} of them M5.0 or larger. ${cappedList('Largest first', Math.min(6, last24.length), last24.length, { ranked: 'are no larger' })}`
       : 'Last 24 hours: no earthquake of magnitude 4.5 or larger.',
     ...last24.slice(0, 6).map(quakeLine),
   ];
   if (input.scope) {
     const inScope = quakes.filter((q) => textInScope(input.scope!, clean(q.place, 120))).sort(byMagnitude);
     lines.push(inScope.length
-      ? `Past 7 days naming ${scopeLabel(input.scope)}: ${inScope.length}. ${cappedList('Largest first', Math.min(5, inScope.length), inScope.length)}`
+      ? `Past 7 days naming ${scopeLabel(input.scope)}: ${inScope.length}. ${cappedList('Largest first', Math.min(5, inScope.length), inScope.length, { ranked: 'are no larger' })}`
       : `Past 7 days: no M4.5+ earthquake in the feed names ${scopeLabel(input.scope)}.`);
     lines.push(...inScope.slice(0, 5).map(quakeLine));
   } else {
     const week = [...quakes].sort(byMagnitude).slice(0, 3);
-    if (week.length) lines.push(cappedList('Largest in the past 7 days', week.length, quakes.length), ...week.map(quakeLine));
+    if (week.length) lines.push(cappedList('Largest in the past 7 days', week.length, quakes.length, { ranked: 'are no larger' }), ...week.map(quakeLine));
   }
   return lines.join('\n');
 }
@@ -252,6 +256,9 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
   // They are filed by province, so a question about Canada takes them all.
   const canada = input.scope?.countries.some((c) => c.code === 'CA') ?? false;
   const agency = all.filter((d) => d.source === 'cwfis' && d.kind !== 'prescribed' && (canada || inScope(d)));
+  // The key keeps the largest agency fires up to its slot count, so a full set
+  // is a floor, and any fire left out is smaller than every one kept.
+  const agencyFloor = agency.length >= AGENCY_FIRE_SLOTS;
 
   const lines = [
     `Satellite thermal detections cover a set of monitored regions, not the whole world, and include gas flares and industrial heat in oil-producing regions, so a count is not a count of wildfires. ${snapshotLine(input.fetchedAt)}`.trim(),
@@ -273,7 +280,7 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
       entry.maxFrp = Math.max(entry.maxFrp, num(d.frp) ?? 0);
       byRegion.set(region, entry);
     }
-    lines.push(`${int(satellite.length)} satellite fire detections${input.scope ? ` in ${scopeLabel(input.scope)}` : ''}${newest ? `, newest ${utcMinute(newest)}` : ''}. ${cappedList('By region (detections, strongest fire radiative power), most detections first', Math.min(8, byRegion.size), byRegion.size)}`);
+    lines.push(`${int(satellite.length)} satellite fire detections${input.scope ? ` in ${scopeLabel(input.scope)}` : ''}${newest ? `, newest ${utcMinute(newest)}` : ''}. ${cappedList('By region (detections, strongest fire radiative power), most detections first', Math.min(8, byRegion.size), byRegion.size, { ranked: 'have no more detections' })}`);
     for (const [region, { count, maxFrp }] of [...byRegion.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 8)) {
       lines.push(`- ${region}: ${int(count)}, max ${maxFrp.toFixed(0)} MW`);
     }
@@ -284,7 +291,7 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
     lines.push(`0 satellite fire detections${input.scope ? ` in ${scopeLabel(input.scope)}` : ''}.`);
   }
   if (agency.length) {
-    lines.push(cappedList('Canada, agency-reported active wildfires, largest by area first', Math.min(5, agency.length), agency.length, agency.length >= AGENCY_FIRE_SLOTS));
+    lines.push(cappedList('Canada, agency-reported active wildfires, largest by area first', Math.min(5, agency.length), agency.length, { ranked: 'are no larger', floor: agencyFloor }));
     const largest = [...agency].sort((a, b) => (num(b.fireSize) ?? 0) - (num(a.fireSize) ?? 0)).slice(0, 5);
     for (const fire of largest) {
       const stage = CONTROL_STAGES[clean(fire.stageOfControl, 4)] ?? '';

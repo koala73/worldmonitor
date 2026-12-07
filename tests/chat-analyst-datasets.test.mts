@@ -249,7 +249,7 @@ describe('analyst dataset blocks from a production snapshot', () => {
     const text = buildEarthquakes(snapshot.keys['seismology:earthquakes:v1'], input('any earthquakes?'))!;
     assert.match(text, /Last 24 hours: 16 at M4\.5\+, 5 of them M5\.0 or larger/);
     assert.match(text, /- M5\.6, D'Entrecasteaux Islands region, 10 km deep, 2026-12-06 12:21 UTC/);
-    assert.match(text, /Largest in the past 7 days, 3 of 34 \(the other 31 are not itemized: a missing one is not evidence of absence\):\n- M7\.4/);
+    assert.match(text, /Largest in the past 7 days, 3 of 34 \(the other 31 are no larger\):\n- M7\.4/);
   });
 
   it('earthquakes: a named country gets its own rows, or an explicit none', () => {
@@ -283,7 +283,7 @@ describe('analyst dataset blocks from a production snapshot', () => {
     // The dashboard key holds the strongest detections of a larger total.
     assert.match(text, /Active detections tracked: 2,134\. The figures below cover the 60 strongest, the set the map draws\./);
     assert.match(text, /48 satellite fire detections, newest 2026-12-06 10:40 UTC\. By region \(detections, strongest fire radiative power\), most detections first:\n- Saudi Arabia: 21, max 116 MW/);
-    assert.match(text, /Canada, agency-reported active wildfires, largest by area first, 5 of 12 \(the other 7 are not itemized: a missing one is not evidence of absence\):\n- British Columbia: 165,909 ha, under control/);
+    assert.match(text, /Canada, agency-reported active wildfires, largest by area first, 5 of 12 \(the other 7 are no larger\):\n- British Columbia: 165,909 ha, under control/);
     assert.match(buildWildfires(data, input('wildfires in Japan'))!, /None of the strongest detections is filed under Japan\./);
     // Canadian agency fires are filed by province.
     // Only the strongest detections are held, so none in Canada is not zero fires in Canada.
@@ -609,7 +609,7 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
     assert.equal(rows.length, 8);
     assert.match(rows[0]!, /^- Ebola, CD: alert/);
     assert.ok(rows.some((r) => r.startsWith('- Measles, Cholera, NG: watch')), rows.join('\n'));
-    assert.match(text, /Reports naming those diseases first, then highest alert level and newest, 8 of 63 \(the other 55 are not itemized: a missing one is not evidence of absence\):/);
+    assert.match(text, /Reports naming those diseases first, then highest alert level and newest, 8 of 63 \(55 more are tracked: one not named below is not ruled out\):/);
     // Every row the heading counts fits under the block cap, long summaries and all.
     const long = outbreaks();
     for (const o of long.outbreaks) Object.assign(o, { summary: 'x'.repeat(300), location: 'Democratic Republic of the Congo', cases: 25_269 });
@@ -625,7 +625,7 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
   it('disease outbreaks: a question naming no disease is told the rows are a subset', () => {
     const text = buildDiseaseOutbreaks(outbreaks(), input('Any disease outbreaks?'))!;
     assert.doesNotMatch(text, /Reports naming/);
-    assert.match(text, /\nHighest alert level and newest first, 8 of 63 \(the other 55 are not itemized: a missing one is not evidence of absence\):\n- Measles, BD: alert/);
+    assert.match(text, /\nHighest alert level and newest first, 8 of 63 \(55 more are tracked: one not named below is not ruled out\):\n- Measles, BD: alert/);
   });
 
   function hazards() {
@@ -656,21 +656,23 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
     const quake = (magnitude: number, place: string) => ({ magnitude, place, depthKm: 10, occurredAt: now - 3_600_000 });
     const quakes = { earthquakes: [...Array.from({ length: 9 }, (_, i) => quake(4.6 + i / 10, `${i} km N of Jayapura, Indonesia`)), quake(5.0, 'Fiji region')] };
     const world = buildEarthquakes(quakes, input('any earthquakes?'))!;
-    assert.match(world, /Last 24 hours: 10 at M4\.5\+, 6 of them M5\.0 or larger\. Largest first, 6 of 10 \(the other 4 are not itemized: a missing one is not evidence of absence\):\n- M5\.4/);
-    assert.match(world, /Largest in the past 7 days, 3 of 10 \(the other 7 are not itemized: a missing one is not evidence of absence\):\n- M5\.4/);
-    assert.match(buildEarthquakes(quakes, input('earthquakes in Indonesia'))!, /Past 7 days naming Indonesia: 9\. Largest first, 5 of 9 \(the other 4 are not itemized: a missing one is not evidence of absence\):\n- M5\.4/);
+    assert.match(world, /Last 24 hours: 10 at M4\.5\+, 6 of them M5\.0 or larger\. Largest first, 6 of 10 \(the other 4 are no larger\):\n- M5\.4/);
+    assert.match(world, /Largest in the past 7 days, 3 of 10 \(the other 7 are no larger\):\n- M5\.4/);
+    // "not itemized" was copied into answers as a description of the prompt.
+    assert.doesNotMatch(world, /itemi[sz]ed/);
+    assert.match(buildEarthquakes(quakes, input('earthquakes in Indonesia'))!, /Past 7 days naming Indonesia: 9\. Largest first, 5 of 9 \(the other 4 are no larger\):\n- M5\.4/);
     // A filter over the whole feed is a real negative and stays one.
     assert.match(buildEarthquakes(quakes, input('earthquakes in Brazil'))!, /Past 7 days: no M4\.5\+ earthquake in the feed names Brazil\./);
 
     const fire = (region: string, fireSize: number) => ({ source: 'cwfis', kind: 'active', region, fireSize, stageOfControl: 'OC', detectedAt: now });
     const fires = { fireDetections: Array.from({ length: 7 }, (_, i) => fire(i % 2 ? 'Quebec' : 'Alberta', 1000 * (i + 1))) };
     const canada = buildWildfires(fires, input('wildfires in Canada'))!;
-    assert.match(canada, /\nCanada, agency-reported active wildfires, largest by area first, 5 of 7 \(the other 2 are not itemized: a missing one is not evidence of absence\):\n- Alberta: 7,000 ha/);
+    assert.match(canada, /\nCanada, agency-reported active wildfires, largest by area first, 5 of 7 \(the other 2 are no larger\):\n- Alberta: 7,000 ha/);
     // Months-old status dates were read as "the fires are out".
     assert.match(canada, /\nA status date is when the agency last updated that fire: an old date alone does not mean the fire is out\.$/);
     // The dashboard key keeps at most 50 agency fires, so a full 50 is a floor, not a total.
     const full = { fireDetections: Array.from({ length: 50 }, (_, i) => fire('Quebec', 100 + i)) };
-    assert.match(buildWildfires(full, input('wildfires in Canada'))!, /\nCanada, agency-reported active wildfires, largest by area first, 5 of at least 50 \(the others are not itemized: a missing one is not evidence of absence\):\n/);
+    assert.match(buildWildfires(full, input('wildfires in Canada'))!, /\nCanada, agency-reported active wildfires, largest by area first, 5 of at least 50 \(the others are no larger\):\n/);
   });
 });
 
