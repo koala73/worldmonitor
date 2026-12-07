@@ -5344,6 +5344,22 @@
           "2": "Trạng thái độ mới của dữ liệu",
           "3": "Tổng quan quốc gia"
         }
+      },
+      "fires": {
+        "category": "Thiên tai",
+        "purpose": "Hiển thị các bất thường nhiệt vệ tinh đang hoạt động và điểm phát hiện cháy để nhận diện cháy lớn, đuốc đốt công nghiệp và đám cháy gần khu vực xung đột.",
+        "source": "Dữ liệu phát hiện nhiệt vệ tinh NASA FIRMS kết hợp với nguồn cháy rừng CWFIS và BC của Canada qua dịch vụ seed-fire-detections.",
+        "freshness": "Cập nhật mỗi 10 phút từ NASA FIRMS và các cơ quan phòng cháy; từng lượt vệ tinh có độ trễ từ vài phút đến vài giờ.",
+        "confidence": "Các điểm có FRP cao là tín hiệu nhiệt đáng tin cậy, nhưng vệ tinh không phân biệt được cháy rừng với đốt nương rẫy hay đuốc công nghiệp nếu thiếu bối cảnh địa phương.",
+        "limitations": {
+          "0": "Bản đồ giới hạn tối đa 500 điểm phát hiện mỗi lần làm mới; hàng lớp sẽ hiển thị số hiển thị/tổng số khi bị cắt bớt.",
+          "1": "Mây dày, khói đặc hoặc khoảng trống giữa các lượt bay vệ tinh có thể làm chậm hoặc che khuất đám cháy đang hoạt động."
+        },
+        "related": {
+          "0": "Lớp Thiên tai",
+          "1": "Lớp Cảnh báo thời tiết",
+          "2": "Lớp Bất thường khí hậu"
+        }
       }
     },
     "fallback": {

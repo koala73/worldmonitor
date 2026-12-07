@@ -5374,6 +5374,22 @@
           "2": "Hali ya upya wa data",
           "3": "Ujasusi kwa kifupi"
         }
+      },
+      "fires": {
+        "category": "Matukio ya Asili",
+        "purpose": "Huonyesha hitilafu za joto za setilaiti na ugunduzi wa moto wa nyika ili kutambua moto mkubwa, miali ya viwandani, na moto karibu na migogoro.",
+        "source": "Ugunduzi wa joto wa setilaiti wa NASA FIRMS ukiunganishwa na data ya moto ya CWFIS na BC ya Kanada kupitia huduma ya seed-fire-detections.",
+        "freshness": "Husasishwa kila dakika 10 kutoka NASA FIRMS na mashirika ya moto; kupita kwa setilaiti kunaweza kuchelewa kwa dakika hadi saa chache.",
+        "confidence": "Ugunduzi wenye FRP ya juu ni ishara za kuaminika za joto, lakini setilaiti hazitofautishi moto wa msituni na uchomaji wa kilimo au miali ya viwandani bila muktadha wa ndani.",
+        "limitations": {
+          "0": "Ramani huweka kikomo cha ugunduzi 500 kwa kila sasisho; safu ya tabaka huonyesha zilizoonyeshwa/jumla zinapopunguzwa.",
+          "1": "Mawingu mazito, moshi, au nafasi kati ya kupita kwa setilaiti vinaweza kuchelewesha au kuficha moto unaoendelea."
+        },
+        "related": {
+          "0": "Tabaka la Matukio ya Asili",
+          "1": "Tabaka la Tahadhari za Hali ya Hewa",
+          "2": "Tabaka la Mabadiliko ya Tabianchi"
+        }
       }
     },
     "fallback": {

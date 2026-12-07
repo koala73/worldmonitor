@@ -5404,6 +5404,22 @@
           "2": "Statut Data Freshness",
           "3": "Brief Renseignement"
         }
+      },
+      "fires": {
+        "category": "Événements naturels",
+        "purpose": "Affiche les anomalies thermiques satellitaires actives et les détections de feux pour repérer les grands incendies, torchères industrielles et foyers proches des conflits.",
+        "source": "Détections thermiques satellitaires NASA FIRMS combinées aux flux canadiens CWFIS et BC via le service seed-fire-detections.",
+        "freshness": "Actualisé toutes les 10 minutes depuis NASA FIRMS et les agences incendie ; les passages satellitaires ont un décalage de quelques minutes à quelques heures.",
+        "confidence": "Les détections à forte puissance radiative sont des signaux thermiques fiables, mais les satellites ne distinguent pas sans contexte un feu de forêt d'un brûlage agricole ou d'une torchère.",
+        "limitations": {
+          "0": "La carte limite les détections affichées à 500 par actualisation ; la ligne de couche affiche affichées/total en cas de troncature.",
+          "1": "Une couverture nuageuse dense, la fumée ou les intervalles entre passages orbitaux peuvent retarder ou masquer des feux actifs."
+        },
+        "related": {
+          "0": "Couche Événements naturels",
+          "1": "Couche Alertes météo",
+          "2": "Couche Anomalies climatiques"
+        }
       }
     },
     "fallback": {

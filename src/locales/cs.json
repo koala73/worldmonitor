@@ -5434,6 +5434,22 @@
           "2": "Stav aktuálnosti dat",
           "3": "Zpravodajská svodka"
         }
+      },
+      "fires": {
+        "category": "Přírodní události",
+        "purpose": "Zobrazuje aktivní satelitní teplotní anomálie a detekce požárů pro rychlé rozpoznání rozsáhlých požárů, průmyslových flér a požárů v oblastech konfliktů.",
+        "source": "Satelitní teplotní detekce NASA FIRMS kombinované s kanadskými daty CWFIS a BC prostřednictvím služby seed-fire-detections.",
+        "freshness": "Aktualizuje se každých 10 minut z NASA FIRMS a požárních agentur; jednotlivé přelety satelitů mají zpoždění od minut po několik hodin.",
+        "confidence": "Detekce s vysokým FRP jsou spolehlivé teplotní signály, ale satelity bez místního kontextu nerozliší lesní požár od zemědělského vypalování nebo průmyslové fléry.",
+        "limitations": {
+          "0": "Mapa omezuje vykreslené detekce na 500 za aktualizaci; řádek vrstvy při oříznutí zobrazuje zobrazeno/celkem.",
+          "1": "Hustá oblačnost, kouř nebo prodlevy mezi přelety satelitů mohou aktivní požáry zpozdit nebo zakrýt."
+        },
+        "related": {
+          "0": "Vrstva Přírodní události",
+          "1": "Vrstva Meteorologická varování",
+          "2": "Vrstva Klimatické anomálie"
+        }
       }
     },
     "fallback": {

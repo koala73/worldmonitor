@@ -5404,6 +5404,22 @@
           "2": "Starea de actualitate a datelor",
           "3": "Rezumat informativ"
         }
+      },
+      "fires": {
+        "category": "Evenimente naturale",
+        "purpose": "Afișează anomalii termice satelitare active și detecții de incendii pentru a identifica incendii majore, facle industriale și focare din apropierea conflictelor.",
+        "source": "Detecții termice satelitare NASA FIRMS combinate cu fluxurile canadiene CWFIS și BC prin serviciul seed-fire-detections.",
+        "freshness": "Actualizat la fiecare 10 minute din NASA FIRMS și agenții de incendii; trecerile satelitare au o întârziere de la minute la câteva ore.",
+        "confidence": "Detecțiile cu FRP ridicat sunt semnale termice fiabile, însă sateliții nu disting fără context local incendiile de pădure de arderile agricole sau faclele industriale.",
+        "limitations": {
+          "0": "Harta limitează detecțiile afișate la 500 per actualizare; rândul stratului arată afișate/total când sunt trunchiate.",
+          "1": "Norii denși, fumul sau intervalele dintre trecerile orbitale pot întârzia sau ascunde incendiile active."
+        },
+        "related": {
+          "0": "Stratul Evenimente naturale",
+          "1": "Stratul Alerte meteo",
+          "2": "Stratul Anomalii climatice"
+        }
       }
     },
     "fallback": {

@@ -5374,6 +5374,22 @@
           "2": "Status för dataaktualitet",
           "3": "Underrättelseöversikt"
         }
+      },
+      "fires": {
+        "category": "Naturhändelser",
+        "purpose": "Visar aktiva satellitbaserade värmeanomalier och branddetektioner för att upptäcka större bränder, industrifacklor och bränder nära konfliktområden.",
+        "source": "Satellitvärmedetektioner från NASA FIRMS kombinerade med kanadensiska CWFIS- och BC-brandflöden via tjänsten seed-fire-detections.",
+        "freshness": "Uppdateras var 10:e minut från NASA FIRMS och brandmyndigheter; enskilda satellitpassager släpar efter från minuter till några timmar.",
+        "confidence": "Detektioner med hög FRP är tillförlitliga värmesignaler, men satelliter skiljer utan lokal kontext inte skogsbrand från jordbruksbränning eller industrifackla.",
+        "limitations": {
+          "0": "Kartan begränsar visade detektioner till 500 per uppdatering; lagerraden visar visade/totalt vid avkortning.",
+          "1": "Tät molnighet, rök eller luckor mellan satellitpassager kan fördröja eller dölja aktiva bränder."
+        },
+        "related": {
+          "0": "Lagret Naturhändelser",
+          "1": "Lagret Vädervarningar",
+          "2": "Lagret Klimatanomalier"
+        }
       }
     },
     "fallback": {

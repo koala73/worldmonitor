@@ -234,6 +234,7 @@ export class MapComponent {
     };
 
   private static readonly SVG_MARKER_DOM_ZOOM_LAYERS = new Set<keyof MapLayers>(['bases', 'nuclear']);
+  private static readonly OPT_IN_ZOOM_LAYERS = new Set<keyof MapLayers>(['bases', 'nuclear', 'economic']);
 
   private container: HTMLElement;
   private controlDisclosureCleanups: (() => void)[] = [];
@@ -241,6 +242,7 @@ export class MapComponent {
   private wrapper: HTMLElement;
   private overlays: HTMLElement;
   private controlsEl: HTMLElement | null = null;
+  private legendEl: HTMLElement | null = null;
   private mountedMapControl: HTMLElement | null = null;
   private markerSettleTimer: ReturnType<typeof setTimeout> | null = null;
   private clusterCanvas: HTMLCanvasElement;
@@ -421,6 +423,7 @@ export class MapComponent {
   constructor(container: HTMLElement, initialState: MapState, options: MapComponentOptions = {}) {
     this.container = container;
     this.state = initialState;
+    this.syncZoomOverridesForEnabledLayers();
     this.hotspots = [...INTEL_HOTSPOTS];
     const chrome = options.chrome ?? true;
     this.isMobile = options.isMobile ?? false;
@@ -848,6 +851,7 @@ export class MapComponent {
       const btn = document.createElement('button');
       btn.className = `layer-toggle ${this.state.layers[layer] ? 'active' : ''}`;
       btn.dataset.layer = layer;
+      btn.setAttribute('aria-pressed', String(Boolean(this.state.layers[layer])));
       btn.textContent = layerLabel;
       btn.addEventListener('click', () => {
         this.toggleLayer(layer);
@@ -1111,41 +1115,93 @@ export class MapComponent {
     this.container.querySelectorAll<HTMLButtonElement>('.layer-toggle').forEach((btn) => {
       const layer = btn.dataset.layer as keyof MapLayers | undefined;
       if (!layer) return;
-      btn.classList.toggle('active', this.state.layers[layer]);
+      const enabled = Boolean(this.state.layers[layer]);
+      btn.classList.toggle('active', enabled);
+      btn.setAttribute('aria-pressed', String(enabled));
     });
+  }
+
+  private syncZoomOverridesForEnabledLayers(): void {
+    for (const layer of MapComponent.OPT_IN_ZOOM_LAYERS) {
+      const thresholds = MapComponent.LAYER_ZOOM_THRESHOLDS[layer];
+      if (!thresholds) continue;
+      if (this.state.layers[layer] && this.state.zoom < thresholds.minZoom) {
+        this.layerZoomOverrides[layer] = true;
+      } else if (!this.state.layers[layer]) {
+        delete this.layerZoomOverrides[layer];
+      }
+    }
   }
 
   private createLegend(): HTMLElement {
     const legend = document.createElement('div');
     legend.className = 'map-legend';
+    this.legendEl = legend;
+    this.updateLegend();
+    this.controlDisclosureCleanups.push(bindMapControlDisclosure(this.container, legend, 'legend', t('components.deckgl.legend.title')));
+    return legend;
+  }
+
+  private updateLegend(): void {
+    const legend = this.legendEl;
+    if (!legend) return;
+
+    const disclosure = legend.querySelector(':scope > .map-control-disclosure');
+    let html: string;
 
     if (SITE_VARIANT === 'tech') {
-      // Tech variant legend
-      setTrustedHtml(legend, trustedHtml(`
+      html = `
         <div class="map-legend-item"><span class="legend-dot" style="background:#8b5cf6"></span>${escapeHtml(t('components.deckgl.layers.techHQs'))}</div>
         <div class="map-legend-item"><span class="legend-dot" style="background:#06b6d4"></span>${escapeHtml(t('components.deckgl.layers.startupHubs'))}</div>
         <div class="map-legend-item"><span class="legend-dot" style="background:#f59e0b"></span>${escapeHtml(t('components.deckgl.layers.cloudRegions'))}</div>
         <div class="map-legend-item"><span class="map-legend-icon" style="color:#a855f7">📅</span>${escapeHtml(t('components.deckgl.layers.techEvents'))}</div>
         <div class="map-legend-item"><span class="map-legend-icon" style="color:#4ecdc4">💾</span>${escapeHtml(t('components.deckgl.layers.aiDataCenters'))}</div>
-      `, "legacy direct innerHTML migration"));
+      `;
     } else if (SITE_VARIANT === 'happy') {
-      // Happy variant legend — natural events only
-      setTrustedHtml(legend, trustedHtml(`
+      html = `
         <div class="map-legend-item"><span class="map-legend-icon earthquake">●</span>${escapeHtml(t('components.deckgl.layers.naturalEvents'))}</div>
-      `, "legacy direct innerHTML migration"));
+      `;
     } else {
-      // Geopolitical variant legend
-      setTrustedHtml(legend, trustedHtml(`
-        <div class="map-legend-item"><span class="legend-dot high"></span>${escapeHtml(t('popups.hotspot.levels.high'))}</div>
-        <div class="map-legend-item"><span class="legend-dot elevated"></span>${escapeHtml(t('popups.hotspot.levels.elevated'))}</div>
-        <div class="map-legend-item"><span class="legend-dot low"></span>${escapeHtml(t('popups.monitoring'))}</div>
-        <div class="map-legend-item"><span class="map-legend-icon conflict">⚔</span>${escapeHtml(t('modals.search.types.conflict'))}</div>
-        <div class="map-legend-item"><span class="map-legend-icon earthquake">●</span>${escapeHtml(t('modals.search.types.earthquake'))}</div>
-        <div class="map-legend-item"><span class="map-legend-icon apt">⚠</span>APT</div>
-      `, "legacy direct innerHTML migration"));
+      const items: string[] = [];
+      if (this.state.layers.hotspots) {
+        items.push(`<div class="map-legend-item"><span class="legend-dot high"></span>${escapeHtml(t('popups.hotspot.levels.high'))}</div>`);
+        items.push(`<div class="map-legend-item"><span class="legend-dot elevated"></span>${escapeHtml(t('popups.hotspot.levels.elevated'))}</div>`);
+        items.push(`<div class="map-legend-item"><span class="legend-dot low"></span>${escapeHtml(t('popups.monitoring'))}</div>`);
+      }
+      if (this.state.layers.conflicts) {
+        items.push(`<div class="map-legend-item"><span class="map-legend-icon conflict">⚔</span>${escapeHtml(t('modals.search.types.conflict'))}</div>`);
+      }
+      if (this.state.layers.natural) {
+        items.push(`<div class="map-legend-item"><span class="map-legend-icon earthquake">●</span>${escapeHtml(t('modals.search.types.earthquake'))}</div>`);
+      }
+      if (this.state.layers.weather) {
+        items.push(`<div class="map-legend-item"><span class="map-legend-icon apt">⚠</span>${escapeHtml(t('components.deckgl.layers.weatherAlerts'))}</div>`);
+      }
+      if (this.state.layers.bases) {
+        items.push(`<div class="map-legend-item"><span class="legend-dot" style="background:#3b82f6"></span>${escapeHtml(t('components.deckgl.layers.militaryBases'))}</div>`);
+      }
+      if (this.state.layers.nuclear) {
+        items.push(`<div class="map-legend-item"><span class="map-legend-icon">☢</span>${escapeHtml(t('components.deckgl.layers.nuclearSites'))}</div>`);
+      }
+      if (this.state.layers.protests) {
+        items.push(`<div class="map-legend-item"><span class="map-legend-icon">📢</span>${escapeHtml(t('components.deckgl.layers.protests'))}</div>`);
+      }
+      if (this.state.layers.fires) {
+        items.push(`<div class="map-legend-item"><span class="map-legend-icon">🔥</span>${escapeHtml(t('components.deckgl.layers.fires'))}</div>`);
+      }
+      if (this.state.layers.cyberThreats) {
+        items.push(`<div class="map-legend-item"><span class="map-legend-icon apt">🛡</span>APT</div>`);
+      }
+      if (items.length === 0) {
+        items.push(`<div class="map-legend-item"><span class="legend-dot low"></span>${escapeHtml(t('popups.monitoring'))}</div>`);
+      }
+      html = items.join('');
     }
-    this.controlDisclosureCleanups.push(bindMapControlDisclosure(this.container, legend, 'legend', t('components.deckgl.legend.title')));
-    return legend;
+
+    setTrustedHtml(legend, trustedHtml(html, "legacy direct innerHTML migration"));
+    if (disclosure) {
+      legend.prepend(disclosure);
+    }
   }
 
   // A collapsed map (phones start with the map section hidden) has no size, so
@@ -1601,6 +1657,9 @@ export class MapComponent {
   }
 
   private appendOverlay(node: Node): void {
+    if (node instanceof HTMLElement && !node.hasAttribute('aria-label') && node.title) {
+      node.setAttribute('aria-label', node.title);
+    }
     (this.overlayAppendTarget ?? this.overlays).appendChild(node);
   }
 
@@ -1803,28 +1862,28 @@ export class MapComponent {
     yStart = 0
   ): void {
     const gridGroup = group.append('g').attr('class', 'grid');
+    const patternId = 'map-bg-grid-pattern';
+    const defs = gridGroup.append('defs');
+    const pattern = defs
+      .append('pattern')
+      .attr('id', patternId)
+      .attr('width', 20)
+      .attr('height', 20)
+      .attr('patternUnits', 'userSpaceOnUse');
+    pattern
+      .append('path')
+      .attr('d', 'M 20 0 L 0 0 0 20')
+      .attr('fill', 'none')
+      .attr('stroke', getCSSColor('--map-grid'))
+      .attr('stroke-width', 0.5);
 
-    for (let x = 0; x < width; x += 20) {
-      gridGroup
-        .append('line')
-        .attr('x1', x)
-        .attr('y1', yStart)
-        .attr('x2', x)
-        .attr('y2', yStart + height)
-        .attr('stroke', getCSSColor('--map-grid'))
-        .attr('stroke-width', 0.5);
-    }
-
-    for (let y = yStart; y < yStart + height; y += 20) {
-      gridGroup
-        .append('line')
-        .attr('x1', 0)
-        .attr('y1', y)
-        .attr('x2', width)
-        .attr('y2', y)
-        .attr('stroke', getCSSColor('--map-grid'))
-        .attr('stroke-width', 0.5);
-    }
+    gridGroup
+      .append('rect')
+      .attr('x', -width)
+      .attr('y', yStart - height)
+      .attr('width', width * 3)
+      .attr('height', height * 3)
+      .attr('fill', `url(#${patternId})`);
   }
 
   private getProjection(width: number, height: number): d3.GeoProjection {
@@ -2833,6 +2892,9 @@ export class MapComponent {
 
         const clickArea = document.createElement('div');
         clickArea.className = 'conflict-click-area';
+        clickArea.setAttribute('role', 'button');
+        clickArea.setAttribute('aria-label', zone.name);
+        clickArea.title = zone.name;
         clickArea.style.left = `${centerPos[0] - 40}px`;
         clickArea.style.top = `${centerPos[1] - 20}px`;
         clickArea.style.width = '80px';
@@ -2899,6 +2961,9 @@ export class MapComponent {
 
         const div = document.createElement('div');
         div.className = 'hotspot';
+        div.setAttribute('role', 'button');
+        div.setAttribute('aria-label', spot.name);
+        div.title = spot.name;
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
 
@@ -2935,6 +3000,9 @@ export class MapComponent {
         const div = document.createElement('div');
         const isHighlighted = this.highlightedAssets.base.has(base.id);
         div.className = `base-marker ${base.type}${isHighlighted ? ' asset-highlight asset-highlight-base' : ''}`;
+        div.setAttribute('role', 'button');
+        div.setAttribute('aria-label', base.name);
+        div.title = base.name;
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
 
@@ -2976,11 +3044,14 @@ export class MapComponent {
         const size = Math.max(8, eq.magnitude * 3);
         const div = document.createElement('div');
         div.className = 'earthquake-marker';
+        div.dataset.magnitude = String(eq.magnitude);
+        div.setAttribute('role', 'button');
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
         div.style.width = `${size}px`;
         div.style.height = `${size}px`;
         div.title = `M${eq.magnitude.toFixed(1)} - ${eq.place}`;
+        div.setAttribute('aria-label', div.title);
 
         const label = document.createElement('div');
         label.className = 'earthquake-label';
@@ -3047,12 +3118,17 @@ export class MapComponent {
 
         const div = document.createElement('div');
         div.className = `weather-marker ${alert.severity.toLowerCase()}`;
+        const weatherLabel = alert.areaDesc ? `${alert.event} - ${alert.areaDesc}` : alert.event;
+        div.setAttribute('role', 'button');
+        div.setAttribute('aria-label', weatherLabel);
+        div.title = weatherLabel;
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
         div.style.borderColor = getSeverityColor(alert.severity);
 
         const icon = document.createElement('div');
         icon.className = 'weather-icon';
+        icon.setAttribute('aria-hidden', 'true');
         icon.textContent = '⚠';
         div.appendChild(icon);
 
@@ -4117,11 +4193,14 @@ export class MapComponent {
 
         const div = document.createElement('div');
         div.className = `nat-event-marker ${event.category}`;
+        div.setAttribute('aria-label', event.title);
+        div.title = event.title;
         div.style.left = `${pos[0]}px`;
         div.style.top = `${pos[1]}px`;
 
         const icon = document.createElement('div');
         icon.className = 'nat-event-icon';
+        icon.setAttribute('aria-hidden', 'true');
         icon.textContent = getNaturalEventIcon(event.category);
         div.appendChild(icon);
 
@@ -4871,6 +4950,8 @@ export class MapComponent {
       btn?.classList.toggle('active', isEnabled);
       btn?.classList.remove('loading');
     }
+    btn?.setAttribute('aria-pressed', String(isEnabled));
+    this.updateLegend?.();
 
     this.onLayerChange?.(layer, this.state.layers[layer], source);
     // Defer render to next frame to avoid blocking the click handler
@@ -4913,6 +4994,7 @@ export class MapComponent {
     } else {
       btn.classList.remove('active');
     }
+    btn.setAttribute('aria-pressed', String(Boolean(this.state.layers[layer])));
   }
 
   public onStateChanged(callback: (state: MapState) => void): void {
@@ -5120,8 +5202,10 @@ export class MapComponent {
       } else {
         delete this.layerZoomOverrides[layer];
       }
-      const btn = document.querySelector(`[data-layer="${layer}"]`);
+      const btn = this.container.querySelector(`.layer-toggle[data-layer="${layer}"]`);
       btn?.classList.add('active');
+      btn?.setAttribute('aria-pressed', 'true');
+      this.updateLegend?.();
       this.onLayerChange?.(layer, true, 'programmatic');
       this.render();
     }
@@ -5302,7 +5386,7 @@ export class MapComponent {
         this.wrapper.setAttribute(labelsHiddenAttr, 'true');
       }
 
-      const btn = document.querySelector(`[data-layer="${layer}"]`);
+      const btn = this.container.querySelector(`.layer-toggle[data-layer="${layer}"]`);
       const autoHidden = enabled && !override && zoom < thresholds.minZoom;
       btn?.classList.toggle('auto-hidden', autoHidden);
     });
@@ -5345,7 +5429,8 @@ export class MapComponent {
         else if (marker?.classList.contains('elevated')) priority = 3;
         else priority = 2;
       } else if (parent?.classList.contains('earthquake-marker')) {
-        priority = 4;
+        const mag = Number((parent as HTMLElement).dataset.magnitude) || 0;
+        priority = 4 + Math.min(mag, 10) / 10;
       } else if (parent?.classList.contains('weather-marker')) {
         if (parent.classList.contains('extreme')) priority = 5;
         else if (parent.classList.contains('severe')) priority = 4;
@@ -5362,9 +5447,10 @@ export class MapComponent {
     labelRects.sort((a, b) => b.priority - a.priority);
 
     const visibleRects: DOMRect[] = [];
-    const minDistance = 30 / zoom;
+    const minDistance = zoom < 2 ? 30 / zoom : 2;
 
-    labelRects.forEach(({ el, rect, priority }) => {
+    labelRects.forEach(({ el, rect }) => {
+      if (rect.width === 0 && rect.height === 0) return;
       const overlaps = visibleRects.some((vr) => {
         const dx = Math.abs((rect.left + rect.width / 2) - (vr.left + vr.width / 2));
         const dy = Math.abs((rect.top + rect.height / 2) - (vr.top + vr.height / 2));
@@ -5372,8 +5458,8 @@ export class MapComponent {
           dy < (rect.height + vr.height) / 2 + minDistance;
       });
 
-      if (overlaps && zoom < 2) {
-        el.style.opacity = priority >= 4 ? '0.7' : '0';
+      if (overlaps) {
+        el.style.opacity = '0';
       } else {
         el.style.opacity = '1';
         visibleRects.push(rect);
@@ -5819,8 +5905,10 @@ export class MapComponent {
   public setLayers(layers: MapLayers): void {
     const prevCyber = this.state.layers.cyberThreats;
     this.state.layers = { ...layers };
+    this.syncZoomOverridesForEnabledLayers();
     if (this.state.layers.cyberThreats && !prevCyber && !this.aptGroupsLoaded) this.loadAptGroups();
     this.syncLayerButtons();
+    this.updateLegend?.();
     this.render();
   }
 

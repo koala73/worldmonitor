@@ -6293,7 +6293,7 @@ body.playback-mode .status-dot {
   width: 100%;
   height: 100%;
   position: relative;
-  overflow: hidden;
+  overflow: clip;
   background: var(--map-bg);
   contain: layout paint;
   /* Let the map library handle all touch gestures (pinch-zoom, pan)
@@ -25903,7 +25903,14 @@ body.map-width-resizing {
 
 .globe-mode {
   background: #000 !important;
-  overflow: hidden;
+  overflow: clip;
+}
+
+/* Isolate globe.gl's WebGL canvas and CSS2DRenderer marker z-indexes below map UI chrome. */
+.globe-mode > .scene-container {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
 }
 
 /* The canvas is positioned above the default polygon tooltip in globe.gl. */

@@ -5905,6 +5905,22 @@
           "2": "Data freshness status",
           "3": "Country brief"
         }
+      },
+      "fires": {
+        "category": "Natural Events",
+        "purpose": "Plots active satellite thermal anomalies and wildfire detections so analysts can spot major burns, industrial flares, and conflict-adjacent fires.",
+        "source": "NASA FIRMS satellite thermal detections combined with Canadian CWFIS and BC wildfire feeds via the seed-fire-detections service.",
+        "freshness": "Seeded every 10 minutes from NASA FIRMS and wildfire agencies; individual satellite passes lag real time by minutes to a few hours.",
+        "confidence": "High-FRP detections are reliable thermal signals, though satellites cannot distinguish wildfires from agricultural burns, industrial flares, or explosions without local context.",
+        "limitations": {
+          "0": "The dashboard map caps rendered detections at 500 per feed refresh; the layer row shows shown/total when trimmed.",
+          "1": "Heavy cloud cover, dense smoke, or gaps between orbital overpasses can delay or hide active fires."
+        },
+        "related": {
+          "0": "Natural Events layer",
+          "1": "Weather Alerts layer",
+          "2": "Climate Anomalies layer"
+        }
       }
     },
     "fallback": {

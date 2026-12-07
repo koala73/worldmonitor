@@ -4789,7 +4789,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     this.panel.classList.remove('active');
     this.panel.setAttribute('aria-hidden', 'true');
     document.removeEventListener('keydown', this.handleGlobalKeydown);
-    if (this.lastFocusedElement) this.lastFocusedElement.focus();
+    if (this.lastFocusedElement) this.lastFocusedElement.focus({ preventScroll: true });
   }
 
   private getFocusableElements(): HTMLElement[] {

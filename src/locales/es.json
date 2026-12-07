@@ -5404,6 +5404,22 @@
           "2": "Actualidad de los datos",
           "3": "Informe de inteligencia"
         }
+      },
+      "fires": {
+        "category": "Eventos naturales",
+        "purpose": "Muestra anomalías térmicas satelitales activas y detecciones de incendios para identificar grandes incendios, antorchas industriales y focos cercanos a conflictos.",
+        "source": "Detecciones térmicas satelitales de NASA FIRMS combinadas con datos de incendios forestales CWFIS y BC de Canadá mediante el servicio seed-fire-detections.",
+        "freshness": "Se actualiza cada 10 minutos desde NASA FIRMS y agencias de incendios; cada pasada satelital tiene un retraso de minutos a unas pocas horas.",
+        "confidence": "Las detecciones con alto FRP son señales térmicas fiables, aunque los satélites no distinguen incendios forestales de quemas agrícolas o antorchas industriales sin contexto local.",
+        "limitations": {
+          "0": "El mapa limita las detecciones mostradas a 500 por actualización; la fila de la capa indica mostradas/total cuando se recorta.",
+          "1": "Nubosidad densa, humo espeso o intervalos entre pasadas orbitales pueden retrasar u ocultar incendios activos."
+        },
+        "related": {
+          "0": "Capa de Eventos naturales",
+          "1": "Capa de Alertas meteorológicas",
+          "2": "Capa de Anomalías climáticas"
+        }
       }
     },
     "fallback": {
