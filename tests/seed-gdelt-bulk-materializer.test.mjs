@@ -50,6 +50,7 @@ function exportRow({
   id = 'event-1',
   timestamp = '20260730120000',
   country = 'SU',
+  url = `https://example.com/${id}`,
 }) {
   const fields = Array.from({ length: 61 }, () => '');
   fields[0] = id;
@@ -64,7 +65,7 @@ function exportRow({
   fields[34] = '-3';
   fields[53] = country;
   fields[59] = timestamp;
-  fields[60] = `https://example.com/${id}`;
+  fields[60] = url;
   return fields.join('\t');
 }
 
@@ -569,6 +570,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
             exportRow({ id: 'elsewhere' }),
             exportRow({ id: 'long' }),
             exportRow({ id: 'no-article' }),
+            exportRow({ id: 'fragment', url: 'https://EXAMPLE.com/named#comments' }),
           ].join('\n'),
         },
       ],
@@ -578,6 +580,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     assert.equal(titles['gdelt-event-named'], 'Sudanese army shells RSF positions in El Fasher');
     assert.equal(titles['gdelt-event-elsewhere'], undefined, 'a headline that does not name the country is not attached');
     assert.equal(titles['gdelt-event-no-article'], undefined);
+    assert.equal(titles['gdelt-event-fragment'], 'Sudanese army shells RSF positions in El Fasher', 'the export URL is matched in the GKG URL form');
     assert.ok(titles['gdelt-event-long'].startsWith('Sudan ceasefire breaks down after talks collapse'));
     assert.ok(titles['gdelt-event-long'].length <= 200, `headline is capped; got ${titles['gdelt-event-long'].length}`);
   });

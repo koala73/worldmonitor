@@ -338,16 +338,29 @@ const ISO2_BY_CONFLICT_COUNTRY = new Map(
   Object.entries(GDELT_COUNTRY_NAMES).map(([iso2, name]) => [name, iso2]),
 );
 
+// The GKG parser stores article URLs in WHATWG form without a fragment; an
+// export row keeps the URL as GDELT wrote it.
+function articleUrlKey(value) {
+  try {
+    const url = new URL(String(value || ''));
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
 function conflictHeadlineFinder(gkgBatches) {
   const titleByUrl = new Map();
   for (const batch of gkgBatches) {
     for (const record of batch.records) {
-      if (record?.url && record?.title && !titleByUrl.has(record.url)) titleByUrl.set(record.url, record.title);
+      const key = articleUrlKey(record?.url);
+      if (key && record?.title && !titleByUrl.has(key)) titleByUrl.set(key, record.title);
     }
   }
   const termsByIso2 = new Map();
   return (event) => {
-    const title = titleByUrl.get(event?.url);
+    const title = titleByUrl.get(articleUrlKey(event?.url));
     const iso2 = ISO2_BY_CONFLICT_COUNTRY.get(event?.country);
     if (!title || !iso2) return '';
     if (!termsByIso2.has(iso2)) termsByIso2.set(iso2, countryMentionTerms(iso2));

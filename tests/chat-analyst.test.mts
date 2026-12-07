@@ -2583,6 +2583,68 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
     }
   });
 
+  it('gives a timeline question about no single country no history, not undated precedents (#12015)', async () => {
+    const harness = withStubbedRedis(poisonedPayloads());
+    let searchCalls = 0;
+    let timelineCalls = 0;
+    try {
+      const question = 'Give me a timeline of attacks on commercial shipping over the past week';
+      const ctx = await assembleAnalystContext(undefined, 'all', question, question, {
+        routingDecisionPromise: Promise.resolve({ kind: 'default' }),
+        intelHistoryFetcher: {
+          embedQueryText: async () => [0.1],
+          search: async () => {
+            searchCalls += 1;
+            return { partial: false, records: [historyRecord({ title: 'Earlier shipping precedent', score: 0.8 })] };
+          },
+          timeline: async () => {
+            timelineCalls += 1;
+            return { partial: false, nextCursor: '', records: [historyRecord({ title: 'Earlier shipping precedent' })] };
+          },
+        },
+      });
+      assert.equal(searchCalls + timelineCalls, 0);
+      assert.equal(ctx.intelHistory, undefined);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('dates an article by its first report even when that day had more events than slots (#12015)', async () => {
+    const harness = withStubbedRedis(poisonedPayloads());
+    const DAY = 86_400_000;
+    const today = Math.floor(Date.now() / DAY) * DAY;
+    try {
+      const question = 'Gaza timeline, past 48 hours';
+      const ctx = await assembleAnalystContext(undefined, 'all', question, question, {
+        routingDecisionPromise: Promise.resolve({ kind: 'default' }),
+        intelHistoryFetcher: {
+          embedQueryText: async () => null,
+          timeline: async (params) => {
+            const yesterday = params.from! < today;
+            const titles = yesterday
+              ? ['Strike hits Khan Younis clinic', 'Aid trucks cross at Kerem Shalom', 'Rafah crossing reopens for evacuations', 'Desalination plant restarts in Deir al-Balah']
+              : ['Desalination plant restarts in Deir al-Balah'];
+            return {
+              partial: false,
+              nextCursor: '',
+              records: titles.map((title, i) => historyRecord({
+                id: `${yesterday ? 'y' : 't'}-${i}`, country: 'PS', title, summary: '',
+                sourceUrl: `https://example.com/${title.split(' ')[0]!.toLowerCase()}`,
+                occurredAt: params.to! - (i + 1) * 3_600_000,
+              })),
+            };
+          },
+        },
+      });
+      const lines = (ctx.intelHistory ?? '').split('\n').filter(Boolean);
+      assert.equal(lines.length, 3, `yesterday's first three events only; got ${ctx.intelHistory}`);
+      assert.ok(!ctx.intelHistory!.includes('Desalination'), 'an article first reported yesterday is not dated today');
+    } finally {
+      harness.restore();
+    }
+  });
+
   it('splits a month-long timeline into ten three-day reads and caps any longer window at a month (#12015)', async () => {
     const harness = withStubbedRedis(poisonedPayloads());
     const spans = async (question: string) => {

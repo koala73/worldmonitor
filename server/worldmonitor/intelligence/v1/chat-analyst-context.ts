@@ -2113,17 +2113,22 @@ function distinctTimelineEvents(
 ): IntelHistoryRecordView[] {
   const kept: IntelHistoryRecordView[] = [];
   const seenStories: Story[] = [];
+  const sliceUrls = new Set<string>();
   for (const rec of records) {
     if (kept.length >= TIMELINE_EVENTS_PER_SLICE) break;
     const title = safeStr(rec?.title).trim();
     if (!title || CODE_ONLY_TITLE_RE.test(title)) continue;
     const url = safeStr(rec.sourceUrl);
-    if (url && seenUrls.has(url)) continue;
+    if (url && (seenUrls.has(url) || sliceUrls.has(url))) continue;
     const story = toStory(stripSourceSuffix(title));
     if (seenStories.some((seen) => seen.title === story.title || isSameStory(seen, story))) continue;
-    if (url) seenUrls.add(url);
+    if (url) sliceUrls.add(url);
     seenStories.push(story);
     kept.push(rec);
+  }
+  for (const rec of records) {
+    const url = safeStr(rec?.sourceUrl);
+    if (url) seenUrls.add(url);
   }
   return kept;
 }
@@ -2182,8 +2187,8 @@ async function retrieveIntelHistory(
 
     // The timeline note calls every history record an event of the window, so
     // undated precedents from the search below must not stand in for them.
-    if (iso2 && analystReplyShape(rawQuery) === 'timeline') {
-      return await retrieveTimelineHistory(iso2, rawQuery, fetcher);
+    if (analystReplyShape(rawQuery) === 'timeline') {
+      return iso2 ? await retrieveTimelineHistory(iso2, rawQuery, fetcher) : undefined;
     }
 
     const normalizedQuery = normalizeQueryText(rawQuery);
