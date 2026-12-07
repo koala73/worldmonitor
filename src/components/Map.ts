@@ -1661,10 +1661,22 @@ export class MapComponent {
     el.tabIndex = 0;
     el.setAttribute('aria-label', label);
     el.title = label;
+    el.addEventListener('focus', () => {
+      if (this.container.scrollLeft !== 0 || this.container.scrollTop !== 0) {
+        this.container.scrollLeft = 0;
+        this.container.scrollTop = 0;
+      }
+    });
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        el.click();
+        const rect = el.getBoundingClientRect();
+        el.dispatchEvent(new MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }));
       }
     });
   }
