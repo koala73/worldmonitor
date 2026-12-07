@@ -86,7 +86,8 @@ async function startFlow({ host = 'api.worldmonitor.app', cookie } = {}) {
   }).toString();
   const before = new Set(store.keys());
   const res = await authorizeHandler(new Request(url, { headers: { host, ...(cookie ? { cookie } : {}) } }));
-  assert.equal(res.status, 200);
+  // Our hosts hand off to the grant page; a preview host renders consent.
+  assert.equal(res.status, host.endsWith('worldmonitor.app') ? 302 : 200);
   const nonceKey = [...store.keys()].find((k) => k.startsWith('oauth:nonce:') && !before.has(k));
   assert.ok(nonceKey);
   const setCookie = res.headers.get('Set-Cookie') ?? '';

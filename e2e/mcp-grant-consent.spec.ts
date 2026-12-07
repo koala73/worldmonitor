@@ -1118,3 +1118,103 @@ test.describe('MCP grant consent page (#5654)', () => {
     );
   });
 });
+
+// GET /oauth/authorize now redirects straight here, so this page is the only
+// consent screen: it must name the client before sign-in, keep the API-key
+// path reachable without Clerk, and treat write access as an optional extra.
+test.describe('MCP Grant Consent — single consent screen', () => {
+  const KEY_VIEW = 'https://api.worldmonitor.app/oauth/authorize?nonce=test-nonce-e2e';
+
+  test('signed out: the sign-in view names the client from the preview read', async ({ page }, testInfo) => {
+    const previews: string[] = [];
+    await stubClerkModule(page, { signedOut: true });
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      const url = new URL(route.request().url());
+      expect(url.searchParams.get('preview')).toBe('1');
+      expect(route.request().headers().authorization).toBeUndefined();
+      previews.push(url.search);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ client_name: 'Google Antigravity', redirect_host: 'antigravity.google', client_host: 'antigravity.google' }),
+      });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await dismissClerkSignIn(page);
+
+    await expect(page.locator('#signInClient')).toBeVisible();
+    await expect(page.locator('#signInClientName')).toHaveText('Google Antigravity');
+    await expect(page.locator('#signInClientIdHost')).toHaveText('antigravity.google');
+    await expect(page.locator('#signInTitle')).toBeHidden();
+    await expect(page.locator('#keyAltLink')).toHaveAttribute('href', KEY_VIEW);
+    expect(previews).toHaveLength(1);
+    await evidenceScreenshot(page, { path: testInfo.outputPath('grant-sign-in-preview.png') });
+  });
+
+  test('signed out: a refused preview keeps the generic heading', async ({ page }) => {
+    await stubClerkModule(page, { signedOut: true });
+    await stubContextError(page, 'BROWSER_MISMATCH', 403);
+
+    await page.goto(GRANT_PAGE);
+    await dismissClerkSignIn(page);
+
+    await expect(page.locator('#signInTitle')).toHaveText('Sign in to continue');
+    await expect(page.locator('#signInClient')).toBeHidden();
+    await expect(page.locator('#keyAlt')).toBeVisible();
+  });
+
+  test('an #api-key bookmark goes straight to the API-key view', async ({ page }) => {
+    await stubClerkModule(page, { signedOut: true });
+    const requested = await interceptGrantRedirect(page);
+
+    await page.goto(`${GRANT_PAGE}#api-key`);
+    await page.waitForURL(KEY_VIEW);
+    expect(requested()).toContain(KEY_VIEW);
+  });
+
+  test('write access is an unticked option, sent only when ticked', async ({ page }, testInfo) => {
+    await stubClerkModule(page);
+    await interceptGrantRedirect(page);
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ client_name: 'Google Antigravity', redirect_host: 'antigravity.google', requests_write_scope: true }),
+      });
+    });
+    const mintBodies: unknown[] = [];
+    await page.route('**/api/internal/mcp-grant-mint', async (route) => {
+      mintBodies.push(route.request().postDataJSON());
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ redirect: GRANT_REDIRECT }) });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#consent')).toBeVisible();
+    await expect(page.locator('#scopeLabel')).toHaveText('Read access to');
+    await expect(page.locator('#approveWriteScope')).not.toBeChecked();
+    await expect(page.locator('#writeScopeBlock')).toContainText('Also allow actions (optional).');
+    await expect(page.locator('#keyAltLink')).toHaveAttribute('href', KEY_VIEW);
+    await evidenceScreenshot(page, { path: testInfo.outputPath('grant-consent-write-optional.png') });
+
+    await page.locator('#approveWriteScope').check();
+    await page.locator('#authorizeBtn').click();
+    await expect.poll(() => mintBodies.length).toBe(1);
+    expect(mintBodies[0]).toEqual({ nonce: 'test-nonce-e2e', approve_write_scope: true });
+  });
+
+  test('Enterprise Managed Auth setup offers no API-key path', async ({ page }) => {
+    await stubClerkModule(page);
+    await page.route('**/api/internal/mcp-grant-context*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ client_name: 'Claude', redirect_host: 'claude.ai', requests_ema_setup: true, workspace_name: 'Acme' }),
+      });
+    });
+
+    await page.goto(GRANT_PAGE);
+    await expect(page.locator('#consent')).toBeVisible();
+    await expect(page.locator('#keyAlt')).toBeHidden();
+  });
+});
