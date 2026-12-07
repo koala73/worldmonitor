@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { listFeedDigest, sliceDigestCategory } from '../server/worldmonitor/news/v1/list-feed-digest';
+import { __testing__ as digestTesting, listFeedDigest, sliceDigestCategory, suppressRevoked } from '../server/worldmonitor/news/v1/list-feed-digest';
 import { ValidationError } from '../src/generated/server/worldmonitor/news/v1/service_server';
 import type { ListFeedDigestResponse } from '../src/generated/server/worldmonitor/news/v1/service_server';
 
@@ -88,5 +88,39 @@ describe('listFeedDigest category validation', () => {
         category,
       );
     }
+  });
+});
+
+// An aggregator feed carries several publishers under one feed label. Every
+// path that recounts publishers must count by the trusted publisherName, as
+// the whole digest does, not by the feed label.
+describe('publisher recount on serving paths', () => {
+  const aggregated = () => ({
+    categories: {
+      energy: {
+        items: [
+          { title: 'a', link: 'https://x.test/a', source: 'Oil & Gas', publisherName: 'Reuters' },
+          { title: 'b', link: 'https://x.test/b', source: 'Oil & Gas', publisherName: 'Al Jazeera' },
+          { title: 'c', link: 'https://x.test/c', source: 'Oil & Gas', publisherName: '' },
+          { title: 'd', link: 'https://x.test/d', source: 'Oil & Gas' },
+        ],
+      },
+    },
+    feedStatuses: {},
+    coverage: { state: 'complete', itemsServed: 4, publisherCount: 3 },
+  }) as unknown as ListFeedDigestResponse;
+
+  it('counts trusted publishers after revocation drops an item', () => {
+    const { data, dropped } = suppressRevoked(aggregated(), new Set(['https://x.test/d']));
+    assert.equal(dropped, 1);
+    assert.equal(data.coverage?.itemsServed, 3);
+    assert.equal(data.coverage?.publisherCount, 3);
+  });
+
+  it('counts trusted publishers on a stale fallback', () => {
+    const legacy = { ...aggregated(), coverage: undefined } as ListFeedDigestResponse;
+    const stale = digestTesting.markFallbackCoverageStale(legacy, '2026-12-07T14:00:00.000Z');
+    assert.equal(stale.coverage?.publisherCount, 3);
+    assert.equal(stale.coverage?.publishersConsidered, 3);
   });
 });

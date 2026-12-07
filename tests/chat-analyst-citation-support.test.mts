@@ -285,6 +285,20 @@ describe('#12013 — World Brief Top Events carry numbers the answer can cite', 
     assert.equal(brief.citations[0]?.publishedAt, Date.parse('2026-12-06T10:00:00Z'));
   });
 
+  // The cite rule calls any block line that opens with [n] a citable
+  // headline. A summary paragraph that opened with its first story's marker
+  // would read as that story's headline, covering every story it mentions.
+  it('never opens the summary paragraph with a citation marker', () => {
+    const brief = buildCitableWorldBrief(insights(stories, '[1] Israel killed the Hamas military chief, and a drone hit Riyadh [2].'), [], NONE_REVOKED);
+    const summary = brief.text.split('\n')[0]!;
+    assert.equal(summary, 'Israel killed the Hamas military chief, and a drone hit Riyadh[2].');
+    // A run of markers, with or without spaces between them, goes whole.
+    for (const lead of ['[1][2] ', '[1] [2] ']) {
+      const run = buildCitableWorldBrief(insights(stories, `${lead}Israel killed the Hamas military chief.`), [], NONE_REVOKED);
+      assert.equal(run.text.split('\n')[0], 'Israel killed the Hamas military chief.', lead);
+    }
+  });
+
   it('reads the publish time the seeder stores as epoch milliseconds', () => {
     const brief = buildCitableWorldBrief(insights([{ ...stories[0]!, pubDate: 1796569649000 }, { ...stories[1]!, pubDate: 'not a date' }]), [], NONE_REVOKED);
     assert.deepEqual(brief.citations.map((c) => c.publishedAt), [1796569649000, undefined]);
@@ -571,7 +585,7 @@ describe('#12013 — the prompt and the panel list agree on what is citable', ()
     );
     const ctx = ctxWith({ worldBrief: only.text, briefCitations: only.citations, articleCitations: [] });
     assert.deepEqual(analystCitations(ctx, 'all').map((c) => c.n), [1]);
-    assert.match(buildAnalystSystemPrompt(ctx, 'all'), /CITATIONS: A line in Matched News Articles, Top Events or Latest Headlines/);
+    assert.match(buildAnalystSystemPrompt(ctx, 'all'), /CITATIONS: A line in the block that begins with/);
     assert.match(buildAnalystLiveContext(ctx, 'all'), /^\[1\] Drone strike hits Riyadh tower/m);
   });
 
