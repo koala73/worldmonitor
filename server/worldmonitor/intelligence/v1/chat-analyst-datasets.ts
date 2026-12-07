@@ -499,7 +499,7 @@ export function buildChokepoints(summaries: unknown, flows: unknown, input: Data
   const quiet = CHOKEPOINTS.filter((c) => !named.includes(c) && !flagged.includes(c) && (summaryOf(c.id) || flowOf(c.id)));
 
   // "Yesterday" was answered with a week-old count as if it were yesterday's (#12104).
-  const newest = CHOKEPOINTS.map((c) => clean(summaryOf(c.id)?.officialLatestDate, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().at(-1);
+  const newest = CHOKEPOINTS.map((c) => clean(summaryOf(c.id)?.officialLatestDate, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().pop();
   const lines = [
     `Transit counts are official daily vessel counts, which trail by about a week${newest ? `: no day after ${newest} has a count yet` : ''}. ${snapshotLine(input.fetchedAt)}`.trim(),
   ];
