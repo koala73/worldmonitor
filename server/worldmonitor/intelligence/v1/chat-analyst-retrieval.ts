@@ -97,11 +97,11 @@ const CYBER_MATCH_TERMS: readonly string[] = [
  */
 export function retrievalKeywordVariants(
   keyword: string,
-  allowExpansion: boolean,
+  allowSingular: boolean,
   names: ReadonlySet<string> = new Set(),
 ): readonly string[] {
-  if (!allowExpansion) return [keyword];
   if (CYBER_RETRIEVAL_KEYWORDS.has(keyword)) return CYBER_MATCH_TERMS;
+  if (!allowSingular) return [keyword];
   const singular = !names.has(keyword) ? singularKeyword(keyword) : null;
   return singular ? [keyword, singular] : [keyword];
 }

@@ -1502,8 +1502,9 @@ export function buildHeadlinesFromGdeltIntel(
   nowMs: number,
   /** Set on a market question outside a US session: newer lines are tagged (#12014). */
   lastCloseMs: number | null = null,
+  names?: ReadonlySet<string>,
 ): string {
-  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, undefined, lastCloseMs).text;
+  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, undefined, lastCloseMs, names).text;
 }
 
 export interface LiveHeadlines {
@@ -1527,8 +1528,9 @@ export function buildCitableLiveHeadlines(
   numbered: readonly AnalystCitation[],
   revokedUrls: ReadonlySet<string>,
   lastCloseMs: number | null = null,
+  names?: ReadonlySet<string>,
 ): LiveHeadlines {
-  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, { numbered, revokedUrls }, lastCloseMs);
+  return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, { numbered, revokedUrls }, lastCloseMs, names);
 }
 
 function composeLiveHeadlines(
@@ -1538,6 +1540,7 @@ function composeLiveHeadlines(
   nowMs: number,
   numbering?: LiveHeadlineNumbering,
   lastCloseMs: number | null = null,
+  names?: ReadonlySet<string>,
 ): LiveHeadlines {
   const none: LiveHeadlines = { text: '', citations: [] };
   if (!payload || typeof payload !== 'object') return none;
@@ -1594,7 +1597,7 @@ function composeLiveHeadlines(
         topic: topicId,
         at,
         dated: Number.isFinite(seenAt),
-        titleScore: keywords.length > 0 ? scoreArticle(title, keywords, true) : 0,
+        titleScore: keywords.length > 0 ? scoreArticle(title, keywords, true, names) : 0,
         topicMatch: requestedTopics.has(topicId),
         raw: rawArticle,
       });
@@ -1709,9 +1712,10 @@ function buildLiveHeadlines(
   nowMs: number,
   lastCloseMs: number | null,
   numbering?: LiveHeadlineNumbering,
+  names?: ReadonlySet<string>,
 ): LiveHeadlines {
   try {
-    return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, numbering, lastCloseMs);
+    return composeLiveHeadlines(payload, domainFocus, keywords, nowMs, numbering, lastCloseMs, names);
   } catch (err) {
     console.warn(
       `[chat-analyst] ${GDELT_INTEL_KEY} payload unusable, dropping live headlines: `,
@@ -2463,6 +2467,7 @@ export async function assembleAnalystContext(
           revokedUrls: revoked.urls,
         }
       : undefined,
+    question?.names,
   );
 
   const ctx: AnalystContext = {

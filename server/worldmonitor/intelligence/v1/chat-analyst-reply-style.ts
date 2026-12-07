@@ -49,9 +49,10 @@ const TOP_N = String.raw`top (?:\d{1,3}|three|five|ten|twenty)`;
 const RANK_REFERENCE = '(?:in|into|of|from|outside|inside|within|among|leave|leaves|left|leaving|enter|enters|entered|entering|join|joins|joined|make|makes|made|reach|reaches|reached|crack|cracks|cracked) the ';
 const LIST_COUNT = String.raw`(?:[2-9]|[1-9]\d|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty)`;
 const NON_LIST_UNIT = String.raw`(?:sentences?|paragraphs?|words?|lines?|pages?|seconds?|minutes?|hours?|days?|weeks?|months?|years?|percent|bps|basis|points?|dollars?|euros?|pounds?|million|billion|trillion)`;
+const NON_LIST_PREFIX = String.raw`(?:(?:short|brief|quick|simple|concise|full|complete|more|extra|additional) )?${NON_LIST_UNIT}\b`;
 const COUNTED_LIST_RE = new RegExp([
-  String.raw`\b(?:give|show|name|tell|provide|suggest|recommend|pick|find|identify|send|share|want|need)\b(?: me| us)? (?:at least |about |around |up to )?(${LIST_COUNT}) (?!${NON_LIST_UNIT}\b)[a-z]`,
-  String.raw`^(?:what|which|who) are (?:the )?(${LIST_COUNT}) (?!${NON_LIST_UNIT}\b)[a-z]`,
+  String.raw`\b(?:give|show|name|tell|provide|suggest|recommend|pick|find|identify|send|share|want|need)\b(?: me| us)? (?:at least |about |around |up to )?(${LIST_COUNT}) (?!${NON_LIST_PREFIX})[a-z]`,
+  String.raw`^(?:what|which|who) are (?:the )?(${LIST_COUNT}) (?!${NON_LIST_PREFIX})[a-z]`,
 ].join('|'));
 const LIST_RE = new RegExp([
   String.raw`^(?:please )?(?:list|enumerate|rank)\b`,
@@ -121,7 +122,7 @@ export function analystShapeNote(shape: AnalystReplyShape | null): string {
 
 const COMPANY_ENTITY_RE = /\b(?:compan(?:y|ies)|stocks?|equit(?:y|ies)|tickers?|firms?|vendors?|contractors?|suppliers?|manufacturers?|producers?|winners?|losers?|beneficiar(?:y|ies))\b/i;
 const COMPANY_IMPACT_CUE_RE = /\b(?:benefit|benefiting|benefitting|gain|profit|winners?|losers?|beneficiar(?:y|ies)|exposed|exposure|positioned|hurt|vulnerable|impacted|affected|disrupted|tailwinds?|headwinds?|upside|downside)\b/i;
-const COMPANY_ENUMERATE_RE = /\b(?:(?:give|name|list|suggest|recommend|pick|find|identify)\b(?: me| us)? (?:at least |about |around |up to |the |top )?(?:\d{1,2}\s+|(?:two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty)\s+)?(?:[\w-]+\s+){0,2}|(?:which|what)\s+(?:are\s+(?:the\s+)?)?(?:(?:top\s+)?(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)\s+)?(?:(?!(?:is|are|was|were|did|does|do|has|have|had|will|would|can|could|moving|driving|happening)\b)[\w-]+\s+){0,2})(?:compan(?:y|ies)|stocks?|firms?|vendors?|contractors?|tickers?|winners?|losers?|beneficiar(?:y|ies))\b/i;
+const COMPANY_ENUMERATE_RE = /\b(?:(?:give|name|list|suggest|recommend|pick|find|identify)\b(?: me| us)? (?:at least |about |around |up to |the |top )?(?:\d{1,2}\s+|(?:two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty)\s+)?(?:[\w-]+\s+){0,2}|which\s+(?:are\s+(?:the\s+)?)?(?:(?:top\s+)?(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)\s+)?(?:(?!(?:is|are|was|were|did|does|do|has|have|had|will|would|can|could|moving|driving|happening)\b)[\w-]+\s+){0,2}|what\s+are\s+(?:the\s+)?(?:(?:top\s+)?(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)|best|leading|biggest|largest|top|main|key)\s+(?:[\w-]+\s+){0,2})(?:compan(?:y|ies)|stocks?|firms?|vendors?|contractors?|tickers?|winners?|losers?|beneficiar(?:y|ies))\b/i;
 const BENEFICIARY_CUE_RE = /\b(?:benefit|benefiting|benefitting|gain|profit|winners?|beneficiar(?:y|ies)|upside|tailwinds?|outperform)\b/i;
 const DOWNSIDE_CUE_RE = /\b(?:hurt|lose|losers?|vulnerable|at risk|harmed|damaged|victims?|downside|headwinds?|underperform)\b/i;
 
@@ -275,8 +276,8 @@ const COUNT_WORDS: Readonly<Record<string, number>> = {
 };
 const TOP_COUNT_RE = /\btop (\d{1,3}|three|five|ten|twenty)\b/;
 const LIST_FORM_COUNT_RE = new RegExp([
-  String.raw`^(?:please )?(?:list|enumerate|rank) (?:the )?(?:top )?(${LIST_COUNT}) (?!${NON_LIST_UNIT}\b)[a-z]`,
-  String.raw`\b(?:list|ranking) of (?:the )?(?:top )?(${LIST_COUNT}) (?!${NON_LIST_UNIT}\b)[a-z]`,
+  String.raw`^(?:please )?(?:list|enumerate|rank) (?:the )?(?:top )?(${LIST_COUNT}) (?!${NON_LIST_PREFIX})[a-z]`,
+  String.raw`\b(?:list|ranking) of (?:the )?(?:top )?(${LIST_COUNT}) (?!${NON_LIST_PREFIX})[a-z]`,
 ].join('|'));
 
 function parseListCount(token: string | undefined): number {

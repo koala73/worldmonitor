@@ -645,6 +645,8 @@ describe('counted list requests and company-beneficiary guidance', () => {
 
     for (const nonList of [
       'Give me 2 sentences on Lebanon',
+      'Give me 5 short sentences on Lebanon',
+      'Give me 3 brief paragraphs on Iran',
       'Give me 24 hours of Ukraine news',
       'Give me 7 days of Gaza events',
     ]) assert.notEqual(analystReplyShape(nonList), 'list', nonList);
@@ -673,6 +675,8 @@ describe('counted list requests and company-beneficiary guidance', () => {
     for (const nonCompany of [
       'How is Japan doing right now? Give me the risk picture.',
       'What is moving stocks today?',
+      'What are stocks?',
+      'What are equities?',
       'Why are stocks down today?',
       'Is Rosneft on the sanctions list?',
       TIMELINE_Q,

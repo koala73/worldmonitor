@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 
 import {
   assembleAnalystContext,
+  buildForecasts,
   buildHeadlinesFromGdeltIntel,
   resolveQuestionScope,
   selectRelevantArticles,
@@ -873,5 +874,33 @@ describe('cyber and company-beneficiary retrieval', () => {
     assert.ok(sparseOut.includes('UAE Leads Quantum-Proof Cybersecurity'), sparseOut);
     assert.ok(sparseOut.includes("Japan's biggest IPO of 2026 suspended after cyberattack"), sparseOut);
     assert.ok(!sparseOut.includes('cyber grooming'), 'topic preference must not pull unrelated cyber-grooming headline into a sparse keyword-matched result');
+  });
+
+  it('preserves protected names in live-headline scoring and keeps spaced cyber forecast matches working', () => {
+    const gdelt = {
+      fetchedAt: '2026-12-07T12:30:00.000Z',
+      topics: [{
+        id: 'military',
+        fetchedAt: '2026-12-07T12:30:00.000Z',
+        articles: [
+          { title: 'Hamas rejects new ceasefire terms', source: 'reuters.com', date: '20261207T120000Z' },
+          { title: 'Syrian troops deploy to Hama', source: 'apnews.com', date: '20261207T122000Z' },
+        ],
+      }],
+    };
+    const scope = resolveQuestionScope('What happened to Hamas?');
+    const live = buildHeadlinesFromGdeltIntel(gdelt, 'all', scope.keywords, Date.UTC(2026, 11, 7, 12, 40), null, scope.names);
+    assert.ok(live.includes('Hamas rejects new ceasefire terms'), live);
+    assert.ok(!live.includes('Syrian troops deploy to Hama'), 'protected name Hamas must not expand to Hama in live headlines');
+
+    const japanCyber = resolveQuestionScope('How could cyber attacks affect Japan?');
+    const forecasts = buildForecasts({
+      predictions: [
+        { title: 'Cyber attack disrupts European payments', region: 'Europe', domain: 'Cyber', probability: 0.42 },
+        { title: 'Oil transit halted in Hormuz', region: 'Middle East', domain: 'Energy', probability: 0.55 },
+      ],
+    }, japanCyber);
+    assert.ok(forecasts.includes('Cyber attack disrupts European payments'), forecasts);
+    assert.ok(!forecasts.includes('Oil transit halted in Hormuz'), forecasts);
   });
 });
