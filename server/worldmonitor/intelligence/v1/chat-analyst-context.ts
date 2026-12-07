@@ -2098,8 +2098,9 @@ function timelineSlices(days: number, nowMs: number): Array<{ from: number; to: 
   const sliceDays = Math.ceil(days / TIMELINE_MAX_SLICES);
   const slices = Math.ceil(days / sliceDays);
   const end = Math.floor(nowMs / DAY_MS) * DAY_MS + DAY_MS - 1;
+  const windowStart = end + 1 - days * DAY_MS;
   return Array.from({ length: slices }, (_, i) => ({
-    from: end + 1 - (i + 1) * sliceDays * DAY_MS,
+    from: Math.max(windowStart, end + 1 - (i + 1) * sliceDays * DAY_MS),
     to: end - i * sliceDays * DAY_MS,
   }));
 }
@@ -2179,9 +2180,10 @@ async function retrieveIntelHistory(
     const rawQuery = (currentTurn || userQuery || '').trim().slice(0, INTEL_HISTORY_MAX_QUERY_LEN);
     const fetcher = options.intelHistoryFetcher;
 
+    // The timeline note calls every history record an event of the window, so
+    // undated precedents from the search below must not stand in for them.
     if (iso2 && analystReplyShape(rawQuery) === 'timeline') {
-      const timeline = await retrieveTimelineHistory(iso2, rawQuery, fetcher);
-      if (timeline) return timeline;
+      return await retrieveTimelineHistory(iso2, rawQuery, fetcher);
     }
 
     const normalizedQuery = normalizeQueryText(rawQuery);

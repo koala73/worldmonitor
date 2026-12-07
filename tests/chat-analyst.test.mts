@@ -2552,7 +2552,7 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
     }
   });
 
-  it('reads a timeline window the question names, and falls back to the usual history read when it holds no titled rows (#12015)', async () => {
+  it('reads a timeline window the question names, and gives no history when the window holds no titled rows (#12015)', async () => {
     const harness = withStubbedRedis(poisonedPayloads());
     const calls: Array<{ from?: number; to?: number }> = [];
     let searchCalls = 0;
@@ -2576,8 +2576,8 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
 
       assert.equal(calls.length, 2, `a 48-hour window is two days; got ${calls.length}`);
       assert.deepEqual(calls.map((c) => c.to! - c.from! + 1), [86_400_000, 86_400_000]);
-      assert.equal(searchCalls, 1, 'with no titled rows in the window the usual history read runs');
-      assert.ok(ctx.intelHistory?.includes('Earlier ceasefire precedent'));
+      assert.equal(searchCalls, 0, 'an undated precedent search cannot supply the events of a window');
+      assert.equal(ctx.intelHistory, undefined);
     } finally {
       harness.restore();
     }
@@ -2604,6 +2604,7 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
       assert.deepEqual(await spans('Timeline of Sudan over the last month'), Array(10).fill(3));
       assert.deepEqual(await spans('Give me a timeline of Sudan over the past 90 days'), Array(10).fill(3));
       assert.deepEqual(await spans('Give me a timeline of Sudan over the past three weeks'), Array(7).fill(3));
+      assert.deepEqual(await spans('Give me a timeline of Sudan over the past 11 days'), [2, 2, 2, 2, 2, 1]);
       assert.deepEqual(await spans('Sudan timeline'), Array(7).fill(1));
     } finally {
       harness.restore();
