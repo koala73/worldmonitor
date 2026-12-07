@@ -206,6 +206,10 @@ describe('#12015 — the shape a question asks for is decided server-side', () =
     assert.match(analystShapeNote('timeline'), /end with one line naming the days they do cover/);
   });
 
+  it('tells a timeline that the dated history records are events of its window', () => {
+    assert.match(analystShapeNote('timeline'), /Historical Intelligence Memory .*events (?:of|in) this window/);
+  });
+
   it('leaves the standard brief as it was for a question that names no shape', () => {
     const { system, user } = turn('How is Japan doing right now? Give me the risk picture.');
     assert.match(system, THREE_SECTION_RULE);
@@ -688,6 +692,14 @@ describe('counted list requests and company-beneficiary guidance', () => {
       'Give me 24 hours of Ukraine news',
       'Give me 7 days of Gaza events',
     ]) assert.notEqual(analystReplyShape(nonList), 'list', nonList);
+  });
+
+  it('gives a requested document the larger output token cap, and a short answer the smaller', () => {
+    assert.equal(analystMaxTokens('Write a one-page briefing for my CEO on the Strait of Hormuz with sections and a bottom line.'), 900);
+    assert.equal(analystMaxTokens('Draft a memo on Iran sanctions for the board.'), 900);
+    assert.equal(analystMaxTokens('Give me a brief on Sudan with sections for security and humanitarian access.'), 900);
+    assert.equal(analystMaxTokens('Summarize the Iran talks in two sentences.'), 600);
+    assert.equal(analystMaxTokens('Iran talks in under 100 words'), 600);
   });
 
   it('gives lists of 5 or more items the larger output token cap', () => {

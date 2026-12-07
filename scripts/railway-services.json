@@ -2245,6 +2245,7 @@
       "scripts/_gdelt-country-codes.mjs",
       "scripts/_gdelt-country-events.mjs",
       "scripts/_gdelt-dyad-tension.mjs",
+      "scripts/shared/country-mention.js",
       "scripts/shared/gdelt-tension-pairs.json",
       "scripts/shared/iso3-to-iso2.json",
       "scripts/shared/news-catalog.json",

@@ -90,6 +90,10 @@ const LENGTH_RE = new RegExp([
   String.raw`\b(?:no|without|skip the|drop the) (?:section )?(?:headers|headings|sections)\b`,
 ].join('|'));
 
+function normalizeQuery(query: string): string {
+  return query.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+}
+
 /**
  * The shape the question asks for by name, or null for the standard brief.
  * A closed phrase list with request framing, so a question that only mentions
@@ -97,7 +101,7 @@ const LENGTH_RE = new RegExp([
  * "is Rosneft on the sanctions list?") keeps the brief.
  */
 export function analystReplyShape(query: string): AnalystReplyShape | null {
-  const text = query.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+  const text = normalizeQuery(query);
   if (!text) return null;
   if (DOCUMENT_RE.test(text)) return 'custom';
   if (TABLE_RE.test(text.replace(TABLE_IDIOM_RE, ' '))) return 'table';
@@ -111,7 +115,7 @@ export function analystReplyShape(query: string): AnalystReplyShape | null {
 // follows the nearest instruction (see CONTEXT_REMINDER in chat-analyst-prompt).
 const SHAPE_NOTES: Readonly<Record<AnalystReplyShape, string>> = {
   table: 'Shape of this answer: the table the question asks for. Open with one markdown table that carries the comparison, then at most two sentences on what stands out. No section headers, and no prose that repeats the table.',
-  timeline: 'Shape of this answer: a timeline. One line per event, oldest first, each line opening with its date in bold. Use only dates given above, and never spread one event across several dates. No section headers. If the dated events cover fewer days than the question asks for, end with one line naming the days they do cover.',
+  timeline: 'Shape of this answer: a timeline. One line per event, oldest first, each line opening with its date in bold. Use only dates given above, and never spread one event across several dates. Any Historical Intelligence Memory records above are the dated events of this window, not background: list the ones about the place asked, with the articles. No section headers. If the dated events cover fewer days than the question asks for, end with one line naming the days they do cover.',
   list: 'Shape of this answer: the list the question asks for, as a markdown list (numbered when it ranks) with one item per line. Give the requested count when specified, tie each item to the live developments above, no section headers, and at most one sentence after the list.',
   custom: 'Shape of this answer: exactly what the question describes (its length, its sections, its ending). Title sections only if the question asks for sections: one short bold line each, named for its content, never a # heading and never the standard brief headers.',
 };
@@ -287,7 +291,7 @@ function parseListCount(token: string | undefined): number {
 
 function requestedListCount(query: string): number {
   if (analystReplyShape(query) !== 'list') return 0;
-  const text = query.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+  const text = normalizeQuery(query);
   const counted = COUNTED_LIST_RE.exec(text);
   const listForm = LIST_FORM_COUNT_RE.exec(text);
   const top = TOP_COUNT_RE.exec(text);
@@ -298,15 +302,25 @@ function requestedListCount(query: string): number {
   );
 }
 
+/** A timeline by name, whatever shape the answer takes ("a timeline of Sudan this week, in a table"). */
+export function asksForTimeline(query: string): boolean {
+  return TIMELINE_RE.test(normalizeQuery(query));
+}
+
+function asksForDocument(query: string): boolean {
+  return DOCUMENT_RE.test(normalizeQuery(query));
+}
+
 /**
  * Output cap for one answer. A word costs more tokens outside English, so the
  * English cap cut German answers mid-sentence in 3 of 6 runs and Turkish ones
  * in 3 of 4 (2026-12-06). The larger cap goes with the smaller word budget the
  * prompt gives those answers. Counted lists of 5 or more items also get the
- * larger cap so a 5-to-10-item list does not end mid-sentence.
+ * larger cap so a 5-to-10-item list does not end mid-sentence, and so does a
+ * document the question describes.
  */
 export function analystMaxTokens(query: string): number {
-  return isNonEnglishQuestion(query) || requestedListCount(query) >= 5 ? 900 : 600;
+  return isNonEnglishQuestion(query) || requestedListCount(query) >= 5 || asksForDocument(query) ? 900 : 600;
 }
 
 /** What the question itself asks of the reply: a shape by name, a language other than English. */
