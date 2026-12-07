@@ -292,6 +292,11 @@ describe('#12013 — World Brief Top Events carry numbers the answer can cite', 
     const brief = buildCitableWorldBrief(insights(stories, '[1] Israel killed the Hamas military chief, and a drone hit Riyadh [2].'), [], NONE_REVOKED);
     const summary = brief.text.split('\n')[0]!;
     assert.equal(summary, 'Israel killed the Hamas military chief, and a drone hit Riyadh[2].');
+    // A run of markers, with or without spaces between them, goes whole.
+    for (const lead of ['[1][2] ', '[1] [2] ']) {
+      const run = buildCitableWorldBrief(insights(stories, `${lead}Israel killed the Hamas military chief.`), [], NONE_REVOKED);
+      assert.equal(run.text.split('\n')[0], 'Israel killed the Hamas military chief.', lead);
+    }
   });
 
   it('reads the publish time the seeder stores as epoch milliseconds', () => {
