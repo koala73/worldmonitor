@@ -108,6 +108,23 @@ function fullCtx(): AnalystContext {
 // buildAnalystLiveContext — domain filtering
 // ---------------------------------------------------------------------------
 
+// #12104: World Monitor's forecasts were reported as prediction-market odds.
+// Each section now says what its figures are, with no percent of its own:
+// the grounding check reads every percent in these sections as a probability.
+describe('buildAnalystLiveContext — forecasts and prediction markets say what they are (#12104)', () => {
+  it('labels forecasts as World Monitor estimates and market lines as contract prices', () => {
+    const prompt = buildAnalystLiveContext(fullCtx(), 'all');
+    const forecasts = /## Active Forecasts:\n([^\n]+)\n- \[Geopolitics\] Ukraine ceasefire — 22%/.exec(prompt);
+    const markets = /## Prediction Markets:\n([^\n]+)\n- "Taiwan invasion" Yes: 12%/.exec(prompt);
+    assert.ok(forecasts && markets, prompt);
+    assert.match(forecasts[1]!, /World Monitor's own forecasts/);
+    assert.match(forecasts[1]!, /not prediction-market prices or betting odds/);
+    assert.match(markets[1]!, /prediction-market contract/);
+    assert.match(markets[1]!, /only the event its title names/);
+    assert.doesNotMatch(`${forecasts[1]}${markets[1]}`, /\d|%/);
+  });
+});
+
 describe('buildAnalystLiveContext — domain filtering', () => {
   it('"all" domain includes all sections that have content', () => {
     const prompt = buildAnalystLiveContext(fullCtx(), 'all');
