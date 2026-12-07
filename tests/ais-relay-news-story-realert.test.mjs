@@ -207,7 +207,8 @@ async function startRelay(t, { env = {} } = {}) {
   const port = Number(output.match(/WebSocket relay on port (\d+)/)[1]);
   // One classify cycle over the given digest items.
   const cycle = async (items) => {
-    digest.state.items = items.map((item) => ({ publishedAt: Date.now(), ...item }));
+    const now = Date.now();
+    digest.state.items = items.map((item) => ({ publishedAt: now, ...item }));
     const trigger = await get(port, '/__test/seed-classify');
     assert.equal(trigger.status, 200, `classify seam failed: ${trigger.body}\n${output}`);
   };
