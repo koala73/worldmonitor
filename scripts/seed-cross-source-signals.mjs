@@ -106,6 +106,12 @@ const REGION_THEATER_MAP = {
   'south asia': 'South Asia',
   'india': 'South Asia',
   'pakistan': 'South Asia',
+  'central asia': 'Central Asia',
+  'kazakhstan': 'Central Asia',
+  'kyrgyzstan': 'Central Asia',
+  'tajikistan': 'Central Asia',
+  'turkmenistan': 'Central Asia',
+  'uzbekistan': 'Central Asia',
   'africa': 'Sub-Saharan Africa',
   'sahel': 'Sub-Saharan Africa',
   'sudan': 'Sub-Saharan Africa',
@@ -117,6 +123,7 @@ const REGION_THEATER_MAP = {
   'north america': 'North America',
   'europe': 'Western Europe',
   'balkans': 'Western Europe',
+  'malta': 'Western Europe',
   'arctic': 'Arctic',
   'global': 'Global',
   'global markets': 'Global Markets',
@@ -167,13 +174,12 @@ const GPSJAM_REGION_THEATER = Object.freeze({
   'north-america': 'North America',
 });
 
-function weatherTheaterForCountry(countryCode) {
-  const regionId = regionForCountry(countryCode);
-  return WEATHER_REGION_THEATER[regionId] || normalizeTheater(countryCode);
-}
-
 function countryTheater(iso2) {
-  return matchTheater(countryDisplayName(iso2)) || weatherTheaterForCountry(iso2);
+  const code = String(iso2 || '').trim().toUpperCase();
+  const matched = matchTheater(countryDisplayName(code));
+  if (matched) return matched;
+  const regionId = regionForCountry(code);
+  return WEATHER_REGION_THEATER[regionId] || normalizeTheater(iso2);
 }
 
 function gpsJamTheater(hex) {
@@ -752,7 +758,7 @@ function extractDisplacementSurge(d) {
       || detectedAt > Date.now() || Date.now() - detectedAt > 3 * 86400000
       || !(route.last7Days >= 1000) || !/^[A-Z]{2}$/.test(route.countryCode)) return [];
     return [{ id: `displacement:${route.id}`, type: 'CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE',
-      theater: weatherTheaterForCountry(route.countryCode), severity: scoreTier(BASE_WEIGHT.CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE),
+      theater: countryTheater(route.countryCode), severity: scoreTier(BASE_WEIGHT.CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE),
       severityScore: BASE_WEIGHT.CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE,
       summary: `${route.name}: ${route.last7Days.toLocaleString('en-US')} arrivals in seven days, source-confirmed arrival surge (UK Home Office)`,
       detectedAt, contributingTypes: [], signalCount: 0 }];
@@ -776,7 +782,7 @@ function extractInternalDisplacementSurge(d) {
       || !(safeNum(c.displaced30d) >= 5000)) return [];
     const multiple = safeNum(c.baselineMonthly) > 0 ? ` (${(c.displaced30d / c.baselineMonthly).toFixed(1)}x its monthly average)` : '';
     return [{ id: `displacement-idu:${c.countryCode}`, type: 'CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE',
-      theater: weatherTheaterForCountry(iso2), severity: scoreTier(BASE_WEIGHT.CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE),
+      theater: countryTheater(iso2), severity: scoreTier(BASE_WEIGHT.CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE),
       severityScore: BASE_WEIGHT.CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE,
       summary: `${c.countryName || c.countryCode}: ${Math.round(c.displaced30d).toLocaleString('en-US')} people displaced inside the country in 30 days${multiple}, latest ${latestDisplacementDate} (IDMC, published with a lag of weeks)`,
       detectedAt, contributingTypes: [], signalCount: 0, displaced30d: safeNum(c.displaced30d) }];
@@ -867,7 +873,7 @@ function extractWeatherExtreme(d) {
   const regionMap = new Map();
   for (const alert of extreme) {
     const cc = String(alert?.countryCode || '').toUpperCase();
-    const theater = cc ? weatherTheaterForCountry(cc) : 'North America';
+    const theater = cc ? countryTheater(cc) : 'North America';
     regionMap.set(theater, (regionMap.get(theater) || 0) + 1);
   }
   const signals = [];
