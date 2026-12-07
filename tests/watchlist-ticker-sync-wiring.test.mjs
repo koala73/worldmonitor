@@ -3,14 +3,13 @@
  *
  * Why the text is the contract here (#8690 section 2): the behaviour of the
  * notifications panel itself now runs in
- * tests/dom/notifications-settings-delivery-mode.test.mts. What remains are
- * two cross-file wiring facts that no runtime test can observe cheaply:
- *   - `syncWatchlistTickersToAlertRule` in notification-channels.ts talks to
- *     the notification API, and its gating lives inside that network call
- *     path, so exercising it means a full API client harness; and
- *   - the watchlist modal's standalone wiring preserves catalog controls and teardown.
- * If either file grows a harness, move the matching check into it and delete
- * it here.
+ * tests/dom/notifications-settings-delivery-mode.test.mts, and so do the
+ * watchlist modal's checks. What remains is one wiring fact no runtime test
+ * observes cheaply: `syncWatchlistTickersToAlertRule` in
+ * notification-channels.ts talks to the notification API, and its gating
+ * lives inside that network call path, so exercising it means a full API
+ * client harness. If the file grows one, move the check into it and delete it
+ * here.
  */
 
 import { describe, it } from 'node:test';
@@ -22,10 +21,6 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const channelsSvcSrc = readFileSync(
   resolve(__dirname, '..', 'src', 'services', 'notification-channels.ts'),
-  'utf-8',
-);
-const watchlistModalSrc = readFileSync(
-  resolve(__dirname, '..', 'src', 'components', 'watchlist-modal.ts'),
   'utf-8',
 );
 
@@ -49,11 +44,5 @@ describe('watchlist tickers — client save + re-sync plumbing (#4922 U3)', () =
       /eventTypes\??\.includes\('watchlist_story_alert'\)/,
       're-sync must no-op unless the rule opted into watchlist_story_alert',
     );
-  });
-
-  it('watchlist-modal saves both layers and keeps keyboard controls and teardown', () => {
-    assert.match(watchlistModalSrc, /setMarketWatchlistPreferences/, 'catalog and custom layers must save atomically');
-    assert.match(watchlistModalSrc, /setAttribute\('role', 'checkbox'\)/, 'catalog items must be keyboard-operable controls');
-    assert.match(watchlistModalSrc, /document\.removeEventListener\('keydown'/, 'modal teardown must remove Escape handling');
   });
 });

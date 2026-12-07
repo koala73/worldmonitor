@@ -2,6 +2,7 @@ import { getClerkToken, getCurrentClerkUser } from '@/services/clerk';
 import {
   getWatchlistAlertScope,
   normalizeWatchlistAlertTickers,
+  sameWatchlistAlertTickers,
   type MarketWatchlistPreferences,
 } from '@/services/market-watchlist';
 import {
@@ -428,13 +429,17 @@ export async function saveWatchlistAlertScope(
   scope: { variant: string; tickers: string[]; expectedWatchlistTickers?: string[] },
   expectedUserId: string,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<string[] | null> {
   const res = await authFetch('/api/notification-channels', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'sync-watchlist-tickers', ...scope }),
   }, expectedUserId, signal);
   if (!res.ok) throw new Error(`sync watchlist tickers: ${res.status}`);
+  // The rule's stored scope after the call, which a skipped compare-and-set
+  // leaves unchanged; null when no enabled rule is opted in.
+  const body = await res.json().catch(() => null) as { tickers?: unknown } | null;
+  return Array.isArray(body?.tickers) ? normalizeWatchlistAlertTickers(body.tickers as string[]) : null;
 }
 
 /** Re-sync the ticker scope of an enabled watchlist story alert after a watchlist edit. */
@@ -447,8 +452,7 @@ export async function syncWatchlistTickersToAlertRule(
     const rule = alertRules.find((candidate) => candidate.variant === SITE_VARIANT);
     if (!rule?.enabled || !rule.eventTypes?.includes('watchlist_story_alert')) return;
     const { tickers } = getWatchlistAlertScope(preferences);
-    const saved = new Set(normalizeWatchlistAlertTickers(rule.tickers));
-    if (tickers.length === saved.size && tickers.every((ticker) => saved.has(ticker))) return;
+    if (sameWatchlistAlertTickers(tickers, normalizeWatchlistAlertTickers(rule.tickers))) return;
     await saveWatchlistAlertScope({ variant: rule.variant, tickers }, expectedUserId);
   });
 }

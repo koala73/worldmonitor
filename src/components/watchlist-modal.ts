@@ -22,7 +22,8 @@ import { WatchlistEditor } from './WatchlistEditor';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { createFocusTrap } from '@/utils/focus-trap';
 import { declareOverlay } from '@/utils/open-modal';
-import { localPrefsBelongToAccount } from '@/utils/sync-keys';
+import { LAST_SIGNED_IN_AS_KEY, localPrefsBelongToAccount } from '@/utils/sync-keys';
+import { safeStorageGet } from '@/utils/safe-storage';
 import { showToast } from '@/utils/toast';
 
 
@@ -35,6 +36,9 @@ export function openWatchlistModal(): void {
     showToast('Your account preferences are still loading. Reopen the watchlist in a moment.');
     return;
   }
+  // The account whose preferences this editor shows. Before the session
+  // finishes loading it is the device's last signed-in account.
+  const editedAccount = expectedUserId ?? safeStorageGet(LAST_SIGNED_IN_AS_KEY);
 
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay active';
@@ -240,16 +244,20 @@ export function openWatchlistModal(): void {
     renderCatalog();
   });
   modal.querySelector<HTMLButtonElement>('#wmMarketSaveBtn')?.addEventListener('click', () => {
-    if (expectedUserId !== getCurrentClerkUser()?.id || (expectedUserId && !localPrefsBelongToAccount(expectedUserId))) {
+    // A session that finished loading while the editor was open keeps the
+    // edits only when the editor showed that account's preferences.
+    const userId = getCurrentClerkUser()?.id;
+    const sameAccount = userId === expectedUserId || (expectedUserId === undefined && userId === editedAccount);
+    if (!sameAccount || (userId && !localPrefsBelongToAccount(userId))) {
       close();
       showToast('Your account changed. Reopen the watchlist to make changes.');
       return;
     }
     const preferences = readPreferences();
     setMarketWatchlistPreferences(preferences);
-    if (expectedUserId) {
+    if (userId) {
       void import('@/services/notification-channels')
-        .then(({ syncWatchlistTickersToAlertRule }) => syncWatchlistTickersToAlertRule(preferences, expectedUserId))
+        .then(({ syncWatchlistTickersToAlertRule }) => syncWatchlistTickersToAlertRule(preferences, userId))
         .catch((err) => console.warn('[watchlist] alert ticker sync failed:', err));
     }
     close();

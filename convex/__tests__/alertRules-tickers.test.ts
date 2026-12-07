@@ -264,14 +264,15 @@ describe("alertRules.tickers — persistence + normalization", () => {
     const t = convexTest(schema, modules);
     const key = { userId: USER.subject, variant: VARIANT };
     const repair = { ...key, tickers: ["NVDA"], expectedWatchlistTickers: [] };
-    await t.mutation(internal.alertRules.syncWatchlistTickersForUser, repair);
+    expect(await t.mutation(internal.alertRules.syncWatchlistTickersForUser, repair)).toBeNull();
     expect(await readRow(t)).toBeNull();
 
     await t.mutation(internal.alertRules.setAlertRulesForUser, {
       ...key, enabled: true, eventTypes: ["watchlist_story_alert"],
       sensitivity: "critical", countries: ["US"], channels: [], tickers: ["MSFT"],
     });
-    await t.mutation(internal.alertRules.syncWatchlistTickersForUser, repair);
+    // A skipped compare-and-set reports the scope it kept.
+    expect(await t.mutation(internal.alertRules.syncWatchlistTickersForUser, repair)).toEqual({ tickers: ["MSFT"] });
     expect((await readRow(t))?.tickers).toEqual(["MSFT"]);
     vi.stubEnv("CONVEX_TENANT_RELAY_SECRET", "synthetic-gateway");
     const applied = await t.fetch("/relay/notification-channels", {
@@ -280,10 +281,11 @@ describe("alertRules.tickers — persistence + normalization", () => {
       body: JSON.stringify({ ...repair, action: "sync-watchlist-tickers", expectedWatchlistTickers: ["MSFT"] }),
     });
     expect(applied.status).toBe(200);
+    expect(await applied.json()).toEqual({ ok: true, tickers: ["NVDA"] });
     expect((await readRow(t))?.tickers).toEqual(["NVDA"]);
 
     await t.mutation(internal.alertRules.setNotificationConfigForUser, { ...key, eventTypes: [], tickers: [] });
-    await t.mutation(internal.alertRules.syncWatchlistTickersForUser, repair);
+    expect(await t.mutation(internal.alertRules.syncWatchlistTickersForUser, repair)).toBeNull();
     expect(await readRow(t)).toMatchObject({ eventTypes: [], tickers: [] });
   });
 

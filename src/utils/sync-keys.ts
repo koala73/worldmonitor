@@ -13,6 +13,8 @@ export const LAST_SIGNED_IN_AS_KEY = 'wm-last-signed-in-as';
 export const MARKET_WATCHLIST_STORAGE_KEY = 'wm-market-watchlist-v1';
 export const MARKET_CATALOG_SELECTION_STORAGE_KEY = 'wm-market-catalog-selection-v1';
 export const MARKET_DEVICE_WATCHLIST_KEY = 'wm-market-device-watchlist-v1';
+/** Each account's watchlist on a device without cloud sync, restored when that account returns. */
+export const MARKET_ACCOUNT_WATCHLISTS_KEY = 'wm-market-account-watchlists-v1';
 
 export function localPrefsBelongToAccount(userId: string): boolean {
   return safeStorageGet(LAST_SIGNED_IN_AS_KEY) === userId;

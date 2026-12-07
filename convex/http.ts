@@ -1629,14 +1629,15 @@ http.route({
             || expectedWatchlistTickers.some((ticker) => typeof ticker !== "string")))) {
           return Response.json({ error: "WATCHLIST_TICKER_SYNC_INVALID" }, { status: 400 });
         }
+        let result: { tickers: string[] } | null;
         try {
-          await ctx.runMutation(internal.alertRules.syncWatchlistTickersForUser, { userId, variant, tickers, expectedWatchlistTickers });
+          result = await ctx.runMutation(internal.alertRules.syncWatchlistTickersForUser, { userId, variant, tickers, expectedWatchlistTickers });
         } catch (err: unknown) {
           const validation = alertRuleValidationResponse(err, ["TICKERS_LIMIT_EXCEEDED"]);
           if (validation) return validation;
           throw err;
         }
-        return Response.json({ ok: true });
+        return Response.json({ ok: true, tickers: result?.tickers ?? null });
       }
 
       // Atomic update of (digestMode, sensitivity) and any subset of the alert-rule /

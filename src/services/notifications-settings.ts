@@ -45,6 +45,7 @@ import { loadBriefLanguage, saveBriefLanguage } from '@/services/brief-language'
 import {
   getWatchlistAlertScope,
   normalizeWatchlistAlertTickers,
+  sameWatchlistAlertTickers,
 } from '@/services/market-watchlist';
 import { SITE_VARIANT } from '@/config/variant';
 import { CHOKEPOINT_REGISTRY } from '@/config/chokepoint-registry';
@@ -1222,34 +1223,64 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       }
 
       let watchlistRule: Pick<AlertRule, 'variant' | 'enabled' | 'eventTypes' | 'tickers'> | null = null;
+      // Set by an opt-in until a scope save succeeds, so a failed save is
+      // retried by the next rule save.
       let watchlistScopeNeedsInitialization = false;
+      let watchlistScopeSaving = false;
+      let watchlistScopeActivation = 0;
+      let watchlistScopeReadyWaitUserId: string | null = null;
       function readAccountWatchlistScope(): ReturnType<typeof getWatchlistAlertScope> | undefined {
         if (!renderedUserId || getCurrentClerkUser()?.id !== renderedUserId
           || !localPrefsBelongToAccount(renderedUserId) || !cloudPrefsReadyForAccount(renderedUserId)) return;
         return getWatchlistAlertScope();
       }
 
+      // An opt-in can be saved just before this panel closes, so the wait for
+      // the account's preferences outlives the panel. Another account's
+      // readiness ends it.
+      function waitForWatchlistScopeReady(userId: string): void {
+        if (watchlistScopeReadyWaitUserId === userId) return;
+        watchlistScopeReadyWaitUserId = userId;
+        window.addEventListener(CLOUD_PREFS_READY_EVENT, () => {
+          watchlistScopeReadyWaitUserId = null;
+          if (getCurrentClerkUser()?.id === userId) repairWatchlistScope();
+        }, { once: true });
+      }
+
       function repairWatchlistScope(): void {
         const initialize = watchlistScopeNeedsInitialization;
-        if ((!initialize && signal.aborted) || !renderedUserId || !watchlistRule?.enabled
+        if (watchlistScopeSaving || (!initialize && signal.aborted) || !renderedUserId || !watchlistRule?.enabled
           || !watchlistRule.eventTypes?.includes(WATCHLIST_STORY_EVENT_TYPE)) return;
+        const userId = renderedUserId;
         const scope = readAccountWatchlistScope();
-        if (!scope) return;
-        watchlistScopeNeedsInitialization = false;
+        if (!scope) {
+          if (initialize && getCurrentClerkUser()?.id === userId) waitForWatchlistScopeReady(userId);
+          return;
+        }
         const { tickers, customTickers } = scope;
         const saved = normalizeWatchlistAlertTickers(watchlistRule.tickers);
         if (initialize) {
-          const stored = new Set(saved);
-          if (tickers.length === stored.size && tickers.every((ticker) => stored.has(ticker))) return;
+          if (sameWatchlistAlertTickers(tickers, saved)) {
+            watchlistScopeNeedsInitialization = false;
+            return;
+          }
         } else {
           const custom = new Set(customTickers);
           // Empty rules can recover even when custom tickers fill the scope.
           if (tickers.length === 0 || (saved.length > 0 && (tickers.length === custom.size
             || saved.length !== custom.size || !saved.every((ticker) => custom.has(ticker))))) return;
         }
+        watchlistScopeSaving = true;
+        const activation = watchlistScopeActivation;
         fireForgetSave(saveWatchlistAlertScope({
           variant: watchlistRule.variant, tickers, expectedWatchlistTickers: saved,
-        }, renderedUserId, initialize ? undefined : signal), 'sync watchlist alert scope');
+        }, userId, initialize ? undefined : signal).then((stored) => {
+          // Track the server's scope, including one a skipped compare-and-set
+          // kept, so the next compare-and-set expects what is stored.
+          if (stored && watchlistRule) watchlistRule = { ...watchlistRule, tickers: stored };
+          // A re-enable during the save needs its own initialization.
+          if (initialize && activation === watchlistScopeActivation) watchlistScopeNeedsInitialization = false;
+        }).finally(() => { watchlistScopeSaving = false; }), 'sync watchlist alert scope');
       }
       window.addEventListener(CLOUD_PREFS_READY_EVENT, repairWatchlistScope, { signal });
 
@@ -1647,6 +1678,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           eventTypes: state.eventTypes,
           tickers: state.tickers ?? watchlistRule?.tickers,
         };
+        if (isActive && !wasActive) watchlistScopeActivation += 1;
         watchlistScopeNeedsInitialization = isActive && (!wasActive || watchlistScopeNeedsInitialization);
         // An opt-in can finish after a Markets edit or after this panel closes.
         if (watchlistScopeNeedsInitialization) repairWatchlistScope();

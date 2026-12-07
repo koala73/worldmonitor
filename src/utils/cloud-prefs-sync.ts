@@ -18,6 +18,7 @@ import {
   ACCOUNT_PROVENANCE_SYNC_KEYS,
   CLOUD_SYNC_KEYS,
   LAST_SIGNED_IN_AS_KEY,
+  MARKET_ACCOUNT_WATCHLISTS_KEY,
   MARKET_CATALOG_SELECTION_STORAGE_KEY,
   MARKET_DEVICE_WATCHLIST_KEY,
   MARKET_WATCHLIST_STORAGE_KEY,
@@ -609,6 +610,36 @@ function tokenOwnsSyncState(token: string, accountId?: string): boolean {
   return read.value === owner && tokenSubject(token) === owner;
 }
 
+type AccountWatchlists = Record<string, { catalog: string | null; entries: string | null }>;
+const ACCOUNT_WATCHLISTS_MAX = 5;
+
+/** The stored per-account watchlists, or undefined when they could not be read. */
+function readAccountWatchlists(): AccountWatchlists | undefined {
+  const read = safeStorageGetChecked(MARKET_ACCOUNT_WATCHLISTS_KEY);
+  if (!read.ok) return undefined;
+  const watchlists: AccountWatchlists = {};
+  let parsed: unknown = null;
+  try { parsed = read.value === null ? null : JSON.parse(read.value); } catch { /* unreadable: start over */ }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return watchlists;
+  for (const [account, value] of Object.entries(parsed as Record<string, unknown>)) {
+    const { catalog, entries } = (value ?? {}) as { catalog?: unknown; entries?: unknown };
+    watchlists[account] = {
+      catalog: typeof catalog === 'string' ? catalog : null,
+      entries: typeof entries === 'string' ? entries : null,
+    };
+  }
+  return watchlists;
+}
+
+function writeAccountWatchlists(watchlists: AccountWatchlists): boolean {
+  // Insertion order is recency: the most recently stored accounts are kept.
+  const accounts = Object.keys(watchlists).slice(-ACCOUNT_WATCHLISTS_MAX);
+  if (accounts.length === 0) return safeStorageRemoveChecked(MARKET_ACCOUNT_WATCHLISTS_KEY);
+  return safeStorageSetChecked(MARKET_ACCOUNT_WATCHLISTS_KEY, JSON.stringify(
+    Object.fromEntries(accounts.map((account) => [account, watchlists[account]])),
+  ));
+}
+
 /**
  * Returns false when prior-account ownership could not be DETERMINED.
  *
@@ -625,27 +656,45 @@ function prepareLocalPrefsForAccount(userId: string): boolean {
   const lastSignedInAs = read.value;
   if (lastSignedInAs === userId) return true;
 
-  let accountKeys: CloudSyncKey[] = [MARKET_CATALOG_SELECTION_STORAGE_KEY, MARKET_WATCHLIST_STORAGE_KEY];
+  const watchlistKeys: CloudSyncKey[] = [MARKET_CATALOG_SELECTION_STORAGE_KEY, MARKET_WATCHLIST_STORAGE_KEY];
+  const dirty = safeStorageGetChecked(KEY_DIRTY_KEYS);
+  if (!dirty.ok) return false;
+  // This account's unsynced edits stay: removing them would leave dirty
+  // markers that reconcile as deletions from its cloud row.
+  const owned = new Set(parsePersistedDirtyKeys(dirty.value, watchlistKeys, userId));
+  const accountKeys = watchlistKeys.filter((key) => !owned.has(key));
+  const local = new Map<CloudSyncKey, string | null>();
+  for (const key of accountKeys) {
+    const value = safeStorageGetChecked(key);
+    if (!value.ok) return false;
+    local.set(key, value.value);
+  }
+  const catalog = local.get(MARKET_CATALOG_SELECTION_STORAGE_KEY) ?? null;
+  const entries = local.get(MARKET_WATCHLIST_STORAGE_KEY) ?? null;
+  // Without cloud sync no row restores an account's picks, so the device
+  // keeps each account's watchlist for its return.
+  const accountWatchlists = isEnabled() ? null : readAccountWatchlists();
+  if (accountWatchlists === undefined) return false;
   if (lastSignedInAs === null) {
-    const dirty = safeStorageGetChecked(KEY_DIRTY_KEYS);
-    if (!dirty.ok) return false;
-    const owned = new Set(parsePersistedDirtyKeys(dirty.value, accountKeys, userId));
-    accountKeys = accountKeys.filter((key) => !owned.has(key));
-    const catalog = owned.has(MARKET_CATALOG_SELECTION_STORAGE_KEY)
-      ? { ok: true, value: null } : safeStorageGetChecked(MARKET_CATALOG_SELECTION_STORAGE_KEY);
-    const entries = owned.has(MARKET_WATCHLIST_STORAGE_KEY)
-      ? { ok: true, value: null } : safeStorageGetChecked(MARKET_WATCHLIST_STORAGE_KEY);
-    if (!catalog.ok || !entries.ok) return false;
-    if (catalog.value !== null || entries.value !== null) {
+    if (catalog !== null || entries !== null) {
       const draft = safeStorageGetChecked(MARKET_DEVICE_WATCHLIST_KEY);
       if (!draft.ok) return false;
       // The first copy can include keys already removed by an interrupted attempt.
       if (draft.value === null && !safeStorageSetChecked(MARKET_DEVICE_WATCHLIST_KEY, JSON.stringify({
-        catalog: catalog.value, entries: entries.value,
+        catalog, entries,
       }))) return false;
     }
   } else {
+    if (accountWatchlists) {
+      delete accountWatchlists[lastSignedInAs];
+      if (catalog !== null || entries !== null) accountWatchlists[lastSignedInAs] = { catalog, entries };
+    }
     accountKeys.push(...ACCOUNT_PROVENANCE_SYNC_KEYS);
+  }
+  const restored = accountWatchlists?.[userId];
+  if (accountWatchlists) {
+    delete accountWatchlists[userId];
+    if (!writeAccountWatchlists(accountWatchlists)) return false;
   }
   // Suppress dirty tracking so clearing device or prior-account picks cannot
   // override values from this account's cloud row.
@@ -654,7 +703,9 @@ function prepareLocalPrefsForAccount(userId: string): boolean {
   _suppressPatch = true;
   try {
     for (const key of accountKeys) {
-      const outcome = writeCloudKey(key, { kind: 'remove' });
+      const value = key === MARKET_CATALOG_SELECTION_STORAGE_KEY ? restored?.catalog
+        : key === MARKET_WATCHLIST_STORAGE_KEY ? restored?.entries : null;
+      const outcome = writeCloudKey(key, typeof value === 'string' ? { kind: 'set', value } : { kind: 'remove' });
       if (outcome === 'failed') return false;
       if (outcome === 'changed') changedKeys.push(key);
     }

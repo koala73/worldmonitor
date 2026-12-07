@@ -1009,17 +1009,32 @@ describe('cloud preference write serialization', () => {
         assert.equal(localStorage.getItem(custom), null);
         assert.equal(cloudPrefs.cloudPrefsReadyForAccount('user-b'), true);
 
-        if (enabled) {
-          controls.setToken('a-token');
-          await cloudPrefs.onSignIn('user-a', 'full');
-          assert.equal(localStorage.getItem(catalog), '["MSFT"]');
-          assert.equal(localStorage.getItem(custom), '[{"symbol":"PLTR"}]');
-        }
+        // Without cloud sync the device keeps A's picks for A's return.
+        controls.setToken('a-token');
+        await cloudPrefs.onSignIn('user-a', 'full');
+        assert.equal(localStorage.getItem(catalog), '["MSFT"]');
+        assert.equal(localStorage.getItem(custom), '[{"symbol":"PLTR"}]');
+        assert.equal(localStorage.getItem('wm-market-account-watchlists-v1'), null);
       }, { enabled });
       assert.equal(result.acceptedDataByToken['b-token']?.['wm-market-catalog-selection-v1'], undefined);
       assert.equal(result.acceptedDataByToken['b-token']?.['wm-market-watchlist-v1'], undefined);
     });
   }
+
+  it("keeps the incoming account's unsynced watchlist edit when another account signed in last", async () => {
+    const key = 'wm-market-watchlist-v1';
+    const result = await runHarness(async (cloudPrefs, controls) => {
+      controls.seedRow('b-token', { [key]: '[{"symbol":"MSFT"}]' }, 3);
+      localStorage.setItem('wm-last-signed-in-as', 'user-a');
+      localStorage.setItem('wm-cloud-prefs-dirty-keys', JSON.stringify({ userId: 'user-b', keys: [key] }));
+      localStorage.setItem(key, '[{"symbol":"PLTR"}]');
+      controls.setToken('b-token');
+      await cloudPrefs.onSignIn('user-b', 'full');
+      assert.equal(localStorage.getItem(key), '[{"symbol":"PLTR"}]');
+      await cloudPrefs.syncNow();
+    });
+    assert.equal(result.acceptedDataByToken['b-token']?.[key], '[{"symbol":"PLTR"}]');
+  });
 
   it('ignores a late watchlist download after another tab changes the stored account', async () => {
     await runHarness(async (cloudPrefs, controls) => {

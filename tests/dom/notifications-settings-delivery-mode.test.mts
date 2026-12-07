@@ -17,7 +17,8 @@ import { CLOUD_PREFS_READY_EVENT } from '@/utils/cloud-prefs-events';
 
 import { initTestI18n } from './helpers/i18n.mts';
 
-const gate = vi.hoisted(() => ({ tier: true, cloudPrefsReady: true }));
+const MODE_USER = { id: 'user_mode', email: 'mode@worldmonitor.test' };
+const gate = vi.hoisted(() => ({ tier: true, cloudPrefsReady: true, user: null as { id: string; email: string } | null }));
 
 const channelMocks = vi.hoisted(() => ({
   getChannelsData: vi.fn(),
@@ -55,7 +56,7 @@ vi.mock('@/services/notification-channels', () => ({
 }));
 
 vi.mock('@/services/clerk', () => ({
-  getCurrentClerkUser: () => ({ id: 'user_mode', email: 'mode@worldmonitor.test' }),
+  getCurrentClerkUser: () => gate.user,
 }));
 
 vi.mock('@/services/entitlements', () => ({
@@ -126,6 +127,7 @@ beforeEach(() => {
   localStorage.removeItem('wm-market-device-watchlist-v1');
   gate.tier = true;
   gate.cloudPrefsReady = true;
+  gate.user = MODE_USER;
   channelMocks.getChannelsData.mockReset();
   channelMocks.saveAlertRules.mockReset().mockResolvedValue({});
   channelMocks.setNotificationConfig.mockReset().mockResolvedValue({});
@@ -442,6 +444,73 @@ describe('notification settings delivery mode and sensitivity', () => {
     }, 'user_mode', undefined);
   });
 
+  it('retries opt-in scope initialization after a failed scope save', async () => {
+    setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
+    channelMocks.saveAlertRules.mockResolvedValue({ enabled: true });
+    channelMocks.saveWatchlistAlertScope.mockRejectedValueOnce(new Error('offline'));
+    const container = await mount(rule({ digestMode: 'realtime', sensitivity: 'critical' }));
+    vi.useFakeTimers();
+    const toggle = q<HTMLInputElement>(container, '#usWatchlistAlerts');
+    toggle.checked = true;
+    change(toggle);
+    await vi.advanceTimersByTimeAsync(1000);
+    const chokepoint = q<HTMLInputElement>(container, '#usChokepointAlerts');
+    chokepoint.checked = true;
+    change(chokepoint);
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+
+    const scope = { variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers: [] };
+    expect(channelMocks.saveWatchlistAlertScope.mock.calls).toEqual([
+      [scope, 'user_mode', undefined],
+      [scope, 'user_mode', undefined],
+    ]);
+  });
+
+  it('expects the repaired scope when alerts are turned off and back on', async () => {
+    setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
+    channelMocks.saveWatchlistAlertScope.mockResolvedValueOnce(['NVDA']);
+    channelMocks.saveAlertRules.mockImplementation(async (state: { enabled: boolean }) => ({ enabled: state.enabled }));
+    const container = await mount(rule({ digestMode: 'realtime', sensitivity: 'critical', eventTypes: ['watchlist_story_alert'], tickers: [] }));
+    await vi.waitFor(() => expect(channelMocks.saveWatchlistAlertScope).toHaveBeenCalledTimes(1));
+
+    setMarketWatchlistPreferences({ catalogSelection: ['MSFT'], entries: [] });
+    vi.useFakeTimers();
+    const enabled = q<HTMLInputElement>(container, '#usNotifEnabled');
+    enabled.checked = false;
+    change(enabled);
+    await vi.advanceTimersByTimeAsync(1000);
+    enabled.checked = true;
+    change(enabled);
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+
+    expect(channelMocks.saveWatchlistAlertScope).toHaveBeenLastCalledWith({
+      variant: 'full', tickers: ['MSFT'], expectedWatchlistTickers: ['NVDA'],
+    }, 'user_mode', undefined);
+  });
+
+  it('fills an opt-in scope when account preferences become ready after the panel closes', async () => {
+    gate.cloudPrefsReady = false;
+    setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
+    channelMocks.saveAlertRules.mockResolvedValue({ enabled: true });
+    const container = await mount(rule({ digestMode: 'realtime', sensitivity: 'critical' }));
+    vi.useFakeTimers();
+    const toggle = q<HTMLInputElement>(container, '#usWatchlistAlerts');
+    toggle.checked = true;
+    change(toggle);
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+    cleanups.pop()?.();
+    expect(channelMocks.saveWatchlistAlertScope).not.toHaveBeenCalled();
+
+    gate.cloudPrefsReady = true;
+    window.dispatchEvent(new Event(CLOUD_PREFS_READY_EVENT));
+    expect(channelMocks.saveWatchlistAlertScope).toHaveBeenCalledExactlyOnceWith({
+      variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers: [],
+    }, 'user_mode', undefined);
+  });
+
   it('keeps the sign-in gate for signed-out visitors', async () => {
     gate.tier = false;
     const container = document.createElement('div');
@@ -487,6 +556,46 @@ describe('watchlist editor story alert scope', () => {
     await vi.waitFor(() => expect(channelMocks.syncWatchlistTickersToAlertRule).toHaveBeenCalledExactlyOnceWith({
       catalogSelection: ['MSFT'], entries: [],
     }, 'user_mode'));
+  });
+
+  it('keeps edits made while the same account finished signing in', async () => {
+    gate.user = null;
+    setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
+    openWatchlistModal();
+    gate.user = MODE_USER;
+    q<HTMLButtonElement>(document.body, '[data-symbol="MSFT"]').click();
+    q<HTMLButtonElement>(document.body, '#wmMarketSaveBtn').click();
+
+    expect(getCatalogSelection()).toEqual(['MSFT', 'NVDA']);
+    await vi.waitFor(() => expect(channelMocks.syncWatchlistTickersToAlertRule).toHaveBeenCalledExactlyOnceWith({
+      catalogSelection: ['MSFT', 'NVDA'], entries: [],
+    }, 'user_mode'));
+  });
+
+  it('drops edits of another account\'s picks when a different account finishes signing in', () => {
+    gate.user = null;
+    localStorage.setItem('wm-last-signed-in-as', 'previous_user');
+    setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
+    openWatchlistModal();
+    gate.user = MODE_USER;
+    localStorage.setItem('wm-last-signed-in-as', 'user_mode');
+    q<HTMLButtonElement>(document.body, '[data-symbol="MSFT"]').click();
+    q<HTMLButtonElement>(document.body, '#wmMarketSaveBtn').click();
+
+    expect(getCatalogSelection()).toEqual(['NVDA']);
+    expect(document.querySelector('#marketWatchlistModal')).toBeNull();
+    expect(channelMocks.syncWatchlistTickersToAlertRule).not.toHaveBeenCalled();
+  });
+
+  it('exposes catalog picks as checkboxes and stops Escape handling after closing', () => {
+    setMarketWatchlistPreferences({ catalogSelection: ['NVDA'], entries: [] });
+    openWatchlistModal();
+    expect(q(document.body, '[data-symbol="NVDA"]').getAttribute('role')).toBe('checkbox');
+    const removeListener = vi.spyOn(document, 'removeEventListener');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(document.querySelector('#marketWatchlistModal')).toBeNull();
+    expect(removeListener).toHaveBeenCalledWith('keydown', expect.any(Function));
+    removeListener.mockRestore();
   });
 
   it('names the excluded ticker and updates the notice when a slot opens', () => {

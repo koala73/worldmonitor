@@ -126,12 +126,21 @@ describe('/api/notification-channels alert-rule shape bounds', () => {
   });
 
   it('forwards a guarded ticker-only repair under the current account', async () => {
-    const { mod, relayBodies } = await installDeps();
+    const { mod, relayBodies } = await installDeps({ status: 200, body: { ok: true, tickers: ['MSFT'] } });
     const update = { action: 'sync-watchlist-tickers', variant: 'full', tickers: ['NVDA'], expectedWatchlistTickers: [] };
     const response = await mod.default(makeRequest(update), ctx);
     assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, tickers: ['MSFT'] });
     assert.deepEqual(relayBodies, [{ ...update, userId: 'user_shape' }]);
   });
+
+  for (const body of [{ ok: true, tickers: null }, { ok: true }, { ok: true, tickers: [7] }]) {
+    it(`reports no stored ticker scope for relay body ${JSON.stringify(body)}`, async () => {
+      const { mod } = await installDeps({ status: 200, body });
+      const response = await mod.default(makeRequest({ action: 'sync-watchlist-tickers', variant: 'full', tickers: ['NVDA'] }), ctx);
+      assert.deepEqual(await response.json(), { ok: true, tickers: null });
+    });
+  }
 
   for (const expectedWatchlistTickers of ['AAPL', [7]]) {
     it(`rejects expected ticker input ${JSON.stringify(expectedWatchlistTickers)} before contacting the relay`, async () => {

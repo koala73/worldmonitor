@@ -743,7 +743,12 @@ export const setQuietHoursForUser = internalMutation({
   },
 });
 
-/** Update only the ticker scope of a rule that is still enabled and opted in. */
+/**
+ * Update only the ticker scope of a rule that is still enabled and opted in.
+ * Returns the rule's stored tickers after the call, or null when no enabled
+ * opted-in rule exists, so a client can track the scope a skipped
+ * compare-and-set left in place.
+ */
 export const syncWatchlistTickersForUser = internalMutation({
   args: {
     userId: v.string(),
@@ -757,17 +762,22 @@ export const syncWatchlistTickersForUser = internalMutation({
     const existing = await ctx.db.query("alertRules")
       .withIndex("by_user_variant", (q) => q.eq("userId", userId).eq("variant", variant))
       .unique();
-    if (!existing?.enabled || !existing.eventTypes.includes("watchlist_story_alert")) return;
+    if (!existing?.enabled || !existing.eventTypes.includes("watchlist_story_alert")) return null;
 
+    const storedTickers = normalizeTickers(existing.tickers ?? []);
     if (expectedWatchlistTickers !== undefined) {
       const expected = normalizeTickers(expectedWatchlistTickers);
-      const stored = new Set(normalizeTickers(existing.tickers ?? []));
-      if (expected.length !== stored.size || !expected.every((ticker) => stored.has(ticker))) return;
+      const stored = new Set(storedTickers);
+      if (expected.length !== stored.size || !expected.every((ticker) => stored.has(ticker))) {
+        return { tickers: storedTickers };
+      }
     }
 
     // The rule's country scope and delivery mode can predate today's limits.
     // The relay still applies delivery limits to those fields.
-    await ctx.db.patch(existing._id, { tickers: normalizeTickers(tickers), updatedAt: Date.now() });
+    const nextTickers = normalizeTickers(tickers);
+    await ctx.db.patch(existing._id, { tickers: nextTickers, updatedAt: Date.now() });
+    return { tickers: nextTickers };
   },
 });
 

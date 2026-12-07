@@ -234,6 +234,12 @@ export function normalizeWatchlistAlertTickers(input: readonly string[] | undefi
   return [...tickers];
 }
 
+/** Whether two normalized ticker scopes hold the same tickers, in any order. */
+export function sameWatchlistAlertTickers(a: readonly string[], b: readonly string[]): boolean {
+  const set = new Set(b);
+  return a.length === set.size && a.every((ticker) => set.has(ticker));
+}
+
 export function getWatchlistAlertScope(
   { catalogSelection, entries }: MarketWatchlistPreferences = {
     catalogSelection: getCatalogSelection(),

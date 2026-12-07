@@ -957,7 +957,11 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
         if (!resp.ok) {
           return finish(await relayValidationPassthrough(resp, corsHeaders) ?? json({ error: 'Operation failed' }, 500, corsHeaders));
         }
-        return finish(json({ ok: true }, 200, corsHeaders));
+        // The rule's stored scope after the call, or null without an opted-in rule.
+        const relayed = await resp.json().catch(() => null) as { tickers?: unknown } | null;
+        const stored = Array.isArray(relayed?.tickers) && relayed.tickers.every((ticker) => typeof ticker === 'string')
+          ? relayed.tickers : null;
+        return finish(json({ ok: true, tickers: stored }, 200, corsHeaders));
       }
 
       // Atomic update of (digestMode, sensitivity) and any subset of the alert-rule
