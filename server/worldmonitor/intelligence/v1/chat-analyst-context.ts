@@ -49,6 +49,7 @@ import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retriev
 import { stripSourceSuffix } from '../../../../shared/headline-words';
 import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
+import { analystReplyShape } from './chat-analyst-reply-style';
 import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import {
@@ -1994,6 +1995,8 @@ export interface IntelHistoryFetcher {
   timeline?: (params: {
     domain?: string;
     country?: string;
+    from?: number;
+    to?: number;
     limit: number;
   }) => Promise<{ records: IntelHistoryRecordView[]; partial: boolean; nextCursor?: string } | null>;
 }
@@ -2032,10 +2035,13 @@ function truncateHistorySummary(text: string, maxChars: number): string {
  * Every untrusted field passes through `sanitizeForPromptLine` so embedded
  * newlines, control characters, or delimiter lines cannot forge prompt structure.
  */
-export function buildIntelHistory(records: readonly IntelHistoryRecordView[]): string {
+export function buildIntelHistory(
+  records: readonly IntelHistoryRecordView[],
+  limit: number = INTEL_HISTORY_LIMIT,
+): string {
   if (!Array.isArray(records) || records.length === 0) return '';
   const lines: string[] = [];
-  for (const rec of records.slice(0, INTEL_HISTORY_LIMIT)) {
+  for (const rec of records.slice(0, limit)) {
     if (!rec || typeof rec !== 'object') continue;
     const title = sanitizeForPromptLine(safeStr(rec.title));
     const rawSummary = sanitizeForPromptLine(safeStr(rec.summary));
@@ -2054,6 +2060,101 @@ export function buildIntelHistory(records: readonly IntelHistoryRecordView[]): s
     lines.push(`- ${meta} ${body}`);
   }
   return lines.join('\n');
+}
+
+// ── Timeline questions (#12015) ──────────────────────────────────────────────
+//
+// "A timeline of Gaza over the past 7 days" got five semantic matches, or the
+// five newest records, so the answer had one or two dates to work with. A
+// timeline question instead reads its whole window one slice at a time, so a
+// busy day cannot crowd out the rest, and keeps a few distinct events per
+// slice. Slices are whole UTC days, which also keeps the read cache keys
+// stable across the day.
+
+const DAY_MS = 86_400_000;
+const TIMELINE_DEFAULT_DAYS = 7;
+const TIMELINE_MAX_DAYS = 30;
+const TIMELINE_MAX_SLICES = 10;
+const TIMELINE_PAGE_LIMIT = 40;
+const TIMELINE_EVENTS_PER_SLICE = 3;
+const TIMELINE_MAX_LINES = TIMELINE_MAX_SLICES * TIMELINE_EVENTS_PER_SLICE;
+
+const NUMBER_WORDS: Readonly<Record<string, number>> = {
+  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8,
+  nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, thirty: 30,
+};
+const UNIT_DAYS: Readonly<Record<string, number>> = { hour: 1 / 24, day: 1, week: 7, fortnight: 14, month: 30 };
+const COUNTED_WINDOW_RE = /\b(?:past|last|previous|recent|over the|in the|for the)\s+(?:few\s+)?(\d{1,3}|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|thirty)\s+(hour|day|week|fortnight|month)s?\b/;
+const BARE_WINDOW_RE = /\b(?:past|last|previous|this)\s+(day|week|fortnight|month)\b/;
+
+/** Days the question's timeline covers: "past 48 hours" is 2, "last month" 30, default a week. */
+function timelineWindowDays(question: string): number {
+  const text = question.toLowerCase();
+  const counted = COUNTED_WINDOW_RE.exec(text);
+  const bare = counted ? null : BARE_WINDOW_RE.exec(text);
+  let days = TIMELINE_DEFAULT_DAYS;
+  if (counted) {
+    const count = /^\d+$/.test(counted[1]!) ? Number(counted[1]) : NUMBER_WORDS[counted[1]!]!;
+    days = Math.ceil(count * UNIT_DAYS[counted[2]!]!);
+  } else if (bare) {
+    days = UNIT_DAYS[bare[1]!]!;
+  }
+  return Math.min(TIMELINE_MAX_DAYS, Math.max(1, days));
+}
+
+/** Whole-UTC-day slices covering the window, newest first, at most TIMELINE_MAX_SLICES. */
+function timelineSlices(days: number, nowMs: number): Array<{ from: number; to: number }> {
+  const sliceDays = Math.ceil(days / TIMELINE_MAX_SLICES);
+  const slices = Math.ceil(days / sliceDays);
+  const end = Math.floor(nowMs / DAY_MS) * DAY_MS + DAY_MS - 1;
+  return Array.from({ length: slices }, (_, i) => ({
+    from: end + 1 - (i + 1) * sliceDays * DAY_MS,
+    to: end - i * sliceDays * DAY_MS,
+  }));
+}
+
+// A GDELT export event whose source article had no usable headline keeps its
+// CAMEO code as its title ("GDELT 190 — in Palestinian Territories"). It says
+// only that something happened somewhere in the country.
+const CODE_ONLY_TITLE_RE = /^GDELT \d+(?:\s|$)/;
+
+function distinctTimelineEvents(records: readonly IntelHistoryRecordView[], seen: Set<string>): IntelHistoryRecordView[] {
+  const kept: IntelHistoryRecordView[] = [];
+  for (const rec of records) {
+    if (kept.length >= TIMELINE_EVENTS_PER_SLICE) break;
+    const title = safeStr(rec?.title).trim();
+    if (!title || CODE_ONLY_TITLE_RE.test(title)) continue;
+    const identity = safeStr(rec.sourceUrl) || title.toLowerCase();
+    if (seen.has(identity) || seen.has(title.toLowerCase())) continue;
+    seen.add(identity);
+    seen.add(title.toLowerCase());
+    kept.push(rec);
+  }
+  return kept;
+}
+
+async function retrieveTimelineHistory(
+  iso2: string,
+  question: string,
+  fetcher: IntelHistoryFetcher | undefined,
+): Promise<string | undefined> {
+  const slices = timelineSlices(timelineWindowDays(question), Date.now());
+  const pages = await Promise.allSettled(slices.map(({ from, to }) => (
+    fetcher
+      ? (fetcher.timeline ?? intelHistoryTimeline)({ country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT })
+      : cacheSuccessfulHistoryRead(
+          'timeline-page',
+          { domain: '', country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, cursor: '' },
+          () => intelHistoryTimeline({ country: iso2, from, to, limit: TIMELINE_PAGE_LIMIT, cursor: '' }),
+        )
+  )));
+  const seen = new Set<string>();
+  const events = pages.flatMap((page) => (
+    page.status === 'fulfilled' && page.value ? distinctTimelineEvents(page.value.records, seen) : []
+  ));
+  if (events.length === 0) return undefined;
+  events.sort((a, b) => safeNum(a.occurredAt) - safeNum(b.occurredAt));
+  return buildIntelHistory(events, TIMELINE_MAX_LINES) || undefined;
 }
 
 async function retrieveIntelHistory(
@@ -2081,9 +2182,15 @@ async function retrieveIntelHistory(
 
     const historyDomain = mapDomainFocusToHistoryDomain(domainFocus);
     const rawQuery = (currentTurn || userQuery || '').trim().slice(0, INTEL_HISTORY_MAX_QUERY_LEN);
+    const fetcher = options.intelHistoryFetcher;
+
+    if (iso2 && analystReplyShape(rawQuery) === 'timeline') {
+      const timeline = await retrieveTimelineHistory(iso2, rawQuery, fetcher);
+      if (timeline) return timeline;
+    }
+
     const normalizedQuery = normalizeQueryText(rawQuery);
     const canEmbed = routingDecision !== null && queryEmbeddingDenial(routingDecision) === null;
-    const fetcher = options.intelHistoryFetcher;
 
     if (canEmbed && normalizedQuery.length >= 2) {
       const searchResult = fetcher

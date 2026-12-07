@@ -2485,6 +2485,122 @@ describe('Issue #11244 — assembleAnalystContext intelHistory retrieval, AI-rou
     }
   });
 
+  it('gives a timeline question one history read per day of its window, oldest first, without code-only rows (#12015)', async () => {
+    const harness = withStubbedRedis(poisonedPayloads());
+    const DAY = 86_400_000;
+    const calls: Array<{ domain?: string; country?: string; from?: number; to?: number; limit: number }> = [];
+    let embedCalls = 0;
+
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all',
+        'Give me a timeline of the key events in Gaza over the past 7 days.',
+        'Give me a timeline of the key events in Gaza over the past 7 days.', {
+          routingDecisionPromise: Promise.resolve({ kind: 'default' }),
+          intelHistoryFetcher: {
+            embedQueryText: async () => { embedCalls += 1; return [0.1]; },
+            search: async () => ({ partial: false, records: [] }),
+            timeline: async (params) => {
+              calls.push(params);
+              const day = new Date(params.from!).toISOString().slice(0, 10);
+              const at = (hours: number) => params.from! + hours * 3_600_000;
+              return {
+                partial: false,
+                nextCursor: '',
+                records: [
+                  historyRecord({ id: `${day}-code`, country: 'PS', category: 'GDELT 190', title: 'GDELT 190 — in Palestinian Territories', summary: 'source: example.com', occurredAt: at(20) }),
+                  historyRecord({ id: `${day}-a`, country: 'PS', title: `Gaza strike ${day} A`, summary: '', sourceUrl: `https://example.com/${day}/a`, occurredAt: at(18) }),
+                  historyRecord({ id: `${day}-a2`, country: 'PS', title: `Gaza strike ${day} A`, summary: '', sourceUrl: `https://example.com/${day}/a`, occurredAt: at(17) }),
+                  historyRecord({ id: `${day}-b`, country: 'PS', title: `Gaza aid ${day} B`, summary: '', sourceUrl: `https://example.com/${day}/b`, occurredAt: at(12) }),
+                  historyRecord({ id: `${day}-c`, country: 'PS', title: `Gaza talks ${day} C`, summary: '', sourceUrl: `https://example.com/${day}/c`, occurredAt: at(8) }),
+                  historyRecord({ id: `${day}-d`, country: 'PS', title: `Gaza fourth ${day} D`, summary: '', sourceUrl: `https://example.com/${day}/d`, occurredAt: at(2) }),
+                ],
+              };
+            },
+          },
+        });
+
+      assert.equal(embedCalls, 0, 'a timeline reads the dated window, not a 5-record semantic match');
+      assert.equal(calls.length, 7, `one read per day of a 7-day window; got ${calls.length}`);
+      const sorted = [...calls].sort((a, b) => a.from! - b.from!);
+      for (const [i, call] of sorted.entries()) {
+        assert.equal(call.country, 'PS');
+        assert.equal(call.domain, undefined, 'a timeline reads every domain for the place');
+        assert.equal(call.to! - call.from!, DAY - 1);
+        if (i > 0) assert.equal(call.from, sorted[i - 1]!.to! + 1, 'days are contiguous');
+      }
+      assert.ok(sorted.at(-1)!.from! <= Date.now() && Date.now() <= sorted.at(-1)!.to!, 'the window ends today');
+
+      const lines = ctx.intelHistory!.split('\n');
+      assert.ok(!ctx.intelHistory!.includes('GDELT 190'), `code-only rows are dropped; got:\n${ctx.intelHistory}`);
+      assert.equal(lines.length, 21, `three distinct events per day; got:\n${ctx.intelHistory}`);
+      assert.equal(new Set(lines.map((line) => line.slice(line.indexOf(']') + 2))).size, 21, 'one line per source article');
+      const dates = lines.map((line) => line.slice(3, 13));
+      assert.deepEqual(dates, [...dates].sort(), 'oldest first');
+      assert.equal(new Set(dates).size, 7, 'every day of the window is represented');
+      assert.ok(ctx.activeSources.includes('History'));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('reads a timeline window the question names, and falls back to the usual history read when it holds no titled rows (#12015)', async () => {
+    const harness = withStubbedRedis(poisonedPayloads());
+    const calls: Array<{ from?: number; to?: number }> = [];
+    let searchCalls = 0;
+
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all',
+        'Gaza timeline, past 48 hours', 'Gaza timeline, past 48 hours', {
+          routingDecisionPromise: Promise.resolve({ kind: 'default' }),
+          intelHistoryFetcher: {
+            embedQueryText: async () => [0.1],
+            search: async () => {
+              searchCalls += 1;
+              return { partial: false, records: [historyRecord({ title: 'Earlier ceasefire precedent', country: 'PS', score: 0.8 })] };
+            },
+            timeline: async (params) => {
+              calls.push(params);
+              return { partial: false, nextCursor: '', records: [historyRecord({ title: 'GDELT 190 — in Palestinian Territories', country: 'PS', occurredAt: params.from! + 1 })] };
+            },
+          },
+        });
+
+      assert.equal(calls.length, 2, `a 48-hour window is two days; got ${calls.length}`);
+      assert.deepEqual(calls.map((c) => c.to! - c.from! + 1), [86_400_000, 86_400_000]);
+      assert.equal(searchCalls, 1, 'with no titled rows in the window the usual history read runs');
+      assert.ok(ctx.intelHistory?.includes('Earlier ceasefire precedent'));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('splits a month-long timeline into ten three-day reads and caps any longer window at a month (#12015)', async () => {
+    const harness = withStubbedRedis(poisonedPayloads());
+    const spans = async (question: string) => {
+      const calls: Array<{ from?: number; to?: number }> = [];
+      await assembleAnalystContext(undefined, 'all', question, question, {
+        routingDecisionPromise: Promise.resolve({ kind: 'default' }),
+        intelHistoryFetcher: {
+          embedQueryText: async () => null,
+          timeline: async (params) => {
+            calls.push(params);
+            return { partial: false, nextCursor: '', records: [] };
+          },
+        },
+      });
+      return calls.map((c) => (c.to! - c.from! + 1) / 86_400_000);
+    };
+
+    try {
+      assert.deepEqual(await spans('Timeline of Sudan over the last month'), Array(10).fill(3));
+      assert.deepEqual(await spans('Give me a timeline of Sudan over the past 90 days'), Array(10).fill(3));
+      assert.deepEqual(await spans('Give me a timeline of Sudan over the past three weeks'), Array(7).fill(3));
+      assert.deepEqual(await spans('Sudan timeline'), Array(7).fill(1));
+    } finally {
+      harness.restore();
+    }
+  });
+
   it('excludes dated Historical Intelligence Memory prices from live price grounding text', () => {
     const context = {
       timestamp: '2026-11-24T16:00:00Z',
