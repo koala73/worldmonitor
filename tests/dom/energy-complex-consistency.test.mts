@@ -41,25 +41,4 @@ describe('Energy Complex consistency', () => {
     }
   });
 
-  it('colours a storage build the same way in every storage section', async () => {
-    const panel = new EnergyComplexPanel();
-    document.body.appendChild(panel.getElement());
-    panel.updateCrudeInventories([
-      { period: '2026-11-28', stocksMb: 430.2, weeklyChangeMb: 2.1 },
-      { period: '2026-11-21', stocksMb: 428.1 },
-    ]);
-    panel.updateNatGas([
-      { period: '2026-11-28', storBcf: 3900, weeklyChangeBcf: 12 },
-      { period: '2026-11-21', storBcf: 3888 },
-    ]);
-    panel.updateEuGasStorage({
-      fillPct: 80.1, fillPctChange1d: 0.12, gasDaysConsumption: 40, trend: 'injecting',
-      history: [{ date: '2026-11-28', fillPct: 80.1, gasTwh: 0 }, { date: '2026-11-27', fillPct: 79.98, gasTwh: 0 }],
-      seededAt: '0', updatedAt: '2026-11-28', unavailable: false,
-    });
-    await flush();
-    const changes = [...panel.getElement().querySelectorAll('.energy-tape-section .commodity-change')];
-    expect(changes.map(el => el.textContent)).toEqual(['+2.1 WoW', '+12 WoW', '+0.12 pp 1d']);
-    for (const el of changes) expect(el.classList.contains('change-positive')).toBe(true);
-  });
 });

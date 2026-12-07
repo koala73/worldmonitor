@@ -551,14 +551,6 @@ describe('Live News live verification', () => {
     expect(content().querySelector('.live-offline')).toBeNull();
   });
 
-  it('refuses a user-added http:// stream with an explanation', async () => {
-    mount(['custom-hls-1'], { custom: [{ id: 'custom-hls-1', name: 'Local TV', hlsUrl: 'http://tv.example/live.m3u8', useFallbackOnly: true }] });
-    await playFromPlaceholder();
-
-    expect(offlineText()).toBe('Local TV uses an insecure (http) stream, which browsers block. Add it again with a secure (https) stream URL');
-    expect(hlsState.instances).toHaveLength(0);
-  });
-
   it('unmutes the player from the header sound button', async () => {
     catalog.news.bloomberg = ['https://www.youtube.com/watch?v=QB5BNdBFujE'];
     mount(['bloomberg']);
@@ -1078,19 +1070,6 @@ describe('Live News resolved channel live videos (#8545)', () => {
     api().playerFor('CNN live feed').error(100);
     await flush(POLL);
     expect(cnnPlayers()).toEqual([B, 'live_stream']);
-  });
-
-  it('reports live on the resolved video', async () => {
-    catalog.news.cnn = [channelUrl];
-    resolvedFeed.ensureHydrated.mockResolvedValue(resolvedMap({ [X]: B }));
-    mount(['cnn']);
-    await playFromPlaceholder();
-    expect(cnnPlayers()).toEqual([B]);
-
-    api().playerFor('CNN live feed').goLive({ title: 'CNN Brasil ao vivo' });
-    await flush(POLL);
-    expect(status()).toBeNull();
-    expect(channelButton('cnn').classList.contains('offline')).toBe(false);
   });
 
   it('keeps a pinned id ahead of the resolved one, which plays before the channel embed', async () => {

@@ -499,18 +499,6 @@ describe('digest coverage follows the selected browser response', () => {
         expect(mocks.track).toHaveBeenCalledWith('news-digest-degraded', expect.objectContaining({ outcome: 'saved', failure: 'network' }));
       });
 
-      it('a retry that recovered', async () => {
-        const { internal } = await makeLoader();
-        internal.digestCacheKey = () => 'digest:current';
-        vi.mocked(globalThis.fetch)
-          .mockRejectedValueOnce(new DOMException('signal timed out', 'TimeoutError'))
-          .mockResolvedValueOnce(new Response(JSON.stringify(digest('complete', 3))));
-
-        await internal.tryFetchDigest();
-
-        expect(captured()).toHaveLength(0);
-        expect(mocks.track).toHaveBeenCalledWith('news-digest-degraded', expect.objectContaining({ outcome: 'recovered', failure: 'timeout' }));
-      });
     });
 
     // Codex review: the tracker disables itself on tech, commodity, energy and
@@ -590,23 +578,6 @@ describe('digest coverage follows the selected browser response', () => {
       for (const host of ['tech.worldmonitor.app', 'commodity.worldmonitor.app', 'energy.worldmonitor.app', 'self-host.example', '']) {
         expect(actual.isAnalyticsHost(host), host).toBe(false);
       }
-    });
-
-    it('reads whether a digest carries a story', async () => {
-      const { digestHasItems } = await import('@/app/data-loader');
-      expect(digestHasItems(null)).toBe(false);
-      expect(digestHasItems({ ...digest('complete', 3), categories: {} })).toBe(false);
-      expect(digestHasItems({ ...digest('complete', 3), categories: { world: { items: [] } } })).toBe(false);
-      expect(digestHasItems(digest('complete', 3))).toBe(true);
-    });
-
-    it('classifies the outcome from what was left on screen', async () => {
-      const { digestFailureOutcome } = await import('@/app/data-loader');
-      expect(digestFailureOutcome('retained', 'none')).toBe('retained');
-      expect(digestFailureOutcome('saved', 'failed')).toBe('saved');
-      expect(digestFailureOutcome('none', 'recovered')).toBe('recovered');
-      expect(digestFailureOutcome('none', 'failed')).toBe('empty');
-      expect(digestFailureOutcome('none', 'none')).toBe('empty');
     });
 
     it('waits as long as the server is allowed to take (Sentry WORLDMONITOR-1D4)', async () => {

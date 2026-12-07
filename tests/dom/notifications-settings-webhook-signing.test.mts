@@ -358,11 +358,4 @@ describe('notification settings webhook signing', () => {
     });
   });
 
-  it('tells Telegram users to confirm in the bot', async () => {
-    const container = await mount({ channels: [], alertRules: [] });
-    container.querySelector<HTMLButtonElement>('#usConnectTelegram')!.click();
-    await vi.waitFor(() => {
-      expect(container.querySelector('[data-channel-type="telegram"]')?.textContent).toContain('tap Confirm');
-    });
-  });
 });

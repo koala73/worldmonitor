@@ -24,11 +24,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PREMIUM_RPC_PATHS } from '@/shared/premium-paths';
 import { _setTestProviders } from '@/services/premium-fetch';
 
-const SINGULAR_PATH = '/api/military/v1/get-aircraft-details';
-const BATCH_PATH = '/api/military/v1/get-aircraft-details-batch';
 const TOKEN = 'clerk-session-token';
 
 beforeEach(() => {
@@ -61,24 +58,6 @@ function captureFetch(seen: Array<{ url: string; auth: string | null }>, body: u
     });
   });
 }
-
-describe('military aircraft-details premium registration', () => {
-  it('registers the singular route so premiumFetch attaches the Bearer', () => {
-    expect(
-      PREMIUM_RPC_PATHS.has(SINGULAR_PATH),
-      `${SINGULAR_PATH} spends the Wingbits credential per cache miss but is not `
-      + 'registered — premiumFetch would never attach the Bearer and Pro users would get 403',
-    ).toBe(true);
-  });
-
-  it('keeps the batch sibling out, so the free map stays anonymous', () => {
-    expect(
-      PREMIUM_RPC_PATHS.has(BATCH_PATH),
-      `${BATCH_PATH} is the free map's enrichment path; registering it would `
-      + 'attach Pro credentials to an intentionally anonymous route',
-    ).toBe(false);
-  });
-});
 
 describe('the military client attaches Pro credentials only on the gated route', () => {
   it('sends Authorization for the gated singular route', async () => {

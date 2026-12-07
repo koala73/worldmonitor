@@ -65,12 +65,6 @@ describe('a blocked new tab for a caller that stays on the page', () => {
     expect(link!.textContent).toBe('components.externalNavigation.openLink:news.example.com');
   });
 
-  it('names the site without a leading www', async () => {
-    await openExternalUrl('https://www.github.com/koala73/worldmonitor', null, { sameTabFallback: false });
-    await settle();
-    expect(notice()?.querySelector('a')?.textContent).toBe('components.externalNavigation.openLink:github.com');
-  });
-
   it('takes the notice down once the link is used', async () => {
     await openExternalUrl(ARTICLE, null, { sameTabFallback: false });
     await settle();

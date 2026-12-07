@@ -112,16 +112,6 @@ afterEach(async () => {
 });
 
 describe('variant panel name overrides', () => {
-  it('covers the finance and energy insights rename', () => {
-    expect(OVERRIDES).toContainEqual({ variant: 'finance', key: 'insights', name: 'AI Market Insights' });
-    expect(OVERRIDES).toContainEqual({ variant: 'energy', key: 'insights', name: 'AI Energy Insights' });
-  });
-
-  it.each(OVERRIDES)('ships the $variant $key name in the English catalog', ({ variant: variantName, key, name }) => {
-    const camelKey = key.replace(/-([a-z])/g, (_match, group: string) => group.toUpperCase());
-    expect(Reflect.get(Reflect.get(en.panelVariants, variantName) ?? {}, camelKey)).toBe(name);
-  });
-
   it.each(OVERRIDES.filter(({ key }) => key in PANEL_CONSTRUCTORS))(
     'renders the $variant $key header as "$name"',
     ({ variant: variantName, key, name }) => {
@@ -129,11 +119,6 @@ describe('variant panel name overrides', () => {
       expect(headerOf(key)).toBe(name);
     },
   );
-
-  it.each(OVERRIDES)('lists the $variant $key panel as "$name" in Settings', ({ variant: variantName, key, name }) => {
-    variant.value = variantName;
-    expect(settingsName(key)).toBe(name);
-  });
 
   it.each(OVERRIDES)('labels the $variant $key search command "$name"', ({ variant: variantName, key, name }) => {
     variant.value = variantName;

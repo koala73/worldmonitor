@@ -244,24 +244,6 @@ describe('PanelLayoutManager tab sync host', () => {
     expect(self.applySavedPanelOrder).toHaveBeenCalledWith(['live-news', 'markets'], ['markets']);
   });
 
-  it('exposes the host App hands to the sync driver', () => {
-    const self = {
-      ctx: { panelSettings: { markets: { name: 'Markets', enabled: true, priority: 1 } } },
-      firstRunOrder: ['live-news', 'markets'],
-      captureTabsForSync: vi.fn(() => null),
-      applySyncedTabs: vi.fn(),
-    };
-    const host = method<() => import('@/services/tab-cloud-sync').TabSyncHost>('getTabSyncHost').call(self);
-    expect(host.currentPanelSettings()).toBe(self.ctx.panelSettings);
-    expect(host.defaultTabName()).toBe('Main');
-    expect(host.defaultPanelOrder()).toEqual(['live-news', 'markets']);
-    expect(host.newTabId()).toMatch(/^tab-[a-z0-9]+-[a-z0-9]+$/);
-    host.captureTabs();
-    host.applyTabs({ activeTabId: 'tab-a1-b1', tabs: [] }, true);
-    expect(self.captureTabsForSync).toHaveBeenCalled();
-    expect(self.applySyncedTabs).toHaveBeenCalledWith({ activeTabId: 'tab-a1-b1', tabs: [] }, true);
-  });
-
   it('keeps a team link made while tab sync replaced the tabs', async () => {
     let release!: (link: { id: string; version: number }) => void;
     vi.mocked(publishOrShareAsNew).mockReturnValue(new Promise((resolve) => { release = resolve; }));

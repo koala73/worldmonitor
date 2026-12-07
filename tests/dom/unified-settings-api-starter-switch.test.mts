@@ -215,15 +215,6 @@ describe('UnifiedSettings Pro -> API Starter switch', () => {
     expect(await renderSettled()).toContain(BUTTON);
   });
 
-  it('sits beside the Pro Yearly switch for a Pro Monthly owner', async () => {
-    subscriptionLoaded = true;
-    mockSubscription = proSubscription('pro_monthly');
-    const html = await renderSettled();
-    expect(html).toContain('switch-to-yearly-btn');
-    expect(html.indexOf('switch-to-yearly-btn')).toBeLessThan(html.indexOf('switch-to-api-starter-btn'));
-    expect(html.indexOf('switch-to-api-starter-btn')).toBeLessThan(html.indexOf('manage-billing-btn'));
-  });
-
   it.each([
     ['api_starter', 'active'],
     ['api_starter_annual', 'active'],

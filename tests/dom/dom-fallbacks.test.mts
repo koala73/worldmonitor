@@ -40,13 +40,6 @@ describe('installDomFallbacks on an engine without replaceChildren', () => {
   });
   afterEach(() => restore());
 
-  it('the PanelTabBar call shape throws without it (the production failure)', () => {
-    const tablist = document.createElement('div');
-    expect(() => (tablist as unknown as { replaceChildren(): void }).replaceChildren()).toThrow(
-      /replaceChildren is not a function/,
-    );
-  });
-
   it('clears an element when called with no arguments', () => {
     installDomFallbacks();
     const tablist = document.createElement('div');

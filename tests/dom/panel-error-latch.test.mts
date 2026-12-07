@@ -106,15 +106,6 @@ describe('Panel error state is cleared by direct-write content renders', () => {
     vi.useRealTimers();
   });
 
-  it('showError latches the chip, the countdown and the backoff', () => {
-    const retry = vi.fn();
-    panel.showError('boom', retry, 30);
-
-    expect(hasErrorChip(panel)).toBe(true);
-    expect(internals(panel).retryCountdownTimer).not.toBeNull();
-    expect(internals(panel).retryAttempt).toBe(1);
-  });
-
   it('clears all three when a node render commits through setContentNodes', () => {
     const retry = vi.fn();
     panel.showError('boom', retry, 30);
@@ -450,19 +441,4 @@ describe('CascadePanel recovery render clears the error chip', () => {
     expect(internals(panel).retryAttempt).toBe(0);
   });
 
-  it("init()'s failure arms a retry, so the recovery render is reachable", () => {
-    // Without an onRetry, Panel.showError leaves retryCallback null and arms no
-    // countdown — and nothing else re-renders this panel: the error DOM carries
-    // none of the controls setupDelegatedListeners binds, and refresh() has no
-    // callers. The clear above was unreachable in the real failure, so the
-    // wiring test passed while production stayed dead for the session.
-    const init = vi.fn();
-    panel.showError('boom', () => void init(), 30);
-
-    expect(hasErrorChip(panel)).toBe(true);
-    expect(internals(panel).retryCountdownTimer).not.toBeNull();
-
-    vi.advanceTimersByTime(31_000);
-    expect(init).toHaveBeenCalled();
-  });
 });

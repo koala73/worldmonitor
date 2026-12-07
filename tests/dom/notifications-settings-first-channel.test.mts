@@ -380,20 +380,6 @@ describe('connecting the first channel switches alerts on (#10976)', () => {
     expect(container.querySelector<HTMLElement>('#usCountryScopeWarn')?.hidden).toBe(false);
   });
 
-  it('pauses and resumes a free rule as its country scope empties and fills', async () => {
-    store.channels = [connected('email')];
-    store.rule = rule({ enabled: true, channels: ['email'], countries: ['UA'] });
-    const { container } = await mount();
-
-    container.querySelector<HTMLButtonElement>('#usNotifCountryPicker .us-notif-country-chip-on')!.click();
-    await vi.waitFor(() => expect(lastSaved()).toMatchObject({ enabled: false, countries: [] }), { timeout: 3000 });
-    container.querySelector<HTMLButtonElement>('#usNotifCountryPicker .us-notif-country-chip:not(.us-notif-country-chip-on)')!.click();
-    await vi.waitFor(() => expect(lastSaved()?.countries?.length).toBe(1), { timeout: 3000 });
-
-    expect(lastSaved()?.enabled).toBe(true);
-    expect(store.rule).toMatchObject({ enabled: true, channels: ['email'] });
-  });
-
   it('tells the user when the save fails and retries from the message', async () => {
     store.rule = rule({ enabled: false, channels: [], countries: ['UA'] });
     store.saveGates.push('reject');

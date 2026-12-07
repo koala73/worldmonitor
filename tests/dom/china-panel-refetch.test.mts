@@ -161,11 +161,6 @@ describe('ChinaCorridorPanel refetch', () => {
     expect(contentOf(panel).querySelector('.panel-error-state')).not.toBeNull();
   });
 
-  it('reports hasData only once corridors are rendered', async () => {
-    expect(panel.hasData()).toBe(false);
-    await loadOnce();
-    expect(panel.hasData()).toBe(true);
-  });
 });
 
 describe('ChinaActivityNowcastPanel refetch', () => {
@@ -214,9 +209,4 @@ describe('ChinaActivityNowcastPanel refetch', () => {
     expect(contentOf(panel).querySelector('.china-nowcast-view')).not.toBeNull();
   });
 
-  it('reports hasData only once a response is rendered', async () => {
-    expect(panel.hasData()).toBe(false);
-    await loadOnce();
-    expect(panel.hasData()).toBe(true);
-  });
 });

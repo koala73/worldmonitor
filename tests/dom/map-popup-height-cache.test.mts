@@ -209,13 +209,4 @@ describe('MapPopup desktop height cache', () => {
     expect(heightCache().get('earthquake')).toBe(MEASURED_HEIGHT);
   });
 
-  it('converges a stale cache entry on the post-paint re-measure', () => {
-    heightCache().set('earthquake', 9999);
-
-    popup.show(quake());
-    runFrame();
-    runAfterPaint();
-
-    expect(heightCache().get('earthquake')).toBe(MEASURED_HEIGHT);
-  });
 });

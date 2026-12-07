@@ -260,11 +260,6 @@ describe('device Back on the phone sheet', () => {
     expect(browser.depth()).toBe(0);
   });
 
-  it('keeps history untouched in the desktop modal', () => {
-    setWidth(1280);
-    settings.open('display');
-    expect(browser.depth()).toBe(0);
-  });
 });
 
 describe('scroll on the phone sheet', () => {

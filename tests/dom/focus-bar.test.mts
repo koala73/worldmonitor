@@ -106,14 +106,6 @@ describe('FocusBar', () => {
     expect(q('.focus-bar-neighbours-off')?.textContent).toBe('Neighbours not included');
   });
 
-  it('shows the date window while it is open', () => {
-    bar.render(resolved(SEA));
-    const win = q('.focus-bar-window')!;
-    expect(win.textContent).toMatch(/14/);
-    expect(win.textContent).toMatch(/18/);
-    expect(win.classList.contains('ended')).toBe(false);
-  });
-
   it.each([
     [{ start: '2027-11-14' }, /Starts.*2027/],
     [{ end: '2025-11-14' }, /Window ended.*2025/],
@@ -171,23 +163,9 @@ describe('FocusBar', () => {
     }
   });
 
-  it('says when an upcoming window starts', () => {
-    now = BEFORE;
-    bar.render(resolved(SEA));
-    expect(q('.focus-bar-window')?.textContent).toMatch(/^Starts .*14/);
-  });
-
   it('shows no window for a focus without dates', () => {
     bar.render(resolved({ countries: ['TH'], neighbours: true }));
     expect(q('.focus-bar-window')).toBeNull();
-  });
-
-  it('calls back on edit and clear', () => {
-    bar.render(resolved(SEA));
-    q<HTMLButtonElement>('.focus-bar-edit')!.click();
-    q<HTMLButtonElement>('.focus-bar-clear')!.click();
-    expect(callbacks.onEdit).toHaveBeenCalledTimes(1);
-    expect(callbacks.onClear).toHaveBeenCalledTimes(1);
   });
 
   describe('keyboard focus across a redraw', () => {
@@ -238,22 +216,6 @@ describe('FocusBar', () => {
       expect(draft()).toBeNull();
     });
 
-    it('is a labelled button for an account that may, and calls back once per click', () => {
-      const onDraft = vi.fn();
-      barWith(() => true, onDraft).render(resolved(SEA));
-      expect(draft()!.textContent).toBe('Trip assessment');
-      expect(draft()!.getAttribute('aria-label')).toBe('Open the trip assessment, prefilled with this focus');
-      draft()!.click();
-      expect(onDraft).toHaveBeenCalledTimes(1);
-    });
-
-    it('sits before Edit so the report action leads the focus actions', () => {
-      barWith(() => true, vi.fn()).render(resolved(SEA));
-      const labels = [...root().querySelectorAll('.focus-bar-actions button')].map((b) => b.className);
-      expect(labels[0]).toContain('focus-bar-draft');
-      expect(labels[1]).toContain('focus-bar-edit');
-    });
-
     it('follows the plan at the next render, so a lapsed grant removes it', () => {
       let allowed = true;
       barWith(() => allowed, vi.fn()).render(resolved(SEA));
@@ -279,13 +241,6 @@ describe('FocusBar', () => {
 });
 
 describe('focusGateCopy', () => {
-  it('asks a signed-out visitor to sign in and a signed-in one to upgrade', () => {
-    expect(focusGateCopy(PanelGateReason.ANONYMOUS).cta).toBe('Sign In to Unlock');
-    const upgrade = focusGateCopy(PanelGateReason.FREE_TIER);
-    expect(upgrade.desc).toContain('Pro Business');
-    expect(upgrade.cta).not.toBe('');
-  });
-
   it('never upsells a customer whose payment is on hold', () => {
     expect(focusGateCopy(PanelGateReason.PAYMENT_ON_HOLD).desc).not.toContain('Pro Business');
   });

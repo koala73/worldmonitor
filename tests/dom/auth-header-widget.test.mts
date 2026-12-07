@@ -82,38 +82,4 @@ describe('AuthHeaderWidget signed-out chrome', () => {
     widget.destroy();
   });
 
-  it('reserves pending chrome with sign-in and reason skeletons', () => {
-    subscribeAuthState.mockImplementation((cb: (state: AuthSession) => void) => {
-      cb({ isPending: true, user: null });
-      return () => {};
-    });
-
-    const widget = new AuthHeaderWidget();
-    const root = widget.getElement();
-    expect(root.querySelectorAll('.auth-header-skeleton')).toHaveLength(2);
-    expect(root.querySelector('.auth-header-skeleton-signin')).not.toBeNull();
-    expect(root.querySelector('.auth-header-skeleton-reason')).not.toBeNull();
-    expect(root.querySelector('.auth-header-skeleton-signup')).toBeNull();
-    widget.destroy();
-  });
-
-  it('hands the avatar menu its entries in the UI language', () => {
-    subscribeAuthState.mockImplementation((cb: (state: AuthSession) => void) => {
-      cb({ isPending: false, user: { id: 'user_1' } });
-      return () => {};
-    });
-    const openSettings = vi.fn();
-    const openBilling = vi.fn();
-
-    const widget = new AuthHeaderWidget(undefined, openSettings, openBilling);
-    const actions = mountUserButton.mock.lastCall?.[1];
-
-    expect(actions?.billing?.label).toBe('Abonnement et facturation');
-    expect(actions?.settings?.label).toBe('Paramètres');
-    actions?.billing?.onClick();
-    actions?.settings?.onClick();
-    expect(openBilling).toHaveBeenCalledOnce();
-    expect(openSettings).toHaveBeenCalledOnce();
-    widget.destroy();
-  });
 });

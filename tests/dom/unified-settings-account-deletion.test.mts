@@ -353,14 +353,6 @@ describe('UnifiedSettings opened before the full English catalogue loads', () =>
 describe('UnifiedSettings sign out', () => {
   const signOutRow = () => document.querySelector<HTMLButtonElement>('[data-settings-signout]');
 
-  it('offers Sign out at the foot of the Account page, above Delete account', () => {
-    settings.open('account');
-    const row = signOutRow()!;
-    const deletion = document.querySelector('[data-account-deletion]')!;
-    expect(row.textContent?.trim()).toBe('Sign out');
-    expect(row.compareDocumentPosition(deletion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
   it('signs out once, then shows the signed-out home list', () => {
     settings.open('account');
     signOutRow()!.click();

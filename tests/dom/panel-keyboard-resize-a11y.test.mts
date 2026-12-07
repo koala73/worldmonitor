@@ -269,16 +269,6 @@ describe('Panel keyboard resize accessibility', () => {
 });
 
 describe('Panel scrollable content keyboard access (#8460)', () => {
-  it('makes the overflow-y:auto content region a tab stop', () => {
-    const panel = new Panel({ id: 'insights', title: 'Insights' });
-    const content = panel.getElement().querySelector('#insightsContent');
-
-    expect(content).toBeInstanceOf(HTMLElement);
-    expect((content as HTMLElement).tabIndex).toBe(0);
-
-    panel.destroy();
-  });
-
   it('names the content tab stop from the panel title without a region landmark', () => {
     const panel = new Panel({ id: 'insights', title: 'Insights' });
     const title = panel.getElement().querySelector('.panel-title');

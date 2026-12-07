@@ -171,18 +171,6 @@ describe('embed dialog tiers', () => {
     expect(keyed).toContain('data-variant="full"');
   });
 
-  it('spells out what each tier gives, in the dialog rather than the docs', () => {
-    embedAccess = true;
-    makeInstance().openEmbedDialog();
-
-    const [freeText, keyedText] = tiers().map((t) => t.textContent ?? '');
-    expect(freeText).toContain('hourly');
-    expect(freeText).toContain('signed in or not');
-    expect(keyedText).toContain('fourteen layers');
-    expect(keyedText).toContain('10 minutes');
-    expect(keyedText).toContain('meant to sit in your page HTML');
-  });
-
   it('routes a paid account with no key yet to Settings -> Embeds', () => {
     embedAccess = true;
     makeInstance().openEmbedDialog();

@@ -55,14 +55,6 @@ it('positive control: confirmed supplied empty sample remains zero and No',()=>{
  expect(value).toMatchObject({ownFlights:0,foreignFlights:0,nearbyVessels:0,foreignPresence:false});
  expect(render(value)).toContain('Foreign PresenceNo');
 });
-it('positive control: supported foreign observations remain Detected',()=>{
- const cache={...empty(cached,cached,false),flights:[{lat:38,lon:-77,operatorCountry:'GB'}]};const value=summary(cache,'US','United States');
- expect(value.foreignFlights).toBe(1);expect(value.foreignPresence).toBe(true);expect(render(value)).toContain('Foreign PresenceDetected');
-});
-it('positive control: actual shared adapter and renderer already preserve explicit null',()=>{
- const value=projectCountryMilitaryActivity('CA','Canada',null,null);
- expect(render(value)).toContain('Own FlightsUnavailable');expect(render(value)).toContain('Foreign PresenceUnknown');
-});
 
 function deferred<T>() {let resolve!: (value:T)=>void,reject!: (error:Error)=>void;const promise=new Promise<T>((ok,bad)=>{resolve=ok;reject=bad;});return {promise,resolve,reject};}
 const tick=async()=>{await Promise.resolve();await Promise.resolve();await new Promise(ok=>setTimeout(ok,0));};

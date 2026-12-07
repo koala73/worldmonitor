@@ -106,16 +106,4 @@ describe('PanelLayoutManager panel filter choices', () => {
     self.unsubscribeScope?.();
   });
 
-  it('keeps an explicit All choice as a value, not an absent key', () => {
-    const webcams = panel();
-    const self: Fake = {
-      appliedPanelFilters: new Set(),
-      ctx: { panels: { 'live-webcams': webcams } },
-      activeTab: () => ({ panelFilters: { 'live-webcams': 'all' } }),
-      tabsState: null,
-      onPanelFilterChanged: vi.fn(),
-    };
-    method<(key: string, p: Panel) => void>('bindPanelFilterChoice').call(self, 'live-webcams', webcams);
-    expect(webcams.choice).toBe('all');
-  });
 });

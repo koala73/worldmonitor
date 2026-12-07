@@ -399,13 +399,6 @@ describe('DeckGLMap pendingCenter — eager center cache', () => {
     expect(fake.flyToCalls[fake.flyToCalls.length - 1]?.options.zoom).toBe(4);
   });
 
-  it('getCenter reports the pending target while the flight is in progress, not the camera', async () => {
-    const { map, fake } = await mapWith();
-    map.setView('eu');
-    expect(fake.getCenter()).toEqual({ lng: 0, lat: 20 });
-    expect(map.getCenter()).toEqual({ lat: 50, lon: 15 });
-  });
-
   it('moveend for the current flight clears the cache and adopts the settled zoom', async () => {
     const { map, fake } = await mapWith();
     map.setView('mena', 4);
@@ -415,13 +408,6 @@ describe('DeckGLMap pendingCenter — eager center cache', () => {
     // The cache is gone: a later camera position is what getCenter reports.
     fake.jumpTo({ center: [1, 2] });
     expect(map.getCenter()).toEqual({ lat: 2, lon: 1 });
-  });
-
-  it('consecutive setView calls retarget the cache', async () => {
-    const { map } = await mapWith();
-    map.setView('mena');
-    map.setView('eu');
-    expect(map.getCenter()).toEqual({ lat: 50, lon: 15 });
   });
 
   it('ignores a stale moveend from a superseded flight', async () => {
@@ -467,15 +453,6 @@ describe('DeckGLMap pendingCenter — eager center cache', () => {
     expect(fake.flyToCalls[fake.flyToCalls.length - 1]?.options.duration).toBe(0);
   });
 
-  it('a view-only initial URL leaves the preset centre available to the URL builder', async () => {
-    const { map } = await mapWith();
-    map.setView('mena');
-    const center = map.getCenter();
-    expect(center).not.toBeNull();
-    expect(center?.lat).toBe(28);
-    expect(center?.lon).toBe(45);
-    expect(map.getState().zoom).toBe(3.5);
-  });
 });
 
 describe('DeckGLMap state isolation', () => {

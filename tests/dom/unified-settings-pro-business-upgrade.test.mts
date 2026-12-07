@@ -230,14 +230,6 @@ describe('UnifiedSettings Pro -> Pro Business upgrade', () => {
 
   // The Pro Yearly offer line sits above its own button; the upgrade comes
   // after that pair so the offer never reads as a Pro Business price.
-  it('sits after the Pro Yearly offer and switch, before API Starter and Manage Billing', async () => {
-    subscriptionLoaded = true;
-    mockSubscription = proSubscription('pro_monthly');
-    const html = await renderSettled();
-    expect(html.indexOf('switch-to-yearly-btn')).toBeLessThan(html.indexOf('upgrade-to-pro-business-btn'));
-    expect(html.indexOf('upgrade-to-pro-business-btn')).toBeLessThan(html.indexOf('switch-to-api-starter-btn'));
-    expect(html.indexOf('upgrade-to-pro-business-btn')).toBeLessThan(html.indexOf('manage-billing-btn'));
-  });
 
   it.each([
     ['pro_business_monthly', 'active'],

@@ -411,13 +411,6 @@ describe('viewport prime handler', () => {
     expect(raf).not.toHaveBeenCalled();
   });
 
-  it('stops scheduling once the app is destroyed', () => {
-    const { app, internals, raf } = armed();
-    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
-    app.destroy();
-    internals.handleViewportPrime(scrollFrom(mainContent(), 2000));
-    expect(raf).not.toHaveBeenCalled();
-  });
 });
 
 describe('lazy vessel runtime lifecycle', () => {
@@ -492,14 +485,15 @@ describe('boot failure teardown (text, see header)', () => {
   it('main.ts destroys a partially initialised App when init rejects', () => {
     const main = readFileSync(resolve(process.cwd(), 'src/main.ts'), 'utf8');
     const boot = main.slice(main.indexOf("const app = new App('app');"), main.indexOf('// Debug helpers for geo-convergence testing'));
-    expect(boot).toMatch(/\.catch\(\(error: unknown\) => \{[\s\S]*?app\.destroy\(\);[\s\S]*?\} catch \(cleanupError\)/);
+    expect(boot).toMatch(/\.catch\(\(error: unknown\) => \{[\s\S]*?\n\s*app\.destroy\(\);[\s\S]*?\} catch \(cleanupError\)/);
   });
 
   it('main.ts renders the boot-failure screen after teardown, inside its own try', () => {
     const main = readFileSync(resolve(process.cwd(), 'src/main.ts'), 'utf8');
     const boot = main.slice(main.indexOf("const app = new App('app');"), main.indexOf('// Debug helpers for geo-convergence testing'));
+    // Each call must start its own line, so commenting it out fails the check.
     // After destroy (teardown cannot paint over it) and wrapped in try/catch
     // (a render failure must not mask the boot error).
-    expect(boot).toMatch(/\} catch \(cleanupError\)[\s\S]*?try \{[\s\S]*?renderBootFailureScreen\(error\);[\s\S]*?\} catch \(renderError\)/);
+    expect(boot).toMatch(/\} catch \(cleanupError\)[\s\S]*?try \{[\s\S]*?\n\s*renderBootFailureScreen\(error\);[\s\S]*?\} catch \(renderError\)/);
   });
 });

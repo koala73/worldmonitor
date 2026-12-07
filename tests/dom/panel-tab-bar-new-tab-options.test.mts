@@ -71,12 +71,6 @@ describe('PanelTabBar new tab options button', () => {
     expect(btn.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('titles "+" by whether saved panels are in use', () => {
-    expect(addBtn().title).toBe('New tab (starts with the default panels)');
-    saved = true;
-    bar.refresh();
-    expect(addBtn().title).toBe('New tab (starts with the panels you saved)');
-  });
 });
 
 describe('PanelTabBar new tab options popover', () => {

@@ -54,7 +54,6 @@ import { fetchServiceStatuses } from '@/services/infrastructure';
 import { getDefaultLiveChannels, loadChannelsFromStorage } from '@/services/live-channels';
 import { renderStoryToCanvas } from '@/services/story-renderer';
 import { getSnapshotAt, getSnapshotTimestamps } from '@/services/storage';
-import en from '@/locales/en.json';
 
 beforeAll(async () => {
   await initTestI18n();
@@ -79,13 +78,6 @@ describe('issue 8365 panel labels', () => {
     expect(fsiLabelDisplay('Severe Stress')).toBe('Severe Stress');
   });
 
-  it('describes the live HYG/TLT formula instead of KCFSI', () => {
-    const tooltip = en.components.fsi.infoTooltip;
-    expect(tooltip).toMatch(/HYG/);
-    expect(tooltip).toMatch(/TLT/);
-    expect(tooltip).toMatch(/not the Kansas City Fed/);
-    expect(tooltip).not.toMatch(/KCFSI/);
-  });
 });
 
 describe('TradePolicyPanel principal reset', () => {

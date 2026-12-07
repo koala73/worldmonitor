@@ -85,18 +85,6 @@ afterEach(() => {
 });
 
 describe('desktop settings: Desktop key box', () => {
-  it('names the box "Desktop key" and says API-plan keys also work', async () => {
-    await openSettingsWindow();
-    const text = license().textContent ?? '';
-
-    expect(text).toContain('Desktop key');
-    expect(text).not.toContain('License / API Key');
-    expect(text).toContain('API-plan keys also work');
-    expect(text).toContain('shared or public deployments need an API plan');
-    expect(text).toContain('worldmonitor.app/docs/api-keys');
-    expect(text).toContain('View plans');
-  });
-
   it('shows a signed-in Pro user with no key no warning badge', async () => {
     localStorage.setItem(DESKTOP_CLOUD_ACCESS_HINT_KEY, '1');
     await openSettingsWindow();

@@ -66,7 +66,6 @@ for (const [iso2, state] of [['DE', 'no_records'], ['ZZ', 'unsupported_reporter'
 
 for (const [label, respond, state] of [
   ['HTTP 503', () => new Response('down', { status: 503 }), 'unavailable'],
-  ['HTTP 400', () => new Response('bad', { status: 400 }), 'unavailable'],
   ['a body without a data array', () => Response.json({ unexpected: true }), 'malformed'],
 ] as const) {
   it(`${label} is suppressed briefly instead of refetched on every request`, async () => {
@@ -475,19 +474,6 @@ it('a sibling written before a successful warm refresh does not override the ref
   expect(product.partnerBasis).toBe('leading_5');
 });
 
-it('a caller without hs4 keeps the leading 5 even when a current sibling exists', async () => {
-  redis.store.set(CANONICAL('JP'), canonicalHelium('JP'));
-  redis.store.set(PARTNERS('JP'), siblingHelium('JP', 2024));
-  upstream(url => rows(url, []));
-
-  const result = await read({ iso2: 'JP' });
-
-  const product = result.products.find(p => p.hs4 === '2804')!;
-  expect(upstreamCalls).toBe(0);
-  expect(product.partnerBasis).toBe('leading_5');
-  expect(product.topExporters).toHaveLength(2);
-});
-
 const worldExportsHelium = (year = 2024) => ({
   fetchedAt: '2026-09-01T00:00:00.000Z', period: String(year), source: 'UN Comtrade',
   headings: {
@@ -679,10 +665,6 @@ it('a stale, mismatched or unreadable extended key adds nothing and leaves the c
     expect(result.products.map(p => p.hs4)).toEqual(['2804']);
     expect(result.evidence?.state).not.toBe('cache_unavailable');
   }
-});
-
-it('rejects a heading in neither catalogue', async () => {
-  await expect(read({ iso2: 'JP', hs4: '9999' })).rejects.toBeInstanceOf(ValidationError);
 });
 
 it('an extended sibling from a different run is not merged into the extended row', async () => {

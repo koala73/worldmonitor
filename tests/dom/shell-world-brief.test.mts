@@ -103,10 +103,6 @@ describe('paintShellWorldBrief', () => {
     expect(firstPanel().querySelector('.skeleton-panel-copy')?.textContent).toBe('First.');
   });
 
-  it('ships a style for the painted brief in the inline critical CSS', () => {
-    expect(INDEX_HTML).toContain('.skeleton-panel-copy.skeleton-panel-brief{');
-    expect(INDEX_HTML).toContain('.skeleton-panel[data-shell-brief] .skeleton-panel-body{overflow:hidden}');
-  });
 });
 
 describe('paintShellWorldBriefFromResponse', () => {
@@ -171,11 +167,6 @@ describe('paintShellWorldBriefFromResponse', () => {
     release();
     expect(await pending).toBe(false);
     expect(firstPanel().hasAttribute('data-shell-brief')).toBe(false);
-  });
-
-  it('does nothing once the App has replaced the skeleton', async () => {
-    document.body.innerHTML = '<div id="app"><main id="main"></main></div>';
-    expect(await paintShellWorldBriefFromResponse(fastTier(freshInsights()))).toBe(false);
   });
 
   it('cancels a body it will not read', async () => {

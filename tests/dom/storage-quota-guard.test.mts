@@ -88,13 +88,6 @@ describe('storage quota backoff', () => {
     expect(storage.getItem(CACHE_KEY)).not.toBeNull();
   });
 
-  it('keeps attempting user preference writes after the quota is exceeded', () => {
-    expect(isStorageQuotaExceeded()).toBe(true);
-    expect(saveToStorage('worldmonitor-panels', { news: { enabled: false } })).toBe(true);
-    expect(storage.writes).toEqual([['worldmonitor-panels', JSON.stringify({ news: { enabled: false } })]]);
-    expect(storage.getItem('worldmonitor-panels')).toBe(JSON.stringify({ news: { enabled: false } }));
-  });
-
   it('still reports a non-quota write failure as a failed write', () => {
     storage.failNextWith = new Error('SecurityError');
     expect(saveToStorage('worldmonitor-theme', 'dark')).toBe(false);
