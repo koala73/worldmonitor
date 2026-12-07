@@ -548,15 +548,69 @@ describe('router-only blocks from a production snapshot', () => {
     const text = buildCycloneBulletins(payload('weather:imd-cyclone-marine:v1'), input('Any cyclone warnings in the Bay of Bengal?'))!;
     assert.match(text, /Named cyclone tracks are in the Natural Events dataset, not this one\./);
     assert.match(text, /\nNot fully refreshed in this snapshot: coastal bulletins\./);
-    assert.match(text, /\nBay of Bengal, 3 sea areas, issued 2026-12-07 15:31 UTC by ACWC KOLKATA: all 3 under warning\. Warning text: Depression over East Equatorial Indian Ocean & adjoining Southwest Bay of Bengal\.\n/);
-    assert.match(text, /\nOutlook: The depression .* near Latitude 3\.9°N and Longitude 82\.7°E\. It is very likely to move west-southwestwards and intensify further into a Deep Depression during next 12 hours\. Thereafter, .* cyclonic storm around 9th December\.\n/);
-    assert.doesNotMatch(text, /Hambantota/, 'the list of distances to ports is dropped');
+    assert.match(text, /\nBay of Bengal, 3 sea areas, issued 2026-12-07 15:31 UTC by ACWC KOLKATA: all 3 under warning\.\nOutlook: The depression over East Equatorial Indian Ocean & adjoining Southwest Bay of Bengal moved /, 'the outlook opens with the warning text, so the header does not repeat it');
+    assert.match(text, /\nOutlook: The depression .* near Latitude 3\.9°N and Longitude 82\.7°E, about [^.]*\. It is very likely to move west-southwestwards and intensify further into a Deep Depression during next 12 hours\. Thereafter, .* cyclonic storm around 9th December\.\n/);
+    assert.doesNotMatch(text, /Colombo|Thiruvananthapuram|Minicoy/, 'the rest of the list of distances to ports is dropped');
     assert.match(text, /\n- South West Bay: wind Northeast to Easterly, 20 - 25 kts gusting 30 kts; sea Moderate to Rough ocassionally Very Rough\n/);
     assert.match(text, /\n- South East Bay: [^\n]*\nWind and sea state are listed for 2 of the 3 areas under warning\.\n/);
     assert.match(text, /\nArabian Sea, 2 sea areas, issued [^\n]*: no warning in force\.\n/);
-    assert.match(text, /\nPort warning signals are hoisted on 5 of 6 Indian coastal stretches: Andaman area, West Bengal coast, /);
-    const arabian = buildCycloneBulletins(payload('weather:imd-cyclone-marine:v1'), input('What is the sea state in the Arabian Sea?'))!;
-    assert.ok(arabian.indexOf('\nArabian Sea, ') < arabian.indexOf('\nBay of Bengal, '), 'the sea the question names leads');
+    assert.match(text, /\nPort warning signals are hoisted on 5 of 6 Indian coastal stretches\. Bay of Bengal side: Andaman area, West Bengal coast\. Arabian Sea side: North Kerala coast, South Kerala coast, Lakshadweep area\.(\n|$)/);
+
+    const other = payload('weather:imd-cyclone-marine:v1');
+    for (const b of other.seaBulletins) if (b.hasTttWarning) b.tttWarning = 'Gale warning for the Andaman Sea.';
+    other.coastalBulletins.push({ ...other.coastalBulletins[0], page: 'a-new-page', area: 'New coast' });
+    const kept = buildCycloneBulletins(other, input('Any cyclone warnings in the Bay of Bengal?'))!;
+    assert.match(kept, /: all 3 under warning\. Warning text: Gale warning for the Andaman Sea\.\nOutlook: /, 'a warning the outlook does not repeat stays in the header');
+    assert.match(kept, /Lakshadweep area\. Other: New coast\.(\n|$)/, 'a stretch from a page this list does not know is still named');
+  });
+
+  it('cyclone bulletins: a sea with no warning still gives its sea state, and the asked sea its wind', () => {
+    const imd = payload('weather:imd-cyclone-marine:v1');
+    const arabian = buildCycloneBulletins(imd, input('What is the sea state in the Arabian Sea for shipping today?'))!;
+    assert.match(arabian, /\nArabian Sea, 2 sea areas, issued [^\n]*: no warning in force\.\nSea state by area: North West Arabian Sea Slight; South East Arabian Sea Slight to Moderate\.\n- North West Arabian Sea: wind North of 23 Deg N Lat [^\n]* South of Lat 23 Deg N [^\n]*20 KNots\n- South East Arabian Sea: wind East of 75 deg East Long[^\n]*\nBay of Bengal, 3 sea areas, [^\n]*: all 3 under warning\. Warning text: Depression [^\n]*\nPort warning signals /);
+    assert.doesNotMatch(arabian, /Outlook:|South West Bay:/, 'the sea the question did not ask about keeps its warning line only');
+    assert.match(arabian, /stretches\. Arabian Sea side: [^\n]*\. Bay of Bengal side: /, 'the asked sea leads the port signals too');
+
+    const neither = buildCycloneBulletins(imd, input('How rough are the seas around India?'))!;
+    assert.match(neither, /\nArabian Sea, 2 sea areas, issued [^\n]*: no warning in force\.\nSea state across its 2 areas: Slight 1, Slight to Moderate 1\.\n/);
+    assert.match(neither, /\nOutlook: /);
+  });
+
+  it('cyclone bulletins: the outlook keeps the nearest land and the nearest point in India', () => {
+    const text = buildCycloneBulletins(payload('weather:imd-cyclone-marine:v1'), input("Is a storm brewing off India's east coast?"))!;
+    assert.match(text, /near Latitude 3\.9°N and Longitude 82\.7°E, about 300 km southeast of Hambantota \(Sri Lanka\) and 740 km southeast of Kanniyakumari \(Tamil Nadu, India\)\. It is very likely to move west-southwestwards/);
+    const unsorted = payload('weather:imd-cyclone-marine:v1');
+    for (const b of unsorted.seaBulletins) {
+      b.synopticSituation = 'The depression lay centered near Latitude 9.0°N, about 900 km east of Chennai (Tamil Nadu, India), 120 km north of Trincomalee (Sri Lanka) and 400 km southeast of Puducherry (India). It is very likely to move west.';
+    }
+    assert.match(buildCycloneBulletins(unsorted, input('Any cyclone warnings?'))!, /Latitude 9\.0°N, about 120 km north of Trincomalee \(Sri Lanka\) and 400 km southeast of Puducherry \(India\)\. It is very likely to move west\./);
+    const noList = payload('weather:imd-cyclone-marine:v1');
+    for (const b of noList.seaBulletins) b.synopticSituation = 'The depression lay centered over the same region. It is very likely to move west.';
+    assert.match(buildCycloneBulletins(noList, input('Any cyclone warnings?'))!, /\nOutlook: The depression lay centered over the same region\. It is very likely to move west\.\n/);
+  });
+
+  it('cyclone bulletins: sixteen sea areas and fourteen coastal stretches stay under the cap with whole lines', () => {
+    const full = payload('weather:imd-cyclone-marine:v1');
+    const bay = full.seaBulletins.filter((b: any) => b.page === 'bay-of-bengal');
+    const arabianSea = full.seaBulletins.filter((b: any) => b.page === 'arabian-sea');
+    full.seaBulletins = [
+      ...Array.from({ length: 8 }, (_, i) => ({ ...bay[i % bay.length], area: `Bay Area ${i + 1}` })),
+      ...Array.from({ length: 8 }, (_, i) => ({ ...arabianSea[i % arabianSea.length], area: `Arabian Area ${i + 1}` })),
+    ];
+    const coast = full.coastalBulletins.find((b: any) => b.hasPortSignal === true);
+    full.coastalBulletins = ['west-bengal-andaman-nicobar', 'odisha', 'tamil-nadu', 'andhra-pradesh', 'kerala-karnataka-lakshadweep', 'gujarat', 'maharashtra-goa']
+      .flatMap((page) => [1, 2].map((n) => ({ ...coast, page, area: `${page} stretch ${n}` })));
+    for (const question of ['What is the sea state in the Arabian Sea for shipping today?', "Is a storm brewing off India's east coast?", 'Any cyclone warnings in the Bay of Bengal?']) {
+      const text = buildCycloneBulletins(full, input(question))!;
+      assert.ok(text.length <= MAX_DATASET_BLOCK_CHARS, `${text.length} chars for "${question}"`);
+      assert.match(text, /\nPort warning signals are hoisted on 14 of 14 Indian coastal stretches\. [^\n]*stretch 2\.(\n|$)/, question);
+    }
+    const arabian = buildCycloneBulletins(full, input('What is the sea state in the Arabian Sea for shipping today?'))!;
+    assert.match(arabian, /\nSea state by area: Arabian Area 1 Slight; [^\n]*Arabian Area 8 Slight to Moderate\.\n/);
+    assert.match(arabian, /\nWind is listed for [1-7] of the 8 areas\.\nBay of Bengal, 8 sea areas, [^\n]*Warning text: [^\n]*\nPort warning signals /);
+    const bayText = buildCycloneBulletins(full, input('Any cyclone warnings in the Bay of Bengal?'))!;
+    assert.match(bayText, /\nOutlook: [^\n]*cyclonic storm around 9th December\.\n/);
+    assert.match(bayText, /\nWind and sea state are listed for [12] of the 8 areas under warning\.\n/);
   });
 
   it('freight rates: each index with its date and both comparisons, the named family first', () => {

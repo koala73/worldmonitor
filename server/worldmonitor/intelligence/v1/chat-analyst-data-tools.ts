@@ -269,15 +269,28 @@ function seaName(page: unknown): string {
   return clean(page, 40).split('-').map((w) => (w === 'of' ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 }
 
+const IMD_PORT_DISTANCE = /\d[\d,]* km [a-z-]+ of [^()]+ \([^)]*\)/g;
+
 /**
- * A bulletin's outlook, whole sentences only. IMD's first sentence ends in a
- * list of distances to six ports; the forecast comes after it, so the list goes.
+ * IMD's first sentence ends in the distances to six ports. The nearest one and
+ * the nearest one in India stay: without them a system far out at sea reads as
+ * one off the coast.
  */
+function nearestLand(sentence: string): string {
+  const at = sentence.search(/, about \d[\d,]* km /);
+  if (at < 0) return sentence;
+  const km = (place: string) => Number(place.slice(0, place.indexOf(' km')).replace(/,/g, ''));
+  const places = [...(sentence.slice(at).match(IMD_PORT_DISTANCE) ?? [])].sort((x, y) => km(x) - km(y));
+  const kept = [...new Set([places[0], places.find((place) => /India\)$/.test(place))])].filter(Boolean);
+  return `${sentence.slice(0, at)}${kept.length ? `, about ${kept.join(' and ')}` : ''}.`;
+}
+
+/** A bulletin's outlook, whole sentences only. */
 function imdOutlook(v: unknown, max: number): string {
   const sentences = imdText(v, 1200).split(/(?<=[a-z)]\.)\s+(?=[A-Z])/);
   let out = '';
   for (const [i, sentence] of sentences.entries()) {
-    const next = i === 0 ? sentence.replace(/, about \d[\d,]* km .*$/, '.') : sentence;
+    const next = i === 0 ? nearestLand(sentence) : sentence;
     if (out.length + next.length + 1 > max) break;
     out += `${out ? ' ' : ''}${next}`;
   }
@@ -286,49 +299,123 @@ function imdOutlook(v: unknown, max: number): string {
 
 const IMD_PRODUCT_NAMES: Record<string, string> = { seaBulletin: 'sea-area bulletins', coastalBulletin: 'coastal bulletins' };
 
+/** Which sea each coastal bulletin page faces. The pages are the seeder's closed list. */
+const IMD_COAST_SIDES = [
+  { sea: 'bay-of-bengal', label: 'Bay of Bengal side', pages: ['west-bengal-andaman-nicobar', 'odisha', 'tamil-nadu', 'andhra-pradesh'] },
+  { sea: 'arabian-sea', label: 'Arabian Sea side', pages: ['kerala-karnataka-lakshadweep', 'gujarat', 'maharashtra-goa'] },
+];
+
+function portSignalLine(coastal: readonly Row[], signals: readonly Row[], seaOrder: readonly string[]): string {
+  if (signals.length === 0) return `No port warning signal is hoisted on the ${coastal.length} Indian coastal stretches.`;
+  const names = (list: readonly Row[]) => list.map((b) => clean(b.area, 30)).join(', ');
+  const groups = [...IMD_COAST_SIDES]
+    .sort((x, y) => seaOrder.indexOf(x.sea) - seaOrder.indexOf(y.sea))
+    .map((side) => ({ label: side.label, list: signals.filter((b) => side.pages.includes(clean(b.page, 40))) }));
+  const placed = new Set(groups.flatMap((group) => group.list));
+  groups.push({ label: 'Other', list: signals.filter((b) => !placed.has(b)) });
+  return `Port warning signals are hoisted on ${signals.length} of ${coastal.length} Indian coastal stretches. `
+    + groups.filter((group) => group.list.length > 0).map((group) => `${group.label}: ${names(group.list)}.`).join(' ');
+}
+
 export function buildCycloneBulletins(data: unknown, input: DatasetBuildInput): string | null {
   if (!isRow(data) || !Array.isArray(data.seaBulletins)) return null;
   const sea = rows(data.seaBulletins);
   const coastal = rows(data.coastalBulletins);
   const cyclones = rows(data.cyclones);
   const pages = [...new Set(sea.map((b) => clean(b.page, 40)))];
-  const { ordered: orderedPages } = namedFirst(pages, input.question, (page) => page);
+  const asked = pages.filter((page) => input.question.includes(` ${normalizePhrase(page)} `));
+  const orderedPages = [...asked, ...pages.filter((page) => !asked.includes(page))];
   const incomplete = isRow(data.products)
     ? Object.entries(data.products).filter(([, p]) => isRow(p) && (p.status === 'partial' || p.status === 'failed')).map(([name]) => IMD_PRODUCT_NAMES[name] ?? clean(name, 30))
     : [];
 
-  const lines = [
-    `India Meteorological Department marine bulletins for the Bay of Bengal, the Arabian Sea and India's coasts. A depression or storm shows here as a sea-area warning. Named cyclone tracks are in the Natural Events dataset, not this one. ${snapshotLine(num(data.generatedAt) ?? input.fetchedAt)}`.trim(),
+  const head = [
+    `India Meteorological Department sea and coastal bulletins. A depression or storm shows here as a sea-area warning. Named cyclone tracks are in the Natural Events dataset, not this one. ${snapshotLine(num(data.generatedAt) ?? input.fetchedAt)}`.trim(),
   ];
-  if (incomplete.length) lines.push(`Not fully refreshed in this snapshot: ${incomplete.join(', ')}. An area with no warning below may be missing its newest bulletin.`);
-  if (cyclones.length) lines.push(`Cyclones tracked by the bulletin: ${cyclones.map((c) => clean(c.name ?? c.id, 40)).filter(Boolean).join(', ')}.`);
-  for (const page of orderedPages) {
+  if (incomplete.length) head.push(`Not fully refreshed in this snapshot: ${incomplete.join(', ')}. An area with no warning below may be missing its newest bulletin.`);
+  if (cyclones.length) head.push(`Cyclones tracked by the bulletin: ${cyclones.map((c) => clean(c.name ?? c.id, 40)).filter(Boolean).join(', ')}.`);
+
+  const seas = orderedPages.map((page) => {
     const areas = sea.filter((b) => clean(b.page, 40) === page);
     const warned = areas.filter((b) => b.hasTttWarning === true && imdText(b.tttWarning, 200));
     const first = areas[0]!;
-    lines.push(`${seaName(page)}, ${areas.length} sea areas, issued ${utcMinute(num(first.issuedAt))} by ${clean(first.issuedBy, 30) || 'IMD'}: `
-      + (warned.length ? `${warned.length === areas.length ? `all ${areas.length}` : `${warned.length} of ${areas.length}`} under warning. Warning text: ${imdText(warned[0]!.tttWarning, 200)}` : 'no warning in force.'));
-    if (warned.length) {
-      const outlook = imdOutlook(warned[0]!.synopticSituation, 560);
-      if (outlook) lines.push(`Outlook: ${outlook}`);
-      for (const b of warned.slice(0, 2)) {
-        lines.push(`- ${clean(b.area, 40)}: wind ${imdText(b.wind, 60) || 'not given'}; sea ${imdText(b.seaCondition, 50) || 'not given'}`);
+    const warning = warned.length ? imdText(warned[0]!.tttWarning, 200) : '';
+    const status = `${seaName(page)}, ${areas.length} sea areas, issued ${utcMinute(num(first.issuedAt))} by ${clean(first.issuedBy, 30) || 'IMD'}: `
+      + (warned.length ? `${warned.length === areas.length ? `all ${areas.length}` : `${warned.length} of ${areas.length}`} under warning.` : 'no warning in force.');
+    return {
+      areas,
+      warned,
+      warning,
+      status,
+      header: warning ? `${status} Warning text: ${warning}` : status,
+      // A question that names one sea gets that sea's detail; the other keeps its header.
+      detailed: asked.length === 0 || asked.includes(page),
+      named: asked.includes(page),
+      summary: [] as string[],
+      rows: [] as string[],
+    };
+  });
+  const signals = coastal.filter((b) => b.hasPortSignal === true && imdText(b.portSignal, 120));
+  const ports = coastal.length ? [portSignalLine(coastal, signals, orderedPages)] : [];
+
+  // The lines above always go in. Detail is added while the block has room, so
+  // the size cap never cuts a line: each sea's summary first, then area rows.
+  let room = MAX_DATASET_BLOCK_CHARS - [...head, ...seas.map((s) => s.header), ...ports].join('\n').length;
+  const fits = (line: string, reserve = 0) => {
+    if (line.length + 1 + reserve > room) return false;
+    room -= line.length + 1;
+    return true;
+  };
+  const seaState = (b: Row) => imdText(b.seaCondition, 50).replace(/\.$/, '');
+  const takeRows = (list: readonly Row[], max: number, line: (b: Row) => string, closing: (shown: number) => string): string[] => {
+    const reserve = closing(0).length + 1;
+    const shown = list.slice(0, max).map(line).filter((row) => fits(row, reserve));
+    return shown.length > 0 && shown.length < list.length && fits(closing(shown.length)) ? [...shown, closing(shown.length)] : shown;
+  };
+
+  for (const s of seas.filter((part) => part.detailed)) {
+    if (s.warned.length) {
+      const outlook = imdOutlook(s.warned[0]!.synopticSituation, Math.min(700, room - 10));
+      if (!outlook || !fits(`Outlook: ${outlook}`)) continue;
+      s.summary.push(`Outlook: ${outlook}`);
+      // IMD's outlook opens by repeating the warning text: one copy is enough.
+      if (outlook.toLowerCase().includes(s.warning.toLowerCase().replace(/\.$/, ''))) {
+        room += s.header.length - s.status.length;
+        s.header = s.status;
       }
-      if (warned.length > 2) lines.push(`Wind and sea state are listed for 2 of the ${warned.length} areas under warning.`);
+    } else if (s.named) {
+      const byArea = `Sea state by area: ${s.areas.map((b) => `${clean(b.area, 40)} ${seaState(b) || 'not given'}`).join('; ')}.`;
+      if (fits(byArea)) s.summary.push(byArea);
+    } else {
+      const spread = countBy(s.areas, seaState);
+      const line = `Sea state across its ${s.areas.length} areas: ${tally(spread, 4)}.`;
+      if (spread.length && fits(line)) s.summary.push(line);
     }
   }
-  if (coastal.length === 0) return lines.join('\n');
-  const signals = coastal.filter((b) => b.hasPortSignal === true && imdText(b.portSignal, 120));
-  lines.push(signals.length
-    ? `Port warning signals are hoisted on ${signals.length} of ${coastal.length} Indian coastal stretches: ${signals.map((b) => clean(b.area, 30)).join(', ')}.`
-    : `No port warning signal is hoisted on the ${coastal.length} Indian coastal stretches.`);
+  for (const s of seas.filter((part) => part.detailed)) {
+    if (s.warned.length) {
+      s.rows = takeRows(
+        s.warned,
+        2,
+        (b) => `- ${clean(b.area, 40)}: wind ${imdText(b.wind, 60) || 'not given'}; sea ${seaState(b) || 'not given'}`,
+        (shown) => `Wind and sea state are listed for ${shown} of the ${s.warned.length} areas under warning.`,
+      );
+    } else if (s.named) {
+      s.rows = takeRows(
+        s.areas.filter((b) => imdText(b.wind, 200)),
+        s.areas.length,
+        (b) => `- ${clean(b.area, 40)}: wind ${imdText(b.wind, 200)}`,
+        (shown) => `Wind is listed for ${shown} of the ${s.areas.length} areas.`,
+      );
+    }
+  }
+
+  const lines = [...head, ...seas.flatMap((s) => [s.header, ...s.summary, ...s.rows]), ...ports];
   // Every stretch is named above; a signal's own wording is added while it fits.
-  let used = lines.join('\n').length;
   for (const b of signals.slice(0, 3)) {
     const line = `- ${clean(b.area, 40)}: ${imdText(b.portSignal, 100)}`;
-    if (used + line.length + 1 > MAX_DATASET_BLOCK_CHARS) break;
+    if (!fits(line)) break;
     lines.push(line);
-    used += line.length + 1;
   }
   return lines.join('\n');
 }
