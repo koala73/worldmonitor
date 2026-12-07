@@ -7,7 +7,7 @@ import { normalizeYmd } from '../../../_shared/calendar-range';
  * Storage follows the US Treasury par-curve pattern (#8481): a canonical key
  * per market plus a `:latest` key plus per-year shards, because one GET of a
  * full daily history exceeds the Redis read budget. Markets without history
- * (OECD monthly, ChinaBond latest-only) publish canonical + `:latest` only.
+ * (OECD monthly) publish canonical + `:latest` only.
  */
 
 export type YieldMeasure = 'par' | 'spot' | 'benchmark' | 'monthly-10y';

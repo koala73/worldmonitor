@@ -119,4 +119,3 @@ export const countryReadResultSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('ready'), section: countryReaderSchema.shape.section, value: z.record(z.string(), z.unknown()), retrievedAt: z.string().datetime() }),
   z.object({ state: z.enum(['locked', 'unavailable']), section: countryReaderSchema.shape.section, reason: z.string().max(400) }),
 ]);
-export type CountryReadResult = z.infer<typeof countryReadResultSchema>;

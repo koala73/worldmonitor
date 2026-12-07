@@ -248,7 +248,6 @@
     "security": "Mil. Activity",
     "information": "Information",
     "shareStory": "Share story",
-    "exportImage": "Export Image",
     "exportPdf": "Export PDF",
     "new": "NEW",
     "live": "LIVE",
@@ -276,8 +275,6 @@
     "features": {
       "orefSirens1": "Real-time Israel missile & rocket alerts",
       "orefSirens2": "Siren zone mapping with threat classification",
-      "telegramIntel1": "Curated Telegram open-source intelligence channels",
-      "telegramIntel2": "Near-real-time conflict & geopolitical updates",
       "xIntel1": "Curated X news accounts",
       "xIntel2": "API-fresh posts and permalinks"
     }
@@ -811,9 +808,6 @@
     },
     "ucdpEvents": {
       "infoTooltip": "<strong>Armed Conflict Events</strong> Event-level conflict data from Uppsala University (UCDP).<ul><li><strong>State-Based</strong>: Government vs rebel group</li><li><strong>Non-State</strong>: Armed group vs armed group</li><li><strong>One-Sided</strong>: Violence against civilians</li></ul>Deaths shown as best estimate (low-high range). ACLED duplicates are filtered out automatically."
-    },
-    "verification": {
-      "title": "Information Verification Checklist"
     },
     "worldClock": {
       "infoTooltip": "<strong>World Clock</strong> Live local times and market session status for major global financial centers. Shows open/closed status for NYSE, LSE, TSE, SGX, and other exchanges."

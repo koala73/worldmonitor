@@ -62,10 +62,6 @@ export function getActiveWebcams(): PinnedWebcam[] {
     .slice(0, MAX_ACTIVE);
 }
 
-export function isPinned(webcamId: string): boolean {
-  return load().some(w => w.webcamId === webcamId);
-}
-
 export type WebcamPinState = 'unpinned' | 'hidden' | 'active';
 
 const WEBCAM_PIN_BUTTON_LABEL: Record<WebcamPinState, string> = {

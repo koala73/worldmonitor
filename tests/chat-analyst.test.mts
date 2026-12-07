@@ -3672,7 +3672,7 @@ describe('Issue #11952 — assembleAnalystContext scopes forecasts and markets t
 });
 
 describe('Issue #11952 — the 2026-12-06 production snapshot', () => {
-  // The frozen context scripts/eval-analyst-geo-scope.mts sends to the model.
+  // The frozen production context the analyst saw on 2026-12-06.
   const snapshot = JSON.parse(readFileSync(new URL('./fixtures/analyst-geo-scope-snapshot.json', import.meta.url), 'utf-8')) as {
     forecasts: unknown;
     predictionMarkets: unknown;

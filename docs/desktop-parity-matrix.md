@@ -33,7 +33,7 @@ Classifications: `parity` · `intentional difference` · `blocked` · `n/a`.
 | Desktop build env omits Clerk/Convex/VAPID/cyber `VITE_*` vars → sign-in, Pro, push, Cyber Threats dead in shipped builds | #5905 | fix landed (env declared + completeness gate + release preflight); remaining ops step: provision the four new repo secrets, after which release builds hard-fail if they go empty again |
 | Linux secret storage fails without an activatable Secret Service; every keyring error in `SecretsCache::load_from_keychain` is silently swallowed (`if let Ok`), so users get an empty vault with zero diagnostics | #802 / #1905 | open — needs secure fallback + migration + diagnostics |
 | Released 2.5.23 lacks Internet Outages / Cyber Threats layers | #5829 | diagnosed — three compounding causes, see row below |
-| Desktop readiness/error diagnosability; sidecar readiness is assumed on port-file timeout (`main.rs:1443-1452`) rather than verified. (The stale `/api/risk-scores` citation in `src/services/desktop-readiness.ts` was repointed at the intelligence RPC under #5910, pinned by `tests/desktop-readiness-registry-paths.test.mjs`) | #1942 | open — reassess with this evidence |
+| Desktop readiness/error diagnosability; sidecar readiness is assumed on port-file timeout (`main.rs:1443-1452`) rather than verified. (The stale `/api/risk-scores` citation in the former `desktop-readiness` service was repointed at the intelligence RPC under #5910; that unused service has since been removed) | #1942 | open — reassess with this evidence |
 | AppImage update metadata (AppImageUpdate/zsync) | #5757 | **Fixed by #11416**: `scripts/repack-linux-appimage.sh` embeds `gh-releases-zsync` update information and writes the `.zsync`; `build-desktop.yml` uploads it and the publish gate requires both `.zsync` files. First live release: 2.11.9 |
 | Uninstall experience | #5435 / #5487 | open |
 
@@ -153,7 +153,7 @@ release-candidate checklist:
    (+ zh), the phantom 50 MB cap in `docs/usage-rate-limits.mdx` (+ zh), a
    Linux section in `docs/release-packaging.mdx` (via the existing
    `desktop:package -- --os linux` runner), the two pre-sebuf `local-backend-audit.md` drafts marked superseded,
-   and the stale `/api/risk-scores` citation in `desktop-readiness.ts`.
+   and the stale `/api/risk-scores` citation in the since-removed `desktop-readiness` service.
    `api/api-route-exceptions.json` already describes `api/fwdstart.js` correctly.
    Still open: the "Stable" label against release cadence, and `windows-exe`
    README/download.md badges vs the `windows-msi` in-app banner and updater —

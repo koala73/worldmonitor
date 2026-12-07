@@ -1,6 +1,5 @@
 /**
- * JS mirror of src/config/seo-robots.ts for Node scripts that cannot
- * resolve the TypeScript path alias. Keep values byte-identical.
+ * Robots meta values shared by the Node page generators.
  */
 export const INDEXABLE_ROBOTS_CONTENT =
   'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';

@@ -1,13 +1,7 @@
-// Shared single-source-of-truth for `tests/mcp-output-budget.test.mjs` and
-// `scripts/mcp-budget-check.mjs`. Holds the fixture→tool mapping, the
-// `KNOWN_OVER_BUDGET` exclusion map, the measurement function, and the
-// composite check used by both consumers so they cannot drift.
-//
-// Why one module: when the same gate was inlined in both files, the
-// `Map` / `Set` shapes drifted, the script's exit code skipped the
-// stale-entry + dead-entry guards the test enforces, and the
-// "Keep in sync" comments were a manual contract no one would catch
-// breaking. Single source eliminates all three.
+// Shared fixture->tool mapping, `KNOWN_OVER_BUDGET` exclusion map,
+// measurement function, and composite check for
+// `tests/mcp-output-budget.test.mjs`; `tests/mcp-default-call-budgets.test.mjs`
+// reuses `readFixture`.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

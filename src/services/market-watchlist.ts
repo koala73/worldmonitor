@@ -241,8 +241,3 @@ export function setMarketWatchlistPreferences(preferences: MarketWatchlistPrefer
     },
   }));
 }
-
-/** Clear both stored layers atomically; consumers observe one coherent reset. */
-export function resetMarketWatchlistPreferences(): void {
-  setMarketWatchlistPreferences({ catalogSelection: null, entries: [] });
-}
