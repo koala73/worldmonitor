@@ -497,8 +497,10 @@ export function buildChokepoints(summaries: unknown, flows: unknown, input: Data
     && (flowOf(c.id)?.disrupted === true || clean(summaryOf(c.id)?.riskLevel, 12) === 'critical'));
   const quiet = CHOKEPOINTS.filter((c) => !named.includes(c) && !flagged.includes(c) && (summaryOf(c.id) || flowOf(c.id)));
 
+  // "Yesterday" was answered with a week-old count as if it were yesterday's (#12104).
+  const newest = CHOKEPOINTS.map((c) => clean(summaryOf(c.id)?.officialLatestDate, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().at(-1);
   const lines = [
-    `Transit counts are official daily vessel counts, which trail by about a week. ${snapshotLine(input.fetchedAt)}`.trim(),
+    `Transit counts are official daily vessel counts, which trail by about a week${newest ? `: no day after ${newest} has a count yet` : ''}. ${snapshotLine(input.fetchedAt)}`.trim(),
   ];
   if (measured.length) {
     lines.push(`Oil-flow estimates mark ${disrupted.length} of ${measured.length} measured chokepoints disrupted${disrupted.length ? `: ${disrupted.map((c) => c.name).join(', ')}` : ''}.`);

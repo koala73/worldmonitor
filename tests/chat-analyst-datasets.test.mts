@@ -340,7 +340,8 @@ describe('analyst dataset blocks from a production snapshot', () => {
     // The full block fits under the cap: the quiet chokepoints line survives.
     assert.ok(text.length <= MAX_DATASET_BLOCK_CHARS, `${text.length} chars`);
     assert.match(text, /\nNeither disrupted nor at critical risk: Strait of Malacca/);
-    assert.match(text, /trail by about a week/);
+    // "Yesterday" was answered with a week-old count as if it were yesterday's (#12104).
+    assert.match(text, /^Transit counts are official daily vessel counts, which trail by about a week: no day after 2026-11-29 has a count yet\. /);
     // Either payload alone still yields a block.
     assert.match(buildChokepoints(null, snapshot.keys['energy:chokepoint-flows:v1'], input('shipping'))!, /- Strait of Hormuz oil flow on 2026-11-29: 0\.2 mb\/d/);
     assert.equal(buildChokepoints(null, null, input('shipping')), null);
