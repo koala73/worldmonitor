@@ -211,12 +211,13 @@ describe('paintShellHeadlines in the boot skeleton', () => {
     expect(titles()).toHaveLength(3);
   });
 
-  it('shows the top rows when none of the predicted first-visit sources has one', () => {
+  it('paints nothing when none of the first-visit sources has a row, as the panel will show none of the others', () => {
     localStorage.clear();
     browserLanguage('en-US');
     const others = digest([item('AP News', 'Only AP', 5), item('Reuters World', 'Only Reuters', 9)]);
-    paintShellHeadlines(document, shellHeadlinesFromDigest(others, 'politics'), 'politics');
-    expect(titles()).toEqual(['Only Reuters', 'Only AP']);
+    expect(paintShellHeadlines(document, shellHeadlinesFromDigest(others, 'politics'), 'politics')).toBe(false);
+    expect(titles()).toEqual([]);
+    expect(skeletonPanels()[0]!.hasAttribute('data-shell-headlines')).toBe(false);
   });
 
   it('reads the same storage key the app writes', () => {
@@ -420,6 +421,27 @@ describe('primeFirstHeadlines', () => {
     expect(paintShellWorldBrief(document, 'Markets fell.')).toBe(true);
     expect(skeletonPanels()[0]!.hasAttribute('data-shell-brief')).toBe(false);
     await settle();
+    expect(skeletonPanels()[0]!.hasAttribute('data-shell-brief')).toBe(true);
+  });
+
+  it('gives the first panel to the World Brief when no row is from a source the visitor has on', async () => {
+    localStorage.setItem(DISABLED_FEEDS_STORAGE_KEY, JSON.stringify(['AP News', 'Guardian World', 'BBC World']));
+    respondWith(SAMPLE);
+    primeFirstHeadlines();
+    expect(paintShellWorldBrief(document, 'Markets fell.')).toBe(true);
+    expect(skeletonPanels()[1]!.hasAttribute('data-shell-brief')).toBe(true);
+    await settle();
+    expect(skeletonPanels()[0]!.hasAttribute('data-shell-brief')).toBe(true);
+    // The response is still kept for the app.
+    expect(primedFirstHeadlines('full', 'en')).toEqual(SAMPLE);
+  });
+
+  it('gives the first panel to the World Brief when World News was turned off during the request', async () => {
+    respondWith(SAMPLE);
+    primeFirstHeadlines();
+    localStorage.setItem('worldmonitor-panels', JSON.stringify({ [FIRST_HEADLINES_CATEGORY]: { enabled: false } }));
+    await settle();
+    expect(paintShellWorldBrief(document, 'Markets fell.')).toBe(true);
     expect(skeletonPanels()[0]!.hasAttribute('data-shell-brief')).toBe(true);
   });
 

@@ -5245,7 +5245,14 @@ export class PanelLayoutManager implements AppModule {
   }
 
   private applyTimeRangeFilterToNewsPanels(): void {
-    Object.entries(this.ctx.newsByCategory).forEach(([category, items]) => {
+    const byCategory = Object.entries(this.ctx.newsByCategory);
+    // A panel that mounted from the primed first headlines has no loaded
+    // category yet; it follows the range from the same preview rows.
+    if (!(FIRST_HEADLINES_CATEGORY in this.ctx.newsByCategory)) {
+      const preview = this.firstHeadlinesPreviewItems(FIRST_HEADLINES_CATEGORY);
+      if (preview) byCategory.push([FIRST_HEADLINES_CATEGORY, preview]);
+    }
+    byCategory.forEach(([category, items]) => {
       const panel = this.ctx.newsPanels[category];
       if (!panel) return;
       const filtered = this.filterItemsByTimeRange(items);

@@ -137,8 +137,13 @@ export function primeFirstHeadlines(): void {
       const rows = shellHeadlinesFromDigest(payload, FIRST_HEADLINES_CATEGORY, safeStorageGet(sortStorageKey()) === 'newest');
       if (rows.length === 0) return fail();
       entry.digest = payload as ListFeedDigestResponse;
-      // The visitor can turn the panel off in another tab while this loads.
-      if (!firstPanelDisabled()) paintShellHeadlines(document, rows, FIRST_HEADLINES_CATEGORY);
+      // The visitor can turn the panel off in another tab while this loads,
+      // and every row can be from a source they turned off. With nothing
+      // painted, the World Brief takes the first skeleton panel again; the
+      // response is still kept for the app.
+      if (firstPanelDisabled() || !paintShellHeadlines(document, rows, FIRST_HEADLINES_CATEGORY)) {
+        setShellHeadlinesExpected(false);
+      }
     })
     .catch(fail)
     .finally(() => clearTimeout(timer));

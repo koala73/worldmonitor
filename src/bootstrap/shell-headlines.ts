@@ -175,11 +175,9 @@ function paintBootSkeleton(root: ParentNode, rows: ShellHeadline[], category: st
   const body = panel.querySelector('.skeleton-panel-body');
   if (!title || !body) return false;
   const doc = body.ownerDocument;
-  // The first-visit set is a prediction: when none of its sources has a row,
-  // show the category's top rows rather than nothing.
-  const fragment = buildRows(doc, rows, storedSourceFilter() ?? firstVisitSourceFilter(category)) ?? (
-    storedSourceFilter() ? null : buildRows(doc, rows, null)
-  );
+  // No row from a source the visitor will see: paint nothing. The panel would
+  // drop any other row, and the caller hands the panel to the World Brief.
+  const fragment = buildRows(doc, rows, storedSourceFilter() ?? firstVisitSourceFilter(category));
   if (!fragment) return false;
   panel.dataset.shellHeadlines = '';
   panel.setAttribute('aria-label', 'World News headlines');

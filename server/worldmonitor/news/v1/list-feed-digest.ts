@@ -2897,15 +2897,24 @@ const DIGEST_CATEGORY_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,39}$/;
  * Applied to the response only. The request runs the same pipeline as an
  * unfiltered one, so the digest cache, the last-good snapshot and story
  * tracking are always written from the whole digest, never from a slice.
- * `coverage` still describes the whole digest; `feedStatuses` is per feed,
- * not per category, and is left out.
+ * `coverage` keeps the whole digest's state and feed counts, and counts the
+ * items and publishers of the response actually returned, as its contract
+ * says; `feedStatuses` is per feed, not per category, and is left out.
  */
 export function sliceDigestCategory(digest: ListFeedDigestResponse, category: string): ListFeedDigestResponse {
   const bucket = Object.prototype.hasOwnProperty.call(digest.categories, category) ? digest.categories[category] : undefined;
+  const items = bucket?.items ?? [];
   return {
     ...digest,
     categories: bucket ? { [category]: bucket } : {},
     feedStatuses: {},
+    ...(digest.coverage ? {
+      coverage: {
+        ...digest.coverage,
+        itemsServed: items.length,
+        publisherCount: new Set(items.map((i) => publisherFamilyFor(i?.source ?? ''))).size,
+      },
+    } : {}),
   };
 }
 

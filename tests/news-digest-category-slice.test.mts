@@ -10,12 +10,12 @@ import type { ListFeedDigestResponse } from '../src/generated/server/worldmonito
 
 const digest = {
   categories: {
-    politics: { items: [{ title: 'a' }, { title: 'b' }] },
-    tech: { items: [{ title: 'c' }] },
+    politics: { items: [{ title: 'a', source: 'BBC World' }, { title: 'b', source: 'BBC World' }] },
+    tech: { items: [{ title: 'c', source: 'Reuters World' }] },
   },
   feedStatuses: { 'BBC World': 'ok' },
   generatedAt: '2026-12-07T10:00:00.000Z',
-  coverage: { state: 'ok' },
+  coverage: { state: 'complete', itemsServed: 3, publisherCount: 2, feedsOk: 9 },
 } as unknown as ListFeedDigestResponse;
 
 describe('documented category example', () => {
@@ -27,19 +27,27 @@ describe('documented category example', () => {
     for (const file of ['NewsService.openapi.yaml', 'worldmonitor.openapi.yaml']) {
       const yaml = readFileSync(new URL(`../docs/api/${file}`, import.meta.url), 'utf8');
       const block = yaml.slice(yaml.indexOf('Return this one category bucket only'));
-      assert.match(block.slice(0, 400), /example: "?politics"?/, file);
+      assert.match(block.slice(0, 900), /example: "?politics"?/, file);
     }
   });
 });
 
 describe('sliceDigestCategory', () => {
-  it('keeps the one category, the timestamp and the coverage, and drops per-feed statuses', () => {
+  it('keeps the one category and the timestamp, and drops per-feed statuses', () => {
     const sliced = sliceDigestCategory(digest, 'politics');
     assert.deepEqual(Object.keys(sliced.categories), ['politics']);
     assert.equal(sliced.categories.politics, digest.categories.politics);
     assert.deepEqual(sliced.feedStatuses, {});
     assert.equal(sliced.generatedAt, digest.generatedAt);
-    assert.equal(sliced.coverage, digest.coverage);
+  });
+
+  it('counts the items and publishers of the response it returns, per the DigestCoverage contract', () => {
+    const sliced = sliceDigestCategory(digest, 'politics');
+    assert.deepEqual(sliced.coverage, { state: 'complete', itemsServed: 2, publisherCount: 1, feedsOk: 9 });
+    assert.deepEqual(sliceDigestCategory(digest, 'sports').coverage, { state: 'complete', itemsServed: 0, publisherCount: 0, feedsOk: 9 });
+    assert.deepEqual(digest.coverage, { state: 'complete', itemsServed: 3, publisherCount: 2, feedsOk: 9 });
+    const bare = { ...digest, coverage: undefined } as ListFeedDigestResponse;
+    assert.equal(sliceDigestCategory(bare, 'politics').coverage, undefined);
   });
 
   it('never changes the digest it was cut from, which is what the cache holds', () => {
