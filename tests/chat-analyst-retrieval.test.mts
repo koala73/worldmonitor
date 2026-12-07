@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 
 import {
   assembleAnalystContext,
+  buildHeadlinesFromGdeltIntel,
   resolveQuestionScope,
   selectRelevantArticles,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-context.ts';
@@ -782,5 +783,76 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
     } finally {
       abortEnv.restore();
     }
+  });
+});
+
+describe('cyber and company-beneficiary retrieval', () => {
+  it('drops generic company/benefit framing words and folds spaced cyber compounds', () => {
+    assert.deepEqual(
+      resolveQuestionScope('Give me 10 companies that will benefit from what is happening with cyber.').keywords,
+      ['cyber'],
+    );
+    assert.deepEqual(
+      resolveQuestionScope('Give me 5 companies that will benefit from what is happening in cyber security now.').keywords,
+      ['cybersecurity'],
+    );
+    assert.deepEqual(
+      resolveQuestionScope('Which companies are affected by recent cyber attacks and cyber threats?').keywords,
+      ['cyberattacks', 'cyberthreats'],
+    );
+  });
+
+  it('matches real cybersecurity/cyberattack articles and rejects unrelated "companies" and "security" noise', () => {
+    const portCyber = "South Africa's ports face fresh disruption after cyber threat";
+    const ipoCyber = "Japan's biggest IPO of 2026 suspended after cyberattack";
+    const digestItems = [
+      item('DHS, DOJ, and Homeland Security Task Force Partners Indict Florida Man for Providing Material Support to a Foreign Terrorist Organization', 90),
+      item('Security expert: Poland should consider intercepting Russian missiles over Ukraine', 85),
+      item('OIL PRICE HIKE! oil companies will implement a price hike on petroleum products', 80),
+      item('Tesla, SpaceX end talks to combine companies over core disagreement', 75),
+      item('Key member of sadistic online network sentenced for murder in cyber grooming case', 70),
+      item(portCyber, 60),
+      item(ipoCyber, 55),
+    ];
+    for (const q of [
+      'Give me 10 companies that will benefit from what is happening with cyber.',
+      'Give me 5 companies that will benefit from what is happening in cyber security now.',
+    ]) {
+      const titles = titlesOf(selectRelevantArticles(digestItems, q, q));
+      assert.deepEqual(titles, [portCyber, ipoCyber], q);
+    }
+  });
+
+  it('pulls GDELT cyber topic headlines into scope even under market focus and outranks unrelated topics', () => {
+    const gdelt = {
+      fetchedAt: '2026-12-07T12:30:00.000Z',
+      topics: [
+        {
+          id: 'sanctions',
+          fetchedAt: '2026-12-07T12:30:00.000Z',
+          articles: [
+            { title: 'Which Foreign Companies Doing Business in Cuba Face U.S. Sanctions?', source: 'cubaheadlines.com', date: '20261207T123000Z' },
+          ],
+        },
+        {
+          id: 'cyber',
+          fetchedAt: '2026-12-07T12:30:00.000Z',
+          articles: [
+            { title: 'GITEX 2026: UAE Leads Quantum-Proof Cybersecurity Amid Rising AI Threats', source: 'gulfnews.com', date: '20261207T123000Z' },
+            { title: "Japan's biggest IPO of 2026 suspended after cyberattack", source: 'aljazeera.com', date: '20261207T123000Z' },
+            { title: "South Korea's LG battery plants hit by cyberattack", source: 'example.com', date: '20261207T123000Z' },
+            { title: 'Key member of online network sentenced in cyber grooming case', source: 'cedarnews.net', date: '20261207T123000Z' },
+            { title: 'Cyberattacks hamper Asia Inc, from factory floors to IPOs', source: 'asiaone.com', date: '20261207T123000Z' },
+            { title: 'NATO Simulates Europe-Wide Cyberattack in Largest-Ever Digital Defense Drills', source: 'kyivpost.com', date: '20261207T123000Z' },
+          ],
+        },
+      ],
+    };
+    const out = buildHeadlinesFromGdeltIntel(gdelt, 'market', ['cybersecurity'], Date.UTC(2026, 11, 7, 12, 40));
+    assert.ok(out.includes('UAE Leads Quantum-Proof Cybersecurity'), out);
+    assert.ok(out.includes("Japan's biggest IPO of 2026 suspended after cyberattack"), out);
+    assert.ok(out.includes('NATO Simulates Europe-Wide Cyberattack'), out);
+    assert.ok(!out.includes('Foreign Companies Doing Business in Cuba'), 'sanctions story must not outrank cyber topic');
+    assert.ok(!out.includes('cyber grooming'), 'real cybersecurity/cyberattack headlines must outrank unrelated cyber grooming story');
   });
 });

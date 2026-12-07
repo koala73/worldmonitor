@@ -45,7 +45,7 @@ import {
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
-import { dropGenericQuestionWords, isSameStory, singularKeyword, toStory, type Story } from './chat-analyst-retrieval';
+import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
 import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
@@ -1435,6 +1435,34 @@ const DOMAIN_TOPIC_IDS: Record<string, readonly string[]> = {
   all: ALL_TOPIC_IDS,
 };
 
+// Keywords that explicitly ask about one of the materialized GDELT topics.
+// When a question names a topic directly (e.g. "cyber" under Market focus),
+// that topic joins the scope and its headlines receive a topic-match boost so
+// curated topic articles are not crowded out by stray word matches elsewhere.
+const GDELT_TOPIC_KEYWORDS: Readonly<Record<(typeof ALL_TOPIC_IDS)[number], ReadonlySet<string>>> = {
+  cyber: new Set([
+    'cyber', 'cybersecurity', 'cyberattack', 'cyberattacks', 'cyberthreat', 'cyberthreats',
+    'cybercrime', 'cyberwarfare', 'cyberdefense', 'cyberespionage',
+    'ransomware', 'malware', 'phishing', 'botnet', 'botnets', 'ddos',
+  ]),
+  sanctions: new Set(['sanction', 'sanctions', 'sanctioned', 'ofac', 'embargo', 'embargoes']),
+  nuclear: new Set(['nuclear', 'uranium', 'enrichment', 'warhead', 'warheads']),
+  maritime: new Set(['maritime', 'shipping', 'tanker', 'tankers', 'chokepoint', 'chokepoints', 'vessel', 'vessels']),
+  military: new Set(['military', 'troops', 'airstrike', 'airstrikes', 'missile', 'missiles', 'warship', 'warships']),
+  intelligence: new Set(['espionage', 'intelligence']),
+};
+
+function requestedGdeltTopics(keywords: readonly string[]): Set<string> {
+  const topics = new Set<string>();
+  for (const kw of keywords) {
+    const lower = kw.toLowerCase();
+    for (const topicId of ALL_TOPIC_IDS) {
+      if (GDELT_TOPIC_KEYWORDS[topicId].has(lower)) topics.add(topicId);
+    }
+  }
+  return topics;
+}
+
 interface SeededGdeltArticle {
   title?: unknown;
   url?: unknown;
@@ -1517,7 +1545,8 @@ function composeLiveHeadlines(
   if (!Array.isArray(rawTopics)) return none;
 
   const snapshotFetchedAt = Date.parse(safeStr((payload as { fetchedAt?: unknown }).fetchedAt));
-  const inScope = new Set<string>(DOMAIN_TOPIC_IDS[domainFocus] ?? ALL_TOPIC_IDS);
+  const requestedTopics = requestedGdeltTopics(keywords);
+  const inScope = new Set<string>([...(DOMAIN_TOPIC_IDS[domainFocus] ?? ALL_TOPIC_IDS), ...requestedTopics]);
 
   // As for a matched article: when lines are numbered, a `[n]` in feed text
   // becomes `(n)`, so only the prefix below reads as a number.
@@ -1556,7 +1585,7 @@ function composeLiveHeadlines(
         topic: topicId,
         at,
         dated: Number.isFinite(seenAt),
-        score: keywords.length > 0 ? scoreArticle(title, keywords) : 0,
+        score: (keywords.length > 0 ? scoreArticle(title, keywords, true) : 0) + (requestedTopics.has(topicId) ? 1 : 0),
         raw: rawArticle,
       });
     }
@@ -1725,13 +1754,13 @@ export function flattenDigest(digest: unknown): DigestItem[] {
 function scoreArticle(title: string, keywords: string[], matchSingular = false, names: ReadonlySet<string> = new Set()): number {
   const tokens = tokenizeForMatch(title);
   // For article retrieval a plural question word also matches its singular in
-  // the headline (#12012). Forecast and market rows keep the exact word: with
-  // it, "electricity prices" would pull in "Oil price impact from … Hormuz".
+  // the headline (#12012), and cyber/cybersecurity terms match the security
+  // compound family. Forecast and market rows keep the exact word: with
+  // expansion, "electricity prices" would pull in "Oil price impact from … Hormuz".
   // A name is not a plural: "Hamas" is not "Hama", "Texas" not "Texan".
-  const hits = keywords.filter((keyword) => {
-    const singular = matchSingular && !names.has(keyword) ? singularKeyword(keyword) : null;
-    return findMatchingKeywords(tokens, singular ? [keyword, singular] : [keyword]).length > 0;
-  }).length;
+  const hits = keywords.filter((keyword) => (
+    findMatchingKeywords(tokens, [...retrievalKeywordVariants(keyword, matchSingular, names)]).length > 0
+  )).length;
   if (hits === 0) return 0;
   // Boost when any two adjacent keywords co-occur consecutively in the title.
   // Using raw substring on lowercased title for the pair check is intentional:
@@ -1802,7 +1831,9 @@ export function resolveQuestionScope(query: string, currentTurn?: string): Quest
   // instruments a question asks about.
   // Before the cap: eight framing words would otherwise use every slot and
   // cut the topic off a long question.
-  const terms = dropGenericQuestionWords(extractKeywords(scoped ? fullScope.residualQuery : query, Number.POSITIVE_INFINITY));
+  const terms = dropGenericQuestionWords(
+    extractKeywords(normalizeRetrievalQuery(scoped ? fullScope.residualQuery : query), Number.POSITIVE_INFINITY),
+  );
   return { scope, scoped, keywords: terms.slice(0, MAX_KEYWORDS), names: capitalizedNames(query) };
 }
 
@@ -2274,7 +2305,9 @@ export async function assembleAnalystContext(
     { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
   );
 
-  const keywords = effectiveQuery ? extractKeywords(effectiveQuery) : [];
+  const headlineKeywords = effectiveQuery
+    ? dropGenericQuestionWords(extractKeywords(normalizeRetrievalQuery(effectiveQuery), Number.POSITIVE_INFINITY)).slice(0, MAX_KEYWORDS)
+    : [];
   // Every term, not the retrieval cap: the instrument a long question names
   // may sit past its eighth content word.
   const instrumentTerms = effectiveQuery ? extractKeywords(effectiveQuery, Number.POSITIVE_INFINITY) : [];
@@ -2410,7 +2443,7 @@ export async function assembleAnalystContext(
   const liveHeadlines = buildLiveHeadlines(
     get(headlinesResult),
     resolvedDomain,
-    keywords,
+    headlineKeywords,
     nowMs,
     lastCloseMs,
     revoked?.readable
