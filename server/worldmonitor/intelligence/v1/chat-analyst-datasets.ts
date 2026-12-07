@@ -739,15 +739,6 @@ export function buildAviationDelays(data: unknown, input: DatasetBuildInput): st
   const updatedAt = Math.max(0, ...all.map((a) => num(a.updatedAt) ?? 0)) || input.fetchedAt;
   const tiers = (list: Row[]) => countBy(list, severity).sort((a, b) => DELAY_SEVERITY_RANK[b[0]]! - DELAY_SEVERITY_RANK[a[0]]!);
   const shown = listed.slice(0, 10);
-  // The model counted the rows ("ten major" for 12): the line says how many
-  // of each tier the rows hold and what the rest are (#12104).
-  const coverage = () => {
-    const total = new Map(tiers(listed));
-    const rest = listed.slice(shown.length);
-    return `Worst first, ${shown.length} of ${listed.length}: ${andList(tiers(shown).map(([k, n]) => `${n} of the ${total.get(k)} ${k}`))}.`
-      + ` The other ${rest.length} ${rest.length === 1 ? 'is' : 'are'} ${andList(tiers(rest).map(([k, n]) => `${n} ${k}`))}.`;
-  };
-
   const lines = [
     `Airports monitored: ${all.length}; disrupted now: ${disrupted.length}`
     + `${disrupted.length ? ` (${tiers(disrupted).map(([k, n]) => `${n} ${k}`).join(', ')})` : ''}`
@@ -762,11 +753,10 @@ export function buildAviationDelays(data: unknown, input: DatasetBuildInput): st
     else if (uncovered.length === monitored.length) lines.push(`Delay coverage is unavailable for the ${plural(monitored.length, 'monitored airport')} in ${where} (${codes}): ${monitored.length === 1 ? 'its' : 'their'} status is unknown, not normal.`);
     else if (uncovered.length) lines.push(`No covered airport in ${where} is disrupted. Delay coverage is unavailable for ${uncovered.length} of the ${monitored.length} monitored there (${codes}).`);
     else lines.push(`No monitored airport in ${where} is disrupted.`);
-    if (listed.length > shown.length) lines.push(coverage());
-  } else if (listed.length) {
-    lines.push(listed.length > shown.length ? coverage() : 'Worst first:');
+  } else if (listed.length && listed.length === shown.length) {
+    lines.push('Worst first:');
   }
-  for (const a of shown) {
+  const rowLine = (a: Row) => {
     const pct = num(a.delayedFlightsPct) ?? 0;
     const minutes = num(a.avgDelayMinutes) ?? 0;
     const cancelled = num(a.cancelledFlights) ?? 0;
@@ -776,9 +766,25 @@ export function buildAviationDelays(data: unknown, input: DatasetBuildInput): st
       cancelled > 0 ? `${int(cancelled)} cancelled` : '',
     ].filter(Boolean);
     const type = enumWord(a.delayType, 'FLIGHT_DELAY_TYPE_');
-    lines.push(`- ${clean(a.iata, 4)} ${clean(a.name, 50)} (${clean(a.country, 30)}): ${severity(a)}${type && type !== 'general' ? `, ${type}` : ''}`
-      + `${detail.length ? `, ${detail.join(', ')}` : clean(a.reason, 80) ? `, ${clean(a.reason, 80)}` : ''}`);
+    return `- ${clean(a.iata, 4)} ${clean(a.name, 50)} (${clean(a.country, 30)}): ${severity(a)}${type && type !== 'general' ? `, ${type}` : ''}`
+      + `${detail.length ? `, ${detail.join(', ')}` : clean(a.reason, 80) ? `, ${clean(a.reason, 80)}` : ''}`;
+  };
+  if (listed.length === shown.length) {
+    lines.push(...shown.map(rowLine));
+    return lines.join('\n');
   }
+  // A cut list read as the whole tier ("eight major" for 14), so each tier's
+  // rows sit under a heading with the tier's total (#12104).
+  const total = new Map(tiers(listed));
+  lines.push(`The ${shown.length} worst of the ${listed.length} disrupted, by tier:`);
+  for (const [tier, n] of tiers(shown)) {
+    const all = total.get(tier)!;
+    lines.push(`${tier[0]!.toUpperCase()}${tier.slice(1)}: ${plural(all, 'airport')} in all${n < all ? `, ${n === 1 ? 'the worst follows' : `the ${n} worst follow`}` : ''}:`);
+    lines.push(...shown.filter((a) => severity(a) === tier).map(rowLine));
+  }
+  const rest = listed.slice(shown.length);
+  const inShown = new Set(shown.map(severity));
+  lines.push(`The other ${rest.length} disrupted: ${andList(tiers(rest).map(([k, n]) => `${n} ${inShown.has(k) ? 'more ' : ''}${k}`))}.`);
   return lines.join('\n');
 }
 

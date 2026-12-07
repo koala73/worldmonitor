@@ -422,7 +422,8 @@ describe('analyst dataset blocks from a production snapshot', () => {
   it('airport delays: ranks disrupted airports and leaves "unknown" coverage out of the count', () => {
     const text = buildAviationDelays(snapshot.keys['aviation:delays-bootstrap:v2'], input('worst flight delays'))!;
     assert.match(text, /disrupted now: 33 \(3 severe, 6 major, 16 moderate, 8 minor\)/);
-    assert.match(text, /Worst first, 10 of 33: 3 of the 3 severe, 6 of the 6 major and 1 of the 16 moderate\. The other 23 are 15 moderate and 8 minor\.\n- TLV Ben Gurion Airport \(Israel\): severe, ground delay, 72% of flights delayed, average delay 65 min/);
+    assert.match(text, /The 10 worst of the 33 disrupted, by tier:\nSevere: 3 airports in all:\n- TLV Ben Gurion Airport \(Israel\): severe, ground delay, 72% of flights delayed, average delay 65 min/);
+    assert.match(text, /\nModerate: 16 airports in all, the worst follows:\n- GRU [^\n]+\nThe other 23 disrupted: 15 more moderate and 8 minor\.$/);
     assert.match(buildAviationDelays(snapshot.keys['aviation:delays-bootstrap:v2'], input('airport delays in France'))!, /Disrupted in France: \d+\.\n- CDG Paris Charles de Gaulle/);
   });
 
@@ -570,10 +571,11 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
   it('airport delays: the rows say how many of each tier they cover and what the rest are', () => {
     const text = buildAviationDelays(delays('Germany'), input('Which airports have the worst delays right now?'))!;
     assert.match(text, /disrupted now: 37 \(2 severe, 12 major, 15 moderate, 8 minor\)/);
-    assert.match(text, /\nWorst first, 10 of 37: 2 of the 2 severe and 8 of the 12 major\. The other 27 are 4 major, 15 moderate and 8 minor\.\n- Q01 /);
+    assert.match(text, /\nThe 10 worst of the 37 disrupted, by tier:\nSevere: 2 airports in all:\n- Q01 [^\n]+\n- Q02 [^\n]+\nMajor: 12 airports in all, the 8 worst follow:\n- Q03 /);
+    assert.match(text, /\n- Q10 [^\n]+\nThe other 27 disrupted: 4 more major, 15 moderate and 8 minor\.$/);
     assert.equal(text.split('\n').filter((l) => l.startsWith('- ')).length, 10);
     const scoped = buildAviationDelays(delays('Germany'), input('Which airports in Germany have the worst delays?'))!;
-    assert.match(scoped, /Disrupted in Germany: 37\.[^\n]*\nWorst first, 10 of 37: 2 of the 2 severe and 8 of the 12 major\./);
+    assert.match(scoped, /Disrupted in Germany: 37\.[^\n]*\nThe 10 worst of the 37 disrupted, by tier:\nSevere: 2 airports in all:/);
     const few = buildAviationDelays({ alerts: delays('Germany').alerts.slice(0, 3) }, input('worst airport delays'))!;
     assert.match(few, /\nWorst first:\n- Q01 /);
     assert.doesNotMatch(few, / of \d+/);
