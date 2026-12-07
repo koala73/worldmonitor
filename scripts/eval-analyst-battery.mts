@@ -47,12 +47,18 @@
 //              and [] means it should pick nothing.
 //   tool       the MCP tool that holds the answer.
 //   keys       Redis keys an answer judge may read as ground truth.
+//   prior      the user's earlier turns, oldest first, for a follow-up
+//              question. Route mode only: the battery holds no assistant
+//              turns to replay to the answer model.
 //
 // Reported: data reach (the data a question needs was in the prompt), router
 // status counts, pick accuracy per class, false picks on controls, the routing
-// model's response time, and prompt size. The run fails when the router ran
-// for no question at all: a harness that never calls it measures nothing. It
-// also fails when any answer came back empty.
+// model's response time, and prompt size. A block that loaded without one of
+// its payloads is reported as partial and does not count as reached. The run
+// fails when the router ran for no question at all: a harness that never calls
+// it measures nothing. It also fails when any answer came back empty or was
+// cut off before the provider finished it.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -75,6 +81,14 @@ const { values } = parseArgs({
   },
 });
 if (values.mode !== 'route' && values.mode !== 'answer') throw new Error('--mode must be route or answer');
+// `--n 0` or `--pool 0` would run nothing and still exit 0.
+function wholeNumberOption(name: 'n' | 'pool'): number {
+  const value = Number(values[name]);
+  if (!Number.isInteger(value) || value < 1) throw new Error(`--${name} must be a whole number, 1 or more`);
+  return value;
+}
+const answersPerQuestion = wholeNumberOption('n');
+const poolSize = wholeNumberOption('pool');
 
 loadEnvFile(import.meta.url);
 if (values['answer-model']) process.env.LLM_REASONING_MODEL = values['answer-model'];
@@ -95,6 +109,9 @@ let droppedReads = 0;
 const realFetch = globalThis.fetch;
 let blockedWrites = 0;
 const routerCallMs: number[] = [];
+// Set while the baseline checkout assembles a context. A baseline that has a
+// router of its own must not add its calls to the measured checkout's timings.
+const baselineCall = new AsyncLocalStorage<boolean>();
 
 function localReply(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -131,7 +148,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     try {
       return await realFetch(input, init);
     } finally {
-      routerCallMs.push(Date.now() - started);
+      if (!baselineCall.getStore()) routerCallMs.push(Date.now() - started);
     }
   }
   return realFetch(input, init);
@@ -167,19 +184,24 @@ interface Question {
   pick?: string[];
   tool?: string;
   keys: string[];
+  prior?: string[];
 }
 
 const batteryFile = values.battery ? resolve(values.battery) : new URL('../tests/fixtures/analyst-battery.json', import.meta.url);
 const battery: Question[] = JSON.parse(readFileSync(batteryFile, 'utf8')).questions;
 const questions = battery.filter((item) => !values.filter || new RegExp(values.filter).test(item.id));
 if (questions.length === 0) throw new Error('--filter matched no question');
+if (values.mode === 'answer' && questions.some((item) => item.prior?.length)) throw new Error('a question with prior turns can be routed, not answered');
 
-function assemble(target: Arm, question: string): Promise<Record<string, unknown>> {
-  // The edge route always passes a routing decision; without one the data
-  // router, the translation and the history retrieval all stay off.
-  return target.assemble(undefined, 'all', question, question, {
+function assemble(target: Arm, item: Question): Promise<Record<string, unknown>> {
+  // The edge route passes the current turn followed by the one before it.
+  const previous = item.prior?.[item.prior.length - 1];
+  // It always passes a routing decision too; without one the data router,
+  // the translation and the history retrieval all stay off.
+  return target.assemble(undefined, 'all', previous ? `${item.q} ${previous}` : item.q, item.q, {
     routingDecisionPromise: Promise.resolve({ kind: 'default' }),
     stockTechnicalsQuotaUserId: 'analyst-battery',
+    ...(item.prior?.length ? { priorUserTurns: item.prior } : {}),
   });
 }
 
@@ -200,6 +222,8 @@ async function keyLength(key: string): Promise<number | null> {
   }
 }
 
+let cutOffAnswers = 0;
+
 async function ask(messages: Array<{ role: string; content: string }>, question: string): Promise<string> {
   const stream = llmMod.callLlmReasoningStream({
     messages,
@@ -210,15 +234,19 @@ async function ask(messages: Array<{ role: string; content: string }>, question:
     stage: 'chat-analyst',
   });
   let text = '';
+  let done = false;
   for (const line of (await new Response(stream).text()).split('\n')) {
     if (!line.startsWith('data: ')) continue;
     try {
       const event = JSON.parse(line.slice(6));
       if (typeof event.delta === 'string') text += event.delta;
+      if (event.done === true) done = true;
     } catch {
       // A keep-alive or a partial frame carries no answer text.
     }
   }
+  // The stream closes without `done` when the provider stops partway. The text is kept for reading, and the run fails.
+  if (text.trim() && !done) cutOffAnswers += 1;
   return text;
 }
 
@@ -226,7 +254,6 @@ async function ask(messages: Array<{ role: string; content: string }>, question:
 
 type Row = Record<string, unknown> & { id: string; class: Question['class']; reach: boolean | null; pickHit: boolean | null; picked: string[]; routerStatus: string };
 const out: Row[] = [];
-const answersPerQuestion = Number(values.n);
 let cursor = 0;
 
 async function worker(): Promise<void> {
@@ -239,17 +266,19 @@ async function worker(): Promise<void> {
     let baselineMs: number | null = null;
     const timeBaseline = async () => {
       const started = Date.now();
-      await assemble(baseline!, item.q);
+      await baselineCall.run(true, () => assemble(baseline!, item));
       baselineMs = Date.now() - started;
     };
     if (baselineFirst) await timeBaseline();
     const started = Date.now();
-    const context = await assemble(arm, item.q);
+    const context = await assemble(arm, item);
     const contextMs = Date.now() - started;
     if (baseline && !baselineFirst) await timeBaseline();
 
-    const blocks = ((context.datasetBlocks ?? []) as Array<{ id: string; loaded: boolean }>);
-    const loaded = blocks.filter((b) => b.loaded).map((b) => b.id);
+    const blocks = ((context.datasetBlocks ?? []) as Array<{ id: string; loaded: boolean; text?: string }>);
+    // The loader opens a block with this notice when one of its payloads failed and the rest built a section.
+    const partial = blocks.filter((b) => b.loaded && b.text?.includes('Not loaded for this answer:')).map((b) => b.id);
+    const loaded = blocks.filter((b) => b.loaded && !partial.includes(b.id)).map((b) => b.id);
     const route = context.dataRoute as { status: string; picks: Array<{ tool: string; datasets: string[] }> } | undefined;
     const picked = route?.picks.map((p) => p.tool) ?? [];
     const reach = item.blocks ? item.blocks.every((id) => loaded.includes(id))
@@ -277,7 +306,7 @@ async function worker(): Promise<void> {
       expect: item.blocks ?? item.field ?? item.tool ?? item.pick ?? null,
       reach,
       routed: reach,
-      blocks: blocks.map((b) => `${b.id}${b.loaded ? '' : '(failed)'}`),
+      blocks: blocks.map((b) => `${b.id}${!b.loaded ? '(failed)' : partial.includes(b.id) ? '(partial)' : ''}`),
       routerStatus: route?.status ?? 'absent',
       picks: route?.picks ?? [],
       picked,
@@ -299,7 +328,7 @@ async function worker(): Promise<void> {
   }
 }
 
-await Promise.all(Array.from({ length: Number(values.pool) }, worker));
+await Promise.all(Array.from({ length: poolSize }, worker));
 out.sort((a, b) => questions.findIndex((q) => q.id === a.id) - questions.findIndex((q) => q.id === b.id));
 
 // ── Report ───────────────────────────────────────────────────────────────────
@@ -322,6 +351,8 @@ for (const cls of ['dataset', 'fixed', 'gap', 'paraphrase'] as const) {
   const scored = inClass(cls).filter((r) => r.reach !== null);
   if (scored.length) console.log(`  ${cls}: ${ratio(scored.filter((r) => r.reach === true).length, scored.length)}`);
 }
+const partialRows = out.filter((r) => (r.blocks as string[]).some((b) => b.endsWith('(partial)')));
+if (partialRows.length) console.log(`Blocks loaded with a part missing, not counted as reached: ${partialRows.map((r) => `${r.id} ${(r.blocks as string[]).filter((b) => b.endsWith('(partial)')).join(',')}`).join('; ')}`);
 console.log(`Router status: ${[...statuses.entries()].map(([status, count]) => `${status} ${count}`).join(', ')}`);
 for (const cls of ['dataset', 'gap', 'paraphrase'] as const) {
   const scored = inClass(cls).filter((r) => r.pickHit !== null);
@@ -354,6 +385,10 @@ if (values.out) writeFileSync(values.out, `${JSON.stringify(out, null, 2)}\n`);
 const emptyAnswers = out.reduce((sum, r) => sum + ((r.answers as string[] | undefined) ?? []).filter((a) => !a.trim()).length, 0);
 if (emptyAnswers > 0) {
   console.error(`${emptyAnswers} answers came back empty. The answer model was unreachable for part of this run: rerun before scoring it.`);
+  process.exit(1);
+}
+if (cutOffAnswers > 0) {
+  console.error(`${cutOffAnswers} answers were cut off before the provider finished them. Their text is kept in the output: rerun before scoring it.`);
   process.exit(1);
 }
 const routerRan = out.some((r) => r.routerStatus === 'picked' || r.routerStatus === 'cached');
