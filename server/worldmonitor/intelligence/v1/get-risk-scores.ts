@@ -898,7 +898,7 @@ const NEWS_THREAT_WEIGHT: Record<string, number> = {
 // infrastructure, not the country under attack, so they no longer score or count here.
 export const CII_REALTIME_REQUIRED_SIGNAL_FAMILY_COUNT = 2;
 
-export function emptyAuxiliarySources(): AuxiliarySources {
+function emptyAuxiliarySources(): AuxiliarySources {
   return {
     ucdpEvents: [],
     outages: [],
@@ -1370,10 +1370,11 @@ export interface CiiCountryTerms {
 
 export function computeCIIScores(
   acled: Array<{ country: string; event_type: string; fatalities: number; daysAgo?: number }>,
-  aux: AuxiliarySources,
+  auxInput: Partial<AuxiliarySources>,
   trendOptions: CiiTrendComparisonOptions = {},
   termsSink?: Record<string, CiiCountryTerms>,
 ): CiiScore[] {
+  const aux: AuxiliarySources = { ...emptyAuxiliarySources(), ...auxInput };
   const computedAt = Number.isFinite(trendOptions.nowMs) ? Number(trendOptions.nowMs) : Date.now();
   const priorByRegion = buildPriorCiiScoreMap(trendOptions.priorScores);
   const data: Record<string, CountrySignals> = {};

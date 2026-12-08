@@ -42,6 +42,7 @@ import {
   ENERGY_SPINE_KEY_PREFIX,
   CII_RISK_SCORE_CACHE_KEYS,
 } from '../../../_shared/cache-keys';
+import { CII_BASELINE_SHARE, CII_COMPONENT_WEIGHTS, CII_DRIVER_SHARE } from './_risk-config';
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
@@ -376,16 +377,11 @@ function ciiMovement(row: Record<string, unknown>): string {
 
 const CII_COMPONENT_LABELS: ReadonlyArray<[key: string, label: string, weight: number]> = [
   // get-risk-scores.ts keeps legacy wire names for the four CII components.
-  ['ciiContribution', 'unrest', 0.25],
-  ['geoConvergence', 'conflict', 0.30],
-  ['militaryActivity', 'security', 0.20],
-  ['newsActivity', 'information', 0.25],
+  ['ciiContribution', 'unrest', CII_COMPONENT_WEIGHTS.unrest],
+  ['geoConvergence', 'conflict', CII_COMPONENT_WEIGHTS.conflict],
+  ['militaryActivity', 'security', CII_COMPONENT_WEIGHTS.security],
+  ['newsActivity', 'information', CII_COMPONENT_WEIGHTS.information],
 ];
-// computeCIIScores blends baseline × 0.4 with the weighted drivers × 0.6, then
-// adds boosts and applies floors that the row does not itemise. A test pins
-// these weights to the scorer's own terms.
-const CII_BASELINE_SHARE = 0.4;
-const CII_DRIVER_SHARE = 0.6;
 
 /** `; drivers: unrest 49, …; score points: …; travel advisory: do-not-travel` for an asked country's row (#12009, #12010). */
 function ciiDetail(row: Record<string, unknown>, score: number): string {
@@ -400,11 +396,18 @@ function ciiDetail(row: Record<string, unknown>, score: number): string {
     if (drivers.length) parts.push(`drivers: ${drivers.map((d) => `${d.label} ${Math.round(d.v)}`).join(', ')}`);
     // The raw drivers are weighted unequally and are only part of the score:
     // Ukraine's 86 on 2026-12-07 drew 12 points from them (review on #12107).
-    const baseline = Number(row.staticBaseline);
-    if (drivers.length === CII_COMPONENT_LABELS.length && row.staticBaseline != null && Number.isFinite(baseline)) {
+    const hasBaseline = typeof row.staticBaseline === 'number'
+      || (typeof row.staticBaseline === 'string' && row.staticBaseline.trim() !== '');
+    const baseline = hasBaseline ? Number(row.staticBaseline) : Number.NaN;
+    if (drivers.length === CII_COMPONENT_LABELS.length && Number.isFinite(baseline)) {
+      const roundedScore = Math.round(score);
       const baselinePoints = Math.round(baseline * CII_BASELINE_SHARE);
-      const driverPoints = Math.round(drivers.reduce((sum, d) => sum + d.v * d.weight, 0) * CII_DRIVER_SHARE);
-      const rest = Math.round(score) - baselinePoints - driverPoints;
+      let driverPoints = Math.round(drivers.reduce((sum, d) => sum + d.v * d.weight, 0) * CII_DRIVER_SHARE);
+      let rest = roundedScore - baselinePoints - driverPoints;
+      if (rest < 0) {
+        driverPoints = Math.max(0, roundedScore - baselinePoints);
+        rest = 0;
+      }
       parts.push(`score points: country baseline ${baselinePoints}, drivers ${driverPoints}${rest > 0 ? `, boosts and floors such as war, displacement and travel advisories ${rest}` : ''}`);
     }
   }
@@ -1892,7 +1895,7 @@ const REFERS_BACK = new RegExp([
   /^(?:and |so |but )?why (?:is|was|does|did|has) it\b/.source,
   /\bits (?:score|instability|rank(?:ing)?|rating|risk)\b/.source,
   /\b(?:that|this|the same) (?:country|place|nation)\b/.source,
-  /(?<!\b(?:is|are|was|were|will|would|could|should|might|may|can|has|have|had|be) )\bthere\b(?! (?:is|are|was|were|be|been|has|have|had|will|would|seems?)\b)/.source,
+  /(?<!\b(?:is|are|was|were|will|would|could|should|might|may|can|has|have|had|be) )\bthere\b(?!['’](?:s|re|ll|d|ve)\b| (?:is|are|was|were|be|been|has|have|had|will|would|could|should|might|may|can|cannot|must|seems?|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|won['’]t|wouldn['’]t|couldn['’]t|shouldn['’]t|can['’]t|hasn['’]t|haven['’]t|hadn['’]t)\b)/.source,
 ].join('|'), 'i');
 const MAX_REFER_BACK_WORDS = 12;
 
@@ -2675,7 +2678,7 @@ export async function assembleAnalystContext(
       loadAnalystDatasetBlocks({
         ids: resolveDatasetIntents(effectiveQuery, effectiveCurrentTurn, resolvedDomain, effectivePriorUserTurns),
         scope: question?.scope ?? null,
-        question: effectiveCurrentTurn ?? effectiveQuery ?? '',
+        question: scopeTurn ?? scopeQuery ?? '',
       }),
       loadAnalystStockTechnicals({
         currentTurn: effectiveCurrentTurn ?? effectiveQuery ?? '',

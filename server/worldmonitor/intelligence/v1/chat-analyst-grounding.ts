@@ -250,10 +250,13 @@ function splitTables(text: string): { prose: string; tables: MarkdownTable[] } {
   return { prose: prose.join('\n'), tables };
 }
 
+const SCORE_BREAKDOWN_FILLER_RE = /\b(?:points?|pts|breakdown|baseline|drivers?|components?|contributions?|boosts?|floors?)\b/i;
+
 function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: GroundFacts): string[] {
   const out: string[] = [];
   for (const sentence of sentencesOf(prose)) {
     for (const m of sentence.matchAll(SCORE_CLAIM_RE)) {
+      if (SCORE_BREAKDOWN_FILLER_RE.test(m[1] ?? '')) continue;
       const written = m[2]!;
       const figureAt = m.index! + m[0].length - written.length;
       const code = scoreClaimCountry(sentence, figureAt, figureAt + written.length);
@@ -262,13 +265,23 @@ function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: 
     }
   }
   for (const table of tables) {
-    const col = table.header.findIndex((h) => /score|instability|\bcii\b/i.test(h) && !/forecast|probab|%|change|trend|movement|driver/i.test(h));
+    const col = table.header.findIndex((h) => /score|instability|\bcii\b/i.test(h) && !/forecast|probab|%|change|trend|movement|driver|points?|pts|breakdown|baseline|component|contribution|boost|floor/i.test(h));
     if (col < 0) continue;
     for (const row of table.rows) {
       // The country is the first other cell that names exactly one, wherever
       // the columns stand ("Instability Score | Country").
       let code: string | null = null;
-      for (let i = 0; i < row.length && !code; i += 1) if (i !== col) code = singleCountry(row[i] ?? '');
+      let isBreakdownRow = false;
+      for (let i = 0; i < row.length && !code; i += 1) {
+        if (i === col) continue;
+        const cell = row[i] ?? '';
+        const found = singleCountry(cell);
+        if (found) {
+          code = found;
+          isBreakdownRow = SCORE_BREAKDOWN_FILLER_RE.test(cell);
+        }
+      }
+      if (isBreakdownRow) continue;
       // The whole number, then the % check: "85%" must not back off to "8".
       const written = /^\D{0,3}?(\d{1,3}(?:\.\d+)?)(?!\d|\.\d|\s*%)/.exec(row[col] ?? '')?.[1];
       const miss = code && written ? checkScore(code, written, facts) : null;

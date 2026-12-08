@@ -667,11 +667,11 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
   // turn. Re-baselined after #12034/#12046/#12036/#12038 landed on main at
   // aaae01eff7 (~4,080 chars of system prompt; 79 of notes). The notes grew
   // by about 120 characters when the voice reminder named the substitutes
-  // the model used after #12040 (#12029). #12105 added 510 characters: the
-  // rule that explains a score from its listed points and drivers.
+  // the model used after #12040 (#12029). #12105 added ~395 characters: the
+  // rule that explains a score from its score points and drivers.
   it('keeps the standing prompt small', () => {
     const { system, user } = turn('How is Japan doing right now? Give me the risk picture.');
-    assert.ok(system.length < 4080 + 500 + 520, `system prompt grew to ${system.length} characters`);
+    assert.ok(system.length < 4080 + 500 + 420, `system prompt grew to ${system.length} characters`);
     const between = notes(user).join('\n');
     assert.ok(between.length < 79 + 520, `notes beside the question grew to ${between.length} characters`);
   });
