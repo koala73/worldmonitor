@@ -312,6 +312,7 @@
 *Could not find public function for 'payments/billing:applyDodoSubscriptionReconciliation'*
 *Could not find public function for 'payments/billing:applyOnHoldRecovery'*
 *Could not find public function for 'payments/billing:backfillMissingCustomers'*
+*Could not find public function for 'payments/billing:backfillPaymentEventDodoCustomerId'*
 *Could not find public function for 'payments/billing:backfillSubscriptionDodoCustomerId'*
 *Could not find public function for 'payments/billing:backfillTypoBillingEmails'*
 *Could not find public function for 'payments/billing:claimBillingEmailUpdate'*

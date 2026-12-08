@@ -2816,8 +2816,10 @@ describe("payments billing getDodoCustomerIdForUserPortal", () => {
         .toMatchObject({ userId: owner.subject, dodoCustomerId: customerIds[index] });
     }
     expect(beforePortal.customers).toHaveLength(customerA === customerB ? 1 : 2);
+    // A shared customer stays with its first signed owner: the second
+    // checkout's buyer cannot take over another account's mapping.
     expect(beforePortal.customers.find((customer) => customer.dodoCustomerId === customerB)?.userId)
-      .toBe("user_B");
+      .toBe(customerA === customerB ? "user_A" : "user_B");
 
     for (const [index, owner] of owners.entries()) {
       if (customerA === customerB) {
@@ -3097,6 +3099,210 @@ describe("payments billing getDodoCustomerIdForUserPortal", () => {
       { userId: TEST_USER_ID },
     );
     expect(result).toBe("cus_from_legacy_payload");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Pass buyers own their Dodo customer through paymentEvents only. A later
+// subscription checkout that reuses the customer (Dodo keys customers by the
+// editable checkout email) must not open the pass owner's billing portal.
+// ---------------------------------------------------------------------------
+
+describe("payments billing portal isolation from pass-only owners", () => {
+  const PASS_OWNER = { subject: "user_pass_owner", tokenIdentifier: "clerk|user_pass_owner" };
+  const REUSER = { subject: "user_email_reuser", tokenIdentifier: "clerk|user_email_reuser" };
+  const VICTIM_CUSTOMER = "cus_pass_owner";
+
+  async function deliverPassPurchase(t: ReturnType<typeof convexTest>) {
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: "msg_pass_owner_payment",
+      eventType: "payment.succeeded",
+      timestamp: NOW - 2 * DAY_MS,
+      rawPayload: {
+        type: "payment.succeeded",
+        data: {
+          payload_type: "Payment",
+          payment_id: "pay_pass_owner",
+          subscription_id: null,
+          total_amount: 1999,
+          currency: "USD",
+          customer: { customer_id: VICTIM_CUSTOMER, email: "victim@example.test", name: "Victim" },
+          product_cart: [{ product_id: PRODUCT_CATALOG.pro_pass_30d.dodoProductId!, quantity: 1 }],
+          metadata: {
+            wm_user_id: PASS_OWNER.subject,
+            wm_user_id_sig: await signUserId(PASS_OWNER.subject),
+            wm_plan_key: "pro_pass_30d",
+          },
+        },
+      },
+    });
+  }
+
+  async function deliverReuserSubscription(t: ReturnType<typeof convexTest>, customerId = VICTIM_CUSTOMER) {
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: "msg_reuser_subscription",
+      eventType: "subscription.active",
+      timestamp: NOW,
+      rawPayload: {
+        type: "subscription.active",
+        data: {
+          subscription_id: "sub_reuser",
+          product_id: PRODUCT_CATALOG.pro_monthly.dodoProductId!,
+          status: "active",
+          customer: { customer_id: customerId, email: "victim@example.test" },
+          metadata: { wm_user_id: REUSER.subject, wm_user_id_sig: await signUserId(REUSER.subject) },
+          previous_billing_date: new Date(NOW - DAY_MS).toISOString(),
+          next_billing_date: new Date(NOW + 30 * DAY_MS).toISOString(),
+        },
+      },
+    });
+  }
+
+  function setUpPortal() {
+    // Webhook deliveries schedule purchase emails; fake timers keep them in
+    // the queue so none runs after its test has ended.
+    vi.useFakeTimers({ now: NOW });
+    process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
+    process.env.DODO_API_KEY = "synthetic-portal-api-key";
+    dodoPortalMock.mockImplementation(async (customerId: string) => ({
+      link: `https://portal.example.test/${customerId}`,
+    }));
+  }
+
+  test("a subscription that reuses a pass owner's customer cannot open that customer's portal", async () => {
+    setUpPortal();
+    const t = convexTest(schema, modules);
+    await deliverPassPurchase(t);
+    const passRows = await t.run((ctx) => ctx.db.query("paymentEvents").collect());
+    expect(passRows).toHaveLength(1);
+    expect(passRows[0]).toMatchObject({ userId: PASS_OWNER.subject, dodoCustomerId: VICTIM_CUSTOMER });
+
+    await deliverReuserSubscription(t);
+    await expect(t.withIdentity(REUSER).action(api.payments.billing.getCustomerPortalUrl, {}))
+      .rejects.toThrow("SHARED_CUSTOMER");
+    await expect(t.action(internal.payments.billing.internalGetCustomerPortalUrl, { userId: REUSER.subject }))
+      .rejects.toThrow("SHARED_CUSTOMER");
+    expect(dodoPortalMock).not.toHaveBeenCalled();
+  });
+
+  test("a legacy pass row known only by its payload still blocks the portal", async () => {
+    setUpPortal();
+    const t = convexTest(schema, modules);
+    await t.run((ctx) => ctx.db.insert("paymentEvents", {
+      userId: PASS_OWNER.subject,
+      dodoPaymentId: "pay_legacy_pass",
+      type: "charge",
+      amount: 1999,
+      currency: "USD",
+      status: "succeeded",
+      planKey: "pro_pass_30d",
+      rawPayload: { customer: { customer_id: VICTIM_CUSTOMER } },
+      occurredAt: NOW - 2 * DAY_MS,
+    }));
+    await deliverReuserSubscription(t);
+    await expect(t.withIdentity(REUSER).action(api.payments.billing.getCustomerPortalUrl, {}))
+      .rejects.toThrow("SHARED_CUSTOMER");
+    expect(dodoPortalMock).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["the caller's own settled pass", REUSER.subject, "succeeded", true],
+    ["the caller's own legacy pass", REUSER.subject, "succeeded", false],
+    ["another account's declined attempt", PASS_OWNER.subject, "failed", true],
+    ["another account's legacy pending attempt", PASS_OWNER.subject, "processing", false],
+  ] as const)("%s does not block the portal", async (_label, ownerId, status, stableColumn) => {
+    setUpPortal();
+    const t = convexTest(schema, modules);
+    await t.run((ctx) => ctx.db.insert("paymentEvents", {
+      userId: ownerId,
+      dodoPaymentId: "pay_non_blocking",
+      type: "charge",
+      amount: 1999,
+      currency: "USD",
+      status,
+      planKey: "pro_pass_30d",
+      ...(stableColumn ? { dodoCustomerId: VICTIM_CUSTOMER } : {}),
+      rawPayload: { customer: { customer_id: VICTIM_CUSTOMER } },
+      occurredAt: NOW - 2 * DAY_MS,
+    }));
+    await deliverReuserSubscription(t);
+    await expect(t.withIdentity(REUSER).action(api.payments.billing.getCustomerPortalUrl, {}))
+      .resolves.toEqual({ portal_url: `https://portal.example.test/${VICTIM_CUSTOMER}` });
+  });
+
+  test("a subscription that reuses another signed owner's customer keeps that owner's customers row", async () => {
+    setUpPortal();
+    const t = convexTest(schema, modules);
+    await t.run((ctx) => ctx.db.insert("customers", {
+      userId: PASS_OWNER.subject,
+      dodoCustomerId: VICTIM_CUSTOMER,
+      email: "victim@example.test",
+      normalizedEmail: "victim@example.test",
+      createdAt: NOW - 3 * DAY_MS,
+      updatedAt: NOW - 3 * DAY_MS,
+    }));
+    await deliverReuserSubscription(t);
+    const customers = await t.run((ctx) => ctx.db.query("customers").collect());
+    expect(customers).toHaveLength(1);
+    expect(customers[0]).toMatchObject({ userId: PASS_OWNER.subject, updatedAt: NOW - 3 * DAY_MS });
+    const subscription = await t.run((ctx) => ctx.db.query("subscriptions").first());
+    expect(subscription).toMatchObject({ userId: REUSER.subject, dodoCustomerId: VICTIM_CUSTOMER });
+    await expect(t.withIdentity(REUSER).action(api.payments.billing.getCustomerPortalUrl, {}))
+      .rejects.toThrow("SHARED_CUSTOMER");
+    await expect(t.withIdentity(PASS_OWNER).action(api.payments.billing.getCustomerPortalUrl, {}))
+      .rejects.toThrow("SHARED_CUSTOMER");
+    expect(dodoPortalMock).not.toHaveBeenCalled();
+  });
+
+  test("backfillPaymentEventDodoCustomerId fills the column from the payload in pages", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      for (const [index, customer] of [["cus_one"], ["cus_two"], [undefined]].entries()) {
+        await ctx.db.insert("paymentEvents", {
+          userId: `user_backfill_${index}`,
+          dodoPaymentId: `pay_backfill_${index}`,
+          type: "charge",
+          amount: 1999,
+          currency: "USD",
+          status: "succeeded",
+          rawPayload: customer[0] ? { customer: { customer_id: customer[0] } } : {},
+          occurredAt: NOW,
+        });
+      }
+      await ctx.db.insert("paymentEvents", {
+        userId: "user_backfill_done",
+        dodoPaymentId: "pay_backfill_done",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        dodoCustomerId: "cus_done",
+        rawPayload: { customer: { customer_id: "cus_other" } },
+        occurredAt: NOW,
+      });
+    });
+    const totals = { inspected: 0, populated: 0, alreadyPopulated: 0, unrecoverable: 0 };
+    let cursor: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      const result: {
+        inspected: number; populated: number; alreadyPopulated: number; unrecoverable: number;
+        continueCursor: string; isDone: boolean;
+      } = await t.mutation(internal.payments.billing.backfillPaymentEventDodoCustomerId, { cursor, numItems: 2 });
+      totals.inspected += result.inspected;
+      totals.populated += result.populated;
+      totals.alreadyPopulated += result.alreadyPopulated;
+      totals.unrecoverable += result.unrecoverable;
+      if (result.isDone) break;
+      cursor = result.continueCursor;
+    }
+    expect(totals).toEqual({ inspected: 4, populated: 2, alreadyPopulated: 1, unrecoverable: 1 });
+    const rows = await t.run((ctx) => ctx.db.query("paymentEvents").collect());
+    expect(Object.fromEntries(rows.map((row) => [row.dodoPaymentId, row.dodoCustomerId]))).toEqual({
+      pay_backfill_0: "cus_one",
+      pay_backfill_1: "cus_two",
+      pay_backfill_2: undefined,
+      pay_backfill_done: "cus_done",
+    });
   });
 });
 
