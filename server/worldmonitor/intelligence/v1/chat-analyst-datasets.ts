@@ -1080,7 +1080,10 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
 
     const asked = input.scope?.countries ?? [];
     const askedRegions = input.scope?.regions ?? [];
-    const requestedMonths = extractRequestedMonths(input.question || input.scope?.residualQuery || '');
+    const fromQuestion = extractRequestedMonths(input.question);
+    const requestedMonths = fromQuestion.size > 0
+      ? fromQuestion
+      : extractRequestedMonths(input.scope?.residualQuery ?? '');
     const startMonth = startDay ? startDay.slice(0, 7) : '';
     const gapMonthSet = new Set<string>([
       ...(Array.isArray(win?.gapMonths) ? win.gapMonths.filter((m): m is string => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m)) : []),

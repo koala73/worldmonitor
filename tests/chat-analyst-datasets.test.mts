@@ -1073,14 +1073,23 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     assert.ok(numericMonthBlock && numericMonthBlock.text.length <= MAX_DATASET_BLOCK_CHARS);
     assert.match(numericMonthBlock.text, /2026-06: 500 deaths/);
 
-    // Worldwide query (scope === null) still extracts the requested month for country ranking.
+    // Worldwide query (scope === null) still extracts the requested month for country ranking,
+    // and trailing counts after a named month ("June 2026? 10 is enough") are not misread as October.
     const [worldwideMonthBlock] = await blocksFor(
-      'Which countries had the most armed conflict deaths in June 2026?',
+      'Which countries had the most armed conflict deaths in June 2026? 10 is enough',
       'all',
       read,
     );
     assert.ok(worldwideMonthBlock);
     assert.match(worldwideMonthBlock.text, /Highest-fatality countries in 2026-06:/);
+
+    // Follow-up without a month in the current turn inherits the month from scope.residualQuery.
+    const followUpInput = input('Which countries in the Middle East had the most armed conflict deaths in June 2026?');
+    const followUpOut = buildConflictEvents(monthlyPayload, null, {
+      ...followUpInput,
+      question: ' show more details ',
+    })!;
+    assert.match(followUpOut, /Highest-fatality countries in 2026-06 \(the Middle East\):/);
 
     // Requested month listed in window.gapMonths reports unavailable coverage instead of zero-death rankings.
     const gappedPayload = {
