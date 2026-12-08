@@ -450,14 +450,18 @@ jobs:
         # the other Test jobs got faster the unit shards (~207s) were the
         # slowest job again; on the same runner image the slowest test:data
         # step took 123s at five shards and 138-155s at four (bench run
-        # 40083951067), and raising concurrency to 6 or 8 did not help. The
+        # 40083951067), and raising concurrency to 6 or 8 did not help. Six,
+        # not five: on 30 green PR runs (2026-12-08 12:45-18:11 GST) the
+        # slowest unit shard and plugin-views finished a median 13s apart, so
+        # a sixth shard by itself stays under a 5% cut of the 284s pipeline.
+        # plugin-country takes the country-view spec in the same change. The
         # sharder balances by measured durations and is generic in the count,
         # so the denominator on the test:data step below is the only other
         # place this number lives. tests/ci-test-selection.test.mjs pins that
         # denominator to this matrix's length, and tests/data-test-shards.test.mjs
         # reads the matrix and proves the shards together run the inventory
         # exactly once.
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     timeout-minutes: 15
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -549,7 +553,7 @@ jobs:
           WM_EXPECT_SCRIPTS_DEPS: '1'
           DURATIONS_KEY: ${{ needs.changes.outputs.durations_key }}
         run: >-
-          npm run test:data -- --built-output=exclude --shard=${{ matrix.shard }}/5 --concurrency=4
+          npm run test:data -- --built-output=exclude --shard=${{ matrix.shard }}/6 --concurrency=4
           --exclude=tests/docs-page-dates.test.mjs
           --exclude=tests/docs-i18n-parity.test.mjs
           --exclude=tests/internal-link-redirects.test.mjs
@@ -1371,11 +1375,13 @@ jobs:
     # and still merge green (#10494 broke 31 metering tests). plugin-news runs
     # the news metering spec alone and plugin-views runs the rest: with all
     # news specs in one part it was the last browser job in 43 of 73 green PR
-    # runs (258s of work against 123s for the country view).
+    # runs (258s of work against 123s for the country view). plugin-country
+    # runs plugin-country-view.spec.ts alone. On those 30 runs the views part
+    # was 214s and the news part 202s, against unit shards of 187-200s.
     strategy:
       fail-fast: false
       matrix:
-        part: [webmcp, pro-gates, plugin-news, plugin-views]
+        part: [webmcp, pro-gates, plugin-news, plugin-country, plugin-views]
     runs-on: ubuntu-latest
     # No secrets are injected here. The smoke allows provider-level
     # unavailable/stale states and gates app-level boot, variant, 401,

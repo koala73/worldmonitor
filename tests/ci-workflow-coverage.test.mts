@@ -3683,9 +3683,9 @@ describe('variant-smoke-pro-webmcp runs the /pro gates and the WebMCP smoke on s
   const steps: Array<{ name?: string; id?: string; run?: string; if?: string; parallel?: unknown[] }> = job.steps;
   const flat = steps.flatMap((step) => (step.parallel as typeof steps | undefined) ?? [step]);
 
-  it('splits the job into webmcp, pro-gates and the two MCP Apps view parts', () => {
+  it('splits the job into webmcp, pro-gates and the MCP Apps view parts', () => {
     // webmcp first: it is the longer part, so it should take a runner first.
-    assert.deepEqual(job.strategy.matrix.part, ['webmcp', 'pro-gates', 'plugin-news', 'plugin-views']);
+    assert.deepEqual(job.strategy.matrix.part, ['webmcp', 'pro-gates', 'plugin-news', 'plugin-country', 'plugin-views']);
     assert.equal(job.strategy['fail-fast'], false, 'a red half must not cancel the other half\'s evidence');
   });
 
