@@ -103,6 +103,46 @@ const submit = (ip: string) =>
 /** The i-th /64 inside 2001:db8:1::/48. */
 const ipInAttackerSlash48 = (i: number) => `2001:db8:1:${i.toString(16)}::1`;
 
+const bodyOf = (args: Parameters<typeof fetch>) =>
+  JSON.parse(String((args[1] as { body?: string } | undefined)?.body ?? '[]')) as Command[];
+
+const insertedReportId = (body: Command[]) => {
+  const set = body.find(([verb, key]) => verb === 'SET' && String(key).startsWith('trust:report:v1:'));
+  return set ? String(set[1]).slice('trust:report:v1:'.length) : '';
+};
+
+/**
+ * Makes the next submission lose a race for its network's last slot: just
+ * before its insert transaction (after its pre-check passed) a second
+ * submission from the same network runs to completion and takes the slot.
+ */
+function installRace(hooks: {
+  afterInsert?: () => void;
+  onRequest?: (body: Command[], refusedId: string) => Promise<void>;
+}) {
+  const original = globalThis.fetch;
+  let armed = true;
+  let refusedId = '';
+  globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+    const body = bodyOf(args);
+    const inserted = insertedReportId(body);
+    if (armed && inserted) {
+      armed = false;
+      assert.equal((await submit('203.0.113.199')).status, 'received');
+      refusedId = inserted;
+      const response = await original(...args);
+      hooks.afterInsert?.();
+      return response;
+    }
+    await hooks.onRequest?.(body, refusedId);
+    return original(...args);
+  }) as typeof fetch;
+  return {
+    refusedId: () => refusedId,
+    restore: () => { globalThis.fetch = original; },
+  };
+}
+
 let redis: ReturnType<typeof installMemoryRedis>;
 const savedSecret = process.env.TRUST_REVIEW_SECRET;
 beforeEach(() => { redis = installMemoryRedis(); });
@@ -143,75 +183,81 @@ describe('submitErrorReport: one network cannot fill the shared review queue', (
     assert.ok(redis.hasRecord(alice.reportId));
   });
 
-  it('a refused report leaves no record and no queue entry behind', async () => {
+  it('a network already at its cap is refused without writing anything', async () => {
     for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX; i++) await submit(`203.0.113.${i + 1}`);
-    const before = redis.pendingCount();
+    const original = globalThis.fetch;
+    const sent: Command[] = [];
+    globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+      sent.push(...bodyOf(args));
+      return original(...args);
+    }) as typeof fetch;
+    try {
+      await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
+    } finally {
+      globalThis.fetch = original;
+    }
+    const writes = sent.filter(([verb]) => ['SET', 'ZADD', 'DEL', 'ZREM'].includes(String(verb)));
+    assert.deepEqual(writes, [], 'nothing is inserted, so nothing can be stranded');
+    assert.equal(redis.pendingCount(), PENDING_REPORTS_PER_SOURCE_MAX);
+  });
+
+  // The remaining cases need the one path that still inserts and then takes
+  // back: two submissions from one network passing the pre-check together.
+  // The second is slipped in after the first's pre-check, before its insert.
+
+  it('a report that loses the race for the last slot leaves no record and no queue entry behind', async () => {
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX - 1; i++) await submit(`203.0.113.${i + 1}`);
+    const race = installRace({});
     await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
-    assert.equal(redis.pendingCount(), before);
+    race.restore();
+    assert.ok(race.refusedId(), 'the race was exercised');
+    assert.equal(redis.hasRecord(race.refusedId()), false);
+    assert.equal(redis.pendingCount(), PENDING_REPORTS_PER_SOURCE_MAX);
+    assert.equal(redis.recordCount(), PENDING_REPORTS_PER_SOURCE_MAX);
   });
 
-  it('a refused report is still taken back out when the first rollback request fails', async () => {
-    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX; i++) await submit(`203.0.113.${i + 1}`);
-    const pending = redis.pendingCount();
-    const records = redis.recordCount();
-    const original = globalThis.fetch;
-    let requests = 0;
-    globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
-      // Request 1 is the store transaction; fail request 2, the first rollback.
-      if (++requests === 2) redis.failNext(1);
-      return original(...args);
-    }) as typeof fetch;
-    try {
-      await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
-    } finally {
-      globalThis.fetch = original;
-    }
-    assert.equal(redis.pendingCount(), pending);
-    assert.equal(redis.recordCount(), records);
-    // The network's own slots were not consumed by the stranded report.
-    await assert.rejects(submit('203.0.113.201'), (err: { statusCode?: number }) => err.statusCode === 429);
-    assert.equal(redis.pendingCount(), pending);
+  it('a refused report is still taken back out when the first take-back request fails', async () => {
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX - 1; i++) await submit(`203.0.113.${i + 1}`);
+    const race = installRace({ afterInsert: () => redis.failNext(1) });
+    await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
+    race.restore();
+    assert.ok(race.refusedId(), 'the race was exercised');
+    assert.equal(redis.hasRecord(race.refusedId()), false);
+    assert.equal(redis.pendingCount(), PENDING_REPORTS_PER_SOURCE_MAX);
+    assert.equal(redis.recordCount(), PENDING_REPORTS_PER_SOURCE_MAX);
   });
 
-  it('a review that lands between rollback attempts is never deleted by a retry', async () => {
+  it('a review that lands between take-back attempts is never deleted by a retry', async () => {
     process.env.TRUST_REVIEW_SECRET = 'review-secret';
-    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX; i++) await submit(`203.0.113.${i + 1}`);
-    const pending = redis.pendingCount();
-    const original = globalThis.fetch;
-    let refusedId = '';
-    let rollbackFailed = false;
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX - 1; i++) await submit(`203.0.113.${i + 1}`);
     let review: Promise<unknown> | null = null;
-    globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
-      const body = JSON.parse(String((args[1] as { body?: string } | undefined)?.body ?? '[]')) as Command[];
-      if (!rollbackFailed && body[0]?.[0] === 'ZREM' && body[0]?.[1] === PENDING_REPORTS_KEY) {
-        rollbackFailed = true;
-        refusedId = String(body[0]![2]);
-        redis.failNext(1);
-        return original(...args);
-      }
-      if (rollbackFailed && !review) {
-        // An operator reviews the still-listed report before the take-back is retried.
-        review = reviewErrorReport(ctxFrom('192.0.2.1', { 'x-trust-review-key': 'review-secret' }), {
-          reportId: refusedId, decision: 'reject', publicNote: '',
-        }).then(() => 'reviewed', (err: { statusCode?: number }) => err.statusCode);
-        await review;
-      }
-      return original(...args);
-    }) as typeof fetch;
-    try {
-      await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
-    } finally {
-      globalThis.fetch = original;
-    }
+    let rollbackFailed = false;
+    const race = installRace({
+      onRequest: async (body, refusedId) => {
+        if (!refusedId) return;
+        if (!rollbackFailed && body[0]?.[0] === 'ZREM' && body[0]?.[1] === PENDING_REPORTS_KEY) {
+          rollbackFailed = true;
+          redis.failNext(1);
+        } else if (rollbackFailed && !review) {
+          // An operator reviews the still-listed report before the take-back is retried.
+          review = reviewErrorReport(ctxFrom('192.0.2.1', { 'x-trust-review-key': 'review-secret' }), {
+            reportId: refusedId, decision: 'reject', publicNote: '',
+          }).then(() => 'reviewed', (err: { statusCode?: number }) => err.statusCode);
+          await review;
+        }
+      },
+    });
+    await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
+    race.restore();
     assert.ok(rollbackFailed && review, 'the first take-back failed and a review was attempted');
     const outcome = await review;
     if (outcome === 'reviewed') {
-      assert.equal(redis.record(refusedId)?.status, 'rejected', 'a completed review must survive the take-back');
+      assert.equal(redis.record(race.refusedId())?.status, 'rejected', 'a completed review must survive the take-back');
     } else {
       assert.equal(outcome, 409, 'the review waits for the take-back');
-      assert.equal(redis.hasRecord(refusedId), false);
+      assert.equal(redis.hasRecord(race.refusedId()), false);
     }
-    assert.equal(redis.pendingCount(), pending);
+    assert.equal(redis.pendingCount(), PENDING_REPORTS_PER_SOURCE_MAX);
   });
 
   it('reviewing a report frees its slot for the same network', async () => {

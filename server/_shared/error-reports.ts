@@ -93,17 +93,30 @@ const confirmed = (results: RedisCommandResult[], count: number) =>
  * holds its share of the queue, or 'unavailable' when Redis could not confirm
  * the write.
  *
- * One transaction prunes ids whose records have expired, inserts the report
- * into the queue and its network's set, and counts both. A report that lands
- * past either cap is taken back out, so neither count ever exceeds its cap:
- * two concurrent submissions at the edge may both be refused, never both kept.
+ * A pre-check prunes ids whose records have expired and counts the queue and
+ * the network's set; a submission refused there (the network or queue is
+ * already full, as under a flood) writes nothing. Otherwise one transaction
+ * inserts the report into both and recounts. A report that lands past either
+ * cap, which only happens when submissions race for the last slot, is taken
+ * back out, so neither count ever exceeds its cap: two concurrent submissions
+ * at the edge may both be refused, never both kept. This path runs without
+ * EVAL because the self-hosted Redis REST proxy rejects it.
  */
 export async function storeErrorReport(report: StoredErrorReport): Promise<'received' | 'queue-full' | 'source-full' | 'unavailable'> {
   const cutoff = report.createdAt - ERROR_REPORT_TTL_MS;
   const sourceKey = PENDING_SOURCE_KEY(report.source);
-  const commands = [
+  const check = [
     ['ZREMRANGEBYSCORE', PENDING_REPORTS_KEY, '-inf', cutoff],
     ['ZREMRANGEBYSCORE', sourceKey, '-inf', cutoff],
+    ['ZCARD', PENDING_REPORTS_KEY],
+    ['ZCARD', sourceKey],
+  ];
+  const counts = await runRedisPipeline(check);
+  if (!confirmed(counts, check.length)) return 'unavailable';
+  if (Number(counts[3]!.result) >= PENDING_REPORTS_PER_SOURCE_MAX) return 'source-full';
+  if (Number(counts[2]!.result) >= PENDING_REPORTS_MAX) return 'queue-full';
+
+  const commands = [
     ['SET', ERROR_REPORT_KEY(report.id), JSON.stringify(report), 'NX', 'EX', ERROR_REPORT_TTL_S],
     ['ZADD', PENDING_REPORTS_KEY, report.createdAt, report.id],
     ['ZADD', sourceKey, report.createdAt, report.id],
