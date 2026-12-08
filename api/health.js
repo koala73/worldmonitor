@@ -1097,14 +1097,16 @@ const SEED_META = {
         successAtField: 'lastSourceSuccessAt',
         failureCodePattern: /^NHC_(POINT_REQUEST_FAILED|POINT_RESPONSE_INVALID)$/,
       },
-      // WORLDMONITOR-1AG: a single GDACS type or EONET miss whose validated
-      // records are retained (9h / 18h) is pending, not an incident; the second
-      // consecutive miss alarms. Requires a per-source failure clock on every
-      // failed source, so an unretained source, an NHC failure in the same run,
-      // or every source failing at once alarms on the first miss.
+      // WORLDMONITOR-1AG: a GDACS type or EONET miss whose validated records are
+      // retained (9h / 18h) is pending until 4 consecutive misses (~2h), 6h of
+      // remaining retention, or the 150-min pending window (3 misses + 1 deploy-
+      // killed run + jitter). Requires a per-source failure clock on every failed
+      // source, so an unretained source, an NHC failure in the same run, or every
+      // source failing at once alarms on the first miss.
       {
-        warnAfterConsecutive: 2,
-        maxPendingMin: 60, // the next */30 run settles a single miss, as for NHC above
+        warnAfterConsecutive: 4,
+        maxPendingMin: 150,
+        minRemainingRetentionMin: 360,
         successAtField: 'lastSourceSuccessAt',
         sources: ['gdacs:EQ', 'gdacs:TC', 'gdacs:FL', 'gdacs:VO', 'gdacs:DR', 'gdacs:WF', 'eonet'],
         failureCodePattern: /^(GDACS_TYPE_COVERAGE_INCOMPLETE|EONET_SOURCE_FAILED)$/,
@@ -4360,8 +4362,11 @@ function projectSourceFailure(meta, policy, now, maxStaleMin) {
     const success = meta[policy.successAtField || 'fetchedAt'];
     const validEpisode = [first, attempt, success].every((value) => Number.isSafeInteger(value) && value > 0)
       && success <= first && first <= attempt && attempt <= now;
+    const retentionBound = policy.sources && policy.minRemainingRetentionMin != null
+      ? retainedUntil - policy.minRemainingRetentionMin * 60_000
+      : Math.min(success + maxStaleMin * 60_000, retainedUntil);
     const deadline = validEpisode
-      ? Math.min(first + policy.maxPendingMin * 60_000, success + maxStaleMin * 60_000, retainedUntil)
+      ? Math.min(first + policy.maxPendingMin * 60_000, retentionBound)
       : NaN;
     pending = pending && parseFiniteRecordCount(meta.count ?? meta.recordCount) > 0
       && Number.isFinite(deadline) && now < deadline;
