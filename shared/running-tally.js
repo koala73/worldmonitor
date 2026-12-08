@@ -1,18 +1,20 @@
 /**
- * A headline that reports a running total ("16 schoolchildren killed so far
- * this month", "Russian attacks on Kyiv kill 19, injure about 160 over past
- * three days", "Gaza death toll rises to 74,736") counts deaths or attacks
- * over multiple days, weeks, months or a whole war. It is not a new event, so
- * it never pages a realtime subscriber, whatever level the classifier gave it.
+ * A headline that reports a running total or periodic casualty/attack rate
+ * ("16 schoolchildren killed so far this month", "Nearly 1,000 civilians
+ * killed monthly in Sudan", "Russian attacks on Kyiv kill 19, injure about
+ * 160 over past three days", "Gaza death toll rises to 74,736") counts deaths
+ * or attacks over multiple days, weeks, months, a recurring period, or a whole
+ * war. It is not a new event, so it never pages a realtime subscriber,
+ * whatever level the classifier gave it.
  *
- * Matches only an explicit multi-day or longer window. A toll from one attack
- * or disaster ("death toll in the El Fasher assault rises to 1,500"), or a
- * count over the past day or 48 hours, is not matched. A headline that also
- * reports a new event, one of the event kinds the classifier prompt calls
- * critical (a ceasefire, a coup, a closure), or uses an ordinal or superlative
- * ("third strike in two weeks", "second tanker attacked in two days"), is
- * treated as a new event: a missed cap costs one extra alert, a wrong cap
- * silently drops a critical one.
+ * Matches only an explicit multi-day, periodic/rate, calendar-month/year, or
+ * longer window. A toll from one attack or disaster ("death toll in the El
+ * Fasher assault rises to 1,500"), or a count over the past day or 48 hours,
+ * is not matched. A headline that also reports a new event, one of the event
+ * kinds the classifier prompt calls critical (a ceasefire, a coup, a closure),
+ * or uses an ordinal or superlative ("third strike in two weeks", "second
+ * tanker attacked in two days"), is treated as a new event: a missed cap costs
+ * one extra alert, a wrong cap silently drops a critical one.
  *
  * Lives in `shared/` because the AIS relay needs it (Dockerfile.relay copies
  * `shared/`).
@@ -38,7 +40,7 @@ const MULTI_DAY_SPAN = String.raw`(?:${MULTI_DAY} days|(?:7[2-9]|[89]\d|[1-9]\d{
 // "strike" can describe one continuous assault ("two-day attack"), not a recap.
 const CONFLICT_CAMPAIGN = String.raw`(?:attacks|strikes|airstrikes|drone strikes|missile strikes|rocket strikes|shelling|bombardment|bombings|raids|barrages|clashes|fighting|violence|hostilities)`;
 const TALLY_COUNT = String.raw`(?:${COUNT}|hundreds|thousands|dozens|scores)`;
-const CASUALTY_NOUN = String.raw`(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities|lives)`;
+const CASUALTY_NOUN = String.raw`(?:killed|martyred|dead|deaths|slain|die(?:s|d)?|wounded|injured|displaced|casualties|fatalities|lives)`;
 const CASUALTY_VERB = String.raw`(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing))`;
 const TALLY_NOUN = String.raw`(?:${CASUALTY_NOUN}|missiles|drones|attacks|attacked|strikes|struck|airstrikes|bombs|blasts|shells|rockets|tankers|ships|vessels)`;
 const TALLY_VERB = String.raw`(?:${CASUALTY_VERB}|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?|hit(?:s|ting)?|attack(?:s|ed|ing)?|strik(?:es?|ing)|struck)`;
@@ -69,6 +71,23 @@ const CAMPAIGN_MODIFIER = String.raw`(?:(?!(?:after|before|during|following|amid
 // Bare "during <N> days of" / "in <N> days of" requires a campaign noun so
 // "bombs Beirut during/in three days of mourning" stays critical.
 const MULTI_DAY_WINDOW = String.raw`(?:(?:in|during|over) (?:the )?(?:past|last) ${MULTI_DAY_SPAN}|over ${MULTI_DAY_SPAN}|(?:in|during) ${MULTI_DAY_SPAN} of ${CAMPAIGN_MODIFIER}${CONFLICT_CAMPAIGN}|in ${MULTI_DAY_SPAN}(?!\s+of\b))`;
+// Periodic/rate adverbs ("killed monthly", "fired weekly", "50 killed daily"),
+// excluding publication mastheads ("Daily News", "Weekly Standard").
+const RATE_PUBLICATION_TAIL = String.raw`(?!\s+(?:news|mail|star|telegraph|times|post|mirror|express|record|herald|sun|gazette|observer|review|journal|chronicle|dispatch|standard|beast|wire|caller|signal|worker|planet|nation|sabah|monitor|independent|report|briefing|bulletin|digest)\b)`;
+const PERIODIC_ADVERB = String.raw`(?:monthly|weekly|yearly|annually|daily)${RATE_PUBLICATION_TAIL}`;
+// Recurring/rate phrases ("monthly", "per month", "every month", "each month",
+// "a month"). "a day" is excluded so 24-hour breaking surges ("in a day") stay
+// critical; explicit "per/every/each day", "daily", and "averaging ... a day"
+// are still caught.
+const PERIODIC_RATE = String.raw`(?:${PERIODIC_ADVERB}|(?:per|every|each)\s+(?:day|week|month|year)|a\s+(?:week|month|year)(?!\s+(?:ago|later|earlier|after|before)\b))`;
+const UNAMBIGUOUS_MONTH = String.raw`(?:january|february|april|june|july|august|september|october|november|december|jan\.|feb\.|apr\.|aug\.|sept?\.|oct\.|nov\.|dec\.)`;
+const ANY_MONTH = String.raw`(?:january|february|march|april|may|june|july|august|september|october|november|december)`;
+const EXTENDED_PERIOD_WINDOW = String.raw`(?:(?:in|during|over|within|for|throughout)\s+(?:the\s+)?(?:course\s+of\s+)?(?:(?:past|last)\s+)?(?:(?:a|one|the|a\s+single)\s+(?:week|month|year)|${COUNT}\s+(?:weeks|months|years))|(?:in|during|over|for|throughout)\s+(?:the\s+month\s+of\s+${ANY_MONTH}|${UNAMBIGUOUS_MONTH}|(?:march|may)\s+20\d\d|20\d\d))`;
+const TALLY_WINDOW = String.raw`(?:${MULTI_DAY_WINDOW}|${PERIODIC_RATE}|${EXTENDED_PERIOD_WINDOW})`;
+const PERIODIC_ADJ = String.raw`(?:monthly|weekly|yearly|annual|daily)`;
+const PERIODIC_MODIFIER = String.raw`(?:(?!(?:after|before|during|following|amid|over|in|on|at|to|from|by|for|with|without|of|as|while|when|despite|until|since|against|under|through|between|into|towards?|around|about|but|and|or)\b)[A-Za-z'\u2019-]+\s+){0,2}`;
+const PERIODIC_TOLL_NOUN = String.raw`(?:death\s+toll|toll|deaths|fatalities|casualties|killings)`;
+const AVERAGE_DAILY_WINDOW = String.raw`(?:on\s+average${SAME_CLAUSE_SHORT}a\s+day|a\s+day${SAME_CLAUSE_SHORT}on\s+average)(?!\s+(?:ago|later|earlier|after|before)\b)`;
 // Countable singular attack nouns only — uncountable mass-action nouns
 // ("shelling", "bombardment") can describe month-long cumulative totals
 // ("Israeli shelling kills 200 in Gaza so far this month") and must not
@@ -95,10 +114,11 @@ const RUNNING_TOTAL = [
   /\b(?:in|during|over) (?:the )?(?:past|last) (?:week|month|year)\b/i,
   /\bin (?:one|a single) (?:week|month|year)\b/i,
   // A leading recap subject ("Two days of Russian attacks on Kyiv leave 14
-  // dead", "Over the past three days, ..."); same-clause counts are in
-  // MULTI_DAY_TALLY.
-  new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:(?:the\s+)?(?:past|last)\s+)?${MULTI_DAY}\s+days\s+of\s+${CAMPAIGN_MODIFIER}${CONFLICT_CAMPAIGN}\b${SAME_CLAUSE_GAP}${CASUALTY_TALLY}`, 'i'),
-  new RegExp(String.raw`^\s*(?:[^:]{1,40}:\s*)?(?:in|during|over)\s+(?:the\s+)?(?:past|last)\s+${MULTI_DAY_SPAN}\s*,${SAME_CLAUSE_GAP}${CUMULATIVE_TALLY}`, 'i'),
+  // dead", "Over the past three days, ...", "Every month, 1,000 civilians are
+  // killed..."); same-clause counts are in CLAUSE_TALLY.
+  new RegExp(String.raw`^\s*[\[\("'\u201c\u2018]*(?:[^:]{1,40}:\s*)?(?:(?:the\s+)?(?:past|last)\s+)?${MULTI_DAY}\s+days\s+of\s+${CAMPAIGN_MODIFIER}${CONFLICT_CAMPAIGN}\b${SAME_CLAUSE_GAP}${CASUALTY_TALLY}`, 'i'),
+  new RegExp(String.raw`^\s*[\[\("'\u201c\u2018]*(?:[^:]{1,40}:\s*)?(?:in|during|over)\s+(?:the\s+)?(?:past|last)\s+${MULTI_DAY_SPAN}\s*,${SAME_CLAUSE_GAP}${CUMULATIVE_TALLY}`, 'i'),
+  new RegExp(String.raw`^\s*[\[\("'\u201c\u2018]*(?:[^:]{1,40}:\s*)?(?:(?:every|each)\s+(?:day|week|month|year)|${PERIODIC_ADVERB}|${EXTENDED_PERIOD_WINDOW})\s*,${SAME_CLAUSE_GAP}${CUMULATIVE_TALLY}`, 'i'),
   new RegExp(String.raw`\b(?:kill(?:s|ed|ing)?|martyr(?:s|ed)?|wound(?:s|ed|ing)?|injur(?:es?|ed|ing)|displac(?:es?|ed|ing)|fir(?:es?|ed|ing)|launch(?:es|ed|ing)?|dropp?(?:s|ed|ing)?)\b.{0,40}\b${COUNT}\b.{0,80}\bthis (?:week|month|year)\b`, 'i'),
   new RegExp(String.raw`\b(?:death toll|number of martyrs|martyrs)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses|nears) (?:to )?${THOUSANDS}\b`, 'i'),
   new RegExp(String.raw`\b(?:outbreak|epidemic|cases|infections)\b.{0,40}\b(?:rises|rose|climbs|surges|reaches|hits|tops|passes|exceeds|surpasses) (?:to )?${THOUSANDS}\b`, 'i'),
@@ -116,18 +136,21 @@ const COUNT_FIRST = [
   new RegExp(String.raw`\b${THOUSANDS}\b.{0,60}\b(?:killed|martyred|dead|deaths|slain|died|wounded|injured|displaced|casualties|fatalities)\b.{0,40}\bduring\s+(?:the\s+)?(?:[\w'\u2019-]+\s+){0,3}(?:war|conflict|ceasefire|truce|offensive|campaign|siege|invasion)\b`, 'iy'),
 ];
 
-// Multi-day cumulative windows with a same-clause count ("over past three
-// days", "in the last 3 days", "over the past few days", "over past 72 hours",
-// "in three days of strikes", "Three Tankers Attacked in Two Days"). The count
+// Multi-day, periodic/rate, and calendar-period windows with a same-clause
+// tally ("over past three days", "killed monthly", "killed a month", "monthly
+// death toll", "killed in November", "averaging 50 killed a day"). The tally
 // must sit in the window's own clause, so background windows ("Russian drones
 // hit Kyiv after lull in attacks over past three days") and cross-clause
 // future counts ("Russia strikes Kyiv; NATO to deploy 200 troops in three
 // days") stay critical. Sticky: matchesAtTokenStart tests each one only at the
-// starts isMultiDayTally allows.
-const MULTI_DAY_TALLY = [
-  new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'iy'),
-  new RegExp(String.raw`\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'iy'),
-  new RegExp(String.raw`\bdeath toll\b${SAME_CLAUSE_GAP}\b${MULTI_DAY_WINDOW}\b`, 'iy'),
+// starts isClauseTally allows.
+const CLAUSE_TALLY = [
+  new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${TALLY_WINDOW}\b`, 'iy'),
+  new RegExp(String.raw`\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${SAME_CLAUSE_GAP}\b${TALLY_WINDOW}\b`, 'iy'),
+  new RegExp(String.raw`\bdeath toll\b${SAME_CLAUSE_GAP}\b${TALLY_WINDOW}\b`, 'iy'),
+  new RegExp(String.raw`\b${PERIODIC_ADJ}\s+${PERIODIC_MODIFIER}${PERIODIC_TOLL_NOUN}\b`, 'iy'),
+  new RegExp(String.raw`\b(?:averaging|average\s+of)\s+(?:nearly\s+|almost\s+|about\s+|around\s+|over\s+|more\s+than\s+|at\s+least\s+)?${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\ba\s+day\b(?!\s+(?:ago|later|earlier|after|before)\b)`, 'iy'),
+  new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${AVERAGE_DAILY_WINDOW}\b`, 'iy'),
 ];
 const WORD_START_RE = /\b\w/g;
 
@@ -160,11 +183,11 @@ function matchesAtTokenStart(patterns, text, skip) {
   return false;
 }
 
-function isMultiDayTally(text) {
+function isClauseTally(text) {
   const semicolon = text.indexOf(';');
   const head = semicolon === -1 ? text : text.slice(0, semicolon);
   const backgroundEnds = Array.from(head.matchAll(BACKGROUND_WORD_RE), (m) => m.index + m[0].length);
-  return matchesAtTokenStart(MULTI_DAY_TALLY, head, (start) => followsBackgroundWord(head, backgroundEnds, start));
+  return matchesAtTokenStart(CLAUSE_TALLY, head, (start) => followsBackgroundWord(head, backgroundEnds, start));
 }
 
 // Stop at the first ceasefire/truce token or clause/conflict boundary so a
@@ -187,7 +210,7 @@ const NEW_EVENT = [
   new RegExp(String.raw`\b(?:killed|wounded|injured|martyred)\s+in\s+(?:a\s+single\s+|one\s+|an?\s+)?${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:a\s+single|one|an?)\s+${ATTACK_MODIFIER}(?:${SINGLE_ATTACK}|bombardment)\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:overnight|daytime|single)\s+${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
-  /\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)\b/i,
+  new RegExp(String.raw`\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)|in\s+(?:${ANY_MONTH}|20\d\d))\b`, 'i'),
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
   new RegExp(String.raw`\b${SINGLE_DISASTER}\b(?:\s+(?:in|near|off|across|on)\b(?:\s+\S+){1,5})?\s+(?:kills?|killed|wounds?|wounded|injures?|injured|hits?|strikes?|destroys?|leaves?|left|claims?)\b`, 'i'),
@@ -204,7 +227,7 @@ export function isRunningTally(title) {
   const text = title.slice(0, MAX_TITLE_CHARS).replace(GROUP_COMMA_RE, `$1${GROUP_SEP}`);
   const total = RUNNING_TOTAL.some((re) => re.test(text))
     || matchesAtTokenStart(COUNT_FIRST, text)
-    || isMultiDayTally(text);
+    || isClauseTally(text);
   if (!total) return false;
   if (NEW_EVENT.some((re) => re.test(text))) return false;
   // Blank only the cumulative time-window phrase ("during Gaza ceasefire",
