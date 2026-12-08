@@ -13812,6 +13812,15 @@ function handleCryptoQuotesRequest(req, res) {
 }
 
 
+// Routes that serve R4 post text, Pro-gated data, or per-call-billed upstream
+// data. Cloudflare caches proxy.worldmonitor.app by URL and answers a stored
+// copy before the relay checks its secret, so these responses must never be
+// storable by a shared cache. The relay's in-memory caches absorb repeats.
+const CREDENTIALED_NO_STORE_HEADERS = Object.freeze({
+  'Cache-Control': 'private, no-store',
+  'CDN-Cache-Control': 'no-store',
+});
+
 // ── AviationStack Proxy ─────────────────────────────────────────────
 // Vercel handlers proxy flight queries through Railway to keep the API key
 // off Vercel edge and consolidate external calls on one egress IP.
@@ -13833,7 +13842,7 @@ function handleAviationStackRequest(req, res) {
   if (cached && Date.now() - cached.ts < AVIATIONSTACK_CACHE_TTL_MS) {
     return sendCompressed(req, res, 200, {
       'Content-Type': 'application/json',
-      'Cache-Control': 'public, max-age=120, s-maxage=120',
+      ...CREDENTIALED_NO_STORE_HEADERS,
       'X-Aviation-Source': 'relay-cache',
     }, cached.json);
   }
@@ -13865,7 +13874,7 @@ function handleAviationStackRequest(req, res) {
       }
       sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=120, s-maxage=120',
+        ...CREDENTIALED_NO_STORE_HEADERS,
         'X-Aviation-Source': 'relay-upstream',
       }, body);
     });
@@ -14069,10 +14078,12 @@ async function handleRelayRequest(req, res) {
     return res.end();
   }
 
-  // NOTE: With Cloudflare edge caching (CDN-Cache-Control), authenticated responses may be
-  // served to unauthenticated requests from edge cache. This is acceptable — all proxied data
-  // is public (RSS, WorldBank, UCDP, Polymarket, OpenSky, AIS). Auth exists for abuse
-  // prevention (rate limiting), not data protection. Cloudflare WAF provides edge-level protection.
+  // NOTE: Cloudflare edge-caches this host and keys entries on the URL alone, so a
+  // response marked `public` or `s-maxage` here is replayed to later callers WITHOUT
+  // checking the relay secret. That is acceptable only for data the dashboard already
+  // serves anonymously (RSS, WorldBank, UCDP, Polymarket, OpenSky, AIS), where auth is
+  // abuse prevention. Any route whose data is R4 (Telegram/X post text), Pro-gated or
+  // billed per call (AviationStack) must send CREDENTIALED_NO_STORE_HEADERS instead.
   const isPublicRoute = pathname === '/health' || pathname === '/' || isRssRoute || pathname.startsWith('/widget-agent');
   if (!isPublicRoute) {
     const authorized = pathname === '/status' || pathname === '/wits'
@@ -14531,8 +14542,7 @@ async function handleRelayRequest(req, res) {
 
       sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=10',
-        'CDN-Cache-Control': 'public, max-age=10',
+        ...CREDENTIALED_NO_STORE_HEADERS,
       }, JSON.stringify({
         source: 'telegram',
         earlySignal: true,
@@ -14563,8 +14573,7 @@ async function handleRelayRequest(req, res) {
 
       sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=10',
-        'CDN-Cache-Control': 'public, max-age=10',
+        ...CREDENTIALED_NO_STORE_HEADERS,
       }, JSON.stringify({
         source: 'x',
         earlySignal: true,
