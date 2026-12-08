@@ -1495,14 +1495,10 @@
       "evidence": {
         "physicalState": "reduced",
         "physicalStateSource": "press",
-        "operatorStatement": {
-          "text": "NewsBase reported on 3 December 2026, citing a National Iranian Oil Co. production official, that Iran has not yet finalised a natural gas import agreement with Turkmenistan despite recent presidential talks.",
-          "url": "https://newsbase.com/story/iran-says-gas-imports-from-turkmenistan-not-yet-finalised-490629/",
-          "date": "2026-12-03"
-        },
+        "operatorStatement": "Flows suspended Jan 2017 over NIGC/Turkmenistan payment dispute; intermittent partial restart reported by NIGC press office + Reuters.",
         "commercialState": "expired",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-12-03T00:00:00Z",
+        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.75
       }
@@ -2140,7 +2136,7 @@
         "physicalState": "reduced",
         "physicalStateSource": "press",
         "operatorStatement": {
-          "text": "Berliner Zeitung reported on 25 November 2026 that GASCADE converted about 400 km of the OPAL and JAGAL northern sections from natural gas to hydrogen starting in December 2025, leaving only the southern OPAL section available for natural gas transport.",
+          "text": "Berliner Zeitung reported on 25 November 2026 that GASCADE permanently removed northern sections of OPAL (together with JAGAL, ~400 km total) from natural-gas service for hydrogen conversion starting in December 2025, physically reducing OPAL natural-gas transport capacity to the southern segment only.",
           "url": "https://www.berliner-zeitung.de/article/400-kilometer-erdgasleitung-weggefallen-reicht-das-netz-in-ostdeutschland-bei-extremkaelte-10631458",
           "date": "2026-11-25"
         },
