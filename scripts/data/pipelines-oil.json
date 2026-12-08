@@ -1475,7 +1475,7 @@
         "physicalState": "flowing",
         "physicalStateSource": "operator",
         "operatorStatement": {
-          "text": "NNPC Ltd Group CEO Bashir Bayo Ojulari said on 7 July 2026 that the Trans Forcados Pipeline became 100% operational as of 26 June 2026 and export terminal recovery across Forcados and Bonny reached 98%.",
+          "text": "NNPC Ltd Group CEO Bashir Bayo Ojulari said on 7 July 2026 that the Trans Forcados Pipeline became 100% operational as of 26 June 2026 and the average recovery rate across five export terminals reached 98%.",
           "url": "https://nigeriannewsdirect.com/we-have-restored-export-terminals-to-98-saved-3-4bn-in-one-year-nnpc-ltd/",
           "date": "2026-07-07"
         },
@@ -1510,7 +1510,7 @@
         "physicalState": "flowing",
         "physicalStateSource": "operator",
         "operatorStatement": {
-          "text": "NNPC Ltd Group CEO Bashir Bayo Ojulari said on 7 July 2026 that the Trans Niger Pipeline became 100% operational as of 26 June 2026 and export terminal recovery across Bonny and Forcados reached 98%.",
+          "text": "NNPC Ltd Group CEO Bashir Bayo Ojulari said on 7 July 2026 that the Trans Niger Pipeline became 100% operational as of 26 June 2026 and the average recovery rate across five export terminals reached 98%.",
           "url": "https://nigeriannewsdirect.com/we-have-restored-export-terminals-to-98-saved-3-4bn-in-one-year-nnpc-ltd/",
           "date": "2026-07-07"
         },
@@ -1853,11 +1853,7 @@
       "evidence": {
         "physicalState": "reduced",
         "physicalStateSource": "press",
-        "operatorStatement": {
-          "text": "S&P Global reported on 4 December 2026 that Venezuelan crude exports to the U.S. fell to 12.1 million barrels in November (down from a 22.2 million peak in July) amid ageing pipeline and Puerto La Cruz / Jose port bottlenecks.",
-          "url": "https://www.spglobal.com/energy/en/news-research/latest-news/crude-oil/120426-commodities-2027-venezuela-oil-output-growth-faces-political-infrastructure-risks",
-          "date": "2026-12-04"
-        },
+        "operatorStatement": "PDVSA infrastructure degraded post-2017; throughput reported well below nameplate per S&P Global Platts + Bloomberg PDVSA coverage.",
         "commercialState": "under_contract",
         "sanctionRefs": [
           {
@@ -1867,7 +1863,7 @@
             "url": "https://home.treasury.gov/policy-issues/financial-sanctions/sanctions-programs-and-country-information/venezuela-related-sanctions"
           }
         ],
-        "lastEvidenceUpdate": "2026-12-04T00:00:00Z",
+        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.72
       }

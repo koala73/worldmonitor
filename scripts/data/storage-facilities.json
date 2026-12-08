@@ -1553,29 +1553,7 @@
       "id": "jose-terminal-ve", "name": "José Antonio Anzoátegui Petroindustrial Complex", "operator": "PDVSA",
       "facilityType": "crude_tank_farm", "country": "VE", "location": { "lat": 10.15, "lon": -64.80 },
       "capacityMb": 50, "workingCapacityUnit": "Mb", "inService": 1986,
-      "evidence": {
-        "physicalState": "reduced",
-        "physicalStateSource": "press",
-        "operatorStatement": {
-          "text": "S&P Global reported on 4 December 2026 that Venezuelan crude exports to the U.S. dropped to 12.1 million barrels in November (down from a 22.2 million peak in July) as port infrastructure bottlenecks cap loadings at Jose and Puerto La Cruz.",
-          "url": "https://www.spglobal.com/energy/en/news-research/latest-news/crude-oil/120426-commodities-2027-venezuela-oil-output-growth-faces-political-infrastructure-risks",
-          "date": "2026-12-04"
-        },
-        "commercialState": "suspended",
-        "sanctionRefs": [
-          {
-            "authority": "US",
-            "listId": "OFAC SDN (PDVSA, Jan 2019)",
-            "date": "2019-01-28",
-            "url": "https://ofac.treasury.gov/recent-actions/20190128_33"
-          }
-        ],
-        "fillDisclosed": false,
-        "fillSource": null,
-        "lastEvidenceUpdate": "2026-12-04T00:00:00Z",
-        "classifierVersion": "v1",
-        "classifierConfidence": 0.75
-      }
+      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": "PDVSA output collapse since 2017; sanctions + infrastructure degradation limit throughput (OFAC-designated).", "commercialState": "suspended", "sanctionRefs": [{ "authority": "US", "listId": "OFAC SDN (PDVSA, Jan 2019)", "date": "2019-01-28", "url": "https://ofac.treasury.gov/recent-actions/20190128_33" }], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.75 }
     },
     "santos-br": {
       "id": "santos-br", "name": "Port of Santos Petroleum Tank Farm (Transpetro/Alemoa)", "operator": "Transpetro / Stolthaven / Adonai Química",
@@ -1603,7 +1581,7 @@
         "physicalState": "operational",
         "physicalStateSource": "operator",
         "operatorStatement": {
-          "text": "NNPC Ltd Group CEO Bashir Bayo Ojulari said on 7 July 2026 that export terminal recovery across Bonny and Forcados was restored to 98% (reconciled by NUPRC) with the Trans Niger Pipeline 100% operational as of 26 June 2026.",
+          "text": "NNPC Ltd Group CEO Bashir Bayo Ojulari said on 7 July 2026 that the average recovery rate across five export terminals reached 98% with the Trans Niger Pipeline 100% operational as of 26 June 2026.",
           "url": "https://nigeriannewsdirect.com/we-have-restored-export-terminals-to-98-saved-3-4bn-in-one-year-nnpc-ltd/",
           "date": "2026-07-07"
         },
