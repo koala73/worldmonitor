@@ -24,7 +24,7 @@ const { execFile } = require('child_process');
 const crypto = require('crypto');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
-const { parseProxyConfig, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
+const { parseProxyConfig, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
 const { parseWidgetAgentResponse } = require('./_widget-response-parser.cjs');
 const { WIDGET_DATA_CATALOG, buildWidgetDataUrl } = require('./_widget-data-policy.cjs');
 const {
@@ -389,11 +389,17 @@ const PROXY_URL = process.env.PROXY_URL || ''; // generic residential proxy (US 
 
 // Tzeva Adom (primary) + OREF (fallback) siren alerts
 const TZEVA_ADOM_URL = 'https://api.tzevaadom.co.il/notifications';
-const OREF_PROXY_AUTH = process.env.OREF_PROXY_AUTH || ''; // format: user:pass@host:port
-const OREF_ALERTS_URL = 'https://www.oref.org.il/WarningMessages/alert/alerts.json';
-const OREF_HISTORY_URL = 'https://www.oref.org.il/WarningMessages/alert/History/AlertsHistory.json';
+// user:pass@host:port, a proxy URL, or a Decodo login (host:port:user:pass),
+// which resolveOrefProxyUrl pins to an Israeli exit.
+const OREF_PROXY_AUTH = process.env.OREF_PROXY_AUTH || '';
+const OREF_PROXY_URL = resolveOrefProxyUrl(OREF_PROXY_AUTH);
+// OREF moved behind CloudFront in late 2026 and its paths became
+// case-sensitive: the old WarningMessages/alert/alerts.json answers a 302 and
+// the old history path a 404.
+const OREF_ALERTS_URL = 'https://www.oref.org.il/warningMessages/alert/Alerts.json';
+const OREF_HISTORY_URL = 'https://www.oref.org.il/warningMessages/alert/History/AlertsHistory.json';
 const OREF_POLL_INTERVAL_MS = Math.max(30_000, Number(process.env.OREF_POLL_INTERVAL_MS || 300_000));
-const OREF_PROXY_AVAILABLE = !!OREF_PROXY_AUTH;
+const OREF_PROXY_AVAILABLE = !!OREF_PROXY_URL;
 const SIREN_ALERTS_ENABLED = true; // Tzeva Adom is free, no proxy needed
 
 // Hebrew→English translation dictionaries for siren alerts
@@ -2736,10 +2742,10 @@ function stripBom(text) {
   return text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
 }
 
-// The configured `user:pass` of the OREF proxy, so log lines can drop the
+// The `user:pass` the OREF curl call sends (percent-encoded as in its argv), so log lines can drop the
 // exact secret rather than guess its shape with a pattern.
 const OREF_PROXY_CREDENTIAL = (() => {
-  const raw = OREF_PROXY_AUTH.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+  const raw = OREF_PROXY_URL.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
   const at = raw.lastIndexOf('@');
   return at > 0 ? raw.slice(0, at) : '';
 })();
@@ -2884,7 +2890,7 @@ async function orefFetchAlerts() {
   } else if (OREF_PROXY_AVAILABLE) {
     // Fallback: OREF direct (requires Israeli proxy)
     try {
-      const raw = orefCurlFetch(OREF_PROXY_AUTH, OREF_ALERTS_URL);
+      const raw = orefCurlFetch(OREF_PROXY_URL, OREF_ALERTS_URL);
       const cleaned = stripBom(raw).trim();
       if (cleaned && cleaned !== '[]' && cleaned !== 'null') {
         try {
@@ -2993,7 +2999,7 @@ async function orefBootstrapHistoryFromUpstream() {
   const tmpFile = require('path').join(require('os').tmpdir(), `oref-history-${Date.now()}.json`);
   let raw;
   try {
-    raw = orefCurlFetch(OREF_PROXY_AUTH, OREF_HISTORY_URL, { toFile: tmpFile });
+    raw = orefCurlFetch(OREF_PROXY_URL, OREF_HISTORY_URL, { toFile: tmpFile });
   } finally {
     try { require('fs').unlinkSync(tmpFile); } catch {}
   }

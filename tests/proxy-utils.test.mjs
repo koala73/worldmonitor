@@ -12,6 +12,7 @@ const {
   parseProxyConfigForAttempt,
   proxyConnectTunnel,
   proxyFetch,
+  resolveOrefProxyUrl,
   resolveProxyString,
   resolveProxyStringForAttempt,
 } = createRequire(import.meta.url)('../scripts/_proxy-utils.cjs');
@@ -463,5 +464,32 @@ describe('proxy utilities', () => {
     assert.equal(result.status, 200);
     const hostLine = written.split('\r\n').find((line) => /^host:/i.test(line));
     assert.equal(hostLine, 'Host: web-api.tp.entsoe.eu');
+  });
+});
+
+describe('resolveOrefProxyUrl', () => {
+  it('pins a Decodo login to an Israeli exit, since OREF answers only Israeli IPs', () => {
+    assert.equal(
+      resolveOrefProxyUrl('gate.decodo.com:10001:sp123:pa+ss/wd'),
+      'http://user-sp123-country-il:pa%2Bss%2Fwd@gate.decodo.com:10001',
+    );
+    assert.equal(
+      resolveOrefProxyUrl('http://user-sp123:secret@gate.decodo.com:7000'),
+      'http://user-sp123-country-il:secret@gate.decodo.com:7000',
+    );
+  });
+
+  it('keeps a Decodo login that already names a country', () => {
+    assert.equal(
+      resolveOrefProxyUrl('gate.decodo.com:10001:user-sp123-country-il:secret'),
+      'http://user-sp123-country-il:secret@gate.decodo.com:10001',
+    );
+  });
+
+  it('passes other providers through as before', () => {
+    assert.equal(resolveOrefProxyUrl('u:p@proxy.froxy.com:9000'), 'http://u:p@proxy.froxy.com:9000');
+    assert.equal(resolveOrefProxyUrl('https://u:p@proxy.example:443'), 'https://u:p@proxy.example:443');
+    assert.equal(resolveOrefProxyUrl(''), '');
+    assert.equal(resolveOrefProxyUrl('   '), '');
   });
 });

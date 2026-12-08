@@ -100,6 +100,25 @@ function parseProxyConfigForAttempt(raw, attempt = 0) {
 }
 
 /**
+ * The curl -x URL for OREF. OREF answers only Israeli IPs, so a Decodo login
+ * (normally the shared PROXY_URL) gets Decodo's Israel-targeted username,
+ * `user-<name>-country-il`. That lets OREF reuse the one residential login
+ * instead of keeping its own copy. Other providers pass through unchanged.
+ */
+function resolveOrefProxyUrl(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  const legacy = value.includes('://') ? value : `http://${value}`;
+  const cfg = parseProxyConfig(value);
+  if (!cfg?.auth || !/(^|\.)decodo\.com$/i.test(String(cfg.host))) return legacy;
+  const colon = cfg.auth.indexOf(':');
+  let user = cfg.auth.slice(0, colon);
+  const pass = cfg.auth.slice(colon + 1);
+  if (!/-country-/i.test(user)) user = `${user.startsWith('user-') ? user : `user-${user}`}-country-il`;
+  return `http://${encodeURIComponent(user)}:${encodeURIComponent(pass)}@${cfg.host}:${cfg.port}`;
+}
+
+/**
  * Resolve proxy from PROXY_URL only. Returns { host, port, auth } or null.
  * Use this for sources where OREF (IL-exit) proxy must NOT be used (e.g. USNI).
  */
@@ -402,6 +421,7 @@ module.exports = {
   parseProxyConfigForAttempt,
   resolveProxyConfig,
   resolveProxyConfigWithFallback,
+  resolveOrefProxyUrl,
   resolveProxyString,
   resolveProxyStringForAttempt,
   resolveProxyStringConnect,
