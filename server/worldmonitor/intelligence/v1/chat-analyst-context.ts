@@ -46,7 +46,7 @@ import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
 import { extractLocalizedCountries } from './chat-analyst-localized-places';
-import { countryDisplayName } from '../../../../shared/country-mention.js';
+import { countryDisplayName, countryMentionTerms } from '../../../../shared/country-mention.js';
 import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
 import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
@@ -1905,8 +1905,20 @@ const MAX_REFER_BACK_WORDS = 12;
 function firstCountryNamed(text: string): string | null {
   const localized = extractLocalizedCountries(text);
   const english = resolveGeoScope(localized.firstStart < 0 ? text : text.normalize('NFC').slice(0, localized.firstStart)).countries[0];
-  if (english) return english.label;
-  return localized.codes[0] ? countryDisplayName(localized.codes[0]) : null;
+  return english?.code ?? localized.codes[0] ?? null;
+}
+
+/**
+ * A name the geo resolver reads back as this one country, to carry it into a
+ * follow-up's scope. A display label is not always one: "Trinidad & Tobago"
+ * reads as no country and "Macao SAR China" as two (review on #12107).
+ */
+export function countryScopeName(code: string): string | null {
+  const label = countryDisplayName(code)?.replace(/\s*&\s*/g, ' and ');
+  return [label, ...countryMentionTerms(code).names].find((name) => {
+    const countries = name ? resolveGeoScope(name).countries : [];
+    return countries.length === 1 && countries[0]!.code === code;
+  }) ?? null;
 }
 
 /**
@@ -1919,7 +1931,8 @@ function countryAnswerLedWith(currentTurn: string, query: string, prevAssistantT
   if (!prevAssistantTurn) return null;
   if (currentTurn.trim().split(/\s+/).length > MAX_REFER_BACK_WORDS || !REFERS_BACK.test(currentTurn.trim())) return null;
   if (hasGeoScope(resolveGeoScope(query))) return null;
-  return firstCountryNamed(prevAssistantTurn);
+  const code = firstCountryNamed(prevAssistantTurn);
+  return code ? countryScopeName(code) : null;
 }
 
 export function selectRelevantArticles(

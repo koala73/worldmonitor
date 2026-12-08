@@ -33,6 +33,7 @@ import {
   buildPredictionMarkets,
   buildRiskScores,
   buildWorldBrief,
+  countryScopeName,
   isMarketQuestion,
   lastUsCloseMs,
   extractKeywords,
@@ -50,6 +51,8 @@ import {
 import { assembleBriefStoryContext } from '../server/worldmonitor/intelligence/v1/brief-story-context.ts';
 import { displayNameForIso2 } from '../server/_shared/country-normalize.ts';
 import { computeCIIScores, emptyAuxiliarySources, type CiiCountryTerms } from '../server/worldmonitor/intelligence/v1/get-risk-scores.ts';
+import { resolveGeoScope } from '../server/worldmonitor/intelligence/v1/chat-analyst-geo-scope.ts';
+import { countryDisplayName, countryMentionTerms } from '../shared/country-mention.js';
 import { getCachedEnvelopeJson, readCachedJson, __resetKeyPrefixCacheForTests } from '../server/_shared/redis.ts';
 import { __resetRevocationMemoForTest } from '../server/_shared/digest-revocations.ts';
 import {
@@ -4060,6 +4063,26 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
       }
     });
   }
+
+  it('carries every country the geo resolver can read into a follow-up as a name it reads back as that country', () => {
+    const codes = new Set<string>();
+    for (let a = 65; a <= 90; a += 1) {
+      for (let b = 65; b <= 90; b += 1) {
+        const code = String.fromCharCode(a, b);
+        const label = countryDisplayName(code);
+        if (!label) continue;
+        for (const name of [label, ...countryMentionTerms(code).names]) {
+          for (const c of resolveGeoScope(name).countries) codes.add(c.code);
+        }
+      }
+    }
+    assert.ok(codes.size > 200, `swept ${codes.size} countries`);
+    const unreadable = [...codes].filter((code) => {
+      const name = countryScopeName(code);
+      return !name || resolveGeoScope(`Why? ${name}`).countries.map((c) => c.code).join() !== code;
+    });
+    assert.deepEqual(unreadable, []);
+  });
 
   it('an explicit geoContext country gets its score row even when the question names no country', async () => {
     const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
