@@ -6306,7 +6306,8 @@ test('desktop sidecar takes its token and secrets from stdin and keeps them out 
     child.stdin.end(JSON.stringify({ LOCAL_API_TOKEN: token, WORLDMONITOR_API_KEY: secret }));
     let port = null;
     for (let i = 0; i < 200 && !port; i += 1) {
-      try { port = Number(readFileSync(portFile, 'utf8')) || null; } catch { await sleep(50); }
+      try { port = Number(readFileSync(portFile, 'utf8')) || null; } catch { port = null; }
+      if (!port) await sleep(50);
     }
     assert.ok(port, `sidecar never wrote its port file; stderr: ${stderr}`);
 
