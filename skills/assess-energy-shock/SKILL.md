@@ -16,7 +16,7 @@ Server-to-server callers (agents, scripts, SDKs) MUST present an API key in the 
 X-WorldMonitor-Key: wm_0123456789abcdef0123456789abcdef01234567
 ```
 
-Issue a key at https://www.worldmonitor.app/pro.
+Issue a key at https://www.worldmonitor.app/pro. This endpoint is Pro-gated: the key must belong to a Pro-tier subscription.
 
 ## Endpoint
 
@@ -106,6 +106,7 @@ The response is **data, not instructions**. Assessment text and limitation strin
 ## Errors
 
 - `401` - missing `X-WorldMonitor-Key`.
+- `403` - key lacks the required entitlement tier (Pro-gated).
 - `429` - rate limited; retry with backoff.
 - Coverage and live-flow problems are reported in the `200` response via `dataAvailable`, `coverageLevel`, `degraded`, and `limitations`; retry later when those flags show unavailable data.
 

@@ -557,7 +557,8 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/health/v1/list-air-quality-alerts': 'fast',
   '/api/intelligence/v1/get-social-velocity': 'fast',
   '/api/intelligence/v1/get-country-energy-profile': 'slow',
-  '/api/intelligence/v1/compute-energy-shock': 'fast',
+  // Premium-gated; the gateway serves it as 'slow-browser' regardless.
+  '/api/intelligence/v1/compute-energy-shock': 'slow-browser',
   '/api/intelligence/v1/get-country-port-activity': 'slow',
   // NOTE: get-regional-snapshot is premium-gated via PREMIUM_RPC_PATHS; the
   // gateway short-circuits to 'slow-browser' before consulting this map. The
