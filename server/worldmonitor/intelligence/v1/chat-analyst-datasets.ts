@@ -1010,6 +1010,7 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
     );
 
     const asked = input.scope?.countries ?? [];
+    const askedRegions = input.scope?.regions ?? [];
     if (asked.length) {
       for (const country of asked) {
         const merged = new Map<string, { events: number; deaths: number }>();
@@ -1044,6 +1045,31 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
             lines.push(`  Recent sample events in ${country.label} (sample only, not a complete total):`, ...matching.map((e) => `  ${ucdpEventLine(e)}`));
           }
         }
+      }
+      for (const region of askedRegions) {
+        const regionCodes = new Set(region.members.map((m) => m.code));
+        const regionScope: GeoScope = { countries: [], regions: [region], residualQuery: '' };
+        const merged = new Map<string, { events: number; deaths: number }>();
+        for (const entry of countries.values()) {
+          if (!(entry.iso2 !== null && regionCodes.has(entry.iso2)) && !textInScope(regionScope, entry.name)) continue;
+          for (const m of entry.months) {
+            const cur = merged.get(m.month) ?? { events: 0, deaths: 0 };
+            cur.events += m.events;
+            cur.deaths += m.deaths;
+            merged.set(m.month, cur);
+          }
+        }
+        const months = [...merged.entries()]
+          .map(([month, v]) => ({ month, ...v }))
+          .sort((a, b) => b.month.localeCompare(a.month));
+        if (!months.length) {
+          lines.push(`- ${region.label}: no UCDP conflict events recorded in the window${newestMonth ? ` through ${newestMonth}` : ''}.`);
+          continue;
+        }
+        const totalDeaths = months.reduce((s, m) => s + m.deaths, 0);
+        const totalEvents = months.reduce((s, m) => s + m.events, 0);
+        const series = months.slice(0, 12).map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`).join('; ');
+        lines.push(`- ${region.label} (${plural(totalDeaths, 'death')}, ${plural(totalEvents, 'event')} in window): ${series}.`);
       }
     } else {
       const codes = input.scope ? scopeCodes(input.scope) : null;
