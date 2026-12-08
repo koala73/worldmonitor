@@ -108,6 +108,7 @@ import {
   consumePendingCountryFollow,
   consumeSoftWallAttribution,
   getLastViewedCountry,
+  peekPendingCountryFollow,
   recordAnonymousWorkspaceCustomization,
   type PendingCountryFollowIntent,
 } from '@/services/soft-wall';
@@ -438,6 +439,7 @@ export class EventHandlerManager implements AppModule {
   private authStateUnsubscribers: Array<() => void> = [];
   private d0EvaluatedUserIds = new Set<string>();
   private softWallFollowConfirmTimer: number | null = null;
+  private softWallFollowInFlight = false;
   private d0InFlightUserIds = new Set<string>();
   private authSessionGen = 0;
   private lastAuthUserId: string | null = null;
@@ -3757,8 +3759,8 @@ export class EventHandlerManager implements AppModule {
       }
     }
 
-    const pendingFollow = consumePendingCountryFollow();
-    if (pendingFollow) {
+    const pendingFollow = peekPendingCountryFollow();
+    if (pendingFollow && !this.softWallFollowInFlight) {
       void this.resumePendingCountryFollow(userId, pendingFollow);
     }
   }
@@ -3767,39 +3769,61 @@ export class EventHandlerManager implements AppModule {
     userId: string,
     intent: PendingCountryFollowIntent,
   ): Promise<void> {
+    this.softWallFollowInFlight = true;
     try {
       const { addCountry, WM_FOLLOWED_COUNTRIES_CHANGED } = await import('@/services/followed-countries');
       if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
 
+      const deadline = Date.now() + 6_000;
       let res = await addCountry(intent.countryCode);
-      if (
-        !res.ok &&
-        (res.reason === 'HANDOFF_PENDING' || res.reason === 'ENTITLEMENT_LOADING')
-      ) {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        if (
+          res.ok ||
+          (res.reason !== 'HANDOFF_PENDING' && res.reason !== 'ENTITLEMENT_LOADING')
+        ) {
+          break;
+        }
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+
         await new Promise<void>((resolve) => {
           let settled = false;
+          let unsubEnt: (() => void) | null = null;
+          let timer = 0;
           const finish = (): void => {
             if (settled) return;
             settled = true;
             window.clearTimeout(timer);
             window.removeEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, finish);
-            unsubEnt();
+            unsubEnt?.();
             resolve();
           };
-          const timer = window.setTimeout(finish, 4_000);
+          timer = window.setTimeout(finish, Math.min(remaining, 1_500));
           window.addEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, finish, { once: true });
-          const unsubEnt = onEntitlementChange(finish);
+          let syncEmit = true;
+          const unsub = onEntitlementChange(() => {
+            if (!syncEmit) finish();
+          });
+          syncEmit = false;
+          unsubEnt = unsub;
+          if (settled) unsub();
         });
+
         if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
         res = await addCountry(intent.countryCode);
       }
 
       if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
       if (res.ok) {
+        consumePendingCountryFollow();
         this.showFollowConfirmationToast(userId, intent);
+      } else if (res.reason !== 'HANDOFF_PENDING' && res.reason !== 'ENTITLEMENT_LOADING') {
+        consumePendingCountryFollow();
       }
     } catch (err) {
       console.warn('[soft-wall] failed to resume pending country follow', err);
+    } finally {
+      this.softWallFollowInFlight = false;
     }
   }
 
