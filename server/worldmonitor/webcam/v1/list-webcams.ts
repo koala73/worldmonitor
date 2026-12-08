@@ -213,8 +213,12 @@ async function buildTiles(version: string, geoKey: string, metaKey: string): Pro
     tiles.get(tileKey(version, tileCol(camera.lng), tileRow(camera.lat)))!.push(camera);
   }
 
-  // One pipelined write; runRedisPipeline logs and swallows its own failures.
-  await runRedisPipeline([...tiles].map(([key, tile]) => ['SET', key, JSON.stringify(tile), 'EX', RESPONSE_CACHE_TTL]));
+  // One pipelined write. runRedisPipeline logs transport failures itself but
+  // returns per-command errors (a full Redis rejects writes this way), so a
+  // rejected write must be reported here; the cameras are still served.
+  const writes = await runRedisPipeline([...tiles].map(([key, tile]) => ['SET', key, JSON.stringify(tile), 'EX', RESPONSE_CACHE_TTL]));
+  const rejected = writes.filter(write => write?.error);
+  if (rejected.length) console.warn(`[webcam] tile cache write rejected for ${rejected.length}/${tiles.size} tiles: ${rejected[0]!.error}`);
   return tiles;
 }
 

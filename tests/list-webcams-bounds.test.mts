@@ -47,6 +47,7 @@ beforeEach(() => {
         responseKeys.push(...body.map((c: string[]) => c[1]));
         return Response.json(body.map((c: string[]) => ({ result: cache.has(c[1]) ? JSON.stringify(cache.get(c[1])) : null })));
       }
+      if (body[0][0] === 'SET' && failure === 'SET') return Response.json(body.map(() => ({ error: 'OOM command not allowed when used memory > maxmemory' })));
       if (body[0][0] === 'SET') {
         for (const c of body) { assert.equal(c[0], 'SET'); cache.set(c[1], JSON.parse(c[2])); }
         return Response.json(body.map(() => ({ result: 'OK' })));
@@ -201,4 +202,14 @@ it('refuses and caches nothing when the catalog reaches the tile ceiling', async
   assert.equal(response.status, 503);
   assert.equal(commands.some(c => c[0] === 'SET' || c[0] === 'HMGET'), false);
   assert.match(String(errors.mock.calls[0]?.arguments[0]), /tile ceiling/);
+});
+
+it('serves the cameras and warns when Redis rejects the tile writes', async () => {
+  cameras = [camera('one', 22, 13)];
+  failure = 'SET';
+  const warnings = mock.method(console, 'warn', () => {});
+  const response = await request();
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).totalInView, 1);
+  assert.ok(warnings.mock.calls.some(call => /tile cache write rejected/.test(String(call.arguments[0]))));
 });
