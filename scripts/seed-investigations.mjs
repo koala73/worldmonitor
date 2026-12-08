@@ -27,6 +27,7 @@ import {
   buildNoveltyEntry,
   buildNoveltyIndex,
   evaluateFourGateGauntlet,
+  INTERNAL_PIPELINE_CORROBORATION_LABELS,
 } from './lib/investigation-gauntlet.mjs';
 import {
   assessOutcomeSlaHealth,
@@ -527,17 +528,22 @@ function parseStoryPubDateMs(rawPubDate, nowMs) {
   return ms;
 }
 
-function resolveDistinctNewsEvidenceForCluster(
+function collectDistinctNewsEvidenceForCluster(
   newsPool,
+  newsInsights,
   countryIso2,
   domain,
-  excludedFamilies,
-  excludedHeadlineLabels,
   nowMs,
+  needed = 2,
 ) {
-  if (!countryIso2 || excludedFamilies.has('analysis-core')) return null;
-  const stories = Array.isArray(newsPool?.stories) ? newsPool.stories : [];
-  for (const story of stories) {
+  if (!countryIso2) return [];
+  const rawStories = [
+    ...(Array.isArray(newsPool?.stories) ? newsPool.stories : []),
+    ...(Array.isArray(newsInsights?.topStories) ? newsInsights.topStories : []),
+  ];
+  const entries = [];
+  for (let idx = 0; idx < rawStories.length; idx += 1) {
+    const story = rawStories[idx];
     if (!story || typeof story !== 'object') continue;
     const observedAt = parseStoryPubDateMs(story.pubDate, nowMs);
     if (observedAt === null) continue;
@@ -547,37 +553,60 @@ function resolveDistinctNewsEvidenceForCluster(
     if (!codes.includes(countryIso2)) continue;
     const category = String(story.category ?? '').trim().toLowerCase();
     if (domain && category && category !== domain && domain !== 'escalation') continue;
-    const srcs = Array.isArray(story.sources) && story.sources.length > 0
-      ? story.sources
-      : [story.primarySource].filter(Boolean);
     const title = sanitizeForPromptLine(story.primaryTitle ?? story.title ?? '');
-    if (!title || srcs.length === 0) continue;
-    const normTitle = title.toLowerCase();
-    if (excludedHeadlineLabels.some((lbl) => normTitle.includes(lbl) || lbl.includes(normTitle))) {
-      continue;
+    if (!title) continue;
+    const srcs = (
+      Array.isArray(story.sources) && story.sources.length > 0
+        ? story.sources
+        : [story.primarySource ?? story.source].filter(Boolean)
+    )
+      .map((s) => sanitizeForPromptLine(String(s ?? '')).trim())
+      .filter((s) => s && !INTERNAL_PIPELINE_CORROBORATION_LABELS.has(s.toLowerCase()));
+    if (srcs.length === 0) continue;
+    const rawLink = story.primaryLink ?? story.link ?? '';
+    const link = typeof rawLink === 'string' && /^https?:\/\//i.test(rawLink.trim()) ? rawLink.trim() : undefined;
+    for (const src of srcs) {
+      entries.push({
+        storyIdx: idx,
+        source: src,
+        title,
+        normTitle: title.toLowerCase(),
+        link: link ?? '',
+        observedAt,
+        explicitFamily: publisherFamilyFor(src) || src.toLowerCase(),
+      });
     }
-    const mapped = srcs.map((src) => ({
-      source: src,
-      title,
-      link: story.primaryLink ?? '',
-      explicitFamily: publisherFamilyFor(src) || String(src).trim().toLowerCase(),
-    }));
-    const ff = wireAwareFamilyFor(mapped, (e) => e.explicitFamily);
-    const chosen = mapped.find((entry) => {
-      const fam = ff(entry);
-      return fam && !excludedFamilies.has(fam);
-    });
-    if (!chosen) continue;
-    const family = ff(chosen);
-    return {
-      family,
-      sourceName: chosen.source,
-      title,
-      link: typeof story.primaryLink === 'string' ? story.primaryLink : undefined,
-      observedAt,
-    };
   }
-  return null;
+  if (entries.length === 0) return [];
+
+  const ff = wireAwareFamilyFor(entries, (e) => e.explicitFamily);
+  const chosen = [];
+  const seenFamilies = new Set();
+  const seenStoryIndices = new Set();
+  const seenTitles = [];
+  const seenLinks = new Set();
+
+  for (const entry of entries) {
+    if (chosen.length >= needed) break;
+    if (seenStoryIndices.has(entry.storyIdx)) continue;
+    if (entry.link && seenLinks.has(entry.link)) continue;
+    if (seenTitles.some((t) => entry.normTitle.includes(t) || t.includes(entry.normTitle))) continue;
+    const family = ff(entry);
+    if (!family || INTERNAL_PIPELINE_CORROBORATION_LABELS.has(family) || seenFamilies.has(family)) continue;
+
+    seenFamilies.add(family);
+    seenStoryIndices.add(entry.storyIdx);
+    seenTitles.push(entry.normTitle);
+    if (entry.link) seenLinks.add(entry.link);
+    chosen.push({
+      family,
+      sourceName: entry.source,
+      title: entry.title,
+      link: entry.link || undefined,
+      observedAt: entry.observedAt,
+    });
+  }
+  return chosen;
 }
 
 function stripProseNumerals(text) {
@@ -591,6 +620,7 @@ function stripProseNumerals(text) {
 function synthesizeCorroboratedCorrelationCandidates({
   correlationCards,
   newsPool,
+  newsInsights,
   existingInvestigations,
   brierRecords,
   nowMs,
@@ -625,81 +655,70 @@ function synthesizeCorroboratedCorrelationCandidates({
     const dedupKey = `${countryIso2 ?? ''}:${domain}`;
     if (openKeys.has(dedupKey)) continue;
 
-    const distinctSignals = [];
-    const seenFamilies = new Set();
-    const signalLabels = [];
+    // Track pipeline-level convergence separately and dedupe overlapping signal headlines.
+    const pipelineConvergence = [];
+    const seenPipelineSources = new Set();
+    const seenSignalLabels = [];
     for (const sig of card.signals) {
       if (!sig || typeof sig !== 'object') continue;
-      if (typeof sig.label === 'string' && sig.label.trim().length >= 8) {
-        signalLabels.push(sanitizeForPromptLine(sig.label).toLowerCase());
+      const rawLabel = typeof sig.label === 'string' ? sanitizeForPromptLine(sig.label).toLowerCase() : '';
+      if (rawLabel.length >= 8 && seenSignalLabels.some((lbl) => rawLabel.includes(lbl) || lbl.includes(rawLabel))) {
+        continue;
       }
-      const src = String(sig.source ?? '').trim().toLowerCase();
-      if (!src || seenFamilies.has(src)) continue;
-      seenFamilies.add(src);
-      distinctSignals.push(sig);
+      if (rawLabel.length >= 8) seenSignalLabels.push(rawLabel);
+      const src = sanitizeForPromptLine(String(sig.source ?? '')).trim().toLowerCase();
+      if (!src || seenPipelineSources.has(src)) continue;
+      seenPipelineSources.add(src);
+      pipelineConvergence.push(src);
     }
+    if (pipelineConvergence.length < 2) continue;
 
-    const newsExtra = distinctSignals.length < 2
-      ? resolveDistinctNewsEvidenceForCluster(newsPool, countryIso2, domain, seenFamilies, signalLabels, nowMs)
-      : null;
-    if (distinctSignals.length < 2 && !newsExtra) continue;
+    const corroboratingStories = collectDistinctNewsEvidenceForCluster(
+      newsPool,
+      newsInsights,
+      countryIso2,
+      domain,
+      nowMs,
+      2,
+    );
+    if (corroboratingStories.length < 2) continue;
 
     const slug = String(card.id ?? `${countryIso2 || 'global'}-${domain}`).replace(/[^a-z0-9_-]/gi, '-').toLowerCase();
     const investigationId = `inv-corr-${slug}-${dateStamp}`.slice(0, 96);
     if (existingIds.has(investigationId)) continue;
 
-    const sig0 = distinctSignals[0];
-    const sig1 = distinctSignals[1];
+    const [story0, story1] = corroboratingStories;
     const titleBase = sanitizeForPromptLine(card.title ?? `${domain} escalation in ${countryIso2 ?? 'global region'}`);
     const safeTitleProse = stripProseNumerals(titleBase) || `${domain} convergence`;
-    const cardLabel = sanitizeForPromptLine(sig0.label ?? titleBase);
-    const safeLabel0 = stripProseNumerals(cardLabel) || `${sig0.source} signal`;
+    const safeStoryTitle0 = stripProseNumerals(story0.title) || story0.sourceName;
+    const safeStoryTitle1 = stripProseNumerals(story1.title) || story1.sourceName;
+    const scopeLabel = `${countryIso2 ?? domain} ${domain}`.trim();
+
     const ev0 = {
       evidenceId: `ev-corr-0-${slug}`,
       kind: 'news',
-      publisherFamily: String(sig0.source).trim().toLowerCase(),
-      sourceName: String(sig0.source).trim(),
+      publisherFamily: story0.family,
+      sourceName: story0.sourceName,
       value: String(roundedScore),
       unit: 'score',
-      factText: `${cardLabel} pushed ${card.id ?? slug} correlation index to ${roundedScore} score.`,
-      observedAt: Number.isFinite(sig0.timestamp) ? sig0.timestamp : nowMs,
+      factText: `${safeStoryTitle0} (${story0.sourceName}) coincided with ${scopeLabel} correlation index ${roundedScore} score.`,
+      ...(story0.link ? { sourceUrl: story0.link } : {}),
+      observedAt: story0.observedAt,
       verdict: 'verified',
     };
 
-    let ev1;
-    let secondSentence;
-    if (sig1) {
-      const sev = Number.isFinite(sig1.severity) ? Math.round(sig1.severity) : roundedScore;
-      const sig1Label = sanitizeForPromptLine(sig1.label ?? sig1.type ?? domain);
-      const safeLabel1 = stripProseNumerals(sig1Label) || `${sig1.source} signal`;
-      ev1 = {
-        evidenceId: `ev-corr-1-${slug}`,
-        kind: 'news',
-        publisherFamily: String(sig1.source).trim().toLowerCase(),
-        sourceName: String(sig1.source).trim(),
-        value: String(sev),
-        unit: 'severity',
-        factText: `${sig1.source} (${sig1Label}) reported severity ${sev}.`,
-        observedAt: Number.isFinite(sig1.timestamp) ? sig1.timestamp : nowMs,
-        verdict: 'verified',
-      };
-      secondSentence = `Independent ${sig1.source} signal (${safeLabel1}) reached severity ${sev} on the same cluster.`;
-    } else {
-      const safeNewsTitle = stripProseNumerals(newsExtra.title) || newsExtra.sourceName;
-      ev1 = {
-        evidenceId: `ev-corr-news-${slug}`,
-        kind: 'news',
-        publisherFamily: newsExtra.family,
-        sourceName: newsExtra.sourceName,
-        value: String(roundedScore),
-        unit: 'score',
-        factText: `${newsExtra.title} corroborated index ${roundedScore} score.`,
-        ...(newsExtra.link ? { sourceUrl: newsExtra.link } : {}),
-        observedAt: newsExtra.observedAt,
-        verdict: 'verified',
-      };
-      secondSentence = `Independent reporting from ${newsExtra.sourceName} (${safeNewsTitle}) corroborated the index elevation.`;
-    }
+    const ev1 = {
+      evidenceId: `ev-corr-1-${slug}`,
+      kind: 'news',
+      publisherFamily: story1.family,
+      sourceName: story1.sourceName,
+      value: String(roundedScore),
+      unit: 'score',
+      factText: `${safeStoryTitle1} (${story1.sourceName}) corroborated ${scopeLabel} correlation index ${roundedScore} score.`,
+      ...(story1.link ? { sourceUrl: story1.link } : {}),
+      observedAt: story1.observedAt,
+      verdict: 'verified',
+    };
 
     const metricName = correlationMetricNameForCard(card.id ?? slug);
     const holdThreshold = Math.max(20, Math.round(roundedScore * 0.75));
@@ -714,8 +733,9 @@ function synthesizeCorroboratedCorrelationCandidates({
       title: `${safeTitleProse} (index ${roundedScore})`,
       ...(countryIso2 ? { countryIso2 } : {}),
       ...(card.region ? { region: String(card.region) } : {}),
-      thesisSummary: `${safeLabel0} drove the ${countryIso2 ?? domain} correlation index to ${roundedScore}. ${secondSentence}`,
-      nullHypothesisSummary: `Observed multi-source ${domain} activity in ${countryIso2 ?? 'this cluster'} may cool below threshold before the tripwire window ends.`,
+      pipelineConvergence,
+      thesisSummary: `${safeStoryTitle0} (${story0.sourceName}) coincided with the ${scopeLabel} correlation index reaching ${roundedScore}. Independent reporting from ${story1.sourceName} (${safeStoryTitle1}) corroborated the index elevation.`,
+      nullHypothesisSummary: `Observed ${domain} reporting and multi-pipeline activity in ${countryIso2 ?? 'this cluster'} may cool below threshold before the tripwire window ends.`,
       evidenceItems: [ev0, ev1],
       sensorId: INTERNAL_CORRELATION_SENSOR_ID,
       forecastProbability,
@@ -732,14 +752,15 @@ function synthesizeCandidateFromBlindSpot(spot, discoveryResult, nowMs, baseRate
   const obs = discoveryResult.pollResult?.observations?.[0];
   if (!obs) return null;
   const country = spot.countryIso2 || obs.countryIso2 || 'GLOBAL';
-  const metricText = `${obs.metricName} (${country}) recorded ${obs.metricValue} ${obs.unit} alongside ${spot.summary}`;
+  const safeSpotSummary = stripProseNumerals(sanitizeForPromptLine(spot.summary)) || `${spot.domain} anomaly`;
+  const metricText = `${obs.metricName} (${country}) recorded ${obs.metricValue} ${obs.unit} alongside ${safeSpotSummary}`;
   return {
     investigationId: `inv-${spot.blindSpotId}`.replace(/[^a-z0-9_-]/gi, '-').toLowerCase().slice(0, 96),
     domain: spot.domain,
-    title: `${spot.summary} (${obs.metricName} ${obs.metricValue} ${obs.unit})`,
+    title: `${safeSpotSummary} (${obs.metricName} ${obs.metricValue} ${obs.unit})`,
     countryIso2: /^[A-Z]{2}$/.test(country) ? country : undefined,
     region: spot.region || undefined,
-    thesisSummary: `Detected ${obs.metricValue} ${obs.unit} shift on ${obs.metricName} alongside ${spot.summary}.`,
+    thesisSummary: `Detected ${obs.metricValue} ${obs.unit} shift on ${obs.metricName} alongside ${safeSpotSummary}.`,
     nullHypothesisSummary: `Temporary reporting lag in ${spot.domain} could revert within the next observation window.`,
     evidenceItems: [
       {
@@ -1212,6 +1233,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       const corroborated = synthesizeCorroboratedCorrelationCandidates({
         correlationCards,
         newsPool,
+        newsInsights,
         existingInvestigations: investigations,
         brierRecords,
         nowMs,

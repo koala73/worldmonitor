@@ -21,6 +21,14 @@ const { callLLM } = require('./llm-chain.cjs');
 export const DUPLICATE_SIMILARITY_THRESHOLD = 0.82;
 export const MAX_GATE1_PROSE_CHARS = 8_000;
 export const MAX_GATE1_SENTENCES = 120;
+export const INTERNAL_PIPELINE_CORROBORATION_LABELS = new Set([
+  'analysis-core',
+  'gdelt',
+  'signal-aggregator',
+  'markets',
+  'usgs',
+  'acled',
+]);
 const SENTENCE_SPLIT_RE = /(?<=[.!?])\s+|\s+\bwhile\b\s+/i;
 const NUMERIC_TOKEN_RE = /\d+(?:\.\d+)?/;
 
@@ -43,6 +51,7 @@ function rejectGauntlet(gateVerdicts) {
 function resolveCanonicalFamily(rawLabel) {
   if (typeof rawLabel !== 'string' || !rawLabel.trim()) return '';
   const stripped = rawLabel.trim().replace(/^label:/i, '');
+  if (!stripped || INTERNAL_PIPELINE_CORROBORATION_LABELS.has(stripped.toLowerCase())) return '';
   const mapped = publisherFamilyFor(stripped);
   return mapped || stripped.toLowerCase();
 }
@@ -180,6 +189,12 @@ function checkGate1FullProseAndCorroboration(candidate, nowMs, verifiedSensorIds
     }
     if (!checkSentenceGrounded(sentence, preparedItems)) {
       return { gate1Status: 'unverified', rejectionReason: 'ungrounded_prose_number' };
+    }
+  }
+  for (const entry of preparedItems) {
+    const factText = entry?.item?.factText;
+    if (typeof factText === 'string' && !checkSentenceGrounded(factText, preparedItems)) {
+      return { gate1Status: 'unverified', rejectionReason: 'ungrounded_evidence_number' };
     }
   }
 

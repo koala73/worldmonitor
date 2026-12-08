@@ -1268,8 +1268,28 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
         },
         creds: null,
         correlationCards: multiCorrPayload,
-        newsInsights: null,
-        newsPool: null,
+        newsInsights: {
+          topStories: [
+            {
+              countryCodes: ['UA'],
+              primaryTitle: 'Ukrainian air defense intercepts waves over Kyiv',
+              primarySource: 'BBC',
+              pubDate: new Date(NOW_MS - 120_000).toISOString(),
+              primaryLink: 'https://www.bbc.com/news/ua-air-defense',
+            },
+          ],
+        },
+        newsPool: {
+          stories: [
+            {
+              countryCodes: ['UA'],
+              primaryTitle: 'Power grid emergency teams deployed across central regions',
+              primarySource: 'Al Jazeera',
+              pubDate: new Date(NOW_MS - 180_000).toISOString(),
+              primaryLink: 'https://www.aljazeera.com/news/ua-grid',
+            },
+          ],
+        },
         enableCuratedFallback: true,
         sensorLlmCall: async () => null, // force LLM unavailable to exercise curated fallback
         sensorSandboxOptions: {
@@ -1543,26 +1563,93 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       assert.equal(tripwireObservations[0]?.triggered, false);
       assert.equal(transitions.some((t) => t.nextStatus === 'resolution_deferred'), true);
 
-      // 1) Analysis-core cards cannot use newsPool as an independent second source;
-      // 2) Single-source acled cards skip invalid pubDate and duplicate-headline newsPool stories.
-      const analysisCoreCard = {
-        id: 'escalation:PL-core',
-        countries: ['PL'],
-        score: 39,
-        title: 'conflict escalation',
-        signals: [
-          { type: 'news', source: 'analysis-core', label: 'Escalation alert from Wire', timestamp: NOW_MS - 3600_000 },
-          { type: 'news', source: 'analysis-core', label: 'Secondary Wire item', timestamp: NOW_MS - 7200_000 },
-        ],
-      };
-      const singleAcledCard = {
+      // 1) Gate 1 rejects internal pipeline labels as publisher families and rejects ungrounded numerals in factText.
+      const pipelineOnlyVerdict = await evaluateFourGateGauntlet(
+        makeCandidate({
+          title: 'Border activity rose 42 percent',
+          thesisSummary: 'Border activity rose 42 percent while alerts fell 18 percent.',
+          evidenceItems: [
+            {
+              evidenceId: 'ev-pipe-1',
+              kind: 'news',
+              publisherFamily: 'gdelt',
+              sourceName: 'gdelt',
+              value: '42',
+              unit: '%',
+              factText: 'Border activity rose 42 percent in corridor',
+              observedAt: NOW_MS - 3600_000,
+              verdict: 'verified',
+            },
+            {
+              evidenceId: 'ev-pipe-2',
+              kind: 'news',
+              publisherFamily: 'analysis-core',
+              sourceName: 'analysis-core',
+              value: '18',
+              unit: '%',
+              factText: 'Alerts fell 18 percent in sector',
+              observedAt: NOW_MS - 1800_000,
+              verdict: 'verified',
+            },
+          ],
+        }),
+        { nowMs: NOW_MS, activeInvestigations: [], brierHistory: [], criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.2 }) },
+      );
+      assert.equal(pipelineOnlyVerdict.accepted, false);
+      assert.equal(pipelineOnlyVerdict.gateVerdicts.rejectionReason, 'insufficient_corroboration');
+
+      const badFactNumVerdict = await evaluateFourGateGauntlet(
+        makeCandidate({
+          title: 'Border gaps rose 42 percent',
+          thesisSummary: 'Border gaps rose 42 percent.',
+          evidenceItems: [
+            {
+              evidenceId: 'ev-num-1',
+              kind: 'sensor',
+              publisherFamily: 'ukmto',
+              value: '42',
+              unit: '%',
+              factText: 'Border gaps rose 42 percent with 999 ungrounded reports',
+              observedAt: NOW_MS - 3600_000,
+              verdict: 'verified',
+            },
+            {
+              evidenceId: 'ev-num-2',
+              kind: 'news',
+              publisherFamily: 'reuters',
+              value: '18',
+              unit: '%',
+              factText: 'Sector traffic dropped 18 percent',
+              observedAt: NOW_MS - 1800_000,
+              verdict: 'verified',
+            },
+          ],
+        }),
+        { nowMs: NOW_MS, activeInvestigations: [], brierHistory: [], criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.2 }) },
+      );
+      assert.equal(badFactNumVerdict.accepted, false);
+      assert.equal(badFactNumVerdict.gateVerdicts.rejectionReason, 'ungrounded_evidence_number');
+
+      // 2) Cards with two pipeline labels but <2 distinct verified real publishers (single outlet, duplicate headline,
+      //    or invalid pubDate) must NOT synthesize a corroborated investigation.
+      const twoPipelineCard = {
         id: 'escalation:PL',
         countries: ['PL'],
         score: 39,
         title: 'border conflict escalation',
         signals: [
-          { type: 'acled', source: 'acled', label: 'ACLED border artillery exchange', timestamp: NOW_MS - 3600_000 },
-          { type: 'acled', source: 'acled', label: 'ACLED border patrol sighting', timestamp: NOW_MS - 7200_000 },
+          { type: 'conflict_event', source: 'gdelt', label: 'Border artillery exchange reported', timestamp: NOW_MS - 3600_000 },
+          { type: 'news', source: 'analysis-core', label: 'Regional rail disruption in Poland', timestamp: NOW_MS - 7200_000 },
+        ],
+      };
+      const duplicatePipelineCard = {
+        id: 'escalation:LV',
+        countries: ['LV'],
+        score: 39,
+        title: 'border alert',
+        signals: [
+          { type: 'conflict_event', source: 'gdelt', label: 'Same shared wire headline in Riga', timestamp: NOW_MS - 3600_000 },
+          { type: 'news', source: 'analysis-core', label: 'Same shared wire headline in Riga', timestamp: NOW_MS - 7200_000 },
         ],
       };
       const isoDateStr = new Date(NOW_MS - 3600_000).toISOString();
@@ -1571,11 +1658,12 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
         nowMs: NOW_MS,
         env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
         creds: null,
-        correlationCards: { computedAt: NOW_MS - 60_000, escalation: [analysisCoreCard, singleAcledCard] },
+        correlationCards: { computedAt: NOW_MS - 60_000, escalation: [twoPipelineCard, duplicatePipelineCard] },
         newsPool: {
           stories: [
             { countryCodes: ['PL'], primaryTitle: 'PL conflict report invalid date', primarySource: 'BBC', pubDate: 'not-a-date' },
-            { countryCodes: ['PL'], primaryTitle: 'ACLED border artillery exchange update', primarySource: 'BBC', pubDate: isoDateStr },
+            { countryCodes: ['PL'], primaryTitle: 'Border artillery exchange near frontier', primarySource: 'BBC', pubDate: isoDateStr },
+            { countryCodes: ['PL'], primaryTitle: 'Border artillery exchange near frontier follow-up', primarySource: 'Al Jazeera', pubDate: isoDateStr },
           ],
         },
         domainInputsHealthy: { escalation: true },
@@ -1586,20 +1674,28 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       });
       assert.equal(upserts.length, 0);
 
-      // Valid non-duplicate BBC story with valid ISO pubDate satisfies independent corroboration with parsed timestamp.
+      // Two distinct verified real publishers with non-overlapping stories corroborate the card cleanly,
+      // and feed-supplied figures in headlines are stripped from both prose and evidence factText.
       await fetchInvestigationsSnapshot({}, {
         nowMs: NOW_MS,
         env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
         creds: null,
-        correlationCards: { computedAt: NOW_MS - 60_000, escalation: [analysisCoreCard, singleAcledCard] },
+        correlationCards: { computedAt: NOW_MS - 60_000, escalation: [twoPipelineCard] },
         newsPool: {
           stories: [
             {
               countryCodes: ['PL'],
-              primaryTitle: 'Diplomatic envoy summoned over rail disruption in Warsaw',
+              primaryTitle: 'Diplomatic envoy summoned over rail disruption leaving 999 passengers stranded ($500M impact)',
               primarySource: 'BBC',
               pubDate: isoDateStr,
               primaryLink: 'https://www.bbc.com/news/pl-1',
+            },
+            {
+              countryCodes: ['PL'],
+              primaryTitle: 'Emergency border customs checkpoints close across eastern highways',
+              primarySource: 'Financial Times',
+              pubDate: isoDateStr,
+              primaryLink: 'https://www.ft.com/content/pl-2',
             },
           ],
         },
@@ -1612,7 +1708,11 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       assert.equal(upserts.length, 1);
       assert.equal(upserts[0]?.investigationId.startsWith('inv-corr-escalation-pl-'), true);
       const newsItems = upserts[0]?.evidenceItems.filter((e) => e.kind === 'news') ?? [];
+      assert.equal(newsItems.length, 2);
+      assert.deepEqual(newsItems.map((e) => e.publisherFamily), ['bbc', 'financial-times']);
       assert.equal(newsItems.some((e) => e.observedAt === isoMs), true);
+      assert.equal(newsItems.some((e) => /999|500/.test(e.factText)), false);
+      assert.equal(/999|500/.test(`${upserts[0]?.title} ${upserts[0]?.thesisSummary}`), false);
 
       // Bare news:insights:v1:pool with stale or invalid ISO generatedAt must mark escalation unhealthy -> defer,
       // while fresh ISO generatedAt allows resolution when snapshot domainInputsComplete is true.
