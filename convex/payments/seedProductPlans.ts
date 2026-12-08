@@ -71,11 +71,17 @@ export const seedProductPlans = internalMutation({
  *   npx convex run payments/seedProductPlans:repairSubscriptionsForProduct '{"dodoProductId":"<Dodo product ID>"}'
  *
  * Throws while the product is still unmapped, so it never writes a guess.
- * Idempotent.
+ * Idempotent. Each call repairs one page (default 50 rows) so a large product
+ * stays inside one transaction's limits; while `isDone` is false, call again
+ * with `cursor: continueCursor`.
  */
 export const repairSubscriptionsForProduct = internalMutation({
-  args: { dodoProductId: v.string() },
-  handler: async (ctx, { dodoProductId }) => {
+  args: {
+    dodoProductId: v.string(),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    numItems: v.optional(v.number()),
+  },
+  handler: async (ctx, { dodoProductId, cursor, numItems }) => {
     const planKey = await lookupPlanKey(ctx, dodoProductId);
     if (!planKey) {
       throw new Error(
@@ -83,10 +89,11 @@ export const repairSubscriptionsForProduct = internalMutation({
           `Add it to convex/config/productCatalog.ts and re-run seedProductPlans first.`,
       );
     }
-    const rows = await ctx.db
+    const page = await ctx.db
       .query("subscriptions")
       .withIndex("by_dodoProductId", (q) => q.eq("dodoProductId", dodoProductId))
-      .collect();
+      .paginate({ cursor: cursor ?? null, numItems: Math.min(Math.max(1, numItems ?? 50), 200) });
+    const rows = page.page;
     const now = Date.now();
     let repaired = 0;
     for (const row of rows) {
@@ -110,7 +117,7 @@ export const repairSubscriptionsForProduct = internalMutation({
       await recomputeEntitlementFromAllSubs(ctx, row.userId, now);
       repaired++;
     }
-    return { planKey, matched: rows.length, repaired };
+    return { planKey, matched: rows.length, repaired, isDone: page.isDone, continueCursor: page.continueCursor };
   },
 });
 

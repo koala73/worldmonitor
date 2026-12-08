@@ -225,7 +225,7 @@ describe("E2E checkout-to-entitlement contract", () => {
     const result = await t.mutation(internal.payments.seedProductPlans.repairSubscriptionsForProduct, {
       dodoProductId: "pdt_mapped_later",
     });
-    expect(result).toEqual({ planKey: "api_business", matched: 1, repaired: 1 });
+    expect(result).toMatchObject({ planKey: "api_business", matched: 1, repaired: 1, isDone: true });
     const entitlement = await t.query(internal.entitlements.getEntitlementsByUserId, {
       userId: TEST_USER_ID,
     });
@@ -235,7 +235,49 @@ describe("E2E checkout-to-entitlement contract", () => {
     // Idempotent.
     expect(await t.mutation(internal.payments.seedProductPlans.repairSubscriptionsForProduct, {
       dodoProductId: "pdt_mapped_later",
-    })).toEqual({ planKey: "api_business", matched: 1, repaired: 0 });
+    })).toMatchObject({ planKey: "api_business", matched: 1, repaired: 0, isDone: true });
+  });
+
+  test("repairSubscriptionsForProduct pages through a large product with a cursor", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("productPlans", {
+        dodoProductId: "pdt_mapped_later",
+        planKey: "api_starter",
+        displayName: "API Starter (repriced)",
+        isActive: true,
+      });
+      for (const n of [1, 2, 3]) {
+        await ctx.db.insert("subscriptions", {
+          userId: `user_page_${n}`,
+          dodoSubscriptionId: `sub_page_${n}`,
+          dodoProductId: "pdt_mapped_later",
+          planKey: "pro_monthly",
+          status: "active",
+          currentPeriodStart: BASE_TIMESTAMP,
+          currentPeriodEnd: BASE_TIMESTAMP + 30 * 24 * 60 * 60 * 1000,
+          rawPayload: {},
+          updatedAt: BASE_TIMESTAMP,
+        });
+      }
+    });
+    let cursor: string | null = null;
+    let pages = 0;
+    let repaired = 0;
+    for (;;) {
+      const page: { repaired: number; isDone: boolean; continueCursor: string } = await t.mutation(
+        internal.payments.seedProductPlans.repairSubscriptionsForProduct,
+        { dodoProductId: "pdt_mapped_later", cursor, numItems: 2 },
+      );
+      pages++;
+      repaired += page.repaired;
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    expect(pages).toBe(2);
+    expect(repaired).toBe(3);
+    const plans = await t.run((ctx) => ctx.db.query("subscriptions").collect());
+    expect(plans.map((row) => row.planKey)).toEqual(["api_starter", "api_starter", "api_starter"]);
   });
 
   test("repairSubscriptionsForProduct corrects a deleted account's row without recreating its entitlement", async () => {
@@ -263,7 +305,7 @@ describe("E2E checkout-to-entitlement contract", () => {
     const result = await t.mutation(internal.payments.seedProductPlans.repairSubscriptionsForProduct, {
       dodoProductId: "pdt_mapped_later",
     });
-    expect(result).toEqual({ planKey: "api_business", matched: 1, repaired: 1 });
+    expect(result).toMatchObject({ planKey: "api_business", matched: 1, repaired: 1, isDone: true });
     const rows = await t.run(async (ctx) => ({
       sub: await ctx.db.query("subscriptions")
         .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", "sub_deleted_owner")).unique(),
