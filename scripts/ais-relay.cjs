@@ -8475,6 +8475,7 @@ const GSCPI_SEED_TTL = 259200; // 72h — 3x 24h interval; survives 2 missed cyc
 const GSCPI_RETRY_MS = 20 * 60 * 1000; // 20min retry on failure
 const GSCPI_SEED_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24h
 const GSCPI_REDIS_KEY = 'economic:fred:v1:GSCPI:0'; // FRED-compatible key
+const GSCPI_MAX_MONTHS_BEHIND = 4; // NY Fed publishes month M early in M+1
 const GSCPI_CSV_URL = 'https://www.newyorkfed.org/medialibrary/research/interactives/data/gscpi/gscpi_interactive_data.csv';
 
 let gscpiSeedInFlight = false;
@@ -8501,16 +8502,24 @@ function parseGscpiCsv(text) {
       }
     }
     if (value === null) continue;
-    // Parse "31-Jan-2026" → "2026-01-01"
+    // NY Fed writes "31-Jan-26"; older files wrote "31-Jan-2026". Both → "2026-01-01".
     const parts = dateStr.split('-');
     if (parts.length !== 3) continue;
     const mon = MONTH_MAP[parts[1]];
-    const year = parts[2];
-    if (!mon || !year) continue;
+    if (!mon || !/^(\d{2}|\d{4})$/.test(parts[2])) continue;
+    // The series starts in September 1997, so two-digit 90-99 are 19xx.
+    const yy = Number(parts[2]);
+    const year = parts[2].length === 4 ? yy : yy >= 90 ? 1900 + yy : 2000 + yy;
     observations.push({ date: `${year}-${mon}-01`, value });
   }
   // Return oldest-first (FRED convention)
   return observations.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function gscpiMonthsBehind(isoDate, nowMs) {
+  const [year, month] = isoDate.split('-').map(Number);
+  const now = new Date(nowMs);
+  return (now.getUTCFullYear() * 12 + now.getUTCMonth()) - (year * 12 + month - 1);
 }
 
 async function seedGscpi() {
@@ -8545,6 +8554,10 @@ async function seedGscpi() {
       return;
     }
     const latest = observations[observations.length - 1];
+    const monthsBehind = gscpiMonthsBehind(latest.date, Date.now());
+    if (!(monthsBehind <= GSCPI_MAX_MONTHS_BEHIND)) {
+      throw new Error(`latest observation ${latest.date} is ${monthsBehind} months old`);
+    }
     const payload = {
       series: {
         series_id: 'GSCPI',
