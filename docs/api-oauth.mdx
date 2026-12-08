@@ -166,7 +166,7 @@ client_id=https://claude.ai/oauth/mcp-oauth-client-metadata
 resource=<optional: the MCP server URL>
 ```
 
-The assertion must be signed with ES256 or RS256 by a key published at `<iss>/.well-known/openid-configuration` → `jwks_uri`, where `iss` is `https://identity.anthropic.com/issuers/<issuer-id>` and is registered to a single active Enterprise account (when `aud_tenant` is present, it must name that account). `aud` must equal this server's `issuer`, `client_id` must match the request, and `exp`/`iat` allow 60 seconds of clock skew. Each `jti` is accepted once. The member is the active account seat whose verified primary email matches the assertion's `email`.
+The assertion must be signed with ES256 or RS256 by a key published at `<iss>/.well-known/openid-configuration` → `jwks_uri`, where `iss` is `https://identity.anthropic.com/issuers/<issuer-id>` and is registered to an active Enterprise account. When `aud_tenant` is present it names that account; without it, the issuer must be registered to exactly one account, or to exactly one account that has already signed a member in without `aud_tenant`. Several accounts may register the same issuer. `aud` must equal this server's `issuer`, `client_id` must match the request, and `exp`/`iat` allow 60 seconds of clock skew. Each `jti` is accepted once. The member is the active account seat whose verified primary email matches the assertion's `email`.
 
 The response is a 1-hour access token with scope `mcp_pro` and no refresh token; Claude exchanges a new assertion when it expires. These tokens are read-only: write tools need `mcp:write`. Assertion failures return `invalid_grant`, an unknown `resource` returns `invalid_target`, and lookup outages return `503` with `Retry-After`.
 
@@ -184,7 +184,7 @@ Content-Type: application/json
 { "ema_issuer": "https://identity.anthropic.com/issuers/<issuer-id>" }
 ```
 
-`200` returns `{ "aud_tenant": "<tenant ID>" }`. The issuer replaces the account's trusted issuers and turns sign-in from Claude on. Refusals: `403 access_denied` (not an admin of an active account), `409 issuer_in_use` (another account trusts the issuer), `400 invalid_request` (not a Claude issuer URL), `401 invalid_token` (expired or used setup token).
+`200` returns `{ "aud_tenant": "<tenant ID>" }`. The issuer replaces the account's trusted issuers and turns sign-in from Claude on. Refusals: `403 access_denied` (not an admin of an active account), `400 invalid_request` (not a Claude issuer URL), `401 invalid_token` (expired or used setup token).
 
 ## Using tokens
 

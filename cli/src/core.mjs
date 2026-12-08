@@ -9,7 +9,7 @@
 // user API key. A small REST escape hatch (`health`, `get <path>`) and an
 // OpenAPI listing (`list`) round it out for host-relative and self-hosted use.
 
-export const VERSION = '0.2.2';
+export const VERSION = '0.2.3';
 
 // Cloudflare's WAF challenges generic library User-Agents (node, curl,
 // python-requests, empty) on the API edge, so we always identify ourselves.
@@ -393,8 +393,9 @@ DASHBOARD
   tui                      Interactive terminal dashboard: news, markets, conflict,
                            cyber, climate, predictions, live TV, intel, system
                            (--theme <id>, --no-anim, --fps <n>; no key required)
-  web                      Original web dashboard: starts the Vite dev server in a
-                           repository checkout, otherwise opens worldmonitor.app
+  web                      Original web dashboard: opens worldmonitor.app. From a
+                           checkout, node cli/bin/worldmonitor.mjs web starts its
+                           Vite dev server instead
                            (--hosted, --port <n>, --no-open, --url <url>)
 
 DATA COMMANDS (MCP tools/call — need --api-key except call get_sources)

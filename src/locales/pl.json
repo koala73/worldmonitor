@@ -6101,7 +6101,6 @@
           "confirmTurnOff": "Wyłączyć logowanie z Claude? Członkowie, którzy już się zalogowali, zachowają dostęp jeszcze przez maksymalnie godzinę.",
           "errors": {
             "invalid": "Wpisz adres URL wydawcy Claude w formacie https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Inne konto World Monitor już ufa temu wydawcy. Skontaktuj się z pomocą techniczną.",
             "limit": "To konto już ufa maksymalnej liczbie 10 wydawców. Najpierw usuń jednego.",
             "failed": "Nie można zaktualizować logowania z Claude. Spróbuj ponownie.",
             "loadFailed": "Nie można załadować ustawień logowania z Claude."
