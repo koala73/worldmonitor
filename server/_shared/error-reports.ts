@@ -126,7 +126,12 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
     ['ZCARD', sourceKey],
   ];
   const results = await runRedisTransaction(commands);
-  if (!confirmed(results, commands.length)) return 'unavailable';
+  if (!confirmed(results, commands.length)) {
+    // The insert may have committed with its reply lost. The reader is told it
+    // failed, so take it back out rather than leave it pending, possibly past a cap.
+    await takeBackRefusedReport(report.id, sourceKey);
+    return 'unavailable';
+  }
   const queued = Number(results[commands.length - 2]!.result);
   const fromSource = Number(results[commands.length - 1]!.result);
   if (fromSource <= PENDING_REPORTS_PER_SOURCE_MAX && queued <= PENDING_REPORTS_MAX) return 'received';
@@ -135,9 +140,9 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
 }
 
 /**
- * Takes a refused report back out of the queue and its network's set,
- * retrying until Redis confirms it. Left in place it would hold both slots
- * for the full TTL.
+ * Takes a refused report (or one whose insert was not confirmed) back out of
+ * the queue and its network's set, retrying until Redis confirms it. Left in
+ * place it would hold both slots for the full TTL.
  *
  * The record itself is never deleted; unlisted, it expires with the TTL. That
  * keeps every ordering with an operator's review consistent, including a

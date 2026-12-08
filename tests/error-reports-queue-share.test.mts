@@ -74,6 +74,7 @@ function installMemoryRedis() {
   const saved = { fetch: globalThis.fetch, url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN };
   let failNextRequests = 0;
   let delayMatching: ((body: Command[]) => boolean) | null = null;
+  let loseResponseMatching: ((body: Command[]) => boolean) | null = null;
   const delayed: Command[][] = [];
   globalThis.fetch = (async (_input: unknown, init?: { body?: string }) => {
     if (failNextRequests > 0) {
@@ -91,6 +92,11 @@ function installMemoryRedis() {
     }
     // Commands run when the request arrives, as on a real server, not when the response is read.
     const results = body.map((command) => ({ result: run(command) }));
+    if (loseResponseMatching?.(body)) {
+      // Redis committed the request, but the client never sees the reply.
+      loseResponseMatching = null;
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }
     return { ok: true, status: 200, json: async () => (single ? results[0] : results) };
   }) as unknown as typeof fetch;
   process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
@@ -102,6 +108,8 @@ function installMemoryRedis() {
     failNext(n: number) { failNextRequests = n; },
     /** Matching requests time out at the client but stay queued at the server until runDelayed(). */
     delayWhere(match: ((body: Command[]) => boolean) | null) { delayMatching = match; },
+    /** The next matching request commits in Redis but its response is lost. */
+    loseResponseWhere(match: (body: Command[]) => boolean) { loseResponseMatching = match; },
     runDelayed() { for (const body of delayed.splice(0)) for (const command of body) run(command); },
     hasRecord: (id: string) => strings.has(ERROR_REPORT_KEY(id)),
     record: (id: string) => JSON.parse(strings.get(ERROR_REPORT_KEY(id)) ?? 'null') as { status: string } | null,
@@ -336,6 +344,19 @@ describe('submitErrorReport: one network cannot fill the shared review queue', (
     race.restore();
     assert.equal(redis.record(race.refusedId())?.status, 'rejected', 'the review committed onto its record');
     assert.equal(redis.pendingCount(), PENDING_REPORTS_PER_SOURCE_MAX);
+  });
+
+  it('an insert that commits but whose reply is lost is taken back out, not left over the cap', async () => {
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX - 1; i++) await submit(`203.0.113.${i + 1}`);
+    let lostId = '';
+    redis.loseResponseWhere((body) => {
+      lostId = insertedReportId(body);
+      return lostId !== '';
+    });
+    await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 503);
+    assert.ok(lostId, 'the insert committed and its reply was lost');
+    assert.equal(await isListed(lostId), false, 'a report the reader was told failed is not left pending');
+    assert.equal(redis.pendingCount(), PENDING_REPORTS_PER_SOURCE_MAX - 1);
   });
 
   it('reviewing a report frees its slot for the same network', async () => {
