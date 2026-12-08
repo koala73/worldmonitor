@@ -454,6 +454,27 @@ describe('submitErrorReport: one network cannot fill the shared review queue', (
     await assert.rejects(submit('203.0.113.202'), (err: { statusCode?: number }) => err.statusCode === 429);
   });
 
+  it('reclaiming a lapsed slot also frees its place in a full global queue', async () => {
+    process.env.TRUST_REVIEW_SECRET = 'review-secret';
+    const perNetwork = PENDING_REPORTS_PER_SOURCE_MAX;
+    for (let n = 0; n < PENDING_REPORTS_MAX / perNetwork - 1; n++) {
+      for (let i = 0; i < perNetwork; i++) await submit(`10.${n >> 8}.${n & 0xff}.${i + 1}`);
+    }
+    const ids: string[] = [];
+    for (let i = 0; i < perNetwork - 1; i++) ids.push((await submit(`203.0.113.${i + 1}`)).reportId);
+    const race = installRace({ afterInsert: () => { redis.failNext(3); } });
+    await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
+    race.restore();
+    redis.expireRecord(race.refusedId());
+    await reviewErrorReport(ctxFrom('192.0.2.1', { 'x-trust-review-key': 'review-secret' }), {
+      reportId: ids[0]!, decision: 'reject', publicNote: '',
+    });
+    // 990 live elsewhere + 9 live here + 1 lapsed here: the queue looks full until the lapsed id is reclaimed.
+    assert.equal(redis.pendingCount(), PENDING_REPORTS_MAX);
+    assert.equal((await submit('203.0.113.201')).status, 'received');
+    assert.equal(redis.pendingCount(), PENDING_REPORTS_MAX);
+  });
+
   it('reviewing a report frees its slot for the same network', async () => {
     process.env.TRUST_REVIEW_SECRET = 'review-secret';
     const ids: string[] = [];

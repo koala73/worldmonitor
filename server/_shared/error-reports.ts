@@ -120,14 +120,17 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
   ];
   const counts = await runRedisPipeline(check);
   if (!confirmed(counts, check.length)) return 'unavailable';
+  let queuedBefore = Number(counts[2]!.result);
   let fromSourceBefore = Number(counts[3]!.result);
   if (fromSourceBefore >= PENDING_REPORTS_PER_SOURCE_MAX) {
-    const live = await dropLapsedSourceMembers(sourceKey);
-    if (live === null) return 'unavailable';
-    fromSourceBefore = live;
+    const reclaimed = await dropLapsedSourceMembers(sourceKey);
+    if (reclaimed === null) return 'unavailable';
+    fromSourceBefore = reclaimed.live;
+    // The lapsed ids left the queue too.
+    queuedBefore -= reclaimed.dropped;
   }
   if (fromSourceBefore >= PENDING_REPORTS_PER_SOURCE_MAX) return 'source-full';
-  if (Number(counts[2]!.result) >= PENDING_REPORTS_MAX) return 'queue-full';
+  if (queuedBefore >= PENDING_REPORTS_MAX) return 'queue-full';
 
   const commands = [
     ['SET', ERROR_REPORT_KEY(report.id), JSON.stringify(report), 'NX', 'EX', PROVISIONAL_REPORT_TTL_S],
@@ -164,17 +167,17 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
  * A network that looks full may be holding ids whose records have lapsed: a
  * report whose take-back never confirmed keeps only its provisional TTL, and
  * once that lapses nobody can review it to free the slot. Drops those ids from
- * the network's set and the queue, and returns the live count, or null when
- * Redis is unreadable. A queued id always has its record (both are written in
- * one transaction), so a missing record means it lapsed; live ones keep their
- * slots. Runs only when the network is at its cap, keeping the common path at
- * one round trip.
+ * the network's set and the queue and returns the live and dropped counts, or
+ * null when Redis is unreadable. A queued id always has its record (both are
+ * written in one transaction), so a missing record means it lapsed; live ones
+ * keep their slots. Runs only when the network is at its cap, keeping the
+ * common path at one round trip.
  */
-async function dropLapsedSourceMembers(sourceKey: string): Promise<number | null> {
+async function dropLapsedSourceMembers(sourceKey: string): Promise<{ live: number; dropped: number } | null> {
   const [members] = await runRedisPipeline([['ZRANGE', sourceKey, 0, -1]]);
   if (!members || members.error || !Array.isArray(members.result)) return null;
   const ids = members.result.filter((id): id is string => typeof id === 'string');
-  if (ids.length === 0) return 0;
+  if (ids.length === 0) return { live: 0, dropped: 0 };
   const records = await runRedisPipeline(ids.map((id) => ['GET', ERROR_REPORT_KEY(id)]));
   if (records.length !== ids.length || records.some((record) => record.error)) return null;
   const lapsed = ids.filter((_, i) => records[i]!.result === null);
@@ -182,7 +185,7 @@ async function dropLapsedSourceMembers(sourceKey: string): Promise<number | null
     const pruned = await runRedisPipeline([['ZREM', sourceKey, ...lapsed], ['ZREM', PENDING_REPORTS_KEY, ...lapsed]]);
     if (!confirmed(pruned, 2)) return null;
   }
-  return ids.length - lapsed.length;
+  return { live: ids.length - lapsed.length, dropped: lapsed.length };
 }
 
 /**
