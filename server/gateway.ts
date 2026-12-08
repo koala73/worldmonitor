@@ -1,4 +1,4 @@
-import { consumeSubRequestAdmission } from './_shared/sub-request-admission';
+import { bindAdmittedCallerIpKey, consumeSubRequestAdmission } from './_shared/sub-request-admission';
 import { bindCountryHistoryAccess, countryHistoryDays } from './_shared/country-history-access';
 import { hasCurrentEntitlementCoverage } from './_shared/entitlement-coverage';
 /**
@@ -2400,7 +2400,7 @@ export function createDomainGateway(
     const subRequestAdmission = await consumeSubRequestAdmission(request, rateLimitPrincipalUserId
       ? formatTrustedRateLimitPrincipal(rateLimitPrincipalUserId, isUserApiKey ? 'api_key' : 'session')
       : null);
-    if (subRequestAdmission === 'unavailable') {
+    if (subRequestAdmission.status === 'unavailable') {
       const response = new Response(JSON.stringify({ error: 'Rate-limit service temporarily unavailable' }), {
         status: 503,
         headers: {
@@ -2413,7 +2413,7 @@ export function createDomainGateway(
       emitRequest(503, 'rate_limit_degraded', null);
       return response;
     }
-    const isServerSubRequest = subRequestAdmission === 'admitted';
+    const isServerSubRequest = subRequestAdmission.status === 'admitted';
     // Google searches and Living Investigations write RPCs keep their tighter
     // per-endpoint budget even after verified MCP admission.
     const enforceMcpEndpointLimit = pathname === '/api/aviation/v1/search-google-flights'
@@ -2887,6 +2887,9 @@ export function createDomainGateway(
           isUserApiKey ? 'api_key' : 'session',
         )
       : request;
+    if (subRequestAdmission.status === 'admitted' && subRequestAdmission.callerIpKey) {
+      bindAdmittedCallerIpKey(requestForHandler, subRequestAdmission.callerIpKey);
+    }
     if (isCountryHistoryRpc) {
       const userId = sessionUserId ?? usage.sessionUserId;
       const ent = !isEnterpriseAuth && userId ? (userKeyEntitlement ?? quotaEntitlements ?? await getEntitlements(userId)) : null;
