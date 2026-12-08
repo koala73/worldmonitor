@@ -570,6 +570,49 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
     assert.match(chokepoints(suez, { ...suezFlow, currentMbd: 9.1, disrupted: false }), /oil flow on 2026-11-29: 9\.1 mb\/d, 20% above its 7\.6 mb\/d baseline, not disrupted$/m);
   });
 
+  it('chokepoints: a missing oil-flow reading never reads as not disrupted', () => {
+    // Hormuz transits 63% below baseline at high risk: with no flow reading it was listed as "Neither disrupted nor at critical risk".
+    const transits = {
+      summaries: {
+        hormuz_strait: { officialLatestTotal: 30, officialLatestDate: '2026-11-29', officialAvg7d: 32, baselineAvgDaily: 86.6, riskLevel: 'high' },
+        malacca_strait: { officialLatestTotal: 210, officialLatestDate: '2026-11-29', officialAvg7d: 205, baselineAvgDaily: 200, riskLevel: 'low' },
+      },
+    };
+    const hormuzFlow = { currentMbd: 14, baselineMbd: 21, disrupted: false, latestDate: '2026-11-29' };
+    const malaccaFlow = { currentMbd: 16, baselineMbd: 16.5, disrupted: false, latestDate: '2026-11-29' };
+    const unnamed = (flows: unknown) => buildChokepoints(transits, flows, input('Which shipping routes are disrupted right now?'))!;
+
+    for (const [label, flows] of [['null', null], ['empty', {}]] as const) {
+      const text = unnamed(flows);
+      assert.doesNotMatch(text, /Neither disrupted/, label);
+      assert.match(text, /\nOil-flow estimates are unavailable/, label);
+      assert.match(text, /\nNo oil-flow reading for: Strait of Hormuz, Strait of Malacca \(disruption status unknown, not normal\)\./, label);
+    }
+
+    // A flow row without both numbers is not a reading: not measured, not quiet.
+    const noNumbers = unnamed({ hormuz_strait: { disrupted: false, latestDate: '2026-11-29' }, malacca_strait: malaccaFlow });
+    assert.match(noNumbers, /Oil-flow estimates mark 0 of 1 measured chokepoints disrupted\./);
+    assert.match(noNumbers, /\nNeither disrupted nor at critical risk: Strait of Malacca\./);
+    assert.match(noNumbers, /\nNo oil-flow reading for: Strait of Hormuz \(disruption status unknown, not normal\)\./);
+
+    // Partial coverage: only Malacca has a flow row.
+    const partial = unnamed({ malacca_strait: malaccaFlow });
+    assert.match(partial, /Oil-flow estimates mark 0 of 1 measured chokepoints disrupted\./);
+    assert.match(partial, /\nNeither disrupted nor at critical risk: Strait of Malacca\./);
+    assert.match(partial, /\nNo oil-flow reading for: Strait of Hormuz \(disruption status unknown, not normal\)\./);
+    assert.doesNotMatch(partial, /unavailable/);
+
+    // A named chokepoint without a usable flow reading says so instead of dropping the line.
+    const named = buildChokepoints(transits, { malacca_strait: malaccaFlow }, input('Is shipping through the Strait of Hormuz disrupted?'))!;
+    assert.match(named, /^- Strait of Hormuz: 30 transits on 2026-11-29; [^\n]+; risk high\n- Strait of Hormuz oil flow: no current reading$/m);
+
+    // Regression: every flow present keeps the quiet list and adds no unknown line.
+    const full = unnamed({ hormuz_strait: hormuzFlow, malacca_strait: malaccaFlow });
+    assert.match(full, /Oil-flow estimates mark 0 of 2 measured chokepoints disrupted\./);
+    assert.match(full, /\nNeither disrupted nor at critical risk: Strait of Hormuz, Strait of Malacca\./);
+    assert.doesNotMatch(full, /No oil-flow reading|unavailable/);
+  });
+
   const now = snapshot.capturedAt;
   function delays(country: string) {
     let i = 0;

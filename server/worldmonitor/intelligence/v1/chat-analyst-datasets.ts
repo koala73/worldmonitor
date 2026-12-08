@@ -482,7 +482,7 @@ export const CHOKEPOINTS: readonly ChokepointName[] = [
  * direction against baseline. Only a chokepoint the question names gets the
  * week-on-week trend: the block must fit under its cap.
  */
-function chokepointLines(name: string, summary: Row | undefined, flow: Row | undefined, named: boolean): string[] {
+function chokepointLines(name: string, summary: Row | undefined, flow: Row | undefined, named: boolean, trend: boolean): string[] {
   const parts: string[] = [];
   if (summary) {
     const latest = num(summary.officialLatestTotal);
@@ -498,7 +498,7 @@ function chokepointLines(name: string, summary: Row | undefined, flow: Row | und
         parts.push(`7-day average ${avg.toFixed(1)}/day${vs ? ` is ${vs} the one-year baseline of ${baseline!.toFixed(1)}/day` : ''}`);
       }
       // "Down", not "below": "below" is the word for the baseline comparison.
-      if (wow && named) parts.push(`last 7 days ${wow > 0 ? 'up' : 'down'} ${Math.abs(wow).toFixed(1)}% on the 7 days before`);
+      if (wow && trend) parts.push(`last 7 days ${wow > 0 ? 'up' : 'down'} ${Math.abs(wow).toFixed(1)}% on the 7 days before`);
     }
     const risk = clean(summary.riskLevel, 12);
     const incidents = num(summary.incidentCount7d);
@@ -513,6 +513,9 @@ function chokepointLines(name: string, summary: Row | undefined, flow: Row | und
     const vs = againstBaseline(current, baseline);
     lines.push(`- ${name} oil flow${date ? ` on ${date}` : ''}: ${current} mb/d, ${vs ? `${vs} its ${baseline} mb/d baseline` : `baseline ${baseline} mb/d`}`
       + `, ${flow.disrupted === true ? 'disrupted' : 'not disrupted'}${hazard ? `, hazard alert ${hazard.toLowerCase()}` : ''}`);
+  } else if (named && lines.length) {
+    // A dropped line read as "not disrupted" (#12115 review).
+    lines.push(`- ${name} oil flow: no current reading`);
   }
   return lines.length ? lines : [`- ${name}: no current reading`];
 }
@@ -525,12 +528,17 @@ export function buildChokepoints(summaries: unknown, flows: unknown, input: Data
   const summaryOf = (id: string) => (summaryById && isRow(summaryById[id]) ? summaryById[id] as Row : undefined);
   const flowOf = (id: string) => (flowById && isRow(flowById[id]) ? flowById[id] as Row : undefined);
 
+  // A flow row is a reading only with both numbers: without one, "disrupted" is unknown, not false (#12115 review).
+  const hasFlowReading = (id: string) => num(flowOf(id)?.currentMbd) !== null && num(flowOf(id)?.baselineMbd) !== null;
+
   const named = CHOKEPOINTS.filter((c) => [normalizePhrase(c.name), ...c.aliases].some((p) => input.question.includes(` ${p} `)));
-  const measured = CHOKEPOINTS.filter((c) => flowOf(c.id));
+  const measured = CHOKEPOINTS.filter((c) => hasFlowReading(c.id));
   const disrupted = measured.filter((c) => flowOf(c.id)!.disrupted === true);
   const flagged = CHOKEPOINTS.filter((c) => !named.includes(c)
     && (flowOf(c.id)?.disrupted === true || clean(summaryOf(c.id)?.riskLevel, 12) === 'critical'));
-  const quiet = CHOKEPOINTS.filter((c) => !named.includes(c) && !flagged.includes(c) && (summaryOf(c.id) || flowOf(c.id)));
+  const unflagged = CHOKEPOINTS.filter((c) => !named.includes(c) && !flagged.includes(c) && (summaryOf(c.id) || flowOf(c.id)));
+  const quiet = unflagged.filter((c) => hasFlowReading(c.id));
+  const unknown = unflagged.filter((c) => !hasFlowReading(c.id));
 
   // "Yesterday" was answered with a week-old count as if it were yesterday's (#12104).
   const newest = CHOKEPOINTS.map((c) => clean(summaryOf(c.id)?.officialLatestDate, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().pop();
@@ -539,6 +547,8 @@ export function buildChokepoints(summaries: unknown, flows: unknown, input: Data
   ];
   if (measured.length) {
     lines.push(`Oil-flow estimates mark ${disrupted.length} of ${measured.length} measured chokepoints disrupted${disrupted.length ? `: ${disrupted.map((c) => c.name).join(', ')}` : ''}.`);
+  } else {
+    lines.push('Oil-flow estimates are unavailable: no chokepoint has a current oil-flow reading, so none is known to be undisrupted.');
   }
   // Every named reading must survive the block cap (#12115 review): the other
   // flagged chokepoints lose their detail lines first, keeping their names,
@@ -546,12 +556,13 @@ export function buildChokepoints(summaries: unknown, flows: unknown, input: Data
   const label = named.length ? 'Other chokepoints disrupted or at critical risk' : 'Disrupted or at critical risk';
   const render = (detailed: number, trend: boolean, quietLine: boolean): string => {
     const out = [...lines];
-    if (named.length) out.push('Chokepoints the question names:', ...named.flatMap((c) => chokepointLines(c.name, summaryOf(c.id), flowOf(c.id), trend)));
+    if (named.length) out.push('Chokepoints the question names:', ...named.flatMap((c) => chokepointLines(c.name, summaryOf(c.id), flowOf(c.id), true, trend)));
     const withDetail = flagged.slice(0, detailed);
     const byName = flagged.slice(detailed);
-    if (withDetail.length) out.push(`${label}:`, ...withDetail.flatMap((c) => chokepointLines(c.name, summaryOf(c.id), flowOf(c.id), false)));
+    if (withDetail.length) out.push(`${label}:`, ...withDetail.flatMap((c) => chokepointLines(c.name, summaryOf(c.id), flowOf(c.id), false, false)));
     if (byName.length) out.push(`${withDetail.length ? 'Also disrupted or at critical risk' : label}: ${byName.map((c) => c.name).join(', ')}.`);
     if (quietLine && quiet.length) out.push(`Neither disrupted nor at critical risk: ${quiet.map((c) => c.name).join(', ')}.`);
+    if (quietLine && unknown.length) out.push(`No oil-flow reading for: ${unknown.map((c) => c.name).join(', ')} (disruption status unknown, not normal).`);
     return out.join('\n');
   };
   const most = Math.min(flagged.length, named.length ? 4 : 8);
