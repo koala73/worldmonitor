@@ -143,7 +143,19 @@ export async function mintEmbedGrant(
       retryAfterMs: Number.isFinite(header) && header > 0 ? header * 1000 : DEFAULT_GRANT_RETRY_MS,
     };
   }
-  if (!resp.ok) return { status: 'denied' };
+  if (!resp.ok) {
+    const denial = await resp.json().catch(() => null) as { error?: unknown } | null;
+    if (denial?.error === 'origin_not_allowed') {
+      // The map still renders at its free tier, so without this the partner
+      // has no signal that a missing www or port in their list is the cause.
+      console.warn(
+        `[worldmonitor-embed] This embed key does not list ${credential.origin || 'this website'} `
+        + 'as an allowed website, so the map shows its free tier. Create a key that lists it: '
+        + 'World Monitor dashboard → Settings → Embeds.',
+      );
+    }
+    return { status: 'denied' };
+  }
 
   let body: { grant?: unknown; expiresAt?: unknown };
   try {

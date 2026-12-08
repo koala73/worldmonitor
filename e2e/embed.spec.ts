@@ -547,10 +547,16 @@ test.describe('allowlisted panel embeds', () => {
     await stubPanelApis(page);
     const localBaseUrl = baseURL ?? 'http://127.0.0.1:4173';
     const keyedRequests: string[] = [];
+    // A key that declares websites is refused wherever this header is missing,
+    // so both keyed reads must carry the embedding page's origin.
+    const reportedOrigins: Record<string, string[]> = { entitlement: [], data: [] };
     page.on('request', (request) => {
       const url = new URL(request.url());
+      const origin = request.headers()['x-worldmonitor-embed-origin'] ?? '';
+      if (url.pathname === '/api/embed/entitlement') reportedOrigins.entitlement!.push(origin);
       if (url.pathname === '/api/supply-chain/v1/get-chokepoint-status') {
         keyedRequests.push(request.headers()['x-worldmonitor-key'] ?? '');
+        reportedOrigins.data!.push(origin);
       }
     });
 
@@ -570,6 +576,10 @@ test.describe('allowlisted panel embeds', () => {
       await expect(frame.locator('.wm-embed-chokepoints')).toBeVisible();
       expect(keyedRequests.some((key) => key === embedKey)).toBe(true);
       expect(keyedRequests.some((key) => key.startsWith('wm_'))).toBe(false);
+      const hostOrigin = new URL(host.url).origin;
+      expect(reportedOrigins.entitlement).toEqual([hostOrigin]);
+      expect(reportedOrigins.data!.length).toBeGreaterThan(0);
+      expect(new Set(reportedOrigins.data)).toEqual(new Set([hostOrigin]));
     } finally {
       await host.close();
     }
@@ -584,6 +594,10 @@ test.describe('allowlisted panel embeds', () => {
     const reportedOrigins: string[] = [];
     const grantedFrameReads: string[] = [];
     const dataReads: string[] = [];
+    const warnings: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'warning') warnings.push(message.text());
+    });
     const refuse = async (route: Route, body: Record<string, unknown>) => {
       const origin = route.request().headers()['x-worldmonitor-embed-origin'] ?? '';
       reportedOrigins.push(origin);
@@ -645,6 +659,7 @@ test.describe('allowlisted panel embeds', () => {
       await expect.poll(() => reportedOrigins.length).toBeGreaterThan(0);
       expect(new Set(reportedOrigins)).toEqual(new Set([new URL(mapHost.url).origin]));
       expect(grantedFrameReads, 'a refused key must leave the map on its free tier').toEqual([]);
+      await expect.poll(() => warnings.some((line) => line.includes('allowed website'))).toBe(true);
     } finally {
       await mapHost.close();
     }
