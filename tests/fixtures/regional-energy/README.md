@@ -51,6 +51,12 @@ shape (hourly values S01 to S24, then a signed row) instead of the
 `DATUMVREME` rows; its first row equals the realised row in
 `ems-realised-2026-11-24.json`.
 
+`ems-live-2026-12-08-gap.json` is EMS's unmodified `aload/get_results.php`
+response for 8 December, captured on 2026-12-08 with a WorldMonitor
+User-Agent. It skips the 14:00 local hour: row `20261208_14` (13:00) is
+followed by `20261208_16` (15:00), and the hour was still missing four hours
+later.
+
 Batch 3 fixtures (#10051) were captured on 2026-11-02 with the WorldMonitor
 User-Agent. `qatarenergy-items.json`, `erb-items-2026-11.json`,
 `anptl-items-2026-10-20.json` and `doe-ncr-items-2026-10-27.json` hold the text

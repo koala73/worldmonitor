@@ -1274,7 +1274,7 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
     const incompleteWindow = win?.complete === false;
     lines.push(
       `UCDP armed conflict totals${newestMonth ? ` through ${newestMonth}` : ''}${span}. `
-      + `${newestMonth ? `Newest month UCDP has published: ${newestMonth} ` : ''}(UCDP GED candidate releases lag roughly one month behind real time; each UCDP event counts at least 1 death in the daily aggregate).${coverageNote}`,
+      + `${newestMonth ? `Newest month UCDP has published: ${newestMonth} ` : ''}(UCDP GED candidate releases lag roughly one month behind real time; deaths are UCDP best estimates).${coverageNote}`,
     );
 
     const asked = input.scope?.countries ?? [];

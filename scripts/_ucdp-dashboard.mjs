@@ -43,7 +43,7 @@ import iso3ToIso2 from './shared/iso3-to-iso2.json' with { type: 'json' };
 export const UCDP_BOOTSTRAP_KEY = 'conflict:ucdp-events-bootstrap:v1';
 export const UCDP_BOOTSTRAP_META_KEY = 'seed-meta:conflict:ucdp-events-bootstrap';
 
-// Small per-country monthly totals derived from `countryDays` (#12132) so WM
+// Small per-country monthly totals derived from `classificationDays` (#12132) so WM
 // Analyst can answer country conflict totals without reading the ~1.5 MB
 // canonical key. Both UCDP writers publish data, seed-meta, and the durable
 // activation marker together.
@@ -239,14 +239,14 @@ function utcMonthFromDay(day) {
 }
 
 /**
- * Aggregate canonical `countryDays` (`[utcDayIndex, events, deaths]`) into
- * `[YYYY-MM, events, deaths]` rows per country without capping or dropping
- * rows. Every country-month total equals the exact sum of that country's
- * `countryDays` rows for that UTC calendar month.
+ * Aggregate the window's `classificationDays` (`[utcDayIndex, events, reported
+ * deaths]`) into `[YYYY-MM, events, deaths]` rows per country without capping
+ * or dropping rows. Deaths are UCDP's best estimate: `countryDays` floors each
+ * event at one death for the CII and would overstate these totals.
  */
 export function buildUcdpCountryMonthsPayload(payload) {
-  const sourceCountryDays = payload && typeof payload === 'object' && payload.countryDays && typeof payload.countryDays === 'object'
-    ? payload.countryDays
+  const sourceCountryDays = payload && typeof payload === 'object' && payload.classificationDays && typeof payload.classificationDays === 'object'
+    ? payload.classificationDays
     : {};
   const countryMonths = {};
   let maxMonth = null;
