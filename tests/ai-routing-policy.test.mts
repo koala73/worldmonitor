@@ -41,6 +41,7 @@ function stubUpstreams(opts: {
   anthropicUsage?: Record<string, unknown>;
   anthropicStopReason?: string;
   streamStopReason?: string;
+  truncateStream?: boolean;
 } = {}) {
   const sent: Sent[] = [];
   const redisKeysRead: string[] = [];
@@ -75,9 +76,13 @@ function stubUpstreams(opts: {
           ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
           ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hello ' } }],
           ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'analyst' } }],
-          ['content_block_stop', { type: 'content_block_stop', index: 0 }],
-          ['message_delta', { type: 'message_delta', delta: { stop_reason: opts.streamStopReason ?? 'end_turn', stop_sequence: null }, usage: { output_tokens: 2 } }],
-          ['message_stop', { type: 'message_stop' }],
+          ...(opts.truncateStream
+            ? []
+            : [
+                ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+                ['message_delta', { type: 'message_delta', delta: { stop_reason: opts.streamStopReason ?? 'end_turn', stop_sequence: null }, usage: { output_tokens: 2 } }],
+                ['message_stop', { type: 'message_stop' }],
+              ]),
         ];
         const sse = events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('');
         return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
@@ -265,6 +270,17 @@ describe('AI routing policy', () => {
 
     it('does not report a token-limited stream as done', async () => {
       stubUpstreams({ streamStopReason: 'max_tokens' });
+      const stream = callLlmReasoningStream({
+        messages: [{ role: 'user', content: 'hi' }],
+        routingPolicy: { allowedProviders: ['anthropic'] },
+      });
+      const text = await new Response(stream).text();
+      assert.match(text, /"delta":"Hello "/);
+      assert.doesNotMatch(text, /"done":true/);
+    });
+
+    it('does not report an early-closed stream without message_stop as done', async () => {
+      stubUpstreams({ truncateStream: true });
       const stream = callLlmReasoningStream({
         messages: [{ role: 'user', content: 'hi' }],
         routingPolicy: { allowedProviders: ['anthropic'] },
