@@ -82,6 +82,7 @@ function installMemoryRedis() {
     /** The next n Redis requests fail at the transport, as an Upstash outage blip would. */
     failNext(n: number) { failNextRequests = n; },
     hasRecord: (id: string) => strings.has(ERROR_REPORT_KEY(id)),
+    record: (id: string) => JSON.parse(strings.get(ERROR_REPORT_KEY(id)) ?? 'null') as { status: string } | null,
     restore() {
       globalThis.fetch = saved.fetch;
       if (saved.url === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = saved.url;
@@ -169,6 +170,47 @@ describe('submitErrorReport: one network cannot fill the shared review queue', (
     assert.equal(redis.recordCount(), records);
     // The network's own slots were not consumed by the stranded report.
     await assert.rejects(submit('203.0.113.201'), (err: { statusCode?: number }) => err.statusCode === 429);
+    assert.equal(redis.pendingCount(), pending);
+  });
+
+  it('a review that lands between rollback attempts is never deleted by a retry', async () => {
+    process.env.TRUST_REVIEW_SECRET = 'review-secret';
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX; i++) await submit(`203.0.113.${i + 1}`);
+    const pending = redis.pendingCount();
+    const original = globalThis.fetch;
+    let refusedId = '';
+    let rollbackFailed = false;
+    let review: Promise<unknown> | null = null;
+    globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+      const body = JSON.parse(String((args[1] as { body?: string } | undefined)?.body ?? '[]')) as Command[];
+      if (!rollbackFailed && body[0]?.[0] === 'ZREM' && body[0]?.[1] === PENDING_REPORTS_KEY) {
+        rollbackFailed = true;
+        refusedId = String(body[0]![2]);
+        redis.failNext(1);
+        return original(...args);
+      }
+      if (rollbackFailed && !review) {
+        // An operator reviews the still-listed report before the take-back is retried.
+        review = reviewErrorReport(ctxFrom('192.0.2.1', { 'x-trust-review-key': 'review-secret' }), {
+          reportId: refusedId, decision: 'reject', publicNote: '',
+        }).then(() => 'reviewed', (err: { statusCode?: number }) => err.statusCode);
+        await review;
+      }
+      return original(...args);
+    }) as typeof fetch;
+    try {
+      await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
+    } finally {
+      globalThis.fetch = original;
+    }
+    assert.ok(rollbackFailed && review, 'the first take-back failed and a review was attempted');
+    const outcome = await review;
+    if (outcome === 'reviewed') {
+      assert.equal(redis.record(refusedId)?.status, 'rejected', 'a completed review must survive the take-back');
+    } else {
+      assert.equal(outcome, 409, 'the review waits for the take-back');
+      assert.equal(redis.hasRecord(refusedId), false);
+    }
     assert.equal(redis.pendingCount(), pending);
   });
 
