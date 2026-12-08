@@ -15,6 +15,8 @@ import { appendFileSync } from 'node:fs';
 import { isMainModule } from './lib/main-module.mjs';
 
 const AXIOM_APL_URL = 'https://api.axiom.co/v1/datasets/_apl?format=legacy';
+const TELEGRAM_API_BASE = 'https://api.telegram.org';
+const TELEGRAM_MAX_TEXT_LENGTH = 3800;
 
 export const DEFAULT_LLM_ERROR_MONITOR_OPTIONS = Object.freeze({
   windowHours: 4,
@@ -270,7 +272,152 @@ function writeStepSummary(summaryPath, report) {
   appendFileSync(summaryPath, `${lines.join('\n')}\n`);
 }
 
-/** Run one scheduled/manual LLM error-rate check and return { ok, reason, report }. */
+function sanitizeTelegramText(value, maxLen = 120) {
+  let stripped = '';
+  for (const ch of String(value ?? '')) {
+    const code = ch.charCodeAt(0);
+    stripped += code < 32 || code === 127 ? ' ' : ch;
+  }
+  const cleaned = stripped.replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  return `${cleaned.slice(0, Math.max(0, maxLen - 3))}...`;
+}
+
+function redactSecret(value, secret) {
+  const text = String(value ?? '');
+  return secret ? text.replaceAll(secret, '[redacted]') : text;
+}
+
+/** Build a GitHub Actions workflow run link when running inside GitHub Actions. */
+export function buildGitHubRunUrl(env = process.env) {
+  const server = String(env.GITHUB_SERVER_URL ?? '').trim().replace(/\/+$/, '');
+  const repo = String(env.GITHUB_REPOSITORY ?? '').trim();
+  const runId = String(env.GITHUB_RUN_ID ?? '').trim();
+  if (!/^https?:\/\/\S+$/.test(server) || !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(repo) || !/^\d+$/.test(runId)) {
+    return null;
+  }
+  return `${server}/${repo}/actions/runs/${runId}`;
+}
+
+/** Format a plain-text Telegram notification bounded below Telegram's 4096-char limit. */
+export function formatTelegramAlertText({ kind, report, err, runUrl } = {}) {
+  const lines = [];
+  if (kind === 'threshold-exceeded' && report) {
+    const threshPct = (report.options.errorRateThreshold * 100).toFixed(1);
+    const overallPct = (report.overallErrorRate * 100).toFixed(2);
+    lines.push(`WorldMonitor LLM Error Alert (${report.options.windowHours}h, >=${threshPct}%)`);
+    lines.push(`Overall: ${report.totalErrors}/${report.totalCalls} (${overallPct}%) across ${report.rows.length} buckets`);
+    if (report.window?.from && report.window?.to) {
+      lines.push(`Window: ${report.window.from} .. ${report.window.to}`);
+    }
+    lines.push('');
+    const maxAlerts = 8;
+    for (const a of report.alerts.slice(0, maxAlerts)) {
+      const pct = (a.errorRate * 100).toFixed(1);
+      const label = a.scope === 'stage'
+        ? `${sanitizeTelegramText(a.provider, 40)} | ${sanitizeTelegramText(a.model, 60)} | ${sanitizeTelegramText(a.stage, 60)}`
+        : `${sanitizeTelegramText(a.provider, 40)} (provider aggregate)`;
+      lines.push(`- ${label}: ${a.errors}/${a.total} (${pct}%)${formatBreakdownNote(a)}`);
+    }
+    if (report.alerts.length > maxAlerts) {
+      lines.push(`...and ${report.alerts.length - maxAlerts} more failing scope(s)`);
+    }
+  } else if (kind === 'no-telemetry') {
+    lines.push('WorldMonitor LLM Monitor Alert: zero llm_call telemetry rows observed');
+    if (report?.window?.from && report?.window?.to) {
+      lines.push(`Window: ${report.window.from} .. ${report.window.to}`);
+    }
+  } else if (kind === 'not-configured') {
+    lines.push('WorldMonitor LLM Monitor Error: AXIOM_API_TOKEN is not set');
+  } else if (kind === 'query-error') {
+    lines.push(`WorldMonitor LLM Monitor Failed: ${sanitizeTelegramText(err?.message ?? err, 300)}`);
+    if (report?.window?.from && report?.window?.to) {
+      lines.push(`Window: ${report.window.from} .. ${report.window.to}`);
+    }
+  } else if (kind === 'test-ok' && report) {
+    const threshPct = (report.options.errorRateThreshold * 100).toFixed(1);
+    const overallPct = (report.overallErrorRate * 100).toFixed(2);
+    lines.push(`WorldMonitor LLM Monitor Test OK (${report.options.windowHours}h, threshold ${threshPct}%)`);
+    lines.push(`Overall: ${report.totalErrors}/${report.totalCalls} (${overallPct}%) across ${report.rows.length} buckets`);
+  } else {
+    lines.push('WorldMonitor LLM Error Monitor notification');
+  }
+
+  if (runUrl) {
+    lines.push('', `Run: ${runUrl}`);
+  }
+
+  const text = lines.join('\n');
+  if (text.length <= TELEGRAM_MAX_TEXT_LENGTH) return text;
+  return `${text.slice(0, TELEGRAM_MAX_TEXT_LENGTH - 3)}...`;
+}
+
+/** Send one plain-text Telegram message when both token and chat id are configured. */
+export async function sendTelegramAlert({
+  botToken,
+  chatId,
+  text,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+  log = console,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  attempt = 0,
+} = {}) {
+  const token = String(botToken ?? '').trim();
+  const chat = String(chatId ?? '').trim();
+  if (!token && !chat) {
+    log.log('llm-error-monitor: TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not set — skipping Telegram notification');
+    return { sent: false, reason: 'not-configured' };
+  }
+  if (!token || !chat) {
+    log.warn('llm-error-monitor: both TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required for Telegram notifications');
+    return { sent: false, reason: 'partial-config' };
+  }
+  if (/[\s/?#\\]/.test(token) || /\s/.test(chat)) {
+    log.warn('llm-error-monitor: invalid TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID format — skipping Telegram notification');
+    return { sent: false, reason: 'invalid-config' };
+  }
+
+  let res;
+  try {
+    res = await fetchImpl(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'WorldMonitor llm-error-monitor (+https://www.worldmonitor.app)',
+      },
+      body: JSON.stringify({
+        chat_id: chat,
+        text: String(text ?? '').slice(0, TELEGRAM_MAX_TEXT_LENGTH),
+        disable_web_page_preview: true,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (err) {
+    log.warn(`llm-error-monitor: Telegram send error: ${redactSecret(err?.message ?? err, token)}`);
+    return { sent: false, reason: 'network-error' };
+  }
+
+  if (res.status === 429 && attempt < 1) {
+    const body = await res.json().catch(() => ({}));
+    const retrySec = Number(body?.parameters?.retry_after);
+    const delayMs = Number.isFinite(retrySec) && retrySec > 0 ? Math.min(retrySec * 1000, 10_000) : 2000;
+    await sleep(delayMs);
+    return sendTelegramAlert({ botToken: token, chatId: chat, text, fetchImpl, log, sleep, attempt: attempt + 1 });
+  }
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    const desc = sanitizeTelegramText(redactSecret(errBody?.description ?? '', token), 160);
+    log.warn(`llm-error-monitor: Telegram sendMessage failed: HTTP ${res.status}${desc ? ` (${desc})` : ''}`);
+    return { sent: false, reason: `http_${res.status}` };
+  }
+
+  await res.body?.cancel?.().catch(() => {});
+  log.log('llm-error-monitor: sent Telegram notification');
+  return { sent: true, reason: 'sent' };
+}
+
+/** Run one scheduled/manual LLM error-rate check and return { ok, reason, report, telegram }. */
 export async function runLlmErrorMonitor({
   token = process.env.AXIOM_API_TOKEN,
   env = process.env,
@@ -278,10 +425,24 @@ export async function runLlmErrorMonitor({
   fetchImpl = (...args) => globalThis.fetch(...args),
   log = console,
   summaryPath = env.GITHUB_STEP_SUMMARY,
+  botToken = env.TELEGRAM_BOT_TOKEN,
+  chatId = env.TELEGRAM_CHAT_ID,
+  sendTestTelegram = String(env.SEND_TEST_TELEGRAM ?? '').trim().toLowerCase() === 'true',
+  sleep,
 } = {}) {
+  const runUrl = buildGitHubRunUrl(env);
+
   if (!token) {
     log.error('::error::llm-error-monitor: AXIOM_API_TOKEN is not set');
-    return { ok: false, reason: 'not-configured' };
+    const telegram = await sendTelegramAlert({
+      botToken,
+      chatId,
+      text: formatTelegramAlertText({ kind: 'not-configured', runUrl }),
+      fetchImpl,
+      log,
+      sleep,
+    });
+    return { ok: false, reason: 'not-configured', telegram };
   }
 
   const options = parseMonitorOptionsFromEnv(env);
@@ -290,7 +451,21 @@ export async function runLlmErrorMonitor({
     to: new Date(now).toISOString(),
   };
 
-  const rows = await queryLlmErrors(window, { token, fetchImpl });
+  let rows;
+  try {
+    rows = await queryLlmErrors(window, { token, fetchImpl });
+  } catch (err) {
+    await sendTelegramAlert({
+      botToken,
+      chatId,
+      text: formatTelegramAlertText({ kind: 'query-error', err, report: { window }, runUrl }),
+      fetchImpl,
+      log,
+      sleep,
+    });
+    throw err;
+  }
+
   const report = evaluateLlmErrors({ rows, window, options });
   try {
     writeStepSummary(summaryPath, report);
@@ -300,7 +475,15 @@ export async function runLlmErrorMonitor({
 
   if (report.noTelemetry) {
     log.error(`::error::llm-error-monitor: zero llm_call telemetry rows observed in ${window.from}..${window.to}`);
-    return { ok: false, reason: 'no-telemetry', report };
+    const telegram = await sendTelegramAlert({
+      botToken,
+      chatId,
+      text: formatTelegramAlertText({ kind: 'no-telemetry', report, runUrl }),
+      fetchImpl,
+      log,
+      sleep,
+    });
+    return { ok: false, reason: 'no-telemetry', report, telegram };
   }
 
   log.log(
@@ -314,8 +497,33 @@ export async function runLlmErrorMonitor({
   }
   if (report.alerts.length === 0) {
     log.log('llm-error-monitor: all LLM providers and stages below threshold');
+    if (sendTestTelegram) {
+      const telegram = await sendTelegramAlert({
+        botToken,
+        chatId,
+        text: formatTelegramAlertText({ kind: 'test-ok', report, runUrl }),
+        fetchImpl,
+        log,
+        sleep,
+      });
+      if (!telegram.sent) {
+        log.error(`::error::llm-error-monitor: test Telegram notification failed (${telegram.reason})`);
+        return { ok: false, reason: `telegram-test-${telegram.reason}`, report, telegram };
+      }
+      return { ok: true, reason: 'ok', report, telegram };
+    }
+    return { ok: true, reason: 'ok', report, telegram: { sent: false, reason: 'healthy-quiet' } };
   }
-  return { ok: report.alerts.length === 0, reason: report.alerts.length > 0 ? 'threshold-exceeded' : 'ok', report };
+
+  const telegram = await sendTelegramAlert({
+    botToken,
+    chatId,
+    text: formatTelegramAlertText({ kind: 'threshold-exceeded', report, runUrl }),
+    fetchImpl,
+    log,
+    sleep,
+  });
+  return { ok: false, reason: 'threshold-exceeded', report, telegram };
 }
 
 if (isMainModule(import.meta.url, process.argv[1])) {

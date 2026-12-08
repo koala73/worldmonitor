@@ -7,10 +7,13 @@ import { describe, it } from 'node:test';
 
 import {
   DEFAULT_LLM_ERROR_MONITOR_OPTIONS,
+  buildGitHubRunUrl,
   buildLlmErrorApl,
   evaluateLlmErrors,
+  formatTelegramAlertText,
   parseMonitorOptionsFromEnv,
   runLlmErrorMonitor,
+  sendTelegramAlert,
 } from '../scripts/llm-error-monitor.mjs';
 
 function makeRows(items) {
@@ -195,5 +198,147 @@ describe('runLlmErrorMonitor', () => {
     }
     assert.equal(exitStatus, 1);
     assert.match(stderrText, /::error::llm-error-monitor: AXIOM_API_TOKEN is not set/);
+  });
+});
+
+describe('Telegram notifications', () => {
+  it('formats sanitized, length-bounded alerts with optional GitHub Actions run links', () => {
+    const runUrl = buildGitHubRunUrl({
+      GITHUB_SERVER_URL: 'https://github.com',
+      GITHUB_REPOSITORY: 'koala73/worldmonitor',
+      GITHUB_RUN_ID: '123456789',
+    });
+    assert.equal(runUrl, 'https://github.com/koala73/worldmonitor/actions/runs/123456789');
+    assert.equal(buildGitHubRunUrl({ GITHUB_SERVER_URL: 'not-a-url', GITHUB_REPOSITORY: 'a/b', GITHUB_RUN_ID: '1' }), null);
+
+    const report = evaluateLlmErrors({
+      rows: makeRows([['openrouter', 'google/gemini-2.5-flash\n\rinjected', 'critical_signals\tbad', 10, 10, 10]]),
+      window: { from: '2026-12-08T08:00:00.000Z', to: '2026-12-08T12:00:00.000Z' },
+    });
+    const text = formatTelegramAlertText({ kind: 'threshold-exceeded', report, runUrl });
+    assert.match(text, /WorldMonitor LLM Error Alert \(4h, >=10\.0%\)/);
+    assert.match(text, /google\/gemini-2\.5-flash injected/);
+    assert.match(text, /critical_signals bad: 10\/10 \(100\.0%\) \[404:10\]/);
+    assert.match(text, /Run: https:\/\/github\.com\/koala73\/worldmonitor\/actions\/runs\/123456789/);
+    assert.ok(text.length <= 3800);
+  });
+
+  it('sends Telegram alerts on failure, retries 429 once, redacts bot tokens, and supports manual test runs', async () => {
+    const requests = [];
+    const warns = [];
+    const mockLog = { log: () => {}, error: () => {}, warn: (m) => warns.push(m) };
+
+    let tgCalls = 0;
+    const result = await runLlmErrorMonitor({
+      token: 'axiom-test-token',
+      botToken: '123456:TEST_BOT_TOKEN',
+      chatId: '-100999888',
+      now: Date.UTC(2026, 11, 8, 12, 0, 0),
+      env: {
+        GITHUB_SERVER_URL: 'https://github.com',
+        GITHUB_REPOSITORY: 'koala73/worldmonitor',
+        GITHUB_RUN_ID: '98765',
+      },
+      log: mockLog,
+      sleep: async () => {},
+      fetchImpl: async (url, init) => {
+        requests.push({ url, body: JSON.parse(init.body) });
+        if (url.includes('axiom.co')) {
+          return new Response(JSON.stringify({
+            buckets: {
+              totals: [
+                {
+                  group: { provider: 'openrouter', model: 'google/gemini-2.5-flash', stage: 'critical_signals' },
+                  aggregations: [
+                    { op: 'total', value: 5 },
+                    { op: 'errors', value: 5 },
+                    { op: 'http404', value: 5 },
+                    { op: 'http402', value: 0 },
+                    { op: 'http429', value: 0 },
+                  ],
+                },
+              ],
+            },
+          }), { status: 200 });
+        }
+        tgCalls += 1;
+        if (tgCalls === 1) {
+          return new Response(JSON.stringify({ parameters: { retry_after: 1 } }), { status: 429 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'threshold-exceeded');
+    assert.equal(result.telegram.sent, true);
+    assert.equal(tgCalls, 2);
+    assert.equal(requests[1].url, 'https://api.telegram.org/bot123456:TEST_BOT_TOKEN/sendMessage');
+    assert.equal(requests[1].body.chat_id, '-100999888');
+    assert.match(requests[1].body.text, /critical_signals: 5\/5 \(100\.0%\)/);
+
+    const healthyQuiet = await runLlmErrorMonitor({
+      token: 'axiom-test-token',
+      botToken: '123456:TEST_BOT_TOKEN',
+      chatId: '-100999888',
+      log: mockLog,
+      fetchImpl: async (url) => {
+        assert.ok(url.includes('axiom.co'), 'healthy non-test runs must not call Telegram');
+        return new Response(JSON.stringify({
+          buckets: {
+            totals: [
+              {
+                group: { provider: 'openrouter', model: 'google/gemini-3.5-flash-lite', stage: 'brief-digest-cron' },
+                aggregations: [
+                  { op: 'total', value: 100 },
+                  { op: 'errors', value: 0 },
+                  { op: 'http404', value: 0 },
+                  { op: 'http402', value: 0 },
+                  { op: 'http429', value: 0 },
+                ],
+              },
+            ],
+          },
+        }), { status: 200 });
+      },
+    });
+    assert.equal(healthyQuiet.ok, true);
+    assert.equal(healthyQuiet.telegram.reason, 'healthy-quiet');
+
+    const testModeMissing = await runLlmErrorMonitor({
+      token: 'axiom-test-token',
+      sendTestTelegram: true,
+      log: mockLog,
+      fetchImpl: async () => new Response(JSON.stringify({
+        buckets: {
+          totals: [
+            {
+              group: { provider: 'openrouter', model: 'google/gemini-3.5-flash-lite', stage: 'brief-digest-cron' },
+              aggregations: [
+                { op: 'total', value: 50 },
+                { op: 'errors', value: 0 },
+                { op: 'http404', value: 0 },
+                { op: 'http402', value: 0 },
+                { op: 'http429', value: 0 },
+              ],
+            },
+          ],
+        },
+      }), { status: 200 }),
+    });
+    assert.equal(testModeMissing.ok, false);
+    assert.equal(testModeMissing.reason, 'telegram-test-not-configured');
+
+    const redactedFail = await sendTelegramAlert({
+      botToken: '999:SECRET_TOKEN',
+      chatId: '12345',
+      text: 'alert',
+      log: mockLog,
+      fetchImpl: async (url) => {
+        throw new Error(`request to ${url} failed`);
+      },
+    });
+    assert.equal(redactedFail.sent, false);
+    assert.equal(redactedFail.reason, 'network-error');
+    assert.ok(!warns.some((w) => w.includes('999:SECRET_TOKEN')), 'bot token must never appear in logs');
   });
 });

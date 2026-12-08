@@ -1666,6 +1666,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/llm-error-monitor.mjs"
+        },
+        {
           "path": "scripts/notification-relay.cjs"
         },
         {
