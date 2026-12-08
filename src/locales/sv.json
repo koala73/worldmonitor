@@ -6013,7 +6013,6 @@
           "confirmTurnOff": "Slå av inloggning från Claude? Medlemmar som redan loggat in behåller åtkomst i upp till en timme.",
           "errors": {
             "invalid": "Ange en Claude-utfärdar-URL i formatet https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Ett annat World Monitor-konto litar redan på denna utfärdare. Kontakta support.",
             "limit": "Det här kontot litar redan på maximalt 10 utfärdare. Ta bort en först.",
             "failed": "Kunde inte uppdatera inloggning från Claude. Försök igen.",
             "loadFailed": "Kunde inte läsa in inställningarna för inloggning från Claude."

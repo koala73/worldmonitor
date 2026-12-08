@@ -30,7 +30,7 @@ Claude then registers its issuer with your World Monitor account and turns on **
 4. Back in World Monitor, paste the issuer URL and click **Add**.
 5. In Claude, click **Test connection** under **Connection status** to verify the connection.
 
-An account can trust up to 10 issuers. Each issuer belongs to one World Monitor account.
+An account can trust up to 10 issuers. Several World Monitor accounts can trust the same issuer; Claude's **Tenant ID** picks the account, so always enter it.
 
 ## What members get
 
@@ -46,10 +46,9 @@ Turn off **Sign in from Claude**, remove the issuer, or remove the member's seat
 
 | Message or symptom | What to do |
 |---|---|
-| `Another World Monitor workspace already trusts this issuer` | An issuer can belong to one account only. Remove it from the other account, or contact World Monitor support. |
 | `You must be an admin of an active World Monitor Enterprise account` | Sign in with the account admin, and check that the Enterprise contract is active. |
 | `World Monitor accepts only Claude-issued assertions` | In Claude, choose **Claude-issued** as the identity source. |
-| `The assertion could not be verified` | Confirm **Sign in from Claude** is **On** in **Settings → Account**, the exact issuer URL is listed, and **Tenant ID** in Claude matches your World Monitor **Tenant ID** (or is left blank if not set). |
+| `The assertion could not be verified` | Confirm **Sign in from Claude** is **On** in **Settings → Account**, the exact issuer URL is listed, and **Tenant ID** in Claude matches your World Monitor **Tenant ID**. Always enter the Tenant ID. When another World Monitor account lists the same issuer, a blank Tenant ID either fails or, if one account already signed members in without it, routes to that account, so a passing **Test connection** does not prove which account was chosen. |
 | `No member of this workspace has a verified World Monitor account with this email` or a member is not signed in | Confirm the member's Enterprise seat is **Active** (an invited member must have accepted the invite; **Pending** does not work), their World Monitor primary email is **verified**, and it matches their Claude email exactly (including dots and `+` tags). On accounts with more than 20 active seats, World Monitor matches only the email it has on record; if that is missing or stale (for example after a seat added without an invite, or an email change), have the member sign in to the World Monitor dashboard once to sync it, then retry. |
 | `The member's World Monitor account has no MCP access` | Confirm the Enterprise contract is active and the member's seat is active. |
 

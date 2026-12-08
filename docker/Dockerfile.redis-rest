@@ -1,6 +1,16 @@
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 WORKDIR /app
-RUN npm init -y && npm install redis@4
+# Install the proxy's one dependency (redis) from the committed lockfile, so every
+# build ships the reviewed tree with its integrity hashes and runs no install
+# scripts. Bump it by editing docker/redis-rest/package.json and regenerating the
+# lockfile; Dependabot raises security updates for that directory.
+COPY redis-rest/package.json redis-rest/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
 COPY redis-rest-proxy.mjs .
+# Run as the image's unprivileged node user. Port 80 stays the default so compose
+# files and UPSTASH_REDIS_REST_URL values that point at redis-rest:80 keep
+# working; docker-compose.yml sets net.ipv4.ip_unprivileged_port_start=0 so the
+# non-root process can bind it.
+USER node
 EXPOSE 80
 CMD ["node", "redis-rest-proxy.mjs"]
