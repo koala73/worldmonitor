@@ -50,19 +50,19 @@ const CLAUSE_CHAR = String.raw`[^,.;:]`;
 // ("Russia strikes Kyiv; NATO to deploy 200 troops in three days") nor a future
 // clause ("as NATO summit begins in three days", "warned it will launch ...")
 // suppresses a new strike or warning.
-const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|for|that|which|held|used|visited|runs?|running|operat(?:es?|ed|ing)|host(?:s|ed|ing)?|serv(?:es?|ed|ing)|shelled|bombed|besieged|targeted|raided|pounded|due|set|expected|scheduled|begins?|opens?|starts?|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|tomorrow)\b)${CLAUSE_CHAR})`;
+const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|where|for|that|which|held|used|visited|runs?|running|operat(?:es?|ed|ing)|host(?:s|ed|ing)?|serv(?:es?|ed|ing)|shelled|bombed|besieged|targeted|raided|pounded|rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded|due|set|expected|scheduled|begins?|opens?|starts?|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|tomorrow)\b)${CLAUSE_CHAR})`;
 const SAME_CLAUSE_SHORT = String.raw`${SAME_CLAUSE_CHAR}{0,40}`;
 const SAME_CLAUSE_GAP = String.raw`${SAME_CLAUSE_CHAR}{0,60}`;
 // A multi-day count only counts before the first semicolon ("Israel launches
 // ground operation; 200 drones fired over past three days") and outside a
 // same-clause background/future phrase ("after at least 10 strikes", "after
 // firing 200 drones", "will launch 200 missiles in three days"):
-// isMultiDayTally checks that at each possible start.
-const BACKGROUND_WORD_RE = /\b(?:after|following|despite|amid|as|while|when|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|(?:going|set|due|expected|scheduled)\s+to|to(?=\s+(?:launch|fire|strike|attack|drop|hit|deploy|send|shell|bomb|kill)\b))\b/gi;
+// isClauseTally checks that at each possible start.
+const BACKGROUND_WORD_RE = /\b(?:after|following|despite|amid|as|while|when|where|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|(?:going|set|due|expected|scheduled)\s+to|to(?=\s+(?:launch|fire|strike|attack|drop|hit|deploy|send|shell|bomb|kill)\b))\b/gi;
 const BACKGROUND_REACH = 80;
-const NOT_TOMORROW_IN_CLAUSE = String.raw`(?!${CLAUSE_CHAR}{0,40}\btomorrow\b)`;
-const CASUALTY_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${CASUALTY_NOUN}\b|\b${CASUALTY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)${NOT_TOMORROW_IN_CLAUSE}`;
-const CUMULATIVE_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b|\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)${NOT_TOMORROW_IN_CLAUSE}`;
+const NOT_FUTURE_IN_CLAUSE = String.raw`(?!${CLAUSE_CHAR}{0,40}\b(?:tomorrow|will|would|(?:expected|set|due|scheduled)\s+to)\b)`;
+const CASUALTY_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${CASUALTY_NOUN}\b|\b${CASUALTY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)${NOT_FUTURE_IN_CLAUSE}`;
+const CUMULATIVE_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b|\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)${NOT_FUTURE_IN_CLAUSE}`;
 // Modifiers directly describing a conflict campaign ("Russian strikes",
 // "heavy Israeli drone strikes"), stopping at prepositions/subordinators and
 // non-campaign duration nouns so "in three days of national mourning after
@@ -222,7 +222,7 @@ const NEW_EVENT = [
   new RegExp(String.raw`\b(?:killed|wounded|injured|martyred|die(?:s|d)?)\s+(?:in|by|from)\s+(?:a\s+single\s+|one\s+|an?\s+|the\s+)?${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:a\s+single|one|an?)\s+${ATTACK_MODIFIER}(?:${SINGLE_ATTACK}|bombardment)\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:overnight|daytime|single)\s+${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
-  new RegExp(String.raw`\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)|in\s+(?:${ANY_MONTH}|20\d\d))\b`, 'i'),
+  /\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)\b/i,
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
   new RegExp(String.raw`\b${SINGLE_DISASTER}\b(?:\s+(?:in|near|off|across|on)\b(?:\s+\S+){1,5})?\s+(?:kills?|killed|wounds?|wounded|injures?|injured|hits?|strikes?|destroys?|leaves?|left|claims?)\b`, 'i'),
