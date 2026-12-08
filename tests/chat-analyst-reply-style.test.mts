@@ -750,7 +750,7 @@ describe('counted list requests and company-beneficiary guidance', () => {
 // reporting on it is available right now", 112 of 150 battery answers carried
 // it, most of them after answering the question (2026-12-07).
 describe('#12103 — the prompt never hands the model the no-current-reporting sentence', () => {
-  const STOCK_GAP = /no current reporting/i;
+  const STOCK_GAP = /no (?:current )?reporting\b|reporting available right now/i;
   const stockCtx: AnalystContext = { ...ctx(), stockTechnicals: '## World Monitor Data: Stock Technicals\n- AAPL close $190.00 (2026-12-04)' } as AnalystContext;
   const empty: AnalystContext = { ...ctx(), worldBrief: '', riskScores: '', forecasts: '', marketData: '', liveHeadlines: '', activeSources: [] };
   const history = [{ role: 'user' as const, content: 'Give me 5 cybersecurity companies benefiting from recent attacks.' }, { role: 'assistant' as const, content: '1. CrowdStrike\n2. Palo Alto Networks' }];
@@ -768,6 +768,12 @@ describe('#12103 — the prompt never hands the model the no-current-reporting s
       }
     });
   }
+
+  it('keeps the post-close attribution guardrail without a stock reporting sentence', () => {
+    const system = buildAnalystSystemPrompt(ctx(), 'market');
+    assert.match(system, /no news line predates that close, say in your own words that you cannot confirm what drove that session's move/);
+    assert.doesNotMatch(system, STOCK_GAP);
+  });
 });
 
 describe('#12097 — ticker questions are answered as stable reference identifiers, never refused as no current reporting', () => {

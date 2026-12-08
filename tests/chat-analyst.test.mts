@@ -4153,7 +4153,7 @@ describe('buildMarketData — each change names its session (#12014)', () => {
   it('the prompt says a closed session\'s change is not today\'s and is not explained by later news', () => {
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'market');
     assert.match(prompt, /A news line marked "after the last US close" came after every quote marked with that close date and cannot explain those moves/);
-    assert.match(prompt, /no news line predates that close, say that no reporting available right now explains that session's move/);
+    assert.match(prompt, /no news line predates that close, say in your own words that you cannot confirm what drove that session's move/);
     assert.match(prompt, /A quote's percent change is the move of the session named beside it/);
     assert.match(prompt, /never call it today's move, and never explain it with news published after that session closed/);
   });
