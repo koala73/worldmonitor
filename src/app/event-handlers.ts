@@ -17,13 +17,16 @@ import {
   shouldSanitizeLockedLayers,
 } from '@/config/map-layer-definitions';
 import {
+  ALL_PANELS,
   FREE_MAX_PANELS,
   FREE_MAX_SOURCES,
   countFreePanelCapUsage,
   enforceFreePanelLimit,
+  getEffectivePanelConfig,
   getInitialPanelSettingsForVariant,
   isFreePanelCapCounted,
   isPanelEntitled,
+  isPanelInVariantDefaults,
   userSetPanelEnabled,
 } from '@/config/panels';
 import { applySetPanelEnabled } from '@/app/panel-enablement';
@@ -2848,8 +2851,14 @@ export class EventHandlerManager implements AppModule {
           const current = this.ctx.panelSettings[key];
           if (!current) {
             this.ctx.panelSettings[key] = { ...nextConfig };
-            trackPanelToggled(key, nextConfig.enabled);
-            enabledChangedCount += 1;
+            const defaultEnabled =
+              Boolean(ALL_PANELS[key])
+              && isPanelInVariantDefaults(key)
+              && getEffectivePanelConfig(key, SITE_VARIANT).enabled;
+            if (nextConfig.enabled !== defaultEnabled) {
+              trackPanelToggled(key, nextConfig.enabled);
+              enabledChangedCount += 1;
+            }
             return;
           }
           const enabledChanged = current.enabled !== nextConfig.enabled;
