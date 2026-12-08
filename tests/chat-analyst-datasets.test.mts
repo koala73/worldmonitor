@@ -17,6 +17,7 @@ import {
   POSTURE_THEATER_NAMES,
   buildAviationDelays,
   buildChokepoints,
+  buildConflictEvents,
   buildCyberThreats,
   buildDiseaseOutbreaks,
   buildDisplacement,
@@ -826,5 +827,295 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     assert.match(out, /0 satellite fire detections in Canada\./);
     assert.doesNotMatch(out, /By region/);
     assert.match(out, /Alberta: 1,200 ha, out of control/);
+  });
+
+  it('conflictEvents routes armed conflict fatality questions and answers Myanmar monthly totals from ucdp-country-months (#12132)', async () => {
+    const question = 'How many people were killed in armed conflict in Myanmar this month?';
+    assert.deepEqual(resolveDatasetIntents(question, question, 'all'), ['conflictEvents']);
+
+    const monthlyPayload = {
+      fetchedAt: snapshot.capturedAt,
+      version: '26.1',
+      candidateVersion: '26.0.10',
+      newestMonth: '2026-10',
+      window: {
+        startMs: Date.parse('2025-11-01T00:00:00.000Z'),
+        endMs: Date.parse('2026-10-31T00:00:00.000Z'),
+        months: { '2026-09': 180, '2026-10': 210 },
+        gapMonths: [],
+        upstreamGapMonths: ['2026-11'],
+        complete: true,
+      },
+      countryMonths: {
+        'Myanmar (Burma)': [
+          ['2026-09', 45, 210],
+          ['2026-10', 62, 318],
+        ],
+        Ukraine: [
+          ['2026-09', 120, 4800],
+          ['2026-10', 135, 5120],
+        ],
+      },
+      countryCount: 2,
+    };
+    const bootstrapPayload = {
+      events: [
+        {
+          id: 'mm-1',
+          country: 'Myanmar (Burma)',
+          dateStart: Date.parse('2026-10-28T00:00:00.000Z'),
+          deathsBest: 14,
+          locationName: 'Sagaing',
+          sideA: 'Government of Myanmar (Burma)',
+          sideB: 'PDF',
+        },
+      ],
+      window: monthlyPayload.window,
+    };
+
+    const read: DatasetReader = async (key) => {
+      if (key === 'conflict:ucdp-country-months:v1') return { status: 'hit', data: monthlyPayload, fetchedAt: snapshot.capturedAt };
+      if (key === 'conflict:ucdp-events-bootstrap:v1') return { status: 'hit', data: bootstrapPayload, fetchedAt: snapshot.capturedAt };
+      return { status: 'miss', data: null, fetchedAt: null };
+    };
+
+    const [block] = await blocksFor(question, 'all', read);
+    assert.equal(block!.id, 'conflictEvents');
+    assert.equal(block!.loaded, true);
+    assert.match(block!.text, /Newest month UCDP has published: 2026-10/);
+    assert.match(block!.text, /Myanmar \(Burma\) \(528 deaths, 107 events in window\): 2026-10: 318 deaths \(62 events\); 2026-09: 210 deaths \(45 events\)/);
+    assert.match(block!.text, /sample only, not a complete total/);
+    assert.match(block!.text, /\nIn World Monitor: the Armed Conflict Events panel and the Armed Conflict Events map layer\.$/);
+
+    // Global question ranks highest-fatality countries in the newest published month.
+    const globalOut = buildConflictEvents(monthlyPayload, bootstrapPayload, input('Which countries had the most armed conflict deaths?'))!;
+    assert.match(globalOut, /Monthly totals worldwide: 2026-10: 5,438 deaths \(197 events\); 2026-09: 5,010 deaths \(165 events\)/);
+    assert.match(globalOut, /Highest-fatality countries in 2026-10:\n- Ukraine: 5,120 deaths/);
+
+    // Country with no UCDP events reports absence cleanly.
+    const quietOut = buildConflictEvents(monthlyPayload, bootstrapPayload, input('How many people were killed in armed conflict in Japan?'))!;
+    assert.match(quietOut, /- Japan: no UCDP conflict events recorded in the window through 2026-10\./);
+
+    // Missing country-months key emits partial-load notice and refuses to sum sample rows.
+    const partialRead: DatasetReader = async (key) => (key === 'conflict:ucdp-events-bootstrap:v1'
+      ? { status: 'hit', data: bootstrapPayload, fetchedAt: snapshot.capturedAt }
+      : { status: 'miss', data: null, fetchedAt: null });
+    const [partial] = await blocksFor(question, 'all', partialRead);
+    assert.equal(partial!.loaded, true);
+    assert.match(partial!.text, /Not loaded for this answer: monthly conflict totals by country\./);
+    assert.match(partial!.text, /do not sum these into a country total/i);
+  });
+
+  it('conflictEvents reports partial/incomplete windows, compares countries with regions, attributes Gaza samples to Palestine, and emits all totals before samples', () => {
+    const monthlyPayload = {
+      fetchedAt: Date.UTC(2026, 10, 15, 6, 0, 0),
+      newestMonth: '2026-10',
+      window: {
+        startMs: Date.UTC(2025, 9, 15),
+        endMs: Date.UTC(2026, 9, 20),
+        gapMonths: ['2026-04'],
+        upstreamGapMonths: ['2026-05'],
+        complete: false,
+      },
+      countryMonths: {
+        Ukraine: [
+          ['2025-10', 12, 100], ['2025-11', 20, 200], ['2025-12', 20, 200],
+          ['2026-01', 20, 200], ['2026-02', 20, 200], ['2026-03', 20, 200],
+          ['2026-06', 20, 200], ['2026-07', 20, 200], ['2026-08', 20, 200],
+          ['2026-09', 20, 200], ['2026-10', 25, 300],
+        ],
+        Israel: [['2026-10', 3, 12]],
+        Palestine: [['2026-10', 40, 260]],
+        'Myanmar (Burma)': [['2026-10', 30, 180]],
+      },
+      countryCount: 4,
+    };
+    const bootstrapPayload = {
+      events: [
+        {
+          country: 'Israel',
+          locationName: 'Gaza City',
+          dateStart: Date.UTC(2026, 9, 18),
+          deathsBest: 19,
+          sideA: 'Government of Israel',
+          sideB: 'Hamas',
+        },
+        {
+          country: 'Ukraine',
+          locationName: 'Donetsk',
+          dateStart: Date.UTC(2026, 9, 19),
+          deathsBest: 11,
+          sideA: 'Government of Russia',
+          sideB: 'Government of Ukraine',
+        },
+      ],
+      window: monthlyPayload.window,
+    };
+
+    // 1. Partial start month + incomplete + gapMonths surfaced; endDay before month-end is NOT falsely flagged partial.
+    const compareOut = buildConflictEvents(
+      monthlyPayload,
+      bootstrapPayload,
+      input('Compare armed conflict deaths in Ukraine and the Middle East'),
+    )!;
+    assert.match(compareOut, /2025-10-15 to 2026-10-20/);
+    assert.match(compareOut, /2025-10 is partial \(window starts 2025-10-15\)/);
+    assert.doesNotMatch(compareOut, /2026-10 is partial/);
+    assert.match(compareOut, /window incomplete \(missing months: 2026-04\)/);
+    assert.match(compareOut, /upstream gap months: 2026-05/);
+
+    // 2. Both Ukraine and Middle East appear, and samples come after both totals.
+    assert.match(compareOut, /- Ukraine \(2,200 deaths, 217 events in window\):/);
+    assert.match(compareOut, /- the Middle East \(272 deaths, 43 events in window\): 2026-10: 272 deaths \(43 events\)\./);
+    assert.ok(
+      compareOut.indexOf('- the Middle East') < compareOut.indexOf('Recent sample events in Ukraine'),
+      'region totals must precede sample events',
+    );
+
+    // 3. Absent country on an incomplete window qualifies the absence.
+    const quietIncomplete = buildConflictEvents(monthlyPayload, bootstrapPayload, input('Armed conflict deaths in Japan'))!;
+    assert.match(quietIncomplete, /window incomplete — absence may reflect missing coverage/);
+
+    // 4. Gaza sample coded under UCDP country "Israel" is attributed to Palestine, not Israel.
+    const israelOut = buildConflictEvents(monthlyPayload, bootstrapPayload, input('Armed conflict deaths in Israel'))!;
+    assert.doesNotMatch(israelOut, /Gaza City/);
+    const palestineOut = buildConflictEvents(monthlyPayload, bootstrapPayload, input('Armed conflict deaths in Palestine'))!;
+    assert.match(palestineOut, /Gaza City/);
+  });
+
+  it('conflictEvents keeps all 4 compared countries with full 13-month histories inside the 1,800-char loader cap', async () => {
+    const fullYear = (base: number) => [
+      ['2025-10', 10, base], ['2025-11', 10, base], ['2025-12', 10, base],
+      ['2026-01', 10, base], ['2026-02', 10, base], ['2026-03', 10, base],
+      ['2026-04', 10, base], ['2026-05', 10, base], ['2026-06', 10, base],
+      ['2026-07', 10, base], ['2026-08', 10, base], ['2026-09', 10, base],
+      ['2026-10', 10, base],
+    ];
+    const monthlyPayload = {
+      fetchedAt: Date.UTC(2026, 10, 15, 6, 0, 0),
+      newestMonth: '2026-10',
+      window: { startMs: Date.UTC(2025, 9, 1), endMs: Date.UTC(2026, 9, 31), complete: true },
+      countryMonths: {
+        Ukraine: fullYear(500),
+        Sudan: fullYear(400),
+        'Myanmar (Burma)': fullYear(300),
+        Palestine: fullYear(200),
+        Indonesia: [['2026-10', 2, 5]],
+        'Papua New Guinea': [['2026-10', 10, 80]],
+        India: [['2026-10', 15, 60]],
+      },
+      countryCount: 7,
+    };
+    const read: DatasetReader = async (key) => (key === 'conflict:ucdp-country-months:v1'
+      ? { status: 'hit', data: monthlyPayload, fetchedAt: snapshot.capturedAt }
+      : { status: 'miss', data: null, fetchedAt: null });
+    const [block] = await blocksFor('Compare armed conflict deaths in Ukraine, Sudan, Myanmar, and Palestine in June 2026', 'all', read);
+    assert.ok(block && block.text.length <= MAX_DATASET_BLOCK_CHARS);
+    assert.match(block.text, /each UCDP event counts at least 1 death in the daily aggregate/);
+    assert.match(block.text, /- Ukraine .*2026-06: 500 deaths/);
+    assert.match(block.text, /- Sudan .*2026-06: 400 deaths/);
+    assert.match(block.text, /- Myanmar \(Burma\) .*2026-06: 300 deaths/);
+    assert.match(block.text, /- Palestinian Territories .*2026-06: 200 deaths/);
+
+    // Region-only comparison emits separate lines per named region.
+    const regionOut = buildConflictEvents(
+      monthlyPayload,
+      null,
+      input('Compare armed conflict deaths in the Middle East and South Asia'),
+    )!;
+    assert.match(regionOut, /- the Middle East \(2,600 deaths, 130 events in window\):/);
+    assert.match(regionOut, /- South Asia \(60 deaths, 15 events in window\):/);
+
+    // Single-region query also ranks highest-fatality countries within that region,
+    // and respects an explicitly requested month when ranking.
+    const singleRegionOut = buildConflictEvents(
+      monthlyPayload,
+      null,
+      input('Which countries in the Middle East had the most armed conflict deaths?'),
+    )!;
+    assert.match(singleRegionOut, /- the Middle East \(2,600 deaths, 130 events in window\):/);
+    assert.match(singleRegionOut, /Highest-fatality countries in 2026-10 \(the Middle East\):\n- Palestine: 200 deaths/);
+
+    const singleRegionMonthOut = buildConflictEvents(
+      monthlyPayload,
+      null,
+      input('Which countries in the Middle East had the most armed conflict deaths in June 2026?'),
+    )!;
+    assert.match(singleRegionMonthOut, /Highest-fatality countries in 2026-06 \(the Middle East\):\n- Palestine: 200 deaths \(10 events\) in 2026-06/);
+
+    // Requesting an unpublished future month falls back to newestMonth instead of fabricating 0 deaths.
+    const unpublishedMonthOut = buildConflictEvents(
+      monthlyPayload,
+      null,
+      input('Which countries in the Middle East had the most armed conflict deaths in December 2026?'),
+    )!;
+    assert.match(unpublishedMonthOut, /Highest-fatality countries in 2026-10 \(the Middle East\):\n- Palestine: 200 deaths/);
+    assert.doesNotMatch(unpublishedMonthOut, /0 deaths \(0 events\) in 2026-12/);
+
+    // 4-country query naming many months still respects maxMonths and keeps all 4 countries within 1,800 chars.
+    const [manyMonthsBlock] = await blocksFor(
+      'Compare armed conflict deaths in Ukraine, Sudan, Myanmar, and Palestine for 2026-01, 2026-02, 2026-03, 2026-04, 2026-05, 2026-06, 2026-07, 2026-08',
+      'all',
+      read,
+    );
+    assert.ok(manyMonthsBlock && manyMonthsBlock.text.length <= MAX_DATASET_BLOCK_CHARS);
+    assert.match(manyMonthsBlock.text, /- Ukraine /);
+    assert.match(manyMonthsBlock.text, /- Sudan /);
+    assert.match(manyMonthsBlock.text, /- Myanmar \(Burma\) /);
+    assert.match(manyMonthsBlock.text, /- Palestinian Territories /);
+
+    // Numeric "2026-06" (normalized to "2026 06" by normalizePhrase) is also retained in a 4-country comparison.
+    const [numericMonthBlock] = await blocksFor(
+      'Compare armed conflict deaths in Ukraine, Sudan, Myanmar, and Palestine in 2026-06',
+      'all',
+      read,
+    );
+    assert.ok(numericMonthBlock && numericMonthBlock.text.length <= MAX_DATASET_BLOCK_CHARS);
+    assert.match(numericMonthBlock.text, /2026-06: 500 deaths/);
+
+    // Worldwide query (scope === null) still extracts the requested month for country ranking,
+    // and trailing counts after a named month ("June 2026? 10 is enough") are not misread as October.
+    const [worldwideMonthBlock] = await blocksFor(
+      'Which countries had the most armed conflict deaths in June 2026? 10 is enough',
+      'all',
+      read,
+    );
+    assert.ok(worldwideMonthBlock);
+    assert.match(worldwideMonthBlock.text, /Highest-fatality countries in 2026-06:/);
+
+    // Worldwide query requesting an older month retains that month in Monthly totals worldwide too.
+    const [worldwideOldMonthBlock] = await blocksFor(
+      'How many people were killed in armed conflict worldwide in January 2026?',
+      'all',
+      read,
+    );
+    assert.ok(worldwideOldMonthBlock);
+    assert.match(worldwideOldMonthBlock.text, /Monthly totals worldwide:.*2026-01: 1,400 deaths \(40 events\)/);
+    assert.match(worldwideOldMonthBlock.text, /Highest-fatality countries in 2026-01:/);
+
+    // Follow-up without a month in the current turn inherits the month from scope.residualQuery.
+    const followUpInput = input('Which countries in the Middle East had the most armed conflict deaths in June 2026?');
+    const followUpOut = buildConflictEvents(monthlyPayload, null, {
+      ...followUpInput,
+      question: ' show more details ',
+    })!;
+    assert.match(followUpOut, /Highest-fatality countries in 2026-06 \(the Middle East\):/);
+
+    // Requested month listed in window.gapMonths reports unavailable coverage instead of zero-death rankings.
+    const gappedPayload = {
+      ...monthlyPayload,
+      window: { ...monthlyPayload.window, complete: false, gapMonths: ['2026-04'] },
+    };
+    const gapRegionOut = buildConflictEvents(
+      gappedPayload,
+      null,
+      input('Which countries in the Middle East had the most armed conflict deaths in April 2026?'),
+    )!;
+    assert.match(gapRegionOut, /Highest-fatality countries in 2026-04 \(the Middle East\): unavailable \(missing from UCDP window coverage\)\./);
+    assert.doesNotMatch(gapRegionOut, /0 deaths \(0 events\) in 2026-04/);
+
+    // Country ISO2 identity prevents Papua New Guinea from matching Indonesia via "Papua".
+    const indonesiaOut = buildConflictEvents(monthlyPayload, null, input('Armed conflict deaths in Indonesia'))!;
+    assert.match(indonesiaOut, /- Indonesia \(5 deaths, 2 events in window\): 2026-10: 5 deaths \(2 events\)\./);
   });
 });

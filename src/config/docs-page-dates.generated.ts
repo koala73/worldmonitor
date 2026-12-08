@@ -452,7 +452,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "signal-intelligence": {"datePublished":"2026-03-12","dateModified":"2026-11-13"},
   "signal-intelligence/entity-correlation": {"datePublished":"2026-11-13","dateModified":"2026-12-01"},
   "signal-intelligence/sources-context-and-aggregation": {"datePublished":"2026-11-13","dateModified":"2026-12-01"},
-  "source-attribution": {"datePublished":"2026-08-12","dateModified":"2026-12-07"},
+  "source-attribution": {"datePublished":"2026-08-12","dateModified":"2026-12-08"},
   "strategic-risk": {"datePublished":"2026-03-12","dateModified":"2026-11-16"},
   "support": {"datePublished":"2026-07-05","dateModified":"2026-11-13"},
   "terms": {"datePublished":"2026-07-10","dateModified":"2026-12-04"},

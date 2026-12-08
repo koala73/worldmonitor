@@ -22,11 +22,10 @@ import {
   type TripwireStatus,
 } from "../shared/investigation-domain";
 import {
-  evidenceItemValidator,
-  gateVerdictsValidator,
   investigationStatusValidator,
   sensorSpecValidator,
   sensorStatusValidator,
+  upsertCandidateArgs,
 } from "./lib/investigationValidators";
 
 const TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS: Partial<Record<InvestigationStatus, TripwireStatus>> = {
@@ -74,26 +73,7 @@ function canonicalJson(value: unknown): string {
 }
 
 export const upsertCandidate = internalMutation({
-  args: {
-    investigationId: v.string(),
-    domain: v.string(),
-    title: v.string(),
-    countryIso2: v.optional(v.string()),
-    region: v.optional(v.string()),
-    thesisSummary: v.string(),
-    nullHypothesisSummary: v.string(),
-    status: investigationStatusValidator,
-    shadowOnly: v.optional(v.boolean()),
-    gateVerdicts: gateVerdictsValidator,
-    evidenceItems: v.array(evidenceItemValidator),
-    sensorId: v.optional(v.string()),
-    forecastProbability: v.number(),
-    baseRateBaseline: v.number(),
-    tripwireDeadline: v.number(),
-    tripwireCondition: v.string(),
-    createdAt: v.number(),
-    updatedAt: v.number(),
-  },
+  args: upsertCandidateArgs,
   handler: async (ctx, args) => {
     if (args.status === "retracted") {
       throw new ConvexError({ code: "FORBIDDEN_RETRACTION" });

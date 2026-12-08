@@ -42,7 +42,7 @@ function llmJson(
   return { choices: [{ message: { content }, finish_reason: finishReason }], usage };
 }
 
-const CHAIN_PAID_MODEL = 'google/gemini-2.5-flash';
+const CHAIN_PAID_MODEL = 'google/gemini-3.5-flash-lite';
 
 function isPaidOpenRouter(init) {
   return JSON.parse(String(init.body || '{}')).model === CHAIN_PAID_MODEL;
@@ -117,7 +117,7 @@ test('llm-chain: reaches both fixed OpenRouter free models with routing intact',
 
   assert.equal(text, 'backup free answer');
   assert.deepEqual(attempted.map(body => body.model), [
-    'google/gemini-2.5-flash',
+    'google/gemini-3.5-flash-lite',
     'google/gemma-4-26b-a4b-it:free',
     'nvidia/nemotron-3.5-super-vl:free',
   ]);
@@ -146,7 +146,7 @@ test('llm-chain: an exact allowlist prevents fallback models from changing a pin
   });
 
   assert.equal(text, null);
-  assert.deepEqual(attempted, ['google/gemini-2.5-flash']);
+  assert.deepEqual(attempted, ['google/gemini-3.5-flash-lite']);
 });
 
 test('llm-chain: a per-call model override moves both the request and its telemetry off the chain default', async () => {
@@ -166,14 +166,14 @@ test('llm-chain: a per-call model override moves both the request and its teleme
 
   const overridden = await callLLM('system', 'user prompt', {
     allowedProviders: ['openrouter'],
-    modelOverrides: { openrouter: 'google/gemini-3.5-flash-lite' },
+    modelOverrides: { openrouter: 'google/gemini-3.5-flash' },
     stage: 'brief-digest-cron',
   });
 
   assert.equal(overridden, 'overridden brief prose');
-  assert.deepEqual(attempted, ['google/gemini-3.5-flash-lite']);
+  assert.deepEqual(attempted, ['google/gemini-3.5-flash']);
   assert.equal(captured.length, 1);
-  assert.equal(captured[0].model, 'google/gemini-3.5-flash-lite');
+  assert.equal(captured[0].model, 'google/gemini-3.5-flash');
 
   const unoverridden = await callLLM('system', 'user prompt', {
     allowedProviders: ['openrouter'],
@@ -181,9 +181,9 @@ test('llm-chain: a per-call model override moves both the request and its teleme
   });
 
   assert.equal(unoverridden, 'overridden brief prose');
-  assert.deepEqual(attempted, ['google/gemini-3.5-flash-lite', 'google/gemini-2.5-flash']);
+  assert.deepEqual(attempted, ['google/gemini-3.5-flash', 'google/gemini-3.5-flash-lite']);
   assert.equal(captured.length, 2);
-  assert.equal(captured[1].model, 'google/gemini-2.5-flash');
+  assert.equal(captured[1].model, 'google/gemini-3.5-flash-lite');
 });
 
 test('llm-chain: rejects length-limited prose and falls through to the next provider', async () => {

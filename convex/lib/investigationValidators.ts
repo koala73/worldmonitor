@@ -51,6 +51,7 @@ export const evidenceItemValidator = v.object({
   evidenceId: v.string(),
   kind: v.string(),
   publisherFamily: v.string(),
+  sourceName: v.optional(v.string()),
   value: v.string(),
   unit: v.string(),
   factText: v.string(),
@@ -58,6 +59,29 @@ export const evidenceItemValidator = v.object({
   observedAt: v.number(),
   verdict: gate1VerdictValidator,
 });
+
+// The relay forwards the seeder's payload to upsertCandidate as is, so this
+// object is the write contract scripts/seed-investigations.mjs must match.
+export const upsertCandidateArgs = {
+  investigationId: v.string(),
+  domain: v.string(),
+  title: v.string(),
+  countryIso2: v.optional(v.string()),
+  region: v.optional(v.string()),
+  thesisSummary: v.string(),
+  nullHypothesisSummary: v.string(),
+  status: investigationStatusValidator,
+  shadowOnly: v.optional(v.boolean()),
+  gateVerdicts: gateVerdictsValidator,
+  evidenceItems: v.array(evidenceItemValidator),
+  sensorId: v.optional(v.string()),
+  forecastProbability: v.number(),
+  baseRateBaseline: v.number(),
+  tripwireDeadline: v.number(),
+  tripwireCondition: v.string(),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+};
 
 export const sensorSpecValidator = v.object({
   sensorId: v.string(),
