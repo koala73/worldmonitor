@@ -1000,17 +1000,34 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
         Sudan: fullYear(400),
         'Myanmar (Burma)': fullYear(300),
         Palestine: fullYear(200),
+        Indonesia: [['2026-10', 2, 5]],
+        'Papua New Guinea': [['2026-10', 10, 80]],
+        India: [['2026-10', 15, 60]],
       },
-      countryCount: 4,
+      countryCount: 7,
     };
     const read: DatasetReader = async (key) => (key === 'conflict:ucdp-country-months:v1'
       ? { status: 'hit', data: monthlyPayload, fetchedAt: snapshot.capturedAt }
       : { status: 'miss', data: null, fetchedAt: null });
-    const [block] = await blocksFor('Compare armed conflict deaths in Ukraine, Sudan, Myanmar, and Palestine', 'all', read);
+    const [block] = await blocksFor('Compare armed conflict deaths in Ukraine, Sudan, Myanmar, and Palestine in June 2026', 'all', read);
     assert.ok(block && block.text.length <= MAX_DATASET_BLOCK_CHARS);
-    assert.match(block.text, /- Ukraine /);
-    assert.match(block.text, /- Sudan /);
-    assert.match(block.text, /- Myanmar \(Burma\) /);
-    assert.match(block.text, /- Palestinian Territories /);
+    assert.match(block.text, /each UCDP event counts at least 1 death in the daily aggregate/);
+    assert.match(block.text, /- Ukraine .*2026-06: 500 deaths/);
+    assert.match(block.text, /- Sudan .*2026-06: 400 deaths/);
+    assert.match(block.text, /- Myanmar \(Burma\) .*2026-06: 300 deaths/);
+    assert.match(block.text, /- Palestinian Territories .*2026-06: 200 deaths/);
+
+    // Region-only comparison emits separate lines per named region.
+    const regionOut = buildConflictEvents(
+      monthlyPayload,
+      null,
+      input('Compare armed conflict deaths in the Middle East and South Asia'),
+    )!;
+    assert.match(regionOut, /- the Middle East \(2,600 deaths, 130 events in window\):/);
+    assert.match(regionOut, /- South Asia \(60 deaths, 15 events in window\):/);
+
+    // Country ISO2 identity prevents Papua New Guinea from matching Indonesia via "Papua".
+    const indonesiaOut = buildConflictEvents(monthlyPayload, null, input('Armed conflict deaths in Indonesia'))!;
+    assert.match(indonesiaOut, /- Indonesia \(5 deaths, 2 events in window\): 2026-10: 5 deaths \(2 events\)\./);
   });
 });
