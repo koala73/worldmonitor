@@ -249,6 +249,10 @@ describe('formatOutput', () => {
   it('keeps --raw strings verbatim when output is not a terminal', () => {
     assert.equal(formatOutput(hostile, { raw: true, terminal: false }), hostile);
   });
+  it('escapes --raw JSON only when output is a terminal', () => {
+    assert.equal(formatOutput({ t: hostile }, { raw: true, terminal: false }), JSON.stringify({ t: hostile }, null, 2));
+    assert.doesNotMatch(formatOutput({ t: hostile }, { raw: true, terminal: true }), TERMINAL_CONTROLS);
+  });
 });
 
 // A tiny fetch stub so run() can be exercised with no network.

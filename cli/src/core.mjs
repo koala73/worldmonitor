@@ -340,14 +340,15 @@ export function escapeTerminalControls(text, keep = '') {
 // JSON output stays valid JSON with the same value: JSON.stringify already
 // escapes C0 inside strings, so the only raw C0 left is pretty-print newlines,
 // and every other control can only sit inside a string, where \uXXXX is legal.
-// `--raw` text is escaped only when it is bound for a terminal, so a pipe still
-// gets the body verbatim.
+// With `--raw`, output is escaped only when it is bound for a terminal, so a
+// pipe still gets the characters the server sent.
 export function formatOutput(value, options = {}) {
   if (options.raw && typeof value === 'string') {
     return options.terminal ? escapeTerminalControls(value, '\n\t') : value;
   }
   const json = options.compact ? JSON.stringify(value) : JSON.stringify(value, null, 2);
-  return json === undefined ? json : escapeTerminalControls(json, '\n');
+  if (json === undefined || (options.raw && !options.terminal)) return json;
+  return escapeTerminalControls(json, '\n');
 }
 
 // Flatten an OpenAPI document into printable operation rows, optionally scoped
