@@ -51,6 +51,11 @@ describe('ais-relay parseGscpiCsv', () => {
       { date: '2026-01-01', value: 0.42 },
     ]);
   });
+
+  it('skips rows whose year is neither two nor four digits', () => {
+    const observations = parseGscpiCsv('Date,v\n31-Jan-026,0.1\n31-Jan-2026x,0.2\n31-Jan-,0.3\n28-Feb-26,0.4');
+    assert.deepEqual(observations, [{ date: '2026-02-01', value: 0.4 }]);
+  });
 });
 
 describe('ais-relay gscpiMonthsBehind', () => {
@@ -90,15 +95,33 @@ function relaySeeder(csvText) {
   return { seedGscpi, writes, expires, retries };
 }
 
+const GSCPI_MAX_MONTHS_BEHIND = Number(RELAY_SOURCE.match(/const GSCPI_MAX_MONTHS_BEHIND = (\d+);/)[1]);
+
+function nyFedDate(monthsAgo) {
+  const d = new Date();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() - monthsAgo);
+  const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+  return `28-${mon}-${String(d.getUTCFullYear() % 100).padStart(2, '0')}`;
+}
+
 describe('ais-relay seedGscpi freshness gate', () => {
   it('writes a series whose newest month is recent', async () => {
-    const now = new Date();
-    const yy = String(now.getUTCFullYear() % 100).padStart(2, '0');
-    const mon = now.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
-    const { seedGscpi, writes } = relaySeeder(`Date,v\n30-Sep-97,-0.5\n28-${mon}-${yy},1.1`);
+    const { seedGscpi, writes } = relaySeeder(`Date,v\n30-Sep-97,-0.5\n${nyFedDate(0)},1.1`);
     await seedGscpi();
     assert.equal(writes.length, 1);
     assert.equal(writes[0].payload.series.observations.at(-1).value, 1.1);
+  });
+
+  it('writes at the staleness limit and refuses one month past it', async () => {
+    const atLimit = relaySeeder(`Date,v\n30-Sep-97,-0.5\n${nyFedDate(GSCPI_MAX_MONTHS_BEHIND)},0.9`);
+    await atLimit.seedGscpi();
+    assert.equal(atLimit.writes.length, 1);
+
+    const pastLimit = relaySeeder(`Date,v\n30-Sep-97,-0.5\n${nyFedDate(GSCPI_MAX_MONTHS_BEHIND + 1)},0.9`);
+    await pastLimit.seedGscpi();
+    assert.equal(pastLimit.writes.length, 0);
+    assert.equal(pastLimit.retries.length, 1);
   });
 
   it('refuses to write a series whose newest month is years old', async () => {

@@ -8506,7 +8506,7 @@ function parseGscpiCsv(text) {
     if (parts.length !== 3) continue;
     const mon = MONTH_MAP[parts[1]];
     if (!mon || !/^(\d{2}|\d{4})$/.test(parts[2])) continue;
-    // The series starts in September 1997, so two-digit 97-99 are 19xx.
+    // The series starts in September 1997, so two-digit 90-99 are 19xx.
     const yy = Number(parts[2]);
     const year = parts[2].length === 4 ? yy : yy >= 90 ? 1900 + yy : 2000 + yy;
     observations.push({ date: `${year}-${mon}-01`, value });
