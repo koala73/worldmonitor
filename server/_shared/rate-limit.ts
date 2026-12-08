@@ -950,7 +950,8 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // at 1 request/second across both handlers. Each caller may spend at most 10
   // of those misses per minute (`rl:scope:reverse-geocode-miss:*`) so one
   // IP or principal cannot hold the whole provider budget. Callers without a
-  // user principal (anonymous, enterprise keys) are keyed by IP and share that
+  // stamped principal (anonymous, enterprise keys, and browser sessions, since
+  // this route runs no session check) are keyed by IP and share that
   // allowance across both handlers; a gateway-stamped principal has one
   // allowance across its IPs on the gateway route. Batch sub-requests are
   // keyed to the batch caller (#12215).
