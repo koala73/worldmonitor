@@ -197,9 +197,10 @@ describe('parseYesPrice', () => {
 });
 
 describe('selectPricedPolymarketMarket', () => {
-  it('skips a higher-volume non-Yes sibling and picks the highest-volume Yes/No sibling', () => {
+  it('skips higher-volume siblings with non-Yes outcomes or malformed prices', () => {
     const result = selectPricedPolymarketMarket([
       { question: 'SpaceX or OpenAI higher IPO Market Cap?', volumeNum: 500_000, outcomes: '["SpaceX","OpenAI"]', outcomePrices: '["0.822","0.178"]' },
+      { question: 'Will both companies IPO in 2026?', volumeNum: 100_000, outcomes: '["Yes","No"]', outcomePrices: '["0.73",null]' },
       { question: 'Will SpaceX IPO in 2026?', volumeNum: 80_000, outcomes: '["No","Yes"]', outcomePrices: '["0.35","0.65"]' },
       { question: 'Will OpenAI IPO in 2026?', volumeNum: 40_000, outcomes: '["Yes","No"]', outcomePrices: '["0.40","0.60"]' },
     ]);

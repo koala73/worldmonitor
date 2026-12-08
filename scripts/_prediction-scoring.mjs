@@ -61,11 +61,13 @@ export function parseYesPrice(market) {
 
   const labels = outcomes.map(o => (typeof o === 'string' ? o.trim().toLowerCase() : ''));
   const yesIndex = labels.indexOf('yes');
-  if (yesIndex === -1 || !labels.includes('no')) return null;
+  const noIndex = labels.indexOf('no');
+  if (yesIndex === -1 || noIndex === -1) return null;
 
-  const p = parseProbabilityValue(prices[yesIndex], 0);
-  if (p === null) return null;
-  return +(p * 100).toFixed(1);
+  const yesPrice = parseProbabilityValue(prices[yesIndex], 0);
+  const noPrice = parseProbabilityValue(prices[noIndex], 0);
+  if (yesPrice === null || noPrice === null) return null;
+  return +(yesPrice * 100).toFixed(1);
 }
 
 // Pick the highest-volume active Polymarket market with a verified Yes price;
