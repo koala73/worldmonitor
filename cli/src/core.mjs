@@ -375,8 +375,9 @@ DASHBOARD
   tui                      Interactive terminal dashboard: news, markets, conflict,
                            cyber, climate, predictions, live TV, intel, system
                            (--theme <id>, --no-anim, --fps <n>; no key required)
-  web                      Original web dashboard: run from a repository checkout,
-                           starts its Vite dev server; otherwise opens worldmonitor.app
+  web                      Original web dashboard: opens worldmonitor.app. From a
+                           checkout, node cli/bin/worldmonitor.mjs web starts its
+                           Vite dev server instead
                            (--hosted, --port <n>, --no-open, --url <url>)
 
 DATA COMMANDS (MCP tools/call — need --api-key except call get_sources)
