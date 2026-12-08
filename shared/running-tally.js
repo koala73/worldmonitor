@@ -228,6 +228,7 @@ const NEW_EVENT = [
   new RegExp(String.raw`\b(?:killed|wounded|injured|martyred|die(?:s|d)?)\s+(?:in|by|from)\s+(?:a\s+single\s+|one\s+|an?\s+|the\s+)?${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:a\s+single|one|an?)\s+${ATTACK_MODIFIER}(?:${SINGLE_ATTACK}|bombardment)\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:overnight|daytime|single)\s+${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
+  /\bopen(?:s|ed|ing)?\s+fire\b/i,
   /\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)\b/i,
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,

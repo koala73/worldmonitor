@@ -216,6 +216,7 @@ const NEW_EVENTS = [
   '50 civilians die in an earthquake in November',
   'In November, 500 drones will be launched',
   'Israel continues to attack a hospital where 50 civilians were killed in November',
+  'In November, gunmen opened fire killing 50',
 ];
 
 describe('isRunningTally', () => {
