@@ -631,7 +631,9 @@ function cryptoRows(payload: unknown): QuoteRow[] {
 function selectCrypto(payload: unknown, keywords: string[], currentTurnTerms: string[] = keywords): QuoteRow[] {
   const saysCrypto = findMatchingKeywords(CRYPTO_WORD_TOKENS, keywords).length > 0;
   const namesUnambiguousCoin = findMatchingKeywords(CRYPTO_COIN_CUES, keywords).length > 0;
-  const namesWordNamed = (saysCrypto || namesUnambiguousCoin)
+  const currentHasCryptoCue = findMatchingKeywords(CRYPTO_WORD_TOKENS, currentTurnTerms).length > 0
+    || findMatchingKeywords(CRYPTO_COIN_CUES, currentTurnTerms).length > 0;
+  const namesWordNamed = currentHasCryptoCue
     && findMatchingKeywords(CRYPTO_WORD_NAMED_CUES, currentTurnTerms).length > 0;
   if (namesUnambiguousCoin || namesWordNamed) {
     const rows = cryptoRows(payload).filter((row) => {

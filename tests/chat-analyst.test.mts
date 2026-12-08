@@ -2072,6 +2072,15 @@ describe('#12106 — crypto, European indices and the dollar index reach the Mar
     );
     assert.match(followUp, /Bitcoin \(BTC\)/, `got:\n${followUp}`);
     assert.match(followUp, /Ethereum \(ETH\)/, `got:\n${followUp}`);
+    // Conversely, a prior-turn coin ("How is Bitcoin doing?") must not turn a current-turn hazard ("avalanche risk") into AVAX.
+    const reverseFollowUp = buildMarketData(
+      null,
+      null,
+      extractKeywords('What is the avalanche risk in the Alps? How is Bitcoin doing?'),
+      undefined,
+      { crypto, currentTurnTerms: extractKeywords('What is the avalanche risk in the Alps?') },
+    );
+    assert.doesNotMatch(reverseFollowUp, /Avalanche \(AVAX\)/, `got:\n${reverseFollowUp}`);
   });
 
   // Review on #12108: the seed lists a missing coin's neighbours, never a
