@@ -53,8 +53,8 @@ export function witsProductGroup(sector: string): string | null {
 }
 
 /**
- * WTO member codes that are not the UN M49 code for the same economy. The MFN
- * series is keyed by WTO codes, so callers already pass these.
+ * WTO member codes that differ from the UN M49 code for the same economy.
+ * Both codes are accepted so callers work whichever code the MFN seed uses.
  */
 const WTO_CODE_ISO3: Readonly<Record<string, string>> = {
   '251': 'fra',
@@ -64,9 +64,7 @@ const WTO_CODE_ISO3: Readonly<Record<string, string>> = {
 };
 
 /**
- * The same four economies keyed the other way: UN M49 to the WTO code the MFN
- * seed (`trade:tariffs:v2:<code>`) is stored under. A caller that resolved a
- * name to M49 must translate before reading that series.
+ * UN M49 to WTO code for the four economies where the two standards diverge.
  */
 export const M49_TO_WTO_CODE: Readonly<Record<string, string>> = {
   '250': '251',
@@ -75,9 +73,48 @@ export const M49_TO_WTO_CODE: Readonly<Record<string, string>> = {
   '756': '757',
 };
 
+/** Reverse mapping: WTO code to UN M49. */
+export const WTO_TO_M49_CODE: Readonly<Record<string, string>> = {
+  '251': '250',
+  '579': '578',
+  '699': '356',
+  '757': '756',
+};
+
+export const EU_REPORTER = '918';
+
+/** EU-27 member states (UN M49). WTO MFN and TRAINS preferences file under 918. */
+export const EU_MEMBER_REPORTERS: ReadonlySet<string> = new Set([
+  '040', '056', '100', '191', '196', '203', '208', '233', '246', '250', '276', '300', '348', '372',
+  '380', '428', '440', '442', '470', '528', '616', '620', '642', '703', '705', '724', '752',
+]);
+
+const own = (map: object, key: string): boolean => Object.prototype.hasOwnProperty.call(map, key);
+
+/** True when `code` is an EU-27 member state (UN M49 or France's WTO code 251). */
+export function isEuMemberReporter(code: string): boolean {
+  const normalized = own(WTO_TO_M49_CODE, code) ? WTO_TO_M49_CODE[code]! : code;
+  return EU_MEMBER_REPORTERS.has(normalized);
+}
+
+/**
+ * Ordered seed reporter codes to try for an MFN tariff lookup:
+ * - EU member states resolve to the common EU tariff (918).
+ * - Economies whose UN M49 and WTO codes differ try the requested code first,
+ *   then its counterpart, so requests succeed whichever code the seed uses.
+ */
+export function mfnReporterCandidates(reporter: string): string[] {
+  if (isEuMemberReporter(reporter)) return [EU_REPORTER];
+  const alternate = own(M49_TO_WTO_CODE, reporter)
+    ? M49_TO_WTO_CODE[reporter]
+    : own(WTO_TO_M49_CODE, reporter)
+      ? WTO_TO_M49_CODE[reporter]
+      : undefined;
+  return alternate ? [reporter, alternate] : [reporter];
+}
+
 const UN_ISO2 = UN_TO_ISO2 as Record<string, string>;
 const ISO3 = ISO2_TO_ISO3 as Record<string, string>;
-const own = (map: object, key: string): boolean => Object.prototype.hasOwnProperty.call(map, key);
 
 /**
  * WITS code (lowercase ISO3) for a 3-digit country code, or null when WITS has

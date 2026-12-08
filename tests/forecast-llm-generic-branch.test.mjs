@@ -544,7 +544,7 @@ test('generic-only market_implications budget is generic timeout plus stage guar
 
 test('critical_signals cache tag includes generic model only when generic is runnable', () => {
   const hostedBaseline = buildCriticalSignalRouteTag(getForecastLlmCallOptions('critical_signals'));
-  assert.equal(hostedBaseline, 'openrouter_google/gemini-2.5-flash');
+  assert.equal(hostedBaseline, 'openrouter_google/gemini-3.5-flash');
   assert.equal(
     hostedBaseline.includes('generic'),
     false,

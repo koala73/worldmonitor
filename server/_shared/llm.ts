@@ -6,6 +6,7 @@ import {
   ANTHROPIC_MESSAGES_URL,
   AnthropicIncompleteError,
   AnthropicRefusalError,
+  AnthropicTruncatedError,
   anthropicComplete,
   anthropicStream,
   getAnthropicApiKey,
@@ -336,6 +337,20 @@ function normalizeFinishReason(finishReason: string | null): string | null {
   return normalized || null;
 }
 
+type StreamTermination = 'complete' | 'length' | 'truncated';
+
+function classifyOpenAiStreamTermination(
+  providerDone: boolean,
+  finishReason: string | null,
+): StreamTermination {
+  if (finishReason !== null) {
+    if (TOKEN_LIMIT_FINISH_REASONS.has(finishReason)) return 'length';
+    if (finishReason === 'error') return 'truncated';
+    return 'complete';
+  }
+  return providerDone ? 'complete' : 'truncated';
+}
+
 // Exported for callers that fetch a provider directly instead of through
 // callLlm (summarize-article's unrestricted path).
 export function isLengthLimitedCompletion(
@@ -557,6 +572,7 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
         };
 
         let hasContent = false;
+        let finishReason: string | null = null;
         try {
           if (providerName === 'anthropic') {
             for await (const delta of anthropicStream({
@@ -576,6 +592,11 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
               emit({ delta });
             }
             clearTimeout(timeoutId);
+            if (streamClosed) {
+              if (hasContent) record(false, 'truncated');
+              await flushLlmEvents(events);
+              return;
+            }
             if (hasContent) {
               record(true);
               emit({ done: true });
@@ -624,6 +645,28 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
           let buf = '';
           let providerDone = false;
 
+          const parseLine = (line: string): { delta?: string } => {
+            if (!line.startsWith('data: ')) return {};
+            const payload = line.slice(6).trim();
+            if (payload === '[DONE]') { providerDone = true; return {}; }
+            try {
+              const chunk = JSON.parse(payload) as {
+                error?: unknown;
+                choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
+              };
+              if (chunk.error != null) {
+                finishReason = 'error';
+                providerDone = true;
+                return {};
+              }
+              const chunkFinishReason = normalizeFinishReason(chunk.choices?.[0]?.finish_reason ?? null);
+              if (chunkFinishReason) finishReason = chunkFinishReason;
+              const delta = chunk.choices?.[0]?.delta?.content;
+              return delta ? { delta } : {};
+            } catch { /* malformed chunk — skip */ }
+            return {};
+          };
+
           while (!streamClosed && !providerDone) {
             const { done, value } = await reader.read();
             if (done) break;
@@ -631,37 +674,53 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
             const lines = buf.split('\n');
             buf = lines.pop() ?? '';
             for (const line of lines) {
-              if (!line.startsWith('data: ')) continue;
-              const payload = line.slice(6).trim();
-              if (payload === '[DONE]') { providerDone = true; break; }
-              try {
-                const chunk = JSON.parse(payload) as {
-                  choices?: Array<{ delta?: { content?: string }; finish_reason?: string }>;
-                };
-                const delta = chunk.choices?.[0]?.delta?.content;
-                if (delta) {
-                  hasContent = true;
-                  emit({ delta });
-                }
-              } catch { /* malformed chunk — skip */ }
+              const { delta } = parseLine(line);
+              if (delta) {
+                hasContent = true;
+                emit({ delta });
+              }
+              if (providerDone) break;
             }
+          }
+          let eofDelta: string | undefined;
+          // A terminal frame can arrive while the provider still holds the connection open.
+          if (providerDone) void reader.cancel().catch(() => {});
+          if (!streamClosed && !providerDone) {
+            buf += decoder.decode();
+            if (buf) eofDelta = parseLine(buf).delta;
           }
           clearTimeout(timeoutId);
 
+          if (streamClosed) {
+            if (hasContent) record(false, 'truncated');
+            await flushLlmEvents(events);
+            return;
+          }
+
+          const termination = classifyOpenAiStreamTermination(providerDone, finishReason);
+          if (eofDelta && (hasContent || termination === 'complete')) {
+            hasContent = true;
+            emit({ delta: eofDelta });
+          }
           if (hasContent) {
-            record(true);
-            emit({ done: true });
+            if (termination === 'complete') {
+              record(true);
+              emit({ done: true });
+            } else {
+              record(false, termination);
+            }
             await closeAndFlush();
             return;
           }
-          record(false, 'empty');
+          record(false, termination === 'complete' ? 'empty' : termination);
         } catch (err) {
           // sentry-coverage-ok: provider failures are expected fallback signals;
           // record() emits the bounded per-attempt telemetry before the chain continues.
           clearTimeout(timeoutId);
           if (hasContent) {
-            // Partial stream — close without done so the client sees it as truncated, not success
-            record(false, 'truncated');
+            const isLength = err instanceof AnthropicIncompleteError
+              || (finishReason !== null && TOKEN_LIMIT_FINISH_REASONS.has(finishReason));
+            record(false, isLength ? 'length' : 'truncated');
             await closeAndFlush();
             return;
           }
@@ -676,6 +735,8 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
             record(false, 'refusal');
           } else if (err instanceof AnthropicIncompleteError) {
             record(false, 'length');
+          } else if (err instanceof AnthropicTruncatedError) {
+            record(false, 'truncated');
           } else {
             record(false, name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'fetch_error');
           }

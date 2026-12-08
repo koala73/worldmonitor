@@ -54,7 +54,7 @@ Series run from about 1990 to 2023 for most reporters. US preferences are report
 
 | Name | Type | Description |
 |------|------|-------------|
-| `reporter` | string | Importing country. Defaults to the United States (`840`). A 3-digit code is passed through, so WTO codes (`699` India) and the EU (`918`, or `"EU"`) work. ISO alpha-2, alpha-3 and English names are also accepted; France, Norway, India and Switzerland are sent as their WTO codes (`251`, `579`, `699`, `757`), which key the MFN series. |
+| `reporter` | string | Importing country. Defaults to the United States (`840`). Accepts a three-digit code, ISO alpha-2 or alpha-3 code, English name, or `"EU"` (`918`). For India, Norway and Switzerland, the MFN lookup accepts both UN M49 and WTO codes. EU members, including France, use the common EU MFN series. When it supplies data for a member, `coverage.filingReporter` is `"918"`. |
 | `partner` | string | Exporting country whose goods are averaged. Omit, or pass `"World"` (`000`), for all partners. The EU is not a partner in this dataset. |
 | `product_group` | string (enum) | Products to average over, in WITS naming: an HS chapter range (`84-85_MachElec` is machinery and electrical equipment) or an aggregate (`Textiles`, `Food`, `Fuels`, `manuf` for manufactures). `all` or omitted averages every product. Any group other than `all` answers from the WITS applied series rather than WTO MFN. |
 | `years` | integer | Years to look back from the most recent available year, counting both ends (10 returns up to 11 calendar years). 0 or omitted: 10. |

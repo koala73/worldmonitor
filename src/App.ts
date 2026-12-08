@@ -293,6 +293,8 @@ import {
   type D0PromptReservation,
 } from '@/services/onboarding-prompt';
 import { getClerkToken, isClerkAuthEnabled } from '@/services/clerk';
+import { getLastViewedCountry } from '@/services/soft-wall';
+import { followCountryWithRetry } from '@/app/soft-wall-controller';
 
 // App already statically loads clerk.ts and widget-store.ts; register them with
 // runtime.ts so enrichInitForPremium never needs a dynamic import() once the
@@ -381,7 +383,7 @@ export class App {
   private disposeDigestTrialOverlay: (() => void) | null = null;
   private digestTrialD0Reservation: D0PromptReservation | null = null;
 
-  private async openDigestTrialConfirm(userId: string): Promise<void> {
+  private async openDigestTrialConfirm(userId: string, countryCode?: string): Promise<void> {
     if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
       this.digestTrialD0Reservation?.release();
       this.digestTrialD0Reservation = null;
@@ -408,9 +410,13 @@ export class App {
     const overlay = mountSignupLifecycleOverlay({
       mode: 's0-confirm',
       emailVerified,
+      recentCountryCode: countryCode ?? getLastViewedCountry()?.code ?? null,
       notice,
       deps: {
         startTrial: (source) => startDigestTrialForUser(userId, source),
+        followCountry: (code) => followCountryWithRetry(userId, code, {
+          isStillActive: () => !this.state.isDestroyed && getAuthState().user?.id === userId,
+        }),
         openNotificationsSettings: () => this.state.unifiedSettings?.open('notifications'),
       },
     });
@@ -1942,6 +1948,9 @@ export class App {
         void this.countryIntel.openCountryBriefByCode(code, resolvedName).catch((err) => {
           console.error('[CountryBrief] Failed to open country brief:', err);
         });
+      },
+      openDigestTrialConfirm: (userId, countryCode) => {
+        void this.openDigestTrialConfirm(userId, countryCode);
       },
       updateFlightSource: (adsb, military) => this.updateFlightSourceIfReady(adsb, military),
       isFreeTierFallbackActive: () => this.freeTierGate.authSettleDeadlineExceeded,

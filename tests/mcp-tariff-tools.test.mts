@@ -158,17 +158,22 @@ describe('get_tariff_averages', () => {
     }
   });
 
-  it('sends the WTO code the MFN seed is keyed by for France, Norway, India and Switzerland', async () => {
-    for (const [name, wto] of [['India', '699'], ['France', '251'], ['NO', '579'], ['CHE', '757']]) {
+  it('sends UN M49 codes for India, France, Norway and Switzerland while passing explicit WTO codes through', async () => {
+    for (const [name, m49] of [['India', '356'], ['France', '250'], ['NO', '578'], ['CHE', '756']]) {
       requested = [];
       await averages._execute({ reporter: name }, BASE, CTX, {});
       const reporter = requested[0]!.searchParams.get('reporting_country')!;
-      assert.equal(reporter, wto, name);
-      assert.equal(tariffTrendSeedKey(reporter), `trade:tariffs:v2:${wto}`);
+      assert.equal(reporter, m49, name);
+      assert.equal(tariffTrendSeedKey(reporter), `trade:tariffs:v2:${m49}`);
+    }
+    for (const wto of ['699', '251', '579', '757']) {
+      requested = [];
+      await averages._execute({ reporter: wto }, BASE, CTX, {});
+      assert.equal(requested[0]!.searchParams.get('reporting_country'), wto);
     }
     requested = [];
     await averages._execute({ reporter: 'US', partner: 'India' }, BASE, CTX, {});
-    assert.equal(requested[0]!.searchParams.get('partner_country'), '699');
+    assert.equal(requested[0]!.searchParams.get('partner_country'), '356');
   });
 
   it('maps each M49 code to a WTO code that WITS reads as the same economy', () => {
@@ -297,6 +302,37 @@ describe('coverage on tariff answers', () => {
     reply = () => json(MFN_WIRE);
     const result = await averages._execute({ reporter: 'US', partner: 'World' }, BASE, CTX, {}) as { coverage: { dataset: string } };
     assert.equal(result.coverage.dataset, 'WTO_MFN');
+  });
+
+  it('averages for an EU member on the MFN series reports filingReporter 918 in coverage', async () => {
+    const euWire = {
+      ...MFN_WIRE,
+      datapoints: MFN_WIRE.datapoints.map((p) => ({ ...p, reportingCountry: 'European Union' })),
+    };
+    reply = () => json(euWire);
+    for (const reporter of ['France', 'Germany', '251']) {
+      const result = await averages._execute({ reporter }, BASE, CTX, {}) as Record<string, unknown>;
+      assert.deepEqual(
+        result.coverage,
+        { ...SCHEDULE_COVERAGE, dataset: 'WTO_MFN', latestYear: 2023, filingReporter: '918' },
+        reporter,
+      );
+      const ajv = new Ajv2020({ strict: false });
+      const validate = ajv.compile(buildPublicTool(averages, { compressDescriptions: false }).outputSchema);
+      assert.ok(validate(result), `${reporter}: ${JSON.stringify(validate.errors)}`);
+    }
+    // Direct EU request does not need filingReporter redirection metadata.
+    const euDirect = await averages._execute({ reporter: 'EU' }, BASE, CTX, {}) as { coverage: Record<string, unknown> };
+    assert.equal(euDirect.coverage.filingReporter, undefined);
+    // NOT_COVERED with no datapoints must not claim an EU series answered.
+    reply = () => json({
+      datapoints: [],
+      fetchedAt: '',
+      upstreamUnavailable: false,
+      unavailableReason: 'TARIFF_TREND_UNAVAILABLE_REASON_NOT_COVERED',
+    });
+    const euNotCovered = await averages._execute({ reporter: 'Germany' }, BASE, CTX, {}) as { coverage: Record<string, unknown> };
+    assert.equal(euNotCovered.coverage.filingReporter, undefined);
   });
 
   it('averages for Germany with a partner: WITS TRAINS and no pointer to the US-only tool', async () => {
