@@ -91,6 +91,9 @@ test.describe('/mcp-upgrade page', () => {
             priceUsd: 14.99,
             priceFormatted: '14.99',
             billingPeriod: 'monthly',
+            standardPriceCents: 3999,
+            standardPriceFormatted: '39.99',
+            savingsPercent: 63,
           },
         }),
       });
@@ -112,13 +115,20 @@ test.describe('/mcp-upgrade page', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(UPGRADE_PAGE);
 
+    await expect(page).toHaveTitle('Upgrade MCP Access — WorldMonitor');
     await expect(page.locator('#eligibleView')).toBeVisible();
     await expect(page.locator('#offerPrice')).toHaveText('$14.99');
+    await expect(page.locator('#offerStandardPrice')).toBeVisible();
+    await expect(page.locator('#offerStandardPrice')).toHaveText('$39.99/mo');
+    await expect(page.locator('#offerSavings')).toBeVisible();
+    await expect(page.locator('#offerSavings')).toHaveText('Save 63%');
     await expect(page.locator('#eligibleEmail')).toHaveText('analyst@worldmonitor.app');
     await expect(page.locator('#checkoutBtn')).toContainText('$14.99/mo');
     await evidenceScreenshot(page, { path: join(EVIDENCE_DIR, 'mcp-upgrade-eligible-desktop.png'), fullPage: true });
 
     await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('#offerStandardPrice')).toBeVisible();
+    await expect(page.locator('#offerSavings')).toBeVisible();
     await expect(page.locator('#checkoutBtn')).toBeVisible();
     await evidenceScreenshot(page, { path: join(EVIDENCE_DIR, 'mcp-upgrade-eligible-mobile.png'), fullPage: true });
 
@@ -146,6 +156,34 @@ test.describe('/mcp-upgrade page', () => {
     await expect(page.locator('body')).not.toContainText('14.99');
     await expect(page.locator('#checkoutBtn')).toBeHidden();
     await evidenceScreenshot(page, { path: join(EVIDENCE_DIR, 'mcp-upgrade-ineligible-desktop.png'), fullPage: true });
+  });
+
+  test('shows signed-out context card without auto-opening modal or leaking price, and opens Clerk on click', async ({ page }) => {
+    await stubClerkModule(page, { signedOut: true });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/mcp-upgrade');
+
+    await expect(page).toHaveTitle('Upgrade MCP Access — WorldMonitor');
+    await expect(page.locator('#signInView')).toBeVisible();
+    await expect(page.locator('#signInTitle')).toHaveText('Sign in to view your MCP upgrade');
+    await expect(page.locator('#signInBtn')).toHaveText('Sign in with World Monitor');
+    await expect(page.locator('body')).not.toContainText('14.99');
+    await expect(page.locator('body')).not.toContainText('39.99');
+    await expect(page.locator('body')).not.toContainText('63%');
+    const openCountBeforeClick = await page.evaluate(() => (window as unknown as { __openSignInCount: number }).__openSignInCount);
+    expect(openCountBeforeClick).toBe(0);
+    await evidenceScreenshot(page, { path: join(EVIDENCE_DIR, 'mcp-upgrade-signedout-desktop.png'), fullPage: true });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await evidenceScreenshot(page, { path: join(EVIDENCE_DIR, 'mcp-upgrade-signedout-mobile.png'), fullPage: true });
+
+    await page.locator('#signInBtn').click();
+    const openCountAfterClick = await page.evaluate(() => (window as unknown as { __openSignInCount: number }).__openSignInCount);
+    expect(openCountAfterClick).toBe(1);
+
+    await page.goto('/mcp-upgrade?checkout=success');
+    await expect(page.locator('#signInView')).toBeVisible();
+    await expect(page.locator('#signInTitle')).toHaveText('Sign in to confirm your Pro activation');
   });
 
   test('polls ?fresh=1 after ?checkout=success, recovers from transient 503, and shows live nonce return link', async ({ page }) => {
@@ -207,6 +245,9 @@ test.describe('/mcp-upgrade page', () => {
             priceUsd: 14.99,
             priceFormatted: '14.99',
             billingPeriod: 'monthly',
+            standardPriceCents: 3999,
+            standardPriceFormatted: '39.99',
+            savingsPercent: 63,
           },
         }),
       });
@@ -289,6 +330,9 @@ test.describe('/mcp-upgrade page', () => {
             priceUsd: 14.99,
             priceFormatted: '14.99',
             billingPeriod: 'monthly',
+            standardPriceCents: 3999,
+            standardPriceFormatted: '39.99',
+            savingsPercent: 63,
           },
         }),
       });

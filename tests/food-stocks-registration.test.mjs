@@ -35,6 +35,7 @@ describe('food stocks production registration (#6440)', () => {
     const bundle = railway.find((entry) => entry.service === 'seed-bundle-resilience');
     assert.ok(bundle?.watchPatterns.includes('scripts/seed-food-stocks.mjs'));
     assert.ok(bundle?.watchPatterns.includes('scripts/_food-stocks-helpers.mjs'));
+    assert.ok(bundle?.watchPatterns.includes('scripts/_gdelt-country-codes.mjs'));
     assert.match(read('scripts/seed-food-stocks.mjs'), /lockTtlMs:\s*540_000/);
     // fetchPhaseTimeoutMs must stay STRICTLY below lockTtlMs so the lock still
     // covers the publish phase after a full-budget fetch.
@@ -95,11 +96,12 @@ describe('food stocks i18n + normalizer parity', () => {
   });
 
   it('the two country-code normalizers agree on the shapes they share', () => {
-    // They are deliberately different at the edges (the seeder accepts PSD's
-    // numeric "00" world code; the RPC treats empty as unfiltered), but the
-    // SHARED contract must not drift - a new WORLD alias or an ISO-2 rule change
-    // has to land in both.
-    for (const input of ['BR', 'br', 'eg', 'WORLD', 'WLD', 'USA', '12', 'Egypt', 'ZZ']) {
+    // They are deliberately different at the edges: the seeder translates USDA
+    // PSD country codes (FIPS-based) to ISO-2 and accepts PSD's numeric "00"
+    // world code, while the RPC accepts ISO-2 filters and treats empty as
+    // unfiltered. The shared WORLD aliases and matching ISO-2/invalid shapes
+    // must still agree.
+    for (const input of ['BR', 'br', 'eg', 'WORLD', 'WLD', 'USA', '12', 'Egypt']) {
       assert.equal(
         normalizeFoodStocksCountry(input),
         normalizePsdCountryCode(input),
@@ -111,5 +113,9 @@ describe('food stocks i18n + normalizer parity', () => {
     assert.equal(normalizePsdCountryCode(''), null, 'seeder: empty is not a country');
     assert.equal(normalizePsdCountryCode('00'), '_world', 'seeder accepts PSD numeric world rows');
     assert.equal(normalizeFoodStocksCountry('00'), null, 'RPC does not accept PSD-internal codes');
+    assert.equal(normalizePsdCountryCode('CH'), 'CN', 'seeder translates USDA PSD CH (China) to ISO-2 CN');
+    assert.equal(normalizeFoodStocksCountry('CH'), 'CH', 'RPC treats CH as ISO-2 Switzerland');
+    assert.equal(normalizePsdCountryCode('ZZ'), null, 'seeder drops unmappable USDA PSD ZZ (Other)');
+    assert.equal(normalizeFoodStocksCountry('ZZ'), 'ZZ', 'RPC passes syntactically valid 2-letter filter to snapshot lookup');
   });
 });

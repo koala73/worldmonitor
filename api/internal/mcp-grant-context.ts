@@ -231,7 +231,9 @@ export async function grantContextHandler(req: Request, deps: ContextDeps): Prom
     ...(mcpOfferEligible && offerPlan
       ? {
           mcp_offer: {
-            label: `Unlock Pro at $${offerPlan.priceFormatted}/mo MCP rate →`,
+            label: offerPlan.standardPriceFormatted && offerPlan.savingsPercent
+              ? `Unlock Pro at $${offerPlan.priceFormatted}/mo — save ${offerPlan.savingsPercent}% (vs. $${offerPlan.standardPriceFormatted}) →`
+              : `Unlock Pro at $${offerPlan.priceFormatted}/mo MCP rate →`,
             url: mcpFreeUpgradeUrl('mcp-grant', { medium: 'oauth', nonce }),
           },
         }

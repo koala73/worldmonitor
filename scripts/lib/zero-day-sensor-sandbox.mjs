@@ -70,9 +70,18 @@ export function validateSensorSpec(spec) {
   return domainCheck;
 }
 
+const LITERAL_PREFIX = 'literal:';
+const COMPACT_ISO_TS_RE = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
+
 function resolvePath(root, dotPath) {
-  if (!dotPath || dotPath === '$') return root;
-  const segments = String(dotPath).split('.').filter(Boolean);
+  const rawPath = String(dotPath ?? '').trim();
+  const normalized = rawPath === '$' ? '' : rawPath.replace(/^(?:\$\.|\$(?=\[))/, '');
+  if (!normalized) return root;
+  const segments = normalized
+    .replace(/\[\*\]/g, '')
+    .replace(/\[(\d+)\]/g, '.$1')
+    .split('.')
+    .filter(Boolean);
   let cur = root;
   for (const seg of segments) {
     if (UNSAFE_PATH_KEYS.has(seg)) return undefined;
@@ -80,6 +89,47 @@ function resolvePath(root, dotPath) {
     cur = Object.hasOwn(cur, seg) ? cur[seg] : undefined;
   }
   return cur;
+}
+
+function resolveLabelOrPath(row, selector) {
+  if (typeof selector === 'string' && selector.startsWith(LITERAL_PREFIX)) {
+    const literalValue = selector.slice(LITERAL_PREFIX.length).trim();
+    return literalValue || undefined;
+  }
+  return resolvePath(row, selector);
+}
+
+function parseObservedAtMs(rawTs) {
+  if (typeof rawTs === 'number') {
+    if (!Number.isFinite(rawTs)) return NaN;
+    // Normalize Unix epoch seconds from feeds like Mempool/NOAA/Open-Meteo into epoch ms.
+    return rawTs >= 1_000_000_000 && rawTs < 10_000_000_000 ? rawTs * 1000 : rawTs;
+  }
+  if (typeof rawTs !== 'string' || rawTs.length > MAX_EXTRACTED_SCALAR_CHARS) {
+    return NaN;
+  }
+  const direct = Date.parse(rawTs);
+  if (Number.isFinite(direct)) return direct;
+  const compactMatch = rawTs.trim().match(COMPACT_ISO_TS_RE);
+  if (!compactMatch) return NaN;
+  const yr = Number(compactMatch[1]);
+  const mo = Number(compactMatch[2]);
+  const dy = Number(compactMatch[3]);
+  const hr = Number(compactMatch[4]);
+  const mn = Number(compactMatch[5]);
+  const sc = Number(compactMatch[6]);
+  const dt = new Date(Date.UTC(yr, mo - 1, dy, hr, mn, sc));
+  if (
+    dt.getUTCFullYear() !== yr
+    || dt.getUTCMonth() !== mo - 1
+    || dt.getUTCDate() !== dy
+    || dt.getUTCHours() !== hr
+    || dt.getUTCMinutes() !== mn
+    || dt.getUTCSeconds() !== sc
+  ) {
+    return NaN;
+  }
+  return dt.getTime();
 }
 
 function sanitizeRecordUrl(rawUrl) {
@@ -324,20 +374,12 @@ export async function pollDeclarativeSensor(spec, options = {}) {
   for (const row of rawRows) {
     if (!row || typeof row !== 'object') continue;
     const rawTs = resolvePath(row, fields.observedAt);
-    if (typeof rawTs !== 'number' && typeof rawTs !== 'string') {
-      continue;
-    }
-    if (typeof rawTs === 'string' && rawTs.length > MAX_EXTRACTED_SCALAR_CHARS) {
-      continue;
-    }
-    const observedAt = typeof rawTs === 'number'
-      ? rawTs
-      : Date.parse(rawTs);
+    const observedAt = parseObservedAtMs(rawTs);
     if (!Number.isFinite(observedAt) || nowMs - observedAt > maxContentAgeMs || observedAt > nowMs + 5 * 60_000) {
       continue;
     }
 
-    const rawMetricName = resolvePath(row, fields.metricName);
+    const rawMetricName = resolveLabelOrPath(row, fields.metricName);
     if (typeof rawMetricName !== 'string' && (typeof rawMetricName !== 'number' || !Number.isFinite(rawMetricName))) {
       continue;
     }
@@ -355,7 +397,7 @@ export async function pollDeclarativeSensor(spec, options = {}) {
     const metricValue = typeof rawMetricVal === 'number' ? rawMetricVal : Number(rawMetricVal);
     if (!Number.isFinite(metricValue)) continue;
 
-    const rawUnit = resolvePath(row, fields.unit);
+    const rawUnit = resolveLabelOrPath(row, fields.unit);
     if (
       rawUnit !== undefined
       && rawUnit !== null

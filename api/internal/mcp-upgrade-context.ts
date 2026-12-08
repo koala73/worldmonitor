@@ -180,6 +180,13 @@ export async function mcpUpgradeContextHandler(
           priceUsd: verdict.offer.priceUsd,
           priceFormatted: verdict.offer.priceFormatted,
           billingPeriod: verdict.offer.billingPeriod,
+          ...(verdict.offer.standardPriceCents !== undefined && verdict.offer.standardPriceFormatted && verdict.offer.savingsPercent
+            ? {
+                standardPriceCents: verdict.offer.standardPriceCents,
+                standardPriceFormatted: verdict.offer.standardPriceFormatted,
+                savingsPercent: verdict.offer.savingsPercent,
+              }
+            : {}),
         },
         nonceLive: verdict.nonceLive,
         ...(verdict.nonceReturnUrl ? { nonceReturnUrl: verdict.nonceReturnUrl } : {}),

@@ -21,6 +21,14 @@ const { callLLM } = require('./llm-chain.cjs');
 export const DUPLICATE_SIMILARITY_THRESHOLD = 0.82;
 export const MAX_GATE1_PROSE_CHARS = 8_000;
 export const MAX_GATE1_SENTENCES = 120;
+export const INTERNAL_PIPELINE_CORROBORATION_LABELS = new Set([
+  'analysis-core',
+  'gdelt',
+  'signal-aggregator',
+  'markets',
+  'usgs',
+  'acled',
+]);
 const SENTENCE_SPLIT_RE = /(?<=[.!?])\s+|\s+\bwhile\b\s+/i;
 const NUMERIC_TOKEN_RE = /\d+(?:\.\d+)?/;
 
@@ -43,6 +51,7 @@ function rejectGauntlet(gateVerdicts) {
 function resolveCanonicalFamily(rawLabel) {
   if (typeof rawLabel !== 'string' || !rawLabel.trim()) return '';
   const stripped = rawLabel.trim().replace(/^label:/i, '');
+  if (!stripped || INTERNAL_PIPELINE_CORROBORATION_LABELS.has(stripped.toLowerCase())) return '';
   const mapped = publisherFamilyFor(stripped);
   return mapped || stripped.toLowerCase();
 }
@@ -182,6 +191,12 @@ function checkGate1FullProseAndCorroboration(candidate, nowMs, verifiedSensorIds
       return { gate1Status: 'unverified', rejectionReason: 'ungrounded_prose_number' };
     }
   }
+  for (const entry of preparedItems) {
+    const factText = entry?.item?.factText;
+    if (typeof factText === 'string' && !checkSentenceGrounded(factText, preparedItems)) {
+      return { gate1Status: 'unverified', rejectionReason: 'ungrounded_evidence_number' };
+    }
+  }
 
   const proseBlob = `${candidate.title ?? ''} ${candidate.thesisSummary ?? ''} ${candidate.nullHypothesisSummary ?? ''}`;
   const isoDates = proseBlob.match(/\b\d{4}-\d{2}-\d{2}\b/g) ?? [];
@@ -216,10 +231,15 @@ function checkGate1FullProseAndCorroboration(candidate, nowMs, verifiedSensorIds
   return { gate1Status: 'verified', rejectionReason: '' };
 }
 
+const DEFAULT_INVESTIGATIONS_CRITIC_OPENROUTER_MODEL = 'google/gemini-3.5-flash-lite';
+
 function defaultLlmCritic(systemPrompt, userPrompt, opts) {
+  const openrouterModel = process.env.INVESTIGATIONS_LLM_MODEL_OPENROUTER || DEFAULT_INVESTIGATIONS_CRITIC_OPENROUTER_MODEL;
   return callLLM(systemPrompt, userPrompt, {
     maxTokens: opts?.maxTokens ?? 450,
     temperature: opts?.temperature ?? 0.1,
+    modelOverrides: { openrouter: openrouterModel },
+    extraBody: { response_format: { type: 'json_object' } },
     stage: 'investigation-gauntlet-critic',
   });
 }
@@ -234,7 +254,8 @@ async function runGate2Critic(candidate, options) {
 
   const criticRunner = options.criticLlm ?? defaultLlmCritic;
   const systemPrompt = [
-    'You are an adversarial intelligence critic testing whether a proposed investigation is falsifiable or generic noise.',
+    'You are an adversarial intelligence critic testing whether a proposed investigation has concrete corroborating evidence and a falsifiable tripwire condition, or should be rejected as generic noise.',
+    'Set nullHypothesisStrength on 0..1 as how strongly benign noise or normal baseline variance explains away the signal (<= 0.5 when evidence survives critique and passes; > 0.5 when noise dominates and it must be rejected).',
     'Respond with JSON only: {"verdict":"passed"|"rejected","nullHypothesisStrength":0..1,"reasonCode":"..."}.',
   ].join(' ');
 
@@ -247,6 +268,7 @@ async function runGate2Critic(candidate, options) {
     `Title: ${sanitizeForPromptLine(candidate.title)}`,
     `Thesis: ${sanitizeForPromptLine(candidate.thesisSummary)}`,
     `Null hypothesis: ${sanitizeForPromptLine(nullHyp)}`,
+    `Tripwire condition: ${sanitizeForPromptLine(candidate.tripwireCondition)}`,
     `Evidence:\n${sanitizedEvidence}`,
   ].join('\n');
 

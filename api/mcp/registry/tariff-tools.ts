@@ -17,7 +17,7 @@
  * budget their REST callers spend.
  */
 import UN_TO_ISO2 from '../../../scripts/shared/un-to-iso2.json';
-import { M49_TO_WTO_CODE, PRODUCT_GROUPS } from '../../../server/worldmonitor/trade/v1/_tradestats-tariff';
+import { EU_REPORTER, PRODUCT_GROUPS, isEuMemberReporter } from '../../../server/worldmonitor/trade/v1/_tradestats-tariff';
 import { COUNTRY_ARG_HINT, echoCountryInput, resolveCountryArg } from '../_country-args';
 import { buildAuthHeaders } from '../auth';
 import { RpcValidationError } from '../billing-denial';
@@ -25,7 +25,6 @@ import { assertMcpToolFetchOk, fetchMcpDownstream } from '../downstream';
 import type { ToolDef } from '../types';
 
 const WORLD_CODE = '000';
-const EU_CODE = '918';
 
 const ISO2_TO_UN: ReadonlyMap<string, string> = new Map(
   Object.entries(UN_TO_ISO2 as Record<string, string>).map(([un, iso2]) => [iso2, un]),
@@ -48,7 +47,7 @@ export function tradeCountryCode(
   if (/^[0-9]{3}$/.test(text)) return text;
   const lower = text.toLowerCase();
   if (opts.allowWorld && (lower === 'world' || lower === 'wld')) return WORLD_CODE;
-  if (opts.allowEu && (lower === 'eu' || lower === 'eun' || lower === 'european union')) return EU_CODE;
+  if (opts.allowEu && (lower === 'eu' || lower === 'eun' || lower === 'european union')) return EU_REPORTER;
   const iso2 = text ? resolveCountryArg(text) : null;
   const un = iso2 ? ISO2_TO_UN.get(iso2) : undefined;
   if (un) return un;
@@ -93,21 +92,6 @@ const RATE_DETAIL_SCHEMA = {
 
 const PRODUCT_GROUP_VALUES = ['all', ...PRODUCT_GROUPS];
 const PRODUCT_GROUP_BY_LOWER = new Map(PRODUCT_GROUP_VALUES.map((g) => [g.toLowerCase(), g]));
-
-/**
- * get-tariff-trends serves the MFN series from a seed keyed by WTO codes, which
- * differ from UN M49 for France, Norway, India and Switzerland. The WITS path
- * accepts both, so the WTO code is safe on either series.
- */
-function tariffTrendsCountryCode(
-  raw: unknown,
-  operation: string,
-  field: string,
-  opts: { allowWorld?: boolean; allowEu?: boolean },
-): string {
-  const code = tradeCountryCode(raw, operation, field, opts);
-  return M49_TO_WTO_CODE[code] ?? code;
-}
 
 /** WITS's spelling of a product group, '' for every product, or Invalid params. */
 function productGroupParam(raw: unknown, operation: string): string {
@@ -178,8 +162,13 @@ export function buildCoverage(request: CoverageRequest, body: Record<string, unk
   }
   let dataset = 'WITS_TRAINS';
   let latestYear: number | undefined;
+  let filingReporter: string | undefined;
   if (request.tool === 'get_tariff_averages') {
-    if ((request.partner === '' || request.partner === WORLD_CODE) && request.productGroup === '') dataset = 'WTO_MFN';
+    if ((request.partner === '' || request.partner === WORLD_CODE) && request.productGroup === '') {
+      dataset = 'WTO_MFN';
+      const hasDatapoints = Array.isArray(body.datapoints) && body.datapoints.length > 0;
+      if (hasDatapoints && isEuMemberReporter(request.reporter)) filingReporter = EU_REPORTER;
+    }
     latestYear = positiveYear(body.coverageEndYear) ?? newestDatapointYear(body.datapoints);
   } else {
     latestYear = positiveYear(body.year);
@@ -190,6 +179,7 @@ export function buildCoverage(request: CoverageRequest, body: Record<string, unk
     includesUnilateralDuties: false,
     excludedDutyTypes: [...SCHEDULE_EXCLUDED_DUTIES],
     ...(latestYear !== undefined ? { latestYear } : {}),
+    ...(filingReporter !== undefined ? { filingReporter } : {}),
     ...(request.reporter === US_CODE ? { seeAlso: { ...US_SEE_ALSO } } : {}),
   };
 }
@@ -205,6 +195,7 @@ function coverageSchema(vintage: 'latestYear' | 'asOf'): Record<string, unknown>
     properties.asOf = { type: 'string', description: 'HTS revision that answered. Absent when the route named none.' };
   } else {
     properties.latestYear = { type: 'number', description: 'Newest year in the answer. Absent when no year answered.' };
+    properties.filingReporter = { type: 'string', description: 'Present when an EU member answered from the EU (918) MFN series.' };
     properties.seeAlso = {
       type: 'object',
       description: 'Present when the reporter is the United States: the tool that returns the current US duty.',
@@ -235,7 +226,7 @@ export const TARIFF_TOOLS: ToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        reporter: { type: 'string', description: `Importing country. Defaults to the United States (840). The EU ("EU" or 918) is accepted. France, Norway, India and Switzerland are sent as their WTO codes (251, 579, 699, 757), which key the MFN series. ${COUNTRY_CODE_HINT}` },
+        reporter: { type: 'string', description: `Importing country. Defaults to the United States (840). The EU ("EU" or 918) is accepted; EU member states answer from the EU (918) MFN series. WTO codes (579, 699, 757) are also accepted. ${COUNTRY_CODE_HINT}` },
         partner: { type: 'string', description: `Exporting country whose goods are averaged. Omit, or pass "World" (000), for all partners. The EU is not a partner in this dataset. ${COUNTRY_CODE_HINT}` },
         product_group: {
           type: 'string',
@@ -280,11 +271,11 @@ export const TARIFF_TOOLS: ToolDef[] = [
       const operation = 'get-tariff-trends';
       const reporter = params.reporter === undefined || params.reporter === ''
         ? US_CODE
-        : tariffTrendsCountryCode(params.reporter, operation, 'reporter', { allowEu: true });
+        : tradeCountryCode(params.reporter, operation, 'reporter', { allowEu: true });
       const query = new URLSearchParams({ reporting_country: reporter });
       const partner = params.partner === undefined || params.partner === ''
         ? ''
-        : tariffTrendsCountryCode(params.partner, operation, 'partner', { allowWorld: true });
+        : tradeCountryCode(params.partner, operation, 'partner', { allowWorld: true });
       if (partner) query.set('partner_country', partner);
       const group = productGroupParam(params.product_group, operation);
       if (group) query.set('product_sector', group);

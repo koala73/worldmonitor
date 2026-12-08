@@ -451,6 +451,12 @@ const EVENTS = {
   'playback-action': true,
   'country-history-action': true,
   'country-history-upsell-click': true,
+  // Earned anonymous soft-wall funnel (#12148). Carries only the closed
+  // trigger enum, never a country code, user id, or email.
+  'soft-wall-shown': true,
+  'soft-wall-cta': true,
+  'soft-wall-dismissed': true,
+  'soft-wall-signup': true,
 } as const;
 
 export type UmamiEvent = keyof typeof EVENTS;
@@ -2573,4 +2579,45 @@ export function trackFindingClicked(_id: string, _source: string, _type: string,
 
 export function trackDeeplinkOpened(_type: string, _target: string): void {
   // No-op: not useful for analytics.
+}
+
+export type SoftWallTrigger =
+  | 'country-brief-follow'
+  | 'country-brief-3rd'
+  | 'workspace-save';
+
+const SOFT_WALL_TRIGGERS: ReadonlySet<SoftWallTrigger> = new Set([
+  'country-brief-follow',
+  'country-brief-3rd',
+  'workspace-save',
+]);
+
+export function normalizeSoftWallTrigger(trigger: string): SoftWallTrigger | null {
+  return SOFT_WALL_TRIGGERS.has(trigger as SoftWallTrigger)
+    ? (trigger as SoftWallTrigger)
+    : null;
+}
+
+export function trackSoftWallShown(trigger: SoftWallTrigger): void {
+  const normalized = normalizeSoftWallTrigger(trigger);
+  if (!normalized) return;
+  track('soft-wall-shown', { trigger: normalized });
+}
+
+export function trackSoftWallCta(trigger: SoftWallTrigger): void {
+  const normalized = normalizeSoftWallTrigger(trigger);
+  if (!normalized) return;
+  track('soft-wall-cta', { trigger: normalized });
+}
+
+export function trackSoftWallDismissed(trigger: SoftWallTrigger): void {
+  const normalized = normalizeSoftWallTrigger(trigger);
+  if (!normalized) return;
+  track('soft-wall-dismissed', { trigger: normalized });
+}
+
+export function trackSoftWallSignup(trigger: SoftWallTrigger): void {
+  const normalized = normalizeSoftWallTrigger(trigger);
+  if (!normalized) return;
+  track('soft-wall-signup', { trigger: normalized });
 }
