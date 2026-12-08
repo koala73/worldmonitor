@@ -671,8 +671,8 @@ export function mountSignupLifecycleOverlay(
         const countryName = getSelectedCountryName();
         const followNote =
           preFollowFailureReason === 'FREE_CAP'
-            ? ` ${countryName} was not added because your watchlist is full — manage watched countries in Notification settings.`
-            : ` ${countryName} could not be added to your watchlist right now — you can add it in Notification settings.`;
+            ? ` ${countryName} was not added because your watchlist is full — unfollow a country in its Country Brief to make room.`
+            : ` ${countryName} could not be added to your watchlist right now — you can follow it from its Country Brief.`;
         trialStatus.textContent = `${baseText}${followNote}`;
       } else {
         trialStatus.textContent = baseText;
