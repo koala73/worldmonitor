@@ -52,6 +52,7 @@ const xNewsAccounts = require('./lib/x-news-accounts.cjs');
 const { SAUDI_CIVIL_DEFENSE, MAX_POST_CHARS, publishSaudiCivilDefenseAlerts } = require('./lib/saudi-civil-defense-alerts.cjs');
 const { publishChokepointDisruptionAlerts } = require('./lib/chokepoint-disruption-alerts.cjs');
 const notifyPolicy = require('./lib/notification-publish-policy.cjs');
+const { SHIPPING_CARRIERS, buildShippingStress } = require('./lib/shipping-stress.cjs');
 // Loaded defensively: the gazetteer validates its data files at require time,
 // and a bad regenerated data file must disable only this feed, not the relay.
 let middleEastStrikes = null;
@@ -9176,14 +9177,6 @@ const SHIPPING_STRESS_REDIS_KEY = 'supply_chain:shipping_stress:v1';
 const SHIPPING_STRESS_TTL = 3600; // 1h — seed runs every 15min (4× safety margin)
 const SHIPPING_STRESS_INTERVAL_MS = 15 * 60 * 1000;
 
-const SHIPPING_CARRIERS = [
-  { symbol: 'BDRY', name: 'Breakwave Dry Bulk ETF',  carrierType: 'etf' },
-  { symbol: 'ZIM',  name: 'ZIM Integrated Shipping', carrierType: 'carrier' },
-  { symbol: 'MATX', name: 'Matson Inc',              carrierType: 'carrier' },
-  { symbol: 'SBLK', name: 'Star Bulk Carriers',      carrierType: 'carrier' },
-  { symbol: 'EGLE', name: 'Eagle Bulk Shipping',       carrierType: 'carrier' },
-];
-
 let shippingStressInFlight = false;
 let shippingStressRetryTimer = null;
 const SHIPPING_STRESS_RETRY_MS = 20 * 60 * 1000;
@@ -9195,34 +9188,24 @@ async function seedShippingStress() {
   console.log('[ShippingStress] Fetching...');
   const t0 = Date.now();
   try {
-    const results = [];
+    const quotes = [];
     for (const carrier of SHIPPING_CARRIERS) {
       await new Promise(r => setTimeout(r, 150));
       const quote = await fetchYahooChartDirect(carrier.symbol);
-      if (!quote) continue;
-      results.push({
-        symbol: carrier.symbol,
-        name: carrier.name,
-        carrierType: carrier.carrierType,
-        price: quote.price,
-        changePct: Number(quote.change.toFixed(2)),
-        sparkline: quote.sparkline,
-      });
+      if (quote) quotes.push({ carrier, quote });
     }
-    if (!results.length) {
+    const stress = buildShippingStress(quotes);
+    if (!stress) {
       console.warn('[ShippingStress] No carrier data — extending TTL, retrying in 20min');
       try { await upstashExpire(SHIPPING_STRESS_REDIS_KEY, SHIPPING_STRESS_TTL); } catch {}
       shippingStressRetryTimer = setTimeout(() => { seedShippingStress().catch(() => {}); }, SHIPPING_STRESS_RETRY_MS);
       return;
     }
-    const avgChange = results.reduce((a, b) => a + b.changePct, 0) / results.length;
-    // Neutral market (0% change) → score=40 (moderate). Positive change = lower stress.
-    const stressScore = Math.min(100, Math.max(0, Math.round(40 - avgChange * 3)));
-    const stressLevel = stressScore >= 75 ? 'critical' : stressScore >= 50 ? 'elevated' : stressScore >= 25 ? 'moderate' : 'low';
-    const payload = { carriers: results, stressScore, stressLevel, fetchedAt: Date.now() };
-    const ok = await envelopeWrite(SHIPPING_STRESS_REDIS_KEY, payload, SHIPPING_STRESS_TTL, { recordCount: results.length, sourceVersion: 'shipping-stress' });
-    await upstashSet('seed-meta:supply_chain:shipping_stress', { fetchedAt: Date.now(), recordCount: results.length }, 604800);
-    console.log(`[ShippingStress] Seeded ${results.length} carriers score=${stressScore}/${stressLevel} (redis: ${ok ? 'OK' : 'FAIL'}) in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+    const { carriers, stressScore, stressLevel } = stress;
+    const payload = { carriers, stressScore, stressLevel, fetchedAt: Date.now() };
+    const ok = await envelopeWrite(SHIPPING_STRESS_REDIS_KEY, payload, SHIPPING_STRESS_TTL, { recordCount: carriers.length, sourceVersion: 'shipping-stress' });
+    await upstashSet('seed-meta:supply_chain:shipping_stress', { fetchedAt: Date.now(), recordCount: carriers.length }, 604800);
+    console.log(`[ShippingStress] Seeded ${carriers.length} carriers score=${stressScore}/${stressLevel} (redis: ${ok ? 'OK' : 'FAIL'}) in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     // Keyed on the band for a day (#10873), not on the title's live score.
     const stressNotification = notifyPolicy.shippingStressNotification(stressScore, stressLevel);
     if (stressNotification) {
