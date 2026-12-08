@@ -3827,7 +3827,7 @@ export class EventHandlerManager implements AppModule {
 
     const detail = document.createElement('div');
     detail.className = 'update-toast-detail';
-    detail.textContent = 'Weekly shift alerts enabled. Want daily Pro briefs for this country?';
+    detail.textContent = 'Added to your watched countries. Want daily Pro briefs for this country?';
 
     body.append(title, detail);
 
