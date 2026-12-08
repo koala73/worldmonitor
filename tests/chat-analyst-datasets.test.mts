@@ -952,30 +952,65 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
       window: monthlyPayload.window,
     };
 
-    // 1. Partial window bounds + incomplete + gapMonths surfaced in coverage notes.
+    // 1. Partial start month + incomplete + gapMonths surfaced; endDay before month-end is NOT falsely flagged partial.
     const compareOut = buildConflictEvents(
       monthlyPayload,
       bootstrapPayload,
       input('Compare armed conflict deaths in Ukraine and the Middle East'),
     )!;
     assert.match(compareOut, /2025-10-15 to 2026-10-20/);
-    assert.match(compareOut, /2025-10 is partial \(from 2025-10-15\)/);
-    assert.match(compareOut, /2026-10 is partial \(through 2026-10-20\)/);
+    assert.match(compareOut, /2025-10 is partial \(window starts 2025-10-15\)/);
+    assert.doesNotMatch(compareOut, /2026-10 is partial/);
     assert.match(compareOut, /window incomplete \(missing months: 2026-04\)/);
     assert.match(compareOut, /upstream gap months: 2026-05/);
 
     // 2. Both Ukraine and Middle East appear, and samples come after both totals.
-    assert.match(compareOut, /- Ukraine \(2,200 deaths, 217 events in window\):.*2025-10: 100 deaths \(12 events\)/);
+    assert.match(compareOut, /- Ukraine \(2,200 deaths, 217 events in window\):/);
     assert.match(compareOut, /- the Middle East \(272 deaths, 43 events in window\): 2026-10: 272 deaths \(43 events\)\./);
     assert.ok(
       compareOut.indexOf('- the Middle East') < compareOut.indexOf('Recent sample events in Ukraine'),
       'region totals must precede sample events',
     );
 
-    // 3. Gaza sample coded under UCDP country "Israel" is attributed to Palestine, not Israel.
+    // 3. Absent country on an incomplete window qualifies the absence.
+    const quietIncomplete = buildConflictEvents(monthlyPayload, bootstrapPayload, input('Armed conflict deaths in Japan'))!;
+    assert.match(quietIncomplete, /window incomplete — absence may reflect missing coverage/);
+
+    // 4. Gaza sample coded under UCDP country "Israel" is attributed to Palestine, not Israel.
     const israelOut = buildConflictEvents(monthlyPayload, bootstrapPayload, input('Armed conflict deaths in Israel'))!;
     assert.doesNotMatch(israelOut, /Gaza City/);
     const palestineOut = buildConflictEvents(monthlyPayload, bootstrapPayload, input('Armed conflict deaths in Palestine'))!;
     assert.match(palestineOut, /Gaza City/);
+  });
+
+  it('conflictEvents keeps all 4 compared countries with full 13-month histories inside the 1,800-char loader cap', async () => {
+    const fullYear = (base: number) => [
+      ['2025-10', 10, base], ['2025-11', 10, base], ['2025-12', 10, base],
+      ['2026-01', 10, base], ['2026-02', 10, base], ['2026-03', 10, base],
+      ['2026-04', 10, base], ['2026-05', 10, base], ['2026-06', 10, base],
+      ['2026-07', 10, base], ['2026-08', 10, base], ['2026-09', 10, base],
+      ['2026-10', 10, base],
+    ];
+    const monthlyPayload = {
+      fetchedAt: Date.UTC(2026, 10, 15, 6, 0, 0),
+      newestMonth: '2026-10',
+      window: { startMs: Date.UTC(2025, 9, 1), endMs: Date.UTC(2026, 9, 31), complete: true },
+      countryMonths: {
+        Ukraine: fullYear(500),
+        Sudan: fullYear(400),
+        'Myanmar (Burma)': fullYear(300),
+        Palestine: fullYear(200),
+      },
+      countryCount: 4,
+    };
+    const read: DatasetReader = async (key) => (key === 'conflict:ucdp-country-months:v1'
+      ? { status: 'hit', data: monthlyPayload, fetchedAt: snapshot.capturedAt }
+      : { status: 'miss', data: null, fetchedAt: null });
+    const [block] = await blocksFor('Compare armed conflict deaths in Ukraine, Sudan, Myanmar, and Palestine', 'all', read);
+    assert.ok(block && block.text.length <= MAX_DATASET_BLOCK_CHARS);
+    assert.match(block.text, /- Ukraine /);
+    assert.match(block.text, /- Sudan /);
+    assert.match(block.text, /- Myanmar \(Burma\) /);
+    assert.match(block.text, /- Palestinian Territories /);
   });
 });

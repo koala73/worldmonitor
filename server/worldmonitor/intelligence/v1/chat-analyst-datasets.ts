@@ -953,20 +953,10 @@ function ucdpEventLine(e: Row): string {
   return `- ${utcDay(num(e.dateStart))}, ${place}: ${plural(deaths, 'death')}${sides ? ` (${sides})` : ''}`;
 }
 
-function ucdpIsLastDayOfMonth(isoDay: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay);
-  if (!m) return false;
-  const lastDay = new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate();
-  return Number(m[3]) === lastDay;
-}
-
-function ucdpWindowCoverageNote(win: Row | null, startDay: string, endDay: string): string {
+function ucdpWindowCoverageNote(win: Row | null, startDay: string): string {
   const notes: string[] = [];
   if (startDay && !startDay.endsWith('-01')) {
-    notes.push(`${startDay.slice(0, 7)} is partial (from ${startDay})`);
-  }
-  if (endDay && !ucdpIsLastDayOfMonth(endDay)) {
-    notes.push(`${endDay.slice(0, 7)} is partial (through ${endDay})`);
+    notes.push(`${startDay.slice(0, 7)} is partial (window starts ${startDay})`);
   }
   const gapMonths = Array.isArray(win?.gapMonths)
     ? win.gapMonths.filter((m): m is string => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m))
@@ -1014,7 +1004,8 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
     const span = startDay && endDay
       ? ` (${startDay} to ${endDay})`
       : (endDay ? ` (latest event ${endDay})` : '');
-    const coverageNote = ucdpWindowCoverageNote(win, startDay, endDay);
+    const coverageNote = ucdpWindowCoverageNote(win, startDay);
+    const incompleteWindow = win?.complete === false;
     lines.push(
       `UCDP armed conflict totals${newestMonth ? ` through ${newestMonth}` : ''}${span}. `
       + `${newestMonth ? `Newest month UCDP has published: ${newestMonth} ` : ''}(UCDP GED candidate releases lag roughly one month behind real time).${coverageNote}`,
@@ -1023,6 +1014,8 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
     const asked = input.scope?.countries ?? [];
     const askedRegions = input.scope?.regions ?? [];
     if (asked.length) {
+      const placeCount = asked.length + askedRegions.length;
+      const maxMonths = placeCount <= 1 ? 13 : placeCount === 2 ? 10 : placeCount === 3 ? 6 : 4;
       const sampleBlocks: string[] = [];
       for (const country of asked) {
         const merged = new Map<string, { events: number; deaths: number }>();
@@ -1040,12 +1033,15 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
           .map(([month, v]) => ({ month, ...v }))
           .sort((a, b) => b.month.localeCompare(a.month));
         if (!months.length) {
-          lines.push(`- ${country.label}: no UCDP conflict events recorded in the window${newestMonth ? ` through ${newestMonth}` : ''}.`);
+          lines.push(
+            `- ${country.label}: no UCDP conflict events recorded in the window${newestMonth ? ` through ${newestMonth}` : ''}`
+            + `${incompleteWindow ? ' (window incomplete — absence may reflect missing coverage)' : ''}.`,
+          );
           continue;
         }
         const totalDeaths = months.reduce((s, m) => s + m.deaths, 0);
         const totalEvents = months.reduce((s, m) => s + m.events, 0);
-        const series = months.slice(0, 13).map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`).join('; ');
+        const series = months.slice(0, maxMonths).map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`).join('; ');
         lines.push(`- ${country.label} (${plural(totalDeaths, 'death')}, ${plural(totalEvents, 'event')} in window): ${series}.`);
 
         if (sampleEvents.length) {
@@ -1079,12 +1075,15 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
           .map(([month, v]) => ({ month, ...v }))
           .sort((a, b) => b.month.localeCompare(a.month));
         if (!months.length) {
-          lines.push(`- ${region.label}: no UCDP conflict events recorded in the window${newestMonth ? ` through ${newestMonth}` : ''}.`);
+          lines.push(
+            `- ${region.label}: no UCDP conflict events recorded in the window${newestMonth ? ` through ${newestMonth}` : ''}`
+            + `${incompleteWindow ? ' (window incomplete — absence may reflect missing coverage)' : ''}.`,
+          );
           continue;
         }
         const totalDeaths = months.reduce((s, m) => s + m.deaths, 0);
         const totalEvents = months.reduce((s, m) => s + m.events, 0);
-        const series = months.slice(0, 13).map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`).join('; ');
+        const series = months.slice(0, maxMonths).map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`).join('; ');
         lines.push(`- ${region.label} (${plural(totalDeaths, 'death')}, ${plural(totalEvents, 'event')} in window): ${series}.`);
       }
       lines.push(...sampleBlocks);
