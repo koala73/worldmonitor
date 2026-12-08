@@ -11,7 +11,7 @@ export function listWorkingTreeFiles(rootDir, { env } = {}) {
   );
   const paths = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], opts)
     .split('\0')
-    .filter(Boolean);
+    .filter((path) => path && !path.endsWith('/'));
   return [...new Set(paths)].filter((path) => !deleted.has(path));
 }
 

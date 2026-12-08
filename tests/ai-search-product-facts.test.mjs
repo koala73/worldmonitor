@@ -420,13 +420,20 @@ describe('#12124 working-tree sandbox copy', () => {
   it('mirrors deleted tracked files, untracked captures, and working-tree edits while skipping gitignored files', () => {
     const source = mkdtempSync(join(tmpdir(), 'wm-worktree-src-'));
     const target = mkdtempSync(join(tmpdir(), 'wm-worktree-dst-'));
+    const gitLocalEnvVars = execFileSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8' })
+      .trim()
+      .split('\n')
+      .filter(Boolean);
     const gitEnv = {
       ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
       GIT_AUTHOR_NAME: 'test',
       GIT_AUTHOR_EMAIL: 'test@example.com',
       GIT_COMMITTER_NAME: 'test',
       GIT_COMMITTER_EMAIL: 'test@example.com',
     };
+    for (const name of gitLocalEnvVars) delete gitEnv[name];
     const git = (...args) => execFileSync('git', args, { cwd: source, env: gitEnv, encoding: 'utf8' });
     try {
       git('init', '-q');
@@ -443,14 +450,19 @@ describe('#12124 working-tree sandbox copy', () => {
       git('rm', '-q', 'docs/snapshots/pruned-capture.json');
       writeFileSync(join(source, 'tracked.txt'), 'after\n');
       writeFileSync(join(source, 'ignored.log'), 'skip\n');
+      const nestedRepo = join(source, 'nested-repo');
+      mkdirSync(nestedRepo, { recursive: true });
+      execFileSync('git', ['init', '-q'], { cwd: nestedRepo, env: gitEnv, encoding: 'utf8' });
+      writeFileSync(join(nestedRepo, '.env'), 'SECRET=1\n');
 
-      copyWorkingTree(source, target);
+      copyWorkingTree(source, target, { env: gitEnv });
 
       assert.equal(existsSync(join(target, 'docs', 'snapshots', 'old-capture.json')), false);
       assert.equal(existsSync(join(target, 'docs', 'snapshots', 'pruned-capture.json')), false);
       assert.equal(readFileSync(join(target, 'docs', 'snapshots', 'new-capture.json'), 'utf8'), '{"new":true}\n');
       assert.equal(readFileSync(join(target, 'tracked.txt'), 'utf8'), 'after\n');
       assert.equal(existsSync(join(target, 'ignored.log')), false);
+      assert.equal(existsSync(join(target, 'nested-repo')), false);
     } finally {
       rmSync(source, { recursive: true, force: true });
       rmSync(target, { recursive: true, force: true });
