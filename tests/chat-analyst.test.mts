@@ -3985,7 +3985,7 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
   const LED_WITH_UKRAINE = 'Ukraine has the highest instability score at 90.0, ahead of Russia at 89.0 and Israel at 88.0.';
   const PRIOR_QUESTION = 'Which country has the highest instability score right now?';
 
-  for (const followUp of ['Why?', 'How so?', 'How many people have been displaced there?', 'What about there?', 'Is that country getting worse?', 'Why is that country so high?', 'Why is it so high?']) {
+  for (const followUp of ['Why?', 'How so?', 'How many people have been displaced there?', 'How many displaced people there cannot return home?', 'What about there?', 'Is that country getting worse?', 'Why is that country so high?', 'Why is it so high?']) {
     it(`"${followUp}" after an answer that leads with Ukraine is scoped to Ukraine, not every country the answer names`, async () => {
       const harness = withStubbedRedis({
         [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
@@ -4013,6 +4013,7 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     'Will there be a recession?', 'Has there been any change in oil prices?',
     "There's a shipping disruption?", "There isn't any rate cut?", 'There could be a recession?',
     'There might be sanctions soon?', 'There may be supply shocks?',
+    'Why is it risky to invest in oil?',
   ]) {
     it(`"${followUp}" takes no country from the previous answer`, async () => {
       const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
@@ -4179,6 +4180,7 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
       "Ukraine's risk score: Country Baseline 20, Drivers 15, Boosts and Floors 55.",
       '| Country | Instability Score | Score Points | Baseline Score |\n| --- | --- | --- | --- |\n| Ukraine | 90.0 | 20 | 20 |',
       '| Component | Instability Score |\n| --- | --- |\n| Ukraine baseline | 20 |\n| Ukraine drivers | 15 |',
+      '| Country | Component | Instability Score |\n| --- | --- | --- |\n| Ukraine | Baseline | 20 |\n| Ukraine | Drivers | 15 |',
     ];
     for (const answer of answers) {
       assert.deepEqual(findUnsupportedFigures(answer, ground).scores, [], answer);
@@ -4186,6 +4188,14 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     assert.deepEqual(
       findUnsupportedFigures("Ukraine's instability score is 72.0.", ground).scores,
       ['Ukraine score 72.0'],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Country | Instability score (points) |\n| --- | --- |\n| Ukraine | 72 |', ground).scores,
+      ['Ukraine score 72'],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Country | Component | Instability Score |\n| --- | --- | --- |\n| Ukraine | Total | 72 |', ground).scores,
+      ['Ukraine score 72'],
     );
   });
 

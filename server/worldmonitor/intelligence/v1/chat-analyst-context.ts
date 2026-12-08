@@ -1888,15 +1888,29 @@ export function resolveQuestionScope(query: string, currentTurn?: string): Quest
 }
 
 // A bare "Why?" or "How so?", "why is it…", "its score", "that country", and a
-// "there" that is a place. Not the "it" of "Is it safe to invest in oil?", nor
-// the "there" of "Are there other countries…" or "Will there be a recession?".
+// "there" that is a place. Not the dummy "it" of "Is it safe to invest in oil?"
+// or "Why is it risky to invest in oil?", nor the existential "there" of
+// "Are there other countries…" or "There could be a recession?".
 const REFERS_BACK = new RegExp([
   /^(?:and |so |but )?(?:why|how come|how so|explain(?: that| why)?)(?: is that| so(?: high| low)?)?\W*$/.source,
-  /^(?:and |so |but )?why (?:is|was|does|did|has) it\b/.source,
+  /^(?:and |so |but )?why (?:is|was|does|did|has) it\b(?! (?:so |too |very |really |more |less )?[a-z-]+ to\b)/.source,
   /\bits (?:score|instability|rank(?:ing)?|rating|risk)\b/.source,
   /\b(?:that|this|the same) (?:country|place|nation)\b/.source,
-  /(?<!\b(?:is|are|was|were|will|would|could|should|might|may|can|has|have|had|be) )\bthere\b(?!['’](?:s|re|ll|d|ve)\b| (?:is|are|was|were|be|been|has|have|had|will|would|could|should|might|may|can|cannot|must|seems?|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|won['’]t|wouldn['’]t|couldn['’]t|shouldn['’]t|can['’]t|hasn['’]t|haven['’]t|hadn['’]t)\b)/.source,
 ].join('|'), 'i');
+const INVERTED_THERE_PRE_RE = /\b(?:is|are|was|were|will|would|could|should|might|may|can|has|have|had|be)\s+$/i;
+const CLAUSE_INITIAL_THERE_PRE_RE = /(?:^|[,;:]\s+|\b(?:if|whether|that|because|while|when|where|since|though|although|and|but|or|so|think|believe|know|hear|heard|say|said|told|doubt|fear|hope|means?|shows?|suggests?|seems?)\s+)$/i;
+const EXISTENTIAL_THERE_POST_RE = /^(?:['’](?:s|re|ll|d|ve)\b|\s+(?:is|are|was|were|be|been|has|have|had|will|would|could|should|might|may|can|cannot|must|seems?|appears?|remains?|exists?|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|won['’]t|wouldn['’]t|couldn['’]t|shouldn['’]t|can['’]t|hasn['’]t|haven['’]t|hadn['’]t)\b)/i;
+
+function hasLocativeThere(text: string): boolean {
+  for (const match of text.matchAll(/\bthere\b/gi)) {
+    const before = text.slice(0, match.index!);
+    const after = text.slice(match.index! + match[0].length);
+    if (INVERTED_THERE_PRE_RE.test(before)) continue;
+    if (CLAUSE_INITIAL_THERE_PRE_RE.test(before) && EXISTENTIAL_THERE_POST_RE.test(after)) continue;
+    return true;
+  }
+  return false;
+}
 const MAX_REFER_BACK_WORDS = 12;
 
 /**
@@ -1932,7 +1946,8 @@ export function countryScopeName(code: string): string | null {
  */
 function countryAnswerLedWith(currentTurn: string, query: string, prevAssistantTurn: string | undefined): string | null {
   if (!prevAssistantTurn) return null;
-  if (currentTurn.trim().split(/\s+/).length > MAX_REFER_BACK_WORDS || !REFERS_BACK.test(currentTurn.trim())) return null;
+  const trimmed = currentTurn.trim();
+  if (trimmed.split(/\s+/).length > MAX_REFER_BACK_WORDS || (!REFERS_BACK.test(trimmed) && !hasLocativeThere(trimmed))) return null;
   if (hasGeoScope(resolveGeoScope(query))) return null;
   const code = firstCountryNamed(prevAssistantTurn);
   return code ? countryScopeName(code) : null;

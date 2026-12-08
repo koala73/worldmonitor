@@ -250,13 +250,16 @@ function splitTables(text: string): { prose: string; tables: MarkdownTable[] } {
   return { prose: prose.join('\n'), tables };
 }
 
-const SCORE_BREAKDOWN_FILLER_RE = /\b(?:points?|pts|breakdown|baseline|drivers?|components?|contributions?|boosts?|floors?)\b/i;
+const SCORE_BREAKDOWN_PROSE_RE = /\b(?:points?|pts|breakdown|baseline|drivers?|components?|contributions?|boosts?|floors?)\b/i;
+// Keep `points`/`pts` out of table header/row exclusion so total-score columns like
+// "Instability score (points)" stay checked while breakdown labels ("Baseline", "Drivers") skip.
+const SCORE_BREAKDOWN_CELL_RE = /\b(?:breakdown|baseline|drivers?|components?|contributions?|boosts?|floors?|unrest|conflict|security|information)\b/i;
 
 function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: GroundFacts): string[] {
   const out: string[] = [];
   for (const sentence of sentencesOf(prose)) {
     for (const m of sentence.matchAll(SCORE_CLAIM_RE)) {
-      if (SCORE_BREAKDOWN_FILLER_RE.test(m[1] ?? '')) continue;
+      if (SCORE_BREAKDOWN_PROSE_RE.test(m[1] ?? '')) continue;
       const written = m[2]!;
       const figureAt = m.index! + m[0].length - written.length;
       const code = scoreClaimCountry(sentence, figureAt, figureAt + written.length);
@@ -265,21 +268,20 @@ function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: 
     }
   }
   for (const table of tables) {
-    const col = table.header.findIndex((h) => /score|instability|\bcii\b/i.test(h) && !/forecast|probab|%|change|trend|movement|driver|points?|pts|breakdown|baseline|component|contribution|boost|floor/i.test(h));
+    const col = table.header.findIndex((h) => /score|instability|\bcii\b/i.test(h) && !/forecast|probab|%|change|trend|movement|driver|breakdown|baseline|component|contribution|boost|floor/i.test(h));
     if (col < 0) continue;
     for (const row of table.rows) {
       // The country is the first other cell that names exactly one, wherever
-      // the columns stand ("Instability Score | Country").
+      // the columns stand ("Instability Score | Country"). Inspect every
+      // non-score cell so a separate Component column ("Ukraine | Baseline | 20")
+      // is classified as a breakdown row rather than a total score.
       let code: string | null = null;
       let isBreakdownRow = false;
-      for (let i = 0; i < row.length && !code; i += 1) {
+      for (let i = 0; i < row.length; i += 1) {
         if (i === col) continue;
         const cell = row[i] ?? '';
-        const found = singleCountry(cell);
-        if (found) {
-          code = found;
-          isBreakdownRow = SCORE_BREAKDOWN_FILLER_RE.test(cell);
-        }
+        if (SCORE_BREAKDOWN_CELL_RE.test(cell)) isBreakdownRow = true;
+        if (!code) code = singleCountry(cell);
       }
       if (isBreakdownRow) continue;
       // The whole number, then the % check: "85%" must not back off to "8".
