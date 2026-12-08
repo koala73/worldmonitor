@@ -23,7 +23,7 @@ import { captureSilentError } from '../../../../api/_sentry-edge.js';
 import { logCacheReadError, readCachedEnvelopeJson } from '../../../_shared/redis';
 import { unwrapEnvelope } from '../../../_shared/seed-envelope';
 import { sanitizeForPromptLine } from '../../../_shared/llm-sanitize.js';
-import { displayNameForIso2 } from '../../../_shared/country-normalize';
+import { displayNameForIso2, normalizeCountryToIso2 } from '../../../_shared/country-normalize';
 import { unM49RegionCountries } from '../../../_shared/un-m49-regions';
 import ISO2_TO_ISO3 from '../../../../shared/iso2-to-iso3.js';
 import { DASHBOARD_LAYER_LABELS, DASHBOARD_PANEL_NAMES } from '../../../../shared/dashboard-vocabulary.generated';
@@ -50,7 +50,8 @@ export type AnalystDatasetId =
   | 'aviationDelays'
   | 'focalPoints'
   | 'macroSeries'
-  | 'diseaseOutbreaks';
+  | 'diseaseOutbreaks'
+  | 'conflictEvents';
 
 export interface AnalystDatasetBlock {
   id: AnalystDatasetId;
@@ -897,6 +898,361 @@ export function buildDiseaseOutbreaks(data: unknown, input: DatasetBuildInput): 
   return lines.join('\n');
 }
 
+// ── Armed conflict events (UCDP) ─────────────────────────────────────────────
+
+interface CountryMonthEntry {
+  month: string;
+  events: number;
+  deaths: number;
+}
+
+function ucdpCountryIso2(name: string): string | null {
+  const direct = normalizeCountryToIso2(name);
+  if (direct) return direct;
+  const stripped = name.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  return stripped && stripped !== name ? normalizeCountryToIso2(stripped) : null;
+}
+
+function parseCountryMonths(raw: unknown): Map<string, { name: string; iso2: string | null; months: CountryMonthEntry[] }> {
+  const out = new Map<string, { name: string; iso2: string | null; months: CountryMonthEntry[] }>();
+  if (!isRow(raw)) return out;
+  for (const [country, rawRows] of Object.entries(raw)) {
+    if (!Array.isArray(rawRows)) continue;
+    const months: CountryMonthEntry[] = [];
+    for (const tuple of rawRows) {
+      if (!Array.isArray(tuple) || tuple.length < 3) continue;
+      const month = typeof tuple[0] === 'string' && /^\d{4}-\d{2}$/.test(tuple[0]) ? tuple[0] : '';
+      const events = num(tuple[1]);
+      const deaths = num(tuple[2]);
+      if (!month || events === null || deaths === null) continue;
+      months.push({ month, events, deaths });
+    }
+    if (months.length) {
+      months.sort((a, b) => b.month.localeCompare(a.month));
+      out.set(country, { name: country, iso2: ucdpCountryIso2(country), months });
+    }
+  }
+  return out;
+}
+
+const UCDP_PALESTINE_LOCATION_RE = /\b(?:gaza|west bank|rafah|khan you?nis|jabalia|deir al[- ]balah|nuseirat|beit lahia|beit hanoun|jenin|nablus|ramallah|hebron|tulkarm|qalqilya|bethlehem|jericho)\b/i;
+
+function ucdpSampleEventIso2(e: Row): string | null {
+  const adm1 = clean(e.adm_1, 60).toLowerCase();
+  if (adm1 === 'gaza strip' || adm1 === 'west bank') return 'PS';
+  const country = clean(e.country, 60);
+  const iso = country ? ucdpCountryIso2(country) : null;
+  if (iso === 'IL' && UCDP_PALESTINE_LOCATION_RE.test(clean(e.locationName, 120))) return 'PS';
+  return iso;
+}
+
+function ucdpEventLine(e: Row): string {
+  const deaths = num(e.deathsBest) ?? 0;
+  const place = clean(e.locationName, 50) || clean(e.country, 40) || 'location unknown';
+  const sides = [clean(e.sideA, 35), clean(e.sideB, 35)].filter(Boolean).join(' vs ');
+  return `- ${utcDay(num(e.dateStart))}, ${place}: ${plural(deaths, 'death')}${sides ? ` (${sides})` : ''}`;
+}
+
+const MONTH_NAME_TO_NUM: Record<string, string> = {
+  jan: '01', january: '01', feb: '02', february: '02', mar: '03', march: '03',
+  apr: '04', april: '04', may: '05', jun: '06', june: '06', jul: '07', july: '07',
+  aug: '08', august: '08', sep: '09', sept: '09', september: '09',
+  oct: '10', october: '10', nov: '11', november: '11', dec: '12', december: '12',
+};
+
+function extractRequestedMonths(text: string): Set<string> {
+  const out = new Set<string>();
+  if (!text) return out;
+  const remaining = text.replace(
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(20\d{2})\b/gi,
+    (_, monthName: string, year: string) => {
+      const mm = MONTH_NAME_TO_NUM[monthName.toLowerCase()];
+      if (mm) out.add(`${year}-${mm}`);
+      return ' ';
+    },
+  );
+  for (const m of remaining.matchAll(/\b(20\d{2})[-\s](0[1-9]|1[0-2])\b/g)) {
+    out.add(`${m[1]}-${m[2]}`);
+  }
+  return out;
+}
+
+function selectConflictMonths(months: CountryMonthEntry[], maxMonths: number, requested: Set<string>): CountryMonthEntry[] {
+  if (months.length <= maxMonths || requested.size === 0) return months.slice(0, maxMonths);
+  const picked = new Map<string, CountryMonthEntry>();
+  for (const m of months) {
+    if (picked.size >= maxMonths) break;
+    if (requested.has(m.month)) picked.set(m.month, m);
+  }
+  for (const m of months) {
+    if (picked.size >= maxMonths) break;
+    if (!picked.has(m.month)) picked.set(m.month, m);
+  }
+  return [...picked.values()].sort((a, b) => b.month.localeCompare(a.month));
+}
+
+function appendHighestFatalityCountries(
+  lines: string[],
+  entries: Array<{ name: string; months: CountryMonthEntry[] }>,
+  newestMonth: string,
+  label: string,
+): void {
+  const ranked = entries.map((entry) => {
+    const newest = newestMonth ? entry.months.find((m) => m.month === newestMonth) : undefined;
+    const winDeaths = entry.months.reduce((s, m) => s + m.deaths, 0);
+    const winEvents = entry.months.reduce((s, m) => s + m.events, 0);
+    return {
+      name: clean(entry.name, 50),
+      newestDeaths: newest?.deaths ?? 0,
+      newestEvents: newest?.events ?? 0,
+      winDeaths,
+      winEvents,
+    };
+  }).sort((a, b) => (b.newestDeaths - a.newestDeaths) || (b.winDeaths - a.winDeaths)).slice(0, 6);
+
+  if (!ranked.length) return;
+  lines.push(`Highest-fatality countries${newestMonth ? ` in ${newestMonth}` : ''}${label ? ` (${label})` : ''}:`);
+  for (const r of ranked) {
+    lines.push(
+      `- ${r.name}: ${newestMonth ? `${plural(r.newestDeaths, 'death')} (${plural(r.newestEvents, 'event')}) in ${newestMonth}; ` : ''}`
+      + `${int(r.winDeaths)} deaths (${int(r.winEvents)} events) in window`,
+    );
+  }
+}
+
+function ucdpWindowCoverageNote(win: Row | null, startDay: string): string {
+  const notes: string[] = [];
+  if (startDay && !startDay.endsWith('-01')) {
+    notes.push(`${startDay.slice(0, 7)} is partial (window starts ${startDay})`);
+  }
+  const gapMonths = Array.isArray(win?.gapMonths)
+    ? win.gapMonths.filter((m): m is string => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m))
+    : [];
+  const upstreamGaps = Array.isArray(win?.upstreamGapMonths)
+    ? win.upstreamGapMonths.filter((m): m is string => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m))
+    : [];
+  if (win?.complete === false) {
+    notes.push(gapMonths.length ? `window incomplete (missing months: ${gapMonths.join(', ')})` : 'window incomplete');
+  } else if (gapMonths.length) {
+    notes.push(`missing months: ${gapMonths.join(', ')}`);
+  }
+  if (upstreamGaps.length) {
+    notes.push(`upstream gap months: ${upstreamGaps.join(', ')}`);
+  }
+  return notes.length ? ` Coverage notes: ${notes.join('; ')}.` : '';
+}
+
+export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown, input: DatasetBuildInput): string | null {
+  const monthly = isRow(monthlyData) && isRow(monthlyData.countryMonths) ? monthlyData : null;
+  const bootstrap = isRow(bootstrapData) && Array.isArray(bootstrapData.events) ? bootstrapData : null;
+  if (!monthly && !bootstrap) return null;
+
+  const countries = monthly ? parseCountryMonths(monthly.countryMonths) : new Map<string, { name: string; iso2: string | null; months: CountryMonthEntry[] }>();
+  const win = isRow(monthly?.window) ? monthly.window : (isRow(bootstrap?.window) ? bootstrap.window : null);
+  const startMs = num(win?.startMs);
+  const startDay = startMs && startMs > 0 ? utcDay(startMs) : '';
+  const endMs = num(win?.endMs);
+  const endDay = endMs && endMs > 0 ? utcDay(endMs) : '';
+
+  let newestMonth = typeof monthly?.newestMonth === 'string' && /^\d{4}-\d{2}$/.test(monthly.newestMonth)
+    ? monthly.newestMonth
+    : (endDay ? endDay.slice(0, 7) : '');
+  if (!newestMonth) {
+    for (const entry of countries.values()) {
+      const top = entry.months[0]?.month ?? '';
+      if (top > newestMonth) newestMonth = top;
+    }
+  }
+
+  const sampleEvents = bootstrap ? rows(bootstrap.events) : [];
+  const lines: string[] = [];
+
+  if (monthly && countries.size > 0) {
+    const span = startDay && endDay
+      ? ` (${startDay} to ${endDay})`
+      : (endDay ? ` (latest event ${endDay})` : '');
+    const coverageNote = ucdpWindowCoverageNote(win, startDay);
+    const incompleteWindow = win?.complete === false;
+    lines.push(
+      `UCDP armed conflict totals${newestMonth ? ` through ${newestMonth}` : ''}${span}. `
+      + `${newestMonth ? `Newest month UCDP has published: ${newestMonth} ` : ''}(UCDP GED candidate releases lag roughly one month behind real time; each UCDP event counts at least 1 death in the daily aggregate).${coverageNote}`,
+    );
+
+    const asked = input.scope?.countries ?? [];
+    const askedRegions = input.scope?.regions ?? [];
+    const fromQuestion = extractRequestedMonths(input.question);
+    const requestedMonths = fromQuestion.size > 0
+      ? fromQuestion
+      : extractRequestedMonths(input.scope?.residualQuery ?? '');
+    const startMonth = startDay ? startDay.slice(0, 7) : '';
+    const gapMonthSet = new Set<string>([
+      ...(Array.isArray(win?.gapMonths) ? win.gapMonths.filter((m): m is string => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m)) : []),
+      ...(Array.isArray(win?.upstreamGapMonths) ? win.upstreamGapMonths.filter((m): m is string => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m)) : []),
+    ]);
+    const inWindowRequested = [...requestedMonths]
+      .filter((m) => (!newestMonth || m <= newestMonth) && (!startMonth || m >= startMonth))
+      .sort((a, b) => b.localeCompare(a));
+    const requestedGapMonth = inWindowRequested.length > 0 && inWindowRequested.every((m) => gapMonthSet.has(m))
+      ? inWindowRequested[0]!
+      : '';
+    const rankMonth = inWindowRequested.find((m) => !gapMonthSet.has(m)) ?? newestMonth;
+    if (asked.length || askedRegions.length) {
+      const placeCount = asked.length + askedRegions.length;
+      const maxMonths = placeCount <= 1 ? 13 : placeCount === 2 ? 10 : placeCount === 3 ? 6 : 4;
+      const sampleBlocks: string[] = [];
+      for (const country of asked) {
+        const merged = new Map<string, { events: number; deaths: number }>();
+        const singleScope: GeoScope = { countries: [country], regions: [], residualQuery: '' };
+        for (const entry of countries.values()) {
+          const matches = entry.iso2 !== null
+            ? entry.iso2 === country.code
+            : textInScope(singleScope, entry.name);
+          if (!matches) continue;
+          for (const m of entry.months) {
+            const cur = merged.get(m.month) ?? { events: 0, deaths: 0 };
+            cur.events += m.events;
+            cur.deaths += m.deaths;
+            merged.set(m.month, cur);
+          }
+        }
+        const months = [...merged.entries()]
+          .map(([month, v]) => ({ month, ...v }))
+          .sort((a, b) => b.month.localeCompare(a.month));
+        if (!months.length) {
+          lines.push(
+            `- ${country.label}: no UCDP conflict events recorded in the window${newestMonth ? ` through ${newestMonth}` : ''}`
+            + `${incompleteWindow ? ' (window incomplete — absence may reflect missing coverage)' : ''}.`,
+          );
+          continue;
+        }
+        const totalDeaths = months.reduce((s, m) => s + m.deaths, 0);
+        const totalEvents = months.reduce((s, m) => s + m.events, 0);
+        const series = selectConflictMonths(months, maxMonths, requestedMonths)
+          .map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`)
+          .join('; ');
+        lines.push(`- ${country.label} (${plural(totalDeaths, 'death')}, ${plural(totalEvents, 'event')} in window): ${series}.`);
+
+        if (sampleEvents.length) {
+          const matching = sampleEvents.filter((e) => {
+            const iso = ucdpSampleEventIso2(e);
+            if (iso !== null) return iso === country.code;
+            return textInScope(singleScope, clean(e.country, 60));
+          }).slice(0, 2);
+          if (matching.length) {
+            sampleBlocks.push(
+              `  Recent sample events in ${country.label} (sample only, not a complete total):`,
+              ...matching.map((e) => `  ${ucdpEventLine(e)}`),
+            );
+          }
+        }
+      }
+      for (const region of askedRegions) {
+        const regionCodes = new Set(region.members.map((m) => m.code));
+        const regionScope: GeoScope = { countries: [], regions: [region], residualQuery: '' };
+        const merged = new Map<string, { events: number; deaths: number }>();
+        const regionEntries: Array<{ name: string; months: CountryMonthEntry[] }> = [];
+        for (const entry of countries.values()) {
+          const matches = entry.iso2 !== null
+            ? regionCodes.has(entry.iso2)
+            : textInScope(regionScope, entry.name);
+          if (!matches) continue;
+          regionEntries.push(entry);
+          for (const m of entry.months) {
+            const cur = merged.get(m.month) ?? { events: 0, deaths: 0 };
+            cur.events += m.events;
+            cur.deaths += m.deaths;
+            merged.set(m.month, cur);
+          }
+        }
+        const months = [...merged.entries()]
+          .map(([month, v]) => ({ month, ...v }))
+          .sort((a, b) => b.month.localeCompare(a.month));
+        if (!months.length) {
+          lines.push(
+            `- ${region.label}: no UCDP conflict events recorded in the window${newestMonth ? ` through ${newestMonth}` : ''}`
+            + `${incompleteWindow ? ' (window incomplete — absence may reflect missing coverage)' : ''}.`,
+          );
+          continue;
+        }
+        const totalDeaths = months.reduce((s, m) => s + m.deaths, 0);
+        const totalEvents = months.reduce((s, m) => s + m.events, 0);
+        const series = selectConflictMonths(months, maxMonths, requestedMonths)
+          .map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`)
+          .join('; ');
+        lines.push(`- ${region.label} (${plural(totalDeaths, 'death')}, ${plural(totalEvents, 'event')} in window): ${series}.`);
+        if (asked.length === 0 && askedRegions.length === 1) {
+          if (requestedGapMonth) {
+            lines.push(`Highest-fatality countries in ${requestedGapMonth} (${region.label}): unavailable (missing from UCDP window coverage).`);
+          } else {
+            appendHighestFatalityCountries(lines, regionEntries, rankMonth, region.label);
+          }
+        }
+      }
+      lines.push(...sampleBlocks);
+    } else {
+      const codes = input.scope ? scopeCodes(input.scope) : null;
+      const inScope = [...countries.values()].filter((entry) => {
+        if (!codes) return true;
+        return entry.iso2 !== null
+          ? codes.has(entry.iso2)
+          : textInScope(input.scope!, entry.name);
+      });
+
+      const byMonth = new Map<string, { events: number; deaths: number }>();
+      for (const entry of inScope) {
+        for (const m of entry.months) {
+          const cur = byMonth.get(m.month) ?? { events: 0, deaths: 0 };
+          cur.events += m.events;
+          cur.deaths += m.deaths;
+          byMonth.set(m.month, cur);
+        }
+      }
+      const allGlobalMonths: CountryMonthEntry[] = [...byMonth.entries()]
+        .map(([month, v]) => ({ month, ...v }))
+        .sort((a, b) => b.month.localeCompare(a.month));
+      const globalMonths = selectConflictMonths(allGlobalMonths, 6, requestedMonths);
+      if (globalMonths.length) {
+        const series = globalMonths.map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`).join('; ');
+        lines.push(`Monthly totals${input.scope ? ` in ${scopeLabel(input.scope)}` : ' worldwide'}: ${series}.`);
+      }
+
+      if (requestedGapMonth) {
+        lines.push(`Highest-fatality countries in ${requestedGapMonth}${input.scope ? ` (${scopeLabel(input.scope)})` : ''}: unavailable (missing from UCDP window coverage).`);
+      } else {
+        appendHighestFatalityCountries(lines, inScope, rankMonth, input.scope ? scopeLabel(input.scope) : '');
+      }
+    }
+    return lines.join('\n');
+  }
+
+  // Fallback when only the compact bootstrap key loaded (country-months key
+  // absent or failed). Never sum the 150-row sample into a country total.
+  if (!bootstrap) return null;
+  lines.push(
+    `UCDP conflict event sample${endDay ? ` through ${endDay}` : ''}${newestMonth ? ` (newest published month ${newestMonth})` : ''}. `
+    + 'Sample rows only — do not sum these into a country total.',
+  );
+  if (isRow(win?.months)) {
+    const worldwide = Object.entries(win.months)
+      .filter(([m, n]) => /^\d{4}-\d{2}$/.test(m) && num(n) !== null)
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .slice(0, 6)
+      .map(([m, n]) => `${m}: ${int(num(n)!)} events`);
+    if (worldwide.length) lines.push(`Worldwide events per month: ${worldwide.join('; ')}.`);
+  }
+  const filteredSamples = input.scope
+    ? sampleEvents.filter((e) => {
+        const iso = ucdpSampleEventIso2(e);
+        if (iso !== null) return scopeCodes(input.scope!).has(iso);
+        return textInScope(input.scope!, clean(e.country, 60));
+      })
+    : sampleEvents;
+  if (filteredSamples.length) {
+    lines.push('Sample events:', ...filteredSamples.slice(0, 4).map(ucdpEventLine));
+  }
+  return lines.join('\n');
+}
+
 // ── Catalog: routing phrases, keys, pointers ─────────────────────────────────
 
 export interface DatasetRead {
@@ -1134,6 +1490,21 @@ export const ANALYST_DATASETS: readonly DatasetDefinition[] = [
     ],
     keys: () => ['health:disease-outbreaks:v1'],
     build: ([data], input) => buildDiseaseOutbreaks(data, input),
+  },
+  {
+    id: 'conflictEvents',
+    label: 'Conflict',
+    title: 'Armed Conflict Events',
+    panels: ['ucdp-events'],
+    layers: ['ucdpEvents'],
+    phrases: [
+      'armed conflict', 'conflict events', 'conflict deaths', 'conflict fatalities', 'conflict casualties',
+      'battle deaths', 'battle fatalities', 'war deaths', 'war fatalities', 'war casualties',
+      'killed in conflict', 'killed in armed conflict', 'people killed in', 'ucdp',
+    ],
+    keys: () => ['conflict:ucdp-country-months:v1', 'conflict:ucdp-events-bootstrap:v1'],
+    parts: ['monthly conflict totals by country', 'recent conflict event samples'],
+    build: ([monthly, bootstrap], input) => buildConflictEvents(monthly, bootstrap, input),
   },
 ];
 
