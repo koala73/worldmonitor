@@ -3,6 +3,7 @@ import { SupplyChainServiceClient } from '@/services/generated-rpc-clients';
 import type { ChokepointInfo } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
 import { buildWorldMonitorAttributionUrl } from '@/embed/embed-url';
 import { createKeyedEmbedFetch } from '@/embed/embed-fetch';
+import type { EmbedCredential } from '@/embed/embed-credential';
 import { chokepointCoverageWarning } from '@/services/supply-chain/chokepoint-coverage';
 import { chokepointStatusColor } from '@/services/supply-chain/chokepoint-status-color';
 
@@ -47,8 +48,8 @@ function getReferrerHost(): string | null {
   }
 }
 
-export async function mountEmbedChokepointStrip(root: HTMLElement, apiKey: string): Promise<void> {
-  const client = new SupplyChainServiceClient('', { fetch: createKeyedEmbedFetch(apiKey) });
+export async function mountEmbedChokepointStrip(root: HTMLElement, credential: EmbedCredential): Promise<void> {
+  const client = new SupplyChainServiceClient('', { fetch: createKeyedEmbedFetch(credential) });
   const data = await client.getChokepointStatus({});
   if (!data.chokepoints?.length) {
     throw new Error('chokepoint_unavailable');

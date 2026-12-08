@@ -511,7 +511,7 @@ describe("createEmbedKeyForUser input validation", () => {
 });
 
 // ---------------------------------------------------------------------------
-// allowedOrigins — stored and returned, never enforced
+// allowedOrigins — stored, listed, and returned to the edge validator
 // ---------------------------------------------------------------------------
 
 describe("allowedOrigins", () => {
@@ -577,6 +577,8 @@ describe("allowedOrigins", () => {
       "https://partner.example/",        // trailing slash
       "https://partner.example?x=1",     // query
       "not a url",
+      "https://good.example,evil.example", // a comma is a valid URL host character, never a real site's
+      "https://good example",
     ]) {
       await expect(
         t.mutation(internal.embedKeys.createEmbedKeyForUser, {
@@ -602,7 +604,7 @@ describe("allowedOrigins", () => {
     ).rejects.toThrow(/TOO_MANY_ORIGINS/);
   });
 
-  test("validateKeyByHash does not expose them — nothing enforces origins", async () => {
+  test("validateKeyByHash returns them so the edge can enforce them", async () => {
     const t = convexTest(schema, modules);
     await seedEntitlement(t, "user-pro", "pro_monthly");
     await t.mutation(internal.embedKeys.createEmbedKeyForUser, {
@@ -610,11 +612,21 @@ describe("allowedOrigins", () => {
       ...makeKeyArgs(1),
       allowedOrigins: ["https://partner.example"],
     });
+    await t.mutation(internal.embedKeys.createEmbedKeyForUser, {
+      userId: PRO_USER.subject, clerkPlan: "free",
+      ...makeKeyArgs(2),
+    });
 
-    const result = await t.query(internal.embedKeys.validateKeyByHash, {
+    const restricted = await t.query(internal.embedKeys.validateKeyByHash, {
       keyHash: makeKeyArgs(1).keyHash,
     });
-    expect(result).not.toHaveProperty("allowedOrigins");
+    expect(restricted?.allowedOrigins).toEqual(["https://partner.example"]);
+
+    // A key without origins omits the field, so the edge reads it as unrestricted.
+    const open = await t.query(internal.embedKeys.validateKeyByHash, {
+      keyHash: makeKeyArgs(2).keyHash,
+    });
+    expect(open).not.toHaveProperty("allowedOrigins");
   });
 });
 

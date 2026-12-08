@@ -461,6 +461,43 @@ describe('callLlm', () => {
     assert.equal('reasoning' in (bodies[0] ?? {}), false, 'the default still lets the model reason');
   });
 
+  // The gateway keeps a direct-LLM quota slot charged once a provider accepts
+  // the prompt, so the reasoning profile (deduct-situation) must forward the
+  // hook to the attempt loop, including for a reply the caller then rejects.
+  for (const [label, status, billed] of [
+    ['reports acceptance for a billed reply that fails validation', 200, true],
+    ['does not report acceptance when the provider refuses the prompt', 503, false],
+  ] as const) {
+    it(`callLlmReasoning ${label}`, async () => {
+      process.env.OPENROUTER_API_KEY = 'or-test-key';
+      process.env.LLM_REASONING_PROVIDER = 'openrouter';
+      delete process.env.LLM_REASONING_MODEL;
+      delete process.env.OLLAMA_API_URL;
+      delete process.env.LLM_API_URL;
+      delete process.env.LLM_API_KEY;
+
+      globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+        if (status !== 200) return new Response('overloaded', { status });
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: 'not the shape the caller wants' }, finish_reason: 'stop' }],
+          usage: { total_tokens: 30 },
+        }), { status: 200 });
+      }) as typeof fetch;
+
+      let accepted = 0;
+      const result = await callLlmReasoning({
+        messages: [{ role: 'user', content: 'Deduce the situation.' }],
+        validate: () => false,
+        onProviderAccepted: () => { accepted += 1; },
+      });
+
+      assert.equal(result, null);
+      // Every provider in the chain that answered 2xx billed its attempt.
+      assert.equal(accepted > 0, billed);
+    });
+  }
+
   it('callLlmReasoning honors enableReasoning:false to disable reasoning on the reasoning-tier model (#4983)', async () => {
     process.env.OPENROUTER_API_KEY = 'or-test-key';
     process.env.LLM_REASONING_PROVIDER = 'openrouter';

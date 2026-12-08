@@ -8,7 +8,7 @@
  */
 
 import { parseEmbedPanelId, type EmbedPanelId } from '../../shared/embed-panels';
-import { hasAccountEmbedAccess, hasEmbedAccess } from '../../shared/embed-access';
+import { hasAccountEmbedAccess, hasEmbedAccess, isEmbedOriginAllowed } from '../../shared/embed-access';
 import type { ClerkPlanLookupResult } from '../auth-session';
 import { classifyBillingVerification, type CachedEntitlements } from './entitlement-check';
 import { isEmbedKeyUnavailableError } from './embed-key';
@@ -31,7 +31,7 @@ export interface EmbedSessionResult {
 }
 
 export interface EmbedSessionDeps {
-  validateEmbedKey: (key: string) => Promise<{ userId: string } | null>;
+  validateEmbedKey: (key: string) => Promise<{ userId: string; allowedOrigins?: string[] } | null>;
   getEntitlements: (userId: string) => Promise<CachedEntitlements | null>;
   getAccountPlan: (userId: string) => Promise<ClerkPlanLookupResult>;
   isEntitlementBackendConfigured: () => boolean;
@@ -58,11 +58,16 @@ const DEFAULT_RETRY_AFTER_SECONDS = 60;
  * `subscription_lapsed` and `payment_failed` are the only billing states that
  * land in the first bucket (`classifyBillingVerification`); every other one is
  * a lookup we owe the customer another attempt at.
+ *
+ * `parentOrigin` is the embedding site as the frame reports it. A key that
+ * declares origins gets a terminal 403 from any other site, so a copied key
+ * drops the copier's map to the free tier.
  */
 export async function evaluateEmbedSession(
   panelParam: string | null,
   embedKey: string | null,
   deps: EmbedSessionDeps,
+  parentOrigin: string | null = null,
 ): Promise<EmbedSessionResult> {
   const panel = parseEmbedPanelId(panelParam);
   if (!panel) {
@@ -81,7 +86,7 @@ export async function evaluateEmbedSession(
     return { status: 401, body: { granted: false, panel, error: 'api_key_not_allowed' } };
   }
 
-  let key: { userId: string } | null;
+  let key: { userId: string; allowedOrigins?: string[] } | null;
   try {
     key = await deps.validateEmbedKey(embedKey);
   } catch (error) {
@@ -96,6 +101,9 @@ export async function evaluateEmbedSession(
   }
   if (!key) {
     return { status: 401, body: { granted: false, panel, error: 'invalid_embed_key' } };
+  }
+  if (!isEmbedOriginAllowed(key.allowedOrigins, parentOrigin)) {
+    return { status: 403, body: { granted: false, panel, error: 'origin_not_allowed' } };
   }
 
   const entitlements = await deps.getEntitlements(key.userId);
