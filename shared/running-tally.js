@@ -78,7 +78,7 @@ const MULTI_DAY_WINDOW = String.raw`(?:(?:in|during|over) (?:the )?(?:past|last)
 // "Daily News", "June 12 attack", "January 6 attacks").
 const RATE_END_BOUNDARY = String.raw`(?=$|\s*[,.;:|\u2013\u2014)\]-]|\s+(?:in|at|on|across|from|by|for|to|into|against|near|around|throughout|within|through|over|under|with|without|as|amid|during|since|while|where|when|and|or|but|says?|said|warns?|warned|according|alone)\b)`;
 const NOT_RELATIVE_TIME = String.raw`(?!-|\s+(?:ago|later|earlier|after|before)\b)`;
-const NOT_NON_CAMPAIGN_OF = String.raw`(?!\s+of\b(?!\s+${CAMPAIGN_MODIFIER}${CONFLICT_CAMPAIGN}\b))`;
+const NOT_NON_CAMPAIGN_OF = String.raw`(?!\s+of\b(?!\s+${CAMPAIGN_MODIFIER}(?:${CONFLICT_CAMPAIGN}|war|conflict|siege|invasion|offensive|campaign)\b))`;
 const PERIODIC_ADVERB = String.raw`(?:monthly|weekly|yearly|annually|daily)${RATE_END_BOUNDARY}`;
 // Recurring/rate phrases ("monthly", "per month", "every month", "each month",
 // "a month"). "a day" is excluded so 24-hour breaking surges ("in a day") stay
@@ -115,10 +115,10 @@ const RUNNING_TOTAL = [
   /\bso far in 20\d\d\b/i,
   /\bsince (?:the )?(?:start|beginning|outbreak) of\b/i,
   /\bsince (?:october 7|oct\.? 7|20\d\d)\b/i,
-  new RegExp(String.raw`\b(?:in|during) (?:the )?(?:(?:past|last) )?${COUNT} (?:weeks|months|years)\b`, 'i'),
-  new RegExp(String.raw`\bover (?:the )?(?:past|last) ${COUNT} (?:weeks|months|years)\b`, 'i'),
-  /\b(?:in|during|over) (?:the )?(?:past|last) (?:week|month|year)\b/i,
-  /\bin (?:one|a single) (?:week|month|year)\b/i,
+  new RegExp(String.raw`\b(?:in|during) (?:the )?(?:(?:past|last) )?${COUNT} (?:weeks|months|years)\b${NOT_NON_CAMPAIGN_OF}`, 'i'),
+  new RegExp(String.raw`\bover (?:the )?(?:past|last) ${COUNT} (?:weeks|months|years)\b${NOT_NON_CAMPAIGN_OF}`, 'i'),
+  new RegExp(String.raw`\b(?:in|during|over) (?:the )?(?:past|last) (?:week|month|year)\b${NOT_NON_CAMPAIGN_OF}`, 'i'),
+  new RegExp(String.raw`\bin (?:one|a single) (?:week|month|year)\b${NOT_NON_CAMPAIGN_OF}`, 'i'),
   // A leading recap subject ("Two days of Russian attacks on Kyiv leave 14
   // dead", "Over the past three days, ...", "Every month, 1,000 civilians are
   // killed..."); same-clause counts are in CLAUSE_TALLY.

@@ -195,6 +195,8 @@ const NEW_EVENTS = [
   '50 civilians die in Israeli airstrike in November',
   'Gunmen kill 50 at a month-old refugee camp',
   'Israel fires 20 missiles during a week of national mourning',
+  'Israel fires 20 missiles during two weeks of national mourning',
+  'Israel fires 20 missiles in one week of national mourning',
   'Gunmen kill 50 at a cattle market held every week in Nigeria',
   'Gunmen kill 30 at a bus station used every day',
 ];
