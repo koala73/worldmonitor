@@ -624,15 +624,10 @@ export function mountSignupLifecycleOverlay(
     let result: StartDigestTrialResult;
     try {
       try {
-        if (ensureSelectedCountryFollowed) {
-          await ensureSelectedCountryFollowed();
-        } else if (options.deps.followCountry && selectedCountryCode) {
-          await options.deps.followCountry(selectedCountryCode);
-        }
+        await ensureSelectedCountryFollowed?.();
       } catch {
         // Never block trial activation if pre-follow fails.
       }
-      if (closed) return;
       result = await options.deps.startTrial(isD0 ? 'd0' : 's0');
     } catch {
       result = {
@@ -644,18 +639,19 @@ export function mountSignupLifecycleOverlay(
     } finally {
       trialInFlight = false;
     }
-    if (closed) return;
 
     if (result.ok) {
+      void options.deps.markAction?.('trial_started');
+      if (closed) return;
       startBtn.textContent = '7-day Pro digest trial active';
       trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
       const expiry = formatExpiryDate(result.endsAt);
       trialStatus.textContent = result.pausedRealtimeAlerts
         ? `Trial active through ${expiry}. Daily digests are enabled and your existing real-time alerts are paused until the trial ends.`
         : `Trial active through ${expiry}. Your first daily Pro brief will arrive to your verified account email.`;
-      void options.deps.markAction?.('trial_started');
       return;
     }
+    if (closed) return;
 
     const notice = digestTrialNoticeFromResult(result);
     if (notice) {
