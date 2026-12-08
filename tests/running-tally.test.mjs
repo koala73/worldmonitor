@@ -218,7 +218,9 @@ const NEW_EVENTS = [
   'Israel continues to attack a hospital where 50 civilians were killed in November',
   'In November, gunmen opened fire killing 50',
   'In November, gunmen opened automatic fire killing 50',
+  'Throughout November, gunmen opened automatic fire killing 50',
   'Russian drone hits Kyiv killing 14 in December',
+  'Russian drones hit Kyiv, monthly death toll reaches 50',
 ];
 
 describe('isRunningTally', () => {

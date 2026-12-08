@@ -162,9 +162,15 @@ const CLAUSE_TALLY = [
   new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${TALLY_WINDOW_GAP}\b${TALLY_WINDOW}(?![A-Za-z0-9_])`, 'iy'),
   new RegExp(String.raw`\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${TALLY_WINDOW_GAP}\b${TALLY_WINDOW}(?![A-Za-z0-9_])`, 'iy'),
   new RegExp(String.raw`\bdeath toll\b${TALLY_WINDOW_GAP}\b${TALLY_WINDOW}(?![A-Za-z0-9_])`, 'iy'),
-  new RegExp(String.raw`\b${PERIODIC_ADJ}\s+${PERIODIC_MODIFIER}${PERIODIC_TOLL_NOUN}\b`, 'iy'),
   new RegExp(String.raw`\b(?:averaging|average\s+of)\s+(?:nearly\s+|almost\s+|about\s+|around\s+|over\s+|more\s+than\s+|at\s+least\s+)?${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${TALLY_WINDOW_GAP}\ba\s+day\b${NOT_RELATIVE_TIME}`, 'iy'),
   new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${TALLY_WINDOW_GAP}\b${AVERAGE_DAILY_WINDOW}\b`, 'iy'),
+];
+// Standalone periodic toll subjects ("Monthly death toll in Sudan nears 1,000",
+// "Sudan's monthly civilian death toll hits 1,000") are checked only in the
+// opening clause (before any comma or semicolon) so trailing recap clauses
+// ("Russian drones hit Kyiv, monthly death toll reaches 50") stay critical.
+const LEADING_PERIODIC_TOLL = [
+  new RegExp(String.raw`\b${PERIODIC_ADJ}\s+${PERIODIC_MODIFIER}${PERIODIC_TOLL_NOUN}\b`, 'iy'),
 ];
 const WORD_START_RE = /\b\w/g;
 
@@ -207,7 +213,11 @@ function isClauseTally(text) {
     if (m[0].toLowerCase() === 'to' && CONTINUATIVE_BEFORE_TO_RE.test(head.slice(0, m.index))) continue;
     backgroundEnds.push(m.index + m[0].length);
   }
-  return matchesAtTokenStart(CLAUSE_TALLY, head, (start) => followsBackgroundWord(head, backgroundEnds, start));
+  const isSkipped = (start) => followsBackgroundWord(head, backgroundEnds, start);
+  if (matchesAtTokenStart(CLAUSE_TALLY, head, isSkipped)) return true;
+  const comma = head.indexOf(',');
+  const opening = comma === -1 ? head : head.slice(0, comma);
+  return matchesAtTokenStart(LEADING_PERIODIC_TOLL, opening, isSkipped);
 }
 
 // Stop at the first ceasefire/truce token or clause/conflict boundary so a
