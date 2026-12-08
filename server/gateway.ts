@@ -38,6 +38,7 @@ import {
 import {
   drainResponseHeaders,
   drainRetryableResponse,
+  drainLlmProviderAccepted,
   drainSuccessStatusOverride,
   drainUnservedLlmResponse,
 } from './_shared/response-headers';
@@ -2959,10 +2960,19 @@ export function createDomainGateway(
     // handler threw (500 above), returned any 4xx/5xx, reported a retryable
     // error inside a 200 envelope, or degraded to an empty LLM result and
     // said so via markUnservedLlmResponse. A delivered answer, cached or
-    // partial, stays charged. Drained unconditionally so a marker set on a
-    // request that carried no reservation cannot leak into a later decision.
+    // partial, stays charged. So does any request whose prompt a provider
+    // accepted (markLlmProviderAccepted): the provider billed it, and
+    // refunding a reply the handler then rejected let a caller replay such
+    // replies past the daily cap. Settling it here also drops the pending
+    // entry, so a body that later fails to stream does not refund it either.
+    // Both markers are drained unconditionally so one set on a request that
+    // carried no reservation cannot leak into a later decision.
     const unservedLlmResponse = drainUnservedLlmResponse(requestForHandler);
-    if (directLlmRollback && (response.status >= 400 || retryableResponse || unservedLlmResponse)) {
+    const llmProviderAccepted = drainLlmProviderAccepted(requestForHandler);
+    if (directLlmRollback && llmProviderAccepted) {
+      directLlmRollback = null;
+      pendingDirectLlmReservations.delete(originalRequest);
+    } else if (directLlmRollback && (response.status >= 400 || retryableResponse || unservedLlmResponse)) {
       await releaseDirectLlmReservation();
     }
     attachRequiredBboxDiagnosticHeaders(mergedHeaders, pathname, requiredBboxDiagnostic);
