@@ -1064,6 +1064,37 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     assert.match(manyMonthsBlock.text, /- Myanmar \(Burma\) /);
     assert.match(manyMonthsBlock.text, /- Palestinian Territories /);
 
+    // Numeric "2026-06" (normalized to "2026 06" by normalizePhrase) is also retained in a 4-country comparison.
+    const [numericMonthBlock] = await blocksFor(
+      'Compare armed conflict deaths in Ukraine, Sudan, Myanmar, and Palestine in 2026-06',
+      'all',
+      read,
+    );
+    assert.ok(numericMonthBlock && numericMonthBlock.text.length <= MAX_DATASET_BLOCK_CHARS);
+    assert.match(numericMonthBlock.text, /2026-06: 500 deaths/);
+
+    // Worldwide query (scope === null) still extracts the requested month for country ranking.
+    const [worldwideMonthBlock] = await blocksFor(
+      'Which countries had the most armed conflict deaths in June 2026?',
+      'all',
+      read,
+    );
+    assert.ok(worldwideMonthBlock);
+    assert.match(worldwideMonthBlock.text, /Highest-fatality countries in 2026-06:/);
+
+    // Requested month listed in window.gapMonths reports unavailable coverage instead of zero-death rankings.
+    const gappedPayload = {
+      ...monthlyPayload,
+      window: { ...monthlyPayload.window, complete: false, gapMonths: ['2026-04'] },
+    };
+    const gapRegionOut = buildConflictEvents(
+      gappedPayload,
+      null,
+      input('Which countries in the Middle East had the most armed conflict deaths in April 2026?'),
+    )!;
+    assert.match(gapRegionOut, /Highest-fatality countries in 2026-04 \(the Middle East\): unavailable \(missing from UCDP window coverage\)\./);
+    assert.doesNotMatch(gapRegionOut, /0 deaths \(0 events\) in 2026-04/);
+
     // Country ISO2 identity prevents Papua New Guinea from matching Indonesia via "Papua".
     const indonesiaOut = buildConflictEvents(monthlyPayload, null, input('Armed conflict deaths in Indonesia'))!;
     assert.match(indonesiaOut, /- Indonesia \(5 deaths, 2 events in window\): 2026-10: 5 deaths \(2 events\)\./);

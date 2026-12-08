@@ -963,7 +963,7 @@ const MONTH_NAME_TO_NUM: Record<string, string> = {
 function extractRequestedMonths(text: string): Set<string> {
   const out = new Set<string>();
   if (!text) return out;
-  for (const m of text.matchAll(/\b(20\d{2})-(0[1-9]|1[0-2])\b/g)) {
+  for (const m of text.matchAll(/\b(20\d{2})[-\s](0[1-9]|1[0-2])\b/g)) {
     out.add(`${m[1]}-${m[2]}`);
   }
   for (const m of text.matchAll(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(20\d{2})\b/gi)) {
@@ -1076,11 +1076,19 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
 
     const asked = input.scope?.countries ?? [];
     const askedRegions = input.scope?.regions ?? [];
-    const requestedMonths = extractRequestedMonths(input.scope?.residualQuery ?? '');
+    const requestedMonths = extractRequestedMonths(input.question || input.scope?.residualQuery || '');
     const startMonth = startDay ? startDay.slice(0, 7) : '';
-    const rankMonth = [...requestedMonths]
+    const gapMonthSet = new Set<string>([
+      ...(Array.isArray(win?.gapMonths) ? win.gapMonths.filter((m): m is string => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m)) : []),
+      ...(Array.isArray(win?.upstreamGapMonths) ? win.upstreamGapMonths.filter((m): m is string => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m)) : []),
+    ]);
+    const inWindowRequested = [...requestedMonths]
       .filter((m) => (!newestMonth || m <= newestMonth) && (!startMonth || m >= startMonth))
-      .sort((a, b) => b.localeCompare(a))[0] ?? newestMonth;
+      .sort((a, b) => b.localeCompare(a));
+    const requestedGapMonth = inWindowRequested.length > 0 && inWindowRequested.every((m) => gapMonthSet.has(m))
+      ? inWindowRequested[0]!
+      : '';
+    const rankMonth = inWindowRequested.find((m) => !gapMonthSet.has(m)) ?? newestMonth;
     if (asked.length || askedRegions.length) {
       const placeCount = asked.length + askedRegions.length;
       const maxMonths = placeCount <= 1 ? 13 : placeCount === 2 ? 10 : placeCount === 3 ? 6 : 4;
@@ -1166,7 +1174,11 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
           .join('; ');
         lines.push(`- ${region.label} (${plural(totalDeaths, 'death')}, ${plural(totalEvents, 'event')} in window): ${series}.`);
         if (asked.length === 0 && askedRegions.length === 1) {
-          appendHighestFatalityCountries(lines, regionEntries, rankMonth, region.label);
+          if (requestedGapMonth) {
+            lines.push(`Highest-fatality countries in ${requestedGapMonth} (${region.label}): unavailable (missing from UCDP window coverage).`);
+          } else {
+            appendHighestFatalityCountries(lines, regionEntries, rankMonth, region.label);
+          }
         }
       }
       lines.push(...sampleBlocks);
@@ -1194,7 +1206,11 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
         lines.push(`Monthly totals${input.scope ? ` in ${scopeLabel(input.scope)}` : ' worldwide'}: ${series}.`);
       }
 
-      appendHighestFatalityCountries(lines, inScope, rankMonth, input.scope ? scopeLabel(input.scope) : '');
+      if (requestedGapMonth) {
+        lines.push(`Highest-fatality countries in ${requestedGapMonth}${input.scope ? ` (${scopeLabel(input.scope)})` : ''}: unavailable (missing from UCDP window coverage).`);
+      } else {
+        appendHighestFatalityCountries(lines, inScope, rankMonth, input.scope ? scopeLabel(input.scope) : '');
+      }
     }
     return lines.join('\n');
   }
