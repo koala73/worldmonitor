@@ -490,7 +490,7 @@ async function emaMemberCandidates(
   ctx: ReadCtx,
   accountId: Id<"enterpriseAccounts">,
   email: string,
-): Promise<{ candidates: string[]; fallbackCandidates: string[] }> {
+) {
   const matches = new Set<string>();
 
   const users = await ctx.db
@@ -537,7 +537,7 @@ async function emaMemberCandidates(
   const fallbackCandidates = activeUserIds.length <= MAX_EMA_FALLBACK_SEATS
     ? activeUserIds.filter((userId) => !matches.has(userId))
     : [];
-  return { candidates: [...matches], fallbackCandidates };
+  return { candidates: [...matches], fallbackCandidates, exceedsSeatLookupLimit: activeUserIds.length > MAX_EMA_FALLBACK_SEATS };
 }
 
 const emaAssertionArgs = {
@@ -563,9 +563,10 @@ export const findEmaMember = internalQuery({
     if (accounts.length > 1) return { memberMatchRequired: true as const };
     const accountId = accounts[0];
     if (!accountId) return null;
-    const { candidates, fallbackCandidates } = await emaMemberCandidates(ctx, accountId, args.email.toLowerCase());
-    return candidates.length > 0 || fallbackCandidates.length > 0
-      ? { accountId, candidates, fallbackCandidates }
+    const { candidates, fallbackCandidates, exceedsSeatLookupLimit } = await emaMemberCandidates(ctx, accountId, args.email.toLowerCase());
+    const lookupByEmail = args.audTenant === undefined && exceedsSeatLookupLimit;
+    return lookupByEmail || candidates.length > 0 || fallbackCandidates.length > 0
+      ? { accountId, candidates, fallbackCandidates, lookupByEmail }
       : null;
   },
 });
@@ -666,19 +667,6 @@ export const exchangeEmaAssertion = internalAction({
       email,
     });
     if (!found) return { ok: false, reason: "no_member" };
-    if (found.memberMatchRequired) {
-      // One Clerk lookup regardless of how many workspaces registered this issuer.
-      let userId: string | undefined;
-      try {
-        userId = await lookupUserByVerifiedPrimaryEmail(email);
-      } catch {
-        return { ok: false, reason: "transient" };
-      }
-      if (!userId) return { ok: false, reason: "no_member" };
-      return await ctx.runMutation(internal.enterpriseSeats.issueOrReuseEmaMcpToken, {
-        issuer: args.issuer, audTenant: args.audTenant, userId, clientId: args.clientId, name: args.name,
-      });
-    }
     const verifyBatch = async (userIds: string[]): Promise<string[]> => {
       const checked = await Promise.all(
         userIds.map(async (userId) => ({
@@ -692,9 +680,13 @@ export const exchangeEmaAssertion = internalAction({
     };
     let verifiedMatches: string[];
     try {
-      verifiedMatches = found.candidates.length > 0 ? await verifyBatch(found.candidates) : [];
-      if (verifiedMatches.length === 0 && found.fallbackCandidates.length > 0) {
-        verifiedMatches = await verifyBatch(found.fallbackCandidates);
+      const candidates = found.candidates ?? [];
+      const fallback = found.fallbackCandidates ?? [];
+      verifiedMatches = await verifyBatch(candidates);
+      if (!verifiedMatches.length && fallback.length) verifiedMatches = await verifyBatch(fallback);
+      if (!verifiedMatches.length && (found.memberMatchRequired || found.lookupByEmail)) {
+        const userId = await lookupUserByVerifiedPrimaryEmail(email);
+        if (userId) verifiedMatches.push(userId);
       }
     } catch {
       return { ok: false, reason: "transient" };
@@ -702,7 +694,7 @@ export const exchangeEmaAssertion = internalAction({
     if (verifiedMatches.length !== 1) {
       return {
         ok: false,
-        reason: found.candidates.length > 0 && verifiedMatches.length === 0 ? "unverified_email" : "no_member",
+        reason: found.candidates?.length && verifiedMatches.length === 0 ? "unverified_email" : "no_member",
       };
     }
     return await ctx.runMutation(internal.enterpriseSeats.issueOrReuseEmaMcpToken, {

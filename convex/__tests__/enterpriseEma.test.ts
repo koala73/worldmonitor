@@ -322,6 +322,24 @@ describe("member exchange", () => {
     expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ accountId });
   });
 
+  test("renews a pinned grant with a stale stored email in a 21-seat workspace", async () => {
+    const { t, accountId } = await setup({ seatCap: 21 });
+    for (let i = 0; i < 19; i++) {
+      await t.mutation(internal.enterpriseAccounts.addMemberByUserId, { accountId, userId: `user_extra_${i}` });
+    }
+    await enableWithIssuer(t);
+    const other = await secondAccount(t);
+    await t.mutation(internal.enterpriseSeats.applyEmaSetup, { userId: OUTSIDER, accountId: other, issuer: ISSUER });
+    const email = "new-corp@acme.com";
+    clerk[MEMBER] = clerkUser(MEMBER, email);
+    const first = await exchange(t, { email });
+    expect(first).toMatchObject({ ok: true, userId: MEMBER });
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ accountId });
+    expect(await exchange(t, { email })).toEqual(first);
+    clerk[OUTSIDER] = clerkUser(OUTSIDER, "outsider@other.com");
+    expect(await exchange(t, { email: "outsider@other.com" })).toEqual({ ok: false, reason: "no_member" });
+  });
+
   // A tenant-less sign-in that succeeded is proof the issuer signs for this
   // account's members; a later registration elsewhere must not break it.
   test("a proven tenant-less sign-in keeps resolving after another account registers the issuer", async () => {
