@@ -68,8 +68,11 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     startBtn.click();
     await flush();
 
-    expect(deps.startTrial).toHaveBeenCalledWith('d0');
     expect(deps.followCountry).toHaveBeenCalledWith('JP');
+    expect(deps.startTrial).toHaveBeenCalledWith('d0');
+    const followOrder = (deps.followCountry as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    const trialOrder = (deps.startTrial as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    expect(followOrder).toBeLessThan(trialOrder);
     expect(deps.markAction).toHaveBeenCalledWith('trial_started');
     handle.close();
   });

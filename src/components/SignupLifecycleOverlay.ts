@@ -620,6 +620,12 @@ export function mountSignupLifecycleOverlay(
 
     let result: StartDigestTrialResult;
     try {
+      try {
+        await ensureSelectedCountryFollowed?.();
+      } catch {
+        // Never block trial activation if pre-follow fails.
+      }
+      if (closed) return;
       result = await options.deps.startTrial(isD0 ? 'd0' : 's0');
     } catch {
       result = {
@@ -641,7 +647,6 @@ export function mountSignupLifecycleOverlay(
         ? `Trial active through ${expiry}. Daily digests are enabled and your existing real-time alerts are paused until the trial ends.`
         : `Trial active through ${expiry}. Your first daily Pro brief will arrive to your verified account email.`;
       void options.deps.markAction?.('trial_started');
-      void ensureSelectedCountryFollowed?.();
       return;
     }
 
