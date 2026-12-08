@@ -862,6 +862,8 @@ export class DataLoaderManager implements AppModule {
       deadline = AbortSignal.timeout(Math.max(0, this.digestRequestTimeoutMs - primedNewsDigestBudgetUsedMs(url)));
       const resp = await (adoptPrimedNewsDigest(url, deadline) ?? publicRpcFetch(url, { signal: deadline }));
       if (!resp.ok) throw new DigestHttpError(resp);
+      const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
+      const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== requestLanguage);
       const data = await resp.json() as ListFeedDigestResponse;
       const catCount = countDigestCategories(data);
       // A 200 carrying no categories is an outage wearing a success status: every
@@ -882,10 +884,10 @@ export class DataLoaderManager implements AppModule {
       // last-good. The in-memory retained digest below is deliberately still
       // updated: it carries no clock, does not survive a reload, and so cannot
       // extend any window.
-      if (data.coverage?.servedStale === true) {
+      if (data.coverage?.servedStale === true || isCrossLanguageFallback) {
         console.info(
-          `[News] Digest served stale (${data.coverage.staleReason || 'unknown'}, ` +
-            `${data.coverage.staleAgeSeconds ?? 0}s) — rendering without re-persisting`,
+          `[News] Digest served stale (${data.coverage?.staleReason || 'unknown'}, ` +
+            `${data.coverage?.staleAgeSeconds ?? 0}s) — rendering without re-persisting`,
         );
       } else {
         this.persistDigest(requestKey, data);
@@ -900,6 +902,18 @@ export class DataLoaderManager implements AppModule {
         const fallback = this.getRetainedDigest(currentKey) ?? await this.loadPersistedDigest(currentKey);
         this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'switching');
         return fallback ? { digest: fallback, servedStale: true } : null;
+      }
+      if (isCrossLanguageFallback) {
+        const retainedLocal = this.getRetainedDigest(currentKey);
+        const existingLocal = retainedLocal ?? await this.loadPersistedDigest(currentKey);
+        if (existingLocal && digestHasItems(existingLocal)) {
+          if (firstFailure) this.reportDigestFetchFailure(firstFailure.error, retainedLocal ? 'retained' : 'saved', firstFailure.deadlineExpired, 'recovered');
+          this.reportDigestCoverage(existingLocal, 'stale');
+          return { digest: existingLocal, servedStale: true };
+        }
+        if (firstFailure) this.reportDigestFetchFailure(firstFailure.error, 'none', firstFailure.deadlineExpired, digestHasItems(data) ? 'recovered' : 'failed');
+        this.reportDigestCoverage(data);
+        return { digest: data, servedStale: true };
       }
       this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, requestKey, data);
       // A retry that answered with no stories left the panels as empty as the

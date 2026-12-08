@@ -43,7 +43,7 @@ import {
   type FailedDigestAttempt,
   type LastGoodRead,
 } from './_lastgood-store';
-import { markNoCacheResponse } from '../../../_shared/response-headers';
+import { markNoCacheResponse, setResponseHeader } from '../../../_shared/response-headers';
 import { getUsageScope } from '../../../_shared/usage';
 import { sha256Hex } from '../../../_shared/hash';
 import { CHROME_UA } from '../../../_shared/constants';
@@ -3097,8 +3097,9 @@ async function listWholeFeedDigest(
     const isolate = serveIsolateFallback(lang, attempt.reason, attempt.at, revoked);
     if (isolate) return isolate;
     if (lang !== DEFAULT_DIGEST_LANG && revoked.readable) {
+      let englishFallback: ListFeedDigestResponse | null = null;
       if (Date.now() < responseDeadlineAt) {
-        const englishStale = await settleBeforeDeadline(
+        englishFallback = await settleBeforeDeadline(
           serveLastGood(
             variant,
             DEFAULT_DIGEST_LANG,
@@ -3109,10 +3110,12 @@ async function listWholeFeedDigest(
           responseDeadlineAt,
           null,
         );
-        if (englishStale) return englishStale;
       }
-      const englishIsolate = serveIsolateFallback(DEFAULT_DIGEST_LANG, attempt.reason, attempt.at, revoked);
-      if (englishIsolate) return englishIsolate;
+      englishFallback ??= serveIsolateFallback(DEFAULT_DIGEST_LANG, attempt.reason, attempt.at, revoked);
+      if (englishFallback) {
+        setResponseHeader(ctx.request, 'X-Digest-Fallback-Lang', DEFAULT_DIGEST_LANG);
+        return englishFallback;
+      }
     }
     console.log(`[digest-serving] outcome=unavailable reason=${attempt.reason} variant=${variant} lang=${lang}`);
     return unavailable;

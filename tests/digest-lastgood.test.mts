@@ -264,6 +264,7 @@ describe('durable last-good wiring (#7084)', () => {
     // copy of _shared/response-headers, so its WeakMap is a different instance
     // from anything this file could import directly -- stub it instead.
     noCache: [] as unknown[],
+    responseHeaders: new Map<unknown, Record<string, string>>(),
     // #7084: false models a deployment with no Redis configured at all, which
     // must read as "no revocation store exists" (readable), NOT as a failed
     // read — the two were conflated and blanked the endpoint on preview
@@ -338,6 +339,7 @@ describe('durable last-good wiring (#7084)', () => {
             contents: [
               'const s = globalThis.__digestRedisStub;',
               'export function markNoCacheResponse(req) { s.noCache.push(req); }',
+              'export function setResponseHeader(req, key, value) { const cur = s.responseHeaders.get(req) ?? {}; cur[key] = value; s.responseHeaders.set(req, cur); }',
               'export function drainResponseHeaders() { return undefined; }',
             ].join('\n'),
             loader: 'js',
@@ -366,6 +368,7 @@ describe('durable last-good wiring (#7084)', () => {
     stub.fetchKeys.length = 0;
     stub.redisConfigured = true;
     stub.noCache.length = 0;
+    stub.responseHeaders.clear();
     stub.captures.length = 0;
     mod.__testing__.fallbackDigestCache.clear();
     mod.__testing__.lastGoodStoreTesting.activeAttempts.clear();
@@ -1447,6 +1450,7 @@ describe('durable last-good wiring (#7084)', () => {
     assert.equal(out.coverage.attemptedAt, new Date(failedAtMs).toISOString());
     assert.deepEqual(out.categories.politics.items.map((i: any) => i.link), ['https://en-durable/1']);
     assert.ok(stub.noCache.includes(c.request), 'cross-language fallback must stay no-store');
+    assert.equal(stub.responseHeaders.get(c.request)?.['X-Digest-Fallback-Lang'], 'en');
     assert.equal(mod.__testing__.fallbackDigestCache.has('full:el'), false, 'must not pollute the requested language isolate cache');
     assert.equal(smembersCalls().length, 1, 'one revocation read across all replay tiers');
   });
@@ -1460,11 +1464,13 @@ describe('durable last-good wiring (#7084)', () => {
       ts: Date.now() - 60_000,
     });
     stub.fetchMeta = { data: null, source: 'cache', leader: false };
-    const out = await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'el' });
+    const c = ctx();
+    const out = await mod.listFeedDigest(c, { variant: 'full', lang: 'el' });
     assert.equal(out.coverage.state, 'stale');
     assert.equal(out.coverage.servedStale, true);
     assert.equal(out.coverage.staleReason, 'empty-rebuild');
     assert.deepEqual(out.categories.politics.items.map((i: any) => i.link), ['https://en-isolate/1']);
+    assert.equal(stub.responseHeaders.get(c.request)?.['X-Digest-Fallback-Lang'], 'en');
     assert.equal(smembersCalls().length, 1);
   });
 
@@ -1483,9 +1489,11 @@ describe('durable last-good wiring (#7084)', () => {
       ts: Date.now() - 60_000,
     });
     stub.fetchMeta = { data: null, source: 'cache', leader: false };
-    const out = await mod.listFeedDigest(ctx(), { variant: 'full', lang: 'el' });
+    const c = ctx();
+    const out = await mod.listFeedDigest(c, { variant: 'full', lang: 'el' });
     assert.equal(out.coverage.state, 'stale');
     assert.deepEqual(out.categories.politics.items.map((i: any) => i.link), ['https://el-isolate/1']);
+    assert.equal(stub.responseHeaders.get(c.request)?.['X-Digest-Fallback-Lang'], undefined);
     assert.equal(
       stub.readCalls.includes(lastGoodKey('full', 'en')),
       false,
