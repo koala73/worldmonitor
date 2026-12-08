@@ -690,8 +690,10 @@ function synthesizeCorroboratedCorrelationCandidates({
     const [story0, story1] = corroboratingStories;
     const titleBase = sanitizeForPromptLine(card.title ?? `${domain} escalation in ${countryIso2 ?? 'global region'}`);
     const safeTitleProse = stripProseNumerals(titleBase) || `${domain} convergence`;
-    const safeStoryTitle0 = stripProseNumerals(story0.title) || story0.sourceName;
-    const safeStoryTitle1 = stripProseNumerals(story1.title) || story1.sourceName;
+    const safeSourceName0 = stripProseNumerals(story0.sourceName) || story0.family;
+    const safeSourceName1 = stripProseNumerals(story1.sourceName) || story1.family;
+    const safeStoryTitle0 = stripProseNumerals(story0.title) || safeSourceName0;
+    const safeStoryTitle1 = stripProseNumerals(story1.title) || safeSourceName1;
     const scopeLabel = `${countryIso2 ?? domain} ${domain}`.trim();
 
     const ev0 = {
@@ -701,7 +703,7 @@ function synthesizeCorroboratedCorrelationCandidates({
       sourceName: story0.sourceName,
       value: String(roundedScore),
       unit: 'score',
-      factText: `${safeStoryTitle0} (${story0.sourceName}) coincided with ${scopeLabel} correlation index ${roundedScore} score.`,
+      factText: `${safeStoryTitle0} (${safeSourceName0}) coincided with ${scopeLabel} correlation index ${roundedScore} score.`,
       ...(story0.link ? { sourceUrl: story0.link } : {}),
       observedAt: story0.observedAt,
       verdict: 'verified',
@@ -714,7 +716,7 @@ function synthesizeCorroboratedCorrelationCandidates({
       sourceName: story1.sourceName,
       value: String(roundedScore),
       unit: 'score',
-      factText: `${safeStoryTitle1} (${story1.sourceName}) corroborated ${scopeLabel} correlation index ${roundedScore} score.`,
+      factText: `${safeStoryTitle1} (${safeSourceName1}) corroborated ${scopeLabel} correlation index ${roundedScore} score.`,
       ...(story1.link ? { sourceUrl: story1.link } : {}),
       observedAt: story1.observedAt,
       verdict: 'verified',
@@ -734,7 +736,7 @@ function synthesizeCorroboratedCorrelationCandidates({
       ...(countryIso2 ? { countryIso2 } : {}),
       ...(card.region ? { region: String(card.region) } : {}),
       pipelineConvergence,
-      thesisSummary: `${safeStoryTitle0} (${story0.sourceName}) coincided with the ${scopeLabel} correlation index reaching ${roundedScore}. Independent reporting from ${story1.sourceName} (${safeStoryTitle1}) corroborated the index elevation.`,
+      thesisSummary: `${safeStoryTitle0} (${safeSourceName0}) coincided with the ${scopeLabel} correlation index reaching ${roundedScore}. Independent reporting from ${safeSourceName1} (${safeStoryTitle1}) corroborated the index elevation.`,
       nullHypothesisSummary: `Observed ${domain} reporting and multi-pipeline activity in ${countryIso2 ?? 'this cluster'} may cool below threshold before the tripwire window ends.`,
       evidenceItems: [ev0, ev1],
       sensorId: INTERNAL_CORRELATION_SENSOR_ID,

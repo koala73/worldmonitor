@@ -149,6 +149,16 @@ test('every correlation key published by the run shares that one TTL', () => {
     /ttlSeconds:\s*CACHE_TTL\b/,
     'the canonical key must take the same constant',
   );
+  assert.match(
+    source,
+    /zeroIsValid:\s*true\b/,
+    'healthy complete-input zero-card cycles must be allowed to publish OK_ZERO',
+  );
+  assert.match(
+    source,
+    /emptyDataIsFailure:\s*true\b/,
+    'incomplete zero-card runs rejected by validateFn must not refresh seed-meta freshness',
+  );
 });
 
 test('the correlation cards key survives more than one missed bundle tick', () => {

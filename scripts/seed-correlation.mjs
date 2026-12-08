@@ -1149,6 +1149,7 @@ if (process.argv[1]?.endsWith('seed-correlation.mjs')) {
     validateFn,
     recordCount: declareRecords,
     zeroIsValid: true,
+    emptyDataIsFailure: true,
     extraKeys: [
       { key: 'correlation:military:v1', ttl: CACHE_TTL },
       { key: 'correlation:escalation:v1', ttl: CACHE_TTL },

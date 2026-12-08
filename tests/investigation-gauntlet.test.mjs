@@ -1725,9 +1725,9 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
             {
               countryCodes: ['PL'],
               primaryTitle: 'Emergency border customs checkpoints close across eastern highways',
-              primarySource: 'Financial Times',
+              primarySource: 'France 24',
               pubDate: isoDateStr,
-              primaryLink: 'https://www.ft.com/content/pl-2',
+              primaryLink: 'https://www.france24.com/en/pl-2',
             },
           ],
         },
@@ -1741,7 +1741,8 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       assert.equal(upserts[0]?.investigationId.startsWith('inv-corr-escalation-pl-'), true);
       const newsItems = upserts[0]?.evidenceItems.filter((e) => e.kind === 'news') ?? [];
       assert.equal(newsItems.length, 2);
-      assert.deepEqual(newsItems.map((e) => e.publisherFamily), ['bbc', 'financial-times']);
+      assert.deepEqual(newsItems.map((e) => e.publisherFamily), ['bbc', 'france-24']);
+      assert.equal(newsItems[1]?.sourceName, 'France 24');
       assert.equal(newsItems.some((e) => e.observedAt === isoMs), true);
       assert.equal(newsItems.some((e) => /999|500/.test(e.factText)), false);
       assert.equal(/999|500/.test(`${upserts[0]?.title} ${upserts[0]?.thesisSummary}`), false);
