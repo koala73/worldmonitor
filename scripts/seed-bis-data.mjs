@@ -127,7 +127,7 @@ function groupByCountry(rows) {
 // --- Policy Rates (WS_CBPOL) ---
 // One row per central bank from its monthly observations. `previousRate`
 // repeats the current rate when the window held a single month, because the
-// dashboard and the forecast seeder subtract the two. `previousDate` is null
+// dashboard and the forecast seeder subtract the two. `previousDate` is empty
 // then, so a reader can tell "unchanged" from "no earlier month was read".
 export function policyRateRows(byCountry) {
   const rates = [];
@@ -141,7 +141,7 @@ export function policyRateRows(byCountry) {
       rates.push({
         countryCode: cc, countryName: info.name,
         rate: latest.value, previousRate: previous?.value ?? latest.value,
-        previousDate: previous?.date ?? null,
+        previousDate: previous?.date ?? '',
         date: latest.date, centralBank: info.centralBank,
       });
     }

@@ -981,7 +981,7 @@ describe('router-only blocks from a production snapshot', () => {
       ['GB', [{ date: '2026-10', value: 3.75 }, { date: '2026-11', value: 4 }]],
     ]));
     assert.deepEqual(rates.map((r: any) => [r.countryCode, r.rate, r.previousRate, r.previousDate]),
-      [['IN', 5.25, 5.25, null], ['JP', 1.25, 1.25, '2026-10'], ['GB', 4, 3.75, '2026-10']]);
+      [['IN', 5.25, 5.25, ''], ['JP', 1.25, 1.25, '2026-10'], ['GB', 4, 3.75, '2026-10']]);
     const built = buildPolicyRates({ rates }, input('What is the policy rate in India?'))!.split('\n');
     assert.equal(built[1], '- Reserve Bank of India (India): 5.25% as of 2026-09');
     assert.ok(built.includes('- Bank of Japan (Japan): 1.25% as of 2026-11, unchanged from the month before'));

@@ -720,7 +720,7 @@ export function buildPolicyRates(data: unknown, input: DatasetBuildInput): strin
   ];
   for (const r of ordered) {
     const rate = num(r.rate)!;
-    // The seeder repeats the rate as `previousRate` when it read one month. `previousDate` is null then, and no comparison is made.
+    // The seeder repeats the rate as `previousRate` when it read one month. `previousDate` is empty then, and no comparison is made.
     const previous = 'previousDate' in r && !clean(r.previousDate, 10) ? null : num(r.previousRate);
     lines.push(`- ${clean(r.centralBank, 50) || 'Central bank'} (${clean(r.countryName, 40)}): ${rate}% as of ${clean(r.date, 10) || 'date not given'}`
       + `${previous === null ? '' : previous === rate ? ', unchanged from the month before' : `, ${rate > previous ? 'up' : 'down'} from ${previous}% the month before`}`);
