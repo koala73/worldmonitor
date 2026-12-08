@@ -94,10 +94,11 @@ if has_bwrap_ancestor "$WEB_PID"; then ACTUAL=sandboxed; else ACTUAL=unsandboxed
 [ "$ACTUAL" = "$EXPECT" ] || fail "The WebKit web process runs $ACTUAL; expected $EXPECT"
 grep -qF "$LOG_LINE" "$LOG" || fail "The app log lacks '$LOG_LINE'"
 grep -qF 'Main window loaded a page' "$LOG" || fail "The main window never finished loading a page"
-# A sandboxed launch that loaded a page removes its crash-loop record.
-STATE_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/app.worldmonitor.desktop"
-if [ "$EXPECT" = sandboxed ] && compgen -G "$STATE_DIR/webkit-sandbox-pending.*" >/dev/null; then
-  fail "$(ls "$STATE_DIR"/webkit-sandbox-pending.*) is still present after the page loaded"
+# A sandboxed launch that loaded a page removes its own crash-loop record.
+APP_PID=$(session_procs | awk '$5 == "world-monitor" { print $1; exit }')
+RECORD="${XDG_DATA_HOME:-$HOME/.local/share}/app.worldmonitor.desktop/webkit-sandbox-pending.$APP_PID"
+if [ "$EXPECT" = sandboxed ] && [ -e "$RECORD" ]; then
+  fail "$RECORD is still present after the page loaded"
 fi
 
 echo "✅ WebKit web process $WEB_PID is alive and $ACTUAL"

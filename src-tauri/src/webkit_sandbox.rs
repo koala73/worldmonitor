@@ -100,11 +100,11 @@ pub fn decide(
     let Some(state_dir) = state_dir else {
         return Decision::Unavailable("no data directory to record the attempt in".to_string());
     };
-    if let Some(failed) = failed_attempt(state_dir, version, tools.app_running) {
+    if failed_attempt(state_dir, version, tools.app_running) {
         return Decision::Unavailable(format!(
             "a launch of {version} with the sandbox on never loaded a page, so it stays off \
              until the next version (delete {} to try again)",
-            failed.display()
+            state_dir.join(format!("{PENDING_PREFIX}*")).display()
         ));
     }
 
@@ -115,8 +115,15 @@ pub fn decide(
         return Decision::Unavailable(format!("bubblewrap probe failed: {reason}"));
     }
 
+    // Another launch scanning the directory must never see a half-written
+    // record, so the record appears under its name only once complete.
     let pending = own_record(state_dir);
-    if let Err(err) = fs::create_dir_all(state_dir).and_then(|()| fs::write(&pending, version)) {
+    let partial = state_dir.join(format!(".webkit-sandbox-attempt.{}", std::process::id()));
+    if let Err(err) = fs::create_dir_all(state_dir)
+        .and_then(|()| fs::write(&partial, version))
+        .and_then(|()| fs::rename(&partial, &pending))
+    {
+        let _ = fs::remove_file(&partial);
         return Decision::Unavailable(format!(
             "could not record the attempt in {}: {err}",
             pending.display()
@@ -134,30 +141,26 @@ fn same_app_running(pid: u32) -> bool {
             .is_ok_and(|comm| fs::read("/proc/self/comm").is_ok_and(|own| own == comm))
 }
 
-/// Returns the record of a launch of `version` that turned the sandbox on and
-/// is gone without loading a page. A copy of the app that is still starting
+/// Whether a launch of `version` that turned the sandbox on is gone without
+/// loading a page. A copy of the app that is still starting
 /// has not had time to load one. Records of other versions are removed.
-fn failed_attempt(
-    state_dir: &Path,
-    version: &str,
-    app_running: fn(u32) -> bool,
-) -> Option<PathBuf> {
-    let entries = fs::read_dir(state_dir).ok()?;
+fn failed_attempt(state_dir: &Path, version: &str, app_running: fn(u32) -> bool) -> bool {
+    let Ok(entries) = fs::read_dir(state_dir) else {
+        return false;
+    };
+    let mut failed = false;
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(pid) = name.to_str().and_then(|n| n.strip_prefix(PENDING_PREFIX)) else {
             continue;
         };
-        let path = entry.path();
-        if fs::read_to_string(&path).map_or(true, |recorded| recorded.trim() != version) {
-            let _ = fs::remove_file(&path);
-            continue;
-        }
-        if !pid.parse().is_ok_and(app_running) {
-            return Some(path);
+        if fs::read_to_string(entry.path()).map_or(true, |recorded| recorded.trim() != version) {
+            let _ = fs::remove_file(entry.path());
+        } else if !pid.parse().is_ok_and(app_running) {
+            failed = true;
         }
     }
-    None
+    failed
 }
 
 fn own_record(state_dir: &Path) -> PathBuf {
@@ -416,6 +419,12 @@ mod tests {
             is_unavailable_with(&decision, "never loaded a page"),
             "{decision:?}"
         );
+        // Overlapping launches can each leave a record, so the hint names them all.
+        let every_record = fx.state().join("webkit-sandbox-pending.*");
+        assert!(
+            is_unavailable_with(&decision, &format!("delete {}", every_record.display())),
+            "{decision:?}"
+        );
         assert_eq!(fx.probe_runs(), 1);
         // A later launch of the same version stays off as well.
         assert!(is_unavailable_with(
@@ -432,6 +441,20 @@ mod tests {
         fx.tools.app_running = |_| true;
         assert_eq!(fx.decide(&[], "2.11.12"), Decision::Enable);
         assert_eq!(fx.probe_runs(), 2);
+    }
+
+    #[test]
+    fn a_record_appears_only_once_it_is_complete() {
+        let fx = Fixture::new("atomic", "exit 0");
+        assert_eq!(fx.decide(&[], "2.11.12"), Decision::Enable);
+        let names: Vec<String> = fs::read_dir(fx.state())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [format!("webkit-sandbox-pending.{}", std::process::id())]
+        );
     }
 
     #[test]
