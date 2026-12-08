@@ -21,7 +21,13 @@ import {
 
 const originalEnv = { ...process.env };
 const originalFetch = globalThis.fetch;
-const context = {} as ServerContext;
+const context = {
+  request: new Request('https://worldmonitor.app/api/infrastructure/v1/reverse-geocode', {
+    headers: { 'x-real-ip': '203.0.113.7' },
+  }),
+  pathParams: {},
+  headers: {},
+} as ServerContext;
 
 function restoreEnv(): void {
   for (const key of Object.keys(process.env)) {
@@ -335,6 +341,96 @@ describe('reverse-geocode shared cache contract', () => {
       'the gateway RPC must observe the bucket consumed by the edge route',
     );
     assert.equal(nominatimCalls, 1, 'only the first aggregate cache miss may reach Nominatim');
+  });
+
+  it('caps one client\'s provider lookups so it cannot hold the shared bucket', async () => {
+    configurePreviewRedis();
+    // Stateful limiter: every bucket keeps a hit count and enforces the limit
+    // the caller sent. The global provider bucket is never exhausted here, as
+    // if each request arrived in its own second, so only a per-client budget
+    // can stop one caller from taking every provider slot.
+    const hits = new Map<string, number>();
+    const providerBucketCallers: string[] = [];
+    const missLimits = new Set<number>();
+    let nominatimCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('https://redis.example.test/get/')) return json({ result: null });
+      if (url === 'https://redis.example.test/pipeline') {
+        const wire = readLimiterWire(init);
+        if (!wire) {
+          const commands = JSON.parse(String(init?.body)) as unknown[];
+          return json(commands.map(() => ({ result: 'OK' })));
+        }
+        const key = wire.keys[0] ?? '';
+        if (key.includes('rl:scope:reverse-geocode-miss:')) missLimits.add(wire.limit);
+        if (key.includes('rl:scope:reverse-geocode:global')) {
+          providerBucketCallers.push(key);
+          return limiterReply(0, 1);
+        }
+        const used = (hits.get(key) ?? 0) + 1;
+        hits.set(key, used);
+        return limiterReply(wire.limit - used, wire.limit);
+      }
+      if (url === 'https://redis.example.test/') return json({ result: 'OK' });
+      if (url.startsWith('https://nominatim.openstreetmap.org/reverse?')) {
+        nominatimCalls += 1;
+        return json({ address: { country: 'United States', country_code: 'us' } });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    const waited: Promise<unknown>[] = [];
+    const edgeCtx = { waitUntil: (promise: Promise<unknown>) => { waited.push(promise); } };
+    const edgeMiss = (ip: string, n: number) => edgeReverseGeocode(new Request(
+      `https://worldmonitor.app/api/reverse-geocode?lat=10.${String(n).padStart(3, '0')}&lon=20.000`,
+      { headers: { Origin: 'https://worldmonitor.app', 'x-real-ip': ip } },
+    ), edgeCtx);
+
+    const attacker = '198.51.100.20';
+    const statuses: number[] = [];
+    for (let n = 0; n < 20; n++) statuses.push((await edgeMiss(attacker, n)).status);
+    await Promise.all(waited);
+    const allowed = statuses.filter((status) => status === 200).length;
+    assert.ok(allowed > 0, 'a client must still get some provider lookups');
+    assert.ok(allowed <= 10, `one IP got ${allowed} provider lookups in a minute; the cap must be far below the 60/min global budget`);
+    assert.deepEqual(statuses.slice(allowed), Array(20 - allowed).fill(429));
+    assert.equal(nominatimCalls, allowed);
+    assert.equal(
+      providerBucketCallers.length,
+      allowed,
+      'a request over the per-client cap must not consume a global provider slot',
+    );
+
+    const victim = await edgeMiss('198.51.100.21', 99);
+    assert.equal(victim.status, 200, 'another client must still reach the provider');
+
+    // The gateway RPC shares the per-client budget, so the attacker cannot
+    // double its share by alternating routes.
+    const gatewayContext = {
+      request: new Request('https://worldmonitor.app/api/infrastructure/v1/reverse-geocode', {
+        headers: { 'x-real-ip': attacker },
+      }),
+      pathParams: {},
+      headers: {},
+    } as ServerContext;
+    await assert.rejects(
+      reverseGeocode(gatewayContext, { lat: 11.5, lon: 21.5 }),
+      (error: unknown) => error instanceof ApiError && error.statusCode === 429,
+    );
+    assert.equal(missLimits.size, 1, 'both routes must enforce the same per-client miss limit');
+
+    // A gateway caller with a stamped principal (API key, MCP, batch fan-out)
+    // is charged on its own bucket, not on whatever IP the request arrived from.
+    const principalContext = {
+      request: new Request('https://worldmonitor.app/api/infrastructure/v1/reverse-geocode', {
+        headers: { 'x-real-ip': attacker, 'x-wm-rl-principal': 'api_key:user_reverse_geocode' },
+      }),
+      pathParams: {},
+      headers: {},
+    } as ServerContext;
+    const principalResult = await reverseGeocode(principalContext, { lat: 12.5, lon: 22.5 });
+    assert.equal(principalResult.code, 'US');
   });
 
   it('fails closed on a gateway cache miss when limiter storage is unavailable', async () => {
