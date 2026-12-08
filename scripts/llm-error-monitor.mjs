@@ -318,7 +318,7 @@ export async function runLlmErrorMonitor({
   return { ok: report.alerts.length === 0, reason: report.alerts.length > 0 ? 'threshold-exceeded' : 'ok', report };
 }
 
-if (isMainModule(import.meta.url)) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   runLlmErrorMonitor()
     .then((result) => {
       if (!result.ok) process.exitCode = 1;

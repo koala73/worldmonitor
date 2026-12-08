@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -177,5 +178,22 @@ describe('runLlmErrorMonitor', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('executes main entrypoint when invoked directly via node CLI', () => {
+    let exitStatus = 0;
+    let stderrText = '';
+    try {
+      execFileSync(process.execPath, ['scripts/llm-error-monitor.mjs'], {
+        cwd: process.cwd(),
+        env: { PATH: process.env.PATH ?? '', AXIOM_API_TOKEN: '' },
+        encoding: 'utf8',
+      });
+    } catch (err) {
+      exitStatus = err.status ?? 0;
+      stderrText = String(err.stderr ?? '');
+    }
+    assert.equal(exitStatus, 1);
+    assert.match(stderrText, /::error::llm-error-monitor: AXIOM_API_TOKEN is not set/);
   });
 });
