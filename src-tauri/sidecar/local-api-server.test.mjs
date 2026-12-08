@@ -6264,3 +6264,63 @@ test('desktop buffered slow cloud routes raise the socket idle timeout alongside
     await localApi.cleanup();
   }
 });
+
+// The desktop shell learns the sidecar's port from a signed line on the
+// stdout pipe it owns, never from a file in the shared logs directory that
+// any process of the same OS user could write first.
+test('desktop sidecar reports its bound port on stdout with a token-keyed proof, not in a port file', {
+  timeout: 30_000,
+}, async () => {
+  const { spawn } = await import('node:child_process');
+  const { createHmac } = await import('node:crypto');
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'wm-sidecar-port-line-'));
+  const plantedPortFile = path.join(tmp, 'sidecar.port');
+  await writeFile(plantedPortFile, '47999\n');
+  const token = `port-line-token-${process.pid}-${Date.now()}`;
+  const nonce = `port-line-nonce-${process.pid}-${Date.now()}`;
+  const env = { ...process.env };
+  for (const key of ['LOCAL_API_TOKEN', 'LOCAL_API_PORT_FILE', 'NODE_OPTIONS', 'WS_RELAY_URL']) delete env[key];
+  Object.assign(env, {
+    LOCAL_API_TOKEN: token,
+    LOCAL_API_PORT_NONCE: nonce,
+    LOCAL_API_PORT: '0',
+    LOCAL_API_RESOURCE_DIR: path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..'),
+    LOCAL_API_DATA_DIR: tmp,
+    LOCAL_API_MODE: 'tauri-sidecar',
+  });
+  const child = spawn(process.execPath, [new URL('./local-api-server.mjs', import.meta.url).pathname], {
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  try {
+    let match = null;
+    for (let i = 0; i < 300 && !match; i += 1) {
+      match = /^WM_LOCAL_API_PORT=(\d+) ([0-9a-f]{64})$/m.exec(stdout);
+      if (!match) await sleep(50);
+    }
+    assert.ok(match, `sidecar never reported its port on stdout; stdout: ${stdout} stderr: ${stderr}`);
+    const port = Number(match[1]);
+    assert.equal(
+      match[2],
+      createHmac('sha256', token).update(`worldmonitor-sidecar-port:${nonce}:${port}`).digest('hex'),
+    );
+    assert.equal(readFileSync(plantedPortFile, 'utf8'), '47999\n', 'the sidecar must not use a port file');
+
+    // Plain http.get: this test process patches fetch with the sidecar's SSRF
+    // guard, which only trusts ports of sidecars started in-process.
+    const status = await new Promise((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: '/api/local-status', headers: { Authorization: `Bearer ${token}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      }).on('error', reject);
+    });
+    assert.equal(status, 200, 'the reported port must be the token-holding sidecar');
+  } finally {
+    child.kill();
+    await rm(tmp, { recursive: true, force: true });
+  }
+});

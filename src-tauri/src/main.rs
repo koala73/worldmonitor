@@ -7,18 +7,20 @@ mod desktop_sign_in;
 use std::collections::HashMap;
 use std::env;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use hmac::{Hmac, Mac};
 use keyring::Entry;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sha2::Sha256;
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, RunEvent, Webview, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -1772,15 +1774,16 @@ mod sanitize_path_tests {
     use super::{
         build_time_sidecar_env_value, can_manage_renderer_secrets, configured_renderer_secret_keys,
         is_renderer_managed_secret_key, local_api_proxy_path_is_allowed, node_not_found_message,
-        read_port_file, sanitize_path_for_node, watch_for_late_sidecar_port, LocalApiState,
-        SidecarReadinessOutcome, BUILD_TIME_SIDECAR_ENV_KEYS, DEFAULT_LOCAL_API_PORT,
-        SUPPORTED_SECRET_KEYS,
+        forward_sidecar_stdout, parse_sidecar_port_line, sanitize_path_for_node,
+        sidecar_port_proof, wait_for_sidecar_port, LocalApiState, SidecarReadinessOutcome,
+        BUILD_TIME_SIDECAR_ENV_KEYS, DEFAULT_LOCAL_API_PORT, SUPPORTED_SECRET_KEYS,
     };
+    use hmac::Mac;
     use std::collections::HashMap;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command};
-    use std::sync::{Arc, Mutex};
+    use std::sync::{mpsc, Arc, Mutex};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn delayed_sidecar_test_child() -> Child {
@@ -1909,11 +1912,124 @@ mod sanitize_path_tests {
         }
     }
 
+    const TEST_TOKEN: &str = "session-token";
+    const TEST_NONCE: &str = "launch-nonce";
+
+    fn signed_port_line(token: &str, nonce: &str, port: u16) -> String {
+        let proof: String = sidecar_port_proof(token, nonce, port)
+            .finalize()
+            .into_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        format!("WM_LOCAL_API_PORT={port} {proof}\n")
+    }
+
+    /// Feeds `stdout` through the real stdout forwarder after `delay_ms`, the
+    /// way the shell reads the sidecar's pipe, and returns the port receiver.
+    fn sidecar_stdout(stdout: String, delay_ms: u64) -> mpsc::Receiver<u16> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            forward_sidecar_stdout(
+                std::io::Cursor::new(stdout.into_bytes()),
+                std::io::sink(),
+                TEST_TOKEN,
+                TEST_NONCE,
+                tx,
+            );
+            // Hold the pipe open like a live sidecar that says nothing more.
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        });
+        rx
+    }
+
+    fn kill_test_child(child: &Arc<Mutex<Option<Child>>>) {
+        if let Some(mut child) = child.lock().expect("lock child").take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
     #[test]
-    fn late_port_file_is_promoted_without_default_port_fallback() {
+    fn port_proof_matches_the_sidecar_hmac() {
+        // createHmac('sha256', 'session-token')
+        //   .update('worldmonitor-sidecar-port:launch-nonce:47555').digest('hex')
+        assert_eq!(
+            signed_port_line(TEST_TOKEN, TEST_NONCE, 47555),
+            "WM_LOCAL_API_PORT=47555 901f6767de30a5527b85efd67f80a149acb366f24b22bef6c11c522511ef6938\n"
+        );
+    }
+
+    #[test]
+    fn port_line_needs_a_proof_for_this_token_nonce_and_port() {
+        let valid = signed_port_line(TEST_TOKEN, TEST_NONCE, 47555);
+        assert_eq!(
+            parse_sidecar_port_line(valid.as_bytes(), TEST_TOKEN, TEST_NONCE),
+            Some(47555)
+        );
+        let crlf = valid.replace('\n', "\r\n");
+        assert_eq!(
+            parse_sidecar_port_line(crlf.as_bytes(), TEST_TOKEN, TEST_NONCE),
+            Some(47555)
+        );
+
+        let proof = valid.trim_end().rsplit(' ').next().expect("proof");
+        for forged in [
+            "WM_LOCAL_API_PORT=47555\n".to_string(),
+            format!("WM_LOCAL_API_PORT=47556 {proof}\n"),
+            format!("WM_LOCAL_API_PORT=+47555 {proof}\n"),
+            format!("WM_LOCAL_API_PORT=47555 {proof} extra\n"),
+            format!("x WM_LOCAL_API_PORT=47555 {proof}\n"),
+            signed_port_line("other-token", TEST_NONCE, 47555),
+            signed_port_line(TEST_TOKEN, "earlier-nonce", 47555),
+            signed_port_line(TEST_TOKEN, TEST_NONCE, 0),
+        ] {
+            assert_eq!(
+                parse_sidecar_port_line(forged.as_bytes(), TEST_TOKEN, TEST_NONCE),
+                None,
+                "{forged:?} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn port_planted_by_another_process_is_never_promoted() {
         let test_dir = unique_test_dir();
         fs::create_dir_all(&test_dir).expect("create test directory");
-        let port_file = test_dir.join("sidecar.port");
+        // Another process of the same user writes its own listener's port to
+        // the file older builds read, and forged lines into the stdout pipe.
+        fs::write(test_dir.join("sidecar.port"), "47999\n").expect("plant fake port");
+        let forged = [
+            "WM_LOCAL_API_PORT=47999\n".to_string(),
+            signed_port_line("guessed-token", TEST_NONCE, 47999),
+            signed_port_line(TEST_TOKEN, "earlier-nonce", 47999),
+        ]
+        .concat();
+        let port_rx = sidecar_stdout(forged, 0);
+        let child = delayed_sidecar_test_child();
+        let expected_pid = child.id();
+        let child = Arc::new(Mutex::new(Some(child)));
+        let port = Arc::new(Mutex::new(None));
+
+        let outcome = wait_for_sidecar_port(&port_rx, &child, &port, expected_pid, 500);
+
+        assert_eq!(outcome, SidecarReadinessOutcome::TimedOut);
+        assert_eq!(*port.lock().expect("lock port"), None);
+        kill_test_child(&child);
+        let _ = fs::remove_dir_all(test_dir);
+    }
+
+    #[test]
+    fn late_verified_port_is_promoted_without_default_port_fallback() {
+        let stdout = [
+            "[local-api] starting\n".to_string(),
+            "WM_LOCAL_API_PORT=47999\n".to_string(),
+            signed_port_line(TEST_TOKEN, TEST_NONCE, 47555),
+            signed_port_line(TEST_TOKEN, TEST_NONCE, 47556),
+        ]
+        .concat();
+        let port_rx = sidecar_stdout(stdout, 50);
         let child = delayed_sidecar_test_child();
         let expected_pid = child.id();
         let child = Arc::new(Mutex::new(Some(child)));
@@ -1921,33 +2037,34 @@ mod sanitize_path_tests {
 
         // This models the initial readiness miss. The port stays absent, so no
         // bearer request can be made to DEFAULT_LOCAL_API_PORT.
-        assert_eq!(read_port_file(&port_file, 10), None);
+        assert_eq!(
+            wait_for_sidecar_port(&port_rx, &child, &port, expected_pid, 10),
+            SidecarReadinessOutcome::TimedOut
+        );
         assert_eq!(*port.lock().expect("lock port"), None);
 
-        let delayed_port_file = port_file.clone();
-        let writer = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            fs::write(delayed_port_file, "47555\n").expect("write delayed port file");
-        });
-
-        let outcome = watch_for_late_sidecar_port(
-            port_file,
-            Arc::clone(&child),
-            Arc::clone(&port),
-            expected_pid,
-            2_000,
-        );
-        writer.join().expect("join delayed port writer");
+        let outcome = wait_for_sidecar_port(&port_rx, &child, &port, expected_pid, 2_000);
 
         assert_eq!(outcome, SidecarReadinessOutcome::Confirmed(47555));
         assert_eq!(*port.lock().expect("lock port"), Some(47555));
-        assert_ne!(*port.lock().expect("lock port"), Some(DEFAULT_LOCAL_API_PORT));
+        assert_ne!(
+            *port.lock().expect("lock port"),
+            Some(DEFAULT_LOCAL_API_PORT)
+        );
+        kill_test_child(&child);
+    }
 
-        if let Some(mut child) = child.lock().expect("lock child").take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        let _ = fs::remove_dir_all(test_dir);
+    #[test]
+    fn sidecar_stdout_reaches_the_log_after_the_port_line() {
+        let port_line = signed_port_line(TEST_TOKEN, TEST_NONCE, 47555);
+        let stdout = format!("before\n{port_line}after\nno trailing newline");
+        let (tx, rx) = mpsc::channel();
+        let mut log = Vec::new();
+
+        forward_sidecar_stdout(stdout.as_bytes(), &mut log, TEST_TOKEN, TEST_NONCE, tx);
+
+        assert_eq!(rx.try_recv(), Ok(47555));
+        assert_eq!(String::from_utf8(log).expect("utf8 log"), stdout);
     }
 
     fn state_with_sidecar(child: Option<Child>, port: Option<u16>) -> LocalApiState {
@@ -2103,26 +2220,67 @@ fn resolve_node_binary(app: &AppHandle) -> Option<PathBuf> {
     common_locations.into_iter().find(|path| path.is_file())
 }
 
-fn read_confirmed_port_file(path: &Path) -> Option<u16> {
-    fs::read_to_string(path)
-        .ok()?
-        .trim()
-        .parse::<u16>()
-        .ok()
-        .filter(|port| *port > 0)
+const SIDECAR_PORT_LINE_PREFIX: &str = "WM_LOCAL_API_PORT=";
+
+/// HMAC-SHA256 the sidecar puts beside its bound port. Keyed by the session
+/// token, it binds the port to this launch's nonce, so a process that can
+/// write into the sidecar's stdout pipe (Linux /proc/<pid>/fd/1) cannot name
+/// its own listener, and a line from an earlier launch cannot be replayed.
+fn sidecar_port_proof(token: &str, nonce: &str, port: u16) -> Hmac<Sha256> {
+    let mut mac =
+        Hmac::<Sha256>::new_from_slice(token.as_bytes()).expect("HMAC accepts any key length");
+    mac.update(format!("worldmonitor-sidecar-port:{nonce}:{port}").as_bytes());
+    mac
 }
 
-fn read_port_file(path: &Path, timeout_ms: u64) -> Option<u16> {
-    let start = std::time::Instant::now();
-    let interval = std::time::Duration::from_millis(100);
-    let timeout = std::time::Duration::from_millis(timeout_ms);
-    while start.elapsed() < timeout {
-        if let Some(port) = read_confirmed_port_file(path) {
-            return Some(port);
-        }
-        std::thread::sleep(interval);
+/// Parses `WM_LOCAL_API_PORT=<port> <hex proof>` and returns the port only
+/// when the proof verifies.
+fn parse_sidecar_port_line(line: &[u8], token: &str, nonce: &str) -> Option<u16> {
+    let line = std::str::from_utf8(line)
+        .ok()?
+        .trim_end_matches(['\r', '\n']);
+    let (port, proof) = line
+        .strip_prefix(SIDECAR_PORT_LINE_PREFIX)?
+        .split_once(' ')?;
+    if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) || proof.len() != 64 {
+        return None;
     }
-    None
+    let port = port.parse::<u16>().ok().filter(|port| *port > 0)?;
+    let proof = (0..proof.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(proof.get(i..i + 2)?, 16).ok())
+        .collect::<Option<Vec<u8>>>()?;
+    sidecar_port_proof(token, nonce, port)
+        .verify_slice(&proof)
+        .ok()
+        .map(|()| port)
+}
+
+/// Copies the sidecar's stdout to its log for the child's whole lifetime and
+/// sends the first verified port line on `port_tx`. The sidecar blocks if
+/// nobody drains the pipe, so this keeps reading after the port is found.
+fn forward_sidecar_stdout(
+    mut stdout: impl BufRead,
+    mut log: impl Write,
+    token: &str,
+    nonce: &str,
+    port_tx: mpsc::Sender<u16>,
+) {
+    let mut port_tx = Some(port_tx);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match stdout.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        if port_tx.is_some() {
+            if let Some(port) = parse_sidecar_port_line(&line, token, nonce) {
+                let _ = port_tx.take().map(|tx| tx.send(port));
+            }
+        }
+        let _ = log.write_all(&line);
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -2201,13 +2359,14 @@ fn sidecar_child_outcome(
     }
 }
 
-/// Waits for a late port-file write without ever selecting the configured
-/// default port. The watcher is bound to the launched child PID so an old
-/// watcher cannot promote a port after the sidecar has been stopped or replaced.
-fn watch_for_late_sidecar_port(
-    port_file: PathBuf,
-    child: Arc<Mutex<Option<Child>>>,
-    port: Arc<Mutex<Option<u16>>>,
+/// Waits for the verified port the launched child reports on its stdout pipe,
+/// without ever selecting the configured default port. The wait is bound to
+/// the launched child PID so an old watcher cannot promote a port after the
+/// sidecar has been stopped or replaced.
+fn wait_for_sidecar_port(
+    port_rx: &mpsc::Receiver<u16>,
+    child: &Arc<Mutex<Option<Child>>>,
+    port: &Arc<Mutex<Option<u16>>>,
     expected_pid: u32,
     timeout_ms: u64,
 ) -> SidecarReadinessOutcome {
@@ -2216,31 +2375,34 @@ fn watch_for_late_sidecar_port(
     let timeout = std::time::Duration::from_millis(timeout_ms);
 
     while start.elapsed() < timeout {
-        if let Some(outcome) = sidecar_child_outcome(&child, &port, expected_pid) {
+        if let Some(outcome) = sidecar_child_outcome(child, port, expected_pid) {
             return outcome;
         }
-        if let Some(confirmed_port) = read_confirmed_port_file(&port_file) {
-            return promote_verified_sidecar_port(&child, &port, expected_pid, confirmed_port);
+        match port_rx.recv_timeout(interval.min(timeout.saturating_sub(start.elapsed()))) {
+            Ok(confirmed_port) => {
+                return promote_verified_sidecar_port(child, port, expected_pid, confirmed_port)
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            // stdout closed, so the child is exiting; the next pass sees it.
+            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(interval),
         }
-        std::thread::sleep(interval);
     }
 
-    sidecar_child_outcome(&child, &port, expected_pid)
-        .unwrap_or(SidecarReadinessOutcome::TimedOut)
+    sidecar_child_outcome(child, port, expected_pid).unwrap_or(SidecarReadinessOutcome::TimedOut)
 }
 
 fn start_late_sidecar_port_watcher(
     app: AppHandle,
-    port_file: PathBuf,
+    port_rx: mpsc::Receiver<u16>,
     child: Arc<Mutex<Option<Child>>>,
     port: Arc<Mutex<Option<u16>>>,
     expected_pid: u32,
 ) {
     std::thread::spawn(move || {
-        match watch_for_late_sidecar_port(
-            port_file,
-            child,
-            port,
+        match wait_for_sidecar_port(
+            &port_rx,
+            &child,
+            &port,
             expected_pid,
             SIDECAR_PORT_RECOVERY_TIMEOUT_MS,
         ) {
@@ -2297,8 +2459,8 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
     let node_binary =
         resolve_node_binary(app).ok_or_else(|| node_not_found_message().to_string())?;
 
-    let port_file = logs_dir_path(app)?.join("sidecar.port");
-    let _ = fs::remove_file(&port_file);
+    // Older builds read the port from this file; remove any stale copy.
+    let _ = fs::remove_file(logs_dir_path(app)?.join("sidecar.port"));
 
     let log_path = sidecar_log_path(app)?;
     let log_file = OpenOptions::new()
@@ -2328,11 +2490,7 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
     append_desktop_log(
         app,
         "INFO",
-        &format!(
-            "local API sidecar preferred port={} port_file={}",
-            DEFAULT_LOCAL_API_PORT,
-            port_file.display()
-        ),
+        &format!("local API sidecar preferred port={DEFAULT_LOCAL_API_PORT}"),
     );
 
     // Generate a unique token for local API auth (prevents other local processes from accessing sidecar)
@@ -2345,6 +2503,8 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
     }
     let local_api_token = token_slot.clone().unwrap();
     drop(token_slot);
+    // Fresh per launch so a port line from an earlier sidecar cannot be replayed.
+    let port_nonce = generate_local_token();
 
     let mut cmd = Command::new(&node_binary);
     // Scrub inherited Node loader / override env vars so an unprivileged local
@@ -2375,14 +2535,14 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
         .unwrap_or_else(|_| resource_for_node.clone());
     cmd.arg(&script_for_node)
         .env("LOCAL_API_PORT", DEFAULT_LOCAL_API_PORT.to_string())
-        .env("LOCAL_API_PORT_FILE", &port_file)
+        .env("LOCAL_API_PORT_NONCE", &port_nonce)
         .env("LOCAL_API_RESOURCE_DIR", &resource_for_node)
         .env("LOCAL_API_DATA_DIR", &data_dir)
         .env("LOCAL_API_MODE", "tauri-sidecar")
         .env("LOCAL_API_CLOUD_FALLBACK", "true")
         .env("LOCAL_API_APP_VERSION", env!("CARGO_PKG_VERSION"))
         .env("LOCAL_API_TOKEN", &local_api_token)
-        .stdout(Stdio::from(log_file))
+        .stdout(Stdio::piped())
         .stderr(Stdio::from(log_file_err));
     if let Some(parent) = script.parent() {
         cmd.current_dir(parent);
@@ -2410,10 +2570,23 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
         }
     }
 
-    let child = cmd
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("Failed to launch local API: {e}"))?;
     let child_pid = child.id();
+    let (port_tx, port_rx) = mpsc::channel();
+    if let Some(stdout) = child.stdout.take() {
+        let token = local_api_token.clone();
+        std::thread::spawn(move || {
+            forward_sidecar_stdout(
+                BufReader::new(stdout),
+                log_file,
+                &token,
+                &port_nonce,
+                port_tx,
+            )
+        });
+    }
     append_desktop_log(
         app,
         "INFO",
@@ -2422,35 +2595,39 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
     *slot = Some(child);
     drop(slot);
 
-    // Wait for sidecar to write confirmed port (up to 5s)
-    if let Some(confirmed_port) = read_port_file(&port_file, 5000) {
-        append_desktop_log(
+    // Wait up to 5s for the sidecar to report its verified port.
+    match wait_for_sidecar_port(&port_rx, &state.child, &state.port, child_pid, 5000) {
+        SidecarReadinessOutcome::Confirmed(confirmed_port) => append_desktop_log(
             app,
             "INFO",
             &format!("sidecar confirmed port={confirmed_port}"),
-        );
-        if let Ok(mut port_slot) = state.port.lock() {
-            *port_slot = Some(confirmed_port);
-        }
-    } else {
-        // Fail CLOSED. The default port is only a guess: the sidecar moves to
-        // an ephemeral port on EADDRINUSE, and an unrelated local process may
-        // be squatting 46123. Sending LOCAL_API_TOKEN bearer traffic to an
-        // unverified listener would hand the token to whoever owns the port.
-        // Commands surface "sidecar is not ready" until the sidecar actually
-        // reports its port via the port file.
-        append_desktop_log(
+        ),
+        SidecarReadinessOutcome::Exited => append_desktop_log(
             app,
             "WARN",
-            "sidecar port file not found within timeout; refusing to target the default port unverified",
-        );
-        start_late_sidecar_port_watcher(
-            app.clone(),
-            port_file,
-            Arc::clone(&state.child),
-            Arc::clone(&state.port),
-            child_pid,
-        );
+            "sidecar exited before reporting a verified port; a later start can retry",
+        ),
+        SidecarReadinessOutcome::Replaced => (),
+        SidecarReadinessOutcome::TimedOut => {
+            // Fail CLOSED. The default port is only a guess: the sidecar moves
+            // to an ephemeral port on EADDRINUSE, and an unrelated local
+            // process may be squatting 46123. Sending LOCAL_API_TOKEN bearer
+            // traffic to an unverified listener would hand the token to
+            // whoever owns the port. Commands surface "sidecar is not ready"
+            // until the sidecar reports a verified port on its stdout pipe.
+            append_desktop_log(
+                app,
+                "WARN",
+                "sidecar did not report a verified port within timeout; refusing to target the default port unverified",
+            );
+            start_late_sidecar_port_watcher(
+                app.clone(),
+                port_rx,
+                Arc::clone(&state.child),
+                Arc::clone(&state.port),
+                child_pid,
+            );
+        }
     }
 
     Ok(())
