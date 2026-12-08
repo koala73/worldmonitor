@@ -6013,19 +6013,31 @@ export const claimSubscription = mutation({
     // Reassign customer records
     for (const customer of customers) {
       await ctx.db.patch(customer._id, { userId: realUserId });
-      // A held payment-link sale that an operator attributed to this
-      // anonymous buyer names it in resolvedUserId. The portal guard refuses
-      // a customer with a held charge resolved to someone else, so the
-      // attribution must follow the claim. Attribution always writes this
-      // customers row, so the customer id finds every such row.
-      if (customer.dodoCustomerId) {
-        const held = await ctx.db.query("unattributedPaymentEvents")
-          .withIndex("by_dodoCustomerId_lastSeenAt", (q) => q.eq("dodoCustomerId", customer.dodoCustomerId))
-          .filter((q) => q.eq(q.field("resolvedUserId"), args.anonId))
-          .take(100);
-        for (const row of held) {
-          await ctx.db.patch(row._id, { resolvedUserId: realUserId });
-        }
+    }
+
+    // A held payment-link sale that an operator attributed to this anonymous
+    // buyer names it in resolvedUserId. The portal guard refuses a customer
+    // with a held charge resolved to someone else, so the attribution must
+    // follow the claim. Find the customers through the claimed subscriptions
+    // too: a later signed-in checkout may already have moved the anonymous
+    // customers row, leaving no anonymous row to find them by.
+    const claimedCustomerIds = new Set<string>();
+    for (const customer of customers) {
+      if (customer.dodoCustomerId) claimedCustomerIds.add(customer.dodoCustomerId);
+    }
+    for (const sub of subs) {
+      const payloadId = (sub.rawPayload as { customer?: { customer_id?: unknown } } | null)
+        ?.customer?.customer_id;
+      const customerId = sub.dodoCustomerId || (typeof payloadId === "string" ? payloadId : "");
+      if (customerId) claimedCustomerIds.add(customerId);
+    }
+    for (const customerId of claimedCustomerIds) {
+      const held = await ctx.db.query("unattributedPaymentEvents")
+        .withIndex("by_dodoCustomerId_lastSeenAt", (q) => q.eq("dodoCustomerId", customerId))
+        .filter((q) => q.eq(q.field("resolvedUserId"), args.anonId))
+        .take(100);
+      for (const row of held) {
+        await ctx.db.patch(row._id, { resolvedUserId: realUserId });
       }
     }
 

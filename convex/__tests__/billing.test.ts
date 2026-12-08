@@ -309,6 +309,52 @@ describe("claimSubscription anonymous ownership proof", () => {
       .resolves.toEqual({ portal_url: "https://portal.example.test/cus_anon_claim_001" });
   });
 
+  test("moves held attributions found through claimed subscriptions when a signed checkout already took the customer row", async () => {
+    process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
+    const t = convexTest(schema, modules);
+    const heldId = await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: ANON_USER_ID,
+        dodoSubscriptionId: "sub_anon_moved_customer",
+        dodoProductId: PRODUCT_CATALOG.pro_monthly.dodoProductId!,
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: NOW - DAY_MS,
+        currentPeriodEnd: NOW + 30 * DAY_MS,
+        dodoCustomerId: "cus_moved_to_claimant",
+        rawPayload: {},
+        updatedAt: NOW,
+      });
+      // A later signed-in checkout already moved the customer row.
+      await ctx.db.insert("customers", {
+        userId: CLAIMANT_A.subject,
+        dodoCustomerId: "cus_moved_to_claimant",
+        email: "anon@example.com",
+        normalizedEmail: "anon@example.com",
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      return ctx.db.insert("unattributedPaymentEvents", {
+        webhookId: "msg_held_moved",
+        eventType: "payment.succeeded",
+        charged: true,
+        dodoCustomerId: "cus_moved_to_claimant",
+        rawPayload: {},
+        eventTimestamp: NOW - DAY_MS,
+        receivedAt: NOW - DAY_MS,
+        lastSeenAt: NOW - DAY_MS,
+        occurrences: 1,
+        resolved: true,
+        resolvedUserId: ANON_USER_ID,
+        resolvedAt: NOW - DAY_MS,
+      });
+    });
+    await t.withIdentity(CLAIMANT_A).mutation(api.payments.billing.claimSubscription, {
+      anonId: ANON_USER_ID, claimToken: await signAnonClaimToken(ANON_USER_ID),
+    });
+    expect((await t.run((ctx) => ctx.db.get(heldId)))?.resolvedUserId).toBe(CLAIMANT_A.subject);
+  });
+
   test("moves anonymous checkout session rows to the claimant so account deletion finds them", async () => {
     process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
     const t = convexTest(schema, modules);
