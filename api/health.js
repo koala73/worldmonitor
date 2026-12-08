@@ -4056,6 +4056,10 @@ const ZERO_RECORD_DATA_OK_KEYS = new Set([
   // disruptions. The seeder always publishes {alerts:[]}, so a missing
   // canonical key is still EMPTY (crit).
   'ttcAlerts',
+  // seed-correlation runs with zeroIsValid when every domain had complete fresh
+  // upstream inputs and still scored zero cards (calm state), while incomplete
+  // zero-card runs still fail validation. A missing key stays EMPTY (crit).
+  'correlationCards',
 ]);
 
 // Cascade groups: if any key in the group has data, all empty siblings are OK.

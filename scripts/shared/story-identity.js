@@ -116,6 +116,7 @@ export function activeFeatureHashSalt() {
  */
 export function normalizeStoryText(text) {
   return (text || '')
+    .normalize('NFKC')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
@@ -769,7 +770,7 @@ export function classifyCacheIdentity(title) {
 
 export function normalizeNewsStoryTitle(title) {
   if (typeof title !== 'string') return '';
-  const stripped = stripAttributionSuffix(title.toLowerCase(), { allowPipe: false });
+  const stripped = stripAttributionSuffix(title.normalize('NFKC').toLowerCase(), { allowPipe: false });
   const bounded = stripped.length > NORMALIZED_TITLE_SCAN ? stripped.slice(0, NORMALIZED_TITLE_SCAN) : stripped;
   return bounded
     // Story tracking drops all punctuation, which makes "1.5 million" and
