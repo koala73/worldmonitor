@@ -260,6 +260,7 @@ jobs:
           # its committed artifacts, or its focused tests change.
           VALIDATION=$(printf '%s\n' "$FILES" | awk '
             /^Dockerfile\.seed-bundle-resilience-validation$/ { count++ }
+            /^docker\/resilience-validation\// { count++ }
             /^docs\/methodology\/country-resilience-index\/validation\// { count++ }
             /^package\.json$/ || /^package-lock\.json$/ { count++ }
             /^scripts\/benchmark-resilience-external\.mjs$/ { count++ }
