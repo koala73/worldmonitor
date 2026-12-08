@@ -1207,9 +1207,12 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
           byMonth.set(m.month, cur);
         }
       }
-      const globalMonths = [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 6);
+      const allGlobalMonths: CountryMonthEntry[] = [...byMonth.entries()]
+        .map(([month, v]) => ({ month, ...v }))
+        .sort((a, b) => b.month.localeCompare(a.month));
+      const globalMonths = selectConflictMonths(allGlobalMonths, 6, requestedMonths);
       if (globalMonths.length) {
-        const series = globalMonths.map(([m, v]) => `${m}: ${int(v.deaths)} deaths (${int(v.events)} events)`).join('; ');
+        const series = globalMonths.map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`).join('; ');
         lines.push(`Monthly totals${input.scope ? ` in ${scopeLabel(input.scope)}` : ' worldwide'}: ${series}.`);
       }
 

@@ -1083,6 +1083,16 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     assert.ok(worldwideMonthBlock);
     assert.match(worldwideMonthBlock.text, /Highest-fatality countries in 2026-06:/);
 
+    // Worldwide query requesting an older month retains that month in Monthly totals worldwide too.
+    const [worldwideOldMonthBlock] = await blocksFor(
+      'How many people were killed in armed conflict worldwide in January 2026?',
+      'all',
+      read,
+    );
+    assert.ok(worldwideOldMonthBlock);
+    assert.match(worldwideOldMonthBlock.text, /Monthly totals worldwide:.*2026-01: 1,400 deaths \(40 events\)/);
+    assert.match(worldwideOldMonthBlock.text, /Highest-fatality countries in 2026-01:/);
+
     // Follow-up without a month in the current turn inherits the month from scope.residualQuery.
     const followUpInput = input('Which countries in the Middle East had the most armed conflict deaths in June 2026?');
     const followUpOut = buildConflictEvents(monthlyPayload, null, {
