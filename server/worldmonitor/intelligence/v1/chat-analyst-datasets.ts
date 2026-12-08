@@ -220,24 +220,38 @@ export function buildEarthquakes(data: unknown, input: DatasetBuildInput): strin
   const last24 = quakes.filter((q) => num(q.occurredAt)! >= input.nowMs - DAY_MS).sort(byMagnitude);
   const m5 = last24.filter((q) => num(q.magnitude)! >= 5).length;
 
-  const lines = [
-    `The feed holds magnitude 4.5 and larger earthquakes worldwide for the past 7 days (${quakes.length} in total). ${snapshotLine(input.fetchedAt)}`.trim(),
-    last24.length
-      ? `Last 24 hours: ${last24.length} at M4.5+, ${m5} of them M5.0 or larger. ${cappedList('Largest first', Math.min(6, last24.length), last24.length, { ranked: 'are no larger' })}`
-      : 'Last 24 hours: no earthquake of magnitude 4.5 or larger.',
-    ...last24.slice(0, 6).map(quakeLine),
-  ];
-  if (input.scope) {
-    const inScope = quakes.filter((q) => textInScope(input.scope!, clean(q.place, 120))).sort(byMagnitude);
-    lines.push(inScope.length
-      ? `Past 7 days naming ${scopeLabel(input.scope)}: ${inScope.length}. ${cappedList('Largest first', Math.min(5, inScope.length), inScope.length, { ranked: 'are no larger' })}`
-      : `Past 7 days: no M4.5+ earthquake in the feed names ${scopeLabel(input.scope)}.`);
-    lines.push(...inScope.slice(0, 5).map(quakeLine));
-  } else {
-    const week = [...quakes].sort(byMagnitude).slice(0, 3);
-    if (week.length) lines.push(cappedList('Largest in the past 7 days', week.length, quakes.length, { ranked: 'are no larger' }), ...week.map(quakeLine));
+  const head = `The feed holds magnitude 4.5 and larger earthquakes worldwide for the past 7 days (${quakes.length} in total). ${snapshotLine(input.fetchedAt)}`.trim();
+  const last24Rows = last24.slice(0, 6).map(quakeLine);
+  const inScope = input.scope ? quakes.filter((q) => textInScope(input.scope!, clean(q.place, 120))).sort(byMagnitude) : [];
+  const secondRows = input.scope ? inScope.slice(0, 5).map(quakeLine) : [...quakes].sort(byMagnitude).slice(0, 3).map(quakeLine);
+  const buildBody = (n24: number, n2: number): string => {
+    const lines = [
+      head,
+      last24.length
+        ? `Last 24 hours: ${last24.length} at M4.5+, ${m5} of them M5.0 or larger.${n24 ? ` ${cappedList('Largest first', n24, last24.length, { ranked: 'are no larger' })}` : ''}`
+        : 'Last 24 hours: no earthquake of magnitude 4.5 or larger.',
+      ...last24Rows.slice(0, n24),
+    ];
+    if (input.scope) {
+      lines.push(inScope.length
+        ? `Past 7 days naming ${scopeLabel(input.scope)}: ${inScope.length}.${n2 ? ` ${cappedList('Largest first', n2, inScope.length, { ranked: 'are no larger' })}` : ''}`
+        : `Past 7 days: no M4.5+ earthquake in the feed names ${scopeLabel(input.scope)}.`);
+      lines.push(...secondRows.slice(0, n2));
+    } else if (n2 > 0) {
+      lines.push(cappedList('Largest in the past 7 days', n2, quakes.length, { ranked: 'are no larger' }), ...secondRows.slice(0, n2));
+    }
+    return lines.join('\n');
+  };
+  // Fit both sections under the loader's block cap so the stated row counts match the delivered rows.
+  let n24 = last24Rows.length;
+  let n2 = secondRows.length;
+  let body = buildBody(n24, n2);
+  while (body.length > MAX_DATASET_BLOCK_CHARS && (n2 > 0 || n24 > 0)) {
+    if (n2 > 0) n2 -= 1;
+    else n24 -= 1;
+    body = buildBody(n24, n2);
   }
-  return lines.join('\n');
+  return body;
 }
 
 // ── Fire detections ──────────────────────────────────────────────────────────
@@ -340,18 +354,21 @@ export function buildNaturalEvents(data: unknown, input: DatasetBuildInput): str
     const where = scopeLabel(input.scope);
     lines.push(`None of them names ${where}. Whether any weather warning or watch is in force in ${where} is unknown from these events.`);
   }
-  if (selected.length > 8 && !input.scope) {
-    // Unscoped, the category counts above cover every event: the unlisted ones are not unknown.
-    lines.push(`Highest alert level first, 8 of ${selected.length} (the counts by category above cover all ${selected.length}):`);
-  } else if (selected.length) {
-    lines.push(cappedList('Highest alert level first', Math.min(8, selected.length), selected.length));
-  }
-  for (const e of selected.slice(0, 8)) {
+  const rowLines = selected.slice(0, 8).map((e) => {
     const alert = clean(e.alertLevel, 10);
     const category = hazardCategory(e);
     // A title's leading alert emoji repeats the alert level.
     const title = clean(e.title, 120).replace(/^[^\p{L}\p{N}]+/u, '');
-    lines.push(`- ${category}: ${title}${alert ? `, ${alert.toLowerCase()} alert` : ''}, since ${utcDay(num(e.date))}`);
+    return `- ${category}: ${title}${alert ? `, ${alert.toLowerCase()} alert` : ''}, since ${utcDay(num(e.date))}`;
+  });
+  // Fit rows before emitting the heading so the stated count matches the rows kept under the block cap.
+  for (let k = rowLines.length; k > 0; k -= 1) {
+    const heading = selected.length > k && !input.scope
+      // Unscoped, the category counts above cover every event: the unlisted ones are not unknown.
+      ? `Highest alert level first, ${k} of ${selected.length} (the counts by category above cover all ${selected.length}):`
+      : cappedList('Highest alert level first', k, selected.length);
+    const body = [...lines, heading, ...rowLines.slice(0, k)].join('\n');
+    if (body.length <= MAX_DATASET_BLOCK_CHARS) return body;
   }
   return lines.join('\n');
 }
@@ -1054,7 +1071,7 @@ export function buildDiseaseOutbreaks(data: unknown, input: DatasetBuildInput): 
       .sort((a, b) => (OUTBREAK_RANK.get(b[0]) ?? 0) - (OUTBREAK_RANK.get(a[0]) ?? 0));
     const detail = andList(left.map(([l, n]) => `${n} ${l || 'unrated'}`));
     const body = [...lines, cappedList(order, k, pool.length, { detail }), ...rowLines.slice(0, k)].join('\n');
-    if (body.length <= MAX_DATASET_BLOCK_CHARS || k === 1) return body;
+    if (body.length <= MAX_DATASET_BLOCK_CHARS) return body;
   }
   return lines.join('\n');
 }

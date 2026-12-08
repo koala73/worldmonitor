@@ -1049,13 +1049,41 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     assert.doesNotMatch(events, /native code|NaN/i);
   });
 
-  it('buildChokepoints handles zero and negative baselines without Infinity% or NaN%', () => {
+  it('buildChokepoints handles zero and negative baselines without Infinity%, NaN%, or bogus percentages', () => {
     const out = buildChokepoints(
-      { summaries: { suez: { officialLatestCount: 30, officialLatestDate: '2026-12-01', officialAvg7d: 28.5, baselineAvgDaily: -5 } } },
+      { summaries: { suez: { officialLatestTotal: 30, officialLatestDate: '2026-12-01', officialAvg7d: 28.5, baselineAvgDaily: -5 } } },
       { suez: { currentMbd: 4.5, baselineMbd: 0, latestDate: '2026-12-01', disrupted: false } },
       { scope: null, question: ' suez ', nowMs: snapshot.capturedAt, fetchedAt: snapshot.capturedAt },
     );
     assert.ok(out);
-    assert.doesNotMatch(out, /Infinity|NaN/i);
+    assert.match(out, /30 transits on 2026-12-01/);
+    assert.match(out, /7-day average 28\.5\/day/);
+    assert.doesNotMatch(out, /Infinity|NaN|% (?:above|below)/i);
+  });
+
+  it('keeps earthquake, natural-event, and outbreak headings aligned with delivered rows under the block cap', () => {
+    // Long natural-event titles: heading count must equal the actual bullet rows kept within MAX_DATASET_BLOCK_CHARS.
+    const manyEvents = buildNaturalEvents({
+      events: Array.from({ length: 16 }, (_, i) => ({
+        title: `Major Tropical Cyclone Warning System Number ${i + 1} Approaching Coastal Infrastructure Corridor Region`,
+        category: i % 2 === 0 ? 'severeStorms' : 'wildfires',
+        alertLevel: 'Orange',
+        date: snapshot.capturedAt - i * 3600_000,
+      })),
+      fetchedAt: snapshot.capturedAt,
+    }, { scope: null, question: ' storms ', nowMs: snapshot.capturedAt, fetchedAt: snapshot.capturedAt })!;
+    assert.ok(manyEvents.length <= MAX_DATASET_BLOCK_CHARS, `${manyEvents.length} chars`);
+    const shownCount = manyEvents.split('\n').filter((l) => l.startsWith('- ')).length;
+    assert.ok(manyEvents.includes(`${shownCount} of 16`), `expected heading count ${shownCount} in:\n${manyEvents}`);
+
+    // Long scoped earthquakes: heading counts must equal delivered rows and stay under MAX_DATASET_BLOCK_CHARS.
+    const longPlace = (tag: string) => `${tag} ${'Northern Coastal Seismic Monitoring Zone '.repeat(2)}United States`;
+    const eq = buildEarthquakes({
+      earthquakes: [
+        ...Array.from({ length: 7 }, (_, i) => ({ magnitude: 6.5 - i * 0.1, place: longPlace(`Recent${i}`), depthKm: 120, occurredAt: snapshot.capturedAt - (i + 1) * 3600_000 })),
+        ...Array.from({ length: 6 }, (_, i) => ({ magnitude: 5.5 - i * 0.1, place: longPlace(`Older${i}`), depthKm: 150, occurredAt: snapshot.capturedAt - (i + 2) * 86_400_000 })),
+      ],
+    }, { scope: resolveQuestionScope('earthquakes in United States and United Kingdom').scope, question: ' earthquakes ', nowMs: snapshot.capturedAt, fetchedAt: snapshot.capturedAt })!;
+    assert.ok(eq.length <= MAX_DATASET_BLOCK_CHARS, `${eq.length} chars`);
   });
 });
