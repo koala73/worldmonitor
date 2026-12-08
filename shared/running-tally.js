@@ -58,7 +58,7 @@ const SAME_CLAUSE_GAP = String.raw`${SAME_CLAUSE_CHAR}{0,60}`;
 // same-clause background/future phrase ("after at least 10 strikes", "after
 // firing 200 drones", "will launch 200 missiles in three days"):
 // isMultiDayTally checks that at each possible start.
-const BACKGROUND_WORD_RE = /\b(?:after|following|despite|amid|as|while|when|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|(?:going|set|due|expected|scheduled)\s+to)\b/gi;
+const BACKGROUND_WORD_RE = /\b(?:after|following|despite|amid|as|while|when|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|(?:going|set|due|expected|scheduled)\s+to|to(?=\s+(?:launch|fire|strike|attack|drop|hit|deploy|send|shell|bomb|kill)\b))\b/gi;
 const BACKGROUND_REACH = 80;
 const NOT_TOMORROW_IN_CLAUSE = String.raw`(?!${CLAUSE_CHAR}{0,40}\btomorrow\b)`;
 const CASUALTY_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${CASUALTY_NOUN}\b|\b${CASUALTY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)${NOT_TOMORROW_IN_CLAUSE}`;
@@ -220,7 +220,7 @@ const NEW_EVENT = [
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
   new RegExp(String.raw`\b${SINGLE_DISASTER}\b(?:\s+(?:in|near|off|across|on)\b(?:\s+\S+){1,5})?\s+(?:kills?|killed|wounds?|wounded|injures?|injured|hits?|strikes?|destroys?|leaves?|left|claims?)\b`, 'i'),
-  new RegExp(String.raw`\b(?:killed|dead|deaths|wounded|injured|displaced|fatalities|casualties)\s+(?:in|by|from|after)\s+(?:a\s+|an\s+|the\s+)?(?:[A-Za-z0-9.'-]+\s+){0,3}${SINGLE_DISASTER}\b`, 'i'),
+  new RegExp(String.raw`\b(?:killed|dead|deaths|die(?:s|d)?|wounded|injured|displaced|fatalities|casualties)\s+(?:in|by|from|after)\s+(?:a\s+|an\s+|the\s+)?(?:[A-Za-z0-9.'-]+\s+){0,3}${SINGLE_DISASTER}\b`, 'i'),
   new RegExp(
     String.raw`\b(?:releases?|frees|swaps?|exchanges?)\s+(?:\S+\s+){0,4}?(?:prisoners?|hostages?|captives?|detainees?)\b|\b(?:free|released|freed|swapped|exchanged)\s+${RELEASE_QUANTIFIER}\b.{0,30}\b(?:prisoners?|hostages?|captives?|detainees?)\b|\b(?:prisoners?|hostages?|captives?|detainees?)\s+(?:are\s+|were\s+|have\s+been\s+)?(?:released|freed|swapped|exchanged)\b|\b(?:prisoner|hostage|captive|detainee)\s+(?:swap|exchange|release)\b`,
     'i',

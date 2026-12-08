@@ -209,6 +209,8 @@ const NEW_EVENTS = [
   '40 killed in shelling of a town under siege for a month',
   '40 killed in shelling of a town besieged for a month',
   '40 killed at hospital shut for a year',
+  'Iran to launch 500 missiles at Israel in December',
+  '50 civilians die in an earthquake in November',
 ];
 
 describe('isRunningTally', () => {
