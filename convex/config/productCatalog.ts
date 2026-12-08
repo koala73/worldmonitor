@@ -523,9 +523,7 @@ const API_BUSINESS_FEATURES: PlanFeatures = {
 // 10,000 requests a day and 300 a minute, the same as API Business, with MCP
 // charged to the REST budget — and apply to every Enterprise user outside a
 // pooled enterprise account. Larger allowances are set per contract, not here.
-// An unknown Dodo product also resolves here (FALLBACK_PLAN_KEY in
-// payments/subscriptionHelpers.ts), so this must stay a finite, sellable
-// default. The read-time merge (lib/entitlements.ts) applies these numbers to
+// The read-time merge (lib/entitlements.ts) applies these numbers to
 // stored Enterprise rows too. Pinned by tests/high-usage-alarm.test.mts and
 // convex/__tests__/entitlement-merge-enterprise.test.ts.
 const ENTERPRISE_FEATURES: PlanFeatures = {

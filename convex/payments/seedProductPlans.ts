@@ -9,8 +9,16 @@
  *   npx convex run payments/seedProductPlans:listProductPlans
  */
 
+import { v } from "convex/values";
 import { internalMutation, query } from "../_generated/server";
 import { getSeedableProducts } from "../config/productCatalog";
+import {
+  isBusinessPlan,
+  lookupPlanKey,
+  recomputeAcceptedBusinessInvitees,
+  recomputeEntitlementFromAllSubs,
+  revokeBusinessProGrantsForSubscription,
+} from "./subscriptionHelpers";
 
 /**
  * Upsert product-to-plan mappings from the canonical catalog.
@@ -48,6 +56,54 @@ export const seedProductPlans = internalMutation({
     }
 
     return { created, updated };
+  },
+});
+
+/**
+ * Re-resolve every subscription on one Dodo product after ops maps it.
+ *
+ * A webhook for an unmapped product keeps an existing subscription's stored
+ * plan and gives a new one the lowest paid plan (resolvePlanKey). Renewals do
+ * not resolve the plan again, so once the product is in the catalog and
+ * seeded, run this to move those rows to the real plan and recompute each
+ * owner's entitlement:
+ *
+ *   npx convex run payments/seedProductPlans:repairSubscriptionsForProduct '{"dodoProductId":"<Dodo product ID>"}'
+ *
+ * Throws while the product is still unmapped, so it never writes a guess.
+ * Idempotent.
+ */
+export const repairSubscriptionsForProduct = internalMutation({
+  args: { dodoProductId: v.string() },
+  handler: async (ctx, { dodoProductId }) => {
+    const planKey = await lookupPlanKey(ctx, dodoProductId);
+    if (!planKey) {
+      throw new Error(
+        `[repairSubscriptionsForProduct] "${dodoProductId}" is still unmapped. ` +
+          `Add it to convex/config/productCatalog.ts and re-run seedProductPlans first.`,
+      );
+    }
+    const rows = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_dodoProductId", (q) => q.eq("dodoProductId", dodoProductId))
+      .collect();
+    const now = Date.now();
+    let repaired = 0;
+    for (const row of rows) {
+      if (row.planKey === planKey) continue;
+      // Business invitee grants follow the owner's plan, as on a plan change.
+      if (isBusinessPlan(row.planKey) && !isBusinessPlan(planKey)) {
+        await revokeBusinessProGrantsForSubscription(ctx, row.dodoSubscriptionId, now);
+      }
+      // Leave updatedAt alone: it orders webhook events, and this is not one.
+      await ctx.db.patch(row._id, { planKey });
+      if (isBusinessPlan(planKey)) {
+        await recomputeAcceptedBusinessInvitees(ctx, row.dodoSubscriptionId, now);
+      }
+      await recomputeEntitlementFromAllSubs(ctx, row.userId, now);
+      repaired++;
+    }
+    return { planKey, matched: rows.length, repaired };
   },
 });
 

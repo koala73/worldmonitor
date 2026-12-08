@@ -389,6 +389,7 @@
 *Could not find public function for 'payments/passEmails:sendPassExpiryReminder'*
 *Could not find public function for 'payments/passEmails:sendPassPurchaseEmails'*
 *Could not find public function for 'payments/repairStaleOnHoldDerivedState:run'*
+*Could not find public function for 'payments/seedProductPlans:repairSubscriptionsForProduct'*
 *Could not find public function for 'payments/seedProductPlans:seedProductPlans'*
 *Could not find public function for 'payments/subscriptionEmails:canSendBillingEmail'*
 *Could not find public function for 'payments/subscriptionEmails:findAlertCharge'*
