@@ -912,6 +912,9 @@
           "path": "scripts/lib/llm-telemetry.cjs"
         },
         {
+          "path": "scripts/llm-error-monitor.mjs"
+        },
+        {
           "path": "scripts/seed-forecasts.mjs"
         },
         {
@@ -1662,6 +1665,9 @@
       "attribution": "Credit api.telegram.org and link to the original upstream API/dataset.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/llm-error-monitor.mjs"
+        },
         {
           "path": "scripts/notification-relay.cjs"
         },
@@ -23134,6 +23140,9 @@
         },
         {
           "path": "scripts/live-pages/common.mjs"
+        },
+        {
+          "path": "scripts/llm-error-monitor.mjs"
         },
         {
           "path": "scripts/mcp-proxy-live-smoke.mjs"
