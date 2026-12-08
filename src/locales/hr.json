@@ -6067,7 +6067,6 @@
           "confirmTurnOff": "Isključiti prijavu iz Claude-a? Članovi koji su se već prijavili zadržavaju pristup do sat vremena.",
           "errors": {
             "invalid": "Unesite URL Claude-ovog izdavača u obliku https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Drugi World Monitor račun već vjeruje ovom izdavaču. Kontaktirajte podršku.",
             "limit": "Ovaj račun već vjeruje najvećem dopuštenom broju od 10 izdavača. Prvo uklonite jednog.",
             "failed": "Nije bilo moguće ažurirati prijavu iz Claude-a. Pokušajte ponovno.",
             "loadFailed": "Nije bilo moguće učitati postavke prijave iz Claude-a."

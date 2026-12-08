@@ -4520,7 +4520,6 @@
   "settings.account.enterpriseSeats.ema.copyFailed": "Could not copy the tenant ID",
   "settings.account.enterpriseSeats.ema.description": "With Enterprise Managed Auth, members of your Claude organization connect World Monitor in Claude without a separate sign-in. Claude-issued sign-ins only; members get read-only access.",
   "settings.account.enterpriseSeats.ema.errors.failed": "Could not update sign-in from Claude. Try again.",
-  "settings.account.enterpriseSeats.ema.errors.inUse": "Another World Monitor account already trusts this issuer. Contact support.",
   "settings.account.enterpriseSeats.ema.errors.invalid": "Enter a Claude issuer URL in the form https://identity.anthropic.com/issuers/<issuer-id>.",
   "settings.account.enterpriseSeats.ema.errors.limit": "This account already trusts the maximum of 10 issuers. Remove one first.",
   "settings.account.enterpriseSeats.ema.errors.loadFailed": "Could not load the sign-in from Claude settings.",

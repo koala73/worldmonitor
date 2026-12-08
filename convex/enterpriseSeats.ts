@@ -430,7 +430,7 @@ export const markInviteEmailFailed = internalMutation({
 
 const MAX_EMA_ISSUERS = 10;
 
-type EmaSetupError = "access_denied" | "issuer_in_use" | "invalid_issuer";
+type EmaSetupError = "access_denied" | "invalid_issuer";
 
 function emaUsable(account: Doc<"enterpriseAccounts">, now: number): boolean {
   return account.emaEnabledAt !== undefined && isContractLive(account, now);
@@ -691,23 +691,12 @@ export const emaSetupContext = internalQuery({
   },
 });
 
-/** Shared issuer checks for express setup and the Settings add. */
-async function checkIssuerAvailable(
-  ctx: ReadCtx,
-  accountId: Id<"enterpriseAccounts">,
-  issuer: string,
-): Promise<EmaSetupError | null> {
-  if (!isClaudeIssuerUrl(issuer)) return "invalid_issuer";
-  const registrations = await ctx.db
-    .query("enterpriseEmaIssuers")
-    .withIndex("by_issuer", (q) => q.eq("issuer", issuer))
-    .collect();
-  return registrations.some((r) => r.accountId !== accountId) ? "issuer_in_use" : null;
-}
-
 /**
  * Express setup's PUT: the approving admin's token names the account; the
- * issuer replaces every current trusted issuer and EMA turns on.
+ * issuer replaces every current trusted issuer and EMA turns on. An issuer URL
+ * proves no ownership, so several accounts may register the same one and
+ * `aud_tenant` picks between them; a first-come lock would let any account
+ * squat another company's issuer.
  */
 export const applyEmaSetup = internalMutation({
   args: { userId: v.string(), accountId: v.id("enterpriseAccounts"), issuer: v.string() },
@@ -717,8 +706,7 @@ export const applyEmaSetup = internalMutation({
     const now = Date.now();
     const account = await emaAdminAccount(ctx, args.userId, now);
     if (!account || account._id !== args.accountId) return { ok: false, error: "access_denied" };
-    const refused = await checkIssuerAvailable(ctx, account._id, args.issuer);
-    if (refused) return { ok: false, error: refused };
+    if (!isClaudeIssuerUrl(args.issuer)) return { ok: false, error: "invalid_issuer" };
     const current = await ctx.db
       .query("enterpriseEmaIssuers")
       .withIndex("by_accountId", (q) => q.eq("accountId", account._id))
@@ -776,9 +764,7 @@ export const addEmaIssuer = mutation({
   handler: async (ctx, args) => {
     const account = await requireEmaAdmin(ctx);
     const issuer = args.issuer.trim();
-    const refused = await checkIssuerAvailable(ctx, account._id, issuer);
-    if (refused === "invalid_issuer") throw new ConvexError({ kind: "EMA_ISSUER_INVALID" });
-    if (refused === "issuer_in_use") throw new ConvexError({ kind: "EMA_ISSUER_IN_USE" });
+    if (!isClaudeIssuerUrl(issuer)) throw new ConvexError({ kind: "EMA_ISSUER_INVALID" });
     const current = await ctx.db
       .query("enterpriseEmaIssuers")
       .withIndex("by_accountId", (q) => q.eq("accountId", account._id))

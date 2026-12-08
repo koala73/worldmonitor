@@ -142,7 +142,7 @@ describe("Settings controls", () => {
       .toEqual({ tenantId: accountId, enabled: false, issuers: [] });
   });
 
-  test("addEmaIssuer accepts only exact Claude issuer URLs, one account per issuer, ten per account", async () => {
+  test("addEmaIssuer accepts only exact Claude issuer URLs, ten per account", async () => {
     const { t } = await setup();
     for (const issuer of [
       "https://identity.anthropic.com/issuers/acme/",
@@ -156,8 +156,9 @@ describe("Settings controls", () => {
 
     await secondAccount(t);
     await t.withIdentity(identity(OUTSIDER, "o@other.com")).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: OTHER_ISSUER });
-    await expect(t.withIdentity(ADMIN_ID).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: OTHER_ISSUER }))
-      .rejects.toThrow(/EMA_ISSUER_IN_USE/);
+    expect(await t.withIdentity(ADMIN_ID).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: OTHER_ISSUER }))
+      .toEqual({ status: "added" });
+    await t.withIdentity(ADMIN_ID).mutation(api.enterpriseSeats.removeEmaIssuer, { issuer: OTHER_ISSUER });
 
     for (let i = 0; i < 10; i++) {
       await t.withIdentity(ADMIN_ID).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: `${ISSUER}${i}` });
@@ -192,7 +193,7 @@ describe("express setup", () => {
       .toEqual({ tenantId: accountId, enabled: true, issuers: [{ issuer: ISSUER, createdAt: NOW }] });
   });
 
-  test("applyEmaSetup refuses a non-admin, another account, a foreign issuer and a taken issuer", async () => {
+  test("applyEmaSetup refuses a non-admin, another account and a foreign issuer", async () => {
     const { t, accountId } = await setup();
     const other = await secondAccount(t);
     await t.mutation(internal.enterpriseSeats.applyEmaSetup, { userId: OUTSIDER, accountId: other, issuer: OTHER_ISSUER });
@@ -201,13 +202,42 @@ describe("express setup", () => {
       [{ userId: MEMBER, accountId, issuer: ISSUER }, "access_denied"],
       [{ userId: ADMIN, accountId: other, issuer: ISSUER }, "access_denied"],
       [{ userId: ADMIN, accountId, issuer: "https://okta.example.com/oauth2/default" }, "invalid_issuer"],
-      [{ userId: ADMIN, accountId, issuer: OTHER_ISSUER }, "issuer_in_use"],
     ];
     for (const [args, error] of cases) {
       expect(await t.mutation(internal.enterpriseSeats.applyEmaSetup, args)).toEqual({ ok: false, error });
     }
     expect(await t.withIdentity(ADMIN_ID).query(api.enterpriseSeats.getMyEmaSettings, {}))
       .toMatchObject({ enabled: false, issuers: [] });
+  });
+});
+
+describe("shared issuers", () => {
+  // An issuer URL proves nothing about who owns it, so a first registration
+  // must not lock the issuer away from its real owner; aud_tenant picks the account.
+  test("another account registering an issuer first does not block its owner", async () => {
+    const { t, accountId } = await setup();
+    const squatter = await secondAccount(t);
+    const outsider = t.withIdentity(identity(OUTSIDER, "o@other.com"));
+    await outsider.mutation(api.enterpriseSeats.setEmaEnabled, { enabled: true });
+    await outsider.mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+
+    expect(await t.mutation(internal.enterpriseSeats.applyEmaSetup, { userId: ADMIN, accountId, issuer: ISSUER }))
+      .toEqual({ ok: true, audTenant: accountId });
+
+    const resolve = (audTenant?: string) =>
+      t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER, ...(audTenant !== undefined ? { audTenant } : {}) });
+    expect(await resolve(accountId)).toEqual({ accountId });
+    expect(await resolve(squatter)).toEqual({ accountId: squatter });
+    expect(await resolve()).toBeNull();
+  });
+
+  test("the Settings add also accepts an issuer another account registered first", async () => {
+    const { t, accountId } = await setup();
+    await secondAccount(t);
+    await t.withIdentity(identity(OUTSIDER, "o@other.com")).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+    await enableWithIssuer(t);
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER, audTenant: accountId }))
+      .toEqual({ accountId });
   });
 });
 
