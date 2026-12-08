@@ -51,6 +51,7 @@ export const evidenceItemValidator = v.object({
   evidenceId: v.string(),
   kind: v.string(),
   publisherFamily: v.string(),
+  sourceName: v.optional(v.string()),
   value: v.string(),
   unit: v.string(),
   factText: v.string(),
