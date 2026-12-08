@@ -470,8 +470,8 @@ describe('proxy utilities', () => {
 describe('resolveOrefProxyUrl', () => {
   it('pins a Decodo login to an Israeli exit, since OREF answers only Israeli IPs', () => {
     assert.equal(
-      resolveOrefProxyUrl('gate.decodo.com:10001:sp123:pa+ss'),
-      'https://user-sp123-country-il:pa+ss@us.decodo.com:10001',
+      resolveOrefProxyUrl('gate.decodo.com:10001:sp123:pa+ss/wd'),
+      'https://user-sp123-country-il:pa%2Bss%2Fwd@us.decodo.com:10001',
     );
   });
 

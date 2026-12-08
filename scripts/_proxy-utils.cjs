@@ -108,9 +108,8 @@ function parseProxyConfigForAttempt(raw, attempt = 0) {
  *
  * The route is built by curlProxyString, like every other curl caller, so the
  * configured TLS transport and the Decodo curl host carry over. Credentials
- * are re-encoded only when the URL parser decoded them; the other formats hand
- * back the operator's text verbatim, and encoding it again would corrupt an
- * already-encoded password.
+ * are encoded once: URL and host:port:user:pass inputs are encoded here, and
+ * the bare user:pass@host form, which is already URL-shaped, is kept as is.
  */
 function resolveOrefProxyUrl(raw) {
   const value = String(raw || '').trim();
@@ -123,7 +122,10 @@ function resolveOrefProxyUrl(raw) {
   let user = cfg.auth.slice(0, colon);
   let pass = cfg.auth.slice(colon + 1);
   if (!/-country-/i.test(user)) user = `${user.startsWith('user-') ? user : `user-${user}`}-country-il`;
-  if (/^https?:\/\//i.test(value)) {
+  // A URL's credentials were decoded by the parser and host:port:user:pass
+  // carries raw text, so both are encoded here exactly once. Only the bare
+  // user:pass@host:port form is already URL-shaped and passes verbatim.
+  if (/^https?:\/\//i.test(value) || !value.includes('@')) {
     user = encodeURIComponent(user);
     pass = encodeURIComponent(pass);
   }
