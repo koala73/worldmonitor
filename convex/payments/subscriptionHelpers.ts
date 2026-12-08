@@ -187,6 +187,14 @@ async function resolveEventOwnerId(
         && !(await billingDeletionForUser(ctx, signedOwner))) {
         return signedOwner;
       }
+      // The reverse: the mapping belongs to another account (a checkout that
+      // reused its customer keeps the mapping with that owner), but the
+      // signed buyer has since deleted their account. The event must reach
+      // that deletion, or its subscription is never cancelled.
+      if (signedOwner && signedOwner !== existing.userId
+        && await billingDeletionForUser(ctx, signedOwner)) {
+        return signedOwner;
+      }
       return existing.userId;
     }
   }

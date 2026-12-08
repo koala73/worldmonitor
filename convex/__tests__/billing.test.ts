@@ -3289,6 +3289,40 @@ describe("payments billing portal isolation from pass-only owners", () => {
     expect(recipient).toBe("victim@example.test");
   });
 
+  test("a deleted buyer's late subscription on another owner's customer goes to deletion cleanup", async () => {
+    setUpPortal();
+    const t = convexTest(schema, modules);
+    const hash = "b".repeat(64);
+    const deletionId = await t.run(async (ctx) => {
+      await ctx.db.insert("customers", {
+        userId: PASS_OWNER.subject,
+        dodoCustomerId: VICTIM_CUSTOMER,
+        email: "victim@example.test",
+        normalizedEmail: "victim@example.test",
+        createdAt: NOW - 3 * DAY_MS,
+        updatedAt: NOW - 3 * DAY_MS,
+      });
+      return ctx.db.insert("accountDeletions", {
+        userId: REUSER.subject, userIdHash: hash, source: "self",
+        status: "complete", step: "complete",
+        dodoSubscriptionIds: [], cancelledDodoSubscriptionIds: [],
+        startedAt: NOW - 2_000, updatedAt: NOW - 1_000,
+        completedAt: NOW - 1_000, redisClearedAt: NOW - 1_000, clerkDeletedAt: NOW - 1_000,
+      });
+    });
+    await deliverReuserSubscription(t);
+    const state = await t.run(async (ctx) => ({
+      subscriptions: await ctx.db.query("subscriptions").collect(),
+      customers: await ctx.db.query("customers").collect(),
+      deletion: await ctx.db.get(deletionId),
+    }));
+    expect(state.subscriptions).toHaveLength(1);
+    expect(state.subscriptions[0]!.userId).toBe(`deleted:${hash}`);
+    expect(state.deletion?.dodoSubscriptionIds).toEqual(["sub_reuser"]);
+    expect(state.customers).toHaveLength(1);
+    expect(state.customers[0]).toMatchObject({ userId: PASS_OWNER.subject, updatedAt: NOW - 3 * DAY_MS });
+  });
+
   test("backfillPaymentEventDodoCustomerId fills the column from the payload in pages", async () => {
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
