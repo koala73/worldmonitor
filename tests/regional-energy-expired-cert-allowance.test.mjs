@@ -69,7 +69,7 @@ before(async () => {
   validFingerprint = new X509Certificate(validPem).fingerprint256;
   validServer = https.createServer(
     { key: readFileSync(path.join(dir, 'valid.key')), cert: validPem },
-    (_req, res) => res.end('untrusted-ok'),
+    (_req, res) => res.end('valid-ok'),
   );
   await new Promise((resolve) => validServer.listen(0, '127.0.0.1', resolve));
   validOrigin = `https://localhost:${validServer.address().port}/`;
@@ -134,6 +134,15 @@ describe('expired-certificate allowance', () => {
     const { body, error } = await fetchWith(agent, validOrigin);
     assert.equal(body, undefined);
     assert.match(String(error?.code), /^(UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT_LOCALLY)$/);
+  });
+
+  it('accepts a renewed, trusted certificate even though the pin names the old one', async () => {
+    // Once ZERA renews, normal TLS succeeds and the stale pin must not block it.
+    const agent = expiredCertAllowanceAgent({
+      hostname: 'localhost', fingerprint256: leafFingerprint, until: UNTIL,
+      now: () => Date.parse('2026-12-08T15:00:00Z'), ca: caPem,
+    });
+    assert.deepEqual(await fetchWith(agent, validOrigin), { body: 'valid-ok' });
   });
 
   it('rejects the pinned certificate presented for another hostname', async () => {
