@@ -1893,12 +1893,13 @@ export function resolveQuestionScope(query: string, currentTurn?: string): Quest
 // "Are there other countries…" or "There could be a recession?".
 const REFERS_BACK = new RegExp([
   /^(?:and |so |but )?(?:why|how come|how so|explain(?: that| why)?)(?: is that| so(?: high| low)?)?\W*$/.source,
-  /^(?:and |so |but )?why (?:is|was|does|did|has) it\b(?! (?:so |too |very |really |more |less )?[a-z-]+ to\b)/.source,
+  /^(?:and |so |but )?why (?:is|was|does|did|has) it\b(?! (?:so |too |very |really |more |less )?(?:risky|safe|hard|difficult|easy|possible|impossible|important|useful|worthwhile|better|worse|common|rare|expensive|cheap|dangerous|wise|smart|foolish|necessary|advisable) to\b)/.source,
   /\bits (?:score|instability|rank(?:ing)?|rating|risk)\b/.source,
   /\b(?:that|this|the same) (?:country|place|nation)\b/.source,
 ].join('|'), 'i');
 const INVERTED_THERE_PRE_RE = /\b(?:is|are|was|were|will|would|could|should|might|may|can|has|have|had|be)\s+$/i;
-const CLAUSE_INITIAL_THERE_PRE_RE = /(?:^|[,;:]\s+|\b(?:if|whether|that|because|while|when|where|since|though|although|and|but|or|so|think|believe|know|hear|heard|say|said|told|doubt|fear|hope|means?|shows?|suggests?|seems?)\s+)$/i;
+const CLAUSE_INITIAL_THERE_PRE_RE = /(?:^|[,;:]\s+|\b(?:if|whether|that|because|while|when|where|since|though|although|and|but|or|so|think|believe|know|hear|heard|say|said|told|doubt|fear|hope|expect|predict|suspect|assume|imagine|suppose|wonder|means?|shows?|suggests?|seems?)\s+)$/i;
+const EXISTENTIAL_THERE_MODAL_BE_RE = /^(?:['’](?:ll|d)\s+be\b|\s+(?:will|would|could|should|might|may|can|cannot|must|won['’]t|wouldn['’]t|couldn['’]t|shouldn['’]t|can['’]t)(?:\s+not)?\s+(?:be|have\s+been)\b|\s+(?:has|have|had|hasn['’]t|haven['’]t|hadn['’]t)\s+been\b)/i;
 const EXISTENTIAL_THERE_POST_RE = /^(?:['’](?:s|re|ll|d|ve)\b|\s+(?:is|are|was|were|be|been|has|have|had|will|would|could|should|might|may|can|cannot|must|seems?|appears?|remains?|exists?|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|won['’]t|wouldn['’]t|couldn['’]t|shouldn['’]t|can['’]t|hasn['’]t|haven['’]t|hadn['’]t)\b)/i;
 
 function hasLocativeThere(text: string): boolean {
@@ -1906,6 +1907,7 @@ function hasLocativeThere(text: string): boolean {
     const before = text.slice(0, match.index!);
     const after = text.slice(match.index! + match[0].length);
     if (INVERTED_THERE_PRE_RE.test(before)) continue;
+    if (EXISTENTIAL_THERE_MODAL_BE_RE.test(after)) continue;
     if (CLAUSE_INITIAL_THERE_PRE_RE.test(before) && EXISTENTIAL_THERE_POST_RE.test(after)) continue;
     return true;
   }

@@ -254,6 +254,7 @@ const SCORE_BREAKDOWN_PROSE_RE = /\b(?:points?|pts|breakdown|baseline|drivers?|c
 // Keep `points`/`pts` out of table header/row exclusion so total-score columns like
 // "Instability score (points)" stay checked while breakdown labels ("Baseline", "Drivers") skip.
 const SCORE_BREAKDOWN_CELL_RE = /\b(?:breakdown|baseline|drivers?|components?|contributions?|boosts?|floors?|unrest|conflict|security|information)\b/i;
+const SCORE_BREAKDOWN_COL_HEADER_RE = /\b(?:component|factor|breakdown|category|metric|driver|part|type|item)s?\b/i;
 
 function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: GroundFacts): string[] {
   const out: string[] = [];
@@ -280,8 +281,13 @@ function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: 
       for (let i = 0; i < row.length; i += 1) {
         if (i === col) continue;
         const cell = row[i] ?? '';
-        if (SCORE_BREAKDOWN_CELL_RE.test(cell)) isBreakdownRow = true;
-        if (!code) code = singleCountry(cell);
+        const found: string | null = !code ? singleCountry(cell) : null;
+        if (found) {
+          code = found;
+          if (SCORE_BREAKDOWN_CELL_RE.test(cell)) isBreakdownRow = true;
+        } else if (SCORE_BREAKDOWN_COL_HEADER_RE.test(table.header[i] ?? '') && SCORE_BREAKDOWN_CELL_RE.test(cell)) {
+          isBreakdownRow = true;
+        }
       }
       if (isBreakdownRow) continue;
       // The whole number, then the % check: "85%" must not back off to "8".
