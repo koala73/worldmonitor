@@ -1303,4 +1303,65 @@ describe('callLlmReasoningStream termination (#12121)', () => {
     assert.equal(capturedEvents.length, 1);
     assert.equal(capturedEvents[0]?.ok, true);
   });
+
+  it('falls back to the next provider when the first chunk ends at EOF without newline or finish marker', async () => {
+    let attempts = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        capturedEvents.push(...(JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>));
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      attempts += 1;
+      const body = attempts === 1
+        ? 'data: {"choices":[{"delta":{"content":"Half"}}]}'
+        : 'data: {"choices":[{"delta":{"content":"Fallback complete"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.equal(attempts, 2);
+    assert.doesNotMatch(output, /"delta":"Half"/);
+    assert.match(output, /"delta":"Fallback complete"/);
+    assert.match(output, /"done":true/);
+    assert.equal(capturedEvents.length, 2);
+    assert.equal(capturedEvents[0]?.ok, false);
+    assert.equal(capturedEvents[0]?.reason, 'truncated');
+    assert.equal(capturedEvents[1]?.ok, true);
+  });
+
+  it('records truncated instead of empty when a content-free stream closes early before any finish marker', async () => {
+    let attempts = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        capturedEvents.push(...(JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>));
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      attempts += 1;
+      const body = attempts === 1
+        ? 'data: {"choices":[{"delta":{"reasoning":"thinking"}}]}\n\n'
+        : 'data: {"choices":[{"delta":{"content":"Recovered"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.equal(attempts, 2);
+    assert.match(output, /"delta":"Recovered"/);
+    assert.match(output, /"done":true/);
+    assert.equal(capturedEvents.length, 2);
+    assert.equal(capturedEvents[0]?.ok, false);
+    assert.equal(capturedEvents[0]?.reason, 'truncated');
+    assert.equal(capturedEvents[1]?.ok, true);
+  });
 });

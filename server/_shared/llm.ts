@@ -645,22 +645,20 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
           let providerDone = false;
           let finishReason: string | null = null;
 
-          const processLine = (line: string): void => {
-            if (!line.startsWith('data: ')) return;
+          const parseLine = (line: string): { delta?: string } => {
+            if (!line.startsWith('data: ')) return {};
             const payload = line.slice(6).trim();
-            if (payload === '[DONE]') { providerDone = true; return; }
+            if (payload === '[DONE]') { providerDone = true; return {}; }
             try {
               const chunk = JSON.parse(payload) as {
                 choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
               };
-              const delta = chunk.choices?.[0]?.delta?.content;
-              if (delta) {
-                hasContent = true;
-                emit({ delta });
-              }
               const chunkFinishReason = normalizeFinishReason(chunk.choices?.[0]?.finish_reason ?? null);
               if (chunkFinishReason) finishReason = chunkFinishReason;
+              const delta = chunk.choices?.[0]?.delta?.content;
+              return delta ? { delta } : {};
             } catch { /* malformed chunk — skip */ }
+            return {};
           };
 
           while (!streamClosed && !providerDone) {
@@ -670,13 +668,18 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
             const lines = buf.split('\n');
             buf = lines.pop() ?? '';
             for (const line of lines) {
-              processLine(line);
+              const { delta } = parseLine(line);
+              if (delta) {
+                hasContent = true;
+                emit({ delta });
+              }
               if (providerDone) break;
             }
           }
+          let eofDelta: string | undefined;
           if (!streamClosed && !providerDone) {
             buf += decoder.decode();
-            if (buf) processLine(buf);
+            if (buf) eofDelta = parseLine(buf).delta;
           }
           clearTimeout(timeoutId);
 
@@ -687,6 +690,10 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
           }
 
           const termination = classifyOpenAiStreamTermination(providerDone, finishReason);
+          if (eofDelta && (hasContent || termination === 'complete')) {
+            hasContent = true;
+            emit({ delta: eofDelta });
+          }
           if (hasContent) {
             if (termination === 'complete') {
               record(true);
@@ -697,7 +704,7 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
             await closeAndFlush();
             return;
           }
-          record(false, termination === 'length' ? 'length' : 'empty');
+          record(false, termination === 'complete' ? 'empty' : termination);
         } catch (err) {
           // sentry-coverage-ok: provider failures are expected fallback signals;
           // record() emits the bounded per-attempt telemetry before the chain continues.
