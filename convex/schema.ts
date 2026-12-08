@@ -1693,11 +1693,18 @@ export default defineSchema({
     // (#4438). Optional: legacy rows and sessions created before the bridge
     // shipped simply have none (the guard fails open for those — see #4438 plan).
     planKey: v.optional(v.string()),
+    // The Dodo customer the payment was charged to. A pass sale writes no
+    // customers row, so this column is the only indexed record that a
+    // pass-only buyer owns their Dodo customer; the portal's shared-customer
+    // guard reads it. Optional: rows written before the column shipped carry
+    // the id only in rawPayload until backfillPaymentEventDodoCustomerId runs.
+    dodoCustomerId: v.optional(v.string()),
     rawPayload: v.any(),
     occurredAt: v.number(),
   })
     .index("by_userId", ["userId"])
     .index("by_dodoPaymentId", ["dodoPaymentId"])
+    .index("by_dodoCustomerId", ["dodoCustomerId"])
     .index("by_occurredAt", ["occurredAt"])
     // Time-bounded read for the duplicate-payment guard (#4438): it only needs
     // recent rows (within the staleness window), so it queries this index with a

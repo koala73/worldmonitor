@@ -187,6 +187,14 @@ async function resolveEventOwnerId(
         && !(await billingDeletionForUser(ctx, signedOwner))) {
         return signedOwner;
       }
+      // The reverse: the mapping belongs to another account (a checkout that
+      // reused its customer keeps the mapping with that owner), but the
+      // signed buyer has since deleted their account. The event must reach
+      // that deletion, or its subscription is never cancelled.
+      if (signedOwner && signedOwner !== existing.userId
+        && await billingDeletionForUser(ctx, signedOwner)) {
+        return signedOwner;
+      }
       return existing.userId;
     }
   }
@@ -1651,6 +1659,18 @@ async function resolveSignedCheckoutLoginEmail(
   return { email: stamped, issuedAt: parsed.issuedAt };
 }
 
+/**
+ * The Dodo customer a payment payload was charged to, for
+ * `paymentEvents.dodoCustomerId`. A pass sale writes no customers row, so this
+ * column is the portal guard's only indexed evidence that a pass buyer owns the
+ * customer (see requireExclusivePortalCustomer in billing.ts).
+ */
+export function paymentEventCustomerId(payload: unknown): string | undefined {
+  const id = (payload as { customer?: { customer_id?: unknown } } | null | undefined)
+    ?.customer?.customer_id;
+  return typeof id === "string" && id.length > 0 ? id : undefined;
+}
+
 function preferExistingCustomerOwner(
   existingCustomerUserId: string | undefined,
   resolvedUserId: string,
@@ -1930,6 +1950,23 @@ export async function handleSubscriptionActive(
       // evidence; the new subscription row carries the customer id itself.
       const keepDeletedOwner = existingCustomer.userId !== userId
         && await billingDeletionForUser(ctx, existingCustomer.userId) != null;
+      // A different signed-in account already owns this Dodo customer. The
+      // checkout email is editable and Dodo reuses one customer per email, so
+      // a buyer who typed someone else's address lands on that person's
+      // customer. Keep the mapping with its owner; the new subscription row
+      // still records the customer id, so the portal guard refuses it to both
+      // accounts instead of handing the owner's invoices to the buyer.
+      const keepOtherLiveOwner = existingCustomer.userId !== userId
+        && liveCustomerOwner === existingCustomer.userId
+        && !ANON_ID_V4_REGEX.test(existingCustomer.userId);
+      if (keepOtherLiveOwner) {
+        // sentry-coverage-ok: support signal, not a defect. Both accounts now
+        // get SHARED_CUSTOMER from Manage Billing until support untangles it.
+        console.warn(
+          `[subscriptionHelpers] subscription ${data.subscription_id} reuses Dodo customer ` +
+            `${incomingDodoCustomerId} already owned by another account; kept the existing owner.`,
+        );
+      }
       // Skip the rewrite when nothing changes. Dodo delivers related events
       // for one purchase in a burst (subscription.active + payment.succeeded
       // + subscription.updated within milliseconds), and re-patching the same
@@ -1941,7 +1978,7 @@ export async function handleSubscriptionActive(
         existingCustomer.userId === userId &&
         existingCustomer.email === email &&
         existingCustomer.normalizedEmail === normalizedEmail;
-      if (!customerUnchanged && !keepDeletedOwner) {
+      if (!customerUnchanged && !keepDeletedOwner && !keepOtherLiveOwner) {
         await ctx.db.patch(existingCustomer._id, {
           userId,
           email,
@@ -2316,7 +2353,10 @@ export async function handleSubscriptionOnHold(
     currentPeriodStart,
     currentPeriodEnd,
     dodoCustomerId: mergeDodoCustomerId(data, existing),
-    rawPayload: data,
+    // Dunning starts here. Keep the stored recipient when the hold omits the
+    // customer: a buyer whose checkout landed on another account's Dodo
+    // customer has no customers row of its own to fall back on.
+    rawPayload: mergeRawPayloadCustomer(data, existing.rawPayload),
     updatedAt: eventTimestamp,
   });
 
@@ -2935,6 +2975,7 @@ export async function handlePaymentOrRefundEvent(
       rawPayload: data,
       occurredAt: eventTimestamp,
     }) : null) ?? data.metadata?.wm_plan_key,
+    dodoCustomerId: paymentEventCustomerId(data),
     rawPayload: deletion ? redactBillingPayload(data) : data,
     occurredAt: eventTimestamp,
   });
@@ -3302,6 +3343,7 @@ export async function handleDisputeEvent(
     currency: data.currency ?? "USD",
     status: disputeStatus,
     dodoSubscriptionId: subscriptionId,
+    dodoCustomerId: paymentEventCustomerId(data),
     rawPayload: deletion ? redactBillingPayload(data) : data,
     occurredAt: eventTimestamp,
   });
