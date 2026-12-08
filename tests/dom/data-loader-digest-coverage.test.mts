@@ -62,6 +62,8 @@ interface DigestLoaderInternals {
   persistDigest(key: string, data: ListFeedDigestResponse): void;
   tryFetchDigest(): Promise<SelectedNewsDigest | null>;
   fetchEditionDigest(edition: string, language: string): Promise<ListFeedDigestResponse | null>;
+  selectEditionDigest(edition: string, language: string): Promise<SelectedNewsDigest | null>;
+  readSavedDigest(key: string): Promise<ListFeedDigestResponse | null>;
   beginNewsLoad(): number;
   commitNewsFreshness(generation: number, servedStale: boolean): boolean;
   canNotifyForCommittedNews(generation: number, servedStale: boolean): boolean;
@@ -1244,6 +1246,44 @@ describe('digest coverage follows the selected browser response', () => {
       const selected = await internal.tryFetchDigest();
       expect(selected).toEqual({ digest: englishFallback, servedStale: true });
       expect(internal.lastGoodDigest).toBeNull();
+    });
+
+    it('keeps a saved localized cross-edition digest when selectEditionDigest receives an English fallback', async () => {
+      const { internal } = await makeLoader();
+      const savedGreek = digest('complete', 1);
+      savedGreek.categories.politics!.items[0]!.title = 'Saved cross-edition Greek headline';
+      internal.readSavedDigest = vi.fn().mockResolvedValue(savedGreek);
+
+      const englishFallback = digest('stale', 2);
+      englishFallback.categories.politics!.items[0]!.title = 'Cross-edition English headline';
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(JSON.stringify(englishFallback), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Digest-Fallback-Lang': 'en',
+        },
+      }));
+
+      const selected = await internal.selectEditionDigest('full', 'el');
+      expect(selected).toEqual({ digest: savedGreek, servedStale: true });
+    });
+
+    it('uses the English cross-edition fallback when selectEditionDigest has no saved localized copy', async () => {
+      const { internal } = await makeLoader();
+      internal.readSavedDigest = vi.fn().mockResolvedValue(null);
+
+      const englishFallback = digest('stale', 2);
+      englishFallback.categories.politics!.items[0]!.title = 'Cross-edition English headline';
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response(JSON.stringify(englishFallback), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Digest-Fallback-Lang': 'en',
+        },
+      }));
+
+      const selected = await internal.selectEditionDigest('full', 'el');
+      expect(selected).toEqual({ digest: englishFallback, servedStale: true });
     });
   });
 });
