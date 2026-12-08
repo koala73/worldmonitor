@@ -81,6 +81,18 @@ describe('EU gas storage without a consecutive daily reading', () => {
     expect(text).not.toContain('pp 1d');
   });
 
+  it('Energy Complex colours the sparkline by the direction of the history it draws', async () => {
+    const panel = new EnergyComplexPanel();
+    document.body.appendChild(panel.getElement());
+    const rising = [{ date: '2026-11-22', fillPct: 69.15, gasTwh: 0 }, { date: '2026-11-18', fillPct: 68.91, gasTwh: 0 }];
+    panel.updateEuGasStorage({ ...unknownEuGas, history: rising });
+    await flush();
+    expect(panel.getElement().querySelector('.mini-sparkline polyline')?.getAttribute('stroke')).toBe('var(--green)');
+    panel.updateEuGasStorage(unknownEuGas);
+    await flush();
+    expect(panel.getElement().querySelector('.mini-sparkline polyline')?.getAttribute('stroke')).toBe('var(--red)');
+  });
+
   it('Oil Inventories shows no daily change', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ euGas: unknownEuGas }), { status: 200 })));
     const panel = new OilInventoriesPanel();
