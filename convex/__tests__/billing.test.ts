@@ -266,6 +266,8 @@ describe("claimSubscription anonymous ownership proof", () => {
   });
 
   test("moves held payments attributed to the anonymous buyer so the claimant keeps portal access", async () => {
+    // Claims schedule cache work; fake timers keep it queued past the test.
+    vi.useFakeTimers({ now: NOW });
     process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
     process.env.DODO_API_KEY = "synthetic-portal-api-key";
     dodoPortalMock.mockImplementation(async (customerId: string) => ({
@@ -310,6 +312,8 @@ describe("claimSubscription anonymous ownership proof", () => {
   });
 
   test("moves held attributions found through claimed subscriptions when a signed checkout already took the customer row", async () => {
+    // Claims schedule cache work; fake timers keep it queued past the test.
+    vi.useFakeTimers({ now: NOW });
     process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
     const t = convexTest(schema, modules);
     const heldId = await t.run(async (ctx) => {
@@ -339,6 +343,55 @@ describe("claimSubscription anonymous ownership proof", () => {
         eventType: "payment.succeeded",
         charged: true,
         dodoCustomerId: "cus_moved_to_claimant",
+        rawPayload: {},
+        eventTimestamp: NOW - DAY_MS,
+        receivedAt: NOW - DAY_MS,
+        lastSeenAt: NOW - DAY_MS,
+        occurrences: 1,
+        resolved: true,
+        resolvedUserId: ANON_USER_ID,
+        resolvedAt: NOW - DAY_MS,
+      });
+    });
+    await t.withIdentity(CLAIMANT_A).mutation(api.payments.billing.claimSubscription, {
+      anonId: ANON_USER_ID, claimToken: await signAnonClaimToken(ANON_USER_ID),
+    });
+    expect((await t.run((ctx) => ctx.db.get(heldId)))?.resolvedUserId).toBe(CLAIMANT_A.subject);
+  });
+
+  test.each([true, false])("moves held attributions found through claimed pass payments (stable column: %s)", async (stableColumn) => {
+    // Claims schedule cache work; fake timers keep it queued past the test.
+    vi.useFakeTimers({ now: NOW });
+    process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
+    const t = convexTest(schema, modules);
+    const heldId = await t.run(async (ctx) => {
+      // A pass leaves only payment rows: no subscription, and a later signed
+      // checkout already moved the customer row to the claimant.
+      await ctx.db.insert("paymentEvents", {
+        userId: ANON_USER_ID,
+        dodoPaymentId: "pay_anon_pass",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        planKey: "pro_pass_30d",
+        ...(stableColumn ? { dodoCustomerId: "cus_anon_pass" } : {}),
+        rawPayload: { customer: { customer_id: "cus_anon_pass" } },
+        occurredAt: NOW - DAY_MS,
+      });
+      await ctx.db.insert("customers", {
+        userId: CLAIMANT_A.subject,
+        dodoCustomerId: "cus_anon_pass",
+        email: "anon@example.com",
+        normalizedEmail: "anon@example.com",
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      return ctx.db.insert("unattributedPaymentEvents", {
+        webhookId: "msg_held_pass",
+        eventType: "payment.succeeded",
+        charged: true,
+        dodoCustomerId: "cus_anon_pass",
         rawPayload: {},
         eventTimestamp: NOW - DAY_MS,
         receivedAt: NOW - DAY_MS,
