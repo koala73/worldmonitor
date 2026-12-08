@@ -5,8 +5,8 @@
  * bootstrap slow tier that EVERY client downloads on EVERY boot. Nothing renders
  * 2,000 events. Each dashboard consumer wants a different projection:
  *
- *   1. CII  — `deriveUcdpClassifications` folds all 2,000 events into a per-country
- *             conflict status. 42 countries. Derived, not displayed.
+ *   1. CII  — `deriveUcdpClassifications` folds the full-window `countryDays`
+ *             counts into a per-country conflict status. Derived, not displayed.
  *   2. panel — `UcdpEventsPanel` renders `filtered.slice(0, 50)` per violence-type
  *             tab (150 rows max), but computes its tab counts and total-deaths
  *             figures over the FULL set. So a naive truncation would silently
@@ -60,33 +60,36 @@ export const UCDP_VIOLENCE_TYPES = [
 ];
 
 const TWO_YEARS_MS = 2 * 365 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-function isRecentUcdpClassificationDate(dateStart, now, windowMs) {
-  const eventMs = Number(dateStart);
-  return Number.isFinite(eventMs)
+function isRecentUcdpClassificationDate(dateMs, now, windowMs) {
+  return Number.isFinite(dateMs)
     && Number.isFinite(now)
-    && eventMs <= now
-    && now - eventMs < windowMs;
+    && dateMs <= now
+    && now - dateMs < windowMs;
 }
 
 /**
- * MIRROR of deriveUcdpClassifications (src/services/conflict/index.ts).
+ * MIRROR of deriveUcdpClassifications (src/services/conflict/ucdp-classify.ts).
  * Pinned by tests/ucdp-dashboard-projection.test.mts — do not edit one alone.
+ *
+ * Counts come from `countryDays` ([UTC day, events, deaths] per country over the
+ * whole window); `events` is capped and only names the deadliest event's sides.
  */
-export function classifyUcdpEvents(events, nowMs = Date.now()) {
-  const byCountry = new Map();
-  for (const e of events) {
-    const country = e.country;
-    if (!byCountry.has(country)) byCountry.set(country, []);
-    byCountry.get(country).push(e);
-  }
-
+export function classifyUcdpEvents(countryDays, events, nowMs = Date.now()) {
   const result = {};
 
-  for (const [country, countryEvents] of byCountry) {
-    const recentEvents = countryEvents.filter(e => isRecentUcdpClassificationDate(e.dateStart, nowMs, TWO_YEARS_MS));
-    const totalDeaths = recentEvents.reduce((sum, e) => sum + e.deathsBest, 0);
-    const eventCount = recentEvents.length;
+  for (const [country, days] of Object.entries(countryDays ?? {})) {
+    let totalDeaths = 0;
+    let eventCount = 0;
+    let latestDayMs;
+    for (const [day, dayEvents, dayDeaths] of days) {
+      const dayMs = Number(day) * DAY_MS;
+      if (!isRecentUcdpClassificationDate(dayMs, nowMs, TWO_YEARS_MS)) continue;
+      eventCount += dayEvents;
+      totalDeaths += dayDeaths;
+      if (latestDayMs === undefined || dayMs > latestDayMs) latestDayMs = dayMs;
+    }
 
     let intensity;
     if (totalDeaths > 1000 || eventCount > 100) {
@@ -98,20 +101,15 @@ export function classifyUcdpEvents(events, nowMs = Date.now()) {
     }
 
     let maxDeathEvent;
-    for (const e of recentEvents) {
+    for (const e of events) {
+      if (e.country !== country || !isRecentUcdpClassificationDate(Number(e.dateStart), nowMs, TWO_YEARS_MS)) continue;
       if (!maxDeathEvent || e.deathsBest > maxDeathEvent.deathsBest) maxDeathEvent = e;
     }
-
-    const mostRecentEvent = recentEvents.reduce(
-      (latest, e) => (!latest || e.dateStart > latest.dateStart) ? e : latest,
-      undefined,
-    );
-    const year = mostRecentEvent ? new Date(mostRecentEvent.dateStart).getFullYear() : new Date(nowMs).getFullYear();
 
     result[country] = {
       location: country,
       intensity,
-      year,
+      year: new Date(latestDayMs ?? nowMs).getUTCFullYear(),
       sideA: maxDeathEvent?.sideA,
       sideB: maxDeathEvent?.sideB,
     };
@@ -198,7 +196,7 @@ export function compactUcdpDashboardPayload(payload, nowMs = Date.now(), rowsPer
 
   const events = payload.events;
   // countryDays and dailyTotals (about 85 KB) feed the CII, not the panel.
-  const { countryDays: _countryDays, dailyTotals: _dailyTotals, partyMonths: _partyMonths, ...panelPayload } = payload;
+  const { countryDays, dailyTotals: _dailyTotals, partyMonths: _partyMonths, ...panelPayload } = payload;
   const exposure = selectUcdpExposureRows(events);
   return {
     ...panelPayload,
@@ -207,7 +205,7 @@ export function compactUcdpDashboardPayload(payload, nowMs = Date.now(), rowsPer
     exposureCoverage: exposure.coverage,
     // Everything the UI derives from the full set, precomputed so the capped
     // array cannot change what the user sees.
-    classifications: classifyUcdpEvents(events, nowMs),
+    classifications: classifyUcdpEvents(countryDays, events, nowMs),
     aggregates: summarizeUcdpEvents(events),
     totalEvents: events.length,
   };

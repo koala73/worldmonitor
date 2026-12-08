@@ -43,33 +43,42 @@ export function deriveConflictHistory(
 // from a scripts-only Nixpacks root, #5268) and
 // tests/ucdp-dashboard-projection.test.mts pins the two implementations equal.
 
-function isRecentUcdpClassificationDate(dateStart: unknown, now: number, windowMs: number): boolean {
-  const eventMs = Number(dateStart);
-  return Number.isFinite(eventMs)
+const DAY_MS = 24 * 60 * 60 * 1000;
+const TWO_YEARS_MS = 2 * 365 * DAY_MS;
+
+/** Per UCDP country name, [UTC day index, events, deaths] rows over the seeder's whole window. */
+export type UcdpCountryDays = Record<string, Array<[day: number, events: number, deaths: number]>>;
+
+function isRecentUcdpClassificationDate(dateMs: number, now: number, windowMs: number): boolean {
+  return Number.isFinite(dateMs)
     && Number.isFinite(now)
-    && eventMs <= now
-    && now - eventMs < windowMs;
+    && dateMs <= now
+    && now - dateMs < windowMs;
 }
 
 // Exported for tests/ucdp-dashboard-projection.test.mts: scripts/_ucdp-dashboard.mjs
 // carries a mirror of this function (it cannot import from src/ — Railway builds
 // seeders from a scripts-only root, #5268), and the parity test pins them equal.
-export function deriveUcdpClassifications(events: ProtoUcdpEvent[], now = Date.now()): Map<string, UcdpConflictStatus> {
-  const byCountry = new Map<string, ProtoUcdpEvent[]>();
-  for (const e of events) {
-    const country = e.country;
-    if (!byCountry.has(country)) byCountry.set(country, []);
-    byCountry.get(country)!.push(e);
-  }
-
-  const twoYearsMs = 2 * 365 * 24 * 60 * 60 * 1000;
+// Counts come from `countryDays`; `events` is capped and only names the deadliest
+// event's sides.
+export function deriveUcdpClassifications(
+  countryDays: UcdpCountryDays | undefined,
+  events: ProtoUcdpEvent[],
+  now = Date.now(),
+): Map<string, UcdpConflictStatus> {
   const result = new Map<string, UcdpConflictStatus>();
 
-  for (const [country, countryEvents] of byCountry) {
-    // Filter to trailing 2-year window
-    const recentEvents = countryEvents.filter(e => isRecentUcdpClassificationDate(e.dateStart, now, twoYearsMs));
-    const totalDeaths = recentEvents.reduce((sum, e) => sum + e.deathsBest, 0);
-    const eventCount = recentEvents.length;
+  for (const [country, days] of Object.entries(countryDays ?? {})) {
+    let totalDeaths = 0;
+    let eventCount = 0;
+    let latestDayMs: number | undefined;
+    for (const [day, dayEvents, dayDeaths] of days) {
+      const dayMs = Number(day) * DAY_MS;
+      if (!isRecentUcdpClassificationDate(dayMs, now, TWO_YEARS_MS)) continue;
+      eventCount += dayEvents;
+      totalDeaths += dayDeaths;
+      if (latestDayMs === undefined || dayMs > latestDayMs) latestDayMs = dayMs;
+    }
 
     let intensity: ConflictIntensity;
     if (totalDeaths > 1000 || eventCount > 100) {
@@ -80,25 +89,16 @@ export function deriveUcdpClassifications(events: ProtoUcdpEvent[], now = Date.n
       intensity = 'none';
     }
 
-    // Find the highest-death event for sideA/sideB
     let maxDeathEvent: ProtoUcdpEvent | undefined;
-    for (const e of recentEvents) {
-      if (!maxDeathEvent || e.deathsBest > maxDeathEvent.deathsBest) {
-        maxDeathEvent = e;
-      }
+    for (const e of events) {
+      if (e.country !== country || !isRecentUcdpClassificationDate(Number(e.dateStart), now, TWO_YEARS_MS)) continue;
+      if (!maxDeathEvent || e.deathsBest > maxDeathEvent.deathsBest) maxDeathEvent = e;
     }
-
-    // Most recent event year
-    const mostRecentEvent = recentEvents.reduce<ProtoUcdpEvent | undefined>(
-      (latest, e) => (!latest || e.dateStart > latest.dateStart) ? e : latest,
-      undefined,
-    );
-    const year = mostRecentEvent ? new Date(mostRecentEvent.dateStart).getFullYear() : new Date(now).getFullYear();
 
     result.set(country, {
       location: country,
       intensity,
-      year,
+      year: new Date(latestDayMs ?? now).getUTCFullYear(),
       sideA: maxDeathEvent?.sideA,
       sideB: maxDeathEvent?.sideB,
     });
