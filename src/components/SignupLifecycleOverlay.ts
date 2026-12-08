@@ -450,7 +450,7 @@ export function mountSignupLifecycleOverlay(
     if (moveFocus) subtitle.focus();
   };
 
-  let ensureSelectedCountryFollowed: (() => Promise<void>) | null = null;
+  let ensureSelectedCountryFollowed: (() => Promise<FollowMutationResult | null>) | null = null;
 
   if (isD0 && options.deps.followCountry) {
     const followCountry = options.deps.followCountry;
@@ -534,6 +534,7 @@ export function mountSignupLifecycleOverlay(
 
     ensureSelectedCountryFollowed = async () => {
       await handleFollow(selectedCountryCode, getSelectedCountryName());
+      return null;
     };
 
     const displayedCountries: string[] = FEATURED_COUNTRIES.includes(
@@ -591,8 +592,8 @@ export function mountSignupLifecycleOverlay(
   } else if (options.deps.followCountry) {
     const followCountry = options.deps.followCountry;
     ensureSelectedCountryFollowed = async () => {
-      if (closed) return;
-      await followCountry(selectedCountryCode);
+      if (closed) return null;
+      return followCountry(selectedCountryCode);
     };
   }
 
@@ -630,11 +631,18 @@ export function mountSignupLifecycleOverlay(
     trialStatus.textContent = '';
 
     let result: StartDigestTrialResult;
+    let preFollowFailureReason: string | null = null;
     try {
       try {
-        await ensureSelectedCountryFollowed?.();
+        const preFollowResult = await ensureSelectedCountryFollowed?.();
+        if (preFollowResult && !preFollowResult.ok) {
+          preFollowFailureReason = preFollowResult.reason;
+        }
       } catch {
         // Never block trial activation if pre-follow fails.
+        if (!isD0 && hasCountryFollow) {
+          preFollowFailureReason = 'UNKNOWN';
+        }
       }
       if (closed) return;
       result = await options.deps.startTrial(isD0 ? 'd0' : 's0');
@@ -656,9 +664,19 @@ export function mountSignupLifecycleOverlay(
       startBtn.textContent = '7-day Pro digest trial active';
       trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
       const expiry = formatExpiryDate(result.endsAt);
-      trialStatus.textContent = result.pausedRealtimeAlerts
+      const baseText = result.pausedRealtimeAlerts
         ? `Trial active through ${expiry}. Daily digests are enabled and your existing real-time alerts are paused until the trial ends.`
         : `Trial active through ${expiry}. Your first daily Pro brief will arrive to your verified account email.`;
+      if (preFollowFailureReason !== null) {
+        const countryName = getSelectedCountryName();
+        const followNote =
+          preFollowFailureReason === 'FREE_CAP'
+            ? ` ${countryName} was not added because your watchlist is full — manage watched countries in Notification settings.`
+            : ` ${countryName} could not be added to your watchlist right now — you can add it in Notification settings.`;
+        trialStatus.textContent = `${baseText}${followNote}`;
+      } else {
+        trialStatus.textContent = baseText;
+      }
       return;
     }
     if (closed) return;

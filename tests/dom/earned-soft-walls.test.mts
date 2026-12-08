@@ -447,4 +447,28 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).toBeNull();
     controller.destroy();
   });
+
+  it('informs the user in s0-confirm when pre-follow fails due to FREE_CAP', async () => {
+    const handle = mountSignupLifecycleOverlay({
+      mode: 's0-confirm',
+      emailVerified: true,
+      recentCountryCode: 'JP',
+      deps: {
+        followCountry: vi.fn(async () => ({ ok: false as const, reason: 'FREE_CAP' as const })),
+        startTrial: vi.fn(async () => ({
+          ok: true as const,
+          endsAt: Date.UTC(2026, 5, 1),
+          pausedRealtimeAlerts: false,
+        })),
+      },
+    });
+
+    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!.click();
+    await flush();
+
+    const status = handle.element.querySelector('.wm-lifecycle-status--ok')!;
+    expect(status.textContent).toContain('Trial active through');
+    expect(status.textContent).toContain('Japan was not added because your watchlist is full');
+    handle.remove();
+  });
 });
