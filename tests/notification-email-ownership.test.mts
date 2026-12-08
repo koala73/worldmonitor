@@ -7,6 +7,7 @@ import { runInNewContext } from 'node:vm';
 import notify, { __setNotifyDepsForTests } from '../api/notify.ts';
 import { DIGEST_EMAIL_MAX_HTML_BYTES, renderDigestEmailHtml } from '../scripts/lib/digest-email-html.mjs';
 import { selectDigestChannelContent } from '../scripts/lib/digest-channel-content.mjs';
+import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
 import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared/brief-strings.js';
 import { truncateForDisplay } from '../shared/brief-text.js';
 
@@ -128,6 +129,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
       withDeliveryReports: async (deliver: () => Promise<unknown>) => deliver(),
       CONVEX_SITE_URL: 'https://convex.test', RELAY_SECRET: 'fake', DIGEST_LOOKBACK_MS: 86400000,
       scanAndEnqueueWatchlistStoryEvents: async () => {},
+      fetchDigestRules,
       fetch: async (url: string) => {
         if (url.endsWith('/relay/digest-rules')) return Response.json([{ userId: 'owner', variant: 'full', channels: ['email'] }]);
         assert.ok(url.endsWith('/relay/channels'));

@@ -115,6 +115,7 @@ import {
   leadGroundsAgainstStory,
 } from './lib/brief-llm.mjs';
 import { parseDigestOnlyUser } from './lib/digest-only-user.mjs';
+import { fetchDigestRules } from './lib/digest-rules-fetch.mjs';
 import {
   resolveNonDueSynthesisReuse,
   DEFAULT_NONDUE_SYNTHESIS_REUSE_MIN,
@@ -2379,13 +2380,11 @@ async function main() {
 
   let rules;
   try {
-    const res = await fetch(`${CONVEX_SITE_URL}/relay/digest-rules`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${RELAY_SECRET}`,
-        'User-Agent': 'worldmonitor-digest/1.0',
-      },
-      signal: AbortSignal.timeout(10000),
+    const res = await fetchDigestRules({
+      url: `${CONVEX_SITE_URL}/relay/digest-rules`,
+      secret: RELAY_SECRET,
+      fetchImpl: (...args) => fetch(...args),
+      log: (line) => console.warn(line),
     });
     if (!res.ok) {
       console.error('[digest] Failed to fetch rules:', res.status);

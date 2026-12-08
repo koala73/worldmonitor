@@ -50,7 +50,7 @@ describe('digest-notifications last-run health heartbeat', () => {
     // showed as a green cron in Railway. The write must still come first
     // (health reads the reason), then the run must fail loudly.
     const rulesFetch = sourceBetween(
-      "const res = await fetch(`${CONVEX_SITE_URL}/relay/digest-rules`",
+      "const res = await fetchDigestRules({",
       'if (!Array.isArray(rules)) {',
     );
     assert.match(

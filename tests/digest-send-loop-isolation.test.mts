@@ -7,6 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { renderDigestEmailHtml, DIGEST_EMAIL_MAX_HTML_BYTES } from '../scripts/lib/digest-email-html.mjs';
 import { buildBriefOnlyRules, orderBriefOnlyRulesByStaleness } from '../scripts/lib/brief-compose.mjs';
 import { selectDigestChannelContent } from '../scripts/lib/digest-channel-content.mjs';
+import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
 import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared/brief-strings.js';
 import { truncateForDisplay } from '../shared/brief-text.js';
 
@@ -67,6 +68,7 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
     appendUnsubscribeText, listUnsubscribeHeaders, resend: {}, RESEND_FROM: 'brief@example.com',
     CONVEX_SITE_URL: 'https://convex.test', RELAY_SECRET: 'fake', DIGEST_LOOKBACK_MS: 86400000,
     scanAndEnqueueWatchlistStoryEvents: async () => {},
+    fetchDigestRules,
     fetch: async (url: string, init: { body?: string }) => {
       if (url.endsWith('/relay/digest-rules')) {
         return rulesResponse ?? Response.json(users.map((userId) => ({ userId, variant: 'full', channels: ['email'] })));

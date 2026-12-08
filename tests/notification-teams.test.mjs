@@ -11,6 +11,7 @@ import { afterEach, describe, it } from 'node:test';
 import ts from 'typescript';
 import { ALLOWED_CHANNELS } from '../scripts/lib/digest-delivered-log.mjs';
 import { selectDigestChannelContent } from '../scripts/lib/digest-channel-content.mjs';
+import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
 
 const require = createRequire(import.meta.url);
 const https = require('node:https');
@@ -425,6 +426,7 @@ describe('digest cron Teams dispatch', () => {
       CONVEX_SITE_URL: 'https://convex.test', RELAY_SECRET: 'fake', DIGEST_LOOKBACK_MS: 86400000,
       AI_DIGEST_ENABLED: false,
       scanAndEnqueueWatchlistStoryEvents: async () => {},
+      fetchDigestRules,
       fetch: async (url) => {
         if (url.endsWith('/relay/digest-rules')) return Response.json([{ userId: 'owner', variant: 'full', channels: ['teams'] }]);
         if (url.endsWith('/relay/channels')) return Response.json([channel]);
