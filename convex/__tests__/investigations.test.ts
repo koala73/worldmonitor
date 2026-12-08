@@ -157,6 +157,43 @@ describe("convex/investigations persistence and lifecycle", () => {
     expect(active[0]?.investigationId).toBe("inv_test_suez_01");
   });
 
+  test("stores optional evidence sourceName from corroborated news items", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(
+      internal.investigations.upsertCandidate,
+      validInvestigationInput({
+        investigationId: "inv_corr_dawn",
+        evidenceItems: [
+          {
+            evidenceId: "ev-corr-0",
+            kind: "news",
+            publisherFamily: "label:dawn",
+            sourceName: "Dawn",
+            value: "39",
+            unit: "score",
+            factText: "Synthetic headline coincided with a correlation index of 39.",
+            sourceUrl: "https://example.com/dawn-story",
+            observedAt: NOW - 60_000,
+            verdict: "verified" as const,
+          },
+        ],
+      }),
+    );
+
+    const detail = await t.query(internal.investigations.getByInvestigationId, {
+      investigationId: "inv_corr_dawn",
+    });
+    expect(detail?.investigation.evidenceItems).toEqual([
+      expect.objectContaining({
+        evidenceId: "ev-corr-0",
+        publisherFamily: "label:dawn",
+        sourceName: "Dawn",
+        value: "39",
+        verdict: "verified",
+      }),
+    ]);
+  });
+
   test("rejects invalid status transition gauntlet_rejected -> active", async () => {
     const t = convexTest(schema, modules);
     await t.mutation(
