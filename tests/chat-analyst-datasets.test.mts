@@ -17,6 +17,7 @@ import {
   POSTURE_THEATER_NAMES,
   buildAviationDelays,
   buildChokepoints,
+  buildConflictEvents,
   buildCyberThreats,
   buildDiseaseOutbreaks,
   buildDisplacement,
@@ -826,5 +827,82 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     assert.match(out, /0 satellite fire detections in Canada\./);
     assert.doesNotMatch(out, /By region/);
     assert.match(out, /Alberta: 1,200 ha, out of control/);
+  });
+
+  it('conflictEvents routes armed conflict fatality questions and answers Myanmar monthly totals from ucdp-country-months (#12132)', async () => {
+    const question = 'How many people were killed in armed conflict in Myanmar this month?';
+    assert.deepEqual(resolveDatasetIntents(question, question, 'all'), ['conflictEvents']);
+
+    const monthlyPayload = {
+      fetchedAt: snapshot.capturedAt,
+      version: '26.1',
+      candidateVersion: '26.0.10',
+      newestMonth: '2026-10',
+      window: {
+        startMs: Date.parse('2025-11-01T00:00:00.000Z'),
+        endMs: Date.parse('2026-10-31T00:00:00.000Z'),
+        months: { '2026-09': 180, '2026-10': 210 },
+        gapMonths: [],
+        upstreamGapMonths: ['2026-11'],
+        complete: true,
+      },
+      countryMonths: {
+        'Myanmar (Burma)': [
+          ['2026-09', 45, 210],
+          ['2026-10', 62, 318],
+        ],
+        Ukraine: [
+          ['2026-09', 120, 4800],
+          ['2026-10', 135, 5120],
+        ],
+      },
+      countryCount: 2,
+    };
+    const bootstrapPayload = {
+      events: [
+        {
+          id: 'mm-1',
+          country: 'Myanmar (Burma)',
+          dateStart: Date.parse('2026-10-28T00:00:00.000Z'),
+          deathsBest: 14,
+          locationName: 'Sagaing',
+          sideA: 'Government of Myanmar (Burma)',
+          sideB: 'PDF',
+        },
+      ],
+      window: monthlyPayload.window,
+    };
+
+    const read: DatasetReader = async (key) => {
+      if (key === 'conflict:ucdp-country-months:v1') return { status: 'hit', data: monthlyPayload, fetchedAt: snapshot.capturedAt };
+      if (key === 'conflict:ucdp-events-bootstrap:v1') return { status: 'hit', data: bootstrapPayload, fetchedAt: snapshot.capturedAt };
+      return { status: 'miss', data: null, fetchedAt: null };
+    };
+
+    const [block] = await blocksFor(question, 'all', read);
+    assert.equal(block!.id, 'conflictEvents');
+    assert.equal(block!.loaded, true);
+    assert.match(block!.text, /Newest month UCDP has published: 2026-10/);
+    assert.match(block!.text, /Myanmar \(Burma\) \(528 deaths, 107 events in window\): 2026-10: 318 deaths \(62 events\); 2026-09: 210 deaths \(45 events\)/);
+    assert.match(block!.text, /sample only, not a complete total/);
+    assert.match(block!.text, /\nIn World Monitor: the Armed Conflict Events panel and the Armed Conflict Events map layer\.$/);
+
+    // Global question ranks highest-fatality countries in the newest published month.
+    const globalOut = buildConflictEvents(monthlyPayload, bootstrapPayload, input('Which countries had the most armed conflict deaths?'))!;
+    assert.match(globalOut, /Monthly totals worldwide: 2026-10: 5,438 deaths \(197 events\); 2026-09: 5,010 deaths \(165 events\)/);
+    assert.match(globalOut, /Highest-fatality countries in 2026-10:\n- Ukraine: 5,120 deaths/);
+
+    // Country with no UCDP events reports absence cleanly.
+    const quietOut = buildConflictEvents(monthlyPayload, bootstrapPayload, input('How many people were killed in armed conflict in Japan?'))!;
+    assert.match(quietOut, /- Japan: no UCDP conflict events recorded in the window through 2026-10\./);
+
+    // Missing country-months key emits partial-load notice and refuses to sum sample rows.
+    const partialRead: DatasetReader = async (key) => (key === 'conflict:ucdp-events-bootstrap:v1'
+      ? { status: 'hit', data: bootstrapPayload, fetchedAt: snapshot.capturedAt }
+      : { status: 'miss', data: null, fetchedAt: null });
+    const [partial] = await blocksFor(question, 'all', partialRead);
+    assert.equal(partial!.loaded, true);
+    assert.match(partial!.text, /Not loaded for this answer: monthly conflict totals by country\./);
+    assert.match(partial!.text, /do not sum these into a country total/i);
   });
 });
