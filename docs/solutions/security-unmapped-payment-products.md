@@ -1,5 +1,30 @@
 # Unmapped payment product investigation (#7900)
 
+## Fail-closed follow-up (2026-12-09)
+
+An unknown product no longer resolves to Enterprise. `resolvePlanKey` now
+takes the fallback from its caller:
+
+- An existing subscription keeps its stored plan. The new product ID is still
+  stored. This covers activation replays, `subscription.plan_changed`,
+  deleted-account retention and renewal reconciliation.
+- A new subscription gets `pro_monthly`, the lowest paid plan, which has no
+  API access.
+
+The Sentry error names the operator repair. After the product is added to the
+catalog and `seedProductPlans` runs,
+`payments/seedProductPlans:repairSubscriptionsForProduct` moves every
+subscription on that product to the mapped plan and recomputes each owner's
+entitlement. It refuses while the product is still unmapped.
+
+Production evidence at the change: the live Dodo store listed 13 products, all
+in the catalog. All 937 subscription rows used catalog products, and no row
+held `enterprise`, so no customer depended on the old fallback.
+`scripts/audit-dodo-catalog.cjs` still runs only by hand, because GitHub
+Actions has no Dodo key.
+
+The sections below record behavior before this change.
+
 ## Checkout admission follow-up (2026-09-10)
 
 New checkouts now require an exact catalog product ID with both

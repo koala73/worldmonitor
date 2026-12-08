@@ -11,9 +11,10 @@
  *   subscription.* webhook for a customer on the new product hits
  *   `resolvePlanKey` with an unmapped ID. Before this script, the result
  *   was a 500 webhook → Dodo retries forever → customer's entitlement
- *   wedged. After: `resolvePlanKey` falls open with a fallback + Sentry
- *   alert (subscriptionHelpers.ts), AND this script catches the drift
- *   PROACTIVELY before any webhook arrives.
+ *   wedged. Now `resolvePlanKey` keeps an existing subscription's stored
+ *   plan, gives a new subscription the lowest paid plan, and raises a Sentry
+ *   alert (subscriptionHelpers.ts). This script catches the drift before any
+ *   webhook arrives, so no paying customer sits on the wrong plan.
  *
  * What it does
  *
@@ -40,7 +41,8 @@
  *
  *   Wired as `npm run audit:dodo-catalog`. NOT included in PR-gate
  *   typecheck because it requires DODO_API_KEY and a live network call —
- *   intended for nightly CI / on-demand operator use, not per-PR.
+ *   No workflow runs it on a schedule yet: GitHub Actions has no Dodo key.
+ *   Run it by hand before and after any product change in the Dodo dashboard.
  */
 
 const fs = require('node:fs');
@@ -285,10 +287,11 @@ async function main() {
         }
       }
       console.error(
-        '\n  Each NEW product would crash the next subscription.* webhook for any customer ' +
-        'on it (resolvePlanKey would fall through to the FALLBACK_PLAN_KEY in subscriptionHelpers.ts ' +
-        'and capture an alert). Add the suggested entry to convex/config/productCatalog.ts ' +
-        'LEGACY_PRODUCT_ALIASES (or a new PRODUCT_CATALOG entry), then re-run seedProductPlans.',
+        '\n  A subscription.* webhook for a NEW product cannot be mapped: resolvePlanKey keeps an ' +
+        'existing subscription\'s plan, gives a new one the lowest paid plan (pro_monthly), and ' +
+        'captures an alert. Add the suggested entry to convex/config/productCatalog.ts ' +
+        'LEGACY_PRODUCT_ALIASES (or a new PRODUCT_CATALOG entry), re-run seedProductPlans, then run ' +
+        'payments/seedProductPlans:repairSubscriptionsForProduct for each product.',
       );
     }
     if (stale.length > 0) {

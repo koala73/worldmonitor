@@ -4011,10 +4011,14 @@ describe("payments billing missed renewal reconciliation", () => {
     expect(entitlement?.planKey).toBe("free");
   });
 
-  test("falls back to an enterprise entitlement for an unknown Dodo product id", async () => {
+  test("keeps the stored plan, not an Enterprise fallback, for an unknown Dodo product id", async () => {
     const t = convexTest(schema, modules);
     const remotePeriodEnd = NOW + 30 * DAY_MS;
-    await seedStaleActiveForReconcile(t, { suffix: "unknown_product" });
+    await seedStaleActiveForReconcile(t, {
+      suffix: "unknown_product",
+      planKey: "api_starter",
+      dodoProductId: PRODUCT_CATALOG.api_starter.dodoProductId!,
+    });
 
     const summary = await t.action(
       internal.payments.billing.reconcileMissedDodoRenewals,
@@ -4037,17 +4041,15 @@ describe("payments billing missed renewal reconciliation", () => {
     const sub = await readSub(t, "unknown_product");
     const entitlement = await readEntitlement(t, TEST_USER_ID);
     expect(sub?.dodoProductId).toBe("pdt_unknown_reconcile_fallback");
-    expect(sub?.planKey).toBe("enterprise");
-    expect(entitlement?.planKey).toBe("enterprise");
+    expect(sub?.planKey).toBe("api_starter");
+    expect(entitlement?.planKey).toBe("api_starter");
   });
 
-  test("resolves a catalog-known but UNSEEDED product id to its own plan key, not the enterprise fallback", async () => {
-    // resolvePlanKey's enterprise over-grant is for products our CODE has
-    // never heard of. A product that IS in PRODUCT_CATALOG but has not been
-    // seeded into productPlans yet (every launch of a new tier opens that
-    // window) must resolve to its own plan key — handing a $69.99 Pro
-    // Business buyer an Enterprise entitlement is a real over-grant, and the
-    // catalog already knows the right answer.
+  test("resolves a catalog-known but UNSEEDED product id to its own plan key, not the unknown-product fallback", async () => {
+    // resolvePlanKey's fallback is for products our CODE has never heard of.
+    // A product that IS in PRODUCT_CATALOG but has not been seeded into
+    // productPlans yet (every launch of a new tier opens that window) must
+    // resolve to its own plan key: the catalog already knows the right answer.
     const t = convexTest(schema, modules);
     const remotePeriodEnd = NOW + 30 * DAY_MS;
     await seedStaleActiveForReconcile(t, { suffix: "unseeded_catalog_product" });
@@ -4213,7 +4215,7 @@ describe("payments billing missed renewal reconciliation", () => {
     // were removed, apply would fall through and resolvePlanKey would clobber
     // planKey enterprise -> pro_monthly. This makes the planKey assertion
     // below load-bearing (proves no-clobber) instead of coincidentally passing
-    // via the unknown-product enterprise fallback.
+    // because an unknown product keeps the stored plan.
     await t.run(async (ctx) => {
       await ctx.db.insert("productPlans", {
         dodoProductId: PRODUCT_CATALOG.pro_monthly.dodoProductId!,
