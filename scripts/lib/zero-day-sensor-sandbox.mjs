@@ -74,9 +74,8 @@ const LITERAL_PREFIX = 'literal:';
 const COMPACT_ISO_TS_RE = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
 
 function resolvePath(root, dotPath) {
-  const normalized = String(dotPath ?? '')
-    .trim()
-    .replace(/^\$\.?/, '');
+  const rawPath = String(dotPath ?? '').trim();
+  const normalized = rawPath === '$' ? '' : rawPath.replace(/^(?:\$\.|\$(?=\[))/, '');
   if (!normalized) return root;
   const segments = normalized
     .replace(/\[\*\]/g, '')
@@ -113,8 +112,24 @@ function parseObservedAtMs(rawTs) {
   if (Number.isFinite(direct)) return direct;
   const compactMatch = rawTs.trim().match(COMPACT_ISO_TS_RE);
   if (!compactMatch) return NaN;
-  const [, yr, mo, dy, hr, mn, sc] = compactMatch;
-  return Date.UTC(Number(yr), Number(mo) - 1, Number(dy), Number(hr), Number(mn), Number(sc));
+  const yr = Number(compactMatch[1]);
+  const mo = Number(compactMatch[2]);
+  const dy = Number(compactMatch[3]);
+  const hr = Number(compactMatch[4]);
+  const mn = Number(compactMatch[5]);
+  const sc = Number(compactMatch[6]);
+  const dt = new Date(Date.UTC(yr, mo - 1, dy, hr, mn, sc));
+  if (
+    dt.getUTCFullYear() !== yr
+    || dt.getUTCMonth() !== mo - 1
+    || dt.getUTCDate() !== dy
+    || dt.getUTCHours() !== hr
+    || dt.getUTCMinutes() !== mn
+    || dt.getUTCSeconds() !== sc
+  ) {
+    return NaN;
+  }
+  return dt.getTime();
 }
 
 function sanitizeRecordUrl(rawUrl) {

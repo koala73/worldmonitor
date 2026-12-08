@@ -12,14 +12,14 @@ const { callLLM } = require('./llm-chain.cjs');
 const CORRELATION_DOMAINS = ['military', 'escalation', 'economic', 'disaster'];
 const CORRELATION_MIN_SCORE = 0.25;
 const NEWS_MIN_SCORE = 0.6;
-const INVESTIGATIONS_OPENROUTER_MODEL = process.env.INVESTIGATIONS_LLM_MODEL_OPENROUTER || 'google/gemini-3.5-flash-lite';
+const DEFAULT_INVESTIGATIONS_OPENROUTER_MODEL = 'google/gemini-3.5-flash-lite';
 
 export const CURATED_DOMAIN_SENSOR_CATALOG = Object.freeze([
   {
     domains: ['disaster', 'earthquake', 'infra'],
     spec: {
       sensorId: 'usgs-earthquakes-25-day',
-      sourceUrl: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson',
+      sourceUrl: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson', // feed endpoint
       format: 'json',
       pollIntervalMin: 30,
       timeoutMs: 6000,
@@ -42,7 +42,7 @@ export const CURATED_DOMAIN_SENSOR_CATALOG = Object.freeze([
     domains: ['economic', 'markets', 'energy'],
     spec: {
       sensorId: 'coingecko-btc-usd-48h',
-      sourceUrl: 'https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=2',
+      sourceUrl: 'https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=2', // feed endpoint
       format: 'json',
       pollIntervalMin: 30,
       timeoutMs: 6000,
@@ -65,7 +65,7 @@ export const CURATED_DOMAIN_SENSOR_CATALOG = Object.freeze([
     domains: ['military', 'cyber', 'infra', 'escalation'],
     spec: {
       sensorId: 'noaa-swpc-kp-index',
-      sourceUrl: 'https://services.swpc.noaa.gov/json/planetary_k_index_1m.json',
+      sourceUrl: 'https://services.swpc.noaa.gov/json/planetary_k_index_1m.json', // feed endpoint
       format: 'json',
       pollIntervalMin: 30,
       timeoutMs: 6000,
@@ -88,7 +88,7 @@ export const CURATED_DOMAIN_SENSOR_CATALOG = Object.freeze([
     domains: ['economic', 'cyber', 'infra'],
     spec: {
       sensorId: 'mempool-btc-hashrate-3d',
-      sourceUrl: 'https://mempool.space/api/v1/mining/hashrate/3d',
+      sourceUrl: 'https://mempool.space/api/v1/mining/hashrate/3d', // feed endpoint
       format: 'json',
       pollIntervalMin: 30,
       timeoutMs: 6000,
@@ -111,7 +111,7 @@ export const CURATED_DOMAIN_SENSOR_CATALOG = Object.freeze([
     domains: ['economic', 'diplomatic', 'geopolitics'],
     spec: {
       sensorId: 'us-treasury-debt-to-penny',
-      sourceUrl: 'https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny?sort=-record_date&page[size]=10',
+      sourceUrl: 'https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny?sort=-record_date&page[size]=10', // feed endpoint
       format: 'json',
       pollIntervalMin: 30,
       timeoutMs: 6000,
@@ -393,11 +393,12 @@ const SENSOR_SPEC_JSON_SCHEMA = {
 };
 
 function defaultSensorDiscoveryLlm(systemPrompt, userPrompt, opts) {
+  const openrouterModel = process.env.INVESTIGATIONS_LLM_MODEL_OPENROUTER || DEFAULT_INVESTIGATIONS_OPENROUTER_MODEL;
   return callLLM(systemPrompt, userPrompt, {
     maxTokens: opts?.maxTokens ?? 700,
     temperature: opts?.temperature ?? 0.1,
     jsonSchema: opts?.jsonSchema,
-    modelOverrides: { openrouter: INVESTIGATIONS_OPENROUTER_MODEL },
+    modelOverrides: { openrouter: openrouterModel },
     extraBody: { response_format: { type: 'json_object' } },
     stage: 'zero-day-sensor-discovery',
   });

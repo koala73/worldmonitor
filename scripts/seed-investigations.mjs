@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createHash } from 'node:crypto';
 import {
   allSettledWithConcurrency,
   loadEnvFile,
@@ -54,10 +55,25 @@ const CORRELATION_DOMAIN_BUCKETS = ['military', 'escalation', 'economic', 'disas
 const CORRELATION_CANDIDATE_MIN_SCORE = 25;
 const CORRELATION_MAX_AGE_MS = 30 * 60_000;
 const CORRELATION_DOMAIN_INPUT_POLICIES = Object.freeze({
-  military: [['military:flights:v1', 30]],
-  escalation: [['unrest:events:v1', 120], ['infra:outages:v1', 30], ['news:insights:v1', 30]],
-  economic: [['market:stocks-bootstrap:v1', 30], ['market:commodities-bootstrap:v1', 30], ['news:insights:v1', 30]],
-  disaster: [['seismology:earthquakes:v1', 30], ['infra:outages:v1', 30], ['unrest:events:v1', 120]],
+  military: [[['military:flights:v1', 30], ['military:flights:stale:v1', 30]]],
+  escalation: [
+    [['unrest:events:v1', 120]],
+    [['infra:outages:v1', 30]],
+    [['news:insights:v1', 30]],
+    [['news:insights:v1:pool', 30]],
+  ],
+  economic: [
+    [['market:stocks-bootstrap:v1', 30]],
+    [['market:commodities-bootstrap:v1', 30]],
+    [['market:crypto:v1', 30]],
+    [['news:insights:v1', 30]],
+    [['news:insights:v1:pool', 30]],
+  ],
+  disaster: [
+    [['seismology:earthquakes:v1', 30]],
+    [['infra:outages:v1', 30]],
+    [['unrest:events:v1', 120]],
+  ],
 });
 
 const TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS = {
@@ -113,7 +129,14 @@ async function assessCorrelationDomainInputsHealth(creds, nowMs, deps = {}) {
   const failClosed = Object.fromEntries(CORRELATION_DOMAIN_BUCKETS.map((d) => [d, false]));
   if (!creds) return failClosed;
 
-  const uniqueKeys = [...new Set(Object.values(CORRELATION_DOMAIN_INPUT_POLICIES).flat().map(([k]) => k))];
+  const uniqueKeys = [
+    ...new Set(
+      Object.values(CORRELATION_DOMAIN_INPUT_POLICIES)
+        .flat()
+        .flat()
+        .map(([k]) => k),
+    ),
+  ];
   try {
     const resp = await defaultRedisPipeline(uniqueKeys.map((k) => ['GET', k]));
     if (!Array.isArray(resp) || resp.length !== uniqueKeys.length) return failClosed;
@@ -127,22 +150,25 @@ async function assessCorrelationDomainInputsHealth(creds, nowMs, deps = {}) {
         // Invalid JSON counts as unhealthy.
       }
     }
+    const isInputKeyFresh = (key, maxAgeMin) => {
+      const parsed = parsedByKey.get(key);
+      if (!parsed) return false;
+      const { _seed, data } = unwrapEnvelope(parsed);
+      if (!data || !isSeedEnvelopeFresh(parsed, maxAgeMin * 60_000, nowMs)) return false;
+      if (!_seed) {
+        const ts = Number(data.fetchedAt ?? data.generatedAt ?? data.computedAt ?? data.updatedAt);
+        if (Number.isFinite(ts) && (nowMs - ts > maxAgeMin * 60_000 || ts > nowMs + 5 * 60_000)) {
+          return false;
+        }
+      }
+      return true;
+    };
     const result = {};
     for (const domain of CORRELATION_DOMAIN_BUCKETS) {
-      const reqs = CORRELATION_DOMAIN_INPUT_POLICIES[domain] ?? [];
-      result[domain] = reqs.every(([key, maxAgeMin]) => {
-        const parsed = parsedByKey.get(key);
-        if (!parsed) return false;
-        const { _seed, data } = unwrapEnvelope(parsed);
-        if (!data || !isSeedEnvelopeFresh(parsed, maxAgeMin * 60_000, nowMs)) return false;
-        if (!_seed) {
-          const ts = Number(data.fetchedAt ?? data.generatedAt ?? data.computedAt ?? data.updatedAt);
-          if (Number.isFinite(ts) && (nowMs - ts > maxAgeMin * 60_000 || ts > nowMs + 5 * 60_000)) {
-            return false;
-          }
-        }
-        return true;
-      });
+      const groups = CORRELATION_DOMAIN_INPUT_POLICIES[domain] ?? [];
+      result[domain] = groups.every((alternatives) =>
+        alternatives.some(([key, maxAgeMin]) => isInputKeyFresh(key, maxAgeMin)),
+      );
     }
     return result;
   } catch {
@@ -384,8 +410,11 @@ function buildStoredTripwireSummary(inv, storedTripwire, fetchedAt) {
   };
 }
 
-function correlationMetricNameForCard(cardId) {
-  return `corr_${String(cardId ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}`;
+export function correlationMetricNameForCard(cardId) {
+  const raw = String(cardId ?? '').trim();
+  const slug = raw.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'card';
+  const digest = createHash('sha256').update(raw).digest('hex').slice(0, 8);
+  return `corr_${slug.slice(0, 48)}_${digest}`;
 }
 
 function flattenCorrelationCards(correlationPayload) {
@@ -425,11 +454,14 @@ function evaluateCorrelationCardOutcome(investigation, correlationPayload, domai
   const invDomain = String(investigation?.domain ?? '').trim().toLowerCase();
   const domainHealthy = domainInputsHealthy?.[invDomain] === true;
   const conditionLower = String(investigation?.tripwireCondition ?? '').toLowerCase();
+  const metricMatch = conditionLower.match(/\b(corr_[a-z0-9_]+)\b/);
+  if (!metricMatch) return null;
+  const targetMetricName = metricMatch[1];
+
   const cards = flattenCorrelationCards(correlationPayload);
   for (const card of cards) {
     const metricName = correlationMetricNameForCard(card?.id);
-    if (!metricName || metricName === 'corr_') continue;
-    if (conditionLower.includes(metricName)) {
+    if (metricName === targetMetricName) {
       const scoreNum = Number(card.score ?? card.severityScore ?? 0);
       const outcome = {
         ok: true,
@@ -457,14 +489,12 @@ function evaluateCorrelationCardOutcome(investigation, correlationPayload, domai
   if (!domainHealthy || !Array.isArray(correlationPayload[invDomain])) {
     return null;
   }
-  const metricMatch = conditionLower.match(/\b(corr_[a-z0-9_]+)\b/);
-  if (!metricMatch) return null;
   return {
     ok: true,
     observations: [
       {
         observedAt: correlationPayload.computedAt,
-        metricName: metricMatch[1],
+        metricName: targetMetricName,
         metricValue: 0,
         unit: 'score',
         countryIso2: investigation?.countryIso2 ?? '',
@@ -473,11 +503,35 @@ function evaluateCorrelationCardOutcome(investigation, correlationPayload, domai
   };
 }
 
-function resolveDistinctNewsEvidenceForCluster(newsPool, countryIso2, domain, excludedFamilies, nowMs) {
-  if (!countryIso2) return null;
+function parseStoryPubDateMs(rawPubDate, nowMs) {
+  let ms;
+  if (typeof rawPubDate === 'number') {
+    ms = rawPubDate >= 1_000_000_000 && rawPubDate < 10_000_000_000 ? rawPubDate * 1000 : rawPubDate;
+  } else if (typeof rawPubDate === 'string' && rawPubDate.trim().length > 0) {
+    ms = Date.parse(rawPubDate);
+  } else {
+    return null;
+  }
+  if (!Number.isFinite(ms) || ms <= 0 || ms > nowMs + 5 * 60_000) {
+    return null;
+  }
+  return ms;
+}
+
+function resolveDistinctNewsEvidenceForCluster(
+  newsPool,
+  countryIso2,
+  domain,
+  excludedFamilies,
+  excludedHeadlineLabels,
+  nowMs,
+) {
+  if (!countryIso2 || excludedFamilies.has('analysis-core')) return null;
   const stories = Array.isArray(newsPool?.stories) ? newsPool.stories : [];
   for (const story of stories) {
     if (!story || typeof story !== 'object') continue;
+    const observedAt = parseStoryPubDateMs(story.pubDate, nowMs);
+    if (observedAt === null) continue;
     const codes = Array.isArray(story.countryCodes) && story.countryCodes.length > 0
       ? story.countryCodes.map((c) => String(c).trim().toUpperCase())
       : [String(story.countryCode ?? '').trim().toUpperCase()].filter(Boolean);
@@ -489,6 +543,10 @@ function resolveDistinctNewsEvidenceForCluster(newsPool, countryIso2, domain, ex
       : [story.primarySource].filter(Boolean);
     const title = sanitizeForPromptLine(story.primaryTitle ?? story.title ?? '');
     if (!title || srcs.length === 0) continue;
+    const normTitle = title.toLowerCase();
+    if (excludedHeadlineLabels.some((lbl) => normTitle.includes(lbl) || lbl.includes(normTitle))) {
+      continue;
+    }
     const mapped = srcs.map((src) => ({
       source: src,
       title,
@@ -507,7 +565,7 @@ function resolveDistinctNewsEvidenceForCluster(newsPool, countryIso2, domain, ex
       sourceName: chosen.source,
       title,
       link: typeof story.primaryLink === 'string' ? story.primaryLink : undefined,
-      observedAt: Number.isFinite(story.pubDate) ? story.pubDate : nowMs,
+      observedAt,
     };
   }
   return null;
@@ -560,8 +618,12 @@ function synthesizeCorroboratedCorrelationCandidates({
 
     const distinctSignals = [];
     const seenFamilies = new Set();
+    const signalLabels = [];
     for (const sig of card.signals) {
       if (!sig || typeof sig !== 'object') continue;
+      if (typeof sig.label === 'string' && sig.label.trim().length >= 8) {
+        signalLabels.push(sanitizeForPromptLine(sig.label).toLowerCase());
+      }
       const src = String(sig.source ?? '').trim().toLowerCase();
       if (!src || seenFamilies.has(src)) continue;
       seenFamilies.add(src);
@@ -569,7 +631,7 @@ function synthesizeCorroboratedCorrelationCandidates({
     }
 
     const newsExtra = distinctSignals.length < 2
-      ? resolveDistinctNewsEvidenceForCluster(newsPool, countryIso2, domain, seenFamilies, nowMs)
+      ? resolveDistinctNewsEvidenceForCluster(newsPool, countryIso2, domain, seenFamilies, signalLabels, nowMs)
       : null;
     if (distinctSignals.length < 2 && !newsExtra) continue;
 
@@ -846,6 +908,32 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       signalTriggeredSince: existingTripwire?.signalTriggeredSince,
       priorTriggered: existingTripwire?.triggeredConfirmed === true || inv.triggeredConfirmed === true,
     });
+
+    // Clear any unconfirmed sustain timer when verification defers so intermittent
+    // outages cannot bridge an early trigger into a false sustained match at deadline.
+    if (
+      sensorMissingOrBroken
+      && existingTripwire
+      && existingTripwire.signalTriggeredSince !== undefined
+      && existingTripwire.triggeredConfirmed !== true
+      && inv.triggeredConfirmed !== true
+      && inv.status !== 'tripwire_triggered'
+    ) {
+      const clearRes = await postConvexRelayResult('/relay/investigations/tripwire-observation', {
+        investigationId: inv.investigationId,
+        triggered: false,
+        checkedAt: nowMs,
+        conditionRevision: evaluatedConditionRevision,
+      }, env);
+      if ((clearRes.ok && clearRes.data?.stale !== true) || allowOfflineMutation) {
+        tripwiresByInvestigationId.set(inv.investigationId, {
+          ...existingTripwire,
+          lastCheckedAt: nowMs,
+          updatedAt: nowMs,
+          signalTriggeredSince: undefined,
+        });
+      }
+    }
 
     if (resolution.steps.length === 0 && !sensorMissingOrBroken && existingTripwire) {
       // Retry durable idempotent enqueue if a prior committed tripwire_triggered transition

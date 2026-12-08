@@ -216,13 +216,14 @@ function checkGate1FullProseAndCorroboration(candidate, nowMs, verifiedSensorIds
   return { gate1Status: 'verified', rejectionReason: '' };
 }
 
-const INVESTIGATIONS_CRITIC_OPENROUTER_MODEL = process.env.INVESTIGATIONS_LLM_MODEL_OPENROUTER || 'google/gemini-3.5-flash-lite';
+const DEFAULT_INVESTIGATIONS_CRITIC_OPENROUTER_MODEL = 'google/gemini-3.5-flash-lite';
 
 function defaultLlmCritic(systemPrompt, userPrompt, opts) {
+  const openrouterModel = process.env.INVESTIGATIONS_LLM_MODEL_OPENROUTER || DEFAULT_INVESTIGATIONS_CRITIC_OPENROUTER_MODEL;
   return callLLM(systemPrompt, userPrompt, {
     maxTokens: opts?.maxTokens ?? 450,
     temperature: opts?.temperature ?? 0.1,
-    modelOverrides: { openrouter: INVESTIGATIONS_CRITIC_OPENROUTER_MODEL },
+    modelOverrides: { openrouter: openrouterModel },
     extraBody: { response_format: { type: 'json_object' } },
     stage: 'investigation-gauntlet-critic',
   });

@@ -1013,6 +1013,9 @@
       "references": [
         {
           "path": "scripts/ais-relay.cjs"
+        },
+        {
+          "path": "scripts/lib/zero-day-sensor-discovery.mjs"
         }
       ]
     },
@@ -1208,6 +1211,9 @@
       "attribution": "Credit api.fiscaldata.treasury.gov and link to the original upstream API/dataset.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/lib/zero-day-sensor-discovery.mjs"
+        },
         {
           "path": "scripts/seed-national-debt.mjs"
         },
@@ -9385,6 +9391,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/lib/zero-day-sensor-discovery.mjs"
+        },
+        {
           "path": "scripts/seed-economy.mjs"
         }
       ]
@@ -12737,6 +12746,20 @@
       "references": [
         {
           "path": "scripts/seed-cve-reference.mjs"
+        }
+      ]
+    },
+    {
+      "host": "services.swpc.noaa.gov",
+      "provider": "NOAA Space Weather Prediction Center (SWPC)",
+      "kind": "structured",
+      "observed": true,
+      "license": "U.S. government public domain data (NOAA / NWS)",
+      "attribution": "NOAA Space Weather Prediction Center (SWPC); link to the planetary K-index feed.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/zero-day-sensor-discovery.mjs"
         }
       ]
     },

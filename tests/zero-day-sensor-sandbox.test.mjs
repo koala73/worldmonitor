@@ -539,6 +539,18 @@ describe('Zero-Day Declarative Sensor Sandbox', () => {
           },
         }),
       },
+      'https://feeds.example.org/dollar-key.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          $values: [{ ts: recentSec, price: 210 }],
+        }),
+      },
+      'https://feeds.example.org/bad-compact-ts.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          items: [{ ts: '20261131T000000Z', price: 99 }],
+        }),
+      },
       'https://feeds.example.org/proto-poison.json': {
         statusCode: 200,
         body: JSON.stringify({
@@ -590,5 +602,43 @@ describe('Zero-Day Declarative Sensor Sandbox', () => {
     );
     assert.equal(unsafePathRes.ok, false);
     assert.equal(unsafePathRes.errorCode, 'schema_drift');
+
+    const dollarKeyRes = await pollDeclarativeSensor(
+      makeValidSpec({
+        sourceUrl: 'https://feeds.example.org/dollar-key.json',
+        extractor: {
+          rowsPath: '$values',
+          fields: {
+            observedAt: 'ts',
+            metricName: 'literal:dollar_metric',
+            metricValue: 'price',
+            unit: 'literal:usd',
+            recordUrl: null,
+          },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs },
+    );
+    assert.equal(dollarKeyRes.ok, true);
+    assert.equal(dollarKeyRes.observations[0]?.metricValue, 210);
+
+    const badCompactTsRes = await pollDeclarativeSensor(
+      makeValidSpec({
+        sourceUrl: 'https://feeds.example.org/bad-compact-ts.json',
+        extractor: {
+          rowsPath: 'items',
+          fields: {
+            observedAt: 'ts',
+            metricName: 'literal:bad_ts',
+            metricValue: 'price',
+            unit: 'literal:usd',
+            recordUrl: null,
+          },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs },
+    );
+    assert.equal(badCompactTsRes.ok, false);
+    assert.equal(badCompactTsRes.errorCode, 'schema_drift');
   });
 });
