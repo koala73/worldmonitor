@@ -1176,3 +1176,131 @@ describe('a stale groq provider setting (#8885)', () => {
     assert.deepEqual(posts, []);
   });
 });
+
+describe('callLlmReasoningStream termination (#12121)', () => {
+  const originalUsageTelemetry = process.env.USAGE_TELEMETRY;
+  const originalAxiomToken = process.env.AXIOM_API_TOKEN;
+  let capturedEvents: Array<Record<string, unknown>> = [];
+
+  beforeEach(() => {
+    process.env.OPENROUTER_API_KEY = 'or-test-key';
+    process.env.LLM_REASONING_PROVIDER = 'openrouter';
+    process.env.USAGE_TELEMETRY = '1';
+    process.env.AXIOM_API_TOKEN = 'test-axiom-token';
+    delete process.env.LLM_REASONING_MODEL;
+    delete process.env.OLLAMA_API_URL;
+    delete process.env.LLM_API_URL;
+    delete process.env.LLM_API_KEY;
+    capturedEvents = [];
+  });
+
+  afterEach(() => {
+    if (originalUsageTelemetry === undefined) delete process.env.USAGE_TELEMETRY;
+    else process.env.USAGE_TELEMETRY = originalUsageTelemetry;
+    if (originalAxiomToken === undefined) delete process.env.AXIOM_API_TOKEN;
+    else process.env.AXIOM_API_TOKEN = originalAxiomToken;
+  });
+
+  function stubStreamResponse(sseBody: string): void {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        const parsed = JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>;
+        capturedEvents.push(...parsed);
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      return new Response(sseBody, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }) as typeof fetch;
+  }
+
+  it('closes without done and records truncated when the provider ends early without [DONE] or finish_reason', async () => {
+    stubStreamResponse('data: {"choices":[{"delta":{"content":"Half an answer"}}]}\n\n');
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.match(output, /"delta":"Half an answer"/);
+    assert.doesNotMatch(output, /"done":true/);
+    assert.equal(capturedEvents.length, 1);
+    assert.equal(capturedEvents[0]?.ok, false);
+    assert.equal(capturedEvents[0]?.reason, 'truncated');
+  });
+
+  for (const finishReason of ['length', 'max_tokens', 'max_output_tokens'] as const) {
+    it(`closes without done and records length when finish_reason is "${finishReason}" even if [DONE] follows`, async () => {
+      stubStreamResponse([
+        `data: {"choices":[{"delta":{"content":"Cut off"},"finish_reason":"${finishReason}"}]}`,
+        '',
+        'data: {"choices":[]}',
+        '',
+        'data: [DONE]',
+        '',
+      ].join('\n'));
+
+      const output = await new Response(callLlmReasoningStream({
+        messages: [{ role: 'user', content: 'status' }],
+        stage: 'chat-analyst',
+      })).text();
+
+      assert.match(output, /"delta":"Cut off"/);
+      assert.doesNotMatch(output, /"done":true/);
+      assert.equal(capturedEvents.length, 1);
+      assert.equal(capturedEvents[0]?.ok, false);
+      assert.equal(capturedEvents[0]?.reason, 'length');
+    });
+  }
+
+  it('closes without done and records truncated when finish_reason is "error" even if [DONE] follows', async () => {
+    stubStreamResponse([
+      'data: {"choices":[{"delta":{"content":"Partial"},"finish_reason":"error"}]}',
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\n'));
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.match(output, /"delta":"Partial"/);
+    assert.doesNotMatch(output, /"done":true/);
+    assert.equal(capturedEvents.length, 1);
+    assert.equal(capturedEvents[0]?.ok, false);
+    assert.equal(capturedEvents[0]?.reason, 'truncated');
+  });
+
+  it('emits done when finish_reason is "stop" without [DONE] or trailing newline', async () => {
+    stubStreamResponse('data: {"choices":[{"delta":{"content":"Complete"},"finish_reason":"stop"}]}');
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.match(output, /"delta":"Complete"/);
+    assert.match(output, /"done":true/);
+    assert.equal(capturedEvents.length, 1);
+    assert.equal(capturedEvents[0]?.ok, true);
+  });
+
+  it('emits done when [DONE] arrives on the final line without a trailing newline', async () => {
+    stubStreamResponse('data: {"choices":[{"delta":{"content":"Complete"}}]}\n\ndata: [DONE]');
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.match(output, /"delta":"Complete"/);
+    assert.match(output, /"done":true/);
+    assert.equal(capturedEvents.length, 1);
+    assert.equal(capturedEvents[0]?.ok, true);
+  });
+});
