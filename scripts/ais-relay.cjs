@@ -10572,7 +10572,9 @@ function consumeRateLimit(req, pathname, isPublic = false) {
 
   const now = Date.now();
   const ip = getClientIp(req, isPublic);
-  const key = `${getRouteGroup(pathname)}:${ip}`;
+  // Separate namespaces so an anonymous peer key never collides with a
+  // forwarded client address on an authenticated bucket.
+  const key = `${getRouteGroup(pathname)}:${isPublic ? 'peer:' : ''}${ip}`;
   const existing = requestRateBuckets.get(key);
   if (!existing || now >= existing.resetAt) {
     const next = { count: 1, resetAt: now + RELAY_RATE_LIMIT_WINDOW_MS };
@@ -14102,9 +14104,19 @@ async function handleRelayRequest(req, res) {
         JSON.stringify({ error: 'Unauthorized', time: Date.now() }));
     }
   }
+  // Junk widget-agent paths must not spend the shared public bucket.
+  if (pathname.startsWith('/widget-agent') && pathname !== '/widget-agent' && pathname !== '/widget-agent/health') {
+    res.writeHead(404);
+    return res.end();
+  }
   // Rate limiting applies to all non-health routes (including public /rss)
   if (pathname !== '/health' && pathname !== '/') {
-    const rl = consumeRateLimit(req, pathname, isPublicRoute);
+    // Anonymous public callers share their socket peer's bucket, and behind the
+    // front proxy every caller has the same peer. A caller holding the relay
+    // secret (the Vercel edge proxies, which apply per-user limits first) is
+    // keyed like an authenticated route, so anonymous traffic cannot exhaust it.
+    const anonymousPublic = isPublicRoute && !(RELAY_SHARED_SECRET && isAuthorizedRequest(req));
+    const rl = consumeRateLimit(req, pathname, anonymousPublic);
     if (rl.limited) {
       const routeGroup = getRouteGroup(pathname);
       if (routeGroup === 'opensky') {
