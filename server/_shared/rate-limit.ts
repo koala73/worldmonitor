@@ -959,8 +959,9 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   '/api/reverse-geocode': { limit: 60, window: '60 s' },
   // Gateway reverse-geocode RPC (#6432): the second Nominatim caller. Same
   // provider, same shared 0.001-degree grid cache, same egress IPs — must carry
-  // the same 60/min budget as the legacy edge route, and it now does. Both are
-  // per-IP budgets. After a shared-cache miss, each handler also applies the
+  // the same 60/min budget as the legacy edge route, and it now does. The edge
+  // route keys it by IP; the gateway keys it by account for callers with a
+  // stamped principal and by IP otherwise. After a shared-cache miss, each handler also applies the
   // same fail-closed `reverse-geocode:global` scoped bucket at 1 request/second
   // before Nominatim. Redis outage therefore 503s instead of inheriting a
   // fail-open path that could expose the provider to unbounded aggregate load.
