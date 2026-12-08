@@ -1364,4 +1364,39 @@ describe('callLlmReasoningStream termination (#12121)', () => {
     assert.equal(capturedEvents[0]?.reason, 'truncated');
     assert.equal(capturedEvents[1]?.ok, true);
   });
+
+  it('retains length when a later stream read rejects after finish_reason: "length"', async () => {
+    const encoder = new TextEncoder();
+    let reads = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        capturedEvents.push(...(JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>));
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          reads += 1;
+          if (reads === 1) {
+            controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Cut off"},"finish_reason":"length"}]}\n\n'));
+            return;
+          }
+          controller.error(new Error('socket reset'));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.match(output, /"delta":"Cut off"/);
+    assert.doesNotMatch(output, /"done":true/);
+    assert.equal(capturedEvents.length, 1);
+    assert.equal(capturedEvents[0]?.ok, false);
+    assert.equal(capturedEvents[0]?.reason, 'length');
+  });
 });

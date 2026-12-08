@@ -572,6 +572,7 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
         };
 
         let hasContent = false;
+        let finishReason: string | null = null;
         try {
           if (providerName === 'anthropic') {
             for await (const delta of anthropicStream({
@@ -643,7 +644,6 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
           const decoder = new TextDecoder();
           let buf = '';
           let providerDone = false;
-          let finishReason: string | null = null;
 
           const parseLine = (line: string): { delta?: string } => {
             if (!line.startsWith('data: ')) return {};
@@ -710,7 +710,9 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
           // record() emits the bounded per-attempt telemetry before the chain continues.
           clearTimeout(timeoutId);
           if (hasContent) {
-            record(false, err instanceof AnthropicIncompleteError ? 'length' : 'truncated');
+            const isLength = err instanceof AnthropicIncompleteError
+              || (finishReason !== null && TOKEN_LIMIT_FINISH_REASONS.has(finishReason));
+            record(false, isLength ? 'length' : 'truncated');
             await closeAndFlush();
             return;
           }
