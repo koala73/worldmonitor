@@ -11,6 +11,7 @@ import {
   ANALYST_DATASETS,
   CHOKEPOINTS,
   DATASET_SECTION_PREFIX,
+  DEFAULT_DATASET_FAILURE_LINE,
   MACRO_SERIES,
   MAX_DATASET_BLOCKS,
   MAX_DATASET_BLOCK_CHARS,
@@ -28,6 +29,7 @@ import {
   buildNaturalEvents,
   buildSanctions,
   buildWildfires,
+  datasetFailureSection,
   datasetLocation,
   loadAnalystDatasetBlocks,
   macroSeriesKey,
@@ -604,8 +606,52 @@ describe('a dataset that cannot be read says so instead of reading as "none"', (
     for (const [name, result] of Object.entries(reads)) {
       const [block] = await blocksFor('Were there any significant earthquakes in the last 24 hours?', 'all', async () => result);
       assert.equal(block!.loaded, false, name);
-      assert.match(block!.text, /^World Monitor Data: Earthquakes\nThis dataset did not load for this answer\. That is a loading failure, not a reading of zero/, name);
+      assert.ok(block!.text.startsWith(`World Monitor Data: Earthquakes\n${DEFAULT_DATASET_FAILURE_LINE}`), name);
       assert.match(block!.text, /In World Monitor: the Natural Events map layer\.$/, name);
+    }
+  });
+
+  it('a dataset can supply its own static or dynamic failure line, falling back to the default when blank or throwing', () => {
+    const base = { title: 'Energy Shock Scenario', panels: ['supply-chain'], layers: [] };
+    const customLine = 'The energy shock scenario did not load. You may state standing country figures from other sections, but do not estimate an impact, a share of supply through the strait, or a number of days.';
+
+    const staticText = datasetFailureSection({ ...base, failureLine: `  ${customLine}  ` });
+    assert.equal(
+      staticText,
+      `World Monitor Data: Energy Shock Scenario\n${customLine}\nIn World Monitor: the Supply Chain panel.`,
+    );
+
+    const noLocationText = datasetFailureSection({ title: 'Energy Shock Scenario', panels: [], layers: [], failureLine: customLine });
+    assert.equal(noLocationText, `World Monitor Data: Energy Shock Scenario\n${customLine}`);
+
+    const scope = resolveQuestionScope('If Hormuz closed for a month, how hard would Japan be hit?').scope;
+    const dynamicText = datasetFailureSection(
+      {
+        ...base,
+        failureLine: ({ scope: s, question }) => `Scenario failed for ${s?.countries[0]?.label ?? 'unknown'} (${question.trim()}).`,
+      },
+      { scope, question: ' if hormuz closed for a month how hard would japan be hit ' },
+    );
+    assert.equal(
+      dynamicText,
+      'World Monitor Data: Energy Shock Scenario\nScenario failed for Japan (if hormuz closed for a month how hard would japan be hit).\nIn World Monitor: the Supply Chain panel.',
+    );
+
+    const restoreConsole = silenceConsole();
+    try {
+      for (const def of [
+        base,
+        { ...base, failureLine: '   ' },
+        { ...base, failureLine: () => '' },
+        { ...base, failureLine: () => { throw new Error('boom'); } },
+      ]) {
+        assert.equal(
+          datasetFailureSection(def),
+          `World Monitor Data: Energy Shock Scenario\n${DEFAULT_DATASET_FAILURE_LINE}\nIn World Monitor: the Supply Chain panel.`,
+        );
+      }
+    } finally {
+      restoreConsole();
     }
   });
 
