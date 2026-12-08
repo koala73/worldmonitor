@@ -120,6 +120,43 @@ test('relay /rss: rotating forged IP headers cannot bypass the origin rate limit
   assert.equal((await get(port, '/health')).status, 200, 'health stays exempt');
 });
 
+test('relay public routes: anonymous callers cannot exhaust the bucket the relay-secret callers use', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rss-rate-limit-split-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctl = path.join(dir, 'mode');
+  fs.writeFileSync(ctl, 'reroute');
+  const upstream = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/xml', Connection: 'close' });
+    res.end('<rss/>');
+  });
+  const upstreamPort = await listen(upstream);
+  t.after(() => new Promise((resolve) => upstream.close(resolve)));
+  const { port } = await startRelay(t, upstreamPort, ctl, {
+    RELAY_RSS_RATE_LIMIT_MAX: '2',
+    RELAY_RATE_LIMIT_MAX: '2',
+    RELAY_RATE_LIMIT_WINDOW_MS: '60000',
+  });
+  const secret = { 'x-relay-key': 'relay-secret' };
+
+  // Unknown widget-agent paths answer 404 without spending anyone's quota.
+  for (let i = 0; i < 4; i++) {
+    assert.equal((await get(port, '/widget-agent/x')).status, 404, `junk widget path ${i}`);
+  }
+
+  // The anonymous caller fills both public buckets for its socket peer.
+  for (let i = 1; i <= 3; i++) {
+    assert.equal((await get(port, feed(`/good?anon=${i}`))).status, i <= 2 ? 200 : 429, `anon rss ${i}`);
+    assert.equal((await get(port, '/widget-agent/health')).status === 429, i > 2, `anon widget ${i}`);
+  }
+  // A wrong secret is still anonymous.
+  assert.equal((await get(port, feed('/good?wrong'), { 'x-relay-key': 'nope' })).status, 429);
+  assert.equal((await get(port, '/widget-agent/health', { 'x-relay-key': 'nope' })).status, 429);
+
+  // The same peer holding the relay secret (the Vercel edge proxies) still gets through.
+  assert.equal((await get(port, feed('/good?edge=1'), secret)).status, 200, 'secret-holding rss caller');
+  assert.notEqual((await get(port, '/widget-agent/health', secret)).status, 429, 'secret-holding widget caller');
+});
+
 test('relay /rss: a blocked DNS answer is a terminal 403 for every caller and nothing stale leaks', async (t) => {
   const ctl = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rss-ssrf-')), 'mode');
   fs.writeFileSync(ctl, 'reroute');
