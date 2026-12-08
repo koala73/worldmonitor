@@ -594,14 +594,20 @@ export function parseEmsLive(payload, day) {
   // the dload endpoint publishes, so there are no live hours to read.
   if (payload.length === 2 && payload.every(isEmsHourRow)) return [];
   const compact = validDay(day).replaceAll('-', '');
+  // On a 24-hour day each row is numbered by its local hour plus one, so an
+  // hour EMS skips leaves a gap instead of shifting every later row. A DST
+  // change day keeps the positional numbering it has always been read with.
+  const hourNumbered = localDayStart(day) !== null;
   let previous = -1;
   const points = [];
   payload.forEach((row, i) => {
     const time = typeof row?.time === 'string' ? row.time.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}):00:00$/) : null;
-    if (row?.DATUMVREME !== `${compact}_${pad2(i + 1)}` || time?.[1] !== day || Number(time[2]) > 23 || Number(time[2]) < previous) {
+    const hour = Number(time?.[2]);
+    const number = hourNumbered ? hour + 1 : i + 1;
+    if (row?.DATUMVREME !== `${compact}_${pad2(number)}` || time?.[1] !== day || hour > 23 || hour < previous || (hourNumbered && hour === previous)) {
       throw new Error(`Changed EMS live load row: ${JSON.stringify(row)?.slice(0, 200)}`);
     }
-    previous = Number(time[2]);
+    previous = hour;
     const start = wallClockUtc(day, previous * 60);
     if (start !== null) points.push(observation('demand', new Date(start).toISOString(), gridMw(row.value, 'EMS'), 'MW', 'provisional'));
   });
