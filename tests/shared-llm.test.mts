@@ -1201,7 +1201,7 @@ describe('callLlmReasoningStream termination (#12121)', () => {
     else process.env.AXIOM_API_TOKEN = originalAxiomToken;
   });
 
-  function stubStreamResponse(sseBody: string): void {
+  function stubStreamResponse(sseBody: string | ReadableStream<Uint8Array>): void {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('api.axiom.co')) {
@@ -1277,12 +1277,17 @@ describe('callLlmReasoningStream termination (#12121)', () => {
   });
 
   it('preserves partial text and records truncation after a top-level provider error', async () => {
-    stubStreamResponse([
+    let cancelled = false;
+    const frames = [
       'data: {"choices":[{"delta":{"content":"Partial"}}]}',
       'data: {"error":{"message":"Provider disconnected"}}',
       'data: [DONE]',
       '',
-    ].join('\n\n'));
+    ].join('\n\n');
+    stubStreamResponse(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode(frames)); },
+      cancel() { cancelled = true; },
+    }));
 
     const output = await new Response(callLlmReasoningStream({
       messages: [{ role: 'user', content: 'status' }],
@@ -1292,6 +1297,7 @@ describe('callLlmReasoningStream termination (#12121)', () => {
     assert.match(output, /"delta":"Partial"/);
     assert.doesNotMatch(output, /"done":true/);
     assert.deepEqual(capturedEvents.map(event => [event.ok, event.reason]), [[false, 'truncated']]);
+    assert.equal(cancelled, true, 'release the upstream body even when the provider keeps it open');
   });
 
   it('emits done when finish_reason is "stop" without [DONE] or trailing newline', async () => {

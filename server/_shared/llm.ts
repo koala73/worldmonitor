@@ -683,6 +683,8 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
             }
           }
           let eofDelta: string | undefined;
+          // A terminal frame can arrive while the provider still holds the connection open.
+          if (providerDone) void reader.cancel().catch(() => {});
           if (!streamClosed && !providerDone) {
             buf += decoder.decode();
             if (buf) eofDelta = parseLine(buf).delta;
