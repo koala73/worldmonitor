@@ -898,7 +898,7 @@ const NEWS_THREAT_WEIGHT: Record<string, number> = {
 // infrastructure, not the country under attack, so they no longer score or count here.
 export const CII_REALTIME_REQUIRED_SIGNAL_FAMILY_COUNT = 2;
 
-function emptyAuxiliarySources(): AuxiliarySources {
+export function emptyAuxiliarySources(): AuxiliarySources {
   return {
     ucdpEvents: [],
     outages: [],

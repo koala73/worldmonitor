@@ -49,6 +49,7 @@ import {
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-grounding.ts';
 import { assembleBriefStoryContext } from '../server/worldmonitor/intelligence/v1/brief-story-context.ts';
 import { displayNameForIso2 } from '../server/_shared/country-normalize.ts';
+import { computeCIIScores, emptyAuxiliarySources, type CiiCountryTerms } from '../server/worldmonitor/intelligence/v1/get-risk-scores.ts';
 import { getCachedEnvelopeJson, readCachedJson, __resetKeyPrefixCacheForTests } from '../server/_shared/redis.ts';
 import { __resetRevocationMemoForTest } from '../server/_shared/digest-revocations.ts';
 import {
@@ -3787,7 +3788,7 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     const out = buildRiskScores(livePayload(), ['JP']);
     const top = out.split('\n\n')[0]!;
     assert.ok(!top.includes('Japan'), `Japan is not a top-15 country; got:\n${out}`);
-    assert.match(out, /^- Japan: 23\.0 \(falling, -2 vs 24h ago\); drivers: unrest 0, conflict 0, security 20, information 3$/m,
+    assert.match(out, /^- Japan: 23\.0 \(falling, -2 vs 24h ago\); drivers: unrest 0, conflict 0, security 20, information 3; score points: country baseline 2, drivers 3, boosts and floors such as war, displacement and travel advisories 18$/m,
       `the asked country's live score, movement and drivers must be in the block; got:\n${out}`);
   });
 
@@ -3795,9 +3796,49 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     const payload = livePayload();
     payload.ciiScores[1] = ciiRow('RU', 89, { advisoryLevel: 'do-not-travel', advisoryProvenance: 'live' });
     const out = buildRiskScores(payload, ['RU', 'LB']);
-    assert.match(out, /^- Russia: 89\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1; travel advisory: do-not-travel$/m, `got:\n${out}`);
-    assert.match(out, /^- Lebanon: 68\.0 \(falling, -5 vs 24h ago\); drivers: unrest 49, conflict 25, security 25, information 0; travel advisory: do-not-travel$/m, `got:\n${out}`);
+    assert.match(out, /^- Russia: 89\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1; score points: country baseline 12, drivers 1, boosts and floors such as war, displacement and travel advisories 76; travel advisory: do-not-travel$/m, `got:\n${out}`);
+    assert.match(out, /^- Lebanon: 68\.0 \(falling, -5 vs 24h ago\); drivers: unrest 49, conflict 25, security 25, information 0; score points: country baseline 16, drivers 15, boosts and floors such as war, displacement and travel advisories 37; travel advisory: do-not-travel$/m, `got:\n${out}`);
     assert.match(out, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\)$/m, 'a country the question does not name keeps the short row');
+  });
+
+  // Review on #12107: the four drivers are weighted unequally and are only part
+  // of the score. Ukraine's 86 on 2026-12-07 drew about 12 points from them.
+  it('splits an asked country\'s score into baseline, driver and boost-or-floor points', () => {
+    const out = buildRiskScores(livePayload(), ['LB']);
+    assert.match(out, /^- Lebanon: 68\.0 \(falling, -5 vs 24h ago\); drivers: unrest 49, conflict 25, security 25, information 0; score points: country baseline 16, drivers 15, boosts and floors such as war, displacement and travel advisories 37; travel advisory: do-not-travel$/m, `got:\n${out}`);
+  });
+
+  it('gives no score points for a row without its baseline', () => {
+    const payload = livePayload();
+    payload.ciiScores.push(ciiRow('NG', 50, { staticBaseline: undefined }));
+    const out = buildRiskScores(payload, ['NG']);
+    assert.match(out, /^- Nigeria: 50\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1$/m, `got:\n${out}`);
+  });
+
+  it('splits the score with the CII scorer\'s own weights', () => {
+    const aux = emptyAuxiliarySources();
+    aux.militaryCii = { DE: { foreignFlights: 10, foreignVessels: 5 } };
+    aux.threatSummaryByCountry = { FR: { critical: 3, high: 2, medium: 0, low: 0, info: 0 } };
+    aux.advisories = { byCountry: { MX: 'do-not-travel' } };
+    const acled = [
+      ...Array.from({ length: 10 }, () => ({ country: 'Turkey', event_type: 'Protests', fatalities: 0 })),
+      ...Array.from({ length: 10 }, () => ({ country: 'Poland', event_type: 'Battles', fatalities: 0 })),
+    ];
+    const terms: Record<string, CiiCountryTerms> = {};
+    const scores = computeCIIScores(acled, aux, { nowMs: 1_796_574_617_375 }, terms);
+    const out = buildRiskScores({ ciiScores: scores }, scores.map((s) => s.region));
+    for (const code of ['TR', 'PL', 'DE', 'FR', 'MX', 'JP']) {
+      const t = terms[code]!;
+      const line = out.split('\n').find((l) => l.startsWith(`- ${displayNameForIso2(code)}: `)) ?? '';
+      const m = /score points: country baseline (\d+), drivers (\d+)(?:, boosts and floors such as war, displacement and travel advisories (\d+))?/.exec(line);
+      assert.ok(m, `${code} has score points; got: ${line}`);
+      const [baseline, drivers, rest] = [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
+      const boosts = Object.values(t.boosts).reduce((a, b) => a + b, 0);
+      assert.ok(Math.abs(baseline + drivers - (t.blended - boosts)) <= 1, `${code}: ${line} vs blended ${t.blended}, boosts ${boosts}`);
+      if (t.eventScore === 0) assert.equal(drivers, 0, `${code} has no events; got: ${line}`);
+      assert.equal(baseline + drivers + rest, t.combinedScore, `${code}: the points add up to the score; got: ${line}`);
+    }
+    assert.ok(terms.MX!.floor > terms.MX!.blended, 'MX exercises a binding floor');
   });
 
   it('lists no "not scored" line when the risk scores did not load', () => {
@@ -3826,7 +3867,7 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     const payload = livePayload();
     payload.ciiScores.push(ciiRow('NG', 50, { advisoryLevel: 'caution', advisoryProvenance: 'fallback' }));
     const out = buildRiskScores(payload, ['NG']);
-    assert.match(out, /^- Nigeria: 50\.0 .*; drivers: [^;]+$/m, `got:\n${out}`);
+    assert.match(out, /^- Nigeria: 50\.0 .*; drivers: [^;]+; score points: [^;]+$/m, `got:\n${out}`);
     assert.ok(!out.includes('advisory'), `a fallback scoring input is not a current advisory; got:\n${out}`);
   });
 
@@ -3923,7 +3964,7 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
   const LED_WITH_UKRAINE = 'Ukraine has the highest instability score at 90.0, ahead of Russia at 89.0 and Israel at 88.0.';
   const PRIOR_QUESTION = 'Which country has the highest instability score right now?';
 
-  for (const followUp of ['Why?', 'How many people have been displaced there?', 'Is that country getting worse?', 'Why is it so high?']) {
+  for (const followUp of ['Why?', 'How so?', 'How many people have been displaced there?', 'What about there?', 'Is that country getting worse?', 'Why is that country so high?', 'Why is it so high?']) {
     it(`"${followUp}" after an answer that leads with Ukraine is scoped to Ukraine, not every country the answer names`, async () => {
       const harness = withStubbedRedis({
         [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
@@ -3943,7 +3984,13 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     });
   }
 
-  for (const followUp of ['What about Japan?', 'Are there other countries rising this fast?', 'Why are oil prices rising?', 'Which countries have the most active forecasts this week and what drives them?']) {
+  // Review on #12107: "it" and "there" are often no place at all.
+  for (const followUp of [
+    'What about Japan?', 'Are there other countries rising this fast?', 'Why are oil prices rising?',
+    'Which countries have the most active forecasts this week and what drives them?',
+    'Is it safe to invest in oil?', 'What is it like in Europe?', 'Is there a risk of recession?',
+    'Will there be a recession?', 'Has there been any change in oil prices?',
+  ]) {
     it(`"${followUp}" takes no country from the previous answer`, async () => {
       const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
       try {
@@ -3973,6 +4020,34 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
         });
         assert.match(ctx.riskScores, expected, `got:\n${ctx.riskScores}`);
         assert.match(ctx.riskScores, /^- Iran: 87\.0 \(stable, 0 vs 24h ago\)$/m, 'Iran is only mentioned');
+      } finally {
+        harness.restore();
+      }
+    });
+  }
+
+  // Review on #12107: a name is read whole ("Guinea Bissau" is not Guinea), and
+  // the first name wins however the answer separates them or writes them.
+  for (const [answer, led, mentioned] of [
+    ['Guinea Bissau has the highest score, ahead of Guinea.', 'GW', 'GN'],
+    ['The Democratic Republic of the Congo leads, ahead of the Republic of the Congo.', 'CD', 'CG'],
+    ['Syrien/Iran/Israel führen die Liste an.', 'SY', 'IR'],
+    ['Syrien, Iran und Israel führen die Liste an.', 'SY', 'IR'],
+    ['Iran, then Syrien and Israel.', 'IR', 'SY'],
+    ['叙利亚的不稳定指数最高，其次是伊朗。', 'SY', 'IR'],
+  ] as const) {
+    it(`"Why?" after "${answer}" is scoped to ${led}, not ${mentioned}`, async () => {
+      const payload = livePayload();
+      payload.ciiScores.push(ciiRow('GW', 40), ciiRow('GN', 39), ciiRow('CD', 38), ciiRow('CG', 37));
+      const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: payload });
+      try {
+        const ctx = await assembleAnalystContext(undefined, 'all', `Why? ${PRIOR_QUESTION}`, 'Why?', {
+          priorUserTurns: [PRIOR_QUESTION],
+          prevAssistantTurn: answer,
+        });
+        const row = (code: string) => ctx.riskScores.split('\n').find((l) => l.startsWith(`- ${displayNameForIso2(code)}: `)) ?? '';
+        assert.match(row(led), /; drivers: /, `got:\n${ctx.riskScores}`);
+        assert.doesNotMatch(row(mentioned), /; drivers: /, `${mentioned} is only mentioned; got:\n${ctx.riskScores}`);
       } finally {
         harness.restore();
       }
@@ -4031,12 +4106,16 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
 
   // #12105: with the drivers in the block, "Why?" still answered "No current
   // reporting explains…", applying the quotes' after-close rule to the score.
-  it('the system prompt says a score is explained from its drivers, and the after-close rule is for quotes', () => {
+  // Review on #12107: the drivers are weighted unequally and floors and boosts
+  // can carry most of a score, so "its largest drivers" named the wrong cause.
+  it('the system prompt explains a score from its listed points, and the after-close rule is for quotes', () => {
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
-    assert.match(prompt, /Asked why a score is high, name its largest drivers with their values/);
-    assert.match(prompt, /they do not sum to the score/);
+    assert.match(prompt, /Asked why a score is high, explain it from its listed score points/);
+    assert.match(prompt, /never call one driver the main cause/);
     assert.match(prompt, /current values, so they do not show what moved it/);
+    assert.match(prompt, /A score listed without points: say its breakdown is not available right now\./);
     assert.match(prompt, /Close-time rules are for quotes\./);
+    assert.doesNotMatch(prompt, /name its largest drivers/);
   });
 
   // A market-focus question drops the score block, and a failed read leaves
