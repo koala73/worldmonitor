@@ -2233,8 +2233,6 @@ fn sidecar_port_proof(token: &str, nonce: &str, port: u16) -> Hmac<Sha256> {
     mac
 }
 
-/// Parses `WM_LOCAL_API_PORT=<port> <hex proof>` and returns the port only
-/// when the proof verifies.
 fn parse_sidecar_port_line(line: &[u8], token: &str, nonce: &str) -> Option<u16> {
     let line = std::str::from_utf8(line)
         .ok()?
@@ -2256,9 +2254,8 @@ fn parse_sidecar_port_line(line: &[u8], token: &str, nonce: &str) -> Option<u16>
         .map(|()| port)
 }
 
-/// Copies the sidecar's stdout to its log for the child's whole lifetime and
-/// sends the first verified port line on `port_tx`. The sidecar blocks if
-/// nobody drains the pipe, so this keeps reading after the port is found.
+/// The sidecar blocks if nobody drains the pipe, so this keeps reading after
+/// the port is found.
 fn forward_sidecar_stdout(
     mut stdout: impl BufRead,
     mut log: impl Write,
@@ -2274,9 +2271,10 @@ fn forward_sidecar_stdout(
             Ok(0) | Err(_) => return,
             Ok(_) => {}
         }
-        if port_tx.is_some() {
+        if let Some(tx) = port_tx.as_ref() {
             if let Some(port) = parse_sidecar_port_line(&line, token, nonce) {
-                let _ = port_tx.take().map(|tx| tx.send(port));
+                let _ = tx.send(port);
+                port_tx = None;
             }
         }
         let _ = log.write_all(&line);
@@ -2503,7 +2501,6 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
     }
     let local_api_token = token_slot.clone().unwrap();
     drop(token_slot);
-    // Fresh per launch so a port line from an earlier sidecar cannot be replayed.
     let port_nonce = generate_local_token();
 
     let mut cmd = Command::new(&node_binary);
@@ -2595,7 +2592,6 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
     *slot = Some(child);
     drop(slot);
 
-    // Wait up to 5s for the sidecar to report its verified port.
     match wait_for_sidecar_port(&port_rx, &state.child, &state.port, child_pid, 5000) {
         SidecarReadinessOutcome::Confirmed(confirmed_port) => append_desktop_log(
             app,
