@@ -2843,19 +2843,19 @@ export class EventHandlerManager implements AppModule {
     this.ctx.unifiedSettings = new LazyUnifiedSettings({
       getPanelSettings: () => this.ctx.panelSettings,
       savePanelSettings: (panels: Record<string, PanelConfig>) => {
-        let anyEnabledChanged = false;
+        let enabledChangedCount = 0;
         Object.entries(panels).forEach(([key, nextConfig]) => {
           const current = this.ctx.panelSettings[key];
           if (!current) {
             this.ctx.panelSettings[key] = { ...nextConfig };
             trackPanelToggled(key, nextConfig.enabled);
-            anyEnabledChanged = true;
+            enabledChangedCount += 1;
             return;
           }
           const enabledChanged = current.enabled !== nextConfig.enabled;
           if (enabledChanged) {
             trackPanelToggled(key, nextConfig.enabled);
-            anyEnabledChanged = true;
+            enabledChangedCount += 1;
           }
           Object.assign(current, nextConfig);
           if (nextConfig.fontScale === undefined) delete current.fontScale;
@@ -2866,7 +2866,7 @@ export class EventHandlerManager implements AppModule {
         saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
         this.applyPanelSettings();
         this.callbacks.updateSearchIndex();
-        if (anyEnabledChanged) {
+        for (let i = 0; i < enabledChangedCount; i += 1) {
           this.maybeShowWorkspaceSavePill('toggle');
         }
       },

@@ -509,7 +509,7 @@ export function mountSignupLifecycleOverlay(
           if (chipBtn) {
             chipBtn.classList.add('wm-lifecycle-chip--active');
             chipBtn.textContent = `✓ ${name}`;
-            chipBtn.disabled = true;
+            chipBtn.disabled = false;
           }
           if (seq === followSeq) {
             followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';

@@ -472,4 +472,53 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     expect(status.textContent).toContain('Japan was not added because your watchlist is full');
     handle.remove();
   });
+
+  it('keeps followed country chips selectable in d0 without re-triggering followCountry', async () => {
+    const followCountry = vi.fn(async () => ({ ok: true as const, count: 1 }));
+    const handle = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      emailVerified: true,
+      recentCountryCode: 'PT',
+      deps: {
+        followCountry,
+        startTrial: vi.fn(async () => ({
+          ok: true as const,
+          startedAt: Date.UTC(2026, 4, 25),
+          endsAt: Date.UTC(2026, 5, 1),
+          pausedRealtimeAlerts: false,
+        })),
+      },
+    });
+
+    const ptChip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-country="PT"]')!;
+    const uaChip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
+    ptChip.click();
+    await flush();
+    expect(ptChip.disabled).toBe(false);
+    expect(followCountry).toHaveBeenCalledTimes(1);
+
+    uaChip.click();
+    await flush();
+    expect(handle.element.querySelector('[data-lifecycle-start-trial]')!.textContent).toContain('Ukraine');
+
+    ptChip.click();
+    await flush();
+    expect(handle.element.querySelector('[data-lifecycle-start-trial]')!.textContent).toContain('Portugal');
+    expect(followCountry).toHaveBeenCalledTimes(2);
+    handle.remove();
+  });
+
+  it('skips CountryBriefSoftWall prompts on desktop runtime', () => {
+    const sw = createCountryBriefSoftWall({
+      country: 'Japan',
+      code: 'JP',
+      isDesktop: true,
+      subscribeAuth: (cb) => {
+        cb({ user: null, isPending: false });
+        return () => {};
+      },
+    });
+    expect(sw.element.querySelector('[data-soft-wall="country-brief-follow"]')).toBeNull();
+    sw.destroy();
+  });
 });

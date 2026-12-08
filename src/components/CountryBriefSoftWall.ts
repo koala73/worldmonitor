@@ -1,4 +1,5 @@
 import { subscribeAuthState, type AuthSession } from '@/services/auth-state';
+import { isDesktopRuntime } from '@/services/desktop-runtime';
 import {
   trackSoftWallCta,
   trackSoftWallDismissed,
@@ -21,6 +22,7 @@ export interface CountryBriefSoftWallOptions {
   onRestoreFocus?: () => void;
   openClerkAuth?: (preferSignUp: boolean) => void;
   subscribeAuth?: (cb: (state: AuthSession) => void) => () => void;
+  isDesktop?: boolean;
 }
 
 export interface CountryBriefSoftWallHandle {
@@ -51,6 +53,14 @@ export function createCountryBriefSoftWall(
   recordCountryBriefViewed(code, country);
 
   const host = createEl('div', 'cdp-soft-wall-host');
+  if (options.isDesktop ?? isDesktopRuntime()) {
+    return {
+      element: host,
+      destroy(): void {
+        host.replaceChildren();
+      },
+    };
+  }
   let followBarTracked = false;
   let thirdBriefTracked = false;
   let thirdBriefEvaluated = false;
