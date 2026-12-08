@@ -983,7 +983,8 @@ describe('router-only blocks from a production snapshot', () => {
     assert.deepEqual(rates.map((r: any) => [r.countryCode, r.rate, r.previousRate, r.previousDate]),
       [['IN', 5.25, 5.25, ''], ['JP', 1.25, 1.25, '2026-10'], ['GB', 4, 3.75, '2026-10']]);
     const built = buildPolicyRates({ rates }, input('What is the policy rate in India?'))!.split('\n');
-    assert.equal(built[1], '- Reserve Bank of India (India): 5.25% as of 2026-09');
+    // Live runs: with the comparison only left out, 6 of 6 answers still said India's rate had not changed.
+    assert.equal(built[1], '- Reserve Bank of India (India): 5.25% as of 2026-09. BIS has published no later month for it, and no earlier month was read, so whether the rate changed is not known.');
     assert.ok(built.includes('- Bank of Japan (Japan): 1.25% as of 2026-11, unchanged from the month before'));
     assert.ok(built.includes('- Bank of England (United Kingdom): 4% as of 2026-11, up from 3.75% the month before'));
   });

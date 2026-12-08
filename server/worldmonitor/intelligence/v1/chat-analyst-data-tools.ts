@@ -720,10 +720,13 @@ export function buildPolicyRates(data: unknown, input: DatasetBuildInput): strin
   ];
   for (const r of ordered) {
     const rate = num(r.rate)!;
-    // The seeder repeats the rate as `previousRate` when it read one month. `previousDate` is empty then, and no comparison is made.
-    const previous = 'previousDate' in r && !clean(r.previousDate, 10) ? null : num(r.previousRate);
+    // The seeder repeats the rate as `previousRate` when it read one month, and `previousDate` is empty then. Saying
+    // nothing was not enough: answers then called the rate unchanged, so the line says no change can be read.
+    const single = 'previousDate' in r && !clean(r.previousDate, 10);
+    const previous = single ? null : num(r.previousRate);
     lines.push(`- ${clean(r.centralBank, 50) || 'Central bank'} (${clean(r.countryName, 40)}): ${rate}% as of ${clean(r.date, 10) || 'date not given'}`
-      + `${previous === null ? '' : previous === rate ? ', unchanged from the month before' : `, ${rate > previous ? 'up' : 'down'} from ${previous}% the month before`}`);
+      + (single ? '. BIS has published no later month for it, and no earlier month was read, so whether the rate changed is not known.'
+        : previous === null ? '' : previous === rate ? ', unchanged from the month before' : `, ${rate > previous ? 'up' : 'down'} from ${previous}% the month before`));
   }
   if (codes && !all.some((r) => codes.has(iso2(r.countryCode)))) lines.push(`No central bank of ${scopeLabel(input.scope!)} is in the dataset.`);
   return lines.join('\n');
@@ -948,7 +951,7 @@ export const ANALYST_DATA_TOOLS: readonly AnalystDataTool[] = [
   },
   {
     tool: 'get_economic_data',
-    catalog: 'Central-bank policy interest rates: ECB, Federal Reserve, Bank of England, Bank of Japan, People\'s Bank of China and other major central banks',
+    catalog: 'Central-bank policy interest rates and whether a bank changed its rate: Federal Reserve, ECB, Bank of England, Bank of Japan, People\'s Bank of China, Reserve Bank of India, Bank of Korea, Bank of Canada, Swiss National Bank, Australia, Singapore, Brazil',
     datasets: { policy_rates: POLICY_RATES },
   },
   {
