@@ -185,4 +185,43 @@ describe('earned soft-wall state machine (#12148)', () => {
       }
     }
   });
+
+  it('rejects invalid ISO codes and unknown attribution triggers', () => {
+    const session = createMemoryStorage();
+    recordCountryBriefViewed('INVALID', 'Nowhere', { session });
+    assert.equal(getLastViewedCountry({ session }), null);
+    assert.equal(capturePendingCountryFollow('', 'Empty', { session }), false);
+    assert.equal(peekPendingCountryFollow({ session }), null);
+
+    session.setItem(
+      'wm-soft-wall-attribution-v1',
+      JSON.stringify({ trigger: 'bogus-trigger', savedAt: Date.now() }),
+    );
+    assert.equal(consumeSoftWallAttribution({ session }), null);
+  });
+
+  it('falls back to in-memory cooldown when default localStorage.setItem throws', () => {
+    const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: () => null,
+        setItem: () => {
+          throw new Error('QuotaExceededError');
+        },
+        removeItem: () => {},
+      },
+    });
+
+    try {
+      markSoftWallCooldown('workspace-save');
+      assert.equal(isSoftWallOnCooldown('workspace-save'), true);
+    } finally {
+      if (previousLocalStorage) {
+        Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+      } else {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      }
+    }
+  });
 });

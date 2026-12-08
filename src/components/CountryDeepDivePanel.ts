@@ -38,13 +38,8 @@ import { PORTS } from '@/config/ports';
 import { getChokepointRoutes } from '@/config/trade-routes';
 import { STRATEGIC_WATERWAYS } from '@/config/geo';
 import { hasPremiumAccess, readClientEntitlementBelief, readPremiumAccessGrant } from '@/services/panel-gating';
-import { getAuthState, subscribeAuthState } from '@/services/auth-state';
-import {
-  trackGateHit,
-  trackSoftWallCta,
-  trackSoftWallDismissed,
-  trackSoftWallShown,
-} from '@/services/analytics';
+import { getAuthState } from '@/services/auth-state';
+import { trackGateHit } from '@/services/analytics';
 import { fetchBypassOptions, fetchChokepointStatus } from '@/services/supply-chain';
 import { haversineDistanceKm } from '@/services/related-assets';
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
@@ -85,15 +80,7 @@ import { describePublisherRoster, renderPublisherRosterElement } from './news/pu
 import { decodeHtmlEntities } from '@/utils/html-entities';
 import { renderFollowButton } from '@/utils/follow-button';
 import { renderNotifyCountryLink } from '@/utils/notify-country-link';
-import {
-  capturePendingCountryFollow,
-  dismissFollowBarForSession,
-  isFollowBarDismissedForSession,
-  markSoftWallCooldown,
-  recordAnonymousCountryBriefOpen,
-  recordCountryBriefViewed,
-  recordSoftWallAttribution,
-} from '@/services/soft-wall';
+import { createCountryBriefSoftWall } from './CountryBriefSoftWall';
 import { ASSUMED_ROUTE_BASIS, MEASURED_LNG_BASIS, SUPPORTED_GAS_MODEL_BASES, lngSharePct, lngWindowLabel } from '@/utils/gas-model-basis';
 import { countryEvidenceMarkdownArtifact } from '@/utils/export';
 import { attemptWebCountryDownload, countryDownloadMessage, type CountryTextDownload } from '@/utils/country-text-download';
@@ -4394,139 +4381,16 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
 
   private buildSoftWallHost(country: string, code: string): HTMLElement | null {
     if (this.source?.mode === 'host') return null;
-
-    recordCountryBriefViewed(code, country);
-
-    const host = this.el('div', 'cdp-soft-wall-host');
-    let followBarTracked = false;
-    let thirdBriefTracked = false;
-    let thirdBriefEvaluated = false;
-    let thirdBriefDismissed = false;
-    let showThirdBrief = false;
-
-    const openClerkAuth = (preferSignUp: boolean): void => {
-      void import('@/services/clerk')
-        .then((clerk) => {
-          if (preferSignUp && typeof clerk.openSignUp === 'function') {
-            clerk.openSignUp();
-          } else {
-            clerk.openSignIn();
-          }
-        })
-        .catch(() => {});
-    };
-
-    const render = (): void => {
-      const auth = getAuthState();
-      if (auth.isPending || auth.user) {
-        host.replaceChildren();
-        return;
-      }
-
-      if (!thirdBriefEvaluated) {
-        thirdBriefEvaluated = true;
-        showThirdBrief = recordAnonymousCountryBriefOpen().shouldShowBanner;
-      }
-
-      const nodes: HTMLElement[] = [];
-
-      if (!isFollowBarDismissedForSession()) {
-        const bar = this.el('div', 'cdp-follow-capture-bar');
-        bar.setAttribute('data-soft-wall', 'country-brief-follow');
-
-        const ctaBtn = this.el(
-          'button',
-          'cdp-follow-capture-btn',
-          `Follow ${country} — get weekly shifts by email (Free)`,
-        ) as HTMLButtonElement;
-        ctaBtn.type = 'button';
-        ctaBtn.dataset.softWallAction = 'cta';
-        ctaBtn.addEventListener('click', () => {
-          capturePendingCountryFollow(code, country);
-          recordSoftWallAttribution('country-brief-follow');
-          trackSoftWallCta('country-brief-follow');
-          openClerkAuth(true);
-        });
-
-        const dismissBtn = this.el('button', 'cdp-soft-wall-dismiss', '\u00d7') as HTMLButtonElement;
-        dismissBtn.type = 'button';
-        dismissBtn.dataset.softWallAction = 'dismiss';
-        dismissBtn.setAttribute('aria-label', `Dismiss follow ${country} prompt`);
-        dismissBtn.addEventListener('click', () => {
-          const hadFocus = document.activeElement !== null && bar.contains(document.activeElement);
-          dismissFollowBarForSession();
-          trackSoftWallDismissed('country-brief-follow');
-          bar.remove();
-          if (hadFocus) {
-            this.closeButton.focus();
-          }
-        });
-
-        bar.append(ctaBtn, dismissBtn);
-        nodes.push(bar);
-
-        if (!followBarTracked) {
-          followBarTracked = true;
-          trackSoftWallShown('country-brief-follow');
-        }
-      }
-
-      if (showThirdBrief && !thirdBriefDismissed) {
-        const banner = this.el('div', 'cdp-third-brief-banner');
-        banner.setAttribute('role', 'region');
-        banner.setAttribute('data-soft-wall', 'country-brief-3rd');
-
-        const text = this.el(
-          'span',
-          'cdp-third-brief-text',
-          'Sign in free to save watched countries & get weekly shift alerts.',
-        );
-
-        const actions = this.el('div', 'cdp-third-brief-actions');
-        const signInBtn = this.el('button', 'cdp-third-brief-cta', 'Sign in free') as HTMLButtonElement;
-        signInBtn.type = 'button';
-        signInBtn.dataset.softWallAction = 'cta';
-        signInBtn.addEventListener('click', () => {
-          recordSoftWallAttribution('country-brief-3rd');
-          trackSoftWallCta('country-brief-3rd');
-          openClerkAuth(false);
-        });
-
-        const dismissBtn = this.el('button', 'cdp-soft-wall-dismiss', '\u00d7') as HTMLButtonElement;
-        dismissBtn.type = 'button';
-        dismissBtn.dataset.softWallAction = 'dismiss';
-        dismissBtn.setAttribute('aria-label', 'Dismiss sign in banner');
-        dismissBtn.addEventListener('click', () => {
-          const hadFocus = document.activeElement !== null && banner.contains(document.activeElement);
-          thirdBriefDismissed = true;
-          markSoftWallCooldown('country-brief-3rd');
-          trackSoftWallDismissed('country-brief-3rd');
-          banner.remove();
-          if (hadFocus) {
-            this.closeButton.focus();
-          }
-        });
-
-        actions.append(signInBtn, dismissBtn);
-        banner.append(text, actions);
-        nodes.push(banner);
-
-        if (!thirdBriefTracked) {
-          thirdBriefTracked = true;
-          trackSoftWallShown('country-brief-3rd');
-        }
-      }
-
-      host.replaceChildren(...nodes);
-    };
-
-    render();
     this.softWallAuthUnsub?.();
-    this.softWallAuthUnsub = subscribeAuthState(() => {
-      render();
+    const softWall = createCountryBriefSoftWall({
+      country,
+      code,
+      onRestoreFocus: () => {
+        this.closeButton.focus();
+      },
     });
-
-    return host;
+    this.softWallAuthUnsub = () => softWall.destroy();
+    return softWall.element;
   }
 
   private tearDownFollowButton(): void {

@@ -102,22 +102,9 @@ import {
   trackDownloadClicked,
   trackGateHit,
   trackLayoutCustomized,
-  trackSoftWallSignup,
 } from '@/services/analytics';
-import {
-  consumePendingCountryFollow,
-  consumeSoftWallAttribution,
-  getLastViewedCountry,
-  isSoftWallOnCooldown,
-  markWorkspaceSavePromptShown,
-  peekPendingCountryFollow,
-  recordAnonymousWorkspaceCustomization,
-  type PendingCountryFollowIntent,
-} from '@/services/soft-wall';
-import {
-  isWorkspaceSavePillPresent,
-  mountWorkspaceSavePill,
-} from '@/components/WorkspaceSavePill';
+import { getLastViewedCountry } from '@/services/soft-wall';
+import { followCountryWithRetry, SoftWallController } from './soft-wall-controller';
 import {
   bindPromptToAccount,
   decideAboutYouPrompt,
@@ -440,10 +427,7 @@ export class EventHandlerManager implements AppModule {
   private missionDataRefreshTimer: number | null = null;
   private authStateUnsubscribers: Array<() => void> = [];
   private d0EvaluatedUserIds = new Set<string>();
-  private softWallFollowConfirmTimer: number | null = null;
-  private softWallFollowInFlight = false;
-  private softWallFollowRecoveryCleanup: (() => void) | null = null;
-  private workspaceSaveDeferTimer: number | null = null;
+  private readonly softWallController: SoftWallController;
   private d0InFlightUserIds = new Set<string>();
   private authSessionGen = 0;
   private lastAuthUserId: string | null = null;
@@ -476,6 +460,13 @@ export class EventHandlerManager implements AppModule {
   constructor(ctx: AppContext, callbacks: EventHandlerCallbacks) {
     this.ctx = ctx;
     this.callbacks = callbacks;
+    this.softWallController = new SoftWallController({
+      isDestroyed: () => this.ctx.isDestroyed,
+      isDesktopApp: this.ctx.isDesktopApp,
+      openDigestTrialConfirm: (userId, countryCode) => {
+        this.callbacks.openDigestTrialConfirm?.(userId, countryCode);
+      },
+    });
     this.mobilePrimaryNav = new MobilePrimaryNav(ctx, {
       openSearch: (options) => this.callbacks.openSearch(options),
       navigateToVariant: async (variant, options) => {
@@ -782,17 +773,7 @@ export class EventHandlerManager implements AppModule {
     for (const unsub of this.authStateUnsubscribers) unsub();
     this.authStateUnsubscribers = [];
     this.d0EvaluatedUserIds.clear();
-    if (this.softWallFollowConfirmTimer !== null) {
-      window.clearTimeout(this.softWallFollowConfirmTimer);
-      this.softWallFollowConfirmTimer = null;
-    }
-    if (this.workspaceSaveDeferTimer !== null) {
-      window.clearInterval(this.workspaceSaveDeferTimer);
-      this.workspaceSaveDeferTimer = null;
-    }
-    this.softWallFollowRecoveryCleanup?.();
-    this.softWallFollowRecoveryCleanup = null;
-    document.querySelector('.wm-follow-confirm-toast')?.remove();
+    this.softWallController.destroy();
     this.d0InFlightUserIds.clear();
     for (const unsub of this.proGateUnsubscribers) unsub();
     this.proGateUnsubscribers = [];
@@ -967,14 +948,8 @@ export class EventHandlerManager implements AppModule {
         this.lastAuthUserId = nextUserId;
         this.authSessionGen += 1;
       }
-      if (!state.isPending && nextUserId && !this.ctx.isDestroyed && !this.ctx.isDesktopApp) {
-        this.resumeSoftWallPostAuth(nextUserId);
-      }
+      this.softWallController.handleAuthState(state);
     }));
-    const initialAuth = getAuthState();
-    if (!initialAuth.isPending && initialAuth.user?.id && !this.ctx.isDestroyed && !this.ctx.isDesktopApp) {
-      this.resumeSoftWallPostAuth(initialAuth.user.id);
-    }
 
     this.boundPinInvestigationRequestHandler = ((e: CustomEvent<{
       investigationId?: string;
@@ -1455,7 +1430,13 @@ export class EventHandlerManager implements AppModule {
         recentCountryCode: getLastViewedCountry()?.code ?? null,
         deps: {
           startTrial: (source) => lifecycle.startDigestTrialForUser(userId, source),
-          followCountry: (code) => addCountry(code),
+          followCountry: (code) => followCountryWithRetry(userId, code, {
+            isStillActive: stillCurrent,
+            loadFollowedCountries: () => Promise.resolve({
+              addCountry,
+              WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
+            }),
+          }),
           markAction: (action) => lifecycle.markD0Action(userId, action),
           openNotificationsSettings: () => this.ctx.unifiedSettings?.open('notifications'),
         },
@@ -3735,230 +3716,6 @@ export class EventHandlerManager implements AppModule {
   }
 
   private maybeShowWorkspaceSavePill(kind: 'toggle' | 'mission-preset'): void {
-    if (this.ctx.isDestroyed || this.ctx.isDesktopApp) return;
-    const auth = getAuthState();
-    if (auth.isPending || auth.user) return;
-    if (isWorkspaceSavePillPresent(document)) return;
-    if (!recordAnonymousWorkspaceCustomization(kind)) return;
-
-    const mountNow = (): void => {
-      if (this.ctx.isDestroyed || this.ctx.isDesktopApp) return;
-      const currentAuth = getAuthState();
-      if (currentAuth.isPending || currentAuth.user) return;
-      if (isWorkspaceSavePillPresent(document) || isSoftWallOnCooldown('workspace-save')) return;
-      markWorkspaceSavePromptShown();
-      mountWorkspaceSavePill({
-        openSignUp: () => {
-          void import('@/services/clerk')
-            .then((clerk) => {
-              if (typeof clerk.openSignUp === 'function') clerk.openSignUp();
-              else clerk.openSignIn();
-            })
-            .catch(() => {});
-        },
-      });
-    };
-
-    if (!isModalOpen(document)) {
-      mountNow();
-      return;
-    }
-
-    if (this.workspaceSaveDeferTimer !== null) return;
-    const deadline = Date.now() + 60_000;
-    this.workspaceSaveDeferTimer = window.setInterval(() => {
-      if (this.ctx.isDestroyed || Date.now() > deadline) {
-        if (this.workspaceSaveDeferTimer !== null) {
-          window.clearInterval(this.workspaceSaveDeferTimer);
-          this.workspaceSaveDeferTimer = null;
-        }
-        return;
-      }
-      if (!isModalOpen(document)) {
-        if (this.workspaceSaveDeferTimer !== null) {
-          window.clearInterval(this.workspaceSaveDeferTimer);
-          this.workspaceSaveDeferTimer = null;
-        }
-        mountNow();
-      }
-    }, 300);
-  }
-
-  private resumeSoftWallPostAuth(userId: string): void {
-    const attribution = consumeSoftWallAttribution();
-    if (attribution) {
-      trackSoftWallSignup(attribution);
-      if (attribution === 'workspace-save') {
-        void import('@/utils/cloud-prefs-sync')
-          .then(async (sync) => {
-            if (!sync.isCloudSyncEnabled()) return;
-            await sync.syncNow();
-            if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
-            if (sync.getSyncState() === 'synced') {
-              showToast('Workspace saved to your account.');
-            }
-          })
-          .catch(() => {});
-      }
-    }
-
-    const pendingFollow = peekPendingCountryFollow();
-    if (pendingFollow && !this.softWallFollowInFlight) {
-      void this.resumePendingCountryFollow(userId, pendingFollow);
-    }
-  }
-
-  private async resumePendingCountryFollow(
-    userId: string,
-    intent: PendingCountryFollowIntent,
-  ): Promise<void> {
-    this.softWallFollowInFlight = true;
-    try {
-      const { addCountry, WM_FOLLOWED_COUNTRIES_CHANGED } = await import('@/services/followed-countries');
-      if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
-
-      const deadline = Date.now() + 6_000;
-      let res = await addCountry(intent.countryCode);
-      for (let attempt = 0; attempt < 5; attempt += 1) {
-        if (
-          res.ok ||
-          (res.reason !== 'HANDOFF_PENDING' && res.reason !== 'ENTITLEMENT_LOADING')
-        ) {
-          break;
-        }
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) break;
-
-        await new Promise<void>((resolve) => {
-          let settled = false;
-          let unsubEnt: (() => void) | null = null;
-          let timer = 0;
-          const finish = (): void => {
-            if (settled) return;
-            settled = true;
-            window.clearTimeout(timer);
-            window.removeEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, finish);
-            unsubEnt?.();
-            resolve();
-          };
-          timer = window.setTimeout(finish, Math.min(remaining, 1_500));
-          window.addEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, finish, { once: true });
-          let syncEmit = true;
-          const unsub = onEntitlementChange(() => {
-            if (!syncEmit) finish();
-          });
-          syncEmit = false;
-          unsubEnt = unsub;
-          if (settled) unsub();
-        });
-
-        if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
-        res = await addCountry(intent.countryCode);
-      }
-
-      if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
-      if (res.ok) {
-        this.softWallFollowRecoveryCleanup?.();
-        this.softWallFollowRecoveryCleanup = null;
-        consumePendingCountryFollow();
-        this.showFollowConfirmationToast(userId, intent);
-      } else if (res.reason !== 'HANDOFF_PENDING' && res.reason !== 'ENTITLEMENT_LOADING') {
-        this.softWallFollowRecoveryCleanup?.();
-        this.softWallFollowRecoveryCleanup = null;
-        consumePendingCountryFollow();
-      } else if (!this.softWallFollowRecoveryCleanup) {
-        let syncEmit = true;
-        let unsubEnt: (() => void) | null = null;
-        const onReady = (): void => {
-          this.softWallFollowRecoveryCleanup?.();
-          this.softWallFollowRecoveryCleanup = null;
-          if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
-          const stillPending = peekPendingCountryFollow();
-          if (stillPending && !this.softWallFollowInFlight) {
-            void this.resumePendingCountryFollow(userId, stillPending);
-          }
-        };
-        window.addEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, onReady, { once: true });
-        unsubEnt = onEntitlementChange(() => {
-          if (!syncEmit) onReady();
-        });
-        syncEmit = false;
-        this.softWallFollowRecoveryCleanup = () => {
-          window.removeEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, onReady);
-          unsubEnt?.();
-          unsubEnt = null;
-        };
-      }
-    } catch (err) {
-      console.warn('[soft-wall] failed to resume pending country follow', err);
-    } finally {
-      this.softWallFollowInFlight = false;
-    }
-  }
-
-  private showFollowConfirmationToast(
-    userId: string,
-    intent: PendingCountryFollowIntent,
-  ): void {
-    if (this.softWallFollowConfirmTimer !== null) {
-      window.clearTimeout(this.softWallFollowConfirmTimer);
-      this.softWallFollowConfirmTimer = null;
-    }
-    document.querySelector('.wm-follow-confirm-toast')?.remove();
-
-    const toast = document.createElement('div');
-    toast.className = 'wm-follow-confirm-toast update-toast';
-    toast.setAttribute('role', 'status');
-    toast.setAttribute('aria-live', 'polite');
-
-    const body = document.createElement('div');
-    body.className = 'update-toast-body';
-
-    const title = document.createElement('div');
-    title.className = 'update-toast-title';
-    title.textContent = `Following ${intent.countryName}`;
-
-    const detail = document.createElement('div');
-    detail.className = 'update-toast-detail';
-    detail.textContent = 'Added to your watched countries. Want daily Pro briefs for this country?';
-
-    body.append(title, detail);
-
-    const action = document.createElement('button');
-    action.type = 'button';
-    action.className = 'update-toast-action';
-    action.dataset.action = 'start-trial';
-    action.textContent = 'Start 7-day Pro Daily Brief';
-
-    const dismiss = document.createElement('button');
-    dismiss.type = 'button';
-    dismiss.className = 'update-toast-dismiss';
-    dismiss.dataset.action = 'dismiss';
-    dismiss.setAttribute('aria-label', 'Dismiss');
-    dismiss.textContent = '\u00d7';
-
-    toast.append(body, action, dismiss);
-
-    const clearToast = (): void => {
-      if (this.softWallFollowConfirmTimer !== null) {
-        window.clearTimeout(this.softWallFollowConfirmTimer);
-        this.softWallFollowConfirmTimer = null;
-      }
-      toast.remove();
-    };
-
-    this.softWallFollowConfirmTimer = window.setTimeout(clearToast, 12_000);
-    toast.addEventListener('click', (e) => {
-      const clicked = (e.target as HTMLElement).closest<HTMLElement>('[data-action]')?.dataset.action;
-      if (clicked === 'start-trial') {
-        clearToast();
-        this.callbacks.openDigestTrialConfirm?.(userId, intent.countryCode);
-      } else if (clicked === 'dismiss') {
-        clearToast();
-      }
-    });
-
-    document.body.appendChild(toast);
-    window.requestAnimationFrame(() => toast.classList.add('visible'));
+    this.softWallController.maybeShowWorkspaceSavePill(kind);
   }
 }

@@ -28,6 +28,14 @@ export function isWorkspaceSavePillPresent(doc: Pick<Document, 'getElementById'>
   return doc.getElementById(WORKSPACE_SAVE_PILL_ID) !== null;
 }
 
+export function dismissWorkspaceSavePill(): void {
+  activePill?.remove();
+  activePill = null;
+  if (typeof document !== 'undefined') {
+    document.getElementById(WORKSPACE_SAVE_PILL_ID)?.remove();
+  }
+}
+
 export function mountWorkspaceSavePill(
   options: WorkspaceSavePillOptions,
 ): WorkspaceSavePillHandle {
@@ -71,11 +79,16 @@ export function mountWorkspaceSavePill(
 
   let removed = false;
   let unsubAuth: (() => void) | null = null;
+  let rafId: number | null = null;
   let handle: WorkspaceSavePillHandle;
 
   const remove = (): void => {
     if (removed) return;
     removed = true;
+    if (rafId !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
     unsubAuth?.();
     unsubAuth = null;
     pill.remove();
@@ -121,7 +134,12 @@ export function mountWorkspaceSavePill(
   document.body.appendChild(pill);
   trackSoftWallShown('workspace-save');
   if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-    window.requestAnimationFrame(() => pill.classList.add('visible'));
+    rafId = window.requestAnimationFrame(() => {
+      rafId = null;
+      if (!removed && pill.isConnected) {
+        pill.classList.add('visible');
+      }
+    });
   } else {
     pill.classList.add('visible');
   }

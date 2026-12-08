@@ -510,6 +510,7 @@ async function loadEventHandlerManager(): Promise<EventHandlerManagerCtor> {
       export function trackSoftWallCta(...args) { push('trackSoftWallCta', args); }
       export function trackSoftWallDismissed(...args) { push('trackSoftWallDismissed', args); }
       export function trackSoftWallSignup(...args) { push('trackSoftWallSignup', args); }
+      export function normalizeSoftWallTrigger(t) { return t; }
     `],
     ['@/services', `
       export async function saveSnapshot() {}

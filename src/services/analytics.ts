@@ -2592,7 +2592,7 @@ const SOFT_WALL_TRIGGERS: ReadonlySet<SoftWallTrigger> = new Set([
   'workspace-save',
 ]);
 
-function normalizeSoftWallTrigger(trigger: string): SoftWallTrigger | null {
+export function normalizeSoftWallTrigger(trigger: string): SoftWallTrigger | null {
   return SOFT_WALL_TRIGGERS.has(trigger as SoftWallTrigger)
     ? (trigger as SoftWallTrigger)
     : null;

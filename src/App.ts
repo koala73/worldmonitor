@@ -294,6 +294,7 @@ import {
 } from '@/services/onboarding-prompt';
 import { getClerkToken, isClerkAuthEnabled } from '@/services/clerk';
 import { getLastViewedCountry } from '@/services/soft-wall';
+import { followCountryWithRetry } from '@/app/soft-wall-controller';
 
 // App already statically loads clerk.ts and widget-store.ts; register them with
 // runtime.ts so enrichInitForPremium never needs a dynamic import() once the
@@ -413,6 +414,9 @@ export class App {
       notice,
       deps: {
         startTrial: (source) => startDigestTrialForUser(userId, source),
+        followCountry: (code) => followCountryWithRetry(userId, code, {
+          isStillActive: () => !this.state.isDestroyed && getAuthState().user?.id === userId,
+        }),
         openNotificationsSettings: () => this.state.unifiedSettings?.open('notifications'),
       },
     });

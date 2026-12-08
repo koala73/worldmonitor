@@ -29589,7 +29589,9 @@ body.map-width-resizing {
   display: none;
 }
 
-.wm-follow-confirm-toast {
+.wm-follow-confirm-toast,
+.wm-workspace-save-pill,
+.wm-workspace-save-retry-toast {
   z-index: 10050;
 }
 
@@ -29619,10 +29621,14 @@ body.map-width-resizing {
   padding: 2px 0;
 }
 
-.cdp-follow-capture-btn:hover,
+.cdp-follow-capture-btn:hover {
+  color: var(--green-text, var(--green));
+}
+
 .cdp-follow-capture-btn:focus-visible {
   color: var(--green-text, var(--green));
-  outline: none;
+  outline: 2px solid var(--green-text, var(--green));
+  outline-offset: 2px;
 }
 
 .cdp-third-brief-banner {
@@ -29664,10 +29670,14 @@ body.map-width-resizing {
   cursor: pointer;
 }
 
-.cdp-third-brief-cta:hover,
+.cdp-third-brief-cta:hover {
+  filter: brightness(1.08);
+}
+
 .cdp-third-brief-cta:focus-visible {
   filter: brightness(1.08);
-  outline: none;
+  outline: 2px solid var(--green-text, var(--green));
+  outline-offset: 2px;
 }
 
 .cdp-soft-wall-dismiss {
@@ -29688,11 +29698,16 @@ body.map-width-resizing {
   justify-content: center;
 }
 
-.cdp-soft-wall-dismiss:hover,
+.cdp-soft-wall-dismiss:hover {
+  color: var(--text);
+  border-color: var(--text-dim);
+}
+
 .cdp-soft-wall-dismiss:focus-visible {
   color: var(--text);
   border-color: var(--text-dim);
-  outline: none;
+  outline: 2px solid var(--green-text, var(--green));
+  outline-offset: 2px;
 }
 
 @media (max-width: 640px) {

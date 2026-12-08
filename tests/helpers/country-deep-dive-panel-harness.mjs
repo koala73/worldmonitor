@@ -202,7 +202,7 @@ async function compileCountryDeepDivePanelBundle(resilienceWidgetMode) {
     ['geo-stub', `export const STRATEGIC_WATERWAYS = [];`],
     ['analytics-stub', `export function trackGateHit(feature) { globalThis.__wmCountryDeepDiveTestState.gateHits.push(feature); }
       export function trackCountryHistoryAction() {} export function trackCountryHistoryUpsellClick() {}
-      export function trackSoftWallShown() {} export function trackSoftWallCta() {} export function trackSoftWallDismissed() {} export function trackSoftWallSignup() {}`],
+      export function trackSoftWallShown() {} export function trackSoftWallCta() {} export function trackSoftWallDismissed() {} export function trackSoftWallSignup() {} export function normalizeSoftWallTrigger(t) { return t; }`],
     ['chokepoint-registry-stub', `export const CHOKEPOINT_REGISTRY = [];`],
     ['supplier-route-risk-stub', `
       export function computeAlternativeSuppliers(exporters) {

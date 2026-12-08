@@ -1,5 +1,5 @@
 import { toIso2 } from '@/utils/country-codes';
-import type { SoftWallTrigger } from '@/services/analytics';
+import { normalizeSoftWallTrigger, type SoftWallTrigger } from '@/services/analytics';
 
 export type { SoftWallTrigger };
 
@@ -259,10 +259,6 @@ export function consumePendingCountryFollow(
   return intent;
 }
 
-export function clearPendingCountryFollow(stores?: SoftWallStores): void {
-  safeRemove(getSession(stores), PENDING_FOLLOW_KEY);
-}
-
 export function recordSoftWallAttribution(
   trigger: SoftWallTrigger,
   stores?: SoftWallStores,
@@ -285,14 +281,7 @@ export function consumeSoftWallAttribution(stores?: SoftWallStores): SoftWallTri
     if (!Number.isFinite(savedAt) || getNow(stores) - savedAt > SOFT_WALL_INTENT_TTL_MS) {
       return null;
     }
-    if (
-      parsed.trigger === 'country-brief-follow' ||
-      parsed.trigger === 'country-brief-3rd' ||
-      parsed.trigger === 'workspace-save'
-    ) {
-      return parsed.trigger;
-    }
-    return null;
+    return typeof parsed.trigger === 'string' ? normalizeSoftWallTrigger(parsed.trigger) : null;
   } catch {
     return null;
   }

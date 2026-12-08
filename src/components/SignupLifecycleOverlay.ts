@@ -328,7 +328,7 @@ export function mountSignupLifecycleOverlay(
   const getCountryLabel = (code: string): string =>
     CURATED_COUNTRIES[code]?.name ?? iso2ToCountryName(code);
   const getSelectedCountryName = (): string => getCountryLabel(selectedCountryCode);
-  const hasCountryFollow = isD0 && typeof options.deps.followCountry === 'function';
+  const hasCountryFollow = typeof options.deps.followCountry === 'function';
   const getPrimaryCtaLabel = (): string =>
     hasCountryFollow
       ? `Start 7-day Pro Daily Brief for ${getSelectedCountryName()} (Free, auto-stops, no card)`
@@ -467,7 +467,7 @@ export function mountSignupLifecycleOverlay(
     followStatus.setAttribute('aria-live', 'polite');
 
     const followedSet = new Set<string>();
-    const inFlightCountries = new Set<string>();
+    const inFlightCountries = new Map<string, Promise<void>>();
     const chipMap = new Map<string, HTMLButtonElement>();
     let followSeq = 0;
 
@@ -484,47 +484,52 @@ export function mountSignupLifecycleOverlay(
       }
     };
 
-    const handleFollow = async (code: string, name: string): Promise<void> => {
+    const handleFollow = (code: string, name: string): Promise<void> => {
       updateSelectedCountry(code);
-      if (closed || followedSet.has(code) || inFlightCountries.has(code)) return;
-      inFlightCountries.add(code);
+      if (closed || followedSet.has(code)) return Promise.resolve();
+      const existing = inFlightCountries.get(code);
+      if (existing) return existing;
       const seq = ++followSeq;
       const chipBtn = chipMap.get(code);
       if (chipBtn) chipBtn.disabled = true;
       followStatus.className = 'wm-lifecycle-status';
       followStatus.textContent = `Following ${name}...`;
-      let res: { ok: boolean; reason?: string };
-      try {
-        res = await followCountry(code);
-      } catch {
-        res = { ok: false };
-      } finally {
-        inFlightCountries.delete(code);
-      }
-      if (closed) return;
-      if (res.ok) {
-        followedSet.add(code);
-        if (chipBtn) {
-          chipBtn.classList.add('wm-lifecycle-chip--active');
-          chipBtn.textContent = `✓ ${name}`;
-          chipBtn.disabled = true;
+      const promise = (async () => {
+        let res: { ok: boolean; reason?: string };
+        try {
+          res = await followCountry(code);
+        } catch {
+          res = { ok: false };
+        } finally {
+          inFlightCountries.delete(code);
         }
-        if (seq === followSeq) {
-          followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
-          followStatus.textContent = `${name} added to your watchlist.`;
-        }
-        void options.deps.markAction?.('country_followed');
-      } else {
-        if (chipBtn && !followedSet.has(code)) chipBtn.disabled = false;
-        if (seq !== followSeq) return;
-        if (res.reason === 'FREE_CAP') {
-          followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--warn';
-          followStatus.textContent = 'Free accounts can follow up to 3 countries.';
+        if (closed) return;
+        if (res.ok) {
+          followedSet.add(code);
+          if (chipBtn) {
+            chipBtn.classList.add('wm-lifecycle-chip--active');
+            chipBtn.textContent = `✓ ${name}`;
+            chipBtn.disabled = true;
+          }
+          if (seq === followSeq) {
+            followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
+            followStatus.textContent = `${name} added to your watchlist.`;
+          }
+          void options.deps.markAction?.('country_followed');
         } else {
-          followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
-          followStatus.textContent = 'Could not follow that country right now. Try again in a moment.';
+          if (chipBtn && !followedSet.has(code)) chipBtn.disabled = false;
+          if (seq !== followSeq) return;
+          if (res.reason === 'FREE_CAP') {
+            followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--warn';
+            followStatus.textContent = 'Free accounts can follow up to 3 countries.';
+          } else {
+            followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
+            followStatus.textContent = 'Could not follow that country right now. Try again in a moment.';
+          }
         }
-      }
+      })();
+      inFlightCountries.set(code, promise);
+      return promise;
     };
 
     ensureSelectedCountryFollowed = async () => {
@@ -583,6 +588,12 @@ export function mountSignupLifecycleOverlay(
 
     followSection.append(followLabel, chips, select, followStatus);
     card.appendChild(followSection);
+  } else if (options.deps.followCountry) {
+    const followCountry = options.deps.followCountry;
+    ensureSelectedCountryFollowed = async () => {
+      if (closed) return;
+      await followCountry(selectedCountryCode);
+    };
   }
 
   // Footer
@@ -625,6 +636,7 @@ export function mountSignupLifecycleOverlay(
       } catch {
         // Never block trial activation if pre-follow fails.
       }
+      if (closed) return;
       result = await options.deps.startTrial(isD0 ? 'd0' : 's0');
     } catch {
       result = {
