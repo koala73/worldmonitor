@@ -912,6 +912,9 @@
           "path": "scripts/lib/llm-telemetry.cjs"
         },
         {
+          "path": "scripts/llm-error-monitor.mjs"
+        },
+        {
           "path": "scripts/seed-forecasts.mjs"
         },
         {
@@ -23134,6 +23137,9 @@
         },
         {
           "path": "scripts/live-pages/common.mjs"
+        },
+        {
+          "path": "scripts/llm-error-monitor.mjs"
         },
         {
           "path": "scripts/mcp-proxy-live-smoke.mjs"

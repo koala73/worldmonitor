@@ -1962,7 +1962,7 @@ describe('forecast llm overrides', () => {
     assert.deepEqual(options.providerOrder, ['openrouter']);
     assert.equal(providers.length, 1);
     assert.equal(providers[0]?.name, 'openrouter');
-    assert.equal(providers[0]?.model, 'google/gemini-2.5-flash');
+    assert.equal(providers[0]?.model, 'google/gemini-3.5-flash');
     assert.equal(providers[0]?.timeout, 25_000, 'the DeepSeek stall cutoff must not change the pinned Gemini model');
     assert.deepEqual(
       providers[0]?.extraBody,
@@ -1996,7 +1996,7 @@ describe('forecast llm overrides', () => {
     const providers = resolveForecastLlmProviders(options);
 
     assert.deepEqual(options.providerOrder, ['openrouter']);
-    assert.equal(providers[0]?.model, 'google/gemini-2.5-flash');
+    assert.equal(providers[0]?.model, 'google/gemini-3.5-flash');
 
     delete process.env.FORECAST_LLM_PROVIDER_ORDER;
   });
@@ -2012,7 +2012,7 @@ describe('forecast llm overrides', () => {
     const options = getForecastLlmCallOptions('critical_signals');
     const providers = resolveForecastLlmProviders(options);
 
-    assert.equal(providers[0]?.model, 'google/gemini-2.5-flash');
+    assert.equal(providers[0]?.model, 'google/gemini-3.5-flash');
     assert.deepEqual(providers[0]?.extraBody, { provider: OPENROUTER_PROVIDER_ROUTING });
 
     // The stage-scoped model env DOES reach the pinned slot.
