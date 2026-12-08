@@ -587,11 +587,16 @@ const INSTRUMENT_ALIASES: ReadonlyMap<string, readonly string[]> = new Map<strin
 const CRYPTO_LABELS: ReadonlyMap<string, string> = new Map(
   Object.values(cryptoConfig.meta).map((c) => [c.symbol, c.name] as const),
 );
-const CRYPTO_ALIASES: ReadonlyMap<string, string> = new Map([['BTC', 'btc'], ['ETH', 'eth ether']]);
+const CRYPTO_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['BTC', 'btc'],
+  ['ETH', 'eth ether'],
+  ['AVAX', 'avax'],
+]);
 const CRYPTO_WORDS = 'crypto cryptocurrency cryptocurrencies';
 const CRYPTO_WORD_TOKENS = tokenizeForMatch(CRYPTO_WORDS);
 // A coin whose name is an everyday word ("What is the avalanche risk in the
-// Alps?") counts as named only beside a crypto word (#12108 review).
+// Alps?") counts as named only from the current turn beside a crypto word or
+// another named coin (#12108 review); its unambiguous ticker (AVAX) always counts.
 const CRYPTO_WORD_NAMED: ReadonlySet<string> = new Set(['AVAX']);
 const coinNames = (wordNamed: boolean) => [...CRYPTO_LABELS].filter(([symbol]) => CRYPTO_WORD_NAMED.has(symbol) === wordNamed).map(([, name]) => name).join(' ');
 const CRYPTO_COIN_CUES = tokenizeForMatch(`${coinNames(false)} ${[...CRYPTO_ALIASES.values()].join(' ')}`);
@@ -623,13 +628,20 @@ function cryptoRows(payload: unknown): QuoteRow[] {
  * upstream, and a neighbour's line must not stand in for it (#12108 review).
  * "crypto" with no coin named lists the seed's leading coins.
  */
-function selectCrypto(payload: unknown, keywords: string[]): QuoteRow[] {
+function selectCrypto(payload: unknown, keywords: string[], currentTurnTerms: string[] = keywords): QuoteRow[] {
   const saysCrypto = findMatchingKeywords(CRYPTO_WORD_TOKENS, keywords).length > 0;
-  const rows = cryptoRows(payload).filter((row) => saysCrypto || !CRYPTO_WORD_NAMED.has(row.rawSymbol));
-  const namesCoin = findMatchingKeywords(CRYPTO_COIN_CUES, keywords).length > 0
-    || (saysCrypto && findMatchingKeywords(CRYPTO_WORD_NAMED_CUES, keywords).length > 0);
-  if (namesCoin) return selectQuotes(rows, keywords, 0);
-  return saysCrypto ? rows.slice(0, MAX_NAMED_QUOTES) : [];
+  const namesUnambiguousCoin = findMatchingKeywords(CRYPTO_COIN_CUES, keywords).length > 0;
+  const namesWordNamed = (saysCrypto || namesUnambiguousCoin)
+    && findMatchingKeywords(CRYPTO_WORD_NAMED_CUES, currentTurnTerms).length > 0;
+  if (namesUnambiguousCoin || namesWordNamed) {
+    const rows = cryptoRows(payload).filter((row) => {
+      if (!CRYPTO_WORD_NAMED.has(row.rawSymbol)) return true;
+      const tickerAlias = CRYPTO_ALIASES.get(row.rawSymbol);
+      return namesWordNamed || (tickerAlias ? matches(tickerAlias, keywords) : false);
+    });
+    return selectQuotes(rows, keywords, 0);
+  }
+  return saysCrypto ? cryptoRows(payload).slice(0, MAX_NAMED_QUOTES) : [];
 }
 
 function dollarIndexRows(goldExtended: unknown): QuoteRow[] {
@@ -1026,7 +1038,7 @@ export function buildMarketData(
   commodities: unknown,
   keywords: string[] = [],
   nowMs?: number,
-  { crypto, goldExtended }: { crypto?: unknown; goldExtended?: unknown } = {},
+  { crypto, goldExtended, currentTurnTerms }: { crypto?: unknown; goldExtended?: unknown; currentTurnTerms?: string[] } = {},
 ): string {
   const parts: string[] = [];
   const format = (row: QuoteRow) => formatQuote(row, nowMs);
@@ -1039,7 +1051,7 @@ export function buildMarketData(
   const commLines = selectQuotes(commRows, keywords, DEFAULT_COMMODITY_QUOTES).map(format);
   if (commLines.length) parts.push(`Commodities: ${commLines.join(', ')}`);
 
-  const cryptoLines = selectCrypto(crypto, keywords).map(format);
+  const cryptoLines = selectCrypto(crypto, keywords, currentTurnTerms).map(format);
   if (cryptoLines.length) parts.push(`Crypto: ${cryptoLines.join(', ')}`);
 
   if (!parts.length) return '';
@@ -2602,6 +2614,9 @@ export async function assembleAnalystContext(
   // Every term, not the retrieval cap: the instrument a long question names
   // may sit past its eighth content word.
   const instrumentTerms = effectiveQuery ? extractKeywords(effectiveQuery, Number.POSITIVE_INFINITY) : [];
+  const currentTurnTerms = effectiveCurrentTurn
+    ? extractKeywords(effectiveCurrentTurn, Number.POSITIVE_INFINITY)
+    : instrumentTerms;
 
   // Under All, only an energy question (this turn or the one before) gets the global energy blocks (#12021).
   const energyDomain = (domains: string[]) =>
@@ -2774,6 +2789,7 @@ export async function assembleAnalystContext(
     marketData: buildMarketData(get(stocksResult), commoditiesData, instrumentTerms, nowMs, {
       crypto: get(cryptoResult),
       goldExtended: get(goldExtendedResult),
+      currentTurnTerms,
     }),
     macroSignals: buildMacroSignals(get(macroResult)),
     energyExposure: buildEnergyExposure(get(energyExposureResult)),

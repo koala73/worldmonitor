@@ -2053,11 +2053,25 @@ describe('#12106 — crypto, European indices and the dollar index reach the Mar
     assert.match(out, /^Crypto: Chainlink \(LINK\) \$19\.00 \(\+1\.00%, 24h change\)$/m, `got:\n${out}`);
   });
 
-  // Review on #12108: Avalanche's name is also a hazard, so it counts as a coin only beside "crypto".
-  it('Avalanche is a coin only when the question says crypto', () => {
+  // Review on #12108: Avalanche's name is also a hazard, so it counts as a coin only beside "crypto" or another named coin; its ticker AVAX always counts.
+  it('Avalanche is a coin only in crypto context, while explicit AVAX ticker and cross-coin comparisons work', () => {
     const crypto = { quotes: [...LIVE_CRYPTO.quotes, { name: 'Avalanche', symbol: 'AVAX', price: 21.5, change: -0.8, sparkline: [] }] };
     assert.equal(buildMarketData(null, null, extractKeywords('What is the avalanche risk in the Alps?'), undefined, { crypto }), '');
     assert.match(buildMarketData(null, null, extractKeywords('How is Avalanche crypto doing?'), undefined, { crypto }), /^Crypto: Avalanche \(AVAX\) \$21\.50 \(-0\.80%, 24h change\)$/m);
+    assert.match(buildMarketData(null, null, extractKeywords('What is AVAX trading at?'), undefined, { crypto }), /^Crypto: Avalanche \(AVAX\) \$21\.50 \(-0\.80%, 24h change\)$/m);
+    const compared = buildMarketData(null, null, extractKeywords('Compare Bitcoin and Avalanche'), undefined, { crypto });
+    assert.match(compared, /Bitcoin \(BTC\)/, `got:\n${compared}`);
+    assert.match(compared, /Avalanche \(AVAX\)/, `got:\n${compared}`);
+    // A prior-turn hazard word ("avalanche risk") must not hijack a follow-up "How is crypto doing?" to AVAX-only.
+    const followUp = buildMarketData(
+      null,
+      null,
+      extractKeywords('How is crypto doing? What is the avalanche risk in the Alps?'),
+      undefined,
+      { crypto, currentTurnTerms: extractKeywords('How is crypto doing?') },
+    );
+    assert.match(followUp, /Bitcoin \(BTC\)/, `got:\n${followUp}`);
+    assert.match(followUp, /Ethereum \(ETH\)/, `got:\n${followUp}`);
   });
 
   // Review on #12108: the seed lists a missing coin's neighbours, never a

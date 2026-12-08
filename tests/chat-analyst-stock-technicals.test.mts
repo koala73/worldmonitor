@@ -82,6 +82,17 @@ describe('#12097 — stock technical intent detection', () => {
       nowMs: Date.UTC(2026, 11, 7, 16, 0),
     });
     assert.deepEqual(requested, ['TSLA']);
+
+    // Non-stock trend questions must not request any stock history.
+    requested.length = 0;
+    for (const nonStock of ['Is inflation in an uptrend?', 'What are the global conflict trends?']) {
+      await loadAnalystStockTechnicals({
+        currentTurn: nonStock,
+        fetchHistory: async (symbol) => { requested.push(symbol); return null; },
+        nowMs: Date.UTC(2026, 11, 7, 16, 0),
+      });
+    }
+    assert.deepEqual(requested, []);
   });
 
   it('does not trigger on geopolitical, macro, or ticker-only questions', () => {
