@@ -6,6 +6,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { DIGEST_EMAIL_MAX_HTML_BYTES } from '../scripts/lib/digest-email-html.mjs';
 import { selectDigestChannelContent } from '../scripts/lib/digest-channel-content.mjs';
+import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
 
 const require = createRequire(import.meta.url);
 const savedEnv = { ...process.env };
@@ -96,7 +97,7 @@ for (const proof of ['legacy', 'unverified', 'verified'] as const) {
         sends.push(JSON.parse(String(init?.body)));
         return Response.json({ ok: true });
       },
-      parseDigestOnlyUser: () => ({ kind: 'unset' }),
+      fetchDigestRules, parseDigestOnlyUser: () => ({ kind: 'unset' }),
       fetchBriefOnlyUserIds: async () => [], buildBriefOnlyRules: () => [],
       composeBriefsForRun: async () => ({ briefByUser: new Map(), composeSuccess: 0, composeFailed: 0 }),
       readCooldownConfig: () => ({ invalidRaw: null, mode: 'off' }),

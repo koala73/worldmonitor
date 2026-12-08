@@ -115,6 +115,7 @@ import {
   leadGroundsAgainstStory,
 } from './lib/brief-llm.mjs';
 import { parseDigestOnlyUser } from './lib/digest-only-user.mjs';
+import { fetchDigestRules } from './lib/digest-rules-fetch.mjs';
 import {
   resolveNonDueSynthesisReuse,
   DEFAULT_NONDUE_SYNTHESIS_REUSE_MIN,
@@ -2377,46 +2378,28 @@ async function main() {
   // whether any story also ships in a digest. Never throws.
   await scanAndEnqueueWatchlistStoryEvents(nowMs);
 
-  let rules;
-  try {
-    const res = await fetch(`${CONVEX_SITE_URL}/relay/digest-rules`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${RELAY_SECRET}`,
-        'User-Agent': 'worldmonitor-digest/1.0',
-      },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) {
-      console.error('[digest] Failed to fetch rules:', res.status);
-      await writeDigestLastRunMeta({
-        startedAtMs: nowMs,
-        status: 'error',
-        errorReason: `fetch_rules_http_${res.status}`,
-      });
-      // Not a `return`: a run that never obtained its rules delivered nothing,
-      // and resolving main() here let the process exit 0 — Railway recorded
-      // the 2026-09-16 relay-auth outage (#8208) as a green cron until the
-      // /api/health staleness window elapsed (#8215). Exit non-zero, the same
-      // way the brief-compose gate at the end of main() does, so a 401/5xx
-      // from the relay shows red immediately. The seed-meta write above stays
-      // first so health still sees the reason.
-      await flushPendingLlmEvents();
-      process.exit(1);
-    }
-    rules = await res.json();
-  } catch (err) {
-    console.error('[digest] Fetch rules failed:', err.message);
+  // Retries network errors, timeouts, 5xx and 429 a few times before giving
+  // up (scripts/lib/digest-rules-fetch.mjs). A run that never obtains its
+  // rules delivered nothing, so it still exits non-zero: resolving main()
+  // here let the 2026-09-16 relay-auth outage (#8208) show as a green cron
+  // until the /api/health staleness window elapsed (#8215). The seed-meta
+  // write stays first so health still sees the reason.
+  const rulesFetch = await fetchDigestRules({
+    url: `${CONVEX_SITE_URL}/relay/digest-rules`,
+    secret: RELAY_SECRET,
+    fetchImpl: (...args) => fetch(...args),
+  });
+  if (!rulesFetch.ok) {
+    console.error('[digest] Fetch rules failed:', rulesFetch.errorReason);
     await writeDigestLastRunMeta({
       startedAtMs: nowMs,
       status: 'error',
-      errorReason: `fetch_rules_failed:${err.message}`,
+      errorReason: rulesFetch.errorReason,
     });
-    // Same contract as the non-ok branch: a network failure or timeout
-    // reaching the relay is a failed run, not a quiet one (#8215).
     await flushPendingLlmEvents();
     process.exit(1);
   }
+  let rules = rulesFetch.rules;
 
   if (!Array.isArray(rules)) {
     console.error('[digest] Malformed rules response: expected an array');

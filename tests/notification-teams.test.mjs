@@ -11,6 +11,7 @@ import { afterEach, describe, it } from 'node:test';
 import ts from 'typescript';
 import { ALLOWED_CHANNELS } from '../scripts/lib/digest-delivered-log.mjs';
 import { selectDigestChannelContent } from '../scripts/lib/digest-channel-content.mjs';
+import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
 
 const require = createRequire(import.meta.url);
 const https = require('node:https');
@@ -439,7 +440,7 @@ describe('digest cron Teams dispatch', () => {
       buildTeamsDigestPayload: teams.buildTeamsDigestPayload,
       stripSourceSuffix: (title) => title.replace(/ - Reuters$/, ''),
       sendTeamsPayload: async (url, payload) => { sends.push({ url, payload }); return { ok: status < 300, status, gone: status === 404 }; },
-      parseDigestOnlyUser: () => ({ kind: 'unset' }),
+      fetchDigestRules, parseDigestOnlyUser: () => ({ kind: 'unset' }),
       fetchBriefOnlyUserIds: async () => [], buildBriefOnlyRules: () => [],
       composeBriefsForRun: async () => ({ briefByUser: new Map(), composeSuccess: 0, composeFailed: 0 }),
       readCooldownConfig: () => ({ invalidRaw: null, mode: 'off' }),
