@@ -439,6 +439,19 @@ describe('Settings -> Embeds key lifecycle', () => {
     expect(origins.value).toBe('');
   });
 
+  it('keeps commas inside a pasted page URL and still splits comma-separated sites', async () => {
+    openPage('embeds');
+    input().value = 'reports';
+    const origins = panel('embeds')!.querySelector<HTMLTextAreaElement>('.embed-keys-origins-input')!;
+    origins.value = 'https://partner.example/report?ids=1,2\nhttps://a.example,https://b.example, https://c.example,';
+    button().click();
+
+    await vi.waitFor(() => expect(createEmbedKey).toHaveBeenCalledTimes(1));
+    expect(createEmbedKey).toHaveBeenCalledWith('reports', [
+      'https://partner.example', 'https://a.example', 'https://b.example', 'https://c.example',
+    ]);
+  });
+
   it('rejects an entry with no scheme before minting and keeps the form filled', async () => {
     openPage('embeds');
     input().value = 'marketing-site';

@@ -82,14 +82,20 @@ const MAX_EMBED_ORIGINS = 10;
 /**
  * Parse the Settings "allowed websites" field into bare origins.
  *
- * Entries are separated by commas, spaces or new lines. A pasted page URL is
- * reduced to its origin, because that is the only part the browser reports for
- * the embedding page. Returns `[]` for a blank field, which means any website.
+ * Entries are separated by spaces, new lines, or a comma before the next
+ * `http(s)://`. A pasted page URL is reduced to its origin, because that is
+ * the only part the browser reports for the embedding page. Returns `[]` for a blank field, which means any website.
  * Throws a user-facing message for an entry that has no http(s) scheme.
  */
 export function parseEmbedAllowedOrigins(text: string): string[] {
   const origins = new Set<string>();
-  for (const entry of text.split(/[\s,]+/)) {
+  // A comma separates sites only where the next one starts with a scheme, so a
+  // pasted page URL like `https://site.example/r?ids=1,2` stays whole.
+  const entries = text
+    .split(/\s+/)
+    .flatMap((token) => token.split(/,(?=https?:\/\/)/i))
+    .map((entry) => entry.replace(/^,+|,+$/g, ''));
+  for (const entry of entries) {
     if (!entry) continue;
     let url: URL;
     try {
