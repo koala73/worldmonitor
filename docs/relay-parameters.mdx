@@ -118,7 +118,11 @@ Cloudflare, Railway ingress, or another reverse proxy, callers sharing a proxy
 peer also share its route limit. Enforce per-visitor limits at the trusted edge
 and restrict direct origin access when deploying behind a proxy; the relay's
 peer limit remains a shared backstop. Authenticated routes retain their existing
-forwarded-IP handling.
+forwarded-IP handling. A request to a public route that carries a valid
+`RELAY_SHARED_SECRET` (the Vercel RSS and widget-agent proxies) uses that same
+authenticated bucket, so anonymous callers cannot exhaust the limit the site's
+own servers depend on. Unknown `/widget-agent/*` paths return 404 before any
+bucket is spent.
 
 | Variable | Set On | Default | Required | Purpose |
 | --- | --- | --- | --- | --- |

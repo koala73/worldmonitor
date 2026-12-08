@@ -265,6 +265,149 @@ describe("claimSubscription anonymous ownership proof", () => {
     expect(rows.oldSub).toBeNull();
   });
 
+  test("moves held payments attributed to the anonymous buyer so the claimant keeps portal access", async () => {
+    // Claims schedule cache work; fake timers keep it queued past the test.
+    vi.useFakeTimers({ now: NOW });
+    process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
+    process.env.DODO_API_KEY = "synthetic-portal-api-key";
+    dodoPortalMock.mockImplementation(async (customerId: string) => ({
+      link: `https://portal.example.test/${customerId}`,
+    }));
+    const t = convexTest(schema, modules);
+    await seedAnonClaimState(t);
+    const held = (resolvedUserId: string | undefined, webhookId: string) => ({
+      webhookId,
+      eventType: "payment.succeeded",
+      charged: true,
+      dodoCustomerId: "cus_anon_claim_001",
+      rawPayload: {},
+      eventTimestamp: NOW - DAY_MS,
+      receivedAt: NOW - DAY_MS,
+      lastSeenAt: NOW - DAY_MS,
+      occurrences: 1,
+      resolved: resolvedUserId !== undefined,
+      ...(resolvedUserId ? { resolvedUserId, resolvedAt: NOW - DAY_MS } : {}),
+    });
+    const ids = await t.run(async (ctx) => ({
+      mine: await ctx.db.insert("unattributedPaymentEvents", held(ANON_USER_ID, "msg_held_anon")),
+      other: await ctx.db.insert("unattributedPaymentEvents", held("user_someone_else", "msg_held_other")),
+    }));
+    await t.withIdentity(CLAIMANT_A).mutation(api.payments.billing.claimSubscription, {
+      anonId: ANON_USER_ID, claimToken: await signAnonClaimToken(ANON_USER_ID),
+    });
+    const rows = await t.run(async (ctx) => ({
+      mine: await ctx.db.get(ids.mine),
+      other: await ctx.db.get(ids.other),
+    }));
+    expect(rows.mine?.resolvedUserId).toBe(CLAIMANT_A.subject);
+    expect(rows.other?.resolvedUserId).toBe("user_someone_else");
+
+    // The other buyer's held charge still blocks; without it the claimant's
+    // portal opens.
+    await expect(t.withIdentity(CLAIMANT_A).action(api.payments.billing.getCustomerPortalUrl, {}))
+      .rejects.toThrow("SHARED_CUSTOMER");
+    await t.run((ctx) => ctx.db.delete(ids.other));
+    await expect(t.withIdentity(CLAIMANT_A).action(api.payments.billing.getCustomerPortalUrl, {}))
+      .resolves.toEqual({ portal_url: "https://portal.example.test/cus_anon_claim_001" });
+  });
+
+  test("moves held attributions found through claimed subscriptions when a signed checkout already took the customer row", async () => {
+    // Claims schedule cache work; fake timers keep it queued past the test.
+    vi.useFakeTimers({ now: NOW });
+    process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
+    const t = convexTest(schema, modules);
+    const heldId = await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: ANON_USER_ID,
+        dodoSubscriptionId: "sub_anon_moved_customer",
+        dodoProductId: PRODUCT_CATALOG.pro_monthly.dodoProductId!,
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: NOW - DAY_MS,
+        currentPeriodEnd: NOW + 30 * DAY_MS,
+        dodoCustomerId: "cus_moved_to_claimant",
+        rawPayload: {},
+        updatedAt: NOW,
+      });
+      // A later signed-in checkout already moved the customer row.
+      await ctx.db.insert("customers", {
+        userId: CLAIMANT_A.subject,
+        dodoCustomerId: "cus_moved_to_claimant",
+        email: "anon@example.com",
+        normalizedEmail: "anon@example.com",
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      return ctx.db.insert("unattributedPaymentEvents", {
+        webhookId: "msg_held_moved",
+        eventType: "payment.succeeded",
+        charged: true,
+        dodoCustomerId: "cus_moved_to_claimant",
+        rawPayload: {},
+        eventTimestamp: NOW - DAY_MS,
+        receivedAt: NOW - DAY_MS,
+        lastSeenAt: NOW - DAY_MS,
+        occurrences: 1,
+        resolved: true,
+        resolvedUserId: ANON_USER_ID,
+        resolvedAt: NOW - DAY_MS,
+      });
+    });
+    await t.withIdentity(CLAIMANT_A).mutation(api.payments.billing.claimSubscription, {
+      anonId: ANON_USER_ID, claimToken: await signAnonClaimToken(ANON_USER_ID),
+    });
+    expect((await t.run((ctx) => ctx.db.get(heldId)))?.resolvedUserId).toBe(CLAIMANT_A.subject);
+  });
+
+  test.each([true, false])("moves held attributions found through claimed pass payments (stable column: %s)", async (stableColumn) => {
+    // Claims schedule cache work; fake timers keep it queued past the test.
+    vi.useFakeTimers({ now: NOW });
+    process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
+    const t = convexTest(schema, modules);
+    const heldId = await t.run(async (ctx) => {
+      // A pass leaves only payment rows: no subscription, and a later signed
+      // checkout already moved the customer row to the claimant.
+      await ctx.db.insert("paymentEvents", {
+        userId: ANON_USER_ID,
+        dodoPaymentId: "pay_anon_pass",
+        type: "charge",
+        amount: 1999,
+        currency: "USD",
+        status: "succeeded",
+        planKey: "pro_pass_30d",
+        ...(stableColumn ? { dodoCustomerId: "cus_anon_pass" } : {}),
+        rawPayload: { customer: { customer_id: "cus_anon_pass" } },
+        occurredAt: NOW - DAY_MS,
+      });
+      await ctx.db.insert("customers", {
+        userId: CLAIMANT_A.subject,
+        dodoCustomerId: "cus_anon_pass",
+        email: "anon@example.com",
+        normalizedEmail: "anon@example.com",
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      return ctx.db.insert("unattributedPaymentEvents", {
+        webhookId: "msg_held_pass",
+        eventType: "payment.succeeded",
+        charged: true,
+        dodoCustomerId: "cus_anon_pass",
+        rawPayload: {},
+        eventTimestamp: NOW - DAY_MS,
+        receivedAt: NOW - DAY_MS,
+        lastSeenAt: NOW - DAY_MS,
+        occurrences: 1,
+        resolved: true,
+        resolvedUserId: ANON_USER_ID,
+        resolvedAt: NOW - DAY_MS,
+      });
+    });
+    await t.withIdentity(CLAIMANT_A).mutation(api.payments.billing.claimSubscription, {
+      anonId: ANON_USER_ID, claimToken: await signAnonClaimToken(ANON_USER_ID),
+    });
+    expect((await t.run((ctx) => ctx.db.get(heldId)))?.resolvedUserId).toBe(CLAIMANT_A.subject);
+  });
+
   test("moves anonymous checkout session rows to the claimant so account deletion finds them", async () => {
     process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
     const t = convexTest(schema, modules);
