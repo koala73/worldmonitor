@@ -2709,11 +2709,19 @@ fn main() {
         let confirm_dir = webkit_sandbox_state_dir
             .clone()
             .filter(|_| webkit_sandbox_decision == webkit_sandbox::Decision::Enable);
+        let first_load_logged = std::sync::atomic::AtomicBool::new(false);
         builder.on_page_load(move |webview, payload| {
+            if webview.label() != "main"
+                || payload.event() != tauri::webview::PageLoadEvent::Finished
+            {
+                return;
+            }
             if let Some(dir) = &confirm_dir {
-                if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Finished {
-                    webkit_sandbox::confirm_page_loaded(dir);
-                }
+                webkit_sandbox::confirm_page_loaded(dir);
+            }
+            if !first_load_logged.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                append_desktop_log(webview.app_handle(), "INFO", "Main window loaded a page");
+                eprintln!("[tauri] Main window loaded a page");
             }
         })
     };

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Launches the Linux AppImage on $DISPLAY and checks that its WebKit web
 # process is alive and, as expected, inside or outside the bubblewrap sandbox
-# (#12229). A live UI process alone proves nothing: a web process that died
-# or never started leaves a blank window behind a running app.
+# (#12229), and that the main window loaded a page. A live UI process alone
+# proves nothing: a web process that died or never started leaves a blank
+# window behind a running app. "unsandboxed" expects the app's bubblewrap probe
+# to fail, as it does with user namespaces turned off.
 #
 # usage: smoke-linux-webkit-sandbox.sh <AppImage> <sandboxed|unsandboxed> [screenshot.png]
 set -uo pipefail
@@ -16,7 +18,7 @@ EXPECT=$2
 SCREENSHOT=${3:-}
 case "$EXPECT" in
   sandboxed) LOG_LINE='WebKit web content runs in the bubblewrap sandbox' ;;
-  unsandboxed) LOG_LINE='WebKit web content runs without the bubblewrap sandbox' ;;
+  unsandboxed) LOG_LINE='WebKit web content runs without the bubblewrap sandbox: bubblewrap probe failed' ;;
   *)
     echo "::error::expectation must be sandboxed or unsandboxed, got '$EXPECT'" >&2
     exit 2
@@ -91,6 +93,12 @@ kill -0 "$WEB_PID" 2>/dev/null && [ "$(web_process)" = "$WEB_PID" ] ||
 if has_bwrap_ancestor "$WEB_PID"; then ACTUAL=sandboxed; else ACTUAL=unsandboxed; fi
 [ "$ACTUAL" = "$EXPECT" ] || fail "The WebKit web process runs $ACTUAL; expected $EXPECT"
 grep -qF "$LOG_LINE" "$LOG" || fail "The app log lacks '$LOG_LINE'"
+grep -qF 'Main window loaded a page' "$LOG" || fail "The main window never finished loading a page"
+# A sandboxed launch that loaded a page clears its crash-loop marker.
+PENDING="${XDG_DATA_HOME:-$HOME/.local/share}/app.worldmonitor.desktop/webkit-sandbox-pending"
+if [ "$EXPECT" = sandboxed ] && [ -e "$PENDING" ]; then
+  fail "$PENDING is still present after the page loaded"
+fi
 
 echo "✅ WebKit web process $WEB_PID is alive and $ACTUAL"
 grep -F 'WebKit web content runs' "$LOG" || true

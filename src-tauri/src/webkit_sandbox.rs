@@ -32,6 +32,7 @@ pub struct Tools {
     pub bwrap: PathBuf,
     pub dbus_proxy: PathBuf,
     pub probe_timeout: Duration,
+    pub app_running: fn(u32) -> bool,
 }
 
 impl Tools {
@@ -48,6 +49,7 @@ impl Tools {
             bwrap: PathBuf::from(bwrap),
             dbus_proxy: PathBuf::from(dbus_proxy),
             probe_timeout: Duration::from_secs(5),
+            app_running: same_app_running,
         }
     }
 }
@@ -97,7 +99,17 @@ pub fn decide(
         return Decision::Unavailable("no data directory to record the attempt in".to_string());
     };
     let pending = state_dir.join(PENDING_FILE);
-    if fs::read_to_string(&pending).is_ok_and(|recorded| recorded.trim() == version) {
+    // A copy of the app that is still starting has not had time to load a
+    // page; only a recorded launch that is gone counts as a failure.
+    let failed_attempt = fs::read_to_string(&pending).is_ok_and(|recorded| {
+        let mut fields = recorded.split_whitespace();
+        fields.next() == Some(version)
+            && !fields
+                .next()
+                .and_then(|pid| pid.parse().ok())
+                .is_some_and(tools.app_running)
+    });
+    if failed_attempt {
         return Decision::Unavailable(format!(
             "the last launch of {version} with the sandbox on never loaded a page, so it stays \
              off until the next version (delete {} to try again)",
@@ -112,13 +124,24 @@ pub fn decide(
         return Decision::Unavailable(format!("bubblewrap probe failed: {reason}"));
     }
 
-    if let Err(err) = fs::create_dir_all(state_dir).and_then(|()| fs::write(&pending, version)) {
+    if let Err(err) = fs::create_dir_all(state_dir)
+        .and_then(|()| fs::write(&pending, format!("{version} {}", std::process::id())))
+    {
         return Decision::Unavailable(format!(
             "could not record the attempt in {}: {err}",
             pending.display()
         ));
     }
     Decision::Enable
+}
+
+/// Whether `pid` is another running copy of this app. Each AppImage launch
+/// mounts its own copy of the binary, so the process name is compared rather
+/// than the executable path.
+fn same_app_running(pid: u32) -> bool {
+    pid != std::process::id()
+        && fs::read(format!("/proc/{pid}/comm"))
+            .is_ok_and(|comm| fs::read("/proc/self/comm").is_ok_and(|own| own == comm))
 }
 
 pub fn confirm_page_loaded(state_dir: &Path) {
@@ -229,6 +252,7 @@ mod tests {
                     bwrap,
                     dbus_proxy,
                     probe_timeout: Duration::from_millis(500),
+                    app_running: |_| false,
                 },
                 dir,
             }
@@ -283,7 +307,7 @@ mod tests {
         let fx = Fixture::new("enable", "exit 0");
         assert_eq!(fx.decide(&[], "2.11.12"), Decision::Enable);
         assert_eq!(fx.probe_runs(), 1);
-        assert_eq!(fx.pending().as_deref(), Some("2.11.12"));
+        assert!(fx.pending().unwrap().starts_with("2.11.12 "));
     }
 
     #[test]
@@ -381,11 +405,42 @@ mod tests {
     }
 
     #[test]
+    fn a_second_instance_started_while_the_first_loads_keeps_the_sandbox() {
+        let mut fx = Fixture::new("concurrent", "exit 0");
+        assert_eq!(fx.decide(&[], "2.11.12"), Decision::Enable);
+        // The first instance is still running and has not loaded a page yet.
+        fx.tools.app_running = |_| true;
+        assert_eq!(fx.decide(&[], "2.11.12"), Decision::Enable);
+        assert_eq!(fx.probe_runs(), 2);
+    }
+
+    #[test]
+    fn the_attempt_records_the_launching_process() {
+        let fx = Fixture::new("pid", "exit 0");
+        assert_eq!(fx.decide(&[], "2.11.12"), Decision::Enable);
+        assert_eq!(
+            fx.pending().as_deref(),
+            Some(format!("2.11.12 {}", std::process::id()).as_str())
+        );
+    }
+
+    #[test]
+    fn only_another_running_copy_of_the_app_counts_as_a_launch_in_progress() {
+        assert!(!same_app_running(std::process::id()));
+        let _lock = script_lock();
+        let mut other = Command::new("sleep").arg("5").spawn().unwrap();
+        assert!(!same_app_running(other.id()));
+        let _ = other.kill();
+        let _ = other.wait();
+        assert!(!same_app_running(other.id()));
+    }
+
+    #[test]
     fn a_new_version_tries_the_sandbox_again() {
         let fx = Fixture::new("upgrade", "exit 0");
         assert_eq!(fx.decide(&[], "2.11.12"), Decision::Enable);
         assert_eq!(fx.decide(&[], "2.11.13"), Decision::Enable);
-        assert_eq!(fx.pending().as_deref(), Some("2.11.13"));
+        assert!(fx.pending().unwrap().starts_with("2.11.13 "));
     }
 
     #[test]
