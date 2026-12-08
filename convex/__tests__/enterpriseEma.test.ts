@@ -310,6 +310,18 @@ describe("member exchange", () => {
     expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true, userId: MEMBER });
   });
 
+  test("repeating express setup with the same issuer keeps the tenant-less proof", async () => {
+    const { t, accountId } = await setup();
+    await enableWithIssuer(t);
+    expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true });
+    await secondAccount(t);
+    await t.withIdentity(identity(OUTSIDER, "o@other.com")).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+
+    expect(await t.mutation(internal.enterpriseSeats.applyEmaSetup, { userId: ADMIN, accountId, issuer: ISSUER }))
+      .toEqual({ ok: true, audTenant: accountId });
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ accountId });
+  });
+
   test("a tenant-scoped or failed sign-in proves nothing for tenant-less resolution", async () => {
     const { t, accountId } = await setup();
     await enableWithIssuer(t);

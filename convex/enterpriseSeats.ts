@@ -740,8 +740,10 @@ export const applyEmaSetup = internalMutation({
       .query("enterpriseEmaIssuers")
       .withIndex("by_accountId", (q) => q.eq("accountId", account._id))
       .collect();
-    for (const row of current) await ctx.db.delete(row._id);
-    await ctx.db.insert("enterpriseEmaIssuers", { accountId: account._id, issuer: args.issuer, createdAt: now });
+    // Keep the same issuer's row so its tenant-less proof survives a repeat setup.
+    const kept = current.find((row) => row.issuer === args.issuer);
+    for (const row of current) if (row !== kept) await ctx.db.delete(row._id);
+    if (!kept) await ctx.db.insert("enterpriseEmaIssuers", { accountId: account._id, issuer: args.issuer, createdAt: now });
     if (account.emaEnabledAt === undefined) await ctx.db.patch(account._id, { emaEnabledAt: now });
     return { ok: true, audTenant: account._id };
   },
