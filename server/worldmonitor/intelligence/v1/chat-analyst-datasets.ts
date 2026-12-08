@@ -977,6 +977,7 @@ function selectConflictMonths(months: CountryMonthEntry[], maxMonths: number, re
   if (months.length <= maxMonths || requested.size === 0) return months.slice(0, maxMonths);
   const picked = new Map<string, CountryMonthEntry>();
   for (const m of months) {
+    if (picked.size >= maxMonths) break;
     if (requested.has(m.month)) picked.set(m.month, m);
   }
   for (const m of months) {
