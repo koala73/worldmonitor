@@ -1,7 +1,7 @@
 import feeds from './shared/regional-energy-feeds.json' with { type: 'json' };
 import { readFileSync } from 'node:fs';
-import { rootCertificates } from 'node:tls';
-import { Agent, fetch as undiciFetch } from 'undici';
+import { checkServerIdentity, rootCertificates } from 'node:tls';
+import { Agent, buildConnector, fetch as undiciFetch } from 'undici';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import { assertZipExpansionWithin } from './_zip-expansion.mjs';
 import {
@@ -62,11 +62,74 @@ const issuerAgents = new Map();
 // @railway-runtime-dependency ./data/regional-energy/pgcb-issuer.pem
 // @railway-runtime-dependency ./data/regional-energy/petrobangla-issuer.pem
 
+// Owner-approved, time-boxed exceptions for a provider whose certificate has
+// expired. ZERA's *.zera.co.zw certificate (RapidSSL, serial
+// 04B2C5AC5AAE081820F1B5D38DB8A02E) expired on 2026-12-02 and was still being
+// served on 2026-12-08 (#11967). Its chain verified cleanly as of 2026-11-30, so
+// expiry is its only fault. The allowance accepts exactly that certificate,
+// only for an expiry error, and lapses on `until`; after that the feed fails
+// TLS again and health reports it stale.
+export const EXPIRED_CERT_ALLOWANCES = {
+  'www.zera.co.zw': {
+    fingerprint256: '91:15:2E:4E:54:E2:B0:44:BE:36:6D:09:1A:E3:CB:75:C2:93:B3:32:39:5F:20:85:9D:09:15:0A:12:0C:53:01',
+    until: Date.parse('2027-01-07T00:00:00Z'),
+  },
+};
+const allowanceAgents = new Map();
+
+function expiredCertProblem(socket, { hostname, fingerprint256, until, nowMs }) {
+  // No error means Node's chain and hostname checks both passed (a renewed
+  // certificate): nothing to excuse.
+  const error = socket.authorizationError;
+  if (!error) return null;
+  const code = String(error?.code ?? error);
+  const fail = (message, errCode = code) => Object.assign(new Error(message), { code: errCode });
+  if (nowMs >= until) return fail(`${hostname} expired-certificate allowance ended ${new Date(until).toISOString().slice(0, 10)} (${code})`);
+  if (code !== 'CERT_HAS_EXPIRED') return fail(`${hostname} TLS verification failed: ${code}`);
+  // Node reports a single verification error, and expiry hides any other
+  // fault in the chain. The fingerprint pin is therefore the trust anchor: a
+  // server can only complete the handshake with this exact certificate by
+  // holding its private key.
+  const cert = socket.getPeerCertificate();
+  if (cert?.fingerprint256 !== fingerprint256) return fail(`${hostname} certificate does not match the pinned expired certificate`);
+  // Node skips the hostname check once chain verification fails, so run it here.
+  return checkServerIdentity(hostname, cert) ?? null;
+}
+
+// An undici Agent that tolerates one pinned, expired certificate for
+// `hostname`. TLS sessions are not cached, so every connection is re-checked.
+// `ca` replaces the trust store; only tests pass it.
+export function expiredCertAllowanceAgent({ hostname, fingerprint256, until, now = Date.now, ca }) {
+  const connector = buildConnector({ rejectUnauthorized: false, maxCachedSessions: 0, ...(ca ? { ca } : {}) });
+  return new Agent({
+    connect(opts, callback) {
+      return connector(opts, (err, socket) => {
+        if (err) return callback(err);
+        const problem = expiredCertProblem(socket, { hostname, fingerprint256, until, nowMs: now() });
+        if (problem) {
+          socket.destroy();
+          return callback(problem);
+        }
+        return callback(null, socket);
+      });
+    },
+  });
+}
+
 function sourceFetch(url, options) {
+  const hostname = new URL(url).hostname;
+  const allowance = EXPIRED_CERT_ALLOWANCES[hostname];
+  if (allowance && Date.now() < allowance.until) {
+    if (!allowanceAgents.has(hostname)) {
+      console.warn(`  [regional-energy] ${hostname}: accepting its pinned expired certificate until ${new Date(allowance.until).toISOString().slice(0, 10)} (#11967)`);
+      allowanceAgents.set(hostname, expiredCertAllowanceAgent({ hostname, ...allowance }));
+    }
+    return undiciFetch(url, { ...options, dispatcher: allowanceAgents.get(hostname) });
+  }
   const issuer = {
     'erp.powergrid.gov.bd': 'pgcb',
     'petrobangla.org.bd': 'petrobangla',
-  }[new URL(url).hostname];
+  }[hostname];
   if (!issuer) return globalThis.fetch(url, options);
   if (!issuerAgents.has(issuer)) {
     // These servers omit their intermediates. Complete their chains using
