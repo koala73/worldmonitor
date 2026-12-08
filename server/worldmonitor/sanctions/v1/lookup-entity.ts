@@ -19,7 +19,10 @@ export const lookupSanctionEntity: SanctionsServiceHandler['lookupSanctionEntity
     ? Math.min(Math.max(Math.trunc(req.maxResults), 1), 50) : 10;
   const raw = await getCachedJson(ENTITY_INDEX_KEY, true);
   if (!Array.isArray(raw)) return { results: [], total: 0, source: 'unavailable' };
-  const index = sanctionsIndexRecords(raw);
+  // A company under a listed party (premium US restricted-party rows, `lp`) is
+  // not a listing, and this response has no field to say so. MCP screening
+  // returns those rows with their empty `sl` and listed-party ids instead.
+  const index = sanctionsIndexRecords(raw).filter(entry => !entry.lp?.length);
   if (!index.length) return { results: [], total: 0, source: 'unavailable' };
   const lists = [...new Set(index.flatMap(entry => entry.sl?.length ? entry.sl : [entry.id.split(':')[0] ?? 'OFAC']))].sort();
   const matches = screenSanctions(index, q);

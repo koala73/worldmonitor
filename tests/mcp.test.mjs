@@ -4967,6 +4967,13 @@ describe('get_sanctions_data screening contract', () => {
     }
     assert.equal(tool._postFilter({ pressure: null }, {}).pressure, null);
   });
+  it('accepts a one-digit CIK to screen but still needs two characters for a name', () => {
+    const rows = [{ id: 'US-889:us_far_889-alpha', name: 'Alpha Holdings', et: 'entity', cc: [], pr: [], ids: ['cik:9'], sl: ['US-889'] }];
+    assert.equal(tool.inputSchema.properties.screen.minLength, 1);
+    const result = tool._postFilter({ entities: rows, pressure: null }, { screen: '9' });
+    assert.deepEqual(result.entities.map(e => [e.id, e.matched_on]), [['US-889:us_far_889-alpha', 'identifier']]);
+    assert.throws(() => tool._postFilter({ entities: rows, pressure: null }, { screen: 'x' }), err => err.name === 'RpcValidationError');
+  });
   it('screens aliases before limiting and composes country, type and primary-name filters', () => {
     const data = { entities: index, pressure: { entries: [], countries: [] } };
     const result = tool._postFilter(structuredClone(data), { screen: 'Northern Star', min_score: 100, country: 'RU', entity_type: 'vessel', limit: 1 });

@@ -102,7 +102,7 @@ An OFAC designation takes its country from its address. `pressure.flagRegistries
 | `country` | string | Country to filter sanctioned entities and pressure scores to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. Unresolved inputs return Invalid params. Omit this filter to allow entries without a country code to match, including entries from the four US restricted-party lists. |
 | `entity_type` | string | Entity type to keep, matched as a case-insensitive substring: "vessel", "aircraft", "individual" or "entity". Consolidated Screening List rows are typed "unspecified". |
 | `query` | string | Keep only sanctioned entities whose name contains this text (case-insensitive). |
-| `screen` | string | Name, alias or IMO number to screen against the seeded lists. Names are fuzzy-matched by tokens; an IMO number must match exactly. Cannot be combined with changes_since_days. |
+| `screen` | string | Name, alias, IMO number, or LEI, UEI, EIN or CIK (bare or prefixed, e.g. "LEI 5493001NTNQJDH60PM02") to screen against the seeded lists. Names are fuzzy-matched by tokens; identifiers must match exactly. Cannot be combined with changes_since_days. |
 | `min_score` | number | Lowest match score to return with screen. 100 is an exact identifier or name match; lower scores are partial token overlaps. Ignored without screen. |
 | `changes_since_days` | integer | Look-back window in days for designation and removal history. Returns history instead of entities; country, entity_type and query filter its events, and gaps remain visible on every page. |
 | `changes_cursor` | string | changes.nextCursor from the previous history page; resend the same filters with it. If the seeded history has changed, the cursor is rejected; restart without it. |
