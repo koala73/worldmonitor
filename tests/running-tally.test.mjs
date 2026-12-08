@@ -199,6 +199,9 @@ const NEW_EVENTS = [
   'Israel fires 20 missiles in one week of national mourning',
   'Gunmen kill 50 at a cattle market held every week in Nigeria',
   'Gunmen kill 30 at a bus station used every day',
+  'Hajj stampede: annual pilgrimage deaths rise to 1,400',
+  'Shelling kills 20 in Khartoum, as daily casualties rise',
+  'Shelling kills 20 in Khartoum as weekly death toll rises',
 ];
 
 describe('isRunningTally', () => {

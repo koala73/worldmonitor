@@ -58,7 +58,7 @@ const SAME_CLAUSE_GAP = String.raw`${SAME_CLAUSE_CHAR}{0,60}`;
 // same-clause background/future phrase ("after at least 10 strikes", "after
 // firing 200 drones", "will launch 200 missiles in three days"):
 // isMultiDayTally checks that at each possible start.
-const BACKGROUND_WORD_RE = /\b(?:after|following|despite|amid|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|(?:going|set|due|expected|scheduled)\s+to)\b/gi;
+const BACKGROUND_WORD_RE = /\b(?:after|following|despite|amid|as|while|when|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|(?:going|set|due|expected|scheduled)\s+to)\b/gi;
 const BACKGROUND_REACH = 80;
 const NOT_TOMORROW_IN_CLAUSE = String.raw`(?!${CLAUSE_CHAR}{0,40}\btomorrow\b)`;
 const CASUALTY_TALLY = String.raw`(?:\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${CASUALTY_NOUN}\b|\b${CASUALTY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b|\bdeath toll\b)${NOT_TOMORROW_IN_CLAUSE}`;
@@ -91,7 +91,7 @@ const CALENDAR_PERIOD = String.raw`(?:the\s+month\s+of\s+${ANY_MONTH}|${UNAMBIGU
 const EXTENDED_PERIOD_WINDOW = String.raw`(?:(?:in|during|over|within|for|throughout)\s+(?:the\s+)?(?:course\s+of\s+)?(?:(?:past|last)\s+)?(?:(?:a|one|the|a\s+single)\s+(?:week|month|year)|${COUNT}\s+(?:weeks|months|years))${NOT_RELATIVE_TIME}${NOT_NON_CAMPAIGN_OF}|(?:in|during|over|for|throughout)\s+${CALENDAR_PERIOD})`;
 const TALLY_WINDOW = String.raw`(?:${MULTI_DAY_WINDOW}|${PERIODIC_RATE}|${EXTENDED_PERIOD_WINDOW})`;
 const PERIODIC_ADJ = String.raw`(?:monthly|weekly|yearly|annual|daily)`;
-const PERIODIC_MODIFIER = String.raw`(?:(?!(?:after|before|during|following|amid|over|in|on|at|to|from|by|for|with|without|of|as|while|when|despite|until|since|against|under|through|between|into|towards?|around|about|but|and|or)\b)[A-Za-z'\u2019-]+\s+){0,2}`;
+const PERIODIC_MODIFIER = String.raw`(?:(?:civilian|military|soldier|child|children|reported|official|overall|combined|total|conflict|war)\s+){0,2}`;
 const PERIODIC_TOLL_NOUN = String.raw`(?:death\s+toll|toll|deaths|fatalities|casualties|killings)`;
 const AVERAGE_DAILY_WINDOW = String.raw`(?:on\s+average${SAME_CLAUSE_SHORT}a\s+day|a\s+day${SAME_CLAUSE_SHORT}on\s+average)${NOT_RELATIVE_TIME}`;
 // Countable singular attack nouns only — uncountable mass-action nouns
