@@ -2053,6 +2053,13 @@ describe('#12106 — crypto, European indices and the dollar index reach the Mar
     assert.match(out, /^Crypto: Chainlink \(LINK\) \$19\.00 \(\+1\.00%, 24h change\)$/m, `got:\n${out}`);
   });
 
+  // Review on #12108: Avalanche's name is also a hazard, so it counts as a coin only beside "crypto".
+  it('Avalanche is a coin only when the question says crypto', () => {
+    const crypto = { quotes: [...LIVE_CRYPTO.quotes, { name: 'Avalanche', symbol: 'AVAX', price: 21.5, change: -0.8, sparkline: [] }] };
+    assert.equal(buildMarketData(null, null, extractKeywords('What is the avalanche risk in the Alps?'), undefined, { crypto }), '');
+    assert.match(buildMarketData(null, null, extractKeywords('How is Avalanche crypto doing?'), undefined, { crypto }), /^Crypto: Avalanche \(AVAX\) \$21\.50 \(-0\.80%, 24h change\)$/m);
+  });
+
   // Review on #12108: the seed lists a missing coin's neighbours, never a
   // stand-in, so "bitcoin in crypto" must not fall back to Ethereum's line.
   it('a named coin the snapshot lacks gets no stand-in coin', () => {
@@ -2116,6 +2123,17 @@ describe('#12106 — assembleAnalystContext reads crypto and the dollar index on
       const ctx = await assembleAnalystContext(undefined, 'all', 'What is the dollar index doing?', 'What is the dollar index doing?');
       assert.match(ctx.marketData, /US Dollar Index \(DX-Y\.NYB\) 104\.66 \(-0\.23%/, `got:\n${ctx.marketData}`);
       assert.ok(!harness.requestedKeys.includes('market:crypto:v1'));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  // Review on #12108: "avalanche" is a hazard before it is a coin.
+  it('an avalanche hazard question does not read crypto', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      await assembleAnalystContext(undefined, 'all', 'What is the avalanche risk in the Alps?', 'What is the avalanche risk in the Alps?');
+      assert.ok(!harness.requestedKeys.includes('market:crypto:v1'), `read ${harness.requestedKeys.join(', ')}`);
     } finally {
       harness.restore();
     }
