@@ -304,14 +304,19 @@ test('publication receipts identify the publisher and deployment with bounded id
   }
 });
 
-// Sentry WORLDMONITOR-1AG: one failed GDACS type opened a health incident on the
-// first run even though its validated records were retained for nine hours.
-// Each retained source now carries its own consecutive-failure count, and
-// health holds a single miss as pending until the second consecutive miss —
-// the grace the NHC and CWFIS sources already have.
-function classify(data, now) {
+// Sentry WORLDMONITOR-1AG: transient GDACS or EONET misses and single
+// deploy-killed runs opened health incidents while validated records were still
+// retained (9h / 18h). Health holds retained misses as pending until 4
+// consecutive misses, 6h of remaining retention, or the bounded pending window.
+function classify(data, now, metaOverride = {}) {
   const key = health.BOOTSTRAP_KEYS.naturalEvents;
-  const meta = { fetchedAt: data.fetchedAt, recordCount: data.events.length, ...naturalEventsAfterPublish(data).freshnessMetaPatch };
+  const patch = naturalEventsAfterPublish(data).freshnessMetaPatch;
+  const meta = {
+    fetchedAt: patch.lastSourceAttemptAt ?? data.fetchedAt,
+    recordCount: data.events.length,
+    ...patch,
+    ...metaOverride,
+  };
   return health.classifyKey('naturalEvents', key, { allowOnDemand: false }, {
     keyStrens: new Map([[key, 1000]]), keyErrors: new Map(), keyMetaErrors: new Map(),
     keyMetaValues: new Map([[health.SEED_META.naturalEvents.key, JSON.stringify(meta)]]), now,
@@ -339,35 +344,81 @@ test('retained sources count consecutive failures from the first miss and reset 
   assert.equal(recovered._sourceSnapshots['gdacs:FL'].firstFailureAt, null);
 });
 
-test('a single retained GDACS or EONET miss is pending; the second consecutive miss is an incident', async () => {
+test('retained GDACS or EONET misses stay pending through 3 runs and alarm SEED_ERROR on the 4th', async () => {
+  const RUN = 30 * 60_000;
   for (const source of ['gdacs:FL', 'eonet']) {
-    const first = await run();
-    const second = await run({ previousSources: first._sourceSnapshots, now: NOW + HOUR, failures: [source] });
-    const pending = classify(second, NOW + HOUR);
-    assert.equal(typeof pending.sourceFailurePendingUntil, 'string', source);
-    assert.equal(health.healthStatusBucket(pending, NOW + HOUR), 'ok', source);
-    assert.equal(isIncident(pending, NOW + HOUR), false, source);
-    const third = await run({ previousSources: second._sourceSnapshots, now: NOW + 2 * HOUR, failures: [source] });
-    const alarm = classify(third, NOW + 2 * HOUR);
+    let prev = (await run())._sourceSnapshots;
+    for (let miss = 1; miss <= 3; miss++) {
+      const at = NOW + miss * RUN;
+      const data = await run({ previousSources: prev, now: at, failures: [source] });
+      const pending = classify(data, at);
+      assert.equal(typeof pending.sourceFailurePendingUntil, 'string', `${source} miss ${miss}`);
+      assert.equal(health.healthStatusBucket(pending, at), 'ok', `${source} miss ${miss}`);
+      assert.equal(isIncident(pending, at), false, `${source} miss ${miss}`);
+      prev = data._sourceSnapshots;
+    }
+    const fourthAt = NOW + 4 * RUN;
+    const fourth = await run({ previousSources: prev, now: fourthAt, failures: [source] });
+    const alarm = classify(fourth, fourthAt);
+    assert.equal(alarm.status, 'SEED_ERROR', source);
     assert.equal(alarm.sourceFailurePendingUntil, undefined, source);
-    assert.equal(isIncident(alarm, NOW + 2 * HOUR), true, source);
+    assert.equal(isIncident(alarm, fourthAt), true, source);
   }
 });
 
-test('a single retained miss stays pending until the next */30 run can publish', async () => {
-  // seed-natural-events is the sole producer, every 30 min. Railway starts it
-  // up to ~3 min late and a run takes well under a minute.
-  const RUN = 30 * 60_000;
-  const missAt = NOW + RUN;
+test('a retained source alarms SEED_ERROR once remaining retention drops to 6h or below', async () => {
+  const MIN = 60_000;
   const first = await run();
-  const second = await run({ previousSources: first._sourceSnapshots, now: missAt, failures: ['gdacs:FL'] });
-  const nextVerdictAt = missAt + RUN + 4 * 60_000;
-  const waiting = classify(second, nextVerdictAt);
-  assert.equal(typeof waiting.sourceFailurePendingUntil, 'string');
-  assert.equal(isIncident(waiting, nextVerdictAt), false);
-  // No verdict an hour after the miss means the producer stopped: alarm.
-  const silent = missAt + 61 * 60_000;
-  assert.equal(isIncident(classify(second, silent), silent), true);
+
+  const gdacsMiss = await run({ previousSources: first._sourceSnapshots, now: NOW + 2 * HOUR, failures: ['gdacs:FL'] });
+  const aboveFloor = NOW + 3 * HOUR - MIN;
+  const pendingGdacs = classify(gdacsMiss, aboveFloor);
+  assert.equal(typeof pendingGdacs.sourceFailurePendingUntil, 'string');
+  assert.equal(isIncident(pendingGdacs, aboveFloor), false);
+
+  for (const at of [NOW + 3 * HOUR, NOW + 3 * HOUR + MIN]) {
+    const alarm = classify(gdacsMiss, at, { fetchedAt: at });
+    assert.equal(alarm.status, 'SEED_ERROR');
+    assert.equal(alarm.sourceFailurePendingUntil, undefined);
+    assert.equal(isIncident(alarm, at), true);
+  }
+
+  const eonetMiss = await run({ previousSources: first._sourceSnapshots, now: NOW + 11 * HOUR + 30 * MIN, failures: ['eonet'] });
+  assert.equal(isIncident(classify(eonetMiss, NOW + 11 * HOUR + 30 * MIN), NOW + 11 * HOUR + 30 * MIN), false);
+  const eonetAtFloor = classify(eonetMiss, NOW + 12 * HOUR, { fetchedAt: NOW + 12 * HOUR });
+  assert.equal(eonetAtFloor.status, 'SEED_ERROR');
+  assert.equal(eonetAtFloor.sourceFailurePendingUntil, undefined);
+  assert.equal(isIncident(eonetAtFloor, NOW + 12 * HOUR), true);
+});
+
+test('retained misses stay pending across one deploy-killed run and alarm if the producer stops', async () => {
+  const RUN = 30 * 60_000;
+  const MIN = 60_000;
+  const first = await run();
+
+  const miss1At = NOW + RUN;
+  const miss1 = await run({ previousSources: first._sourceSnapshots, now: miss1At, failures: ['gdacs:FL'] });
+  const afterKilledRun = miss1At + 2 * RUN + 4 * MIN;
+  const waiting1 = classify(miss1, afterKilledRun);
+  assert.equal(typeof waiting1.sourceFailurePendingUntil, 'string');
+  assert.equal(isIncident(waiting1, afterKilledRun), false);
+
+  const miss2 = await run({ previousSources: miss1._sourceSnapshots, now: NOW + 2 * RUN, failures: ['gdacs:FL'] });
+  const miss3At = NOW + 3 * RUN;
+  const miss3 = await run({ previousSources: miss2._sourceSnapshots, now: miss3At, failures: ['gdacs:FL'] });
+  const afterThirdAndKilled = miss3At + 2 * RUN + 4 * MIN;
+  const waiting3 = classify(miss3, afterThirdAndKilled);
+  assert.equal(typeof waiting3.sourceFailurePendingUntil, 'string');
+  assert.equal(isIncident(waiting3, afterThirdAndKilled), false);
+
+  const staleAt = miss1At + 121 * MIN;
+  assert.equal(isIncident(classify(miss1, staleAt), staleAt), true);
+
+  const windowClosedAt = miss1At + 150 * MIN;
+  const closed = classify(miss1, windowClosedAt, { fetchedAt: windowClosedAt });
+  assert.equal(closed.status, 'SEED_ERROR');
+  assert.equal(closed.sourceFailurePendingUntil, undefined);
+  assert.equal(isIncident(closed, windowClosedAt), true);
 });
 
 test('a failed source with no retained records alarms on the first miss', async () => {
