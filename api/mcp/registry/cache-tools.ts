@@ -2986,7 +2986,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: 'object', properties: {
           iso2: { type: 'string' }, countryName: { type: 'string' },
           fillPct: { type: 'number', description: 'National natural-gas storage fill percentage.' },
-          fillPctChange1d: { type: 'number', description: 'Change in percentage points.' },
+          fillPctChange1d: { type: ['number', 'null'], description: 'Change in percentage points from the previous gas day; null when no consecutive reading exists.' },
           gasTwh: { type: 'number', description: 'Stored natural gas in terawatt-hours.' },
           trend: { type: 'string' }, date: { type: 'string', description: 'Observation date.' },
           seededAt: { type: 'string' },

@@ -64,3 +64,31 @@ describe('EU gas storage daily change unit', () => {
     expect(text).not.toContain('-0.24%');
   });
 });
+
+// The seeder publishes trend 'unknown' when the two newest readings are not
+// consecutive gas days; the RPC handlers then send fillPctChange1d as 0.
+const unknownEuGas = { ...euGas, fillPctChange1d: 0, trend: 'unknown' };
+
+describe('EU gas storage without a consecutive daily reading', () => {
+  it('Energy Complex shows no daily change', async () => {
+    const panel = new EnergyComplexPanel();
+    document.body.appendChild(panel.getElement());
+    panel.updateEuGasStorage(unknownEuGas);
+    await flush();
+    const text = panel.getElement().textContent ?? '';
+    expect(text).toContain('68.9%');
+    expect(text).toContain('unknown');
+    expect(text).not.toContain('pp 1d');
+  });
+
+  it('Oil Inventories shows no daily change', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ euGas: unknownEuGas }), { status: 200 })));
+    const panel = new OilInventoriesPanel();
+    document.body.appendChild(panel.getElement());
+    await panel.fetchData();
+    await flush();
+    const text = panel.getElement().textContent ?? '';
+    expect(text).toContain('Fill: 68.9% | Trend: unknown');
+    expect(text).not.toContain('pp/d');
+  });
+});

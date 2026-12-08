@@ -175,7 +175,8 @@ export class EnergyComplexPanel extends Panel {
 
     // EU gas storage
     const euFillPct = this.euGas?.fillPct ?? null;
-    const euChange1d = this.euGas?.fillPctChange1d ?? null;
+    // Trend 'unknown' means the seeder had no consecutive gas day to diff; the RPC sends that change as 0.
+    const euChange1d = this.euGas?.trend === 'unknown' ? null : this.euGas?.fillPctChange1d ?? null;
     const euSign = euChange1d !== null && euChange1d > 0 ? '+' : '';
     const euClass = euChange1d === null ? '' : euChange1d > 0 ? 'change-positive' : 'change-negative';
     const euTrend = this.euGas?.trend ?? '';
