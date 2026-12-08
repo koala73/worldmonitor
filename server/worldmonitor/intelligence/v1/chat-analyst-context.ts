@@ -590,7 +590,12 @@ const CRYPTO_LABELS: ReadonlyMap<string, string> = new Map(
 const CRYPTO_ALIASES: ReadonlyMap<string, string> = new Map([['BTC', 'btc'], ['ETH', 'eth ether']]);
 const CRYPTO_WORDS = 'crypto cryptocurrency cryptocurrencies';
 const CRYPTO_WORD_TOKENS = tokenizeForMatch(CRYPTO_WORDS);
-const CRYPTO_COIN_CUES = tokenizeForMatch(`${[...CRYPTO_LABELS.values()].join(' ')} ${[...CRYPTO_ALIASES.values()].join(' ')}`);
+// A coin whose name is an everyday word ("What is the avalanche risk in the
+// Alps?") counts as named only beside a crypto word (#12108 review).
+const CRYPTO_WORD_NAMED: ReadonlySet<string> = new Set(['AVAX']);
+const coinNames = (wordNamed: boolean) => [...CRYPTO_LABELS].filter(([symbol]) => CRYPTO_WORD_NAMED.has(symbol) === wordNamed).map(([, name]) => name).join(' ');
+const CRYPTO_COIN_CUES = tokenizeForMatch(`${coinNames(false)} ${[...CRYPTO_ALIASES.values()].join(' ')}`);
+const CRYPTO_WORD_NAMED_CUES = tokenizeForMatch(coinNames(true));
 
 // The dollar index is a gold driver in market:gold-extended:v1 (seed-commodity-quotes.mjs).
 const DXY_SYMBOL = 'DX-Y.NYB';
@@ -619,9 +624,12 @@ function cryptoRows(payload: unknown): QuoteRow[] {
  * "crypto" with no coin named lists the seed's leading coins.
  */
 function selectCrypto(payload: unknown, keywords: string[]): QuoteRow[] {
-  const rows = cryptoRows(payload);
-  if (findMatchingKeywords(CRYPTO_COIN_CUES, keywords).length) return selectQuotes(rows, keywords, 0);
-  return findMatchingKeywords(CRYPTO_WORD_TOKENS, keywords).length ? rows.slice(0, MAX_NAMED_QUOTES) : [];
+  const saysCrypto = findMatchingKeywords(CRYPTO_WORD_TOKENS, keywords).length > 0;
+  const rows = cryptoRows(payload).filter((row) => saysCrypto || !CRYPTO_WORD_NAMED.has(row.rawSymbol));
+  const namesCoin = findMatchingKeywords(CRYPTO_COIN_CUES, keywords).length > 0
+    || (saysCrypto && findMatchingKeywords(CRYPTO_WORD_NAMED_CUES, keywords).length > 0);
+  if (namesCoin) return selectQuotes(rows, keywords, 0);
+  return saysCrypto ? rows.slice(0, MAX_NAMED_QUOTES) : [];
 }
 
 function dollarIndexRows(goldExtended: unknown): QuoteRow[] {
