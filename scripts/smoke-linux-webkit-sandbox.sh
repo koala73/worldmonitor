@@ -40,7 +40,6 @@ fi
 setsid "${LAUNCH[@]}" >"$LOG" 2>&1 &
 LEADER=$!
 
-# Every process the launch starts stays in the session setsid created.
 session_procs() {
   ps -eo pid=,ppid=,sid=,stat=,comm= | awk -v sid="$LEADER" '$3 == sid && $4 !~ /^Z/'
 }
@@ -81,7 +80,6 @@ for _ in $(seq 1 "$WAIT_SECONDS"); do
 done
 [ -n "$WEB_PID" ] || fail "No WebKit web process started within ${WAIT_SECONDS}s"
 
-# Let the page render, then confirm the processes survived it.
 sleep "$SETTLE_SECONDS"
 if [ -n "$SCREENSHOT" ]; then
   import -window root "$SCREENSHOT" 2>/dev/null || echo "::warning::Could not capture $SCREENSHOT"

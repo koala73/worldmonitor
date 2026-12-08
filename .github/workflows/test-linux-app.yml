@@ -330,11 +330,8 @@ jobs:
           XVFB_PID=$!
           export DISPLAY=:98
           sleep 2
-          # With user namespaces the web process runs under bwrap (#12229).
           RESULT=0
           bash scripts/smoke-linux-webkit-sandbox.sh "$APPIMAGE" sandboxed || RESULT=$?
-          # Without them the startup probe fails, and the app still opens
-          # with an unsandboxed web process instead of aborting.
           USERNS_MAX=$(sysctl -n user.max_user_namespaces)
           sudo sysctl -w user.max_user_namespaces=0
           bash scripts/smoke-linux-webkit-sandbox.sh "$APPIMAGE" unsandboxed || RESULT=$?

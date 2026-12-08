@@ -15,8 +15,6 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SHIM = join(root, 'scripts/appimage-bwrap-shim.sh');
 
-// Stub host bwrap: records its argv, the NUL-separated contents of its
-// --args descriptor, and whatever descriptor 4 carries.
 const STUB_BWRAP = `#!/usr/bin/env bash
 printf '%s\\n' "$@" > "$STUB_OUT/argv"
 if [ "$1" = --args ]; then tr '\\0' '\\n' < "/dev/fd/$2" > "$STUB_OUT/args"; fi
@@ -33,7 +31,6 @@ function setup() {
   const shim = join(dir, 'bwrap');
   writeFileSync(shim, source.replace(/^HOST_BWRAP=\/usr\/bin\/bwrap$/m, `HOST_BWRAP=${stub}`));
   chmodSync(shim, 0o755);
-  // WebKit runs ././/bin/bwrap from the AppImage's usr directory.
   const usr = join(dir, 'mount', 'usr');
   mkdirSync(join(usr, 'bin'), { recursive: true });
   const out = join(dir, 'out');

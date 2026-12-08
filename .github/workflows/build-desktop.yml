@@ -493,13 +493,10 @@ jobs:
           Xvfb :99 -screen 0 1440x900x24 &
           export DISPLAY=:99
           sleep 2
-          # The web process must run, and run inside the bubblewrap sandbox
-          # (#12229). Ubuntu 24.04 limits unprivileged user namespaces through
-          # AppArmor; lift that so the sandboxed path is the one under test.
+          # Ubuntu 24.04 limits unprivileged user namespaces through AppArmor;
+          # lift that so the sandboxed path is the one under test (#12229).
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bash scripts/smoke-linux-webkit-sandbox.sh "$APPIMAGE" sandboxed screenshot.png
-          # Without user namespaces the startup probe fails, and the app must
-          # still open with an unsandboxed web process instead of aborting.
           USERNS_MAX=$(sysctl -n user.max_user_namespaces)
           sudo sysctl -w user.max_user_namespaces=0
           RESULT=0

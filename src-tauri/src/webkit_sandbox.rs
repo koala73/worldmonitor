@@ -28,7 +28,6 @@ pub const FORCE_SANDBOX_VAR: &str = "WEBKIT_FORCE_SANDBOX";
 pub const DISABLE_SANDBOX_VAR: &str = "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS";
 const PENDING_FILE: &str = "webkit-sandbox-pending";
 
-/// The executables WebKit runs to sandbox a web process.
 pub struct Tools {
     pub bwrap: PathBuf,
     pub dbus_proxy: PathBuf,
@@ -55,11 +54,8 @@ impl Tools {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Decision {
-    /// Set `WEBKIT_FORCE_SANDBOX=1` before the first web context exists.
     Enable,
-    /// The user set this variable; WebKit reads it as they meant.
     UserSet(&'static str),
-    /// Web content runs without the sandbox, for this reason.
     Unavailable(String),
 }
 
@@ -125,7 +121,6 @@ pub fn decide(
     Decision::Enable
 }
 
-/// A page has loaded, so this launch's sandboxed web process works.
 pub fn confirm_page_loaded(state_dir: &Path) {
     let _ = fs::remove_file(state_dir.join(PENDING_FILE));
 }

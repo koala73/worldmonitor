@@ -20,10 +20,11 @@ set -eo pipefail
 HOST_BWRAP=/usr/bin/bwrap
 bundle_usr=$PWD
 
+# Sets REPLY instead of printing, so the per-argument loops fork no subshell.
 bundle_path() {
   case $1 in
-    ././/*) printf '%s/%s' "$bundle_usr" "${1#././/}" ;;
-    *) printf '%s' "$1" ;;
+    ././/*) REPLY="$bundle_usr/${1#././/}" ;;
+    *) REPLY=$1 ;;
   esac
 }
 
@@ -54,7 +55,10 @@ while [ "$i" -lt "$n" ]; do
       if [ $((i + 2)) -lt "$n" ]; then
         src=${in[$((i + 1))]}
         dst=${in[$((i + 2))]}
-        out+=("$a" "$(bundle_path "$src")" "$(bundle_path "$dst")")
+        bundle_path "$src"
+        src_path=$REPLY
+        bundle_path "$dst"
+        out+=("$a" "$src_path" "$REPLY")
         case $src in
           ././/*) out+=(--ro-bind-try "/usr/${src#././/}" "/usr/${src#././/}") ;;
         esac
@@ -63,17 +67,16 @@ while [ "$i" -lt "$n" ]; do
       fi
       ;;
   esac
-  out+=("$(bundle_path "$a")")
+  bundle_path "$a"
+  out+=("$REPLY")
   i=$((i + 1))
 done
 
 cmd=()
 for a in "$@"; do
-  cmd+=("$(bundle_path "$a")")
+  bundle_path "$a"
+  cmd+=("$REPLY")
 done
 
-# Hand the rewritten arguments to bwrap on the descriptor number WebKit used.
-# It is ours and already consumed, so no other descriptor WebKit passes (the
-# seccomp program, --info-fd, the .flatpak-info data) is disturbed.
 eval "exec ${fd}< <(printf '%s\\0' \"\${out[@]}\")"
 exec "$HOST_BWRAP" --args "$fd" "${cmd[@]}"

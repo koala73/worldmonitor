@@ -2658,9 +2658,6 @@ fn main() {
 
     let context = tauri::generate_context!();
 
-    // The webkit2gtk-4.1 API runs web content outside the bubblewrap sandbox
-    // unless the embedder turns it on (#12229). webkit_sandbox decides whether
-    // this host can run it, before the first web process starts.
     #[cfg(target_os = "linux")]
     let webkit_sandbox_state_dir = linux_app_data_dir(&context.config().identifier);
     #[cfg(target_os = "linux")]
@@ -2707,8 +2704,6 @@ fn main() {
             cancel_desktop_browser_sign_in
         ]);
 
-    // A loaded page proves the sandboxed web process works, so later launches
-    // of this version keep the sandbox on.
     #[cfg(target_os = "linux")]
     let builder = {
         let confirm_dir = webkit_sandbox_state_dir

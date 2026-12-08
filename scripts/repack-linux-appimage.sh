@@ -82,11 +82,7 @@ if [ "$REMOVED" -eq 0 ]; then
   exit 1
 fi
 
-# WebKitGTK sandboxes its web process with the host's bubblewrap (#12229).
-# The bundled WebKit runs ././/bin/bwrap and ././/bin/xdg-dbus-proxy from
-# $APPDIR/usr, so ship the shim that repairs its rewritten paths as bwrap and
-# point xdg-dbus-proxy at the host copy. On a host without either, the app's
-# startup probe fails and the web process runs unsandboxed.
+# WebKit's bubblewrap sandbox (#12229); see scripts/appimage-bwrap-shim.sh.
 BUNDLE_BIN=squashfs-root/usr/bin
 if [ ! -d "$BUNDLE_BIN" ]; then
   echo "::error::$BUNDLE_BIN is missing — build may have changed"
@@ -148,11 +144,11 @@ if [ -n "$BANNED" ]; then
   exit 1
 fi
 
-if ! cmp -s "$SCRIPT_DIR/appimage-bwrap-shim.sh" squashfs-root/usr/bin/bwrap || [ ! -x squashfs-root/usr/bin/bwrap ]; then
+if ! cmp -s "$SCRIPT_DIR/appimage-bwrap-shim.sh" "$BUNDLE_BIN/bwrap" || [ ! -x "$BUNDLE_BIN/bwrap" ]; then
   echo "::error::The repacked AppImage does not carry the bubblewrap shim as an executable usr/bin/bwrap"
   exit 1
 fi
-if [ "$(readlink squashfs-root/usr/bin/xdg-dbus-proxy)" != /usr/bin/xdg-dbus-proxy ]; then
+if [ "$(readlink "$BUNDLE_BIN/xdg-dbus-proxy")" != /usr/bin/xdg-dbus-proxy ]; then
   echo "::error::The repacked AppImage's usr/bin/xdg-dbus-proxy does not point at /usr/bin/xdg-dbus-proxy"
   exit 1
 fi
