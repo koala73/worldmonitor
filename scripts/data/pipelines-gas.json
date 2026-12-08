@@ -2238,7 +2238,7 @@
         "physicalState": "reduced",
         "physicalStateSource": "operator",
         "operatorStatement": {
-          "text": "TAG GmbH reported Austria-to-Italy physical exit flows at Arnoldstein/Tarvisio of 84.1 to 171.2 GWh/d across every gas day from 24 November to 8 December 2026, under 15% of its 41 bcm/yr design capacity.",
+          "text": "TAG GmbH reported Austria-to-Italy physical exit flows at Arnoldstein/Tarvisio ranging from 0.0 to 329.0 GWh/d across gas days 24 November to 8 December 2026 (averaging 126.5 GWh/d, ~11% of its 41 bcm/yr design capacity, with 84.1 GWh/d on 8 December 2026).",
           "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=AT-TSO-0003&pointKey=ITP-00040&directionKey=exit&from=2026-11-24&to=2026-12-08&periodType=day&indicator=Physical%20Flow&limit=-1",
           "date": "2026-12-08"
         },
