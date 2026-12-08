@@ -71,23 +71,28 @@ const CAMPAIGN_MODIFIER = String.raw`(?:(?!(?:after|before|during|following|amid
 // Bare "during <N> days of" / "in <N> days of" requires a campaign noun so
 // "bombs Beirut during/in three days of mourning" stays critical.
 const MULTI_DAY_WINDOW = String.raw`(?:(?:in|during|over) (?:the )?(?:past|last) ${MULTI_DAY_SPAN}|over ${MULTI_DAY_SPAN}|(?:in|during) ${MULTI_DAY_SPAN} of ${CAMPAIGN_MODIFIER}${CONFLICT_CAMPAIGN}|in ${MULTI_DAY_SPAN}(?!\s+of\b))`;
-// Periodic/rate adverbs ("killed monthly", "fired weekly", "50 killed daily"),
-// excluding publication mastheads ("Daily News", "Weekly Standard").
-const RATE_PUBLICATION_TAIL = String.raw`(?!\s+(?:news|mail|star|telegraph|times|post|mirror|express|record|herald|sun|gazette|observer|review|journal|chronicle|dispatch|standard|beast|wire|caller|signal|worker|planet|nation|sabah|monitor|independent|report|briefing|bulletin|digest)\b)`;
-const PERIODIC_ADVERB = String.raw`(?:monthly|weekly|yearly|annually|daily)${RATE_PUBLICATION_TAIL}`;
+// A rate adverb ("killed monthly in Sudan", "kills 1,000 civilians monthly")
+// or standalone calendar period ("killed in November", "killed in Nov. in
+// Sudan") ends at end-of-string, punctuation, or a preposition/conjunction/
+// attribution token — never before a noun or day-of-month ("weekly market",
+// "Daily News", "June 12 attack", "January 6 attacks").
+const RATE_END_BOUNDARY = String.raw`(?=$|\s*[,.;:|\u2013\u2014)\]-]|\s+(?:in|at|on|across|from|by|for|to|into|against|near|around|throughout|within|through|over|under|with|without|as|amid|during|since|while|where|when|and|or|but|says?|said|warns?|warned|according|alone)\b)`;
+const NOT_RELATIVE_TIME = String.raw`(?!\s+(?:ago|later|earlier|after|before)\b)`;
+const PERIODIC_ADVERB = String.raw`(?:monthly|weekly|yearly|annually|daily)${RATE_END_BOUNDARY}`;
 // Recurring/rate phrases ("monthly", "per month", "every month", "each month",
 // "a month"). "a day" is excluded so 24-hour breaking surges ("in a day") stay
 // critical; explicit "per/every/each day", "daily", and "averaging ... a day"
 // are still caught.
-const PERIODIC_RATE = String.raw`(?:${PERIODIC_ADVERB}|(?:per|every|each)\s+(?:day|week|month|year)|a\s+(?:week|month|year)(?!\s+(?:ago|later|earlier|after|before)\b))`;
+const PERIODIC_RATE = String.raw`(?:${PERIODIC_ADVERB}|(?:per|every|each)\s+(?:day|week|month|year)|a\s+(?:week|month|year)${NOT_RELATIVE_TIME})`;
 const UNAMBIGUOUS_MONTH = String.raw`(?:january|february|april|june|july|august|september|october|november|december|jan\.|feb\.|apr\.|aug\.|sept?\.|oct\.|nov\.|dec\.)`;
 const ANY_MONTH = String.raw`(?:january|february|march|april|may|june|july|august|september|october|november|december)`;
-const EXTENDED_PERIOD_WINDOW = String.raw`(?:(?:in|during|over|within|for|throughout)\s+(?:the\s+)?(?:course\s+of\s+)?(?:(?:past|last)\s+)?(?:(?:a|one|the|a\s+single)\s+(?:week|month|year)|${COUNT}\s+(?:weeks|months|years))|(?:in|during|over|for|throughout)\s+(?:the\s+month\s+of\s+${ANY_MONTH}|${UNAMBIGUOUS_MONTH}|(?:march|may)\s+20\d\d|20\d\d))`;
+const CALENDAR_PERIOD = String.raw`(?:the\s+month\s+of\s+${ANY_MONTH}|${UNAMBIGUOUS_MONTH}(?:\s+20\d\d)?|(?:march|may)\s+20\d\d|20\d\d)${RATE_END_BOUNDARY}`;
+const EXTENDED_PERIOD_WINDOW = String.raw`(?:(?:in|during|over|within|for|throughout)\s+(?:the\s+)?(?:course\s+of\s+)?(?:(?:past|last)\s+)?(?:(?:a|one|the|a\s+single)\s+(?:week|month|year)|${COUNT}\s+(?:weeks|months|years))${NOT_RELATIVE_TIME}|(?:in|during|over|for|throughout)\s+${CALENDAR_PERIOD})`;
 const TALLY_WINDOW = String.raw`(?:${MULTI_DAY_WINDOW}|${PERIODIC_RATE}|${EXTENDED_PERIOD_WINDOW})`;
 const PERIODIC_ADJ = String.raw`(?:monthly|weekly|yearly|annual|daily)`;
 const PERIODIC_MODIFIER = String.raw`(?:(?!(?:after|before|during|following|amid|over|in|on|at|to|from|by|for|with|without|of|as|while|when|despite|until|since|against|under|through|between|into|towards?|around|about|but|and|or)\b)[A-Za-z'\u2019-]+\s+){0,2}`;
 const PERIODIC_TOLL_NOUN = String.raw`(?:death\s+toll|toll|deaths|fatalities|casualties|killings)`;
-const AVERAGE_DAILY_WINDOW = String.raw`(?:on\s+average${SAME_CLAUSE_SHORT}a\s+day|a\s+day${SAME_CLAUSE_SHORT}on\s+average)(?!\s+(?:ago|later|earlier|after|before)\b)`;
+const AVERAGE_DAILY_WINDOW = String.raw`(?:on\s+average${SAME_CLAUSE_SHORT}a\s+day|a\s+day${SAME_CLAUSE_SHORT}on\s+average)${NOT_RELATIVE_TIME}`;
 // Countable singular attack nouns only — uncountable mass-action nouns
 // ("shelling", "bombardment") can describe month-long cumulative totals
 // ("Israeli shelling kills 200 in Gaza so far this month") and must not
@@ -145,11 +150,11 @@ const COUNT_FIRST = [
 // days") stay critical. Sticky: matchesAtTokenStart tests each one only at the
 // starts isClauseTally allows.
 const CLAUSE_TALLY = [
-  new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${TALLY_WINDOW}\b`, 'iy'),
-  new RegExp(String.raw`\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${SAME_CLAUSE_GAP}\b${TALLY_WINDOW}\b`, 'iy'),
-  new RegExp(String.raw`\bdeath toll\b${SAME_CLAUSE_GAP}\b${TALLY_WINDOW}\b`, 'iy'),
+  new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${TALLY_WINDOW}(?![A-Za-z0-9_])`, 'iy'),
+  new RegExp(String.raw`\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${SAME_CLAUSE_GAP}\b${TALLY_WINDOW}(?![A-Za-z0-9_])`, 'iy'),
+  new RegExp(String.raw`\bdeath toll\b${SAME_CLAUSE_GAP}\b${TALLY_WINDOW}(?![A-Za-z0-9_])`, 'iy'),
   new RegExp(String.raw`\b${PERIODIC_ADJ}\s+${PERIODIC_MODIFIER}${PERIODIC_TOLL_NOUN}\b`, 'iy'),
-  new RegExp(String.raw`\b(?:averaging|average\s+of)\s+(?:nearly\s+|almost\s+|about\s+|around\s+|over\s+|more\s+than\s+|at\s+least\s+)?${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\ba\s+day\b(?!\s+(?:ago|later|earlier|after|before)\b)`, 'iy'),
+  new RegExp(String.raw`\b(?:averaging|average\s+of)\s+(?:nearly\s+|almost\s+|about\s+|around\s+|over\s+|more\s+than\s+|at\s+least\s+)?${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\ba\s+day\b${NOT_RELATIVE_TIME}`, 'iy'),
   new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${AVERAGE_DAILY_WINDOW}\b`, 'iy'),
 ];
 const WORD_START_RE = /\b\w/g;

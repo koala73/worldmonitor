@@ -85,10 +85,13 @@ const RUNNING_TOTALS = [
   '400 civilians killed within a month in Sudan',
   '1,000 civilians killed over the course of a month in Sudan',
   'Nearly 1,000 civilians killed in Sudan in November',
+  'Nearly 1,000 civilians killed in Sudan in Nov.',
+  'UN: 1,000 civilians killed in Nov. in Sudan',
   'UN: 1,000 civilians killed in Sudan during the month of March',
   'Over 12,000 civilians killed in Sudan in 2025',
   'Every month, nearly 1,000 civilians are killed in Sudan',
   'In November, 1,000 civilians were killed in Sudan',
+  'In Nov., 1,000 civilians were killed in Sudan',
   'Monthly, nearly 1,000 civilians are killed in Sudan',
 ];
 
@@ -182,6 +185,11 @@ const NEW_EVENTS = [
   'Russia will launch 500 drones monthly at Ukraine',
   'Russia bombs Kyiv, killing 10, ahead of NATO summit in November',
   'Daily Mail reports 10 killed in overnight strike',
+  'Gunmen kill 50 at a weekly market in Nigeria',
+  '50 civilians killed at weekly market in Sudan',
+  'Russian forces kill 14 at bridge repaired over a month ago',
+  'Russia launches 500 drones in June 12 attack on Ukraine',
+  '50 killed in January 6 attacks',
 ];
 
 describe('isRunningTally', () => {
