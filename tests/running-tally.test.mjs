@@ -206,6 +206,9 @@ const NEW_EVENTS = [
   'Gunmen kill 50 at a camp barely a month old',
   '17 killed by an Israeli airstrike in November',
   '17 killed from the Israeli airstrike in November',
+  '40 killed in shelling of a town under siege for a month',
+  '40 killed in shelling of a town besieged for a month',
+  '40 killed at hospital shut for a year',
 ];
 
 describe('isRunningTally', () => {

@@ -50,7 +50,7 @@ const CLAUSE_CHAR = String.raw`[^,.;:]`;
 // ("Russia strikes Kyiv; NATO to deploy 200 troops in three days") nor a future
 // clause ("as NATO summit begins in three days", "warned it will launch ...")
 // suppresses a new strike or warning.
-const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|that|which|held|used|visited|runs?|running|operat(?:es?|ed|ing)|host(?:s|ed|ing)?|serv(?:es?|ed|ing)|shelled|bombed|besieged|targeted|raided|pounded|due|set|expected|scheduled|begins?|opens?|starts?|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|tomorrow)\b)${CLAUSE_CHAR})`;
+const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|for|that|which|held|used|visited|runs?|running|operat(?:es?|ed|ing)|host(?:s|ed|ing)?|serv(?:es?|ed|ing)|shelled|bombed|besieged|targeted|raided|pounded|due|set|expected|scheduled|begins?|opens?|starts?|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|tomorrow)\b)${CLAUSE_CHAR})`;
 const SAME_CLAUSE_SHORT = String.raw`${SAME_CLAUSE_CHAR}{0,40}`;
 const SAME_CLAUSE_GAP = String.raw`${SAME_CLAUSE_CHAR}{0,60}`;
 // A multi-day count only counts before the first semicolon ("Israel launches
@@ -88,7 +88,7 @@ const PERIODIC_RATE = String.raw`(?:${PERIODIC_ADVERB}|(?:per|every|each)\s+(?:d
 const UNAMBIGUOUS_MONTH = String.raw`(?:january|february|april|june|july|august|september|october|november|december|jan\.|feb\.|apr\.|aug\.|sept?\.|oct\.|nov\.|dec\.)`;
 const ANY_MONTH = String.raw`(?:january|february|march|april|may|june|july|august|september|october|november|december)`;
 const CALENDAR_PERIOD = String.raw`(?:the\s+month\s+of\s+${ANY_MONTH}|${UNAMBIGUOUS_MONTH}(?:\s+20\d\d)?|(?:march|may)\s+20\d\d|20\d\d)${RATE_END_BOUNDARY}`;
-const EXTENDED_PERIOD_WINDOW = String.raw`(?:(?:in|during|over|within|for|throughout)\s+(?:the\s+)?(?:course\s+of\s+)?(?:(?:past|last)\s+)?(?:(?:a|one|the|a\s+single)\s+(?:week|month|year)|${COUNT}\s+(?:weeks|months|years))${NOT_RELATIVE_TIME}${NOT_NON_CAMPAIGN_OF}|(?:in|during|over|for|throughout)\s+${CALENDAR_PERIOD})`;
+const EXTENDED_PERIOD_WINDOW = String.raw`(?:(?:in|during|over|within|throughout)\s+(?:the\s+)?(?:course\s+of\s+)?(?:(?:past|last)\s+)?(?:(?:a|one|the|a\s+single)\s+(?:week|month|year)|${COUNT}\s+(?:weeks|months|years))${NOT_RELATIVE_TIME}${NOT_NON_CAMPAIGN_OF}|(?:in|during|over|throughout)\s+${CALENDAR_PERIOD})`;
 const TALLY_WINDOW = String.raw`(?:${MULTI_DAY_WINDOW}|${PERIODIC_RATE}|${EXTENDED_PERIOD_WINDOW})`;
 const PERIODIC_ADJ = String.raw`(?:monthly|weekly|yearly|annual|daily)`;
 const PERIODIC_MODIFIER = String.raw`(?:(?:civilian|military|soldier|child|children|reported|official|overall|combined|total|conflict|war)\s+){0,2}`;
