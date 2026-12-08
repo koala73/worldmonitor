@@ -65,6 +65,7 @@ const RUNNING_TOTALS = [
   '1,000 civilians killed every month in Sudan',
   '1,000 civilians killed each month in Sudan',
   'Sudan war kills nearly 1,000 civilians monthly',
+  'Sudan war continues to kill 1,000 civilians monthly',
   'Sudan war kills 1,000 civilians a month',
   'Hundreds of civilians killed weekly in Darfur',
   'UN: 100 children killed daily in Gaza',

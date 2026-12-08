@@ -189,10 +189,16 @@ function matchesAtTokenStart(patterns, text, skip) {
   return false;
 }
 
+const CONTINUATIVE_BEFORE_TO_RE = /\b(?:continues?|continued|continuing)\s+$/i;
+
 function isClauseTally(text) {
   const semicolon = text.indexOf(';');
   const head = semicolon === -1 ? text : text.slice(0, semicolon);
-  const backgroundEnds = Array.from(head.matchAll(BACKGROUND_WORD_RE), (m) => m.index + m[0].length);
+  const backgroundEnds = [];
+  for (const m of head.matchAll(BACKGROUND_WORD_RE)) {
+    if (m[0].toLowerCase() === 'to' && CONTINUATIVE_BEFORE_TO_RE.test(head.slice(0, m.index))) continue;
+    backgroundEnds.push(m.index + m[0].length);
+  }
   return matchesAtTokenStart(CLAUSE_TALLY, head, (start) => followsBackgroundWord(head, backgroundEnds, start));
 }
 
