@@ -222,6 +222,33 @@ describe('formatOutput', () => {
   it('passes strings through with --raw', () => {
     assert.equal(formatOutput('hello', { raw: true }), 'hello');
   });
+
+  // A feed title can carry C1 controls (U+009B CSI, U+009D OSC ... U+009C ST)
+  // and bidi overrides, which JSON.stringify leaves as raw characters.
+  const hostile = 'a\u009d0;x\u009c b\u009b2J c\u202e d\u2066e\u007f\u2028';
+  const TERMINAL_CONTROLS = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
+  for (const [label, opts] of [['pretty', {}], ['compact', { compact: true }]]) {
+    it(`escapes terminal controls in ${label} JSON and keeps the same value`, () => {
+      const out = formatOutput({ t: hostile, [hostile]: [hostile] }, opts);
+      assert.doesNotMatch(out, TERMINAL_CONTROLS);
+      assert.deepEqual(JSON.parse(out), { t: hostile, [hostile]: [hostile] });
+    });
+  }
+  it('escapes terminal controls in a JSON-encoded plain string', () => {
+    const out = formatOutput(hostile);
+    assert.doesNotMatch(out, TERMINAL_CONTROLS);
+    assert.equal(JSON.parse(out), hostile);
+  });
+  it('escapes --raw strings bound for a terminal but keeps newlines and tabs', () => {
+    const out = formatOutput(`${hostile}\u001b[2J\r\nline\tend`, { raw: true, terminal: true });
+    assert.doesNotMatch(out.replace(/\t/g, ''), TERMINAL_CONTROLS);
+    assert.match(out, /\\u009b2J/);
+    assert.match(out, /\\u001b\[2J/);
+    assert.ok(out.endsWith('\nline\tend'));
+  });
+  it('keeps --raw strings verbatim when output is not a terminal', () => {
+    assert.equal(formatOutput(hostile, { raw: true, terminal: false }), hostile);
+  });
 });
 
 // A tiny fetch stub so run() can be exercised with no network.
@@ -337,6 +364,30 @@ describe('run', () => {
     assert.match(io.err, /not found/);
     // A non-auth failure must NOT suggest a key — the hint is 401-scoped.
     assert.doesNotMatch(io.err, /--api-key/);
+  });
+
+  it('escapes C1 and bidi controls from a feed headline before printing it', async () => {
+    const title = 'Port\u009d0;pwned\u009c closed\u009b2J \u202eevil';
+    const body = JSON.stringify({ items: [{ title }] });
+    const C1_OR_BIDI = /[\u0080-\u009f\u202a-\u202e\u2066-\u2069]/;
+    for (const isTTY of [true, false]) {
+      const io = collect();
+      const { fetchImpl } = stubFetch({ body });
+      assert.equal(await run(['get', '/api/news/v1/list-feed-digest'], { ...io, fetch: fetchImpl, env: {}, isTTY }), 0);
+      assert.doesNotMatch(io.out, C1_OR_BIDI);
+      assert.equal(JSON.parse(io.out).items[0].title, title);
+    }
+  });
+
+  it('escapes a --raw text body on a terminal and keeps it verbatim in a pipe', async () => {
+    const body = 'headline\u009b2J\u001b]0;x\u0007';
+    const { fetchImpl } = stubFetch({ contentType: 'text/plain', body });
+    const tty = collect();
+    assert.equal(await run(['get', '/api/x', '--raw'], { ...tty, fetch: fetchImpl, env: {}, isTTY: true }), 0);
+    assert.equal(tty.out, 'headline\\u009b2J\\u001b]0;x\\u0007\n');
+    const pipe = collect();
+    assert.equal(await run(['get', '/api/x', '--raw'], { ...pipe, fetch: fetchImpl, env: {}, isTTY: false }), 0);
+    assert.equal(pipe.out, `${body}\n`);
   });
 
   it('hints to pass a key on a REST 401 (e.g. `health` with no key)', async () => {
