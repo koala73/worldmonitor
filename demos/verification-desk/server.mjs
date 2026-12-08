@@ -35,7 +35,7 @@ const allowedOrigins = new Map([
   [`[::1]:${PORT}`, `http://[::1]:${PORT}`],
 ]);
 if (hostedUrl) allowedOrigins.set(hostedUrl.host, hostedUrl.origin);
-const throttle = access.loginThrottle();
+const logins = access.loginLimiter();
 const desk = buildDesk();
 const PUBLIC = path.join(ROOT, 'public');
 const CACHE_DIR = path.join(DATA_DIR, 'cache');
@@ -179,9 +179,13 @@ const server = createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/') || (url.pathname === '/login' && req.method === 'POST')) {
       const suppliedOrigin = req.headers.origin;
       const site = req.headers['sec-fetch-site'];
+      // Outside a secure context (a LAN host over plain HTTP) browsers send
+      // neither header on a same-origin GET; the Referer is the last signal.
+      let refererOrigin;
+      try { refererOrigin = req.headers.referer && new URL(req.headers.referer).origin; } catch { refererOrigin = undefined; }
       if ((suppliedOrigin !== undefined && suppliedOrigin !== origin)
         || (site !== undefined && site !== 'same-origin')
-        || (suppliedOrigin === undefined && site !== 'same-origin')) {
+        || (suppliedOrigin === undefined && site === undefined && refererOrigin !== origin)) {
         return sendJson(res, 403, { error: 'same-origin request required' });
       }
     }
@@ -190,24 +194,24 @@ const server = createServer(async (req, res) => {
     if (access.enabled()) {
       if (url.pathname === '/login' && req.method === 'POST') {
         const given = new URLSearchParams(await readRaw(req, 2000)).get('password');
-        const retryAfter = throttle.retryAfter();
+        // Check and record in one tick (no await between them), so parallel
+        // guesses each see the failures recorded before them.
+        const client = access.clientKey(req);
+        const retryAfter = logins.retryAfter(client);
         if (retryAfter) {
           res.setHeader('Retry-After', retryAfter);
           return sendJson(res, 429, { error: 'try login again later' });
         }
-        let success = false;
-        try {
-          success = access.passwordMatches(given);
-          if (!success) {
-            res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-            return res.end(access.LOGIN_PAGE(true));
-          }
-          const secure = origin.startsWith('https:');
-          res.writeHead(303, { 'Set-Cookie': access.sessionCookie(Date.now(), secure), Location: '/' });
-          return res.end();
-        } finally {
-          throttle.finish(success);
+        if (!access.passwordMatches(given)) {
+          logins.fail(client);
+          await new Promise((r) => setTimeout(r, 800)); // slow down one-at-a-time guessing
+          res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+          return res.end(access.LOGIN_PAGE(true));
         }
+        logins.succeed(client);
+        const secure = origin.startsWith('https:');
+        res.writeHead(303, { 'Set-Cookie': access.sessionCookie(Date.now(), secure), Location: '/' });
+        return res.end();
       }
       if (!access.authorized(req)) {
         if (url.pathname.startsWith('/api/')) return sendJson(res, 401, { error: 'login required' });

@@ -134,24 +134,25 @@ test('short hosted passwords fail before listening', { timeout: 15000 }, async (
 });
 
 
-test('login limiter: per-client cap, global cap across forged clients, window expiry, success reset', () => {
-  const logins = loginLimiter({ perClient: 3, global: 5, windowMs: 1000 });
+test('login limiter: per-client cap, short global cap across clients, window expiry, success reset', () => {
+  const logins = loginLimiter({ perClient: 3, clientWindowMs: 10_000, global: 5, globalWindowMs: 1000 });
   for (let i = 0; i < 3; i++) { assert.equal(logins.retryAfter('a', 0), 0); logins.fail('a', 0); }
-  assert.equal(logins.retryAfter('a', 0), 1, 'client a is limited');
+  assert.equal(logins.retryAfter('a', 0), 10, 'client a is limited for its own window');
   assert.equal(logins.retryAfter('b', 0), 0, 'another client is not');
   logins.fail('b', 0); logins.fail('c', 0);
   assert.equal(logins.retryAfter('d', 500), 1, 'five failures across clients trip the global cap');
-  assert.equal(logins.retryAfter('a', 1000), 0, 'both caps lift when the window ends');
-  assert.equal(logins.retryAfter('d', 1000), 0);
-  logins.fail('e', 1000); logins.fail('e', 1000);
+  assert.equal(logins.retryAfter('d', 1000), 0, 'the global cap clears after its short window');
+  assert.equal(logins.retryAfter('a', 1000), 9, 'the guessing client stays limited');
+  assert.equal(logins.retryAfter('a', 10_000), 0);
+  logins.fail('e', 20_000); logins.fail('e', 20_000);
   logins.succeed('e');
-  logins.fail('e', 1000); logins.fail('e', 1000);
-  assert.equal(logins.retryAfter('e', 1000), 0, 'a correct login clears that client\'s count');
+  logins.fail('e', 20_000); logins.fail('e', 20_000);
+  assert.equal(logins.retryAfter('e', 20_000), 0, 'a correct login clears that client\'s count');
 });
 
-test('client key: socket peer by default, the last forwarded hop behind the proxy', () => {
-  const req = { headers: { 'x-forwarded-for': '6.6.6.6, 203.0.113.9' }, socket: { remoteAddress: '10.0.0.1' } };
+test('client key: socket peer by default, X-Real-IP behind the proxy', () => {
+  const req = { headers: { 'x-real-ip': '203.0.113.9', 'x-forwarded-for': '6.6.6.6' }, socket: { remoteAddress: '10.0.0.1' } };
   assert.equal(clientKey(req, false), '10.0.0.1', 'a direct caller cannot pick its key with a header');
-  assert.equal(clientKey(req, true), '203.0.113.9', 'a forged first hop is ignored');
+  assert.equal(clientKey(req, true), '203.0.113.9');
   assert.equal(clientKey({ headers: {}, socket: { remoteAddress: '10.0.0.1' } }, true), '10.0.0.1');
 });
