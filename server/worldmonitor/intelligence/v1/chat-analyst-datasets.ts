@@ -935,6 +935,17 @@ function parseCountryMonths(raw: unknown): Map<string, { name: string; iso2: str
   return out;
 }
 
+const UCDP_PALESTINE_LOCATION_RE = /\b(?:gaza|west bank|rafah|khan you?nis|jabalia|deir al[- ]balah|nuseirat|beit lahia|beit hanoun|jenin|nablus|ramallah|hebron|tulkarm|qalqilya|bethlehem|jericho)\b/i;
+
+function ucdpSampleEventIso2(e: Row): string | null {
+  const adm1 = clean(e.adm_1, 60).toLowerCase();
+  if (adm1 === 'gaza strip' || adm1 === 'west bank') return 'PS';
+  const country = clean(e.country, 60);
+  const iso = country ? ucdpCountryIso2(country) : null;
+  if (iso === 'IL' && UCDP_PALESTINE_LOCATION_RE.test(clean(e.locationName, 120))) return 'PS';
+  return iso;
+}
+
 function ucdpEventLine(e: Row): string {
   const deaths = num(e.deathsBest) ?? 0;
   const place = clean(e.locationName, 50) || clean(e.country, 40) || 'location unknown';
@@ -1038,8 +1049,9 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
 
         if (sampleEvents.length) {
           const matching = sampleEvents.filter((e) => {
-            const c = clean(e.country, 60);
-            return (c && ucdpCountryIso2(c) === country.code) || textInScope(singleScope, c);
+            const iso = ucdpSampleEventIso2(e);
+            if (iso !== null) return iso === country.code;
+            return textInScope(singleScope, clean(e.country, 60));
           }).slice(0, 2);
           if (matching.length) {
             lines.push(`  Recent sample events in ${country.label} (sample only, not a complete total):`, ...matching.map((e) => `  ${ucdpEventLine(e)}`));
@@ -1136,9 +1148,9 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
   }
   const filteredSamples = input.scope
     ? sampleEvents.filter((e) => {
-        const c = clean(e.country, 60);
-        const iso = c ? ucdpCountryIso2(c) : null;
-        return (iso !== null && scopeCodes(input.scope!).has(iso)) || textInScope(input.scope!, c);
+        const iso = ucdpSampleEventIso2(e);
+        if (iso !== null) return scopeCodes(input.scope!).has(iso);
+        return textInScope(input.scope!, clean(e.country, 60));
       })
     : sampleEvents;
   if (filteredSamples.length) {
