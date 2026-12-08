@@ -48,7 +48,7 @@ World Monitor 只接受 **Claude 颁发**的登录，不支持由您自己的身
 |---|---|
 | 您必须是有效 World Monitor 企业账户的管理员 | 请使用账户管理员登录，并确认企业合同有效。 |
 | World Monitor 只接受 Claude 颁发的断言 | 在 Claude 中选择 **Claude-issued** 作为身份来源。 |
-| `The assertion could not be verified` | 确认 **设置 → 账户** 中的 **从 Claude 登录** 为 **已开启**，列表中包含精确的颁发者 URL，且 Claude 中的 **Tenant ID** 与 World Monitor 的 **租户 ID** 一致。请务必填写 Tenant ID。当其他 World Monitor 账户也列出同一颁发者时，留空的 Tenant ID 要么失败，要么（若某个账户已在未填写的情况下成功登录过成员）路由到该账户，因此 **Test connection** 通过并不能证明选中的是哪个账户。 |
+| `The assertion could not be verified` | 确认 **设置 → 账户** 中的 **从 Claude 登录** 为 **已开启**，列表中包含精确的颁发者 URL，且 Claude 中的 **Tenant ID** 与 World Monitor 的 **租户 ID** 一致。请务必填写 Tenant ID。当其他 World Monitor 账户也列出同一颁发者时，留空 Tenant ID 时会使用此前已成功完成无租户登录的账户。首次无租户登录要求已验证成员仅在一个符合条件的账户中拥有活跃席位，因此 **Test connection** 通过并不能证明选中的是哪个账户。 |
 | `No member of this workspace has a verified World Monitor account with this email` 或成员未能登录 | 确认成员的企业席位状态为**有效**（受邀成员须已接受邀请；待接受状态无法使用）、其 World Monitor 主邮箱已**验证**，且与 Claude 邮箱完全一致（包含点号与 `+` 标签）。对于超过 20 个有效席位的账户，World Monitor 只匹配已记录的邮箱；如果该邮箱缺失或已过时（例如未经邀请直接添加的席位，或更改过邮箱），请让成员登录一次 World Monitor 仪表板以同步邮箱，然后重试。 |
 | `The member's World Monitor account has no MCP access` | 确认企业合同处于有效期内且成员席位有效。 |
 

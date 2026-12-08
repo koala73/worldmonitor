@@ -29,7 +29,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { assertAccountWritable, isAccountDeleting } from "./accountDeletion/guard";
 import { isClaudeIssuerUrl } from "../shared/ema-issuer";
 import { isContractLive } from "./lib/enterpriseAccounts";
-import { lookupVerifiedAccountEmail } from "./lib/notificationEmail";
+import { lookupVerifiedAccountEmail, lookupUserByVerifiedPrimaryEmail } from "./lib/notificationEmail";
 import { issueProMcpTokenRow } from "./mcpProTokens";
 import { USER_AGENT } from "./broadcast/_resendContacts";
 import { requireUserId, resolveUserIdentity } from "./lib/auth";
@@ -436,46 +436,32 @@ function emaUsable(account: Doc<"enterpriseAccounts">, now: number): boolean {
   return account.emaEnabledAt !== undefined && isContractLive(account, now);
 }
 
-/**
- * The one account an assertion is for, or null (spec: reject none or several).
- * Without `aud_tenant`, a registration that already served a tenant-less
- * sign-in wins, and its mark holds while its account is off, so no other
- * account can earn a competing one meanwhile. With no mark, the only
- * registration of a usable account wins. Only a Claude-signed
- * assertion for that account's own member sets that mark, so registering
- * someone else's issuer cannot capture or break their tenant-less sign-in.
- */
-async function resolveEmaAccount(
+/** Prior tenant-less proof reserves the issuer even while that account is disabled. */
+async function eligibleEmaAccounts(
   ctx: ReadCtx,
   issuer: string,
   audTenant: string | undefined,
   now: number,
-): Promise<Doc<"enterpriseAccounts"> | null> {
-  if (!isClaudeIssuerUrl(issuer)) return null;
+): Promise<Id<"enterpriseAccounts">[]> {
+  if (!isClaudeIssuerUrl(issuer)) return [];
   const registrations = await ctx.db
     .query("enterpriseEmaIssuers")
     .withIndex("by_issuer", (q) => q.eq("issuer", issuer))
     .collect();
-  let accountId: Id<"enterpriseAccounts"> | null;
+  let rows = registrations;
   if (audTenant !== undefined) {
-    accountId = ctx.db.normalizeId("enterpriseAccounts", audTenant);
-    if (!accountId || !registrations.some((r) => r.accountId === accountId)) return null;
+    rows = rows.filter((row) => row.accountId === audTenant);
   } else {
-    const proven = registrations.filter((r) => r.tenantlessSignInAt !== undefined);
-    if (proven.length > 1) return null;
-    if (proven.length === 1) {
-      accountId = proven[0]!.accountId;
-    } else {
-      const usable: Doc<"enterpriseAccounts">[] = [];
-      for (const row of registrations) {
-        const account = await ctx.db.get(row.accountId);
-        if (account && emaUsable(account, now)) usable.push(account);
-      }
-      return usable.length === 1 ? usable[0]! : null;
-    }
+    const proven = rows.filter((row) => row.tenantlessSignInAt !== undefined);
+    if (proven.length > 1) return [];
+    if (proven.length === 1) rows = proven;
   }
-  const account = await ctx.db.get(accountId);
-  return account && emaUsable(account, now) ? account : null;
+  const eligible: Id<"enterpriseAccounts">[] = [];
+  for (const row of rows) {
+    const account = await ctx.db.get(row.accountId);
+    if (account && emaUsable(account, now)) eligible.push(account._id);
+  }
+  return eligible;
 }
 
 const MAX_EMA_FALLBACK_SEATS = 20;
@@ -560,23 +546,26 @@ const emaAssertionArgs = {
   email: v.string(),
 };
 
-/** Edge pre-check before any key fetch: is the issuer registered for one usable workspace? */
+/** Edge pre-check before any key fetch: is the issuer registered for any eligible workspace? */
 export const resolveEmaWorkspace = internalQuery({
   args: { issuer: v.string(), audTenant: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    const account = await resolveEmaAccount(ctx, args.issuer, args.audTenant, Date.now());
-    return account ? { accountId: account._id } : null;
+    const accounts = await eligibleEmaAccounts(ctx, args.issuer, args.audTenant, Date.now());
+    if (accounts.length > 1) return { memberMatchRequired: true as const };
+    return accounts.length ? { accountId: accounts[0]! } : null;
   },
 });
 
 export const findEmaMember = internalQuery({
   args: emaAssertionArgs,
   handler: async (ctx, args) => {
-    const account = await resolveEmaAccount(ctx, args.issuer, args.audTenant, Date.now());
-    if (!account) return null;
-    const { candidates, fallbackCandidates } = await emaMemberCandidates(ctx, account._id, args.email.toLowerCase());
+    const accounts = await eligibleEmaAccounts(ctx, args.issuer, args.audTenant, Date.now());
+    if (accounts.length > 1) return { memberMatchRequired: true as const };
+    const accountId = accounts[0];
+    if (!accountId) return null;
+    const { candidates, fallbackCandidates } = await emaMemberCandidates(ctx, accountId, args.email.toLowerCase());
     return candidates.length > 0 || fallbackCandidates.length > 0
-      ? { accountId: account._id, candidates, fallbackCandidates }
+      ? { accountId, candidates, fallbackCandidates }
       : null;
   },
 });
@@ -608,16 +597,18 @@ export const issueOrReuseEmaMcpToken = internalMutation({
   args: {
     issuer: v.string(),
     audTenant: v.optional(v.string()),
-    accountId: v.id("enterpriseAccounts"),
+    accountId: v.optional(v.id("enterpriseAccounts")),
     userId: v.string(),
     clientId: v.string(),
     name: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const account = await resolveEmaAccount(ctx, args.issuer, args.audTenant, Date.now());
-    if (!account || account._id !== args.accountId) return { ok: false as const, reason: "no_member" as const };
+    const accounts = await eligibleEmaAccounts(ctx, args.issuer, args.audTenant, Date.now());
     const { userId } = args;
-    if (!(await isActiveAccountMember(ctx, account._id, userId))) {
+    const seats = await ctx.db.query("enterpriseMembers").withIndex("by_userId", (q) => q.eq("userId", userId)).collect();
+    const matches = accounts.filter((id) => seats.some((seat) => seat.accountId === id && seat.status === "active"));
+    const accountId = matches[0];
+    if (!accountId || matches.length !== 1 || (args.accountId !== undefined && args.accountId !== accountId)) {
       return { ok: false as const, reason: "no_member" as const };
     }
     // Before either branch: deletion removes the grant, seat and user rows in
@@ -628,9 +619,9 @@ export const issueOrReuseEmaMcpToken = internalMutation({
       .query("mcpProTokens")
       .withIndex("by_userId_revokedAt_createdAt", (q) => q.eq("userId", userId).eq("revokedAt", undefined))
       .collect();
-    const existing = active.find((row) => row.clientId === args.clientId && row.emaAccountId === account._id);
+    const existing = active.find((row) => row.clientId === args.clientId && row.emaAccountId === accountId);
     if (existing) {
-      await markTenantlessSignIn(ctx, args.issuer, args.audTenant, account._id);
+      await markTenantlessSignIn(ctx, args.issuer, args.audTenant, accountId);
       return { ok: true as const, userId, tokenId: existing._id };
     }
     try {
@@ -638,9 +629,9 @@ export const issueOrReuseEmaMcpToken = internalMutation({
         userId,
         clientId: args.clientId,
         name: args.name,
-        emaAccountId: account._id,
+        emaAccountId: accountId,
       });
-      await markTenantlessSignIn(ctx, args.issuer, args.audTenant, account._id);
+      await markTenantlessSignIn(ctx, args.issuer, args.audTenant, accountId);
       return { ok: true as const, userId, tokenId };
     } catch (err) {
       if (err instanceof ConvexError && err.data === "PRO_REQUIRED") {
@@ -675,6 +666,19 @@ export const exchangeEmaAssertion = internalAction({
       email,
     });
     if (!found) return { ok: false, reason: "no_member" };
+    if (found.memberMatchRequired) {
+      // One Clerk lookup regardless of how many workspaces registered this issuer.
+      let userId: string | undefined;
+      try {
+        userId = await lookupUserByVerifiedPrimaryEmail(email);
+      } catch {
+        return { ok: false, reason: "transient" };
+      }
+      if (!userId) return { ok: false, reason: "no_member" };
+      return await ctx.runMutation(internal.enterpriseSeats.issueOrReuseEmaMcpToken, {
+        issuer: args.issuer, audTenant: args.audTenant, userId, clientId: args.clientId, name: args.name,
+      });
+    }
     const verifyBatch = async (userIds: string[]): Promise<string[]> => {
       const checked = await Promise.all(
         userIds.map(async (userId) => ({
