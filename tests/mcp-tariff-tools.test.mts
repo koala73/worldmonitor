@@ -324,6 +324,15 @@ describe('coverage on tariff answers', () => {
     // Direct EU request does not need filingReporter redirection metadata.
     const euDirect = await averages._execute({ reporter: 'EU' }, BASE, CTX, {}) as { coverage: Record<string, unknown> };
     assert.equal(euDirect.coverage.filingReporter, undefined);
+    // NOT_COVERED with no datapoints must not claim an EU series answered.
+    reply = () => json({
+      datapoints: [],
+      fetchedAt: '',
+      upstreamUnavailable: false,
+      unavailableReason: 'TARIFF_TREND_UNAVAILABLE_REASON_NOT_COVERED',
+    });
+    const euNotCovered = await averages._execute({ reporter: 'Germany' }, BASE, CTX, {}) as { coverage: Record<string, unknown> };
+    assert.equal(euNotCovered.coverage.filingReporter, undefined);
   });
 
   it('averages for Germany with a partner: WITS TRAINS and no pointer to the US-only tool', async () => {

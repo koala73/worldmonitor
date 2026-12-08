@@ -166,7 +166,8 @@ export function buildCoverage(request: CoverageRequest, body: Record<string, unk
   if (request.tool === 'get_tariff_averages') {
     if ((request.partner === '' || request.partner === WORLD_CODE) && request.productGroup === '') {
       dataset = 'WTO_MFN';
-      if (isEuMemberReporter(request.reporter)) filingReporter = EU_REPORTER;
+      const hasDatapoints = Array.isArray(body.datapoints) && body.datapoints.length > 0;
+      if (hasDatapoints && isEuMemberReporter(request.reporter)) filingReporter = EU_REPORTER;
     }
     latestYear = positiveYear(body.coverageEndYear) ?? newestDatapointYear(body.datapoints);
   } else {
