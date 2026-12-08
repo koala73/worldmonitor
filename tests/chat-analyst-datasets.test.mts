@@ -1026,7 +1026,8 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     assert.match(regionOut, /- the Middle East \(2,600 deaths, 130 events in window\):/);
     assert.match(regionOut, /- South Asia \(60 deaths, 15 events in window\):/);
 
-    // Single-region query also ranks highest-fatality countries within that region.
+    // Single-region query also ranks highest-fatality countries within that region,
+    // and respects an explicitly requested month when ranking.
     const singleRegionOut = buildConflictEvents(
       monthlyPayload,
       null,
@@ -1034,6 +1035,13 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     )!;
     assert.match(singleRegionOut, /- the Middle East \(2,600 deaths, 130 events in window\):/);
     assert.match(singleRegionOut, /Highest-fatality countries in 2026-10 \(the Middle East\):\n- Palestine: 200 deaths/);
+
+    const singleRegionMonthOut = buildConflictEvents(
+      monthlyPayload,
+      null,
+      input('Which countries in the Middle East had the most armed conflict deaths in June 2026?'),
+    )!;
+    assert.match(singleRegionMonthOut, /Highest-fatality countries in 2026-06 \(the Middle East\):\n- Palestine: 200 deaths \(10 events\) in 2026-06/);
 
     // 4-country query naming many months still respects maxMonths and keeps all 4 countries within 1,800 chars.
     const [manyMonthsBlock] = await blocksFor(

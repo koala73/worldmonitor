@@ -1077,6 +1077,7 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
     const asked = input.scope?.countries ?? [];
     const askedRegions = input.scope?.regions ?? [];
     const requestedMonths = extractRequestedMonths(input.scope?.residualQuery ?? '');
+    const rankMonth = [...requestedMonths].sort((a, b) => b.localeCompare(a))[0] ?? newestMonth;
     if (asked.length || askedRegions.length) {
       const placeCount = asked.length + askedRegions.length;
       const maxMonths = placeCount <= 1 ? 13 : placeCount === 2 ? 10 : placeCount === 3 ? 6 : 4;
@@ -1162,7 +1163,7 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
           .join('; ');
         lines.push(`- ${region.label} (${plural(totalDeaths, 'death')}, ${plural(totalEvents, 'event')} in window): ${series}.`);
         if (asked.length === 0 && askedRegions.length === 1) {
-          appendHighestFatalityCountries(lines, regionEntries, newestMonth, region.label);
+          appendHighestFatalityCountries(lines, regionEntries, rankMonth, region.label);
         }
       }
       lines.push(...sampleBlocks);
@@ -1190,7 +1191,7 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
         lines.push(`Monthly totals${input.scope ? ` in ${scopeLabel(input.scope)}` : ' worldwide'}: ${series}.`);
       }
 
-      appendHighestFatalityCountries(lines, inScope, newestMonth, input.scope ? scopeLabel(input.scope) : '');
+      appendHighestFatalityCountries(lines, inScope, rankMonth, input.scope ? scopeLabel(input.scope) : '');
     }
     return lines.join('\n');
   }
