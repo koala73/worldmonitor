@@ -111,6 +111,29 @@ function andList(items: readonly string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
+/**
+ * The heading of a list that may be cut short, saying how many of how many it
+ * holds: a capped list was read as complete (#12104). On a ranked list `ranked`
+ * says what the unlisted rows are ("are no larger"); otherwise one not named is
+ * not ruled out. Worded about the world, not the list: "not itemized" was
+ * copied into answers. `floor` marks a total that is only a lower bound, and
+ * `detail` breaks down the rows left out.
+ */
+function cappedList(order: string, shown: number, total: number, opts: { ranked?: string; floor?: boolean; detail?: string } = {}): string {
+  if (shown >= total && !opts.floor) return `${order}:`;
+  const rest = opts.ranked
+    ? `${opts.floor ? 'the others' : `the other ${total - shown}`} ${opts.ranked}`
+    : `${opts.floor ? 'more' : `${total - shown} more`} are tracked${opts.detail ? `: ${opts.detail};` : ':'} one not named below is not ruled out`;
+  return `${order}, ${shown} of ${opts.floor ? 'at least ' : ''}${total} (${rest}):`;
+}
+
+/** `10% above`, `98% below`, `level with`: the model misjudged the direction itself (#12104). */
+function againstBaseline(value: number, baseline: number): string | null {
+  if (!Number.isFinite(value) || !Number.isFinite(baseline) || baseline <= 0) return null;
+  const pct = Math.round(((value - baseline) / baseline) * 100);
+  return pct === 0 ? 'level with' : `${Math.abs(pct)}% ${pct > 0 ? 'above' : 'below'}`;
+}
+
 /** The text cut at a line end, so a block never stops mid-figure. */
 function capLines(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -144,28 +167,6 @@ function countBy<T>(items: readonly T[], key: (item: T) => string): Array<[strin
     if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-}
-
-/**
- * The heading of a list that may be cut short, saying how many of how many it
- * holds: a capped list was read as complete (#12104). On a ranked list `ranked`
- * says what the unlisted rows are ("are no larger"); otherwise one not named is
- * not ruled out. Worded about the world, not the list: "not itemized" was
- * copied into answers. `floor` marks a total that is only a lower bound, and
- * `detail` breaks down the rows left out.
- */
-function cappedList(order: string, shown: number, total: number, opts: { ranked?: string; floor?: boolean; detail?: string } = {}): string {
-  if (shown >= total && !opts.floor) return `${order}:`;
-  const rest = opts.ranked
-    ? `${opts.floor ? 'the others' : `the other ${total - shown}`} ${opts.ranked}`
-    : `${opts.floor ? 'more' : `${total - shown} more`} are tracked${opts.detail ? `: ${opts.detail};` : ':'} one not named below is not ruled out`;
-  return `${order}, ${shown} of ${opts.floor ? 'at least ' : ''}${total} (${rest}):`;
-}
-
-/** `10% above`, `98% below`, `level with`: the model misjudged the direction itself (#12104). */
-function againstBaseline(value: number, baseline: number): string {
-  const pct = Math.round(((value - baseline) / baseline) * 100);
-  return pct === 0 ? 'level with' : `${Math.abs(pct)}% ${pct > 0 ? 'above' : 'below'}`;
 }
 
 function snapshotLine(fetchedAt: number | null): string {
@@ -241,7 +242,12 @@ export function buildEarthquakes(data: unknown, input: DatasetBuildInput): strin
 
 // ── Fire detections ──────────────────────────────────────────────────────────
 
-const CONTROL_STAGES: Record<string, string> = { OC: 'out of control', BH: 'being held', UC: 'under control', EX: 'extinguished' };
+const CONTROL_STAGES: ReadonlyMap<string, string> = new Map([
+  ['OC', 'out of control'],
+  ['BH', 'being held'],
+  ['UC', 'under control'],
+  ['EX', 'extinguished'],
+]);
 // The dashboard key keeps at most this many agency fires
 // (WILDFIRE_BOOTSTRAP_CWFIS_RESERVED in scripts/_wildfire-dashboard.mjs).
 const AGENCY_FIRE_SLOTS = 50;
@@ -295,7 +301,7 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
     lines.push(cappedList('Canada, agency-reported active wildfires, largest by area first', Math.min(5, agency.length), agency.length, { ranked: 'are no larger', floor: agencyFloor }));
     const largest = [...agency].sort((a, b) => (num(b.fireSize) ?? 0) - (num(a.fireSize) ?? 0)).slice(0, 5);
     for (const fire of largest) {
-      const stage = CONTROL_STAGES[clean(fire.stageOfControl, 4)] ?? '';
+      const stage = CONTROL_STAGES.get(clean(fire.stageOfControl, 4)) ?? '';
       lines.push(`- ${clean(fire.region, 40) || 'Canada'}: ${int(num(fire.fireSize) ?? 0)} ha${stage ? `, ${stage}` : ''}, status dated ${utcDay(num(fire.detectedAt))}`);
     }
     // Months-old status dates were read as "the fires are out" (#12104).
@@ -306,7 +312,7 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
 
 // ── Other natural events (storms, volcanoes, floods, droughts) ───────────────
 
-const ALERT_RANK: Record<string, number> = { red: 3, orange: 2, green: 1 };
+const ALERT_RANK: ReadonlyMap<string, number> = new Map([['red', 3], ['orange', 2], ['green', 1]]);
 
 /** "severeStorms" reads as "severe storms". */
 function hazardCategory(e: Row): string {
@@ -319,7 +325,7 @@ export function buildNaturalEvents(data: unknown, input: DatasetBuildInput): str
   const open = rows(data.events).filter((e) => e.closed !== true);
   const describe = (e: Row) => `${clean(e.title, 140)} ${clean(e.description, 140)}`;
   const selected = (input.scope ? open.filter((e) => textInScope(input.scope!, describe(e))) : open)
-    .sort((a, b) => (ALERT_RANK[clean(b.alertLevel, 10).toLowerCase()] ?? 0) - (ALERT_RANK[clean(a.alertLevel, 10).toLowerCase()] ?? 0)
+    .sort((a, b) => (ALERT_RANK.get(clean(b.alertLevel, 10).toLowerCase()) ?? 0) - (ALERT_RANK.get(clean(a.alertLevel, 10).toLowerCase()) ?? 0)
       // Tracked icebergs fill the feed; a storm or an eruption is what gets asked about.
       || Number(a.category === 'seaLakeIce') - Number(b.category === 'seaLakeIce')
       || (num(b.date) ?? 0) - (num(a.date) ?? 0));
@@ -470,7 +476,8 @@ function chokepointLines(name: string, summary: Row | undefined, flow: Row | und
       parts.push(`${plural(latest, 'transit')} on ${clean(summary.officialLatestDate, 10) || 'the latest counted day'}`);
       if (avg !== null) {
         // "is" binds the percent to the average: after a comma it was read as the day's count's.
-        parts.push(`7-day average ${avg.toFixed(1)}/day${baseline ? ` is ${againstBaseline(avg, baseline)} the one-year baseline of ${baseline.toFixed(1)}/day` : ''}`);
+        const vs = baseline !== null ? againstBaseline(avg, baseline) : null;
+        parts.push(`7-day average ${avg.toFixed(1)}/day${vs ? ` is ${vs} the one-year baseline of ${baseline!.toFixed(1)}/day` : ''}`);
       }
       // "Down", not "below": "below" is the word for the baseline comparison.
       if (wow && named) parts.push(`last 7 days ${wow > 0 ? 'up' : 'down'} ${Math.abs(wow).toFixed(1)}% on the 7 days before`);
@@ -485,7 +492,8 @@ function chokepointLines(name: string, summary: Row | undefined, flow: Row | und
   if (flow && current !== null && baseline !== null) {
     const date = clean(flow.latestDate, 10);
     const hazard = clean(flow.hazardAlertLevel, 10);
-    lines.push(`- ${name} oil flow${date ? ` on ${date}` : ''}: ${current} mb/d, ${baseline ? `${againstBaseline(current, baseline)} its ${baseline} mb/d baseline` : `baseline ${baseline} mb/d`}`
+    const vs = againstBaseline(current, baseline);
+    lines.push(`- ${name} oil flow${date ? ` on ${date}` : ''}: ${current} mb/d, ${vs ? `${vs} its ${baseline} mb/d baseline` : `baseline ${baseline} mb/d`}`
       + `, ${flow.disrupted === true ? 'disrupted' : 'not disrupted'}${hazard ? `, hazard alert ${hazard.toLowerCase()}` : ''}`);
   }
   return lines.length ? lines : [`- ${name}: no current reading`];
@@ -988,15 +996,19 @@ export function buildMacroSeries(payloads: readonly unknown[], _input: DatasetBu
 
 // ── Disease outbreaks ────────────────────────────────────────────────────────
 
-const OUTBREAK_RANK: Record<string, number> = { alert: 3, warning: 2, watch: 1 };
+const OUTBREAK_RANK: ReadonlyMap<string, number> = new Map([['alert', 3], ['warning', 2], ['watch', 1]]);
 
 /** Diseases a question can name that may have no report at all. */
 const DISEASE_TERMS = ['cholera', 'measles', 'ebola', 'mpox', 'dengue', 'polio', 'marburg', 'avian flu'];
-const DISEASE_ALIASES: Record<string, string> = { 'bird flu': 'avian flu', h5n1: 'avian flu', monkeypox: 'mpox' };
+const DISEASE_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['bird flu', 'avian flu'],
+  ['h5n1', 'avian flu'],
+  ['monkeypox', 'mpox'],
+]);
 
 /** A report's diseases: "Measles, Cholera" is two. "H5n1" is avian flu, as in a question. */
 function diseasesOf(o: Row): string[] {
-  return clean(o.disease, 50).split(',').map((d) => normalizePhrase(d)).filter(Boolean).map((d) => DISEASE_ALIASES[d] ?? d);
+  return clean(o.disease, 50).split(',').map((d) => normalizePhrase(d)).filter(Boolean).map((d) => DISEASE_ALIASES.get(d) ?? d);
 }
 
 export function buildDiseaseOutbreaks(data: unknown, input: DatasetBuildInput): string | null {
@@ -1004,14 +1016,14 @@ export function buildDiseaseOutbreaks(data: unknown, input: DatasetBuildInput): 
   const all = rows(data.outbreaks);
   const codes = input.scope ? scopeCodes(input.scope) : null;
   const level = (o: Row) => clean(o.alertLevel, 12).toLowerCase();
-  const byRank = (a: Row, b: Row) => (OUTBREAK_RANK[level(b)] ?? 0) - (OUTBREAK_RANK[level(a)] ?? 0) || (num(b.publishedAt) ?? 0) - (num(a.publishedAt) ?? 0);
+  const byRank = (a: Row, b: Row) => (OUTBREAK_RANK.get(level(b)) ?? 0) - (OUTBREAK_RANK.get(level(a)) ?? 0) || (num(b.publishedAt) ?? 0) - (num(a.publishedAt) ?? 0);
   const pool = (codes ? all.filter((o) => codes.has(clean(o.countryCode, 2).toUpperCase())) : all).sort(byRank);
   // A disease the question names is counted across every report: "no cholera"
   // was read off 8 rows of 106 while a ninth named it (#12104).
-  const terms = [...new Set([...DISEASE_TERMS, ...Object.keys(DISEASE_ALIASES), ...all.flatMap(diseasesOf)])]
+  const terms = [...new Set([...DISEASE_TERMS, ...DISEASE_ALIASES.keys(), ...all.flatMap(diseasesOf)])]
     .filter((t) => input.question.includes(` ${t} `))
     .sort((a, b) => input.question.indexOf(` ${a} `) - input.question.indexOf(` ${b} `));
-  const named = [...new Set(terms.map((t) => DISEASE_ALIASES[t] ?? t))]
+  const named = [...new Set(terms.map((t) => DISEASE_ALIASES.get(t) ?? t))]
     .map((disease) => ({ disease, reports: pool.filter((o) => diseasesOf(o).includes(disease)) }));
   const lead = new Set(named.flatMap((n) => n.reports));
   const shown = [...pool.filter((o) => lead.has(o)), ...pool.filter((o) => !lead.has(o))].slice(0, 8);
@@ -1039,7 +1051,7 @@ export function buildDiseaseOutbreaks(data: unknown, input: DatasetBuildInput): 
     // while the header counted 20 alert (#12104).
     const listed = new Set(shown.slice(0, k));
     const left = [...countBy(pool.filter((o) => !listed.has(o)), level)]
-      .sort((a, b) => (OUTBREAK_RANK[b[0]] ?? 0) - (OUTBREAK_RANK[a[0]] ?? 0));
+      .sort((a, b) => (OUTBREAK_RANK.get(b[0]) ?? 0) - (OUTBREAK_RANK.get(a[0]) ?? 0));
     const detail = andList(left.map(([l, n]) => `${n} ${l || 'unrated'}`));
     const body = [...lines, cappedList(order, k, pool.length, { detail }), ...rowLines.slice(0, k)].join('\n');
     if (body.length <= MAX_DATASET_BLOCK_CHARS || k === 1) return body;

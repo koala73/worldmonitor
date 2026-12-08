@@ -266,7 +266,7 @@ const ARTICLES_HEADING = '## Matched News Articles\n';
 const FORECASTS_NOTE = "These are World Monitor's own forecasts: model estimates, not prediction-market prices or betting odds.";
 // buildPredictionMarkets keeps a selection of contracts, so the note claims
 // only what the section shows: a missing title is not a missing market.
-const MARKETS_NOTE = 'These are prediction-market contract prices: each Yes figure is the market\'s probability that its exact contract resolves Yes. A contract prices only the event its title names. These are a selection of contracts, not every market: when no title here names the event asked about, no price for that event is listed, and no other contract or forecast stands in for one.';
+const MARKETS_NOTE = 'Prediction-market contract prices: each Yes figure is the market\'s probability for its exact title only. This is a selection of contracts, not every market: when no title here names the event asked about, no price for that event is available here, and no other contract or forecast stands in for one.';
 
 /** A section with a line under its heading that says what its figures are. */
 function withNote(section: string, note: string): string {

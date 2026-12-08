@@ -1026,4 +1026,36 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     assert.doesNotMatch(out, /By region/);
     assert.match(out, /Alberta: 1,200 ha, out of control/);
   });
+
+  it('ignores Object.prototype keys in disease, outbreak, and natural-event rank lookups', () => {
+    const outbreaks = buildDiseaseOutbreaks({
+      outbreaks: [
+        { disease: 'constructor', alertLevel: '__proto__', location: 'Testville', countryCode: 'US', publishedAt: snapshot.capturedAt },
+        { disease: 'toString', alertLevel: 'constructor', location: 'Sampleton', countryCode: 'GB', publishedAt: snapshot.capturedAt - 1000 },
+      ],
+      fetchedAt: snapshot.capturedAt,
+    }, { scope: null, question: ' constructor toString ', nowMs: snapshot.capturedAt, fetchedAt: snapshot.capturedAt });
+    assert.ok(outbreaks);
+    assert.doesNotMatch(outbreaks, /native code|function Object/i);
+
+    const events = buildNaturalEvents({
+      events: [
+        { title: 'Storm A', category: 'severeStorms', alertLevel: 'constructor', date: snapshot.capturedAt },
+        { title: 'Storm B', category: 'severeStorms', alertLevel: '__proto__', date: snapshot.capturedAt - 1000 },
+      ],
+      fetchedAt: snapshot.capturedAt,
+    }, { scope: null, question: ' storms ', nowMs: snapshot.capturedAt, fetchedAt: snapshot.capturedAt });
+    assert.ok(events);
+    assert.doesNotMatch(events, /native code|NaN/i);
+  });
+
+  it('buildChokepoints handles zero and negative baselines without Infinity% or NaN%', () => {
+    const out = buildChokepoints(
+      { summaries: { suez: { officialLatestCount: 30, officialLatestDate: '2026-12-01', officialAvg7d: 28.5, baselineAvgDaily: -5 } } },
+      { suez: { currentMbd: 4.5, baselineMbd: 0, latestDate: '2026-12-01', disrupted: false } },
+      { scope: null, question: ' suez ', nowMs: snapshot.capturedAt, fetchedAt: snapshot.capturedAt },
+    );
+    assert.ok(out);
+    assert.doesNotMatch(out, /Infinity|NaN/i);
+  });
 });

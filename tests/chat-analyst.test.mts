@@ -120,12 +120,13 @@ describe('buildAnalystLiveContext — forecasts and prediction markets say what 
     assert.ok(forecasts && markets, prompt);
     assert.match(forecasts[1]!, /World Monitor's own forecasts/);
     assert.match(forecasts[1]!, /not prediction-market prices or betting odds/);
-    assert.match(markets[1]!, /prediction-market contract/);
-    assert.match(markets[1]!, /only the event its title names\./);
+    assert.match(markets[1]!, /prediction-market contract/i);
+    assert.match(markets[1]!, /exact title only\./);
     // The section holds a selection of contracts, so a missing title is not a missing market (#12115 review).
-    assert.match(markets[1]!, /a selection of contracts, not every market: when no title here names the event asked about, no price for that event is listed, and no other contract or forecast stands in for one\./);
-    assert.doesNotMatch(markets[1]!, /no market prices/);
+    assert.match(markets[1]!, /a selection of contracts, not every market: when no title here names the event asked about, no price for that event is available here, and no other contract or forecast stands in for one\./);
+    assert.doesNotMatch(markets[1]!, /no market prices|\blisted\b/i);
     assert.doesNotMatch(`${forecasts[1]}${markets[1]}`, /\d|%/);
+    assert.ok(forecasts[1]!.length + markets[1]!.length < 450, `forecast + market notes grew to ${forecasts[1]!.length + markets[1]!.length} characters`);
   });
 });
 
