@@ -436,7 +436,13 @@ function emaUsable(account: Doc<"enterpriseAccounts">, now: number): boolean {
   return account.emaEnabledAt !== undefined && isContractLive(account, now);
 }
 
-/** The one account an assertion is for, or null (spec: reject none or several). */
+/**
+ * The one account an assertion is for, or null (spec: reject none or several).
+ * Without `aud_tenant`, the issuer's only registration wins; with several, the
+ * one that already served a tenant-less sign-in does. Only a Claude-signed
+ * assertion for that account's own member sets that mark, so registering
+ * someone else's issuer cannot capture or break their tenant-less sign-in.
+ */
 async function resolveEmaAccount(
   ctx: ReadCtx,
   issuer: string,
@@ -453,8 +459,11 @@ async function resolveEmaAccount(
     accountId = ctx.db.normalizeId("enterpriseAccounts", audTenant);
     if (!accountId || !registrations.some((r) => r.accountId === accountId)) return null;
   } else {
-    if (registrations.length !== 1) return null;
-    accountId = registrations[0]!.accountId;
+    const proven = registrations.length === 1
+      ? registrations
+      : registrations.filter((r) => r.tenantlessSignInAt !== undefined);
+    if (proven.length !== 1) return null;
+    accountId = proven[0]!.accountId;
   }
   const account = await ctx.db.get(accountId);
   return account && emaUsable(account, now) ? account : null;
@@ -563,6 +572,22 @@ export const findEmaMember = internalQuery({
   },
 });
 
+/** Records the first sign-in a registration served without `aud_tenant`. */
+async function markTenantlessSignIn(
+  ctx: MutationCtx,
+  issuer: string,
+  audTenant: string | undefined,
+  accountId: Id<"enterpriseAccounts">,
+): Promise<void> {
+  if (audTenant !== undefined) return;
+  const rows = await ctx.db
+    .query("enterpriseEmaIssuers")
+    .withIndex("by_accountId", (q) => q.eq("accountId", accountId))
+    .collect();
+  const row = rows.find((r) => r.issuer === issuer);
+  if (row && row.tenantlessSignInAt === undefined) await ctx.db.patch(row._id, { tenantlessSignInAt: Date.now() });
+}
+
 /**
  * Re-resolves the workspace and active seat inside the write, then returns the
  * member's EMA grant for this client, issuing one through the shared Pro MCP
@@ -595,7 +620,10 @@ export const issueOrReuseEmaMcpToken = internalMutation({
       .withIndex("by_userId_revokedAt_createdAt", (q) => q.eq("userId", userId).eq("revokedAt", undefined))
       .collect();
     const existing = active.find((row) => row.clientId === args.clientId && row.emaAccountId === account._id);
-    if (existing) return { ok: true as const, userId, tokenId: existing._id };
+    if (existing) {
+      await markTenantlessSignIn(ctx, args.issuer, args.audTenant, account._id);
+      return { ok: true as const, userId, tokenId: existing._id };
+    }
     try {
       const { tokenId } = await issueProMcpTokenRow(ctx, {
         userId,
@@ -603,6 +631,7 @@ export const issueOrReuseEmaMcpToken = internalMutation({
         name: args.name,
         emaAccountId: account._id,
       });
+      await markTenantlessSignIn(ctx, args.issuer, args.audTenant, account._id);
       return { ok: true as const, userId, tokenId };
     } catch (err) {
       if (err instanceof ConvexError && err.data === "PRO_REQUIRED") {

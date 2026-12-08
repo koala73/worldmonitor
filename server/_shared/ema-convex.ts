@@ -36,7 +36,7 @@ async function postConvex(path: string, body: Record<string, unknown>): Promise<
 
 export type EmaResolveResult = { kind: 'found'; accountId: string } | { kind: 'not_found' } | EmaTransient;
 
-/** The usable workspace `aud_tenant` names among `issuer`'s registrations, or its only one when `aud_tenant` is absent. */
+/** The usable workspace `aud_tenant` names among `issuer`'s registrations; without it, the only or tenant-less-proven one. */
 export async function resolveEmaWorkspace(issuer: string, audTenant: string | undefined): Promise<EmaResolveResult> {
   const data = await postConvex('/api/internal-ema-resolve', { issuer, audTenant });
   if (!data || !('accountId' in data)) return { kind: 'transient' };

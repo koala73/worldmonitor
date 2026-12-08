@@ -1125,11 +1125,15 @@ export default defineSchema({
 
   // Trusted Claude issuer URLs for Enterprise Managed Auth, one row per
   // (account, issuer). `issuer` is the exact canonical URL
-  // (shared/ema-issuer.js); an issuer belongs to at most one account.
+  // (shared/ema-issuer.js). Several accounts may register one issuer;
+  // `aud_tenant` picks between them. `tenantlessSignInAt` records the first
+  // sign-in this row served without `aud_tenant`, which keeps tenant-less
+  // assertions resolving here after another account registers the issuer.
   enterpriseEmaIssuers: defineTable({
     accountId: v.id("enterpriseAccounts"),
     issuer: v.string(),
     createdAt: v.number(),
+    tenantlessSignInAt: v.optional(v.number()),
   })
     .index("by_issuer", ["issuer"])
     .index("by_accountId", ["accountId"]),

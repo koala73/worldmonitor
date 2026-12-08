@@ -291,6 +291,36 @@ describe("member exchange", () => {
     expect(rows[0]).toMatchObject({ userId: MEMBER, clientId: CLAUDE_CLIENT, emaAccountId: accountId });
   });
 
+  // A tenant-less sign-in that succeeded is proof the issuer signs for this
+  // account's members; a later registration elsewhere must not break it.
+  test("a proven tenant-less sign-in keeps resolving after another account registers the issuer", async () => {
+    const { t, accountId } = await setup();
+    await enableWithIssuer(t);
+    expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true, userId: MEMBER });
+
+    const other = await secondAccount(t);
+    const outsider = t.withIdentity(identity(OUTSIDER, "o@other.com"));
+    await outsider.mutation(api.enterpriseSeats.setEmaEnabled, { enabled: true });
+    await outsider.mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+
+    const resolve = (audTenant?: string) =>
+      t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER, ...(audTenant !== undefined ? { audTenant } : {}) });
+    expect(await resolve()).toEqual({ accountId });
+    expect(await resolve(other)).toEqual({ accountId: other });
+    expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true, userId: MEMBER });
+  });
+
+  test("a tenant-scoped or failed sign-in proves nothing for tenant-less resolution", async () => {
+    const { t, accountId } = await setup();
+    await enableWithIssuer(t);
+    expect(await exchange(t, { email: "member@acme.com", audTenant: accountId })).toMatchObject({ ok: true });
+    expect(await exchange(t, { email: "nobody@acme.com" })).toEqual({ ok: false, reason: "no_member" });
+
+    await secondAccount(t);
+    await t.withIdentity(identity(OUTSIDER, "o@other.com")).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toBeNull();
+  });
+
   test("refuses an email that is not an active member's", async () => {
     const { t, accountId } = await setup();
     await enableWithIssuer(t);
