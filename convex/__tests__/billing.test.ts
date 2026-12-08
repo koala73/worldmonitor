@@ -4045,13 +4045,11 @@ describe("payments billing missed renewal reconciliation", () => {
     expect(entitlement?.planKey).toBe("api_starter");
   });
 
-  test("resolves a catalog-known but UNSEEDED product id to its own plan key, not the enterprise fallback", async () => {
-    // resolvePlanKey's enterprise over-grant is for products our CODE has
-    // never heard of. A product that IS in PRODUCT_CATALOG but has not been
-    // seeded into productPlans yet (every launch of a new tier opens that
-    // window) must resolve to its own plan key — handing a $69.99 Pro
-    // Business buyer an Enterprise entitlement is a real over-grant, and the
-    // catalog already knows the right answer.
+  test("resolves a catalog-known but UNSEEDED product id to its own plan key, not the unknown-product fallback", async () => {
+    // resolvePlanKey's fallback is for products our CODE has never heard of.
+    // A product that IS in PRODUCT_CATALOG but has not been seeded into
+    // productPlans yet (every launch of a new tier opens that window) must
+    // resolve to its own plan key: the catalog already knows the right answer.
     const t = convexTest(schema, modules);
     const remotePeriodEnd = NOW + 30 * DAY_MS;
     await seedStaleActiveForReconcile(t, { suffix: "unseeded_catalog_product" });

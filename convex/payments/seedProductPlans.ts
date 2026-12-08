@@ -91,6 +91,13 @@ export const repairSubscriptionsForProduct = internalMutation({
     let repaired = 0;
     for (const row of rows) {
       if (row.planKey === planKey) continue;
+      // A deleted account's row is billing evidence only: correct its plan,
+      // but grant or recompute nothing for the erased owner.
+      if (row.userId.startsWith("deleted:")) {
+        await ctx.db.patch(row._id, { planKey });
+        repaired++;
+        continue;
+      }
       // Business invitee grants follow the owner's plan, as on a plan change.
       if (isBusinessPlan(row.planKey) && !isBusinessPlan(planKey)) {
         await revokeBusinessProGrantsForSubscription(ctx, row.dodoSubscriptionId, now);

@@ -238,6 +238,42 @@ describe("E2E checkout-to-entitlement contract", () => {
     })).toEqual({ planKey: "api_business", matched: 1, repaired: 0 });
   });
 
+  test("repairSubscriptionsForProduct corrects a deleted account's row without recreating its entitlement", async () => {
+    const t = convexTest(schema, modules);
+    const tombstone = "deleted:hash_repair_case";
+    await t.run(async (ctx) => {
+      await ctx.db.insert("productPlans", {
+        dodoProductId: "pdt_mapped_later",
+        planKey: "api_business",
+        displayName: "API Business (repriced)",
+        isActive: true,
+      });
+      await ctx.db.insert("subscriptions", {
+        userId: tombstone,
+        dodoSubscriptionId: "sub_deleted_owner",
+        dodoProductId: "pdt_mapped_later",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: BASE_TIMESTAMP,
+        currentPeriodEnd: BASE_TIMESTAMP + 30 * 24 * 60 * 60 * 1000,
+        rawPayload: {},
+        updatedAt: BASE_TIMESTAMP,
+      });
+    });
+    const result = await t.mutation(internal.payments.seedProductPlans.repairSubscriptionsForProduct, {
+      dodoProductId: "pdt_mapped_later",
+    });
+    expect(result).toEqual({ planKey: "api_business", matched: 1, repaired: 1 });
+    const rows = await t.run(async (ctx) => ({
+      sub: await ctx.db.query("subscriptions")
+        .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", "sub_deleted_owner")).unique(),
+      entitlement: await ctx.db.query("entitlements")
+        .withIndex("by_userId", (q) => q.eq("userId", tombstone)).first(),
+    }));
+    expect(rows.sub?.planKey).toBe("api_business");
+    expect(rows.entitlement).toBeNull();
+  });
+
   test("product plans can be seeded and queried", async () => {
     const t = convexTest(schema, modules);
 
