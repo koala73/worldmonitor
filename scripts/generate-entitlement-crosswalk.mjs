@@ -170,6 +170,8 @@ const MAP = [
   [/:\/api\/supply-chain\/v1\/(get-country-chokepoint-index|get-bypass-options)$/, { cap: 'supplychain.chokepoints' }],
   [/:\/api\/supply-chain\/v1\/(get-route-explorer-lane|get-route-impact)$/,        { cap: 'supplychain.routes' }],
   [/:\/api\/supply-chain\/v1\/(get-country-cost-shock|get-multi-sector-cost-shock|get-sector-dependency|get-country-products)$/, { cap: 'supplychain.costshock' }],
+  // The energy shock scenario is the model get-country-cost-shock reports from.
+  [/:\/api\/intelligence\/v1\/compute-energy-shock$/,                              { cap: 'supplychain.costshock' }],
   // Gated in the #6436-#6449 pass. Four distinct capabilities rather than
   // folding them into their domain neighbours: each is its own seeded dataset
   // with its own methodology page, and collapsing them would hide four newly
