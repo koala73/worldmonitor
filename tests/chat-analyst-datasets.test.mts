@@ -1018,7 +1018,8 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
       : { status: 'miss', data: null, fetchedAt: null });
     const [block] = await blocksFor('Compare armed conflict deaths in Ukraine, Sudan, Myanmar, and Palestine in June 2026', 'all', read);
     assert.ok(block && block.text.length <= MAX_DATASET_BLOCK_CHARS);
-    assert.match(block.text, /each UCDP event counts at least 1 death in the daily aggregate/);
+    assert.match(block.text, /deaths are UCDP best estimates/);
+    assert.doesNotMatch(block.text, /at least 1 death/);
     assert.match(block.text, /- Ukraine .*2026-06: 500 deaths/);
     assert.match(block.text, /- Sudan .*2026-06: 400 deaths/);
     assert.match(block.text, /- Myanmar \(Burma\) .*2026-06: 300 deaths/);

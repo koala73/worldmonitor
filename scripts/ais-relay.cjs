@@ -3559,7 +3559,7 @@ async function seedUcdpEvents() {
       } catch (err) {
         console.warn(`[UCDP] Compact projection write failed: ${err?.message || err}`);
       }
-      // Per-country monthly totals (#12132) derived from `countryDays` so WM
+      // Per-country monthly totals (#12132) derived from `classificationDays` so WM
       // Analyst can answer country conflict totals without reading the ~1.5 MB
       // canonical key. Best-effort and independent of the bootstrap projection.
       try {
@@ -3569,7 +3569,7 @@ async function seedUcdpEvents() {
           UCDP_COUNTRY_MONTHS_KEY,
           UCDP_COUNTRY_MONTHS_META_KEY,
         } = await import('./_ucdp-dashboard.mjs');
-        const countryMonths = buildUcdpCountryMonthsPayload(payload);
+        const countryMonths = buildUcdpCountryMonthsPayload({ ...payload, classificationDays: summary.classificationDays });
         if (!await upstashSet(UCDP_COUNTRY_MONTHS_KEY, countryMonths, UCDP_TTL_SECONDS)) {
           throw new Error('country-months SET failed');
         }
