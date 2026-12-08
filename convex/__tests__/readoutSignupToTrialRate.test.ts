@@ -235,6 +235,28 @@ describe("signup-to-trial-rate daily readout", () => {
     expect(ev.cause).toContain(`${SIGNUP_TRIAL_LOW_RATE_PCT.toFixed(1)}%`);
   });
 
+  test("prioritizes truncated_scan and suppresses false conversion warnings when cap leaves latest day empty", () => {
+    const clerkRes = makeClerkOk([
+      { day: "2026-12-06", newAccounts: 100 },
+      { day: "2026-12-07", newAccounts: 80 },
+    ]);
+    // Truncated scan keeps earliest rows (2026-12-06), leaving 2026-12-07 empty and rolling rate low.
+    const trialsRes = makeTrialsOk([{ day: "2026-12-06", d0: 4, s0: 0, settings: 0 }], true);
+
+    const ev = evaluateSignupToTrialRate(clerkRes, trialsRes, {
+      period: "2026-12-08",
+      now: Date.parse("2026-12-08T02:00:00Z"),
+    });
+
+    expect(ev.verdict).toBe("INCONCLUSIVE");
+    expect(ev.needsAction).toBe(true);
+    expect(ev.guardrails.find((g) => g.id === "truncated_scan")?.triggered).toBe(true);
+    expect(ev.guardrails.find((g) => g.id === "zero_trials_on_signups")?.triggered).toBe(false);
+    expect(ev.guardrails.find((g) => g.id === "low_conversion_rate")?.triggered).toBe(false);
+    expect(ev.cause).toContain("bounded cap");
+    expect(ev.nextAction).toContain("cap");
+  });
+
   test("returns BROKEN naming the failed source when Clerk or Convex fails", () => {
     const clerkErr = errorAdapterResult<ClerkSignupsSnapshot>("clerk", {
       code: "http_502",

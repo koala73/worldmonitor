@@ -152,8 +152,9 @@ export function evaluateSignupToTrialRate(
   const rollingSignupFlowRatePct = calcPct(rollingSignupFlowTrials, rollingSignups);
 
   const zeroTrialsOnSignups =
-    latestSignups >= SIGNUP_TRIAL_MIN_DAILY_SIGNUPS && latestTrials === 0;
+    !trials.truncated && latestSignups >= SIGNUP_TRIAL_MIN_DAILY_SIGNUPS && latestTrials === 0;
   const lowConversionRate =
+    !trials.truncated &&
     rollingSignups >= SIGNUP_TRIAL_MIN_7D_SIGNUPS &&
     rollingRatePct !== null &&
     rollingRatePct < SIGNUP_TRIAL_LOW_RATE_PCT;
@@ -187,19 +188,22 @@ export function evaluateSignupToTrialRate(
       label: "Zero trials on active signup day",
       severity: "amber",
       triggered: zeroTrialsOnSignups,
-      summary: zeroTrialsOnSignups
-        ? `0 trials started on ${latestDay ?? "latest day"} despite ${latestSignups} new signups`
-        : latestDay
-          ? `${latestTrials}/${latestSignups} trials on ${latestDay} (${fmtPct(latestTrials, latestSignups)})`
-          : "no full UTC day in window",
+      summary: trials.truncated
+        ? "suppressed (digestTrials scan truncated)"
+        : zeroTrialsOnSignups
+          ? `0 trials started on ${latestDay ?? "latest day"} despite ${latestSignups} new signups`
+          : latestDay
+            ? `${latestTrials}/${latestSignups} trials on ${latestDay} (${fmtPct(latestTrials, latestSignups)})`
+            : "no full UTC day in window",
     },
     {
       id: "low_conversion_rate",
       label: "7-day trial/signup rate floor",
       severity: "amber",
       triggered: lowConversionRate,
-      summary:
-        rollingSignups < SIGNUP_TRIAL_MIN_7D_SIGNUPS
+      summary: trials.truncated
+        ? "suppressed (digestTrials scan truncated)"
+        : rollingSignups < SIGNUP_TRIAL_MIN_7D_SIGNUPS
           ? `below ${SIGNUP_TRIAL_MIN_7D_SIGNUPS}-signup sample (${rollingSignups} signups)`
           : `${fmtPct(rollingTrials, rollingSignups)} vs >= ${SIGNUP_TRIAL_LOW_RATE_PCT.toFixed(1)}% floor`,
     },
@@ -210,7 +214,12 @@ export function evaluateSignupToTrialRate(
   let cause: string | undefined;
   let nextAction: string | undefined;
 
-  if (latestSignups === 0 && rollingSignups === 0) {
+  if (trials.truncated) {
+    verdict = "INCONCLUSIVE";
+    needsAction = true;
+    cause = "digestTrials window query hit its bounded cap; reported rates are lower bounds.";
+    nextAction = "Paginate or raise the digestTrials readout cap in convex/readouts/ledger.ts.";
+  } else if (latestSignups === 0 && rollingSignups === 0) {
     verdict = "INCONCLUSIVE";
     cause = "No signups recorded in the rolling 7-day UTC window.";
   } else if (zeroTrialsOnSignups) {
@@ -223,11 +232,6 @@ export function evaluateSignupToTrialRate(
     needsAction = true;
     cause = `7-day trial/signup rate dropped to ${fmtPct(rollingTrials, rollingSignups)} (${rollingTrials}/${rollingSignups}), below ${SIGNUP_TRIAL_LOW_RATE_PCT.toFixed(1)}%.`;
     nextAction = "Inspect Day-0 onboarding overlay, S0 welcome email, and soft-wall trial funnel.";
-  } else if (trials.truncated) {
-    verdict = "INCONCLUSIVE";
-    needsAction = true;
-    cause = "digestTrials window query hit its bounded cap; reported rates are lower bounds.";
-    nextAction = "Paginate or raise the digestTrials readout cap in convex/readouts/ledger.ts.";
   }
 
   const primaryValue =
