@@ -1776,11 +1776,13 @@ mod sanitize_path_tests {
         is_renderer_managed_secret_key, local_api_proxy_path_is_allowed, node_not_found_message,
         forward_sidecar_stdout, parse_sidecar_port_line, sanitize_path_for_node,
         sidecar_port_proof, wait_for_sidecar_port, LocalApiState, SidecarReadinessOutcome,
-        BUILD_TIME_SIDECAR_ENV_KEYS, DEFAULT_LOCAL_API_PORT, SUPPORTED_SECRET_KEYS,
+        BUILD_TIME_SIDECAR_ENV_KEYS, DEFAULT_LOCAL_API_PORT, MAX_SIDECAR_STDOUT_LINE_BYTES,
+        SUPPORTED_SECRET_KEYS,
     };
     use hmac::Mac;
     use std::collections::HashMap;
     use std::fs;
+    use std::io::Write;
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command};
     use std::sync::{mpsc, Arc, Mutex};
@@ -1925,12 +1927,16 @@ mod sanitize_path_tests {
         format!("WM_LOCAL_API_PORT={port} {proof}\n")
     }
 
-    /// Feeds `stdout` through the real stdout forwarder after `delay_ms`, the
-    /// way the shell reads the sidecar's pipe, and returns the port receiver.
-    fn sidecar_stdout(stdout: String, delay_ms: u64) -> mpsc::Receiver<u16> {
+    /// Feeds `stdout` through the real stdout forwarder once the returned
+    /// sender fires, the way the shell reads the sidecar's pipe, and returns
+    /// the port receiver.
+    fn sidecar_stdout(stdout: String) -> (mpsc::Sender<()>, mpsc::Receiver<u16>) {
+        let (release_tx, release_rx) = mpsc::channel::<()>();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            if release_rx.recv().is_err() {
+                return;
+            }
             forward_sidecar_stdout(
                 std::io::Cursor::new(stdout.into_bytes()),
                 std::io::sink(),
@@ -1941,7 +1947,7 @@ mod sanitize_path_tests {
             // Hold the pipe open like a live sidecar that says nothing more.
             std::thread::sleep(std::time::Duration::from_secs(5));
         });
-        rx
+        (release_tx, rx)
     }
 
     fn kill_test_child(child: &Arc<Mutex<Option<Child>>>) {
@@ -2006,7 +2012,8 @@ mod sanitize_path_tests {
             signed_port_line(TEST_TOKEN, "earlier-nonce", 47999),
         ]
         .concat();
-        let port_rx = sidecar_stdout(forged, 0);
+        let (release, port_rx) = sidecar_stdout(forged);
+        release.send(()).expect("release forged stdout");
         let child = delayed_sidecar_test_child();
         let expected_pid = child.id();
         let child = Arc::new(Mutex::new(Some(child)));
@@ -2029,7 +2036,7 @@ mod sanitize_path_tests {
             signed_port_line(TEST_TOKEN, TEST_NONCE, 47556),
         ]
         .concat();
-        let port_rx = sidecar_stdout(stdout, 50);
+        let (release, port_rx) = sidecar_stdout(stdout);
         let child = delayed_sidecar_test_child();
         let expected_pid = child.id();
         let child = Arc::new(Mutex::new(Some(child)));
@@ -2043,6 +2050,7 @@ mod sanitize_path_tests {
         );
         assert_eq!(*port.lock().expect("lock port"), None);
 
+        release.send(()).expect("release sidecar stdout");
         let outcome = wait_for_sidecar_port(&port_rx, &child, &port, expected_pid, 2_000);
 
         assert_eq!(outcome, SidecarReadinessOutcome::Confirmed(47555));
@@ -2065,6 +2073,47 @@ mod sanitize_path_tests {
 
         assert_eq!(rx.try_recv(), Ok(47555));
         assert_eq!(String::from_utf8(log).expect("utf8 log"), stdout);
+    }
+
+    /// Records the largest single write, which is the forwarder's line buffer.
+    #[derive(Default)]
+    struct LargestWrite {
+        bytes: Vec<u8>,
+        largest: usize,
+    }
+
+    impl Write for LargestWrite {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.largest = self.largest.max(buf.len());
+            self.bytes.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn newline_free_stdout_is_read_in_bounded_pieces() {
+        // The flood is a whole number of cap-sized reads, so the signed line
+        // inside it starts a fresh read: it must still not count as a line.
+        let buried = signed_port_line(TEST_TOKEN, TEST_NONCE, 47556);
+        let port_line = signed_port_line(TEST_TOKEN, TEST_NONCE, 47555);
+        let flood = format!("{}{buried}{port_line}", "x".repeat(1 << 20));
+        let (tx, rx) = mpsc::channel();
+        let mut log = LargestWrite::default();
+
+        forward_sidecar_stdout(flood.as_bytes(), &mut log, TEST_TOKEN, TEST_NONCE, tx);
+
+        assert!(
+            log.largest <= MAX_SIDECAR_STDOUT_LINE_BYTES,
+            "buffered {} bytes in one line",
+            log.largest
+        );
+        assert_eq!(String::from_utf8(log.bytes).expect("utf8 log"), flood);
+        assert_eq!(rx.try_recv(), Ok(47555));
+        assert!(rx.try_recv().is_err());
     }
 
     fn state_with_sidecar(child: Option<Child>, port: Option<u16>) -> LocalApiState {
@@ -2221,6 +2270,7 @@ fn resolve_node_binary(app: &AppHandle) -> Option<PathBuf> {
 }
 
 const SIDECAR_PORT_LINE_PREFIX: &str = "WM_LOCAL_API_PORT=";
+const MAX_SIDECAR_STDOUT_LINE_BYTES: usize = 1024;
 
 /// HMAC-SHA256 the sidecar puts beside its bound port. Keyed by the session
 /// token, it binds the port to this launch's nonce, so a process that can
@@ -2265,13 +2315,22 @@ fn forward_sidecar_stdout(
 ) {
     let mut port_tx = Some(port_tx);
     let mut line = Vec::new();
+    // Set while the current line is longer than the cap: its bytes are still
+    // logged, but no part of it is parsed as the port line.
+    let mut discarding = false;
     loop {
         line.clear();
-        match stdout.read_until(b'\n', &mut line) {
+        // The cap bounds memory when the pipe carries no newline.
+        match std::io::Read::take(&mut stdout, MAX_SIDECAR_STDOUT_LINE_BYTES as u64)
+            .read_until(b'\n', &mut line)
+        {
             Ok(0) | Err(_) => return,
             Ok(_) => {}
         }
-        if let Some(tx) = port_tx.as_ref() {
+        let ends_line = line.last() == Some(&b'\n');
+        if discarding || !ends_line && line.len() == MAX_SIDECAR_STDOUT_LINE_BYTES {
+            discarding = !ends_line;
+        } else if let Some(tx) = port_tx.as_ref() {
             if let Some(port) = parse_sidecar_port_line(&line, token, nonce) {
                 let _ = tx.send(port);
                 port_tx = None;
