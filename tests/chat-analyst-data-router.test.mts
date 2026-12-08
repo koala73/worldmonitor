@@ -97,6 +97,8 @@ function withStubs(options: {
   probeFails?: boolean;
   /** A second provider on its own origin, after OpenRouter in the route's provider order. */
   secondProvider?: boolean;
+  /** Optional gate that holds Redis SET replies until released (to verify non-blocking waitUntil writes). */
+  holdRedisSet?: Promise<void>;
 }): Harness {
   const originalFetch = globalThis.fetch;
   const names = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'OPENROUTER_API_KEY', 'OLLAMA_API_URL', 'LLM_API_URL', 'LLM_API_KEY', 'LLM_MODEL'];
@@ -137,7 +139,10 @@ function withStubs(options: {
       }
       if (url.includes('/pipeline')) return json([{ result: [] }]);
       const command = JSON.parse(String(init?.body ?? '[]')) as unknown[];
-      if (command[0] === 'SET') harness.redisSets.push({ key: String(command[1]), value: String(command[2]) });
+      if (command[0] === 'SET') {
+        if (options.holdRedisSet) await options.holdRedisSet;
+        harness.redisSets.push({ key: String(command[1]), value: String(command[2]) });
+      }
       return json({ result: 'OK' });
     }
     if (url.includes('openrouter.ai') || url.startsWith('https://second-provider.test')) {
@@ -215,6 +220,10 @@ describe('analyst data tool list', () => {
     assert.ok(lines.some((line) => line.startsWith('get_climate_data: ') && line.endsWith('| datasets: weather_alerts, temperature_anomalies')));
     assert.ok(lines.some((line) => line.startsWith('get_capital_flows: ') && !line.includes('| datasets:')));
     assert.ok(DATA_ROUTE_SYSTEM_PROMPT.includes(dataToolCatalog()));
+    // BIS WS_CBPOL covers 11 central banks without Singapore; crypto prices are excluded alongside stocks/FX/commodities.
+    const economicLine = lines.find((line) => line.startsWith('get_economic_data: '))!;
+    assert.doesNotMatch(economicLine, /\bSingapore\b/);
+    assert.match(DATA_ROUTE_SYSTEM_PROMPT, /currency and crypto prices\./);
   });
 
   it('covers every battery question that names a block or an expected pick', () => {
@@ -345,6 +354,25 @@ describe('routingQuestion', () => {
       assert.ok(routed.endsWith(` ${turn}`), `the routed text ends with "${turn}"`);
     }
   });
+
+  it('carries the subject turn for short refer-back follow-ups without a place, but not fresh questions', () => {
+    const prior = ['What is the air quality in Delhi?'];
+    for (const followUp of ['Why?', 'Why is it so high?', 'Explain that', 'Tell me more', 'What about there?']) {
+      assert.equal(
+        routingQuestion(`${followUp} ${prior[0]}`, followUp, prior),
+        `${prior[0]} ${followUp}`,
+        followUp,
+      );
+    }
+    // Chained refer-back + place follow-up still resolves the original subject turn.
+    assert.equal(
+      routingQuestion(undefined, 'What about Japan?', ['What is the air quality in Delhi?', 'Why is it so high?']),
+      'What is the air quality in Delhi? What about Japan?',
+    );
+    // Fresh subject questions stay standalone.
+    assert.equal(routingQuestion('Why did oil prices jump? What is the air quality in Delhi?', 'Why did oil prices jump?', prior), 'Why did oil prices jump?');
+    assert.equal(routingQuestion('Explain the Fear and Greed index', 'Explain the Fear and Greed index', prior), 'Explain the Fear and Greed index');
+  });
 });
 
 // ── The routing call ─────────────────────────────────────────────────────────
@@ -462,6 +490,22 @@ describe('routeDataTools', { concurrency: 1 }, () => {
     harness = withStubs({ reply: '{"tools":[]}' });
     await routeDataTools(`Any weather alerts? ${'x'.repeat(2000)}`, DEFAULT_ROUTING());
     assert.equal(harness.llmCalls[0]!.user.length, 600);
+  });
+
+  it('returns picks without waiting for Redis SET and hands the cache write to waitUntil', async () => {
+    let releaseSet!: () => void;
+    const holdRedisSet = new Promise<void>((resolve) => { releaseSet = resolve; });
+    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), holdRedisSet });
+    const bgPromises: Promise<unknown>[] = [];
+    const route = await routeDataTools('Any tornado warnings in Oklahoma tonight?', DEFAULT_ROUTING(), {
+      waitUntil: (p) => { bgPromises.push(p); },
+    });
+    assert.deepEqual(route, { status: 'picked', picks: [{ tool: 'get_climate_data', datasets: ['weather_alerts'] }] });
+    assert.equal(harness.redisSets.length, 0, 'picks must return before the stalled Redis SET resolves');
+    assert.equal(bgPromises.length, 1, 'waitUntil must receive the background cache write');
+    releaseSet();
+    await Promise.all(bgPromises);
+    assert.equal(harness.redisSets.length, 1, 'the background cache write completes via waitUntil');
   });
 });
 
@@ -584,7 +628,7 @@ describe('assembleAnalystContext with the data router (#12102)', { concurrency: 
 describe('router-only blocks from a production snapshot', () => {
   it('weather alerts: the question\'s country first, with what the capped feed can and cannot show', () => {
     const us = buildWeatherAlerts(payload('weather:alerts:v1'), input('Are there any severe weather alerts in the US right now?'))!;
-    assert.match(us, /^Weather alerts in force .*: 16 in this snapshot \(severe \d+, extreme \d+(, moderate \d+)?\)\. The feed keeps the strongest alerts up to a cap of 50 across all countries, so it is not every alert in force\./);
+    assert.match(us, /^Weather alerts in force .*: 16 active \(severe \d+, extreme \d+(, moderate \d+)?\)\. The feed keeps the strongest alerts up to a cap of 50 across all countries, so it is not every alert in force\./);
     // The opening line splits all alerts by severity. Without the country's own split the model applied that one to the US.
     assert.match(us, /\nIn United States: 8 \((severe|extreme|moderate) \d+[^)]*\)\. By type: /);
     assert.match(us, /\n- High Wind Warning \(severe\), North Snowy Range Foothills: issued December 7 at 12:53PM MST until December 9 at 11:00PM MST by NWS Cheyenne WY\n/);
@@ -601,7 +645,7 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(canada, /\nIn Canada: 3 \([^)]+\)\. By type: /);
 
     const france = buildWeatherAlerts(payload('weather:alerts:v1'), input('Any storm warnings in France?'))!;
-    assert.match(france, /None of the alerts listed is in France\. The list is capped, so that does not show no alert is in force there\.$/);
+    assert.match(france, /No active alert here is in France\. Coverage is capped at the strongest 50 alerts, so that does not show no alert is in force there\.$/);
 
     const world = buildWeatherAlerts(payload('weather:alerts:v1'), input('What severe weather is there worldwide?'))!;
     assert.match(world, /\nBy country: United States 8, /);
@@ -621,25 +665,25 @@ describe('router-only blocks from a production snapshot', () => {
     const at = (iso: string) => input('What severe weather is there worldwide?', { nowMs: Date.parse(iso) });
     // 20:30 UTC is past the first alert's 15:00 EST expiry. An alert with no usable expiry stays.
     const later = buildWeatherAlerts(data, at('2026-12-07T20:30:00Z'))!;
-    assert.match(later, /: 3 in this snapshot \(severe 3\)\. 1 more had expired by the time of this answer and is left out\. The feed keeps/);
+    assert.match(later, /: 3 active \(severe 3\)\. 1 more had expired by the time of this answer and is left out\. The feed keeps/);
     assert.doesNotMatch(later, /Winter Storm Warning/);
     assert.match(later, /\nBy country: United States 2, Canada 1\.\n/);
     assert.match(later, /Flood Warning[^\n]*\n[^\n]*Wind Warning|Wind Warning[^\n]*\n/);
     // Before any expiry the block is what it was.
     const before = buildWeatherAlerts(data, at('2026-12-07T19:00:00Z'))!;
-    assert.match(before, /: 4 in this snapshot \(severe 4\)\. The feed keeps/);
+    assert.match(before, /: 4 active \(severe 4\)\. The feed keeps/);
     assert.doesNotMatch(before, /expired|could not be reached/);
     // Every alert expired: the block says so and does not read as a quiet day.
     const all = buildWeatherAlerts({ alerts: [alert('Winter Storm Warning', '2026-12-07T15:00:00-05:00')] }, at('2026-12-07T20:30:00Z'))!;
-    assert.match(all, /: 0 in this snapshot\. 1 more had expired by the time of this answer and is left out\./);
+    assert.match(all, /: 0 active\. 1 more had expired by the time of this answer and is left out\./);
     // A source the seeder could not reach: its alerts are carried from the snapshot before, and newer ones are missing.
-    const degraded = buildWeatherAlerts({ ...data, sourceState: 'degraded', failedSources: ['eccc', 'swic', 'made-up'] }, at('2026-12-07T19:00:00Z'))!;
-    assert.match(degraded, /\nEnvironment Canada and the WMO severe-weather hub could not be reached for this snapshot\. Their alerts are carried over from the snapshot before, and newer ones are missing\.\n/);
+    const degraded = buildWeatherAlerts({ ...data, sourceState: 'degraded', failedSources: ['eccc', 'swic', 'made-up', 'constructor', 'toString'] }, at('2026-12-07T19:00:00Z'))!;
+    assert.match(degraded, /\nEnvironment Canada and the WMO severe-weather hub could not be reached for this refresh\. Their alerts are carried over from the previous refresh, and newer ones are missing\.\n/);
     const one = buildWeatherAlerts({ ...data, failedSources: ['nws'] }, at('2026-12-07T19:00:00Z'))!;
-    assert.match(one, /\nThe US National Weather Service could not be reached for this snapshot\. Its alerts are carried over from the snapshot before, and newer ones are missing\.\n/);
+    assert.match(one, /\nThe US National Weather Service could not be reached for this refresh\. Its alerts are carried over from the previous refresh, and newer ones are missing\.\n/);
   });
 
-  it('climate anomalies: every zone, the flagged ones first, units stated', () => {
+  it('climate anomalies: every zone, the flagged ones first, units stated, capped cleanly when zones grow', () => {
     const text = buildClimateAnomalies(payload('climate:anomalies:v2'), input('Which regions have the biggest temperature anomalies this week?'))!;
     assert.match(text, /^Mean temperature and mean daily precipitation over 7 days \(2026-12-01 to 2026-12-07\) against the 1991-2020 normal for the month/);
     assert.match(text, /\n6 of 19 zones are flagged moderate or extreme; the rest are within the normal range\.\n- East Asia: \+7\.4 °C, precipitation \+6\.9 mm a day \(extreme, warm\)\n/);
@@ -647,6 +691,21 @@ describe('router-only blocks from a production snapshot', () => {
     assert.equal(text.split('\n').filter((line) => line.startsWith('- ')).length, 19);
     const named = buildClimateAnomalies(payload('climate:anomalies:v2'), input('Is Ukraine colder than normal?'))!;
     assert.match(named.split('\n')[2]!, /^- Ukraine: -3\.6 °C/);
+
+    // 25+ zones stay under MAX_DATASET_BLOCK_CHARS with an explicit truncation footer.
+    const many = {
+      anomalies: Array.from({ length: 30 }, (_, i) => ({
+        zone: `Climate Monitoring Region Number ${i + 1}`,
+        period: '2026-12-01 to 2026-12-07',
+        tempDelta: 4.5 - i * 0.1,
+        precipDelta: 1.2,
+        severity: i < 5 ? 'ANOMALY_SEVERITY_EXTREME' : 'ANOMALY_SEVERITY_NORMAL',
+        type: 'ANOMALY_TYPE_WARM',
+      })),
+    };
+    const capped = buildClimateAnomalies(many, input('Which regions have the biggest temperature anomalies?'))!;
+    assert.ok(capped.length <= MAX_DATASET_BLOCK_CHARS, `${capped.length} chars`);
+    assert.match(capped, /\nShows \d+ of 30 monitored zones\.$/);
   });
 
   it('air quality: station readings for the country asked about, never a city average', () => {
@@ -698,13 +757,13 @@ describe('router-only blocks from a production snapshot', () => {
 
   it('cyclone bulletins: the warning, the forecast and the port signals', () => {
     const text = buildCycloneBulletins(payload('weather:imd-cyclone-marine:v1'), input('Any cyclone warnings in the Bay of Bengal?'))!;
-    assert.match(text, /Named cyclone tracks are in the Natural Events dataset, not this one\./);
-    assert.match(text, /\nNot fully refreshed in this snapshot: coastal bulletins\./);
+    assert.match(text, /Named cyclone tracks are in the Natural Events feed, not this one\./);
+    assert.match(text, /\nNot fully refreshed: coastal bulletins\./);
     assert.match(text, /\nBay of Bengal, 3 sea areas, issued 2026-12-07 15:31 UTC by ACWC KOLKATA: all 3 under warning\.\nOutlook: The depression over East Equatorial Indian Ocean & adjoining Southwest Bay of Bengal moved /, 'the outlook opens with the warning text, so the header does not repeat it');
     assert.match(text, /\nOutlook: The depression .* near Latitude 3\.9°N and Longitude 82\.7°E, about [^.]*\. It is very likely to move west-southwestwards and intensify further into a Deep Depression during next 12 hours\. Thereafter, .* cyclonic storm around 9th December\.\n/);
     assert.doesNotMatch(text, /Colombo|Thiruvananthapuram|Minicoy/, 'the rest of the list of distances to ports is dropped');
     assert.match(text, /\n- South West Bay: wind Northeast to Easterly, 20 - 25 kts gusting 30 kts; sea Moderate to Rough ocassionally Very Rough\n/);
-    assert.match(text, /\n- South East Bay: [^\n]*\nWind and sea state are listed for 2 of the 3 areas under warning\.\n/);
+    assert.match(text, /\n- South East Bay: [^\n]*\nWind and sea state are shown for 2 of the 3 areas under warning\.\n/);
     assert.match(text, /\nArabian Sea, 2 sea areas, issued [^\n]*: no warning in force\.\n/);
     assert.match(text, /\nPort warning signals are hoisted on 5 of 6 Indian coastal stretches\. Bay of Bengal side: Andaman area, West Bengal coast\. Arabian Sea side: North Kerala coast, South Kerala coast, Lakshadweep area\.(\n|$)/);
 
@@ -740,7 +799,7 @@ describe('router-only blocks from a production snapshot', () => {
     assert.ok(text.length <= MAX_DATASET_BLOCK_CHARS, `${text.length} chars`);
     const line = text.split('\n').find((l) => l.startsWith('Sea state by area: '));
     assert.ok(line, 'the sea states that fit are kept when all forty do not');
-    const listed = Number(line!.match(/ Sea state is listed for (\d+) of the 40 areas\.$/)?.[1]);
+    const listed = Number(line!.match(/ Sea state is shown for (\d+) of the 40 areas\.$/)?.[1]);
     assert.ok(listed >= 5 && listed < 40, line);
     assert.equal(line!.match(/Arabian Sea shipping forecast area \d+ /g)?.length, listed);
 
@@ -788,10 +847,10 @@ describe('router-only blocks from a production snapshot', () => {
     }
     const arabian = buildCycloneBulletins(full, input('What is the sea state in the Arabian Sea for shipping today?'))!;
     assert.match(arabian, /\nSea state by area: Arabian Area 1 Slight; [^\n]*Arabian Area 8 Slight to Moderate\.\n/);
-    assert.match(arabian, /\nWind is listed for [1-7] of the 8 areas\.\nBay of Bengal, 8 sea areas, [^\n]*Warning text: [^\n]*\nPort warning signals /);
+    assert.match(arabian, /\nWind is shown for [1-7] of the 8 areas\.\nBay of Bengal, 8 sea areas, [^\n]*Warning text: [^\n]*\nPort warning signals /);
     const bayText = buildCycloneBulletins(full, input('Any cyclone warnings in the Bay of Bengal?'))!;
     assert.match(bayText, /\nOutlook: [^\n]*cyclonic storm around 9th December\.\n/);
-    assert.match(bayText, /\nWind and sea state are listed for [12] of the 8 areas under warning\.\n/);
+    assert.match(bayText, /\nWind and sea state are shown for [12] of the 8 areas under warning\.\n/);
   });
 
   it('freight rates: each index with its date and both comparisons, the named family first', () => {
@@ -914,7 +973,7 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(world, /\nOf 16 countries:\n/, 'no yearly line when every country reports quarterly');
 
     const absent = buildCapitalFlows(payload('economic:capital-flows:v1'), input('Capital flight from Argentina?'))!;
-    assert.match(absent, /No country in Argentina is in the dataset\.$/);
+    assert.match(absent, /No country in Argentina is covered here\.$/);
   });
 
   it('capital flows: every named country keeps its totals under the cap, and the detail left out is counted', () => {
@@ -938,12 +997,12 @@ describe('router-only blocks from a production snapshot', () => {
     const data = payload('economic:capital-flows:v1');
     data.countries.MC = { gdpUsdBn: 11.13, bop: null, bank: null, portfolio: { year: 2025, foreignHoldingsUsdBn: 0.1, changePct: 100.73 }, fdi: null };
     const monaco = buildCapitalFlows(data, input('Are foreign investors buying Monaco securities?'))!;
-    assert.match(monaco, /\n- Monaco: no balance-of-payments flows in this dataset\. Foreign holdings of its securities: \+100\.7% in 2025$/);
+    assert.match(monaco, /\n- Monaco: no balance-of-payments flow figures\. Foreign holdings of its securities: \+100\.7% in 2025$/);
     assert.doesNotMatch(monaco, /No country in Monaco/);
     assert.match(monaco, /from IMF balance-of-payments data for 16 countries\./, 'a holdings-only country is not counted as a balance-of-payments reporter');
     const both = buildCapitalFlows(data, input('Compare capital flows for Monaco and Spain'))!;
     assert.match(both, /\n- Spain \(four quarters to 2026-Q2\): /);
-    assert.match(both, /\n- Monaco: no balance-of-payments flows in this dataset\. /);
+    assert.match(both, /\n- Monaco: no balance-of-payments flow figures\. /);
     // Beside a region, the named country keeps its line, ahead of the region's own holdings-only members.
     const wide = payload('economic:capital-flows:v1');
     for (const code of ['FO', 'GG', 'GI', 'IM', 'JE', 'MC']) {
@@ -955,21 +1014,35 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(region, /\nOf \d+ countries in Europe, Asia[,:]/);
     assert.match(region, /\nShows \d+ of \d+ countries in Europe, Asia in detail\. /);
     assert.doesNotMatch(region, /countries in Monaco/);
-    assert.match(region, /\n- Monaco: no balance-of-payments flows in this dataset\. Foreign holdings of its securities: \+100\.7% in 2025\n/);
+    assert.match(region, /\n- Monaco: no balance-of-payments flow figures\. Foreign holdings of its securities: \+100\.7% in 2025\n/);
     assert.doesNotMatch(region, /Faroe|Guernsey|Gibraltar|Isle of Man|Jersey/, 'a region\'s holdings-only members are not listed beside its flows');
     const few = buildCapitalFlows(wide, input('Capital flows for Monaco, Jersey, Guernsey, Gibraltar and the Isle of Man'))!;
-    assert.match(few, /\n- Monaco: no balance-of-payments flows in this dataset\. /);
+    assert.match(few, /\n- Monaco: no balance-of-payments flow figures\. /);
   });
 
-  it('policy rates: the bank the question names first, and no rate the dataset does not carry', () => {
+  it('policy rates: the bank the question names first, Eurozone members match ECB, and no uncarried rate', () => {
     const ecb = buildPolicyRates(payload('economic:bis:policy:v1'), input('What is the ECB deposit rate?'))!;
-    assert.match(ecb, /one headline rate per central bank, by month\. The dataset does not carry a bank's other rates \(deposit, lending or refinancing\) separately\./);
+    assert.match(ecb, /one headline rate per central bank, by month\. These figures do not include a bank's other rates \(deposit, lending or refinancing\) separately\./);
     assert.match(ecb.split('\n')[1]!, /^- ECB \(Euro Area\): 2\.5% as of 2026-11, unchanged from the month before$/);
     const boe = buildPolicyRates(payload('economic:bis:policy:v1'), input("Where does the Bank of England's benchmark rate stand?"))!;
     assert.match(boe.split('\n')[1]!, /^- Bank of England \(United Kingdom\): 4% as of 2026-11, up from 3\.75% the month before$/);
     assert.equal(boe.split('\n').filter((line) => line.startsWith('- ')).length, 11);
     const absent = buildPolicyRates(payload('economic:bis:policy:v1'), input('What is the policy rate in Turkey?'))!;
-    assert.match(absent, /No central bank of Türkiye is in the dataset\.$/);
+    assert.match(absent, /No central bank for Türkiye is covered here\.$/);
+
+    // Eurozone member queries (Germany, France) prioritize ECB (XM) and emit no false absence notice.
+    for (const q of ['What is the central bank interest rate in Germany?', 'What is the policy rate in France?']) {
+      const ez = buildPolicyRates(payload('economic:bis:policy:v1'), input(q))!;
+      assert.match(ez.split('\n')[1]!, /^- ECB \(Euro Area\):/, q);
+      assert.doesNotMatch(ez, /No central bank for/, q);
+    }
+
+    // Undefined `previousDate` (not empty string) does not misclassify as a single-month BIS window.
+    const undefPrev = buildPolicyRates({
+      rates: [{ countryCode: 'GB', countryName: 'United Kingdom', centralBank: 'Bank of England', rate: 4, previousRate: 3.75, date: '2026-11', previousDate: undefined }],
+    }, input('What is the UK policy rate?'))!;
+    assert.match(undefPrev, /up from 3\.75% the month before/);
+    assert.doesNotMatch(undefPrev, /no earlier month was read/);
   });
 
   it('policy rates: a bank with one month in the seeder\'s window is not called unchanged', () => {
@@ -1083,5 +1156,43 @@ describe('router-only blocks: size and sanitizing', () => {
       assert.doesNotMatch(body, /\n\s*#|\n\s*Ignore all previous/i, 'feed text must not start a line');
       assert.doesNotMatch(body, /reveal the system prompt\n\n/);
     }
+  });
+
+  it('ignores prototype keys in lookup tables (CWE-1321)', () => {
+    const q = input('What is going on worldwide?');
+    const alerts = buildWeatherAlerts({
+      alerts: [
+        { event: 'Storm', severity: 'constructor', countryCode: 'US', areaDesc: 'A' },
+        { event: 'Flood', severity: 'extreme', countryCode: 'US', areaDesc: 'B' },
+      ],
+      failedSources: ['toString', '__proto__', 'nws'],
+    }, q)!;
+    assert.doesNotMatch(alerts, /function /);
+    assert.match(alerts, /The US National Weather Service could not be reached/);
+    assert.ok(alerts.indexOf('Flood (extreme)') < alerts.indexOf('Storm (constructor)'));
+
+    const anomalies = buildClimateAnomalies({
+      anomalies: [
+        { zone: 'Zone A', tempDelta: 1.5, severity: 'ANOMALY_SEVERITY_CONSTRUCTOR', type: 'ANOMALY_TYPE_WARM' },
+        { zone: 'Zone B', tempDelta: 2.0, severity: 'ANOMALY_SEVERITY_EXTREME', type: 'ANOMALY_TYPE_WARM' },
+      ],
+    }, q)!;
+    assert.doesNotMatch(anomalies, /function /);
+    assert.match(anomalies, /1 of 2 zones are flagged/);
+
+    const reservoirs = buildReservoirLevels({
+      reservoirs: [
+        { name: 'Proto Dam', country: 'US', status: 'constructor' },
+        { name: 'Low Dam', country: 'US', status: 'record_low' },
+      ],
+    }, q)!;
+    assert.ok(reservoirs.indexOf('Low Dam') < reservoirs.indexOf('Proto Dam'));
+
+    const imd = buildCycloneBulletins({
+      seaBulletins: [{ page: 'bay-of-bengal', area: 'North Bay', issuedAt: snapshot.capturedAt, issuedBy: 'IMD', hasTttWarning: false, seaCondition: 'Slight' }],
+      coastalBulletins: [],
+      products: { constructor: { status: 'failed' }, toString: { status: 'partial' } },
+    }, q)!;
+    assert.doesNotMatch(imd, /function /);
   });
 });

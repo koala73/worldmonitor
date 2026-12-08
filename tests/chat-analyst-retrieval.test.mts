@@ -724,7 +724,7 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
     }
   });
 
-  it('routes a place-only follow-up in another language again once it is translated, with the subject it continues (#12102)', async () => {
+  it('waits for translation on a non-English multi-turn follow-up so the router makes one call on the resolved subject (#12102)', async () => {
     const frReservoirs = 'Quel est le niveau des barrages en Espagne ?';
     const frJapan = 'Et au Japon ?';
     const reservoirPick = '{"tools":[{"name":"get_reservoir_levels","datasets":[]}]}';
@@ -742,7 +742,7 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
         frJapan,
         { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frReservoirs] },
       );
-      assert.deepEqual(env.routerCalls, [frJapan, 'What is the reservoir level in Spain? And in Japan?']);
+      assert.deepEqual(env.routerCalls, ['What is the reservoir level in Spain? And in Japan?']);
       assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
       assert.ok(ctx.datasetBlocks?.some((b) => b.id === 'reservoirLevels'), `got ${JSON.stringify(ctx.datasetBlocks?.map((b) => b.id))}`);
     } finally {
@@ -765,7 +765,7 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
       enEnv.restore();
     }
 
-    // A full question in another language is routed once, as typed.
+    // A full question in another language with no prior turns is routed once in parallel, as typed.
     const fullEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'What is the reservoir level in Spain?' }));
     try {
       await assembleAnalystContext(undefined, 'all', frReservoirs, frReservoirs, { routingDecisionPromise: DEFAULT_ROUTING });
@@ -775,7 +775,7 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
     }
   });
 
-  it('routes an English follow-up again when translation changes the turn it continues (#12102)', async () => {
+  it('routes an English follow-up after non-English prior turns once on the translated subject (#12102)', async () => {
     const frReservoirs = 'Quel est le niveau des barrages en Espagne ?';
     const frJapan = 'Et au Japon ?';
     const enCanada = 'What about Canada?';
@@ -783,7 +783,7 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
     const translate = (q: string) => ({ content: q === frReservoirs ? 'What is the reservoir level in Spain?' : q === frJapan ? 'And in Japan?' : '' });
     const route = (routed: string) => (/reservoir/i.test(routed) ? reservoirPick : '{"tools":[]}');
 
-    // As typed, "Et au Japon ?" reads as the subject. Translated, it names only a place and the reservoir question is the subject.
+    // Prior turns include non-English turns, so routing waits for translation and makes one call with the resolved subject.
     const env = withStubbedRetrievalEnv(DIGEST, translate, {}, route);
     try {
       const ctx = await assembleAnalystContext(
@@ -793,14 +793,14 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
         enCanada,
         { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frReservoirs, frJapan] },
       );
-      assert.deepEqual(env.routerCalls, [`${frJapan} ${enCanada}`, `What is the reservoir level in Spain? ${enCanada}`]);
+      assert.deepEqual(env.routerCalls, [`What is the reservoir level in Spain? ${enCanada}`]);
       assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
     } finally {
       env.restore();
     }
 
-    // The same turn stays the subject once it is translated: the one call made as typed is kept.
-    const sameEnv = withStubbedRetrievalEnv(DIGEST, translate, {}, (routed) => (/barrages|reservoir/i.test(routed) ? reservoirPick : '{"tools":[]}'));
+    // Single non-English prior turn also routes once on the translated subject.
+    const sameEnv = withStubbedRetrievalEnv(DIGEST, translate, {}, route);
     try {
       const ctx = await assembleAnalystContext(
         undefined,
@@ -809,27 +809,10 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
         enCanada,
         { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frReservoirs] },
       );
-      assert.deepEqual(sameEnv.routerCalls, [`${frReservoirs} ${enCanada}`]);
+      assert.deepEqual(sameEnv.routerCalls, [`What is the reservoir level in Spain? ${enCanada}`]);
       assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
     } finally {
       sameEnv.restore();
-    }
-
-    // The typed route can still be on its cache read when the translation replaces it. It then asks the model nothing.
-    const slowEnv = withStubbedRetrievalEnv(DIGEST, translate, {}, route, true);
-    try {
-      const ctx = await assembleAnalystContext(
-        undefined,
-        'all',
-        `${enCanada} ${frJapan}`,
-        enCanada,
-        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frReservoirs, frJapan] },
-      );
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      assert.deepEqual(slowEnv.routerCalls, [`What is the reservoir level in Spain? ${enCanada}`]);
-      assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
-    } finally {
-      slowEnv.restore();
     }
   });
 

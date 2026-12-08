@@ -37,7 +37,6 @@ import {
 const ROUTE_CACHE_PREFIX = 'chat-analyst:data-route:v1:';
 const ROUTE_CACHE_TTL_SECONDS = 6 * 60 * 60;
 const ROUTE_TIMEOUT_MS = 2_500;
-const CACHE_WRITE_BUDGET_MS = 250;
 // User text must never fall back to `openrouter-free-backup` (#8570), the
 // rule chat-analyst-query-translate.ts sets for the same reason.
 const USER_TEXT_ROUTE_PROVIDER_ORDER = ['ollama', 'openrouter', 'openrouter-free', 'generic'];
@@ -57,6 +56,8 @@ export interface DataRouteCallOptions {
   onProviderAccepted?: () => void;
   /** The routing call's time budget. Defaults to 2.5 seconds. */
   timeoutMs?: number;
+  /** Keep a background Redis cache write alive past response completion on Vercel Edge. */
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 const NO_ROUTE: DataRoute = { status: 'skipped', picks: [] };
@@ -67,7 +68,7 @@ export const DATA_ROUTE_SYSTEM_PROMPT = [
   dataToolCatalog(),
   '',
   `Pick the tools whose data would answer the question, at most ${MAX_DATA_TOOL_PICKS}. For a tool that lists datasets, name only the ones the question needs.`,
-  'Pick nothing when no tool holds the answer: a question about news, events, politics, people, a definition, how to use World Monitor, or stock, index, commodity and currency prices.',
+  'Pick nothing when no tool holds the answer: a question about news, events, politics, people, a definition, how to use World Monitor, or stock, index, commodity, currency and crypto prices.',
   'A place name alone is not a reason to pick a tool. Pick by the kind of data asked for.',
   'Do not guess which places a tool covers. When the kind of data matches, pick the tool for any place, however small: the data itself says what it lacks.',
   'Reply with one JSON object and nothing else: {"tools":[{"name":"tool_name","datasets":["dataset_name"]}]}. Reply {"tools":[]} to pick nothing.',
@@ -105,7 +106,10 @@ export async function routeDataTools(
 
   let cacheKey: string;
   try {
-    catalogHash ??= sha256Hex(DATA_ROUTE_SYSTEM_PROMPT);
+    catalogHash ??= sha256Hex(DATA_ROUTE_SYSTEM_PROMPT).catch((err) => {
+      catalogHash = undefined;
+      throw err;
+    });
     const [questionHash, listHash] = await Promise.all([sha256Hex(normalized.toLowerCase()), catalogHash]);
     cacheKey = `${ROUTE_CACHE_PREFIX}${listHash.slice(0, 12)}:${questionHash}${aiRoutingCacheSuffix(routingDecision)}`;
   } catch {
@@ -117,6 +121,7 @@ export async function routeDataTools(
   } catch {
     // A failed cache read costs one model call, not the answer.
   }
+  if (callOptions?.signal?.aborted) return NO_ROUTE;
 
   const timeoutMs = callOptions?.timeoutMs ?? ROUTE_TIMEOUT_MS;
   let budgetTimer: ReturnType<typeof setTimeout> | undefined;
@@ -147,7 +152,7 @@ export async function routeDataTools(
         signal: routeAbort.signal,
         onProviderAccepted: callOptions?.onProviderAccepted,
         validate: (content) => parseDataToolPicks(content) !== null,
-      }),
+      }).catch(() => null),
       new Promise<null>((resolve) => {
         budgetTimer = setTimeout(() => {
           abortRoute();
@@ -157,18 +162,14 @@ export async function routeDataTools(
     ]);
     const picks = result?.content ? parseDataToolPicks(result.content) : null;
     if (!picks) return { status: 'failed', picks: [] };
-    // A stalled Redis SET must not hold the picks back.
-    let writeTimer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        setCachedJson(cacheKey, { tools: picks.map((p) => ({ name: p.tool, datasets: p.datasets })) }, ROUTE_CACHE_TTL_SECONDS).catch(() => {}),
-        new Promise<void>((resolve) => {
-          writeTimer = setTimeout(resolve, CACHE_WRITE_BUDGET_MS);
-        }),
-      ]);
-    } finally {
-      if (writeTimer !== undefined) clearTimeout(writeTimer);
-    }
+    // Never block the hot path on optional cache persistence; register with
+    // `ctx.waitUntil` on Vercel Edge so the write finishes after the reply starts.
+    const cacheWrite = setCachedJson(
+      cacheKey,
+      { tools: picks.map((p) => ({ name: p.tool, datasets: p.datasets })) },
+      ROUTE_CACHE_TTL_SECONDS,
+    ).catch(() => {});
+    callOptions?.waitUntil?.(cacheWrite);
     return { status: 'picked', picks };
   } catch {
     return { status: 'failed', picks: [] };

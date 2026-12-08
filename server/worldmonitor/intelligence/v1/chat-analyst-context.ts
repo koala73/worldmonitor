@@ -47,11 +47,11 @@ import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-s
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
 import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
-import { followUpSubjectIndex, isPlaceOnlyFollowUp, resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
 import { loadDatasetBlocksWithRoute, routeDataTools, type DataRoute } from './chat-analyst-data-router';
 import { loadAnalystStockTechnicals, type StockHistoryFetcher } from './chat-analyst-stock-technicals';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
-import { asksForTimeline } from './chat-analyst-reply-style';
+import { asksForTimeline, isNonEnglishQuestion } from './chat-analyst-reply-style';
 import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import {
@@ -2037,6 +2037,8 @@ export interface AssembleAnalystContextOptions {
   signal?: AbortSignal;
   /** Fired if a retrieval-time LLM call (such as query translation) reaches a provider. */
   onProviderAccepted?: () => void;
+  /** Keep optional background cache writes alive past response completion on Vercel Edge. */
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 function mapDomainFocusToHistoryDomain(domainFocus: string): 'conflict' | 'military' | 'energy' | undefined {
@@ -2501,16 +2503,32 @@ export async function assembleAnalystContext(
     getCachedJson(INVESTIGATIONS_INDEX_KEY, true),
   ]);
 
-  // The data router reads the turn as typed and runs beside the core reads
-  // and the translation (#12102). It resolves to no picks on any failure.
-  const routeOptions = { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted };
-  // The typed route has its own abort beside the caller's: a route the translation replaces below asks the model nothing more.
-  const typedRouteAbort = new AbortController();
-  const typedRoutePromise = routeDataTools(
-    routingQuestion(userQuery, currentTurn, options?.priorUserTurns),
-    options?.routingDecisionPromise,
-    { ...routeOptions, signal: options?.signal ? AbortSignal.any([options.signal, typedRouteAbort.signal]) : typedRouteAbort.signal },
-  );
+  // The data router runs beside the core reads and translation (#12102) on
+  // single-turn queries and English conversations. When a multi-turn thread
+  // carries a non-English turn, wait for translation first so a follow-up like
+  // "Et au Japon ?" or "What about Canada?" after French turns makes one
+  // router call on the resolved subject instead of firing and discarding a
+  // speculative call (which also avoids burning Pro quota on a discarded pick).
+  const routeOptions = {
+    signal: options?.signal,
+    onProviderAccepted: options?.onProviderAccepted,
+    waitUntil: options?.waitUntil,
+  };
+  const fallbackPrevTurn = currentTurn && userQuery && userQuery.startsWith(currentTurn) && userQuery.length > currentTurn.length
+    ? userQuery.slice(currentTurn.length).trim()
+    : '';
+  const hasPriorTurn = Boolean(options?.priorUserTurns?.length) || Boolean(fallbackPrevTurn);
+  const hasNonEnglishTurn = (currentTurn !== undefined && isNonEnglishQuestion(currentTurn))
+    || Boolean(options?.priorUserTurns?.some((t) => isNonEnglishQuestion(t)))
+    || (fallbackPrevTurn.length > 0 && isNonEnglishQuestion(fallbackPrevTurn));
+  const deferRouteUntilTranslated = hasPriorTurn && hasNonEnglishTurn;
+  const typedRoutePromise = deferRouteUntilTranslated
+    ? null
+    : routeDataTools(
+      routingQuestion(userQuery, currentTurn, options?.priorUserTurns),
+      options?.routingDecisionPromise,
+      routeOptions,
+    );
 
   const { effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns } = await resolveRetrievalQueries(
     userQuery,
@@ -2520,18 +2538,12 @@ export async function assembleAnalystContext(
     { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
   );
 
-  // "Et au Japon ?" reads as a turn that names only a place once it is
-  // translated. As the current turn it went to the router without the subject
-  // it continues; as an earlier turn it was taken for the subject of "What
-  // about Canada?". Either way the turn is routed again with the subject the
-  // translation gives. A follow-up that continues the same turn in both
-  // readings, and a full question in any language, keep the one call above.
-  const translatedFollowUp = currentTurn !== undefined && effectiveCurrentTurn !== undefined && isPlaceOnlyFollowUp(effectiveCurrentTurn)
-    && (!isPlaceOnlyFollowUp(currentTurn) || followUpSubjectIndex(effectivePriorUserTurns) !== followUpSubjectIndex(options?.priorUserTurns));
-  if (translatedFollowUp) typedRouteAbort.abort();
-  const dataRoutePromise = translatedFollowUp
-    ? routeDataTools(routingQuestion(effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns), options?.routingDecisionPromise, routeOptions)
-    : typedRoutePromise;
+  const dataRoutePromise = typedRoutePromise
+    ?? routeDataTools(
+      routingQuestion(effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns),
+      options?.routingDecisionPromise,
+      routeOptions,
+    );
 
   // Every term, not the retrieval cap: the instrument a long question names
   // may sit past its eighth content word.

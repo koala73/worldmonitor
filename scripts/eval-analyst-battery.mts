@@ -67,6 +67,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { loadEnvFile } from './_seed-utils.mjs';
+import { createEvalFetchGuard, fieldHit } from './lib/eval-analyst-redis-guard.mts';
 
 const { values } = parseArgs({
   options: {
@@ -103,58 +104,18 @@ if (!redisUrl || !redisToken) throw new Error('UPSTASH_REDIS_REST_URL and UPSTAS
 
 // ── Read-only Redis guard ────────────────────────────────────────────────────
 
-const READ_COMMANDS = new Set(['GET', 'MGET', 'SMEMBERS', 'SISMEMBER', 'ZRANGE', 'ZREVRANGE', 'ZRANGEBYSCORE', 'ZREVRANGEBYSCORE', 'ZSCORE', 'ZCARD', 'HGET', 'HGETALL', 'HMGET', 'EXISTS', 'TTL', 'PTTL', 'LRANGE', 'LLEN', 'SCARD', 'STRLEN', 'TYPE']);
-const ROUTE_CACHE_MARK = 'chat-analyst:data-route:';
-const ROUTER_PROMPT_MARK = 'You route a question to World Monitor data tools';
 const dropKeys = values['drop-keys'] ? new RegExp(values['drop-keys']) : null;
-let droppedReads = 0;
 const realFetch = globalThis.fetch;
-let blockedWrites = 0;
-const routerCallMs: number[] = [];
 // Set while the baseline checkout assembles a context. A baseline that has a
 // router of its own must not add its calls to the measured checkout's timings.
 const baselineCall = new AsyncLocalStorage<boolean>();
-
-function localReply(body: unknown): Response {
-  return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
-}
-
-globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-  const url = input instanceof Request ? input.url : String(input);
-  const bodyText = async () => String(init?.body ?? (input instanceof Request ? await input.clone().text() : ''));
-  if (url.startsWith(redisUrl)) {
-    const path = url.slice(redisUrl.length);
-    if (path.startsWith('/get/')) {
-      const key = decodeURIComponent(path.slice('/get/'.length));
-      if (dropKeys?.test(key)) {
-        droppedReads += 1;
-        return localReply({ result: null });
-      }
-      return key.includes(ROUTE_CACHE_MARK) ? localReply({ result: null }) : realFetch(input, init);
-    }
-    if (path === '' || path === '/' || path.startsWith('/pipeline')) {
-      const parsed = JSON.parse((await bodyText()) || '[]');
-      const commands: unknown[][] = Array.isArray(parsed[0]) ? parsed : [parsed];
-      const readOnly = commands.every((c) => READ_COMMANDS.has(String(c[0]).toUpperCase()));
-      if (readOnly && !JSON.stringify(commands).includes(ROUTE_CACHE_MARK)) return realFetch(input, init);
-      if (!readOnly) blockedWrites += 1;
-      // A quota INCR answers 1 so a quota-gated read path still runs.
-      const replies = commands.map((c) => ({ result: /^(INCR|EXPIRE|DECR)$/i.test(String(c[0])) ? 1 : null }));
-      return localReply(Array.isArray(parsed[0]) ? replies : replies[0]);
-    }
-    blockedWrites += 1;
-    return localReply({ result: null });
-  }
-  if (init?.method === 'POST' && typeof init.body === 'string' && init.body.includes(ROUTER_PROMPT_MARK)) {
-    const started = Date.now();
-    try {
-      return await realFetch(input, init);
-    } finally {
-      if (!baselineCall.getStore()) routerCallMs.push(Date.now() - started);
-    }
-  }
-  return realFetch(input, init);
-}) as typeof fetch;
+const fetchGuard = createEvalFetchGuard({
+  redisUrl,
+  realFetch,
+  dropKeys,
+  isBaseline: () => Boolean(baselineCall.getStore()),
+});
+globalThis.fetch = fetchGuard.fetch;
 
 // ── The code under test ──────────────────────────────────────────────────────
 
@@ -204,13 +165,6 @@ function assemble(target: Arm, item: Question): Promise<Record<string, unknown>>
     routingDecisionPromise: Promise.resolve({ kind: 'default' }),
     stockTechnicalsQuotaUserId: 'analyst-battery',
     ...(item.prior?.length ? { priorUserTurns: item.prior } : {}),
-  });
-}
-
-function fieldHit(context: Record<string, unknown>, spec: Record<string, string>): boolean {
-  return Object.entries(spec).every(([fields, pattern]) => {
-    const re = new RegExp(pattern.replace('(?i)', ''), pattern.startsWith('(?i)') ? 'i' : '');
-    return fields.split('|').some((field) => typeof context[field] === 'string' && re.test(context[field] as string));
   });
 }
 
@@ -367,7 +321,9 @@ const unreachable = inClass('gap').filter((r) => !battery.find((q) => q.id === r
 if (unreachable.length) console.log(`Gap questions with no block yet where the router still picked a tool: ${ratio(unreachable.filter((r) => r.picked.length > 0).length, unreachable.length)}`);
 const misses = out.filter((r) => r.pickHit === false || (r.reach === false && battery.find((q) => q.id === r.id)?.blocks));
 for (const row of misses) console.log(`  miss ${row.id}: picked ${row.picked.join(',') || 'nothing'}, blocks ${(row.blocks as string[]).join(',') || 'none'}`);
-if (routerCallMs.length) console.log(`Routing model response time: p50 ${quantile(routerCallMs, 0.5)} ms, p90 ${quantile(routerCallMs, 0.9)} ms (${routerCallMs.length} calls)`);
+const { blockedWrites, droppedReads, routerCallMs, routerCallErrors } = fetchGuard.getStats();
+if (routerCallMs.length) console.log(`Routing model response time: p50 ${quantile(routerCallMs, 0.5)} ms, p90 ${quantile(routerCallMs, 0.9)} ms (${routerCallMs.length} ok calls${routerCallErrors ? `, ${routerCallErrors} failed/aborted` : ''})`);
+else if (routerCallErrors) console.log(`Routing model calls failed/aborted: ${routerCallErrors}`);
 const contextMs = out.map((r) => r.contextMs as number);
 console.log(`Context assembly: p50 ${quantile(contextMs, 0.5)} ms, p90 ${quantile(contextMs, 0.9)} ms`);
 if (baseline) {

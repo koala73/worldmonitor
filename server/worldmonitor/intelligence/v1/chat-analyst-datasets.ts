@@ -1231,10 +1231,31 @@ export function resolveDatasetIntents(
   return [...named.filter((id) => kept.has(id)), ...focus.filter((id) => !named.includes(id))];
 }
 
-/** Which earlier turn a place-only follow-up continues: the last one with a subject of its own, or -1. */
+/**
+ * Short refer-back follow-ups without a place ("Why?", "Why is it so high?",
+ * "Explain that", "Tell me more", "What about there?") that continue the
+ * previous turn's dataset/topic subject rather than asking a fresh question.
+ */
+const REFER_BACK_FOLLOW_UP_RE = /^(?:why(?:\s+(?:is|are|was|were|did|does|do)\s+(?:it|that|this|they|them|there)\b.*)?|how\s+come\b.*|what(?:'s|\s+is|\s+was|\s+are|\s+were)?\s+(?:causing|driving|behind|explaining)\s+(?:it|that|this|them)\b.*|what\s+(?:caused|drove|explains)\s+(?:it|that|this|them)\b.*|(?:can\s+you\s+|please\s+)?(?:explain|elaborate(?:\s+on)?|break\s+(?:it|that|this)\s+down|tell\s+me\s+more|go\s+deeper)(?:\s+(?:it|that|this|on\s+(?:it|that|this)))?|any\s+(?:more\s+details|updates?\s+there)|(?:what|how)\s+(?:about|is\s+it|bad\s+is\s+it)\s+there|and\s+there)$/i;
+
+export function isReferBackFollowUp(turn: string): boolean {
+  const trimmed = turn.trim();
+  if (!trimmed || trimmed.length > 100) return false;
+  const scope = resolveGeoScope(trimmed);
+  if (hasGeoScope(scope)) return false;
+  if (intentsIn(trimmed).length > 0) return false;
+  const normalized = normalizePhrase(trimmed);
+  return REFER_BACK_FOLLOW_UP_RE.test(normalized);
+}
+
+function isFollowUpWithoutSubject(turn: string): boolean {
+  return isPlaceOnlyFollowUp(turn) || isReferBackFollowUp(turn);
+}
+
+/** Which earlier turn a follow-up continues: the last one with a subject of its own, or -1. */
 export function followUpSubjectIndex(priorUserTurns: readonly string[] | undefined): number {
   for (let i = (priorUserTurns?.length ?? 0) - 1; i >= 0; i -= 1) {
-    if (!isPlaceOnlyFollowUp(priorUserTurns![i]!)) return i;
+    if (!isFollowUpWithoutSubject(priorUserTurns![i]!)) return i;
   }
   return -1;
 }
@@ -1243,9 +1264,9 @@ export function followUpSubjectIndex(priorUserTurns: readonly string[] | undefin
 export const ROUTING_QUESTION_MAX_CHARS = 600;
 
 /**
- * The text the data router reads for a turn: the turn itself, or for a turn
- * that names only a place ("What about Japan?") the turn that set the subject
- * followed by it, the same reach-back `resolveDatasetIntents` does.
+ * The text the data router reads for a turn: the turn itself, or for a follow-up
+ * that names only a place ("What about Japan?") or refers back to the prior turn
+ * ("Why?", "Explain that"), the turn that set the subject followed by it.
  */
 export function routingQuestion(
   query: string | undefined,
@@ -1253,7 +1274,7 @@ export function routingQuestion(
   priorUserTurns?: readonly string[],
 ): string {
   const current = (currentTurn ?? query ?? '').trim();
-  if (!currentTurn || !isPlaceOnlyFollowUp(currentTurn)) return current;
+  if (!currentTurn || !isFollowUpWithoutSubject(currentTurn)) return current;
   let subject = '';
   if (priorUserTurns) {
     subject = priorUserTurns[followUpSubjectIndex(priorUserTurns)]?.trim() ?? '';

@@ -152,7 +152,10 @@ function prependSseEvents(
   });
 }
 
-export default async function handler(req: Request): Promise<Response> {
+export default async function handler(
+  req: Request,
+  ctx?: { waitUntil: (p: Promise<unknown>) => void },
+): Promise<Response> {
   const corsHeaders = getCorsHeaders(req) as Record<string, string>;
   let rollbackQuota: (() => Promise<void>) | null = null;
   const markQuotaAccepted = () => { rollbackQuota = null; };
@@ -339,6 +342,7 @@ export default async function handler(req: Request): Promise<Response> {
         stockTechnicalsQuotaUserId,
         signal: req.signal,
         onProviderAccepted: markQuotaAccepted,
+        waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
       }),
       routingDecisionPromise,
       productHelpTopic === 'billing' && premiumIdentity.userId
