@@ -420,11 +420,11 @@ async function main() {
     console.error(`  Compact projection write failed: ${e.message} — canonical key is published, dashboard will fall back to the RPC`);
   }
 
-  // Per-country monthly totals (#12132) derived from `countryDays` so WM
+  // Per-country monthly totals (#12132) derived from `classificationDays` so WM
   // Analyst can answer country conflict totals without reading the ~1.5 MB
   // canonical key. Best-effort like the bootstrap projection above.
   try {
-    const countryMonths = buildUcdpCountryMonthsPayload(payload);
+    const countryMonths = buildUcdpCountryMonthsPayload({ ...payload, classificationDays: summary.classificationDays });
     const cmResp = await fetch(redisUrl, {
       method: 'POST',
       headers: { Authorization: `Bearer ${redisToken}`, 'Content-Type': 'application/json' },

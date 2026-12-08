@@ -317,9 +317,9 @@ test('tolerates malformed payloads rather than publishing garbage', () => {
   }
 });
 
-test('country-months projection preserves exact per-country monthly sums from countryDays (#12132)', () => {
+test('country-months projection preserves exact per-country monthly sums from classificationDays (#12132)', () => {
   const dayIndex = (isoDate: string) => Math.floor(Date.parse(`${isoDate}T00:00:00.000Z`) / DAY);
-  const countryDays: Record<string, Array<[number, number, number]>> = {
+  const classificationDays: Record<string, Array<[number, number, number]>> = {
     'Myanmar (Burma)': [
       [dayIndex('2026-09-03'), 4, 15],
       [dayIndex('2026-09-29'), 6, 28],
@@ -342,7 +342,7 @@ test('country-months projection preserves exact per-country monthly sums from co
     fetchedAt: NOW,
     version: '26.1',
     candidateVersion: '26.0.10',
-    countryDays,
+    classificationDays,
     window: {
       startMs: Date.parse('2025-11-01T00:00:00.000Z'),
       endMs,
@@ -367,8 +367,8 @@ test('country-months projection preserves exact per-country monthly sums from co
     ['2026-10', 9, 45],
   ]);
 
-  // Every country-month total equals the exact sum of its countryDays rows.
-  for (const [country, dayRows] of Object.entries(countryDays)) {
+  // Every country-month total equals the exact sum of its classificationDays rows.
+  for (const [country, dayRows] of Object.entries(classificationDays)) {
     const expected = new Map<string, [number, number]>();
     for (const [d, ev, deaths] of dayRows) {
       const m = new Date(d * DAY).toISOString().slice(0, 7);
@@ -376,25 +376,48 @@ test('country-months projection preserves exact per-country monthly sums from co
       expected.set(m, [cur[0] + ev, cur[1] + deaths]);
     }
     const actual = new Map(out.countryMonths[country]!.map(([m, ev, deaths]: [string, number, number]) => [m, [ev, deaths]]));
-    assert.deepEqual(actual, expected, `${country} monthly totals diverged from countryDays`);
+    assert.deepEqual(actual, expected, `${country} monthly totals diverged from classificationDays`);
   }
 });
 
+test('country-months deaths are UCDP best estimates, not the CII one-death floor', () => {
+  const oct = (d: number) => Date.UTC(2026, 9, d);
+  const events = [
+    { country: 'Sudan', dateStart: oct(3), deathsBest: 0, sideA: 'Government of Sudan', sideB: 'RSF' },
+    { country: 'Sudan', dateStart: oct(3), deathsBest: 0, sideA: 'Government of Sudan', sideB: 'RSF' },
+    { country: 'Sudan', dateStart: oct(9), deathsBest: 0, sideA: 'Government of Sudan', sideB: 'RSF' },
+    { country: 'Sudan', dateStart: oct(9), deathsBest: 5, sideA: 'Government of Sudan', sideB: 'RSF' },
+  ];
+  const summary = ucdpCandidate.summarizeUcdpWindow(events, { startMs: Date.UTC(2026, 9, 1), endMs: Date.UTC(2026, 9, 31) });
+  // What both writers publish: the canonical payload plus the window's reported-death rows.
+  const payload = { events, fetchedAt: NOW, countryDays: summary.countryDays, partyMonths: summary.partyMonths, dailyTotals: summary.dailyTotals };
+  const out = buildUcdpCountryMonthsPayload({ ...payload, classificationDays: summary.classificationDays });
+  assert.deepEqual(out.countryMonths.Sudan, [['2026-10', 4, 5]]);
+
+  // The best=0 events raise the event count but leave the death total alone.
+  const withoutZeroRows = ucdpCandidate.summarizeUcdpWindow(events.filter((e) => e.deathsBest > 0), { startMs: Date.UTC(2026, 9, 1), endMs: Date.UTC(2026, 9, 31) });
+  assert.deepEqual(buildUcdpCountryMonthsPayload({ classificationDays: withoutZeroRows.classificationDays }).countryMonths.Sudan, [['2026-10', 1, 5]]);
+
+  // The CII input keeps its floor: each event still counts at least one death there.
+  const ciiDeaths = summary.countryDays.Sudan.reduce((sum: number, [, , deaths]: number[]) => sum + deaths, 0);
+  assert.equal(ciiDeaths, 8);
+});
+
 test('country-months projection stays small even with 80 countries across 13 months', () => {
-  const countryDays: Record<string, Array<[number, number, number]>> = {};
+  const classificationDays: Record<string, Array<[number, number, number]>> = {};
   for (let c = 0; c < 80; c++) {
     const rows: Array<[number, number, number]> = [];
     for (let m = 0; m < 13; m++) {
       const d = Math.floor(Date.UTC(2025, 9 + m, 15) / DAY);
       rows.push([d, 10 + m, 40 + c]);
     }
-    countryDays[`Country-${String(c).padStart(2, '0')}`] = rows;
+    classificationDays[`Country-${String(c).padStart(2, '0')}`] = rows;
   }
   const bytes = JSON.stringify(buildUcdpCountryMonthsPayload({
     fetchedAt: NOW,
     version: '26.1',
     candidateVersion: '26.0.10',
-    countryDays,
+    classificationDays,
     window: { startMs: Date.UTC(2025, 9, 1), endMs: Date.UTC(2026, 9, 31), months: {}, gapMonths: [], upstreamGapMonths: [], complete: true },
   })).length;
   assert.ok(bytes < 30_000, `country-months payload unexpectedly large: ${bytes} bytes`);
