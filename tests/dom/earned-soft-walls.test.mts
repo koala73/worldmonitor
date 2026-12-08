@@ -457,6 +457,7 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
         followCountry: vi.fn(async () => ({ ok: false as const, reason: 'FREE_CAP' as const })),
         startTrial: vi.fn(async () => ({
           ok: true as const,
+          startedAt: Date.UTC(2026, 4, 25),
           endsAt: Date.UTC(2026, 5, 1),
           pausedRealtimeAlerts: false,
         })),
