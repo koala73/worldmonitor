@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import {
   ERROR_REPORT_KEY,
+  ERROR_REPORT_TTL_S,
+  PROVISIONAL_REPORT_TTL_S,
   PENDING_REPORTS_KEY,
   PENDING_REPORTS_MAX,
   PENDING_REPORTS_PER_SOURCE_MAX,
@@ -19,6 +21,8 @@ type Command = Array<string | number>;
 /** In-memory Redis behind the Upstash REST /pipeline and /multi-exec endpoints: the commands error reports use. */
 function installMemoryRedis() {
   const strings = new Map<string, string>();
+  /** Seconds to live, as last set by SET … EX or EXPIRE on a string key. */
+  const ttls = new Map<string, number>();
   const zsets = new Map<string, Map<string, number>>();
   const zset = (key: string) => {
     let set = zsets.get(key);
@@ -35,16 +39,21 @@ function installMemoryRedis() {
         if (flags.includes('NX') && strings.has(key)) return null;
         if (flags.includes('XX') && !strings.has(key)) return null;
         strings.set(key, rest[0]!);
+        const ex = flags.indexOf('EX');
+        if (ex >= 0) ttls.set(key, Number(rest[ex + 2])); else ttls.delete(key);
         return 'OK';
       }
-      case 'DEL': return Number(strings.delete(key)) + Number(zsets.delete(key));
-      case 'EXPIRE': return 1;
+      case 'DEL': ttls.delete(key); return Number(strings.delete(key)) + Number(zsets.delete(key));
+      case 'EXPIRE':
+        if (!strings.has(key)) return Number(zsets.has(key));
+        ttls.set(key, Number(rest[0]));
+        return 1;
       case 'ZADD': {
         const isNew = !zset(key).has(rest[1]!);
         zset(key).set(rest[1]!, Number(rest[0]));
         return Number(isNew);
       }
-      case 'ZREM': return Number(zset(key).delete(rest[0]!));
+      case 'ZREM': return rest.filter((member) => zset(key).delete(member)).length;
       case 'ZCARD': return zset(key).size;
       case 'ZREMRANGEBYSCORE': {
         const max = rest[1] === '+inf' ? Infinity : Number(rest[1]);
@@ -112,6 +121,9 @@ function installMemoryRedis() {
     loseResponseWhere(match: (body: Command[]) => boolean) { loseResponseMatching = match; },
     runDelayed() { for (const body of delayed.splice(0)) for (const command of body) run(command); },
     hasRecord: (id: string) => strings.has(ERROR_REPORT_KEY(id)),
+    /** A record's TTL lapses while its id is still queued. */
+    expireRecord(id: string) { strings.delete(ERROR_REPORT_KEY(id)); ttls.delete(ERROR_REPORT_KEY(id)); },
+    ttl: (id: string) => ttls.get(ERROR_REPORT_KEY(id)),
     record: (id: string) => JSON.parse(strings.get(ERROR_REPORT_KEY(id)) ?? 'null') as { status: string } | null,
     restore() {
       globalThis.fetch = saved.fetch;
@@ -357,6 +369,63 @@ describe('submitErrorReport: one network cannot fill the shared review queue', (
     assert.ok(lostId, 'the insert committed and its reply was lost');
     assert.equal(await isListed(lostId), false, 'a report the reader was told failed is not left pending');
     assert.equal(redis.pendingCount(), PENDING_REPORTS_PER_SOURCE_MAX - 1);
+  });
+
+  it('a kept report gets the full retention; a refused one keeps only a short-lived record', async () => {
+    const kept = await submit('198.51.100.23');
+    assert.equal(redis.ttl(kept.reportId), ERROR_REPORT_TTL_S);
+
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX - 1; i++) await submit(`203.0.113.${i + 1}`);
+    const race = installRace({});
+    await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
+    race.restore();
+    assert.ok(race.refusedId(), 'the race was exercised');
+    const refusedTtl = redis.ttl(race.refusedId());
+    assert.ok(refusedTtl !== undefined && refusedTtl <= PROVISIONAL_REPORT_TTL_S, `refused record lives ${refusedTtl}s, not the full retention`);
+  });
+
+  it('a kept report whose retention cannot be extended is answered 503 and not left pending', async () => {
+    let extensionsFailed = 0;
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+      const body = bodyOf(args);
+      if (body[0]?.[0] === 'EXPIRE' && String(body[0]?.[1]).startsWith('trust:report:v1:')) {
+        extensionsFailed++;
+        redis.failNext(1);
+      }
+      return original(...args);
+    }) as typeof fetch;
+    try {
+      await assert.rejects(submit('198.51.100.23'), (err: { statusCode?: number }) => err.statusCode === 503);
+    } finally {
+      globalThis.fetch = original;
+    }
+    assert.ok(extensionsFailed > 0, 'the extension was attempted');
+    assert.equal(redis.pendingCount(), 0, 'a report whose record would expire early is not left pending');
+  });
+
+  it('a review gives a provisional record the full retention', async () => {
+    process.env.TRUST_REVIEW_SECRET = 'review-secret';
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX - 1; i++) await submit(`203.0.113.${i + 1}`);
+    const race = installRace({
+      afterInsert: async (refusedId) => {
+        await reviewErrorReport(ctxFrom('192.0.2.1', { 'x-trust-review-key': 'review-secret' }), {
+          reportId: refusedId, decision: 'reject', publicNote: '',
+        });
+      },
+    });
+    await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
+    race.restore();
+    assert.equal(redis.record(race.refusedId())?.status, 'rejected');
+    assert.equal(redis.ttl(race.refusedId()), ERROR_REPORT_TTL_S);
+  });
+
+  it('listing prunes a pending id whose record has lapsed, so it cannot hold a queue slot unseen', async () => {
+    const lapsed = await submit('198.51.100.23');
+    const live = await submit('198.51.100.24');
+    redis.expireRecord(lapsed.reportId);
+    assert.equal(await isListed(live.reportId), true);
+    assert.equal(redis.pendingCount(), 1, 'the lapsed id no longer occupies the queue');
   });
 
   it('reviewing a report frees its slot for the same network', async () => {

@@ -27,6 +27,12 @@ const REVIEWED_REPORTS_MAX = 500;
 const LIST_LIMIT = 200;
 export const ERROR_REPORT_TTL_S = 90 * 24 * 60 * 60;
 const ERROR_REPORT_TTL_MS = ERROR_REPORT_TTL_S * 1000;
+/**
+ * A report's record is written with this short TTL and extended to
+ * ERROR_REPORT_TTL_S only once the report is confirmed kept, so a refused
+ * report's record expires on its own. Far beyond the few requests between.
+ */
+export const PROVISIONAL_REPORT_TTL_S = 600;
 const REVIEW_LOCK_KEY = (id: string) => `trust:report-review-lock:v1:${id}`;
 /** A crashed review frees its report after this. */
 const REVIEW_LOCK_TTL_S = 60;
@@ -118,7 +124,7 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
   if (Number(counts[2]!.result) >= PENDING_REPORTS_MAX) return 'queue-full';
 
   const commands = [
-    ['SET', ERROR_REPORT_KEY(report.id), JSON.stringify(report), 'NX', 'EX', ERROR_REPORT_TTL_S],
+    ['SET', ERROR_REPORT_KEY(report.id), JSON.stringify(report), 'NX', 'EX', PROVISIONAL_REPORT_TTL_S],
     ['ZADD', PENDING_REPORTS_KEY, report.createdAt, report.id],
     ['ZADD', sourceKey, report.createdAt, report.id],
     ['EXPIRE', sourceKey, ERROR_REPORT_TTL_S],
@@ -134,7 +140,16 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
   }
   const queued = Number(results[commands.length - 2]!.result);
   const fromSource = Number(results[commands.length - 1]!.result);
-  if (fromSource <= PENDING_REPORTS_PER_SOURCE_MAX && queued <= PENDING_REPORTS_MAX) return 'received';
+  if (fromSource <= PENDING_REPORTS_PER_SOURCE_MAX && queued <= PENDING_REPORTS_MAX) {
+    // Kept: give the record its full retention. EXPIRE only ever lengthens it
+    // here (a review rewrites it with the full TTL too), so a retry is safe.
+    for (let attempt = 0; attempt < ROLLBACK_ATTEMPTS; attempt++) {
+      if (confirmed(await runRedisPipeline([['EXPIRE', ERROR_REPORT_KEY(report.id), ERROR_REPORT_TTL_S]]), 1)) return 'received';
+    }
+    // Its record would expire within minutes and leave an unreviewable id pending.
+    await takeBackRefusedReport(report.id, sourceKey);
+    return 'unavailable';
+  }
   await takeBackRefusedReport(report.id, sourceKey);
   return fromSource > PENDING_REPORTS_PER_SOURCE_MAX ? 'source-full' : 'queue-full';
 }
@@ -144,13 +159,15 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
  * the queue and its network's set, retrying until Redis confirms it. Left in
  * place it would hold both slots for the full TTL.
  *
- * The record itself is never deleted; unlisted, it expires with the TTL. That
- * keeps every ordering with an operator's review consistent, including a
- * request that Redis runs after the client timed out on it: the ZREMs are a
- * no-op on a reviewed report (the review already took it out of the pending
- * sets), and a review that read the report before the take-back still commits
- * onto its record. If the slots are never confirmed free, the report stays
- * listed for an operator, whose review frees both slots.
+ * The record itself is never deleted; unlisted, it expires with its short
+ * provisional TTL (PROVISIONAL_REPORT_TTL_S). That keeps every ordering with
+ * an operator's review consistent, including a request that Redis runs after
+ * the client timed out on it: the ZREMs are a no-op on a reviewed report (the
+ * review already took it out of the pending sets), and a review that read the
+ * report before the take-back still commits onto its record, which its SET
+ * gives the full retention. If the slots are never confirmed free, the report
+ * stays listed (and reviewable) until its record lapses, after which an
+ * operator listing drops its id from the queue.
  */
 async function takeBackRefusedReport(id: string, sourceKey: string): Promise<void> {
   const unlist = [
@@ -180,6 +197,13 @@ export async function listErrorReports(status: 'pending' | 'reviewed', now = Dat
   if (keys.length === 0) return [];
   const records = await runRedisPipeline(keys.map((id) => ['GET', ERROR_REPORT_KEY(id)]));
   if (records.length !== keys.length || records.some((record) => record.error)) return null;
+  if (status === 'pending') {
+    // A pending id always has its record (they are written together), so a
+    // missing one has lapsed: a report whose take-back never confirmed keeps
+    // only its provisional TTL. Drop the id so it cannot hold a queue slot unseen.
+    const lapsed = keys.filter((_, i) => records[i]!.result === null);
+    if (lapsed.length > 0) await runRedisPipeline([['ZREM', PENDING_REPORTS_KEY, ...lapsed]]);
+  }
   // A record that expired between the prune and the read is skipped, not shown empty.
   return records.map((record) => parseReport(record.result)).filter((r): r is StoredErrorReport => r !== null);
 }
