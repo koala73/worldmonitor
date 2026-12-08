@@ -262,7 +262,8 @@ const UNAMBIGUOUS_ACCENTED_WORDS: ReadonlySet<string> = new Set(
 // prepositions/articles ("do" = PT de+o, "in" = IT in, "as" = PT plural article).
 const ROMANCE_ENGLISH_HOMOGRAPHS: ReadonlySet<string> = new Set(['do', 'in', 'as']);
 
-const ITALIAN_INTERROGATIVE_RE = /\b(?:come\s+(?:va|vanno|sta|stanno|mai|funziona)|dove\s+(?:va|vanno|sta|stanno))\b/i;
+const ITALIAN_INTERROGATIVE_RE =
+  /(?:^\s*[Cc]ome|\bcome)\s+(?:va|vanno|sta|stanno|mai|funziona)\b|(?:^\s*[Dd]ove|\bdove)\s+(?:va|vanno|sta|stanno)\b/;
 
 // Lowercase post-apostrophe requirement keeps capitalized names ("L'Oréal", "L'Aquila")
 // out, and omitting "d'" keeps English loanwords ("coup d'état", "raison d'être") out.
@@ -298,7 +299,7 @@ function isOtherLatinLanguage(text: string): boolean {
   const onlyRomanceHomographEnglish = english === 0 || (english === 1 && ROMANCE_ENGLISH_HOMOGRAPHS.has(englishMatches[0]!));
   if (onlyRomanceHomographEnglish) {
     if (hits(UNAMBIGUOUS_ACCENTED_WORDS) >= 1) return true;
-    if (ITALIAN_INTERROGATIVE_RE.test(analysisText)) return true;
+    if (ITALIAN_INTERROGATIVE_RE.test(typedInCase ? analysisText : analysisText.toLowerCase())) return true;
     if (ROMANCE_ELISION_RE.test(analysisText) && LATIN_FUNCTION_WORDS.some((set) => hits(set) >= 1)) return true;
   }
 
