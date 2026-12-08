@@ -3,6 +3,8 @@
 mod cache_bounds;
 mod clerk_relay;
 mod desktop_sign_in;
+#[cfg(target_os = "linux")]
+mod webkit_sandbox;
 
 use std::collections::HashMap;
 use std::env;
@@ -1243,6 +1245,10 @@ fn open_in_shell(arg: &str) -> Result<(), String> {
         cmd.arg(arg);
         cmd.env_remove("LD_LIBRARY_PATH");
         cmd.env_remove("LD_PRELOAD");
+        // Set for this app's own WebKit (webkit_sandbox); a browser started
+        // through xdg-open decides its own sandbox.
+        #[cfg(target_os = "linux")]
+        cmd.env_remove(webkit_sandbox::FORCE_SANDBOX_VAR);
         cmd.spawn()
             .map(|_| ())
             .map_err(|e| format!("Failed to open {}: {e}", arg))
@@ -2517,6 +2523,17 @@ fn resolve_appimage_gio_module_dir() -> Option<PathBuf> {
     None
 }
 
+/// Where Tauri's `app_data_dir()` resolves on Linux. `main` needs it before
+/// the app, and so the path resolver, exists.
+#[cfg(target_os = "linux")]
+fn linux_app_data_dir(identifier: &str) -> Option<PathBuf> {
+    let base = env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))?;
+    Some(base.join(identifier))
+}
+
 fn main() {
     // Work around WebKitGTK rendering issues on Linux that can cause blank white
     // screens. DMA-BUF renderer failures are common with NVIDIA drivers and on
@@ -2598,8 +2615,7 @@ fn main() {
         // link against newer GLib symbols absent in the bundled copy, producing:
         //   "undefined symbol: g_task_set_static_name"
         // Point GIO_MODULE_DIR at the AppImage's bundled modules to isolate from
-        // host libraries.  Also disable the WebKit bubblewrap sandbox which fails
-        // inside AppImage's FUSE mount (causes blank screen on many distros).
+        // host libraries.
         if env::var_os("APPIMAGE").is_some() && env::var_os("GIO_MODULE_DIR").is_none() {
             if let Some(module_dir) = resolve_appimage_gio_module_dir() {
                 unsafe { env::set_var("GIO_MODULE_DIR", &module_dir) };
@@ -2613,19 +2629,7 @@ fn main() {
             }
         }
 
-        // WebKit2GTK's bubblewrap sandbox can fail inside an AppImage FUSE
-        // mount, causing blank white screens (#411). Disabling it removes the
-        // renderer sandbox for AppImage users. The AppImage format is only a
-        // packaging container and isolates nothing, so this trades defence
-        // in depth for a window that opens.
         if env::var_os("APPIMAGE").is_some() {
-            // WebKitGTK 2.39.3+ deprecated WEBKIT_FORCE_SANDBOX and now expects
-            // WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 instead.  Setting the
-            // old variable on newer WebKitGTK triggers a noisy deprecation
-            // warning in the system journal, so only set the new one.
-            if env::var_os("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS").is_none() {
-                unsafe { env::set_var("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1") };
-            }
             // Prevent GTK from loading host input-method modules that may
             // link against incompatible library versions.
             if env::var_os("GTK_IM_MODULE").is_none() {
@@ -2652,7 +2656,27 @@ fn main() {
         }
     }
 
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+
+    // The webkit2gtk-4.1 API runs web content outside the bubblewrap sandbox
+    // unless the embedder turns it on (#12229). webkit_sandbox decides whether
+    // this host can run it, before the first web process starts.
+    #[cfg(target_os = "linux")]
+    let webkit_sandbox_state_dir = linux_app_data_dir(&context.config().identifier);
+    #[cfg(target_os = "linux")]
+    let webkit_sandbox_decision = webkit_sandbox::decide(
+        |name| env::var_os(name),
+        &webkit_sandbox::Tools::for_this_build(env::var_os("APPIMAGE").is_some()),
+        webkit_sandbox_state_dir.as_deref(),
+        &context.package_info().version.to_string(),
+    );
+    #[cfg(target_os = "linux")]
+    if webkit_sandbox_decision == webkit_sandbox::Decision::Enable {
+        // SAFETY: called before any threads are spawned (Tauri hasn't started yet).
+        unsafe { env::set_var(webkit_sandbox::FORCE_SANDBOX_VAR, "1") };
+    }
+
+    let builder = tauri::Builder::default()
         .menu(build_app_menu)
         .on_menu_event(handle_menu_event)
         .manage(LocalApiState::default())
@@ -2681,10 +2705,35 @@ fn main() {
             start_desktop_browser_sign_in,
             finish_desktop_browser_sign_in,
             cancel_desktop_browser_sign_in
-        ])
-        .setup(|app| {
+        ]);
+
+    // A loaded page proves the sandboxed web process works, so later launches
+    // of this version keep the sandbox on.
+    #[cfg(target_os = "linux")]
+    let builder = {
+        let confirm_dir = webkit_sandbox_state_dir
+            .clone()
+            .filter(|_| webkit_sandbox_decision == webkit_sandbox::Decision::Enable);
+        builder.on_page_load(move |webview, payload| {
+            if let Some(dir) = &confirm_dir {
+                if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Finished {
+                    webkit_sandbox::confirm_page_loaded(dir);
+                }
+            }
+        })
+    };
+
+    builder
+        .setup(move |app| {
             if let Some(warning) = app.state::<SecretsCache>().load_warning.as_deref() {
                 append_desktop_log(&app.handle(), "WARN", warning);
+            }
+
+            #[cfg(target_os = "linux")]
+            {
+                let (level, message) = webkit_sandbox_decision.log_entry();
+                append_desktop_log(&app.handle(), level, &message);
+                eprintln!("[tauri] {message}");
             }
 
             // Load persistent cache into memory (avoids 14MB file I/O on every IPC call)
@@ -2702,7 +2751,7 @@ fn main() {
 
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running world-monitor tauri application")
         .run(|app, event| {
             match &event {

@@ -484,32 +484,28 @@ jobs:
         if: contains(matrix.platform, 'ubuntu')
         shell: bash
         run: |
-          sudo apt-get install -y xvfb imagemagick
+          sudo apt-get install -y xvfb imagemagick bubblewrap xdg-dbus-proxy
           APPIMAGE=$(find src-tauri/target -path '*/bundle/appimage/*.AppImage' | head -1)
           if [ -z "$APPIMAGE" ]; then
             echo "::error::No AppImage found after build"
             exit 1
           fi
-          chmod +x "$APPIMAGE"
-          # Start Xvfb with known display number
           Xvfb :99 -screen 0 1440x900x24 &
           export DISPLAY=:99
           sleep 2
-          # Launch AppImage under virtual framebuffer
-          "$APPIMAGE" --no-sandbox &
-          APP_PID=$!
-          # Wait for app to render
-          sleep 15
-          # Screenshot the virtual display
-          import -window root screenshot.png || true
-          # Verify app is still running (didn't crash)
-          if kill -0 $APP_PID 2>/dev/null; then
-            echo "✅ AppImage launched successfully"
-            kill $APP_PID || true
-          else
-            echo "❌ AppImage crashed during startup"
-            exit 1
-          fi
+          # The web process must run, and run inside the bubblewrap sandbox
+          # (#12229). Ubuntu 24.04 limits unprivileged user namespaces through
+          # AppArmor; lift that so the sandboxed path is the one under test.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bash scripts/smoke-linux-webkit-sandbox.sh "$APPIMAGE" sandboxed screenshot.png
+          # Without user namespaces the startup probe fails, and the app must
+          # still open with an unsandboxed web process instead of aborting.
+          USERNS_MAX=$(sysctl -n user.max_user_namespaces)
+          sudo sysctl -w user.max_user_namespaces=0
+          RESULT=0
+          bash scripts/smoke-linux-webkit-sandbox.sh "$APPIMAGE" unsandboxed || RESULT=$?
+          sudo sysctl -w user.max_user_namespaces="$USERNS_MAX"
+          exit "$RESULT"
 
       - name: Upload smoke test screenshot
         if: contains(matrix.platform, 'ubuntu')
