@@ -1143,4 +1143,681 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it('extracts moderate correlation cards, rescues failed LLM discovery via curated fallback, and promotes/resolves multi-source correlation investigations', async () => {
+    const { EventEmitter } = await import('node:events');
+    const { CURATED_DOMAIN_SENSOR_CATALOG } = await import('../scripts/lib/zero-day-sensor-discovery.mjs');
+    const {
+      correlationMetricNameForCard,
+      fetchInvestigationsSnapshot,
+    } = await import('../scripts/seed-investigations.mjs');
+
+    const moderateSpots = findBlindSpots(
+      {
+        escalation: [
+          { id: 'escalation:UA', countries: ['UA'], score: 39, title: 'conflict + news escalation — Ukraine' },
+        ],
+      },
+      null,
+      [],
+      3,
+    );
+    assert.equal(moderateSpots.length, 1);
+    assert.equal(moderateSpots[0]?.blindSpotId, 'escalation:UA');
+
+    let criticSysPrompt = '';
+    let criticUserPrompt = '';
+    const upserts = [];
+    const sensorSyncs = [];
+    const curSpec = CURATED_DOMAIN_SENSOR_CATALOG[0].spec;
+    const origFetch = globalThis.fetch;
+    const transitions = [];
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target.includes('/relay/investigations/sensor')) {
+        sensorSyncs.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/upsert')) {
+        const body = JSON.parse(init.body);
+        upserts.push(body);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/transition')) {
+        transitions.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/tripwire-observation')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch(url, init);
+    };
+    try {
+      const multiCorrPayload = {
+        computedAt: NOW_MS,
+        disaster: [
+          {
+            id: 'disaster:fj',
+            domain: 'disaster',
+            title: 'Seismic cluster',
+            score: 40,
+            countries: [],
+            signals: [{ source: 'usgs', severity: 55, timestamp: NOW_MS - 10_000, label: 'M5.1 seismic' }],
+          },
+        ],
+        escalation: [
+          {
+            id: 'escalation:UA',
+            domain: 'escalation',
+            title: 'conflict + news escalation — Ukraine',
+            score: 39,
+            countries: ['UA'],
+            timestamp: NOW_MS - 10_000,
+            signals: [
+              { source: 'gdelt', severity: 30, country: 'UA', timestamp: NOW_MS - 20_000, label: 'Unrest signal: Ukraine (40 reports)' },
+              { source: 'analysis-core', severity: 75, country: 'UA', timestamp: NOW_MS - 10_000, label: 'Ukrainian air defense intercepts waves' },
+            ],
+          },
+        ],
+      };
+
+      // When the first existing curated sensor fails its poll, fallback skips it and discovers the next healthy curated sensor.
+      const failingUsgsExisting = {
+        sensorId: curSpec.sensorId,
+        status: 'shadow_running',
+        cleanShadowCount: 1,
+        consecutiveFailures: 0,
+        lastRunAt: NOW_MS - 40 * 60_000,
+        spec: curSpec,
+      };
+      const nextHealthySpec = CURATED_DOMAIN_SENSOR_CATALOG[1].spec;
+      const selectiveCuratedReqImpl = (_opts, onResponse) => {
+        const req = new EventEmitter();
+        req.destroyed = false;
+        req.destroy = () => { req.destroyed = true; };
+        req.setTimeout = () => {};
+        req.end = () => {
+          const res = new EventEmitter();
+          res.statusCode = _opts.hostname === 'earthquake.usgs.gov' ? 503 : 200;
+          res.headers = {};
+          queueMicrotask(() => {
+            onResponse(res);
+            res.emit('data', Buffer.from(res.statusCode === 200
+              ? JSON.stringify({
+                  prices: [
+                    [NOW_MS - 30_000, 50000],
+                    [NOW_MS - 90_000, 49800],
+                  ],
+                  data: [{ record_date: new Date(NOW_MS - 30_000).toISOString().slice(0, 10), tot_pub_debt_out_amt: 100 }],
+                  hashrates: [{ timestamp: Math.floor((NOW_MS - 30_000) / 1000), avgHashrate: 100 }],
+                  rows: [],
+                })
+              : 'Service Unavailable'));
+            res.emit('end');
+          });
+        };
+        return req;
+      };
+
+      const snapshot = await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: {
+          SHADOW_ENABLED: 'true',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: multiCorrPayload,
+        newsInsights: {
+          topStories: [
+            {
+              countryCodes: ['UA'],
+              primaryTitle: 'Ukrainian air defense intercepts waves over Kyiv',
+              primarySource: 'BBC',
+              pubDate: new Date(NOW_MS - 120_000).toISOString(),
+              primaryLink: 'https://www.bbc.com/news/ua-air-defense',
+            },
+          ],
+        },
+        newsPool: {
+          stories: [
+            {
+              countryCodes: ['UA'],
+              primaryTitle: 'Power grid emergency teams deployed across central regions',
+              primarySource: 'Al Jazeera',
+              pubDate: new Date(NOW_MS - 180_000).toISOString(),
+              primaryLink: 'https://www.aljazeera.com/news/ua-grid',
+            },
+          ],
+        },
+        enableCuratedFallback: true,
+        sensorLlmCall: async () => null, // force LLM unavailable to exercise curated fallback
+        sensorSandboxOptions: {
+          requestImpl: selectiveCuratedReqImpl,
+          resolveHostnameRecords: async () => [{ address: '93.184.216.34', family: 4 }],
+        },
+        criticLlm: async (sys, usr) => {
+          criticSysPrompt = sys;
+          criticUserPrompt = usr;
+          return JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.3, reasonCode: 'FALSIFIABLE' });
+        },
+        convexState: { investigations: [], sensors: [failingUsgsExisting], tripwires: [], recentBrierRecords: [] },
+      });
+
+      assert.match(criticSysPrompt, /<= 0\.5/);
+      assert.match(criticUserPrompt, /Tripwire condition: corr_escalation_ua_[0-9a-f]{8} stays above 29/);
+      assert.ok(sensorSyncs.some((s) => s.spec?.sensorId === nextHealthySpec.sensorId));
+      assert.equal(snapshot.sensors.some((s) => s.sensorId === nextHealthySpec.sensorId && s.status === 'shadow_running'), true);
+      assert.equal(upserts.length, 1);
+      assert.equal(upserts[0]?.status, 'shadow_only');
+      assert.equal(upserts[0]?.shadowOnly, true);
+      assert.equal(upserts[0]?.sensorId, 'wm-correlation-cards');
+
+      // Stale correlationCards (> 30m) OR unhealthy domain inputs must defer, never fabricate resolved_false.
+      const dueAtMs = NOW_MS + 121 * 3_600_000;
+      const staleSnap = await fetchInvestigationsSnapshot({}, {
+        nowMs: dueAtMs,
+        env: {
+          SHADOW_ENABLED: 'true',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: { computedAt: dueAtMs - 45 * 60_000, escalation: [], disaster: [], military: [], economic: [] },
+        newsInsights: null,
+        newsPool: null,
+        domainInputsHealthy: { escalation: true },
+        enableLiveDiscovery: false,
+        convexState: { investigations: [upserts[0]], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.equal(staleSnap.noScoredWithinSla, true);
+      assert.deepEqual(
+        transitions.slice(-1).map((t) => t.nextStatus),
+        ['resolution_deferred'],
+      );
+
+      transitions.length = 0;
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: dueAtMs,
+        env: {
+          SHADOW_ENABLED: 'true',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: { computedAt: dueAtMs, escalation: [], disaster: [], military: [], economic: [] },
+        newsInsights: null,
+        newsPool: null,
+        domainInputsHealthy: { escalation: false },
+        enableLiveDiscovery: false,
+        convexState: { investigations: [upserts[0]], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.deepEqual(
+        transitions.map((t) => t.nextStatus),
+        ['resolution_deferred'],
+      );
+
+      // Snapshot computed with incomplete inputs must defer even if inputs have since recovered.
+      transitions.length = 0;
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: dueAtMs,
+        env: {
+          SHADOW_ENABLED: 'true',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: {
+          computedAt: dueAtMs,
+          domainInputsComplete: { escalation: false, disaster: true, military: true, economic: true },
+          escalation: [],
+          disaster: [],
+          military: [],
+          economic: [],
+        },
+        newsInsights: null,
+        newsPool: null,
+        domainInputsHealthy: { escalation: true },
+        enableLiveDiscovery: false,
+        convexState: { investigations: [upserts[0]], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.deepEqual(
+        transitions.map((t) => t.nextStatus),
+        ['resolution_deferred'],
+      );
+
+      // Fresh correlation snapshot + confirmed complete/healthy domain inputs allow empty cluster -> resolved_false,
+      // while throttled (cached: true) external sensor holds without deferral.
+      transitions.length = 0;
+      const resolvedSnap = await fetchInvestigationsSnapshot({}, {
+        nowMs: dueAtMs,
+        env: {
+          SHADOW_ENABLED: 'true',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: {
+          computedAt: dueAtMs,
+          domainInputsComplete: { escalation: true },
+          escalation: [],
+          disaster: [],
+          military: [],
+          economic: [],
+        },
+        newsInsights: null,
+        newsPool: null,
+        domainInputsHealthy: { escalation: true },
+        enableLiveDiscovery: false,
+        convexState: {
+          investigations: [
+            upserts[0],
+            makeCandidate({
+              investigationId: 'inv-cached-sensor-hold',
+              sensorId: 'cached-hourly-sensor',
+              status: 'shadow_only',
+              shadowOnly: true,
+              tripwireDeadline: NOW_MS + 72 * 3_600_000,
+            }),
+          ],
+          sensors: [
+            {
+              sensorId: 'cached-hourly-sensor',
+              status: 'active',
+              cleanShadowCount: 5,
+              consecutiveFailures: 0,
+              lastRunAt: dueAtMs - 10 * 60_000,
+              spec: {
+                sensorId: 'cached-hourly-sensor',
+                sourceUrl: 'https://feeds.example.org/hourly.json',
+                format: 'json',
+                pollIntervalMin: 60,
+                timeoutMs: 4000,
+                maxBytes: 65536,
+                attribution: { countryIso2Field: 'country', regionFallback: 'YE' },
+                extractor: {
+                  rowsPath: 'items',
+                  fields: { observedAt: 'ts', metricName: 'm', metricValue: 'v', unit: 'u', recordUrl: null },
+                },
+                freshness: { maxContentAgeMin: 180 },
+              },
+            },
+          ],
+          tripwires: [],
+          recentBrierRecords: [],
+        },
+      });
+      assert.equal(resolvedSnap.noScoredWithinSla, false);
+      assert.deepEqual(
+        transitions.filter((t) => t.investigationId === upserts[0]?.investigationId).map((t) => t.nextStatus),
+        ['tripwire_expired', 'resolved_false'],
+      );
+      assert.equal(
+        transitions.some((t) => t.investigationId === 'inv-cached-sensor-hold'),
+        false,
+      );
+
+      // Distinct card IDs that normalize to the same slug must produce distinct metric names and never cross-match.
+      const negCoordMetric = correlationMetricNameForCard('disaster:10.0,-20.0');
+      const posCoordMetric = correlationMetricNameForCard('disaster:10.0,20.0');
+      assert.notEqual(negCoordMetric, posCoordMetric);
+      const posInv = makeCandidate({
+        investigationId: 'inv-pos-coord-collision-check',
+        domain: 'disaster',
+        countryIso2: 'FJ',
+        sensorId: 'wm-correlation-cards',
+        tripwireCondition: `${posCoordMetric} stays above 25 for 48 hours`,
+        tripwireDeadline: NOW_MS - 60_000,
+        status: 'shadow_only',
+        shadowOnly: true,
+      });
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: null,
+        correlationCards: {
+          computedAt: NOW_MS - 60_000,
+          disaster: [{ id: 'disaster:10.0,-20.0', countries: ['FJ'], score: 42 }],
+        },
+        domainInputsHealthy: { disaster: false },
+        enableLiveDiscovery: false,
+        convexState: { investigations: [posInv], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.deepEqual(
+        transitions.filter((t) => t.investigationId === posInv.investigationId).map((t) => t.nextStatus),
+        ['resolution_deferred'],
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('clears unconfirmed sustain timers on correlation outage and filters invalid/duplicate newsPool corroboration', async () => {
+    const { correlationMetricNameForCard, fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+    const origFetch = globalThis.fetch;
+    const tripwireObservations = [];
+    const transitions = [];
+    const upserts = [];
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target.includes('/relay/investigations/tripwire-observation')) {
+        tripwireObservations.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/transition')) {
+        transitions.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/upsert')) {
+        upserts.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch(url, init);
+    };
+    try {
+      const cardId = 'escalation:UA';
+      const metricName = correlationMetricNameForCard(cardId);
+      const dueInv = makeCandidate({
+        investigationId: 'inv-corr-sustain-reset',
+        domain: 'escalation',
+        countryIso2: 'UA',
+        sensorId: 'wm-correlation-cards',
+        tripwireCondition: `${metricName} stays above 29 for 48 hours`,
+        status: 'shadow_only',
+        shadowOnly: true,
+        tripwireDeadline: NOW_MS - 60_000,
+      });
+
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: {
+          SHADOW_ENABLED: 'true',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: {
+          computedAt: NOW_MS - 60_000,
+          escalation: [{ id: cardId, countries: ['UA'], score: 18, title: 'Ukraine conflict' }],
+        },
+        domainInputsHealthy: { escalation: false },
+        enableLiveDiscovery: false,
+        convexState: {
+          investigations: [dueInv],
+          sensors: [],
+          tripwires: [
+            {
+              investigationId: dueInv.investigationId,
+              sensorId: 'wm-correlation-cards',
+              metricName,
+              operator: 'gte',
+              threshold: 29,
+              sustainHours: 48,
+              signalTriggeredSince: NOW_MS - 24 * 3_600_000,
+            },
+          ],
+          recentBrierRecords: [],
+        },
+      });
+      assert.equal(tripwireObservations.length, 1);
+      assert.equal(tripwireObservations[0]?.triggered, false);
+      assert.equal(transitions.some((t) => t.nextStatus === 'resolution_deferred'), true);
+
+      // 1) Gate 1 rejects internal pipeline labels as publisher families and rejects ungrounded numerals in factText.
+      const pipelineOnlyVerdict = await evaluateFourGateGauntlet(
+        makeCandidate({
+          title: 'Border activity rose 42 percent',
+          thesisSummary: 'Border activity rose 42 percent while alerts fell 18 percent.',
+          evidenceItems: [
+            {
+              evidenceId: 'ev-pipe-1',
+              kind: 'news',
+              publisherFamily: 'gdelt',
+              sourceName: 'gdelt',
+              value: '42',
+              unit: '%',
+              factText: 'Border activity rose 42 percent in corridor',
+              observedAt: NOW_MS - 3600_000,
+              verdict: 'verified',
+            },
+            {
+              evidenceId: 'ev-pipe-2',
+              kind: 'news',
+              publisherFamily: 'analysis-core',
+              sourceName: 'analysis-core',
+              value: '18',
+              unit: '%',
+              factText: 'Alerts fell 18 percent in sector',
+              observedAt: NOW_MS - 1800_000,
+              verdict: 'verified',
+            },
+          ],
+        }),
+        { nowMs: NOW_MS, activeInvestigations: [], brierHistory: [], criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.2 }) },
+      );
+      assert.equal(pipelineOnlyVerdict.accepted, false);
+      assert.equal(pipelineOnlyVerdict.gateVerdicts.rejectionReason, 'insufficient_corroboration');
+
+      const badFactNumVerdict = await evaluateFourGateGauntlet(
+        makeCandidate({
+          title: 'Border gaps rose 42 percent',
+          thesisSummary: 'Border gaps rose 42 percent.',
+          evidenceItems: [
+            {
+              evidenceId: 'ev-num-1',
+              kind: 'sensor',
+              publisherFamily: 'ukmto',
+              value: '42',
+              unit: '%',
+              factText: 'Border gaps rose 42 percent with 999 ungrounded reports',
+              observedAt: NOW_MS - 3600_000,
+              verdict: 'verified',
+            },
+            {
+              evidenceId: 'ev-num-2',
+              kind: 'news',
+              publisherFamily: 'reuters',
+              value: '18',
+              unit: '%',
+              factText: 'Sector traffic dropped 18 percent',
+              observedAt: NOW_MS - 1800_000,
+              verdict: 'verified',
+            },
+          ],
+        }),
+        { nowMs: NOW_MS, activeInvestigations: [], brierHistory: [], criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.2 }) },
+      );
+      assert.equal(badFactNumVerdict.accepted, false);
+      assert.equal(badFactNumVerdict.gateVerdicts.rejectionReason, 'ungrounded_evidence_number');
+
+      // 2) Cards with two pipeline labels but <2 distinct verified real publishers (single outlet, duplicate headline,
+      //    or invalid pubDate) must NOT synthesize a corroborated investigation.
+      const twoPipelineCard = {
+        id: 'escalation:PL',
+        countries: ['PL'],
+        score: 39,
+        title: 'border conflict escalation',
+        signals: [
+          { type: 'conflict_event', source: 'gdelt', label: 'Border artillery exchange reported', timestamp: NOW_MS - 3600_000 },
+          { type: 'news', source: 'analysis-core', label: 'Regional rail disruption in Poland', timestamp: NOW_MS - 7200_000 },
+        ],
+      };
+      const duplicatePipelineCard = {
+        id: 'escalation:LV',
+        countries: ['LV'],
+        score: 39,
+        title: 'border alert',
+        signals: [
+          { type: 'conflict_event', source: 'gdelt', label: 'Same shared wire headline in Riga', timestamp: NOW_MS - 3600_000 },
+          { type: 'news', source: 'analysis-core', label: 'Same shared wire headline in Riga', timestamp: NOW_MS - 7200_000 },
+        ],
+      };
+      const isoDateStr = new Date(NOW_MS - 3600_000).toISOString();
+      const isoMs = Date.parse(isoDateStr);
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: null,
+        correlationCards: { computedAt: NOW_MS - 60_000, escalation: [twoPipelineCard, duplicatePipelineCard] },
+        newsPool: {
+          stories: [
+            { countryCodes: ['PL'], primaryTitle: 'PL conflict report invalid date', primarySource: 'BBC', pubDate: 'not-a-date' },
+            { countryCodes: ['PL'], primaryTitle: 'Border artillery exchange near frontier', primarySource: 'BBC', pubDate: isoDateStr },
+            { countryCodes: ['PL'], primaryTitle: 'Border artillery exchange near frontier follow-up', primarySource: 'Al Jazeera', pubDate: isoDateStr },
+          ],
+        },
+        domainInputsHealthy: { escalation: true },
+        enableLiveDiscovery: false,
+        enableCorroboratedSynthesis: true,
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.25, reasonCode: 'FALSIFIABLE' }),
+        convexState: { investigations: [], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.equal(upserts.length, 0);
+
+      // Compatibility Unicode variants (fullwidth / ligatures) of the same wire headline must fold into one family.
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: null,
+        correlationCards: { computedAt: NOW_MS - 60_000, escalation: [twoPipelineCard] },
+        newsPool: {
+          stories: [
+            {
+              countryCodes: ['PL'],
+              primaryTitle: 'Diplomatic envoy summoned over \ufb01re at rail depot',
+              primarySource: 'Reuters',
+              pubDate: isoDateStr,
+              primaryLink: 'https://www.reuters.com/world/pl-wire-1',
+            },
+            {
+              countryCodes: ['PL'],
+              primaryTitle: '\uff24\uff49\uff50\uff4c\uff4f\uff4d\uff41\uff54\uff49\uff43 \uff45\uff4e\uff56\uff4f\uff59 \uff53\uff55\uff4d\uff4d\uff4f\uff4e\uff45\uff44 \uff4f\uff56\uff45\uff52 fire at rail depot - Local Daily',
+              primarySource: 'Local Daily',
+              pubDate: isoDateStr,
+              primaryLink: 'https://local.example.org/pl-wire-2',
+            },
+          ],
+        },
+        domainInputsHealthy: { escalation: true },
+        enableLiveDiscovery: false,
+        enableCorroboratedSynthesis: true,
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.25, reasonCode: 'FALSIFIABLE' }),
+        convexState: { investigations: [], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.equal(upserts.length, 0);
+
+      // Two distinct verified real publishers with non-overlapping stories corroborate the card cleanly,
+      // and feed-supplied figures in headlines are stripped from both prose and evidence factText.
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: null,
+        correlationCards: { computedAt: NOW_MS - 60_000, escalation: [twoPipelineCard] },
+        newsPool: {
+          stories: [
+            {
+              countryCodes: ['PL'],
+              primaryTitle: 'Diplomatic envoy summoned over rail disruption leaving 999 passengers stranded ($500M impact)',
+              primarySource: 'BBC',
+              pubDate: isoDateStr,
+              primaryLink: 'https://www.bbc.com/news/pl-1',
+            },
+            {
+              countryCodes: ['PL'],
+              primaryTitle: 'Emergency border customs checkpoints close across eastern highways',
+              primarySource: 'France 24',
+              pubDate: isoDateStr,
+              primaryLink: 'https://www.france24.com/en/pl-2',
+            },
+          ],
+        },
+        domainInputsHealthy: { escalation: true },
+        enableLiveDiscovery: false,
+        enableCorroboratedSynthesis: true,
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.25, reasonCode: 'FALSIFIABLE' }),
+        convexState: { investigations: [], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.equal(upserts.length, 1);
+      assert.equal(upserts[0]?.investigationId.startsWith('inv-corr-escalation-pl-'), true);
+      const newsItems = upserts[0]?.evidenceItems.filter((e) => e.kind === 'news') ?? [];
+      assert.equal(newsItems.length, 2);
+      assert.deepEqual(newsItems.map((e) => e.publisherFamily), ['bbc', 'france-24']);
+      assert.equal(newsItems[1]?.sourceName, 'France 24');
+      assert.equal(newsItems.some((e) => e.observedAt === isoMs), true);
+      assert.equal(newsItems.some((e) => /999|500/.test(e.factText)), false);
+      assert.equal(/999|500/.test(`${upserts[0]?.title} ${upserts[0]?.thesisSummary}`), false);
+
+      // Bare news:insights:v1:pool with stale or invalid ISO generatedAt must mark escalation unhealthy -> defer,
+      // while fresh ISO generatedAt allows resolution when snapshot domainInputsComplete is true.
+      const redisCreds = { url: 'https://redis.example.test', token: 'tok' };
+      const buildRedisHealthPipeline = (poolGeneratedAt) => async (commands) =>
+        commands.map(([, key]) => {
+          if (key === 'news:insights:v1:pool') {
+            return { result: JSON.stringify({ stories: [], generatedAt: poolGeneratedAt }) };
+          }
+          if (key === 'military:flights:v1') {
+            return { result: JSON.stringify({ flights: [], fetchedAt: NOW_MS - 60_000 }) };
+          }
+          return {
+            result: JSON.stringify({
+              _seed: { fetchedAt: NOW_MS - 60_000, sourceVersion: 'test', schemaVersion: 1, recordCount: 0 },
+              data: { events: [], outages: [], earthquakes: [], quotes: [], topStories: [] },
+            }),
+          };
+        });
+
+      transitions.length = 0;
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: redisCreds,
+        redisPipeline: buildRedisHealthPipeline(new Date(NOW_MS - 45 * 60_000).toISOString()),
+        correlationCards: { computedAt: NOW_MS - 60_000, domainInputsComplete: { escalation: true }, escalation: [] },
+        newsInsights: null,
+        newsPool: null,
+        enableLiveDiscovery: false,
+        convexState: { investigations: [dueInv], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.deepEqual(
+        transitions.map((t) => t.nextStatus),
+        ['resolution_deferred'],
+      );
+
+      transitions.length = 0;
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: redisCreds,
+        redisPipeline: buildRedisHealthPipeline('not-a-timestamp'),
+        correlationCards: { computedAt: NOW_MS - 60_000, domainInputsComplete: { escalation: true }, escalation: [] },
+        newsInsights: null,
+        newsPool: null,
+        enableLiveDiscovery: false,
+        convexState: { investigations: [dueInv], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.deepEqual(
+        transitions.map((t) => t.nextStatus),
+        ['resolution_deferred'],
+      );
+
+      transitions.length = 0;
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: redisCreds,
+        redisPipeline: buildRedisHealthPipeline(new Date(NOW_MS - 60_000).toISOString()),
+        correlationCards: { computedAt: NOW_MS - 60_000, domainInputsComplete: { escalation: true }, escalation: [] },
+        newsInsights: null,
+        newsPool: null,
+        enableLiveDiscovery: false,
+        convexState: { investigations: [dueInv], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.deepEqual(
+        transitions.map((t) => t.nextStatus),
+        ['tripwire_expired', 'resolved_false'],
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

@@ -79,7 +79,9 @@ export npm_config_cache="${npm_config_cache:-/tmp/worldmonitor-npm-cache}"
 echo "Checking PR status for current branch..."
 BRANCH=$(git branch --show-current)
 if [ -n "$BRANCH" ] && [ "$BRANCH" != "main" ] && [ "$BRANCH" != "master" ]; then
-  PR_INFO=$(gh pr view "$BRANCH" --json state,baseRefName --jq '"\(.state)\t\(.baseRefName)"' 2>&1)
+  # stdout only: gh can print a multi-line hint on stderr, which must not
+  # become PR_STATE or PR_BASE_REF (#12120).
+  PR_INFO=$(gh pr view "$BRANCH" --json state,baseRefName --jq '"\(.state)\t\(.baseRefName)"' 2>/dev/null)
   PR_STATE=$(printf '%s' "$PR_INFO" | cut -f1)
   PR_BASE_REF=$(printf '%s' "$PR_INFO" | cut -f2)
   if [ "$PR_STATE" = "MERGED" ] || [ "$PR_STATE" = "CLOSED" ]; then

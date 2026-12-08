@@ -43,6 +43,15 @@ import iso3ToIso2 from './shared/iso3-to-iso2.json' with { type: 'json' };
 export const UCDP_BOOTSTRAP_KEY = 'conflict:ucdp-events-bootstrap:v1';
 export const UCDP_BOOTSTRAP_META_KEY = 'seed-meta:conflict:ucdp-events-bootstrap';
 
+// Small per-country monthly totals derived from `countryDays` (#12132) so WM
+// Analyst can answer country conflict totals without reading the ~1.5 MB
+// canonical key. Both UCDP writers publish data, seed-meta, and the durable
+// activation marker together.
+export const UCDP_COUNTRY_MONTHS_KEY = 'conflict:ucdp-country-months:v1';
+export const UCDP_COUNTRY_MONTHS_META_KEY = 'seed-meta:conflict:ucdp-country-months';
+export const UCDP_COUNTRY_MONTHS_ACTIVATION_KEY = 'seed-activated:conflict:ucdp-country-months';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 export const UCDP_PANEL_ROWS_PER_TAB = 50;
 const UCDP_EXPOSURE_ROWS = 10;
 
@@ -59,8 +68,7 @@ export const UCDP_VIOLENCE_TYPES = [
   'UCDP_VIOLENCE_TYPE_ONE_SIDED',
 ];
 
-const TWO_YEARS_MS = 2 * 365 * 24 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
+const TWO_YEARS_MS = 2 * 365 * DAY_MS;
 
 function isRecentUcdpClassificationDate(dateMs, now, windowMs) {
   return Number.isFinite(dateMs)
@@ -223,5 +231,70 @@ export function compactUcdpDashboardPayload(payload, nowMs = Date.now(), rowsPer
     classifications: classifyUcdpEvents(classificationDays, partyMonths, nowMs),
     aggregates: summarizeUcdpEvents(events),
     totalEvents: events.length,
+  };
+}
+
+function utcMonthFromDay(day) {
+  return new Date(day * DAY_MS).toISOString().slice(0, 7);
+}
+
+/**
+ * Aggregate canonical `countryDays` (`[utcDayIndex, events, deaths]`) into
+ * `[YYYY-MM, events, deaths]` rows per country without capping or dropping
+ * rows. Every country-month total equals the exact sum of that country's
+ * `countryDays` rows for that UTC calendar month.
+ */
+export function buildUcdpCountryMonthsPayload(payload) {
+  const sourceCountryDays = payload && typeof payload === 'object' && payload.countryDays && typeof payload.countryDays === 'object'
+    ? payload.countryDays
+    : {};
+  const countryMonths = {};
+  let maxMonth = null;
+
+  for (const country of Object.keys(sourceCountryDays).sort((a, b) => a.localeCompare(b))) {
+    const dayRows = sourceCountryDays[country];
+    if (!Array.isArray(dayRows)) continue;
+    const byMonth = new Map();
+    for (const row of dayRows) {
+      if (!Array.isArray(row) || row.length < 3) continue;
+      const day = Number(row[0]);
+      const events = Number(row[1]);
+      const deaths = Number(row[2]);
+      if (!Number.isFinite(day) || !Number.isFinite(events) || !Number.isFinite(deaths)) continue;
+      const month = utcMonthFromDay(day);
+      const bucket = byMonth.get(month) ?? [month, 0, 0];
+      bucket[1] += events;
+      bucket[2] += deaths;
+      byMonth.set(month, bucket);
+      if (maxMonth === null || month > maxMonth) maxMonth = month;
+    }
+    if (byMonth.size > 0) {
+      countryMonths[country] = [...byMonth.values()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    }
+  }
+
+  const win = payload?.window && typeof payload.window === 'object' ? payload.window : null;
+  const endMs = Number(win?.endMs);
+  const newestMonth = Number.isFinite(endMs) && endMs > 0
+    ? new Date(endMs).toISOString().slice(0, 7)
+    : maxMonth;
+
+  return {
+    fetchedAt: Number.isFinite(Number(payload?.fetchedAt)) ? Number(payload.fetchedAt) : Date.now(),
+    version: typeof payload?.version === 'string' ? payload.version : null,
+    candidateVersion: typeof payload?.candidateVersion === 'string' ? payload.candidateVersion : null,
+    newestMonth,
+    window: win
+      ? {
+          startMs: win.startMs,
+          endMs: win.endMs,
+          months: win.months,
+          gapMonths: win.gapMonths,
+          upstreamGapMonths: win.upstreamGapMonths,
+          complete: win.complete,
+        }
+      : null,
+    countryMonths,
+    countryCount: Object.keys(countryMonths).length,
   };
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   UCDP_PANEL_ROWS_PER_TAB,
+  buildUcdpCountryMonthsPayload,
   classifyUcdpEvents,
   summarizeUcdpEvents,
   selectUcdpPanelRows,
@@ -314,4 +315,87 @@ test('tolerates malformed payloads rather than publishing garbage', () => {
   for (const bad of [null, undefined, 'nope', 42, {}, { events: 'not-an-array' }]) {
     assert.equal(compactUcdpDashboardPayload(bad as never, NOW), bad);
   }
+});
+
+test('country-months projection preserves exact per-country monthly sums from countryDays (#12132)', () => {
+  const dayIndex = (isoDate: string) => Math.floor(Date.parse(`${isoDate}T00:00:00.000Z`) / DAY);
+  const countryDays: Record<string, Array<[number, number, number]>> = {
+    'Myanmar (Burma)': [
+      [dayIndex('2026-09-03'), 4, 15],
+      [dayIndex('2026-09-29'), 6, 28],
+      [dayIndex('2026-10-01'), 5, 19],
+      [dayIndex('2026-10-14'), 12, 64],
+      [dayIndex('2026-10-31'), 3, 11],
+    ],
+    // Includes a day-1 monthly aggregate (5,017 deaths) per seeder-transforms-must-preserve-upstream-totals.md
+    Ukraine: [
+      [dayIndex('2026-08-01'), 1, 5017],
+      [dayIndex('2026-08-18'), 42, 631],
+      [dayIndex('2026-10-20'), 18, 210],
+    ],
+    Palestine: [
+      [dayIndex('2026-10-05'), 9, 45],
+    ],
+  };
+  const endMs = Date.parse('2026-10-31T00:00:00.000Z');
+  const out = buildUcdpCountryMonthsPayload({
+    fetchedAt: NOW,
+    version: '26.1',
+    candidateVersion: '26.0.10',
+    countryDays,
+    window: {
+      startMs: Date.parse('2025-11-01T00:00:00.000Z'),
+      endMs,
+      months: { '2026-08': 43, '2026-09': 10, '2026-10': 47 },
+      gapMonths: [],
+      upstreamGapMonths: ['2026-11'],
+      complete: true,
+    },
+  });
+
+  assert.equal(out.newestMonth, '2026-10');
+  assert.equal(out.countryCount, 3);
+  assert.deepEqual(out.countryMonths['Myanmar (Burma)'], [
+    ['2026-09', 10, 43],
+    ['2026-10', 20, 94],
+  ]);
+  assert.deepEqual(out.countryMonths.Ukraine, [
+    ['2026-08', 43, 5648],
+    ['2026-10', 18, 210],
+  ]);
+  assert.deepEqual(out.countryMonths.Palestine, [
+    ['2026-10', 9, 45],
+  ]);
+
+  // Every country-month total equals the exact sum of its countryDays rows.
+  for (const [country, dayRows] of Object.entries(countryDays)) {
+    const expected = new Map<string, [number, number]>();
+    for (const [d, ev, deaths] of dayRows) {
+      const m = new Date(d * DAY).toISOString().slice(0, 7);
+      const cur = expected.get(m) ?? [0, 0];
+      expected.set(m, [cur[0] + ev, cur[1] + deaths]);
+    }
+    const actual = new Map(out.countryMonths[country]!.map(([m, ev, deaths]: [string, number, number]) => [m, [ev, deaths]]));
+    assert.deepEqual(actual, expected, `${country} monthly totals diverged from countryDays`);
+  }
+});
+
+test('country-months projection stays small even with 80 countries across 13 months', () => {
+  const countryDays: Record<string, Array<[number, number, number]>> = {};
+  for (let c = 0; c < 80; c++) {
+    const rows: Array<[number, number, number]> = [];
+    for (let m = 0; m < 13; m++) {
+      const d = Math.floor(Date.UTC(2025, 9 + m, 15) / DAY);
+      rows.push([d, 10 + m, 40 + c]);
+    }
+    countryDays[`Country-${String(c).padStart(2, '0')}`] = rows;
+  }
+  const bytes = JSON.stringify(buildUcdpCountryMonthsPayload({
+    fetchedAt: NOW,
+    version: '26.1',
+    candidateVersion: '26.0.10',
+    countryDays,
+    window: { startMs: Date.UTC(2025, 9, 1), endMs: Date.UTC(2026, 9, 31), months: {}, gapMonths: [], upstreamGapMonths: [], complete: true },
+  })).length;
+  assert.ok(bytes < 30_000, `country-months payload unexpectedly large: ${bytes} bytes`);
 });

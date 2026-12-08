@@ -974,6 +974,28 @@ const DOMAINS = {
   },
 };
 
+export function computeDomainInputCompleteness(data) {
+  const safe = data && typeof data === 'object' ? data : {};
+  return {
+    military: safe['military:flights:v1'] != null || safe['military:flights:stale:v1'] != null,
+    escalation:
+      safe['unrest:events:v1'] != null
+      && safe['infra:outages:v1'] != null
+      && safe['news:insights:v1'] != null
+      && safe['news:insights:v1:pool'] != null,
+    economic:
+      safe['market:stocks-bootstrap:v1'] != null
+      && safe['market:commodities-bootstrap:v1'] != null
+      && safe['market:crypto:v1'] != null
+      && safe['news:insights:v1'] != null
+      && safe['news:insights:v1:pool'] != null,
+    disaster:
+      safe['seismology:earthquakes:v1'] != null
+      && safe['infra:outages:v1'] != null
+      && safe['unrest:events:v1'] != null,
+  };
+}
+
 // ── Main ────────────────────────────────────────────────────
 async function computeCorrelation() {
   const runtimeMode = await readCorrelationRuntimeMode();
@@ -1043,7 +1065,14 @@ async function computeCorrelation() {
     `news=${newsClusters.length} (${newsWithCoords} with lat/lon)`,
   );
 
-  const result = { military: [], escalation: [], economic: [], disaster: [], computedAt: Date.now() };
+  const result = {
+    military: [],
+    escalation: [],
+    economic: [],
+    disaster: [],
+    domainInputsComplete: computeDomainInputCompleteness(data),
+    computedAt: Date.now(),
+  };
 
   // Helper — apply threshold + emit one diagnostic line per domain.
   // Logs signals, clusters, topScore (max regardless of threshold), and
@@ -1096,12 +1125,20 @@ export function declareRecords(data) {
   }, 0);
 }
 
+export function hasCompleteDomainInputs(data) {
+  return (
+    data?.domainInputsComplete != null
+    && typeof data.domainInputsComplete === 'object'
+    && CORRELATION_CARD_DOMAINS.every((domain) => data.domainInputsComplete[domain] === true)
+  );
+}
+
 export function validateFn(data) {
   return (
     data != null &&
     typeof data === 'object' &&
     CORRELATION_CARD_DOMAINS.every((domain) => Array.isArray(data[domain])) &&
-    declareRecords(data) >= MIN_CORRELATION_CARDS
+    (declareRecords(data) >= MIN_CORRELATION_CARDS || hasCompleteDomainInputs(data))
   );
 }
 
@@ -1111,6 +1148,8 @@ if (process.argv[1]?.endsWith('seed-correlation.mjs')) {
     sourceVersion: 'correlation-engine-v1',
     validateFn,
     recordCount: declareRecords,
+    zeroIsValid: true,
+    emptyDataIsFailure: true,
     extraKeys: [
       { key: 'correlation:military:v1', ttl: CACHE_TTL },
       { key: 'correlation:escalation:v1', ttl: CACHE_TTL },
