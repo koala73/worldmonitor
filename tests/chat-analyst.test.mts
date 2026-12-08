@@ -3819,10 +3819,12 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     const aux = emptyAuxiliarySources();
     aux.militaryCii = { DE: { foreignFlights: 10, foreignVessels: 5 } };
     aux.threatSummaryByCountry = { FR: { critical: 3, high: 2, medium: 0, low: 0, info: 0 } };
+    aux.newsTopStories = Array.from({ length: 8 }, (_, i) => ({ countryCode: 'FR', threatLevel: 'critical', primaryTitle: `France story ${i}` }));
     aux.advisories = { byCountry: { MX: 'do-not-travel' } };
+    // One driver each, large enough that a changed weight moves the points.
     const acled = [
       ...Array.from({ length: 10 }, () => ({ country: 'Turkey', event_type: 'Protests', fatalities: 0 })),
-      ...Array.from({ length: 10 }, () => ({ country: 'Poland', event_type: 'Battles', fatalities: 0 })),
+      ...Array.from({ length: 40 }, () => ({ country: 'Poland', event_type: 'Battles', fatalities: 5 })),
     ];
     const terms: Record<string, CiiCountryTerms> = {};
     const scores = computeCIIScores(acled, aux, { nowMs: 1_796_574_617_375 }, terms);
@@ -3836,7 +3838,8 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
       const boosts = Object.values(t.boosts).reduce((a, b) => a + b, 0);
       assert.ok(Math.abs(baseline + drivers - (t.blended - boosts)) <= 1, `${code}: ${line} vs blended ${t.blended}, boosts ${boosts}`);
       if (t.eventScore === 0) assert.equal(drivers, 0, `${code} has no events; got: ${line}`);
-      assert.equal(baseline + drivers + rest, t.combinedScore, `${code}: the points add up to the score; got: ${line}`);
+      if (m[3]) assert.equal(baseline + drivers + rest, t.combinedScore, `${code}: the points add up to the score; got: ${line}`);
+      else assert.ok(Math.abs(baseline + drivers - t.combinedScore) <= 1, `${code}: with no boost or floor, baseline and drivers make the score; got: ${line}`);
     }
     assert.ok(terms.MX!.floor > terms.MX!.blended, 'MX exercises a binding floor');
   });

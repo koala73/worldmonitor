@@ -45,6 +45,8 @@ import {
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
+import { extractLocalizedCountries } from './chat-analyst-localized-places';
+import { countryDisplayName } from '../../../../shared/country-mention.js';
 import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
 import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
@@ -372,25 +374,39 @@ function ciiMovement(row: Record<string, unknown>): string {
   return ` (${word}, ${delta > 0 ? '+' : ''}${Math.round(delta * 10) / 10} vs 24h ago)`;
 }
 
-const CII_COMPONENT_LABELS: ReadonlyArray<[string, string]> = [
+const CII_COMPONENT_LABELS: ReadonlyArray<[key: string, label: string, weight: number]> = [
   // get-risk-scores.ts keeps legacy wire names for the four CII components.
-  ['ciiContribution', 'unrest'],
-  ['geoConvergence', 'conflict'],
-  ['militaryActivity', 'security'],
-  ['newsActivity', 'information'],
+  ['ciiContribution', 'unrest', 0.25],
+  ['geoConvergence', 'conflict', 0.30],
+  ['militaryActivity', 'security', 0.20],
+  ['newsActivity', 'information', 0.25],
 ];
+// computeCIIScores blends baseline × 0.4 with the weighted drivers × 0.6, then
+// adds boosts and applies floors that the row does not itemise. A test pins
+// these weights to the scorer's own terms.
+const CII_BASELINE_SHARE = 0.4;
+const CII_DRIVER_SHARE = 0.6;
 
-/** `; drivers: unrest 49, …; travel advisory: do-not-travel` for an asked country's row (#12009, #12010). */
-function ciiDetail(row: Record<string, unknown>): string {
+/** `; drivers: unrest 49, …; score points: …; travel advisory: do-not-travel` for an asked country's row (#12009, #12010). */
+function ciiDetail(row: Record<string, unknown>, score: number): string {
   const parts: string[] = [];
   const components = row.components;
   if (components && typeof components === 'object') {
     const c = components as Record<string, unknown>;
-    const drivers = CII_COMPONENT_LABELS.flatMap(([key, label]) => {
+    const drivers = CII_COMPONENT_LABELS.flatMap(([key, label, weight]) => {
       const v = Number(c[key]);
-      return Number.isFinite(v) ? [`${label} ${Math.round(v)}`] : [];
+      return Number.isFinite(v) ? [{ label, v, weight }] : [];
     });
-    if (drivers.length) parts.push(`drivers: ${drivers.join(', ')}`);
+    if (drivers.length) parts.push(`drivers: ${drivers.map((d) => `${d.label} ${Math.round(d.v)}`).join(', ')}`);
+    // The raw drivers are weighted unequally and are only part of the score:
+    // Ukraine's 86 on 2026-12-07 drew 12 points from them (review on #12107).
+    const baseline = Number(row.staticBaseline);
+    if (drivers.length === CII_COMPONENT_LABELS.length && row.staticBaseline != null && Number.isFinite(baseline)) {
+      const baselinePoints = Math.round(baseline * CII_BASELINE_SHARE);
+      const driverPoints = Math.round(drivers.reduce((sum, d) => sum + d.v * d.weight, 0) * CII_DRIVER_SHARE);
+      const rest = Math.round(score) - baselinePoints - driverPoints;
+      parts.push(`score points: country baseline ${baselinePoints}, drivers ${driverPoints}${rest > 0 ? `, boosts and floors such as war, displacement and travel advisories ${rest}` : ''}`);
+    }
   }
   // A `fallback` level is a hand-kept scoring input, not a current advisory.
   const advisory = row.advisoryProvenance === 'live'
@@ -401,7 +417,7 @@ function ciiDetail(row: Record<string, unknown>): string {
 }
 
 function ciiLine({ country, score, row }: CiiRow, movement: boolean, detail: boolean): string {
-  return `- ${sanitizeForPromptLine(country)}: ${score.toFixed(1)}${movement ? ciiMovement(row) : ''}${detail ? ciiDetail(row) : ''}`;
+  return `- ${sanitizeForPromptLine(country)}: ${score.toFixed(1)}${movement ? ciiMovement(row) : ''}${detail ? ciiDetail(row, score) : ''}`;
 }
 
 /**
@@ -1868,27 +1884,29 @@ export function resolveQuestionScope(query: string, currentTurn?: string): Quest
   return { scope, scoped, keywords: terms.slice(0, MAX_KEYWORDS), names: capitalizedNames(query) };
 }
 
-// A bare "Why?", "there", "that country", "it". Not the "there" of "Are there
-// other countries…", and not "Why are oil prices rising?", which names its own topic.
-const REFERS_BACK = /^(?:and |so |but )?(?:why|how come)(?: is that| so)?\W*$|(?<!\b(?:is|are|was|were) )\bthere\b|\b(?:that|this|the same) (?:country|place|nation)\b|\bits?\b/i;
+// A bare "Why?" or "How so?", "why is it…", "its score", "that country", and a
+// "there" that is a place. Not the "it" of "Is it safe to invest in oil?", nor
+// the "there" of "Are there other countries…" or "Will there be a recession?".
+const REFERS_BACK = new RegExp([
+  /^(?:and |so |but )?(?:why|how come|how so|explain(?: that| why)?)(?: is that| so(?: high| low)?)?\W*$/.source,
+  /^(?:and |so |but )?why (?:is|was|does|did|has) it\b/.source,
+  /\bits (?:score|instability|rank(?:ing)?|rating|risk)\b/.source,
+  /\b(?:that|this|the same) (?:country|place|nation)\b/.source,
+  /(?<!\b(?:is|are|was|were|will|would|could|should|might|may|can|has|have|had|be) )\bthere\b(?! (?:is|are|was|were|be|been|has|have|had|will|would|seems?)\b)/.source,
+].join('|'), 'i');
 const MAX_REFER_BACK_WORDS = 12;
-/** Longest country name, in words ("Bosnia and Herzegovina", "Trinidad and Tobago"). */
-const MAX_COUNTRY_NAME_WORDS = 4;
 
 /**
- * The country a text names first. The geo resolver lists names in another
- * language after the English ones, so its first country is not always the
- * text's first: each name is resolved at its own position instead.
+ * The country a text names first. The geo resolver reads each name whole
+ * ("Guinea Bissau" is not Guinea) and lists English names in text order, but
+ * after them the names in another language: one of those comes first only
+ * when no English name precedes it.
  */
 function firstCountryNamed(text: string): string | null {
-  const words = text.split(/\s+/).filter(Boolean);
-  for (let i = 0; i < words.length; i += 1) {
-    for (let n = 1; n <= MAX_COUNTRY_NAME_WORDS && i + n <= words.length; n += 1) {
-      const country = resolveGeoScope(words.slice(i, i + n).join(' ')).countries[0];
-      if (country) return country.label;
-    }
-  }
-  return null;
+  const localized = extractLocalizedCountries(text);
+  const english = resolveGeoScope(localized.firstStart < 0 ? text : text.normalize('NFC').slice(0, localized.firstStart)).countries[0];
+  if (english) return english.label;
+  return localized.codes[0] ? countryDisplayName(localized.codes[0]) : null;
 }
 
 /**
