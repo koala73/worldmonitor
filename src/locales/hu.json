@@ -6013,7 +6013,6 @@
           "confirmTurnOff": "Kikapcsolja a Claude-ból való bejelentkezést? A már bejelentkezett tagok legfeljebb egy óráig megtartják a hozzáférésüket.",
           "errors": {
             "invalid": "Adjon meg egy Claude kibocsátó URL-t az alábbi formában: https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Egy másik World Monitor-fiók már megbízik ebben a kibocsátóban. Forduljon az ügyfélszolgálathoz.",
             "limit": "Ez a fiók már a megengedett legfeljebb 10 kibocsátóban bízik meg. Előbb távolítson el egyet.",
             "failed": "Nem sikerült frissíteni a Claude-ból való bejelentkezést. Próbálja újra.",
             "loadFailed": "Nem sikerült betölteni a Claude-ból való bejelentkezés beállításait."

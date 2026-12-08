@@ -6013,7 +6013,6 @@
           "confirmTurnOff": "Aanmelden via Claude uitzetten? Leden die zich al hebben aangemeld, behouden maximaal een uur toegang.",
           "errors": {
             "invalid": "Voer een URL van een Claude-uitgever in met de indeling https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Een ander World Monitor-account vertrouwt deze uitgever al. Neem contact op met ondersteuning.",
             "limit": "Dit account vertrouwt al het maximum van 10 uitgevers. Verwijder er eerst een.",
             "failed": "Kon aanmelden via Claude niet bijwerken. Probeer het opnieuw.",
             "loadFailed": "Kon de instellingen voor aanmelden via Claude niet laden."

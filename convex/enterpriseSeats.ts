@@ -430,13 +430,21 @@ export const markInviteEmailFailed = internalMutation({
 
 const MAX_EMA_ISSUERS = 10;
 
-type EmaSetupError = "access_denied" | "issuer_in_use" | "invalid_issuer";
+type EmaSetupError = "access_denied" | "invalid_issuer";
 
 function emaUsable(account: Doc<"enterpriseAccounts">, now: number): boolean {
   return account.emaEnabledAt !== undefined && isContractLive(account, now);
 }
 
-/** The one account an assertion is for, or null (spec: reject none or several). */
+/**
+ * The one account an assertion is for, or null (spec: reject none or several).
+ * Without `aud_tenant`, a registration that already served a tenant-less
+ * sign-in wins, and its mark holds while its account is off, so no other
+ * account can earn a competing one meanwhile. With no mark, the only
+ * registration of a usable account wins. Only a Claude-signed
+ * assertion for that account's own member sets that mark, so registering
+ * someone else's issuer cannot capture or break their tenant-less sign-in.
+ */
 async function resolveEmaAccount(
   ctx: ReadCtx,
   issuer: string,
@@ -453,8 +461,18 @@ async function resolveEmaAccount(
     accountId = ctx.db.normalizeId("enterpriseAccounts", audTenant);
     if (!accountId || !registrations.some((r) => r.accountId === accountId)) return null;
   } else {
-    if (registrations.length !== 1) return null;
-    accountId = registrations[0]!.accountId;
+    const proven = registrations.filter((r) => r.tenantlessSignInAt !== undefined);
+    if (proven.length > 1) return null;
+    if (proven.length === 1) {
+      accountId = proven[0]!.accountId;
+    } else {
+      const usable: Doc<"enterpriseAccounts">[] = [];
+      for (const row of registrations) {
+        const account = await ctx.db.get(row.accountId);
+        if (account && emaUsable(account, now)) usable.push(account);
+      }
+      return usable.length === 1 ? usable[0]! : null;
+    }
   }
   const account = await ctx.db.get(accountId);
   return account && emaUsable(account, now) ? account : null;
@@ -563,6 +581,22 @@ export const findEmaMember = internalQuery({
   },
 });
 
+/** Records the first sign-in a registration served without `aud_tenant`. */
+async function markTenantlessSignIn(
+  ctx: MutationCtx,
+  issuer: string,
+  audTenant: string | undefined,
+  accountId: Id<"enterpriseAccounts">,
+): Promise<void> {
+  if (audTenant !== undefined) return;
+  const rows = await ctx.db
+    .query("enterpriseEmaIssuers")
+    .withIndex("by_accountId", (q) => q.eq("accountId", accountId))
+    .collect();
+  const row = rows.find((r) => r.issuer === issuer);
+  if (row && row.tenantlessSignInAt === undefined) await ctx.db.patch(row._id, { tenantlessSignInAt: Date.now() });
+}
+
 /**
  * Re-resolves the workspace and active seat inside the write, then returns the
  * member's EMA grant for this client, issuing one through the shared Pro MCP
@@ -595,7 +629,10 @@ export const issueOrReuseEmaMcpToken = internalMutation({
       .withIndex("by_userId_revokedAt_createdAt", (q) => q.eq("userId", userId).eq("revokedAt", undefined))
       .collect();
     const existing = active.find((row) => row.clientId === args.clientId && row.emaAccountId === account._id);
-    if (existing) return { ok: true as const, userId, tokenId: existing._id };
+    if (existing) {
+      await markTenantlessSignIn(ctx, args.issuer, args.audTenant, account._id);
+      return { ok: true as const, userId, tokenId: existing._id };
+    }
     try {
       const { tokenId } = await issueProMcpTokenRow(ctx, {
         userId,
@@ -603,6 +640,7 @@ export const issueOrReuseEmaMcpToken = internalMutation({
         name: args.name,
         emaAccountId: account._id,
       });
+      await markTenantlessSignIn(ctx, args.issuer, args.audTenant, account._id);
       return { ok: true as const, userId, tokenId };
     } catch (err) {
       if (err instanceof ConvexError && err.data === "PRO_REQUIRED") {
@@ -691,23 +729,12 @@ export const emaSetupContext = internalQuery({
   },
 });
 
-/** Shared issuer checks for express setup and the Settings add. */
-async function checkIssuerAvailable(
-  ctx: ReadCtx,
-  accountId: Id<"enterpriseAccounts">,
-  issuer: string,
-): Promise<EmaSetupError | null> {
-  if (!isClaudeIssuerUrl(issuer)) return "invalid_issuer";
-  const registrations = await ctx.db
-    .query("enterpriseEmaIssuers")
-    .withIndex("by_issuer", (q) => q.eq("issuer", issuer))
-    .collect();
-  return registrations.some((r) => r.accountId !== accountId) ? "issuer_in_use" : null;
-}
-
 /**
  * Express setup's PUT: the approving admin's token names the account; the
- * issuer replaces every current trusted issuer and EMA turns on.
+ * issuer replaces every current trusted issuer and EMA turns on. An issuer URL
+ * proves no ownership, so several accounts may register the same one and
+ * `aud_tenant` picks between them; a first-come lock would let any account
+ * squat another company's issuer.
  */
 export const applyEmaSetup = internalMutation({
   args: { userId: v.string(), accountId: v.id("enterpriseAccounts"), issuer: v.string() },
@@ -717,14 +744,15 @@ export const applyEmaSetup = internalMutation({
     const now = Date.now();
     const account = await emaAdminAccount(ctx, args.userId, now);
     if (!account || account._id !== args.accountId) return { ok: false, error: "access_denied" };
-    const refused = await checkIssuerAvailable(ctx, account._id, args.issuer);
-    if (refused) return { ok: false, error: refused };
+    if (!isClaudeIssuerUrl(args.issuer)) return { ok: false, error: "invalid_issuer" };
     const current = await ctx.db
       .query("enterpriseEmaIssuers")
       .withIndex("by_accountId", (q) => q.eq("accountId", account._id))
       .collect();
-    for (const row of current) await ctx.db.delete(row._id);
-    await ctx.db.insert("enterpriseEmaIssuers", { accountId: account._id, issuer: args.issuer, createdAt: now });
+    // Keep the same issuer's row so its tenant-less proof survives a repeat setup.
+    const kept = current.find((row) => row.issuer === args.issuer);
+    for (const row of current) if (row !== kept) await ctx.db.delete(row._id);
+    if (!kept) await ctx.db.insert("enterpriseEmaIssuers", { accountId: account._id, issuer: args.issuer, createdAt: now });
     if (account.emaEnabledAt === undefined) await ctx.db.patch(account._id, { emaEnabledAt: now });
     return { ok: true, audTenant: account._id };
   },
@@ -776,9 +804,7 @@ export const addEmaIssuer = mutation({
   handler: async (ctx, args) => {
     const account = await requireEmaAdmin(ctx);
     const issuer = args.issuer.trim();
-    const refused = await checkIssuerAvailable(ctx, account._id, issuer);
-    if (refused === "invalid_issuer") throw new ConvexError({ kind: "EMA_ISSUER_INVALID" });
-    if (refused === "issuer_in_use") throw new ConvexError({ kind: "EMA_ISSUER_IN_USE" });
+    if (!isClaudeIssuerUrl(issuer)) throw new ConvexError({ kind: "EMA_ISSUER_INVALID" });
     const current = await ctx.db
       .query("enterpriseEmaIssuers")
       .withIndex("by_accountId", (q) => q.eq("accountId", account._id))

@@ -5969,7 +5969,6 @@
           "confirmTurnOff": "Tắt đăng nhập từ Claude? Các thành viên đã đăng nhập sẽ giữ quyền truy cập tối đa một giờ.",
           "errors": {
             "invalid": "Nhập URL nhà phát hành Claude dưới dạng https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Tài khoản World Monitor khác đã tin tưởng nhà phát hành này. Liên hệ hỗ trợ.",
             "limit": "Tài khoản này đã tin tưởng tối đa 10 nhà phát hành. Hãy xóa một cái trước.",
             "failed": "Không thể cập nhật đăng nhập từ Claude. Hãy thử lại.",
             "loadFailed": "Không thể tải cài đặt đăng nhập từ Claude."

@@ -155,13 +155,14 @@ describe('server/_shared/ema-convex', () => {
       assert.equal(calls[0].url, `${FAKE_CONVEX}/api/internal-ema-apply-setup`);
       assert.deepEqual(calls[0].body, { userId: 'admin_1', accountId: 'acct_1', issuer: ISSUER });
 
-      for (const error of ['access_denied', 'issuer_in_use', 'invalid_issuer']) {
+      for (const error of ['access_denied', 'invalid_issuer']) {
         stubFetch(() => Response.json({ ok: false, error }));
         assert.deepEqual(await mod.applyEmaSetup('admin_1', 'acct_1', ISSUER), { kind: 'refused', error });
       }
 
       for (const responder of [
         () => Response.json({ ok: false, error: 'unexpected_error' }),
+        () => Response.json({ ok: false, error: 'issuer_in_use' }),
         () => Response.json({ ok: true }),
         () => new Response('error', { status: 500 }),
         () => new Response('not json', { status: 200 }),

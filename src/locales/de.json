@@ -6013,7 +6013,6 @@
           "confirmTurnOff": "Anmeldung über Claude deaktivieren? Mitglieder, die sich bereits angemeldet haben, behalten bis zu eine Stunde lang Zugriff.",
           "errors": {
             "invalid": "Geben Sie eine Claude-Aussteller-URL im Format https://identity.anthropic.com/issuers/<issuer-id> ein.",
-            "inUse": "Ein anderes World Monitor-Konto vertraut diesem Aussteller bereits. Kontaktieren Sie den Support.",
             "limit": "Dieses Konto vertraut bereits dem Maximum von 10 Ausstellern. Entfernen Sie zuerst einen.",
             "failed": "Anmeldung über Claude konnte nicht aktualisiert werden. Versuchen Sie es erneut.",
             "loadFailed": "Einstellungen für Anmeldung über Claude konnten nicht geladen werden."

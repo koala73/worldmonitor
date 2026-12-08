@@ -6057,7 +6057,6 @@
           "confirmTurnOff": "Disattivare l'accesso da Claude? I membri che hanno già effettuato l'accesso mantengono l'accesso fino a un'ora.",
           "errors": {
             "invalid": "Inserisci un URL emittente Claude nel formato https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Un altro account World Monitor considera già attendibile questo emittente. Contatta il supporto.",
             "limit": "Questo account considera già attendibili il massimo di 10 emittenti. Rimuovine uno prima.",
             "failed": "Impossibile aggiornare l'accesso da Claude. Riprova.",
             "loadFailed": "Impossibile caricare le impostazioni di accesso da Claude."
