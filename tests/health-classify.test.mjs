@@ -17,7 +17,10 @@ import { readFileSync } from 'node:fs';
 
 import { __testing__ } from '../api/health.js';
 import { BUNDLE_HEARTBEAT_TTL_SECONDS, bundleHeartbeatKey } from '../scripts/_bundle-runner.mjs';
-import { isOnDemandProblem, findOperationalProblems } from '../scripts/check-seed-freshness.mjs';
+import { regionalEnergySeedOptions } from '../scripts/_regional-energy-source.mjs';
+
+// The actionable data-problem set health alerts on and reports as `dataStatus`.
+const dataProblems = (checks) => __testing__.collectFailureLogProblems(checks, NOW).sigKeys;
 import { BOOTSTRAP_KEY as AVIATION_BOOTSTRAP_KEY, BOOTSTRAP_META_KEY as AVIATION_BOOTSTRAP_META_KEY } from '../scripts/seed-aviation.mjs';
 
 const {
@@ -54,6 +57,29 @@ test('daily CII history monitors its string index and requires a build within 30
   }
 });
 
+test('country archive health activates once and detects a stopped daily cron', () => {
+  const name = 'countryHistory', key = STANDALONE_KEYS[name];
+  assert.equal(__testing__.ACTIVATION_MARKERS[name], 'seed-activated:history:country');
+  assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({ activationStates: { [name]: false } })).status, 'EMPTY_ON_DEMAND');
+  assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({ activationStates: { [name]: true } })).status, 'EMPTY');
+  for (const [age, status] of [[0, 'OK'], [2161, 'STALE_SEED']]) {
+    assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({
+      activationStates: { [name]: true }, strens: { [key]: 256 },
+      metaValues: { [SEED_META[name].key]: seedMeta({ fetchedAt: NOW - age * ONE_MIN_MS, recordCount: 196 }) },
+    })).status, status);
+  }
+});
+
+test('CII prior health is pending only before its first publication', () => {
+  const name = 'ciiStructuralPrior', key = STANDALONE_KEYS[name];
+  assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({ activationStates: { [name]: false } })).status, 'EMPTY_ON_DEMAND');
+  assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({ activationStates: { [name]: true } })).status, 'EMPTY');
+  assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({
+    activationStates: { [name]: true }, strens: { [key]: 256 },
+    metaValues: { [SEED_META[name].key]: seedMeta({ fetchedAt: NOW - 50401 * ONE_MIN_MS, recordCount: 208 }) },
+  })).status, 'STALE_SEED');
+});
+
 test('daily CII health is pending only before its first confirmed publication', () => {
   const name = 'riskScoresHistory';
   const key = STANDALONE_KEYS[name];
@@ -67,20 +93,35 @@ test('daily CII health is pending only before its first confirmed publication', 
   })).status, 'STALE_SEED');
 });
 
-test('transit coverage alerts below five measured canonical waterways despite a fresh payload', () => {
+// AISStream only reaches Dover, Gibraltar and Cape (2026-10-31 probe), so
+// losing any one of the three is the coverage fault.
+test('transit coverage alerts below the three AIS-measurable waterways despite a fresh payload', () => {
   const key = STANDALONE_KEYS.chokepointTransits;
-  for (const [recordCount, status] of [[0, 'EMPTY_DATA'], [3, 'COVERAGE_PARTIAL'], [4, 'COVERAGE_PARTIAL'], [5, 'OK'], [13, 'OK']]) {
+  for (const [recordCount, status] of [[0, 'EMPTY_DATA'], [1, 'COVERAGE_PARTIAL'], [2, 'COVERAGE_PARTIAL'], [3, 'OK'], [13, 'OK']]) {
     const result = classifyKey('chokepointTransits', key, { allowOnDemand: false }, makeCtx({
       strens: { [key]: 2000 },
       metaValues: { [SEED_META.chokepointTransits.key]: { fetchedAt: NOW, recordCount } },
     }));
     assert.equal(result.status, status, `${recordCount}/13 measured waterways`);
-    const problems = findOperationalProblems({
-      status: status === 'OK' ? 'HEALTHY' : 'UNHEALTHY',
-      problems: status === 'OK' ? {} : { chokepointTransits: result },
-    });
-    assert.equal(problems.length, recordCount < 5 ? 1 : 0, 'the scheduled monitor must report the coverage fault');
+    assert.equal(dataProblems({ chokepointTransits: result }).length, recordCount < 3 ? 1 : 0, 'health must report the coverage fault');
   }
+});
+
+// Greptile on #9902: a count of three would accept Taiwan standing in for a
+// dark Gibraltar. The three measurable straits are named, not counted.
+test('transit coverage requires Dover, Gibraltar and Cape by name', () => {
+  const { composeChokepointTransitsCoverage } = __testing__;
+  const ok = { status: 'OK', records: 3 };
+  const meta = (missing) => JSON.stringify({ fetchedAt: NOW, recordCount: 13 - missing.length, transitCoverage: { covered: 13 - missing.length, total: 13, missing } });
+  const dark = ['suez', 'malacca_strait', 'hormuz_strait', 'bab_el_mandeb', 'panama', 'bosphorus', 'korea_strait', 'kerch_strait', 'lombok_strait'];
+  assert.equal(composeChokepointTransitsCoverage(ok, meta([...dark, 'taiwan_strait'])).status, 'OK');
+  const swapped = composeChokepointTransitsCoverage(ok, meta([...dark, 'gibraltar']));
+  assert.equal(swapped.status, 'COVERAGE_PARTIAL', 'Taiwan cannot stand in for Gibraltar');
+  assert.deepEqual(swapped.missingMeasurable, ['gibraltar']);
+  assert.equal(composeChokepointTransitsCoverage(ok, JSON.stringify({ fetchedAt: NOW, recordCount: 3 })).status, 'COVERAGE_PARTIAL',
+    'coverage that cannot be read cannot prove the three');
+  const stale = { status: 'STALE_SEED', records: 3 };
+  assert.equal(composeChokepointTransitsCoverage(stale, meta([...dark, 'gibraltar'])).status, 'STALE_SEED', 'a worse verdict stands');
 });
 
 test('MND first-failure pending requires fresh last-good and expires without another poll', () => {
@@ -144,7 +185,8 @@ test('NHC first-failure pending is bounded by its original complete snapshot', (
     lastSourceFailureCode: 'NHC_POINT_REQUEST_FAILED',
     firstSourceFailureAt: NOW,
     lastSourceAttemptAt: NOW,
-    lastSourceSuccessAt: NOW - 539 * ONE_MIN_MS,
+    // One minute inside the key's stale budget, so that budget is the binding bound.
+    lastSourceSuccessAt: NOW - (SEED_META[name].maxStaleMin - 1) * ONE_MIN_MS,
   };
   const classify = (over = {}, now = NOW) => classifyKey(name, key, { allowOnDemand: false }, {
     ...makeCtx({ strens: { [key]: 1024 }, metaValues: { [SEED_META[name].key]: { ...meta, ...over } } }),
@@ -167,6 +209,25 @@ test('NHC first-failure pending is bounded by its original complete snapshot', (
     assert.equal(failed.sourceFailurePendingUntil, undefined, JSON.stringify(over));
     assert.notEqual(__testing__.healthStatusBucket(failed, NOW), 'ok', JSON.stringify(over));
   }
+});
+
+test('security advisories published without a travel register warn and name the missing register', () => {
+  const name = 'securityAdvisories';
+  const key = BOOTSTRAP_KEYS[name];
+  const classify = (over) => classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+    strens: { [key]: 4096 },
+    metaValues: { [SEED_META[name].key]: { fetchedAt: NOW - ONE_MIN_MS, recordCount: 228, sourceVersion: 'rss-feeds', ...over } },
+  }));
+  const degraded = classify({
+    sourceState: 'degraded',
+    errorCode: 'ADVISORY_REGISTER_MISSING_AU',
+    failedSources: ['AU'],
+    emptyFeeds: ['Australia DFAT Smartraveller'],
+  });
+  assert.equal(degraded.status, 'SEED_ERROR', 'a US-only level index must not read as healthy');
+  assert.equal(degraded.errorCode, 'ADVISORY_REGISTER_MISSING_AU');
+  assert.equal(__testing__.healthStatusBucket(degraded, NOW), 'warn');
+  assert.equal(classify({ sourceState: 'ok', emptyFeeds: [] }).status, 'OK');
 });
 
 test('natural events accepts a published complete empty aggregate but not a missing key', () => {
@@ -200,6 +261,28 @@ function makeCtx({ strens = {}, errors = {}, metaValues = {}, metaErrors = {}, a
 }
 
 const seedMeta = (over = {}) => JSON.stringify({ fetchedAt: NOW - ONE_MIN_MS, recordCount: 5, ...over });
+
+test('NO2 publication evidence revokes activation grace and zero eligible regions remains valid', () => {
+  const name = 'no2Activity';
+  const key = STANDALONE_KEYS[name];
+  assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({
+    activationStates: { [name]: false },
+    metaValues: { [SEED_META[name].key]: seedMeta() },
+  })).status, 'EMPTY');
+  for (const [age, status] of [[0, 'OK'], [4321, 'STALE_SEED']]) {
+    assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({
+      activationStates: { [name]: true },
+      strens: { [key]: 1024 },
+      metaValues: { [SEED_META[name].key]: seedMeta({ fetchedAt: NOW - age * ONE_MIN_MS, recordCount: 0 }) },
+    })).status, status);
+  }
+  assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({
+    activationStates: { [name]: false },
+  })).status, 'EMPTY_ON_DEMAND');
+  assert.equal(classifyKey(name, key, { allowOnDemand: true }, makeCtx({
+    activationStates: { [name]: true },
+  })).status, 'EMPTY');
+});
 const classifyNewsInsights = (over = {}) => classifyKey(
   'newsInsights',
   BOOTSTRAP_KEYS.newsInsights,
@@ -662,6 +745,7 @@ test('classifyKey: consumer-price coverage relays bounded failure reasons and dr
           rejectedCount: 3,
           failureReasons: {
             'missing-price': 2,
+            'source-http-error': 1,
             'validator-rejected': 1,
             'not-a-real-reason': 9,
             'provider-error': -4,
@@ -675,7 +759,7 @@ test('classifyKey: consumer-price coverage relays bounded failure reasons and dr
             failedPages: 2,
             rejectedCount: 1,
             completionRatio: 0,
-            failureReasons: { 'missing-price': 2, 'bogus-code': 1 },
+            failureReasons: { 'source-http-error': 2, 'bogus-code': 1 },
           }],
         },
       }),
@@ -684,9 +768,10 @@ test('classifyKey: consumer-price coverage relays bounded failure reasons and dr
 
   assert.deepEqual(entry.coverage.failureReasons, {
     'missing-price': 2,
+    'source-http-error': 1,
     'validator-rejected': 1,
   });
-  assert.deepEqual(entry.coverage.retailers[0].failureReasons, { 'missing-price': 2 });
+  assert.deepEqual(entry.coverage.retailers[0].failureReasons, { 'source-http-error': 2 });
 });
 
 test('classifyKey: consumer-price coverage without failure reasons reports an empty map', () => {
@@ -1472,7 +1557,7 @@ test('classifyKey: riskScores partial realtime family coverage → COVERAGE_PART
 
   assert.equal(entry.status, 'COVERAGE_PARTIAL');
   assert.equal(entry.records, 1);
-  assert.equal(entry.minRecordCount, 3);
+  assert.equal(entry.minRecordCount, 2, 'conflict + news families since CII v14');
   assert.equal(STATUS_COUNTS[entry.status], 'warn');
 });
 
@@ -1823,7 +1908,7 @@ test('classifyKey: empty bootstrap key (no cascade) → EMPTY (crit)', () => {
 
 const ISSUE_5055_HEALTH_REGISTRATIONS = [
   ['energyPrices', 'economic:energy:v1:all', 'seed-meta:economic:energy-prices', 150],
-  ['researchArxivHnTrending', 'research:arxiv:v1:cs.AI::50', 'seed-meta:research:arxiv-hn-trending', 150],
+  ['researchArxivHnTrending', 'seed-meta:research:arxiv-hn-trending', 'seed-meta:research:arxiv-hn-trending', 150],
   ['defensePatents', 'patents:defense:latest', 'seed-meta:military:defense-patents', 25200],
   ['acledIntel', 'conflict:acled:v1:all:0:0', 'seed-meta:conflict:acled-intel', 38],
   ['portwatchDisruptions', 'portwatch:disruptions:active:v1', 'seed-meta:portwatch:disruptions', 150],
@@ -1837,6 +1922,53 @@ test('issue #5055: validated seed-meta writers are registered in /api/health', (
     assert.equal(STANDALONE_KEYS[name], dataKey, `${name} data key`);
     assert.equal(SEED_META[name]?.key, metaKey, `${name} seed-meta key`);
     assert.equal(SEED_META[name]?.maxStaleMin, maxStaleMin, `${name} maxStaleMin`);
+  }
+});
+
+test('regional energy tolerates observed publication delays and still flags stale content', () => {
+  for (const [name, source, observedAge] of [
+    ['regionalEnergyNosbih', 'nosbih', 11 * 60 + 46],
+    ['regionalEnergyDoe', 'doe', 14 * 24 * 60 + 6 * 60],
+  ]) {
+    const key = STANDALONE_KEYS[name];
+    const { maxContentAgeMin } = regionalEnergySeedOptions(source);
+    const config = SEED_META[name];
+    assert.equal(config.maxContentAgeMin, maxContentAgeMin, name);
+    for (const [age, status] of [[observedAge, 'OK'], [maxContentAgeMin + 1, 'STALE_CONTENT']]) {
+      const newestItemAt = NOW - age * ONE_MIN_MS;
+      const entry = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+        strens: { [key]: 256 },
+        metaValues: { [config.key]: seedMeta({ newestItemAt, oldestItemAt: newestItemAt, maxContentAgeMin }) },
+      }));
+      assert.equal(entry.status, status, name);
+    }
+  }
+});
+
+test('tariff reporter count tolerates the observed low run and flags a larger loss', () => {
+  const name = 'tariffTrendsUs';
+  const key = STANDALONE_KEYS[name];
+  for (const [recordCount, status] of [[149, 'OK'], [139, 'COVERAGE_PARTIAL']]) {
+    const entry = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+      strens: { [key]: 256 },
+      metaValues: { [key]: seedMeta({ recordCount }) },
+    }));
+    assert.equal(entry.status, status);
+  }
+});
+
+test('arXiv health tracks the aggregate publication even when cs.AI is absent', () => {
+  const name = 'researchArxivHnTrending';
+  const key = STANDALONE_KEYS[name];
+  for (const [age, status] of [[0, 'OK'], [151, 'STALE_SEED']]) {
+    const entry = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+      strens: { 'seed-meta:research:arxiv-hn-trending': 256 },
+      metaValues: { 'seed-meta:research:arxiv-hn-trending': seedMeta({
+        fetchedAt: NOW - age * ONE_MIN_MS, recordCount: 2,
+      }) },
+    }));
+    assert.equal(entry.status, status);
+    assert.equal(entry.records, 2);
   }
 });
 
@@ -2065,7 +2197,7 @@ test('classifyKey: digestNotifications heartbeat goes stale when the cron stops'
       strens: { [STANDALONE_KEYS.digestNotifications]: 256 },
       metaValues: {
         'seed-meta:digest:last-run': seedMeta({
-          fetchedAt: NOW - 120 * ONE_MIN_MS,
+          fetchedAt: NOW - 180 * ONE_MIN_MS,
           sentCount: 0,
         }),
       },
@@ -2073,8 +2205,21 @@ test('classifyKey: digestNotifications heartbeat goes stale when the cron stops'
 
   assert.equal(STANDALONE_KEYS.digestNotifications, 'digest:last-run');
   assert.equal(entry.status, 'STALE_SEED');
-  assert.equal(entry.maxStaleMin, 90);
+  assert.equal(entry.maxStaleMin, 120);
   assert.equal(STATUS_COUNTS[entry.status], 'warn');
+});
+
+// Heartbeats land about hourly. A deploy that stops one run before its
+// heartbeat leaves a ~2h gap, which must not alarm (#11970, WORLDMONITOR-1FD).
+test('classifyKey: digestNotifications tolerates one run stopped before its heartbeat', () => {
+  const entry = classifyKey('digestNotifications', STANDALONE_KEYS.digestNotifications, { allowOnDemand: true },
+    makeCtx({
+      strens: { [STANDALONE_KEYS.digestNotifications]: 256 },
+      metaValues: {
+        'seed-meta:digest:last-run': seedMeta({ fetchedAt: NOW - 118 * ONE_MIN_MS, sentCount: 5 }),
+      },
+    }));
+  assert.equal(entry.status, 'OK');
 });
 
 test('classifyKey: expired transitional producers fail closed when missing or empty', () => {
@@ -2108,8 +2253,8 @@ test('classifyKey: expired transitional producers fail closed when missing or em
 });
 
 test('classifyKey: suppressed retailer-spread (present key, 0 records) while fresh → OK, not EMPTY_DATA', () => {
-  // The consumer-prices aggregate job writes retailer_spread_pct: 0 ("spread
-  // suppressed (N/4 common items)") when a market's retailers share < 4 common
+  // computeRetailerSpread (consumer-prices-core/src/basket-observations.ts)
+  // publishes a spread of 0 when a market's retailers share < 4 common
   // basket items — a valid data-coverage state, not an outage. The key exists
   // (296-byte payload → hasData=true) with metaCount=0, so without the
   // zero-record exemption it would wrongly classify EMPTY_DATA (crit) and
@@ -2381,6 +2526,24 @@ test('containment has no source-specific denylist', () => {
     assert.equal(entry.records, 1000, name);
     assert.equal(isContainedHealthWarning(entry, evidence, NOW), true, name);
   }
+});
+
+test('invalid prior coverage removes stale containment before overall health is computed', () => {
+  const name = 'ciiStructuralPrior';
+  const { entry, evidence } = classifyContainment(name, {
+    fetchedAt: NOW - 50401 * ONE_MIN_MS, recordCount: 208,
+  });
+  assert.equal(entry.status, 'STALE_SEED');
+  assert.equal(isContainedHealthWarning(entry, evidence, NOW), true);
+  const proofs = new Map([[name, evidence]]);
+  const checked = __testing__.composeCiiStructuralPriorHealth(entry, JSON.stringify({
+    indicator: 'GOV_WGI_PV.EST', year: SEED_META[name].year,
+    countries: Object.fromEntries(SEED_META[name].requiredCountries.filter((c) => c !== 'US')
+      .map((c) => [c, { pv: 0, year: SEED_META[name].year, source: 'https://api.worldbank.org/' }])),
+  }), false, proofs);
+  const containedWarn = Number(isContainedHealthWarning(checked, proofs.get(name), NOW));
+  assert.equal(computeOverallStatus({ warn: 1, onDemandWarn: 0, containedWarn, crit: 0 }, 417).overall, 'WARNING');
+  assert.deepEqual(checked.missingCountries, ['US']);
 });
 
 test('containment rejects missing proof even when an earlier diagnostic wins', () => {
@@ -2791,8 +2954,8 @@ test('classifyKey: an unobserved on-demand adapter reads EMPTY_ON_DEMAND, not ST
   );
   assert.equal(entry.status, 'EMPTY_ON_DEMAND');
   assert.equal(STATUS_COUNTS[entry.status], 'warn');
-  assert.ok(isOnDemandProblem({ status: entry.status, onDemand: true }),
-    'the freshness monitor must excuse it — that is the point of the change');
+  assert.deepEqual(dataProblems({ imdCycloneMarine: entry }), [],
+    'health must not alert on it — that is the point of the change');
 });
 
 test('classifyKey: marker absence does not excuse an absent payload with stale seed metadata', () => {
@@ -2808,7 +2971,7 @@ test('classifyKey: marker absence does not excuse an absent payload with stale s
     }),
   );
   assert.equal(entry.status, 'STALE_SEED');
-  assert.ok(!isOnDemandProblem({ status: entry.status, onDemand: true }));
+  assert.equal(dataProblems({ imdCycloneMarine: entry }).length, 1);
 });
 
 test('classifyKey: marker absence preserves normal fresh and stale zero-record outcomes', () => {
@@ -2837,9 +3000,10 @@ test('classifyKey: once ACTIVATED, the same adapter is strict again', () => {
     makeCtx({ activationStates: { imdCycloneMarine: true } }),
   );
   assert.equal(entry.status, 'STALE_SEED', 'an activated adapter that goes absent is stale, as before');
-  assert.ok(
-    !isOnDemandProblem({ status: entry.status, onDemand: true }),
-    'and the freshness monitor must NOT excuse it — that is the outage this change must not hide',
+  assert.equal(
+    dataProblems({ imdCycloneMarine: entry }).length,
+    1,
+    'and health must alert on it — that is the outage this change must not hide',
   );
 });
 
@@ -2856,12 +3020,12 @@ test('classifyKey: an UNREADABLE activation marker earns nothing (fails closed)'
 });
 
 test('classifyKey: a key with no activation marker is untouched by the change', () => {
-  // newsThreatSummary is in both sets too, but configures no marker — so it is
+  // recoveryFiscalSpace is in both sets too, but configures no marker — so it is
   // permanently `unknown` and MUST keep EMPTY_DATA_OK_KEYS' behaviour. This is
   // what stops the reorder from silencing producers that run and then stop.
   const entry = classifyKey(
-    'newsThreatSummary',
-    STANDALONE_KEYS.newsThreatSummary,
+    'recoveryFiscalSpace',
+    STANDALONE_KEYS.recoveryFiscalSpace,
     { allowOnDemand: true },
     makeCtx({ activationStates: IMD_MARKER_ABSENT }),
   );
@@ -2892,6 +3056,19 @@ test('dyad health is pending before activation and strict afterward', () => {
 });
 
 
+test('GDELT country-events health is pending before activation and strict afterward', () => {
+  const name = 'gdeltCountryEvents';
+  const key = STANDALONE_KEYS[name];
+  assert.equal(key, 'gdelt:bulk:country-events:v1');
+  assert.ok(ON_DEMAND_KEYS.has(name));
+  assert.equal(__testing__.ACTIVATION_MARKERS[name], SEED_META[name].activationKey);
+  assert.equal(classifyKey(name, key, { allowOnDemand: true },
+    makeCtx({ activationStates: { [name]: false } })).status, 'EMPTY_ON_DEMAND');
+  assert.equal(classifyKey(name, key, { allowOnDemand: true },
+    makeCtx({ activationStates: { [name]: true } })).status, 'EMPTY');
+});
+
+
 test('calibration map uses its declared activation marker before the first resolver run', () => {
   const name = 'forecastCalibrationMap';
   const entry = classifyKey(name, STANDALONE_KEYS[name], { allowOnDemand: true },
@@ -2899,7 +3076,7 @@ test('calibration map uses its declared activation marker before the first resol
   assert.equal(entry.status, 'EMPTY_ON_DEMAND');
   assert.equal(__testing__.ACTIVATION_MARKERS[name], SEED_META[name].activationKey);
   assert.ok(ON_DEMAND_KEYS.has(name));
-  assert.equal(findOperationalProblems({ problems: { [name]: entry } }).length, 0);
+  assert.equal(dataProblems({ [name]: entry }).length, 0);
 });
 
 test('calibration activation does not hide missing data, stale publications, errors, or unknown markers', () => {
@@ -2922,11 +3099,75 @@ test('calibration activation does not hide missing data, stale publications, err
   for (const [state, status] of cases) {
     const entry = classifyKey(name, key, { allowOnDemand: true }, makeCtx(state));
     assert.equal(entry.status, status);
-    assert.equal(findOperationalProblems({ problems: { [name]: entry } }).length, 1);
+    assert.equal(dataProblems({ [name]: entry }).length, 1);
   }
   const fresh = classifyKey(name, key, { allowOnDemand: true }, makeCtx({
     activationStates: { [name]: true }, strens: { [key]: 128 },
     metaValues: { [SEED_META[name].key]: seedMeta({ recordCount: 1 }) },
   }));
   assert.equal(fresh.status, 'OK');
+});
+
+test('tpsMci and gdeltIntel absorb one degraded tick and warn on two consecutive failures', () => {
+  for (const [name, key, code] of [
+    ['tpsMci', STANDALONE_KEYS.tpsMci, 'TPS_SOURCE_FAILED'],
+    ['gdeltIntel', BOOTSTRAP_KEYS.gdeltIntel, 'GDELT_BULK_CURSOR_WRITE_FAILED'],
+  ]) {
+    const first = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+      strens: { [key]: 512 },
+      metaValues: {
+        [SEED_META[name].key]: JSON.stringify({
+          fetchedAt: NOW - 5 * ONE_MIN_MS,
+          recordCount: 50,
+          sourceState: 'degraded',
+          errorCode: code,
+          lastSourceFailureCode: code,
+          consecutiveSourceFailures: 1,
+        }),
+      },
+    }));
+    assert.equal(first.status, 'OK', `${name} single degraded tick stays pending`);
+    assert.equal(first.lastSourceFailureCode, code);
+    assert.equal(first.consecutiveSourceFailures, 1);
+
+    const second = classifyKey(name, key, { allowOnDemand: false }, makeCtx({
+      strens: { [key]: 512 },
+      metaValues: {
+        [SEED_META[name].key]: JSON.stringify({
+          fetchedAt: NOW - 5 * ONE_MIN_MS,
+          recordCount: 50,
+          sourceState: 'degraded',
+          errorCode: code,
+          lastSourceFailureCode: code,
+          consecutiveSourceFailures: 2,
+        }),
+      },
+    }));
+    assert.equal(second.status, 'SEED_ERROR', `${name} warns on two consecutive failures`);
+    assert.equal(second.lastSourceFailureCode, code);
+    assert.equal(second.consecutiveSourceFailures, 2);
+  }
+});
+
+test('demographicsCapability projects coverage.failedStages on partial coverage', () => {
+  const key = STANDALONE_KEYS.demographicsCapability;
+  const entry = classifyKey('demographicsCapability', key, { allowOnDemand: false }, makeCtx({
+    strens: { [key]: 512 },
+    metaValues: {
+      [SEED_META.demographicsCapability.key]: JSON.stringify({
+        fetchedAt: NOW - ONE_MIN_MS,
+        recordCount: 229,
+        coverage: {
+          status: 'partial',
+          completedPages: 2,
+          failedPages: 1,
+          completionRatio: 2 / 3,
+          rejectedCount: 0,
+          failedStages: ['ilostat', 'bad stage!'],
+        },
+      }),
+    },
+  }));
+  assert.equal(entry.status, 'COVERAGE_PARTIAL');
+  assert.deepEqual(entry.coverage?.failedStages, ['ilostat']);
 });

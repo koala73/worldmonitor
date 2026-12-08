@@ -50,6 +50,7 @@ function exportRow({
   id = 'event-1',
   timestamp = '20260730120000',
   country = 'SU',
+  url = `https://example.com/${id}`,
 }) {
   const fields = Array.from({ length: 61 }, () => '');
   fields[0] = id;
@@ -64,7 +65,7 @@ function exportRow({
   fields[34] = '-3';
   fields[53] = country;
   fields[59] = timestamp;
-  fields[60] = `https://example.com/${id}`;
+  fields[60] = url;
   return fields.join('\t');
 }
 
@@ -351,6 +352,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     let previousDyads = null;
     const deps = {
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
       _now: () => Date.parse('2026-07-30T12:05:00Z'),
       _readSnapshot: async key => key === 'gdelt:bulk:dyad-tension:v1' ? previousDyads : null,
       _fetchFiles: async () => materializationFiles(),
@@ -361,12 +363,84 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     assert.deepEqual(replay._dyads, first._dyads);
     assert.equal(first._dyads.days['2026-07-30'].pairs.usa_russia.intensity, 10);
   });
+  it('ranks outlets the dashboard carries first in the published topic list (#12042)', async () => {
+    const record = (id, source, title) => ({
+      id,
+      date: '2026-07-30T12:00:00.000Z',
+      url: `http://${source}/${id}`,
+      source,
+      title,
+      image: '',
+      tone: -1,
+      themes: ['MILITARY'],
+      locations: [],
+    });
+    const result = await fetchMaterializedGdelt({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
+      _now: () => Date.parse('2026-07-30T12:05:00Z'),
+      _readSnapshot: async () => null,
+      _fetchFiles: async () => materializationFiles({
+        records: [
+          record('a', 'aa.example', 'Troops deploy to the border'),
+          record('b', 'carried.example', 'Army reinforces the border'),
+        ],
+      }),
+      _loadCarriedOutletMatcher: () => (source) => source === 'carried.example',
+    });
+    assert.deepEqual(
+      result.topics.find((topic) => topic.id === 'military').articles.map((article) => article.source),
+      ['carried.example', 'aa.example'],
+    );
+  });
+  it('keeps a row the gate admitted on a corroborated word through the next run (#12042)', async () => {
+    const record = (id, timestamp, title) => ({
+      id,
+      date: `${timestamp.slice(0, 4)}-${timestamp.slice(4, 6)}-${timestamp.slice(6, 8)}T${timestamp.slice(8, 10)}:${timestamp.slice(10, 12)}:00.000Z`,
+      url: `https://example.com/${id}`,
+      source: 'example.com',
+      title,
+      image: '',
+      tone: -1,
+      themes: ['MILITARY'],
+      locations: [],
+    });
+    const first = await fetchMaterializedGdelt({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
+      _now: () => Date.parse('2026-07-30T12:05:00Z'),
+      _readSnapshot: async () => null,
+      _fetchFiles: async () => materializationFiles({
+        records: [record('strike', '20260730120000', 'Israeli strike hits Gaza City')],
+      }),
+    });
+    assert.equal(first._state.topicGate, 'headline-v1');
+    const second = await fetchMaterializedGdelt({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
+      _now: () => Date.parse('2026-07-30T12:20:00Z'),
+      _readSnapshot: async (key) => {
+        if (key === GDELT_BULK_STATE_KEY) return first._state;
+        if (key === GDELT_INTEL_KEY) return first;
+        return null;
+      },
+      _fetchFiles: async () => materializationFiles({
+        timestamp: '20260730121500',
+        records: [record('troops', '20260730121500', 'Troops reach the border')],
+      }),
+    });
+    assert.deepEqual(
+      second.topics.find((topic) => topic.id === 'military').articles.map((article) => article.url),
+      ['https://example.com/troops', 'https://example.com/strike'],
+    );
+  });
   it('accepts a cohort GDELT published before its nominal timestamp', async () => {
     // GDELT lists 193000 at ~19:18:45; a run starting then crashed every
     // retry with "Invalid dyad cohort timestamp" (seed-gdelt-intel, 2026-10-03).
     const nowMs = Date.parse('2026-07-30T11:48:50Z');
     const result = await fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
       _now: () => nowMs,
       _readSnapshot: async () => null,
       _fetchFiles: async () => materializationFiles(),
@@ -421,6 +495,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     const reads = [];
     const result = await fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
       _now: () => Date.parse('2026-07-30T12:05:00Z'),
       _readSnapshot: async (key) => {
         reads.push(key);
@@ -428,6 +503,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
         if (key === GDELT_BULK_STATE_KEY) return previousState;
         if (key === GDELT_BULK_COUNTRY_ARTICLES_KEY) return null;
         if (key === 'gdelt:bulk:dyad-tension:v1') return null;
+        if (key === 'gdelt:bulk:country-events:v1') return null;
         throw new Error(`unexpected key ${key}`);
       },
       _fetchFiles: async ({ afterTimestamp }) => {
@@ -445,14 +521,14 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
       },
     });
 
-    assert.deepEqual(reads.sort(), [GDELT_BULK_STATE_KEY, GDELT_INTEL_KEY, GDELT_BULK_COUNTRY_ARTICLES_KEY, 'gdelt:bulk:dyad-tension:v1'].sort());
+    assert.deepEqual(reads.sort(), [GDELT_BULK_STATE_KEY, GDELT_INTEL_KEY, GDELT_BULK_COUNTRY_ARTICLES_KEY, 'gdelt:bulk:dyad-tension:v1', 'gdelt:bulk:country-events:v1'].sort());
     assert.deepEqual(result._state.cursor, {
       gkg: '20260730120000',
       export: '20260730120000',
     });
     assert.equal(result._dyads.cursor, '20260730120000');
     assert.equal(result._dyads.days['2026-07-30'].cohorts, 1);
-    assert.equal(result._dyads.insufficientPairs.length, 4);
+    assert.equal(result._dyads.insufficientPairs.length, 8);
     assert.deepEqual(
       result._state.recentGkgBatches.flatMap((batch) =>
         batch.records.map((record) => record.id)),
@@ -468,6 +544,45 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
       ['gdelt-event-event-1', 'gdelt-event-prior'],
     );
     assert.equal(result.topics.find((topic) => topic.id === 'military').articles.length, 1);
+  });
+
+  it('gives a conflict event the headline of its source article when the headline names its country (#12015)', async () => {
+    const longTail = ' after talks collapse'.repeat(20);
+    const result = await fetchMaterializedGdelt({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
+      _now: () => Date.parse('2026-07-30T12:05:00Z'),
+      _readSnapshot: async () => null,
+      _fetchFiles: async () => [
+        {
+          descriptor: { kind: 'gkg', timestamp: '20260730120000' },
+          csv: [
+            gkgRow({}),
+            gkgRow({ id: 'gkg-sudan', url: 'https://example.com/named', title: 'Sudanese army shells RSF positions in El Fasher' }),
+            gkgRow({ id: 'gkg-ohio', url: 'https://example.com/elsewhere', title: 'Family remembers Springfield father shot outside store' }),
+            gkgRow({ id: 'gkg-long', url: 'https://example.com/long', title: `Sudan ceasefire breaks down${longTail}` }),
+          ].join('\n'),
+        },
+        {
+          descriptor: { kind: 'export', timestamp: '20260730120000' },
+          csv: [
+            exportRow({ id: 'named' }),
+            exportRow({ id: 'elsewhere' }),
+            exportRow({ id: 'long' }),
+            exportRow({ id: 'no-article' }),
+            exportRow({ id: 'fragment', url: 'https://EXAMPLE.com/named#comments' }),
+          ].join('\n'),
+        },
+      ],
+    });
+
+    const titles = Object.fromEntries(result._conflict.events.map((event) => [event.id, event.title]));
+    assert.equal(titles['gdelt-event-named'], 'Sudanese army shells RSF positions in El Fasher');
+    assert.equal(titles['gdelt-event-elsewhere'], undefined, 'a headline that does not name the country is not attached');
+    assert.equal(titles['gdelt-event-no-article'], undefined);
+    assert.equal(titles['gdelt-event-fragment'], 'Sudanese army shells RSF positions in El Fasher', 'the export URL is matched in the GKG URL form');
+    assert.ok(titles['gdelt-event-long'].startsWith('Sudan ceasefire breaks down after talks collapse'));
+    assert.ok(titles['gdelt-event-long'].length <= 200, `headline is capped; got ${titles['gdelt-event-long'].length}`);
   });
 
   it('reads the previous per-country index from its own key and merges the cohort into it (#7748)', async () => {
@@ -488,6 +603,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     gkg[26] = '<PAGE_TITLE>Palau signs maritime pact</PAGE_TITLE>';
     const result = await fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
       _now: () => Date.parse('2026-07-30T12:05:00Z'),
       _readSnapshot: async (key) => (key === GDELT_BULK_COUNTRY_ARTICLES_KEY ? previousIndex : null),
       _fetchFiles: async () => [
@@ -516,6 +632,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
       await assert.rejects(
         fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
           _now: () => Date.parse('2026-07-30T12:05:00Z'),
           _fetchFiles: async () => { throw new Error('stop after the snapshot reads'); },
         }),
@@ -529,7 +646,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     // first attempt of every Railway run and crashed 1 in 8 (2026-09-23).
     assert.deepEqual(
       reads.map(({ key }) => key).sort(),
-      [GDELT_BULK_COUNTRY_ARTICLES_KEY, GDELT_BULK_STATE_KEY, GDELT_INTEL_KEY, 'gdelt:bulk:dyad-tension:v1'].sort(),
+      [GDELT_BULK_COUNTRY_ARTICLES_KEY, GDELT_BULK_STATE_KEY, GDELT_INTEL_KEY, 'gdelt:bulk:dyad-tension:v1', 'gdelt:bulk:country-events:v1'].sort(),
     );
     for (const { key, timeoutMs } of reads) {
       assert.ok(timeoutMs >= 30_000, `${key} read with ${timeoutMs}ms`);
@@ -544,6 +661,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     await assert.rejects(
       fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
         ...baseDeps,
         _fetchFiles: async () => materializationFiles().filter(
           ({ descriptor }) => descriptor.kind === 'gkg',
@@ -554,6 +672,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     await assert.rejects(
       fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
         ...baseDeps,
         _fetchFiles: async () => materializationFiles().filter(
           ({ descriptor }) => descriptor.kind === 'export',
@@ -564,6 +683,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     await assert.rejects(
       fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
         ...baseDeps,
         _fetchFiles: async () => materializationFiles({ records: [] }),
       }),
@@ -572,6 +692,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     await assert.rejects(
       fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
         ...baseDeps,
         _fetchFiles: async () => [
           materializationFiles()[0],
@@ -586,6 +707,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     await assert.rejects(
       fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
         ...baseDeps,
         _fetchFiles: async () => [
           {
@@ -613,6 +735,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     await assert.rejects(
       fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
         _now: () => Date.parse('2026-07-30T12:05:00Z'),
         _readSnapshot: async (key) => {
           if (key === GDELT_INTEL_KEY) {
@@ -650,6 +773,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     const legacyVolumePoint = { date: '2026-07-30T11:45:00.000Z', value: 7 };
     const result = await fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
       _now: () => Date.parse('2026-07-30T12:05:00Z'),
       _readSnapshot: async (key) => {
         reads.push(key);
@@ -711,6 +835,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     };
     const first = await fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
       _now: () => Date.parse('2026-07-30T11:05:00Z'),
       _readSnapshot: async (key) => key === GDELT_BULK_STATE_KEY ? previousState : null,
       _fetchFiles: async () => materializationFiles({ timestamp: '20260730110000' }),
@@ -733,6 +858,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
 
     const second = await fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
       _now: () => Date.parse('2026-07-30T11:20:00Z'),
       _readSnapshot: async (key) => key === GDELT_BULK_STATE_KEY ? first._state : null,
       _fetchFiles: async () => materializationFiles({ timestamp: '20260730111500' }),
@@ -775,6 +901,7 @@ describe('seed-gdelt-bulk-materializer fetch integration', () => {
     ];
     const result = await fetchMaterializedGdelt({
       _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: noDyadRepair,
       _now: () => Date.parse('2026-07-30T12:05:00Z'),
       _readSnapshot: async () => ({ cursor: {} }),
       _fetchFiles: async () => materializationFiles({ records }),
@@ -817,7 +944,15 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
       },
     });
 
-    assert.deepEqual(outcome, { completionState: 'OK' });
+    assert.deepEqual(outcome, {
+      completionState: 'OK',
+      freshnessMetaPatch: {
+        sourceState: 'ok',
+        errorCode: null,
+        lastSourceFailureCode: null,
+        consecutiveSourceFailures: 0,
+      },
+    });
     assert.equal(writes.filter(({ key }) => key.startsWith('gdelt:intel:')).length, 12);
     for (const key of [
       GDELT_BULK_CONFLICT_KEY,
@@ -869,6 +1004,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     const outcome = await afterPublish(data, undefined, {
       _writeExtraKey: async () => undefined,
       _writeExtraKeyWithMeta: async (key) => (key === GDELT_BULK_COUNTRY_ARTICLES_KEY ? false : true),
+      _readExistingSeedMeta: async () => null,
       _writeActivationMarker: async () => { marked += 1; },
     });
     assert.equal(marked, 0, 'a rejected index metadata write must not activate the probe');
@@ -878,6 +1014,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     await afterPublish(data, undefined, {
       _writeExtraKey: async (key) => { if (key === GDELT_BULK_UNREST_KEY) throw new Error('unrest down'); },
       _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => null,
       _writeActivationMarker: async () => { marked += 1; },
     });
     assert.equal(marked, 1, 'a failed sibling write does not hold the index probe pending');
@@ -920,6 +1057,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
         return undefined;
       },
       _writeExtraKeyWithMeta: async () => false,
+      _readExistingSeedMeta: async () => null,
     });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(stateWritten, false);
@@ -930,7 +1068,9 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
     // (#5478 / #5863 review). The cursor stays unwritten so the cohort replays.
     const outcome = await publish;
     assert.equal(outcome.completionState, 'DEGRADED');
-    assert.equal(outcome.freshnessMetaPatch.status, 'error');
+    assert.equal(outcome.freshnessMetaPatch.sourceState, 'degraded');
+    assert.equal(outcome.freshnessMetaPatch.errorCode, 'GDELT_BULK_OUTPUTS_INCOMPLETE');
+    assert.equal(outcome.freshnessMetaPatch.consecutiveSourceFailures, 1);
     assert.equal(outcome.freshnessMetaPatch.errorReason, 'gdelt_bulk_outputs_incomplete');
     assert.equal(slowWriteSettled, true);
     assert.equal(stateWritten, false);
@@ -953,6 +1093,7 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
         return undefined;
       },
       _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => null,
     });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(stateWritten, false);
@@ -971,9 +1112,56 @@ describe('seed-gdelt-bulk-materializer publication cohort', () => {
         return undefined;
       },
       _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => ({
+        lastSourceFailureCode: 'GDELT_BULK_OUTPUTS_INCOMPLETE',
+        consecutiveSourceFailures: 1,
+      }),
     });
     assert.equal(outcome.completionState, 'DEGRADED');
+    assert.equal(outcome.freshnessMetaPatch.sourceState, 'degraded');
+    assert.equal(outcome.freshnessMetaPatch.errorCode, 'GDELT_BULK_CURSOR_WRITE_FAILED');
+    assert.equal(outcome.freshnessMetaPatch.consecutiveSourceFailures, 2);
     assert.equal(outcome.freshnessMetaPatch.errorReason, 'gdelt_bulk_cursor_write_failed');
+
+    const failedHistory = await afterPublish(data, undefined, {
+      _writeExtraKey: async (key) => {
+        if (key === GDELT_BULK_STATE_KEY) throw new Error('cursor write failed');
+        return undefined;
+      },
+      _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => { throw new Error('redis read failed'); },
+    });
+    assert.equal(failedHistory.freshnessMetaPatch.consecutiveSourceFailures, null);
+
+    // Preserves an unknown streak (null) across subsequent degraded ticks until a clean publish.
+    const afterUnknown = await afterPublish(data, undefined, {
+      _writeExtraKey: async (key) => {
+        if (key === GDELT_BULK_STATE_KEY) throw new Error('cursor write failed');
+        return undefined;
+      },
+      _writeExtraKeyWithMeta: async () => true,
+      _readExistingSeedMeta: async () => ({
+        lastSourceFailureCode: 'GDELT_BULK_CURSOR_WRITE_FAILED',
+        consecutiveSourceFailures: null,
+      }),
+    });
+    assert.equal(afterUnknown.freshnessMetaPatch.consecutiveSourceFailures, null);
+
+    // Exercises the production strict reader against an HTTP 500 from Redis (no stubbed throw).
+    const priorFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response('down', { status: 500 });
+    try {
+      const prodReadFailure = await afterPublish(data, undefined, {
+        _writeExtraKey: async (key) => {
+          if (key === GDELT_BULK_STATE_KEY) throw new Error('cursor write failed');
+          return undefined;
+        },
+        _writeExtraKeyWithMeta: async () => true,
+      });
+      assert.equal(prodReadFailure.freshnessMetaPatch.consecutiveSourceFailures, null);
+    } finally {
+      globalThis.fetch = priorFetch;
+    }
   });
 });
 
@@ -1150,9 +1338,15 @@ describe('dyad health activation', () => {
 });
 
 describe('dyad history repair', async () => {
-  const { repairDyadHistory } = await import('../scripts/seed-gdelt-bulk-materializer.mjs');
+  const { repairCountryEventsHistory, repairDyadHistory } = await import('../scripts/seed-gdelt-bulk-materializer.mjs');
   const { dyadDayExportTimestamps } = await import('../scripts/_gdelt-dyad-tension.mjs');
+  const { default: tensionPairs } = await import('../scripts/shared/gdelt-tension-pairs.json', { with: { type: 'json' } });
   const repairNow = Date.parse('2026-09-28T17:30:00Z');
+  // A complete day holds all 96 cohorts, a bucket for every configured pair, and
+  // (read only inside the hourly window) 24 complete hours.
+  const completeDay = () => ({ cohorts: 96, pairs: Object.fromEntries(tensionPairs
+    .map(pair => [pair.id, { total: 0, conflict: 0, intensity: 0, toneSum: 0, toneCount: 0 }])),
+  hours: Object.fromEntries(Array.from({ length: 24 }, (_, h) => [String(h).padStart(2, '0'), { cohorts: 4, pairs: {} }])) });
   const live = { cursor: '20260928171500', days: {} };
 
   // A manifest tail and the files it names. `count` trims a day's cohorts to
@@ -1259,6 +1453,7 @@ describe('dyad history repair', async () => {
       _readSnapshot: async key => key === 'gdelt:bulk:dyad-tension:v1' ? previousDyads : null,
       _fetchFiles: async () => materializationFiles(),
       _repairDyadHistory: repair,
+      _repairCountryEventsHistory: noDyadRepair,
     });
     const failed = await tick(async ({ failures }) => {
       failures['2026-07-29'] = Date.parse('2026-07-30T12:05:00Z');
@@ -1268,7 +1463,7 @@ describe('dyad history repair', async () => {
     let seen;
     const recovered = await tick(async ({ snapshot }) => {
       seen = snapshot.repairFailures;
-      return { days: { '2026-07-29': { cohorts: 96, pairs: {} } }, outcomes: { repaired: 1 } };
+      return { days: { '2026-07-29': completeDay() }, outcomes: { repaired: 1 } };
     }, failed._dyads);
     assert.deepEqual(seen, failed._dyads.repairFailures, 'the next tick plans against the stored failures');
     assert.equal(recovered._dyads.repairFailures, undefined);
@@ -1347,7 +1542,7 @@ describe('dyad history repair', async () => {
 
   it('does not repair a day the manifest tail does not reach', async () => {
     const source = repairSource(['2026-09-27']);
-    const snapshot = { ...live, days: { '2026-09-27': { cohorts: 96, pairs: {} } } };
+    const snapshot = { ...live, days: { '2026-09-27': completeDay() } };
     const result = await repairDyadHistory({ snapshot, nowMs: repairNow, fetchImpl: source.fetchImpl, maxDays: 1 });
     assert.deepEqual(result.days, {});
     assert.deepEqual(result.outcomes, { manifest_short: 1 }, '2026-09-26 predates the tail');
@@ -1356,7 +1551,7 @@ describe('dyad history repair', async () => {
 
   it('does nothing, not even the manifest read, when history is complete', async () => {
     const days = {};
-    for (let i = 1; i <= 90; i++) days[new Date(repairNow - i * 86_400_000).toISOString().slice(0, 10)] = { cohorts: 96, pairs: {} };
+    for (let i = 1; i <= 90; i++) days[new Date(repairNow - i * 86_400_000).toISOString().slice(0, 10)] = completeDay();
     const source = repairSource([]);
     const result = await repairDyadHistory({ snapshot: { ...live, days }, nowMs: repairNow, fetchImpl: source.fetchImpl });
     assert.deepEqual(result, { days: {}, outcomes: {}, failures: {} });
@@ -1367,6 +1562,7 @@ describe('dyad history repair', async () => {
     _now: () => Date.parse('2026-07-30T12:05:00Z'),
     _readSnapshot: async () => null,
     _fetchFiles: async () => materializationFiles(),
+    _repairCountryEventsHistory: noDyadRepair,
     ...overrides,
   });
 
@@ -1388,7 +1584,7 @@ describe('dyad history repair', async () => {
   it('keeps the days a repair finished before its budget ran out', async () => {
     const stalled = await liveTick({
       _repairDyadHistory: ({ into }) => {
-        into['2026-07-29'] = { cohorts: 96, pairs: {} };
+        into['2026-07-29'] = completeDay();
         return new Promise(() => {});
       },
       _dyadRepairBudgetMs: 20,
@@ -1401,11 +1597,197 @@ describe('dyad history repair', async () => {
     const result = await liveTick({
       _repairDyadHistory: async ({ snapshot }) => {
         seen = snapshot;
-        return { days: { '2026-07-29': { cohorts: 96, pairs: {} } }, outcomes: { repaired: 1 } };
+        return { days: { '2026-07-29': completeDay() }, outcomes: { repaired: 1 } };
       },
     });
     assert.equal(seen.cursor, '20260730120000', 'repair plans against the post-merge cursor');
     assert.equal(result._dyads.days['2026-07-29'].cohorts, 96);
     assert.equal(result._dyads.days['2026-07-30'].cohorts, 1, 'the live day is untouched');
+  });
+
+  it('gives the country-events history only the day allowance the dyads left', async () => {
+    const calls = [];
+    const countryRepair = async (opts) => {
+      calls.push(opts.maxDays);
+      return { days: {}, outcomes: {}, failures: {} };
+    };
+    await liveTick({ _repairDyadHistory: noDyadRepair, _repairCountryEventsHistory: countryRepair });
+    await liveTick({
+      _repairDyadHistory: async ({ into }) => {
+        into['2026-07-29'] = completeDay();
+        return { days: into, outcomes: { repaired: 1 }, failures: {} };
+      },
+      _repairCountryEventsHistory: countryRepair,
+    });
+    await liveTick({
+      _repairDyadHistory: async ({ into, failures }) => {
+        into['2026-07-29'] = completeDay();
+        failures['2026-07-28'] = 1;
+        return { days: into, outcomes: { repaired: 1, verify_failed: 1 }, failures };
+      },
+      _repairCountryEventsHistory: countryRepair,
+    });
+    assert.deepEqual(calls, [2, 1], 'two dyad days spend the whole tick; the country repair does not run');
+  });
+
+  it('publishes live country counts and merges a repaired country day under one budget', async () => {
+    let seen;
+    const result = await liveTick({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: async ({ snapshot, signal, deadlineAt }) => {
+        seen = { cursor: snapshot.cursor, signal, deadlineAt };
+        return {
+          days: { '2026-07-29': { cohorts: 96, strikeCohorts: 96, countries: { SA: [40, 12, 3, 5] } } },
+          outcomes: { repaired: 1 },
+          failures: {},
+        };
+      },
+    });
+    assert.equal(seen.cursor, '20260730120000', 'repair plans against the post-merge cursor');
+    assert.ok(seen.signal instanceof AbortSignal, 'the country repair shares the abort signal');
+    assert.ok(Number.isFinite(seen.deadlineAt));
+    assert.equal(result._countryEvents.days['2026-07-29'].countries.SA[1], 12);
+    assert.equal(result._countryEvents.days['2026-07-30'].cohorts, 1, 'the live cohort is counted');
+    assert.equal(result._countryEvents.baselineReady, false, 'one day is not a baseline');
+    assert.ok(result._countryEvents.byCountry && typeof result._countryEvents.byCountry === 'object');
+  });
+
+  it('a failing country repair leaves the live publication unchanged', async () => {
+    const baseline = await liveTick({ _repairDyadHistory: noDyadRepair });
+    const failed = await liveTick({
+      _repairDyadHistory: noDyadRepair,
+      _repairCountryEventsHistory: async () => { throw new Error('https://secret.invalid/?token=x'); },
+    });
+    assert.deepEqual(failed._countryEvents.days, baseline._countryEvents.days);
+    assert.deepEqual(failed._state, baseline._state);
+  });
+
+  it('repairs a country-events day from the 96 source exports', async () => {
+    const source = repairSource(['2026-09-27']);
+    // Today already holds every cohort through the cursor, so the past day is next.
+    const snapshot = { cursor: live.cursor, days: { '2026-09-28': { cohorts: 70, strikeCohorts: 70, countries: {} } } };
+    const result = await repairCountryEventsHistory({ snapshot, nowMs: repairNow, fetchImpl: source.fetchImpl, maxDays: 1 });
+    assert.deepEqual(Object.keys(result.days), ['2026-09-27']);
+    assert.equal(result.days['2026-09-27'].cohorts, 96);
+    assert.equal(result.days['2026-09-27'].strikeCohorts, 96, 'a rebuilt day carries the strike counter');
+    assert.deepEqual(result.outcomes, { repaired: 1 });
+  });
+
+  it('recovers today\'s cohorts an outage skipped, through the cursor only', async () => {
+    // The live downloader kept only the newest 8 cohorts after an outage, so
+    // today holds 8 of the 70 published through the 17:15 cursor.
+    const source = repairSource(['2026-09-28']);
+    const snapshot = { cursor: live.cursor, days: { '2026-09-28': { cohorts: 8, countries: {} } } };
+    const result = await repairCountryEventsHistory({ snapshot, nowMs: repairNow, fetchImpl: source.fetchImpl, maxDays: 1 });
+    assert.deepEqual(result.outcomes, { repaired: 1 });
+    assert.equal(result.days['2026-09-28'].cohorts, 70);
+    assert.equal(source.requests.filter((url) => url.endsWith('.export.CSV.zip')).length, 70,
+      'only the cohorts through the cursor are downloaded');
+  });
+});
+
+describe('one unreachable GDELT tick rides on last-good data', () => {
+  const connectTimeout = async () => {
+    throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' }) });
+  };
+
+  it('tags a request GDELT never answered as an outage the seeder may ride out', async () => {
+    await assert.rejects(fetchGdeltBulkFiles({ fetchImpl: connectTimeout }),
+      (error) => error.preservableFetchFailure === true && /fetch failed/.test(error.message));
+  });
+
+  // 2026-11-19 00:03 UTC: GDELT sent headers, then the body stalled until the
+  // 30 s request timeout aborted the read.
+  const stalledBody = async () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('partial'));
+      controller.error(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    },
+  }), { status: 206 });
+
+  it('tags a body GDELT stopped sending as an outage the seeder may ride out', async () => {
+    await assert.rejects(fetchGdeltBulkFiles({ fetchImpl: stalledBody }),
+      (error) => error.preservableFetchFailure === true && error.name === 'TimeoutError');
+  });
+
+  it('keeps a body over its size cap alarming', async () => {
+    const oversized = async () => new Response(new Uint8Array(70_000), { status: 206 });
+    await assert.rejects(fetchGdeltBulkFiles({ fetchImpl: oversized }),
+      (error) => error.preservableFetchFailure !== true && /exceeds/.test(error.message));
+  });
+
+  it('keeps a body over its size cap alarming when cancelling the stream fails', async () => {
+    const oversizedUncancellable = async () => new Response(new ReadableStream({
+      pull(controller) { controller.enqueue(new Uint8Array(70_000)); },
+      cancel() { return Promise.reject(new Error('cancel failed')); },
+    }), { status: 206 });
+    await assert.rejects(fetchGdeltBulkFiles({ fetchImpl: oversizedUncancellable }),
+      (error) => error.preservableFetchFailure !== true && /exceeds/.test(error.message));
+  });
+
+  it('keeps an HTTP error that GDELT did answer alarming', async () => {
+    const notFound = async () => new Response('missing', { status: 404 });
+    await assert.rejects(fetchGdeltBulkFiles({ fetchImpl: notFound }),
+      (error) => error.preservableFetchFailure !== true && /HTTP 404/.test(error.message));
+  });
+
+  async function runUnreachableTick(lastGoodAgeMin, fetchImpl = connectTimeout) {
+    const { runSeed } = await import('../scripts/_seed-utils.mjs');
+    const { withSeedLockFence } = await import('./helpers/seed-lock-fence.mjs');
+    const originalFetch = globalThis.fetch;
+    const originalExit = process.exit;
+    const originalRetryDelay = process.env.WM_SEED_RETRY_DELAY_MS;
+    const sigtermBefore = new Set(process.rawListeners('SIGTERM'));
+    const logs = [];
+    const originalLog = console.log;
+    process.env.WM_SEED_RETRY_DELAY_MS = '0';
+    globalThis.fetch = withSeedLockFence(async (url, opts = {}) => {
+      const body = typeof opts.body === 'string' ? JSON.parse(opts.body) : null;
+      if (Array.isArray(body) && Array.isArray(body[0])) {
+        return new Response(JSON.stringify(body.map(() => ({ result: 1 }))), { status: 200 });
+      }
+      if (String(url).includes('/get/seed-meta%3Aintelligence%3Agdelt-intel')) {
+        const fetchedAt = Date.now() - lastGoodAgeMin * 60_000;
+        return new Response(JSON.stringify({ result: JSON.stringify({ fetchedAt, recordCount: 60 }) }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ result: 'OK' }), { status: 200 });
+    });
+    process.exit = (code) => { throw Object.assign(new Error('__test_exit__'), { exitCode: code }); };
+    console.log = (...args) => logs.push(args.join(' '));
+    try {
+      await runSeed('intelligence', 'gdelt-intel', GDELT_INTEL_KEY,
+        () => fetchGdeltBulkFiles({ fetchImpl }), RUN_SEED_OPTS);
+      return { exitCode: null, logs };
+    } catch (error) {
+      if (error.message !== '__test_exit__') throw error;
+      return { exitCode: error.exitCode, logs };
+    } finally {
+      console.log = originalLog;
+      globalThis.fetch = originalFetch;
+      process.exit = originalExit;
+      if (originalRetryDelay === undefined) delete process.env.WM_SEED_RETRY_DELAY_MS;
+      else process.env.WM_SEED_RETRY_DELAY_MS = originalRetryDelay;
+      for (const listener of process.rawListeners('SIGTERM')) {
+        if (!sigtermBefore.has(listener)) process.removeListener('SIGTERM', listener);
+      }
+    }
+  }
+
+  it('exits 0 when the last good publish is one tick old', async () => {
+    const { exitCode, logs } = await runUnreachableTick(15);
+    assert.equal(exitCode, 0, 'Railway must not mark the deployment crashed for one missed tick');
+    assert.ok(logs.some((line) => line.includes('=== Refresh failed; last-good retained')));
+  });
+
+  it('exits 0 when the body stalls and the last good publish is one tick old', async () => {
+    const { exitCode, logs } = await runUnreachableTick(16, stalledBody);
+    assert.equal(exitCode, 0, 'a stalled download is the same outage as a refused connect');
+    assert.ok(logs.some((line) => line.includes('=== Refresh failed; last-good retained')));
+  });
+
+  it('still exits 75 when GDELT has been unreachable past maxStaleMin', async () => {
+    const { exitCode, logs } = await runUnreachableTick(RUN_SEED_OPTS.maxStaleMin + 5);
+    assert.equal(exitCode, 75);
+    assert.ok(logs.some((line) => line.includes('=== Failed gracefully')));
   });
 });

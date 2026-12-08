@@ -11,48 +11,17 @@
   "hero": {
     "noiseWord": "Ruído",
     "signalWord": "Sinal",
-    "valueProps": "A camada de IA geopolítica — pergunte-lhe, assine, construa sobre ela.",
+    "valueProps": "Consulte um analista de IA, configure regras de alertas, receba briefings e use no Claude.",
     "launchingDate": "Disponível agora",
     "tryFreeDashboard": "Experimente o painel gratuito",
     "choosePlan": "Escolha o seu plano",
-    "signIn": "Entrar",
     "goToDashboard": "Ir para o Painel"
   },
   "wired": {
     "asFeaturedIn": "Destaque em"
   },
-  "twoPath": {
-    "proTitle": "World Monitor Pro",
-    "proDesc": "Seu analista IA. Uma mesa de inteligência pessoal. Uma plataforma que você pode desenvolver.",
-    "proF1": "WM Analyst chat — consulte serviços ao vivo conversacionalmente",
-    "proF2": "Digest de IA — diário, duas vezes ao dia ou semanal — para Slack, Discord, Telegram, E-mail ou webhook",
-    "proF3": "Construtor de widgets personalizados — HTML/CSS/JS com modificação assistida por IA",
-    "proF4": "Conectores MCP — ligue o WorldMonitor ao Claude, GPT, LLMs personalizados",
-    "proF5": "Pesquisa de ações, análise de equity e backtesting",
-    "proF6": "Pesquisa e comparação de preços de voos",
-    "proF7": "Motor de regras de alerta — gatilhos personalizados, horas de silêncio, canais cifrados AES-256",
-    "proF8": "Watchlist de mercado, tracking macro e bancos centrais",
-    "proF9": "Implicações de Mercado de IA e Inteligência Regional",
-    "choosePlan": "Escolha o seu plano",
-    "entTitle": "World Monitor Enterprise",
-    "entDesc": "Para equipas que precisam de monitorização partilhada, acesso API, opções de deployment, apps TV e suporte direto.",
-    "entF1": "Tudo em Pro, mais:",
-    "entF2": "Imagens de satélite ao vivo e SAR",
-    "entF3": "Agentes IA com personas de investidor e MCP",
-    "entF4": "Ativos de infraestrutura mapeados",
-    "entF5": "Conectores de dados (Splunk, Snowflake, Sentinel...)",
-    "entF6": "REST API + webhooks + exportação em massa",
-    "entF7": "Workspaces de equipa com SSO/MFA/RBAC",
-    "entF8": "White-label e painéis embeddáveis",
-    "entF9": "App Android TV para salas SOC e trading floors",
-    "entF10": "Deployment cloud, on-premises ou air-gapped",
-    "entF11": "Onboarding e suporte dedicados",
-    "entCta": "Fale com vendas",
-    "freeF2": "Feeds curados, fontes atribuídas e camadas de mapa",
-    "proF10": "Memória de intel — busca histórica, linhas do tempo e lookup de eventos similares"
-  },
   "whyUpgrade": {
-    "title": "Por que fazer upgrade para World Monitor Pro?",
+    "title": "Fique por dentro antes das manchetes",
     "noiseTitle": "Saiba primeiro",
     "noiseDesc": "Anomalia AIS → subida do Brent → o seu Slack em menos de um minuto. Sinal, não manchetes.",
     "fasterTitle": "Pergunte qualquer coisa",
@@ -66,16 +35,16 @@
     "askIt": "Pergunte-lhe",
     "askItDesc": "WM Analyst chat. Serviços ao vivo consultáveis em inglês simples.",
     "subscribeIt": "Assine",
-    "subscribeItDesc": "Digest de IA na sua cadência: diário, duas vezes ao dia ou semanal. Slack, Discord, Telegram, E-mail, webhook.",
+    "subscribeItDesc": "Digest de IA na sua cadência: diário, duas vezes ao dia ou semanal. Slack, Teams, Discord, Telegram, E-mail, webhook.",
     "buildOnIt": "Construa sobre ela",
     "buildOnItDesc": "Construtor de widgets personalizados (HTML/CSS/JS + IA) e MCP para Claude, GPT, LLMs personalizados."
   },
   "deliveryDesk": {
     "eyebrow": "MESA DE ENTREGA",
     "title": "O que é a personal intelligence desk?",
-    "body": "Até 30 itens classificados por envio, dedupados entre fontes, pontuados contra sua watchlist. Escolha sua cadência — diária, duas vezes ao dia ou semanal — com Avaliação IA e Sinais para monitorar entregues em Slack, Discord, Telegram, Email ou webhook.",
+    "body": "Até 30 itens classificados por envio, dedupados entre fontes, pontuados contra sua watchlist. Escolha sua cadência — diária, duas vezes ao dia ou semanal — com Avaliação IA e Sinais para monitorar entregues em Slack, Microsoft Teams, Discord, Telegram, Email ou webhook.",
     "closer": "Não é uma newsletter. É um analista.",
-    "channels": "Slack · Discord · Telegram · E-mail · Webhook · Cifrado AES-256 · Horas de silêncio"
+    "channels": "Slack · Teams · Discord · Telegram · E-mail · Webhook · Cifrado AES-256 · Horas de silêncio"
   },
   "livePreview": {
     "windowTitle": "worldmonitor.app — Painel ao vivo",
@@ -87,11 +56,7 @@
   "socialProof": {
     "uniqueVisitors": "Visitantes únicos",
     "peakDailyUsers": "Utilizadores diários (pico)",
-    "countriesReached": "Países alcançados",
-    "liveDataSources": "Fontes de dados ao vivo",
-    "quote": "Mercados, política monetária, geopolítica, energia — agora tudo se move em conjunto. Precisava de algo que mostrasse como estas forças se conectam em tempo real, não só as manchetes, mas os motores subjacentes.",
-    "ceo": "CEO de",
-    "asToldTo": "contado a"
+    "countriesReached": "Países alcançados"
   },
   "audience": {
     "title": "Para quem o World Monitor foi desenvolvido?",
@@ -105,36 +70,12 @@
     "journalistsDesc": "Siga desenvolvimentos rápidos em mercados e regiões sem costurar fontes manualmente.",
     "govTitle": "Governo e instituições",
     "govDesc": "Seguimento de política macro, monitorização de bancos centrais e consciência situacional em sinais geopolíticos e de infraestrutura.",
+    "strategyTitle": "Equipes de estratégia e inteligência de mercado",
+    "strategyDesc": "Transforme as mudanças nos seus países, mercados de energia e corredores comerciais em um briefing com fontes para a liderança.",
+    "aiTeamsTitle": "Equipes internas de IA e dados",
+    "aiTeamsDesc": "Alimente o assistente da sua empresa com contexto mundial ao vivo via MCP, com direitos de uso interno por escrito.",
     "teamsTitle": "Equipas e organizações",
     "teamsDesc": "Passe do uso individual para fluxos partilhados, acesso API, apps TV e deployments geridos."
-  },
-  "dataCoverage": {
-    "title": "O que o World Monitor monitora?",
-    "subtitle": "Domínios de serviços ingeridos simultaneamente. Mercados, macro, geopolítica, energia, infraestrutura — tudo normalizado e renderizado em um globo WebGL.",
-    "markets": "Mercados financeiros e ações",
-    "marketsDesc": "Análise global de ações, matérias-primas, cripto, fluxos de ETF, alvos de analistas e dados macro FRED",
-    "economy": "Economia e bancos centrais",
-    "economyDesc": "PIB, inflação, taxas de juro, ciclos de crescimento e seguimento de política monetária nas principais economias",
-    "geopolitical": "Análise geopolítica",
-    "geopoliticalDesc": "Eventos ACLED e UCDP com pontuação de escalada, frameworks de risco e análise de tendências",
-    "maritime": "Marítimo e comércio",
-    "maritimeDesc": "Movimentos de navios, deteção de embarcações, atividade portuária e inferência de carga",
-    "aviation": "Seguimento aéreo",
-    "aviationDesc": "Seguimento ADS-B de padrões globais de voos",
-    "infra": "Infraestrutura crítica",
-    "infraDesc": "Instalações nucleares, redes elétricas, oleodutos, refinarias — ativos mapeados",
-    "fire": "Deteção satelital de incêndios",
-    "fireDesc": "Dados NASA FIRMS quase em tempo real sobre incêndios e hotspots",
-    "cables": "Cabos submarinos",
-    "cablesDesc": "Rotas de cabos submarinos e estações de aterragem",
-    "internet": "Internet e GPS",
-    "internetDesc": "Deteção de falhas, anomalias BGP, zonas de interferência GPS",
-    "cyber": "Ameaças cibernéticas",
-    "cyberDesc": "Feeds de ransomware, hijacks BGP, deteção DDoS",
-    "gdelt": "GDELT e notícias",
-    "gdeltDesc": "Feeds RSS curados, eventos GDELT pontuados por IA, transmissões ao vivo",
-    "seismology": "Sismologia e natural",
-    "seismologyDesc": "Sismos USGS, atividade vulcânica, meteorologia severa"
   },
   "tiers": {
     "free": "Grátis",
@@ -146,7 +87,7 @@
   },
   "proShowcase": {
     "proTier": "NÍVEL PRO",
-    "title": "O que o analista AI do World Monitor faz?",
+    "title": "Um analista de IA para ações, macro e geopolítica",
     "subtitle": "O painel gratuito mostra-lhe o mundo. O Pro dá-lhe um analista a quem perguntar, um digest a que assinar e primitivas sobre que construir. Ações, macro, risco geopolítico — e as conexões entre eles.",
     "equityResearch": "Equity research",
     "equityResearchDesc": "Análise global de ações com visualização de demonstrações financeiras, alvos de preço de analistas e métricas de avaliação. Acompanhe o que move os mercados.",
@@ -157,22 +98,12 @@
     "riskMonitoring": "Monitorização de risco e cenários",
     "riskMonitoringDesc": "Pontuação de risco global, análise de cenários e avaliação de risco geopolítico. Deteção de convergências entre sinais de mercado e políticos.",
     "morningBriefs": "Mesa de inteligência pessoal",
-    "morningBriefsDesc": "Até 30 histórias classificadas por resumo, dedupadas entre fontes. Escolha cadência diária, duas vezes ao dia ou semanal — ou alertas em tempo real para eventos críticos. Avaliação IA e Sinais para monitorar entregues em Slack, Discord, Telegram, Email ou webhook. Não é um boletim — é um analista.",
+    "morningBriefsDesc": "Até 30 histórias classificadas por resumo, dedupadas entre fontes. Escolha cadência diária, duas vezes ao dia ou semanal — ou alertas em tempo real para eventos críticos. Avaliação IA e Sinais para monitorar entregues em Slack, Microsoft Teams, Discord, Telegram, Email ou webhook. Não é um boletim — é um analista.",
     "oneKey": "Serviços ao Vivo, 1 Chave",
-    "oneKeyDesc": "Finnhub, FRED, ACLED, UCDP, NASA FIRMS, AISStream, OpenSky e mais — todos ativos, sem registos separados.",
+    "oneKeyDesc": "Finnhub, FRED, UCDP, NASA FIRMS, AISStream, OpenSky e mais — todos ativos, sem registos separados.",
     "deliveryLabel": "Escolha como a inteligência o encontra",
-    "supplyChainLab": "Supply-Chain Stress Lab",
-    "supplyChainLabDesc": "Modele um choque de custos entre países e setores. Classifique a vulnerabilidade de commodities por dependência de gargalo. Acompanhe a concentração de mina até refinaria e a divergência do prêmio físico SGE–COMEX — a série que se move antes da manchete.",
-    "roadmapNote": "No roadmap: vigilância orbital, histórico mais longo, camadas de mapa premium."
-  },
-  "slackMock": {
-    "morningBrief": "Resumo matinal",
-    "markets": "Mercados",
-    "marketsText": "Futuros do S&P 500 -1,2% pré-mercado. Audição do presidente da Fed às 10h EST — setores sensíveis a taxas sob pressão. Consenso de analistas em movimento sobre os resultados do Q2.",
-    "elevated": "Macro",
-    "elevatedText": "BCE mantém taxas em 3,75%. PIB da zona euro revisto em alta para 1,1%. Divergência dos bancos centrais a aumentar — USD/EUR em máximo de 3 meses.",
-    "watch": "Geopolítico",
-    "watchText": "Brent +2,3% por anomalia AIS em Ormuz. 4 navios obscuros em 6h. Risco da cadeia de abastecimento de matérias-primas elevado — correlações do setor energético a disparar."
+    "supplyChainLab": "Laboratório de estresse da cadeia de suprimentos",
+    "supplyChainLabDesc": "Modele um choque de custos entre países e setores. Classifique a vulnerabilidade de commodities por dependência de gargalo. Acompanhe a concentração de mina até refinaria e a divergência do prêmio físico SGE–COMEX — a série que se move antes da manchete."
   },
   "apiSection": {
     "apiTier": "NÍVEL API",
@@ -194,16 +125,16 @@
     "enterpriseTier": "NÍVEL ENTERPRISE",
     "title": "O que o World Monitor Enterprise inclui?",
     "subtitle": "Para governos, instituições, mesas de trading e organizações que precisam da plataforma completa com máxima segurança, agentes IA, apps TV e profundidade de dados.",
-    "security": "Segurança de grau governamental",
-    "securityDesc": "Deployment air-gapped, Docker on-premises, tenant cloud dedicado, percurso SOC 2 Type II, SSO/MFA e rasto de auditoria completo.",
+    "security": "Segurança de nível governamental, mediante contrato",
+    "securityDesc": "Mediante contrato: implantação isolada da rede, Docker local, tenant dedicado na nuvem, SSO/MFA, trilha de auditoria completa e um caminho para SOC 2 Type II.",
     "aiAgents": "Agentes IA e MCP",
     "aiAgentsDesc": "Agentes de inteligência autónomos com personas de investidor. Ligue o World Monitor como ferramenta ao Claude, GPT ou LLMs personalizados via MCP.",
     "dataLayers": "Camadas de dados alargadas",
-    "dataLayersDesc": "Dezenas de milhares de ativos de infraestrutura mapeados globalmente. Integração de imagens de satélite com deteção de mudanças e SAR.",
+    "dataLayersDesc": "Dezenas de milhares de ativos de infraestrutura mapeados no mundo. Imagens de satélite com detecção de mudanças e SAR, mediante contrato.",
     "connectors": "Conectores de Dados",
-    "connectorsDesc": "PostgreSQL, Snowflake, Splunk, Sentinel, Jira, Slack, Teams e mais. Exporte para PDF, CSV, JSON.",
+    "connectorsDesc": "Alertas no Slack e no Teams, além de exportação em PDF, CSV e JSON. Conectores PostgreSQL, Snowflake, Splunk, Sentinel e Jira mediante contrato.",
     "whiteLabel": "White-label, TV e embeddável",
-    "whiteLabelDesc": "A sua marca, o seu domínio, a sua app desktop. App Android TV para salas SOC e trading floors. Painéis iframe embeddáveis.",
+    "whiteLabelDesc": "Sua marca, seu domínio, seu app desktop. Painéis iframe incorporáveis. Um app Android TV para paredes de SOC e mesas de operação, mediante contrato.",
     "financial": "Inteligência financeira",
     "financialDesc": "Calendário de resultados, dados da rede energética, seguimento avançado de matérias-primas com inferência de carga, screening de sanções com correlação AIS.",
     "commodity": "Trading de matérias-primas",
@@ -220,7 +151,7 @@
     "namePlaceholder": "O seu nome",
     "emailPlaceholder": "E-mail profissional",
     "orgPlaceholder": "Empresa *",
-    "phonePlaceholder": "Telefone *",
+    "phonePlaceholder": "Telefone (opcional)",
     "messagePlaceholder": "O que procura?",
     "workEmailRequired": "Por favor, use o seu e-mail profissional",
     "submitContact": "Enviar mensagem",
@@ -231,64 +162,34 @@
   "pricingTable": {
     "title": "Como os planos do World Monitor se comparam?",
     "feature": "Funcionalidade",
-    "freeHeader": "Free ($0)",
-    "proHeader": "Pro ($39.99)",
-    "apiHeader": "API ($99.99)",
-    "entHeader": "Enterprise (contacto)",
-    "dataRefresh": "Atualização de dados",
-    "dashboard": "Painel",
-    "ai": "IA",
-    "briefsAlerts": "Resumos e alertas",
-    "delivery": "Entrega",
-    "apiRow": "API",
-    "infraLayers": "Camadas de infraestrutura",
-    "satellite": "Vigilância orbital",
-    "connectorsRow": "Conectores",
-    "deployment": "Deployment",
-    "securityRow": "Segurança",
-    "f5_15min": "5-15 minutos",
-    "fLt60s": "<60 segundos",
-    "fPerRequest": "Por pedido",
-    "fLiveEdge": "Live-edge",
-    "f50panels": "Painéis",
-    "fWhiteLabel": "White-label",
-    "fBYOK": "BYOK",
+    "rowPrice": "Preço",
+    "rowLicense": "Licença",
+    "rowUsers": "Usuários nomeados",
+    "rowDashboards": "Painéis personalizados",
+    "rowAi": "Solicitações de IA do painel por dia",
+    "rowMcp": "Chamadas MCP + SDK por dia",
+    "rowApi": "Solicitações REST API por dia",
+    "rowExport": "Exportação de dados (CSV, JSON, PDF)",
+    "rowRedistribution": "Redistribuição aos seus clientes",
+    "rowSupport": "Suporte",
+    "rowOrbital": "Imagens de satélite (Orbital Watch)",
+    "orbitalLookup": "Consulta de passagens e imagens mais recentes",
+    "orbitalAlertsMcp": "Mais alertas e MCP",
+    "orbitalAlertsMcpApi": "Mais alertas, MCP e API REST",
+    "licClient": "Trabalho para clientes e uso interno",
+    "licInternal": "Apenas ferramentas internas",
+    "licCustomer": "Produtos para clientes",
+    "noAccount": "Sem conta",
+    "freeMcp": "5 chamadas em cache com uma conta gratuita",
+    "sharedWithRest": "compartilhadas com a cota REST",
+    "supportStandard": "Melhor esforço",
+    "supportPriority": "Prioritário",
+    "supportDedicated": "Dedicado",
+    "notIncluded": "Não incluído",
+    "scrollHint": "Role para o lado para comparar os seis planos",
     "fIncluded": "Incluído",
-    "fAgentsPersonas": "Agentes + personas",
-    "fDailyFlash": "Diário + flash",
-    "fTeamDist": "Distribuição de equipa",
-    "fSlackTgWa": "Slack/Discord/TG/E-mail/Webhook",
-    "fWebhook": "Webhook",
-    "fSiemMcp": "+ SIEM/MCP",
-    "fRestWebhook": "REST + webhook",
-    "fMcpBulk": "+ MCP + em massa",
-    "fTensOfThousands": "+ dezenas de milhares",
-    "fLiveTracking": "Seguimento ao vivo",
-    "fPassAlerts": "Alertas de passagem + análise",
-    "fImagerySar": "Imagens + SAR",
-    "f100plus": "Disponível",
-    "fCloud": "Cloud",
-    "fCloudOnPrem": "Cloud/on-prem/air-gap",
-    "fStandard": "Padrão",
-    "fKeyAuth": "Auth por chave",
-    "fSsoMfa": "SSO/MFA/RBAC/auditoria",
-    "noteBelow": "A plataforma principal continua grátis. Planos pagos desbloqueiam equity research, analítica macro, briefings IA e uso organizacional.",
-    "f50plus": "Disponível",
-    "sourcesRow": "Fontes",
-    "followedRow": "Países monitorados",
-    "tabsRow": "Abas do dashboard",
     "fUnlimited": "Ilimitado",
-    "f3": "3",
-    "f10": "10",
-    "f25": "25",
-    "fAllLayers": "Todas as camadas",
-    "fLayersNoResilience": "Todas exceto Resilience",
-    "fStandardCadence": "Padrão",
-    "fQuotes30s": "Cotações de mercado: 30s",
-    "panelsRow": "Painéis ativados",
-    "f40": "40",
-    "f80": "80",
-    "fAll": "Todos"
+    "noteBelow": "A plataforma principal continua grátis. Planos pagos desbloqueiam equity research, analítica macro, briefings IA e uso organizacional."
   },
   "faq": {
     "title": "Perguntas frequentes sobre World Monitor Pro",
@@ -299,25 +200,27 @@
     "q3": "Para quem é o Enterprise?",
     "a3": "O Enterprise é para equipas que precisam de uso partilhado, APIs, integrações, opções de deployment e suporte direto.",
     "q4": "Posso começar com Pro e fazer upgrade depois?",
-    "a4": "Sim. Pro é para uso pessoal. Pro Business ($49,99/mês) adiciona licença comercial, exportação de dados, 25 dashboards e 250 chamadas MCP/dia. Planos API cobrem acesso programático, e Enterprise cobre implantações personalizadas. As atualizações ocorrem pelo portal de cobrança — o aplicativo o orienta pelas etapas.",
+    "a4": "Sim. Pro é para uso pessoal. Pro Business ($49,99/mês) adiciona licença comercial, exportação de dados, 25 dashboards e 250 chamadas MCP/dia. Planos API cobrem acesso programático, e Enterprise cobre implantações personalizadas. Para passar de Pro para Pro Business, escolha Pro Business com a sessão iniciada: sua assinatura muda, você vê a cobrança de hoje antes de confirmar e o período de faturamento recomeça nesse dia.",
     "q5": "É só para monitorização de conflitos?",
     "a5": "Não. O World Monitor é sobretudo uma plataforma de inteligência global que cobre mercados de ações, macroeconomia, análise geopolítica, energia, infraestrutura e mais. O seguimento de conflitos é uma entre muitas capacidades — não o foco.",
     "q6": "Porquê manter a plataforma principal grátis?",
     "a6": "Porque o acesso público importa. Os planos pagos financiam fluxos mais profundos para utilizadores sérios e organizações.",
     "q7": "Ainda posso usar as minhas próprias chaves API?",
-    "a7": "Sim. Traga suas próprias chaves sempre funciona. Pro significa simplesmente que você não precisa se registrar em serviços separados.",
+    "a7": "Sim. Uma cópia auto-hospedada ou o app desktop executa com suas próprias chaves sem nenhum plano nosso, incluindo sua própria IA: OpenRouter, um Ollama local ou em uma cópia auto-hospedada qualquer endpoint compatível com OpenAI como sua própria API OpenAI. Em worldmonitor.app, Pro significa que você não precisa se registrar em serviços separados.",
     "q8": "O que é MCP?",
-    "a8": "MCP permite que agentes de IA — Claude, GPT, LLMs personalizados — usem WorldMonitor como uma ferramenta, consultando serviços registrados. Incluído em Pro. Enterprise adiciona servidores MCP privados e implantações personalizadas.",
+    "a8": "MCP permite que agentes de IA — Claude, GPT, LLMs personalizados — usem World Monitor como uma ferramenta, consultando serviços registrados. Incluído em Pro. Enterprise adiciona servidores MCP privados e implantações personalizadas.",
     "q9": "Posso construir os meus próprios painéis?",
     "a9": "Sim. O Pro inclui o Construtor de widgets personalizados — construa painéis a partir de HTML, CSS e JavaScript, com modificação assistida por IA.",
-    "q10": "Posso ligar o Claude ou o GPT ao WorldMonitor?",
-    "a10": "Sim. O MCP está incluído no Pro — ligue o WorldMonitor ao Claude, GPT ou qualquer LLM compatível com MCP como ferramenta ao vivo.",
+    "q10": "Posso ligar o Claude ou o GPT ao World Monitor?",
+    "a10": "Sim. O MCP está incluído no Pro — ligue o World Monitor ao Claude, GPT ou qualquer LLM compatível com MCP como ferramenta ao vivo.",
     "q11": "Quão personalizado é o digest?",
     "a11": "Escolha sua cadência — diária, duas vezes ao dia ou semanal. Reavaliamos cada história monitorada contra suas regras de alerta e watchlist, dedupamos entre fontes e enviamos até 30 itens classificados com uma Avaliação IA e Sinais para monitorar escritos em seu contexto. Alertas em tempo real também estão disponíveis para eventos críticos.",
     "q12": "Qual é a taxa de atualização?",
     "a12": "O Pro atualiza as cotações de mercado a cada 30 segundos. Os outros conjuntos de dados seguem a cadência da respectiva fonte. O Free permanece na cadência padrão da fonte.",
     "q13": "Para onde vão os meus dados?",
-    "a13": "Os canais de notificação são cifrados AES-256 em repouso. Os digests nunca saem do nosso pipeline sem redação."
+    "a13": "Os canais de notificação são cifrados AES-256 em repouso. Os digests nunca saem do nosso pipeline sem redação.",
+    "q14": "Já pago por ChatGPT ou Claude. O que o Pro adiciona?",
+    "a14": "Os dados que seu modelo não tem. Pro oferece feeds em tempo real, rastreamento de navios e aeronaves, dados de mercados e conflitos, correlacionados e pontuados, além de alertas e histórico pesquisável. Conecte seu próprio ChatGPT ou Claude via MCP e funciona com esses dados. Prefere executar tudo com suas próprias chaves? Auto-hospede World Monitor grátis."
   },
   "finalCta": {
     "title": "Como começo com Pro ou falo com vendas?",
@@ -357,8 +260,9 @@
           "Painéis de dashboard principal",
           "Feed de notícias global",
           "Alertas de terremotos e clima",
-          "Visualização básica de mapa",
-          "3 abas de painel"
+          "Todas as camadas do mapa, exceto Resilience",
+          "3 abas de painel",
+          "Open source: auto-hospede grátis com suas próprias chaves de IA"
         ],
         "cta": "Começar"
       },
@@ -371,8 +275,9 @@
           "Memória de intel — busca histórica, linhas do tempo e eventos similares",
           "Divergência de metais físicos, concentração de minerais e dados de dívida soberana",
           "Digest de IA agendado + mecanismo de regras de alerta",
-          "Acesso MCP + SDK para Claude Desktop e outros clientes AI (50 chamadas/dia)",
-          "Widgets customizados e 10 dashboards (vs 3)"
+          "Dados World Monitor em tempo real dentro de ChatGPT, Claude Desktop e outros clientes de IA (MCP, 50 chamadas/dia)",
+          "Widgets customizados e 10 dashboards (vs 3)",
+          "Chave desktop para o app desktop (2 chaves)"
         ],
         "highlightFeatures": [
           "Licença pessoal",
@@ -382,46 +287,51 @@
       "api": {
         "description": "Crie ferramentas internas com dados de inteligência em tempo real",
         "features": [
-          "API REST + SDKs oficiais (npm, PyPI, RubyGems, Go)",
-          "Chave de licença / API incluída",
-          "Fluxos de dados em tempo real",
+          "Dashboard Pro completo incluído (1 usuário nomeado)",
+          "REST API + SDKs oficiais (npm, PyPI, RubyGems, Go)",
+          "Licença / chave de API incluída",
+          "Webhooks de eventos e alertas agendados",
           "60 requisições/minuto",
           "1.000 requisições/dia incluídas (REST + MCP combinados; uma chamada MCP ao vivo conta como 2-3)",
-          "Notificações por webhook"
+          "5 subscrições de webhook · 500 entregas/dia"
         ],
         "highlightFeatures": [
-          "Licença comercial — para sua organização"
+          "Uso comercial — apenas interno, não voltado para o cliente"
         ]
       },
       "enterprise": {
         "description": "Soluções personalizadas para organizações",
         "features": [
           "Tudo no Pro + API",
-          "Requisições ilimitadas na API",
+          "Painéis compartilhados da equipe",
+          "10.000 requisições de API por dia e limites personalizados de webhook/feed (mais por contrato)",
           "Suporte dedicado",
           "Integrações personalizadas",
-          "Garantia de SLA",
+          "Garantia de SLA (mediante contrato)",
           "Opção on-premise",
           "Acordo de Processamento de Dados (DPA)",
           "Faturamento por ordem de compra",
-          "SAML SSO, SCIM",
+          "SAML SSO e SCIM (mediante contrato)",
           "Configurações personalizadas de segurança e privacidade",
-          "Totalmente com marca branca — com ou sem divisão de receita"
+          "Totalmente com marca branca — com ou sem divisão de receita",
+          "Rascunhos de avaliação de risco de viagem no painel e via MCP"
         ],
         "cta": "Contate Vendas"
       },
       "apiBusiness": {
-        "description": "Lance seu próprio produto com dados do WorldMonitor",
+        "description": "Lance seu próprio produto com dados do World Monitor",
         "features": [
           "Tudo no API Starter",
           "Direitos de redistribuição R1–R3 para produtos voltados ao cliente",
-          "300 requisições/minuto",
+          "300 requisições/minuto · 25 subscrições de webhook (5.000 entregas/dia)",
           "10.000 requisições/dia incluídas (REST + MCP combinados; uma chamada MCP ao vivo conta como 2-3)",
           "5 licenças Pro — convide usuários com qualquer domínio de e-mail corporativo",
-          "Suporte prioritário"
+          "Painéis compartilhados da equipe",
+          "Suporte prioritário",
+          "Rascunhos de avaliação de risco de viagem no painel e via MCP"
         ],
         "highlightFeatures": [
-          "Licença comercial — para seus clientes"
+          "Uso comercial — em seus produtos voltados para o cliente"
         ]
       },
       "proBusiness": {
@@ -431,8 +341,10 @@
           "Use para trabalho com clientes, ferramentas internas e relatórios",
           "Exportação de dados — relatórios CSV, JSON e PDF",
           "25 painéis personalizados (vs 10)",
-          "MCP + SDK: 250 chamadas/dia (vs 50)",
-          "Suporte prioritário"
+          "Dados em tempo real em seus clientes de IA: 250 chamadas MCP/dia (vs 50)",
+          "Chave desktop para o app desktop (3 chaves)",
+          "Suporte prioritário",
+          "Rascunhos de avaliação de risco de viagem no painel e via MCP"
         ],
         "highlightFeatures": [
           "Licença comercial incluída",
@@ -447,7 +359,36 @@
     "axisPersonal": "Pessoal",
     "axisPersonalNote": "uso individual",
     "axisCommercial": "Comercial",
-    "axisCommercialNote": "trabalho, clientes e produtos"
+    "axisCommercialNote": "trabalho, clientes e produtos",
+    "cancelAnytime": "Cancele quando quiser pela sua conta. Você mantém acesso até o fim do período que pagou.",
+    "promo": {
+      "stripHeadline": "Black Friday: {{savings}}% de desconto no Pro. {{perMonth}} por mês, faturado anualmente.",
+      "stripDetail": "{{promoPrice}} no seu primeiro ano em vez de {{monthlyTotal}} pagando mensalmente. Renova em {{listPrice}} por ano. Cancele a qualquer momento antes disso e você não pagará mais nada.",
+      "stripHeadlineYearlyOnly": "Black Friday: {{percent}}% de desconto no Pro Anual.",
+      "stripDetailYearlyOnly": "{{promoPrice}} no seu primeiro ano. Renova em {{listPrice}} por ano. Cancele a qualquer momento antes disso e você não pagará mais nada.",
+      "suffixFirstYear": "primeiro ano",
+      "payingMonthly": "pagando mensalmente",
+      "badge": "{{percent}}% de desconto",
+      "annualNote": "{{perMonth}}/mês, faturado anualmente. Depois {{listPrice}}/ano. A oferta encerra em {{date}}.",
+      "annualNoteYearlyOnly": "Depois {{listPrice}}/ano. A oferta encerra em {{date}}.",
+      "monthlyNote": "Black Friday: {{savings}}% de desconto no plano anual",
+      "monthlyNoteYearlyOnly": "Black Friday: {{percent}}% de desconto no Pro Anual",
+      "srReferencePrice": "Comparado com:",
+      "srOfferPrice": "Preço da oferta:",
+      "stripEnds": "Estendida — encerra em {{date}}.",
+      "cancelNote": "Cancele a qualquer momento. Cancele antes do fim do seu primeiro ano e você não será cobrado novamente.",
+      "annualNoteShort": "{{perMonth}}/mês, faturado anualmente. Depois {{listPrice}}/ano.",
+      "annualNoteShortYearlyOnly": "Depois {{listPrice}}/ano."
+    },
+    "selfHost": {
+      "title": "Execute você mesmo, grátis",
+      "body": "World Monitor é open source (AGPL-3.0). Auto-hospede o dashboard sem custo e conecte sua própria IA: sua API OpenAI, OpenRouter, um Ollama local ou qualquer endpoint compatível com OpenAI. Nenhuma conta e nenhum plano necessário. Recursos Pro servidos pela nossa nuvem ainda precisam de uma chave Pro para desktop.",
+      "link": "Guia de auto-hospedagem"
+    },
+    "wechatPass": {
+      "cta": "Pagar com WeChat Pay",
+      "note": "¥199 na China continental por 30 dias de Pro, pago uma vez. Não se renova."
+    }
   },
   "welcome": {
     "meta": {
@@ -457,7 +398,7 @@
       "ogDescription": "World Monitor: painel de inteligência geopolítica em tempo real. Mapa gratuito ao vivo de conflitos, navios, voos, mercados e ciber, com API e servidor MCP."
     },
     "nav": {
-      "useCases": "Correlações",
+      "useCases": "Casos de uso",
       "firstFive": "Primeiros 5 min",
       "depth": "Profundidade",
       "pricing": "Preços",
@@ -476,17 +417,17 @@
       "sub": "Quando vira notícia, você já sabia.",
       "ctaPrimary": "Abrir o painel",
       "ctaFree": "Grátis · Sem cadastro · Carrega em segundos",
-      "ctaSecondary": "Veja como as pessoas usam ↓",
       "trustUsers": "2M+ usuários",
-      "trustOpenSource": "Open source · AGPL-3.0",
+      "trustOpenSource": "Código aberto · AGPL-3.0",
       "screenshotAlt": "Painel de inteligência ao vivo do World Monitor — mapa global com camadas de conflitos, navegação e mercados",
-      "plateNote": "Capturado do mapa ao vivo — clique para abrir",
+      "plateNote": "Captura do painel — abra o mapa ao vivo",
       "trustBuild": "Construa sobre ele:",
-      "positioningLink": "WorldMonitor não é um Palantir de código aberto",
+      "positioningLink": "World Monitor não é um Palantir de código aberto",
       "asOf": "Em {{date}}",
       "whatIsTitle": "O que é World Monitor?",
       "whatIsBody": "World Monitor é um dashboard gratuito ($0), open-source (AGPL-3.0) usado por 2M+ pessoas. Ele transmite {{feeds}} feeds de notícias e OSINT de {{providers}} provedores atribuídos em um único mapa-múndi ao vivo com {{mapLayers}} tipos de camada de mapa, abrangendo geopolítica, mercados, navegação marítima, aviação e cibersegurança. Ele correlaciona-os para que eventos convergentes apareçam antes dos destaques. Cada dado é rastreado e cada método documentado.",
-      "whatIsBestFor": "Ideal para analistas, jornalistas, traders e desenvolvedores que precisam de sinais geopolíticos ao vivo."
+      "whatIsBestFor": "Ideal para analistas, jornalistas, traders e desenvolvedores que precisam de sinais geopolíticos ao vivo.",
+      "ctaPro": "Pro a partir de {{price}}/mês"
     },
     "live": {
       "eyebrow": "Ao vivo agora",
@@ -494,7 +435,7 @@
       "subtitle": "Quatro dos mais de cem sinais que o World Monitor monitora o tempo todo.",
       "liveBadge": "Ao vivo",
       "pulseBadge": "Pulse publicado {{date}}",
-      "refreshNote": "Ative JavaScript para atualizar — o pulse publicado acima permanece disponível sem ele.",
+      "refreshNote": "Ative JavaScript para atualizar — o pulse publicado do World Monitor permanece disponível sem ele.",
       "cardHeadlines": "Sinais principais",
       "cardCii": "Índice de instabilidade",
       "ciiNote": "12 sinais fundidos por país",
@@ -506,7 +447,9 @@
       "marketWeakest": "Pior desempenho",
       "trendRising": "em alta",
       "trendFalling": "em queda",
-      "trendStable": "estável"
+      "trendStable": "estável",
+      "situationLink": "Monitore a situação: crises, manchetes, pontos críticos e interrupções em um único painel",
+      "pizzaIndexLink": "Índice Pizza do Pentágono: o movimento das pizzarias perto do Pentágono"
     },
     "moments": {
       "eyebrow": "Mecanismo de correlação",
@@ -591,7 +534,7 @@
     "depth": {
       "eyebrow": "Nos bastidores",
       "title": "Qual é a profundidade do modelo de dados do World Monitor?",
-      "sub": "Cada número abaixo está ao vivo no painel agora — não é um roadmap.",
+      "sub": "Cada contagem do modelo de dados do World Monitor está ao vivo no dashboard hoje — não é um roadmap.",
       "s1l": "Tipos de camada de mapa",
       "s2l": "Feeds de notícias e OSINT",
       "s3l": "Provedores atribuídos",
@@ -618,7 +561,7 @@
       "n5Title": "Cabos submarinos",
       "n5Desc": "{{submarineCables}} cabos submarinos que transportam a internet, sobrepostos com sinais de interrupção e ameaça.",
       "n6Title": "Rastreamento de protestos",
-      "n6Desc": "Detecção de protestos do ACLED e GDELT; relatórios de uma mesma fonte na mesma célula de 0,1° no mesmo dia são consolidados em um único evento — sinal, não rumor.",
+      "n6Desc": "Detecção de protestos do GDELT; relatórios de uma mesma fonte na mesma célula de 0,1° no mesmo dia são consolidados em um único evento — sinal, não rumor.",
       "faith": "Não confie apenas nos números —",
       "faithCta": "abra o app e verifique.",
       "faithNote": "As fontes estão citadas em cada painel."
@@ -626,7 +569,7 @@
     "agents": {
       "eyebrow": "Para construtores & agentes de IA",
       "title": "Como construo sobre World Monitor a partir da minha própria stack?",
-      "sub": "Tudo no mapa também é uma API. Integre-o ao Claude via MCP com {{mcpTools}} ferramentas ao vivo, chame os endpoints REST de qualquer lugar, ou instale um cliente nativo para Python, Ruby, Go ou JavaScript — seu código pesquisa com dados ao vivo em vez de memórias de dados de treinamento. O acesso MCP vem com Pro, a partir de ${{proMonthlyPrice}}/mês.",
+      "sub": "Tudo no mapa também é uma API. Integre-o ao Claude via MCP com {{mcpTools}} ferramentas ao vivo, chame os endpoints REST de qualquer lugar, ou instale um cliente nativo para Python, Ruby, Go ou JavaScript — seu código pesquisa com dados ao vivo em vez de memórias de dados de treinamento. Uma conta gratuita recebe até 5 chamadas MCP em cache por dia. O Pro aumenta o limite e desbloqueia ferramentas de dados ao vivo, a partir de ${{proMonthlyPrice}}/mês.",
       "b1": "{{mcpTools}} ferramentas MCP — pontuações de risco, gargalos, conflitos, mercados, briefings",
       "b2": "REST API documentada — uma especificação OpenAPI 3.1, uma chave",
       "b3": "SDKs oficiais no npm, PyPI, RubyGems e Go — sem dependências, MCP-first",
@@ -650,31 +593,32 @@
       "title1": "Grátis é o observatório.",
       "title2": "Pro é a sala de operações.",
       "sub": "O dashboard é gratuito em $0 — todas as camadas de mapa exceto Resilience, sem cadastro. Pro adiciona a camada de decisão.",
-      "freeTitle": "Grátis",
+      "freeTitle": "Plano Grátis",
       "freeDesc": "O plano gratuito é um produto completo, não uma avaliação. Todas as camadas de mapa exceto Resilience, todos os seis monitores — sem cadastro, sem tempo de expiração.",
       "freeF1": "Todas as camadas de mapa exceto Resilience e feeds curados",
       "freeF2": "Resumos de país, pontos de acesso, pontuações de instabilidade",
       "freeF3": "Pontos críticos, cabos, análise em cascata",
       "freeF4": "Pipeline de alerta de último minuto & listas de monitoramento",
-      "proTitle": "Pro",
-      "proDesc": "Aja sobre isso. A camada de decisão usada nos momentos acima:",
+      "proTitle": "Plano Pro",
+      "proDesc": "Aja sobre sinais em tempo real com World Monitor Pro:",
       "proF1": "WM Analyst — converse com serviços ao vivo, com citações",
       "proF2": "Scenario engine & Route Explorer — simule disrupções antes de acontecerem",
       "proF3": "Resumo de IA personalizado — diário, duas vezes ao dia ou semanal, para Slack, Telegram ou email",
       "proF4": "MCP, REST API e SDKs oficiais — ferramentas ao vivo sob uma única chave",
       "proF5": "Construtor de widgets personalizados para seus próprios painéis",
       "cta": "Ver planos e preços",
-      "note": "A partir de $39,99/mês · 3 meses grátis quando faturado anualmente"
+      "note": "A partir de $39,99/mês · 3 meses grátis quando faturado anualmente",
+      "disclaimer": "O World Monitor destina-se exclusivamente a fins informativos e não constitui aconselhamento financeiro, de investimento, jurídico ou sobre segurança. Verifique o que vê e consulte um profissional qualificado antes de tomar decisões em que um erro possa causar perdas ou danos."
     },
     "faq": {
       "eyebrow": "Sem pegadinhas",
       "title": "Quais são as perguntas comuns sobre World Monitor?",
       "q1": "World Monitor é realmente gratuito?",
-      "a1": "Sim. O mapa ao vivo custa $0 sem cadastro e sem relógio de teste: {{mapLayers}} tipos de camada de mapa, todos exceto Resilience, além de feeds curados, resumos por país, alertas de breaking e superfícies de monitoramento. Pro paga pelos feeds: adiciona WM Analyst, o mecanismo de cenários, Route Explorer, digests agendados, acesso MCP para clientes de IA e a camada de mapa Resilience. Sem anúncios e sem conta significa que não há dados de usuário para vender.",
+      "a1": "Sim. O mapa ao vivo custa $0 sem cadastro e sem relógio de teste: {{mapLayers}} tipos de camada de mapa, todos exceto Resilience, além de feeds curados, resumos por país, alertas de breaking e superfícies de monitoramento. Pro paga pelos feeds: adiciona WM Analyst, o mecanismo de cenários, Route Explorer, digests agendados, acesso MCP com limites maiores para clientes de IA (uma conta gratuita recebe até 5 chamadas em cache por dia) e a camada de mapa Resilience. Sem anúncios e sem conta significa que não há dados de usuário para vender.",
       "q2": "O que é um dashboard de inteligência global?",
       "a2": "Uma única visualização ao vivo que funde sinais que a maioria das ferramentas mantém separados: eventos de conflito, rastreamento de navios e aeronaves, pontos de estrangulamento de navegação, satélites, cabos submarinos, gasodutos, mercados e ameaças cibernéticas — em um único mapa-múndi em tempo real, com pontuação de IA e resumos no topo. World Monitor é um gratuito.",
       "q3": "De onde vêm os dados?",
-      "a3": "De {{providers}} provedores atribuídos. Os nomeados incluem ACLED e UCDP para conflito, AISStream para navios ao vivo, OpenSky para aeronaves, NASA FIRMS para incêndios, USGS para terremotos, IMF, BIS, FRED e Finnhub para mercados e macro — além de feeds de notícias selecionados. Cada painel cita suas fontes e timestamps inline.",
+      "a3": "De {{providers}} provedores atribuídos. Os nomeados incluem GDELT e UCDP para conflito, AISStream para navios ao vivo, OpenSky para aeronaves, NASA FIRMS para incêndios, USGS para terremotos, IMF, BIS, FRED e Finnhub para mercados e macro — além de feeds de notícias selecionados. Cada painel cita suas fontes e timestamps inline.",
       "q4": "Posso monitorar pontos de estrangulamento como Hormuz ou Bab el-Mandeb em tempo real?",
       "a4": "Sim. {{chokepoints}} pontos de estrangulamento, tanto estreitos quanto canais, de Hormuz e Bab el-Mandeb até Suez, são monitorados com contagens de navios AIS live, mudança de trânsito semana a semana e pontuação de disrupção — e anomalias de densidade são sinalizadas contra a linha de base móvel de cada ponto de estrangulamento.",
       "q5": "Como isso é diferente de um mapa de conflitos como Liveuamap?",
@@ -686,7 +630,7 @@
       "q8": "Preciso de uma conta?",
       "a8": "Não. O dashboard funciona instantaneamente sem inscrição. Uma conta só importa quando você atualiza para Pro ou quer sincronizar configurações entre dispositivos.",
       "q9": "É open source?",
-      "a9": "Sim — open source sob AGPL-3.0 no GitHub: leia o código, auto-hospede ou construa sobre ele. Aplicativos de desktop nativos para Windows, macOS e Linux estão disponíveis também, além de um aplicativo Android TV para exibições em parede.",
+      "a9": "Sim — código aberto sob AGPL-3.0 no GitHub: leia o código, faça auto-hospedagem ou construa sobre ele. Pro e Pro Business incluem chaves desktop, então sua própria compilação desktop pode carregar dados cloud Pro; instâncias Docker rodam com seus próprios dados. Apps desktop nativos para Windows, macOS e Linux também estão disponíveis, além de um app Android TV para painéis de parede mediante contrato Enterprise.",
       "q10": "Por que o World Monitor não é Palantir?",
       "a10": "Palantir torna os dados próprios de uma instituição operacionais dentro dessa instituição. World Monitor começa do outro lado: reúne, normaliza, correlaciona e monitora dados do mundo público, depois publica essa camada de inteligência por meio de um painel gratuito e código aberto. Trabalho diferente, produto diferente.",
       "q11": "Qual licença do World Monitor preciso?",
@@ -696,8 +640,8 @@
       "a12": "World Monitor é uma opção gratuita e de código aberto: transmite {{feeds}} feeds de notícias e OSINT de {{providers}} provedores identificados em um único mapa-múndi ao vivo com {{mapLayers}} tipos de camada de mapa, abrangendo geopolítica, mercados, transporte marítimo, aviação e cibersegurança. Ele os correlaciona para que disrupções simultâneas apareçam antes de chegarem às manchetes. Para compará-lo com outras ferramentas, consulte worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Como começo a monitorar o mapa do mundo?",
-      "subtitle": "Abra worldmonitor.app/dashboard em qualquer navegador por $0, sem conta: {{mapLayers}} tipos de camada de mapa, todos exceto Resilience livres para ativar. Clique em qualquer país para seu briefing, ou pressione ⌘K / Ctrl-K para a paleta de comandos. O mapa continuou atualizando enquanto você lia esta página.",
+      "title": "O mapa-múndi não espera por você.",
+      "subtitle": "Enquanto você lia esta página ela continuou se movimentando — estreitos, focos críticos, mercados, feeds curados. Um deles é a manchete de amanhã.",
       "button": "Encontre primeiro",
       "note": "Gratuito · Sem inscrição · Carrega em segundos",
       "secondary": "Ou veja planos Pro →"
@@ -711,22 +655,34 @@
       "chokepointTitle": "Verificar um ponto de estrangulamento",
       "chokepointDesc": "Inspecione o status de interrupções, fluxos de navios e riscos em {{chokepoints}} passagens marítimas críticas.",
       "countryRiskTitle": "Explicar uma mudança de risco país",
-      "countryRiskDesc": "Rastreie sinais políticos, de segurança, econômicos e de resiliência por trás da mudança em um país, com resiliência classificada para {{resilienceRanked}} países.",
-      "open": "Abrir evidências"
+      "countryRiskDesc": "Rastreie os sinais políticos, de segurança, econômicos e de resiliência por trás da mudança em um país. A resiliência é classificada para {{resilienceRanked}} de {{resilienceUniverse}} países, cerca de {{resilienceRankedPct}}%, permitindo interpretar um movimento em relação à base estrutural de longo prazo desse país, em vez de se apoiar apenas nas manchetes das notícias desta semana.",
+      "open": "Abrir evidências",
+      "workflow": "Fluxo de trabalho passo a passo"
+    },
+    "voices": {
+      "eyebrow": "Nas palavras deles",
+      "title": "O que as pessoas dizem sobre o World Monitor",
+      "sub": "{{users}} pessoas em {{countries}} países já usaram o World Monitor. The Atlantic escreveu sobre ele em 14 de março de 2026 e El País dois dias depois. WIRED, The Economic Times, Arabian Business e L'Orient Today também o cobriram. Veja o que disseram a imprensa e alguns usuários.",
+      "translatedJa": "Traduzido do japonês",
+      "prev": "Citações anteriores",
+      "next": "Mais citações"
     }
   },
   "whatsNew": {
     "eyebrow": "Log de shipping",
-    "title": "Novidades no WorldMonitor",
+    "title": "Novidades no World Monitor",
     "subtitle": "Novos recursos dos últimos 30 dias — correções e infraestrutura não incluídas.",
-    "proTag": "PRO",
-    "m1": "Índice de divergência de prêmio físico — SGE vs COMEX, com histórico",
-    "m2": "Classificações de vulnerabilidade de suprimento de commodities — expansão de dependência de gargalo",
-    "m3": "Concentração de produção mineral e a base industrial de defesa",
-    "m4": "Scorecards de resiliência de cinco fatores com pontuações de nível de indicador",
-    "m5": "Listas de monitoramento de canal Telegram customizadas",
-    "m6": "Sign-in por Passkey",
-    "m7": "Agentes AI podem dirigir o dashboard — painéis, abas, camadas de mapa e missões",
-    "m8": "Páginas de resiliência de país mais ricas"
+    "proTag": "Pro",
+    "m1": "Aplicação ChatGPT — World Monitor no ChatGPT com vistas de notícias e países em ecrã inteiro, além de vistas em painel lateral no Claude e a extensão Antigravity",
+    "m2": "Orbital Watch — quando satélites de observação passam sobre qualquer ponto, com imagens de arquivo, comparação antes e depois e trajetos das passagens no mapa",
+    "m3": "Monitorização AIS em direto do Estreito de Ormuz e de Bab el-Mandeb — passagens de petroleiros, fluxos de desvio por Fujeira e uma camada de mapa de transbordos entre navios no Golfo de Omã",
+    "m4": "Analista de IA flutuante — sempre junto ao mapa, abre painéis, alterna camadas e faz zoom sobre países com opção integrada de desfazer, além de uma pré-visualização gratuita",
+    "m5": "Alertas de deteções de inteligência — alertas automáticos para convergência de sinais, picos de velocidade e aumentos súbitos de atividade militar em todos os canais de alerta",
+    "m6": "Painel Perspetiva mediática — como os meios de comunicação de cada país enquadram uma notícia e como qualquer país é noticiado no estrangeiro",
+    "m7": "Memória histórica de inteligência — as análises aprofundadas por país e o analista de IA recordam eventos passados semelhantes",
+    "m8": "Alertas de colapso do tráfego aéreo nacional — alertas em tempo real quando as partidas de companhias aéreas colapsam nos EUA, no Reino Unido, em França, na Alemanha, em Espanha ou em Itália"
+  },
+  "sourceMarquee": {
+    "label": "Fontes que monitoramos"
   }
 }

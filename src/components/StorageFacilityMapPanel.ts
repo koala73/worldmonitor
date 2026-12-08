@@ -1,6 +1,7 @@
 import { CountrySectionError } from '@/services/country-brief-error';
 import { Panel } from './Panel';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
+import { iso2ToCountryName } from '@/utils/country-codes';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 import { attributionFooterHtml, ATTRIBUTION_FOOTER_CSS } from '@/utils/attribution-footer';
 
@@ -11,7 +12,7 @@ import type {
   EnergyDisruptionEntry,
 } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
 import { formatEventWindow, formatCapacityOffline } from '@/shared/disruption-timeline';
-import { deriveStoragePublicBadge } from '@/shared/storage-evidence';
+import { deriveStoragePublicBadge, isStorageEvidenceStale, STORAGE_EVIDENCE_STALENESS_DAYS } from '@/shared/storage-evidence';
 import {
   ensureStorageFacilityRegistryHydrated,
   getCachedStorageFacilityRegistry,
@@ -25,11 +26,12 @@ const getSupplyChainClient = createLazyClient(() => new SupplyChainServiceClient
   fetch: rpcFetch,
 }));
 
-const BADGE_COLOR: Record<string, string> = {
-  operational: '#2ecc71',
-  reduced:     '#f39c12',
-  offline:     '#e74c3c',
-  disputed:    '#9b59b6',
+// .wm-badge tone per public badge.
+const BADGE_TONE: Record<string, string> = {
+  operational: 'positive',
+  reduced:     'caution',
+  offline:     'critical',
+  disputed:    'neutral',
 };
 
 // Short glyph per facility type. Used in the table and drawer header so
@@ -55,9 +57,30 @@ function badgeLabel(badge: string): string {
 }
 
 function badgeChip(badge: string | undefined): string {
-  const safe = badge && BADGE_COLOR[badge] ? badge : 'disputed';
-  const color = BADGE_COLOR[safe] ?? '#7f8c8d';
-  return `<span class="sf-badge" style="background:${color}">${escapeHtml(badgeLabel(safe))}</span>`;
+  const safe = badge && BADGE_TONE[badge] ? badge : 'disputed';
+  return `<span class="wm-badge wm-badge--${BADGE_TONE[safe]} sf-badge">${escapeHtml(badgeLabel(safe))}</span>`;
+}
+
+interface EvidenceAge { date: string; staleNote: string | null }
+
+function evidenceAge(f: StorageFacilityEntry): EvidenceAge {
+  const iso = f.evidence?.lastEvidenceUpdate;
+  const t = iso ? Date.parse(iso) : Number.NaN;
+  const dated = !Number.isNaN(t);
+  const stale = isStorageEvidenceStale(iso);
+  return {
+    date: dated ? new Date(t).toISOString().slice(0, 10) : 'date unknown',
+    staleNote: !stale ? null : dated
+      ? `older than ${STORAGE_EVIDENCE_STALENESS_DAYS} days, status may have changed`
+      : 'evidence date unknown, status may have changed',
+  };
+}
+
+function evidenceAgeLine(f: StorageFacilityEntry): string {
+  const { date, staleNote } = evidenceAge(f);
+  return staleNote
+    ? `<div class="sf-sub sf-ev-age sf-ev-stale" title="Stale: ${escapeHtml(staleNote)}">Evidence <span class="sf-val">${escapeHtml(date)}</span> · stale</div>`
+    : `<div class="sf-sub sf-ev-age">Evidence <span class="sf-val">${escapeHtml(date)}</span></div>`;
 }
 
 function capacityLabel(f: StorageFacilityEntry): string {
@@ -172,9 +195,15 @@ export class StorageFacilityMapPanel extends Panel {
   private detailError: string | null = null;
   private detailEvents: EnergyDisruptionEntry[] | null | undefined = undefined;
   private usedHydrationPaint = false;
-  private openDetailHandler = (ev: Event): void => {
+  // Claim contract with DeckGLMap: preventDefault() on the cancelable
+  // 'energy:open-storage-facility-detail' event means "the atlas owns this
+  // click, skip the map popup". Claim only when the user can see the atlas;
+  // a closed, collapsed, filtered-out or fullscreen-covered panel leaves the
+  // event unclaimed so the map shows its own facility summary instead.
+  private claimStorageClick = (ev: Event): void => {
     const id = (ev as CustomEvent<{ facilityId?: string }>).detail?.facilityId;
-    if (!id || !this.element?.isConnected) return;
+    if (!id || !this.isVisibleToUser()) return;
+    ev.preventDefault();
     void this.loadDetail(id);
   };
 
@@ -182,18 +211,14 @@ export class StorageFacilityMapPanel extends Panel {
     super({
       id: 'storage-facility-map',
       title: 'Strategic Storage Atlas',
-      defaultRowSpan: 2,
       infoTooltip:
         'Curated registry of strategic storage assets — underground gas storage, strategic ' +
         'petroleum reserves, LNG terminals, crude tank farms. Public badge is derived from ' +
         'evidence (operator statements, sanction refs, commercial state, physical signals) — ' +
         'see /docs/methodology/storage for the classifier spec.',
     });
-    // Loose coupling with DeckGLMap: map clicks on a storage dot dispatch
-    // 'energy:open-storage-facility-detail' with the id, and this panel
-    // opens its drawer. No-op if the panel isn't mounted.
     if (!this.detailSource && typeof window !== 'undefined') {
-      window.addEventListener('energy:open-storage-facility-detail', this.openDetailHandler);
+      window.addEventListener('energy:open-storage-facility-detail', this.claimStorageClick);
     }
     this.content.addEventListener('click', this.handleContentClick);
     bindActivationKeys(this.content, '.sf-row');
@@ -214,7 +239,7 @@ export class StorageFacilityMapPanel extends Panel {
 
   public destroy(): void {
     if (!this.detailSource && typeof window !== 'undefined') {
-      window.removeEventListener('energy:open-storage-facility-detail', this.openDetailHandler);
+      window.removeEventListener('energy:open-storage-facility-detail', this.claimStorageClick);
     }
     super.destroy?.();
   }
@@ -398,39 +423,55 @@ export class StorageFacilityMapPanel extends Panel {
 
     const html = unsafeRawHtml(`
       <div class="sf-wrap">
-        <table class="sf-table">
-          <thead>
-            <tr>
-              <th scope="col">Facility</th>
-              <th scope="col">Country · Type</th>
-              <th scope="col">Capacity</th>
-              <th scope="col">Status</th>
-            </tr>
-          </thead>
-          <tbody>${rows}</tbody>
-        </table>
+        <div class="table-scroll" role="group" tabindex="${this.selectedId ? '-1' : '0'}" aria-labelledby="${this.panelId}Title">
+          <table class="wm-table sf-table" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">Facility</th>
+                <th scope="col" role="columnheader">Country · Type</th>
+                <th scope="col" role="columnheader">Capacity</th>
+                <th scope="col" role="columnheader">Status</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">${rows}</tbody>
+          </table>
+        </div>
         ${attribution}
         ${drawer}
       </div>
       ${ATTRIBUTION_FOOTER_CSS}
       <style>
-        .sf-wrap { position: relative; font-size: calc(11px * var(--wm-panel-effective-scale, 1)); }
-        .sf-table { width: 100%; border-collapse: collapse; }
-        .sf-table th { text-align: left; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim, #888); padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,0.08); }
-        .sf-table td { padding: 6px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+        .sf-wrap { position: relative; font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); container: sf-wrap / inline-size; }
         .sf-table tr.sf-row { cursor: pointer; }
-        .sf-table tr.sf-row:hover td { background: rgba(255,255,255,0.03); }
-        .sf-name { font-weight: 600; color: var(--text, #eee); }
-        .sf-sub  { font-size: calc(9px * var(--wm-panel-effective-scale, 1)); color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; }
-        .sf-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); font-weight: 700; color: #fff; text-transform: uppercase; letter-spacing: 0.04em; }
-        .sf-drawer { position: absolute; inset: 0; background: var(--panel-bg, #0f1218); padding: 12px; overflow-y: auto; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; }
-        .sf-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim, #888); cursor: pointer; font-size: calc(14px * var(--wm-panel-effective-scale, 1)); }
-        .sf-drawer h3 { margin: 0 0 6px 0; font-size: calc(13px * var(--wm-panel-effective-scale, 1)); color: var(--text, #eee); }
-        .sf-drawer .sf-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(10px * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
-        .sf-drawer .sf-kv-key { color: var(--text-dim, #888); text-transform: uppercase; letter-spacing: 0.04em; font-size: calc(9px * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
-        .sf-evidence { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.06); }
-        .sf-ev-item { font-size: calc(10px * var(--wm-panel-effective-scale, 1)); color: var(--text, #eee); margin-bottom: 6px; }
-        .sf-ev-item a { color: #4ade80; text-decoration: none; }
+        .sf-table tr.sf-row:hover td { background: var(--overlay-subtle); }
+        .sf-name { font-weight: var(--fw-strong); color: var(--text); overflow-wrap: break-word; }
+        .sf-table .sf-val { white-space: nowrap; }
+        .sf-sub  { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); overflow-wrap: anywhere; }
+        /* Four columns cannot fit a narrow column without splitting values, so each
+           row stacks: the name takes the full width, the values share one line below.
+           The breakpoint is in em of the scaled wrap text (31em is 341px at 100%), so
+           a larger font-size setting stacks the rows in a wider column too. */
+        @container sf-wrap (max-width: 31em) {
+          .sf-table, .sf-table tbody { display: block; }
+          .sf-table thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+          .sf-table tr.sf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px; border-bottom: 1px solid var(--border-subtle); }
+          .sf-table tr.sf-row td { padding: 0; border: 0; }
+          .sf-table tr.sf-row td:first-child { flex: 1 0 100%; }
+          .sf-table tr.sf-row td:last-child { margin-left: auto; }
+          .sf-table tr.sf-row:hover { background: var(--overlay-subtle); }
+          .sf-table tr.sf-row:hover td { background: none; }
+        }
+        .sf-drawer { position: absolute; inset: 0; background: var(--panel-bg); padding: 12px; overflow-y: auto; border: 1px solid var(--overlay-medium); border-radius: var(--radius-sm); }
+        .sf-drawer-close { position: absolute; top: 8px; right: 10px; background: transparent; border: 0; color: var(--text-dim); cursor: pointer; font-size: calc(var(--fs-lg) * var(--wm-panel-effective-scale, 1)); }
+        .sf-drawer h3 { margin: 0 0 6px 0; font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1)); color: var(--text); }
+        .sf-drawer .sf-kv { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); margin-bottom: 10px; }
+        .sf-drawer .sf-kv-key { color: var(--text-dim); text-transform: uppercase; letter-spacing: var(--tracking-caps); font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); padding-top: 2px; }
+        .sf-ev-age { margin-top: 2px; }
+        .sf-ev-age .sf-val { white-space: nowrap; }
+        .sf-ev-stale { color: var(--text-dim); font-style: italic; }
+        .sf-evidence { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--overlay-light); }
+        .sf-ev-item { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text); margin-bottom: 6px; }
+        .sf-ev-item a { color: var(--semantic-low-text, var(--semantic-info)); text-decoration: none; }
         .sf-ev-item a:hover { text-decoration: underline; }
       </style>
     `, 'legacy Panel.setContent() migration');
@@ -442,14 +483,14 @@ export class StorageFacilityMapPanel extends Panel {
     const glyph = TYPE_GLYPH[f.facilityType] ?? '🔹';
     const typeLabel = TYPE_LABEL[f.facilityType] ?? f.facilityType;
     return `
-      <tr class="sf-row" data-facility-id="${escapeHtml(f.id)}" tabindex="${this.selectedId ? '-1' : '0'}">
-        <td>
+      <tr class="sf-row" role="row" data-facility-id="${escapeHtml(f.id)}" tabindex="${this.selectedId ? '-1' : '0'}">
+        <td role="cell">
           <div class="sf-name">${glyph} ${escapeHtml(f.name)}</div>
           <div class="sf-sub">${escapeHtml(f.operator || '')}</div>
         </td>
-        <td>${escapeHtml(f.country)} · ${escapeHtml(typeLabel)}</td>
-        <td>${escapeHtml(capacityLabel(f))}</td>
-        <td>${badgeChip(f.publicBadge)}</td>
+        <td role="cell"><span class="sf-val">${escapeHtml(f.country)}</span> · <span class="sf-val">${escapeHtml(typeLabel)}</span></td>
+        <td role="cell" class="sf-val">${escapeHtml(capacityLabel(f))}</td>
+        <td role="cell">${badgeChip(f.publicBadge)}${evidenceAgeLine(f)}</td>
       </tr>`;
   }
 
@@ -494,6 +535,7 @@ export class StorageFacilityMapPanel extends Panel {
       : `<div class="sf-ev-item"><strong>Fill levels:</strong> not publicly disclosed</div>`;
 
     const typeLabel = TYPE_LABEL[f.facilityType] ?? f.facilityType;
+    const age = evidenceAge(f);
 
     return `
       <div class="sf-drawer">
@@ -502,7 +544,7 @@ export class StorageFacilityMapPanel extends Panel {
         <div class="sf-kv">
           <div class="sf-kv-key">Operator</div>   <div>${escapeHtml(f.operator)}</div>
           <div class="sf-kv-key">Type</div>       <div>${escapeHtml(typeLabel)}</div>
-          <div class="sf-kv-key">Country</div>    <div>${escapeHtml(f.country)}</div>
+          <div class="sf-kv-key">Country</div>    <div>${escapeHtml(iso2ToCountryName(f.country))}</div>
           <div class="sf-kv-key">Capacity</div>   <div>${escapeHtml(capacityLabel(f))}</div>
           <div class="sf-kv-key">Location</div>   <div>${(f.location?.lat ?? 0).toFixed(3)}°, ${(f.location?.lon ?? 0).toFixed(3)}°</div>
           <div class="sf-kv-key">In service</div> <div>${f.inService > 0 ? escapeHtml(String(f.inService)) : '—'}</div>
@@ -513,6 +555,7 @@ export class StorageFacilityMapPanel extends Panel {
             <strong>Physical state:</strong> ${escapeHtml(ev?.physicalState || 'unknown')}
             (source: ${escapeHtml(ev?.physicalStateSource || 'unknown')})
           </div>
+          <div class="sf-ev-item${age.staleNote ? ' sf-ev-stale' : ''}"><strong>Evidence as of:</strong> ${escapeHtml(age.date)}${age.staleNote ? ` · stale (${escapeHtml(age.staleNote)})` : ''}</div>
           <div class="sf-ev-item"><strong>Commercial:</strong> ${escapeHtml(ev?.commercialState || 'unknown')}</div>
           ${fillLine}
           ${operatorStatement}

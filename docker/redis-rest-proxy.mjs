@@ -23,6 +23,10 @@ import { createClient } from 'redis';
 const REDIS_URL = process.env.SRH_CONNECTION_STRING || process.env.REDIS_URL || 'redis://redis:6379';
 const TOKEN = process.env.SRH_TOKEN || '';
 const PORT = parseInt(process.env.PORT || '80', 10);
+// All interfaces by default: inside Docker the container network is the
+// boundary and compose publishes only 127.0.0.1:8079. A native install has no
+// such boundary, so it sets SRH_BIND_HOST=127.0.0.1.
+const BIND_HOST = (process.env.SRH_BIND_HOST || '').trim() || '0.0.0.0';
 
 // Reject unusable HTTP credentials before creating a Redis client or listener.
 if (!/^[\x21-\x7e]+$/.test(TOKEN)) {
@@ -70,7 +74,9 @@ function checkAuth(req) {
 // Blocks dangerous operations like FLUSHALL, CONFIG SET, EVAL, DEBUG, SLAVEOF.
 const ALLOWED_COMMANDS = new Set([
   'GET', 'GETDEL', 'SET', 'DEL', 'MGET', 'MSET', 'SCAN',
-  'TTL', 'EXPIRE', 'PEXPIRE', 'EXISTS', 'TYPE',
+  // EXPIREAT sets the same TTL EXPIRE does, from an absolute time. The air
+  // traffic series pins each day hash to day end plus its retention.
+  'TTL', 'EXPIRE', 'EXPIREAT', 'PEXPIRE', 'EXISTS', 'TYPE',
   'HGET', 'HSET', 'HSETNX', 'HINCRBY', 'HDEL', 'HGETALL', 'HMGET', 'HMSET', 'HKEYS', 'HVALS', 'HEXISTS', 'HLEN',
   'LPUSH', 'RPUSH', 'LPOP', 'RPOP', 'LRANGE', 'LLEN', 'LTRIM', 'LREM',
   'SADD', 'SREM', 'SMEMBERS', 'SISMEMBER', 'SCARD',
@@ -106,12 +112,22 @@ const ALLOWED_COMMANDS = new Set([
 const DIGEST_LASTGOOD_PUBLISH_SCRIPT = [
   'local revoked = {}',
   "for _, url in ipairs(redis.call('SMEMBERS', KEYS[2])) do revoked[url] = true end",
+  'local exempt = {}',
+  'if ARGV[11] and ARGV[11] ~= \'\' then',
+  '  local okExempt, exemptList = pcall(cjson.decode, ARGV[11])',
+  "  if okExempt and type(exemptList) == 'table' then",
+  "    for _, name in ipairs(exemptList) do if type(name) == 'string' then exempt[name] = true end end",
+  '  end',
+  'end',
+  "local fingerprint = ARGV[12] and string.match(ARGV[12], '^[a-z0-9]+$') or nil",
   'local function countData(data)',
   "  if type(data) ~= 'table' or type(data.categories) ~= 'table' then return nil end",
   '  local categories = 0',
+  '  local total = 0',
   '  local items = 0',
-  '  for _, bucket in pairs(data.categories) do',
-  '    categories = categories + 1',
+  '  for name, bucket in pairs(data.categories) do',
+  '    total = total + 1',
+  '    if not exempt[name] then categories = categories + 1 end',
   "    if type(bucket) == 'table' and type(bucket.items) == 'table' then",
   '      for _, item in ipairs(bucket.items) do',
   "        local isRevoked = type(item) == 'table' and type(item.link) == 'string' and revoked[item.link]",
@@ -119,12 +135,12 @@ const DIGEST_LASTGOOD_PUBLISH_SCRIPT = [
   '      end',
   '    end',
   '  end',
-  '  return { categories = categories, items = items }',
+  '  return { categories = categories, total = total, items = items }',
   'end',
   'local okCandidate, candidateData = pcall(cjson.decode, ARGV[5])',
   'local candidate = nil',
   'if okCandidate then candidate = countData(candidateData) end',
-  'if not candidate or candidate.categories < 1 or candidate.items < 1 then return -1 end',
+  'if not candidate or candidate.total < 1 or candidate.items < 1 then return -1 end',
   'local canonicalRaw = nil',
   "if KEYS[4] then canonicalRaw = redis.call('GET', KEYS[4]) end",
   'local function rejectNarrower()',
@@ -149,12 +165,14 @@ const DIGEST_LASTGOOD_PUBLISH_SCRIPT = [
   '  return value >= ARGV[7] and value <= ARGV[8]',
   'end',
   'local carriedPeak, carriedPeakAt = nil, nil',
+  'local catalogChanged = false',
   "local currentRaw = redis.call('GET', KEYS[1])",
   'if currentRaw then',
   '  local okCurrent, snapshot = pcall(cjson.decode, currentRaw)',
   "  if okCurrent and type(snapshot) == 'table' then",
+  "    catalogChanged = fingerprint ~= nil and type(snapshot.catalogFingerprint) == 'string' and snapshot.catalogFingerprint ~= fingerprint",
   '    local current = countData(snapshot.data)',
-  '    if current then',
+  '    if current and not catalogChanged then',
   '      local delta = tonumber(ARGV[1]) - (tonumber(snapshot.acceptedAt) or 0)',
   '      local live = delta >= 0 and delta <= tonumber(ARGV[2])',
   '      if live then',
@@ -171,13 +189,13 @@ const DIGEST_LASTGOOD_PUBLISH_SCRIPT = [
   '    end',
   '  end',
   'end',
-  'if KEYS[4] then',
+  'if KEYS[4] and not catalogChanged then',
   '  if canonicalRaw then',
   '    local okCanonical, canonicalData = pcall(cjson.decode, canonicalRaw)',
   "    if okCanonical and type(canonicalData) == 'table' then",
   '      local currentCanonical = countData(canonicalData)',
   '      local live = isLiveCanonicalClock(canonicalData.generatedAt)',
-  '      local usable = currentCanonical and currentCanonical.categories >= 1 and currentCanonical.items >= 1',
+  '      local usable = currentCanonical and currentCanonical.total >= 1 and currentCanonical.items >= 1',
   '      if live and usable and isNarrower(candidate, currentCanonical) then return rejectNarrower() end',
   '    end',
   '  end',
@@ -192,6 +210,7 @@ const DIGEST_LASTGOOD_PUBLISH_SCRIPT = [
   "  .. ',\"itemCount\":' .. string.format('%.0f', candidate.items)",
   "  .. ',\"peakItemCount\":' .. string.format('%.0f', carriedPeak or candidate.items)",
   "  .. ',\"peakAt\":' .. string.format('%.0f', carriedPeakAt or tonumber(ARGV[3]) or 0)",
+  "  .. (fingerprint and (',\"catalogFingerprint\":\"' .. fingerprint .. '\"') or '')",
   '  .. \',"data":\' .. ARGV[5] .. \'}\'',
   "redis.call('SET', KEYS[1], stored, 'EX', ARGV[4])",
   "if KEYS[4] then redis.call('SET', KEYS[4], ARGV[5], 'EX', ARGV[6]) end",
@@ -206,6 +225,18 @@ const STORY_ALIAS_PUBLISH_SCRIPT = [
   'for index = 2, #KEYS do',
   "  redis.call('SET', KEYS[index], ARGV[2], 'EX', ARGV[3])",
   'end',
+  'return 1',
+].join('\n');
+
+// PINNED COPY of shared/rss-feed-renew-script.mjs. A 304 renews a cached feed
+// parse only while Redis still holds that parse, so a delayed refresh cannot
+// put an older entry back over a newer parse and its country pool.
+const RSS_FEED_RENEW_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  'if not current then return 0 end',
+  'local ok, entry = pcall(cjson.decode, current)',
+  "if not ok or type(entry) ~= 'table' or entry.parsedAt ~= tonumber(ARGV[1]) then return 0 end",
+  "redis.call('SET', KEYS[1], ARGV[2], 'PXAT', ARGV[3])",
   'return 1',
 ].join('\n');
 
@@ -538,6 +569,14 @@ const PHYSICAL_DIVERGENCE_PUBLISH_SCRIPT = [
   'end',
   'return #KEYS',
 ].join('\n');
+// PINNED COPY of scripts/seed-no2-activity.mjs PUBLISH_NO2_ACTIVITY_LUA.
+// The NO2 activity dataset and its activation marker must become visible
+// together, so health never sees a dataset without its marker or the reverse.
+const NO2_ACTIVITY_PUBLISH_SCRIPT = [
+  "redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])",
+  "redis.call('SET', KEYS[2], '1')",
+  'return 1',
+].join('\n');
 const SOURCE_RETRY_CLAIM_SCRIPT = [
   "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end",
   "redis.call('SET', KEYS[1], ARGV[2], 'XX', 'KEEPTTL')",
@@ -610,6 +649,55 @@ const RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT = [
   "redis.call('SET', KEYS[3], activity_value, 'PX', ARGV[2])",
   'return {1}',
 ].join('\n');
+// Dual-pinned V2 allowance reservation script (adds {calls, requests} tuple
+// return ahead of shared/free-account-allowance-scripts.mjs rollout).
+const RESERVE_FREE_ACCOUNT_ALLOWANCE_V2_SCRIPT = [
+  'local function non_negative_integer(raw)',
+  '  if raw == false or raw == nil then return 0 end',
+  '  local value = tonumber(raw)',
+  '  if value == nil or value < 0 or value ~= math.floor(value) then return nil end',
+  '  return value',
+  'end',
+  '',
+  "local calls_raw = redis.call('GET', KEYS[1])",
+  "local requests_raw = redis.call('GET', KEYS[2])",
+  "local last_raw = redis.call('GET', KEYS[3])",
+  'local calls = non_negative_integer(calls_raw)',
+  'local requests = non_negative_integer(requests_raw)',
+  'local last = nil',
+  'if last_raw ~= false and last_raw ~= nil then',
+  '  last = non_negative_integer(last_raw)',
+  'end',
+  'local calls_missing = calls_raw == false or calls_raw == nil',
+  'local requests_missing = requests_raw == false or requests_raw == nil',
+  'local last_present = last_raw ~= false and last_raw ~= nil',
+  'if calls == nil or requests == nil or (last_present and last == nil) then',
+  '  return {-1}',
+  'end',
+  'if calls_missing ~= requests_missing or requests > calls or (last_present and calls == 0) then',
+  '  return {-1}',
+  'end',
+  '',
+  'local now_ms = tonumber(ARGV[1])',
+  'local idle_gap_ms = tonumber(ARGV[2])',
+  'local calls_limit = tonumber(ARGV[3])',
+  'local requests_limit = tonumber(ARGV[4])',
+  'local opens_window = last == nil or now_ms - last >= idle_gap_ms',
+  'local activity_value = ARGV[1]',
+  'if last ~= nil and last > now_ms then activity_value = last_raw end',
+  '',
+  'if calls >= calls_limit then return {0, calls, requests} end',
+  'if opens_window and requests >= requests_limit then return {0, calls, requests} end',
+  '',
+  'calls = calls + 1',
+  'if opens_window then requests = requests + 1 end',
+  "redis.call('SET', KEYS[1], tostring(calls), 'EX', ARGV[5])",
+  'if opens_window then',
+  "  redis.call('SET', KEYS[2], tostring(requests), 'EX', ARGV[5])",
+  'end',
+  "redis.call('SET', KEYS[3], activity_value, 'PX', ARGV[2])",
+  'return {1, calls, requests}',
+].join('\n');
 // PINNED COPY of shared/free-account-allowance-scripts.mjs
 // READ_FREE_ACCOUNT_ALLOWANCE_SCRIPT. Read-only GET/PTTL snapshot; same pin
 // contract as the reserve script above.
@@ -630,6 +718,31 @@ const COMPARE_AND_DELETE_SCRIPT = [
 // releases locks held by the previous seeder text.
 const LEGACY_COMPARE_AND_DELETE_SCRIPT = [
   'if redis.call("get",KEYS[1]) == ARGV[1] then return redis.call("del",KEYS[1]) else return 0 end',
+].join('\n');
+// PINNED COPIES of SEED_LOCK_RENEW_SCRIPT and SEED_LOCK_FENCED_SET_SCRIPT in
+// scripts/_seed-utils.mjs. runSeed renews its seed lock and fences the
+// canonical and seed-meta writes on lock ownership with these (SM-122);
+// unpinned, every self-hosted runSeed publish would 403.
+const SEED_LOCK_RENEW_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  'if current ~= ARGV[1] then',
+  "  return {0, current or ''}",
+  'end',
+  "redis.call('PEXPIRE', KEYS[1], ARGV[2])",
+  "return {1, ''}",
+].join('\n');
+const SEED_LOCK_FENCED_SET_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  'if current ~= ARGV[1] then',
+  "  return {0, current or ''}",
+  'end',
+  "redis.call('PEXPIRE', KEYS[1], ARGV[2])",
+  "if ARGV[4] == '' then",
+  "  redis.call('SET', KEYS[2], ARGV[3])",
+  'else',
+  "  redis.call('SET', KEYS[2], ARGV[3], 'EX', ARGV[4])",
+  'end',
+  "return {1, ''}",
 ].join('\n');
 // PINNED COPY of WRITE_LUA in scripts/shared/pizzint-history.cjs. Kept inline:
 // this file connects to Redis at import time, and the command-gate tests eval
@@ -744,20 +857,259 @@ const CII_DAILY_HISTORY_WRITE_SCRIPT = [
   "",
 ].join('\n');
 
+// Pinned to scripts/lib/intel-history-cost.mjs; this image bundles only this file.
+const HISTORY_COST_UPDATE_SCRIPT = [
+  '',
+  'local increments = cjson.decode(ARGV[1])',
+  'local totals = {}',
+  "local first = tonumber(redis.call('HGET', KEYS[1], 'firstObservedAt') or ARGV[2])",
+  "local last = tonumber(redis.call('HGET', KEYS[1], 'lastObservedAt') or ARGV[2])",
+  'if not first or not last then',
+  "  return redis.error_reply('invalid history cost timestamp')",
+  'end',
+  'for field, increment in pairs(increments) do',
+  "  local current = tonumber(redis.call('HGET', KEYS[1], field) or '0')",
+  '  if not current or current < 0 then',
+  "    return redis.error_reply('invalid history cost counter ' .. field)",
+  '  end',
+  '  totals[field] = current + increment',
+  'end',
+  'for field, total in pairs(totals) do',
+  "  redis.call('HSET', KEYS[1], field, string.format('%.17g', total))",
+  'end',
+  "redis.call('HSET', KEYS[1], 'firstObservedAt', math.min(first, tonumber(ARGV[2])),",
+  "  'lastObservedAt', math.max(last, tonumber(ARGV[2])))",
+  "redis.call('EXPIREAT', KEYS[1], ARGV[3])",
+  "return 'OK'",
+  '',
+].join('\n');
+
+// Pinned copy of scripts/_global-tender-receipts.mjs for the single-file proxy image.
+const TENDER_RECEIPT_UPSERT_SCRIPT = [
+  "",
+  "local entries = redis.call('LRANGE', KEYS[1], 0, -1)",
+  "for index, value in ipairs(entries) do",
+  "  if cjson.decode(value).runId == ARGV[1] then",
+  "    redis.call('LSET', KEYS[1], index - 1, ARGV[2])",
+  "    redis.call('EXPIRE', KEYS[1], ARGV[4])",
+  "    return 1",
+  "  end",
+  "end",
+  "redis.call('LPUSH', KEYS[1], ARGV[2])",
+  "redis.call('LTRIM', KEYS[1], 0, tonumber(ARGV[3]) - 1)",
+  "redis.call('EXPIRE', KEYS[1], ARGV[4])",
+  "return 1",
+  "",
+].join('\n');
+
+// Pinned copy of scripts/lib/sent-alert-history.cjs for the single-file proxy
+// image. The notification relay stores a delivered alert only while the
+// recipient's account-deletion marker is absent; command-parity tests check
+// exact bytes.
+const SENT_ALERT_WRITE_SCRIPT = [
+  "if redis.call('EXISTS', KEYS[2]) == 1 then",
+  '  return 0',
+  'end',
+  "redis.call('LPUSH', KEYS[1], ARGV[1])",
+  "redis.call('LTRIM', KEYS[1], 0, tonumber(ARGV[2]) - 1)",
+  "redis.call('EXPIRE', KEYS[1], ARGV[3])",
+  'return 1',
+].join('\n');
+
+// PINNED COPIES of scripts/seed-military-bases.mjs version-switch scripts.
+// The seeder publishes a new bases version, sweeps leaked version keys, arms
+// staging TTLs and backfills seed-meta with these; command-parity tests check
+// exact bytes.
+const MILITARY_BASES_PUBLISH_ACTIVE_AND_META_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  "if (current or '') ~= ARGV[3] then",
+  "  return {0, current or ''}",
+  'end',
+  "redis.call('PERSIST', KEYS[3])",
+  "redis.call('PERSIST', KEYS[4])",
+  'if current and current ~= ARGV[1] then',
+  "  redis.call('EXPIRE', KEYS[5], ARGV[4])",
+  "  redis.call('EXPIRE', KEYS[6], ARGV[4])",
+  'end',
+  "redis.call('SET', KEYS[1], ARGV[1])",
+  "redis.call('SET', KEYS[2], ARGV[2])",
+  "return {1, ARGV[1], current or ''}",
+].join('\n');
+const MILITARY_BASES_ARM_LEAKED_KEY_IF_INACTIVE_SCRIPT = [
+  "local active = redis.call('GET', KEYS[1])",
+  'if active == ARGV[1] then',
+  "  return {0, 'active', active}",
+  'end',
+  "local ttl = redis.call('TTL', KEYS[2])",
+  'if ttl ~= -1 then',
+  "  return {0, 'ttl', tostring(ttl)}",
+  'end',
+  "local armed = redis.call('EXPIRE', KEYS[2], ARGV[2])",
+  "return {armed, 'armed', active or ''}",
+].join('\n');
+const MILITARY_BASES_ARM_STAGING_KEY_TTL_IF_INACTIVE_SCRIPT = [
+  "local active = redis.call('GET', KEYS[1])",
+  'if active == ARGV[1] then',
+  '  return 0',
+  'end',
+  "return redis.call('EXPIRE', KEYS[2], ARGV[2])",
+].join('\n');
+const MILITARY_BASES_BACKFILL_META_IF_ACTIVE_SCRIPT = [
+  "local current = redis.call('GET', KEYS[1])",
+  'if current ~= ARGV[1] then',
+  "  return {0, current or ''}",
+  'end',
+  "redis.call('SET', KEYS[2], ARGV[2])",
+  'return {1, current}',
+].join('\n');
+
+// PINNED COPY of shared/chokepoint-transit-store.js. The AIS relay merges
+// chokepoint transit gates through one EVAL so overlapping relay runs cannot
+// drop one another's observations (#10931).
+const MERGE_TRANSIT_GATES_SCRIPT = [
+  "",
+  "local now = tonumber(ARGV[1])",
+  "local gap = tonumber(ARGV[2])",
+  "local cooldown = tonumber(ARGV[3])",
+  "local countRetention = tonumber(ARGV[4])",
+  "local cutoff = now - gap - countRetention",
+  "local total = tonumber(redis.call('HGET', KEYS[1], '_rows') or '0')",
+  "local incomplete = cjson.decode(redis.call('HGET', KEYS[1], '_incomplete') or '{}')",
+  "for name, deadline in pairs(cjson.decode(ARGV[9])) do",
+  "  incomplete[name] = math.max(incomplete[name] or 0, deadline)",
+  "end",
+  "for name, deadline in pairs(incomplete) do",
+  "  if deadline <= now then incomplete[name] = nil end",
+  "end",
+  "local function saveMetadata()",
+  "  redis.call('HSET', KEYS[1], '_rows', total, '_incomplete', cjson.encode(incomplete))",
+  "  redis.call('EXPIRE', KEYS[1], math.ceil((gap + countRetention) / 1000) + 3600)",
+  "  redis.call('EXPIRE', KEYS[2], math.ceil((gap + countRetention) / 1000) + 3600)",
+  "end",
+  "local expired = redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', '(' .. cutoff, 'LIMIT', 0, 4)",
+  "for _, id in ipairs(expired) do",
+  "  local raw = redis.call('HGET', KEYS[1], id)",
+  "  if raw then total = total - #cjson.decode(raw).observations end",
+  "  redis.call('HDEL', KEYS[1], id)",
+  "  redis.call('ZREM', KEYS[2], id)",
+  "end",
+  "local vessels = redis.call('ZCARD', KEYS[2])",
+  "local groups = {}",
+  "for _, row in ipairs(cjson.decode(ARGV[5])) do",
+  "  local ts = tonumber(row[5])",
+  "  if ts <= now and ts >= cutoff then",
+  "    local id = cjson.encode({row[1], row[2]})",
+  "    if not groups[id] then groups[id] = {name=row[1], mmsi=row[2], rows={}} end",
+  "    table.insert(groups[id].rows, {row[3], row[4], ts})",
+  "  end",
+  "end",
+  "for id, group in pairs(groups) do",
+  "  local raw = redis.call('HGET', KEYS[1], id)",
+  "  local previous = raw and cjson.decode(raw) or {observations={}, crossings={}, anchor={ts=0, crossedAt=0}}",
+  "  local observations, unique = {}, {}",
+  "  for _, rows in ipairs({previous.observations, group.rows}) do",
+  "    for _, row in ipairs(rows) do",
+  "      local key = row[1] .. ':' .. row[3]",
+  "      if row[3] > previous.anchor.ts and not unique[key] then",
+  "        unique[key] = true",
+  "        table.insert(observations, row)",
+  "      end",
+  "    end",
+  "  end",
+  "  table.sort(observations, function(a,b)",
+  "    if a[3] == b[3] then return a[1] < b[1] end",
+  "    return a[3] < b[3]",
+  "  end)",
+  "  local state = previous.anchor",
+  "  local anchor = previous.anchor",
+  "  local retained, crossings = {}, {}",
+  "  for _, row in ipairs(observations) do",
+  "    local side, kind, ts = row[1], row[2], row[3]",
+  "    if ts > state.ts then",
+  "      local crossedAt = state.crossedAt",
+  "      if state.side and state.side ~= side and ts - state.ts <= gap",
+  "          and (crossedAt == 0 or ts - crossedAt >= cooldown) then",
+  "        crossedAt = ts",
+  "        if ts > now - countRetention then",
+  "          table.insert(crossings, {group.name, group.mmsi, kind, ts})",
+  "        end",
+  "      end",
+  "      state = {side=side, ts=ts, crossedAt=crossedAt}",
+  "      if ts < cutoff then anchor = state else table.insert(retained, row) end",
+  "    end",
+  "  end",
+  "  local nextTotal = total - #previous.observations + #retained",
+  "  local nextVessels = vessels + (raw and 0 or 1)",
+  "  if nextVessels > tonumber(ARGV[6]) or #retained > tonumber(ARGV[7]) or nextTotal > tonumber(ARGV[8]) then",
+  "    -- Drop only this vessel's journal, freeing capacity for other vessels.",
+  "    -- Its waterway is explicitly unavailable until all affected input ages out.",
+  "    local newest = state.ts",
+  "    for _, row in ipairs(group.rows) do newest = math.max(newest, row[3]) end",
+  "    incomplete[group.name] = math.max(incomplete[group.name] or 0, newest + gap + countRetention)",
+  "    if raw then",
+  "      redis.call('HDEL', KEYS[1], id)",
+  "      redis.call('ZREM', KEYS[2], id)",
+  "      total = total - #previous.observations",
+  "      vessels = vessels - 1",
+  "    end",
+  "  else",
+  "    for _, event in ipairs(previous.crossings) do",
+  "      redis.call('ZREM', KEYS[3], cjson.encode(event))",
+  "    end",
+  "    for _, event in ipairs(crossings) do",
+  "      redis.call('ZADD', KEYS[3], event[4], cjson.encode(event))",
+  "    end",
+  "    redis.call('HSET', KEYS[1], id, cjson.encode({observations=retained, crossings=crossings, anchor=anchor}))",
+  "    redis.call('ZADD', KEYS[2], state.ts, id)",
+  "    total = nextTotal",
+  "    vessels = nextVessels",
+  "  end",
+  "end",
+  "saveMetadata()",
+  "redis.call('EXPIRE', KEYS[3], 25 * 60 * 60)",
+  "return {1, cjson.encode(incomplete)}",
+  "",
+].join('\n');
+
+// PINNED COPY of shared/chokepoint-transit-window.js. Same relay, same EVAL
+// reason: the 24h crossing window is merged, trimmed and read atomically.
+const MERGE_TRANSIT_WINDOW_SCRIPT = [
+  "",
+  "local now = tonumber(ARGV[1])",
+  "local cutoff = now - tonumber(ARGV[2])",
+  "local events = cjson.decode(ARGV[4])",
+  "for _, event in ipairs(events) do",
+  "  local ts = tonumber(event[4])",
+  "  if ts > cutoff and ts <= now then",
+  "    redis.call('ZADD', KEYS[1], ts, cjson.encode(event))",
+  "  end",
+  "end",
+  "redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', cutoff)",
+  "redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))",
+  "return redis.call('ZRANGEBYSCORE', KEYS[1], '(' .. cutoff, now)",
+  "",
+].join('\n');
+
 const ALLOWED_EVAL_SCRIPTS = new Set([
+  TENDER_RECEIPT_UPSERT_SCRIPT,
+  HISTORY_COST_UPDATE_SCRIPT,
   CII_DAILY_HISTORY_WRITE_SCRIPT,
   PANEL_REQUEST_RESERVE_SCRIPT,
   PANEL_REQUEST_READ_SCRIPT,
   PIZZINT_HISTORY_WRITE_SCRIPT,
   COMPARE_AND_DELETE_SCRIPT,
   LEGACY_COMPARE_AND_DELETE_SCRIPT,
+  SEED_LOCK_RENEW_SCRIPT,
+  SEED_LOCK_FENCED_SET_SCRIPT,
   CABLE_HEALTH_REPAIR_SCRIPT,
   WEBHOOK_OWNER_INDEX_REMOVE_EXPIRED_SCRIPT,
   SOURCE_RETRY_CLAIM_SCRIPT,
   DIGEST_LASTGOOD_PUBLISH_SCRIPT,
   STORY_ALIAS_PUBLISH_SCRIPT,
+  RSS_FEED_RENEW_SCRIPT,
   MCP_QUOTA_RESERVE_SCRIPT,
   RESERVE_FREE_ACCOUNT_ALLOWANCE_SCRIPT,
+  RESERVE_FREE_ACCOUNT_ALLOWANCE_V2_SCRIPT,
   READ_FREE_ACCOUNT_ALLOWANCE_SCRIPT,
   X_POST_BUDGET_RESERVE_SCRIPT,
   X_POST_BUDGET_SETTLE_SCRIPT,
@@ -768,6 +1120,14 @@ const ALLOWED_EVAL_SCRIPTS = new Set([
   PHYSICAL_PREMIUM_HISTORY_APPEND_SCRIPT,
   PHYSICAL_PREMIUM_PUBLISH_SCRIPT,
   PHYSICAL_DIVERGENCE_PUBLISH_SCRIPT,
+  NO2_ACTIVITY_PUBLISH_SCRIPT,
+  MILITARY_BASES_PUBLISH_ACTIVE_AND_META_SCRIPT,
+  MILITARY_BASES_ARM_LEAKED_KEY_IF_INACTIVE_SCRIPT,
+  MILITARY_BASES_ARM_STAGING_KEY_TTL_IF_INACTIVE_SCRIPT,
+  MILITARY_BASES_BACKFILL_META_IF_ACTIVE_SCRIPT,
+  SENT_ALERT_WRITE_SCRIPT,
+  MERGE_TRANSIT_GATES_SCRIPT,
+  MERGE_TRANSIT_WINDOW_SCRIPT,
 ]);
 const LEGACY_EVAL_REPLACEMENTS = new Map([
   [LEGACY_COMPARE_AND_DELETE_SCRIPT, COMPARE_AND_DELETE_SCRIPT],
@@ -1183,6 +1543,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Redis REST proxy listening on 0.0.0.0:${PORT}`);
+server.listen(PORT, BIND_HOST, () => {
+  console.log(`Redis REST proxy listening on ${BIND_HOST}:${PORT}`);
 });

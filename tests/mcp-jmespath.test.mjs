@@ -114,6 +114,60 @@ describe('api/mcp.ts — JMESPath projection (v1.7.0)', () => {
       assert.equal(r.failed, undefined);
     });
 
+    it('error: a projection whose every selected field is null returns empty_projection with key paths', () => {
+      // Real call that rendered "News intelligence is temporarily unavailable":
+      // the expression guessed root-level topStories/headline, but the payload
+      // nests them under data.insights with primaryTitle.
+      const payload = {
+        cached_at: '2026-10-26T12:30:24Z', stale: false,
+        data: { insights: { topStories: [{ primaryTitle: 'Controlled headline', primarySource: 'Controlled Example Wire' }] } },
+      };
+      for (const [expr, unknown] of [
+        ['{stories: topStories[].{h: headline}, advisories: advisories || travelAdvisories}', ['headline', 'advisories', 'travelAdvisories']],
+        ['[topStories, advisories]', ['advisories']],
+        ['headline', ['headline']],
+      ]) {
+        const r = mod.applyJmespath(payload, expr);
+        assert.equal(r.failed, 'empty_projection', expr);
+        const env = JSON.parse(r.text);
+        assert.match(env._jmespath_error, /^empty_projection: /, expr);
+        assert.deepEqual(env.unknown_fields, unknown, expr);
+        assert.deepEqual(env.original_keys, ['cached_at', 'stale', 'data']);
+        for (const path of ['data.insights', 'data.insights.topStories[]', 'data.insights.topStories[].primaryTitle']) {
+          assert.ok(env.key_paths.includes(path), `${expr}: missing ${path} in ${JSON.stringify(env.key_paths)}`);
+        }
+      }
+    });
+
+    it('lists array fields in key_paths even when they hold no object element', () => {
+      const r = mod.applyJmespath({ data: { topStories: [], codes: ['US'], meta: { n: 1 } } }, 'stories');
+      assert.equal(r.failed, 'empty_projection');
+      const { key_paths: paths } = JSON.parse(r.text);
+      for (const path of ['data', 'data.topStories[]', 'data.codes[]', 'data.meta', 'data.meta.n']) {
+        assert.ok(paths.includes(path), `missing ${path} in ${JSON.stringify(paths)}`);
+      }
+    });
+
+    it('keeps real empty, partly-null and null-valued projections as results', () => {
+      // A field that exists and holds null is a real answer (a headline that
+      // names no country); only a field name found nowhere marks a wrong path.
+      const payload = { data: { items: [], note: null, n: 0, stories: [{ countryCode: null }] } };
+      for (const [expr, expected] of [
+        ['data.items', []],
+        ['data.items[?x]', []],
+        ['{items: data.items, note: data.note}', { items: [], note: null }],
+        ['data.n', 0],
+        ['data.note', null],
+        ['data.stories[0].countryCode', null],
+        ['{a: data.note, b: data.stories[0].countryCode}', { a: null, b: null }],
+        ['note', null],
+      ]) {
+        const r = mod.applyJmespath(payload, expr);
+        assert.equal(r.failed, undefined, expr);
+        assert.deepEqual(JSON.parse(r.text), expected, expr);
+      }
+    });
+
     it('error: invalid expression returns invalid_expression soft-fail', () => {
       const r = mod.applyJmespath({ a: 1 }, 'a.');
       assert.equal(r.failed, 'invalid_expression');
@@ -290,17 +344,20 @@ describe('api/mcp.ts — JMESPath projection (v1.7.0)', () => {
       assert.ok(/initialize\.instructions/i.test(mod.JMESPATH_SCHEMA.description));
     });
 
-    it('EVERY tool in tools/list advertises jmespath — no exceptions', async () => {
+    it('EVERY tool in tools/list except start_upgrade advertises jmespath', async () => {
       const res = await mod.default(makeReq({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }));
       const body = await res.json();
       const tools = body.result.tools;
       assert.ok(tools.length > 0);
-      // No roster any more. Licence-bearing tools declare `_attribution` and
-      // the dispatcher re-attaches their sources to every projection, so a
-      // tool that does NOT advertise jmespath is a regression, not a licence
-      // control — the old roster's own gaps were invisible precisely because
-      // a missing `jmespath` property looked deliberate.
+      // `start_upgrade` is the sole explicit `_noJmespath` exemption: a
+      // narrowing or broken expression would discard the only checkoutUrl after
+      // spending a checkout admission. Every other tool advertises optional
+      // jmespath.
       for (const tool of tools) {
+        if (tool.name === 'start_upgrade') {
+          assert.equal(tool.inputSchema?.properties?.jmespath, undefined, 'start_upgrade must omit jmespath');
+          continue;
+        }
         assert.ok(tool.inputSchema?.properties?.jmespath,
           `tool "${tool.name}" missing inputSchema.properties.jmespath`);
         assert.equal(tool.inputSchema.properties.jmespath.type, 'string');
@@ -596,13 +653,13 @@ describe('api/mcp.ts — JMESPath projection (v1.7.0)', () => {
         'projected response must be smaller than unprojected');
     });
 
-    it('jmespath="" and jmespath=null behave as if absent (byte-identical baseline)', async () => {
+    it('empty jmespath preserves the baseline and null rejects before execution', async () => {
       mockMarketDataCache();
       const { body: a } = await callTool('get_market_data', {}, 1);
       const { body: b } = await callTool('get_market_data', { jmespath: '' }, 2);
       const { body: c } = await callTool('get_market_data', { jmespath: null }, 3);
       assert.equal(a.result.content[0].text, b.result.content[0].text);
-      assert.equal(a.result.content[0].text, c.result.content[0].text);
+      assert.equal(c.error?.code, -32602);
     });
 
     it('invalid jmespath returns soft _jmespath_error envelope (HTTP 200, no JSON-RPC error)', async () => {

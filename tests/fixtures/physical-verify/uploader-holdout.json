@@ -1,0 +1,338 @@
+{
+  "schemaVersion": 1,
+  "description": "Uploader-held-out evaluation fixture set demonstrating photographer/channel leakage under random splits and calibrating MIN_UNSEEN_LOCATION_CONFIDENCE = 0.75 (#11762).",
+  "referenceSamples": [
+    {
+      "id": "ref-port-01-origin",
+      "uploader": "osint_portwatch_01",
+      "outlet": "PortWatch Channel",
+      "url": "https://cdn.portwatch.example/media/berth12.jpg?utm_source=tg",
+      "dHash": "a0f0a0f0a0f0a0f0",
+      "originGroupId": "orig-portwatch-berth12",
+      "predictedCountry": "UA",
+      "actualCountry": "UA",
+      "confidence": 0.52
+    },
+    {
+      "id": "ref-port-01-repost-a",
+      "uploader": "maritime_mirror_02",
+      "outlet": "Maritime Mirror",
+      "url": "https://cdn.maritimemirror.example/cdn-cgi/image/width=800/https://cdn.portwatch.example/media/berth12.jpg",
+      "dHash": "a0f0a0f0a0f0a0f1",
+      "originGroupId": "orig-portwatch-berth12",
+      "predictedCountry": "UA",
+      "actualCountry": "UA",
+      "confidence": 0.64
+    },
+    {
+      "id": "ref-port-01-repost-b",
+      "uploader": "coastline_alerts_03",
+      "outlet": "Coastline Alerts",
+      "url": "https://cdn.portwatch.example/media/berth12.jpg?fbclid=xyz123",
+      "dHash": "a0f0a0f0a0f0a0f3",
+      "originGroupId": "orig-portwatch-berth12",
+      "predictedCountry": "UA",
+      "actualCountry": "UA",
+      "confidence": 0.71
+    },
+    {
+      "id": "ref-port-02",
+      "uploader": "osint_portwatch_01",
+      "outlet": "PortWatch Channel",
+      "url": "https://cdn.portwatch.example/media/crane-bay.jpg",
+      "dHash": "55aa55aa55aa55aa",
+      "originGroupId": "orig-portwatch-crane",
+      "predictedCountry": "UA",
+      "actualCountry": "UA",
+      "confidence": 0.58
+    },
+    {
+      "id": "ref-port-02-repost",
+      "uploader": "maritime_mirror_02",
+      "outlet": "Maritime Mirror",
+      "url": "https://cdn.portwatch.example/media/crane-bay.jpg?quality=85",
+      "dHash": "55aa55aa55aa55ab",
+      "originGroupId": "orig-portwatch-crane",
+      "predictedCountry": "UA",
+      "actualCountry": "UA",
+      "confidence": 0.67
+    },
+    {
+      "id": "ref-depot-01",
+      "uploader": "refinery_spotter_04",
+      "outlet": "Refinery Spotter",
+      "url": "https://cdn.refinery.example/tank/plume01.png",
+      "dHash": "0f0f0f0f0f0f0f0f",
+      "originGroupId": "orig-refinery-plume",
+      "predictedCountry": "RU",
+      "actualCountry": "RU",
+      "confidence": 0.56
+    },
+    {
+      "id": "ref-depot-01-repost",
+      "uploader": "energy_wire_05",
+      "outlet": "Energy Wire",
+      "url": "https://cdn.refinery.example/tank/plume01.png?utm_campaign=breaking",
+      "dHash": "0f0f0f0f0f0f0f0d",
+      "originGroupId": "orig-refinery-plume",
+      "predictedCountry": "RU",
+      "actualCountry": "RU",
+      "confidence": 0.69
+    },
+    {
+      "id": "ref-depot-02",
+      "uploader": "refinery_spotter_04",
+      "outlet": "Refinery Spotter",
+      "url": "https://cdn.refinery.example/tank/manifold.png",
+      "dHash": "cccc3333cccc3333",
+      "originGroupId": "orig-refinery-manifold",
+      "predictedCountry": "RU",
+      "actualCountry": "RU",
+      "confidence": 0.81
+    },
+    {
+      "id": "ref-redsea-01",
+      "uploader": "strait_observer_06",
+      "outlet": "Strait Observer",
+      "url": "https://cdn.strait.example/vessel/smoke.jpg",
+      "dHash": "ff00ff00ff00ff00",
+      "originGroupId": "orig-strait-smoke",
+      "predictedCountry": "YE",
+      "actualCountry": "YE",
+      "confidence": 0.62
+    },
+    {
+      "id": "ref-redsea-01-repost",
+      "uploader": "maritime_mirror_02",
+      "outlet": "Maritime Mirror",
+      "url": "https://cdn.strait.example/vessel/smoke.jpg?format=jpg&name=large",
+      "dHash": "ff00ff00ff00ff02",
+      "originGroupId": "orig-strait-smoke",
+      "predictedCountry": "YE",
+      "actualCountry": "YE",
+      "confidence": 0.74
+    },
+    {
+      "id": "ref-levant-01",
+      "uploader": "coastline_alerts_03",
+      "outlet": "Coastline Alerts",
+      "url": "https://cdn.coastline.example/runway/closure.jpg",
+      "dHash": "123456789abcdef0",
+      "originGroupId": "orig-levant-runway",
+      "predictedCountry": "LB",
+      "actualCountry": "LB",
+      "confidence": 0.66
+    },
+    {
+      "id": "ref-levant-01-repost",
+      "uploader": "osint_portwatch_01",
+      "outlet": "PortWatch Channel",
+      "url": "https://cdn.coastline.example/runway/closure.jpg?w=640",
+      "dHash": "123456789abcdef1",
+      "originGroupId": "orig-levant-runway",
+      "predictedCountry": "LB",
+      "actualCountry": "LB",
+      "confidence": 0.78
+    },
+    {
+      "id": "ref-substation-01",
+      "uploader": "grid_monitor_07",
+      "outlet": "Grid Monitor",
+      "url": "https://cdn.grid.example/substation/flash.jpg",
+      "dHash": "2468ace013579bdf",
+      "originGroupId": "orig-grid-flash",
+      "predictedCountry": "SD",
+      "actualCountry": "SD",
+      "confidence": 0.59
+    },
+    {
+      "id": "ref-substation-02",
+      "uploader": "grid_monitor_07",
+      "outlet": "Grid Monitor",
+      "url": "https://cdn.grid.example/substation/dark.jpg",
+      "dHash": "8844221188442211",
+      "originGroupId": "orig-grid-dark",
+      "predictedCountry": "SD",
+      "actualCountry": "SD",
+      "confidence": 0.85
+    },
+    {
+      "id": "ref-corridor-01",
+      "uploader": "energy_wire_05",
+      "outlet": "Energy Wire",
+      "url": "https://cdn.energy.example/pipeline/valve.jpg",
+      "dHash": "77ee33bb77ee33bb",
+      "originGroupId": "orig-energy-valve",
+      "predictedCountry": "IQ",
+      "actualCountry": "IQ",
+      "confidence": 0.89
+    },
+    {
+      "id": "ref-border-01-ambig",
+      "uploader": "strait_observer_06",
+      "outlet": "Strait Observer",
+      "url": "https://cdn.strait.example/generic/convoy.jpg",
+      "dHash": "0011223344556677",
+      "originGroupId": "orig-strait-convoy",
+      "predictedCountry": "DJ",
+      "actualCountry": "YE",
+      "confidence": 0.72
+    },
+    {
+      "id": "ref-canal-01",
+      "uploader": "coastline_alerts_03",
+      "outlet": "Coastline Alerts",
+      "url": "https://cdn.coastline.example/canal/tug.jpg",
+      "dHash": "fedcba9876543210",
+      "originGroupId": "orig-coastline-tug",
+      "predictedCountry": "EG",
+      "actualCountry": "EG",
+      "confidence": 0.92
+    },
+    {
+      "id": "ref-rail-01",
+      "uploader": "refinery_spotter_04",
+      "outlet": "Refinery Spotter",
+      "url": "https://cdn.refinery.example/rail/siding.jpg",
+      "dHash": "1199337755bbddff",
+      "originGroupId": "orig-refinery-rail",
+      "predictedCountry": "UA",
+      "actualCountry": "UA",
+      "confidence": 0.94
+    }
+  ],
+  "evaluationSamples": [
+    {
+      "id": "eval-unseen-01-miss-road",
+      "uploader": "unseen_field_cam_101",
+      "outlet": "Unseen Local Feed 101",
+      "url": "https://cdn.unseen101.example/clip/highway.jpg",
+      "dHash": "00ff00ff00ff00ff",
+      "originGroupId": "orig-unseen-101-road",
+      "predictedCountry": "RO",
+      "actualCountry": "UA",
+      "confidence": 0.54
+    },
+    {
+      "id": "eval-unseen-02-miss-skyline",
+      "uploader": "unseen_local_lens_102",
+      "outlet": "Unseen Local Lens 102",
+      "url": "https://cdn.unseen102.example/clip/skyline.jpg",
+      "dHash": "9966996699669966",
+      "originGroupId": "orig-unseen-102-skyline",
+      "predictedCountry": "JO",
+      "actualCountry": "SY",
+      "confidence": 0.61
+    },
+    {
+      "id": "eval-unseen-03-miss-depot",
+      "uploader": "unseen_desert_watch_103",
+      "outlet": "Unseen Desert Watch 103",
+      "url": "https://cdn.unseen103.example/clip/depot.jpg",
+      "dHash": "3c3c3c3c3c3c3c3c",
+      "originGroupId": "orig-unseen-103-depot",
+      "predictedCountry": "TR",
+      "actualCountry": "IQ",
+      "confidence": 0.68
+    },
+    {
+      "id": "eval-unseen-04-miss-harbor",
+      "uploader": "unseen_maghreb_eye_104",
+      "outlet": "Unseen Maghreb Eye 104",
+      "url": "https://cdn.unseen104.example/clip/harbor.jpg",
+      "dHash": "6969696969696969",
+      "originGroupId": "orig-unseen-104-harbor",
+      "predictedCountry": "EG",
+      "actualCountry": "LY",
+      "confidence": 0.72
+    },
+    {
+      "id": "eval-unseen-05-hit-pier",
+      "uploader": "unseen_field_cam_101",
+      "outlet": "Unseen Local Feed 101",
+      "url": "https://cdn.unseen101.example/clip/pier.jpg",
+      "dHash": "d2d2d2d2d2d2d2d2",
+      "originGroupId": "orig-unseen-101-pier",
+      "predictedCountry": "UA",
+      "actualCountry": "UA",
+      "confidence": 0.75
+    },
+    {
+      "id": "eval-unseen-06-hit-terminal",
+      "uploader": "unseen_caspian_post_105",
+      "outlet": "Unseen Caspian Post 105",
+      "url": "https://cdn.unseen105.example/clip/terminal.jpg",
+      "dHash": "4b4b4b4b4b4b4b4b",
+      "originGroupId": "orig-unseen-105-terminal",
+      "predictedCountry": "AZ",
+      "actualCountry": "AZ",
+      "confidence": 0.77
+    },
+    {
+      "id": "eval-unseen-07-hit-bridge",
+      "uploader": "unseen_local_lens_102",
+      "outlet": "Unseen Local Lens 102",
+      "url": "https://cdn.unseen102.example/clip/bridge.jpg",
+      "dHash": "a5a55a5aa5a55a5a",
+      "originGroupId": "orig-unseen-102-bridge",
+      "predictedCountry": "SY",
+      "actualCountry": "SY",
+      "confidence": 0.81
+    },
+    {
+      "id": "eval-unseen-08-hit-airfield",
+      "uploader": "unseen_desert_watch_103",
+      "outlet": "Unseen Desert Watch 103",
+      "url": "https://cdn.unseen103.example/clip/airfield.jpg",
+      "dHash": "0a5f0a5f0a5f0a5f",
+      "originGroupId": "orig-unseen-103-airfield",
+      "predictedCountry": "IQ",
+      "actualCountry": "IQ",
+      "confidence": 0.84
+    },
+    {
+      "id": "eval-unseen-09-hit-grid",
+      "uploader": "unseen_maghreb_eye_104",
+      "outlet": "Unseen Maghreb Eye 104",
+      "url": "https://cdn.unseen104.example/clip/grid.jpg",
+      "dHash": "e1e11e1ee1e11e1e",
+      "originGroupId": "orig-unseen-104-grid",
+      "predictedCountry": "LY",
+      "actualCountry": "LY",
+      "confidence": 0.87
+    },
+    {
+      "id": "eval-unseen-10-hit-port",
+      "uploader": "unseen_caspian_post_105",
+      "outlet": "Unseen Caspian Post 105",
+      "url": "https://cdn.unseen105.example/clip/port.jpg",
+      "dHash": "70708f8f70708f8f",
+      "originGroupId": "orig-unseen-105-port",
+      "predictedCountry": "KZ",
+      "actualCountry": "KZ",
+      "confidence": 0.90
+    },
+    {
+      "id": "eval-unseen-11-hit-dock",
+      "uploader": "unseen_field_cam_101",
+      "outlet": "Unseen Local Feed 101",
+      "url": "https://cdn.unseen101.example/clip/dock.jpg",
+      "dHash": "c3c30f0fc3c30f0f",
+      "originGroupId": "orig-unseen-101-dock",
+      "predictedCountry": "UA",
+      "actualCountry": "UA",
+      "confidence": 0.93
+    },
+    {
+      "id": "eval-unseen-12-hit-refinery",
+      "uploader": "unseen_caspian_post_105",
+      "outlet": "Unseen Caspian Post 105",
+      "url": "https://cdn.unseen105.example/clip/refinery.jpg",
+      "dHash": "1e2d3c4b5a697887",
+      "originGroupId": "orig-unseen-105-refinery",
+      "predictedCountry": "AZ",
+      "actualCountry": "AZ",
+      "confidence": 0.96
+    }
+  ]
+}

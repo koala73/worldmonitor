@@ -13,10 +13,19 @@
  */
 
 import { PINNED_WEBCAMS_KEY, normalizePinnedWebcamsPreference, normalizeWebcamPreferences } from '../../shared/pinned-webcams';
+import { ACCOUNT_WIDE_PREFERENCE_KEYS } from '../../shared/cloud-preferences-contract';
 import {
   ACCOUNT_PROVENANCE_SYNC_KEYS,
   CLOUD_SYNC_KEYS,
+  LAST_SIGNED_IN_AS_KEY,
+  MARKET_ACCOUNT_WATCHLISTS_KEY,
+  MARKET_CATALOG_SELECTION_STORAGE_KEY,
+  MARKET_DEVICE_WATCHLIST_KEY,
+  MARKET_WATCHLIST_STORAGE_KEY,
+  localPrefsBelongToAccount,
+  parsePersistedDirtyKeys,
   resolveCloudBlobKeyAction,
+  type CloudBlobKeyAction,
   type CloudSyncKey,
 } from './sync-keys';
 import { isDesktopRuntime } from '@/services/runtime';
@@ -28,12 +37,17 @@ import {
   CANADA_DEPTH_OPT_IN_SOURCES,
   CRISIS_FLOOR_OPT_IN_SOURCES,
   CURATED_REGIONAL_OPT_IN_SOURCES,
-  FEEDS,
+  GERMAN_RSS_SOURCES,
+  BRAZIL_OPT_IN_SOURCES,
+  COUNTRY_COVERAGE_OPT_IN_SOURCES,
+  PUBLISHER_DIRECT_OPT_IN_SOURCES,
+  FEEDS_META as FEEDS,
   FRONTLINE_EUROPE_PROTECTED_SOURCES,
   getStrategicDefaultSources,
-  INTEL_SOURCES,
-} from '@/config/feeds';
+  INTEL_SOURCES_META as INTEL_SOURCES,
+} from '@/config/feeds-meta';
 import { FREE_MAX_SOURCES } from '@/config/panels';
+import { getCurrentLanguage } from '@/services/i18n';
 import { computeCapDisabledSources } from '@/services/source-cap';
 import {
   buildPreStrategicDefaultDisabledStates,
@@ -44,7 +58,6 @@ import {
   buildMigrations,
   isRegionalFeedRolloutMigrationAmbiguous,
   mergeCloudWithLocalDirty,
-  parsePersistedDirtyKeys,
   settledDirtyKeys,
   unionPersistedDirtyKeys,
   withoutPersistedDirtyKeys,
@@ -67,17 +80,20 @@ import {
   safeStorageSetChecked,
 } from '@/utils/safe-storage';
 
+import {
+  CLOUD_PREFS_APPLIED_EVENT,
+  CLOUD_PREFS_READY_EVENT,
+  CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT,
+  type CloudPrefsAppliedDetail as CloudPrefsAppliedDetailOf,
+} from './cloud-prefs-events';
+export { CLOUD_PREFS_APPLIED_EVENT };
+export { CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT };
 export { isTemporaryCloudPrefsStatus, parseRetryAfterSeconds } from './cloud-prefs-retry';
 
 
 const ENABLED = import.meta.env.VITE_CLOUD_PREFS_ENABLED === 'true';
-export const CLOUD_PREFS_APPLIED_EVENT = 'wm:cloud-prefs-applied';
-export const CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT = 'wm:cloud-prefs-sign-in-terminal';
 
-export interface CloudPrefsAppliedDetail {
-  keys: CloudSyncKey[];
-  syncVersion?: number;
-}
+export type CloudPrefsAppliedDetail = CloudPrefsAppliedDetailOf<CloudSyncKey>;
 
 export interface CloudPrefsSignInTerminalDetail {
   accountId: string;
@@ -95,7 +111,6 @@ export interface CloudPrefsSignInOptions {
 const KEY_SYNC_VERSION = 'wm-cloud-sync-version';
 const KEY_LAST_SYNC_AT = 'wm-last-sync-at';
 const KEY_SYNC_STATE = 'wm-cloud-sync-state';
-const KEY_LAST_SIGNED_IN_AS = 'wm-last-signed-in-as';
 const KEY_DIRTY_KEYS = 'wm-cloud-prefs-dirty-keys';
 // Tracks the schema version of the LOCAL blob (i.e. what's in localStorage
 // right now). Distinct from the cloud row's schemaVersion. Required because
@@ -106,7 +121,7 @@ const KEY_DIRTY_KEYS = 'wm-cloud-prefs-dirty-keys';
 // the new schema version. Defaults to 1 when missing (assumes oldest).
 const KEY_LOCAL_SCHEMA_VERSION = 'wm-cloud-prefs-local-schema-version';
 
-const CURRENT_PREFS_SCHEMA_VERSION = 9;
+const CURRENT_PREFS_SCHEMA_VERSION = 13;
 const CLOUD_PREFS_REQUEST_TIMEOUT_MS = 15_000;
 
 // Migrations live in cloud-prefs-migrations.ts to keep them testable —
@@ -142,6 +157,7 @@ const CLOUD_PREFS_REQUEST_TIMEOUT_MS = 15_000;
 // Schema 6 already ran; a new App.ts key alone is not enough.
 // Schema 8 (#6813-#6830): add the validated crisis-desk opt-in companions.
 // Schema 9 (#7748): keep the new curated regional desks opt-in for returners.
+// Schema 10 (#10102/#10103): German RSS defaults only for German UI language.
 let _migrations: ReturnType<typeof buildMigrations> | null = null;
 let _regionalRolloutTargets: ReturnType<typeof buildRegionalFeedRolloutMigrationTargets> | null = null;
 
@@ -150,6 +166,7 @@ function getRegionalRolloutTargets(): ReturnType<typeof buildRegionalFeedRollout
   return _regionalRolloutTargets;
 }
 
+/** Cache migration configuration while keeping the German-default locale lookup dynamic. */
 function getMigrations(): ReturnType<typeof buildMigrations> {
   if (_migrations) return _migrations;
   const legacyPreStrategicDefaultDisabled = new Set(
@@ -186,6 +203,15 @@ function getMigrations(): ReturnType<typeof buildMigrations> {
     curatedRegional: {
       optInSources: CURATED_REGIONAL_OPT_IN_SOURCES,
     },
+    germanRss: {
+      sources: GERMAN_RSS_SOURCES,
+      locale: getCurrentLanguage,
+    },
+    countryCoverage: { optInSources: COUNTRY_COVERAGE_OPT_IN_SOURCES },
+    brazil: {
+      optInSources: BRAZIL_OPT_IN_SOURCES,
+    },
+    publisherDirect: { optInSources: PUBLISHER_DIRECT_OPT_IN_SOURCES },
   });
   return _migrations;
 }
@@ -293,7 +319,8 @@ function persistDirtyKeys(): void {
 
 function hydrateDirtyKeysFromStorage(userId: string): void {
   try {
-    _dirtyKeys.clear();
+    const preserveInMemory = _dirtyKeysUserId === userId;
+    if (!preserveInMemory) _dirtyKeys.clear();
     _dirtyKeysUserId = userId;
     // Not review-reported; found auditing the rest of this class. A failed read
     // degrades to "no persisted markers", and the empty in-memory set is then
@@ -309,6 +336,28 @@ function hydrateDirtyKeysFromStorage(userId: string): void {
   } catch {
     // localStorage unavailable: the in-memory set remains the best effort.
   }
+}
+
+let _pendingSignInMetadataUserId: string | null = null;
+
+/**
+ * Claim dirty-key ownership for `userId` synchronously before awaiting async
+ * pre-sign-in work (such as loading the lazy tab-sync driver), so preference
+ * writes made during that wait are persisted under `userId` and survive cloud
+ * reconciliation. Uploads stay blocked until `onSignIn` initializes `userId`'s
+ * account metadata (so a slow import can never POST with a prior account's
+ * sync version). If a different account was active, retires it first without
+ * overwriting `wm-last-signed-in-as`.
+ */
+export function prepareSignInDirtyKeyOwnership(userId: string): void {
+  if (!isEnabled()) return;
+  if (_dirtyKeysUserId !== null && _dirtyKeysUserId !== userId) onSignOut();
+  if (_debounceTimer !== null) {
+    clearTimeout(_debounceTimer);
+    _debounceTimer = null;
+  }
+  _pendingSignInMetadataUserId = userId;
+  hydrateDirtyKeysFromStorage(userId);
 }
 
 function markDirtyKey(key: CloudSyncKey): void {
@@ -358,6 +407,7 @@ let _retryTimer: ReturnType<typeof setTimeout> | null = null;
 let _signInRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let _pendingSignInRetryGeneration: number | null = null;
 let _authGeneration = 0;
+let _reconciledAuthGeneration = -1;
 const _syncOperations = new SerializedAsyncQueue();
 let _activeUploadPromise: Promise<void> | null = null;
 let _queuedUploadVariant = 'full';
@@ -400,6 +450,13 @@ function isEnabled(): boolean {
 
 export function isCloudSyncEnabled(): boolean {
   return isEnabled();
+}
+
+/** Local prefs can drive an account write once this sign-in has reconciled. */
+export function cloudPrefsReadyForAccount(userId: string): boolean {
+  if (!isEnabled()) return !accountSwitchUnfinished();
+  return (_pendingSignInMetadataUserId === null
+    && _dirtyKeysUserId === userId && _reconciledAuthGeneration === _authGeneration);
 }
 
 // ── State helpers ─────────────────────────────────────────────────────────────
@@ -456,6 +513,17 @@ function setState(s: SyncState): void {
 function buildCloudBlob(): Record<string, string> | null {
   const blob: Record<string, string> = {};
   for (const key of CLOUD_SYNC_KEYS) {
+    // A key another subsystem owns whose row value the last apply skipped:
+    // the local copy may still be another account's (until tab sync applies
+    // this one's), so the row keeps its own value, or stays without one.
+    // Nothing skipped means no apply ran (local was already in step with the
+    // row) and the local copy is this account's. Leaving it out would delete
+    // it from the row, since an upload replaces the whole blob.
+    const skipped = _cloudApplyExclusions.has(key) ? _skippedCloudKeys.get(key) : undefined;
+    if (skipped) {
+      if (skipped.action.kind === 'set') blob[key] = skipped.action.value;
+      continue;
+    }
     const read = safeStorageGetChecked(key);
     if (!read.ok) return null;
     if (read.value !== null) blob[key] = key === PINNED_WEBCAMS_KEY
@@ -469,6 +537,16 @@ function dispatchCloudPrefsApplied(keys: CloudSyncKey[], syncVersion?: number): 
   window.dispatchEvent(new CustomEvent<CloudPrefsAppliedDetail>(CLOUD_PREFS_APPLIED_EVENT, {
     detail: { keys, ...(syncVersion === undefined ? {} : { syncVersion }) },
   }));
+}
+
+function dispatchCloudPrefsReady(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CLOUD_PREFS_READY_EVENT));
+}
+
+function markCloudPrefsReconciled(authGeneration: number): void {
+  if (_authGeneration !== authGeneration || _reconciledAuthGeneration === authGeneration) return;
+  _reconciledAuthGeneration = authGeneration;
+  dispatchCloudPrefsReady();
 }
 
 function dispatchCloudPrefsSignInTerminal(
@@ -492,29 +570,299 @@ function dispatchCloudPrefsSignInTerminal(
   ));
 }
 
+/** The `sub` claim of a Clerk JWT, or null when the token cannot be read. */
+function tokenSubject(token: string): string | null {
+  const payload = token.split('.')[1];
+  if (!payload) return null;
+  try {
+    const b64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const claims = JSON.parse(
+      atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)),
+    ) as { sub?: unknown };
+    return typeof claims.sub === 'string' && claims.sub ? claims.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether `token` belongs to the account the local sync state is positioned
+ * in, so that a write signed with it lands in that account's row.
+ *
+ * Clerk can make another account active (multi-session setActive) before the
+ * app observes the switch and calls onSignIn. A write that fetches its token in
+ * that gap gets the NEW account's token while carrying the previous account's
+ * preferences and sync version; when the versions match, the server accepts it
+ * and the new account's row is overwritten (SM-015). The auth generation cannot
+ * catch this, because nothing has bumped it yet.
+ *
+ * The owner is the account this page signed in, else the account that last
+ * started a sign-in here. With neither, the write is safe only while the
+ * local sync version is zero, i.e. not positioned in anyone's row: an upload
+ * with no account signed in advances the version without recording an owner,
+ * so a nonzero version with no recorded owner may be another account's.
+ */
+function tokenOwnsSyncState(token: string, accountId?: string): boolean {
+  const read = safeStorageGetChecked(LAST_SIGNED_IN_AS_KEY);
+  if (!read.ok) return false;
+  const owner = accountId ?? _dirtyKeysUserId ?? read.value;
+  if (owner === null) return getSyncVersionChecked() === 0;
+  // The stored owner can move first when another tab switches accounts.
+  return read.value === owner && tokenSubject(token) === owner;
+}
+
+type AccountWatchlist = { catalog: string | null; entries: string | null };
+/**
+ * `leaving` names the account a switch started from. It matches the stored
+ * account only while that switch has not finished: the saved picks of both
+ * accounts stay until it does.
+ */
+type AccountWatchlists = { accounts: Record<string, AccountWatchlist>; leaving: string | null };
+const ACCOUNT_WATCHLISTS_MAX = 5;
+
+/** The stored per-account watchlists, or undefined when they could not be read. */
+function readAccountWatchlists(): AccountWatchlists | undefined {
+  const read = safeStorageGetChecked(MARKET_ACCOUNT_WATCHLISTS_KEY);
+  if (!read.ok) return undefined;
+  const watchlists: AccountWatchlists = { accounts: {}, leaving: null };
+  let parsed: unknown = null;
+  try { parsed = read.value === null ? null : JSON.parse(read.value); } catch { /* unreadable: start over */ }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return watchlists;
+  const { accounts, leaving } = parsed as { accounts?: unknown; leaving?: unknown };
+  if (typeof leaving === 'string') watchlists.leaving = leaving;
+  if (!accounts || typeof accounts !== 'object' || Array.isArray(accounts)) return watchlists;
+  for (const [account, value] of Object.entries(accounts as Record<string, unknown>)) {
+    const { catalog, entries } = (value ?? {}) as { catalog?: unknown; entries?: unknown };
+    watchlists.accounts[account] = {
+      catalog: typeof catalog === 'string' ? catalog : null,
+      entries: typeof entries === 'string' ? entries : null,
+    };
+  }
+  return watchlists;
+}
+
+/**
+ * Without cloud sync, storage can hold part of another account's picks until
+ * a switch away from the stored account finishes, so they are not the stored
+ * account's watchlist yet.
+ */
+function accountSwitchUnfinished(): boolean {
+  const owner = safeStorageGetChecked(LAST_SIGNED_IN_AS_KEY);
+  const watchlists = readAccountWatchlists();
+  if (!owner.ok || !watchlists) return true;
+  return owner.value !== null && watchlists.leaving === owner.value;
+}
+
+function writeAccountWatchlists({ accounts, leaving }: AccountWatchlists, { cap = true } = {}): boolean {
+  // Insertion order is recency: the most recently stored accounts are kept.
+  const kept = cap ? Object.keys(accounts).slice(-ACCOUNT_WATCHLISTS_MAX) : Object.keys(accounts);
+  if (kept.length === 0 && leaving === null) return safeStorageRemoveChecked(MARKET_ACCOUNT_WATCHLISTS_KEY);
+  return safeStorageSetChecked(MARKET_ACCOUNT_WATCHLISTS_KEY, JSON.stringify({
+    accounts: Object.fromEntries(kept.map((account) => [account, accounts[account]])),
+    ...(leaving === null ? {} : { leaving }),
+  }));
+}
+
 /**
  * Returns false when prior-account ownership could not be DETERMINED.
  *
- * Absent legitimately means "no prior account, nothing to clear". A failed read
- * degrading to null is indistinguishable from that, and skipping the cleanup on
+ * Absent means "no recorded prior account": ownership sidecars stay and
+ * unclaimed watchlist picks remain available as a device draft. A failed read
+ * degrading to null is indistinguishable from that, and skipping cleanup on
  * an account transition leaves account A's ownership sidecars in place for B —
  * so tier reconciliation attributes A's gate decisions to B (#7833 review).
  * Provenance is exactly the kind of question to fail closed on.
  */
-function clearForeignOwnershipSidecars(userId: string): boolean {
-  const read = safeStorageGetChecked(KEY_LAST_SIGNED_IN_AS);
+function prepareLocalPrefsForAccount(userId: string): boolean {
+  const read = safeStorageGetChecked(LAST_SIGNED_IN_AS_KEY);
   if (!read.ok) return false;
   const lastSignedInAs = read.value;
-  if (lastSignedInAs === null || lastSignedInAs === userId) return true;
+  // Without cloud sync no row restores an account's picks, so the device
+  // keeps each account's watchlist for its return.
+  const accountWatchlists = isEnabled() ? null : readAccountWatchlists();
+  if (accountWatchlists === undefined) return false;
+  // A switch away from the stored account stopped part way: storage can hold
+  // part of the other account's picks, and the stored account's saved picks
+  // are the real ones.
+  const interrupted = lastSignedInAs !== null && accountWatchlists?.leaving === lastSignedInAs;
+  if (lastSignedInAs === userId && !interrupted) return true;
+  const switching = lastSignedInAs !== userId;
 
-  // Preferences intentionally survive sign-out, but ownership sidecars are
-  // account provenance. If the next account has a legacy row that omits them,
-  // keeping the prior account's local values attributes A's gate decisions to
-  // B. B's explicit cloud values will still be applied later in this attempt.
-  for (const key of ACCOUNT_PROVENANCE_SYNC_KEYS) {
-    if (!safeStorageRemoveChecked(key)) return false;
+  const watchlistKeys: CloudSyncKey[] = [MARKET_CATALOG_SELECTION_STORAGE_KEY, MARKET_WATCHLIST_STORAGE_KEY];
+  const dirty = safeStorageGetChecked(KEY_DIRTY_KEYS);
+  if (!dirty.ok) return false;
+  const owned = new Set(parsePersistedDirtyKeys(dirty.value, watchlistKeys, userId));
+  // With no prior account recorded, this account's unsynced edits stay.
+  const accountKeys = lastSignedInAs === null ? watchlistKeys.filter((key) => !owned.has(key)) : [...watchlistKeys];
+  const local = new Map<CloudSyncKey, string | null>();
+  for (const key of accountKeys) {
+    const value = safeStorageGetChecked(key);
+    if (!value.ok) return false;
+    local.set(key, value.value);
   }
+  const catalog = local.get(MARKET_CATALOG_SELECTION_STORAGE_KEY) ?? null;
+  const entries = local.get(MARKET_WATCHLIST_STORAGE_KEY) ?? null;
+  if (lastSignedInAs === null) {
+    if (catalog !== null || entries !== null) {
+      const draft = safeStorageGetChecked(MARKET_DEVICE_WATCHLIST_KEY);
+      if (!draft.ok) return false;
+      // The first copy can include keys already removed by an interrupted attempt.
+      if (draft.value === null && !safeStorageSetChecked(MARKET_DEVICE_WATCHLIST_KEY, JSON.stringify({
+        catalog, entries,
+      }))) return false;
+    }
+  } else if (switching) {
+    // Another account's picks are in storage, so a marker this account left
+    // cannot mark its own edit: kept, it would upload those picks into this
+    // account's row, and with the value cleared it would delete the row's
+    // watchlist. The cloud row decides.
+    if (owned.size > 0) {
+      const remaining = withoutPersistedDirtyKeys(dirty.value, CLOUD_SYNC_KEYS, userId, owned);
+      if (!(remaining.keys.length > 0
+        ? safeStorageSetChecked(KEY_DIRTY_KEYS, JSON.stringify(remaining))
+        : safeStorageRemoveChecked(KEY_DIRTY_KEYS))) return false;
+    }
+    // The stored record can belong to another tab's account by now, so it
+    // does not list every marker this page holds.
+    if (_dirtyKeysUserId === userId) for (const key of watchlistKeys) _dirtyKeys.delete(key);
+    accountKeys.push(...ACCOUNT_PROVENANCE_SYNC_KEYS);
+  }
+  if (accountWatchlists && lastSignedInAs !== null) {
+    const { accounts } = accountWatchlists;
+    // A resumed switch keeps the picks saved when it started.
+    if (!interrupted) {
+      delete accounts[lastSignedInAs];
+      if (catalog !== null || entries !== null) accounts[lastSignedInAs] = { catalog, entries };
+    }
+    // Both accounts' saved picks stay until the switch finishes.
+    const incoming = accounts[userId];
+    if (incoming) {
+      delete accounts[userId];
+      accounts[userId] = incoming;
+    }
+    accountWatchlists.leaving = lastSignedInAs;
+    // The limit applies once the switch finishes and drops the incoming entry.
+    if (!writeAccountWatchlists(accountWatchlists, { cap: false })) return false;
+  }
+  const restored = accountWatchlists?.accounts[userId];
+  // Suppress dirty tracking so clearing device or prior-account picks cannot
+  // override values from this account's cloud row.
+  const changedKeys: CloudSyncKey[] = [];
+  const wasSuppressed = _suppressPatch;
+  _suppressPatch = true;
+  try {
+    for (const key of accountKeys) {
+      const value = key === MARKET_CATALOG_SELECTION_STORAGE_KEY ? restored?.catalog
+        : key === MARKET_WATCHLIST_STORAGE_KEY ? restored?.entries : null;
+      const outcome = writeCloudKey(key, typeof value === 'string' ? { kind: 'set', value } : { kind: 'remove' });
+      if (outcome === 'failed') return false;
+      if (outcome === 'changed') changedKeys.push(key);
+    }
+  } finally {
+    _suppressPatch = wasSuppressed;
+  }
+  // The sync version is A's position in A's row. onSignOut removes it, but a
+  // page can boot straight into B without having observed A's sign-out (A
+  // signed out where cloud sync does not run, or the session lapsed while the
+  // tab was closed). Left in place, B's sign-in compares B's row against A's
+  // version: equal versions take the local-upload branch and post A's
+  // preferences into B's row with B's token (SM-015).
+  //
+  // An absent marker does not prove the version is this account's: profiles
+  // older than the marker, or older than recording it at sign-in entry, can
+  // hold a version with no marker. Cost of clearing for the same account: one
+  // cloud-first reconcile, with its dirty keys merged over the cloud row.
+  if (switching) {
+    if (!safeStorageRemoveChecked(KEY_SYNC_VERSION)) return false;
+    safeStorageRemove(KEY_LAST_SYNC_AT);
+    if (!safeStorageSetChecked(LAST_SIGNED_IN_AS_KEY, userId)) return false;
+  }
+  if (accountWatchlists) {
+    // The switch is finished once the stored account changes, so a failed
+    // cleanup only leaves this account's saved picks until its next switch
+    // away replaces them. A recovery for the stored account is not finished
+    // until the cleanup lands.
+    delete accountWatchlists.accounts[userId];
+    accountWatchlists.leaving = null;
+    if (!writeAccountWatchlists(accountWatchlists) && !switching) return false;
+  }
+  dispatchCloudPrefsApplied(changedKeys);
   return true;
+}
+
+// Keys another subsystem owns for now. Synced dashboard tabs (#11141) carry
+// the panel layout per tab, so while tab sync runs the blob's panel keys,
+// which hold whichever tab another device last had open, must not land here.
+let _cloudApplyExclusions: ReadonlySet<string> = new Set();
+/**
+ * The last cloud apply's values for excluded keys, with the local value each
+ * replaced. If the owner stops (tab sync failing), the key still gets the
+ * cloud value it skipped, unless the local value has changed since.
+ */
+const _skippedCloudKeys = new Map<CloudSyncKey, { action: CloudBlobKeyAction; localAtSkip: string | null }>();
+let _skippedCloudSyncVersion: number | undefined;
+
+/**
+ * Stop (or, with an empty list, resume) applying these keys from the cloud
+ * blob. While the last cloud apply holds a skipped value for one, uploads
+ * send that row value instead of the device's copy. The local schema migration still
+ * applies them: only cloud-derived values are skipped. A key taken out of
+ * the list gets the value the last cloud apply skipped for it.
+ */
+export function setCloudBlobApplyExclusions(keys: readonly CloudSyncKey[]): void {
+  const next = new Set<string>(keys);
+  const released = [..._skippedCloudKeys.keys()].filter((key) => !next.has(key));
+  _cloudApplyExclusions = next;
+  if (released.length === 0) return;
+  const changedKeys: CloudSyncKey[] = [];
+  _suppressPatch = true;
+  try {
+    for (const key of released) {
+      const skipped = _skippedCloudKeys.get(key)!;
+      _skippedCloudKeys.delete(key);
+      const now = safeStorageGetChecked(key);
+      if (!now.ok || now.value !== skipped.localAtSkip) continue;
+      if (writeCloudKey(key, skipped.action) === 'changed') changedKeys.push(key);
+    }
+  } finally {
+    _suppressPatch = false;
+  }
+  dispatchCloudPrefsApplied(changedKeys, _skippedCloudSyncVersion);
+}
+
+/**
+ * Forget the cloud values the last apply skipped. They belong to the account
+ * that was signed in then; call this when another account signs in, before
+ * anything lifts the exclusions.
+ */
+export function dropSkippedCloudBlobValues(): void {
+  _skippedCloudKeys.clear();
+}
+
+/** Write one key's cloud value. The caller holds `_suppressPatch`. */
+function writeCloudKey(key: CloudSyncKey, action: CloudBlobKeyAction): 'changed' | 'same' | 'failed' {
+  // The pre-read decides whether to ANNOUNCE the key, and a failed read
+  // degrading to null answers wrongly in both directions: a `set` looks
+  // different when it was not, and a `remove` looks absent when it was
+  // present — so the deletion lands but is never announced, and consumers
+  // keep serving the removed preference until a reload (#7833 review).
+  //
+  // On an undeterminable pre-read this ANNOUNCES the key rather than
+  // aborting, which is a deliberate departure from the suggested fix. The
+  // write itself is separately checked, so storage is already correct; a
+  // spurious announcement just makes consumers re-read a key that did not
+  // change, which is a no-op. Aborting would fail a whole reconciliation
+  // over a recoverable read, and announcing self-heals.
+  if (action.kind === 'keep') return 'same';
+  const before = safeStorageGetChecked(key);
+  if (action.kind === 'set') {
+    const shouldAnnounce = !before.ok || before.value !== action.value;
+    if (!safeStorageSetChecked(key, action.value)) return 'failed';
+    return shouldAnnounce ? 'changed' : 'same';
+  }
+  const shouldAnnounce = !before.ok || before.value !== null;
+  if (!safeStorageRemoveChecked(key)) return 'failed';
+  return shouldAnnounce ? 'changed' : 'same';
 }
 
 /**
@@ -532,9 +880,17 @@ function clearForeignOwnershipSidecars(userId: string): boolean {
  * `changedKeys` now records only writes that actually landed, so a consumer of
  * CLOUD_PREFS_APPLIED cannot re-read storage for a key that never changed.
  */
-function applyCloudBlob(data: Record<string, unknown>, syncVersion?: number): boolean {
+function applyCloudBlob(
+  data: Record<string, unknown>,
+  syncVersion?: number,
+  source: 'cloud' | 'local-migration' = 'cloud',
+): boolean {
   const changedKeys: CloudSyncKey[] = [];
   let allWritesLanded = true;
+  if (source === 'cloud') {
+    _skippedCloudKeys.clear();
+    _skippedCloudSyncVersion = syncVersion;
+  }
   _suppressPatch = true;
   try {
     for (const key of CLOUD_SYNC_KEYS) {
@@ -543,35 +899,14 @@ function applyCloudBlob(data: Record<string, unknown>, syncVersion?: number): bo
       // client during rolling deployments. See resolveCloudBlobKeyAction.
       const action = resolveCloudBlobKeyAction(key, data);
       if (action.kind === 'keep') continue;
-      // The pre-read decides whether to ANNOUNCE the key, and a failed read
-      // degrading to null answers wrongly in both directions: a `set` looks
-      // different when it was not, and a `remove` looks absent when it was
-      // present — so the deletion lands but is never announced, and consumers
-      // keep serving the removed preference until a reload (#7833 review).
-      //
-      // On an undeterminable pre-read this ANNOUNCES the key rather than
-      // aborting, which is a deliberate departure from the suggested fix. The
-      // write itself is separately checked, so storage is already correct; a
-      // spurious announcement just makes consumers re-read a key that did not
-      // change, which is a no-op. Aborting would fail a whole reconciliation
-      // over a recoverable read, and announcing self-heals.
-      if (action.kind === 'set') {
-        const before = safeStorageGetChecked(key);
-        const shouldAnnounce = !before.ok || before.value !== action.value;
-        if (safeStorageSetChecked(key, action.value)) {
-          if (shouldAnnounce) changedKeys.push(key);
-        } else {
-          allWritesLanded = false;
-        }
-      } else {
-        const before = safeStorageGetChecked(key);
-        const shouldAnnounce = !before.ok || before.value !== null;
-        if (safeStorageRemoveChecked(key)) {
-          if (shouldAnnounce) changedKeys.push(key);
-        } else {
-          allWritesLanded = false;
-        }
+      if (source === 'cloud' && _cloudApplyExclusions.has(key)) {
+        const local = safeStorageGetChecked(key);
+        if (local.ok) _skippedCloudKeys.set(key, { action, localAtSkip: local.value });
+        continue;
       }
+      const outcome = writeCloudKey(key, action);
+      if (outcome === 'changed') changedKeys.push(key);
+      else if (outcome === 'failed') allWritesLanded = false;
     }
   } finally {
     _suppressPatch = false;
@@ -586,18 +921,28 @@ interface AppliedMigrations {
   dataChanged: boolean;
 }
 
+/** Local startup markers preserve later choices; incoming cloud rows still migrate. */
 function applyMigrationsWithSchemaVersion(
   data: Record<string, unknown>,
   fromVersion: number,
+  germanRssAlreadyApplied = false,
+  brazilAlreadyApplied = false,
+  countryCoverageAlreadyApplied = false,
+  publisherDirectAlreadyApplied = false,
 ): AppliedMigrations {
   if (fromVersion >= CURRENT_PREFS_SCHEMA_VERSION) {
     return { data, schemaVersion: CURRENT_PREFS_SCHEMA_VERSION, dataChanged: false };
   }
+  const migrations = { ...getMigrations() };
+  if (germanRssAlreadyApplied) migrations[10] = (value) => value;
+  if (brazilAlreadyApplied) migrations[11] = (value) => value;
+  if (countryCoverageAlreadyApplied) migrations[12] = (value) => value;
+  if (publisherDirectAlreadyApplied) migrations[13] = (value) => value;
   const migrated = applyMigrationChainWithSchemaVersion(
     data,
     fromVersion,
     CURRENT_PREFS_SCHEMA_VERSION,
-    getMigrations(),
+    migrations,
     (version, migrationData) => (
       version === 5
       && isRegionalFeedRolloutMigrationAmbiguous(migrationData, getRegionalRolloutTargets())
@@ -668,9 +1013,26 @@ function migrateLocalBlobIfNeeded(): PreparedCloudBlob | null {
   if (localSchema >= CURRENT_PREFS_SCHEMA_VERSION) {
     return { data: blob, schemaVersion: CURRENT_PREFS_SCHEMA_VERSION };
   }
-  const migrated = applyMigrationsWithSchemaVersion(blob, localSchema);
+  // App startup applies this local default before users can edit sources.
+  // Skip repeating it over later choices; incoming cloud rows still migrate.
+  const germanRssMarker = safeStorageGetChecked('worldmonitor-german-rss-sources-v1');
+  if (!germanRssMarker.ok) return null;
+  const brazilMarker = safeStorageGetChecked('worldmonitor-brazil-optin-v1');
+  if (!brazilMarker.ok) return null;
+  const countryCoverageMarker = safeStorageGetChecked('worldmonitor-country-coverage-optin-v1');
+  if (!countryCoverageMarker.ok) return null;
+  const publisherDirectMarker = safeStorageGetChecked('worldmonitor-publisher-direct-optin-v1');
+  if (!publisherDirectMarker.ok) return null;
+  const migrated = applyMigrationsWithSchemaVersion(
+    blob,
+    localSchema,
+    germanRssMarker.value === 'done',
+    brazilMarker.value === 'done',
+    countryCoverageMarker.value === 'done',
+    publisherDirectMarker.value === 'done',
+  );
   const migratedData = migrated.data as Record<string, string>;
-  if (migratedData !== blob && !applyCloudBlob(migratedData)) {
+  if (migratedData !== blob && !applyCloudBlob(migratedData, undefined, 'local-migration')) {
     // The migrated blob did not land, so the local state is neither the old
     // snapshot nor the new one. Returning `blob` here — as an earlier round of
     // this fix did — hands callers a VALID PreparedCloudBlob, which they then
@@ -688,7 +1050,7 @@ function migrateLocalBlobIfNeeded(): PreparedCloudBlob | null {
 
 // ── Toast ─────────────────────────────────────────────────────────────────────
 
-function showUndoToast(prevBlobJson: string): void {
+function showUndoToast(prevBlobJson: string, { userId, authGeneration }: SignInAttempt): void {
   document.querySelector('.wm-sync-restore-toast')?.remove();
 
   const toast = document.createElement('div');
@@ -707,6 +1069,7 @@ function showUndoToast(prevBlobJson: string): void {
   toast.addEventListener('click', (e) => {
     const action = (e.target as HTMLElement).closest('[data-action]')?.getAttribute('data-action');
     if (action === 'undo') {
+      if (_authGeneration !== authGeneration || !localPrefsBelongToAccount(userId)) return;
       // Same checked-write contract as applyCloudBlob, for the same reason: a
       // rejected restore must not be announced as one. `restoredKeys` is built
       // from a read taken BEFORE the write, so an unchecked write would tell
@@ -858,9 +1221,48 @@ async function postCloudPrefs(
  * the post body — silently discarding the edit the user had just made (e.g. a
  * watchlist typed seconds earlier, then lost on the debounced upload's 409).
  */
-async function resolveConflictWithMerge(token: string, variant: string, callerGeneration: number): Promise<boolean> {
-  const fresh = await fetchCloudPrefs(token, variant);
+/**
+ * A variant's first row starts from the account's ACCOUNT_WIDE_PREFERENCE_KEYS
+ * values on the server when the upload omits them. Read the new row back and
+ * apply those keys here, unless the user changed one locally since the upload.
+ * Called only after the POST that created the row (syncVersion 1). Returns
+ * false when the row could not be read back (401, no row) or a key's write was
+ * refused, so the caller leaves the local version behind the row and a later
+ * sync applies it.
+ */
+async function adoptInheritedAccountWidePreferences(token: string, variant: string, callerGeneration: number): Promise<boolean> {
+  const row = await fetchCloudPrefs(token, variant);
   if (_authGeneration !== callerGeneration) return false;
+  if (!row || typeof row.data !== 'object' || row.data === null) return false;
+  const data = row.data as Record<string, unknown>;
+  const changedKeys: CloudSyncKey[] = [];
+  let allWritesLanded = true;
+  _suppressPatch = true;
+  try {
+    for (const key of ACCOUNT_WIDE_PREFERENCE_KEYS) {
+      const value = data[key];
+      if (typeof value !== 'string' || _dirtyKeys.has(key)) continue;
+      const outcome = writeCloudKey(key, { kind: 'set', value });
+      if (outcome === 'changed') changedKeys.push(key);
+      else if (outcome === 'failed') allWritesLanded = false;
+    }
+  } finally {
+    _suppressPatch = false;
+  }
+  if (changedKeys.length > 0) dispatchCloudPrefsApplied(changedKeys, row.syncVersion);
+  return allWritesLanded;
+}
+
+/** Adopt; true only when every inherited key landed and this sign-in generation is still current. */
+async function adoptAndConfirmGeneration(token: string, variant: string, callerGeneration: number): Promise<boolean> {
+  const adopted = await adoptInheritedAccountWidePreferences(token, variant, callerGeneration);
+  return adopted && _authGeneration === callerGeneration;
+}
+
+async function resolveConflictWithMerge(token: string, variant: string, callerGeneration: number): Promise<boolean> {
+  const account = safeStorageGet(LAST_SIGNED_IN_AS_KEY);
+  const fresh = await fetchCloudPrefs(token, variant);
+  if (_authGeneration !== callerGeneration || safeStorageGet(LAST_SIGNED_IN_AS_KEY) !== account) return false;
   if (!fresh) {
     setState('error');
     return false;
@@ -892,7 +1294,7 @@ async function resolveConflictWithMerge(token: string, variant: string, callerGe
     return false;
   }
   const retry = await postCloudPrefs(token, variant, merged, fresh.syncVersion, migratedCloud.schemaVersion);
-  if (_authGeneration !== callerGeneration) return false;
+  if (_authGeneration !== callerGeneration || safeStorageGet(LAST_SIGNED_IN_AS_KEY) !== account) return false;
   if ('conflict' in retry) {
     setState('conflict');
     return false;
@@ -924,6 +1326,7 @@ function completeSignInAttempt(
   outcome: CloudPrefsSignInTerminalDetail['outcome'],
 ): void {
   if (_authGeneration !== attempt.authGeneration) return;
+  if (outcome === 'synced') markCloudPrefsReconciled(attempt.authGeneration);
   if (_pendingSignInRetryGeneration === attempt.authGeneration) {
     _pendingSignInRetryGeneration = null;
   }
@@ -956,10 +1359,18 @@ function runSignInAttempt(attempt: SignInAttempt): Promise<void> {
         completeSignInAttempt(attempt, 'error');
         return;
       }
+      // Clerk already made another account active. Reading that account's row
+      // into this one's local state, or posting to it, would cross accounts;
+      // the sign-in for the account Clerk switched to supersedes this one.
+      if (!tokenOwnsSyncState(token, userId)) {
+        setState('error');
+        completeSignInAttempt(attempt, 'error');
+        return;
+      }
       _cachedToken = token;
 
       const cloud = await fetchCloudPrefs(token, variant);
-      if (_authGeneration !== myGeneration) return;
+      if (_authGeneration !== myGeneration || !localPrefsBelongToAccount(userId)) return;
 
       const localVersion = getSyncVersionChecked();
       if (localVersion === null) {
@@ -1024,7 +1435,7 @@ function runSignInAttempt(attempt: SignInAttempt): Promise<void> {
         safeStorageSet(KEY_LAST_SYNC_AT, String(Date.now()));
 
         if (isFirstEverSync && prevBlobJson && Object.keys(cloud.data).length > 0) {
-          showUndoToast(prevBlobJson);
+          showUndoToast(prevBlobJson, attempt);
         }
 
         setState('synced');
@@ -1050,7 +1461,7 @@ function runSignInAttempt(attempt: SignInAttempt): Promise<void> {
           getSyncVersion(),
           prepared.schemaVersion,
         );
-        if (_authGeneration !== myGeneration) return;
+        if (_authGeneration !== myGeneration || !localPrefsBelongToAccount(userId)) return;
 
         if ('conflict' in result) {
           // Merge instead of clobber — see resolveConflictWithMerge. The old
@@ -1060,10 +1471,17 @@ function runSignInAttempt(attempt: SignInAttempt): Promise<void> {
             completeSignInAttempt(attempt, 'error');
             return;
           }
-        } else if (setSyncVersion(result.syncVersion)) {
+        } else if (
+          // Adopt before advancing the local version: if the read-back fails,
+          // local stays behind the new row and the retry applies it.
+          (result.syncVersion !== 1 || await adoptAndConfirmGeneration(token, variant, myGeneration))
+          && setSyncVersion(result.syncVersion)
+        ) {
           clearSettledDirtyKeys(prepared.data);
           safeStorageSet(KEY_LAST_SYNC_AT, String(Date.now()));
           setState('synced');
+        } else if (_authGeneration !== myGeneration) {
+          return;
         } else {
         // The durable marker did not land. Settling dirty keys and reporting
         // synced on top of a stale version would claim a reconciliation that
@@ -1075,7 +1493,6 @@ function runSignInAttempt(attempt: SignInAttempt): Promise<void> {
       }
 
       if (_authGeneration === myGeneration) {
-        safeStorageSet(KEY_LAST_SIGNED_IN_AS, userId);
         completeSignInAttempt(attempt, 'synced');
       }
     } catch (err) {
@@ -1121,6 +1538,8 @@ export function onSignIn(
   options: CloudPrefsSignInOptions = {},
 ): Promise<void> {
   if (!isEnabled()) {
+    _pendingSignInMetadataUserId = null;
+    const accountReady = prepareLocalPrefsForAccount(userId);
     // The account handoff still needs a real terminal signal when cloud sync
     // is feature-disabled or unavailable in the desktop runtime. Without it,
     // tier-owned preferences remain deferred until the expiry timer fires.
@@ -1128,10 +1547,19 @@ export function onSignIn(
       userId,
       _authGeneration,
       options.handoffGeneration,
-      'skipped',
+      accountReady ? 'skipped' : 'error',
     );
+    if (accountReady) dispatchCloudPrefsReady();
     return Promise.resolve();
   }
+
+  // Clerk can switch the active account from A to B directly (multi-session
+  // setActive), so the caller never reports a signed-out state between them.
+  // Run A's sign-out first: it flushes A's pending upload with A's cached
+  // token, retires A's timers and generation, drops A's dirty-key ownership,
+  // and clears A's sync version — the state B's reconciliation must not
+  // inherit (SM-015). _dirtyKeysUserId is the account this page last signed in.
+  if (_dirtyKeysUserId !== null && _dirtyKeysUserId !== userId) onSignOut();
 
   // New onSignIn entry invalidates both upload and sign-in retry closures.
   // Recursive sign-in retries use runSignInAttempt directly, preserving this
@@ -1142,9 +1570,17 @@ export function onSignIn(
   const myGeneration = _authGeneration;
 
   // Ownership sidecars describe which changes a particular account's gate
-  // produced. Preserve them for a same-account legacy cloud row, but never
-  // carry them across an observed account transition.
-  if (!clearForeignOwnershipSidecars(userId)) {
+  // produced, and the sync version is a position in one account's row.
+  // Preserve them for the same account, but never carry them across an
+  // account transition recorded in storage.
+  //
+  // The marker is recorded here, not only when this sign-in completes: from
+  // this point the sync version can only advance for this account (older
+  // writers stop on the generation bump above), and the uploads that advance
+  // it do not touch the marker. Recording it only on completion let a failed
+  // sign-in for A leave B's marker over A's version, and B's next sign-in then
+  // kept that version and posted A's preferences into B's row (SM-015).
+  if (!prepareLocalPrefsForAccount(userId)) {
     // Provenance is undeterminable, so proceeding could attribute the previous
     // account's gate decisions to this one. Report a terminal error rather than
     // reconcile on a guess.
@@ -1161,7 +1597,9 @@ export function onSignIn(
   // Establish dirty-key ownership synchronously. Preference writes may happen
   // while this sign-in waits behind an older queued writer; hydrating inside
   // the queued callback would then clear those new edits or attribute them to
-  // the previous account.
+  // the previous account. Account metadata is now initialized for `userId`, so
+  // deferred uploads may proceed.
+  _pendingSignInMetadataUserId = null;
   hydrateDirtyKeysFromStorage(userId);
 
   return runSignInAttempt({
@@ -1184,8 +1622,9 @@ export function onSignOut(): void {
     _debounceTimer = null;
     // Never launch a second stale-version writer while sign-in reconciliation
     // or a normal upload is already running. Dirty keys remain persisted and
-    // the active operation / next sign-in remains the recovery path.
-    if (!_syncOperations.busy) {
+    // the active operation / next sign-in remains the recovery path. The
+    // cached token must also belong to the account whose version this posts.
+    if (!_syncOperations.busy && tokenOwnsSyncState(_cachedToken)) {
       const prepared = migrateLocalBlobIfNeeded();
       // Best-effort flush, but "best effort" must not mean "post a blob that
       // deletes an unreadable preference from the cloud". Skip the FLUSH only —
@@ -1223,6 +1662,9 @@ export function onSignOut(): void {
   _dirtyKeys.clear();
   if (!preservePersistedDirtyKeys) persistDirtyKeys();
   _dirtyKeysUserId = null;
+  _pendingSignInMetadataUserId = null;
+  // Skipped values belong to the account signing out; never apply them later.
+  _skippedCloudKeys.clear();
 
   // Preserve prefs; only clear sync metadata
   safeStorageRemove(KEY_SYNC_VERSION);
@@ -1236,6 +1678,7 @@ export function onSignOut(): void {
  * arrived after this pass captured its snapshot.
  */
 async function performUploadNow(variant: string): Promise<'completed' | 'retry-deferred' | 'stopped'> {
+  if (_pendingSignInMetadataUserId !== null) return 'stopped';
   // Capture the auth generation at entry. If sign-out / user-switch happens
   // while we're awaiting fetch, the generation guard on any 503 retry below
   // will detect it and abort the scheduled retry. We do NOT increment the
@@ -1248,6 +1691,14 @@ async function performUploadNow(variant: string): Promise<'completed' | 'retry-d
     const token = await getCloudPrefsToken();
     if (_authGeneration !== myGeneration) return 'stopped';
     if (!token) return 'stopped';
+    if (!tokenOwnsSyncState(token)) {
+      // Clerk switched accounts before this page observed it. Write nothing
+      // and keep the edit pending for its own account: the switch's sign-out
+      // flushes it with that account's cached token. This token is never
+      // cached, so no later flush can sign with it either.
+      schedulePrefUpload(variant);
+      return 'stopped';
+    }
     _cachedToken = token;
 
     setState('syncing');
@@ -1267,7 +1718,7 @@ async function performUploadNow(variant: string): Promise<'completed' | 'retry-d
       getSyncVersion(),
       prepared.schemaVersion,
     );
-    if (_authGeneration !== myGeneration) return 'stopped';
+    if (_authGeneration !== myGeneration || !tokenOwnsSyncState(token)) return 'stopped';
 
     if ('conflict' in result) {
       setState('conflict');
@@ -1283,6 +1734,11 @@ async function performUploadNow(variant: string): Promise<'completed' | 'retry-d
       // user's dirty-key entry using this upload's stale postedBlob. Match the
       // 503 retry branch and the flush-success path — bail if the generation
       // moved.
+      // Adopt before advancing the local version (see the sign-in branch).
+      if (result.syncVersion === 1 && !await adoptAndConfirmGeneration(token, variant, myGeneration)) {
+        if (_authGeneration === myGeneration) setState('error');
+        return 'stopped';
+      }
       if (!setSyncVersion(result.syncVersion)) {
         // Same contract as the sign-in branch: a stale durable version must not
         // be reported as synced with its dirty keys settled.
@@ -1319,6 +1775,7 @@ async function performUploadNow(variant: string): Promise<'completed' | 'retry-d
     setState(!navigator.onLine || (err instanceof TypeError && err.message.includes('fetch')) ? 'offline' : 'error');
     return 'stopped';
   }
+  markCloudPrefsReconciled(myGeneration);
   return 'completed';
 }
 
@@ -1353,18 +1810,13 @@ function uploadNow(variant: string): Promise<void> {
 }
 
 function schedulePrefUpload(variant: string): void {
+  if (_pendingSignInMetadataUserId !== null) return;
   setState('pending');
   if (_debounceTimer !== null) clearTimeout(_debounceTimer);
   _debounceTimer = setTimeout(async () => {
     _debounceTimer = null;
     await uploadNow(variant);
   }, 5000);
-}
-
-export function onPrefChange(variant: string): void {
-  if (!isEnabled()) return;
-  _currentVariant = variant;
-  schedulePrefUpload(variant);
 }
 
 export async function syncNow(): Promise<void> {
@@ -1487,7 +1939,12 @@ export function install(variant: string): void {
   // Tab close: flush pending debounce via fetch with keepalive
   // (sendBeacon cannot send Authorization headers)
   const flushOnUnload = (): void => {
-    if (_debounceTimer === null || !_cachedToken) return;
+    const token = _cachedToken;
+    if (_debounceTimer === null || !token) return;
+    // Same account binding as the queued writers: only the token of the
+    // account whose sync version this posts may carry the snapshot. On a
+    // mismatch the debounce stays armed for the switch's sign-out to flush.
+    if (!tokenOwnsSyncState(token)) return;
     clearTimeout(_debounceTimer);
     _debounceTimer = null;
 
@@ -1513,7 +1970,7 @@ export function install(variant: string): void {
         keepalive: true,
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${_cachedToken}`,
+          Authorization: `Bearer ${token}`,
         },
         body: payload,
         signal: AbortSignal.timeout(CLOUD_PREFS_REQUEST_TIMEOUT_MS),

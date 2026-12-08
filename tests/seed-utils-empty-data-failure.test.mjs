@@ -14,6 +14,8 @@ import {
   markPreservableFetchFailure,
   runSeed,
 } from '../scripts/_seed-utils.mjs';
+import { withSeedLockFence } from './helpers/seed-lock-fence.mjs';
+import { ARXIV_SEED_OPTIONS } from '../scripts/seed-research.mjs';
 
 const ORIGINAL_FETCH = globalThis.fetch;
 const ORIGINAL_EXIT = process.exit;
@@ -48,18 +50,20 @@ beforeEach(() => {
   expirePipelineStatus = 200;
   seedMetaGetResult = undefined;
 
-  globalThis.fetch = async (url, opts = {}) => {
+  globalThis.fetch = withSeedLockFence(async (url, opts = {}) => {
     const body = opts?.body ? (() => { try { return JSON.parse(opts.body); } catch { return opts.body; } })() : null;
     recordedCalls.push({ url: String(url), method: opts?.method || 'GET', body });
     // Lock acquire: SET NX returns OK. Pipeline (EXPIRE) returns array. Default: OK.
     if (Array.isArray(body) && Array.isArray(body[0])) {
-      return new Response(JSON.stringify(body.map(() => ({ result: expireResult }))), { status: expirePipelineStatus });
+      return new Response(JSON.stringify(body.map(command => ({
+        result: typeof expireResult === 'function' ? expireResult(command) : expireResult,
+      }))), { status: expirePipelineStatus });
     }
     if (seedMetaGetResult !== undefined && String(url).includes('/get/seed-meta%3A')) {
       return new Response(JSON.stringify({ result: seedMetaGetResult }), { status: 200 });
     }
     return new Response(JSON.stringify({ result: 'OK' }), { status: 200 });
-  };
+  });
 
   // runSeed's skipped path calls process.exit(0). Convert to a throw so the
   // test can proceed after the seed "finishes" and inspect recorded calls.
@@ -130,6 +134,40 @@ function runEmptyContractRetry(resource, opts = {}) {
     }),
   );
 }
+
+test('an arXiv outage preserves published categories and allows a never-published category to be absent', async () => {
+  const categoryKeys = ['cs.AI', 'cs.CL', 'cs.CR'].map(category => `research:arxiv:v1:${category}::50`);
+  expireResult = ([, key]) => key === categoryKeys[1] ? 0 : 1;
+  const exitCode = await runWithExitTrap(() => runSeed(
+    'research', 'arxiv-hn-trending', 'research:arxiv:coverage:v1', async () => ({}), ARXIV_SEED_OPTIONS,
+  ));
+  assert.equal(exitCode, 0);
+  for (const key of categoryKeys) {
+    assert.ok(expireKeys().includes(key), key);
+    assert.equal(countSetsFor(key), 0, key);
+  }
+  assert.equal(countSetsFor('seed-meta:research:arxiv-hn-trending'), 0);
+});
+
+test('a partial arXiv refresh retains the missing category and counts only new papers', async () => {
+  const retainedKey = 'research:arxiv:v1:cs.AI::50';
+  const refreshedKey = 'research:arxiv:v1:cs.CR::50';
+  const metaKey = 'seed-meta:research:arxiv-hn-trending';
+  expireResult = ([, key]) => key === retainedKey ? 1 : 0;
+
+  const exitCode = await runWithExitTrap(() => runSeed(
+    'research', 'arxiv-hn-trending', 'research:arxiv:coverage:v1',
+    async () => ({ [refreshedKey]: { papers: [{ id: 'new-paper' }] } }), ARXIV_SEED_OPTIONS,
+  ));
+  assert.equal(exitCode, 0);
+  assert.ok(expireKeys().includes(retainedKey));
+  assert.equal(countSetsFor(retainedKey), 0);
+  const writes = recordedCalls.map(call => call.body).filter(command => command?.[0] === 'SET');
+  const refreshedIndex = writes.findIndex(([, key]) => key === refreshedKey);
+  const metaIndex = writes.findIndex(([, key]) => key === metaKey);
+  assert.ok(refreshedIndex >= 0 && metaIndex > refreshedIndex);
+  assert.equal(JSON.parse(writes[metaIndex][2]).recordCount, 1);
+});
 
 async function captureSeedLogs(fn) {
   const originalLog = console.log;
@@ -557,7 +595,7 @@ function withCanonicalEnvelope({
     _seed: seed,
     data: { items: Array.from({ length: recordCount }, (_, i) => ({ id: i })) },
   };
-  return async (url, opts = {}) => {
+  return withSeedLockFence(async (url, opts = {}) => {
     const u = String(url);
     const body = opts?.body ? (() => { try { return JSON.parse(opts.body); } catch { return opts.body; } })() : null;
     recordedCalls.push({ url: u, method: opts?.method || 'GET', body });
@@ -574,7 +612,7 @@ function withCanonicalEnvelope({
       return new Response(JSON.stringify(body.map(() => ({ result: 0 }))), { status: 200 });
     }
     return new Response(JSON.stringify({ result: 'OK' }), { status: 200 });
-  };
+  });
 }
 
 function lastMetaSetBody(resourceSuffix) {

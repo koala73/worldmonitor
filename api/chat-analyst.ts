@@ -5,7 +5,10 @@
  * Body: { history: {role,content}[], query: string, domainFocus?: string, geoContext?: string }
  *
  * Returns text/event-stream SSE:
- *   data: {"meta":{"sources":["Brief","Risk",...],"degraded":false}}  — always first event
+ *   data: {"meta":{"sources":["Brief","Risk",...],"degraded":false,"citations":[...]}}  — always first event
+ *        `citations` (optional, #11958): [{n,title,url,source?,publishedAt?}], the
+ *        matched articles numbered [n] in the prompt. The answer cites them with
+ *        [n] markers; the panel links a marker only to an entry of this list.
  *   data: {"action":{"type":"open_panel"|"set_view"|"...","label":"..."}}  — optional, schema-validated in-app actions
  *   data: {"delta":"..."}    — one per content token
  *   data: {"done":true}      — terminal event
@@ -18,21 +21,30 @@ export const config = { runtime: 'edge', regions: ['iad1', 'lhr1', 'fra1', 'sfo1
 import { getCorsHeaders } from './_cors.js';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from './_sentry-edge.js';
-import { renderBillingVerificationDenial } from '../server/_shared/entitlement-check';
+import { getEntitlements, renderBillingVerificationDenial } from '../server/_shared/entitlement-check';
 import { resolvePremiumCallerIdentity } from '../server/_shared/premium-check';
+import { DESKTOP_KEY_CLIENT_ERROR } from '../server/_shared/desktop-key-principal';
+import { chargeDesktopKeyBudget, desktopKeyBudgetResponse } from '../server/_shared/desktop-key-meter';
 import { checkRateLimit } from '../server/_shared/rate-limit';
 import { runRedisPipeline } from '../server/_shared/redis';
 import { DIRECT_LLM_DAILY_QUOTA_LIMIT, reserveDirectLlmQuota } from '../server/_shared/direct-llm-quota';
 import { reportHighUsageIfCrossed } from '../server/_shared/high-usage-alarm';
 import { assembleAnalystContext } from '../server/worldmonitor/intelligence/v1/chat-analyst-context';
-import { buildAnalystSystemPrompt } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt';
+import { buildAnalystMessages, buildAnalystMetaEvent, buildAnalystPriceGroundText } from '../server/worldmonitor/intelligence/v1/chat-analyst-prompt';
 import { buildActionEvents } from '../server/worldmonitor/intelligence/v1/chat-analyst-actions';
+import { buildProductHelpContext, resolveProductHelpTopic } from '../server/worldmonitor/intelligence/v1/chat-analyst-product-help';
+import { withPriceGrounding } from '../server/worldmonitor/intelligence/v1/chat-analyst-grounding';
+import { analystMaxTokens, findLanguageDrift } from '../server/worldmonitor/intelligence/v1/chat-analyst-reply-style';
 import { callLlmReasoningStream } from '../server/_shared/llm';
+import { getAiRoutingDecisionForUser, toLlmRoutingPolicy } from '../server/_shared/ai-routing-policy';
 import { sanitizeForPrompt } from '../server/_shared/llm-sanitize.js';
+import { auditCitationMarkers } from '../shared/analyst-citations';
 
 const MAX_QUERY_LEN = 500;
 const MAX_HISTORY_MESSAGES = 20;
-const MAX_MESSAGE_CHARS = 800;
+// A 350-word analyst brief is ~1,800-2,200 chars; 800 chars chopped the prior
+// assistant turn mid-sentence and nudged non-reasoning follow-ups to re-emit it.
+const MAX_MESSAGE_CHARS = 2400;
 const MAX_GEO_LEN = 2;
 const VALID_DOMAINS = new Set(['all', 'geo', 'market', 'military', 'economic']);
 
@@ -143,6 +155,7 @@ function prependSseEvents(
 export default async function handler(req: Request): Promise<Response> {
   const corsHeaders = getCorsHeaders(req) as Record<string, string>;
   let rollbackQuota: (() => Promise<void>) | null = null;
+  const markQuotaAccepted = () => { rollbackQuota = null; };
   const rollbackUnservedQuota = async () => {
     const rollback = rollbackQuota;
     rollbackQuota = null;
@@ -161,7 +174,7 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   if (req.method !== 'POST') {
-    return json({ error: 'Method not allowed' }, 405, corsHeaders);
+    return json({ error: 'Method not allowed' }, 405, { ...corsHeaders, Allow: 'POST, OPTIONS' });
   }
 
   // Top-level error boundary. An edge function must never let an exception
@@ -196,6 +209,10 @@ export default async function handler(req: Request): Promise<Response> {
       if (premiumIdentity.unauthenticated) {
         return json({ error: 'UNAUTHENTICATED' }, 401, corsHeaders);
       }
+      // The owner has Pro; a script reusing their desktop key needs an API plan.
+      if (premiumIdentity.desktopClientDenied) {
+        return json({ error: DESKTOP_KEY_CLIENT_ERROR }, 403, corsHeaders);
+      }
       return json({ error: 'Pro subscription required' }, 403, corsHeaders);
     }
     // Streaming LLM endpoint — the rate-limit IS the abuse defence (each
@@ -204,6 +221,20 @@ export default async function handler(req: Request): Promise<Response> {
     // outage must not silently lift the budget. (#3531)
     const rateLimitResponse = await checkRateLimit(req, corsHeaders, { failClosed: true });
     if (rateLimitResponse) return rateLimitResponse;
+
+    // Per-account desktop-key meter (plan 2026-10-25-001, KTD6 / R6). This
+    // route is not served by the gateway, so the owner's daily ceiling and
+    // burst bucket are charged here — every desktop-key request counts, as on
+    // the gateway, before the body is read; the direct-LLM quota below is the
+    // separate spend control and still waits for a valid query.
+    if (premiumIdentity.kind === 'desktop-key') {
+      const budget = await chargeDesktopKeyBudget({
+        userId: premiumIdentity.userId,
+        entitlement: premiumIdentity.desktopKeyMeter,
+        pipeline: (cmds) => runRedisPipeline(cmds),
+      });
+      if (!budget.ok) return desktopKeyBudgetResponse(budget, corsHeaders);
+    }
 
     let body: ChatAnalystRequestBody;
     try {
@@ -277,21 +308,68 @@ export default async function handler(req: Request): Promise<Response> {
     // extraction cap before prior-turn terms. This ensures pivot words like
     // "Germany" in "What about Germany?" are never crowded out by a long
     // previous question. Prior turn backfills remaining slots for topic continuity.
-    const prevUserTurn = history.filter((m) => m.role === 'user').slice(-1)[0]?.content ?? '';
+    const priorUserTurns = history.filter((m) => m.role === 'user').map((m) => m.content);
+    const prevUserTurn = priorUserTurns[priorUserTurns.length - 1] ?? '';
+    const earlierUserTurns = priorUserTurns.slice(0, -1);
+    const prevAssistantTurn = [...history].reverse().find((m) => m.role === 'assistant')?.content;
     const retrievalQuery = prevUserTurn ? `${query} ${prevUserTurn}` : query;
 
-    const context = await assembleAnalystContext(geoContext, domainFocus, retrievalQuery);
-    const systemPrompt = buildAnalystSystemPrompt(context, domainFocus);
+    // Canonical World Monitor product/plan/settings help is derived strictly
+    // from the user's own query and server-authored product facts — never from
+    // untrusted feed text (#3724). This route remains Pro-gated above
+    // (`resolvePremiumCallerIdentity`); serving upgrade/plan help here assists
+    // paying subscribers moving across tiers (Pro -> Annual/Business/API/Enterprise)
+    // without weakening the frontier-LLM gate for unauthenticated/Free callers.
+    // Billing answers start from the caller's own plan, read alongside the context.
+    const productHelpTopic = resolveProductHelpTopic(query, prevUserTurn, earlierUserTurns);
 
-    const messages = [
-      { role: 'system', content: systemPrompt },
-      ...history,
-      { role: 'user', content: query },
-    ];
+    // Chat turns are the caller's own text: a restricted account streams only
+    // from its allowed providers (ai-routing-policy.ts). The routing lookup
+    // reads only the caller, so it runs alongside the context reads instead of
+    // adding its round trip before the first streamed token.
+    const stockTechnicalsQuotaUserId = premiumIdentity.kind === 'enterprise'
+      ? premiumIdentity.quotaUserId
+      : premiumIdentity.userId;
+    const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
+    const [context, routingDecision, entitlements] = await Promise.all([
+      assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, {
+        routingDecisionPromise,
+        priorUserTurns,
+        prevAssistantTurn,
+        stockTechnicalsQuotaUserId,
+        signal: req.signal,
+        onProviderAccepted: markQuotaAccepted,
+      }),
+      routingDecisionPromise,
+      productHelpTopic === 'billing' && premiumIdentity.userId
+        ? getEntitlements(premiumIdentity.userId).catch(() => null)
+        : null,
+    ]);
+    const productHelp = productHelpTopic
+      ? buildProductHelpContext(
+          productHelpTopic,
+          undefined,
+          entitlements && entitlements.validUntil >= Date.now() ? entitlements.planKey : undefined,
+        )
+      : undefined;
 
+    // Derive dashboard actions from the user's own query before building the
+    // prompt so the model knows what is being applied or offered below its reply
+    // and never contradicts an emitted action (#11637).
+    const actions = buildActionEvents(query);
+
+    // Instructions in the system prompt, feed-derived context in the final user
+    // turn next to the question: untrusted text never shares the system role.
+    const messages = buildAnalystMessages({ context, domainFocus, history, query, productHelp, actions });
+    const routingPolicy = toLlmRoutingPolicy(routingDecision);
     const llmStream = callLlmReasoningStream({
       messages,
-      maxTokens: 600,
+      routingPolicy,
+      maxTokens: analystMaxTokens(query),
+      // 600 tokens cannot carry DeepSeek V4 Flash's hidden reasoning: with it
+      // on, the model returned empty or cut answers (eval 2026-10-26; #9195
+      // measured the same for deduct-situation). Reasoning off answers in ~5s.
+      enableReasoning: false,
       temperature: 0.35,
       timeoutMs: 25_000,
       signal: req.signal,
@@ -299,19 +377,74 @@ export default async function handler(req: Request): Promise<Response> {
       // A provider that took the request has done billable work, so the
       // reservation stands even if the client cancels before any answer
       // content (GHSA-cgm2-fpj5-427h).
-      onProviderAccepted: () => { rollbackQuota = null; },
+      onProviderAccepted: markQuotaAccepted,
     });
 
     // Always prepend a meta event so the client knows which sources are live
     // and whether context is degraded — before the first token arrives.
     // Optionally follows with an action event for visual/chart queries.
-    const stream = prependSseEvents(
-      [
-        { meta: { sources: context.activeSources, degraded: context.degraded } },
-        ...buildActionEvents(query).map((a) => ({ action: a })),
-      ],
-      llmStream,
-      rollbackUnservedQuota,
+    //
+    // Outermost, a price the answer states must appear in the user turn (the
+    // live-context block plus the question): on 2026-10-27 the analyst gave an
+    // "$80" Brent level that nothing in its context supported. Streamed tokens
+    // cannot be retracted, so an unsupported figure gets a visible caveat before
+    // the terminal event and is reported here so the miss rate is observable.
+    // The quota wrapper stays directly on the provider stream: whether answer
+    // content was served is judged on the raw bytes, with no stage in between.
+    const groundText = buildAnalystPriceGroundText({ context, domainFocus, history, query, productHelp });
+    const meta = buildAnalystMetaEvent(context, domainFocus);
+    const stream = withPriceGrounding(
+      prependSseEvents(
+        [
+          { meta },
+          ...actions.map((a) => ({ action: a })),
+        ],
+        llmStream,
+        rollbackUnservedQuota,
+      ),
+      groundText,
+      // One Sentry fingerprint per kind, so each miss rate is measured on its
+      // own (#12023): prices, instability scores, forecast probabilities, and
+      // post-close news given as a cause of the closed session (#12035).
+      (figures) => {
+        const kinds = [
+          { step: 'price-grounding', what: 'stated unsupported price(s)', items: figures.prices },
+          { step: 'score-grounding', what: 'stated unsupported instability score(s)', items: figures.scores },
+          { step: 'probability-grounding', what: 'stated unsupported probabilit(ies)', items: figures.probabilities },
+          { step: 'post-close-attribution', what: 'gave news from after the last US close as a cause of that session', items: figures.postCloseCauses },
+        ] as const;
+        for (const { step, what, items } of kinds) {
+          if (items.length === 0) continue;
+          console.warn(`[chat-analyst] answer ${what}: ${items.join(', ')}`);
+          void captureSilentError(new Error(`chat-analyst answer ${what}: ${items.join(', ')}`), {
+            tags: { route: 'api/chat-analyst', step },
+            fingerprint: ['api/chat-analyst', step],
+          });
+        }
+      },
+      // Post-stream answer audits: language drift (#12016) and unlinked
+      // citation markers (#12013). The text is already streamed, so both
+      // misses are reported rather than corrected.
+      (answer) => {
+        const drift = findLanguageDrift(query, answer);
+        if (drift) {
+          console.warn(`[chat-analyst] answer language drift: ${drift}`);
+          void captureSilentError(new Error(`chat-analyst answer language drift: ${drift}`), {
+            tags: { route: 'api/chat-analyst', step: 'language-drift', drift },
+            fingerprint: ['api/chat-analyst', 'language-drift', drift],
+          });
+        }
+        const audit = auditCitationMarkers(answer, meta.citations ?? []);
+        const dropped = audit.unsupported + audit.unlisted;
+        if (dropped > 0) {
+          const summary = `${dropped} of ${audit.markers} citation marker(s) not linked (${audit.unsupported} unsupported, ${audit.unlisted} unlisted)`;
+          console.warn(`[chat-analyst] ${summary}`);
+          void captureSilentError(new Error(`chat-analyst answer: ${summary}`), {
+            tags: { route: 'api/chat-analyst', step: 'citation-grounding' },
+            fingerprint: ['api/chat-analyst', 'citation-grounding'],
+          });
+        }
+      },
     );
 
     return new Response(stream, {

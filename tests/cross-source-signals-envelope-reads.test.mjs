@@ -27,6 +27,7 @@ import {
   extractCommodityShock,
   extractCyberEscalation,
   extractDisplacementSurge,
+  extractInternalDisplacementSurge,
   extractEarthquakeSignificant,
   extractForecastDeterioration,
   extractGpsJamming,
@@ -170,6 +171,16 @@ describe('readAllSourceKeys envelope handling', () => {
     assert.equal('seismology:earthquakes:v1' in data, false);
   });
 
+  it('retains shipping through three missed ticks and rejects it after the 19h budget', async (t) => {
+    t.mock.method(Date, 'now', () => now);
+    const key = 'supply_chain:shipping:v2';
+    for (const [ageMin, present] of [[720, true], [1080, true], [1140, true], [1141, false]]) {
+      stubPipeline({ [key]: JSON.stringify(seedEnvelope({ indices: [] }, now - ageMin * 60_000)) });
+      const data = await readAllSourceKeys();
+      assert.equal(key in data, present, `shipping at ${ageMin} minutes`);
+    }
+  });
+
   it('keeps recent OREF waves when the quiet-history envelope is older than 15 minutes', async () => {
     const payload = {
       history: [{ timestamp: iso(HOUR), alerts: [{ data: ['Tel Aviv'] }] }],
@@ -230,7 +241,7 @@ const FIXTURES = [
     enveloped: false, // fetch-gpsjam.mjs writes with a raw SET
     // Hex shape: scripts/_gpsjam-parse.mjs:83.
     payload: {
-      hexes: [{ level: 'high', region: 'Eastern Europe', pct: 24.5, npAvg: 0.3 }],
+      hexes: [{ lat: 48.5, lon: 35.1, level: 'high', region: 'ukraine-russia', pct: 24.5, npAvg: 0.3 }],
       fetchedAt: iso(HOUR),
     },
   },
@@ -496,9 +507,7 @@ const FIXTURES = [
   },
   {
     extractor: extractRiskScoreSpike,
-    // 'UA' is an ISO2 code with no theater mapping — pinned so the known
-    // limitation is visible rather than silently drifting.
-    expectTheater: 'UA',
+    expectTheater: 'Eastern Europe',
     key: CII_RISK_SCORE_CACHE_KEYS.stale,
     enveloped: false, // written by get-risk-scores.ts via setCachedJson, not a seeder
     payload: {
@@ -541,6 +550,25 @@ const FIXTURES = [
         detectedAt: now - HOUR,
         methodologyVersion: 'physical-divergence-v2',
       }],
+    },
+  },
+  {
+    // seed-idmc-idu-displacement.mjs (contract mode). detectedAt is the latest
+    // displacement date: IDMC publishes weeks late, so the read clock would lie.
+    extractor: extractInternalDisplacementSurge,
+    expectTheater: 'East Asia',
+    expectDetectedAt: (p) => Date.parse(`${p.countries[0].latestDisplacementDate}T00:00:00Z`),
+    key: 'displacement:idmc-idu:v1',
+    enveloped: true,
+    payload: {
+      source: 'IDMC Internal Displacement Updates (via HDX)',
+      windowFrom: '2026-04-24',
+      missingCountries: [],
+      countries: [{
+        countryCode: 'PHL', countryName: 'Philippines', displaced30d: 759032, conflict30d: 51276, disaster30d: 707756,
+        events30d: 13, newlyReported7d: 0, latestDisplacementDate: '2026-10-01', baselineMonthly: 189566, surge: true,
+      }],
+      events: [],
     },
   },
 ];
@@ -970,7 +998,7 @@ describe('newly readable sources preserve semantics and time', () => {
 
     assert.deepEqual(
       signals.map((signal) => signal.theater),
-      ['Western Europe', 'South Asia'],
+      ['Central Asia', 'South Asia'],
       'the cap must use canonical theaters and retain the highest alert counts',
     );
     assert.ok(signals[0].severityScore > signals[1].severityScore);
@@ -1040,5 +1068,70 @@ describe('extractDisplacementSurge is intentionally silent', () => {
     assert.deepEqual(extractDisplacementSurge({
       [`displacement:summary:v1:${new Date().getFullYear()}`]: asReadByTheSeeder(seedEnvelope(payload)),
     }), []);
+  });
+});
+
+describe('IDMC internal displacement surges', () => {
+  const country = (overrides) => ({
+    countryCode: 'PHL', countryName: 'Philippines', displaced30d: 759032, latestDisplacementDate: '2026-10-01',
+    baselineMonthly: 189566, surge: true, ...overrides,
+  });
+  const read = (countries) => extractInternalDisplacementSurge({ 'displacement:idmc-idu:v1': { countries } });
+
+  it('names the lag, the 30-day total and the multiple of the usual month', () => {
+    const [signal] = read([country({})]);
+    assert.equal(signal.id, 'displacement-idu:PHL');
+    assert.equal(signal.type, 'CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE');
+    assert.equal(signal.summary, 'Philippines: 759,032 people displaced inside the country in 30 days (4.0x its monthly average), latest 2026-10-01 (IDMC, published with a lag of weeks)');
+    assert.equal('displaced30d' in signal, false, 'the sort field never reaches the published signal');
+  });
+
+  it('stays silent for non-surges, unknown codes, small totals and undated or future rows', () => {
+    for (const patch of [{ surge: false }, { countryCode: 'XXX' }, { displaced30d: 4999 }, { latestDisplacementDate: '' }, { latestDisplacementDate: '2999-01-01' }]) {
+      assert.deepEqual(read([country(patch)]), [], JSON.stringify(patch));
+    }
+    assert.deepEqual(extractInternalDisplacementSurge({}), []);
+  });
+
+  it('stamps detectedAt at UTC midnight of a real latest date, including a leap day', () => {
+    for (const latestDisplacementDate of ['2026-02-28', '2024-02-29']) {
+      const [signal] = read([country({ latestDisplacementDate })]);
+      assert.equal(signal.detectedAt, Date.parse(`${latestDisplacementDate}T00:00:00.000Z`));
+      assert.match(signal.summary, new RegExp(`latest ${latestDisplacementDate} \\(IDMC`));
+    }
+  });
+
+  it('stays silent when the latest date is not a real calendar day', () => {
+    for (const latestDisplacementDate of ['2026-02-30', '2025-02-29', '2026-04-31', '2026-13-01']) {
+      assert.deepEqual(read([country({ latestDisplacementDate })]), [], latestDisplacementDate);
+    }
+  });
+
+  it('keeps the five largest surges', () => {
+    const codes = ['PHL', 'ETH', 'VNM', 'CMR', 'THA', 'GHA'];
+    const signals = read(codes.map((code, i) => country({ countryCode: code, countryName: code, displaced30d: 10_000 * (i + 1) })));
+    assert.deepEqual(signals.map((s) => s.id), ['GHA', 'THA', 'CMR', 'VNM', 'ETH'].map((c) => `displacement-idu:${c}`));
+  });
+
+  it('runs on every aggregation and reads the IDMC key', () => {
+    assert.ok(EXTRACTORS.includes(extractInternalDisplacementSurge));
+    assert.ok(SOURCE_KEYS.includes('displacement:idmc-idu:v1'));
+  });
+});
+
+describe('operational cross-border arrival surges', () => {
+  it('fires for a fresh source-confirmed arrival surge and stays silent for flat, stale, stock and encounter data', () => {
+    const asOf = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const route = { id: 'english-channel', name: 'Channel', kind: 'arrival', countryCode: 'GB', asOf, surge: true, last7Days: 7000 };
+    const data = { 'displacement:border-uk:v1': { routes: [route] } };
+    const signals = extractDisplacementSurge(data);
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0].type, 'CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE');
+    assert.equal(signals[0].detectedAt, Date.parse(asOf));
+    assert.ok(Number.isFinite(signals[0].severityScore));
+    assert.match(signals[0].summary, /7,000 arrivals/);
+    for (const patch of [{ surge: false }, { kind: 'encounter' }, { kind: 'outflow' }, { asOf: '2020-01-01' }]) {
+      assert.deepEqual(extractDisplacementSurge({ 'displacement:border-uk:v1': { routes: [{ ...route, ...patch }] } }), []);
+    }
   });
 });

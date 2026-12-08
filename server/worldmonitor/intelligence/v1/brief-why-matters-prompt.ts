@@ -81,15 +81,14 @@ const CONTEXT_BUDGET_CHARS = 1700;
 // story-text override below handles local stories whose canonical category
 // is necessarily broader (for example a historical genocide retrospective
 // classified as Conflict). First match wins. Unknown → DEFAULT_SECTIONS
-// (all six — same as pre-gating behavior).
+// (all five — same as pre-gating behavior).
 type SectionKey = Exclude<keyof BriefStoryContext, 'degraded'>;
 
 // Per-section caps so no single heavy bundle (e.g. long worldBrief)
 // crowds out the others. Ordered by editorial importance: a single-
-// sentence summary benefits most from narrative + country framing.
+// sentence summary benefits most from narrative framing.
 const SECTION_CAPS: Array<{ key: SectionKey; label: string; cap: number }> = [
   { key: 'worldBrief', label: 'World Brief', cap: 500 },
-  { key: 'countryBrief', label: 'Country Brief', cap: 400 },
   { key: 'riskScores', label: 'Risk Scores', cap: 250 },
   { key: 'forecasts', label: 'Forecasts', cap: 250 },
   { key: 'macroSignals', label: 'Macro Signals', cap: 200 },
@@ -98,14 +97,13 @@ const SECTION_CAPS: Array<{ key: SectionKey; label: string; cap: number }> = [
 
 const DEFAULT_SECTIONS: SectionKey[] = [
   'worldBrief',
-  'countryBrief',
   'riskScores',
   'forecasts',
   'macroSignals',
   'marketData',
 ];
 
-const LOCAL_SECTIONS: SectionKey[] = ['countryBrief', 'riskScores'];
+const LOCAL_SECTIONS: SectionKey[] = ['riskScores'];
 
 // The production classifier deliberately emits a small canonical category
 // enum, so justice/history/human-interest are often represented as General,
@@ -131,9 +129,9 @@ function storyUsesLocalContext(story: StoryForPrompt): boolean {
 }
 
 // NOTE on regex shape: patterns use a LEADING `\b` (start-of-word
-// anchor) but NO TRAILING `\b`, so they match stems. "Diplomac" must
-// match "Diplomacy" and "Diplomatic"; "migrat" must match "migration"
-// and "migrating". A trailing `\b` here incorrectly required the stem
+// anchor) but NO TRAILING `\b`, so they match stems. "Diplomacy" and
+// "Diplomatic" need two stems ("diplomac", "diplomat"); "migrat" must
+// match "migration" and "migrating". A trailing `\b` here incorrectly required the stem
 // to end on a non-word char and caused every inflected form to fall
 // through to the default policy (caught in unit tests 2026-04-22).
 const CATEGORY_SECTION_POLICY: Array<{ match: RegExp; sections: SectionKey[]; label: string }> = [
@@ -141,26 +139,27 @@ const CATEGORY_SECTION_POLICY: Array<{ match: RegExp; sections: SectionKey[]; la
   {
     label: 'market',
     match: /\b(energy|commodit|market|financ|trade|oil|gas|fuel)/i,
-    sections: ['worldBrief', 'countryBrief', 'forecasts', 'macroSignals', 'marketData'],
+    sections: ['worldBrief', 'forecasts', 'macroSignals', 'marketData'],
   },
   // Justice, history, and human-interest stories are usually local to the
   // reported event. Do not feed them the global narrative or forecasts: a
-  // country-specific fact can still help, but a live conflict storyline
-  // should not be shoehorned into a court ruling or historical commemoration.
+  // live conflict storyline should not be shoehorned into a court ruling or
+  // historical commemoration.
   {
     label: 'local',
     match: /\b(justice|court|legal|law\b|crime|criminal|history|historical|heritage|culture|human.?interest|obituar|celebrity|entertainment)/i,
     sections: LOCAL_SECTIONS,
   },
-  // Humanitarian / civil / social / rights — NO market, NO forecasts.
+  // Humanitarian / civil / social / rights / protest — NO market, NO
+  // forecasts. The classifier files civil unrest as "Protest".
   // This is the #1 source of the "77% FX stress dragged into a Rwanda
   // story" pattern from the 2026-04-22 shadow review. Keep this after the
   // local rule so a combined label such as "Civil Rights Court Ruling"
   // receives the narrower court-story context.
   {
     label: 'humanitarian',
-    match: /\b(humanitarian|refuge|civil|social|rights|genocid|aid\b|migrat)/i,
-    sections: ['worldBrief', 'countryBrief', 'riskScores'],
+    match: /\b(humanitarian|refuge|civil|social|rights|genocid|aid\b|migrat|protest|unrest)/i,
+    sections: ['worldBrief', 'riskScores'],
   },
   // Geopolitical risk / conflict / military / security — risk + forecasts
   // but not market data (the LLM would otherwise tack on a VIX reading to
@@ -168,19 +167,19 @@ const CATEGORY_SECTION_POLICY: Array<{ match: RegExp; sections: SectionKey[]; la
   {
     label: 'geopolitical',
     match: /\b(geopolit|military|conflict|war\b|terror|securit|defen[cs]e|nuclear)/i,
-    sections: ['worldBrief', 'countryBrief', 'riskScores', 'forecasts'],
+    sections: ['worldBrief', 'riskScores', 'forecasts'],
   },
-  // Diplomacy / negotiations — risk + country framing, no market / macro.
+  // Diplomacy / negotiations — risk framing, no market / macro.
   {
     label: 'diplomacy',
-    match: /\b(diplomac|negotia|summit|sanction)/i,
-    sections: ['worldBrief', 'countryBrief', 'riskScores'],
+    match: /\b(diplomac|diplomat|negotia|summit|sanction)/i,
+    sections: ['worldBrief', 'riskScores'],
   },
   // Technology / cyber — world narrative + risk, not markets.
   {
     label: 'tech',
     match: /\b(tech|cyber|a\.?i\b|artificial|algorith|autonom)/i,
-    sections: ['worldBrief', 'countryBrief', 'riskScores'],
+    sections: ['worldBrief', 'riskScores'],
   },
   // Aviation / airspace / drones — world narrative + risk, NO market /
   // forecasts / macro. Named explicitly in the RELEVANCE RULE (shared/
@@ -192,7 +191,7 @@ const CATEGORY_SECTION_POLICY: Array<{ match: RegExp; sections: SectionKey[]; la
   {
     label: 'aviation',
     match: /\b(aviation|airspace|flight\b|aircraft|plane\b|drone)/i,
-    sections: ['worldBrief', 'countryBrief', 'riskScores'],
+    sections: ['worldBrief', 'riskScores'],
   },
 ];
 

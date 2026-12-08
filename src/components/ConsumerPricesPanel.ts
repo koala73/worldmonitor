@@ -88,6 +88,11 @@ function freshnessLabel(min: number | null): string {
   return `${Math.round(min / 1440)}d ago`;
 }
 
+// Same rule the snapshot builder uses to name categories.
+function categoryLabel(category: string): string {
+  return category.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function freshnessClass(min: number | null): string {
   if (min == null) return 'cp-fresh--unknown';
   if (min <= 60) return 'cp-fresh--ok';
@@ -142,7 +147,6 @@ export class ConsumerPricesPanel extends Panel {
     super({
       id: 'consumer-prices',
       title: t('panels.consumerPrices'),
-      defaultRowSpan: 2,
       infoTooltip: t('components.consumerPrices.infoTooltip'),
     });
 
@@ -332,7 +336,7 @@ export class ConsumerPricesPanel extends Panel {
     const marketBarHtml = `
       <div class="cp-market-bar">
         ${MARKETS.map((m) => `
-          <button class="cp-market-btn${market === m.code ? ' active' : ''}" data-market="${m.code}">${m.label}</button>
+          <button class="panel-filter cp-market-btn${market === m.code ? ' active' : ''}" data-market="${m.code}">${m.label}</button>
         `).join('')}
       </div>
     `;
@@ -444,7 +448,8 @@ export class ConsumerPricesPanel extends Panel {
         </tr>`;
     }).join('');
     return `
-      <table class="cp-global-table">
+      <div class="table-scroll" role="group" tabindex="0" aria-labelledby="${this.panelId}Title">
+      <table class="wm-table cp-global-table">
         <thead>
           <tr>
             <th scope="col">Market</th><th scope="col">Index</th><th scope="col">WoW</th><th scope="col">Spread</th><th scope="col">Updated</th>
@@ -452,6 +457,7 @@ export class ConsumerPricesPanel extends Panel {
         </thead>
         <tbody>${rows}</tbody>
       </table>
+      </div>
       <div class="cp-global-hint">Tap a market row to drill in</div>
     `;
   }
@@ -503,12 +509,13 @@ export class ConsumerPricesPanel extends Panel {
 
     return `
       <div class="cp-world-controls">
-        <input type="search" class="cp-world-filter" data-inflation-filter
+        <input type="search" class="cp-world-filter panel-input" data-inflation-filter
           placeholder="${escapeHtml(t('components.consumerPrices.world.filterPlaceholder'))}"
           value="${escapeHtml(this.inflationFilter)}" />
         <span class="cp-world-count">${escapeHtml(this.inflationCountText(visible))}</span>
       </div>
-      <table class="cp-global-table cp-world-table">
+      <div class="table-scroll" role="group" tabindex="0" aria-labelledby="${this.panelId}Title">
+      <table class="wm-table cp-global-table cp-world-table">
         <thead>
           <tr>
             <th scope="col">${escapeHtml(t('components.consumerPrices.world.country'))}</th>
@@ -519,6 +526,7 @@ export class ConsumerPricesPanel extends Panel {
         </thead>
         <tbody>${this.inflationTbodyHtml(visible)}</tbody>
       </table>
+      </div>
       <div class="cp-global-hint">${escapeHtml(t('components.consumerPrices.world.source'))}</div>
     `;
   }
@@ -586,7 +594,8 @@ export class ConsumerPricesPanel extends Panel {
     if (!cats?.length) return this.renderEmptyState('No category data yet');
 
     return `
-      <table class="cp-table">
+      <div class="table-scroll" role="group" tabindex="0" aria-labelledby="${this.panelId}Title">
+      <table class="wm-table cp-table">
         <thead>
           <tr>
             <th scope="col">Category</th>
@@ -608,6 +617,7 @@ export class ConsumerPricesPanel extends Panel {
           `).join('')}
         </tbody>
       </table>
+      </div>
     `;
   }
 
@@ -643,12 +653,17 @@ export class ConsumerPricesPanel extends Panel {
       <div class="cp-mover-row cp-mover-row--${dir}">
         <div class="cp-mover-title">${escapeHtml(m.title)}</div>
         <div class="cp-mover-meta">
-          <span class="cp-mover-cat">${escapeHtml(m.category)}</span>
-          <span class="cp-mover-retailer">${escapeHtml(m.retailerSlug)}</span>
+          <span class="cp-mover-cat">${escapeHtml(categoryLabel(m.category))}</span>
+          <span class="cp-mover-retailer">${escapeHtml(this.retailerName(m.retailerSlug))}</span>
         </div>
         <div class="cp-mover-pct">${sign}${m.changePct.toFixed(1)}%</div>
       </div>
     `;
+  }
+
+  private retailerName(slug: string): string {
+    const known = [...(this.freshness?.retailers ?? []), ...(this.spread?.retailers ?? [])];
+    return known.find((r) => r.slug === slug)?.name ?? slug;
   }
 
   private renderSpread(): string {

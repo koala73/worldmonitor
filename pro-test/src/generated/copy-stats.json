@@ -1,5 +1,7 @@
 {
-  "defaultOnLayers": 9,
-  "defaultOnLayerPct": 16,
-  "proMonthlyPrice": 39.99
+  "defaultOnLayers": 5,
+  "defaultOnLayerPct": 8,
+  "proMonthlyPrice": 39.99,
+  "resilienceUniverse": 196,
+  "resilienceRankedPct": 87
 }

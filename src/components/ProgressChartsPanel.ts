@@ -86,11 +86,11 @@ export class ProgressChartsPanel extends Panel {
       gap: '6px',
       margin: '0 0 8px 0',
       padding: '6px 8px',
-      fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))',
+      fontSize: 'calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1))',
       color: 'var(--text-dim)',
       background: 'var(--bg-subtle, rgba(255,255,255,0.04))',
       border: '1px solid var(--border-subtle, rgba(255,255,255,0.12))',
-      borderRadius: '4px',
+      borderRadius: 'var(--radius-sm)',
     });
     banner.textContent = t('components.progressCharts.fallbackBadge');
     this.content.appendChild(banner);
@@ -110,9 +110,9 @@ export class ProgressChartsPanel extends Panel {
       pointerEvents: 'none',
       background: getCSSColor('--bg'),
       border: `1px solid ${getCSSColor('--border')}`,
-      borderRadius: '6px',
+      borderRadius: 'var(--radius-sm)',
       padding: '4px 8px',
-      fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))',
+      fontSize: 'calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))',
       color: getCSSColor('--text'),
       zIndex: '9999',
       display: 'none',
@@ -127,7 +127,7 @@ export class ProgressChartsPanel extends Panel {
    * Render a single area chart for a ProgressDataSet.
    */
   private renderChart(dataset: ProgressDataSet): void {
-    const { indicator, data, changePercent } = dataset;
+    const { indicator, data, oldestValue, latestValue } = dataset;
     const oldest = data[0]!;
 
     // Container div
@@ -148,8 +148,8 @@ export class ProgressChartsPanel extends Panel {
     const labelSpan = document.createElement('span');
     labelSpan.className = 'progress-chart-label';
     Object.assign(labelSpan.style, {
-      fontWeight: '600',
-      fontSize: 'calc(12px * var(--wm-panel-effective-scale, 1))',
+      fontWeight: 'var(--fw-strong)',
+      fontSize: 'calc(var(--fs-md) * var(--wm-panel-effective-scale, 1))',
       color: indicator.color,
     });
     labelSpan.textContent = indicator.label;
@@ -157,13 +157,14 @@ export class ProgressChartsPanel extends Panel {
     const meta = document.createElement('span');
     meta.className = 'progress-chart-meta';
     Object.assign(meta.style, {
-      fontSize: 'calc(11px * var(--wm-panel-effective-scale, 1))',
+      fontSize: 'calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))',
       color: 'var(--text-dim)',
     });
 
-    // Build change badge text
-    const sign = changePercent >= 0 ? '+' : '';
-    const changeText = `${sign}${changePercent.toFixed(1)}% since ${oldest.year}`;
+    // changePercent is inverted for lower-is-better indicators; show the real direction.
+    const actualChange = oldestValue !== 0 ? ((latestValue - oldestValue) / Math.abs(oldestValue)) * 100 : 0;
+    const sign = actualChange >= 0 ? '+' : '';
+    const changeText = `${sign}${actualChange.toFixed(1)}% since ${oldest.year}`;
     const unitText = indicator.unit ? ` (${indicator.unit})` : '';
     meta.textContent = changeText + unitText;
 
@@ -195,7 +196,10 @@ export class ProgressChartsPanel extends Panel {
     data: ProgressDataPoint[],
     color: string,
   ): void {
-    const containerWidth = this.content.clientWidth - 16; // 8px padding each side
+    // Size from the chart's own box: themes pad the chart container (the happy
+    // theme by 16px a side), so the panel body's width overstates it.
+    // clientWidth rounds up fractional grid tracks and can overflow by 1px.
+    const containerWidth = Math.floor(container.getBoundingClientRect().width);
     if (containerWidth <= 0) return;
 
     const width = containerWidth - CHART_MARGIN.left - CHART_MARGIN.right;
@@ -262,7 +266,7 @@ export class ProgressChartsPanel extends Panel {
 
     xAxisG.selectAll('text')
       .attr('fill', 'var(--text-dim)')
-      .style('font-size', 'calc(9px * var(--wm-panel-effective-scale, 1))');
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))');
     xAxisG.selectAll('line').attr('stroke', 'var(--border-subtle)');
     xAxisG.select('.domain').attr('stroke', 'var(--border-subtle)');
 
@@ -276,7 +280,7 @@ export class ProgressChartsPanel extends Panel {
 
     yAxisG.selectAll('text')
       .attr('fill', 'var(--text-dim)')
-      .style('font-size', 'calc(9px * var(--wm-panel-effective-scale, 1))');
+      .style('font-size', 'calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1))');
     yAxisG.selectAll('line').attr('stroke', 'var(--border-subtle)');
     yAxisG.select('.domain').attr('stroke', 'var(--border-subtle)');
 

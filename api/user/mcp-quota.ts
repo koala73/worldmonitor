@@ -49,14 +49,23 @@ export const config = { runtime: 'edge' };
 import { getCorsHeaders } from '../_cors.js';
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../_sentry-edge.js';
-import { resolveSessionUserId } from '../../server/_shared/auth-session';
+import { resolveVerifiedSessionUserId } from '../../server/_shared/auth-session';
+// @ts-expect-error — JS module, no declaration file
+import { checkRateLimit } from '../_rate-limit.js';
 import {
   getEntitlements,
   isEntitlementBackendConfigured,
   type CachedEntitlements,
 } from '../../server/_shared/entitlement-check';
 import { checkProMcpAccess } from '../../server/_shared/pro-mcp-gate';
-import { budgetCounterKey, isSharedRestCounter, resolveDailyLimit, resolveMcpBudget, type McpBudget } from '../mcp/quota';
+import {
+  budgetCounterKey,
+  budgetUsageView,
+  isSharedRestCounter,
+  resolveAccountMcpBudget,
+  resolveMcpBudget,
+  type McpBudget,
+} from '../mcp/quota';
 import {
   FREE_ACCOUNT_CALLS_PER_DAY,
   freeAccountCallsKey,
@@ -67,6 +76,8 @@ import { secondsUntilUtcMidnight } from '../../server/_shared/pro-mcp-token';
 export interface QuotaDeps {
   /** Resolves the Clerk userId from the request's Bearer header. Null = unauth. */
   resolveUserId: (req: Request) => Promise<string | Response | null>;
+  /** Charges the caller's per-user budget; a Response means refused. Runs before any backend work. */
+  rateLimit: (req: Request, userId: string, headers: Record<string, string>) => Promise<Response | null>;
   /**
    * Reads the daily counter key from Redis. Returns the stringified count
    * (Upstash returns INCR results as strings) or null if the key does not
@@ -127,6 +138,8 @@ export async function quotaHandler(req: Request, deps: QuotaDeps): Promise<Respo
       headers: jsonHeaders,
     });
   }
+  const limited = await deps.rateLimit(req, userId, jsonHeaders);
+  if (limited) return limited;
 
   const now = deps.now();
 
@@ -146,7 +159,9 @@ export async function quotaHandler(req: Request, deps: QuotaDeps): Promise<Respo
   let onFreeAllowance = false;
   try {
     const ent = await deps.getEntitlements(userId);
-    budget = resolveMcpBudget(
+    // A contract member reads the account's pooled counter against the
+    // contract allowance — the same budget `checkMcpEntitlementGate` charges.
+    budget = resolveAccountMcpBudget(ent?.account) ?? resolveMcpBudget(
       ent?.features?.planLimits?.mcpCallsPerDay,
       ent?.features?.planLimits?.apiRequestsPerDay,
     );
@@ -166,9 +181,11 @@ export async function quotaHandler(req: Request, deps: QuotaDeps): Promise<Respo
   // The free ceiling is NOT a plan allowance — it comes from the constant the
   // reservation enforces, so the catalog's free `mcpCallsPerDay: 0` cannot make
   // this endpoint under-report.
+  // A contract account displays its contract allowance; `used` may run past it
+  // into overage (budgetUsageView), up to the account's safety limit.
   const limit = onFreeAllowance
     ? FREE_ACCOUNT_CALLS_PER_DAY
-    : resolveDailyLimit(budget?.limit);
+    : budgetUsageView(budget, 0).limit;
   const key = onFreeAllowance
     ? freeAccountCallsKey(userId, now.getTime())
     : budgetCounterKey(budget, userId, now);
@@ -201,7 +218,9 @@ export async function quotaHandler(req: Request, deps: QuotaDeps): Promise<Respo
       // injection cannot show "73 / 50". Unlimited plans have nothing to clamp
       // to — the raw counter IS the display value there.
       const floored = Math.floor(n);
-      used = limit === null ? floored : Math.min(floored, limit);
+      used = onFreeAllowance
+        ? Math.min(floored, FREE_ACCOUNT_CALLS_PER_DAY)
+        : budgetUsageView(budget, floored).used;
     }
   }
 
@@ -220,7 +239,10 @@ export async function quotaHandler(req: Request, deps: QuotaDeps): Promise<Respo
 
 export default async function handler(req: Request): Promise<Response> {
   return quotaHandler(req, {
-    resolveUserId: resolveSessionUserId,
+    resolveUserId: resolveVerifiedSessionUserId,
+    rateLimit: (request, userId, headers) => checkRateLimit(request, headers, {
+      scope: 'mcp-quota', identifier: `user:${userId}`, limit: 60, window: '60 s',
+    }),
     redisGet: rawRedisGetString,
     getEntitlements,
     now: () => new Date(),

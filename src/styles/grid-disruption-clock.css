@@ -1,0 +1,44 @@
+.grid-clock {
+  color: var(--text);
+  /* Unclassed warning titles and recovery lines are reading text; without this they
+     took the 14px phone base and outgrew everything else in the panel. */
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  font-variant-numeric: tabular-nums;
+  --clock-tone: var(--text-dim);
+}
+.grid-clock[data-phase="watch"], .grid-clock[data-phase="disrupted"] { --clock-tone: var(--yellow-text, var(--yellow)); }
+.grid-clock[data-phase="recovering"], .grid-clock[data-phase="restored"] { --clock-tone: var(--green-text, var(--green)); }
+/* Region buttons are .panel-filter chips in a .panel-filters row (panels.css). */
+.grid-clock :is(button, a, summary):focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.grid-clock-readout { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 12px 0 7px; }
+.grid-clock-phase, .grid-clock h3 { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); text-transform: uppercase; letter-spacing: var(--tracking-caps); }
+.grid-clock-phase { display: block; font-weight: var(--fw-strong); color: var(--clock-tone); }
+.grid-clock-total { display: block; font-size: calc(var(--fs-3xl) * var(--wm-panel-effective-scale, 1)); line-height: 1.15; }
+.grid-clock-age {
+  min-width: 64px;
+  max-width: 112px;
+  padding: 5px 0 5px 12px;
+  border-inline-start: 2px solid var(--clock-tone);
+  color: var(--text-secondary);
+  display: grid;
+  gap: 2px;
+}
+.grid-clock-age strong { font-size: calc(var(--fs-xl) * var(--wm-panel-effective-scale, 1)); line-height: 1.2; }
+/* Labels under the numerals, as on .panel-stat. */
+.grid-clock-age span, .grid-clock-meta { font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); }
+/* Coverage is a note; source checks and history are rows. */
+.grid-clock-coverage { font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); }
+.grid-clock-checks, .grid-clock-history { font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); color: var(--text-secondary); }
+.grid-clock p { margin: 4px 0; }
+.grid-clock a { color: var(--text-secondary); text-decoration: underline; text-underline-offset: 2px; }
+.grid-clock-attribution { display: block; margin-top: 2px; }
+.grid-clock-section { border-top: 1px solid var(--panel-border); margin-top: 9px; padding-top: 7px; }
+.grid-clock h3 { margin: 0 0 4px; color: var(--text-dim); }
+.grid-clock-list, .grid-clock-checks, .grid-clock-history { list-style: none; padding: 0; margin: 0; }
+.grid-clock-notice { padding: 3px 0; }
+.grid-clock-notice strong { font-weight: var(--fw-strong); overflow-wrap: anywhere; }
+.grid-clock summary { width: fit-content; max-width: 100%; color: var(--text-secondary); cursor: pointer; font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1)); padding: 3px 0; }
+.grid-clock-checks li, .grid-clock-history li { margin: 4px 0; }
+.grid-clock-history { max-height: 14em; overflow-y: auto; }
+.grid-clock-history li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 6px; }
+.grid-clock-history small { grid-column: 1 / -1; color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }

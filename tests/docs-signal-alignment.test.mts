@@ -1,8 +1,13 @@
+// Docs-parity check by design (#8690, section 2): this suite pins selected
+// published signal counts, scoring formulas, weights, and limits to source.
+// Runtime scoring tests do not check the published wording and values.
+//
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readDataSourcesDocs } from './helpers/data-sources-docs.mjs';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 
@@ -70,13 +75,12 @@ function countAnalysisSignalTypes(): number {
 
 test('public signal docs keep their listed signal count in sync with the SignalType union', () => {
   const expectedCount = countAnalysisSignalTypes();
-  for (const path of ['docs/signal-intelligence.mdx', 'docs/Docs_To_Review/DOCUMENTATION.md'] as const) {
-    const doc = readRepo(path);
-    const countMatch = doc.match(/lists (\d+) distinct signal types/);
-    assert.ok(countMatch, `${path} must publish the listed signal type count`);
-    assert.equal(Number(countMatch[1]), expectedCount, `${path} signal headline count must match SignalType`);
-    assert.equal(countSignalTableRows(doc), expectedCount, `${path} signal table rows must match SignalType`);
-  }
+  const path = 'docs/signal-intelligence.mdx';
+  const doc = readRepo(path);
+  const countMatch = doc.match(/lists (\d+) distinct signal types/);
+  assert.ok(countMatch, `${path} must publish the listed signal type count`);
+  assert.equal(Number(countMatch[1]), expectedCount, `${path} signal headline count must match SignalType`);
+  assert.equal(countSignalTableRows(doc), expectedCount, `${path} signal table rows must match SignalType`);
 });
 
 test('public signal docs stay aligned with hotspot escalation math', () => {
@@ -242,7 +246,7 @@ test('public data-source docs disclose Telegram source-bias metadata', () => {
   const telegramConfig = JSON.parse(readRepo('data/telegram-channels.json')) as {
     channels?: Record<string, Array<Record<string, unknown>>>;
   };
-  const dataSourcesDoc = readRepo('docs/data-sources.mdx');
+  const dataSourcesDoc = readDataSourcesDocs();
   const fullChannels = telegramConfig.channels?.full || [];
   const channelLabels = fullChannels.map((channel) => String(channel.label || channel.handle || ''));
 
@@ -275,7 +279,7 @@ test('public algorithms docs describe flow_drop the way the detector actually wo
   // copy in src/utils/analysis-constants.ts - which is what makes the algorithms
   // row an outlier rather than a difference of emphasis. The detector lives in
   // shared/market-alert-core.js (#8867).
-  const detector = readRepo('shared/market-alert-core.js');
+  const detector = readRepo('scripts/shared/market-alert-core.js');
   assert.match(detector, /const hasPipeline = titles\.some\(title => includesKeyword\(title, PIPELINE_KEYWORDS\)\)/);
   assert.match(detector, /const hasFlowDrop = titles\.some\(title => includesKeyword\(title, FLOW_DROP_KEYWORDS\)\)/);
   assert.doesNotMatch(detector, /ETF/);

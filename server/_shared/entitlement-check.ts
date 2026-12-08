@@ -1,4 +1,6 @@
-import { hasCurrentEntitlementCoverage } from './entitlement-coverage.js';
+import { BILLING_PORTAL_URL, hasCurrentEntitlementCoverage, isTerminalBillingStatus } from './entitlement-coverage.js';
+
+export { BILLING_PORTAL_URL, isTerminalBillingStatus, TERMINAL_BILLING_STATUSES } from './entitlement-coverage.js';
 /**
  * Entitlement enforcement middleware for the Vercel API gateway.
  *
@@ -28,7 +30,7 @@ import { hasCurrentEntitlementCoverage } from './entitlement-coverage.js';
  * a backend outage costs one lookup per user per window, not one per request.
  */
 
-import { getCachedJson, setCachedJson } from './redis.js';
+import { deleteRedisKey, getCachedJson, setCachedJson } from './redis.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -39,6 +41,7 @@ import { getCachedJson, setCachedJson } from './redis.js';
 // four surfaces cannot silently drift when a status is added.
 export type BillingVerificationStatus =
   | 'subscription_lapsed'
+  | 'payment_failed'
   | 'renewal_verification_pending'
   | 'renewal_verification_failed';
 
@@ -46,6 +49,7 @@ export interface CachedEntitlements {
   planKey: string;
   features: {
     tier: number;
+    historyDays?: number;
     apiAccess: boolean;
     apiRateLimit: number;
     maxDashboards: number;
@@ -87,6 +91,29 @@ export interface CachedEntitlements {
      */
     embedAccess?: boolean;
     /**
+     * Desktop-key issuance and admission (plan 2026-10-25-001). Mirrors the
+     * catalog field the Convex read-time merge puts on the wire; like
+     * `embedAccess`, `undefined` is **fail-CLOSED** — the shared predicate in
+     * `shared/desktop-key-access.js` reads it and treats absence as false.
+     */
+    desktopKeyAccess?: boolean;
+    /** Most active desktop keys one account may hold (R5); `0` without access. */
+    maxDesktopKeys?: number;
+    /**
+     * Dashboard focus (#10453). Mirrors the catalog field the Convex read-time
+     * merge puts on the wire. Nothing at the edge gates on it — the shared
+     * focus is enforced in `convex/teamDashboards.ts` — so it adds no cache
+     * shape check. `undefined` is fail-CLOSED, as in `shared/tab-focus-access.ts`.
+     */
+    tabFocus?: boolean;
+    /**
+     * Travel risk assessment drafts (#10451), read by the MCP pre-check for
+     * `prepare_travel_risk_assessment`. `undefined` is **fail-CLOSED** at every
+     * tier. The cache-shape gate below checks it only for a read that opts in
+     * (`requireTravelRiskShape`), so other gates keep serving older entries.
+     */
+    travelRiskAssessment?: boolean;
+    /**
      * Catalog plan limits, mirrored verbatim from `PlanFeatures.planLimits`
      * (convex/config/productCatalog.ts). Optional because legacy rows predate
      * it and because the Convex read path only merges what the catalog holds.
@@ -105,9 +132,38 @@ export interface CachedEntitlements {
       mcpCallsPerDay?: number | null | 'shared-api-budget';
       mcpBurstRequestsPerMinute?: number | null;
       dashboardAiCallsPerDay?: number | null;
+      /**
+       * Per-account desktop-key limits (KTD6). `0` on plans that sell no
+       * desktop keys; consumers fall back to the catalog constants for an
+       * owner admitted through `apiAccess` (R8), never to "unlimited".
+       */
+      desktopKeyRequestsPerDay?: number;
+      desktopKeyBurstPerMinute?: number;
+      /** Max stored programmatic v2 webhook subscriptions per account. */
+      webhookSubscriptionsMax?: number;
+      /** Max outbound webhook deliveries per UTC day across the account (`null` = unlimited). */
+      webhookDeliveriesPerDay?: number | null;
     };
   };
   validUntil: number;
+  /**
+   * Enterprise contract account (convex/enterpriseAccounts.ts), present only
+   * while the user is an active member of a LIVE contract — whichever source
+   * won the entitlement recompute. Its members share these pooled limits.
+   * Absent for everyone else; consumers must not infer membership from
+   * `planKey === 'enterprise'` (a comp can produce that without an account).
+   */
+  account?: {
+    id: string;
+    /** Pooled REST requests per UTC day across all members. */
+    dailyAllowance: number;
+    /** Pooled requests per minute across all members. */
+    perMinuteBurst: number;
+    /** Multiple of the allowance at which a hard stop trips (default 5). */
+    breakerMultiple: number;
+    monthlyInputTokens: number;
+    monthlyOutputTokens: number;
+  };
   billingStatus?: BillingVerificationStatus;
   retryAfterSeconds?: number;
   renewalVerificationFreshness?: {
@@ -160,6 +216,10 @@ export interface EntitlementCheckOptions {
  * 403'd real Pro subscribers calling via Clerk session (no tester key).
  */
 const ENDPOINT_ENTITLEMENTS: Record<string, number> = {
+  // Orbital Watch REST: passes and images for any point, and per-country
+  // watched-site evidence. The in-app lookup stays free; the API is Pro.
+  '/api/orbital/v1/get-point-passes': 1,
+  '/api/orbital/v1/get-country-imagery-evidence': 1,
   '/api/forecast/v1/trigger-simulation': 1,
   '/api/intelligence/v1/classify-event': 1,
   // deduct-situation is a Pro panel (DeductionPanel premium: 'locked') and in
@@ -183,28 +243,30 @@ const ENDPOINT_ENTITLEMENTS: Record<string, number> = {
   '/api/supply-chain/v1/get-country-chokepoint-index': 1,
   '/api/supply-chain/v1/get-bypass-options': 1,
   '/api/supply-chain/v1/get-country-cost-shock': 1,
+  '/api/intelligence/v1/compute-energy-shock': 1,
   '/api/supply-chain/v1/get-route-explorer-lane': 1,
   '/api/supply-chain/v1/get-route-impact': 1,
   '/api/supply-chain/v1/get-country-products': 1,
   '/api/supply-chain/v1/get-multi-sector-cost-shock': 1,
   '/api/supply-chain/v1/get-sector-dependency': 1,
   '/api/trade/v1/list-comtrade-flows': 1,
+  '/api/trade/v1/get-monthly-sitc-trade': 1,
   '/api/trade/v1/get-tariff-trends': 1,
   '/api/trade/v1/get-bilateral-tariff': 1,
   '/api/trade/v1/get-us-import-duty': 1,
   '/api/resilience/v1/get-food-stocks': 1,
   '/api/resilience/v1/get-demographics-capability': 1,
   '/api/resilience/v1/get-resilience-indicators': 1,
-  '/api/scorecard/v1/get-five-factor-scorecard': 1,
-  '/api/scorecard/v1/list-five-factor-scorecards': 1,
-  '/api/scorecard/v1/get-bloc-scorecard': 1,
+  // The five-factor scorecard (food, energy, demographics, technology, defense
+  // bands) went free (#9742): a calm per-country capability check should not
+  // sit behind Pro. Its sibling resilience routes above stay gated.
   // Physical-vs-paper metals (#6436 series, #6448 index), mineral production
   // concentration (#6439), arms-supplier dependency (#6438) and commodity
   // supply vulnerability (#6449). Each shipped ungated because the issues
   // scoped ingestion + exposure and never named an access tier; the audit that
   // produced this block found all seven serving full payloads to an anonymous
   // wms_ session. They belong beside their siblings above: the same seeded
-  // derived-analytics product the resilience and scorecard routes sell.
+  // derived-analytics product the resilience routes sell.
   '/api/market/v1/get-physical-premiums': 1,
   '/api/market/v1/get-physical-divergence-index': 1,
   '/api/supply-chain/v1/get-mineral-production': 1,
@@ -212,13 +274,26 @@ const ENDPOINT_ENTITLEMENTS: Record<string, number> = {
   '/api/supply-chain/v1/get-country-vulnerabilities': 1,
   '/api/supply-chain/v1/get-chokepoint-dependencies': 1,
   '/api/supply-chain/v1/list-vulnerability-rankings': 1,
+  '/api/news/v1/list-media-perspective': 1,
+  '/api/news/v1/list-news-pool': 1,
+  // Cmd+K headline search over 7 days; the 24-hour sibling stays free.
+  '/api/news/v1/search-headline-archive': 1,
+  // Account-private history of delivered realtime alerts (dashboard search).
+  // Tier-gated so the gateway resolves the session and stamps the trusted
+  // user id the handler reads; an anonymous or keyless caller never reaches it.
+  '/api/news/v1/list-sent-alerts': 1,
+  // Account-private living investigation mutations and user state (War Room).
+  '/api/investigations/v1/subscribe-investigation-tripwire': 1,
+  '/api/investigations/v1/vote-investigation': 1,
+  '/api/investigations/v1/pin-investigation': 1,
+  '/api/investigations/v1/get-investigation-user-state': 1,
 };
 
 const CONVEX_INTERNAL_ENTITLEMENTS_PATH = '/api/internal-entitlements';
 let _didWarnMissingConvexSharedSecret = false;
 let _didWarnMissingConvexSiteUrl = false;
 
-function getConvexSharedSecret(): string {
+export function getConvexSharedSecret(): string {
   const secret = process.env.CONVEX_SERVER_SHARED_SECRET ?? '';
   if (!secret && !_didWarnMissingConvexSharedSecret) {
     _didWarnMissingConvexSharedSecret = true;
@@ -233,7 +308,7 @@ function getConvexSharedSecret(): string {
  * fallback with no signal from this module. The warning keeps that deployment
  * defect visible alongside the gateway's explicit unconfigured-backend log.
  */
-function getConvexSiteUrl(): string {
+export function getConvexSiteUrl(): string {
   const siteUrl = process.env.CONVEX_SITE_URL ?? '';
   if (!siteUrl && !_didWarnMissingConvexSiteUrl) {
     _didWarnMissingConvexSiteUrl = true;
@@ -342,7 +417,7 @@ export function __negativeCacheSizeForTests(): number {
 // Environment-aware Redis key prefix (P2-3)
 // ---------------------------------------------------------------------------
 
-const ENV_PREFIX = process.env.DODO_PAYMENTS_ENVIRONMENT === 'live_mode' ? 'live' : 'test';
+export const ENV_PREFIX = process.env.DODO_PAYMENTS_ENVIRONMENT === 'live_mode' ? 'live' : 'test';
 
 // Cache TTL: 15 min — short enough that subscription expiry is reflected promptly (P2-5)
 const ENTITLEMENT_CACHE_TTL_SECONDS = 900;
@@ -408,14 +483,14 @@ function clampRetryAfterSeconds(raw: number | undefined): number {
 function isBillingVerificationStatus(
   value: unknown,
 ): value is NonNullable<CachedEntitlements['billingStatus']> {
-  return value === 'subscription_lapsed'
+  return isTerminalBillingStatus(value)
     || value === 'renewal_verification_pending'
     || value === 'renewal_verification_failed';
 }
 
 function billingMarkerTtlSeconds(entitlements: CachedEntitlements): number | null {
   if (!isBillingVerificationStatus(entitlements.billingStatus)) return null;
-  if (entitlements.billingStatus === 'subscription_lapsed') {
+  if (isTerminalBillingStatus(entitlements.billingStatus)) {
     return LAPSED_BILLING_MARKER_TTL_SECONDS;
   }
   return clampRetryAfterSeconds(entitlements.retryAfterSeconds);
@@ -482,24 +557,78 @@ export const TIER_GATED_PATHS: ReadonlySet<string> = new Set(Object.keys(ENDPOIN
  * Uses request coalescing to prevent cache stampede: concurrent requests for
  * the same userId share a single in-flight promise.
  */
-export async function getEntitlements(userId: string): Promise<CachedEntitlements | null> {
+export interface GetEntitlementsOptions {
+  /**
+   * Plan 2026-10-25-001: the caller is deciding a desktop-key question. A
+   * cached entry written before the catalog carried `desktopKeyAccess` (a
+   * current tier>=1 row with the field absent) is then a cache MISS and is
+   * refetched through Convex, whose read-time merge rewrites it with the flag.
+   * Off by default so the api-access decision — which never reads the field —
+   * keeps serving such entries until they age out; see
+   * `resolveUserKeyEntitlement` in desktop-key-principal.ts for the one place
+   * that turns it on.
+   */
+  requireDesktopKeyShape?: boolean;
+  /**
+   * #10451: the caller is deciding the travel risk assessment question, whose
+   * flag fails closed when absent. A cached entry written before the catalog
+   * carried `travelRiskAssessment` is then refetched through Convex instead of
+   * telling an entitled customer to upgrade until the entry ages out. Only the
+   * MCP pre-check for that one tool turns it on.
+   */
+  requireTravelRiskShape?: boolean;
+  /**
+   * Skip the Redis entitlement cache and in-process negative cache so
+   * post-payment activation polling observes Convex state immediately.
+   */
+  bypassCache?: boolean;
+}
+
+/**
+ * Actively evict a user's Redis entitlement entry (`entitlements:<env>:<userId>`)
+ * and in-process unavailable marker (e.g., when post-payment polling confirms
+ * active paid access so stale free/negative cache entries clear immediately).
+ */
+export async function evictEntitlementCache(userId: string): Promise<void> {
+  if (!userId) return;
+  _unavailableUntil.delete(userId);
+  try {
+    await deleteRedisKey(`entitlements:${ENV_PREFIX}:${userId}`, true);
+  } catch (err) {
+    // sentry-coverage-ok: best-effort cache eviction after fresh Convex read; stale Redis entries expire via short TTL.
+    console.warn('[entitlement-check] cache eviction failed (non-fatal):', err instanceof Error ? err.message : String(err));
+  }
+}
+
+export async function getEntitlements(
+  userId: string,
+  options: GetEntitlementsOptions = {},
+): Promise<CachedEntitlements | null> {
   // Negative cache first: a transient failure recorded moments ago is reused
   // rather than re-paying the backend's 3s budget. Only the synthesized
   // verificationUnavailable answer is cached here — never a confirmed row and
   // never a fail-closed null, both of which have their own (Redis) cache policy.
-  const unavailable = _unavailableUntil.get(userId);
-  if (unavailable !== undefined) {
-    if (unavailable.expiresAt > Date.now()) {
-      return unavailableEntitlements(unavailable.retryAfterSeconds);
+  if (!options.bypassCache) {
+    const unavailable = _unavailableUntil.get(userId);
+    if (unavailable !== undefined) {
+      if (unavailable.expiresAt > Date.now()) {
+        return unavailableEntitlements(unavailable.retryAfterSeconds);
+      }
+      _unavailableUntil.delete(userId);
     }
-    _unavailableUntil.delete(userId);
   }
 
-  const existing = _inFlight.get(userId);
+  // Coalesced per (user, shape requirement): a desktop-shape read must not be
+  // satisfied by a concurrent ordinary read that could return a legacy entry.
+  let inFlightKey = userId;
+  if (options.requireDesktopKeyShape) inFlightKey += '\u0000desktop-key-shape';
+  if (options.requireTravelRiskShape) inFlightKey += '\u0000travel-risk-shape';
+  if (options.bypassCache) inFlightKey += '\u0000bypass-cache';
+  const existing = _inFlight.get(inFlightKey);
   if (existing) return existing;
 
-  const promise = _getEntitlementsImpl(userId);
-  _inFlight.set(userId, promise);
+  const promise = _getEntitlementsImpl(userId, options);
+  _inFlight.set(inFlightKey, promise);
   try {
     const result = await promise;
     if (result?.verificationUnavailable) {
@@ -507,8 +636,17 @@ export async function getEntitlements(userId: string): Promise<CachedEntitlement
     }
     return result;
   } finally {
-    _inFlight.delete(userId);
+    _inFlight.delete(inFlightKey);
   }
+}
+
+/**
+ * A cached entry the desktop decision can read: tier 0 rows never qualify for
+ * desktop keys, so only a current tier>=1 entry must carry the flag.
+ */
+function hasDesktopKeyShape(ent: CachedEntitlements): boolean {
+  if (ent.features.tier < 1) return true;
+  return typeof ent.features.desktopKeyAccess === 'boolean';
 }
 
 // Free-shaped deny-side value for transient lookup failures. Grants nothing
@@ -550,10 +688,15 @@ function parseRetryAfterSeconds(header: string | null): number | undefined {
   return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 }
 
-async function _getEntitlementsImpl(userId: string): Promise<CachedEntitlements | null> {
+async function _getEntitlementsImpl(
+  userId: string,
+  options: GetEntitlementsOptions,
+): Promise<CachedEntitlements | null> {
   try {
     // Redis cache check (raw=true: entitlements use user-scoped keys, no deployment prefix)
-    const cached = await getCachedJson(`entitlements:${ENV_PREFIX}:${userId}`, true);
+    const cached = options.bypassCache
+      ? null
+      : await getCachedJson(`entitlements:${ENV_PREFIX}:${userId}`, true);
 
     if (cached && typeof cached === 'object') {
       const ent = cached as CachedEntitlements;
@@ -566,7 +709,11 @@ async function _getEntitlementsImpl(userId: string): Promise<CachedEntitlements 
       // The cache-shape check must
       // run first: a pre-embedAccess marker is still an authorization row, and
       // serving it would bypass the canonical Convex merge below.
-      if (hasCurrentEmbedAccessShape && entitlementMarkerTtlSeconds(ent) !== null) return ent;
+      // The opt-in travel shape applies here too: a marker row written before
+      // `travelRiskAssessment` existed would otherwise admit the account at the
+      // MCP pre-check and then deny the tool as a missing plan feature.
+      const hasRequestedTravelShape = !options.requireTravelRiskShape || typeof ent.features.travelRiskAssessment === 'boolean';
+      if (hasCurrentEmbedAccessShape && hasRequestedTravelShape && entitlementMarkerTtlSeconds(ent) !== null) return ent;
       // Only use cached data if it hasn't expired AND has the post-U10 shape.
       //
       // Legacy cache entries written before plan 2026-05-10-001 U10 lack the
@@ -593,19 +740,27 @@ async function _getEntitlementsImpl(userId: string): Promise<CachedEntitlements 
       // `{allowance: 'mcp'}` — same counter and same ceiling as the correct
       // `{allowance: 'api', counter: 'mcp'}`, but one unit per call instead of
       // the per-tool weight, so those callers under-pay until the entry ages
-      // out. Below Enterprise, no plan pairs `apiAccess` with a NUMERIC
-      // mcpCallsPerDay (the API tiers carry the marker), so that pairing
-      // identifies a pre-marker entry exactly. Enterprise (tier 3) carries a
-      // numeric fair-use ceiling and must stay cacheable.
+      // out. No current plan pairs `apiAccess` with a NUMERIC mcpCallsPerDay
+      // (every apiAccess plan, Enterprise included, carries the marker), so
+      // that pairing identifies a pre-marker entry exactly. That includes an
+      // Enterprise entry cached before Enterprise moved onto the marker
+      // (100k REST, a dedicated 25k MCP ceiling).
       const legacySharedBudgetShape = ent.features.apiAccess === true
-        && ent.features.tier < 3
         && typeof ent.features.planLimits?.mcpCallsPerDay === 'number';
+      // Fourth instance, opt-in (plan 2026-10-25-001): a Pro entry written
+      // before `desktopKeyAccess` existed satisfies every check above, and the
+      // desktop-key predicate reads its absence as false — a paying Pro owner's
+      // new desktop key would be denied until the entry aged out. Only the
+      // desktop decision asks for this (`requireDesktopKeyShape`); the
+      // api-access decision never reads the field and keeps the entry.
       if (
         ent.validUntil >= Date.now() &&
         typeof (ent.features as { mcpAccess?: boolean }).mcpAccess === 'boolean' &&
         hasCurrentEmbedAccessShape &&
         ent.features.planLimits?.dashboardAiCallsPerDay !== undefined &&
-        !legacySharedBudgetShape
+        !legacySharedBudgetShape &&
+        (!options.requireDesktopKeyShape || hasDesktopKeyShape(ent)) &&
+        hasRequestedTravelShape
       ) {
         return ent;
       }
@@ -659,6 +814,7 @@ async function _getEntitlementsImpl(userId: string): Promise<CachedEntitlements 
     const result = await response.json() as CachedEntitlements | null;
 
     if (result) {
+      if (options.bypassCache) return result as CachedEntitlements;
       // Populate Redis cache for subsequent requests (15-min TTL, raw key).
       //
       // Cache-write failures must NOT collapse "entitlement confirmed by Convex"
@@ -704,6 +860,14 @@ export type BillingVerificationInput = Pick<
   'billingStatus' | 'retryAfterSeconds' | 'verificationUnavailable'
 >;
 
+
+/**
+ * A paused subscription cannot be fixed by buying again: checkout is blocked
+ * while the hold lasts, so the copy sends the caller to the billing portal.
+ */
+export const PAYMENT_FAILED_MESSAGE =
+  `Payment failed. Update your payment method at ${BILLING_PORTAL_URL} to restore access.`;
+
 /** Wire code for a billing-verification denial, mirrored into `X-Billing-Verification`. */
 export type BillingVerificationCode =
   | BillingVerificationStatus
@@ -718,8 +882,8 @@ export function isBillingVerificationCode(
 
 export interface BillingVerificationDenial {
   /**
-   * False ONLY for a lapse the provider confirmed. Everything else in this
-   * union is a statement about the *verification*, not the subscription, so a
+   * False ONLY for a state the provider confirmed (lapsed or paused). Everything
+   * else in this union is a statement about the *verification*, not the subscription, so a
    * caller that renders it as terminal reproduces #5600.
    */
   retryable: boolean;
@@ -781,15 +945,14 @@ export function classifyBillingVerification(
   const status = entitlements?.billingStatus;
   if (!isBillingVerificationStatus(status)) return null;
 
-  if (status === 'subscription_lapsed') {
-    // The ONLY terminal member: the provider confirmed coverage ended, so
-    // retrying cannot flip it (tests/premium-denial.test.mts pins the same
-    // reading on the client side).
+  if (isTerminalBillingStatus(status)) {
+    // The provider confirmed the state, so retrying cannot flip it
+    // (tests/premium-denial.test.mts pins the same reading on the client side).
     return {
       retryable: false,
       code: status,
       retryAfterSeconds: 0,
-      message: 'Subscription lapsed',
+      message: status === 'payment_failed' ? PAYMENT_FAILED_MESSAGE : 'Subscription lapsed',
       status: 403,
     };
   }

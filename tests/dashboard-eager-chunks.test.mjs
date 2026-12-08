@@ -77,6 +77,7 @@ const DEFERRED_RPC_CLIENT_CHUNKS = [
   'rpc-client-military-v1',
   'rpc-client-natural-v1',
   'rpc-client-news-v1',
+  'rpc-client-orbital-v1',
   'rpc-client-positive-events-v1',
   'rpc-client-prediction-v1',
   'rpc-client-radiation-v1',
@@ -258,15 +259,16 @@ describe('eager chunk budget: Sentry stays behind the deferred scheduler', { ski
   const mainJs = mainFile ? readFileSync(resolve(assetsDir, mainFile), 'utf-8') : '';
 
   for (const chunk of DEFERRED_SENTRY_CHUNKS) {
+    const chunkFileRe = new RegExp(`^${escapeRegExp(chunk)}-[A-Za-z0-9_-]{8}\\.js$`);
     it(`${chunk}: built as its own isolated chunk`, () => {
       assert.ok(
-        assets.some((f) => f.startsWith(`${chunk}-`) && f.endsWith('.js')),
+        assets.some((f) => chunkFileRe.test(f)),
         `${chunk}-*.js chunk should exist (manualChunks rule present)`,
       );
     });
 
     it(`${chunk}: absent from dashboard.html modulepreload`, () => {
-      const modulepreloadRe = new RegExp(`<link\\b[^>]+rel=["']modulepreload["'][^>]+href=["']/assets/${chunk}-[A-Za-z0-9_-]+\\.js["']`);
+      const modulepreloadRe = new RegExp(`<link\\b[^>]+rel=["']modulepreload["'][^>]+href=["']/assets/${escapeRegExp(chunk)}-[A-Za-z0-9_-]{8}\\.js["']`);
       assert.ok(
         !modulepreloadRe.test(html),
         `${chunk} must not be eagerly modulepreloaded in dashboard.html — Sentry must load through the deferred scheduler`,
@@ -275,7 +277,7 @@ describe('eager chunk budget: Sentry stays behind the deferred scheduler', { ski
 
     it(`${chunk}: not statically imported by the main entry chunk`, () => {
       assert.ok(mainFile, 'main-*.js entry chunk should exist in dist/assets');
-      const staticImportRe = new RegExp(`(?:from|import)"\\./${chunk}-[A-Za-z0-9_-]+\\.js"`);
+      const staticImportRe = new RegExp(`(?:from|import)"\\./${escapeRegExp(chunk)}-[A-Za-z0-9_-]{8}\\.js"`);
       assert.ok(
         !staticImportRe.test(mainJs),
         `${chunk} must not be statically imported by ${mainFile} (dynamic preload-manifest references are fine)`,
@@ -355,6 +357,61 @@ describe('eager chunk budget: generated RPC clients stay lazy', { skip: shouldSk
         !mainJs.includes(endpoint),
         `${endpoint} generated RPC method body must stay out of ${mainFile}`,
       );
+    }
+  });
+});
+
+describe('country-qualified observations stay outside the dashboard App graph', { skip: shouldSkipDashboard() }, () => {
+  guardDashboardBuild();
+  it('loads qualified validation and military IO only for the country feature', () => {
+    const { assets } = loadDashboardBuild();
+    const appFile = assets.find(file => /^App-[A-Za-z0-9_-]+\.js$/.test(file));
+    assert.ok(appFile, 'dashboard App chunk must exist');
+    const graph = collectStaticChunkGraph(appFile);
+    for (const name of ['country-signal-observations', 'country-signal-projection', 'country-qualified-military']) {
+      const file = assets.find(asset => asset.startsWith(`${name}-`) && asset.endsWith('.js'));
+      assert.ok(file, `${name} must remain an on-demand chunk`);
+      assert.ok(!graph.includes(file), `${name} must not be statically reachable from App`);
+    }
+  });
+});
+
+// The map popup ships with every dashboard visit (MapContainer → Map/deck-stack),
+// but the satellite-pass engine behind its reservoir and imagery rows runs only
+// when someone opens one of those popups. A static import from the popup graph
+// put the engine (~57 KB gz) and satellite.js (~12 KB gz) on every landing.
+// The markers are string literals that survive minification: one from the pass
+// client, one from the object-imagery loader.
+const LANDING_GRAPH_ENTRIES = ['App', 'MapContainer', 'Map', 'deck-stack'];
+const ORBITAL_ENGINE_MARKERS = [
+  'Orbital pass worker did not become ready',
+  'radar water-extent summary unavailable',
+];
+
+describe('orbital pass engine stays out of the landing map graph', { skip: shouldSkipDashboard() }, () => {
+  guardDashboardBuild();
+  const { assets } = loadDashboardBuild();
+  const assetsDir = resolve(distDir, 'assets');
+  const entryFiles = LANDING_GRAPH_ENTRIES
+    .map(name => assets.find(file => new RegExp(`^${escapeRegExp(name)}-[A-Za-z0-9_-]+\\.js$`).test(file)))
+    .filter(Boolean);
+  const landingGraph = [...new Set(entryFiles.flatMap(file => collectStaticChunkGraph(file)))];
+
+  it('finds the landing map entry chunks', () => {
+    for (const name of ['App', 'MapContainer', 'Map']) {
+      assert.ok(entryFiles.some(file => file.startsWith(`${name}-`)), `${name}-*.js chunk should exist in dist/assets`);
+    }
+  });
+
+  it('keeps satellite.js out of the static graph', () => {
+    const reachable = landingGraph.filter(file => file.startsWith('satellite.es-'));
+    assert.deepEqual(reachable, [], 'satellite.es must load only when a pass is computed');
+  });
+
+  it('keeps the pass client and imagery loader out of the static graph', () => {
+    for (const marker of ORBITAL_ENGINE_MARKERS) {
+      const holders = landingGraph.filter(file => readFileSync(resolve(assetsDir, file), 'utf-8').includes(marker));
+      assert.deepEqual(holders, [], `"${marker}" must sit in a chunk the map popup imports on demand`);
     }
   });
 });

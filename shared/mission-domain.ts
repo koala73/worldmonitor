@@ -1,3 +1,5 @@
+export const MISSION_PRESET_STORAGE_KEY = 'worldmonitor-mission-preset-v1';
+
 export const MISSION_PRESET_IDS = [
   'crisis-desk',
   'supply-chain-risk',
@@ -8,6 +10,7 @@ export const MISSION_PRESET_IDS = [
   'good-news-explorer',
   'nq-day-trader',
   'country-watcher',
+  'protective-travel',
 ] as const;
 
 export type MissionPresetId = (typeof MISSION_PRESET_IDS)[number];

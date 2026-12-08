@@ -382,8 +382,66 @@ describe('bootstrap hydration reuse (#7048)', () => {
     assert.equal(rpcUrlCount(requests), 2, 'each call retries because empty wildfire data is not cached');
   });
 
+  it('wildfires: stale and invalid clocks cannot hydrate or warm the breaker', async () => {
+    const now = Date.now();
+    const originalNow = Date.now;
+    Date.now = () => now;
+    try {
+      for (const fetchedAt of [now - 6 * 60 * 60 * 1000 - 1, 0, -1, undefined, NaN, Infinity, 'invalid', now + 1]) {
+        const snapshot = { fireDetections: [FIRE_DETECTION], fetchedAt, dataAvailable: true };
+        const requests = bootstrapStub({ wildfires: snapshot }, () => snapshot);
+        harness.bootstrapTesting.seedHydrationCacheForTests({ wildfires: snapshot });
+        assert.equal((await harness.fetchAllFires()).skipped, true, `reject clock ${fetchedAt}`);
+        assert.equal((await harness.fetchAllFires()).skipped, true);
+        assert.equal(rpcUrlCount(requests), 2, 'rejected responses must remain retryable');
+      }
+    } finally {
+      Date.now = originalNow;
+    }
+  });
+
+  it('wildfires: malformed hydration falls through without throwing', async () => {
+    for (const fireDetections of [undefined, null, {}, 'not-an-array']) {
+      const snapshot = { fireDetections, fetchedAt: Date.now(), dataAvailable: true };
+      const requests = bootstrapStub({});
+      harness.bootstrapTesting.seedHydrationCacheForTests({ wildfires: snapshot });
+      assert.equal((await harness.fetchAllFires()).skipped, true);
+      assert.equal(rpcUrlCount(requests), 1);
+    }
+  });
+
+  it('wildfires: malformed RPC arrays remain unavailable and retryable', async () => {
+    for (const fireDetections of [undefined, null, {}, 'not-an-array']) {
+      const snapshot = { fireDetections, fetchedAt: Date.now(), dataAvailable: true };
+      const requests = bootstrapStub({}, () => snapshot);
+      assert.equal((await harness.fetchAllFires()).skipped, true);
+      assert.equal((await harness.fetchAllFires()).skipped, true);
+      assert.equal(rpcUrlCount(requests), 2);
+    }
+  });
+
+  it('wildfires: cached data expires from its source clock and a fresh RPC recovers', async () => {
+    const now = Date.now();
+    const originalNow = Date.now;
+    Date.now = () => now;
+    const snapshot = { fireDetections: [FIRE_DETECTION], fetchedAt: now - 6 * 60 * 60 * 1000, dataAvailable: true };
+    let liveFetchedAt = snapshot.fetchedAt;
+    const requests = bootstrapStub({ wildfires: snapshot }, () => ({ ...snapshot, fetchedAt: liveFetchedAt }));
+    harness.bootstrapTesting.seedHydrationCacheForTests({ wildfires: snapshot });
+    try {
+      assert.equal((await harness.fetchAllFires()).totalCount, 1, 'exactly six hours remains within the budget');
+      Date.now = () => now + 1;
+      assert.equal((await harness.fetchAllFires()).skipped, true, 'even newly cached data expires at its source deadline');
+      liveFetchedAt = now + 1;
+      assert.equal((await harness.fetchAllFires()).totalCount, 1, 'fresh RPC data recovers after rejection');
+      assert.equal(rpcUrlCount(requests), 2);
+    } finally {
+      Date.now = originalNow;
+    }
+  });
+
   it('wildfires: a second call is served from the warmed breaker with zero RPC requests', async () => {
-    const requests = bootstrapStub({ wildfires: { fireDetections: [FIRE_DETECTION], fetchedAt: 1, dataAvailable: true } });
+    const requests = bootstrapStub({ wildfires: { fireDetections: [FIRE_DETECTION], fetchedAt: Date.now(), dataAvailable: true } });
     await harness.fetchBootstrapData();
 
     const first = await harness.fetchAllFires();
@@ -1145,12 +1203,22 @@ describe('bootstrap hydration reuse (#7048)', () => {
       ['src/services/pizzint.ts', /pizzintBreaker\.recordSuccess\(status\)/],
       ['src/services/thermal-escalation.ts', /breaker\.recordSuccess\(watch, cacheKey\)/],
       ['src/services/unrest/index.ts', /unrestBreaker\.recordSuccess\(hydrated,\s*'available-v1'\)/],
-      ['src/services/economic/index.ts', /bisPolicyBreaker\.recordSuccess\(hPolicy\)/],
-      ['src/services/consumer-prices/index.ts', /overviewBreaker\.recordSuccess\(hydrated,/],
     ];
     for (const [file, marker] of mustWarm) {
       const source = readFileSync(resolve(root, file), 'utf8');
       assert.match(source, marker, `${file} must warm its owner cache with accepted hydration`);
+    }
+
+    // On-demand keys read their published snapshot inside the breaker fetcher,
+    // so the breaker caches it like any fetch result and a fresh cache entry
+    // answers without a request.
+    const readsInsideBreaker: Array<[string, RegExp]> = [
+      ['src/services/economic/index.ts', /bisPolicyBreaker\.execute\(async \(\) => \{\s*const hydrated = \(await ensureHydrated\('bisPolicy'\)\)/],
+      ['src/services/consumer-prices/index.ts', /overviewBreaker\.execute\([\s\S]{0,250}?async \(\) => \{[\s\S]{0,150}?await ensureHydrated\('consumerPricesOverview'\)/],
+    ];
+    for (const [file, marker] of readsInsideBreaker) {
+      const source = readFileSync(resolve(root, file), 'utf8');
+      assert.match(source, marker, `${file} must read its on-demand snapshot inside the breaker fetcher`);
     }
 
     const thermalSource = readFileSync(resolve(root, 'src/services/thermal-escalation.ts'), 'utf8');

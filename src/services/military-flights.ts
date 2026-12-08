@@ -1,5 +1,7 @@
+import { createTimeoutSignal } from '@/services/timeout-signal';
 import type { MilitaryFlight, MilitaryFlightCluster, MilitaryAircraftType, MilitaryOperator } from '@/types';
 import { createCircuitBreaker, toUniqueSortedLowercase } from '@/utils';
+import { pickClusterAnchor } from './military-cluster-anchor';
 import {
   identifyByCallsign,
   identifyByAircraftType,
@@ -339,17 +341,17 @@ async function fetchQueryRegion(region: QueryRegion): Promise<RegionResult> {
   const query = `lamin=${region.lamin}&lamax=${region.lamax}&lomin=${region.lomin}&lomax=${region.lomax}`;
   const urls = [`${OPENSKY_PROXY_URL}?${query}`];
   if (isLocalhostRuntime && DIRECT_OPENSKY_BASE_URL) urls.push(`${DIRECT_OPENSKY_BASE_URL}?${query}`);
-  try {
-    for (const url of urls) {
-      const response = await fetch(url, { headers: { 'Accept': 'application/json' } });
+  for (const url of urls) {
+    try {
+      const response = await fetch(url, { signal: createTimeoutSignal(15_000), headers: { 'Accept': 'application/json' } });
       if (!response.ok) continue;
       const data: OpenSkyResponse = await response.json();
       return { name: region.name, flights: parseOpenSkyResponse(data), ok: true };
+    } catch {
+      // A failed proxy still permits the configured localhost relay fallback.
     }
-    return { name: region.name, flights: [], ok: false };
-  } catch {
-    return { name: region.name, flights: [], ok: false };
   }
+  return { name: region.name, flights: [], ok: false };
 }
 
 const STALE_MAX_AGE_MS = 10 * 60 * 1000;
@@ -465,9 +467,11 @@ async function enrichFlightsWithWingbits(flights: MilitaryFlight[]): Promise<Mil
 }
 
 /**
- * Cluster nearby flights for map display
+ * Cluster nearby flights for map display.
+ * Anchors each cluster to the member aircraft closest to the group's centroid
+ * so the cluster disc always sits on a real flight rather than empty sky/sea.
  */
-function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster[] {
+export function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster[] {
   const clusters: MilitaryFlightCluster[] = [];
   const processed = new Set<string>();
 
@@ -483,9 +487,7 @@ function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster[] {
       // Mark as processed
       nearbyFlights.forEach((f) => processed.add(f.id));
 
-      // Calculate cluster center
-      const avgLat = nearbyFlights.reduce((sum, f) => sum + f.lat, 0) / nearbyFlights.length;
-      const avgLon = nearbyFlights.reduce((sum, f) => sum + f.lon, 0) / nearbyFlights.length;
+      const anchor = pickClusterAnchor(nearbyFlights);
 
       // Determine dominant operator
       const operatorCounts = new Map<MilitaryOperator, number>();
@@ -514,8 +516,8 @@ function clusterFlights(flights: MilitaryFlight[]): MilitaryFlightCluster[] {
       clusters.push({
         id: `cluster-${hotspot.name.toLowerCase().replace(/\s+/g, '-')}`,
         name: hotspot.name,
-        lat: avgLat,
-        lon: avgLon,
+        lat: anchor.lat,
+        lon: anchor.lon,
         flightCount: nearbyFlights.length,
         flights: nearbyFlights,
         dominantOperator,
@@ -606,32 +608,9 @@ export async function fetchMilitaryFlights(): Promise<{
 }
 
 /**
- * Get status of military flights tracking
- */
-export function getMilitaryFlightsStatus(): string {
-  return breaker.getStatus();
-}
-
-/**
  * Get flight by hex code
  */
 export function getFlightByHex(hexCode: string): MilitaryFlight | undefined {
   if (!flightCache) return undefined;
   return flightCache.data.find((f) => f.hexCode === hexCode.toUpperCase());
-}
-
-/**
- * Get flights by operator
- */
-export function getFlightsByOperator(operator: MilitaryOperator): MilitaryFlight[] {
-  if (!flightCache) return [];
-  return flightCache.data.filter((f) => f.operator === operator);
-}
-
-/**
- * Get interesting flights (near hotspots, special types)
- */
-export function getInterestingFlights(): MilitaryFlight[] {
-  if (!flightCache) return [];
-  return flightCache.data.filter((f) => f.isInteresting);
 }

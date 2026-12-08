@@ -17,7 +17,7 @@ async function setup(t: TestContext) {
   for (const [name, value] of Object.entries({
     WM_SESSION_SECRET: 'bootstrap-contract-synthetic-secret-32',
     UPSTASH_REDIS_REST_URL: 'https://redis.test', UPSTASH_REDIS_REST_TOKEN: 'fixture',
-    VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_SHA: 'abcdef123456', BOOTSTRAP_R2_SHADOW_MEASURE: '0',
+    VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_SHA: 'abcdef123456',
   })) {
     const previous = process.env[name]; process.env[name] = value;
     t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
@@ -83,6 +83,22 @@ test('several fast/slow keys are served together; on-demand keys still go one at
   assert.equal(onDemand.status, 400);
   assert.deepEqual(reads, []);
   assert.equal((await request('?keys=torontoRoads')).status, 200);
+});
+
+test('keys that left the slow tier for on-demand still combine with tiered keys', async t => {
+  // Twenty-five panel-only keys moved off the slow tier to keep them out of
+  // every visitor download. A combined read costs no more than it did when they
+  // rode that tier, so API callers keep their multi-key requests.
+  const { request, reads, values } = await setup(t);
+  values.set(BOOTSTRAP_CACHE_KEYS.bisPolicy, { rates: [{ countryCode: 'US' }] });
+  const response = await request('?keys=bisPolicy&keys=bisExchange&keys=insights');
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body.data), ['bisPolicy']);
+  assert.deepEqual(body.missing.toSorted(), ['bisExchange', 'insights']);
+  assert.deepEqual(reads.toSorted(), [
+    BOOTSTRAP_CACHE_KEYS.bisPolicy, BOOTSTRAP_CACHE_KEYS.bisExchange, BOOTSTRAP_CACHE_KEYS.insights,
+  ].toSorted());
 });
 
 test('RPC, public bootstrap and publisher apply the same transforms and cutover fallback', async t => {

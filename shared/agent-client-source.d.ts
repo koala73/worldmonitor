@@ -1,4 +1,4 @@
-export type AgentClientSource = 'claude' | 'chatgpt' | 'cursor' | 'gemini' | 'grok-bot' | 'other';
+export type AgentClientSource = 'claude' | 'codex' | 'chatgpt' | 'cursor' | 'gemini' | 'grok-bot' | 'other';
 
 export interface AgentRefStorage {
   getItem(key: string): string | null;
@@ -30,3 +30,6 @@ export function agentRefCookieStorage(
 export function agentRefColumns(raw: unknown): { ref: string; source: AgentClientSource } | null;
 export function mcpGrantName(clientName: unknown): string;
 export function mcpGrantClientSource(grantName: unknown): AgentClientSource | null;
+export function isChatGptRedirectHost(host: unknown): boolean;
+export const CHATGPT_OAUTH_CLIENT_ID: string;
+export const NON_CHATGPT_CLIENT_SOURCES: readonly AgentClientSource[];

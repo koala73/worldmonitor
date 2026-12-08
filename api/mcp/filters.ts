@@ -292,11 +292,11 @@ export function cacheEnvelope(dataProperties: Record<string, object>): object {
     properties: {
       cached_at: {
         type: ['string', 'null'],
-        description: 'ISO-8601 timestamp of the OLDEST contributing cache key, or null when no valid seed-meta is present.',
+        description: 'ISO-8601 timestamp of the OLDEST contributing cache key, not counting long-cadence reference tables unless only those were read, or null when any contributing seed-meta is missing.',
       },
       stale: {
         type: 'boolean',
-        description: 'True when any contributing cache key fails its freshness contract: fetched longer ago than its per-key maxStaleMin budget, below a declared minRecordCount, or — for keys that declare a content-age contract — carrying upstream observations older than maxContentAgeMin even though the fetch itself is recent. A recent cached_at with stale:true means the fetch is current but the underlying data has stopped advancing, so refetching will not help.',
+        description: 'True when any contributing cache key fails its freshness contract: fetched longer ago than its per-key maxStaleMin budget, below a declared minRecordCount, or — for keys that declare a content-age contract — carrying upstream observations older than maxContentAgeMin even though the fetch itself is recent. A recent cached_at with stale:true means a key failed its contract while the live fetches are current: either the underlying data has stopped advancing, which refetching will not fix, or a long-cadence reference table (which does not set cached_at) is past its own budget.',
       },
       activationUnknown: {
         type: 'boolean',

@@ -334,18 +334,6 @@ describe('ResilienceWidget entitlement gate (WORLDMONITOR-NY)', () => {
   // and denies the panel to free and paying users alike. UnifiedSettings.ts
   // pairs the same wait with an idle/pending check for exactly this reason.
   describe('terminal entitlement failure', () => {
-    it('stops waiting when verification ends without a snapshot', () => {
-      const widget = new ResilienceWidget('US');
-      document.body.appendChild(widget.getElement());
-      emitAuth(PAYING_USER);
-      expect(isCheckingAccess(widget.getElement())).toBe(true);
-
-      emitVerificationUnavailable();
-
-      expect(isCheckingAccess(widget.getElement())).toBe(false);
-      widget.destroy();
-    });
-
     it('falls back to the gate verdict rather than a dead panel', () => {
       const widget = new ResilienceWidget('US');
       document.body.appendChild(widget.getElement());

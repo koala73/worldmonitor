@@ -9,14 +9,14 @@ import {
 import { SITE_VARIANT } from '@/config/variant';
 import { isLayerExecutable, sanitizeLayersForVariant } from '@/config/map-layer-definitions';
 import type { RendererKind, MapVariant } from '@/config/map-layer-definitions';
+import { isStockResearchPath } from '@/features/stock-research/stock-research-route';
 import {
+  MISSION_PRESET_STORAGE_KEY,
   type MissionPresetId,
   parseMissionPresetId,
 } from '../../shared/mission-domain';
 
-export type { MissionPresetId } from '../../shared/mission-domain';
-
-export const MISSION_PRESET_STORAGE_KEY = 'worldmonitor-mission-preset-v1';
+export { MISSION_PRESET_STORAGE_KEY, type MissionPresetId } from '../../shared/mission-domain';
 export const MISSION_PRESET_DISMISSED_KEY = 'worldmonitor-mission-preset-dismissed-v1';
 
 export type MissionMapView = 'global' | 'america' | 'mena' | 'eu' | 'asia' | 'latam' | 'africa' | 'oceania';
@@ -37,6 +37,18 @@ export interface MissionPreset {
   variants?: string[];
   /** Explicit layouts for variants where the base mission has no coherent native intersection. */
   variantOverrides?: Partial<Record<string, Pick<MissionPreset, 'panels' | 'layers'>>>;
+  /**
+   * After the preset is applied by the user, open the focus editor so they
+   * choose the countries (and dates) it is about (#10453). Skipped for plans
+   * that cannot set a focus, and when an agent applies the preset.
+   */
+  asksForCountries?: boolean;
+  /**
+   * The preset is only for plans that may set a focus (Pro Business, API
+   * Business, Enterprise). Without the entitlement it is not applied and the
+   * focus gate is shown instead.
+   */
+  requiresFocus?: boolean;
 }
 
 export interface AppliedMissionPreset {
@@ -51,6 +63,22 @@ export interface ResetMissionPresetState {
   panelOrder: string[];
   mapLayers: MapLayers;
 }
+
+const IGNORABLE_MISSION_PROMPT_PARAMS = new Set([
+  'ref',
+  'wm_referral',
+  'lang',
+  'fbclid',
+  'gclid',
+  'msclkid',
+  'twclid',
+  'ttclid',
+  'dclid',
+  'wbraid',
+  'gbraid',
+  'mc_cid',
+  'mc_eid',
+]);
 
 export const MISSION_PRESETS: readonly MissionPreset[] = [
   {
@@ -394,6 +422,41 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
         layers: ['positiveEvents', 'happiness', 'speciesRecovery', 'renewableInstallations'],
       },
     },
+    asksForCountries: true,
+  },
+  {
+    id: 'protective-travel',
+    label: 'Protective Travel',
+    shortLabel: 'Travel',
+    description: 'Security, health, aviation and connectivity signals for a trip. Choose the countries and dates.',
+    icon: '✈',
+    view: 'global',
+    zoom: 2.2,
+    timeRange: '24h',
+    variants: ['full'],
+    // Unrest, weather and natural hazards have no panel of their own; they are
+    // map layers (protests, weather, natural), so they come in through `layers`.
+    panels: [
+      'map',
+      'live-news',
+      'security-advisories',
+      'airline-intel',
+      'disease-outbreaks',
+      'internet-disruptions',
+      'live-webcams',
+      'cii',
+      'monitors',
+    ],
+    layers: [
+      'protests',
+      'weather',
+      'natural',
+      'flights',
+      'outages',
+      'hotspots',
+    ],
+    asksForCountries: true,
+    requiresFocus: true,
   },
 ];
 
@@ -402,7 +465,7 @@ const MIN_PRESET_PANEL_MATCHES = 2;
 const missionPresetListeners = new Set<(preset: MissionPreset | null) => void>();
 let storageDeniedMissionState: MissionPresetId | null | undefined;
 
-const isDynamicPanel = (key: string): boolean =>
+export const isDynamicPanel = (key: string): boolean =>
   key === 'runtime-config' || DYNAMIC_PANEL_PREFIXES.some((prefix) => key.startsWith(prefix));
 
 const getVariantDefaultPanels = (variant: string): string[] =>
@@ -438,6 +501,39 @@ export function isMissionPresetAvailableForVariant(
 
 export function getMissionPresetsForVariant(variant: string = SITE_VARIANT): readonly MissionPreset[] {
   return MISSION_PRESETS.filter((preset) => isMissionPresetAvailableForVariant(preset, variant));
+}
+
+/**
+ * Returns true when the arrival URL carries no deep-link parameters, pathname,
+ * or share fragment. Campaign, referral, ad-click, and locale params (`utm_*`,
+ * `ref`, `wm_referral`, `lang`, `fbclid`, `gclid`, etc.) are ignored so
+ * arriving from email or search links still shows the first-visit prompt, while
+ * explicit deep links (`c`, `country`, `chokepoint`, `settings`, `q`,
+ * `lat`/`lon`, `embed`, `wm_checkout`, `billing`, `checkoutProduct`, `view`,
+ * `zoom`, `layers`, `/stocks/...`, `#orbital=...`, etc.) suppress auto-opening.
+ */
+export function isMissionPromptUrlEligible(
+  search: string,
+  options?: { pathname?: string; hash?: string },
+): boolean {
+  if (options?.pathname && isStockResearchPath(options.pathname)) {
+    return false;
+  }
+  if (options?.hash && /(?:^|[#&])orbital=/i.test(options.hash)) {
+    return false;
+  }
+  const trimmed = search.trim();
+  if (!trimmed || trimmed === '?') return true;
+  const params = new URLSearchParams(trimmed);
+  for (const key of params.keys()) {
+    const normalized = key.trim().toLowerCase();
+    if (!normalized) continue;
+    if (normalized.startsWith('utm_') || IGNORABLE_MISSION_PROMPT_PARAMS.has(normalized)) {
+      continue;
+    }
+    return false;
+  }
+  return true;
 }
 
 export function loadStoredMissionPreset(variant: string = SITE_VARIANT): MissionPreset | null {

@@ -1,13 +1,7 @@
-// Shared single-source-of-truth for `tests/mcp-output-budget.test.mjs` and
-// `scripts/mcp-budget-check.mjs`. Holds the fixture→tool mapping, the
-// `KNOWN_OVER_BUDGET` exclusion map, the measurement function, and the
-// composite check used by both consumers so they cannot drift.
-//
-// Why one module: when the same gate was inlined in both files, the
-// `Map` / `Set` shapes drifted, the script's exit code skipped the
-// stale-entry + dead-entry guards the test enforces, and the
-// "Keep in sync" comments were a manual contract no one would catch
-// breaking. Single source eliminates all three.
+// Shared fixture->tool mapping, `KNOWN_OVER_BUDGET` exclusion map,
+// measurement function, and composite check for
+// `tests/mcp-output-budget.test.mjs`; `tests/mcp-default-call-budgets.test.mjs`
+// reuses `readFixture`.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -15,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { utf8ByteLength } from '../../api/mcp.ts';
 import { presentDefaultMarketData } from '../../api/mcp/registry/cache-tools.ts';
-import { findCallableTool } from '../../api/mcp/registry/index.ts';
+import { TOOL_ALIASES } from '../../api/mcp/registry/index.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const FIXTURES_DIR = path.resolve(HERE, '..', 'fixtures', 'jmespath-samples');
@@ -100,7 +94,8 @@ export function runBudgetChecks() {
   const rows = [];
   for (const { file, tool: toolName } of FIXTURES) {
     // Retired tools are still callable, so their response budget still holds.
-    const tool = findCallableTool(toolName);
+    const resolved = TOOL_ALIASES.resolve(toolName, {});
+    const tool = resolved.kind === 'registered' || resolved.kind === 'retired' ? resolved.tool : undefined;
     if (!tool) {
       rows.push({ file, tool: toolName, status: 'missing-tool', budget: null, observed: null });
       continue;

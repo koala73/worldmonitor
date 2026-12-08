@@ -25,7 +25,15 @@
  *   3. A duplicate contact can be globally unsubscribed. Read its contact
  *      state before attaching it to a segment, and fail closed if that
  *      state is absent or malformed.
+ *
+ *   4. A contact on a reserved test domain is not sent to Resend. One
+ *      such address makes `POST /broadcasts/{id}/send` return 422
+ *      validation_error and Resend sends nothing. Callers count
+ *      `skippedReserved` and continue.
  */
+
+import { fetchResendWithRateLimitRetry } from "../lib/resendEmail";
+import { reservedTestEmailDomain } from "./_reservedTestEmail";
 
 export const RESEND_API_BASE = "https://api.resend.com";
 export const USER_AGENT =
@@ -64,6 +72,7 @@ export type UpsertOutcome =
   | { kind: "linkedExisting" }
   | { kind: "alreadyInSegment" }
   | { kind: "unsubscribed" }
+  | { kind: "skippedReserved"; domain: string }
   | { kind: "failed"; reason: string };
 
 /**
@@ -76,7 +85,11 @@ export async function upsertContactToSegment(
   email: string,
   segmentId: string,
 ): Promise<UpsertOutcome> {
+  const reservedDomain = reservedTestEmailDomain(email);
+  if (reservedDomain) return { kind: "skippedReserved", domain: reservedDomain };
+
   const createRes = await fetch(`${RESEND_API_BASE}/contacts`, {
+    signal: AbortSignal.timeout(10_000),
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -105,6 +118,7 @@ export async function upsertContactToSegment(
     const contactRes = await fetch(
       `${RESEND_API_BASE}/contacts/${encodeURIComponent(email)}`,
       {
+        signal: AbortSignal.timeout(10_000),
         headers: {
           Authorization: `Bearer ${apiKey}`,
           "User-Agent": USER_AGENT,
@@ -133,6 +147,7 @@ export async function upsertContactToSegment(
     const addRes = await fetch(
       `${RESEND_API_BASE}/contacts/${encodeURIComponent(email)}/segments/${encodeURIComponent(segmentId)}`,
       {
+        signal: AbortSignal.timeout(10_000),
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -177,7 +192,8 @@ export async function createSegment(
   apiKey: string,
   name: string,
 ): Promise<string> {
-  const res = await fetch(`${RESEND_API_BASE}/segments`, {
+  const res = await fetchResendWithRateLimitRetry(() => fetch(`${RESEND_API_BASE}/segments`, {
+    signal: AbortSignal.timeout(10_000),
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -185,7 +201,7 @@ export async function createSegment(
       "User-Agent": USER_AGENT,
     },
     body: JSON.stringify({ name }),
-  });
+  }));
 
   if (!res.ok) {
     const body = await res.text().catch(() => "<no body>");

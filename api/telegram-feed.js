@@ -36,6 +36,7 @@ const VARY_CREDENTIAL = 'Origin, Cookie, X-WorldMonitor-Key, X-Api-Key, Authoriz
  *   timestampMs?: string | number;
  *   ts?: string | number;
  *   text?: string;
+ *   textTruncated?: boolean;
  *   topic?: string;
  *   tags?: unknown[];
  *   earlySignal?: boolean;
@@ -64,6 +65,7 @@ const VARY_CREDENTIAL = 'Origin, Cookie, X-WorldMonitor-Key, X-Api-Key, Authoriz
  *   url: string;
  *   ts: string;
  *   text: string;
+ *   textTruncated: boolean;
  *   topic: string;
  *   tags: string[];
  *   earlySignal: boolean;
@@ -181,6 +183,7 @@ async function normalizeTelegramMessage(message) {
     url: toHttpUrl(message.sourceUrl ?? message.url),
     ts,
     text,
+    textTruncated: message.textTruncated === true,
     topic: toText(message.topic).trim(),
     tags: toTextArray(message.tags),
     earlySignal: Boolean(message.earlySignal),
@@ -238,7 +241,7 @@ export default async function handler(req) {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
   if (req.method !== 'GET') {
-    return jsonResponse({ error: 'Method not allowed' }, 405, corsHeaders);
+    return jsonResponse({ error: 'Method not allowed' }, 405, { ...corsHeaders, Allow: 'GET, OPTIONS' });
   }
 
   // Same hole #6654 closed on api/x-feed.js: isDisallowedOrigin returns false
@@ -440,7 +443,7 @@ export default async function handler(req) {
       'Vary': VARY_CREDENTIAL,
     });
   } catch (error) {
-    const isTimeout = error?.name === 'AbortError';
+    const isTimeout = error?.name === 'AbortError' || error?.name === 'TimeoutError';
     // No `details`: the underlying message can carry relay transport detail
     // (undici cause chains, MTProto text) and the browser has no use for it.
     // Failures are captured server-side instead.

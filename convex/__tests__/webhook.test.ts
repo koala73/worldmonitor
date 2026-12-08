@@ -505,13 +505,17 @@ describe("webhook processWebhookEvent", () => {
         html: string;
       });
 
-    expect(sends).toHaveLength(1);
-    expect(sends[0]?.to).toEqual(["test@example.com"]);
-    expect(sends[0]?.subject).toContain("Welcome back");
-    expect(sends[0]?.html).toContain("subscription is active again");
+    // The customer gets only the welcome-back; admin gets the returning alert.
+    const customer = sends.filter((send) => send.to[0] !== "elie@worldmonitor.app");
+    expect(customer).toHaveLength(1);
+    expect(customer[0]?.to).toEqual(["test@example.com"]);
+    expect(customer[0]?.subject).toContain("Welcome back");
+    expect(sends.filter((send) => send.to[0] === "elie@worldmonitor.app").map((send) => send.subject))
+      .toEqual(["[WM] New User Subscribed to Pro (Monthly) — returning customer"]);
+    expect(customer[0]?.html).toContain("subscription is active again");
   });
 
-  test("new-checkout reactivation uses prior lapsed history instead of a new-subscriber alert", async () => {
+  test("new-checkout reactivation uses prior lapsed history for a welcome-back instead of a first-purchase welcome", async () => {
     vi.useFakeTimers();
     process.env.RESEND_API_KEY = "re_test";
     const fetchMock = vi
@@ -550,12 +554,200 @@ describe("webhook processWebhookEvent", () => {
         subject: string;
       });
 
-    expect(sends).toHaveLength(1);
-    expect(sends[0]?.to).toEqual(["test@example.com"]);
-    expect(sends[0]?.subject).toContain("Welcome back");
+    // The customer gets only the welcome-back; admin gets the returning alert.
+    const customer = sends.filter((send) => send.to[0] !== "elie@worldmonitor.app");
+    expect(customer).toHaveLength(1);
+    expect(customer[0]?.to).toEqual(["test@example.com"]);
+    expect(customer[0]?.subject).toContain("Welcome back");
+    expect(sends.filter((send) => send.to[0] === "elie@worldmonitor.app").map((send) => send.subject))
+      .toEqual(["[WM] New User Subscribed to Pro (Monthly) — returning customer"]);
   });
 
-  test("new-checkout reactivation uses prior expired on-hold history instead of a new-subscriber alert", async () => {
+  test("a returning customer's new checkout still sends the admin new-subscriber alert, marked returning", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const t = convexTest(schema, modules);
+
+    await seedProductPlan(t, "pdt_test_pro", "pro_monthly", "Pro Monthly");
+    // A monthly plan cancelled months ago, then a fresh checkout.
+    const priorEnd = Date.UTC(2026, 0, 15, 12);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: "test-user-001",
+        dodoSubscriptionId: "sub_old_cancelled",
+        dodoProductId: "pdt_test_pro",
+        planKey: "pro_monthly",
+        status: "cancelled",
+        currentPeriodStart: priorEnd - 30 * 86400000,
+        currentPeriodEnd: priorEnd,
+        cancelledAt: priorEnd,
+        rawPayload: {},
+        updatedAt: priorEnd,
+      });
+    });
+
+    await processEvent(
+      t,
+      "wh_returning_admin_alert",
+      "subscription.active",
+      makeSubscriptionPayload({ subscription_id: "sub_new_returning" }),
+      BASE_TIMESTAMP,
+    );
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const sends = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as {
+        to: string[];
+        subject: string;
+        html: string;
+      });
+
+    const customer = sends.filter((send) => send.to[0] === "test@example.com");
+    expect(customer.map((send) => send.subject)).toEqual(["Welcome back to World Monitor Pro (Monthly)"]);
+    const admin = sends.filter((send) => send.subject.startsWith("[WM] New User Subscribed"));
+    expect(admin).toHaveLength(1);
+    expect(admin[0]?.subject).toBe("[WM] New User Subscribed to Pro (Monthly) — returning customer");
+    expect(admin[0]?.html).toContain("Returning Subscriber");
+    expect(admin[0]?.html).toContain("Previous Access Ended:");
+    expect(admin[0]?.html).toContain("2026-01-15");
+  });
+
+  test("a returning customer's admin alert dates previous access by a failed-renewal grace end, not the unpaid period end", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const t = convexTest(schema, modules);
+
+    await seedProductPlan(t, "pdt_test_pro", "pro_monthly", "Pro Monthly");
+    // The renewal failed: Dodo moved the period to an unpaid month, and access
+    // ended at the grace deadline weeks before that period's end.
+    const graceEnd = Date.UTC(2026, 1, 3, 12);
+    const unpaidPeriodEnd = Date.UTC(2026, 1, 28, 12);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: "test-user-001",
+        dodoSubscriptionId: "sub_old_failed_renewal",
+        dodoProductId: "pdt_test_pro",
+        planKey: "pro_monthly",
+        status: "on_hold",
+        currentPeriodStart: Date.UTC(2026, 0, 28, 12),
+        currentPeriodEnd: unpaidPeriodEnd,
+        onHoldAt: Date.UTC(2026, 0, 28, 12),
+        accessEndsAt: graceEnd,
+        rawPayload: {},
+        updatedAt: graceEnd,
+      });
+    });
+
+    await processEvent(
+      t,
+      "wh_returning_after_failed_renewal",
+      "subscription.active",
+      makeSubscriptionPayload({ subscription_id: "sub_new_after_hold" }),
+      BASE_TIMESTAMP,
+    );
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const admin = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { subject: string; html: string })
+      .filter((send) => send.subject.startsWith("[WM] New User Subscribed"));
+    expect(admin).toHaveLength(1);
+    expect(admin[0]?.html).toContain("2026-02-03");
+    expect(admin[0]?.html).not.toContain("2026-02-28");
+  });
+
+  test("an expired failed-renewal row dates previous access by its stamped grace end", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const t = convexTest(schema, modules);
+
+    await seedProductPlan(t, "pdt_test_pro", "pro_monthly", "Pro Monthly");
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: "test-user-001",
+        dodoSubscriptionId: "old_hold_expired",
+        dodoProductId: "pdt_test_pro",
+        planKey: "pro_monthly",
+        status: "expired",
+        currentPeriodStart: Date.UTC(2026, 0, 28, 12),
+        currentPeriodEnd: Date.UTC(2026, 1, 28, 12),
+        onHoldAt: Date.UTC(2026, 0, 28, 12),
+        accessEndsAt: Date.UTC(2026, 1, 3, 12),
+        rawPayload: {},
+        updatedAt: Date.UTC(2026, 1, 19, 12),
+      });
+    });
+
+    await processEvent(
+      t,
+      "wh_old_hold_expired",
+      "subscription.active",
+      makeSubscriptionPayload({ subscription_id: "sub_new_old_hold_expired" }),
+      BASE_TIMESTAMP,
+    );
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const admin = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { subject: string; html: string })
+      .filter((send) => send.subject.startsWith("[WM] New User Subscribed"));
+    expect(admin).toHaveLength(1);
+    expect(admin[0]?.html).toContain("2026-02-03");
+    expect(admin[0]?.html).not.toContain("2026-02-28");
+  });
+
+  test("a row expired by a lost dispute dates previous access by when it expired", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const t = convexTest(schema, modules);
+
+    await seedProductPlan(t, "pdt_test_pro", "pro_monthly", "Pro Monthly");
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: "test-user-001",
+        dodoSubscriptionId: "old_dispute_lost",
+        dodoProductId: "pdt_test_pro",
+        planKey: "pro_monthly",
+        status: "expired",
+        currentPeriodStart: Date.UTC(2026, 0, 28, 12),
+        currentPeriodEnd: Date.UTC(2026, 1, 28, 12),
+        rawPayload: {},
+        updatedAt: Date.UTC(2026, 1, 10, 12),
+      });
+    });
+
+    await processEvent(
+      t,
+      "wh_old_dispute_lost",
+      "subscription.active",
+      makeSubscriptionPayload({ subscription_id: "sub_new_old_dispute_lost" }),
+      BASE_TIMESTAMP,
+    );
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const admin = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { subject: string; html: string })
+      .filter((send) => send.subject.startsWith("[WM] New User Subscribed"));
+    expect(admin).toHaveLength(1);
+    expect(admin[0]?.html).toContain("2026-02-10");
+    expect(admin[0]?.html).not.toContain("2026-02-28");
+  });
+
+  test("new-checkout reactivation uses prior expired on-hold history for a welcome-back instead of a first-purchase welcome", async () => {
     vi.useFakeTimers();
     process.env.RESEND_API_KEY = "re_test";
     const fetchMock = vi
@@ -594,9 +786,13 @@ describe("webhook processWebhookEvent", () => {
         subject: string;
       });
 
-    expect(sends).toHaveLength(1);
-    expect(sends[0]?.to).toEqual(["test@example.com"]);
-    expect(sends[0]?.subject).toContain("Welcome back");
+    // The customer gets only the welcome-back; admin gets the returning alert.
+    const customer = sends.filter((send) => send.to[0] !== "elie@worldmonitor.app");
+    expect(customer).toHaveLength(1);
+    expect(customer[0]?.to).toEqual(["test@example.com"]);
+    expect(customer[0]?.subject).toContain("Welcome back");
+    expect(sends.filter((send) => send.to[0] === "elie@worldmonitor.app").map((send) => send.subject))
+      .toEqual(["[WM] New User Subscribed to Pro (Monthly) — returning customer"]);
   });
 
   test("a covering sibling prevents old lapsed history from forcing welcome-back mail", async () => {
@@ -693,7 +889,7 @@ describe("webhook processWebhookEvent", () => {
     expect(welcome?.subject).toBe("Welcome to World Monitor Pro Business (Monthly)");
     // Pro shell markers — headline, CTA, and a Pro-only feature card.
     expect(welcome?.html).toContain("your intel, delivered");
-    expect(welcome?.html).toContain("Open My Brief");
+    expect(welcome?.html).toContain("Set Up Your Daily Brief");
     expect(welcome?.html).toContain("WM Analyst");
     // The generic fallback grid must not appear.
     expect(welcome?.html).not.toContain("Full API Access");
@@ -974,7 +1170,9 @@ describe("webhook processWebhookEvent", () => {
     const pointer = sends.find((send) => send.to[0] === "checkout@example.com");
     expect(pointer).toBeDefined();
     expect(pointer?.html).toContain("l•••@example.com");
-    expect(sends).toHaveLength(2);
+    const admin = sends.filter((send) => send.to[0] === "elie@worldmonitor.app");
+    expect(admin.map((send) => send.subject)).toEqual(["[WM] New User Subscribed to Pro (Monthly) — returning customer"]);
+    expect(sends).toHaveLength(3);
   });
 
   test("case- and whitespace-only checkout differences stay on the no-pointer path", async () => {
@@ -2153,6 +2351,9 @@ describe("webhook processWebhookEvent", () => {
   });
 
   test("subscription.cancelled preserves entitlements until period end", async () => {
+    // Coverage is evaluated at processing time; pin it inside the paid period.
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIMESTAMP + 1000);
     const t = convexTest(schema, modules);
 
     await seedProductPlan(t, "pdt_test_pro", "pro_monthly", "Pro Monthly");
@@ -2587,19 +2788,32 @@ describe("webhook processWebhookEvent", () => {
     expect(rows.entitlement?.planKey).toBe("pro_monthly");
   });
 
-  test("dispute.lost expires only the disputed subscription when another active subscription covers the user", async () => {
+  test.each([
+    { inlineSubscriptionId: true, reusedCustomer: false },
+    { inlineSubscriptionId: false, reusedCustomer: false },
+    { inlineSubscriptionId: false, reusedCustomer: true },
+  ])("dispute.lost resolves the disputed subscription ($inlineSubscriptionId, reused customer: $reusedCustomer)", async ({ inlineSubscriptionId, reusedCustomer }) => {
+    // handleDisputeEvent schedules an owner alert; fake timers keep it from
+    // firing after teardown (the alert itself is covered by "emails the owner").
+    vi.useFakeTimers();
     const t = convexTest(schema, modules);
     const userId = "user_dispute_multi";
 
     await t.run(async (ctx) => {
       await ctx.db.insert("customers", {
-        userId,
+        userId: reusedCustomer ? 'deleted:old-customer-owner' : userId,
         dodoCustomerId: "cust_dispute_multi",
         email: "multi@example.com",
         normalizedEmail: "multi@example.com",
         createdAt: BASE_TIMESTAMP - 1000,
         updatedAt: BASE_TIMESTAMP - 1000,
       });
+      if (reusedCustomer) {
+        await ctx.db.insert('accountDeletions', {
+          userId: 'old-customer-owner', userIdHash: 'old-customer-owner', source: 'self',
+          status: 'complete', step: 'complete', startedAt: BASE_TIMESTAMP - 2000, updatedAt: BASE_TIMESTAMP - 1000,
+        });
+      }
       await ctx.db.insert("subscriptions", {
         userId,
         dodoSubscriptionId: "sub_disputed_multi",
@@ -2633,15 +2847,20 @@ describe("webhook processWebhookEvent", () => {
       });
     });
 
+    await t.run(async ctx => {
+      await ctx.db.insert('paymentEvents', { userId, dodoPaymentId: 'pay_dispute_multi',
+        type: 'charge', amount: 1000, currency: 'USD', status: 'succeeded',
+        dodoSubscriptionId: 'sub_disputed_multi', rawPayload: {}, occurredAt: BASE_TIMESTAMP });
+    });
+    const payload = makePaymentPayload("payment.succeeded", {
+      payment_id: "pay_dispute_multi", subscription_id: "sub_disputed_multi",
+      customer: { customer_id: "cust_dispute_multi", email: "multi@example.com" },
+    });
+    if (!inlineSubscriptionId) delete (payload.data as Record<string, unknown>).subscription_id;
     await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
       webhookId: "wh_dispute_multi",
       eventType: "dispute.lost",
-      rawPayload: makePaymentPayload("payment.succeeded", {
-        payment_id: "pay_dispute_multi",
-        subscription_id: "sub_disputed_multi",
-        customer: { customer_id: "cust_dispute_multi", email: "multi@example.com" },
-        metadata: { wm_user_id: userId },
-      }),
+      rawPayload: payload,
       timestamp: BASE_TIMESTAMP + 1000,
     });
 
@@ -2650,19 +2869,24 @@ describe("webhook processWebhookEvent", () => {
         ctx.db.query("subscriptions").withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", "sub_disputed_multi")).unique(),
         ctx.db.query("subscriptions").withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", "sub_cover_multi")).unique(),
         ctx.db.query("entitlements").withIndex("by_userId", (q) => q.eq("userId", userId)).first(),
-        ctx.db.query("paymentEvents").withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", "pay_dispute_multi")).first(),
+        ctx.db.query("paymentEvents").withIndex("by_dodoPaymentId", (q) => q.eq("dodoPaymentId", "pay_dispute_multi")).order('desc').first(),
       ]);
       return { disputed, cover, entitlement, paymentEvent };
     });
     expect(rows.disputed?.status).toBe("expired");
+    expect(rows.disputed?.userId).toBe(userId);
     expect(rows.cover?.status).toBe("active");
     expect(rows.entitlement?.planKey).toBe("api_starter");
     expect(rows.entitlement?.validUntil).toBe(BASE_TIMESTAMP + 45 * 86400000);
     expect(rows.entitlement?.features.tier).toBe(getFeaturesForPlan("api_starter").tier);
     expect(rows.paymentEvent?.status).toBe("dispute_lost");
+    expect(rows.paymentEvent?.userId).toBe(userId);
   });
 
   test("dispute.lost preserves a future complimentary entitlement floor", async () => {
+    // Coverage is evaluated at processing time; pin it before compUntil.
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIMESTAMP + 1000);
     const t = convexTest(schema, modules);
     const userId = "user_dispute_comp";
     const compUntil = BASE_TIMESTAMP + 60 * 86400000;
@@ -2712,6 +2936,137 @@ describe("webhook processWebhookEvent", () => {
     expect(rows.entitlement?.planKey).toBe("pro_monthly");
     expect(rows.entitlement?.validUntil).toBe(compUntil);
     expect(rows.entitlement?.compUntil).toBe(compUntil);
+  });
+
+  // A chargeback has a response deadline, so every dispute event must reach
+  // the owner's inbox. Payload shape copied from a real dispute.opened.
+  test.each([
+    ["dispute.opened", "[WM] Chargeback opened"],
+    ["dispute.won", "[WM] Chargeback won"],
+    ["dispute.lost", "[WM] Chargeback lost"],
+    ["dispute.closed", "[WM] Chargeback closed"],
+  ] as const)("%s emails the owner", async (eventType, subjectPrefix) => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("{}", { status: 200 }));
+    const t = convexTest(schema, modules);
+    const userId = "user_dispute_alert";
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId,
+        dodoSubscriptionId: "sub_dispute_alert",
+        dodoProductId: "pdt_test_pro",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: BASE_TIMESTAMP - 86400000,
+        currentPeriodEnd: BASE_TIMESTAMP + 30 * 86400000,
+        rawPayload: {},
+        updatedAt: BASE_TIMESTAMP - 1000,
+      });
+    });
+
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: `wh_${eventType}_alert`,
+      eventType,
+      rawPayload: {
+        type: eventType,
+        business_id: "biz_test",
+        timestamp: "2026-03-21T10:00:01Z",
+        data: {
+          payload_type: "Dispute",
+          dispute_id: "dp_alert_001",
+          payment_id: "pay_dispute_alert",
+          subscription_id: "sub_dispute_alert",
+          amount: "6893",
+          currency: "AUD",
+          dispute_stage: "dispute",
+          dispute_status: eventType.replace(".", "_"),
+          reason: "fraudulent",
+          remarks: null,
+          created_at: "2026-03-21T10:00:01Z",
+          customer: {
+            customer_id: "cust_dispute_alert",
+            email: "disputer@example.com",
+            name: "Dispute <b>Customer</b>",
+          },
+          metadata: { wm_user_id: userId },
+        },
+      },
+      timestamp: BASE_TIMESTAMP + 1000,
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const alerts = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as {
+        to: string[]; subject: string; html: string;
+      })
+      .filter((send) => send.subject.startsWith("[WM] Chargeback"));
+    expect(alerts).toHaveLength(1);
+    const [alert] = alerts;
+    expect(alert.to).toEqual(["elie@worldmonitor.app"]);
+    expect(alert.subject).toBe(`${subjectPrefix}: $68.93 AUD, Dispute <b>Customer</b> (fraudulent)`);
+    for (const value of ["disputer@example.com", "dp_alert_001", "pay_dispute_alert", "sub_dispute_alert", userId, "Pro (Monthly)"]) {
+      expect(alert.html).toContain(value);
+    }
+    expect(alert.html).toContain("Dispute &lt;b&gt;Customer&lt;/b&gt;");
+    expect(alert.html).not.toContain("<b>Customer</b>");
+  });
+
+  test("dispute alert retries a transient Resend failure under one idempotency key", async () => {
+    vi.useFakeTimers();
+    process.env.RESEND_API_KEY = "re_test";
+    let resendCalls = 0;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (String(url).includes("api.resend.com") && resendCalls++ < 2) {
+        return new Response("upstream down", { status: 503 });
+      }
+      return new Response("{}", { status: 200 });
+    });
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("customers", {
+        userId: "user_dispute_retry",
+        dodoCustomerId: "cust_dispute_retry",
+        email: "retry@example.com",
+        normalizedEmail: "retry@example.com",
+        createdAt: BASE_TIMESTAMP,
+        updatedAt: BASE_TIMESTAMP,
+      });
+    });
+
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: "wh_dispute_retry",
+      eventType: "dispute.opened",
+      rawPayload: {
+        type: "dispute.opened",
+        business_id: "biz_test",
+        timestamp: "2026-03-21T10:00:01Z",
+        data: {
+          payload_type: "Dispute",
+          dispute_id: "dp_retry_001",
+          payment_id: "pay_dispute_retry",
+          amount: "1000",
+          currency: "USD",
+          reason: "fraudulent",
+          customer: { customer_id: "cust_dispute_retry", email: "retry@example.com" },
+          metadata: { wm_user_id: "user_dispute_retry" },
+        },
+      },
+      timestamp: BASE_TIMESTAMP + 1000,
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const attempts = fetchMock.mock.calls
+      .filter(([url]) => String(url).includes("api.resend.com"))
+      .map(([, init]) => (init as RequestInit).headers as Record<string, string>);
+    expect(attempts).toHaveLength(3);
+    expect(new Set(attempts.map((h) => h["Idempotency-Key"]))).toEqual(
+      new Set(["dispute-alert/dp_retry_001/dispute.opened"]),
+    );
   });
 
   // #4436 — Dodo delivers the 3DS/SCA-pending state as a `payment.processing`
@@ -2859,12 +3214,61 @@ describe("webhook processWebhookEvent", () => {
     expect(subs).toHaveLength(1);
   });
 
+  test("a conflicting equal-timestamp lifecycle event preserves the first accepted state", async () => {
+    const t = convexTest(schema, modules);
+    await seedProductPlan(t, "pdt_test_pro", "pro_monthly", "Pro Monthly");
+    await processEvent(t, "wh_equal_active", "subscription.active", makeSubscriptionPayload(), BASE_TIMESTAMP);
+    const before = await t.run((ctx) => ctx.db.query("subscriptions").unique());
+    expect(before?.status).toBe("active");
+    await processEvent(t, "wh_equal_cancel", "subscription.cancelled", makeSubscriptionPayload(), BASE_TIMESTAMP);
+    const equal = await t.run((ctx) => ctx.db.query("subscriptions").unique());
+    expect(equal).toEqual(before);
+    await processEvent(t, "wh_newer_cancel", "subscription.cancelled", makeSubscriptionPayload(), BASE_TIMESTAMP + 1);
+    const newer = await t.run((ctx) => ctx.db.query("subscriptions").unique());
+    expect(newer?.status).toBe("cancelled");
+    expect(newer?.updatedAt).toBe(BASE_TIMESTAMP + 1);
+  });
+
+  test.each(["subscription.active", "payment.succeeded"] as const)("concurrent duplicate %s deliveries apply storage effects once", async (eventType) => {
+    const t = convexTest(schema, modules);
+    await seedProductPlan(t, "pdt_test_pro", "pro_monthly", "Pro Monthly");
+    await t.run(async (ctx) => {
+      await ctx.db.insert("customers", {
+        userId: "test-user-001", dodoCustomerId: "cust_test_001", email: "test@example.com",
+        createdAt: BASE_TIMESTAMP, updatedAt: BASE_TIMESTAMP,
+      });
+    });
+    const args = {
+      webhookId: "wh_concurrent_duplicate", eventType, timestamp: BASE_TIMESTAMP,
+      rawPayload: eventType === "subscription.active" ? makeSubscriptionPayload() : makePaymentPayload("payment.succeeded"),
+    };
+    await Promise.all(Array.from({ length: 8 }, () => t.mutation(internal.payments.webhookMutations.processWebhookEvent, args)));
+    const state = await t.run(async (ctx) => ({
+      webhooks: await ctx.db.query("webhookEvents").collect(),
+      subscriptions: await ctx.db.query("subscriptions").collect(),
+      payments: await ctx.db.query("paymentEvents").collect(),
+      entitlements: await ctx.db.query("entitlements").collect(),
+      customers: await ctx.db.query("customers").collect(),
+    }));
+    expect(state.webhooks).toHaveLength(1);
+    expect(state.customers).toHaveLength(1);
+    expect(state.subscriptions).toHaveLength(eventType === "subscription.active" ? 1 : 0);
+    expect(state.payments).toHaveLength(eventType === "payment.succeeded" ? 1 : 0);
+    if (eventType === "subscription.active") {
+      expect(state.entitlements).toHaveLength(1);
+      expect(state.entitlements[0]?.planKey).toBe("pro_monthly");
+    }
+  });
+
   test.each([
     ["dispute.opened", "dispute_opened"],
     ["dispute.won", "dispute_won"],
     ["dispute.lost", "dispute_lost"],
     ["dispute.closed", "dispute_closed"],
   ] as const)("%s maps to %s status", async (eventType, expectedStatus) => {
+    // handleDisputeEvent schedules an owner alert; fake timers keep it from
+    // firing after teardown (the alert itself is covered by "emails the owner").
+    vi.useFakeTimers();
     const t = convexTest(schema, modules);
 
     const payload = makePaymentPayload("payment.succeeded");
@@ -2880,6 +3284,9 @@ describe("webhook processWebhookEvent", () => {
   // A malformed `total_amount` must fall through to it before paymentEvents
   // validates its numeric amount field.
   test("dispute.opened falls back to a string amount when total_amount is invalid", async () => {
+    // handleDisputeEvent schedules an owner alert; fake timers keep it from
+    // firing after teardown (the alert itself is covered by "emails the owner").
+    vi.useFakeTimers();
     const t = convexTest(schema, modules);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 

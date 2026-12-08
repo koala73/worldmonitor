@@ -250,6 +250,7 @@ describe('middleware PUBLIC_API_PATHS — secret-authed internal endpoints bypas
     '/api/health',
     '/api/seed-contract-probe',
     '/api/internal/brief-why-matters',
+    '/api/internal/mcp',
     '/api/llms.txt',
     '/api/product-catalog',
     '/api/download.md',
@@ -346,21 +347,36 @@ describe('middleware /api/download.md — markdown-URL-fallback crawlers reach t
 });
 
 // The protocol is site-wide `/{page}` → `/{page}.md`, not one sampled URL.
-// GET/HEAD /api/**/*.md must pass the bot gate; POST must not inherit that bypass.
-describe('middleware /api/*.md — site-wide markdown URL-fallback twins bypass the bot gate', () => {
-  const CRAWLER_UAS = [
-    { label: 'ClaudeBot', ua: 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)' },
+// GET/HEAD /api/**/*.md passes the bot gate for AI crawlers and for twins of
+// the exact public paths; any other client meets the sibling route's own gate
+// (a twin renders its sibling). POST never inherits the bypass.
+describe('middleware /api/*.md — site-wide markdown URL-fallback twins', () => {
+  const CLAUDEBOT_UA = 'Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)';
+  const SCRIPT_UAS = [
     { label: 'python-requests', ua: 'python-requests/2.31' },
     { label: 'empty UA', ua: '' },
   ];
 
   for (const path of ['/api/health.md', '/api/v1/foo.md', '/api/download.md']) {
-    for (const { label, ua } of CRAWLER_UAS) {
-      it(`passes ${label} through to GET ${path}`, () => {
-        const res = call(path, ua);
-        assert.equal(res, undefined, `${path} must pass through the bot gate for markdown-fallback crawlers`);
+    it(`passes ClaudeBot through to GET ${path}`, () => {
+      assert.equal(call(path, CLAUDEBOT_UA), undefined, `${path} must pass through the bot gate for AI crawlers`);
+    });
+  }
+
+  for (const path of ['/api/health.md', '/api/download.md']) {
+    for (const { label, ua } of SCRIPT_UAS) {
+      it(`passes ${label} through to GET ${path} (its sibling is an exact public path)`, () => {
+        assert.equal(call(path, ua), undefined);
       });
     }
+  }
+
+  for (const { label, ua } of SCRIPT_UAS) {
+    it(`403s ${label} on GET /api/v1/foo.md like on its sibling route`, () => {
+      const res = call('/api/v1/foo.md', ua);
+      assert.ok(res instanceof Response);
+      assert.equal(res.status, 403);
+    });
   }
 
   it('still 403s a crawler on POST /api/health.md (bypass is GET/HEAD only)', () => {
@@ -714,6 +730,25 @@ describe('legacy root map-state links (#7660)', () => {
         if (res instanceof Response) {
           assert.notEqual(res.status, 403, `${path} must not 403 a crawler (${ua.slice(0, 40)}…)`);
         }
+      }
+    }
+  });
+
+  it('allows agent and script UAs through to public security: [] OpenAPI GET RPCs', () => {
+    const PUBLIC_OPENAPI_GET_PATHS = [
+      '/api/scorecard/v1/list-five-factor-scorecards',
+      '/api/scorecard/v1/get-five-factor-scorecard',
+      '/api/scorecard/v1/get-bloc-scorecard',
+      '/api/intelligence/v1/get-china-decision-signals',
+      '/api/resilience/v1/get-runtime-manifest',
+    ];
+    for (const path of PUBLIC_OPENAPI_GET_PATHS) {
+      for (const ua of ['', 'ora-agent', GENERIC_CURL_UA, 'Mozilla/5.0 (compatible; OrankBot/1.0; +https://ora.ai)']) {
+        assert.equal(
+          call(`https://api.worldmonitor.app${path}`, ua),
+          undefined,
+          `${path} must bypass the bot gate for UA ${JSON.stringify(ua)}`,
+        );
       }
     }
   });

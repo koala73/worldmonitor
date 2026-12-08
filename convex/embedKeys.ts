@@ -1,8 +1,9 @@
 import { assertAccountWritable } from "./accountDeletion/guard";
 import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
-import { requireUserId, resolveUserId, resolveUserIdentity } from "./lib/auth";
-import { mergeEntitlementFeatures } from "./lib/entitlements";
+import { requireUserId, resolveUserId } from "./lib/auth";
+import { rowFeatures } from "./lib/entitlements";
 import { hasAccountEmbedAccess } from "../shared/embed-access";
 import { TOUCH_DEBOUNCE_MS } from "./apiKeys";
 
@@ -14,7 +15,8 @@ const MAX_ALLOWED_ORIGINS = 10;
 /**
  * Normalize declared embed origins: trimmed, deduped, sorted, and each one a
  * bare origin (`https://partner.example`) rather than a URL with a path.
- * Validation only — nothing enforces these at request time (see schema.ts).
+ * `validateKeyByHash` returns them, and the edge refuses the key on any other
+ * embedding site (`isEmbedOriginAllowed` in shared/embed-access.ts).
  */
 function normalizeAllowedOrigins(origins: string[] | undefined): string[] | undefined {
   if (origins === undefined) return undefined;
@@ -29,6 +31,11 @@ function normalizeAllowedOrigins(origins: string[] | undefined): string[] | unde
       throw new ConvexError("INVALID_ORIGIN");
     }
     if (origin !== value) throw new ConvexError("INVALID_ORIGIN");
+    // `new URL` accepts characters such as a comma in the host, which no
+    // browser reports as a real origin; a key stored with one never matches.
+    if (!/^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])$/.test(new URL(origin).hostname)) {
+      throw new ConvexError("INVALID_ORIGIN");
+    }
     normalized.add(origin);
   }
   if (normalized.size === 0) return undefined;
@@ -37,31 +44,33 @@ function normalizeAllowedOrigins(origins: string[] | undefined): string[] | unde
 }
 
 // ---------------------------------------------------------------------------
-// Public mutations & queries (require Clerk JWT via ctx.auth)
+// Internal key issuance
 // ---------------------------------------------------------------------------
 
 /**
- * Create a new partner-embed key.
+ * Create a new partner-embed key for a user verified by the edge relay.
  *
  * Same shown-once discipline as `convex/apiKeys.ts`: the caller generates the
  * random key client-side and passes the SHA-256 hex hash + the display prefix.
  * The plaintext key is NEVER stored in Convex.
  *
- * The gate is the shared account embed predicate — a verified Clerk PRO role
+ * The gate is the shared account embed predicate — a server-resolved Clerk PRO role
  * or active paid embed entitlement — NOT `apiAccess`. An embed key is
  * published in the partner's HTML, so it must be mintable by every paid tier;
  * Pro and Pro Business are `apiAccess: false` and `createApiKey` rejects them.
  */
-export const createEmbedKey = mutation({
+// Only the live-session-gated edge relay may issue keys.
+export const createEmbedKeyForUser = internalMutation({
   args: {
+    userId: v.string(),
+    clerkPlan: v.optional(v.union(v.literal("free"), v.literal("pro"))),
     name: v.string(),
     keyPrefix: v.string(),
     keyHash: v.string(),
     allowedOrigins: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
-    const identity = await resolveUserIdentity(ctx);
-    const userId = identity?.subject ?? await requireUserId(ctx);
+    const userId = args.userId;
     await assertAccountWritable(ctx, userId);
 
     const entitlement = await ctx.db
@@ -76,11 +85,11 @@ export const createEmbedKey = mutation({
     // billing event happened to rewrite their row.
     const merged = entitlement
       ? {
-          features: mergeEntitlementFeatures(entitlement.planKey, entitlement.features),
+          features: rowFeatures(entitlement, Date.now()),
           validUntil: entitlement.validUntil,
         }
       : null;
-    if (!hasAccountEmbedAccess(identity?.plan, merged, Date.now())) {
+    if (!hasAccountEmbedAccess(args.clerkPlan, merged, Date.now())) {
       throw new ConvexError("EMBED_ACCESS_REQUIRED");
     }
 
@@ -170,6 +179,13 @@ export const revokeEmbedKey = mutation({
     }
 
     await ctx.db.patch(args.keyId, { revokedAt: Date.now() });
+    // Drop the edge's 60 s validation entry so the key is denied now. Scheduled
+    // only when Redis is configured, matching the user-key revoke path.
+    if (process.env.UPSTASH_REDIS_REST_URL || process.env.UPSTASH_REDIS_REST_TOKEN) {
+      await ctx.scheduler.runAfter(0, internal.payments.cacheActions.invalidateEmbedKeyCaches, {
+        keyHashes: [key.keyHash],
+      });
+    }
     return { ok: true, keyHash: key.keyHash };
   },
 });
@@ -197,6 +213,7 @@ export const validateKeyByHash = internalQuery({
       id: key._id,
       userId: key.userId,
       name: key.name,
+      ...(key.allowedOrigins?.length ? { allowedOrigins: key.allowedOrigins } : {}),
       // Consumed ONLY by the /api/internal-validate-embed-key route to decide
       // whether scheduling touchKeyLastUsed is worthwhile; the route strips it
       // before responding, so the edge cache blob is unchanged.

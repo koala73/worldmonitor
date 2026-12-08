@@ -7,9 +7,10 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { USE_CASE_WORKFLOWS } from './data/use-case-workflows.mjs';
 
 /** Bump when hub or child copy changes so lastmod advances without touching every sibling. */
-export const USE_CASES_CONTENT_VERSION = '2026-09-10';
+export const USE_CASES_CONTENT_VERSION = '2026-12-06';
 
 export const USE_CASE_PAGES = [
   {
@@ -33,13 +34,10 @@ export const USE_CASE_PAGES = [
     hubCard:
       'Define exposure, baseline routes and risk, detect disruption signals, test transmission paths, record uncertainty, and escalate into an exact product state.',
   },
+  ...USE_CASE_WORKFLOWS.map(({ slug, title, hubCard }) => ({
+    slug, title, hubCard, path: `/use-cases/${slug}/`,
+  })),
 ];
-const UMAMI_SCRIPT_TAG =
-  '<script async defer src="https://abacus.worldmonitor.app/script.js" '
-  + 'data-website-id="e8800335-16bc-4241-a133-0eb28c07c832" '
-  + 'data-domains="worldmonitor.app,www.worldmonitor.app,happy.worldmonitor.app" '
-  + 'nonce="wm-static-bootstrap"></script>';
-
 export const HANDOFF_PRESERVE_SCRIPT = `(() => {
   const PARAMS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'];
   const rewrite = (anchor) => {
@@ -95,10 +93,10 @@ function withContentAttribution(url, {
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
-function assertMetaDescription(description, label) {
+function assertMetaDescription(description, label, bounds = { min: 155, max: 160 }) {
   const length = [...description].length;
-  if (length < 155 || length > 160) {
-    throw new Error(`${label} meta description must be 155–160 chars (got ${length})`);
+  if (length < bounds.min || length > bounds.max) {
+    throw new Error(`${label} meta description must be ${bounds.min}–${bounds.max} chars (got ${length})`);
   }
 }
 
@@ -171,20 +169,20 @@ function renderUseCasesIndex({ tpl, baseUrl, lastmod }) {
   const { escapeHtml, absoluteUrl, breadcrumbLd, pageDocument } = tpl;
   const path = '/use-cases/';
   const description =
-    'Evergreen World Monitor use-case workflows that turn a monitoring question into an exact dashboard decision, with provenance, limits, and clear next steps.';
-  assertMetaDescription(description, 'use-cases hub');
+    'Step-by-step World Monitor workflows for monitoring supply-chain disruption, country risk and breaking news, with sources, limits and clear next steps.';
+  assertMetaDescription(description, 'use-cases hub', { min: 120, max: 160 });
 
   const cards = USE_CASE_PAGES.map((page) => `        <a class="card" href="${escapeHtml(page.path)}"><strong>${escapeHtml(page.title)}</strong><br><span>${escapeHtml(page.hubCard)}</span></a>`).join('\n');
 
   const body = `      <p class="eyebrow">Use cases</p>
-      <h1>Evergreen monitoring workflows</h1>
+      <h1>Intelligence monitoring use cases</h1>
       <p class="lede">${escapeHtml(description)}</p>
       <h2>What this collection is</h2>
-      <p>Use-case pages are durable task guides. Each one defines a user, a decision, a trigger, and an expected output, then walks a repeatable sequence that ends in an exact World Monitor product state.</p>
+      <p>Choose the task you need to complete. Each guide explains what to check, which sources to compare, what the evidence cannot prove, and how to open the relevant World Monitor view.</p>
       <h2>Who it serves</h2>
-      <p>Analysts, duty-of-care officers, newsroom researchers, and operators who need a monitoring procedure — not a dated news article and not a generic marketing landing page.</p>
+      <p>These workflows help security analysts, newsrooms, shipping and travel teams, energy and procurement researchers, continuity teams, and humanitarian coordinators prepare evidence-based briefs.</p>
       <h2>How use cases differ from editorial posts</h2>
-      <p>Blog posts remain dated narrative and methodology explainers. Use-case pages stay evergreen, checklist-shaped, and product-handoff oriented. Supporting articles link here for the procedure; these pages link back for deeper editorial context.</p>
+      <p>Use these guides for repeatable monitoring tasks. Read the linked source documentation for coverage and methods, and the supporting articles for background. Check the dashboard and original sources for current observations.</p>
       <h2>Published workflows</h2>
       <div class="grid">
 ${cards}
@@ -193,14 +191,14 @@ ${cards}
   return pageDocument({
     baseUrl,
     path,
-    title: 'Use Cases | World Monitor',
+    title: 'Geopolitical Monitoring Use Cases | World Monitor',
     description,
     lastmod,
     ogType: 'website',
     jsonLd: {
       '@context': 'https://schema.org',
       '@type': 'CollectionPage',
-      name: 'Evergreen monitoring workflows',
+      name: 'Intelligence monitoring use cases',
       description,
       url: absoluteUrl(baseUrl, path),
       inLanguage: 'en-US',
@@ -210,11 +208,11 @@ ${cards}
       { name: 'Use cases', path },
     ]),
     body,
-    footerBody: `${UMAMI_SCRIPT_TAG}World Monitor use-case corpus. Evergreen workflows use committed product evidence; live API results belong on dashboard and country pages.`,
+    footerBody: `World Monitor use-case corpus. Evergreen workflows use committed product evidence; live API results belong on dashboard and country pages.`,
   });
 }
 
-function renderCountryRiskUseCase({ tpl, baseUrl, lastmod }) {
+function renderCountryRiskUseCase({ tpl, baseUrl, lastmod, toolAccessLabel }) {
   const { escapeHtml, absoluteUrl, breadcrumbLd, pageDocument } = tpl;
   const path = '/use-cases/monitor-country-risk/';
   const description =
@@ -253,8 +251,8 @@ function renderCountryRiskUseCase({ tpl, baseUrl, lastmod }) {
       <p class="lede"><strong>Direct answer:</strong> treat country risk as a continuous watch, not an annual PDF. Establish structural and live baselines, review movers and corroborating signals, record what you cannot prove, and continue into an exact World Monitor country brief.</p>
 
       <h2>Who this is for</h2>
-      <p>Risk analysts, corporate security, procurement, investors, and NGO security officers who need a repeatable monitoring decision for a defined country set.</p>
-      <p><strong>Not for:</strong> emergency dispatch, legal certification, military targeting, or any decision that requires primary field reporting. World Monitor aggregates public and licensed signals; it does not certify events.</p>
+      <p>Risk analysts, corporate security teams at companies with staff, employees, and offices across multiple countries, procurement, investors, and NGO security officers who need a repeatable country risk scoring and monitoring decision for a defined country set.</p>
+      <p><strong>Not for:</strong> emergency dispatch, individual employee GPS tracking, medical evacuation, legal certification, military targeting, or any decision that requires primary field reporting. World Monitor aggregates public and licensed signals; it does not certify events.</p>
 
       <h2>Workflow inputs and output</h2>
       <ul>
@@ -275,16 +273,20 @@ function renderCountryRiskUseCase({ tpl, baseUrl, lastmod }) {
 
       <h2>Product proof used by this workflow</h2>
       <ul>
-        <li>Country Instability Index and Country Resilience Index on crawlable country pages and in the live dashboard country brief.</li>
-        <li>Country brief dossier with component breakdown and infrastructure context.</li>
+        <li>Country Instability Index (0–100 live stress across 31 monitored countries) and Country Resilience Index (0–100 structural capacity across 196 countries) on crawlable country pages and in the live dashboard country brief.</li>
+        <li>Country brief dossier with component breakdown, government travel advisories (US State Department, UK FCDO, Australian Smartraveller, CDC), and infrastructure context.</li>
         <li>Hotspot trends, keyword monitors, and convergence cues for daily watch.</li>
-        <li>Optional Pro notification channels for automated watch.</li>
-        <li>Optional API and MCP <code>get_country_risk</code> / country-brief tools for programmable checks.</li>
+        <li>Optional Pro and Pro Business notification channels (configured per variant for either country-filtered real-time alerts or a scheduled daily, twice-daily, or weekly digest filtered by sensitivity, not country, to email, Slack, Teams, Discord, Telegram, or signed webhooks) and Pro Business Travel Risk Assessment drafts for up to 6 countries.</li>
+        <li>Optional API and MCP <code>get_country_risk</code> (${escapeHtml(toolAccessLabel('get_country_risk'))}) / country-brief tools for programmable checks.</li>
       </ul>
 
       <h2>Worked example: five-country supplier footprint</h2>
       <p>Suppose exposure is Taiwan (semiconductors), Mexico (assembly), Poland (logistics), Egypt (Suez and cable landings), and Vietnam (electronics).</p>
       <p>Baseline reading places Taiwan in a moderate-instability / high-resilience quadrant where a single chokepoint dominates, while Egypt sits in a more fragile calm. The monitoring decision changes when Taiwan Strait or Suez signals move, or when a supplier-city keyword monitor fires — not when a generic “regional tension” headline repeats. The analyst leaves the session with a dated note, threshold watchers, and an opened Taiwan country brief rather than a vague “keep an eye on Asia” reminder.</p>
+
+      <h2>Worked example: multi-country staff and office footprint</h2>
+      <p>Suppose a company operates regional offices with local employees in Brazil (Sao Paulo), India (Bengaluru), Poland (Warsaw), Kenya (Nairobi), and the Philippines (Manila), with traveling staff rotating between sites.</p>
+      <p>The operations lead sets a structural baseline for all five countries using the Country Resilience Index (covering 196 countries), pairs it with the live Country Instability Index for the three offices inside the 31-country CII monitored set (Brazil, India, and Poland), and monitors the non-CII countries (Kenya and the Philippines) through their CRI profiles alongside US, UK, and Australian travel advisories, protest clusters, airport delays, internet outages, and seismic or storm alerts near those offices. Instead of polling government sites manually, the team configures its Pro Business alert rule in email or Slack — choosing either country-filtered real-time alerts scoped to those five country codes or a scheduled daily briefing digest (daily, twice-daily, or weekly, filtered by sensitivity with followed countries prioritized rather than hard-filtered by country; each variant rule uses one delivery mode, so selecting a daily digest replaces immediate alerts on that variant). Before staff travel between offices, a Pro Business user generates a sourced 9-section Travel Risk Assessment draft (Markdown, Word HTML, or PDF) covering up to six countries in itinerary order. World Monitor provides the continuous country risk scoring and awareness layer across every office; the company keeps its assistance retainer separately for traveler check-ins, medical care, or physical evacuation.</p>
 
       <h2>Provenance, freshness, and limits</h2>
       <ul>
@@ -308,6 +310,8 @@ function renderCountryRiskUseCase({ tpl, baseUrl, lastmod }) {
       <ul class="related">
         <li><a href="/use-cases/">All use cases</a></li>
         <li><a href="/countries/">Country risk and resilience corpus</a></li>
+        <li><a href="/tools/travel-advisory-map/">Government travel advisory map</a></li>
+        <li><a href="/docs/travel-risk-assessment">Travel Risk Assessment drafts</a></li>
         <li><a href="/blog/posts/country-risk-monitoring-workflow-for-analysts/">Editorial workflow article</a></li>
         <li><a href="/blog/posts/country-instability-index-methodology-explained/">CII methodology</a></li>
         <li><a href="/docs/methodology/country-resilience-index">CRI methodology</a></li>
@@ -380,7 +384,7 @@ function renderCountryRiskUseCase({ tpl, baseUrl, lastmod }) {
     ]),
     body,
     inlineScript: HANDOFF_PRESERVE_SCRIPT,
-    footerBody: `${UMAMI_SCRIPT_TAG}World Monitor use-case corpus. Evergreen workflows use committed product evidence; live API results belong on dashboard and country pages.`,
+    footerBody: `World Monitor use-case corpus. Evergreen workflows use committed product evidence; live API results belong on dashboard and country pages.`,
   });
 }
 
@@ -559,7 +563,7 @@ function renderVerifyBreakingNewsUseCase({ tpl, baseUrl, lastmod }) {
     ]),
     body,
     inlineScript: HANDOFF_PRESERVE_SCRIPT,
-    footerBody: `${UMAMI_SCRIPT_TAG}World Monitor use-case corpus. Evergreen workflows use committed product evidence; live API results belong on dashboard and country pages.`,
+    footerBody: `World Monitor use-case corpus. Evergreen workflows use committed product evidence; live API results belong on dashboard and country pages.`,
   });
 }
 
@@ -636,15 +640,18 @@ function renderSupplyChainDisruptionsUseCase({ tpl, baseUrl, lastmod }) {
       <h2>Product proof used by this workflow</h2>
       <ul>
         <li>Chokepoint and waterway pages plus live <code>chokepoint=</code> map deep links.</li>
+        <li><strong>Route Explorer</strong> (Pro, $39.99/month): evaluate an origin, destination, HS2 commodity chapter, and cargo type (<code>container</code>, <code>tanker</code>, <code>bulk</code>, <code>roro</code>) across four tabs (Current, Alternatives, Land, Impact) to inspect chokepoint exposure, maritime bypass corridors with added transit days and added-cost multipliers, land-corridor substitutes, and country import dependency.</li>
+        <li><strong>Scenario Engine</strong> (Pro, $39.99/month): run pre-built disruption templates — including a simultaneous Suez and Bab el-Mandeb closure, Hormuz tanker blockade, Panama Canal drought, sanctions, or tariff shock — with country scoping and 0–100% physical closure severity controls to highlight affected chokepoints and rank affected countries, with country/HS2-sector records as supporting evidence, using a cost-shock multiplier and downloadable JSON output.</li>
         <li>AIS / trade-route layers, hotspot escalation, sanctions context, flights, and cable/infrastructure adjacency where relevant.</li>
         <li>Country risk and resilience pages for supplier geographies.</li>
         <li>Commodity Monitor and related market surfaces for confirmation — labeled as markets, not causal proof.</li>
-        <li>Optional Pro alerts plus API/MCP automation for continuing watch.</li>
+        <li>Optional Pro alerts (including real-time chokepoint disruption alerts) plus API/MCP automation for continuing watch.</li>
       </ul>
 
       <h2>Worked example: Red Sea container exposure</h2>
-      <p>Exposure is Asia–Europe containerized electronics that normally transit Bab el-Mandeb / Suez, with a Vietnam assembly node and a Netherlands DC.</p>
+      <p>Exposure is Asia–Europe containerized electronics for a mid-size importer that normally transit Bab el-Mandeb / Suez, with a Vietnam assembly node and a Netherlands DC.</p>
       <p><strong>Observed:</strong> AIS density and chokepoint stress near Bab el-Mandeb rise inside the watch window; several carriers announce Cape diversions.</p>
+      <p><strong>Route &amp; scenario check:</strong> in <strong>Route Explorer</strong>, the importer enters Vietnam to the Netherlands with its HS2 electronics chapter and container cargo type to inspect the baseline Bab el-Mandeb / Suez exposure, then switches to the Alternatives tab to compare a Cape of Good Hope reroute's added transit days and added-cost multiplier and checks the Land tab for rail-corridor options. In <strong>Scenario Engine</strong>, the team runs the simultaneous Suez and Bab el-Mandeb closure template at 100% severity to review the cost-shock multiplier, ranked country impact scores, and country/HS2-sector evidence records — treating them as exposure-modeling inputs rather than carrier spot-rate quotes.</p>
       <p><strong>Forecast / market:</strong> freight indices and energy prices move; treat them as market signals, not proof your SKU will stock out.</p>
       <p><strong>Inference:</strong> lead times may extend if substitute Cape capacity stays constrained — recorded as analyst judgment with a reassess date. Contradictory calm on an alternate Pacific lane stays in the note so the team does not over-generalize “global shipping is broken.”</p>
 
@@ -673,6 +680,8 @@ function renderSupplyChainDisruptionsUseCase({ tpl, baseUrl, lastmod }) {
         <li><a href="/chokepoints/">Chokepoint reference corpus</a></li>
         <li><a href="/blog/posts/monitor-global-supply-chains-and-commodity-disruptions/">Supply-chain monitoring article</a></li>
         <li><a href="/blog/posts/tracking-global-trade-routes-chokepoints-freight-costs/">Trade routes and chokepoints article</a></li>
+        <li><a href="/docs/route-explorer">Route Explorer workflow</a></li>
+        <li><a href="/docs/scenario-engine">Scenario Engine disruption modeling</a></li>
         <li><a href="/docs/methodology/chokepoints">Chokepoint methodology</a></li>
       </ul>
       <p class="source">Canonical treatment: this page owns the evergreen supply-chain monitoring workflow. <a href="/chokepoints/">/chokepoints/</a> and commodity surfaces remain factual evidence. The <a href="/blog/posts/monitor-global-supply-chains-and-commodity-disruptions/">supply-chain blog article</a> remains distinct supporting editorial — no redirect.</p>`;
@@ -759,7 +768,7 @@ function renderSupplyChainDisruptionsUseCase({ tpl, baseUrl, lastmod }) {
     ]),
     body,
     inlineScript: HANDOFF_PRESERVE_SCRIPT,
-    footerBody: `${UMAMI_SCRIPT_TAG}World Monitor use-case corpus. Evergreen workflows use committed product evidence; live API results belong on dashboard and country pages.`,
+    footerBody: `World Monitor use-case corpus. Evergreen workflows use committed product evidence; live API results belong on dashboard and country pages.`,
   });
 }
 
@@ -769,7 +778,62 @@ const USE_CASE_RENDERERS = {
   'monitor-supply-chain-disruptions': renderSupplyChainDisruptionsUseCase,
 };
 
-export function writeUseCasesSection({ outDir, baseUrl, tpl, lastmod = USE_CASES_CONTENT_VERSION }) {
+/**
+ * Render a USE_CASE_WORKFLOWS record as a crawlable page with matching structured data.
+ * Reject invalid descriptions and unknown related slugs before publishing the page.
+ */
+function renderMonitoringWorkflow({ page, tpl, baseUrl, lastmod }) {
+  const { escapeHtml: esc, absoluteUrl, breadcrumbLd, pageDocument } = tpl;
+  const path = `/use-cases/${page.slug}/`;
+  const url = absoluteUrl(baseUrl, path);
+  assertMetaDescription(page.description, page.slug);
+  const handoff = { campaign: page.slug, destination: 'dashboard', placement: 'use-case-cta-dashboard' };
+  const steps = page.steps.map(([name, text]) => ({ name, text }));
+  const related = page.related.map((slug) => {
+    const sibling = USE_CASE_PAGES.find((candidate) => candidate.slug === slug);
+    if (!sibling) throw new Error(`Unknown related use case: ${slug}`);
+    return `        <li><a href="${esc(sibling.path)}">${esc(sibling.title)}</a></li>`;
+  }).join('\n');
+  const body = `      <p class="eyebrow">Use cases</p>
+      <h1>${esc(page.title)}</h1>
+      <p class="lede">${esc(page.description)}</p>
+      <p><a class="cta" href="${esc(withContentAttribution(page.dashboard, handoff))}" ${handoffAttributes(handoff, esc)}>Open this monitoring view</a></p>
+      <h2>Who this workflow helps</h2><p>${esc(page.audience)}</p>
+      <h2>When to start</h2><p>${esc(page.trigger)}</p>
+      <h2>What you will produce</h2><p>${esc(page.output)}</p>
+      <h2>End-to-end workflow</h2>
+      <ol>
+${steps.map(({ name, text }) => `        <li id="${stepSlug(name)}"><strong>${esc(name)}</strong><p>${esc(text)}</p></li>`).join('\n')}
+      </ol>
+      <h2>Worked example</h2><p>${esc(page.example)}</p>
+      <h2>Provenance, freshness, and limits</h2><p>${esc(page.limits)}</p>
+      <p>Check the observation time and original source before each decision. This guide describes a repeatable procedure, not a live incident report. Data availability depends on provider coverage and the selected product view.</p>
+      <ul>
+${page.sources.map(([href, label]) => `        <li><a href="${esc(href)}">${esc(label)}</a></li>`).join('\n')}
+      </ul>
+      <h2>Common question</h2><h3>${esc(page.question)}</h3><p>${esc(page.answer)}</p>
+      <h2>Related workflows</h2>
+      <ul>
+${related}
+      </ul>
+      <p><a href="/use-cases/">Browse all monitoring workflows</a></p>`;
+  return pageDocument({
+    baseUrl, path, title: `${page.title} | World Monitor`, description: page.description,
+    lastmod, ogType: 'website',
+    jsonLd: [
+      useCaseWebPageLd({ name: page.title, description: page.description, url, lastmod }),
+      howToLd({ name: page.title, description: page.description, url, steps }),
+      faqPageLd([[page.question, page.answer]]),
+    ],
+    breadcrumbs: breadcrumbLd(baseUrl, [
+      { name: 'Home', path: '/' }, { name: 'Use cases', path: '/use-cases/' }, { name: page.title, path },
+    ]),
+    body, inlineScript: HANDOFF_PRESERVE_SCRIPT,
+    footerBody: `World Monitor use-case corpus. Check original sources and their observation times before acting.`,
+  });
+}
+
+export function writeUseCasesSection({ outDir, baseUrl, tpl, toolAccessLabel, lastmod = USE_CASES_CONTENT_VERSION }) {
   mkdirSync(join(outDir, 'use-cases'), { recursive: true });
   writeFileSync(
     join(outDir, 'use-cases', 'index.html'),
@@ -777,13 +841,14 @@ export function writeUseCasesSection({ outDir, baseUrl, tpl, lastmod = USE_CASES
   );
   for (const page of USE_CASE_PAGES) {
     const render = USE_CASE_RENDERERS[page.slug];
-    if (!render) {
+    const workflow = USE_CASE_WORKFLOWS.find((candidate) => candidate.slug === page.slug);
+    if (!render && !workflow) {
       throw new Error(`Missing use-case renderer for slug ${page.slug}`);
     }
     mkdirSync(join(outDir, 'use-cases', page.slug), { recursive: true });
     writeFileSync(
       join(outDir, 'use-cases', page.slug, 'index.html'),
-      render({ tpl, baseUrl, lastmod }),
+      render ? render({ tpl, baseUrl, lastmod, toolAccessLabel }) : renderMonitoringWorkflow({ page: workflow, tpl, baseUrl, lastmod }),
     );
   }
 }

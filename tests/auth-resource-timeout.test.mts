@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const never = <T>(): Promise<T> => new Promise<T>(() => {});
-const after = <T>(ms: number, value: T): Promise<T> => new Promise((resolve) => setTimeout(() => resolve(value), ms));
+const after = <T>(ms: number, value: T): Promise<T> => new Promise((resolve) => {
+  const timer = setTimeout(() => resolve(value), ms);
+  timer.unref?.();
+});
 
 /**
  * Deadlock detector, not a latency budget.
@@ -19,9 +22,20 @@ const HANG_DEADLINE_MS = 15_000;
 
 async function settlesWithoutHanging<T>(work: Promise<T>, label: string): Promise<T> {
   const pending = Symbol('pending');
-  const outcome = await Promise.race([work, after(HANG_DEADLINE_MS, pending)]);
-  assert.notEqual(outcome, pending, `${label} never settled — the abort path did not fire`);
-  return outcome as T;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const outcome = await Promise.race([
+      work,
+      new Promise<typeof pending>((resolve) => {
+        timer = setTimeout(() => resolve(pending), HANG_DEADLINE_MS);
+        timer.unref?.();
+      }),
+    ]);
+    assert.notEqual(outcome, pending, `${label} never settled — the abort path did not fire`);
+    return outcome as T;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Captured at module load, before any test swaps globalThis.fetch for a stub.
@@ -169,7 +183,7 @@ test('widget-agent request-body read must terminate for a body that never ends',
   }
 });
 
-test('__resetWmSessionForTests restores the default mint timeout', async () => {
+test('__resetWmSessionForTests restores the default mint timeout', async (t) => {
   (globalThis as unknown as { window: unknown }).window = globalThis;
   (globalThis as unknown as { location: Location }).location = {
     href: 'https://worldmonitor.app/',
@@ -184,22 +198,24 @@ test('__resetWmSessionForTests restores the default mint timeout', async () => {
     visibilityState: 'visible',
     addEventListener() {},
   };
-  (globalThis as unknown as { fetch: typeof fetch }).fetch = ((_input, init) => new Promise<Response>((resolve, reject) => {
-    if (init?.signal?.aborted) {
-      reject(new Error('Aborted'));
-      return;
-    }
-    init?.signal?.addEventListener('abort', () => reject(new Error('Aborted')), { once: true });
-    setTimeout(() => resolve(new Response(JSON.stringify({ exp: Date.now() + 3600000 }))), 100);
-  })) as typeof fetch;
+  let mintCalls = 0;
+  globalThis.fetch = async () => {
+    mintCalls += 1;
+    return new Response(JSON.stringify({ exp: Date.now() + 3600000 }));
+  };
 
   const mod = await import('../src/services/wm-session.ts?reset-timeout-repro=1');
+  mod.__resetWmSessionForTests();
+  const timeout = t.mock.method(globalThis, 'setTimeout');
   mod.__setWmSessionFetchTimeoutForTests(50);
+  assert.equal(await mod.ensureWmSession(), true);
+  assert.deepEqual(timeout.mock.calls.map((call) => call.arguments[1]), [50]);
   mod.__resetWmSessionForTests();
 
-  // The stubbed fetch resolves at 100ms but the session timeout is 50ms, so
-  // ensureWmSession can only settle by aborting its own request.
-  await settlesWithoutHanging(mod.ensureWmSession(), 'ensureWmSession');
+  assert.equal(await mod.ensureWmSession(), true);
+  assert.equal(mintCalls, 2, 'reset must clear the successful mint cache');
+  assert.deepEqual(timeout.mock.calls.map((call) => call.arguments[1]), [50, 10_000]);
+  mod.__resetWmSessionForTests();
 });
 
 test('clerk plan lookup must not pin the gateway when Clerk never responds', async () => {

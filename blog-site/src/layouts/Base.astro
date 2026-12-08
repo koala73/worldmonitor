@@ -2,6 +2,11 @@
 import productFacts from '../../../shared/product-facts.generated.json';
 import TrackedProductLink from '../components/TrackedProductLink.astro';
 import { stringifyJsonLd } from '../lib/json-ld';
+// Core subsets (ASCII + common punctuation) of the three families every page renders.
+// Extended subsets are not preloaded: unicode-range fetches them only on pages that need them.
+import interCore from '../fonts/inter-core.woff2?url';
+import jetbrainsMonoCore from '../fonts/jetbrains-mono-core.woff2?url';
+import spaceGroteskCore from '../fonts/space-grotesk-core.woff2?url';
 
 interface Props {
   title: string;
@@ -20,9 +25,15 @@ interface Props {
   breadcrumbLd?: Record<string, unknown>;
   faqLd?: Record<string, unknown>;
   attributionCampaign?: string;
+  preloadImage?: {
+    href?: string;
+    srcset?: string;
+    sizes?: string;
+    type?: string;
+  };
 }
 
-const { title, description, metaTitle, keywords, ogType, ogImage, ogImageAlt, canonicalUrl, publishedTime, modifiedTime, author, section, jsonLd, breadcrumbLd, faqLd, attributionCampaign } = Astro.props;
+const { title, description, metaTitle, keywords, ogType, ogImage, ogImageAlt, canonicalUrl, publishedTime, modifiedTime, author, section, jsonLd, breadcrumbLd, faqLd, attributionCampaign, preloadImage } = Astro.props;
 const pageTitle = metaTitle || title;
 const resolvedOgImage = ogImage || 'https://www.worldmonitor.app/favico/og-image.png';
 const resolvedOgImageAlt = ogImageAlt || pageTitle;
@@ -43,6 +54,20 @@ const proCtaLabel = productFacts.product.primaryCtaLabel;
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{pageTitle}</title>
+    <link rel="preload" href={interCore} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={spaceGroteskCore} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={jetbrainsMonoCore} as="font" type="font/woff2" crossorigin />
+    {preloadImage && (
+      <link
+        rel="preload"
+        as="image"
+        href={preloadImage.href}
+        imagesrcset={preloadImage.srcset}
+        imagesizes={preloadImage.sizes}
+        type={preloadImage.type}
+        fetchpriority="high"
+      />
+    )}
     <meta name="description" content={description} />
     {keywords && <meta name="keywords" content={keywords} />}
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
@@ -80,9 +105,10 @@ const proCtaLabel = productFacts.product.primaryCtaLabel;
     <meta name="twitter:site" content="@worldmonitorai" />
     <meta name="twitter:creator" content="@worldmonitorai" />
 
-    <link rel="icon" type="image/x-icon" href="/favico/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favico/android-chrome-96x96.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favico/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favico/favicon-16x16.png" />
+    <link rel="icon" type="image/x-icon" href="/favico/favicon.ico" />
     <link rel="apple-touch-icon" sizes="180x180" href="/favico/apple-touch-icon.png" />
     <link rel="alternate" type="application/rss+xml" title="World Monitor Blog" href="https://www.worldmonitor.app/blog/rss.xml" />
 
@@ -147,7 +173,7 @@ const proCtaLabel = productFacts.product.primaryCtaLabel;
     <footer class="site-footer">
       <div class="footer-inner">
         <div class="footer-brand">
-          <img src="/favico/favicon-32x32.png" alt="" width="28" height="28" class="footer-icon-img" />
+          <img src="/favico/favicon-32x32.png" alt="" width="28" height="28" loading="lazy" decoding="async" class="footer-icon-img" />
           <span class="footer-name">WORLD MONITOR</span>
         </div>
         <div class="footer-links">
@@ -169,6 +195,7 @@ const proCtaLabel = productFacts.product.primaryCtaLabel;
           <a href="https://status.worldmonitor.app/" target="_blank" rel="noopener noreferrer">Status</a>
           <a href="https://github.com/koala73/worldmonitor" target="_blank" rel="noopener noreferrer">GitHub</a>
           <a href="https://x.com/worldmonitorai" target="_blank" rel="noopener noreferrer">X</a>
+          <a href="https://www.youtube.com/@WorldMonitorai" target="_blank" rel="noopener noreferrer">YouTube</a>
         </div>
         <div class="footer-copy">
           &copy; {new Date().getFullYear()} World Monitor

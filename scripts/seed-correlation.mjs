@@ -11,7 +11,15 @@ import {
 loadEnvFile(import.meta.url);
 
 const CANONICAL_KEY = 'correlation:cards-bootstrap:v1';
-const CACHE_TTL = 1200; // 20min — outlives maxStaleMin:15 with buffer (cron runs every 5min)
+// 45min — 9x the 5min bundle cadence, matching seed-hyperliquid-flow.mjs,
+// which carries the identical health note. MUST outlive
+// SEED_META.correlationCards.maxStaleMin in api/health.js (30min, raised from
+// 15 in #3640 to absorb bundle jitter). At the old 20min the data key expired
+// BEFORE the staleness warning could fire, so a merely late seeder reported
+// EMPTY (crit) instead of escalating through STALE_SEED (warn) — and the
+// bootstrap tier served no correlation cards at all. Pinned by
+// tests/seed-ttl-outlives-health-staleness.test.mjs.
+export const CACHE_TTL = 2700;
 const MIN_CORRELATION_CARDS = 1;
 const CORRELATION_CARD_DOMAINS = ['military', 'escalation', 'economic', 'disaster'];
 
@@ -33,6 +41,7 @@ const INPUT_POLICIES = Object.freeze([
   { key: 'market:commodities-bootstrap:v1', arrayField: 'quotes', maxAgeMin: 30 },
   { key: 'market:crypto:v1', arrayField: 'quotes', maxAgeMin: 30 },
   { key: 'news:insights:v1', arrayField: 'topStories', maxAgeMin: 30 },
+  { key: 'news:insights:v1:pool', arrayField: 'stories', maxAgeMin: 30, usePayloadGeneratedAt: true },
 ]);
 
 export const INPUT_KEYS = INPUT_POLICIES.map(({ key }) => key);
@@ -130,6 +139,17 @@ export async function fetchInputData() {
           continue;
         }
         fetchedAt = payload.fetchedAt;
+      } else if (policy.usePayloadGeneratedAt && !Array.isArray(payload)) {
+        const parsed = typeof payload.generatedAt === 'number'
+          ? payload.generatedAt
+          : (typeof payload.generatedAt === 'string' && payload.generatedAt.trim() !== ''
+            ? Date.parse(payload.generatedAt)
+            : NaN);
+        if (!Number.isFinite(parsed) || parsed > now) {
+          discard(key, 'invalid_fetched_at');
+          continue;
+        }
+        fetchedAt = parsed;
       }
       if (
         typeof fetchedAt === 'number' &&
@@ -331,10 +351,21 @@ export function collectMilitarySignals(flights) {
   return signals;
 }
 
-function generateMilitaryTitle(cluster) {
+const REGION_NAMES = new Intl.DisplayNames(['en'], { type: 'region' });
+
+function countryName(code) {
+  try { return REGION_NAMES.of(code) ?? code; } catch { return code; }
+}
+
+function formatLatLon({ lat, lon }) {
+  return `${Math.abs(lat).toFixed(1)}\u00b0${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(1)}\u00b0${lon >= 0 ? 'E' : 'W'}`;
+}
+
+export function generateMilitaryTitle(cluster, _entityKey, location) {
   const types = new Set(cluster.map(s => s.type));
   const countries = [...new Set(cluster.map(s => s.country).filter(Boolean))];
-  const countryLabel = countries.slice(0, 2).join('/') || 'Unknown region';
+  const operators = countries.slice(0, 2).join('/') || 'Unknown region';
+  const countryLabel = location ? `${operators} near ${formatLatLon(location)}` : operators;
   const flightTypes = new Set(
     cluster.filter(s => s.type === 'military_flight').map(s => s.aircraftType).filter(Boolean),
   );
@@ -346,9 +377,17 @@ function generateMilitaryTitle(cluster) {
 }
 
 // ── Adapter: Escalation ─────────────────────────────────────
-const ESCALATION_KEYWORDS = /\b((?:military|armed|air)\s*(?:strike|attack|offensive)|invasion|bombing|missile|airstrike|shelling|drone\s+strike|war(?:fare)?|ceasefire|martial\s+law|armed\s+clash(?:es)?|gunfire|coup(?:\s+attempt)?|insurgent|rebel|militia|terror(?:ist|ism)|hostage|siege|blockade|mobiliz(?:ation|e)|escalat(?:ion|ing|e)|retaliat|deploy(?:ment|ed)|incursion|annex(?:ation|ed)|occupation|humanitarian\s+crisis|refugee|evacuat|nuclear|chemical\s+weapon|biological\s+weapon)\b/i;
+const UNREST_EVENT_LABELS = {
+  UNREST_EVENT_TYPE_PROTEST: 'Protest',
+  UNREST_EVENT_TYPE_RIOT: 'Riot',
+  UNREST_EVENT_TYPE_STRIKE: 'Strike',
+  UNREST_EVENT_TYPE_DEMONSTRATION: 'Demonstration',
+  UNREST_EVENT_TYPE_CIVIL_UNREST: 'Civil unrest',
+};
 
-function collectEscalationSignals(protests, outages, newsClusters) {
+const ESCALATION_KEYWORDS = /\b((?:military|armed|air|missile|drone)\s*(?:strikes?|attacks?|offensives?)|invasions?|invade[ds]?|bombings?|missiles?|airstrikes?|shelling|war(?:fare)?|ceasefires?|martial\s+law|(?:armed|border|violent|deadly|police|military|street)\s+clash(?:es)?|clashes\s+(?:in|erupt|break\s+out|leave|kill)|gunfire|coups?(?:\s+attempt)?|insurgents?|rebels?|militias?|militants?|terror(?:ists?|ism)?|hostages?|sieges?|blockades?|mobiliz(?:ation|ing|e[ds]?)|escalat(?:ion|ing|e[ds]?)|retaliat(?:ion|ing|e[ds]?|ory)|deploy(?:ment|ing|ed|s)?|incursions?|annex(?:ation|ing|ed)|occupations?|humanitarian\s+cris(?:is|es)|refugees?|evacuat(?:ion|ing|e[ds]?)|nuclear\s+(?:weapons?|arms|strikes?|warheads?|tests?|missiles?|threats?|deterren\w*|arsenals?|escalation|proliferation)|chemical\s+weapons?|biological\s+weapons?)\b/i;
+
+export function collectEscalationSignals(protests, outages, newsClusters) {
   const signals = [];
   const now = Date.now();
   const windowMs = 48 * 60 * 60 * 1000;
@@ -360,16 +399,23 @@ function collectEscalationSignals(protests, outages, newsClusters) {
     const pLon = p.location?.longitude ?? p.lon;
     const code = normalizeToCode(p.country, pLat, pLon);
     if (!code) continue;
+    const isGdelt = p.sourceType === 'UNREST_SOURCE_TYPE_GDELT';
     const severityMap = { SEVERITY_LEVEL_HIGH: 85, SEVERITY_LEVEL_MEDIUM: 55, SEVERITY_LEVEL_LOW: 30, high: 85, medium: 55, low: 30 };
+    // GDELT rows are media-derived unrest signals (low individual severity 30 so
+    // GDELT alone scores 13.5 < 20 and only fires on cross-domain convergence).
+    const severity = isGdelt ? 30 : (severityMap[p.severity] ?? 30);
+    const labelPrefix = isGdelt
+      ? 'Unrest signal'
+      : (UNREST_EVENT_LABELS[p.eventType] ?? 'Unrest event');
     signals.push({
       type: 'conflict_event',
-      source: 'signal-aggregator',
-      severity: severityMap[p.severity] ?? 40,
+      source: isGdelt ? 'gdelt' : 'signal-aggregator',
+      severity,
       lat: pLat,
       lon: pLon,
       country: code,
       timestamp: ts,
-      label: `${p.eventType || 'event'}: ${p.title || ''}`,
+      label: `${labelPrefix}: ${p.title || ''}`,
     });
   }
 
@@ -400,19 +446,40 @@ function collectEscalationSignals(protests, outages, newsClusters) {
     if (now - ts > windowMs) continue;
     if (!ESCALATION_KEYWORDS.test(c.primaryTitle)) continue;
     const severity = c.threat.level === 'critical' ? 85 : c.threat.level === 'high' ? 65 : 45;
-    const matched = matchCountryNamesInText(c.primaryTitle);
-    const code = normalizeToCode(matched[0], c.lat, c.lon);
-    if (!code) continue;
-    signals.push({
-      type: 'news_severity',
-      source: 'analysis-core',
-      severity,
-      lat: c.lat,
-      lon: c.lon,
-      country: code,
-      timestamp: ts,
-      label: c.primaryTitle,
-    });
+    const rawCandidates = [
+      ...(Array.isArray(c.countryCodes) ? c.countryCodes : []),
+      ...matchCountryNamesInText(c.primaryTitle),
+    ];
+    const codes = [];
+    const seen = new Set();
+    for (const candidate of rawCandidates) {
+      const resolved = normalizeToCode(candidate);
+      if (resolved && !seen.has(resolved)) {
+        seen.add(resolved);
+        codes.push(resolved);
+        if (codes.length >= 3) break;
+      }
+    }
+    if (codes.length === 0) {
+      const byCoords = normalizeToCode(undefined, c.lat, c.lon);
+      if (byCoords) codes.push(byCoords);
+    }
+    // Only single-country headlines keep headline coords in the seeder (which
+    // has centroids, not country borders); multi-country headlines omit coords
+    // so one location is never averaged into another country's card centroid.
+    const includeCoords = codes.length === 1;
+    for (const code of codes) {
+      signals.push({
+        type: 'news_severity',
+        source: 'analysis-core',
+        severity,
+        lat: includeCoords ? c.lat : undefined,
+        lon: includeCoords ? c.lon : undefined,
+        country: code,
+        timestamp: ts,
+        label: c.primaryTitle,
+      });
+    }
   }
 
   const conflictCountries = new Set(
@@ -421,10 +488,10 @@ function collectEscalationSignals(protests, outages, newsClusters) {
   return signals.filter(s => s.type !== 'escalation_outage' || conflictCountries.has(s.country));
 }
 
-function generateEscalationTitle(cluster) {
+export function generateEscalationTitle(cluster) {
   const types = new Set(cluster.map(s => s.type));
   const countries = [...new Set(cluster.map(s => s.country).filter(Boolean))];
-  const countryLabel = countries[0] || 'Unknown';
+  const countryLabel = countries[0] ? countryName(countries[0]) : 'Unknown';
   const parts = [];
   if (types.has('conflict_event')) parts.push('conflict');
   if (types.has('escalation_outage')) parts.push('comms disruption');
@@ -435,8 +502,83 @@ function generateEscalationTitle(cluster) {
 }
 
 // ── Adapter: Economic ───────────────────────────────────────
-const SANCTIONS_KEYWORDS = /\b(sanction|tariff|embargo|trade\s+war|ban|restrict|block|seize|freeze\s+assets|export\s+control|blacklist|decouple|decoupl|subsid|dumping|countervail|quota|levy|excise|retaliat|currency\s+manipulat|capital\s+controls|swift|cbdc|petrodollar|de-?dollar|opec|cartel|price\s+cap|oil|crude|commodity|shortage|stockpile|strategic\s+reserve|supply\s+chain|rare\s+earth|chip\s+ban|semiconductor|economic\s+warfare|financial\s+weapon)\b/i;
-const COMMODITY_SYMBOLS = new Set(['CL=F', 'GC=F', 'NG=F', 'SI=F', 'HG=F', 'ZW=F', 'BTC-USD', 'BZ=F', 'ETH-USD', 'KC=F', 'SB=F', 'CT=F', 'CC=F']);
+const SANCTIONS_KEYWORDS = /\b(sanctions?|sanctioned|tariffs?|embargo(?:es|ed)?|trade\s+wars?|bans?|banned|restrict(?:ions?|ed|ing)?|blockades?|blocked|seiz(?:e[ds]?|ures?)|freez(?:e|ing)\s+assets|export\s+controls?|blacklist(?:ed|ing|s)?|decoupl(?:e[ds]?|ing)|subsid(?:y|ies|iz(?:e[ds]?|ing))|dumping|countervail(?:ing)?|quotas?|lev(?:y|ies)|excise|retaliat(?:ion|ing|e[ds]?|ory)|currency\s+manipulat(?:ion|or)|capital\s+controls?|swift|cbdc|petrodollar|de-?dollar(?:iz(?:ation|ing|e[ds]?))?|opec|cartels?|price\s+caps?|oils?|crude|commodit(?:y|ies)|shortages?|stockpiles?|strategic\s+reserves?|supply\s+chains?|rare\s+earths?|chip\s+bans?|semiconductors?|economic\s+warfare|financial\s+weapons?)\b/i;
+
+const COMMODITY_SYMBOLS = new Set([
+  'CL=F', 'BZ=F', 'RB=F', 'HO=F', 'NG=F', 'TTF=F', 'MTF=F', 'URA', 'LIT',
+  'GC=F', 'SI=F', 'HG=F', 'PL=F', 'PA=F', 'ALI=F',
+  'ZW=F', 'ZC=F', 'ZS=F', 'ZR=F', 'KC=F', 'SB=F', 'CC=F', 'CT=F',
+]);
+
+const COMMODITY_DISPLAY_NAMES = {
+  'CL=F': 'WTI Crude',
+  'BZ=F': 'Brent Crude',
+  'RB=F': 'Gasoline',
+  'HO=F': 'Heating Oil',
+  'NG=F': 'Natural Gas',
+  'TTF=F': 'TTF Natural Gas',
+  'MTF=F': 'Coal',
+  'URA': 'Uranium',
+  'LIT': 'Lithium',
+  'GC=F': 'Gold',
+  'SI=F': 'Silver',
+  'HG=F': 'Copper',
+  'PL=F': 'Platinum',
+  'PA=F': 'Palladium',
+  'ALI=F': 'Aluminum',
+  'ZW=F': 'Wheat',
+  'ZC=F': 'Corn',
+  'ZS=F': 'Soybeans',
+  'ZR=F': 'Rice',
+  'KC=F': 'Coffee',
+  'SB=F': 'Sugar',
+  'CC=F': 'Cocoa',
+  'CT=F': 'Cotton',
+};
+
+const MARKET_SYMBOL_ENTITY = {
+  'CL=F': 'oil', 'BZ=F': 'oil', 'RB=F': 'oil', 'HO=F': 'oil',
+  '0857.HK': 'oil', 'XOM': 'oil', 'CVX': 'oil', 'SHEL': 'oil', 'TTE': 'oil', 'BP': 'oil', '2222.SR': 'oil',
+  'NG=F': 'gas', 'TTF=F': 'gas',
+  'MTF=F': 'energy', 'URA': 'energy', 'LIT': 'energy',
+  'GC=F': 'gold', 'SI=F': 'silver', 'HG=F': 'copper',
+  'PL=F': 'commodity', 'PA=F': 'commodity', 'ALI=F': 'commodity',
+  'ZW=F': 'wheat', 'ZC=F': 'commodity', 'ZS=F': 'commodity', 'ZR=F': 'commodity',
+  'KC=F': 'commodity', 'SB=F': 'commodity', 'CC=F': 'commodity', 'CT=F': 'commodity',
+  'EURUSD=X': 'currency', 'GBPUSD=X': 'currency', 'USDJPY=X': 'currency', 'USDCNY=X': 'currency',
+  'USDINR=X': 'currency', 'AUDUSD=X': 'currency', 'USDCHF=X': 'currency', 'USDCAD=X': 'currency', 'USDTRY=X': 'currency',
+  'NVDA': 'semiconductor', 'TSM': 'semiconductor', 'AVGO': 'semiconductor', 'ASML': 'semiconductor',
+  'AMD': 'semiconductor', 'INTC': 'semiconductor', '005930.KS': 'semiconductor', 'MU': 'semiconductor', 'QCOM': 'semiconductor',
+  'BTC': 'crypto', 'BTC-USD': 'crypto', 'ETH': 'crypto', 'ETH-USD': 'crypto',
+  'BNB': 'crypto', 'SOL': 'crypto', 'XRP': 'crypto', 'ADA': 'crypto', 'DOGE': 'crypto', 'TRX': 'crypto', 'AVAX': 'crypto', 'LINK': 'crypto',
+};
+
+const ECONOMIC_ENTITY_PATTERNS = [
+  ['oil', /\b(oil\s+prices?|crude|brent|wti|opec|oils?|petroleum|gasoline|heating\s+oil)\b/i],
+  ['gas', /\b(gas\s+prices?|natural\s+gas|natgas|lng|gas)\b/i],
+  ['semiconductor', /\b(semiconductors?|microchips?|chipmakers?|chip\s+(?:bans?|exports?|shortages?|wars?|curbs?|controls?)|(?:ai|computer|memory|silicon)\s+chips?|tsmc|nvidia|asml)\b/i],
+  ['gold', /\b(gold|bullion)\b/i],
+  ['silver', /\bsilver\b/i],
+  ['copper', /\bcopper\b/i],
+  ['wheat', /\b(wheat|grain)\b/i],
+  ['crypto', /\b(bitcoin|ethereum|crypto(?:currenc(?:y|ies))?|stablecoins?)\b/i],
+  ['energy', /\b(energy|coal|uranium|lithium)\b/i],
+  ['commodity', /\b(commodit(?:y|ies)|cocoa|coffee|sugar|cotton|platinum|palladium|aluminum)\b/i],
+  ['currency', /\b(currenc(?:y|ies)|fx|forex|exchange\s+rates?|petrodollar|de-?dollar(?:iz\w*)?|cbdc|capital\s+controls?|(?:us\s+|strong\s+|weak\s+)?(?:dollar|euro)\s+(?:index|falls?|rises?|surges?|plunges?|slides?|weakens?|strengthens?|hegemony|dominance|reserves?)|yuan|renminbi|yen|ruble)\b/i],
+  ['supply chain', /\b(supply\s+chains?|rare\s+earths?|strategic\s+reserves?|stockpiles?)\b/i],
+  ['sanctions', /\b(sanctions?|sanctioned|embargo(?:es|ed)?|blacklist(?:ed|ing|s)?|freez(?:e|ing)\s+assets|swift|economic\s+warfare|financial\s+weapons?)\b/i],
+  ['trade', /\b(trade\s+wars?|tariffs?|export\s+controls?|quotas?|dumping|countervail(?:ing)?|trade)\b/i],
+  ['central bank', /\b(central\s+banks?|federal\s+reserve|interest\s+rates?|inflation)\b/i],
+];
+
+export function matchEconomicEntity(text) {
+  if (!text) return undefined;
+  for (const [key, pattern] of ECONOMIC_ENTITY_PATTERNS) {
+    if (pattern.test(text)) return key;
+  }
+  return undefined;
+}
+
 const SIGNIFICANT_CHANGE_PCT = 1.5;
 
 export function collectEconomicSignals(markets, newsClusters) {
@@ -448,6 +590,11 @@ export function collectEconomicSignals(markets, newsClusters) {
     if (!Number.isFinite(m.price) || !Number.isFinite(m.change)) continue;
     const absPct = Math.abs(m.change);
     if (absPct < SIGNIFICANT_CHANGE_PCT) continue;
+    const rawDisplay = m.display && m.display !== m.symbol ? m.display : undefined;
+    const display = rawDisplay ?? COMMODITY_DISPLAY_NAMES[m.symbol] ?? (m.name && m.name !== m.symbol ? m.name : undefined) ?? m.display ?? m.symbol;
+    const entityKey = MARKET_SYMBOL_ENTITY[m.symbol]
+      ?? matchEconomicEntity(`${display ?? ''} ${m.name ?? ''}`);
+    if (!entityKey) continue;
     const isCommodity = COMMODITY_SYMBOLS.has(m.symbol);
     const type = isCommodity ? 'commodity_spike' : 'market_move';
     signals.push({
@@ -455,9 +602,10 @@ export function collectEconomicSignals(markets, newsClusters) {
       source: 'markets',
       severity: Math.min(100, absPct * 10),
       timestamp: now,
-      label: `${m.display ?? m.symbol} ${m.change > 0 ? '+' : ''}${m.change.toFixed(1)}%`,
+      label: `${display} ${m.change > 0 ? '+' : ''}${m.change.toFixed(1)}%`,
+      entityKey,
       symbol: m.symbol,
-      display: m.display,
+      display,
       change: m.change,
     });
   }
@@ -467,12 +615,17 @@ export function collectEconomicSignals(markets, newsClusters) {
     if (now - ts > windowMs) continue;
     if (!SANCTIONS_KEYWORDS.test(c.primaryTitle)) continue;
     const severity = c.threat?.level === 'critical' ? 85 : c.threat?.level === 'high' ? 70 : 50;
+    const rawCountry = (Array.isArray(c.countryCodes) && c.countryCodes[0])
+      || matchCountryNamesInText(c.primaryTitle)[0];
+    const country = normalizeToCode(rawCountry, c.lat, c.lon);
     signals.push({
       type: 'sanctions_news',
       source: 'analysis-core',
       severity,
+      country,
       timestamp: ts,
       label: c.primaryTitle,
+      entityKey: matchEconomicEntity(c.primaryTitle),
     });
   }
 
@@ -485,11 +638,13 @@ const GENERIC_ENTITY_KEYS = new Set([
   'embargo', 'semiconductor', 'crypto', 'inflation',
 ]);
 
-function generateEconomicTitle(cluster, entityKey) {
+export function generateEconomicTitle(cluster, entityKey) {
   const types = new Set(cluster.map(s => s.type));
 
   if (types.has('commodity_spike')) {
-    const spikes = cluster.filter(s => s.type === 'commodity_spike');
+    const spikes = cluster
+      .filter(s => s.type === 'commodity_spike')
+      .sort((a, b) => Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0));
     const names = spikes.map(s => s.display ?? s.symbol ?? s.label.split(' ')[0]).slice(0, 2);
     const change = spikes[0]?.change;
     const pctSuffix = change != null ? ` (${change > 0 ? '+' : ''}${change.toFixed(1)}%)` : '';
@@ -510,7 +665,9 @@ function generateEconomicTitle(cluster, entityKey) {
     }
     const sanctionsBase = qualifier ? `${qualifier} sanctions activity` : 'Sanctions activity';
     if (types.has('market_move')) {
-      const movers = cluster.filter(s => s.type === 'market_move');
+      const movers = cluster
+        .filter(s => s.type === 'market_move')
+        .sort((a, b) => Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0));
       const moverNames = movers.map(s => s.display ?? s.symbol ?? s.label.split(' ')[0]).slice(0, 2);
       return `${sanctionsBase} + ${moverNames.join('/')} disruption`;
     }
@@ -518,7 +675,9 @@ function generateEconomicTitle(cluster, entityKey) {
   }
 
   if (types.has('market_move')) {
-    const movers = cluster.filter(s => s.type === 'market_move');
+    const movers = cluster
+      .filter(s => s.type === 'market_move')
+      .sort((a, b) => Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0));
     const names = movers.map(s => s.display ?? s.symbol ?? s.label.split(' ')[0]).slice(0, 2);
     return `Market disruption: ${names.join('/')}`;
   }
@@ -529,7 +688,7 @@ function generateEconomicTitle(cluster, entityKey) {
 }
 
 // ── Adapter: Disaster ───────────────────────────────────────
-function collectDisasterSignals(earthquakes, outages, protests) {
+export function collectDisasterSignals(earthquakes, outages, protests) {
   const signals = [];
   const now = Date.now();
   const windowMs = 96 * 60 * 60 * 1000;
@@ -553,22 +712,25 @@ function collectDisasterSignals(earthquakes, outages, protests) {
     });
   }
 
+  const conflictWindowMs = 48 * 60 * 60 * 1000;
   const conflictCountries = new Set(
     (protests ?? [])
+      .filter(p => p.sourceType !== 'UNREST_SOURCE_TYPE_GDELT')
       .filter(p => {
         const ts = typeof p.occurredAt === 'number' ? p.occurredAt : (p.occurredAt ? new Date(p.occurredAt).getTime() : now);
-        return (now - ts) <= windowMs;
+        return (now - ts) <= conflictWindowMs;
       })
-      .map(p => p.country)
+      .map(p => normalizeToCode(p.country, p.location?.latitude ?? p.lat, p.location?.longitude ?? p.lon))
       .filter(Boolean),
   );
 
   for (const o of outages) {
     const ts = typeof o.detectedAt === 'number' ? o.detectedAt : (o.detectedAt ? new Date(o.detectedAt).getTime() : now);
     if (now - ts > windowMs) continue;
-    if (o.country && conflictCountries.has(o.country)) continue;
     const oLat = o.location?.latitude ?? o.lat;
     const oLon = o.location?.longitude ?? o.lon;
+    const oCountry = normalizeToCode(o.country, oLat, oLon);
+    if (oCountry && conflictCountries.has(oCountry)) continue;
     if (!Number.isFinite(oLat) || !Number.isFinite(oLon) || (oLat === 0 && oLon === 0)) continue;
     const severityMap = { OUTAGE_SEVERITY_TOTAL: 90, OUTAGE_SEVERITY_MAJOR: 70, OUTAGE_SEVERITY_PARTIAL: 40, total: 90, major: 70, partial: 40 };
     signals.push({
@@ -577,7 +739,7 @@ function collectDisasterSignals(earthquakes, outages, protests) {
       severity: severityMap[o.severity] ?? 30,
       lat: oLat,
       lon: oLon,
-      country: o.country,
+      country: oCountry ?? o.country,
       timestamp: ts,
       label: `Infra outage: ${o.title || ''}`,
     });
@@ -586,25 +748,44 @@ function collectDisasterSignals(earthquakes, outages, protests) {
   return signals;
 }
 
-function generateDisasterTitle(cluster) {
+export function generateDisasterTitle(cluster) {
   const types = new Set(cluster.map(s => s.type));
   const parts = [];
-  if (types.has('earthquake')) {
-    const maxMag = Math.max(...cluster.filter(s => s.type === 'earthquake').map(s => s.magnitude ?? 0));
-    parts.push(`M${maxMag.toFixed(1)} seismic`);
-  }
+  const strongestQuake = cluster
+    .filter(s => s.type === 'earthquake')
+    .reduce((max, s) => (!max || (s.magnitude ?? 0) > (max.magnitude ?? 0) ? s : max), undefined);
+  if (strongestQuake) parts.push(`M${(strongestQuake.magnitude ?? 0).toFixed(1)} seismic`);
   if (types.has('infra_outage')) parts.push('infra disruption');
-  const quakePlace = cluster.find(s => s.type === 'earthquake')?.label?.split('\u2014')[1]?.trim();
+  const quakePlace = strongestQuake?.label?.split('\u2014')[1]?.trim();
   return parts.length > 0
     ? `Disaster cascade: ${parts.join(' + ')}${quakePlace ? ` \u2014 ${quakePlace}` : ''}`
     : 'Disaster convergence detected';
 }
 
 // ── Clustering ──────────────────────────────────────────────
-function clusterByProximity(signals, radiusKm) {
-  if (signals.length === 0) return [];
+// Same grid as CorrelationEngine.clusterByProximity (src/services/correlation-engine/engine.ts):
+// cells are cellSizeDeg wide in both axes, and the column scan widens per row because a degree
+// of longitude shrinks toward the poles.
+export function clusterByProximity(signals, radiusKm) {
+  // A non-positive radius would make the column span infinite.
+  if (signals.length === 0 || !(radiusKm > 0)) return [];
   const DEG_PER_KM_LAT = 1 / 111;
-  const cellSizeLat = radiusKm * DEG_PER_KM_LAT;
+  const EARTH_RADIUS_KM = 6371; // the radius haversineKm uses
+  const cellSizeDeg = radiusKm * DEG_PER_KM_LAT;
+  const maxColSpan = Math.ceil(360 / cellSizeDeg);
+  const sinHalfRadius = Math.sin(radiusKm / EARTH_RADIUS_KM / 2);
+  // Neighbours lie in rows row-1..row+1; for two points at |lat| <= maxAbsLat within radiusKm,
+  // haversine gives sin(dLon / 2) <= sin(radiusKm / 2R) / cos(maxAbsLat).
+  const colSpanForRow = (row) => {
+    const maxAbsLat = Math.min(90, Math.max(
+      Math.abs((row - 1) * cellSizeDeg),
+      Math.abs((row + 2) * cellSizeDeg),
+    ));
+    const ratio = sinHalfRadius / Math.cos(maxAbsLat * Math.PI / 180);
+    if (!(ratio < 1)) return maxColSpan;
+    const maxDeltaLonDeg = 2 * Math.asin(ratio) * 180 / Math.PI;
+    return Math.min(maxColSpan, Math.ceil(maxDeltaLonDeg / cellSizeDeg + 1e-9));
+  };
   const parent = signals.map((_, i) => i);
   const find = (i) => {
     while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; }
@@ -620,10 +801,8 @@ function clusterByProximity(signals, radiusKm) {
     const s = signals[i];
     if (s.lat == null || s.lon == null) continue;
     validIndices.push(i);
-    const cellRow = Math.floor(s.lat / cellSizeLat);
-    const cosLat = Math.cos(s.lat * Math.PI / 180);
-    const cellSizeLon = cosLat > 0.01 ? cellSizeLat / cosLat : cellSizeLat;
-    const cellCol = Math.floor(s.lon / cellSizeLon);
+    const cellRow = Math.floor(s.lat / cellSizeDeg);
+    const cellCol = Math.floor(s.lon / cellSizeDeg);
     const key = `${cellRow}:${cellCol}`;
     const list = grid.get(key);
     if (list) list.push(i); else grid.set(key, [i]);
@@ -632,8 +811,9 @@ function clusterByProximity(signals, radiusKm) {
     const sep = key.indexOf(':');
     const row = Number(key.slice(0, sep));
     const col = Number(key.slice(sep + 1));
+    const colSpan = colSpanForRow(row);
     for (let dr = -1; dr <= 1; dr++) {
-      for (let dc = -1; dc <= 1; dc++) {
+      for (let dc = -colSpan; dc <= colSpan; dc++) {
         const neighbors = grid.get(`${row + dr}:${col + dc}`);
         if (!neighbors) continue;
         for (const i of indices) {
@@ -676,25 +856,10 @@ function clusterByCountry(signals) {
   return clusters;
 }
 
-function clusterByEntity(signals) {
-  const COMPOUND_PATTERNS = [
-    'supply chain', 'rare earth', 'central bank', 'interest rate',
-    'trade war', 'oil price', 'gas price', 'federal reserve',
-  ];
-  const SINGLE_KEYS = new Set([
-    'oil', 'gas', 'sanctions', 'trade', 'tariff', 'commodity', 'currency',
-    'energy', 'wheat', 'crude', 'gold', 'silver', 'copper', 'bitcoin',
-    'crypto', 'inflation', 'embargo', 'opec', 'semiconductor', 'dollar',
-    'yuan', 'euro',
-  ]);
+export function clusterByEntity(signals) {
   const tokenMap = new Map();
   for (const s of signals) {
-    const lower = s.label.toLowerCase();
-    let matchedKey = COMPOUND_PATTERNS.find(p => lower.includes(p));
-    if (!matchedKey) {
-      const words = lower.split(/\W+/);
-      matchedKey = words.find(w => SINGLE_KEYS.has(w));
-    }
+    const matchedKey = s.entityKey || matchEconomicEntity(s.label);
     if (!matchedKey) continue;
     const list = tokenMap.get(matchedKey) ?? [];
     list.push(s);
@@ -750,10 +915,10 @@ function scoreClusters(clusters, weights, _threshold) {
 
 // ── Card Generation ─────────────────────────────────────────
 function toCard(scored, domain, titleFn) {
-  const title = titleFn(scored.cluster.signals, scored.cluster.entityKey);
   const location = scored.centroidLat != null && scored.centroidLon != null
     ? { lat: scored.centroidLat, lon: scored.centroidLon, label: scored.key }
     : undefined;
+  const title = titleFn(scored.cluster.signals, scored.cluster.entityKey, location);
 
   const signals = scored.cluster.signals.map(s => ({
     type: s.type,
@@ -809,6 +974,28 @@ const DOMAINS = {
   },
 };
 
+export function computeDomainInputCompleteness(data) {
+  const safe = data && typeof data === 'object' ? data : {};
+  return {
+    military: safe['military:flights:v1'] != null || safe['military:flights:stale:v1'] != null,
+    escalation:
+      safe['unrest:events:v1'] != null
+      && safe['infra:outages:v1'] != null
+      && safe['news:insights:v1'] != null
+      && safe['news:insights:v1:pool'] != null,
+    economic:
+      safe['market:stocks-bootstrap:v1'] != null
+      && safe['market:commodities-bootstrap:v1'] != null
+      && safe['market:crypto:v1'] != null
+      && safe['news:insights:v1'] != null
+      && safe['news:insights:v1:pool'] != null,
+    disaster:
+      safe['seismology:earthquakes:v1'] != null
+      && safe['infra:outages:v1'] != null
+      && safe['unrest:events:v1'] != null,
+  };
+}
+
 // ── Main ────────────────────────────────────────────────────
 async function computeCorrelation() {
   const runtimeMode = await readCorrelationRuntimeMode();
@@ -839,13 +1026,32 @@ async function computeCorrelation() {
   const allMarkets = [...stockQuotes, ...commodityQuotes, ...cryptoQuotes];
 
   const insights = data['news:insights:v1'];
-  const newsClusters = (insights?.topStories ?? []).map(s => ({
-    primaryTitle: s.primaryTitle,
-    threat: { level: s.threatLevel ?? 'moderate' },
-    lastUpdated: s.pubDate ? new Date(s.pubDate).getTime() : (insights?.generatedAt ? new Date(insights.generatedAt).getTime() : Date.now()),
-    lat: s.lat,
-    lon: s.lon,
-  }));
+  const insightPool = data['news:insights:v1:pool'];
+  const rawStories = [];
+  const seenStoryTitles = new Set();
+  const pushStories = (list, fallbackGeneratedAt) => {
+    for (const s of list ?? []) {
+      if (!s?.primaryTitle || seenStoryTitles.has(s.primaryTitle)) continue;
+      seenStoryTitles.add(s.primaryTitle);
+      const parsedPub = typeof s.pubDate === 'number'
+        ? s.pubDate
+        : (s.pubDate ? new Date(s.pubDate).getTime() : NaN);
+      const fallbackTs = fallbackGeneratedAt ? new Date(fallbackGeneratedAt).getTime() : Date.now();
+      rawStories.push({
+        primaryTitle: s.primaryTitle,
+        threat: { level: s.threatLevel ?? 'moderate' },
+        lastUpdated: Number.isFinite(parsedPub) ? parsedPub : (Number.isFinite(fallbackTs) ? fallbackTs : Date.now()),
+        lat: s.lat,
+        lon: s.lon,
+        countryCodes: Array.isArray(s.countryCodes)
+          ? s.countryCodes
+          : (s.countryCode ? [s.countryCode] : undefined),
+      });
+    }
+  };
+  pushStories(insightPool?.stories, insightPool?.generatedAt);
+  pushStories(insights?.topStories, insights?.generatedAt);
+  const newsClusters = rawStories;
 
   // Observability — raw inputs at the seam between fetchInputData and the
   // per-domain pipelines. Without this it was impossible to tell whether
@@ -859,7 +1065,14 @@ async function computeCorrelation() {
     `news=${newsClusters.length} (${newsWithCoords} with lat/lon)`,
   );
 
-  const result = { military: [], escalation: [], economic: [], disaster: [], computedAt: Date.now() };
+  const result = {
+    military: [],
+    escalation: [],
+    economic: [],
+    disaster: [],
+    domainInputsComplete: computeDomainInputCompleteness(data),
+    computedAt: Date.now(),
+  };
 
   // Helper — apply threshold + emit one diagnostic line per domain.
   // Logs signals, clusters, topScore (max regardless of threshold), and
@@ -912,12 +1125,20 @@ export function declareRecords(data) {
   }, 0);
 }
 
+export function hasCompleteDomainInputs(data) {
+  return (
+    data?.domainInputsComplete != null
+    && typeof data.domainInputsComplete === 'object'
+    && CORRELATION_CARD_DOMAINS.every((domain) => data.domainInputsComplete[domain] === true)
+  );
+}
+
 export function validateFn(data) {
   return (
     data != null &&
     typeof data === 'object' &&
     CORRELATION_CARD_DOMAINS.every((domain) => Array.isArray(data[domain])) &&
-    declareRecords(data) >= MIN_CORRELATION_CARDS
+    (declareRecords(data) >= MIN_CORRELATION_CARDS || hasCompleteDomainInputs(data))
   );
 }
 
@@ -927,6 +1148,8 @@ if (process.argv[1]?.endsWith('seed-correlation.mjs')) {
     sourceVersion: 'correlation-engine-v1',
     validateFn,
     recordCount: declareRecords,
+    zeroIsValid: true,
+    emptyDataIsFailure: true,
     extraKeys: [
       { key: 'correlation:military:v1', ttl: CACHE_TTL },
       { key: 'correlation:escalation:v1', ttl: CACHE_TTL },
@@ -940,7 +1163,7 @@ if (process.argv[1]?.endsWith('seed-correlation.mjs')) {
   
     declareRecords,
     schemaVersion: 1,
-    maxStaleMin: 15,
+    maxStaleMin: 30,
   }).catch((err) => {
     const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);
     process.exit(1);

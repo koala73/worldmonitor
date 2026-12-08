@@ -1,5 +1,8 @@
 import { proxyUrl } from '@/utils';
 import { isDesktopRuntime, toApiUrl } from '@/services/runtime';
+import { isUsableHydratedXFeed, X_HYDRATION_MAX_AGE_MS } from '@/services/x-intel-hydration';
+
+export { isUsableHydratedXFeed, X_HYDRATION_MAX_AGE_MS };
 
 export interface XItem {
   id: string;
@@ -57,7 +60,6 @@ interface InFlightEntry {
 
 const inFlight = new Map<number, InFlightEntry>();
 const CACHE_TTL = 30_000;
-export const X_HYDRATION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MISSING_TIMESTAMP_ISO = new Date(0).toISOString();
 
 function xFeedUrl(limit: number): string {
@@ -120,12 +122,6 @@ export async function fetchXFeed(limit = 50, signal?: AbortSignal): Promise<XFee
       (error) => { finish(); reject(error); },
     );
   });
-}
-
-export function isUsableHydratedXFeed(response: XFeedResponse | undefined, now = Date.now()): boolean {
-  if (!response || !Array.isArray(response.items)) return false;
-  const updatedAt = Date.parse(response.updatedAt || '');
-  return Number.isFinite(updatedAt) && updatedAt > 0 && now - updatedAt <= X_HYDRATION_MAX_AGE_MS;
 }
 
 export function formatXTime(ts: string): string {

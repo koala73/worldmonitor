@@ -5,8 +5,11 @@ import { readFileSync } from 'node:fs';
 
 import {
   buildGdeltCountryIndex,
+  carriedOutletMatcher,
   extractGdeltBulkCsv,
   GDELT_COUNTRY_INDEX_WINDOW_MS,
+  GDELT_TOPIC_GATE,
+  gdeltHeadlineDedupeKey,
   MAX_ARTICLES_PER_COUNTRY,
   materializeGdeltBulk,
   parseGdeltBulkDescriptors,
@@ -357,6 +360,168 @@ describe('GDELT bulk derived products', () => {
       '2026-07-29T12:00:00.000Z',
       '2026-07-30T12:00:00.000Z',
     ]);
+  });
+
+  it('deduplicates verbatim syndicated headlines across domains and trailing publisher suffixes (#11064)', () => {
+    const nowMs = Date.parse('2026-07-30T12:05:00Z');
+    const records = parseGdeltGkgCsv([
+      gkgRow({
+        id: 'syn-1',
+        timestamp: '20260730120000',
+        domain: 'milwaukeesun.com',
+        url: 'https://milwaukeesun.com/news/xi-protectionism',
+        title: 'Xi vows to resist protectionism as Putin attacks Western tariffs',
+        themes: 'MILITARY,1',
+      }),
+      gkgRow({
+        id: 'syn-2',
+        timestamp: '20260730120000',
+        domain: 'birminghamstar.com',
+        url: 'https://birminghamstar.com/news/xi-protectionism',
+        title: 'Xi vows to resist protectionism as Putin attacks Western tariffs - Birmingham Star',
+        themes: 'MILITARY,1',
+      }),
+      gkgRow({
+        id: 'syn-3',
+        timestamp: '20260730120000',
+        domain: 'irishsun.com',
+        url: 'https://irishsun.com/news/xi-protectionism',
+        title: 'Xi vows to resist protectionism as Putin attacks Western tariffs | Irish Sun',
+        themes: 'MILITARY,1',
+      }),
+      gkgRow({
+        id: 'syn-nonlatin-1',
+        timestamp: '20260730120000',
+        domain: 'arabic1.example',
+        url: 'https://arabic1.example/a',
+        title: 'مناورات بحرية في البحر الأحمر',
+        themes: 'MILITARY,1',
+      }),
+      gkgRow({
+        id: 'syn-nonlatin-2',
+        timestamp: '20260730120000',
+        domain: 'arabic2.example',
+        url: 'https://arabic2.example/b',
+        title: 'تحركات عسكرية على الحدود الشمالية',
+        themes: 'MILITARY,1',
+      }),
+      gkgRow({
+        id: 'distinct-1',
+        timestamp: '20260730115900',
+        domain: 'reuters.com',
+        url: 'https://reuters.com/world/iran-us-talks',
+        title: 'Iran - US talks resume',
+        themes: 'MILITARY,1',
+      }),
+      gkgRow({
+        id: 'clause-ukraine',
+        timestamp: '20260730115800',
+        domain: 'reuters.com',
+        url: 'https://reuters.com/world/aid-ukraine',
+        title: 'Military aid package approved today - Ukraine',
+        themes: 'MILITARY,1',
+      }),
+      gkgRow({
+        id: 'clause-israel',
+        timestamp: '20260730115800',
+        domain: 'apnews.com',
+        url: 'https://apnews.com/world/aid-israel',
+        title: 'Military aid package approved today - Israel',
+        themes: 'MILITARY,1',
+      }),
+      gkgRow({
+        id: 'hindi-1',
+        timestamp: '20260730115700',
+        domain: 'hindi1.example',
+        url: 'https://hindi1.example/pul',
+        title: 'भारत में पुल गिरा',
+        themes: 'MILITARY,1',
+      }),
+      gkgRow({
+        id: 'hindi-2',
+        timestamp: '20260730115700',
+        domain: 'hindi2.example',
+        url: 'https://hindi2.example/pol',
+        title: 'भारत में पोल गिरा',
+        themes: 'MILITARY,1',
+      }),
+    ].join('\n'));
+
+    // The reference list runs the same merge and dedupe as a topic list but
+    // has no headline gate (#12042), so the non-English and topic-less titles
+    // below still reach the dedupe step.
+    const previous = {
+      reference: {
+        articles: [{
+          title: 'Xi vows to resist protectionism as Putin attacks Western tariffs',
+          url: 'https://dailyadvance.com/news/xi-protectionism-earlier',
+          source: 'dailyadvance.com',
+          date: '20260730T114500Z',
+          image: '',
+          language: 'English',
+          tone: -1,
+        }],
+      },
+    };
+
+    const result = materializeGdeltBulk({
+      batches: [{ timestamp: '20260730120000', records }],
+      previous,
+      nowMs,
+    });
+
+    const reference = result.reference;
+    // All 4 copies of the Xi story (3 fresh across domains + 1 prior) collapse to 1,
+    // while distinct trailing clauses (- Ukraine vs - Israel), Hindi vowel marks
+    // (पुल vs पोल), distinct Arabic stories, and short hyphenated titles are preserved.
+    assert.deepEqual(reference.articles.map((article) => article.url), [
+      'https://arabic1.example/a',
+      'https://arabic2.example/b',
+      'https://birminghamstar.com/news/xi-protectionism',
+      'https://reuters.com/world/iran-us-talks',
+      'https://apnews.com/world/aid-israel',
+      'https://reuters.com/world/aid-ukraine',
+      'https://hindi1.example/pul',
+      'https://hindi2.example/pol',
+    ]);
+  });
+
+  it('strips an acronym publisher label ("- BBC News") only for its own domain', () => {
+    const headline = 'Military leaders announce new border deployment';
+    const key = gdeltHeadlineDedupeKey(headline, 'example.com');
+    assert.equal(gdeltHeadlineDedupeKey(`${headline} - BBC News`, 'bbc.com'), key);
+    assert.equal(gdeltHeadlineDedupeKey(`${headline} | BBC News`, 'bbc.co.uk'), key);
+    assert.equal(gdeltHeadlineDedupeKey(`${headline} - CNN`, 'cnn.com'), key);
+    // A label after a different outlet's acronym, or a non-label word, is not stripped.
+    assert.notEqual(gdeltHeadlineDedupeKey(`${headline} - BBC News`, 'cnn.com'), key);
+    assert.notEqual(gdeltHeadlineDedupeKey(`${headline} - BBC Verify`, 'bbc.com'), key);
+  });
+
+  it('keys publisher suffixes on the registrable domain label and keeps topical suffixes', () => {
+    const headline = 'Military aid package approved today by lawmakers';
+    const key = gdeltHeadlineDedupeKey(headline, 'example.com');
+    // Subdomains and hyphenated names still identify the publisher.
+    assert.equal(gdeltHeadlineDedupeKey(`${headline} - BBC News`, 'news.bbc.co.uk'), key);
+    assert.equal(gdeltHeadlineDedupeKey(`${headline} - CNN`, 'edition.cnn.com'), key);
+    // A short outlet name under a country TLD is the publisher, not a second-level suffix.
+    assert.equal(gdeltHeadlineDedupeKey(`${headline} - CNN`, 'news.cnn.gr'), key);
+    assert.equal(gdeltHeadlineDedupeKey(`${headline} - ABC News`, 'abc.net.au'), key);
+    assert.equal(gdeltHeadlineDedupeKey(`${headline} - Al-Jazeera`, 'aljazeera.com'), key);
+    assert.equal(gdeltHeadlineDedupeKey(`${headline} - The Times of Israel`, 'timesofisrael.com'), key);
+    // A subject word that merely appears inside the domain is not a publisher tag.
+    assert.notEqual(gdeltHeadlineDedupeKey(`${headline} - Israel`, 'timesofisrael.com'), key);
+    assert.notEqual(gdeltHeadlineDedupeKey(`${headline} - Kyiv`, 'kyivindependent.com'), key);
+  });
+
+  it('folds Latin accents but keeps marks that distinguish words in other scripts', () => {
+    assert.equal(
+      gdeltHeadlineDedupeKey('Côte d’Ivoire holds a presidential election today'),
+      gdeltHeadlineDedupeKey('Cote d’Ivoire holds a presidential election today'),
+    );
+    assert.notEqual(
+      gdeltHeadlineDedupeKey('Мой друзья пошли на рынок вчера'),
+      gdeltHeadlineDedupeKey('Мои друзья пошли на рынок вчера'),
+    );
   });
 
   it('keeps an unchanged topic timeline and its source freshness old', () => {
@@ -813,4 +978,142 @@ it('keeps riot articles with unrelated location mentions as unverified media sig
     assert.equal(event.confidence, 'CONFIDENCE_LEVEL_LOW');
     assert.match(event.summary, /not verified/i);
   }
+});
+
+describe('GDELT topic membership needs a headline that names the topic (#12042)', () => {
+  const fixture = JSON.parse(readFileSync(
+    new URL('./fixtures/gdelt-topic-membership-2026-12-06.json', import.meta.url),
+    'utf8',
+  ));
+  const nowMs = Date.parse('2026-12-06T21:30:00Z');
+  const batchOf = (records) => {
+    const byTimestamp = new Map();
+    for (const record of records) {
+      const timestamp = record.date.replace(/\D/g, '').slice(0, 14);
+      if (!byTimestamp.has(timestamp)) byTimestamp.set(timestamp, []);
+      byTimestamp.get(timestamp).push(record);
+    }
+    return [...byTimestamp].map(([timestamp, batchRecords]) => ({ timestamp, records: batchRecords }));
+  };
+  const topicUrls = (result) => new Map(
+    result.intel.topics.map((topic) => [topic.id, new Set(topic.articles.map((article) => article.url))]),
+  );
+
+  it('files recorded on-topic rows under their topics and the leaked rows under none', () => {
+    const result = materializeGdeltBulk({
+      batches: batchOf(fixture.records.map((row) => row.record)),
+      previous: {},
+      nowMs,
+    });
+    const urls = topicUrls(result);
+    for (const { expectTopics, record } of fixture.records) {
+      const joined = [...urls].filter(([, set]) => set.has(record.url)).map(([id]) => id);
+      if (expectTopics.length === 0) {
+        assert.deepEqual(joined, [], `${record.title} must join no topic`);
+      } else {
+        for (const topic of expectTopics) {
+          assert.ok(joined.includes(topic), `${record.title} must join ${topic}; joined ${joined}`);
+        }
+      }
+    }
+  });
+
+  it('drops a carried-over article whose headline does not name its topic', () => {
+    const leaked = fixture.records.find((row) => row.record.title.includes('Brendan Fraser')).record;
+    const kept = fixture.records.find((row) => row.record.title.includes('Hamas militant')).record;
+    const previousArticle = (record) => ({ ...gdeltArticleForTests(record) });
+    const result = materializeGdeltBulk({
+      batches: batchOf([fixture.records.find((row) => row.record.title.includes('Gift cards')).record]),
+      previous: {
+        intel: {
+          topics: [{ id: 'military', articles: [previousArticle(leaked), previousArticle(kept)] }],
+        },
+      },
+      nowMs,
+    });
+    assert.deepEqual([...topicUrls(result).get('military')], [kept.url]);
+  });
+
+  it('drops a legacy carried row whose only topic word needs a theme the published row no longer has', () => {
+    // Greptile on #12044: a feed published before this gate carries rows that
+    // joined on a body theme alone; "surveillance" needs a spy theme that the
+    // published row cannot show.
+    const dengue = fixture.records.find((row) => row.record.title.includes('Dengue Cases Surge')).record;
+    const espionage = fixture.records.find((row) => row.record.title.includes('Espionage Case')).record;
+    const result = materializeGdeltBulk({
+      batches: batchOf([fixture.records.find((row) => row.record.title.includes('Gift cards')).record]),
+      previous: {
+        intel: {
+          topics: [{ id: 'intelligence', articles: [gdeltArticleForTests(dengue), gdeltArticleForTests(espionage)] }],
+        },
+      },
+      nowMs,
+    });
+    assert.deepEqual([...topicUrls(result).get('intelligence')], [espionage.url]);
+    assert.equal(result.topicGate, GDELT_TOPIC_GATE);
+  });
+
+  it('keeps a carried row the gate already admitted on a corroborated word', () => {
+    const corroborated = {
+      ...gdeltArticleForTests(fixture.records.find((row) => row.record.title.includes('Hamas militant')).record),
+      title: 'Israeli strike hits Gaza City',
+      url: 'https://example.test/strike',
+    };
+    const result = materializeGdeltBulk({
+      batches: batchOf([fixture.records.find((row) => row.record.title.includes('Gift cards')).record]),
+      previous: {
+        intel: { topics: [{ id: 'military', articles: [corroborated] }] },
+        topicGate: GDELT_TOPIC_GATE,
+      },
+      nowMs,
+    });
+    assert.deepEqual([...topicUrls(result).get('military')], [corroborated.url]);
+  });
+
+  it('ranks outlets the dashboard carries ahead of others in the same 15-minute file', () => {
+    const records = parseGdeltGkgCsv([
+      gkgRow({
+        id: 'a', domain: 'aa.example', url: 'http://aa.example/one',
+        title: 'Troops deploy to the border', themes: 'MILITARY,1',
+      }),
+      gkgRow({
+        id: 'b', domain: 'carried.example', url: 'https://www.carried.example/two',
+        title: 'Army reinforces the border', themes: 'MILITARY,1',
+      }),
+    ].join('\n'));
+    const result = materializeGdeltBulk({
+      batches: [{ timestamp: '20260730120000', records }],
+      previous: {},
+      nowMs: Date.parse('2026-07-30T12:05:00Z'),
+      isCarriedOutlet: (source) => source === 'carried.example',
+    });
+    assert.deepEqual(
+      result.intel.topics.find((topic) => topic.id === 'military').articles.map((article) => article.source),
+      ['carried.example', 'aa.example'],
+    );
+  });
+
+  it('knows the carried outlets from the RSS allowlist and the news catalog feeds', () => {
+    const isCarried = carriedOutletMatcher({
+      allowedDomains: JSON.parse(readFileSync(new URL('../scripts/shared/rss-allowed-domains.json', import.meta.url), 'utf8')),
+      newsCatalog: JSON.parse(readFileSync(new URL('../scripts/shared/news-catalog.json', import.meta.url), 'utf8')),
+    });
+    // theguardian.com is an allowlisted feed host, reuters.com a Google News
+    // `site:` target, nytimes.com an `rss.` feed host, and edition.cnn.com a
+    // subdomain of an allowlisted host.
+    for (const source of ['theguardian.com', 'reuters.com', 'nytimes.com', 'edition.cnn.com']) {
+      assert.equal(isCarried(source), true, source);
+    }
+    for (const source of ['collider.com', 'iheart.com', 'theconservativetreehouse.com', 'news.google.com', '']) {
+      assert.equal(isCarried(source), false, source);
+    }
+  });
+
+  it('keeps tone and volume timelines on the GKG theme signal so the series has no step', () => {
+    const leaked = fixture.records.find((row) => row.record.title.includes('Brendan Fraser')).record;
+    const result = materializeGdeltBulk({ batches: batchOf([leaked]), previous: {}, nowMs });
+    assert.deepEqual(result.timelines.military.vol.map((point) => point.value), [1]);
+    assert.equal(result.freshTopicCount, 1);
+    assert.deepEqual(result.intel.topics.find((topic) => topic.id === 'military').articles, []);
+  });
 });

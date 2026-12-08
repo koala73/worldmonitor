@@ -1,6 +1,6 @@
 import { Panel } from './Panel';
 import { getRpcBaseUrl } from '@/services/rpc-client';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 
 import type { GetEnergyCrisisPoliciesResponse, EnergyCrisisPolicy } from '@/generated/client/worldmonitor/economic/v1/service_client';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
@@ -40,7 +40,6 @@ export class EnergyCrisisPanel extends Panel {
       title: 'Energy Crisis Tracker',
       showCount: true,
       trackActivity: true,
-      defaultRowSpan: 2,
       infoTooltip: 'IEA 2026 Energy Crisis Policy Response Tracker. Tracks government measures to conserve energy and support consumers in response to Middle East conflict and Strait of Hormuz supply disruptions.',
     });
     this.showLoading('Loading energy crisis policies...');
@@ -55,14 +54,13 @@ export class EnergyCrisisPanel extends Panel {
   }
 
   public async fetchData(): Promise<void> {
-    const hydrated = getHydratedData('energyCrisisPolicies') as PolicyData | undefined;
+    const hydrated = (await ensureHydrated('energyCrisisPolicies')) as PolicyData | undefined;
     if (hydrated?.policies?.length) {
       this.data = hydrated;
       this.error = null;
       this.loading = false;
       this.setCount(hydrated.policies.length);
       this.render();
-      void this.refreshFromRpc();
       return;
     }
     await this.refreshFromRpc();
@@ -127,26 +125,26 @@ export class EnergyCrisisPanel extends Panel {
 
     const summaryHtml = `
       <div class="ecp-summary">
-        <div class="ecp-summary-card">
-          <span class="ecp-summary-value">${summary.countryCount}</span>
-          <span class="ecp-summary-label">Countries</span>
+        <div class="ecp-summary-card panel-stat">
+          <span class="ecp-summary-value panel-stat-value">${summary.countryCount}</span>
+          <span class="ecp-summary-label panel-stat-label">Countries</span>
         </div>
-        <div class="ecp-summary-card ecp-summary-conservation">
-          <span class="ecp-summary-value">${summary.conservationCount}</span>
-          <span class="ecp-summary-label">Conservation</span>
+        <div class="ecp-summary-card panel-stat panel-stat--positive">
+          <span class="ecp-summary-value panel-stat-value">${summary.conservationCount}</span>
+          <span class="ecp-summary-label panel-stat-label">Conservation</span>
         </div>
-        <div class="ecp-summary-card ecp-summary-support">
-          <span class="ecp-summary-value">${summary.supportCount}</span>
-          <span class="ecp-summary-label">Consumer Support</span>
+        <div class="ecp-summary-card panel-stat panel-stat--info">
+          <span class="ecp-summary-value panel-stat-value">${summary.supportCount}</span>
+          <span class="ecp-summary-label panel-stat-label">Consumer Support</span>
         </div>
       </div>
     `;
 
     const filterHtml = `
-      <div class="ecp-filters">
-        <button class="ecp-filter-btn ${this.activeFilter === 'all' ? 'ecp-filter-active' : ''}" data-filter="all">All</button>
-        <button class="ecp-filter-btn ${this.activeFilter === 'conservation' ? 'ecp-filter-active' : ''}" data-filter="conservation">Conservation</button>
-        <button class="ecp-filter-btn ${this.activeFilter === 'consumer_support' ? 'ecp-filter-active' : ''}" data-filter="consumer_support">Consumer Support</button>
+      <div class="panel-filters ecp-filters">
+        <button class="panel-filter ecp-filter-btn ${this.activeFilter === 'all' ? 'ecp-filter-active' : ''}" data-filter="all">All</button>
+        <button class="panel-filter ecp-filter-btn ${this.activeFilter === 'conservation' ? 'ecp-filter-active' : ''}" data-filter="conservation">Conservation</button>
+        <button class="panel-filter ecp-filter-btn ${this.activeFilter === 'consumer_support' ? 'ecp-filter-active' : ''}" data-filter="consumer_support">Consumer Support</button>
       </div>
     `;
 
@@ -172,7 +170,7 @@ export class EnergyCrisisPanel extends Panel {
 
     const sourceUrl = this.data.sourceUrl || 'https://www.iea.org/data-and-statistics/data-tools/2026-energy-crisis-policy-response-tracker';
     const footer = [
-      this.data.updatedAt ? `Updated ${new Date(this.data.updatedAt).toLocaleDateString()}` : '',
+      this.data.updatedAt ? `Updated ${new Date(this.data.updatedAt).toLocaleDateString(undefined, { timeZone: 'UTC' })}` : '',
       'Source: IEA',
     ].filter(Boolean).join(' · ');
 

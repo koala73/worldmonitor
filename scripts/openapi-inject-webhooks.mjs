@@ -62,7 +62,7 @@ const CHECK = process.argv.includes('--check');
 export const WEBHOOK_EVENT = 'chokepoint.disruption';
 export const RISK_SURGE_WEBHOOK_EVENT = 'country.risk_surge';
 const registryEvents = Object.keys(
-  JSON.parse(readFileSync(resolve(root, 'shared/event-triggers.json'), 'utf8')).events,
+  JSON.parse(readFileSync(resolve(root, 'scripts/shared/event-triggers.json'), 'utf8')).events,
 );
 export const WEBHOOK_EVENTS = Object.freeze([WEBHOOK_EVENT, ...registryEvents.filter((event) => event !== WEBHOOK_EVENT)]);
 const OTHER_EVENTS = WEBHOOK_EVENTS.filter((event) => event !== WEBHOOK_EVENT);

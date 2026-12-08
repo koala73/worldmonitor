@@ -43,6 +43,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { serializeR2JsonBody, sha256Hex } from './_r2-storage.mjs';
+import { parseStoredSeedJson } from './_seed-payload-codec.mjs';
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const REPO_ROOT = resolve(dirname(SCRIPT_PATH), '..');
@@ -379,7 +380,7 @@ async function readLedgerEntry(entryKey) {
   const payload = await resp.json();
   if (payload?.error || payload?.result == null) throw new Error(`Redis GET ${LEDGER_KEY} returned no ledger`);
   const { unwrapEnvelope } = await import('./_seed-envelope-source.mjs');
-  const data = unwrapEnvelope(JSON.parse(payload.result)).data;
+  const data = unwrapEnvelope(parseStoredSeedJson(payload.result)).data;
   const entries = Array.isArray(data) ? data : Object.values(data || {});
   const entry = entries.find((row) => row?.key === entryKey);
   if (!entry) throw new Error(`no ledger entry ${entryKey}`);
@@ -388,19 +389,11 @@ async function readLedgerEntry(entryKey) {
 
 async function listRunIdsForDay(storageConfig, generatedAt) {
   if (storageConfig.mode !== 's3') throw new Error('locating a run without a runId needs the S3 trace credentials');
-  const { getR2StorageClient } = await import('./_r2-storage.mjs');
-  const { ListObjectsV2Command } = await import('@aws-sdk/client-s3');
-  const client = await getR2StorageClient(storageConfig);
+  const { listR2CommonPrefixes } = await import('./_r2-storage.mjs');
   const day = new Date(generatedAt).toISOString().slice(0, 10).replace(/-/g, '/');
   const prefix = `${storageConfig.basePrefix}/${day}/`;
-  const runIds = [];
-  let token;
-  do {
-    const page = await client.send(new ListObjectsV2Command({ Bucket: storageConfig.bucket, Prefix: prefix, Delimiter: '/', ContinuationToken: token }));
-    for (const item of page.CommonPrefixes || []) runIds.push(item.Prefix.slice(prefix.length).replace(/\/$/, ''));
-    token = page.IsTruncated ? page.NextContinuationToken : undefined;
-  } while (token);
-  return runIds;
+  const commonPrefixes = await listR2CommonPrefixes(storageConfig, prefix, '/');
+  return commonPrefixes.map((item) => item.slice(prefix.length).replace(/\/$/, ''));
 }
 
 /** Run ids minted shortly before `generatedAt`, latest first. */

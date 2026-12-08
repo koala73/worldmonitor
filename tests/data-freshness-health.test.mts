@@ -51,7 +51,7 @@ describe('health freshness ingestion', () => {
 
     const weatherGap = getIntelligenceGaps().find(gap => gap.source === 'weather');
 
-    assert.equal(dataFreshness.getSource('weather')?.name, 'Severe Weather Alerts (NWS, ECCC, WMO SWIC)');
+    assert.equal(dataFreshness.getSource('weather')?.name, 'Weather Alerts');
     assert.match(weatherGap?.message ?? '', /NWS, ECCC, or WMO SWIC/);
 
     // The two assertions above are satisfied by DataFreshnessTracker's constructor alone:
@@ -539,7 +539,7 @@ describe('health freshness ingestion', () => {
     );
     assert.match(
       appSrc,
-      /scheduleAfterFirstPaint\(\(\)\s*=>\s*\{[\s\S]*?scheduleRefresh\(\s*['"]health-freshness['"][\s\S]*?refreshDataFreshnessFromHealth\(\)[\s\S]*?REFRESH_INTERVALS\.healthFreshness[\s\S]*?runImmediately:\s*true/,
+      /scheduleAfterFirstPaint\(\(\)\s*=>\s*\{[\s\S]*?scheduleRefresh\(\s*['"]health-freshness['"][\s\S]*?refreshDataFreshnessFromHealth\(\{\s*signal\s*\}\)[\s\S]*?REFRESH_INTERVALS\.healthFreshness[\s\S]*?runImmediately:\s*true/,
       'App scheduler should hydrate health freshness at post-paint idle (never in the LCP window — #4907) and then on an interval, independent of panel visibility',
     );
   });

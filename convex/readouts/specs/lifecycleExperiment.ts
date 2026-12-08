@@ -1,0 +1,434 @@
+import { internal } from "../../_generated/api";
+import { LIFECYCLE_STAGES, type LifecycleStage } from "../../lifecycle/copy";
+import { isLifecycleSendingEnabled } from "../../lifecycle/enrollment";
+import {
+  type CohortMetrics,
+  type LifecycleExperimentReadout,
+  MIN_ZTEST_PER_COHORT,
+  WIND_DOWN_FINAL_READOUT_GRACE_MS,
+} from "../../lifecycle/readout";
+import { fetchLifecycleCohortMetrics, type LifecycleQueryRunner } from "../adapters/convexTable";
+import type {
+  AdapterResult,
+  DetailSlot,
+  GuardrailResult,
+  ImmediateAlertTrigger,
+  ReadoutPhase,
+  ReadoutSpecDefinition,
+  ReadoutVerdict,
+  SpecEvaluation,
+  SpecRunContext,
+} from "../types";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WIND_DOWN_MATURE_MS = 30 * DAY_MS;
+
+function fmtPct(num: number, denom: number): string {
+  if (denom <= 0) return "n/a";
+  return `${((num / denom) * 100).toFixed(1)}%`;
+}
+
+function fmtSignedPp(val: number | null): string {
+  if (val === null) return "n/a";
+  return `${val >= 0 ? "+" : ""}${val.toFixed(1)} pp`;
+}
+
+function fmtPValue(p: number | null): string {
+  if (p === null) return "n/a";
+  if (p < 0.001) return "<0.001";
+  return p.toFixed(3);
+}
+
+function cohortCell(count: number, denom: number): string {
+  return `${count.toLocaleString("en-US")} (${fmtPct(count, denom)})`;
+}
+
+export function evaluateLifecycleReadout(
+  result: AdapterResult<LifecycleExperimentReadout>,
+  opts: { period: string; now: number; latestEnrolledAt?: number | null },
+): SpecEvaluation {
+  if (result.error || !result.value) {
+    const errMsg = result.error?.message ?? "convex-table adapter failed";
+    return {
+      experimentId: "lifecycle-experiment",
+      period: opts.period,
+      evaluatedAt: opts.now,
+      verdict: "BROKEN",
+      phase: "running",
+      needsAction: true,
+      nextAction: "Inspect Convex lifecycle readout query",
+      cause: errMsg,
+      primaryLabel: "Day 8+ return lift",
+      primaryValue: "n/a",
+      primaryNumeric: null,
+      vsPassKill: "source error (convex-table)",
+      windowProgress: "weekly A/B",
+      guardrails: [
+        {
+          id: "source_error",
+          label: "Convex query failed",
+          severity: "red",
+          triggered: true,
+          summary: errMsg,
+        },
+      ],
+      detailSlots: [
+        {
+          kind: "alert_card",
+          label: "Source failure",
+          severity: "red",
+          lines: [errMsg],
+        },
+      ],
+      immediateAlerts: [],
+    };
+  }
+
+  const r = result.value;
+  const { treatment, holdout, day8ReturnComparison: d8, day2ReturnComparison: d2 } = r;
+  const totalEnrolled = treatment.enrolled + holdout.enrolled;
+  const matureEnough =
+    d8.treatmentMature >= MIN_ZTEST_PER_COHORT && d8.holdoutMature >= MIN_ZTEST_PER_COHORT;
+  const bounceRate =
+    treatment.enrolled > 0 ? treatment.bouncedOrComplained / treatment.enrolled : 0;
+  const highBounce = treatment.enrolled >= MIN_ZTEST_PER_COHORT && bounceRate >= 0.05;
+  const holdoutLeak = holdout.holdoutLeakSent > 0;
+
+  const isWindDownFinal =
+    !r.enabled &&
+    typeof opts.latestEnrolledAt === "number" &&
+    opts.now >= opts.latestEnrolledAt + WIND_DOWN_MATURE_MS;
+
+  const guardrails: GuardrailResult[] = [
+    {
+      id: "holdout_leak",
+      label: "Holdout leak",
+      severity: "red",
+      triggered: holdoutLeak,
+      immediateAlert: true,
+      summary: holdoutLeak
+        ? `${holdout.holdoutLeakSent} lifecycle email(s) sent to holdout accounts`
+        : "0 emails sent to holdout",
+    },
+    {
+      id: "truncated_scan",
+      label: "Pagination cap",
+      severity: "amber",
+      triggered: r.truncated,
+      summary: r.truncated
+        ? "Enrollment scan hit page cap; counts are partial lower bounds"
+        : "Full cohort scan complete",
+    },
+    {
+      id: "bounce_complaint_rate",
+      label: "Bounce / complaint rate",
+      severity: "amber",
+      triggered: highBounce,
+      summary: `${treatment.bouncedOrComplained}/${treatment.enrolled} (${fmtPct(treatment.bouncedOrComplained, treatment.enrolled)})`,
+    },
+  ];
+
+  const immediateAlerts: ImmediateAlertTrigger[] = [];
+  if (holdoutLeak) {
+    immediateAlerts.push({
+      eventKey: "holdout_leak",
+      label: "Holdout leak detected",
+      subjectDetail: `Lifecycle experiment: ${holdout.holdoutLeakSent} holdout email(s) sent`,
+      summary: `${holdout.holdoutLeakSent} lifecycle email(s) were sent to holdout-cohort accounts, violating 80/20 A/B isolation.`,
+      detailSlots: [
+        {
+          kind: "facts",
+          title: "Holdout integrity",
+          accent: "red",
+          rows: [
+            { label: "Holdout emails sent", value: String(holdout.holdoutLeakSent) },
+            { label: "Holdout enrolled", value: String(holdout.enrolled) },
+            { label: "Treatment enrolled", value: String(treatment.enrolled) },
+          ],
+        },
+      ],
+    });
+  }
+
+  let verdict: ReadoutVerdict;
+  let phase: ReadoutPhase = isWindDownFinal ? "final" : "running";
+  let needsAction = false;
+  let nextAction: string | undefined;
+  let cause: string | undefined;
+
+  if (holdoutLeak) {
+    verdict = "BROKEN";
+    phase = "running";
+    needsAction = true;
+    cause = `${holdout.holdoutLeakSent} email(s) sent to holdout cohort`;
+    nextAction = "Fix holdout gating in convex/lifecycle/enrollment.ts (#11549)";
+  } else if (r.truncated) {
+    // Never recommend rollout (PASS/KILL) from a truncated cohort scan.
+    // Stay running during the active window; during the final wind-down week
+    // emit a final INCONCLUSIVE readout so the spec never drops out silently
+    // when isActive stops after the 37-day grace boundary.
+    verdict = "INCONCLUSIVE";
+    phase = isWindDownFinal ? "final" : "running";
+    needsAction = true;
+    cause = isWindDownFinal
+      ? "Wind-down scan hit pagination cap; partial scan cannot support a PASS/KILL rollout decision"
+      : "Cohort pagination cap reached; partial scan cannot support a PASS/KILL rollout decision";
+    nextAction = isWindDownFinal
+      ? "Run manual full-cohort check before rollout/closing #11549 (wind-down scan hit pagination cap)"
+      : "Inspect lifecycle readout pagination cap or retry scan (#11549)";
+  } else if (matureEnough && d8.pValue !== null && d8.pValue < 0.05 && d8.diffPp !== null) {
+    if (d8.diffPp >= 3.0) {
+      verdict = "PASS";
+      needsAction = true;
+      nextAction = "Ship lifecycle emails to 100% and close #11549";
+      cause = `Day 8+ return lift ${fmtSignedPp(d8.diffPp)} (p=${fmtPValue(d8.pValue)})`;
+    } else if (d8.diffPp <= 0) {
+      verdict = "KILL";
+      needsAction = true;
+      nextAction = "Turn off LIFECYCLE_EMAILS_ENABLED and close #11549";
+      cause = `Day 8+ return lift ${fmtSignedPp(d8.diffPp)} (p=${fmtPValue(d8.pValue)})`;
+    } else {
+      verdict = "INCONCLUSIVE";
+      needsAction = isWindDownFinal;
+      cause = `Positive lift ${fmtSignedPp(d8.diffPp)} below +3.0 pp pass threshold`;
+      if (isWindDownFinal) nextAction = "Review final #11549 wind-down numbers and close";
+    }
+  } else {
+    verdict = "INCONCLUSIVE";
+    needsAction = isWindDownFinal;
+    if (isWindDownFinal) {
+      cause = `Wind-down complete without statistically significant Day 8+ lift (n=${d8.treatmentMature}/${d8.holdoutMature})`;
+      nextAction = "Review final #11549 wind-down numbers and close";
+    } else if (!matureEnough) {
+      cause = `Early sample: ${d8.treatmentMature} treatment / ${d8.holdoutMature} holdout mature Day 8+ (need >=${MIN_ZTEST_PER_COHORT}/arm)`;
+    } else {
+      cause = `Not yet significant: Day 8+ lift ${fmtSignedPp(d8.diffPp)} (p=${fmtPValue(d8.pValue)})`;
+    }
+  }
+
+  const primaryValue = matureEnough
+    ? `${fmtSignedPp(d8.diffPp)} (p=${fmtPValue(d8.pValue)})`
+    : d8.diffPp !== null
+      ? `${fmtSignedPp(d8.diffPp)} (early, n=${d8.treatmentMature}/${d8.holdoutMature})`
+      : `early (n=${d8.treatmentMature}/${d8.holdoutMature})`;
+
+  const vsPassKill = holdoutLeak
+    ? `BREACH: ${holdout.holdoutLeakSent} holdout leak(s)`
+    : matureEnough
+      ? `pass >= +3.0 pp (p<0.05) · kill <= 0 pp`
+      : `need >=${MIN_ZTEST_PER_COHORT}/arm mature`;
+
+  const windowProgress = r.enabled
+    ? `active · ${totalEnrolled.toLocaleString("en-US")} enrolled`
+    : isWindDownFinal
+      ? `wind-down final · ${totalEnrolled.toLocaleString("en-US")} enrolled`
+      : `wind-down · ${totalEnrolled.toLocaleString("en-US")} enrolled`;
+
+  const detailSlots: DetailSlot[] = [];
+  if (holdoutLeak) {
+    detailSlots.push({
+      kind: "alert_card",
+      label: "Holdout leak",
+      severity: "red",
+      lines: [
+        `${holdout.holdoutLeakSent} lifecycle email(s) were sent to holdout accounts.`,
+      ],
+    });
+  }
+  if (r.truncated || highBounce) {
+    const lines: string[] = [];
+    if (r.truncated) lines.push("Pagination cap reached; counts below are lower bounds.");
+    if (highBounce) {
+      lines.push(
+        `Bounce/complaint rate is ${fmtPct(treatment.bouncedOrComplained, treatment.enrolled)} (${treatment.bouncedOrComplained}/${treatment.enrolled}).`,
+      );
+    }
+    detailSlots.push({ kind: "alert_card", label: "Experiment caveats", severity: "amber", lines });
+  }
+
+  detailSlots.push({
+    kind: "facts",
+    title: "Return lift comparison",
+    accent: holdoutLeak ? "red" : verdict === "PASS" ? "green" : "amber",
+    rows: [
+      {
+        label: "Day 8+ return (primary)",
+        value: `Treatment ${d8.treatmentReturned}/${d8.treatmentMature} (${fmtPct(d8.treatmentReturned, d8.treatmentMature)}) vs Holdout ${d8.holdoutReturned}/${d8.holdoutMature} (${fmtPct(d8.holdoutReturned, d8.holdoutMature)}) · ${fmtSignedPp(d8.diffPp)} · p=${fmtPValue(d8.pValue)}`,
+      },
+      {
+        label: "Day 2+ return",
+        value: `Treatment ${d2.treatmentReturned}/${d2.treatmentMature} (${fmtPct(d2.treatmentReturned, d2.treatmentMature)}) vs Holdout ${d2.holdoutReturned}/${d2.holdoutMature} (${fmtPct(d2.holdoutReturned, d2.holdoutMature)}) · ${fmtSignedPp(d2.diffPp)} · p=${fmtPValue(d2.pValue)}`,
+      },
+    ],
+  });
+
+  const funnelRows: Array<[string, keyof CohortMetrics]> = [
+    ["Enrolled", "enrolled"],
+    ["Verified", "verified"],
+    ["D0 shown", "d0Shown"],
+    ["Followed country", "followedCountry"],
+    ["Started trial", "trialStarted"],
+    ["Active paid", "paid"],
+    ["Unsubscribed", "unsubscribed"],
+    ["Bounced / complained", "bouncedOrComplained"],
+  ];
+
+  detailSlots.push({
+    kind: "table",
+    title: "Cohort funnel (80/20 split)",
+    headers: ["Stage", "Treatment", "Holdout"],
+    rows: funnelRows.map(([label, key]) => [
+      label,
+      key === "enrolled"
+        ? treatment.enrolled.toLocaleString("en-US")
+        : cohortCell(treatment[key], treatment.enrolled),
+      key === "enrolled"
+        ? holdout.enrolled.toLocaleString("en-US")
+        : cohortCell(holdout[key], holdout.enrolled),
+    ]),
+  });
+
+  detailSlots.push({
+    kind: "facts",
+    title: "D0 activation screen & trial sources (treatment)",
+    rows: [
+      {
+        label: "D0 actions",
+        value: `Trial ${treatment.d0TrialStarted} · Follow ${treatment.d0CountryFollowed} · Dismiss ${treatment.d0Dismissed}`,
+      },
+      {
+        label: "Trial sources",
+        value: `D0 ${treatment.trialSourceD0} · S0 ${treatment.trialSourceS0} · Settings ${treatment.trialSourceSettings}`,
+      },
+      {
+        label: "Email engagement",
+        value: `${treatment.uniqueUsersEmailed} emailed · ${treatment.uniqueUsersClicked} clicked (${fmtPct(treatment.uniqueUsersClicked, treatment.uniqueUsersEmailed)})`,
+      },
+    ],
+  });
+
+  detailSlots.push({
+    kind: "table",
+    title: "Stage ledger (S0–S4)",
+    headers: ["Stage", "Sent", "Skipped", "Held", "Claimed", "Abandoned"],
+    rows: LIFECYCLE_STAGES.map((stage: LifecycleStage) => {
+      const m = r.stages[stage];
+      return [
+        stage,
+        String(m.sent),
+        String(m.skipped),
+        String(m.held),
+        String(m.claimed),
+        String(m.abandoned),
+      ];
+    }),
+    note:
+      r.topSkipReasons.length > 0
+        ? `Top skips: ${r.topSkipReasons.map((s) => `${s.reason}=${s.count}`).join(", ")}`
+        : undefined,
+  });
+
+  return {
+    experimentId: "lifecycle-experiment",
+    period: opts.period,
+    evaluatedAt: opts.now,
+    verdict,
+    phase,
+    needsAction,
+    nextAction,
+    cause,
+    primaryLabel: "Day 8+ return lift",
+    primaryValue,
+    primaryNumeric: d8.diffPp,
+    vsPassKill,
+    windowProgress,
+    guardrails,
+    snapshot: {
+      treatmentEnrolled: treatment.enrolled,
+      holdoutEnrolled: holdout.enrolled,
+      day8DiffPp: d8.diffPp,
+      day8PValue: d8.pValue,
+      holdoutLeakSent: holdout.holdoutLeakSent,
+    },
+    detailSlots,
+    immediateAlerts,
+  };
+}
+
+export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
+  id: "lifecycle-experiment",
+  title: "Signup lifecycle email A/B",
+  linkedIssue: 11549,
+  hypothesis: "Onboarding lifecycle emails (S0–S4) increase Day 8+ subscriber return rate vs 20% holdout.",
+  primaryMetric: { id: "day8_return_lift_pp", label: "Day 8+ return lift", unit: "pp" },
+  guardrails: [
+    { id: "holdout_leak", label: "Holdout leak", severity: "red", immediateAlert: true },
+    { id: "truncated_scan", label: "Pagination cap", severity: "amber" },
+    { id: "bounce_complaint_rate", label: "Bounce / complaint rate", severity: "amber" },
+  ],
+  passLine: ">= +3.0 pp Day 8+ return lift (p < 0.05, >=20/arm)",
+  killLine: "<= 0 pp lift (p < 0.05) or holdout leak",
+  window: { kind: "ongoing" },
+  retireOnFinal: true,
+  frozenBaseline: "Live 20% randomized holdout arm",
+  minimumSample: ">= 20 mature Day 8+ accounts per arm",
+  dataSources: ["convex-table"],
+  cadence: { kind: "weekly", dayOfWeek: "monday" },
+  schedule: {
+    upstream: "Convex lifecycle-email-scan every 15m + live enrollment tables",
+    settlement: "Day 8+ cohort maturity",
+  },
+
+  async isActive(ctx: SpecRunContext) {
+    if (!ctx.runQuery) return { active: true };
+    const bounds = (await ctx.runQuery(internal.lifecycle.readout.getLifecycleEnrollmentBounds, {
+      now: ctx.now,
+    })) as {
+      hasEnrollments?: boolean;
+      latestEnrolledAt?: number | null;
+    } | null;
+    if (!bounds?.hasEnrollments) {
+      return { active: false, reason: "no_enrollments" };
+    }
+    const enabled = isLifecycleSendingEnabled(ctx.now);
+    if (
+      !enabled &&
+      typeof bounds.latestEnrolledAt === "number" &&
+      ctx.now >= bounds.latestEnrolledAt + WIND_DOWN_FINAL_READOUT_GRACE_MS
+    ) {
+      return { active: false, reason: "wind_down_ended" };
+    }
+    return { active: true };
+  },
+
+  async evaluate(ctx: SpecRunContext): Promise<SpecEvaluation> {
+    if (!ctx.runQuery) {
+      return evaluateLifecycleReadout(
+        {
+          source: "convex-table",
+          value: null,
+          coverage: { complete: false, partial: false, truncated: false, notes: [] },
+          freshness: { asOfMs: null, ageMs: null, stale: true },
+          error: { code: "missing_context", message: "convex-table: runQuery unavailable", retryable: false },
+        },
+        { period: ctx.period, now: ctx.now },
+      );
+    }
+
+    const bounds = (await ctx.runQuery(internal.lifecycle.readout.getLifecycleEnrollmentBounds, {
+      now: ctx.now,
+    })) as {
+      latestEnrolledAt?: number | null;
+    } | null;
+    const result = await fetchLifecycleCohortMetrics({
+      ctx: { runQuery: ctx.runQuery as LifecycleQueryRunner["runQuery"] },
+      now: ctx.now,
+      budgetMs: ctx.budgetMs,
+    });
+    return evaluateLifecycleReadout(result, {
+      period: ctx.period,
+      now: ctx.now,
+      latestEnrolledAt: bounds?.latestEnrolledAt ?? null,
+    });
+  },
+};

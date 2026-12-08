@@ -11,6 +11,7 @@ import {
   type TimeSeriesPoint,
 } from '@/services/news-market-correlation';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
+import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 
 const MARKET_OPTIONS = [
   { symbol: '^GSPC', label: 'S&P 500' },
@@ -28,14 +29,16 @@ const WINDOW_OPTIONS = [
   { hours: 336, label: '14 days' },
 ] as const;
 
+// The viewBox follows the panel's width (560 on the wide desktop panel), so the 10px axis
+// labels render near 10px on a phone too instead of shrinking with a fixed viewBox.
 const SVG_WIDTH = 560;
-const SVG_HEIGHT = 210;
+const SVG_MIN_WIDTH = 280;
+const SVG_ASPECT = 210 / 560;
+const chartViewWidth = (drawnWidth: number) => Math.round(Math.min(SVG_WIDTH, Math.max(SVG_MIN_WIDTH, drawnWidth || SVG_WIDTH)));
 const MARGIN_LEFT = 42;
 const MARGIN_RIGHT = 54;
 const MARGIN_TOP = 12;
 const MARGIN_BOTTOM = 28;
-const CHART_WIDTH = SVG_WIDTH - MARGIN_LEFT - MARGIN_RIGHT;
-const CHART_HEIGHT = SVG_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM;
 
 function finitePoints(points: TimeSeriesPoint[], cutoffMs: number): Array<{ timestampMs: number; value: number }> {
   return points
@@ -87,7 +90,12 @@ export function buildNewsMarketChart(
   newsPoints: TimeSeriesPoint[],
   marketPoints: TimeSeriesPoint[],
   windowHours: number,
+  drawnWidth = SVG_WIDTH,
 ): string {
+  const width = chartViewWidth(drawnWidth);
+  const height = Math.round(width * SVG_ASPECT);
+  const chartWidth = width - MARGIN_LEFT - MARGIN_RIGHT;
+  const chartHeight = height - MARGIN_TOP - MARGIN_BOTTOM;
   const latest = Math.max(
     ...newsPoints.map((point) => parseSeriesTimestamp(point.timestamp)).filter(Number.isFinite),
     ...marketPoints.map((point) => parseSeriesTimestamp(point.timestamp)).filter(Number.isFinite),
@@ -103,35 +111,39 @@ export function buildNewsMarketChart(
   const start = Math.max(cutoff, Math.min(news[0]!.timestampMs, market[0]!.timestampMs));
   const end = Math.max(news[news.length - 1]!.timestampMs, market[market.length - 1]!.timestampMs);
   const duration = Math.max(1, end - start);
-  const newsExtent = extent(news.map((point) => point.value));
+  const newsValues = news.map((point) => point.value);
+  const newsExtent = extent(newsValues);
+  // News volume is a count: keep its padded axis from dipping below zero.
+  if (Math.min(...newsValues) >= 0) newsExtent.min = Math.max(0, newsExtent.min);
   const marketExtent = extent(market.map((point) => point.value));
-  const x = (timestampMs: number) => MARGIN_LEFT + ((timestampMs - start) / duration) * CHART_WIDTH;
-  const newsY = (value: number) => MARGIN_TOP + (1 - (value - newsExtent.min) / (newsExtent.max - newsExtent.min)) * CHART_HEIGHT;
-  const marketY = (value: number) => MARGIN_TOP + (1 - (value - marketExtent.min) / (marketExtent.max - marketExtent.min)) * CHART_HEIGHT;
+  const x = (timestampMs: number) => MARGIN_LEFT + ((timestampMs - start) / duration) * chartWidth;
+  const newsY = (value: number) => MARGIN_TOP + (1 - (value - newsExtent.min) / (newsExtent.max - newsExtent.min)) * chartHeight;
+  const marketY = (value: number) => MARGIN_TOP + (1 - (value - marketExtent.min) / (marketExtent.max - marketExtent.min)) * chartHeight;
 
   const grid = [0, 0.25, 0.5, 0.75, 1].map((ratio) => {
-    const y = MARGIN_TOP + ratio * CHART_HEIGHT;
+    const y = MARGIN_TOP + ratio * chartHeight;
     const newsValue = newsExtent.max - ratio * (newsExtent.max - newsExtent.min);
     const marketValue = marketExtent.max - ratio * (marketExtent.max - marketExtent.min);
-    return `<line x1="${MARGIN_LEFT}" y1="${y.toFixed(1)}" x2="${SVG_WIDTH - MARGIN_RIGHT}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.07)"/><text x="${MARGIN_LEFT - 5}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="middle" fill="#f59e0b" font-size="8">${escapeHtml(formatAxisValue(newsValue))}</text><text x="${SVG_WIDTH - MARGIN_RIGHT + 5}" y="${y.toFixed(1)}" text-anchor="start" dominant-baseline="middle" fill="#60a5fa" font-size="8">${escapeHtml(formatAxisValue(marketValue))}</text>`;
+    return `<line x1="${MARGIN_LEFT}" y1="${y.toFixed(1)}" x2="${width - MARGIN_RIGHT}" y2="${y.toFixed(1)}" style="stroke:var(--overlay-light)"/><text x="${MARGIN_LEFT - 5}" y="${y.toFixed(1)}" text-anchor="end" dominant-baseline="middle" style="fill:var(--semantic-elevated-text, var(--semantic-elevated));font-size:var(--fs-xs)">${escapeHtml(formatAxisValue(newsValue))}</text><text x="${width - MARGIN_RIGHT + 5}" y="${y.toFixed(1)}" text-anchor="start" dominant-baseline="middle" style="fill:var(--semantic-low-text, var(--semantic-low));font-size:var(--fs-xs)">${escapeHtml(formatAxisValue(marketValue))}</text>`;
   }).join('');
-  const xLabels = [0, 0.5, 1].map((ratio) => {
+  // Three dated labels need about 240 units of plot; a narrower chart keeps the two ends.
+  const xLabels = (chartWidth >= 240 ? [0, 0.5, 1] : [0, 1]).map((ratio) => {
     const timestamp = start + ratio * duration;
     const label = new Date(timestamp).toLocaleString(undefined, {
       month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
     });
-    return `<text x="${x(timestamp).toFixed(1)}" y="${SVG_HEIGHT - 7}" text-anchor="${ratio === 0 ? 'start' : ratio === 1 ? 'end' : 'middle'}" fill="rgba(255,255,255,0.45)" font-size="8">${escapeHtml(label)}</text>`;
+    return `<text x="${x(timestamp).toFixed(1)}" y="${height - 7}" text-anchor="${ratio === 0 ? 'start' : ratio === 1 ? 'end' : 'middle'}" style="fill:var(--text-muted);font-size:var(--fs-xs)">${escapeHtml(label)}</text>`;
   }).join('');
   const newsLines = polylineRuns(news, x, newsY, 3 * 60 * 60 * 1000)
     .filter((run) => run.includes(' '))
-    .map((run) => `<polyline points="${run}" fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-linejoin="round"/>`)
+    .map((run) => `<polyline points="${run}" fill="none" style="stroke:var(--semantic-elevated)" stroke-width="1.6" stroke-linejoin="round"/>`)
     .join('');
   const marketLines = polylineRuns(market, x, marketY, 2 * 60 * 60 * 1000)
     .filter((run) => run.includes(' '))
-    .map((run) => `<polyline points="${run}" fill="none" stroke="#60a5fa" stroke-width="1.6" stroke-linejoin="round"/>`)
+    .map((run) => `<polyline points="${run}" fill="none" style="stroke:var(--semantic-low)" stroke-width="1.6" stroke-linejoin="round"/>`)
     .join('');
 
-  return `<svg class="news-market-correlation__chart" viewBox="0 0 ${SVG_WIDTH} ${SVG_HEIGHT}" role="img" aria-label="News volume and market price over a shared time axis">${grid}${xLabels}${newsLines}${marketLines}</svg>`;
+  return `<svg class="news-market-correlation__chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="News volume and market price over a shared time axis">${grid}${xLabels}${newsLines}${marketLines}</svg>`;
 }
 
 function relationshipLabel(result: NewsMarketCorrelationResult): string {
@@ -161,16 +173,37 @@ export class NewsMarketCorrelationPanel extends Panel {
   private hasData = false;
   private requestGeneration = 0;
   private renderedSelection: { topic: string; symbol: string; windowHours: number } | null = null;
+  private chartInput: { news: TimeSeriesPoint[]; market: TimeSeriesPoint[]; windowHours: number; width: number } | null = null;
+  private chartResize: ResizeObserver | null = null;
 
   constructor() {
     super({
       id: 'news-market-correlation',
       title: 'News ↔ Markets',
       showCount: false,
-      className: 'panel-wide',
-      defaultRowSpan: 2,
       infoTooltip: 'Exploratory Pearson correlation between persisted GDELT topic volume and hourly market returns. The chart shows news volume and price on separate axes. Correlation and lead/lag do not establish causation.',
     });
+    // The chart's viewBox follows the panel width; rebuild it when the panel is resized.
+    if (typeof ResizeObserver !== 'undefined') {
+      this.chartResize = new ResizeObserver(() => this.refitChart());
+      this.chartResize.observe(this.content);
+    }
+  }
+
+  private refitChart(): void {
+    const input = this.chartInput;
+    const host = this.content.querySelector('.news-market-correlation__chart-host');
+    if (!input || !host) return;
+    const width = chartViewWidth(this.content.clientWidth);
+    if (width === input.width) return;
+    input.width = width;
+    setTrustedHtml(host, trustedHtml(buildNewsMarketChart(input.news, input.market, input.windowHours, width), 'news-market-correlation chart markup (escaped labels)'));
+  }
+
+  public override destroy(): void {
+    this.chartResize?.disconnect();
+    this.chartResize = null;
+    super.destroy();
   }
 
   public async fetchData(): Promise<boolean> {
@@ -253,16 +286,17 @@ export class NewsMarketCorrelationPanel extends Panel {
       : analysis.coefficient !== null && analysis.coefficient < 0
         ? 'news-market-correlation__result--negative'
         : 'news-market-correlation__result--positive';
+    this.chartInput = { news: newsPoints, market: market.points, windowHours, width: chartViewWidth(this.content.clientWidth) };
     const freshness = payload.updatedAt ? new Date(payload.updatedAt).toLocaleString() : 'unknown';
 
     const html = `<div class="news-market-correlation">
       <div class="news-market-correlation__controls">
-        <label>News topic<select data-role="news-topic">${topicOptions}</select></label>
-        <label>Market<select data-role="market-symbol">${marketOptions}</select></label>
-        <label>Window<select data-role="window-hours">${windowOptions}</select></label>
+        <label>News topic<select class="panel-select" data-role="news-topic">${topicOptions}</select></label>
+        <label>Market<select class="panel-select" data-role="market-symbol">${marketOptions}</select></label>
+        <label>Window<select class="panel-select" data-role="window-hours">${windowOptions}</select></label>
       </div>
       <div class="news-market-correlation__legend"><span><i class="news-market-correlation__dot news-market-correlation__dot--news"></i>GDELT news volume</span><span><i class="news-market-correlation__dot news-market-correlation__dot--market"></i>${escapeHtml(market.label)} price</span></div>
-      ${buildNewsMarketChart(newsPoints, market.points, windowHours)}
+      <div class="news-market-correlation__chart-host">${buildNewsMarketChart(newsPoints, market.points, windowHours, this.content.clientWidth)}</div>
       <div class="news-market-correlation__stats">
         <div><span>Pearson r</span><strong>${escapeHtml(coefficient)}</strong><small>n=${analysis.sampleSize} hourly returns</small></div>
         <div><span>95% interval</span><strong>${escapeHtml(interval)}</strong><small>displayed window</small></div>

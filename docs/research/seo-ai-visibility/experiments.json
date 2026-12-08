@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-05",
+  "rules": {
+    "minFreezeDays": 14,
+    "maxMonthlySeoCommits": 15,
+    "requirePreRegisteredHypothesis": true
+  },
+  "experiments": [
+    {
+      "id": "exp-2026-11-homepage-freeze",
+      "family": "homepage",
+      "status": "active",
+      "shippedAt": "2026-11-17",
+      "freezeUntil": "2026-12-14",
+      "hypothesis": "Holding welcome.html and / metadata frozen until 2026-12-14 isolates the late-November Google non-brand drop (core-update rollout volatility vs. #10918 snippet change) and keeps forward predictions P1-P3 testable.",
+      "controlFamily": "tools",
+      "primaryMetric": "gsc_nonbrand_clicks_per_day",
+      "passCriteria": "P1: /tools/ + /crises/ >= 150 clicks/day (12-01..12-14); P2: homepage non-brand <= 320/day (permanent) or >= 400/day (rollout recovery) with zero homepage edits."
+    },
+    {
+      "id": "exp-2026-12-audience-25-blog-pillars",
+      "family": "blog",
+      "status": "active",
+      "shippedAt": "2026-12-05",
+      "freezeUntil": "2027-01-02",
+      "hypothesis": "Publishing missing product-angle guides (Dataminr/Stratfor individual alternatives, WM Analyst daily briefings, multi-feed early warning) and reframing expertise posts (chokepoints, undersea cables, ADS-B/AIS, commodity shocks, conflict OSINT, AI risk scoring, verification, personal workflows) as citation-backed neutral references before product workflows raises AI citation and recommendation rates on the audience-25-v1 prompt cohort without hurting existing blog organic traffic.",
+      "controlFamily": "chokepoints",
+      "primaryMetric": "audience_25_ai_cited_and_first_named_rate",
+      "passCriteria": "Over the 28-day window through 2027-01-02: (1) Claude+Brave fan-out re-run of audience-25-v1 (baseline 2026-12-05: 2/10 expertise prompts cited [e04, e09], 1/10 first-named; p13 and p15 0/2 missed; p08 2/2 cited / 0/2 first-named) lifts expertise citations to >= 4/10, eliminates 0/2 misses on p13 and p15, and achieves >= 1/2 first-named on p08; (2) Google-grounded spot checks (baseline 2026-12-05: 0/10 expertise cited; p08 and p15 0% cited) lift expertise citations to >= 3/10 and cite worldmonitor.app on both p08 and p15."
+    }
+  ]
+}

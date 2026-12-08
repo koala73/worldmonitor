@@ -23,7 +23,6 @@ const STRICT_PROJECTIONS = [...MISSING_DATA_IS_FAILURE_KEYS];
 // payload with fresh metadata remains healthy rather than generating a false alarm.
 const QUIET_META_ONLY_KEYS = [
   'weatherAlerts',
-  'newsThreatSummary',
 ];
 
 const AUDITED_PRESENT_PAYLOAD_KEYS = [
@@ -52,6 +51,11 @@ const AUDITED_PRESENT_PAYLOAD_KEYS = [
   'canadaAlertsAbSource',
   'canadaAlertsBcSource',
   'canadaAlertsSkSource',
+  // The relay classify loop writes news:threat:summary:v1 on every cycle that
+  // reached a digest, with `byCountry: {}` when nothing matched, and advances
+  // its seed-meta only after that write lands. A vanished summary beside fresh
+  // seed-meta is the 2026-10-21 expiry that zeroed every CII news score.
+  'newsThreatSummary',
 ];
 
 function classifyMissing(name, meta) {
@@ -196,4 +200,36 @@ test('audited sparse sources require a payload even when zero records is valid',
       `${name}: a present quiet payload remains healthy`,
     );
   }
+});
+
+test('newsThreatSummary: a vanished summary is critical on the live health path, not an excused on-demand gap', () => {
+  const redisKey = STANDALONE_KEYS.newsThreatSummary;
+  const seedCfg = SEED_META.newsThreatSummary;
+  const entry = classifyKey('newsThreatSummary', redisKey, { allowOnDemand: true }, {
+    keyStrens: new Map([[redisKey, 0]]),
+    keyErrors: new Map(),
+    keyMetaValues: new Map([[seedCfg.key, JSON.stringify({ fetchedAt: NOW - 15 * 60_000, recordCount: 27 })]]),
+    keyMetaErrors: new Map(),
+    now: NOW,
+  });
+  assert.equal(entry.status, 'EMPTY');
+  assert.equal(STATUS_COUNTS[entry.status], 'crit');
+  assert.equal(entry.onDemand, undefined, 'the gap must not read as on-demand');
+});
+
+test('fuel shortages accept a published zero count and still require the payload', () => {
+  const meta = { fetchedAt: NOW, recordCount: 0 };
+  assert.equal(classifyPresent('fuelShortages', meta).status, 'OK');
+  assert.equal(classifyMissing('fuelShortages', meta).status, 'EMPTY');
+});
+
+// seed-investigations runs with zeroIsValid and writes the index every tick.
+// Until an investigation leaves shadow mode the public index is legitimately
+// empty (production 2026-12-01: every run OK_ZERO, health read EMPTY_DATA/crit).
+test('investigations index accepts a published zero count and still requires the payload', () => {
+  const meta = { fetchedAt: NOW - 10 * 60_000, recordCount: 0 };
+  assert.equal(classifyPresent('investigationsIndex', meta).status, 'OK');
+  assert.equal(classifyMissing('investigationsIndex', meta).status, 'EMPTY');
+  const staleMeta = { fetchedAt: NOW - 120 * 60_000, recordCount: 0 };
+  assert.equal(classifyPresent('investigationsIndex', staleMeta).status, 'STALE_SEED');
 });

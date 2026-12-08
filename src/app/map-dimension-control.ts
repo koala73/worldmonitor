@@ -1,6 +1,8 @@
 import type { AppContext } from './app-context';
+import type { MapRendererSwitchResult } from '@/components/MapContainer';
 import { STORAGE_KEYS, type MapModePreference } from '@/config/variants/base';
 import { isQuotaError, markStorageQuotaExceeded } from '@/utils/storage-quota';
+import { safeStorageHandle } from '@/utils/safe-storage';
 import type { DashboardMapMode } from '../../shared/agent-bus-contract';
 
 export interface MapDimensionLayerAdjustment {
@@ -17,6 +19,8 @@ export interface MapDimensionApplyResult {
   alreadyActive: boolean;
   adjustedLayers: MapDimensionLayerAdjustment[];
   fellBack: boolean;
+  /** The requested renderer and its SVG fallback both failed to load. */
+  rendererFailed: boolean;
   persisted: boolean;
 }
 
@@ -26,10 +30,6 @@ export interface MapDimensionApplyOptions {
 
 export function dashboardMapModeToPreference(mode: DashboardMapMode): MapModePreference {
   return mode === '3d' ? 'globe' : 'flat';
-}
-
-export function preferenceToDashboardMapMode(preference: MapModePreference): DashboardMapMode {
-  return preference === 'globe' ? '3d' : '2d';
 }
 
 export function currentDashboardMapMode(ctx: AppContext): DashboardMapMode {
@@ -55,9 +55,12 @@ function persistJson(key: string, value: unknown): boolean {
   // reads Vite's `import.meta.env.DEV` at import time and cannot run under tsx.
   // Import quota helpers from `storage-quota` directly so a full origin still
   // stops later persistent-cache writes, matching `saveToStorage()`.
-  if (typeof localStorage === 'undefined') return false;
+  // `typeof localStorage` is no guard: with site data blocked the getter
+  // throws SecurityError, so take the handle through the guarded accessor.
+  const store = safeStorageHandle();
+  if (store === null) return false;
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    store.setItem(key, JSON.stringify(value));
     return true;
   } catch (error) {
     if (isQuotaError(error)) {
@@ -111,6 +114,7 @@ export async function applyVisibleMapDimension(
       alreadyActive: true,
       adjustedLayers: [],
       fellBack: false,
+      rendererFailed: ctx.map?.hasRendererFailed?.() ?? false,
       persisted: true,
     };
   }
@@ -129,6 +133,7 @@ export async function applyVisibleMapDimension(
       alreadyActive: false,
       adjustedLayers: [],
       fellBack: false,
+      rendererFailed: false,
       persisted: false,
     };
   }
@@ -137,12 +142,21 @@ export async function applyVisibleMapDimension(
   // actually settles on so a globe init fallback cannot leave storage/toggle
   // on 3d while SVG is visible.
   syncMapDimensionToggle(preference);
-  const switchResult = wantGlobe
-    ? await ctx.map?.switchToGlobe()
-    : await ctx.map?.switchToFlat();
+  let switchResult: MapRendererSwitchResult | undefined;
+  let rendererFailed = false;
+  try {
+    switchResult = wantGlobe
+      ? await ctx.map?.switchToGlobe()
+      : await ctx.map?.switchToFlat();
+  } catch (error) {
+    // No renderer could load (MapContainer shows its unavailable state).
+    // Reconcile the toggle with the mode the container actually settled on.
+    console.warn('[map-dimension] Map renderer switch failed', error);
+    rendererFailed = true;
+  }
   const effective = currentDashboardMapMode(ctx);
   const renderer = currentMapRenderer(ctx);
-  const fellBack = Boolean(switchResult?.fallback) || (wantGlobe && effective !== '3d');
+  const fellBack = !rendererFailed && (Boolean(switchResult?.fallback) || (wantGlobe && effective !== '3d'));
   const persistPreference = dashboardMapModeToPreference(effective);
   syncMapDimensionToggle(persistPreference);
   const modePersisted = persistJson(STORAGE_KEYS.mapMode, persistPreference);
@@ -155,6 +169,7 @@ export async function applyVisibleMapDimension(
     alreadyActive: false,
     adjustedLayers: layerAdjustment.adjustments,
     fellBack,
+    rendererFailed,
     persisted: modePersisted && layerAdjustment.persisted,
   };
 }

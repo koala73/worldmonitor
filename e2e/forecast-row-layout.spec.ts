@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { seedAnonymousDashboard } from './bootstrap-request-budget-fixtures';
 import { FORECAST_ACCURACY_AUDIT_OVERRIDE } from '../shared/forecast-accuracy-audit';
+import { evidenceScreenshot } from './evidence-screenshot';
 
 // #8984: the four-column forecast row needs ~270px beside the title. The row
 // must lay out from the table's width, so every card keeps a readable title
@@ -81,7 +82,15 @@ test('forecast rows keep titles readable and data inside the row at every panel 
   for (const size of SIZES) {
     const context = await browser.newContext({ viewport: { width: size.width, height: 900 }, colorScheme: 'dark' });
     const page = await context.newPage();
-    await seedAnonymousDashboard(page, 'full', size.colSpan ? { localStorage: { 'worldmonitor-panel-col-spans': JSON.stringify({ forecast: size.colSpan }) } } : {});
+    await seedAnonymousDashboard(page, 'full', {
+      localStorage: {
+        'worldmonitor-panel-layout-variant': 'full',
+        'worldmonitor-panels': JSON.stringify({
+          forecast: { name: 'AI Forecasts', enabled: true, priority: 1 },
+        }),
+        ...(size.colSpan ? { 'worldmonitor-panel-col-spans': JSON.stringify({ forecast: size.colSpan }) } : {}),
+      },
+    });
     await page.route(/^https?:\/\/(?!(127\.0\.0\.1:4173|localhost:4173)(?:\/|$)).*/i, (route) => route.abort());
     await page.route('**/api/**', (route) => route.fulfill({ json: {} }));
     await page.route('**/api/bootstrap*', (route) => route.fulfill({ json: { missing: [], data: { forecasts: { predictions: FORECASTS, generatedAt: Date.now() } } } }));
@@ -103,7 +112,7 @@ test('forecast rows keep titles readable and data inside the row at every panel 
     await expect(page.locator(`${PANEL} a.fc-reliability`)).toHaveCount(FORECASTS.length, { timeout: 30_000 });
     const loaded = await measure(page);
     await page.locator(`${PANEL} .fc-prob-table`).evaluate((el) => el.scrollIntoView({ block: 'start' }));
-    await page.locator(PANEL).screenshot({ path: testInfo.outputPath(`forecast-rows-${size.width}${size.colSpan ? '-span2' : ''}.png`) });
+    await evidenceScreenshot(page.locator(PANEL), { path: testInfo.outputPath(`forecast-rows-${size.width}${size.colSpan ? '-span2' : ''}.png`) });
 
     const label = `${size.name} (table ${loaded.tableContent}px)`;
     modes.add(loaded.display);

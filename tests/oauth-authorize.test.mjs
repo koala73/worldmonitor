@@ -15,9 +15,10 @@
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, it } from 'node:test';
+import { after, afterEach, before, describe, it } from 'node:test';
 
-import { consentPage } from '../api/oauth/authorize.js';
+import authorizeHandler, { consentPage } from '../api/oauth/authorize.js';
+import { OAUTH_BIND_COOKIE, hashOAuthBindValue } from '../api/oauth/_browser-binding.js';
 
 const BASE_PARAMS = {
   client_name: 'Claude Desktop',
@@ -40,11 +41,44 @@ async function renderHtml(params, nonce, errorMsg) {
   return await res.text();
 }
 
+describe('consentPage — ChatGPT sign-in carries no plan offer', () => {
+  // OpenAI rejected 2.10.1 for offering subscriptions inside ChatGPT. The
+  // reviewer signs in through this page, so it must not mention Pro or link
+  // to /pro when the client redirects to ChatGPT.
+  const CHATGPT = { ...BASE_PARAMS, client_name: 'ChatGPT', redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect' };
+
+  it('drops the Pro note and every /pro link for a ChatGPT redirect', async () => {
+    const html = await renderHtml(CHATGPT, NONCE);
+    assert.match(html, /<p class="cta-note">A free account works\.<\/p>/);
+    assert.doesNotMatch(html, /\bPro\b/);
+    assert.doesNotMatch(html, /worldmonitor\.app\/pro/);
+    assert.match(html, /<a id="tk" role="button" tabindex="0">Use API key instead<\/a>/);
+  });
+
+  it('tells the grant page it is serving ChatGPT, and keeps the nonce first', async () => {
+    const html = await renderHtml(CHATGPT, NONCE);
+    const href = html.match(/<a id="pc"[^>]*href="([^"]+)"/)[1].replaceAll('&amp;', '&');
+    const u = new URL(href);
+    assert.equal(u.origin + u.pathname, 'https://worldmonitor.app/mcp-grant');
+    assert.deepEqual([...u.searchParams.entries()], [['nonce', NONCE], ['surface', 'chatgpt']]);
+  });
+
+  it('keeps the Pro note and links for other clients', async () => {
+    const html = await renderHtml(BASE_PARAMS, NONCE);
+    assert.match(html, /Pro raises the daily allowance/);
+    assert.match(html, /worldmonitor\.app\/pro/);
+  });
+});
+
 describe('consentPage — Pro CTA structure (U4)', () => {
   it('renders the brand-green Pro CTA as a top-level <a> with the apex grant URL', async () => {
     const html = await renderHtml(BASE_PARAMS, NONCE);
     // CTA element exists with stable id and class for U3+settings UI to depend on.
-    assert.match(html, /<a id="pc" class="pro-cta"[^>]*>Sign in with WorldMonitor Pro<\/a>/);
+    assert.match(html, /<a id="pc" class="pro-cta"[^>]*>Sign in to World Monitor<\/a>/);
+    // The free-account note sits under the CTA in its own readable style
+    // (#8a8a8a on the #111 card is about 5.5:1), not the dim .hint (#333).
+    assert.match(html, /<\/a>\n<p class="cta-note">A free account works\. Pro raises the daily allowance\.<\/p>/);
+    assert.match(html, /\.cta-note\{[^}]*color:#8a8a8a/);
     // Brand green at the CSS layer (matches existing #2d8a6e for the Authorize
     // button family — keeps visual identity consistent with htmlError + logo).
     assert.match(html, /\.pro-cta\{[^}]*background:#2d8a6e/);
@@ -167,7 +201,7 @@ describe('consentPage — XSS defense for client metadata (U4)', () => {
   it('"Unknown Client" fallback (handler line ~217) still renders the Pro CTA correctly', async () => {
     const html = await renderHtml({ ...BASE_PARAMS, client_name: 'Unknown Client' }, NONCE);
     assert.match(html, /<div class="client-name">Unknown Client wants access<\/div>/);
-    assert.match(html, /<a id="pc" class="pro-cta"[^>]*>Sign in with WorldMonitor Pro<\/a>/);
+    assert.match(html, /<a id="pc" class="pro-cta"[^>]*>Sign in to World Monitor<\/a>/);
     const m = html.match(/<a id="pc"[^>]*href="([^"]+)"/);
     assert.equal(m[1], `https://worldmonitor.app/mcp-grant?nonce=${NONCE}`);
   });
@@ -243,5 +277,234 @@ describe('consentPage — scripts allowed by the deployed CSP', () => {
       const hash = `'sha256-${createHash('sha256').update(body).digest('base64')}'`;
       assert.ok(scriptSrc.includes(hash), `inline consent script is blocked by the CSP (hash=${hash})`);
     }
+  });
+});
+
+// A DCR registration keeps the redirect URIs it was created with. Removing one
+// from ALLOWED_REDIRECT_URIS must stop the API-key path from issuing codes to
+// it, as the Pro path (mcp-grant-mint.ts) already does.
+describe('handler — registered redirect_uri removed from the allowlist', () => {
+  const REDIS_URL = 'https://redis.test';
+  const ENTERPRISE_KEY = 'enterprise-test-key';
+  const CLIENT_ID = 'client_stale';
+  const REMOVED_URI = 'https://old-vendor.example/callback';
+  const ENV_KEYS = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'WORLDMONITOR_VALID_KEYS'];
+  const originalEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+  const originalFetch = globalThis.fetch;
+  let store;
+  let writes;
+
+  before(() => {
+    process.env.UPSTASH_REDIS_REST_URL = REDIS_URL;
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'redis-token';
+    process.env.WORLDMONITOR_VALID_KEYS = ENTERPRISE_KEY;
+  });
+  afterEach(() => { globalThis.fetch = originalFetch; });
+  after(() => {
+    for (const [k, v] of Object.entries(originalEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  function installRedis() {
+    store = new Map();
+    writes = [];
+    store.set(`oauth:client:${CLIENT_ID}`, JSON.stringify({ client_name: 'Old Vendor', redirect_uris: [REMOVED_URI] }));
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(typeof input === 'string' ? input : input.url);
+      if (url.origin !== REDIS_URL) throw new Error(`unexpected fetch ${url}`);
+      const [, op, rawKey] = url.pathname.split('/');
+      const reply = (result) => Response.json({ result });
+      if (op === 'get') return reply(store.get(decodeURIComponent(rawKey)) ?? null);
+      if (op === 'getdel') {
+        const key = decodeURIComponent(rawKey);
+        const value = store.get(key) ?? null;
+        store.delete(key);
+        return reply(value);
+      }
+      const body = JSON.parse(init.body);
+      const pipeline = Array.isArray(body[0]);
+      const results = (pipeline ? body : [body]).map(([cmd, key, value]) => {
+        if (['eval', 'evalsha'].includes(cmd.toLowerCase())) return { result: [9, 10] };
+        writes.push(key);
+        store.set(key, value);
+        return { result: 'OK' };
+      });
+      return Response.json(pipeline ? results : results[0]);
+    };
+  }
+
+  it('GET renders Redirect URI Mismatch and stores no nonce', async () => {
+    installRedis();
+    const url = new URL('https://api.worldmonitor.app/oauth/authorize');
+    url.search = new URLSearchParams({
+      client_id: CLIENT_ID, redirect_uri: REMOVED_URI, response_type: 'code',
+      code_challenge: 'a'.repeat(43), code_challenge_method: 'S256', state: 's',
+    }).toString();
+    const res = await authorizeHandler(new Request(url, { headers: { host: 'api.worldmonitor.app' } }));
+    assert.match(await res.text(), /Redirect URI Mismatch/);
+    assert.deepEqual(writes.filter((k) => k.startsWith('oauth:')), []);
+  });
+
+  it('POST with a valid key renders Redirect URI Mismatch, writes no oauth:code and does not refresh the client', async () => {
+    installRedis();
+    const bindValue = 'b'.repeat(43);
+    store.set('oauth:nonce:stale', JSON.stringify({
+      client_id: CLIENT_ID, redirect_uri: REMOVED_URI, code_challenge: 'a'.repeat(43), state: '',
+      created_at: Date.now(), bind_hash: await hashOAuthBindValue(bindValue),
+    }));
+    const res = await authorizeHandler(new Request('https://api.worldmonitor.app/oauth/authorize', {
+      method: 'POST',
+      headers: {
+        host: 'api.worldmonitor.app', origin: 'https://api.worldmonitor.app',
+        'Content-Type': 'application/x-www-form-urlencoded', cookie: `${OAUTH_BIND_COOKIE}=${bindValue}`,
+      },
+      body: new URLSearchParams({ api_key: ENTERPRISE_KEY, _nonce: 'stale' }).toString(),
+    }));
+    assert.equal(res.headers.get('Location'), null);
+    assert.match(await res.text(), /Redirect URI Mismatch/);
+    assert.deepEqual(writes.filter((k) => k.startsWith('oauth:code:') || k.startsWith('oauth:client:')), []);
+  });
+});
+
+// Enterprise Managed Auth express setup: `ema_issuer:manage` alone, from
+// Claude's client and exact redirect, starts an admin setup; anything else
+// is refused or falls back to an ordinary sign-in.
+describe('handler — Enterprise Managed Auth setup scope', () => {
+  const REDIS_URL = 'https://redis.test';
+  const ENTERPRISE_KEY = 'enterprise-test-key';
+  const CLAUDE_CLIENT = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
+  const CLAUDE_REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
+  const FIXTURE = JSON.parse(readFileSync(new URL('./fixtures/oauth-cimd/live-documents.json', import.meta.url), 'utf8'));
+  const ENV_KEYS = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'WORLDMONITOR_VALID_KEYS'];
+  const originalEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+  const originalFetch = globalThis.fetch;
+  let store;
+  let writes;
+
+  before(() => {
+    process.env.UPSTASH_REDIS_REST_URL = REDIS_URL;
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'redis-token';
+    process.env.WORLDMONITOR_VALID_KEYS = ENTERPRISE_KEY;
+  });
+  afterEach(() => { globalThis.fetch = originalFetch; });
+  after(() => {
+    for (const [k, v] of Object.entries(originalEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  function installRedis() {
+    store = new Map();
+    writes = [];
+    store.set('oauth:client:client_abc', JSON.stringify({ client_name: 'Other', redirect_uris: [CLAUDE_REDIRECT] }));
+    globalThis.fetch = async (input, init = {}) => {
+      const raw = typeof input === 'string' ? input : input.url;
+      if (raw === CLAUDE_CLIENT) {
+        return new Response(JSON.stringify(FIXTURE.documents[CLAUDE_CLIENT].body), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const url = new URL(raw);
+      if (url.origin !== REDIS_URL) throw new Error(`unexpected fetch ${url}`);
+      const [, op, rawKey] = url.pathname.split('/');
+      const reply = (result) => Response.json({ result });
+      if (op === 'get') return reply(store.get(decodeURIComponent(rawKey)) ?? null);
+      if (op === 'getdel') {
+        const key = decodeURIComponent(rawKey);
+        const value = store.get(key) ?? null;
+        store.delete(key);
+        return reply(value);
+      }
+      const body = JSON.parse(init.body);
+      const pipeline = Array.isArray(body[0]);
+      const results = (pipeline ? body : [body]).map(([cmd, key, value]) => {
+        if (['eval', 'evalsha'].includes(cmd.toLowerCase())) return { result: [9, 10] };
+        writes.push(key);
+        store.set(key, value);
+        return { result: 'OK' };
+      });
+      return Response.json(pipeline ? results : results[0]);
+    };
+  }
+
+  // api.worldmonitor.app redirects to the grant page; a preview host, where the
+  // grant page cannot read the binding cookie, still renders the consent page.
+  function authorizeGet(params, host = 'api.worldmonitor.app') {
+    const url = new URL(`https://${host}/oauth/authorize`);
+    url.search = new URLSearchParams({
+      client_id: CLAUDE_CLIENT, redirect_uri: CLAUDE_REDIRECT, response_type: 'code',
+      code_challenge: 'a'.repeat(43), code_challenge_method: 'S256', state: 's',
+      ...params,
+    }).toString();
+    return authorizeHandler(new Request(url, { headers: { host } }));
+  }
+
+  function storedNonce() {
+    const key = writes.find((k) => k.startsWith('oauth:nonce:'));
+    return key ? { key, data: JSON.parse(store.get(key)) } : null;
+  }
+
+  it('sends the setup request to the grant page and stores the setup scope on the nonce', async () => {
+    installRedis();
+    const res = await authorizeGet({ scope: 'ema_issuer:manage' });
+    assert.equal(res.status, 302);
+    const nonce = storedNonce();
+    assert.equal(res.headers.get('Location'), `https://worldmonitor.app/mcp-grant?nonce=${nonce.key.slice('oauth:nonce:'.length)}`);
+    assert.equal(nonce.data.requested_scope, 'ema_issuer:manage');
+  });
+
+  it('renders the setup consent with no API-key form where it is the first screen', async () => {
+    installRedis();
+    const res = await authorizeGet({ scope: 'ema_issuer:manage' }, 'wm-preview.vercel.app');
+    const html = await res.text();
+    assert.equal(res.status, 200, html.slice(0, 200));
+    assert.match(html, /wants to set up Enterprise Managed Auth/);
+    assert.match(html, /Only an admin of your World Monitor Enterprise account can approve\./);
+    assert.doesNotMatch(html, /Use API key instead/);
+    assert.doesNotMatch(html, /<form id="cf"/);
+    assert.equal(storedNonce().data.requested_scope, 'ema_issuer:manage');
+  });
+
+  it('refuses the setup scope for any other client or redirect, storing nothing', async () => {
+    for (const params of [
+      { scope: 'ema_issuer:manage', client_id: 'client_abc' },
+      { scope: 'ema_issuer:manage', redirect_uri: 'https://claude.ai/api/mcp/auth_callback/' },
+    ]) {
+      installRedis();
+      const res = await authorizeGet(params);
+      assert.match(await res.text(), /Scope Not Allowed/);
+      assert.deepEqual(writes.filter((k) => k.startsWith('oauth:nonce:')), []);
+    }
+  });
+
+  it('drops the setup scope when mixed with others: an ordinary read sign-in', async () => {
+    installRedis();
+    const html = await (await authorizeGet({ scope: 'mcp ema_issuer:manage' }, 'wm-preview.vercel.app')).text();
+    assert.match(html, /wants access/);
+    assert.doesNotMatch(html, /Enterprise Managed Auth/);
+    assert.equal(storedNonce().data.requested_scope, 'mcp');
+  });
+
+  it('refuses the API-key form for a setup nonce', async () => {
+    installRedis();
+    const bindValue = 'b'.repeat(43);
+    store.set('oauth:nonce:ema', JSON.stringify({
+      client_id: CLAUDE_CLIENT, redirect_uri: CLAUDE_REDIRECT, code_challenge: 'a'.repeat(43), state: '',
+      requested_scope: 'ema_issuer:manage', created_at: Date.now(), bind_hash: await hashOAuthBindValue(bindValue),
+    }));
+    const res = await authorizeHandler(new Request('https://api.worldmonitor.app/oauth/authorize', {
+      method: 'POST',
+      headers: {
+        host: 'api.worldmonitor.app', origin: 'https://api.worldmonitor.app',
+        'Content-Type': 'application/x-www-form-urlencoded', cookie: `${OAUTH_BIND_COOKIE}=${bindValue}`,
+      },
+      body: new URLSearchParams({ api_key: ENTERPRISE_KEY, _nonce: 'ema' }).toString(),
+    }));
+    assert.equal(res.headers.get('Location'), null);
+    assert.match(await res.text(), /Sign-In Required/);
+    assert.deepEqual(writes.filter((k) => k.startsWith('oauth:code:')), []);
   });
 });

@@ -29,6 +29,7 @@ const SAFE_GATEWAY_ERROR_CODES: ReadonlySet<string> = new Set([
   'insufficient_entitlement',
   'entitlement_verification_unavailable',
   'subscription_lapsed',
+  'payment_failed',
   'renewal_verification_pending',
   'renewal_verification_failed',
   'payload_too_large',
@@ -157,6 +158,7 @@ export function fetchMcpDownstream(
   const headers = buildMcpDownstreamHeaders(url, execution, init.headers);
   return globalThis.fetch(url, {
     ...init,
+    signal: init.signal ?? AbortSignal.timeout(30_000),
     headers,
     // Custom transport headers survive cross-origin redirects in fetch.
     ...(new Headers(headers).has('X-WorldMonitor-Local-Token') ? { redirect: 'error' as const } : {}),

@@ -1,5 +1,5 @@
 // @ts-expect-error — JS module, no declaration file
-import { keyFingerprint, sha256Hex } from './_crypto.js';
+import { getOperatorKeys, keyFingerprint, sha256Hex } from './_crypto.js';
 // @ts-expect-error — JS module, no declaration file
 import { getRedisCredentials } from './_upstash-json.js';
 import { validateUserApiKeyHash } from './_user-api-key.js';
@@ -82,7 +82,7 @@ async function isRefreshFamilyRevoked(familyId) {
 // Legacy: 16-char fingerprint for client_credentials tokens (backward compat)
 export async function resolveApiKeyFromFingerprint(fingerprint) {
   if (typeof fingerprint !== 'string' || !fingerprint) return null;
-  const validKeys = (process.env.WORLDMONITOR_VALID_KEYS || '').split(',').filter(Boolean);
+  const validKeys = getOperatorKeys();
   for (const k of validKeys) {
     if (await keyFingerprint(k) === fingerprint) return k;
   }
@@ -92,7 +92,7 @@ export async function resolveApiKeyFromFingerprint(fingerprint) {
 // New: full SHA-256 (64 hex chars) for authorization_code / refresh_token issued tokens
 export async function resolveApiKeyFromHash(fullHash) {
   if (typeof fullHash !== 'string' || fullHash.length !== 64) return null;
-  const validKeys = (process.env.WORLDMONITOR_VALID_KEYS || '').split(',').filter(Boolean);
+  const validKeys = getOperatorKeys();
   for (const k of validKeys) {
     if (await sha256Hex(k) === fullHash) return k;
   }
@@ -147,7 +147,8 @@ export async function resolveBearerToContext(token) {
   if (raw && typeof raw === 'object' && raw.kind === 'user_key') {
     const result = await validateUserApiKeyHash(raw.api_key_hash);
     if (!result.ok && result.status === 503) throw new Error('API key validation unavailable');
-    return result.ok ? { kind: 'user_key', userId: result.userId } : null;
+    const scope = typeof raw.scope === 'string' && raw.scope.trim() ? raw.scope.trim() : 'mcp';
+    return result.ok ? { kind: 'user_key', userId: result.userId, scope } : null;
   }
 
   // New Pro object shape — defensive shape-check before trusting.
@@ -155,7 +156,8 @@ export async function resolveBearerToContext(token) {
     const userId = typeof raw.userId === 'string' ? raw.userId : '';
     const mcpTokenId = typeof raw.mcpTokenId === 'string' ? raw.mcpTokenId : '';
     if (!userId || !mcpTokenId) return null;
-    return { kind: 'pro', userId, mcpTokenId };
+    const scope = typeof raw.scope === 'string' && raw.scope.trim() ? raw.scope.trim() : 'mcp_pro';
+    return { kind: 'pro', userId, mcpTokenId, scope };
   }
 
   // Unknown / future / malformed shape → null (no implicit pass-through).

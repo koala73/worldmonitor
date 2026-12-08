@@ -21,14 +21,19 @@ export const LIVE_TOPIC_RPC_PATHS = Object.freeze([
   '/api/infrastructure/v1/list-internet-outages',
   '/api/prediction/v1/list-prediction-markets',
   '/api/economic/v1/get-national-debt',
+  '/api/economic/v1/get-us-treasury-par-yield-curve',
+  '/api/economic/v1/get-oil-inventories',
+  '/api/intelligence/v1/list-security-advisories',
 ]);
 const LIVE_TOPIC_PUBLIC_SEARCH = 'public=1';
 
 const PUBLIC_SHARED_RPC_PATHS = new Set([
   '/api/news/v1/list-feed-digest',
   '/api/displacement/v1/get-displacement-summary',
+  '/api/displacement/v1/get-cross-border-movements',
   '/api/forecast/v1/get-forecasts',
   '/api/supply-chain/v1/get-chokepoint-status',
+  '/api/intelligence/v1/get-pizzint-status',
   ...LIVE_TOPIC_RPC_PATHS,
 ]);
 
@@ -39,8 +44,48 @@ const NEWS_VARIANTS = new Set(['full', 'tech', 'finance', 'happy', 'commodity', 
 export const NEWS_LANGUAGES = new Set([
   'en', 'bg', 'cs', 'fr', 'de', 'el', 'es', 'hr', 'hu', 'it', 'pl', 'pt', 'nl',
   'sv', 'sw', 'ru', 'uk', 'ar', 'fa', 'zh', 'ja', 'ko', 'ro', 'tr', 'th', 'vi', 'hi',
+  'az',
+  'be',
+  'bi',
+  'bn',
+  'bs',
+  'ca',
+  'cnr',
+  'crs',
+  'dv',
+  'da',
+  'et',
+  'fi',
+  'hy',
+  'id',
+  'is',
+  'ka',
+  'km',
+  'kk',
+  'ky',
+  'lt',
+  'lv',
+  'mk',
+  'mn',
+  'mt',
+  'ne',
+  'no',
+  'sk',
+  'sl',
+  'so',
+  'sq',
+  'sr',
+  'tet',
+  'tg',
+  'tk',
+  'uz',
 ]);
-const NEWS_QUERY_KEYS = new Set(['variant', 'lang', 'public']);
+const NEWS_QUERY_KEYS = new Set(['variant', 'lang', 'public', 'category']);
+// One-category digests the dashboard asks for before its app loads
+// (first-headlines-prefetch.ts): World News, its first panel. Only these are
+// public, so the anonymous CDN key space grows by one entry per variant and
+// language, not by one per category a caller can name.
+const NEWS_PUBLIC_CATEGORIES = new Set(['politics']);
 // Exact raw-query contract (no leading `?`): exactly one public displacement shape,
 // so the CDN key space stays at one entry. Compared against the raw search string —
 // order- and encoding-sensitive by design (see stripRouterInjectedRpcEcho).
@@ -63,6 +108,14 @@ const FORECASTS_PUBLIC_SEARCH = 'public=1';
 // which run no hydrate script and hold no session. Origin load stays bounded:
 // the handler caches in Redis for 5 minutes behind a single-flight fetch.
 const CHOKEPOINT_STATUS_PUBLIC_SEARCH = 'public=1';
+
+// The Pentagon Pizza Index level shown in the dashboard header and on
+// /blog/glossary/pentagon-pizza-index/, both open to anonymous visitors. The
+// routing middleware reads this shape to put the current level into that
+// page's HTML (scripts/live-pages/pentagon-pizza-index.mjs). Only the bare
+// marker is public: it leaves include_gdelt false, so the read is the one
+// pizza seed key and never the tension pairs.
+const PIZZINT_STATUS_PUBLIC_SEARCH = 'public=1';
 
 function hasSingleValue(params: URLSearchParams, key: string): boolean {
   return params.getAll(key).length === 1;
@@ -109,7 +162,9 @@ function isNewsDigestShape(params: URLSearchParams): boolean {
     && hasSingleValue(params, 'variant')
     && hasSingleValue(params, 'lang')
     && NEWS_VARIANTS.has(params.get('variant') ?? '')
-    && NEWS_LANGUAGES.has(params.get('lang') ?? '');
+    && NEWS_LANGUAGES.has(params.get('lang') ?? '')
+    && (!params.has('category')
+      || (hasSingleValue(params, 'category') && NEWS_PUBLIC_CATEGORIES.has(params.get('category') ?? '')));
 }
 
 function stripTrailingSlashes(value: string): string {
@@ -140,8 +195,10 @@ export function isPublicSharedRpcRequest(urlLike: string | URL, method = 'GET'):
   if (!hasSingleValue(params, 'public') || params.get('public') !== '1') return false;
 
   if (pathname === '/api/news/v1/list-feed-digest') return isNewsDigestShape(params);
+  if (pathname === '/api/displacement/v1/get-cross-border-movements') return search === 'public=1';
   if (pathname === '/api/forecast/v1/get-forecasts') return search === FORECASTS_PUBLIC_SEARCH;
   if (pathname === '/api/supply-chain/v1/get-chokepoint-status') return search === CHOKEPOINT_STATUS_PUBLIC_SEARCH;
+  if (pathname === '/api/intelligence/v1/get-pizzint-status') return search === PIZZINT_STATUS_PUBLIC_SEARCH;
   if (LIVE_TOPIC_RPC_PATHS.includes(pathname)) return search === LIVE_TOPIC_PUBLIC_SEARCH;
   return search === DISPLACEMENT_PUBLIC_SEARCH;
 }

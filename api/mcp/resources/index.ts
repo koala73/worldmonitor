@@ -37,7 +37,8 @@
 // resources/read response shape (per MCP spec):
 //   { contents: [{ uri, mimeType, text }] }
 // where `text` is the JSON-stringified payload INCLUDING `cached_at` and
-// `stale`. mimeType is `application/json` for every resource here.
+// `stale`. mimeType is `application/json` for every data resource here; the
+// static agent guide is `text/markdown`.
 
 import type {
   McpAccessClass,
@@ -48,13 +49,16 @@ import type {
 } from '../types';
 import { TOOL_REGISTRY, toolAccess } from '../registry/index';
 import { dispatchToolsCall } from '../dispatch';
+import type { McpUsage } from '../usage';
 import { evaluateFreshness } from '../freshness';
 import type { McpBudget } from '../quota';
 import { readAccountAllowance } from '../_account-allowance';
+import { markMcpEligibleUserInRedis } from '../auth';
 import { rpcError, rpcOk, withMcpNoStore } from '../rpc';
 import { readJsonFromUpstash } from '../../_upstash-json.js';
 import { isAppOwnedRedisKey } from '../../_redis-key-ownership.js';
 import { CHOKEPOINT_SLUGS } from './slugs';
+import { AGENT_GUIDE, AGENT_GUIDE_RESOURCE_URI, CHATGPT_AGENT_GUIDE } from '../constants';
 
 // ---------------------------------------------------------------------------
 // Public resource freshness reader
@@ -88,6 +92,15 @@ export const PUBLIC_RESOURCE_REGISTRY: PublicResourceDef[] = [
     mimeType: 'application/json',
     read: readMarketFreshness,
   },
+  {
+    // The full agent guide behind the 2 KB server instructions (see
+    // SERVER_INSTRUCTIONS_MAX_BYTES). Static documentation: no data, no auth.
+    uri: AGENT_GUIDE_RESOURCE_URI,
+    name: 'Agent Guide',
+    description: 'Full usage guide for this server: which tool fits which question, availability flags, access and weight metering, JMESPath limits, webcam and market-data semantics, and content-safety rules. Static text, anonymous and quota-free.',
+    mimeType: 'text/markdown',
+    read: async () => AGENT_GUIDE,
+  },
 ];
 
 // Account-specific status is deliberately separate from the anonymous public
@@ -117,6 +130,7 @@ export async function buildAccountAllowanceResourceResponse(
   budget?: McpBudget,
   freeAccountAllowance = false,
   nowMs = Date.now(),
+  opts?: { paymentFailed?: boolean; informOnly?: boolean },
 ): Promise<Response> {
   const id = body.id ?? null;
   const params = body.params as { uri?: unknown } | null;
@@ -127,8 +141,12 @@ export async function buildAccountAllowanceResourceResponse(
     return rpcError(id, -32002, 'Account allowance status requires a user-bound credential.', corsHeaders);
   }
 
-  const allowance = await readAccountAllowance(context, deps, budget, freeAccountAllowance, nowMs);
+  const allowance = await readAccountAllowance(context, deps, budget, freeAccountAllowance, nowMs, opts);
   if (!allowance) return rpcError(id, -32603, 'Allowance status is temporarily unavailable.', corsHeaders);
+  if (allowance.upgradeOffer) {
+    const marker = deps.markMcpEligibleUser ?? markMcpEligibleUserInRedis;
+    await marker(context.userId).catch(() => undefined);
+  }
   return rpcOk(id, {
     contents: [{ uri: MCP_ALLOWANCE_RESOURCE_URI, mimeType: 'application/json', text: JSON.stringify(allowance) }],
   }, corsHeaders);
@@ -217,6 +235,26 @@ export const TEMPLATE_RESOURCE_REGISTRY: TemplateResourceDef[] = [
       return { ok: true, args: { symbols: [symbol], asset_class: ['equity', 'commodity', 'crypto', 'gulf', 'etf', 'sectors'] } };
     },
   },
+  {
+    uriTemplate: 'worldmonitor://investigations/{id}',
+    name: 'Living Investigation Dossier',
+    description: 'Full public living investigation dossier with two-sided thesis vs. null-hypothesis evidence citations, tripwire deadline/status, linked zero-day sensor summary, Brier calibration baseline, and human/agent vote tallies. URI param {id} is the public investigation identifier (3-128 lowercase alphanumeric, dash, or underscore characters).',
+    mimeType: 'application/json',
+    tool: 'get_investigation',
+    freshnessWrap: { seedMetaKey: 'seed-meta:investigations:index', maxStaleMin: 60 },
+    paramExtractor: (uri: string) => {
+      if (!uri.startsWith('worldmonitor://investigations/')) return null;
+      const m = /^worldmonitor:\/\/investigations\/([a-z0-9][a-z0-9_-]{2,127})$/i.exec(uri);
+      const investigationId = m?.[1];
+      if (!investigationId) {
+        return {
+          ok: false,
+          reason: 'Expected worldmonitor://investigations/{id} where {id} matches ^[a-z0-9][a-z0-9_-]{2,127}$.',
+        };
+      }
+      return { ok: true, args: { investigation_id: investigationId.toLowerCase() } };
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -285,6 +323,7 @@ export function isPublicResourceUri(uri: unknown): boolean {
 export async function buildPublicResourceResponse(
   body: { id?: unknown; params?: unknown },
   corsHeaders: Record<string, string>,
+  { informOnly = false }: { informOnly?: boolean } = {},
 ): Promise<Response> {
   const outerId = body.id ?? null;
   const params = body.params as { uri?: unknown } | null;
@@ -302,7 +341,8 @@ export async function buildPublicResourceResponse(
   // runtime. The current reader (readMarketFreshness) already catches internally.
   let text: string;
   try {
-    text = await def.read();
+    // An inform-only host (ChatGPT) reads the guide without plan billing copy.
+    text = informOnly && def.uri === AGENT_GUIDE_RESOURCE_URI ? CHATGPT_AGENT_GUIDE : await def.read();
   } catch {
     return rpcError(outerId, -32603, 'Internal error: resource reader failed', corsHeaders);
   }
@@ -352,6 +392,12 @@ export async function buildResourceResponse(
   // Forwarded so a denial raised inside the dispatcher carries the same
   // WWW-Authenticate as the equivalent tools/call (#6716).
   resourceMetadataUrl?: string,
+  // Forwarded so a quota denial names the same upgrade plan (#9144).
+  planKey?: string,
+  // Forwarded so the request's wm_api_usage row records the tool outcome (#9431).
+  usage?: McpUsage,
+  // Forwarded so a paused subscriber's denial names the billing portal (#11213).
+  paymentFailed?: boolean,
 ): Promise<Response> {
   const outerId = body.id ?? null;
   const params = body.params as { uri?: unknown } | null;
@@ -406,6 +452,12 @@ export async function buildResourceResponse(
     budget,
     freeAccountAllowance,
     resourceMetadataUrl,
+    undefined,
+    planKey,
+    usage,
+    undefined,
+    undefined,
+    paymentFailed,
   );
 
   // Parse the dispatched body. dispatched.json() is safe — the dispatcher

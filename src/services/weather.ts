@@ -38,6 +38,10 @@ interface BootstrapAlert {
   countryCode?: string;
   source?: string;
   geometryPrecision?: 'polygon' | 'point' | 'country';
+  issuedBy?: string;
+  /** WMO SWIC member authority (seeded as `authority`). */
+  authority?: string;
+  sourceUrl?: string;
 }
 
 const breaker = createCircuitBreaker<WeatherAlert[]>({ name: 'NWS + ECCC + WMO SWIC Weather', cacheTtlMs: 30 * 60 * 1000, persistCache: true });
@@ -59,6 +63,8 @@ export function mapAlert(a: BootstrapAlert): WeatherAlert {
     countryCode: a.countryCode,
     source: a.source,
     geometryPrecision: a.geometryPrecision,
+    issuedBy: a.issuedBy || a.authority || undefined,
+    sourceUrl: a.sourceUrl || undefined,
   };
 }
 
@@ -92,10 +98,6 @@ export async function fetchWeatherAlerts(): Promise<WeatherAlert[]> {
   }, []);
 }
 
-export function getWeatherStatus(): string {
-  return breaker.getStatus();
-}
-
 export function getSeverityColor(severity: WeatherAlert['severity']): string {
   switch (severity) {
     case 'Extreme': return getCSSColor('--semantic-critical');
@@ -104,4 +106,29 @@ export function getSeverityColor(severity: WeatherAlert['severity']): string {
     case 'Minor': return getCSSColor('--semantic-elevated');
     default: return getCSSColor('--text-dim');
   }
+}
+
+const SEVERITY_RANK: Record<string, number> = { Extreme: 4, Severe: 3, Moderate: 2, Minor: 1 };
+
+/**
+ * Alerts grouped by the map point they are drawn at (#11863). Feeds such as
+ * WMO SWIC place every regional warning of a country on one centroid, so the
+ * map draws one marker per group and the popup lists the whole group. Each
+ * group leads with its most severe alert (ties keep input order), which is
+ * the alert the marker shows. Alerts without a centroid are left out.
+ */
+export function groupWeatherAlertsByPoint(alerts: readonly WeatherAlert[]): WeatherAlert[][] {
+  const groups = new Map<string, WeatherAlert[]>();
+  for (const alert of alerts) {
+    if (!alert.centroid || alert.centroid.length !== 2) continue;
+    const key = `${alert.centroid[0].toFixed(4)},${alert.centroid[1].toFixed(4)}`;
+    const group = groups.get(key);
+    if (group) group.push(alert);
+    else groups.set(key, [alert]);
+  }
+  return [...groups.values()].map((group) =>
+    group.length > 1
+      ? [...group].sort((a, b) => (SEVERITY_RANK[b.severity] ?? 0) - (SEVERITY_RANK[a.severity] ?? 0))
+      : group,
+  );
 }

@@ -23,9 +23,11 @@ import {
 // Tech-geo + ai-datacenters + geo-map tables imported directly so they stay off the eager @/config barrel (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '../config/tech-geo';
 import { AI_DATA_CENTERS } from '../config/ai-datacenters';
+import { AI_RESEARCH_LABS } from '../config/ai-research-labs';
 import { UNDERSEA_CABLES, NUCLEAR_FACILITIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '../config/geo-map';
 import type { PositiveGeoEvent } from '../services/positive-events-geo';
 import type { KindnessPoint } from '../services/kindness-data';
+import type { PassTrack, TrackPoint } from '../services/orbital/track-geometry';
 import type { SpeciesRecovery } from '../services/conservation-data';
 import type { RenewableInstallation } from '../services/renewable-installations';
 import type {
@@ -199,6 +201,9 @@ type MapHarness = {
   getProtestClusterCount: () => number;
   getOverlaySnapshot: () => OverlaySnapshot;
   getCyberTooltipHtml: (indicator: string) => string;
+  setOrbitalTrack: (track: PassTrack | null, marker?: TrackPoint | null) => void;
+  setOrbitalTarget: (point: { lat: number; lon: number; lines?: string[] } | null) => void;
+  moveOrbitalMarkerCountingRenders: (points: TrackPoint[]) => Promise<{ renders: number; marker: unknown }>;
   showChinaCorridor: (index?: number) => void;
   runTradeAnimationProfile: (
     options?: TradeAnimationProfileOptions,
@@ -217,7 +222,7 @@ declare global {
 const englishResourcesReady = new Promise<void>((resolve) => {
   window.addEventListener(I18N_RESOURCES_LOADED_EVENT, () => resolve(), { once: true });
 });
-await initI18n();
+await initI18n({ waitForFullTranslation: true });
 if (t('components.deckgl.layerWarningTitle').startsWith('components.')) {
   await englishResourcesReady;
 }
@@ -269,6 +274,7 @@ const allLayersEnabled: MapLayers = {
   accelerators: true,
   techHQs: true,
   techEvents: true,
+  aiLabs: true,
   stockExchanges: true,
   financialCenters: true,
   centralBanks: true,
@@ -331,6 +337,7 @@ const allLayersDisabled: MapLayers = {
   accelerators: false,
   techHQs: false,
   techEvents: false,
+  aiLabs: false,
   stockExchanges: false,
   financialCenters: false,
   centralBanks: false,
@@ -972,6 +979,7 @@ const [startupLon, startupLat] = firstLatLon(STARTUP_HUBS, [-122.08, 37.38]);
 const [acceleratorLon, acceleratorLat] = firstLatLon(ACCELERATORS, [-122.41, 37.77]);
 const [techHQLon, techHQLat] = firstLatLon(TECH_HQS, [-122.0, 37.3]);
 const [cloudRegionLon, cloudRegionLat] = firstLatLon(CLOUD_REGIONS, [-122.3, 37.6]);
+const [aiLabLon, aiLabLat] = firstLatLon(AI_RESEARCH_LABS, [-122.4, 37.8]);
 const [aptLon, aptLat] = firstLatLon(APT_GROUPS, [116.4, 39.9]);
 const [portLon, portLat] = firstLatLon(PORTS, [32.5, 29.9]);
 const [exchangeLon, exchangeLat] = firstLatLon(STOCK_EXCHANGES, [-74.0, 40.7]);
@@ -1204,6 +1212,14 @@ const VISUAL_SCENARIOS: VisualScenario[] = [
     enabledLayers: ['accelerators'],
     camera: toCamera(acceleratorLon, acceleratorLat, 5.2),
     expectedDeckLayers: ['accelerators-layer'],
+    expectedSelectors: [],
+  },
+  {
+    id: 'ai-labs-z5',
+    variant: 'tech',
+    enabledLayers: ['aiLabs'],
+    camera: toCamera(aiLabLon, aiLabLat, 5.2),
+    expectedDeckLayers: ['ai-labs-layer'],
     expectedSelectors: [],
   },
   {
@@ -1831,6 +1847,7 @@ const ensureDeterministicStyles = (): void => {
       transition: none !important;
     }
 
+    body.${DETERMINISTIC_BODY_CLASS} .map-distance-control,
     body.${DETERMINISTIC_BODY_CLASS} .deckgl-controls,
     body.${DETERMINISTIC_BODY_CLASS} .deckgl-time-slider,
     body.${DETERMINISTIC_BODY_CLASS} .deckgl-layer-toggles,
@@ -1994,6 +2011,28 @@ window.__mapHarness = {
   getOverlaySnapshot,
   getCyberTooltipHtml,
   runTradeAnimationProfile,
+  setOrbitalTrack: (track: PassTrack | null, marker: TrackPoint | null = null): void => {
+    map.setOrbitalTrack(track, marker);
+  },
+  setOrbitalTarget: (point: { lat: number; lon: number; lines?: string[] } | null): void => {
+    map.setOrbitalTarget(point ? { lines: [], ...point } : null);
+  },
+  moveOrbitalMarkerCountingRenders: async (points: TrackPoint[]): Promise<{ renders: number; marker: unknown }> => {
+    const target = map as unknown as { render: () => void; renderRafId: number | null; committedLayers?: Array<{ id: string; props?: { data?: unknown } }> | null };
+    for (let frame = 0; target.renderRafId !== null && frame < 60; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    const render = target.render;
+    let renders = 0;
+    target.render = () => { renders += 1; render.call(target); };
+    try {
+      for (const point of points) map.setOrbitalTrackMarker(point);
+    } finally {
+      target.render = render;
+    }
+    const data = target.committedLayers?.find((layer) => layer.id === 'orbital-track-marker-layer')?.props?.data;
+    return { renders, marker: Array.isArray(data) ? data[0] : null };
+  },
   showChinaCorridor: (index = 0): void => {
     const definition = CHINA_LOGISTICS_CORRIDORS[index] ?? CHINA_LOGISTICS_CORRIDORS[0]!;
     map.setChinaCorridorSelection({

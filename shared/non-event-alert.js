@@ -1,0 +1,177 @@
+import { classifyEphemeralLiveCoverage } from './ephemeral-live-classifier.js';
+
+/**
+ * Headlines that wrap non-breaking formats — recaps, roundups, video clips,
+ * raw URL-slug archive pages, opinion/analysis labels, ephemeral live
+ * programming, or historical retrospectives — are not new breaking events,
+ * so they never page realtime subscribers as critical.
+ *
+ * Lives in `shared/` because both the AIS relay (`Dockerfile.relay` copies
+ * `shared/`) and the browser breaking-news banner import it.
+ */
+const MAX_TITLE_CHARS = 300;
+
+const RECAP_OR_BRIEF_PREFIX_RE =
+  /^\s*(?:(?:morning|afternoon|evening|midday|daily|weekly|weekend|nightly)[\s_\-\u2013\u2014]+(?:recap|brief(?:ing)?|roundup|digest|wrap(?:-?up)?|bulletin)|(?:news\s+)?(?:recap|roundup|wrap(?:-?up)?))\s*[:|\u2013\u2014-]/i;
+
+// Periodic bulletin/roundup slot appended after a separator ("Deadly strikes on
+// Ukraine as NATO meets | Morning News Bulletin 3 December 2026 - SBS").
+const RECAP_OR_BRIEF_SUFFIX_RE =
+  /(?:\||\s+[\u2013\u2014-])\s*(?:(?:morning|afternoon|evening|midday|daily|weekly|weekend|nightly)[\s_\-\u2013\u2014]+(?:news[\s_\-\u2013\u2014]+)?(?:recap|brief(?:ing)?|roundup|digest|wrap(?:-?up)?|bulletin)|news[\s_\-\u2013\u2014]+(?:recap|roundup|bulletin|digest))\b/i;
+
+const VIDEO_WRAPPER_RE = [
+  /^\s*(?:watch|video)\s*[:|\u2013\u2014-]/i,
+  /^\s*(?:video|footage|clip|photos?|pictures?)\s+(?:shows?|captures?|emerges?|surfaces?)\b/i,
+  // Viral clip wrappers ("Moment missile hits central Kyiv", "Moment after
+  // missile hits Kyiv", "The moment blast rocks port") circulate hours after
+  // the event and are never wire alerts. Exclude prepositional idioms ("Moment
+  // of truth: Russia invades Moldova").
+  /^\s*(?:the\s+)?moment\s+(?!(?:of|for|to|in|before)\b)/i,
+];
+
+// WordPress tag/category archives ("... Archives - TV ONE USA") and literal
+// lowercase hyphenated URL slugs leaked into RSS titles.
+const ARCHIVE_OR_SLUG_RE = [
+  /\bArchives\s*[-\u2013\u2014|]\s*[^-\u2013\u2014|]{1,60}$/,
+  /(?:^|\s)[a-z0-9]{2,}(?:-[a-z0-9]{2,}){4,}(?:\s|$)/,
+];
+
+// Mirrors STRONG_HEADLINE_PREFIX_RE and STRONG_URL_SEGMENTS in
+// server/_shared/opinion-classifier.js (which is outside the relay image).
+const OPINION_PREFIX_RE =
+  /^\s*(?:opinion|analysis|commentary|op-?ed|editorial|perspective|viewpoint|explainer|fact\s*check)\s*[:|\u2013\u2014]/i;
+
+const OPINION_URL_SEGMENTS = [
+  '/opinion/',
+  '/opinions/',
+  '/views/',
+  '/commentary/',
+  '/editorial/',
+  '/editorials/',
+  '/op-ed/',
+  '/op-eds/',
+  '/columnists/',
+  '/columnist/',
+  '/columns/',
+];
+
+// Mirrors the title-level retrospective markers in
+// server/worldmonitor/news/v1/_classifier.ts (hasHistoricalMarker), but only
+// flags explicit retrospective framing. Editorial slot prefixes ("Throwback:",
+// "On this day in 1986") are unconditional; commemorative and temporal phrases
+// ("Remembering...", "10 years after...", "Nth anniversary of...") yield to
+// LIVE_EVENT_CONTEXT_RE so a live attack wrapped in commemorative framing is
+// never suppressed. Bare "on [war] anniversary" is not matched at all.
+const HISTORICAL_ALWAYS_RE = [
+  /^\s*(?:science history|throwback|flashback|in memoriam|retrospective)\s*:/i,
+  /^\s*(?:[A-Z][\w'&-]*\s+){1,4}(?:[Tt]hrowback|[Ff]lashback)(?:\s+[A-Za-z]+)?\s*:/,
+  /^\s*on this day in\s+(?:19|20)\d{2}\b/i,
+  /^\s*this day in history\b/i,
+];
+
+const HISTORICAL_CONTEXTUAL_RE = [
+  /^\s*(?:the\s+)?(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth|tenth|twentieth|25th|50th)\s+anniversary\s+of\b/i,
+  /^\s*\d+\s+(?:years?|decades?)\s+(?:after|later)\b/i,
+  /^\s*(?:remembering|commemorating)\b/i,
+  /\b(?:in memoriam|retrospective)\b/i,
+  /\b(?:remembering|commemorating)\s+(?:the\s+)?(?:victims?|dead|fallen|lost|lives|heroes|martyrs)\b/i,
+  /\b\d+\s+(?:years?|decades?)\s+ago\b/i,
+  /\b(?:marks?|marking|marked|commemorat(?:e|es|ed|ing)|observ(?:e|es|ed|ing)|reflect(?:s|ing)?\s+on)\s+(?:the\s+)?(?:\d+(?:st|nd|rd|th)\s+)?anniversary\b/i,
+];
+
+// Present-tense / active-participle breaking verbs only — past-tense verbs
+// ("Remembering the victims killed in the 2005 London bombings") describe the
+// historical event itself and must not override retrospective framing.
+const LIVE_EVENT_CONTEXT_RE =
+  /\b(?:kills?|killing|wounds?|wounding|injures?|injuring|fires?|firing|launch(?:es|ing)?|hits?|hitting|seizes?|seizing|closes?|closing|shells?|shelling|bombards?|bombarding|pounds?|pounding|destroys?|destroying|storms?|storming|invades?|invading|ceasefire|coup)\b/i;
+
+// Analytical / rhetorical questions ("Hormuz turns into war zone... Is America
+// losing its grip on the strait?", "Explosions on two tankers—is the Strait of
+// Hormuz becoming increasingly dangerous? - The Business Standard") are not
+// breaking event reports. Strip only a confirmed trailing publisher credit or
+// format tag (exact publisher match, bare host/URL, standalone format tag, or
+// Title-Case outlet masthead with no clause punctuation or event verbs) so an
+// event clause after a dash ("Can the ceasefire hold? - Iran attacks US base
+// today", "Will Iran retaliate? - US bombs Fordow, AP") is never discarded.
+const TRAILING_CREDIT_RE = /\s+[-\u2013\u2014|]\s+([^-\u2013\u2014|]{1,60})$/;
+const QUESTION_END_RE = /\?["'\u201d\u2019)\]]*$/;
+const BARE_HOST_OR_URL_RE = /^(?:https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?:\/\S*)?$/i;
+const FORMAT_TAG_RE = /^(?:video|opinion|analysis|explainer|podcast|watch|editorial|commentary|live)$/i;
+const CREDIT_CONNECTOR_WORDS = new Set(['of', 'the', 'and', 'for', 'in', 'on', 'at', 'to', 'by', 'de', 'la', 'le', 'el', 'al', 'di', '&']);
+const OUTLET_NAME_WORD_RE =
+  /\b(?:post|times|news|journal|herald|tribune|guardian|telegraph|gazette|press|reuters|bloomberg|jazeera|bbc|cnn|cnbc|nbc|cbs|abc|npr|pbs|sbs|afp|ap|dw|tv|television|radio|daily|weekly|observer|independent|monitor|chronicle|express|mail|standard|insider|magazine|media|network|wire|agency|today|online)\b/i;
+const EVENT_CLAUSE_VERB_RE =
+  /\b(?:attacks?|attacked|attacking|bombs?|bombed|bombing|strikes?|striking|struck|kills?|killed|killing|hits?|hitting|sinks?|sank|sunk|fires?|fired|firing|launches?|launched|launching|seizes?|seized|seizing|closes?|closed|closing|invades?|invaded|invading|destroys?|destroyed|destroying|shells?|shelled|shelling|pounds?|pounded|pounding|storms?|stormed|storming|blasts?|shoots?|shot|downs?|downed|targets?|targeted|raids?|halts?|blocks?|retaliates?|warns?|vows?)\b/i;
+
+function normalizeCredit(value) {
+  return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
+}
+
+function isTitleCaseOutletName(rawTail) {
+  if (/[,;:]/.test(rawTail)) return false;
+  const words = rawTail.trim().split(/\s+/);
+  if (words.length === 0 || words.length > 4) return false;
+  return words.every((word) => {
+    if (CREDIT_CONNECTOR_WORDS.has(word.toLowerCase())) return true;
+    return /^[A-Z0-9\p{Lu}]/u.test(word);
+  });
+}
+
+function matchesPublisherCandidate(normalizedTail, publisher) {
+  if (Array.isArray(publisher)) {
+    return publisher.some((candidate) => matchesPublisherCandidate(normalizedTail, candidate));
+  }
+  const normalizedPublisher = normalizeCredit(publisher);
+  return Boolean(normalizedPublisher) && normalizedTail === normalizedPublisher;
+}
+
+function isConfirmedPublisherCredit(tail, publisher) {
+  const trimmed = typeof tail === 'string' ? tail.trim().replace(/\s+/g, ' ') : '';
+  const normalizedTail = normalizeCredit(trimmed);
+  if (!normalizedTail) return false;
+  if (matchesPublisherCandidate(normalizedTail, publisher)) return true;
+  if (BARE_HOST_OR_URL_RE.test(trimmed) || FORMAT_TAG_RE.test(trimmed)) return true;
+  return isTitleCaseOutletName(trimmed)
+    && !LIVE_EVENT_CONTEXT_RE.test(normalizedTail)
+    && !EVENT_CLAUSE_VERB_RE.test(normalizedTail)
+    && OUTLET_NAME_WORD_RE.test(normalizedTail);
+}
+
+function isQuestionHeadline(text, publisher) {
+  let body = text.trim();
+  const credit = TRAILING_CREDIT_RE.exec(body);
+  if (credit && isConfirmedPublisherCredit(credit[1], publisher)) {
+    const prefix = body.slice(0, credit.index).trim();
+    if (prefix) body = prefix;
+  }
+  return QUESTION_END_RE.test(body);
+}
+
+function hasOpinionUrlSegment(link) {
+  if (typeof link !== 'string' || link.length === 0) return false;
+  try {
+    const pathname = new URL(link).pathname.toLowerCase();
+    return OPINION_URL_SEGMENTS.some((seg) => pathname.includes(seg));
+  } catch {
+    return false;
+  }
+}
+
+export function isNonEventAlertHeadline(title, link, publisher) {
+  if (typeof title !== 'string') return false;
+  const text = title.slice(0, MAX_TITLE_CHARS);
+  if (!text.trim()) return false;
+
+  if (classifyEphemeralLiveCoverage({ title: text })) return true;
+  if (RECAP_OR_BRIEF_PREFIX_RE.test(text)) return true;
+  if (RECAP_OR_BRIEF_SUFFIX_RE.test(text)) return true;
+  if (VIDEO_WRAPPER_RE.some((re) => re.test(text))) return true;
+  if (ARCHIVE_OR_SLUG_RE.some((re) => re.test(text))) return true;
+  if (OPINION_PREFIX_RE.test(text)) return true;
+  if (isQuestionHeadline(text, publisher)) return true;
+  if (HISTORICAL_ALWAYS_RE.some((re) => re.test(text))) return true;
+  if (HISTORICAL_CONTEXTUAL_RE.some((re) => re.test(text)) && !LIVE_EVENT_CONTEXT_RE.test(text)) return true;
+  if (hasOpinionUrlSegment(link)) return true;
+
+  return false;
+}

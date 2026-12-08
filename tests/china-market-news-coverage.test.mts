@@ -8,8 +8,10 @@ import {
   orderServerFeedEntries,
   VARIANT_FEEDS,
 } from '../server/worldmonitor/news/v1/_feeds.ts';
+import { buildBrowserCategoryFeeds } from '../shared/news-catalog.ts';
 import { __testing__ as digestTesting } from '../server/worldmonitor/news/v1/list-feed-digest.ts';
 import { SOURCE_PROPAGANDA_RISK } from '../shared/source-provenance.ts';
+import { getSourceTier } from '../server/_shared/source-tiers.ts';
 import { parseMiitNews, renderMiitRss } from '../api/miit-news.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,37 +45,11 @@ const CHINA_BASKET: StockEntry[] = [
   { symbol: '0857.HK', name: 'PetroChina', display: 'PETROCHINA-H', region: 'asia' },
 ];
 
-const CLIENT_VARIANT_BLOCKS: Record<string, string> = {
-  full: 'FULL_FEEDS',
-  finance: 'FINANCE_FEEDS',
-};
-
-function clientCategoryBlock(variant: string, category: string): string | null {
-  const src = readText('src/config/feeds.ts');
-  const variantBlock = CLIENT_VARIANT_BLOCKS[variant];
-  assert.ok(variantBlock, `client variant ${variant} must have a feed block mapping`);
-  const variantMarker = `const ${variantBlock}: Record<string, Feed[]> = {`;
-  const variantStart = src.indexOf(variantMarker);
-  assert.notEqual(variantStart, -1, `client variant block ${variantBlock} must exist`);
-  const variantRest = src.slice(variantStart + variantMarker.length);
-  const nextVariant = variantRest.search(/^const [A-Z_]+_FEEDS:/m);
-  const variantBody = nextVariant === -1 ? variantRest : variantRest.slice(0, nextVariant);
-  const marker = `  ${category}: [`;
-  const start = variantBody.indexOf(marker);
-  if (start === -1) return null;
-  const bodyStart = start + marker.length;
-  const rest = variantBody.slice(bodyStart);
-  const nextCategory = rest.search(/^ {2}[A-Za-z][\w-]*:\s*\[/m);
-  return nextCategory === -1 ? rest : rest.slice(0, nextCategory);
-}
-
 function clientRouteClass(variant: string, category: string, name: string): 'google-news' | 'direct' | null {
-  const block = clientCategoryBlock(variant, category);
-  if (!block) return null;
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = block.match(new RegExp(`name:\\s*['"]${escaped}['"][^\\n]*url:\\s*([^\\n]+)`));
-  if (!match) return null;
-  return /news\.google\.com\/rss\/search/i.test(match[1]!) ? 'google-news' : 'direct';
+  const feed = buildBrowserCategoryFeeds(variant)[category]?.find((entry) => entry.name === name);
+  if (!feed) return null;
+  const urls = typeof feed.url === 'string' ? [feed.url] : Object.values(feed.url);
+  return urls.some((url) => /news\.google\.com\/rss\/search/i.test(url)) ? 'google-news' : 'direct';
 }
 
 function serverRouteClass(variant: string, category: string, name: string): 'google-news' | 'direct' | null {
@@ -84,7 +60,6 @@ function serverRouteClass(variant: string, category: string, name: string): 'goo
 
 describe('China A/H-share market coverage (#5272)', () => {
   const canonical = readJson<StockConfig>('shared/stocks.json');
-  const railwayMirror = readJson<StockConfig>('scripts/shared/stocks.json');
 
   it('ships a compact exchange-qualified cross-sector basket with display metadata', () => {
     const actual = new Map(canonical.symbols.map((entry) => [entry.symbol, entry]));
@@ -92,10 +67,6 @@ describe('China A/H-share market coverage (#5272)', () => {
       assert.deepEqual(actual.get(expected.symbol), expected, `${expected.symbol} metadata drifted or is missing`);
       assert.ok(canonical.yahooOnly.includes(expected.symbol), `${expected.symbol} must use the Yahoo relay path`);
     }
-  });
-
-  it('keeps the browser and Railway stock configurations identical', () => {
-    assert.deepEqual(railwayMirror, canonical);
   });
 
   it('keeps both seeders on the complete shared catalog instead of private symbol lists', () => {
@@ -179,11 +150,13 @@ describe('China client/server news digest parity (#5272)', () => {
   }
 
   it('keeps China source-tier and state-affiliation disclosures intact', () => {
-    const tiers = readJson<Record<string, number>>('shared/source-tiers.json');
+    const tiers = readJson<Record<string, number>>('scripts/shared/source-tiers.json');
     assert.equal(tiers['MIIT (China)'], 1);
     assert.equal(tiers['MOFCOM (China)'], 1);
     assert.equal(tiers.Xinhua, 3);
-    assert.equal(readText('scripts/shared/source-tiers.json'), readText('shared/source-tiers.json'));
+    assert.equal(getSourceTier('MIIT (China)'), 1);
+    assert.equal(getSourceTier('MOFCOM (China)'), 1);
+    assert.equal(getSourceTier('Xinhua'), 3);
     assert.equal(SOURCE_PROPAGANDA_RISK.Xinhua?.risk, 'high');
     assert.equal(SOURCE_PROPAGANDA_RISK.Xinhua?.stateAffiliated, 'China');
   });

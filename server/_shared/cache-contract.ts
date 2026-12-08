@@ -15,7 +15,7 @@ interface RpcNoStoreOptions {
 const SCENARIO_STATUS_PATH = '/api/scenario/v1/get-scenario-status';
 const SCENARIO_TERMINAL_STATUSES = new Set(['done', 'failed']);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
@@ -35,6 +35,10 @@ export function getRpcNoStoreReasonFromPayload(
   if (payload.degraded === true) return 'degraded';
   if (options.includeAvailableFalse !== false && payload.available === false) return 'available-false';
   if (nonEmptyString(payload.error)) return 'error';
+
+  if (options.pathname === '/api/displacement/v1/get-cross-border-movements'
+    && Array.isArray(payload.sources)
+    && payload.sources.some(source => isRecord(source) && source.status !== 'ok')) return 'degraded';
 
   if (options.pathname === SCENARIO_STATUS_PATH && nonEmptyString(payload.status)) {
     const status = payload.status.trim().toLowerCase();

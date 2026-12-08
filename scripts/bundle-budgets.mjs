@@ -208,7 +208,7 @@ export function deferredDashboardAppDependencies(distDir) {
     throw new Error(`cannot read dashboard entry ${entryPath}: ${error.message}`);
   }
 
-  const appImport = /import\(\s*["']\.\/(App-[A-Za-z0-9_-]{8}\.js)["']\s*\)/.exec(source);
+  const appImport = /import\(\s*["']\.\/(App-[A-Za-z0-9_-]{8}\.js)(?:[?#][^"']*)?["']\s*\)/.exec(source);
   if (!appImport) return null;
   const appFile = appImport[1];
   const unsupported = (reason) => new Error(

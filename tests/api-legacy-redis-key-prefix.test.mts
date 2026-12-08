@@ -239,9 +239,9 @@ describe('isAppOwnedRedisKey (#7674)', () => {
   it('names the route-owned exceptions and leaves the seeder fleet raw', () => {
     assert.equal(isAppOwnedRedisKey('temporal:anomalies:v1'), true);
     assert.equal(isAppOwnedRedisKey('seed-meta:temporal:anomalies'), true);
-    assert.equal(isAppOwnedRedisKey('risk:scores:sebuf:v8'), true);
-    assert.equal(isAppOwnedRedisKey('risk:scores:sebuf:stale:v8'), true);
-    assert.equal(isAppOwnedRedisKey('risk:scores:sebuf:rejected:v8'), true);
+    assert.equal(isAppOwnedRedisKey('risk:scores:sebuf:v14'), true);
+    assert.equal(isAppOwnedRedisKey('risk:scores:sebuf:stale:v14'), true);
+    assert.equal(isAppOwnedRedisKey('risk:scores:sebuf:rejected:v14'), true);
     assert.equal(isAppOwnedRedisKey('seed-meta:intelligence:risk-scores'), true);
     assert.equal(isAppOwnedRedisKey('risk:scores:history:IR'), true);
     assert.equal(isAppOwnedRedisKey('risk:scores:history:US'), true);
@@ -540,7 +540,7 @@ describe('brief envelopes stay raw under preview (#7674)', () => {
     ));
     // Miss → the route's documented 404; the assertion is about the KEY.
     assert.equal(res.status, 404);
-    assert.deepEqual(getPaths, [`brief:${userId}:${issueDate}`],
-      'the seeder-composed envelope must be read raw — a prefixed read would 404 every preview brief');
+    assert.deepEqual([...getPaths].sort(), [`brief:l10n:${userId}:${issueDate}`, `brief:${userId}:${issueDate}`].sort(),
+      'the seeder-composed envelope and its localized sibling must be read raw — a prefixed read would 404 every preview brief');
   });
 });

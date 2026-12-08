@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   CHINA_NEWS_SOURCE_NAMES,
@@ -82,4 +83,16 @@ test('LKG global brief preservation still publishes fresh China source evidence'
     chinaNewsCoverage,
   });
   assert.deepEqual(existing, { status: 'ok', topStories: [{ primaryTitle: 'Last-known-good brief' }] });
+});
+
+test('Xinhua feed queries a domain Google News still indexes', () => {
+  const catalog = JSON.parse(readFileSync(new URL('../scripts/shared/news-catalog.json', import.meta.url), 'utf8'));
+  const feeds = JSON.stringify(catalog).match(/"name":"Xinhua","url":"[^"]+"/g) ?? [];
+  assert.equal(feeds.length, 1, 'expected one Xinhua catalog entry');
+  const query = new URL(feeds[0].slice('"name":"Xinhua","url":"'.length, -1)).searchParams.get('q');
+  // Probed 2026-12-04: `site:xinhuanet.com OR Xinhua when:1d` returned 0 items
+  // while `site:news.cn OR Xinhua when:1d` returned 100. An empty Xinhua feed
+  // marks China coverage partial and raises CHINA_DEGRADED (WORLDMONITOR-1D6 is
+  // the Sentry issue). Xinhua's English site is english.news.cn.
+  assert.equal(query, 'site:news.cn OR Xinhua when:1d');
 });

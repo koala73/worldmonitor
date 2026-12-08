@@ -98,7 +98,7 @@ test('Docker nginx applies an inert response policy to the RSS proxy route', () 
 
 test('Docker nginx denies the native administration namespace before the data proxy', () => {
   const nginx = readProjectFile('docker/nginx.conf');
-  assert.match(nginx, /location \^~ \/api\/local- \{\s*add_header Origin-Agent-Cluster "\?1" always;\s*return 403;/);
+  assert.match(nginx, /location \^~ \/api\/local- \{\s*add_header Origin-Agent-Cluster "\?1" always;\s*add_header X-Robots-Tag "noindex, follow" always;\s*return 403;/);
   const staticNginx = readProjectFile('docker/nginx.conf.template');
   assert.doesNotMatch(staticNginx, /LOCAL_API_TOKEN|X-WorldMonitor-Local-Token/);
   assert.match(staticNginx, /proxy_pass \$\{API_UPSTREAM\}/);
@@ -233,7 +233,7 @@ test('Docker nginx overwrites X-Real-IP from the TCP peer on /api/', () => {
   // The sidecar image copies this file, not docker/nginx.conf.template.
   // A stamp that never reaches the container does not bind Docker LLM quota.
   assert.match(dockerfile, /COPY docker\/nginx\.conf \/etc\/nginx\/nginx\.conf\.template/);
-  assert.match(dockerfile, /COPY docker\/render-nginx-realip\.mjs \/app\/render-nginx-realip\.mjs/);
+  assert.match(dockerfile, /COPY (?:--\S+ )*docker\/render-nginx-realip\.mjs \/app\/render-nginx-realip\.mjs/);
   assert.match(entrypoint, /node \/app\/render-nginx-realip\.mjs/);
 });
 
@@ -295,7 +295,7 @@ test('Docker startup validates WM_SESSION_SECRET before starting services', () =
 
   assert.match(
     dockerfile,
-    /COPY docker\/validate-session-secret\.mjs \/app\/validate-session-secret\.mjs/,
+    /COPY (?:--\S+ )*docker\/validate-session-secret\.mjs \/app\/validate-session-secret\.mjs/,
   );
   assert.match(entrypoint, /node \/app\/validate-session-secret\.mjs/);
 
@@ -313,6 +313,20 @@ test('Docker compose forwards optional trusted proxy CIDRs to the API container'
   const compose = readProjectFile('docker-compose.yml');
 
   assert.match(compose, /WM_TRUSTED_PROXY_CIDRS: "\$\{WM_TRUSTED_PROXY_CIDRS:-\}"/);
+});
+
+// Plan 2026-11-04-001 (U3): the desktop-key relay's off switch and the Secure
+// cookie flag reach the sidecar only if compose forwards them, and the cookie's
+// Secure flag and the per-client POST limit read headers nginx sets on /api/.
+test('Docker forwards the desktop-key relay settings and the headers the relay reads', () => {
+  const compose = readProjectFile('docker-compose.yml');
+  const nginx = readProjectFile('docker/nginx.conf');
+  const apiBlock = nginx.match(/location \/api\/ \{[\s\S]*?\n {4}\}/)?.[0] ?? '';
+
+  assert.match(compose, /WORLDMONITOR_SELFHOST_RELAY: "\$\{WORLDMONITOR_SELFHOST_RELAY:-\}"/);
+  assert.match(compose, /WORLDMONITOR_PUBLIC_HTTPS: "\$\{WORLDMONITOR_PUBLIC_HTTPS:-\}"/);
+  assert.match(apiBlock, /proxy_set_header X-Forwarded-Proto \$scheme;/);
+  assert.match(apiBlock, /proxy_set_header X-Real-IP \$remote_addr;/);
 });
 
 test('Docker healthcheck uses the dedicated sidecar liveness route', () => {

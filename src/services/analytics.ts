@@ -1,4 +1,20 @@
 import { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
+import { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
+import { CLOUD_PREFS_APPLIED_EVENT, CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
+import { isViewportBand, viewportAnalyticsFields, type ViewportBand } from '../../shared/analytics-viewport';
+import {
+  AUTH_UNAVAILABLE_DOM_EVENT,
+  AUTH_UNAVAILABLE_EVENT,
+  CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT,
+  CHECKOUT_UNAVAILABLE_EVENT,
+  isAuthUnavailableAction,
+  isAuthUnavailableReason,
+  isCheckoutUnavailableReason,
+  type AuthUnavailableAction,
+  type AuthUnavailableDomDetail,
+  type AuthUnavailableReason,
+  type CheckoutUnavailableReason,
+} from '../../shared/checkout-unavailable-telemetry';
 export { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
 /**
  * Analytics facade — wired to Umami.
@@ -8,11 +24,19 @@ export { bucketPanelKeyForAnalytics } from '@/utils/analytics-panel-key';
  */
 
 import { scheduleAfterFirstPaint } from '@/utils/after-paint';
-import { safeStorageGet, safeStorageRemove, safeStorageSet } from '@/utils/safe-storage';
+import {
+  safeStorageGet,
+  safeStorageHandle,
+  safeStorageRemove,
+  safeStorageSet,
+  safeStorageSetChecked,
+} from '@/utils/safe-storage';
 import { subscribeAuthState, type AuthSession } from './auth-state';
 import { onSubscriptionChange, type SubscriptionInfo } from './billing';
-import { getClerkUserCreatedAt } from './clerk';
+import { getClerkUserCreatedAt, registerSignInEscapeFunnel } from './clerk';
+import { createSignUpEscapeFunnel } from '../../shared/sign-up-escape-funnel';
 import { DODO_PRODUCT_IDS } from '@/config/product-ids.generated';
+import type { McpAgentClientId } from '@/config/mcp-agent-clients';
 import { SITE_VARIANT, isSiteVariant } from '@/config/variant';
 import { isAgentPanelViewSuppressed } from './agent-analytics-privacy';
 import type { ActivationEventName, ActivationStepId } from './pro-activation-state';
@@ -29,9 +53,14 @@ import {
 import {
   getContentAttributionAnalyticsFields,
   getContentAttributionForAnalytics,
-  withContentAttribution,
+  type ContentLandingPageFamily,
 } from '../../shared/content-attribution';
-import { MISSION_PRESET_IDS } from '../../shared/mission-domain';
+import {
+  canonicalizeLandingPageFamily,
+  withFunnelLandingPageFamily,
+} from '../../shared/conversion-attribution';
+import { MISSION_PRESET_IDS, MISSION_PRESET_STORAGE_KEY } from '../../shared/mission-domain';
+import { MOBILE_BREAKPOINT_PX } from '../utils/breakpoints';
 import { redactSensitiveUrl } from '../../shared/sensitive-url-params';
 import {
   isCheckoutSurface,
@@ -75,16 +104,122 @@ const UMAMI_WEBSITE_ID = 'e8800335-c853-46a8-8497-c993ed2f58bc';
 // tolerate collector failures. tech/commodity stay out until #4183 ships.
 const UMAMI_DOMAINS = 'worldmonitor.app,www.worldmonitor.app,happy.worldmonitor.app,finance.worldmonitor.app';
 const UMAMI_QUEUE_LIMIT = 50;
+
+/**
+ * Whether the tracker is enabled on this host. It disables itself on any host
+ * outside UMAMI_DOMAINS, so an event sent from tech, commodity, energy or a
+ * self-hosted origin is dropped. Callers that move a signal from Sentry to
+ * analytics use this to keep Sentry on the hosts analytics cannot see.
+ */
+export function isAnalyticsHost(hostname: string = typeof location === 'undefined' ? '' : location.hostname): boolean {
+  return UMAMI_DOMAINS.split(',').includes(hostname);
+}
 const UMAMI_BEFORE_SEND_HOOK = '__wmUmamiBeforeSend';
 
-/** Umami `data-before-send` hook: strip the shared sensitive-param list from
- * the payload's url and referrer. Returns the payload itself when clean. */
-function redactUmamiPayload(_type: string, payload: unknown): unknown {
+import {
+  consumeLandingUtmPageview,
+  getLandingUtm,
+  rememberLandingUtm,
+  resetLandingUtm,
+} from './landing-utm';
+
+export { rememberLandingUtm };
+
+// ---------------------------------------------------------------------------
+// Opt-out. One localStorage flag (src/utils/analytics-opt-out.ts), cloud-synced
+// for signed-in accounts (see CLOUD_SYNC_KEYS), checked at every send. `umami.disabled` is the tracker's
+// own per-send kill switch; the before-send hook covers the window where the
+// synced flag arrived but `umami.disabled` was not written yet.
+// ---------------------------------------------------------------------------
+
+export { ANALYTICS_OPT_OUT_KEY, isAnalyticsOptedOut };
+const UMAMI_DISABLED_KEY = 'umami.disabled';
+
+/**
+ * Returns false when the browser refused the write, so the settings switch can
+ * snap back and say so. ANALYTICS_OPT_OUT_KEY is the record; `umami.disabled`
+ * is re-armed from it on every load, so its own write is best-effort.
+ */
+export function setAnalyticsOptOut(optOut: boolean): boolean {
+  // '0' rather than a removal: cloud sync keeps this key when an older client
+  // omits it, so only an explicit value carries an opt-in to other devices.
+  // No storage at all (Android WebView with DOM storage off) means no durable
+  // record, and the default is to track: report it rather than claim success.
+  if (safeStorageHandle() === null) return false;
+  const saved = safeStorageSetChecked(ANALYTICS_OPT_OUT_KEY, optOut ? '1' : '0');
+  if (!saved) return false;
+  // A choice made here is this account's choice: nothing left to wait for.
+  settleAccountRestore();
+  applyStoredAnalyticsChoice();
+  return true;
+}
+
+/**
+ * Bring the tracker in line with the stored choice, whether the user just set
+ * it here or a cloud restore brought it from another device: an opt-out turns
+ * Umami off and drops queued calls; an explicit opt-in turns it back on.
+ */
+function applyStoredAnalyticsChoice(): void {
+  if (isAnalyticsOptedOut()) {
+    safeStorageSet(UMAMI_DISABLED_KEY, '1');
+    pendingUmamiCalls.length = 0;
+    return;
+  }
+  initAnalytics();
+  _syncIdentity();
+}
+
+function onCloudPrefsApplied(event: Event): void {
+  const keys = (event as CustomEvent<{ keys?: unknown }>).detail?.keys;
+  if (Array.isArray(keys) && keys.includes(ANALYTICS_OPT_OUT_KEY)) applyStoredAnalyticsChoice();
+}
+
+/** Append the remembered utm_* params to `raw`, keeping an absolute or
+ * relative URL in its original form. Returns `raw` when it cannot be parsed. */
+function withLandingUtm(raw: string): string {
+  const base = window.location?.origin;
+  const wasAbsolute = /^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith('//');
+  let parsed: URL;
+  try {
+    parsed = base ? new URL(raw, base) : new URL(raw);
+  } catch {
+    return raw;
+  }
+  for (const [key, value] of getLandingUtm()) parsed.searchParams.set(key, value);
+  const out = parsed.toString();
+  if (wasAbsolute || !base) return out;
+  return out.startsWith(parsed.origin) ? out.slice(parsed.origin.length) || '/' : out;
+}
+
+function urlHasUtmSource(raw: string): boolean {
+  const query = raw.split('#')[0]!.split('?')[1] ?? '';
+  return new URLSearchParams(query).has('utm_source');
+}
+
+/** Umami `data-before-send` hook: on the first pageview, re-attach the
+ * landing utm_* values when the payload url lost them, then strip the shared
+ * sensitive-param list from the payload's url and referrer. Pageviews arrive
+ * as `type === 'event'` with no `name`; custom events carry a name. The first
+ * pageview consumes the re-attach whether or not it needed it, so later
+ * in-app navigations do not keep claiming the campaign. Returns the payload
+ * itself when clean. */
+function redactUmamiPayload(type: string, payload: unknown): unknown {
+  // Returning nothing makes the tracker drop the send (pageviews included).
+  if (isAnalyticsOptedOut() || accountRestoreHold) return null;
   if (!payload || typeof payload !== 'object') return payload;
   const record = payload as Record<string, unknown>;
   let next: Record<string, unknown> | null = null;
+  if (type === 'event' && !record.name && consumeLandingUtmPageview()) {
+    const url = record.url;
+    if (getLandingUtm().length > 0 && typeof url === 'string' && !urlHasUtmSource(url)) {
+      const attached = withLandingUtm(url);
+      if (attached !== url) {
+        next = { ...record, url: attached };
+      }
+    }
+  }
   for (const field of ['url', 'referrer'] as const) {
-    const raw = record[field];
+    const raw = (next ?? record)[field];
     if (typeof raw !== 'string') continue;
     const redacted = redactSensitiveUrl(raw, window.location?.origin);
     if (redacted !== raw) {
@@ -100,6 +235,7 @@ const UMAMI_IDENTIFY_RETRY_LIMIT = 2;
 const UMAMI_IDENTIFY_RETRY_BASE_DELAY_MS = 1_000;
 const UMAMI_TRACK_RETRY_LIMIT = 2;
 const CRITICAL_TRACK_EVENTS = new Set<UmamiEvent>([
+  'dashboard-first-interaction',
   'checkout-start',
   'checkout-success',
   'checkout-failed',
@@ -147,6 +283,7 @@ const EVENTS = {
   // Settings
   'settings-open': true,
   'variant-switch': true,
+  'dashboard-first-interaction': true,
   'theme-changed': true,
   'language-change': true,
   'feature-toggle': true,
@@ -157,6 +294,7 @@ const EVENTS = {
   'live-media-idle-stopped': true,
   'live-media-idle-notice-action': true,
   'live-video-attempt-failed': true,
+  'live-video-tap-to-play': true,
   'live-video-signal-missing': true,
   'live-video-resolved-applied': true,
   // Webcams
@@ -165,13 +303,20 @@ const EVENTS = {
   'webcam-fullscreen': true,
   // Downloads / banners
   'download-clicked': true,
+  'pwa-install-entry-shown': true,
+  'pwa-install-clicked': true,
+  'pwa-install-outcome': true,
+  'pwa-installed': true,
+  'pwa-ios-sheet-opened': true,
   'critical-banner': true,
   // AI widget
   'widget-ai-open': true,
   'widget-ai-generate': true,
   'widget-ai-success': true,
-  // WM Analyst dashboard control
+  // WM Analyst dashboard control & usage (#11508)
   'analyst-control-action': true,
+  'analyst-question-sent': true,
+  'analyst-entry-click': true,
   // MCP
   'mcp-connect-attempt': true,
   'mcp-connect-success': true,
@@ -197,18 +342,41 @@ const EVENTS = {
   'sign-up-started': true,
   'sign-up-resumed': true,
   'sign-up-resume-dismissed': true,
-  'sign-out': true,
+  // "New here? Create an account" on Clerk's sign-in code card (#11510):
+  // shown once per sign-in attempt, clicked, and completed when the account
+  // that signs in next was created after the click. `surface` is dashboard |
+  // pro-page: where the card was shown or clicked, and for completed, where
+  // the click happened. /pro sends the same names via its tracker.
+  'sign-up-escape-shown': true,
+  'sign-up-escape-clicked': true,
+  'sign-up-escape-completed': true,
   'gate-hit': true,
-  // Conversion funnel (#4931) — pageview → gate-hit → checkout-start →
+  'panel-gate-click': true,
+  // Free-user Pro strip call to action. Views are gate-hit feature=pro-banner;
+  // clicks / views is the strip's click-through. `state` is upgrade | lapsed.
+  'pro-banner-click': true,
+  // Conversion funnel (#4931, #11507) — pageview → gate-hit → checkout-start →
+  // checkout-chooser-shown → checkout-auth-choice → checkout-auth-shown →
   // checkout-success is the end-to-end funnel; the /pro page fires its own
-  // checkout-start via the raw tracker (separate build, same event name).
+  // events via the raw tracker (separate build, same event names).
   'checkout-start': true,
+  'checkout-chooser-shown': true,
+  'checkout-auth-choice': true,
+  'checkout-auth-shown': true,
+  'checkout-auth-dismissed': true,
+  'checkout-auth-open-failed': true,
   'checkout-success': true,
   'checkout-failed': true,
+  'checkout-unavailable': true,
+  'checkout-entitlement-timeout': true,
+  'auth-unavailable': true,
   'content-handoff': true,
   // API outcome telemetry — closed-vocabulary key lifecycle actions only;
   // never include key names, ids, prompts, or request/user data.
   'api-action': true,
+  // Settings → AI Agents connect clicks. `client` is the closed catalog id in
+  // src/config/mcp-agent-clients.ts, `method` is link | copy.
+  'agent-connect': true,
   // Premium entitlement health — a client that believes it is Pro received a
   // server-side denial. This is trend telemetry, never an authorization signal.
   'entitlement-desync': true,
@@ -244,6 +412,11 @@ const EVENTS = {
   'passkey-offer-created': true,
   'passkey-offer-failed': true,
   'passkey-offer-dismissed': true,
+  // Ask-once GitHub star toast. `starred` means the Star button was clicked and
+  // GitHub opened; we cannot see whether the user then starred.
+  'github-star-prompt-shown': true,
+  'github-star-prompt-starred': true,
+  'github-star-prompt-dismissed': true,
   // Mission conversion funnel (ONBOARDING_STRATEGY.md, plan 2026-08-30-001).
   // Picker -> selection -> panel views -> preview -> attributed checkout.
   // `panel-viewed` is global (the funnel needs a denominator) but deduped per
@@ -252,12 +425,38 @@ const EVENTS = {
   // here from Release 0 so dashboards can be built before Release 1 emits
   // them; their emission sites land with the preview component.
   'mission-picker-shown': true,
+  'mission-picker-dismissed': true,
   'mission-selected': true,
   'panel-viewed': true,
   'pro-preview-viewed': true,
   'pro-preview-cta': true,
   'pro-preview-dismissed': true,
   'mission-returned-after-purchase': true,
+  // About-you questionnaire (plan 2026-11-02-001). Carries the surface, the
+  // card mode, and the question id, never the answer or the free text.
+  'about-you-shown': true,
+  'about-you-answered': true,
+  'about-you-skipped': true,
+  // A digest request failed but news was still on screen (retained or saved
+  // copy, or a retry that recovered). Carries outcome, failure kind and
+  // variant only. A failure that left empty panels goes to Sentry instead.
+  'news-digest-degraded': true,
+  // Demand readout for server-side playback (#11410). Once per page load per
+  // action: the metric is the share of sessions that ever take it. Playback
+  // `action` is open | step | live (open carries a banded local snapshot
+  // count); country history `action` is window-change (days) | date-select.
+  // The history upsell click is its own event carrying `allowedDays`, so it
+  // can ride the durable pending-conversion replay across the /pro
+  // navigation. Never a country code or a date.
+  'playback-action': true,
+  'country-history-action': true,
+  'country-history-upsell-click': true,
+  // Earned anonymous soft-wall funnel (#12148). Carries only the closed
+  // trigger enum, never a country code, user id, or email.
+  'soft-wall-shown': true,
+  'soft-wall-cta': true,
+  'soft-wall-dismissed': true,
+  'soft-wall-signup': true,
 } as const;
 
 export type UmamiEvent = keyof typeof EVENTS;
@@ -330,11 +529,17 @@ function handleCollectorOutcome(outcome: CollectorOutcome): void {
   if (!isDurableMarkerResolved(outcome.failure)) return;
 
   if (outcome.eventName === 'checkout-success') clearPendingCheckoutSuccessMarker();
+  if (outcome.eventName === 'dashboard-first-interaction') settleDashboardFirstInteraction();
   if (outcome.eventName === 'mission-returned-after-purchase') settleMissionReturnDelivery();
   if (outcome.eventName === 'checkout-start' && isReplayedCheckoutStart(outcome.requestBody)) {
     noteProFunnelReplayDelivered();
   }
-  if (outcome.eventName === 'checkout-start' || outcome.eventName === 'checkout-failed') {
+  if (
+    outcome.eventName === 'checkout-start'
+    || outcome.eventName === 'checkout-failed'
+    || outcome.eventName === 'pro-banner-click'
+    || outcome.eventName === 'country-history-upsell-click'
+  ) {
     forgetPendingConversion(outcome.eventName);
   }
 }
@@ -358,6 +563,7 @@ function isReplayedCheckoutStart(requestBody: string | undefined): boolean {
 }
 
 function queueUmamiCall(call: QueuedUmamiCall): void {
+  if (isAnalyticsOptedOut()) return;
   // Identity is a latest-snapshot write, not an append-only event. Auth and
   // billing can both publish before the deferred tracker loads; replaying every
   // intermediate snapshot concurrently is both wasteful and the trigger for
@@ -511,6 +717,7 @@ function scheduleTrackRetry(call: Extract<QueuedUmamiCall, { kind: 'track' }>, e
  * the /pro handoff still holds here.
  */
 function clearUnobservableCriticalMarker(call: Extract<QueuedUmamiCall, { kind: 'track' }>): void {
+  if (call.event === 'dashboard-first-interaction') settleDashboardFirstInteraction();
   if (call.event === 'checkout-success') clearPendingCheckoutSuccessMarker();
   if (call.event === 'mission-returned-after-purchase') settleMissionReturnDelivery();
   if (call.event === 'checkout-start' && call.data?.replayed === true) {
@@ -519,6 +726,10 @@ function clearUnobservableCriticalMarker(call: Extract<QueuedUmamiCall, { kind: 
 }
 
 function sendUmamiCall(call: QueuedUmamiCall): boolean {
+  // Report it handled so callers do not queue it for later.
+  if (isAnalyticsOptedOut()) return true;
+  // A newly signed-in account's opt-out may still be on its way: queue.
+  if (accountRestoreHold) return false;
   if (typeof window === 'undefined') return false;
   const umami = window.umami;
   if (!umami) return false;
@@ -562,7 +773,7 @@ function sendUmamiCall(call: QueuedUmamiCall): boolean {
 }
 
 function flushPendingUmamiCalls(): void {
-  if (pendingUmamiCalls.length === 0) return;
+  if (pendingUmamiCalls.length === 0 || accountRestoreHold) return;
   if (typeof window === 'undefined' || !window.umami) return;
   installCollectorFetchGate();
   const calls = pendingUmamiCalls.splice(0, pendingUmamiCalls.length);
@@ -571,6 +782,18 @@ function flushPendingUmamiCalls(): void {
 
 function loadUmamiScript(): void {
   if (umamiLoadStarted || typeof document === 'undefined') return;
+  if (accountRestoreGateEnabled && !accountRestoreGateOpen) {
+    umamiLoadDeferred = true;
+    startAccountRestoreCap();
+    return;
+  }
+  if (isAnalyticsOptedOut()) {
+    // The choice arrived while the load was waiting: keep the tracker off, and
+    // let a later opt-in schedule the load again.
+    safeStorageSet(UMAMI_DISABLED_KEY, '1');
+    umamiLoadScheduled = false;
+    return;
+  }
   installCollectorFetchGate();
   const existing = document.querySelector<HTMLScriptElement>(`script[src="${UMAMI_SCRIPT_SRC}"]`);
   if (existing) {
@@ -614,7 +837,13 @@ function loadUmamiScript(): void {
 
 /** Type-safe Umami wrapper. Safe to call even if the script hasn't loaded. */
 export function track(event: UmamiEvent, data?: Record<string, unknown>): void {
-  const enrichedData = withContentAttribution(data, getContentAttributionForAnalytics());
+  if (event === 'checkout-start' || event === 'checkout-success' || event === 'variant-switch') {
+    const viewport = data?.replayed === true && isViewportBand(data.vw)
+      ? { vw: data.vw }
+      : viewportAnalyticsFields();
+    data = { ...data, ...viewport };
+  }
+  const enrichedData = withFunnelLandingPageFamily(event, data);
   if (!sendUmamiCall({ kind: 'track', event, data: enrichedData })) {
     queueUmamiCall({ kind: 'track', event, data: enrichedData });
   }
@@ -641,7 +870,163 @@ export function trackContentHandoff(): void {
   track('content-handoff', getContentAttributionAnalyticsFields(attribution));
 }
 
-export function initAnalytics(): void {
+/**
+ * Self-hosted builds set VITE_ANALYTICS_ENABLED=false to keep the Umami
+ * script off the page (#11477). Read per call so tests can stub the env.
+ */
+function isAnalyticsBuildEnabled(): boolean {
+  return typeof import.meta.env === 'undefined' || import.meta.env.VITE_ANALYTICS_ENABLED !== 'false';
+}
+
+// ---------------------------------------------------------------------------
+// Account restore gate. On a device that has never stored the opt-out, a
+// signed-in account's choice arrives with its cloud preferences, after the
+// page has started. The dashboard asks initAnalytics to hold the tracker until
+// the visitor is known to be signed out, or the signed-in account's restore
+// has succeeded, so a restored opt-out applies before anything is sent. A
+// restore that fails or never reports back keeps a signed-in account's
+// tracking off (its choice is unknown) and drops queued events; sign-out, a
+// later successful restore or a choice made on this device releases it. The
+// cap only opens the gate when auth itself never resolves.
+// ---------------------------------------------------------------------------
+
+const ACCOUNT_RESTORE_MAX_WAIT_MS = 20_000;
+let accountRestoreGateEnabled = false;
+let accountRestoreGateOpen = false;
+let accountRestoreUserId: string | null = null;
+let umamiLoadDeferred = false;
+let accountRestoreTimer: ReturnType<typeof setTimeout> | null = null;
+const accountRestoreWaiters: Array<() => void> = [];
+// After the gate opens, an account that signs in on the same page holds sends
+// until its own restore settles. `accountRestoreSettledUserId` is the account
+// (null: signed out) whose choice is already in local storage.
+let accountRestoreHold = false;
+let accountRestoreSettledUserId: string | null = null;
+
+/** True while a newly signed-in account's opt-out may still be arriving. */
+export function isAnalyticsHeldForAccountRestore(): boolean {
+  return accountRestoreHold;
+}
+
+function onAccountRestoreCap(): void {
+  accountRestoreTimer = null;
+  if (!accountRestoreGateOpen && accountRestoreUserId === null) {
+    // Auth never reported a signed-in account: no account choice to wait for.
+    openAccountRestoreGate();
+    return;
+  }
+  // A signed-in account whose choice has not arrived: keep tracking off.
+  dropQueuedEvents();
+}
+
+/**
+ * Drop events queued while an account's choice is unknown. The latest identity
+ * snapshot stays queued: it leaves only once a release allows sending, and a
+ * release into an opt-out drops it too.
+ */
+function dropQueuedEvents(): void {
+  for (let index = pendingUmamiCalls.length - 1; index >= 0; index -= 1) {
+    if (pendingUmamiCalls[index]?.kind !== 'identify') pendingUmamiCalls.splice(index, 1);
+  }
+}
+
+function startAccountRestoreCap(): void {
+  if (accountRestoreTimer === null) {
+    accountRestoreTimer = setTimeout(onAccountRestoreCap, ACCOUNT_RESTORE_MAX_WAIT_MS);
+  }
+}
+
+function releaseAccountRestoreHold(): void {
+  if (accountRestoreTimer !== null) clearTimeout(accountRestoreTimer);
+  accountRestoreTimer = null;
+  accountRestoreSettledUserId = accountRestoreUserId;
+  if (!accountRestoreHold) return;
+  accountRestoreHold = false;
+  if (isAnalyticsOptedOut()) pendingUmamiCalls.length = 0;
+  else flushPendingUmamiCalls();
+}
+
+/**
+ * Resolves once the account-restore gate opens (at once when no gate is set),
+ * so other analytics vendors start no earlier than Umami does.
+ */
+export function whenAccountRestoreSettled(): Promise<void> {
+  if (!accountRestoreGateEnabled || accountRestoreGateOpen) return Promise.resolve();
+  startAccountRestoreCap();
+  return new Promise((resolve) => { accountRestoreWaiters.push(resolve); });
+}
+
+function openAccountRestoreGate(): void {
+  if (accountRestoreGateOpen) return;
+  accountRestoreGateOpen = true;
+  if (accountRestoreTimer !== null) clearTimeout(accountRestoreTimer);
+  accountRestoreTimer = null;
+  accountRestoreSettledUserId = accountRestoreUserId;
+  for (const resolve of accountRestoreWaiters.splice(0)) resolve();
+  if (umamiLoadDeferred) {
+    umamiLoadDeferred = false;
+    // Same path as initAnalytics: never reach the collector fetch gate inline.
+    scheduleAfterFirstPaint(loadUmamiScript, 0);
+  }
+}
+
+function onAccountRestoreAuth(state: AuthSession): void {
+  if (!accountRestoreGateEnabled || state.isPending) return;
+  const userId = state.user?.id ?? null;
+  if (accountRestoreGateOpen && userId === accountRestoreUserId) return;
+  // Leaving an account whose choice never reached this device: what it queued
+  // (its identity included) must not go out under the next state.
+  if (
+    userId !== accountRestoreUserId
+    && accountRestoreUserId !== null
+    && accountRestoreUserId !== accountRestoreSettledUserId
+  ) {
+    pendingUmamiCalls.length = 0;
+  }
+  accountRestoreUserId = userId;
+  if (!accountRestoreGateOpen) {
+    if (userId === null) openAccountRestoreGate();
+    return;
+  }
+  if (userId === null || userId === accountRestoreSettledUserId) {
+    // Signed out, or back to an account whose choice is already here.
+    releaseAccountRestoreHold();
+    return;
+  }
+  accountRestoreHold = true;
+  startAccountRestoreCap();
+}
+
+function onAccountRestoreFinished(event: Event): void {
+  const detail = (event as CustomEvent<{ accountId?: string; outcome?: string }>).detail;
+  const accountId = detail?.accountId;
+  if (!accountId || accountId !== accountRestoreUserId) return;
+  if (detail?.outcome === 'error') {
+    // The account's choice may not have reached this device. Stay held.
+    dropQueuedEvents();
+    return;
+  }
+  settleAccountRestore();
+}
+
+/** The current account's choice is on this device: open the gate or end the hold. */
+function settleAccountRestore(): void {
+  if (accountRestoreGateEnabled && !accountRestoreGateOpen) openAccountRestoreGate();
+  else releaseAccountRestoreHold();
+}
+
+export function initAnalytics(options: { waitForAccountRestore?: boolean } = {}): void {
+  if (!isAnalyticsBuildEnabled()) return;
+  if (options.waitForAccountRestore && !accountRestoreGateEnabled && !accountRestoreGateOpen) {
+    accountRestoreGateEnabled = true;
+  }
+  if (isAnalyticsOptedOut()) {
+    // Keep a flag synced from another device effective for Umami's own check.
+    safeStorageSet(UMAMI_DISABLED_KEY, '1');
+    return;
+  }
+  // An explicit opt-in (from another device too) lifts our earlier Umami flag.
+  if (safeStorageGet(ANALYTICS_OPT_OUT_KEY) === '0') safeStorageRemove(UMAMI_DISABLED_KEY);
   if (umamiLoadScheduled || typeof window === 'undefined' || typeof document === 'undefined') return;
   umamiLoadScheduled = true;
   scheduleAfterFirstPaint(loadUmamiScript, 3000);
@@ -701,12 +1086,19 @@ function _syncIdentity(): void {
  */
 export function initAuthAnalytics(): void {
   if (_unsubAuth) return;
+  registerSignInEscapeFunnel({ shown: trackSignUpEscapeShown, clicked: trackSignUpEscapeClicked });
 
+  if (typeof window !== 'undefined') {
+    window.addEventListener(CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT, onAccountRestoreFinished);
+    window.addEventListener(CLOUD_PREFS_APPLIED_EVENT, onCloudPrefsApplied);
+  }
   _unsubAuth = subscribeAuthState((state) => {
+    onAccountRestoreAuth(state);
     const prevUserId = _lastAuth?.user?.id ?? null;
     const nextUserId = state.user?.id ?? null;
     if (prevUserId !== nextUserId) {
       _lastSub = null;
+      if (nextUserId !== null) trackSignUpEscapeSignedIn(getClerkUserCreatedAt());
       // Detect a genuine sign-UP (not a sign-in). Null→non-null id transition
       // plus a createdAt within FRESH_SIGNUP_WINDOW_MS of now means Clerk
       // just created this account. Firing trackSignUp on the button click
@@ -743,6 +1135,10 @@ export function initAuthAnalytics(): void {
 
 /** Tear down auth + billing listeners. Symmetric with initAuthAnalytics(). */
 export function destroyAuthAnalytics(): void {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener(CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT, onAccountRestoreFinished);
+    window.removeEventListener(CLOUD_PREFS_APPLIED_EVENT, onCloudPrefsApplied);
+  }
   _unsubAuth?.();
   _unsubBilling?.();
   _unsubAuth = null;
@@ -799,11 +1195,144 @@ export function consumeSignUpResumed(): boolean {
   return resumed;
 }
 
-export function trackAnalystControlAction(actionType: string, status: string, reason?: string): void {
+const signUpEscapeFunnel = createSignUpEscapeFunnel({
+  surface: 'dashboard',
+  track: (event, data) => track(event, data),
+  // track() only queues in memory until the Umami script loads; keep the
+  // marker until then so an unload cannot drop the completion.
+  canDeliver: () => typeof window !== 'undefined' && Boolean(window.umami),
+});
+
+export function trackSignUpEscapeShown(signInAttemptId: string | null): void {
+  signUpEscapeFunnel.shown(signInAttemptId);
+}
+
+export function trackSignUpEscapeClicked(): void {
+  signUpEscapeFunnel.clicked();
+}
+
+export function trackSignUpEscapeSignedIn(createdAtMs: number | null): void {
+  signUpEscapeFunnel.signedIn(createdAtMs);
+}
+
+export const ANALYST_TIER_BUCKETS = [
+  'pro',
+  'business',
+  'enterprise',
+  'api_key',
+  'self_host',
+  'free',
+  'anonymous',
+  'unknown',
+] as const;
+
+export type AnalystTierBucket = (typeof ANALYST_TIER_BUCKETS)[number];
+
+const ANALYST_TIER_SET: ReadonlySet<string> = new Set(ANALYST_TIER_BUCKETS);
+
+export const ANALYST_ENTRY_SURFACES = [
+  'floating-hud',
+  'mobile-strip',
+  'command-palette',
+  'activation',
+] as const;
+
+export type AnalystEntrySurface = (typeof ANALYST_ENTRY_SURFACES)[number];
+
+const ANALYST_ENTRY_SURFACE_SET: ReadonlySet<string> = new Set(ANALYST_ENTRY_SURFACES);
+
+export const ANALYST_ENTRY_ANGLES = [
+  'open',
+  'situation',
+  'risks',
+  'markets',
+  'conflicts',
+  'energy',
+  'tech',
+  'macro',
+  'positive',
+] as const;
+
+export type AnalystEntryAngle = (typeof ANALYST_ENTRY_ANGLES)[number];
+
+const ANALYST_ENTRY_ANGLE_SET: ReadonlySet<string> = new Set(ANALYST_ENTRY_ANGLES);
+
+/**
+ * Map the current account's plan/grant into a closed-vocabulary tier bucket
+ * for WM Analyst telemetry (#11508). Never accepts or derives from prompt text
+ * (#5741).
+ */
+export function bucketAnalystTier(input: {
+  planKey?: string | null;
+  accessGrant?: string | null;
+  hasUser?: boolean;
+}): AnalystTierBucket {
+  if (input.accessGrant !== 'none') {
+    const normalizedPlan = typeof input.planKey === 'string' ? input.planKey.trim().toLowerCase() : '';
+    if (normalizedPlan) {
+      if (normalizedPlan.includes('enterprise')) return 'enterprise';
+      if (normalizedPlan.includes('business')) return 'business';
+      if (normalizedPlan.includes('pro') || normalizedPlan.includes('starter') || normalizedPlan.includes('plus')) {
+        return 'pro';
+      }
+    }
+  }
+  switch (input.accessGrant) {
+    case 'api_key':
+      return 'api_key';
+    case 'self_host_key':
+      return 'self_host';
+    case 'pro_user':
+    case 'auth_role':
+      return 'pro';
+    default:
+      break;
+  }
+  if (typeof input.hasUser === 'boolean') {
+    return input.hasUser ? 'free' : 'anonymous';
+  }
+  return 'unknown';
+}
+
+export function trackAnalystQuestionSent(tier: AnalystTierBucket | string): void {
+  const safeTier: AnalystTierBucket = ANALYST_TIER_SET.has(tier) ? (tier as AnalystTierBucket) : 'unknown';
+  track('analyst-question-sent', { tier: safeTier });
+}
+
+export function trackAnalystEntryClick(props: {
+  surface: AnalystEntrySurface | string;
+  angle: AnalystEntryAngle | string;
+  tier: AnalystTierBucket | string;
+}): void {
+  const surface: AnalystEntrySurface = ANALYST_ENTRY_SURFACE_SET.has(props.surface)
+    ? (props.surface as AnalystEntrySurface)
+    : 'floating-hud';
+  const angle: AnalystEntryAngle = ANALYST_ENTRY_ANGLE_SET.has(props.angle)
+    ? (props.angle as AnalystEntryAngle)
+    : 'open';
+  const tier: AnalystTierBucket = ANALYST_TIER_SET.has(props.tier)
+    ? (props.tier as AnalystTierBucket)
+    : 'unknown';
+  track('analyst-entry-click', { surface, angle, tier });
+}
+
+/**
+ * Record WM Analyst dashboard-control lifecycle outcomes.
+ * Closed-vocabulary status values support post-release quality metrics:
+ *   - Undo rate: `undone` / (`applied` where tier === 'auto_undo')
+ *   - Confirm/handoff CTR: (`confirmed` + `applied` where tier !== 'auto_undo') / `proposed`
+ */
+export function trackAnalystControlAction(
+  actionType: string,
+  status: string,
+  reason?: string,
+  tier?: string,
+): void {
   track('analyst-control-action', {
     actionType,
     status,
     ...(reason ? { reason } : {}),
+    ...(tier ? { tier } : {}),
   });
 }
 
@@ -885,10 +1414,6 @@ export function isLikelyFreshSignup(
   return age >= -FRESH_SIGNUP_CLOCK_SKEW_MS && age <= FRESH_SIGNUP_WINDOW_MS;
 }
 
-export function trackSignOut(): void {
-  track('sign-out');
-}
-
 /**
  * Passkey offer funnel.
  *
@@ -902,6 +1427,10 @@ export function trackSignOut(): void {
  * Umami event to the Clerk id, so these are per-user records of a
  * security-posture change and should be treated as such.
  */
+export function trackGithubStarPrompt(outcome: 'shown' | 'starred' | 'dismissed'): void {
+  track(`github-star-prompt-${outcome}`);
+}
+
 export function trackPasskeyOfferShown(): void {
   track('passkey-offer-shown');
 }
@@ -929,6 +1458,7 @@ export function trackPasskeyOfferDismissed(): void {
  * across the shared module import in tests/secondary-startup.test.mts.
  */
 export function resetAnalyticsForTesting(): void {
+  dashboardInteractionTracked = false;
   resetCollectorTransportForTesting();
   clearScheduledIdentityRetry();
   identifyDeliveryGeneration += 1;
@@ -939,13 +1469,28 @@ export function resetAnalyticsForTesting(): void {
   umamiLoadScheduled = false;
   umamiLoadStarted = false;
   umamiLoadAttempts = 0;
+  accountRestoreGateEnabled = false;
+  accountRestoreGateOpen = false;
+  accountRestoreUserId = null;
+  umamiLoadDeferred = false;
+  if (accountRestoreTimer !== null) clearTimeout(accountRestoreTimer);
+  accountRestoreTimer = null;
+  accountRestoreWaiters.length = 0;
+  accountRestoreHold = false;
+  accountRestoreSettledUserId = null;
   latestIdentityRevision = 0;
   proFunnelReplaysAwaitingDelivery = 0;
   layoutCustomizationsSent.clear();
+  historyDemandSent.clear();
+  resetLandingUtm();
 }
 
 export function trackGateHit(feature: string): void {
   track('gate-hit', { feature });
+}
+
+export function trackPanelGateClick(panel: string, reason: 'anonymous' | 'free_tier'): void {
+  track('panel-gate-click', { panel, reason });
 }
 
 // ---------------------------------------------------------------------------
@@ -992,7 +1537,7 @@ const CONVERSION_PENDING_KEY = 'wm-conversion-pending';
 const CONVERSION_PENDING_LIMIT = 5;
 
 type PendingConversion = {
-  event: 'checkout-start' | 'checkout-failed';
+  event: 'checkout-start' | 'checkout-failed' | 'pro-banner-click' | 'country-history-upsell-click';
   data: Record<string, unknown>;
 };
 
@@ -1010,7 +1555,8 @@ function readPendingConversions(): PendingConversion[] {
     return items.filter((item): item is PendingConversion => {
       if (!item || typeof item !== 'object') return false;
       const { event, data } = item as { event?: unknown; data?: unknown };
-      return (event === 'checkout-start' || event === 'checkout-failed')
+      return (event === 'checkout-start' || event === 'checkout-failed' || event === 'pro-banner-click'
+        || event === 'country-history-upsell-click')
         && Boolean(data) && typeof data === 'object';
     }).slice(0, CONVERSION_PENDING_LIMIT);
   } catch {
@@ -1028,8 +1574,10 @@ function writePendingConversions(items: PendingConversion[]): void {
 }
 
 function rememberPendingConversion(event: PendingConversion['event'], data: Record<string, unknown>): void {
+  const landingPageFamily = withFunnelLandingPageFamily(event, data)?.landingPageFamily;
+  const stored = landingPageFamily ? { ...data, landingPageFamily } : data;
   const items = readPendingConversions();
-  items.push({ event, data });
+  items.push({ event, data: stored });
   writePendingConversions(items.slice(-CONVERSION_PENDING_LIMIT));
 }
 
@@ -1059,10 +1607,18 @@ function sanitizePendingConversionData(
   event: PendingConversion['event'],
   data: Record<string, unknown>,
 ): Record<string, unknown> {
+  if (event === 'pro-banner-click') {
+    return { state: data.state === 'lapsed' || data.state === 'promo' ? data.state : 'upgrade' };
+  }
+  if (event === 'country-history-upsell-click') {
+    return { allowedDays: data.allowedDays === 90 ? 90 : 7 };
+  }
+  const landingFamily = canonicalizeLandingPageFamily(data.landingPageFamily);
   if (event === 'checkout-failed') {
     const status = data.status;
     return {
       status: typeof status === 'string' && CHECKOUT_FAILED_STATUSES.has(status) ? status : 'other',
+      ...(landingFamily !== 'unknown' ? { landingPageFamily: landingFamily } : {}),
     };
   }
   const out: Record<string, unknown> = {
@@ -1076,6 +1632,8 @@ function sanitizePendingConversionData(
   if (typeof data.panelKey === 'string') out.panelKey = bucketPanelKeyForAnalytics(data.panelKey);
   if (typeof data.variant === 'string' && isSiteVariant(data.variant)) out.variant = data.variant;
   if (data.deviceClass === 'mobile' || data.deviceClass === 'desktop') out.deviceClass = data.deviceClass;
+  if (isViewportBand(data.vw)) out.vw = data.vw;
+  if (landingFamily !== 'unknown') out.landingPageFamily = landingFamily;
   return out;
 }
 
@@ -1139,6 +1697,7 @@ export function trackCheckoutStart(
     });
   const data: Record<string, unknown> = {
     ...funnelFields,
+    ...viewportAnalyticsFields(),
     productId: bucketProductIdForAnalytics(productId),
     surface: context.eventSurface,
     authed,
@@ -1179,12 +1738,14 @@ function clearPendingCheckoutSuccessMarker(): void {
  * overlay session-flag path (see panel-layout.ts checkout-return wiring).
  */
 export function trackCheckoutSuccess(source: 'url-return' | 'overlay-flag'): void {
+  const viewport = viewportAnalyticsFields();
   try {
-    window.sessionStorage.setItem(CHECKOUT_SUCCESS_PENDING_KEY, source);
+    window.sessionStorage.setItem(CHECKOUT_SUCCESS_PENDING_KEY,
+      viewport.vw ? JSON.stringify({ source, ...viewport }) : source);
   } catch {
     // Storage denied — fall back to fire-and-hope, matching every other event.
   }
-  track('checkout-success', { source });
+  track('checkout-success', { source, ...viewport });
 }
 
 /**
@@ -1202,7 +1763,18 @@ export function replayPendingCheckoutSuccess(): void {
     return;
   }
   if (!source) return;
-  track('checkout-success', { source, replayed: true });
+  let vw: ViewportBand | undefined;
+  if (source !== 'url-return' && source !== 'overlay-flag') {
+    try {
+      const stored = JSON.parse(source);
+      source = stored?.source;
+      if (isViewportBand(stored?.vw)) vw = stored.vw;
+    } catch {
+      return;
+    }
+  }
+  if (source !== 'url-return' && source !== 'overlay-flag') return;
+  track('checkout-success', { source, ...(vw ? { vw } : {}), replayed: true });
 }
 
 /**
@@ -1282,7 +1854,14 @@ export function replayPendingProFunnelEvents(): void {
   }
   if (!raw) return;
 
-  const sanitized: Array<{ productId: string; surface: 'pro-page' | 'pro-resume'; authed: boolean }> = [];
+  const sanitized: Array<{
+    productId: string;
+    surface: 'pro-page' | 'pro-resume';
+    authed: boolean;
+    newAccount?: boolean;
+    vw?: ViewportBand;
+    landingPageFamily?: ContentLandingPageFamily;
+  }> = [];
   try {
     const items: unknown = JSON.parse(raw);
     if (Array.isArray(items)) {
@@ -1291,10 +1870,14 @@ export function replayPendingProFunnelEvents(): void {
         const { event, data } = item as { event?: unknown; data?: unknown };
         if (event !== 'checkout-start' || !data || typeof data !== 'object') continue;
         const d = data as Record<string, unknown>;
+        const landingFamily = canonicalizeLandingPageFamily(d.landingPageFamily);
         sanitized.push({
           productId: bucketProductIdForAnalytics(String(d.productId ?? '')),
           surface: d.surface === 'pro-resume' ? 'pro-resume' : 'pro-page',
           authed: Boolean(d.authed),
+          ...(typeof d.newAccount === 'boolean' ? { newAccount: d.newAccount } : {}),
+          ...(isViewportBand(d.vw) ? { vw: d.vw } : {}),
+          ...(landingFamily !== 'unknown' ? { landingPageFamily: landingFamily } : {}),
         });
       }
     }
@@ -1334,10 +1917,92 @@ export function replayPendingProFunnelEvents(): void {
 const CHECKOUT_FAILED_STATUSES = new Set(['failed', 'declined', 'cancelled', 'canceled']);
 
 /** Fired when a checkout return reconciles as failed/declined/cancelled. */
+/**
+ * A click on the free-user Pro strip. It navigates straight to /pro, often
+ * before the deferred tracker loads, so a durable copy replays on the next
+ * dashboard boot until the collector confirms the write.
+ */
+export function trackProBannerClick(state: 'upgrade' | 'lapsed' | 'promo'): void {
+  const data = { state };
+  rememberPendingConversion('pro-banner-click', data);
+  track('pro-banner-click', data);
+}
+
 export function trackCheckoutFailed(rawStatus: string): void {
   const status = CHECKOUT_FAILED_STATUSES.has(rawStatus) ? rawStatus : 'other';
   rememberPendingConversion('checkout-failed', { status });
   track('checkout-failed', { status });
+}
+
+/**
+ * Fired when POST /api/create-checkout cannot hand the buyer a hosted checkout
+ * URL and shows the checkout-unavailable error surface. Closed vocabulary only
+ * so the daily checkout-availability readout sees client-side network/edge
+ * blocks even when zero requests reach Vercel or Convex.
+ */
+export function trackCheckoutUnavailable(
+  reason: CheckoutUnavailableReason,
+  productId?: string,
+): void {
+  if (!isCheckoutUnavailableReason(reason)) return;
+  track(CHECKOUT_UNAVAILABLE_EVENT, {
+    surface: 'dashboard',
+    reason,
+    ...(productId ? { productId: bucketProductIdForAnalytics(productId) } : {}),
+  });
+}
+
+const emittedDashboardAuthUnavailableReasons = new Set<AuthUnavailableReason>();
+
+/** Test-only reset for per-session auth-unavailable deduplication. */
+export function resetAuthUnavailableDedupeForTesting(): void {
+  emittedDashboardAuthUnavailableReasons.clear();
+}
+
+/**
+ * Fired when an interactive Sign in / Create account click fails on the
+ * dashboard (Clerk UMD load timeout/failure, UI components not ready, or
+ * desktop sign-in failure). Closed vocabulary only so daily readouts catch
+ * auth bottlenecks even when client Sentry ingest is blocked. Deduplicated
+ * per page session by reason so repeated clicks by one user do not inflate
+ * the daily readout threshold.
+ */
+export function trackAuthUnavailable(
+  reason: AuthUnavailableReason,
+  action: AuthUnavailableAction,
+): void {
+  if (!isAuthUnavailableReason(reason)) return;
+  if (emittedDashboardAuthUnavailableReasons.has(reason)) return;
+  emittedDashboardAuthUnavailableReasons.add(reason);
+  track(AUTH_UNAVAILABLE_EVENT, {
+    surface: 'dashboard',
+    reason,
+    action,
+  });
+}
+
+/** Handle a typed `wm:auth-unavailable` DOM event dispatched by `clerk.ts`. */
+export function handleAuthUnavailableDomEvent(event: Event): void {
+  const detail = (event as CustomEvent<Partial<AuthUnavailableDomDetail> | undefined>).detail;
+  if (
+    detail
+    && isAuthUnavailableReason(detail.reason)
+    && isAuthUnavailableAction(detail.action)
+  ) {
+    trackAuthUnavailable(detail.reason, detail.action);
+  }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener(AUTH_UNAVAILABLE_DOM_EVENT, handleAuthUnavailableDomEvent);
+}
+
+/**
+ * Fired when a paid buyer returns from Dodo and Pro entitlement does not
+ * unlock within the 30s post-checkout wait window.
+ */
+export function trackCheckoutEntitlementTimeout(): void {
+  track(CHECKOUT_ENTITLEMENT_TIMEOUT_EVENT, { surface: 'dashboard' });
 }
 
 const API_ACTIONS = ['key-created', 'key-revoked'] as const;
@@ -1347,6 +2012,15 @@ export type ApiActionName = (typeof API_ACTIONS)[number];
 export function trackApiAction(action: ApiActionName): void {
   if (!API_ACTIONS.includes(action)) return;
   track('api-action', { action });
+}
+
+/**
+ * Settings → AI Agents: a user started connecting an agent. `client` is a
+ * closed catalog id; the caller resolves it against the catalog so this chunk
+ * never carries the catalog itself (analytics bundle budget).
+ */
+export function trackAgentConnect(client: McpAgentClientId, method: 'link' | 'copy'): void {
+  track('agent-connect', { client, method });
 }
 
 // ---------------------------------------------------------------------------
@@ -1398,34 +2072,16 @@ export function trackProActivation(
 // ---------------------------------------------------------------------------
 
 export function trackEvent(_name: string, _props?: Record<string, unknown>): void {}
-export function trackEventBeforeUnload(_name: string, _props?: Record<string, unknown>): void {}
 
 // ---------------------------------------------------------------------------
 // Mission conversion funnel (ONBOARDING_STRATEGY.md, plan 2026-08-30-001)
 // ---------------------------------------------------------------------------
 
-/**
- * Keep 768 in sync with MOBILE_BREAKPOINT_PX in src/utils/index.ts (and the
- * matching media query noted in src/styles/main.css). Duplicated literally
- * rather than imported so the analytics module graph stays free of the utils
- * barrel, which is not safely importable under node for tests.
- */
-const MISSION_FUNNEL_MOBILE_BREAKPOINT_PX = 768;
-
 function analyticsDeviceClass(): 'mobile' | 'desktop' {
   if (typeof window === 'undefined') return 'desktop';
-  return window.innerWidth <= MISSION_FUNNEL_MOBILE_BREAKPOINT_PX ? 'mobile' : 'desktop';
+  return window.innerWidth <= MOBILE_BREAKPOINT_PX ? 'mobile' : 'desktop';
 }
 
-/**
- * Mission-id vocabulary and storage key, duplicated literally from
- * src/services/mission-presets.ts and pinned against it by
- * tests/mission-funnel-events.test.mts. Importing mission-presets here would
- * drag config/panels' side-effectful chain (runtime-config registers window
- * listeners at import) into the analytics module graph — the same reason
- * KNOWN_PRODUCT_IDS is a separate generated module (#5165).
- */
-const MISSION_PRESET_STORAGE_KEY = 'worldmonitor-mission-preset-v1';
 const KNOWN_MISSION_IDS = new Set<string>(MISSION_PRESET_IDS);
 
 /** Unknown mission ids collapse to 'unknown' — closed vocabulary, like productId. */
@@ -1518,12 +2174,21 @@ export function trackPanelView(panelId: string): void {
 }
 
 export type MissionPickerTrigger = 'auto' | 'manual' | 'agent';
+export type MissionPickerDismissReason = 'close' | 'escape' | 'outside' | 'keep-default';
 
 export function trackMissionPickerShown(
   trigger: MissionPickerTrigger,
   surface: 'desktop' | 'mobile',
 ): void {
   track('mission-picker-shown', { trigger, surface, ...missionFunnelFields() });
+}
+
+export function trackMissionPickerDismissed(
+  trigger: MissionPickerTrigger,
+  surface: 'desktop' | 'mobile',
+  reason: MissionPickerDismissReason,
+): void {
+  track('mission-picker-dismissed', { trigger, surface, reason, ...missionFunnelFields() });
 }
 
 /** `source: 'agent'` marks WebMCP-applied presets so the human funnel can be read clean. */
@@ -1664,12 +2329,9 @@ export function replayPendingMissionReturn(): void {
     state.context.eventSurface,
   );
 }
-
-export function trackApiKeysSnapshot(): void {}
 export function trackUpdateShown(_current: string, _remote: string): void {}
 export function trackUpdateClicked(_version: string): void {}
 export function trackUpdateDismissed(_version: string): void {}
-export function trackDownloadBannerDismissed(): void {}
 
 // ---------------------------------------------------------------------------
 // Search
@@ -1764,12 +2426,103 @@ export function trackLayoutCustomized(kind: LayoutCustomizationKind): void {
   track('layout-customize', { kind });
 }
 
+export type PlaybackAction = 'open' | 'step' | 'live';
+export type CountryHistoryAction = 'window-change' | 'date-select';
+
+// Once per page load per action (#11410). A slider drag fires `input` per
+// pixel; only the first one says anything about demand.
+const historyDemandSent = new Set<string>();
+
+function playbackSnapshotBand(count: number | null): string {
+  // null: the browser blocked site storage, so the count is unknown.
+  if (count === null) return 'blocked';
+  // The dashboard saves one snapshot per 15 minutes it is open: 96 is a day of
+  // open time, 672 the full 7-day retention.
+  if (count <= 0) return '0';
+  if (count < 96) return '1-95';
+  if (count < 672) return '96-671';
+  return '672+';
+}
+
+/** `snapshots` is the local snapshot count on open, or null when storage is blocked. */
+export function trackPlaybackAction(action: PlaybackAction, snapshots: number | null = 0): void {
+  // A blocked open is kept apart so a later open with storage allowed (the
+  // control rechecks on every open) still reports its real count.
+  const key = action === 'open' && snapshots === null ? 'playback:open:blocked' : `playback:${action}`;
+  if (historyDemandSent.has(key)) return;
+  historyDemandSent.add(key);
+  track('playback-action', action === 'open'
+    ? { action, snapshots: playbackSnapshotBand(snapshots) }
+    : { action });
+}
+
+export function trackCountryHistoryAction(
+  action: CountryHistoryAction,
+  data?: { days?: number },
+): void {
+  const key = `country-history:${action}`;
+  if (historyDemandSent.has(key)) return;
+  historyDemandSent.add(key);
+  track('country-history-action', { action, ...data });
+}
+
+/**
+ * The upsell link navigates to /pro in the same tab, often before the deferred
+ * tracker loads, so the click is kept durable and replayed on the next
+ * dashboard boot, like pro-banner-click.
+ */
+export function trackCountryHistoryUpsellClick(allowedDays: number): void {
+  if (historyDemandSent.has('country-history:upsell-click')) return;
+  historyDemandSent.add('country-history:upsell-click');
+  const data = { allowedDays };
+  rememberPendingConversion('country-history-upsell-click', data);
+  track('country-history-upsell-click', data);
+}
+
 // ---------------------------------------------------------------------------
 // App-wide settings
 // ---------------------------------------------------------------------------
 
 export function trackVariantSwitch(from: string, to: string): void {
   track('variant-switch', { from, to });
+}
+
+export type DashboardInteractionTarget = 'map' | 'panel' | 'live-news' | 'switcher' | 'search' | 'signin' | 'upgrade';
+const DASHBOARD_INTERACTION_KEY = 'wm-dashboard-first-interaction';
+let dashboardInteractionTracked = false;
+
+/** Tab-session scope, matching the dashboard's other session analytics guards. */
+export function trackDashboardFirstInteraction(target: DashboardInteractionTarget): void {
+  if (dashboardInteractionTracked) return;
+  const data = { ...viewportAnalyticsFields(), target };
+  try {
+    if (window.sessionStorage.getItem(DASHBOARD_INTERACTION_KEY)) return;
+    window.sessionStorage.setItem(DASHBOARD_INTERACTION_KEY, JSON.stringify(data));
+  } catch {
+    // Denied storage still permits at most one event in this document.
+  }
+  dashboardInteractionTracked = true;
+  track('dashboard-first-interaction', data);
+}
+
+function settleDashboardFirstInteraction(): void {
+  try { window.sessionStorage.setItem(DASHBOARD_INTERACTION_KEY, '1'); } catch { /* document guard remains */ }
+}
+
+/** Replay only an actual prior touch, never create an event for an idle visit. */
+export function replayPendingDashboardFirstInteraction(): void {
+  if (dashboardInteractionTracked) return;
+  try {
+    const raw = window.sessionStorage.getItem(DASHBOARD_INTERACTION_KEY);
+    if (!raw || raw === '1') return;
+    const data = JSON.parse(raw);
+    if (!['map', 'panel', 'live-news', 'switcher', 'search', 'signin', 'upgrade'].includes(data?.target)) return;
+    dashboardInteractionTracked = true;
+    track('dashboard-first-interaction', {
+      ...(isViewportBand(data.vw) ? { vw: data.vw } : viewportAnalyticsFields()),
+      target: data.target,
+    });
+  } catch { /* unavailable or malformed storage cannot replay */ }
 }
 
 export function trackThemeChanged(theme: string): void {
@@ -1826,4 +2579,45 @@ export function trackFindingClicked(_id: string, _source: string, _type: string,
 
 export function trackDeeplinkOpened(_type: string, _target: string): void {
   // No-op: not useful for analytics.
+}
+
+export type SoftWallTrigger =
+  | 'country-brief-follow'
+  | 'country-brief-3rd'
+  | 'workspace-save';
+
+const SOFT_WALL_TRIGGERS: ReadonlySet<SoftWallTrigger> = new Set([
+  'country-brief-follow',
+  'country-brief-3rd',
+  'workspace-save',
+]);
+
+export function normalizeSoftWallTrigger(trigger: string): SoftWallTrigger | null {
+  return SOFT_WALL_TRIGGERS.has(trigger as SoftWallTrigger)
+    ? (trigger as SoftWallTrigger)
+    : null;
+}
+
+export function trackSoftWallShown(trigger: SoftWallTrigger): void {
+  const normalized = normalizeSoftWallTrigger(trigger);
+  if (!normalized) return;
+  track('soft-wall-shown', { trigger: normalized });
+}
+
+export function trackSoftWallCta(trigger: SoftWallTrigger): void {
+  const normalized = normalizeSoftWallTrigger(trigger);
+  if (!normalized) return;
+  track('soft-wall-cta', { trigger: normalized });
+}
+
+export function trackSoftWallDismissed(trigger: SoftWallTrigger): void {
+  const normalized = normalizeSoftWallTrigger(trigger);
+  if (!normalized) return;
+  track('soft-wall-dismissed', { trigger: normalized });
+}
+
+export function trackSoftWallSignup(trigger: SoftWallTrigger): void {
+  const normalized = normalizeSoftWallTrigger(trigger);
+  if (!normalized) return;
+  track('soft-wall-signup', { trigger: normalized });
 }

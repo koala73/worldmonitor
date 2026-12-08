@@ -1,0 +1,828 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, test } from "vitest";
+import {
+  type LifecycleExperimentReadout,
+  computeReturnLift,
+  emptyCohortMetrics,
+  emptyStages,
+} from "../lifecycle/readout";
+import { errorAdapterResult, okAdapterResult } from "../readouts/adapters/index";
+import type { PreclassifierSummary, ScoreLogRow } from "../readouts/adapters/redisShadow";
+import { renderDailyDigestEmail } from "../readouts/renderDigest";
+import {
+  CURRENT_FEED_CAP,
+  MAX_CAPTURE_GAP_MS,
+  MAX_GOOGLE_GAP_MS,
+  RUN_OVERDUE_MS,
+  dayStatus,
+  evaluateAlertPreclassifierLoss,
+  windowDays,
+} from "../readouts/specs/alertPreclassifierLoss";
+import {
+  STALE_DELIVERY_MS,
+  evaluateAlertQuality,
+  snapshotOf,
+  summarizeAlertQuality,
+} from "../readouts/specs/alertQuality";
+import { evaluateLifecycleReadout } from "../readouts/specs/lifecycleExperiment";
+import { READOUT_SPECS, toSpecMetadata, validateSpecRegistry } from "../readouts/specs/registry";
+import {
+  ANSWER_PAGE_QUESTION_IDS,
+  evaluateSeoAnswerPages,
+} from "../readouts/specs/seoAnswerPages";
+import {
+  ESCAPE_BASELINE,
+  ESCAPE_EXPERIMENT_END_MS,
+  ESCAPE_EXPERIMENT_START_MS,
+  computeAccountRise,
+  evaluateSignUpEscape,
+} from "../readouts/specs/signUpEscape";
+import type { DigestRenderedData, ReadoutSpecDefinition } from "../readouts/types";
+
+const golden = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, "./fixtures/readoutGolden/golden.json"), "utf8"),
+);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function makeCleanPreclassifierDay(day: string, overrides: Partial<PreclassifierSummary> = {}): PreclassifierSummary {
+  return {
+    v: 1,
+    day,
+    generatedAt: Date.parse(`${day}T12:15:00Z`) + 2 * DAY_MS,
+    referenceStories: { alertable: 150, all: 190 },
+    lost: { stories: 3, critical: 0, high: 1 },
+    notAlertableLost: 4,
+    gates: { feed_cap: 3 },
+    notAlertGates: { feed_cap: 4 },
+    lostCritical: [],
+    fuzzyCritical: 0,
+    classifier: { llm: true, ready: true, verdicts: 3, wanted: 3, fallbacks: 0 },
+    settled: true,
+    coverage: {
+      runs: 48,
+      largestGapMs: 30 * 60_000,
+      partial: false,
+      googleRuns: 48,
+      googleLargestGapMs: 30 * 60_000,
+      feedFailures: 0,
+    },
+    capNeed: [],
+    ...overrides,
+  };
+}
+
+describe("golden parity across all five ported readouts + extensibility", () => {
+  test("#11616 lifecycle-experiment parity: mature lift, early sample, wind-down, and holdout-leak immediate alert", () => {
+    const buildReadout = (opts: {
+      tMature: number;
+      tRet: number;
+      hMature: number;
+      hRet: number;
+      holdoutLeak?: number;
+      enabled?: boolean;
+    }): LifecycleExperimentReadout => {
+      const treatment = {
+        ...emptyCohortMetrics(),
+        enrolled: opts.tMature + 10,
+        matureDay8: opts.tMature,
+        returnedDay8: opts.tRet,
+        matureDay2: opts.tMature,
+        returnedDay2: opts.tRet,
+      };
+      const holdout = {
+        ...emptyCohortMetrics(),
+        enrolled: opts.hMature + 5,
+        matureDay8: opts.hMature,
+        returnedDay8: opts.hRet,
+        matureDay2: opts.hMature,
+        returnedDay2: opts.hRet,
+        holdoutLeakSent: opts.holdoutLeak ?? 0,
+      };
+      return {
+        generatedAt: Date.parse("2026-12-21T14:35:00Z"),
+        cutoffMs: Date.parse("2026-12-04T21:45:00Z"),
+        enabled: opts.enabled ?? true,
+        truncated: false,
+        treatmentTruncated: false,
+        holdoutTruncated: false,
+        treatment,
+        holdout,
+        stages: emptyStages(),
+        topSkipReasons: [],
+        day8ReturnComparison: computeReturnLift(
+          { returned: opts.tRet, mature: opts.tMature },
+          { returned: opts.hRet, mature: opts.hMature },
+        ),
+        day2ReturnComparison: computeReturnLift(
+          { returned: opts.tRet, mature: opts.tMature },
+          { returned: opts.hRet, mature: opts.hMature },
+        ),
+      };
+    };
+
+    // Early sample (<20/arm) -> INCONCLUSIVE, running, needsAction false
+    const early = evaluateLifecycleReadout(
+      okAdapterResult("convex-table", buildReadout({ tMature: 15, tRet: 6, hMature: 10, hRet: 2 })),
+      { period: "2026-W52", now: Date.parse("2026-12-21T14:35:00Z") },
+    );
+    expect(early.verdict).toBe("INCONCLUSIVE");
+    expect(early.needsAction).toBe(false);
+    expect(early.immediateAlerts).toHaveLength(0);
+
+    // Significant positive lift (>=20/arm, +20 pp, p<0.01) -> PASS, needsAction true
+    const pass = evaluateLifecycleReadout(
+      okAdapterResult("convex-table", buildReadout({ tMature: 200, tRet: 80, hMature: 50, hRet: 10 })),
+      { period: "2026-W52", now: Date.parse("2026-12-21T14:35:00Z") },
+    );
+    expect(pass.verdict).toBe("PASS");
+    expect(pass.needsAction).toBe(true);
+    expect(pass.primaryNumeric).toBeCloseTo(20, 4);
+
+    // Holdout leak -> BROKEN + immediate red alert even during wind-down
+    const leak = evaluateLifecycleReadout(
+      okAdapterResult(
+        "convex-table",
+        buildReadout({ tMature: 200, tRet: 80, hMature: 50, hRet: 10, holdoutLeak: 2, enabled: false }),
+      ),
+      { period: "2026-W52", now: Date.parse("2026-12-21T14:35:00Z") },
+    );
+    expect(leak.verdict).toBe("BROKEN");
+    expect(leak.immediateAlerts).toHaveLength(1);
+    expect(leak.immediateAlerts[0]?.eventKey).toBe("holdout_leak");
+
+    // Active truncated scan must NEVER recommend rollout or retire as final (even with strong lift)
+    const truncatedActive = evaluateLifecycleReadout(
+      okAdapterResult("convex-table", {
+        ...buildReadout({ tMature: 200, tRet: 80, hMature: 50, hRet: 10, enabled: true }),
+        truncated: true,
+        treatmentTruncated: true,
+      }),
+      {
+        period: "2026-W52",
+        now: Date.parse("2026-12-21T14:35:00Z"),
+        latestEnrolledAt: Date.parse("2026-12-10T00:00:00Z"),
+      },
+    );
+    expect(truncatedActive.verdict).toBe("INCONCLUSIVE");
+    expect(truncatedActive.phase).toBe("running");
+
+    // Wind-down final truncated scan emits a final INCONCLUSIVE readout (never PASS/KILL rollout)
+    // so the experiment never vanishes silently at the 37d grace cutoff
+    const truncatedWindDown = evaluateLifecycleReadout(
+      okAdapterResult("convex-table", {
+        ...buildReadout({ tMature: 200, tRet: 80, hMature: 50, hRet: 10, enabled: false }),
+        truncated: true,
+        treatmentTruncated: true,
+      }),
+      {
+        period: "2026-W52",
+        now: Date.parse("2026-12-21T14:35:00Z"),
+        latestEnrolledAt: Date.parse("2026-11-01T00:00:00Z"),
+      },
+    );
+    expect(truncatedWindDown.verdict).toBe("INCONCLUSIVE");
+    expect(truncatedWindDown.phase).toBe("final");
+    expect(truncatedWindDown.needsAction).toBe(true);
+    expect(truncatedWindDown.nextAction).toContain("manual full-cohort check");
+  });
+
+  test("#11622 sign-up-escape parity: +4.94% kill boundary vs +15.0% pass boundary and source failure -> BROKEN", () => {
+    // Verify exact frozen baseline and 4.94% (<5% kill) vs 15.0% (>=15% pass)
+    expect(ESCAPE_BASELINE.accounts).toBe(golden.signUpEscape.baselineAccounts);
+    const killRise = computeAccountRise(
+      golden.signUpEscape.killCaseFullDayAccounts,
+      golden.signUpEscape.killCaseFullDays * DAY_MS,
+    )!;
+    expect(killRise.risePct).toBeCloseTo(4.951, 2);
+    expect(killRise.band).toBe("below_kill");
+
+    const passRise = computeAccountRise(
+      golden.signUpEscape.passCaseFullDayAccounts,
+      golden.signUpEscape.passCaseFullDays * DAY_MS,
+    )!;
+    expect(passRise.risePct).toBeGreaterThanOrEqual(15.0);
+    expect(passRise.band).toBe("at_or_above_pass");
+
+    const umamiOk = okAdapterResult("umami", {
+      windowStartMs: ESCAPE_EXPERIMENT_START_MS,
+      windowEndMs: ESCAPE_EXPERIMENT_END_MS,
+      days: [],
+      totals: {
+        "sign-up-escape-shown": 400,
+        "sign-up-escape-clicked": 100,
+        "sign-up-escape-completed": 60,
+      },
+      totalsBySurface: {
+        "sign-up-escape-shown": { dashboard: 300, proPage: 100 },
+        "sign-up-escape-clicked": { dashboard: 75, proPage: 25 },
+        "sign-up-escape-completed": { dashboard: 45, proPage: 15 },
+      },
+    });
+    const clerkPass = okAdapterResult("clerk", {
+      windowStartMs: ESCAPE_EXPERIMENT_START_MS,
+      windowEndMs: ESCAPE_EXPERIMENT_END_MS,
+      days: [],
+      totalAccounts: 1700,
+      fullDaysCount: 13,
+      fullDaysAccounts: 1560, // 120/d vs 102.714/d = +16.8%
+    });
+
+    const finalPass = evaluateSignUpEscape(umamiOk, clerkPass, {
+      period: "2026-W51",
+      now: ESCAPE_EXPERIMENT_END_MS + 1000,
+    });
+    expect(finalPass.verdict).toBe("PASS");
+    expect(finalPass.phase).toBe("final");
+    expect(finalPass.needsAction).toBe(true);
+    expect(finalPass.nextAction).toContain("#11510");
+
+    // Mid-window (day 3 of 14) MUST stay INCONCLUSIVE (running) whether above pass or below kill
+    const midWindowPass = evaluateSignUpEscape(umamiOk, clerkPass, {
+      period: "2026-W49",
+      now: Date.parse("2026-12-02T09:48:00Z"),
+    });
+    expect(midWindowPass.verdict).toBe("INCONCLUSIVE");
+    expect(midWindowPass.phase).toBe("running");
+    expect(midWindowPass.needsAction).toBe(false);
+    const clerkBelowKill = okAdapterResult("clerk", {
+      windowStartMs: ESCAPE_EXPERIMENT_START_MS,
+      windowEndMs: Date.parse("2026-12-02T09:48:00Z"),
+      days: [],
+      totalAccounts: 200,
+      fullDaysCount: 1,
+      fullDaysAccounts: 90, // 90/d vs 102.7/d = -12.4% (below +5% kill line)
+    });
+    const midWindowLow = evaluateSignUpEscape(umamiOk, clerkBelowKill, {
+      period: "2026-W49",
+      now: Date.parse("2026-12-02T09:48:00Z"),
+    });
+    expect(midWindowLow.verdict).toBe("INCONCLUSIVE");
+    expect(midWindowLow.phase).toBe("running");
+    expect(midWindowLow.needsAction).toBe(false);
+
+    // Umami 524 error -> BROKEN (NEVER PASS) naming umami
+    const umami524 = errorAdapterResult("umami", {
+      code: "http_524",
+      status: 524,
+      message: "umami metrics (2026-12-05) returned HTTP 524",
+      retryable: true,
+    });
+    const broken = evaluateSignUpEscape(umami524 as never, clerkPass, {
+      period: "2026-W51",
+      now: ESCAPE_EXPERIMENT_END_MS + 1000,
+    });
+    expect(broken.verdict).toBe("BROKEN");
+    expect(broken.phase).toBe("running");
+    expect(broken.cause).toContain("umami");
+    expect(broken.cause).toContain("524");
+  });
+
+  test("#11623 alert-quality parity: freshness p50/p90/max, future skew, healthy ongoing monitor, empty-log & stale immediate alerts", () => {
+    const rows = golden.alertQuality.rows as ScoreLogRow[];
+    const summary = summarizeAlertQuality(rows, {
+      generatedAt: golden.alertQuality.windowEndMs,
+      windowStart: golden.alertQuality.windowStartMs,
+      windowEnd: golden.alertQuality.windowEndMs,
+      truncated: false,
+      malformedRows: 0,
+    });
+    expect(summary.stats.dequeued).toBe(3);
+    expect(summary.stats.critical).toBe(1);
+    expect(summary.stats.deliveredAlerts).toBe(3);
+    expect(summary.stats.deliveries).toBe(22);
+    expect(summary.stats.lateDelivered).toBe(1);
+    expect(summary.stats.staleDelivered).toBe(0);
+    expect(summary.stats.futureDated).toBe(1);
+    expect(summary.stats.ageMeasured).toBe(2);
+    expect(summary.stats.ageP50Ms).toBe(3600_000);
+    expect(summary.stats.ageP90Ms).toBe(3 * 3600_000);
+
+    // Healthy ongoing week -> PASS, phase: running, needsAction: false
+    const healthy = evaluateAlertQuality(
+      okAdapterResult("redis-shadow", {
+        windowStartMs: golden.alertQuality.windowStartMs,
+        windowEndMs: golden.alertQuality.windowEndMs,
+        rows,
+        truncated: false,
+        malformedRows: 0,
+      }),
+      {
+        period: "2026-W50",
+        now: golden.alertQuality.windowEndMs,
+        previousSnapshot: snapshotOf(summary.stats, false),
+      },
+    );
+    expect(healthy.verdict).toBe("PASS");
+    expect(healthy.phase).toBe("running");
+    expect(healthy.needsAction).toBe(false);
+    expect(healthy.immediateAlerts).toHaveLength(0);
+
+    // Empty score log -> BROKEN + immediate red alert
+    const empty = evaluateAlertQuality(
+      okAdapterResult("redis-shadow", {
+        windowStartMs: golden.alertQuality.windowStartMs,
+        windowEndMs: golden.alertQuality.windowEndMs,
+        rows: [],
+        truncated: false,
+        malformedRows: 0,
+      }),
+      { period: "2026-W50", now: golden.alertQuality.windowEndMs },
+    );
+    expect(empty.verdict).toBe("BROKEN");
+    expect(empty.immediateAlerts[0]?.eventKey).toBe("empty_score_log");
+
+    // Stale >6h delivery -> KILL + immediate red alert
+    const staleRow: ScoreLogRow = {
+      ...rows[0]!,
+      publishedAt: rows[0]!.ts - STALE_DELIVERY_MS - 60_000,
+    };
+    const stale = evaluateAlertQuality(
+      okAdapterResult("redis-shadow", {
+        windowStartMs: golden.alertQuality.windowStartMs,
+        windowEndMs: golden.alertQuality.windowEndMs,
+        rows: [staleRow],
+        truncated: false,
+        malformedRows: 0,
+      }),
+      { period: "2026-W50", now: golden.alertQuality.windowEndMs },
+    );
+    expect(stale.verdict).toBe("KILL");
+    expect(stale.immediateAlerts[0]?.eventKey).toBe("stale_deliveries");
+  });
+
+  test("#11625 alert-preclassifier-loss parity: gap boundaries, failure sentinel -> BROKEN, Days 1-6 KILL stays running then Day 7 final, 7/7 clean -> close #11492", () => {
+    expect(CURRENT_FEED_CAP).toBe(5);
+    const days = windowDays();
+    expect(days).toEqual([
+      "2026-12-06",
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11",
+      "2026-12-12",
+    ]);
+
+    // Gap boundary: exact 60m/90m is clean; +1ms is incomplete
+    const exactBoundary = makeCleanPreclassifierDay("2026-12-06", {
+      coverage: {
+        runs: 48,
+        largestGapMs: MAX_CAPTURE_GAP_MS,
+        partial: false,
+        googleRuns: 48,
+        googleLargestGapMs: MAX_GOOGLE_GAP_MS,
+        feedFailures: 0,
+      },
+    });
+    expect(dayStatus(exactBoundary)).toBe("clean");
+    const overGap = makeCleanPreclassifierDay("2026-12-06", {
+      coverage: { ...exactBoundary.coverage, largestGapMs: MAX_CAPTURE_GAP_MS + 1 },
+    });
+    expect(dayStatus(overGap)).toBe("incomplete");
+
+    // 1. All 7 days clean -> PASS / final / close #11492
+    const allCleanSummaries = Object.fromEntries(days.map((d) => [d, makeCleanPreclassifierDay(d)]));
+    const noSentinels = Object.fromEntries(days.map((d) => [d, null]));
+    const closeEval = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: allCleanSummaries,
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-14", now: Date.parse("2026-12-14T14:35:00Z") },
+    );
+    expect(closeEval.verdict).toBe("PASS");
+    expect(closeEval.phase).toBe("final");
+    expect(closeEval.nextAction).toContain("Close #11492");
+
+    // 2. Day 2 lost critical while Days 3-7 pending -> KILL / phase: "running" (keeps cap sizing alive!)
+    const day2Lost = makeCleanPreclassifierDay("2026-12-07", {
+      lost: { stories: 4, critical: 1, high: 0 },
+      lostCritical: [
+        {
+          title: "Critical strike missed",
+          gate: "feed_cap",
+          feeds: ["reuters-world"],
+          rank: 9,
+          firstSeenAt: Date.parse("2026-12-07T08:00:00Z"),
+        },
+      ],
+      capNeed: [{ feed: "reuters-world", cap: 9, stories: 1, unranked: 0 }],
+    });
+    const partialKill = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: {
+          ...Object.fromEntries(days.map((d) => [d, null])),
+          "2026-12-06": makeCleanPreclassifierDay("2026-12-06"),
+          "2026-12-07": day2Lost,
+        },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-09", now: Date.parse("2026-12-09T14:35:00Z") },
+    );
+    expect(partialKill.verdict).toBe("KILL");
+    expect(partialKill.phase).toBe("running");
+    expect(partialKill.immediateAlerts[0]?.eventKey).toBe("lost_critical_2026-12-07");
+    expect(partialKill.immediateAlerts[0]?.dedupeScope).toBe("event");
+    expect(partialKill.nextAction).toContain("reuters-world >= 9");
+
+    // Same lost critical once Day 7 has settled -> phase: "final"
+    const finalKill = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: { ...allCleanSummaries, "2026-12-07": day2Lost },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-15", now: Date.parse("2026-12-15T14:35:00Z") },
+    );
+    expect(finalKill.verdict).toBe("KILL");
+    expect(finalKill.phase).toBe("final");
+
+    // Lost critical with Day 7 overdue-missing (no pending left, but redo needed) stays running
+    const killWithMissingDay7 = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: { ...allCleanSummaries, "2026-12-07": day2Lost, "2026-12-12": null },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-16", now: Date.parse("2026-12-16T14:35:00Z") },
+    );
+    expect(killWithMissingDay7.verdict).toBe("KILL");
+    expect(killWithMissingDay7.phase).toBe("running");
+    expect(killWithMissingDay7.nextAction).toContain("redo 2026-12-12");
+
+    // 6 clean days + 1 critical-loss day that is itself incomplete (settled=false) -> KILL stays running & requires redo
+    const killWithIncompleteCriticalDay = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: {
+          ...allCleanSummaries,
+          "2026-12-07": { ...day2Lost, settled: false },
+        },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-16", now: Date.parse("2026-12-16T14:35:00Z") },
+    );
+    expect(killWithIncompleteCriticalDay.verdict).toBe("KILL");
+    expect(killWithIncompleteCriticalDay.phase).toBe("running");
+    expect(killWithIncompleteCriticalDay.nextAction).toContain("redo 2026-12-07");
+
+    // 3. Failure sentinel -> immediate BROKEN + red alert
+    const brokenSentinel = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: Object.fromEntries(days.map((d) => [d, null])),
+        failureSentinelsByDay: {
+          ...noSentinels,
+          "2026-12-06": {
+            v: 1,
+            day: "2026-12-06",
+            status: "failed",
+            reason: "audit workflow crashed",
+            runUrl: "https://github.com/koala73/worldmonitor/actions/runs/99",
+            failedAt: Date.parse("2026-12-08T12:20:00Z"),
+          },
+        },
+      }),
+      { period: "2026-12-08", now: Date.parse("2026-12-08T14:35:00Z") },
+    );
+    expect(brokenSentinel.verdict).toBe("BROKEN");
+    expect(brokenSentinel.immediateAlerts[0]?.eventKey).toBe("audit_failed_2026-12-06");
+    expect(brokenSentinel.immediateAlerts[0]?.dedupeScope).toBe("event");
+
+    // 4. Overdue missing day (>63h) -> INCONCLUSIVE redo
+    const overdueNow = Date.parse("2026-12-06T00:00:00Z") + RUN_OVERDUE_MS + 1000;
+    const redoEval = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: Object.fromEntries(days.map((d) => [d, null])),
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-08", now: overdueNow },
+    );
+    expect(redoEval.verdict).toBe("INCONCLUSIVE");
+    expect(redoEval.needsAction).toBe(true);
+    expect(redoEval.nextAction).toContain("Redo 1 day(s)");
+
+    // 5. 0/7 days audited yet (all pending, none overdue) -> INCONCLUSIVE (not PASS)
+    const zeroAudited = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: Object.fromEntries(days.map((d) => [d, null])),
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-08", now: Date.parse("2026-12-08T09:48:00Z") },
+    );
+    expect(zeroAudited.verdict).toBe("INCONCLUSIVE");
+    expect(zeroAudited.phase).toBe("running");
+    expect(zeroAudited.needsAction).toBe(false);
+    expect(zeroAudited.cause).toContain("0/7d audited");
+
+    // 6. Historical capture-gap day (e.g. 279m Google gap on day 1) while remaining days are
+    // still settling -> INCONCLUSIVE, needsAction=false (no bogus workflow_dispatch redo prompt),
+    // and pending rows show their exact 36h settle timestamp.
+    const day1GoogleGap = makeCleanPreclassifierDay("2026-12-06", {
+      coverage: {
+        runs: 70,
+        largestGapMs: 44 * 60_000,
+        partial: false,
+        googleRuns: 40,
+        googleLargestGapMs: 279 * 60_000,
+        feedFailures: 0,
+      },
+    });
+    const midWindowGap = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: {
+          ...Object.fromEntries(days.map((d) => [d, null])),
+          "2026-12-06": day1GoogleGap,
+        },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z") },
+    );
+    expect(midWindowGap.verdict).toBe("INCONCLUSIVE");
+    expect(midWindowGap.phase).toBe("running");
+    expect(midWindowGap.needsAction).toBe(false);
+    expect(midWindowGap.nextAction).toBeUndefined();
+    expect(midWindowGap.cause).toContain("capture gaps");
+    const windowTable = midWindowGap.detailSlots.find((s) => s.kind === "table");
+    expect(windowTable?.kind).toBe("table");
+    if (windowTable?.kind === "table") {
+      expect(windowTable.rows[1]?.[5]).toBe("settles 12-09 12:00 UTC");
+      expect(windowTable.note).toContain("36h");
+    }
+
+    // 7. Same historical capture-gap day once all 7 days have settled -> needsAction=true
+    // with accurate non-redoable guidance (never telling the operator to re-run workflow_dispatch).
+    const settledGap = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: {
+          ...allCleanSummaries,
+          "2026-12-06": day1GoogleGap,
+        },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-15", now: Date.parse("2026-12-15T02:00:00Z") },
+    );
+    expect(settledGap.verdict).toBe("INCONCLUSIVE");
+    expect(settledGap.needsAction).toBe(true);
+    expect(settledGap.nextAction).toContain("cannot be re-audited");
+    expect(settledGap.nextAction).not.toContain("workflow_dispatch");
+
+    // 8. Re-auditable incomplete day (LLM fallbacks > 0) while remaining days are pending
+    // still flags needsAction=true with workflow_dispatch redo instruction.
+    const day1LlmFallback = makeCleanPreclassifierDay("2026-12-06", {
+      classifier: { llm: true, ready: true, verdicts: 2, wanted: 3, fallbacks: 1 },
+    });
+    const midWindowReauditable = evaluateAlertPreclassifierLoss(
+      okAdapterResult("redis-shadow", {
+        days,
+        summariesByDay: {
+          ...Object.fromEntries(days.map((d) => [d, null])),
+          "2026-12-06": day1LlmFallback,
+        },
+        failureSentinelsByDay: noSentinels,
+      }),
+      { period: "2026-12-09", now: Date.parse("2026-12-09T02:00:00Z") },
+    );
+    expect(midWindowReauditable.verdict).toBe("INCONCLUSIVE");
+    expect(midWindowReauditable.needsAction).toBe(true);
+    expect(midWindowReauditable.nextAction).toContain("Redo 1 day(s) via workflow_dispatch");
+  });
+
+  test("#11626 seo-answer-pages parity: t19..t24 prompts, inputsDigest WoW gate, healthy ongoing monitor, missing GSC/freeze & declined red alerts", () => {
+    expect(ANSWER_PAGE_QUESTION_IDS).toEqual(["t19", "t20", "t21", "t22", "t23", "t24"]);
+    const g = golden.seoAnswerPages;
+
+    const healthyBundle = {
+      snapshotDate: g.snapshotDate,
+      previousDate: g.previousDate,
+      freezeDate: g.freezeDate,
+      gsc: { state: "ok" as const, data: g.gsc },
+      answerrank: { state: "ok" as const, data: g.answerrank },
+      answerrankPrevious: {
+        state: "ok" as const,
+        data: { ...g.answerrank, inputsDigest: "sha256:old-18-queries" },
+      },
+      umami: { state: "ok" as const, data: g.umami },
+      freeze: { state: "ok" as const, data: { generatedAt: g.freezeDate } },
+    };
+
+    const healthy = evaluateSeoAnswerPages(okAdapterResult("gsc-snapshot", healthyBundle), {
+      period: "2026-W50",
+      now: Date.parse("2026-12-08T14:35:00Z"),
+    });
+    expect(healthy.verdict).toBe("PASS");
+    expect(healthy.phase).toBe("running");
+    expect(healthy.needsAction).toBe(false);
+    expect(healthy.vsPassKill).toContain("2/5 orig Qs >=2/5");
+    // inputsDigest mismatch suppresses per-question WoW ("—")
+    const qTable = healthy.detailSlots.find((s) => s.kind === "table" && s.title.includes("t19"));
+    expect(qTable?.kind).toBe("table");
+    if (qTable?.kind === "table") {
+      expect(qTable.rows).toHaveLength(6);
+      expect(qTable.rows[0]![4]).toBe("—");
+    }
+
+    // Missing GSC + missing freeze -> BROKEN + 2 red immediate alerts
+    const missing = evaluateSeoAnswerPages(
+      okAdapterResult("gsc-snapshot", {
+        ...healthyBundle,
+        gsc: { state: "missing", reason: "not on main" },
+        freeze: { state: "missing", reason: "not on main" },
+      }),
+      { period: "2026-W50", now: Date.parse("2026-12-08T14:35:00Z") },
+    );
+    expect(missing.verdict).toBe("BROKEN");
+    expect(missing.immediateAlerts.map((a) => a.eventKey)).toEqual([
+      "gsc_missing_2026-12-08",
+      "freeze_missing_2026-12-07",
+    ]);
+    expect(missing.immediateAlerts.every((a) => a.dedupeScope === "event")).toBe(true);
+
+    // Declined overall verdict -> KILL + red immediate alert
+    const declined = evaluateSeoAnswerPages(
+      okAdapterResult("gsc-snapshot", {
+        ...healthyBundle,
+        answerrank: {
+          state: "ok",
+          data: { ...g.answerrank, comparison: { verdict: "declined", previousDate: "2026-12-01" } },
+        },
+      }),
+      { period: "2026-W50", now: Date.parse("2026-12-08T14:35:00Z") },
+    );
+    expect(declined.verdict).toBe("KILL");
+    expect(declined.immediateAlerts[0]?.eventKey).toBe("answers_declined_2026-12-08");
+
+    // Absent byQuestion reports unavailable (never misleading 0/5 progress) and does not claim PASS
+    const noByQuestion = evaluateSeoAnswerPages(
+      okAdapterResult("gsc-snapshot", {
+        ...healthyBundle,
+        answerrank: {
+          state: "ok",
+          data: { ...g.answerrank, byQuestion: undefined },
+        },
+      }),
+      { period: "2026-W50", now: Date.parse("2026-12-08T14:35:00Z") },
+    );
+    expect(noByQuestion.verdict).toBe("INCONCLUSIVE");
+    expect(noByQuestion.needsAction).toBe(false);
+    expect(noByQuestion.vsPassKill).toContain("unavailable");
+    expect(noByQuestion.vsPassKill).not.toContain("0/5");
+
+    // 0/5 qualifying prompts with healthy snapshots -> INCONCLUSIVE (does not claim PASS)
+    const zeroQualifying = evaluateSeoAnswerPages(
+      okAdapterResult("gsc-snapshot", {
+        ...healthyBundle,
+        answerrank: {
+          state: "ok",
+          data: {
+            ...g.answerrank,
+            byQuestion: g.answerrank.byQuestion.map((q) => ({ ...q, mentions: 0, topPicks: 0 })),
+          },
+        },
+      }),
+      { period: "2026-W50", now: Date.parse("2026-12-08T14:35:00Z") },
+    );
+    expect(zeroQualifying.verdict).toBe("INCONCLUSIVE");
+    expect(zeroQualifying.needsAction).toBe(false);
+    expect(zeroQualifying.vsPassKill).toContain("0/5 orig Qs >=2/5");
+  });
+
+  test("registry validation rejects duplicate or __-prefixed IDs, and adding an extra synthetic spec renders with zero cron/schema edits", async () => {
+    expect(READOUT_SPECS).toHaveLength(11);
+
+    const syntheticSpec: ReadoutSpecDefinition = {
+      id: "pricing-banner-test",
+      title: "Pricing annual banner A/B",
+      linkedIssue: 11999,
+      hypothesis: "Annual toggle banner raises annual plan mix >= +10 pp.",
+      primaryMetric: { id: "annual_mix_pp", label: "Annual mix", unit: "pp" },
+      guardrails: [],
+      passLine: ">= +10 pp",
+      killLine: "<= 0 pp",
+      window: { kind: "rolling", days: 14 },
+      retireOnFinal: true,
+      frozenBaseline: "32% annual mix",
+      minimumSample: "100 checkouts",
+      dataSources: ["convex-table"],
+      cadence: { kind: "daily" },
+      schedule: { upstream: "Live Convex checkout table" },
+      async evaluate(ctx) {
+        return {
+          experimentId: "pricing-banner-test",
+          period: ctx.period,
+          evaluatedAt: ctx.now,
+          verdict: "PASS",
+          phase: "final",
+          needsAction: true,
+          nextAction: "Close #11999 and ship annual banner",
+          cause: "Annual mix +14.2 pp over 140 checkouts",
+          primaryLabel: "Annual mix",
+          primaryValue: "+14.2 pp",
+          primaryNumeric: 14.2,
+          vsPassKill: ">= +10 pp",
+          windowProgress: "final (14/14d)",
+          guardrails: [],
+          detailSlots: [
+            {
+              kind: "facts",
+              title: "Checkout mix",
+              rows: [{ label: "Annual share", value: "46.2% (n=140)" }],
+            },
+          ],
+          immediateAlerts: [],
+        };
+      },
+    };
+
+    const extended = validateSpecRegistry([...READOUT_SPECS, syntheticSpec]);
+    expect(extended).toHaveLength(READOUT_SPECS.length + 1);
+
+    // Reject duplicate ID
+    expect(() => validateSpecRegistry([...READOUT_SPECS, READOUT_SPECS[0]!])).toThrow(/Duplicate/);
+
+    // Reject missing/blank upstream schedule
+    expect(() =>
+      validateSpecRegistry([{ ...syntheticSpec, id: "missing-schedule", schedule: { upstream: "   " } }]),
+    ).toThrow(/schedule\.upstream/);
+
+    // Every registered spec exposes derived readout + non-empty upstream schedule via toSpecMetadata
+    for (const spec of READOUT_SPECS) {
+      const meta = toSpecMetadata(spec);
+      expect(meta.schedule.readout).toMatch(/^(Daily|Weekly (Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)) 02:00 UTC$/);
+      expect(meta.schedule.upstream.trim().length).toBeGreaterThan(0);
+    }
+    // Reject reserved __ prefix
+    expect(() =>
+      validateSpecRegistry([{ ...syntheticSpec, id: "__digest__" }]),
+    ).toThrow(/Invalid readout spec id/);
+
+    // Evaluate and render the 6th spec through the generic renderer with zero renderer changes
+    const ev = await syntheticSpec.evaluate({
+      now: Date.parse("2026-12-08T14:35:00Z"),
+      date: "2026-12-08",
+      period: "2026-12-08",
+      budgetMs: 30_000,
+    });
+    const digest: DigestRenderedData = {
+      date: "2026-12-08",
+      generatedAt: ev.evaluatedAt,
+      subject: "[WM] Daily readout 2026-12-08: 1 ready to close",
+      counts: {
+        readyToClose: 1,
+        kill: 0,
+        broken: 0,
+        guardrailAlerts: 0,
+        inconclusiveAction: 0,
+        running: 0,
+      },
+      needsYou: [
+        {
+          experimentId: ev.experimentId,
+          title: syntheticSpec.title,
+          linkedIssue: syntheticSpec.linkedIssue,
+          severity: "amber",
+          verdict: ev.verdict,
+          phase: ev.phase,
+          label: "Final verdict",
+          cause: ev.cause!,
+          nextAction: ev.nextAction,
+        },
+      ],
+      activeRows: [],
+      finalReadouts: [
+        {
+          experimentId: ev.experimentId,
+          title: syntheticSpec.title,
+          linkedIssue: syntheticSpec.linkedIssue,
+          verdict: ev.verdict,
+          primaryValue: ev.primaryValue,
+          vsPassKill: ev.vsPassKill,
+          nextAction: ev.nextAction!,
+        },
+      ],
+      detailSections: [
+        {
+          experimentId: ev.experimentId,
+          title: syntheticSpec.title,
+          linkedIssue: syntheticSpec.linkedIssue,
+          period: ev.period,
+          verdict: ev.verdict,
+          phase: ev.phase,
+          slots: ev.detailSlots,
+        },
+      ],
+    };
+    const email = renderDailyDigestEmail(digest);
+    expect(email.html).toContain("Pricing annual banner A/B");
+    expect(email.html).toContain("Close #11999 and ship annual banner");
+    expect(email.text).toContain("Annual share: 46.2% (n=140)");
+  });
+});

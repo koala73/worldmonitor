@@ -62,7 +62,7 @@ describe('MacroTilesPanel China launch surface', () => {
     assert.deepEqual(normalized.indicators.map((indicator) => indicator.id), CHINA_MACRO_FIXTURE_SERIES_IDS);
     assert.equal(isChinaLaunchReady(normalized), true);
     assert.equal(normalized.indicators.filter((indicator) => !indicator.hasValue).length, 7);
-    assert.equal(normalized.sourceDecisions.length, 5);
+    assert.equal(normalized.sourceDecisions.length, 6);
 
     const industrial = normalized.indicators.find(
       (indicator) => indicator.id === 'nbs_industrial_value_added_yoy',
@@ -80,7 +80,7 @@ describe('MacroTilesPanel China launch surface', () => {
     assert.match(html, /Released 2026-07-16T02:00:00\.000Z/);
     assert.match(html, /original/);
     assert.match(html, /National Bureau of Statistics of China/);
-    assert.match(html, /class="macro-summary-card"/);
+    assert.match(html, /class="macro-summary-card[ "]/);
     assert.match(html, /class="macro-summary-state macro-summary-state--positive"/);
     assert.match(html, /data-state="strengthening">Strengthening<\/span>/);
     assert.doesNotMatch(html, /style=/);

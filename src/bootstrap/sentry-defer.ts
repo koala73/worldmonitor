@@ -46,7 +46,13 @@
  * traffic metric and is unaffected.
  */
 
-type SentryNs = typeof import('@sentry/browser');
+import { markSentryChunkClaim } from './chunk-reload';
+
+export type SentryClient = Pick<
+  typeof import('@sentry/browser'),
+  'addBreadcrumb' | 'addEventProcessor' | 'captureEvent' | 'captureException' | 'captureMessage' | 'init' | 'setUser'
+>;
+type SentryNs = SentryClient;
 type SentryCall = (s: SentryNs) => void;
 type SentryEvent = Parameters<SentryNs['captureEvent']>[0];
 type SentryLoader = () => Promise<SentryNs>;
@@ -60,6 +66,8 @@ let queueInstalled = false;
 // users where the SDK can never load.
 let loadFailed = false;
 const pendingCalls: SentryCall[] = [];
+type SentryEventProcessor = Parameters<SentryNs['addEventProcessor']>[0];
+const pendingProcessors: SentryEventProcessor[] = [];
 const pendingErrors: ErrorEvent[] = [];
 const pendingRejections: PromiseRejectionEvent[] = [];
 
@@ -73,9 +81,61 @@ const SENTRY_ONERROR_MECHANISM = 'auto.browser.global_handlers.onerror';
 const SENTRY_ONUNHANDLEDREJECTION_MECHANISM = 'auto.browser.global_handlers.onunhandledrejection';
 const UNKNOWN_FUNCTION = '?';
 
+interface PreloadErrorTarget {
+  addEventListener: (type: string, listener: (event: Event) => void) => void;
+  removeEventListener: (type: string, listener: (event: Event) => void) => void;
+}
+
+/**
+ * True when the failure names a hashed Sentry asset. Chrome and Firefox name
+ * the failed module's URL. Safari's `Importing a module script failed.` names
+ * none, so it could be any chunk that fails during the Sentry load (a slow
+ * `import('./App')`, say); it is left to the chunk-reload guard, which spends
+ * at most one reload per build on it.
+ */
+function isSentryChunkFailure(payload: unknown): boolean {
+  const message = payload instanceof Error ? payload.message : String(payload ?? '');
+  const asset = message.match(/\/assets\/([A-Za-z0-9_-]+)-[A-Za-z0-9_-]+\.(?:js|css)\b/);
+  return asset !== null && asset[1]!.startsWith('sentry');
+}
+
+/**
+ * Run `load` with its Sentry chunk failures claimed from the chunk-reload guard.
+ *
+ * An ad blocker or privacy proxy that blocks the Sentry chunks blocks them on
+ * every load, so the failure is not deploy skew and a reload cannot fix it.
+ * Vite dispatches `vite:preloadError` for the failed import. The claim marks
+ * that event when the failure names a Sentry asset, and the guard skips it.
+ * It does not call `preventDefault()`: Vite would then resolve the import to
+ * `undefined`, and any other lazy import in flight would throw on destructure
+ * instead of rejecting. The original error still propagates from `load`.
+ */
+export async function claimSentryPreloadErrors<T>(
+  load: () => Promise<T>,
+  target: PreloadErrorTarget = window,
+): Promise<T> {
+  const claimed: unknown[] = [];
+  const claim = (event: Event): void => {
+    const payload = (event as Event & { payload?: unknown }).payload;
+    if (!isSentryChunkFailure(payload)) return;
+    if (claimed.length === 0) claimed.push(payload);
+    markSentryChunkClaim(event);
+  };
+  target.addEventListener('vite:preloadError', claim);
+  try {
+    return await load();
+  } catch (error) {
+    throw claimed.length > 0 ? claimed[0] : error;
+  } finally {
+    target.removeEventListener('vite:preloadError', claim);
+  }
+}
+
 async function defaultSentryLoader(): Promise<SentryNs> {
-  const { loadAndInitSentry } = await import('./sentry-init');
-  return loadAndInitSentry();
+  return claimSentryPreloadErrors(async () => {
+    const { loadAndInitSentry } = await import('./sentry-init');
+    return loadAndInitSentry();
+  });
 }
 
 let sentryLoader: SentryLoader = defaultSentryLoader;
@@ -226,6 +286,19 @@ export function installPreInitErrorQueue(): void {
 }
 
 /**
+ * Register an event processor for every event, including reports queued before the SDK loaded: queued
+ * processors are added before any queued call or error is replayed.
+ */
+export function addSentryEventProcessor(processor: SentryEventProcessor): void {
+  if (sentryNs) {
+    try { sentryNs.addEventProcessor(processor); } catch { /* never break the caller */ }
+    return;
+  }
+  if (loadFailed) return;
+  pendingProcessors.push(processor);
+}
+
+/**
  * Queue an explicit Sentry API call (e.g. `s.captureMessage(...)`). If the
  * SDK is already loaded the call fires synchronously; otherwise it runs once
  * `scheduleSentryInit()` resolves. Drops calls past `MAX_QUEUE` to prevent
@@ -251,12 +324,18 @@ function teardownPreInitState(): void {
   window.removeEventListener('error', onError);
   window.removeEventListener('unhandledrejection', onUnhandledRejection);
   pendingCalls.length = 0;
+  pendingProcessors.length = 0;
   pendingErrors.length = 0;
   pendingRejections.length = 0;
 }
 
 function drainQueuedSentryState(ns: SentryNs): void {
   sentryNs = ns;
+
+  // Processors first, so the queued calls and errors replayed below already pass through them.
+  for (const processor of pendingProcessors.splice(0, pendingProcessors.length)) {
+    try { ns.addEventProcessor(processor); } catch { /* never break the drain */ }
+  }
 
   // Drain queued direct Sentry calls (e.g. CSP captureMessage). Run before
   // pre-init errors so any breadcrumbs they leave land in subsequent events.

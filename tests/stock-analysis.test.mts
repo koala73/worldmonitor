@@ -21,7 +21,14 @@ import {
   selectEarningsForSymbol,
   type AnalystData,
 } from '../server/worldmonitor/market/v1/analyze-stock.ts';
+import { drainLlmProviderAccepted } from '../server/_shared/response-headers.ts';
 import { MarketServiceClient } from '../src/generated/client/worldmonitor/market/v1/service_client.ts';
+
+// The gateway always hands the handler its Request; the handler marks
+// provider acceptance on it for the direct-LLM quota.
+function handlerCtx() {
+  return { request: new Request('https://www.worldmonitor.app/api/market/v1/analyze-stock') } as never;
+}
 
 const originalFetch = globalThis.fetch;
 
@@ -138,7 +145,7 @@ describe('analyzeStock handler', () => {
       throw new Error(`Unexpected URL: ${url}`);
     }) as typeof fetch;
 
-    const response = await analyzeStock({} as never, {
+    const response = await analyzeStock(handlerCtx(), {
       symbol: 'AAPL',
       name: 'Apple',
       includeNews: true,
@@ -240,8 +247,8 @@ describe('analyzeStock handler', () => {
     let first;
     let second;
     try {
-      first = await analyzeStock({} as never, request);
-      second = await analyzeStock({} as never, request);
+      first = await analyzeStock(handlerCtx(), request);
+      second = await analyzeStock(handlerCtx(), request);
     } finally {
       console.warn = originalWarn;
       delete process.env.UPSTASH_REDIS_REST_URL;
@@ -469,13 +476,16 @@ describe('fetchYahooAnalystData', () => {
       throw new Error(`Unexpected URL: ${url}`);
     }) as typeof fetch;
 
-    const response = await analyzeStock({} as never, {
+    const request = new Request('https://www.worldmonitor.app/api/market/v1/analyze-stock?symbol=BABA');
+    const response = await analyzeStock({ request } as never, {
       symbol: 'BABA',
       name: 'Alibaba',
       includeNews: true,
     });
 
     assert.equal(response.provider, 'openrouter');
+    // The provider billed this call; the gateway keeps its quota slot charged.
+    assert.equal(drainLlmProviderAccepted(request), true);
     assert.equal(response.fallback, false);
     assert.equal(response.fundamentals?.debtToEquity, 1.5);
     assert.equal(response.fundamentals?.financialCurrency, 'CNY');
@@ -565,7 +575,7 @@ describe('fetchYahooAnalystData', () => {
           }), { status: 200 });
         }) as typeof fetch;
 
-        const response = await analyzeStock({} as never, {
+        const response = await analyzeStock(handlerCtx(), {
           symbol: 'BABA',
           name: 'Alibaba',
           includeNews: true,
@@ -597,6 +607,7 @@ describe('fetchYahooAnalystData', () => {
     process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
     process.env.LLM_API_URL = 'https://generic.example/v1/chat/completions';
     process.env.LLM_API_KEY = 'test-generic-key';
+    process.env.LLM_MODEL = 'test-generic-model';
     const llmPostUrls: string[] = [];
 
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -636,7 +647,7 @@ describe('fetchYahooAnalystData', () => {
       }), { status: 200 });
     }) as typeof fetch;
 
-    const response = await analyzeStock({} as never, {
+    const response = await analyzeStock(handlerCtx(), {
       symbol: 'BABA',
       name: 'Alibaba',
       includeNews: true,
@@ -938,6 +949,30 @@ describe('buildAnalysisResponse risk-analytics surfacing', () => {
   });
 });
 
+describe('buildTechnicalSnapshot factor classification', () => {
+  const downtrend = (amplitude: number, slope: number) => buildTechnicalSnapshot(Array.from({ length: 80 }, (_, i) => {
+    const close = 200 - i * slope + (i % 4 < 2 ? amplitude : -amplitude);
+    return { timestamp: 1_700_000_000_000 + i * 86_400_000, open: close, high: close + 1, low: close - 1, close, volume: 1_000_000 };
+  }));
+
+  it('lists bearish MACD as a risk and keeps neutral RSI out of both lists', () => {
+    const technical = downtrend(5, 0.3);
+    assert.equal(technical.macdStatus, 'Bearish');
+    assert.equal(technical.rsiStatus, 'Neutral');
+    assert.ok(technical.riskFactors.includes(technical.macdSignal));
+    assert.ok(!technical.bullishFactors.includes(technical.macdSignal));
+    assert.ok(!technical.bullishFactors.includes(technical.rsiSignal));
+    assert.ok(!technical.riskFactors.includes(technical.rsiSignal));
+  });
+
+  it('lists weak RSI as a risk', () => {
+    const technical = downtrend(2, 0.5);
+    assert.equal(technical.rsiStatus, 'Weak');
+    assert.ok(technical.riskFactors.includes(technical.rsiSignal));
+    assert.ok(!technical.bullishFactors.includes(technical.rsiSignal));
+  });
+});
+
 describe('deriveSignal', () => {
   it('keeps the technicals-only thresholds and trend gates', () => {
     assert.equal(deriveSignal(80, 'Strong bull'), 'Strong buy');
@@ -1118,7 +1153,7 @@ describe('analyzeStock fundamental scoring wiring', () => {
       return new Response('{}', { status: 200 });
     }) as typeof fetch;
 
-    const response = await analyzeStock({} as never, { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
+    const response = await analyzeStock(handlerCtx(), { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
 
     assert.equal(response.available, true);
     assert.equal(typeof response.compositeScore, 'number');
@@ -1140,7 +1175,7 @@ describe('analyzeStock fundamental scoring wiring', () => {
       return new Response('{}', { status: 200 });
     }) as typeof fetch;
 
-    const response = await analyzeStock({} as never, { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
+    const response = await analyzeStock(handlerCtx(), { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
     const trendStatus = response.trendStatus as Parameters<typeof deriveSignal>[1];
 
     assert.equal(response.available, true);
@@ -1180,7 +1215,7 @@ describe('analyzeStock fundamental scoring wiring', () => {
       return new Response('{}', { status: 200 });
     }) as typeof fetch;
 
-    const response = await analyzeStock({} as never, { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
+    const response = await analyzeStock(handlerCtx(), { symbol: 'AAPL', name: 'Apple', includeNews: false }, { now: regularSession });
 
     assert.equal(response.available, true);
     assert.equal(response.fundamentalScore, undefined);

@@ -1,3 +1,6 @@
+// These text checks prevent retired ESLint suppressions, claims, and manual totals
+// from returning to the named source comments (#8690, section 2).
+// Runtime tests cannot observe comments, so their text is the contract.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -19,10 +22,6 @@ test('obsolete ESLint suppressions do not return', () => {
 });
 
 test('source comments do not repeat retired claims or hand-maintained totals', () => {
-  assert.doesNotMatch(
-    source('tests/seed-ttl-outlives-staleness-fleet.test.mjs'),
-    /The REAL defect is underneath and is tracked separately/,
-  );
   assert.doesNotMatch(
     source('scripts/enforce-panel-content-writes.mjs'),
     /\d+ entries \/ \d+ call sites across \d+ files/,

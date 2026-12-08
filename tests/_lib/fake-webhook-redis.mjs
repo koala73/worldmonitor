@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {
+  DAILY_CAP_RESERVE_SCRIPT,
   FANOUT_TRIM_SCRIPT,
   HAZARD_INIT_SCRIPT,
   HAZARD_SEEN_SCRIPT,
@@ -55,6 +56,7 @@ export function fakeRedis(initial = {}) {
       }
       case 'DEL': return store.delete(key) ? 1 : 0;
       case 'HGETALL': return Object.entries(store.get(key) ?? {}).flat();
+      case 'HKEYS': return Object.keys(store.get(key) ?? {});
       case 'HSET': {
         const hash = store.get(key) ?? {};
         for (let i = 0; i < args.length; i += 2) hash[args[i]] = args[i + 1];
@@ -159,6 +161,16 @@ export function fakeRedis(initial = {}) {
           store.set(keys[1], zset);
           ttl.set(keys[1], Number(argv[2]));
           return added;
+        }
+        if (script === DAILY_CAP_RESERVE_SCRIPT) {
+          const limit = Number(argv[1]);
+          if (!Number.isFinite(limit) || limit <= 0) return 0;
+          const current = Number(store.get(keys[1]) ?? '0');
+          if (current >= limit) return 0;
+          const nextVal = current + 1;
+          store.set(keys[1], String(nextVal));
+          if (nextVal === 1 || !ttl.has(keys[1])) ttl.set(keys[1], Number(argv[2]));
+          return nextVal;
         }
         if (script === STATUS_WRITE_SCRIPT) {
           store.set(keys[1], argv[1]);

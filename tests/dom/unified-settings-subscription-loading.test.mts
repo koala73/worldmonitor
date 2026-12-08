@@ -67,16 +67,16 @@ vi.mock('@/services/widget-store', () => ({
 }));
 
 vi.mock('@/services/preferences-content', () => ({
-  renderPreferences: () => ({ html: '', attach: () => () => {} }),
+  renderPreferenceSection: () => ({ html: '', attach: () => () => {} }),
 }));
 
 vi.mock('@/services/notifications-settings', () => ({
   renderNotificationsSettings: () => ({ html: '', attach: () => () => {} }),
 }));
 
-vi.mock('@/config/feeds', () => ({
-  CANONICAL_FEEDS: {},
-  INTEL_SOURCES: [],
+vi.mock('@/config/feeds-meta', () => ({
+  CANONICAL_FEEDS_META: {},
+  INTEL_SOURCES_META: [],
   SOURCE_REGION_MAP: {},
 }));
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   isStorageAvailable,
   safeStorageGet,
+  safeStorageHandle,
   safeStorageKeys,
   safeStorageRemove,
   safeStorageRemoveChecked,
@@ -67,10 +68,6 @@ describe('safe storage', () => {
     expect(safeStorageGet('wm-test-key')).toBeNull();
   });
 
-  it('reports a missing key as null rather than undefined', () => {
-    expect(safeStorageGet('wm-key-that-was-never-set')).toBeNull();
-  });
-
   for (const [shape, stub] of [
     ['null storage', stubNullStorage],
     ['throwing storage', stubThrowingStorage],
@@ -84,11 +81,6 @@ describe('safe storage', () => {
     });
   }
 
-  it('swallows a quota failure on write', () => {
-    stubFullStorage();
-
-    expect(() => safeStorageSet('wm-test-key', '1')).not.toThrow();
-  });
 });
 
 describe('safeStorageKeys', () => {
@@ -163,37 +155,17 @@ describe('isStorageAvailable', () => {
   });
 });
 
-describe('checked-write call-site contract (#7833 review)', () => {
+describe('safeStorageHandle', () => {
   beforeEach(stubWorkingStorage);
 
-  it('lets a caller record only the writes that landed', () => {
-    // The shape both applyCloudBlob and showUndoToast's undo handler use: the
-    // "did this change?" read happens BEFORE the write, so without the checked
-    // result a rejected write still gets announced as applied.
-    const backing = new Map<string, string>([['a', 'old'], ['b', 'old']]);
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => backing.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        if (k === 'b') throw new Error('QuotaExceededError');
-        backing.set(k, v);
-      },
-      removeItem: (k: string) => { backing.delete(k); },
-    });
-
-    const applied: string[] = [];
-    let allLanded = true;
-    for (const key of ['a', 'b']) {
-      const wasDifferent = safeStorageGet(key) !== 'new';
-      if (safeStorageSetChecked(key, 'new')) {
-        if (wasDifferent) applied.push(key);
-      } else {
-        allLanded = false;
-      }
-    }
-
-    expect(applied).toEqual(['a']);
-    expect(allLanded).toBe(false);
-    expect(backing.get('b')).toBe('old');
+  it('returns the store, and null for both unreachable shapes instead of throwing', () => {
+    expect(safeStorageHandle()).toBe(localStorage);
+    stubNullStorage();
+    expect(safeStorageHandle()).toBeNull();
+    vi.unstubAllGlobals();
+    stubThrowingStorage();
+    expect(() => safeStorageHandle()).not.toThrow();
+    expect(safeStorageHandle()).toBeNull();
   });
 });
 

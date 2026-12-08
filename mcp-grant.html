@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
     <title>Authorize MCP — WorldMonitor</title>
     <style>
       *{box-sizing:border-box;margin:0;padding:0}
@@ -29,8 +30,42 @@
       .footer a{color:#333;text-decoration:none}
       .footer a:hover{color:#555}
       .placeholder{color:#333}
+      .write-optin{display:flex;align-items:flex-start;gap:.5rem;margin-top:1rem;font-size:.75rem;color:#888;line-height:1.5;cursor:pointer}
+      .write-optin input{margin-top:.2rem;flex-shrink:0;accent-color:#2d8a6e;color-scheme:dark}
+      .write-optin strong{color:#e8e8e8;font-weight:500}
+      .key-alt{margin-top:1rem;text-align:center}
+      .key-alt a{font-size:.75rem;color:#555;text-decoration:none;letter-spacing:.02em}
+      .key-alt a:hover{color:#888;text-decoration:underline}
       .spinner{display:inline-block;width:.8em;height:.8em;border:2px solid #2a2a2a;border-top-color:#2d8a6e;border-radius:50%;animation:spin .9s linear infinite;vertical-align:-.05em;margin-right:.5em}
       @keyframes spin{to{transform:rotate(360deg)}}
+      .about-you{margin-top:1.25rem;border-top:1px solid #1e1e1e;padding-top:1rem}
+      .about-you summary{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.75rem;color:#888;cursor:pointer;list-style:none}
+      .about-you summary::-webkit-details-marker{display:none}
+      .about-you summary::after{content:'+';color:#555;font-size:.9rem;line-height:1}
+      .about-you[open] summary::after{content:'\2212'}
+      .about-you summary:hover{color:#e8e8e8}
+      .about-you summary:focus-visible{outline:2px solid #2d8a6e;outline-offset:4px}
+      .about-you-label{font-size:.75rem;color:#e8e8e8;margin:16px 0 8px}
+      .about-you-options{display:flex;flex-wrap:wrap;gap:8px}
+      .about-you-options[data-layout=grid]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+      .about-you-options[data-layout=grid] .about-you-option{padding-block:6px;text-align:left;line-height:1.35}
+      .about-you .about-you-option,.about-you .about-you-not-now{display:inline-flex;align-items:center;gap:8px;width:auto;margin:0;padding:0 12px;min-height:32px;font-size:.72rem;font-weight:400;letter-spacing:0;background:#151515;color:#999;border:1px solid #242424;transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease}
+      .about-you .about-you-option:hover{background:#1b1b1b;border-color:#333;color:#e8e8e8}
+      .about-you .about-you-option[aria-pressed=true]{border-color:#2d8a6e;color:#e8e8e8;background:#13201c}
+      .about-you .about-you-option[aria-pressed=true]::before{content:'';width:8px;height:4px;margin-top:-2px;border-left:1.5px solid #3fb894;border-bottom:1.5px solid #3fb894;transform:rotate(-45deg)}
+      .about-you .about-you-option:focus-visible,.about-you .about-you-not-now:focus-visible{outline:2px solid #2d8a6e;outline-offset:2px}
+      .about-you .about-you-not-now{margin-top:16px;padding:0;min-height:24px;border-color:transparent;background:transparent;color:#666}
+      .about-you .about-you-not-now:hover{background:transparent;color:#e8e8e8}
+      .free-tier-box{margin-top:1rem;padding:.9rem 1rem;background:#161616;border:1px solid #262626}
+      .free-tier-hd{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-bottom:.45rem}
+      .free-tier-badge{font-size:.68rem;text-transform:uppercase;letter-spacing:.09em;color:#6ee7b7;border:1px solid #1f5c4a;background:#0e241d;padding:.15rem .45rem}
+      .free-tier-limit{font-size:.72rem;color:#b5b5b5;font-variant-numeric:tabular-nums}
+      .free-tier-copy{font-size:.76rem;color:#d4d4d4;line-height:1.5}
+      .free-tier-offer{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-top:.75rem;padding:.6rem .75rem;background:#0e241d;border:1px solid #2d8a6e;color:#6ee7b7;font-size:.78rem;font-weight:600;text-decoration:none;transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease}
+      .free-tier-offer[hidden]{display:none}
+      .free-tier-offer:hover{background:#14332a;border-color:#3fb894;color:#a7f3d0}
+      .free-tier-offer:focus-visible{outline:2px solid #6ee7b7;outline-offset:2px}
+      @media (pointer:coarse){.about-you .about-you-option{min-height:44px}.free-tier-offer{min-height:44px}}
     </style>
     <!-- No inline scripts — global CSP at vercel.json:92 is hash-based and we
          don't allowlist this page's hashes individually. The bundled module
@@ -47,32 +82,69 @@
       <div id="loading"><span class="spinner" aria-hidden="true"></span><span class="placeholder" id="loadingBody">Loading authorization request…</span></div>
       <div id="consent" hidden>
         <div class="client-hd">
-          <h1 class="client-name"><span id="clientName"></span> wants access</h1>
+          <h1 class="client-name"><span id="clientName"></span><span id="consentAction"> wants access</span></h1>
           <div class="client-host">via <span id="clientHost"></span></div>
           <div class="client-host" id="clientIdHostLine" hidden>client ID from <span id="clientIdHost"></span></div>
           <p class="client-warn" id="localhostWarn" hidden>This client sends the authorization only to this computer (localhost). Approve it only if you started this connection from an app on this device.</p>
         </div>
         <hr>
-        <p class="scope-label">Read-only access to</p>
-        <ul class="scope-list">
-          <li>Real-time news &amp; events from 100+ global sources</li>
+        <p class="scope-label" id="scopeLabel">Read-only access to</p>
+        <ul class="scope-list" id="dataScopeList">
+          <li>Intelligence data from 1367 attributed providers</li>
+          <li>Real-time news &amp; events</li>
           <li>Live flight tracking &amp; AIS vessel positions</li>
           <li>Weather alerts, earthquakes &amp; natural disasters</li>
           <li>Geopolitical risk indicators &amp; conflict data</li>
           <li>Markets: stocks, commodities, crypto &amp; FX</li>
         </ul>
+        <div id="emaSetupBlock" hidden>
+          <ul class="scope-list">
+            <li><span>Turn on Enterprise Managed Auth for <strong id="emaWorkspaceName" style="color:#e8e8e8"></strong></span></li>
+            <li>Let your Claude organization sign members of this account in to World Monitor without a separate sign-in</li>
+            <li>Replace any Claude issuers this account trusts today</li>
+          </ul>
+          <p style="font-size:.72rem;color:#8a8a8a;line-height:1.5;margin-top:.6rem">Members get read-only access. You can turn this off or remove the issuer in Settings at any time.</p>
+        </div>
+        <div id="writeScopeBlock" hidden>
+          <label class="write-optin" for="approveWriteScope">
+            <input type="checkbox" id="approveWriteScope" />
+            <span><strong>Also allow actions (optional).</strong> Let this client pin investigations, follow their tripwire alerts, and vote Signal or Slop for you. Leave unticked for read-only access.</span>
+          </label>
+        </div>
+        <div class="free-tier-box" id="freeTierBox" hidden>
+          <div class="free-tier-hd">
+            <span class="free-tier-badge">Free Account</span>
+            <span class="free-tier-limit">5 cached calls / day</span>
+          </div>
+          <p class="free-tier-copy" id="freeTierCopy">Free account: 5 cached-data calls/day; live &amp; interactive tools require a paid plan.</p>
+          <a class="free-tier-offer" id="freeTierOfferLink" href="#" target="_blank" rel="noopener" hidden></a>
+        </div>
         <hr>
         <p style="font-size:.72rem;color:#444;line-height:1.5">Signed in as <span id="userEmail" style="color:#666"></span>. <a href="/settings" style="color:#2d8a6e;text-decoration:none">Manage connected MCP clients →</a></p>
+        <div id="aboutYouMount"></div>
         <button type="button" id="authorizeBtn">Authorize</button>
         <p class="error" id="mintError" role="alert" hidden></p>
+      </div>
+      <div id="signInView" hidden>
+        <div class="client-hd" id="signInClient" hidden>
+          <h1 class="client-name"><span id="signInClientName"></span> wants access</h1>
+          <div class="client-host">via <span id="signInClientHost"></span></div>
+          <div class="client-host" id="signInClientIdHostLine" hidden>client ID from <span id="signInClientIdHost"></span></div>
+          <p class="client-warn" id="signInLocalhostWarn" hidden>This client sends the authorization only to this computer (localhost). Approve it only if you started this connection from an app on this device.</p>
+        </div>
+        <h1 class="client-name" id="signInTitle">Sign in to continue</h1>
+        <p style="font-size:.8rem;color:#666;line-height:1.5">Sign in with your World Monitor account, then approve the connection. A free account works.<span data-plan-offer hidden> Pro unlocks the full toolset and allowance.</span></p>
+        <p class="client-warn" id="signInMessage" role="status" hidden></p>
+        <button type="button" id="signInBtn">Sign in</button>
       </div>
       <div id="errorView" hidden>
         <h1 class="client-name" id="errorTitle" style="color:#ef4444;font-size:.95rem;font-weight:600;margin-bottom:.5rem">Authorization request expired</h1>
         <p style="font-size:.8rem;color:#666;line-height:1.5" id="errorBody">This authorization request expired or is invalid. Start over from your MCP client (e.g. Claude Desktop).</p>
         <button type="button" id="retryContextBtn" hidden>Try again</button>
       </div>
+      <p class="key-alt" id="keyAlt" hidden><a id="keyAltLink" href="#">Use API key instead</a></p>
     </main>
-    <p class="footer"><a href="https://www.worldmonitor.app" target="_blank" rel="noopener">worldmonitor.app</a> &middot; <a href="https://www.worldmonitor.app/pro" target="_blank" rel="noopener">Pro plan →</a></p>
+    <p class="footer"><a href="https://www.worldmonitor.app" target="_blank" rel="noopener">worldmonitor.app</a><span data-plan-offer hidden> &middot; <a href="https://www.worldmonitor.app/pro" target="_blank" rel="noopener">Pro plan →</a></span></p>
     <script type="module" src="/src/mcp-grant-main.ts" nonce="wm-static-bootstrap"></script>
   </body>
 </html>

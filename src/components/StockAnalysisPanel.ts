@@ -21,6 +21,7 @@ import type { StockAnalysisHistory } from '@/services/stock-analysis-history';
 import { sparkline } from '@/utils/sparkline';
 import { createWatchlistButton } from './watchlist-modal';
 import { WatchlistTableView } from './WatchlistTableView';
+import { semanticText } from '@/utils/theme-colors';
 
 function formatChange(change: number): string {
   const rounded = Number.isFinite(change) ? change.toFixed(2) : '0.00';
@@ -47,7 +48,7 @@ function stockSignalClass(signal: string): string {
 
 function list(items: string[], cssClass: string): string {
   if (items.length === 0) return '';
-  return `<ul class="${cssClass}" style="margin:8px 0 0;padding-left:18px;font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.5">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
+  return `<ul class="${cssClass}" style="margin:8px 0 0;padding-left:18px;font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.5">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
 }
 
 function formatDollarCompact(value: number): string {
@@ -107,6 +108,7 @@ export class StockAnalysisPanel extends Panel {
 
     if (!this.tableView) {
       this.tableView = new WatchlistTableView<StockAnalysisResult>({
+        labelledBy: `${this.panelId}Title`,
         intro: this.buildIntro(items.length),
         columns: [
           {
@@ -130,7 +132,7 @@ export class StockAnalysisPanel extends Panel {
           },
           {
             key: 'change', label: '1d %', align: 'right', sortable: true, sortOptionKey: 'change-desc',
-            cell: (i) => `<span style="color:${i.changePercent >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical)'}">${escapeHtml(formatChange(i.changePercent))}</span>`,
+            cell: (i) => `<span style="color:${semanticText(i.changePercent >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical)')}">${escapeHtml(formatChange(i.changePercent))}</span>`,
           },
         ],
         filters: [
@@ -210,7 +212,7 @@ export class StockAnalysisPanel extends Panel {
       ? `${item.dividendCagr > 0 ? '+' : ''}${item.dividendCagr.toFixed(1)}%`
       : 'N/A';
     const freqBadge = item.dividendFrequency
-      ? `<span class="badge-neutral" style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));padding:2px 6px;border-radius:3px">${escapeHtml(item.dividendFrequency)}</span>`
+      ? `<span class="badge-neutral" style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));padding:2px 6px;border-radius:var(--radius-sm)">${escapeHtml(item.dividendFrequency)}</span>`
       : '';
     const exDateStr = item.exDividendDate > 0
       ? new Date(item.exDividendDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
@@ -224,8 +226,8 @@ export class StockAnalysisPanel extends Panel {
 
     return `
       <div style="border:1px solid var(--border);padding:10px 12px">
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-bottom:8px">Dividend Profile</div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
+        <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:var(--tracking-caps);color:var(--text-dim);margin-bottom:8px">Dividend Profile</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">
           <div><div style="color:var(--text-dim)">Yield</div><div style="margin-top:3px">${escapeHtml(yieldStr)}${escapeHtml(rateStr)}</div></div>
           <div><div style="color:var(--text-dim)">5Y CAGR</div><div style="margin-top:3px">${escapeHtml(cagrStr)}</div></div>
           <div><div style="color:var(--text-dim)">Frequency</div><div style="margin-top:3px">${freqBadge || 'N/A'}</div></div>
@@ -251,7 +253,7 @@ export class StockAnalysisPanel extends Panel {
       const alignment = headline.alignedTradingDate
         ? ` · aligned ${escapeHtml(headline.alignedTradingDate)}${headline.marketSessionAtPublish ? ` (${escapeHtml(headline.marketSessionAtPublish)})` : ''}`
         : '';
-      return `<a href="${href}" target="_blank" rel="noreferrer" style="display:block;color:var(--text);text-decoration:none;padding:8px 10px;border:1px solid var(--border);background:rgba(255,255,255,0.02)"><div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.45">${title}</div><div style="margin-top:4px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em">${source}${alignment}</div></a>`;
+      return `<a href="${href}" target="_blank" rel="noreferrer" style="display:block;color:var(--text);text-decoration:none;padding:8px 10px;border:1px solid var(--border);background:var(--overlay-subtle)"><div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.45">${title}</div><div style="margin-top:4px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">${source}${alignment}</div></a>`;
     }).join('');
 
     return `
@@ -259,16 +261,16 @@ export class StockAnalysisPanel extends Panel {
         <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <strong style="font-size:calc(16px * var(--wm-panel-effective-scale, 1));letter-spacing:-0.02em">${escapeHtml(item.name || item.symbol)}</strong>
-              <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-family:var(--font-mono);text-transform:uppercase">${escapeHtml(item.display || item.symbol)}</span>
+              <strong style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));letter-spacing:-0.02em">${escapeHtml(item.name || item.symbol)}</strong>
+              <span style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);font-family:var(--font-mono);text-transform:uppercase">${escapeHtml(item.display || item.symbol)}</span>
               <span class="signal-badge ${tone}" style="font-family:var(--font-mono)">${escapeHtml(ratingSignal)}</span>
             </div>
-            <div style="margin-top:6px;font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);line-height:1.5">${escapeHtml(getStockAnalysisRatingSummary(item))}</div>
+            <div style="margin-top:6px;font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);line-height:1.5">${escapeHtml(getStockAnalysisRatingSummary(item))}</div>
           </div>
           <div style="text-align:right;min-width:110px">
-            <div style="font-size:calc(18px * var(--wm-panel-effective-scale, 1));font-weight:700">${escapeHtml(formatPrice(item.currentPrice, item.currency))}</div>
-            <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));color:${item.changePercent >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical)'}">${escapeHtml(formatChange(item.changePercent))}</div>
-            <div style="margin-top:6px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Score ${escapeHtml(String(getStockAnalysisRatingScore(item)))} · ${escapeHtml(getStockAnalysisRatingConfidence(item))}</div>
+            <div style="font-size:calc(var(--fs-xl) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral)">${escapeHtml(formatPrice(item.currentPrice, item.currency))}</div>
+            <div style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));color:${semanticText(item.changePercent >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical)')}">${escapeHtml(formatChange(item.changePercent))}</div>
+            <div style="margin-top:6px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">Score ${escapeHtml(String(getStockAnalysisRatingScore(item)))} · ${escapeHtml(getStockAnalysisRatingConfidence(item))}</div>
           </div>
           ${history.length >= 2 ? (() => {
             const scores = history.slice(0, 6).reverse().map(getStockAnalysisRatingScore);
@@ -277,32 +279,32 @@ export class StockAnalysisPanel extends Panel {
             return sparkline(scores, last >= prev ? 'var(--semantic-normal)' : 'var(--semantic-critical)', 60, 20, 'display:block;margin-top:4px;align-self:flex-end');
           })() : ''}
         </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
-          <div style="border:1px solid var(--border);padding:8px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em">Trend</div><div style="margin-top:4px">${escapeHtml(item.trendStatus)}</div></div>
-          <div style="border:1px solid var(--border);padding:8px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em">MA5 Bias</div><div style="margin-top:4px">${escapeHtml(formatChange(item.biasMa5))}</div></div>
-          <div style="border:1px solid var(--border);padding:8px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em">RSI 12</div><div style="margin-top:4px">${escapeHtml(item.rsi12.toFixed(1))}</div></div>
-          <div style="border:1px solid var(--border);padding:8px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em">Volume</div><div style="margin-top:4px">${escapeHtml(item.volumeStatus)}</div></div>
-          ${item.newsSentiment != null ? `<div style="border:1px solid var(--border);padding:8px" data-news-overlay="model"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em">News overlay</div><div style="margin-top:4px">${escapeHtml(formatNewsSentiment(item.newsSentiment))}</div></div>` : ''}
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">
+          <div style="border:1px solid var(--border);padding:8px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">Trend</div><div style="margin-top:4px">${escapeHtml(item.trendStatus)}</div></div>
+          <div style="border:1px solid var(--border);padding:8px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">MA5 Bias</div><div style="margin-top:4px">${escapeHtml(formatChange(item.biasMa5))}</div></div>
+          <div style="border:1px solid var(--border);padding:8px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">RSI 12</div><div style="margin-top:4px">${escapeHtml(item.rsi12.toFixed(1))}</div></div>
+          <div style="border:1px solid var(--border);padding:8px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">Volume</div><div style="margin-top:4px">${escapeHtml(item.volumeStatus)}</div></div>
+          ${item.newsSentiment != null ? `<div style="border:1px solid var(--border);padding:8px" data-news-overlay="model"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">News overlay</div><div style="margin-top:4px">${escapeHtml(formatNewsSentiment(item.newsSentiment))}</div></div>` : ''}
         </div>
         ${this.renderDividendProfile(item)}
-        <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.55;color:var(--text)"><strong style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim)">Action</strong><div style="margin-top:4px">${escapeHtml(getStockAnalysisRatingAction(item))}</div></div>
+        <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.55;color:var(--text)"><strong style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:var(--tracking-caps);color:var(--text-dim)">Action</strong><div style="margin-top:4px">${escapeHtml(getStockAnalysisRatingAction(item))}</div></div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
           <div>
-            <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim)">Bullish Factors</div>
+            <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:var(--tracking-caps);color:var(--text-dim)">Bullish Factors</div>
             ${list(getStockAnalysisRatingBullishFactors(item).slice(0, 3), 'badge-bullish')}
           </div>
           <div>
-            <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim)">Risk Factors</div>
+            <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:var(--tracking-caps);color:var(--text-dim)">Risk Factors</div>
             ${list(getStockAnalysisRatingRiskFactors(item).slice(0, 3), 'badge-bearish')}
           </div>
         </div>
-        <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.55;color:var(--text-dim)">
-          <strong style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim)">Why Now</strong>
+        <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.55;color:var(--text-dim)">
+          <strong style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:var(--tracking-caps);color:var(--text-dim)">Why Now</strong>
           <div style="margin-top:4px">${escapeHtml(getStockAnalysisRatingWhyNow(item))}</div>
         </div>
         ${previous ? `
-          <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));line-height:1.55;color:var(--text-dim)">
-            <strong style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim)">Signal Drift</strong>
+          <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));line-height:1.55;color:var(--text-dim)">
+            <strong style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:var(--tracking-caps);color:var(--text-dim)">Signal Drift</strong>
             <div style="margin-top:4px">
               Previous run was ${escapeHtml(getStockAnalysisRatingSignal(previous))} at score ${escapeHtml(String(getStockAnalysisRatingScore(previous)))}.
               Current drift is ${escapeHtml(`${signalDelta && signalDelta > 0 ? '+' : ''}${(signalDelta || 0).toFixed(1)}`)}.
@@ -311,9 +313,9 @@ export class StockAnalysisPanel extends Panel {
         ` : ''}
         ${priorRuns.length > 0 ? `
           <div style="display:grid;gap:6px">
-            <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim)">Recent History</div>
+            <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:var(--tracking-caps);color:var(--text-dim)">Recent History</div>
             ${priorRuns.map((entry) => `
-              <div style="display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--border);background:rgba(255,255,255,0.02);font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
+              <div style="display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--border);background:var(--overlay-subtle);font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">
                 <span>${escapeHtml(getStockAnalysisRatingSignal(entry))} · score ${escapeHtml(String(getStockAnalysisRatingScore(entry)))}</span>
                 <span style="color:var(--text-dim)">${escapeHtml(new Date(entry.generatedAt).toLocaleString())}</span>
               </div>
@@ -330,7 +332,7 @@ export class StockAnalysisPanel extends Panel {
 
   private renderFundamentals(item: StockAnalysisResult): string {
     const cell = (label: string, value: string, color?: string): string =>
-      `<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:88px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em">${escapeHtml(label)}</div><div style="margin-top:2px${color ? `;color:${color}` : ''}">${escapeHtml(value)}</div></div>`;
+      `<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:88px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">${escapeHtml(label)}</div><div style="margin-top:2px${color ? `;color:${semanticText(color)}` : ''}">${escapeHtml(value)}</div></div>`;
 
     const cells = buildFundamentalDisplayCells(item.fundamentals, item.currency)
       .map((entry) => cell(entry.label, entry.value, entry.color));
@@ -339,7 +341,7 @@ export class StockAnalysisPanel extends Panel {
 
     return `
       <div style="border-top:1px solid var(--border);margin-top:4px;padding-top:10px">
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-bottom:8px">Fundamentals</div>
+        <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:var(--tracking-caps);color:var(--text-dim);margin-bottom:8px">Fundamentals</div>
         <div style="display:flex;flex-wrap:wrap;gap:6px">${cells.join('')}</div>
       </div>
     `;
@@ -359,7 +361,7 @@ export class StockAnalysisPanel extends Panel {
 
     return `
       <div style="border-top:1px solid var(--border);margin-top:4px;padding-top:10px">
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim);margin-bottom:8px">Analyst Consensus</div>
+        <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:var(--tracking-caps);color:var(--text-dim);margin-bottom:8px">Analyst Consensus</div>
         ${hasConsensus ? this.renderRatingBar(consensus) : ''}
         ${hasPriceTarget ? this.renderPriceTarget(pt, item.currentPrice, item.currency) : ''}
         ${hasUpgrades ? this.renderRecentUpgrades(upgrades) : ''}
@@ -371,11 +373,11 @@ export class StockAnalysisPanel extends Panel {
     const total = c.total || 1;
     const pct = (v: number) => ((v / total) * 100).toFixed(1);
     const segments = [
-      { label: 'Strong Buy', count: c.strongBuy, color: '#16a34a', pct: pct(c.strongBuy) },
-      { label: 'Buy', count: c.buy, color: '#4ade80', pct: pct(c.buy) },
-      { label: 'Hold', count: c.hold, color: '#facc15', pct: pct(c.hold) },
-      { label: 'Sell', count: c.sell, color: '#f87171', pct: pct(c.sell) },
-      { label: 'Strong Sell', count: c.strongSell, color: '#dc2626', pct: pct(c.strongSell) },
+      { label: 'Strong Buy', count: c.strongBuy, color: 'var(--semantic-normal)', pct: pct(c.strongBuy) },
+      { label: 'Buy', count: c.buy, color: 'var(--semantic-positive)', pct: pct(c.buy) },
+      { label: 'Hold', count: c.hold, color: 'var(--semantic-elevated)', pct: pct(c.hold) },
+      { label: 'Sell', count: c.sell, color: 'var(--semantic-high)', pct: pct(c.sell) },
+      { label: 'Strong Sell', count: c.strongSell, color: 'var(--semantic-critical)', pct: pct(c.strongSell) },
     ].filter((s) => s.count > 0);
 
     const bar = segments.map((s) =>
@@ -388,8 +390,8 @@ export class StockAnalysisPanel extends Panel {
 
     return `
       <div style="margin-bottom:8px">
-        <div style="display:flex;gap:1px;border-radius:4px;overflow:hidden;margin-bottom:4px">${bar}</div>
-        <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);display:flex;align-items:center;flex-wrap:wrap;gap:2px">${legend}<span style="margin-left:6px;color:var(--text-dim)">(${total} analysts)</span></div>
+        <div style="display:flex;gap:1px;border-radius:0;overflow:hidden;margin-bottom:4px">${bar}</div>
+        <div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);display:flex;align-items:center;flex-wrap:wrap;gap:2px">${legend}<span style="margin-left:6px;color:var(--text-dim)">(${total} analysts)</span></div>
       </div>
     `;
   }
@@ -410,22 +412,22 @@ export class StockAnalysisPanel extends Panel {
 
     const cells: string[] = [];
     if (low !== undefined) {
-      cells.push(`<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:90px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em">Low</div><div style="margin-top:2px">${escapeHtml(fmt(low))}</div></div>`);
+      cells.push(`<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:90px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">Low</div><div style="margin-top:2px">${escapeHtml(fmt(low))}</div></div>`);
     }
-    cells.push(`<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:90px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em">Median</div><div style="margin-top:2px">${escapeHtml(fmt(displayMedian))}</div></div>`);
+    cells.push(`<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:90px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">Median</div><div style="margin-top:2px">${escapeHtml(fmt(displayMedian))}</div></div>`);
     if (high !== undefined) {
-      cells.push(`<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:90px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em">High</div><div style="margin-top:2px">${escapeHtml(fmt(high))}</div></div>`);
+      cells.push(`<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:90px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">High</div><div style="margin-top:2px">${escapeHtml(fmt(high))}</div></div>`);
     }
-    cells.push(`<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:90px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em">Analysts</div><div style="margin-top:2px">${escapeHtml(String(pt.numberOfAnalysts))}</div></div>`);
+    cells.push(`<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:90px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">Analysts</div><div style="margin-top:2px">${escapeHtml(String(pt.numberOfAnalysts))}</div></div>`);
 
     if (currentPrice > 0) {
       const upsidePct = ((displayMedian - currentPrice) / currentPrice) * 100;
       const upsideColor = upsidePct >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical)';
       const upsideStr = `${upsidePct >= 0 ? '+' : ''}${upsidePct.toFixed(1)}%`;
-      cells.push(`<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:90px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em">vs Current</div><div style="margin-top:2px;color:${upsideColor}">${escapeHtml(upsideStr)}</div></div>`);
+      cells.push(`<div style="border:1px solid var(--border);padding:6px 8px;flex:1;min-width:90px"><div style="color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps)">vs Current</div><div style="margin-top:2px;color:${semanticText(upsideColor)}">${escapeHtml(upsideStr)}</div></div>`);
     }
 
-    return `<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:calc(11px * var(--wm-panel-effective-scale, 1));margin-bottom:8px">${cells.join('')}</div>`;
+    return `<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));margin-bottom:8px">${cells.join('')}</div>`;
   }
 
   private renderRecentUpgrades(upgrades: UpgradeDowngrade[]): string {
@@ -435,9 +437,9 @@ export class StockAnalysisPanel extends Panel {
       const gradeChange = u.fromGrade ? `${escapeHtml(u.fromGrade)} → ${escapeHtml(u.toGrade)}` : escapeHtml(u.toGrade);
 
       return `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--border);background:rgba(255,255,255,0.02);font-size:calc(11px * var(--wm-panel-effective-scale, 1))">
-          <span style="font-weight:500">${escapeHtml(u.firm)}</span>
-          <span style="color:${actionColor};white-space:nowrap">${actionLabel}</span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 8px;border:1px solid var(--border);background:var(--overlay-subtle);font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">
+          <span style="font-weight:var(--fw-strong)">${escapeHtml(u.firm)}</span>
+          <span style="color:${semanticText(actionColor)};white-space:nowrap">${actionLabel}</span>
           <span style="color:var(--text-dim);white-space:nowrap">${gradeChange}</span>
         </div>
       `;
@@ -445,7 +447,7 @@ export class StockAnalysisPanel extends Panel {
 
     return `
       <div style="display:grid;gap:4px">
-        <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim)">Recent Actions</div>
+        <div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:var(--tracking-caps);color:var(--text-dim)">Recent Actions</div>
         ${rows}
       </div>
     `;
@@ -462,13 +464,13 @@ export class StockAnalysisPanel extends Panel {
     }
     if (data.unavailable) {
       return `
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);padding:8px;border:1px solid var(--border)">
+        <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);padding:8px;border:1px solid var(--border)">
           Insider data unavailable
         </div>`;
     }
     if (data.transactions.length === 0 && data.totalBuys === 0 && data.totalSells === 0) {
       return `
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);padding:8px;border:1px solid var(--border)">
+        <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);padding:8px;border:1px solid var(--border)">
           No insider transactions in the last 6 months
         </div>`;
     }
@@ -479,22 +481,22 @@ export class StockAnalysisPanel extends Panel {
     const netColor = data.netValue >= 0 ? 'var(--semantic-normal)' : 'var(--semantic-critical)';
 
     const summary = `
-      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-family:var(--font-mono)">
-        <span>Buys: <span style="color:var(--semantic-normal)">${escapeHtml(buysStr)}</span></span>
-        <span>Sells: <span style="color:var(--semantic-critical)">${escapeHtml(sellsStr)}</span></span>
-        <span>Net: <span style="color:${netColor};font-weight:600">${escapeHtml(netStr)}</span></span>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-family:var(--font-mono)">
+        <span>Buys: <span style="color:var(--semantic-normal-text, var(--semantic-normal))">${escapeHtml(buysStr)}</span></span>
+        <span>Sells: <span style="color:var(--semantic-critical-text, var(--semantic-critical))">${escapeHtml(sellsStr)}</span></span>
+        <span>Net: <span style="color:${semanticText(netColor)};font-weight:var(--fw-strong)">${escapeHtml(netStr)}</span></span>
       </div>`;
 
     const rows = data.transactions.slice(0, 5);
     const table = rows.length > 0 ? `
-      <table style="width:100%;border-collapse:collapse;font-size:calc(11px * var(--wm-panel-effective-scale, 1));margin-top:6px">
+      <table class="wm-table" style="margin-top:6px">
         <thead>
-          <tr style="color:var(--text-dim);text-transform:uppercase;letter-spacing:0.08em;text-align:left">
-            <th scope="col" style="padding:4px 6px;border-bottom:1px solid var(--border)">Name</th>
-            <th scope="col" style="padding:4px 6px;border-bottom:1px solid var(--border)">Type</th>
-            <th scope="col" style="padding:4px 6px;border-bottom:1px solid var(--border);text-align:right">Shares</th>
-            <th scope="col" style="padding:4px 6px;border-bottom:1px solid var(--border);text-align:right">Value</th>
-            <th scope="col" style="padding:4px 6px;border-bottom:1px solid var(--border)">Date</th>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Type</th>
+            <th scope="col" style="text-align:right">Shares</th>
+            <th scope="col" style="text-align:right">Value</th>
+            <th scope="col">Date</th>
           </tr>
         </thead>
         <tbody>
@@ -510,11 +512,11 @@ export class StockAnalysisPanel extends Panel {
             const valueCell = tx.value === 0 ? '—' : formatDollarCompact(tx.value);
             return `
               <tr>
-                <td style="padding:4px 6px;border-bottom:1px solid var(--border);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(tx.name)}</td>
-                <td style="padding:4px 6px;border-bottom:1px solid var(--border);color:${typeColor}">${escapeHtml(txCodeLabel(tx.transactionCode))}</td>
-                <td style="padding:4px 6px;border-bottom:1px solid var(--border);text-align:right;font-family:var(--font-mono)">${Number.isFinite(tx.shares) ? tx.shares.toLocaleString() : '0'}</td>
-                <td style="padding:4px 6px;border-bottom:1px solid var(--border);text-align:right;font-family:var(--font-mono)">${valueCell}</td>
-                <td style="padding:4px 6px;border-bottom:1px solid var(--border);color:var(--text-dim)">${escapeHtml(tx.transactionDate)}</td>
+                <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(tx.name)}</td>
+                <td style="color:${semanticText(typeColor)}">${escapeHtml(txCodeLabel(tx.transactionCode))}</td>
+                <td style="text-align:right;font-family:var(--font-mono)">${Number.isFinite(tx.shares) ? tx.shares.toLocaleString() : '0'}</td>
+                <td style="text-align:right;font-family:var(--font-mono)">${valueCell}</td>
+                <td style="color:var(--text-dim)">${escapeHtml(tx.transactionDate)}</td>
               </tr>`;
           }).join('')}
         </tbody>
@@ -522,7 +524,7 @@ export class StockAnalysisPanel extends Panel {
 
     return `
       <div style="display:grid;gap:6px">
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:0.08em;color:var(--text-dim)">Insider Activity (6 months)</div>
+        <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));text-transform:uppercase;letter-spacing:var(--tracking-caps);color:var(--text-dim)">Insider Activity (6 months)</div>
         ${summary}
         ${table}
       </div>`;

@@ -30,6 +30,7 @@
         "https://www.npmjs.com/package/worldmonitor",
         "https://x.com/worldmonitorai",
         "https://x.com/eliehabib",
+        "https://www.youtube.com/@WorldMonitorai",
         "https://www.wired.com/story/world-monitor-elie-habib/"
       ]
     }
@@ -43,7 +44,7 @@
     "links": [
       {
         "label": "Blog",
-        "href": "https://www.worldmonitor.app/blog"
+        "href": "https://www.worldmonitor.app/blog/"
       },
       {
         "label": "Dashboard",
@@ -77,7 +78,20 @@
                 "pages": [
                   "documentation",
                   "getting-started",
-                  "architecture"
+                  "self-hosting",
+                  {
+                    "group": "Architecture",
+                    "pages": [
+                      "architecture",
+                      "architecture-topics/api-contracts-and-bootstrap",
+                      "architecture-topics/seed-pipeline-and-edge",
+                      "architecture-topics/caching-and-bandwidth",
+                      "architecture-topics/reliability-and-health",
+                      "architecture-topics/realtime-maps-and-performance",
+                      "architecture-topics/analysis-and-frontend-design",
+                      "architecture-topics/i18n-search-indexing"
+                    ]
+                  }
                 ]
               },
               {
@@ -95,63 +109,150 @@
                 ]
               },
               {
-                "group": "Platform & Features",
+                "group": "Guides",
                 "pages": [
-                  "overview",
-                  "features",
-                  "pro-intelligence-suite",
-                  "data-sources",
-                  "global-procurement-intelligence",
-                  "hotspots"
+                  {
+                    "group": "Platform & Features",
+                    "pages": [
+                      "overview",
+                      "platform-evaluation",
+                      "features",
+                      "pro-intelligence-suite",
+                      "data-sources",
+                      "data-sources/news-and-feed-aggregation",
+                      "data-sources/energy-and-aviation-pipelines",
+                      "global-procurement-intelligence",
+                      "hotspots"
+                    ]
+                  },
+                  {
+                    "group": "Workflows",
+                    "pages": [
+                      "embed-live-map",
+                      "morning-world-risk-brief",
+                      "route-explorer",
+                      "scenario-engine"
+                    ]
+                  },
+                  {
+                    "group": "Desktop Application",
+                    "pages": [
+                      "desktop-app"
+                    ]
+                  }
                 ]
               },
+              {
+                "group": "Company & Legal",
+                "pages": [
+                  {
+                    "group": "Company",
+                    "pages": [
+                      "about"
+                    ]
+                  },
+                  {
+                    "group": "Legal",
+                    "pages": [
+                      "eula",
+                      "terms",
+                      "dpa",
+                      "license",
+                      "trademark-policy",
+                      "privacy"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tab": "Intelligence",
+            "groups": [
               {
                 "group": "Intelligence & Analysis",
                 "pages": [
-                  "signal-intelligence",
-                  "ai-intelligence",
-                  "china-data-coverage",
-                  "china-official-macro-policy",
-                  "china-corporate-disclosures",
-                  "china-logistics-corridors",
-                  "methodology/china-activity-nowcast",
-                  "methodology/news-digest-and-briefing",
-                  "methodology/news-credibility",
-                  "country-instability-index",
-                  "methodology/country-resilience-index",
-                  "methodology/resilience-indicators",
-                  "methodology/resilience-indicator-licensing",
-                  "methodology/known-limitations",
-                  "methodology/financial-system-exposure",
-                  "methodology/swf-classification-rubric",
-                  "methodology/five-factor-scorecard",
-                  "methodology/demographics-capability",
-                  "methodology/food-stocks",
-                  "methodology/defense-industrial-base",
-                  "methodology/mineral-production",
-                  "methodology/supply-vulnerability",
-                  "methodology/chokepoints",
-                  "methodology/pipelines",
-                  "methodology/storage",
-                  "methodology/shortages",
-                  "methodology/disruptions",
-                  "methodology/cii-risk-scores",
-                  "methodology/disease-alert-level",
-                  "methodology/thermal-escalation",
-                  "methodology/physical-divergence-index",
-                  "corrections",
-                  "geographic-convergence",
-                  "strategic-risk",
-                  "algorithms"
-                ]
-              },
-              {
-                "group": "Workflows",
-                "pages": [
-                  "embed-live-map",
-                  "morning-world-risk-brief",
-                  "route-explorer",
-                  "scenario-engine"
+                  {
+                    "group": "Signals & analysis",
+                    "pages": [
+                      "signal-intelligence",
+                      "signal-intelligence/entity-correlation",
+                      "signal-intelligence/sources-context-and-aggregation",
+                      "ai-intelligence",
+                      "geographic-convergence",
+                      "strategic-risk",
+                      "algorithms",
+                      "corrections"
+                    ]
+                  },
+                  {
+                    "group": "China",
+                    "pages": [
+                      "china-data-coverage",
+                      "china-official-macro-policy",
+                      "china-corporate-disclosures",
+                      "china-logistics-corridors",
+                      "methodology/china-activity-nowcast"
+                    ]
+                  },
+                  {
+                    "group": "News methodology",
+                    "pages": [
+                      "methodology/news-digest-and-briefing",
+                      "methodology/news-credibility",
+                      "methodology/physical-verification"
+                    ]
+                  },
+                  {
+                    "group": "Country risk & resilience",
+                    "pages": [
+                      "country-instability-index",
+                      "methodology/cii-risk-scores",
+                      "methodology/country-history",
+                      "methodology/country-resilience-index",
+                      "methodology/resilience-indicators",
+                      "methodology/resilience-indicator-licensing",
+                      "methodology/known-limitations",
+                      "methodology/financial-system-exposure",
+                      "methodology/swf-classification-rubric",
+                      "methodology/five-factor-scorecard"
+                    ]
+                  },
+                  {
+                    "group": "Economy & supply",
+                    "pages": [
+                      "methodology/demographics-capability",
+                      "methodology/food-stocks",
+                      "methodology/capital-flows",
+                      "methodology/defense-industrial-base",
+                      "methodology/mineral-production",
+                      "methodology/supply-vulnerability",
+                      "methodology/physical-divergence-index"
+                    ]
+                  },
+                  {
+                    "group": "Energy",
+                    "pages": [
+                      "methodology/chokepoints",
+                      "methodology/pipelines",
+                      "methodology/storage",
+                      "methodology/shortages",
+                      "methodology/disruptions"
+                    ]
+                  },
+                  {
+                    "group": "Hazards & health",
+                    "pages": [
+                      "methodology/disease-alert-level",
+                      "methodology/thermal-escalation"
+                    ]
+                  },
+                  {
+                    "group": "Satellite imagery",
+                    "pages": [
+                      "methodology/orbital-change-signal"
+                    ]
+                  }
                 ]
               },
               {
@@ -174,60 +275,69 @@
                   "premium-finance",
                   "premium-finance-search"
                 ]
-              },
+              }
+            ]
+          },
+          {
+            "tab": "Panels",
+            "groups": [
               {
-                "group": "Panels — AI & PRO",
+                "group": "Panels",
                 "pages": [
-                  "panels/latest-brief",
-                  "panels/forecast",
-                  "panels/chat-analyst",
-                  "panels/market-implications",
-                  "panels/deduction",
-                  "panels/daily-market-brief",
-                  "panels/regional-intelligence",
-                  "panels/strategic-posture",
-                  "panels/threat-timeline",
-                  "panels/stock-analysis",
-                  "panels/stock-backtest",
-                  "panels/wsb-ticker-scanner"
+                  {
+                    "group": "Panels — AI & PRO",
+                    "pages": [
+                      "panels/latest-brief",
+                      "panels/forecast",
+                      "panels/chat-analyst",
+                      "panels/market-implications",
+                      "panels/deduction",
+                      "panels/daily-market-brief",
+                      "panels/regional-intelligence",
+                      "panels/strategic-posture",
+                      "panels/threat-timeline",
+                      "panels/stock-analysis",
+                      "panels/stock-backtest",
+                      "panels/wsb-ticker-scanner"
+                    ]
+                  },
+                  {
+                    "group": "Panels — Data & Tracking",
+                    "pages": [
+                      "panels/consumer-prices",
+                      "panels/disease-outbreaks",
+                      "panels/radiation-watch",
+                      "panels/thermal-escalation",
+                      "panels/airline-intel",
+                      "panels/tech-readiness",
+                      "panels/trade-policy",
+                      "panels/supply-chain",
+                      "panels/sanctions-pressure",
+                      "panels/hormuz-tracker",
+                      "panels/energy-crisis",
+                      "panels/world-clock",
+                      "panels/monitors",
+                      "panels/oref-sirens",
+                      "panels/telegram-intel",
+                      "panels/x-intel",
+                      "panels/fsi",
+                      "panels/news-market-correlation"
+                    ]
+                  },
+                  {
+                    "group": "Panels — Catalogues",
+                    "pages": [
+                      "panels/news-feeds",
+                      "panels/indicators-and-signals"
+                    ]
+                  }
                 ]
-              },
-              {
-                "group": "Panels — Data & Tracking",
-                "pages": [
-                  "panels/consumer-prices",
-                  "panels/disease-outbreaks",
-                  "panels/radiation-watch",
-                  "panels/thermal-escalation",
-                  "panels/airline-intel",
-                  "panels/tech-readiness",
-                  "panels/trade-policy",
-                  "panels/supply-chain",
-                  "panels/sanctions-pressure",
-                  "panels/hormuz-tracker",
-                  "panels/energy-crisis",
-                  "panels/world-clock",
-                  "panels/monitors",
-                  "panels/oref-sirens",
-                  "panels/telegram-intel",
-                  "panels/x-intel",
-                  "panels/fsi",
-                  "panels/news-market-correlation"
-                ]
-              },
-              {
-                "group": "Panels — Catalogues",
-                "pages": [
-                  "panels/news-feeds",
-                  "panels/indicators-and-signals"
-                ]
-              },
-              {
-                "group": "Desktop Application",
-                "pages": [
-                  "desktop-app"
-                ]
-              },
+              }
+            ]
+          },
+          {
+            "tab": "MCP & Agents",
+            "groups": [
               {
                 "group": "MCP & Integrations",
                 "pages": [
@@ -235,17 +345,49 @@
                   "agent-skills",
                   "mcp-quickstart",
                   "cli",
+                  "cli-dashboard",
                   "sdks",
                   "mcp-overview",
                   "webmcp",
                   "mcp-apps",
-                  "mcp-tools-reference",
+                  "gemini-antigravity",
+                  "travel-risk-assessment",
+                  {
+                    "group": "MCP Tools Reference",
+                    "pages": [
+                      "mcp-tools-reference",
+                      "mcp-tools/discovery",
+                      "mcp-tools/markets",
+                      "mcp-tools/macro",
+                      "mcp-tools/trade",
+                      "mcp-tools/country-indicators",
+                      "mcp-tools/energy",
+                      "mcp-tools/chokepoints-supply-chain",
+                      "mcp-tools/conflict-security",
+                      "mcp-tools/military-escalation",
+                      "mcp-tools/countries",
+                      "mcp-tools/news",
+                      "mcp-tools/signals",
+                      "mcp-tools/historical-intelligence",
+                      "mcp-tools/movement-infrastructure",
+                      "mcp-tools/environment-health",
+                      "mcp-tools/humanitarian-displacement",
+                      "mcp-tools/ai-intelligence",
+                      "mcp-tools/meta"
+                    ]
+                  },
                   "mcp-jmespath",
                   "mcp-error-catalog",
                   "api-oauth",
+                  "enterprise-managed-auth",
                   "api-notifications"
                 ]
-              },
+              }
+            ]
+          },
+          {
+            "tab": "Developers",
+            "groups": [
               {
                 "group": "HTTP API",
                 "pages": [
@@ -275,40 +417,26 @@
                   "china-decision-signals",
                   "source-attribution"
                 ]
-              },
-              {
-                "group": "Company",
-                "pages": [
-                  "about"
-                ]
-              },
-              {
-                "group": "Legal",
-                "pages": [
-                  "eula",
-                  "terms",
-                  "dpa",
-                  "license",
-                  "trademark-policy",
-                  "privacy"
-                ]
               }
             ]
           },
           {
             "tab": "API Reference",
-            "openapi": "api/worldmonitor.openapi.yaml",
-            "groups": [
+            "dropdowns": [
               {
-                "group": "Overview",
+                "dropdown": "Overview",
+                "icon": "book-open",
                 "pages": [
                   "api-reference",
+                  "armed-conflicts-python",
+                  "chokepoint-status-api",
                   "api-versioning"
                 ]
               },
               {
-                "group": "Geopolitical",
-                "pages": [
+                "dropdown": "Geopolitical",
+                "icon": "globe",
+                "groups": [
                   {
                     "group": "Conflicts",
                     "openapi": "api/ConflictService.openapi.yaml"
@@ -336,12 +464,21 @@
                   {
                     "group": "Sanctions",
                     "openapi": "api/SanctionsService.openapi.yaml"
+                  },
+                  {
+                    "group": "Safety",
+                    "openapi": "api/SafetyService.openapi.yaml"
+                  },
+                  {
+                    "group": "Scorecards",
+                    "openapi": "api/ScorecardService.openapi.yaml"
                   }
                 ]
               },
               {
-                "group": "Natural Events",
-                "pages": [
+                "dropdown": "Natural Events",
+                "icon": "volcano",
+                "groups": [
                   {
                     "group": "Natural Disasters",
                     "openapi": "api/NaturalService.openapi.yaml"
@@ -369,8 +506,9 @@
                 ]
               },
               {
-                "group": "Economy & Markets",
-                "pages": [
+                "dropdown": "Economy & Markets",
+                "icon": "chart-line",
+                "groups": [
                   {
                     "group": "Economic",
                     "openapi": "api/EconomicService.openapi.yaml"
@@ -406,8 +544,9 @@
                 ]
               },
               {
-                "group": "Infrastructure & Transport",
-                "pages": [
+                "dropdown": "Infrastructure & Transport",
+                "icon": "plane",
+                "groups": [
                   {
                     "group": "Aviation",
                     "openapi": "api/AviationService.openapi.yaml"
@@ -423,12 +562,23 @@
                   {
                     "group": "Resilience",
                     "openapi": "api/ResilienceService.openapi.yaml"
+                  },
+                  {
+                    "group": "Shipping v2",
+                    "openapi": "api/ShippingV2Service.openapi.yaml"
+                  },
+                  {
+                    "group": "Shipping v2 webhooks",
+                    "pages": [
+                      "api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed"
+                    ]
                   }
                 ]
               },
               {
-                "group": "Health & Environment",
-                "pages": [
+                "dropdown": "Health & Environment",
+                "icon": "heart-pulse",
+                "groups": [
                   {
                     "group": "Public Health",
                     "openapi": "api/HealthService.openapi.yaml"
@@ -440,12 +590,17 @@
                   {
                     "group": "Webcams",
                     "openapi": "api/WebcamService.openapi.yaml"
+                  },
+                  {
+                    "group": "Orbital",
+                    "openapi": "api/OrbitalService.openapi.yaml"
                   }
                 ]
               },
               {
-                "group": "Other",
-                "pages": [
+                "dropdown": "Other",
+                "icon": "layer-group",
+                "groups": [
                   {
                     "group": "News",
                     "openapi": "api/NewsService.openapi.yaml"
@@ -465,6 +620,26 @@
                   {
                     "group": "Batch",
                     "openapi": "api/BatchService.openapi.yaml"
+                  },
+                  {
+                    "group": "Scenarios",
+                    "openapi": "api/ScenarioService.openapi.yaml"
+                  },
+                  {
+                    "group": "Company Monitoring",
+                    "openapi": "api/CompanyMonitoringService.openapi.yaml"
+                  },
+                  {
+                    "group": "Feedback",
+                    "openapi": "api/FeedbackService.openapi.yaml"
+                  },
+                  {
+                    "group": "Leads",
+                    "openapi": "api/LeadsService.openapi.yaml"
+                  },
+                  {
+                    "group": "Investigations",
+                    "openapi": "api/InvestigationsService.openapi.yaml"
                   }
                 ]
               }
@@ -489,7 +664,7 @@
           "links": [
             {
               "label": "博客",
-              "href": "https://www.worldmonitor.app/blog"
+              "href": "https://www.worldmonitor.app/blog/"
             },
             {
               "label": "仪表盘",
@@ -513,7 +688,8 @@
         "footer": {
           "socials": {
             "github": "https://github.com/koala73/worldmonitor",
-            "x": "https://x.com/worldmonitorai"
+            "x": "https://x.com/worldmonitorai",
+            "youtube": "https://www.youtube.com/@WorldMonitorai"
           },
           "links": [
             {
@@ -529,7 +705,7 @@
                 },
                 {
                   "label": "博客",
-                  "href": "https://www.worldmonitor.app/blog"
+                  "href": "https://www.worldmonitor.app/blog/"
                 }
               ]
             },
@@ -543,6 +719,10 @@
                 {
                   "label": "X",
                   "href": "https://x.com/worldmonitorai"
+                },
+                {
+                  "label": "YouTube",
+                  "href": "https://www.youtube.com/@WorldMonitorai"
                 },
                 {
                   "label": "状态",
@@ -561,7 +741,20 @@
                 "pages": [
                   "zh/documentation",
                   "zh/getting-started",
-                  "zh/architecture"
+                  "zh/self-hosting",
+                  {
+                    "group": "架构",
+                    "pages": [
+                      "zh/architecture",
+                      "zh/architecture-topics/api-contracts-and-bootstrap",
+                      "zh/architecture-topics/seed-pipeline-and-edge",
+                      "zh/architecture-topics/caching-and-bandwidth",
+                      "zh/architecture-topics/reliability-and-health",
+                      "zh/architecture-topics/realtime-maps-and-performance",
+                      "zh/architecture-topics/analysis-and-frontend-design",
+                      "zh/architecture-topics/i18n-search-indexing"
+                    ]
+                  }
                 ]
               },
               {
@@ -579,60 +772,147 @@
                 ]
               },
               {
-                "group": "平台与功能",
+                "group": "指南",
                 "pages": [
-                  "zh/overview",
-                  "zh/features",
-                  "zh/pro-intelligence-suite",
-                  "zh/data-sources",
-                  "zh/global-procurement-intelligence",
-                  "zh/hotspots"
+                  {
+                    "group": "平台与功能",
+                    "pages": [
+                      "zh/overview",
+                      "zh/platform-evaluation",
+                      "zh/features",
+                      "zh/pro-intelligence-suite",
+                      "zh/data-sources",
+                      "zh/data-sources/news-and-feed-aggregation",
+                      "zh/data-sources/energy-and-aviation-pipelines",
+                      "zh/global-procurement-intelligence",
+                      "zh/hotspots"
+                    ]
+                  },
+                  {
+                    "group": "工作流",
+                    "pages": [
+                      "zh/embed-live-map",
+                      "zh/morning-world-risk-brief",
+                      "zh/route-explorer",
+                      "zh/scenario-engine"
+                    ]
+                  },
+                  {
+                    "group": "桌面应用",
+                    "pages": [
+                      "zh/desktop-app"
+                    ]
+                  }
                 ]
               },
+              {
+                "group": "公司与法律",
+                "pages": [
+                  {
+                    "group": "公司",
+                    "pages": [
+                      "zh/about"
+                    ]
+                  },
+                  {
+                    "group": "法律",
+                    "pages": [
+                      "zh/eula",
+                      "zh/terms",
+                      "zh/dpa",
+                      "zh/license",
+                      "zh/trademark-policy",
+                      "zh/privacy"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "tab": "情报",
+            "groups": [
               {
                 "group": "情报与分析",
                 "pages": [
-                  "zh/signal-intelligence",
-                  "zh/ai-intelligence",
-                  "zh/china-data-coverage",
-                  "zh/china-official-macro-policy",
-                  "zh/china-corporate-disclosures",
-                  "zh/china-logistics-corridors",
-                  "zh/methodology/china-activity-nowcast",
-                  "zh/methodology/news-digest-and-briefing",
-                  "zh/methodology/news-credibility",
-                  "zh/country-instability-index",
-                  "zh/methodology/country-resilience-index",
-                  "zh/methodology/resilience-indicators",
-                  "zh/methodology/resilience-indicator-licensing",
-                  "zh/methodology/five-factor-scorecard",
-                  "zh/methodology/demographics-capability",
-                  "zh/methodology/food-stocks",
-                  "zh/methodology/defense-industrial-base",
-                  "zh/methodology/mineral-production",
-                  "zh/methodology/supply-vulnerability",
-                  "zh/methodology/chokepoints",
-                  "zh/methodology/pipelines",
-                  "zh/methodology/storage",
-                  "zh/methodology/shortages",
-                  "zh/methodology/disruptions",
-                  "zh/methodology/cii-risk-scores",
-                  "zh/methodology/disease-alert-level",
-                  "zh/methodology/thermal-escalation",
-                  "zh/methodology/physical-divergence-index",
-                  "zh/corrections",
-                  "zh/geographic-convergence",
-                  "zh/strategic-risk",
-                  "zh/algorithms"
-                ]
-              },
-              {
-                "group": "工作流",
-                "pages": [
-                  "zh/embed-live-map",
-                  "zh/morning-world-risk-brief",
-                  "zh/route-explorer",
-                  "zh/scenario-engine"
+                  {
+                    "group": "信号与分析",
+                    "pages": [
+                      "zh/signal-intelligence",
+                      "zh/signal-intelligence/entity-correlation",
+                      "zh/signal-intelligence/sources-context-and-aggregation",
+                      "zh/ai-intelligence",
+                      "zh/geographic-convergence",
+                      "zh/strategic-risk",
+                      "zh/algorithms",
+                      "zh/corrections"
+                    ]
+                  },
+                  {
+                    "group": "中国",
+                    "pages": [
+                      "zh/china-data-coverage",
+                      "zh/china-official-macro-policy",
+                      "zh/china-corporate-disclosures",
+                      "zh/china-logistics-corridors",
+                      "zh/methodology/china-activity-nowcast"
+                    ]
+                  },
+                  {
+                    "group": "新闻方法论",
+                    "pages": [
+                      "zh/methodology/news-digest-and-briefing",
+                      "zh/methodology/news-credibility",
+                      "zh/methodology/physical-verification"
+                    ]
+                  },
+                  {
+                    "group": "国家风险与韧性",
+                    "pages": [
+                      "zh/country-instability-index",
+                      "zh/methodology/cii-risk-scores",
+                      "zh/methodology/country-history",
+                      "zh/methodology/country-resilience-index",
+                      "zh/methodology/resilience-indicators",
+                      "zh/methodology/resilience-indicator-licensing",
+                      "zh/methodology/five-factor-scorecard"
+                    ]
+                  },
+                  {
+                    "group": "经济与供应",
+                    "pages": [
+                      "zh/methodology/demographics-capability",
+                      "zh/methodology/food-stocks",
+                      "zh/methodology/capital-flows",
+                      "zh/methodology/defense-industrial-base",
+                      "zh/methodology/mineral-production",
+                      "zh/methodology/supply-vulnerability",
+                      "zh/methodology/physical-divergence-index"
+                    ]
+                  },
+                  {
+                    "group": "能源",
+                    "pages": [
+                      "zh/methodology/chokepoints",
+                      "zh/methodology/pipelines",
+                      "zh/methodology/storage",
+                      "zh/methodology/shortages",
+                      "zh/methodology/disruptions"
+                    ]
+                  },
+                  {
+                    "group": "灾害与健康",
+                    "pages": [
+                      "zh/methodology/disease-alert-level",
+                      "zh/methodology/thermal-escalation"
+                    ]
+                  },
+                  {
+                    "group": "卫星影像",
+                    "pages": [
+                      "zh/methodology/orbital-change-signal"
+                    ]
+                  }
                 ]
               },
               {
@@ -655,60 +935,69 @@
                   "zh/premium-finance",
                   "zh/premium-finance-search"
                 ]
-              },
+              }
+            ]
+          },
+          {
+            "tab": "面板",
+            "groups": [
               {
-                "group": "面板 — AI 与 PRO",
+                "group": "面板",
                 "pages": [
-                  "zh/panels/latest-brief",
-                  "zh/panels/forecast",
-                  "zh/panels/chat-analyst",
-                  "zh/panels/market-implications",
-                  "zh/panels/deduction",
-                  "zh/panels/daily-market-brief",
-                  "zh/panels/regional-intelligence",
-                  "zh/panels/strategic-posture",
-                  "zh/panels/threat-timeline",
-                  "zh/panels/stock-analysis",
-                  "zh/panels/stock-backtest",
-                  "zh/panels/wsb-ticker-scanner"
+                  {
+                    "group": "面板 — AI 与 PRO",
+                    "pages": [
+                      "zh/panels/latest-brief",
+                      "zh/panels/forecast",
+                      "zh/panels/chat-analyst",
+                      "zh/panels/market-implications",
+                      "zh/panels/deduction",
+                      "zh/panels/daily-market-brief",
+                      "zh/panels/regional-intelligence",
+                      "zh/panels/strategic-posture",
+                      "zh/panels/threat-timeline",
+                      "zh/panels/stock-analysis",
+                      "zh/panels/stock-backtest",
+                      "zh/panels/wsb-ticker-scanner"
+                    ]
+                  },
+                  {
+                    "group": "面板 — 数据与追踪",
+                    "pages": [
+                      "zh/panels/consumer-prices",
+                      "zh/panels/disease-outbreaks",
+                      "zh/panels/radiation-watch",
+                      "zh/panels/thermal-escalation",
+                      "zh/panels/airline-intel",
+                      "zh/panels/tech-readiness",
+                      "zh/panels/trade-policy",
+                      "zh/panels/supply-chain",
+                      "zh/panels/sanctions-pressure",
+                      "zh/panels/hormuz-tracker",
+                      "zh/panels/energy-crisis",
+                      "zh/panels/world-clock",
+                      "zh/panels/monitors",
+                      "zh/panels/oref-sirens",
+                      "zh/panels/telegram-intel",
+                      "zh/panels/x-intel",
+                      "zh/panels/fsi",
+                      "zh/panels/news-market-correlation"
+                    ]
+                  },
+                  {
+                    "group": "面板 — 目录",
+                    "pages": [
+                      "zh/panels/news-feeds",
+                      "zh/panels/indicators-and-signals"
+                    ]
+                  }
                 ]
-              },
-              {
-                "group": "面板 — 数据与追踪",
-                "pages": [
-                  "zh/panels/consumer-prices",
-                  "zh/panels/disease-outbreaks",
-                  "zh/panels/radiation-watch",
-                  "zh/panels/thermal-escalation",
-                  "zh/panels/airline-intel",
-                  "zh/panels/tech-readiness",
-                  "zh/panels/trade-policy",
-                  "zh/panels/supply-chain",
-                  "zh/panels/sanctions-pressure",
-                  "zh/panels/hormuz-tracker",
-                  "zh/panels/energy-crisis",
-                  "zh/panels/world-clock",
-                  "zh/panels/monitors",
-                  "zh/panels/oref-sirens",
-                  "zh/panels/telegram-intel",
-                  "zh/panels/x-intel",
-                  "zh/panels/fsi",
-                  "zh/panels/news-market-correlation"
-                ]
-              },
-              {
-                "group": "面板 — 目录",
-                "pages": [
-                  "zh/panels/news-feeds",
-                  "zh/panels/indicators-and-signals"
-                ]
-              },
-              {
-                "group": "桌面应用",
-                "pages": [
-                  "zh/desktop-app"
-                ]
-              },
+              }
+            ]
+          },
+          {
+            "tab": "MCP 与智能体",
+            "groups": [
               {
                 "group": "MCP 与集成",
                 "pages": [
@@ -716,17 +1005,49 @@
                   "zh/agent-skills",
                   "zh/mcp-quickstart",
                   "zh/cli",
+                  "zh/cli-dashboard",
                   "zh/sdks",
                   "zh/mcp-overview",
                   "zh/webmcp",
                   "zh/mcp-apps",
-                  "zh/mcp-tools-reference",
+                  "zh/gemini-antigravity",
+                  "zh/travel-risk-assessment",
+                  {
+                    "group": "MCP 工具参考",
+                    "pages": [
+                      "zh/mcp-tools-reference",
+                      "zh/mcp-tools/discovery",
+                      "zh/mcp-tools/markets",
+                      "zh/mcp-tools/macro",
+                      "zh/mcp-tools/trade",
+                      "zh/mcp-tools/country-indicators",
+                      "zh/mcp-tools/energy",
+                      "zh/mcp-tools/chokepoints-supply-chain",
+                      "zh/mcp-tools/conflict-security",
+                      "zh/mcp-tools/military-escalation",
+                      "zh/mcp-tools/countries",
+                      "zh/mcp-tools/news",
+                      "zh/mcp-tools/signals",
+                      "zh/mcp-tools/historical-intelligence",
+                      "zh/mcp-tools/movement-infrastructure",
+                      "zh/mcp-tools/environment-health",
+                      "zh/mcp-tools/humanitarian-displacement",
+                      "zh/mcp-tools/ai-intelligence",
+                      "zh/mcp-tools/meta"
+                    ]
+                  },
                   "zh/mcp-jmespath",
                   "zh/mcp-error-catalog",
                   "zh/api-oauth",
+                  "zh/enterprise-managed-auth",
                   "zh/api-notifications"
                 ]
-              },
+              }
+            ]
+          },
+          {
+            "tab": "开发者",
+            "groups": [
               {
                 "group": "HTTP API",
                 "pages": [
@@ -756,40 +1077,26 @@
                   "zh/china-decision-signals",
                   "zh/source-attribution"
                 ]
-              },
-              {
-                "group": "公司",
-                "pages": [
-                  "zh/about"
-                ]
-              },
-              {
-                "group": "法律",
-                "pages": [
-                  "zh/eula",
-                  "zh/terms",
-                  "zh/dpa",
-                  "zh/license",
-                  "zh/trademark-policy",
-                  "zh/privacy"
-                ]
               }
             ]
           },
           {
             "tab": "API 参考",
-            "openapi": "api/worldmonitor.openapi.yaml",
-            "groups": [
+            "dropdowns": [
               {
-                "group": "概览",
+                "dropdown": "概览",
+                "icon": "book-open",
                 "pages": [
                   "zh/api-reference",
+                  "zh/armed-conflicts-python",
+                  "zh/chokepoint-status-api",
                   "zh/api-versioning"
                 ]
               },
               {
-                "group": "地缘政治",
-                "pages": [
+                "dropdown": "地缘政治",
+                "icon": "globe",
+                "groups": [
                   {
                     "group": "冲突",
                     "openapi": "api/ConflictService.openapi.yaml"
@@ -817,12 +1124,21 @@
                   {
                     "group": "制裁",
                     "openapi": "api/SanctionsService.openapi.yaml"
+                  },
+                  {
+                    "group": "安全",
+                    "openapi": "api/SafetyService.openapi.yaml"
+                  },
+                  {
+                    "group": "评分卡",
+                    "openapi": "api/ScorecardService.openapi.yaml"
                   }
                 ]
               },
               {
-                "group": "自然事件",
-                "pages": [
+                "dropdown": "自然事件",
+                "icon": "volcano",
+                "groups": [
                   {
                     "group": "自然灾害",
                     "openapi": "api/NaturalService.openapi.yaml"
@@ -850,8 +1166,9 @@
                 ]
               },
               {
-                "group": "经济与市场",
-                "pages": [
+                "dropdown": "经济与市场",
+                "icon": "chart-line",
+                "groups": [
                   {
                     "group": "经济",
                     "openapi": "api/EconomicService.openapi.yaml"
@@ -887,8 +1204,9 @@
                 ]
               },
               {
-                "group": "基础设施与交通",
-                "pages": [
+                "dropdown": "基础设施与交通",
+                "icon": "plane",
+                "groups": [
                   {
                     "group": "航空",
                     "openapi": "api/AviationService.openapi.yaml"
@@ -904,12 +1222,23 @@
                   {
                     "group": "韧性",
                     "openapi": "api/ResilienceService.openapi.yaml"
+                  },
+                  {
+                    "group": "航运 v2",
+                    "openapi": "api/ShippingV2Service.openapi.yaml"
+                  },
+                  {
+                    "group": "航运 v2 Webhook",
+                    "pages": [
+                      "zh/api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed"
+                    ]
                   }
                 ]
               },
               {
-                "group": "健康与环境",
-                "pages": [
+                "dropdown": "健康与环境",
+                "icon": "heart-pulse",
+                "groups": [
                   {
                     "group": "公共卫生",
                     "openapi": "api/HealthService.openapi.yaml"
@@ -921,12 +1250,17 @@
                   {
                     "group": "网络摄像头",
                     "openapi": "api/WebcamService.openapi.yaml"
+                  },
+                  {
+                    "group": "轨道",
+                    "openapi": "api/OrbitalService.openapi.yaml"
                   }
                 ]
               },
               {
-                "group": "其他",
-                "pages": [
+                "dropdown": "其他",
+                "icon": "layer-group",
+                "groups": [
                   {
                     "group": "新闻",
                     "openapi": "api/NewsService.openapi.yaml"
@@ -946,6 +1280,26 @@
                   {
                     "group": "批量",
                     "openapi": "api/BatchService.openapi.yaml"
+                  },
+                  {
+                    "group": "情景",
+                    "openapi": "api/ScenarioService.openapi.yaml"
+                  },
+                  {
+                    "group": "公司监测",
+                    "openapi": "api/CompanyMonitoringService.openapi.yaml"
+                  },
+                  {
+                    "group": "反馈",
+                    "openapi": "api/FeedbackService.openapi.yaml"
+                  },
+                  {
+                    "group": "线索",
+                    "openapi": "api/LeadsService.openapi.yaml"
+                  },
+                  {
+                    "group": "调查",
+                    "openapi": "api/InvestigationsService.openapi.yaml"
                   }
                 ]
               }
@@ -969,7 +1323,8 @@
   "footer": {
     "socials": {
       "github": "https://github.com/koala73/worldmonitor",
-      "x": "https://x.com/worldmonitorai"
+      "x": "https://x.com/worldmonitorai",
+      "youtube": "https://www.youtube.com/@WorldMonitorai"
     },
     "links": [
       {
@@ -985,7 +1340,7 @@
           },
           {
             "label": "Blog",
-            "href": "https://www.worldmonitor.app/blog"
+            "href": "https://www.worldmonitor.app/blog/"
           }
         ]
       },
@@ -999,6 +1354,10 @@
           {
             "label": "X",
             "href": "https://x.com/worldmonitorai"
+          },
+          {
+            "label": "YouTube",
+            "href": "https://www.youtube.com/@WorldMonitorai"
           },
           {
             "label": "Status",
@@ -1036,6 +1395,202 @@
     {
       "source": "/contact",
       "destination": "/support"
+    },
+    {
+      "source": "/terminal-dashboard",
+      "destination": "/cli-dashboard"
+    },
+    {
+      "source": "/desktop",
+      "destination": "/desktop-app"
+    },
+    {
+      "source": "/oauth-server",
+      "destination": "/api-oauth"
+    },
+    {
+      "source": "/wm-analyst",
+      "destination": "/panels/chat-analyst"
+    },
+    {
+      "source": "/zh/docs/getting-started",
+      "destination": "/zh/getting-started"
+    },
+    {
+      "source": "/zh/api-reference/aviationservice/:slug*",
+      "destination": "/api-reference/aviationservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/batchservice/:slug*",
+      "destination": "/api-reference/batchservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/climateservice/:slug*",
+      "destination": "/api-reference/climateservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/commerceservice/:slug*",
+      "destination": "/api-reference/commerceservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/companymonitoringservice/:slug*",
+      "destination": "/api-reference/companymonitoringservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/conflictservice/:slug*",
+      "destination": "/api-reference/conflictservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/consumerpricesservice/:slug*",
+      "destination": "/api-reference/consumerpricesservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/cyberservice/:slug*",
+      "destination": "/api-reference/cyberservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/displacementservice/:slug*",
+      "destination": "/api-reference/displacementservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/economicservice/:slug*",
+      "destination": "/api-reference/economicservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/feedbackservice/:slug*",
+      "destination": "/api-reference/feedbackservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/forecastservice/:slug*",
+      "destination": "/api-reference/forecastservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/givingservice/:slug*",
+      "destination": "/api-reference/givingservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/healthservice/:slug*",
+      "destination": "/api-reference/healthservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/imageryservice/:slug*",
+      "destination": "/api-reference/imageryservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/infrastructureservice/:slug*",
+      "destination": "/api-reference/infrastructureservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/intelligenceservice/:slug*",
+      "destination": "/api-reference/intelligenceservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/investigationsservice/:slug*",
+      "destination": "/api-reference/investigationsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/leadsservice/:slug*",
+      "destination": "/api-reference/leadsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/maritimeservice/:slug*",
+      "destination": "/api-reference/maritimeservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/marketservice/:slug*",
+      "destination": "/api-reference/marketservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/militaryservice/:slug*",
+      "destination": "/api-reference/militaryservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/naturalservice/:slug*",
+      "destination": "/api-reference/naturalservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/newsservice/:slug*",
+      "destination": "/api-reference/newsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/orbitalservice/:slug*",
+      "destination": "/api-reference/orbitalservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/positiveeventsservice/:slug*",
+      "destination": "/api-reference/positiveeventsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/predictionservice/:slug*",
+      "destination": "/api-reference/predictionservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/radiationservice/:slug*",
+      "destination": "/api-reference/radiationservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/researchservice/:slug*",
+      "destination": "/api-reference/researchservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/resilienceservice/:slug*",
+      "destination": "/api-reference/resilienceservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/safetyservice/:slug*",
+      "destination": "/api-reference/safetyservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/sanctionsservice/:slug*",
+      "destination": "/api-reference/sanctionsservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/scenarioservice/:slug*",
+      "destination": "/api-reference/scenarioservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/scorecardservice/:slug*",
+      "destination": "/api-reference/scorecardservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/seismologyservice/:slug*",
+      "destination": "/api-reference/seismologyservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/shippingv2service/listwebhooks",
+      "destination": "/api-reference/shippingv2service/listwebhooks"
+    },
+    {
+      "source": "/zh/api-reference/shippingv2service/registerwebhook",
+      "destination": "/api-reference/shippingv2service/registerwebhook"
+    },
+    {
+      "source": "/zh/api-reference/shippingv2service/routeintelligence",
+      "destination": "/api-reference/shippingv2service/routeintelligence"
+    },
+    {
+      "source": "/zh/api-reference/supplychainservice/:slug*",
+      "destination": "/api-reference/supplychainservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/thermalservice/:slug*",
+      "destination": "/api-reference/thermalservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/tradeservice/:slug*",
+      "destination": "/api-reference/tradeservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/unrestservice/:slug*",
+      "destination": "/api-reference/unrestservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/webcamservice/:slug*",
+      "destination": "/api-reference/webcamservice/:slug*"
+    },
+    {
+      "source": "/zh/api-reference/wildfireservice/:slug*",
+      "destination": "/api-reference/wildfireservice/:slug*"
     }
   ]
 }

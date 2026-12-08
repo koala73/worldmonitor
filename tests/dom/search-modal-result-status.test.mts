@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import i18next from 'i18next';
+import { i18nEngine } from '@/services/i18n';
 
 import ar from '@/locales/ar.json';
 import en from '@/locales/en.json';
@@ -20,26 +20,24 @@ const SEARCH_DEBOUNCE_MS = 180;
 
 let modal: SearchModal | null = null;
 
-beforeAll(async () => {
+beforeAll(() => {
   const resources = {
-    ar: { translation: ar as Record<string, unknown> },
-    en: { translation: en as Record<string, unknown> },
-    fr: { translation: fr as Record<string, unknown> },
+    ar: ar as Record<string, unknown>,
+    en: en as Record<string, unknown>,
+    fr: fr as Record<string, unknown>,
   };
 
-  if (!i18next.isInitialized) {
-    await i18next.init({
+  if (!i18nEngine.isInitialized) {
+    i18nEngine.init({
       lng: 'en',
       fallbackLng: 'en',
-      supportedLngs: ['ar', 'en', 'fr'],
       resources,
-      interpolation: { escapeValue: false },
     });
   } else {
     for (const [language, bundle] of Object.entries(resources)) {
-      i18next.addResourceBundle(language, 'translation', bundle.translation, true, true);
+      i18nEngine.addResourceBundle(language, bundle, true, true);
     }
-    await i18next.changeLanguage('en');
+    i18nEngine.changeLanguage('en');
   }
 });
 
@@ -54,7 +52,7 @@ afterEach(async () => {
   await vi.runAllTimersAsync();
   modal = null;
   document.body.replaceChildren();
-  await i18next.changeLanguage('en');
+  i18nEngine.changeLanguage('en');
   vi.useRealTimers();
 });
 
@@ -121,7 +119,7 @@ describe('SearchModal result-status announcements', () => {
   );
 
   it('uses French singular and plural result sentences in the live region', async () => {
-    await i18next.changeLanguage('fr');
+    i18nEngine.changeLanguage('fr');
     openModal('desktop', [
       'Unique beacon',
       'Locale beacon north',
@@ -133,7 +131,7 @@ describe('SearchModal result-status announcements', () => {
   });
 
   it('uses the Arabic few form for a non-one result count', async () => {
-    await i18next.changeLanguage('ar');
+    i18nEngine.changeLanguage('ar');
     openModal('desktop', [
       'Arabic beacon north',
       'Arabic beacon south',

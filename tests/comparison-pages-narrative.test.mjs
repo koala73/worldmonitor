@@ -33,10 +33,19 @@ const VS_SLUGS = new Set([
   'worldmonitor-vs-dataminr',
   'worldmonitor-vs-recorded-future',
   'worldmonitor-vs-deepstatemap',
+  'worldmonitor-vs-osiris',
+  'worldmonitor-vs-crisis24',
+  'worldmonitor-vs-factal',
 ]);
 
 const MULTI_SLUGS = new Set([
   'liveuamap-alternatives',
+  'acled-alternatives',
+  'crisis24-alternatives',
+  'dataminr-alternatives',
+  'factal-alternatives',
+  'gdelt-alternatives',
+  'recorded-future-alternatives',
   'best-geopolitical-risk-dashboards',
   'mcp-servers-for-geopolitical-data',
   'chokepoint-monitoring-tools',
@@ -187,9 +196,9 @@ describe('comparison page narrative depth (#7743)', () => {
     if (outDir) rmSync(outDir, { recursive: true, force: true });
   });
 
-  it('covers the 12 child pages plus the hub', () => {
-    assert.equal(COMPARISON_PAGES.length, 12);
-    assert.equal(VS_SLUGS.size + MULTI_SLUGS.size, 12);
+  it('covers the 21 child pages plus the hub', () => {
+    assert.equal(COMPARISON_PAGES.length, 21);
+    assert.equal(VS_SLUGS.size + MULTI_SLUGS.size, 21);
     for (const page of COMPARISON_PAGES) {
       assert.ok(
         VS_SLUGS.has(page.slug) || MULTI_SLUGS.has(page.slug),
@@ -224,6 +233,11 @@ describe('comparison page narrative depth (#7743)', () => {
         for (const source of ['AISStream', 'IMF PortWatch', 'NGA']) assert.ok(copy.includes(source));
         assert.ok(copy.includes(`${CHOKEPOINT_REGISTRY.length} maritime chokepoints`));
         assert.match(copy, /6 hours/);
+        const statusLinks = [...main.querySelectorAll('[data-chokepoint-status-links] a')].map((a) => a.getAttribute('href'));
+        assert.ok(statusLinks.includes('/chokepoints/strait-of-hormuz/'), 'chokepoint comparison must link the Hormuz status page');
+        assert.ok(statusLinks.includes('/chokepoints/'), 'chokepoint comparison must link the chokepoint hub');
+      } else {
+        assert.equal(main.querySelector('[data-chokepoint-status-links]'), null, `${slug} must not carry chokepoint status links`);
       }
     }
   });
@@ -373,6 +387,42 @@ describe('comparison page narrative depth (#7743)', () => {
     );
   });
 
+  it('keeps every compare document title within 60 characters', () => {
+    const expectedTitle = new Map([
+      ['hub', 'Compare World Monitor vs Liveuamap, ACLED, GDELT and More'],
+      ['worldmonitor-vs-acled', 'World Monitor vs ACLED | World Monitor'],
+      ['worldmonitor-vs-dataminr', 'World Monitor vs Dataminr | World Monitor'],
+      ['worldmonitor-vs-recorded-future', 'World Monitor vs Recorded Future | World Monitor'],
+    ]);
+    const expectedMeta = new Map([
+      ['hub', 'Compare World Monitor with Liveuamap, ACLED, GDELT, Dataminr, Recorded Future, and more: one master matrix, honest concessions, and FAQs.'],
+      ['worldmonitor-vs-acled', "World Monitor vs ACLED: no-signup live conflict monitoring next to ACLED's coded-event data, compared on access tiers, latency, API and licensing."],
+      ['worldmonitor-vs-dataminr', 'A Dataminr alternative with published prices: World Monitor vs Dataminr on alert latency, data domains, API access and cost, and where Dataminr wins.'],
+      ['worldmonitor-vs-recorded-future', 'Recorded Future alternatives compared: World Monitor, Flare and MISP on price transparency, public access, domains covered and open-source licensing.'],
+    ]);
+    const expectedH1 = new Map([
+      ['hub', 'Compare World Monitor'],
+      ['worldmonitor-vs-acled', 'World Monitor vs ACLED'],
+      ['worldmonitor-vs-dataminr', 'World Monitor vs Dataminr'],
+      ['worldmonitor-vs-recorded-future', 'World Monitor vs Recorded Future'],
+    ]);
+    for (const [slug, html] of [['hub', hubHtml], ...pages]) {
+      const document = parseDocument(html);
+      const title = document.querySelector('title')?.textContent ?? '';
+      assert.ok(
+        [...title].length <= 60,
+        `${slug} document title must be at most 60 characters, got ${[...title].length}: ${title}`,
+      );
+      if (!expectedTitle.has(slug)) continue;
+      assert.equal(title, expectedTitle.get(slug));
+      assert.equal(
+        document.querySelector('meta[name="description"]')?.getAttribute('content'),
+        expectedMeta.get(slug),
+      );
+      assert.equal(normalizeText(mainEl(html).querySelector('h1')?.textContent), expectedH1.get(slug));
+    }
+  });
+
   it('puts unique prose in the word-count bands from the GEO audit', () => {
     for (const page of COMPARISON_PAGES) {
       const words = uniqueProseWordCount(pages.get(page.slug));
@@ -384,5 +434,48 @@ describe('comparison page narrative depth (#7743)', () => {
         `${page.slug} unique prose must be >= ${min} words, got ${words}`,
       );
     }
+  });
+
+  it('includes workflow grid, numbered buying criteria, and per-profile Pros/Cons/Best-for/Skip-if on non-shortlist pages', () => {
+    for (const page of COMPARISON_PAGES) {
+      if (page.layout === 'shortlist') continue;
+      const main = mainEl(pages.get(page.slug));
+      const workflowGrid = main.querySelector('table[data-workflow-grid]');
+      assert.ok(workflowGrid, `${page.slug} must render a workflow quick-pick grid`);
+      assert.ok(workflowGrid.querySelectorAll('tbody tr').length >= 3, `${page.slug} workflow grid needs >= 3 rows`);
+
+      const criteria = main.querySelectorAll('ol[data-selection-criteria] > li');
+      assert.ok(criteria.length >= 4, `${page.slug} needs >= 4 numbered buying criteria`);
+
+      const evalLists = [...main.querySelectorAll('ul[data-profile-eval]')];
+      assert.equal(
+        evalLists.length,
+        page.competitorProfiles.length,
+        `${page.slug} must render Pros/Cons/Fit/Skip-if for every profile`,
+      );
+      for (const list of evalLists) {
+        const text = normalizeText(list.textContent);
+        for (const label of ['Pros:', 'Cons:', 'Best for:', 'Skip if:']) {
+          assert.ok(text.includes(label), `${page.slug} profile evaluation missing "${label}"`);
+        }
+      }
+    }
+  });
+
+  it('dates the OSIRIS page to the 2 December 2026 check and keeps dashes out of that copy', () => {
+    const html = pages.get('worldmonitor-vs-osiris');
+    assert.ok(html, 'worldmonitor-vs-osiris must render');
+    assert.doesNotMatch(html, /[\u2013\u2014]/);
+    const main = mainEl(html);
+    const text = normalizeText(main.textContent);
+    assert.match(text, /2 December 2026/);
+    assert.match(text, /MIT/);
+    assert.match(text, /0 ships/);
+    assert.match(text, /15 curated conflict zones|15 zones/);
+    assert.match(text, /keyless/);
+    const methodology = h2Sections(main).find((section) => section.heading === 'How these figures were checked');
+    assert.match(methodology?.following ?? '', /2 December 2026/);
+    const page = COMPARISON_PAGES.find((candidate) => candidate.slug === 'worldmonitor-vs-osiris');
+    assert.equal(page.capabilityCheckedOn, '2 December 2026');
   });
 });

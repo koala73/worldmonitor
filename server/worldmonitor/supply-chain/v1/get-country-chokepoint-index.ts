@@ -89,13 +89,14 @@ export async function getCountryChokepointIndex(
 
     const { products, transient } = await loadBilateralProducts(iso2);
 
-    let exposures;
-    if (products) {
-      exposures = computeFlowWeightedExposures(iso2, hs2, products);
-    } else {
-      exposures = computeFallbackExposures(getRouteIdsForCountry(iso2), hs2);
+    if (!products) {
+      const result = emptyResponse(iso2, hs2);
+      const ttl = transient ? TRANSIENT_CACHE_TTL : CACHE_TTL;
+      await setCachedJson(cacheKey, result, ttl);
+      return result;
     }
 
+    let exposures = computeFlowWeightedExposures(iso2, hs2, products);
     if (exposures.length === 0) {
       exposures = computeFallbackExposures(getRouteIdsForCountry(iso2), hs2);
     }
@@ -103,7 +104,7 @@ export async function getCountryChokepointIndex(
     const coastSide = getCoastSide(iso2);
     if (exposures[0]) exposures[0] = { ...exposures[0], coastSide };
 
-    const primaryId = exposures[0]?.chokepointId ?? '';
+    const primaryId = exposures[0] && exposures[0].exposureScore > 0 ? exposures[0].chokepointId : '';
     const vulnIndex = vulnerabilityIndex(exposures);
 
     const result: GetCountryChokepointIndexResponse = {

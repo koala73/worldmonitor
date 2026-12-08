@@ -53,16 +53,31 @@ async function loadChatAnalystPanel() {
     `],
     ['tauri-bridge-stub', `
       export function invokeTauri() { return Promise.reject(new Error('not wired in test')); }
+      export function hasTauriInvokeBridge() { return false; }
     `],
     ['analytics-stub', `
+      export function trackGateHit() {} export function trackPanelGateClick() {}
       export function trackLayoutCustomized() {}
-      export function trackAnalystControlAction(actionType, status, reason) {
+      export function bucketAnalystTier(input) {
+        if (input?.planKey) return String(input.planKey);
+        if (input?.accessGrant && input.accessGrant !== 'none') return String(input.accessGrant);
+        return input?.hasUser ? 'free' : 'anonymous';
+      }
+      export function trackAnalystQuestionSent(tier) {
+        globalThis.__wmAnalystQuestionTelemetry?.push(tier);
+      }
+      export function trackAnalystControlAction(actionType, status, reason, tier) {
         globalThis.__wmAnalystControlTelemetry?.push({
           actionType,
           status,
           ...(reason ? { reason } : {}),
+          ...(tier ? { tier } : {}),
         });
       }
+    `],
+    ['entitlements-stub', `
+      export function getEntitlementState() { return null; }
+      export function isEntitlementActive() { return false; }
     `],
     ['ai-flow-settings-stub', `
       export function getAiFlowSettings() { return { badgeAnimation: false }; }
@@ -84,6 +99,9 @@ async function loadChatAnalystPanel() {
       export function readClientEntitlementBelief() {
         return { entitlementTier: null, authRole: null };
       }
+      export function readPremiumAccessGrant() {
+        return 'pro_user';
+      }
     `],
     ['auth-state-stub', `
       export function getAuthState() { return { user: null }; }
@@ -93,9 +111,12 @@ async function loadChatAnalystPanel() {
     `],
     ['analyst-markdown-stub', `
       export function postProcessAnalystHtml(html) { return html; }
+      export function balanceStreamingMarkdown(text) { return text; }
+      export function textDirection() { return 'ltr'; }
     `],
     ['marked-stub', `
       export const marked = { parse: (s) => s };
+      export class Marked { parse(s) { return s; } }
     `],
     ['dompurify-stub', `
       export default { sanitize: (s) => s };
@@ -116,6 +137,7 @@ async function loadChatAnalystPanel() {
     ['@/services/tauri-bridge', 'tauri-bridge-stub'],
     ['../services/tauri-bridge', 'tauri-bridge-stub'],
     ['@/services/analytics', 'analytics-stub'],
+    ['@/services/entitlements', 'entitlements-stub'],
     ['@/services/ai-flow-settings', 'ai-flow-settings-stub'],
     ['@/services/runtime-config', 'runtime-config-stub'],
     ['@/services/panel-gating', 'panel-gating-stub'],

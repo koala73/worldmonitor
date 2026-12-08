@@ -28,6 +28,7 @@ import { validateBearerToken } from '../server/auth-session';
 // From the canonical shared module, not via api/mcp/upgrade — the checkout edge
 // function has no reason to depend on the MCP transport tree (#6716).
 import { normalizeCheckoutAttributionSource } from '../shared/mcp-attribution';
+import { normalizeAcquisitionSource } from '../shared/acquisition-source';
 import { publicCheckoutError } from '../shared/checkout-errors';
 
 const CONVEX_SITE_URL =
@@ -120,7 +121,7 @@ export default async function handler(
   }
 
   if (req.method !== 'POST') {
-    return json({ error: 'Method not allowed' }, 405, cors);
+    return json({ error: 'Method not allowed' }, 405, { ...cors, Allow: 'POST, OPTIONS' });
   }
 
   // Validate Clerk bearer token
@@ -182,6 +183,7 @@ export default async function handler(
     discountCode?: string;
     referralCode?: string;
     attributionSource?: string;
+    acquisition?: unknown;
     bypassPendingGuard?: boolean;
   };
   try {
@@ -210,6 +212,7 @@ export default async function handler(
   }
 
   const attributionSource = normalizeCheckoutAttributionSource(body.attributionSource);
+  const acquisition = normalizeAcquisitionSource(body.acquisition) ?? undefined;
 
   // Relay to Convex
   try {
@@ -229,6 +232,7 @@ export default async function handler(
         discountCode: body.discountCode,
         referralCode: body.referralCode,
         attributionSource,
+        acquisition,
         bypassPendingGuard: body.bypassPendingGuard,
       }),
       signal: AbortSignal.timeout(15_000),
@@ -275,6 +279,11 @@ export default async function handler(
         return completeStandaloneIdempotency(idempotency, json(blockedBody, 409, cors));
       }
       console.error('[create-checkout] Relay error:', resp.status, data);
+      captureSilentError(new Error(`Checkout relay returned HTTP ${resp.status}`), {
+        tags: { route: 'api/create-checkout', step: 'relay-http', httpStatus: String(resp.status) },
+        fingerprint: ['api/create-checkout', 'relay-http', 'error'],
+        ctx,
+      });
       // A reached relay returning 500 is an application/provider failure. Keep
       // it distinct from an edge-to-relay fetch failure (the catch below),
       // which remains 502 and is eligible for the browser's single retry.

@@ -22,6 +22,31 @@ export function liveSectionMarkers(slug) {
   return { start: `<!--wm-live:${slug}-->`, end: `<!--/wm-live:${slug}-->` };
 }
 
+export function liveHeaderSlug(slug) {
+  return `${slug}:head`;
+}
+
+export function defaultLiveEyebrow(record, { live }) {
+  if (!record) return 'No current reading';
+  if (live) return 'Live data';
+  return record.asOf ? `Published reading · ${formatStaticDate(record.asOf)}` : 'Published reading';
+}
+
+export function renderLiveTopicHeader(page, record, { live }) {
+  const copy = page.headerCopy
+    ? page.headerCopy(record, { live })
+    : {
+      eyebrow: defaultLiveEyebrow(record, { live }),
+      lede: !record || live ? page.description : (page.publishedDescription ?? page.description),
+    };
+  const { start, end } = liveSectionMarkers(liveHeaderSlug(page.slug));
+  return `${start}
+      <p class="eyebrow">${escapeHtml(copy.eyebrow)}</p>
+      <h1>${escapeHtml(page.h1)}</h1>
+      <p class="lede">${escapeHtml(copy.lede)}</p>
+${end}`;
+}
+
 /** Thrown by a topic's record() when a payload cannot be published as current. */
 export class UnpublishableReading extends Error {}
 
@@ -34,6 +59,13 @@ export function requireFreshTimestamp(value, { now, maxAgeMs, label }) {
     throw new UnpublishableReading(`${label}: captured ${new Date(timestamp).toISOString()}, older than ${Math.round(maxAgeMs / 3_600_000)} h`);
   }
   return new Date(timestamp).toISOString();
+}
+
+/** "Oct 16, 2026" for a value that names a day, not a moment (a market close, a report week). */
+export function formatStaticDate(iso) {
+  const timestamp = Date.parse(iso);
+  if (!Number.isFinite(timestamp)) return String(iso || '');
+  return new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(timestamp));
 }
 
 // Number(null) and Number('') are 0, which would publish a missing value as a
@@ -70,22 +102,38 @@ function scriptJson(value) {
  * The marked live section. `answer` is a plain-text sentence that states the
  * reading with its date, so a quoted excerpt carries its own time context. The
  * FAQ markup lives inside the section so the middleware's swap updates the
- * structured answer together with the visible one.
+ * structured answer together with the visible one. A page that carries several
+ * live sections declares one FAQPage of its own and passes `faq: false`.
  */
-export function renderLiveSection({ slug, question, record, live, answer, bodyHtml, asOf, sourceHtml }) {
+export function renderLiveSection({
+  slug,
+  question,
+  record,
+  live,
+  answer,
+  bodyHtml,
+  asOf,
+  dateOnly = false,
+  sourceHtml,
+  faq = true,
+  sectionEyebrow,
+  statusLabel,
+  timePrefix,
+}) {
   const { start, end } = liveSectionMarkers(slug);
-  const status = record
-    ? (live ? 'Live reading' : 'Published reading')
-    : 'No current reading';
+  const eyebrow = sectionEyebrow ?? (record ? (live ? 'Current reading' : 'Published reading') : 'Reading status');
+  const status = statusLabel ?? (record ? (live ? 'Live reading' : 'Published reading') : 'No current reading');
+  const prefix = timePrefix ?? (live ? 'Live reading' : 'Published reading');
+  const when = dateOnly ? `for ${formatStaticDate(asOf)}` : formatStaticDateTime(asOf);
   const time = record && asOf
-    ? `<time data-live-updated datetime="${escapeHtml(asOf)}">${escapeHtml(live ? 'Live reading' : 'Published reading')} ${escapeHtml(formatStaticDateTime(asOf))}</time>`
+    ? `<time data-live-updated datetime="${escapeHtml(dateOnly ? asOf.slice(0, 10) : asOf)}">${escapeHtml(prefix)} ${escapeHtml(when)}</time>`
     : '<span data-live-updated>No current reading is available</span>';
   return `${start}
       <section class="live-tool" data-live-topic="${escapeHtml(slug)}" data-state="${record ? 'ready' : 'loading'}"${live && record ? ' data-live-at-request' : ''}>
         <h2>${escapeHtml(question)}</h2>
         <p data-live-answer>${escapeHtml(answer)}</p>
         <div class="tool-head">
-          <p class="eyebrow">Current reading</p>
+          <p class="eyebrow">${escapeHtml(eyebrow)}</p>
           <span class="live-status" data-live-status>${escapeHtml(status)}</span>
         </div>
 ${bodyHtml}
@@ -93,13 +141,13 @@ ${bodyHtml}
           ${time}
           <span>${sourceHtml}</span>
         </div>
-        <script type="application/ld+json">${scriptJson({
+${faq ? `        <script type="application/ld+json">${scriptJson({
           '@context': 'https://schema.org',
           '@type': 'FAQPage',
           author: AUTHOR,
           mainEntity: [{ '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer } }],
         })}</script>
-      </section>
+` : ''}      </section>
 ${end}`;
 }
 

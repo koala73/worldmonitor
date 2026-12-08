@@ -342,6 +342,12 @@ export class CircuitBreaker<T> {
     return this.getCacheEntry(resolvedKey)?.data ?? defaultValue;
   }
 
+  /** Return the timestamp (epoch ms) of a cached entry (in-memory or hydrated), or null if absent. */
+  getCacheTimestamp(cacheKey?: string): number | null {
+    const resolvedKey = this.resolveCacheKey(cacheKey);
+    return this.getCacheEntry(resolvedKey)?.timestamp ?? null;
+  }
+
   getKnownCacheKeys(): string[] {
     return [...this.cache.keys()];
   }

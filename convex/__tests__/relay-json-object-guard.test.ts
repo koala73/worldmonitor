@@ -16,6 +16,8 @@ const routes = [
   "/relay/create-checkout",
   "/relay/customer-portal",
   "/relay/bulk-suppress-emails",
+  "/relay/investigations/drop-targets",
+  "/relay/investigations/tripwire-subscribers",
 ];
 
 describe("relay JSON object body guard", () => {
@@ -32,7 +34,7 @@ describe("relay JSON object body guard", () => {
     const res = await t.fetch(path, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${path === "/relay/bulk-suppress-emails" ? "suppression-secret" : ["/relay/deactivate", "/relay/channels", "/relay/user-preferences", "/relay/entitlement"].includes(path) ? "delivery-secret" : RELAY_SECRET}`,
+        Authorization: `Bearer ${path === "/relay/bulk-suppress-emails" ? "suppression-secret" : ["/relay/deactivate", "/relay/channels", "/relay/user-preferences", "/relay/entitlement", "/relay/investigations/drop-targets", "/relay/investigations/tripwire-subscribers"].includes(path) ? "delivery-secret" : RELAY_SECRET}`,
         "Content-Type": "application/json",
       },
       body: "null",

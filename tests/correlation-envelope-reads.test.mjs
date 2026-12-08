@@ -26,8 +26,10 @@ import assert from 'node:assert/strict';
 import {
   collectEconomicSignals,
   collectMilitarySignals,
+  computeDomainInputCompleteness,
   INPUT_KEYS,
   fetchInputData,
+  validateFn,
 } from '../scripts/seed-correlation.mjs';
 import { unwrapEnvelope } from '../scripts/_seed-envelope-source.mjs';
 
@@ -146,6 +148,7 @@ describe('fetchInputData envelope handling', () => {
       'market:commodities-bootstrap:v1',
       'market:crypto:v1',
       'news:insights:v1',
+      'news:insights:v1:pool',
     ]);
   });
 
@@ -255,7 +258,7 @@ describe('fetchInputData envelope handling', () => {
     assert.deepEqual(warnings[0][1].byReason, {
       invalid_shape: 1,
       malformed_json: 1,
-      missing: 4,
+      missing: 5,
       null_payload: 1,
       pipeline_error: 1,
     });
@@ -391,11 +394,34 @@ describe('fetchInputData freshness gate', () => {
       assert.equal(warnings.length, 1);
       assert.deepEqual(warnings[0][1].byReason, {
         invalid_fetched_at: 1,
-        missing: 8,
+        missing: 9,
       });
       assert.equal(JSON.stringify(warnings).includes(String(value)), false);
     });
   }
+
+  it('accepts a fresh news:insights:v1:pool payload and drops stale or malformed generatedAt', async () => {
+    const freshPayload = {
+      stories: [{ primaryTitle: 'Oil tanker struck near Strait of Hormuz', threatLevel: 'high', countryCodes: ['IR'] }],
+      generatedAt: new Date(Date.now() - 5 * MINUTE).toISOString(),
+    };
+    stubPipeline({ 'news:insights:v1:pool': JSON.stringify(freshPayload) });
+    assert.deepEqual((await fetchInputData())['news:insights:v1:pool'], freshPayload);
+
+    const stalePayload = {
+      ...freshPayload,
+      generatedAt: new Date(Date.now() - 31 * MINUTE).toISOString(),
+    };
+    stubPipeline({ 'news:insights:v1:pool': JSON.stringify(stalePayload) });
+    assert.equal('news:insights:v1:pool' in (await fetchInputData()), false);
+
+    const futurePayload = {
+      ...freshPayload,
+      generatedAt: new Date(Date.now() + MINUTE).toISOString(),
+    };
+    stubPipeline({ 'news:insights:v1:pool': JSON.stringify(futurePayload) });
+    assert.equal('news:insights:v1:pool' in (await fetchInputData()), false);
+  });
 });
 
 describe('military flight observation timestamps', () => {
@@ -472,5 +498,57 @@ describe('economic record validation', () => {
     assert.equal(signals.length, 1);
     assert.equal(signals[0].symbol, 'CL=F');
     assert.equal(signals[0].label, 'Crude Oil +2.5%');
+  });
+});
+
+describe('computeDomainInputCompleteness', () => {
+  it('marks domains incomplete when required input feeds are missing', () => {
+    const partial = computeDomainInputCompleteness({
+      'unrest:events:v1': { events: [] },
+      'infra:outages:v1': { outages: [] },
+      'seismology:earthquakes:v1': { earthquakes: [] },
+      'market:stocks-bootstrap:v1': { quotes: [] },
+      'market:commodities-bootstrap:v1': { quotes: [] },
+      'market:crypto:v1': { quotes: [] },
+      'news:insights:v1': { topStories: [] },
+      'news:insights:v1:pool': { stories: [] },
+    });
+    assert.deepEqual(partial, {
+      military: false,
+      escalation: true,
+      economic: true,
+      disaster: true,
+    });
+
+    const complete = computeDomainInputCompleteness({
+      'military:flights:stale:v1': { flights: [] },
+      'unrest:events:v1': { events: [] },
+      'infra:outages:v1': { outages: [] },
+      'seismology:earthquakes:v1': { earthquakes: [] },
+      'market:stocks-bootstrap:v1': { quotes: [] },
+      'market:commodities-bootstrap:v1': { quotes: [] },
+      'market:crypto:v1': { quotes: [] },
+      'news:insights:v1': { topStories: [] },
+      'news:insights:v1:pool': { stories: [] },
+    });
+    assert.deepEqual(complete, {
+      military: true,
+      escalation: true,
+      economic: true,
+      disaster: true,
+    });
+
+    assert.equal(
+      validateFn({ military: [], escalation: [], economic: [], disaster: [], domainInputsComplete: partial }),
+      false,
+    );
+    assert.equal(
+      validateFn({ military: [], escalation: [], economic: [], disaster: [], domainInputsComplete: complete }),
+      true,
+    );
+    assert.equal(
+      validateFn({ military: [{ id: 'm1' }], escalation: [], economic: [], disaster: [], domainInputsComplete: partial }),
+      true,
+    );
   });
 });

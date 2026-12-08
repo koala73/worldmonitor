@@ -21,6 +21,7 @@ export const COVERAGE_INPUT_PATHS = Object.freeze([
   'src/config/map-layer-definitions.ts',
   'src/locales/en.json',
   SERVER_FEEDS_PATH,
+  'scripts/shared/news-catalog.json',
   'api/mcp/registry',
 ]);
 
@@ -35,7 +36,7 @@ const VARIANTS = Object.freeze([
 const VARIANT_IDS = VARIANTS.map((variant) => variant.id);
 const VARIANT_NAME = new Map(VARIANTS.map((variant) => [variant.id, variant.name]));
 
-const TOOL_ACCESS_LABEL = Object.freeze({
+export const TOOL_ACCESS_LABEL = Object.freeze({
   free: 'No account',
   'free-account': 'Free account',
   subscription: 'Pro or API plan',
@@ -209,18 +210,18 @@ export function buildPanelGroups({
   return groups;
 }
 
-export function buildLayerEntries({ registry, explanations, catalogKeys, allowedKeysForVariant, locale }) {
+export function buildLayerEntries({ registry, catalogKeys, allowedKeysForVariant, locale }) {
   const labels = locale?.components?.deckgl?.layers || {};
   return catalogKeys.map((key) => {
     const definition = registry[key];
-    const explanation = explanations[key];
+    const copy = locale?.layerExplanation?.layers?.[key];
     return {
       id: key,
       name: labels[definition.i18nSuffix] || definition.fallbackLabel,
-      category: explanation?.category || null,
-      description: explanation?.purpose || null,
-      source: explanation?.source || null,
-      freshness: explanation?.freshness || null,
+      category: copy?.category || null,
+      description: copy?.purpose || null,
+      source: copy?.source || null,
+      freshness: copy?.freshness || null,
       pro: definition.premium === 'locked',
       variants: VARIANT_IDS.filter((variant) => allowedKeysForVariant(variant).has(key)),
     };
@@ -235,7 +236,7 @@ export function buildToolEntries({ tools, toolAccess }) {
       description: firstSentence(tool.description),
       access: toolAccess(tool),
     }))
-    .sort((a, b) => a.title.localeCompare(b.title));
+    .sort((a, b) => a.title.localeCompare(b.title, 'en-US'));
 }
 
 export async function loadCoverageCatalog({ importModule, readJson }) {
@@ -259,7 +260,6 @@ export async function loadCoverageCatalog({ importModule, readJson }) {
     }),
     layers: buildLayerEntries({
       registry: layers.LAYER_REGISTRY,
-      explanations: layers.LAYER_EXPLANATIONS,
       catalogKeys: layers.getCompleteLayerCatalogKeys('full'),
       allowedKeysForVariant: layers.getAllowedLayerKeys,
       locale,
@@ -291,6 +291,13 @@ export function assertCatalogComplete(catalog, { panelCount, toolCount }) {
     throw new Error(`coverage catalog lists ${catalog.tools.length} MCP tools but the registry has ${toolCount}`);
   }
   if (catalog.layers.length === 0) throw new Error('coverage catalog lists no map layers');
+}
+
+/** The access label for an MCP tool a public page names, so a page cannot promise a paid tool to a free reader. */
+export function mcpToolAccessLabel(catalog, name) {
+  const tool = catalog.tools.find((entry) => entry.name === name);
+  if (!tool) throw new Error(`MCP tool ${name} is not in the tool registry`);
+  return TOOL_ACCESS_LABEL[tool.access];
 }
 
 export function coverageCounts(catalog) {

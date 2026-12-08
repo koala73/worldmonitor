@@ -7,6 +7,7 @@ WorldMonitor runs a minimal OAuth 2.1 authorization server whose only client-fac
 
 - [RFC 7591](https://datatracker.ietf.org/doc/html/rfc7591) — Dynamic Client Registration
 - [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636) — PKCE (required, S256 only)
+- [RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523) — JWT bearer grant, for [Enterprise Managed Auth](#enterprise-managed-auth)
 - [RFC 8414](https://datatracker.ietf.org/doc/html/rfc8414) — Authorization Server Metadata
 - [RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728) — Protected Resource Metadata
 - [RFC 9207](https://datatracker.ietf.org/doc/html/rfc9207) — Authorization Server Issuer Identification
@@ -65,7 +66,7 @@ At most **8** `redirect_uris` per registration; more returns `400 invalid_reques
 
 ### `GET /api/oauth/authorize`
 
-Starts the OAuth flow. Renders a consent page that redirects to Clerk for sign-in, then issues an authorization code bound to the caller's entitlement. The Pro sign-in leg of the consent flow is served by the sibling `GET /oauth/authorize-pro` (HTML; not called directly by clients). It admits Pro subscribers and confirmed free accounts; a provider-confirmed lapse is reclassified onto the free-account path, so authorization continues with a restricted, allowance-metered token. Retryable verification failures return `503`, while genuinely insufficient states such as an expired or disabled paid row without a confirmed lapse render the Pro-required page.
+Starts the OAuth flow. On worldmonitor.app hosts it stores the request and redirects (`302`) to the `worldmonitor.app/mcp-grant` consent page, where the user signs in with Clerk and approves; the flow then issues an authorization code bound to the caller's entitlement. `GET /oauth/authorize?nonce=<n>`, linked from that page as **Use API key instead**, renders the API-key form for a flow started in the same browser. The Pro sign-in leg of the consent flow is served by the sibling `GET /oauth/authorize-pro` (HTML; not called directly by clients). It admits Pro subscribers and confirmed free accounts; a provider-confirmed lapse is reclassified onto the free-account path, so authorization continues with a restricted, allowance-metered token. Retryable verification failures return `503`, while genuinely insufficient states such as an expired or disabled paid row without a confirmed lapse render the Pro-required page.
 
 **Required query params**:
 
@@ -127,9 +128,63 @@ Validates the `client_secret` against the deployment's operator key allowlist an
 **Token TTLs**:
 
 - Access token: 1 hour
-- Refresh token: 7 days
+- Refresh token: 30 days, renewed on every refresh. Each refresh issues a new refresh token with the full 30 days, so a client that refreshes at least once in 30 days stays signed in.
 
 Access and refresh tokens are opaque UUIDs. All token-endpoint responses include `Cache-Control: no-store, Pragma: no-cache`.
+
+### `POST /api/oauth/revoke`
+
+Token revocation ([RFC 7009](https://datatracker.ietf.org/doc/html/rfc7009)), also served at `/oauth/revoke`. The AS metadata advertises it as `revocation_endpoint`, with `revocation_endpoint_auth_methods_supported: ["none"]`: public clients call it without a secret.
+
+**Request** (form-encoded):
+```
+token=<access or refresh token>
+token_type_hint=refresh_token
+client_id=<from DCR>
+```
+
+`token_type_hint` (`access_token` or `refresh_token`) and `client_id` are optional. The hint only changes which token type is looked up first; both types are always searched, and an unsupported hint is ignored.
+
+- **Refresh token**: revokes the whole grant. Every access token and rotated refresh token issued from the same authorization becomes invalid immediately, so the client must authorize again.
+- **Access token**: revokes only that access token. The refresh token keeps working.
+- **Unknown, expired or already-revoked token**: still returns `200`, so the endpoint never reveals whether a token was valid.
+- **Mismatched `client_id`**: when `client_id` is sent with a current refresh token, or one rotated away in the last 60 seconds, and does not match the client it was issued to, nothing is revoked and the response is still `200`. An older rotated refresh token revokes the grant without a `client_id` check.
+
+**Responses**: `200` with an empty body on success. `400 invalid_request` when `token` is missing or the body exceeds 8 KB. `405` for methods other than `POST` and `OPTIONS`. `503 server_error` with `Retry-After: 5` when the token store is unavailable; retry the request. Every response except the `OPTIONS` preflight (`204`) includes `Cache-Control: no-store, Pragma: no-cache`.
+
+**Rate limit**: 30 requests / 60 s / IP.
+
+## Enterprise Managed Auth
+
+[Enterprise Managed Auth](https://claude.com/docs/connectors/building/enterprise-managed-auth) lets Claude sign members of a World Monitor Enterprise account in without a browser. Only Claude-issued assertions are accepted. The admin guide is [Enterprise Managed Auth for Claude](/enterprise-managed-auth).
+
+**Grant type: `urn:ietf:params:oauth:grant-type:jwt-bearer`** ([RFC 7523](https://datatracker.ietf.org/doc/html/rfc7523)):
+```
+grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
+assertion=<identity assertion, typ oauth-id-jag+jwt>
+client_id=https://claude.ai/oauth/mcp-oauth-client-metadata
+resource=<optional: the MCP server URL>
+```
+
+The assertion must be signed with ES256 or RS256 by a key published at `<iss>/.well-known/openid-configuration` → `jwks_uri`, where `iss` is `https://identity.anthropic.com/issuers/<issuer-id>` and is registered to a single active Enterprise account (when `aud_tenant` is present, it must name that account). `aud` must equal this server's `issuer`, `client_id` must match the request, and `exp`/`iat` allow 60 seconds of clock skew. Each `jti` is accepted once. The member is the active account seat whose verified primary email matches the assertion's `email`.
+
+The response is a 1-hour access token with scope `mcp_pro` and no refresh token; Claude exchanges a new assertion when it expires. These tokens are read-only: write tools need `mcp:write`. Assertion failures return `invalid_grant`, an unknown `resource` returns `invalid_target`, and lookup outages return `503` with `Retry-After`.
+
+**Rate limit**: 120 jwt-bearer requests per minute per IP, and 10 per minute per member after the signature verifies.
+
+### Express setup
+
+`/.well-known/oauth-authorization-server` advertises `ema_issuer:manage` in `scopes_supported`. Requesting `scope=ema_issuer:manage` alone, from Claude's client and redirect URI, starts admin setup (mixing it with other scopes falls back to ordinary sign-in). An admin of an active Enterprise account approves it at sign-in, and the code exchange returns a 5-minute, single-use setup token plus `ema_setup_endpoint`:
+
+```http
+PUT /oauth/ema/trusted-issuer
+Authorization: Bearer <setup token>
+Content-Type: application/json
+
+{ "ema_issuer": "https://identity.anthropic.com/issuers/<issuer-id>" }
+```
+
+`200` returns `{ "aud_tenant": "<tenant ID>" }`. The issuer replaces the account's trusted issuers and turns sign-in from Claude on. Refusals: `403 access_denied` (not an admin of an active account), `409 issuer_in_use` (another account trusts the issuer), `400 invalid_request` (not a Claude issuer URL), `401 invalid_token` (expired or used setup token).
 
 ## Using tokens
 

@@ -3,9 +3,12 @@ import type { OilAnalytics, CrudeInventoryWeek, NatGasStorageWeek, GetEuGasStora
 import { formatOilValue, getTrendColor, getTrendIndicator } from '@/services/economic';
 import type { MarketData } from '@/types';
 import { t } from '@/services/i18n';
+import { sparklineSpanHtml } from './_sparkline-span';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { formatPrice, formatChange, getChangeClass } from '@/utils';
 import { miniSparkline } from '@/utils/sparkline';
+import { eiaWeeklySpotProvenance, isEnergyFuturesTicker } from '../../shared/oil-price-observation';
+import { oilTapeObservationLabel } from './_oil-tape-observation';
 
 function hasAnalytics(data: OilAnalytics | null): boolean {
   return !!(data?.wtiPrice || data?.brentPrice || data?.usProduction || data?.usInventory);
@@ -24,7 +27,6 @@ export class EnergyComplexPanel extends Panel {
     super({
       id: 'energy-complex',
       title: t('panels.energyComplex'),
-      defaultRowSpan: 2,
       infoTooltip: t('components.energyComplex.infoTooltip'),
     });
   }
@@ -100,10 +102,12 @@ export class EnergyComplexPanel extends Panel {
     return `
       <div class="energy-tape-section" style="margin-top:8px">
         <div class="energy-section-title">IEA Oil Stocks — Days of Cover</div>
-        <table class="oil-stocks-table">
-          <thead><tr><th scope="col">#</th><th scope="col">Ctry</th><th scope="col">Days</th><th scope="col">vs 90d</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
+        <div class="table-scroll" role="group" tabindex="0" aria-labelledby="${this.panelId}Title">
+          <table class="wm-table oil-stocks-table">
+            <thead><tr><th scope="col">#</th><th scope="col">Ctry</th><th scope="col">Days</th><th scope="col">vs 90d</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
         <div class="oil-stocks-regional" style="margin-top:6px">
           ${euRow}${apRow}${naRow}
         </div>
@@ -126,24 +130,20 @@ export class EnergyComplexPanel extends Panel {
     return `
       <div class="energy-tape-section" style="margin-top:8px">
         <div class="energy-section-title">LNG Vulnerability</div>
-        <table class="oil-stocks-table">
-          <thead><tr><th scope="col">Country</th><th scope="col">LNG Share</th><th scope="col">LNG Imports</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
+        <div class="table-scroll" role="group" tabindex="0" aria-labelledby="${this.panelId}Title">
+          <table class="wm-table oil-stocks-table">
+            <thead><tr><th scope="col">Country</th><th scope="col">LNG Share</th><th scope="col">LNG Imports</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
         <div class="indicator-date" style="margin-top:4px">Data: ${escapeHtml(d.dataMonth)} (JODI Gas)</div>
       </div>`;
   }
 
   private render(): void {
-    // Suppress EIA price cards when live tape already covers the same commodity
-    // to avoid showing two different prices for the same product (EIA is weekly/stale).
-    const tapeCoveredSymbols = new Set(this.tape.filter(d => d.price !== null).map(d => d.symbol));
-    const wtiInTape = tapeCoveredSymbols.has('CL=F');
-    const brentInTape = tapeCoveredSymbols.has('BZ=F');
-
     const metrics = [
-      wtiInTape ? null : this.analytics?.wtiPrice,
-      brentInTape ? null : this.analytics?.brentPrice,
+      this.analytics?.wtiPrice,
+      this.analytics?.brentPrice,
       this.analytics?.usProduction,
       this.analytics?.usInventory,
     ].filter(Boolean);
@@ -163,14 +163,14 @@ export class EnergyComplexPanel extends Panel {
     const latestWeek = this.crudeWeeks[0] ?? null;
     const wowChange = latestWeek?.weeklyChangeMb ?? null;
     const wowSign = wowChange !== null && wowChange > 0 ? '+' : '';
-    const wowClass = wowChange === null ? '' : wowChange > 0 ? 'change-negative' : 'change-positive';
+    const wowClass = wowChange === null ? '' : wowChange > 0 ? 'change-positive' : 'change-negative';
     const crudeSparklineValues = this.crudeWeeks.slice().reverse().map(w => w.stocksMb);
 
     // US nat gas storage
     const latestNg = this.natGasWeeks[0] ?? null;
     const ngChange = latestNg?.weeklyChangeBcf ?? null;
     const ngSign = ngChange !== null && ngChange > 0 ? '+' : '';
-    const ngClass = ngChange === null ? '' : ngChange > 0 ? 'change-negative' : 'change-positive';
+    const ngClass = ngChange === null ? '' : ngChange > 0 ? 'change-positive' : 'change-negative';
     const ngSparklineValues = this.natGasWeeks.slice().reverse().map(w => w.storBcf);
 
     // EU gas storage
@@ -189,15 +189,25 @@ export class EnergyComplexPanel extends Panel {
               if (!metric) return '';
               const trendColor = getTrendColor(metric.trend, metric.name.includes('Production'));
               const change = `${metric.changePct > 0 ? '+' : ''}${metric.changePct.toFixed(1)}%`;
+              const isOilPrice = metric.id === 'brent' || metric.id === 'wti';
+              const date = metric.lastUpdated.slice(0, 10);
+              const priceDate = isOilPrice
+                ? [
+                    date ? t('components.energyComplex.weekEnding', { date }) : t('components.energyComplex.unknownPriceDate'),
+                    eiaWeeklySpotProvenance(Date.parse(metric.lastUpdated)).stale
+                      ? t('components.energyComplex.stalePrice') : '',
+                  ].filter(Boolean).join(' · ')
+                : date;
               return `
-                <div class="energy-summary-card">
+                <div class="energy-summary-card panel-stat">
                   <div class="energy-summary-head">
-                    <span class="energy-summary-name">${escapeHtml(metric.name)}</span>
+                    <span class="energy-summary-name panel-stat-label">${escapeHtml(metric.name)}</span>
                     <span class="energy-summary-trend" style="color:${escapeHtml(trendColor)}">${escapeHtml(getTrendIndicator(metric.trend))}</span>
                   </div>
-                  <div class="energy-summary-value">${escapeHtml(formatOilValue(metric.current, metric.unit))} <span class="energy-unit">${escapeHtml(metric.unit)}</span></div>
+                  ${isOilPrice ? `<div class="indicator-date">${escapeHtml(t('components.energyComplex.eiaWeeklySpot'))}</div>` : ''}
+                  <div class="energy-summary-value panel-stat-value">${escapeHtml(formatOilValue(metric.current, metric.unit))} <span class="energy-unit">${escapeHtml(metric.unit)}</span></div>
                   <div class="energy-summary-change" style="color:${escapeHtml(trendColor)}">${escapeHtml(change)}</div>
-                  <div class="indicator-date">${escapeHtml(metric.lastUpdated.slice(0, 10))}</div>
+                  <div class="indicator-date">${escapeHtml(priceDate)}</div>
                 </div>
               `;
             }).join('')}
@@ -236,8 +246,8 @@ export class EnergyComplexPanel extends Panel {
               ${miniSparkline(euSparklineValues, euChange1d, 80, 22)}
               <div>
                 <span class="commodity-price">${escapeHtml(euFillPct.toFixed(1))}%</span>
-                ${euChange1d !== null ? `<span class="commodity-change ${escapeHtml(euClass)}" style="margin-left:6px">${escapeHtml(euSign + euChange1d.toFixed(2))}% 1d</span>` : ''}
-                ${euTrend ? `<span style="margin-left:6px;font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(euTrend)}</span>` : ''}
+                ${euChange1d !== null ? `<span class="commodity-change ${escapeHtml(euClass)}" style="margin-left:6px">${escapeHtml(euSign + euChange1d.toFixed(2))} pp 1d</span>` : ''}
+                ${euTrend ? `<span style="margin-left:6px;font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(euTrend)}</span>` : ''}
               </div>
             </div>
             <div class="indicator-date" style="margin-top:2px">${escapeHtml(this.euGas?.updatedAt ?? '')}</div>
@@ -245,14 +255,16 @@ export class EnergyComplexPanel extends Panel {
         ` : ''}
         ${this.tape.length > 0 ? `
           <div class="energy-tape-section">
-            <div class="energy-section-title">${t('components.energyComplex.liveTape')}</div>
+            <div class="energy-section-title">${t('components.energyComplex.marketTape')}</div>
             <div class="commodities-grid energy-tape-grid">
               ${this.tape.map((item) => `
                 <div class="commodity-item energy-tape-card">
                   <div class="commodity-name">${escapeHtml(item.display)}</div>
                   ${miniSparkline(item.sparkline, item.change, 60, 18)}
-                  <div class="commodity-price">${formatPrice(item.price!)}</div>
+                  ${sparklineSpanHtml(item)}
+                  <div class="commodity-price">${escapeHtml(formatPrice(item.price!))}</div>
                   <div class="commodity-change ${getChangeClass(item.change ?? 0)}">${formatChange(item.change ?? 0)}</div>
+                  ${isEnergyFuturesTicker(item.symbol) ? `<div class="indicator-date">${escapeHtml(oilTapeObservationLabel(item))}</div>` : ''}
                 </div>
               `).join('')}
             </div>

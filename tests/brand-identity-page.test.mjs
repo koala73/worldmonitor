@@ -1,3 +1,7 @@
+// Published-document check by design (#8690, section 2): this suite pins
+// the brand page, its discovery links, and Organization JSON-LD identity data.
+// Runtime application tests do not check the document bytes crawlers read.
+//
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
@@ -49,6 +53,21 @@ describe('World Monitor brand-identity page', () => {
     assert.doesNotMatch(body, /streetAddress|tel:|\bfaxNumber\b|\+\d{8,}/);
     assert.doesNotMatch(body, /\|\s*Telephone\s*\|/i);
     assert.doesNotMatch(body, /\|\s*Street\s*\|/i);
+  });
+
+  it('names the same lookalike hosts in llms.txt as on the brand page, with the canonical site (#11509)', () => {
+    // Answer engines read llms.txt without following its links, so the list
+    // has to be in the file itself, and the two copies must not drift apart.
+    const hostRe = /\b(?:[a-z0-9-]+\.)+(?:com|io|app)\b/g;
+    const brandSection = read(BRAND_PAGE).match(/## Not World Monitor\n([\s\S]*?)\n## /)[1];
+    const brandHosts = [...new Set(brandSection.match(hostRe))].filter((host) => !host.endsWith('github.com')).sort();
+    const llms = read('public/llms.txt');
+    const llmsLine = llms.match(/^Not affiliated with World Monitor: (.*)$/m)?.[1];
+    assert.ok(llmsLine, 'llms.txt must state the not-affiliated list in the file itself');
+    assert.deepEqual([...new Set(llmsLine.match(hostRe))].sort(), brandHosts);
+    assert.ok(brandHosts.includes('theworldmonitor.com') && brandHosts.includes('worldwidemonitor.com'), brandHosts.join(', '));
+    assert.match(llmsLine, /copies of the code under other GitHub accounts/);
+    assert.match(llms, /^The canonical site is https:\/\/www\.worldmonitor\.app; the MCP server and OAuth run on the apex, worldmonitor\.app\. The maintained source is https:\/\/github\.com\/koala73\/worldmonitor\.$/m);
   });
 
   it('cites press mentions that already name World Monitor and link the product', () => {
@@ -123,6 +142,26 @@ describe('Organization JSON-LD NAP alignment', () => {
     ]) {
       assert.ok(org.sameAs.includes(edge), `Organization sameAs must include ${edge}`);
     }
+    // Claimed review-platform profiles: the Organization node and the brand
+    // page must name the same URLs.
+    const brand = read('public/world-monitor.md');
+    for (const review of [
+      'https://www.trustpilot.com/review/worldmonitor.app',
+      'https://www.g2.com/products/world-monitor/reviews',
+      'https://www.capterra.com/p/10304558/World-Monitor/',
+      'https://alternativeto.net/software/worldmonitor/about/',
+    ]) {
+      assert.ok(org.sameAs.includes(review), `Organization sameAs must include ${review}`);
+      assert.ok(brand.includes(review), `world-monitor.md must list ${review}`);
+    }
+    // The owned YouTube channel is @WorldMonitorai. UCqMywHwOgtoP2y0kNPesyNQ
+    // is an unrelated channel that was listed by mistake.
+    const youtube = 'https://www.youtube.com/@WorldMonitorai';
+    assert.ok(org.sameAs.includes(youtube), 'Organization sameAs must name the owned YouTube channel');
+    for (const file of ['pro-test/welcome.html', 'public/world-monitor.md', 'public/llms.txt']) {
+      assert.ok(read(file).includes(youtube), `${file} must link the owned YouTube channel`);
+      assert.ok(!read(file).includes('UCqMywHwOgtoP2y0kNPesyNQ'), `${file} must not link the unrelated YouTube channel`);
+    }
     assert.doesNotMatch(
       read('pro-test/welcome.html'),
       /pypi\.org\/project\/worldmonitor\//,
@@ -136,6 +175,40 @@ describe('Organization JSON-LD NAP alignment', () => {
       false,
       'the web-application item must not be attached to the Organization node',
     );
+  });
+
+  it('names the product review listings on every SoftwareApplication node', () => {
+    // G2, Capterra, GetApp, Software Advice, AlternativeTo, Product Hunt,
+    // SourceForge and Slashdot list the product, so the #software node claims them on each page that
+    // declares it, and the brand page lists the same URLs. Trustpilot reviews
+    // the company and stays on the Organization node only.
+    const listings = [
+      'https://www.g2.com/products/world-monitor/reviews',
+      'https://www.capterra.com/p/10304558/World-Monitor/',
+      'https://www.getapp.com/all-software/a/world-monitor/',
+      'https://www.softwareadvice.com/product/811884-World-Monitor/',
+      'https://alternativeto.net/software/worldmonitor/about/',
+      'https://www.producthunt.com/products/world-monitor',
+      'https://sourceforge.net/software/product/World-Monitor/',
+      'https://slashdot.org/software/p/World-Monitor/',
+    ];
+    const brand = read('public/world-monitor.md');
+    for (const file of ['index.html', 'pro-test/index.html', 'pro-test/welcome.html']) {
+      const apps = [...read(file).matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)]
+        .map((match) => JSON.parse(match[1]))
+        .filter((block) => block['@type'] === 'SoftwareApplication');
+      assert.equal(apps.length, 1, `${file} must declare one SoftwareApplication node`);
+      for (const listing of listings) {
+        assert.ok(apps[0].sameAs.includes(listing), `${file} SoftwareApplication sameAs must include ${listing}`);
+      }
+      assert.ok(
+        !apps[0].sameAs.includes('https://www.trustpilot.com/review/worldmonitor.app'),
+        `${file} SoftwareApplication sameAs must not claim the company Trustpilot profile`,
+      );
+    }
+    for (const listing of listings) {
+      assert.ok(brand.includes(listing), `world-monitor.md must list ${listing}`);
+    }
   });
 
   it('names each Wikidata item only on the node it identifies (#8699)', () => {

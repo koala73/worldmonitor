@@ -137,6 +137,115 @@ describe('telegram-intel service', () => {
     assert.equal(feed.items[0]?.text, 'Good post');
   });
 
+  it('keeps the relay truncation flag on parsed items', async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify({
+      source: 'telegram',
+      enabled: true,
+      items: [{
+        id: 'defenderdome:1',
+        channel: 'defenderdome',
+        channelTitle: 'Defender Dome',
+        url: 'https://t.me/defenderdome/1',
+        ts: '2026-08-30T09:00:00.000Z',
+        text: 'The breach f',
+        textTruncated: true,
+        topic: 'cyber',
+        tags: [],
+      }],
+    }), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+
+    const feed = await fetchTelegramChannelFeed('defenderdome', 20);
+
+    assert.equal(feed.items[0]?.textTruncated, true);
+  });
+
+  it('keeps the last feed while a restarted relay has not polled yet', async () => {
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => now;
+    const responses = [
+      {
+        source: 'telegram',
+        enabled: true,
+        updatedAt: '2026-10-27T16:04:00.000Z',
+        items: [{
+          id: 'clashreport:41',
+          channel: 'clashreport',
+          channelTitle: 'Clash Report',
+          url: 'https://t.me/clashreport/41',
+          ts: '2026-10-27T16:03:00.000Z',
+          text: 'Tanker on fire near Hormuz',
+          topic: 'conflict',
+          tags: [],
+        }],
+      },
+      // A relay container before its first poll: enabled, no posts, never polled.
+      { source: 'telegram', enabled: true, updatedAt: null, items: [] },
+    ];
+    globalThis.fetch = (async () => new Response(JSON.stringify(responses.shift()), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })) as typeof fetch;
+
+    try {
+      assert.equal((await fetchTelegramFeed()).items.length, 1);
+      now += 60_000;
+      const during = await fetchTelegramFeed();
+      assert.deepEqual(during.items.map(item => item.id), ['clashreport:41']);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  it('does not fall back to a polled empty feed while the relay restarts', async () => {
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => now;
+    const replies = [
+      { source: 'telegram', enabled: true, updatedAt: '2026-10-27T16:04:00.000Z', items: [] },
+      { source: 'telegram', enabled: true, updatedAt: null, items: [] },
+    ];
+    globalThis.fetch = (async () => new Response(JSON.stringify(replies.shift()), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })) as typeof fetch;
+
+    try {
+      assert.equal((await fetchTelegramFeed()).updatedAt, '2026-10-27T16:04:00.000Z');
+      now += 60_000;
+      // The polled-empty copy would make the panel say "No messages available"
+      // during the restart; the unpolled reply keeps it on "Connecting".
+      assert.equal((await fetchTelegramFeed()).updatedAt, null);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  it('does not cache a never-polled empty feed as the current one', async () => {
+    const replies = [
+      { source: 'telegram', enabled: true, updatedAt: null, items: [] },
+      {
+        source: 'telegram',
+        enabled: true,
+        updatedAt: '2026-10-27T16:08:23.000Z',
+        items: [{
+          id: 'witness:7', channel: 'witness', channelTitle: 'Witness', url: 'https://t.me/witness/7',
+          ts: '2026-10-27T16:08:00.000Z', text: 'First poll landed', topic: 'breaking', tags: [],
+        }],
+      },
+    ];
+    globalThis.fetch = (async () => new Response(JSON.stringify(replies.shift()), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })) as typeof fetch;
+
+    const warming = await fetchTelegramFeed();
+    assert.equal(warming.items.length, 0);
+    assert.equal(warming.updatedAt, null);
+    // Inside the 30s cache window, the next refresh must still reach the relay.
+    assert.equal((await fetchTelegramFeed()).items.length, 1);
+  });
+
   it('treats an omitted enabled flag as enabled rather than as a dead relay', async () => {
     globalThis.fetch = (async () => new Response(JSON.stringify({
       source: 'telegram',
@@ -203,7 +312,9 @@ describe('Telegram cache access generation', () => {
     it(`discards late ${kind} responses and keeps the replacement request deduplicated`, async () => {
       const payload = kind === 'preview'
         ? { username: 'epoch_channel', title: 'Fresh preview' }
-        : { source: 'telegram', enabled: true, items: [] };
+        // updatedAt marks a polled relay; without it the feed reads as a
+        // restarting relay, which is deliberately never cached.
+        : { source: 'telegram', enabled: true, items: [], updatedAt: '2026-10-27T16:08:23.000Z' };
       const load = () => kind === 'feed' ? fetchTelegramFeed()
         : kind === 'preview' ? fetchTelegramChannelPreview('epoch_channel')
         : fetchTelegramChannelFeed('epoch_channel');
@@ -239,5 +350,67 @@ describe('Telegram cache access generation', () => {
       reject(new Error('offline'));
       await rejected;
     } finally { Date.now = originalNow; }
+  });
+
+  it('aborts in-flight fetchTelegramFeed when caller signal aborts without serving stale cache', async () => {
+    const originalNow = Date.now;
+    let now = originalNow();
+    Date.now = () => now;
+    try {
+      let fetchCalls = 0;
+      globalThis.fetch = (async () => {
+        fetchCalls++;
+        return Response.json({
+          source: 'telegram',
+          enabled: true,
+          updatedAt: '2026-10-27T16:08:23.000Z',
+          items: [{
+            id: 'cached:1',
+            channel: 'cached',
+            channelTitle: 'Cached',
+            url: 'https://t.me/cached/1',
+            ts: '2026-10-27T16:08:00.000Z',
+            text: 'Cached post',
+            topic: 'osint',
+            tags: [],
+          }],
+        });
+      }) as typeof fetch;
+
+      await fetchTelegramFeed();
+      assert.equal(fetchCalls, 1);
+
+      // Move past fresh cache TTL but stay inside STALE_FALLBACK_TTL.
+      now += 60_000;
+
+      // Already-aborted signal short-circuits without issuing a fetch.
+      const preAborted = new AbortController();
+      preAborted.abort(new DOMException('Already aborted', 'AbortError'));
+      await assert.rejects(fetchTelegramFeed(50, preAborted.signal), { name: 'AbortError' });
+      assert.equal(fetchCalls, 1);
+
+      // Mid-flight abort forwards to fetch and rejects with AbortError rather than falling back to stale.
+      let receivedSignal: AbortSignal | undefined;
+      globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+        fetchCalls++;
+        receivedSignal = init?.signal ?? undefined;
+        return new Promise<Response>((_resolve, reject) => {
+          receivedSignal?.addEventListener('abort', () => {
+            reject(receivedSignal?.reason ?? new DOMException('Aborted', 'AbortError'));
+          }, { once: true });
+        });
+      }) as typeof fetch;
+
+      const controller = new AbortController();
+      const pending = fetchTelegramFeed(50, controller.signal);
+      assert.ok(receivedSignal, 'fetch receives a composed AbortSignal');
+      assert.equal(receivedSignal.aborted, false);
+      controller.abort(new DOMException('Refresh lane lease expired', 'AbortError'));
+      assert.equal(receivedSignal.aborted, true);
+      await assert.rejects(pending, { name: 'AbortError' });
+      assert.equal(fetchCalls, 2);
+    } finally {
+      Date.now = originalNow;
+    }
   });
 });

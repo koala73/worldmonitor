@@ -1,9 +1,17 @@
 import { getClerkToken, getCurrentClerkUser } from '@/services/clerk';
 import {
+  getWatchlistAlertScope,
+  normalizeWatchlistAlertTickers,
+  sameWatchlistAlertTickers,
+  type MarketWatchlistPreferences,
+} from '@/services/market-watchlist';
+import {
   billingVerificationRetryDelayMs,
   readBillingVerificationCode,
 } from '@/services/billing-retry';
 import { SITE_VARIANT } from '@/config/variant';
+import { SerializedAsyncQueue } from '@/utils/serialized-async-queue';
+import type { ReservoirAlertSettings, RuleEnabledIntent, RuleSaveResult } from '../../shared/alert-rule-shape';
 
 export type ChannelType = 'telegram' | 'slack' | 'email' | 'discord' | 'teams' | 'webhook' | 'web_push';
 export type Sensitivity = 'all' | 'high' | 'critical';
@@ -14,6 +22,7 @@ export interface NotificationChannel {
   channelType: ChannelType;
   verified: boolean;
   linkedAt: number;
+  deliveryFailure?: { count: number; firstFailedAt: number; lastError: string; disabledAt?: number };
   chatId?: string;
   email?: string;
   slackChannelName?: string;
@@ -52,6 +61,10 @@ export interface AlertRule {
   // Optional chokepoint-scope for the opt-in chokepoint_disruption event
   // (#9217). Empty/absent → every chokepoint.
   chokepoints?: string[];
+  // Watched-site ids for the opt-in watched-site alerts. Empty/absent → none.
+  orbitalSites?: string[];
+  // Opt-in reservoir level alert: the reservoirs followed and the criteria. Empty/absent → none.
+  reservoirAlert?: ReservoirAlertSettings;
 }
 
 export interface ChannelsData {
@@ -274,18 +287,6 @@ export async function setEmailChannel(
   }
 }
 
-export async function setSlackChannel(
-  webhookEnvelope: string,
-  signal?: AbortSignal,
-): Promise<void> {
-  const res = await authFetch('/api/notification-channels', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'set-channel', channelType: 'slack', webhookEnvelope }),
-  }, undefined, signal);
-  if (!res.ok) throw new Error(`set slack channel: ${res.status}`);
-}
-
 export async function setWebhookChannel(
   webhookUrl: string,
   label?: string,
@@ -363,16 +364,19 @@ export async function deleteChannel(
   if (!res.ok) throw new Error(`delete channel: ${res.status}`);
 }
 
+/** A rule save. With `enabledIntent` the server decides `enabled` (#10976). */
+export type AlertRuleSave = AlertRule & { enabledIntent?: RuleEnabledIntent };
+
 export async function saveAlertRules(
-  rules: AlertRule,
+  rules: AlertRuleSave,
   signal?: AbortSignal,
-): Promise<void> {
+): Promise<Partial<RuleSaveResult>> {
   const res = await authFetch('/api/notification-channels', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'set-alert-rules', ...rules }),
   }, undefined, signal);
-  if (res.ok) return;
+  if (res.ok) return await res.json().catch(() => ({})) as Partial<RuleSaveResult>;
   // Mirror setNotificationConfig: the relay may return structured 400
   // INCOMPATIBLE_DELIVERY when legacy set-alert-rules hits the
   // (realtime, high|all) gate. Route that to IncompatibleDeliveryError so the
@@ -419,65 +423,38 @@ export async function setDigestSettings(settings: {
   if (!res.ok) throw new Error(`set digest settings: ${res.status}`);
 }
 
-/**
- * Watchlist story alerts (#4922 U3): re-sync the alert rule's ticker-scope
- * after the user edits their market watchlist.
- *
- * No-ops (without any network write) unless the user's rule is enabled AND
- * has opted into 'watchlist_story_alert' — callers additionally gate on
- * PRO tier + signed-in state before invoking, so free/anon watchlist edits
- * never generate 4xx traffic against the PRO-gated endpoint.
- */
-const WATCHLIST_TICKERS_MAX = 50;
-const WATCHLIST_TICKER_RE = /^[A-Z][A-Z0-9&-]{0,11}(\.[A-Z]{1,3})?$/;
+const watchlistSyncQueue = new SerializedAsyncQueue();
 
-function normalizeWatchlistTickers(input: readonly string[] | undefined): string[] {
-  const cleaned: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of input ?? []) {
-    if (typeof raw !== 'string') continue;
-    const upper = raw.trim().toUpperCase();
-    if (!WATCHLIST_TICKER_RE.test(upper)) continue;
-    if (seen.has(upper)) continue;
-    seen.add(upper);
-    cleaned.push(upper);
-  }
-  return cleaned.slice(0, WATCHLIST_TICKERS_MAX);
-}
-
-function tickerSetsEqual(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  const bSet = new Set(b);
-  return a.every((ticker) => bSet.has(ticker));
-}
-
-export type WatchlistTickerSyncPayload = Pick<AlertRule, 'variant' | 'enabled' | 'eventTypes' | 'sensitivity' | 'channels'> & {
-  tickers: string[];
-};
-
-export function buildWatchlistTickerSyncPayload(rule: AlertRule | undefined, symbols: string[]): WatchlistTickerSyncPayload | null {
-  if (!rule?.enabled || !rule.eventTypes?.includes('watchlist_story_alert')) return null;
-  const tickers = normalizeWatchlistTickers(symbols);
-  if (tickerSetsEqual(normalizeWatchlistTickers(rule.tickers), tickers)) return null;
-  return {
-    variant: rule.variant,
-    enabled: rule.enabled,
-    eventTypes: rule.eventTypes,
-    sensitivity: rule.sensitivity,
-    channels: rule.channels,
-    // countries / aiDigestEnabled omitted on purpose — preserve-on-omit.
-    tickers,
-  };
-}
-
-export async function syncWatchlistTickersToAlertRule(
-  symbols: string[],
+export async function saveWatchlistAlertScope(
+  scope: { variant: string; tickers: string[]; expectedWatchlistTickers?: string[] },
+  expectedUserId: string,
   signal?: AbortSignal,
+): Promise<string[] | null> {
+  const res = await authFetch('/api/notification-channels', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'sync-watchlist-tickers', ...scope }),
+  }, expectedUserId, signal);
+  if (!res.ok) throw new Error(`sync watchlist tickers: ${res.status}`);
+  // The rule's stored scope after the call, which a skipped compare-and-set
+  // leaves unchanged; null when no enabled rule is opted in.
+  const body = await res.json().catch(() => null) as { tickers?: unknown } | null;
+  return Array.isArray(body?.tickers) ? normalizeWatchlistAlertTickers(body.tickers as string[]) : null;
+}
+
+/** Re-sync the ticker scope of an enabled watchlist story alert after a watchlist edit. */
+export async function syncWatchlistTickersToAlertRule(
+  preferences: MarketWatchlistPreferences,
+  expectedUserId: string,
 ): Promise<void> {
-  const data = await getChannelsData(undefined, signal);
-  const payload = buildWatchlistTickerSyncPayload(data.alertRules?.[0], symbols);
-  if (!payload) return;
-  await saveAlertRules(payload, signal);
+  await watchlistSyncQueue.run(async () => {
+    const { alertRules } = await getChannelsData(expectedUserId);
+    const rule = alertRules.find((candidate) => candidate.variant === SITE_VARIANT);
+    if (!rule?.enabled || !rule.eventTypes?.includes('watchlist_story_alert')) return;
+    const { tickers } = getWatchlistAlertScope(preferences);
+    if (sameWatchlistAlertTickers(tickers, normalizeWatchlistAlertTickers(rule.tickers))) return;
+    await saveWatchlistAlertScope({ variant: rule.variant, tickers }, expectedUserId);
+  });
 }
 
 /**
@@ -502,6 +479,7 @@ export class IncompatibleDeliveryError extends Error {
 export async function setNotificationConfig(args: {
   variant: string;
   enabled?: boolean;
+  enabledIntent?: RuleEnabledIntent;
   eventTypes?: string[];
   sensitivity?: Sensitivity;
   channels?: ChannelType[];
@@ -512,13 +490,17 @@ export async function setNotificationConfig(args: {
   countries?: string[];
   tickers?: string[];
   chokepoints?: string[];
-}, expectedUserId?: string, signal?: AbortSignal): Promise<void> {
+  orbitalSites?: string[];
+  reservoirAlert?: ReservoirAlertSettings;
+  /** Scope a rule with no stored countries to the followed countries, server-side (#10873). */
+  seedCountriesFromFollowed?: boolean;
+}, expectedUserId?: string, signal?: AbortSignal): Promise<Partial<RuleSaveResult>> {
   const res = await authFetch('/api/notification-channels', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'set-notification-config', ...args }),
   }, expectedUserId, signal);
-  if (res.ok) return;
+  if (res.ok) return await res.json().catch(() => ({})) as Partial<RuleSaveResult>;
   let body: { error?: string; message?: string } = {};
   try { body = await res.json(); } catch { /* keep default */ }
   if (res.status === 400 && body.error === 'INCOMPATIBLE_DELIVERY') {

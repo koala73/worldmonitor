@@ -1,6 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
+import { internal } from "../_generated/api";
 import { MAX_SIGNATURE_CANDIDATES } from "../lib/svixVerify";
 
 const modules = import.meta.glob("../**/*.ts");
@@ -420,5 +421,130 @@ describe("Resend webhook bounce classification", () => {
     expect(res.status).toBe(200);
     const events = await t.run(async (ctx) => await ctx.db.query("broadcastEvents").collect());
     expect(events).toHaveLength(1);
+  });
+});
+
+describe("Resend webhook engagement capture for brief and alert emails (#11506)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete process.env.RESEND_WEBHOOK_SECRET;
+  });
+
+  async function post(
+    t: ReturnType<typeof convexTest>,
+    event: Record<string, unknown>,
+    messageId: string,
+  ) {
+    const payload = JSON.stringify(event);
+    const signature = await signPayload(payload, { messageId });
+    return await t.fetch("/resend-webhook", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "svix-id": messageId,
+        "svix-timestamp": String(TEST_NOW_SECONDS),
+        "svix-signature": `v1,${signature}`,
+      },
+      body: payload,
+    });
+  }
+
+  // Payload shape from https://resend.com/docs/webhooks/emails/clicked
+  function clicked(tags: unknown, extra: Record<string, unknown> = {}) {
+    return {
+      type: "email.clicked",
+      created_at: "2023-11-14T22:13:20.000Z",
+      data: {
+        email_id: "e_click",
+        from: "WorldMonitor Brief <brief@worldmonitor.app>",
+        to: ["reader@example.com"],
+        subject: "Your brief",
+        tags,
+        click: {
+          ipAddress: "203.0.113.7",
+          link: "https://www.worldmonitor.app/brief/abc",
+          timestamp: "2023-11-14T22:13:20.000Z",
+          userAgent: "Mozilla/5.0",
+        },
+        ...extra,
+      },
+    };
+  }
+
+  function setup() {
+    vi.spyOn(Date, "now").mockReturnValue(TEST_NOW_MS);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    process.env.RESEND_WEBHOOK_SECRET = RESEND_WEBHOOK_SECRET;
+    return convexTest(schema, modules);
+  }
+
+  const rows = (t: ReturnType<typeof convexTest>) =>
+    t.run((ctx) => ctx.db.query("emailEngagementEvents").collect());
+
+  test("a click on a tagged brief email stores one per-user row without the recipient or link", async () => {
+    const t = setup();
+    const res = await post(t, clicked({ wm_uid: "user_abc123", wm_kind: "brief" }), "msg_click_1");
+    expect(res.status).toBe(200);
+    const stored = await rows(t);
+    expect(stored).toHaveLength(1);
+    const { _id, _creationTime, ...row } = stored[0]!;
+    expect(row).toEqual({
+      webhookEventId: "msg_click_1",
+      userId: "user_abc123",
+      kind: "brief",
+      eventType: "email.clicked",
+      emailMessageId: "e_click",
+      occurredAt: Date.parse("2023-11-14T22:13:20.000Z"),
+    });
+    expect(JSON.stringify(stored)).not.toContain("reader@example.com");
+    expect(JSON.stringify(stored)).not.toContain("203.0.113.7");
+    expect(await t.run((ctx) => ctx.db.query("broadcastEvents").collect())).toEqual([]);
+  });
+
+  test("opens are stored for alert and digest sends, and a redelivery is not stored twice", async () => {
+    const t = setup();
+    const opened = { ...clicked({ wm_uid: "user_abc123", wm_kind: "alert" }), type: "email.opened" };
+    expect((await post(t, opened, "msg_open_1")).status).toBe(200);
+    expect((await post(t, opened, "msg_open_1")).status).toBe(200);
+    expect((await post(t, clicked({ wm_uid: "user_abc123", wm_kind: "digest" }), "msg_click_d")).status).toBe(200);
+    expect((await post(t, clicked({ wm_uid: "user_abc123", wm_kind: "lifecycle" }), "msg_click_l")).status).toBe(200);
+    const stored = await rows(t);
+    expect(stored.map((r) => [r.kind, r.eventType]).sort()).toEqual([
+      ["alert", "email.opened"],
+      ["digest", "email.clicked"],
+      ["lifecycle", "email.clicked"],
+    ]);
+  });
+
+  test("the send-request tag array shape is accepted too", async () => {
+    const t = setup();
+    await post(t, clicked([{ name: "wm_uid", value: "user_arr" }, { name: "wm_kind", value: "brief" }]), "msg_arr");
+    expect((await rows(t)).map((r) => r.userId)).toEqual(["user_arr"]);
+  });
+
+  test("untagged, unknown-kind, broadcast and non-engagement events store nothing", async () => {
+    const t = setup();
+    await post(t, clicked(undefined), "msg_untagged");
+    await post(t, clicked({ wm_uid: "user_abc123", wm_kind: "winback" }), "msg_kind");
+    await post(t, clicked({ wm_uid: "user_abc123", wm_kind: "brief" }, { broadcast_id: "b_1" }), "msg_bcast");
+    await post(t, { ...clicked({ wm_uid: "user_abc123", wm_kind: "brief" }), type: "email.delivered" }, "msg_deliv");
+    expect(await rows(t)).toEqual([]);
+  });
+
+  test("an account being deleted gets no new row", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("accountDeletions", {
+        userId: "user_gone",
+        userIdHash: "a".repeat(64),
+        source: "self",
+        status: "pending",
+        step: "personal",
+        startedAt: TEST_NOW_MS,
+        updatedAt: TEST_NOW_MS,
+      });
+    });
+    await post(t, clicked({ wm_uid: "user_gone", wm_kind: "alert" }), "msg_gone");
+    expect(await rows(t)).toEqual([]);
   });
 });

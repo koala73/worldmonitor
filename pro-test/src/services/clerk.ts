@@ -1,24 +1,208 @@
 import type { Clerk } from '@clerk/clerk-js';
 import { protectClerkDomFromTranslators } from './clerk-dom-safety';
 import { EULA_PATH, PRIVACY_PATH } from '../../../shared/legal';
+import {
+  SIGN_IN_CODE_SUBTITLE,
+  SIGN_UP_CODE_SUBTITLE,
+  installSignInSignUpEscape,
+  installSignUpSignInEscape,
+  createSignInToSignUpSwitch,
+  createSignUpToSignInSwitch,
+  type SignInSwitchDeps,
+  type SignUpSwitchDeps,
+} from '../../../shared/clerk-sign-up-escape';
+import type { SignUpEscapeFunnel } from '../../../shared/sign-up-escape-funnel';
+import {
+  CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+  injectScript,
+  joinOrStartClerkLoad,
+} from '../../../shared/clerk-umd-loader';
 
 export type LoadedClerk = InstanceType<typeof Clerk>;
+export type ClerkUserResource = NonNullable<LoadedClerk['user']>;
+
+export const SITE_DATA_BLOCKED_MESSAGE = 'Your browser is blocking cookies and site data for worldmonitor.app. Allow them for this site, then try again.';
+
+export class SiteDataBlockedError extends Error {
+  override name = 'SiteDataBlockedError';
+}
 
 const MONO_FONT = "'SF Mono', Monaco, 'Cascadia Code', 'Fira Code', monospace";
+
+// Exact runtime versions loaded from the Clerk Frontend API, matching
+// src/services/clerk.ts (#7352). Kept in lockstep by clerk-runtime-version-pin.
+const CLERK_JS_VERSION = typeof __CLERK_JS_VERSION__ !== 'undefined' ? __CLERK_JS_VERSION__ : '';
+const CLERK_UI_VERSION = '1.42.4';
 
 let clerk: LoadedClerk | null = null;
 let clerkLoadPromise: Promise<LoadedClerk> | null = null;
 let scheduledClerkLoadPromise: Promise<LoadedClerk> | null = null;
+let umdLoadPromise: Promise<void> | null = null;
 const clerkLoadSubscribers = new Set<(clerk: LoadedClerk) => void>();
 
-export async function ensureClerk(): Promise<LoadedClerk> {
-  if (clerk) return clerk;
-  if (clerkLoadPromise) return clerkLoadPromise;
-  clerkLoadPromise = loadClerk().catch((err) => {
-    clerkLoadPromise = null;
-    throw err;
+function getClerkInstance(): LoadedClerk | undefined {
+  return (window as unknown as { Clerk?: LoadedClerk }).Clerk;
+}
+
+function getClerkUICtor(): unknown {
+  return (window as unknown as { __internal_ClerkUICtor?: unknown }).__internal_ClerkUICtor;
+}
+
+function clerkFapiHost(publishableKey: string): string {
+  const encoded = publishableKey.replace(/^pk_(live|test)_/, '');
+  try {
+    return atob(encoded).replace(/\$+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+export { CLERK_SCRIPT_LOAD_TIMEOUT_MS, injectScript };
+
+function loadClerkUmd(
+  publishableKey: string,
+  timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+): Promise<void> {
+  if (getClerkInstance() && getClerkUICtor()) return Promise.resolve();
+  if (umdLoadPromise) return umdLoadPromise;
+  umdLoadPromise = (async () => {
+    const host = clerkFapiHost(publishableKey);
+    if (!host) throw new Error('[clerk] cannot derive Frontend API host from publishable key');
+    const base = `https://${host}/npm`;
+    await Promise.all([
+      getClerkUICtor()
+        ? Promise.resolve()
+        : injectScript(`${base}/@clerk/ui@${CLERK_UI_VERSION}/dist/ui.browser.js`, undefined, timeoutMs),
+      getClerkInstance()
+        ? Promise.resolve()
+        : injectScript(
+            `${base}/@clerk/clerk-js@${CLERK_JS_VERSION}/dist/clerk.browser.js`,
+            { 'data-clerk-publishable-key': publishableKey },
+            timeoutMs,
+          ),
+    ]);
+    if (!getClerkInstance()) throw new Error('[clerk] clerk.browser.js loaded but window.Clerk instance missing');
+    if (!getClerkUICtor()) throw new Error('[clerk] ui.browser.js loaded but window.__internal_ClerkUICtor missing');
+  })().catch((e) => {
+    umdLoadPromise = null;
+    throw e;
   });
-  return clerkLoadPromise;
+  return umdLoadPromise;
+}
+
+function installClerkVirtualLinkGuard(target: Window): () => void {
+  const guard = (event: MouseEvent) => {
+    const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (anchor instanceof HTMLAnchorElement && anchor.pathname.startsWith('/CLERK-ROUTER/')) {
+      event.preventDefault();
+    }
+  };
+  target.addEventListener('click', guard, true);
+  return () => target.removeEventListener('click', guard, true);
+}
+
+/** Where a sign-in or sign-up opened for checkout returns to, so the checkout resumes. */
+export interface AuthReturnUrls {
+  afterSignInUrl: string;
+  afterSignUpUrl: string;
+}
+
+let authReturnUrls: AuthReturnUrls | null = null;
+
+/**
+ * Record the return URLs the open auth form was given (null for the nav Sign
+ * in). The sign-up code card's Sign in escape reopens sign-in with them, so a
+ * buyer who already has an account still lands back in checkout.
+ */
+export function setAuthReturnUrls(urls: AuthReturnUrls | null): void {
+  authReturnUrls = urls;
+}
+
+/**
+ * The Sign in action for the sign-up code card: an existing account typed into
+ * sign-up. A second click while the switch runs is ignored.
+ */
+export function createSignInEscape(instance: LoadedClerk, switchDeps?: SignInSwitchDeps): () => void {
+  const escapeSwitch = createSignUpToSignInSwitch(instance, switchDeps);
+  return () => {
+    const emailAddress = instance.client?.signUp?.emailAddress ?? null;
+    const returnUrls = authReturnUrls;
+    escapeSwitch.run(() => instance.openSignIn({
+      ...(returnUrls ? {
+        forceRedirectUrl: returnUrls.afterSignInUrl,
+        signUpForceRedirectUrl: returnUrls.afterSignUpUrl,
+      } : {}),
+      ...(emailAddress ? { initialValues: { emailAddress } } : {}),
+    }));
+  };
+}
+
+/**
+ * Analytics for the sign-in code card's Create an account action. checkout.ts
+ * registers it with its queued Umami tracker; this module cannot import that
+ * one, which imports this.
+ */
+let signUpEscapeFunnel: SignUpEscapeFunnel | null = null;
+
+export function registerSignUpEscapeFunnel(funnel: SignUpEscapeFunnel | null): void {
+  signUpEscapeFunnel = funnel;
+  // The funnel loads apart from Clerk; a sign-in Clerk already reported
+  // would otherwise wait for an auth change this page may never see.
+  if (clerk) reportSignedIn(clerk);
+}
+
+function reportSignedIn(instance: LoadedClerk): void {
+  try {
+    const createdAt = instance.user?.createdAt;
+    signUpEscapeFunnel?.signedIn(createdAt ? new Date(createdAt).getTime() : null);
+  } catch {
+    /* analytics can never break sign-in */
+  }
+}
+
+/**
+ * The Create an account action for the sign-in code card: a new email typed
+ * into sign-in. A second click while the switch runs is ignored.
+ */
+export function createSignUpEscape(instance: LoadedClerk, switchDeps?: SignUpSwitchDeps): () => void {
+  const escapeSwitch = createSignInToSignUpSwitch(instance, switchDeps);
+  return () => {
+    if (escapeSwitch.inFlight()) return;
+    signUpEscapeFunnel?.clicked();
+    const emailAddress = instance.client?.signIn?.identifier ?? null;
+    const returnUrls = authReturnUrls;
+    escapeSwitch.run(() => instance.openSignUp({
+      ...(returnUrls ? {
+        forceRedirectUrl: returnUrls.afterSignUpUrl,
+        signInForceRedirectUrl: returnUrls.afterSignInUrl,
+      } : {}),
+      ...(emailAddress ? { initialValues: { emailAddress } } : {}),
+    }));
+  };
+}
+
+export interface ClerkLoadOptions {
+  /** Give interactive callers a full timeout window if joining a nearly-expired preload. */
+  freshTimeout?: boolean;
+  /** Override script timeout in tests; defaults to `CLERK_SCRIPT_LOAD_TIMEOUT_MS`. */
+  timeoutMs?: number;
+}
+
+export async function ensureClerk(options?: ClerkLoadOptions): Promise<LoadedClerk> {
+  if (clerk) return clerk;
+  const start = (timeoutMs: number): Promise<LoadedClerk> => {
+    clerkLoadPromise = loadClerk(timeoutMs).catch((err) => {
+      clerkLoadPromise = null;
+      throw err;
+    });
+    return clerkLoadPromise;
+  };
+  return joinOrStartClerkLoad(
+    () => clerkLoadPromise,
+    start,
+    options?.freshTimeout ?? true,
+    options?.timeoutMs ?? CLERK_SCRIPT_LOAD_TIMEOUT_MS,
+  );
 }
 
 export function scheduleClerkLoad(): Promise<LoadedClerk> | null {
@@ -30,7 +214,7 @@ export function scheduleClerkLoad(): Promise<LoadedClerk> | null {
 
   scheduledClerkLoadPromise = new Promise((resolve, reject) => {
     const startLoad = (): void => {
-      ensureClerk().then((loadedClerk) => {
+      ensureClerk({ freshTimeout: false }).then((loadedClerk) => {
         scheduledClerkLoadPromise = null;
         resolve(loadedClerk);
       }, (err) => {
@@ -75,14 +259,37 @@ function publishClerkLoaded(instance: LoadedClerk): void {
   }
 }
 
-async function loadClerk(): Promise<LoadedClerk> {
-  const { Clerk: C } = await import('@clerk/clerk-js');
+async function loadClerk(timeoutMs = CLERK_SCRIPT_LOAD_TIMEOUT_MS): Promise<LoadedClerk> {
+  try {
+    // Throws SecurityError when the browser blocks site data; Clerk cannot hold a session then.
+    void window.localStorage;
+  } catch (cause) {
+    throw new SiteDataBlockedError('localStorage is not readable', { cause });
+  }
   const key = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
   if (!key) throw new Error('VITE_CLERK_PUBLISHABLE_KEY not set');
-  const instance = new C(key);
+  await loadClerkUmd(key, timeoutMs);
+  const instance = getClerkInstance();
+  if (!instance) throw new Error('[clerk] window.Clerk unavailable after load');
   const stopTranslatorProtection = protectClerkDomFromTranslators();
   try {
     await instance.load({
+      clerkUICtor: getClerkUICtor(),
+      afterSignOutUrl: 'https://www.worldmonitor.app/pro',
+      // Signed-out checkout opens sign-up (#10842). English only, like the rest
+      // of the modal; sign-in keeps Clerk's defaults apart from its code card.
+      localization: {
+        signUp: {
+          start: {
+            title: 'Create your account',
+            subtitle: 'If you picked a plan, secure checkout opens next.',
+          },
+          emailCode: { subtitle: SIGN_UP_CODE_SUBTITLE },
+        },
+        signIn: {
+          emailCode: { subtitle: SIGN_IN_CODE_SUBTITLE },
+        },
+      },
       appearance: {
         // Sign-up carries the same assent line as checkout (#6976): Clerk renders
         // Terms/Privacy links in the auth card footer when these are set, so the
@@ -97,10 +304,15 @@ async function loadClerk(): Promise<LoadedClerk> {
         variables: {
           colorBackground: '#0f0f0f',
           colorInputBackground: '#141414',
+          colorInput: '#141414',
           colorInputText: '#e8e8e8',
+          colorInputForeground: '#e8e8e8',
           colorText: '#e8e8e8',
+          colorForeground: '#e8e8e8',
           colorTextSecondary: '#aaaaaa',
+          colorMutedForeground: '#aaaaaa',
           colorPrimary: '#44ff88',
+          colorPrimaryForeground: '#000000',
           colorNeutral: '#e8e8e8',
           colorDanger: '#ff4444',
           borderRadius: '4px',
@@ -109,12 +321,21 @@ async function loadClerk(): Promise<LoadedClerk> {
         },
         elements: {
           card: { backgroundColor: '#111111', border: '1px solid #2a2a2a', boxShadow: '0 8px 32px rgba(0,0,0,0.6)' },
+          headerTitle: { color: '#e8e8e8' },
+          headerSubtitle: { color: '#aaaaaa' },
+          dividerLine: { backgroundColor: '#2a2a2a' },
+          dividerText: { color: '#666666' },
           formButtonPrimary: { color: '#000000', fontWeight: '600' },
           footerActionLink: { color: '#44ff88' },
+          identityPreviewEditButton: { color: '#44ff88' },
+          formFieldLabel: { color: '#cccccc' },
+          formFieldInput: { borderColor: '#2a2a2a' },
           socialButtonsBlockButton: { borderColor: '#2a2a2a', color: '#e8e8e8', backgroundColor: '#141414' },
+          socialButtonsBlockButtonText: { color: '#e8e8e8' },
+          modalCloseButton: { color: '#888888' },
         },
       },
-    });
+    } as Parameters<LoadedClerk['load']>[0]);
   } catch (error) {
     stopTranslatorProtection();
     throw error;
@@ -123,6 +344,23 @@ async function loadClerk(): Promise<LoadedClerk> {
   // Only publish the instance after load() succeeds, so a failed load does not
   // wedge ensureClerk()'s retry path.
   clerk = instance;
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    installClerkVirtualLinkGuard(window);
+  }
+  if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+    installSignUpSignInEscape(document, createSignInEscape(instance));
+    installSignInSignUpEscape(
+      document,
+      createSignUpEscape(instance),
+      () => signUpEscapeFunnel?.shown(instance.client?.signIn?.id ?? null),
+    );
+  }
+  try {
+    instance.addListener(() => reportSignedIn(instance));
+  } catch {
+    /* analytics can never break sign-in */
+  }
+  reportSignedIn(instance);
   publishClerkLoaded(clerk);
   return clerk;
 }

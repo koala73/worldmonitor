@@ -4,7 +4,7 @@
 // Uses a real spawn of a small bundle against ephemeral scripts under scripts/
 // because the runner joins __dirname with section.script.
 
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -14,8 +14,9 @@ import { lua, lauxlib, lualib, to_luastring, to_jsstring } from 'fengari';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GRACEFUL_FETCH_FAILURE_EXIT_CODE, PUBLISH_BLOCKED_EXIT_CODE } from '../scripts/_seed-utils.mjs';
-import { DAY, readSectionFreshness, bundleHeartbeatKey, BUNDLE_HEARTBEAT_TTL_SECONDS } from '../scripts/_bundle-runner.mjs';
+import { DAY, readSectionFreshness, bundleHeartbeatKey, BUNDLE_HEARTBEAT_TTL_SECONDS, sectionFailureKey, sectionDeferralKey } from '../scripts/_bundle-runner.mjs';
 import { OWID_SOURCE_VERSION } from '../scripts/seed-owid-energy-mix.mjs';
+import { JODI_OIL_SOURCE_VERSION } from '../scripts/seed-jodi-oil.mjs';
 import {
   SUPERSEDED_KEY_TTL_SECONDS,
   atomicSwitch,
@@ -105,7 +106,12 @@ test('an error canonical envelope never makes a failed migration look fresh', as
   assert.equal(freshness, null);
 });
 
-test('energy-sources wires the OWID freshness gate to the producer version', () => {
+for (const gate of [
+  { label: 'OWID-Energy-Mix', script: 'seed-owid-energy-mix.mjs', constant: 'OWID_SOURCE_VERSION' },
+  // A deploy that changes what JODI-Oil writes must reseed on the next tick,
+  // not wait out the interval with the old payload still served.
+  { label: 'JODI-Oil', script: 'seed-jodi-oil.mjs', constant: 'JODI_OIL_SOURCE_VERSION' },
+]) test(`energy-sources wires the ${gate.label} freshness gate to the producer version`, () => {
   const bundlePath = join(SCRIPTS_DIR, 'seed-bundle-energy-sources.mjs');
   const rawSource = readFileSync(bundlePath, 'utf8');
   const sectionSource = extractRunBundleSectionSource(rawSource, 'energy-sources');
@@ -116,29 +122,44 @@ test('energy-sources wires the OWID freshness gate to the producer version', () 
   );
   const source = stripLineComments(sectionSource);
   const sections = extractBundleSections(source);
-  const owidSections = sections.filter((section) => section.label === 'OWID-Energy-Mix');
+  const gateSections = sections.filter((section) => section.label === gate.label);
 
   assert.equal(sections.length, countSectionAnchors(source));
   assert.equal(sections.length, countSectionScriptKeys(source));
   assert.equal(
-    owidSections.length,
+    gateSections.length,
     1,
-    'seed-bundle-energy-sources.mjs must declare exactly one OWID-Energy-Mix section',
+    `seed-bundle-energy-sources.mjs must declare exactly one ${gate.label} section`,
   );
-  const [owidSection] = owidSections;
-  assert.equal(owidSection.script, 'seed-owid-energy-mix.mjs');
+  const [gateSection] = gateSections;
+  assert.equal(gateSection.script, gate.script);
   assert.equal(
-    owidSection.expectedSourceVersionExpr,
-    'OWID_SOURCE_VERSION',
-    'OWID-Energy-Mix must reference the producer source-version constant',
+    gateSection.expectedSourceVersionExpr,
+    gate.constant,
+    `${gate.label} must reference the producer source-version constant`,
   );
   assert.equal(
     hasNamedImportBinding(rawSource, {
-      moduleSpecifier: './seed-owid-energy-mix.mjs',
-      importedName: 'OWID_SOURCE_VERSION',
+      moduleSpecifier: `./${gate.script}`,
+      importedName: gate.constant,
     }),
     true,
-    'OWID_SOURCE_VERSION must be imported from the OWID energy-mix producer',
+    `${gate.constant} must be imported from ${gate.script}`,
+  );
+});
+
+test('a JODI-Oil seed-meta written before the current source version is due', async () => {
+  const section = {
+    seedMetaKey: 'energy:jodi-oil',
+    canonicalKey: 'energy:jodi-oil:v1:_countries',
+    expectedSourceVersion: JODI_OIL_SOURCE_VERSION,
+  };
+  const fetchedAt = Date.now();
+  const read = (meta) => async (key) => (key === 'seed-meta:energy:jodi-oil' ? meta : ['US', 'MY']);
+  assert.equal(await readSectionFreshness(section, read({ fetchedAt, recordCount: 81 })), null);
+  assert.deepEqual(
+    await readSectionFreshness(section, read({ fetchedAt, recordCount: 81, sourceVersion: JODI_OIL_SOURCE_VERSION })),
+    { fetchedAt },
   );
 });
 
@@ -269,7 +290,39 @@ test('a missing completion marker keeps an explicit-freshness section due', asyn
   assert.equal(freshness, null);
 });
 
-function runBundleWith(sections, opts = {}, env = {}) {
+// Child-process counterpart of compressTime in
+// tests/natural-events-transport.test.mjs. The bundle runs in a spawned
+// process, so in-process timer mocks cannot reach it; this source is written
+// into the generated runner file instead. Two separate knobs, because the
+// runner's two kinds of wait need different treatment:
+//   clock  — Date.now() advances `clock`x faster from runner start, so wall time
+//            the runner MEASURES (freshness-gate elapsed vs maxBundleMs) accrues
+//            in 1/clock of the real wait. The runner's own setTimeouts stay
+//            real, so a section's timeout still covers a real child cold start.
+//   timers — the runner's setTimeout delays (section timeout, SIGTERM→SIGKILL
+//            grace) fire after 1/timers of their nominal length.
+// Seeder children the runner spawns, and the fake Upstash in this process,
+// keep the real clock either way.
+function compressTimeSource({ clock = 1, timers = 1 } = {}) {
+  let source = '';
+  if (clock !== 1) {
+    source += `{ const realNow = Date.now; const origin = realNow(); Date.now = () => origin + (realNow() - origin) * ${clock}; }\n`;
+  }
+  if (timers !== 1) {
+    source += `{ const realSetTimeout = globalThis.setTimeout; globalThis.setTimeout = (fn, ms = 0, ...args) => realSetTimeout(fn, Math.ceil(ms / ${timers}), ...args); }\n`;
+  }
+  return source;
+}
+
+// Scale for the tests that starve a section by burning bundle wall time in
+// slow freshness reads (fake Upstash getDelayMs). Their lower bound — enough
+// elapsed for the victim to defer — comes from the fake server's real delays,
+// so it holds at any scale and under any load. Their upper bound — RUNS still
+// admitted after ten reads in the stall tests — leaves 25s of runner-clock
+// slack, i.e. 2.5s of real per-run overhead at 10x.
+const STARVE_TIME_SCALE = 10;
+
+function runBundleWith(sections, opts = {}, env = {}, { compressTime } = {}) {
   const runPath = join(FIXTURES_DIR, `_bundle-runner-test-run-${randomUUID()}.mjs`);
   const fixtureSections = sections.map((section) => ({
     ...section,
@@ -277,7 +330,7 @@ function runBundleWith(sections, opts = {}, env = {}) {
   }));
   writeFileSync(
     runPath,
-    `import { runBundle } from '../_bundle-runner.mjs';\nawait runBundle('test', ${JSON.stringify(
+    `import { runBundle } from '../_bundle-runner.mjs';\n${compressTimeSource(compressTime)}await runBundle('test', ${JSON.stringify(
       fixtureSections,
     )}, ${JSON.stringify(opts)});\n`,
   );
@@ -411,6 +464,8 @@ async function startFakeUpstash({
   // the runner's REDIS_READ_TIMEOUT_MS or the read aborts and the section reads
   // as due instead of fresh.
   getDelayMs = 0,
+  // Answer a GET for a matching key with HTTP 503, as a failed Upstash read.
+  failGet,
 } = {}) {
   const pipelines = [];
   const commands = [];
@@ -475,6 +530,10 @@ async function startFakeUpstash({
     if (req.method === 'GET' && req.url?.startsWith('/get/')) {
       const key = decodeURIComponent(req.url.slice('/get/'.length));
       reads.push(key);
+      if (failGet?.(key)) {
+        res.writeHead(503).end();
+        return;
+      }
       const send = () => {
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ result: strings.get(key) ?? null }));
@@ -681,6 +740,10 @@ test('real bundle gate admits one recovery at 30 minutes without changing health
       const result = await runAt(now);
       assert.equal(result.code, 0, result.stderr);
       assert.equal(result.stdout.includes('mnd-recovery-ran'), shouldRun, result.stdout);
+      if (!shouldRun) {
+        assert.match(result.stdout, /eligible after: 144min/);
+        assert.match(result.stdout, /next eligible at: \d{4}-\d{2}-\d{2}T/);
+      }
       if (shouldRun && now === firstAt + 30 * 60_000) {
         const claimed = JSON.parse(strings.get(`seed-meta:${recoverySection.seedMetaKey}`));
         assert.equal(claimed.fetchedAt, firstAt + 1000);
@@ -1041,15 +1104,23 @@ test('timeout emits terminal reason BEFORE SIGTERM/SIGKILL grace (survives conta
     // elapsed 1.1s instead of the expected ~11s (1s + 10s grace), and
     // the `[HANG] hung` assertion failed.
     //
-    // 3000ms gives generous cold-start margin (typical Node startup
-    // is 50-200ms; even loaded CI shouldn't exceed 1-2s) while still
+    // 3000ms of REAL time gives generous cold-start margin (typical Node
+    // startup is 50-200ms; even loaded CI shouldn't exceed 1-2s) while still
     // exercising the same timeout → SIGTERM → grace → SIGKILL flow
-    // the test is here to validate. The 20s cap below remains
-    // comfortably above 3s + 10s grace + overhead.
-    const TIMEOUT_MS = 3000;
-    const { code, stdout, stderr } = await runBundleWith([
-      { label: 'HANG', script: '_bundle-fixture-hang.mjs', intervalMs: 1, timeoutMs: TIMEOUT_MS },
-    ]);
+    // the test is here to validate.
+    //
+    // The runner's timers run 10x compressed, so the section is declared at
+    // 10x that (30s nominal) to keep the real 3s before SIGTERM, and the
+    // production 10s KILL_GRACE_MS elapses in 1s. The 20s cap below remains
+    // comfortably above 3s + 1s grace + overhead.
+    const TIME_SCALE = 10;
+    const REAL_TIMEOUT_MS = 3000;
+    const { code, stdout, stderr } = await runBundleWith(
+      [{ label: 'HANG', script: '_bundle-fixture-hang.mjs', intervalMs: 1, timeoutMs: REAL_TIMEOUT_MS * TIME_SCALE }],
+      {},
+      {},
+      { compressTime: { clock: TIME_SCALE, timers: TIME_SCALE } },
+    );
     const elapsedMs = Date.now() - t0;
     assert.equal(code, 1, 'bundle must exit non-zero on failure');
     const combined = stdout + stderr;
@@ -1245,11 +1316,15 @@ test('a tick that runs nothing while deferring due work exits non-zero', async (
   // then no longer fits. Keep each response well below the runner's 5s read
   // timeout: a 4.5s fixture used to race that timeout under suite contention,
   // turning a freshness test into a load-dependent false red.
+  //
+  // The runner's clock runs STARVE_TIME_SCALE x fast (see compressTimeSource),
+  // so a 200ms real response is a 2s read on the clock the budget check uses.
+  // The read timeout stays on the real clock, now 25x the response time.
   const cleanupDue = writeFixture('_bundle-fixture-starved-due.mjs', `console.log('due-ran');\n`);
   const freshMeta = JSON.stringify({ fetchedAt: Date.now(), recordCount: 1 });
   const freshKeys = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
   const redis = await startFakeUpstash({
-    getDelayMs: 2_000,
+    getDelayMs: 2_000 / STARVE_TIME_SCALE,
     strings: new Map(freshKeys.map((key) => [`seed-meta:starve:${key}`, freshMeta])),
   });
   try {
@@ -1267,6 +1342,7 @@ test('a tick that runs nothing while deferring due work exits non-zero', async (
       ],
       { maxBundleMs: 60_000 },
       { UPSTASH_REDIS_REST_URL: redis.url, UPSTASH_REDIS_REST_TOKEN: redis.token },
+      { compressTime: { clock: STARVE_TIME_SCALE } },
     );
     assert.equal(code, 1, 'a tick that published nothing while starving due work is not a success');
     assert.match(stdout, /\[Bundle:test\] Finished .* ran:0 skipped:9 deferred:1 failed:0 graceful:0/);
@@ -1819,7 +1895,7 @@ test('a deferred section older than 2x its interval fails the tick even when sib
   const staleMeta = JSON.stringify({ fetchedAt: Date.now() - 3 * HOUR, recordCount: 1 });
   const freshKeys = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
   const redis = await startFakeUpstash({
-    getDelayMs: 2_000,
+    getDelayMs: 2_000 / STARVE_TIME_SCALE,
     strings: new Map([
       ...freshKeys.map((key) => [`seed-meta:stall:${key}`, JSON.stringify({ fetchedAt: Date.now(), recordCount: 1 })]),
       ['seed-meta:stall:victim', staleMeta],
@@ -1844,12 +1920,259 @@ test('a deferred section older than 2x its interval fails the tick even when sib
       ],
       { maxBundleMs: 60_000 },
       { UPSTASH_REDIS_REST_URL: redis.url, UPSTASH_REDIS_REST_TOKEN: redis.token },
+      { compressTime: { clock: STARVE_TIME_SCALE } },
     );
     assert.equal(code, 1, 'a starved-while-green tick is not a success');
     assert.match(stdout, /\[Bundle:test\] Finished .* ran:1 skipped:10 deferred:1 failed:0 graceful:0 stalled:1/);
     assert.match(stderr, /starvation, not pressure/, `expected the per-section stall line; stderr:\n${stderr}`);
     assert.match(stderr, /older than 2x their interval — starvation while the bundle reported progress/);
     assert.doesNotMatch(stdout, /ran:0 while/);
+  } finally {
+    cleanup();
+    await redis.close();
+  }
+});
+
+async function runStalledVictim(prefix, failureRecord, deferralRecord, redisOptions = {}, { env = {}, siblings = [] } = {}) {
+  // Same budget shape as the stall test above: ten slow freshness reads leave
+  // VICTIM too little budget, and its 3h-old seed-meta (3x a 1h interval)
+  // makes the deferral a stall.
+  const HOUR = 60 * 60 * 1000;
+  const script = `_bundle-fixture-${prefix}-run.mjs`;
+  const cleanup = writeFixture(script, `console.log('${prefix}-ran');\n`);
+  const fetchedAt = Date.now() - 3 * HOUR;
+  const freshKeys = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+  const strings = new Map([
+    ...freshKeys.map((key) => [`seed-meta:${prefix}:${key}`, JSON.stringify({ fetchedAt: Date.now(), recordCount: 1 })]),
+    [`seed-meta:${prefix}:victim`, JSON.stringify({ fetchedAt, recordCount: 1 })],
+  ]);
+  if (failureRecord) strings.set(sectionFailureKey('test', 'VICTIM'), JSON.stringify(failureRecord(fetchedAt)));
+  if (deferralRecord) strings.set(sectionDeferralKey('test', 'VICTIM'), JSON.stringify(deferralRecord(fetchedAt)));
+  const redis = await startFakeUpstash({ getDelayMs: 2_000 / STARVE_TIME_SCALE, strings, ...redisOptions });
+  try {
+    const run = await runBundleWith(
+      [
+        ...freshKeys.map((k) => ({
+          label: `FRESH_${k.toUpperCase()}`, script, seedMetaKey: `${prefix}:${k}`, intervalMs: DAY, timeoutMs: 5_000,
+        })),
+        { label: 'RUNS', script, intervalMs: 1, timeoutMs: 5_000 },
+        ...siblings,
+        { label: 'VICTIM', script, seedMetaKey: `${prefix}:victim`, intervalMs: HOUR, timeoutMs: 35_000 },
+      ],
+      { maxBundleMs: 60_000 },
+      // The build is pinned per test: the runner reads RAILWAY_GIT_COMMIT_SHA,
+      // and a value inherited from the shell must not change a verdict.
+      { UPSTASH_REDIS_REST_URL: redis.url, UPSTASH_REDIS_REST_TOKEN: redis.token, RAILWAY_GIT_COMMIT_SHA: '', ...env },
+      { compressTime: { clock: STARVE_TIME_SCALE } },
+    );
+    return { ...run, redis };
+  } finally {
+    cleanup();
+    await redis.close();
+  }
+}
+
+describe('stalled section diagnosis', { concurrency: 6 }, () => {
+test('a stalled section that failed at the source since its last good fetch is reported as failing, not starved', async () => {
+  // seed-bundle-macro, 2026-11-19: Food-MIT was admitted on three ticks and
+  // got HTTP 500 from viwanda.go.tz each time, then lost the next budget race.
+  // The stall line called that starvation, which sends the operator to budget
+  // and order instead of the dead upstream. The tick still fails.
+  const { code, stdout, stderr } = await runStalledVictim('failing', (fetchedAt) => ({
+    at: fetchedAt + 60_000, status: 'GRACEFUL_FAIL', reason: 'graceful fetch failure (exit 75)',
+  }));
+  assert.equal(code, 1, 'a stale section stays loud whatever the cause');
+  assert.match(stdout, /\[Bundle:test\] Finished .* ran:1 skipped:10 deferred:1 failed:0 graceful:0 stalled:1/);
+  assert.match(stderr, /\[VICTIM\] Deferred, but its data is \d+min old .* This is a failing source, not starvation: its last admitted run at \S+ ended GRACEFUL_FAIL \(graceful fetch failure \(exit 75\)\), and no deferral has been recorded since/);
+  assert.match(stderr, /older than 2x their interval — 1 failing at the source, 0 starved by the budget\. Exiting non-zero\./);
+  assert.doesNotMatch(stderr, /starvation, not pressure/);
+});
+
+test('a stalled section deferred after its last failed run is not blamed on the source', async () => {
+  // The source failed once, may have recovered, and the section has lost the
+  // budget race since. Ruling out starvation would send the operator away from
+  // the budget problem that now blocks recovery.
+  const { code, stderr } = await runStalledVictim(
+    'refailed',
+    (fetchedAt) => ({ at: fetchedAt + 60_000, status: 'GRACEFUL_FAIL', reason: 'graceful fetch failure (exit 75)' }),
+    (fetchedAt) => ({ at: fetchedAt + 120_000 }),
+  );
+  assert.equal(code, 1);
+  assert.match(stderr, /\[VICTIM\] .* This is starvation, not pressure: its last admitted run at \S+ ended GRACEFUL_FAIL \(graceful fetch failure \(exit 75\)\), and a tick deferred it again at \S+\. Check both the upstream and the budget\./);
+  assert.match(stderr, /older than 2x their interval — starvation while the bundle reported progress/);
+  assert.doesNotMatch(stderr, /failing source/);
+});
+
+const EARLIER_BUILD = 'a'.repeat(40);
+const THIS_BUILD = 'b'.repeat(40);
+const gracefulFailureOn = (build) => (fetchedAt) => ({
+  at: fetchedAt + 60_000, status: 'GRACEFUL_FAIL', reason: 'graceful fetch failure (exit 75)', build,
+});
+
+test('a stall whose only failure ran on an earlier build does not fail the tick', async () => {
+  // seed-bundle-macro, 2026-11-24 08:00: Food-UCDA's last run failed on the
+  // build before its parser fix (#11182). The fixed build had never run it,
+  // this tick deferred it, and the bundle exited 1 blaming the source. Nothing
+  // on this build has failed, so the stall is reported but does not crash.
+  const { code, stdout, stderr } = await runStalledVictim('earlier-build', gracefulFailureOn(EARLIER_BUILD), undefined, {}, {
+    env: { RAILWAY_GIT_COMMIT_SHA: THIS_BUILD },
+  });
+  assert.equal(code, 0, `a failure from an earlier build says nothing about this one; stderr:\n${stderr}`);
+  assert.match(stdout, /\[Bundle:test\] Finished .* ran:1 skipped:10 deferred:1 failed:0 graceful:0 stalled:1/);
+  assert.match(stderr, /\[VICTIM\] Deferred, but its data is \d+min old .* Not yet run on this build: its last admitted run at \S+ ended GRACEFUL_FAIL \(graceful fetch failure \(exit 75\)\) on build aaaaaaaaaaaa, and this build \(bbbbbbbbbbbb\) has not run it\./);
+  assert.match(stderr, /older than 2x their interval — 0 failing at the source, 0 starved by the budget, 1 not yet run on this build\. No stall fails this tick\./);
+  assert.doesNotMatch(stderr, /Exiting non-zero|failing source, not starvation/);
+});
+
+test('a stall whose failure ran on this build still fails the tick', async () => {
+  // The dead-feed alarm: Amman (2026-11-16) and Food-MIT (2026-11-19) were
+  // found through this exit, and /api/health only warns on a stale food source.
+  const { code, stderr } = await runStalledVictim('same-build', gracefulFailureOn(THIS_BUILD), undefined, {}, {
+    env: { RAILWAY_GIT_COMMIT_SHA: THIS_BUILD },
+  });
+  assert.equal(code, 1);
+  assert.match(stderr, /\[VICTIM\] .* This is a failing source, not starvation/);
+  assert.match(stderr, /1 failing at the source, 0 starved by the budget\. Exiting non-zero\./);
+});
+
+test('without a build identity a stall blamed on the source still fails the tick', async () => {
+  // A local run, or a host that does not set RAILWAY_GIT_COMMIT_SHA, cannot
+  // tell builds apart, so it keeps the strict verdict.
+  const { code, stderr } = await runStalledVictim('no-build', gracefulFailureOn(EARLIER_BUILD));
+  assert.equal(code, 1);
+  assert.match(stderr, /\[VICTIM\] .* This is a failing source, not starvation/);
+  assert.doesNotMatch(stderr, /Not yet run on this build/);
+});
+
+test('an earlier-build stall does not excuse a sibling that hard-failed', async () => {
+  // The stall summary speaks only for the stalls: it must not predict the
+  // process exit, which a hard failure or the terminal hook can still fail.
+  const brokenScript = '_bundle-fixture-earlier-build-broken.mjs';
+  const cleanup = writeFixture(brokenScript, `process.exit(1);\n`);
+  try {
+    const { code, stdout, stderr } = await runStalledVictim('earlier-build-broken', gracefulFailureOn(EARLIER_BUILD), undefined, {}, {
+      env: { RAILWAY_GIT_COMMIT_SHA: THIS_BUILD },
+      siblings: [{ label: 'BROKEN', script: brokenScript, intervalMs: 1, timeoutMs: 5_000 }],
+    });
+    assert.equal(code, 1, 'the hard failure still fails the tick');
+    assert.match(stdout, /failed:1 graceful:0 stalled:1/);
+    assert.match(stderr, /1 not yet run on this build\. No stall fails this tick\./);
+    assert.doesNotMatch(stderr, /Exiting 0/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('an earlier-build stall fails the tick when its deferral record was not saved', async () => {
+  // The exemption lasts one tick because this tick's deferral turns the next
+  // one into starvation. If that record is lost, nothing would end the
+  // exemption, so it does not apply.
+  const { code, stderr } = await runStalledVictim('earlier-build-unsaved', gracefulFailureOn(EARLIER_BUILD), undefined, {
+    failCommand: ({ command }) => (command[0] === 'SET' && command[1] === sectionDeferralKey('test', 'VICTIM') ? 'OOM command not allowed' : null),
+  }, { env: { RAILWAY_GIT_COMMIT_SHA: THIS_BUILD } });
+  assert.equal(code, 1, `an unbounded exemption is not an exemption; stderr:\n${stderr}`);
+  assert.match(stderr, /\[VICTIM\] .* Not yet run on this build: .* but this tick's deferral record was not saved, so the next tick could not tell it was deferred\. It fails this tick\./);
+  assert.match(stderr, /1 not yet run on this build\. Exiting non-zero\./);
+});
+
+test('an unreadable failure record leaves the stall cause unknown', async () => {
+  const { code, stderr } = await runStalledVictim(
+    'unreadable-failure',
+    (fetchedAt) => ({ at: fetchedAt + 60_000, status: 'GRACEFUL_FAIL', reason: 'graceful fetch failure (exit 75)' }),
+    undefined,
+    { failGet: (key) => key === sectionFailureKey('test', 'VICTIM') },
+  );
+  assert.equal(code, 1);
+  assert.match(stderr, /\[VICTIM\] .* The cause is unknown: its failure record could not be read/);
+  assert.match(stderr, /0 failing at the source, 0 starved by the budget, 1 with an unknown cause\. Exiting non-zero\./);
+  assert.doesNotMatch(stderr, /failing source, not starvation|starvation, not pressure/);
+});
+
+test('an unreadable deferral record does not let a stall be blamed on the source', async () => {
+  // A 503 on the deferral read must not read as "no deferral since".
+  const { code, stdout, stderr } = await runStalledVictim(
+    'unreadable',
+    (fetchedAt) => ({ at: fetchedAt + 60_000, status: 'GRACEFUL_FAIL', reason: 'graceful fetch failure (exit 75)' }),
+    (fetchedAt) => ({ at: fetchedAt + 120_000 }),
+    { failGet: (key) => key === sectionDeferralKey('test', 'VICTIM') },
+  );
+  assert.equal(code, 1);
+  assert.match(stdout, /stalled:1/);
+  assert.match(stderr, /\[VICTIM\] .* This may be starvation: its last admitted run at \S+ ended GRACEFUL_FAIL .*, but its deferral record could not be read/);
+  assert.match(stderr, /older than 2x their interval — 0 failing at the source, 0 starved by the budget, 1 with an unknown cause\. Exiting non-zero\./);
+  assert.doesNotMatch(stderr, /failing source/);
+});
+
+test('a deferral is recorded for the next stall, after this tick classifies the stall', async () => {
+  const { redis } = await runStalledVictim('deferral-record', (fetchedAt) => ({
+    at: fetchedAt + 60_000, status: 'GRACEFUL_FAIL', reason: 'graceful fetch failure (exit 75)',
+  }));
+  const set = redis.pipelines.flat().find((command) => command[0] === 'SET' && command[1] === sectionDeferralKey('test', 'VICTIM'));
+  assert.ok(set, `expected SET ${sectionDeferralKey('test', 'VICTIM')}; pipelines=${JSON.stringify(redis.pipelines)}`);
+  assert.ok(Number.isFinite(JSON.parse(set[2]).at));
+  // 1h interval: the 1-day floor applies.
+  assert.deepEqual(set.slice(3), ['EX', 24 * 60 * 60]);
+});
+
+test('a failure record older than the last good fetch does not excuse a stall', async () => {
+  // The section succeeded after that failure, so its data has aged since then
+  // only because it kept losing the budget race.
+  const { code, stderr } = await runStalledVictim('healed', (fetchedAt) => ({
+    at: fetchedAt - 60_000, status: 'GRACEFUL_FAIL', reason: 'graceful fetch failure (exit 75)',
+  }));
+  assert.equal(code, 1);
+  assert.match(stderr, /starvation, not pressure/);
+  assert.match(stderr, /older than 2x their interval — starvation while the bundle reported progress/);
+  assert.doesNotMatch(stderr, /failing source/);
+});
+
+test('a failed section run records its status and reason for the stall guard', async () => {
+  const cleanup = writeFixture(
+    '_bundle-fixture-failure-record.mjs',
+    `console.log('=== Failed gracefully ===');\nprocess.exit(${GRACEFUL_FETCH_FAILURE_EXIT_CODE});\n`,
+  );
+  const redis = await startFakeUpstash();
+  try {
+    const before = Date.now();
+    const { code } = await runBundleWith(
+      [{ label: 'FLAKY', script: '_bundle-fixture-failure-record.mjs', intervalMs: 7 * DAY, timeoutMs: 5_000 }],
+      {},
+      { UPSTASH_REDIS_REST_URL: redis.url, UPSTASH_REDIS_REST_TOKEN: redis.token, RAILWAY_GIT_COMMIT_SHA: THIS_BUILD },
+    );
+    assert.equal(code, 0, 'recording the failure does not change the graceful exit');
+    const set = redis.pipelines.flat().find((command) => command[0] === 'SET' && command[1] === sectionFailureKey('test', 'FLAKY'));
+    assert.ok(set, `expected SET ${sectionFailureKey('test', 'FLAKY')}; pipelines=${JSON.stringify(redis.pipelines)}`);
+    const record = JSON.parse(set[2]);
+    assert.equal(record.build, THIS_BUILD, 'a later build can tell this failure is not its own');
+    assert.equal(record.status, 'GRACEFUL_FAIL');
+    assert.equal(record.reason, `graceful fetch failure (exit ${GRACEFUL_FETCH_FAILURE_EXIT_CODE})`);
+    assert.ok(record.at >= before);
+    // Outlives the 2x-interval stall threshold: 3 x 7 days.
+    assert.deepEqual(set.slice(3), ['EX', 21 * 24 * 60 * 60]);
+  } finally {
+    cleanup();
+    await redis.close();
+  }
+});
+
+test('a rejected section outcome write is reported, not silent', async () => {
+  // Upstash answers a failed command with HTTP 200 and an error entry. A
+  // record lost that way would turn the next stall back into "starvation".
+  const cleanup = writeFixture(
+    '_bundle-fixture-failure-record-rejected.mjs',
+    `process.exit(${GRACEFUL_FETCH_FAILURE_EXIT_CODE});\n`,
+  );
+  const redis = await startFakeUpstash({
+    failCommand: ({ command }) => (command[0] === 'SET' && command[1] === sectionFailureKey('test', 'FLAKY') ? 'OOM command not allowed' : null),
+  });
+  try {
+    const { code, stderr } = await runBundleWith(
+      [{ label: 'FLAKY', script: '_bundle-fixture-failure-record-rejected.mjs', intervalMs: DAY, timeoutMs: 5_000 }],
+      {},
+      { UPSTASH_REDIS_REST_URL: redis.url, UPSTASH_REDIS_REST_TOKEN: redis.token },
+    );
+    assert.equal(code, 0, 'a lost outcome record does not change the exit');
+    assert.match(stderr, new RegExp(`\\[Bundle:test\\] section outcome records not written: ${sectionFailureKey('test', 'FLAKY')}`));
   } finally {
     cleanup();
     await redis.close();
@@ -1866,7 +2189,7 @@ test('a deferred section within 2x its interval stays ordinary pressure (exit 0)
   const dueMeta = JSON.stringify({ fetchedAt: Date.now() - Math.round(0.9 * HOUR), recordCount: 1 });
   const freshKeys = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
   const redis = await startFakeUpstash({
-    getDelayMs: 2_000,
+    getDelayMs: 2_000 / STARVE_TIME_SCALE,
     strings: new Map([
       ...freshKeys.map((key) => [`seed-meta:pressure:${key}`, JSON.stringify({ fetchedAt: Date.now(), recordCount: 1 })]),
       ['seed-meta:pressure:victim', dueMeta],
@@ -1887,6 +2210,7 @@ test('a deferred section within 2x its interval stays ordinary pressure (exit 0)
       ],
       { maxBundleMs: 60_000 },
       { UPSTASH_REDIS_REST_URL: redis.url, UPSTASH_REDIS_REST_TOKEN: redis.token },
+      { compressTime: { clock: STARVE_TIME_SCALE } },
     );
     assert.equal(code, 0, 'ordinary pressure with a healthy sibling stays exit 0');
     assert.match(stdout, /\[Bundle:test\] Finished .* ran:1 skipped:10 deferred:1 failed:0 graceful:0 stalled:0/);
@@ -1895,4 +2219,5 @@ test('a deferred section within 2x its interval stays ordinary pressure (exit 0)
     cleanup();
     await redis.close();
   }
+});
 });

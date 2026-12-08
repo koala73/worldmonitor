@@ -1,7 +1,7 @@
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated } from '@/services/bootstrap';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 
 import type { ListBigMacPricesResponse } from '@/generated/client/worldmonitor/economic/v1/service_client';
@@ -16,14 +16,10 @@ export class BigMacPanel extends Panel {
 
   public async fetchData(): Promise<void> {
     try {
-      const hydrated = getHydratedData('bigmac') as ListBigMacPricesResponse | undefined;
+      const hydrated = (await ensureHydrated('bigmac')) as ListBigMacPricesResponse | undefined;
       if (hydrated?.countries?.length) {
         if (!this.element?.isConnected) return;
         this.renderIndex(hydrated);
-        void getEconomicClient().listBigMacPrices({}).then(data => {
-          if (!this.element?.isConnected || !data.countries?.length) return;
-          this.renderIndex(data);
-        }).catch(() => {});
         return;
       }
       const data = await getEconomicClient().listBigMacPrices({});
@@ -85,8 +81,8 @@ export class BigMacPanel extends Panel {
     const html = `
       <div class="gb-wrapper">
         ${wowSummary}
-        <div class="gb-scroll">
-          <table class="gb-table">
+        <div class="gb-scroll table-scroll table-scroll-pinned-start" role="group" tabindex="0" aria-labelledby="${this.panelId}Title">
+          <table class="wm-table gb-table">
             <thead><tr>
               <th scope="col" class="gb-item-col">${t('panels.bigmacCountry')}</th>
               <th scope="col" class="gb-cell">USD</th>

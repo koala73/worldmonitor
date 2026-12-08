@@ -49,8 +49,8 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       assert.equal(TOOL_DESCRIPTION_MAX_BYTES, 1024);
     });
 
-    it('TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES === 64 KiB and exceeds the per-tool cap times a few tools', () => {
-      assert.equal(TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES, 65536);
+    it('TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES === 70 KiB and exceeds the per-tool cap times a few tools', () => {
+      assert.equal(TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES, 71680);
       assert.ok(TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES > TOOL_DESCRIPTION_MAX_BYTES * 8);
     });
 
@@ -176,20 +176,25 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       assert.deepEqual(cacheTool.inputSchema.properties.summary, SUMMARY_SCHEMA);
     });
 
-    it('EVERY tool has the JMESPath schema — the projection is universal', async () => {
-      const JMESPATH_SCHEMA = { type: 'string', description: 'Optional JMESPath projection applied to the response. See initialize.instructions for grammar and examples.' };
+    it('EVERY data tool has the JMESPath schema (only start_upgrade omits it because checkout responses cannot be projected)', async () => {
+      const JMESPATH_SCHEMA = { type: 'string', description: 'JMESPath expression run server-side on this result to keep only the fields you select; omit for the full result. See initialize.instructions.' };
+      const NON_PROJECTABLE_TOOLS = new Set(['start_upgrade']);
       const tools = await getRegistry();
       for (const t of tools) {
+        if (NON_PROJECTABLE_TOOLS.has(t.name)) {
+          assert.equal(t.inputSchema?.properties?.jmespath, undefined, `tool "${t.name}" must omit jmespath schema`);
+          continue;
+        }
         assert.ok(t.inputSchema?.properties?.jmespath, `tool "${t.name}" missing jmespath schema`);
         assert.deepEqual(t.inputSchema.properties.jmespath, JMESPATH_SCHEMA, `tool "${t.name}" jmespath shape differs`);
       }
-      // No roster of tools that omit it. A licence-bearing tool declares an
-      // `_attribution` extraction instead and the dispatcher re-attaches its
-      // sources after the projection runs — see shared/attribution-rider.ts
-      // and the gate in tests/mcp-attribution-rider.test.mjs.
+      // Every data tool carries JMESPath (licence-bearing tools declare an
+      // `_attribution` extraction and the dispatcher re-attaches sources after
+      // projection — see shared/attribution-rider.ts). Only `start_upgrade`
+      // opts out via `_noJmespath: true` so checkout URLs cannot be dropped.
       assert.deepEqual(
         tools.filter((t) => !('jmespath' in (t.inputSchema?.properties ?? {}))).map((t) => t.name),
-        [],
+        ['start_upgrade'],
       );
     });
 
@@ -366,6 +371,7 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       }));
       const body = await res.json();
       assert.equal(res.status, 200);
+      if (tool_name === undefined) return body;
       assert.equal(body.error, undefined, `describe_tool returned JSON-RPC error: ${JSON.stringify(body.error)}`);
       return JSON.parse(body.result.content[0].text);
     }
@@ -475,15 +481,16 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       assert.doesNotMatch(full.description, /energy storage/i);
     });
 
-    it('get_tariff_trends advertises price and debt indicators without a tariff series', async () => {
+    it('get_price_and_debt_indicators advertises price and debt indicators without a tariff series', async () => {
       const tools = await getToolsList();
-      const listed = tools.find(t => t.name === 'get_tariff_trends').description;
+      const listed = tools.find(t => t.name === 'get_price_and_debt_indicators').description;
       assert.ok(mod.utf8ByteLength(listed) <= mod.TOOL_DESCRIPTION_MAX_BYTES);
       assert.match(listed, /Big Mac/);
       assert.match(listed, /FAO/);
       assert.match(listed, /debt/i);
       assert.match(listed, /No tariff rates/);
-      const full = await callDescribeTool('get_tariff_trends');
+      assert.doesNotMatch(listed, /Despite the name/);
+      const full = await callDescribeTool('get_price_and_debt_indicators');
       assert.match(full.description, /Big Mac/);
       assert.match(full.description, /FAO/);
       assert.match(full.description, /debt/i);
@@ -496,7 +503,14 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
         const listed = tools.find(t => t.name === name).description;
         assert.ok(mod.utf8ByteLength(listed) <= mod.TOOL_DESCRIPTION_MAX_BYTES);
         assert.match(listed, /schedule/i);
-        assert.match(listed, /2023/);
+        if (name === 'get_tariff_averages') {
+          assert.match(listed, /coverage\.dataset/);
+          assert.match(listed, /coverage\.latestYear/);
+          assert.doesNotMatch(listed, /schedule rates through \d{4}|Series run from about 1990 to \d{4}/);
+          assert.match(listed, /US preferences.*2021/);
+        } else {
+          assert.match(listed, /2023/);
+        }
         assert.match(listed, /Section 301/);
         const full = await callDescribeTool(name);
         assert.match(full.description, /unilateral duties are NOT included/);
@@ -583,7 +597,7 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
     });
 
     it('describe_tool result has inputSchema.properties.jmespath structurally equal to JMESPATH_SCHEMA (R7)', async () => {
-      const JMESPATH_SCHEMA = { type: 'string', description: 'Optional JMESPath projection applied to the response. See initialize.instructions for grammar and examples.' };
+      const JMESPATH_SCHEMA = { type: 'string', description: 'JMESPath expression run server-side on this result to keep only the fields you select; omit for the full result. See initialize.instructions.' };
       const full = await callDescribeTool('get_market_data');
       assert.deepEqual(full.inputSchema.properties.jmespath, JMESPATH_SCHEMA);
     });
@@ -604,9 +618,10 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       assert.ok(env.available.includes('describe_tool'));
     });
 
-    it('describe_tool({}) returns {error: "missing_tool_name"}', async () => {
+    it('describe_tool({}) returns Invalid params', async () => {
       const env = await callDescribeTool(undefined);
-      assert.equal(env.error, 'missing_tool_name');
+      assert.equal(env.error?.code, -32602);
+      assert.equal(env.error.data.violations[0].field, 'tool_name');
     });
 
     // ============================================================
@@ -677,12 +692,16 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       assert.match(card.name, /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/, 'top-level name must be reverse-DNS (Server Card schema)');
 
       // tools[] must be a name+description projection of the live registry,
-      // plus the same access marker tools/list emits and the card-only
-      // category from api/mcp/domains.ts, in the same order.
+      // plus the same access marker and MCP Apps link tools/list emits and the
+      // card-only category from api/mcp/domains.ts, in the same order.
       const expected = TOOL_REGISTRY.map((t) => ({
         name: t.name,
         description: t.description,
-        _meta: { 'worldmonitor/access': toolAccess(t), 'worldmonitor/category': TOOL_CATEGORY_BY_NAME[t.name] },
+        _meta: {
+          ...(t._uiResourceUri ? { ui: { resourceUri: t._uiResourceUri } } : {}),
+          'worldmonitor/access': toolAccess(t),
+          'worldmonitor/category': TOOL_CATEGORY_BY_NAME[t.name],
+        },
       }));
       assert.deepEqual(
         card.tools,

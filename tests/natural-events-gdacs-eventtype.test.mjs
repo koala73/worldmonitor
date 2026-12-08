@@ -299,3 +299,55 @@ test('a GDACS gap during an NHC failure is reported, not hidden behind the NHC g
   assert.notEqual(verdict.status, 'ok');
   assert.equal(verdict.sourceFailurePendingUntil, undefined, 'not parked in the NHC pending bucket');
 });
+
+// Since 07:30 UTC on 2026-11-03 GDACS's F5 bot defense answers any client that
+// claims to be a browser with `200 text/html`, a 5.6 KB JavaScript challenge
+// (TSPD, `window["bobcmn"]`), for every event type. The same request with a
+// non-browser User-Agent gets the JSON list (both probed live that day).
+test('identifies itself honestly so the GDACS bot defense serves JSON', async () => {
+  const userAgents = [];
+  const fetchFn = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const ua = new Headers(init.headers).get('user-agent') ?? '';
+    userAgents.push(ua);
+    if (/Mozilla\//.test(ua)) {
+      return new Response('<html><noscript>Please enable JavaScript</noscript><script>window["bobcmn"]="TSPD"</script></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      });
+    }
+    const eventtype = url.searchParams.get('eventtype') || url.searchParams.get('eventlist');
+    return Response.json({ type: 'FeatureCollection', features: eventtype === 'EQ' ? [feature('EQ', 7, 'Orange')] : [] });
+  };
+
+  const result = await fetchGdacs(fetchFn, { now: NOW });
+
+  assert.deepEqual(result.failedTypes, []);
+  assert.equal(userAgents.length, GDACS_TYPES.length);
+  for (const ua of userAgents) assert.match(ua, /^WorldMonitor\//);
+});
+
+test('a multi-country title drops the empty slots GDACS leaves in its country list (#12045)', async () => {
+  // The live drought record on 2026-12-07, name verbatim.
+  const name = 'Drought in Aruba, , Brazil, Colombia, Costa Rica, , French Guiana, Guyana, Panama, Suriname, Venezuela';
+  const clean = 'Drought in Aruba, Brazil, Colombia, Costa Rica, French Guiana, Guyana, Panama, Suriname, Venezuela';
+  // The live description carries the same list, and the map popup shows it as its heading.
+  const { fetchFn } = gdacsStub({
+    DR: [
+      feature('DR', 7, 'Orange', { name, description: name }),
+      feature('DR', 9, 'Orange', { name: 'Drought in , Brazil, Colombia', description: 'Drought in Ukraine, ' }),
+    ],
+    EQ: [feature('EQ', 8, 'Red', { name: 'Earthquake in Japan', description: 'Earthquake affecting 1,200 people, Japan' })],
+  });
+
+  const { events } = await fetchGdacs(fetchFn);
+  const byId = (id) => events.find((e) => e.id === id);
+
+  assert.equal(byId('gdacs-DR-7').title, `\u{1F7E0} ${clean}`);
+  assert.equal(byId('gdacs-DR-7').categoryTitle, clean);
+  assert.equal(byId('gdacs-DR-7').description, clean);
+  assert.equal(byId('gdacs-DR-9').title, '\u{1F7E0} Drought in Brazil, Colombia', 'an empty first slot leaves no comma after "in"');
+  assert.equal(byId('gdacs-DR-9').categoryTitle, 'Drought in Ukraine', 'a trailing empty slot is dropped');
+  assert.equal(byId('gdacs-EQ-8').title, '\u{1F534} Earthquake in Japan', 'a clean name is unchanged');
+  assert.equal(byId('gdacs-EQ-8').categoryTitle, 'Earthquake affecting 1,200 people, Japan', 'a thousands separator is not a list slot');
+});

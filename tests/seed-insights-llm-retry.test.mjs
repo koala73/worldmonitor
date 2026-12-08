@@ -20,7 +20,7 @@ afterEach(() => {
 
 const PAID_MODEL = 'deepseek/deepseek-v4-flash';
 const FREE_MODEL = 'google/gemma-4-26b-a4b-it:free';
-const BACKUP_MODEL = 'nvidia/nemotron-3-super-120b-a12b:free';
+const BACKUP_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
 const modelOf = (init) => JSON.parse(init.body).model;
 
 function okResponse(content) {
@@ -100,7 +100,8 @@ describe('seed-insights callLLM retry/budget', () => {
   //   wait0 = max(8s, 3s) = 8s → rem 4s
   //   wait1 = max(16s, 3s) = 16s (3s < 4s so still slept) → rem < 0
   //   attempt2: usable <= 0 → createLlmBudgetError (no fallthrough)
-  it('stops at the call budget without falling through to the next provider', async () => {
+  it('stops at the call budget without falling through to the next provider', async t => {
+    t.mock.method(Math, 'random', () => 0);
     process.env.OPENROUTER_API_KEY = 'openrouter-test-key';
     delete process.env.OLLAMA_API_URL;
     const originalDateNow = Date.now;
@@ -684,5 +685,45 @@ describe('legacy single-headline brief status-qualifier gate (#8441)', () => {
     const result = await legacyWith(story, text);
     assert.equal(result.worldBrief, text);
     assert.equal(result.briefProvider, 'openrouter');
+  });
+});
+
+// #11274: an entity-corroborated story can carry one low-credibility publisher
+// into the single-headline fallback, which must not state its claim as fact.
+describe('legacy single-headline brief low-credibility attribution (#11274)', () => {
+  const story = {
+    primaryTitle: "Russia's war deaths in Ukraine approach 500,000",
+    primarySource: 'Daily Mirror Sri Lanka',
+    primaryLink: 'https://dailymirror.lk/x',
+    sources: ['Daily Mirror Sri Lanka'],
+    uniquePublisherCount: 1,
+    entityCorroboration: true,
+    credibilityScore: 29,
+  };
+  const legacyWith = async (text) => {
+    process.env.OPENROUTER_API_KEY = 'openrouter-test-key';
+    delete process.env.OLLAMA_API_URL;
+    __setInsightsLlmTransportForTests({ fetch: async () => okResponse(text) });
+    return generateLegacySingleHeadlineBrief([story]);
+  };
+
+  it('names the outlet on the LLM summary', async () => {
+    const result = await legacyWith("Russia's war deaths in Ukraine are approaching 500,000.");
+    assert.equal(result.worldBrief, "Daily Mirror Sri Lanka reports: Russia's war deaths in Ukraine are approaching 500,000.");
+  });
+
+  it('names the outlet on the headline fallback', async () => {
+    const result = await legacyWith("Former President Putin said Russia's war deaths in Ukraine approach 500,000.");
+    assert.equal(result.briefProvider, 'openrouter+headline-fallback');
+    assert.equal(result.worldBrief, "Daily Mirror Sri Lanka reports: Russia's war deaths in Ukraine approach 500,000");
+  });
+
+  it('leaves a higher-credibility story unattributed', async () => {
+    process.env.OPENROUTER_API_KEY = 'openrouter-test-key';
+    delete process.env.OLLAMA_API_URL;
+    const text = "Russia's war deaths in Ukraine are approaching 500,000.";
+    __setInsightsLlmTransportForTests({ fetch: async () => okResponse(text) });
+    const result = await generateLegacySingleHeadlineBrief([{ ...story, credibilityScore: 85 }]);
+    assert.equal(result.worldBrief, text);
   });
 });

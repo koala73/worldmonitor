@@ -10,9 +10,14 @@ import {
   getWebMcpDashboardContext,
   getWebMcpMapLayerCatalogSnapshot,
   listWebMcpDashboardPanels,
+  openWebMcpInvestigation,
+  runWebMcpPinInvestigation,
+  runWebMcpTripwireSubscription,
+  runWebMcpVoteInvestigation,
   WEBMCP_UI_READY_TIMEOUT_MS,
   waitForWebMcpUiReady,
 } from '../src/app/webmcp-dashboard.ts';
+import { setActiveInvestigationSnapshot } from '../src/services/investigation-state.ts';
 import { runDashboardActionBinding } from '../src/app/dashboard-action-binding.ts';
 import { DashboardBindingError } from '../src/services/webmcp.ts';
 import {
@@ -39,12 +44,12 @@ const EXPECTED_VARIANT_PANEL_SNAPSHOTS: Record<DashboardVariant, {
   enabledCount: number;
   enabledSha256: string;
 }> = {
-  full: { enabledCount: 87, enabledSha256: 'f88a8223a3b1ae42a80a9a4d55678b4e0dbaf942632408fe0987e3a956bd5372' },
+  full: { enabledCount: 17, enabledSha256: '2c43f5022e44cc837d10e9da9b07e25355de11d06914a09887d9a32860d510a2' },
   tech: { enabledCount: 38, enabledSha256: 'de9f78179aa2c75301883511ad0bab48fc67cba5cd4eb4445906abf17458a290' },
   finance: { enabledCount: 60, enabledSha256: 'e9cbe30455e107add242019de29d44335abf9da2a8a44c9c204076ed279bcfe8' },
   commodity: { enabledCount: 33, enabledSha256: 'b534510a2e814392e3966beb211e300e75a2b33f05c283613dd4f6cee50ddfe0' },
   happy: { enabledCount: 10, enabledSha256: 'f62bbf19c2f7ca75fefeb12a7ba32da991a72f494f91e6d310910d5b7a0468ad' },
-  energy: { enabledCount: 26, enabledSha256: '4566c4b42ec77521cddce83cccabe91069ffb211ade9441ef0cf115f11a3cd67' },
+  energy: { enabledCount: 27, enabledSha256: '9883327d2f1e0547b4111b469e21960954664f886aace434760d519e8bee3ed6' },
 };
 
 const EXPECTED_VARIANT_DEFAULT_SNAPSHOTS: Record<DashboardVariant, {
@@ -52,12 +57,12 @@ const EXPECTED_VARIANT_DEFAULT_SNAPSHOTS: Record<DashboardVariant, {
   enabled: number;
   sha256: string;
 }> = {
-  full: { total: 111, enabled: 87, sha256: '3cde6c9a80bc20dcaad25592355bbab61c1ba40cb2f1a283c445104ff23fffc9' },
-  tech: { total: 41, enabled: 38, sha256: '43d7c788ff599baae171f7f46532653370e03ca4d322a8e6614f9f0a1cee5045' },
-  finance: { total: 69, enabled: 60, sha256: 'bb4ad5038f29080ee1631ebce59596da8ef9ae6f88932f0a4e06b1087be141b7' },
-  commodity: { total: 36, enabled: 33, sha256: 'cc9e0b178dec33dff354a1eea95b5b215302fc7ce685b3d92b82a356df6d6bee' },
-  happy: { total: 10, enabled: 10, sha256: '197a73a578d8734d49e844e0a83b89204d5a6fc6b973b1ed698272d846a2c308' },
-  energy: { total: 28, enabled: 26, sha256: 'c29563083968049da7c1c7c0b6a856143c3797c010b9c21d2424bbbbb3febbc1' },
+  full: { total: 116, enabled: 17, sha256: '53e1fd180e62cecc5d0726662928b932b0af70ec0a3a6b554c9908731466e9d1' },
+  tech: { total: 42, enabled: 38, sha256: 'ed57fe9a5e41ee6352313c8eeb3342b335d30b278fde2267013ec58c212761ac' },
+  finance: { total: 70, enabled: 60, sha256: 'f21275833faedcd2bde547cc729dabd1ec1a9da76d3260d25354bc8c0fca70fa' },
+  commodity: { total: 37, enabled: 33, sha256: '9f7a57bffc997a2f31ba0d6d8aad585dd21af81e034593a511df81f45595fee9' },
+  happy: { total: 11, enabled: 10, sha256: '551653ab9cb3e30a09e96e2a5fe082f8cb4083429812e24fc2be97b4f38758e9' },
+  energy: { total: 31, enabled: 27, sha256: 'daada261428c8270a10ed29643b453b3a4f46de3cda813c8a70e45550f54cd6e' },
 };
 
 function makeContext(
@@ -221,7 +226,7 @@ describe('WebMCP live dashboard bindings', () => {
     const entitled = listWebMcpDashboardPanels(ctx, 'full', { variant: 'full', limit: 8 }, {
       isPanelAllowed: () => true,
     });
-    assert.equal(entitled.total, 111);
+    assert.equal(entitled.total, EXPECTED_VARIANT_DEFAULT_SNAPSHOTS.full.total);
     assert.equal(entitled.variant, 'full');
     assert.equal(entitled.hasMore, true);
 
@@ -251,7 +256,7 @@ describe('WebMCP live dashboard bindings', () => {
       cursor = page.nextCursor;
     }
     const ids = pages.flatMap((page) => page.panels.map((panel) => panel.id));
-    assert.equal(new Set(ids).size, 111);
+    assert.equal(new Set(ids).size, entitled.total);
     assert.ok(ids.includes('windy-webcams'));
 
     const gatedPages = [];
@@ -575,6 +580,31 @@ describe('WebMCP live dashboard bindings', () => {
     assert.equal(result.ok, true);
     assert.equal(showCalls, 1);
   });
+
+  for (const failed of [true, false]) {
+    it(`${failed ? 'denies' : 'rethrows'} a map action when renderer readiness rejects ${failed ? 'after' : 'without'} a renderer failure`, async () => {
+      const ctx = makeContext();
+      (ctx.map as unknown as { hasRendererFailed: () => boolean }).hasRendererFailed = () => failed;
+      const pending = runDashboardActionBinding(
+        ctx,
+        { type: 'set_map_mode', mode: '2d' },
+        {
+          waitForUiReady: () => Promise.resolve(),
+          waitForMapReady: () => Promise.reject(new Error('SVG chunk unavailable')),
+          applierOptions,
+          syncUrlStateNow: () => {},
+        },
+      );
+      if (!failed) {
+        await assert.rejects(pending, /SVG chunk unavailable/);
+        return;
+      }
+      const result = await pending;
+      assert.equal(result.ok, false);
+      assert.equal(result.status, 'denied');
+      assert.equal(result.reason, 'map_unavailable');
+    });
+  }
 
   it('returns invalid actions without waiting for concrete renderer readiness', async () => {
     let rendererReadyCalls = 0;
@@ -1032,14 +1062,14 @@ describe('WebMCP live dashboard bindings', () => {
     assert.equal(settings.destination, 'settings');
     assert.equal(settings.overlay, 'open');
     assert.equal(settings.tab, 'settings');
-    assert.deepEqual(calls, ['settings']);
+    assert.deepEqual(calls, ['default']);
 
     const alerts = await applyWebMcpOpenAlerts(ctx, 'full');
     assert.equal(alerts.ok, true);
     assert.equal(alerts.destination, 'alerts');
     assert.equal(alerts.overlay, 'open');
     assert.equal(alerts.tab, 'notifications');
-    assert.deepEqual(calls, ['settings', 'notifications']);
+    assert.deepEqual(calls, ['default', 'notifications']);
   });
 
   it('denies settings when the overlay fails to open', async () => {
@@ -1080,7 +1110,7 @@ describe('WebMCP live dashboard bindings', () => {
     assert.equal(settings.ok, true);
     assert.equal(settings.context.variant, 'full');
     assert.deepEqual(settings.context.map.enabledLayers, []);
-    assert.deepEqual(settingsCalls, ['settings']);
+    assert.deepEqual(settingsCalls, ['default']);
 
     let navigated = false;
     const destroyed = await applyWebMcpSwitchMonitor(
@@ -1254,5 +1284,71 @@ describe('WebMCP live dashboard bindings', () => {
     assert.equal(result.ok, false);
     assert.equal(result.reason, 'viewport_superseded');
     assert.equal(setCenterCalls, 0);
+  });
+
+  it('enforces confirmation, argument validation, app_destroyed, AbortSignal, and pinned/following context flags for investigation bindings', async () => {
+    const opened: Array<{ id: string; transient: boolean }> = [];
+    const ctx = makeContext();
+
+    // openWebMcpInvestigation validation + happy path + destroyed guard
+    assert.equal(openWebMcpInvestigation(ctx, 'BAD!!', () => {}).reason, 'invalid_investigation_id');
+    const openOk = openWebMcpInvestigation(ctx, 'inv-suez-ais-2026', (id, opts) => {
+      opened.push({ id, transient: opts.transient });
+    });
+    assert.equal(openOk.ok, true);
+    assert.deepEqual(opened, [{ id: 'inv-suez-ais-2026', transient: true }]);
+
+    // Explicit confirmed: true required on all three write runners
+    assert.equal((await runWebMcpPinInvestigation(ctx, 'inv-suez-ais-2026', true, false, 'full')).reason, 'user_confirmation_required');
+    assert.equal((await runWebMcpTripwireSubscription(ctx, 'inv-suez-ais-2026', true, false)).reason, 'user_confirmation_required');
+    assert.equal((await runWebMcpVoteInvestigation(ctx, 'inv-suez-ais-2026', 'signal', false, undefined)).reason, 'user_confirmation_required');
+
+    // Malformed arguments rejected cleanly
+    assert.equal((await runWebMcpPinInvestigation(ctx, 'BAD!!', true, true, 'full')).reason, 'malformed_arguments');
+    assert.equal((await runWebMcpTripwireSubscription(ctx, 'inv-suez-ais-2026', 'yes', true)).reason, 'malformed_arguments');
+    assert.equal((await runWebMcpVoteInvestigation(ctx, 'inv-suez-ais-2026', 'invalid', true, undefined)).reason, 'malformed_arguments');
+
+    // Pre-aborted signal aborts before entering runner
+    const aborted = new AbortController();
+    aborted.abort();
+    await assert.rejects(
+      () => runWebMcpPinInvestigation(ctx, 'inv-suez-ais-2026', true, true, 'full', aborted.signal),
+      /abort/i,
+    );
+
+    // Destroyed app rejected cleanly
+    ctx.isDestroyed = true;
+    assert.equal(openWebMcpInvestigation(ctx, 'inv-suez-ais-2026', () => {}).reason, 'app_destroyed');
+    assert.equal((await runWebMcpPinInvestigation(ctx, 'inv-suez-ais-2026', true, true, 'full')).reason, 'app_destroyed');
+    assert.equal((await runWebMcpTripwireSubscription(ctx, 'inv-suez-ais-2026', true, true)).reason, 'app_destroyed');
+    assert.equal((await runWebMcpVoteInvestigation(ctx, 'inv-suez-ais-2026', 'signal', true, undefined)).reason, 'app_destroyed');
+
+    // getWebMcpDashboardContext forwards pinned and following flags
+    const liveCtx = makeContext();
+    setActiveInvestigationSnapshot({
+      investigationId: 'inv-suez-ais-2026',
+      title: 'Suez AIS Spike',
+      domain: 'maritime',
+      status: 'active',
+      countryIso2: 'EG',
+      region: 'middle-east',
+      thesisSummary: 'Thesis',
+      nullHypothesisSummary: 'Null',
+      forecastProbability: 0.7,
+      baseRateBaseline: 0.2,
+      tripwireCondition: 'Cond',
+      tripwireDeadline: Date.UTC(2026, 11, 1),
+      tripwireStatus: 'armed',
+      sensorStatus: 'active',
+      sensorDomain: 'feeds.example.org',
+      transient: false,
+      pinned: true,
+      following: true,
+      updatedAt: Date.UTC(2026, 10, 30),
+    });
+    const dashCtx = getWebMcpDashboardContext(liveCtx, 'full');
+    assert.equal(dashCtx.activeInvestigation?.pinned, true);
+    assert.equal(dashCtx.activeInvestigation?.following, true);
+    setActiveInvestigationSnapshot(null);
   });
 });

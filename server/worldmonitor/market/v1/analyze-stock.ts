@@ -9,8 +9,10 @@ import type {
   ServerContext,
   StockAnalysisHeadline,
 } from '../../../../src/generated/server/worldmonitor/market/v1/service_server';
-import { callLlm } from '../../../_shared/llm';
+import { callLlm, type LlmRoutingPolicy } from '../../../_shared/llm';
+import { aiRoutingCacheSuffix, resolveAiRouting, toLlmRoutingPolicy } from '../../../_shared/ai-routing-policy';
 import { cachedFetchJson, getCachedJson } from '../../../_shared/redis';
+import { markLlmProviderAccepted } from '../../../_shared/response-headers';
 import { CHROME_UA, yahooGate } from '../../../_shared/constants';
 import { UPSTREAM_TIMEOUT_MS, sanitizeSymbol } from './_shared';
 import { storeStockAnalysisSnapshot } from './premium-stock-store';
@@ -291,10 +293,23 @@ function paymentsPerYearFromInterval(
   return 365.25 / medianGapDays;
 }
 
-function computeDividendCagr(annualTotals: Map<number, number>): number {
+const DAY_MS = 24 * 3600 * 1000;
+
+// First calendar year the chart window covers in full. `range=5y` is a rolling
+// window whose first monthly bar is five years before today, so its oldest
+// year only holds the payments after that bar; that year counts only when the
+// window starts on January 1. The one-day tolerance covers a bar stamped at
+// midnight in the exchange's time zone rather than ours.
+function firstFullDividendYear(windowStartMs: number): number {
+  const year = new Date(windowStartMs + DAY_MS).getFullYear();
+  return windowStartMs <= new Date(year, 0, 1).getTime() + DAY_MS ? year : year + 1;
+}
+
+function computeDividendCagr(annualTotals: Map<number, number>, windowStartMs: number): number {
   if (annualTotals.size < 2) return 0;
   const years = [...annualTotals.keys()].sort((a, b) => a - b);
   const currentYear = new Date().getFullYear();
+  const firstFullYear = firstFullDividendYear(windowStartMs);
 
   // Treat any year strictly earlier than the current calendar year as
   // complete — all scheduled dividends for that year have been paid.
@@ -302,8 +317,10 @@ function computeDividendCagr(annualTotals: Map<number, number>): number {
   // payments that haven't landed yet. Month-count gating (the previous
   // approach) silently dropped the first/last year for every non-monthly
   // payer (quarterly = 4 months, semiannual = 2, annual = 1), collapsing
-  // CAGR to 0 for most ordinary dividend stocks.
-  const fullYears = years.filter(y => y < currentYear);
+  // CAGR to 0 for most ordinary dividend stocks. Also exclude the window's
+  // truncated first year: as the growth base it inflates CAGR (a flat
+  // quarterly payer would report ~19-41% depending on the date).
+  const fullYears = years.filter(y => y >= firstFullYear && y < currentYear);
 
   if (fullYears.length < 2) return 0;
   const earliest = annualTotals.get(fullYears[0]!) ?? 0;
@@ -435,7 +452,16 @@ export async function fetchDividendProfile(symbol: string, currentPrice: number)
     const latestEntry = entries[entries.length - 1]!;
     const exDividendDate = (latestEntry.date ?? 0) * 1000;
 
-    const cagr = computeDividendCagr(annualTotals);
+    // The 5y window starts five years ago, or at the chart's first bar when
+    // that is later (a listing younger than five years). A monthly bar is
+    // stamped at the start of its month, so it can predate the dividends: in
+    // January it reads January 1 while payments before the five-year cutoff
+    // are missing. Never start earlier than five years ago.
+    const fiveYearsAgo = new Date(now);
+    fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 5);
+    const firstBarSec = result?.timestamp?.find((t) => Number.isFinite(t));
+    const windowStartMs = Math.max(fiveYearsAgo.getTime(), firstBarSec !== undefined ? firstBarSec * 1000 : -Infinity);
+    const cagr = computeDividendCagr(annualTotals, windowStartMs);
 
     return {
       dividendYield: round(dividendYield),
@@ -931,7 +957,15 @@ export async function fetchExtendedHoursQuote(
 }
 
 export type YahooHistoryOutcome =
-  | { status: 'success'; history: { candles: Candle[]; currency: string } }
+  | {
+      status: 'success';
+      history: {
+        candles: Candle[];
+        currency: string;
+        regularSessionStartMs?: number;
+        regularSessionEndMs?: number;
+      };
+    }
   | { status: 'invalid-symbol' }
   | { status: 'unavailable' }
   /** The request itself rejected (timeout, network). Transient, so never negatively cached as absence. */
@@ -954,19 +988,34 @@ function isDefinitiveYahooInvalidSymbol(status: number, data: YahooChartResponse
     || description.includes('symbol may be delisted');
 }
 
-export async function fetchYahooHistoryOutcome(symbol: string): Promise<YahooHistoryOutcome> {
-  await yahooGate();
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=6mo&interval=1d&includePrePost=true&events=div,splits`;
+export async function fetchYahooHistoryOutcome(
+  symbol: string,
+  range: '6mo' | '1y' | '2y' = '6mo',
+  signal?: AbortSignal,
+): Promise<YahooHistoryOutcome> {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d&includePrePost=true&events=div,splits`;
   let response: Response;
   try {
+    await yahooGate(signal);
+    const timeout = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
     response = await fetch(url, {
       headers: { 'User-Agent': CHROME_UA },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch {
     return { status: 'request-failed' };
   }
-  const data = await response.json().catch(() => null) as YahooChartResponse | null;
+  if (response.status === 429 || response.status >= 500) return { status: 'request-failed' };
+  let data: YahooChartResponse | null;
+  try {
+    data = await response.json() as YahooChartResponse;
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (signal?.aborted || name === 'AbortError' || name === 'TimeoutError') {
+      return { status: 'request-failed' };
+    }
+    data = null;
+  }
   if (isDefinitiveYahooInvalidSymbol(response.status, data)) return { status: 'invalid-symbol' };
   if (!response.ok || !data) return { status: 'unavailable' };
 
@@ -1001,9 +1050,21 @@ export async function fetchYahooHistoryOutcome(symbol: string): Promise<YahooHis
   }
 
   if (candles.length < 30) return { status: 'unavailable' };
+  const regular = result?.meta?.currentTradingPeriod?.regular;
+  const regularSessionStartMs = typeof regular?.start === 'number' && Number.isFinite(regular.start)
+    ? regular.start * 1000
+    : undefined;
+  const regularSessionEndMs = typeof regular?.end === 'number' && Number.isFinite(regular.end)
+    ? regular.end * 1000
+    : undefined;
   return {
     status: 'success',
-    history: { candles, currency: result?.meta?.currency || 'USD' },
+    history: {
+      candles,
+      currency: result?.meta?.currency || 'USD',
+      ...(regularSessionStartMs !== undefined ? { regularSessionStartMs } : {}),
+      ...(regularSessionEndMs !== undefined ? { regularSessionEndMs } : {}),
+    },
   };
 }
 
@@ -1248,27 +1309,35 @@ export function buildTechnicalSnapshot(candles: Candle[]): TechnicalSnapshot {
 
   let macdStatus: MacdStatus = 'Bullish';
   let macdSignal = 'MACD is neutral.';
+  let macdTone: 'bullish' | 'bearish' | 'neutral' = 'neutral';
   if (isGoldenCross && macdDif > 0) {
     macdStatus = 'Golden cross above zero';
     macdSignal = 'MACD flashed a golden cross above the zero line.';
+    macdTone = 'bullish';
   } else if (isCrossingUp) {
     macdStatus = 'Crossing up';
     macdSignal = 'MACD moved back above the zero line.';
+    macdTone = 'bullish';
   } else if (isGoldenCross) {
     macdStatus = 'Golden cross';
     macdSignal = 'MACD turned up with a fresh golden cross.';
+    macdTone = 'bullish';
   } else if (isDeathCross) {
     macdStatus = 'Death cross';
     macdSignal = 'MACD rolled over into a death cross.';
+    macdTone = 'bearish';
   } else if (isCrossingDown) {
     macdStatus = 'Crossing down';
     macdSignal = 'MACD slipped below the zero line.';
+    macdTone = 'bearish';
   } else if (macdDif > 0 && macdDea > 0) {
     macdStatus = 'Bullish';
     macdSignal = 'MACD remains above zero and constructive.';
+    macdTone = 'bullish';
   } else if (macdDif < 0 && macdDea < 0) {
     macdStatus = 'Bearish';
     macdSignal = 'MACD remains below zero and defensive.';
+    macdTone = 'bearish';
   }
 
   let rsiStatus: RsiStatus = 'Neutral';
@@ -1363,9 +1432,8 @@ export function buildTechnicalSnapshot(candles: Candle[]): TechnicalSnapshot {
     'Death cross': 0,
   };
   signalScore += macdScores[macdStatus];
-  if (macdStatus === 'Golden cross above zero' || macdStatus === 'Golden cross') bullishFactors.push(macdSignal);
-  else if (macdStatus === 'Death cross' || macdStatus === 'Crossing down') riskFactors.push(macdSignal);
-  else bullishFactors.push(macdSignal);
+  if (macdTone === 'bullish') bullishFactors.push(macdSignal);
+  else if (macdTone === 'bearish') riskFactors.push(macdSignal);
 
   const rsiScores: Record<RsiStatus, number> = {
     'Oversold': 10,
@@ -1376,8 +1444,7 @@ export function buildTechnicalSnapshot(candles: Candle[]): TechnicalSnapshot {
   };
   signalScore += rsiScores[rsiStatus];
   if (rsiStatus === 'Oversold' || rsiStatus === 'Strong buy') bullishFactors.push(rsiSignal);
-  else if (rsiStatus === 'Overbought') riskFactors.push(rsiSignal);
-  else bullishFactors.push(rsiSignal);
+  else if (rsiStatus === 'Overbought' || rsiStatus === 'Weak') riskFactors.push(rsiSignal);
 
   signalScore = clamp(Math.round(signalScore), 0, 100);
 
@@ -1646,6 +1713,8 @@ async function buildAiOverlay(
   fundamentalScore: number | null,
   compositeScore: number,
   ratingSignal: Signal,
+  routingPolicy: LlmRoutingPolicy | null,
+  onProviderAccepted: () => void,
 ): Promise<{ legacy: AiOverlay; rating: AiOverlay }> {
   const legacyFallback = getFallbackOverlay(name, technical, headlines);
   const ratingFallback = getRatingFallbackOverlay(
@@ -1711,6 +1780,8 @@ async function buildAiOverlay(
     timeoutMs: 20_000,
     stage: 'analyze-stock',
     providerOrder: ['openrouter', 'generic'],
+    routingPolicy,
+    onProviderAccepted,
     validate: (content) => {
       try {
         const parsed = JSON.parse(content) as Record<string, unknown>;
@@ -1994,7 +2065,7 @@ export function buildAnalyzeStockCacheKey(
 }
 
 export async function analyzeStock(
-  _ctx: ServerContext,
+  ctx: ServerContext,
   req: AnalyzeStockRequest,
   options: AnalyzeStockOptions = {},
 ): Promise<AnalyzeStockResponse> {
@@ -2005,7 +2076,8 @@ export async function analyzeStock(
 
   const callerName = (req.name || symbol).trim().slice(0, 120) || symbol;
   const includeNews = req.includeNews === true;
-  const cacheKey = buildAnalyzeStockCacheKey(symbol, includeNews);
+  const aiRouting = await resolveAiRouting(ctx.request);
+  const cacheKey = buildAnalyzeStockCacheKey(symbol, includeNews) + aiRoutingCacheSuffix(aiRouting);
 
   const fetchFreshAnalysis = async (): Promise<AnalyzeStockResponse | null> => {
     const [historyOutcome, analystData] = await Promise.all([
@@ -2054,6 +2126,10 @@ export async function analyzeStock(
       fundamentalScore,
       compositeScore,
       ratingSignal,
+      toLlmRoutingPolicy(aiRouting),
+      // A billed reply keeps the gateway's quota slot charged whatever the
+      // request ends as.
+      () => markLlmProviderAccepted(ctx.request),
     );
     const analysisAt = history.candles[history.candles.length - 1]?.timestamp || Date.now();
     const earnings = selectEarningsForSymbol(earningsCalendar, symbol, (options.now ?? new Date()).toISOString().slice(0, 10));
@@ -2078,7 +2154,10 @@ export async function analyzeStock(
       extended: extendedQuote ?? undefined,
       earnings,
     });
-    await storeStockAnalysisSnapshot(response, includeNews);
+    // The analysis history and backtest ledger are one shared store per
+    // symbol. A restricted caller's analysis stays in its own cache namespace
+    // and out of that store, so the store keeps a single provenance.
+    if (aiRouting.kind === 'default') await storeStockAnalysisSnapshot(response, includeNews);
     return response;
   };
 

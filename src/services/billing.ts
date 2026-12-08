@@ -39,10 +39,18 @@ export interface SubscriptionInfo {
   displayName: string;
   status: 'active' | 'on_hold' | 'cancelled' | 'expired';
   currentPeriodEnd: number; // epoch ms, renewal date
+  // Cancelled in the Dodo portal but still `active` until currentPeriodEnd.
+  // Optional across a mixed frontend/backend deploy.
+  cancelAtPeriodEnd?: boolean;
   // #4771: verdict of the request-path renewal verification (#4770), null
   // when no verification episode is recorded. Drives the billing-aware
   // gating copy in billing-state.ts.
   renewalVerificationState: 'pending' | 'failed' | 'lapsed' | null;
+  // The address billing mail (receipts, dunning) resolves to, and whether
+  // Resend hard-bounced it. Optional across a mixed frontend/backend deploy;
+  // missing reads as not bounced.
+  billingEmail?: string | null;
+  billingEmailBounced?: boolean;
 }
 
 // Module-level state
@@ -51,6 +59,7 @@ let subscriptionLoaded = false;
 const listeners = new Set<(sub: SubscriptionInfo | null) => void>();
 let initialized = false;
 let unsubscribeConvex: (() => void) | null = null;
+let subscriptionGeneration = 0;
 
 // Convex/Clerk bootstrap rarely rejects with a non-Error value (undefined, null, string).
 // Sentry serializes those as synthetic `Error: undefined` with zero frames — uninvestigable.
@@ -83,7 +92,10 @@ async function requireCurrentConvexUser(
   action: string,
 ): Promise<void> {
   if (!await waitForConvexAuthForUser(userId)) {
-    throw new Error(`Account changed while ${action}. Try again.`);
+    // A failed or unconfirmed auth handshake for the same signed-in user is
+    // not an account switch (Sentry WORLDMONITOR-1CP).
+    assertAccountStillCurrent(userId, action);
+    throw new Error(`Authentication unavailable while ${action}. Try again.`);
   }
   assertAccountStillCurrent(userId, action);
 }
@@ -97,33 +109,40 @@ export async function initSubscriptionWatch(
   _userId?: string,
   isCurrent: () => boolean = () => true,
 ): Promise<void> {
+  const generation = subscriptionGeneration;
   const isExpectedAccount = (): boolean => (
-    isCurrent() && (_userId === undefined || getCurrentClerkUser()?.id === _userId)
+    generation === subscriptionGeneration
+    && isCurrent() && (_userId === undefined || getCurrentClerkUser()?.id === _userId)
   );
   if (initialized || !isExpectedAccount()) return;
 
   try {
+    // Start the API chunk now so it loads alongside the client chunk instead
+    // of after it. A failed load is reported below, where it is awaited.
+    const apiLoad = getConvexApi();
+    apiLoad.catch(() => {});
     const client = await getConvexClient();
     if (!client) {
       console.warn('[billing] No VITE_CONVEX_URL -- skipping subscription watch');
       return;
     }
 
-    const api = await getConvexApi();
+    const api = await apiLoad;
     if (!api) {
       console.warn('[billing] Could not load Convex API -- skipping subscription watch');
       return;
     }
-    if (!isExpectedAccount()) return;
+    // Another initializer can attach while this one awaits the client/API.
+    if (initialized || !isExpectedAccount()) return;
 
-    unsubscribeConvex = client.onUpdate(
+    const unsubscribe = client.onUpdate(
       api.payments.billing.getSubscriptionForUser,
       {},
       (result: SubscriptionInfo | null) => {
         if (!isExpectedAccount()) return;
         currentSubscription = result;
         subscriptionLoaded = true;
-        for (const cb of listeners) cb(result);
+        notifySubscriptionListeners(result);
       },
       (err: Error) => {
         if (!isExpectedAccount()) return;
@@ -131,10 +150,16 @@ export async function initSubscriptionWatch(
         // Clear stale cached value so getSubscription() returns null (not old plan).
         currentSubscription = null;
         subscriptionLoaded = true;
-        for (const cb of listeners) cb(null);
+        notifySubscriptionListeners(null);
       },
     );
 
+    // onUpdate may synchronously notify a consumer that tears us down.
+    if (!isExpectedAccount()) {
+      unsubscribe();
+      return;
+    }
+    unsubscribeConvex = unsubscribe;
     initialized = true;
   } catch (err) {
     console.error('[billing] Failed to initialize subscription watch:', err);
@@ -144,6 +169,17 @@ export async function initSubscriptionWatch(
       initErr,
       { tags: { component: 'dodo-billing', action: 'initSubscriptionWatch' } },
     ));
+  }
+}
+
+/** Deliver committed billing state to independent consumers even if one throws. */
+function notifySubscriptionListeners(subscription: SubscriptionInfo | null): void {
+  for (const cb of listeners) {
+    try {
+      cb(subscription);
+    } catch (err) {
+      console.warn('[billing] listener threw; continuing fan-out:', err);
+    }
   }
 }
 
@@ -171,6 +207,8 @@ export function onSubscriptionChange(
  * Tear down the subscription watch. Call from PanelLayout.destroy() for cleanup.
  */
 export function destroySubscriptionWatch(): void {
+  // Retire pending initialization and queued callbacks, including same-account rebinds.
+  subscriptionGeneration += 1;
   if (unsubscribeConvex) {
     unsubscribeConvex();
     unsubscribeConvex = null;
@@ -215,8 +253,7 @@ export async function claimProActivationPresentation(
   claimNonce: string,
 ): Promise<ProActivationClaimOutcome> {
   const userId = requireSignedInUserId('claim Pro activation');
-  const client = await getConvexClient();
-  const api = await getConvexApi();
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
   if (!client || !api) throw new Error('Convex unavailable');
   await requireCurrentConvexUser(userId, 'claiming Pro activation');
   const result = await settleAccountOperation(
@@ -237,8 +274,7 @@ export async function confirmProActivationPresentation(
   claimNonce: string,
 ): Promise<boolean> {
   const userId = requireSignedInUserId('confirm Pro activation');
-  const client = await getConvexClient();
-  const api = await getConvexApi();
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
   if (!client || !api) throw new Error('Convex unavailable');
   await requireCurrentConvexUser(userId, 'confirming Pro activation');
   return settleAccountOperation(
@@ -273,8 +309,7 @@ export async function openProActivationDay0Presentation(
   sessionStartedAt: number,
 ): Promise<ProActivationDay0Outcome> {
   const userId = requireSignedInUserId('open Pro activation');
-  const client = await getConvexClient();
-  const api = await getConvexApi();
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
   if (!client || !api) throw new Error('Convex unavailable');
   await requireCurrentConvexUser(userId, 'opening Pro activation');
   const result = await settleAccountOperation(
@@ -320,8 +355,7 @@ export async function recordProActivationOutcome(
   outcome: ProActivationOutcomeSnapshot,
 ): Promise<boolean> {
   const userId = requireSignedInUserId('record Pro activation');
-  const client = await getConvexClient();
-  const api = await getConvexApi();
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
   if (!client || !api) throw new Error('Convex unavailable');
   await requireCurrentConvexUser(userId, 'recording Pro activation');
   return settleAccountOperation(
@@ -511,8 +545,7 @@ export async function listBusinessSeats(): Promise<ListBusinessSeatsResult> {
   if (!userId) {
     return { businessSubscriptionId: null, ownerDomain: null, ownerIsCorporateDomain: false, seats: [] };
   }
-  const client = await getConvexClient();
-  const api = await getConvexApi();
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
   if (!client || !api) {
     return { businessSubscriptionId: null, ownerDomain: null, ownerIsCorporateDomain: false, seats: [] };
   }
@@ -532,8 +565,7 @@ export async function inviteBusinessSeats(emails: string[]): Promise<{
   invited: Array<{ email: string; grantId: string; status: 'created' | 'already_pending' | 'already_accepted' }>;
 }> {
   const userId = requireSignedInUserId('invite Business Pro seats');
-  const client = await getConvexClient();
-  const api = await getConvexApi();
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
   if (!client || !api) throw new Error('Convex unavailable');
   await requireCurrentConvexUser(userId, 'inviting Business Pro seats');
   return settleAccountOperation(
@@ -548,8 +580,7 @@ export async function removeBusinessSeat(
   grantId: string,
 ): Promise<{ ok: true; status: 'revoked' | 'already_inactive' }> {
   const userId = requireSignedInUserId('remove a Business Pro seat');
-  const client = await getConvexClient();
-  const api = await getConvexApi();
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
   if (!client || !api) throw new Error('Convex unavailable');
   await requireCurrentConvexUser(userId, 'removing a Business Pro seat');
   return settleAccountOperation(
@@ -562,11 +593,260 @@ export async function removeBusinessSeat(
   );
 }
 
+/**
+ * Replace the billing email at Dodo and locally. Rejects with a ConvexError
+ * whose `data.kind` (INVALID_EMAIL, EMAIL_SUPPRESSED, NO_CUSTOMER,
+ * DODO_CUSTOMER_UPDATE_ERROR) the banner maps to inline copy.
+ */
+export async function updateBillingEmail(email: string): Promise<{ email: string }> {
+  const userId = requireSignedInUserId('update the billing email');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'updating the billing email');
+  return settleAccountOperation(
+    userId,
+    'updating the billing email',
+    () => client.action(api.payments.billing.updateBillingEmail, { email }),
+  );
+}
+
+export type ProBusinessUpgradeResponse =
+  | {
+      kind: 'preview';
+      fromPlanKey: string;
+      toPlanKey: string;
+      chargeAmount: number;
+      currency: string;
+      renewalAmount: number | null;
+      renewalCurrency: string | null;
+      renewalDate: string | null;
+      billingPeriod: 'monthly' | 'annual';
+      /** The quote carries the running offer's code; the Pro Yearly confirm echoes it. Optional across a mixed deploy. */
+      discounted?: boolean;
+      /** Dodo's whole percent off the first period on a discounted quote, else null. */
+      percentOff?: number | null;
+      /** Pro Yearly quotes: the server takes listPrice and the accepted charge. */
+      acceptsQuoteGuards?: boolean;
+      /** The offer runs, but this quote is at list price. */
+      offerNotApplied?: boolean;
+    }
+  | { kind: 'upgraded'; fromPlanKey: string; toPlanKey: string }
+  /** API Starter previews: no Pro to switch, so API Starter is bought as a new plan. */
+  | { kind: 'not_switchable'; reason: 'NO_UPGRADEABLE_PRO' | 'ALREADY_API_PLAN' | 'ACCOUNT_DELETION_IN_PROGRESS' }
+  /** Pro Business / Pro Yearly previews: another plan change is already pending on this subscription. */
+  | { kind: 'in_progress' };
+
+/**
+ * Preview (confirm=false) or apply (confirm=true) the in-place Pro → Pro
+ * Business upgrade. Rejects with a ConvexError whose `data.kind`
+ * (NO_UPGRADEABLE_PRO, ALREADY_PRO_BUSINESS, PRO_CANCEL_SCHEDULED, UPGRADE_IN_PROGRESS,
+ * UPGRADE_RATE_LIMITED,
+ * DODO_PLAN_CHANGE_ERROR, ...) the checkout dialog maps to copy.
+ */
+export async function requestProBusinessUpgrade(confirm: boolean): Promise<ProBusinessUpgradeResponse> {
+  const userId = requireSignedInUserId('upgrade to Pro Business');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'upgrading to Pro Business');
+  return settleAccountOperation(
+    userId,
+    'upgrading to Pro Business',
+    () => client.action(api.payments.billing.upgradeToProBusiness, { confirm }),
+  );
+}
+
+/**
+ * Preview or apply the in-place Pro Monthly → Pro Yearly switch. The confirm
+ * passes the quote's `discounted` flag, and the quote's charge when the server
+ * checks it; the server refuses with PROMO_ENDED, PROMO_CODE_REJECTED or
+ * CHARGE_CHANGED when that price no longer holds, and with
+ * PLAN_CHANGE_QUOTE_REQUIRED when the flag is missing.
+ */
+export async function requestProAnnualSwitch(
+  request:
+    | { confirm: false; listPrice?: true }
+    | { confirm: true; discounted: boolean; acceptedChargeAmount?: number; acceptedChargeCurrency?: string },
+): Promise<ProBusinessUpgradeResponse> {
+  const userId = requireSignedInUserId('switch to Pro Yearly');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'switching to Pro Yearly');
+  return settleAccountOperation(
+    userId,
+    'switching to Pro Yearly',
+    // Its own action: a Convex deployment that predates the switch has none,
+    // so the call fails instead of running a Pro Business upgrade.
+    () => client.action(api.payments.billing.switchToProAnnual, request),
+  );
+}
+
+/**
+ * Preview or apply the in-place individual Pro → API Starter switch. Every
+ * confirm names the charge the quote showed; the server refuses a higher one
+ * with CHARGE_CHANGED. A preview for an account with no Pro to switch resolves
+ * { kind: 'not_switchable' }; a Convex deployed before that answer throws
+ * NO_UPGRADEABLE_PRO or ALREADY_API_PLAN instead.
+ */
+export async function requestApiStarterSwitch(
+  request:
+    | { confirm: false }
+    | { confirm: true; acceptedChargeAmount: number; acceptedChargeCurrency: string },
+): Promise<ProBusinessUpgradeResponse> {
+  const userId = requireSignedInUserId('switch to API Starter');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'switching to API Starter');
+  return settleAccountOperation(
+    userId,
+    'switching to API Starter',
+    // Its own action: a Convex deployment that predates the switch has none,
+    // so the call fails and the caller continues to the normal checkout.
+    () => client.action(api.payments.billing.switchToApiStarter, request),
+  );
+}
+
+export interface EnterpriseSeat {
+  memberId: string;
+  email: string | null;
+  status: 'active' | 'pending' | 'expired';
+  role: 'admin' | 'member';
+  isSelf: boolean;
+  invitedAt: number | null;
+  joinedAt: number | null;
+  inviteExpiresAt: number | null;
+  /** The invite email could not be sent; withdraw and invite again. */
+  emailFailed: boolean;
+}
+
+export interface EnterpriseSeatsView {
+  accountName: string;
+  isAdmin: boolean;
+  seatCap: number;
+  seatsUsed: number;
+  contractEnd: number;
+  contractEnded: boolean;
+  /** The full roster for the admin; empty for other members. */
+  seats: EnterpriseSeat[];
+}
+
+/** The caller's Enterprise account seat view, or null when they are not an active member. */
+export async function listEnterpriseSeats(): Promise<EnterpriseSeatsView | null> {
+  const userId = getCurrentClerkUser()?.id;
+  if (!userId) return null;
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) return null;
+  if (!await waitForConvexAuthForUser(userId)) {
+    assertAccountStillCurrent(userId, 'loading Enterprise seats');
+    throw new Error('Authentication unavailable while loading Enterprise seats. Try again.');
+  }
+  return settleAccountOperation(
+    userId,
+    'loading Enterprise seats',
+    () => client.query(api.enterpriseSeats.listMySeats, {}),
+  );
+}
+
+/** Admin-only: invite people to the Enterprise account by email. */
+export async function inviteEnterpriseMembers(emails: string[]): Promise<{
+  invited: Array<{ email: string; memberId: string; status: 'created' | 'already_pending' | 'already_active' }>;
+}> {
+  const userId = requireSignedInUserId('invite people to the Enterprise account');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'inviting people to the Enterprise account');
+  return settleAccountOperation(
+    userId,
+    'inviting people to the Enterprise account',
+    () => client.mutation(api.enterpriseSeats.inviteMembers, { emails }),
+  );
+}
+
+/** Admin-only: remove a member or withdraw an invite. */
+export async function removeEnterpriseMember(
+  memberId: string,
+): Promise<{ ok: true; status: 'removed' | 'already_removed' }> {
+  const userId = requireSignedInUserId('remove an Enterprise member');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'removing an Enterprise member');
+  return settleAccountOperation(
+    userId,
+    'removing an Enterprise member',
+    () => client.mutation(
+      api.enterpriseSeats.removeMember,
+      { memberId: memberId as Id<'enterpriseMembers'> },
+    ),
+  );
+}
+
+/** Enterprise Managed Auth settings, shown to the Enterprise account admin only. */
+export interface EnterpriseEmaSettings {
+  /** The tenant ID Claude puts in assertions (`aud_tenant`): the account id. */
+  tenantId: string;
+  enabled: boolean;
+  issuers: Array<{ issuer: string; createdAt: number }>;
+}
+
+/** The admin's Enterprise Managed Auth settings, or null for anyone else. */
+export async function getEnterpriseEmaSettings(): Promise<EnterpriseEmaSettings | null> {
+  const userId = getCurrentClerkUser()?.id;
+  if (!userId) return null;
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) return null;
+  if (!await waitForConvexAuthForUser(userId)) {
+    assertAccountStillCurrent(userId, 'loading Enterprise Managed Auth settings');
+    throw new Error('Authentication unavailable while loading Enterprise Managed Auth settings. Try again.');
+  }
+  return settleAccountOperation(
+    userId,
+    'loading Enterprise Managed Auth settings',
+    () => client.query(api.enterpriseSeats.getMyEmaSettings, {}),
+  );
+}
+
+/** Admin-only: turn Enterprise Managed Auth on or off for the account. */
+export async function setEnterpriseEmaEnabled(enabled: boolean): Promise<{ enabled: boolean }> {
+  const userId = requireSignedInUserId('change Enterprise Managed Auth');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'changing Enterprise Managed Auth');
+  return settleAccountOperation(
+    userId,
+    'changing Enterprise Managed Auth',
+    () => client.mutation(api.enterpriseSeats.setEmaEnabled, { enabled }),
+  );
+}
+
+/** Admin-only: trust a Claude issuer URL for Enterprise Managed Auth. */
+export async function addEnterpriseEmaIssuer(issuer: string): Promise<{ status: 'added' | 'already_added' }> {
+  const userId = requireSignedInUserId('add a trusted issuer');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'adding a trusted issuer');
+  return settleAccountOperation(
+    userId,
+    'adding a trusted issuer',
+    () => client.mutation(api.enterpriseSeats.addEmaIssuer, { issuer }),
+  );
+}
+
+/** Admin-only: stop trusting a Claude issuer URL. */
+export async function removeEnterpriseEmaIssuer(issuer: string): Promise<{ removed: boolean }> {
+  const userId = requireSignedInUserId('remove a trusted issuer');
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
+  if (!client || !api) throw new Error('Convex unavailable');
+  await requireCurrentConvexUser(userId, 'removing a trusted issuer');
+  return settleAccountOperation(
+    userId,
+    'removing a trusted issuer',
+    () => client.mutation(api.enterpriseSeats.removeEmaIssuer, { issuer }),
+  );
+}
+
 /** Accept a Business Pro seat invite using the token from the email link. */
 export async function acceptBusinessInvite(grantId: string, token: string): Promise<void> {
   const userId = requireSignedInUserId('accept a Business Pro seat invite');
-  const client = await getConvexClient();
-  const api = await getConvexApi();
+  const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
   if (!client || !api) throw new Error('Convex unavailable');
   await requireCurrentConvexUser(userId, 'accepting a Business Pro seat invite');
   await settleAccountOperation(

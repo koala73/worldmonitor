@@ -7,8 +7,22 @@ const COUNTRY_NAMES = require('./country-names.json');
 
 // Aliases the canonical map lacks. UCDP emits 'Bosnia-Herzegovina' (hyphen,
 // no 'and'), which normalizes to a token country-names.json doesn't carry.
+// OFAC vessel flags spell the other three; the apostrophe normalizes to a space.
 const EXTRA_ALIASES = Object.freeze({
+  'aland islands': 'AX',
   'bosnia herzegovina': 'BA',
+  'democratic people s republic of korea': 'KP',
+  'french southern territories': 'TF',
+  'heard and mcdonald islands': 'HM',
+  'republic of palau': 'PW',
+  'south georgia and south sandwich islands': 'GS',
+  'st barthelemy': 'BL',
+  'st helena': 'SH',
+  'st martin': 'MF',
+  'st pierre and miquelon': 'PM',
+  'st vincent and grenadines': 'VC',
+  'u s outlying islands': 'UM',
+  'vatican city': 'VA',
 });
 
 const COUNTRY_NAME_TO_ISO2 = Object.freeze(
@@ -51,5 +65,6 @@ function countryNameToIso2(raw) {
 
 module.exports = {
   COUNTRY_NAME_TO_ISO2,
+  normalizeCountryToken,
   countryNameToIso2,
 };

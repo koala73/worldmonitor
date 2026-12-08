@@ -20,6 +20,7 @@
 /** Buckets reported in counts. Order is display order. */
 export const AGENT_CLIENT_SOURCES = Object.freeze([
   'claude',
+  'codex',
   'chatgpt',
   'cursor',
   'gemini',
@@ -34,6 +35,7 @@ export const AGENT_CLIENT_SOURCES = Object.freeze([
  */
 const CLIENT_MATCHERS = Object.freeze([
   ['claude', /claude|anthropic/],
+  ['codex', /codex/],
   ['chatgpt', /chatgpt|openai/],
   ['cursor', /cursor/],
   ['gemini', /gemini/],
@@ -65,6 +67,28 @@ export function mcpGrantClientSource(grantName) {
     ? grantName.slice(MCP_GRANT_NAME_PREFIX.length)
     : grantName;
   return classifyAgentClient(clientName);
+}
+
+/** ChatGPT's published OAuth client metadata document (CIMD client_id). */
+export const CHATGPT_OAUTH_CLIENT_ID = 'https://chatgpt.com/oauth/client.json';
+
+/**
+ * Buckets that positively name a non-ChatGPT client. `other` is excluded on
+ * purpose: an unrecognized client_name is no evidence the client is not
+ * ChatGPT, so eligibility checks treat it like an unknown name.
+ */
+export const NON_CHATGPT_CLIENT_SOURCES = Object.freeze(['claude', 'codex', 'cursor', 'gemini', 'grok-bot']);
+
+/** True when a redirect host belongs to ChatGPT's OAuth callback domains. */
+export function isChatGptRedirectHost(host) {
+  if (typeof host !== 'string') return false;
+  const normalized = host.trim().toLowerCase().replace(/\.+$/, '');
+  return (
+    normalized === 'chatgpt.com'
+    || normalized.endsWith('.chatgpt.com')
+    || normalized === 'chat.openai.com'
+    || normalized.endsWith('.chat.openai.com')
+  );
 }
 
 /** Prefix that marks an inbound agent link: `?ref=agent-claude`. */

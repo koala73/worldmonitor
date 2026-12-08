@@ -1,0 +1,218 @@
+# Uphill pilot: a target-and-scoreboard layer over the perf numbers WorldMonitor already
+# measures. It replaces no gate. bundle:check, the request-budget e2e specs and the
+# styleLayout gate still decide pass/fail; this file decides how far each number is from
+# good and which fix is worth the most. Run `npx uphill@0.0.14` (docs/perf/uphill.md).
+#
+# Targets live in uphill.baseline.yaml, which `--update` rewrites without comments, so the
+# reason for each target is recorded here, beside its `poor` control point. `poor` (score
+# 50) sits near today's value so each step toward the target moves the score.
+
+# The checkouts that `--compare` and `blame` create start without node_modules.
+# build:pro installs pro-test's dependencies on its own.
+setup: npm ci --no-audit --no-fund
+timeout: 15m
+
+footprint:
+  run: node .agents/uphill/metrics/footprint.mjs
+  description: JS each surface ships, from the build test.yml runs (env-clean, VITE_VARIANT=full).
+  # Raw bytes of the JS dist/dashboard.html loads before the app starts: parse and compile
+  # cost on the low-memory Android phones that dominate mobile INP. Target is about a
+  # third of today's 429 kB (2026-12-04, identical to CI's bundle:check): only the shell
+  # the first paint needs. The initial-chunk tripwire below names the largest chunks.
+  initial-js:
+    poor: 430kB
+    description: Keep the startup payload to the shell the first paint needs. Load everything else after it.
+  # Gzip of the same files: bytes on the wire on a slow mobile link. Same third-of-today
+  # target as initial-js.
+  initial-js-gzip:
+    poor: 142kB
+    description: Keep the compressed startup payload small; it gates first paint on slow links.
+  # Raw bytes of the App graph the entry imports on every visit, minus what the initial
+  # payload already loaded. Target is a third of today's 1.63 MB (2026-12-04):
+  # the panels a default layout shows, with the rest behind their own imports.
+  app-js:
+    poor: 1630kB
+    description: Ship only the panels and services the default layout renders in the App graph; lazy-load the rest.
+  app-js-gzip:
+    poor: 457kB
+    description: Keep the compressed App graph small; every visit downloads it.
+  # Tripwires without targets: the baseline records each value so growth shows in review.
+  initial-chunk:
+    description: Each startup chunk is recorded so a growing chunk shows by name.
+  pro-js:
+    description: Every chunk the /pro build emits, recorded so growth shows in review.
+  embed-js:
+    description: The partner embed loader, recorded so growth shows in review.
+  heavy-chunk:
+    description: Largest post-boot lazy chunks (map, media, settings, catalogs), recorded so growth shows by name.
+
+edge:
+  run: node .agents/uphill/metrics/edge.mjs
+  timeout: 2m
+  description: Minified bundle size of every tracked Vercel Edge API function (from scripts/check-edge-function-bundles.mjs).
+  # Vercel Edge functions cap at 4 MB; api/mcp already sits near 3.95 MB raw.
+  max-edge-js:
+    poor: 4MB
+    description: Keep the largest Vercel Edge function well under the 4 MB Edge limit.
+  max-edge-js-gzip:
+    poor: 1MB
+    description: Keep the largest Vercel Edge function's compressed bundle small for cold-start headroom.
+  p90-edge-js:
+    poor: 250kB
+    description: Keep 90th-percentile Edge function bundles lean so cold starts stay fast across API routes.
+  total-edge-js:
+    description: Combined minified size across all tracked Edge functions, recorded as a tripwire.
+  edge-entry:
+    description: Per-function minified bundle size, recorded so growing Edge routes show by name.
+
+startup:
+  run: node .agents/uphill/metrics/startup.mjs
+  timeout: 3m
+  description: Deterministic local Playwright boot probe against dist/dashboard.html on desktop (1440x900) and mobile (390x844) with stubbed /api/* responses.
+  loaded-script-bytes:
+    poor: 5500kB
+    description: Keep total raw JS fetched during default /dashboard boot small, including post-boot chunks triggered on load.
+  loaded-script-gzip:
+    poor: 1650kB
+    description: Keep total compressed JS fetched during default /dashboard boot small for slow mobile links.
+  startup-requests:
+    poor: 35
+    description: Keep eager /api/* requests during initial boot bounded; batch startup reads through /api/bootstrap.
+  dom-nodes:
+    poor: 5000
+    description: Keep initial rendered DOM node count bounded so first-load style and layout stay fast.
+  cls:
+    poor: 0.1
+    description: Reserve space for every late panel, banner, and strip so nothing shifts during local boot.
+  boot-health:
+    description: Boot both desktop and mobile /dashboard.html with zero page errors and zero failed asset loads.
+
+data-health:
+  run: node .agents/uphill/metrics/data-health.mjs
+  timeout: 1m
+  description: Live production cache freshness and seeder health from /api/health?compact=1.
+  fresh-pct:
+    better: higher
+    poor: 90
+    varies: true
+    description: Keep at least 99% of tracked Redis data keys fresh within their SLA.
+  unhealthy-keys:
+    poor: 15
+    varies: true
+    description: Minimize warning and critical data keys in /api/health.
+  crit-zero:
+    varies: true
+    description: Maintain zero critical data keys in production /api/health.
+  stale-content-zero:
+    varies: true
+    description: Maintain zero stale-content data keys in production /api/health.
+  coverage:
+    varies: true
+    description: Keep /api/health?compact=1 returning a fresh, complete verdict snapshot.
+
+ci:
+  run: node .agents/uphill/metrics/ci.mjs
+  timeout: 1m
+  description: Recent main-branch Test workflow duration and pass rate from GitHub Actions.
+  test-p50:
+    poor: 600s
+    description: Keep median main-branch Test workflow wall-clock time under 4 minutes.
+  test-p90:
+    poor: 900s
+    description: Keep 90th-percentile main-branch Test workflow wall-clock time under 6 minutes.
+  main-pass-pct:
+    better: higher
+    poor: 85
+    varies: true
+    description: Keep main-branch Test workflow pass rate at or above 98%.
+  coverage:
+    varies: true
+    description: Ensure enough recent completed main-branch Test runs exist to score CI velocity.
+
+field:
+  run: node .agents/uphill/metrics/field.mjs
+  timeout: 2m
+  description: p75 Core Web Vitals real Chrome users saw over CrUX's trailing 28 days, by form factor and page.
+  # The web.dev "good" thresholds describe the median of the web. A dashboard users keep
+  # open should beat them, so each target is stricter and `poor` is the "good" boundary.
+  # LCP target 1 s: a cached shell plus one bootstrap round trip.
+  lcp:
+    poor: 2500ms
+    description: Paint the largest element of each page within 1 s at p75.
+  # INP target 100 ms: one 50 ms task plus a frame. Phone /dashboard was 404 ms on
+  # 2026-12-04, so `poor` sits at 400 ms to keep that climb visible.
+  inp:
+    poor: 400ms
+    description: Respond to each interaction within 100 ms at p75. Break up long tasks on input paths.
+  # CLS target 0.01: reserved space for every async panel and banner. `varies` keeps this
+  # production value out of the baseline file, like the timings, since no commit sets it.
+  cls:
+    poor: 0.1
+    varies: true
+    description: Reserve space for every late panel, banner and image so nothing shifts.
+  # One check per page: CrUX has a p75 for every metric. A page that drops out of CrUX
+  # writes no timing lines, so this check is where the gap shows. It varies with traffic.
+  coverage:
+    varies: true
+    description: Keep enough Chrome traffic on each page for CrUX to report it; a failing page is unmeasured.
+  # TTFB target 200 ms: an edge-cached HTML document. 800 ms is web.dev's "good" boundary.
+  ttfb:
+    poor: 800ms
+    description: Serve each HTML document from the edge cache within 200 ms at p75.
+
+# Not named `lab`: uphill 0.0.14 reads `uphill lab` as a typo of its `log` command.
+synthetic:
+  run: node .agents/uphill/metrics/synthetic.mjs
+  timeout: 2m
+  description: The latest daily DebugBear synthetic test of each monitored page, on a throttled mobile or desktop profile.
+  # Targets are Lighthouse's "good" control points: mobile LCP 2.5 s and TBT 200 ms, desktop
+  # 1.2 s and 100 ms (desktop lines carry their own target; `poor` scales with it). Mobile /dashboard read LCP 11.7 s and TBT 5.9 s on 2026-12-04 while the static pages
+  # read about 1 s, so `poor` sits near the dashboard's value to keep its climb visible.
+  lcp:
+    poor: 12s
+    description: Paint the largest element within 2.5 s on a throttled phone. Defer everything the first view does not draw.
+  tbt:
+    poor: 6s
+    description: Keep main-thread blocking under 200 ms on a throttled phone. Split long startup tasks and defer non-visible panels.
+  cls:
+    poor: 0.1
+    varies: true
+    description: Reserve space for every late panel, banner and image so nothing shifts during load.
+  # Transfer bytes of every script the test loaded, lazy chunks included. Target is a third
+  # of the 2.14 MB mobile /dashboard transferred on 2026-12-04.
+  script-bytes:
+    poor: 2200kB
+    varies: true
+    description: Load only the scripts the first view needs during page load.
+  # The dashboard north star (src/bootstrap/first-data-mark.ts): when the first real data,
+  # the World Brief or a first-screen panel's fetched content, is on screen. LCP misses it
+  # because skeleton copy often wins LCP before any data arrives. Targets match LCP's
+  # control points. Mobile lab LCP read 14.7 s and the fast bootstrap tier ended at 5.4 s
+  # on 2026-12-05, so `poor` sits between them until the first readings land.
+  first-data:
+    poor: 8s
+    description: Put real data on screen within 2.5 s on a throttled phone. Shrink and split what the first screen waits for.
+  # One check per page: its latest test is under 48 h old and has every metric above. A
+  # missing value writes no line, so this check is where a stopped schedule or an
+  # incomplete test shows.
+  coverage:
+    varies: true
+    description: Keep each monitored page's daily DebugBear test running and complete.
+
+# The dashboard north star from real visitors: DebugBear RUM `metric4` (src/bootstrap/first-data-mark.ts),
+# p75 over 7 days on the 10% of /dashboard views the collector samples. CrUX has no custom
+# timings, so this is the only field source for it.
+rum:
+  run: node .agents/uphill/metrics/rum.mjs
+  timeout: 2m
+  description: p75 time until real data is on /dashboard for sampled visitors over 7 days, by device.
+  # Same targets as field LCP: 1 s is a cached shell plus one bootstrap round trip, and
+  # `poor` is web.dev's LCP "good" boundary.
+  first-data:
+    poor: 2500ms
+    description: Put real data on screen within 1 s at p75. Shrink and split what the first screen waits for.
+  # One check per device: at least 50 samples in the window. A thin sample writes no
+  # timing line, so this check is where an unmeasured device shows.
+  coverage:
+    varies: true
+    description: Keep enough sampled /dashboard views reporting first data to score the p75.

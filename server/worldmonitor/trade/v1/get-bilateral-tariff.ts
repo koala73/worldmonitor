@@ -40,7 +40,11 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/trade/v1/service_server';
 import { cachedFetchJson } from '../../../_shared/redis';
 import { CHROME_UA } from '../../../_shared/constants';
+import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
 import { isCallerPremium } from '../../../_shared/premium-check';
+import { EU_MEMBER_REPORTERS, EU_REPORTER } from './_tradestats-tariff';
+
+export { EU_MEMBER_REPORTERS };
 
 export const WITS_SDMX_BASE = 'https://wits.worldbank.org/API/V1/SDMX/V21/datasource/TRN';
 export const WITS_META_BASE = 'https://wits.worldbank.org/API/V1/wits/datasource/trn';
@@ -63,12 +67,6 @@ const META_FETCH_TIMEOUT_MS = 6_000;
 const ROWS_FETCH_TIMEOUT_MS = 8_000;
 
 const MFN_PARTNER = '000';
-const EU_REPORTER = '918';
-/** EU-27 member states (UN M49). TRAINS files their preferences under 918. */
-export const EU_MEMBER_REPORTERS: ReadonlySet<string> = new Set([
-  '040', '056', '100', '191', '196', '203', '208', '233', '246', '250', '276', '300', '348', '372',
-  '380', '428', '440', '442', '470', '528', '616', '620', '642', '703', '705', '724', '752',
-]);
 // The `aveestimated` datatype is markedly slower than `reported` (~7 s).
 const AVE_FETCH_TIMEOUT_MS = 9_000;
 
@@ -237,9 +235,15 @@ export function trainsRowsUrl(reporter: string, hsCode: string, year: number, da
 }
 
 async function witsGet(url: string, timeoutMs: number): Promise<Response> {
-  return fetch(url, {
-    headers: { 'User-Agent': CHROME_UA, Accept: 'application/xml,text/xml;q=0.9,*/*;q=0.1' },
+  const relayBase = getRelayBaseUrl();
+  const headers = { 'User-Agent': CHROME_UA, Accept: 'application/xml,text/xml;q=0.9,*/*;q=0.1' };
+  const target = relayBase
+    ? `${relayBase}/wits?path=${encodeURIComponent(new URL(url).pathname)}`
+    : url;
+  return fetch(target, {
+    headers: relayBase ? getRelayHeaders(headers) : headers,
     signal: AbortSignal.timeout(timeoutMs),
+    redirect: 'manual',
   });
 }
 

@@ -72,37 +72,77 @@ describe('chokepoint partial coverage', () => {
     }
   });
 
-  it('shows the warning in the full supply-chain panel when rows remain available', async () => {
-    const panel = new SupplyChainPanel();
-    panel.updateChokepointStatus(partialResponse);
-    await vi.advanceTimersByTimeAsync(151);
+  const CANONICAL: Array<[string, string]> = [
+    ['suez', 'Suez Canal'], ['malacca_strait', 'Strait of Malacca'], ['hormuz_strait', 'Strait of Hormuz'],
+    ['bab_el_mandeb', 'Bab el-Mandeb'], ['panama', 'Panama Canal'], ['taiwan_strait', 'Taiwan Strait'],
+    ['cape_of_good_hope', 'Cape of Good Hope'], ['gibraltar', 'Strait of Gibraltar'], ['bosphorus', 'Bosporus Strait'],
+    ['korea_strait', 'Korea Strait'], ['dover_strait', 'Dover Strait'], ['kerch_strait', 'Kerch Strait'],
+    ['lombok_strait', 'Lombok Strait'],
+  ];
+  function coverageResponse(missingTransit: ReadonlySet<string> | 'all'): GetChokepointStatusResponse {
+    const [row] = partialResponse.chokepoints;
+    return {
+      ...partialResponse,
+      upstreamUnavailable: true,
+      chokepoints: CANONICAL.map(([id, name]) => ({
+        ...row!,
+        id,
+        name,
+        navigationalWarningsAvailable: true,
+        aisSnapshotAvailable: true,
+        transitSummary: { dataAvailable: !(missingTransit === 'all' || missingTransit.has(id)) },
+      })),
+    } as GetChokepointStatusResponse;
+  }
 
-    const warning = panel.getElement().querySelector('.economic-warning');
-    expect(warning?.textContent).toContain('Supply chain data temporarily unavailable');
-  });
-
-  it('shows the warning in the compact chokepoint strip', async () => {
-    const panel = new ChokepointStripPanel();
-    const harness = panel as unknown as {
-      data: GetChokepointStatusResponse;
-      render(): void;
-    };
-    harness.data = partialResponse;
+  async function coverageBanners(data: GetChokepointStatusResponse): Promise<string[]> {
+    const supplyChain = new SupplyChainPanel();
+    supplyChain.updateChokepointStatus(data);
+    const strip = new ChokepointStripPanel();
+    const harness = strip as unknown as { data: GetChokepointStatusResponse; render(): void };
+    harness.data = data;
     harness.render();
     await vi.advanceTimersByTimeAsync(151);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(data));
+    const root = document.createElement('div');
+    await mountEmbedChokepointStrip(root, { key: 'wm_test_key', origin: '' });
+    const banners = [
+      supplyChain.getElement().querySelector('.economic-warning')?.textContent ?? null,
+      strip.getElement().querySelector('.cp-strip-warning')?.textContent ?? null,
+      root.querySelector('.wm-embed-cp-warning')?.textContent ?? null,
+    ].map((text) => (text ?? '<none>').trim());
+    supplyChain.destroy();
+    strip.destroy();
+    return banners;
+  }
 
-    const warning = panel.getElement().querySelector('.cp-strip-warning');
-    expect(warning?.textContent).toContain('Supply chain data temporarily unavailable');
+  it('names the missing chokepoint instead of the outage banner when the rest are current', async () => {
+    const banners = await coverageBanners(coverageResponse(new Set(['korea_strait'])));
+    expect(banners).toEqual(Array(3).fill('Korea Strait transit data unavailable'));
   });
 
-  it('shows the warning in the partner embed', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(partialResponse));
-    const root = document.createElement('div');
+  it('names every missing chokepoint when more than one lacks transit data', async () => {
+    const banners = await coverageBanners(coverageResponse(new Set(['korea_strait', 'kerch_strait'])));
+    expect(banners).toEqual(Array(3).fill('Korea Strait, Kerch Strait transit data unavailable'));
+  });
 
-    await mountEmbedChokepointStrip(root, 'wm_test_key');
+  for (const [source, flags] of [
+    ['navigation warnings are', { navigationalWarningsAvailable: false, aisSnapshotAvailable: true }],
+    ['the AIS snapshot is', { navigationalWarningsAvailable: true, aisSnapshotAvailable: false }],
+  ] as const) {
+    it(`keeps the outage banner when ${source} also unavailable`, async () => {
+      const data = coverageResponse(new Set(['korea_strait']));
+      const banners = await coverageBanners({
+        ...data,
+        chokepoints: data.chokepoints.map((cp) => ({ ...cp, ...flags })),
+      });
+      expect(banners).toEqual(Array(3).fill('Supply chain data temporarily unavailable — showing cached data'));
+    });
+  }
 
-    const warning = root.querySelector('.wm-embed-cp-warning');
-    expect(warning?.textContent).toContain('Supply chain data temporarily unavailable');
+  it('keeps the outage banner when no chokepoint has transit data', async () => {
+    const banners = await coverageBanners(coverageResponse('all'));
+    expect(banners).toEqual(Array(3).fill('Supply chain data temporarily unavailable — showing cached data'));
   });
 
   // Nonzero counters are what make this meaningful: with zeros, a surface that
@@ -168,7 +208,7 @@ describe('chokepoint partial coverage', () => {
     const mount = async (data: GetChokepointStatusResponse) => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(data));
       const root = document.createElement('div');
-      await mountEmbedChokepointStrip(root, 'wm_test_key');
+      await mountEmbedChokepointStrip(root, { key: 'wm_test_key', origin: '' });
       return root.querySelector('.wm-embed-cp-warn')?.textContent ?? null;
     };
 

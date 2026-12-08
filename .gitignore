@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 .idea/
 dist/
 public/blog/
@@ -13,6 +13,8 @@ public/ru/
 public/fr/
 public/de/
 public/ar/
+public/id/
+public/ja/
 public/countries/
 public/country-instability-index/
 public/chokepoints/
@@ -24,6 +26,7 @@ public/use-cases/
 public/compare/
 public/sources/
 public/accuracy/
+public/monitor-the-situation/
 public/crawlable-corpus.json
 # Volatile inventory metrics are derived during install/build. Stable product
 # lifecycle, pricing, and catalog artifacts remain committed.
@@ -98,7 +101,7 @@ src-tauri/sidecar/node/*
 # AI planning session state
 .planning/
 
-# Compiled sebuf gateway bundle (built by scripts/build-sidecar-sebuf.mjs)
+# Legacy compiled catch-all sebuf gateway bundle (catch-all removed in #785)
 api/[[][[].*.js
 
 # Compiled sidecar domain handler bundles (built by scripts/build-sidecar-handlers.mjs)
@@ -165,3 +168,8 @@ playground-pricing.html
 # compile time — `cargo test` fails on a resource path that does not exist.
 src-tauri/notices/*
 !src-tauri/notices/.gitkeep
+
+!vendor/vercel-og/dist/
+
+# Uphill run reports (.agents/uphill/ holds the config)
+.uphill/

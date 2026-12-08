@@ -35,7 +35,7 @@ const CANONICAL_KEY = 'health:disease-outbreaks:v1';
 const CACHE_TTL = 259200; // 72h (3 days) — 3× daily cron interval per gold standard; survives 2 consecutive missed runs
 
 // WHO Disease Outbreak News JSON API (RSS at /feeds/entity/csr/don/en/rss.xml is dead since 2024)
-const WHO_DON_API = 'https://www.who.int/api/emergencies/diseaseoutbreaknews?sf_provider=dynamicProvider372&sf_culture=en&$orderby=PublicationDateAndTime%20desc&$select=Title,ItemDefaultUrl,PublicationDateAndTime&$top=30';
+const WHO_DON_API = 'https://www.who.int/api/emergencies/diseaseoutbreaknews?sf_provider=dynamicProvider372&sf_culture=en&$orderby=PublicationDateAndTime%20desc&$select=Title,ItemDefaultUrl,PublicationDateAndTime,Summary&$top=30';
 // CDC Health Alert Network RSS (US-centric; supplements WHO for North American events)
 const CDC_FEED = 'https://tools.cdc.gov/api/v2/resources/media/132608.rss';
 // ECDC epidemiological updates: outbreak-only items (Ebola, MERS, hantavirus,
@@ -47,8 +47,9 @@ const ECDC_NEWS_FEED = 'https://www.ecdc.europa.eu/en/taxonomy/term/1307/feed';
 // UN Geneva newsroom (Atom): WHO's Geneva press-briefing statements, titled
 // "<story> - WHO" among other UN agencies' items. WHO's 2026-10-06 risk
 // assessment of the Irkutsk case came only from a briefing, not a DON post.
-// The https URL answers 301 to this http one.
-const UNOG_NEWSROOM_FEED = 'http://www.unognewsroom.org/feed';
+// Fetched over https so no on-path host can forge WHO entries; /feed and the
+// http URL both answer 301 to this one (2026-10-19).
+const UNOG_NEWSROOM_FEED = 'https://www.unognewsroom.org/rss';
 // CIDRAP publishes per-disease feeds only (a combined `/news/64+49/rss` returns
 // just the first topic), so each outbreak-prone disease is its own request:
 // Ebola, viral hemorrhagic fever, avian influenza, mpox, cholera, measles,
@@ -62,6 +63,7 @@ const CIDRAP_TOPIC_IDS = [64, 102, 49, 230556, 58, 78, 61, 90, 66, 88];
 const THINKGLOBALHEALTH_BUNDLE = 'https://raw.githubusercontent.com/thinkglobalhealth/disease_tracker/master/index_bundle.js';
 // Keep alerts within this many days; avoids flooding the map with old events
 const TGH_LOOKBACK_DAYS = 90;
+const TGH_REPEAT_WINDOW_MS = 7 * 86400_000;
 
 const RSS_MAX_BYTES = 500_000; // guard against oversized responses before regex
 
@@ -120,6 +122,8 @@ export async function fetchRssItems(url, sourceName, { fetchImpl = globalThis.fe
       signal: AbortSignal.timeout(15000),
     });
     if (!resp.ok) { console.warn(`[Disease] ${sourceName} HTTP ${resp.status}`); return []; }
+    // fetch follows a redirect from https to http; a cleartext body could be forged.
+    if (resp.url && !resp.url.startsWith('https:')) { console.warn(`[Disease] ${sourceName} redirected to non-https ${resp.url}`); return []; }
     const xml = await resp.text();
     const bounded = xml.length > RSS_MAX_BYTES ? xml.slice(0, RSS_MAX_BYTES) : xml;
     const items = [];
@@ -214,8 +218,23 @@ export async function fetchDiseaseOutbreaks() {
 
   // TGH items are already disease-curated with exact lat/lng — skip keyword filter,
   // preserve all geo-located alerts, and don't collapse by disease+country.
-  // The bundle repeats some rows verbatim; those share an id and publish once.
-  const tghOutbreaks = [...new Map(tghItems.map(mapItem).map((o) => [o.id, o])).values()];
+  // Outlets repeat one report: rows with the same disease, point and case count
+  // (more than one case) within a week of the next newer such row are one
+  // event and publish once, newest first. Rows the bundle repeats verbatim
+  // share an id.
+  const seenTghIds = new Set();
+  const newestTghEvent = new Map();
+  const tghOutbreaks = tghItems.map(mapItem)
+    .sort((a, b) => b.publishedAt - a.publishedAt)
+    .filter((o) => {
+      if (seenTghIds.has(o.id)) return false;
+      seenTghIds.add(o.id);
+      if (!(o.cases > 1)) return true;
+      const key = `${o.disease}|${o.lat}|${o.lng}|${o.cases}`;
+      const newer = newestTghEvent.get(key);
+      newestTghEvent.set(key, o.publishedAt);
+      return newer == null || newer - o.publishedAt > TGH_REPEAT_WINDOW_MS;
+    });
 
   const diseaseKeywords = ['outbreak', 'disease', 'virus', 'fever', 'flu', 'ebola', 'mpox',
     'cholera', 'dengue', 'measles', 'polio', 'plague', 'avian', 'h5n1', 'epidemic',
@@ -250,11 +269,9 @@ export async function fetchDiseaseOutbreaks() {
     return true;
   });
 
-  // TGH first (precise geo), then WHO/CDC/ONT (already sorted above before dedup).
-  const tghSorted = tghOutbreaks.sort((a, b) => b.publishedAt - a.publishedAt);
-
+  // TGH first (precise geo), then WHO/CDC/ONT; both are sorted newest first.
   // Up to 150 TGH geo-pinned alerts + up to 50 from other authoritative sources.
-  const outbreaks = [...tghSorted.slice(0, 150), ...dedupedOthers.slice(0, 50)];
+  const outbreaks = [...tghOutbreaks.slice(0, 150), ...dedupedOthers.slice(0, 50)];
 
   // Stamp the editorial-classifier version onto the wire payload so the field
   // bumps observably when ALERT_LEVEL_METHODOLOGY_VERSION moves per the change

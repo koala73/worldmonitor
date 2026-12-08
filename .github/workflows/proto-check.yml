@@ -21,6 +21,7 @@ env:
     scripts/_html-entities.mjs
     scripts/apply-openapi-filter-param-schemas.mjs
     scripts/generate-request-validation.mjs
+    scripts/harden-generated-server-errors.mjs
     scripts/generate-scorecard-edge-mirrors.mjs
     scripts/lib/main-module.mjs
     scripts/lib/openapi-codegen.mjs
@@ -49,13 +50,18 @@ env:
     scripts/shared/geography.js
     scripts/shared/giving-published-estimate-claims.json
     scripts/shared/iso2-to-region.json
+    server/_shared/account-rate-limit.ts
     server/_shared/api-key-rate-limit.ts
+    server/_shared/api-only-paths.ts
     server/_shared/auth-session.ts
     server/_shared/bounded-jmespath.ts
     server/_shared/bounded-json.ts
     server/_shared/cache-contract.ts
     server/_shared/client-ip.ts
+    server/_shared/country-history-access.ts
     server/_shared/deprecation-policy.ts
+    server/_shared/desktop-key-meter.ts
+    server/_shared/desktop-key-principal.ts
     server/_shared/direct-llm-quota.ts
     server/_shared/entitlement-check.ts
     server/_shared/entitlement-coverage.ts
@@ -74,6 +80,7 @@ env:
     server/_shared/sub-request-admission.ts
     server/_shared/usage-identity.ts
     server/_shared/usage.ts
+    server/_shared/user-api-key.ts
     server/auth-session.ts
     server/cors.ts
     server/error-mapper.ts
@@ -93,14 +100,16 @@ env:
     shared/decision-signal-provenance-contract.ts
     shared/decision-signal-provenance-families.ts
     shared/decision-signal-provenance.ts
+    shared/desktop-key-access.js
     shared/embed-access.ts
     shared/embed-panels.ts
-    shared/event-triggers.json
-    shared/iso2-to-iso3.json
+    scripts/shared/event-triggers.json
+    scripts/shared/iso2-to-iso3.json
     shared/openapi-filter-param-contracts.json
     shared/source-provenance-declarations.ts
     shared/source-provenance.ts
     shared/telegram-channel-trust.ts
+    shared/telegram-source-tiers.json
     shared/x-account-source-tiers.json
     shared/x-account-trust.ts
     src/shared/premium-paths.ts
@@ -155,8 +164,28 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
-          PR_JSON=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER")
-          FILES_JSON=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --paginate --slurp)
+          gh_api_retry() {
+            local attempt=1 out status delay="${GH_API_RETRY_DELAY_SECONDS:-2}"
+            while true; do
+              if out=$(gh api "$@"); then
+                printf '%s' "$out"
+                return 0
+              else
+                status=$?
+              fi
+              if [ "$attempt" -ge 3 ]; then
+                return "$status"
+              fi
+              echo "gh api failed on attempt $attempt (exit $status); retrying..." >&2
+              if [ "$delay" -gt 0 ]; then
+                sleep $(( attempt * delay ))
+              fi
+              attempt=$(( attempt + 1 ))
+            done
+          }
+
+          PR_JSON=$(gh_api_retry "repos/$REPOSITORY/pulls/$PR_NUMBER")
+          FILES_JSON=$(gh_api_retry "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --paginate --slurp)
 
           EXPECTED_FILE_COUNT=$(jq -er '.changed_files | numbers' <<< "$PR_JSON")
           RETURNED_FILE_COUNT=$(jq -er '[.[][]?] | length' <<< "$FILES_JSON")
@@ -247,17 +276,18 @@ jobs:
       - name: Restore the trusted main Makefile
         run: git show origin/main:Makefile > Makefile
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # setup-go v6 uses GOTOOLCHAIN=local; match the pinned sebuf toolchain requirement.
           go-version: '1.26'
           cache: false
 
-      - name: Cache buf
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # Restore-only: go-tools-cache.yml writes this key on main.
+      - name: Restore Go binaries (buf, protoc plugins)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/go/bin
-          key: buf-${{ runner.os }}-${{ hashFiles('Makefile') }}
+          key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
 
       - name: Install buf
         run: |
@@ -316,14 +346,15 @@ jobs:
       - name: Install Node dependencies
         run: npm ci --ignore-scripts
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # setup-go v6 uses GOTOOLCHAIN=local; match the pinned sebuf toolchain requirement.
           go-version: '1.26'
           cache: false
 
-      - name: Cache Go binaries (buf, protoc plugins)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # Restore-only: go-tools-cache.yml writes this key on main.
+      - name: Restore Go binaries (buf, protoc plugins)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/go/bin
           key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
@@ -518,19 +549,18 @@ jobs:
           echo "pushed=true" >> "$GITHUB_OUTPUT"
           echo "generated-sha=$GENERATED_SHA" >> "$GITHUB_OUTPUT"
 
+  # Runs beside internal-generate, not after it: it reads nothing that job
+  # produces, and waiting put both ~2 min generations on the critical path.
+  # The trust gate is internal-generate's, verbatim. When the writer pushes a
+  # generated commit, this verdict is for a superseded head and the aggregate
+  # ignores it; the pushed commit gets its own run.
   internal-merge-freshness:
-    needs: [changes, internal-generate, internal-auto-generate]
+    needs: changes
     if: >-
-      always() &&
-      needs.changes.result == 'success' &&
-      needs.internal-generate.result == 'success' &&
       needs.changes.outputs.codegen == 'true' &&
       ((github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      needs.internal-auto-generate.result == 'success' &&
-      needs.internal-auto-generate.outputs.pushed != 'true') ||
-      (needs.changes.outputs.owner_trusted_head == 'true' &&
-      needs.internal-auto-generate.result == 'skipped'))
+      github.event.pull_request.user.login != 'dependabot[bot]') ||
+      needs.changes.outputs.owner_trusted_head == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -549,14 +579,15 @@ jobs:
       - name: Install Node dependencies
         run: npm ci --ignore-scripts
 
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # setup-go v6 uses GOTOOLCHAIN=local; match the pinned sebuf toolchain requirement.
           go-version: '1.26'
           cache: false
 
-      - name: Cache Go binaries (buf, protoc plugins)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      # Restore-only: go-tools-cache.yml writes this key on main.
+      - name: Restore Go binaries (buf, protoc plugins)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/go/bin
           key: go-bin-${{ runner.os }}-${{ hashFiles('Makefile') }}
@@ -705,10 +736,8 @@ jobs:
           fi
 
           if [ "$GENERATED_PUSHED" = "true" ]; then
-            if [ "$MERGE_RESULT" != "skipped" ]; then
-              echo "ERROR: Merge freshness ran against a superseded internal head."
-              exit 1
-            fi
+            # Merge freshness ran in parallel against the head the writer just
+            # replaced. A stale verdict is expected there and decides nothing.
             echo "Generated artifacts were committed. A follow-up run will validate the new head."
             exit 0
           fi

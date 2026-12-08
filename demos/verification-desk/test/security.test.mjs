@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createServer, request } from 'node:http';
 import { once } from 'node:events';
-import { fetchArticleText } from '../lib/sources.mjs';
-import { loginThrottle } from '../lib/access.mjs';
+import { clientKey, loginLimiter } from '../lib/access.mjs';
 
 const fixtureEnv = (extra) => ({
   PATH: process.env.PATH,
@@ -72,6 +71,9 @@ test('desk rejects rebinding Hosts and cross-site API calls before routing', { t
   assert.equal((await call('/api/config', { headers: { Origin: `http://localhost:${good.port}`, 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
   assert.equal((await call('/api/config', { headers: { Origin: `http://localhost:${good.port}` } })).status, 200);
   assert.equal((await call('/api/grade', { headers: { 'Sec-Fetch-Site': 'same-origin' } })).status, 400);
+  // A LAN page over plain HTTP sends neither Origin nor Sec-Fetch-Site on a same-origin GET.
+  assert.equal((await call('/api/grade', { headers: { Referer: `http://localhost:${good.port}/desk` } })).status, 400);
+  assert.equal((await call('/api/grade?headline=story', { headers: { Referer: 'https://attacker.example/' } })).status, 403);
   assert.equal((await call('/api/tts', { method: 'POST', headers: { 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'text/plain' }, body: '{"text":"hello"}' })).status, 415);
   assert.equal((await call('/api/tts', { method: 'POST', headers: { 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json; charset=utf-8' }, body: '{"text":"hello"}' })).status, 204);
   assert.equal((await call('/desk')).status, 200, 'presenter page remains accessible');
@@ -89,16 +91,15 @@ test('hosted origin and login work through a reverse proxy', { timeout: 15000 },
   assert.equal((await call('/api/config', { headers: { ...headers, Cookie: cookie, Origin: 'https://attacker.example' } })).status, 403);
 });
 
-test('parallel login failures cannot bypass the process-wide throttle', { timeout: 15000 }, async (t) => {
+test('parallel wrong passwords from one client hit the per-client limit, and it also holds the right password', { timeout: 15000 }, async (t) => {
   const call = await startDesk(t, { DESK_PASSWORD: 'a-long-stage-password' });
   const headers = { 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/x-www-form-urlencoded' };
-  const attempts = await Promise.all(Array.from({ length: 12 }, () => call('/login', { method: 'POST', headers, body: 'password=wrong' })));
-  assert.equal(attempts.filter((r) => r.status === 401).length, 1);
-  assert.equal(attempts.filter((r) => r.status === 429).length, 11);
-  assert.ok(attempts.filter((r) => r.status === 429).every((r) => Number(r.headers['retry-after']) >= 1));
-  assert.equal((await call('/login', { method: 'POST', headers, body: 'password=a-long-stage-password' })).status, 429);
-  await new Promise((resolve) => setTimeout(resolve, 850));
-  assert.equal((await call('/login', { method: 'POST', headers, body: 'password=a-long-stage-password' })).status, 303);
+  const attempts = await Promise.all(Array.from({ length: 20 }, () => call('/login', { method: 'POST', headers, body: 'password=wrong' })));
+  assert.equal(attempts.filter((r) => r.status === 401).length, 10, 'only the first 10 guesses reach the password check');
+  assert.equal(attempts.filter((r) => r.status === 429).length, 10);
+  assert.ok(attempts.filter((r) => r.status === 429).every((r) => Number(r.headers['retry-after']) > 0));
+  const right = await call('/login', { method: 'POST', headers, body: 'password=a-long-stage-password' });
+  assert.equal(right.status, 429, 'a limited client is refused even with the right password until the window ends');
 });
 
 test('a stalled login upload does not block a complete login and is closed', { timeout: 10000 }, async (t) => {
@@ -132,100 +133,25 @@ test('short hosted passwords fail before listening', { timeout: 15000 }, async (
   assert.match(output, /DESK_PASSWORD.*16/);
 });
 
-const publicDns = async () => [{ address: '93.184.215.14', family: 4 }];
 
-test('article input is capped before parsing, and oversized streams are cancelled', async () => {
-  let cancelled = false;
-  let wholeBodyRead = false;
-  const res = { ok: true, status: 200, text: async () => { wholeBodyRead = true; return 'x'.repeat(2_000_001); }, body: new ReadableStream({
-    pull(controller) { controller.enqueue(new Uint8Array(250_000).fill(120)); }, cancel() { cancelled = true; },
-  }) };
-  assert.equal(await fetchArticleText('https://news.example/article', { lookupImpl: publicDns, fetchImpl: async () => res }), null);
-  assert.equal(wholeBodyRead, false);
-  assert.equal(cancelled, true);
-  const html = '<script>' + 'x'.repeat(60_000) + '</script><p>LATE ARTICLE MARKER</p>' + 'filler '.repeat(40);
-  const text = await fetchArticleText('https://news.example/article', { lookupImpl: publicDns, fetchImpl: async () => new Response(html) });
-  assert.equal(text, null, 'the raw HTML budget applies before tag stripping');
-  const failedBody = new ReadableStream({ start(controller) { controller.error(new Error('publisher disconnected')); } });
-  assert.equal(await fetchArticleText('https://news.example/article', { lookupImpl: publicDns, fetchImpl: async () => ({ ok: true, status: 200, body: failedBody }) }), null);
-  assert.equal(failedBody.locked, false, 'the reader lock is released even when cancellation rejects');
+test('login limiter: per-client cap, global cap across forged clients, window expiry, success reset', () => {
+  const logins = loginLimiter({ perClient: 3, global: 5, windowMs: 1000 });
+  for (let i = 0; i < 3; i++) { assert.equal(logins.retryAfter('a', 0), 0); logins.fail('a', 0); }
+  assert.equal(logins.retryAfter('a', 0), 1, 'client a is limited');
+  assert.equal(logins.retryAfter('b', 0), 0, 'another client is not');
+  logins.fail('b', 0); logins.fail('c', 0);
+  assert.equal(logins.retryAfter('d', 500), 1, 'five failures across clients trip the global cap');
+  assert.equal(logins.retryAfter('a', 1000), 0, 'both caps lift when the window ends');
+  assert.equal(logins.retryAfter('d', 1000), 0);
+  logins.fail('e', 1000); logins.fail('e', 1000);
+  logins.succeed('e');
+  logins.fail('e', 1000); logins.fail('e', 1000);
+  assert.equal(logins.retryAfter('e', 1000), 0, 'a correct login clears that client\'s count');
 });
 
-test('article socket lookup uses the validated DNS result', async () => {
-  let lookups = 0;
-  const lookupImpl = async () => { lookups++; return lookups === 1 ? await publicDns() : [{ address: '127.0.0.1', family: 4 }]; };
-  let socketAddress;
-  const text = await fetchArticleText('https://news.example/article', { lookupImpl, fetchImpl: async (url, init) => {
-    assert.equal(typeof init.lookup, 'function', 'the transport must receive a pinned lookup');
-    init.lookup('news.example', { all: true }, (error, addresses) => { assert.ifError(error); socketAddress = addresses[0].address; });
-    return new Response('article text '.repeat(30));
-  } });
-  assert.ok(text);
-  assert.equal(socketAddress, '93.184.215.14');
-  assert.equal(lookups, 1, 'the connection does not perform another DNS lookup');
-});
-
-test('login backoff grows, is bounded, and resets after success', () => {
-  const throttle = loginThrottle();
-  let now = 1000;
-  for (const delay of [800, 1600, 3200, 6400, 12800, 25600, 30000, 30000]) {
-    assert.equal(throttle.retryAfter(now), 0);
-    assert.ok(throttle.retryAfter(now) > 0, 'a second concurrent check is refused');
-    throttle.finish(false, now);
-    assert.equal(throttle.retryAfter(now + delay - 1), 1);
-    now += delay;
-  }
-  assert.equal(throttle.retryAfter(now), 0);
-  throttle.finish(true, now);
-  assert.equal(throttle.retryAfter(now), 0);
-});
-
-test('native article transport preserves Host and pins each redirect connection', { timeout: 10000 }, async (t) => {
-  const hosts = [];
-  const fixture = createServer((req, res) => {
-    hosts.push(req.headers.host);
-    if (req.url === '/redirect') { res.writeHead(302, { Location: '/article' }); return res.end(); }
-    if (req.url === '/slow') return;
-    if (req.url === '/large') return res.end('x'.repeat(1_000_001));
-    res.end('<p>' + 'article text '.repeat(30) + '</p>');
-  });
-  await new Promise((resolve) => fixture.listen(0, '127.0.0.1', resolve));
-  t.after(() => { fixture.closeAllConnections(); fixture.close(); });
-  const port = fixture.address().port;
-  let dnsCalls = 0;
-  const lookupImpl = async () => { dnsCalls++; return await publicDns(); };
-  const pinned = [];
-  const requestImpl = (url, options, callback) => request(url, {
-    ...options,
-    lookup(host, lookupOptions, done) {
-      options.lookup(host, lookupOptions, (error, addresses) => {
-        pinned.push(addresses);
-        // Only the fixture socket is remapped. Production's validated lookup is recorded above.
-        done(error, lookupOptions.all ? [{ address: '127.0.0.1', family: 4 }] : '127.0.0.1', 4);
-      });
-    },
-  }, callback);
-  const root = `http://news.example:${port}`;
-  assert.ok((await fetchArticleText(`${root}/redirect`, { lookupImpl, requestImpl }))?.includes('article text'));
-  assert.equal(dnsCalls, 2);
-  assert.deepEqual(pinned, [await publicDns(), await publicDns()]);
-  assert.deepEqual(hosts, [`news.example:${port}`, `news.example:${port}`]);
-  assert.equal(await fetchArticleText(`${root}/large`, { lookupImpl, requestImpl }), null);
-  assert.equal(await fetchArticleText(`${root}/slow`, { lookupImpl, requestImpl, timeoutMs: 50 }), null);
-});
-
-test('malformed script, style and tag input finishes within a bounded subprocess', () => {
-  const moduleUrl = new URL('../lib/sources.mjs', import.meta.url).href;
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    import assert from 'node:assert/strict';
-    import { fetchArticleText } from ${JSON.stringify(moduleUrl)};
-    for (const tag of ['<script ', '<style ', '<']) {
-      const text = await fetchArticleText('https://news.example/article', {
-        lookupImpl: async () => [{ address: '93.184.215.14', family: 4 }],
-        fetchImpl: async () => new Response(tag.repeat(100_000)),
-      });
-      assert.equal(text, null);
-    }
-  `], { timeout: 2000, encoding: 'utf8' });
-  assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+test('client key: socket peer by default, the last forwarded hop behind the proxy', () => {
+  const req = { headers: { 'x-forwarded-for': '6.6.6.6, 203.0.113.9' }, socket: { remoteAddress: '10.0.0.1' } };
+  assert.equal(clientKey(req, false), '10.0.0.1', 'a direct caller cannot pick its key with a header');
+  assert.equal(clientKey(req, true), '203.0.113.9', 'a forged first hop is ignored');
+  assert.equal(clientKey({ headers: {}, socket: { remoteAddress: '10.0.0.1' } }, true), '10.0.0.1');
 });

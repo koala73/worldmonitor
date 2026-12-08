@@ -1,3 +1,8 @@
+// This pins public OpenAPI documents to redistributable provider values and
+// examples while retaining OpenSky in the internal proto (#8690, section 2).
+// The generated specs and proto are the contract documents; executing a
+// handler cannot verify what those documents advertise.
+//
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
@@ -38,6 +43,10 @@ describe('public API provider redistribution contract', () => {
   for (const [label, spec] of [
     ['MilitaryService JSON', () => readJson('docs/api/MilitaryService.openapi.json')],
     ['MilitaryService YAML', () => readYaml('docs/api/MilitaryService.openapi.yaml')],
+    // IntelligenceService embeds MilitaryFlight in its signal observations; the
+    // API Reference renders each service page from its own spec.
+    ['IntelligenceService JSON', () => readJson('docs/api/IntelligenceService.openapi.json')],
+    ['IntelligenceService YAML', () => readYaml('docs/api/IntelligenceService.openapi.yaml')],
     ['worldmonitor bundle', () => readYaml('docs/api/worldmonitor.openapi.yaml')],
   ]) {
     it(`${label} documents only redistributable military observation examples`, () => {

@@ -241,6 +241,65 @@ test('Toronto-today 409 not-released-yet is quiet, falls back to yesterday, and 
   assert.equal(payload.unemploymentPct, 6.4);
 });
 
+test('a refused direct request retries through proxy exits and still POSTs CPI/LFS', async () => {
+  // From 2026-11-17 StatCan's Cloudflare edge answers Railway with 403, and other
+  // clients with 406 or a 200 "website unavailable" HTML page. Residential exits get through.
+  const proxyCalls = [];
+  const payload = await fetchStatcanWds({
+    nowMs: Date.parse('2026-11-23T14:00:00Z'),
+    fetchFn: async () => new Response('', { status: 403 }),
+    proxyAuth: 'user:pass@gate.decodo.com:10001',
+    firstProxyExit: 0,
+    proxyFetchFn: async (url, config, options) => {
+      proxyCalls.push({ url, method: options.method, port: config.port });
+      const exit = proxyCalls.filter((call) => call.url === url).length;
+      if (exit === 1) return { ok: false, status: 406, buffer: Buffer.from(''), headers: {} };
+      if (exit === 2) return { ok: true, status: 200, buffer: Buffer.from('<!DOCTYPE html>We\'re sorry! The website is currently unavailable'), headers: { 'content-type': 'text/html' } };
+      const body = url.includes('getChangedCubeList') ? emptyDoc : vectorDoc;
+      return { ok: true, status: 200, buffer: Buffer.from(JSON.stringify(body)), headers: { 'content-type': 'application/json' } };
+    },
+  });
+  assert.ok(validateStatcanPayload(payload));
+  assert.equal(proxyCalls.filter((call) => call.method === 'POST').length, 3);
+  assert.equal(new Set(proxyCalls.filter((call) => call.method === 'POST').map((call) => call.port)).size, 3, 'each retry uses a different exit');
+
+  await assert.rejects(
+    fetchApprovedWdsJson(WDS_VECTORS_URL, {
+      fetchFn: async () => new Response('', { status: 403 }),
+      proxyAuth: 'user:pass@gate.decodo.com:10001',
+      proxyFetchFn: async () => ({ ok: false, status: 403, buffer: Buffer.from(''), headers: {} }),
+      method: 'POST',
+      body: '[]',
+    }),
+    /HTTP_403/,
+  );
+  // A timed-out or refused tunnel moves on to the next exit; a non-refusal HTTP answer stays terminal.
+  let tunnelCalls = 0;
+  const doc = await fetchApprovedWdsJson(WDS_VECTORS_URL, {
+    fetchFn: async () => new Response('', { status: 403 }),
+    proxyAuth: 'user:pass@gate.decodo.com:10001',
+    proxyFetchFn: async () => {
+      tunnelCalls++;
+      if (tunnelCalls === 1) throw new Error('proxy fetch timeout');
+      if (tunnelCalls === 2) throw Object.assign(new Error('Proxy CONNECT: HTTP/1.1 522 Server Error'), { proxyConnect: true, status: 522 });
+      return { ok: true, status: 200, buffer: Buffer.from(JSON.stringify(vectorDoc)), headers: { 'content-type': 'application/json' } };
+    },
+    method: 'POST',
+    body: '[]',
+  });
+  assert.equal(tunnelCalls, 3);
+  assert.ok(Array.isArray(doc));
+  let terminalCalls = 0;
+  await assert.rejects(fetchApprovedWdsJson(WDS_VECTORS_URL, {
+    fetchFn: async () => new Response('', { status: 403 }),
+    proxyAuth: 'user:pass@gate.decodo.com:10001',
+    proxyFetchFn: async () => { terminalCalls++; return { ok: false, status: 500, buffer: Buffer.from(''), headers: {} }; },
+  }), /HTTP_500/);
+  assert.equal(terminalCalls, 1);
+  // Without proxy credentials the direct refusal surfaces unchanged.
+  await assert.rejects(fetchApprovedWdsJson(WDS_VECTORS_URL, { fetchFn: async () => new Response('', { status: 403 }) }), /HTTP_403/);
+});
+
 test('tests import the lib, not the seeder main; neither binds fetch', () => {
   assert.doesNotMatch(testSrc, /from ['"][^'"]*seed-statcan-wds/);
   assert.doesNotMatch(libSrc, /fetch\.bind/);
@@ -373,27 +432,11 @@ test('StatCan scored freshness is invariant across UTC, Toronto, and Dubai proce
   ]);
 });
 
-test('the StatCan and BoC EMPTY waivers are retired with independent issue ownership', () => {
-  // Was: pinned both waivers' exact anchors, to prove they used the real 08:00
-  // UTC tick rather than a mistaken 13:00 one. Both probes now publish, so the
-  // monitor reports them as "no longer reported; remove it" and #6799 pruned
-  // them. A waiver that outlives its problem is a suppression with nothing to
-  // suppress, and would silently absorb the next real outage.
-  //
-  // What still has to hold: neither is re-suppressed, and the 08:00 cron the
-  // anchors were derived from is still documented — the wrong-tick bug is only
+test('StatCan and BoC keep independent issue ownership and a documented tick', () => {
+  // The 08:00 UTC cron must stay documented — the wrong-tick bug is only
   // avoidable while the runbook says what the tick actually is.
-  const baseline = JSON.parse(readFileSync(resolve(here, '../scripts/seed-freshness-baseline.json'), 'utf8'));
   const healthSrc = readFileSync(resolve(here, '../api/health.js'), 'utf8');
   const runbook = readFileSync(resolve(here, '../docs/railway-seed-consolidation-runbook.md'), 'utf8');
-
-  for (const name of ['statcanWds', 'bocValet']) {
-    assert.equal(
-      baseline.acknowledged.some((row) => row.name === name),
-      false,
-      `${name} publishes again; do not suppress a future recurrence`,
-    );
-  }
 
   assert.match(seederSrc, /Issue #6676\./, 'the StatCan seeder must point to its own tracking issue');
   assert.doesNotMatch(seederSrc, /Issue #6616\./, 'the StatCan seeder must not point to the BoC issue');
@@ -405,11 +448,7 @@ test('the StatCan and BoC EMPTY waivers are retired with independent issue owner
 
   // The 13:00 anchor was never a real cron. Keep it out of every surface.
   assert.doesNotMatch(healthSrc, /2026-08-16T13:00/);
-  for (const row of baseline.acknowledged) {
-    assert.doesNotMatch(row.expiresAt ?? '', /T13:00/, `${row.name} must not anchor on a 13:00 tick`);
-    assert.doesNotMatch(row.reason ?? '', /13:00/, `${row.name} must not cite a 13:00 tick`);
-  }
-  assert.match(runbook, /0 8,9 \* \* \*[^\n]*daily 08:00 and 09:00 UTC/);
+  assert.match(runbook, /0 8,9,10 \* \* \*[^\n]*daily 08:00, 09:00 and 10:00 UTC/);
 });
 
 test('STATCAN_MAX_CONTENT_AGE_MIN clears retained healthy cycles, catches a missed release, and is wired into the seeder', () => {

@@ -1,0 +1,9 @@
+{
+  "description": "Pages whose own Search Console state the weekly snapshot records, one row each, and the weekly SEO readout email reports. Add a page while an experiment depends on it; remove it when the experiment closes.",
+  "pages": [
+    { "path": "/crises/how-many-wars/", "label": "How many wars", "issue": 11509 },
+    { "path": "/tools/live-military-flights/", "label": "Live military flights", "issue": 11509 },
+    { "path": "/tools/free-osint-tool/", "label": "Free OSINT tool", "issue": 11509 },
+    { "path": "/chokepoints/strait-of-hormuz/", "label": "Strait of Hormuz", "issue": 11509 }
+  ]
+}

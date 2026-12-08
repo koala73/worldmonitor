@@ -26,7 +26,8 @@ import {
   type WaitUntilCtx,
 } from '../../server/_shared/usage';
 import type { AuthKind } from '../../server/_shared/usage-identity';
-import { RETIRED_TOOLS, TOOL_REGISTRY } from './registry/index';
+import { TOOL_ALIASES } from './registry/index';
+import { emitTelemetry } from './telemetry';
 import type { McpAuthContext } from './types';
 
 // Which stage of the /mcp funnel produced the terminal Response. Set by the
@@ -44,17 +45,15 @@ export type McpPhase =
   // body-size rejections; the HTTP status on the same event separates them.
   | 'malformed'
   | 'transport'  // method/SSE-transport level (405, replay 4xx)
+  | 'protocol_version' // MCP-Protocol-Version header names a version this server does not serve (400)
+  | 'header_mismatch'  // 2026-07-28: a required request header is missing or disagrees with the body (-32020)
+  | 'invalid_meta'     // 2026-07-28: a required per-request _meta field is missing or malformed (-32602)
+  | 'method_not_found' // 2026-07-28: a removed or unknown method, answered 404 -32601
   | 'migration'  // a product-host alias was refused before auth or dispatch
+  | 'refusal'    // HTTP 200 isError:true account/entitlement refusal or start_upgrade -32002 business refusal
   | 'ok';        // served (JSON-RPC-level errors still ride HTTP 200 → ok)
 
-/**
- * Registry name lookup — cardinality bound for tool_name (#8403). Retired
- * names stay recorded so their remaining callers show up in Axiom before the
- * alias is removed.
- */
-const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set(
-  [...TOOL_REGISTRY, ...RETIRED_TOOLS].map((tool) => tool.name),
-);
+const REGISTERED_TOOL_NAMES: ReadonlySet<string> = TOOL_ALIASES.callableNames();
 
 /**
  * JSON-RPC methods this transport serves — cardinality bound for rpc_method
@@ -75,22 +74,116 @@ const SERVED_RPC_METHODS: ReadonlySet<string> = new Set([
   'resources/templates/list',
   'resources/read',
   'logging/setLevel',
+  // MCP 2026-07-28 (modern era only).
+  'server/discover',
+  'subscriptions/listen',
 ]);
 
 /** Fixed bucket for methods outside SERVED_RPC_METHODS — one cardinality slot. */
 const UNREGISTERED_RPC_METHOD = '_unregistered';
+
+const REQUESTED_TOOL_PATTERN = /^[a-z0-9_.-]{1,64}$/;
+/** Fixed bucket for a requested name outside REQUESTED_TOOL_PATTERN — one cardinality slot. */
+const INVALID_REQUESTED_TOOL = '<invalid>';
+
+/**
+ * Reduce a client-chosen tool name to a log-safe identifier (#9431): trimmed,
+ * lowercased, `[a-z0-9_.-]{1,64}`, or the fixed `<invalid>` bucket. Only the
+ * name is ever recorded, never arguments or other request content.
+ */
+export function sanitizeRequestedTool(raw: unknown): string {
+  if (typeof raw !== 'string') return INVALID_REQUESTED_TOOL;
+  const name = raw.trim().toLowerCase();
+  return REQUESTED_TOOL_PATTERN.test(name) ? name : INVALID_REQUESTED_TOOL;
+}
+
+/** Outcome of the tool that ran, mirrored from its mcp.toolcall line (#9431). */
+export interface McpToolOutcome {
+  errorKind: string | null;
+  resultBytes: number;
+  jmespathUsed: boolean;
+}
+
+const KNOWN_MCP_DENIAL_REASONS: ReadonlySet<string> = new Set([
+  'no-account',
+  'allowance-exhausted',
+  'upgrade-required',
+  'lapsed-subscription',
+  'payment-failed',
+  'quota-exceeded',
+  'already-subscribed',
+  'payment-in-progress',
+  'switch-in-place',
+  'pro-cancel-scheduled',
+  'account-deletion-in-progress',
+  'checkout-rate-limited',
+]);
+
+const KNOWN_MCP_OFFER_PLANS: ReadonlySet<string> = new Set([
+  'pro_monthly',
+  'pro_monthly_mcp',
+  'pro_annual',
+  'pro_business_monthly',
+  'pro_business_annual',
+  'api_starter',
+  'api_starter_annual',
+  'api_business',
+  'api_business_annual',
+]);
 
 export interface McpUsage {
   phase: McpPhase;
   authKind: AuthKind;
   customerId: string | null;
   principalId: string | null;
+  /** Numeric entitlement tier resolved by pre-checks (0 for free/anon, >= 1 for paid). */
+  tier: number;
+  /** Resolved entitlement planKey (e.g. 'free', 'pro_monthly', 'pro_monthly_mcp', 'api_starter'); null when unresolved/anon. */
+  planKey: string | null;
+  /** Bounded denial/refusal reason token when the request was refused; null otherwise. */
+  denialReason: string | null;
+  /** Bounded upgrade plan offered on a non-ChatGPT refusal; null on ChatGPT or non-refusal rows. */
+  offerPlan: string | null;
   /** Set true for surfaces that must not emit (OPTIONS/HEAD, manifest GET). */
   skip: boolean;
   /** Served JSON-RPC method, or `_unregistered` / null (#8403 cardinality). */
   rpcMethod: string | null;
-  /** tools/call name when it matches TOOL_REGISTRY; never raw client input (#8403). */
+  /** tools/call name when it is callable (registry, alias, or retired); never raw client input (#8403). */
   toolName: string | null;
+  /** Sanitized name of a tool the caller asked for that this server does not serve (#9431). */
+  requestedTool: string | null;
+  /** Set by recordToolCall when a tool ran; null otherwise (#9431). */
+  toolOutcome: McpToolOutcome | null;
+  /** MCP-Protocol-Version the client sent: a known revision, 'other', or null when absent. */
+  protocolVersion: string | null;
+  /** 'modern' once a request takes the 2026-07-28 per-request path (api/mcp/modern.ts). */
+  era: McpEra;
+  /** clientInfo.name the request declares, bounded by declaredClientName; null when it names none. */
+  clientName: string | null;
+  /** Enterprise contract account a tools/call charged; set by dispatch. */
+  accountId?: string | null;
+  /** That charge fell past the contract allowance (overage); set by dispatch. */
+  overage?: boolean | null;
+  /** Set true on refusal responses so legacy SSE streams never store them for Last-Event-ID replay. */
+  noReplay?: boolean;
+}
+
+/** Protocol era of a request: initialize-based legacy, or 2026-07-28 modern. */
+export type McpEra = 'legacy' | 'modern';
+
+// Every published MCP revision. The header is client-chosen, so anything else
+// collapses to 'other' to keep the Axiom dimension bounded (#8403). Add new
+// revisions here when the spec publishes them.
+const KNOWN_PROTOCOL_VERSIONS: ReadonlySet<string> = new Set([
+  '2024-11-05',
+  '2025-03-26',
+  '2025-06-18',
+  '2025-11-25',
+  '2026-07-28',
+]);
+
+export function setUsageProtocolVersion(usage: McpUsage, header: string | null): void {
+  usage.protocolVersion = header === null ? null : KNOWN_PROTOCOL_VERSIONS.has(header) ? header : 'other';
 }
 
 export function createMcpUsage(): McpUsage {
@@ -99,34 +192,99 @@ export function createMcpUsage(): McpUsage {
     authKind: 'anon',
     customerId: null,
     principalId: null,
+    tier: 0,
+    planKey: null,
+    denialReason: null,
+    offerPlan: null,
     skip: false,
     rpcMethod: null,
     toolName: null,
+    requestedTool: null,
+    toolOutcome: null,
+    protocolVersion: null,
+    era: 'legacy',
+    clientName: null,
   };
 }
 
-/**
- * Record the JSON-RPC method (and, for tools/call, a registry-bounded tool
- * name) on the usage accumulator. Call once the envelope has been parsed —
- * before auth branches that may return early — so Axiom can distinguish
- * initialize / tools/list / tools/call without joining anything (#8403).
- *
- * Both fields are cardinality-bounded: methods outside SERVED_RPC_METHODS map
- * to `_unregistered`; tool names outside TOOL_REGISTRY stay null.
- */
+export function setUsageEntitlement(
+  usage: McpUsage,
+  ent: { tier?: number; planKey?: string },
+): void {
+  if (typeof ent.tier === 'number' && Number.isFinite(ent.tier) && ent.tier >= 0) {
+    usage.tier = ent.tier;
+  }
+  if (typeof ent.planKey === 'string' && ent.planKey.trim().length > 0) {
+    usage.planKey = ent.planKey.trim().slice(0, 64);
+  }
+}
+
+export function setUsageRefusal(
+  usage: McpUsage | undefined,
+  refusal: { denialReason: string; offerPlan?: string | null; phase?: McpPhase },
+): void {
+  if (!usage) return;
+  if (refusal.phase) usage.phase = refusal.phase;
+  usage.denialReason = KNOWN_MCP_DENIAL_REASONS.has(refusal.denialReason)
+    ? refusal.denialReason
+    : null;
+  usage.offerPlan = typeof refusal.offerPlan === 'string' && KNOWN_MCP_OFFER_PLANS.has(refusal.offerPlan)
+    ? refusal.offerPlan
+    : null;
+}
+
 export function setUsageRpc(
   usage: McpUsage,
   method: string,
   toolCallName?: unknown,
 ): void {
   usage.rpcMethod = SERVED_RPC_METHODS.has(method) ? method : UNREGISTERED_RPC_METHOD;
+  usage.requestedTool = null;
   if (usage.rpcMethod !== 'tools/call') {
     usage.toolName = null;
     return;
   }
-  usage.toolName = typeof toolCallName === 'string' && REGISTERED_TOOL_NAMES.has(toolCallName)
-    ? toolCallName
-    : null;
+  if (typeof toolCallName === 'string' && REGISTERED_TOOL_NAMES.has(toolCallName)) {
+    usage.toolName = toolCallName;
+    return;
+  }
+  usage.toolName = null;
+  usage.requestedTool = sanitizeRequestedTool(toolCallName);
+}
+
+/** describe_tool answered `unknown_tool` for this name (#9431). */
+export function setUsageDescribeMiss(usage: McpUsage, requestedName: unknown): void {
+  usage.requestedTool = sanitizeRequestedTool(requestedName);
+}
+
+/** The mcp.toolcall line, keyed exactly as MCP_TOOLCALL_TELEMETRY_KEYS allows. */
+export interface McpToolCallLine {
+  tool: string;
+  auth_kind: string;
+  user_id: string;
+  latency_ms: number;
+  bytes_pre_jmespath: number;
+  bytes_post_jmespath: number;
+  jmespath_used: boolean;
+  jmespath_failed: string | null;
+  ok: boolean;
+  error_kind?: 'client_4xx' | 'source_unavailable' | 'server_error';
+  budget_exceeded: boolean;
+}
+
+/**
+ * The one recording point for a tool that ran: emits the `mcp.toolcall`
+ * console line and copies its outcome onto the request's wm_api_usage row,
+ * so the two can never disagree (#9431).
+ */
+export function recordToolCall(usage: McpUsage | undefined, line: McpToolCallLine): void {
+  emitTelemetry('mcp.toolcall', { ...line });
+  if (!usage) return;
+  usage.toolOutcome = {
+    errorKind: line.error_kind ?? null,
+    resultBytes: line.bytes_pre_jmespath,
+    jmespathUsed: line.jmespath_used,
+  };
 }
 
 /** Attribute the resolved principal. env_key principals are operator keys —
@@ -158,7 +316,7 @@ export function setUsageContext(usage: McpUsage, context: McpAuthContext): void 
   usage.authKind = 'enterprise_api_key';
 }
 
-export function mcpReasonFor(phase: McpPhase, status: number): RequestReason {
+export function mcpReasonFor(phase: McpPhase, status: number, denialReason?: string | null): RequestReason {
   switch (phase) {
     case 'auth':
       return status === 503 ? 'auth_unavailable' : 'auth_401';
@@ -176,10 +334,38 @@ export function mcpReasonFor(phase: McpPhase, status: number): RequestReason {
       if (status === 429) return 'rate_limit_429';
       if (status === 503) return 'rate_limit_degraded';
       return 'ok';
+    case 'refusal':
+      switch (denialReason) {
+        case 'allowance-exhausted':
+          return 'mcp_refusal_allowance_exhausted';
+        case 'payment-failed':
+          return 'mcp_refusal_payment_failed';
+        case 'quota-exceeded':
+          return 'mcp_refusal_quota_exceeded';
+        case 'lapsed-subscription':
+          return 'mcp_refusal_lapsed_subscription';
+        case 'already-subscribed':
+        case 'payment-in-progress':
+        case 'switch-in-place':
+        case 'pro-cancel-scheduled':
+        case 'account-deletion-in-progress':
+        case 'checkout-rate-limited':
+          return 'mcp_refusal_start_upgrade';
+        default:
+          return 'mcp_refusal_upgrade_required';
+      }
     case 'malformed':
       return 'malformed_request';
     case 'transport':
       return status === 405 ? 'method_not_allowed' : 'malformed_request';
+    case 'protocol_version':
+      return 'unsupported_protocol_version';
+    case 'header_mismatch':
+      return 'header_mismatch';
+    case 'invalid_meta':
+      return 'invalid_request_meta';
+    case 'method_not_found':
+      return 'unknown_route';
     case 'migration':
       return 'canonical_endpoint_required';
     default:
@@ -231,11 +417,8 @@ export function emitMcpRequestEvent(
       customerId: usage.customerId,
       principalId: usage.principalId,
       authKind: usage.authKind,
-      // Tier/planKey are not re-resolved here — the pre-checks consume the
-      // entitlement internally and the extra lookup isn't worth a second
-      // Convex round-trip per request. Join on customer_id in Axiom instead.
-      tier: 0,
-      planKey: null,
+      tier: usage.tier,
+      planKey: usage.planKey,
       country: deriveCountry(req),
       ipCity: deriveIpCity(req),
       ipRegion: deriveIpRegion(req),
@@ -250,9 +433,25 @@ export function emitMcpRequestEvent(
       acceptLanguage: deriveAcceptLanguage(req),
       host: deriveHost(req),
       sentryTraceId: deriveSentryTraceId(req),
-      reason: mcpReasonFor(usage.phase, res.status),
+      reason: mcpReasonFor(usage.phase, res.status, usage.denialReason),
       rpcMethod: usage.rpcMethod,
       toolName: usage.toolName,
+      // Cardinality bound (#8403): requested_tool is client-chosen, so it is
+      // written only for authenticated callers. Anonymous tools/call traffic
+      // is almost all scanners that fail auth anyway; letting it in would let
+      // anyone mint unbounded values in the Axiom dimension.
+      requestedTool: usage.authKind === 'anon' ? null : usage.requestedTool,
+      toolErrorKind: usage.toolOutcome?.errorKind ?? (usage.denialReason ? 'refusal' : null),
+      toolResultBytes: usage.toolOutcome?.resultBytes ?? null,
+      toolJmespath: usage.toolOutcome?.jmespathUsed ?? null,
+      mcpProtocolVersion: usage.protocolVersion,
+      mcpEra: usage.era,
+      // Same cardinality rule as requested_tool: client-chosen, so only for callers that authenticated.
+      mcpClientName: usage.authKind === 'anon' ? null : usage.clientName,
+      accountId: usage.accountId ?? null,
+      overage: usage.overage ?? null,
+      denialReason: usage.denialReason,
+      offerPlan: usage.offerPlan,
     });
     emitUsageEvents(ctx, [event]);
   } catch {

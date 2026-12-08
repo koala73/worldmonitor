@@ -16,7 +16,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const gasRaw = JSON.parse(readFileSync(resolve(__dirname, '../scripts/data/pipelines-gas.json'), 'utf-8')) as { pipelines: Record<string, any> };
 const oilRaw = JSON.parse(readFileSync(resolve(__dirname, '../scripts/data/pipelines-oil.json'), 'utf-8')) as { pipelines: Record<string, any> };
 
-const VALID_BADGES = new Set(['flowing', 'reduced', 'offline', 'disputed']);
+const VALID_BADGES = new Set(['flowing', 'reduced', 'offline', 'disputed', 'cancelled', 'closed']);
 
 describe('PipelineStatusPanel bootstrap path — every raw pipeline yields a valid badge', () => {
   test('gas registry — every entry produces a valid public badge', () => {
@@ -51,20 +51,42 @@ describe('PipelineStatusPanel bootstrap path — every raw pipeline yields a val
     assert.equal(derivePipelinePublicBadge({}), 'disputed');
   });
 
-  test('known Nord Stream 1 entry derives "offline" (paperwork + operator + sanction)', () => {
+  test('Nord Stream 1 is offline with fresh evidence and disputed after 14 days', () => {
     const ns1 = gasRaw.pipelines['nord-stream-1'];
     assert.ok(ns1, 'nord-stream-1 should exist in curated registry');
-    assert.equal(derivePipelinePublicBadge(ns1.evidence, Date.parse('2026-04-22T12:00:00Z')), 'offline');
+    assert.equal(derivePipelinePublicBadge(ns1.evidence, Date.parse('2026-11-25T12:00:00Z')), 'offline');
+    const evidenceTime = Date.parse(ns1.evidence.lastEvidenceUpdate);
+    const freshnessWindow = 14 * 24 * 60 * 60 * 1000;
+    assert.equal(derivePipelinePublicBadge(ns1.evidence, evidenceTime + freshnessWindow), 'offline');
+    assert.equal(derivePipelinePublicBadge(ns1.evidence, evidenceTime + freshnessWindow + 1), 'disputed');
   });
 
-  test('known Druzhba-South entry derives "disputed" (stale evidence 2026-04 fixture)', () => {
-    // Druzhba-South evidence.lastEvidenceUpdate is 2026-04-22 (fresh), with
-    // reduced physical state. Badge should be "reduced" when NOW is close
-    // to that date.
-    const druzhbaS = oilRaw.pipelines['druzhba-south'];
-    assert.ok(druzhbaS, 'druzhba-south should exist in curated registry');
-    assert.equal(derivePipelinePublicBadge(druzhbaS.evidence, Date.parse('2026-04-22T12:00:00Z')), 'reduced');
+  test('known Greenstream entry derives "reduced" while fresh and "disputed" once stale', () => {
+    // Greenstream evidence is the ENTSOG Gela entry reading for gas day
+    // 4 December 2026 (lastEvidenceUpdate 2026-12-05), physical state reduced.
+    const greenstream = gasRaw.pipelines['greenstream'];
+    assert.ok(greenstream, 'greenstream should exist in curated registry');
+    assert.equal(derivePipelinePublicBadge(greenstream.evidence, Date.parse('2026-12-06T12:00:00Z')), 'reduced');
     // And demote to disputed if we pretend 60 days have passed with no update.
-    assert.equal(derivePipelinePublicBadge(druzhbaS.evidence, Date.parse('2026-06-22T12:00:00Z')), 'disputed');
+    assert.equal(derivePipelinePublicBadge(greenstream.evidence, Date.parse('2027-02-03T12:00:00Z')), 'disputed');
+  });
+
+  test('NEL agrees with Nord Stream 1: both offline on the same zero-flow ENTSOG reading (#11885)', () => {
+    const nel = gasRaw.pipelines['nel-pipeline-germany'];
+    const at = Date.parse('2026-12-06T12:00:00Z');
+    assert.equal(derivePipelinePublicBadge(nel.evidence, at), 'offline');
+    assert.match(nel.evidence.operatorStatement.url, /operatorKey=DE-TSO-0017&pointKey=ITP-00247/);
+  });
+
+  test('Keystone XL and Kirkuk–Haifa keep their terminal lifecycle long after the evidence date', () => {
+    const later = Date.parse('2026-11-25T12:00:00Z');
+    assert.equal(derivePipelinePublicBadge(oilRaw.pipelines['keystone-xl-cancelled'].evidence, later), 'cancelled');
+    assert.equal(derivePipelinePublicBadge(oilRaw.pipelines['kirkuk-haifa-idle'].evidence, later), 'closed');
+  });
+
+  test('operator labels carry no missing-share or missing-owner placeholders', () => {
+    for (const p of [...Object.values(gasRaw.pipelines), ...Object.values(oilRaw.pipelines)]) {
+      assert.doesNotMatch(p.operator, /unknown/i, `${p.id}: operator=${p.operator}`);
+    }
   });
 });

@@ -31,6 +31,7 @@ export interface GetSummarizeArticleCacheRequest {
 export interface ListFeedDigestRequest {
   variant: string;
   lang: string;
+  category: string;
 }
 
 export interface ListFeedDigestResponse {
@@ -59,6 +60,10 @@ export interface NewsItem {
   snippet: string;
   tickers: string[];
   credibilityScore: number;
+  linkVerified: boolean;
+  originPublisher: string;
+  publisherName: string;
+  credibilityUnassessed: boolean;
 }
 
 export interface ThreatClassification {
@@ -97,6 +102,8 @@ export interface DigestCoverage {
   servedStale: boolean;
   staleAgeSeconds: number;
   staleReason: string;
+  itemsConsidered: number;
+  publishersConsidered: number;
 }
 
 export interface ListCountryHeadlinesRequest {
@@ -120,6 +127,110 @@ export interface CountryHeadline {
   title: string;
   link: string;
   publishedAt: number;
+}
+
+export interface ListMediaPerspectiveRequest {
+  subjectCountry: string;
+  outletCountries: string[];
+  audience: string;
+  windowHours: number;
+  outletRegions: string[];
+}
+
+export interface ListMediaPerspectiveResponse {
+  subjectCountry: string;
+  windowHours: number;
+  groups: MediaPerspectiveGroup[];
+  noCoverageCountries: string[];
+  unattributedCount: number;
+  state: string;
+  feedTotal: number;
+  feedCached: number;
+  readAt: string;
+}
+
+export interface MediaPerspectiveGroup {
+  homeCountry: string;
+  audience: string;
+  outletCount: number;
+  headlineCount: number;
+  framing?: MediaPerspectiveFramingCounts;
+  headlines: MediaPerspectiveHeadline[];
+}
+
+export interface MediaPerspectiveFramingCounts {
+  favorable: number;
+  neutral: number;
+  critical: number;
+  hostile: number;
+  unlabeled: number;
+  method: string;
+  model: string;
+  promptVersion: string;
+}
+
+export interface MediaPerspectiveHeadline {
+  title: string;
+  englishTitle: string;
+  titleLanguage: string;
+  outlet: string;
+  publisherFamily: string;
+  tier: number;
+  ownershipClass: string;
+  stateAffiliated: string;
+  propagandaRisk: string;
+  framing: string;
+  publishedAt: number;
+  link: string;
+}
+
+export interface ListNewsPoolRequest {
+  languages: string[];
+  editions: string[];
+  category: string;
+}
+
+export interface ListNewsPoolResponse {
+  items: NewsPoolItem[];
+  cells: NewsPoolCell[];
+  state: string;
+  generatedAt: string;
+}
+
+export interface NewsPoolItem {
+  item?: NewsItem;
+  language: string;
+  editions: string[];
+  category: string;
+}
+
+export interface NewsPoolCell {
+  edition: string;
+  language: string;
+  state: string;
+  items: number;
+  staleAgeSeconds: number;
+  generatedAt: string;
+}
+
+export interface ListSourceItemsRequest {
+  editions: string[];
+  category: string;
+  sources: string[];
+  lang: string;
+}
+
+export interface ListSourceItemsResponse {
+  items: NewsItem[];
+  sources: SourceItemsState[];
+  generatedAt: string;
+}
+
+export interface SourceItemsState {
+  source: string;
+  state: string;
+  edition: string;
+  items: number;
 }
 
 export interface ListLabelChangesRequest {
@@ -249,6 +360,115 @@ export interface ClaimHeadline {
   publishedAt: number;
 }
 
+export interface VerifyClaimPhysicalRequest {
+  claim: string;
+  lat?: number;
+  lon?: number;
+  claimedAtMs?: number;
+  mediaUrls: string[];
+}
+
+export interface VerifyClaimPhysicalResponse {
+  physicalState: string;
+  observations: PhysicalSensorObservation[];
+  mediaOrigins: PhysicalMediaOrigin[];
+  verdictTrace?: PhysicalVerdictTrace;
+  degraded: boolean;
+  caveat: string;
+  generatedAtMs: number;
+}
+
+export interface PhysicalSensorObservation {
+  modality: string;
+  state: string;
+  summary: string;
+  observedAtMs?: number;
+  distanceKm?: number;
+  cloudCoverPct?: number;
+  sourceKey: string;
+  evidenceIds: string[];
+  reasonCode: string;
+}
+
+export interface PhysicalMediaOrigin {
+  originId: string;
+  canonicalUrl: string;
+  firstSeenAt: string;
+  firstSeenUploader: string;
+  itemCount: number;
+  repostCount: number;
+  recycledAcrossWindows: boolean;
+  priorSeenAt: string;
+  priorTitle: string;
+}
+
+export interface PhysicalVerdictTrace {
+  claim: string;
+  claimCategory: string;
+  resolvedSpacetime?: PhysicalSpacetime;
+  locationAbstained: boolean;
+  sensorsQueried: string[];
+  evidenceIds: string[];
+  rulesEvaluated: string[];
+  overrides: PhysicalVerdictOverride[];
+  finalState: string;
+}
+
+export interface PhysicalSpacetime {
+  lat: number;
+  lon: number;
+  radiusKm: number;
+  windowStartMs: number;
+  windowEndMs: number;
+  source: string;
+  locationConfidence: number;
+  placeLabel: string;
+}
+
+export interface PhysicalVerdictOverride {
+  ruleId: string;
+  fromState: string;
+  toState: string;
+  reason: string;
+}
+
+export interface SearchHeadlinesRequest {
+  query: string;
+  variant: string;
+  lang: string;
+}
+
+export interface SearchHeadlinesResponse {
+  headlines: HeadlineMatch[];
+  searchedHeadlines: number;
+  windowHours: number;
+  state: string;
+  newestServedAt: number;
+}
+
+export interface HeadlineMatch {
+  source: string;
+  title: string;
+  link: string;
+  publishedAt: number;
+  lastServedAt: number;
+}
+
+export interface ListSentAlertsRequest {
+}
+
+export interface ListSentAlertsResponse {
+  alerts: SentAlert[];
+  state: string;
+}
+
+export interface SentAlert {
+  title: string;
+  source: string;
+  link: string;
+  sentAt: number;
+}
+
 export type StoryPhase = "STORY_PHASE_UNSPECIFIED" | "STORY_PHASE_BREAKING" | "STORY_PHASE_DEVELOPING" | "STORY_PHASE_SUSTAINED" | "STORY_PHASE_FADING";
 
 export type SummarizeStatus = "SUMMARIZE_STATUS_UNSPECIFIED" | "SUMMARIZE_STATUS_SUCCESS" | "SUMMARIZE_STATUS_CACHED" | "SUMMARIZE_STATUS_SKIPPED" | "SUMMARIZE_STATUS_ERROR";
@@ -357,6 +577,7 @@ export class NewsServiceClient {
     const params = new URLSearchParams();
     if (req.variant != null && req.variant !== "") params.set("variant", String(req.variant));
     if (req.lang != null && req.lang !== "") params.set("lang", String(req.lang));
+    if (req.category != null && req.category !== "") params.set("category", String(req.category));
     const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
 
     const headers: Record<string, string> = {
@@ -401,6 +622,90 @@ export class NewsServiceClient {
     }
 
     return await resp.json() as ListCountryHeadlinesResponse;
+  }
+
+  async listMediaPerspective(req: ListMediaPerspectiveRequest, options?: NewsServiceCallOptions): Promise<ListMediaPerspectiveResponse> {
+    let path = "/api/news/v1/list-media-perspective";
+    const params = new URLSearchParams();
+    if (req.subjectCountry != null && req.subjectCountry !== "") params.set("subject_country", String(req.subjectCountry));
+    if (req.outletCountries && req.outletCountries.length > 0) req.outletCountries.forEach(v => params.append("outlet_countries", v));
+    if (req.audience != null && req.audience !== "") params.set("audience", String(req.audience));
+    if (req.windowHours != null && req.windowHours !== 0) params.set("window_hours", String(req.windowHours));
+    if (req.outletRegions && req.outletRegions.length > 0) req.outletRegions.forEach(v => params.append("outlet_regions", v));
+    const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as ListMediaPerspectiveResponse;
+  }
+
+  async listNewsPool(req: ListNewsPoolRequest, options?: NewsServiceCallOptions): Promise<ListNewsPoolResponse> {
+    let path = "/api/news/v1/list-news-pool";
+    const params = new URLSearchParams();
+    if (req.languages && req.languages.length > 0) req.languages.forEach(v => params.append("languages", v));
+    if (req.editions && req.editions.length > 0) req.editions.forEach(v => params.append("editions", v));
+    if (req.category != null && req.category !== "") params.set("category", String(req.category));
+    const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as ListNewsPoolResponse;
+  }
+
+  async listSourceItems(req: ListSourceItemsRequest, options?: NewsServiceCallOptions): Promise<ListSourceItemsResponse> {
+    let path = "/api/news/v1/list-source-items";
+    const params = new URLSearchParams();
+    if (req.editions && req.editions.length > 0) req.editions.forEach(v => params.append("editions", v));
+    if (req.category != null && req.category !== "") params.set("category", String(req.category));
+    if (req.sources && req.sources.length > 0) req.sources.forEach(v => params.append("sources", v));
+    if (req.lang != null && req.lang !== "") params.set("lang", String(req.lang));
+    const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as ListSourceItemsResponse;
   }
 
   async listLabelChanges(req: ListLabelChangesRequest, options?: NewsServiceCallOptions): Promise<ListLabelChangesResponse> {
@@ -550,6 +855,107 @@ export class NewsServiceClient {
     }
 
     return await resp.json() as SearchClaimHeadlinesResponse;
+  }
+
+  async verifyClaimPhysical(req: VerifyClaimPhysicalRequest, options?: NewsServiceCallOptions): Promise<VerifyClaimPhysicalResponse> {
+    let path = "/api/news/v1/verify-claim-physical";
+    const url = this.baseURL + path;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(req),
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as VerifyClaimPhysicalResponse;
+  }
+
+  async searchHeadlines(req: SearchHeadlinesRequest, options?: NewsServiceCallOptions): Promise<SearchHeadlinesResponse> {
+    let path = "/api/news/v1/search-headlines";
+    const params = new URLSearchParams();
+    if (req.query != null && req.query !== "") params.set("query", String(req.query));
+    if (req.variant != null && req.variant !== "") params.set("variant", String(req.variant));
+    if (req.lang != null && req.lang !== "") params.set("lang", String(req.lang));
+    const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as SearchHeadlinesResponse;
+  }
+
+  async searchHeadlineArchive(req: SearchHeadlinesRequest, options?: NewsServiceCallOptions): Promise<SearchHeadlinesResponse> {
+    let path = "/api/news/v1/search-headline-archive";
+    const params = new URLSearchParams();
+    if (req.query != null && req.query !== "") params.set("query", String(req.query));
+    if (req.variant != null && req.variant !== "") params.set("variant", String(req.variant));
+    if (req.lang != null && req.lang !== "") params.set("lang", String(req.lang));
+    const url = this.baseURL + path + (params.toString() ? "?" + params.toString() : "");
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as SearchHeadlinesResponse;
+  }
+
+  async listSentAlerts(_req: ListSentAlertsRequest, options?: NewsServiceCallOptions): Promise<ListSentAlertsResponse> {
+    let path = "/api/news/v1/list-sent-alerts";
+    const url = this.baseURL + path;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...this.defaultHeaders,
+      ...options?.headers,
+    };
+
+    const resp = await this.fetchFn(url, {
+      method: "GET",
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!resp.ok) {
+      return this.handleError(resp);
+    }
+
+    return await resp.json() as ListSentAlertsResponse;
   }
 
   private async handleError(resp: Response): Promise<never> {

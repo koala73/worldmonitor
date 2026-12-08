@@ -45,7 +45,11 @@ import {
   projectCrossStraitActivityBootstrap,
   writeSourceHealth,
 } from '../scripts/seed-cross-strait-activity.mjs';
-import { isCrossStraitActivitySnapshot } from '../src/components/cross-strait-activity-summary';
+import {
+  buildCrossStraitActivityPanelModel,
+  isCrossStraitActivitySnapshot,
+} from '../src/components/cross-strait-activity-summary';
+import { withoutContentFreshness } from './helpers/cross-strait-observations.mjs';
 
 const fixtureRoot = resolve(import.meta.dirname, 'fixtures/cross-strait-activity');
 const fixture = (name: string) => readFileSync(resolve(fixtureRoot, name), 'utf8');
@@ -321,6 +325,85 @@ describe('quantified cross-Strait activity (#5575)', () => {
 
     assert.equal(observation.categories.plaAircraftSorties, 29);
     assert.ok(elapsedMs < 1_500, `expected bounded linear report-body scan, took ${Math.round(elapsedMs)}ms`);
+  });
+
+  it('rejects a report padded with repeated window openers in linear time', () => {
+    // With no "(UTC+8)" to end on, every "6 a.m." start used to rescan the
+    // rest of the body, once per later "to 6 a.m.".
+    const hostileDetail = fixture('mnd-detail.html').replace(
+      '<p>1.Date:',
+      `<p>${'6 a.m. Jan 1 to '.repeat(4_096)}</p><p>1.Date:`,
+    ).replaceAll('(UTC+8)', '(local)');
+    const startedAt = performance.now();
+    assert.throws(
+      () => parseTaiwanMndDetail(hostileDetail, {
+        sourceUrl: 'https://www.mnd.gov.tw/en/News/PLAAct/87151',
+        retrievedAt,
+        expectedPublicationDay: '2026-07-25',
+      }),
+      /^Error: MND_REPORTING_WINDOW_/,
+    );
+    const elapsedMs = performance.now() - startedAt;
+    assert.ok(elapsedMs < 250, `expected a bounded window scan, took ${Math.round(elapsedMs)}ms`);
+  });
+
+  it('finds the reporting window after an earlier (UTC+8) mention', () => {
+    const html = fixture('mnd-detail.html').replace(
+      '<p>1.Date:',
+      '<p>All times are Taiwan time (UTC+8).</p><p>1.Date:',
+    );
+    const observation = parseTaiwanMndDetail(html, {
+      sourceUrl: 'https://www.mnd.gov.tw/en/News/PLAAct/87151',
+      retrievedAt,
+      expectedPublicationDay: '2026-07-25',
+    });
+    assert.equal(observation.reportingDay, '2026-07-25');
+    assert.equal(observation.reportingPeriod.start, '2026-07-23T22:00:00.000Z');
+  });
+
+  it('finds the reporting window after many earlier (UTC+8) mentions', () => {
+    const html = fixture('mnd-detail.html').replace(
+      '<p>1.Date:',
+      `<p>${'Taiwan time (UTC+8). '.repeat(12)}</p><p>1.Date:`,
+    );
+    const observation = parseTaiwanMndDetail(html, {
+      sourceUrl: 'https://www.mnd.gov.tw/en/News/PLAAct/87151',
+      retrievedAt,
+      expectedPublicationDay: '2026-07-25',
+    });
+    assert.equal(observation.reportingDay, '2026-07-25');
+  });
+
+  it('rejects a report full of (UTC+8) mentions without a window in bounded time', () => {
+    const hostileDetail = fixture('mnd-detail.html').replace(
+      '<p>1.Date:',
+      `<p>${'6 a.m. Jan 1 (UTC+8) '.repeat(4_096)}</p><p>1.Date:`,
+    );
+    const startedAt = performance.now();
+    // The first "6 a.m. Jan 1" pairs with the real window's "to 6 a.m. Jul. 25",
+    // as the full regex would pair them, and that span is rejected as invalid.
+    assert.throws(
+      () => parseTaiwanMndDetail(hostileDetail, {
+        sourceUrl: 'https://www.mnd.gov.tw/en/News/PLAAct/87151',
+        retrievedAt,
+        expectedPublicationDay: '2026-07-25',
+      }),
+      /^Error: MND_REPORTING_WINDOW_/,
+    );
+    const elapsedMs = performance.now() - startedAt;
+    assert.ok(elapsedMs < 250, `expected a bounded marker scan, took ${Math.round(elapsedMs)}ms`);
+  });
+
+  it('rejects a report with no (UTC+8) window marker', () => {
+    const html = fixture('mnd-detail.html').replaceAll('(UTC+8)', '(local)');
+    assert.throws(
+      () => parseTaiwanMndDetail(html, {
+        sourceUrl: 'https://www.mnd.gov.tw/en/News/PLAAct/87151',
+        retrievedAt,
+        expectedPublicationDay: '2026-07-25',
+      }),
+      /^Error: MND_REPORTING_WINDOW_MISSING$/,
+    );
   });
 
   it('keeps deep ancestry lookups linear when near-limit closing tags do not match', () => {
@@ -1425,6 +1508,53 @@ describe('quantified cross-Strait activity (#5575)', () => {
     );
   });
 
+  it('marks reviewed Japan reports stale once they age past the content window', () => {
+    const mnd = parseTaiwanMndDetail(fixture('mnd-detail.html'), {
+      sourceUrl: 'https://www.mnd.gov.tw/en/News/PLAAct/87151',
+      retrievedAt,
+      expectedPublicationDay: '2026-07-25',
+    });
+    const japanFreshness = (generatedAt: string) => {
+      const snapshot = buildCrossStraitActivitySnapshot({
+        generatedAt,
+        previousSnapshot: null,
+        mndOutcome: { ok: true, requestCount: 2, observations: [mnd] },
+        japanOutcome: { ok: true, requestCount: 1, availableDocumentUrls: [] },
+      });
+      const japan = snapshot.observations.filter((row: { sourceId: string }) => row.sourceId === 'japan-mod');
+      for (const row of japan) assert.equal(validateDecisionSignalProvenance(row.provenance).ok, true);
+      return {
+        snapshot,
+        states: Object.fromEntries(japan.map((row: { reportingDay: string; provenance: any }) => [
+          row.reportingDay,
+          row.provenance.claims.content_freshness.value,
+        ])),
+      };
+    };
+
+    const july = japanFreshness('2026-07-25T09:00:00.000Z');
+    assert.equal(july.states['2026-07-21'].state, 'current');
+    assert.equal(july.states['2026-07-06'].state, 'stale');
+
+    const november = japanFreshness('2026-11-25T00:20:41.404Z');
+    assert.deepEqual(november.states['2026-07-21'], {
+      state: 'stale',
+      assessedAt: '2026-11-25T00:20:41.404Z',
+      contentAsOf: '2026-07-20T21:00:00.000Z',
+    });
+    assert.equal(november.states['2026-07-06'].state, 'stale');
+
+    const model = buildCrossStraitActivityPanelModel(november.snapshot);
+    assert.deepEqual(model.japan.map((row) => row.reportingLabel), [
+      '2026-07-21 · 127 days old; not current activity',
+      '2026-07-06 · 142 days old; not current activity',
+    ]);
+    assert.equal(
+      buildCrossStraitActivityPanelModel(july.snapshot).japan[0].reportingLabel,
+      '2026-07-21',
+    );
+  });
+
   it('enforces streamed response limits and the staged request ceiling', async () => {
     await assert.rejects(
       () => readBoundedTextResponse(new Response('unavailable', { status: 503 }), 64),
@@ -1798,10 +1928,10 @@ describe('quantified cross-Strait activity (#5575)', () => {
         ?.unreviewedCandidateCount,
     );
     assert.deepEqual(
-      snapshot.observations.filter((row: { sourceId: string }) => row.sourceId === 'japan-mod'),
-      previousSnapshot.observations.filter(
+      withoutContentFreshness(snapshot.observations.filter((row: { sourceId: string }) => row.sourceId === 'japan-mod')),
+      withoutContentFreshness(previousSnapshot.observations.filter(
         (row: { sourceId: string }) => row.sourceId === 'japan-mod',
-      ),
+      )),
     );
   });
 
@@ -3984,7 +4114,10 @@ describe('quantified cross-Strait activity (#5575)', () => {
     if (failure === 'timeout') assert.equal(detailCalls[0], original.sourceUrl);
     assert.equal(new Set(detailCalls).size, failure === 'timeout' ? MND_REFRESH_DETAIL_REQUESTS_PER_RUN : 0);
     assert.ok(mnd.requestDiagnostics.every((row: { purpose: string }) => row.purpose === 'refresh'));
-    assert.deepEqual(snapshot.observations, previousSnapshot.observations);
+    assert.deepEqual(
+      withoutContentFreshness(snapshot.observations),
+      withoutContentFreshness(previousSnapshot.observations),
+    );
   });
   }
 

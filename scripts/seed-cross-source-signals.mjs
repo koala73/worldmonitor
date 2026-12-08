@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 
 import { pathToFileURL } from 'node:url';
+import { calendarIsoDate } from './_calendar-date.mjs';
 import { loadEnvFile, runSeed, getRedisCredentials } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { CII_RISK_SCORE_CACHE_KEYS } from './_cii-risk-cache-keys.mjs';
+import { ciiCountryAt } from './shared/cii-country-borders.mjs';
 import { regionForCountry } from './shared/geography.js';
+import iso3ToIso2 from './shared/iso3-to-iso2.json' with { type: 'json' };
 import { physicalDivergenceStaleReason } from './shared/physical-divergence-staleness.js';
+import { countryDisplayName } from './shared/country-mention.js';
+import { OTHER_FIRE_REGION } from './wildfire/fire-country.mjs';
 import { METHODOLOGY_VERSION as PHYSICAL_DIVERGENCE_METHODOLOGY_VERSION } from './lib/physical-divergence.mjs';
 
 loadEnvFile(import.meta.url);
@@ -33,6 +38,8 @@ const SOURCE_KEYS = [
   'infra:outages:v1',
   'wildfire:fires:v1',
   `displacement:summary:v1:${new Date().getFullYear()}`,
+  'displacement:border-uk:v1',
+  'displacement:idmc-idu:v1',
   'forecast:predictions:v2',
   'gdelt:intel:tone:military',
   'gdelt:intel:tone:nuclear',
@@ -53,12 +60,14 @@ const SOURCE_MAX_AGE_MIN = Object.freeze({
   'market:stocks-bootstrap:v1': 30,
   'market:commodities-bootstrap:v1': 30,
   'cyber:threats-bootstrap:v2': 240,
-  'supply_chain:shipping:v2': 420,
+  'supply_chain:shipping:v2': 1140,
   'sanctions:pressure:v1': 720,
   'seismology:earthquakes:v1': 30,
   'radiation:observations:v1': 30,
   'infra:outages:v1': 30,
   'wildfire:fires:v1': 360,
+  'displacement:border-uk:v1': 2880,
+  'displacement:idmc-idu:v1': 2880,
   'forecast:predictions:v2': 90,
   'weather:alerts:v1': 45,
   'market:physical-divergence:v1': 2160,
@@ -97,6 +106,12 @@ const REGION_THEATER_MAP = {
   'south asia': 'South Asia',
   'india': 'South Asia',
   'pakistan': 'South Asia',
+  'central asia': 'Central Asia',
+  'kazakhstan': 'Central Asia',
+  'kyrgyzstan': 'Central Asia',
+  'tajikistan': 'Central Asia',
+  'turkmenistan': 'Central Asia',
+  'uzbekistan': 'Central Asia',
   'africa': 'Sub-Saharan Africa',
   'sahel': 'Sub-Saharan Africa',
   'sudan': 'Sub-Saharan Africa',
@@ -108,6 +123,7 @@ const REGION_THEATER_MAP = {
   'north america': 'North America',
   'europe': 'Western Europe',
   'balkans': 'Western Europe',
+  'malta': 'Western Europe',
   'arctic': 'Arctic',
   'global': 'Global',
   'global markets': 'Global Markets',
@@ -123,19 +139,54 @@ const WEATHER_REGION_THEATER = Object.freeze({
   'sub-saharan-africa': 'Sub-Saharan Africa',
 });
 
-function normalizeTheater(raw) {
-  if (!raw) return 'Global';
+function matchTheater(raw) {
   const lower = String(raw).toLowerCase();
   for (const [key, theater] of Object.entries(REGION_THEATER_MAP)) {
     if (lower.includes(key)) return theater;
   }
-  // Title-case the raw value as fallback
-  return String(raw).trim().replace(/\b\w/g, c => c.toUpperCase()) || 'Global';
+  return null;
 }
 
-function weatherTheaterForCountry(countryCode) {
-  const regionId = regionForCountry(countryCode);
-  return WEATHER_REGION_THEATER[regionId] || normalizeTheater(countryCode);
+function normalizeTheater(raw) {
+  if (!raw) return 'Global';
+  // Title-case the raw value as fallback
+  return matchTheater(raw) || String(raw).trim().replace(/\b\w/g, c => c.toUpperCase()) || 'Global';
+}
+
+// Keyed by the ids classifyRegion() in _gpsjam-parse.mjs assigns. Its 'other'
+// catch-all pools unrelated places, so those hexes are placed by coordinates.
+const GPSJAM_REGION_THEATER = Object.freeze({
+  'iran-iraq': 'Middle East',
+  levant: 'Levant',
+  'israel-sinai': 'Middle East',
+  'ukraine-russia': 'Eastern Europe',
+  'russia-north': 'Eastern Europe',
+  'turkey-caucasus': 'Middle East',
+  'afghanistan-pakistan': 'South Asia',
+  'yemen-horn': 'Middle East',
+  'east-africa': 'Sub-Saharan Africa',
+  'sudan-sahel': 'Sub-Saharan Africa',
+  'north-africa': 'North Africa',
+  'northern-europe': 'Western Europe',
+  'western-europe': 'Western Europe',
+  'southeast-asia': 'Southeast Asia',
+  'east-asia': 'East Asia',
+  'north-america': 'North America',
+});
+
+function countryTheater(iso2) {
+  const code = String(iso2 || '').trim().toUpperCase();
+  const matched = matchTheater(countryDisplayName(code));
+  if (matched) return matched;
+  const regionId = regionForCountry(code);
+  return WEATHER_REGION_THEATER[regionId] || normalizeTheater(iso2);
+}
+
+function gpsJamTheater(hex) {
+  const theater = GPSJAM_REGION_THEATER[hex.region];
+  if (theater) return theater;
+  const iso2 = ciiCountryAt(hex.lat, hex.lon);
+  return iso2 ? countryTheater(iso2) : null;
 }
 
 // ── Signal category mapping for composite detection ────────────────────────────
@@ -307,15 +358,15 @@ function extractGpsJamming(d) {
   const hexes = Array.isArray(payload.hexes) ? payload.hexes : [];
   const highHexes = hexes.filter(h => h.level === 'high' || (safeNum(h.npAvg) < 0.5 && safeNum(h.npAvg) > 0));
   if (highHexes.length === 0) return [];
-  // Group by region
   const regionMap = new Map();
   for (const h of highHexes) {
-    const theater = normalizeTheater(h.region || '');
+    const theater = gpsJamTheater(h);
+    if (!theater) continue;
     const existing = regionMap.get(theater) || { count: 0, theater };
     existing.count += 1;
     regionMap.set(theater, existing);
   }
-  return [...regionMap.values()].slice(0, 3).map(({ theater, count }) => {
+  return [...regionMap.values()].sort((a, b) => b.count - a.count).slice(0, 3).map(({ theater, count }) => {
     const score = BASE_WEIGHT['CROSS_SOURCE_SIGNAL_TYPE_GPS_JAMMING'] * Math.min(2, 1 + count / 50);
     return {
       id: `gpsjam:${theater.replace(/\s+/g, '-').toLowerCase()}`,
@@ -668,8 +719,9 @@ function extractWildfireEscalation(d) {
   if (extreme.length === 0) return [];
   const regionMap = new Map();
   for (const f of extreme) {
-    // region is the monitored bbox name ('Ukraine', 'Saudi Arabia', ...);
-    // there is no country field on a detection.
+    // region is the country at the detection's coordinates. OTHER_FIRE_REGION
+    // pools unrelated places, so it is not a theater.
+    if (f.region === OTHER_FIRE_REGION) continue;
     const theater = normalizeTheater(f.region || '');
     const group = regionMap.get(theater) || { count: 0, detectedAt: 0 };
     group.count += 1;
@@ -695,22 +747,48 @@ function extractWildfireEscalation(d) {
   return signals.slice(0, 2);
 }
 
-// Intentionally silent, and documented as such rather than "fixed".
-//
-// This extractor was written against a `crises[]` array carrying
-// `newDisplacements` and `trend`. displacement:summary:v1:<year> has never
-// published that shape: the writer emits an annual UNHCR *stock* —
-// `summary.countries[]` with code/name/refugees/idps/totalDisplaced
-// (seed-displacement-summary.mjs:175) — and carries no flow, delta or trend
-// field anywhere in the payload.
-//
-// So this is not a field-name mismatch that a rename fixes. A surge is a flow,
-// and choosing a totalDisplaced cutoff to stand in for one would be inventing a
-// calibration rather than repairing a read — the opposite of what the rest of
-// this change does. It stays silent until the signal is either sourced from a
-// flow series or redefined as a stock-level signal. See #5870.
-function extractDisplacementSurge() {
-  return [];
+// Only the daily arrival series has a complete weekly baseline. Annual stocks
+// and monthly encounters cannot stand in for newly arriving people.
+function extractDisplacementSurge(d) {
+  const routes = d['displacement:border-uk:v1']?.routes;
+  if (!Array.isArray(routes)) return [];
+  return routes.flatMap(route => {
+    const detectedAt = Date.parse(route.asOf);
+    if (route.kind !== 'arrival' || route.surge !== true || !Number.isFinite(detectedAt)
+      || detectedAt > Date.now() || Date.now() - detectedAt > 3 * 86400000
+      || !(route.last7Days >= 1000) || !/^[A-Z]{2}$/.test(route.countryCode)) return [];
+    return [{ id: `displacement:${route.id}`, type: 'CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE',
+      theater: countryTheater(route.countryCode), severity: scoreTier(BASE_WEIGHT.CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE),
+      severityScore: BASE_WEIGHT.CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE,
+      summary: `${route.name}: ${route.last7Days.toLocaleString('en-US')} arrivals in seven days, source-confirmed arrival surge (UK Home Office)`,
+      detectedAt, contributingTypes: [], signalCount: 0 }];
+  });
+}
+
+// IDMC Internal Displacement Updates (seed-idmc-idu-displacement.mjs): the
+// seeder flags a country whose last 30 days reach 5,000 people and three times
+// its monthly mean of the 150 days before. IDMC publishes a median of three
+// weeks after the displacement, so detectedAt is the latest displacement date,
+// not the read time, and the summary says so.
+const IDU_SURGE_LIMIT = 5;
+function extractInternalDisplacementSurge(d) {
+  const countries = d['displacement:idmc-idu:v1']?.countries;
+  if (!Array.isArray(countries)) return [];
+  return countries.flatMap(c => {
+    const iso2 = iso3ToIso2[c?.countryCode];
+    const latestDisplacementDate = calendarIsoDate(c?.latestDisplacementDate);
+    const detectedAt = Date.parse(`${latestDisplacementDate}T00:00:00Z`);
+    if (c?.surge !== true || !iso2 || !Number.isFinite(detectedAt) || detectedAt > Date.now()
+      || !(safeNum(c.displaced30d) >= 5000)) return [];
+    const multiple = safeNum(c.baselineMonthly) > 0 ? ` (${(c.displaced30d / c.baselineMonthly).toFixed(1)}x its monthly average)` : '';
+    return [{ id: `displacement-idu:${c.countryCode}`, type: 'CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE',
+      theater: countryTheater(iso2), severity: scoreTier(BASE_WEIGHT.CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE),
+      severityScore: BASE_WEIGHT.CROSS_SOURCE_SIGNAL_TYPE_DISPLACEMENT_SURGE,
+      summary: `${c.countryName || c.countryCode}: ${Math.round(c.displaced30d).toLocaleString('en-US')} people displaced inside the country in 30 days${multiple}, latest ${latestDisplacementDate} (IDMC, published with a lag of weeks)`,
+      detectedAt, contributingTypes: [], signalCount: 0, displaced30d: safeNum(c.displaced30d) }];
+  }).sort((a, b) => b.displaced30d - a.displaced30d || a.id.localeCompare(b.id))
+    .slice(0, IDU_SURGE_LIMIT)
+    .map(({ displaced30d: _, ...signal }) => signal);
 }
 
 function extractForecastDeterioration(d) {
@@ -795,7 +873,7 @@ function extractWeatherExtreme(d) {
   const regionMap = new Map();
   for (const alert of extreme) {
     const cc = String(alert?.countryCode || '').toUpperCase();
-    const theater = cc ? weatherTheaterForCountry(cc) : 'North America';
+    const theater = cc ? countryTheater(cc) : 'North America';
     regionMap.set(theater, (regionMap.get(theater) || 0) + 1);
   }
   const signals = [];
@@ -900,17 +978,15 @@ function extractRiskScoreSpike(d) {
   const spiking = ciiScores.filter(s => safeNum(s.combinedScore) > 80 || s.trend === 'TREND_DIRECTION_RISING');
   if (spiking.length === 0) return [];
   return spiking.slice(0, 3).map(s => {
-    // s.region is an uppercase ISO2 code (get-risk-scores.ts:1206), so it
-    // title-cases into 'Ua'/'Cn' rather than mapping to a theater. Left as-is:
-    // resolving codes to theater names needs a country resolver this seeder does
-    // not have, and the value is at least stable and unique per country.
-    const theater = normalizeTheater(s.region || '');
+    // s.region is an uppercase ISO2 code (get-risk-scores.ts:1206).
+    const country = countryDisplayName(s.region) || s.region || 'unknown';
+    const theater = countryTheater(s.region || '');
     const score = BASE_WEIGHT['CROSS_SOURCE_SIGNAL_TYPE_RISK_SCORE_SPIKE'] * Math.min(2, safeNum(s.combinedScore) / 60);
     return {
       id: `risk:${(s.region || 'unknown').replace(/\s+/g, '-').toLowerCase()}`,
       type: 'CROSS_SOURCE_SIGNAL_TYPE_RISK_SCORE_SPIKE',
       theater,
-      summary: `Risk score spike: ${s.region || 'unknown'} CII score ${safeNum(s.combinedScore).toFixed(0)} — trend ${s.trend === 'TREND_DIRECTION_RISING' ? 'rising' : 'elevated'}`,
+      summary: `Risk score spike: ${country} CII score ${safeNum(s.combinedScore).toFixed(0)} — trend ${s.trend === 'TREND_DIRECTION_RISING' ? 'rising' : 'elevated'}`,
       severity: scoreTier(score),
       severityScore: score,
       detectedAt: Date.now(),
@@ -1042,6 +1118,7 @@ const EXTRACTORS = Object.freeze([
   extractInfrastructureOutage,
   extractWildfireEscalation,
   extractDisplacementSurge,
+  extractInternalDisplacementSurge,
   extractForecastDeterioration,
   extractMarketStress,
   extractWeatherExtreme,
@@ -1196,6 +1273,7 @@ export {
   extractCyberEscalation,
   extractDisplacementSurge,
   extractEarthquakeSignificant,
+  extractInternalDisplacementSurge,
   extractForecastDeterioration,
   extractGpsJamming,
   extractInfrastructureOutage,

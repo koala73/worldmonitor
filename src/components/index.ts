@@ -102,6 +102,7 @@ export { HormuzPanel } from './HormuzPanel';
 export { ChokepointStripPanel } from './ChokepointStripPanel';
 export { PipelineStatusPanel } from './PipelineStatusPanel';
 export { StorageFacilityMapPanel } from './StorageFacilityMapPanel';
+export { InvestigationWarRoomPanel } from './InvestigationWarRoomPanel';
 export { FuelShortagePanel } from './FuelShortagePanel';
 export { EnergyDisruptionsPanel } from './EnergyDisruptionsPanel';
 export { EnergyRiskOverviewPanel } from './EnergyRiskOverviewPanel';

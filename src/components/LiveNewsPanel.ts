@@ -1,21 +1,23 @@
 import { Panel } from './Panel';
 import { isDesktopRuntime } from '@/services/runtime';
 import { t } from '../services/i18n';
+import { getPanelDisplayName } from '@/services/panel-display-name';
 import { createFocusTrap } from '@/utils/focus-trap';
 import { loadFromStorage, saveToStorage } from '@/utils';
 import { STORAGE_KEYS } from '@/config';
 
 import { getActiveLiveMedia, playAllLiveMedia, registerLiveMediaStarter, releaseLiveMediaPlayback, requestLiveMediaPlayback, stopLiveMediaPlayback, unregisterLiveMediaStarter, type LiveMediaStopReason } from '@/services/live-media-controller';
-import { getLiveStreamsAlwaysOn, subscribeLiveStreamsAlwaysOnChange } from '@/services/live-stream-settings';
-import { subscribeLiveMediaIdle } from '@/services/live-media-idle';
+import { getLiveNewsAutoplay, subscribeLiveNewsAutoplayChange } from '@/services/live-stream-settings';
+import { noteLiveMediaActivity, subscribeLiveMediaIdle } from '@/services/live-media-idle';
 import { sourceListsChannel, type LiveVideoSource, type OfflineReason } from '@/services/live-video/model';
 import { withResolvedLiveVideos } from '@/services/live-video/resolved';
-import { createFailureMemory, openLiveVideo, type LiveVideoSession, type LiveVideoState } from '@/services/live-video/session';
+import { createFailureMemory, openLiveVideo, type AudioAvailability, type LiveVideoSession, type LiveVideoState } from '@/services/live-video/session';
 import { track } from '@/services/analytics';
 import { createLiveMediaIdleNotice, trackLiveMediaIdleStop } from './live-media-idle-notice';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { OPTIONAL_LIVE_CHANNELS, getDefaultLiveChannels, hasBuiltinStreams, liveVideoSourceFor, loadChannelsFromStorage, saveChannelsToStorage, type LiveChannel } from '@/services/live-channels';
 import { declareOverlay } from '@/utils/open-modal';
+import { setAudibleMedia } from '@/bootstrap/soft-reload-policy';
 export { getDefaultLiveChannels, loadChannelsFromStorage } from '@/services/live-channels';
 
 function offlineReasonText(reason: OfflineReason, name: string): string {
@@ -67,14 +69,28 @@ export class LiveNewsPanel extends Panel {
   private isPlaying = false;
   private idleStoppedAfterMs: number | null = null;
   private muteBtn: HTMLButtonElement | null = null;
+  private audioAvailability: AudioAvailability = 'unknown';
+  private audioStatus: HTMLSpanElement | null = null;
   private fullscreenBtn: HTMLButtonElement | null = null;
   private isFullscreen = false;
   private liveBtn: HTMLButtonElement | null = null;
   private readonly boundVisibilityHandler = () => {
-    if (document.hidden) stopLiveMediaPlayback('live-news', 'hidden');
-    else this.startAlwaysOnPlaybackIfVisible();
+    if (!document.hidden) {
+      if (this.resumeOnTabReturn) this.resumeAfterHiddenTab();
+      else this.startAlwaysOnPlaybackIfVisible();
+      return;
+    }
+    // Sound on means someone is listening from another tab: keep playing.
+    if (this.isAudible()) return;
+    // A muted stream is stopped: the browser pauses muted video in a hidden tab anyway, and a kept player
+    // would resume minutes behind live. What the viewer started comes back by itself on return.
+    // `isPlaying` is false once the viewer pauses from the player's own controls, which keeps the
+    // panel's hold on the stream. A paused stream must stay paused.
+    this.resumeOnTabReturn = this.startedByViewer && this.isPlaying && this.ownsLiveNewsMedia();
+    stopLiveMediaPlayback('live-news', 'hidden');
   };
-  private alwaysOn = getLiveStreamsAlwaysOn();
+  // Live News autoplay (on by default); the webcam wall keeps its own opt-in.
+  private alwaysOn = getLiveNewsAutoplay();
   private unsubscribeStreamSettings: (() => void) | null = null;
   private unsubscribeIdle: (() => void) | null = null;
 
@@ -86,6 +102,14 @@ export class LiveNewsPanel extends Panel {
   private playerContainer: HTMLDivElement | null = null;
   private playerGeneration = 0;
   private playbackOrigin: PlaybackOrigin = 'implicit';
+  /**
+   * Whether the viewer started what is playing (a play button anywhere, Resume, a channel click, Retry)
+   * or autoplay did. Separate from the origin above: play-all and Resume are implicit about the channel
+   * yet are the viewer's own start. What the viewer started returns by itself after a hidden tab.
+   */
+  private startedByViewer = false;
+  /** The viewer's own playback was stopped only because the tab was hidden, so the return restarts it. */
+  private resumeOnTabReturn = false;
   // Channels an implicit start already found offline, so it never skips in a circle.
   private skippedChannelIds = new Set<string>();
   // When each channel was last found offline. Implicit starts and "Play next channel" pass over it meanwhile.
@@ -150,11 +174,11 @@ export class LiveNewsPanel extends Panel {
   private dismissChannelManagementModal: (() => void) | null = null;
   // Play-all cascade: start this panel's channel, but never start a disabled or collapsed panel.
   private readonly boundPlayAllStarter = () => {
-    if (this.canHostLiveMedia()) this.triggerInit();
+    if (this.canHostLiveMedia()) this.triggerInit(true);
   };
 
   constructor() {
-    super({ id: 'live-news', title: t('panels.liveNews'), className: 'panel-wide', closable: true, collapsible: true });
+    super({ id: 'live-news', title: getPanelDisplayName('live-news'), closable: true, collapsible: true });
     this.insertLiveCountBadge(OPTIONAL_LIVE_CHANNELS.filter(hasBuiltinStreams).length);
     this.channels = loadChannelsFromStorage();
     if (this.channels.length === 0) this.channels = getDefaultLiveChannels();
@@ -168,7 +192,7 @@ export class LiveNewsPanel extends Panel {
     this.setupLazyInit();
     document.addEventListener('visibilitychange', this.boundVisibilityHandler);
     this.unsubscribeIdle = subscribeLiveMediaIdle((idleAfterMs) => this.stopForIdle(idleAfterMs));
-    this.unsubscribeStreamSettings = subscribeLiveStreamsAlwaysOnChange((alwaysOn) => {
+    this.unsubscribeStreamSettings = subscribeLiveNewsAutoplayChange((alwaysOn) => {
       this.alwaysOn = alwaysOn;
       if (!alwaysOn) {
         // Cancel any pending lazy-init so leaving always-on cannot auto-start playback without intent.
@@ -243,20 +267,32 @@ export class LiveNewsPanel extends Panel {
   }
 
   private setupLazyInit(): void {
+    // Re-checked when it runs: during the wait the viewer may collapse the panel, scroll it
+    // away or switch tabs. Off screen, observe again so the start waits for the panel's return.
+    const startWhenVisible = () => {
+      this.idleCallbackId = null;
+      if (!this.alwaysOn || this.idleStoppedAfterMs !== null || !this.canHostLiveMedia()) return;
+      if (document.hidden || !this.isPanelVisible()) {
+        if (!this.lazyObserver) this.setupLazyInit();
+        return;
+      }
+      this.triggerInit();
+    };
     this.lazyObserver = new IntersectionObserver(
       (entries) => {
         if (entries.some(e => e.isIntersecting)) {
           this.lazyObserver?.disconnect();
           this.lazyObserver = null;
           // An idle stop ends only through Resume or Play; scrolling back into view is neither.
-          if (!this.alwaysOn || this.idleStoppedAfterMs !== null) return;
+          // A collapsed panel shows only its header, so it waits for onCollapsedChange.
+          if (!this.alwaysOn || this.idleStoppedAfterMs !== null || !this.canHostLiveMedia()) return;
           if ('requestIdleCallback' in window) {
             this.idleCallbackId = (window as any).requestIdleCallback(
-              () => { this.idleCallbackId = null; this.triggerInit(); },
+              startWhenVisible,
               { timeout: 1000 },
             );
           } else {
-            this.idleCallbackId = setTimeout(() => { this.idleCallbackId = null; this.triggerInit(); }, 1000);
+            this.idleCallbackId = setTimeout(startWhenVisible, 1000);
           }
         }
       },
@@ -265,7 +301,7 @@ export class LiveNewsPanel extends Panel {
     this.lazyObserver.observe(this.element);
   }
 
-  private triggerInit(): void {
+  private triggerInit(startedByViewer = false): void {
     if (this.deferredInit) return;
     this.deferredInit = true;
     if (this.lazyObserver) { this.lazyObserver.disconnect(); this.lazyObserver = null; }
@@ -274,12 +310,13 @@ export class LiveNewsPanel extends Panel {
       else clearTimeout(this.idleCallbackId as ReturnType<typeof setTimeout>);
       this.idleCallbackId = null;
     }
-    this.beginPlayback('implicit');
+    this.beginPlayback('implicit', startedByViewer);
   }
 
   /** Starts the active channel. The origin decides what an offline channel does: explain itself, or hand over. */
-  private beginPlayback(origin: PlaybackOrigin): void {
+  private beginPlayback(origin: PlaybackOrigin, startedByViewer = origin === 'explicit'): void {
     this.playbackOrigin = origin;
+    this.startedByViewer = startedByViewer;
     this.skippedChannelIds.clear();
     this.requestPlaybackForActiveChannel();
   }
@@ -300,7 +337,7 @@ export class LiveNewsPanel extends Panel {
       this.videoSession !== null ||
       this.pendingMount ||
       this.ownsLiveNewsMedia() ||
-      (this.idleStoppedAfterMs === null && this.alwaysOn && !document.hidden && this.isPanelVisible());
+      (this.idleStoppedAfterMs === null && this.alwaysOn && !document.hidden && this.canHostLiveMedia() && this.isPanelVisible());
   }
 
   private ownsLiveMediaForChannel(channelId: string): boolean {
@@ -317,7 +354,7 @@ export class LiveNewsPanel extends Panel {
   }
 
   private startAlwaysOnPlaybackIfVisible(): void {
-    if (!this.alwaysOn || document.hidden || !this.element.isConnected || !this.isPanelVisible()) return;
+    if (!this.alwaysOn || document.hidden || !this.canHostLiveMedia() || !this.isPanelVisible()) return;
     // An idle stop ends only through Resume or Play, so autoplay must not restart it on tab return.
     if (this.idleStoppedAfterMs !== null || this.ownsActiveLiveMedia()) return;
     this.beginPlayback('implicit');
@@ -344,8 +381,22 @@ export class LiveNewsPanel extends Panel {
     saveChannelsToStorage(this.channels);
   }
 
+  /** Restart, at the live edge, the stream the viewer had playing when the tab was hidden. */
+  private resumeAfterHiddenTab(): void {
+    this.resumeOnTabReturn = false;
+    if (!this.canHostLiveMedia() || this.idleStoppedAfterMs !== null || this.ownsActiveLiveMedia()) return;
+    this.beginPlayback(this.playbackOrigin, true);
+  }
+
+  /** Playing with the sound on: someone is listening, whether or not they are looking. */
+  private isAudible(): boolean {
+    return this.isPlaying && !this.isMuted && this.audioAvailability !== 'unavailable';
+  }
+
   private stopForIdle(idleAfterMs: number): void {
     if (this.isFullscreen || !this.isPlaying || !getActiveLiveMedia('live-news')) return;
+    // Listening needs no mouse or keyboard. Muting is activity, so the idle clock restarts from there.
+    if (this.isAudible()) return;
     this.idleStoppedAfterMs = idleAfterMs;
     trackLiveMediaIdleStop('live-news', idleAfterMs);
     stopLiveMediaPlayback('live-news', 'idle');
@@ -356,6 +407,9 @@ export class LiveNewsPanel extends Panel {
     this.pendingMount = false;
     this.videoSession?.destroy();
     this.videoSession = null;
+    this.audioAvailability = 'unknown';
+    this.updateMuteIcon();
+    this.audioStatus = null;
     this.videoPhase = null;
     this.playerContainer = null;
   }
@@ -371,7 +425,13 @@ export class LiveNewsPanel extends Panel {
     });
   }
 
+  /** Tells the update reloader whether this panel is playing with sound; it never reloads over that. */
+  private reportAudibleMedia(): void {
+    setAudibleMedia('live-news', this.isAudible());
+  }
+
   private updateLiveIndicator(): void {
+    this.reportAudibleMedia();
     if (!this.liveBtn) return;
     setTrustedHtml(this.liveBtn, trustedHtml(this.isPlaying
       ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>'
@@ -446,11 +506,21 @@ export class LiveNewsPanel extends Panel {
   };
 
   private updateMuteIcon(): void {
+    this.reportAudibleMedia();
     if (!this.muteBtn) return;
-    setTrustedHtml(this.muteBtn, trustedHtml(this.isMuted
+    const unavailable = this.audioAvailability === 'unavailable';
+    const label = unavailable ? t('components.liveNews.audioUnavailable') : 'Toggle sound';
+    this.muteBtn.disabled = unavailable;
+    this.muteBtn.title = label;
+    this.muteBtn.setAttribute('aria-label', label);
+    if (this.audioStatus) {
+      this.audioStatus.hidden = !unavailable;
+      this.audioStatus.textContent = unavailable ? label : '';
+    }
+    setTrustedHtml(this.muteBtn, trustedHtml(this.isMuted || unavailable
       ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
       : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>', "legacy direct innerHTML migration"));
-    this.muteBtn.classList.toggle('unmuted', !this.isMuted);
+    this.muteBtn.classList.toggle('unmuted', !this.isMuted && !unavailable);
   }
 
   private toggleMute(): void {
@@ -466,13 +536,12 @@ export class LiveNewsPanel extends Panel {
   /** Creates a single channel tab button with click and drag handlers. */
   private createChannelButton(channel: LiveChannel): HTMLButtonElement {
     const btn = document.createElement('button');
-    btn.className = `live-channel-btn ${channel.id === this.activeChannel.id ? 'active' : ''}`;
+    btn.className = `live-channel-btn panel-filter panel-filter--live ${channel.id === this.activeChannel.id ? 'active' : ''}`;
     btn.setAttribute('aria-pressed', String(channel.id === this.activeChannel.id));
     btn.dataset.channelId = channel.id;
 
     btn.textContent = this.getChannelDisplayName(channel);
 
-    btn.style.cursor = 'grab';
     // Keyboard parity for the mouse drag reorder in createChannelSwitcher:
     // arrows move the focused channel one slot and persist through the same
     // applyChannelOrderFromDom path a completed drag uses.
@@ -677,6 +746,7 @@ export class LiveNewsPanel extends Panel {
         saveToStorage(STORAGE_KEYS.activeChannel, channel.id);
         this.playbackOrigin = 'explicit';
       }
+      this.startedByViewer = true;
       return;
     }
 
@@ -772,25 +842,46 @@ export class LiveNewsPanel extends Panel {
     });
   }
 
+  /** The viewer muted or unmuted from the player's own controls. */
+  private handleSessionMutedChange(muted: boolean): void {
+    this.isMuted = muted;
+    this.updateMuteIcon();
+    // Muting ends the idle exemption, and it is the viewer acting. Inside an embed that click never
+    // reaches this page, so say so: otherwise an idle signal the exemption already swallowed is the
+    // last one, and the muted stream plays on past the idle limit.
+    if (muted) noteLiveMediaActivity();
+  }
+
+  /** The viewer paused or resumed from the player's own controls; the idle stop leaves a paused stream alone. */
+  private handleSessionPlayingChange(playing: boolean): void {
+    if (this.isPlaying === playing) return;
+    this.isPlaying = playing;
+    // Only play and pause arrive here, never buffering, so playing again after a pause is the viewer
+    // pressing play in the player: their own start, even on a stream autoplay loaded.
+    if (playing) this.startedByViewer = true;
+    this.updateLiveIndicator();
+  }
+
   private openPlayer(container: HTMLDivElement, channel: LiveChannel, source: LiveVideoSource, isCurrent: () => boolean): void {
     const session = openLiveVideo(container, {
       source,
       autoplay: true,
       muted: this.isMuted,
+      holdUnstarted: true,
       presentation: { title: `${this.getChannelDisplayName(channel)} live feed`, className: 'live-news-media', controls: true },
       onState: (state) => {
         if (isCurrent()) this.onVideoState(channel, state);
       },
       onMutedChange: (muted) => {
+        if (isCurrent()) this.handleSessionMutedChange(muted);
+      },
+      onAudioAvailabilityChange: (availability) => {
         if (!isCurrent()) return;
-        this.isMuted = muted;
+        this.audioAvailability = availability;
         this.updateMuteIcon();
       },
       onPlayingChange: (playing) => {
-        // The viewer paused or resumed from the player's own controls; the idle stop leaves a paused stream alone.
-        if (!isCurrent() || this.isPlaying === playing) return;
-        this.isPlaying = playing;
-        this.updateLiveIndicator();
+        if (isCurrent()) this.handleSessionPlayingChange(playing);
       },
     });
     // The first state arrives synchronously, and an offline one may already have moved playback on.
@@ -802,6 +893,11 @@ export class LiveNewsPanel extends Panel {
     this.deferredInit = true;
     const container = document.createElement('div');
     container.className = 'live-news-player';
+    this.audioStatus = document.createElement('span');
+    this.audioStatus.className = 'live-audio-status';
+    this.audioStatus.hidden = true;
+    this.audioStatus.setAttribute('role', 'status');
+    container.appendChild(this.audioStatus);
     this.playerContainer = container;
     this.setContentNodes(container);
     return container;
@@ -811,9 +907,13 @@ export class LiveNewsPanel extends Panel {
     this.videoPhase = state.phase;
     if (state.phase !== 'connecting') this.clearChannelLoadingState();
     switch (state.phase) {
-      case 'connecting':
-        this.showPlayerStatus('cover', t('components.liveNews.connecting', { name: this.getChannelDisplayName(channel) }));
+      case 'connecting': {
+        const connecting = t('components.liveNews.connecting', { name: this.getChannelDisplayName(channel) });
+        // Once the player is up, a corner chip replaces the cover so its own controls can be reached.
+        if (state.tapToPlay) this.showPlayerStatus('chip', t('components.liveNews.tapToPlay'), null, true);
+        else this.showPlayerStatus(state.ready ? 'chip' : 'cover', connecting);
         return;
+      }
       case 'live':
         this.failureMemory.clear(channel.id);
         this.skippedChannelIds.clear();
@@ -829,15 +929,19 @@ export class LiveNewsPanel extends Panel {
       case 'unverified':
         this.failureMemory.clear(channel.id);
         this.setChannelOffline(channel.id, false);
-        this.showPlayerStatus('chip', t('components.liveNews.unverified'), state.watchUrl);
+        if (state.reason === 'not-started') {
+          this.showPlayerStatus('chip', t('components.liveNews.tapToPlay'), state.watchUrl, true);
+        } else {
+          this.showPlayerStatus('chip', t('components.liveNews.unverified'), state.watchUrl);
+        }
         return;
       case 'offline':
         this.handleChannelOffline(channel, state.reason, state.watchUrl);
     }
   }
 
-  /** A cover over the player while it connects, a corner chip for a disclosed state, or nothing once live. */
-  private showPlayerStatus(kind: 'cover' | 'chip' | null, text = '', watchUrl: string | null = null): void {
+  /** A cover over the player until it is ready, a corner chip for a ready player or a disclosed state (with a play button when it is waiting to start), or nothing once live. */
+  private showPlayerStatus(kind: 'cover' | 'chip' | null, text = '', watchUrl: string | null = null, playButton = false): void {
     const container = this.playerContainer;
     if (!container) return;
     container.querySelector('.live-news-status')?.remove();
@@ -846,9 +950,19 @@ export class LiveNewsPanel extends Panel {
     const status = document.createElement('div');
     status.className = `live-news-status live-news-status--${kind}`;
     status.setAttribute('role', 'status');
-    const label = document.createElement('span');
-    label.textContent = text;
-    status.appendChild(label);
+    if (playButton) {
+      status.dataset.tapToPlay = '';
+      // The text is the button's label: one tap target, not a caption beside it.
+      status.appendChild(actionButton(text, () => {
+        // Tapping play is the viewer's own start, even on a stream autoplay loaded.
+        this.startedByViewer = true;
+        this.videoSession?.setPaused(false);
+      }));
+    } else {
+      const label = document.createElement('span');
+      label.textContent = text;
+      status.appendChild(label);
+    }
     if (watchUrl) {
       status.appendChild(actionButton(t('components.liveNews.signInToYouTube') || 'Sign in to YouTube', () => void this.openYouTubeSignIn()));
       status.appendChild(youtubeLink(watchUrl));
@@ -925,6 +1039,7 @@ export class LiveNewsPanel extends Panel {
   }
 
   public stopLiveMediaForClose(): void {
+    this.resumeOnTabReturn = false;
     const wasIdleStopped = this.idleStoppedAfterMs !== null;
     this.idleStoppedAfterMs = null;
     stopLiveMediaPlayback('live-news', 'destroyed');
@@ -934,6 +1049,10 @@ export class LiveNewsPanel extends Panel {
       this.destroyPlayer();
       this.renderPlaceholder();
     }
+  }
+
+  protected override onCollapsedChange(collapsed: boolean): void {
+    if (!collapsed) this.resumeLiveMediaForShow();
   }
 
   public resumeLiveMediaForShow(): void {
@@ -967,6 +1086,8 @@ export class LiveNewsPanel extends Panel {
     }
 
     document.removeEventListener('visibilitychange', this.boundVisibilityHandler);
+    this.resumeOnTabReturn = false;
+    setAudibleMedia('live-news', false);
     document.removeEventListener('keydown', this.boundFullscreenEscHandler);
     this.detachChannelDragListeners();
     if (this.isFullscreen) this.setFullscreen(false);

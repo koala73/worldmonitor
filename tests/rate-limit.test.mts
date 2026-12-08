@@ -30,6 +30,7 @@ import {
 import { rateLimitErrorLevel as apiRateLimitErrorLevel, rateLimitFingerprintStage as apiRateLimitFingerprintStage } from '../api/_rate-limit.js';
 // @ts-expect-error — JS module, no declaration file
 import { limitWithFallback } from '../api/_rate-limit-fallback.js';
+import { isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -457,7 +458,7 @@ describe('rate-limit fail-open / fail-closed posture (#3531 M9)', () => {
         if (Array.isArray(commands[0])) {
           const results = await response.json();
           for (let i = 0; i < commands.length; i += 1) {
-            if (String(commands[i][0]).toUpperCase() === 'EVALSHA') {
+            if (isLimiterCommand(commands[i])) {
               // The shared fake is always-allow. Model the storage reply for
               // this route so the real SDK/gateway also exercise exhaustion.
               results[i] = { result: [60 - ++admissions, 60] };
@@ -694,6 +695,11 @@ describe('rate-limit fail-closed call-site policy (#3531)', () => {
 describe('scoped rate-limit degraded call-site policy (#3531)', () => {
   const SCOPED_RATE_LIMIT_CALLERS = [
     {
+      path: 'server/worldmonitor/cyber/v1/get-network-info.ts',
+      expected: /if\s*\(!budget\.allowed \|\| budget\.degraded\) throw new ProviderBudgetError/,
+      reason: 'both provider-wide lookup budgets fail closed on Redis degradation before any RIPEstat work',
+    },
+    {
       path: 'server/worldmonitor/aviation/v1/track-aircraft.ts',
       expected: /if\s*\(limit\.degraded\)\s*\{[\s\S]*?throw Object\.assign\(new ApiError\(503,/,
       reason: 'aircraft identifier lookups must fail closed before cache or provider work when the shared limiter is unavailable',
@@ -704,14 +710,24 @@ describe('scoped rate-limit degraded call-site policy (#3531)', () => {
       reason: 'the provider-wide Nominatim bucket is shared across both routes and must fail closed before upstream work',
     },
     {
-      path: 'server/worldmonitor/leads/v1/register-interest.ts',
-      expected: /if\s*\(\s*scoped\.degraded\s*\)\s*\{/,
-      reason: 'desktop lead capture bypasses Turnstile, so Redis degradation must fail closed locally',
-    },
-    {
       path: 'server/worldmonitor/infrastructure/v1/reverse-geocode.ts',
       expected: /if\s*\(\s*providerLimit\.degraded\s*\)\s*\{/,
       reason: 'the gateway half of the provider-wide Nominatim bucket must fail closed before upstream work',
+    },
+    {
+      path: 'server/worldmonitor/infrastructure/v1/search-place.ts',
+      expected: /if\s*\(\s*providerLimit\.degraded\s*\)\s*throw new ApiError\(503/,
+      reason: 'place-name search spends the provider-wide Nominatim bucket and must fail closed before upstream work',
+    },
+    {
+      path: 'server/worldmonitor/news/v1/_headline-history.ts',
+      expected: /Redis-degraded scoped limits intentionally stay availability-first here[\s\S]*?if\s*\(!budget\.allowed && !budget\.degraded\) return/,
+      reason: 'the per-caller Cmd+K index-read budget refuses only on a decided limit: a self-hosted Redis 6 is degraded on every scoped call, and refusing there would switch headline history off for good; the route limit still caps requests',
+    },
+    {
+      path: 'server/worldmonitor/intelligence/v1/get-intel-timeline.ts',
+      expected: /Redis-degraded scoped limits intentionally stay availability-first here[\s\S]*?if\s*\(!budget\.allowed && !budget\.degraded\) throw new RegionBudgetRefusal/,
+      reason: 'the per-caller regional cache-miss budget refuses only on a decided limit: a self-hosted Redis 6 or an Upstash-less deployment is degraded on every scoped call, and refusing there would switch region reads off for good; the route limit still caps requests',
     },
     {
       path: 'api/a2a.ts',
@@ -739,9 +755,19 @@ describe('scoped rate-limit degraded call-site policy (#3531)', () => {
       reason: 'agent-skills import proxy fetches one public host behind a fixed allowlist and is called by the settings importer - degradation is logged and stays availability-first',
     },
     {
+      path: 'api/travel-risk-assessment.ts',
+      expected: /Redis-degraded scoped limits intentionally stay availability-first here/,
+      reason: 'the travel risk export is plan-gated and spends no LLM budget, and its sources live in the same Redis, so a degraded limiter already means a 503 build - degradation is logged and stays availability-first',
+    },
+    {
       path: 'api/user-prefs.ts',
       expected: /Redis-degraded scoped limits intentionally fail open for prefs writes/,
       reason: 'cloud prefs writes are low-stakes, so Redis degradation should not block legitimate settings sync',
+    },
+    {
+      path: 'api/desktop-key/status.ts',
+      expected: /A degraded per-IP ceiling fails closed with 503/,
+      reason: 'the per-IP ceiling in front of the Convex key lookup fails closed when degraded (rotating keys miss the negative cache); the owner and invalid-key buckets after the lookup stay availability-first, and a self-host sidecar keeps its last verdict through a 503',
     },
     {
       path: 'api/notify.ts',
@@ -841,6 +867,12 @@ describe('slow-Redis timeout is degraded, not a silent allow (#6412 review)', ()
       errorLogs.some((l) => l.includes('[rate-limit] redis-error') && l.includes('timed out')),
       `the bypass window must be visible in logs: ${errorLogs.join(' | ')}`,
     );
+  });
+
+  it('global checkRateLimit fails closed on an SDK timeout', { timeout: HANG_TEST_TIMEOUT_MS }, async () => {
+    const res = await checkRateLimit(makeRequest({ 'x-real-ip': '203.0.113.79' }), {}, { failClosed: true });
+    assert.equal(res?.status, 503);
+    assert.equal(res?.headers.get('X-RateLimit-Mode'), 'degraded');
   });
 
   it('checkRateLimit (api/_rate-limit.js) fails closed on a timed-out decision when asked to', { timeout: HANG_TEST_TIMEOUT_MS }, async () => {
@@ -1416,6 +1448,34 @@ describe('EVALSHA-unsupported fallback (#7c — self-hosted redis-rest proxy blo
     // A different identifier gets its own independent window.
     const otherCaller = await mod.checkScopedRateLimit('fallback-scope', 2, '60 s', 'caller-2');
     assert.equal(otherCaller.allowed, true, 'a different identifier has its own fixed-window counter');
+  });
+
+  it('falls back when the bundled proxy rejects the full-script EVAL with its pinned-allowlist error', async () => {
+    // @upstash/ratelimit 2.2+ sends EVAL with the whole script (not EVALSHA)
+    // to non-Upstash hosts. docker/redis-rest-proxy.mjs's /pipeline route
+    // answers HTTP 200 with a per-command { error } carrying this exact text.
+    const pipelineHandler = makeProxyPipelineHandler();
+    const evalVerbs: string[] = [];
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      const commands = JSON.parse(String(init?.body)) as unknown[][];
+      const lua = commands.find((c) => /^(EVAL|EVALSHA|SCRIPT)$/i.test(String(c[0])));
+      if (lua) {
+        evalVerbs.push(String(lua[0]).toUpperCase());
+        return new Response(JSON.stringify(commands.map(() => ({
+          error: 'Command not allowed: EVAL (script not in the pinned allowlist)',
+        }))), { status: 200 });
+      }
+      return new Response(JSON.stringify(pipelineHandler(commands)), { status: 200 });
+    }) as typeof fetch;
+
+    const mod = await importFreshRateLimitModule();
+    const first = await mod.checkScopedRateLimit('proxy-eval-scope', 1, '60 s', 'caller-1');
+    const second = await mod.checkScopedRateLimit('proxy-eval-scope', 1, '60 s', 'caller-1');
+
+    assert.deepEqual(evalVerbs, ['EVAL'], 'one full-script EVAL attempt, then the fallback latches');
+    assert.equal(first.allowed, true);
+    assert.equal(first.degraded, false, 'the fallback enforces; it is not an outage');
+    assert.equal(second.allowed, false, 'the fixed-window fallback blocks the request over the limit');
   });
 
   it('checkFailClosedScopedIpRateLimit converts an enforced scoped limit to a standard 429', async () => {

@@ -14,7 +14,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pageFromIndex, renderCarouselImageResponse } from '../server/_shared/brief-carousel-render.ts';
+import { buildCarouselTree, pageFromIndex, renderCarouselImageResponse } from '../server/_shared/brief-carousel-render.ts';
+import { briefT } from '../shared/brief-strings.js';
+import { UI_LANGUAGES } from '../shared/ui-languages.js';
 import { carouselUrlsFrom } from '../scripts/lib/digest-orchestration-helpers.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
@@ -63,7 +65,9 @@ async function installLocalFontFetch() {
           headers: { 'Content-Type': 'font/ttf' },
         });
       }
-      return originalFetch(input, init);
+      // Smoke renders are English and Latin-1: they need no font beyond the
+      // base file, so any other request is a regression, never a network call.
+      throw new Error(`carousel smoke render fetched ${inputUrl(input)}`);
     };
   })();
 
@@ -303,5 +307,38 @@ describe('renderCarouselImageResponse', () => {
       cc.includes('max-age=31536000'),
       `expected @vercel/og's default 1-year cache to survive on the raw ImageResponse, got "${cc}"`,
     );
+  });
+});
+
+describe('carousel chrome language', () => {
+  const texts = (env) => ['cover', 'threads', 'story'].map((p) => JSON.stringify(buildCarouselTree(env, p))).join('\n');
+  const v4 = { ...SAMPLE_ENVELOPE, version: 4 };
+
+  it('keeps English chrome for v1-v4 envelopes', () => {
+    const out = texts(v4);
+    for (const label of ['ISSUE Nº 001', '1 thread that shaped the world today.', 'Open for full brief', 'Digest / On The Desk', "Today's Threads", 'Source · Reuters']) {
+      assert.ok(out.includes(label), label);
+    }
+  });
+
+  it('translates chrome for a v5 envelope', () => {
+    const out = texts({ ...v4, version: 5, lang: 'fr' });
+    for (const label of ['NUMÉRO 001', 'Ouvrir le brief complet', 'Source · Reuters']) {
+      assert.ok(out.includes(label), label);
+    }
+    assert.ok(!out.includes('Open for full brief'));
+  });
+
+  it('ignores lang on non-v5 envelopes', () => {
+    assert.ok(texts({ ...v4, lang: 'fr' }).includes('Open for full brief'));
+  });
+
+  // The renderer loads each script's face itself and lays right-to-left
+  // scripts out right to left, so every UI language draws its own chrome.
+  it('draws every UI language localized, right-to-left ones included', () => {
+    for (const lang of UI_LANGUAGES.filter((l) => l !== 'en')) {
+      assert.ok(!texts({ ...v4, version: 5, lang }).includes('Open for full brief'), lang);
+    }
+    assert.equal(briefT('fr', 'carousel.openFull'), 'Ouvrir le brief complet →');
   });
 });

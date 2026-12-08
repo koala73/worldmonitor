@@ -1,36 +1,21 @@
-import type { MarketServiceClient } from '@/generated/client/worldmonitor/market/v1/service_client';
-import type { EconomicServiceClient, GetEuFsiResponse } from '@/generated/client/worldmonitor/economic/v1/service_client';
+import type { GetEuFsiResponse } from '@/generated/client/worldmonitor/economic/v1/service_client';
 import { Panel } from './Panel';
+import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
+import { EconomicServiceClient, MarketServiceClient } from '@/services/generated-rpc-clients';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
-import { getHydratedData } from '@/services/bootstrap';
+import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
 import { CISS_STALE_THRESHOLD_MS } from '@/shared/ciss-staleness';
+import { semanticText } from '@/utils/theme-colors';
 
-let _marketClient: MarketServiceClient | null = null;
-async function getMarketClient(): Promise<MarketServiceClient> {
-  if (!_marketClient) {
-    const { MarketServiceClient } = await import('@/generated/client/worldmonitor/market/v1/service_client');
-    const { getRpcBaseUrl } = await import('@/services/rpc-client');
-    _marketClient = new MarketServiceClient(getRpcBaseUrl(), { fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args) });
-  }
-  return _marketClient;
-}
-
-let _economicClient: EconomicServiceClient | null = null;
-async function getEconomicClient(): Promise<EconomicServiceClient> {
-  if (!_economicClient) {
-    const { EconomicServiceClient } = await import('@/generated/client/worldmonitor/economic/v1/service_client');
-    const { getRpcBaseUrl } = await import('@/services/rpc-client');
-    _economicClient = new EconomicServiceClient(getRpcBaseUrl(), { fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args) });
-  }
-  return _economicClient;
-}
+const getMarketClient = createLazyClient(() => new MarketServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
+const getEconomicClient = createLazyClient(() => new EconomicServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
 function fsiLabelColor(label: string): string {
-  if (label === 'Low Stress') return '#27ae60';
-  if (label === 'Moderate Stress') return '#f39c12';
-  if (label === 'Elevated Stress') return '#e67e22';
-  return '#c0392b';
+  if (label === 'Low Stress') return 'var(--semantic-normal)';
+  if (label === 'Moderate Stress') return 'var(--semantic-elevated)';
+  if (label === 'Elevated Stress') return 'var(--semantic-high)';
+  return 'var(--semantic-critical)';
 }
 
 function fsiInterpretation(label: string): string {
@@ -59,10 +44,10 @@ function cissLabelDisplay(label: string): string {
 }
 
 function cissLabelColor(label: string): string {
-  if (label === 'Low') return '#27ae60';
-  if (label === 'Moderate') return '#f39c12';
-  if (label === 'Elevated') return '#e67e22';
-  return '#c0392b';
+  if (label === 'Low') return 'var(--semantic-positive-text, var(--semantic-positive))';
+  if (label === 'Moderate') return 'var(--semantic-elevated-text, var(--semantic-elevated))';
+  if (label === 'Elevated') return 'var(--semantic-high-text, var(--semantic-high))';
+  return 'var(--semantic-critical-text, var(--semantic-critical))';
 }
 
 // CISS staleness guard — uses the shared CISS content-age budget. When ECB
@@ -78,9 +63,9 @@ function cissIsStale(latestDate: string): boolean {
 }
 
 function metricCard(label: string, value: string): string {
-  return `<div style="background:rgba(255,255,255,0.04);border-radius:6px;padding:8px 10px;border:1px solid rgba(255,255,255,0.07)">
-    <div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px">${escapeHtml(label)}</div>
-    <div style="font-size:calc(16px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--text)">${escapeHtml(value)}</div>
+  return `<div class="panel-stat">
+    <div class="panel-stat-label">${escapeHtml(label)}</div>
+    <div class="panel-stat-value">${escapeHtml(value)}</div>
   </div>`;
 }
 
@@ -101,6 +86,7 @@ export class FSIPanel extends Panel {
       let tltPrice = 0;
       let vix = 0;
       let hySpread = 0;
+      let fsiAsOf: number | null = null;
 
       if (hydrated && !hydrated.unavailable) {
         const hdr = (hydrated.headerMetrics ?? {}) as Record<string, Record<string, unknown> | null>;
@@ -110,12 +96,13 @@ export class FSIPanel extends Panel {
         tltPrice = Number(hdr?.fsi?.tltPrice ?? 0);
         if (!Number.isFinite(hygPrice)) hygPrice = 0;
         if (!Number.isFinite(tltPrice)) tltPrice = 0;
+        fsiAsOf = Number(hdr?.fsi?.asOf) || null;
         vix = Number(hdr?.vix?.value ?? 0);
         hySpread = Number(hdr?.hySpread?.value ?? 0);
       }
 
       if (fsiValue <= 0) {
-        const client = await getMarketClient();
+        const client = getMarketClient();
         const resp = await client.getFearGreedIndex({});
         if (!resp.unavailable && resp.fsiValue > 0) {
           fsiValue = resp.fsiValue;
@@ -124,6 +111,7 @@ export class FSIPanel extends Panel {
           tltPrice = resp.tltPrice;
           vix = resp.vix;
           hySpread = resp.hySpread;
+          fsiAsOf = resp.fsiAsOf || null;
         }
       }
 
@@ -135,11 +123,11 @@ export class FSIPanel extends Panel {
       // Fetch EU CISS — check hydrated bootstrap first, then RPC fallback
       let euFsi: GetEuFsiResponse | null = null;
       try {
-        const hydratedEuFsi = getHydratedData('euFsi') as GetEuFsiResponse | undefined;
+        const hydratedEuFsi = (await ensureHydrated('euFsi')) as GetEuFsiResponse | undefined;
         if (hydratedEuFsi && !hydratedEuFsi.unavailable && Number.isFinite(hydratedEuFsi.latestValue)) {
           euFsi = hydratedEuFsi;
         } else {
-          const econClient = await getEconomicClient();
+          const econClient = getEconomicClient();
           const euResp = await econClient.getEuFsi({});
           if (!euResp.unavailable && Number.isFinite(euResp.latestValue)) euFsi = euResp;
         }
@@ -148,7 +136,7 @@ export class FSIPanel extends Panel {
       }
 
       this._hasData = true;
-      this.render({ fsiValue, fsiLabel, hygPrice, tltPrice, vix, hySpread }, euFsi);
+      this.render({ fsiValue, fsiLabel, hygPrice, tltPrice, vix, hySpread, fsiAsOf }, euFsi);
       return true;
     } catch (e) {
       if (!this._hasData) this.showError(e instanceof Error ? e.message : t('components.fsi.errors.failedToLoad'), () => void this.fetchData());
@@ -157,10 +145,10 @@ export class FSIPanel extends Panel {
   }
 
   private render(
-    resp: { fsiValue: number; fsiLabel: string; hygPrice: number; tltPrice: number; vix: number; hySpread: number },
+    resp: { fsiValue: number; fsiLabel: string; hygPrice: number; tltPrice: number; vix: number; hySpread: number; fsiAsOf: number | null },
     euFsi: GetEuFsiResponse | null,
   ): void {
-    const { fsiValue, fsiLabel, hygPrice, tltPrice, vix, hySpread } = resp;
+    const { fsiValue, fsiLabel, hygPrice, tltPrice, vix, hySpread, fsiAsOf } = resp;
     const labelColor = fsiLabelColor(fsiLabel);
     const fillPct = Math.min(Math.max((fsiValue / 2.5) * 100, 0), 100);
     const interpretation = fsiInterpretation(fsiLabel);
@@ -171,37 +159,38 @@ export class FSIPanel extends Panel {
     // `stale` field.
     const cissStale = euFsi ? (euFsi.stale || cissIsStale(euFsi.latestDate)) : false;
     const cissSection = euFsi
-      ? `<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.07)">
-          <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px">${escapeHtml(t('components.fsi.cissTitle'))}</div>
+      ? `<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--overlay-medium)">
+          <div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);margin-bottom:8px">${escapeHtml(t('components.fsi.cissTitle'))}</div>
           <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px">
-            <div style="font-size:calc(28px * var(--wm-panel-effective-scale, 1));font-weight:700;color:${cissLabelColor(euFsi.label)};line-height:1">${euFsi.latestValue.toFixed(4)}</div>
+            <div style="font-size:calc(var(--fs-2xl) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${semanticText(cissLabelColor(euFsi.label))};line-height:1">${euFsi.latestValue.toFixed(4)}</div>
             <div>
-              <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${cissLabelColor(euFsi.label)}">${escapeHtml(cissLabelDisplay(euFsi.label))}</div>
-              <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${cissStale ? '#e67e22' : 'var(--text-dim)'}">${escapeHtml(euFsi.latestDate ? new Date(euFsi.latestDate).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '')}</div>
+              <div style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(cissLabelColor(euFsi.label))}">${escapeHtml(cissLabelDisplay(euFsi.label))}</div>
+              <div style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:${semanticText(cissStale ? 'var(--semantic-high)' : 'var(--text-dim)')}">${escapeHtml(euFsi.latestDate ? new Date(euFsi.latestDate).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '')}</div>
             </div>
           </div>
-          ${cissStale ? `<div style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:#e67e22;background:rgba(230,126,34,0.1);border-radius:4px;padding:4px 6px;margin-bottom:8px">⚠ ${escapeHtml(t('components.fsi.cissStale'))}</div>` : ''}
-          <div style="background:rgba(255,255,255,0.07);border-radius:4px;height:6px;overflow:hidden">
-            <div style="height:100%;width:${(euFsi.latestValue * 100).toFixed(1)}%;background:linear-gradient(90deg,#27ae60,#f39c12,#c0392b);border-radius:4px"></div>
+          ${cissStale ? `<div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--semantic-high-text, var(--semantic-high));background:color-mix(in srgb, var(--semantic-high) var(--tint), transparent);border-radius:var(--radius-sm);padding:4px 6px;margin-bottom:8px">⚠ ${escapeHtml(t('components.fsi.cissStale'))}</div>` : ''}
+          <div style="background:var(--overlay-medium);border-radius:0;height:6px;overflow:hidden">
+            <div style="height:100%;width:${(euFsi.latestValue * 100).toFixed(1)}%;background:linear-gradient(90deg,var(--semantic-normal),var(--semantic-elevated),var(--semantic-critical));border-radius:0"></div>
           </div>
-          <div style="display:flex;justify-content:space-between;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:3px">
+          <div style="display:flex;justify-content:space-between;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:3px">
             <span>${escapeHtml(t('components.fsi.scale.noStress'))}</span><span>${escapeHtml(t('components.fsi.scale.extremeStress'))}</span>
           </div>
         </div>`
       : '';
 
-    const html = `<div style="padding:12px 14px">
+    const html = `<div style="padding:12px 0">
       <div style="text-align:center;margin-bottom:16px">
-        <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:4px">${escapeHtml(t('components.fsi.usFsiValue'))}</div>
-        <div style="font-size:calc(36px * var(--wm-panel-effective-scale, 1));font-weight:700;color:${labelColor};line-height:1">${fsiValue.toFixed(4)}</div>
-        <div style="font-size:calc(13px * var(--wm-panel-effective-scale, 1));font-weight:600;color:${labelColor};margin-top:4px">${escapeHtml(fsiLabelDisplay(fsiLabel))}</div>
+        <div style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:4px">${escapeHtml(t('components.fsi.usFsiValue'))}</div>
+        <div style="font-size:calc(var(--fs-3xl) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-numeral);color:${semanticText(labelColor)};line-height:1">${fsiValue.toFixed(4)}</div>
+        <div style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:${semanticText(labelColor)};margin-top:4px">${escapeHtml(fsiLabelDisplay(fsiLabel))}</div>
+        ${fsiAsOf ? `<div class="fsi-us-as-of" style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-top:4px">${escapeHtml(t('components.fsi.asOf', { date: new Date(fsiAsOf).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }) }))}</div>` : ''}
       </div>
       <div style="margin:0 0 12px">
-        <div style="display:flex;justify-content:space-between;font-size:calc(9px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:3px">
+        <div style="display:flex;justify-content:space-between;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);margin-bottom:3px">
           <span>${escapeHtml(t('components.fsi.scale.highStress'))}</span><span>${escapeHtml(t('components.fsi.scale.lowStress'))}</span>
         </div>
-        <div style="background:rgba(255,255,255,0.07);border-radius:4px;height:8px;overflow:hidden">
-          <div style="height:100%;width:${fillPct.toFixed(1)}%;background:linear-gradient(90deg,#c0392b,#f39c12,#27ae60);border-radius:4px"></div>
+        <div style="background:var(--overlay-medium);border-radius:0;height:8px;overflow:hidden">
+          <div style="height:100%;width:${fillPct.toFixed(1)}%;background:linear-gradient(90deg,var(--semantic-critical),var(--semantic-elevated),var(--semantic-normal));border-radius:0"></div>
         </div>
       </div>
       <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px">
@@ -210,7 +199,7 @@ export class FSIPanel extends Panel {
         ${metricCard(t('components.fsi.metrics.hygPrice'), hygPrice > 0 ? '$' + hygPrice.toFixed(2) : t('components.fsi.notAvailable'))}
         ${metricCard(t('components.fsi.metrics.tltPrice'), tltPrice > 0 ? '$' + tltPrice.toFixed(2) : t('components.fsi.notAvailable'))}
       </div>
-      <div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);background:rgba(255,255,255,0.03);border-radius:6px;padding:8px 10px;border-left:3px solid ${labelColor}">
+      <div style="font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);background:var(--overlay-subtle);border-radius:var(--radius-sm);padding:8px 10px;border-left:2px solid ${labelColor}">
         ${escapeHtml(interpretation)}
       </div>
       ${cissSection}

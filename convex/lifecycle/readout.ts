@@ -1,0 +1,613 @@
+/**
+ * Signup lifecycle experiment readout data collector (#11549).
+ *
+ * Paginates `lifecycleEnrollments` by cohort (`treatment` vs `holdout`) in
+ * bounded read-only pages and joins each account's live return, trial, follow,
+ * active paid, email-ledger, click, and suppression state.
+ *
+ * Scheduled delivery is owned by the generic daily readout dispatcher
+ * (`convex/readouts/dispatch.ts`, spec `lifecycle-experiment`); this module
+ * remains the read-only data collector and on-demand CLI entrypoint
+ * (`getLifecycleExperimentReadout`).
+ *
+ * Contains aggregate counts and rates only — never per-user PII.
+ */
+
+import { v } from "convex/values";
+import { internal } from "../_generated/api";
+import { internalAction, internalQuery } from "../_generated/server";
+import { hasAccessAt } from "../payments/subscriptionHelpers";
+import { LIFECYCLE_STAGES, type LifecycleStage } from "./copy";
+import {
+  getEffectiveLifecycleCutoffMs,
+  isLifecycleSendingEnabled,
+  type LifecycleCohort,
+} from "./enrollment";
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+export const DAY2_MATURE_MS = 2 * DAY_MS;
+export const DAY2_RETURN_OFFSET_MS = 1 * DAY_MS;
+export const DAY8_MATURE_MS = 8 * DAY_MS;
+export const DAY8_RETURN_OFFSET_MS = 7 * DAY_MS;
+export const MIN_ZTEST_PER_COHORT = 20;
+
+export const READOUT_PAGE_SIZE = 50;
+export const READOUT_MAX_PAGES_PER_COHORT = 400;
+/**
+ * After lifecycle sending is switched off to wind down the experiment, keep
+ * evaluating weekly readouts until the last enrolled account finishes a full
+ * 30-day evaluation window plus one 7-day weekly cron cadence.
+ */
+export const WIND_DOWN_FINAL_READOUT_GRACE_MS = 37 * DAY_MS;
+
+export const ADMIN_EMAIL = "elie@worldmonitor.app";
+
+export interface CohortMetrics {
+  enrolled: number;
+  verified: number;
+  d0Shown: number;
+  d0TrialStarted: number;
+  d0CountryFollowed: number;
+  d0Dismissed: number;
+  followedCountry: number;
+  trialStarted: number;
+  trialSourceD0: number;
+  trialSourceS0: number;
+  trialSourceSettings: number;
+  paid: number;
+  unsubscribed: number;
+  bouncedOrComplained: number;
+  matureDay2: number;
+  returnedDay2: number;
+  matureDay8: number;
+  returnedDay8: number;
+  uniqueUsersEmailed: number;
+  uniqueUsersClicked: number;
+  holdoutLeakSent: number;
+}
+
+export interface StageMetrics {
+  sent: number;
+  skipped: number;
+  held: number;
+  claimed: number;
+  abandoned: number;
+}
+
+export interface ReturnLiftStats {
+  treatmentMature: number;
+  treatmentReturned: number;
+  treatmentRate: number | null;
+  holdoutMature: number;
+  holdoutReturned: number;
+  holdoutRate: number | null;
+  diffPp: number | null;
+  relativeLiftPct: number | null;
+  zScore: number | null;
+  pValue: number | null;
+}
+
+export interface LifecycleExperimentReadout {
+  generatedAt: number;
+  cutoffMs: number;
+  enabled: boolean;
+  truncated: boolean;
+  treatmentTruncated: boolean;
+  holdoutTruncated: boolean;
+  treatment: CohortMetrics;
+  holdout: CohortMetrics;
+  stages: Record<LifecycleStage, StageMetrics>;
+  topSkipReasons: Array<{ reason: string; count: number }>;
+  day8ReturnComparison: ReturnLiftStats;
+  day2ReturnComparison: ReturnLiftStats;
+}
+
+interface ReadoutPageResult {
+  metrics: CohortMetrics;
+  stages: Record<LifecycleStage, StageMetrics>;
+  skipReasons: Record<string, number>;
+  isDone: boolean;
+  continueCursor: string;
+}
+
+export function emptyCohortMetrics(): CohortMetrics {
+  return {
+    enrolled: 0,
+    verified: 0,
+    d0Shown: 0,
+    d0TrialStarted: 0,
+    d0CountryFollowed: 0,
+    d0Dismissed: 0,
+    followedCountry: 0,
+    trialStarted: 0,
+    trialSourceD0: 0,
+    trialSourceS0: 0,
+    trialSourceSettings: 0,
+    paid: 0,
+    unsubscribed: 0,
+    bouncedOrComplained: 0,
+    matureDay2: 0,
+    returnedDay2: 0,
+    matureDay8: 0,
+    returnedDay8: 0,
+    uniqueUsersEmailed: 0,
+    uniqueUsersClicked: 0,
+    holdoutLeakSent: 0,
+  };
+}
+
+export function emptyStages(): Record<LifecycleStage, StageMetrics> {
+  return {
+    s0: { sent: 0, skipped: 0, held: 0, claimed: 0, abandoned: 0 },
+    s1: { sent: 0, skipped: 0, held: 0, claimed: 0, abandoned: 0 },
+    s2: { sent: 0, skipped: 0, held: 0, claimed: 0, abandoned: 0 },
+    s3: { sent: 0, skipped: 0, held: 0, claimed: 0, abandoned: 0 },
+    s4: { sent: 0, skipped: 0, held: 0, claimed: 0, abandoned: 0 },
+  };
+}
+
+function mergeCohortMetrics(target: CohortMetrics, delta: CohortMetrics): void {
+  target.enrolled += delta.enrolled;
+  target.verified += delta.verified;
+  target.d0Shown += delta.d0Shown;
+  target.d0TrialStarted += delta.d0TrialStarted;
+  target.d0CountryFollowed += delta.d0CountryFollowed;
+  target.d0Dismissed += delta.d0Dismissed;
+  target.followedCountry += delta.followedCountry;
+  target.trialStarted += delta.trialStarted;
+  target.trialSourceD0 += delta.trialSourceD0;
+  target.trialSourceS0 += delta.trialSourceS0;
+  target.trialSourceSettings += delta.trialSourceSettings;
+  target.paid += delta.paid;
+  target.unsubscribed += delta.unsubscribed;
+  target.bouncedOrComplained += delta.bouncedOrComplained;
+  target.matureDay2 += delta.matureDay2;
+  target.returnedDay2 += delta.returnedDay2;
+  target.matureDay8 += delta.matureDay8;
+  target.returnedDay8 += delta.returnedDay8;
+  target.uniqueUsersEmailed += delta.uniqueUsersEmailed;
+  target.uniqueUsersClicked += delta.uniqueUsersClicked;
+  target.holdoutLeakSent += delta.holdoutLeakSent;
+}
+
+function mergeStageMetrics(
+  target: Record<LifecycleStage, StageMetrics>,
+  delta: Record<LifecycleStage, StageMetrics>,
+): void {
+  for (const stage of LIFECYCLE_STAGES) {
+    target[stage].sent += delta[stage].sent;
+    target[stage].skipped += delta[stage].skipped;
+    target[stage].held += delta[stage].held;
+    target[stage].claimed += delta[stage].claimed;
+    target[stage].abandoned += delta[stage].abandoned;
+  }
+}
+
+/** Abramowitz & Stegun 7.1.26 erfc approximation (max error < 1.5e-7). */
+function erfcApprox(x: number): number {
+  const z = Math.abs(x);
+  const t = 1 / (1 + 0.5 * z);
+  const ans =
+    t *
+    Math.exp(
+      -z * z -
+        1.26551223 +
+        t *
+          (1.00002368 +
+            t *
+              (0.37409196 +
+                t *
+                  (0.09678418 +
+                    t *
+                      (-0.18628806 +
+                        t *
+                          (0.27886807 +
+                            t *
+                              (-1.13520398 +
+                                t *
+                                  (1.48851587 +
+                                    t * (-0.82215223 + t * 0.17087277)))))))),
+    );
+  return x >= 0 ? ans : 2 - ans;
+}
+
+/** Two-proportion z-test for treatment vs holdout return rates. */
+export function computeReturnLift(
+  treatment: { returned: number; mature: number },
+  holdout: { returned: number; mature: number },
+): ReturnLiftStats {
+  const treatmentRate = treatment.mature > 0 ? treatment.returned / treatment.mature : null;
+  const holdoutRate = holdout.mature > 0 ? holdout.returned / holdout.mature : null;
+  const diffPp =
+    treatmentRate !== null && holdoutRate !== null
+      ? (treatmentRate - holdoutRate) * 100
+      : null;
+  const relativeLiftPct =
+    treatmentRate !== null && holdoutRate !== null && holdoutRate > 0
+      ? ((treatmentRate - holdoutRate) / holdoutRate) * 100
+      : null;
+
+  let zScore: number | null = null;
+  let pValue: number | null = null;
+  if (
+    treatment.mature >= MIN_ZTEST_PER_COHORT &&
+    holdout.mature >= MIN_ZTEST_PER_COHORT &&
+    treatmentRate !== null &&
+    holdoutRate !== null
+  ) {
+    const pooled =
+      (treatment.returned + holdout.returned) / (treatment.mature + holdout.mature);
+    const se = Math.sqrt(
+      pooled * (1 - pooled) * (1 / treatment.mature + 1 / holdout.mature),
+    );
+    if (se > 0) {
+      zScore = (treatmentRate - holdoutRate) / se;
+      pValue = Math.min(1, Math.max(0, erfcApprox(Math.abs(zScore) / Math.SQRT2)));
+    }
+  }
+
+  return {
+    treatmentMature: treatment.mature,
+    treatmentReturned: treatment.returned,
+    treatmentRate,
+    holdoutMature: holdout.mature,
+    holdoutReturned: holdout.returned,
+    holdoutRate,
+    diffPp,
+    relativeLiftPct,
+    zScore,
+    pValue,
+  };
+}
+
+export const readLifecycleReadoutPage = internalQuery({
+  args: {
+    cohort: v.union(v.literal("treatment"), v.literal("holdout")),
+    now: v.number(),
+    cursor: v.union(v.string(), v.null()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<ReadoutPageResult> => {
+    const numItems = Math.max(1, Math.min(args.pageSize ?? READOUT_PAGE_SIZE, READOUT_PAGE_SIZE));
+    const page = await ctx.db
+      .query("lifecycleEnrollments")
+      .withIndex("by_cohort_enrolledAt", (q) =>
+        q.eq("cohort", args.cohort).lte("enrolledAt", args.now),
+      )
+      .paginate({ numItems, cursor: args.cursor });
+
+    const metrics = emptyCohortMetrics();
+    const stages = emptyStages();
+    const skipReasons: Record<string, number> = {};
+
+    for (const enrollment of page.page) {
+      metrics.enrolled += 1;
+      if (enrollment.emailVerifiedAt !== undefined) metrics.verified += 1;
+      if (enrollment.d0ShownAt !== undefined) metrics.d0Shown += 1;
+      if (enrollment.d0Action === "trial_started") metrics.d0TrialStarted += 1;
+      else if (enrollment.d0Action === "country_followed") metrics.d0CountryFollowed += 1;
+      else if (enrollment.d0Action === "dismissed") metrics.d0Dismissed += 1;
+
+      const [user, trial, followed, entitlement, subscriptions, emails, lifecycleClick] =
+        await Promise.all([
+          ctx.db
+            .query("users")
+            .withIndex("by_userId", (q) => q.eq("userId", enrollment.userId))
+            .first(),
+          ctx.db
+            .query("digestTrials")
+            .withIndex("by_userId", (q) => q.eq("userId", enrollment.userId))
+            .first(),
+          ctx.db
+            .query("followedCountries")
+            .withIndex("by_user", (q) => q.eq("userId", enrollment.userId))
+            .first(),
+          ctx.db
+            .query("entitlements")
+            .withIndex("by_userId", (q) => q.eq("userId", enrollment.userId))
+            .first(),
+          ctx.db
+            .query("subscriptions")
+            .withIndex("by_userId", (q) => q.eq("userId", enrollment.userId))
+            .take(10),
+          ctx.db
+            .query("lifecycleEmails")
+            .withIndex("by_userId_stage", (q) => q.eq("userId", enrollment.userId))
+            .take(10),
+          ctx.db
+            .query("emailEngagementEvents")
+            .withIndex("by_userId_kind_eventType_occurredAt", (q) =>
+              q
+                .eq("userId", enrollment.userId)
+                .eq("kind", "lifecycle")
+                .eq("eventType", "email.clicked")
+                .gte("occurredAt", enrollment.enrolledAt)
+                .lte("occurredAt", args.now),
+            )
+            .first(),
+        ]);
+
+      if (followed) metrics.followedCountry += 1;
+
+      if (trial) {
+        metrics.trialStarted += 1;
+        if (trial.source === "d0") metrics.trialSourceD0 += 1;
+        else if (trial.source === "s0") metrics.trialSourceS0 += 1;
+        else if (trial.source === "settings") metrics.trialSourceSettings += 1;
+      }
+
+      const hasPaidEntitlement =
+        entitlement !== null &&
+        entitlement.planKey !== "free" &&
+        entitlement.validUntil > args.now;
+      const hasActiveSubscription = subscriptions.some((sub) => hasAccessAt(sub, args.now));
+      if (hasPaidEntitlement || hasActiveSubscription) {
+        metrics.paid += 1;
+      }
+
+      const ageMs = args.now - enrollment.enrolledAt;
+      const lastSeenAt = user?.lastSeenAt ?? 0;
+      if (ageMs >= DAY2_MATURE_MS) {
+        metrics.matureDay2 += 1;
+        if (lastSeenAt >= enrollment.enrolledAt + DAY2_RETURN_OFFSET_MS) {
+          metrics.returnedDay2 += 1;
+        }
+      }
+      if (ageMs >= DAY8_MATURE_MS) {
+        metrics.matureDay8 += 1;
+        if (lastSeenAt >= enrollment.enrolledAt + DAY8_RETURN_OFFSET_MS) {
+          metrics.returnedDay8 += 1;
+        }
+      }
+
+      const emailAddr = user?.normalizedEmail ?? enrollment.verifiedEmail;
+      if (emailAddr) {
+        const suppression = await ctx.db
+          .query("emailSuppressions")
+          .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", emailAddr))
+          .first();
+        if (suppression?.reason === "unsubscribe") {
+          metrics.unsubscribed += 1;
+        } else if (suppression?.reason === "bounce" || suppression?.reason === "complaint") {
+          metrics.bouncedOrComplained += 1;
+        }
+      }
+
+      let userHadSentEmail = false;
+      for (const row of emails) {
+        if (args.cohort === "holdout") {
+          if (row.status === "sent") metrics.holdoutLeakSent += 1;
+          continue;
+        }
+        const bucket = stages[row.stage];
+        if (row.status === "sent") {
+          bucket.sent += 1;
+          userHadSentEmail = true;
+        } else if (row.status === "skipped") {
+          bucket.skipped += 1;
+          if (row.skippedReason) {
+            skipReasons[row.skippedReason] = (skipReasons[row.skippedReason] ?? 0) + 1;
+          }
+        } else if (row.status === "held") {
+          bucket.held += 1;
+        } else if (row.status === "claimed") {
+          bucket.claimed += 1;
+        } else if (row.status === "abandoned") {
+          bucket.abandoned += 1;
+        }
+      }
+      if (userHadSentEmail) metrics.uniqueUsersEmailed += 1;
+      if (lifecycleClick !== null && userHadSentEmail) metrics.uniqueUsersClicked += 1;
+    }
+
+    return {
+      metrics,
+      stages,
+      skipReasons,
+      isDone: page.isDone,
+      continueCursor: page.continueCursor,
+    };
+  },
+});
+
+export const getLifecycleEnrollmentBounds = internalQuery({
+  args: { now: v.number() },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ hasEnrollments: boolean; latestEnrolledAt: number | null }> => {
+    const [latestTreatment, latestHoldout] = await Promise.all([
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_cohort_enrolledAt", (q) =>
+          q.eq("cohort", "treatment").lte("enrolledAt", args.now),
+        )
+        .order("desc")
+        .first(),
+      ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_cohort_enrolledAt", (q) =>
+          q.eq("cohort", "holdout").lte("enrolledAt", args.now),
+        )
+        .order("desc")
+        .first(),
+    ]);
+    const timestamps = [latestTreatment?.enrolledAt, latestHoldout?.enrolledAt].filter(
+      (t): t is number => t !== undefined,
+    );
+    if (timestamps.length === 0) {
+      return { hasEnrollments: false, latestEnrolledAt: null };
+    }
+    return {
+      hasEnrollments: true,
+      latestEnrolledAt: Math.max(...timestamps),
+    };
+  },
+});
+
+export const getWeeklyReadoutState = internalQuery({
+  args: { weekKey: v.string() },
+  handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("lifecycleReadoutRuns")
+      .withIndex("by_weekKey", (q) => q.eq("weekKey", args.weekKey))
+      .first();
+    if (!row) return null;
+    return {
+      status: row.status,
+      claimedAt: row.claimedAt,
+      sentAt: row.sentAt,
+      resendId: row.resendId,
+      retryCount: row.retryCount,
+      nextRetryAt: row.nextRetryAt,
+      payload: row.payload,
+    };
+  },
+});
+
+export async function collectLifecycleExperimentReadout(
+  ctx: {
+    runQuery: (
+      ref: typeof internal.lifecycle.readout.readLifecycleReadoutPage,
+      args: {
+        cohort: LifecycleCohort;
+        now: number;
+        cursor: string | null;
+        pageSize?: number;
+      },
+    ) => Promise<ReadoutPageResult>;
+  },
+  opts: {
+    now?: number;
+    pageSize?: number;
+    maxPagesPerCohort?: number;
+    deadlineMs?: number;
+  } = {},
+): Promise<LifecycleExperimentReadout> {
+  return collectLifecycleReadout(
+    ctx,
+    opts.now ?? Date.now(),
+    opts.pageSize ?? READOUT_PAGE_SIZE,
+    opts.maxPagesPerCohort ?? READOUT_MAX_PAGES_PER_COHORT,
+    opts.deadlineMs,
+  );
+}
+
+async function collectLifecycleReadout(
+  ctx: {
+    runQuery: (
+      ref: typeof internal.lifecycle.readout.readLifecycleReadoutPage,
+      args: {
+        cohort: LifecycleCohort;
+        now: number;
+        cursor: string | null;
+        pageSize?: number;
+      },
+    ) => Promise<ReadoutPageResult>;
+  },
+  now: number,
+  pageSize = READOUT_PAGE_SIZE,
+  maxPagesPerCohort = READOUT_MAX_PAGES_PER_COHORT,
+  deadlineMs?: number,
+): Promise<LifecycleExperimentReadout> {
+  const treatment = emptyCohortMetrics();
+  const holdout = emptyCohortMetrics();
+  const stages = emptyStages();
+  const skipReasons: Record<string, number> = {};
+
+  const scanCohort = async (cohort: LifecycleCohort, target: CohortMetrics): Promise<boolean> => {
+    let cursor: string | null = null;
+    for (let pageIdx = 0; pageIdx < maxPagesPerCohort; pageIdx += 1) {
+      if (deadlineMs !== undefined && Date.now() >= deadlineMs) {
+        return true;
+      }
+      const res = await ctx.runQuery(internal.lifecycle.readout.readLifecycleReadoutPage, {
+        cohort,
+        now,
+        cursor,
+        pageSize,
+      });
+      mergeCohortMetrics(target, res.metrics);
+      if (cohort === "treatment") {
+        mergeStageMetrics(stages, res.stages);
+        for (const [reason, count] of Object.entries(res.skipReasons)) {
+          skipReasons[reason] = (skipReasons[reason] ?? 0) + count;
+        }
+      }
+      if (res.isDone) return false;
+      cursor = res.continueCursor;
+    }
+    return true;
+  };
+
+  const treatmentTruncated = await scanCohort("treatment", treatment);
+  const holdoutTruncated = await scanCohort("holdout", holdout);
+  const truncated = treatmentTruncated || holdoutTruncated;
+
+  const topSkipReasons = Object.entries(skipReasons)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 6)
+    .map(([reason, count]) => ({ reason, count }));
+
+  return {
+    generatedAt: now,
+    cutoffMs: getEffectiveLifecycleCutoffMs(),
+    enabled: isLifecycleSendingEnabled(now),
+    truncated,
+    treatmentTruncated,
+    holdoutTruncated,
+    treatment,
+    holdout,
+    stages,
+    topSkipReasons,
+    day8ReturnComparison: computeReturnLift(
+      { returned: treatment.returnedDay8, mature: treatment.matureDay8 },
+      { returned: holdout.returnedDay8, mature: holdout.matureDay8 },
+    ),
+    day2ReturnComparison: computeReturnLift(
+      { returned: treatment.returnedDay2, mature: treatment.matureDay2 },
+      { returned: holdout.returnedDay2, mature: holdout.matureDay2 },
+    ),
+  };
+}
+
+/**
+ * On-demand CLI readout (live as of `Date.now()`):
+ *   `npx convex run lifecycle/readout:getLifecycleExperimentReadout '{}'`
+ */
+export const getLifecycleExperimentReadout = internalAction({
+  args: {
+    pageSize: v.optional(v.number()),
+    maxPagesPerCohort: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<LifecycleExperimentReadout> => {
+    const now = Date.now();
+    const cap = Math.max(
+      1,
+      Math.min(args.maxPagesPerCohort ?? READOUT_MAX_PAGES_PER_COHORT, READOUT_MAX_PAGES_PER_COHORT),
+    );
+    return collectLifecycleReadout(ctx, now, args.pageSize, cap);
+  },
+});
+
+/**
+ * Retired standalone weekly sender — migrated to the generic daily readout
+ * dispatcher (`convex/readouts/dispatch.ts`, spec `lifecycle-experiment`).
+ * Retained as a safe no-op stub so any in-flight scheduled retry on deploy
+ * completes cleanly without sending a duplicate email.
+ */
+export const sendWeeklyLifecycleReadout = internalAction({
+  args: {
+    to: v.optional(v.string()),
+    force: v.optional(v.boolean()),
+    retryWeekKey: v.optional(v.string()),
+    retryAttempt: v.optional(v.number()),
+  },
+  handler: async (): Promise<{
+    sent: false;
+    reason: "migrated_to_readouts";
+  }> => {
+    return { sent: false, reason: "migrated_to_readouts" };
+  },
+});

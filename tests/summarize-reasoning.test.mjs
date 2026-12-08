@@ -230,7 +230,7 @@ describe('Fix 3: hasReasoningPreamble', () => {
 
   // Mode guard
   it('is gated to brief and analysis modes in source', () => {
-    assert.match(src, /\['brief',\s*'analysis'\]\.includes\(mode\)/,
+    assert.match(src, /\['brief',\s*'analysis',\s*'article'\]\.includes\(mode\)/,
       'Reasoning preamble check must be gated to brief/analysis modes');
   });
 
@@ -241,7 +241,7 @@ describe('Fix 3: hasReasoningPreamble', () => {
 
   // Min-length gate
   it('has mode-scoped min-length gate for brief/analysis', () => {
-    assert.match(src, /\['brief',\s*'analysis'\]\.includes\(mode\)\s*&&\s*rawContent\.length\s*<\s*20/,
+    assert.match(src, /\['brief',\s*'analysis',\s*'article'\]\.includes\(mode\)\s*&&\s*rawContent\.length\s*<\s*20/,
       'Should reject outputs shorter than 20 chars in brief/analysis modes');
   });
 });
@@ -253,7 +253,7 @@ describe('Fix 3: hasReasoningPreamble', () => {
 describe('Fix 4: cache version bump', () => {
   const src = readSrc('src/utils/summary-cache-key.ts');
 
-  it('CACHE_VERSION is v10', () => {
+  it('CACHE_VERSION retires both collidable and divergent translation entries', () => {
     // Bumped v9 → v10 on 2026-09-02 (GHSA-9gp4-366w-pcq3): identity moved off
     // the FNV-1a 52-bit hash, whose invertible steps made a second preimage
     // cheap enough for an anonymous caller to poison a shared translate row.
@@ -261,8 +261,11 @@ describe('Fix 4: cache version bump', () => {
     // attacker-chosen text. (v8 → v9 on 2026-08-01 for prompt/cache selection
     // parity, #5969; v7 → v8 on 2026-07-06 for the DeepSeek cutover, #4944;
     // v6 → v7 on 2026-07-05 for pair-dedup, #4914.)
-    assert.match(src, /CACHE_VERSION\s*=\s*'v10'/,
-      'CACHE_VERSION must be v10 to retire rows keyed with the collidable FNV hash');
+    // v11 → v12 on 2026-10-28: rows written by the pre-delimiter translate
+    // prompt may carry an injected answer and are served verbatim on a hit.
+    // v12 → v13 on 2026-11-25: retires ungrounded Good Things digest rows (#11268).
+    assert.match(src, /CACHE_VERSION\s*=\s*'v13'/,
+      'CACHE_VERSION must be v13 to retire older poisoned cache rows');
   });
 
   it('cache identity does not use the collidable FNV hash', () => {

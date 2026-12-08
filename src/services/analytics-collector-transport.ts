@@ -28,6 +28,8 @@
  */
 
 import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
+import { hasNativeAbortSignalAny, hasNativeAbortSignalTimeout } from '@/services/timeout-signal';
+import { isAnalyticsOptedOut } from '@/utils/analytics-opt-out';
 import {
   extractCollectorFailureMetadata,
   isBotFilteredBody,
@@ -1072,17 +1074,18 @@ function withManualAbort(
 function getIntendedCollectorTimeoutMechanism(
   init: RequestInit | undefined,
 ): CollectorTimeoutMechanism {
-  if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') {
-    return 'manual';
-  }
-  return init?.signal && typeof AbortSignal.any !== 'function' ? 'manual' : 'native';
+  if (!hasNativeAbortSignalTimeout()) return 'manual';
+  return init?.signal && !hasNativeAbortSignalAny() ? 'manual' : 'native';
 }
 
 function withRequestAbort(
   init: RequestInit | undefined,
   timeoutMs: number = REQUEST_TIMEOUT_MS,
 ): AbortBoundInit {
-  if (typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') {
+  // The dashboard installs fallbacks for both on old engines
+  // (bootstrap/abort-signal-fallbacks.ts); those take the manual path here
+  // so the timeout marker keeps reporting what the engine supports.
+  if (!hasNativeAbortSignalTimeout()) {
     return withManualAbort(init, timeoutMs);
   }
   const existing = init?.signal;
@@ -1093,7 +1096,7 @@ function withRequestAbort(
       timeoutMechanism: 'native',
     };
   }
-  if (typeof AbortSignal.any === 'function') {
+  if (hasNativeAbortSignalAny()) {
     return {
       init: { ...init, signal: AbortSignal.any([existing, AbortSignal.timeout(timeoutMs)]) },
       cleanup: () => {},
@@ -1208,6 +1211,15 @@ function resumeCollectorLatchDeadlines(): void {
 }
 
 async function runCollectorRequest(request: CollectorRequest, generation: number): Promise<void> {
+  // A write queued before the user opted out of product analytics must not
+  // leave afterwards, whether the queue drains or is flushed on unload. It is
+  // dropped without an outcome so it never counts as a delivery failure.
+  if (isAnalyticsOptedOut()) {
+    const optedOut = new DOMException('Product analytics is turned off', 'AbortError');
+    request.reject(optedOut);
+    request.rejectDelivery(optedOut);
+    return;
+  }
   let timeoutBoundInit: TimeoutBoundInit | undefined;
   try {
     // The re-entrancy guard must cover ONLY the synchronous call into the

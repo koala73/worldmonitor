@@ -239,13 +239,12 @@ Span values are persisted per-panel in the `worldmonitor-panel-spans` localStora
 | `setDataBadge(state, detail?)` | `(string, string?): void` | Update data freshness badge |
 | `clearDataBadge()` | `(): void` | Hide data badge |
 | `setErrorState(err, tip?)` | `(boolean, string?): void` | Toggle header error styling |
-| `getId()` | `(): string` | Return panel ID |
 | `resetHeight()` | `(): void` | Clear saved span, remove span classes |
 | `destroy()` | `(): void` | Remove all event listeners |
 
 ---
 
-## 4. Full Variant Panels (worldmonitor.io)
+## 4. Full Variant Panels (worldmonitor.app)
 
 The full (geopolitical) variant ships **37 panels** focused on OSINT, defense intelligence, geopolitical risk, and global situational awareness.
 
@@ -293,7 +292,7 @@ The full (geopolitical) variant ships **37 panels** focused on OSINT, defense in
 
 ---
 
-## 5. Tech Variant Panels (tech.worldmonitor.io)
+## 5. Tech Variant Panels (tech.worldmonitor.app)
 
 The tech variant ships **34 panels** focused on technology news, AI/ML, startup ecosystems, and developer tooling.
 
@@ -338,7 +337,7 @@ The tech variant ships **34 panels** focused on technology news, AI/ML, startup 
 
 ---
 
-## 6. Finance Variant Panels (finance.worldmonitor.io)
+## 6. Finance Variant Panels (finance.worldmonitor.app)
 
 The finance variant ships **29 panels** focused on markets, trading, macro indicators, and financial data.
 
@@ -614,7 +613,7 @@ if (storedVariant !== currentVariant) {
 }
 ```
 
-This ensures users switching between variant domains (e.g. from worldmonitor.io to tech.worldmonitor.io) get a clean default experience for the new variant.
+This ensures users switching between variant domains (e.g. from worldmonitor.app to tech.worldmonitor.app) get a clean default experience for the new variant.
 
 ### 9.3 Full Reset
 

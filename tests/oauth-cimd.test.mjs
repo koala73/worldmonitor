@@ -151,11 +151,16 @@ async function startFlow(clientId, redirectUri, host = 'api.worldmonitor.app') {
     code_challenge_method: 'S256',
     state: 'st',
   }).toString();
-  const res = await authorizeHandler(new Request(url, { headers: { host } }));
-  const html = await res.text();
-  const cookie = (res.headers.get('Set-Cookie') ?? '').split(';')[0];
+  const start = await authorizeHandler(new Request(url, { headers: { host } }));
+  const cookie = (start.headers.get('Set-Cookie') ?? '').split(';')[0];
   const nonceKey = [...store.keys()].find((k) => k.startsWith('oauth:nonce:'));
-  return { res, html, cookie, nonce: nonceKey?.slice('oauth:nonce:'.length) };
+  const nonce = nonceKey?.slice('oauth:nonce:'.length);
+  // A started flow hands off to the grant page; the consent HTML these tests
+  // inspect is the API-key view the grant page links back to.
+  if (start.status !== 302) return { res: start, start, html: await start.text(), cookie, nonce };
+  assert.equal(start.headers.get('Location'), `https://worldmonitor.app/mcp-grant?nonce=${nonce}${redirectUri.startsWith('https://chatgpt.com/') ? '&surface=chatgpt' : ''}`);
+  const res = await authorizeHandler(new Request(`https://${host}/oauth/authorize?nonce=${nonce}`, { headers: { host, cookie } }));
+  return { res, start, html: await res.text(), cookie, nonce };
 }
 
 function submitConsent(nonce, cookie, host = 'api.worldmonitor.app') {
@@ -426,15 +431,25 @@ describe('CIMD — Pro grant path', () => {
     assert.equal(flow.res.status, 200);
 
     const ctxRes = await grantContextHandler(new Request(`https://worldmonitor.app/api/internal/mcp-grant-context?nonce=${flow.nonce}`, { headers: { cookie: flow.cookie } }), {
-      resolveUserId: async () => 'user_pro', redisGet, getEntitlements: async () => PRO_ENT, now: () => NOW,
+      resolveUserId: async () => 'user_pro', rateLimit: async () => null, redisGet, getEntitlements: async () => PRO_ENT, now: () => NOW,
     });
     assert.equal(ctxRes.status, 200, await ctxRes.clone().text());
-    assert.deepEqual(await ctxRes.json(), { client_name: 'ChatGPT', redirect_host: 'chatgpt.com', client_host: 'chatgpt.com', localhost_redirect: false });
+    assert.deepEqual(await ctxRes.json(), {
+      client_name: 'ChatGPT',
+      redirect_host: 'chatgpt.com',
+      client_host: 'chatgpt.com',
+      localhost_redirect: false,
+      account_tier: 'paid',
+      mcp_offer_eligible: false,
+      is_chatgpt_surface: true,
+    });
 
     const mintRes = await mintGrantHandler(new Request('https://worldmonitor.app/api/internal/mcp-grant-mint', {
       method: 'POST', headers: { 'Content-Type': 'application/json', cookie: flow.cookie }, body: JSON.stringify({ nonce: flow.nonce }),
     }), {
-      resolveUserId: async () => 'user_pro',
+      resolveSession: async () => ({ userId: 'user_pro', orgId: null, role: 'pro', sessionId: 'sess_pro' }),
+      rateLimit: async () => null,
+      verifySession: async () => 'active',
       redisGet,
       redisSetEx: async (k, v) => { store.set(k, JSON.stringify(v)); return true; },
       redisSetNxEx: async (k, v) => { if (store.has(k)) return false; store.set(k, JSON.stringify(v)); return true; },
@@ -452,6 +467,7 @@ describe('CIMD — Pro grant path', () => {
       redisGet,
       redisSetEx: async (k, v) => { store.set(k, JSON.stringify(v)); return true; },
       verifyGrant: (token, secret) => verifyGrant(token, secret, NOW),
+      rateLimit: async () => null,
       getEntitlements: async () => PRO_ENT,
       issueProMcpTokenForUser: async (userId, clientId, name) => { issuedFor = { userId, clientId, name }; return { tokenId: 'tok_1' }; },
       revokeProMcpToken: async () => ({ ok: true }),
@@ -471,7 +487,9 @@ describe('CIMD — Pro grant path', () => {
     const mintRes = await mintGrantHandler(new Request('https://worldmonitor.app/api/internal/mcp-grant-mint', {
       method: 'POST', headers: { 'Content-Type': 'application/json', cookie: flow.cookie }, body: JSON.stringify({ nonce: flow.nonce }),
     }), {
-      resolveUserId: async () => 'user_pro',
+      resolveSession: async () => ({ userId: 'user_pro', orgId: null, role: 'pro', sessionId: 'sess_pro' }),
+      rateLimit: async () => null,
+      verifySession: async () => 'active',
       redisGet,
       redisSetEx: async (k, v) => { store.set(k, JSON.stringify(v)); return true; },
       redisSetNxEx: async (k, v) => { if (store.has(k)) return false; store.set(k, JSON.stringify(v)); return true; },
@@ -487,6 +505,7 @@ describe('CIMD — Pro grant path', () => {
       redisGet,
       redisSetEx: async (k, v) => { store.set(k, JSON.stringify(v)); return true; },
       verifyGrant: (token, secret) => verifyGrant(token, secret, NOW),
+      rateLimit: async () => null,
       getEntitlements: async () => PRO_ENT,
       issueProMcpTokenForUser: async () => ({ tokenId: 'tok_1' }),
       revokeProMcpToken: async () => ({ ok: true }),
@@ -514,7 +533,9 @@ describe('CIMD — Pro grant path', () => {
     const mintRes = await mintGrantHandler(new Request('https://worldmonitor.app/api/internal/mcp-grant-mint', {
       method: 'POST', headers: { 'Content-Type': 'application/json', cookie: flow.cookie }, body: JSON.stringify({ nonce: flow.nonce }),
     }), {
-      resolveUserId: async () => 'user_pro',
+      resolveSession: async () => ({ userId: 'user_pro', orgId: null, role: 'pro', sessionId: 'sess_pro' }),
+      rateLimit: async () => null,
+      verifySession: async () => 'active',
       redisGet,
       redisSetEx: async (k, v) => { store.set(k, JSON.stringify(v)); return true; },
       redisSetNxEx: async (k, v) => { if (store.has(k)) return false; store.set(k, JSON.stringify(v)); return true; },
@@ -530,6 +551,7 @@ describe('CIMD — Pro grant path', () => {
       redisGet: async (k) => { if (k.startsWith('oauth:nonce:')) throw new Error('timeout'); return redisGet(k); },
       redisSetEx: async (k, v) => { store.set(k, JSON.stringify(v)); return true; },
       verifyGrant: (token, secret) => verifyGrant(token, secret, NOW),
+      rateLimit: async () => null,
       getEntitlements: async () => PRO_ENT,
       issueProMcpTokenForUser: async () => ({ tokenId: 'tok_1' }),
       revokeProMcpToken: async () => ({ ok: true }),
@@ -548,7 +570,8 @@ describe('CIMD — Pro grant path', () => {
     const res = await mintGrantHandler(new Request('https://worldmonitor.app/api/internal/mcp-grant-mint', {
       method: 'POST', headers: { 'Content-Type': 'application/json', cookie: flow.cookie }, body: JSON.stringify({ nonce: flow.nonce }),
     }), {
-      resolveUserId: async () => 'user_pro', redisGet,
+      resolveSession: async () => ({ userId: 'user_pro', orgId: null, role: 'pro', sessionId: 'sess_pro' }),
+      rateLimit: async () => null, verifySession: async () => 'active', redisGet,
       redisSetEx: async () => true, redisSetNxEx: async () => true,
       getEntitlements: async () => PRO_ENT, isAllowedRedirectUri, signGrant: (p) => signGrant(p), now: () => NOW,
     });
@@ -691,6 +714,16 @@ describe('CIMD — rejected documents and client_ids', () => {
     const doc = LIVE_DOCS['https://chatgpt.com/oauth/client.json'].body;
     assert.equal(doc.token_endpoint_auth_method, 'private_key_jwt');
     assert.equal((await resolveOAuthClient('https://chatgpt.com/oauth/client.json', deps())).ok, true);
+  });
+
+  it('accepts Perplexity callbacks listed in its document, including the testing callback', async () => {
+    const perplexity = 'https://www.perplexity.ai/.well-known/mcp-client.json';
+    const testingCb = 'https://testing.perplexity.ai/rest/connections/oauth_callback';
+    const flow = await startFlow(perplexity, testingCb);
+    assert.equal(flow.res.status, 200, flow.html.slice(0, 400));
+    const code = new URL((await submitConsent(flow.nonce, flow.cookie)).headers.get('Location')).searchParams.get('code');
+    assert.equal((await exchangeCode(code, perplexity, testingCb)).status, 200);
+    assert.equal((await startFlow(perplexity, 'https://evil.perplexity.ai/rest/connections/oauth_callback')).res.status, 400);
   });
 
   it('answers a vendor 5xx, 403, or HTML page as retryable and a 404 or 410 as invalid', async () => {

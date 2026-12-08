@@ -5,7 +5,7 @@
  */
 
 import type { NewsItem, ClusteredEvent } from '@/types';
-import { getSourceTier } from '@/config';
+import { getSourceTier } from '@/config/source-provenance';
 import { clusterPublisherCount } from '../../shared/news-clustering-core.js';
 import { analysisWorker } from './analysis-worker';
 import { aggregateThreats, clusterNewsCore } from './analysis-core';

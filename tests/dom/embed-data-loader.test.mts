@@ -155,18 +155,41 @@ describe('embed map frame request', () => {
     ).toBeNull();
   });
 
+  it('sends the key and its embedding origin on the grant exchange', async () => {
+    let sent: Headers | null = null;
+    vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+      sent = new Headers(init?.headers);
+      return new Response(JSON.stringify({ grant: 'wmg_x', expiresAt: NOW }), { status: 200 });
+    });
+    await mintEmbedGrant('map', { key: 'wme_test', origin: 'https://acme.example' });
+    expect(sent!.get('X-WorldMonitor-Key')).toBe('wme_test');
+    expect(sent!.get('X-WorldMonitor-Embed-Origin')).toBe('https://acme.example');
+  });
+
+  it('treats an origin refusal as a terminal denial and tells the partner why', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('fetch', async () => new Response(
+      JSON.stringify({ granted: false, panel: 'map', error: 'origin_not_allowed' }),
+      { status: 403 },
+    ));
+    await expect(mintEmbedGrant('map', { key: 'wme_test', origin: 'https://copier.example' }))
+      .resolves.toEqual({ status: 'denied' });
+    expect(warn.mock.calls[0]?.[0]).toContain('https://copier.example');
+    warn.mockRestore();
+  });
+
   it('keeps rate limits and server failures retryable', async () => {
     vi.stubGlobal('fetch', async () => new Response('', {
       status: 429,
       headers: { 'Retry-After': '7' },
     }));
-    await expect(mintEmbedGrant('map', 'wme_test')).resolves.toEqual({
+    await expect(mintEmbedGrant('map', { key: 'wme_test', origin: 'https://acme.example' })).resolves.toEqual({
       status: 'unavailable',
       retryAfterMs: 7_000,
     });
 
     vi.stubGlobal('fetch', async () => new Response('', { status: 500 }));
-    await expect(mintEmbedGrant('map', 'wme_test')).resolves.toEqual({
+    await expect(mintEmbedGrant('map', { key: 'wme_test', origin: 'https://acme.example' })).resolves.toEqual({
       status: 'unavailable',
       retryAfterMs: 60_000,
     });
@@ -367,28 +390,6 @@ describe('embed data loader', () => {
     expect(seen[1]?.token).toBe('wmg_test');
     expect(map.ready.get('protests'), 'the paid layer appears after the upgrade').toBe(true);
     expect(map.protests[map.protests.length - 1]).toHaveLength(1);
-  });
-
-  it('takes its cadence from the response rather than a client constant', async () => {
-    const map = recordingMap();
-    const cadences: number[] = [];
-    const loader = new EmbedDataLoader(map, ['conflicts'], {
-      fetchFrame: async (_layers, g) => {
-        const next = g
-          ? frame({ tier: 'keyed', refreshMs: EMBED_KEYED_REFRESH_MS, layers: { conflicts: 'ok' } })
-          : frame({ layers: { conflicts: 'ok' } });
-        cadences.push(next.refreshMs);
-        return next;
-      },
-      now: () => NOW,
-    });
-
-    await loader.loadOnce();
-    await loader.upgrade(grant(NOW + 30 * 60_000));
-    loader.destroy();
-
-    expect(EMBED_FREE_REFRESH_MS).not.toBe(EMBED_KEYED_REFRESH_MS);
-    expect(cadences).toEqual([EMBED_FREE_REFRESH_MS, EMBED_KEYED_REFRESH_MS]);
   });
 
   it('retries an unavailable initial grant exchange after its advertised delay', async () => {

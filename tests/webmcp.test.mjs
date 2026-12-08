@@ -14,7 +14,7 @@ import {
   listDashboardPanelCatalog,
   DASHBOARD_PANEL_ID_PATTERN,
 } from '../src/services/webmcp-panel-catalog.ts';
-import { getInitialPanelSettingsForVariant } from '../src/config/panels.ts';
+import { VARIANT_DEFAULTS, getInitialPanelSettingsForVariant } from '../src/config/panels.ts';
 import {
   WEBMCP_HOMEPAGE_TOOL_NAMES,
   WEBMCP_SPA_TOOL_NAMES,
@@ -338,11 +338,11 @@ describe('webmcp.ts: current API contract', () => {
 
   it('switches monitors through the visible header variant path', () => {
     const eventHandlersSrc = readFileSync(resolve(ROOT, 'src/app/event-handlers.ts'), 'utf-8');
-    const appSrc = readFileSync(resolve(ROOT, 'src/App.ts'), 'utf-8');
+    const appBindingsSrc = readFileSync(resolve(ROOT, 'src/app/webmcp-app-bindings.ts'), 'utf-8');
     assert.match(eventHandlersSrc, /public async navigateToVisibleVariant\(/);
     assert.match(eventHandlersSrc, /\.variant-option\[data-variant="\$\{variant\}"\]/);
-    assert.match(appSrc, /navigateToVisibleVariant\(variant\)/);
-    assert.match(appSrc, /waitForDashboardReady\(false,/);
+    assert.match(appBindingsSrc, /navigateToVisibleVariant\(variant\)/);
+    assert.match(appBindingsSrc, /waitForDashboardReady\(false,/);
   });
 
   it('classifies structured denials by exact reason codes', () => {
@@ -1423,7 +1423,7 @@ describe('webmcp.ts: current API contract', () => {
 
     const page = await tool.execute({ variant: 'full', limit: 4 });
     assert.equal(page.variant, 'full');
-    assert.equal(page.total, 111);
+    assert.equal(page.total, VARIANT_DEFAULTS.full.length);
     assert.equal(page.hasMore, true);
     assert.equal(typeof page.nextCursor, 'string');
     assert.equal(page.panels.length, 4);
@@ -2688,6 +2688,7 @@ function runHomepage(providerFactory, navigator = {}) {
   const registered = [];
   const documentListeners = new Map();
   const windowListeners = new Map();
+  const storage = new Map();
   let navigatedTo = null;
   const document = {
     modelContext: providerFactory ? providerFactory(registered) : null,
@@ -2695,6 +2696,10 @@ function runHomepage(providerFactory, navigator = {}) {
   };
   const window = {
     location: { assign: (url) => { navigatedTo = url; } },
+    localStorage: {
+      getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+      setItem: (key, value) => { storage.set(key, String(value)); },
+    },
     addEventListener: (event, listener) => windowListeners.set(event, listener),
   };
   runHomepageInline(window, document, navigator);
@@ -2703,6 +2708,7 @@ function runHomepage(providerFactory, navigator = {}) {
     document,
     documentListeners,
     windowListeners,
+    storage,
     get navigatedTo() { return navigatedTo; },
   };
 }
@@ -2714,42 +2720,195 @@ const collectingHomepageProvider = (registered) => ({
   },
 });
 
+// Parses the homepage script and lists every way it strays from the shape
+// static WebMCP readers can trace: registerTool called only on `current`
+// (four times) or `legacy`, `current` written only with plain `=` from
+// document.modelContext or null (a conditional may pick between them), and
+// no function that takes the provider as a parameter.
+function homepageProviderViolations(source) {
+  const file = ts.createSourceFile('homepage.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const unwrap = (node) => {
+    while (ts.isParenthesizedExpression(node)) node = node.expression;
+    return node;
+  };
+  const allowedValue = (node) => {
+    node = unwrap(node);
+    if (node.kind === ts.SyntaxKind.NullKeyword) return true;
+    if (ts.isConditionalExpression(node)) return allowedValue(node.whenTrue) && allowedValue(node.whenFalse);
+    return ts.isPropertyAccessExpression(node) && node.getText(file).replace(/\s+/g, '') === 'document.modelContext';
+  };
+  const isCurrent = (node) => ts.isIdentifier(unwrap(node)) && unwrap(node).text === 'current';
+  const violations = [];
+  const receivers = [];
+  let readsDocument = false;
+  const recordWrite = (operator, value) => {
+    if (operator !== '=') violations.push(`compound write ${operator}`);
+    else if (!allowedValue(value)) violations.push(`current = ${value.getText(file)}`);
+    else if (/document\.modelContext/.test(value.getText(file))) readsDocument = true;
+  };
+  const visit = (node) => {
+    if (ts.isCallExpression(node)) {
+      const callee = unwrap(node.expression);
+      if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'registerTool') {
+        receivers.push(unwrap(callee.expression).getText(file));
+      }
+    }
+    if (ts.isVariableDeclaration(node) && isCurrent(node.name) && node.initializer) recordWrite('=', node.initializer);
+    if (
+      ts.isBinaryExpression(node)
+      && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
+      && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+      && isCurrent(node.left)
+    ) {
+      recordWrite(node.operatorToken.getText(file), node.right);
+    }
+    if (ts.isParameter(node) && ts.isIdentifier(node.name) && node.name.text === 'modelContext') {
+      violations.push('modelContext parameter');
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  const stray = receivers.filter((name) => name !== 'current' && name !== 'legacy');
+  if (stray.length) violations.push(`registerTool on ${stray.join(', ')}`);
+  const currentCalls = receivers.filter((name) => name === 'current').length;
+  if (currentCalls !== WEBMCP_HOMEPAGE_TOOL_NAMES.length) violations.push(`${currentCalls} current.registerTool calls`);
+  if (!readsDocument) violations.push('current never reads document.modelContext');
+  return violations;
+}
+
 describe('homepage WebMCP source registration', () => {
+  it('names every homepage tool in snake_case, verb first', () => {
+    // orank grades the homepage set as one surface; mixed camel and snake
+    // names or non-standard leading verbs make tool selection harder (webmcp-naming).
+    for (const name of WEBMCP_HOMEPAGE_TOOL_NAMES) {
+      assert.match(name, /^(?:get|list|start|update)_[a-z0-9]+(?:_[a-z0-9]+)*$/, name);
+    }
+  });
+
 
   it('observes registerTool promises', () => {
     assert.ok(homepageSourceScript);
-    assert.match(homepageSourceScript.body, /Promise\.resolve\(provider\.registerTool\(tools\[i\]\)\)/);
+    assert.match(homepageSourceScript.body, /Promise\.resolve\(results\[i\]\)\.then\(/);
     assert.match(homepageSourceScript.body, /function \(\) \{ return false; \}/);
+  });
+
+  // ora.ai's static WebMCP reader credits only registerTool() calls whose
+  // receiver it can trace to document.modelContext. A helper that takes the
+  // provider as a parameter, or one variable that may hold either provider,
+  // dropped the homepage from 4.8/8 to 1.6/8.
+  it('keeps every registerTool call statically traceable to its provider', () => {
+    assert.deepEqual(homepageProviderViolations(homepageSourceScript.body), []);
+    const bad = [
+      'var current = null; current /* fallback */ ||= navigator.modelContext;',
+      'var current = null; (current) ||= legacy;',
+      'var current = null; current <<= 1;',
+      'var current = document.modelContext || legacy;',
+      'var current = typeof document !== "undefined" ? document.modelContext : legacy;',
+      'function registerTools(modelContext) { return modelContext.registerTool({}); }',
+      'var current = document.modelContext; (navigator.modelContext).registerTool({});',
+    ];
+    for (const source of bad) assert.notDeepEqual(homepageProviderViolations(source), [], source);
   });
 
   it('registers titled, annotated tools synchronously', () => {
     const result = runHomepage(collectingHomepageProvider);
     assert.deepEqual(result.registered.map((tool) => tool.name), WEBMCP_HOMEPAGE_TOOL_NAMES);
-    assert.equal(result.registered[0].annotations.readOnlyHint, false);
-    assert.equal(result.registered[1].annotations.readOnlyHint, true);
+    const byName = new Map(result.registered.map((tool) => [tool.name, tool]));
+    assert.equal(byName.get('start_dashboard').annotations.readOnlyHint, false);
+    assert.equal(byName.get('update_theme_preference').annotations.readOnlyHint, false);
+    assert.equal(byName.get('get_worldmonitor_mcp_endpoint').annotations.readOnlyHint, true);
+    assert.equal(byName.get('list_country_scorecards').annotations.readOnlyHint, true);
+    assert.equal(byName.get('get_country_scorecard').annotations.readOnlyHint, true);
     assert.ok(result.registered.every((tool) => typeof tool.title === 'string'));
   });
 
   it('returns native values and routes launch requests safely', async () => {
     const finance = runHomepage(collectingHomepageProvider);
-    const launch = finance.registered.find((tool) => tool.name === 'launchWorldMonitor');
+    const launch = finance.registered.find((tool) => tool.name === 'start_dashboard');
     const launchResult = await launch.execute({ monitor: 'finance' });
-    assert.equal(launchResult, 'Opening the finance monitor: https://finance.worldmonitor.app/dashboard');
+    assert.equal(launchResult, 'Starting the finance monitor: https://finance.worldmonitor.app/dashboard');
     assert.equal(finance.navigatedTo, 'https://finance.worldmonitor.app/dashboard');
 
     for (const bad of ['xyz', 'constructor', '__proto__', 'toString', 'valueOf']) {
       const fallback = runHomepage(collectingHomepageProvider);
-      await fallback.registered.find((tool) => tool.name === 'launchWorldMonitor').execute({ monitor: bad });
+      await fallback.registered.find((tool) => tool.name === 'start_dashboard').execute({ monitor: bad });
       assert.equal(fallback.navigatedTo, 'https://www.worldmonitor.app/dashboard');
     }
 
+    const themeRun = runHomepage(collectingHomepageProvider);
+    const updateTheme = themeRun.registered.find((tool) => tool.name === 'update_theme_preference');
+    assert.match(updateTheme.description, /origin/i);
+    assert.match(updateTheme.description, /www\.worldmonitor\.app/);
+    assert.deepEqual(await updateTheme.execute({ theme: 'Light' }), { theme: 'light', saved: true });
+    assert.equal(themeRun.storage.get('worldmonitor-theme'), 'light');
+    assert.deepEqual(await updateTheme.execute({ theme: 'auto' }), { theme: 'auto', saved: true });
+    assert.equal(themeRun.storage.get('worldmonitor-theme'), 'auto');
+    assert.throws(() => updateTheme.execute({ theme: 'neon' }), /"auto", "dark", or "light"/);
+    await themeRun.registered.find((tool) => tool.name === 'start_dashboard').execute({ monitor: 'world' });
+    assert.equal(themeRun.navigatedTo, 'https://www.worldmonitor.app/dashboard');
+    assert.equal(themeRun.storage.get('worldmonitor-theme'), 'auto');
+
     const endpoint = runHomepage(collectingHomepageProvider);
     const endpointResult = await endpoint.registered
-      .find((tool) => tool.name === 'getWorldMonitorMcpEndpoint')
+      .find((tool) => tool.name === 'get_worldmonitor_mcp_endpoint')
       .execute({});
     assert.equal(endpointResult.endpoint, 'https://worldmonitor.app/mcp');
     assert.equal(endpointResult.transport, 'streamableHttp');
     assert.equal(endpointResult.tools, undefined);
+  });
+
+  it('pages and filters the public scorecard list, and summarizes one country', async (t) => {
+    const pillar = (name, hasScore) => ({ pillar: name, hasScore, score: hasScore ? 4 : 0, band: hasScore ? 'strong-capability' : '', inputCoverage: 0.8, inputs: [{ source: 'World Bank' }, { source: 'World Bank' }, { source: 'UN WPP' }, { source: 'SIPRI' }, { source: 'OWID' }] });
+    const cards = Array.from({ length: 20 }, (_, i) => ({ countryCode: `A${String.fromCharCode(65 + i)}`, pillars: [pillar('food', true), pillar('energy', i % 2 === 0)] }));
+    const requested = [];
+    t.mock.method(globalThis, 'fetch', async (url) => {
+      requested.push(url);
+      if (url.endsWith('countryCode=ZZ')) return new Response('{}', { status: 503 });
+      const body = url.includes('list-five-factor-scorecards')
+        ? { scorecards: cards, computedAt: '2026-11-10T12:00:00.000Z' }
+        : { scorecard: { countryCode: 'AB', methodologyVersion: '1.0.0', computedAt: '2026-11-10T12:00:00.000Z', pillars: cards[1].pillars } };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    const { registered } = runHomepage(collectingHomepageProvider);
+    const list = registered.find((tool) => tool.name === 'list_country_scorecards');
+    const detail = registered.find((tool) => tool.name === 'get_country_scorecard');
+
+    const first = await list.execute({});
+    assert.equal(first.total, 20);
+    assert.equal(first.scorecards.length, 15);
+    assert.equal(first.nextOffset, 15);
+    assert.deepEqual(first.scorecards[1], { countryCode: 'AB', scores: { food: 4, energy: null } });
+    const last = await list.execute({ offset: 15 });
+    assert.equal(last.scorecards.length, 5);
+    assert.equal(last.nextOffset, null);
+    const filtered = await list.execute({ countryCodes: ['ab', 'AC', 'QQ'] });
+    assert.deepEqual(filtered.scorecards.map((row) => row.countryCode), ['AB', 'AC']);
+    assert.throws(() => list.execute({ countryCodes: ['A1'] }), /two-letter ISO/);
+
+    const one = await detail.execute({ countryCode: 'ab' });
+    assert.equal(requested.at(-1), 'https://www.worldmonitor.app/api/scorecard/v1/get-five-factor-scorecard?countryCode=AB');
+    assert.deepEqual(one.pillars[0], { pillar: 'food', score: 4, band: 'strong-capability', inputCoverage: 0.8, sources: ['World Bank', 'UN WPP', 'SIPRI'] });
+    assert.equal(one.pillars[1].score, null);
+    assert.equal(one.evidenceUrl, requested.at(-1));
+    assert.throws(() => detail.execute({ countryCode: 'DEU' }), /two-letter ISO/);
+    await assert.rejects(detail.execute({ countryCode: 'ZZ' }), /HTTP 503/);
+  });
+
+  it('reads scorecards from the page origin and keeps source labels distinct after truncation', async (t) => {
+    const longName = `${'Statistical agency with a very long publication name '.repeat(2)}`;
+    const requested = [];
+    t.mock.method(globalThis, 'fetch', async (url) => {
+      requested.push(url);
+      return new Response(JSON.stringify({ scorecard: { countryCode: 'DE', pillars: [{ pillar: 'food', hasScore: true, score: 3, band: 'mixed', inputCoverage: 1, inputs: [{ source: `${longName}A` }, { source: `${longName}B` }, { source: 'World Bank' }] }] } }), { status: 200 });
+    });
+    const registered = [];
+    const document = { modelContext: collectingHomepageProvider(registered), addEventListener: () => {} };
+    const window = { location: { origin: 'http://localhost:3000', assign: () => {} }, addEventListener: () => {} };
+    runHomepageInline(window, document, {});
+    const result = await registered.find((tool) => tool.name === 'get_country_scorecard').execute({ countryCode: 'DE' });
+    assert.equal(requested[0], 'http://localhost:3000/api/scorecard/v1/get-five-factor-scorecard?countryCode=DE');
+    assert.equal(result.evidenceUrl, requested[0]);
+    assert.deepEqual(result.pillars[0].sources, [longName.slice(0, 60), 'World Bank']);
   });
 
   it('does not call the obsolete batch API', () => {
@@ -2776,7 +2935,7 @@ describe('homepage WebMCP source registration', () => {
         return Promise.reject(new DOMException('duplicate', 'InvalidStateError'));
       },
     }));
-    assert.equal(result.registered.length, 2);
+    assert.equal(result.registered.length, WEBMCP_HOMEPAGE_TOOL_NAMES.length);
     await settlePromises();
   });
 
@@ -2806,6 +2965,17 @@ describe('webmcp App.ts binding invariants', () => {
   const appFile = ts.createSourceFile(
     'src/App.ts',
     appSrc,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const appBindingsSrc = readFileSync(
+    resolve(ROOT, 'src/app/webmcp-app-bindings.ts'),
+    'utf-8',
+  );
+  const appBindingsFile = ts.createSourceFile(
+    'src/app/webmcp-app-bindings.ts',
+    appBindingsSrc,
     ts.ScriptTarget.Latest,
     true,
     ts.ScriptKind.TS,
@@ -2888,6 +3058,32 @@ describe('webmcp App.ts binding invariants', () => {
     'App.getWebMcpBindings return',
   ).expression;
   assert.ok(ts.isObjectLiteralExpression(bindings), 'App.getWebMcpBindings must return the binding object');
+
+  const createBindingsFn = findNode(
+    appBindingsFile,
+    (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'createWebMcpAppBindings',
+    'createWebMcpAppBindings function',
+  );
+  const lazyBindings = findNode(
+    createBindingsFn,
+    (node) => ts.isReturnStatement(node) && node.parent === createBindingsFn.body,
+    'createWebMcpAppBindings return',
+  ).expression;
+  assert.ok(
+    ts.isObjectLiteralExpression(lazyBindings),
+    'createWebMcpAppBindings must return the binding object',
+  );
+
+  const ensureBindingsMethod = appMember('ensureWebMcpAppBindings');
+  const hostArg = callByExpression(
+    ensureBindingsMethod,
+    appFile,
+    'createWebMcpAppBindings',
+  ).arguments[0];
+  assert.ok(
+    ts.isObjectLiteralExpression(hostArg),
+    'App.ensureWebMcpAppBindings must pass the host object to createWebMcpAppBindings',
+  );
 
   function objectPropertyInitializer(object, sourceFile, name) {
     assert.ok(ts.isObjectLiteralExpression(object), `${name} owner must be an object literal`);
@@ -2986,68 +3182,76 @@ describe('webmcp App.ts binding invariants', () => {
   });
 
   it('wires entitlement-aware actions and post-settlement URL synchronization', () => {
-    const applyDashboardAction = objectPropertyInitializer(bindings, appFile, 'applyDashboardAction');
+    const applyDashboardActionProxy = objectPropertyInitializer(bindings, appFile, 'applyDashboardAction');
+    callByExpression(applyDashboardActionProxy, appFile, 'this.ensureWebMcpAppBindings');
+
+    const applyDashboardAction = objectPropertyInitializer(lazyBindings, appBindingsFile, 'applyDashboardAction');
     const bindingCall = callByExpression(
       applyDashboardAction,
-      appFile,
+      appBindingsFile,
       'runDashboardActionBinding',
     );
     const options = bindingCall.arguments[2];
     assert.ok(ts.isObjectLiteralExpression(options));
 
-    const waitForUiReady = objectPropertyInitializer(options, appFile, 'waitForUiReady');
+    const waitForUiReady = objectPropertyInitializer(options, appBindingsFile, 'waitForUiReady');
     assertCallArguments(
-      callByExpression(waitForUiReady, appFile, 'this.waitForDashboardReady'),
-      appFile,
+      callByExpression(waitForUiReady, appBindingsFile, 'host.waitForDashboardReady'),
+      appBindingsFile,
       ['false', 'execution?.signal'],
     );
-    const waitForMapReady = objectPropertyInitializer(options, appFile, 'waitForMapReady');
+    const waitForMapReady = objectPropertyInitializer(options, appBindingsFile, 'waitForMapReady');
     assertCallArguments(
-      callByExpression(waitForMapReady, appFile, 'this.waitForDashboardReady'),
-      appFile,
+      callByExpression(waitForMapReady, appBindingsFile, 'host.waitForDashboardReady'),
+      appBindingsFile,
       ['true', 'execution?.signal'],
     );
 
-    const applierOptions = objectPropertyInitializer(options, appFile, 'applierOptions');
-    const isPanelAllowed = objectPropertyInitializer(applierOptions, appFile, 'isPanelAllowed');
-    const entitlementCall = callByExpression(isPanelAllowed, appFile, 'isPanelEntitled');
-    assert.equal(entitlementCall.arguments[0]?.getText(appFile), 'panelId');
-    assert.equal(entitlementCall.arguments[1]?.getText(appFile), 'config');
+    const applierOptions = objectPropertyInitializer(options, appBindingsFile, 'applierOptions');
+    const isPanelAllowed = objectPropertyInitializer(applierOptions, appBindingsFile, 'isPanelAllowed');
+    const entitlementCall = callByExpression(isPanelAllowed, appBindingsFile, 'isPanelEntitled');
+    assert.equal(entitlementCall.arguments[0]?.getText(appBindingsFile), 'panelId');
+    assert.equal(entitlementCall.arguments[1]?.getText(appBindingsFile), 'config');
     const premiumAccessCall = entitlementCall.arguments[2];
     assert.ok(ts.isCallExpression(premiumAccessCall));
-    assert.equal(premiumAccessCall.expression.getText(appFile), 'hasPremiumAccess');
+    assert.equal(premiumAccessCall.expression.getText(appBindingsFile), 'hasPremiumAccess');
     const authStateCall = premiumAccessCall.arguments[0];
     assert.ok(ts.isCallExpression(authStateCall));
-    assert.equal(authStateCall.expression.getText(appFile), 'getAuthState');
+    assert.equal(authStateCall.expression.getText(appBindingsFile), 'getAuthState');
 
-    const listMapLayerCatalog = objectPropertyInitializer(bindings, appFile, 'listMapLayerCatalog');
+    const listMapLayerCatalog = objectPropertyInitializer(lazyBindings, appBindingsFile, 'listMapLayerCatalog');
     assertCallArguments(
-      callByExpression(listMapLayerCatalog, appFile, 'this.waitForDashboardReady'),
-      appFile,
+      callByExpression(listMapLayerCatalog, appBindingsFile, 'host.waitForDashboardReady'),
+      appBindingsFile,
       ['true', 'execution?.signal'],
     );
     const catalogSnapshotCall = callByExpression(
       listMapLayerCatalog,
-      appFile,
+      appBindingsFile,
       'getWebMcpMapLayerCatalogSnapshot',
       'map-layer catalog snapshot',
     );
     assert.equal(
-      catalogSnapshotCall.arguments[4]?.getText(appFile),
-      'this.getMapLayerRuntimeAvailability()',
+      catalogSnapshotCall.arguments[4]?.getText(appBindingsFile),
+      'host.getMapLayerRuntimeAvailability()',
     );
     assert.equal(
-      objectPropertyInitializer(applierOptions, appFile, 'getMapLayerRuntimeAvailability')
-        .getText(appFile),
-      'this.getMapLayerRuntimeAvailability',
+      objectPropertyInitializer(applierOptions, appBindingsFile, 'getMapLayerRuntimeAvailability')
+        .getText(appBindingsFile),
+      'host.getMapLayerRuntimeAvailability',
       'catalog and setter must share the App runtime-availability source',
     );
+    assert.equal(
+      objectPropertyInitializer(hostArg, appFile, 'getMapLayerRuntimeAvailability').getText(appFile),
+      'this.getMapLayerRuntimeAvailability',
+      'App host must forward its runtime-availability source',
+    );
 
-    const syncUrlStateNow = objectPropertyInitializer(options, appFile, 'syncUrlStateNow');
+    const syncUrlStateNow = objectPropertyInitializer(options, appBindingsFile, 'syncUrlStateNow');
     callByExpression(
       syncUrlStateNow,
-      appFile,
-      'this.eventHandlers.syncUrlStateNow',
+      appBindingsFile,
+      'host.eventHandlers.syncUrlStateNow',
       'App URL synchronization callback',
     );
 
@@ -3116,78 +3320,79 @@ describe('webmcp App.ts binding invariants', () => {
   });
 
   it('hydrates the physical comparison before selecting its panel tab', () => {
-    const selectPanelTab = objectPropertyInitializer(bindings, appFile, 'selectPanelTab');
-    const selectCall = callByExpression(selectPanelTab, appFile, 'selectWebMcpPanelTab');
+    const selectPanelTab = objectPropertyInitializer(lazyBindings, appBindingsFile, 'selectPanelTab');
+    const selectCall = callByExpression(selectPanelTab, appBindingsFile, 'selectWebMcpPanelTab');
     const options = selectCall.arguments[3];
     assert.ok(ts.isObjectLiteralExpression(options));
 
-    const prepareTab = objectPropertyInitializer(options, appFile, 'prepareTab');
+    const prepareTab = objectPropertyInitializer(options, appBindingsFile, 'prepareTab');
     const loadCall = callByExpression(
       prepareTab,
-      appFile,
-      'this.dataLoader.loadPhysicalPremiumComparison',
+      appBindingsFile,
+      'host.dataLoader.loadPhysicalPremiumComparison',
     );
-    assertCallArguments(loadCall, appFile, ['signal']);
-    assert.match(prepareTab.getText(appFile), /selectedTab === 'physical'/);
+    assertCallArguments(loadCall, appBindingsFile, ['signal']);
+    assert.match(prepareTab.getText(appBindingsFile), /selectedTab === 'physical'/);
   });
 
   it('keeps search readiness lazy and refuses fabricated opener keys without loading search', () => {
-    const searchDashboard = objectPropertyInitializer(bindings, appFile, 'searchDashboard');
+    const searchDashboard = objectPropertyInitializer(lazyBindings, appBindingsFile, 'searchDashboard');
     const searchReady = callByExpression(
       searchDashboard,
-      appFile,
-      'this.waitForDashboardReady',
+      appBindingsFile,
+      'host.waitForDashboardReady',
       'search dashboard readiness',
     );
-    assertCallArguments(searchReady, appFile, ['false', 'execution?.signal']);
-    const ensureSearch = callByExpression(searchDashboard, appFile, 'this.ensureSearchManager');
-    const executeSearch = callByExpression(searchDashboard, appFile, 'manager.searchDashboard');
-    assert.ok(searchReady.getStart(appFile) < ensureSearch.getStart(appFile));
-    assert.ok(ensureSearch.getStart(appFile) < executeSearch.getStart(appFile));
+    assertCallArguments(searchReady, appBindingsFile, ['false', 'execution?.signal']);
+    const ensureSearch = callByExpression(searchDashboard, appBindingsFile, 'host.ensureSearchManager');
+    const executeSearch = callByExpression(searchDashboard, appBindingsFile, 'manager.searchDashboard');
+    assert.ok(searchReady.getStart(appBindingsFile) < ensureSearch.getStart(appBindingsFile));
+    assert.ok(ensureSearch.getStart(appBindingsFile) < executeSearch.getStart(appBindingsFile));
     const destroyedErrors = findNodes(
       searchDashboard,
       (node) => (
         ts.isNewExpression(node)
-        && node.expression.getText(appFile) === 'DashboardBindingError'
-        && node.arguments?.[0]?.getText(appFile) === "'app_destroyed'"
+        && node.expression.getText(appBindingsFile) === 'DashboardBindingError'
+        && node.arguments?.[0]?.getText(appBindingsFile) === "'app_destroyed'"
       ),
     );
     assert.ok(destroyedErrors.length >= 2, 'search must re-check destruction across its lazy import');
 
-    const openSearchResult = objectPropertyInitializer(bindings, appFile, 'openSearchResult');
+    const openSearchResult = objectPropertyInitializer(lazyBindings, appBindingsFile, 'openSearchResult');
     assert.equal(
       findNodes(openSearchResult, (node) => (
         ts.isCallExpression(node)
-        && node.expression.getText(appFile) === 'this.ensureSearchManager'
+        && node.expression.getText(appBindingsFile) === 'host.ensureSearchManager'
       )).length,
       0,
       'opening an opaque result key must not initialize the lazy search manager',
     );
-    findNode(
-      openSearchResult,
-      (node) => ts.isPropertyAccessExpression(node) && node.getText(appFile) === 'this.searchManager',
-      'existing search manager capability check',
+    callByExpression(openSearchResult, appBindingsFile, 'host.getSearchManager', 'existing search manager capability check');
+    assert.match(
+      objectPropertyInitializer(hostArg, appFile, 'getSearchManager').getText(appFile),
+      /this\.searchManager/,
+      'App host getSearchManager must read this.searchManager without initializing it',
     );
     findNode(
       openSearchResult,
       (node) => ts.isStringLiteral(node) && node.text === 'invalid_or_expired_key',
       'invalid or expired result-key denial',
     );
-    const openReady = callByExpression(openSearchResult, appFile, 'this.waitForUiReady');
-    assertCallArguments(openReady, appFile, ['execution?.signal']);
-    const openResult = callByExpression(openSearchResult, appFile, 'manager.openSearchResult');
-    assert.ok(openReady.getStart(appFile) < openResult.getStart(appFile));
+    const openReady = callByExpression(openSearchResult, appBindingsFile, 'host.waitForUiReady');
+    assertCallArguments(openReady, appBindingsFile, ['execution?.signal']);
+    const openResult = callByExpression(openSearchResult, appBindingsFile, 'manager.openSearchResult');
+    assert.ok(openReady.getStart(appBindingsFile) < openResult.getStart(appBindingsFile));
     assert.ok(openResult.arguments[1], 'open_search_result must receive a renderer readiness callback');
     assertCallArguments(
-      callByExpression(openResult.arguments[1], appFile, 'this.waitForDashboardReady'),
-      appFile,
+      callByExpression(openResult.arguments[1], appBindingsFile, 'host.waitForDashboardReady'),
+      appBindingsFile,
       ['true', 'execution?.signal'],
     );
   });
 
   it('reads access context and opens sign-in without waiting for map or UI ready', () => {
     const accessImport = findNode(
-      appFile,
+      appBindingsFile,
       (node) => (
         ts.isImportDeclaration(node)
         && ts.isStringLiteral(node.moduleSpecifier)
@@ -3200,50 +3405,50 @@ describe('webmcp App.ts binding invariants', () => {
     assert.ok(importedNames.includes('getWebMcpAccessContext'));
     assert.ok(importedNames.includes('openWebMcpSignIn'));
 
-    const getAccessContext = objectPropertyInitializer(bindings, appFile, 'getAccessContext');
-    const openSignIn = objectPropertyInitializer(bindings, appFile, 'openSignIn');
+    const getAccessContext = objectPropertyInitializer(lazyBindings, appBindingsFile, 'getAccessContext');
+    const openSignIn = objectPropertyInitializer(lazyBindings, appBindingsFile, 'openSignIn');
     for (const [name, initializer] of [
       ['getAccessContext', getAccessContext],
       ['openSignIn', openSignIn],
     ]) {
-      const text = initializer.getText(appFile);
+      const text = initializer.getText(appBindingsFile);
       assert.equal(text.includes('waitForUiReady'), false, `${name} must not wait for UI ready`);
       assert.equal(text.includes('waitForDashboardReady'), false, `${name} must not wait for the map`);
     }
-    callByExpression(getAccessContext, appFile, 'getWebMcpAccessContext');
+    callByExpression(getAccessContext, appBindingsFile, 'getWebMcpAccessContext');
     assert.match(
-      getAccessContext.getText(appFile),
-      /freeTierFallbackActive:\s*this\.freeTierGate\.authSettleDeadlineExceeded/,
+      getAccessContext.getText(appBindingsFile),
+      /freeTierFallbackActive:\s*host\.freeTierGate\.authSettleDeadlineExceeded/,
     );
     assertCallArguments(
-      callByExpression(openSignIn, appFile, 'openWebMcpSignIn'),
-      appFile,
+      callByExpression(openSignIn, appBindingsFile, 'openWebMcpSignIn'),
+      appBindingsFile,
       ['execution?.signal'],
     );
   });
 
   it('enables catalog panels through settings after UI readiness and waits until live', () => {
-    const setPanelEnabled = objectPropertyInitializer(bindings, appFile, 'setPanelEnabled');
+    const setPanelEnabled = objectPropertyInitializer(lazyBindings, appBindingsFile, 'setPanelEnabled');
     const ready = callByExpression(
       setPanelEnabled,
-      appFile,
-      'this.waitForDashboardReady',
+      appBindingsFile,
+      'host.waitForDashboardReady',
       'set_panel_enabled readiness',
     );
-    assertCallArguments(ready, appFile, ['false', 'execution?.signal']);
+    assertCallArguments(ready, appBindingsFile, ['false', 'execution?.signal']);
     const apply = callByExpression(
       setPanelEnabled,
-      appFile,
-      'this.eventHandlers.setPanelEnabledById',
+      appBindingsFile,
+      'host.eventHandlers.setPanelEnabledById',
     );
-    assertCallArguments(apply, appFile, ['panelId', 'enabled']);
-    assert.ok(ready.getStart(appFile) < apply.getStart(appFile));
+    assertCallArguments(apply, appBindingsFile, ['panelId', 'enabled']);
+    assert.ok(ready.getStart(appBindingsFile) < apply.getStart(appBindingsFile));
     findNode(
       setPanelEnabled,
       (node) => (
         ts.isNewExpression(node)
-        && node.expression.getText(appFile) === 'DashboardBindingError'
-        && node.arguments?.[0]?.getText(appFile) === "'app_destroyed'"
+        && node.expression.getText(appBindingsFile) === 'DashboardBindingError'
+        && node.arguments?.[0]?.getText(appBindingsFile) === "'app_destroyed'"
       ),
       'set_panel_enabled app_destroyed guard',
     );
@@ -3251,36 +3456,41 @@ describe('webmcp App.ts binding invariants', () => {
       setPanelEnabled,
       (node) => (
         ts.isBinaryExpression(node)
-        && node.getText(appFile) === "panelId !== 'map'"
+        && node.getText(appBindingsFile) === "panelId !== 'map'"
       ),
       'skip wait-until-live for the map panel',
     );
-    const waitLive = callByExpression(setPanelEnabled, appFile, 'waitUntilPanelLive');
-    assert.ok(apply.getStart(appFile) < waitLive.getStart(appFile));
+    const waitLive = callByExpression(setPanelEnabled, appBindingsFile, 'waitUntilPanelLive');
+    assert.ok(apply.getStart(appBindingsFile) < waitLive.getStart(appBindingsFile));
     assert.equal(waitLive.arguments.length, 1);
     const waitOptions = waitLive.arguments[0];
     assert.ok(ts.isObjectLiteralExpression(waitOptions), 'waitUntilPanelLive takes one options object');
     assert.deepEqual(
-      waitOptions.properties.map((property) => property.name?.getText(appFile)),
+      waitOptions.properties.map((property) => property.name?.getText(appBindingsFile)),
       ['isLive', 'signal'],
       'post-persist wait takes the App lifecycle signal, not the caller signal',
     );
     const waitSignal = waitOptions.properties.find((property) => (
-      property.name?.getText(appFile) === 'signal'
+      property.name?.getText(appBindingsFile) === 'signal'
     ));
     assert.ok(ts.isPropertyAssignment(waitSignal));
     assert.equal(
-      waitSignal.initializer.getText(appFile),
-      'this.lifecycleController.signal',
+      waitSignal.initializer.getText(appBindingsFile),
+      'host.lifecycleSignal',
       'post-persist wait must cancel with App.destroy, not the invocation signal',
+    );
+    assert.equal(
+      objectPropertyInitializer(hostArg, appFile, 'lifecycleSignal').getText(appFile),
+      'this.lifecycleController.signal',
+      'App host must pass this.lifecycleController.signal for post-persist waits',
     );
     assert.equal(
       findNodes(
         setPanelEnabled,
         (node) => (
           ts.isNewExpression(node)
-          && node.expression.getText(appFile) === 'DashboardBindingError'
-          && node.arguments?.[0]?.getText(appFile) === "'app_destroyed'"
+          && node.expression.getText(appBindingsFile) === 'DashboardBindingError'
+          && node.arguments?.[0]?.getText(appBindingsFile) === "'app_destroyed'"
         ),
       ).length,
       2,
@@ -3288,15 +3498,15 @@ describe('webmcp App.ts binding invariants', () => {
     );
     const abortGuards = findNodes(
       setPanelEnabled,
-      (node) => ts.isCallExpression(node) && node.expression.getText(appFile) === 'throwIfWebMcpAborted',
+      (node) => ts.isCallExpression(node) && node.expression.getText(appBindingsFile) === 'throwIfWebMcpAborted',
     );
     assert.equal(abortGuards.length, 1, 'cancellation is gated before persist, not after');
-    assert.ok(abortGuards[0].getStart(appFile) < apply.getStart(appFile));
+    assert.ok(abortGuards[0].getStart(appBindingsFile) < apply.getStart(appBindingsFile));
     findNode(
       setPanelEnabled,
       (node) => (
         ts.isPropertyAccessExpression(node)
-        && node.getText(appFile) === 'result.effectiveEnabled'
+        && node.getText(appBindingsFile) === 'result.effectiveEnabled'
       ),
       'wait-until-live only after a successful enable',
     );
@@ -3304,7 +3514,7 @@ describe('webmcp App.ts binding invariants', () => {
       setPanelEnabled,
       (node) => (
         ts.isCallExpression(node)
-        && node.expression.getText(appFile) === 'isCatalogPanelLive'
+        && node.expression.getText(appBindingsFile) === 'isCatalogPanelLive'
       ),
       'live check uses catalog panel presence',
     );
@@ -3410,9 +3620,12 @@ describe('webmcp App.ts binding invariants', () => {
     assert.ok(abortTools.getStart(appFile) < clearController.getStart(appFile));
   });
 
-  it('keeps the heavy dashboard applier out of the eager App bundle', () => {
+  it('keeps the heavy dashboard applier and WebMCP bindings out of the eager App bundle', () => {
     const dashboardSrc = readFileSync(resolve(ROOT, 'src/app/webmcp-dashboard.ts'), 'utf-8');
     assert.doesNotMatch(appSrc, /from '@\/app\/agent-bus-applier'/);
+    assert.doesNotMatch(appSrc, /from '@\/app\/webmcp-dashboard'/);
+    assert.doesNotMatch(appSrc, /from '@\/app\/webmcp-access'/);
+    assert.match(appSrc, /import\('@\/app\/webmcp-app-bindings'\)/);
     assert.match(dashboardSrc, /await import\('\.\/agent-bus-applier'\)/);
   });
 });
@@ -3461,8 +3674,11 @@ describe('legacy WebMCP compatibility', () => {
       result.documentListeners.get('DOMContentLoaded')();
       result.windowListeners.get('load')();
       assert.deepEqual(registered.map(tool => tool.name), WEBMCP_HOMEPAGE_TOOL_NAMES);
-      assert.equal(calls, batch ? 1 : 2);
-      assert.equal(registered[1].execute({}).endpoint, 'https://worldmonitor.app/mcp');
+      assert.equal(calls, batch ? 1 : WEBMCP_HOMEPAGE_TOOL_NAMES.length);
+      assert.equal(
+        registered.find(tool => tool.name === 'get_worldmonitor_mcp_endpoint').execute({}).endpoint,
+        'https://worldmonitor.app/mcp',
+      );
       await settlePromises();
     });
   }
@@ -3474,7 +3690,7 @@ describe('legacy WebMCP compatibility', () => {
     harness.runtime.navigator = navigator;
     registerWebMcpTools(createBindings(), harness.runtime);
     assert.deepEqual(registered.map(tool => tool.name), DASHBOARD_TOOL_NAMES);
-    assert.equal(runHomepage(collectingHomepageProvider, navigator).registered.length, 2);
+    assert.equal(runHomepage(collectingHomepageProvider, navigator).registered.length, WEBMCP_HOMEPAGE_TOOL_NAMES.length);
   });
 
   it('contains rejected legacy batch registrations on both pages', async () => {

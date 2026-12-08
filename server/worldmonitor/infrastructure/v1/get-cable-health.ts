@@ -9,9 +9,10 @@ import type {
 
 import { cachedFetchJson, getCachedJson, runRedisPipeline, setCachedJson, setCachedJsonIfAbsent } from '../../../_shared/redis';
 import { CABLE_HEALTH_REPAIR_SCRIPT } from '../../../../shared/cable-health-repair-script.mjs';
-import { parseNgaBroadcastWarnings, type NgaBroadcastWarning } from '../../../_shared/nga-broadcast-warnings';
+import { fetchNgaBroadcastWarnings, type NgaBroadcastWarning } from '../../../_shared/nga-broadcast-warnings';
 import { UPSTREAM_TIMEOUT_MS } from './_shared';
 import { CHROME_UA } from '../../../_shared/constants';
+import { extractCableShipName, isCableRelatedNotice, isFreshNotice } from '../../../../shared/nga-cable-notices';
 
 // ========================================================================
 // Constants
@@ -20,7 +21,14 @@ import { CHROME_UA } from '../../../_shared/constants';
 const CACHE_KEY = 'cable-health-v1';
 const META_KEY = 'seed-meta:cable-health';
 const REFRESH_INTERVAL_MS = 30 * 60 * 1000;
+// Serving cutoff: a snapshot older than this is never returned to callers.
 const MAX_RETAINED_AGE_MS = 90 * 60 * 1000; // Same bound as the cable health seed budget.
+// Redis lifetime of a snapshot. Health rounds age to whole minutes and calls it
+// stale only above its 90-minute maxStaleMin, so the payload must outlive 90.5
+// minutes; otherwise a late warm-ping reads as EMPTY (crit) instead of
+// STALE_SEED (warn).
+const CACHE_RETENTION_MS = 95 * 60 * 1000;
+export const CABLE_HEALTH_CACHE_TTL_SECONDS = CACHE_RETENTION_MS / 1000;
 const NGA_CACHE_KEY = 'cable-health-nga-warnings-v2';
 const NGA_CACHE_TTL = 86400; // 24h — raw NGA warnings are stable; long TTL survives relay downtime without hammering upstream
 
@@ -38,19 +46,8 @@ type NgaWarning = Partial<Pick<NgaBroadcastWarning, 'text' | 'issueDate'>>;
 // Cable keywords and patterns
 // ========================================================================
 
-const CABLE_KEYWORDS = [
-  'CABLE', 'CABLESHIP', 'CABLE SHIP', 'CABLE LAYING',
-  'CABLE OPERATIONS', 'SUBMARINE CABLE', 'UNDERSEA CABLE',
-  'FIBER OPTIC', 'TELECOMMUNICATIONS CABLE',
-];
-
+// Cable keyword / ship-name / staleness rules live in shared/nga-cable-notices.ts.
 const FAULT_KEYWORDS = /FAULT|BREAK|CUT|DAMAGE|SEVERED|RUPTURE|OUTAGE|FAILURE/i;
-const SHIP_PATTERNS = [
-  /CABLESHIP\s+([A-Z][A-Z0-9\s\-']+)/i,
-  /CABLE\s+SHIP\s+([A-Z][A-Z0-9\s\-']+)/i,
-  /CS\s+([A-Z][A-Z0-9\s\-']+)/i,
-  /M\/V\s+([A-Z][A-Z0-9\s\-']+)/i,
-];
 const ON_STATION_RE = /ON STATION|OPERATIONS IN PROGRESS|LAYING|REPAIRING|WORKING|COMMENCED/i;
 
 // Known cable names -> cableId mapping
@@ -168,17 +165,8 @@ interface Signal {
 // ========================================================================
 
 async function fetchNgaWarnings(): Promise<NgaWarning[] | null> {
-  try {
-    const res = await fetch(
-      'https://msi.nga.mil/api/publications/broadcast-warn?output=json&status=A',
-      { headers: { 'User-Agent': CHROME_UA }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) },
-    );
-    if (!res.ok) return null; // fetch failed — don't cache, let sentinel TTL govern retry
-    const data = await res.json();
-    return parseNgaBroadcastWarnings(data);
-  } catch {
-    return null; // network error — don't poison NGA cache with empty data
-  }
+  // Null on failure: don't poison the NGA cache with empty data.
+  return fetchNgaBroadcastWarnings({ userAgent: CHROME_UA, timeoutMs: UPSTREAM_TIMEOUT_MS });
 }
 
 // ========================================================================
@@ -186,8 +174,7 @@ async function fetchNgaWarnings(): Promise<NgaWarning[] | null> {
 // ========================================================================
 
 export function isCableRelated(text: string): boolean {
-  const upper = text.toUpperCase();
-  return CABLE_KEYWORDS.some((kw) => upper.includes(kw));
+  return isCableRelatedNotice(text);
 }
 
 export function parseCoordinates(text: string): [number, number][] {
@@ -259,20 +246,23 @@ export function parseIssueDate(dateStr: string | undefined): number {
 }
 
 function hasShipName(text: string): boolean {
-  return SHIP_PATTERNS.some((pat) => pat.test(text));
+  return extractCableShipName(text) !== null;
 }
 
 // ========================================================================
 // Signal processing
 // ========================================================================
 
-export function processNgaSignals(warnings: NgaWarning[]): Signal[] {
+export function processNgaSignals(warnings: NgaWarning[], nowMs: number = Date.now()): Signal[] {
   const signals: Signal[] = [];
   const cableWarnings = warnings.filter((w) => isCableRelated(w.text || ''));
 
   for (const warning of cableWarnings) {
     const text = warning.text || '';
     const ts = parseIssueDate(warning.issueDate);
+    // NGA keeps "until further notice" warnings active for years; old or undated
+    // notices are standing advisories, not current cable activity.
+    if (!isFreshNotice(ts, nowMs)) continue;
     const coords = parseCoordinates(text);
 
     let cableId = matchCableByName(text);
@@ -430,7 +420,7 @@ function isUsableSnapshot(value: unknown): value is GetCableHealthResponse {
 }
 
 async function repairSnapshot(snapshot: GetCableHealthResponse): Promise<void> {
-  const deadline = snapshot.generatedAt + MAX_RETAINED_AGE_MS;
+  const deadline = snapshot.generatedAt + CACHE_RETENTION_MS;
   const encoded = JSON.stringify(snapshot);
   const metadata = { fetchedAt: snapshot.generatedAt, recordCount: Object.keys(snapshot.cables).length };
   if (process.env.LOCAL_API_MODE === 'tauri-sidecar') {
@@ -452,7 +442,7 @@ async function repairSnapshot(snapshot: GetCableHealthResponse): Promise<void> {
 }
 
 async function publishSnapshot(snapshot: GetCableHealthResponse): Promise<void> {
-  const remainingSeconds = Math.floor((snapshot.generatedAt + MAX_RETAINED_AGE_MS - Date.now()) / 1000);
+  const remainingSeconds = Math.floor((snapshot.generatedAt + CACHE_RETENTION_MS - Date.now()) / 1000);
   if (remainingSeconds <= 0) return;
   // Metadata describes a confirmed payload, never a cache read or failed refresh.
   if (await setCachedJson(CACHE_KEY, snapshot, remainingSeconds)) {
@@ -485,7 +475,7 @@ async function loadCableHealth(): Promise<GetCableHealthResponse> {
     // The retained snapshot below has the same deadline on every failed refresh.
   }
   if (isUsableSnapshot(retained)) {
-    const remainingSeconds = Math.floor((retained.generatedAt + MAX_RETAINED_AGE_MS - Date.now()) / 1000);
+    const remainingSeconds = Math.floor((retained.generatedAt + CACHE_RETENTION_MS - Date.now()) / 1000);
     if (!isUsableSnapshot(cached) && remainingSeconds > 0) {
       // Repair an evicted key without overwriting a concurrent refresh or
       // changing the original success clock and retention deadline.

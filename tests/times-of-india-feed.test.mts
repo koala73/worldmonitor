@@ -9,6 +9,7 @@ import { __testing__ as digestTesting } from '../server/worldmonitor/news/v1/lis
 import { VARIANT_FEEDS } from '../server/worldmonitor/news/v1/_feeds';
 import { selectSourcesUnderCap } from '../src/services/source-cap';
 import { bundleFeedsModule } from './_lib/bundle-feeds-module.mts';
+import { SOURCE_TIERS, SOURCE_TYPES, SOURCE_PROPAGANDA_RISK } from '../src/config/source-provenance.ts';
 
 interface FeedEntry {
   name: string;
@@ -27,6 +28,11 @@ interface ClientFeedsModule {
   computeDefaultDisabledSources: (locale?: string) => string[];
 }
 
+// Opt-in packs appended after this one.
+const laterAdditions = new Set<string>([
+  ...JSON.parse(readFileSync('shared/country-news-opt-ins.json', 'utf8')),
+  ...JSON.parse(readFileSync('shared/publisher-direct-opt-ins.json', 'utf8')),
+]);
 const SOURCE = 'Times of India';
 const URL = 'https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms';
 const HOST = 'timesofindia.indiatimes.com';
@@ -36,11 +42,12 @@ const tempDir = join(repoRoot, 'tmp-times-of-india-feed-test');
 let client: ClientFeedsModule;
 
 before(async () => {
-  client = await bundleFeedsModule<ClientFeedsModule>({
+  const clientBundle = await bundleFeedsModule<ClientFeedsModule>({
     repoRoot,
     tempDir,
     outfileName: 'client-feeds.mjs',
   });
+  client = { ...clientBundle, SOURCE_TIERS, SOURCE_TYPES, SOURCE_PROPAGANDA_RISK };
 });
 
 after(() => rmSync(tempDir, { recursive: true, force: true }));
@@ -93,7 +100,7 @@ describe('Times of India licensed India feed', () => {
     assert.equal(entry.attribution, `Credit ${SOURCE} and link to the original item.`);
     assert.deepEqual(
       entry.references.map((reference) => reference.path).sort(),
-      ['server/worldmonitor/news/v1/_feeds.ts', 'src/config/feeds.ts'],
+      ['scripts/shared/news-catalog.json'],
     );
     assert.doesNotMatch(
       `${entry.license} ${entry.attribution}`,
@@ -104,7 +111,7 @@ describe('Times of India licensed India feed', () => {
   it('is opt-in and appended so adding it cannot evict an existing free-tier source', () => {
     // Appended: only feeds from later packs may follow it.
     const asia = client.FULL_FEEDS.asia.map((feed) => feed.name);
-    const later = new Set<string>(client.MAJOR_PUBLISHER_DEFAULT_SOURCES);
+    const later = new Set<string>([...client.MAJOR_PUBLISHER_DEFAULT_SOURCES, ...laterAdditions]);
     assert.ok(asia.includes(SOURCE));
     assert.ok(asia.slice(asia.indexOf(SOURCE) + 1).every((name) => later.has(name)), `${SOURCE} follows every earlier asia feed`);
 

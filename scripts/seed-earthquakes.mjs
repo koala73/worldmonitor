@@ -7,7 +7,9 @@
 //   - startCommand: node seed-earthquakes.mjs
 //   - Cron schedule: "*/5 * * * *" (every 5min UTC)
 
-import { loadEnvFile, CHROME_UA, httpRetryError, readSeedSnapshot, runSeed, writeExtraKey } from './_seed-utils.mjs';
+import {
+  loadEnvFile, CHROME_UA, httpRetryError, readSeedSnapshot, resolveProxyForConnect, runSeed, writeExtraKey,
+} from './_seed-utils.mjs';
 import {
   EARTHQUAKES_MAX_CONTENT_AGE_MIN,
   EARTHQUAKE_PROVIDERS_KEY,
@@ -19,6 +21,7 @@ import {
   fetchNrcanAtom,
   parseUsgsGeojson,
 } from './seismology/nrcan-atom.mjs';
+import { earthquakeHistoryAfterPublish, withHistoryAfterPublish } from './_intel-history-collectors.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -94,12 +97,13 @@ async function fetchUsgs(fetchFn) {
 }
 
 async function fetchEarthquakes() {
-  const cache = new Map();
   const previousSources = await readSeedSnapshot(EARTHQUAKE_PROVIDERS_KEY);
   const merged = await fetchMergedEarthquakes({
     previousSources,
     fetchUsgs: () => fetchUsgs(globalThis.fetch),
-    fetchNrcan: () => fetchNrcanAtom({ fetchFn: globalThis.fetch, cache, url: NRCAN_ATOM_URL }),
+    fetchNrcan: () => fetchNrcanAtom({
+      fetchFn: globalThis.fetch, proxyAuth: resolveProxyForConnect(), url: NRCAN_ATOM_URL,
+    }),
   });
   return {
     ...merged,
@@ -131,7 +135,7 @@ runSeed('seismology', 'earthquakes', CANONICAL_KEY, fetchEarthquakes, {
   beforePublish: async (data) => {
     await writeExtraKey(EARTHQUAKE_PROVIDERS_KEY, data._providerSnapshots, CACHE_TTL);
   },
-  afterPublish: earthquakesAfterPublish,
+  afterPublish: withHistoryAfterPublish(earthquakesAfterPublish, earthquakeHistoryAfterPublish),
 }).catch((err) => {
   const _cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : ''; console.error('FATAL:', (err.message || err) + _cause);
   process.exit(1);

@@ -381,6 +381,29 @@ describe('pro-mcp-token', () => {
       assert.deepEqual(out, { tokenId: 'newly_issued_id' });
     });
 
+    it('forwards optional redirectHost and isChatGpt metadata when provided', async () => {
+      const redis = makeRedisStub();
+      let requestBody;
+      const convex = (_url, init) => {
+        requestBody = JSON.parse(init.body);
+        return new Response(JSON.stringify({ tokenId: 'tok_meta' }), { status: 200 });
+      };
+      globalThis.fetch = makeFetchStub(redis, convex);
+
+      const out = await mod.issueProMcpTokenForUser('user_123', 'client_abc', 'Connected via ChatGPT', {
+        redirectHost: 'chatgpt.com',
+        isChatGpt: true,
+      });
+      assert.deepEqual(out, { tokenId: 'tok_meta' });
+      assert.deepEqual(requestBody, {
+        userId: 'user_123',
+        clientId: 'client_abc',
+        name: 'Connected via ChatGPT',
+        redirectHost: 'chatgpt.com',
+        isChatGpt: true,
+      });
+    });
+
     it('throws ProMcpIssueFailed{kind:pro-required} on Convex 403', async () => {
       const redis = makeRedisStub();
       const convex = () => new Response(JSON.stringify({ error: 'PRO_REQUIRED' }), { status: 403 });

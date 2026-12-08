@@ -3,24 +3,46 @@
 # Multi-stage build for the World Monitor web app (frontend only).
 
 # Stage 1: Build the frontend with TypeScript + Vite.
-FROM node:24-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS builder
+# Only static assets reach nginx. Keep Node native to avoid QEMU crashes during npm ci.
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS builder
 ARG BUILDKIT_SBOM_SCAN_STAGE=true
 
 WORKDIR /app
 ENV npm_config_install_links=true
 
-# Copy source and build.
-COPY . .
-
-# Install all dependencies (including devDependencies for tsc, vite, etc.).
+# Install dependencies before `COPY . .` so a source edit reuses these layers.
+# The inputs are bind-mounted, not copied: the RUN's cache key still covers
+# their contents, and `COPY . .` brings the same files in afterwards.
+#
+# All dependencies, including devDependencies for tsc, vite, etc.
 # --ignore-scripts matches the sidecar image's proven install: it skips
 # node-gyp postinstalls (bufferutil/utf-8-validate have no prebuilt binary for
 # every buildx platform and the image carries no compiler toolchain) — those
 # are optional ws accelerators the frontend build never loads.
-RUN npm ci --include=dev --ignore-scripts
+RUN --mount=type=bind,source=package.json,target=package.json \
+    --mount=type=bind,source=package-lock.json,target=package-lock.json \
+    --mount=type=bind,source=vendor,target=vendor \
+    --mount=type=bind,source=scripts/vendor,target=scripts/vendor \
+    npm ci --include=dev --ignore-scripts
 
-# Build-time configuration. Pass via --build-arg. Other VITE_* vars (e.g. VITE_PMTILES_URL)
-# can be added here or via --build-arg for custom builds; see .env.example for the full list.
+# pro-test's own lockfile, which `npm run build:pro` below would otherwise
+# install after every source change. Its install key hashes every file under
+# vendor/ and every npm_config_* setting; npm exec sets the same npm_config_*
+# values as npm run, so build:pro logs "reusing node_modules installed from
+# the same inputs" instead of running npm ci again.
+RUN --mount=type=bind,source=package.json,target=package.json \
+    --mount=type=bind,source=vendor,target=vendor \
+    --mount=type=bind,source=scripts/install-nested-deps.mjs,target=scripts/install-nested-deps.mjs \
+    --mount=type=bind,source=pro-test/package.json,target=pro-test/package.json \
+    --mount=type=bind,source=pro-test/package-lock.json,target=pro-test/package-lock.json \
+    --mount=type=bind,source=pro-test/.npmrc,target=pro-test/.npmrc \
+    npm exec -c 'node scripts/install-nested-deps.mjs pro-test'
+
+# Copy source and build.
+COPY . .
+
+# Build-time configuration. Pass via --build-arg. Other VITE_* vars can be
+# added here for custom builds; see .env.example for the full list.
 ARG VITE_VARIANT=full
 ARG VITE_WS_API_URL=https://api.worldmonitor.app
 
@@ -41,6 +63,10 @@ RUN node scripts/generate-inventory-facts.mjs
 # docker/nginx.conf.template routes `location ^~ /pro` + `/pro/assets/` — so
 # unlike /blog (deliberately skipped here) the image must build pro-test or it
 # serves a 404 behind a live route. build:pro installs pro-test's own lockfile.
+ARG VITE_ANALYTICS_ENABLED=true
+ARG VITE_LIVE_MEDIA_PANELS_ENABLED=true
+ARG VITE_COUNTRY_OVERRIDES_URL
+ARG VITE_PMTILES_URL
 RUN npm run build:pro
 
 # tsc + vite build directly like the sidecar image's builder. `npm run build`
@@ -48,11 +74,19 @@ RUN npm run build:pro
 # and the prebuild openapi/agent-skills generators.
 RUN npx tsc && npx vite build
 RUN test -s dist/product-facts.json
+# The SPA entry point. vite.config.ts's dashboardHtmlOutputPlugin renames
+# index.html -> dashboard.html, and docker/nginx.conf.template both indexes it
+# and falls back to it from `location /` — so if the rename ever changes, every
+# route in the image serves a 404 while every other assertion here still passes.
+RUN test -s dist/dashboard.html
 # Assert the /pro pages survived the public/ -> dist/ copy. build:pro succeeding
 # proves public/pro/ exists; it does NOT prove Vite copied it, and nginx routes
 # `location ^~ /pro` regardless (#6898). Without this an outDir/publicDir change
 # ships a green image that 404s behind a live route.
 RUN test -s dist/pro/index.html && test -s dist/pro/welcome.html
+# nginx.conf.template's error_page points 5xx at /500.html; if the copy ever
+# breaks, nginx silently falls back to its stock error page.
+RUN test -s dist/500.html
 
 
 # Stage 2: Serve the built assets from nginx.

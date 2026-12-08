@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package worldmonitor.investigations.v1;
+
+import "buf/validate/validate.proto";
+import "sebuf/http/annotations.proto";
+import "worldmonitor/investigations/v1/get_investigation.proto";
+
+// ListZeroDaySensorsRequest filters declarative zero-day sensors by status and
+// maximum count.
+message ListZeroDaySensorsRequest {
+  // Optional sensor lifecycle filter; allowed values are shadow_running,
+  // active, quarantined, retired, discovered, and dry_run_validating.
+  string status = 1 [
+    (buf.validate.field).string.pattern = "^(discovered|dry_run_validating|shadow_running|active|quarantined|retired)?$",
+    (sebuf.http.query) = {name: "status"}
+  ];
+  // Maximum number of sensor telemetry summaries to return (1-100; defaults server-side to 50).
+  int32 limit = 2 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 100,
+    (sebuf.http.query) = {name: "limit"}
+  ];
+}
+
+// ListZeroDaySensorsResponse returns sanitized summaries of tracked sensors.
+message ListZeroDaySensorsResponse {
+  repeated ZeroDaySensorSummary sensors = 1;
+  int64 fetched_at = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  bool data_available = 3;
+  bool unavailable = 4;
+}

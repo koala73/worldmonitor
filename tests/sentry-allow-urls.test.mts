@@ -162,8 +162,9 @@ describe('Sentry allowUrls ingest allowlist (#6545)', () => {
       ]) {
         assert.equal(admits(allowUrls, host), false, `${label}: suffix lookalike ${host} must not be admitted`);
       }
-      // Vendor CNAMEs serve third-party scripts, not our bundle.
-      for (const host of ['clerk.worldmonitor.app', 'abacus.worldmonitor.app']) {
+      // Vendor CNAMEs serve third-party scripts, not our bundle. Clerk is the
+      // exception, asserted in its own case below.
+      for (const host of ['abacus.worldmonitor.app', 'clerk.worldmonitor.app.evil.com', 'evilclerk.worldmonitor.app']) {
         assert.equal(admits(allowUrls, host), false, `${label}: vendor host ${host} must not be admitted`);
       }
       // Nested URLs — unreachable through scriptUrl(), so asserted directly.
@@ -174,6 +175,22 @@ describe('Sentry allowUrls ingest allowlist (#6545)', () => {
         'https://evil.example/?u=https://worldmonitor-git-x.vercel.app/a.js',
       ]) {
         assert.equal(admitsUrl(allowUrls, url), false, `${label}: nested URL ${url} must not be admitted`);
+      }
+    }
+  });
+
+  it('admits Clerk UMD frames from the Frontend API host (#11671)', () => {
+    // The dashboard and, since #11671, /pro run Clerk as UMD scripts served
+    // from the Frontend API CNAME, so an error thrown inside Clerk's own code has
+    // its innermost frame there. Without this entry Sentry dropped those events
+    // before beforeSend could classify them; known Clerk noise is filtered by
+    // ignoreErrors and beforeSend instead.
+    for (const [label, allowUrls] of ALLOWLISTS) {
+      for (const url of [
+        'https://clerk.worldmonitor.app/npm/@clerk/clerk-js@6.13.0/dist/clerk.browser.js',
+        'https://clerk.worldmonitor.app/npm/@clerk/ui@1.42.4/dist/ui.browser.js',
+      ]) {
+        assert.equal(admitsUrl(allowUrls, url), true, `${label}: ${url} must be admitted`);
       }
     }
   });

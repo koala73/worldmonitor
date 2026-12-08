@@ -28,8 +28,9 @@
           "Paneli za dashibodi ya msingi",
           "Kituo cha habari cha ulimwengu",
           "Arifa za tetemeko na taharaka",
-          "Mwonekano wa karata wa msingi",
-          "Vichupo 3 vya dashibodi"
+          "Tabaka zote za ramani isipokuwa Resilience",
+          "Vichupo 3 vya dashibodi",
+          "Chanzo huru: jengeza mwenyewe bila malipo kwa funguo zako za AI"
         ],
         "cta": "Anza"
       },
@@ -42,8 +43,9 @@
           "Akili ya juu — utafutaji wa kihistoria, mstari wa wakati & matukio yanayofanana",
           "Tofauti ya metali ya kimwili, mkusanyo wa madini & data ya deni la serikali",
           "Muhtasari wa AI uliopangiliwa + kinjini cha sheria ya neno la onyo",
-          "Upatikanaji wa MCP + SDK kwa Claude Desktop & wateja wengine wa AI (mahitaji 50 kwa siku)",
-          "Vidget maalum & mdashboard 10 (dhidi ya 3)"
+          "Data ya World Monitor hai ndani ya ChatGPT, Claude Desktop na wateja wengine wa AI (MCP, maombi 50/siku)",
+          "Vidget maalum & mdashboard 10 (dhidi ya 3)",
+          "Funguo ya programu ya desktop (funguo 2)"
         ],
         "highlightFeatures": [
           "Leseni ya binafsi",
@@ -57,8 +59,10 @@
           "Tumia kwa ajili ya kazi ya mteja, zana za ndani & kukamatia",
           "Kupandisha data — CSV, JSON & ripoti za PDF",
           "Dashibodi 25 za kadhaa (vs 10)",
-          "MCP + SDK: mahitaji 250 kwa siku (vs 50)",
-          "Msaada wa haraka"
+          "Data hai katika wateja wako wa AI: maombi 250 ya MCP/siku (vs 50)",
+          "Funguo ya programu ya desktop (funguo 3)",
+          "Msaada wa kipaumbele",
+          "Rasimu za tathmini ya hatari ya usafiri kwenye dashibodi na kupitia MCP"
         ],
         "highlightFeatures": [
           "Leseni ya biashara iliyojumuishwa",
@@ -68,15 +72,16 @@
       "api": {
         "description": "Jenga zana za ndani kwenye data ya ujumbe halisi",
         "features": [
+          "Dashboard kamili ya Pro iliyojumuishwa (mtumiaji 1 aliyeteuliwa)",
           "REST API + SDK rasmi (npm, PyPI, RubyGems, Go)",
-          "Leseni / ufunguo wa API wajumuishwa",
-          "Mtiririko wa data wa halisi wa wakati",
-          "Mahitaji 60 kwa dakika",
-          "Ombi 1,000 kwa siku zilizoingizwa (REST + MCP pamoja; simu ya MCP hai huhesabu kama 2-3)",
-          "Arifa za Webhook"
+          "Leseni / Ufunguo wa API iliyojumuishwa",
+          "Maarisho ya matukio & arifa zilizopangiliwa",
+          "Ombi 60 kwa dakika",
+          "Ombi 1,000 kwa siku iliyojumuishwa (REST + MCP pamoja; simu halisi ya MCP inahesabu kama 2-3)",
+          "Miundombinu 5 ya webhook · 1,500 za kila siku"
         ],
         "highlightFeatures": [
-          "Leseni ya biashara — kwa shirikishi lako"
+          "Matumizi ya kibiashara — ya ndani tu, si kwa wateja"
         ]
       },
       "apiBusiness": {
@@ -84,32 +89,65 @@
         "features": [
           "Kila kitu katika API Starter",
           "Haki za kusambaza tena R1–R3 kwa bidhaa zinazokabiliwa na wateja",
-          "Ombi 300 kwa dakika",
+          "Ombi 300 kwa dakika · miundombinu 25 ya webhook (5,000 za kila siku)",
           "Ombi 10,000 kwa siku zilizoingizwa (REST + MCP pamoja; simu ya MCP hai huhesabu kama 2-3)",
           "Leseni 5 za Pro — waalike watumiaji wenye kikoa chochote cha barua pepe cha shirika",
-          "Msaada wa kipaumbele"
+          "Dashibodi zinazoshirikiwa na timu",
+          "Msaada wa kipaumbele",
+          "Rasimu za tathmini ya hatari ya usafiri kwenye dashibodi na kupitia MCP"
         ],
         "highlightFeatures": [
-          "Leseni ya biashara — kwa wateja wako"
+          "Matumizi ya kibiashara — katika bidhaa zako zinazowahudumia wateja"
         ]
       },
       "enterprise": {
         "description": "Suluhisho la kawaida kwa mashirikishi",
         "features": [
           "Kila kitu katika Pro + API",
-          "Maombi ya API yasiyo na kikomo",
+          "Dashibodi zinazoshirikiwa na timu",
+          "Ombi 10,000 la API kwa siku & mipaka ya webhook/feed iliyoboreswa (zaidi kwa kontrati)",
           "Msaada unaozingatiwa",
           "Ujumuishaji wa kawaida",
-          "Dhamana ya SLA",
+          "Dhamana ya SLA (kwa mkataba)",
           "Chaguo la mahali mwenyewe",
           "Makubaliano ya Uchakataji wa Data (DPA)",
           "Bili ya Agizo la Ununuzi",
-          "SAML SSO, SCIM",
+          "SAML SSO na SCIM (kwa mkataba)",
           "Mipango ya Usalama na Faragha Inayolingana",
-          "Inayofikiwa kabisa kwa chapa yako — bila au pamoja na mgawanyiko wa mapato"
+          "Inayofikiwa kabisa kwa chapa yako — bila au pamoja na mgawanyiko wa mapato",
+          "Rasimu za tathmini ya hatari ya usafiri kwenye dashibodi na kupitia MCP"
         ],
         "cta": "Wasiliana na Bora"
       }
+    },
+    "cancelAnytime": "Ghairi wakati wowote kutoka kwa akaunti yako. Utabaki na upatikanaji hadi mwisho wa kipindi ulicholipa.",
+    "promo": {
+      "stripHeadline": "Black Friday: punguzo la {{savings}}% kwa Pro. {{perMonth}} kwa mwezi, hulipwa kila mwaka.",
+      "stripDetail": "{{promoPrice}} kwa mwaka wako wa kwanza badala ya {{monthlyTotal}} ukilipa kila mwezi. Inasasishwa kwa {{listPrice}} kwa mwaka. Ghairi wakati wowote kabla ya hapo na hutalipa chochote zaidi.",
+      "stripHeadlineYearlyOnly": "Black Friday: punguzo la {{percent}}% kwa Pro Yearly.",
+      "stripDetailYearlyOnly": "{{promoPrice}} kwa mwaka wako wa kwanza. Inasasishwa kwa {{listPrice}} kwa mwaka. Ghairi wakati wowote kabla ya hapo na hutalipa chochote zaidi.",
+      "suffixFirstYear": "mwaka wa kwanza",
+      "payingMonthly": "ukilipa kila mwezi",
+      "badge": "punguzo la {{percent}}%",
+      "annualNote": "{{perMonth}}/mwezi, hulipwa kila mwaka. Kisha {{listPrice}}/mwaka. Ofa inaishia {{date}}.",
+      "annualNoteYearlyOnly": "Kisha {{listPrice}}/mwaka. Ofa inaishia {{date}}.",
+      "monthlyNote": "Black Friday: punguzo la {{savings}}% ukilipa kwa mwaka",
+      "monthlyNoteYearlyOnly": "Black Friday: punguzo la {{percent}}% kwa Pro Yearly",
+      "srReferencePrice": "Linganisha na:",
+      "srOfferPrice": "Bei ya ofa:",
+      "stripEnds": "Imeongezwa — inaishia {{date}}.",
+      "cancelNote": "Ghairi wakati wowote. Ukighairi kabla mwaka wako wa kwanza kuisha, hutatozwa tena.",
+      "annualNoteShort": "{{perMonth}}/mwezi, bilashaji kila mwaka. Kisha {{listPrice}}/mwaka.",
+      "annualNoteShortYearlyOnly": "Kisha {{listPrice}}/mwaka."
+    },
+    "selfHost": {
+      "title": "Endesha mwenyewe, bila malipo",
+      "body": "World Monitor ni chanzo huru (AGPL-3.0). Jengeza dashboard mwenyewe bila gharama na unganisha AI yako mwenyewe: OpenAI API yako, OpenRouter, Ollama mahali au endpoint yoyote inayolingana na OpenAI. Hakuna akaunti na hakuna mpango unaohitajika. Vipengele vya Pro vinavyotolewa kutoka wingu letu bado vinahitaji ufunguo wa Pro wa desktop.",
+      "link": "Mwongozo wa jengeza mwenyewe"
+    },
+    "wechatPass": {
+      "cta": "Lipa kwa WeChat Pay",
+      "note": "¥199 katika China bara kwa siku 30 za Pro, malipo ya mara moja. Hailipiwi tena kiotomatiki."
     }
   },
   "meta": {
@@ -130,48 +168,17 @@
   "hero": {
     "noiseWord": "Kelele",
     "signalWord": "Ishara",
-    "valueProps": "Safu ya uchambuzi wa kisiasa-dunia — uliza, jisajiri, jenga juu yake.",
+    "valueProps": "Uliza mchanganaji AI, weka sheria za onyo, pata ripoti fupi, na uitumie katika Claude.",
     "launchingDate": "Halisi sasa",
     "tryFreeDashboard": "Jaribu dashboard bure",
     "choosePlan": "Chagua Mpango Wako",
-    "goToDashboard": "Nenda kwa Dashboard",
-    "signIn": "Ingia"
+    "goToDashboard": "Nenda kwa Dashboard"
   },
   "wired": {
     "asFeaturedIn": "Ilivyoonekana katika"
   },
-  "twoPath": {
-    "proTitle": "World Monitor Pro",
-    "proDesc": "Mchambuzi wa AI yako. Meza ya habari yako binafsi. Jukwaa unaweza kujenga juu yake.",
-    "proF1": "Mazungumzo ya WM Analyst — uliza huduma za moja kwa moja kwa mazungumzo",
-    "proF2": "Muhtasari wa AI — kila siku, mara mbili kwa siku, au kila wiki — kwa Slack, Discord, Telegram, Barua pepe, au webhook",
-    "proF3": "Zana ya Kuweka Vidget Maalum — HTML/CSS/JS na kurekebisha kwa usaidizi wa AI",
-    "proF4": "Muunganisho wa MCP — unganisha WorldMonitor katika Claude, GPT, LLM maalum",
-    "proF5": "Utafiti wa hisa, uchambuzi wa hisa & mtihani wa nyuma",
-    "proF6": "Utafutaji wa ndege & kulinganisha bei",
-    "proF7": "Injini ya sheria za onyo — vigezo maalum, saa za utulivu, salikhani zilizochorwa AES-256",
-    "proF8": "Orodha ya kuzingatia soko, kufuatilia mambo makuu na benki ya kati",
-    "proF9": "Athari za Soko la AI & Akili ya Kanda",
-    "choosePlan": "Chagua Mpango Wako",
-    "entTitle": "World Monitor Enterprise",
-    "entDesc": "Kwa timu zinazohitaji ufuatiliaji wa pamoja, upatikanaji wa API, chaguzi za uongezaji, programu za TV, na msaada wa moja kwa moja.",
-    "entF1": "Kila kitu katika Pro, pamoja na:",
-    "entF2": "Picha za Satellite na SAR za Live-edge",
-    "entF3": "Wanakili wa AI wenye wasifu wa wawekezaji & MCP",
-    "entF4": "Rasilimali za miundombinu iliyochorwa ramani",
-    "entF5": "Waunganisha wa data (Splunk, Snowflake, Sentinel...)",
-    "entF6": "REST API + webhooks + ubadilisho wa wingi",
-    "entF7": "Nafasi za timu zilizo na SSO/MFA/RBAC",
-    "entF8": "Paneli zenye alama ya biashara & zenye uwezo wa kuingizwa",
-    "entF9": "Programu ya Android TV kwa kuta za SOC & sakafu za biashara",
-    "entF10": "Uongezaji wa juu ya wingu, ndani ya matangazo, au uhaba wa hewa",
-    "entF11": "Kuandaa kwa mkakati na msaada mahususi",
-    "entCta": "Ongea na Mauzo",
-    "freeF2": "Milo iliyoteuliwa, vyanzo vilivyohesabiwa, na tabaka za ramani",
-    "proF10": "Akili ya juu — utafutaji wa kihistoria, mstari wa wakati & utafutaji wa matukio yanayofanana"
-  },
   "whyUpgrade": {
-    "title": "Kwa nini kubadilisha kwenda World Monitor Pro?",
+    "title": "Pata habari kabla ya vichwa vya habari",
     "noiseTitle": "Jua kwanza",
     "noiseDesc": "AIS utata → Brent picha → Slack yako ndani ya dakika chini ya moja. Ishara, si manukuu.",
     "fasterTitle": "Uliza chochote",
@@ -185,16 +192,16 @@
     "askIt": "Uliza",
     "askItDesc": "Mazungumzo ya WM Analyst. Huduma za moja kwa moja zinaweza kuulizwa katika Kiingereza safi.",
     "subscribeIt": "Jisajili kwake",
-    "subscribeItDesc": "Muhtasari wa AI kulingana na ratiba yako — kila siku, mara mbili kwa siku, au kila wiki. Slack, Discord, Telegram, Barua pepe, webhook.",
+    "subscribeItDesc": "Muhtasari wa AI kulingana na ratiba yako — kila siku, mara mbili kwa siku, au kila wiki. Slack, Teams, Discord, Telegram, Barua pepe, webhook.",
     "buildOnIt": "Jenga juu yake",
     "buildOnItDesc": "Jeneza la Widget la Kawaida (HTML/CSS/JS + AI) na MCP kwa Claude, GPT, LLM za kawaida."
   },
   "deliveryDesk": {
     "eyebrow": "MEZA YA UTOAJI",
     "title": "Meza ya akili binafsi ni nini?",
-    "body": "Hadi 50 vipengee vilivyoainishwa kwa kila kutuma, vilivyokataliwa katika vyanzo, vilivyokadiriwa dhidi ya orodha yako ya ufuatiliaji. Chagua matangatanga yako — kila siku, mara mbili kwa siku, au kila wiki — na Tathmini ya AI na Ishara za ufuatiliaji zilitumwa kwa Slack, Discord, Telegram, Barua pepe, au webhook.",
+    "body": "Hadi 50 vipengee vilivyoainishwa kwa kila kutuma, vilivyokataliwa katika vyanzo, vilivyokadiriwa dhidi ya orodha yako ya ufuatiliaji. Chagua matangatanga yako — kila siku, mara mbili kwa siku, au kila wiki — na Tathmini ya AI na Ishara za ufuatiliaji zilitumwa kwa Slack, Microsoft Teams, Discord, Telegram, Barua pepe, au webhook.",
     "closer": "Sio chapisho la habari. Mtahlili.",
-    "channels": "Slack · Discord · Telegram · Barua pepe · Webhook · AES-256 iliyofungwa · Saa nyingine"
+    "channels": "Slack · Teams · Discord · Telegram · Barua pepe · Webhook · AES-256 iliyofungwa · Saa nyingine"
   },
   "livePreview": {
     "windowTitle": "worldmonitor.app — Dashibodi ya Moja kwa Moja",
@@ -206,11 +213,7 @@
   "socialProof": {
     "uniqueVisitors": "Wageni wa kipekee",
     "peakDailyUsers": "Watumiaji wa juu zaidi kila siku",
-    "countriesReached": "Nchi zilizofikiwa",
-    "liveDataSources": "Vyanzo vya data vya moja kwa moja",
-    "quote": "Soko, sera ya pesa, kisiasa, nishati — kila kitu kinasonga sasa. Nilichotaka kitu ambacho kingeniumbuza jinsi nguvu hizi zinahusiana kwa wakati halisi, si manukuu tu lakini viendeshaji vya msingi.",
-    "ceo": "Mkurugenzi Mtendaji wa",
-    "asToldTo": "kama ilivyoelezwa kwa"
+    "countriesReached": "Nchi zilizofikiwa"
   },
   "audience": {
     "title": "World Monitor imejengwa kwa nani?",
@@ -224,36 +227,12 @@
     "journalistsDesc": "Fuatilia maendeleo yanayosogea haraka katika masoko na mikoa bila kuunganisha vyanzo kwa mikono.",
     "govTitle": "Serikali na taasisi",
     "govDesc": "Ufuataji wa sera ya makro, ufuatiliaji wa benki kuu, na ufahamu wa hali katika ishara za kisiasa na miundombinu.",
+    "strategyTitle": "Timu za mkakati na ujasusi wa soko",
+    "strategyDesc": "Geuza mabadiliko katika nchi zako, masoko ya nishati na njia za biashara kuwa muhtasari wenye vyanzo kwa uongozi.",
+    "aiTeamsTitle": "Timu za ndani za AI na data",
+    "aiTeamsDesc": "Mpe msaidizi wa kampuni yako muktadha hai wa dunia kupitia MCP, pamoja na haki za maandishi za matumizi ya ndani.",
     "teamsTitle": "Timu na mashirika",
     "teamsDesc": "Hama kutoka kwa matumizi ya mtu binafsi hadi mtiririko wa kazi ulioshirikiwa, API access, programu za TV, na imani iliyodhibitwa."
-  },
-  "dataCoverage": {
-    "title": "World Monitor inafuatilia nini?",
-    "subtitle": "Vikoa vya huduma vinavyoingizwa kwa wakati mmoja. Soko, macro, geopolitiki, nishati, miundombinu — kila kitu kinachokadiriwa na kuonyeshwa kwenye globo ya WebGL.",
-    "markets": "Masoko ya Fedha na Hisa",
-    "marketsDesc": "Uchambuzi wa hisa duniani, bidhaa, crypto, mtiririko wa ETF, malengo ya wachanganuzi, na data ya makro ya FRED",
-    "economy": "Uchumi na Benki Kuu",
-    "economyDesc": "GDP, mfumuko wa bei, viwango vya riba, mizani ya ukuaji, na ufuatiliaji wa sera ya pesa katika uchumi mkubwa",
-    "geopolitical": "Uchambuzi wa Kisiasa",
-    "geopoliticalDesc": "Matukio ya ACLED na UCDP yenye alama ya kupanda, mifumo ya hatari, na uchambuzi wa mwelekeo",
-    "maritime": "Bahari na Biashara",
-    "maritimeDesc": "Harakati za vyombo, kugundua vyombo, shughuli za bandari, na tathmini ya mizigo",
-    "aviation": "Ufuatiliaji wa Ndege",
-    "aviationDesc": "Ufuatiliaji wa kibadilishaji cha ADS-B kwa mifumo ya ndege duniani",
-    "infra": "Miundombinu Muhimu",
-    "infraDesc": "Tovuti za nyukilia, mtandao wa umeme, mabomba, rafinery — rasilimali iliyochorwa ramani",
-    "fire": "Kugundua Moto kutoka Satelaiti",
-    "fireDesc": "Data ya NASA FIRMS ya moto na moto-moto karibu wa wakati halisi",
-    "cables": "Kebo za Chini ya Bahari",
-    "cablesDesc": "Njia za kebo chini ya bahari na vituo vya kupimia",
-    "internet": "Mtandao na GPS",
-    "internetDesc": "Kugundua vurugu, anumali ya BGP, kuzuia GPS",
-    "cyber": "Hatari za Kiberanis",
-    "cyberDesc": "Mhimili wa ransomware, BGP hijacks, kugundua DDoS",
-    "gdelt": "GDELT na Habari",
-    "gdeltDesc": "Milo ya RSS iliyoteuliwa, matukio ya GDELT yaliyokadiriwa na AI, mtangazo wa moja kwa moja",
-    "seismology": "Seismolojia na Asili",
-    "seismologyDesc": "Tetemeko kutoka USGS, shughuli za volkeno, hali mbaya ya mabingu"
   },
   "tiers": {
     "free": "Bure",
@@ -265,7 +244,7 @@
   },
   "proShowcase": {
     "proTier": "KIWANGO CHA PRO",
-    "title": "Mchambuzi wa AI wa World Monitor hufanya nini?",
+    "title": "Mchambuzi wa AI kwa hisa, macro na geopolitiki",
     "subtitle": "Dashibodi bure inakuonyesha ulimwengu. Pro inakupatia mchanganuzi kuuliza, muhtasari unayojibu, na msingi wa kujenga. Hisa, makro, hatari ya kisiasa — na uhusiano kati yao.",
     "equityResearch": "Utafiti wa Hisa",
     "equityResearchDesc": "Uchambuzi wa hisa duniani wenye uonyaji wa fedha, malengo ya bei ya wachanganuzi, na vipimo vya thamani. Fuatilia kile kinachosogeza masoko.",
@@ -276,22 +255,12 @@
     "riskMonitoring": "Ufuatiliaji wa Hatari & Mifumo",
     "riskMonitoringDesc": "Alama za hatari ya ulimwengu, uchambuzi wa mifumo, na tathmini ya hatari ya kijiyeolojia. Kugundua muunganisho katika miazo ya soko na simu za kisiasa.",
     "morningBriefs": "Meza ya Akili za Kibinafsi",
-    "morningBriefsDesc": "Hadi 50 hadithi iliyoainishwa kwa kila muhtasari, ikaduliwe katika vyanzo. Chagua matangatanga ya kila siku, mara mbili kwa siku, au kila wiki — au onyo za moja kwa moja kwa matukio muhimu. Tathmini ya AI na Ishara za ufuatiliaji zilitumwa kwa Slack, Discord, Telegram, Barua pepe, au webhook. Sio jarida — mchambuzi.",
+    "morningBriefsDesc": "Hadi 50 hadithi iliyoainishwa kwa kila muhtasari, ikaduliwe katika vyanzo. Chagua matangatanga ya kila siku, mara mbili kwa siku, au kila wiki — au onyo za moja kwa moja kwa matukio muhimu. Tathmini ya AI na Ishara za ufuatiliaji zilitumwa kwa Slack, Microsoft Teams, Discord, Telegram, Barua pepe, au webhook. Sio jarida — mchambuzi.",
     "oneKey": "Huduma za Moja kwa Moja, Ufunguo 1",
-    "oneKeyDesc": "Finnhub, FRED, ACLED, UCDP, NASA FIRMS, AISStream, OpenSky, na zaidi — zote amilifu, bila kazi za kujiandikisha tofauti.",
+    "oneKeyDesc": "Finnhub, FRED, UCDP, NASA FIRMS, AISStream, OpenSky, na zaidi — zote amilifu, bila kazi za kujiandikisha tofauti.",
     "deliveryLabel": "Chagua jinsi akili inakukamatia",
     "supplyChainLab": "Kiwanda cha Matatizo ya Mlangalanga wa Ugavi",
-    "supplyChainLabDesc": "Unda mfano wa mshtuko wa gharama katika nchi na sekta. Weka cheo cha ukubwa wa haba ya bidhaa kulingana na utegemezi wa njia nyingi. Fuatilia mkusanyo wa konsentresheni kutoka kwa migodi hadi kwa rafinery na tofauti ya bhabharimu ya SGE–COMEX — safu inayobadilika kabla ya maneno makuu yanajitokeza.",
-    "roadmapNote": "Kwenye ramani ya njia: ufuatiliaji wa angani, historia ndefu zaidi, tabaka la ramani za beza."
-  },
-  "slackMock": {
-    "morningBrief": "Muhtasari wa Asubuhi",
-    "markets": "Soko",
-    "marketsText": "S&P 500 futures -1.2% kabla ya soko. Kauli ya Rais wa Fed saa 10am EST — sekta nyeti kwa kiwango cha riba zinakamatwa. Muafaka wa mchambuzi hubadilika kwa ajili ya mapato ya Q2.",
-    "elevated": "Macroeconomics",
-    "elevatedText": "ECB inabaki bei za riba saa 3.75%. GDP ya eneo la Euro ilirekebishwa hadi 1.1%. Tofauti ya benki kuu inaongezeka — USD/EUR iko saa ya juu zaidi katika miezi 3.",
-    "watch": "Kijiyeolojia",
-    "watchText": "Brent +2.3% kwenye kawaida ya AIS ya Hormuz. Meli 4 zenye manyoya katika saa 6. Hatari ya mlolongo wa ugavi wa bidhaa — uunganisho wa sekta ya nishati unasambaza."
+    "supplyChainLabDesc": "Unda mfano wa mshtuko wa gharama katika nchi na sekta. Weka cheo cha ukubwa wa haba ya bidhaa kulingana na utegemezi wa njia nyingi. Fuatilia mkusanyo wa konsentresheni kutoka kwa migodi hadi kwa rafinery na tofauti ya bhabharimu ya SGE–COMEX — safu inayobadilika kabla ya maneno makuu yanajitokeza."
   },
   "apiSection": {
     "apiTier": "NGAZI YA API",
@@ -313,16 +282,16 @@
     "enterpriseTier": "NGAZI YA BIASHARA",
     "title": "World Monitor Enterprise inajumuisha nini?",
     "subtitle": "Kwa serikali, taasisi, meza za biashara, na taasisi zinazoihitaji jukwaa kamili na usalama wa juu zaidi, wakaili wa AI, programu za TV, na kina cha data.",
-    "security": "Usalama wa Kiwango cha Serikali",
-    "securityDesc": "Kuweka kwa njia tofauti, Docker ya mahali pa kukamatia, mjumbe wa wingu unaofaa, njia ya SOC 2 Aina II, SSO/MFA, na wimbo kamili wa ukaguzi.",
+    "security": "Usalama wa kiwango cha serikali, kwa mkataba",
+    "securityDesc": "Kwa mkataba: usambazaji uliotengwa na mtandao, Docker ya ndani, tenant maalum ya wingu, SSO/MFA, kumbukumbu kamili za ukaguzi na njia kuelekea SOC 2 Type II.",
     "aiAgents": "Wakaili wa AI & MCP",
     "aiAgentsDesc": "Wakaili wa akili na kujitegemea na wasifu wa wamumuzi. Unganisha World Monitor kama zana kwa Claude, GPT, au LLM za kawaida kupitia MCP.",
     "dataLayers": "Safu za Data iliyopanuliwa",
-    "dataLayersDesc": "Miradi ya taifa ya mali 10,000 iliyokartwa kwa ulimwengu. Kuunganisha picha ya satelaiti na kugundua mabadiliko na SAR.",
+    "dataLayersDesc": "Makumi ya maelfu ya rasilimali za miundombinu zimewekwa kwenye ramani duniani. Picha za setilaiti zenye kugundua mabadiliko na SAR, kwa mkataba.",
     "connectors": "Waunganisha wa Data",
-    "connectorsDesc": "PostgreSQL, Snowflake, Splunk, Sentinel, Jira, Slack, Teams, na zaidi. Hamisha kwa PDF, CSV, JSON.",
+    "connectorsDesc": "Arifa za Slack na Teams pamoja na kuhamisha kwa PDF, CSV na JSON. Viunganishi vya PostgreSQL, Snowflake, Splunk, Sentinel na Jira kwa mkataba.",
     "whiteLabel": "Chapa-Nyeupe, TV & Kuweka katika Fremu",
-    "whiteLabelDesc": "Chapa yako, kikoa chako, programu ya kompyuta yako. Programu ya Android TV kwa kuta za SOC na sakafu za biashara. Paneli za iframe zinazoweza kuweka.",
+    "whiteLabelDesc": "Chapa yako, kikoa chako, programu yako ya desktop. Paneli za iframe zinazopachikwa. Programu ya Android TV kwa kuta za SOC na sakafu za biashara, kwa mkataba.",
     "financial": "Akili ya Fedha",
     "financialDesc": "Kalenda ya mapato, data ya mtandao wa nishati, ufuatiliaji wa bidhaa wa kuboreshwa na kuhitimisha kwa mzigo, uchunguzi wa adhabu na uunganisho wa AIS.",
     "commodity": "Biashara ya Bidhaa",
@@ -339,7 +308,7 @@
     "namePlaceholder": "Jina lako",
     "emailPlaceholder": "Baruwa pepe ya kazi",
     "orgPlaceholder": "Kampuni *",
-    "phonePlaceholder": "Namba ya simu *",
+    "phonePlaceholder": "Nambari ya simu (si lazima)",
     "messagePlaceholder": "Unachitafuta nini?",
     "workEmailRequired": "Tafadhali tumia anwani ya baruwa pepe ya kazi",
     "submitContact": "Tuma Ujumbe",
@@ -350,64 +319,34 @@
   "pricingTable": {
     "title": "Mipango ya World Monitor inalinganishwa vipi?",
     "feature": "Kipengele",
-    "freeHeader": "Bure ($0)",
-    "proHeader": "Pro ($39.99)",
-    "apiHeader": "API ($99.99)",
-    "entHeader": "Biashara (Wasiliana)",
-    "dataRefresh": "Kurefreshu Data",
-    "dashboard": "Dashboard",
-    "ai": "AI",
-    "briefsAlerts": "Ripoti Mafupi & Onyo",
-    "delivery": "Utoaji",
-    "apiRow": "API",
-    "infraLayers": "Tabaka la Miundombinu",
-    "satellite": "Ufuataji wa Orbital",
-    "connectorsRow": "Kunitambulisha",
-    "deployment": "Kutumiwa",
-    "securityRow": "Usalama",
-    "f5_15min": "5-15 dakika",
-    "fLt60s": "<60 sekunde",
-    "fPerRequest": "Kwa kila ombi",
-    "fLiveEdge": "Ukingo wa Moja kwa Moja",
-    "f50panels": "Paneli",
-    "fWhiteLabel": "Chapa Nyeupe",
-    "fBYOK": "BYOK",
+    "rowPrice": "Bei",
+    "rowLicense": "Leseni",
+    "rowUsers": "Watumiaji waliotajwa",
+    "rowDashboards": "Dashibodi maalum",
+    "rowAi": "Maombi ya AI ya dashibodi kwa siku",
+    "rowMcp": "Simu za MCP + SDK kwa siku",
+    "rowApi": "Maombi ya REST API kwa siku",
+    "rowExport": "Kuhamisha data (CSV, JSON, PDF)",
+    "rowRedistribution": "Kusambaza tena kwa wateja wako",
+    "rowSupport": "Usaidizi",
+    "rowOrbital": "Picha za setilaiti (Orbital Watch)",
+    "orbitalLookup": "Utafutaji wa mapito na picha za hivi karibuni",
+    "orbitalAlertsMcp": "Pamoja na arifa na MCP",
+    "orbitalAlertsMcpApi": "Pamoja na arifa, MCP na REST API",
+    "licClient": "Kazi za wateja na matumizi ya ndani",
+    "licInternal": "Zana za ndani pekee",
+    "licCustomer": "Bidhaa kwa wateja",
+    "noAccount": "Hakuna akaunti inayohitajika",
+    "freeMcp": "Simu 5 zilizohifadhiwa kwa akaunti ya bure",
+    "sharedWithRest": "inashirikiwa na kiwango cha REST",
+    "supportStandard": "Kwa jitihada bora",
+    "supportPriority": "Kipaumbele",
+    "supportDedicated": "Maalum",
+    "notIncluded": "Haijajumuishwa",
+    "scrollHint": "Sogeza kando ili kulinganisha mipango yote sita",
     "fIncluded": "Imejumuishwa",
-    "fAgentsPersonas": "Majumbe + Wasifu",
-    "fDailyFlash": "Kila siku + Haraka",
-    "fTeamDist": "Usambazaji wa Timu",
-    "fSlackTgWa": "Slack/Discord/TG/Barua pepe/Webhook",
-    "fWebhook": "Webhook",
-    "fSiemMcp": "+ SIEM/MCP",
-    "fRestWebhook": "REST + webhook",
-    "fMcpBulk": "+ MCP + wingi",
-    "fTensOfThousands": "+ makumi ya maelfu",
-    "fLiveTracking": "Kufuatilia moja kwa moja",
-    "fPassAlerts": "Arifa + uchambuzi",
-    "fImagerySar": "Picha + SAR",
-    "f100plus": "Inapatikana",
-    "fCloud": "Cloud",
-    "fCloudOnPrem": "Cloud/on-prem/air-gap",
-    "fStandard": "Standard",
-    "fKeyAuth": "Uthibitisho wa ufunguo",
-    "fSsoMfa": "SSO/MFA/RBAC/ukaguzi",
-    "noteBelow": "Jukwaa la msingi linabaki libre. Mipango ya kulipwa inafungua utafiti wa hisa, uchambuzi wa uchumi mkuu, na arifa za AI, na matumizi ya shirikishi.",
-    "f50plus": "Inapatikana",
-    "sourcesRow": "Vyanzo",
-    "followedRow": "Nchi zilizofuatiliwa",
-    "tabsRow": "Kichupo cha dashboard",
     "fUnlimited": "Bila kikomo",
-    "f3": "3",
-    "f10": "10",
-    "f25": "25",
-    "fAllLayers": "Safu zote",
-    "fLayersNoResilience": "Zote isipokuwa Upinzani",
-    "fStandardCadence": "Kawaida",
-    "fQuotes30s": "Nukuu za soko: 30s",
-    "panelsRow": "Paneli zilizowezeshwa",
-    "f40": "40",
-    "f80": "80",
-    "fAll": "Zote"
+    "noteBelow": "Jukwaa la msingi linabaki libre. Mipango ya kulipwa inafungua utafiti wa hisa, uchambuzi wa uchumi mkuu, na arifa za AI, na matumizi ya shirikishi."
   },
   "faq": {
     "title": "Maswali yanayoulizwa sana kuhusu World Monitor Pro",
@@ -418,25 +357,27 @@
     "q3": "Enterprise ni kwa nani?",
     "a3": "Enterprise ni kwa timu zinazohitaji matumizi ya pamoja, APIs, uunganisho, chaguo za upangaji, na msaada wa moja kwa moja.",
     "q4": "Je, niweza kuanza na Pro na kuboreshwa baadaye?",
-    "a4": "Ndiyo. Pro ni kwa matumizi ya kibinafsi. Pro Business ($49.99/mo) inaongeza leseni ya kibiashara, kuhamisha data, dashibodi 25, na MCP 250 simu/siku. Mipango ya API inakamatia ufikaji wa programu, na Enterprise inakamatia upangaji wa kawaida. Maboresho yanayoendelea kupitia ghuba la bill — programu inakuongoza kupitia hatua.",
+    "a4": "Ndiyo. Pro ni kwa matumizi ya kibinafsi. Pro Business ($49.99/mo) inaongeza leseni ya kibiashara, kuhamisha data, dashibodi 25, na MCP 250 simu/siku. Mipango ya API inakamatia ufikaji wa programu, na Enterprise inakamatia upangaji wa kawaida. Ili kuhamia kutoka Pro kwenda Pro Business, chagua Pro Business ukiwa umeingia: usajili wako unabadilika, unaona malipo ya leo kabla ya kuthibitisha, na kipindi cha malipo kinaanza upya siku hiyo.",
     "q5": "Je, hii ni kwa kufuatilia mgogoro tu?",
     "a5": "Hapana. World Monitor ni hasa jukwaa la kijamii-simu tunalosambaza hadithi, soko la hisa, uchumi mkuu, uchambuzi wa kijamii-simu, nishati, miundombinu, na zaidi. Kufuatilia mgogoro ni mojawapo ya uwezo wengi — sio msomeko.",
     "q6": "Kwa nini kuweka jukwaa la msingi libre?",
     "a6": "Kwa sababu ufikaji wa umma una umuhimu. Mipango ya kulipwa inakamatia mzigo wenye kina kwa watumiaji na shirikishi wenye nia.",
     "q7": "Je, niweza bado kutumia funguo zako za API?",
-    "a7": "Ndiyo. Kuleta-fungi-yako-mwenyewe-ufunguo inafanya kazi daima. Pro inamaanisha tu kwamba haina kumsimu kwa huduma tofauti.",
+    "a7": "Ndiyo. Nakala iliyojengezwa au programu ya desktop inaendesha kwa funguo zako mwenyewe bila mpango kutoka kwetu, ikiwa ni pamoja na AI yako: OpenRouter, Ollama mahali, au kwenye nakala iliyojengezwa endpoint yoyote inayolingana na OpenAI kama vile API yako ya OpenAI. Kwenye worldmonitor.app, Pro ina maana huhitaji kujiandikisha kwa huduma tofauti.",
     "q8": "MCP ni nini?",
-    "a8": "MCP huruhusu maafikiano ya AI — Claude, GPT, LLM za kaada — kutumia WorldMonitor kama zana, na kuuliza huduma zilizosajiliwa. Imejumuishwa katika Pro. Enterprise inaongeza seva za MCP za kibinafsi na utengenezaji wa kaada.",
+    "a8": "MCP huruhusu maafikiano ya AI — Claude, GPT, LLM za kaada — kutumia World Monitor kama zana, na kuuliza huduma zilizosajiliwa. Imejumuishwa katika Pro. Enterprise inaongeza seva za MCP za kibinafsi na utengenezaji wa kaada.",
     "q9": "Je, niweza kujenga paneli zangu?",
     "a9": "Ndiyo. Pro inajumuisha Custom Widget Builder — jenga paneli kutokana na HTML, CSS, na JavaScript, na marekebisho yanayobuniwa na AI.",
-    "q10": "Je, niweza kuunganisha Claude au GPT na WorldMonitor?",
-    "a10": "Ndiyo. MCP inajumuishwa katika Pro — meng'enya WorldMonitor katika Claude, GPT, au LLM yoyote inayolingana na MCP kama chombo moja kwa moja.",
+    "q10": "Je, niweza kuunganisha Claude au GPT na World Monitor?",
+    "a10": "Ndiyo. MCP inajumuishwa katika Pro — meng'enya World Monitor katika Claude, GPT, au LLM yoyote inayolingana na MCP kama chombo moja kwa moja.",
     "q11": "Je, hazina inajifanya jinsi gani?",
     "a11": "Chagua matangatanga yako — kila siku, mara mbili kwa siku, au kila wiki. Tunapima upya kila hadithi iliyofuatiliwa dhidi ya sheria yako za onyo na orodha ya ufuatiliaji, kuduliwa katika vyanzo, na kutuma hadi vipengee 50 vilivyoainishwa na Tathmini ya AI na Ishara za ufuatiliaji zilizoandikwa katika muktadha wako. Onyo za moja kwa moja pia zinapatikana kwa matukio muhimu.",
     "q12": "Kasi ya kuonyesha upya ni nini?",
     "a12": "Pro husasisha nukuu za soko kila sekunde 30. Data nyingine hufuata mdundo wa chanzo chake. Free inabaki kwenye mdundo wa kawaida wa chanzo.",
     "q13": "Data yangu inaenda wapi?",
-    "a13": "Mitandao ya arifa inakamatia AES-256 iliyobanwa wakati wa kupumzika. Hazina hazijapita kwenye mzigo wetu bila kukataliwa."
+    "a13": "Mitandao ya arifa inakamatia AES-256 iliyobanwa wakati wa kupumzika. Hazina hazijapita kwenye mzigo wetu bila kukataliwa.",
+    "q14": "Nimelipa tayari kwa ChatGPT au Claude. Pro inaongeza nini?",
+    "a14": "Data ambayo muundo wako hauna. Pro inakupa mtiririko hai, kufuatilia meli na ndege, data ya soko na migogoro, iliyohusishwa na kupewa alama, pamoja na arifa na historia inayoweza kutafutwa. Unganisha ChatGPT au Claude yako mwenyewe kwa MCP na itafanya kazi kwa data hiyo. Unapendelea kuendesha kila kitu kwa funguo zako mwenyewe? Jengeza World Monitor bila malipo."
   },
   "finalCta": {
     "title": "Ninaanzia vipi na Pro au kuzungumza na mauzo?",
@@ -457,7 +398,7 @@
       "ogDescription": "World Monitor: dashibodi ya ujasusi wa kijiopolitiki kwa wakati halisi. Ramani hai ya bure ya migogoro, meli, ndege, masoko na mtandao, na API na seva ya MCP."
     },
     "nav": {
-      "useCases": "Mahusiano",
+      "useCases": "Matumizi",
       "firstFive": "Dakika 5 za Kwanza",
       "depth": "Kina",
       "pricing": "Bei",
@@ -476,17 +417,17 @@
       "sub": "Wakati itakuwa habari, wewe tayari ulijua.",
       "ctaPrimary": "Anzisha dashibodi",
       "ctaFree": "Bure · Hapana usajili · Hupakiki kwa sekunde",
-      "ctaSecondary": "Tazama jinsi watu wanavyotumia ↓",
       "trustUsers": "2M+ watumiaji",
       "trustOpenSource": "Chanzo Wazi · AGPL-3.0",
       "screenshotAlt": "World Monitor dashibodi ya akili za moja kwa moja — ramani ya kimataifa yenye safu ya mgogoro, mitambo ya baharini na soko",
-      "plateNote": "Inayoshikwa kutoka kwenye ramani ya moja kwa moja — bofya kufungua",
+      "plateNote": "Picha ya dashibodi — fungua ramani ya moja kwa moja",
       "trustBuild": "Tengeneza juu yake:",
-      "positioningLink": "WorldMonitor si Palantir ya chanzo wazi",
+      "positioningLink": "World Monitor si Palantir ya chanzo wazi",
       "asOf": "Kufikia {{date}}",
       "whatIsTitle": "World Monitor ni nini?",
       "whatIsBody": "World Monitor ni dashibodi ya bure ($0), yenye chanzo wazi (AGPL-3.0) inayotumiwa na watu 2M+. Inatiririsha {{feeds}} milisho ya habari na OSINT kutoka kwa watoa huduma {{providers}} waliotajwa kwenye ramani moja hai ya dunia yenye aina {{mapLayers}} za tabaka za ramani, ikishughulikia jiopolitiki, masoko, usafirishaji wa baharini, usafiri wa anga na mtandao. Inazilinganisha ili matukio yanayokutana yajitokeze kabla ya vichwa vya habari. Kila takwimu ina chanzo na kila mbinu imeandikwa.",
-      "whatIsBestFor": "Bora kwa wachambuzi, wanahabari, wafanyabiashara wa masoko na wasanidi programu wanaohitaji ishara za kijiografia na kisiasa za moja kwa moja."
+      "whatIsBestFor": "Bora kwa wachambuzi, wanahabari, wafanyabiashara wa masoko na wasanidi programu wanaohitaji ishara za kijiografia na kisiasa za moja kwa moja.",
+      "ctaPro": "Pro kutoka {{price}}/mwezi"
     },
     "live": {
       "eyebrow": "Moja kwa moja sasa sasa",
@@ -494,7 +435,7 @@
       "subtitle": "Nne kati ya ishara zaidi ya mia — World Monitor inayofuatilia saa kote.",
       "liveBadge": "Moja kwa moja",
       "pulseBadge": "Pulse iliyochapishwa {{date}}",
-      "refreshNote": "Washa JavaScript ili kuonyesha tena — pulse iliyochapishwa hapo juu inabaki kupatikana bila hiyo.",
+      "refreshNote": "Wezesha JavaScript ili kusasisha — Pulse iliyochapishwa ya World Monitor inabaki kupatikana bila hiyo.",
       "cardHeadlines": "Ishara za juu",
       "cardCii": "Faharasa ya ukosefu wa uthabiti",
       "ciiNote": "Ishara 12 zilizounganishwa kwa kila nchi",
@@ -506,7 +447,9 @@
       "marketWeakest": "Dhaifu zaidi",
       "trendRising": "inakwea",
       "trendFalling": "inaanguka",
-      "trendStable": "imara"
+      "trendStable": "imara",
+      "situationLink": "Fuatilia hali: migogoro, habari kuu, njia nyembamba za bahari na hitilafu kwenye ubao mmoja",
+      "pizzaIndexLink": "Kiashiria cha Pizza cha Pentagon: jinsi migahawa ya pizza karibu na Pentagon ilivyojaa"
     },
     "moments": {
       "eyebrow": "Injini ya uunganisho",
@@ -591,7 +534,7 @@
     "depth": {
       "eyebrow": "Chini ya kaputi",
       "title": "Kina ki World Monitor data model kiaje?",
-      "sub": "Kila nambari hapa chini iko karibu katika dashboard leo — sio ramani ya njia.",
+      "sub": "Kila hesabu ya muundo wa data ya World Monitor ni moja kwa moja kwenye dashboard leo — sio mpango wa baadaye.",
       "s1l": "Aina za tabaka la ramani",
       "s2l": "Habari & maliasili ya OSINT",
       "s3l": "Watoa huduma wenye jina",
@@ -618,7 +561,7 @@
       "n5Title": "Kebo chini ya bahari",
       "n5Desc": "{{submarineCables}} nyaya za chini ya bahari zinazobeba intaneti, zikiwa zimewekwa juu yake ishara za kukatika kwa huduma na vitisho.",
       "n6Title": "Ufuatiliaji wa maandamano",
-      "n6Desc": "Ugunduzi wa maandamano kutoka ACLED na GDELT; ripoti kutoka chanzo kimoja katika seli ileile ya 0.1° siku hiyo hiyo huunganishwa kuwa tukio moja — ishara, si uvumi.",
+      "n6Desc": "Ugunduzi wa maandamano kutoka GDELT; ripoti kutoka chanzo kimoja katika seli ileile ya 0.1° siku hiyo hiyo huunganishwa kuwa tukio moja — ishara, si uvumi.",
       "faith": "Usitegemee namba kwa imani tu —",
       "faithCta": "fungua programu na hesabu.",
       "faithNote": "Vyanzo vinacitwa kwa kila paneli."
@@ -626,7 +569,7 @@
     "agents": {
       "eyebrow": "Kwa wajenzi & wakalishi wa AI",
       "title": "Ninajenga vipi kwenye World Monitor kutoka kwenye stack yangu?",
-      "sub": "Kila kitu kwenye ramani pia ni API. Iunganishe na Claude kupitia MCP pamoja na {{mcpTools}} zana za moja kwa moja, ita endpoints za REST kutoka mahali popote, au sakinisha mteja asili wa Python, Ruby, Go, au JavaScript — msimbo wako unatafiti kwa data ya moja kwa moja badala ya kumbukumbu za data ya mafunzo. Ufikiaji wa MCP unakuja na Pro, kuanzia ${{proMonthlyPrice}}/mwezi.",
+      "sub": "Kila kitu kwenye ramani pia ni API. Iunganishe na Claude kupitia MCP pamoja na {{mcpTools}} zana za moja kwa moja, ita endpoints za REST kutoka mahali popote, au sakinisha mteja asili wa Python, Ruby, Go, au JavaScript — msimbo wako unatafiti kwa data ya moja kwa moja badala ya kumbukumbu za data ya mafunzo. Akaunti ya bure inapata hadi simu 5 za MCP zilizohifadhiwa kwa siku. Pro inaongeza kikomo na kufungua zana za data ya moja kwa moja, kuanzia ${{proMonthlyPrice}}/mwezi.",
       "b1": "{{mcpTools}} zana za MCP — alama za hatari, njia zenye kizuizi, migogoro, soko, muhtasari",
       "b2": "REST API iliyoandaliwa — kielezo kimoja cha OpenAPI 3.1, ufunguo mmoja",
       "b3": "SDKs rasmi kwenye npm, PyPI, RubyGems, na Go — hakuna utegemezi, MCP kwanza",
@@ -650,31 +593,32 @@
       "title1": "Bure ni ukumbi wa uchunguzi.",
       "title2": "Pro ni chumba cha uendeshaji.",
       "sub": "Dashboard ni bure kwa $0 — kila tabaka la ramani isipokuwa Resilience, hakuna usajili. Pro inaongeza tabaka la maamuzi.",
-      "freeTitle": "Bure",
+      "freeTitle": "Mpango wa Bure",
       "freeDesc": "Kiwango cha bure ni bidhaa kamili, si jaribio. Kila tabaka la ramani isipokuwa Resilience, mitazamo yote sita — hakuna usajili, hakuna saa ya jaribio.",
       "freeF1": "Tabaka zote za ramani isipokuwa Endurance & milo iliyoteuliwa",
       "freeF2": "Briefing za nchi, vituo vya hatari, alama za haba na amani",
       "freeF3": "Vituo vikuu, nyuzinyuzi, uchambuzi wa mlipuko",
       "freeF4": "Bomba la arifa linalokataa & orodha za ufuatiliaji",
-      "proTitle": "Pro",
-      "proDesc": "Fanya hatua. Safu ya uamuzi inayotumika wakati wa muda hapo juu:",
+      "proTitle": "Mpango wa Pro",
+      "proDesc": "Chukua hatua kulingana na ishara za moja kwa moja ukitumia World Monitor Pro:",
       "proF1": "WM Analyst — mazungumzo katika huduma za moja kwa moja, na nukuu",
       "proF2": "Injini ya hali na Route Explorer — peleka migogoro kabla yasikie",
       "proF3": "Muhtasari wa AI binafsi — kila siku, mara mbili kwa siku au kila wiki, kwenye Slack, Telegram au barua pepe",
       "proF4": "MCP, REST API & SDKs rasmi — zana za moja kwa moja chini ya ufunguo mmoja",
       "proF5": "Mjenzi wa widget unaobadilika kwa paneli zako",
       "cta": "Angalia mipango & bei",
-      "note": "Kutoka $39.99/mwezi · miezi 3 bure inapolipwa kila mwaka"
+      "note": "Kutoka $39.99/mwezi · miezi 3 bure inapolipwa kila mwaka",
+      "disclaimer": "World Monitor ni kwa madhumuni ya kutoa taarifa pekee na si ushauri wa kifedha, uwekezaji, kisheria au usalama. Thibitisha kile unachokiona, na uombe ushauri kwa mtaalamu mwenye sifa zinazofaa kabla ya kufanya maamuzi ambayo kosa linaweza kusababisha hasara au madhara."
     },
     "faq": {
       "eyebrow": "Hakuna utamu",
       "title": "Maswali yapi ya kawaida kuhusu World Monitor?",
       "q1": "Je, World Monitor ni halisi bure?",
-      "a1": "Ndiyo. Ramani ya moja kwa moja inagharimu $0 bila kujisajili na bila kikomo cha muda wa majaribio: aina {{mapLayers}} za safu za ramani, zote isipokuwa Resilience, pamoja na milisho iliyochaguliwa, muhtasari wa nchi, arifa za dharura na nyuso za ufuatiliaji. Pro hulipia milisho: inaongeza WM Analyst, injini ya hali, Route Explorer, muhtasari ulioratibiwa, ufikiaji wa MCP kwa wateja wa AI na safu ya ramani ya Resilience. Hakuna matangazo, na kutokuwa na akaunti kunamaanisha hakuna data ya watumiaji ya kuuza.",
+      "a1": "Ndiyo. Ramani ya moja kwa moja inagharimu $0 bila kujisajili na bila kikomo cha muda wa majaribio: aina {{mapLayers}} za safu za ramani, zote isipokuwa Resilience, pamoja na milisho iliyochaguliwa, muhtasari wa nchi, arifa za dharura na nyuso za ufuatiliaji. Pro hulipia milisho: inaongeza WM Analyst, injini ya hali, Route Explorer, muhtasari ulioratibiwa, ufikiaji wa MCP wenye vikomo vya juu kwa wateja wa AI (akaunti ya bure inapata hadi simu 5 zilizohifadhiwa kwa siku) na safu ya ramani ya Resilience. Hakuna matangazo, na kutokuwa na akaunti kunamaanisha hakuna data ya watumiaji ya kuuza.",
       "q2": "KDashboard ya ujumbe wa ulimwengu ni nini?",
       "a2": "Muonekano mmoja hai unaounganisha ishara ambazo zana nyingi huziweka tofauti: matukio ya migogoro, ufuatiliaji wa meli na ndege, vituo vya utoaji, satelaiti, nyuzinyuzi chini ya bahari, bomba la kuweka, soko na hatari za kiberaneti — kwenye ramani moja ya ulimwengu halisi, na alama ya AI na briefing juu. World Monitor ni moja bure.",
       "q3": "Data inatoka wapi?",
-      "a3": "Kutoka kwa {{providers}} watoa huduma wenye jina maalum. Kati yao ni ACLED na UCDP kwa migogoro, AISStream kwa chombo hai, OpenSky kwa ndege, NASA FIRMS kwa moto, USGS kwa tetemeko, IMF, BIS, FRED na Finnhub kwa soko na macro — pamoja na mitindo ya habari iliyochaguliwa. Kila paneli hutaja vyanzo vyake na wakati wake mwenyewe.",
+      "a3": "Kutoka kwa {{providers}} watoa huduma wenye jina maalum. Kati yao ni GDELT na UCDP kwa migogoro, AISStream kwa chombo hai, OpenSky kwa ndege, NASA FIRMS kwa moto, USGS kwa tetemeko, IMF, BIS, FRED na Finnhub kwa soko na macro — pamoja na mitindo ya habari iliyochaguliwa. Kila paneli hutaja vyanzo vyake na wakati wake mwenyewe.",
       "q4": "Je, naweza kuandamana vituo vikuu kama Hormuz au Bab el-Mandeb wakati halisi?",
       "a4": "Ndiyo. {{chokepoints}} vituo vya kubana njia za meli, vikiwemo mlango bahari na mifereji, kutoka Hormuz na Bab el-Mandeb hadi Suez, vinafuatiliwa kwa hesabu hai za meli za AIS, mabadiliko ya upitaji wiki kwa wiki na alama za usumbufu — na hitilafu za msongamano zinaripotiwa dhidi ya kipimo cha msingi kinachosonga cha kila kituo.",
       "q5": "Hii ni tofauti gani na ramani ya migogoro kama Liveuamap?",
@@ -686,7 +630,7 @@
       "q8": "Je, nahitaji akaunti?",
       "a8": "Hapana. Dasibodi inafanya kazi haraka bila kuweka akaunti. Akaunti ni muhimu tu wakati wa kuongeza kwa Pro au wakati unataka mipango kusambazwa katika vifaa.",
       "q9": "Je, ni chanzo wazi?",
-      "a9": "Ndiyo — chanzo wazi chini ya AGPL-3.0 kwenye GitHub: soma nambari, jifanyie-host au ujenge. Programu za kawaida za desktop kwa Windows, macOS na Linux zinapatikana, pamoja na programu ya Android TV kwa onyesho la ukuta.",
+      "a9": "Ndiyo — programu huru chini ya leseni ya AGPL-3.0 kwenye GitHub: soma kod, jifanyie mwenyewe, au jenga juu yake. Pro na Pro Business zinajumuisha funguo za desktop, kwa hivyo ujenzi wako mwenyewe wa desktop unaweza kupakia data ya Pro ya mabingu; nakala za Docker zinaendeshwa kwenye data yake mwenyewe. Programu za desktop asilia kwa Windows, macOS na Linux zinapatikana pia, pamoja na programu ya Android TV kwa madispleni ya kuta kwa mkataba wa Enterprise.",
       "q10": "Kwa nini World Monitor si Palantir?",
       "a10": "Palantir inafanya data ya taasisi operative ndani ya taasisi hiyo. World Monitor inaanza kutoka upande mwingine: inakusanya, kurekezesha, kuhusiana, na kufuatilia data ya dunia nyingi, kisha kuchapisha tabaka hilo la akili kupitia dasibodi ya bure na nambari wazi. Kazi tofauti, bidhaa tofauti.",
       "q11": "Ni leseni gani ya World Monitor ninayohitaji?",
@@ -696,8 +640,8 @@
       "a12": "World Monitor ni chaguo la bure na la chanzo huria: hutiririsha milisho {{feeds}} ya habari na OSINT kutoka kwa watoa huduma {{providers}} waliotajwa kwa majina kwenye ramani moja ya dunia ya moja kwa moja yenye aina {{mapLayers}} za tabaka za ramani, ikijumuisha siasa za kijiografia, masoko, usafirishaji wa majini, usafiri wa anga na usalama wa mtandao. Huiunganisha ili misukosuko inayotokea kwa pamoja ionekane kabla ya kuingia kwenye vichwa vya habari. Ili kuilinganisha na zana nyingine, angalia worldmonitor.app/compare/best-geopolitical-risk-dashboards."
     },
     "cta": {
-      "title": "Ninaanzia vipi kuangalia ramani ya dunia?",
-      "subtitle": "Fungua worldmonitor.app/dashboard katika kivinjari chochote kwa $0, bila akaunti: aina {{mapLayers}} za tabaka za ramani, kila moja isipokuwa Resilience ni bure kuwasha. Bofya nchi yoyote ili kuona muhtasari wake, au bonyeza ⌘K / Ctrl-K kwa paleti ya amri. Ramani imeendelea kusasishwa ulipokuwa ukisoma ukurasa huu.",
+      "title": "Ramani ya dunia haikusubiri.",
+      "subtitle": "Wakati ukisoma ukurasa huu, ramani iliendelea kubadilika — milango bahari, maeneo motomoto, masoko, mipasho iliyochaguliwa. Mojawapo ni habari kuu ya kesho.",
       "button": "Itafuta kwanza",
       "note": "Bure · Hakuna kuweka akaunti · Inapakia kwa sekunde",
       "secondary": "Au ona mipango ya Pro →"
@@ -711,22 +655,34 @@
       "chokepointTitle": "Angalia mahali pa kuzuia",
       "chokepointDesc": "Chunguza hali ya usumbufu, mtiririko wa vyombo, na hatari katika {{chokepoints}} njia muhimu za bahari.",
       "countryRiskTitle": "Eleza harakati ya hatari ya nchi",
-      "countryRiskDesc": "Fuata alama za kisiasa, usalama, uchumi, na ustahimilivu zilizo nyuma ya mabadiliko ya nchi, huku ustahimilivu ukiwa umeorodheshwa kwa nchi {{resilienceRanked}}.",
-      "open": "Fungua ushahidi"
+      "countryRiskDesc": "Fuatilia ishara za kisiasa, kiusalama, kiuchumi na za ustahimilivu zilizo nyuma ya mabadiliko katika nchi. Ustahimilivu umepangwa kwa daraja kwa nchi {{resilienceRanked}} kati ya {{resilienceUniverse}}, takribani {{resilienceRankedPct}}%, ili mabadiliko yaweze kufasiriwa kwa kuzingatia msingi wa kimuundo wa muda mrefu wa nchi hiyo badala ya kutegemea vichwa vya habari vya wiki hii pekee.",
+      "open": "Fungua ushahidi",
+      "workflow": "Mtiririko wa kazi hatua kwa hatua"
+    },
+    "voices": {
+      "eyebrow": "Kwa maneno yao",
+      "title": "Watu wanasema nini kuhusu World Monitor",
+      "sub": "Watu {{users}} katika nchi {{countries}} wametumia World Monitor. The Atlantic iliandika kuihusu tarehe 14 Machi 2026 na El País siku mbili baadaye, na WIRED, The Economic Times, Arabian Business na L'Orient Today pia zimeripoti kuihusu. Haya ndiyo yaliyosemwa na vyombo vya habari na baadhi ya watumiaji.",
+      "translatedJa": "Imetafsiriwa kutoka Kijapani",
+      "prev": "Nukuu zilizotangulia",
+      "next": "Nukuu zaidi"
     }
   },
   "whatsNew": {
     "eyebrow": "Nchi ya kuokolea",
     "title": "Habari mpya katika World Monitor",
     "subtitle": "Sifa mpya kutoka siku 30 zilizopita — marekebisho na mabomba hayajajumuishwa.",
-    "proTag": "PRO",
-    "m1": "Faharasa ya tofauti ya bhabharimu ya kimwili — SGE dhidi ya COMEX, na historia",
-    "m2": "Cheo cha ukubwa wa bidhaa — tegemezi la njia nyingi yenye matawi",
-    "m3": "Mkusanyo wa uzalishaji wa madini & msingi wa sekta ya ulinzi",
-    "m4": "Karata za uweza wa upinga wenye sababu tano na alama za kiwango cha kila kielelezo",
-    "m5": "Orodha za ufuatiliaji wa chaneli maalum ya Telegram",
-    "m6": "Kuingia kwa Passkey",
-    "m7": "Mawakala ya AI yanaweza kueneza dashboard — paneli, tabaka & hadithi",
-    "m8": "Ukurasa wa upinga wa nchi wenye habari zaidi"
+    "proTag": "Pro",
+    "m1": "Programu ya ChatGPT — World Monitor ndani ya ChatGPT yenye mionekano ya skrini nzima ya habari na nchi, pamoja na mionekano ya paneli ya pembeni katika Claude na programu-jalizi ya Antigravity",
+    "m2": "Orbital Watch — satelaiti za kupiga picha zinapopita juu ya eneo lolote, pamoja na picha za kumbukumbu, ulinganisho wa kabla na baada, na njia za mapito kwenye ramani",
+    "m3": "Ufuatiliaji wa moja kwa moja wa AIS katika Mlango-bahari wa Hormuz na Bab el-Mandeb — mapito ya meli za mafuta, mtiririko wa njia mbadala kupitia Fujairah, na safu ya ramani ya uhamishaji wa mizigo kutoka meli moja kwenda nyingine katika Ghuba ya Oman",
+    "m4": "Mchambuzi wa AI anayeelea — yuko kando ya ramani wakati wote, hufungua paneli, hubadilisha safu na hukuza ramani kuelekea nchi akiwa na chaguo la kutengua papo hapo, pamoja na onyesho la awali la bure",
+    "m5": "Arifa za ugunduzi wa intelijensia — arifa za kiotomatiki za muunganiko wa ishara, kupanda kwa ghafla kwa kasi na ongezeko kubwa la harakati za kijeshi katika kila njia ya arifa",
+    "m6": "Paneli ya Mtazamo wa Vyombo vya Habari — jinsi vyombo vya habari vya kila nchi vinavyoiwasilisha habari, na jinsi nchi yoyote inavyoripotiwa nje ya nchi",
+    "m7": "Kumbukumbu ya kihistoria ya intelijensia — uchambuzi wa kina wa nchi na mchambuzi wa AI hukumbuka matukio yanayofanana ya zamani",
+    "m8": "Arifa za kuporomoka kwa usafiri wa anga wa kitaifa — arifa za wakati halisi safari za kuondoka za mashirika ya ndege zinapoporomoka nchini Marekani, Uingereza, Ufaransa, Ujerumani, Uhispania au Italia"
+  },
+  "sourceMarquee": {
+    "label": "Vyanzo tunavyofuatilia"
   }
 }

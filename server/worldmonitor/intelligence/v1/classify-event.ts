@@ -6,9 +6,10 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/intelligence/v1/service_server';
 
 import { cachedFetchJson } from '../../../_shared/redis';
-import { markNoCacheResponse, markUnservedLlmResponse } from '../../../_shared/response-headers';
+import { markLlmProviderAccepted, markNoCacheResponse, markUnservedLlmResponse } from '../../../_shared/response-headers';
 import { CLASSIFY_VALID_CATEGORIES, CLASSIFY_VALID_LEVELS, UPSTREAM_TIMEOUT_MS, buildClassifyCacheKey, isValidClassifyHit } from './_shared';
 import { callLlm } from '../../../_shared/llm';
+import { aiRoutingCacheSuffix, resolveAiRouting, toLlmRoutingPolicy } from '../../../_shared/ai-routing-policy';
 
 // ========================================================================
 // Constants
@@ -53,7 +54,14 @@ export async function classifyEvent(
     return { classification: undefined };
   }
 
-  const cacheKey = await buildClassifyCacheKey(title);
+  // The relay's background classifier writes the shared keys from its own
+  // chain; a restricted caller gets a separate namespace (ai-routing-policy.ts).
+  // The title digest does not depend on the routing lookup, so run both together.
+  const [aiRouting, baseCacheKey] = await Promise.all([
+    resolveAiRouting(ctx.request),
+    buildClassifyCacheKey(title, { callerTitle: true }),
+  ]);
+  const cacheKey = `${baseCacheKey}${aiRoutingCacheSuffix(aiRouting)}`;
 
   const systemPrompt = `You classify news headlines into threat level and category. Return ONLY valid JSON, no other text.
 
@@ -61,7 +69,7 @@ Levels: critical, high, medium, low, info
 Categories: conflict, protest, disaster, diplomatic, economic, terrorism, cyber, health, environmental, military, crime, infrastructure, tech, general
 
 Guidelines for LEVEL assignment (geopolitical scope required for critical):
-- critical: Active military strikes with international implications, geopolitical mass-casualty events (10+ killed in conflict/terrorism/state action), ceasefire agreements/collapses, nuclear incidents, pandemic declarations, coups, strait/waterway closures
+- critical: Active military strikes with international implications, geopolitical mass-casualty events (10+ killed in conflict/terrorism/state action), ceasefire agreements/collapses, nuclear incidents, pandemic declarations, coups, strait/waterway closures that have taken effect
 - high: Armed conflict updates, major diplomatic actions, sanctions packages, significant natural disasters, blockades, terrorist attacks, domestic mass-casualty events (mass shootings, industrial disasters)
 - medium: Ongoing conflict analysis, economic impact reports, protest movements, regional policy changes, military exercises
 - low: Diplomatic meetings, trade discussions, humanitarian aid, election updates, peacekeeping deployments
@@ -72,6 +80,8 @@ Key distinction: "critical" requires GEOPOLITICAL scope — events that destabil
 - "23 killed in fireworks factory explosion" → industrial accident → high
 - "700 killed in Sudan drone strikes" → geopolitical mass-casualty → critical
 - "Iran closes Strait of Hormuz" → global trade disruption → critical
+- "Iran sets its terms for reopening Hormuz" → terms or threats, not a closure or an attack → high
+- "Russia says its missiles destroyed a Ukrainian grain port" → an attack, reported by the attacker → critical
 - "Man killed his estranged wife" → domestic crime → info
 - "How to Crack the SAM Database" → tutorial → info
 
@@ -104,6 +114,10 @@ Return: {"level":"...","category":"..."}`;
           ],
           temperature: 0,
           modelOverrides: CLASSIFY_MODEL_OVERRIDES,
+          routingPolicy: toLlmRoutingPolicy(aiRouting),
+          // The provider bills an accepted prompt even when the reply then
+          // fails validation; the gateway keeps that quota slot charged.
+          onProviderAccepted: () => markLlmProviderAccepted(ctx.request),
           // Sized for the REASONING fallback, not the primary. DeepSeek answers
           // this two-field JSON in ~10 tokens (4,264 successful calls over the
           // 7 days to 2026-08-29: p50=10, p95=11, max=12), so the old ceiling of

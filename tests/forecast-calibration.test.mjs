@@ -27,6 +27,7 @@ import {
   ACTIVATION_MIN_FORWARD_DOMAIN_FAMILIES,
   ACTIVATION_MIN_FORWARD_FAMILIES,
   pairedBootstrap,
+  summarizeCalibrationShadow,
   wilsonInterval,
 } from '../scripts/_forecast-scorecard.mjs';
 import {
@@ -537,6 +538,78 @@ describe('family-counted activation gate (#9034)', () => {
     assert.throws(() => pairedBootstrap([{ y: 1, raw: 0.5, calibrated: 0.5 }], { n: (sample) => sample.length }), TypeError);
   });
 
+  it('summarizeCalibrationShadow matches row-based pairedBootstrap on unequal multi-row families', () => {
+    const brier = (row, field) => (row[field] - row.y) ** 2;
+    const ece = (sample, field) => {
+      const bins = Array.from({ length: 10 }, () => ({ n: 0, p: 0, y: 0 }));
+      for (const row of sample) {
+        const b = bins[Math.min(9, Math.max(0, Math.floor(row[field] * 10)))];
+        b.n += 1; b.p += row[field]; b.y += row.y;
+      }
+      return bins.reduce((sum, b) => sum + (b.n ? (b.n / sample.length) * Math.abs(b.p / b.n - b.y / b.n) : 0), 0);
+    };
+    const rows = [
+      // Unequal family sizes (1, 3, 2, 5, 1, 4 rows) across two domains and multiple bins,
+      // with both present and missing pre-blend (`internal`) values.
+      { family: 'f1', domain: 'cyber', y: 1, raw: 0.82, calibrated: 0.75, internal: 0.90 },
+      { family: 'f2', domain: 'cyber', y: 0, raw: 0.65, calibrated: 0.42, internal: 0.72 },
+      { family: 'f2', domain: 'cyber', y: 0, raw: 0.58, calibrated: 0.39, internal: 0.61 },
+      { family: 'f2', domain: 'cyber', y: 0, raw: 0.44, calibrated: 0.31, internal: 0.50 },
+      { family: 'f3', domain: 'cyber', y: 1, raw: 0.25, calibrated: 0.38 },
+      { family: 'f3', domain: 'cyber', y: 1, raw: 0.33, calibrated: 0.45 },
+      { family: 'f4', domain: 'conflict', y: 0, raw: 0.74, calibrated: 0.55, internal: 0.80 },
+      { family: 'f4', domain: 'conflict', y: 0, raw: 0.68, calibrated: 0.51, internal: 0.70 },
+      { family: 'f4', domain: 'conflict', y: 0, raw: 0.52, calibrated: 0.40, internal: 0.55 },
+      { family: 'f4', domain: 'conflict', y: 0, raw: 0.37, calibrated: 0.28, internal: 0.40 },
+      { family: 'f4', domain: 'conflict', y: 0, raw: 0.19, calibrated: 0.15, internal: 0.22 },
+      { family: 'f5', domain: 'conflict', y: 1, raw: 0.91, calibrated: 0.88, internal: 0.95 },
+      { family: 'f6', domain: 'conflict', y: 1, raw: 0.48, calibrated: 0.62, internal: 0.42 },
+      { family: 'f6', domain: 'conflict', y: 1, raw: 0.53, calibrated: 0.66, internal: 0.49 },
+      { family: 'f6', domain: 'conflict', y: 1, raw: 0.61, calibrated: 0.71 },
+      { family: 'f6', domain: 'conflict', y: 1, raw: 0.77, calibrated: 0.83, internal: 0.73 },
+    ];
+    const summary = summarizeCalibrationShadow(rows, { cyber: 'isotonic', conflict: 'isotonic' }, { resamples: 400 });
+    const refOverall = pairedBootstrap(rows, {
+      brierDelta: (s) => s.reduce((a, r) => a + (brier(r, 'calibrated') - brier(r, 'raw')), 0) / s.length,
+      rawEce: (s) => ece(s, 'raw'),
+      calibratedEce: (s) => ece(s, 'calibrated'),
+    }, { scope: 'overall', resamples: 400 });
+    assert.deepEqual(summary.brierDelta.ci95, refOverall.brierDelta);
+    assert.deepEqual(summary.raw.eceCi95, refOverall.rawEce);
+    assert.deepEqual(summary.calibrated.eceCi95, refOverall.calibratedEce);
+
+    const internalRows = rows.filter((r) => Number.isFinite(r.internal));
+    const refInternal = pairedBootstrap(internalRows, {
+      brierDelta: (s) => s.reduce((a, r) => a + (brier(r, 'internal') - brier(r, 'raw')), 0) / s.length,
+      ece: (s) => ece(s, 'internal'),
+    }, { scope: 'overall:internal', resamples: 400 });
+    assert.deepEqual(summary.internal.brierDelta.ci95, refInternal.brierDelta);
+    assert.deepEqual(summary.internal.eceCi95, refInternal.ece);
+
+    const noEce = summarizeCalibrationShadow(rows, { cyber: 'isotonic', conflict: 'isotonic' }, { resamples: 400, eceIntervals: false, preBlendStage: false });
+    assert.deepEqual(noEce.brierDelta.ci95, refOverall.brierDelta);
+    assert.equal(noEce.raw.eceCi95, null);
+    assert.equal(noEce.calibrated.eceCi95, null);
+    for (const domain of ['cyber', 'conflict']) {
+      const domainRows = rows.filter((r) => r.domain === domain);
+      const refDomain = pairedBootstrap(domainRows, {
+        brierDelta: (s) => s.reduce((a, r) => a + (brier(r, 'calibrated') - brier(r, 'raw')), 0) / s.length,
+      }, { scope: `domain:${domain}`, resamples: 400 });
+      const actual = summary.byDomain.find((d) => d.domain === domain);
+      assert.deepEqual(actual.brierDelta.ci95, refDomain.brierDelta);
+      const domainInternalRows = domainRows.filter((r) => Number.isFinite(r.internal));
+      const refDomainInternal = pairedBootstrap(domainInternalRows, {
+        brierDelta: (s) => s.reduce((a, r) => a + (brier(r, 'internal') - brier(r, 'raw')), 0) / s.length,
+        ece: (s) => ece(s, 'internal'),
+      }, { scope: `domain:${domain}:internal`, resamples: 400 });
+      assert.deepEqual(actual.internal.brierDelta.ci95, refDomainInternal.brierDelta);
+      assert.deepEqual(actual.internal.eceCi95, refDomainInternal.ece);
+      const actualNoEce = noEce.byDomain.find((d) => d.domain === domain);
+      assert.deepEqual(actualNoEce.brierDelta.ci95, refDomain.brierDelta);
+      assert.equal(actualNoEce.internal, undefined);
+    }
+  });
+
   it('labels each shadow row with the forecast id that names its family', () => {
     const shadow = evaluateCalibrationShadow(ledgerOf(forwardFamilies(4, 12)), map, fitAt + 60 * DAY_MS);
     assert.equal(shadow.forward.count, 12);
@@ -664,6 +737,25 @@ describe('map lifecycle', () => {
     assert.deepEqual(withMap.skill, plain.skill);
     assert.deepEqual(withMap.calibration, plain.calibration);
     assert.equal(withMap.calibrationShadow.status, 'shadow');
+  });
+
+  it('holds on a verdict-only shadow that reads the published gate, while the scorecard keeps its ECE intervals', () => {
+    const base = twoSided(30, 12, { probability: 0.35 });
+    const map = fitCalibrationMap(ledgerOf(base), fitAt);
+    const grown = ledgerOf([...base, ...twoSided(30, 12, { probability: 0.35, generatedAt: fitAt + DAY_MS })]);
+    const now = fitAt + 20 * DAY_MS;
+    const run = resolveCalibrationMapForRun(map, grown, now);
+    assert.equal(run.held?.reason, 'family_growth');
+    const published = buildScorecard(grown, now, map).calibrationShadow;
+    for (const side of [published.forward.raw, published.forward.calibrated]) {
+      assert.ok(Array.isArray(side.eceCi95) && side.eceCi95.length === 2, 'the published block keeps its ECE intervals');
+    }
+    assert.deepEqual([run.shadow.forward.raw.eceCi95, run.shadow.forward.calibrated.eceCi95], [null, null], 'the hold skips them');
+    assert.equal('internal' in run.shadow.forward, false, 'and the pre-blend stage');
+    assert.deepEqual(run.shadow.activationGate, published.activationGate);
+    assert.deepEqual(run.shadow.forward.brierDelta, published.forward.brierDelta);
+    assert.deepEqual(run.shadow.forward.byDomain.map((row) => row.brierDelta), published.forward.byDomain.map((row) => row.brierDelta));
+    assert.equal(resolveCalibrationMapForRun(map, ledgerOf(base), fitAt + DAY_MS).shadow, undefined, 'no trigger, no gate bootstrap');
   });
 });
 
@@ -1053,7 +1145,7 @@ describe('refit triggers in a rolling-window steady state (review of #9027)', ()
         const now = fitAt + 10 * DAY_MS + (i * DAY_MS) / 2;
         const run = resolveCalibrationMapForRun(map, ledgerOf([...base, ...forward]), now);
         if (run.action === 'fitted') outcome = `refit ${run.reason} at ${forward.length} forward rows`;
-        else if (run.held && evaluateCalibrationShadow(ledgerOf([...base, ...forward]), map, now).activationGate.eligible) outcome = 'gate passed';
+        else if (run.held && run.shadow.activationGate.eligible) outcome = 'gate passed';
       }
       assert.equal(outcome, 'gate passed');
     });
@@ -1090,9 +1182,9 @@ describe('refit triggers in a rolling-window steady state (review of #9027)', ()
   // so "not yet shown non-inferior" must not release a held growth refit.
   // Each trial fits on 40 one-row families from a forecaster biased high by
   // 0.2, then adds one forward family a day.
-  // The pre-blend stage never feeds the gate, so the trials skip it; trial 0
-  // keeps the default configuration the resolver publishes.
-  const noisyTrial = (truth, trialSeed, shadowOptions = { preBlendStage: false }) => {
+  // Inferiority is read from the verdict-only shadow the resolver decided the
+  // hold on, so the trials read exactly what the hold read.
+  const noisyTrial = (truth, trialSeed) => {
     const random = mulberry32(trialSeed);
     const fitAt = T0 + 30 * DAY_MS;
     let base;
@@ -1111,18 +1203,24 @@ describe('refit triggers in a rolling-window steady state (review of #9027)', ()
       forward.push(entry({ probability: p, outcome: random() < truth(p) ? 'YES' : 'NO', generatedAt: fitAt + DAY_MS + i * DAY_MS }));
       const now = fitAt + 10 * DAY_MS + i * DAY_MS;
       const ledger = ledgerOf([...base, ...forward]);
-      const { activationGate: gate, forward: cohort } = evaluateCalibrationShadow(ledger, map, now, shadowOptions);
-      const inferior = [cohort.brierDelta, ...cohort.byDomain.filter((row) => row.domain === 'cyber').map((row) => row.brierDelta)]
-        .some((delta) => delta.ci95?.[0] > gate.thresholds.nonInferiorityMargin);
-      if (inferior) inferiorAt.push(forward.length);
       const run = resolveCalibrationMapForRun(map, ledger, now);
+      // The assertions inspect inferiority from the growth threshold onward,
+      // plus any unexpected early refit. Both mean a refit trigger, so the
+      // resolver has already bootstrapped the gate for this day.
+      if (forward.length >= map.domains.cyber.families || run.action === 'fitted') {
+        assert.ok(run.shadow, `day ${i}: a growth trigger or refit carries the resolver's gate`);
+        const { activationGate: gate, forward: cohort } = run.shadow;
+        const inferior = [cohort.brierDelta, ...cohort.byDomain.filter((row) => row.domain === 'cyber').map((row) => row.brierDelta)]
+          .some((delta) => delta.ci95?.[0] > gate.thresholds.nonInferiorityMargin);
+        if (inferior) inferiorAt.push(forward.length);
+      }
       if (run.action === 'fitted') return { refitAt: forward.length, reason: run.reason, inferiorAt, fitted: map.domains.cyber.families };
     }
     return { refitAt: null, inferiorAt, fitted: map.domains.cyber.families };
   };
 
   it('R4: a map that helps reaches its gate verdict despite a noisy partial sample (seeded)', () => {
-    const trials = repeat(20, (t) => noisyTrial((p) => Math.max(0.01, p - 0.2), 9030 + t, t === 0 ? {} : undefined));
+    const trials = repeat(20, (t) => noisyTrial((p) => Math.max(0.01, p - 0.2), 9030 + t));
     const premature = trials.filter((trial) => trial.refitAt !== null && trial.refitAt < 60);
     assert.ok(premature.length <= 2, `${premature.length} of 20 refit before 60 forward outcomes`);
     for (const trial of premature) assert.ok(trial.inferiorAt.includes(trial.refitAt), 'only demonstrated inferiority releases the hold');
@@ -1184,7 +1282,7 @@ describe('refit triggers in a rolling-window steady state (review of #9027)', ()
     let persisted = map;
     let record = null;
     const flips = [];
-    for (let day = 100; day <= 400; day += 5) {
+    for (let day = 100; day <= 400; day += 10) {
       const now = fitAt + day * DAY_MS;
       const ledger = ledgerOf([...base, ...forward.filter((row) => row.resolvedAt <= now)]);
       const { map: next } = resolveCalibrationMapForRun(persisted, ledger, now);

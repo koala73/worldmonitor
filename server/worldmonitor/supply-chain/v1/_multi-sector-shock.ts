@@ -16,23 +16,10 @@
 
 import { BYPASS_CORRIDORS_BY_CHOKEPOINT, type BypassCorridor } from '../../../_shared/bypass-corridors';
 import { warRiskTierToInsurancePremiumBps } from './_insurance-tier';
+import { HS2_SHORT_LABELS, SEEDED_HS2_CODES } from '../../../../shared/hs2-sectors';
 
-/** Top 10 HS2 sectors seeded by scripts/seed-comtrade-bilateral-hs4.mjs. */
-export const SEEDED_HS2_CODES = ['27', '84', '85', '87', '30', '72', '39', '29', '10', '62'] as const;
-
-/** Friendly labels for display. Mirrors HS2_SHORT_LABELS in src/services/supply-chain. */
-export const MULTI_SECTOR_HS2_LABELS: Record<string, string> = {
-  '27': 'Energy',
-  '84': 'Machinery',
-  '85': 'Electronics',
-  '87': 'Vehicles',
-  '30': 'Pharma',
-  '72': 'Iron & Steel',
-  '39': 'Plastics',
-  '29': 'Chemicals',
-  '10': 'Cereals',
-  '62': 'Apparel',
-};
+export { SEEDED_HS2_CODES };
+export const MULTI_SECTOR_HS2_LABELS: Record<string, string> = HS2_SHORT_LABELS;
 
 /** HS4 → HS2 is always the first two digits, zero-padded. */
 export function hs4ToHs2(hs4: string): string {
@@ -68,7 +55,8 @@ export interface SeededProduct {
  * Pick the cheapest viable bypass corridor for a chokepoint.
  * Excludes "no-bypass" placeholder entries (suitableCargoTypes.length === 0),
  * hypothetical/proposed corridors with negative uplift (addedCostMultiplier < 1),
- * and full-closure-only corridors (which only activate on 100% closure scenarios).
+ * full-closure-only corridors (which only activate on 100% closure scenarios),
+ * and origin-restricted pipelines that carry only one exporter's crude.
  * Prefers lower addedTransitDays, then lower addedCostMultiplier as tiebreaker.
  */
 export function pickBestBypass(chokepointId: string): BypassCorridor | null {
@@ -76,7 +64,8 @@ export function pickBestBypass(chokepointId: string): BypassCorridor | null {
   const viable = corridors.filter(c =>
     c.suitableCargoTypes.length > 0
     && c.addedCostMultiplier >= 1
-    && c.activationThreshold === 'partial_closure',
+    && c.activationThreshold === 'partial_closure'
+    && !c.originIso2?.length,
   );
   if (viable.length === 0) return null;
   return [...viable].sort((a, b) => {

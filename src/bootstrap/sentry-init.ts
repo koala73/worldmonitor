@@ -6,11 +6,22 @@
  * entry chunk. Keep pre-init queuing in `sentry-defer.ts`; keep SDK setup here.
  */
 
-import { sanitizeSentryTelemetry, sentryPrivacyOptions } from '../../shared/sentry-privacy';
+import {
+  addBreadcrumb,
+  addEventProcessor,
+  captureEvent,
+  captureException,
+  captureMessage,
+  init,
+  setUser,
+} from '@sentry/browser';
+import type { SentryClient } from './sentry-defer';
 import { isDesktopRuntime } from '@/services/desktop-runtime';
 import { isIosLikeUserAgent } from './platform-ua';
+import { installPageUnloadSignal, isPageUnloading } from './page-unload-signal';
 import { SENTRY_ALLOW_URLS } from './sentry-allow-urls';
 import { getSentryBuildMetadata, isolateNonProductionSentryEvent } from '../../shared/sentry-build-metadata';
+import { scrubSentryCredentials } from '../../shared/sensitive-url-params';
 
 declare global {
   /**
@@ -25,7 +36,7 @@ declare global {
   var __WM_CHUNK_OWNERSHIP__: Record<string, number> | undefined;
 }
 
-type SentryNs = typeof import('@sentry/browser');
+type SentryNs = SentryClient;
 
 // Known third-party hosts fetched by MapLibre (tiles, styles, glyphs, sprites).
 // Hosts whose `Failed to fetch (<host>)` errors are suppressed in beforeSend.
@@ -39,6 +50,9 @@ const THIRD_PARTY_FETCH_HOST_ALLOWLIST = new Set([
   'tilecache.rainviewer.com',
   'api.rainviewer.com', // weather radar API used by MapContainer.fetchAndApplyRadar — WORLDMONITOR-QG
   'basemaps.cartocdn.com',
+  // CARTO style.json (basemaps.cartocdn.com) points its vector tiles at this
+  // subdomain; hosts match exactly, so it needs its own entry. WORLDMONITOR-1BF.
+  'tiles.basemaps.cartocdn.com',
   'tiles.openfreemap.org',
   'protomaps.github.io',
   // Clerk Frontend API (CNAME → Clerk's auth infra). The bundled Clerk SDK
@@ -86,7 +100,10 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
     enabled: Boolean(sentryDsn) && !location.hostname.startsWith('localhost') && !isDesktopRuntime(),
     allowUrls: SENTRY_ALLOW_URLS,
     maxValueLength: 2048,
-    ...sentryPrivacyOptions,
+    sendDefaultPii: environment === 'production',
+    beforeBreadcrumb: scrubSentryCredentials,
+    beforeSendTransaction: scrubSentryCredentials,
+    beforeSendSpan: scrubSentryCredentials,
     tracesSampleRate: 0.1,
     ignoreErrors: [
       'Invalid WebGL2RenderingContext',
@@ -165,7 +182,6 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       /contentWindow\.postMessage/,
       /Could not compile vertex shader/,
       /objectStoreNames/,
-      /Unexpected identifier 'https'/,
       /Can't find variable: _0x/,
       // The Chromium/Gecko half of the entry above. javascript-obfuscator names
       // its identifiers `_0x<hex>`, and a userscript or extension bundle that
@@ -202,6 +218,14 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       // WKScriptMessageHandler ourselves; this is browser-native and unactionable
       // (WORLDMONITOR-KJ — 15 events / 14 users in DuckDuckGo 26.3 on macOS).
       /WKWebView API client did not respond to this postMessage/,
+      // The same host bridge failing before any reply: DuckDuckGo rejects with
+      // this exact sentence when the page-side messaging shim finds no native
+      // WKScriptMessageHandler registered. The phrase appears nowhere in src/,
+      // api/ or our dependencies, and we never register or call a script
+      // message handler; anchored so a longer first-party message still
+      // surfaces (WORLDMONITOR-1EH — DuckDuckGo 26.3 on macOS, unhandled
+      // rejection with no stack).
+      /^Script message handler is unavailable$/,
       // Apple's native WKWebView find-on-page bridge: the host app evaluates
       // `WKWebView_RemoveAllHighlights()` in the page when the user dismisses
       // the in-app find bar, and it is undefined in web content the host never
@@ -398,7 +422,6 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       /literal not terminated before end of script/,
       /'' is not a valid selector/,
       /frappe is not defined/,
-      /Unexpected identifier 'does'/,
       /Failed reading data from the file system/,
       /^UnavailableError(:.*)?$/,
       /null is not an object \(evaluating '\w{1,3}\.indexOf'\)/,
@@ -423,7 +446,6 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       /Response cannot have a body with the given status/, // Safari: Response constructor with 204/304 + body
       /ClerkJS: Network error/, // Clerk SDK transient network failures on user devices
       /^ClerkJS: Response: needs_(?:first|second)_factor\b/, // Clerk SDK auth-flow branch not yet supported; SDK-internal limitation, not our code — WORLDMONITOR-Q1. Narrow to the observed `needs_*_factor` family so future actionable `ClerkJS: Response: <something>` errors (e.g. misconfigured redirect URI) still surface.
-      /\[clerk\] failed to load/, // Clerk SDK failed to load its own UI chunk from clerk.worldmonitor.app — SDK-internal load failure, not our code (WORLDMONITOR-??: Yandex Browser 26.4).
       /doesn't provide an export named/, // stale cached chunk after deploy references removed export
       /Possible side-effect in debug-evaluate/, // Chrome DevTools internal EvalError
       /ConvexError: CONFLICT/, // Expected OCC rejection on concurrent preference saves
@@ -434,7 +456,6 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       /Cannot set properties of undefined \(setting 'bodyTouched'\)/, // Quark browser (Alibaba mobile) touch-tracking script injection (WORLDMONITOR-N1)
       /Cannot read properties of \w+ \(reading '[^']*[^\x00-\x7F][^']*'\)/, // Non-ASCII property name in message = mojibake/corrupted identifier from injected extension; our bundle emits ASCII-only identifiers (WORLDMONITOR-NS)
       /Octal literals are not allowed in strict mode/, // Runtime SyntaxError from injected extension script; our TS bundle never emits octal literals and doesn't eval (WORLDMONITOR-NV)
-      /Unexpected identifier 'm'/, // Foreign script injection on Opera; pre-compiled bundle can't parse-fail at runtime (WORLDMONITOR-NT)
       /PlayerControlsInterface\.\w+ is not a function/, // Android Chrome WebView native bridge injection (Bilibili/UC/QQ-style host) — never emitted by our code (WORLDMONITOR-P2)
       /github\.com\/styled-components\/styled-components\/blob/, // styled-components runtime error (errors.md#N URL); we don't depend on styled-components, so it can only be a browser extension (Grammarly et al.) injecting its own bundle — WORLDMONITOR-SE
       // The Umami tracker's beacon POST failed at the network layer and the
@@ -455,8 +476,23 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       /^(?:CollectorTransportError: )?Umami collector beacon transport rejected\b/,
     ],
     beforeSend(event) {
+      // DeckGLMap sends this only after confirming the map froze. Its error comes
+      // from deck/maplibre frames, which the vendor-stack rules below drop (#9653).
+      if (event.tags?.kind === 'deck_loop_stopped') {
+        isolateNonProductionSentryEvent(event, environment);
+        return scrubSentryCredentials(event);
+      }
       const msg = event.exception?.values?.[0]?.value ?? '';
       if (msg.length <= 3 && /^[a-zA-Z_$]+$/.test(msg)) return null;
+      // A reload or navigation aborts every in-flight fetch, and the rejections
+      // land while the page is going away. A `kind` claim does not rescue them:
+      // the owner is reporting the teardown, not an outage (WORLDMONITOR-1AY).
+      // Only the three engines' fetch-failure wordings, only as a TypeError.
+      if (
+        isPageUnloading()
+        && (event.exception?.values?.[0]?.type === 'TypeError' || msg.startsWith('TypeError: '))
+        && /^(?:TypeError: )?(?:Load failed|Failed to fetch|NetworkError when attempting to fetch resource\.?)(?: \(.*\))?$/.test(msg)
+      ) return null;
       // WebKit's wording for a failed fetch, relocated verbatim from
       // `ignoreErrors`. Reach is unchanged — still only a `TypeError` whose
       // message is exactly `Load failed`, optionally with a parenthesised
@@ -479,6 +515,16 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
         event.tags?.kind === undefined
         && (event.exception?.values?.[0]?.type === 'TypeError' || msg.startsWith('TypeError: '))
         && /^(?:TypeError: )?Load failed( \(.*\))?$/.test(msg)
+      ) return null;
+      // Clerk UMD script load failure or timeout, relocated from `ignoreErrors`.
+      // Anchored to Clerk's `/npm/@clerk/` script path and gated on
+      // `tags.kind === undefined` so passive/unowned loads stay suppressed while
+      // interactive Sign In / Create Account clicks claimed with
+      // `tags.kind = 'auth_surface_failed'` survive (see
+      // docs/solutions/logic-errors/a-suppression-layer-above-beforesend-cannot-see-your-ownership-tag.md).
+      if (
+        event.tags?.kind === undefined
+        && /^(?:(?:Error|TimeoutError): )?\[clerk\] (?:failed to load|timed out loading) https:\/\/[^\s]+\/npm\/@clerk\//.test(msg)
       ) return null;
       const frames = event.exception?.values?.[0]?.stacktrace?.frames ?? [];
       // Chunks whose code is entirely third-party. `beforeSend` runs in the
@@ -565,8 +611,12 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       // the allowlist itself is the load-bearing safety (#6746).
       const isHostScopedFetchFailure = excType === 'TypeError'
         && /^(?:TypeError: )?(?:Failed to fetch|NetworkError when attempting to fetch resource\.?) \([^)]+\)$/.test(msg);
+      // `Uncaught TypeError: ...` typed as a plain `Error` is how WebKit forwards an
+      // uncaught throw from a Worker to the page's onerror. WORLDMONITOR-19D: a
+      // NetCast TV browser without `String.prototype.replaceAll` crashing inside
+      // the maplibre-gl worker chunk. The vendor-frame gate below still decides.
       if (!isHostScopedFetchFailure
-          && (excType === 'TypeError' || excType === 'RangeError' || /^(?:TypeError|RangeError):/.test(msg))
+          && (excType === 'TypeError' || excType === 'RangeError' || /^(?:Uncaught )?(?:TypeError|RangeError):/.test(msg))
           && frames.length > 0) {
         if (nonInfraFrames.length > 0 && nonInfraFrames.every(f => /\/(map|maplibre|deck-stack)-[A-Za-z0-9_-]+\.js/.test(f.filename ?? ''))) return null;
       }
@@ -701,6 +751,11 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       if (excType === 'TypeError' && frames.some(f => /sortedTrackListForMenu/.test(f.function ?? ''))) return null;
       // Suppress TypeErrors from anonymous/injected scripts (no real source files or only inline page URL)
       if ((excType === 'TypeError' || /^TypeError:/.test(msg)) && frames.length > 0 && frames.every(f => !f.filename || f.filename === '<anonymous>' || /^blob:/.test(f.filename) || /^https?:\/\/[^/]+\/?$/.test(f.filename))) return null;
+      // Suppress ReferenceErrors whose every frame is `<anonymous>` (WORLDMONITOR-1A2:
+      // `Clerk is not defined` from an injected script or console snippet). Nothing
+      // we ship evaluates code at runtime, so our own ReferenceErrors always carry a
+      // bundle or page-URL frame; stricter than the TypeError gate above on purpose.
+      if (excType === 'ReferenceError' && frames.length > 0 && frames.every(f => f.filename === '<anonymous>')) return null;
       // Suppress errors thrown by an injected browser-automation harness driving
       // the page (e.g. Floot's agent). Its selector-resolution helpers throw
       // `Element not found: <sel>`, `No element found: <sel>`, and
@@ -777,10 +832,18 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       // `Error` and synthesizes exactly ONE document-URL frame for it, and that
       // error can be ours — Firefox's `uncaught exception: [object Object]`
       // (WORLDMONITOR-106) is a bundle throwing a non-Error.
+      //
+      // An `EvalError` joins on the same multi-frame terms. Our CSP has no
+      // 'unsafe-eval', our bundle's evals would ride an `/assets/*.js` frame,
+      // and no inline script in our HTML entries evaluates a string (pinned by
+      // tests/sentry-beforesend.test.mjs). WORLDMONITOR-161 / -1CQ: Firefox's
+      // `call to eval() blocked by CSP` from a ~300 KB injected script at
+      // `/dashboard` 47:309244, where the served line 47 is a short meta tag.
+      // Chrome's wording of the same refusal is already in ignoreErrors.
       const isNonScriptUrlFrame = (filename: string) =>
         !/\.(?:m|c)?[jt]sx?(?:[?#]|$)/.test(filename)
         && (/^\/(?!\/)/.test(filename) || /^https?:\/\//.test(filename));
-      if ((excType === 'TypeError' || /^TypeError:/.test(msg) || (excType === 'Error' && nonInfraFrames.length > 1))
+      if ((excType === 'TypeError' || /^TypeError:/.test(msg) || ((excType === 'Error' || excType === 'EvalError') && nonInfraFrames.length > 1))
           && !hasFirstParty
           && nonInfraFrames.length > 0
           && nonInfraFrames.every(f => isNonScriptUrlFrame(f.filename ?? ''))) return null;
@@ -978,7 +1041,7 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
       // path. The fire-and-forget variant theme import is consumed and
       // re-reported at warning level by bootstrap/variant-theme.ts.
       const preloadCssUrl = msg.match(
-        /^(?:Error: )?Unable to preload CSS for ((?:https?:\/\/[^\s'")]+)?\/assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.css)$/,
+        /^(?:Error: )?Unable to preload CSS for ((?:https?:\/\/[^\s'")]+)?\/assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.css(?:\?[^\s'"]*)?)$/,
       )?.[1];
       if (preloadCssUrl && isOwnedAssetUrl(preloadCssUrl)) return null;
       // Stale-chunk-after-deploy: modulepreload / dynamic import failures arrive with no
@@ -1143,6 +1206,15 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
           // token gate below misses this zero-frame variant (WORLDMONITOR-??:
           // Unexpected token 'else' / 'for', 2026-07-18).
           || /^(?:SyntaxError: )?Unexpected token '(?:else|for)'$/.test(msg)
+          // `Unexpected identifier '<name>'` from a script injected into the
+          // page: no stack at all via window.onerror (Sentry WORLDMONITOR-19G,
+          // Chrome 155 / Windows), or only `<anonymous>` / extension frames
+          // (WORLDMONITOR-NT, Opera). A parse failure in one of our hashed
+          // chunks reports that chunk's URL as its frame (hasFirstParty →
+          // preserved). Matches any identifier, and WebKit's trailing
+          // `. Expected ...` clause, so this replaces the per-identifier
+          // ignoreErrors entries that could not see frames.
+          || /^(?:SyntaxError: )?Unexpected identifier '[^']+'/.test(msg)
           // Firefox's wording for a failed `fetch()` — the engine-emitted
           // equivalent of Chrome's bare `Failed to fetch` (above) and Safari's
           // `Load failed`. Surfaces via `onunhandledrejection` with zero captured
@@ -1182,6 +1254,17 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
           // frames). Left deliberately phrasing-agnostic after `Unexpected ` so
           // every engine's token/identifier/keyword/EOF wording is covered.
           || /appendChild.*Unexpected /.test(msg)
+          // Same insertion path, other parse-time failure: an injected script
+          // inserted twice redeclares its own top-level binding (WORLDMONITOR-1F5:
+          // `Identifier 'API_URL' has already been declared`, two `<anonymous>`
+          // frames, Chrome 157). Our bundle is ES modules, so no first-party
+          // top-level binding enters the global lexical scope. Identifier-agnostic
+          // because the same `!hasFirstParty` gate keeps a first-party loader's
+          // failure visible; the bare form without the prefix stays on the named
+          // ignoreErrors list. `\s` after `has`: the test harness strips
+          // `as <word>` from this body as a TS assertion, which would gut a
+          // literal space here.
+          || /appendChild.*Identifier '[^']+' has\salready been declared/.test(msg)
           // Platform-authenticator failure raised by the browser's WebAuthn /
           // Credential Management layer — `NotReadableError: An unknown error
           // occurred while talking to the credential manager.` The phrasing is
@@ -1308,13 +1391,21 @@ function buildSentryInitOptions(): Parameters<SentryNs['init']>[0] {
           && /^(?:SyntaxError: )?(?:Invalid or unexpected token|Unexpected (?:token|keyword|identifier|EOF|end of script))/.test(msg)
           && frames.some(f => /\/(?:maplibre|deck-stack)-[A-Za-z0-9_-]+\.js/.test(f.filename ?? ''))) return null;
       isolateNonProductionSentryEvent(event, environment);
-      return sanitizeSentryTelemetry(event);
+      return scrubSentryCredentials(event);
     },
   };
 }
 
 export async function loadAndInitSentry(): Promise<SentryNs> {
-  const ns = await import('@sentry/browser');
-  ns.init(buildSentryInitOptions());
-  return ns;
+  installPageUnloadSignal();
+  init(buildSentryInitOptions());
+  return {
+    addBreadcrumb,
+    addEventProcessor,
+    captureEvent,
+    captureException,
+    captureMessage,
+    init,
+    setUser,
+  };
 }

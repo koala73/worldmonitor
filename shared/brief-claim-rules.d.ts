@@ -1,3 +1,7 @@
+export function prepareEvidenceGrounder(
+  cited: ReadonlyArray<{ kind?: string; value: string; factText: string }>,
+): (claim: string) => boolean;
+
 export function evidenceNumbersGrounded(
   claim: string,
   cited: ReadonlyArray<{ kind?: string; value: string; factText: string }>,
@@ -12,6 +16,12 @@ export function sanctionsEvidenceGrounded(
 ): boolean;
 
 export function energyEvidenceGrounded(
+  text: string,
+  headlineCount: number,
+  evidence: ReadonlyArray<{ kind: string; factText: string }>,
+): boolean;
+
+export function imageryEvidenceGrounded(
   text: string,
   headlineCount: number,
   evidence: ReadonlyArray<{ kind: string; factText: string }>,

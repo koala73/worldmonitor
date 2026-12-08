@@ -1,34 +1,41 @@
 import type { AppContext, AppModule } from '@/app/app-context';
+import { enqueueSentryCall } from '@/bootstrap/sentry-defer';
+import { isAnalyticsHost, track } from '@/services/analytics';
+import { isPageUnloading } from '@/bootstrap/page-unload-signal';
+import { holdsViewportRequests, onViewportRequestsResumed } from '@/services/orbital/lookup-host';
 import { getRpcBaseUrl } from '@/services/rpc-client';
 import { enqueuePanelCall, invokePanelMethod } from '@/app/pending-panel-data';
 import { markLcpDebug } from '@/utils/lcp-debug';
 import { runHydrationTier, type HydrationTask } from '@/app/hydration-scheduler';
+import { ViewportHydrationLedger, type LoadAllDataTrigger } from '@/app/viewport-hydration-ledger';
 import { yieldToMain } from '@/utils/after-paint';
 import { getSignalAggregator, type SignalAggregator } from '@/app/lazy-services';
+import { CANADA_ROAD_FRESHNESS_IDS } from '@/services/canada-roads-freshness';
+import { getMilitaryFlightsModule, isFlightRuntimeStoppedError } from '@/services/military-flights-lazy';
 import { getMilitaryVesselsModule, isVesselRuntimeStoppedError } from '@/services/military-vessels-lazy';
-import type { ClusteredEvent, NewsItem, MapLayers, SocialUnrestEvent, MilitaryFlight } from '@/types';
-import type { MarketData } from '@/types';
+import type { ClusteredEvent, NewsItem, MapLayers, MilitaryFlight } from '@/types';
+import type { MarketData, InternetOutage } from '@/types';
 import type { TimeRange } from '@/components/MapContainer';
+import { TIME_RANGE_MS } from '@/utils/time-range';
 import {
-  FEEDS,
-  CANONICAL_FEEDS,
-  INTEL_SOURCES,
   SECTORS,
   COMMODITIES,
   MARKET_SYMBOLS,
   STOCK_CATALOG,
   SITE_VARIANT,
   LAYER_TO_SOURCE,
-  STORAGE_KEYS,
   isPanelInVariantDefaults,
+  digestEditionsFor,
 } from '@/config';
-import { resolveNewsCategories, enabledNewsCategoryKeys, type ResolvedCategory } from '@/config/feed-resolution';
 import {
-  countRepresentedSources,
-  mergeRotatedNewsItems,
-  nextRotationCycle,
-  selectRotatingFeedWindow,
-} from '@/app/news-feed-rotation';
+  FEEDS_META as FEEDS,
+  CANONICAL_FEEDS_META as CANONICAL_FEEDS,
+  INTEL_SOURCES_META as INTEL_SOURCES,
+  type FeedMeta,
+} from '@/config/feeds-meta';
+import { resolveNewsCategories, enabledNewsCategoryKeys, type ResolvedCategory } from '@/config/feed-resolution';
+import { variantShipsOrUserEnabled } from './panel-data-gate';
+import { mergeSourceFairNewsItems } from '@/app/news-source-merge';
 import {
   runNewsLoadPass,
   newsWorkListSignature,
@@ -43,48 +50,22 @@ import {
   retainRicherScopedDigest,
   type ScopedDigest,
 } from '@/app/news-digest-acceptance';
-import { INTEL_HOTSPOTS, CONFLICT_ZONES } from '@/config/geo';
 import { tokenizeForMatch, matchKeyword } from '@/utils/keyword-match';
 import { withTimeout } from '@/utils/with-timeout';
-import { assessCorroboration, evidenceFromCluster } from '@/utils/corroboration-flag';
-import { fetchPredictionCandidates, reprioritizeMarketsForRegion as reprioritizePredictionMarketsForRegion } from '@/services/prediction';
+import { updateBaseline, calculateDeviation } from '@/services/storage';
 import {
-  fetchEarthquakes,
-  fetchWeatherAlerts,
-  fetchCanadaRoads,
-  CANADA_ROAD_FRESHNESS_IDS,
-  getCanadaRoadSourceStates,
-  fetchCanadaAlerts,
   fetchInternetOutages,
   fetchTrafficAnomalies,
   fetchDdosAttacks,
   isOutagesConfigured,
-  fetchAisSignals,
-  getAisStatus,
-  isAisConfigured,
-  fetchCableHealth,
-  fetchProtestEvents,
-  getProtestStatus,
-  fetchMilitaryFlights,
-  fetchUSNIFleetReport,
-  updateBaseline,
-  calculateDeviation,
-  addToSignalHistory,
-  analysisWorker,
-  fetchPizzIntStatus,
-  fetchGdeltTensions,
-  fetchNaturalEvents,
-  fetchRecentAwards,
-  fetchSanctionsPressure,
-  fetchRadiationWatch,
-} from '@/services';
+} from '@/services/infrastructure';
+import { fetchAisSignals, getAisStatus, isAisConfigured } from '@/services/maritime';
 import {
   getCatalogSelection,
   getMarketWatchlistEntries,
   resolveEffectiveMarketWatchlist,
 } from '@/services/market-watchlist';
-import { fetchStockAnalysesForTargets, getStockAnalysisTargets, type StockAnalysisResult } from '@/services/stock-analysis';
-import { fetchInsiderTransactions } from '@/services/insider-transactions';
+import type { StockAnalysisResult } from '@/services/stock-analysis';
 import { selectCompleteHydratedMarketQuotes } from '@/services/market-hydration';
 import { transitionCiiAvailability } from '@/services/cii-availability';
 import {
@@ -92,50 +73,21 @@ import {
   resolveStockMarketAvailability,
 } from '@/services/market-availability';
 import { LatestRequestGuard } from '@/utils/latest-request-guard';
-import {
-  fetchStockBacktestsForTargets,
-  fetchStoredStockBacktests,
-  getMissingOrStaleStoredStockBacktests,
-  hasFreshStoredStockBacktests,
-  type StockBacktestResult,
-} from '@/services/stock-backtest';
-import {
-  fetchStockAnalysisHistory,
-  getMissingOrStaleStockAnalysisSymbols,
-  hasFreshStockAnalysisHistory,
-  getLatestStockAnalysisSnapshots,
-  mergeStockAnalysisHistory,
-  type StockAnalysisHistory,
-} from '@/services/stock-analysis-history';
-import { checkBatchForBreakingAlerts, dispatchOrefBreakingAlert } from '@/services/breaking-news-alerts';
+import type { StockBacktestResult } from '@/services/stock-backtest';
+import type { StockAnalysisHistory } from '@/services/stock-analysis-history';
 import { displayPubDateMs, effectivePubDateMs } from '@/services/feed-date';
 import { mlWorker } from '@/services/ml-worker';
-import { clusterNewsHybrid, clusterNewsWithWorkerFallback } from '@/services/clustering';
-import { ingestProtests, ingestFlights, ingestVessels, ingestEarthquakes, detectGeoConvergence, geoConvergenceToSignal } from '@/services/geo-convergence';
-import { consumeServerAnomalies, fetchLiveAnomalies } from '@/services/temporal-baseline';
-import { fetchAllFires, flattenFires, computeRegionStats, toMapFires } from '@/services/wildfires';
+import { getGeoConvergenceModule } from '@/services/geo-convergence-lazy';
 import type { TheaterPostureSummary } from '@/services/military-surge';
-import { fetchCachedTheaterPosture } from '@/services/cached-theater-posture';
 import { ingestConflictsForCountryData, ingestDisplacementForCountryData, ingestClimateForCountryData, ingestGpsJammingForCountryData, isInLearningMode, type CountryScore } from '@/services/country-instability';
-import { fetchGpsInterference } from '@/services/gps-interference';
-import { fetchSatelliteTLEs, initSatRecs, propagatePositions, startPropagationLoop } from '@/services/satellites';
 import type { SatRecEntry } from '@/services/satellites';
 import { dataFreshness, type DataSourceId } from '@/services/data-freshness';
 import type { CorrelationSignal } from '@/services/correlation';
-import { fetchConflictEvents, fetchUcdpEvents, fetchIranEvents } from '@/services/conflict';
-import { fetchCrossBorderArrivals, fetchInternalDisplacement, fetchUnhcrPopulation } from '@/services/displacement';
-import { fetchClimateAnomalies } from '@/services/climate';
-import { fetchImdCycloneMarine } from '@/services/imd-cyclone-marine';
-import { fetchSecurityAdvisories } from '@/services/security-advisories';
-import { fetchThermalEscalations } from '@/services/thermal-escalation';
-import { fetchCrossSourceSignals } from '@/services/cross-source-signals';
-import { fetchTelegramFeed, getTelegramIntelGeneration } from '@/services/telegram-intel';
-import { fetchXFeed, isUsableHydratedXFeed } from '@/services/x-intel';
-import { fetchOrefAlerts, startOrefPolling, stopOrefPolling, onOrefAlertsUpdate, type OrefAlertsResponse } from '@/services/oref-alerts';
-import { getResilienceRanking } from '@/services/resilience';
-import { buildResilienceChoroplethMap } from '@/components/resilience-choropleth-utils';
-import { enrichEventsWithExposure } from '@/services/population-exposure';
-import { debounce, getCircuitBreakerCooldownInfo, loadFromStorage, saveToStorage } from '@/utils';
+import type { UcdpExposureInput } from '@/services/conflict';
+import { getTelegramIntelGeneration } from '@/services/telegram-intel-generation';
+import { isUsableHydratedXFeed } from '@/services/x-intel-hydration';
+import type { OrefAlertsResponse } from '@/services/oref-alerts';
+import { debounce, getCircuitBreakerCooldownInfo } from '@/utils';
 import { addLocalDays, localYmd } from '@/utils/local-date';
 import { isFeatureAvailable, isFeatureEnabled } from '@/services/runtime-config';
 import { hasPremiumAccess } from '@/services/panel-gating';
@@ -144,9 +96,9 @@ import { filterFeedsByLanguage } from '@/services/feed-language';
 import { getAiFlowSettings } from '@/services/ai-flow-settings';
 import { t, getCurrentLanguage } from '@/services/i18n';
 import { ensureHydrated, getHydratedData } from '@/services/bootstrap';
-import { ensurePipelineRegistriesHydrated } from '@/shared/pipeline-registry-store';
-import { ensureStorageFacilityRegistryHydrated } from '@/shared/storage-facility-registry-store';
 import { publicRpcFetch } from '@/services/public-rpc-fetch';
+import { adoptPrimedNewsDigest, newsDigestUrl, primedNewsDigestBudgetUsedMs } from '@/services/news-digest-prefetch';
+import { FIRST_HEADLINES_CATEGORY, primedFirstHeadlines } from '@/services/first-headlines-prefetch';
 import type { ListFeedDigestResponse } from '@/generated/client/worldmonitor/news/v1/service_client';
 import type { GetSectorSummaryResponse, ListMarketQuotesResponse, ListCommodityQuotesResponse } from '@/generated/client/worldmonitor/market/v1/service_client';
 import type {
@@ -163,10 +115,9 @@ import type {
 import type { ChinaCorporateDisclosureSnapshot } from '@/components/market-disclosures';
 
 import type { StockAnalysisPanel } from '@/components/StockAnalysisPanel';
+import type { DigestCoverageSummary } from '@/components/StatusPanel';
 import type { StockBacktestPanel } from '@/components/StockBacktestPanel';
 import type { PredictionPanel } from '@/components/PredictionPanel';
-import type { InsightsPanel } from '@/components/InsightsPanel';
-import type { InternetDisruptionsPanel } from '@/components/InternetDisruptionsPanel';
 import type { StrategicPosturePanel } from '@/components/StrategicPosturePanel';
 
 import type { EconomicPanel } from '@/components/EconomicPanel';
@@ -186,20 +137,13 @@ import type { AAIISentimentPanel } from '@/components/AAIISentimentPanel';
 import type { MarketBreadthPanel } from '@/components/MarketBreadthPanel';
 import type { SatelliteFiresPanel } from '@/components/SatelliteFiresPanel';
 import { classifyNewsItem } from '@/services/positive-classifier';
-import { fetchGivingSummary } from '@/services/giving';
-import { fetchProgressData } from '@/services/progress-data';
-import { fetchConservationWins } from '@/services/conservation-data';
 // #4571: renewable-energy-data (+ its transitive economic edge) dynamic-imported
 // inside loadRenewableData so it doesn't parse/execute at boot — the renewable
 // panel is below-fold and its load is viewport-gated (shouldLoad('renewable')).
-import { checkMilestones } from '@/services/celebration';
-import { fetchHappinessScores } from '@/services/happiness-data';
-import { fetchRenewableInstallations } from '@/services/renewable-installations';
 import { filterBySentiment } from '@/services/sentiment-gate';
-import { fetchAllPositiveTopicIntelligence } from '@/services/gdelt-intel';
-import { fetchPositiveGeoEvents, geocodePositiveNewsItems, type PositiveGeoEvent } from '@/services/positive-events-geo';
+import { dedupeHappyItems, isBreakthroughStory, isHeroStory, selectCuratedHappyItems } from '@/services/happy-selection';
+import type { PositiveGeoEvent } from '@/services/positive-events-geo';
 import type { HappyContentCategory } from '@/services/positive-classifier';
-import { fetchKindnessData } from '@/services/kindness-data';
 import { getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
 import { getActiveFrameworkForPanel, subscribeFrameworkChange } from '@/services/analysis-framework-store';
 import type {
@@ -207,11 +151,10 @@ import type {
   YieldCurveContext,
   SectorBriefContext,
 } from '@/services/daily-market-brief';
-import { fetchCachedRiskScores, getCachedScores, toCountryScore, type CachedRiskScores } from '@/services/cached-risk-scores';
+import type { CachedRiskScores } from '@/services/cached-risk-scores';
 import type { NewsItem as ProtoNewsItem } from '@/generated/client/worldmonitor/news/v1/service_client';
 import { fetchMarketImplications } from '@/services/market-implications';
 import { fetchDiseaseOutbreaks } from '@/services/disease-outbreaks';
-import { fetchSocialVelocity } from '@/services/social-velocity';
 import {
   hydrateGeoHubPanelFromClusters,
   hydrateTechHubPanelFromClusters,
@@ -224,6 +167,8 @@ import type { TechHubsPanel } from '@/components/TechHubsPanel';
 import { EconomicServiceClient, MarketServiceClient, ResearchServiceClient } from '@/services/generated-rpc-clients';
 
 import { protoItemToNewsItem } from '@/services/news-digest-items';
+import { fetchSourceItems, fillFreeSlots, sourcesBelowCap } from '@/app/news-source-fill';
+import { digestCarriesFeed } from '../../shared/news-catalog-browser';
 import { normalizeStockSymbol } from '../../shared/stock-symbol';
 
 type PhysicalPremiumFetcher = typeof import('@/services/market')['fetchPhysicalPremiums'];
@@ -269,10 +214,26 @@ interface SelectedNewsDigest {
   servedStale: boolean;
 }
 
+/**
+ * The saved digest with the primed first-panel category laid over it. With
+ * nothing saved (a first visit) the preview stands alone, by identity, so the
+ * caller can tell a load that ended on it from one that landed a digest.
+ */
+export function withFirstHeadlinesPreview(
+  saved: ListFeedDigestResponse | null,
+  preview: ListFeedDigestResponse | null,
+): ListFeedDigestResponse | null {
+  if (!preview) return saved;
+  if (!saved) return preview;
+  return { ...saved, categories: { ...saved.categories, ...preview.categories } };
+}
+
 const CYBER_LAYER_ENABLED = import.meta.env.VITE_ENABLE_CYBER_LAYER === 'true';
 // Iran-events domain sunset (war ended 2026-07). Default OFF: no fetch, even the
 // CII/risk-scoring path. Set VITE_ENABLE_IRAN_ATTACKS=true to restore. Mirrors CYBER_LAYER_ENABLED.
 const IRAN_ATTACKS_ENABLED = import.meta.env.VITE_ENABLE_IRAN_ATTACKS === 'true';
+// Variants whose preset layout carries the trade and supply-chain panels.
+const TRADE_SURFACE_VARIANTS = ['full', 'finance', 'commodity', 'energy'] as const;
 
 export interface DataLoaderCallbacks {
   renderCriticalBanner: (postures: TheaterPostureSummary[]) => void;
@@ -284,13 +245,32 @@ export interface DataLoaderCallbacks {
 type HydrationTier = 1 | 2 | 3 | 4;
 type DailyMarketBriefModule = typeof import('@/services/daily-market-brief');
 type RssModule = Pick<typeof import('@/services/rss'), 'fetchCategoryFeeds' | 'getFeedFailures'>;
+type BreakingNewsAlertsModule = Pick<typeof import('@/services/breaking-news-alerts'), 'checkBatchForBreakingAlerts' | 'dispatchOrefBreakingAlert'> & {
+  ensureBreakingNewsAlertsInitialized?: () => void;
+};
 type TrendingHeadlineInput = import('@/services/trending-keywords').TrendingHeadlineInput;
 type DrainTrendingSignals = typeof import('@/services/trending-keywords').drainTrendingSignals;
 
 let dailyMarketBriefModulePromise: Promise<DailyMarketBriefModule> | null = null;
 let rssModulePromise: Promise<RssModule> | null = null;
+let breakingNewsAlertsModulePromise: Promise<BreakingNewsAlertsModule> | null = null;
 let ingestHeadlinesPromise: Promise<(headlines: TrendingHeadlineInput[]) => void> | null = null;
 let drainTrendingSignalsPromise: Promise<DrainTrendingSignals> | null = null;
+
+function getBreakingNewsAlertsModule(): Promise<BreakingNewsAlertsModule> {
+  breakingNewsAlertsModulePromise ??= import('@/services/breaking-news-alerts').catch((err) => {
+    breakingNewsAlertsModulePromise = null;
+    throw err;
+  });
+  return breakingNewsAlertsModulePromise;
+}
+
+function tryLoadGeoConvergenceModule(): Promise<Awaited<ReturnType<typeof getGeoConvergenceModule>> | null> {
+  return getGeoConvergenceModule().catch((err) => {
+    console.warn('[GeoConvergence] Optional chunk load failed:', err);
+    return null;
+  });
+}
 
 function getDailyMarketBriefModule(): Promise<DailyMarketBriefModule> {
   dailyMarketBriefModulePromise ??= import('@/services/daily-market-brief').catch((err) => {
@@ -419,6 +399,10 @@ export class DataLoaderManager implements AppModule {
 
   private mapFlashCache: Map<string, number> = new Map();
   private readonly MAP_FLASH_COOLDOWN_MS = 10 * 60 * 1000;
+  private outageAuxGeneration = 0;
+  private geoEarthquakeGeneration = 0;
+  private geoProtestGeneration = 0;
+  private geoMilitaryGeneration = 0;
   private readonly applyTimeRangeFilterToNewsPanelsDebounced = debounce(() => {
     this.applyTimeRangeFilterToNewsPanels();
   }, 120);
@@ -445,6 +429,9 @@ export class DataLoaderManager implements AppModule {
 
   private boundMarketWatchlistHandler: (() => void) | null = null;
   private satellitePropagationCleanup: (() => void) | null = null;
+  private satelliteLoadGeneration = 0;
+  private activeSatelliteLoadGeneration: number | null = null;
+  private satelliteReloadPending = false;
   private dailyBriefGeneration = 0;
   private _stockAnalysisGeneration = 0;
   private readonly marketLoadGuard = new LatestRequestGuard();
@@ -459,12 +446,17 @@ export class DataLoaderManager implements AppModule {
   private activeGlobalTenderScopedGeneration: number | null = null;
   private dailyBriefFrameworkUnsubscribe: (() => void) | null = null;
   private marketImplicationsFrameworkUnsubscribe: (() => void) | null = null;
+  private stopViewportResume: (() => void) | null = null;
   private orefUnsubscribe: (() => void) | null = null;
   private orefDisposed = false;
   private cachedSatRecs: SatRecEntry[] | null = null;
+  // The scheduled refresh replaces intelligenceCache before fetching new data.
+  private ucdpExposure?: UcdpExposureInput;
   private loadAllDataPromise: Promise<void> | null = null;
   private loadAllDataRerunRequested = false;
   private loadAllDataQueuedForceAll = false;
+  private loadAllDataQueuedFullPass = false;
+  private readonly viewportHydration = new ViewportHydrationLedger();
   private xIntelAbortController: AbortController | null = null;
   // True once a live X fetch has rendered. Gates whether a later transport
   // failure may blank the panel (it may not) or must surface an error (it must,
@@ -476,35 +468,35 @@ export class DataLoaderManager implements AppModule {
   // ctx.allNews. Fetches carry their own selection state until that commit, so
   // a late stale or obsolete-language response cannot re-mute newer fresh data.
   private newsLoadGeneration = 0;
+  private fullEditionIntel: { generation: number; selection: Promise<SelectedNewsDigest | null> } | null = null;
   private committedNewsGeneration = 0;
   private committedNewsServedStale = false;
-  private readonly digestRequestTimeoutMs = 8000;
+  // Must outlast the server's own response deadline (RESPONSE_DEADLINE_MS,
+  // 22 s, in list-feed-digest.ts) plus the body download. At 8 s the browser
+  // abandoned digests the server was still delivering (Sentry WORLDMONITOR-1D4).
+  // First paint does not wait on this: it renders after digestFirstPaintGraceMs.
+  private readonly digestRequestTimeoutMs = 25_000;
   private readonly digestFirstPaintGraceMs = 1500;
+  /** A news hydration request that arrived while a news load was still running. */
+  private newsHydrationReplay: { forceAll: boolean } | null = null;
+  /** The running news hydration load, including the part after first paint. */
+  private activeNewsLoad: Promise<void> | null = null;
   private readonly digestBreakerCooldownMs = 5 * 60 * 1000;
+  /** Failure kinds already sent to Sentry this page load (one event per kind). */
+  private readonly reportedDigestFailures = new Set<DigestFetchFailureKind>();
+  /** Same bound for the analytics count, kept apart so a degraded outcome cannot use up the Sentry slot of a later empty one. */
+  private readonly countedDigestDegradations = new Set<DigestFetchFailureKind>();
   private readonly persistedDigestMaxAgeMs = 6 * 60 * 60 * 1000;
-  private readonly perFeedFallbackCategoryFeedLimit = 3;
-  private readonly perFeedFallbackIntelFeedLimit = 6;
-  private readonly perFeedFallbackBatchSize = 2;
+  private readonly outageFallbackCategoryFeedLimit = 3;
+  private readonly outageFallbackIntelFeedLimit = 6;
+  private readonly outageFallbackBatchSize = 2;
   /**
-   * Ceiling on a custom category's ACCUMULATED item set (#5873).
-   *
-   * A custom category rotates through its sources `perFeedFallbackCategoryFeedLimit`
-   * at a time and merges each cycle into what the panel already shows, so unlike
-   * every other path its item set is not one snapshot. 40 is twice the server
-   * digest's `MAX_ITEMS_PER_CATEGORY` (20) — enough headroom for a full rotation
-   * lap of a ten-source category to stay represented at once, while keeping the
-   * panel, `ctx.allNews` and the clustering input the same order of magnitude as
-   * a digest-backed category.
+   * Ceiling on a cross-edition panel's merged item set. A category placed in
+   * several editions gets up to 20 items (`MAX_ITEMS_PER_CATEGORY`) from each
+   * edition's digest; 40 keeps the panel, `ctx.allNews` and the clustering
+   * input the same order of magnitude as a single-digest category.
    */
   private readonly customCategoryMergedItemLimit = 40;
-  /**
-   * Reachable source count for custom categories.
-   *
-   * Coverage is derived when the category is rendered, after the active time
-   * range has filtered its items. Keeping only the denominator here prevents a
-   * stale pre-filter count from surviving time-range changes.
-   */
-  private readonly customNewsSourceTotals = new Map<string, number>();
   private lastGoodDigest: ScopedDigest<ListFeedDigestResponse> | null = null;
   private readonly digestPersistenceQueue = new DigestPersistenceQueue<ListFeedDigestResponse>({
     cacheMaxAgeMs: this.persistedDigestMaxAgeMs,
@@ -590,9 +582,14 @@ export class DataLoaderManager implements AppModule {
     this.boundMarketWatchlistHandler = () => {
       void this.loadMarkets().then(async () => {
         if (hasPremiumAccess()) {
-          await this.loadStockAnalysis();
-          await this.loadStockBacktest();
-          await this.loadDailyMarketBrief(true);
+          // All three loaders own a different panel and swallow their own
+          // failures, so serializing them only added latency to a watchlist
+          // edit. The boot path already fans them out the same way (#6770).
+          await Promise.all([
+            this.loadStockAnalysis(),
+            this.loadStockBacktest(),
+            this.loadDailyMarketBrief(true),
+          ]);
         }
       });
     };
@@ -604,10 +601,18 @@ export class DataLoaderManager implements AppModule {
     this.marketImplicationsFrameworkUnsubscribe = subscribeFrameworkChange('market-implications', () => {
       void this.loadMarketImplications();
     });
+    // Webcams held while the satellite pass lookup was open load for where the map is now.
+    // The maps refetch their own imagery footprints.
+    this.stopViewportResume = onViewportRequestsResumed(() => {
+      if (this.ctx.mapLayers.webcams) void this.loadWebcams();
+    });
   }
 
   destroy(): void {
     this.newsLoadGeneration += 1;
+    this.geoEarthquakeGeneration += 1;
+    this.geoProtestGeneration += 1;
+    this.geoMilitaryGeneration += 1;
     if (import.meta.env.VITE_E2E === '1') {
       const profileWindow = window as NewsClusteringProfileWindow;
       delete profileWindow.__wmNewsClusteringProfile;
@@ -622,7 +627,7 @@ export class DataLoaderManager implements AppModule {
     this.orefDisposed = true;
     this.orefUnsubscribe?.();
     this.orefUnsubscribe = null;
-    stopOrefPolling();
+    this.orefAlerts?.stopOrefPolling();
     if (this.boundMarketWatchlistHandler) {
       window.removeEventListener('wm-market-watchlist-changed', this.boundMarketWatchlistHandler as EventListener);
       this.boundMarketWatchlistHandler = null;
@@ -631,10 +636,39 @@ export class DataLoaderManager implements AppModule {
     this.dailyBriefFrameworkUnsubscribe = null;
     this.marketImplicationsFrameworkUnsubscribe?.();
     this.marketImplicationsFrameworkUnsubscribe = null;
+    this.stopViewportResume?.();
+    this.stopViewportResume = null;
+  }
+
+  private cachedRiskScoresMod: typeof import('@/services/cached-risk-scores') | null = null;
+  private cachedRiskScoresPromise: Promise<typeof import('@/services/cached-risk-scores') | null> | null = null;
+
+  private ensureCachedRiskScoresMod(): Promise<typeof import('@/services/cached-risk-scores') | null> {
+    if (this.cachedRiskScoresMod) return Promise.resolve(this.cachedRiskScoresMod);
+    if (!this.cachedRiskScoresPromise) {
+      this.cachedRiskScoresPromise = import('@/services/cached-risk-scores')
+        .then((mod) => {
+          this.cachedRiskScoresMod = mod;
+          return mod;
+        })
+        .catch(() => {
+          this.cachedRiskScoresPromise = null;
+          return null;
+        });
+    }
+    return this.cachedRiskScoresPromise;
+  }
+
+  private async isStillInLearningMode(): Promise<boolean> {
+    if (!isInLearningMode()) return false;
+    if (!this.cachedRiskScoresMod) {
+      await this.ensureCachedRiskScoresMod();
+    }
+    return isInLearningMode();
   }
 
   private getAuthoritativeCachedRiskScores(): CachedRiskScores | null {
-    const cached = getCachedScores();
+    const cached = this.cachedRiskScoresMod?.getCachedScores() ?? null;
     return cached?.cii.length ? cached : null;
   }
 
@@ -650,12 +684,14 @@ export class DataLoaderManager implements AppModule {
     const transition = transitionCiiAvailability(this.appliedCiiState, cached);
     this.appliedCiiState = transition.nextState;
 
-    if (transition.render === 'cached' && cached) {
+    if (transition.render === 'cached' && cached && this.cachedRiskScoresMod) {
       this.callPanel('cii', 'renderFromCached', cached);
-      this.applyCiiScoresToMap(cached.cii.map(toCountryScore));
+      this.applyCiiScoresToMap(cached.cii.map(this.cachedRiskScoresMod.toCountryScore));
+      this.callPanel('strategic-posture', 'refreshInstabilityNotes');
     } else if (transition.render === 'unavailable') {
       this.callPanel('cii', 'renderUnavailable');
       this.applyCiiScoresToMap([]);
+      this.callPanel('strategic-posture', 'refreshInstabilityNotes');
     }
 
     if (transition.refreshBrief) this.callbacks.refreshOpenCountryBrief();
@@ -673,7 +709,131 @@ export class DataLoaderManager implements AppModule {
     markLcpDebug('wm:data:country-geometry-replay-ready', { replayed: cache.gpsJamming?.length ? 1 : 0 });
   }
 
-  private async tryFetchDigest(): Promise<SelectedNewsDigest | null> {
+  /**
+   * Digests of OTHER editions, fetched for cross-edition panels: a category a
+   * user enabled from another edition's dashboard is served by that edition's
+   * digest instead of per-feed browser fetches. One in-flight request per
+   * (edition, language), reused for `crossEditionDigestTtlMs` so N panels from
+   * the same edition cost one request per refresh. A failed fetch is not
+   * cached, so the next refresh retries it.
+   */
+  private readonly crossEditionDigests = new Map<string, { at: number; promise: Promise<ListFeedDigestResponse | null> }>();
+  private readonly crossEditionDigestTtlMs = 5 * 60_000;
+
+  private fetchEditionDigest(edition: string, language: string): Promise<ListFeedDigestResponse | null> {
+    const key = `${edition}:${language}`;
+    const now = Date.now();
+    const cached = this.crossEditionDigests.get(key);
+    if (cached && now - cached.at < this.crossEditionDigestTtlMs) return cached.promise;
+    const promise = (async (): Promise<ListFeedDigestResponse | null> => {
+      try {
+        const resp = await publicRpcFetch(
+          toApiUrl(`/api/news/v1/list-feed-digest?variant=${encodeURIComponent(edition)}&lang=${encodeURIComponent(language)}`),
+          { signal: AbortSignal.timeout(this.digestRequestTimeoutMs) },
+        );
+        if (!resp.ok) return null;
+        const data = await resp.json() as ListFeedDigestResponse;
+        if (countDigestCategories(data) === 0) return null;
+        // As for the home digest (#7084), a stale replay must not restart the saved copy's clock.
+        if (data.coverage?.servedStale !== true) this.persistDigest(digestCacheKey(edition, language), data);
+        return data;
+      } catch (e) {
+        console.warn(`[News] ${edition} digest fetch for a cross-edition panel failed:`, e);
+        return null;
+      }
+    })();
+    this.crossEditionDigests.set(key, { at: now, promise });
+    void promise.then((data) => {
+      if (!data && this.crossEditionDigests.get(key)?.promise === promise) this.crossEditionDigests.delete(key);
+    });
+    return promise;
+  }
+
+  /** The live edition digest, else the copy a previous page load saved. */
+  private async selectEditionDigest(edition: string, language: string): Promise<SelectedNewsDigest | null> {
+    const live = await this.fetchEditionDigest(edition, language);
+    if (live) return { digest: live, servedStale: live.coverage?.servedStale === true };
+    const saved = await this.readSavedDigest(digestCacheKey(edition, language));
+    return saved ? { digest: saved, servedStale: true } : null;
+  }
+
+  /**
+   * Cached rows of the enabled sources in `feeds` that this language's digest
+   * fetches but that have no item in `delivered` (#9796). Never rejects.
+   */
+  private async sourceRowsBelowCap(
+    category: string,
+    editions: readonly string[],
+    delivered: readonly NewsItem[],
+    feeds: readonly Pick<FeedMeta, 'name' | 'digestLang'>[],
+  ): Promise<NewsItem[]> {
+    // A source the language's digest skips still has a cached row; reading it
+    // would show this panel items it never had.
+    const language = getCurrentLanguage();
+    const missing = sourcesBelowCap(delivered, feeds.filter(feed => digestCarriesFeed(feed, language)).map(feed => feed.name));
+    if (missing.length === 0) return [];
+    const wanted = new Set(missing);
+    return (await fetchSourceItems(editions, category, missing, language)).filter(item => wanted.has(item.source));
+  }
+
+  /**
+   * Re-renders the already painted `items` with `rows` in their free slots, up
+   * to `limit`. The panel never waits on it. A fill is dropped once a newer
+   * load started or another render replaced `items` (a fallback digest
+   * followed by the live one in the same load). The added rows also reach
+   * `ctx.allNews`: before this load commits, through `items`, which the
+   * load returned and commits; after, by appending to the committed set.
+   */
+  private fillAfterRender(category: string, generation: number, items: NewsItem[], rows: Promise<NewsItem[]>, limit: number): void {
+    void rows.then((found) => {
+      if (!this.isCurrentNewsLoad(generation) || this.ctx.newsByCategory[category] !== items) return;
+      const filled = fillFreeSlots(items, found, limit);
+      if (filled.length === items.length) return;
+      const shown = new Set(items);
+      const added = filled.filter(item => !shown.has(item));
+      this.renderNewsForCategory(category, filled);
+      this.ctx.statusPanel?.updateFeed(category.charAt(0).toUpperCase() + category.slice(1), {
+        status: 'ok',
+        itemCount: filled.length,
+      });
+      if (this.committedNewsGeneration === generation) {
+        this.ctx.allNews = [...this.ctx.allNews, ...added];
+        this.updateMonitorResults();
+      } else {
+        items.push(...added);
+      }
+    });
+  }
+
+  /**
+   * Items for a cross-edition panel, read from every other edition whose
+   * digest carries `category` (a key such as `markets` is placed in both the
+   * finance and commodity editions), live or saved. `complete` is false when
+   * some of those digests are unavailable; null means all of them are.
+   */
+  private async crossEditionCategoryItems(
+    category: string,
+  ): Promise<{ items: NewsItem[]; servedStale: boolean; complete: boolean } | null> {
+    const editions = digestEditionsFor(category).filter(edition => edition !== SITE_VARIANT);
+    if (editions.length === 0) return null;
+    const language = getCurrentLanguage();
+    const selections = await Promise.all(editions.map(edition => this.selectEditionDigest(edition, language)));
+    const carrying = selections.filter((s): s is SelectedNewsDigest => !!s?.digest.categories && category in s.digest.categories);
+    if (carrying.length === 0) return null;
+    return {
+      items: carrying.flatMap(s => (s.digest.categories[category]?.items ?? []).map(protoItemToNewsItem)),
+      servedStale: carrying.some(s => s.servedStale),
+      complete: carrying.length === editions.length,
+    };
+  }
+
+  /**
+   * `firstFailure` is set only on the one retry below: the failure that earned
+   * it, so this load's single report names what happened and how the retry went.
+   */
+  private async tryFetchDigest(
+    firstFailure: { error: unknown; deadlineExpired: boolean } | null = null,
+  ): Promise<SelectedNewsDigest | null> {
     const now = Date.now();
     // Capture request and persistence scope together. Sampling the language again
     // after the response would let an old-language request populate the new
@@ -690,17 +850,22 @@ export class DataLoaderManager implements AppModule {
       this.digestBreaker.state = 'half-open';
     }
 
+    // Kept so the catch can tell our deadline from other aborts: WebKit rejects
+    // a timed-out fetch with AbortError, not TimeoutError (Sentry WORLDMONITOR-1D5).
+    let deadline: AbortSignal | null = null;
     try {
       markLcpDebug('wm:data:feed-digest-start');
-      const resp = await publicRpcFetch(
-        toApiUrl(`/api/news/v1/list-feed-digest?variant=${SITE_VARIANT}&lang=${requestLanguage}`),
-        { signal: AbortSignal.timeout(this.digestRequestTimeoutMs) },
-      );
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      // App.init may already have started this request (news-digest-prefetch.ts);
+      // its elapsed wait counts against the deadline. A prime for another
+      // digest is not adopted, so the fresh request keeps the full deadline.
+      const url = newsDigestUrl(SITE_VARIANT, requestLanguage);
+      deadline = AbortSignal.timeout(Math.max(0, this.digestRequestTimeoutMs - primedNewsDigestBudgetUsedMs(url)));
+      const resp = await (adoptPrimedNewsDigest(url, deadline) ?? publicRpcFetch(url, { signal: deadline }));
+      if (!resp.ok) throw new DigestHttpError(resp);
       const data = await resp.json() as ListFeedDigestResponse;
       const catCount = countDigestCategories(data);
       // A 200 carrying no categories is an outage wearing a success status: every
-      // preset category renders empty behind it, because per-feed fallback is off
+      // preset category renders empty behind it, because there is no outage fallback
       // on web. Throwing routes it into the catch below, which is the whole point
       // — the breaker counts it, `lastGoodDigest` keeps the real digest it had, and
       // `digest:last-good` is left alone instead of being poisoned for 6 hours with
@@ -733,13 +898,19 @@ export class DataLoaderManager implements AppModule {
         // scope's persistent cache, but it must not become live data or an
         // in-memory fallback for the language now active.
         const fallback = this.getRetainedDigest(currentKey) ?? await this.loadPersistedDigest(currentKey);
-        this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable');
+        this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'switching');
         return fallback ? { digest: fallback, servedStale: true } : null;
       }
       this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, requestKey, data);
+      // A retry that answered with no stories left the panels as empty as the
+      // failure did, so it is not a recovery.
+      if (firstFailure) this.reportDigestFetchFailure(firstFailure.error, 'none', firstFailure.deadlineExpired, digestHasItems(data) ? 'recovered' : 'failed');
       this.reportDigestCoverage(data);
       return { digest: data, servedStale: data.coverage?.servedStale === true };
     } catch (e) {
+      // Read before any await: a slow fallback read below can outlast the
+      // deadline and would turn an unrelated abort into a "timeout".
+      const deadlineExpired = deadline?.aborted === true;
       markLcpDebug('wm:data:feed-digest-error');
       console.warn('[News] Digest fetch failed, using fallback:', e);
       this.digestBreaker.failures++;
@@ -748,10 +919,95 @@ export class DataLoaderManager implements AppModule {
         this.digestBreaker.cooldownUntil = now + this.digestBreakerCooldownMs;
       }
       const currentKey = this.digestCacheKey();
-      const fallback = this.getRetainedDigest(currentKey) ?? await this.loadPersistedDigest(currentKey);
+      const retained = this.getRetainedDigest(currentKey);
+      const fallback = retained ?? await this.loadPersistedDigest(currentKey);
+      // Nothing to show and a failure a second request can clear: try once more
+      // now rather than leave the news panels empty until the next refresh
+      // (Sentry WORLDMONITOR-1D4: the CDN serves this route, and requests that
+      // timed out had mostly never reached the origin).
+      if (
+        !firstFailure
+        && !fallback
+        && currentKey === requestKey
+        && this.digestBreaker.state === 'closed'
+        && isRetryableDigestFailure(classifyDigestFetchFailure(e, deadlineExpired))
+        && !(typeof navigator !== 'undefined' && navigator.onLine === false)
+        && !isPageUnloading()
+      ) {
+        console.info('[News] Retrying the digest once: no saved copy to show');
+        return this.tryFetchDigest({ error: e, deadlineExpired });
+      }
+      const reported = firstFailure ?? { error: e, deadlineExpired };
+      // A copy with no items puts nothing on screen, so it is not a fallback.
+      const shownFallback = digestHasItems(fallback) ? (retained ? 'retained' : 'saved') : 'none';
+      this.reportDigestFetchFailure(
+        reported.error,
+        shownFallback,
+        reported.deadlineExpired,
+        firstFailure ? 'failed' : 'none',
+        firstFailure ? classifyDigestFetchFailure(e, deadlineExpired) : undefined,
+      );
       this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable');
       return fallback ? { digest: fallback, servedStale: true } : null;
     }
+  }
+
+  /**
+   * The footer tells the user when this browser fell back to an old copy, but
+   * nothing told us. One warning per failure kind per page load: enough to
+   * measure how often users see stale news and why, without a burst per
+   * refresh. Offline browsers and page teardown are not service failures.
+   */
+  private reportDigestFetchFailure(
+    error: unknown,
+    fallback: 'retained' | 'saved' | 'none',
+    deadlineExpired: boolean,
+    retry: 'none' | 'recovered' | 'failed',
+    retryFailure?: DigestFetchFailureKind,
+  ): void {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (isPageUnloading()) return;
+    const kind = classifyDigestFetchFailure(error, deadlineExpired);
+    // Sentry WORLDMONITOR-1D4: only a failure that left the panels empty is an
+    // incident. Every other outcome had news on screen, so it is a rate to
+    // watch, not an issue to triage: counted in analytics instead. Hosts the
+    // analytics tracker is disabled on (tech, commodity, energy, self-host)
+    // keep reporting to Sentry, because the count would be dropped there.
+    const outcome = digestFailureOutcome(fallback, retry);
+    if (outcome !== 'empty' && isAnalyticsHost()) {
+      if (this.countedDigestDegradations.has(kind)) return;
+      this.countedDigestDegradations.add(kind);
+      track('news-digest-degraded', { outcome, failure: kind, variant: SITE_VARIANT });
+      return;
+    }
+    if (this.reportedDigestFailures.has(kind)) return;
+    this.reportedDigestFailures.add(kind);
+    enqueueSentryCall((s) => s.captureMessage('News digest fetch failed', {
+      level: 'warning',
+      tags: {
+        surface: 'news',
+        'digest.failure': kind,
+        'digest.fallback': fallback,
+        'digest.variant': SITE_VARIANT,
+        // The error's name only: messages can carry URLs. Without it an
+        // "other" failure says nothing about what went wrong.
+        'digest.error': digestErrorName(error),
+        // Whether the one retry ran: 'recovered' rendered fresh news after a
+        // delay, 'failed' left the panels empty, 'none' was not attempted.
+        'digest.retry': retry,
+        // How the retry itself failed, which can differ from the first failure.
+        ...(retryFailure ? { 'digest.retry.failure': retryFailure } : {}),
+        // The exact status, and whether Vercel answered at all: a 4xx with no
+        // gateway telemetry came from in front of it (Sentry WORLDMONITOR-1DE).
+        ...(error instanceof DigestHttpError
+          ? { 'digest.status': String(error.status), 'digest.responder': error.responder }
+          : {}),
+      },
+      extra: { timeoutMs: this.digestRequestTimeoutMs },
+      // Tags do not split issues; one group per kind keeps timeouts, 5xx and
+      // ad-blocked requests readable as separate rates.
+      fingerprint: ['news-digest-fetch', kind],
+    }));
   }
 
   /**
@@ -802,15 +1058,32 @@ export class DataLoaderManager implements AppModule {
    * guards throughout — persisted last-good digests from before the coverage
    * rollout carry no coverage field at all.
    */
+  private publishDigestCoverage(summary: DigestCoverageSummary): void {
+    this.ctx.digestCoverage = summary;
+    this.ctx.statusPanel?.updateDigestCoverage(summary);
+  }
+
   private reportDigestCoverage(
     digest: ListFeedDigestResponse | null,
     stateOverride?: 'stale' | 'unavailable',
+    // Why this browser is showing its own copy: its request failed, or the
+    // request answered for a language the user has since left.
+    deviceCause: 'device' | 'switching' = 'device',
   ): void {
     const cov = digest?.coverage;
+    const generatedMs = digest ? Date.parse(digest.generatedAt) : NaN;
+    const contentAgeFromGeneratedAt = Number.isFinite(generatedMs)
+      ? Math.max(0, Math.round((Date.now() - generatedMs) / 1000))
+      : null;
+    // A client override means THIS browser fell back to a retained or saved
+    // copy; the server may be perfectly healthy.
+    const deviceStale = stateOverride === 'stale'
+      ? { staleCause: deviceCause, staleReason: '', contentAgeSeconds: contentAgeFromGeneratedAt }
+      : null;
     if (!cov || typeof cov.state !== 'string') {
       const categoryEntries = digest ? Object.entries(digest.categories) : [];
       const items = categoryEntries.flatMap(([, bucket]) => bucket.items);
-      this.ctx.statusPanel?.updateDigestCoverage({
+      this.publishDigestCoverage({
         state: stateOverride ?? 'unknown',
         itemsServed: items.length,
         publisherCount: new Set(items.map(item => item.source).filter(Boolean)).size,
@@ -821,13 +1094,18 @@ export class DataLoaderManager implements AppModule {
         missingCategories: categoryEntries
           .filter(([, bucket]) => bucket.items.length === 0)
           .map(([category]) => category),
+        itemsConsidered: 0,
+        publishersConsidered: 0,
+        staleCause: deviceStale?.staleCause ?? null,
+        staleReason: '',
+        contentAgeSeconds: deviceStale?.contentAgeSeconds ?? null,
       });
       return;
     }
     const state = stateOverride ?? (cov.state === 'complete' || cov.state === 'partial' || cov.state === 'stale' || cov.state === 'unavailable'
       ? cov.state
       : 'unknown');
-    this.ctx.statusPanel?.updateDigestCoverage({
+    this.publishDigestCoverage({
       state,
       itemsServed: Number(cov.itemsServed) || 0,
       publisherCount: Number(cov.publisherCount) || 0,
@@ -838,27 +1116,44 @@ export class DataLoaderManager implements AppModule {
       missingCategories: Object.entries(cov.categoryStates ?? {})
         .filter(([, v]) => v === 'missing')
         .map(([k]) => k),
+      itemsConsidered: Number(cov.itemsConsidered) || 0,
+      publishersConsidered: Number(cov.publishersConsidered) || 0,
+      ...(deviceStale ?? (state === 'stale'
+        ? {
+          staleCause: 'server' as const,
+          staleReason: typeof cov.staleReason === 'string' ? cov.staleReason : '',
+          contentAgeSeconds: Number(cov.staleAgeSeconds) || contentAgeFromGeneratedAt,
+        }
+        : { staleCause: null, staleReason: '', contentAgeSeconds: null })),
     });
   }
 
-  private async loadPersistedDigest(key = this.digestCacheKey()): Promise<ListFeedDigestResponse | null> {
+  private async readSavedDigest(key: string): Promise<ListFeedDigestResponse | null> {
     try {
       const envelope = await getPersistentCache<ListFeedDigestResponse>(key);
-      if (!envelope) return null;
-      if (Date.now() - envelope.updatedAt > this.persistedDigestMaxAgeMs) return null;
-      // Do not let an IndexedDB read started for a previous language complete
-      // into the new language's in-memory fallback.
-      if (key !== this.digestCacheKey()) return null;
-      this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, key, envelope.data);
+      if (!envelope || Date.now() - envelope.updatedAt > this.persistedDigestMaxAgeMs) return null;
       return envelope.data;
     } catch { return null; }
   }
 
-  private isPerFeedFallbackEnabled(): boolean {
-    // Desktop: server digest has fewer categories than client FEEDS config.
-    // Enable per-feed RSS fallback so missing categories fetch directly.
-    if (isDesktopRuntime()) return true;
-    return isFeatureEnabled('newsPerFeedFallback');
+  private async loadPersistedDigest(key = this.digestCacheKey()): Promise<ListFeedDigestResponse | null> {
+    const data = await this.readSavedDigest(key);
+    // Do not let an IndexedDB read started for a previous language complete
+    // into the new language's in-memory fallback.
+    if (!data || key !== this.digestCacheKey()) return null;
+    this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, key, data);
+    return data;
+  }
+
+  /**
+   * The outage fallback (KTD9): when no digest carries a category and the panel
+   * has no items, fetch a few catalog feeds directly. Desktop only, where the
+   * sidecar fetches publishers itself; `newsOutageFallback` turns it off. Web
+   * never fetches feeds directly: every browser on one digest outage would land
+   * on the shared proxy at once.
+   */
+  private isNewsOutageFallbackEnabled(): boolean {
+    return isDesktopRuntime() && isFeatureEnabled('newsOutageFallback');
   }
 
   private getStaleNewsItems(category: string): NewsItem[] {
@@ -870,51 +1165,6 @@ export class DataLoaderManager implements AppModule {
   private selectLimitedFeeds<T>(feeds: T[], maxFeeds: number): T[] {
     if (feeds.length <= maxFeeds) return feeds;
     return feeds.slice(0, maxFeeds);
-  }
-
-  /**
-   * Rotation cycle of a custom category's capped per-feed window, persisted so
-   * it survives a reload (#5873).
-   *
-   * In-memory-only state would restart every custom category at window 0 on
-   * every page load, which for the common short session is indistinguishable
-   * from the fixed prefix this replaced: sources 4..N would still never be
-   * fetched. Reads are defensive — a hand-edited or older-schema value must not
-   * reach `selectRotatingFeedWindow` as a NaN start.
-   */
-  private readNewsRotationCycles(): Record<string, number> {
-    const stored = loadFromStorage<Record<string, number>>(STORAGE_KEYS.newsFeedRotation, {});
-    return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
-  }
-
-  private newsRotationCycle(category: string): number {
-    const cycle = this.readNewsRotationCycles()[category];
-    return typeof cycle === 'number' && Number.isFinite(cycle) && cycle >= 0 ? Math.trunc(cycle) : 0;
-  }
-
-  /**
-   * Advance and persist a custom category's rotation cycle.
-   *
-   * Written AFTER the window for this cycle has been selected, and pruned to
-   * the custom categories still in the work-list so a panel the user has since
-   * removed can't leave its entry behind forever.
-   */
-  private advanceNewsRotationCycle(category: string, feedCount: number): void {
-    const keep = new Set(
-      this.resolveEnabledNewsCategories()
-        .filter(({ isCustom }) => isCustom)
-        .map(({ key }) => key),
-    );
-    keep.add(category);
-
-    const next: Record<string, number> = {};
-    for (const [key, value] of Object.entries(this.readNewsRotationCycles())) {
-      if (keep.has(key) && typeof value === 'number' && Number.isFinite(value) && value >= 0) {
-        next[key] = Math.trunc(value);
-      }
-    }
-    next[category] = nextRotationCycle(this.newsRotationCycle(category), feedCount);
-    saveToStorage(STORAGE_KEYS.newsFeedRotation, next);
   }
 
   private shouldShowIntelligenceNotifications(): boolean {
@@ -936,19 +1186,25 @@ export class DataLoaderManager implements AppModule {
     return panel?.isNearViewport?.(marginPx) ?? false;
   }
 
-  private isAnyPanelNearViewport(panelIds: string[], marginPx = 400): boolean {
-    return panelIds.some((panelId) => this.isPanelNearViewport(panelId, marginPx));
+  private hydratesPanel(panelId: string, owningVariants: readonly string[]): boolean {
+    return variantShipsOrUserEnabled({
+      variant: SITE_VARIANT,
+      owningVariants,
+      panelEnabled: this.ctx.panelSettings?.[panelId]?.enabled === true,
+    });
   }
 
-  async loadAllData(forceAll = false): Promise<void> {
+  async loadAllData(forceAll = false, trigger: LoadAllDataTrigger = 'full'): Promise<void> {
     if (this.loadAllDataPromise) {
       this.loadAllDataRerunRequested = true;
       this.loadAllDataQueuedForceAll = this.loadAllDataQueuedForceAll || forceAll;
+      this.loadAllDataQueuedFullPass = this.loadAllDataQueuedFullPass || trigger === 'full';
       return this.loadAllDataPromise;
     }
 
     this.loadAllDataRerunRequested = true;
     this.loadAllDataQueuedForceAll = forceAll;
+    this.loadAllDataQueuedFullPass = trigger === 'full';
     this.loadAllDataPromise = this.drainLoadAllDataQueue();
     return this.loadAllDataPromise;
   }
@@ -957,28 +1213,31 @@ export class DataLoaderManager implements AppModule {
     try {
       while (this.loadAllDataRerunRequested && !this.ctx.isDestroyed) {
         const forceAll = this.loadAllDataQueuedForceAll;
+        const trigger: LoadAllDataTrigger = this.loadAllDataQueuedFullPass ? 'full' : 'viewport';
         this.loadAllDataRerunRequested = false;
         this.loadAllDataQueuedForceAll = false;
+        this.loadAllDataQueuedFullPass = false;
         // Opt-in only (no-op unless __wmLcpDebug is installed), so this costs
         // one property read on the ordinary path. The start/end pair is the
         // only direct witness that a fan-out actually ran and drained: request
         // counters cannot distinguish a repeat pass from a service retry
         // (#7045 U5 review, #7212).
-        markLcpDebug('wm:data:load-all-start', { forceAll });
+        markLcpDebug('wm:data:load-all-start', { forceAll, trigger });
         try {
-          await this.runLoadAllData(forceAll);
+          await this.runLoadAllData(forceAll, trigger);
         } finally {
-          markLcpDebug('wm:data:load-all-end', { forceAll });
+          markLcpDebug('wm:data:load-all-end', { forceAll, trigger });
         }
       }
     } finally {
       this.loadAllDataPromise = null;
       this.loadAllDataRerunRequested = false;
       this.loadAllDataQueuedForceAll = false;
+      this.loadAllDataQueuedFullPass = false;
     }
   }
 
-  private async runLoadAllData(forceAll: boolean): Promise<void> {
+  private async runLoadAllData(forceAll: boolean, trigger: LoadAllDataTrigger = 'full'): Promise<void> {
     const runGuarded = async (name: string, fn: () => Promise<void>): Promise<void> => {
       if (this.ctx.isDestroyed || this.ctx.inFlight.has(name)) return;
       this.ctx.inFlight.add(name);
@@ -991,17 +1250,37 @@ export class DataLoaderManager implements AppModule {
       }
     };
 
-    const shouldLoad = (id: string): boolean => forceAll || this.isPanelNearViewport(id);
-    const shouldLoadAny = (ids: string[]): boolean => forceAll || this.isAnyPanelNearViewport(ids);
+    // A viewport pass (scroll, panel mount) loads only panels no earlier pass
+    // has loaded; refreshing loaded panels is the refresh scheduler's job.
+    // Every layout read happens here, before any loader writes DOM (#4487).
+    const viewportOnly = trigger === 'viewport' && !forceAll;
+    this.viewportHydration.beginPass(hasPremiumAccess());
+    const panelIds = Object.keys(this.ctx.panels);
+    let unserved: Set<string> | null = null;
+    if (viewportOnly) {
+      unserved = this.viewportHydration.collectUnserved(this.ctx.panels, (id) => this.isPanelNearViewport(id));
+      if (unserved.size === 0) return;
+      this.viewportHydration.markServed(this.ctx.panels, unserved);
+    } else {
+      this.viewportHydration.markServed(this.ctx.panels, forceAll ? panelIds : panelIds.filter((id) => this.isPanelNearViewport(id)));
+    }
+    const shouldLoad = (id: string): boolean => forceAll || (unserved ? unserved.has(id) : this.isPanelNearViewport(id));
+    const shouldLoadAny = (ids: string[]): boolean => ids.some(shouldLoad);
+    // Work tied to no single panel runs on full passes, on the first viewport
+    // pass, and when one of its panels first enters range.
+    const runOncePerViewport = (key: string, ids: readonly string[] = []): boolean => {
+      const first = this.viewportHydration.claim(key);
+      return !viewportOnly || first || ids.some((id) => unserved!.has(id));
+    };
 
     const tasks: HydrationTask[] = [];
-    if (this.shouldHydrateNews(forceAll)) {
-      tasks.push({ name: 'news', task: () => runGuarded('news', () => this.loadNews()) });
+    if (this.wantsNewsHydration(forceAll)) {
+      tasks.push({ name: 'news', task: () => this.newsHydrationTask(forceAll) });
     }
 
     // Happy variant only loads news data -- skip all geopolitical/financial/military data
     if (SITE_VARIANT !== 'happy') {
-      if (shouldLoadAny(['markets', 'heatmap', 'commodities', 'crypto', 'energy-complex', 'crypto-heatmap', 'defi-tokens', 'ai-tokens', 'other-tokens'])) {
+      if (shouldLoadAny(['markets', 'heatmap', 'commodities', 'crypto', 'energy-complex', 'crypto-heatmap', 'defi-tokens', 'ai-tokens', 'other-tokens', 'economic-correlation'])) {
         tasks.push({ name: 'markets', task: () => runGuarded('markets', () => this.loadMarkets()) });
       }
       if (hasPremiumAccess() && shouldLoad('stock-analysis')) {
@@ -1023,7 +1302,8 @@ export class DataLoaderManager implements AppModule {
         tasks.push({ name: 'forecasts', task: () => runGuarded('forecasts', () => this.loadForecasts()) });
         tasks.push({ name: 'simulation-outcome', task: () => runGuarded('simulation-outcome', () => this.loadSimulationOutcome()) });
       }
-      if (SITE_VARIANT === 'full') tasks.push({ name: 'pizzint', task: () => runGuarded('pizzint', () => this.loadPizzInt()) });
+      // The PizzINT header indicator belongs to no panel; its refresh is scheduled.
+      if (SITE_VARIANT === 'full' && (this.viewportHydration.claim('pizzint') || !viewportOnly)) tasks.push({ name: 'pizzint', task: () => runGuarded('pizzint', () => this.loadPizzInt()) });
       if (shouldLoad('economic')) {
         tasks.push({ name: 'fred', task: () => runGuarded('fred', () => this.loadFredData()) });
         tasks.push({ name: 'spending', task: () => runGuarded('spending', () => this.loadGovernmentSpending()) });
@@ -1038,19 +1318,18 @@ export class DataLoaderManager implements AppModule {
       }
 
       // Trade policy + supply-chain data (FULL, FINANCE, COMMODITY, ENERGY variants use supply-chain surface)
-      if (SITE_VARIANT === 'full' || SITE_VARIANT === 'finance' || SITE_VARIANT === 'commodity' || SITE_VARIANT === 'energy') {
-        if (shouldLoad('trade-policy')) {
-          tasks.push({ name: 'tradePolicy', task: () => runGuarded('tradePolicy', () => this.loadTradePolicy()) });
-        }
-        if (shouldLoad('supply-chain')) {
-          tasks.push({ name: 'supplyChain', task: () => runGuarded('supplyChain', () => this.loadSupplyChain()) });
-        }
-        if (shouldLoad('china-corridors')) {
-          tasks.push({ name: 'chinaCorridors', task: () => runGuarded('chinaCorridors', () => this.loadChinaCorridors({ skipIfPopulated: true })) });
-        }
-        if (shouldLoad('china-activity-nowcast')) {
-          tasks.push({ name: 'chinaActivityNowcast', task: () => runGuarded('chinaActivityNowcast', () => this.loadChinaActivityNowcast({ skipIfPopulated: true })) });
-        }
+      const loadTradePanel = (id: string): boolean => this.hydratesPanel(id, TRADE_SURFACE_VARIANTS) && shouldLoad(id);
+      if (loadTradePanel('trade-policy')) {
+        tasks.push({ name: 'tradePolicy', task: () => runGuarded('tradePolicy', () => this.loadTradePolicy()) });
+      }
+      if (loadTradePanel('supply-chain')) {
+        tasks.push({ name: 'supplyChain', task: () => runGuarded('supplyChain', () => this.loadSupplyChain()) });
+      }
+      if (loadTradePanel('china-corridors')) {
+        tasks.push({ name: 'chinaCorridors', task: () => runGuarded('chinaCorridors', () => this.loadChinaCorridors({ skipIfPopulated: true })) });
+      }
+      if (loadTradePanel('china-activity-nowcast')) {
+        tasks.push({ name: 'chinaActivityNowcast', task: () => runGuarded('chinaActivityNowcast', () => this.loadChinaActivityNowcast({ skipIfPopulated: true })) });
       }
     }
 
@@ -1071,6 +1350,7 @@ export class DataLoaderManager implements AppModule {
       tasks.push({
         name: 'happinessMap',
         task: () => runGuarded('happinessMap', async () => {
+          const { fetchHappinessScores } = await import('@/services/happiness-data');
           const data = await fetchHappinessScores();
           this.ctx.map?.setHappinessScores(data);
         }),
@@ -1078,6 +1358,7 @@ export class DataLoaderManager implements AppModule {
       tasks.push({
         name: 'renewableMap',
         task: () => runGuarded('renewableMap', async () => {
+          const { fetchRenewableInstallations } = await import('@/services/renewable-installations');
           const installations = await fetchRenewableInstallations();
           this.ctx.map?.setRenewableInstallations(installations);
         }),
@@ -1096,6 +1377,7 @@ export class DataLoaderManager implements AppModule {
       tasks.push({
         name: 'giving',
         task: () => runGuarded('giving', async () => {
+          const { fetchGivingSummary } = await import('@/services/giving');
           const givingResult = await fetchGivingSummary();
           if (!givingResult.ok) {
             dataFreshness.recordError('giving', 'Giving data unavailable (retaining prior state)');
@@ -1113,20 +1395,28 @@ export class DataLoaderManager implements AppModule {
       });
     }
 
-    if (SITE_VARIANT === 'full') {
+    if (SITE_VARIANT === 'full' && runOncePerViewport('cii-refresh', ['cii', 'strategic-risk'])) {
       try {
-        const cached = await fetchCachedRiskScores().catch(() => null);
+        const mod = await this.ensureCachedRiskScoresMod();
+        const cached = mod ? await mod.fetchCachedRiskScores().catch(() => null) : null;
         if (cached && cached.cii.length > 0) {
           this.refreshCiiAndBrief();
         }
       } catch { /* non-fatal */ }
     }
-    // Intelligence signals: run for any variant that shows these panels
-    if (shouldLoadAny(['cii', 'strategic-risk', 'strategic-posture', 'climate', 'population-exposure', 'security-advisories', 'radiation-watch', 'displacement', 'ucdp-events', 'satellite-fires', 'oref-sirens'])) {
+    // Shared displacement links must hydrate the map even with the panel offscreen.
+    if ((this.ctx.mapLayers.displacement && runOncePerViewport('displacement-layer'))
+      || shouldLoadAny(['cii', 'strategic-risk', 'strategic-posture', 'climate', 'population-exposure', 'security-advisories', 'radiation-watch', 'displacement', 'ucdp-events', 'satellite-fires', 'oref-sirens'])) {
       tasks.push({ name: 'intelligence', task: () => runGuarded('intelligence', () => this.loadIntelligenceSignals()) });
     }
+    // Internet Disruptions has no other gate: the intelligence pass above keys on
+    // panels the tech variant lacks, and loadDataForLayer only runs for the map
+    // layer. Mounting the panel re-runs this pass, so this task delivers to it.
+    if (shouldLoad('internet-disruptions')) {
+      tasks.push({ name: 'outages', task: () => runGuarded('outages', () => this.loadOutages()) });
+    }
 
-    if (SITE_VARIANT === 'full' && (shouldLoad('satellite-fires') || this.ctx.mapLayers.natural)) {
+    if (this.hydratesPanel('satellite-fires', ['full']) && (shouldLoad('satellite-fires') || this.ctx.mapLayers.natural)) {
       // Lock under the map-layer key ('fires') so a hydration load and a
       // loadDataForLayer('fires') toggle one-flight each other instead of
       // double-fetching (loadFirmsData has no internal guard). `name` stays
@@ -1144,16 +1434,31 @@ export class DataLoaderManager implements AppModule {
     if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.storageFacilities) tasks.push({ name: 'storageFacilities', task: () => runGuarded('storageFacilities', () => this.loadStorageFacilities()) });
     if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.canadaAlerts) tasks.push({ name: 'canadaAlerts', task: () => runGuarded('canadaAlerts', () => this.loadCanadaAlerts()) });
     if (SITE_VARIANT !== 'happy' && !isDesktopRuntime() && this.ctx.mapLayers.ais) tasks.push({ name: 'ais', task: () => runGuarded('ais', () => this.loadAisSignals()) });
+    if ((SITE_VARIANT === 'full' && this.ctx.mapLayers.ais) || (this.ctx.panelSettings['ukmto-incidents']?.enabled && shouldLoad('ukmto-incidents'))) {
+      tasks.push({ name: 'ukmtoIncidents', task: () => runGuarded('ukmtoIncidents', () => this.loadUkmtoIncidents()) });
+    }
     if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.cables) tasks.push({ name: 'cables', task: () => runGuarded('cables', () => this.loadCableActivity()) });
     if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.cables) tasks.push({ name: 'cableHealth', task: () => runGuarded('cableHealth', () => this.loadCableHealth()) });
     if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.flights) tasks.push({ name: 'flights', task: () => runGuarded('flights', () => this.loadFlightDelays()) });
     if (SITE_VARIANT !== 'happy' && CYBER_LAYER_ENABLED && this.ctx.mapLayers.cyberThreats) tasks.push({ name: 'cyberThreats', task: () => runGuarded('cyberThreats', () => this.loadCyberThreats()) });
     if (IRAN_ATTACKS_ENABLED && SITE_VARIANT !== 'happy' && !isDesktopRuntime() && (this.ctx.mapLayers.iranAttacks || shouldLoadAny(['cii', 'strategic-risk', 'strategic-posture']))) tasks.push({ name: 'iranAttacks', task: () => runGuarded('iranAttacks', () => this.loadIranEvents()) });
     if (SITE_VARIANT !== 'happy' && (this.ctx.mapLayers.techEvents || SITE_VARIANT === 'tech')) tasks.push({ name: 'techEvents', task: () => runGuarded('techEvents', () => this.loadTechEvents()) });
-    if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.satellites && this.ctx.map?.isGlobeMode?.()) tasks.push({ name: 'satellites', task: () => runGuarded('satellites', () => this.loadSatellites()) });
+    if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.satellites && this.ctx.map?.isGlobeMode?.()) {
+      tasks.push({
+        name: 'satellites',
+        task: async () => {
+          await runGuarded('satellites', () => this.loadSatellites());
+          await this.drainPendingSatelliteReload();
+        },
+      });
+    }
     if (SITE_VARIANT !== 'happy' && this.ctx.mapLayers.webcams) tasks.push({ name: 'webcams', task: () => runGuarded('webcams', () => this.loadWebcams()) });
     if (SITE_VARIANT !== 'happy' && (shouldLoad('sanctions-pressure') || this.ctx.mapLayers.sanctions)) {
       tasks.push({ name: 'sanctions', task: () => runGuarded('sanctions', () => this.loadSanctionsPressure()) });
+    }
+    if (this.ctx.mapLayers.no2Activity) tasks.push({ name: 'no2Activity', task: () => runGuarded('no2Activity', () => this.loadNo2Activity()) });
+    if (this.ctx.mapLayers.reservoirLevels || (this.ctx.panelSettings['reservoir-levels']?.enabled && shouldLoad('reservoir-levels'))) {
+      tasks.push({ name: 'reservoirLevels', task: () => runGuarded('reservoirLevels', () => this.loadReservoirLevels()) });
     }
     if (this.ctx.mapLayers.resilienceScore) {
       if (hasPremiumAccess()) {
@@ -1171,13 +1476,11 @@ export class DataLoaderManager implements AppModule {
       tasks.push({ name: 'radiation', task: () => runGuarded('radiationWatch', () => this.loadRadiationWatch()) });
     }
 
-    // tech-readiness is only seeded on full + tech variants (api/bootstrap.js +
-    // scripts/seed-wb-indicators.mjs); on commodity/finance/energy the 5s fetch
-    // at services/economic/index.ts:694 just times out. shouldLoad() alone is
+    // tech-readiness ships in the full and tech defaults. shouldLoad() alone is
     // not enough — loadAllData(true) on boot (App.ts:1226) bypasses the viewport
-    // check via forceAll. Gate on variant defaults so this only fires where the
-    // seed actually exists.
-    if (isPanelInVariantDefaults('tech-readiness') && shouldLoad('tech-readiness')) {
+    // check via forceAll — so gate on the variant defaults, and also load a
+    // panel the user added on another edition: the seed is global.
+    if ((isPanelInVariantDefaults('tech-readiness') || this.ctx.panelSettings?.['tech-readiness']?.enabled === true) && shouldLoad('tech-readiness')) {
       tasks.push({ name: 'techReadiness', task: () => runGuarded('techReadiness', () => (this.ctx.panels['tech-readiness'] as TechReadinessPanel)?.refresh()) });
     }
     if (SITE_VARIANT !== 'happy' && shouldLoad('thermal-escalation')) {
@@ -1191,15 +1494,22 @@ export class DataLoaderManager implements AppModule {
 
     this.updateSearchIndex();
 
-    if (hasPremiumAccess()) {
+    if (hasPremiumAccess() && runOncePerViewport('premium-briefs', ['daily-market-brief', 'market-implications'])) {
+      // The news task may have released the tiers at first paint. The brief is
+      // built from the headlines and cached for the day, so wait for the late
+      // digest instead of building it from the fallback.
+      await this.waitForNewsLoad();
       await Promise.allSettled([
         this.loadDailyMarketBrief(),
         this.loadMarketImplications(),
       ]);
     }
 
-    const bootstrapTemporal = consumeServerAnomalies();
-    if (bootstrapTemporal.anomalies.length > 0 || bootstrapTemporal.trackedTypes.length > 0) {
+    if (!runOncePerViewport('temporal-baseline', ['cii', 'strategic-risk', 'strategic-posture'])) return;
+    const bootstrapTemporal = await import('@/services/temporal-baseline')
+      .then(({ consumeServerAnomalies }) => consumeServerAnomalies())
+      .catch(() => null);
+    if (bootstrapTemporal && (bootstrapTemporal.anomalies.length > 0 || bootstrapTemporal.trackedTypes.length > 0)) {
       await runSignalAggregator(this.ctx.statusPanel, 'bootstrap temporal anomalies', (aggregator) => aggregator.ingestTemporalAnomalies(bootstrapTemporal.anomalies, bootstrapTemporal.trackedTypes));
       this.callbacks.refreshOpenCountryBrief();
     } else {
@@ -1208,13 +1518,28 @@ export class DataLoaderManager implements AppModule {
   }
 
   async refreshTemporalBaseline(): Promise<void> {
+    const { fetchLiveAnomalies } = await import('@/services/temporal-baseline');
     const { anomalies, trackedTypes } = await fetchLiveAnomalies();
     await runSignalAggregator(this.ctx.statusPanel, 'temporal baseline anomalies', (aggregator) => aggregator.ingestTemporalAnomalies(anomalies, trackedTypes));
     this.callbacks.refreshOpenCountryBrief();
   }
 
   async loadDataForLayer(layer: keyof MapLayers): Promise<void> {
-    if (this.ctx.isDestroyed || this.ctx.inFlight.has(layer)) return;
+    if (this.ctx.isDestroyed) return;
+    if (this.ctx.inFlight.has(layer)) {
+      // If satellites was disabled mid-load and re-enabled before the canceled
+      // request released its in-flight lock, queue a replacement load instead
+      // of silently dropping the re-enable.
+      if (
+        layer === 'satellites'
+        && this.activeSatelliteLoadGeneration !== null
+        && this.activeSatelliteLoadGeneration !== this.satelliteLoadGeneration
+      ) {
+        this.satelliteReloadPending = true;
+      }
+      return;
+    }
+    if (layer === 'satellites') this.satelliteReloadPending = false;
     this.ctx.inFlight.add(layer);
     this.ctx.map?.setLayerLoading(layer, true);
     try {
@@ -1247,7 +1572,7 @@ export class DataLoaderManager implements AppModule {
           await this.loadCyberThreats();
           break;
         case 'ais':
-          await this.loadAisSignals();
+          await Promise.allSettled([this.loadAisSignals(), this.loadUkmtoIncidents()]);
           break;
         case 'cables':
           await Promise.all([this.loadCableActivity(), this.loadCableHealth()]);
@@ -1270,14 +1595,16 @@ export class DataLoaderManager implements AppModule {
           await this.loadPositiveEvents();
           break;
         case 'kindness':
-          this.loadKindnessData();
+          await this.loadKindnessData();
           break;
         case 'iranAttacks':
           await this.loadIranEvents();
           break;
         case 'satellites': {
           await this.loadSatellites();
-          this.loadImageryFootprints();
+          if (!this.ctx.isDestroyed && this.ctx.mapLayers?.satellites !== false && !this.satelliteReloadPending) {
+            this.loadImageryFootprints();
+          }
           break;
         }
         case 'webcams':
@@ -1301,39 +1628,101 @@ export class DataLoaderManager implements AppModule {
         case 'resilienceScore':
           await this.loadResilienceRanking();
           break;
+        case 'no2Activity':
+          await this.loadNo2Activity();
+          break;
+        case 'reservoirLevels':
+          await this.loadReservoirLevels();
+          break;
       }
+    } catch (error) {
+      console.error(`[App] Failed to load layer "${layer}":`, error);
     } finally {
       this.ctx.inFlight.delete(layer);
       this.ctx.map?.setLayerLoading(layer, false);
     }
+    if (layer === 'satellites') {
+      await this.drainPendingSatelliteReload();
+    }
+  }
+
+  private async drainPendingSatelliteReload(): Promise<void> {
+    if (!this.satelliteReloadPending) return;
+    this.satelliteReloadPending = false;
+    if (this.ctx.isDestroyed || this.ctx.mapLayers?.satellites === false) return;
+    await this.loadDataForLayer('satellites');
   }
 
   async loadSatellites(): Promise<void> {
     this.stopSatellitePropagation();
-    const data = await fetchSatelliteTLEs();
-    if (!data || data.length === 0) {
-      // Confirmed empty, expired, or unavailable without last-good data:
-      // clear the layer instead of leaving the previous orbits on the map.
-      this.cachedSatRecs = [];
-      this.ctx.map?.setSatellites([]);
-      return;
-    }
+    const generation = this.satelliteLoadGeneration;
+    this.activeSatelliteLoadGeneration = generation;
     try {
-      this.cachedSatRecs = await initSatRecs(data);
-    } catch (err) {
-      console.error('[satellites] failed to initialize satellite propagation', err);
-      this.cachedSatRecs = [];
-      this.ctx.map?.setSatellites([]);
-      return;
+      let mod: typeof import('@/services/satellites');
+      try {
+        mod = await import('@/services/satellites');
+      } catch (err) {
+        console.error('[satellites] failed to load satellites module', err);
+        return;
+      }
+      const isSatelliteLoadStale = (): boolean => (
+        this.ctx.isDestroyed
+        || this.ctx.mapLayers?.satellites === false
+        || generation !== this.satelliteLoadGeneration
+      );
+      if (isSatelliteLoadStale()) return;
+      const {
+        fetchSatelliteTLEs,
+        initSatRecs,
+        propagatePositions,
+        setTrackedSatelliteTles,
+        startPropagationLoop,
+      } = mod;
+      const data = await fetchSatelliteTLEs();
+      if (isSatelliteLoadStale()) return;
+      if (!data || data.length === 0) {
+        // Confirmed empty, expired, or unavailable without last-good data:
+        // clear the layer instead of leaving the previous orbits on the map.
+        this.cachedSatRecs = [];
+        setTrackedSatelliteTles([]);
+        this.ctx.map?.setSatellites([]);
+        return;
+      }
+      try {
+        this.cachedSatRecs = await initSatRecs(data);
+        if (isSatelliteLoadStale()) {
+          this.cachedSatRecs = [];
+          return;
+        }
+        // The card's element-set lookup follows the records the layer draws, not the last fetch.
+        setTrackedSatelliteTles(data, this.cachedSatRecs);
+      } catch (err) {
+        console.error('[satellites] failed to initialize satellite propagation', err);
+        if (isSatelliteLoadStale()) return;
+        this.cachedSatRecs = [];
+        setTrackedSatelliteTles([]);
+        this.ctx.map?.setSatellites([]);
+        return;
+      }
+      const positions = propagatePositions(this.cachedSatRecs);
+      this.ctx.map?.setSatellites(positions);
+      this.satellitePropagationCleanup = startPropagationLoop(this.cachedSatRecs, (pos) => {
+        if (this.ctx.isDestroyed || this.ctx.mapLayers?.satellites === false) {
+          this.stopSatellitePropagation();
+          return;
+        }
+        this.ctx.map?.setSatellites(pos);
+      }, 3000);
+    } finally {
+      if (this.activeSatelliteLoadGeneration === generation) {
+        this.activeSatelliteLoadGeneration = null;
+      }
     }
-    const positions = propagatePositions(this.cachedSatRecs);
-    this.ctx.map?.setSatellites(positions);
-    this.satellitePropagationCleanup = startPropagationLoop(this.cachedSatRecs, (pos) => {
-      this.ctx.map?.setSatellites(pos);
-    }, 3000);
   }
 
   private stopSatellitePropagation(): void {
+    this.satelliteLoadGeneration += 1;
+    this.satelliteReloadPending = false;
     this.satellitePropagationCleanup?.();
     this.satellitePropagationCleanup = null;
   }
@@ -1342,6 +1731,8 @@ export class DataLoaderManager implements AppModule {
 
   private loadImageryFootprints(retries = 2): void {
     if (!this.ctx.mapLayers.satellites) return;
+    // The satellite pass lookup has the map on its point; the map refetches once it closes.
+    if (holdsViewportRequests()) return;
     if (this.ctx.map?.isGlobeMode()) return;
     const bbox = this.ctx.map?.getBbox();
     if (!bbox) {
@@ -1350,14 +1741,15 @@ export class DataLoaderManager implements AppModule {
       }
       return;
     }
-    void import('@/services/imagery').then(async ({ fetchImageryScenes }) => {
-      try {
+    void import('@/services/imagery')
+      .then(async ({ fetchImageryScenes }) => {
+        if (this.ctx.isDestroyed) return;
         const scenes = await fetchImageryScenes({ bbox, limit: 20 });
-        if (!this.ctx.mapLayers.satellites) return;
+        if (this.ctx.isDestroyed || !this.ctx.mapLayers.satellites) return;
         if (this.ctx.map?.isGlobeMode()) return;
         this.ctx.map?.setImageryScenes(scenes);
-      } catch { /* imagery is best-effort */ }
-    });
+      })
+      .catch(() => { /* imagery is best-effort */ });
   }
 
   stopLayerActivity(layer: keyof MapLayers): void {
@@ -1367,7 +1759,22 @@ export class DataLoaderManager implements AppModule {
     }
   }
 
-  private findFlashLocation(title: string): { lat: number; lon: number } | null {
+  private flashGeoModulePromise: Promise<typeof import('@/config/geo')> | null = null;
+
+  private getFlashGeoModule(): Promise<typeof import('@/config/geo')> {
+    if (!this.flashGeoModulePromise) {
+      this.flashGeoModulePromise = import('@/config/geo').catch((err) => {
+        this.flashGeoModulePromise = null;
+        throw err;
+      });
+    }
+    return this.flashGeoModulePromise;
+  }
+
+  private findFlashLocation(
+    title: string,
+    geo: Pick<typeof import('@/config/geo'), 'INTEL_HOTSPOTS' | 'CONFLICT_ZONES'>,
+  ): { lat: number; lon: number } | null {
     const tokens = tokenizeForMatch(title);
     let bestMatch: { lat: number; lon: number; matches: number } | null = null;
 
@@ -1383,14 +1790,14 @@ export class DataLoaderManager implements AppModule {
       return matches;
     };
 
-    for (const hotspot of INTEL_HOTSPOTS) {
+    for (const hotspot of geo.INTEL_HOTSPOTS) {
       const matches = countKeywordMatches(hotspot.keywords);
       if (matches > 0 && (!bestMatch || matches > bestMatch.matches)) {
         bestMatch = { lat: hotspot.lat, lon: hotspot.lon, matches };
       }
     }
 
-    for (const conflict of CONFLICT_ZONES) {
+    for (const conflict of geo.CONFLICT_ZONES) {
       const matches = countKeywordMatches(conflict.keywords);
       if (matches > 0 && (!bestMatch || matches > bestMatch.matches)) {
         bestMatch = { lat: conflict.center[1], lon: conflict.center[0], matches };
@@ -1411,31 +1818,35 @@ export class DataLoaderManager implements AppModule {
       }
     }
 
+    const candidates: Array<{ item: NewsItem; cacheKey: string }> = [];
     for (const item of items) {
       const cacheKey = `${item.source}|${item.link || item.title}`;
       const lastSeen = this.mapFlashCache.get(cacheKey);
       if (lastSeen && now - lastSeen < this.MAP_FLASH_COOLDOWN_MS) {
         continue;
       }
-
-      const location = this.findFlashLocation(item.title);
-      if (!location) continue;
-
-      this.ctx.map.flashLocation(location.lat, location.lon);
-      this.mapFlashCache.set(cacheKey, now);
+      candidates.push({ item, cacheKey });
     }
+    if (candidates.length === 0) return;
+
+    void this.getFlashGeoModule()
+      .then((geo) => {
+        if (this.ctx.isDestroyed || !this.ctx.map || !getAiFlowSettings().mapNewsFlash) return;
+        const flashNow = Date.now();
+        for (const { item, cacheKey } of candidates) {
+          const lastSeen = this.mapFlashCache.get(cacheKey);
+          if (lastSeen && flashNow - lastSeen < this.MAP_FLASH_COOLDOWN_MS) continue;
+          const location = this.findFlashLocation(item.title, geo);
+          if (!location) continue;
+          this.ctx.map.flashLocation(location.lat, location.lon);
+          this.mapFlashCache.set(cacheKey, flashNow);
+        }
+      })
+      .catch(() => {});
   }
 
   getTimeRangeWindowMs(range: TimeRange): number {
-    const ranges: Record<TimeRange, number> = {
-      '1h': 60 * 60 * 1000,
-      '6h': 6 * 60 * 60 * 1000,
-      '24h': 24 * 60 * 60 * 1000,
-      '48h': 48 * 60 * 60 * 1000,
-      '7d': 7 * 24 * 60 * 60 * 1000,
-      'all': Infinity,
-    };
-    return ranges[range];
+    return TIME_RANGE_MS[range];
   }
 
   filterItemsByTimeRange(items: NewsItem[], range: TimeRange = this.ctx.currentTimeRange): NewsItem[] {
@@ -1471,11 +1882,6 @@ export class DataLoaderManager implements AppModule {
     return this.ctx.newsCategoryPanelKeys.get(category) ?? category;
   }
 
-  private clearNewsSourceCoverage(category: string): void {
-    this.customNewsSourceTotals.delete(category);
-    this.callPanel(this.newsPanelKey(category), 'setSourceCoverage', null);
-  }
-
   private setNewsRefreshDegraded(category: string, degraded: boolean): void {
     this.callPanel(this.newsPanelKey(category), 'setRefreshDegraded', degraded);
   }
@@ -1483,13 +1889,6 @@ export class DataLoaderManager implements AppModule {
   renderNewsForCategory(category: string, items: NewsItem[]): void {
     this.ctx.newsByCategory[category] = items;
     const filteredItems = this.filterItemsByTimeRange(items);
-    const sourceTotal = this.customNewsSourceTotals.get(category);
-    if (sourceTotal !== undefined) {
-      this.callPanel(this.newsPanelKey(category), 'setSourceCoverage', {
-        covered: countRepresentedSources(filteredItems),
-        total: sourceTotal,
-      });
-    }
 
     const panel = this.ctx.newsPanels[category];
     if (!panel) return;
@@ -1511,25 +1910,28 @@ export class DataLoaderManager implements AppModule {
   }
 
   // `isCustom` marks a category from a user-added panel that isn't in the
-  // active variant's preset. The per-variant server digest never carries it, so
-  // it skips the digest-availability gate and fetches directly client-side —
-  // still capped by perFeedFallbackCategoryFeedLimit like any other per-feed
-  // fallback, because nothing bounds how many custom categories a session has
-  // (#5376). The cost is borne only by users who customize.
-  //
-  // That cap is a degraded-mode ceiling for a preset category but the STEADY
-  // STATE for a custom one, so the two diverge in how they spend it (#5873):
-  // a custom category rotates its window across cycles and merges each cycle
-  // into what the panel already shows, and reports the resulting source
-  // coverage on the panel badge. A preset category keeps the fixed prefix and
-  // whole-set replace — it is digest-backed in the normal case, and its
-  // fallback lasts only as long as the outage.
+  // active variant's preset. The active edition's digest does not carry it, so
+  // it reads the digests of the editions that do. Every panel reads only
+  // digests; the one direct fetch left is the desktop outage fallback (KTD9).
+  private queueBreakingNewsCheck(items: NewsItem[], generation: number): void {
+    if (!this.isCurrentNewsLoad(generation)) return;
+    void getBreakingNewsAlertsModule()
+      .then((mod) => {
+        if (this.ctx.isDestroyed || !this.isCurrentNewsLoad(generation)) return;
+        mod.ensureBreakingNewsAlertsInitialized?.();
+        mod.checkBatchForBreakingAlerts(items);
+      })
+      .catch((err) => {
+        console.warn('[News] breaking-news-alerts load failed:', err);
+      });
+  }
+
   private async loadNewsCategory(
     category: string,
     feeds: typeof FEEDS.politics,
     digestSelection: SelectedNewsDigest | null,
     isCustom = false,
-    options: NewsCategoryLoadOptions = { allowDigestPendingFallback: false, recordBaselineSample: true },
+    options: NewsCategoryLoadOptions = { recordBaselineSample: true, digestPending: false },
     generation = this.newsLoadGeneration,
     recordSelectedFreshness: (servedStale: boolean) => void = () => undefined,
   ): Promise<NewsItem[]> {
@@ -1542,7 +1944,6 @@ export class DataLoaderManager implements AppModule {
       if (enabledFeeds.length === 0) {
         recordSelectedFreshness(false);
         delete this.ctx.newsByCategory[category];
-        this.clearNewsSourceCoverage(category);
         if (panel) {
           panel.showError(t('common.allSourcesDisabled'));
         }
@@ -1554,32 +1955,12 @@ export class DataLoaderManager implements AppModule {
       }
       const enabledNames = new Set(enabledFeeds.map(f => f.name));
 
-      // The feeds a direct fetch would actually attempt. `fetchCategoryFeeds`
-      // drops feeds whose declared `lang` isn't the current UI language, so for
-      // a rotating custom category the enabled set is the wrong denominator on
-      // both counts: `europe` declares 47 feeds but only 6 are fetchable for an
-      // English user, so rotating over all 47 would spend ~7 of every 8
-      // twenty-minute cycles fetching nothing, and the coverage badge would sit
-      // at "6/47 sources" permanently — a fresh version of the same lie #5873 is
-      // about. Preset categories keep the full enabled set: they are
-      // digest-backed, and `enabledNames` (which filters digest items by source)
-      // must stay language-blind because the server does not language-filter.
-      const reachableFeeds = isCustom ? filterFeedsByLanguage(enabledFeeds, getCurrentLanguage()) : enabledFeeds;
-      if (isCustom) {
-        this.customNewsSourceTotals.set(category, reachableFeeds.length);
-      }
-
       // Digest branch: server already aggregated feeds — map proto items to client types
       if (digest?.categories && category in digest.categories) {
         recordSelectedFreshness(digestServedStale);
-        // The digest carries every enabled source for the category, so there is
-        // no partial coverage to disclose — clear any badge a prior custom-path
-        // load left behind.
-        this.clearNewsSourceCoverage(category);
-        this.setNewsRefreshDegraded(category, false);
-        const items = (digest.categories[category]?.items ?? [])
-          .map(protoItemToNewsItem)
-          .filter(i => enabledNames.has(i.source));
+        this.setNewsRefreshDegraded(category, digestServedStale);
+        const delivered = (digest.categories[category]?.items ?? []).map(protoItemToNewsItem);
+        const items = delivered.filter(i => enabledNames.has(i.source));
 
         void ingestTrendingHeadlines(items.map(i => ({
           title: i.title,
@@ -1597,17 +1978,22 @@ export class DataLoaderManager implements AppModule {
         // that classifyEvent writes to. Re-firing classifyEvent from every client wastes
         // edge requests even when they're Redis cache hits.
 
-        // #7084: a stale digest replay re-delivers items that already had
-        // their alert opportunity when they were served fresh. The 15-minute
-        // recency gate inside the checker bounds the exposure, but a replay
-        // younger than that would re-fire banners for old events — gate on
-        // the exact selected body's effective freshness, including browser
-        // retained/persisted fallbacks whose stored coverage may say fresh.
-        if (this.isCurrentNewsLoad(generation) && !digestServedStale) {
-          checkBatchForBreakingAlerts(items);
-        }
         this.flashMapForNews(items);
         this.renderNewsForCategory(category, items);
+        // #7084: a stale digest replay re-delivers items that already had
+        // their alert opportunity when they were served fresh. Run in the
+        // background after rendering so an optional alert chunk never delays headlines.
+        if (!digestServedStale) {
+          this.queueBreakingNewsCheck(items, generation);
+        }
+        // #9796: the enabled-source filter dropped digest items, so the panel
+        // has free slots. Fill them, after the digest items are on screen,
+        // from the cached rows of enabled sources the category's top items
+        // left out. A user who turned nothing off never makes this request.
+        if (items.length < delivered.length) {
+          this.fillAfterRender(category, generation, items,
+            this.sourceRowsBelowCap(category, [SITE_VARIANT], delivered, enabledFeeds), delivered.length);
+        }
 
         this.ctx.statusPanel?.updateFeed(category.charAt(0).toUpperCase() + category.slice(1), {
           status: 'ok',
@@ -1625,41 +2011,114 @@ export class DataLoaderManager implements AppModule {
         return items;
       }
 
-      // Preset categories: serve last-known-good while the digest is briefly
-      // unavailable. Custom categories are NEVER in the digest, so this branch
-      // would fire on every refresh after the first load — getStaleNewsItems
-      // reads ctx.newsByCategory, which the prior cycle's direct fetch already
-      // populated — and freeze the panel on stale headlines. Skip it for them
-      // and fall through to the direct fetch; the panel keeps showing its
-      // current batch until fresh data lands (no blank flash).
+      // Cross-edition panel: read the digests of the editions that carry this
+      // category and merge them, source-fair, up to the custom-panel limit.
+      if (isCustom) {
+        const crossEdition = await this.crossEditionCategoryItems(category);
+        if (crossEdition) {
+          // While a carrying edition's digest is missing, its sources keep the
+          // panel's last items instead of dropping out.
+          const deliveredSources = new Set(crossEdition.items.map(i => i.source));
+          const carried = crossEdition.complete ? [] : this.getStaleNewsItems(category)
+            .filter(i => enabledNames.has(i.source) && !deliveredSources.has(i.source));
+          recordSelectedFreshness(crossEdition.servedStale || carried.length > 0);
+          this.setNewsRefreshDegraded(category, crossEdition.servedStale || carried.length > 0);
+          const digestItems = crossEdition.items.filter(i => enabledNames.has(i.source));
+          void ingestTrendingHeadlines(digestItems.map(i => ({
+            title: i.title,
+            pubDate: i.pubDate,
+            pubDateMissing: i.pubDateMissing,
+            source: i.source,
+            link: i.link,
+          })))
+            .catch((err) => {
+              console.warn('[News] ingestTrendingHeadlines failed (chunk load?):', err);
+            });
+          this.flashMapForNews(digestItems);
+          const items = mergeSourceFairNewsItems([...digestItems, ...carried], {
+            maxItems: this.customCategoryMergedItemLimit,
+            enabledSources: enabledNames,
+          });
+          this.renderNewsForCategory(category, items);
+          // Same #7084 gate as the home digest: a stale replay must not re-fire banners.
+          // Run in the background after rendering so the alert chunk never delays headlines.
+          if (!crossEdition.servedStale) {
+            this.queueBreakingNewsCheck(digestItems, generation);
+          }
+          // #9796: the cached rows of enabled sources no carrying edition's
+          // top items include, for the panel's free slots.
+          if (items.length < this.customCategoryMergedItemLimit) {
+            const editions = digestEditionsFor(category).filter(edition => edition !== SITE_VARIANT);
+            this.fillAfterRender(category, generation, items,
+              this.sourceRowsBelowCap(category, editions, crossEdition.items, enabledFeeds), this.customCategoryMergedItemLimit);
+          }
+          this.ctx.statusPanel?.updateFeed(category.charAt(0).toUpperCase() + category.slice(1), {
+            status: 'ok',
+            itemCount: items.length,
+          });
+          return items;
+        }
+      }
+
+      // No digest carries the category in this load: an outage, or a cold
+      // digest still building. Keep the panel's last items while it has any.
       const staleItems = this.getStaleNewsItems(category).filter(i => enabledNames.has(i.source));
-
-      // For a custom category that same set is not "stale headlines to freeze
-      // on" but the CARRY-OVER this cycle accumulates onto: the rotation window
-      // only ever fetches perFeedFallbackCategoryFeedLimit sources, so the
-      // sources it did NOT fetch this time live here (#5873). Snapshotted here,
-      // before any render — renderNewsForCategory overwrites
-      // ctx.newsByCategory, which is what getStaleNewsItems reads, so reading
-      // it later would fold each partial render back into itself.
-      const carryOver = isCustom ? staleItems : [];
-
-      /**
-       * What to actually paint for a given set of freshly fetched items.
-       *
-       * Identity for a preset category — its fallback replaces wholesale, as
-       * before. For a custom one it merges onto the carry-over. Source coverage
-       * is published by renderNewsForCategory after time-range filtering, so
-       * the badge describes what is actually visible.
-       */
-      const mergeForRender = (freshItems: NewsItem[]): NewsItem[] => {
-        if (!isCustom) return freshItems;
-        return mergeRotatedNewsItems(carryOver, freshItems, {
-          maxItems: this.customCategoryMergedItemLimit,
-          enabledSources: enabledNames,
+      if (staleItems.length > 0) {
+        recordSelectedFreshness(true);
+        console.warn(`[News] Digest missing for "${category}", serving stale headlines (${staleItems.length})`);
+        this.setNewsRefreshDegraded(category, true);
+        this.renderNewsForCategory(category, staleItems);
+        this.ctx.statusPanel?.updateFeed(category.charAt(0).toUpperCase() + category.slice(1), {
+          status: 'ok',
+          itemCount: staleItems.length,
         });
-      };
+        return staleItems;
+      }
 
-      // Per-feed fallback: fetch each feed individually (first load or digest unavailable)
+      // The home digest is still in flight: leave the panel loading. The load
+      // pass reloads this category once it settles.
+      if (options.digestPending && !isCustom) return [];
+
+      recordSelectedFreshness(false);
+      if (!this.isNewsOutageFallbackEnabled()) {
+        console.warn(`[News] Digest missing for "${category}", outage fallback off`);
+        this.renderNewsForCategory(category, []);
+        this.ctx.statusPanel?.updateFeed(category.charAt(0).toUpperCase() + category.slice(1), {
+          status: 'error',
+          errorMessage: 'Digest unavailable',
+        });
+        return [];
+      }
+
+      // Desktop outage fallback (KTD9): load the full URL-bearing catalog only
+      // when outage fallback actually runs (preserving caller-provided URLs in
+      // direct unit tests), and fetch a capped, fixed prefix of the catalog
+      // feeds this UI language can read.
+      const hasUrls = enabledFeeds.every((f) => 'url' in f && (f as { url?: unknown }).url !== undefined);
+      const [{ fetchCategoryFeeds, getFeedFailures }, fullFeedsMod] = await Promise.all([
+        getRssModule(),
+        hasUrls ? Promise.resolve(null) : import('@/config/feeds'),
+      ]);
+      const enabledFullFeeds = hasUrls
+        ? (enabledFeeds as unknown as import('@/types').Feed[])
+        : (() => {
+          const catalogFeeds = (isCustom
+            ? fullFeedsMod!.CANONICAL_FEEDS[category]
+            : (fullFeedsMod!.FEEDS[category] ?? fullFeedsMod!.CANONICAL_FEEDS[category])) ?? [];
+          const byName = new Map<string, import('@/types').Feed[]>();
+          for (const feed of catalogFeeds) {
+            const queue = byName.get(feed.name);
+            if (queue) queue.push(feed);
+            else byName.set(feed.name, [feed]);
+          }
+          return enabledFeeds
+            .map((f) => byName.get(f.name)?.shift())
+            .filter((f): f is import('@/types').Feed => f !== undefined);
+        })();
+      const reachableFeeds = filterFeedsByLanguage(enabledFullFeeds, getCurrentLanguage());
+      const fallbackFeeds = this.selectLimitedFeeds(reachableFeeds, this.outageFallbackCategoryFeedLimit);
+      console.warn(`[News] Digest missing for "${category}", outage fallback fetching ${fallbackFeeds.length}/${reachableFeeds.length} feeds`);
+
       const renderIntervalMs = 100;
       let lastRenderTime = 0;
       let renderTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -1674,10 +2133,7 @@ export class DataLoaderManager implements AppModule {
 
       const scheduleRender = (partialItems: NewsItem[]) => {
         if (!panel) return;
-        // Merge BEFORE queueing, not at flush time: rendering the raw partial
-        // would blank the carried-over sources for one frame and then bring
-        // them back, which is the churn the merge exists to avoid.
-        pendingItems = mergeForRender(partialItems);
+        pendingItems = partialItems;
         const elapsed = Date.now() - lastRenderTime;
         if (elapsed >= renderIntervalMs) {
           if (renderTimeout) {
@@ -1696,91 +2152,19 @@ export class DataLoaderManager implements AppModule {
         }
       };
 
-      if (!isCustom && staleItems.length > 0) {
-        recordSelectedFreshness(true);
-        console.warn(`[News] Digest missing for "${category}", serving stale headlines (${staleItems.length})`);
-        this.renderNewsForCategory(category, staleItems);
-        this.ctx.statusPanel?.updateFeed(category.charAt(0).toUpperCase() + category.slice(1), {
-          status: 'ok',
-          itemCount: staleItems.length,
-        });
-        return staleItems;
-      }
-
-      // The per-feed-fallback flag is the kill switch for the digest-down
-      // thundering herd (every preset category fetching at once), so it does NOT
-      // apply to custom categories: those are NEVER in the digest by design and
-      // direct fetch is their only path — gating them here would leave a
-      // customized panel permanently empty rather than degraded. Their blast
-      // radius is bounded by the feed cap below instead.
-      if (!isCustom && !this.isPerFeedFallbackEnabled() && !options.allowDigestPendingFallback) {
-        recordSelectedFreshness(false);
-        console.warn(`[News] Digest missing for "${category}", limited per-feed fallback disabled`);
-        this.renderNewsForCategory(category, []);
-        this.ctx.statusPanel?.updateFeed(category.charAt(0).toUpperCase() + category.slice(1), {
-          status: 'error',
-          errorMessage: 'Digest unavailable',
-        });
-        return [];
-      }
-
-      // Every per-feed fallback is capped, custom categories included. They used
-      // to fetch their full feed set on the theory that a handful of customized
-      // panels carried "no thundering-herd risk" — three of them firing on every
-      // load, uncapped, was 19 direct proxy round-trips (#5376). Nothing bounds
-      // how many custom categories a session can have, so the cap has to be
-      // unconditional.
-      //
-      // WHICH feeds the cap buys is where the two diverge. A preset category
-      // takes the fixed prefix: its fallback is transient, and re-fetching the
-      // same feeds is what makes an outage's repeated attempts idempotent. A
-      // custom category is the ONLY consumer of its feeds and is never in the
-      // digest, so a fixed prefix made the cap PERMANENT — feeds 4..N were
-      // unreachable on every load and every refresh (#5873). It rotates
-      // instead: same request budget, advanced by the cap each cycle, so every
-      // source is reached within ceil(N / cap) cycles.
-      recordSelectedFreshness(false);
-      const rotationCycle = isCustom ? this.newsRotationCycle(category) : 0;
-      const fallbackFeeds = isCustom
-        ? selectRotatingFeedWindow(reachableFeeds, this.perFeedFallbackCategoryFeedLimit, rotationCycle)
-        : this.selectLimitedFeeds(enabledFeeds, this.perFeedFallbackCategoryFeedLimit);
-      if (isCustom) {
-        // Advanced as soon as the window is claimed rather than after the fetch
-        // resolves, so a cycle that fails outright still moves on instead of
-        // retrying the same failing window forever.
-        this.advanceNewsRotationCycle(category, reachableFeeds.length);
-        console.warn(`[News] Custom category "${category}" (not in variant preset), fetching ${fallbackFeeds.length}/${reachableFeeds.length} feeds directly (rotation cycle ${rotationCycle})`);
-      } else if (options.allowDigestPendingFallback) {
-        console.warn(`[News] Digest still pending for "${category}", using limited per-feed fallback (${fallbackFeeds.length}/${enabledFeeds.length} feeds)`);
-      } else if (fallbackFeeds.length < enabledFeeds.length) {
-        console.warn(`[News] Digest missing for "${category}", using limited per-feed fallback (${fallbackFeeds.length}/${enabledFeeds.length} feeds)`);
-      } else {
-        console.warn(`[News] Digest missing for "${category}", using per-feed fallback (${fallbackFeeds.length} feeds)`);
-      }
-
-      const { fetchCategoryFeeds, getFeedFailures } = await getRssModule();
-      const fetchedItems = await fetchCategoryFeeds(fallbackFeeds, {
-        batchSize: this.perFeedFallbackBatchSize,
+      const items = await fetchCategoryFeeds(fallbackFeeds, {
+        batchSize: this.outageFallbackBatchSize,
         onBatch: (partialItems) => {
           scheduleRender(partialItems);
-          // Map flashes and breaking-news alerts fire on the FRESH batch only.
-          // Feeding them the merged set would re-flash and re-alert on every
-          // rotation cycle for headlines the user has already seen.
           this.flashMapForNews(partialItems);
-          if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(partialItems);
+          this.queueBreakingNewsCheck(partialItems, generation);
         },
       });
 
-      // Everything downstream — render, empty-state, baseline, status count and
-      // the value that lands in ctx.allNews — reads the MERGED set, because for
-      // a custom category that is what the panel actually shows. Using the raw
-      // fetch would report this cycle's three sources as the whole category and
-      // hand clustering a set the user isn't looking at.
-      const items = mergeForRender(fetchedItems);
       const failures = getFeedFailures();
       const failedFeeds = fallbackFeeds.filter(f => failures.has(f.name));
-      const windowFailed = fallbackFeeds.length > 0 && failedFeeds.length === fallbackFeeds.length;
-      this.setNewsRefreshDegraded(category, windowFailed);
+      const allFailed = fallbackFeeds.length > 0 && failedFeeds.length === fallbackFeeds.length;
+      this.setNewsRefreshDegraded(category, allFailed);
       this.renderNewsForCategory(category, items);
       if (panel) {
         if (renderTimeout) {
@@ -1794,7 +2178,7 @@ export class DataLoaderManager implements AppModule {
           panel.showError(`${t('common.noNewsAvailable')} (${names} failed)`);
         }
 
-        if (options.recordBaselineSample && !windowFailed) {
+        if (options.recordBaselineSample && !allFailed) {
           try {
             const baseline = await updateBaseline(`news:${category}`, items.length);
             const deviation = calculateDeviation(items.length, baseline);
@@ -1804,7 +2188,7 @@ export class DataLoaderManager implements AppModule {
       }
 
       const feedLabel = category.charAt(0).toUpperCase() + category.slice(1);
-      if (windowFailed) {
+      if (allFailed) {
         const names = failedFeeds.map(f => f.name).join(', ');
         this.ctx.statusPanel?.updateFeed(feedLabel, {
           status: 'error',
@@ -1827,42 +2211,21 @@ export class DataLoaderManager implements AppModule {
         errorMessage: String(error),
       });
       this.ctx.statusPanel?.updateApi('RSS2JSON', { status: 'error' });
-      // A preset category drops its items: its next successful load replaces
-      // them wholesale from the digest, so holding stale ones only risks
-      // presenting them as current.
-      //
-      // A custom category's stored items are its ACCUMULATED rotation coverage,
-      // built one capped window per 20-minute cycle (#5873). Dropping them
-      // sends the next cycle back to carry-over-less, so a single transient
-      // error — a chunk-load hiccup is enough — silently restarts the hour it
-      // takes to cover a ten-source panel. Keep them: the next cycle merges
-      // onto them, and the status panel already reports the error.
-      if (!isCustom) {
-        recordSelectedFreshness(false);
-        delete this.ctx.newsByCategory[category];
-        return [];
-      }
-
-      recordSelectedFreshness(true);
-      this.setNewsRefreshDegraded(category, true);
-      const enabledNames = new Set(
-        (feeds ?? [])
-          .filter(feed => !this.ctx.disabledSources.has(feed.name))
-          .map(feed => feed.name),
-      );
-      return this.getStaleNewsItems(category).filter(item => enabledNames.has(item.source));
+      // The next successful load replaces the items wholesale from a digest,
+      // so holding stale ones only risks presenting them as current.
+      recordSelectedFreshness(false);
+      delete this.ctx.newsByCategory[category];
+      return [];
     }
   }
 
   private async loadIntelNews(
     digestSelection: SelectedNewsDigest | null,
-    allowDigestPendingFallback: boolean,
-    options: NewsIntelLoadOptions = { recordBaselineSample: true },
+    options: NewsIntelLoadOptions = { recordBaselineSample: true, digestPending: false },
     generation = this.newsLoadGeneration,
     recordSelectedFreshness: (servedStale: boolean) => void = () => undefined,
+    recordCrossEditionMiss: (missed: boolean) => void = () => undefined,
   ): Promise<NewsItem[]> {
-    const digest = digestSelection?.digest;
-    const digestServedStale = digestSelection?.servedStale ?? true;
     const enabledIntelSources = INTEL_SOURCES.filter(f => !this.ctx.disabledSources.has(f.name));
     const enabledIntelNames = new Set(enabledIntelSources.map(f => f.name));
     const intelPanel = this.ctx.newsPanels['intel'];
@@ -1874,18 +2237,50 @@ export class DataLoaderManager implements AppModule {
       return [];
     }
 
+    // The server builds intel into the full edition's digest only, so an Intel
+    // Feed added on another edition reads that one.
+    const readsFullEdition = SITE_VARIANT !== 'full' && !(digestSelection?.digest.categories && 'intel' in digestSelection.digest.categories);
+    let selection = digestSelection;
+    if (readsFullEdition) {
+      // A superseded load must not replace the newer load's fetch or
+      // re-render its live list as cached headlines.
+      if (!this.isCurrentNewsLoad(generation)) return [];
+      // One fetch per load: the pending pass starts it without holding the
+      // home-digest replay, and the final pass awaits the same request.
+      if (this.fullEditionIntel?.generation !== generation) {
+        this.fullEditionIntel = { generation, selection: this.selectEditionDigest('full', getCurrentLanguage()) };
+      }
+      if (!options.digestPending) {
+        selection = await this.fullEditionIntel.selection;
+        // A newer load (a source toggle, say) may have started during the fetch.
+        if (!this.isCurrentNewsLoad(generation)) return [];
+        // This edition's digest can land while the full one is down; the load must stay retryable.
+        recordCrossEditionMiss(!(selection?.digest.categories && 'intel' in selection.digest.categories));
+      }
+    }
+    const digest = selection?.digest;
+    const digestServedStale = selection?.servedStale ?? true;
+
     if (digest?.categories && 'intel' in digest.categories) {
       recordSelectedFreshness(digestServedStale);
+      this.setNewsRefreshDegraded('intel', digestServedStale);
       // Digest branch for intel
       const intel = (digest.categories['intel']?.items ?? [])
         .map(protoItemToNewsItem)
         .filter(i => enabledIntelNames.has(i.source));
       // #7084: same effective-freshness and request-generation gate as the
       // category digest branch above.
-      if (this.isCurrentNewsLoad(generation) && !digestServedStale) {
-        checkBatchForBreakingAlerts(intel);
+      if (!digestServedStale) {
+        this.queueBreakingNewsCheck(intel, generation);
       }
       this.renderNewsForCategory('intel', intel);
+      // #9796: as for the category digest above. The server reads intel
+      // sources from the full edition.
+      if (intel.length < (digest.categories['intel']?.items ?? []).length) {
+        const delivered = (digest.categories['intel']?.items ?? []).map(protoItemToNewsItem);
+        this.fillAfterRender('intel', generation, intel,
+          this.sourceRowsBelowCap('intel', ['full'], delivered, enabledIntelSources), delivered.length);
+      }
       if (intelPanel && options.recordBaselineSample) {
         try {
           const baseline = await updateBaseline('news:intel', intel.length);
@@ -1902,6 +2297,7 @@ export class DataLoaderManager implements AppModule {
     if (staleIntel.length > 0) {
       recordSelectedFreshness(true);
       console.warn(`[News] Intel digest missing, serving stale headlines (${staleIntel.length})`);
+      this.setNewsRefreshDegraded('intel', true);
       this.renderNewsForCategory('intel', staleIntel);
       if (intelPanel && options.recordBaselineSample) {
         try {
@@ -1914,26 +2310,33 @@ export class DataLoaderManager implements AppModule {
       return staleIntel;
     }
 
-    if (!this.isPerFeedFallbackEnabled() && !allowDigestPendingFallback) {
+    if (options.digestPending) return [];
+
+    if (!this.isNewsOutageFallbackEnabled()) {
       recordSelectedFreshness(false);
-      console.warn('[News] Intel digest missing, limited per-feed fallback disabled');
-      delete this.ctx.newsByCategory['intel'];
+      console.warn('[News] Intel digest missing, outage fallback off');
+      this.renderNewsForCategory('intel', []);
       this.ctx.statusPanel?.updateFeed('Intel', { status: 'error', errorMessage: 'Digest unavailable' });
       return [];
     }
 
     recordSelectedFreshness(false);
-    const fallbackIntelFeeds = this.selectLimitedFeeds(enabledIntelSources, this.perFeedFallbackIntelFeedLimit);
-    if (allowDigestPendingFallback) {
-      console.warn(`[News] Intel digest still pending, using limited per-feed fallback (${fallbackIntelFeeds.length}/${enabledIntelSources.length} feeds)`);
-    } else if (fallbackIntelFeeds.length < enabledIntelSources.length) {
-      console.warn(`[News] Intel digest missing, using limited per-feed fallback (${fallbackIntelFeeds.length}/${enabledIntelSources.length} feeds)`);
-    }
 
     let intel: NewsItem[];
     try {
-      const { fetchCategoryFeeds } = await getRssModule();
-      intel = await fetchCategoryFeeds(fallbackIntelFeeds, { batchSize: this.perFeedFallbackBatchSize });
+      const [{ fetchCategoryFeeds }, fullFeedsMod] = await Promise.all([
+        getRssModule(),
+        import('@/config/feeds'),
+      ]);
+      const enabledFullIntelSources = fullFeedsMod.INTEL_SOURCES.filter(
+        (f) => !this.ctx.disabledSources.has(f.name),
+      );
+      const fallbackIntelFeeds = this.selectLimitedFeeds(
+        enabledFullIntelSources,
+        this.outageFallbackIntelFeedLimit,
+      );
+      console.warn(`[News] Intel digest missing, outage fallback fetching ${fallbackIntelFeeds.length}/${enabledFullIntelSources.length} feeds`);
+      intel = await fetchCategoryFeeds(fallbackIntelFeeds, { batchSize: this.outageFallbackBatchSize });
     } catch (e) {
       recordSelectedFreshness(false);
       delete this.ctx.newsByCategory['intel'];
@@ -1941,7 +2344,7 @@ export class DataLoaderManager implements AppModule {
       return [];
     }
 
-    if (this.isCurrentNewsLoad(generation)) checkBatchForBreakingAlerts(intel);
+    this.queueBreakingNewsCheck(intel, generation);
     this.renderNewsForCategory('intel', intel);
     if (intelPanel && options.recordBaselineSample) {
       try {
@@ -1959,10 +2362,10 @@ export class DataLoaderManager implements AppModule {
    * Panel-driven, not variant-driven: the active variant's preset categories
    * PLUS any extra categories required by enabled news panels the user added
    * beyond the preset (e.g. Tech panels customized into `full`). Custom
-   * categories aren't in the per-variant server digest, so they're flagged
-   * `isCustom` and fetched directly client-side in loadNewsCategory().
+   * categories aren't in the active edition's digest, so they're flagged
+   * `isCustom` and read from the editions that carry them in loadNewsCategory().
    */
-  private resolveEnabledNewsCategories(): ResolvedCategory[] {
+  private resolveEnabledNewsCategories(): ResolvedCategory<FeedMeta>[] {
     return resolveNewsCategories(
       FEEDS,
       CANONICAL_FEEDS,
@@ -1989,8 +2392,18 @@ export class DataLoaderManager implements AppModule {
    */
   private shouldHydrateNews(forceAll: boolean): boolean {
     if (forceAll || this.loadedNewsSignature === null) return true;
-    const current = newsWorkListSignature(this.resolveEnabledNewsCategories(), this.ctx.disabledSources);
+    const current = newsWorkListSignature(
+      this.newsWorkList(this.resolveEnabledNewsCategories(), this.hydratesPanel('intel', ['full'])),
+      this.ctx.disabledSources,
+    );
     return current !== this.loadedNewsSignature;
+  }
+
+  // Intel loads beside the categories, so it joins the work-list signature:
+  // otherwise adding the Intel Feed panel outside the full variant would not
+  // re-arm the news load until the next scheduled tick.
+  private newsWorkList(categories: readonly { key: string }[], loadsIntel: boolean): readonly { key: string }[] {
+    return loadsIntel ? [...categories, { key: 'intel-sources' }] : categories;
   }
 
   /**
@@ -2026,6 +2439,7 @@ export class DataLoaderManager implements AppModule {
     }
 
     const startedAt = import.meta.env.VITE_E2E === '1' ? performance.now() : 0;
+    const { clusterNewsHybrid, clusterNewsWithWorkerFallback } = await import('@/services/clustering');
     const clusters = selectedPath === 'hybrid'
       ? await clusterNewsHybrid(items, { shouldContinue: () => this.isCurrentNewsLoad(generation) })
       : await clusterNewsWithWorkerFallback(items, {
@@ -2093,7 +2507,64 @@ export class DataLoaderManager implements AppModule {
     return generation === this.committedNewsGeneration && !servedStale;
   }
 
-  async loadNews(): Promise<void> {
+  /**
+   * The `news` hydration task. It resolves at the category first paint, not
+   * when a slow digest finally lands: the digest may take up to
+   * digestRequestTimeoutMs (25 s), and every later hydration tier — on mobile,
+   * every later task — would wait behind it. The load keeps running after the
+   * task resolves. A pass that asks for news meanwhile is replayed when the
+   * load ends, so a category change made during the wait is not dropped.
+   */
+  private newsHydrationTask(forceAll: boolean): Promise<void> {
+    if (this.ctx.isDestroyed) return Promise.resolve();
+    if (this.ctx.inFlight.has('news')) {
+      this.newsHydrationReplay = { forceAll: (this.newsHydrationReplay?.forceAll ?? false) || forceAll };
+      return Promise.resolve();
+    }
+    this.ctx.inFlight.add('news');
+    let releasedAtFirstPaint = false;
+    let markFirstPaint!: () => void;
+    const firstPaint = new Promise<void>((resolve) => {
+      markFirstPaint = () => { releasedAtFirstPaint = true; resolve(); };
+    });
+    const load = (async () => {
+      try {
+        await this.loadNews({ onFirstPaint: markFirstPaint });
+        // runLoadAllData indexed search when the task resolved, before these
+        // headlines were committed.
+        if (releasedAtFirstPaint && !this.ctx.isDestroyed) this.updateSearchIndex();
+      } catch (e) {
+        if (!this.ctx.isDestroyed) console.error('[App] news failed:', e);
+      } finally {
+        this.ctx.inFlight.delete('news');
+        this.activeNewsLoad = null;
+        const replay = this.newsHydrationReplay;
+        this.newsHydrationReplay = null;
+        if (replay && !this.ctx.isDestroyed && this.shouldHydrateNews(replay.forceAll)) {
+          void this.newsHydrationTask(replay.forceAll);
+        }
+      }
+    })();
+    this.activeNewsLoad = load;
+    return Promise.race([load, firstPaint]);
+  }
+
+  /**
+   * Whether a loadAllData() pass should run the news task. While a news load
+   * is running, the pass always does, so newsHydrationTask can record a
+   * replay: `loadedNewsSignature` still describes the PREVIOUS load, and a
+   * user returning to it mid-load would otherwise be skipped.
+   */
+  private wantsNewsHydration(forceAll: boolean): boolean {
+    return this.ctx.inFlight.has('news') || this.shouldHydrateNews(forceAll);
+  }
+
+  /** Resolves once no news hydration load (or its replay) is running. */
+  private async waitForNewsLoad(): Promise<void> {
+    while (this.activeNewsLoad) await this.activeNewsLoad;
+  }
+
+  async loadNews(options: { onFirstPaint?: () => void } = {}): Promise<void> {
     const generation = this.beginNewsLoad();
     // Reset happy variant accumulator for fresh pipeline run
     if (SITE_VARIANT === 'happy') {
@@ -2107,7 +2578,15 @@ export class DataLoaderManager implements AppModule {
       return null;
     });
     const fallbackKey = this.digestCacheKey();
-    const fallbackDigest = this.getRetainedDigest(fallbackKey) ?? await this.loadPersistedDigest(fallbackKey);
+    const retainedDigest = this.getRetainedDigest(fallbackKey);
+    const savedDigest = retainedDigest ?? await this.loadPersistedDigest(fallbackKey);
+    // The entry script already fetched the first panel's category on its own
+    // (first-headlines-prefetch.ts). Until this session's first digest lands
+    // it stands in for that category, newer than anything persisted, so the
+    // headlines painted during boot stay on screen once the real panel mounts.
+    // It is served as stale: no alerts, no baseline sample, never persisted.
+    const headlinesPreview = retainedDigest ? null : primedFirstHeadlines(SITE_VARIANT, getCurrentLanguage());
+    const fallbackDigest = withFirstHeadlinesPreview(savedDigest, headlinesPreview);
     const fallbackSelection = fallbackDigest
       ? { digest: fallbackDigest, servedStale: true }
       : null;
@@ -2119,9 +2598,11 @@ export class DataLoaderManager implements AppModule {
     const disabledAtLoadStart = new Set(this.ctx.disabledSources);
 
     const maxCategoryConcurrency = SITE_VARIANT === 'tech' ? 4 : 5;
+    const loadsIntel = this.hydratesPanel('intel', ['full']);
     const categoryConcurrency = Math.max(1, Math.min(maxCategoryConcurrency, categories.length));
     const categoryServedStale = new Map<string, boolean>();
     let intelServedStale = false;
+    let intelCrossEditionMissed = false;
     const newsPass = await runNewsLoadPass(
       {
         categories,
@@ -2129,8 +2610,7 @@ export class DataLoaderManager implements AppModule {
         digestPromise,
         fallbackDigest: fallbackSelection,
         digestGraceMs: this.digestFirstPaintGraceMs,
-        allowPendingPerFeedFallback: this.isPerFeedFallbackEnabled(),
-        hasDigestCategory: (selection, key) => Boolean(selection.digest.categories && key in selection.digest.categories),
+        onFirstPaint: options.onFirstPaint,
         loadCategory: ({ key, feeds, isCustom }, selection, options) => (
           this.loadNewsCategory(
             key,
@@ -2142,14 +2622,14 @@ export class DataLoaderManager implements AppModule {
             servedStale => categoryServedStale.set(key, servedStale),
           )
         ),
-        loadIntel: SITE_VARIANT === 'full'
-          ? (selection, allowDigestPendingFallback, options) => (
+        loadIntel: loadsIntel
+          ? (selection, options) => (
             this.loadIntelNews(
               selection,
-              allowDigestPendingFallback,
               options,
               generation,
               servedStale => { intelServedStale = servedStale; },
+              missed => { intelCrossEditionMissed = missed; },
             )
           )
           : undefined,
@@ -2164,7 +2644,7 @@ export class DataLoaderManager implements AppModule {
     const { categoryItemsByKey, intelItems } = newsPass;
 
     // An older load can finish after a newer request because digest and
-    // per-feed fallbacks have independent latency. It must not replace the
+    // the outage fallback have independent latency. It must not replace the
     // newer request's data or the notification freshness paired with it.
     if (!this.isCurrentNewsLoad(generation)) return;
 
@@ -2182,7 +2662,7 @@ export class DataLoaderManager implements AppModule {
       collectedNews.push(...items);
     }
 
-    if (SITE_VARIANT === 'full') {
+    if (loadsIntel) {
       collectedNews.push(...intelItems);
     }
 
@@ -2197,27 +2677,37 @@ export class DataLoaderManager implements AppModule {
     // A digest outage lands none of those, and it has two shapes. The obvious one
     // is a failed request. The one that bites is a 200 carrying an empty or partial
     // `categories` map — non-null, so a plain null check would call it landed. Both
-    // render every preset category empty on web (`newsPerFeedFallback` is off), and
+    // render every preset category empty on web (web has no outage fallback), and
     // recording either would make the gate treat an empty dashboard as "already
     // loaded" and suppress every retry until RefreshScheduler's 20-minute tick.
     // Leaving the signature unset keeps the next trigger a real retry — the recovery
     // the pre-gate double-load provided by accident, now deliberate.
     //
-    // Coverage is measured over PRESET categories only: a custom category succeeds
-    // on its own direct-fetch path, so counting it would let one customized panel
-    // mask an outage for every other category in the work-list.
+    // Coverage is measured over PRESET categories only: a custom category reads
+    // other editions' digests, so counting it would let one customized panel
+    // mask an outage of this edition's digest for every other category.
     //
     // Set here rather than in a `finally` so a load that threw on the way in stays
     // retryable too, and before the post-load intelligence tail so a failure there
     // doesn't force a re-fetch of news that already arrived. The disabled-source set
     // is the one snapshotted at load start, so a source toggled mid-load compares
     // unequal on the next trigger instead of being swallowed.
+    //
+    // The one-category preview is not a load either. When the digest failed
+    // and nothing was saved, the preview is all this run has: its category
+    // came from it directly (digest failed within the grace window) or as the
+    // panel's stale items (failed after). Neither counts, so the next trigger
+    // retries instead of leaving every other panel empty until the 20-minute tick.
+    const previewStoodAlone = headlinesPreview !== null && savedDigest === null
+      && (!newsPass.finalDigest || newsPass.finalDigest.digest === headlinesPreview);
     const digestCategories = newsPass.finalDigest?.digest.categories ?? {};
-    const digestCovered = categories.some(({ key, isCustom }) => !isCustom && key in digestCategories);
-    const anyItemsCollected = collectedNews.length > 0;
+    const digestCovered = !previewStoodAlone
+      && categories.some(({ key, isCustom }) => !isCustom && key in digestCategories);
+    const previewItemCount = previewStoodAlone ? categoryItemsByKey.get(FIRST_HEADLINES_CATEGORY)?.length ?? 0 : 0;
+    const anyItemsCollected = collectedNews.length - previewItemCount > 0;
     const noCategoriesToLoad = categories.length === 0;
-    const landed = digestCovered || anyItemsCollected || noCategoriesToLoad;
-    if (landed) this.loadedNewsSignature = newsWorkListSignature(categories, disabledAtLoadStart);
+    const landed = (digestCovered || anyItemsCollected || noCategoriesToLoad) && !intelCrossEditionMissed;
+    if (landed) this.loadedNewsSignature = newsWorkListSignature(this.newsWorkList(categories, loadsIntel), disabledAtLoadStart);
     this.ctx.initialLoadComplete = true;
 
     this.ctx.map?.updateHotspotActivity(this.ctx.allNews);
@@ -2246,28 +2736,47 @@ export class DataLoaderManager implements AppModule {
       // has a scheduled refresh). callPanel() queues instead, and panel-layout
       // replays on lazy load. Both renders are safe while detached.
       this.callPanel('insights', 'updateInsights', this.ctx.latestClusters);
+      this.callPanel('media-perspective', 'updateClusters', this.ctx.latestClusters);
       if (isPanelInVariantDefaults('threat-timeline')) {
         this.callPanel('threat-timeline', 'refresh', this.ctx.latestClusters);
       }
 
-      hydrateGeoHubPanelFromClusters(
+      void hydrateGeoHubPanelFromClusters(
         this.ctx.panels['geo-hubs'] as GeoHubsPanel | undefined,
         this.ctx.latestClusters,
         { allowEmpty: true },
-      );
+      ).catch((err) => {
+        console.error('[App] geo-hub activity hydration failed:', err);
+      });
       this.applyTechHubActivities();
 
-      const geoLocated = this.ctx.latestClusters
-        .filter((c): c is typeof c & { lat: number; lon: number } => c.lat != null && c.lon != null)
-        .map(c => ({
-          lat: c.lat,
-          lon: c.lon,
-          title: c.primaryTitle,
-          threatLevel: c.threat?.level ?? 'info',
-          timestamp: c.lastUpdated,
-          // #9213: the verdict the News panel shows for this cluster.
-          corroboration: assessCorroboration(evidenceFromCluster(c)),
-        }));
+      const locatedClusters = this.ctx.latestClusters
+        .filter((c): c is typeof c & { lat: number; lon: number } => c.lat != null && c.lon != null);
+      let assessCorroboration: typeof import('@/utils/corroboration-flag').assessCorroboration | null = null;
+      let evidenceFromCluster: typeof import('@/utils/corroboration-flag').evidenceFromCluster | null = null;
+      if (locatedClusters.length > 0) {
+        try {
+          const mod = await import('@/utils/corroboration-flag');
+          assessCorroboration = mod.assessCorroboration;
+          evidenceFromCluster = mod.evidenceFromCluster;
+        } catch (err) {
+          // Keep committed clusters, Insights, Threat Timeline, and map pins intact
+          // if the optional corroboration-flag chunk fails to load.
+          console.warn('[App] Corroboration flag chunk failed to load; plotting news pins without verdict:', err);
+        }
+      }
+      if (!this.isCurrentNewsLoad(generation)) return;
+      const geoLocated = locatedClusters.map(c => ({
+        lat: c.lat,
+        lon: c.lon,
+        title: c.primaryTitle,
+        threatLevel: c.threat?.level ?? 'info',
+        timestamp: c.lastUpdated,
+        // #9213: the verdict the News panel shows for this cluster.
+        ...(assessCorroboration && evidenceFromCluster
+          ? { corroboration: assessCorroboration(evidenceFromCluster(c)) }
+          : {}),
+      }));
       if (geoLocated.length > 0 || landed) {
         this.ctx.map?.setNewsLocations(geoLocated);
       }
@@ -2281,7 +2790,8 @@ export class DataLoaderManager implements AppModule {
 
     // Happy variant: run multi-stage positive news pipeline + map layers
     if (SITE_VARIANT === 'happy') {
-      await this.loadHappySupplementaryAndRender();
+      await this.loadHappySupplementaryAndRender(generation);
+      if (!this.isCurrentNewsLoad(generation)) return;
       await Promise.allSettled([
         this.ctx.mapLayers.positiveEvents ? this.loadPositiveEvents() : Promise.resolve(),
         this.ctx.mapLayers.kindness ? Promise.resolve(this.loadKindnessData()) : Promise.resolve(),
@@ -2299,6 +2809,19 @@ export class DataLoaderManager implements AppModule {
     const generation = ++this._stockAnalysisGeneration;
 
     try {
+      const [
+        { fetchStockAnalysesForTargets, getStockAnalysisTargets },
+        {
+          fetchStockAnalysisHistory,
+          getLatestStockAnalysisSnapshots,
+          getMissingOrStaleStockAnalysisSymbols,
+          hasFreshStockAnalysisHistory,
+          mergeStockAnalysisHistory,
+        },
+      ] = await Promise.all([
+        import('@/services/stock-analysis'),
+        import('@/services/stock-analysis-history'),
+      ]);
       const targets = getStockAnalysisTargets();
       const targetSymbols = targets.map((target) => target.symbol);
       const storedHistory = await fetchStockAnalysisHistory(targets.length);
@@ -2358,11 +2881,16 @@ export class DataLoaderManager implements AppModule {
         .catch((error) => console.error('[StockAnalysis] insider fetch failed:', error));
     } catch (error) {
       console.error('[StockAnalysis] failed:', error);
-      const cachedHistory = await fetchStockAnalysisHistory().catch(() => ({}));
-      const cachedSnapshots = getLatestStockAnalysisSnapshots(cachedHistory);
-      if (cachedSnapshots.length > 0) {
-        panel.renderAnalyses(cachedSnapshots, cachedHistory, 'cached');
-        return;
+      try {
+        const { fetchStockAnalysisHistory, getLatestStockAnalysisSnapshots } = await import('@/services/stock-analysis-history');
+        const cachedHistory = await fetchStockAnalysisHistory().catch(() => ({}));
+        const cachedSnapshots = getLatestStockAnalysisSnapshots(cachedHistory);
+        if (cachedSnapshots.length > 0) {
+          panel.renderAnalyses(cachedSnapshots, cachedHistory, 'cached');
+          return;
+        }
+      } catch (recoveryError) {
+        console.warn('[StockAnalysis] cached recovery import failed:', recoveryError);
       }
       panel.showError('Premium stock analysis is temporarily unavailable.');
     }
@@ -2376,6 +2904,7 @@ export class DataLoaderManager implements AppModule {
     source: 'live' | 'cached',
     generation: number,
   ): Promise<void> {
+    const { fetchInsiderTransactions } = await import('@/services/insider-transactions');
     const results = await Promise.allSettled(symbols.map(s => fetchInsiderTransactions(s)));
     // If another loadStockAnalysis invocation has started while this fetch
     // was in flight, drop the result entirely — both setInsiderData and the
@@ -2401,8 +2930,15 @@ export class DataLoaderManager implements AppModule {
     if (!panel) return;
 
     try {
+      const { getStockAnalysisTargets } = await import('@/services/stock-analysis');
       const targets = getStockAnalysisTargets();
       const targetSymbols = targets.map((target) => target.symbol);
+      const {
+        fetchStockBacktestsForTargets,
+        fetchStoredStockBacktests,
+        getMissingOrStaleStoredStockBacktests,
+        hasFreshStoredStockBacktests,
+      } = await import('@/services/stock-backtest');
       const stored = await fetchStoredStockBacktests(targets.length);
       if (stored.length > 0) {
         panel.renderBacktests(stored, 'cached');
@@ -2438,10 +2974,15 @@ export class DataLoaderManager implements AppModule {
       panel.renderBacktests(combined.length > 0 ? combined : results);
     } catch (error) {
       console.error('[StockBacktest] failed:', error);
-      const stored = await fetchStoredStockBacktests().catch(() => []);
-      if (stored.length > 0) {
-        panel.renderBacktests(stored, 'cached');
-        return;
+      try {
+        const { fetchStoredStockBacktests } = await import('@/services/stock-backtest');
+        const stored = await fetchStoredStockBacktests().catch(() => []);
+        if (stored.length > 0) {
+          panel.renderBacktests(stored, 'cached');
+          return;
+        }
+      } catch (recoveryError) {
+        console.warn('[StockBacktest] cached recovery import failed:', recoveryError);
       }
       panel.showError('Premium stock backtesting is temporarily unavailable.');
     }
@@ -2479,7 +3020,7 @@ export class DataLoaderManager implements AppModule {
     }
     const {
       fetchMultipleStocks, fetchCommodityQuotes, fetchPhysicalDivergence, fetchPhysicalPremiums, fetchSectors, warmCommodityCache, warmSectorCache,
-      fetchCrypto, fetchCryptoSectors, fetchDefiTokens, fetchAiTokens, fetchOtherTokens,
+      fetchCrypto, getLastCryptoUpdatedAt, fetchCryptoSectors, fetchDefiTokens, fetchAiTokens, fetchOtherTokens,
     } = marketMod;
     try {
       const customEntries = getMarketWatchlistEntries();
@@ -2516,6 +3057,10 @@ export class DataLoaderManager implements AppModule {
         }));
         if (isCurrent()) {
           this.ctx.latestMarkets = data;
+          if (data.some(d => d.price !== null)) {
+            const parsedAsOf = hydratedMarkets?.asOf ? Date.parse(hydratedMarkets.asOf) : NaN;
+            this.ctx.latestMarketsUpdatedAt = Number.isFinite(parsedAsOf) && parsedAsOf > 0 ? parsedAsOf : Date.now();
+          }
           marketsPanel?.renderMarkets(data);
         }
         stocksResult = {
@@ -2533,6 +3078,9 @@ export class DataLoaderManager implements AppModule {
         });
         if (isCurrent()) {
           this.ctx.latestMarkets = stocksResult.data;
+          if (stocksResult.data.some(d => d.price !== null) && stocksResult.observedAt != null) {
+            this.ctx.latestMarketsUpdatedAt = stocksResult.observedAt;
+          }
           marketsPanel?.renderMarkets(stocksResult.data, stocksResult.rateLimited, stocksResult.unavailableSymbols);
         }
       }
@@ -2623,19 +3171,24 @@ export class DataLoaderManager implements AppModule {
 
       const commoditiesPanel = this.ctx.panels['commodities'] as CommoditiesPanel | undefined;
       const energyPanel = this.ctx.panels['energy-complex'] as EnergyComplexPanel | undefined;
-      const mapCommodity = (c: MarketData) => ({ symbol: c.symbol, display: c.display, price: c.price, change: c.change, sparkline: c.sparkline });
+      const economicCorrelationPanel = this.ctx.panels['economic-correlation'];
+      const mapCommodity = (c: MarketData) => ({
+        symbol: c.symbol, display: c.display, price: c.price, change: c.change, sparkline: c.sparkline,
+        sparklineIntervalSeconds: c.sparklineIntervalSeconds, sparklineStartAt: c.sparklineStartAt,
+      });
       const energySymbols = new Set(['CL=F', 'BZ=F', 'NG=F']);
       const filterCommodityTape = (data: MarketData[]) => data.filter((item) => item.symbol !== '^VIX' && !energySymbols.has(item.symbol));
       const filterEnergyTape = (data: MarketData[]) => data.filter((item) => energySymbols.has(item.symbol));
 
-      if (commoditiesPanel || energyPanel) {
+      if (commoditiesPanel || energyPanel || economicCorrelationPanel) {
         // Hydrate commodities from bootstrap (same pattern as sectors/markets)
         const hydratedCommodities = getHydratedData('commodityQuotes') as ListCommodityQuotesResponse | undefined;
         const skipFetch = stockAvailability.skipCommodityFetch;
-        let metalsLoaded = skipFetch;
-        let energyLoaded = skipFetch;
+        let metalsLoaded = skipFetch || !commoditiesPanel;
+        let energyLoaded = skipFetch || !energyPanel;
+        let correlationCommoditiesLoaded = skipFetch || !economicCorrelationPanel;
 
-        if (!(metalsLoaded && energyLoaded) && hydratedCommodities?.quotes?.length) {
+        if (!(metalsLoaded && energyLoaded && correlationCommoditiesLoaded) && hydratedCommodities?.quotes?.length) {
           // Warm the circuit-breaker cache so SWR serves stale data if the
           // first scheduled live call fails (bootstrap hydration bypasses the RPC).
           warmCommodityCache(hydratedCommodities);
@@ -2647,9 +3200,19 @@ export class DataLoaderManager implements AppModule {
             price: q.price != null ? q.price : null,
             change: q.change ?? null,
             sparkline: q.sparkline?.length > 0 ? q.sparkline : undefined,
+            sparklineIntervalSeconds: q.sparklineIntervalSeconds,
+            sparklineStartAt: q.sparklineStartAt,
+            priceSource: q.priceSource,
+            priceBasis: q.priceBasis,
+            priceAt: q.priceAt,
           }));
           const commodityMapped = filterCommodityTape(data).map(mapCommodity);
           const energyMapped = filterEnergyTape(data);
+          if (isCurrent() && data.some(d => d.price !== null)) {
+            this.ctx.latestCommodities = data;
+            this.ctx.latestCommoditiesUpdatedAt = Date.now();
+            correlationCommoditiesLoaded = true;
+          }
           if (commoditiesPanel && commodityMapped.some(d => d.price !== null)) {
             commoditiesPanel.renderCommodities(commodityMapped);
             metalsLoaded = true;
@@ -2660,7 +3223,7 @@ export class DataLoaderManager implements AppModule {
           }
         }
 
-        for (let attempt = 0; attempt < 1 && (!metalsLoaded || !energyLoaded); attempt++) {
+        for (let attempt = 0; attempt < 1 && (!metalsLoaded || !energyLoaded || !correlationCommoditiesLoaded); attempt++) {
           const commoditiesResult = await fetchCommodityQuotes(COMMODITIES, {
             onBatch: (partial) => {
               const commodityMapped = filterCommodityTape(partial).map(mapCommodity);
@@ -2671,6 +3234,13 @@ export class DataLoaderManager implements AppModule {
           });
           const commodityMapped = filterCommodityTape(commoditiesResult.data).map(mapCommodity);
           const energyMapped = filterEnergyTape(commoditiesResult.data);
+          if (isCurrent() && commoditiesResult.data.some(d => d.price !== null)) {
+            this.ctx.latestCommodities = commoditiesResult.data;
+            if (commoditiesResult.observedAt != null) {
+              this.ctx.latestCommoditiesUpdatedAt = commoditiesResult.observedAt;
+            }
+            correlationCommoditiesLoaded = true;
+          }
           if (commoditiesPanel && commodityMapped.some(d => d.price !== null)) {
             commoditiesPanel.renderCommodities(commodityMapped);
             metalsLoaded = true;
@@ -2680,8 +3250,8 @@ export class DataLoaderManager implements AppModule {
             energyLoaded = true;
           }
         }
-        if (!metalsLoaded) commoditiesPanel?.renderCommodities([]);
-        if (!energyLoaded) energyPanel?.updateTape([]);
+        if (commoditiesPanel && !metalsLoaded) commoditiesPanel.renderCommodities([]);
+        if (energyPanel && !energyLoaded) energyPanel.updateTape([]);
       }
 
       // Physical premiums + divergence index are Pro (#6436/#6448). Skipping
@@ -2731,6 +3301,18 @@ export class DataLoaderManager implements AppModule {
     try {
       const cryptoPanel = this.ctx.panels['crypto'] as CryptoPanel | undefined;
       const crypto = await fetchCrypto();
+      if (isCurrent() && crypto.length > 0) {
+        this.ctx.latestCrypto = crypto.map((c) => ({
+          symbol: c.symbol,
+          name: c.name,
+          display: c.name || c.symbol,
+          price: c.price,
+          change: c.change,
+          sparkline: c.sparkline,
+        }));
+        const cryptoUpdatedAt = getLastCryptoUpdatedAt();
+        if (cryptoUpdatedAt > 0) this.ctx.latestCryptoUpdatedAt = cryptoUpdatedAt;
+      }
       cryptoPanel?.renderCrypto(crypto);
       this.ctx.statusPanel?.updateApi('CoinGecko', { status: crypto.length > 0 ? 'ok' : 'error' });
     } catch {
@@ -3059,6 +3641,7 @@ export class DataLoaderManager implements AppModule {
   // re-ranks this pool so region matches at positions 16-25 can still promote
   // exactly as if the region had resolved before the fetch (#7778).
   private latestPredictionCandidates: import('@/services/prediction').PredictionMarket[] = [];
+  private predictionMod: typeof import('@/services/prediction') | null = null;
 
   async loadPredictions(): Promise<void> {
     // Capture the region at fetch start: a late region arrival re-ranks the
@@ -3067,7 +3650,8 @@ export class DataLoaderManager implements AppModule {
     const expectedRegion = this.ctx.resolvedLocation;
     const regionGeneration = this.predictionRegionGuard.begin();
     try {
-      const { candidates, displayed } = await fetchPredictionCandidates({ region: expectedRegion });
+      const mod = this.predictionMod ??= await import('@/services/prediction');
+      const { candidates, displayed } = await mod.fetchPredictionCandidates({ region: expectedRegion });
       if (this.ctx.isDestroyed || !this.predictionRegionGuard.isCurrent(regionGeneration)) return;
       this.commitPredictionResults(displayed, candidates);
       void this.runCorrelationAnalysis();
@@ -3097,16 +3681,24 @@ export class DataLoaderManager implements AppModule {
       ? this.latestPredictionCandidates
       : this.ctx.latestPredictions;
     if (pool.length === 0) return;
-    this.predictionRegionGuard.begin();
-    this.commitPredictionResults(reprioritizePredictionMarketsForRegion(pool, region, 15), pool);
+    const generation = this.predictionRegionGuard.begin();
+    if (this.predictionMod) {
+      this.commitPredictionResults(this.predictionMod.reprioritizeMarketsForRegion(pool, region, 15), pool);
+      return;
+    }
+    void import('@/services/prediction')
+      .then((mod) => {
+        this.predictionMod = mod;
+        if (this.ctx.isDestroyed || !this.predictionRegionGuard.isCurrent(generation)) return;
+        this.commitPredictionResults(mod.reprioritizeMarketsForRegion(pool, region, 15), pool);
+      })
+      .catch(() => {});
   }
 
   private commitPredictionResults(
     predictions: import('@/services/prediction').PredictionMarket[],
     candidates?: import('@/services/prediction').PredictionMarket[],
   ): void {
-    this.ctx.latestPredictions = predictions;
-    if (candidates) this.latestPredictionCandidates = candidates;
     this.ctx.latestPredictions = predictions;
     if (candidates) this.latestPredictionCandidates = candidates;
     (this.ctx.panels['polymarket'] as PredictionPanel | undefined)?.renderPredictions(predictions);
@@ -3159,6 +3751,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadImdCycloneMarine(): Promise<import('@/services/imd-cyclone-marine').ImdMappedProducts> {
     try {
+      const { fetchImdCycloneMarine } = await import('@/services/imd-cyclone-marine');
       return await fetchImdCycloneMarine();
     } catch {
       return {
@@ -3174,17 +3767,21 @@ export class DataLoaderManager implements AppModule {
 
   async loadNatural(): Promise<void> {
     const [earthquakeResult, eonetResult, imdResult] = await Promise.allSettled([
-      fetchEarthquakes(),
-      fetchNaturalEvents(30),
+      import('@/services/earthquakes').then(({ fetchEarthquakes }) => fetchEarthquakes()),
+      import('@/services/eonet').then(({ fetchNaturalEvents }) => fetchNaturalEvents(30)),
       this.loadImdCycloneMarine(),
     ]);
 
     if (earthquakeResult.status === 'fulfilled') {
       this.ctx.intelligenceCache.earthquakes = earthquakeResult.value;
       this.ctx.map?.setEarthquakes(earthquakeResult.value);
-      ingestEarthquakes(earthquakeResult.value);
       this.ctx.statusPanel?.updateApi('USGS', { status: 'ok' });
       dataFreshness.recordUpdate('usgs', earthquakeResult.value.length);
+      const geoGeneration = ++this.geoEarthquakeGeneration;
+      const geoMod = await tryLoadGeoConvergenceModule();
+      if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoEarthquakeGeneration) {
+        geoMod.ingestEarthquakes(earthquakeResult.value);
+      }
     } else {
       this.ctx.intelligenceCache.earthquakes = [];
       this.ctx.map?.setEarthquakes([]);
@@ -3284,6 +3881,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadPipelineRegistries(options: { refresh?: boolean } = {}): Promise<void> {
     try {
+      const { ensurePipelineRegistriesHydrated } = await import('@/shared/pipeline-registry-store');
       const registries = await ensurePipelineRegistriesHydrated(options);
       const hasData = Boolean(registries.gas || registries.oil);
       this.ctx.map?.setLayerReady('pipelines', hasData);
@@ -3295,6 +3893,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadStorageFacilities(options: { refresh?: boolean } = {}): Promise<void> {
     try {
+      const { ensureStorageFacilityRegistryHydrated } = await import('@/shared/storage-facility-registry-store');
       const { registry } = await ensureStorageFacilityRegistryHydrated(options);
       const hasData = Boolean(registry?.facilities && Object.keys(registry.facilities).length > 0);
       this.ctx.map?.setLayerReady('storageFacilities', hasData);
@@ -3306,13 +3905,17 @@ export class DataLoaderManager implements AppModule {
 
   async loadCanadaRoads(): Promise<void> {
     try {
+      const [{ fetchCanadaRoads, getCanadaRoadSourceStates }, { isReportableCanadaRoad }] = await Promise.all([
+        import('@/services/canada-roads'),
+        import('@/services/canada-road-report'),
+      ]);
       const records = await fetchCanadaRoads();
       const sourceStates = getCanadaRoadSourceStates();
       const degradedSources = Object.entries(sourceStates)
         .filter(([, state]) => state === 'unavailable' || state === 'malformed')
         .map(([key]) => key);
       this.ctx.map?.setCanadaRoads(records);
-      this.ctx.map?.setLayerReady('canadaRoads', records.length > 0);
+      this.ctx.map?.setLayerReady('canadaRoads', records.some(isReportableCanadaRoad));
       this.ctx.statusPanel?.updateFeed('Canada Roads', {
         status: degradedSources.length > 0 ? 'warning' : 'ok',
         itemCount: records.length,
@@ -3345,7 +3948,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadWeatherAlerts(): Promise<void> {
     const [alertsResult, imdResult] = await Promise.allSettled([
-      fetchWeatherAlerts(),
+      import('@/services/weather').then(({ fetchWeatherAlerts }) => fetchWeatherAlerts()),
       this.loadImdCycloneMarine(),
     ]);
     const nws = alertsResult.status === 'fulfilled' ? alertsResult.value : [];
@@ -3366,6 +3969,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadCanadaAlerts(): Promise<void> {
     try {
+      const { fetchCanadaAlerts } = await import('@/services/canada-alerts');
       const alerts = await fetchCanadaAlerts();
       this.ctx.map?.setCanadaAlerts(alerts);
       this.ctx.map?.setLayerReady('canadaAlerts', alerts.length > 0);
@@ -3383,13 +3987,30 @@ export class DataLoaderManager implements AppModule {
       alertCount: data.alerts?.length ?? 0,
       historyCount24h: data.historyCount24h ?? 0,
     };
-    if (data.alerts?.length) dispatchOrefBreakingAlert(data.alerts);
+    if (data.alerts?.length) {
+      const alerts = data.alerts;
+      void getBreakingNewsAlertsModule()
+        .then((mod) => {
+          if (this.orefDisposed || this.ctx.isDestroyed) return;
+          mod.ensureBreakingNewsAlertsInitialized?.();
+          mod.dispatchOrefBreakingAlert(alerts);
+        })
+        .catch((err) => {
+          console.warn('[Oref] breaking-news-alerts load failed:', err);
+        });
+    }
   };
+
+  /** Set once loadOrefAlerts has imported it, so destroy() can stop its polling. */
+  private orefAlerts: typeof import('@/services/oref-alerts') | null = null;
 
   async loadOrefAlerts(): Promise<void> {
     if (this.orefDisposed) return;
-    this.orefUnsubscribe ??= onOrefAlertsUpdate(this.applyOrefAlerts);
     try {
+      const oref = this.orefAlerts ??= await import('@/services/oref-alerts');
+      if (this.orefDisposed) return;
+      const { fetchOrefAlerts, startOrefPolling, onOrefAlertsUpdate } = oref;
+      this.orefUnsubscribe ??= onOrefAlertsUpdate(this.applyOrefAlerts);
       const data = await fetchOrefAlerts();
       if (this.orefDisposed) return;
       this.applyOrefAlerts(data);
@@ -3404,6 +4025,7 @@ export class DataLoaderManager implements AppModule {
   async loadIntelligenceSignals(): Promise<void> {
     const _desktopLocked = isDesktopRuntime() && !hasPremiumAccess();
     const tasks: Promise<void>[] = [];
+    let protestsUpdated = false;
 
     tasks.push((async () => {
       try {
@@ -3416,27 +4038,25 @@ export class DataLoaderManager implements AppModule {
           this.ctx.map?.setLayerReady('outages', outages.length > 0);
           this.ctx.statusPanel?.updateFeed('NetBlocks', { status: 'ok', itemCount: outages.length });
         }
-        (this.ctx.panels['internet-disruptions'] as InternetDisruptionsPanel)?.setOutages(outages);
-        fetchTrafficAnomalies().then(r => {
-          this.ctx.map?.setTrafficAnomalies(r.anomalies);
-          (this.ctx.panels['internet-disruptions'] as InternetDisruptionsPanel)?.setAnomalies(r.anomalies);
-        }).catch(() => {});
-        fetchDdosAttacks().then(r => {
-          this.ctx.map?.setDdosLocations(r.topTargetLocations ?? []);
-          (this.ctx.panels['internet-disruptions'] as InternetDisruptionsPanel)?.setDdos(r);
-        }).catch(() => {});
+        this.deliverOutagesToPanel(outages);
       } catch (error) {
         console.error('[Intelligence] Outages fetch failed:', error);
         dataFreshness.recordError('outages', String(error));
       }
     })());
 
-    const protestsTask = (async (): Promise<SocialUnrestEvent[]> => {
+    tasks.push((async () => {
       try {
+        const { fetchProtestEvents, getProtestStatus } = await import('@/services/unrest');
         const protestData = await fetchProtestEvents();
+        protestsUpdated = true;
         this.ctx.intelligenceCache.protests = protestData;
         this.callbacks.refreshOpenCountryTimeline?.();
-        ingestProtests(protestData.events);
+        const geoGeneration = ++this.geoProtestGeneration;
+        const geoMod = await tryLoadGeoConvergenceModule();
+        if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoProtestGeneration) {
+          geoMod.ingestProtests(protestData.events);
+        }
         await runSignalAggregator(this.ctx.statusPanel, 'protests', (aggregator) => aggregator.ingestProtests(protestData.events));
         const protestCount = protestData.sources.acled + protestData.sources.gdelt;
         if (protestCount > 0) dataFreshness.recordUpdate('acled', protestCount);
@@ -3452,17 +4072,16 @@ export class DataLoaderManager implements AppModule {
             errorMessage: status.acledConfigured === false ? 'ACLED not configured - using GDELT only' : undefined,
           });
         }
-        return protestData.events;
       } catch (error) {
         console.error('[Intelligence] Protests fetch failed:', error);
         dataFreshness.recordError('acled', String(error));
-        return [];
       }
-    })();
-    tasks.push(protestsTask.then(() => undefined));
+    })());
 
+    const conflictModPromise = import('@/services/conflict');
     const conflictsTask = (async () => {
       try {
+        const { fetchConflictEvents } = await conflictModPromise;
         const conflictData = await fetchConflictEvents();
         this.ctx.intelligenceCache.conflicts = conflictData.events;
         ingestConflictsForCountryData(conflictData.events);
@@ -3478,15 +4097,20 @@ export class DataLoaderManager implements AppModule {
     tasks.push(conflictsTask.then(() => undefined));
 
     const hydratedUcdp = getHydratedData('ucdpEvents') as import('@/services/conflict').HydratedUcdpPayload | undefined;
+    let ucdpReceived = false;
+    let ucdpFromCache = false;
 
     tasks.push((async () => {
       try {
-        const militaryVessels = await getMilitaryVesselsModule();
+        const [militaryFlights, militaryVessels] = await Promise.all([
+          getMilitaryFlightsModule(),
+          getMilitaryVesselsModule(),
+        ]);
         if (militaryVessels.isMilitaryVesselTrackingConfigured()) {
           militaryVessels.initMilitaryVesselStream();
         }
         const [flightData, vesselData] = await Promise.all([
-          fetchMilitaryFlights(),
+          militaryFlights.fetchMilitaryFlights(),
           militaryVessels.fetchMilitaryVessels(),
         ]);
         this.ctx.intelligenceCache.military = {
@@ -3501,11 +4125,15 @@ export class DataLoaderManager implements AppModule {
         };
         this.callbacks.refreshOpenCountryMilitary?.();
         this.callbacks.refreshOpenCountryTimeline?.();
-        fetchUSNIFleetReport().then((report) => {
+        import('@/services/usni-fleet').then(({ fetchUSNIFleetReport }) => fetchUSNIFleetReport()).then((report) => {
           if (report) this.ctx.intelligenceCache.usniFleet = report;
         }).catch(() => {});
-        ingestFlights(flightData.flights);
-        ingestVessels(vesselData.vessels);
+        const geoGeneration = ++this.geoMilitaryGeneration;
+        const geoMod = await tryLoadGeoConvergenceModule();
+        if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoMilitaryGeneration) {
+          geoMod.ingestFlights(flightData.flights);
+          geoMod.ingestVessels(vesselData.vessels);
+        }
         await runSignalAggregator(this.ctx.statusPanel, 'military tracks', (aggregator) => {
           aggregator.ingestFlights(flightData.flights);
           aggregator.ingestVessels(vesselData.vessels);
@@ -3521,13 +4149,13 @@ export class DataLoaderManager implements AppModule {
             itemCount: militaryCount,
           });
         }
-        if (!isInLearningMode()) {
+        if (!(await this.isStillInLearningMode())) {
           await this.runMilitarySurgeAnalysis(flightData.flights);
         }
       } catch (error) {
-        // A teardown that races an in-flight vessel load is a deliberate
+        // A teardown that races an in-flight military load is a deliberate
         // cancellation, not a real fetch failure — don't pollute freshness.
-        if (isVesselRuntimeStoppedError(error)) return;
+        if (isFlightRuntimeStoppedError(error) || isVesselRuntimeStoppedError(error)) return;
         console.error('[Intelligence] Military fetch failed:', error);
         dataFreshness.recordError('opensky', String(error));
       }
@@ -3541,6 +4169,7 @@ export class DataLoaderManager implements AppModule {
         // When its layer is on, skip hydration so fetchUcdpEvents goes to the RPC
         // and returns the full set.
         const wantsFullUcdpSet = this.ctx.mapLayers.ucdpEvents;
+        const { fetchUcdpEvents } = await conflictModPromise;
         const result = await fetchUcdpEvents(wantsFullUcdpSet ? undefined : hydratedUcdp);
         if (!result.success) {
           // listUcdpEvents is a pure Redis-read (gold standard). Retrying returns
@@ -3551,6 +4180,9 @@ export class DataLoaderManager implements AppModule {
         }
         // Keep each source's claims intact, even when ACLED reports an overlapping event.
         const events = result.data;
+        this.ucdpExposure = result.exposure;
+        ucdpReceived = true;
+        ucdpFromCache = result.fromCache;
         const aggregates = !wantsFullUcdpSet ? hydratedUcdp?.aggregates : undefined;
         (this.ctx.panels['ucdp-events'] as UcdpEventsPanel)?.setEvents(
           events,
@@ -3568,6 +4200,7 @@ export class DataLoaderManager implements AppModule {
 
     tasks.push((async () => {
       try {
+        const { fetchUnhcrPopulation } = await import('@/services/displacement');
         const unhcrResult = await fetchUnhcrPopulation();
         if (!unhcrResult.ok) {
           dataFreshness.recordError('unhcr', 'UNHCR displacement unavailable (retaining prior displacement state)');
@@ -3590,6 +4223,7 @@ export class DataLoaderManager implements AppModule {
 
     tasks.push((async () => {
       try {
+        const { fetchInternalDisplacement } = await import('@/services/displacement');
         const internal = await fetchInternalDisplacement();
         if (internal.operations.length === 0) return;
         this.callPanel('displacement', 'setInternalData', internal);
@@ -3605,6 +4239,7 @@ export class DataLoaderManager implements AppModule {
     if (this.ctx.mapLayers.displacement || this.ctx.panelSettings['displacement']?.enabled) {
       tasks.push((async () => {
         try {
+          const { fetchCrossBorderArrivals } = await import('@/services/displacement');
           const crossBorder = await fetchCrossBorderArrivals();
           if (crossBorder.situations.length === 0) return;
           this.callPanel('displacement', 'setCrossBorderData', crossBorder);
@@ -3615,10 +4250,25 @@ export class DataLoaderManager implements AppModule {
           console.error('[Intelligence] UNHCR cross-border fetch failed:', error);
         }
       })());
+      // About 2.5 MB of IDMC events (250 KB gzipped), so it waits for the same switch.
+      tasks.push((async () => {
+        try {
+          const { fetchDisplacementEvents } = await import('@/services/displacement');
+          const events = await fetchDisplacementEvents();
+          if (events.points.length === 0 && events.countries.length === 0) return;
+          this.callPanel('displacement', 'setEventsData', events);
+          if (this.ctx.mapLayers.displacement) {
+            this.ctx.map?.setDisplacementEvents(events);
+          }
+        } catch (error) {
+          console.error('[Intelligence] IDMC displacement events fetch failed:', error);
+        }
+      })());
     }
 
     tasks.push((async () => {
       try {
+        const { fetchClimateAnomalies } = await import('@/services/climate');
         const climateResult = await fetchClimateAnomalies();
         if (!climateResult.ok) {
           dataFreshness.recordError('climate', 'Climate anomalies unavailable (retaining prior climate state)');
@@ -3660,6 +4310,7 @@ export class DataLoaderManager implements AppModule {
     if (!isDesktopRuntime()) {
       tasks.push((async () => {
         try {
+          const { fetchGpsInterference } = await import('@/services/gps-interference');
           const data = await fetchGpsInterference();
           if (!data) {
             this.ctx.intelligenceCache.gpsJamming = [];
@@ -3686,21 +4337,38 @@ export class DataLoaderManager implements AppModule {
     await Promise.allSettled(tasks);
 
     try {
-      const ucdpEvts = (this.ctx.panels['ucdp-events'] as UcdpEventsPanel)?.getEvents?.() || [];
-      const events = [
-        ...(this.ctx.intelligenceCache.protests?.events || []).slice(0, 10).map(e => ({
-          id: e.id, lat: e.lat, lon: e.lon, type: 'conflict' as const, name: e.title || 'Protest',
-        })),
-        ...ucdpEvts.slice(0, 10).map(e => ({
-          id: e.id, lat: e.latitude, lon: e.longitude, type: e.type_of_violence as string, name: `${e.side_a} vs ${e.side_b}`,
-        })),
-      ];
-      if (events.length > 0) {
-        const exposures = await enrichEventsWithExposure(events);
-        this.callPanel('population-exposure', 'setExposures', exposures);
-        if (exposures.length > 0) dataFreshness.recordUpdate('worldpop', exposures.length);
+      const { protests } = this.ctx.intelligenceCache;
+      const ucdpInput = this.ucdpExposure;
+      const perSourceLimit = 10;
+      // Older UCDP snapshots have no precision field. Keep their usable points
+      // visible as pending; unrest still requires confirmed provider precision.
+      const { addExposureCoverage, enrichEventsWithExposure, ucdpExposureEvents } = await import('@/services/population-exposure');
+      const ucdpEvents = ucdpExposureEvents(ucdpInput?.events ?? []);
+      const unrestEvents = (protests?.events ?? []).map(e => ({
+        id: e.id, lat: e.lat, lon: e.lon, type: 'conflict',
+        name: e.city ? `${e.city}, ${e.country}` : e.title,
+        country: e.country, hasPreciseLocation: e.hasPreciseLocation,
+      }));
+      const ucdp = enrichEventsWithExposure(ucdpEvents, perSourceLimit, true);
+      const unrest = enrichEventsWithExposure(unrestEvents, perSourceLimit);
+      const exposures = [...unrest.exposures, ...ucdp.exposures]
+        .sort((a, b) => b.exposedPopulation - a.exposedPopulation);
+      const ucdpCoverage = ucdpInput?.source === 'full-feed' ? ucdp.coverage : ucdpInput?.coverage;
+      const coverage = ucdpCoverage
+        ? (protests ? addExposureCoverage(unrest.coverage, ucdpCoverage) : ucdpCoverage)
+        : (protests ? { ...unrest.coverage, ucdpPending: true } : undefined);
+      if (exposures.length === 0 && (!protests || !ucdpInput)) {
+        this.callPanel('population-exposure', 'showError', t('common.unavailable'));
       } else {
-        this.callPanel('population-exposure', 'setExposures', []);
+        const hasCachedUcdp = ucdp.exposures.length > 0 && (!ucdpReceived || ucdpFromCache);
+        this.callPanel('population-exposure', 'setExposures', exposures, hasCachedUcdp, coverage, {
+          unrest: unrestEvents, ucdp: ucdpEvents, ucdpIsProjection: ucdpInput?.source !== 'full-feed',
+        });
+      }
+      if (!protestsUpdated || !ucdpReceived) {
+        dataFreshness.recordError('worldpop', 'Exposure source data unavailable');
+      } else if (!ucdpFromCache) {
+        dataFreshness.recordUpdate('worldpop', exposures.length);
       }
     } catch (error) {
       console.error('[Intelligence] Population exposure fetch failed:', error);
@@ -3708,8 +4376,35 @@ export class DataLoaderManager implements AppModule {
       dataFreshness.recordError('worldpop', String(error));
     }
 
+    await this.ensureCachedRiskScoresMod();
     this.refreshCiiAndBrief();
     console.log('[Intelligence] All signals loaded; canonical CII state refreshed');
+  }
+
+  /**
+   * Feed the Internet Disruptions panel: outages now, then traffic anomalies and
+   * DDoS summaries as they arrive. Every write goes through callPanel, which
+   * queues for a lazily mounted panel that is still a deferred shell; a direct
+   * `ctx.panels[key]?.set...()` is silently dropped there.
+   */
+  private deliverOutagesToPanel(outages: InternetOutage[]): void {
+    if (this.ctx.isDestroyed) return;
+    this.callPanel('internet-disruptions', 'setOutages', outages);
+    // Deliveries can overlap (hydration pass, map layer, refresh). Only the
+    // newest one commits, so an older request that fails into the breaker's
+    // empty fallback cannot overwrite a newer success. After teardown nothing
+    // commits: callPanel would queue into the shared pendingCalls map.
+    const generation = ++this.outageAuxGeneration;
+    fetchTrafficAnomalies().then(r => {
+      if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
+      this.ctx.map?.setTrafficAnomalies(r.anomalies);
+      this.callPanel('internet-disruptions', 'setAnomalies', r.anomalies);
+    }).catch(() => {});
+    fetchDdosAttacks().then(r => {
+      if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
+      this.ctx.map?.setDdosLocations(r.topTargetLocations ?? []);
+      this.callPanel('internet-disruptions', 'setDdos', r);
+    }).catch(() => {});
   }
 
   async loadOutages(): Promise<void> {
@@ -3718,6 +4413,7 @@ export class DataLoaderManager implements AppModule {
       this.ctx.map?.setOutages(outages);
       this.ctx.map?.setLayerReady('outages', outages.length > 0);
       this.ctx.statusPanel?.updateFeed('NetBlocks', { status: 'ok', itemCount: outages.length });
+      this.deliverOutagesToPanel(outages);
       return;
     }
     try {
@@ -3728,16 +4424,9 @@ export class DataLoaderManager implements AppModule {
       await runSignalAggregator(this.ctx.statusPanel, 'outages', (aggregator) => aggregator.ingestOutages(outages));
       this.ctx.statusPanel?.updateFeed('NetBlocks', { status: 'ok', itemCount: outages.length });
       dataFreshness.recordUpdate('outages', outages.length);
-      (this.ctx.panels['internet-disruptions'] as InternetDisruptionsPanel)?.setOutages(outages);
-      fetchTrafficAnomalies().then(r => {
-        this.ctx.map?.setTrafficAnomalies(r.anomalies);
-        (this.ctx.panels['internet-disruptions'] as InternetDisruptionsPanel)?.setAnomalies(r.anomalies);
-      }).catch(() => {});
-      fetchDdosAttacks().then(r => {
-        this.ctx.map?.setDdosLocations(r.topTargetLocations ?? []);
-        (this.ctx.panels['internet-disruptions'] as InternetDisruptionsPanel)?.setDdos(r);
-      }).catch(() => {});
+      this.deliverOutagesToPanel(outages);
     } catch (error) {
+      if (this.ctx.isDestroyed) return;
       this.callPanel('internet-disruptions', 'showError');
       this.ctx.map?.setLayerReady('outages', false);
       this.ctx.statusPanel?.updateFeed('NetBlocks', { status: 'error' });
@@ -3782,6 +4471,7 @@ export class DataLoaderManager implements AppModule {
       return;
     }
     try {
+      const { fetchIranEvents } = await import('@/services/conflict');
       const events = await fetchIranEvents();
       this.ctx.intelligenceCache.iranEvents = events;
       this.ctx.map?.setIranEvents(events);
@@ -3824,6 +4514,22 @@ export class DataLoaderManager implements AppModule {
       this.ctx.statusPanel?.updateApi('AISStream', { status: 'error' });
       dataFreshness.recordError('ais', String(error));
     }
+  }
+
+  async loadUkmtoIncidents(signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
+    if (SITE_VARIANT !== 'full' && !this.ctx.panelSettings['ukmto-incidents']?.enabled) return;
+    let snapshot;
+    try {
+      const { fetchUkmtoIncidents } = await import('@/services/ukmto-incidents');
+      snapshot = await fetchUkmtoIncidents(signal);
+    } catch (error) {
+      if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
+      throw error;
+    }
+    if (this.ctx.isDestroyed || signal?.aborted) return;
+    this.callPanel('ukmto-incidents', 'setData', snapshot);
+    this.ctx.map?.setUkmtoSnapshot(snapshot);
   }
 
   waitForAisData(): void {
@@ -3871,6 +4577,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadCableHealth(): Promise<void> {
     try {
+      const { fetchCableHealth } = await import('@/services/cable-health');
       const healthData = await fetchCableHealth();
       this.ctx.map?.setCableHealth(healthData.cables);
       const cableIds = Object.keys(healthData.cables);
@@ -3884,32 +4591,37 @@ export class DataLoaderManager implements AppModule {
   }
 
   async loadProtests(): Promise<void> {
-    if (this.ctx.intelligenceCache.protests) {
-      const protestData = this.ctx.intelligenceCache.protests;
-      this.ctx.map?.setProtests(protestData.events);
-      this.ctx.map?.setLayerReady('protests', protestData.events.length > 0);
-      const status = getProtestStatus();
-      this.ctx.statusPanel?.updateFeed('Protests', {
-        status: 'ok',
-        itemCount: protestData.events.length,
-        errorMessage: status.acledConfigured === false ? 'ACLED not configured - using GDELT only' : undefined,
-      });
-      if (status.acledConfigured === true) {
-        this.ctx.statusPanel?.updateApi('ACLED', { status: 'ok' });
-      } else if (status.acledConfigured === null) {
-        this.ctx.statusPanel?.updateApi('ACLED', { status: 'warning' });
-      }
-      this.ctx.statusPanel?.updateApi('GDELT Doc', { status: 'ok' });
-      if (protestData.sources.gdelt > 0) dataFreshness.recordUpdate('gdelt_doc', protestData.sources.gdelt);
-      return;
-    }
     try {
+      const { fetchProtestEvents, getProtestStatus } = await import('@/services/unrest');
+      if (this.ctx.intelligenceCache.protests) {
+        const protestData = this.ctx.intelligenceCache.protests;
+        this.ctx.map?.setProtests(protestData.events);
+        this.ctx.map?.setLayerReady('protests', protestData.events.length > 0);
+        const status = getProtestStatus();
+        this.ctx.statusPanel?.updateFeed('Protests', {
+          status: 'ok',
+          itemCount: protestData.events.length,
+          errorMessage: status.acledConfigured === false ? 'ACLED not configured - using GDELT only' : undefined,
+        });
+        if (status.acledConfigured === true) {
+          this.ctx.statusPanel?.updateApi('ACLED', { status: 'ok' });
+        } else if (status.acledConfigured === null) {
+          this.ctx.statusPanel?.updateApi('ACLED', { status: 'warning' });
+        }
+        this.ctx.statusPanel?.updateApi('GDELT Doc', { status: 'ok' });
+        if (protestData.sources.gdelt > 0) dataFreshness.recordUpdate('gdelt_doc', protestData.sources.gdelt);
+        return;
+      }
       const protestData = await fetchProtestEvents();
       this.ctx.intelligenceCache.protests = protestData;
       this.callbacks.refreshOpenCountryTimeline?.();
       this.ctx.map?.setProtests(protestData.events);
       this.ctx.map?.setLayerReady('protests', protestData.events.length > 0);
-      ingestProtests(protestData.events);
+      const geoGeneration = ++this.geoProtestGeneration;
+      const geoMod = await tryLoadGeoConvergenceModule();
+      if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoProtestGeneration) {
+        geoMod.ingestProtests(protestData.events);
+      }
       await runSignalAggregator(this.ctx.statusPanel, 'protests', (aggregator) => aggregator.ingestProtests(protestData.events));
       const protestCount = protestData.sources.acled + protestData.sources.gdelt;
       if (protestCount > 0) dataFreshness.recordUpdate('acled', protestCount);
@@ -3940,7 +4652,8 @@ export class DataLoaderManager implements AppModule {
   private lastWebcamFetchAt = 0;
 
   async loadWebcams(): Promise<void> {
-    if (!this.ctx.map) return;
+    // The satellite pass lookup has the map on its point; the webcams already drawn stay.
+    if (!this.ctx.map || holdsViewportRequests()) return;
     try {
       const map = this.ctx.map;
       const zoom = Math.max(2, map.getState().zoom ?? 3);
@@ -4005,8 +4718,6 @@ export class DataLoaderManager implements AppModule {
       this.ctx.map?.setMilitaryVessels(vessels, vesselClusters);
       this.ctx.map?.updateMilitaryForEscalation(flights, vessels);
       this.loadCachedPosturesForBanner();
-      const insightsPanel = this.ctx.panels['insights'] as InsightsPanel | undefined;
-      insightsPanel?.setMilitaryFlights(flights);
       const hasData = flights.length > 0 || vessels.length > 0;
       this.ctx.map?.setLayerReady('military', hasData);
       const militaryCount = flights.length + vessels.length;
@@ -4019,12 +4730,15 @@ export class DataLoaderManager implements AppModule {
       return;
     }
     try {
-      const militaryVessels = await getMilitaryVesselsModule();
+      const [militaryFlights, militaryVessels] = await Promise.all([
+        getMilitaryFlightsModule(),
+        getMilitaryVesselsModule(),
+      ]);
       if (militaryVessels.isMilitaryVesselTrackingConfigured()) {
         militaryVessels.initMilitaryVesselStream();
       }
       const [flightData, vesselData] = await Promise.all([
-        fetchMilitaryFlights(),
+        militaryFlights.fetchMilitaryFlights(),
         militaryVessels.fetchMilitaryVessels(),
       ]);
       this.ctx.intelligenceCache.military = {
@@ -4039,25 +4753,27 @@ export class DataLoaderManager implements AppModule {
       };
       this.callbacks.refreshOpenCountryMilitary?.();
       this.callbacks.refreshOpenCountryTimeline?.();
-      fetchUSNIFleetReport().then((report) => {
+      import('@/services/usni-fleet').then(({ fetchUSNIFleetReport }) => fetchUSNIFleetReport()).then((report) => {
         if (report) this.ctx.intelligenceCache.usniFleet = report;
       }).catch(() => {});
       this.ctx.map?.setMilitaryFlights(flightData.flights, flightData.clusters);
       this.ctx.map?.setMilitaryVessels(vesselData.vessels, vesselData.clusters);
-      ingestFlights(flightData.flights);
-      ingestVessels(vesselData.vessels);
+      const geoGeneration = ++this.geoMilitaryGeneration;
+      const geoMod = await tryLoadGeoConvergenceModule();
+      if (geoMod && !this.ctx.isDestroyed && geoGeneration === this.geoMilitaryGeneration) {
+        geoMod.ingestFlights(flightData.flights);
+        geoMod.ingestVessels(vesselData.vessels);
+      }
       await runSignalAggregator(this.ctx.statusPanel, 'military tracks', (aggregator) => {
         aggregator.ingestFlights(flightData.flights);
         aggregator.ingestVessels(vesselData.vessels);
       });
       this.ctx.map?.updateMilitaryForEscalation(flightData.flights, vesselData.vessels);
-      if (!isInLearningMode()) {
+      if (!(await this.isStillInLearningMode())) {
         await this.runMilitarySurgeAnalysis(flightData.flights);
       }
 
       this.loadCachedPosturesForBanner();
-      const insightsPanel = this.ctx.panels['insights'] as InsightsPanel | undefined;
-      insightsPanel?.setMilitaryFlights(flightData.flights);
 
       const hasData = flightData.flights.length > 0 || vesselData.vessels.length > 0;
       this.ctx.map?.setLayerReady('military', hasData);
@@ -4070,9 +4786,9 @@ export class DataLoaderManager implements AppModule {
       this.ctx.statusPanel?.updateApi('OpenSky', { status: 'ok' });
       dataFreshness.recordUpdate('opensky', flightData.flights.length);
     } catch (error) {
-      // A teardown that races an in-flight vessel load is a deliberate
+      // A teardown that races an in-flight military load is a deliberate
       // cancellation, not a real fetch failure — leave feed/api state intact.
-      if (isVesselRuntimeStoppedError(error)) return;
+      if (isFlightRuntimeStoppedError(error) || isVesselRuntimeStoppedError(error)) return;
       this.ctx.map?.setLayerReady('military', false);
       this.ctx.statusPanel?.updateFeed('Military', { status: 'error', errorMessage: String(error) });
       this.ctx.statusPanel?.updateApi('OpenSky', { status: 'error' });
@@ -4085,15 +4801,20 @@ export class DataLoaderManager implements AppModule {
       // military-surge pulls bases-expanded, so keep it off the eager boot graph
       // and make its optional enrichment non-fatal to the military fetch path.
       const { analyzeFlightsForSurge, surgeAlertToSignal, detectForeignMilitaryPresence, foreignPresenceToSignal } = await import('@/services/military-surge');
+      if (this.ctx.isDestroyed) return;
       const surgeAlerts = analyzeFlightsForSurge(flights);
       if (surgeAlerts.length > 0) {
         const surgeSignals = surgeAlerts.map(surgeAlertToSignal);
+        const { addToSignalHistory } = await import('@/services/correlation');
+        if (this.ctx.isDestroyed) return;
         addToSignalHistory(surgeSignals);
         if (this.shouldShowIntelligenceNotifications()) this.showSignalNotification(surgeSignals, 'Military surge');
       }
       const foreignAlerts = detectForeignMilitaryPresence(flights);
       if (foreignAlerts.length > 0) {
         const foreignSignals = foreignAlerts.map(foreignPresenceToSignal);
+        const { addToSignalHistory } = await import('@/services/correlation');
+        if (this.ctx.isDestroyed) return;
         addToSignalHistory(foreignSignals);
         if (this.shouldShowIntelligenceNotifications()) this.showSignalNotification(foreignSignals, 'Foreign presence');
       }
@@ -4104,6 +4825,7 @@ export class DataLoaderManager implements AppModule {
 
   private async loadCachedPosturesForBanner(): Promise<void> {
     try {
+      const { fetchCachedTheaterPosture } = await import('@/services/cached-theater-posture');
       const data = await fetchCachedTheaterPosture();
       if (data && data.postures.length > 0) {
         this.callbacks.renderCriticalBanner(data.postures);
@@ -4217,6 +4939,7 @@ export class DataLoaderManager implements AppModule {
   async loadGovernmentSpending(): Promise<void> {
     const economicPanel = this.ctx.panels['economic'] as EconomicPanel;
     try {
+      const { fetchRecentAwards } = await import('@/services/usa-spending');
       const data = await fetchRecentAwards();
       economicPanel?.updateSpending(data);
       this.ctx.statusPanel?.updateApi('USASpending', { status: data.awards?.length > 0 ? 'ok' : 'error' });
@@ -4236,17 +4959,18 @@ export class DataLoaderManager implements AppModule {
     if (signal?.aborted) return;
     const procurementPanel = this.ctx.panels['global-procurement'] as GlobalProcurementPanel | undefined;
     if (!procurementPanel) return;
+    const isScopedFilterRequest = filters !== undefined && signal !== undefined;
     if (
       filters === undefined
-      && signal === undefined
       && this.activeGlobalTenderScopedGeneration !== null
     ) return;
     const requestGeneration = ++this.globalTenderGeneration;
-    this.activeGlobalTenderScopedGeneration = signal ? requestGeneration : null;
+    this.activeGlobalTenderScopedGeneration = isScopedFilterRequest ? requestGeneration : null;
     const previousGlobalTenderFilters = { ...this.globalTenderFilters };
     const requestFilters = filters ?? this.globalTenderFilters;
     this.globalTenderFilters = { ...requestFilters, cursor: '' };
     let canceledFiltersRestored = false;
+    let markedLoading = false;
     const releaseScopedRequest = () => {
       if (this.activeGlobalTenderScopedGeneration === requestGeneration) {
         this.activeGlobalTenderScopedGeneration = null;
@@ -4261,10 +4985,11 @@ export class DataLoaderManager implements AppModule {
       canceledFiltersRestored = true;
       this.globalTenderFilters = previousGlobalTenderFilters;
     };
-    signal?.addEventListener('abort', () => {
+    const onAbort = () => {
       restoreCanceledFilters();
       releaseScopedRequest();
-    }, { once: true });
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     const isCanceledOrStale = () => {
       restoreCanceledFilters();
       return signal?.aborted === true || requestGeneration !== this.globalTenderGeneration;
@@ -4281,6 +5006,7 @@ export class DataLoaderManager implements AppModule {
       }
       if (isCanceledOrStale()) return;
       procurementPanel.setLoading(true, append);
+      markedLoading = true;
       try {
         const { fetchGlobalTenders } = await import('@/services/global-tenders');
         if (isCanceledOrStale()) return;
@@ -4289,10 +5015,12 @@ export class DataLoaderManager implements AppModule {
         if (!hasPremiumAccess()) {
           if (isCanceledOrStale()) return;
           procurementPanel.clear();
+          markedLoading = false;
           return;
         }
         if (isCanceledOrStale()) return;
         procurementPanel.update(data, append);
+        markedLoading = false;
         if (isCanceledOrStale()) return;
         this.ctx.statusPanel?.updateApi('Global Procurement', {
           status: !data.dataAvailable ? 'error' : ['partial', 'stale'].includes(data.availability) ? 'warning' : 'ok',
@@ -4302,11 +5030,22 @@ export class DataLoaderManager implements AppModule {
         console.warn('[App] Global tenders failed:', error);
         if (isCanceledOrStale()) return;
         procurementPanel.showUnavailable();
+        markedLoading = false;
         if (isCanceledOrStale()) return;
         this.ctx.statusPanel?.updateApi('Global Procurement', { status: 'error' });
       }
     } finally {
+      signal?.removeEventListener('abort', onAbort);
       releaseScopedRequest();
+      if (
+        markedLoading
+        && !isScopedFilterRequest
+        && signal?.aborted === true
+        && requestGeneration === this.globalTenderGeneration
+        && !this.ctx.isDestroyed
+      ) {
+        procurementPanel.setLoading(false);
+      }
     }
   }
 
@@ -4571,6 +5310,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadSocialVelocity(): Promise<void> {
     try {
+      const { fetchSocialVelocity } = await import('@/services/social-velocity');
       const data = await fetchSocialVelocity();
       if (data.posts?.length) {
         const panel = this.ctx.panels['social-velocity'] as SocialVelocityPanel | undefined;
@@ -4656,29 +5396,37 @@ export class DataLoaderManager implements AppModule {
 
       if (this.ctx.latestClusters.length > 0) {
         dataFreshness.recordUpdate('gdelt', this.ctx.latestClusters.length);
-        hydrateGeoHubPanelFromClusters(
+        void hydrateGeoHubPanelFromClusters(
           this.ctx.panels['geo-hubs'] as GeoHubsPanel | undefined,
           this.ctx.latestClusters,
           { allowEmpty: true },
-        );
+        ).catch((err) => {
+          console.error('[App] geo-hub activity hydration failed:', err);
+        });
         this.applyTechHubActivities();
       }
 
+      const { analysisWorker } = await import('@/services/analysis-worker');
       const signals = await analysisWorker.analyzeCorrelations(
         this.ctx.latestClusters,
         this.ctx.latestPredictions,
         this.ctx.latestMarkets
       );
 
-      let geoSignals: ReturnType<typeof geoConvergenceToSignal>[] = [];
-      if (!isInLearningMode()) {
-        const geoAlerts = detectGeoConvergence(this.ctx.seenGeoAlerts);
-        geoSignals = geoAlerts.map(geoConvergenceToSignal);
+      let geoSignals: CorrelationSignal[] = [];
+      if (!(await this.isStillInLearningMode())) {
+        const geoMod = await tryLoadGeoConvergenceModule();
+        if (geoMod) {
+          const { detectGeoConvergence, geoConvergenceToSignal } = geoMod;
+          const geoAlerts = detectGeoConvergence(this.ctx.seenGeoAlerts);
+          geoSignals = geoAlerts.map(geoConvergenceToSignal);
+        }
       }
 
       const keywordSpikeSignals = await drainTrendingSignalQueue();
       const allSignals = [...signals, ...geoSignals, ...keywordSpikeSignals];
       if (allSignals.length > 0) {
+        const { addToSignalHistory } = await import('@/services/correlation');
         addToSignalHistory(allSignals);
         // #7084: correlation signals cluster over `ctx.allNews`, and during a
         // stale digest replay those items are up to six hours old — a browser
@@ -4702,8 +5450,14 @@ export class DataLoaderManager implements AppModule {
 
   async loadFirmsData(): Promise<void> {
     try {
+      const { fetchAllFires, flattenFires, summarizeFires, toMapFires } = await import('@/services/wildfires');
       const fireResult = await fetchAllFires(1);
       if (fireResult.skipped) {
+        this.ctx.intelligenceCache.satelliteFires = [];
+        this.ctx.map?.setFires([]);
+        (this.ctx.panels['satellite-fires'] as SatelliteFiresPanel)?.update(summarizeFires({}), 0);
+        await runSignalAggregator(this.ctx.statusPanel, 'satellite fires', (aggregator) => aggregator.ingestSatelliteFires([]));
+        dataFreshness.recordError('firms', fireResult.reason ?? 'no_data');
         // en.json carries panels.satelliteFires as a flat title string, so the
         // nested .noData lookup could never resolve — it rendered the raw key.
         this.ctx.panels['satellite-fires']?.showConfigError(t('common.noData'));
@@ -4713,7 +5467,6 @@ export class DataLoaderManager implements AppModule {
       const { regions, totalCount } = fireResult;
       if (totalCount > 0) {
         const flat = flattenFires(regions);
-        const stats = computeRegionStats(regions);
         const satelliteFires = flat.map(f => ({
           lat: f.location?.latitude ?? 0,
           lon: f.location?.longitude ?? 0,
@@ -4726,14 +5479,14 @@ export class DataLoaderManager implements AppModule {
         this.ctx.intelligenceCache.satelliteFires = satelliteFires;
         await runSignalAggregator(this.ctx.statusPanel, 'satellite fires', (aggregator) => aggregator.ingestSatelliteFires(satelliteFires));
 
-        this.ctx.map?.setFires(toMapFires(flat));
+        this.ctx.map?.setFires(toMapFires(flat), { sent: flat.length, total: totalCount });
 
-        (this.ctx.panels['satellite-fires'] as SatelliteFiresPanel)?.update(stats, totalCount);
+        (this.ctx.panels['satellite-fires'] as SatelliteFiresPanel)?.update(summarizeFires(regions), totalCount);
 
         dataFreshness.recordUpdate('firms', totalCount);
       } else {
         this.ctx.intelligenceCache.satelliteFires = [];
-        (this.ctx.panels['satellite-fires'] as SatelliteFiresPanel)?.update([], 0);
+        (this.ctx.panels['satellite-fires'] as SatelliteFiresPanel)?.update(summarizeFires({}), 0);
       }
       this.ctx.statusPanel?.updateApi('FIRMS', { status: 'ok' });
     } catch (e) {
@@ -4746,11 +5499,13 @@ export class DataLoaderManager implements AppModule {
 
   async loadPizzInt(): Promise<void> {
     try {
+      const { fetchPizzIntStatus, fetchGdeltTensions } = await import('@/services/pizzint');
       const [status, tensions] = await Promise.all([
         fetchPizzIntStatus(),
         fetchGdeltTensions()
       ]);
 
+      this.ctx.pizzintLatest = { kind: 'data', status, tensions };
       this.ctx.pizzintIndicator?.show();
       this.ctx.pizzintIndicator?.updateStatus(status);
       this.ctx.pizzintIndicator?.updateTensions(tensions);
@@ -4764,6 +5519,7 @@ export class DataLoaderManager implements AppModule {
       dataFreshness.recordUpdate('pizzint', Math.max(status.locationsMonitored, tensions.length));
     } catch (error) {
       console.error('[App] PizzINT load failed:', error);
+      this.ctx.pizzintLatest = { kind: 'error' };
       this.ctx.pizzintIndicator?.hide();
       this.ctx.statusPanel?.updateApi('PizzINT', { status: 'error' });
       dataFreshness.recordError('pizzint', String(error));
@@ -4774,16 +5530,12 @@ export class DataLoaderManager implements AppModule {
     for (const [layer, sourceIds] of Object.entries(LAYER_TO_SOURCE)) {
       const enabled = this.ctx.mapLayers[layer as keyof MapLayers] ?? false;
       for (const sourceId of sourceIds) {
-        dataFreshness.setEnabled(sourceId as DataSourceId, enabled);
+        dataFreshness.setMapLayerEnabled(sourceId as DataSourceId, enabled);
       }
     }
 
-    if (!isAisConfigured()) {
-      dataFreshness.setEnabled('ais', false);
-    }
-    if (isOutagesConfigured() === false) {
-      dataFreshness.setEnabled('outages', false);
-    }
+    dataFreshness.setEnabled('ais', isAisConfigured());
+    dataFreshness.setEnabled('outages', isOutagesConfigured() !== false);
   }
 
   // Bumped to v2 alongside src/services/rss.ts CACHE_PREFIX (`feed:` →
@@ -4793,7 +5545,7 @@ export class DataLoaderManager implements AppModule {
   // synthesized `Date.now()` stamps would fraudulently claim freshness
   // for the 24h gate window. Pre-v2 entries are left to TTL out (no
   // explicit invalidation needed).
-  private static readonly HAPPY_ITEMS_CACHE_KEY = 'happy-all-items:v2';
+  private static readonly HAPPY_ITEMS_CACHE_KEY = 'happy-all-items:v3';
 
   async hydrateHappyPanelsFromCache(): Promise<void> {
     try {
@@ -4807,29 +5559,32 @@ export class DataLoaderManager implements AppModule {
         pubDate: new Date(displayPubDateMs(item)),
       }));
 
-      const scienceSources = ['GNN Science', 'ScienceDaily', 'Nature News', 'Live Science', 'New Scientist', 'Singularity Hub', 'Human Progress', 'Greater Good (Berkeley)'];
-      this.callPanel('breakthroughs', 'setItems',
-        items.filter(item => scienceSources.includes(item.source) || item.happyCategory === 'science-health')
-      );
-      this.callPanel('spotlight', 'setHeroStory',
-        items.filter(item => item.happyCategory === 'humanity-kindness')
-          .sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a))[0]
-      );
-      this.callPanel('digest', 'setStories',
-        [...items].sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a)).slice(0, 5)
-      );
+      this.renderHappyStoryPanels(items);
       this.callPanel('positive-feed', 'renderPositiveNews', items);
     } catch (err) {
       console.warn('[App] Happy panel cache hydration failed:', err);
     }
   }
 
-  private async loadHappySupplementaryAndRender(): Promise<void> {
-    const curated = [...this.ctx.happyAllItems];
+  private renderHappyStoryPanels(items: NewsItem[]): void {
+    this.callPanel('breakthroughs', 'setItems', items.filter(isBreakthroughStory));
+    this.callPanel('spotlight', 'setHeroStory',
+      items.filter(isHeroStory).sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a))[0]
+    );
+    this.callPanel('digest', 'setStories',
+      [...items].sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a)).slice(0, 5)
+    );
+  }
+
+  private async loadHappySupplementaryAndRender(generation: number): Promise<void> {
+    const curated = await selectCuratedHappyItems(this.ctx.happyAllItems, filterBySentiment);
+    if (!this.isCurrentNewsLoad(generation)) return;
+    this.ctx.happyAllItems = curated;
     this.callPanel('positive-feed', 'renderPositiveNews', curated);
 
     let supplementary: NewsItem[] = [];
     try {
+      const { fetchAllPositiveTopicIntelligence } = await import('@/services/gdelt-intel');
       const gdeltTopics = await fetchAllPositiveTopicIntelligence();
       const gdeltItems: NewsItem[] = gdeltTopics.flatMap(topic =>
         topic.articles.map(article => ({
@@ -4843,32 +5598,19 @@ export class DataLoaderManager implements AppModule {
         }))
       );
 
-      supplementary = await filterBySentiment(gdeltItems);
+      supplementary = await selectCuratedHappyItems(gdeltItems, filterBySentiment);
     } catch (err) {
       console.warn('[App] Happy supplementary pipeline failed, using curated only:', err);
     }
+    if (!this.isCurrentNewsLoad(generation)) return;
 
     if (supplementary.length > 0) {
-      const merged = [...curated, ...supplementary];
+      const merged = dedupeHappyItems([...curated, ...supplementary]);
       merged.sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a));
       this.callPanel('positive-feed', 'renderPositiveNews', merged);
     }
 
-    const scienceSources = ['GNN Science', 'ScienceDaily', 'Nature News', 'Live Science', 'New Scientist', 'Singularity Hub', 'Human Progress', 'Greater Good (Berkeley)'];
-    const scienceItems = this.ctx.happyAllItems.filter(item =>
-      scienceSources.includes(item.source) || item.happyCategory === 'science-health'
-    );
-    this.callPanel('breakthroughs', 'setItems', scienceItems);
-
-    const heroItem = this.ctx.happyAllItems
-      .filter(item => item.happyCategory === 'humanity-kindness')
-      .sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a))[0];
-    this.callPanel('spotlight', 'setHeroStory', heroItem);
-
-    const digestItems = [...this.ctx.happyAllItems]
-      .sort((a, b) => effectivePubDateMs(b) - effectivePubDateMs(a))
-      .slice(0, 5);
-    this.callPanel('digest', 'setStories', digestItems);
+    this.renderHappyStoryPanels(curated);
 
     setPersistentCache(
       DataLoaderManager.HAPPY_ITEMS_CACHE_KEY,
@@ -4880,6 +5622,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   private async loadPositiveEvents(): Promise<void> {
+    const { fetchPositiveGeoEvents, geocodePositiveNewsItems } = await import('@/services/positive-events-geo');
     const hydrated = getHydratedData('positiveGeoEvents') as { events?: Array<{ latitude: number; longitude: number; name: string; category: string; count: number; timestamp: number }> } | undefined;
     let gdeltEvents: PositiveGeoEvent[];
     if (hydrated?.events?.length) {
@@ -4906,7 +5649,15 @@ export class DataLoaderManager implements AppModule {
     this.ctx.map?.setPositiveEvents(merged);
   }
 
-  private loadKindnessData(): void {
+  private async loadKindnessData(): Promise<void> {
+    let fetchKindnessData: typeof import('@/services/kindness-data').fetchKindnessData;
+    try {
+      ({ fetchKindnessData } = await import('@/services/kindness-data'));
+    } catch (err) {
+      console.warn('[App] Kindness data module failed to load:', err);
+      return;
+    }
+    if (this.ctx.isDestroyed || this.ctx.mapLayers?.kindness === false) return;
     const kindnessItems = fetchKindnessData(
       this.ctx.happyAllItems.map(item => ({
         title: item.title,
@@ -4917,19 +5668,26 @@ export class DataLoaderManager implements AppModule {
   }
 
   private async loadProgressData(): Promise<void> {
+    const { fetchProgressData } = await import('@/services/progress-data');
     const result = await fetchProgressData();
     this.callPanel('progress', 'setData', result);
   }
 
   private async loadSpeciesData(): Promise<void> {
+    const { fetchConservationWins } = await import('@/services/conservation-data');
     const species = await fetchConservationWins();
     this.callPanel('species', 'setData', species);
     this.ctx.map?.setSpeciesRecoveryZones(species);
     if (SITE_VARIANT === 'happy' && species.length > 0) {
-      checkMilestones({
-        speciesRecoveries: species.map(s => ({ name: s.commonName, status: s.recoveryStatus })),
-        newSpeciesCount: species.length,
-      });
+      try {
+        const { checkMilestones } = await import('@/services/celebration');
+        checkMilestones({
+          speciesRecoveries: species.map(s => ({ name: s.commonName, status: s.recoveryStatus })),
+          newSpeciesCount: species.length,
+        });
+      } catch {
+        // Celebration milestones are optional and must not fail species loading.
+      }
     }
   }
 
@@ -4938,9 +5696,14 @@ export class DataLoaderManager implements AppModule {
     const result = await fetchRenewableEnergyData();
     this.callPanel('renewable', 'setData', result);
     if (SITE_VARIANT === 'happy' && result.state === 'live' && result.data?.globalPercentage) {
-      checkMilestones({
-        renewablePercent: result.data.globalPercentage,
-      });
+      try {
+        const { checkMilestones } = await import('@/services/celebration');
+        checkMilestones({
+          renewablePercent: result.data.globalPercentage,
+        });
+      } catch {
+        // Celebration milestones are optional and must not abort EIA capacity loading.
+      }
     }
     try {
       const capacity = await fetchEnergyCapacity();
@@ -4952,6 +5715,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadSecurityAdvisories(): Promise<void> {
     try {
+      const { fetchSecurityAdvisories } = await import('@/services/security-advisories');
       const result = await fetchSecurityAdvisories();
       // A failed read carries last-good advisories for at most an hour (or
       // none): show them under an error header, or the full error view.
@@ -4969,6 +5733,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadSanctionsPressure(): Promise<void> {
     try {
+      const { fetchSanctionsPressure } = await import('@/services/sanctions-pressure');
       const result = await fetchSanctionsPressure();
       this.callPanel('sanctions-pressure', 'setData', result);
       this.ctx.intelligenceCache.sanctions = result;
@@ -4987,6 +5752,49 @@ export class DataLoaderManager implements AppModule {
     }
   }
 
+  /**
+   * Strategic Water Levels. Opt-in panel and layer: the RPC is read only while
+   * either is on, never at bootstrap. An unseeded dataset is an empty state;
+   * a failed request with nothing cached is an error.
+   */
+  async loadReservoirLevels(): Promise<void> {
+    try {
+      const { fetchReservoirLevels } = await import('@/services/climate');
+      const result = await fetchReservoirLevels();
+      if (this.ctx.isDestroyed) return;
+      this.callPanel('reservoir-levels', 'setResult', result);
+      const reservoirs = result.snapshot?.reservoirs ?? [];
+      if (result.ok || reservoirs.length > 0) this.ctx.map?.setReservoirLevels(reservoirs);
+      this.ctx.map?.setLayerReady('reservoirLevels', reservoirs.length > 0);
+    } catch (error) {
+      console.error('[App] Reservoir levels load failed:', error);
+      if (this.ctx.isDestroyed) return;
+      this.callPanel('reservoir-levels', 'setResult', { ok: false, snapshot: null });
+      this.ctx.map?.setLayerReady('reservoirLevels', false);
+    }
+  }
+
+  /** Opt-in layer: the route is read only while the layer is on, never at bootstrap. */
+  async loadNo2Activity(): Promise<void> {
+    if (!this.ctx.map?.isDeckGLActive?.()) {
+      this.ctx.map?.setLayerReady('no2Activity', false);
+      return;
+    }
+    try {
+      const { getNo2ActivityData } = await import('@/services/no2-activity');
+      const snapshot = await getNo2ActivityData();
+      if (snapshot === null) {
+        this.ctx.map?.setLayerReady('no2Activity', false);
+        return;
+      }
+      this.ctx.map?.setNo2Activity(snapshot);
+      this.ctx.map?.setLayerReady('no2Activity', snapshot.regions.length > 0);
+    } catch (error) {
+      console.error('[App] NO2 activity load failed:', error);
+      this.ctx.map?.setLayerReady('no2Activity', false);
+    }
+  }
+
   async loadResilienceRanking(): Promise<void> {
     if (!hasPremiumAccess() || !this.ctx.map?.isDeckGLActive?.()) {
       this.ctx.map?.setResilienceRanking([]);
@@ -4995,6 +5803,10 @@ export class DataLoaderManager implements AppModule {
     }
 
     try {
+      const [{ getResilienceRanking }, { buildResilienceChoroplethMap }] = await Promise.all([
+        import('@/services/resilience'),
+        import('@/components/resilience-choropleth-utils'),
+      ]);
       const result = await getResilienceRanking();
       this.ctx.map?.setResilienceRanking(result.items, result.greyedOut ?? []);
       const displayable = buildResilienceChoroplethMap(result.items, result.greyedOut ?? []);
@@ -5008,6 +5820,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadRadiationWatch(): Promise<void> {
     try {
+      const { fetchRadiationWatch } = await import('@/services/radiation');
       const result = await fetchRadiationWatch();
       const anomalies = result.observations.filter((observation) => observation.severity !== 'normal');
       this.callPanel('radiation-watch', 'setData', result);
@@ -5026,18 +5839,22 @@ export class DataLoaderManager implements AppModule {
     }
   }
 
-  async loadTelegramIntel(): Promise<void> {
+  async loadTelegramIntel(signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
     if (isDesktopRuntime() && !hasPremiumAccess()) return;
     const generation = getTelegramIntelGeneration();
     const isCurrent = () => !this.ctx.isDestroyed
+      && !signal?.aborted
       && generation === getTelegramIntelGeneration()
       && (!isDesktopRuntime() || hasPremiumAccess());
     try {
-      const result = await fetchTelegramFeed();
+      const { fetchTelegramFeed } = await import('@/services/telegram-intel');
+      if (!isCurrent()) return;
+      const result = await fetchTelegramFeed(50, signal);
       if (!isCurrent()) return;
       this.callPanel('telegram-intel', 'setData', result, generation);
     } catch (error) {
-      if (!isCurrent()) return;
+      if (!isCurrent() || (error instanceof DOMException && error.name === 'AbortError')) return;
       console.error('[App] Telegram intel fetch failed:', error);
       this.callPanel('telegram-intel', 'setData', {
         source: 'telegram', enabled: false, count: 0, updatedAt: null, items: [],
@@ -5066,6 +5883,8 @@ export class DataLoaderManager implements AppModule {
     this.xIntelAbortController?.abort();
     this.xIntelAbortController = controller;
     try {
+      const { fetchXFeed } = await import('@/services/x-intel');
+      if (controller.signal.aborted || this.ctx.isDestroyed) return;
       const result = await fetchXFeed(50, controller.signal);
       if (controller.signal.aborted || this.ctx.isDestroyed) return;
       this.callPanel('x-intel', 'setData', result);
@@ -5097,6 +5916,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadThermalEscalations(): Promise<void> {
     try {
+      const { fetchThermalEscalations } = await import('@/services/thermal-escalation');
       const result = await fetchThermalEscalations();
       this.ctx.intelligenceCache.thermalEscalation = result;
       this.callPanel('thermal-escalation', 'setData', result);
@@ -5129,6 +5949,7 @@ export class DataLoaderManager implements AppModule {
 
   async loadCrossSourceSignals(): Promise<void> {
     try {
+      const { fetchCrossSourceSignals } = await import('@/services/cross-source-signals');
       const result = await fetchCrossSourceSignals();
       this.callPanel('cross-source-signals', 'setData', result);
       dataFreshness.recordUpdate('cross-source-signals' as DataSourceId, result.signals?.length ?? 0);
@@ -5137,4 +5958,87 @@ export class DataLoaderManager implements AppModule {
       this.callPanel('cross-source-signals', 'showFetchError');
     }
   }
+}
+
+export type DigestFetchFailureKind = 'timeout' | 'http-5xx' | 'http-4xx' | 'empty-body' | 'network' | 'other';
+
+/**
+ * Bucket a digest fetch failure into a closed, low-cardinality kind.
+ *
+ * `deadlineExpired` is whether the request's own timeout signal fired. Chrome
+ * and Firefox reject with `TimeoutError` then, but Safari and every iOS browser
+ * reject with `AbortError: Fetch is aborted`, so the name alone filed WebKit
+ * timeouts under "other" (Sentry WORLDMONITOR-1D5).
+ */
+export function classifyDigestFetchFailure(error: unknown, deadlineExpired = false): DigestFetchFailureKind {
+  const name = error instanceof Error || error instanceof DOMException ? error.name : '';
+  const message = error instanceof Error || error instanceof DOMException ? error.message : String(error);
+  if (name === 'TimeoutError') return 'timeout';
+  if (name === 'AbortError' && deadlineExpired) return 'timeout';
+  const status = /^HTTP (\d{3})$/.exec(message)?.[1];
+  if (status) return status.startsWith('5') ? 'http-5xx' : 'http-4xx';
+  if (message === 'digest returned 0 categories') return 'empty-body';
+  if (error instanceof TypeError) return 'network';
+  return 'other';
+}
+
+/** Whether a digest carries at least one story. A copy without one shows nothing. */
+export function digestHasItems(digest: ListFeedDigestResponse | null): boolean {
+  if (!digest || typeof digest.categories !== 'object' || digest.categories === null) return false;
+  return Object.values(digest.categories).some(bucket => Array.isArray(bucket?.items) && bucket.items.length > 0);
+}
+
+/**
+ * What the user was left with after a failed digest request. `empty` is the
+ * only outcome with no news on screen: no retained or saved copy, and no retry
+ * that recovered.
+ */
+export function digestFailureOutcome(
+  fallback: 'retained' | 'saved' | 'none',
+  retry: 'none' | 'recovered' | 'failed',
+): 'retained' | 'saved' | 'recovered' | 'empty' {
+  if (fallback !== 'none') return fallback;
+  return retry === 'recovered' ? 'recovered' : 'empty';
+}
+
+/**
+ * Failures a second request can clear: a stalled or dropped connection, or a
+ * 5xx from the CDN or origin. A 4xx, a malformed body or an empty digest would
+ * come back the same.
+ */
+function isRetryableDigestFailure(kind: DigestFetchFailureKind): boolean {
+  return kind === 'timeout' || kind === 'network' || kind === 'http-5xx';
+}
+
+/**
+ * Who sent a digest error response, read from what the browser can see.
+ * A same-origin response shows every header: Vercel adds `x-vercel-id`, and
+ * a Cloudflare challenge adds `cf-mitigated`. A cross-origin response from
+ * the API host hides `x-vercel-id`, but it was readable only because it
+ * carried our CORS headers.
+ */
+type DigestResponder = 'vercel' | 'cloudflare-challenge' | 'not-vercel' | 'cross-origin';
+
+function digestResponder(resp: Response): DigestResponder {
+  if (resp.headers.get('cf-mitigated')) return 'cloudflare-challenge';
+  if (resp.type === 'cors') return 'cross-origin';
+  return resp.headers.get('x-vercel-id') ? 'vercel' : 'not-vercel';
+}
+
+/** A non-2xx digest response. The message keeps the `HTTP <status>` shape the classifier reads. */
+class DigestHttpError extends Error {
+  readonly status: number;
+  readonly responder: DigestResponder;
+
+  constructor(resp: Response) {
+    super(`HTTP ${resp.status}`);
+    this.status = resp.status;
+    this.responder = digestResponder(resp);
+  }
+}
+
+/** A short, PII-free label for a digest failure: the error's name, or its type. */
+function digestErrorName(error: unknown): string {
+  const name = error instanceof Error || error instanceof DOMException ? error.name : typeof error;
+  return (name || 'unknown').slice(0, 64);
 }

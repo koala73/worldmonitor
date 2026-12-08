@@ -47,7 +47,7 @@ export const PROMPT_REGISTRY: McpPromptDef[] = [
     arguments: [
       {
         name: 'iso2',
-        description: 'Country designator, substituted into the tools\' country_code: an ISO 3166-1 alpha-2 code (e.g. "DE"), an alpha-3 code ("DEU"), or an English country name ("Germany"). Case-insensitive.',
+        description: 'Country designator, substituted into the tools\' country_code: an ISO 3166-1 alpha-2 code (e.g. "DE"), an alpha-3 code ("DEU"), or a country name in any supported dashboard locale (e.g. "Germany", "ألمانيا", "Deutschland", "德国"). Case-insensitive.',
         required: true,
       },
     ],
@@ -59,6 +59,11 @@ export const PROMPT_REGISTRY: McpPromptDef[] = [
     }],
     intro:
       'Open the WorldMonitor country brief for ${iso2} with the linked interactive view. Use its topic tabs and evidence rather than replacing the interface with paragraphs. If the user explicitly requests text only or the host cannot render apps, use get_country_risk, get_country_brief and get_country_macro for a labeled text assessment.',
+    without_summary_tools: {
+      description: 'Interactive country view with resilience, energy, trade, security and source evidence. Text-only clients can use the existing data tools.',
+      intro:
+        'Open the WorldMonitor country view for ${iso2} with the linked interactive view. Use its topic tabs and evidence rather than replacing the interface with paragraphs. If the user explicitly requests text only or the host cannot render apps, use get_country_risk and get_country_macro for a labeled text assessment.',
+    },
   },
   {
     name: 'country-briefing',
@@ -67,7 +72,7 @@ export const PROMPT_REGISTRY: McpPromptDef[] = [
     arguments: [
       {
         name: 'iso2',
-        description: 'Country designator, substituted into the tools\' country_code: an ISO 3166-1 alpha-2 code (e.g. "DE"), an alpha-3 code ("DEU"), or an English country name ("Germany"). Case-insensitive.',
+        description: 'Country designator, substituted into the tools\' country_code: an ISO 3166-1 alpha-2 code (e.g. "DE"), an alpha-3 code ("DEU"), or a country name in any supported dashboard locale (e.g. "Germany", "ألمانيا", "Deutschland", "德国"). Case-insensitive.',
         required: true,
       },
     ],
@@ -93,6 +98,11 @@ export const PROMPT_REGISTRY: McpPromptDef[] = [
     ],
     intro:
       'Build a country briefing for ${iso2}. Execute the three steps below in order; combine the results into a single concise brief (CII score and components, travel/sanctions posture, the LLM brief, then the key macro indicators).',
+    without_summary_tools: {
+      description: 'Multi-tool country brief: quantitative risk score + macro indicators for a single ISO 3166-1 alpha-2 country.',
+      intro:
+        'Build a country briefing for ${iso2}. Execute the two steps below in order; combine the results into a single concise brief (CII score and components, travel/sanctions posture, then the key macro indicators).',
+    },
   },
   {
     name: 'energy-shock-watch',
@@ -258,6 +268,45 @@ export const PROMPT_REGISTRY: McpPromptDef[] = [
     intro:
       'Check US import exposure for HS ${hs_code} from ${partner}. Step 1 is the duty in force today; it includes Section 301 and 232 duties only when additionalDutiesLoaded is true, so say so when it is false. Lead with the step 1 estimated rate and whether it is complete, then list each additional duty with its status. When estimateComplete is false the estimated rate is a floor: it adds only APPLIES duties, and a specific (non-ad-valorem) duty, a CONDITIONAL duty or an unresolved preference program leaves the total open. Even a complete estimate leaves out the excludedDutyTypes (IEEPA, anti-dumping, countervailing), so never call it the all-in duty. Steps 2 and 3 are schedule history through about 2023 that excludes unilateral duties: use them for context and trend, never as the current rate, and quote the data year with any schedule rate. A step 2 rate with tariffLines 0, or a null rate, is absent, and one with nonAdValoremLines above 0 leaves out specific duties, so never read either as 0%. Step 3 is the average over all goods from ${partner}, not a rate for this product. If any step returns upstreamUnavailable true or an unavailableReason ending in UPSTREAM_UNAVAILABLE, report a temporary outage to retry later, never a zero rate. If any step returns an unavailableReason ending in NOT_COVERED, say the data does not cover it; step 3 can still answer when step 2 is not covered.',
   },
+  {
+    name: 'investigate-anomaly',
+    description:
+      'Triage a living blind-spot investigation: inspect active anomalies, examine the two-sided thesis vs. null hypothesis, verify primary-source citations, and review tripwire/sensor health.',
+    arguments: [
+      {
+        name: 'investigation_id',
+        description: 'Public investigation identifier to inspect (e.g. "inv-suez-ais-2026").',
+        required: true,
+      },
+      {
+        name: 'country_code',
+        description: 'Optional ISO 3166-1 alpha-2 country code to list related investigations alongside the target.',
+        required: false,
+      },
+    ],
+    steps: [
+      {
+        tool: 'get_investigation',
+        args: { investigation_id: '${investigation_id}' },
+        jmespath: '{investigation: investigation, tripwire: tripwire, sensor: sensor, voteTallies: voteTallies, dataAvailable: dataAvailable}',
+        purpose: 'Retrieve the full two-sided thesis, adversarial null hypothesis, verified evidence items, tripwire deadline, sensor health, and vote tallies for ${investigation_id}.',
+      },
+      {
+        tool: 'list_investigations',
+        args: { country_code: '${country_code}', limit: 10 },
+        jmespath: '{investigations: investigations[*].{id: investigationId, title: title, status: status, domain: domain, forecastProbability: forecastProbability, tripwireDeadline: tripwireDeadline}, dataAvailable: dataAvailable}',
+        purpose: 'List active and recent living investigations for regional context.',
+      },
+    ],
+    intro:
+      'Investigate anomaly ${investigation_id}${country_suffix}. Review the thesis alongside the adversarial null hypothesis, check Gate 1 citation verdicts and zero-day sensor health, and report the falsifiable tripwire condition and forecast vs. base rate.',
+    intro_substitutions: {
+      country_suffix: {
+        when_present: ' with regional context for ${country_code}',
+        when_absent: '',
+      },
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -363,8 +412,16 @@ export interface BuildPromptResponseOk {
 // unknown-name and missing-required-arg, mirroring tools/call).
 export function buildPromptResponse(
   promptName: string,
-  providedArgs: Record<string, unknown> | undefined,
+  providedArgs: unknown,
+  { hiddenTools }: { hiddenTools?: ReadonlySet<string> } = {},
 ): BuildPromptResponseOk | BuildPromptResponseError {
+  if (providedArgs !== undefined && (
+    providedArgs === null || typeof providedArgs !== 'object' || Array.isArray(providedArgs)
+    || Object.values(providedArgs).some((value) => typeof value !== 'string')
+  )) {
+    return { ok: false, code: -32602, message: 'Invalid params: prompt arguments must be an object with string values' };
+  }
+  const args = providedArgs as Record<string, string> | undefined;
   const prompt = PROMPT_REGISTRY.find((p) => p.name === promptName);
   if (!prompt) {
     return { ok: false, code: -32602, message: `Unknown prompt: ${promptName}` };
@@ -372,15 +429,14 @@ export function buildPromptResponse(
 
   const values: Record<string, string> = {};
   for (const arg of prompt.arguments) {
-    const raw = providedArgs?.[arg.name];
-    if (raw == null || raw === '') {
+    const value = args?.[arg.name];
+    if (value === undefined || value === '') {
       if (arg.required) {
         return { ok: false, code: -32602, message: `Missing required argument "${arg.name}" for prompt "${promptName}"` };
       }
       values[arg.name] = '';
       continue;
     }
-    const value = String(raw);
     if (value.length > MAX_PROMPT_ARG_LENGTH) {
       return {
         ok: false,
@@ -391,13 +447,15 @@ export function buildPromptResponse(
     values[arg.name] = value;
   }
 
+  const copy = hiddenTools && prompt.without_summary_tools ? prompt.without_summary_tools : prompt;
+  const steps = hiddenTools ? prompt.steps.filter((step) => !hiddenTools.has(step.tool)) : prompt.steps;
   const renderedIntro = substituteString(
-    applyIntroSubstitutions(prompt.intro, prompt.intro_substitutions, values),
+    applyIntroSubstitutions(copy.intro, prompt.intro_substitutions, values),
     values,
   );
 
   const lines: string[] = [renderedIntro, ''];
-  prompt.steps.forEach((step, i) => {
+  steps.forEach((step, i) => {
     const rawArgs = substituteValue(step.args, values) as Record<string, unknown>;
     // Strip top-level keys that resolved to '' (an omitted optional arg —
     // required-arg absence already returned -32602 above). Passing `""` to a
@@ -418,7 +476,7 @@ export function buildPromptResponse(
 
   return {
     ok: true,
-    description: prompt.description,
+    description: copy.description,
     messages: [
       { role: 'user', content: { type: 'text', text: lines.join('\n').trimEnd() } },
     ],
@@ -463,6 +521,7 @@ function validatePromptRegistry(): void {
     };
 
     validateTokensIn('intro', prompt.intro);
+    if (prompt.without_summary_tools) validateTokensIn('without_summary_tools.intro', prompt.without_summary_tools.intro);
     if (prompt.intro_substitutions) {
       for (const [name, spec] of Object.entries(prompt.intro_substitutions)) {
         // Inside intro_substitutions specs, only real argument names are
@@ -509,5 +568,12 @@ export interface PublicPromptShape {
 export const PROMPT_LIST_RESPONSE: PublicPromptShape[] = PROMPT_REGISTRY.map((p) => ({
   name: p.name,
   description: p.description,
+  arguments: p.arguments.map((a) => ({ ...a })),
+}));
+
+/** prompts/list for a host that hides the headline-summary tools (ChatGPT). */
+export const WITHOUT_SUMMARY_TOOLS_PROMPT_LIST_RESPONSE: PublicPromptShape[] = PROMPT_REGISTRY.map((p) => ({
+  name: p.name,
+  description: p.without_summary_tools?.description ?? p.description,
   arguments: p.arguments.map((a) => ({ ...a })),
 }));

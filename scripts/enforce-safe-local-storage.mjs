@@ -212,9 +212,8 @@ function isStoragePrototypeCall(node) {
  * which is the point.
  *
  * Nothing else is exempt. The remaining "safe storage" implementations
- * (`loadFromStorage`/`saveToStorage` in `src/utils/index.ts`, the file-private
- * helpers in `browser-key-session.ts`, and `safeLocalStorage()` in
- * `passkey-offer-state.ts`) are counted in the inventory below rather than
+ * (`loadFromStorage`/`saveToStorage` in `src/utils/index.ts` and
+ * `safeLocalStorage()` in `passkey-offer-state.ts`) are counted in the inventory below rather than
  * waved through, so the duplication stays visible and a further implementation
  * cannot land quietly. #7833 review caught this file's own author adding one:
  * cloud-prefs-sync grew a private rawGet/rawSet/rawRemove trio justified by a
@@ -269,12 +268,10 @@ export const GUARD_EXEMPT_FILES = new Set(['src/utils/safe-storage.ts']);
 export const LEGACY_RAW_LOCAL_STORAGE = [
   'src/App.ts :: localStorage.<member> x74',
   'src/app/event-handlers.ts :: localStorage.<member> x5',
-  'src/app/map-dimension-control.ts :: localStorage.<member> x1',
   'src/app/panel-layout.ts :: localStorage.<member> x9',
-  'src/app/pro-activation-controller.ts :: <global>.localStorage x8',
+  'src/app/pro-activation-controller.ts :: <global>.localStorage x7',
   'src/bootstrap/sw-update.ts :: localStorage.<member> x1',
   'src/components/AviationCommandBar.ts :: localStorage.<member> x1',
-  'src/components/ChatAnalystPanel.ts :: <global>.localStorage x2',
   'src/components/ConsumerPricesPanel.ts :: localStorage.<member> x2',
   'src/components/GlobeMap.ts :: localStorage.<member> x2',
   'src/components/InsightsPanel.ts :: localStorage.<member> x1',
@@ -283,7 +280,6 @@ export const LEGACY_RAW_LOCAL_STORAGE = [
   'src/components/ProBanner.ts :: localStorage.<member> x5',
   'src/components/ProPreviewSection.ts :: localStorage.<member> x2',
   'src/components/SearchModal.ts :: localStorage.<member> x2',
-  'src/components/StrategicPosturePanel.ts :: localStorage.<member> x2',
   'src/components/WorldClockPanel.ts :: localStorage.<member> x1',
   'src/config/basemap.ts :: localStorage.<member> x2',
   'src/config/beta.ts :: localStorage.<member> x1',
@@ -294,18 +290,16 @@ export const LEGACY_RAW_LOCAL_STORAGE = [
   'src/services/analytics.ts :: <global>.localStorage x3',
   'src/services/anonymous-identity-storage.ts :: localStorage.<member> x5',
   'src/services/aviation/watchlist.ts :: localStorage.<member> x2',
-  'src/services/breaking-news-alerts.ts :: localStorage.<member> x4',
-  'src/services/browser-key-session.ts :: localStorage.<member> x2',
   'src/services/cached-risk-scores.ts :: localStorage.<member> x5',
   'src/services/cached-theater-posture.ts :: localStorage.<member> x4',
   'src/services/followed-countries.ts :: localStorage.<member> x3',
   'src/services/font-scale-settings.ts :: localStorage.<member> x2',
   'src/services/font-settings.ts :: localStorage.<member> x2',
-  'src/services/globe-render-settings.ts :: localStorage.<member> x6',
+  'src/services/globe-render-settings.ts :: localStorage.<member> x4',
   'src/services/i18n.ts :: localStorage.<member> x3',
   'src/services/live-stream-settings.ts :: localStorage.<member> x2',
   'src/services/map-mode-preference.ts :: localStorage.<member> x1',
-  'src/services/market-watchlist.ts :: localStorage.<member> x6',
+  'src/services/market-watchlist.ts :: localStorage.<member> x4',
   'src/services/mission-presets.ts :: localStorage.<member> x7',
   'src/services/persistent-cache.ts :: localStorage.<member> x3',
   'src/services/referral-capture.ts :: localStorage.<member> x7',

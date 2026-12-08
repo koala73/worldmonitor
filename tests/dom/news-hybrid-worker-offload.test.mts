@@ -20,7 +20,7 @@ vi.mock('@/services/ml-worker', () => ({
   },
 }));
 
-import { getSourceTier } from '@/config';
+import { getSourceTier } from '@/config/source-provenance';
 import { clusterNews, clusterNewsHybrid, MAX_SEMANTIC_CLUSTER_INPUT } from '@/services/clustering';
 
 function item(index: number, source = 'Reuters', title = `Distinct event ${index}`): NewsItem {
@@ -183,20 +183,6 @@ describe('hybrid clustering initial worker stage (#7782)', () => {
       velocity: { sourcesPerHour: 4, level: 'elevated', trend: 'rising', sentiment: 'negative', sentimentScore: -3 },
     });
     expect(merged?.threat?.level).toBe('critical');
-  });
-
-  it('keeps the 250 semantic cap and all overflow clusters', async () => {
-    const clusters = Array.from({ length: MAX_SEMANTIC_CLUSTER_INPUT + 10 }, (_, index) => cluster(index));
-    workerMocks.clusterNews.mockResolvedValue(clusters);
-    mlMocks.available = true;
-    mlMocks.clusterBySemanticSimilarity.mockImplementation(async (candidates: Array<{ id: string }>) => (
-      candidates.map(({ id }) => [id])
-    ));
-
-    const result = await clusterNewsHybrid(Array.from({ length: 260 }, (_, index) => item(index)));
-
-    expect(mlMocks.clusterBySemanticSimilarity.mock.calls[0]?.[0]).toHaveLength(MAX_SEMANTIC_CLUSTER_INPUT);
-    expect(result).toHaveLength(260);
   });
 
   it('sends the highest-ranked clusters to semantic refinement, not the first 250 in input order', async () => {

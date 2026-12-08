@@ -11,6 +11,35 @@ const good = {
   }],
 };
 let harnessId = 0;
+test('legacy URLhaus classifications stay separate from genuine feed family labels', async t => {
+  const h = await createHarness(t);
+  for (const classification of ['malware_download', 'phishing']) {
+    h.state.hydrated = { threats: [{ ...good.threats[0], source: 'CYBER_THREAT_SOURCE_URLHAUS',
+      malwareFamily: classification, tags: ['elf'] }] };
+    const [threat] = await h.fetch() as { malwareFamily?: string; tags: string[] }[];
+    assert.equal(threat!.malwareFamily, undefined);
+    assert.deepEqual(threat!.tags, ['elf', classification]);
+  }
+  h.state.hydrated = { threats: [{ ...good.threats[0], malwareFamily: 'MOZI' }] };
+  assert.equal((await h.fetch() as { malwareFamily?: string }[])[0]!.malwareFamily, 'MOZI');
+});
+
+test('cyber threats without a location stay unlocated instead of coercing to 0,0', async t => {
+  const h = await createHarness(t);
+  const { location: _omitted, ...unlocated } = good.threats[0]!;
+  h.state.hydrated = {
+    threats: [
+      good.threats[0],
+      { ...unlocated, id: 'unlocated-1' },
+      { ...unlocated, id: 'unlocated-zero', location: { latitude: 0, longitude: 0 } },
+    ],
+  };
+  const results = await h.fetch() as Array<{ id: string; lat?: number; lon?: number }>;
+  assert.equal(results.length, 3);
+  assert.deepEqual({ lat: results[0]!.lat, lon: results[0]!.lon }, { lat: 1, lon: 2 });
+  assert.deepEqual({ lat: results[1]!.lat, lon: results[1]!.lon }, { lat: undefined, lon: undefined });
+  assert.deepEqual({ lat: results[2]!.lat, lon: results[2]!.lon }, { lat: undefined, lon: undefined });
+});
 
 async function createHarness(t: TestContext) {
   const built = await build({

@@ -12,7 +12,9 @@ import {
 } from '../scripts/live-pages/index.mjs';
 import { finiteNumber, liveSectionMarkers, replaceLiveSection } from '../scripts/live-pages/common.mjs';
 import { debtAt } from '../scripts/live-pages/national-debt.mjs';
+import weoFiscalPeriods from '../scripts/shared/weo-fiscal-periods.mjs';
 import { isPublicSharedRpcRequest, LIVE_TOPIC_RPC_PATHS } from '../src/shared/public-rpc-cache.ts';
+import { renderLiveTopicPage } from '../scripts/build-live-topic-pages.mjs';
 import { WORLD_MONITOR_ORG } from '../scripts/build-crawlable-corpus.mjs';
 
 const NOW = Date.parse('2026-10-18T09:00:00Z');
@@ -85,6 +87,36 @@ function marketsPayload(fetchedAt = NOW - 30 * 60_000) {
   };
 }
 
+const DAY = 24 * HOUR;
+
+function yieldCurvePayload(date = Date.parse('2026-10-16T00:00:00Z'), overrides: Record<string, unknown> = {}) {
+  return {
+    unavailable: false,
+    curves: [{
+      date,
+      oneMonth: 4.12, oneAndAHalfMonth: 4.14, twoMonth: 4.17, threeMonth: 4.26, fourMonth: 4.32, sixMonth: 4.34,
+      oneYear: 4.46, twoYear: 4.74, threeYear: 4.82, fiveYear: 4.89, sevenYear: 4.98, tenYear: 5.09, twentyYear: 5.47, thirtyYear: 5.43,
+      ...overrides,
+    }],
+  };
+}
+
+function oilPayload() {
+  return {
+    // Oldest first, unlike the seed, so the record cannot rely on order.
+    crudeWeeks: [
+      { period: '2026-09-25', stocksMb: 425.1, weeklyChangeMb: 1.2 },
+      { period: '2026-10-02', stocksMb: 424.134, weeklyChangeMb: -0.966 },
+      { period: '2026-10-09', stocksMb: 415.577, weeklyChangeMb: -8.557 },
+    ],
+    spr: { latestStocksMb: 282.983, changeWow: 0, weeks: [{ period: '2026-10-09', stocksMb: 282.983 }, { period: '2026-10-02', stocksMb: 283.5 }] },
+    natGasWeeks: [{ period: '2026-10-09', storBcf: 3567, weeklyChangeBcf: 67 }],
+    euGas: { fillPct: 74.31, fillPctChange1d: 0.09, trend: 'injecting', history: [{ date: '2026-10-15', fillPct: 74.22 }, { date: '2026-10-16', fillPct: 74.31 }] },
+    refinery: { inputsMbpd: 16.615, period: '2026-10-09' },
+    updatedAt: new Date(NOW).toISOString(),
+  };
+}
+
 describe('live topic readings', () => {
   it('reads the Fear & Greed composite with CNN and AAII beside it, and refuses a stale seed', () => {
     const record = liveTopicReading(page('fear-and-greed-index'), fearGreedPayload(), NOW);
@@ -106,6 +138,15 @@ describe('live topic readings', () => {
     assert.deepEqual(record.top.map((country: { name: string }) => country.name), ['United States', 'Japan', 'Norway']);
     assert.equal(record.countryCount, 3);
     assert.equal(liveTopicReading(page('national-debt-clock'), debtPayload(new Date(NOW - 61 * 24 * HOUR).toISOString()), NOW), null);
+  });
+
+  it('explains the Treasury and IMF measures only when Treasury supplies the US figure', () => {
+    const note = "US debt is Treasury's federal total public debt outstanding";
+    const render = (payload: ReturnType<typeof debtPayload>) => page('national-debt-clock').renderSection(liveTopicReading(page('national-debt-clock'), payload, NOW), { live: true });
+    assert.doesNotMatch(render(debtPayload()), new RegExp(note));
+    const treasuryBacked = debtPayload();
+    treasuryBacked.entries[0].source = 'IMF WEO 2027 + US Treasury FiscalData';
+    assert.match(render(treasuryBacked), new RegExp(note));
   });
 
   it('lists outages newest first, marks ongoing ones and drops unsafe links', () => {
@@ -188,9 +229,102 @@ describe('live topic readings never publish a missing value as a fact', () => {
     assert.match(section, /The 15 most traded of 20 tracked markets/);
     assert.match(section, /tracks 20 Polymarket and Kalshi markets/);
   });
+
+  it('reads the latest Treasury curve with both spreads and refuses a curve older than seven days', () => {
+    const topic = page('treasury-yield-curve');
+    const record = liveTopicReading(topic, yieldCurvePayload(), NOW);
+    assert.equal(record.asOf, '2026-10-16T00:00:00.000Z');
+    assert.equal(record.points.length, 14);
+    assert.equal(record.tenTwoBp, 35, 'floating-point 5.09 - 4.74 rounds to whole basis points');
+    assert.equal(record.tenThreeMonthBp, 83);
+    assert.equal(liveTopicReading(topic, yieldCurvePayload(NOW - 8 * DAY), NOW), null);
+    assert.equal(liveTopicReading(topic, { curves: [], unavailable: true }, NOW), null);
+    assert.equal(liveTopicReading(topic, yieldCurvePayload(undefined, { tenYear: null }), NOW), null, 'no 10-year, no headline');
+  });
+
+  it('dates the curve by its business day, not a clock time, and calls an inversion an inversion', () => {
+    const topic = page('treasury-yield-curve');
+    const section = topic.renderSection(liveTopicReading(topic, yieldCurvePayload(), NOW), { live: true });
+    assert.match(section, /<p data-live-answer>On Oct 16, 2026, the US Treasury par yield curve had the 10-year at 5\.09%, the 2-year at 4\.74% and the 3-month at 4\.26%\. The 10-year minus 2-year spread was \+35 basis points, so the curve was not inverted\./);
+    assert.match(section, /<time data-live-updated datetime="2026-10-16">Live reading for Oct 16, 2026<\/time>/);
+    assert.doesNotMatch(section, /UTC/);
+    const inverted = topic.renderSection(liveTopicReading(topic, yieldCurvePayload(undefined, { twoYear: 5.3 }), NOW), { live: true });
+    assert.match(inverted, /spread was -21 basis points, so the curve was inverted\./);
+  });
+
+  it('reads the newest EIA week whatever the order, and refuses a week older than 21 days', () => {
+    const topic = page('crude-oil-inventories');
+    const payload = oilPayload();
+    const record = liveTopicReading(topic, payload, NOW);
+    assert.equal(record.asOf, '2026-10-09T00:00:00.000Z');
+    assert.equal(record.crudeMb, 415.6);
+    assert.equal(record.crudeChangeMb, -8.557);
+    assert.equal(record.sprMb, 283);
+    assert.equal(record.sprChangeMb, -0.5, 'the SPR change comes from the weeks, not the handler default of 0');
+    assert.deepEqual(record.weeks.map((week: { period: string }) => week.period), ['2026-10-09', '2026-10-02', '2026-09-25']);
+    assert.deepEqual(record.euGas, { date: '2026-10-16T00:00:00.000Z', fillPct: 74.3 });
+    assert.equal(liveTopicReading(topic, oilPayload(), Date.parse('2026-10-31T00:00:00Z')), null);
+    assert.equal(liveTopicReading(topic, { crudeWeeks: [], natGasWeeks: [], updatedAt: '' }, NOW), null);
+    const section = topic.renderSection(record, { live: true });
+    assert.match(section, /For the week ending Oct 9, 2026, US commercial crude oil inventories were 415\.6 million barrels, down 8\.6 million barrels from the prior week, according to the EIA\. The Strategic Petroleum Reserve held 283\.0 million barrels\. US working natural gas in storage was 3,567 billion cubic feet\./);
+    assert.match(section, /Live reading for Oct 9, 2026/);
+    assert.match(section, /<strong>415\.6M bbl<\/strong><small>-8\.6M bbl on the week<\/small>/);
+    payload.spr.weeks[1].stocksMb = 282.99;
+    const flat = topic.renderSection(liveTopicReading(topic, payload, NOW), { live: true });
+    assert.match(flat, /<strong>283\.0M bbl<\/strong><small>Unchanged on the week<\/small>/, 'a change that rounds to zero is not written as 0.0');
+    payload.spr.weeks[1].period = '2026-09-25';
+    const gap = liveTopicReading(topic, payload, NOW);
+    assert.equal(gap.sprMb, 283);
+    assert.equal(gap.sprChangeMb, null, 'a skipped SPR week makes the prior reading two weeks old, not "on the week"');
+  });
+
+  it('skips an EIA week dated on a day that does not exist', () => {
+    const topic = page('crude-oil-inventories');
+    const payload = oilPayload();
+    payload.crudeWeeks.push({ ...payload.crudeWeeks[0], period: '2026-09-31' });
+    const record = liveTopicReading(topic, payload, NOW);
+    assert.deepEqual(record.weeks.map((week: { period: string }) => week.period), ['2026-10-09', '2026-10-02', '2026-09-25']);
+  });
+
+  it('drops an inventory section from another report week or with a zero placeholder', () => {
+    const topic = page('crude-oil-inventories');
+    const payload = oilPayload();
+    payload.spr = { latestStocksMb: 0, changeWow: 0, weeks: [{ period: '2026-10-02', stocksMb: 283.5 }] };
+    payload.natGasWeeks = [{ period: '2026-10-09', storBcf: 0, weeklyChangeBcf: 0 }];
+    payload.refinery = { inputsMbpd: 16.6, period: '2026-10-02' };
+    payload.euGas.history = [{ date: '2026-10-10', fillPct: 73 }];
+    const record = liveTopicReading(topic, payload, NOW);
+    assert.equal(record.sprMb, null, "an SPR figure from the prior week is not this week's");
+    assert.equal(record.natGasBcf, null);
+    assert.equal(record.refineryMbpd, null);
+    assert.equal(record.euGas, null, 'EU storage older than four days is dropped');
+    const section = topic.renderSection(record, { live: true });
+    assert.doesNotMatch(section, /Strategic Petroleum Reserve held|natural gas in storage was|EU gas storage|agsi\.gie\.eu/);
+  });
 });
 
 describe('live topic sections', () => {
+  it('explains the verified fiscal periods and the calendar-year fallback for debt', () => {
+    const explainer = page('national-debt-clock').explainer;
+    assert.match(explainer, /<li>June 30 of the WEO-labelled year: [^<]*Egypt/);
+    assert.match(explainer, /<li>March 31 of the following year: [^<]*India/);
+    assert.match(explainer, /midnight UTC immediately after/);
+    assert.match(explainer, /Other countries[^<]*December 31[^<]*fallback/);
+    assert.match(explainer, /Singapore[^<]*blend/);
+    assert.doesNotMatch(explainer, /reaching the IMF figure on December 31/);
+  });
+
+  it('names every economy in the WEO fiscal-period table on the debt explainer', () => {
+    const explainer = page('national-debt-clock').explainer;
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const items = [...explainer.matchAll(/<li>([^:<]+): ([^<]+)<\/li>/g)].map(([, label, names]) => ({ label, names: names.split(', ') }));
+    for (const row of Object.values(weoFiscalPeriods.countries)) {
+      const expected = `${months[row.endMonth - 1]} ${row.endDay} of ${row.yearLabel === 'start' ? 'the following year' : 'the WEO-labelled year'}`;
+      const holders = items.filter((item) => item.names.includes(row.name));
+      assert.deepEqual(holders.map((item) => item.label), [expected], row.name);
+    }
+  });
+
   it('states the reading with its date and carries matching FAQ markup that cannot close its script tag', () => {
     const topic = page('prediction-markets');
     const section = topic.renderSection(liveTopicReading(topic, marketsPayload(), NOW), { live: true });
@@ -225,6 +359,89 @@ describe('live topic sections', () => {
     assert.equal(replaceLiveSection(`a${start}old${end}b`, 'x', 'new'), 'anewb');
     assert.equal(replaceLiveSection('no markers', 'x', 'new'), null);
     assert.equal(replaceLiveSection(`${start}1${end}${start}2${end}`, 'x', 'new'), null);
+  });
+
+  const pageTpl = {
+    escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
+    absoluteUrl: (base: string, path: string) => new URL(path, base).href,
+    breadcrumbLd: () => ({}),
+    pageDocument: ({ body }: { body: string }) => `<!doctype html><html><body><main>${body}</main></body></html>`,
+  };
+
+  it('labels built fallback pages with a published reading eyebrow and non-live subtitle', () => {
+    const debt = page('national-debt-clock');
+    const debtRecord = liveTopicReading(debt, debtPayload(), NOW);
+    const builtDebt = renderLiveTopicPage({ page: debt, record: debtRecord, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl: pageTpl });
+    assert.match(builtDebt, /<p class="eyebrow">Published reading · Oct 18, 2026<\/p>/);
+    assert.doesNotMatch(builtDebt, /<p class="eyebrow">Live data<\/p>/);
+    assert.doesNotMatch(builtDebt, /<p class="lede">[^<]*updated live/i);
+
+    for (const topic of LIVE_TOPIC_PAGES) {
+      const builtEmpty = renderLiveTopicPage({ page: topic, record: null, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl: pageTpl });
+      assert.match(builtEmpty, /<p class="eyebrow">No current reading<\/p>/, topic.slug);
+      assert.doesNotMatch(builtEmpty, /<p class="eyebrow">Live data<\/p>/, topic.slug);
+      assert.doesNotMatch(builtEmpty, /<p class="lede">[^<]*latest published reading/i, topic.slug);
+      assert.ok(builtEmpty.includes(`<p class="lede">${pageTpl.escapeHtml(topic.description)}</p>`), topic.slug);
+    }
+  });
+
+  it('drops live and right-now wording on internet-outages when zero disruptions are ongoing', () => {
+    const topic = page('internet-outages');
+    const endedPayload = {
+      fetchedAt: NOW - 20 * 60_000,
+      outages: [
+        { id: 'a', country: 'Namibia', severity: 'OUTAGE_SEVERITY_TOTAL', categories: ['Cloudflare Radar', 'POWER OUTAGE'], detectedAt: NOW - 4 * DAY, endedAt: NOW - 3 * DAY, description: 'Substation fault.', link: 'https://x.com/CloudflareRadar/status/1' },
+        { id: 'b', country: 'Uruguay', severity: 'OUTAGE_SEVERITY_MAJOR', categories: ['Cloudflare Radar', 'CABLE CUT'], detectedAt: NOW - 6 * DAY, endedAt: NOW - 5 * DAY, description: 'Fiber cut.', link: '' },
+      ],
+    };
+    const record = liveTopicReading(topic, endedPayload, NOW) as { latestEndedAt: string | null };
+    assert.equal(record.latestEndedAt, new Date(NOW - 3 * DAY).toISOString());
+
+    const liveSection = topic.renderSection(record, { live: true });
+    assert.doesNotMatch(liveSection, /Live reading/);
+    assert.doesNotMatch(liveSection, /right now/i);
+    assert.match(liveSection, /latest confirmed disruption ended on Oct 15, 2026/i);
+    assert.match(liveSection, /No ongoing disruptions/);
+
+    const built = renderLiveTopicPage({ page: topic, record, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl: pageTpl });
+    assert.doesNotMatch(built, /<p class="eyebrow">Live data<\/p>/);
+    assert.doesNotMatch(built, /Live reading/);
+    assert.doesNotMatch(built, /right now/i);
+    assert.match(built, /latest confirmed disruption ended on Oct 15, 2026/i);
+
+    const emptyRecord = liveTopicReading(topic, { fetchedAt: NOW, outages: [] }, NOW);
+    const emptyLiveSection = topic.renderSection(emptyRecord, { live: true });
+    assert.doesNotMatch(emptyLiveSection, /Live reading|right now/i);
+    assert.match(emptyLiveSection, /No ongoing disruptions/);
+
+    const legacyEnded = { asOf: new Date(NOW).toISOString(), total: 1, ongoing: 0, countries: 1, oldest: new Date(NOW - 4 * DAY).toISOString(), outages: [{ country: 'Namibia', severity: 'Nationwide', cause: 'Power outage', detectedAt: new Date(NOW - 4 * DAY).toISOString(), ongoing: false, description: '', link: null }] };
+    const legacyBuilt = renderLiveTopicPage({ page: topic, record: legacyEnded, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl: pageTpl });
+    assert.doesNotMatch(legacyBuilt, /<p class="eyebrow">Live data<\/p>/);
+    assert.doesNotMatch(legacyBuilt, /Invalid Date|Live reading|right now/i);
+
+    const overlappingPayload = {
+      fetchedAt: NOW - 20 * 60_000,
+      outages: [
+        { id: 'a', country: 'Namibia', severity: 'OUTAGE_SEVERITY_TOTAL', categories: ['Cloudflare Radar', 'POWER OUTAGE'], detectedAt: NOW - 4 * DAY, endedAt: NOW - 3 * DAY, description: '', link: '' },
+        { id: 'b', country: 'Uruguay', severity: 'OUTAGE_SEVERITY_MAJOR', categories: ['Cloudflare Radar', 'CABLE CUT'], detectedAt: NOW - 6 * DAY, endedAt: NOW - DAY, description: '', link: '' },
+      ],
+    };
+    const overlappingSection = topic.renderSection(liveTopicReading(topic, overlappingPayload, NOW), { live: true });
+    assert.match(overlappingSection, /The latest confirmed disruption ended on Oct 17, 2026: a regional disruption in Uruguay \(cable cut\)/);
+
+    const snapshotAt = Date.UTC(2026, 11, 5, 23, 55);
+    const renderAfterMidnight = Date.UTC(2026, 11, 6, 0, 5);
+    const midnightPayload = {
+      fetchedAt: snapshotAt,
+      outages: [
+        { id: 'c', country: 'Namibia', severity: 'OUTAGE_SEVERITY_TOTAL', categories: ['Cloudflare Radar', 'POWER OUTAGE'], detectedAt: Date.UTC(2026, 11, 5, 20, 0), endedAt: Date.UTC(2026, 11, 6, 0, 2), description: '', link: '' },
+      ],
+    };
+    const midnightRecord = liveTopicReading(topic, midnightPayload, renderAfterMidnight) as { ongoing: number; latestEndedAt: string | null; outages: Array<{ endedAt: string | null; ongoing: boolean }> };
+    assert.equal(midnightRecord.ongoing, 1);
+    assert.equal(midnightRecord.latestEndedAt, null);
+    assert.equal(midnightRecord.outages[0]?.endedAt, null);
+    assert.equal(midnightRecord.outages[0]?.ongoing, true);
   });
 });
 
@@ -297,6 +514,76 @@ ${topic.renderSection(null, { live: false })}
     stubFetch(() => Response.json(fearGreedPayload()));
     assert.equal(await middleware(request('HEAD')), undefined);
     assert.equal(await middleware(new Request(builtUrl, { headers: { accept: 'text/html' } })), undefined);
+  });
+
+  it('swaps the page eyebrow and subtitle to live copy on a fresh read, and keeps published copy on fallback', async () => {
+    const debt = page('national-debt-clock');
+    const debtUrl = `https://www.worldmonitor.app${debt.path}`;
+    const debtBuiltUrl = `${debtUrl}?wm-built=1`;
+    const tpl = {
+      escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      absoluteUrl: (base: string, path: string) => new URL(path, base).href,
+      breadcrumbLd: () => ({}),
+      pageDocument: ({ body }: { body: string }) => `<!doctype html><html><body><main>${body}</main></body></html>`,
+    };
+    const frozenRecord = liveTopicReading(debt, debtPayload(), NOW);
+    const builtPage = renderLiveTopicPage({ page: debt, record: frozenRecord, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl });
+
+    mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === debtBuiltUrl) return new Response(builtPage, { status: 200, headers: { 'content-type': 'text/html' } });
+      if (url.includes(liveTopicRpcPath(debt))) return Response.json(debtPayload(new Date(Date.now() - HOUR).toISOString()));
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const liveResponse = await middleware(new Request(debtUrl, { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; OAI-SearchBot/1.0)' } }));
+    const liveHtml = await liveResponse!.text();
+    assert.match(liveHtml, /<p class="eyebrow">Live data<\/p>/);
+    assert.match(liveHtml, /<p class="lede">[^<]*updated live\.<\/p>/);
+
+    mock.restoreAll();
+    mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === debtBuiltUrl) return new Response(builtPage, { status: 200, headers: { 'content-type': 'text/html' } });
+      if (url.includes(liveTopicRpcPath(debt))) return new Response('nope', { status: 503 });
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const fallbackResponse = await middleware(new Request(debtUrl, { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; OAI-SearchBot/1.0)' } }));
+    const fallbackHtml = await fallbackResponse!.text();
+    assert.match(fallbackHtml, /<p class="eyebrow">Published reading · Oct 18, 2026<\/p>/);
+    assert.doesNotMatch(fallbackHtml, /<p class="eyebrow">Live data<\/p>/);
+    assert.doesNotMatch(fallbackHtml, /<p class="lede">[^<]*updated live/i);
+  });
+
+  it('serves internet-outages with ended-disruption copy when middleware fetches zero ongoing outages', async () => {
+    const outages = page('internet-outages');
+    const outagesUrl = `https://www.worldmonitor.app${outages.path}`;
+    const outagesBuiltUrl = `${outagesUrl}?wm-built=1`;
+    const tpl = {
+      escapeHtml: (value: string) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+      absoluteUrl: (base: string, path: string) => new URL(path, base).href,
+      breadcrumbLd: () => ({}),
+      pageDocument: ({ body }: { body: string }) => `<!doctype html><html><body><main>${body}</main></body></html>`,
+    };
+    const builtPage = renderLiveTopicPage({ page: outages, record: null, baseUrl: 'https://www.worldmonitor.app', lastmod: '2026-10-18', tpl });
+    const endedAt = Date.now() - 2 * DAY;
+    const livePayload = {
+      fetchedAt: Date.now() - 10 * 60_000,
+      outages: [
+        { id: 'a', country: 'Namibia', severity: 'OUTAGE_SEVERITY_TOTAL', categories: ['Cloudflare Radar', 'POWER OUTAGE'], detectedAt: endedAt - DAY, endedAt, description: 'Substation fault.', link: '' },
+      ],
+    };
+    mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === outagesBuiltUrl) return new Response(builtPage, { status: 200, headers: { 'content-type': 'text/html' } });
+      if (url.includes(liveTopicRpcPath(outages))) return Response.json(livePayload);
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const response = await middleware(new Request(outagesUrl, { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; OAI-SearchBot/1.0)' } }));
+    const html = await response!.text();
+    assert.doesNotMatch(html, /<p class="eyebrow">Live data<\/p>/);
+    assert.doesNotMatch(html, /Live reading/);
+    assert.doesNotMatch(html, /right now/i);
+    assert.match(html, /latest confirmed disruption ended on /i);
   });
 });
 

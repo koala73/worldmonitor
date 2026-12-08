@@ -40,6 +40,8 @@ const entitlementState: EntitlementState = {
   validUntil: Date.now() + 86_400_000,
 };
 
+const entitlementListeners = vi.hoisted(() => new Set<(state: unknown) => void>());
+
 const storageValues = new Map<string, string>();
 const storage: Storage = {
   get length() { return storageValues.size; },
@@ -64,7 +66,10 @@ vi.mock('@/services/entitlements', () => ({
     role === 'pro' || features.embedAccess
   ),
   isEntitled: () => true,
-  onEntitlementChange: () => () => {},
+  onEntitlementChange: (listener: (state: unknown) => void) => {
+    entitlementListeners.add(listener);
+    return () => entitlementListeners.delete(listener);
+  },
   onEntitlementVerificationChange: () => () => {},
 }));
 
@@ -72,16 +77,16 @@ vi.mock('@/services/panel-gating', () => ({ hasPremiumAccess: () => true }));
 vi.mock('@/services/widget-store', () => ({ isProUser: () => true }));
 
 vi.mock('@/services/preferences-content', () => ({
-  renderPreferences: () => ({ html: '', attach: () => () => {} }),
+  renderPreferenceSection: () => ({ html: '', attach: () => () => {} }),
 }));
 
 vi.mock('@/services/notifications-settings', () => ({
   renderNotificationsSettings: () => ({ html: '', attach: () => () => {} }),
 }));
 
-vi.mock('@/config/feeds', () => ({
-  CANONICAL_FEEDS: {},
-  INTEL_SOURCES: [],
+vi.mock('@/config/feeds-meta', () => ({
+  CANONICAL_FEEDS_META: {},
+  INTEL_SOURCES_META: [],
   SOURCE_REGION_MAP: {},
 }));
 
@@ -129,18 +134,24 @@ vi.mock('@/services/api-keys', () => ({
 
 const PLAINTEXT = `wme_${'ab12cd34ef'.repeat(4)}`;
 let embedKeyRows: EmbedKeyInfo[] = [];
-const createEmbedKey = vi.fn(async (name: string) => {
+const createEmbedKey = vi.fn(async (name: string, allowedOrigins: string[] = []) => {
   embedKeyRows = [
     ...embedKeyRows,
-    { id: 'ek_1', name, keyPrefix: PLAINTEXT.slice(0, 9), createdAt: 1_756_000_000_000 },
+    {
+      id: 'ek_1', name, keyPrefix: PLAINTEXT.slice(0, 9), createdAt: 1_756_000_000_000,
+      ...(allowedOrigins.length ? { allowedOrigins } : {}),
+    },
   ];
   return { id: 'ek_1', name, keyPrefix: PLAINTEXT.slice(0, 9), key: PLAINTEXT };
 });
 const listEmbedKeys = vi.fn(async () => embedKeyRows);
 const revokeEmbedKey = vi.fn(async (_keyId: string) => {});
 
-vi.mock('@/services/embed-keys', () => ({
-  createEmbedKey: (name: string) => createEmbedKey(name),
+vi.mock('@/services/embed-keys', async (importOriginal) => ({
+  // The parser is pure and is what this page validates input with, so the
+  // real one runs; the network calls are stubbed.
+  parseEmbedAllowedOrigins: (await importOriginal<typeof import('@/services/embed-keys')>()).parseEmbedAllowedOrigins,
+  createEmbedKey: (name: string, allowedOrigins?: string[]) => createEmbedKey(name, allowedOrigins),
   listEmbedKeys: () => listEmbedKeys(),
   revokeEmbedKey: (id: string) => revokeEmbedKey(id),
 }));
@@ -160,7 +171,7 @@ const { UnifiedSettings } = await import('@/components/UnifiedSettings');
 
 type SettingsInternals = {
   overlay: HTMLElement;
-  render(loadAccountData?: boolean): void;
+  rebuild(runEnter: boolean): void;
   handleAccountIdentityChange(userId: string): void;
 };
 
@@ -187,18 +198,18 @@ function mount(): void {
     isDesktopApp: false,
   } satisfies UnifiedSettingsConfig);
   internal = settings as unknown as SettingsInternals;
-  internal.overlay.classList.add('active');
 }
 
-const tabButton = (id: string) =>
-  internal.overlay.querySelector<HTMLButtonElement>(`.unified-settings-tab[data-tab="${id}"]`);
+const navRow = (id: string) =>
+  internal.overlay.querySelector<HTMLButtonElement>(`[data-settings-nav="${id}"]`);
 const panel = (id: string) =>
-  internal.overlay.querySelector<HTMLElement>(`[data-panel-id="${id}"]`);
+  internal.overlay.querySelector<HTMLElement>(`[data-settings-page="${id}"]`);
 
-/** Render, then reach the tab the way a user does — through switchTab. */
-function openEmbedsTab(): void {
-  internal.render(false);
-  tabButton('embeds')!.click();
+/** Open Settings, then reach the page the way a user does: its home row. */
+function openPage(id: string): void {
+  if (!internal.overlay.classList.contains('active')) settings.open();
+  else internal.overlay.querySelector<HTMLButtonElement>('[data-settings-back]')!.click();
+  navRow(id)!.click();
 }
 
 beforeAll(async () => {
@@ -227,61 +238,62 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe('Settings -> Embeds tab gating', () => {
-  it('shows the tab for a plan with embedAccess but no apiAccess', () => {
+describe('Settings -> Embeds page gating', () => {
+  it('shows the page for a plan with embedAccess but no apiAccess', () => {
     // The load-bearing case: Pro sells embedding without REST access, and the
     // API Keys tab renders an upgrade CTA for exactly this account.
-    internal.render(false);
+    openPage('embeds');
 
-    expect(tabButton('embeds')).not.toBeNull();
     expect(panel('embeds')).not.toBeNull();
     expect(panel('embeds')?.textContent).toContain('Create Embed Key');
+    openPage('api-keys');
     expect(panel('api-keys')?.textContent).toContain('Upgrade to API Starter');
   });
 
-  it('shows the tab for a verified Clerk PRO role before Convex entitlement hydration', () => {
+  it('shows the page for a verified Clerk PRO role before Convex entitlement hydration', () => {
     features.embedAccess = false;
-    internal.render(false);
+    openPage('embeds');
 
-    expect(tabButton('embeds')).not.toBeNull();
     expect(panel('embeds')?.textContent).toContain('Create Embed Key');
   });
 
-  it('hides the tab entirely without embedAccess, even with apiAccess', () => {
+  it('hides the page entirely without embedAccess, even with apiAccess', () => {
     session.user = { id: 'A', name: 'User A', email: 'a@example.com', role: 'free' };
     features.embedAccess = false;
     features.apiAccess = true;
-    internal.render(false);
+    settings.open('embeds');
 
-    expect(tabButton('embeds')).toBeNull();
+    expect(navRow('embeds')).toBeNull();
     expect(panel('embeds')).toBeNull();
-    expect(tabButton('api-keys')).not.toBeNull();
+    expect(internal.overlay.querySelector<HTMLElement>('[data-settings-home]')!.hidden).toBe(false);
+    expect(navRow('api-keys')).not.toBeNull();
   });
 
-  it('states that an embed key is meant to be published, unlike an API key', () => {
-    internal.render(false);
-    const note = panel('embeds')?.querySelector('.embed-keys-note')?.textContent ?? '';
+});
 
-    expect(note).toContain('meant to be public');
-    expect(note).toContain('wm_');
-    expect(note).toContain('REST allowance');
+describe('Settings -> Embeds row under a sidebar search', () => {
+  it('keeps open pages when an unchanged entitlement arrives while the search hides the Embeds row', () => {
+    openPage('embeds');
+    const mounted = panel('embeds');
+    const search = internal.overlay.querySelector<HTMLInputElement>('[data-settings-search]')!;
+    search.value = 'ollama';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(navRow('embeds')).toBeNull();
+
+    entitlementListeners.forEach((listener) => listener(entitlementState));
+
+    expect(panel('embeds')).toBe(mounted);
   });
 
-  it('distinguishes new reads, rendered panels, and existing map grants on revocation', () => {
-    internal.render(false);
-    const note = panel('embeds')?.querySelector('.embed-keys-note')?.textContent ?? '';
+  it('still remounts when embed access really goes away', () => {
+    openPage('embeds');
+    features.embedAccess = false;
+    session.user = { id: 'A', name: 'User A', email: 'a@example.com', role: 'free' };
 
-    expect(note).toContain('New reads with a revoked key are denied within about a minute');
-    expect(note).toContain('Already rendered paid-only panels remain visible until reload');
-    expect(note).toContain('30 more minutes');
-  });
+    entitlementListeners.forEach((listener) => listener(entitlementState));
 
-  it('says the key is shown once BEFORE anyone clicks create', () => {
-    // The banner says it after the fact, which is too late to be a warning.
-    internal.render(false);
-    const desc = panel('embeds')?.querySelector('.embed-keys-desc')?.textContent ?? '';
-
-    expect(desc).toContain('shown once at creation');
+    expect(navRow('embeds')).toBeNull();
+    expect(panel('embeds')).toBeNull();
   });
 });
 
@@ -296,11 +308,11 @@ describe('Settings -> Embeds key lifecycle', () => {
   it('keeps one mint pending across repeated Enter and a rerender', async () => {
     const pending = deferred<Awaited<ReturnType<typeof createEmbedKey>>>();
     createEmbedKey.mockImplementationOnce(() => pending.promise);
-    openEmbedsTab();
+    openPage('embeds');
     enter();
     enter();
     expect(createEmbedKey).toHaveBeenCalledTimes(1);
-    internal.render(false);
+    internal.rebuild(false);
     expect(button().disabled).toBe(true);
     enter();
     expect(createEmbedKey).toHaveBeenCalledTimes(1);
@@ -314,9 +326,9 @@ describe('Settings -> Embeds key lifecycle', () => {
   it('allows retry after a failed mint, including a rerender while pending', async () => {
     const pending = deferred<Awaited<ReturnType<typeof createEmbedKey>>>();
     createEmbedKey.mockImplementationOnce(() => pending.promise);
-    openEmbedsTab();
+    openPage('embeds');
     enter();
-    internal.render(false);
+    internal.rebuild(false);
     pending.reject(new Error('Temporary failure'));
     await vi.waitFor(() => expect(button().disabled).toBe(false));
     expect(internal.overlay.querySelector('#usEmbedKeysError')?.textContent).toContain('Temporary failure');
@@ -328,7 +340,7 @@ describe('Settings -> Embeds key lifecycle', () => {
     const first = deferred<Awaited<ReturnType<typeof createEmbedKey>>>();
     const second = deferred<Awaited<ReturnType<typeof createEmbedKey>>>();
     createEmbedKey.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);
-    openEmbedsTab();
+    openPage('embeds');
     enter('account-a');
     session.user = { id: 'B', name: 'User B', email: 'b@example.com', role: 'pro' };
     internal.handleAccountIdentityChange('B');
@@ -347,14 +359,14 @@ describe('Settings -> Embeds key lifecycle', () => {
   });
 
   it('mints a key, shows the plaintext once, and keeps it out of the list', async () => {
-    openEmbedsTab();
+    openPage('embeds');
     const input = panel('embeds')!.querySelector<HTMLInputElement>('.embed-keys-name-input')!;
     input.value = 'marketing-site';
 
     panel('embeds')!.querySelector<HTMLButtonElement>('.embed-keys-create-btn')!.click();
     await vi.waitFor(() => expect(listEmbedKeys).toHaveBeenCalled());
 
-    expect(createEmbedKey).toHaveBeenCalledWith('marketing-site');
+    expect(createEmbedKey).toHaveBeenCalledWith('marketing-site', []);
 
     const banner = internal.overlay.querySelector<HTMLElement>('#usEmbedKeysBanner')!;
     expect(banner.style.display).toBe('block');
@@ -375,7 +387,7 @@ describe('Settings -> Embeds key lifecycle', () => {
 
   it('revokes through the real click delegation once confirmed', async () => {
     embedKeyRows = [{ id: 'ek_9', name: 'old-site', keyPrefix: 'wme_00001', createdAt: 1 }];
-    openEmbedsTab();
+    openPage('embeds');
     await vi.waitFor(() => expect(listEmbedKeys).toHaveBeenCalled());
     await vi.waitFor(() =>
       expect(internal.overlay.querySelector('.embed-keys-revoke-btn')).not.toBeNull(),
@@ -398,7 +410,7 @@ describe('Settings -> Embeds key lifecycle', () => {
     // a service: revoking here must not touch userApiKeys.
     const apiKeys = await import('@/services/api-keys');
     embedKeyRows = [{ id: 'ek_9', name: 'old-site', keyPrefix: 'wme_00001', createdAt: 1 }];
-    openEmbedsTab();
+    openPage('embeds');
     await vi.waitFor(() =>
       expect(internal.overlay.querySelector('.embed-keys-revoke-btn')).not.toBeNull(),
     );
@@ -409,5 +421,68 @@ describe('Settings -> Embeds key lifecycle', () => {
 
     expect(apiKeys.revokeApiKey).not.toHaveBeenCalled();
     expect(apiKeys.createApiKey).not.toHaveBeenCalled();
+  });
+
+  it('sends the allowed websites as bare origins and lists them on the key', async () => {
+    openPage('embeds');
+    input().value = 'marketing-site';
+    const origins = panel('embeds')!.querySelector<HTMLTextAreaElement>('.embed-keys-origins-input')!;
+    origins.value = 'https://acme.example/news, https://www.acme.example\nhttps://acme.example';
+    button().click();
+
+    await vi.waitFor(() => expect(createEmbedKey).toHaveBeenCalledTimes(1));
+    expect(createEmbedKey).toHaveBeenCalledWith('marketing-site', ['https://acme.example', 'https://www.acme.example']);
+    await vi.waitFor(() => {
+      const list = internal.overlay.querySelector<HTMLElement>('#usEmbedKeysList')!;
+      expect(list.textContent).toContain('Only on https://acme.example, https://www.acme.example');
+    });
+    expect(origins.value).toBe('');
+  });
+
+  it('keeps commas inside a pasted page URL and still splits comma-separated sites', async () => {
+    openPage('embeds');
+    input().value = 'reports';
+    const origins = panel('embeds')!.querySelector<HTMLTextAreaElement>('.embed-keys-origins-input')!;
+    origins.value = 'https://partner.example/report?ids=1,2\nhttps://a.example,https://b.example, https://c.example,';
+    button().click();
+
+    await vi.waitFor(() => expect(createEmbedKey).toHaveBeenCalledTimes(1));
+    expect(createEmbedKey).toHaveBeenCalledWith('reports', [
+      'https://partner.example', 'https://a.example', 'https://b.example', 'https://c.example',
+    ]);
+  });
+
+  it('rejects an entry with no scheme before minting and keeps the form filled', async () => {
+    openPage('embeds');
+    input().value = 'marketing-site';
+    const origins = panel('embeds')!.querySelector<HTMLTextAreaElement>('.embed-keys-origins-input')!;
+    origins.value = 'acme.example';
+    button().click();
+
+    expect(createEmbedKey).not.toHaveBeenCalled();
+    expect(internal.overlay.querySelector('#usEmbedKeysError')?.textContent)
+      .toBe('"acme.example" is not a website address. Enter it as https://example.com.');
+    expect(origins.value).toBe('acme.example');
+    expect(input().value).toBe('marketing-site');
+  });
+
+  it('rejects a comma joined to a schemeless second site instead of storing one bad host', async () => {
+    openPage('embeds');
+    input().value = 'marketing-site';
+    const origins = panel('embeds')!.querySelector<HTMLTextAreaElement>('.embed-keys-origins-input')!;
+    origins.value = 'https://good.example,evil.example';
+    button().click();
+
+    expect(createEmbedKey).not.toHaveBeenCalled();
+    expect(internal.overlay.querySelector('#usEmbedKeysError')?.textContent)
+      .toBe('"https://good.example,evil.example" is not a website address. Enter it as https://example.com.');
+  });
+
+  it('labels a key without declared websites as usable anywhere', async () => {
+    embedKeyRows = [{ id: 'ek_9', name: 'old-site', keyPrefix: 'wme_00001', createdAt: 1 }];
+    openPage('embeds');
+    await vi.waitFor(() => {
+      expect(internal.overlay.querySelector('#usEmbedKeysList')?.textContent).toContain('Any website');
+    });
   });
 });

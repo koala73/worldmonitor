@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { HMAC_SECRET, callBody, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
-import { documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
+import Ajv2020 from 'ajv/dist/2020.js';
+import { outletProfileFields } from '../server/_shared/outlet-profile.ts';
 import { __testing__ as claimPool } from '../server/worldmonitor/news/v1/search-claim-headlines.ts';
 import { rssFeedCacheKey } from '../server/worldmonitor/news/v1/_rss-cache.ts';
+import { runVerifyClaimPhysical, validateVerifyClaimPhysicalInput } from '../server/worldmonitor/news/v1/verify-claim-physical.ts';
 
 // Parsed RSS caches by feed URL, as the digest writes them. Empty: the pool is unavailable.
 let feedCaches;
@@ -86,6 +88,18 @@ describe('verify_claim MCP tool', () => {
       requests.push(url);
       if (new URL(url).hostname === 'fake-upstash.test') return upstash(url, init);
       if (url.includes('/api/news/v1/list-feed-digest')) return Response.json(digest);
+      if (url.includes('/api/news/v1/verify-claim-physical')) {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+        const check = validateVerifyClaimPhysicalInput(body);
+        if (!check.valid) {
+          return Response.json({ violations: check.violations }, { status: 400 });
+        }
+        const res = await runVerifyClaimPhysical(check.valid, {
+          request: new Request(url, { method: 'POST' }),
+          spacetimeDeps: { allowLiveGeocode: false },
+        });
+        return Response.json(res);
+      }
       if (new URL(url).hostname === 'factchecktools.googleapis.com') return factChecks();
       throw new Error(`unexpected fetch: ${url}`);
     };
@@ -104,6 +118,37 @@ describe('verify_claim MCP tool', () => {
     const response = await mcpHandler(proReq('POST', callBody('verify_claim', args)), deps);
     const body = await response.json();
     return body.result?.content?.[0]?.text ? JSON.parse(body.result.content[0].text) : body;
+  }
+
+  // What a strict MCP client does with structuredContent (#10359).
+  async function assertAdvertisedShape(claims) {
+    const listed = await mcpHandler(new Request('https://worldmonitor.app/mcp', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    }));
+    const publicTool = (await listed.json()).result.tools.find((t) => t.name === 'verify_claim');
+    const validateAdvertised = new Ajv2020({
+      allErrors: true, allowUnionTypes: true, strict: true, strictRequired: false, validateFormats: false,
+    }).compile(publicTool.outputSchema);
+    for (const claim of claims) {
+      const { deps } = makeProDeps();
+      const response = await mcpHandler(proReq('POST', callBody('verify_claim', { claim })), deps);
+      const { structuredContent } = (await response.json()).result;
+      assert.ok(
+        validateAdvertised(structuredContent),
+        `${claim}: ${(validateAdvertised.errors ?? []).map((e) => `${e.instancePath || '/'} ${e.message}`).join('; ')}`,
+      );
+      for (const headline of structuredContent.headlines) {
+        const profile = outletProfileFields(headline.source);
+        assert.deepEqual(
+          { homeCountry: headline.homeCountry, audience: headline.audience, language: headline.language, ownershipClass: headline.ownershipClass },
+          profile,
+          `${claim}: ${headline.source} carries its outlet profile`,
+        );
+        if (profile.homeCountry) assert.ok(headline.summary.endsWith(`Home ${profile.homeCountry}; ${profile.audience} audience; language ${profile.language}; ownership ${profile.ownershipClass}.`));
+      }
+      if (structuredContent.found) assert.ok(structuredContent.headlines.some((h) => h.homeCountry), `${claim}: at least one headline has a recorded profile`);
+    }
   }
 
   it('is listed with a required, capped claim', async () => {
@@ -186,6 +231,11 @@ describe('verify_claim MCP tool', () => {
       assert.equal(requests.filter((url) => url.includes('/api/news/v1/')).length, 0, 'no gateway request: no digest read, no second billed unit');
     });
 
+    it('found and not-found results from the pool validate against the advertised outputSchema', async () => {
+      await assertAdvertisedShape(['Trump strikes diesel deal with Putin', 'Mars colony declares independence from Earth']);
+      assert.equal(requests.filter((url) => url.includes('list-feed-digest')).length, 0, 'the pool answered, not the digest');
+    });
+
     it('a searched pool with no match is not-found, not unknown', async () => {
       const result = await callTool({ claim: 'Mars colony declares independence from Earth' });
       assert.equal(result.found, false);
@@ -231,15 +281,152 @@ describe('verify_claim MCP tool', () => {
     assert.deepEqual({ state: unset.factChecks.state, items: unset.factChecks.items }, { state: 'not-configured', items: [] });
   });
 
-  it('found and not-found results both carry every documented required key', async () => {
+  it('the digest read gets only what the fact-check lookup left of the budget', async () => {
+    // A cold digest needs most of the 25 s Edge ceiling; the fact-check
+    // lookup runs first, so its time comes out of the digest's wait.
+    const originalTimeout = AbortSignal.timeout;
+    const budgets = new WeakMap();
+    AbortSignal.timeout = (ms) => {
+      const signal = originalTimeout.call(AbortSignal, ms);
+      budgets.set(signal, ms);
+      return signal;
+    };
+    const mocked = globalThis.fetch;
+    let digestBudget;
+    globalThis.fetch = async (input, init) => {
+      if (String(input).includes('/api/news/v1/list-feed-digest')) digestBudget = budgets.get(init?.signal);
+      return mocked(input, init);
+    };
+    factChecks = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return Response.json(GOOGLE_ANSWER);
+    };
+    try {
+      const result = await callTool({ claim: 'Trump strikes diesel deal with Putin', variant: 'tech' });
+      assert.equal(result.state, 'corroborated');
+    } finally {
+      AbortSignal.timeout = originalTimeout;
+    }
+    assert.ok(digestBudget > 12_000 && digestBudget <= 18_000 - 50, `digest budget ${digestBudget}`);
+  });
+
+  it('a digest that never answers is a retryable source outage', async () => {
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (new URL(url).hostname === 'fake-upstash.test') return upstash(url, {});
+      if (url.includes('/api/news/v1/list-feed-digest')) {
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+      if (new URL(url).hostname === 'factchecktools.googleapis.com') return factChecks();
+      throw new Error(`unexpected fetch: ${url}`);
+    };
+    const body = await callTool({ claim: 'Trump strikes diesel deal with Putin', variant: 'tech' });
+    assert.equal(body.error?.code, -32003, JSON.stringify(body.error));
+    assert.equal(body.error?.data?.retryable, true);
+    assert.deepEqual(body.error?.data?.failed_inputs, ['news:digest:v1:tech:en']);
+  });
+
+  it('found and not-found results from the digest validate against the advertised outputSchema', async () => {
+    await assertAdvertisedShape(['Trump strikes diesel deal with Putin', 'Mars colony declares independence from Earth']);
+  });
+
+  it('omits physical verification by default and returns schema-valid physical corroboration when include_physical is true', async () => {
+    const baseResult = await callTool({ claim: 'Trump strikes diesel deal with Putin' });
+    assert.equal(baseResult.physical, undefined, 'default verify_claim calls must omit physical');
+
     const listed = await mcpHandler(new Request('https://worldmonitor.app/mcp', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
     }));
-    const schema = documentedOutputSchema((await listed.json()).result.tools.find((t) => t.name === 'verify_claim'));
-    for (const claim of ['Trump strikes diesel deal with Putin', 'Mars colony declares independence from Earth']) {
-      const result = await callTool({ claim });
-      for (const key of schema.required) assert.ok(key in result, `${claim}: missing required output key ${key}`);
-    }
+    const publicTool = (await listed.json()).result.tools.find((t) => t.name === 'verify_claim');
+    const validateAdvertised = new Ajv2020({
+      allErrors: true, allowUnionTypes: true, strict: true, strictRequired: false, validateFormats: false,
+    }).compile(publicTool.outputSchema);
+
+    const { deps } = makeProDeps();
+    const response = await mcpHandler(
+      proReq('POST', callBody('verify_claim', {
+        claim: 'Refinery fire near Strait of Hormuz',
+        include_physical: true,
+        lat: 26.56,
+        lon: 56.25,
+        media_urls: ['https://cdn.example.org/clip.jpg?utm_source=x'],
+      })),
+      deps,
+    );
+    const envelope = await response.json();
+    const structured = envelope.result?.structuredContent;
+    assert.ok(structured, 'structuredContent must be present');
+    assert.ok(structured.physical, 'include_physical: true must return physical block');
+    assert.ok(
+      validateAdvertised(structured),
+      `physical validation: ${(validateAdvertised.errors ?? []).map((e) => `${e.instancePath || '/'} ${e.message}`).join('; ')}`,
+    );
+    assert.ok(
+      Buffer.byteLength(JSON.stringify(structured), 'utf8') < 65536,
+      'verify_claim with include_physical must stay under _outputBudgetBytes',
+    );
+    assert.equal(structured.physical.verdictTrace.locationAbstained, false);
+    assert.ok(
+      requests.some((u) => u.includes('/api/news/v1/verify-claim-physical')),
+      'include_physical: true must proxy /api/news/v1/verify-claim-physical',
+    );
+
+    // Rejects invalid coordinate pairs and SSRF URLs when include_physical is true.
+    const invalidCoord = await callTool({
+      claim: 'Refinery fire near Strait of Hormuz',
+      include_physical: true,
+      lat: 26.56,
+    });
+    assert.match(String(invalidCoord.error), /lon/i);
+
+    const ssrfMedia = await callTool({
+      claim: 'Refinery fire near Strait of Hormuz',
+      include_physical: true,
+      media_urls: ['https://169.254.169.254/latest/meta-data'],
+    });
+    assert.match(String(ssrfMedia.error), /media_urls/i);
+
+    // Domains beginning with "fc" or "fd" must not be false-positived as ULAs by the MCP proxy.
+    const validFcDomain = await callTool({
+      claim: 'Refinery fire near Strait of Hormuz',
+      include_physical: true,
+      lat: 26.56,
+      lon: 56.25,
+      media_urls: ['https://fc-cdn.example.org/photo.jpg'],
+    });
+    assert.equal(validFcDomain.error, undefined);
+    assert.ok(validFcDomain.physical, 'fc-* hostname must pass media_urls check');
+  });
+
+  it('starts digest fetch concurrently and preserves headlines when physical check fails', async () => {
+    const prevFetch = globalThis.fetch;
+    let releasePhysical;
+    const physicalGate = new Promise((resolve) => {
+      releasePhysical = resolve;
+    });
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/news/v1/list-feed-digest')) {
+        releasePhysical();
+      }
+      if (url.includes('/api/news/v1/verify-claim-physical')) {
+        await physicalGate;
+        throw new Error('simulated physical outage');
+      }
+      return prevFetch(input, init);
+    };
+
+    const result = await callTool({
+      claim: 'Trump strikes diesel deal with Putin',
+      variant: 'tech',
+      include_physical: true,
+      lat: 26.56,
+      lon: 56.25,
+    });
+    assert.equal(result.found, true);
+    assert.ok(result.matchedClusters >= 1);
+    assert.equal(result.physical.physicalState, 'unavailable');
+    assert.equal(result.physical.degraded, true);
   });
 });

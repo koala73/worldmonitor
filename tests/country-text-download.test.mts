@@ -43,11 +43,12 @@ test('cancellation before send and while waiting never becomes accepted', async 
 test('bounds UTF8 artifact and serialized request separately, without truncation or a host call', async () => {
   let calls = 0;
   const deliver = createHostCountryDownload(() => capability, async () => { calls++; return {}; });
-  for (const changed of [{ ...artifact, filename: '../private.md' }, { ...artifact, content: '\uD800' }, { ...artifact, content: 'é'.repeat(COUNTRY_EXPORT_TEXT_BYTES / 2 + 1) }, { ...artifact, content: '\u0000'.repeat(COUNTRY_EXPORT_TEXT_BYTES / 2) }]) {
+  for (const changed of [{ ...artifact, filename: '../private.md' }, { ...artifact, content: '\uD800' }, { ...artifact, content: '\uDC00' }, { ...artifact, content: 'a\uDC00b' }, { ...artifact, content: '😀\uDC00' }, { ...artifact, content: '\uD800𐀀' },{ ...artifact, content: 'é'.repeat(COUNTRY_EXPORT_TEXT_BYTES / 2 + 1) }, { ...artifact, content: '\u0000'.repeat(COUNTRY_EXPORT_TEXT_BYTES / 2) }]) {
     assert.deepEqual(await deliver(changed, new AbortController().signal), { state: 'error' });
   }
   assert.equal(calls, 0);
   assert.deepEqual(await deliver({ ...artifact, content: 'a'.repeat(COUNTRY_EXPORT_TEXT_BYTES) }, new AbortController().signal), { state: 'host-accepted' });
+  assert.deepEqual(await deliver({ ...artifact, content: '😀 paired 🇺🇸' }, new AbortController().signal), { state: 'host-accepted' });
 });
 
 test('actual bridge request lifecycle handles RPC rejection, malformed reply, timer, close and late reply', async () => {

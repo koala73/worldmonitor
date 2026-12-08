@@ -7,9 +7,11 @@ _Methodology maintained by [Elie Habib](https://www.worldmonitor.app/blog/author
 
 ## Start here
 
-Roughly 150 oil and gas pipelines on the map, chosen because closing them would
+About 600 oil and gas pipelines on the map, chosen because closing them would
 matter — Nord Stream, Druzhba, Power of Siberia, BTC, Trans-Alaska, and the rest
 of the arteries that turn a regional dispute into a continental energy problem.
+
+The registry is listed in the **Oil & Gas Pipeline Status** panel and drawn on the map. Selecting a pipeline in the panel, or on the flat map, opens its evidence drawer; the globe and the SVG fallback map draw pipelines without it.
 
 ### The rule that shapes everything here
 
@@ -74,11 +76,12 @@ We do not publish a bare `sanctions_blocked` or `political_cutoff` label. Public
   sanctionRefs: [{ authority, listId, date, url }, ...],
   lastEvidenceUpdate: ISO8601,
   classifierVersion: 'vN',
-  classifierConfidence: 0..1
+  classifierConfidence: 0..1,
+  lifecycleState?: 'cancelled' | 'closed'
 }
 ```
 
-The visible `publicBadge` (`flowing | reduced | offline | disputed`) is a deterministic function with freshness weights. When a pipeline reopens or a sanctions list changes, the evidence fields update and the badge re-derives automatically. We ship the evidence; the badge is a convenience view of it.
+The visible `publicBadge` (`flowing | reduced | offline | disputed | cancelled | closed`) is a deterministic function with freshness weights. A pipeline with a sourced `lifecycleState` (a project terminated before service, or a line permanently closed) shows that state regardless of evidence age; the validator requires a statement of the termination with non-blank text, a source URL, and a date. A pipeline that reopens needs its `lifecycleState` removed in the same change that records the new evidence. When the evidence fields update, for example on a sanctions-list change, the badge re-derives automatically. We ship the evidence; the badge is a convenience view of it.
 
 ## How public badges move
 
@@ -86,14 +89,15 @@ The designed audit surface is a public revision log that records every transitio
 
 - `{ assetId, fieldChanged, previousValue, newValue, trigger, sourcesUsed[], classifierVersion }`
 
-No human review queue gates the transition — quality comes from the tiered evidence threshold + an LLM second-pass sanity check + auto-decay of stale evidence. The classifier's version string ships with every public badge so scientific reproducibility is possible.
+No human review queue gates the transition — quality comes from the tiered evidence threshold and the 14-day decay of stale evidence to `DISPUTED`. The classifier's version string ships with every public badge so scientific reproducibility is possible.
 
 **Status (v1 launch):** the revision-log surface is not yet live — see [`/corrections`](/corrections) for the planned shape and current state. The classifier that writes entries ships post-launch. Today, the audit path is the evidence bundle embedded in each RPC response + the methodology on this page.
 
 ## Freshness SLA
 
 - Pipeline registry fields (geometry, operator, capacity): 35 days
-- Pipeline public badge (derived state): 24 hours; auto-decay to `stale` at 48 h and excluded from "active disruptions" counts after 7 days
+- Pipeline public badge (derived state): re-derived on every read. `REDUCED` and `OFFLINE` need evidence dated within the last 14 days; older evidence reads `DISPUTED`. `FLOWING` has no age-based expiry.
+- Evidence (`lastEvidenceUpdate` and the bundle behind it): hand-curated. The weekly seed republishes the curated JSON without changing evidence dates, so a successful seed does not refresh evidence. Re-verify a row against a dated source and update its evidence date in the same change. `/api/health` reports `STALE_CONTENT` for `pipelinesGas` or `pipelinesOil` once evidence older than 14 days has demoted a badge: a `REDUCED` row, or an `OFFLINE` row backed by an operator statement, a sanction reference, or an expired or suspended contract. Press-only `OFFLINE` rows read `DISPUTED` at any age, and cancelled or closed lines never decay, so neither affects health.
 
 ## Known limits
 

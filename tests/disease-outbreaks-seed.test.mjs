@@ -446,8 +446,9 @@ const UNOG_ATOM = `<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www
 test('WHO briefings come from the UN Geneva newsroom feed', async (t) => {
   const feed = DISEASE_RSS_FEEDS.find(({ sourceName }) => sourceName === 'WHO briefing');
   assert.ok(feed, 'UN Geneva WHO briefing feed missing');
-  // https answers 301 to http; fetch the final URL directly.
-  assert.equal(feed.url, 'http://www.unognewsroom.org/feed');
+  // The feed is shared health intelligence; a cleartext first hop lets an
+  // on-path host forge WHO entries. /feed and http:// both 301 to this URL.
+  assert.equal(feed.url, 'https://www.unognewsroom.org/rss');
   const recent = new Date(Date.now() - 3_600_000).toISOString();
   t.mock.method(globalThis, 'fetch', async (input) => {
     const url = String(input);
@@ -486,7 +487,7 @@ test('dedup keeps one item per source for the same disease and country', async (
     const url = String(input);
     if (url.startsWith('https://www.who.int/')) return new Response(JSON.stringify({ value: [] }), { status: 200 });
     if (url === 'https://www.cidrap.umn.edu/news/88/rss') return new Response(cidrapXml, { status: 200 });
-    if (url === 'http://www.unognewsroom.org/feed') return new Response(unogXml, { status: 200 });
+    if (url === 'https://www.unognewsroom.org/rss') return new Response(unogXml, { status: 200 });
     if (url.endsWith('.js')) return new Response('not found', { status: 404 });
     return new Response('<rss><channel></channel></rss>', { status: 200 });
   });
@@ -576,13 +577,27 @@ test('fetchDiseaseOutbreaks publishes reports that name only a detected disease'
 
 test('Atom links accept single-quoted href', async () => {
   const atom = `<feed><entry><title>Cholera update - WHO</title><link href='https://www.unognewsroom.org/story/en/9/cholera'/><updated>2026-10-05T10:00:00Z</updated><summary>Cholera in Sudan.</summary></entry></feed>`;
-  const items = await fetchRssItems('http://www.unognewsroom.org/feed', 'WHO briefing', {
+  const items = await fetchRssItems('https://www.unognewsroom.org/rss', 'WHO briefing', {
     titleSuffix: ' - WHO',
     fetchImpl: async () => new Response(atom, { status: 200 }),
   });
   assert.equal(items.length, 1);
   assert.equal(items[0].link, 'https://www.unognewsroom.org/story/en/9/cholera');
   assert.equal(items[0].title, 'Cholera update');
+});
+
+// fetch follows https -> http redirects, so a publisher that downgrades would
+// hand the cleartext body to the parser.
+test('a feed redirected to plain http is dropped', async () => {
+  const atom = `<feed><entry><title>Cholera update - WHO</title><link href="https://www.unognewsroom.org/story/en/9/cholera"/><updated>2026-10-05T10:00:00Z</updated><summary>Cholera in Sudan.</summary></entry></feed>`;
+  const downgraded = (finalUrl) => async () => {
+    const response = new Response(atom, { status: 200 });
+    Object.defineProperty(response, 'url', { value: finalUrl });
+    return response;
+  };
+  const opts = { titleSuffix: ' - WHO' };
+  assert.deepEqual(await fetchRssItems('https://www.unognewsroom.org/rss', 'WHO briefing', { ...opts, fetchImpl: downgraded('http://www.unognewsroom.org/rss') }), []);
+  assert.equal((await fetchRssItems('https://www.unognewsroom.org/rss', 'WHO briefing', { ...opts, fetchImpl: downgraded('https://www.unognewsroom.org/rss') })).length, 1);
 });
 
 test('MERS and hantavirus are detected as whole words', () => {
@@ -950,3 +965,136 @@ for (const [input, expected] of [
     assert.equal(typeof published.outbreaks[0].cases, 'number');
   });
 }
+
+// #11273: WHO DON titles some reports "Disease, Location" and its API carries
+// a Summary; both reach the card instead of an empty location and summary.
+test('WHO reports keep their summary and a comma-titled location', async (t) => {
+  const record = {
+    Title: 'Hantavirus outbreak linked to cruise ship travel, Multi-locations',
+    ItemDefaultUrl: '/2026-DON603',
+    PublicationDateAndTime: '2026-07-02T18:00:00Z',
+    Summary: '<p>This is the fifth Disease Outbreak News posting on the Andes hantavirus (ANDV) outbreak linked to the cruise ship M/V Hondius.</p>',
+  };
+  let requested = '';
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    requested = String(input);
+    return jsonResponse({ value: [record] });
+  });
+  const [item] = await fetchWhoDonApi({ timeoutMs: 100, retryDelayMs: 0 });
+  assert.match(new URL(requested).searchParams.get('$select'), /\bSummary\b/);
+  const outbreak = mapItem(item);
+  assert.equal(outbreak.location, 'Multi-locations');
+  assert.equal(outbreak.summary, 'This is the fifth Disease Outbreak News posting on the Andes hantavirus (ANDV) outbreak linked to the cruise ship M/V Hondius.');
+
+  const ebola = mapItem(whoNormalizeItem({
+    Title: 'Ebola disease caused by Bundibugyo virus, Democratic Republic of the Congo, Kenya and Nigeria',
+    ItemDefaultUrl: '/2026-DON626', PublicationDateAndTime: '2026-11-06T20:42:12Z',
+  }));
+  assert.equal(ebola.location, 'Democratic Republic of the Congo, Kenya and Nigeria');
+  assert.equal(ebola.countryCode, 'CD');
+
+  const ebolaUpdate = mapItem(whoNormalizeItem({
+    Title: 'Ebola disease caused by Bundibugyo virus- Democratic Republic of the Congo, Kenya and Nigeria',
+    ItemDefaultUrl: '/2026-DON628', PublicationDateAndTime: '2026-11-20T12:00:00Z',
+  }));
+  assert.equal(ebolaUpdate.location, 'Democratic Republic of the Congo, Kenya and Nigeria');
+  assert.equal(ebolaUpdate.countryCode, 'CD');
+});
+
+// #11273: two ThinkGlobalHealth rows from different outlets repeat one count
+// at one place; their wording gave them different alert levels.
+test('ThinkGlobalHealth rows reporting the same count at the same place publish once', async (t) => {
+  const date = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const row = (id, n, link, summary, cases = '57') => ({
+    Alert_ID: id, lat: '14.36697006', lng: '-14.46765041', diseases: 'Diphtheria', place_name: 'Senegal',
+    country: 'Senegal', date: date(n), cases, link, Type: 'outbreak', summary,
+  });
+  const realtime = [
+    row('8735090', 2, 'https://fr.apanews.net/news/senegal-57-cas', "Senegal has recorded 57 confirmed cases of diphtheria, including eight deaths, since the country's outbreak began on August 1, 2026."),
+    row('8735058', 4, 'https://french.xinhuanet.com/c.html', 'Senegal has recorded 57 confirmed cases of diphtheria, including eight deaths, since August 1.'),
+    row('8735479', 1, 'https://aps.sn/diphterie', 'Senegal reported 76 diphtheria cases and nine deaths.', '76'),
+    row('8735480', 1, 'https://aps.sn/diphterie-maj', 'Senegal revised its count to 77 diphtheria cases.', '77'),
+    row('8735481', 1, 'https://aps.sn/diphterie-maj', 'Senegal revised its count to 78 diphtheria cases.', '78'),
+    row('8735010', 10, 'https://www.seneweb.com/diphterie', 'Senegal has recorded 57 confirmed cases of diphtheria.'),
+    row('8734001', 40, 'https://aps.sn/diphterie-mai', 'Senegal has recorded 57 cases of diphtheria in an earlier wave.'),
+    row('8735500', 3, 'https://aps.sn/cas-importe', 'Senegal confirmed an imported diphtheria case in Dakar.', '1'),
+    row('8735501', 5, 'https://aps.sn/premier-cas', 'Senegal confirmed its first diphtheria case of the season.', '1'),
+  ];
+  const bundle = `/* boilerplate */\neval("${JSON.stringify(`var res = ${JSON.stringify(realtime)}`).slice(1, -1)}")\n`;
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = String(input);
+    if (url.startsWith('https://www.who.int/')) return new Response(JSON.stringify({ value: [] }), { status: 200 });
+    if (url.endsWith('index_bundle.js')) return new Response(bundle, { status: 200 });
+    return new Response('<rss><channel></channel></rss>', { status: 200 });
+  });
+
+  const { outbreaks } = await fetchDiseaseOutbreaks();
+  const tgh = outbreaks.filter((o) => o.sourceName === 'ThinkGlobalHealth');
+  assert.deepEqual(tgh.map((o) => [o.cases, o.sourceUrl]), [
+    [76, 'https://aps.sn/diphterie'],
+    [77, 'https://aps.sn/diphterie-maj'],
+    [57, 'https://fr.apanews.net/news/senegal-57-cas'],
+    [1, 'https://aps.sn/cas-importe'],
+    [1, 'https://aps.sn/premier-cas'],
+    [57, 'https://aps.sn/diphterie-mai'],
+  ]);
+  assert.equal(new Set(tgh.map((o) => o.id)).size, tgh.length);
+});
+
+// #11273: "Increases in Recent Animal Rabies Activity" is not a place.
+test('CDC titles keep the United States when the words after "in" are not a place', () => {
+  const cdc = (title) => mapItem(rssNormalizeItem({ title, link: 'https://www.cdc.gov/x', desc: '', pubDate: 'Wed, 10 Sep 2026 12:00:00 GMT', sourceName: 'CDC' }));
+  const rabies = cdc('CDC Statement on Increases in Recent Animal Rabies Activity and Associated Human Exposures');
+  assert.equal(rabies.location, 'United States');
+  assert.equal(rabies.countryCode, 'US');
+  assert.equal(cdc('CDC Statement on Increases in Recent Animal Rabies Activity in New Mexico').location, 'New Mexico');
+  const brazil = cdc('CDC Update on Outbreak of Yellow Fever in Brazil');
+  assert.equal(brazil.location, 'Brazil');
+  assert.equal(brazil.countryCode, 'BR');
+  const aside = cdc('Yellow fever outbreak in Brazil (recommendations for travellers in Canada)');
+  assert.equal(aside.location, 'Brazil');
+  assert.equal(aside.countryCode, 'BR');
+  assert.equal(cdc('Measles outbreak in Texas').location, 'Texas');
+  assert.equal(cdc('Measles cases in Texas and New Mexico').location, 'Texas and New Mexico');
+});
+
+// #11273: an outbreak the headline dates to an earlier year is background.
+test('an outbreak headline dated to an earlier year is not an alert', () => {
+  const cidrap = (title, pubDate) => mapItem(rssNormalizeItem({
+    title,
+    link: 'https://www.cidrap.umn.edu/measles/x',
+    desc: 'A multijurisdictional measles outbreak contributed to Canada losing its measles elimination status, which it had held since 1998.',
+    pubDate,
+    sourceName: 'CIDRAP',
+  }));
+  assert.equal(cidrap("Canada's 2025 measles outbreak offers a cautionary tale for the US", 'Thu, 05 Nov 2026 09:00:00 -0600').alertLevel, 'watch');
+  assert.equal(cidrap("Canada's 2026 measles outbreak tops 5,000 cases", 'Thu, 05 Nov 2026 09:00:00 -0600').alertLevel, 'alert');
+  assert.equal(detectAlertLevel('Measles outbreak grows in Ontario', ''), 'alert');
+  const nov2026 = Date.parse('2026-11-05T15:00:00Z');
+  assert.equal(detectAlertLevel('Measles outbreak in 2025 left lasting gaps', '', nov2026), 'watch');
+  assert.equal(detectAlertLevel('Measles outbreak in 2026 surpasses the 2025 outbreak in Canada', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('2026 review of the outbreak in 2025', '', nov2026), 'watch');
+  assert.equal(detectAlertLevel('Lessons from the 2025 state of emergency', '', nov2026), 'watch');
+  assert.equal(detectAlertLevel('The 2025 on-campus measles outbreak', '', nov2026), 'watch');
+  assert.equal(detectAlertLevel('Lessons from the 2025 influenza A outbreak', '', nov2026), 'watch');
+  assert.equal(detectAlertLevel('2026 review of measles outbreak in 2025', '', nov2026), 'watch');
+  assert.equal(detectAlertLevel('The 2025 measles outbreak in 2026 cases', '', nov2026), 'watch');
+  assert.equal(detectAlertLevel('2025 policy fuels an outbreak now spreading across Texas', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('2026 state of emergency follows the 2025 outbreak', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('Lessons from the 2019 Ebola epidemic', '', nov2026), 'watch');
+  assert.equal(detectAlertLevel('Lessons from the 2025 suspected cholera outbreak', '', nov2026), 'watch');
+  assert.equal(detectAlertLevel('Measles outbreak in 2025–2026 continues to grow', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('Cholera outbreak from 2025 to 2026 spreads', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('The 2025-2026 measles outbreak continues', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('The 2025 to 2026 measles outbreak continues', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('Lessons from the measles outbreak of 2023–2025 in Canada', '', nov2026), 'watch');
+  assert.equal(detectAlertLevel('The 2023-25 cholera epidemic in Haiti', '', nov2026), 'watch');
+  assert.equal(detectAlertLevel('The 2025-26 measles outbreak continues', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('Cholera outbreak in 2026-05-19 update', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('Measles outbreak from 2026/05 grows', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('Measles outbreak from 2025 to 2026-03-01 in Ontario', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('The 2023-2025-03 cholera epidemic in Haiti', '', nov2026), 'watch');
+  assert.equal(detectAlertLevel('DR Congo reports 2025 confirmed cases in measles outbreak', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('DR Congo reports 2025 cases in measles outbreak', '', nov2026), 'alert');
+  assert.equal(detectAlertLevel('Cholera outbreak in 2025 cases reported', '', nov2026), 'alert');
+});

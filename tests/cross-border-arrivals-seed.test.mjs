@@ -64,6 +64,14 @@ describe('latestByCountry (stock groups)', () => {
     assert.deepEqual(rows[1].location, { latitude: 15.4, longitude: 18.7 });
   });
 
+  it('keeps the latest real report over a later one dated on a day that does not exist', () => {
+    const rows = latestByCountry([
+      row({ date: '2026-02-28' }),
+      row({ individuals: 99_999, date: '2026-02-30' }),
+    ]);
+    assert.deepEqual(rows.map((r) => [r.individuals, r.date]), [[1000, '2026-02-28']]);
+  });
+
   it('drops rows without a usable name, count or date, and Null Island coordinates', () => {
     const rows = latestByCountry([
       row({ geomaster_name: '' }), row({ individuals: 'x' }), row({ individuals: -1 }), row({ date: 'n/a' }),
@@ -129,6 +137,13 @@ describe('advanceHistory', () => {
     assert.deepEqual(state.history, [['2026-08-31', 426448]], 'a repeat of the same report adds nothing');
     state = advanceHistory(state.history, '2026-09-30', 472619);
     assert.deepEqual(state.change, { since: '2026-08-31', delta: 46171 });
+  });
+
+  it('reports no change for a report older than the newest stored one, and keeps the history', () => {
+    const stored = [['2026-08-31', 426448], ['2026-09-30', 472619]];
+    const state = advanceHistory(stored, '2026-08-31', 426448);
+    assert.equal(state.change, undefined);
+    assert.deepEqual(state.history, stored);
   });
 
   it('keeps a bounded history and ignores malformed points', () => {
@@ -218,6 +233,89 @@ describe('fetchCrossBorderArrivals', () => {
     assert.equal(early.situations.find((s) => s.id === 'mediterranean').trend.latestDelta, 12033);
     const later = await fetchCrossBorderArrivals({ nowMs: Date.parse('2026-09-20T00:00:00Z'), previousHistory: {} });
     assert.equal(later.situations.find((s) => s.id === 'mediterranean').trend.latestDelta, 11676, 'the current month stays unjudged');
+  });
+
+  it('leaves a trend point dated on a day that does not exist out of the trend', async () => {
+    stub((url) => {
+      if (url.searchParams.get('sv_id') !== '100') return new Response('gone', { status: 404 });
+      if (url.pathname.endsWith('/timeseries')) {
+        return Response.json({ data: { timeseries: [
+          { year: 2026, month: 7, individuals: 10755 },
+          { year: 2026, month: 8, individuals: 11676 },
+          { year: 2026, month: 9, individuals: 12033 },
+          { data_date: '2026-09-31', individuals: 99_999 },
+        ] } });
+      }
+      return Response.json({ data: [row({ geomaster_name: 'Spain', individuals: 100, date: '2026-09-30' })] });
+    });
+    const result = await fetchCrossBorderArrivals({ nowMs: Date.parse('2026-10-02T00:00:00Z'), previousHistory: {} });
+    assert.equal(result.situations.find((s) => s.id === 'mediterranean').trend.latestDelta, 12033);
+  });
+
+  it('reads the previous history from Redis, unwrapping the Upstash result envelope', async () => {
+    const env = { url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN };
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+    try {
+      // Exactly what the history extraKey stores: { history } as a JSON string.
+      const stored = JSON.stringify({ history: { 'sudan|outflow|Refugees from Sudan|Chad': [['2026-09-07', 950000]] } });
+      stub((url) => {
+        if (url.origin === 'https://redis.test') return Response.json({ result: stored });
+        if (url.pathname.endsWith('/timeseries')) return Response.json({ data: { timeseries: [] } });
+        if (url.searchParams.get('sv_id') === '63') return Response.json({ data: [row({ individuals: 959126 })] });
+        return new Response('gone', { status: 404 });
+      });
+      const data = await fetchCrossBorderArrivals({ nowMs: Date.parse('2026-10-08T00:00:00Z') });
+      const chad = data.situations.find((s) => s.id === 'sudan').flows[0].countries[0];
+      assert.deepEqual(chad.change, { since: '2026-09-07', delta: 9126 });
+      assert.deepEqual(data.history['sudan|outflow|Refugees from Sudan|Chad'], [['2026-09-07', 950000], ['2026-09-21', 959126]]);
+    } finally {
+      for (const [name, value] of [['UPSTASH_REDIS_REST_URL', env.url], ['UPSTASH_REDIS_REST_TOKEN', env.token]]) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  it('fails the run rather than start fresh when the history read fails, so the stored history survives', async () => {
+    const env = { url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN };
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+    try {
+      stub((url) => {
+        if (url.origin === 'https://redis.test') return new Response('unavailable', { status: 503 });
+        return Response.json({ data: [row({ individuals: 959126 })] });
+      });
+      await assert.rejects(fetchCrossBorderArrivals({ nowMs: Date.parse('2026-10-08T00:00:00Z') }), /history/);
+    } finally {
+      for (const [name, value] of [['UPSTASH_REDIS_REST_URL', env.url], ['UPSTASH_REDIS_REST_TOKEN', env.token]]) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  it('keeps the history of a country missing from today\'s report, and drops one silent for over 180 days', async () => {
+    stub((url) => {
+      if (url.pathname.endsWith('/timeseries')) return Response.json({ data: { timeseries: [] } });
+      if (url.searchParams.get('sv_id') === '63') return Response.json({ data: [row({ individuals: 959126 })] });
+      return new Response('gone', { status: 404 });
+    });
+    const data = await fetchCrossBorderArrivals({
+      nowMs: Date.parse('2026-10-08T00:00:00Z'),
+      previousHistory: {
+        'sudan|outflow|Refugees from Sudan|Libya': [['2026-09-21', 469703]],
+        'sudan|outflow|Refugees from Sudan|Uganda': [['2026-03-31', 80000]],
+      },
+    });
+    assert.deepEqual(data.history['sudan|outflow|Refugees from Sudan|Libya'], [['2026-09-21', 469703]]);
+    assert.equal(data.history['sudan|outflow|Refugees from Sudan|Uganda'], undefined);
+  });
+
+  it('keeps the 30-day history TTL when a failed run preserves the stored keys', async () => {
+    const { seedOptions, ARRIVALS_HISTORY_KEY } = await import('../scripts/seed-cross-border-arrivals.mjs');
+    const history = seedOptions.extraKeys.find((ek) => ek.key === ARRIVALS_HISTORY_KEY);
+    assert.deepEqual(seedOptions.preserveKeyTtls, [{ key: ARRIVALS_HISTORY_KEY, ttlSeconds: history.ttl }]);
   });
 
   it('fails validation when too few situations answer', async () => {

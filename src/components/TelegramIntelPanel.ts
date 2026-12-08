@@ -11,6 +11,7 @@ import {
   fetchTelegramChannelFeed,
   fetchTelegramChannelPreview,
   formatTelegramTime,
+  isUnpolledTelegramFeed,
   type TelegramChannelPreview,
   type TelegramFeedResponse,
   type TelegramItem,
@@ -98,6 +99,7 @@ export class TelegramIntelPanel extends Panel {
   private previewEl: HTMLElement | null = null;
   private inputEl: HTMLInputElement | null = null;
   private relayEnabled = false;
+  private relayStarting = false;
   private disposed = false;
   private onAccessGranted: (() => void) | null = null;
   private previewState: PreviewState = { channel: null, error: null, loading: false, username: '' };
@@ -113,7 +115,6 @@ export class TelegramIntelPanel extends Panel {
       showCount: true,
       trackActivity: true,
       infoTooltip: t('components.telegramIntel.infoTooltip'),
-      defaultRowSpan: 2,
     });
     this.createTabs();
     this.createControls();
@@ -142,7 +143,7 @@ export class TelegramIntelPanel extends Panel {
 
   private createControls(): void {
     this.inputEl = h('input', {
-      className: 'telegram-intel-input',
+      className: 'telegram-intel-input panel-input',
       type: 'text',
       disabled: true,
       placeholder: t('components.telegramIntel.watchlistPlaceholder'),
@@ -185,6 +186,7 @@ export class TelegramIntelPanel extends Panel {
     if (!this.canUseFeed() || generation !== getTelegramIntelGeneration()) return;
     this.relayEnabled = response.enabled !== false && !response.error;
     this.baseItems = response.items || [];
+    this.relayStarting = !response.error && isUnpolledTelegramFeed(response);
 
     if (this.inputEl) {
       this.inputEl.disabled = !this.relayEnabled;
@@ -460,6 +462,10 @@ export class TelegramIntelPanel extends Panel {
     this.setCount(filtered.length);
 
     if (filtered.length === 0) {
+      if (this.relayStarting && mergedItems.length === 0) {
+        this.showLoading(t('components.telegramIntel.loading'));
+        return;
+      }
       this.setContentNodes(
         h('div', { className: 'empty-state' }, t('components.telegramIntel.empty')),
       );
@@ -477,7 +483,7 @@ export class TelegramIntelPanel extends Panel {
     const timeAgo = formatTelegramTime(item.ts);
     const itemDate = new Date(item.ts).getTime();
     const isLive = !Number.isNaN(itemDate) && (Date.now() - itemDate) < LIVE_THRESHOLD_MS;
-    const raw = item.text || '';
+    const raw = item.textTruncated ? `${item.text}…` : item.text || '';
     const escaped = raw
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')

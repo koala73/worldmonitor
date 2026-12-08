@@ -15,22 +15,51 @@
 
 import { CLIENT_METADATA_SNAPSHOTS } from './_client-metadata-snapshots.js';
 
+// Kept as a literal: the desktop sidecar ships api/ without shared/agent-client-source.js.
+// tests/agent-client-source.test.mjs pins it equal to the shared constant.
+export const CHATGPT_OAUTH_CLIENT_ID = 'https://chatgpt.com/oauth/client.json';
+
 // Exact client_id URLs, as each vendor publishes them.
 const TRUSTED_CLIENT_METADATA_URLS = new Set([
   // Claude, Claude Code
   'https://claude.ai/oauth/mcp-oauth-client-metadata',
   'https://claude.ai/oauth/claude-code-client-metadata',
   // ChatGPT (stable document, used because we return RFC 9207 `iss`) and Codex
-  'https://chatgpt.com/oauth/client.json',
+  CHATGPT_OAUTH_CLIENT_ID,
   'https://chatgpt.com/oauth/codex/client.json',
   // Cursor (also lists Grok Bot's callback)
   'https://cursor.com/oauth/mcp-client.json',
   // Grok
   'https://grok.com/oauth/mcp-client.json',
-  // VS Code
+  // Perplexity
+  'https://www.perplexity.ai/.well-known/mcp-client.json',
+  // VS Code & VS Code Insiders
   'https://vscode.dev/oauth/client-metadata.json',
+  'https://insiders.vscode.dev/oauth/client-metadata.json',
+  // Google Antigravity
+  'https://antigravity.google/oauth/client-metadata.json',
   // goose
   'https://goose-docs.ai/oauth/client-metadata.json',
+  // Zed
+  'https://zed.dev/oauth/client-metadata.json',
+  // Kiro
+  'https://kiro.dev/oauth/client-metadata.json',
+  // Devin
+  'https://api.devin.ai/mcp/oauth/client-metadata.json',
+  // Replit
+  'https://replit.com/oauth/client.json',
+  // Amp
+  'https://ampcode.com/oauth/client-metadata.json',
+  // Dust (US and EU)
+  'https://dust.tt/.well-known/oauth-client.json',
+  'https://eu.dust.tt/.well-known/oauth-client.json',
+  // Postman
+  'https://www.postman.com/.well-known/oauth/client-metadata.json',
+  // Glama and Glama MCP Inspector
+  'https://glama.ai/api/app/mcp/oauth/client-metadata.json',
+  'https://glama.ai/mcp/inspector/oauth/client-metadata.json',
+  // Meta Muse
+  'https://muse.ai/oauth/client.json',
   // Notion
   'https://www.notion.so/oauth/mcp-client-metadata.json',
   'https://app.notion.com/oauth/mcp-client-metadata.json',
@@ -46,6 +75,10 @@ const TRUSTED_CLIENT_METADATA_URLS = new Set([
   'https://www.skydive.com/api/v1/external-oauth/client-metadata',
   // MCPJam
   'https://www.mcpjam.com/.well-known/oauth/client-metadata.json',
+  // Manufact Cloud (the mcp-use inspector)
+  'https://manufact.com/oauth/client-metadata.json',
+  // Hermes Agent (Nous Research)
+  'https://nousresearch.github.io/hermes-agent/docs/oauth/client-metadata.json',
 ]);
 
 // Vendors that host one document per connector. The id is one path segment,

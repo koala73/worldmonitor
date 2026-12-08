@@ -1,7 +1,8 @@
 # WorldMonitor — Agent Authentication (auth.md)
 
 Use API keys or OAuth 2.1 to authenticate with the WorldMonitor API and MCP server.
-This walkthrough follows the WorkOS **auth.md** spec: <https://workos.com/auth-md>.
+This walkthrough follows the WorkOS **auth.md** spec: <https://workos.com/auth-md>,
+in its pre-v0.2 `register_uri`/`claim_uri` form.
 
 Catalog reads are open; unauthenticated `initialize` on `/mcp` gets `401`.
 `get_sources` alone is credential- and daily-quota-free
@@ -30,7 +31,7 @@ Discover the authentication requirements:
    ```json
    { "issuer": "https://worldmonitor.app",
      "agent_auth": {
-       "skill": "https://www.worldmonitor.app/auth.md",
+       "skill": "https://worldmonitor.app/auth.md",
        "register_uri": "https://worldmonitor.app/oauth/register",
        "claim_uri": "https://worldmonitor.app/oauth/authorize",
        "identity_types_supported": ["anonymous"],
@@ -53,10 +54,9 @@ asserting a user identity; a human consents interactively at authorization (see
 - **`api_key`** — *not* anonymous: a signed-in user mints it from the dashboard,
   so it carries that identity. For headless, server-to-server use.
 
-**`identity_assertion` is not supported.** No pre-issued identity assertion (e.g.
-an `urn:ietf:params:oauth:token-type:id-jag` id-jag token) is exchanged for
-credentials — there is no identity or token-exchange endpoint. Identity is always
-established interactively.
+**`identity_assertion` is not supported** (no auth.md identity endpoint).
+Claude Enterprise Managed Auth exchanges `oauth-id-jag+jwt` (`id-jag`)
+assertions via `jwt-bearer` at `/oauth/token`.
 
 ## Register
 
@@ -107,14 +107,14 @@ The same credentials authorize the REST API. Catalog:
   `WWW-Authenticate: Bearer … resource_metadata="…"` — restart at
   [Discover](#discover). Over MCP the JSON-RPC code is `-32001`.
 - **400** — `invalid_redirect_uri` (outside the allowlist),
-  `unsupported_grant_type` (only `authorization_code` / `refresh_token` /
-  `client_credentials`), or `invalid_grant` (expired/consumed/revoked token).
+  `unsupported_grant_type` (`authorization_code` / `refresh_token` /
+  `client_credentials` / `jwt-bearer`), or `invalid_grant` (expired/revoked).
 - **429** — registration/token endpoints are rate-limited per IP; back off.
 
 ## Revocation
 
-- **Expiry** — access tokens last 1 hour, refresh tokens 7 days; let them lapse
-  to de-authorize an agent.
+- **Expiry** — access tokens last 1 hour, refresh tokens 30 days after their
+  last refresh; let them lapse to de-authorize an agent.
 - **User revoke** — a signed-in user revokes an agent from the dashboard's API
   Keys or Connected MCP Clients settings; start at <https://www.worldmonitor.app/pro>.
   The token is then rejected with `401`

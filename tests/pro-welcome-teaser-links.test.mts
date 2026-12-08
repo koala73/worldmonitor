@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import i18next from 'i18next';
+import { createI18nEngine } from '../shared/i18n-engine.ts';
 
 import { fetchLiveTeasers, getFallbackTeasers } from '../pro-test/src/services/teasers.ts';
 import { throwOnMissingStaticTranslation } from '../pro-test/src/static-i18n-guard.ts';
@@ -111,7 +111,10 @@ function stubNonLiveTeasers(): void {
         ok: true,
         status: 200,
         json: async () => ({
-          chokepoints: [{ name: 'Unavailable chokepoint', status: 'red', disruptionScore: 100 }],
+          // Partial source coverage alone no longer demotes fresh rows
+          // (tests/welcome-live-teasers.test.mts); an old capture does.
+          chokepoints: [{ name: 'Stale chokepoint', status: 'red', disruptionScore: 100 }],
+          fetchedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
           upstreamUnavailable: true,
         }),
       };
@@ -220,9 +223,9 @@ describe('welcome teaser provenance', () => {
 
 describe('third-party headline text survives the prerender splice', () => {
   it('fails at a real missing static translation instead of scanning rendered data', async () => {
-    const instance = i18next.createInstance();
-    await instance.init({
-      resources: { en: { translation: { welcome: { known: 'Known copy' } } } },
+    const instance = createI18nEngine();
+    instance.init({
+      resources: { en: { welcome: { known: 'Known copy' } } },
       lng: 'en',
       fallbackLng: 'en',
       parseMissingKeyHandler: throwOnMissingStaticTranslation,

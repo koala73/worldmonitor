@@ -14,7 +14,7 @@ import type {
 import type { CountrySanctionsPressure } from './sanctions-pressure';
 import type { RadiationObservation } from './radiation';
 import { getCountryAtCoordinates, getCountryNameByCode, nameToCountryCode, ME_STRIKE_BOUNDS, resolveCountryFromBounds } from './country-geometry';
-import countryNames from '../../shared/country-names.json';
+import countryNames from '../../scripts/shared/country-names.json';
 
 export const SIGNAL_AGGREGATOR_MAX_SIGNALS = 1000;
 
@@ -384,8 +384,8 @@ class SignalAggregator {
         lon: 0,
         severity,
         title: country.newEntryCount > 0
-          ? `${country.newEntryCount} designation ID${country.newEntryCount === 1 ? '' : 's'} added since the prior snapshot for ${country.countryName} (OFAC / Canada SEMA)`
-          : `${country.entryCount} sanctions designations tied to ${country.countryName} (OFAC / Canada SEMA)`,
+          ? `${country.newEntryCount} designation ID${country.newEntryCount === 1 ? '' : 's'} added since the prior snapshot for ${country.countryName} (OFAC)`
+          : `${country.entryCount} sanctions designations tied to ${country.countryName} (OFAC)`,
         timestamp: new Date(),
       });
     }

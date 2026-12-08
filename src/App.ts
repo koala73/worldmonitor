@@ -4,11 +4,12 @@ import {
   isStockResearchPath,
   stockResearchSymbolFromPath,
 } from '@/features/stock-research/stock-research-route';
-import { openStockResearchOverlay } from '@/features/stock-research/stock-research-overlay';
 import { openExternalUrl } from '@/services/external-navigation';
-import { normalizeExclusiveChoropleths } from '@/components/resilience-choropleth-utils';
+import { normalizeExclusiveChoropleths } from '@/components/exclusive-choropleths';
 import type { AppContext } from '@/app/app-context';
+import type { LoadAllDataTrigger } from '@/app/viewport-hydration-ledger';
 import { applyVisibleMapDimension } from '@/app/map-dimension-control';
+import { localizeShellMeta } from '@/app/shell-meta';
 import {
   REFRESH_INTERVALS,
   DEFAULT_PANELS,
@@ -20,7 +21,6 @@ import {
   VARIANT_DEFAULTS,
   getEffectivePanelConfig,
   getInitialPanelSettingsForVariant,
-  isPanelEntitled,
   enforceFreePanelLimit,
   restoreFreeMapPanelAccess,
   restoreProGatedPanels,
@@ -28,7 +28,6 @@ import {
   shouldDeferFreeTierEnforcement,
   FREE_MAX_PANELS,
   FREE_MAX_SOURCES,
-  countFreePanelCapUsage,
 } from '@/config';
 import {
   sanitizeLayersForVariant,
@@ -42,17 +41,15 @@ import type { MapVariant } from '@/config/map-layer-definitions';
 import { getStoredMapModePreference } from '@/services/map-mode-preference';
 import { applyCanadaRoadsOptInMigration } from '@/services/canada-roads-opt-in';
 import {
-  initDB,
+  openStorageForBoot,
   cleanOldSnapshots,
-  isAisConfigured,
-  initAisStream,
-  isOutagesConfigured,
-  disconnectAisStream,
-  startFlightHistoryCleanup,
-  stopFlightHistoryCleanup,
-} from '@/services';
+} from '@/services/storage';
+import { isOutagesConfigured } from '@/services/infrastructure';
+import { isAisConfigured, initAisStream, disconnectAisStream } from '@/services/maritime';
+import { enableFlightRuntime, stopLoadedFlightHistoryCleanup } from '@/services/military-flights-lazy';
 import { enableVesselRuntime, stopLoadedVesselHistoryCleanup } from '@/services/military-vessels-lazy';
-import { isProUser, isProTierResolved, loadWidgets } from '@/services/widget-store';
+import { getBrowserTesterKey, isProUser, isProTierResolved, loadWidgets, subscribeWidgetAccess } from '@/services/widget-store';
+import { startSelfHostKeyService } from '@/services/self-host-key';
 import { mlWorker } from '@/services/ml-worker';
 import { getAiFlowSettings, subscribeAiFlowChange, isHeadlineMemoryEnabled } from '@/services/ai-flow-settings';
 import { startLearning } from '@/services/country-instability';
@@ -67,12 +64,16 @@ import {
   showToast,
 } from '@/utils';
 import { clearPanelSpans, invalidatePanelStorageCacheForKeys } from '@/utils/panel-storage';
+import type { OrbitalShareLink } from '@/utils/urlState';
+import { isMissionPromptUrlEligible } from '@/services/mission-presets';
+import { scheduleOrbitalShareLink, takeOrbitalShareLink } from '@/app/orbital-share-link';
+import { openStockDeepLink } from '@/app/stock-deep-link';
+import { connectOrbitalLookupMap } from '@/services/orbital/lookup-host';
+import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { overlayHistory, type OverlayId } from '@/utils/overlay-history';
 import type { ParsedMapUrlState } from '@/utils';
-import { BreakingNewsBanner } from '@/components/BreakingNewsBanner';
-import { initBreakingNewsAlerts, destroyBreakingNewsAlerts } from '@/services/breaking-news-alerts';
 import { markLcpDebug } from '@/utils/lcp-debug';
-import { safeStorageGet, safeStorageSet } from '@/utils/safe-storage';
+import { safeStorageGet, safeStorageSet, safeStorageSetChecked, safeStorageRemoveChecked } from '@/utils/safe-storage';
 import type { ServiceStatusPanel } from '@/components/ServiceStatusPanel';
 import type { MonitorPanel } from '@/components/MonitorPanel';
 import type { StablecoinPanel } from '@/components/StablecoinPanel';
@@ -91,10 +92,12 @@ import type { FxPanel } from '@/components/FxPanel';
 import type { FaoFoodPriceIndexPanel } from '@/components/FaoFoodPriceIndexPanel';
 import type { OilInventoriesPanel } from '@/components/OilInventoriesPanel';
 import type { PipelineStatusPanel } from '@/components/PipelineStatusPanel';
+import type { InvestigationWarRoomPanel } from '@/components/InvestigationWarRoomPanel';
 import type { StorageFacilityMapPanel } from '@/components/StorageFacilityMapPanel';
 import type { FuelShortagePanel } from '@/components/FuelShortagePanel';
 import type { EnergyDisruptionsPanel } from '@/components/EnergyDisruptionsPanel';
 import type { EnergyRiskOverviewPanel } from '@/components/EnergyRiskOverviewPanel';
+import type { GridDisruptionClockPanel } from '@/components/GridDisruptionClockPanel';
 import type { ChokepointStripPanel } from '@/components/ChokepointStripPanel';
 import type { ClimateNewsPanel } from '@/components/ClimateNewsPanel';
 import type { ConsumerPricesPanel } from '@/components/ConsumerPricesPanel';
@@ -112,12 +115,18 @@ import type { LiquidityShiftsPanel } from '@/components/LiquidityShiftsPanel';
 import type { NewsMarketCorrelationPanel } from '@/components/NewsMarketCorrelationPanel';
 import type { PositioningPanel } from '@/components/PositioningPanel';
 import type { GoldIntelligencePanel } from '@/components/GoldIntelligencePanel';
-import { isDesktopRuntime, waitForSidecarReady } from '@/services/runtime';
+import {
+  isDesktopRuntime,
+  registerBrowserTesterKeyProvider,
+  registerClerkTokenProvider,
+  waitForSidecarReady,
+} from '@/services/runtime';
+import { cancelPrimedNewsDigest, primeNewsDigest } from '@/services/news-digest-prefetch';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { BETA_MODE } from '@/config/beta';
-import { track, trackEvent, trackDeeplinkOpened, initAuthAnalytics, trackMapViewChange } from '@/services/analytics';
+import { track, trackEvent, trackDeeplinkOpened, initAuthAnalytics } from '@/services/analytics';
 import { preloadCountryGeometry, isCountryGeometryLoaded, getCountryNameByCode } from '@/services/country-geometry';
-import { initI18n, t, I18N_RESOURCES_LOADED_EVENT, type I18nResourcesLoadedDetail } from '@/services/i18n';
+import { getCurrentLanguage, initI18n, t, I18N_RESOURCES_LOADED_EVENT, type I18nResourcesLoadedDetail } from '@/services/i18n';
 import { initDeferredDashboardFonts } from '@/bootstrap/secondary-startup';
 import { applyFontScale, FONT_SCALE_STORAGE_KEY } from '@/services/font-scale-settings';
 
@@ -126,16 +135,20 @@ import {
   CANADA_DEPTH_OPT_IN_SOURCES,
   CRISIS_FLOOR_OPT_IN_SOURCES,
   CURATED_REGIONAL_OPT_IN_SOURCES,
+  GERMAN_RSS_SOURCES,
+  BRAZIL_OPT_IN_SOURCES,
+  COUNTRY_COVERAGE_OPT_IN_SOURCES,
+  PUBLISHER_DIRECT_OPT_IN_SOURCES,
   computeDefaultDisabledSources,
   computeLegacyDefaultDisabledSources,
-  FEEDS,
+  FEEDS_META as FEEDS,
   FREE_CAP_PROTECTED_SOURCES,
   FRONTLINE_EUROPE_PROTECTED_SOURCES,
   getLocaleBoostedSources,
   getStrategicDefaultSources,
   getTotalFeedCount,
-  INTEL_SOURCES,
-} from '@/config/feeds';
+  INTEL_SOURCES_META as INTEL_SOURCES,
+} from '@/config/feeds-meta';
 import {
   computeCapDisabledSources,
   findFullyDisabledCategories,
@@ -165,8 +178,8 @@ import {
 import { ensureWmSession, installWmSessionFetchInterceptor, WM_SESSION_DEGRADED_EVENT, type WmSessionDegradedDetail } from '@/services/wm-session';
 import { describeWmSessionDegradation, WM_SESSION_DEGRADED_FALLBACK_COPY } from '@/services/wm-session-copy';
 import { describeFreshness } from '@/services/persistent-cache';
-import { DesktopUpdater } from '@/app/desktop-updater';
-import { CountryIntelManager } from '@/app/country-intel';
+import { CountryIntelLazyManager } from '@/app/country-intel-lazy';
+import { resolveCountryName } from '@/app/resolve-country-name';
 import {
   DashboardBindingError,
   isWebMcpAbortError,
@@ -175,23 +188,9 @@ import {
   type WebMcpAppBindings,
   type WebMcpExecutionOptions,
 } from '@/services/webmcp';
-import {
-  applyWebMcpMissionPreset,
-  applyWebMcpOpenAlerts,
-  applyWebMcpOpenMissionPicker,
-  applyWebMcpOpenSettings,
-  applyWebMcpSwitchMonitor,
-  getWebMcpDashboardContext,
-  getWebMcpMapLayerCatalogSnapshot,
-  listWebMcpDashboardPanels,
-  listWebMcpMissionPresets,
-  WEBMCP_UI_READY_TIMEOUT_MS,
-  waitForWebMcpUiReady,
-} from '@/app/webmcp-dashboard';
+import type { WebMcpLoadedAppBindings } from '@/app/webmcp-app-bindings';
+import { WEBMCP_UI_READY_TIMEOUT_MS, waitForWebMcpUiReady } from '@/app/webmcp-ui-ready';
 import type { MapLayerRuntimeAvailability } from '@/services/map-layer-runtime-availability';
-import { getWebMcpAccessContext, openWebMcpSignIn } from '@/app/webmcp-access';
-import { runDashboardActionBinding } from '@/app/dashboard-action-binding';
-import { selectWebMcpPanelTab } from '@/app/webmcp-panel-tab-binding';
 import { refreshDataFreshnessFromHealth } from '@/services/health-freshness';
 import { scheduleAfterFirstPaint } from '@/utils/after-paint';
 import type { SearchManager } from '@/app/search-manager';
@@ -199,18 +198,18 @@ import { RefreshScheduler } from '@/app/refresh-scheduler';
 import { PanelLayoutManager } from '@/app/panel-layout';
 import { DataLoaderManager } from '@/app/data-loader';
 import { EventHandlerManager } from '@/app/event-handlers';
-import { isCatalogPanelLive, waitUntilPanelLive } from '@/app/panel-enablement';
 import {
   FreeTierGate,
   panelGateStateChanged,
   shouldRunCloudLegacyRecovery,
   sweepLegacyDisabledCustomWidgets,
 } from '@/app/free-tier-gate';
-import { replaceRawI18nKeyPlaceholders } from '@/app/i18n-raw-key-healer';
+import { replaceRawI18nKeyPlaceholders } from '@/utils/i18n-raw-key-healer';
 import { startAccountAuthHandoff } from '@/app/account-auth-handoff';
 import { TierPreferenceHandoff } from '@/app/tier-preference-handoff';
 import { initialRegionFromCache, resolveUserRegion, resolvePreciseUserCoordinates, type PreciseCoordinates } from '@/utils/user-location';
 import { showProBanner } from '@/components/ProBanner';
+import type { BreakingAlert } from '@/services/breaking-news-alerts';
 import { getAuthState, initAuthState, subscribeAuthState } from '@/services/auth-state';
 import { installSignUpResume } from '@/services/sign-up-resume';
 import { createSignUpResumeOverlay } from '@/components/SignUpResumeOverlay';
@@ -220,11 +219,25 @@ import {
   getSyncVersion,
   hasPendingCloudPrefsRetry,
   install as installCloudPrefsSync,
+  isCloudSyncEnabled,
   onSignIn as cloudPrefsSignIn,
   onSignOut as cloudPrefsSignOut,
+  prepareSignInDirtyKeyOwnership,
+  setCloudBlobApplyExclusions,
+  dropSkippedCloudBlobValues,
   type CloudPrefsAppliedDetail,
   type CloudPrefsSignInTerminalDetail,
 } from '@/utils/cloud-prefs-sync';
+import { MARKET_WATCHLIST_EVENT } from '@/services/market-watchlist';
+import { MARKET_CATALOG_SELECTION_STORAGE_KEY, MARKET_WATCHLIST_STORAGE_KEY } from '@/utils/sync-keys';
+import { signOutTabSync, startTabSyncForUser, stopTabSync } from '@/services/tab-cloud-sync-lazy';
+
+/**
+ * Preference-blob keys that hold the active tab's panels. While tab records
+ * sync (#11141) they own that state, so a blob from another device must not
+ * overwrite the tab on screen. Uploads are unchanged.
+ */
+const TAB_SYNCED_BLOB_KEYS = ['worldmonitor-panels', 'panel-order', 'panel-order-bottom-set'] as const;
 import {
   migrateFrontlineEuropeDefaultsV3,
   migrateStrategicDefaultsV4,
@@ -233,6 +246,10 @@ import {
   migrateCanadaDepthOptInsV7,
   migrateCrisisDeskOptInsV8,
   migrateCuratedRegionalOptInsV9,
+  migrateGermanRssSourcesV10,
+  migrateBrazilOptInsV11,
+  migrateCountryCoverageOptInsV12,
+  migratePublisherDirectOptInsV13,
 } from '@/utils/cloud-prefs-migrations';
 import {
   getConvexClient,
@@ -257,33 +274,58 @@ import {
   resetEntitlementState,
   resetEntitlementVerification,
 } from '@/services/entitlements';
+import { watchDesktopCloudAccess } from '@/services/desktop-cloud-auth';
 import { initSubscriptionWatch, destroySubscriptionWatch, openBillingPortal } from '@/services/billing';
 import {
   captureBillingPortalIntentFromUrl,
   resumePendingBillingPortal,
 } from '@/services/billing-portal-intent';
+import { createAccountSettingsIntent } from '@/services/settings-account-intent';
+import {
+  createDigestTrialIntent,
+  isCheckoutOrProFlow,
+  loadDigestTrialNotice,
+  startDigestTrialForUser,
+} from '@/services/signup-lifecycle';
+import {
+  bindPromptToAccount,
+  reserveD0Prompt,
+  type D0PromptReservation,
+} from '@/services/onboarding-prompt';
+import { getClerkToken, isClerkAuthEnabled } from '@/services/clerk';
+import { getLastViewedCountry } from '@/services/soft-wall';
+import { followCountryWithRetry } from '@/app/soft-wall-controller';
+
+// App already statically loads clerk.ts and widget-store.ts; register them with
+// runtime.ts so enrichInitForPremium never needs a dynamic import() once the
+// dashboard is running (a failed chunk import would otherwise stay cached and
+// strip Authorization headers for the rest of the tab).
+registerBrowserTesterKeyProvider(getBrowserTesterKey);
+registerClerkTokenProvider(getClerkToken);
 import {
   FREE_TIER_FOLLOW_LIMIT,
   WM_FOLLOWED_COUNTRIES_CAP_DROP,
-  addCountry,
-  getFollowed,
   installFollowedCountriesAuthListener,
-  isFollowFeatureEnabled,
-  isFollowed,
-  removeCountry,
-  serviceEntitlementState,
 } from '@/services/followed-countries';
 import {
   capturePendingCheckoutIntentFromUrl,
   initCheckoutWatchers,
-  resumePendingCheckout,
-} from '@/services/checkout';
+  loadPendingCheckoutIntent,
+} from '@/services/checkout-boot-state';
+import { CheckoutLoadRetryController } from '@/app/checkout-load-retry';
 import {
   clearStoredAnonIdentity,
   getFreshStoredAnonClaimToken,
   getStoredAnonId,
 } from '@/services/anonymous-identity-storage';
 import { captureReferralFromUrl } from '@/services/referral-capture';
+import {
+  businessInviteErrorKind,
+  captureBusinessInviteFromUrl,
+  clearPendingBusinessInvite,
+  keepInviteAfterAttempt,
+  loadPendingBusinessInvite,
+} from '@/services/business-invite-capture';
 import { nextPrimeRetryDelayMs } from '@/utils/prime-retry';
 
 /** Look-ahead margin for viewport-gated panel priming and refresh scheduling. */
@@ -314,11 +356,82 @@ export class App {
     }, capturedThisLoad);
   }
 
+  // /dashboard?settings=account: opens Settings on Account once the session settles.
+  private readonly accountSettingsIntent = createAccountSettingsIntent({
+    getAuth: () => {
+      const session = getAuthState();
+      return { isPending: session.isPending, userId: session.user?.id ?? null };
+    },
+    canSignIn: () => isClerkAuthEnabled(),
+    openAccount: () => this.state.unifiedSettings?.open('account'),
+    openSettings: () => this.state.unifiedSettings?.open(),
+    openSignIn: () => this.state.authModal?.open(),
+  });
+  private unsubAccountSettingsIntent: (() => void) | null = null;
+
+  private readonly digestTrialIntent = createDigestTrialIntent({
+    getAuth: () => {
+      const session = getAuthState();
+      return { isPending: session.isPending, userId: session.user?.id ?? null };
+    },
+    openSignIn: () => this.state.authModal?.open(),
+    openTrialConfirm: (userId) => {
+      void this.openDigestTrialConfirm(userId);
+    },
+  });
+  private unsubDigestTrialIntent: (() => void) | null = null;
+  private disposeDigestTrialOverlay: (() => void) | null = null;
+  private digestTrialD0Reservation: D0PromptReservation | null = null;
+
+  private async openDigestTrialConfirm(userId: string, countryCode?: string): Promise<void> {
+    if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      return;
+    }
+    let mountSignupLifecycleOverlay: typeof import('@/components/SignupLifecycleOverlay').mountSignupLifecycleOverlay;
+    try {
+      ({ mountSignupLifecycleOverlay } = await import('@/components/SignupLifecycleOverlay'));
+    } catch (err) {
+      console.warn('[signup-lifecycle] failed to load trial confirmation overlay', err);
+      this.digestTrialIntent.restore();
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      return;
+    }
+    // An account that already has (or had) a trial sees that, not a second offer.
+    const notice = await loadDigestTrialNotice(userId);
+    if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      return;
+    }
+    const emailVerified = getAuthState().user?.emailVerified === true;
+    const overlay = mountSignupLifecycleOverlay({
+      mode: 's0-confirm',
+      emailVerified,
+      recentCountryCode: countryCode ?? getLastViewedCountry()?.code ?? null,
+      notice,
+      deps: {
+        startTrial: (source) => startDigestTrialForUser(userId, source),
+        followCountry: (code) => followCountryWithRetry(userId, code, {
+          isStillActive: () => !this.state.isDestroyed && getAuthState().user?.id === userId,
+        }),
+        openNotificationsSettings: () => this.state.unifiedSettings?.open('notifications'),
+      },
+    });
+    this.digestTrialD0Reservation = null;
+    this.disposeDigestTrialOverlay?.();
+    this.disposeDigestTrialOverlay = bindPromptToAccount(overlay, userId, subscribeAuthState);
+  }
+
   private pendingDeepLinkCountry: string | null = null;
   private pendingDeepLinkExpanded = false;
   private pendingDeepLinkStoryCode: string | null = null;
   private pendingDeepLinkChokepoint: string | null = null;
   private pendingDeepLinkSearchQuery: string | null = null;
+  private pendingOrbitalShareLink: OrbitalShareLink | null = null;
+  private cancelOrbitalShareLink: (() => void) | null = null;
   private chokepointDeepLinkTimer: number | null = null;
   private stockDeepLinkTimer: number | null = null;
   // At most one automatic precise mobile recenter per startup (#7778). Set
@@ -340,14 +453,15 @@ export class App {
   private latestSearchAdsb: Parameters<SearchManager['updateFlightSource']>[0] = [];
   private latestSearchMilitary: Parameters<SearchManager['updateFlightSource']>[1] = [];
   private latestSearchAdsbUpdatedAt = 0;
-  private countryIntel: CountryIntelManager;
+  private countryIntel: CountryIntelLazyManager;
   private refreshScheduler: RefreshScheduler;
-  private desktopUpdater: DesktopUpdater;
 
   private modules: { destroy(): void }[] = [];
   private unsubAiFlow: (() => void) | null = null;
   private unsubFreeTier: (() => void) | null = null;
   private unsubEntitlementPremiumLoaders: (() => void) | null = null;
+  private unsubWidgetAccessPremiumLoaders: (() => void) | null = null;
+  private unsubDesktopCloudAccess: (() => void) | null = null;
   /**
    * Boot epoch for optional local-AI continuations (#7779). destroy() bumps
    * it first so a stale detached continuation from a torn-down App can never
@@ -383,6 +497,7 @@ export class App {
   /** Earliest `Date.now()` at which a failed prime key may be retried. */
   private visiblePanelPrimeRetryAt = new Map<string, number>();
   private visiblePanelPrimeRaf: number | null = null;
+  private visiblePanelPrimeFullPass = false;
   private viewportHydrationReady = false;
   private viewportHydrationReadyAt = 0;
   private slowTierWaitTimedOut = false;
@@ -426,18 +541,22 @@ export class App {
     ) {
       return;
     }
+    // A resize can move panels across layout breakpoints, so it keeps a full
+    // pass. A scroll only needs data for panels entering range for the first
+    // time; re-running loaded panels re-fetched their data on every frame.
+    if (event?.type === 'resize') this.visiblePanelPrimeFullPass = true;
     if (this.visiblePanelPrimeRaf !== null) return;
     this.visiblePanelPrimeRaf = window.requestAnimationFrame(() => {
       this.visiblePanelPrimeRaf = null;
+      const trigger: LoadAllDataTrigger = this.visiblePanelPrimeFullPass ? 'full' : 'viewport';
+      this.visiblePanelPrimeFullPass = false;
       markLcpDebug('wm:hydration:viewport-trigger');
       void this.primeVisiblePanelData();
       // loadAllData covers panels primeVisiblePanelData does not (news,
       // markets, intelligence, fred, …). Now that bootstrap runs with
       // forceAll=false, below-fold panels need this re-trigger on scroll
-      // so their data lands when they enter the viewport. Both are
-      // viewport-gated and inflight-guarded — repeat invocations are
-      // cheap.
-      void this.dataLoader.loadAllData();
+      // so their data lands when they enter the viewport.
+      void this.dataLoader.loadAllData(false, trigger);
     });
   };
   private readonly handleConnectivityChange = (): void => {
@@ -459,7 +578,11 @@ export class App {
   };
   private readonly handleCloudPrefsApplied = (ev: Event): void => {
     const detail = (ev as CustomEvent<CloudPrefsAppliedDetail>).detail;
-    this.applyCloudSyncedPrefsToRuntime(detail?.keys ?? [], detail?.syncVersion);
+    const keys = detail?.keys ?? [];
+    this.applyCloudSyncedPrefsToRuntime(keys, detail?.syncVersion);
+    if (keys.includes(MARKET_WATCHLIST_STORAGE_KEY) || keys.includes(MARKET_CATALOG_SELECTION_STORAGE_KEY)) {
+      window.dispatchEvent(new Event(MARKET_WATCHLIST_EVENT));
+    }
   };
   private readonly getMapLayerRuntimeAvailability = (): MapLayerRuntimeAvailability => ({
     cyberLayerEnabled: CYBER_LAYER_ENABLED,
@@ -494,6 +617,24 @@ export class App {
     if (keys.length === 0) return;
 
     const keySet = new Set(keys);
+    // An ownership-only event can mean the cloud preference write failed.
+    // Retain the ownership of that unchanged baseline until preferences land.
+    if (this.state.pendingSourcePreferences && keySet.has(STORAGE_KEYS.disabledFeeds)) {
+      const cloudGateOwned = new Set(loadFromStorage<string[]>(STORAGE_KEYS.sourceGateOwnership, []));
+      this.state.pendingSourcePreferences.baselineGateOwned = cloudGateOwned;
+      this.state.pendingSourcePreferences.gateOwned = cloudGateOwned;
+      this.state.pendingSourcePreferences.fallbackDisabledSources = undefined;
+    }
+    // Apply the landed selection before enforcement, which can defer while
+    // entitlement is unresolved even after the preference handoff completes.
+    if (keySet.has(STORAGE_KEYS.disabledFeeds)) {
+      const disabled = new Set(loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []));
+      for (const [name, value] of this.state.pendingSourcePreferences?.edits ?? []) {
+        if (value) disabled.add(name);
+        else disabled.delete(name);
+      }
+      this.state.disabledSources = disabled;
+    }
     let freeTierLimitsInvoked = false;
     const tierReconciliationDeferred = this.shouldDeferTierPreferenceReconciliation();
     invalidatePanelStorageCacheForKeys(keys);
@@ -577,7 +718,10 @@ export class App {
       if (!tierReconciliationDeferred && !freeTierLimitsInvoked) {
         this.enforceFreeTierLimits(cloudSyncVersion);
       }
-      this.state.disabledSources = new Set(loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []));
+      if (!this.state.pendingSourcePreferences) {
+        this.state.disabledSources = new Set(loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []));
+      }
+      this.state.unifiedSettings?.refreshSourceToggles();
     }
 
     if (keySet.has(STORAGE_KEYS.monitors)) {
@@ -836,6 +980,10 @@ export class App {
       const panel = this.state.panels['pipeline-status'] as PipelineStatusPanel | undefined;
       if (panel) primeTask('pipeline-status', () => panel.fetchData());
     }
+    if (shouldPrime('investigation-war-room')) {
+      const panel = this.state.panels['investigation-war-room'] as InvestigationWarRoomPanel | undefined;
+      if (panel && !panel.hasStartedFetch()) primeTask('investigation-war-room', () => panel.fetchData());
+    }
     if (shouldPrime('storage-facility-map')) {
       const panel = this.state.panels['storage-facility-map'] as StorageFacilityMapPanel | undefined;
       if (panel) primeTask('storage-facility-map', () => panel.fetchData());
@@ -851,6 +999,10 @@ export class App {
     if (shouldPrime('energy-risk-overview')) {
       const panel = this.state.panels['energy-risk-overview'] as EnergyRiskOverviewPanel | undefined;
       if (panel) primeTask('energy-risk-overview', () => panel.fetchData());
+    }
+    if (shouldPrime('grid-disruption-clock')) {
+      const panel = this.state.panels['grid-disruption-clock'] as GridDisruptionClockPanel | undefined;
+      if (panel) primeTask('grid-disruption-clock', () => panel.fetchData());
     }
     if (shouldPrime('chokepoint-strip')) {
       // Without this primeTask entry the panel mounts via panel-layout.ts and
@@ -930,7 +1082,7 @@ export class App {
       const panel = this.state.panels['news-market-correlation'] as NewsMarketCorrelationPanel | undefined;
       if (panel) primeTask('news-market-correlation', () => panel.fetchData());
     }
-    if (shouldPrimeAny(['markets', 'heatmap', 'commodities', 'crypto', 'energy-complex'])) {
+    if (shouldPrimeAny(['markets', 'heatmap', 'commodities', 'crypto', 'energy-complex', 'economic-correlation'])) {
       primeTask('markets', () => this.dataLoader.loadMarkets());
     }
     if (shouldPrime('polymarket')) {
@@ -1326,6 +1478,18 @@ export class App {
     if (!CYBER_LAYER_ENABLED) {
       mapLayers.cyberThreats = false;
     }
+    let sessionDisabledSources: string[] | undefined = currentVariant === 'full' && !storageAvailable
+      ? computeDefaultDisabledSources(this.currentSourceCapLanguage())
+      : undefined;
+    let sourcePreferencesMissing = !storageAvailable;
+    const sessionSourceEdits = new Map<string, boolean>();
+    const pendingSourceMigrationMarkers: string[] = sessionDisabledSources
+      ? [
+        'worldmonitor-country-coverage-optin-v1',
+        'worldmonitor-brazil-optin-v1',
+        'worldmonitor-publisher-direct-optin-v1',
+      ]
+      : [];
     // One-time migration: reduce default-enabled sources (full variant only)
     if (currentVariant === 'full' && storageAvailable) {
       const baseKey = 'worldmonitor-sources-reduction-v3';
@@ -1505,6 +1669,81 @@ export class App {
         }
         if (persisted) safeStorageSet(curatedRegionalOptInKey, 'done');
       }
+      const germanRssKey = 'worldmonitor-german-rss-sources-v1';
+      if (!safeStorageGet(germanRssKey)) {
+        // Missing preferences need persisted defaults; a saved [] is an explicit enable-all choice.
+        const current = loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
+        const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
+        const migrated = migrateGermanRssSourcesV10(blob, GERMAN_RSS_SOURCES, userLang);
+        const persisted = (current !== null && migrated === blob) || saveToStorage(
+          STORAGE_KEYS.disabledFeeds,
+          JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[],
+        );
+        if (persisted) safeStorageSet(germanRssKey, 'done');
+      }
+      const sourceMigrationBaselineValue = loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
+      sourcePreferencesMissing = sourceMigrationBaselineValue === null;
+      const sourceMigrationBaseline = new Set(sourceMigrationBaselineValue ?? computeDefaultDisabledSources(userLang));
+      const countryCoverageOptInKey = 'worldmonitor-country-coverage-optin-v1';
+      if (!safeStorageGet(countryCoverageOptInKey)) {
+        const current = loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
+        const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
+        const migrated = migrateCountryCoverageOptInsV12(blob, COUNTRY_COVERAGE_OPT_IN_SOURCES);
+        const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
+        const persisted = (current !== null && migrated === blob) || saveToStorage(
+          STORAGE_KEYS.disabledFeeds,
+          updated,
+        );
+        if (!persisted) {
+          sessionDisabledSources = updated;
+          pendingSourceMigrationMarkers.push(countryCoverageOptInKey);
+        }
+        if (persisted && !safeStorageSetChecked(countryCoverageOptInKey, 'done')) {
+          sessionDisabledSources = updated;
+          pendingSourceMigrationMarkers.push(countryCoverageOptInKey);
+          if (current === null) safeStorageRemoveChecked(STORAGE_KEYS.disabledFeeds);
+          else saveToStorage(STORAGE_KEYS.disabledFeeds, current);
+        }
+      }
+      const brazilOptInKey = 'worldmonitor-brazil-optin-v1';
+      if (!safeStorageGet(brazilOptInKey)) {
+        const current = sessionDisabledSources ?? loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
+        const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
+        const migrated = migrateBrazilOptInsV11(blob, BRAZIL_OPT_IN_SOURCES);
+        const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
+        if (sessionDisabledSources) sessionDisabledSources = updated;
+        const persisted = (current !== null && migrated === blob) || saveToStorage(
+          STORAGE_KEYS.disabledFeeds,
+          updated,
+        );
+        if (!persisted || sessionDisabledSources) {
+          sessionDisabledSources = updated;
+          pendingSourceMigrationMarkers.push(brazilOptInKey);
+        } else if (!safeStorageSetChecked(brazilOptInKey, 'done')) {
+          sessionDisabledSources = updated;
+          pendingSourceMigrationMarkers.push(brazilOptInKey);
+          if (current === null) safeStorageRemoveChecked(STORAGE_KEYS.disabledFeeds);
+          else saveToStorage(STORAGE_KEYS.disabledFeeds, current);
+        }
+      }
+      const publisherDirectOptInKey = 'worldmonitor-publisher-direct-optin-v1';
+      if (!safeStorageGet(publisherDirectOptInKey)) {
+        const current = sessionDisabledSources ?? loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
+        const blob = { [STORAGE_KEYS.disabledFeeds]: JSON.stringify(current ?? computeDefaultDisabledSources(userLang)) };
+        const migrated = migratePublisherDirectOptInsV13(blob, PUBLISHER_DIRECT_OPT_IN_SOURCES);
+        const updated = JSON.parse(migrated[STORAGE_KEYS.disabledFeeds] as string) as string[];
+        if (sessionDisabledSources) sessionDisabledSources = updated;
+        const persisted = (current !== null && migrated === blob) || saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
+        if (!persisted || sessionDisabledSources) {
+          sessionDisabledSources = updated;
+          pendingSourceMigrationMarkers.push(publisherDirectOptInKey);
+        } else if (!safeStorageSetChecked(publisherDirectOptInKey, 'done')) {
+          sessionDisabledSources = updated;
+          pendingSourceMigrationMarkers.push(publisherDirectOptInKey);
+          if (current === null) safeStorageRemoveChecked(STORAGE_KEYS.disabledFeeds);
+          else saveToStorage(STORAGE_KEYS.disabledFeeds, current);
+        }
+      }
       // Locale boost: additively enable locale-matched sources (runs once per locale).
       // Reads the explicit-choice key (`wm-locale-explicit`, written by Settings →
       // Language) before falling back to navigator. Mirrors the i18n.ts:99
@@ -1519,16 +1758,38 @@ export class App {
       if (userLang !== 'en' && !localStorage.getItem(localeKey)) {
         const boosted = getLocaleBoostedSources(userLang);
         if (boosted.size > 0) {
-          const current = loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []);
+          const current = sessionDisabledSources ?? loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []);
           const updated = current.filter(name => !boosted.has(name));
+          if (sessionDisabledSources) sessionDisabledSources = updated;
           saveToStorage(STORAGE_KEYS.disabledFeeds, updated);
           console.log(`[App] Locale boost (${userLang}): enabled ${current.length - updated.length} sources`);
         }
         localStorage.setItem(localeKey, 'done');
       }
+      if (sessionDisabledSources) {
+        const sessionDisabled = new Set(sessionDisabledSources);
+        // Default seeding is a replaceable baseline. Only failed opt-in
+        // migrations and actual changes are replayed over incoming cloud choices.
+        const pendingPacks: Array<[string, readonly string[]]> = [
+          [countryCoverageOptInKey, COUNTRY_COVERAGE_OPT_IN_SOURCES],
+          [brazilOptInKey, BRAZIL_OPT_IN_SOURCES],
+          [publisherDirectOptInKey, PUBLISHER_DIRECT_OPT_IN_SOURCES],
+        ];
+        for (const [marker, sources] of pendingPacks) {
+          if (!pendingSourceMigrationMarkers.includes(marker)) continue;
+          for (const name of sources) {
+            if (sessionDisabled.has(name)) sessionSourceEdits.set(name, true);
+          }
+        }
+        for (const name of new Set([...sourceMigrationBaseline, ...sessionDisabled])) {
+          if (sourceMigrationBaseline.has(name) !== sessionDisabled.has(name)) {
+            sessionSourceEdits.set(name, sessionDisabled.has(name));
+          }
+        }
+      }
     }
 
-    const disabledSources = new Set(loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []));
+    const disabledSources = new Set(sessionDisabledSources ?? loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []));
 
     // Build shared state object
     this.state = {
@@ -1544,12 +1805,21 @@ export class App {
       allNews: [],
       newsByCategory: {},
       latestMarkets: [],
+      latestCommodities: [],
+      latestCrypto: [],
       latestPredictions: [],
       latestTechEvents: [],
       latestClusters: [],
       intelligenceCache: {},
       cyberThreatsCache: null,
       disabledSources,
+      pendingSourcePreferences: sessionDisabledSources === undefined ? undefined : {
+        gateOwned: null,
+        baselineGateOwned: null,
+        fallbackDisabledSources: sourcePreferencesMissing ? new Set(sessionDisabledSources) : undefined,
+        edits: sessionSourceEdits,
+        migrationMarkers: pendingSourceMigrationMarkers,
+      },
       currentTimeRange: '7d',
       inFlight: new Set(),
       seenGeoAlerts: new Set(),
@@ -1557,6 +1827,7 @@ export class App {
       signalModal: null,
       ensureSignalModal: () => this.ensureSignalModal(),
       statusPanel: null,
+      digestCoverage: null,
       searchModal: null,
       findingsBadge: null,
       breakingBanner: null,
@@ -1564,6 +1835,7 @@ export class App {
       exportPanel: null,
       unifiedSettings: null,
       pizzintIndicator: null,
+      pizzintLatest: null,
       correlationEngine: null,
       llmStatusIndicator: null,
       countryBriefPage: null,
@@ -1587,15 +1859,23 @@ export class App {
       clustersSettled: false,
       resolvedLocation: 'global',
       activeChokepoint: initialUrlState.chokepoint ?? null,
+      activeInvestigationOverlayId: initialUrlState.investigation ?? null,
+      pendingCountryBrief: null,
       initialUrlState,
+      // Capture arrival URL eligibility before PanelLayoutManager (checkout return)
+      // and Phase 3 URL-intent helpers strip query params or #orbital fragments.
+      initialMissionPromptUrlEligible: isMissionPromptUrlEligible(window.location.search, {
+        pathname: window.location.pathname,
+        hash: window.location.hash,
+      }),
+      initialCheckoutOrProFlow: isCheckoutOrProFlow(window.location),
       PANEL_ORDER_KEY,
       PANEL_SPANS_KEY,
     };
 
     // Instantiate modules (callbacks wired after all modules exist)
     this.refreshScheduler = new RefreshScheduler(this.state);
-    this.countryIntel = new CountryIntelManager(this.state);
-    this.desktopUpdater = new DesktopUpdater(this.state);
+    this.countryIntel = new CountryIntelLazyManager(this.state);
 
     this.dataLoader = new DataLoaderManager(this.state, {
       renderCriticalBanner: (postures) => this.panelLayout.renderCriticalBanner(postures),
@@ -1612,10 +1892,9 @@ export class App {
         });
       },
       openCountryBrief: (code) => {
-        const name = CountryIntelManager.resolveCountryName(code);
+        const name = resolveCountryName(code);
         void this.countryIntel.openCountryBriefByCode(code, name).catch((err) => {
           console.error('[CountryBrief] Failed to open country brief:', err);
-          this.state.map?.setRenderPaused(false);
           showToast('Country brief failed to open. Please try again.');
         });
       },
@@ -1623,7 +1902,7 @@ export class App {
         track('search-open', { source: 'pro-onboarding' });
         void this.openSearch();
       },
-      loadAllData: () => this.dataLoader.loadAllData(),
+      loadAllData: (forceAll, trigger) => this.dataLoader.loadAllData(forceAll, trigger),
       primeVisiblePanelData: () => {
         if (!this.viewportHydrationReady || this.state.isDestroyed) return;
         void this.primeVisiblePanelData();
@@ -1632,6 +1911,9 @@ export class App {
       loadSecurityAdvisories: () => this.dataLoader.loadSecurityAdvisories(),
       loadTelegramIntel: () => this.dataLoader.loadTelegramIntel(),
       applyMapLayerChange: (layer, enabled, source) => this.eventHandlers.applyMapLayerChange(layer, enabled, source),
+      setPanelEnabled: (panelId, enabled) => this.eventHandlers.setPanelEnabledById(panelId, enabled),
+      syncUrlState: () => this.eventHandlers.syncUrlStateIfStarted(),
+      syncUrlStateNow: () => this.eventHandlers.syncUrlStateNow(),
       isFreeTierFallbackActive: () => this.freeTierGate.authSettleDeadlineExceeded,
     });
 
@@ -1649,6 +1931,27 @@ export class App {
       applySavedPanelOrder: (panelOrder?: string[]) => this.panelLayout.applySavedPanelOrder(panelOrder),
       stopLayerActivity: (layer) => this.dataLoader.stopLayerActivity(layer),
       mountLiveNewsIfReady: () => this.panelLayout.mountLiveNewsIfReady(),
+      focusStorageFacility: (facilityId) => this.panelLayout.focusStorageFacility(facilityId),
+      openInvestigation: (investigationId, options) => this.panelLayout.openInvestigationWarRoom(investigationId, options),
+      exitInvestigationOverlay: () => this.panelLayout.exitInvestigationOverlay(),
+      promoteInvestigationOverlayToPinned: (pinnedInvestigationId) => this.panelLayout.promoteInvestigationOverlayToPinned(pinnedInvestigationId),
+      getActiveTabId: () => this.panelLayout.getActiveTabId(),
+      pinInvestigation: async (investigationId) => {
+        const { setInvestigationPinned } = await import('@/services/investigations');
+        return setInvestigationPinned(investigationId, true, SITE_VARIANT);
+      },
+      canUseFocus: () => this.panelLayout.canFocus(),
+      promptForFocus: () => this.panelLayout.promptForFocus(),
+      showFocusGate: () => this.panelLayout.showFocusGateNotice(),
+      openCountryBrief: (code, name) => {
+        const resolvedName = name || getCountryNameByCode(code) || code;
+        void this.countryIntel.openCountryBriefByCode(code, resolvedName).catch((err) => {
+          console.error('[CountryBrief] Failed to open country brief:', err);
+        });
+      },
+      openDigestTrialConfirm: (userId, countryCode) => {
+        void this.openDigestTrialConfirm(userId, countryCode);
+      },
       updateFlightSource: (adsb, military) => this.updateFlightSourceIfReady(adsb, military),
       isFreeTierFallbackActive: () => this.freeTierGate.authSettleDeadlineExceeded,
     });
@@ -1658,7 +1961,6 @@ export class App {
 
     // Track destroy order (reverse of init)
     this.modules = [
-      this.desktopUpdater,
       this.panelLayout,
       this.countryIntel,
       this.dataLoader,
@@ -1761,7 +2063,6 @@ export class App {
           return;
         }
         console.error('[CountryBrief] Failed to open country brief:', error);
-        this.state.map?.setRenderPaused(false);
         showToast('Country brief failed to open. Please try again.');
         resolve(false);
       };
@@ -2034,386 +2335,184 @@ export class App {
     }
   }
 
+  private webMcpBindingsPromise: Promise<WebMcpLoadedAppBindings> | null = null;
+
+  private async ensureWebMcpAppBindings(signal?: AbortSignal): Promise<WebMcpLoadedAppBindings> {
+    throwIfWebMcpAborted(signal);
+    if (this.state.isDestroyed) {
+      throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
+    }
+    if (!this.webMcpBindingsPromise) {
+      this.webMcpBindingsPromise = import('@/app/webmcp-app-bindings')
+        .then(({ createWebMcpAppBindings }) => createWebMcpAppBindings({
+          state: this.state,
+          panelLayout: this.panelLayout,
+          eventHandlers: this.eventHandlers,
+          dataLoader: this.dataLoader,
+          freeTierGate: this.freeTierGate,
+          lifecycleSignal: this.lifecycleController.signal,
+          getSearchManager: () => this.searchManager,
+          ensureSearchManager: () => this.ensureSearchManager(),
+          openWebMcpCountryBrief: (code, country, execution) => (
+            this.openWebMcpCountryBrief(code, country, execution)
+          ),
+          openSearch: (options) => this.openSearch(options),
+          waitForUiReady: (s) => this.waitForUiReady(s),
+          waitForDashboardReady: (requireMap, s) => this.waitForDashboardReady(requireMap, s),
+          getMapLayerRuntimeAvailability: this.getMapLayerRuntimeAvailability,
+        }))
+        .catch((err) => {
+          this.webMcpBindingsPromise = null;
+          throw err;
+        });
+    }
+    const bindingsPromise = this.webMcpBindingsPromise;
+    try {
+      await waitForWebMcpUiReady(
+        bindingsPromise.then(() => undefined),
+        this.appDestroyed,
+        WEBMCP_UI_READY_TIMEOUT_MS,
+        'WebMCP bindings',
+        signal,
+      );
+    } catch (error) {
+      throwIfWebMcpAborted(signal);
+      if (this.state.isDestroyed) {
+        throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
+      }
+      throw error;
+    }
+    throwIfWebMcpAborted(signal);
+    if (this.state.isDestroyed) {
+      throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
+    }
+    return bindingsPromise;
+  }
+
   public getWebMcpBindings(): WebMcpAppBindings {
     return {
       openCountryBriefByCode: (code, country, execution) => (
         this.openWebMcpCountryBrief(code, country, execution)
       ),
-      resolveCountryName: (code) => CountryIntelManager.resolveCountryName(code),
-      openSearch: async (execution) => {
-        // openSearch() awaits UI readiness internally and throws on failure when
-        // throwOnFailure is set, so the agent receives a real success/failure.
-        // (Re-checking searchModal here would spuriously throw if a concurrent
-        // Cmd+K closed it between open and the check — #4403 review ADV-4.)
-        return this.openSearch({ throwOnFailure: true, signal: execution?.signal });
-      },
-      getDashboardContext: async (execution) => {
-        await this.waitForDashboardReady(true, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return getWebMcpDashboardContext(this.state, SITE_VARIANT);
-      },
-      listMapLayerCatalog: async (execution) => {
-        await this.waitForDashboardReady(true, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return getWebMcpMapLayerCatalogSnapshot(
-          this.state,
-          SITE_VARIANT,
-          hasPremiumAccess(getAuthState()),
-          t,
-          this.getMapLayerRuntimeAvailability(),
-        );
-      },
-      listDashboardPanels: async (query, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return listWebMcpDashboardPanels(this.state, SITE_VARIANT, query, {
-          isPanelAllowed: (panelId, config) => (
-            isPanelEntitled(panelId, config, hasPremiumAccess(getAuthState()))
-          ),
-        });
-      },
-      switchMonitor: async (monitor, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return applyWebMcpSwitchMonitor(
-          this.state,
-          SITE_VARIANT,
-          monitor,
-          (variant) => this.eventHandlers.navigateToVisibleVariant(variant),
-        );
-      },
-      openSettings: async (execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return applyWebMcpOpenSettings(this.state, SITE_VARIANT);
-      },
-      openAlerts: async (execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return applyWebMcpOpenAlerts(this.state, SITE_VARIANT);
-      },
+      resolveCountryName: (code) => resolveCountryName(code),
+      openSearch: async (execution) => (
+        this.openSearch({ throwOnFailure: true, signal: execution?.signal })
+      ),
+      getDashboardContext: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).getDashboardContext(execution)
+      ),
+      listMapLayerCatalog: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).listMapLayerCatalog(execution)
+      ),
+      listDashboardPanels: async (query, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).listDashboardPanels(query, execution)
+      ),
+      switchMonitor: async (monitor, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).switchMonitor(monitor, execution)
+      ),
+      openSettings: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).openSettings(execution)
+      ),
+      openAlerts: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).openAlerts(execution)
+      ),
       applyDashboardAction: async (action, execution) => {
-        return runDashboardActionBinding(this.state, action, {
-          waitForUiReady: () => this.waitForDashboardReady(false, execution?.signal),
-          waitForMapReady: () => this.waitForDashboardReady(true, execution?.signal),
-          getMapAuthorityToken: () => this.state.map?.getViewportAuthorityToken() ?? 0,
-          signal: execution?.signal,
-          applierOptions: {
-            getPanelConfig: (panelId) => getEffectivePanelConfig(panelId, SITE_VARIANT),
-            isPanelAllowed: (panelId, config) => (
-              isPanelEntitled(panelId, config, hasPremiumAccess(getAuthState()))
-            ),
-            hasPremiumAccess: () => hasPremiumAccess(getAuthState()),
-            applyViewChange: (viewAction) => {
-              if (viewAction.view) trackMapViewChange(viewAction.view);
-            },
-            getMapLayerRuntimeAvailability: this.getMapLayerRuntimeAvailability,
-            applyLayerChange: (layer, enabled, source) => (
-              this.eventHandlers.applyMapLayerChange(layer, enabled, source)
-            ),
-            requireMapModePersistence: true,
-          },
-          syncUrlStateNow: () => this.eventHandlers.syncUrlStateNow(),
-        });
+        const initialMapAuthorityToken = this.state.map?.getViewportAuthorityToken() ?? 0;
+        const bindings = await this.ensureWebMcpAppBindings(execution?.signal);
+        return bindings.applyDashboardAction(action, execution, initialMapAuthorityToken);
       },
-      selectPanelTab: async (panelId, tab, execution) => {
-        return selectWebMcpPanelTab(this.state.panels, panelId, tab, {
-          waitForUiReady: () => this.waitForDashboardReady(false, execution?.signal),
-          prepareTab: (_selectedPanelId, selectedTab, signal) => (
-            selectedTab === 'physical'
-              ? this.dataLoader.loadPhysicalPremiumComparison(signal)
-              : undefined
-          ),
-          signal: execution?.signal,
-        });
-      },
-      searchDashboard: async (query, scope, limit, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        let manager: SearchManager;
-        try {
-          manager = await raceWebMcpAbort(
-            this.ensureSearchManager(),
-            execution?.signal,
-          );
-          throwIfWebMcpAborted(execution?.signal);
-        } catch (error) {
-          if (this.state.isDestroyed) {
-            throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-          }
-          throw error;
-        }
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        const result = await manager.searchDashboard(
-          query,
-          scope,
-          limit,
-          execution?.signal,
-        );
-        throwIfWebMcpAborted(execution?.signal);
-        return result;
-      },
-      openSearchResult: async (resultKey, execution) => {
-        // A capability can only exist after search_dashboard initialized the
-        // manager. Deny fabricated first-use keys without loading the lazy
-        // search chunk or demanding a map renderer.
-        const manager = this.searchManager;
-        if (!manager) {
-          return { ok: false, status: 'denied', reason: 'invalid_or_expired_key' } as const;
-        }
-        await this.waitForUiReady(execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return manager.openSearchResult(
-          resultKey,
-          () => this.waitForDashboardReady(true, execution?.signal),
-          execution?.signal,
-        );
-      },
-      applyDashboardTabAction: async (action, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return this.panelLayout.applyWebMcpTabAction(action);
-      },
-      setPanelEnabled: async (panelId, enabled, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        const result = this.eventHandlers.setPanelEnabledById(panelId, enabled);
-        // Map uses #mapSection, not ctx.panels / [data-panel]. After persist,
-        // do not abort on the caller signal: cancellation-required only gates a
-        // missing signal. The App lifecycle signal still cancels this waiter
-        // when destroy() runs, so a same-document re-init cannot wake the
-        // MutationObserver on replacement DOM.
-        if (
-          result.ok
-          && result.changed
-          && result.effectiveEnabled
-          && typeof panelId === 'string'
-          && panelId !== 'map'
-        ) {
-          try {
-            await waitUntilPanelLive({
-              isLive: () => isCatalogPanelLive(panelId, this.state.panels),
-              signal: this.lifecycleController.signal,
-            });
-          } catch (error) {
-            if (this.state.isDestroyed || this.lifecycleController.signal.aborted) {
-              throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-            }
-            throw error;
-          }
-        }
-        return result;
-      },
-      listMissionPresets: async (query, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return listWebMcpMissionPresets(this.state, SITE_VARIANT, query, {
-          hasPremium: hasPremiumAccess(getAuthState()),
-          isPanelEntitled: (panelId) => {
-            const config = this.state.panelSettings[panelId]
-              ?? getEffectivePanelConfig(panelId, SITE_VARIANT);
-            if (!config) return true;
-            return isPanelEntitled(panelId, config, hasPremiumAccess(getAuthState()));
-          },
-        });
-      },
-      applyMissionPreset: async (presetId, execution) => {
-        await this.waitForDashboardReady(true, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return applyWebMcpMissionPreset(this.state, SITE_VARIANT, presetId, {
-          hasPremium: hasPremiumAccess(getAuthState()),
-          isPanelEntitled: (panelId) => {
-            const config = this.state.panelSettings[panelId]
-              ?? getEffectivePanelConfig(panelId, SITE_VARIANT);
-            if (!config) return true;
-            return isPanelEntitled(panelId, config, hasPremiumAccess(getAuthState()));
-          },
-          apply: (id) => this.eventHandlers.applyMissionPresetForWebMcp(id),
-        });
-      },
-      openMissionPicker: async (execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        return applyWebMcpOpenMissionPicker(
-          this.state,
-          SITE_VARIANT,
-          () => this.eventHandlers.openMissionPresetPickerForWebMcp(),
-        );
-      },
-      listFollowedCountries: async (execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        const access = serviceEntitlementState();
-        const countries = getFollowed();
-        return {
-          ok: true,
-          enabled: isFollowFeatureEnabled(),
-          countries,
-          count: countries.length,
-          access,
-          limit: access === 'free' ? FREE_TIER_FOLLOW_LIMIT : null,
-        };
-      },
-      setCountryFollowed: async (iso2, followed, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        if (typeof followed !== 'boolean') {
-          return {
-            ok: false,
-            status: 'invalid',
-            reason: 'malformed_arguments',
-            message: 'followed must be a boolean.',
-          };
-        }
-        const code = typeof iso2 === 'string' ? iso2.trim().toUpperCase() : '';
-        const wasFollowed = isFollowed(code);
-        const result = await (followed ? addCountry(code) : removeCountry(code));
-        throwIfWebMcpAborted(execution?.signal);
-        if (result.ok) {
-          return {
-            ok: true,
-            status: wasFollowed === followed ? 'unchanged' : 'accepted',
-            iso2: code,
-            followed,
-            message: wasFollowed === followed
-              ? `Country ${code} already has the requested followed state.`
-              : `Country ${code} followed state change was accepted.`,
-          };
-        }
-        switch (result.reason) {
-          case 'INVALID_INPUT':
-            return {
-              ok: false,
-              status: 'invalid',
-              reason: 'invalid_country',
-              followed,
-              message: 'iso2 must identify a supported country.',
-            };
-          case 'FREE_CAP':
-            return {
-              ok: false,
-              status: 'denied',
-              iso2: code,
-              followed,
-              reason: 'free_cap',
-              limit: result.limit ?? FREE_TIER_FOLLOW_LIMIT,
-              message: 'The free followed-country limit is already in use.',
-            };
-          case 'ENTITLEMENT_LOADING':
-            return {
-              ok: false,
-              status: 'denied',
-              iso2: code,
-              followed,
-              reason: 'entitlement_loading',
-              message: 'Account access is still loading. Try again after it settles.',
-            };
-          case 'HANDOFF_PENDING':
-            return {
-              ok: false,
-              status: 'denied',
-              iso2: code,
-              followed,
-              reason: 'handoff_pending',
-              message: 'Followed-country state is still syncing. Try again after it settles.',
-            };
-          case 'STORAGE_FULL':
-            return {
-              ok: false,
-              status: 'denied',
-              iso2: code,
-              followed,
-              reason: 'storage_full',
-              message: 'The browser could not save the followed-country state.',
-            };
-          case 'DISABLED':
-            return {
-              ok: false,
-              status: 'denied',
-              iso2: code,
-              followed,
-              reason: 'disabled',
-              message: 'Followed countries are not available on this dashboard.',
-            };
-        }
-      },
-      getPanelLayout: async (execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return this.panelLayout.getPanelLayoutSnapshot();
-      },
-      setPanelCollapsed: async (panelId, collapsed, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return this.panelLayout.applyWebMcpSetPanelCollapsed(panelId, collapsed);
-      },
-      movePanel: async (panelId, region, index, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return this.panelLayout.applyWebMcpMovePanel(panelId, region, index);
-      },
-      setPanelFullscreen: async (panelId, fullscreen, execution) => {
-        await this.waitForDashboardReady(false, execution?.signal);
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return this.panelLayout.applyWebMcpSetPanelFullscreen(panelId, fullscreen);
-      },
-      getAccessContext: async (execution) => {
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return getWebMcpAccessContext({
-          enabledPanelUsed: countFreePanelCapUsage(this.state.panelSettings),
-          dashboardTabCount: this.panelLayout.getDashboardTabCount(),
-          freeTierFallbackActive: this.freeTierGate.authSettleDeadlineExceeded,
-        });
-      },
-      openSignIn: async (execution) => {
-        throwIfWebMcpAborted(execution?.signal);
-        if (this.state.isDestroyed) {
-          throw new DashboardBindingError('app_destroyed', 'Dashboard is no longer available.');
-        }
-        return openWebMcpSignIn(execution?.signal);
-      },
+      selectPanelTab: async (panelId, tab, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).selectPanelTab(panelId, tab, execution)
+      ),
+      searchDashboard: async (query, scope, limit, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).searchDashboard(query, scope, limit, execution)
+      ),
+      openSearchResult: async (resultKey, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).openSearchResult(resultKey, execution)
+      ),
+      applyDashboardTabAction: async (action, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).applyDashboardTabAction(action, execution)
+      ),
+      setPanelEnabled: async (panelId, enabled, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).setPanelEnabled(panelId, enabled, execution)
+      ),
+      listMissionPresets: async (query, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).listMissionPresets(query, execution)
+      ),
+      applyMissionPreset: async (presetId, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).applyMissionPreset(presetId, execution)
+      ),
+      openMissionPicker: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).openMissionPicker(execution)
+      ),
+      listFollowedCountries: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).listFollowedCountries(execution)
+      ),
+      setCountryFollowed: async (iso2, followed, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).setCountryFollowed(iso2, followed, execution)
+      ),
+      getPanelLayout: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).getPanelLayout(execution)
+      ),
+      setPanelCollapsed: async (panelId, collapsed, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).setPanelCollapsed(panelId, collapsed, execution)
+      ),
+      movePanel: async (panelId, region, index, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).movePanel(panelId, region, index, execution)
+      ),
+      setPanelFullscreen: async (panelId, fullscreen, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).setPanelFullscreen(panelId, fullscreen, execution)
+      ),
+      getAccessContext: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).getAccessContext(execution)
+      ),
+      openSignIn: async (execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).openSignIn(execution)
+      ),
+      openInvestigation: async (investigationId, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).openInvestigation(investigationId, execution)
+      ),
+      pinInvestigationPanel: async (investigationId, pinned, confirmed, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).pinInvestigationPanel(investigationId, pinned, confirmed, execution)
+      ),
+      setInvestigationTripwireSubscription: async (investigationId, subscribed, confirmed, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).setInvestigationTripwireSubscription(investigationId, subscribed, confirmed, execution)
+      ),
+      voteInvestigation: async (investigationId, verdict, confirmed, reasonCode, execution) => (
+        (await this.ensureWebMcpAppBindings(execution?.signal)).voteInvestigation(investigationId, verdict, confirmed, reasonCode, execution)
+      ),
     };
+  }
+
+  private readonly checkoutLoadRetry = new CheckoutLoadRetryController({
+    hasPendingIntent: () => loadPendingCheckoutIntent() !== null,
+    isDestroyed: () => this.state.isDestroyed,
+    openAuth: () => this.state.authModal?.open(),
+  });
+
+  private dismissCheckoutLoadRetryBanner(): void {
+    this.checkoutLoadRetry.dismiss();
+  }
+
+  private resumePendingCheckoutSafely(): void {
+    void this.checkoutLoadRetry.resume();
+  }
+
+  /** Sync dashboard tabs with the signed-in account (#11141). */
+  private startDashboardTabSync(userId: string): Promise<void> {
+    // Runs on a sign-in, before cloud-prefs records it: panel values skipped
+    // for the previous account must not be applied when the exclusions lift.
+    dropSkippedCloudBlobValues();
+    return startTabSyncForUser({
+      userId,
+      cloudSyncEnabled: isCloudSyncEnabled(),
+      host: this.panelLayout.getTabSyncHost(),
+      onSyncReady: () => setCloudBlobApplyExclusions(TAB_SYNCED_BLOB_KEYS),
+      // When tab sync stops for good (no deployment, an error), the blob's
+      // panel keys go back to cloud-prefs so panel sync keeps working.
+      onSyncDisabledOrStopped: () => setCloudBlobApplyExclusions([]),
+      isCurrent: () => !this.state.isDestroyed && getAuthState().user?.id === userId,
+    });
   }
 
   public async init(webMcpController: AbortController | null): Promise<void> {
@@ -2424,30 +2523,43 @@ export class App {
     // the first await so a failed init unregisters those tools through destroy().
     this.webMcpController = webMcpController;
 
+    // Take a Business seat invite out of the URL before the map URL sync
+    // rewrites the query string. The accept hook in the auth subscription
+    // reads it from here, including after a sign-up that happens later.
+    captureBusinessInviteFromUrl();
+
+    // Self-hosted installs: ask the sidecar for the desktop-key verdict. Never
+    // awaited; a no-op on worldmonitor.app and in the desktop app.
+    startSelfHostKeyService();
+
     window.addEventListener(I18N_RESOURCES_LOADED_EVENT, this.handleI18nResourcesLoaded);
 
-    await initDB();
-    startFlightHistoryCleanup();
+    // IndexedDB and the locale bundles are independent (i18n reads only
+    // localStorage and the URL), so the locale loads while the database opens.
+    // A failed load is still thrown below, where it is awaited.
+    const i18nReady = initI18n();
+    i18nReady.catch(() => {});
+    // initI18n() sets the language synchronously, so the digest the data
+    // loader will ask for is known now. Starting it here means the first news
+    // panel no longer waits for its own chunk before requesting it.
+    primeNewsDigest();
+    await openStorageForBoot();
+    enableFlightRuntime();
     // Re-arm the lazy vessel runtime (a no-op on first boot; matters on a
     // same-document re-init after a prior App.destroy() disarmed it). The
     // history-cleanup interval itself still starts lazily on first vessel use.
     enableVesselRuntime();
-    await initI18n();
+    await i18nReady;
     markLcpDebug('wm:boot:i18n-ready');
     initDeferredDashboardFonts();
     // Localize the static index.html shell — <title>, meta description, and
     // the accessible <h1> are baked in English before the app boots; once i18n
     // is ready we swap them to the user's locale.
-    document.title = t('shell.documentTitle');
+    localizeShellMeta(document, getCurrentLanguage(), t);
     const setMeta = (sel: string, val: string) => {
       const el = document.querySelector(sel);
       if (el) el.setAttribute('content', val);
     };
-    setMeta('meta[name="description"]', t('shell.metaDescription'));
-    setMeta('meta[property="og:title"]', t('shell.documentTitle'));
-    setMeta('meta[property="og:description"]', t('shell.metaDescription'));
-    setMeta('meta[name="twitter:title"]', t('shell.documentTitle'));
-    setMeta('meta[name="twitter:description"]', t('shell.metaDescription'));
     // Mirror of OG_LOCALE in pro-test/src/i18n.ts. The two packages have
     // separate Vite roots and bundlers and can't share an import — keep the
     // tables aligned by hand when adding a locale here OR there.
@@ -2594,13 +2706,20 @@ export class App {
       // periodic-refresh handlers). ensureWmSession() genuinely rejects on the
       // old WebView / Smart-TV engines this module targets — `new
       // AbortController()` and the timeout setTimeout sit outside mintSession's
-      // try — and init() has no try/catch, so a bare await would abort boot
-      // here: no bootstrap hydration, no auth, no UI. main.ts catches that with
+      // try — and init() has no try/catch, so an unguarded await would abort
+      // boot: no bootstrap hydration, no auth, no UI. main.ts catches that with
       // `.catch(console.error)`, so it would not even reach Sentry. Session
       // establishment is best-effort at this point; the refresh-on-401 layer is
       // the safety net.
-      await ensureWmSession().catch(() => false);
-      markLcpDebug('wm:boot:session-ready');
+      //
+      // Boot does not await the mint. The fast tier is a credential-less public
+      // read the interceptor passes straight through, and every session-bound
+      // call goes through the interceptor, which awaits the in-flight mint.
+      // Awaiting here put a full /api/wm-session round trip in front of the
+      // first dashboard data.
+      void ensureWmSession()
+        .catch(() => false)
+        .then(() => markLcpDebug('wm:boot:session-ready'));
     }
 
     // Hydrate in-memory cache from bootstrap endpoint. Awaits only the fast tier; the slow
@@ -2633,6 +2752,8 @@ export class App {
     this.enforceFreeTierLimits();
 
     let _prevUserId: string | null = null;
+    // Whether the first settled auth state was seen (tab sync, #11141).
+    let _authSettledOnce = false;
     let _convexWatchHandoffGeneration = 0;
     // Track the last-seen PRO entitlement so we can re-fire PRO-gated loaders
     // on a false→true transition or an account change while still premium.
@@ -2688,6 +2809,14 @@ export class App {
       _prevHadPremium = nowPremium;
     };
     this.unsubEntitlementPremiumLoaders = onEntitlementChange(() => firePremiumLoaders());
+    // Tester keys and a self-hosted install's desktop-key verdict are Pro
+    // signals that settle after boot, so they re-run the same reconcile.
+    this.unsubWidgetAccessPremiumLoaders = subscribeWidgetAccess(() => firePremiumLoaders());
+    if (isDesktopRuntime()) {
+      // Desktop cloud data rides the Pro credential (#9396). Requests sent
+      // before it existed got 401s and tripped panel breakers, so start clean.
+      this.unsubDesktopCloudAccess = watchDesktopCloudAccess(() => window.location.reload());
+    }
     this.unsubFreeTier = subscribeAuthState((session) => {
       const userId = session.user?.id ?? null;
       const accountTransition = (
@@ -2704,6 +2833,11 @@ export class App {
 
       if (userId !== null && userId !== _prevUserId) {
         const handoffGeneration = ++_convexWatchHandoffGeneration;
+        // Claim dirty-key ownership for `userId` synchronously (and retire any
+        // previous account's session on direct A -> B switches) before awaiting
+        // the lazy tab-sync chunk, so preference edits made during that wait
+        // cannot flush under the previous account and survive reconciliation.
+        prepareSignInDirtyKeyOwnership(userId);
         // The token fences a LATE completion from a previous attempt for the
         // same account (sign-in A -> sign-out -> sign-in A): the queue settles
         // that stale attempt before this one runs, and an id-only guard would
@@ -2720,6 +2854,10 @@ export class App {
         );
         this.pendingPreferenceHandoffGeneration = preferenceHandoffGeneration;
 
+        // Before cloud-prefs records this sign-in: tab sync reads which
+        // account this browser's tabs came from.
+        const tabSyncPrepared = this.startDashboardTabSync(userId);
+
         // Rebind Convex watches to the real Clerk userId (was bound to anon UUID at init)
         // destroyEntitlementSubscription deliberately PRESERVES the last
         // snapshot so a WebSocket reconnect doesn't flash paying users back to
@@ -2733,6 +2871,7 @@ export class App {
         void startAccountAuthHandoff({
           userId,
           isCurrent: () => (
+            !this.state.isDestroyed &&
             handoffGeneration === _convexWatchHandoffGeneration &&
             getAuthState().user?.id === userId
           ),
@@ -2745,7 +2884,15 @@ export class App {
             rebindConvexAuthForWatchHandoff,
             initEntitlementSubscription,
             initSubscriptionWatch,
-            cloudPrefsSignIn: (nextUserId) => {
+            cloudPrefsSignIn: async (nextUserId) => {
+              await tabSyncPrepared.catch((err) => console.warn('[tab-sync] prepare failed:', err));
+              if (
+                this.state.isDestroyed
+                || handoffGeneration !== _convexWatchHandoffGeneration
+                || getAuthState().user?.id !== nextUserId
+              ) {
+                return;
+              }
               return cloudPrefsSignIn(nextUserId, SITE_VARIANT, {
                 handoffGeneration: preferenceHandoffGeneration,
               });
@@ -2793,12 +2940,14 @@ export class App {
           });
         }
 
-        // Accept a Business Pro seat invite carried in the URL (mirror of the
-        // anon-claim hook). The invite link is /settings?accept-business-invite=<id>&token=<t>.
+        // Accept a Business Pro seat invite (mirror of the anon-claim hook).
+        // The invite link is /dashboard?accept-business-invite=<id>&token=<t>;
+        // older emails used /settings, which vercel.json redirects here.
+        // init() captured it before the map URL sync rewrote the query string,
+        // so an invitee who signs up after landing still accepts it here.
         // Runs after sign-in so the invitee's Clerk email is available server-side.
-        const businessInviteGrantId = new URLSearchParams(window.location.search).get('accept-business-invite');
-        const businessInviteToken = new URLSearchParams(window.location.search).get('token');
-        if (businessInviteGrantId && businessInviteToken) {
+        const pendingBusinessInvite = loadPendingBusinessInvite();
+        if (pendingBusinessInvite) {
           void (async () => {
             const [client, api] = await Promise.all([getConvexClient(), getConvexApi()]);
             if (!client || !api) return;
@@ -2807,44 +2956,74 @@ export class App {
               console.warn('[business-seats] acceptBusinessInvite skipped — Convex auth not ready');
               return;
             }
+            // settleAccountOperation also throws when the server accepted but
+            // Clerk switched accounts meanwhile, so record acceptance here.
+            let acceptedByServer = false;
+            let failureKind: string | null = null;
+            // Enterprise account invites share this capture and lifecycle;
+            // only the mutation and the success copy differ.
+            const isEnterpriseInvite = pendingBusinessInvite.kind === 'enterprise';
+            const operation = isEnterpriseInvite
+              ? 'accepting the Enterprise account invite'
+              : 'accepting the Business Pro seat invite';
             try {
               await settleAccountOperation(
                 userId,
-                'accepting the Business Pro seat invite',
-                () => client.mutation(api.payments.businessSeats.acceptBusinessInvite, {
-                  grantId: businessInviteGrantId as Id<'businessProGrants'>,
-                  token: businessInviteToken,
+                operation,
+                () => (isEnterpriseInvite
+                  ? client.mutation(api.enterpriseSeats.acceptInvite, {
+                    memberId: pendingBusinessInvite.grantId as Id<'enterpriseMembers'>,
+                    token: pendingBusinessInvite.token,
+                  })
+                  : client.mutation(api.payments.businessSeats.acceptBusinessInvite, {
+                    grantId: pendingBusinessInvite.grantId as Id<'businessProGrants'>,
+                    token: pendingBusinessInvite.token,
+                  })
+                ).then((result) => {
+                  acceptedByServer = true;
+                  return result;
                 }),
               );
-              assertAccountStillCurrent(userId, 'accepting the Business Pro seat invite');
-              showToast('Pro seat activated');
+              assertAccountStillCurrent(userId, operation);
+              showToast(isEnterpriseInvite ? 'You have joined the Enterprise account' : 'Pro seat activated');
             } catch (err) {
+              const kind = businessInviteErrorKind(err);
+              failureKind = kind;
               if (!isAccountStillCurrent(userId)) return;
-              const msg = err instanceof Error ? err.message : 'Failed to accept invite';
-              if (msg.includes('INVITE_EMAIL_MISMATCH')) {
+              if (kind === 'INVITE_EMAIL_MISMATCH') {
                 showToast('This invite is for a different email address');
-              } else if (msg.includes('INVITE_EXPIRED')) {
+              } else if (kind === 'INVITEE_EMAIL_UNVERIFIED') {
+                showToast('Verify your email address to accept this invite');
+              } else if (kind === 'INVITE_EXPIRED') {
                 showToast('This invite has expired');
-              } else if (msg.includes('BUSINESS_NOT_ACTIVE')) {
+              } else if (kind === 'BUSINESS_NOT_ACTIVE') {
                 showToast('The Business plan that sent this invite is no longer active');
-              } else if (msg.includes('INVITE_ALREADY_USED')) {
+              } else if (kind === 'CONTRACT_ENDED') {
+                showToast('The Enterprise contract that sent this invite has ended');
+              } else if (kind === 'ALREADY_MEMBER_OF_ANOTHER_ACCOUNT') {
+                showToast('This account already belongs to another Enterprise account');
+              } else if (kind === 'INVITE_ALREADY_USED') {
                 showToast('This invite has already been used');
               } else {
                 showToast('Could not accept invite');
               }
               console.warn('[business-seats] acceptBusinessInvite failed:', err);
             } finally {
-              // Clear the invite params from the URL so a refresh does not retry.
-              const url = new URL(window.location.href);
-              url.searchParams.delete('accept-business-invite');
-              url.searchParams.delete('token');
-              window.history.replaceState({}, '', url.toString());
+              // Forget the invite once it is settled so a refresh does not retry.
+              // A wrong account or an account switch keeps it for the invited
+              // account to accept in this tab.
+              const keep = keepInviteAfterAttempt({
+                accepted: acceptedByServer,
+                accountChanged: !isAccountStillCurrent(userId),
+                errorKind: failureKind,
+              });
+              if (!keep) clearPendingBusinessInvite(pendingBusinessInvite);
             }
           })();
         }
-        void resumePendingCheckout({
-          openAuth: () => this.state.authModal?.open(),
-        });
+        if (loadPendingCheckoutIntent()) {
+          this.resumePendingCheckoutSafely();
+        }
         void this.resumeBillingPortal();
       } else if (userId === null && _prevUserId !== null) {
         // Clerk's mounted UserButton signs out through the SDK directly, so
@@ -2856,12 +3035,24 @@ export class App {
         _convexWatchHandoffGeneration++;
         destroyEntitlementSubscription();
         destroySubscriptionWatch();
+        signOutTabSync(this.panelLayout.getTabSyncHost(), _prevUserId);
+        // After sign-out drops the panel values tab sync skipped, so lifting
+        // the exclusion does not apply the departing account's layout.
         cloudPrefsSignOut();
+        setCloudBlobApplyExclusions([]);
         resetEntitlementState();
         resetEntitlementVerification();
         this.tierPreferenceHandoff.clear();
         this.pendingPreferenceHandoffGeneration = undefined;
+        this.dismissCheckoutLoadRetryBanner();
       }
+      if (userId === null && _prevUserId === null && !session.isPending && !_authSettledOnce) {
+        // The page loaded signed out: a session that ended with no page open
+        // to see it (expiry, a sign-out elsewhere) is a departure too, so tab
+        // changes made from here on are not filed under that account.
+        signOutTabSync(this.panelLayout.getTabSyncHost());
+      }
+      if (!session.isPending) _authSettledOnce = true;
       _prevUserId = userId;
       // Run after account handoff/reset so this pass cannot enforce the
       // previous user's entitlement against the new user's panels.
@@ -2898,6 +3089,8 @@ export class App {
     await this.panelLayout.init();
     markLcpDebug('wm:layout:init-complete');
     this.eventHandlers.setupSearchControls();
+    // Mount synchronously before first paint: lazy-loading the top banner shifts
+    // #panelsGrid down +45px after paint on mobile (CLS > 0.01).
     showProBanner(this.state.container);
     this.updateConnectivityUi();
     window.addEventListener('online', this.handleConnectivityChange);
@@ -2935,8 +3128,7 @@ export class App {
       void this.initFindingsBadge();
     }
 
-    initBreakingNewsAlerts();
-    this.state.breakingBanner = new BreakingNewsBanner();
+    void this.initBreakingAlerts();
 
     // Phase 3: UI setup methods
     this.eventHandlers.startHeaderClock();
@@ -2971,9 +3163,7 @@ export class App {
     if (pendingCheckout) {
       // Checkout intent from /pro page redirect. Resume immediately if
       // already authenticated, otherwise the auth callback handles it.
-      void resumePendingCheckout({
-        openAuth: () => this.state.authModal?.open(),
-      });
+      this.resumePendingCheckoutSafely();
     }
     // Payment-email fallback (/dashboard?billing=portal): open the portal
     // now if signed in, else after the sign-in the auth listener observes.
@@ -3000,14 +3190,55 @@ export class App {
     if (earlyParams.get('settings') === 'notifications') {
       void this.state.unifiedSettings?.open('notifications');
     }
+    // ?settings=account, or an intent stored before a sign-in redirect. It
+    // waits for the session (Clerk loads on idle), so act on every auth
+    // emission until it opens.
+    this.accountSettingsIntent.capture();
+    if (this.accountSettingsIntent.isPending()) {
+      this.unsubAccountSettingsIntent = subscribeAuthState(() => {
+        if (this.accountSettingsIntent.resume() !== 'opened') return;
+        // subscribeAuthState emits synchronously, before the assignment below.
+        queueMicrotask(() => {
+          this.unsubAccountSettingsIntent?.();
+          this.unsubAccountSettingsIntent = null;
+        });
+      });
+    }
+    this.digestTrialIntent.capture();
+    if (this.digestTrialIntent.isPending()) {
+      this.digestTrialD0Reservation = reserveD0Prompt();
+      this.unsubDigestTrialIntent = subscribeAuthState(() => {
+        const outcome = this.digestTrialIntent.resume();
+        if (outcome === 'none') {
+          this.digestTrialD0Reservation?.release();
+          this.digestTrialD0Reservation = null;
+          queueMicrotask(() => {
+            this.unsubDigestTrialIntent?.();
+            this.unsubDigestTrialIntent = null;
+          });
+          return;
+        }
+        if (outcome !== 'opened') return;
+        queueMicrotask(() => {
+          this.unsubDigestTrialIntent?.();
+          this.unsubDigestTrialIntent = null;
+        });
+      });
+    }
     this.pendingDeepLinkStoryCode = earlyParams.get('c') ?? null;
     this.pendingDeepLinkSearchQuery = readDashboardSearchQuery(window.location.search);
+    this.pendingOrbitalShareLink = ORBITAL_WATCH_ENABLED ? takeOrbitalShareLink() : null;
+    connectOrbitalLookupMap(() => this.state.map);
     this.eventHandlers.setupUrlStateSync();
     if (import.meta.env.VITE_E2E === '1') {
       document.documentElement.dataset.wmEventHandlersReady = 'true';
     }
 
-    this.state.countryBriefPage?.onStateChange?.(() => {
+    this.countryIntel.onBriefStateChange(({ visible }) => {
+      // The loading panel opens with a placeholder code; the deep link stays
+      // pending until a real country shows or the panel closes.
+      const code = this.state.countryBriefPage?.getCode();
+      if (!visible || (code && !code.startsWith('__'))) this.state.pendingCountryBrief = null;
       this.eventHandlers.syncUrlState();
     });
 
@@ -3076,8 +3307,17 @@ export class App {
     this.eventHandlers.setupSnapshotSaving();
     cleanOldSnapshots().catch((e) => console.warn('[Storage] Snapshot cleanup failed:', e));
 
-    // Phase 8: Update checks
-    this.desktopUpdater.init();
+    // Phase 8: Update checks (Tauri desktop only)
+    if (isDesktopRuntime()) {
+      void import('@/app/desktop-updater')
+        .then(({ DesktopUpdater }) => {
+          if (this.state.isDestroyed) return;
+          const updater = new DesktopUpdater(this.state);
+          this.modules.unshift(updater);
+          updater.init();
+        })
+        .catch(() => {});
+    }
 
     // Analytics
     trackEvent('wm_app_loaded', {
@@ -3356,19 +3596,24 @@ export class App {
     try {
       ownershipMetadataExists = localStorage.getItem(STORAGE_KEYS.sourceGateOwnership) !== null;
     } catch { /* optional persistence */ }
-    const persistedDisabled = new Set(
-      loadFromStorage<string[]>(STORAGE_KEYS.disabledFeeds, []),
-    );
+    const storedDisabled = loadFromStorage<string[] | null>(STORAGE_KEYS.disabledFeeds, null);
+    const persistedDisabled = new Set(storedDisabled ?? []);
+    const pending = this.state.pendingSourcePreferences;
+    const baselineDisabled = new Set(pending?.fallbackDisabledSources ?? storedDisabled ?? []);
+    for (const [name, disabled] of pending?.edits ?? []) {
+      if (disabled) baselineDisabled.add(name);
+      else baselineDisabled.delete(name);
+    }
     const persistedGateOwned = new Set(
       loadFromStorage<string[]>(STORAGE_KEYS.sourceGateOwnership, []),
     );
-    let gateOwned = new Set(persistedGateOwned);
+    let gateOwned = new Set(pending?.baselineGateOwned ?? persistedGateOwned);
     const userLang = this.currentSourceCapLanguage();
     const protectedNames = this.sourceCapProtectedNames(userLang);
 
     // Heal untouched profiles capped before ownership metadata existed. Exact
     // matching preserves every customized denylist.
-    if (!ownershipMetadataExists) {
+    if (!ownershipMetadataExists && !pending?.baselineGateOwned) {
       const defaultUserDisabled = new Set(computeDefaultDisabledSources(userLang));
       const expectedGateOwned = selectSourcesUnderCap(
         FEEDS,
@@ -3378,19 +3623,20 @@ export class App {
         protectedNames,
       ).autoDisabled;
       gateOwned = inferExactSourceGateOwnership(
-        persistedDisabled,
+        baselineDisabled,
         defaultUserDisabled,
         expectedGateOwned,
       ) ?? gateOwned;
     }
 
+    for (const name of pending?.edits.keys() ?? []) gateOwned.delete(name);
+    const userDisabled = restoreGateOwnedSources(baselineDisabled, gateOwned);
     let nextDisabled: Set<string>;
     let nextGateOwned: Set<string>;
     if (pro) {
-      nextDisabled = restoreGateOwnedSources(persistedDisabled, gateOwned);
+      nextDisabled = userDisabled;
       nextGateOwned = new Set();
     } else {
-      const userDisabled = restoreGateOwnedSources(persistedDisabled, gateOwned);
       const nextAutoDisabled = selectSourcesUnderCap(
         FEEDS,
         INTEL_SOURCES,
@@ -3421,7 +3667,19 @@ export class App {
     );
     const disabledPersisted = disabledChanged && persistence.preferencePersisted;
     const ownershipPersisted = ownershipChanged && persistence.ownershipPersisted;
-    if (disabledChanged) {
+    const migrationMarkers = (pending?.migrationMarkers ?? []).filter(marker =>
+      !persistence.preferencePersisted || !safeStorageSetChecked(marker, 'done'));
+    this.state.pendingSourcePreferences = persistence.complete && migrationMarkers.length === 0
+      ? undefined
+      : {
+        gateOwned: nextGateOwned,
+        // A partial write can leave the stored and live cap on different snapshots.
+        baselineGateOwned: persistence.preferencePersisted ? nextGateOwned : gateOwned,
+        fallbackDisabledSources: persistence.preferencePersisted ? undefined : pending?.fallbackDisabledSources,
+        edits: pending?.edits ?? new Map(),
+        migrationMarkers,
+      };
+    if (!stringSetsEqual(this.state.disabledSources, nextDisabled)) {
       // The live entitlement boundary must not depend on localStorage health.
       // Durable writes remain ordered/retryable above, but free users stay
       // capped and Pro users unlock immediately even when quota is exhausted.
@@ -3585,11 +3843,14 @@ export class App {
     this.webMcpController = null;
     this.tierPreferenceHandoff.clear();
     this.pendingPreferenceHandoffGeneration = undefined;
+    this.dismissCheckoutLoadRetryBanner();
+    stopTabSync();
     this.viewportHydrationReady = false;
     this.viewportHydrationReadyAt = 0;
     this.viewportTriggersArmed = false;
     this.slowTierWaitTimedOut = false;
     cancelBootstrapSlowTier();
+    cancelPrimedNewsDigest();
     window.removeEventListener('scroll', this.handleViewportPrime, { capture: true });
     window.removeEventListener('resize', this.handleViewportPrime);
     window.removeEventListener('online', this.handleConnectivityChange);
@@ -3605,6 +3866,8 @@ export class App {
       window.cancelAnimationFrame(this.visiblePanelPrimeRaf);
       this.visiblePanelPrimeRaf = null;
     }
+    this.cancelOrbitalShareLink?.();
+    this.cancelOrbitalShareLink = null;
     if (this.chokepointDeepLinkTimer !== null) {
       window.clearTimeout(this.chokepointDeepLinkTimer);
       this.chokepointDeepLinkTimer = null;
@@ -3628,13 +3891,25 @@ export class App {
       // Clean up subscriptions, map, AIS, and breaking news
       this.unsubAiFlow?.();
       this.unsubFreeTier?.();
+      this.unsubAccountSettingsIntent?.();
+      this.unsubDigestTrialIntent?.();
+      this.unsubDigestTrialIntent = null;
+      this.digestTrialD0Reservation?.release();
+      this.digestTrialD0Reservation = null;
+      this.disposeDigestTrialOverlay?.();
+      this.disposeDigestTrialOverlay = null;
       this.unsubEntitlementPremiumLoaders?.();
+      this.unsubWidgetAccessPremiumLoaders?.();
+      this.unsubDesktopCloudAccess?.();
       this.freeTierGate.cancelFallback();
       mlWorker.terminate();
       this.state.findingsBadge?.destroy();
       this.state.findingsBadge = null;
+      this.detachEarlyBreakingAlertBuffer();
       this.state.breakingBanner?.destroy();
-      destroyBreakingNewsAlerts();
+      this.state.breakingBanner = null;
+      this.destroyBreakingAlerts?.();
+      this.destroyBreakingAlerts = null;
       this.cachedModeBannerEl?.remove();
       this.cachedModeBannerEl = null;
       window.removeEventListener(WM_SESSION_DEGRADED_EVENT, this.handleWmSessionDegraded);
@@ -3644,8 +3919,69 @@ export class App {
       }
       this.state.map?.destroy();
       disconnectAisStream();
-      stopFlightHistoryCleanup();
+      stopLoadedFlightHistoryCleanup();
       stopLoadedVesselHistoryCleanup();
+    }
+  }
+
+  private destroyBreakingAlerts: (() => void) | null = null;
+  private earlyBreakingAlertBuffer: BreakingAlert[] = [];
+  private earlyBreakingAlertListener: ((e: Event) => void) | null = null;
+
+  private attachEarlyBreakingAlertBuffer(): void {
+    if (this.earlyBreakingAlertListener || this.state.breakingBanner) return;
+    this.earlyBreakingAlertListener = (e: Event) => {
+      const detail = (e as CustomEvent<BreakingAlert>).detail;
+      if (!detail) return;
+      if (this.earlyBreakingAlertBuffer.length >= 10) {
+        this.earlyBreakingAlertBuffer.shift();
+      }
+      this.earlyBreakingAlertBuffer.push(detail);
+    };
+    document.addEventListener('wm:breaking-news', this.earlyBreakingAlertListener);
+  }
+
+  private detachEarlyBreakingAlertBuffer(): void {
+    if (this.earlyBreakingAlertListener) {
+      document.removeEventListener('wm:breaking-news', this.earlyBreakingAlertListener);
+      this.earlyBreakingAlertListener = null;
+    }
+    this.earlyBreakingAlertBuffer = [];
+  }
+
+  private async initBreakingAlerts(): Promise<void> {
+    this.attachEarlyBreakingAlertBuffer();
+    // Initialize the alerts module as soon as its chunk resolves (do not wait
+    // for the larger BreakingNewsBanner chunk) so startup grace and dedupe
+    // persistence are armed before early news batches arrive.
+    const alertsPromise = import('@/services/breaking-news-alerts')
+      .then(({ initBreakingNewsAlerts, destroyBreakingNewsAlerts }) => {
+        if (this.state.isDestroyed) {
+          destroyBreakingNewsAlerts();
+          return;
+        }
+        initBreakingNewsAlerts();
+        this.destroyBreakingAlerts = destroyBreakingNewsAlerts;
+      });
+    const bannerPromise = import('@/components/BreakingNewsBanner')
+      .then(({ BreakingNewsBanner }) => {
+        if (this.state.isDestroyed) {
+          this.detachEarlyBreakingAlertBuffer();
+          return;
+        }
+        const queuedAlerts = this.earlyBreakingAlertBuffer;
+        this.detachEarlyBreakingAlertBuffer();
+        this.state.breakingBanner = new BreakingNewsBanner();
+        for (const alert of queuedAlerts) {
+          this.state.breakingBanner.deliverAlert(alert);
+        }
+      });
+    const results = await Promise.allSettled([alertsPromise, bannerPromise]);
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        this.detachEarlyBreakingAlertBuffer();
+        console.warn('[BreakingNewsBanner] Failed to initialize:', result.reason);
+      }
     }
   }
 
@@ -3794,6 +4130,13 @@ export class App {
     const url = new URL(window.location.href);
     const DEEP_LINK_INITIAL_DELAY_MS = 1500;
 
+    // A satellite pass share link lives in the fragment and opens beside any other deep link.
+    const orbitalShareLink = this.pendingOrbitalShareLink;
+    this.pendingOrbitalShareLink = null;
+    if (orbitalShareLink) {
+      this.cancelOrbitalShareLink = scheduleOrbitalShareLink(orbitalShareLink, DEEP_LINK_INITIAL_DELAY_MS, () => this.state.isDestroyed, () => this.state.map);
+    }
+
     // SearchAction lands on /dashboard?q=… after URL sync has already rewritten
     // the address bar. Consume the captured term through the same lazy path as
     // Cmd+K so the modal is created only when a query is actually present.
@@ -3821,7 +4164,7 @@ export class App {
         this.stockDeepLinkTimer = window.setTimeout(() => {
           this.stockDeepLinkTimer = null;
           if (this.state.isDestroyed) return;
-          void openStockResearchOverlay(stockSymbol);
+          void openStockDeepLink(stockSymbol, () => this.state.isDestroyed, showToast);
         }, DEEP_LINK_INITIAL_DELAY_MS);
         return;
       }
@@ -3837,7 +4180,6 @@ export class App {
             maximize: true,
           }).catch((err) => {
             console.error('[CountryBrief] Failed to open country brief:', err);
-            this.state.map?.setRenderPaused(false);
             showToast('Country brief failed to open. Please try again.');
           });
           this.eventHandlers.syncUrlState();
@@ -3853,14 +4195,23 @@ export class App {
     this.pendingDeepLinkExpanded = false;
     if (deepLinkCountry) {
       trackDeeplinkOpened('country', deepLinkCountry);
-      const cName = CountryIntelManager.resolveCountryName(deepLinkCountry);
+      const cName = resolveCountryName(deepLinkCountry);
+      // Set in the same task as setupUrlStateSync(), before its first debounced
+      // write, and only here: search and story links return above and open no
+      // ?country brief.
+      this.state.pendingCountryBrief = { code: deepLinkCountry, expanded: deepLinkExpanded };
       setTimeout(() => {
         void this.countryIntel.openCountryBriefByCode(deepLinkCountry, cName, {
           maximize: deepLinkExpanded,
         }).catch((err) => {
           console.error('[CountryBrief] Failed to open country brief:', err);
-          this.state.map?.setRenderPaused(false);
           showToast('Country brief failed to open. Please try again.');
+        }).finally(() => {
+          // The open also resolves without a brief (a failed chunk import is
+          // handled inside it, a stale request returns). Once it settles the
+          // panel itself decides the URL.
+          this.state.pendingCountryBrief = null;
+          this.eventHandlers.syncUrlState();
         });
         this.eventHandlers.syncUrlState();
       }, DEEP_LINK_INITIAL_DELAY_MS);
@@ -3894,21 +4245,35 @@ export class App {
     scheduleAfterFirstPaint(() => {
       this.refreshScheduler.scheduleRefresh(
         'health-freshness',
-        async () => { await refreshDataFreshnessFromHealth(); },
+        async (signal) => { await refreshDataFreshnessFromHealth({ signal }); },
         REFRESH_INTERVALS.healthFreshness,
         undefined,
         { runImmediately: true },
       );
     });
 
-    // Happy variant only refreshes news -- skip all geopolitical/financial/military refreshes
+    this.refreshScheduler.scheduleRefresh(
+      'ukmtoIncidents',
+      (signal) => this.dataLoader.loadUkmtoIncidents(signal),
+      60_000,
+      () => (SITE_VARIANT === 'full' && this.state.mapLayers.ais) || this.state.panelSettings['ukmto-incidents']?.enabled === true,
+    );
+
+    this.refreshScheduler.scheduleRefresh(
+      'reservoirLevels',
+      () => this.dataLoader.loadReservoirLevels(),
+      REFRESH_INTERVALS.reservoirLevels,
+      () => this.state.mapLayers.reservoirLevels === true || this.state.panelSettings['reservoir-levels']?.enabled === true,
+    );
+
+    // Other geopolitical, financial and military refreshes exclude Happy.
     if (SITE_VARIANT !== 'happy') {
       this.refreshScheduler.registerAll([
         {
           name: 'markets',
           fn: () => this.dataLoader.loadMarkets(),
           intervalMs: REFRESH_INTERVALS.markets,
-          condition: () => this.isAnyPanelNearViewport(['markets', 'heatmap', 'commodities', 'crypto', 'crypto-heatmap', 'defi-tokens', 'ai-tokens', 'other-tokens']),
+          condition: () => this.isAnyPanelNearViewport(['markets', 'heatmap', 'commodities', 'crypto', 'crypto-heatmap', 'defi-tokens', 'ai-tokens', 'other-tokens', 'economic-correlation']),
         },
         {
           name: 'predictions',
@@ -3931,7 +4296,7 @@ export class App {
         { name: 'canadaAlerts', fn: () => this.dataLoader.loadCanadaAlerts(), intervalMs: REFRESH_INTERVALS.canadaAlerts, condition: () => !!this.state.mapLayers.canadaAlerts },
         { name: 'fred', fn: () => this.dataLoader.loadFredData(), intervalMs: REFRESH_INTERVALS.fred, condition: () => this.isPanelNearViewport('economic') },
         { name: 'spending', fn: () => this.dataLoader.loadGovernmentSpending(), intervalMs: REFRESH_INTERVALS.spending, condition: () => this.isPanelNearViewport('economic') },
-        { name: 'global-tenders', fn: () => this.dataLoader.loadGlobalTenders(), intervalMs: REFRESH_INTERVALS.spending, condition: () => hasPremiumAccess() && this.isPanelNearViewport('global-procurement') },
+        { name: 'global-tenders', fn: (signal) => this.dataLoader.loadGlobalTenders(undefined, false, signal), intervalMs: REFRESH_INTERVALS.spending, condition: () => hasPremiumAccess() && this.isPanelNearViewport('global-procurement') },
         { name: 'bis', fn: () => this.dataLoader.loadBisData(), intervalMs: REFRESH_INTERVALS.bis, condition: () => this.isPanelNearViewport('economic') },
         { name: 'oil', fn: () => this.dataLoader.loadOilAnalytics(), intervalMs: REFRESH_INTERVALS.oil, condition: () => this.isPanelNearViewport('energy-complex') },
         // inFlight key 'fires' matches the hydration loader and loadDataForLayer
@@ -3986,7 +4351,7 @@ export class App {
     // Panel-level refreshes (moved from panel constructors into scheduler for hidden-tab awareness + jitter)
     this.refreshScheduler.scheduleRefresh(
       'service-status',
-      () => (this.state.panels['service-status'] as ServiceStatusPanel).fetchStatus(),
+      (signal) => (this.state.panels['service-status'] as ServiceStatusPanel).fetchStatus(signal),
       REFRESH_INTERVALS.serviceStatus,
       () => this.isPanelNearViewport('service-status')
     );
@@ -4067,12 +4432,12 @@ export class App {
     // PRO-gated: the isNearViewport check is a visibility gate, not an entitlement gate,
     // so without hasPremiumAccess() here we'd still hit the 6 WTO RPCs every poll for
     // free users once the panel scrolled into view.
-    if (SITE_VARIANT === 'full' || SITE_VARIANT === 'finance' || SITE_VARIANT === 'commodity' || SITE_VARIANT === 'energy') {
-      this.refreshScheduler.scheduleRefresh('tradePolicy', () => this.dataLoader.loadTradePolicy(), REFRESH_INTERVALS.tradePolicy, () => hasPremiumAccess() && this.isPanelNearViewport('trade-policy'));
-      this.refreshScheduler.scheduleRefresh('supplyChain', () => this.dataLoader.loadSupplyChain(), REFRESH_INTERVALS.supplyChain, () => this.isPanelNearViewport('supply-chain'));
-      this.refreshScheduler.scheduleRefresh('chinaCorridors', () => this.dataLoader.loadChinaCorridors(), REFRESH_INTERVALS.chinaCorridors, () => this.isPanelNearViewport('china-corridors'));
-      this.refreshScheduler.scheduleRefresh('chinaActivityNowcast', () => this.dataLoader.loadChinaActivityNowcast(), REFRESH_INTERVALS.chinaActivityNowcast, () => this.isPanelNearViewport('china-activity-nowcast'));
-    }
+    // Not variant-gated: a user can add these panels to any variant, and each
+    // condition already requires the panel on screen (#9396).
+    this.refreshScheduler.scheduleRefresh('tradePolicy', () => this.dataLoader.loadTradePolicy(), REFRESH_INTERVALS.tradePolicy, () => hasPremiumAccess() && this.isPanelNearViewport('trade-policy'));
+    this.refreshScheduler.scheduleRefresh('supplyChain', () => this.dataLoader.loadSupplyChain(), REFRESH_INTERVALS.supplyChain, () => this.isPanelNearViewport('supply-chain'));
+    this.refreshScheduler.scheduleRefresh('chinaCorridors', () => this.dataLoader.loadChinaCorridors(), REFRESH_INTERVALS.chinaCorridors, () => this.isPanelNearViewport('china-corridors'));
+    this.refreshScheduler.scheduleRefresh('chinaActivityNowcast', () => this.dataLoader.loadChinaActivityNowcast(), REFRESH_INTERVALS.chinaActivityNowcast, () => this.isPanelNearViewport('china-activity-nowcast'));
 
     this.refreshScheduler.scheduleRefresh(
       'cross-source-signals',
@@ -4084,7 +4449,7 @@ export class App {
     // Telegram Intel (near real-time, 60s refresh)
     this.refreshScheduler.scheduleRefresh(
       'telegram-intel',
-      () => this.dataLoader.loadTelegramIntel(),
+      (signal) => this.dataLoader.loadTelegramIntel(signal),
       REFRESH_INTERVALS.telegramIntel,
       () => this.isPanelNearViewport('telegram-intel')
     );
@@ -4153,6 +4518,13 @@ export class App {
     );
 
     this.refreshScheduler.scheduleRefresh(
+      'investigation-war-room',
+      () => (this.state.panels['investigation-war-room'] as InvestigationWarRoomPanel).fetchData(),
+      5 * 60 * 1000,
+      () => this.isPanelNearViewport('investigation-war-room')
+    );
+
+    this.refreshScheduler.scheduleRefresh(
       'storage-facility-map',
       () => (this.state.panels['storage-facility-map'] as StorageFacilityMapPanel).fetchData(),
       REFRESH_INTERVALS.storageFacilityMap,
@@ -4178,6 +4550,13 @@ export class App {
       () => (this.state.panels['energy-risk-overview'] as EnergyRiskOverviewPanel).fetchData(),
       REFRESH_INTERVALS.energyRiskOverview,
       () => this.isPanelNearViewport('energy-risk-overview')
+    );
+
+    this.refreshScheduler.scheduleRefresh(
+      'grid-disruption-clock',
+      () => (this.state.panels['grid-disruption-clock'] as GridDisruptionClockPanel).fetchData(),
+      REFRESH_INTERVALS.gridDisruptionClock,
+      () => this.isPanelNearViewport('grid-disruption-clock'),
     );
 
     this.refreshScheduler.scheduleRefresh(
@@ -4282,6 +4661,13 @@ export class App {
         if (iranEvents) this.state.intelligenceCache.iranEvents = iranEvents;
         return this.dataLoader.loadIntelligenceSignals();
       }, REFRESH_INTERVALS.intelligence, () => this.shouldRefreshIntelligence());
+    } else {
+      // Other variants have no intelligence refresh, so Internet Disruptions
+      // gets its own. Drop the cached outages so loadOutages refetches.
+      this.refreshScheduler.scheduleRefresh('internet-disruptions', () => {
+        delete this.state.intelligenceCache.outages;
+        return this.dataLoader.loadOutages();
+      }, REFRESH_INTERVALS.intelligence, () => this.isPanelNearViewport('internet-disruptions'));
     }
 
     // Correlation engine refresh

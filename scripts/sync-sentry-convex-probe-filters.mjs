@@ -15,6 +15,13 @@
  * names and nothing matches. This script derives case-1 patterns from source
  * and fails CI when the committed list drifts.
  *
+ * The same list also carries one filter per plan-change refusal kind from
+ * shared/plan-change-refusals.ts (declined card, no Pro to switch, a cancel
+ * already scheduled, …) and one per digest-trial refusal code from
+ * shared/digest-trial-refusals.ts (trial already used, account has had Pro, …).
+ * Convex reports every thrown ConvexError, and these are outcomes the user is
+ * shown, not failures.
+ *
  * Modes:
  *   --write   regenerate scripts/data/sentry-convex-internal-probe-filters.txt
  *   --check   fail when the committed list ≠ source (default for CI)
@@ -48,6 +55,11 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { isMainModule } from './lib/main-module.mjs';
+import { PLAN_CHANGE_REFUSAL_KINDS } from '../shared/plan-change-refusals.ts';
+import {
+  DIGEST_TRIAL_REFUSAL_CODES,
+  RETIRED_DIGEST_TRIAL_REFUSAL_CODES,
+} from '../shared/digest-trial-refusals.ts';
 import {
   convexMissingPublicFunctionPattern,
   listInternalMissingPublicFunctionPatterns,
@@ -100,6 +112,86 @@ const CONVEX_MISSING_PUBLIC_RE =
   /^\*?Could not find public function for '/i;
 
 /**
+ * Plan-change refusals (shared/plan-change-refusals.ts) reach Sentry as
+ * `Error: Uncaught ConvexError: {"kind":"<KIND>"}` from Convex's own exception
+ * reporting. Each filter names the whole kind between quotes, so
+ * DODO_PLAN_CHANGE_ERROR and every other kind keep reporting. The glob avoids
+ * `{` and `}`, which a glob engine can read as alternation.
+ */
+const PLAN_CHANGE_REFUSAL_FILTER_PREFIX = '*Uncaught ConvexError: *"kind":"';
+
+/**
+ * @param {string} kind
+ * @returns {string}
+ */
+export function planChangeRefusalPattern(kind) {
+  if (!/^[A-Z][A-Z0-9_]*$/.test(kind)) {
+    throw new Error(`Plan-change refusal kind is not an upper-case identifier: ${kind}`);
+  }
+  return `${PLAN_CHANGE_REFUSAL_FILTER_PREFIX}${kind}"*`;
+}
+
+/**
+ * @param {readonly string[]} [kinds]
+ * @returns {string[]}
+ */
+export function planChangeRefusalPatterns(kinds = PLAN_CHANGE_REFUSAL_KINDS) {
+  return [...new Set(kinds)].map(planChangeRefusalPattern);
+}
+
+/**
+ * Digest-trial refusals (shared/digest-trial-refusals.ts) reach Sentry as
+ * `Error: Uncaught ConvexError: {"code":"<CODE>","message":…}`. As with the
+ * plan-change kinds, each filter names the whole code between quotes.
+ */
+const DIGEST_TRIAL_REFUSAL_FILTER_PREFIX = '*Uncaught ConvexError: *"code":"';
+
+/**
+ * @param {string} code
+ * @returns {string}
+ */
+export function digestTrialRefusalPattern(code) {
+  if (!/^[A-Z][A-Z0-9_]*$/.test(code)) {
+    throw new Error(`Digest-trial refusal code is not an upper-case identifier: ${code}`);
+  }
+  return `${DIGEST_TRIAL_REFUSAL_FILTER_PREFIX}${code}"*`;
+}
+
+/**
+ * @param {readonly string[]} [codes]
+ * @returns {string[]}
+ */
+export function digestTrialRefusalPatterns(codes = DIGEST_TRIAL_REFUSAL_CODES) {
+  return [...new Set(codes)].map(digestTrialRefusalPattern);
+}
+
+/**
+ * True for a live line that this script manages as a digest-trial refusal
+ * filter: one for a current or retired code. Filters for other ConvexError
+ * codes share the prefix and are left alone.
+ *
+ * @param {string} line
+ * @param {readonly string[]} retiredCodes
+ * @returns {boolean}
+ */
+function isManagedDigestTrialFilter(line, retiredCodes) {
+  const lower = line.toLowerCase();
+  return [...DIGEST_TRIAL_REFUSAL_CODES, ...retiredCodes].some(
+    (code) => lower === digestTrialRefusalPattern(code).toLowerCase(),
+  );
+}
+
+/**
+ * Every source-generated pattern, in committed-list order.
+ *
+ * @param {string[]} internalPatterns
+ * @returns {string[]}
+ */
+export function generatedFilterPatterns(internalPatterns) {
+  return [...internalPatterns, ...planChangeRefusalPatterns(), ...digestTrialRefusalPatterns()];
+}
+
+/**
  * @param {string} text
  * @returns {string[]}
  */
@@ -124,15 +216,25 @@ export function joinErrorMessageFilters(lines) {
  *
  * - Generated internal patterns become the sole Convex "missing public
  *   function" cohort (legacy tutorial globs are dropped).
+ * - Generated plan-change refusal patterns become the sole plan-change
+ *   cohort: a live filter whose kind left its list is removed. A digest-trial
+ *   code filter is removed only when its code is listed in
+ *   RETIRED_DIGEST_TRIAL_REFUSAL_CODES, so a hand-added filter for another
+ *   ConvexError code survives.
  * - Protected non-probe lines are always retained.
  * - Any other non-Convex-probe line from the live option is retained so an
  *   unrelated hand-added filter is not wiped by this sync.
  *
  * @param {string[]} currentLines
  * @param {string[]} generatedInternalPatterns
+ * @param {{ retiredDigestTrialCodes?: readonly string[] }} [options]
  * @returns {{ merged: string[], appended: string[], removed: string[], preservedOther: string[] }}
  */
-export function mergeErrorMessageFilters(currentLines, generatedInternalPatterns) {
+export function mergeErrorMessageFilters(
+  currentLines,
+  generatedInternalPatterns,
+  { retiredDigestTrialCodes = RETIRED_DIGEST_TRIAL_REFUSAL_CODES } = {},
+) {
   const generatedSet = new Set(generatedInternalPatterns);
   const protectedSet = new Set(PROTECTED_ERROR_MESSAGE_FILTERS);
   const legacySet = new Set(LEGACY_TUTORIAL_PROBE_FILTERS);
@@ -145,7 +247,14 @@ export function mergeErrorMessageFilters(currentLines, generatedInternalPatterns
   for (const line of currentLines) {
     if (protectedSet.has(line)) continue;
     if (generatedSet.has(line)) continue;
-    if (legacySet.has(line) || CONVEX_MISSING_PUBLIC_RE.test(line)) {
+    if (
+      legacySet.has(line)
+      || CONVEX_MISSING_PUBLIC_RE.test(line)
+      // Sentry matches case-insensitively, so a hand-edited lowercase copy of
+      // a retired refusal filter would still drop events.
+      || line.toLowerCase().startsWith(PLAN_CHANGE_REFUSAL_FILTER_PREFIX.toLowerCase())
+      || isManagedDigestTrialFilter(line, retiredDigestTrialCodes)
+    ) {
       removed.push(line);
       continue;
     }
@@ -197,8 +306,10 @@ export function assertPublicFunctionsRemainVisible(convexRoot, internalPatterns)
 export function formatCommittedFilterList(patterns) {
   const header = [
     '# Generated by scripts/sync-sentry-convex-probe-filters.mjs --write',
-    '# Do not edit by hand. Source of truth: convex/ internal{Query,Mutation,Action} exports.',
-    '# Each line is a Sentry filters:error_messages glob for case-1 Convex probe noise.',
+    '# Do not edit by hand. Sources of truth: convex/ internal{Query,Mutation,Action} exports',
+    '# shared/plan-change-refusals.ts and shared/digest-trial-refusals.ts.',
+    '# Each line is a Sentry filters:error_messages glob: case-1 Convex probe noise, then',
+    '# plan-change and digest-trial refusals the user is shown.',
     '# Public function names are intentionally absent — deploy-skew must still report.',
     '#',
   ];
@@ -337,7 +448,7 @@ function runWrite(patterns) {
   mkdirSync(dirname(COMMITTED_LIST_PATH), { recursive: true });
   writeFileSync(COMMITTED_LIST_PATH, formatCommittedFilterList(patterns), 'utf8');
   console.log(
-    `Wrote ${patterns.length} internal probe filter pattern(s) to `
+    `Wrote ${patterns.length} generated filter pattern(s) to `
       + `${relativeToRepo(COMMITTED_LIST_PATH)}`,
   );
 }
@@ -367,7 +478,7 @@ function runCheck(patterns) {
 
   if (missing.length === 0 && extra.length === 0) {
     console.log(
-      `check:sentry-convex-probe-filters: PASS — ${expected.length} internal `
+      `check:sentry-convex-probe-filters: PASS — ${expected.length} generated `
         + 'pattern(s) match source; public functions remain unfiltered.',
     );
     return;
@@ -423,7 +534,7 @@ async function runApply(patterns, opts) {
 
   console.log(`Sentry project ${org}/${project}`);
   console.log(`  current lines: ${currentLines.length}`);
-  console.log(`  generated internal patterns: ${patterns.length}`);
+  console.log(`  generated patterns: ${patterns.length}`);
   console.log(`  to append: ${appended.length}`);
   console.log(`  to remove (legacy/stale Convex probe): ${removed.length}`);
   console.log(`  preserved other: ${preservedOther.length}`);
@@ -477,9 +588,17 @@ async function runApply(patterns, opts) {
     );
   }
 
+  const leftoverRetired = removed.filter((line) => readBackSet.has(line));
+  if (leftoverRetired.length > 0) {
+    throw new Error(
+      'Read-back still contains retired filters:\n  '
+        + leftoverRetired.join('\n  '),
+    );
+  }
+
   console.log(
-    `apply: PASS — read-back has ${patterns.length} internal pattern(s) and `
-      + 'every protected non-probe line; legacy tutorial patterns removed.',
+    `apply: PASS — read-back has ${patterns.length} generated pattern(s) and `
+      + 'every protected non-probe line; retired patterns removed.',
   );
 }
 
@@ -518,10 +637,11 @@ Default with no flags: --check`);
   }
   const mode = args.write ? 'write' : args.apply ? 'apply' : 'check';
 
-  const patterns = expectedInternalPatternsFromSource();
-  if (patterns.length === 0) {
+  const internalPatterns = expectedInternalPatternsFromSource();
+  if (internalPatterns.length === 0) {
     throw new Error('No internal* Convex exports found under convex/ — refusing to proceed.');
   }
+  const patterns = generatedFilterPatterns(internalPatterns);
 
   if (mode === 'write') {
     runWrite(patterns);

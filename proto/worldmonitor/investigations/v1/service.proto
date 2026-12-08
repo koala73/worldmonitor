@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package worldmonitor.investigations.v1;
+
+import "sebuf/http/annotations.proto";
+import "worldmonitor/investigations/v1/list_investigations.proto";
+import "worldmonitor/investigations/v1/get_investigation.proto";
+import "worldmonitor/investigations/v1/list_zero_day_sensors.proto";
+import "worldmonitor/investigations/v1/get_sensor_health.proto";
+import "worldmonitor/investigations/v1/investigation_actions.proto";
+
+// InvestigationsService exposes living investigations, sanitized zero-day
+// declarative sensor telemetry, and authenticated War Room user actions.
+service InvestigationsService {
+  option (sebuf.http.service_config) = {base_path: "/api/investigations/v1"};
+
+  // ListInvestigations returns indexed public living investigations with their
+  // evidence citations, verification verdicts, and tripwire deadlines,
+  // optionally filtered by status, ISO-2 country code, and result limit.
+  rpc ListInvestigations(ListInvestigationsRequest) returns (ListInvestigationsResponse) {
+    option (sebuf.http.config) = {path: "/list-investigations", method: HTTP_METHOD_GET};
+  }
+
+  // GetInvestigation returns the full public dossier for a single living
+  // investigation alongside its tripwire state and sanitized summary metadata
+  // for any linked zero-day declarative sensor.
+  rpc GetInvestigation(GetInvestigationRequest) returns (GetInvestigationResponse) {
+    option (sebuf.http.config) = {path: "/get-investigation", method: HTTP_METHOD_GET};
+  }
+
+  // ListZeroDaySensors returns sanitized operational health summaries for
+  // tracked zero-day declarative sensors, excluding raw credentials and paths
+  // while surfacing quarantine reasons and polling cadence.
+  rpc ListZeroDaySensors(ListZeroDaySensorsRequest) returns (ListZeroDaySensorsResponse) {
+    option (sebuf.http.config) = {path: "/list-zero-day-sensors", method: HTTP_METHOD_GET};
+  }
+
+  // GetSensorHealth returns sanitized operational health telemetry for a
+  // single declarative zero-day sensor identified by sensorId, including host
+  // domain, status, poll cadence, and last closed error code.
+  rpc GetSensorHealth(GetSensorHealthRequest) returns (GetSensorHealthResponse) {
+    option (sebuf.http.config) = {path: "/get-sensor-health", method: HTTP_METHOD_GET};
+  }
+
+  // SubscribeInvestigationTripwire subscribes or unsubscribes the calling
+  // entitled account to threshold-crossing alerts for an investigation.
+  rpc SubscribeInvestigationTripwire(SubscribeInvestigationTripwireRequest) returns (SubscribeInvestigationTripwireResponse) {
+    option (sebuf.http.config) = {path: "/subscribe-investigation-tripwire", method: HTTP_METHOD_POST};
+  }
+
+  // VoteInvestigation records or toggles the calling entitled account's
+  // Signal-vs-Slop curation vote for an investigation.
+  rpc VoteInvestigation(VoteInvestigationRequest) returns (VoteInvestigationResponse) {
+    option (sebuf.http.config) = {path: "/vote-investigation", method: HTTP_METHOD_POST};
+  }
+
+  // PinInvestigation pins or unpins an investigation to the calling entitled
+  // account's synced War Room workspace preferences.
+  rpc PinInvestigation(PinInvestigationRequest) returns (PinInvestigationResponse) {
+    option (sebuf.http.config) = {path: "/pin-investigation", method: HTTP_METHOD_POST};
+  }
+
+  // GetInvestigationUserState returns the calling entitled account's pinned
+  // investigations, active tripwire subscriptions, and recorded votes.
+  rpc GetInvestigationUserState(GetInvestigationUserStateRequest) returns (GetInvestigationUserStateResponse) {
+    option (sebuf.http.config) = {path: "/get-investigation-user-state", method: HTTP_METHOD_GET};
+  }
+}

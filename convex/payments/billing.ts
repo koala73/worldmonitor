@@ -9,29 +9,48 @@
  * - claimSubscription: mutation to migrate entitlements from anon ID to authed user
  */
 
-import { assertAccountWritable } from "../accountDeletion/guard";
+import { assertAccountWritable, isAccountDeleting } from "../accountDeletion/guard";
 import { redactBillingPayload, tombstoneUserId } from "../accountDeletion/registry";
 import { ConvexError, v } from "convex/values";
 import { action, mutation, query, internalAction, internalMutation, internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
-import { DodoPayments } from "dodopayments";
+import { APIConnectionTimeoutError, DodoPayments } from "dodopayments";
 import type { Subscription as DodoSubscription } from "dodopayments/resources/subscriptions";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { DataModel, Doc, Id } from "../_generated/dataModel";
+import type { FilterBuilder, NamedTableInfo } from "convex/server";
 import { resolveUserId, requireUserId } from "../lib/auth";
-import { getFeaturesForPlan } from "../lib/entitlements";
+import { getFeaturesForPlan, mergeEntitlementFeatures, rowFeatures } from "../lib/entitlements";
 import { ANON_ID_V4_REGEX, verifyAnonClaimToken } from "../lib/identitySigning";
 import { ResendSendError, sendResendEmail } from "../lib/resendEmail";
+import { findEmailSuppression } from "../emailSuppressions";
 import { PLAN_PRECEDENCE, PRODUCT_CATALOG, resolveProductToPlan } from "../config/productCatalog";
 import { proActivationStepIdValidator } from "../constants";
+import { EMAIL_AMBER, emailButton, emailCard, emailFrame, emailHeading, emailNote, emailParagraph, escapeEmailHtml } from "../../shared/email-frame";
 import {
+  accessEndAt,
+  addonPlansBeside,
   billingDeletionForUser,
+  failedRenewalAccessEndsAt,
+  handleSubscriptionCancelled,
+  handleSubscriptionExpired,
+  handleSubscriptionPlanChanged,
+  handleSubscriptionRenewed,
+  hasAccessAt,
+  isCancellationScheduled,
   isCoveringAt,
   isNewerEvent,
+  paymentEventCustomerId,
+  recomputeAcceptedBusinessInvitees,
   recomputeEntitlementFromAllSubs,
+  resolveBillingRecipient,
   resolvePlanKey,
   revokeBusinessProGrantsForSubscription,
   type SubscriptionStatus,
 } from "./subscriptionHelpers";
+import { isDiscountRejection } from "./checkout";
+import { isLikelyBillingEmailTypo } from "../lib/billingEmailTypo";
+import { lookupVerifiedAccountEmail } from "../lib/notificationEmail";
+import { activePromoFor, promoPriceCents } from "../../shared/promo-campaign";
 
 // ---------------------------------------------------------------------------
 // Billing REST SDK client
@@ -337,6 +356,11 @@ function normalizeDodoStatus(status: string): SubscriptionStatus | null {
       // (a local-active row would otherwise keep full entitlement forever via
       // `isCoveringAt`).
       return "expired";
+    case "paused":
+      // Dodo revokes access on pause and sends no webhook, so reconciliation
+      // is the only place a paused row stops covering. Not yet in the SDK's
+      // `SubscriptionStatus` union.
+      return "expired";
     default:
       // `pending` and any unknown status → caller skips + escalates. `pending`
       // is a real SDK status (initial payment in flight) but not a state we act
@@ -522,6 +546,7 @@ function compareSubscriptionsForSelection(
 function isProActivationPlan(planKey: string): boolean {
   return (
     planKey === "pro_monthly" ||
+    planKey === "pro_monthly_mcp" ||
     planKey === "pro_annual" ||
     planKey === "pro_business_monthly" ||
     planKey === "pro_business_annual"
@@ -671,6 +696,14 @@ export const getSubscriptionForUser = query({
     const activationOnboardingEligible =
       firstProBillingCycle &&
       !(await hasConfirmedActivationPresentation(ctx, subscription._id));
+    const billingEmail = await resolveBillingRecipient(ctx, subscription);
+    // Only a hard bounce, and only while the row still gets billing mail. A
+    // complaint or manual suppression is not something a new address repairs,
+    // and an ended subscription has no receipts or payment alerts to lose.
+    const billingEmailBounced =
+      (subscription.status === "active" || subscription.status === "on_hold") &&
+      billingEmail !== "" &&
+      (await findEmailSuppression(ctx, billingEmail))?.reason === "bounce";
 
     return {
       // Purpose-built opaque identity for Pro Activation fire-once keying.
@@ -686,11 +719,20 @@ export const getSubscriptionForUser = query({
       displayName: productPlan?.displayName ?? subscription.planKey,
       status: subscription.status,
       currentPeriodEnd: subscription.currentPeriodEnd,
+      // A portal cancel stays `active` until period end; without this the
+      // settings panel shows "Renews" to a user who just cancelled.
+      cancelAtPeriodEnd: isCancellationScheduled(subscription),
       // #4771: request-path renewal verification verdict (#4770), so the
       // frontend can show "verifying your renewal" instead of a generic
       // Upgrade CTA when local paid evidence goes stale. Normalized to null
       // (not undefined) for a stable wire shape.
       renewalVerificationState: subscription.renewalVerificationState ?? null,
+      // The address dunning would mail (same resolution), so the banner can
+      // name it, and whether Resend hard-bounced it. The welcome email bounces
+      // within seconds of a typo'd checkout, so this is known before any
+      // renewal fails.
+      billingEmail: billingEmail || null,
+      billingEmailBounced,
     };
   },
 });
@@ -792,14 +834,20 @@ export const confirmProActivationPresentation = mutation({
   },
 });
 
-// One progress write per allowed step, plus one extra for a mid-flow
-// permission denial (the alerts step flushes its `blocked` outcome the instant
-// the browser refuses, before the user advances past it — #5617), plus one
-// final write on exit. Keep the cap derived from the same validator used by the
-// mutation and schema so their accepted step set cannot drift from this bound.
+// One progress write per allowed step, plus one for the client-only About-you
+// step (#10043: the wizard records progress when it resolves, though its
+// outcome is never persisted), plus one extra for a mid-flow permission denial
+// (the alerts step flushes its `blocked` outcome the instant the browser
+// refuses, before the user advances past it — #5617), plus one final write on
+// exit. Keep the cap derived from the same validator used by the mutation and
+// schema so their accepted step set cannot drift from this bound.
+const CLIENT_ONLY_PRO_ACTIVATION_STEP_COUNT = 1;
 const MAX_PRO_ACTIVATION_OUTCOME_REVISION =
-  proActivationStepIdValidator.members.length + 2;
+  proActivationStepIdValidator.members.length + CLIENT_ONLY_PRO_ACTIVATION_STEP_COUNT + 2;
 const MAX_PRO_ACTIVATION_SESSION_FUTURE_SKEW_MS = 5 * 60 * 1000;
+// Bounds the per-row list of skew-refused nonces; one subscription sees a
+// handful of day-0 sessions, so older entries are dropped first.
+const MAX_PRO_ACTIVATION_UNORDERED_NONCES = 8;
 
 /**
  * Open the day-0 (post-checkout) activation record (#5621).
@@ -846,18 +894,29 @@ export const openProActivationDay0Presentation = mutation({
     const now = Date.now();
     if (
       args.sessionStartedAt !== undefined &&
-      (
-        !Number.isSafeInteger(args.sessionStartedAt) ||
-        args.sessionStartedAt <= 0 ||
-        args.sessionStartedAt > now + MAX_PRO_ACTIVATION_SESSION_FUTURE_SKEW_MS
-      )
+      (!Number.isSafeInteger(args.sessionStartedAt) || args.sessionStartedAt <= 0)
     ) {
-      throw new ConvexError(
-        "activation session start must be a positive safe integer within the allowed future clock skew",
-      );
+      throw new ConvexError("activation session start must be a positive safe integer");
     }
+    // A start time past the skew allowance comes from a device whose clock
+    // runs fast. Throwing would leave that subscriber with no row at all, so
+    // the session is handled as unordered: it can open or replay its own row
+    // but never outranks another session, and the future value is not stored.
+    // The nonce is remembered on the row, because the same start replayed a
+    // few minutes later falls inside the window and would otherwise be
+    // trusted as an order it was refused the first time.
+    const orderDropped =
+      args.sessionStartedAt !== undefined &&
+      args.sessionStartedAt > now + MAX_PRO_ACTIVATION_SESSION_FUTURE_SKEW_MS;
 
     const existing = await activationPresentationForCohort(ctx, args.activationKey, "day0");
+    const knownUnordered = existing?.unorderedClaimNonces ?? [];
+    const unordered = orderDropped || knownUnordered.includes(args.claimNonce);
+    const sessionStartedAt = unordered ? undefined : args.sessionStartedAt;
+    const unorderedClaimNonces = orderDropped && !knownUnordered.includes(args.claimNonce)
+      ? [...knownUnordered, args.claimNonce].slice(-MAX_PRO_ACTIVATION_UNORDERED_NONCES)
+      : undefined;
+
     if (existing === null) {
       await ctx.db.insert("proActivationPresentations", {
         userId,
@@ -865,9 +924,10 @@ export const openProActivationDay0Presentation = mutation({
         cohort: "day0",
         claimNonce: args.claimNonce,
         claimedAt: now,
-        ...(args.sessionStartedAt !== undefined
-          ? { sessionStartedAt: args.sessionStartedAt }
+        ...(sessionStartedAt !== undefined
+          ? { sessionStartedAt }
           : {}),
+        ...(unorderedClaimNonces !== undefined ? { unorderedClaimNonces } : {}),
         // Day-0 has no confirm handshake, so presentation is recorded here —
         // before the interstitial renders — to keep a subscriber who closes
         // the tab immediately inside the cohort instead of invisible.
@@ -879,11 +939,14 @@ export const openProActivationDay0Presentation = mutation({
     if (existing.exitedAt !== undefined) {
       return { status: "already_recorded" as const };
     }
+    if (unorderedClaimNonces !== undefined) {
+      await ctx.db.patch(existing._id, { unorderedClaimNonces });
+    }
     if (existing.claimNonce === args.claimNonce) {
       if (
         existing.sessionStartedAt !== undefined &&
-        args.sessionStartedAt !== undefined &&
-        existing.sessionStartedAt !== args.sessionStartedAt
+        sessionStartedAt !== undefined &&
+        existing.sessionStartedAt !== sessionStartedAt
       ) {
         throw new ConvexError(
           "activation session nonce cannot change its start order",
@@ -893,10 +956,10 @@ export const openProActivationDay0Presentation = mutation({
       // row opened by this same session before the field was deployed.
       if (
         existing.sessionStartedAt === undefined &&
-        args.sessionStartedAt !== undefined
+        sessionStartedAt !== undefined
       ) {
         await ctx.db.patch(existing._id, {
-          sessionStartedAt: args.sessionStartedAt,
+          sessionStartedAt,
         });
       }
       return { status: "opened" as const };
@@ -908,7 +971,7 @@ export const openProActivationDay0Presentation = mutation({
       // newer than a legacy row; two explicit sessions use nonce only for the
       // deterministic equal-time tie.
       const existingOrder = existing.sessionStartedAt;
-      const incomingOrder = args.sessionStartedAt;
+      const incomingOrder = sessionStartedAt;
       const incomingIsNewer =
         incomingOrder !== undefined &&
         (
@@ -929,7 +992,7 @@ export const openProActivationDay0Presentation = mutation({
       await ctx.db.patch(existing._id, {
         claimNonce: args.claimNonce,
         claimedAt: now,
-        sessionStartedAt: args.sessionStartedAt,
+        sessionStartedAt,
         presentedAt: now,
         confirmedSteps: undefined,
         skippedSteps: undefined,
@@ -1079,6 +1142,56 @@ async function requireExclusivePortalCustomer(
     .filter((q) => q.neq(q.field("userId"), userId))
     .first();
   if (linkedSubscription || linkedCustomer) {
+    throw new ConvexError({ kind: "NO_CUSTOMER", reason: "SHARED_CUSTOMER" });
+  }
+
+  // A Pro pass sale writes no subscription or customers row, so a pass
+  // buyer's ownership of the Dodo customer lives only in paymentEvents.
+  // Without this check, a later checkout under the pass buyer's email (Dodo
+  // reuses one customer per email, and the checkout email is editable) would
+  // open the pass buyer's invoices to the other account. Only settled money
+  // counts as ownership: a declined or abandoned attempt leaves no invoice to
+  // protect, and counting it would let anyone lock an owner out of Manage
+  // Billing with one failed card under the owner's email.
+  const isSettled = (q: FilterBuilder<NamedTableInfo<DataModel, "paymentEvents">>) => q.or(
+    q.eq(q.field("status"), "succeeded"),
+    q.eq(q.field("status"), "dispute_opened"),
+    q.eq(q.field("status"), "dispute_won"),
+    q.eq(q.field("status"), "dispute_lost"),
+    q.eq(q.field("status"), "dispute_closed"),
+  );
+  const linkedPayment = await ctx.db.query("paymentEvents")
+    .withIndex("by_dodoCustomerId", (q) => q.eq("dodoCustomerId", customerId))
+    .filter((q) => q.and(q.neq(q.field("userId"), userId), isSettled(q)))
+    .first();
+  if (linkedPayment) {
+    throw new ConvexError({ kind: "NO_CUSTOMER", reason: "SHARED_CUSTOMER" });
+  }
+  // Rows written before paymentEvents.dodoCustomerId existed carry the id
+  // only in rawPayload. Once backfillPaymentEventDodoCustomerId has run, this
+  // reads only the few rows whose payload has no customer at all.
+  const legacyPayment = await ctx.db.query("paymentEvents")
+    .withIndex("by_dodoCustomerId", (q) => q.eq("dodoCustomerId", undefined))
+    .filter((q) => q.and(
+      q.neq(q.field("userId"), userId),
+      q.eq(q.field("rawPayload.customer.customer_id"), customerId),
+      isSettled(q),
+    ))
+    .first();
+  if (legacyPayment) {
+    throw new ConvexError({ kind: "NO_CUSTOMER", reason: "SHARED_CUSTOMER" });
+  }
+  // A payment-link sale carries no signed owner, so it settles in
+  // unattributedPaymentEvents instead of paymentEvents. Until an operator
+  // attributes it to this caller, someone else paid under this customer.
+  const heldPayment = await ctx.db.query("unattributedPaymentEvents")
+    .withIndex("by_dodoCustomerId_lastSeenAt", (q) => q.eq("dodoCustomerId", customerId))
+    .filter((q) => q.and(
+      q.eq(q.field("charged"), true),
+      q.neq(q.field("resolvedUserId"), userId),
+    ))
+    .first();
+  if (heldPayment) {
     throw new ConvexError({ kind: "NO_CUSTOMER", reason: "SHARED_CUSTOMER" });
   }
 
@@ -1274,9 +1387,11 @@ export const getOnDemandRenewalFallbackState = internalQuery({
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
       .collect();
 
-    const currentSubscription = subscriptions
+    // accessEndAt, not currentPeriodEnd: a failed renewal's unpaid month must
+    // not come back through this fallback after its access grace.
+    const currentSubscriptions = subscriptions
       .filter((subscription) =>
-        subscription.currentPeriodEnd >= args.now &&
+        accessEndAt(subscription) >= args.now &&
         (
           subscription.status === "active" ||
           subscription.status === "on_hold" ||
@@ -1285,10 +1400,15 @@ export const getOnDemandRenewalFallbackState = internalQuery({
       )
       .sort((a, b) =>
         compareEntitlementPlans(
-          { planKey: b.planKey, validUntil: b.currentPeriodEnd },
-          { planKey: a.planKey, validUntil: a.currentPeriodEnd },
+          { planKey: b.planKey, validUntil: accessEndAt(b) },
+          { planKey: a.planKey, validUntil: accessEndAt(a) },
         ),
-      )[0];
+      );
+    const currentSubscription = currentSubscriptions[0];
+    const coverage = currentSubscriptions.map((s) => ({ planKey: s.planKey, currentPeriodEnd: accessEndAt(s) }));
+    const currentAddonPlanKeys = coverage.length > 0
+      ? addonPlansBeside(coverage[0]!, coverage).map((addon) => addon.planKey)
+      : [];
 
     const recentCutoff = args.now - ON_DEMAND_RENEWAL_RECENT_WINDOW_MS;
     const strongestRecentlyStaleSubscription = subscriptions
@@ -1308,13 +1428,24 @@ export const getOnDemandRenewalFallbackState = internalQuery({
       currentEntitlement: currentSubscription
         ? {
             planKey: currentSubscription.planKey,
-            features: getFeaturesForPlan(currentSubscription.planKey),
-            validUntil: currentSubscription.currentPeriodEnd,
+            features: mergeEntitlementFeatures(
+              currentSubscription.planKey,
+              getFeaturesForPlan(currentSubscription.planKey),
+              currentAddonPlanKeys,
+            ),
+            validUntil: accessEndAt(currentSubscription),
           }
         : null,
       strongestRecentlyStaleFeatures: strongestRecentlyStaleSubscription
         ? getFeaturesForPlan(strongestRecentlyStaleSubscription.planKey)
         : null,
+      // A failed renewal past its access grace that Dodo is still retrying:
+      // the subscription is paused, not ended, and checkout stays blocked.
+      paymentFailedHold: subscriptions.some((subscription) =>
+        subscription.status === "on_hold" &&
+        isCoveringAt(subscription, args.now) &&
+        !hasAccessAt(subscription, args.now),
+      ),
     };
   },
 });
@@ -1664,8 +1795,18 @@ export const applyDodoSubscriptionReconciliation = internalMutation({
     const stillStaleAfterPatch =
       args.remote.status === "active" && args.remote.currentPeriodEnd < args.observedAt;
     const deletion = await billingDeletionForUser(ctx, existing.userId);
+    // The row is local-active (guarded above), so a remote on_hold is the
+    // transition into a hold the webhook never delivered. Anchor it like the
+    // on_hold handler does: the dunning episode starts now, and the access
+    // grace is decided from the period Dodo reports.
+    const enteringHold = args.remote.status === "on_hold";
+    const accessEndsAt = enteringHold
+      ? await failedRenewalAccessEndsAt(ctx, existing, args.remote.currentPeriodStart, args.observedAt)
+      : undefined;
     await ctx.db.patch(existing._id, {
       status: args.remote.status,
+      ...(enteringHold ? { onHoldAt: args.observedAt } : {}),
+      accessEndsAt,
       dodoProductId: args.remote.productId,
       planKey,
       currentPeriodStart: args.remote.currentPeriodStart,
@@ -1701,12 +1842,193 @@ export const applyDodoSubscriptionReconciliation = internalMutation({
     });
 
     await recomputeEntitlementFromAllSubs(ctx, existing.userId, args.observedAt);
+    // A Business subscription's accepted invitees follow the owner's new
+    // period and grace, as they do when the webhook delivers the change.
+    await recomputeAcceptedBusinessInvitees(ctx, existing.dodoSubscriptionId, args.observedAt);
     return {
       kind: "reconciled",
       status: args.remote.status,
       planKey,
       currentPeriodEnd: args.remote.currentPeriodEnd,
     };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Locked-hold recovery. A failed renewal loses access at its `accessEndsAt`
+// while Dodo keeps retrying the card. If a retry succeeds but the recovery
+// webhook is lost, nothing else moves the row off on_hold: the missed-renewal
+// reconciler above only scans local-active rows. This sweep asks Dodo about
+// each locked hold and, when Dodo says active, applies it through the same
+// handler a `subscription.renewed` webhook uses.
+// ---------------------------------------------------------------------------
+
+const ON_HOLD_RECOVERY_RECHECK_MS = 6 * 60 * 60 * 1000;
+const ON_HOLD_RECOVERY_BATCH_SIZE = 50;
+// Dodo retries for 30 days from the hold, which can outlast a short period
+// (a 28-day February, or a hold that settled days late), so keep checking a
+// locked hold for this long after its local period end.
+const ON_HOLD_RECOVERY_TAIL_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * on_hold rows whose access grace has ended but whose unpaid period has not,
+ * (or ended less than `ON_HOLD_RECOVERY_TAIL_MS` ago), so Dodo may still
+ * recover them, and that were not checked in the last
+ * `ON_HOLD_RECOVERY_RECHECK_MS`. Bounded by the period window: only holds
+ * from roughly the last month qualify.
+ */
+export const listLockedOnHoldForRecovery = internalQuery({
+  args: { now: v.number() },
+  handler: async (ctx, args) => {
+    const rows = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_status_currentPeriodEnd", (q) =>
+        q.eq("status", "on_hold").gt("currentPeriodEnd", args.now - ON_HOLD_RECOVERY_TAIL_MS),
+      )
+      .take(500);
+    return rows
+      .filter((row) =>
+        row.accessEndsAt !== undefined &&
+        row.accessEndsAt <= args.now &&
+        (row.lastReconcileAttemptAt === undefined ||
+          args.now - row.lastReconcileAttemptAt >= ON_HOLD_RECOVERY_RECHECK_MS),
+      )
+      // Least recently checked first, so a backlog larger than one batch
+      // rotates instead of re-checking the same rows every run.
+      .sort((a, b) => (a.lastReconcileAttemptAt ?? 0) - (b.lastReconcileAttemptAt ?? 0))
+      .slice(0, ON_HOLD_RECOVERY_BATCH_SIZE)
+      .map((row) => ({ _id: row._id, dodoSubscriptionId: row.dodoSubscriptionId }));
+  },
+});
+
+/**
+ * Applies a Dodo lookup to a locked hold. While the row is still on_hold and
+ * no webhook wrote it at or after the lookup, an `active` remote recovers it
+ * and a `cancelled` or `expired` remote closes it through the matching webhook
+ * handler; anything else records the check so the row waits for the next
+ * window. Never touches `updatedAt` on a no-op (it carries webhook ordering).
+ */
+export const applyOnHoldRecovery = internalMutation({
+  args: {
+    subscriptionId: v.id("subscriptions"),
+    observedAt: v.number(),
+    remoteStatus: v.optional(v.string()),
+    remoteRaw: v.optional(v.any()),
+    remoteCurrentPeriodStart: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<"recovered" | "closed" | "checked" | "skipped"> => {
+    const existing = await ctx.db.get(args.subscriptionId);
+    if (!existing || existing.status !== "on_hold") return "skipped";
+    if (
+      args.remoteStatus === "active" &&
+      args.remoteRaw !== undefined &&
+      isNewerEvent(existing.updatedAt, args.observedAt)
+    ) {
+      await handleSubscriptionRenewed(ctx, args.remoteRaw, args.observedAt);
+      // Dodo allows a plan change on a held subscription. If its webhook was
+      // lost too, apply it in this transaction (grants and entitlement
+      // included) so access is restored on the plan Dodo actually bills.
+      const remoteProductId = (args.remoteRaw as { product_id?: unknown }).product_id;
+      if (typeof remoteProductId === "string" && remoteProductId !== existing.dodoProductId) {
+        await handleSubscriptionPlanChanged(ctx, args.remoteRaw, args.observedAt);
+      }
+      return "recovered";
+    }
+    // Dodo ended the subscription while it was held and that webhook was lost.
+    // Apply it, or the row keeps blocking a new checkout until its period ends.
+    if (
+      (args.remoteStatus === "cancelled" || args.remoteStatus === "expired") &&
+      args.remoteRaw !== undefined &&
+      isNewerEvent(existing.updatedAt, args.observedAt)
+    ) {
+      if (args.remoteStatus === "cancelled") {
+        // A late retry may have paid the period before the cancel, with its
+        // recovery webhook lost. The cancel keeps the stored cutoff, so drop
+        // it first when a succeeded charge covers the period Dodo reports.
+        if (
+          existing.accessEndsAt !== undefined &&
+          args.remoteCurrentPeriodStart !== undefined &&
+          (await failedRenewalAccessEndsAt(ctx, existing, args.remoteCurrentPeriodStart, args.observedAt)) === undefined
+        ) {
+          await ctx.db.patch(existing._id, { accessEndsAt: undefined });
+        }
+        await handleSubscriptionCancelled(ctx, args.remoteRaw, args.observedAt);
+        // Accepted invitees still hold the grace date from the hold; bring
+        // them to the owner's (possibly restored) coverage.
+        await recomputeAcceptedBusinessInvitees(ctx, existing.dodoSubscriptionId, args.observedAt);
+      } else {
+        await handleSubscriptionExpired(ctx, args.remoteRaw, args.observedAt);
+      }
+      return "closed";
+    }
+    await ctx.db.patch(existing._id, { lastReconcileAttemptAt: args.observedAt });
+    return "checked";
+  },
+});
+
+export const reconcileLockedOnHoldSubscriptions = internalAction({
+  args: {
+    now: v.optional(v.number()),
+    remoteSubscriptionsForTest: v.optional(
+      v.array(dodoReconciliationRemoteSubscriptionValidator),
+    ),
+  },
+  handler: async (ctx, args): Promise<{ inspected: number; recovered: number; failed: number }> => {
+    if (args.remoteSubscriptionsForTest !== undefined && process.env.NODE_ENV !== "test") {
+      throw new Error("[billing/on-hold-recovery] test injection args are only allowed under test");
+    }
+    const now = args.now ?? Date.now();
+    const rows = (await ctx.runQuery(
+      internal.payments.billing.listLockedOnHoldForRecovery,
+      { now },
+    )) as Array<{ _id: Id<"subscriptions">; dodoSubscriptionId: string }>;
+    const remoteById = new Map(
+      (args.remoteSubscriptionsForTest ?? []).map((remote) => [remote.subscription_id, remote]),
+    );
+    const client = args.remoteSubscriptionsForTest !== undefined
+      ? null
+      : rows.length > 0
+        ? getDodoClient({ timeout: DODO_RENEWAL_RECONCILIATION_TIMEOUT_MS, maxRetries: 0 })
+        : null;
+
+    const summary = { inspected: 0, recovered: 0, failed: 0 };
+    for (const row of rows) {
+      summary.inspected++;
+      try {
+        const remote = client
+          ? await client.subscriptions.retrieve(row.dodoSubscriptionId)
+          : remoteById.get(row.dodoSubscriptionId);
+        if (!remote) throw new Error("missing test remote subscription");
+        const normalized = normalizeRemoteSubscription(remote);
+        const outcome = (await ctx.runMutation(internal.payments.billing.applyOnHoldRecovery, {
+          subscriptionId: row._id,
+          observedAt: now,
+          ...(normalized.kind === "supported"
+            ? {
+                remoteStatus: normalized.value.status,
+                remoteRaw: normalized.value.rawPayload,
+                remoteCurrentPeriodStart: normalized.value.currentPeriodStart,
+              }
+            : {}),
+        })) as "recovered" | "closed" | "checked" | "skipped";
+        if (outcome === "recovered") summary.recovered++;
+      } catch (err) {
+        summary.failed++;
+        // sentry-coverage-ok: structured console.error is forwarded by Convex
+        // auto-Sentry; one failed lookup must not stop the rest of the sweep.
+        console.error(
+          `[billing/on-hold-recovery] Failed to check dodoSubscriptionId=${row.dodoSubscriptionId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        await ctx.runMutation(internal.payments.billing.applyOnHoldRecovery, {
+          subscriptionId: row._id,
+          observedAt: now,
+        });
+      }
+    }
+    if (summary.inspected > 0) {
+      console.log(`[billing/on-hold-recovery] ${JSON.stringify(summary)}`);
+    }
+    return summary;
   },
 });
 
@@ -2533,6 +2855,39 @@ export const backfillSubscriptionDodoCustomerId = internalMutation({
 });
 
 /**
+ * One-shot, paged backfill of `paymentEvents.dodoCustomerId` from each row's
+ * `rawPayload.customer.customer_id`. The portal's shared-customer guard reads
+ * the indexed column; until this runs it also scans the legacy rows that lack
+ * it. Idempotent: populated rows are skipped.
+ *
+ * Run until `isDone`, passing back `continueCursor`:
+ *   npx convex run --prod payments/billing:backfillPaymentEventDodoCustomerId \
+ *     '{"cursor":null,"numItems":500}'
+ */
+export const backfillPaymentEventDodoCustomerId = internalMutation({
+  args: { cursor: v.union(v.string(), v.null()), numItems: v.number() },
+  handler: async (ctx, args) => {
+    const page = await ctx.db.query("paymentEvents")
+      .paginate({ cursor: args.cursor, numItems: Math.max(1, Math.min(args.numItems, 1000)) });
+    const summary = { inspected: page.page.length, populated: 0, alreadyPopulated: 0, unrecoverable: 0 };
+    for (const row of page.page) {
+      if (row.dodoCustomerId) {
+        summary.alreadyPopulated++;
+        continue;
+      }
+      const customerId = paymentEventCustomerId(row.rawPayload);
+      if (!customerId) {
+        summary.unrecoverable++;
+        continue;
+      }
+      await ctx.db.patch(row._id, { dodoCustomerId: customerId });
+      summary.populated++;
+    }
+    return { ...summary, continueCursor: page.continueCursor, isDone: page.isDone };
+  },
+});
+
+/**
  * Read-only diagnostic: dump the customers row + every subscription's
  * stored payload data for a list of userIds.
  *
@@ -2913,8 +3268,11 @@ export const getActiveSubscription = internalQuery({
  * duplicate-subscription dialog and be routed to the billing portal (where
  * the #4634 Dodo collection upgrade lives) — NOT be sold a second
  * concurrent API subscription ($99.99 + $249.99 double-billing; PR #4946
- * review). Pro ↔ API cross-line purchases remain deliberately allowed —
- * they are complementary products.
+ * review). Pro ↔ API cross-line purchases remain deliberately allowed: the
+ * entitlement grants what both plans include (recomputeEntitlementFromAllSubs
+ * stores the second plan as an add-on), so a Pro Business holder who buys an
+ * API plan keeps the desktop keys, priority support and travel risk
+ * assessment beside the API (#11512).
  *
  * pro_business joins the `pro` family for the same reason: Pro Business is
  * a strictly-larger Pro, so holding both is always double-billing ($39.99 +
@@ -2974,6 +3332,7 @@ export const getCheckoutBlockingSubscription = internalQuery({
     if (!targetCatalogEntry) return null;
 
     const now = Date.now();
+    const isMcpDiscountOffer = targetCatalogEntry.offerChannel === "mcp";
     const blockingSubs = (await ctx.db
       .query("subscriptions")
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
@@ -2982,6 +3341,7 @@ export const getCheckoutBlockingSubscription = internalQuery({
         const existingCatalogEntry = PRODUCT_CATALOG[sub.planKey];
         if (!existingCatalogEntry) return false;
         if (
+          !isMcpDiscountOffer &&
           checkoutBillingFamily(existingCatalogEntry.tierGroup) !==
           checkoutBillingFamily(targetCatalogEntry.tierGroup)
         ) return false;
@@ -2992,7 +3352,12 @@ export const getCheckoutBlockingSubscription = internalQuery({
             targetCatalogEntry.tierGroup,
           )
         ) return false;
-        return isCoveringAt(sub, now);
+        // An on_hold row blocks for its whole retry window: Dodo may still
+        // charge it, and a second subscription would bill twice. A cancelled
+        // row will never charge again, so it blocks only while it still
+        // grants access (a cancel during a failed-renewal hold ends at the
+        // hold's grace, not the unpaid period end).
+        return sub.status === "cancelled" ? hasAccessAt(sub, now) : isCoveringAt(sub, now);
       })
       .sort((a, b) => {
         const pa = getSubscriptionStatusPriority(a.status);
@@ -3013,6 +3378,32 @@ export const getCheckoutBlockingSubscription = internalQuery({
       status: blocking.status,
       currentPeriodEnd: blocking.currentPeriodEnd,
       dodoSubscriptionId: blocking.dodoSubscriptionId,
+    };
+  },
+});
+
+/**
+ * Checks whether the user currently holds an active paid entitlement (tier >= 1)
+ * regardless of whether a covering Dodo subscription exists (covers one-time
+ * passes, accepted Business seat grants, Enterprise seats, and comp grants).
+ * Used as a defense-in-depth guard for MCP-exclusive Pro checkouts.
+ */
+export const getCheckoutBlockingPaidEntitlement = internalQuery({
+  args: {
+    userId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const entitlement = await ctx.db
+      .query("entitlements")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .first();
+    if (!entitlement || entitlement.validUntil < now) return null;
+    const merged = rowFeatures(entitlement, now);
+    if (merged.tier < 1) return null;
+    return {
+      planKey: entitlement.planKey,
+      displayName: PRODUCT_CATALOG[entitlement.planKey]?.displayName ?? entitlement.planKey,
     };
   },
 });
@@ -3113,12 +3504,19 @@ function readNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+/** The stuck-checkout customer email body. Exported for tests. */
+export function stuckPaymentEmailHtml(args: { planName: string; checkoutUrl: string; supportEmail: string }): string {
+  const support = escapeEmailHtml(args.supportEmail);
+  return emailFrame({
+    preheader: "Your payment is still waiting for bank or card verification.",
+    kicker: "Billing",
+    accent: EMAIL_AMBER,
+    bodyHtml: `${emailHeading("Your World Monitor checkout still needs action")}
+      ${emailCard(emailParagraph(`Your <strong style="color: #fff;">${escapeEmailHtml(args.planName)}</strong> payment is still waiting for bank or card verification. You can safely continue checkout from the button below.`), { color: EMAIL_AMBER })}
+      ${emailButton(args.checkoutUrl, "Continue checkout", EMAIL_AMBER)}
+      ${emailNote(`If you already completed payment, you can ignore this email or contact <a href="mailto:${support}" style="color: ${EMAIL_AMBER};">${support}</a>.`)}`,
+    footerNote: "You're receiving this because a World Monitor checkout was started with this address.",
+  });
 }
 
 function extractDodoPaymentStatus(payment: unknown): string | null {
@@ -3151,17 +3549,7 @@ async function sendStuckPaymentEmail(
   }
 
   const planName = planKey ? PRODUCT_CATALOG[planKey]?.displayName ?? "World Monitor" : "World Monitor";
-  const safePlanName = escapeHtml(planName);
-  const safeCheckoutUrl = escapeHtml(checkoutUrl);
-  const safeSupportEmail = escapeHtml(STUCK_PAYMENT_SUPPORT_EMAIL);
-  const html = `
-    <div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #111; line-height: 1.5;">
-      <h1 style="font-size: 20px;">Your World Monitor checkout still needs action</h1>
-      <p>Your ${safePlanName} payment is still waiting for bank or card verification.</p>
-      <p>You can safely continue checkout here:</p>
-      <p><a href="${safeCheckoutUrl}" style="display: inline-block; background: #111; color: #fff; padding: 10px 14px; text-decoration: none;">Continue checkout</a></p>
-      <p>If you already completed payment, you can ignore this email or contact <a href="mailto:${safeSupportEmail}">${safeSupportEmail}</a>.</p>
-    </div>`;
+  const html = stuckPaymentEmailHtml({ planName, checkoutUrl, supportEmail: STUCK_PAYMENT_SUPPORT_EMAIL });
 
   // Shared helper: checks local suppression (this sender used to skip it)
   // and keeps reply_to on support@.
@@ -3252,6 +3640,7 @@ export const getBlockingPendingPayment = internalQuery({
       }
     }
 
+    const isMcpDiscountOffer = targetCatalogEntry.offerChannel === "mcp";
     const blocking = recent
       .filter((ev) => {
         if (ev.type !== "charge") return false;
@@ -3261,6 +3650,9 @@ export const getBlockingPendingPayment = internalQuery({
         if (!ev.planKey) return false;
         const entry = PRODUCT_CATALOG[ev.planKey];
         if (!entry) return false;
+        if (isMcpDiscountOffer) {
+          return entry.features.tier >= 1;
+        }
         // Same family scoping as the subscription guard: a pending Starter
         // payment blocks a Business checkout (and vice versa), while a
         // pending Pro payment never blocks an API purchase.
@@ -3430,6 +3822,7 @@ export const claimStuckPaymentReconciliation = internalMutation({
         status: args.observedStatus,
         dodoSubscriptionId: args.dodoSubscriptionId,
         planKey: args.planKey,
+        dodoCustomerId: paymentEventCustomerId(args.rawPayload),
         rawPayload: deletion ? redactBillingPayload(args.rawPayload) : args.rawPayload,
         occurredAt: now,
       });
@@ -3769,8 +4162,1703 @@ export const internalGetCustomerPortalUrl = internalAction({
 });
 
 // ---------------------------------------------------------------------------
+// Pro → Pro Business in-place upgrade
+// ---------------------------------------------------------------------------
+
+/**
+ * Same-period targets for the one upgrade the customer portal cannot do. Pro
+ * and Pro Business are separate Dodo products (not an updatable collection),
+ * so the portal shows no plan change; the Dodo change-plan API moves the
+ * existing subscription to the other product with a prorated charge instead.
+ * The billing period is kept so the renewal cadence the customer chose holds.
+ */
+export const PRO_BUSINESS_UPGRADE_TARGETS: Readonly<Record<string, string>> = {
+  pro_monthly: "pro_business_monthly",
+  pro_monthly_mcp: "pro_business_monthly",
+  pro_annual: "pro_business_annual",
+};
+
+/**
+ * API Starter includes the Pro dashboard for one user, so an individual Pro
+ * holder who wants the API moves the existing subscription here instead of
+ * buying a second one. The billing period is kept, as for Pro Business.
+ */
+export const API_STARTER_SWITCH_TARGETS: Readonly<Record<string, string>> = {
+  pro_monthly: "api_starter",
+  pro_monthly_mcp: "api_starter",
+  pro_annual: "api_starter_annual",
+};
+
+/**
+ * In-place plan changes this runner performs. "pro_business" is the Pro → Pro
+ * Business upgrade above; "pro_annual" moves an active Pro Monthly to Pro
+ * Yearly, with the running promotion's code while it lasts. The switch is a
+ * permanent feature; only the discount is time-boxed. "api_starter" moves an
+ * individual Pro to API Starter.
+ */
+export type PlanChangeKind = "pro_business" | "pro_annual" | "api_starter";
+export const PLAN_CHANGE_KINDS: ReadonlySet<string> = new Set<PlanChangeKind>(["pro_business", "pro_annual", "api_starter"]);
+export const planChangeKindValidator = v.union(v.literal("pro_business"), v.literal("pro_annual"), v.literal("api_starter"));
+
+export type ProBusinessUpgradeRefusal =
+  | "NO_UPGRADEABLE_PRO"
+  | "ALREADY_PRO_BUSINESS"
+  | "ALREADY_PRO_ANNUAL"
+  | "ALREADY_API_PLAN"
+  | "PRO_CANCEL_SCHEDULED"
+  | "UPGRADE_IN_PROGRESS"
+  | "ACCOUNT_DELETION_IN_PROGRESS"
+  // The target plan is missing from the catalog or not on sale. That is our
+  // misconfiguration, not the user's state, so it is not in
+  // PLAN_CHANGE_REFUSAL_KINDS and keeps reporting to Sentry.
+  | "PLAN_CHANGE_TARGET_UNAVAILABLE";
+
+export type ProBusinessUpgradeCandidate =
+  | {
+      ok: true;
+      dodoSubscriptionId: string;
+      fromPlanKey: string;
+      toPlanKey: string;
+      fromProductId: string;
+      toProductId: string;
+    }
+  | { ok: false; reason: ProBusinessUpgradeRefusal };
+
+/**
+ * Pure selection over the user's subscription rows, exported for tests.
+ * Only an ACTIVE, non-cancelling Pro qualifies: a cancelled Pro already has
+ * the checkout carve-out (isCancelledProBeforeProBusinessUpgrade), on_hold
+ * means the last charge failed, and a scheduled cancellation would end the
+ * upgraded plan at period end, which is not what an upgrade buyer expects.
+ */
+export function selectProBusinessUpgradeCandidate(
+  subs: ReadonlyArray<Pick<Doc<"subscriptions">, "planKey" | "status" | "currentPeriodEnd" | "dodoSubscriptionId" | "dodoProductId" | "rawPayload">>,
+  now: number,
+): ProBusinessUpgradeCandidate {
+  const covering = subs.filter((sub) => isCoveringAt(sub, now));
+  if (covering.some((sub) => PRODUCT_CATALOG[sub.planKey]?.tierGroup === "pro_business")) {
+    return { ok: false, reason: "ALREADY_PRO_BUSINESS" };
+  }
+  const activePro = covering.filter(
+    (sub) => sub.status === "active" && PRO_BUSINESS_UPGRADE_TARGETS[sub.planKey] !== undefined,
+  );
+  const upgradeable = activePro.find((sub) => !isCancellationScheduled(sub));
+  if (!upgradeable) {
+    return { ok: false, reason: activePro.length > 0 ? "PRO_CANCEL_SCHEDULED" : "NO_UPGRADEABLE_PRO" };
+  }
+  const toPlanKey = PRO_BUSINESS_UPGRADE_TARGETS[upgradeable.planKey]!;
+  const target = PRODUCT_CATALOG[toPlanKey];
+  if (!target || !target.currentForCheckout || !target.dodoProductId) {
+    return { ok: false, reason: "PLAN_CHANGE_TARGET_UNAVAILABLE" };
+  }
+  return {
+    ok: true,
+    dodoSubscriptionId: upgradeable.dodoSubscriptionId,
+    fromPlanKey: upgradeable.planKey,
+    toPlanKey,
+    fromProductId: upgradeable.dodoProductId,
+    toProductId: target.dodoProductId,
+  };
+}
+
+/**
+ * Pro Monthly → Pro Yearly. Same refusals as the Pro Business upgrade: only an
+ * ACTIVE, non-cancelling Pro Monthly qualifies, and an account that already
+ * holds Pro Yearly or anything above it has nothing to switch to.
+ */
+function selectProAnnualSwitchCandidate(
+  subs: Parameters<typeof selectProBusinessUpgradeCandidate>[0],
+  now: number,
+): ProBusinessUpgradeCandidate {
+  const covering = subs.filter((sub) => isCoveringAt(sub, now));
+  const annualRank = PLAN_PRECEDENCE.pro_annual!;
+  if (covering.some((sub) => sub.planKey === "pro_annual")) {
+    return { ok: false, reason: "ALREADY_PRO_ANNUAL" };
+  }
+  if (covering.some((sub) => (PLAN_PRECEDENCE[sub.planKey] ?? 0) > annualRank)) {
+    return { ok: false, reason: "NO_UPGRADEABLE_PRO" };
+  }
+  const activeMonthly = covering.filter((sub) => sub.status === "active" && sub.planKey === "pro_monthly");
+  const switchable = activeMonthly.find((sub) => !isCancellationScheduled(sub));
+  if (!switchable) {
+    return { ok: false, reason: activeMonthly.length > 0 ? "PRO_CANCEL_SCHEDULED" : "NO_UPGRADEABLE_PRO" };
+  }
+  const target = PRODUCT_CATALOG.pro_annual;
+  if (!target || !target.currentForCheckout || !target.dodoProductId) {
+    return { ok: false, reason: "PLAN_CHANGE_TARGET_UNAVAILABLE" };
+  }
+  return {
+    ok: true,
+    dodoSubscriptionId: switchable.dodoSubscriptionId,
+    fromPlanKey: switchable.planKey,
+    toPlanKey: "pro_annual",
+    fromProductId: switchable.dodoProductId,
+    toProductId: target.dodoProductId,
+  };
+}
+
+/**
+ * Individual Pro → API Starter. An account that already covers an API plan
+ * (API Starter, API Business or Enterprise) has the API already, so it needs
+ * to cancel Pro, not switch it. Pro Business is not a source: API Starter
+ * lacks its desktop keys, priority support and travel risk assessment, so a
+ * Pro Business holder buys the API as a second plan and keeps both plans'
+ * features (#11512). An account holding Pro Business alongside Pro is left
+ * alone. Otherwise the Pro Business rules
+ * apply: only an ACTIVE, non-cancelling individual Pro qualifies.
+ */
+function selectApiStarterSwitchCandidate(
+  subs: Parameters<typeof selectProBusinessUpgradeCandidate>[0],
+  now: number,
+): ProBusinessUpgradeCandidate {
+  const covering = subs.filter((sub) => isCoveringAt(sub, now));
+  if (covering.some((sub) => PRODUCT_CATALOG[sub.planKey]?.features.apiAccess === true)) {
+    return { ok: false, reason: "ALREADY_API_PLAN" };
+  }
+  if (covering.some((sub) => PRODUCT_CATALOG[sub.planKey]?.tierGroup === "pro_business")) {
+    return { ok: false, reason: "NO_UPGRADEABLE_PRO" };
+  }
+  const activePro = covering.filter(
+    (sub) => sub.status === "active" && API_STARTER_SWITCH_TARGETS[sub.planKey] !== undefined,
+  );
+  const switchable = activePro.find((sub) => !isCancellationScheduled(sub));
+  if (!switchable) {
+    return { ok: false, reason: activePro.length > 0 ? "PRO_CANCEL_SCHEDULED" : "NO_UPGRADEABLE_PRO" };
+  }
+  const toPlanKey = API_STARTER_SWITCH_TARGETS[switchable.planKey]!;
+  const target = PRODUCT_CATALOG[toPlanKey];
+  if (!target || !target.currentForCheckout || !target.dodoProductId) {
+    return { ok: false, reason: "PLAN_CHANGE_TARGET_UNAVAILABLE" };
+  }
+  return {
+    ok: true,
+    dodoSubscriptionId: switchable.dodoSubscriptionId,
+    fromPlanKey: switchable.planKey,
+    toPlanKey,
+    fromProductId: switchable.dodoProductId,
+    toProductId: target.dodoProductId,
+  };
+}
+
+/**
+ * Everything that differs between plan changes, in one row per kind, so a new
+ * kind is a compile error until each field is decided rather than silently
+ * taking another kind's path.
+ */
+interface PlanChangeSpec {
+  select: (subs: Parameters<typeof selectProBusinessUpgradeCandidate>[0], now: number) => ProBusinessUpgradeCandidate;
+  /** The running promotion's code rides on the change (shared/promo-campaign.ts). */
+  takesPromo: boolean;
+  /** A confirm must echo the quote's `discounted` flag. */
+  confirmEchoesDiscounted: boolean;
+  /**
+   * The quote says the action takes the quote guards (an accepted charge on
+   * confirm, `listPrice` on preview). The Pro Business action takes only
+   * `confirm`, so its quotes never say so.
+   */
+  advertisesQuoteGuards: boolean;
+  /**
+   * A confirm must name the charge it accepted. Optional for Pro Yearly,
+   * whose older clients predate the guard; required for a kind that never
+   * had clients without it.
+   */
+  confirmNamesCharge: boolean;
+  /** Logged once a change is sent. */
+  appliedEvent: string;
+}
+
+const PLAN_CHANGE_SPECS: Readonly<Record<PlanChangeKind, PlanChangeSpec>> = {
+  pro_business: {
+    select: selectProBusinessUpgradeCandidate,
+    takesPromo: false,
+    confirmEchoesDiscounted: false,
+    advertisesQuoteGuards: false,
+    confirmNamesCharge: false,
+    appliedEvent: "pro_business_upgrade_applied",
+  },
+  pro_annual: {
+    select: selectProAnnualSwitchCandidate,
+    takesPromo: true,
+    confirmEchoesDiscounted: true,
+    advertisesQuoteGuards: true,
+    confirmNamesCharge: false,
+    appliedEvent: "pro_annual_switch_applied",
+  },
+  api_starter: {
+    select: selectApiStarterSwitchCandidate,
+    takesPromo: false,
+    confirmEchoesDiscounted: false,
+    advertisesQuoteGuards: true,
+    confirmNamesCharge: true,
+    appliedEvent: "api_starter_switch_applied",
+  },
+};
+
+/** Pure selection for any plan change, exported for tests. */
+export function selectPlanChangeCandidate(
+  kind: PlanChangeKind,
+  subs: Parameters<typeof selectProBusinessUpgradeCandidate>[0],
+  now: number,
+): ProBusinessUpgradeCandidate {
+  return PLAN_CHANGE_SPECS[kind].select(subs, now);
+}
+
+export const getProBusinessUpgradeCandidate = internalQuery({
+  args: { userId: v.string(), kind: v.optional(planChangeKindValidator) },
+  handler: async (ctx, args): Promise<ProBusinessUpgradeCandidate> => {
+    if (await isAccountDeleting(ctx, args.userId)) {
+      return { ok: false, reason: "ACCOUNT_DELETION_IN_PROGRESS" };
+    }
+    const subs = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .take(50);
+    const now = Date.now();
+    const candidate = selectPlanChangeCandidate(args.kind ?? "pro_business", subs, now);
+    if (!candidate.ok) return candidate;
+    const claim = await ctx.db
+      .query("proBusinessUpgradeClaims")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", candidate.dodoSubscriptionId))
+      .first();
+    if (claim && now - claim.claimedAt < PRO_BUSINESS_UPGRADE_CLAIM_TTL_MS) {
+      return { ok: false, reason: "UPGRADE_IN_PROGRESS" };
+    }
+    return candidate;
+  },
+});
+
+export type ProBusinessUpgradeResult =
+  | {
+      kind: "preview";
+      fromPlanKey: string;
+      toPlanKey: string;
+      /** Amount charged now, lowest currency unit, tax included when Dodo reports it. */
+      chargeAmount: number;
+      currency: string;
+      /** Recurring price of the new plan before tax, lowest unit of renewalCurrency. */
+      renewalAmount: number | null;
+      /** Dodo bills the charge in the customer's currency but the plan in its own. */
+      renewalCurrency: string | null;
+      /** First renewal on the new plan, ISO 8601. The change restarts the billing period. */
+      renewalDate: string | null;
+      billingPeriod: "monthly" | "annual";
+      /**
+       * The quote carries the running promotion's code. The confirm must echo
+       * it, so the change applies the price the user saw or fails closed.
+       */
+      discounted: boolean;
+      /** The provider-side discount on the first period (the Dodo figure), or null. */
+      percentOff: number | null;
+      /**
+       * Pro Yearly quotes only: the switch takes the quote guards. A confirm
+       * may name the charge it accepted (acceptedChargeAmount +
+       * acceptedChargeCurrency), and a preview may ask for the list price
+       * (listPrice). The clients send those only when the quote says so.
+       */
+      acceptsQuoteGuards?: true;
+      /** The offer is running, but this quote is at list price. */
+      offerNotApplied?: true;
+    }
+  | { kind: "upgraded"; fromPlanKey: string; toPlanKey: string }
+  /**
+   * API Starter previews only: the account has no Pro to switch, so the
+   * caller sells API Starter as a new plan. Every API Starter checkout asks
+   * first, so this is an answer, not an error.
+   */
+  | { kind: "not_switchable"; reason: ApiStarterNotSwitchableReason }
+  /**
+   * Pro Business / Pro Yearly previews only: a plan change is already pending
+   * on this subscription (either a live local claim or Dodo HTTP 409). Returned
+   * as a value rather than throwing ConvexError so concurrent previews do not
+   * page Sentry as uncaught action failures; the HTTP relay maps it to 409
+   * UPGRADE_IN_PROGRESS. API Starter previews still throw UPGRADE_IN_PROGRESS
+   * so older clients never mistake a non-quote reply for "buy a new plan".
+   */
+  | { kind: "in_progress" };
+
+/** Refusals that mean "buy API Starter normally". PRO_CANCEL_SCHEDULED is not one: that Pro must be resumed first. */
+export type ApiStarterNotSwitchableReason = "NO_UPGRADEABLE_PRO" | "ALREADY_API_PLAN" | "ACCOUNT_DELETION_IN_PROGRESS";
+const API_STARTER_NOT_SWITCHABLE: ReadonlySet<string> = new Set<ApiStarterNotSwitchableReason>([
+  "NO_UPGRADEABLE_PRO",
+  "ALREADY_API_PLAN",
+  "ACCOUNT_DELETION_IN_PROGRESS",
+]);
+
+/** Charged now; the change restarts the billing period on the upgrade day. A failed charge keeps the Pro plan. */
+const PRO_BUSINESS_CHANGE_PARAMS = {
+  quantity: 1,
+  proration_billing_mode: "prorated_immediately",
+  effective_at: "immediately",
+  on_payment_failure: "prevent_change",
+} as const;
+
+const PRO_BUSINESS_UPGRADE_TIMEOUT_MS = 15_000;
+/**
+ * A confirm's pre-change reads (retrieve, and the accepted-charge re-check)
+ * share this window. A read that runs out fails closed before changePlan.
+ */
+const PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS = 6_000;
+/**
+ * A confirm's longest run: the reads, then changePlan at its own timeout,
+ * which is never cut short. The wait for the charge's outcome after changePlan
+ * uses whatever this window has left. The /pro relay aborts at 23 s
+ * (PLAN_CHANGE_RELAY_ABORT_MS in api/_plan-change-relay.ts, under the Edge
+ * runtime's 25 s first-response cap), so this leaves 2 s for Convex and the
+ * hop. Otherwise a switch that went through could be reported as failed.
+ */
+export const PLAN_CHANGE_CONFIRM_WORST_CASE_MS = PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS + PRO_BUSINESS_UPGRADE_TIMEOUT_MS;
+/**
+ * One budget for a preview, measured from the action's start: the coded
+ * preview and its list-price fallback both fit in it, inside the /pro relay's
+ * 23 s abort with room for the edge hop.
+ */
+const PLAN_CHANGE_PREVIEW_BUDGET_MS = 16_000;
+/** A preview with less time than this left is not started. */
+const PLAN_CHANGE_PREVIEW_MIN_ATTEMPT_MS = 3_000;
+/**
+ * How far a confirm's re-checked charge may exceed the charge the user
+ * accepted, in the currency's minor unit. With prorated_immediately the credit
+ * for the unused month shrinks with time (Dodo prorates by time remaining and
+ * does not document the granularity), so the charge creeps up while a quote
+ * stays open: Pro Monthly at $39.99 over a 30-day cycle loses about 0.093
+ * cents of credit a minute. 5 cents covers about 54 minutes of reading. A
+ * larger increase, or any change of currency, is re-quoted for explicit
+ * acceptance; a lower charge always proceeds.
+ */
+export const ACCEPTED_CHARGE_TOLERANCE_MINOR = 5;
+/** Longer than retrieve + changePlan at their timeouts, so a live claim is never stolen. */
+export const PRO_BUSINESS_UPGRADE_CLAIM_TTL_MS = 120_000;
+
+const PRO_BUSINESS_UPGRADE_ADMISSION_LIMIT = 10;
+const PRO_BUSINESS_UPGRADE_ADMISSION_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * Per-account fixed window over previews and confirms, shared by the dashboard
+ * action and the /pro relay. Every admitted call reaches the Dodo API.
+ */
+export const admitProBusinessUpgrade = internalMutation({
+  args: { userId: v.string(), now: v.number() },
+  handler: async (ctx, { userId, now }): Promise<boolean> => {
+    // The candidate check runs in another transaction; deletion can start in
+    // between, and this row must not be recreated after its cleanup batch.
+    if (await isAccountDeleting(ctx, userId)) {
+      throw new ConvexError({ kind: "ACCOUNT_DELETION_IN_PROGRESS" });
+    }
+    const row = await ctx.db
+      .query("proBusinessUpgradeAdmissions")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .unique();
+    if (row && now < row.windowStart + PRO_BUSINESS_UPGRADE_ADMISSION_WINDOW_MS) {
+      if (row.count >= PRO_BUSINESS_UPGRADE_ADMISSION_LIMIT) return false;
+      await ctx.db.patch(row._id, { count: row.count + 1 });
+    } else if (row) {
+      await ctx.db.patch(row._id, { windowStart: now, count: 1 });
+    } else {
+      await ctx.db.insert("proBusinessUpgradeAdmissions", { userId, windowStart: now, count: 1 });
+    }
+    return true;
+  },
+});
+
+/** Serializes confirms per subscription. Returns false while another confirm holds a live claim. */
+export const claimProBusinessUpgrade = internalMutation({
+  args: { dodoSubscriptionId: v.string(), now: v.number() },
+  handler: async (ctx, args): Promise<boolean> => {
+    const existing = await ctx.db
+      .query("proBusinessUpgradeClaims")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
+      .first();
+    if (existing && args.now - existing.claimedAt < PRO_BUSINESS_UPGRADE_CLAIM_TTL_MS) {
+      return false;
+    }
+    if (existing) {
+      await ctx.db.patch(existing._id, { claimedAt: args.now });
+    } else {
+      await ctx.db.insert("proBusinessUpgradeClaims", {
+        dodoSubscriptionId: args.dodoSubscriptionId,
+        claimedAt: args.now,
+      });
+    }
+    return true;
+  },
+});
+
+/** Drops the claim after a failed change so the user can retry at once. */
+export const releaseProBusinessUpgrade = internalMutation({
+  args: { dodoSubscriptionId: v.string() },
+  handler: async (ctx, args) => {
+    const existing = await ctx.db
+      .query("proBusinessUpgradeClaims")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
+      .first();
+    if (existing) await ctx.db.delete(existing._id);
+  },
+});
+
+/**
+ * Preview (confirm=false) or apply (confirm=true) the upgrade. Entitlements
+ * follow from Dodo's `subscription.plan_changed` webhook, which patches the
+ * row's planKey and recomputes the entitlement (handleSubscriptionPlanChanged),
+ * so this action never writes billing state itself.
+ */
+export async function runProBusinessUpgrade(
+  ctx: Pick<ActionCtx, "runQuery" | "runMutation">,
+  userId: string,
+  confirm: boolean,
+): Promise<ProBusinessUpgradeResult> {
+  return runPlanChange(ctx, userId, { confirm, kind: "pro_business" });
+}
+
+/** Between outcome reads after changePlan. Dodo settled the charge about 5 s after the call in production. */
+const PLAN_CHANGE_OUTCOME_POLL_MS = 1_500;
+/** The outcome window opens this long before changePlan, for clock skew between Convex and Dodo. */
+const PLAN_CHANGE_PAYMENT_SKEW_MS = 2_000;
+const DECLINED_PAYMENT_STATUSES: ReadonlySet<string> = new Set(["failed", "cancelled"]);
+
+type PlanChangeOutcome = "applied" | "payment_failed" | "unconfirmed";
+
+/** Lists the subscription's payments created since `since`, the window the outcome wait reads. */
+function listPlanChangePayments(
+  client: Pick<DodoPayments, "payments">,
+  dodoSubscriptionId: string,
+  since: string,
+  options: { timeout: number },
+) {
+  return client.payments.list({ subscription_id: dodoSubscriptionId, created_at_gte: since }, options);
+}
+
+/**
+ * True when a listed payment can be this change's charge. Dodo names that
+ * charge's payment_id in the changePlan reply when it has one; otherwise
+ * only a `plan_change` charge qualifies, so a renewal charged while the wait
+ * runs never answers for the change. A payment with no charge type is kept,
+ * as before Dodo listed one.
+ */
+function isThisPlanChangePayment(p: { payment_id?: unknown }, changePaymentId: string | null): boolean {
+  if (changePaymentId !== null) return p.payment_id === changePaymentId;
+  const chargeType = (p as { charge_type?: unknown }).charge_type;
+  return typeof chargeType !== "string" || chargeType === "plan_change";
+}
+
+/**
+ * Waits, until `deadline`, for Dodo to settle a change it accepted: the
+ * subscription on the target product or a succeeded charge means it applied; a
+ * declined charge means the old plan stays. A read that fails is retried on the
+ * next poll; neither signal by the deadline is "unconfirmed".
+ *
+ * `priorPaymentIds` are the payments already in the window before changePlan
+ * went out: an earlier attempt's decline or a renewal that settled just
+ * before. Neither is this attempt's result, so both checks skip them. When the pre-send read failed (null), a
+ * decline cannot be told apart from an earlier one, so only success or the
+ * deadline answers.
+ */
+async function awaitPlanChangeOutcome(
+  client: Pick<DodoPayments, "subscriptions" | "payments">,
+  dodoSubscriptionId: string,
+  toProductId: string,
+  since: string,
+  priorPaymentIds: ReadonlySet<string> | null,
+  changePaymentId: string | null,
+  deadline: number,
+): Promise<PlanChangeOutcome> {
+  for (;;) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) return "unconfirmed";
+    const options = { timeout: Math.min(PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS, remainingMs) };
+    const [subscription, payments] = await Promise.allSettled([
+      client.subscriptions.retrieve(dodoSubscriptionId, options),
+      listPlanChangePayments(client, dodoSubscriptionId, since, options),
+    ]);
+    if (subscription.status === "fulfilled" && subscription.value?.product_id === toProductId) return "applied";
+    if (payments.status === "fulfilled") {
+      // Payments listed before the send belong to earlier charges, whatever their status.
+      const items = (payments.value?.items ?? []).filter((p) =>
+        !(priorPaymentIds !== null && typeof p.payment_id === "string" && priorPaymentIds.has(p.payment_id)) &&
+        isThisPlanChangePayment(p, changePaymentId));
+      if (items.some((p) => p.status === "succeeded")) return "applied";
+      const declined = priorPaymentIds !== null &&
+        items.some((p) => DECLINED_PAYMENT_STATUSES.has(String(p.status ?? "")));
+      if (declined) return "payment_failed";
+    }
+    const waitMs = Math.min(PLAN_CHANGE_OUTCOME_POLL_MS, deadline - Date.now());
+    if (waitMs <= 0) return "unconfirmed";
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+}
+
+/**
+ * True when Dodo refused a plan change or preview with HTTP 409 because a
+ * previous plan change's payment is still pending on this subscription.
+ * Observed live on subscriptions.previewChangePlan (2026-12-05):
+ * status 409, message "409 A pending plan change already exists for this
+ * subscription. Please wait for the current payment to complete."
+ */
+export function isPendingPlanChangeConflict(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const status = (err as { status?: unknown }).status;
+  if (status !== 409) return false;
+  const body = (err as { error?: unknown }).error;
+  const code = typeof body === "object" && body !== null ? (body as { code?: unknown }).code : undefined;
+  if (typeof code === "string" && /^(?:PENDING_PLAN_CHANGE|PLAN_CHANGE_IN_PROGRESS)/i.test(code)) return true;
+  const bodyMessage = typeof body === "object" && body !== null ? (body as { message?: unknown }).message : undefined;
+  const message = [
+    err instanceof Error ? err.message : "",
+    typeof bodyMessage === "string" ? bodyMessage : "",
+  ].join(" ");
+  return /pending plan change/i.test(message);
+}
+
+/** Change-plan body: the shared params, plus the promotion's code when the quote carries it. */
+function planChangeParams(toProductId: string, discountCode: string | null) {
+  return {
+    product_id: toProductId,
+    ...PRO_BUSINESS_CHANGE_PARAMS,
+    ...(discountCode ? { discount_code: discountCode } : {}),
+  };
+}
+
+/**
+ * Preview or apply one in-place plan change. For "pro_annual" the running
+ * promotion (shared/promo-campaign.ts) adds its Dodo code:
+ *
+ * - A preview sends the code while the offer runs. If Dodo rejects it, the
+ *   preview falls back to a list-price quote and says `discounted: false`.
+ * - A confirm echoes the quote's `discounted` flag and sends exactly the
+ *   parameters that quote used. A discounted quote confirmed after the offer
+ *   ended, or whose code Dodo rejects, fails closed with a typed error
+ *   (PROMO_ENDED, PROMO_CODE_REJECTED) and the client re-previews. It is
+ *   never retried without the code, so a discounted quote is never charged
+ *   at list price.
+ */
+export async function runPlanChange(
+  ctx: Pick<ActionCtx, "runQuery" | "runMutation">,
+  userId: string,
+  args: {
+    confirm: boolean;
+    kind: PlanChangeKind;
+    discounted?: boolean;
+    /** The quote's immediate charge the user accepted, in minor units. Optional on the wire. */
+    acceptedChargeAmount?: number;
+    acceptedChargeCurrency?: string;
+    /** A preview at list price while the offer runs: the re-quote after a refused code. */
+    listPrice?: boolean;
+  },
+): Promise<ProBusinessUpgradeResult> {
+  const { confirm, kind } = args;
+  // The confirm's whole window, the outcome wait included, counts from here.
+  const confirmStartedAt = Date.now();
+  const spec = PLAN_CHANGE_SPECS[kind];
+  const previewDeadline = Date.now() + PLAN_CHANGE_PREVIEW_BUDGET_MS;
+  if (spec.confirmEchoesDiscounted && confirm && typeof args.discounted !== "boolean") {
+    // The confirm must say which quote it accepts; guessing could charge a
+    // price the user never saw.
+    throw new ConvexError({ kind: "PLAN_CHANGE_QUOTE_REQUIRED" });
+  }
+  const namesCharge = args.acceptedChargeAmount !== undefined || args.acceptedChargeCurrency !== undefined;
+  if (namesCharge && (!isAcceptedChargeAmount(args.acceptedChargeAmount) || !isCurrencyCode(args.acceptedChargeCurrency))) {
+    throw new ConvexError({ kind: "INVALID_ACCEPTED_CHARGE" });
+  }
+  if (spec.confirmNamesCharge && confirm && !namesCharge) {
+    throw new ConvexError({ kind: "PLAN_CHANGE_QUOTE_REQUIRED" });
+  }
+  // Absent (an older client): the confirm runs as before, without a re-check.
+  const acceptedCharge = confirm && namesCharge
+    ? { amount: args.acceptedChargeAmount as number, currency: args.acceptedChargeCurrency as string }
+    : null;
+  const candidate = await ctx.runQuery(
+    internal.payments.billing.getProBusinessUpgradeCandidate,
+    { userId, kind },
+  );
+  if (!candidate.ok) {
+    if (kind === "api_starter" && !confirm && API_STARTER_NOT_SWITCHABLE.has(candidate.reason)) {
+      return { kind: "not_switchable", reason: candidate.reason as ApiStarterNotSwitchableReason };
+    }
+    if (!confirm && candidate.reason === "UPGRADE_IN_PROGRESS" && kind !== "api_starter") {
+      return { kind: "in_progress" };
+    }
+    throw new ConvexError({ kind: candidate.reason });
+  }
+  const admitted = await ctx.runMutation(internal.payments.billing.admitProBusinessUpgrade, {
+    userId,
+    now: Date.now(),
+  });
+  if (!admitted) {
+    throw new ConvexError({ kind: "UPGRADE_RATE_LIMITED" });
+  }
+
+  // Read once per call: the preview and the confirm each decide from one instant.
+  const promo = spec.takesPromo ? activePromoFor(candidate.toProductId, Date.now()) : null;
+  const client = getDodoClient({ timeout: PRO_BUSINESS_UPGRADE_TIMEOUT_MS, maxRetries: 0 });
+  const billingPeriod: "monthly" | "annual" =
+    PRODUCT_CATALOG[candidate.toPlanKey]?.billingPeriod === "annual" ? "annual" : "monthly";
+
+  if (!confirm) {
+    // Each attempt gets what is left of the shared budget, capped at the usual
+    // per-call timeout. One that no longer fits fails as a Dodo timeout would.
+    const requestPreview = (discountCode: string | null) => {
+      const remainingMs = previewDeadline - Date.now();
+      if (remainingMs < PLAN_CHANGE_PREVIEW_MIN_ATTEMPT_MS) {
+        throw new APIConnectionTimeoutError({ message: "change-plan preview budget spent" });
+      }
+      return client.subscriptions.previewChangePlan(
+        candidate.dodoSubscriptionId,
+        planChangeParams(candidate.toProductId, discountCode),
+        { timeout: Math.min(PRO_BUSINESS_UPGRADE_TIMEOUT_MS, remainingMs) },
+      );
+    };
+    try {
+      let discounted = promo !== null;
+      let preview: Awaited<ReturnType<typeof requestPreview>>;
+      if (args.listPrice === true) discounted = false;
+      try {
+        preview = await requestPreview(discounted ? promo!.discountCode : null);
+      } catch (err) {
+        if (!discounted || !promo || !isDiscountRejection(err)) throw err;
+        console.warn(
+          `[billing] promo_code_rejected on change-plan preview promo=${promo.id} subscription=${candidate.dodoSubscriptionId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        discounted = false;
+        preview = await requestPreview(null);
+      }
+      const summary = preview.immediate_charge.summary;
+      const listCents = PRODUCT_CATALOG[candidate.toPlanKey]?.priceCents;
+      const recurringCents = preview.new_plan?.recurring_pre_tax_amount;
+      // With a discount code, Dodo reports the discounted first period as the
+      // new plan's recurring amount (P2: 14400 on Pro Yearly). The renewal is
+      // the list price, so a discounted quote takes it from the catalog, but
+      // only when Dodo's first period is the promotion's price on that catalog
+      // figure. Otherwise the renewal is unknown and the copy says "the Pro
+      // Yearly price" rather than name a number Dodo may not charge.
+      const catalogMatchesDodo = discounted && promo !== null && typeof listCents === "number" &&
+        String(preview.new_plan?.currency ?? "") === "USD" &&
+        recurringCents === promoPriceCents(listCents, promo.percentOff);
+      const renewalAmount = discounted
+        ? catalogMatchesDodo ? listCents! : null
+        : typeof recurringCents === "number" ? recurringCents : null;
+      return {
+        kind: "preview",
+        fromPlanKey: candidate.fromPlanKey,
+        toPlanKey: candidate.toPlanKey,
+        chargeAmount: summary.total_amount,
+        currency: String(summary.currency),
+        renewalAmount,
+        renewalCurrency: discounted
+          ? catalogMatchesDodo ? "USD" : null
+          : preview.new_plan?.currency ? String(preview.new_plan.currency) : null,
+        renewalDate: typeof preview.new_plan?.next_billing_date === "string"
+          ? preview.new_plan.next_billing_date
+          : null,
+        billingPeriod,
+        discounted,
+        percentOff: discounted && promo ? promo.percentOff : null,
+        ...(spec.advertisesQuoteGuards ? { acceptsQuoteGuards: true as const } : {}),
+        // The offer runs but this quote is at list price (code refused, or a
+        // list-price re-quote): the client says so above the price.
+        ...(promo && !discounted ? { offerNotApplied: true as const } : {}),
+      };
+    } catch (err) {
+      if (isPendingPlanChangeConflict(err)) {
+        console.warn(
+          `[billing] Dodo change-plan preview conflict for subscription ${candidate.dodoSubscriptionId}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+        if (kind !== "api_starter") {
+          return { kind: "in_progress" };
+        }
+        throw new ConvexError({ kind: "UPGRADE_IN_PROGRESS" });
+      }
+      console.error(
+        `[billing] Dodo change-plan preview failed for subscription ${candidate.dodoSubscriptionId}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+      throw new ConvexError({ kind: "DODO_PLAN_CHANGE_ERROR" });
+    }
+  }
+
+  if (args.discounted === true && !promo) {
+    // The offer ended between the quote and the click.
+    throw new ConvexError({ kind: "PROMO_ENDED" });
+  }
+  const sentDiscountCode = args.discounted === true && promo ? promo.discountCode : null;
+  const params = planChangeParams(candidate.toProductId, sentDiscountCode);
+
+  // Everything the confirm does, from action entry to the outcome wait, fits this window.
+  const confirmDeadline = confirmStartedAt + PLAN_CHANGE_CONFIRM_WORST_CASE_MS;
+  const claimed = await ctx.runMutation(internal.payments.billing.claimProBusinessUpgrade, {
+    dodoSubscriptionId: candidate.dodoSubscriptionId,
+    now: Date.now(),
+  });
+  if (!claimed) {
+    // Another confirm for this subscription is between retrieve and changePlan.
+    throw new ConvexError({ kind: "UPGRADE_IN_PROGRESS" });
+  }
+
+  let changePlanSent = false;
+  let paymentsSince = "";
+  let priorPaymentIds: Set<string> | null = null;
+  let changePaymentId: string | null = null;
+  try {
+    // The reads before changePlan run side by side, so together they fit the
+    // one 15 s window the retrieve alone used. changePlan keeps its own
+    // timeout: a change in flight is never cut short.
+    const readOptions = { timeout: PLAN_CHANGE_CONFIRM_READ_TIMEOUT_MS };
+    // The outcome window opens a little before the send, for clock skew; the
+    // payments already in it belong to earlier attempts.
+    paymentsSince = new Date(Date.now() - PLAN_CHANGE_PAYMENT_SKEW_MS).toISOString();
+    const [remoteRead, recheck, priorPayments] = await Promise.allSettled([
+      client.subscriptions.retrieve(candidate.dodoSubscriptionId, readOptions),
+      // The same body as the changePlan below, so the re-checked charge is the one it would make.
+      acceptedCharge
+        ? client.subscriptions.previewChangePlan(candidate.dodoSubscriptionId, params, readOptions)
+        : Promise.resolve(null),
+      listPlanChangePayments(client, candidate.dodoSubscriptionId, paymentsSince, readOptions),
+    ]);
+    if (remoteRead.status === "rejected") throw remoteRead.reason;
+    const remote = remoteRead.value;
+    // A confirm that arrives after an earlier one finished, but before the
+    // webhook lands, sees the target product here and skips the change.
+    if (remote.product_id === candidate.toProductId) {
+      return { kind: "upgraded", fromPlanKey: candidate.fromPlanKey, toPlanKey: candidate.toPlanKey };
+    }
+    // The quote was for the Pro product this row held; a provider-side change
+    // since then (portal, support) means the previewed charge no longer holds.
+    if (remote.product_id !== candidate.fromProductId) {
+      throw new Error(`subscription product changed since preview: ${remote.product_id}`);
+    }
+    // A cancellation scheduled after the quote, before its webhook landed: the
+    // cached row still qualified, but the changed plan would end at period end.
+    // Checked before the charge re-check so the user is told why.
+    if (remote.cancel_at_next_billing_date === true) {
+      throw new ConvexError({ kind: "PRO_CANCEL_SCHEDULED" });
+    }
+    if (acceptedCharge) {
+      // A charge that cannot be checked is not accepted: fail before sending.
+      if (recheck.status === "rejected") throw recheck.reason;
+      const summary = recheck.value!.immediate_charge.summary;
+      if (
+        String(summary.currency) !== acceptedCharge.currency ||
+        summary.total_amount > acceptedCharge.amount + ACCEPTED_CHARGE_TOLERANCE_MINOR
+      ) {
+        console.warn(JSON.stringify({
+          event: "plan_change_charge_changed",
+          kind,
+          accepted: acceptedCharge.amount,
+          acceptedCurrency: acceptedCharge.currency,
+          current: summary.total_amount,
+          currentCurrency: String(summary.currency),
+        }));
+        throw new ConvexError({ kind: "CHARGE_CHANGED" });
+      }
+    }
+    if (priorPayments.status === "fulfilled") {
+      priorPaymentIds = new Set(
+        (priorPayments.value?.items ?? [])
+          .map((p) => p.payment_id)
+          .filter((id): id is string => typeof id === "string"),
+      );
+    }
+    changePlanSent = true;
+    // The installed SDK types this reply as void; the API returns the change's payment_id.
+    const changed = (await client.subscriptions.changePlan(candidate.dodoSubscriptionId, params)) as unknown as
+      { payment_id?: unknown } | undefined;
+    if (typeof changed?.payment_id === "string" && changed.payment_id) changePaymentId = changed.payment_id;
+  } catch (err) {
+    // The claim stays on success so a repeat within the TTL cannot re-charge.
+    // It is released only when the change definitely did not happen: the call
+    // never went out, or Dodo refused it with a 4xx. A 5xx, a timeout or a
+    // dropped connection after sending may still be applying the change, so
+    // the claim holds until its TTL and a retry cannot send a second one.
+    const status = (err as { status?: unknown } | null)?.status;
+    const providerRefused = typeof status === "number" && status >= 400 && status < 500;
+    if (!changePlanSent || providerRefused) {
+      await ctx.runMutation(internal.payments.billing.releaseProBusinessUpgrade, {
+        dodoSubscriptionId: candidate.dodoSubscriptionId,
+      });
+    }
+    // CHARGE_CHANGED: nothing was sent, and the client re-quotes the new amount.
+    if (err instanceof ConvexError) throw err;
+    if (isPendingPlanChangeConflict(err)) {
+      console.warn(
+        `[billing] Dodo change-plan conflict for subscription ${candidate.dodoSubscriptionId}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+      throw new ConvexError({ kind: "UPGRADE_IN_PROGRESS" });
+    }
+    console.error(
+      `[billing] Dodo change-plan failed for subscription ${candidate.dodoSubscriptionId}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+    // A discounted quote whose code Dodo refuses is not retried without it:
+    // the user re-previews and sees the real price first.
+    if (sentDiscountCode && isDiscountRejection(err)) {
+      throw new ConvexError({ kind: "PROMO_CODE_REJECTED" });
+    }
+    throw new ConvexError({ kind: "DODO_PLAN_CHANGE_ERROR" });
+  }
+  // changePlan answers before Dodo charges the card, and with
+  // on_payment_failure=prevent_change a declined charge leaves the old plan.
+  const outcome = await awaitPlanChangeOutcome(
+    client,
+    candidate.dodoSubscriptionId,
+    candidate.toProductId,
+    paymentsSince,
+    priorPaymentIds,
+    changePaymentId,
+    confirmDeadline,
+  );
+  if (outcome === "payment_failed") {
+    // Nothing changed, so the user may fix the card and confirm again at once.
+    await ctx.runMutation(internal.payments.billing.releaseProBusinessUpgrade, {
+      dodoSubscriptionId: candidate.dodoSubscriptionId,
+    });
+    console.warn(JSON.stringify({
+      event: "plan_change_payment_failed",
+      kind,
+      fromPlanKey: candidate.fromPlanKey,
+      toPlanKey: candidate.toPlanKey,
+    }));
+    throw new ConvexError({ kind: "PLAN_CHANGE_PAYMENT_FAILED" });
+  }
+  if (outcome === "unconfirmed") {
+    // The charge may still land, so the claim holds until its TTL. The success
+    // copy already says the plan changes once the payment confirms.
+    console.warn(JSON.stringify({
+      event: "plan_change_unconfirmed",
+      kind,
+      subscription: candidate.dodoSubscriptionId,
+    }));
+  }
+  console.log(JSON.stringify({
+    event: spec.appliedEvent,
+    fromPlanKey: candidate.fromPlanKey,
+    toPlanKey: candidate.toPlanKey,
+    ...(sentDiscountCode && promo ? { promo: promo.id } : {}),
+  }));
+  return { kind: "upgraded", fromPlanKey: candidate.fromPlanKey, toPlanKey: candidate.toPlanKey };
+}
+
+function isAcceptedChargeAmount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isCurrencyCode(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Z]{3}$/.test(value);
+}
+
+// Each plan change has its own entry points (and /pro relay route), so a
+// client never reaches a deployment that predates the change it asks for: that
+// deployment has no such function or route and the call fails. The Pro
+// Business entry points take exactly what they took before the switch existed;
+// a Pro Yearly request sent to them fails argument validation before any Dodo
+// call, never running as a Pro Business upgrade.
+
+/** Dashboard entry point. Auth-gated via requireUserId(ctx). */
+export const upgradeToProBusiness = action({
+  args: { confirm: v.boolean() },
+  handler: async (ctx, args): Promise<ProBusinessUpgradeResult> => {
+    const userId = await requireUserId(ctx);
+    return runProBusinessUpgrade(ctx, userId, args.confirm);
+  },
+});
+
+/** /pro entry point, reached through the edge relay after Clerk verification. */
+export const internalUpgradeToProBusiness = internalAction({
+  args: { userId: v.string(), confirm: v.boolean() },
+  handler: async (ctx, args): Promise<ProBusinessUpgradeResult> => {
+    if (!args.userId) {
+      throw new ConvexError({ kind: "USER_ID_REQUIRED" });
+    }
+    return runProBusinessUpgrade(ctx, args.userId, args.confirm);
+  },
+});
+
+const proAnnualSwitchArgs = {
+  confirm: v.boolean(),
+  /** The quote's `discounted` flag; a confirm must echo it. */
+  discounted: v.optional(v.boolean()),
+  /** The quote's immediate charge; a client sends it only when the quote had acceptsQuoteGuards. */
+  acceptedChargeAmount: v.optional(v.number()),
+  acceptedChargeCurrency: v.optional(v.string()),
+  /** Preview at list price: the re-quote after a refused code. */
+  listPrice: v.optional(v.boolean()),
+};
+
+/** Dashboard entry point for Pro Monthly → Pro Yearly. Auth-gated via requireUserId(ctx). */
+export const switchToProAnnual = action({
+  args: proAnnualSwitchArgs,
+  handler: async (ctx, args): Promise<ProBusinessUpgradeResult> => {
+    const userId = await requireUserId(ctx);
+    return runPlanChange(ctx, userId, { ...args, kind: "pro_annual" });
+  },
+});
+
+/** /pro entry point for the switch, reached through its own edge relay after Clerk verification. */
+export const internalSwitchToProAnnual = internalAction({
+  args: { userId: v.string(), ...proAnnualSwitchArgs },
+  handler: async (ctx, { userId, ...args }): Promise<ProBusinessUpgradeResult> => {
+    if (!userId) {
+      throw new ConvexError({ kind: "USER_ID_REQUIRED" });
+    }
+    return runPlanChange(ctx, userId, { ...args, kind: "pro_annual" });
+  },
+});
+
+const apiStarterSwitchArgs = {
+  confirm: v.boolean(),
+  /** The quote's immediate charge; every confirm names it. */
+  acceptedChargeAmount: v.optional(v.number()),
+  acceptedChargeCurrency: v.optional(v.string()),
+};
+
+/** Dashboard entry point for individual Pro → API Starter. Auth-gated via requireUserId(ctx). */
+export const switchToApiStarter = action({
+  args: apiStarterSwitchArgs,
+  handler: async (ctx, args): Promise<ProBusinessUpgradeResult> => {
+    const userId = await requireUserId(ctx);
+    return runPlanChange(ctx, userId, { ...args, kind: "api_starter" });
+  },
+});
+
+/** /pro and MCP entry point for the switch, reached through its own edge relay after verification. */
+export const internalSwitchToApiStarter = internalAction({
+  args: { userId: v.string(), ...apiStarterSwitchArgs },
+  handler: async (ctx, { userId, ...args }): Promise<ProBusinessUpgradeResult> => {
+    if (!userId) {
+      throw new ConvexError({ kind: "USER_ID_REQUIRED" });
+    }
+    return runPlanChange(ctx, userId, { ...args, kind: "api_starter" });
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Billing email repair
+// ---------------------------------------------------------------------------
+
+const BILLING_EMAIL_MAX_LENGTH = 254;
+// Shape only; Dodo and Resend judge deliverability. Catches what a checkout
+// typo looks like (whitespace, no domain) without rejecting unusual mailboxes.
+const BILLING_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Room to correct a typo, not to loop Dodo customer updates.
+export const BILLING_EMAIL_UPDATE_COOLDOWN_MS = 10_000;
+
+/** Trimmed address, or a structured INVALID_EMAIL throw the client can show. */
+export function parseBillingEmail(raw: string): string {
+  const email = raw.trim();
+  if (
+    email.length === 0 ||
+    email.length > BILLING_EMAIL_MAX_LENGTH ||
+    !BILLING_EMAIL_PATTERN.test(email)
+  ) {
+    throw new ConvexError({ kind: "INVALID_EMAIL" });
+  }
+  return email;
+}
+
+function customerIdOfSubscription(sub: Doc<"subscriptions">): string | null {
+  if (typeof sub.dodoCustomerId === "string" && sub.dodoCustomerId.length > 0) {
+    return sub.dodoCustomerId;
+  }
+  const id = (sub.rawPayload as { customer?: { customer_id?: unknown } } | null)
+    ?.customer?.customer_id;
+  return typeof id === "string" && id.length > 0 ? id : null;
+}
+
+/**
+ * Every refusal the email change can hit before Dodo is touched, plus the
+ * distinct Dodo customers the user owns. Each candidate goes through the same
+ * exclusivity check as the portal: a customer another Clerk user is linked to
+ * must not have its address rewritten by this one. Ownership is settled
+ * before the suppression lookup so a caller with nothing to repair cannot
+ * use this as an oracle for which addresses are suppressed. A mutation so the
+ * per-user cooldown is claimed atomically: each attempt spends Dodo calls on
+ * the shared API key. An address already on file returns no customers, so
+ * the action skips Dodo entirely.
+ */
+export const claimBillingEmailUpdate = internalMutation({
+  args: { userId: v.string(), email: v.string() },
+  handler: async (ctx, args): Promise<{ customerIds: string[]; onFile?: string; claimedAt?: number }> => {
+    if (await isAccountDeleting(ctx, args.userId)) {
+      throw new ConvexError({ kind: "ACCOUNT_DELETION_IN_PROGRESS" });
+    }
+
+    const subs = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .take(50);
+    const customers = await ctx.db
+      .query("customers")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .take(10);
+    const customerIds = new Set<string>();
+    for (const sub of subs) {
+      const id = customerIdOfSubscription(sub);
+      if (id) customerIds.add(id);
+    }
+    for (const customer of customers) {
+      if (customer.dodoCustomerId) customerIds.add(customer.dodoCustomerId);
+    }
+    if (customerIds.size === 0) {
+      throw new ConvexError({ kind: "NO_CUSTOMER" });
+    }
+    for (const customerId of customerIds) {
+      await requireExclusivePortalCustomer(ctx, args.userId, customerId);
+    }
+
+    const suppression = await findEmailSuppression(ctx, args.email);
+    // unsubscribe only withdraws broadcasts; billing mail still delivers there.
+    if (suppression && suppression.reason !== "unsubscribe") {
+      throw new ConvexError({ kind: "EMAIL_SUPPRESSED" });
+    }
+
+    const now = Date.now();
+    const attempt = await ctx.db
+      .query("billingEmailUpdateAttempts")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .first();
+    // A typo repair writing to Dodo would replace whatever this save confirms,
+    // including the unchanged no-op below.
+    if ((attempt?.typoRepairUntil ?? 0) > now) {
+      throw new ConvexError({ kind: "BILLING_EMAIL_RATE_LIMITED" });
+    }
+
+    const requested = args.email.toLowerCase();
+    const onFile = await Promise.all(subs.map((sub) => resolveBillingRecipient(ctx, sub)));
+    const unchanged =
+      customers.every((customer) => customer.email.trim().toLowerCase() === requested) &&
+      onFile.every((email) => email.toLowerCase() === requested);
+    if (unchanged) {
+      // An explicit confirmation of the address on file is a choice too: record
+      // it so a typo repair never replaces it. No Dodo write is needed.
+      for (const sub of subs) {
+        if (sub.billingEmailOverride && sub.billingEmailOverride.source !== "repair") continue;
+        await mirrorSubscriptionEmail(ctx, sub, resolveRecorded(onFile, subs, sub), now, "settings");
+      }
+      return { customerIds: [], onFile: onFile[0] || customers[0]?.email.trim() };
+    }
+
+    // An earlier save still talking to Dodo also refuses: replacing its mark
+    // would let a failing second save clear it while the first still writes.
+    if (
+      attempt &&
+      (now - attempt.attemptedAt < BILLING_EMAIL_UPDATE_COOLDOWN_MS || (attempt.settingsSaveUntil ?? 0) > now)
+    ) {
+      throw new ConvexError({ kind: "BILLING_EMAIL_RATE_LIMITED" });
+    }
+    const settingsSaveUntil = now + BILLING_EMAIL_SETTINGS_SAVE_MAX_MS;
+    if (attempt) await ctx.db.patch(attempt._id, { attemptedAt: now, settingsSaveUntil });
+    else await ctx.db.insert("billingEmailUpdateAttempts", { userId: args.userId, attemptedAt: now, settingsSaveUntil });
+    return { customerIds: [...customerIds], claimedAt: now };
+  },
+});
+
+function resolveRecorded(onFile: string[], subs: Doc<"subscriptions">[], sub: Doc<"subscriptions">): string {
+  return onFile[subs.indexOf(sub)] ?? "";
+}
+
+/**
+ * Longest a Settings save is assumed to be in flight. Its Dodo calls use the
+ * SDK defaults, so a save can outlive the 10s cooldown; the mark keeps a typo
+ * repair out until the save ends, and expires if the action dies mid-save.
+ */
+const BILLING_EMAIL_SETTINGS_SAVE_MAX_MS = 15 * 60 * 1000;
+
+/** Clear the in-flight mark a Settings save set, unless a newer save replaced it. */
+export const releaseBillingEmailUpdate = internalMutation({
+  args: { userId: v.string(), claimedAt: v.number() },
+  handler: async (ctx, args) => {
+    const attempt = await ctx.db
+      .query("billingEmailUpdateAttempts")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .first();
+    if (attempt?.attemptedAt === args.claimedAt) await ctx.db.patch(attempt._id, { settingsSaveUntil: undefined });
+  },
+});
+
+/**
+ * Local mirror of one Dodo customer's email as read back after the update:
+ * the user's customers rows for that customer and the subscriptions linked to
+ * it (plus, with `includeUnlinked`, subscriptions that name no customer), so
+ * the reactive query drops the bounce flag and dunning resolves the new
+ * address. A row whose recorded observation is at least as new is left alone,
+ * so two tabs applying out of order converge on the later read. The old
+ * address keeps its suppression row. Subscription `updatedAt` is left alone
+ * because it anchors the dunning episode; `billingEmailOverride` carries the
+ * repair past delayed webhooks instead.
+ */
+export const applyBillingEmailUpdate = internalMutation({
+  args: {
+    userId: v.string(),
+    customerId: v.string(),
+    email: v.string(),
+    observedAt: v.number(),
+    includeUnlinked: v.boolean(),
+  },
+  handler: async (ctx, args) => mirrorBillingEmail(ctx, args),
+});
+
+async function mirrorBillingEmail(
+  ctx: MutationCtx,
+  args: {
+    userId: string;
+    customerId: string;
+    email: string;
+    observedAt: number;
+    includeUnlinked: boolean;
+    source?: "settings" | "repair";
+  },
+): Promise<void> {
+  await assertAccountWritable(ctx, args.userId);
+  const customers = await ctx.db
+    .query("customers")
+    .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+    .take(10);
+  for (const customer of customers) {
+    if (customer.dodoCustomerId !== args.customerId || customer.updatedAt >= args.observedAt) continue;
+    await ctx.db.patch(customer._id, {
+      email: args.email,
+      normalizedEmail: args.email.toLowerCase(),
+      updatedAt: args.observedAt,
+    });
+  }
+  const subs = await ctx.db
+    .query("subscriptions")
+    .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+    .take(50);
+  for (const sub of subs) {
+    const linkedId = customerIdOfSubscription(sub);
+    const linked = linkedId === args.customerId || (linkedId === null && args.includeUnlinked);
+    if (linked) await mirrorSubscriptionEmail(ctx, sub, args.email, args.observedAt, args.source ?? "settings");
+  }
+}
+
+async function mirrorSubscriptionEmail(
+  ctx: MutationCtx,
+  sub: Doc<"subscriptions">,
+  email: string,
+  observedAt: number,
+  source: "settings" | "repair",
+): Promise<void> {
+  if ((sub.billingEmailOverride?.observedAt ?? 0) >= observedAt) return;
+  const payload = sub.rawPayload;
+  const customer = (payload as { customer?: unknown } | null)?.customer;
+  const priorCustomer = customer && typeof customer === "object" ? customer : {};
+  const patchablePayload = payload && typeof payload === "object" && !Array.isArray(payload);
+  await ctx.db.patch(sub._id, {
+    ...(patchablePayload ? { rawPayload: { ...payload, customer: { ...priorCustomer, email } } } : {}),
+    billingEmailOverride: { email, observedAt, source },
+  });
+}
+
+/**
+ * Change the signed-in user's billing email at Dodo and locally. Dodo first:
+ * a local change without the provider would hide the bounce while Dodo's own
+ * receipts and dunning kept going to the dead address. Each customer is
+ * mirrored locally as soon as its update succeeds, with the address Dodo
+ * reads back (a concurrent change elsewhere may already have won there), so
+ * a later customer failing never discards what Dodo already changed.
+ */
+export const updateBillingEmail = action({
+  args: { email: v.string() },
+  handler: async (ctx, args): Promise<{ email: string }> => {
+    const userId = await requireUserId(ctx);
+    const email = parseBillingEmail(args.email);
+    const { customerIds, onFile, claimedAt } = await ctx.runMutation(
+      internal.payments.billing.claimBillingEmailUpdate,
+      { userId, email },
+    );
+    if (customerIds.length === 0) return { email: onFile ?? email };
+    try {
+      return await updateBillingEmailAtDodo(ctx, userId, email, customerIds);
+    } finally {
+      if (claimedAt !== undefined) {
+        try {
+          await ctx.runMutation(internal.payments.billing.releaseBillingEmailUpdate, { userId, claimedAt });
+        } catch (err) {
+          // sentry-coverage-ok: Convex auto-Sentry captures console.error. The
+          // save's own result stands; the mark expires on its own.
+          console.error(
+            `[billing/updateBillingEmail] releasing the in-flight mark failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+    }
+  },
+});
+
+async function updateBillingEmailAtDodo(
+  ctx: ActionCtx,
+  userId: string,
+  email: string,
+  customerIds: string[],
+): Promise<{ email: string }> {
+  const client = getDodoClient();
+  const describe = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+  let appliedEmail: string | null = null;
+  let failures = 0;
+  for (const customerId of customerIds) {
+    try {
+      await client.customers.update(customerId, { email });
+    } catch (err) {
+      // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
+      // action still throws DODO_CUSTOMER_UPDATE_ERROR after the loop.
+      console.error(`[billing/updateBillingEmail] Dodo customer update failed for ${customerId}: ${describe(err)}`);
+      failures += 1;
+      continue;
+    }
+    let held = email;
+    try {
+      const customer = await client.customers.retrieve(customerId);
+      if (typeof customer.email === "string" && customer.email.includes("@")) held = customer.email.trim();
+    } catch (err) {
+      // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
+      // requested address is applied instead.
+      console.error(`[billing/updateBillingEmail] Dodo customer read-back failed for ${customerId}: ${describe(err)}`);
+    }
+    // Stamped after the read so the guard orders applies by what Dodo held.
+    const observedAt = Date.now();
+    await ctx.runMutation(internal.payments.billing.applyBillingEmailUpdate, {
+      userId,
+      customerId,
+      email: held,
+      observedAt,
+      includeUnlinked: appliedEmail === null,
+    });
+    appliedEmail ??= held;
+  }
+  if (failures > 0) {
+    // Structured so the browser gets a kind instead of the masked
+    // `[Request ID: X] Server Error`; the provider message stays in logs.
+    throw new ConvexError({ kind: "DODO_CUSTOMER_UPDATE_ERROR" });
+  }
+  return { email: appliedEmail ?? email };
+}
+
+/**
+ * The billing email a typo repair may replace, and why not when it may not.
+ * Shared by the webhook-time check and the repair so both apply one rule:
+ * - a likely typo of the sign-in email (`isLikelyBillingEmailTypo`);
+ * - not an address the user set in Settings: `updateBillingEmail` records it
+ *   as `billingEmailOverride`, and a deliberate choice is never reverted;
+ * - not while the user is changing it in Settings right now.
+ */
+export async function typoBillingEmailRepairBlocker(
+  ctx: QueryCtx | MutationCtx,
+  sub: Doc<"subscriptions">,
+  loginEmail: string,
+  ownClaimAt?: number,
+): Promise<"not_typo" | "user_set" | "user_editing" | null> {
+  const billing = await resolveBillingRecipient(ctx, sub);
+  if (!isLikelyBillingEmailTypo(billing, loginEmail)) return "not_typo";
+  const chose = (s: Doc<"subscriptions">) =>
+    s.billingEmailOverride?.source !== "repair" &&
+    s.billingEmailOverride?.email.trim().toLowerCase() === billing.toLowerCase();
+  if (chose(sub)) return "user_set";
+  // Any address recorded on another subscription of the same Dodo customer
+  // would be overwritten too, since the repair rewrites the shared customer.
+  const customerId = customerIdOfSubscription(sub);
+  if (customerId) {
+    const siblings = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+      .take(50);
+    const recorded = (s: Doc<"subscriptions">) =>
+      s._id !== sub._id &&
+      customerIdOfSubscription(s) === customerId &&
+      s.billingEmailOverride !== undefined &&
+      s.billingEmailOverride.source !== "repair";
+    if (siblings.some(recorded)) return "user_set";
+  }
+  const attempt = await ctx.db
+    .query("billingEmailUpdateAttempts")
+    .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+    .first();
+  if (!attempt) return null;
+  const now = Date.now();
+  // A save, or an earlier repair whose Dodo write may still land, is in
+  // flight. The backfill's own claim does not excuse this: a mark still set
+  // means that write never settled.
+  if ((attempt.settingsSaveUntil ?? 0) > now || (attempt.typoRepairUntil ?? 0) > now) return "user_editing";
+  if (attempt.attemptedAt !== ownClaimAt && now - attempt.attemptedAt < BILLING_EMAIL_UPDATE_COOLDOWN_MS) {
+    return "user_editing";
+  }
+  return null;
+}
+
+/**
+ * Check and claim a typo repair in one transaction. Null when there is nothing
+ * safe to repair: an account being deleted, no customer, or a customer another
+ * Clerk account is also linked to (the same exclusivity rule as the
+ * user-facing repair). When allowed, it takes the same per-user
+ * `billingEmailUpdateAttempts` claim as `claimBillingEmailUpdate`, so a
+ * Settings save that starts while the repair is writing to Dodo is refused
+ * instead of being overwritten, and a repair never starts while a Settings
+ * save is in flight.
+ */
+export const claimTypoBillingEmailRepair = internalMutation({
+  args: { dodoSubscriptionId: v.string(), userId: v.string(), loginEmail: v.string(), ownClaimAt: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const sub = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
+      .unique();
+    // The verified email was looked up for this owner; a subscription that has
+    // changed hands since (a deletion tombstone) is not this repair's.
+    if (!sub || sub.userId !== args.userId || (await isAccountDeleting(ctx, sub.userId))) return null;
+    const customerId = customerIdOfSubscription(sub);
+    if (!customerId) return null;
+    try {
+      await requireExclusivePortalCustomer(ctx, sub.userId, customerId);
+    } catch {
+      return null;
+    }
+    const blocker = await typoBillingEmailRepairBlocker(ctx, sub, args.loginEmail, args.ownClaimAt);
+    if (blocker) return { customerId, blocker, claimedAt: null, chosenEmail: null };
+    return {
+      customerId,
+      blocker: null,
+      claimedAt: await stampBillingEmailUpdateAttempt(ctx, sub.userId),
+      chosenEmail: sub.billingEmailOverride?.source === "repair" ? null : (sub.billingEmailOverride?.email ?? null),
+    };
+  },
+});
+
+async function stampBillingEmailUpdateAttempt(ctx: MutationCtx, userId: string): Promise<number> {
+  const attempt = await ctx.db
+    .query("billingEmailUpdateAttempts")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .first();
+  // Strictly later than the previous stamp, so a renewed claim never matches
+  // the one it replaced.
+  const now = Math.max(Date.now(), (attempt?.attemptedAt ?? 0) + 1);
+  const typoRepairUntil = now + TYPO_REPAIR_MAX_MS;
+  if (attempt) await ctx.db.patch(attempt._id, { attemptedAt: now, typoRepairUntil });
+  else await ctx.db.insert("billingEmailUpdateAttempts", { userId, attemptedAt: now, typoRepairUntil });
+  return now;
+}
+
+/**
+ * Longest a typo repair is assumed to be in flight. Its Dodo calls are bounded
+ * by `TYPO_REPAIR_DODO_TIMEOUT_MS`; this only bounds a repair whose action
+ * died before it could clear its mark.
+ */
+const TYPO_REPAIR_MAX_MS = 2 * 60 * 1000;
+
+/**
+ * The repair still holds its claim, the account is not being deleted, and the
+ * customer is still this account's alone. Checked again right before the Dodo
+ * write and before the mirror, since any of them can change while the repair
+ * waits on Dodo.
+ */
+async function holdsTypoRepairClaim(
+  ctx: MutationCtx,
+  userId: string,
+  customerId: string,
+  claimedAt: number,
+): Promise<boolean> {
+  const attempt = await ctx.db
+    .query("billingEmailUpdateAttempts")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .first();
+  if (attempt?.attemptedAt !== claimedAt) return false;
+  if (await isAccountDeleting(ctx, userId)) return false;
+  try {
+    await requireExclusivePortalCustomer(ctx, userId, customerId);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+/** Clear the repair's in-flight mark, unless a newer claim has replaced it. */
+export const releaseTypoBillingEmailRepair = internalMutation({
+  args: { userId: v.string(), claimedAt: v.number() },
+  handler: async (ctx, args) => {
+    const attempt = await ctx.db
+      .query("billingEmailUpdateAttempts")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .first();
+    if (attempt?.attemptedAt === args.claimedAt) await ctx.db.patch(attempt._id, { typoRepairUntil: undefined });
+  },
+});
+
+/**
+ * Restart the claim's cooldown just before the Dodo write, so the write gets
+ * the whole window. Null when a Settings save has taken the claim since.
+ */
+export const renewTypoBillingEmailRepairClaim = internalMutation({
+  args: { userId: v.string(), customerId: v.string(), claimedAt: v.number() },
+  handler: async (ctx, args): Promise<number | null> => {
+    if (!(await holdsTypoRepairClaim(ctx, args.userId, args.customerId, args.claimedAt))) return null;
+    return await stampBillingEmailUpdateAttempt(ctx, args.userId);
+  },
+});
+
+/**
+ * Mirror the repaired address locally, unless a Settings save took the claim
+ * after it lapsed: that save's address is the user's choice and wins.
+ */
+export const finishTypoBillingEmailRepair = internalMutation({
+  args: {
+    userId: v.string(),
+    customerId: v.string(),
+    dodoSubscriptionId: v.string(),
+    email: v.string(),
+    observedAt: v.number(),
+    claimedAt: v.number(),
+  },
+  handler: async (ctx, args): Promise<boolean> => {
+    if (!(await holdsTypoRepairClaim(ctx, args.userId, args.customerId, args.claimedAt))) return false;
+    // A target relinked to another customer meanwhile was not repaired by
+    // this write; the next webhook or backfill picks up its new customer.
+    const target = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
+      .unique();
+    const targetStillLinked = target?.userId === args.userId && customerIdOfSubscription(target) === args.customerId;
+    await mirrorBillingEmail(ctx, {
+      userId: args.userId,
+      customerId: args.customerId,
+      email: args.email,
+      observedAt: args.observedAt,
+      includeUnlinked: false,
+      source: "repair",
+    });
+    if (!target || !targetStillLinked) return false;
+    // The bounded scan above can miss the target on an account with many
+    // subscriptions; it is mirrored by id.
+    await mirrorSubscriptionEmail(ctx, target, args.email, args.observedAt, "repair");
+    return true;
+  },
+});
+
+export const getTypoBillingEmailRepairOwner = internalQuery({
+  args: { dodoSubscriptionId: v.string() },
+  handler: async (ctx, args): Promise<string | null> => {
+    const sub = await ctx.db
+      .query("subscriptions")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", args.dodoSubscriptionId))
+      .unique();
+    return sub?.userId ?? null;
+  },
+});
+
+type TypoRepairResult = { repaired: boolean; reason?: string };
+
+/**
+ * Every Dodo call a repair makes is bounded well inside
+ * `BILLING_EMAIL_UPDATE_COOLDOWN_MS`, so the claim cannot lapse while a
+ * write is in flight and let a Settings save race it at Dodo.
+ */
+const TYPO_REPAIR_DODO_TIMEOUT_MS = 4_000;
+
+/**
+ * `claims` carries the claim stamps a backfill run took, by user, so a user
+ * with several subscriptions is not blocked by the run's own earlier claim.
+ */
+async function repairTypoBillingEmailFor(
+  ctx: ActionCtx,
+  dodoSubscriptionId: string,
+  claims?: Map<string, number>,
+): Promise<TypoRepairResult> {
+  const userId = await ctx.runQuery(internal.payments.billing.getTypoBillingEmailRepairOwner, { dodoSubscriptionId });
+  if (!userId) return { repaired: false, reason: "no_target" };
+  const verified = (await lookupVerifiedAccountEmail(userId, { allowMissingUser: true }))?.trim();
+  if (!verified) return { repaired: false, reason: "no_verified_login" };
+  const target = await ctx.runMutation(internal.payments.billing.claimTypoBillingEmailRepair, {
+    dodoSubscriptionId,
+    userId,
+    loginEmail: verified,
+    ...(claims?.has(userId) ? { ownClaimAt: claims.get(userId) } : {}),
+  });
+  if (!target) return { repaired: false, reason: "no_target" };
+  if (target.blocker || target.claimedAt === null) return { repaired: false, reason: target.blocker ?? "no_target" };
+  const claim = { at: target.claimedAt, writeUnsettled: false };
+  claims?.set(userId, claim.at);
+  try {
+    return await writeTypoBillingEmailRepair(ctx, {
+      userId,
+      dodoSubscriptionId,
+      customerId: target.customerId,
+      chosenEmail: target.chosenEmail,
+      verified,
+      claim,
+      claims,
+    });
+  } finally {
+    // A Dodo write that failed or timed out may still land, so its mark is
+    // left to expire and Settings stays refused until then.
+    try {
+      if (!claim.writeUnsettled) {
+        await ctx.runMutation(internal.payments.billing.releaseTypoBillingEmailRepair, { userId, claimedAt: claim.at });
+      }
+    } catch (err) {
+      // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
+      // in-flight mark expires on its own.
+      console.error(
+        `[billing/repairTypoBillingEmail] releasing the in-flight mark failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+}
+
+async function writeTypoBillingEmailRepair(
+  ctx: ActionCtx,
+  args: {
+    userId: string;
+    dodoSubscriptionId: string;
+    customerId: string;
+    chosenEmail: string | null;
+    verified: string;
+    claim: { at: number; writeUnsettled: boolean };
+    claims?: Map<string, number>;
+  },
+): Promise<TypoRepairResult> {
+  const { userId, dodoSubscriptionId, verified, claim, claims } = args;
+  const target = { customerId: args.customerId };
+  const client = getDodoClient({ timeout: TYPO_REPAIR_DODO_TIMEOUT_MS, maxRetries: 0 });
+  const live = await client.customers.retrieve(target.customerId);
+  const liveEmail = typeof live.email === "string" ? live.email.trim() : "";
+  // What the user chose in Settings, still held at Dodo, is never replaced,
+  // even when a newer snapshot shows a different address locally. A recorded
+  // verified email is an earlier repair's own write, not such a choice.
+  const chosen = args.chosenEmail?.trim().toLowerCase();
+  if (chosen && chosen !== verified.toLowerCase() && liveEmail.toLowerCase() === chosen) {
+    return { repaired: false, reason: "user_set" };
+  }
+  let held = verified;
+  let observedAt = Date.now();
+  if (liveEmail.toLowerCase() !== verified.toLowerCase()) {
+    // An exact match means an earlier repair reached Dodo but never mirrored:
+    // skip the write and reconcile locally.
+    if (!isLikelyBillingEmailTypo(liveEmail, verified)) return { repaired: false, reason: "dodo_changed" };
+    const renewed = await ctx.runMutation(internal.payments.billing.renewTypoBillingEmailRepairClaim, {
+      userId,
+      customerId: target.customerId,
+      claimedAt: claim.at,
+    });
+    if (renewed === null) return { repaired: false, reason: "superseded" };
+    claim.at = renewed;
+    claims?.set(userId, claim.at);
+    observedAt = Date.now();
+    // The write must start well inside the mark it just renewed; an action
+    // stalled since renewal gives up instead of writing late.
+    if (observedAt - renewed > TYPO_REPAIR_DODO_TIMEOUT_MS) return { repaired: false, reason: "superseded" };
+    claim.writeUnsettled = true;
+    await client.customers.update(target.customerId, { email: verified });
+    claim.writeUnsettled = false;
+    try {
+      const after = await client.customers.retrieve(target.customerId);
+      if (typeof after.email === "string" && after.email.includes("@")) held = after.email.trim();
+    } catch (err) {
+      // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
+      // verified address Dodo just accepted is mirrored instead.
+      console.error(
+        `[billing/repairTypoBillingEmail] Dodo read-back failed for ${target.customerId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  } else {
+    held = liveEmail;
+  }
+  const mirrored = await ctx.runMutation(internal.payments.billing.finishTypoBillingEmailRepair, {
+    userId,
+    customerId: target.customerId,
+    dodoSubscriptionId,
+    email: held,
+    observedAt,
+    claimedAt: claim.at,
+  });
+  if (!mirrored) return { repaired: false, reason: "superseded" };
+  // Mirrored as Dodo holds it, but someone else changed it after the write.
+  if (held.toLowerCase() !== verified.toLowerCase()) return { repaired: false, reason: "dodo_changed" };
+  console.log(
+    `[billing/repairTypoBillingEmail] ${dodoSubscriptionId}: replaced a likely-typo billing email with the verified sign-in email`,
+  );
+  return { repaired: true };
+}
+
+/**
+ * Replace a billing email that is a likely typo of the sign-in email with the
+ * verified Clerk primary, at Dodo and in the local mirror. A typo on a domain
+ * that accepts mail never bounces, so neither the bounce fallback nor Dodo
+ * ever notices, and receipts and payment notices go to a stranger's server.
+ * Scheduled from the webhook dispatch; every check is re-made here against the
+ * live Clerk primary and the address Dodo holds now. A failure is retried by
+ * the next subscription webhook, or by the backfill.
+ */
+export const repairTypoBillingEmail = internalAction({
+  args: { dodoSubscriptionId: v.string() },
+  handler: async (ctx, args): Promise<TypoRepairResult> => repairTypoBillingEmailFor(ctx, args.dodoSubscriptionId),
+});
+
+/**
+ * Subscriptions still billing (active, on hold) whose billing email a repair
+ * would replace, judged against the sign-in email mirror. Feeds the one-off
+ * backfill; the repair itself re-checks against the verified Clerk primary.
+ */
+export const listTypoBillingEmailCandidates = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<string[]> => {
+    const candidates: string[] = [];
+    for (const status of ["active", "on_hold"] as const) {
+      const subs = await ctx.db
+        .query("subscriptions")
+        .withIndex("by_status", (q) => q.eq("status", status))
+        .collect();
+      for (const sub of subs) {
+        const user = await ctx.db
+          .query("users")
+          .withIndex("by_userId", (q) => q.eq("userId", sub.userId))
+          .first();
+        const login = (user?.normalizedEmail ?? user?.email ?? "").trim();
+        if (!login) continue;
+        if ((await typoBillingEmailRepairBlocker(ctx, sub, login)) === null) candidates.push(sub.dodoSubscriptionId);
+      }
+    }
+    return candidates;
+  },
+});
+
+/**
+ * One-off sweep for subscriptions that predate the webhook-time repair.
+ * `dryRun` (the default) only lists them. One failed candidate does not stop
+ * the rest. Run with
+ * `npx convex run payments/billing:backfillTypoBillingEmails '{"dryRun":false}'`.
+ */
+export const backfillTypoBillingEmails = internalAction({
+  args: { dryRun: v.optional(v.boolean()) },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<
+    | { dryRun: true; candidates: string[] }
+    | { dryRun: false; results: Array<{ dodoSubscriptionId: string } & TypoRepairResult> }
+  > => {
+    const candidates: string[] = await ctx.runQuery(internal.payments.billing.listTypoBillingEmailCandidates, {});
+    if (args.dryRun !== false) return { dryRun: true, candidates };
+    const results: Array<{ dodoSubscriptionId: string } & TypoRepairResult> = [];
+    const claims = new Map<string, number>();
+    for (const dodoSubscriptionId of candidates) {
+      try {
+        results.push({ dodoSubscriptionId, ...(await repairTypoBillingEmailFor(ctx, dodoSubscriptionId, claims)) });
+      } catch (err) {
+        // sentry-coverage-ok: Convex auto-Sentry captures console.error; the
+        // failure is also returned so the operator sees which ones to rerun.
+        console.error(
+          `[billing/backfillTypoBillingEmails] ${dodoSubscriptionId} failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        results.push({ dodoSubscriptionId, repaired: false, reason: "error" });
+      }
+    }
+    return { dryRun: false, results };
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Subscription claim (anon ID → authenticated user migration)
 // ---------------------------------------------------------------------------
+
+/** Held payment rows one claim moves per customer; see claimSubscription. */
+const HELD_CLAIM_LIMIT = 100;
 
 /**
  * Claims subscription, entitlement, and customer records from an anonymous
@@ -3795,7 +5883,6 @@ export const claimSubscription = mutation({
     const realUserId = await requireUserId(ctx);
     await assertAccountWritable(ctx, realUserId);
 
-    // Validate anonId is a UUID v4 (format produced by crypto.randomUUID() in user-identity.ts).
     // Rejects injected Clerk IDs ("user_xxx") which are structurally distinct from UUID v4,
     // preventing cross-user subscription theft via localStorage injection.
     if (!ANON_ID_V4_REGEX.test(args.anonId) || args.anonId === realUserId) {
@@ -3877,14 +5964,14 @@ export const claimSubscription = mutation({
             .collect();
           let bestCoveringSubscription: (typeof realSubscriptions)[number] | null = null;
           for (const candidate of realSubscriptions) {
-            if (!isCoveringAt(candidate, recomputeTimestamp)) continue;
+            if (!hasAccessAt(candidate, recomputeTimestamp)) continue;
             if (
               bestCoveringSubscription === null ||
               compareEntitlementPlans(
-                { planKey: candidate.planKey, validUntil: candidate.currentPeriodEnd },
+                { planKey: candidate.planKey, validUntil: accessEndAt(candidate) },
                 {
                   planKey: bestCoveringSubscription.planKey,
-                  validUntil: bestCoveringSubscription.currentPeriodEnd,
+                  validUntil: accessEndAt(bestCoveringSubscription),
                 },
               ) > 0
             ) {
@@ -3894,7 +5981,7 @@ export const claimSubscription = mutation({
           const strongestCurrentCoverage = bestCoveringSubscription
             ? {
                 planKey: bestCoveringSubscription.planKey,
-                validUntil: bestCoveringSubscription.currentPeriodEnd,
+                validUntil: accessEndAt(bestCoveringSubscription),
               }
             : existingEntitlement.validUntil > recomputeTimestamp
               ? { planKey: existingEntitlement.planKey, validUntil: existingEntitlement.validUntil }
@@ -3931,10 +6018,53 @@ export const claimSubscription = mutation({
       await ctx.db.patch(customer._id, { userId: realUserId });
     }
 
+    // A held payment-link sale that an operator attributed to this anonymous
+    // buyer names it in resolvedUserId. The portal guard refuses a customer
+    // with a held charge resolved to someone else, so the attribution must
+    // follow the claim. Find the customers through the claimed subscriptions
+    // and payments too: a later signed-in checkout may already have moved the
+    // anonymous customers row, and a pass buyer has no subscription at all.
+    const claimedCustomerIds = new Set<string>();
+    for (const customer of customers) {
+      if (customer.dodoCustomerId) claimedCustomerIds.add(customer.dodoCustomerId);
+    }
+    for (const row of [...subs, ...payments]) {
+      const customerId = row.dodoCustomerId || paymentEventCustomerId(row.rawPayload);
+      if (customerId) claimedCustomerIds.add(customerId);
+    }
+    for (const customerId of claimedCustomerIds) {
+      const held = await ctx.db.query("unattributedPaymentEvents")
+        .withIndex("by_dodoCustomerId_lastSeenAt", (q) => q.eq("dodoCustomerId", customerId))
+        .filter((q) => q.eq(q.field("resolvedUserId"), args.anonId))
+        .take(HELD_CLAIM_LIMIT);
+      for (const row of held) {
+        await ctx.db.patch(row._id, { resolvedUserId: realUserId });
+      }
+      if (held.length === HELD_CLAIM_LIMIT) {
+        // Each match is a charge an operator attributed by hand, so this many
+        // on one customer is not a real purchase history. Any left behind
+        // keep the claimant out of Manage Billing until support moves them.
+        console.error(
+          `[billing/claim] ${HELD_CLAIM_LIMIT} held attributions on customer ${customerId} moved in one claim; ` +
+            `any beyond that still name the anonymous buyer.`,
+        );
+      }
+    }
+
     // Reassign payment events — bounded to prevent runaway memory on pathological sessions
     // (already fetched above in the parallel Promise.all)
     for (const payment of payments) {
       await ctx.db.patch(payment._id, { userId: realUserId });
+    }
+
+    // Funnel rows follow the buyer so account deletion (by_user) finds them;
+    // `anonymous` stays true because it records how the checkout started.
+    const checkoutSessions = await ctx.db
+      .query("checkoutSessionEvents")
+      .withIndex("by_user", (q) => q.eq("userId", args.anonId))
+      .take(100);
+    for (const session of checkoutSessions) {
+      await ctx.db.patch(session._id, { userId: realUserId });
     }
 
     await recomputeEntitlementFromAllSubs(ctx, realUserId, recomputeTimestamp);
@@ -3959,7 +6089,7 @@ export const claimSubscription = mutation({
           {
             userId: realUserId,
             planKey: recomputedEntitlement.planKey,
-            features: recomputedEntitlement.features,
+            features: rowFeatures(recomputedEntitlement, Date.now()),
             validUntil: recomputedEntitlement.validUntil,
           },
         );
@@ -4062,6 +6192,44 @@ export const grantComplimentaryEntitlement = internalMutation({
       planKey: effective!.planKey,
       validUntil: effective!.validUntil,
       compUntil,
+    };
+  },
+});
+
+/**
+ * Removes a user's complimentary grant now and recomputes from the remaining
+ * sources (subscriptions, Business grants, Enterprise contract membership).
+ * Used when a comp holder moves onto a contract account
+ * (docs/internal/enterprise-accounts.md). Also clears a legacy comp with no
+ * recorded plan, which otherwise freezes recompute.
+ *
+ *   npx convex run 'payments/billing:revokeComplimentaryEntitlement' \
+ *     '{"userId":"user_XXX","reason":"moved to contract account"}'
+ */
+export const revokeComplimentaryEntitlement = internalMutation({
+  args: { userId: v.string(), reason: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    await assertAccountWritable(ctx, args.userId);
+    const existing = await ctx.db
+      .query("entitlements")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+      .first();
+    if (!existing || (existing.compUntil === undefined && existing.compPlanKey === undefined)) {
+      return { userId: args.userId, revoked: false as const };
+    }
+    const now = Date.now();
+    await ctx.db.patch(existing._id, { compUntil: undefined, compPlanKey: undefined, updatedAt: now });
+    await recomputeEntitlementFromAllSubs(ctx, args.userId, now);
+    const effective = await ctx.db.query("entitlements")
+      .withIndex("by_userId", (q) => q.eq("userId", args.userId)).first();
+    console.log(
+      `[billing] revokeComplimentaryEntitlement userId=${args.userId} effectivePlanKey=${effective!.planKey} validUntil=${new Date(effective!.validUntil).toISOString()}${args.reason ? ` reason="${args.reason}"` : ""}`,
+    );
+    return {
+      userId: args.userId,
+      revoked: true as const,
+      planKey: effective!.planKey,
+      validUntil: effective!.validUntil,
     };
   },
 });
@@ -4207,7 +6375,7 @@ export const endSubscriptionCoverageNow = internalMutation({
         {
           userId: sub.userId,
           planKey: entitlementAfter.planKey,
-          features: entitlementAfter.features,
+          features: rowFeatures(entitlementAfter, Date.now()),
           validUntil: entitlementAfter.validUntil,
         },
       );

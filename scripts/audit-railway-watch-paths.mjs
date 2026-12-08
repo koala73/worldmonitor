@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_CONCURRENCY,
   RAILWAY_CALL_TIMEOUT_MS,
+  RAILWAY_INVENTORY_TIMEOUT_MS,
   REPOSITORY,
   isRepositoryService,
   readArgument,
@@ -218,6 +219,22 @@ export function managedRailwayServices(registry) {
     throw new Error('Railway service registry must be an array');
   }
   registry.forEach(assertRegistryEntry);
+  const seenServices = new Set();
+  const seenEntries = new Set();
+  for (const item of registry) {
+    if (typeof item.service === 'string') {
+      if (seenServices.has(item.service)) {
+        throw new Error(`Railway service registry has duplicate service ${JSON.stringify(item.service)}`);
+      }
+      seenServices.add(item.service);
+    }
+    if (typeof item.entry === 'string') {
+      if (seenEntries.has(item.entry)) {
+        throw new Error(`Railway service registry has duplicate entry ${JSON.stringify(item.entry)}`);
+      }
+      seenEntries.add(item.entry);
+    }
+  }
   // Planned entries remain in the registry so Dockerfile/source coverage and
   // field validation run before provisioning. They must not participate in a
   // live audit or --apply until an explicit lifecycle activation; otherwise a
@@ -641,7 +658,14 @@ async function main() {
     throw new Error('RAILWAY_PROJECT_ID is required for the Viewer deployment projection');
   }
   const registry = readRegistry();
-  const inventory = readServices(environment, { projectId });
+  // Infinity outside deployment-only mode, so the min keeps the full bound.
+  const inventory = readServices(environment, {
+    projectId,
+    timeoutMs: Math.min(
+      RAILWAY_INVENTORY_TIMEOUT_MS,
+      Math.max(1, Math.floor(deploymentDeadlineAt - performance.now())),
+    ),
+  });
   if (deploymentOnly && performance.now() >= deploymentDeadlineAt) {
     throw new Error(DEPLOYMENT_CONFIG_READ_DEADLINE_ERROR);
   }

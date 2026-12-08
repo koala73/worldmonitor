@@ -1,7 +1,6 @@
 import { VARIANT_DEFAULTS } from '@/config/panels';
 import { isSiteVariant, type SiteVariant } from '@/config/variant';
 import {
-  MISSION_PRESETS,
   getMissionPreset,
   getMissionPresetsForVariant,
   isMissionPresetAvailableForVariant,
@@ -19,26 +18,23 @@ export const MISSION_PRESET_MIN_PANEL_MATCHES = 2;
  * can be denied. Both types derive from these lists so the runtime sets, the
  * unions, and the documented reason catalog in `docs/webmcp.mdx` stay aligned.
  */
-export const MISSION_PRESET_UNAVAILABLE_REASONS = [
-  'preset_incompatible',
-  'preset_not_entitled',
-  'target_cancellation_unsupported',
-] as const;
+import {
+  MISSION_PRESET_APPLY_DENY_REASONS,
+  MISSION_PRESET_UNAVAILABLE_REASONS,
+  MissionPresetCatalogError,
+  isMissionPresetId,
+  type MissionPresetApplyDenyReason,
+  type MissionPresetUnavailableReason,
+} from './webmcp-catalog-contracts';
 
-export const MISSION_PRESET_APPLY_DENY_REASONS = [
-  'malformed_arguments',
-  'unknown_preset',
-  'preset_incompatible',
-  'preset_not_entitled',
-  'app_destroyed',
-  'apply_failed',
-] as const;
-
-export type MissionPresetUnavailableReason =
-  (typeof MISSION_PRESET_UNAVAILABLE_REASONS)[number];
-
-export type MissionPresetApplyDenyReason =
-  (typeof MISSION_PRESET_APPLY_DENY_REASONS)[number];
+export {
+  MISSION_PRESET_APPLY_DENY_REASONS,
+  MISSION_PRESET_UNAVAILABLE_REASONS,
+  MissionPresetCatalogError,
+  isMissionPresetId,
+  type MissionPresetApplyDenyReason,
+  type MissionPresetUnavailableReason,
+};
 
 export interface MissionPresetCatalogItem {
   id: MissionPresetId;
@@ -59,6 +55,12 @@ export interface MissionPresetCatalogItem {
 export interface MissionPresetCatalogLiveState {
   variant: string;
   hasPremium: boolean;
+  /**
+   * The account may set a focus (Pro Business, API Business, Enterprise).
+   * A preset that `requiresFocus` is entitled only when this is true; an
+   * omitted value counts as false, so the answer fails closed.
+   */
+  hasFocus?: boolean;
   activePresetId: string | null;
   /**
    * When false, presets that would otherwise be available stay listed but are
@@ -85,16 +87,6 @@ export interface MissionPresetCatalogQuery {
   available?: boolean;
 }
 
-export class MissionPresetCatalogError extends Error {
-  public constructor(
-    public readonly reason: 'malformed_arguments' | 'invalid_variant',
-    message: string,
-  ) {
-    super(message);
-    this.name = 'MissionPresetCatalogError';
-  }
-}
-
 export interface MissionPresetApplyDecision {
   ok: boolean;
   reason?: MissionPresetApplyDenyReason;
@@ -104,8 +96,6 @@ export interface MissionPresetApplyDecision {
   monitorCompatible?: boolean;
   entitled?: boolean;
 }
-
-const PRESET_ID_SET = new Set<string>(MISSION_PRESETS.map((preset) => preset.id));
 
 function variantPanelSet(variant: string): Set<string> {
   const panels = VARIANT_DEFAULTS[variant] ?? VARIANT_DEFAULTS.full ?? [];
@@ -130,10 +120,6 @@ export function isMissionPresetMonitorCompatible(
   const preset = getMissionPreset(presetId);
   if (!preset || !isMissionPresetAvailableForVariant(preset, variant)) return false;
   return getMissionPresetPanelMatches(presetId, variant).length >= MISSION_PRESET_MIN_PANEL_MATCHES;
-}
-
-export function isMissionPresetId(value: unknown): value is MissionPresetId {
-  return typeof value === 'string' && PRESET_ID_SET.has(value);
 }
 
 function resolveEntitled(
@@ -174,7 +160,7 @@ export function buildMissionPresetCatalogItem(
   const panelIds = monitorCompatible
     ? resolvedPreset.panels.filter((panelId) => panelId === 'map' || matchingPanels.includes(panelId))
     : [];
-  const entitled = resolveEntitled(matchingPanels, live);
+  const entitled = resolveEntitled(matchingPanels, live) && (!preset.requiresFocus || live.hasFocus === true);
   const reason = unavailableReason({
     monitorCompatible,
     entitled,

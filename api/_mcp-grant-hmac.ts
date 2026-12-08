@@ -43,6 +43,13 @@ export interface GrantPayload {
   nonce: string;
   /** Absolute epoch milliseconds. */
   exp: number;
+  /** Explicit user opt-in for mcp:write scope (omitted when false/read-only). */
+  approvedWriteScope?: boolean;
+  /**
+   * Enterprise Managed Auth express setup: the Enterprise account the
+   * approving admin turned EMA on for (omitted on every ordinary sign-in).
+   */
+  emaAccountId?: string;
 }
 
 export class GrantConfigError extends Error {
@@ -98,7 +105,14 @@ export function readGrantSecret(env: NodeJS.ProcessEnv = process.env): string {
  */
 export async function signGrant(payload: GrantPayload, secret?: string): Promise<string> {
   const sec = secret ?? readGrantSecret();
-  const json = JSON.stringify({ userId: payload.userId, nonce: payload.nonce, exp: payload.exp });
+  const wirePayload = {
+    userId: payload.userId,
+    nonce: payload.nonce,
+    exp: payload.exp,
+    ...(payload.approvedWriteScope === true ? { approvedWriteScope: true } : {}),
+    ...(typeof payload.emaAccountId === 'string' && payload.emaAccountId ? { emaAccountId: payload.emaAccountId } : {}),
+  };
+  const json = JSON.stringify(wirePayload);
   const payloadBytes = ENC.encode(json);
   const key = await importHmacKey(sec);
   const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, payloadBytes));
@@ -160,7 +174,22 @@ export async function verifyGrant(token: string, secret?: string, now: number = 
   if (typeof p.userId !== 'string' || p.userId.length === 0) return { ok: false, reason: 'invalid-payload' };
   if (typeof p.nonce !== 'string' || p.nonce.length === 0) return { ok: false, reason: 'invalid-payload' };
   if (typeof p.exp !== 'number' || !Number.isFinite(p.exp)) return { ok: false, reason: 'invalid-payload' };
+  if (p.approvedWriteScope !== undefined && typeof p.approvedWriteScope !== 'boolean') {
+    return { ok: false, reason: 'invalid-payload' };
+  }
+  if (p.emaAccountId !== undefined && (typeof p.emaAccountId !== 'string' || p.emaAccountId.length === 0)) {
+    return { ok: false, reason: 'invalid-payload' };
+  }
   if (p.exp <= now) return { ok: false, reason: 'expired' };
 
-  return { ok: true, payload: { userId: p.userId, nonce: p.nonce, exp: p.exp } };
+  return {
+    ok: true,
+    payload: {
+      userId: p.userId,
+      nonce: p.nonce,
+      exp: p.exp,
+      ...(p.approvedWriteScope === true ? { approvedWriteScope: true } : {}),
+      ...(typeof p.emaAccountId === 'string' ? { emaAccountId: p.emaAccountId } : {}),
+    },
+  };
 }

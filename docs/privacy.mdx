@@ -1,11 +1,11 @@
 ---
-title: "World Monitor privacy policy and data handling"
+title: "Privacy Policy and Data Handling"
 description: "How World Monitor handles personal data: what we collect, subprocessors, AI query processing, cookies, retention, and GDPR and CCPA access and deletion rights."
 ---
 
 {/* REVIEW — operator based in the UAE (party naming decided 20 August 2026: "World Monitor", country only); effective date 20 August 2026 (DebugBear RUM and the self-hosted Umami collector disclosed, #6978/#5388). Still optional: (1) a dedicated privacy@ inbox vs support@; (2) PIPEDA coverage and a DPA are still open (#6638). NOT legal advice — a legal review is still recommended. */}
 
-_Last updated: 21 September 2026_
+_Last updated: 4 December 2026_
 
 **Download:** [PDF](https://www.worldmonitor.app/legal/privacy.pdf) · [Markdown](https://www.worldmonitor.app/docs/privacy.md)
 
@@ -18,30 +18,33 @@ This page is written in plain language and is not legal advice.
 - The basic dashboard works **without an account and without signup**.
 - We do not sell your personal data.
 - We use a small set of established subprocessors for authentication, payments, hosting, error monitoring, and AI analysis — listed in full below.
-- You can request access to, export of, or deletion of your account data at any time.
+- You can download or delete your account data yourself in **Settings → Account**, and turn product analytics off in **Settings → Display**. See [Data requests](#data-requests).
 
 ## Information we collect
 
-**Account information.** If you create an account or upgrade to Pro, our authentication providers (Clerk and WorkOS) process your email address, name, and login credentials. We store account identifiers and your plan/entitlement state in our database (Convex).
+**Account information.** If you create an account or upgrade to Pro, our authentication provider (Clerk) processes your email address, name, and login credentials. We store account identifiers and your plan/entitlement state in our database (Convex).
 
-**Payment information.** Subscriptions are processed by Dodo Payments, which acts as the merchant of record. Your full card details are entered with and held by the payment processor — **World Monitor never receives or stores your full card number.** We receive limited billing metadata (such as plan, status, country, and the last four digits) needed to manage your subscription.
+**Payment information.** Subscriptions are processed by Dodo Payments, which acts as the merchant of record. Your full card details are entered with and held by the payment processor — **World Monitor never receives or stores your full card number.** We receive limited billing metadata (such as plan, status, country, and the last four digits) needed to manage your subscription. When you subscribe, we also attach how you first reached World Monitor (see the `wm-acq` cookie below) to the subscription, so we can see which channels lead to paid plans.
 
 **Usage and diagnostics.** To keep the Service reliable we collect:
 
 - **Error and crash diagnostics** via Sentry (e.g. error messages, stack traces, browser and device type).
-- **Aggregate, privacy-oriented analytics** via Vercel Web Analytics, Cloudflare, and our self-hosted Umami instance (`abacus.worldmonitor.app`) — used to understand traffic patterns. These are designed to avoid cross-site tracking, and where configured are cookieless.
-- **Page-performance monitoring (RUM)** via DebugBear on a 10% sample of page loads. It receives the page path, viewport and device pixel ratio, navigation and web-vitals timings, and the user agent, along with the IP address inherent in any web request. **URL query parameters are not collected** — the dashboard state your address bar carries (map view, time range, selected layers) is not part of what DebugBear stores. It is used to find slow and unstable pages, not to identify or track you.
+- **Privacy-oriented product analytics** via Vercel Web Analytics, Cloudflare, and our self-hosted Umami instance (`abacus.worldmonitor.app`) — used to understand traffic patterns. These are designed to avoid cross-site tracking, and where configured are cookieless. For signed-in users, Umami events also carry your account identifier, plan, and subscription status, so we can see how each plan uses the product. Turning off **Product analytics** in **Settings → Display** stops Umami and Vercel Web Analytics events from that browser; a signed-in account keeps the choice on every device it signs in on. Umami records only on the World Monitor web domains, so the desktop app and self-hosted copies send it nothing.
+- **Page-performance monitoring (RUM)** via DebugBear on a 10% sample of page loads. It receives the page path, viewport and device pixel ratio, navigation and web-vitals timings, and the user agent, along with the IP address inherent in any web request, plus any browser errors raised on a sampled page (error messages, stack traces, and source URLs). **URL query parameters are not part of its page data** — the dashboard state your address bar carries (map view, time range, selected layers) is not stored with page views. A browser error report can still include the page address with its query string, so that dashboard state may appear in error data. DebugBear does not load while the address carries sign-in tokens, checkout or referral codes, or email parameters. It is used to find slow and unstable pages, not to identify or track you.
 - **Server and request logs** via Axiom and our hosting/CDN providers (Vercel, Cloudflare), including IP address, user agent, and request metadata, retained for security and debugging.
 
 **Content you submit to AI features.** When you use AI briefings, analysis, forecasts, or the research assistant, the text of your query and the relevant context are sent to our AI providers (Anthropic and, via OpenRouter, other model providers) to generate a response. Do not submit sensitive personal data into AI prompts.
+
+**Questions we ask you.** After you sign in, we may ask a few questions about you: what you mainly use World Monitor for, whether you use it for personal use or for work, who pays for it, your role and industry, and, in an optional free-text box, what you would use if World Monitor did not exist. If you cancel a subscription, we also keep the reason and comment you give, and whether you or someone else cancelled. Our payment provider, Dodo Payments, collects these when you cancel through it; if it has no reason, we may ask you ourselves. Answering is optional, and skipping a question does not change what you can use. We store the answers with your account in our database (Convex) and use them to understand who uses the Service and why, so we can shape plans and pricing. To do that, a weekly report generated by Anthropic reads the answers and cancellation reasons together with your plan, payment status, and usage. The answers and cancellation reasons are deleted when you delete your account. Our subscription and payment records keep the billing details but drop the reason and comment. The one exception is our archive of the raw notices Dodo Payments sent us before you asked us to delete your account: that archive is kept unchanged as a billing record, and a notice in it can include a cancellation reason or comment.
 
 **Preferences and alerts.** Settings such as saved locations, alert rules, and layer preferences are stored in your browser (local storage) and, for signed-in users, in our database (Convex).
 
 ## Cookies and local storage
 
-- **Essential** — authentication sessions (Clerk/WorkOS) and security use cookies or equivalent storage that are required for signed-in features to work.
+- **Essential** — authentication sessions (Clerk) and security use cookies or equivalent storage that are required for signed-in features to work.
 - **Preferences** — dashboard settings are stored locally in your browser.
 - **Analytics** — our analytics are designed to be privacy-friendly and, where configured, do not use tracking cookies.
+- **Acquisition source** — one first-party cookie, `wm-acq`, kept for 90 days on `worldmonitor.app`, records how you first arrived: the campaign tags in the link (`utm_source`, `utm_medium`, `utm_campaign`), the domain of the referring site (not the page), the type of page you landed on, and the date. It is sent with a checkout so the subscription records the channel. It is not shared with advertisers or used on other sites.
 
 ## Data Processing Addendum
 
@@ -49,26 +52,27 @@ If you use the Service to process personal data and need a processor agreement, 
 
 ## Subprocessors
 
-We share personal data only with service providers that process it on our behalf to run the Service. The table also names the one analytics collector we host ourselves, so it can be reconciled against anything you see in a network log:
+We share personal data only with the service providers below, which process it on our behalf to run the Service. Each row says what personal data reaches that provider. The table also names the one analytics collector we host ourselves, so it can be reconciled against anything you see in a network log.
 
-| Provider | Purpose |
-|----------|---------|
-| Clerk | Authentication and account management |
-| WorkOS | Authentication, OAuth, and enterprise/agent sign-in |
-| Convex | Application database (accounts, entitlements, alerts, preferences) |
-| Dodo Payments | Payment processing and subscription billing (merchant of record) |
-| Sentry | Error and crash monitoring |
-| DebugBear | Real-user page-performance monitoring (10% sample) |
-| Umami (self-hosted, `abacus.worldmonitor.app`) | Product analytics on our own infrastructure — no third party receives this data |
-| Upstash | Rate-limit and cache store; rate-limit keys are derived from your IP address |
-| Railway | Container hosting for our analytics service and for notification delivery |
-| Mintlify | Documentation site hosting (`worldmonitor.app/docs`, including this page) |
-| Vercel | Application hosting and web analytics |
-| Cloudflare | Content delivery, edge security, bot challenges (Turnstile), and web analytics |
-| Axiom | Application logging and observability |
-| Anthropic | AI model provider for analysis and briefings |
-| OpenRouter | AI model routing for analysis and forecasts |
-| Resend | Transactional email delivery |
+| Provider | Purpose | Personal data it processes |
+|----------|---------|----------------------------|
+| Clerk | Authentication and account management | Name, email address, login credentials, and session tokens |
+| Convex | Application database (accounts, billing records, entitlements, API keys, alerts, preferences) | Account identifiers, name and email address, subscription and payment records (including payment-provider customer details), plan and entitlement state, API keys (stored as hashes), alert rules and the destinations you connect, saved preferences, answers to the questions we ask you and the reasons you give for cancelling, and messages you send through our contact forms |
+| Dodo Payments | Payment processing and subscription billing (merchant of record) | Name, email address, billing details, and card details, which Dodo Payments holds; we receive the plan, status, country, and last four digits. We also send your account email and name to fill in the checkout form (you can change both there), and how you first arrived (campaign tags, referring domain, landing page type). If you cancel, it collects the reason and comment you give and sends them to us |
+| Sentry | Error and crash monitoring | Error messages, stack traces, browser and device type, and the IP address inherent in any web request |
+| DebugBear | Real-user page-performance monitoring (10% sample of page loads) | Page path, viewport, navigation and web-vitals timings, user agent, IP address, and browser errors on a sampled page (error messages, stack traces, and source URLs) |
+| Umami (self-hosted, `abacus.worldmonitor.app`) | Product analytics, running in our own Railway project — no analytics vendor receives this data | Page views and product events, with the browser and device details a web request carries; for signed-in users, your account identifier, plan, and subscription status |
+| Upstash | Rate-limit and cache store | Rate-limit keys derived from your IP address, cached entitlement records, and short-lived cached responses |
+| Railway | Container hosting for our background services: alert and digest delivery, the data relay (including the widget builder), and our Umami analytics instance and its database | Alert and digest content and the destination identifiers it is delivered to, prompts you send to the widget builder, and the Umami analytics events stored in its database (including, for signed-in users, your account identifier, plan, and subscription status) |
+| Mintlify | Documentation site hosting (`worldmonitor.app/docs`, including this page) | IP address and user agent of documentation page requests |
+| Vercel | Application and API hosting, and web analytics | IP address, user agent, and request metadata, and the content of API requests and responses in transit |
+| Cloudflare | Content delivery, edge security, bot challenges (Turnstile), web analytics, and object storage (R2) | IP address, user agent, request metadata, and Turnstile challenge signals |
+| Axiom | Application logging and observability | IP address and approximate location (city, region), user agent, referrer, request metadata, and your account identifier |
+| Anthropic | AI model provider for analysis, briefings, the widget builder, and our weekly product-research report | The text of your AI queries and the context sent with them; for the product-research report, your answers to the questions we ask you, the reasons you give for cancelling, and your account identifier, plan, payment status, and usage |
+| OpenRouter | AI model routing for analysis and forecasts; it passes each request to the model provider it routes to | The text of your AI queries and the context sent with them |
+| Resend | Transactional and new-account lifecycle email delivery | Recipient email address, email content, and delivery and link-click metadata |
+
+We give at least 30 days' notice before a new subprocessor starts processing personal data, as set out in section 8 of the [Data Processing Addendum](/dpa).
 
 ## Where your alerts go
 
@@ -78,7 +82,11 @@ Those destinations are not our subprocessors: they receive your alerts because y
 
 ## How we use information
 
-We use the information above to operate and secure the Service, authenticate users, process subscriptions, generate AI analysis you request, communicate with you about your account, and improve reliability and performance. We rely on legitimate interests, contract performance, and — where applicable — your consent as the legal bases for this processing.
+We use the information above to operate and secure the Service, authenticate users, process subscriptions, generate AI analysis you request, communicate with you about your account, understand who uses the Service and why so we can shape plans and pricing, and improve reliability and performance. We rely on legitimate interests, contract performance, and — where applicable — your consent as the legal bases for this processing.
+
+**Product and lifecycle email to new accounts.** For accounts created after this update, we send a short series of product and lifecycle emails — welcome messages, setup help, and digest trial reminders — relying on our legitimate interests in helping new accounts set up and use the Service. Existing accounts created before this update are not enrolled in this new-account sequence. Separately, transactional unfinished-checkout reminders may be sent to any account that starts a checkout and does not finish it. Every lifecycle and checkout-reminder email includes a one-click unsubscribe link so you can opt out at any time.
+
+**Per-user email click recording.** When you click a link in a brief, alert, lifecycle, or unfinished-checkout reminder email, Resend notifies us and we record that click against your account identifier in Convex so we can see which emails are useful. Open tracking is disabled on our sending domain. Using the one-click unsubscribe link in an email stops future emails in that category (and stops click recording on future emails); you can also request opt-out or deletion of recorded click events at [support@worldmonitor.app](mailto:support@worldmonitor.app) or by deleting your account.
 
 ## Data retention
 
@@ -86,7 +94,23 @@ We keep account and subscription data for as long as your account is active and 
 
 ## Your rights
 
-Depending on where you live (including under the EU/UK GDPR and the California CCPA/CPRA), you may have the right to access, correct, export, or delete your personal data, and to object to or restrict certain processing. Signed-in users can delete their World Monitor account from **Avatar → Plan & billing → Delete account** by typing `DELETE`; see [Accounts](/accounts). If you cannot sign in, write from the account email to [support@worldmonitor.app](mailto:support@worldmonitor.app) so we can confirm the Clerk user id. Anonymous dashboard use has no server account — clear local site data instead. To exercise any of these rights, contact us at [support@worldmonitor.app](mailto:support@worldmonitor.app). You also have the right to complain to your local data protection authority.
+Depending on where you live (including under the EU/UK GDPR and the California CCPA/CPRA), you may have the right to access, correct, export, or delete your personal data, and to object to or restrict certain processing. Signed-in users can delete their World Monitor account from **Avatar → Plan & billing → Delete account** by typing `DELETE`; see [Accounts](/accounts). If you cannot sign in, write from the account email to [support@worldmonitor.app](mailto:support@worldmonitor.app) so we can confirm the Clerk user id. Anonymous dashboard use has no server account — clear local site data instead. Self-serve download, deletion and analytics opt-out are described under [Data requests](#data-requests). For anything else, contact us at [support@worldmonitor.app](mailto:support@worldmonitor.app). You also have the right to complain to your local data protection authority.
+
+## Data requests
+
+**Download your data.** Signed-in users can download a JSON copy of the data their account stores from **Avatar → Plan & billing → Your data → Download my data**. It holds your profile and preferences, alert rules and connected channels, API key, embed key and MCP client records, referral, subscription, payment and team-invitation records, your company-monitoring watchlist, and the emails we sent you, plus waitlist, contact-form and email-suppression entries under your verified email. Credential values (key hashes, pairing tokens, webhook secrets, push keys) are replaced with `[redacted credential]`. The email addresses of people who used your referral link are left out, because they are not your data. Server logs, error reports, product analytics, company-monitoring research results and payment webhook records are not in the file; ask for them at [support@worldmonitor.app](mailto:support@worldmonitor.app).
+
+**Delete your account.** **Avatar → Plan & billing → Delete account**, then type `DELETE`. See [Accounts](/accounts) for what is removed and what billing law requires us to keep.
+
+**Object or opt out.** Turn off **Product analytics** in **Settings → Display** to stop account-linked analytics. Every lifecycle and reminder email carries a one-click unsubscribe link. To object to any other processing, write to support.
+
+**Who can ask.** For requests sent to support, we act on a request sent from the email address of the account it concerns, and we send account data only to that address. If no account uses the address a request comes from, we reply saying so. We answer within one month.
+
+**MCP and OAuth access.** An AI client connected through the [MCP server](/mcp-overview) asks for scopes during sign-in. `mcp` allows every read tool. `mcp:write` adds only the tools that change your account: following investigation alerts, pinning investigations, and voting on them. A client that requests only `mcp` is read-only. Revoke a client that signed in with your account in **Settings → AI agents**. A client you connected with an API key stops working when you revoke that key in **Settings → API keys**. Deleting your account revokes every grant and token.
+
+**Using World Monitor without an account.** The dashboard works without an account. World Monitor is open source: a [self-hosted](/self-hosting) copy runs on your own servers with your own keys, and `VITE_ANALYTICS_ENABLED=false` keeps the analytics script off its pages. The [desktop app](/desktop-app) runs its data handlers locally; when a handler fails it falls back to our cloud. Without sign-in or a World Monitor key that fallback carries no account and reaches public data only, but each request still reaches our servers with your IP address and standard request headers, as do the app's update checks.
+
+This page, the [Data Processing Addendum](/dpa) and the [Terms](/terms) are our answer to privacy and security questionnaires. We do not fill in custom questionnaires for individual accounts.
 
 ## International transfers
 

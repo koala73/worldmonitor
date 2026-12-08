@@ -78,6 +78,7 @@ describe('Telegram loader access', () => {
       );
       const { loader, panel } = create();
       const load = loader.loadTelegramIntel();
+      await vi.waitFor(() => expect(state.fetch).toHaveBeenCalledOnce());
       state.premium = false;
       clearTelegramIntelCache();
       state.premium = true;
@@ -103,5 +104,23 @@ describe('Telegram loader access', () => {
     resolve(feed);
     await load;
     expect(panel.setData).not.toHaveBeenCalled();
+  });
+
+  it('ignores AbortError from caller signal without blanking the panel or logging an error', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const controller = new AbortController();
+      state.fetch.mockImplementationOnce((_limit: number, sig?: AbortSignal) => new Promise((_resolve, reject) => {
+        sig?.addEventListener('abort', () => reject(sig.reason ?? new DOMException('Aborted', 'AbortError')), { once: true });
+      }));
+      const { loader, panel } = create();
+      const load = loader.loadTelegramIntel(controller.signal);
+      controller.abort(new DOMException('Refresh lane lease expired', 'AbortError'));
+      await load;
+      expect(panel.setData).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

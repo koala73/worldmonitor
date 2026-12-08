@@ -20,7 +20,7 @@ import { ValidationError } from '../../../../src/generated/server/worldmonitor/e
 import { isAssignedCountryCode } from '../../../../shared/country-code-resolve';
 import { cachedFetchJsonWithMeta, readCachedJson } from '../../../_shared/redis';
 import { SeedUnavailableError } from '../../../_shared/required-seed';
-import ISO3_TO_ISO2 from '../../../../shared/iso3-to-iso2.json';
+import ISO3_TO_ISO2 from '../../../../scripts/shared/iso3-to-iso2.json';
 import {
   WORLD_BANK_DEFAULT_CACHE_COUNTRY,
   WORLD_BANK_LOOKBACKS,

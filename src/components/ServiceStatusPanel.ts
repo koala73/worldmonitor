@@ -32,11 +32,31 @@ export class ServiceStatusPanel extends Panel {
 
   private lastServicesJson = '';
 
-  public async fetchStatus(): Promise<boolean> {
+  public async fetchStatus(signal?: AbortSignal): Promise<boolean> {
+    if (this.signal.aborted || signal?.aborted) return false;
+    let requestSignal: AbortSignal = this.signal;
+    let cleanupSignals: (() => void) | undefined;
+    if (signal) {
+      const panelSignal = this.signal;
+      const runController = new AbortController();
+      const onPanelAbort = (): void => runController.abort(panelSignal.reason);
+      const onCallerAbort = (): void => runController.abort(signal.reason);
+      panelSignal.addEventListener('abort', onPanelAbort, { once: true });
+      signal.addEventListener('abort', onCallerAbort, { once: true });
+      requestSignal = runController.signal;
+      cleanupSignals = () => {
+        panelSignal.removeEventListener('abort', onPanelAbort);
+        signal.removeEventListener('abort', onCallerAbort);
+      };
+    }
     let keptLastGood = false;
+    let aborted = false;
     try {
-      const data = await fetchServiceStatuses();
-      if (!this.element?.isConnected) return false;
+      const data = await fetchServiceStatuses(requestSignal);
+      if (requestSignal.aborted || !this.element?.isConnected) {
+        aborted = true;
+        return false;
+      }
       if (!data.success || data.services.length === 0) {
         if (this.services.length > 0) {
           keptLastGood = true;
@@ -52,15 +72,21 @@ export class ServiceStatusPanel extends Panel {
       this.error = null;
       return changed;
     } catch (err) {
-      if (this.isAbortError(err)) return false;
+      if (requestSignal.aborted || this.isAbortError(err)) {
+        aborted = true;
+        return false;
+      }
       if (!this.element?.isConnected) return false;
       this.error = t('common.failedToLoad');
       console.error('[ServiceStatus] Fetch error:', err);
       return true;
     } finally {
-      this.loading = false;
-      if (this.element?.isConnected && !keptLastGood) {
-        this.render();
+      cleanupSignals?.();
+      if (!aborted) {
+        this.loading = false;
+        if (this.element?.isConnected && !keptLastGood) {
+          this.render();
+        }
       }
     }
   }
@@ -111,17 +137,17 @@ export class ServiceStatusPanel extends Panel {
     const outage = services.filter(s => s.status === 'outage').length;
 
     return h('div', { className: 'service-status-summary' },
-      h('div', { className: 'summary-item operational' },
-        h('span', { className: 'summary-count' }, String(operational)),
-        h('span', { className: 'summary-label' }, t('components.serviceStatus.ok')),
+      h('div', { className: 'summary-item panel-stat operational' },
+        h('span', { className: 'summary-count panel-stat-value' }, String(operational)),
+        h('span', { className: 'summary-label panel-stat-label' }, t('components.serviceStatus.ok')),
       ),
-      h('div', { className: 'summary-item degraded' },
-        h('span', { className: 'summary-count' }, String(degraded)),
-        h('span', { className: 'summary-label' }, t('components.serviceStatus.degraded')),
+      h('div', { className: 'summary-item panel-stat degraded' },
+        h('span', { className: 'summary-count panel-stat-value' }, String(degraded)),
+        h('span', { className: 'summary-label panel-stat-label' }, t('components.serviceStatus.degraded')),
       ),
-      h('div', { className: 'summary-item outage' },
-        h('span', { className: 'summary-count' }, String(outage)),
-        h('span', { className: 'summary-label' }, t('components.serviceStatus.outage')),
+      h('div', { className: 'summary-item panel-stat outage' },
+        h('span', { className: 'summary-count panel-stat-value' }, String(outage)),
+        h('span', { className: 'summary-label panel-stat-label' }, t('components.serviceStatus.outage')),
       ),
     );
   }
@@ -129,10 +155,10 @@ export class ServiceStatusPanel extends Panel {
 
   private buildFilters(): HTMLElement {
     const categories: CategoryFilter[] = ['all', 'cloud', 'dev', 'comm', 'ai', 'saas'];
-    return h('div', { className: 'service-status-filters' },
+    return h('div', { className: 'panel-filters service-status-filters' },
       ...categories.map(key =>
         h('button', {
-          className: `status-filter-btn ${this.filter === key ? 'active' : ''}`,
+          className: `panel-filter status-filter-btn ${this.filter === key ? 'active' : ''}`,
           dataset: { filter: key },
           onClick: () => this.setFilter(key),
         }, getCategoryLabel(key)),

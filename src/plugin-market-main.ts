@@ -1,7 +1,12 @@
+import './bootstrap/abort-signal-fallbacks';
+import './bootstrap/dom-fallbacks';
 import './styles/plugin-market.css';
+import './styles/plugin-refusal.css';
+import { parseMcpToolRefusal, renderMcpRefusalCard } from '../shared/mcp-refusal-ui';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { terminalChart } from '@/utils/terminal-chart';
 import { miniSparkline } from '@/utils/sparkline';
+import { loaderHostChannel } from './plugin-host-channel';
 
 type RecordValue = Record<string, unknown>;
 const record = (value: unknown): RecordValue =>
@@ -23,6 +28,32 @@ function mount(): void {
   const usage = document.getElementById('marketUsage')!;
   const snapshot = document.getElementById('marketSnapshot')!;
   const send = (message: object) => window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
+  const reportSize = () => {
+    const height = document.body.classList.contains('wm-market-refusal-only')
+      ? Math.ceil(document.body.getBoundingClientRect().height)
+      : document.documentElement.scrollHeight;
+    send({
+      method: 'ui/notifications/size-changed',
+      params: { height },
+    });
+  };
+  let openLinks = false;
+  let hasLoadedData = false;
+  let nextId = 2;
+  const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  const request = (method: string, params: object): Promise<unknown> => {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error('Host request timed out')); }, 30_000);
+      pending.set(id, { resolve, reject, timer });
+      send({ id, method, params });
+    });
+  };
+  const applyInitializeResult = (initResult: unknown): void => {
+    const initObj = record(initResult);
+    openLinks = Boolean(record(initObj.hostCapabilities).openLinks);
+    theme(initObj.hostContext);
+  };
   const node = (tag: string, className: string, value = ''): HTMLElement => {
     const element = document.createElement(tag);
     element.className = className;
@@ -73,6 +104,36 @@ function mount(): void {
   };
 
   const render = (result: RecordValue): void => {
+    const allocation = record(record(result._meta)['worldmonitor/usage']);
+    const remaining = number(allocation.remaining);
+    const windowsRemaining = number(allocation.windowsRemaining);
+    const finalWindow = windowsRemaining === 0 && remaining != null && remaining > 0
+      ? ' (final session window today)'
+      : '';
+    const isCalls = allocation.unit === 'calls';
+    const unitOk = allocation.unit === 'requests' || isCalls;
+    usage.hidden = !unitOk || !text(allocation.resetsAt) ||
+      (allocation.remaining !== null && (remaining == null || remaining < 0));
+    const unitLabel = isCalls ? 'cached-data calls' : 'panel requests';
+    usage.textContent = usage.hidden ? '' : (remaining == null ? `Unlimited ${unitLabel}.` : `${remaining} ${unitLabel} remaining${finalWindow}.`) +
+      ' Resets ' + text(allocation.resetsAt) + '. Navigation and chart expansion reuse loaded data.';
+    if (result.isError === true) {
+      const refusal = parseMcpToolRefusal(result, { fallbackMessage: 'Market data unavailable.' })!;
+      document.body.classList.toggle('wm-market-refusal-only', !hasLoadedData);
+      const card = renderMcpRefusalCard(refusal, {
+        openLinks,
+        asBanner: hasLoadedData,
+        requestOpenLink: async (url) => {
+          const reply = await request('ui/open-link', { url }) as { isError?: boolean } | undefined;
+          if (reply && typeof reply === 'object' && reply.isError === true) throw new Error('Host refused link');
+        },
+        onLayoutChange: reportSize,
+      });
+      status.replaceChildren(card);
+      reportSize();
+      return;
+    }
+    document.body.classList.remove('wm-market-refusal-only');
     content.replaceChildren();
     const structured = record(result.structuredContent);
     const projected = Object.prototype.hasOwnProperty.call(structured, 'projection');
@@ -91,14 +152,8 @@ function mount(): void {
         if (Object.keys(payload).length) break;
       }
     }
-    const allocation = record(record(result._meta)['worldmonitor/usage']);
-    const remaining = number(allocation.remaining);
-    usage.hidden = allocation.unit !== 'requests' || !text(allocation.resetsAt) ||
-      (allocation.remaining !== null && (remaining == null || remaining < 0));
-    usage.textContent = usage.hidden ? '' : (remaining == null ? 'Unlimited panel requests.' : remaining + ' panel requests remaining.') +
-      ' Resets ' + text(allocation.resetsAt) + '. Navigation and chart expansion reuse loaded data.';
     snapshot.textContent = text(payload.cached_at) ? 'Snapshot ' + text(payload.cached_at) + (payload.stale ? ' (stale)' : '') : '';
-    if (result.isError || payload.error || payload._budget_exceeded || payload._jmespath_error || !Object.keys(payload).length) {
+    if (payload.error || payload._budget_exceeded || payload._jmespath_error || !Object.keys(payload).length) {
       status.textContent = text(payload.error) || (payload._budget_exceeded ? 'Response too large. Narrow the market request.' :
         payload._jmespath_error ? 'Projection unavailable. Remove the projection and retry.' : 'Market data unavailable. Ask again to retry.');
       return;
@@ -239,19 +294,28 @@ function mount(): void {
       }
       content.append(section);
     }
+    hasLoadedData = count > 0 || flowCount > 0 || score != null;
     status.textContent = count ? count + ' loaded quotes. Select a chart row to expand its details.' + (flowStatus ? ' ' + flowStatus : '') :
       flowStatus ? flowStatus :
       projected ? 'This projection contains no quote groups. Request market data without this projection.' :
         groups.some(group => omittedByBudget(group.key, group.list)) ? 'Quotes omitted to fit the response budget.' : 'No market quotes available in this response.';
   };
 
-  window.addEventListener('message', event => {
+  const onHostMessage = (event: MessageEvent): void => {
     if (event.source !== window.parent) return;
     const message = record(event.data);
     if (message.jsonrpc !== '2.0') return;
+    if (!message.method && typeof message.id === 'number' && pending.has(message.id)) {
+      const call = pending.get(message.id)!;
+      pending.delete(message.id);
+      clearTimeout(call.timer);
+      if (message.error) call.reject(new Error(text(record(message.error).message) || 'Host request failed'));
+      else call.resolve(message.result);
+      return;
+    }
     if (message.id === 1) {
       if (message.error) { status.textContent = 'The host connection is unavailable. Reload to retry.'; return; }
-      theme(record(message.result).hostContext);
+      applyInitializeResult(message.result);
       send({ method: 'ui/notifications/initialized', params: {} });
     } else if (message.method === 'ui/notifications/tool-result') {
       const params = record(message.params);
@@ -259,12 +323,23 @@ function mount(): void {
     } else if (message.method === 'ui/notifications/host-context-changed') {
       theme(record(message.params).hostContext ?? message.params);
     }
-  });
-  const resize = new ResizeObserver(() => send({
-    method: 'ui/notifications/size-changed', params: { height: document.documentElement.scrollHeight },
-  }));
+  };
+  const resize = new ResizeObserver(reportSize);
   resize.observe(document.body);
-  window.addEventListener('pagehide', () => resize.disconnect(), { once: true });
+  window.addEventListener('pagehide', () => {
+    resize.disconnect();
+    for (const call of pending.values()) { clearTimeout(call.timer); call.reject(new Error('Market view closed.')); }
+    pending.clear();
+  }, { once: true });
+  const channel = loaderHostChannel();
+  if (channel) {
+    channel.initialized.then(result => {
+      applyInitializeResult(result);
+      channel.adopt(onHostMessage);
+    }, () => { status.textContent = 'The host connection is unavailable. Reload to retry.'; });
+    return;
+  }
+  window.addEventListener('message', onHostMessage);
   send({ id: 1, method: 'ui/initialize', params: {
     protocolVersion: '2026-01-26', appInfo: { name: 'worldmonitor-market-radar', version: '2.0.0' }, appCapabilities: {},
   } });

@@ -63,6 +63,25 @@ async function callTool(name: string, args: unknown, fetchImpl?: typeof globalTh
 }
 
 describe('get_intel_timeline country pre-flight (WORLDMONITOR-10R)', () => {
+  it('forwards the opaque cursor and returns an empty page with continuation', async () => {
+    const cursor = 'opaque+/=?cursor';
+    const res = await callTool('get_intel_timeline', { domain: 'conflict', cursor }, async (input) => {
+      assert.equal(new URL(String(input)).searchParams.get('cursor'), cursor);
+      return new Response(JSON.stringify({ records: [], partial: true, upstreamUnavailable: false, nextCursor: 'older-page' }), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    const parsed = await res.json();
+    assert.equal(parsed.error, undefined);
+    assert.equal(parsed.result.structuredContent.nextCursor, 'older-page');
+  });
+
+  it('rejects oversized cursors before the downstream fetch', async () => {
+    const res = await callTool('get_intel_timeline', { domain: 'conflict', cursor: 'x'.repeat(4097) });
+    const parsed = await res.json();
+    assert.equal(parsed.error.code, -32602);
+  });
+
   it('rejects a country that is not ISO 3166-1 alpha-2 without a round-trip', async () => {
     // Positive control for the guard's other half: `normalizeCountry` only
     // trims + uppercases (#7170 fixed `"ua"`), so `"Ukraine"` still fails the
@@ -102,6 +121,44 @@ describe('get_intel_timeline country pre-flight (WORLDMONITOR-10R)', () => {
     });
     assert.equal(fetched, true);
   });
+});
+
+describe('get_intel_timeline region scope', () => {
+  const ok = () => new Response(
+    JSON.stringify({ records: [], partial: false, upstreamUnavailable: false, nextCursor: '' }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
+
+  it('forwards a region alone (lowercased) as the only scope', async () => {
+    let url: URL | undefined;
+    const res = await callTool('get_intel_timeline', { region: ' Southern-Africa ', domain: 'conflict' }, async (input) => {
+      url = new URL(String(input));
+      return ok();
+    });
+    assert.equal((await res.json()).error, undefined);
+    assert.equal(url?.searchParams.get('region'), 'southern-africa');
+    assert.equal(url?.searchParams.get('domain'), 'conflict');
+
+    let regionOnly = false;
+    await callTool('get_intel_timeline', { region: 'mena' }, async (input) => {
+      regionOnly = new URL(String(input)).searchParams.get('region') === 'mena';
+      return ok();
+    });
+    assert.equal(regionOnly, true, 'region satisfies the scope requirement');
+  });
+
+  for (const [label, args, field] of [
+    ['a malformed slug', { region: 'southern_africa' }, 'region'],
+    ['region with country', { region: 'mena', country: 'EG' }, 'region'],
+    ['region with cursor', { region: 'mena', cursor: 'abc' }, 'cursor'],
+  ] as const) {
+    it(`rejects ${label} locally with -32602`, async () => {
+      const res = await callTool('get_intel_timeline', args);
+      const parsed = await res.json();
+      assert.equal(parsed.error.code, -32602);
+      assert.deepEqual(parsed.error.data.violations.map((v: { field: string }) => v.field), [field]);
+    });
+  }
 });
 
 describe('search_intel_history country pre-flight (WORLDMONITOR-10R)', () => {

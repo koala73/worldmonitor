@@ -20,6 +20,7 @@ export type AttributionSourceType =
   | 'ais'             // AIS-relay / Portwatch DWT calibration
   | 'satellite'       // Sentinel / Landsat / commercial EO
   | 'press'           // wire / outlet coverage
+  | 'curated'         // hand-curated registry
   | 'classifier'      // internal LLM/heuristic classifier
   | 'derived';        // computed from other sources
 
@@ -73,6 +74,7 @@ const SOURCE_LABEL: Record<AttributionSourceType, string> = {
   ais: 'AIS calibration',
   satellite: 'satellite imagery',
   press: 'press / wire',
+  curated: 'curated registry',
   classifier: 'evidence classifier',
   derived: 'derived metric',
 };
@@ -121,13 +123,13 @@ export const ATTRIBUTION_FOOTER_CSS = `
   .panel-attribution-footer {
     margin-top: 8px;
     padding-top: 6px;
-    border-top: 1px solid rgba(255,255,255,0.05);
-    font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-    color: var(--text-dim, #888);
+    border-top: 1px solid var(--border-subtle);
+    font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+    color: var(--text-dim);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--tracking-caps);
   }
-  .panel-attribution-footer .attr-credit { color: var(--text-dim, #888); text-decoration: none; }
+  .panel-attribution-footer .attr-credit { color: var(--text-dim); text-decoration: none; }
   .panel-attribution-footer .attr-credit:hover { text-decoration: underline; }
 </style>
 `;

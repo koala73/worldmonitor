@@ -19,6 +19,7 @@ import { loadEnvFile, CHROME_UA, runSeed, withRetry } from './_seed-utils.mjs';
 import { DAY_MIN, tokensToContentMeta } from './_content-age-helpers.mjs';
 import { getOptionalUpstashCreds, upstashCommand } from './_upstash-rest.mjs';
 import countryCentroids from './data/country-centroids.json' with { type: 'json' };
+import { calendarIsoDate } from './_calendar-date.mjs';
 
 loadEnvFile(import.meta.url);
 
@@ -29,6 +30,8 @@ export const ARRIVALS_CANONICAL_KEY = 'displacement:cross-border:v1';
 export const ARRIVALS_ACTIVATION_KEY = 'seed-activated:displacement:cross-border';
 // Per-country report history, kept out of the public payload.
 export const ARRIVALS_HISTORY_KEY = 'displacement:cross-border:history:v1';
+const HISTORY_TTL_SECONDS = 30 * 24 * 60 * 60;
+const HISTORY_RETENTION_DAYS = 180;
 const ODP = 'https://data.unhcr.org/population/get';
 const CACHE_TTL_SECONDS = 3 * 24 * 60 * 60;
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -155,8 +158,8 @@ export function latestByCountry(rows) {
   for (const row of rows ?? []) {
     const name = String(row?.geomaster_name ?? '').trim();
     const individuals = Number(row?.individuals);
-    const date = String(row?.date ?? '').slice(0, 10);
-    if (!name || !Number.isFinite(individuals) || individuals < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const date = calendarIsoDate(String(row?.date ?? '').slice(0, 10));
+    if (!name || !Number.isFinite(individuals) || individuals < 0 || !date) continue;
     const prev = byCountry.get(name);
     if (prev && (prev.date > date || (prev.date === date && prev.individuals >= individuals))) continue;
     const lat = Number(row.centroid_lat);
@@ -250,8 +253,10 @@ export function dedupeSeries(points) {
 export function advanceHistory(previousPoints, date, individuals) {
   const points = Array.isArray(previousPoints) ? previousPoints.filter((p) => Array.isArray(p) && p.length === 2) : [];
   const last = points.at(-1);
+  // A report older than the newest stored one is stale: no change, history untouched.
+  if (last && date < last[0]) return { history: points.slice(-HISTORY_POINTS), change: undefined };
   if (!last || date > last[0]) points.push([date, individuals]);
-  else if (date === last[0]) points[points.length - 1] = [date, individuals];
+  else points[points.length - 1] = [date, individuals];
   const trimmed = points.slice(-HISTORY_POINTS);
   const prior = trimmed.length >= 2 ? trimmed.at(-2) : null;
   return {
@@ -261,15 +266,23 @@ export function advanceHistory(previousPoints, date, individuals) {
 }
 
 async function readPreviousHistory() {
+  const creds = getOptionalUpstashCreds();
+  if (!creds) return {};
+  // A failed read must fail the run: starting fresh would publish over the stored history.
+  let raw;
   try {
-    const creds = getOptionalUpstashCreds();
-    if (!creds) return {};
-    const raw = await upstashCommand(creds, ['GET', ARRIVALS_HISTORY_KEY]);
+    // upstashCommand returns the whole Upstash body; the stored string is its `result`.
+    ({ result: raw } = await upstashCommand(creds, ['GET', ARRIVALS_HISTORY_KEY]));
+  } catch (err) {
+    throw new Error(`cross-border history read failed: ${err?.message || err}`);
+  }
+  if (raw == null) return {}; // first run, or the key expired
+  try {
     const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
     const data = value?.data ?? value;
     return data?.history && typeof data.history === 'object' ? data.history : {};
   } catch (err) {
-    console.warn(`  WARN: previous cross-border history unreadable, starting fresh: ${err?.message || err}`);
+    console.warn(`  WARN: stored cross-border history is not JSON, starting fresh: ${err?.message || err}`);
     return {};
   }
 }
@@ -344,7 +357,7 @@ async function buildTrend(situation, nowMs) {
       const date = p.data_date ?? (p.year && p.month ? `${p.year}-${String(p.month).padStart(2, '0')}-01` : null);
       return [date, Number(p.individuals)];
     })
-    .filter(([date, n]) => /^\d{4}-\d{2}-\d{2}$/.test(date ?? '') && Number.isFinite(n)))
+    .filter(([date, n]) => calendarIsoDate(date) && Number.isFinite(n)))
     .slice(-TREND_POINTS);
   if (points.length === 0) return undefined;
   if (isFlow) {
@@ -390,10 +403,13 @@ export async function fetchCrossBorderArrivals({ nowMs = Date.now(), previousHis
       }
     }
   }));
-  // A situation that failed today keeps its history, so one bad day does not reset its change figures.
-  const failedIds = new Set(SITUATIONS.filter((s) => !results.some((r) => r.id === s.id)).map((s) => s.id));
+  // A country missing today (failed situation, or left out of one report) keeps its history,
+  // so its change figure resumes when it reappears. Entries silent for HISTORY_RETENTION_DAYS expire.
+  const retainFrom = daysAgo(nowMs, HISTORY_RETENTION_DAYS);
   for (const [key, points] of Object.entries(history ?? {})) {
-    if (failedIds.has(key.split('|')[0]) && !(key in nextHistory)) nextHistory[key] = points;
+    if (key in nextHistory || !Array.isArray(points)) continue;
+    const lastDate = points.at(-1)?.[0];
+    if (typeof lastDate === 'string' && lastDate >= retainFrom) nextHistory[key] = points;
   }
   if (failures.length) console.warn(`  ODP: ${failures.length} situation(s) unavailable: ${failures.join('; ')}`);
   results.sort((a, b) => SITUATIONS.findIndex((s) => s.id === a.id) - SITUATIONS.findIndex((s) => s.id === b.id));
@@ -445,11 +461,13 @@ export const seedOptions = {
   extraKeys: [{
     key: ARRIVALS_HISTORY_KEY,
     // Outlives the canonical key so a few failed days do not reset the change figures.
-    ttl: 30 * 24 * 60 * 60,
+    ttl: HISTORY_TTL_SECONDS,
     transform: (data) => ({ history: data?.history ?? {} }),
     allowPrePublishFields: ['history'],
     declareRecords: (data) => Object.keys(data?.history ?? {}).length,
   }],
+  // A failed run would otherwise cut the history back to the canonical key's TTL.
+  preserveKeyTtls: [{ key: ARRIVALS_HISTORY_KEY, ttlSeconds: HISTORY_TTL_SECONDS }],
   afterPublish: markActivated,
 };
 

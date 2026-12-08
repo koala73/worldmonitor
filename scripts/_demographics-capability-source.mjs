@@ -539,14 +539,17 @@ export function demographicsContentMeta(payload) {
 }
 
 export function demographicsStageCoverageMeta(payload) {
-  const statuses = Object.values(payload?.stages || {}).map((stage) => stage?.status);
-  const freshCount = statuses.filter((status) => status === 'fresh').length;
-  const total = Object.keys(STAGE_DEFINITIONS).length;
+  const stageNames = Object.keys(STAGE_DEFINITIONS);
+  const stages = payload?.stages || {};
+  const failedStages = stageNames.filter((name) => stages[name]?.status !== 'fresh');
+  const freshCount = stageNames.length - failedStages.length;
+  const total = stageNames.length;
   return {
     status: freshCount === total ? 'complete' : 'partial',
     completedPages: freshCount,
     failedPages: total - freshCount,
     completionRatio: freshCount / total,
-    rejectedCount: statuses.filter((status) => status === 'unavailable').length,
+    rejectedCount: stageNames.filter((name) => stages[name]?.status === 'unavailable').length,
+    ...(failedStages.length > 0 ? { failedStages } : {}),
   };
 }

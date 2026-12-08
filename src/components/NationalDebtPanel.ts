@@ -128,7 +128,7 @@ export class NationalDebtPanel extends Panel {
       id: 'national-debt',
       title: 'National Debt Clock',
       showCount: true,
-      infoTooltip: 'Live national debt estimates for 150+ countries. Data anchored at 2024-01-01 and accruing using IMF deficit projections.',
+      infoTooltip: 'Estimated government debt. The US starts from Treasury Debt to the Penny; others reach the IMF WEO figure at period end. Deficits accrue at IMF projections; surpluses and missing data stay flat.',
     });
 
     this.content.addEventListener('click', (e) => {
@@ -248,7 +248,7 @@ export class NationalDebtPanel extends Panel {
 
   private showLoadingState(): void {
     this.setSafeContent(unsafeRawHtml(`
-      <div style="display:flex;align-items:center;justify-content:center;height:80px;color:var(--text-dim);font-size:calc(13px * var(--wm-panel-effective-scale, 1));">
+      <div style="display:flex;align-items:center;justify-content:center;height:80px;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));">
         Loading debt data from IMF...
       </div>
     `, 'legacy Panel.setContent() migration'));
@@ -270,7 +270,7 @@ export class NationalDebtPanel extends Panel {
   }
 
   private get surplusCount(): number {
-    return this.entries.filter(e => e.perSecondRate === 0).length;
+    return this.entries.filter(e => e.fiscalBalance === 'FISCAL_BALANCE_STATUS_SURPLUS').length;
   }
 
   private getGlobalDebt(): number {
@@ -299,26 +299,26 @@ export class NationalDebtPanel extends Panel {
     const html = `
       <div class="debt-panel-container">
         <div class="debt-summary">
-          <div class="debt-summary-card debt-summary-card-deficit debt-summary-card-world">
-            <span class="debt-summary-label">World Debt</span>
-            <span class="debt-summary-value debt-global-ticker">${escapeHtml(formatDebt(this.getGlobalDebt()))}</span>
+          <div class="debt-summary-card debt-summary-card-world panel-stat panel-stat--critical">
+            <span class="debt-summary-label panel-stat-label">World Debt</span>
+            <span class="debt-summary-value debt-global-ticker panel-stat-value">${escapeHtml(formatDebt(this.getGlobalDebt()))}</span>
           </div>
-          <div class="debt-summary-card debt-summary-card-warning">
-            <span class="debt-summary-label">In Deficit</span>
-            <span class="debt-summary-value">${this.deficitCount}</span>
+          <div class="debt-summary-card panel-stat panel-stat--caution">
+            <span class="debt-summary-label panel-stat-label">In Deficit</span>
+            <span class="debt-summary-value panel-stat-value">${this.deficitCount}</span>
           </div>
-          <div class="debt-summary-card debt-summary-card-surplus">
-            <span class="debt-summary-label">Running Surplus</span>
-            <span class="debt-summary-value">${this.surplusCount}</span>
+          <div class="debt-summary-card panel-stat panel-stat--positive">
+            <span class="debt-summary-label panel-stat-label">Running Surplus</span>
+            <span class="debt-summary-value panel-stat-value">${this.surplusCount}</span>
           </div>
         </div>
         <div class="debt-controls">
           <div class="debt-sort-tabs">
-            <button class="debt-tab${this.sortMode === 'total' ? ' active' : ''}" data-sort="total">Total Debt</button>
-            <button class="debt-tab${this.sortMode === 'gdp-ratio' ? ' active' : ''}" data-sort="gdp-ratio">Debt/GDP</button>
-            <button class="debt-tab${this.sortMode === 'growth' ? ' active' : ''}" data-sort="growth">1Y Growth</button>
+            <button class="panel-filter debt-tab${this.sortMode === 'total' ? ' active' : ''}" data-sort="total">Total Debt</button>
+            <button class="panel-filter debt-tab${this.sortMode === 'gdp-ratio' ? ' active' : ''}" data-sort="gdp-ratio">Debt/GDP</button>
+            <button class="panel-filter debt-tab${this.sortMode === 'growth' ? ' active' : ''}" data-sort="growth">Ratio 1Y</button>
           </div>
-          <input class="debt-search" type="text" placeholder="Search country..." value="${escapeHtml(this.searchQuery)}">
+          <input class="debt-search panel-input" type="text" placeholder="Search country..." value="${escapeHtml(this.searchQuery)}">
         </div>
         <div class="debt-list">
           ${this.filteredEntries.slice(0, this.visibleCount).map((entry, idx) => this.renderRow(entry, idx + 1)).join('')}
@@ -364,7 +364,7 @@ export class NationalDebtPanel extends Panel {
           <div class="debt-name">${name}</div>
           <div class="debt-meta">
             <span class="debt-ratio">${ratioStr} of GDP</span>
-            <span class="debt-growth ${growthClass}">${growthStr} year over year</span>
+            <span class="debt-growth ${growthClass}">${growthStr} debt/GDP YoY</span>
           </div>
         </div>
         <div class="debt-ticker" data-iso3="${escapeHtml(entry.iso3)}">${escapeHtml(debtStr)}</div>

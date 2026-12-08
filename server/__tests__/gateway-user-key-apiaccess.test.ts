@@ -68,7 +68,7 @@ type Ent = {
   planKey: string;
   features: Record<string, unknown>;
   validUntil: number;
-  billingStatus?: "subscription_lapsed" | "renewal_verification_pending" | "renewal_verification_failed";
+  billingStatus?: "subscription_lapsed" | "payment_failed" | "renewal_verification_pending" | "renewal_verification_failed";
   retryAfterSeconds?: number;
 } | null;
 let entitlement: Ent = ACTIVE;
@@ -91,12 +91,15 @@ vi.mock("../_shared/entitlement-check", async (importActual) => {
 });
 
 // --- Stub user-key validation: a valid wm_ key resolves to a userId. ---------
-const validateUserApiKey = vi.fn(async () => ({ userId: "acct_lapsed", keyId: "k1", name: "t" }));
+// The gateway resolves wm_ keys through the desktop-aware principal (plan
+// 2026-10-25-001 U4); an `api` principal with rank 0 is today's API customer.
+const apiPrincipal = () => ({ userId: "acct_lapsed", keyId: "k1", keyKind: "api" as const, keyHash: "h".repeat(64), activeKeyRank: 0 });
+const validateUserApiKey = vi.fn(async () => apiPrincipal());
 vi.mock("../_shared/user-api-key", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../_shared/user-api-key")>();
   return {
     ...actual,
-    validateUserApiKey: (...a: unknown[]) => validateUserApiKey(...a),
+    validateUserApiKeyPrincipal: (...a: unknown[]) => validateUserApiKey(...a),
   };
 });
 
@@ -185,7 +188,7 @@ beforeEach(() => {
   resolveClerkSession.mockClear();
   validateBearerToken.mockClear();
   checkEntitlementDetailedMock.mockReset().mockResolvedValue({ response: null, entitlements: null });
-  validateUserApiKey.mockReset().mockResolvedValue({ userId: "acct_lapsed", keyId: "k1", name: "t" });
+  validateUserApiKey.mockReset().mockResolvedValue(apiPrincipal());
   delete process.env.UPSTASH_REDIS_REST_URL;
   delete process.env.UPSTASH_REDIS_REST_TOKEN;
   delete process.env.WORLDMONITOR_VALID_KEYS;
@@ -257,6 +260,7 @@ describe("#4611 — expired wm_ key rejected on all route classes", () => {
     entitlement = DOWNGRADED;
     const res = await makeGateway()(keyReq(REGULAR_PATH), ctx);
     expect(res.status).toBe(403);
+    expect(res.headers.get("WWW-Authenticate")).toBeNull();
     // Gate runs before #3199 — neither the per-account nor per-IP limiter fires.
     expect(checkBurst).not.toHaveBeenCalled();
     expect(checkRateLimit).not.toHaveBeenCalled();
@@ -362,6 +366,39 @@ describe("#4611 — expired wm_ key rejected on all route classes", () => {
     expect(await res.json()).toMatchObject({ code: "subscription_lapsed" });
   });
 
+  test("a paused subscription on a wm_ key returns payment_failed with the billing portal", async () => {
+    entitlement = {
+      planKey: "free",
+      features: { tier: 0, apiAccess: false, apiRateLimit: 0 },
+      validUntil: 0,
+      billingStatus: "payment_failed",
+      retryAfterSeconds: 3,
+    };
+
+    const res = await makeGateway()(keyReq(REGULAR_PATH), ctx);
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get("X-Billing-Verification")).toBe("payment_failed");
+    expect(res.headers.get("Retry-After")).toBeNull();
+    const body = await res.json();
+    expect(body).toMatchObject({ code: "payment_failed" });
+    expect(body.error).toContain("https://www.worldmonitor.app/dashboard?billing=portal");
+  });
+
+  test("a free owner's wm_ key keeps the plain subscription-required denial", async () => {
+    entitlement = {
+      planKey: "free",
+      features: { tier: 0, apiAccess: false, apiRateLimit: 0 },
+      validUntil: 0,
+    };
+
+    const res = await makeGateway()(keyReq(REGULAR_PATH), ctx);
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get("X-Billing-Verification")).toBeNull();
+    expect((await res.json()).error).toBe("API access requires an active subscription");
+  });
+
   test("legacy premium bearer surfaces renewal verification failure", async () => {
     entitlement = {
       planKey: "free",
@@ -428,8 +465,8 @@ describe("#4611 — expired wm_ key rejected on all route classes", () => {
       delete process.env[missingConfig];
       const realKeys = await vi.importActual<typeof import("../_shared/user-api-key")>("../_shared/user-api-key");
       const realEntitlements = await vi.importActual<typeof import("../_shared/entitlement-check")>("../_shared/entitlement-check");
-      cachedUserKey.mockResolvedValue({ userId: "cached-key-config-test" });
-      validateUserApiKey.mockImplementation(realKeys.validateUserApiKey as typeof validateUserApiKey);
+      cachedUserKey.mockResolvedValue({ v: 2, userId: "cached-key-config-test", keyId: "k-config", keyKind: "api", activeKeyRank: 0 });
+      validateUserApiKey.mockImplementation(realKeys.validateUserApiKeyPrincipal as unknown as typeof validateUserApiKey);
       getEntitlements.mockImplementation(realEntitlements.getEntitlements as typeof getEntitlements);
       const key = `wm_${"a".repeat(40)}`;
       const res = await makeGateway()(keyReq(REGULAR_PATH, "GET", key), ctx);
@@ -452,7 +489,7 @@ describe("#4611 — expired wm_ key rejected on all route classes", () => {
 
       process.env.CONVEX_SITE_URL = "https://fixture.invalid";
       process.env.CONVEX_SERVER_SHARED_SECRET = "fixture-only";
-      cachedUserKey.mockResolvedValue({ userId: "cached-key-config-test" });
+      cachedUserKey.mockResolvedValue({ v: 2, userId: "cached-key-config-test", keyId: "k-config", keyKind: "api", activeKeyRank: 0 });
       getEntitlements.mockResolvedValue(ACTIVE);
       expect((await makeGateway()(keyReq(REGULAR_PATH, "GET", key), ctx)).status).toBe(200);
       expect(routeHandler).toHaveBeenCalledTimes(1);

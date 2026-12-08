@@ -34,8 +34,8 @@ const catalogEntrySourceFor = (planKey) => {
 };
 
 // planKey → priceCents for every publicly-priced subscription plan,
-// including the annual API plan the original docs omitted entirely.
-const PLAN_KEYS = ['pro_monthly', 'pro_annual', 'pro_business_monthly', 'pro_business_annual', 'api_starter', 'api_starter_annual', 'api_business'];
+// including annual API Starter and API Business plans.
+const PLAN_KEYS = ['pro_monthly', 'pro_annual', 'pro_business_monthly', 'pro_business_annual', 'api_starter', 'api_starter_annual', 'api_business', 'api_business_annual'];
 const priceCentsFor = (planKey) => {
   const m = catalogEntrySourceFor(planKey).match(/priceCents:\s*(\d+)/);
   assert.ok(m, `no priceCents found for ${planKey}`);

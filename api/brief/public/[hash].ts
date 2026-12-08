@@ -24,8 +24,11 @@ export const config = { runtime: 'edge' };
 import { getCorsHeaders, isDisallowedOrigin } from '../../_cors.js';
 import { readRawJsonFromUpstash } from '../../_upstash-json.js';
 // @ts-expect-error — JS module, no declaration file
+import { checkRateLimit } from '../../_rate-limit.js';
+// @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../_sentry-edge.js';
 import { renderBriefMagazine } from '../../../server/_shared/brief-render.js';
+import { briefFontPlatform } from '../../../server/_shared/brief-font-platform.js';
 import {
   BRIEF_PUBLIC_POINTER_PREFIX,
   decodePublicPointer,
@@ -114,7 +117,7 @@ export default async function handler(
     return new Response(null, { status: 204, headers: cors });
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    return new Response('Method not allowed', { status: 405, headers: cors });
+    return new Response('Method not allowed', { status: 405, headers: { ...cors, Allow: 'GET, HEAD, OPTIONS' } });
   }
 
   // Extract the hash from the URL pathname. Expect:
@@ -147,6 +150,13 @@ export default async function handler(
   const refCode = refCodeRaw && /^[A-Za-z0-9_-]{1,32}$/.test(refCodeRaw)
     ? refCodeRaw
     : undefined;
+
+  // The hash is the only credential, so bound the pointer reads one IP can try.
+  const limited = await checkRateLimit(req, cors, { scope: 'brief-public', limit: 120, window: '60 s' });
+  if (limited) {
+    const retryAfter = limited.headers.get('Retry-After');
+    return htmlResponse(req, limited.status, UNAVAILABLE_PAGE, retryAfter ? { 'Retry-After': retryAfter } : {});
+  }
 
   // Step 1: resolve pointer → {userId, issueSlot}.
   const pointerKey = `${BRIEF_PUBLIC_POINTER_PREFIX}${rawHash}`;
@@ -188,6 +198,7 @@ export default async function handler(
     // per-user brief envelope key bare — read it raw in every environment.
     // (The pointer above IS app-owned and correctly rides the deployment
     // prefix: this same route family writes it.)
+    // The localized sibling (brief:l10n:*) is deliberately not read: the public page serves English.
     envelope = await readRawJsonFromUpstash(`brief:${pointer.userId}:${pointer.issueDate}`, 3_000, true);
   } catch (err) {
     console.error('[api/brief/public] envelope read failed:', (err as Error).message);
@@ -205,7 +216,7 @@ export default async function handler(
   try {
     html = renderBriefMagazine(
       envelope as Parameters<typeof renderBriefMagazine>[0],
-      { publicMode: true, refCode },
+      { publicMode: true, refCode, fontPlatform: briefFontPlatform(req.headers.get('user-agent') ?? '') },
     );
   } catch (err) {
     console.error('[api/brief/public] malformed envelope:', (err as Error).message);
@@ -213,5 +224,6 @@ export default async function handler(
     return htmlResponse(req, 404, NOT_FOUND_PAGE);
   }
 
-  return htmlResponse(req, 200, html);
+  // The page links a different font file set per platform (brief-font-platform.js).
+  return htmlResponse(req, 200, html, { Vary: 'User-Agent' });
 }

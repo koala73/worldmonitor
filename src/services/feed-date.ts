@@ -29,6 +29,8 @@
  * the deliberate trade-off — see plan U3 Key Technical Decisions.
  */
 
+import { normalizeFeedDateZone } from '../../shared/feed-date-zone.js';
+
 /**
  * @deprecated Use `parseFeedDate` + `effectivePubDateMs` instead. Kept as
  * a re-export so callers in non-rss paths (none currently) don't crash if
@@ -47,11 +49,17 @@ export interface ParsedFeedDate {
   missing: boolean;
 }
 
+const FUTURE_DATE_TOLERANCE_MS = 60 * 60 * 1000;
+
 export function parseFeedDate(value: string | null | undefined): ParsedFeedDate {
-  if (!value) return { date: new Date(), missing: true };
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return { date: new Date(), missing: true };
-  return { date: parsed, missing: false };
+  const now = Date.now();
+  if (!value) return { date: new Date(now), missing: true };
+  const parsed = new Date(normalizeFeedDateZone(value));
+  const ms = parsed.getTime();
+  if (Number.isNaN(ms) || ms > now + FUTURE_DATE_TOLERANCE_MS) {
+    return { date: new Date(now), missing: true };
+  }
+  return { date: new Date(Math.min(ms, now)), missing: false };
 }
 
 /**
@@ -68,7 +76,7 @@ export function parseFeedDate(value: string | null | undefined): ParsedFeedDate 
  * must agree. Re-exported here so every existing ranking consumer keeps its
  * import path.
  */
-export { effectivePubDateMs } from '../../shared/news-clustering-core.js';
+export { effectivePubDateMs } from '../../shared/news-item-fields.js';
 
 export function displayPubDateMs(item: {
   pubDate?: Date | string | number | null;

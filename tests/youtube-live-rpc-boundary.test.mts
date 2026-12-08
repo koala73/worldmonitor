@@ -9,6 +9,7 @@ import { __resetRateLimitForTest, ENDPOINT_RATE_POLICIES } from '../server/_shar
 import { installRedis } from './helpers/fake-upstash-redis.mts';
 import { issueSessionToken } from '../api/_session.js';
 import { validationFailure } from './helpers/validation-failure.mts';
+import { isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 
 const originalEnv = { ...process.env };
 const originalFetch = globalThis.fetch;
@@ -163,7 +164,7 @@ describe('YouTube public RPC input boundary and retired channel detection', () =
       if (!Array.isArray(commands[0])) return response;
       const results = await response.json();
       for (let i = 0; i < commands.length; i++) {
-        if (String(commands[i][0]).toUpperCase() === 'EVALSHA') results[i] = { result: [30 - ++admitted, 60] };
+        if (isLimiterCommand(commands[i])) results[i] = { result: [30 - ++admitted, 60] };
       }
       return Response.json(results);
     }) as typeof fetch;

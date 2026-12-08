@@ -11,7 +11,7 @@
  * Run: node --test tests/brief-why-matters-analyst.test.mjs
  */
 
-import { describe, it } from 'node:test';
+import { before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { generateWhyMatters } from '../scripts/lib/brief-llm.mjs';
@@ -125,33 +125,8 @@ function story(overrides = {}) {
 
 describe('normalizeCountryToIso2', () => {
   let normalize;
-  it('loads from server/_shared/country-normalize.ts via tsx or compiled', async () => {
-    // The module is .ts; in the repo's test setup, node 22 can load .ts
-    // via tsx. If direct import fails under the test runner, fall back
-    // to running the logic inline by importing the JSON and a mirror
-    // function. The logic is trivial so this isn't a flaky compromise.
-    try {
-      const mod = await import('../server/_shared/country-normalize.ts');
-      normalize = mod.normalizeCountryToIso2;
-    } catch {
-      const { default: COUNTRY_NAMES } = await import('../shared/country-names.json', {
-        with: { type: 'json' },
-      });
-      const ISO2_SET = new Set(Object.values(COUNTRY_NAMES));
-      normalize = (raw) => {
-        if (typeof raw !== 'string') return null;
-        const trimmed = raw.trim();
-        if (trimmed === '') return null;
-        if (trimmed.toLowerCase() === 'global') return null;
-        if (/^[A-Za-z]{2}$/.test(trimmed)) {
-          const upper = trimmed.toUpperCase();
-          return ISO2_SET.has(upper) ? upper : null;
-        }
-        const lookup = COUNTRY_NAMES[trimmed.toLowerCase()];
-        return typeof lookup === 'string' ? lookup : null;
-      };
-    }
-    assert.ok(typeof normalize === 'function');
+  before(async () => {
+    ({ normalizeCountryToIso2: normalize } = await import('../server/_shared/country-normalize.ts'));
   });
 
   it('passes through valid ISO2 case-insensitively', () => {
@@ -785,10 +760,9 @@ describe('endpoint validation contract', () => {
 
 describe('buildAnalystWhyMattersPrompt — shape and budget', () => {
   let builder;
-  it('loads', async () => {
+  before(async () => {
     const mod = await import('../server/worldmonitor/intelligence/v1/brief-why-matters-prompt.ts');
     builder = mod.buildAnalystWhyMattersPrompt;
-    assert.ok(typeof builder === 'function');
   });
 
   it('uses the analyst v2 system prompt (multi-sentence, grounded, varied) + date-grounding line', async () => {
@@ -797,7 +771,6 @@ describe('buildAnalystWhyMattersPrompt — shape and budget', () => {
       story(),
       {
         worldBrief: 'X',
-        countryBrief: '',
         riskScores: '',
         forecasts: '',
         marketData: '',
@@ -824,7 +797,6 @@ describe('buildAnalystWhyMattersPrompt — shape and budget', () => {
   it('includes story fields with the multi-sentence footer', () => {
     const { user } = builder(story(), {
       worldBrief: '',
-      countryBrief: '',
       riskScores: '',
       forecasts: '',
       marketData: '',
@@ -847,7 +819,6 @@ describe('buildAnalystWhyMattersPrompt — shape and budget', () => {
     };
     const { user } = builder(storyWithDesc, {
       worldBrief: '',
-      countryBrief: '',
       riskScores: '',
       forecasts: '',
       marketData: '',
@@ -860,7 +831,6 @@ describe('buildAnalystWhyMattersPrompt — shape and budget', () => {
   it('omits description line when field absent', () => {
     const { user } = builder(story(), {
       worldBrief: '',
-      countryBrief: '',
       riskScores: '',
       forecasts: '',
       marketData: '',
@@ -873,7 +843,6 @@ describe('buildAnalystWhyMattersPrompt — shape and budget', () => {
   it('omits context block when all fields empty', () => {
     const { user } = builder(story(), {
       worldBrief: '',
-      countryBrief: '',
       riskScores: '',
       forecasts: '',
       marketData: '',
@@ -886,7 +855,6 @@ describe('buildAnalystWhyMattersPrompt — shape and budget', () => {
   it('truncates context to stay under budget', () => {
     const hugeContext = {
       worldBrief: 'x'.repeat(5000),
-      countryBrief: 'y'.repeat(5000),
       riskScores: 'z'.repeat(5000),
       forecasts: 'w'.repeat(5000),
       marketData: 'v'.repeat(5000),
@@ -915,11 +883,10 @@ describe('buildAnalystWhyMattersPrompt — shape and budget', () => {
 describe('sectionsForCategory — structural relevance gating', () => {
   let sectionsForCategory;
   let builder;
-  it('loads', async () => {
+  before(async () => {
     const mod = await import('../server/worldmonitor/intelligence/v1/brief-why-matters-prompt.ts');
     sectionsForCategory = mod.sectionsForCategory;
     builder = mod.buildAnalystWhyMattersPrompt;
-    assert.ok(typeof sectionsForCategory === 'function');
   });
 
   it('market/commodity/finance → includes marketData + forecasts, excludes riskScores', () => {
@@ -992,13 +959,13 @@ describe('sectionsForCategory — structural relevance gating', () => {
     }
   });
 
-  it('unknown / empty category → default (all 6 sections, backcompat)', () => {
+  it('unknown / empty category → default (all 5 sections, backcompat)', () => {
     for (const cat of ['', 'General', 'Sports Event', 'Unknown Thing']) {
       const { sections, policyLabel } = sectionsForCategory(cat);
       assert.equal(policyLabel, 'default', `"${cat}" should fall through to default`);
       // Default must include everything — prevents a regression where
       // a refactor accidentally empties the default.
-      for (const k of ['worldBrief', 'countryBrief', 'riskScores', 'forecasts', 'macroSignals', 'marketData']) {
+      for (const k of ['worldBrief', 'riskScores', 'forecasts', 'macroSignals', 'marketData']) {
         assert.ok(sections.includes(k), `default policy should include ${k}`);
       }
     }
@@ -1020,6 +987,31 @@ describe('sectionsForCategory — structural relevance gating', () => {
     }
   });
 
+  it('routes the canonical classifier labels the brief actually sends (#12033)', () => {
+    // The brief envelope carries the classifier's EventCategory enum,
+    // Title-Cased (CLASSIFY_VALID_CATEGORIES in scripts/ais-relay.cjs). The
+    // descriptive labels above ("Diplomatic Summit", "Civil Unrest") passed
+    // while the real values "Diplomatic" and "Protest" fell through to the
+    // default policy and received market data.
+    const expected = {
+      Conflict: 'geopolitical',
+      Military: 'geopolitical',
+      Terrorism: 'geopolitical',
+      Diplomatic: 'diplomacy',
+      Protest: 'humanitarian',
+      Cyber: 'tech',
+      Tech: 'tech',
+      Crime: 'local',
+    };
+    const wrong = Object.entries(expected)
+      .map(([cat, label]) => [cat, sectionsForCategory(cat).policyLabel, label])
+      .filter(([, got, want]) => got !== want);
+    assert.deepEqual(wrong, []);
+    for (const cat of ['Diplomatic', 'Protest']) {
+      assert.ok(!sectionsForCategory(cat).sections.includes('marketData'), `${cat} must NOT include marketData`);
+    }
+  });
+
   it('non-string / null / undefined category → default fallback (defensive)', () => {
     for (const cat of [null, undefined, 123, {}, []]) {
       const { policyLabel } = sectionsForCategory(cat);
@@ -1037,7 +1029,6 @@ describe('sectionsForCategory — structural relevance gating', () => {
     };
     const fullContext = {
       worldBrief: 'Global migration pressure is at a decade high.',
-      countryBrief: 'Rwanda has absorbed 100K refugees this quarter.',
       riskScores: 'Risk index 62/100 (elevated).',
       forecasts: 'Top forecast: Congo ceasefire holds (72% by Q3).',
       // Use distinctive values that would never appear in the guardrail
@@ -1058,8 +1049,7 @@ describe('sectionsForCategory — structural relevance gating', () => {
     assert.doesNotMatch(user, /## Market Data/, 'humanitarian prompt must not have a Market Data section heading');
     assert.doesNotMatch(user, /## Forecasts/, 'humanitarian prompt must not have a Forecasts section heading');
     assert.doesNotMatch(user, /## Macro Signals/, 'humanitarian prompt must not have a Macro Signals section heading');
-    // But country + risk framing must survive.
-    assert.match(user, /Rwanda has absorbed/);
+    // But risk framing must survive.
     assert.match(user, /Risk index/);
   });
 
@@ -1073,7 +1063,6 @@ describe('sectionsForCategory — structural relevance gating', () => {
     };
     const ctx = {
       worldBrief: 'Red Sea shipping activity down 35% YoY.',
-      countryBrief: 'Yemen remains active conflict zone.',
       riskScores: 'Risk index 88/100.',
       forecasts: 'Top forecast: Houthi attacks continue (83%).',
       marketData: 'Brent $87.40. VIX 19.50. USD/SAR flat.',
@@ -1093,7 +1082,7 @@ describe('sectionsForCategory — structural relevance gating', () => {
   it('buildAnalystWhyMattersPrompt — prompt footer includes relevance guardrail', () => {
     const { user } = builder(
       { headline: 'X', source: 'Y', threatLevel: 'low', category: 'General', country: 'US' },
-      { worldBrief: '', countryBrief: '', riskScores: '', forecasts: '', marketData: '', macroSignals: '', degraded: false },
+      { worldBrief: '', riskScores: '', forecasts: '', marketData: '', macroSignals: '', degraded: false },
     );
     // Guardrail phrases — if any of these drops out, the prompt-level
     // second-layer guard is broken and we're back to the formulaic v5
@@ -1147,7 +1136,6 @@ describe('sectionsForCategory — structural relevance gating', () => {
           },
           {
             worldBrief: 'US-Iran ceasefire talks remain fragile around the Strait of Hormuz.',
-            countryBrief: 'Local institutions are handling the reported event.',
             riskScores: 'Domestic stability risk is moderate.',
             forecasts: 'WorldMonitor forecast: Hormuz traffic disruption remains 84% likely.',
             marketData: 'Oil trades at $87.',
@@ -1158,7 +1146,7 @@ describe('sectionsForCategory — structural relevance gating', () => {
         assert.equal(policyLabel, 'local', `${story.name} should match the local policy`);
         assert.doesNotMatch(user, /US-Iran ceasefire/);
         assert.doesNotMatch(user, /84% likely/);
-        assert.match(user, /Local institutions are handling/);
+        assert.match(user, /Domestic stability risk is moderate/);
       });
     }
   });
@@ -1175,7 +1163,6 @@ describe('sectionsForCategory — structural relevance gating', () => {
       },
       {
         worldBrief: 'US-Iran ceasefire talks remain fragile around the Strait of Hormuz.',
-        countryBrief: 'Iranian forces remain on high alert.',
         riskScores: 'Regional stability risk is severe.',
         forecasts: 'WorldMonitor forecast: Hormuz traffic disruption remains elevated.',
         marketData: 'Oil trades at $87.',
@@ -1201,7 +1188,6 @@ describe('sectionsForCategory — structural relevance gating', () => {
       },
       {
         worldBrief: 'Global energy supply remains tight.',
-        countryBrief: 'The permit dispute is proceeding through federal court.',
         riskScores: 'Domestic stability risk is low.',
         forecasts: 'Pipeline capacity is expected to remain constrained.',
         marketData: 'Oil trades at $87.',
@@ -1219,79 +1205,55 @@ describe('sectionsForCategory — structural relevance gating', () => {
 // ── Env flag parsing (endpoint config resolution) ─────────────────────
 
 describe('endpoint env flag parsing', () => {
-  // Mirror the endpoint's readConfig logic so a drift between this
-  // expectation and the handler fails one test suite.
-  function readConfig(env) {
-    const rawPrimary = (env.BRIEF_WHY_MATTERS_PRIMARY ?? '').trim().toLowerCase();
-    let primary;
-    let invalidPrimaryRaw = null;
-    if (rawPrimary === '' || rawPrimary === 'analyst') primary = 'analyst';
-    else if (rawPrimary === 'gemini') primary = 'gemini';
-    else {
-      primary = 'gemini';
-      invalidPrimaryRaw = rawPrimary;
-    }
-    const shadowEnabled = env.BRIEF_WHY_MATTERS_SHADOW === '1';
-    const rawSample = env.BRIEF_WHY_MATTERS_SHADOW_SAMPLE_PCT;
-    let samplePct = 100;
-    let invalidSamplePctRaw = null;
-    if (rawSample !== undefined && rawSample !== '') {
-      const parsed = Number.parseInt(rawSample, 10);
-      if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 100 && String(parsed) === rawSample.trim()) {
-        samplePct = parsed;
-      } else {
-        invalidSamplePctRaw = rawSample;
-      }
-    }
-    return { primary, invalidPrimaryRaw, shadowEnabled, samplePct, invalidSamplePctRaw };
+  async function configFor(env) {
+    const { readConfig } = await import('../api/internal/brief-why-matters.ts');
+    return readConfig(env);
   }
 
-  it('defaults: primary=analyst, shadow=OFF (opt-in), sample=100', () => {
-    const c = readConfig({});
+  it('defaults: primary=analyst, shadow=OFF (opt-in), sample=100', async () => {
+    const c = await configFor({});
     assert.equal(c.primary, 'analyst');
     assert.equal(c.shadowEnabled, false, 'shadow must be opt-in — default-on silently doubled gemini spend (#4893)');
-    assert.equal(c.samplePct, 100);
+    assert.equal(c.sampleHardRoll('00000000ffffffff'), true);
   });
 
-  it('PRIMARY=gemini is honoured (kill switch)', () => {
-    const c = readConfig({ BRIEF_WHY_MATTERS_PRIMARY: 'gemini' });
+  it('PRIMARY=gemini is honoured (kill switch)', async () => {
+    const c = await configFor({ BRIEF_WHY_MATTERS_PRIMARY: 'gemini' });
     assert.equal(c.primary, 'gemini');
   });
 
-  it('PRIMARY=analust (typo) falls back to gemini + invalidPrimaryRaw set', () => {
-    const c = readConfig({ BRIEF_WHY_MATTERS_PRIMARY: 'analust' });
+  it('PRIMARY=analust (typo) falls back to gemini + invalidPrimaryRaw set', async () => {
+    const c = await configFor({ BRIEF_WHY_MATTERS_PRIMARY: 'analust' });
     assert.equal(c.primary, 'gemini');
     assert.equal(c.invalidPrimaryRaw, 'analust');
   });
 
-  it('SHADOW enabled only by exact "1"', () => {
+  it('SHADOW enabled only by exact "1"', async () => {
     for (const v of ['yes', '0', 'true', '', 'on']) {
-      assert.equal(readConfig({ BRIEF_WHY_MATTERS_SHADOW: v }).shadowEnabled, false, `value=${v}`);
+      const c = await configFor({ BRIEF_WHY_MATTERS_SHADOW: v });
+      assert.equal(c.shadowEnabled, false, `value=${v}`);
     }
-    assert.equal(readConfig({ BRIEF_WHY_MATTERS_SHADOW: '1' }).shadowEnabled, true);
+    const on = await configFor({ BRIEF_WHY_MATTERS_SHADOW: '1' });
+    assert.equal(on.shadowEnabled, true);
   });
 
-  it('handler source uses the same opt-in expression as this mirror (drift pin)', async () => {
-    // The mirror above is handwritten; without this pin, flipping the
-    // handler default would leave these expectations silently asserting
-    // the wrong semantics (that is exactly how default-on shipped in
-    // the first place — #4893).
-    const { readFile } = await import('node:fs/promises');
-    const src = await readFile(new URL('../api/internal/brief-why-matters.ts', import.meta.url), 'utf8');
-    assert.ok(
-      src.includes("env.BRIEF_WHY_MATTERS_SHADOW === '1'"),
-      'brief-why-matters.ts must gate shadow with the opt-in expression mirrored in readConfig()',
-    );
-  });
+  it('SAMPLE_PCT accepts integer 0–100; invalid stays at a full sample', async () => {
+    const quarter = await configFor({ BRIEF_WHY_MATTERS_SHADOW_SAMPLE_PCT: '25' });
+    assert.equal(quarter.invalidSamplePctRaw, null);
+    assert.equal(quarter.sampleHardRoll('00000000ffffffff'), true, 'bucket 0 is inside 25%');
+    assert.equal(quarter.sampleHardRoll('00000019ffffffff'), false, 'bucket 25 is outside 25%');
 
-  it('SAMPLE_PCT accepts integer 0–100; invalid → 100', () => {
-    assert.equal(readConfig({ BRIEF_WHY_MATTERS_SHADOW_SAMPLE_PCT: '25' }).samplePct, 25);
-    assert.equal(readConfig({ BRIEF_WHY_MATTERS_SHADOW_SAMPLE_PCT: '0' }).samplePct, 0);
-    assert.equal(readConfig({ BRIEF_WHY_MATTERS_SHADOW_SAMPLE_PCT: '100' }).samplePct, 100);
-    assert.equal(readConfig({ BRIEF_WHY_MATTERS_SHADOW_SAMPLE_PCT: '101' }).samplePct, 100);
-    assert.equal(readConfig({ BRIEF_WHY_MATTERS_SHADOW_SAMPLE_PCT: 'foo' }).samplePct, 100);
-    assert.equal(readConfig({ BRIEF_WHY_MATTERS_SHADOW_SAMPLE_PCT: '-5' }).samplePct, 100);
-    assert.equal(readConfig({ BRIEF_WHY_MATTERS_SHADOW_SAMPLE_PCT: '50.5' }).samplePct, 100);
+    const none = await configFor({ BRIEF_WHY_MATTERS_SHADOW_SAMPLE_PCT: '0' });
+    assert.equal(none.sampleHardRoll('00000000ffffffff'), false);
+
+    const all = await configFor({ BRIEF_WHY_MATTERS_SHADOW_SAMPLE_PCT: '100' });
+    assert.equal(all.sampleHardRoll('ffffffff00000000'), true);
+
+    for (const raw of ['101', 'foo', '-5', '50.5']) {
+      const c = await configFor({ BRIEF_WHY_MATTERS_SHADOW_SAMPLE_PCT: raw });
+      assert.equal(c.invalidSamplePctRaw, raw, raw);
+      assert.equal(c.sampleHardRoll('ffffffff00000000'), true, `${raw} keeps the full sample`);
+    }
   });
 });
 

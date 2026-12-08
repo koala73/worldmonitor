@@ -22,7 +22,72 @@ function stripReasoningPreamble(text) {
   return trimmed;
 }
 
+// Direct Anthropic Messages API. Opt-in only: reached when a caller's
+// allowedProviders names it (a customer AI routing policy,
+// scripts/lib/ai-routing-policy.cjs), never by the default chain. Mirrors the
+// edge adapter (server/_shared/llm-anthropic.ts): current models reject
+// `temperature`, thinking tokens count against max_tokens (so the visible
+// budget gets headroom), and the refusal fallback stays on Anthropic models.
+const ANTHROPIC_DEFAULT_MODEL = 'claude-opus-5-5';
+const ANTHROPIC_THINKING_HEADROOM_TOKENS = 4_096;
+
+async function callAnthropic({ apiKey, model, systemPrompt, userPrompt, maxTokens, timeout, jsonSchema, deadlineAt }) {
+  const { default: Anthropic } = await import('@anthropic-ai/sdk');
+  // The first import can take long enough to use up the caller's budget; a
+  // request sent after it costs money and its reply is no longer awaited.
+  const left = Number.isFinite(deadlineAt) ? deadlineAt - Date.now() : Infinity;
+  if (left <= 0) return { text: '', finishReason: 'deadline', usage: { tokensTotal: 0, tokensPrompt: 0, tokensCompletion: 0 } };
+  const requestTimeout = Math.min(timeout ?? 60_000, left);
+  const client = new Anthropic({ apiKey, maxRetries: 0, fetch: (...args) => globalThis.fetch(...args) });
+  const signal = AbortSignal.timeout(requestTimeout);
+  let response;
+  try {
+    response = await client.messages.create({
+      model,
+      max_tokens: maxTokens + ANTHROPIC_THINKING_HEADROOM_TOKENS,
+      ...(systemPrompt ? { system: systemPrompt } : {}),
+      messages: [{ role: 'user', content: userPrompt }],
+      // A schema constrains the reply to bare JSON, as `response_format` does on
+      // OpenRouter; without it a model may reason in prose before the object.
+      output_config: { effort: 'low', ...(jsonSchema ? { format: { type: 'json_schema', schema: jsonSchema } } : {}) },
+      fallbacks: 'default',
+    }, { headers: { 'anthropic-beta': 'server-side-fallback-2026-07-01' }, timeout: requestTimeout, signal });
+  } catch (err) {
+    // The chain cannot see this cap, so tell it the deadline cut the request.
+    // The SDK reports the abort as APIUserAbortError, not as a timeout.
+    if (signal.aborted && requestTimeout === left && err && typeof err === 'object') err.cutAtDeadline = true;
+    throw err;
+  }
+  const text = response.stop_reason === 'refusal'
+    ? ''
+    : (response.content ?? [])
+      .filter((block) => block.type === 'text' && typeof block.text === 'string')
+      .map((block) => block.text)
+      .join('')
+      .trim();
+  // With server-side fallback every billed attempt is in usage.iterations;
+  // the top-level counters cover only the attempt that answered.
+  const usageParts = Array.isArray(response.usage?.iterations) && response.usage.iterations.length > 0
+    ? response.usage.iterations
+    : [response.usage ?? {}];
+  const prompt = usageParts.reduce((sum, part) => sum + (part?.input_tokens ?? 0), 0);
+  const completion = usageParts.reduce((sum, part) => sum + (part?.output_tokens ?? 0), 0);
+  return {
+    text,
+    finishReason: response.stop_reason ?? null,
+    usage: { tokensTotal: prompt + completion, tokensPrompt: prompt, tokensCompletion: completion },
+  };
+}
+
 const LLM_PROVIDERS = [
+  {
+    name: 'anthropic',
+    envKey: 'ANTHROPIC_API_KEY',
+    optIn: true,
+    model: () => process.env.ANTHROPIC_MODEL || ANTHROPIC_DEFAULT_MODEL,
+    invoke: callAnthropic,
+    timeout: 25_000,
+  },
   {
     name: 'ollama',
     envKey: 'OLLAMA_API_URL',
@@ -34,7 +99,7 @@ const LLM_PROVIDERS = [
       if (apiKey) h.Authorization = `Bearer ${apiKey}`;
       return h;
     },
-    extraBody: { think: false },
+    extraBody: { reasoning_effort: 'none' },
     timeout: 25_000,
   },
   // NOTE (#4944): this chain is the brief-prose transport (sole requirer:
@@ -47,7 +112,7 @@ const LLM_PROVIDERS = [
     name: 'openrouter',
     envKey: 'OPENROUTER_API_KEY',
     apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
-    model: 'google/gemini-2.5-flash',
+    model: 'google/gemini-3.5-flash-lite',
     headers: (key) => ({ 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://worldmonitor.app', 'X-Title': 'World Monitor', 'User-Agent': SERVICE_UA }),
     timeout: 20_000,
   },
@@ -80,10 +145,20 @@ const LLM_PROVIDERS = [
  * @param {number} [opts.maxTokens=500]
  * @param {number} [opts.temperature=0.3]
  * @param {number} [opts.timeoutMs] - Override per-provider timeout
- * @param {string[]} [opts.allowedProviders] - Optional exact provider allowlist
+ * @param {number} [opts.deadlineAt] - Epoch ms. No provider starts after it, and
+ *   each attempt's timeout is capped at the time left before it.
+ * @param {string[]} [opts.allowedProviders] - Optional exact provider allowlist,
+ *   tried in the order given. Opt-in providers (anthropic) run only when named here.
  * @param {string[]} [opts.skipProviders] - Optional provider denylist
  * @param {Record<string, string>} [opts.modelOverrides] - Per-provider model override, keyed by provider name
+ * @param {Record<string, unknown>} [opts.extraBody] - Request fields added to every OpenAI-compatible
+ *   attempt after the provider's own (e.g. `reasoning`, `response_format`). Not sent to `invoke` providers.
+ * @param {Record<string, unknown>} [opts.jsonSchema] - JSON schema for the reply, sent to `invoke`
+ *   providers (anthropic) as structured output. OpenAI-compatible attempts take theirs from `extraBody`.
  * @param {string} [opts.stage] - llm_call telemetry surface tag (#4944 U5)
+ * @param {(attempt: { provider: string, ok: boolean, reason?: string }) => void} [opts.onAttempt] - Called
+ *   after each provider attempt; a failed one carries the telemetry reason (`http_402`, `timeout`, ...).
+ *   `deadline` marks an attempt cut off at `deadlineAt`; no provider starts after it.
  * @returns {Promise<string|null>} Generated text, or null if all providers fail
  */
 async function callLLM(systemPrompt, userPrompt, opts = {}) {
@@ -91,19 +166,29 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
     maxTokens = 500,
     temperature = 0.3,
     timeoutMs,
+    deadlineAt,
     allowedProviders,
     skipProviders,
     modelOverrides,
+    extraBody,
+    jsonSchema,
     stage = 'llm-chain',
+    onAttempt,
   } = opts;
   const allowedSet = allowedProviders ? new Set(allowedProviders) : null;
   const skipSet = skipProviders ? new Set(skipProviders) : null;
+  // An allowlist is tried in its own order (a routing policy's order is its
+  // fallback order); unknown names are ignored, so an empty or unknown list
+  // reaches no provider.
+  const chain = allowedProviders
+    ? [...new Set(allowedProviders)].map((name) => LLM_PROVIDERS.find((p) => p.name === name)).filter(Boolean)
+    : LLM_PROVIDERS.filter((p) => !p.optIn);
 
   const promptChars = (systemPrompt?.length ?? 0) + (userPrompt?.length ?? 0);
   const events = [];
   let attemptIndex = 0;
 
-  for (const provider of LLM_PROVIDERS) {
+  for (const provider of chain) {
     if (allowedSet && !allowedSet.has(provider.name)) continue;
     if (skipSet?.has(provider.name)) continue;
     const envVal = process.env[provider.envKey];
@@ -112,7 +197,9 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
     const apiUrl = provider.apiUrlFn ? provider.apiUrlFn(envVal) : provider.apiUrl;
     const model = modelOverrides?.[provider.name]
       ?? (typeof provider.model === 'function' ? provider.model() : provider.model);
-    const timeout = timeoutMs ?? provider.timeout;
+    const leftMs = Number.isFinite(deadlineAt) ? deadlineAt - Date.now() : Infinity;
+    if (leftMs <= 0) break;
+    const timeout = Math.min(timeoutMs ?? provider.timeout, leftMs);
 
     // Skipped/unconfigured providers never sent the prompt — only real
     // attempts get an event and advance the fallback index.
@@ -124,9 +211,35 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
         fallbackIndex: attemptIndex++,
         ...extra,
       }));
+      // Inside the attempt's try: a throwing hook must not record it twice.
+      try { onAttempt?.({ provider: provider.name, ok, reason: extra.reason }); } catch { /* the caller's hook */ }
     };
 
     try {
+      if (provider.invoke) {
+        const result = await provider.invoke({
+          apiKey: envVal, model, systemPrompt, userPrompt, maxTokens, timeout, jsonSchema, deadlineAt,
+        });
+        // The deadline passed before the request was sent: nothing was
+        // attempted, and no later provider may start either.
+        if (result.finishReason === 'deadline') break;
+        if (result.finishReason === 'max_tokens') {
+          console.warn(`[llm-chain] ${provider.name}: length-limited response, trying next provider`);
+          record(false, { ...result.usage, reason: 'length' });
+          continue;
+        }
+        if (!result.text) {
+          console.warn(`[llm-chain] ${provider.name}: empty response`);
+          record(false, { ...result.usage, reason: result.finishReason === 'refusal' ? 'refusal' : 'empty' });
+          continue;
+        }
+        const text = stripReasoningPreamble(result.text);
+        console.log(`[llm-chain] ${provider.name} OK (${text.length} chars)`);
+        record(true, result.usage);
+        void emitLlmEvents(events); // fire-and-forget: telemetry never delays the return path
+        return text;
+      }
+
       const resp = await fetch(apiUrl, {
         method: 'POST',
         headers: provider.headers(envVal),
@@ -139,6 +252,7 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
           max_tokens: maxTokens,
           temperature,
           ...provider.extraBody,
+          ...extraBody,
         }),
         signal: AbortSignal.timeout(timeout),
       });
@@ -175,7 +289,13 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
       return text;
     } catch (err) {
       console.warn(`[llm-chain] ${provider.name} failed: ${err.message}`);
-      record(false, { reason: err?.name === 'TimeoutError' || err?.name === 'AbortError' ? 'timeout' : 'fetch_error' });
+      const status = typeof err?.status === 'number' ? err.status : null;
+      const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError' || err?.name === 'APIConnectionTimeoutError';
+      // A timeout capped at the deadline means the deadline has passed, even
+      // when Date.now() still trails the timer that fired it.
+      const cutAtDeadline = err?.cutAtDeadline === true || (timedOut && timeout === leftMs);
+      record(false, { reason: status ? `http_${status}` : cutAtDeadline ? 'deadline' : timedOut ? 'timeout' : 'fetch_error' });
+      if (cutAtDeadline) break;
     }
   }
 

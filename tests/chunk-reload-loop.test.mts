@@ -1,0 +1,424 @@
+// A chunk that fails on every load must cost at most one reload per
+// build, never a reload loop. Each "page load" below imports a fresh instance of
+// the guard module, because a real reload discards the JS heap: only what the
+// browser storage kept survives.
+import assert from 'node:assert/strict';
+import { afterEach, describe, it } from 'node:test';
+
+import { claimSentryPreloadErrors } from '../src/bootstrap/sentry-defer';
+import { _resetPageUnloadSignalForTests, isPageUnloading } from '../src/bootstrap/page-unload-signal';
+
+type GuardModule = typeof import('../src/bootstrap/chunk-reload');
+
+interface FakeStorage {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+  removeItem: (key: string) => void;
+}
+
+function fakeStorage(): FakeStorage {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => { map.set(key, value); },
+    removeItem: (key) => { map.delete(key); },
+  };
+}
+
+let loadCounter = 0;
+async function freshGuardModule(): Promise<GuardModule> {
+  loadCounter += 1;
+  return import(`../src/bootstrap/chunk-reload.ts?page-load=${loadCounter}`) as Promise<GuardModule>;
+}
+
+/** Let the guard's post-dispatch microtask run. */
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+function setWindow(value: unknown): void {
+  Object.defineProperty(globalThis, 'window', { configurable: true, value });
+}
+afterEach(() => {
+  if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
+});
+
+/**
+ * One page load of `version` on which a chunk fails, with the guard reading
+ * browser storage from `window` the way main.ts installs it. Returns whether
+ * the page reloaded.
+ */
+async function pageLoadWithChunkFailure(version: string): Promise<boolean> {
+  const { installChunkReloadGuard } = await freshGuardModule();
+  const target = new EventTarget();
+  let reloaded = false;
+  installChunkReloadGuard(version, { eventTarget: target, reload: () => { reloaded = true; } });
+  target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+  await settle();
+  return reloaded;
+}
+
+async function countReloads(loads: number, version = 'build-A'): Promise<number> {
+  let reloads = 0;
+  for (let i = 0; i < loads; i += 1) {
+    if (await pageLoadWithChunkFailure(version)) reloads += 1;
+  }
+  return reloads;
+}
+
+describe('chunk reload guard across page loads', () => {
+  it('reloads once per build when the chunk fails on every load', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    assert.equal(await countReloads(5), 1);
+  });
+
+  it('gives a new build its own single reload', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    assert.equal(await countReloads(3, 'build-A'), 1);
+    assert.equal(await countReloads(3, 'build-B'), 1);
+  });
+
+  it('falls back to localStorage when sessionStorage is null (Android WebView)', async () => {
+    setWindow({ sessionStorage: null, localStorage: fakeStorage() });
+    assert.equal(await countReloads(5), 1);
+  });
+
+  it('never reloads when no storage can keep the record across the reload', async () => {
+    setWindow({ sessionStorage: null, localStorage: null });
+    assert.equal(await countReloads(5), 0);
+  });
+
+  it('falls back when sessionStorage rejects writes', async () => {
+    const readOnly: FakeStorage = {
+      getItem: () => null,
+      setItem: () => { throw new DOMException('quota', 'QuotaExceededError'); },
+      removeItem: () => {},
+    };
+    setWindow({ sessionStorage: readOnly, localStorage: fakeStorage() });
+    assert.equal(await countReloads(5), 1);
+  });
+
+  it('stands down when another listener claims the failure with preventDefault', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    const { installChunkReloadGuard } = await freshGuardModule();
+    const target = new EventTarget();
+    let reloads = 0;
+    // Registered first, as main.ts registers it before any lazy loader runs.
+    installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+    target.addEventListener('vite:preloadError', (event) => event.preventDefault());
+    target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    await settle();
+    assert.equal(reloads, 0);
+  });
+});
+
+describe('deferred Sentry loader claims its own chunk failures', () => {
+  /** What Vite's __vitePreload does when the wrapped import() rejects. */
+  function vitePreloadFailure(target: EventTarget, error: Error): Promise<undefined> {
+    const event = Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload: error });
+    target.dispatchEvent(event);
+    if (!event.defaultPrevented) return Promise.reject(error);
+    return Promise.resolve(undefined);
+  }
+
+  async function sentryLoadAttempt(target: EventTarget, error: Error): Promise<unknown> {
+    try {
+      await claimSentryPreloadErrors(async () => {
+        const mod = await vitePreloadFailure(target, error);
+        // The destructure in defaultSentryLoader hits `undefined` here.
+        return (mod as unknown as { loadAndInitSentry: () => unknown }).loadAndInitSentry();
+      }, target);
+    } catch (thrown) {
+      return thrown;
+    }
+    return null;
+  }
+
+  it('a blocked Sentry chunk never reloads the page, on any load', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    const blocked = new TypeError(
+      'Failed to fetch dynamically imported module: https://www.worldmonitor.app/assets/sentry-init-AbC12345.js',
+    );
+    let reloads = 0;
+    for (let i = 0; i < 3; i += 1) {
+      const { installChunkReloadGuard } = await freshGuardModule();
+      const target = new EventTarget();
+      installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+      const thrown = await sentryLoadAttempt(target, blocked);
+      assert.equal(thrown, blocked, 'the loader rethrows the original import error');
+      await settle();
+    }
+    assert.equal(reloads, 0);
+  });
+
+  it('does not preventDefault a Sentry chunk failure, so Vite still rejects the import', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    const blocked = new TypeError(
+      'Failed to fetch dynamically imported module: https://www.worldmonitor.app/assets/sentry-AbC12345.js',
+    );
+    const { installChunkReloadGuard } = await freshGuardModule();
+    const target = new EventTarget();
+    let reloads = 0;
+    installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+    let prevented = false;
+    let settled: 'rejected' | 'fulfilled' = 'fulfilled';
+    try {
+      await claimSentryPreloadErrors(async () => {
+        const event = Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload: blocked });
+        target.dispatchEvent(event);
+        prevented = event.defaultPrevented;
+        if (!event.defaultPrevented) {
+          settled = 'rejected';
+          throw blocked;
+        }
+        settled = 'fulfilled';
+        return undefined;
+      }, target);
+    } catch (thrown) {
+      assert.equal(thrown, blocked);
+    }
+    await settle();
+    assert.equal(prevented, false);
+    assert.equal(settled, 'rejected');
+    assert.equal(reloads, 0);
+  });
+
+  it('leaves a URL-less failure (Safari) to the guard, which reloads once', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    const safari = new TypeError('Importing a module script failed.');
+    let reloads = 0;
+    for (let i = 0; i < 3; i += 1) {
+      const { installChunkReloadGuard } = await freshGuardModule();
+      const target = new EventTarget();
+      installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+      // Unclaimed, so Vite rejects with the original error.
+      assert.equal(await sentryLoadAttempt(target, safari), safari);
+      await settle();
+    }
+    assert.equal(reloads, 1, 'it may be an unrelated chunk such as App, so it keeps its one reload');
+  });
+
+  it('leaves another chunk failure during the Sentry load to the guard', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    const { installChunkReloadGuard } = await freshGuardModule();
+    const target = new EventTarget();
+    let reloads = 0;
+    installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+    const stale = new TypeError(
+      'Failed to fetch dynamically imported module: https://www.worldmonitor.app/assets/MarketPanel-Xy98765.js',
+    );
+    assert.equal(await sentryLoadAttempt(target, stale), stale);
+    await settle();
+    assert.equal(reloads, 1);
+  });
+
+  it('a lazy import that Vite fulfills with undefined reloads once and does not yield a module', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    const stale = new TypeError(
+      'Failed to fetch dynamically imported module: https://finance.worldmonitor.app/assets/MapContainer-BOSxSEpN.js',
+    );
+    let reloads = 0;
+    const thrown: unknown[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const { installChunkReloadGuard, readChunkModule } = await freshGuardModule();
+      const target = new EventTarget();
+      installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+      // A vite:preloadError listener that calls preventDefault makes Vite's
+      // helper fulfill the import with undefined. The guard stands down.
+      target.addEventListener('vite:preloadError', (event) => event.preventDefault());
+      try {
+        thrown.push(await readChunkModule(vitePreloadFailure(target, stale)));
+      } catch (error) {
+        thrown.push(error);
+      }
+      await settle();
+    }
+    assert.equal(reloads, 1);
+    assert.equal(thrown.length, 3);
+    for (const error of thrown) {
+      assert.ok(error instanceof Error);
+      assert.equal(error instanceof TypeError, false);
+      assert.equal(error.message, 'Chunk module failed to load');
+    }
+  });
+
+  it('reloads a lazy import once when its preload error is claimed as a Sentry chunk', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    const blocked = new TypeError(
+      'Failed to fetch dynamically imported module: https://www.worldmonitor.app/assets/sentry-init-AbC12345.js',
+    );
+    let reloads = 0;
+    for (let i = 0; i < 3; i += 1) {
+      const { installChunkReloadGuard, readChunkModule } = await freshGuardModule();
+      const target = new EventTarget();
+      installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+      try {
+        await readChunkModule(claimSentryPreloadErrors(
+          () => vitePreloadFailure(target, blocked),
+          target,
+        ));
+        assert.fail('the import fulfilled');
+      } catch (thrown) {
+        assert.equal(thrown, blocked);
+      }
+      await settle();
+    }
+    assert.equal(reloads, 1);
+  });
+
+  it('counts the preload event and the lazy import as one reload', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    const stale = new TypeError(
+      'Failed to fetch dynamically imported module: https://www.worldmonitor.app/assets/MarketPanel-Xy98765.js',
+    );
+    const { installChunkReloadGuard, readChunkModule } = await freshGuardModule();
+    const target = new EventTarget();
+    let reloads = 0;
+    installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+    await assert.rejects(
+      () => readChunkModule(vitePreloadFailure(target, stale)),
+      (thrown: unknown) => thrown === stale,
+    );
+    await settle();
+    assert.equal(reloads, 1);
+  });
+
+  it('returns a loaded module without reloading', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    const { installChunkReloadGuard, readChunkModule } = await freshGuardModule();
+    const target = new EventTarget();
+    let reloads = 0;
+    installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+    const loaded = { MapContainer: function MapContainer() { return undefined; } };
+    assert.equal(await readChunkModule(Promise.resolve(loaded)), loaded);
+    await settle();
+    assert.equal(reloads, 0);
+  });
+
+  it('does not reload a missing module when no storage can record it', async () => {
+    setWindow({ sessionStorage: null, localStorage: null });
+    const { installChunkReloadGuard, readChunkModule } = await freshGuardModule();
+    const target = new EventTarget();
+    let reloads = 0;
+    installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+    await assert.rejects(
+      () => readChunkModule(Promise.resolve(undefined)),
+      (thrown: unknown) => thrown instanceof Error
+        && !(thrown instanceof TypeError)
+        && thrown.message === 'Chunk module failed to load',
+    );
+    await settle();
+    assert.equal(reloads, 0);
+  });
+
+  it('stops claiming once the Sentry load settles', async () => {
+    setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+    const { installChunkReloadGuard } = await freshGuardModule();
+    const target = new EventTarget();
+    let reloads = 0;
+    installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { reloads += 1; } });
+    await claimSentryPreloadErrors(async () => 'loaded', target);
+    target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    await settle();
+    assert.equal(reloads, 1);
+  });
+
+  it('marks the page as unloading before either reload path runs', async () => {
+    for (const path of ['preloadError', 'readChunkModule'] as const) {
+      _resetPageUnloadSignalForTests();
+      setWindow({ sessionStorage: fakeStorage(), localStorage: fakeStorage() });
+      const { installChunkReloadGuard, readChunkModule } = await freshGuardModule();
+      const target = new EventTarget();
+      const seen: boolean[] = [];
+      installChunkReloadGuard('build-A', { eventTarget: target, reload: () => { seen.push(isPageUnloading()); } });
+      if (path === 'preloadError') {
+        target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+        await settle();
+      } else {
+        await assert.rejects(() => readChunkModule(Promise.reject(new TypeError('Load failed'))));
+      }
+      assert.deepEqual(seen, [true], path);
+    }
+    _resetPageUnloadSignalForTests();
+  });
+
+  it('default reload navigates via location.replace with a cache-busting query param so Cloudflare cache is bypassed', async () => {
+    const replaced: string[] = [];
+    let hardReloads = 0;
+    setWindow({
+      sessionStorage: fakeStorage(),
+      localStorage: fakeStorage(),
+      location: {
+        href: 'https://www.worldmonitor.app/dashboard?lat=20#panel',
+        replace: (url: string) => { replaced.push(url); },
+        reload: () => { hardReloads += 1; },
+      },
+    });
+    const { CHUNK_RELOAD_QUERY_PARAM, installChunkReloadGuard, readChunkModule } = await freshGuardModule();
+    const target = new EventTarget();
+    installChunkReloadGuard('build-A', { eventTarget: target });
+
+    await assert.rejects(() => readChunkModule(Promise.reject(new TypeError('Failed to fetch dynamically imported module'))));
+
+    assert.equal(hardReloads, 0);
+    assert.equal(replaced.length, 1);
+    const nextUrl = new URL(replaced[0]!);
+    assert.equal(nextUrl.pathname, '/dashboard');
+    assert.equal(nextUrl.searchParams.get('lat'), '20');
+    assert.match(nextUrl.searchParams.get(CHUNK_RELOAD_QUERY_PARAM) ?? '', /^\d+$/);
+    assert.equal(nextUrl.hash, '#panel');
+  });
+
+  it('replaces an existing cache-busting param instead of duplicating it, and falls back to reload on non-HTTP URLs', async () => {
+    const { CHUNK_RELOAD_QUERY_PARAM, buildCacheBustedReloadUrl, reloadBypassingEdgeCache } = await freshGuardModule();
+    assert.equal(
+      buildCacheBustedReloadUrl(`https://www.worldmonitor.app/dashboard?${CHUNK_RELOAD_QUERY_PARAM}=111&view=map#top`, 222),
+      `https://www.worldmonitor.app/dashboard?${CHUNK_RELOAD_QUERY_PARAM}=222&view=map#top`,
+    );
+    assert.equal(buildCacheBustedReloadUrl('tauri://localhost/dashboard', 222), null);
+    assert.equal(buildCacheBustedReloadUrl('file:///app/index.html', 222), null);
+
+    let hardReloads = 0;
+    let replaces = 0;
+    setWindow({
+      location: {
+        href: 'tauri://localhost/dashboard',
+        replace: () => { replaces += 1; },
+        reload: () => { hardReloads += 1; },
+      },
+    });
+    reloadBypassingEdgeCache(() => 222);
+    assert.equal(replaces, 0);
+    assert.equal(hardReloads, 1);
+  });
+
+  it('strips the cache-busting reload param on boot while preserving other query params, hash, and history state', async () => {
+    const historyCalls: Array<{ state: unknown; url: string }> = [];
+    const savedState = { from: 'previous' };
+    setWindow({
+      location: { href: 'https://www.worldmonitor.app/dashboard?_wm_reload=1700000000000&lat=10#alerts' },
+      history: {
+        state: savedState,
+        replaceState: (state: unknown, _title: string, url: string) => { historyCalls.push({ state, url }); },
+      },
+    });
+    const { stripChunkReloadParamFromUrl } = await freshGuardModule();
+    stripChunkReloadParamFromUrl();
+
+    assert.deepEqual(historyCalls, [{ state: savedState, url: '/dashboard?lat=10#alerts' }]);
+  });
+
+  it('leaves history untouched on boot when no cache-busting reload param is present', async () => {
+    let calls = 0;
+    setWindow({
+      location: { href: 'https://www.worldmonitor.app/dashboard?lat=10' },
+      history: {
+        state: null,
+        replaceState: () => { calls += 1; },
+      },
+    });
+    const { stripChunkReloadParamFromUrl } = await freshGuardModule();
+    stripChunkReloadParamFromUrl();
+    assert.equal(calls, 0);
+  });
+});

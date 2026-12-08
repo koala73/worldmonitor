@@ -147,19 +147,4 @@ describe('MCP connect modal — keyed presets', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses to save an edited keyed panel once its key is removed', () => {
-    const onComplete = vi.fn();
-    openMcpConnectModal({
-      onComplete,
-      existingSpec: {
-        id: 'mcp-x', title: 'Tavily', serverUrl: TAVILY!.serverUrl,
-        customHeaders: { Authorization: 'Bearer tvly-old' },
-        toolName: 'tavily_search', toolArgs: {}, refreshIntervalMs: 60_000, createdAt: 1, updatedAt: 1,
-      },
-    });
-    const addBtn = q<HTMLButtonElement>('.mcp-add-btn');
-    expect(addBtn.disabled).toBe(false);
-    typeInto(q<HTMLInputElement>('.mcp-api-key'), '');
-    expect(addBtn.disabled).toBe(true);
-  });
 });

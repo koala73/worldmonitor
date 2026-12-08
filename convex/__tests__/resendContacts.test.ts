@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { upsertContactToSegment } from "../broadcast/_resendContacts";
 
-const EMAIL = "unsubscribed@example.com";
+const EMAIL = "unsubscribed@example.com.au";
 const SEGMENT_ID = "seg_test";
 
 describe("Resend contact upsert consent handling", () => {
@@ -46,7 +46,7 @@ describe("Resend contact upsert consent handling", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1]![0]).toBe(
-      "https://api.resend.com/contacts/unsubscribed%40example.com",
+      "https://api.resend.com/contacts/unsubscribed%40example.com.au",
     );
   });
 
@@ -69,7 +69,7 @@ describe("Resend contact upsert consent handling", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[2]![0]).toBe(
-      "https://api.resend.com/contacts/unsubscribed%40example.com/segments/seg_test",
+      "https://api.resend.com/contacts/unsubscribed%40example.com.au/segments/seg_test",
     );
   });
 
@@ -90,7 +90,7 @@ describe("Resend contact upsert consent handling", () => {
   });
 
   test("does not expose a Resend contact-read error body", async () => {
-    const providerBody = "provider diagnostic for unsubscribed@example.com";
+    const providerBody = "provider diagnostic for unsubscribed@example.com.au";
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({
         name: "contact_already_exists",

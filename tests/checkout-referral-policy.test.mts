@@ -22,7 +22,17 @@
  */
 
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { afterEach, describe, it } from 'node:test';
+// A successful web redirect holds the checkout guard until the page leaves
+// or a 15 s timer fires. Return the buyer from the back-forward cache after
+// each test so that timer never outlives it.
+type PageShowListener = (event: { persisted: boolean }) => void;
+const pageShowListeners = new Set<PageShowListener>();
+afterEach(() => {
+  for (const fn of [...pageShowListeners]) fn({ persisted: true });
+  pageShowListeners.clear();
+});
+
 import { build, type Plugin } from 'esbuild';
 
 interface HarnessState {
@@ -54,8 +64,12 @@ function resetHarness(storedReferral: string | null = null): void {
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: {
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: (type: string, fn: PageShowListener) => {
+        if (type === 'pageshow') pageShowListeners.add(fn);
+      },
+      removeEventListener: (type: string, fn: PageShowListener) => {
+        if (type === 'pageshow') pageShowListeners.delete(fn);
+      },
       setInterval: () => 1,
       clearInterval: () => {},
       location: {
@@ -93,19 +107,29 @@ const stubSources: Record<string, string> = {
   './billing': `
     export const openBillingPortal = async () => {};
     export const prereserveBillingPortalTab = () => null;
+    export const requestProBusinessUpgrade = async () => { throw new Error('stub'); };
+    export const requestProAnnualSwitch = async () => { throw new Error('stub'); };
+    export const requestApiStarterSwitch = async () => { throw new Error('stub'); };
   `,
   './clerk': `
     export const getCurrentClerkUser = () => ({ id: 'user_1', email: 'pro@example.com' });
     export const getClerkToken = async () => 'tok_test';
     export const openSignIn = () => {};
+    export const initClerk = async () => {};
+    export const isClerkAuthEnabled = () => true;
+    export const isClerkReady = () => true;
+    export const getClerkHydrationError = () => null;
   `,
   './analytics': `
     export const trackCheckoutStart = () => {};
+    export const trackCheckoutUnavailable = () => {};
+    export const trackCheckoutEntitlementTimeout = () => {};
   `,
   './desktop-runtime': `
     export const isDesktopRuntime = () => false;
   `,
   './auth-state': `
+    export const getAuthState = () => ({ user: { id: 'user_1', email: 'pro@example.com', name: 'Pro', role: 'free' }, isPending: false });
     export const subscribeAuthState = () => () => {};
   `,
   './checkout-attempt': `
@@ -119,13 +143,18 @@ const stubSources: Record<string, string> = {
   './entitlements': `
     export const isEntitled = () => false;
     export const onEntitlementChange = () => () => {};
+    export const getEntitlementState = () => null;
+    export const getEntitlementVerificationStatus = () => 'pending';
   `,
   './checkout-banner-state': `
     export const CLASSIC_AUTO_DISMISS_MS = 5000;
     export const EXTENDED_UNLOCK_TIMEOUT_MS = 30000;
     export const ENTITLEMENT_POLL_MS = 1000;
     export const LATE_ACTIVATION_GRACE_MS = 300000;
+    export const CLERK_HYDRATION_RETRY_DELAYS_MS = [2000, 5000];
+    export const SIGN_IN_REQUIRED_SETTLE_MS = 2000;
     export const maskEmail = (email) => email ?? null;
+    export const setCheckoutActivationPending = () => {};
   `,
   // Only the storage read is faked — it is the harness's control knob for
   // "what did referral capture persist". isAffiliateCode is re-exported REAL

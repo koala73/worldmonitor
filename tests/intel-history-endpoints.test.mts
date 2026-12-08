@@ -12,7 +12,7 @@
 // No network: every test stubs globalThis.fetch. Run via `npm run test:data`.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -29,19 +29,22 @@ process.env.UPSTASH_REDIS_REST_TOKEN = 'test-upstash-token';
 import { normalizeForEmbedding } from '../scripts/lib/brief-embedding.mjs';
 import {
   EMBED_DIMS,
+  EMBED_MODEL,
   OPENROUTER_EMBEDDINGS_URL,
 } from '../scripts/lib/brief-dedup-consts.mjs';
 import { normalizeQueryText } from '../server/_shared/intel-history-embed';
 import { PREMIUM_RPC_PATHS } from '../src/shared/premium-paths.ts';
+import { HISTORY_DOMAINS } from '../server/_shared/intel-history-contract';
 import { getIntelTimeline } from '../server/worldmonitor/intelligence/v1/get-intel-timeline';
 import { getSimilarEvents } from '../server/worldmonitor/intelligence/v1/get-similar-events';
 import { searchIntelHistory } from '../server/worldmonitor/intelligence/v1/search-intel-history';
 import { validationFailure } from './helpers/validation-failure.mts';
+import { isLimiterCommand } from './helpers/upstash-limiter-wire.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
 
-const ctx = {} as never;
+const ctx = { request: new Request('https://worldmonitor.test/api/intelligence/v1/get-intel-timeline') } as never;
 
 const CONVEX_SEARCH_URL = 'https://fake-convex.convex.site/api/internal-intel-search';
 const CONVEX_TIMELINE_URL = 'https://fake-convex.convex.site/api/internal-intel-timeline';
@@ -86,6 +89,11 @@ function stubFetch(routes: Record<string, (call: RecordedCall) => Response>): vo
     calls.push(call);
     const route = routes[url];
     if (!route && url.startsWith('https://fake-upstash.upstash.io/get/')) return jsonResponse({ result: null });
+    // Scoped rate limits (the regional miss budget): allow, with tokens to spare.
+    if (!route && url === 'https://fake-upstash.upstash.io/pipeline') {
+      return jsonResponse((body as unknown as unknown[][] ?? []).map((cmd) => (
+        isLimiterCommand(cmd) ? { result: [4, 60_000] } : { result: null })));
+    }
     if (!route && url === 'https://fake-upstash.upstash.io/') return jsonResponse({ result: 'OK' });
     if (!route) throw new Error(`unstubbed fetch: ${url}`);
     return route(call);
@@ -152,7 +160,7 @@ describe('scope normalization', () => {
   // to the caller, from "we have no history for that country".
   it('upper-cases and trims country before querying', async () => {
     stubFetch({
-      [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [convexRecord] }),
+      [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [convexRecord], nextCursor: '' }),
     });
 
     await getIntelTimeline(ctx, { domain: '', country: ' ua ', from: 0, to: 0, limit: 0 });
@@ -163,7 +171,7 @@ describe('scope normalization', () => {
 
   it('lower-cases and trims domain before querying', async () => {
     stubFetch({
-      [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [] }),
+      [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [], nextCursor: '' }),
     });
 
     await getIntelTimeline(ctx, { domain: ' Conflict ', country: '', from: 0, to: 0, limit: 0 });
@@ -173,7 +181,7 @@ describe('scope normalization', () => {
   });
 
   it('rejects negative bounds before contacting Convex', async () => {
-    stubFetch({ [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [] }) });
+    stubFetch({ [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [], nextCursor: '' }) });
     await assert.rejects(getIntelTimeline(ctx, {
       domain: 'conflict',
       country: '',
@@ -198,7 +206,7 @@ describe('scope normalization', () => {
   it('rejects invalid domains, countries, inverted bounds, and excessive limits', async () => {
     stubFetch({});
     const invalidRequests = [
-      ['domain', { domain: 'cyber', country: '', from: 0, to: 0, limit: 0 }],
+      ['domain', { domain: 'sports', country: '', from: 0, to: 0, limit: 0 }],
       ['country', { domain: 'conflict', country: 'U1', from: 0, to: 0, limit: 0 }],
       ['from', { domain: 'conflict', country: '', from: 2, to: 1, limit: 0 }],
       ['limit', { domain: 'conflict', country: '', from: 0, to: 0, limit: 201 }],
@@ -207,6 +215,212 @@ describe('scope normalization', () => {
       await assert.rejects(getIntelTimeline(ctx, request), validationFailure(field));
     }
     assert.equal(calls.length, 0);
+  });
+});
+
+// ── regional scope ──────────────────────────────────────────────────────────
+
+describe('regional timeline', () => {
+  const regionReq = (region: string, extra: Record<string, unknown> = {}) =>
+    ({ domain: '', country: '', from: 0, to: 0, limit: 0, region, ...extra }) as never;
+
+  it('fans out one scoped read per member country and merges newest-first', async () => {
+    stubFetch({
+      [CONVEX_TIMELINE_URL]: (call) => {
+        const country = String(call.body?.country);
+        const at: Record<string, number> = { ZA: 300, NA: 200, BW: 100 };
+        return jsonResponse({
+          records: at[country] ? [{ ...convexRecord, id: `r-${country}`, country, occurredAt: at[country] }] : [],
+          nextCursor: '',
+        });
+      },
+    });
+
+    const res = await getIntelTimeline(ctx, regionReq('southern-africa'));
+
+    const queried = calls.filter((c) => c.url === CONVEX_TIMELINE_URL).map((c) => c.body?.country).sort();
+    assert.deepEqual(queried, ['BW', 'LS', 'NA', 'SZ', 'ZA']);
+    assert.deepEqual(res.records.map((r) => r.country), ['ZA', 'NA', 'BW']);
+    assert.equal(res.upstreamUnavailable, false);
+    // One snapshot: per-country success-cache entries (of differing ages) are never read.
+    assert.equal(calls.filter((c) => /timeline-page/.test(decodeURIComponent(c.url))).length, 0);
+    assert.ok(calls.some((c) => /timeline-region/.test(decodeURIComponent(c.url))), 'regional snapshot key consulted');
+    assert.equal(res.nextCursor, '');
+  });
+
+  it('degrades to the reachable countries when some reads fail', async () => {
+    stubFetch({
+      [CONVEX_TIMELINE_URL]: (call) => call.body?.country === 'ZA'
+        ? jsonResponse({ records: [{ ...convexRecord, id: 'za', country: 'ZA' }], nextCursor: '' })
+        : new Response('boom', { status: 500 }),
+    });
+    const res = await getIntelTimeline(ctx, regionReq('southern-africa'));
+    assert.deepEqual(res.records.map((r) => r.country), ['ZA']);
+    assert.equal(res.partial, true);
+    assert.equal(res.upstreamUnavailable, true, 'degraded feeds must not be cached');
+  });
+
+  it('is not partial when every country answered in full, even if the merge drops rows', async () => {
+    stubFetch({
+      [CONVEX_TIMELINE_URL]: (call) => {
+        if (call.body?.country === 'ZA') return jsonResponse({ records: [{ ...convexRecord, id: 'za', country: 'ZA' }], nextCursor: '' });
+        // An out-of-region row the merge filters out is not truncation.
+        if (call.body?.country === 'BW') return jsonResponse({ records: [{ ...convexRecord, id: 'ke', country: 'KE' }], nextCursor: '' });
+        return jsonResponse({ records: [], nextCursor: '' });
+      },
+    });
+    // Distinct `from` per test: a failed read leaves an isolate-local backoff on its cache key.
+    const res = await getIntelTimeline(ctx, regionReq('southern-africa', { from: 11 }));
+    assert.deepEqual(res.records.map((r) => r.id), ['za']);
+    assert.equal(res.partial, false);
+    assert.equal(res.upstreamUnavailable, false);
+  });
+
+  it('is partial when the merge cuts eligible records or a country has more pages', async () => {
+    stubFetch({
+      [CONVEX_TIMELINE_URL]: (call) => {
+        const country = String(call.body?.country);
+        if (country === 'ZA') return jsonResponse({ records: [{ ...convexRecord, id: 'za', country, occurredAt: 2 }], nextCursor: '' });
+        if (country === 'NA') return jsonResponse({ records: [{ ...convexRecord, id: 'na', country, occurredAt: 1 }], nextCursor: '' });
+        return jsonResponse({ records: [], nextCursor: '' });
+      },
+    });
+    const cut = await getIntelTimeline(ctx, regionReq('southern-africa', { from: 12, limit: 1 }));
+    assert.deepEqual(cut.records.map((r) => r.id), ['za']);
+    assert.equal(cut.partial, true, 'eligible record past the limit');
+
+    stubFetch({
+      [CONVEX_TIMELINE_URL]: (call) => jsonResponse({ records: [], nextCursor: call.body?.country === 'BW' ? 'more' : '' }),
+    });
+    const more = await getIntelTimeline(ctx, regionReq('southern-africa', { from: 13 }));
+    assert.equal(more.partial, true, 'a member country has more history');
+    assert.equal(more.nextCursor, '');
+  });
+
+  it('reports an outage, not a partial feed, when every country fails', async () => {
+    stubFetch({ [CONVEX_TIMELINE_URL]: () => new Response('boom', { status: 500 }) });
+    const res = await getIntelTimeline(ctx, regionReq('southern-africa', { from: 14 }));
+    assert.deepEqual(res.records, []);
+    assert.equal(res.partial, false);
+    assert.equal(res.upstreamUnavailable, true);
+  });
+
+  it('refuses a regional cache miss once the caller miss budget is spent, before reading Convex', async () => {
+    stubFetch({
+      // Upstash rate-limit script reply: no tokens left in this window.
+      'https://fake-upstash.upstash.io/pipeline': (call) => jsonResponse(
+        (call.body as unknown as unknown[][]).map((cmd) => (isLimiterCommand(cmd) ? { result: [-1, 60_000] } : { result: null })),
+      ),
+    });
+    await assert.rejects(
+      getIntelTimeline(ctx, regionReq('southern-africa', { from: 15 })),
+      (err: unknown) => err instanceof Error && (err as { statusCode?: number }).statusCode === 429,
+    );
+    assert.equal(calls.filter((c) => c.url === CONVEX_TIMELINE_URL).length, 0);
+  });
+
+  it('stays available when the miss budget cannot be checked (self-hosted Redis 6, no Upstash)', async () => {
+    stubFetch({
+      'https://fake-upstash.upstash.io/pipeline': () => new Response('down', { status: 500 }),
+      [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [], nextCursor: '' }),
+    });
+    // Its own caller: the limiter's in-process cache remembers the caller the previous test exhausted.
+    const otherCaller = { request: new Request('https://worldmonitor.test/x', { headers: { 'x-real-ip': '198.51.100.7' } }) } as never;
+    const res = await getIntelTimeline(otherCaller, regionReq('southern-africa', { from: 17 }));
+    assert.equal(res.upstreamUnavailable, false);
+    assert.equal(calls.filter((c) => c.url === CONVEX_TIMELINE_URL).length, 5);
+  });
+
+  it('serves a cached regional snapshot without charging the budget or reading Convex', async () => {
+    const snapshot = {
+      records: [{ ...convexRecord, id: 'cached', country: 'ZA', score: 0 }],
+      partial: false, upstreamUnavailable: false, nextCursor: '',
+    };
+    stubFetch({});
+    const stubbed = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith('https://fake-upstash.upstash.io/get/intel-history%3Aread%3Av1%3Atimeline-region')
+        || url.startsWith('https://fake-upstash.upstash.io/get/intel-history:read:v1:timeline-region')) {
+        calls.push({ url, method: 'GET', headers: {}, body: null });
+        return jsonResponse({ result: JSON.stringify(snapshot) });
+      }
+      return stubbed(input, init);
+    }) as typeof globalThis.fetch;
+    const res = await getIntelTimeline(ctx, regionReq('southern-africa', { from: 16 }));
+    assert.deepEqual(res.records.map((r) => r.id), ['cached']);
+    assert.ok(calls.some((c) => c.url.includes('timeline-region')), 'read the regional snapshot key');
+    assert.equal(calls.filter((c) => c.url.endsWith('/pipeline') || c.url === CONVEX_TIMELINE_URL).length, 0);
+  });
+
+  it('rejects unknown, oversized, and conflicting region requests before contacting Convex', async () => {
+    stubFetch({});
+    await assert.rejects(getIntelTimeline(ctx, regionReq('atlantis')), validationFailure('region', /unknown region/i));
+    await assert.rejects(getIntelTimeline(ctx, regionReq('africa')), validationFailure('region', /sub-region such as eastern-africa/i));
+    await assert.rejects(getIntelTimeline(ctx, regionReq('latam')), validationFailure('region', /south-america/));
+    await assert.rejects(getIntelTimeline(ctx, regionReq('southern-africa', { country: 'ZA' })), validationFailure('region'));
+    await assert.rejects(getIntelTimeline(ctx, regionReq('southern-africa', { cursor: 'abc' })), validationFailure('cursor'));
+    assert.equal(calls.length, 0);
+  });
+});
+
+// ── domain allowlist parity (#11245) ────────────────────────────────────────
+//
+// A collector that writes a domain the read side rejects stores rows no caller
+// can filter to, and nothing fails: the append succeeds and the RPC 400s. The
+// allowlist is spelled out in four places (contract, three protos, the MCP
+// enum), so pin every copy to the set of domains the collectors actually write.
+
+function writtenHistoryDomains(): string[] {
+  const scriptsDir = resolve(root, 'scripts');
+  const domains = new Set<string>();
+  for (const name of readdirSync(scriptsDir)) {
+    if (!name.endsWith('.mjs')) continue;
+    const source = readFileSync(resolve(scriptsDir, name), 'utf8');
+    for (const match of source.matchAll(/makeSeedHistoryAfterPublish\(\{\s*domain:\s*'([a-z-]+)'/g)) {
+      domains.add(match[1]);
+    }
+  }
+  return [...domains].sort();
+}
+
+describe('intel-history domain allowlist', () => {
+  const written = writtenHistoryDomains();
+
+  it('finds the collectors it is meant to guard', () => {
+    // A regex that silently matched nothing would make every check below vacuous.
+    assert.ok(written.includes('conflict') && written.includes('aviation'), `scanned: ${written.join(', ')}`);
+  });
+
+  it('the handler contract accepts exactly the domains collectors write', () => {
+    assert.deepEqual([...HISTORY_DOMAINS].sort(), written);
+  });
+
+  it('each proto domain pattern matches the contract', () => {
+    const expected = `^(${[...HISTORY_DOMAINS].join('|')})?$`;
+    for (const file of ['search_intel_history.proto', 'get_intel_timeline.proto', 'get_similar_events.proto']) {
+      const proto = readFileSync(resolve(root, 'proto/worldmonitor/intelligence/v1', file), 'utf8');
+      const pattern = /string domain = \d+ \[[^\]]*?string\.pattern = "([^"]+)"/s.exec(proto)?.[1];
+      assert.equal(pattern?.replace(/\\\\/g, '\\'), expected, file);
+    }
+  });
+
+  it('the MCP tool enum matches the contract', () => {
+    const source = readFileSync(resolve(root, 'api/mcp/registry/rpc-tools.ts'), 'utf8');
+    const literal = /const INTEL_HISTORY_DOMAINS = \[([^\]]+)\]/.exec(source)?.[1] ?? '';
+    const domains = [...literal.matchAll(/'([a-z-]+)'/g)].map((m) => m[1]);
+    assert.deepEqual(domains, [...HISTORY_DOMAINS]);
+  });
+
+  it('a timeline read accepts every written domain', async () => {
+    stubFetch({ [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [], nextCursor: '' }) });
+    for (const domain of written) {
+      await getIntelTimeline(ctx, { domain, country: '', from: 0, to: 0, limit: 0 });
+    }
+    assert.deepEqual(
+      calls.filter((c) => c.url === CONVEX_TIMELINE_URL).map((c) => c.body?.domain),
+      written,
+    );
   });
 });
 
@@ -230,6 +444,16 @@ describe('embedding dimension contract', () => {
     );
     assert.ok(indexBlock, 'the by_embedding vector index must declare dimensions');
     assert.equal(Number(indexBlock[1]), EMBED_DIMS);
+  });
+
+  // The per-row stamp (#5742) names the space every stored vector lives in.
+  // It must be the seeder's model@dims literally, or a model swap on one side
+  // would stamp rows as current while embedding them in another space.
+  it('pins INTEL_HISTORY_EMBED_MODEL to the seeder model and dimension', () => {
+    const convexSrc = readFileSync(resolve(root, 'convex/intelHistory.ts'), 'utf8');
+    const stamp = convexSrc.match(/INTEL_HISTORY_EMBED_MODEL\s*=\s*"([^"]+)"/);
+    assert.ok(stamp, 'INTEL_HISTORY_EMBED_MODEL must be a string literal');
+    assert.equal(stamp[1], `${EMBED_MODEL}@${EMBED_DIMS}`);
   });
 });
 
@@ -539,10 +763,96 @@ describe('searchIntelHistory handler', () => {
 // ── GetIntelTimeline ────────────────────────────────────────────────────────
 
 describe('getIntelTimeline handler', () => {
+  it('forwards continuation cursors and returns the next page cursor', async () => {
+    stubFetch({
+      [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [convexRecord], partial: true, nextCursor: 'next-page' }),
+    });
+    const res = await getIntelTimeline(ctx, {
+      domain: 'conflict', country: '', from: 0, to: 0, limit: 2, cursor: 'previous-page',
+    });
+    assert.equal(calls.find((call) => call.url === CONVEX_TIMELINE_URL)?.body?.cursor, 'previous-page');
+    assert.equal(res.nextCursor, 'next-page');
+    assert.equal(res.partial, true);
+  });
+
+  it('rejects oversized cursors before any upstream call', async () => {
+    stubFetch({});
+    await assert.rejects(getIntelTimeline(ctx, {
+      domain: 'conflict', country: '', from: 0, to: 0, limit: 0, cursor: 'x'.repeat(4097),
+    }), validationFailure('cursor', /4096/));
+    assert.equal(calls.length, 0);
+  });
+
+  it('reports an invalid store cursor as a request error', async () => {
+    stubFetch({ [CONVEX_TIMELINE_URL]: () => jsonResponse({ error: 'INVALID_CURSOR' }, 400) });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await assert.rejects(getIntelTimeline(ctx, {
+        domain: 'conflict', country: '', from: 0, to: 0, limit: 0, cursor: 'invalid',
+      }), validationFailure('cursor', /invalid/i));
+    }
+  });
+
+  it('rejects a malformed cursor and still paginates a valid one', async () => {
+    stubFetch({
+      [CONVEX_TIMELINE_URL]: (call) => {
+        if (call.body?.cursor === 'not-a-cursor') return jsonResponse({ error: 'INVALID_CURSOR' }, 400);
+        if (call.body?.cursor === 'page-2') {
+          return jsonResponse({ records: [{ ...convexRecord, title: 'older' }], partial: false, nextCursor: '' });
+        }
+        return jsonResponse({ records: [convexRecord], partial: true, nextCursor: 'page-2' });
+      },
+    });
+
+    await assert.rejects(getIntelTimeline(ctx, {
+      domain: 'conflict', country: 'UA', from: 0, to: 0, limit: 1, cursor: 'not-a-cursor',
+    }), validationFailure('cursor', /invalid/i));
+
+    const first = await getIntelTimeline(ctx, {
+      domain: 'conflict', country: 'UA', from: 0, to: 0, limit: 1, cursor: '',
+    });
+    assert.equal(first.upstreamUnavailable, false);
+    assert.equal(first.partial, true);
+    assert.equal(first.nextCursor, 'page-2');
+    assert.deepEqual(first.records.map((record) => record.title), ['Shelling near Kharkiv']);
+
+    const second = await getIntelTimeline(ctx, {
+      domain: 'conflict', country: 'UA', from: 0, to: 0, limit: 1, cursor: first.nextCursor,
+    });
+    assert.equal(second.upstreamUnavailable, false);
+    assert.equal(second.partial, false);
+    assert.equal(second.nextCursor, '');
+    assert.deepEqual(second.records.map((record) => record.title), ['older']);
+  });
+
+  it('keeps continuation pages in separate opaque cache keys', async () => {
+    stubFetch({ [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [], partial: false, nextCursor: '' }) });
+    const scope = { domain: 'conflict', country: 'UA', from: 0, to: 0, limit: 2 };
+    await getIntelTimeline(ctx, scope);
+    await getIntelTimeline(ctx, { ...scope, cursor: 'opaque-next' });
+    const cacheKeys = calls.filter((call) => call.url.startsWith('https://fake-upstash.upstash.io/get/')).map((call) => call.url);
+    assert.equal(cacheKeys.length, 2);
+    assert.notEqual(cacheKeys[0], cacheKeys[1]);
+    assert.ok(cacheKeys.every((key) => !key.includes('opaque-next')));
+  });
+
+  it('preserves continuation after an empty bounded page', async () => {
+    stubFetch({ [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [], partial: true, nextCursor: 'older-events' }) });
+    const res = await getIntelTimeline(ctx, { domain: 'conflict', country: 'UA', from: 0, to: 0, limit: 1 });
+    assert.equal(res.upstreamUnavailable, false);
+    assert.deepEqual(res.records, []);
+    assert.equal(res.nextCursor, 'older-events');
+  });
+
+  it('fails closed when an older store omits continuation metadata', async () => {
+    stubFetch({ [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [convexRecord], partial: false }) });
+    const res = await getIntelTimeline(ctx, { domain: 'conflict', country: '', from: 0, to: 0, limit: 2 });
+    assert.deepEqual(res, { records: [], partial: false, upstreamUnavailable: true, nextCursor: '' });
+  });
+
   it('reads Convex chronologically without paying for an embedding', async () => {
     const { _score, ...timelineRecord } = convexRecord;
     stubFetch({
-      [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [timelineRecord] }),
+      [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [timelineRecord], nextCursor: '' }),
     });
 
     const res = await getIntelTimeline(ctx, {
@@ -573,14 +883,14 @@ describe('getIntelTimeline handler', () => {
   });
 
   it('accepts a country-only scope', async () => {
-    stubFetch({ [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [] }) });
+    stubFetch({ [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [], nextCursor: '' }) });
 
     await getIntelTimeline(ctx, { domain: '', country: 'UA', from: 0, to: 0, limit: 0 });
     assert.deepEqual(calls.find((call) => call.url === CONVEX_TIMELINE_URL)?.body, { country: 'UA', limit: 50 });
   });
 
   it('defaults limit to 50 and rejects values above 200', async () => {
-    stubFetch({ [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [] }) });
+    stubFetch({ [CONVEX_TIMELINE_URL]: () => jsonResponse({ records: [], nextCursor: '' }) });
 
     await getIntelTimeline(ctx, { domain: 'energy', country: '', from: 0, to: 0, limit: 0 });
     assert.equal(calls.find((call) => call.url === CONVEX_TIMELINE_URL)?.body?.limit, 50);

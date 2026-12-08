@@ -15,12 +15,15 @@ export type BillingVerificationCode =
   // BillingVerificationStatus union — Convex never produces it.
   | 'entitlement_verification_unavailable';
 
-const BILLING_VERIFICATION_CODES: ReadonlySet<string> = new Set([
-  'subscription_lapsed',
-  'renewal_verification_pending',
-  'renewal_verification_failed',
-  'entitlement_verification_unavailable',
-] satisfies BillingVerificationCode[]);
+// A keyed record, so a status added to the union fails typecheck here instead
+// of reaching dispatch as a generic -32603.
+const BILLING_VERIFICATION_CODES: ReadonlySet<string> = new Set(Object.keys({
+  subscription_lapsed: true,
+  payment_failed: true,
+  renewal_verification_pending: true,
+  renewal_verification_failed: true,
+  entitlement_verification_unavailable: true,
+} satisfies Record<BillingVerificationCode, true>));
 
 export class BillingDenialError extends Error {
   readonly operation: string;
@@ -82,6 +85,21 @@ const MAX_VIOLATION_FIELD_LEN = 64;
 const MAX_VIOLATION_DESCRIPTION_LEN = 200;
 const SAFE_VIOLATION_FIELD = /^[A-Za-z_][A-Za-z0-9_.]{0,63}$/;
 const UNSAFE_VIOLATION_DESCRIPTION = /[<>]|authorization\s*:|bearer\s/i;
+
+/**
+ * A non-ok gateway response with no richer classification. The message keeps
+ * the `<label> HTTP <status>` shape that mcpErrorFingerprint groups on; the
+ * typed status lets dispatch tell an upstream outage from a server bug.
+ */
+export class UpstreamHttpError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'UpstreamHttpError';
+    this.status = status;
+  }
+}
 
 export class RpcValidationError extends Error {
   readonly operation: string;
@@ -224,5 +242,5 @@ export async function assertToolFetchOk(
       throw new RpcValidationError(label, violations);
     }
   }
-  throw new Error(`${label} HTTP ${response.status}`);
+  throw new UpstreamHttpError(`${label} HTTP ${response.status}`, response.status);
 }

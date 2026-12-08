@@ -1,18 +1,11 @@
-import type { MarketServiceClient } from '@/generated/client/worldmonitor/market/v1/service_client';
 import { Panel } from './Panel';
+import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
+import { MarketServiceClient } from '@/services/generated-rpc-clients';
 import { localYmd } from '@/utils/local-date';
 import { t, getLocale } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 
-let _client: MarketServiceClient | null = null;
-async function getMarketClient(): Promise<MarketServiceClient> {
-  if (!_client) {
-    const { MarketServiceClient } = await import('@/generated/client/worldmonitor/market/v1/service_client');
-    const { getRpcBaseUrl } = await import('@/services/rpc-client');
-    _client = new MarketServiceClient(getRpcBaseUrl(), { fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args) });
-  }
-  return _client;
-}
+const getMarketClient = createLazyClient(() => new MarketServiceClient(getRpcBaseUrl(), { fetch: rpcFetch }));
 
 interface EarningsEntry {
   symbol: string;
@@ -25,6 +18,7 @@ interface EarningsEntry {
   revenueActual: number | null;
   hasActuals: boolean;
   surpriseDirection: string;
+  revenueCurrency: string;
 }
 
 function fmtEps(v: number | null): string {
@@ -33,12 +27,14 @@ function fmtEps(v: number | null): string {
   return `${sign}${v.toFixed(2)}`;
 }
 
-function fmtRevenue(v: number | null): string {
+function fmtRevenue(v: number | null, currency: string): string {
   if (v == null || v <= 0) return '';
-  if (v >= 1e12) return `$${(v / 1e12).toFixed(1)}T`;
-  if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
-  if (v >= 1e6) return `$${Math.round(v / 1e6)}M`;
-  return `$${v}`;
+  let amount = String(v);
+  if (v >= 1e12) amount = `${(v / 1e12).toFixed(1)}T`;
+  else if (v >= 1e9) amount = `${(v / 1e9).toFixed(1)}B`;
+  else if (v >= 1e6) amount = `${Math.round(v / 1e6)}M`;
+  if (currency === 'USD') return `$${amount}`;
+  return currency ? `${currency} ${amount}` : amount;
 }
 
 function surprisePct(actual: number | null, estimate: number | null): string {
@@ -63,13 +59,13 @@ function dateLabel(dateStr: string): string {
 function renderEntry(e: EarningsEntry): string {
   const hourLabel = e.hour === 'bmo' ? 'BMO' : e.hour === 'amc' ? 'AMC' : e.hour ? e.hour.toUpperCase() : '';
   const hourStyle = e.hour === 'bmo'
-    ? 'background:rgba(46,204,113,0.15);color:#2ecc71'
+    ? 'background:color-mix(in srgb, var(--semantic-positive) var(--tint), transparent);color:var(--semantic-positive-text, var(--semantic-positive))'
     : e.hour === 'amc'
-      ? 'background:rgba(52,152,219,0.15);color:#3498db'
-      : 'background:rgba(255,255,255,0.08);color:var(--text-dim)';
+      ? 'background:color-mix(in srgb, var(--semantic-info) var(--tint), transparent);color:var(--semantic-low-text, var(--semantic-info))'
+      : 'background:var(--overlay-medium);color:var(--text-dim)';
 
-  const revEstFmt = fmtRevenue(e.revenueEstimate);
-  const revActFmt = fmtRevenue(e.revenueActual);
+  const revEstFmt = fmtRevenue(e.revenueEstimate, e.revenueCurrency);
+  const revActFmt = fmtRevenue(e.revenueActual, e.revenueCurrency);
   const epsEstFmt = fmtEps(e.epsEstimate);
   const epsActFmt = fmtEps(e.epsActual);
 
@@ -77,10 +73,10 @@ function renderEntry(e: EarningsEntry): string {
   let epsHtml = '';
   if (e.hasActuals && epsActFmt) {
     const badgeStyle = e.surpriseDirection === 'beat'
-      ? 'background:rgba(46,204,113,0.2);color:#2ecc71'
+      ? 'background:color-mix(in srgb, var(--semantic-positive) var(--tint), transparent);color:var(--semantic-positive-text, var(--semantic-positive))'
       : e.surpriseDirection === 'miss'
-        ? 'background:rgba(231,76,60,0.2);color:#e74c3c'
-        : 'background:rgba(255,255,255,0.08);color:var(--text-dim)';
+        ? 'background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);color:var(--semantic-critical-text, var(--semantic-critical))'
+        : 'background:var(--overlay-medium);color:var(--text-dim)';
     const badgeLabel = e.surpriseDirection === 'beat'
       ? t('components.earningsCalendar.surprise.beat')
       : e.surpriseDirection === 'miss'
@@ -88,28 +84,28 @@ function renderEntry(e: EarningsEntry): string {
         : t('components.earningsCalendar.surprise.inLine');
     const pct = surprisePct(e.epsActual, e.epsEstimate);
     epsHtml = `
-      <span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--text)">${escapeHtml(t('components.earningsCalendar.epsActual', { value: epsActFmt }))}</span>
-      <span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:700;padding:1px 4px;border-radius:3px;${badgeStyle}">${escapeHtml(badgeLabel)}${pct ? ` ${escapeHtml(pct)}` : ''}</span>`;
+      <span style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text)">${escapeHtml(t('components.earningsCalendar.epsActual', { value: epsActFmt }))}</span>
+      <span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:1px 4px;border-radius:var(--radius-sm);${badgeStyle}">${escapeHtml(badgeLabel)}${pct ? ` ${escapeHtml(pct)}` : ''}</span>`;
   } else if (epsEstFmt) {
-    epsHtml = `<span style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(t('components.earningsCalendar.epsEstimate', { value: epsEstFmt }))}</span>`;
+    epsHtml = `<span style="font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(t('components.earningsCalendar.epsEstimate', { value: epsEstFmt }))}</span>`;
   }
 
   // Revenue section
   let revHtml = '';
   if (e.hasActuals && revActFmt) {
-    revHtml = `<span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(t('components.earningsCalendar.revenueActual', { value: revActFmt }))}</span>`;
+    revHtml = `<span style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim)">${escapeHtml(t('components.earningsCalendar.revenueActual', { value: revActFmt }))}</span>`;
   } else if (revEstFmt) {
-    revHtml = `<span style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:rgba(255,255,255,0.25)">${escapeHtml(t('components.earningsCalendar.revenueEstimate', { value: revEstFmt }))}</span>`;
+    revHtml = `<span style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-muted)">${escapeHtml(t('components.earningsCalendar.revenueEstimate', { value: revEstFmt }))}</span>`;
   }
 
   return `
-    <div style="display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.04)">
+    <div style="display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px solid var(--overlay-light)">
       <div style="display:flex;flex-direction:column;align-items:center;gap:3px;flex-shrink:0;padding-top:1px">
-        ${hourLabel ? `<span style="font-size:calc(9px * var(--wm-panel-effective-scale, 1));font-weight:700;padding:2px 5px;border-radius:3px;${hourStyle};letter-spacing:0.04em">${escapeHtml(hourLabel)}</span>` : ''}
+        ${hourLabel ? `<span style="font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);padding:2px 5px;border-radius:var(--radius-sm);${hourStyle};letter-spacing:0.04em">${escapeHtml(hourLabel)}</span>` : ''}
       </div>
       <div style="flex:1;min-width:0">
-        <div style="font-size:calc(12px * var(--wm-panel-effective-scale, 1));font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(e.company)}</div>
-        <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:var(--text-dim);letter-spacing:0.04em">${escapeHtml(e.symbol)}</div>
+        <div style="font-size:calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escapeHtml(e.company)}">${escapeHtml(e.company)}</div>
+        ${e.company === e.symbol ? '' : `<div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));color:var(--text-dim);letter-spacing:0.04em">${escapeHtml(e.symbol)}</div>`}
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0">
         ${epsHtml ? `<div style="display:flex;align-items:center;gap:5px">${epsHtml}</div>` : ''}
@@ -119,10 +115,10 @@ function renderEntry(e: EarningsEntry): string {
 }
 
 function renderGroup(date: string, entries: EarningsEntry[], isFirst: boolean): string {
-  const borderStyle = isFirst ? '' : 'border-top:1px solid rgba(255,255,255,0.06);';
+  const borderStyle = isFirst ? '' : 'border-top:1px solid var(--overlay-light);';
   return `
     <div style="${borderStyle}padding-top:${isFirst ? '0' : '10'}px;padding-bottom:2px">
-      <div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));font-weight:700;color:rgba(255,255,255,0.4);text-transform:uppercase;letter-spacing:0.06em;padding:0 0 5px">${escapeHtml(dateLabel(date))}</div>
+      <div style="font-size:calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong);color:var(--text-dim);text-transform:uppercase;letter-spacing:var(--tracking-caps);padding:0 0 5px">${escapeHtml(dateLabel(date))}</div>
       ${entries.map(renderEntry).join('')}
     </div>`;
 }
@@ -141,7 +137,7 @@ export class EarningsCalendarPanel extends Panel {
 
   private async refreshFromRpc(): Promise<boolean> {
     try {
-      const client = await getMarketClient();
+      const client = getMarketClient();
       const today = new Date();
       const future = new Date();
       future.setDate(future.getDate() + 14);
@@ -177,7 +173,7 @@ export class EarningsCalendarPanel extends Panel {
     const sortedDates = [...grouped.keys()].sort();
 
     const html = `
-      <div style="padding:0 14px 12px;max-height:480px;overflow-y:auto">
+      <div style="padding:0 14px 12px;">
         ${sortedDates.map((d, i) => renderGroup(d, grouped.get(d)!, i === 0)).join('')}
       </div>`;
 

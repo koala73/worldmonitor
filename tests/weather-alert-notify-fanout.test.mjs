@@ -368,9 +368,28 @@ describe('weather_alert notification fan-out — per-country slots (#7243)', () 
     // publisher's title-hash dedup.
     assert.match(
       AIS_RELAY_SOURCE,
-      /const coalesceKey = weatherAlertFamilyKey\(a\);/,
+      // Plus the severity band (#10873), so a Severe -> Extreme upgrade of one
+      // family is not swallowed by the first alert's lifetime-long dedup.
+      /const coalesceKey = notifyPolicy\.weatherAlertCoalesceKey\(weatherAlertFamilyKey\(a\), a\.severity\);/,
       'the publisher must key dedup on the same family key the selector partitions by',
     );
+  });
+
+  // 2026-11-29: a WMO SWIC "Extreme Heat warning" for the Kimberley District
+  // expired at 05:15 UTC but stayed in the feed. Its dedup TTL ends at expiry,
+  // so the 05:24 tick emailed it again, without its "until" time.
+  it('never notifies an alert whose expiry has passed', () => {
+    const now = Date.parse('2026-11-29T05:24:00Z');
+    const heat = (id, expires) => ({
+      id, source: 'swic', countryCode: 'AU', severity: 'Extreme', event: 'Extreme Heat',
+      headline: `Extreme Heat warning ${id}`, areaDesc: 'Western Australia: Kimberley District.', expires,
+    });
+    const selected = selectWeatherNotificationAlerts([
+      heat('expired', '2026-11-29T05:15:00Z'),
+      heat('active', '2026-11-29T09:00:00Z'),
+      heat('no-expiry', ''),
+    ], { now });
+    assert.deepEqual(selected.map((a) => a.id).sort(), ['active', 'no-expiry']);
   });
 
   it('ais-relay delegates weather notification selection to the shared module', () => {

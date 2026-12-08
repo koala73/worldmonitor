@@ -4,6 +4,7 @@ import {
   type SearchMatch,
   type SearchResult,
 } from '@/components/search-types';
+import { normalizeSearchText } from '@/components/search-engine';
 import type { NewsItem, MapLayers, MilitaryBase, MilitaryFlight } from '@/types';
 import type { Command } from '@/config/commands';
 import { SearchModal } from '@/components/SearchModal';
@@ -25,6 +26,8 @@ import {
 } from '@/config/map-layer-definitions';
 import type { MapVariant, RendererKind } from '@/config/map-layer-definitions';
 import { LAYER_PRESETS, LAYER_KEY_MAP } from '@/config/commands';
+import { CURATED_COUNTRIES } from '@/config/countries';
+import { MARKET_SYMBOLS, COMMODITIES, CRYPTO_MAP } from '@/config/markets';
 import { TIER1_COUNTRIES } from '@/services/country-instability';
 import { getCachedCountryScores } from '@/services/cached-risk-scores';
 import { getCountryBbox } from '@/services/country-geometry';
@@ -40,9 +43,11 @@ import { STARTUP_ECOSYSTEMS } from '@/config/startup-ecosystems';
 import { TECH_HQS, ACCELERATORS } from '@/config/tech-geo';
 import { STOCK_EXCHANGES, FINANCIAL_CENTERS, CENTRAL_BANKS, COMMODITY_HUBS } from '@/config/finance-geo';
 import { trackSearchResultSelected, trackCountrySelected } from '@/services/analytics';
-import { t } from '@/services/i18n';
-import { saveToStorage, setTheme } from '@/utils';
+import { getCurrentLanguage, t } from '@/services/i18n';
+import { formatTime, saveToStorage, setTheme } from '@/utils';
+import { timeRangeCutoff } from '@/utils/time-range';
 import { withTimeout } from '@/utils/with-timeout';
+import { effectivePubDateMs } from '@/services/feed-date';
 import { CountryIntelManager } from '@/app/country-intel';
 import type { PositionSample } from '@/services/aviation';
 import { fetchAircraftPositions } from '@/services/aviation';
@@ -56,6 +61,11 @@ import {
   suppressNextAgentPanelView,
 } from '@/services/agent-analytics-privacy';
 import { SearchSelectionDispatcher } from '@/app/search-selection-dispatcher';
+import { HeadlineHistorySearch } from '@/app/headline-history-search';
+import { resetHeadlineHistoryAccess, searchHeadlineHistory } from '@/services/headline-history';
+import { isOpenableExternalUrl, openExternalUrl } from '@/services/external-navigation';
+import { headlineTitleKey } from '@/shared/headline-title-key';
+import { attachSentAlertSearch, openSentAlertLink } from '@/app/search-alert-wiring';
 import { WebMcpSearchController } from '@/app/webmcp-search-controller';
 import type {
   DashboardSearchOpenResult,
@@ -190,6 +200,12 @@ export class SearchManager implements AppModule {
   private callbacks: SearchManagerCallbacks;
   private readonly searchSelection: SearchSelectionDispatcher;
   private readonly webMcpSearch: WebMcpSearchController;
+  private readonly headlineHistory: HeadlineHistorySearch;
+  /**
+   * The loaded-news source by title (headlineTitleKey form): the lowercased
+   * text the modal matches a query against, title and publisher.
+   */
+  private loadedNewsSearchText = new Map<string, string[]>();
   private destroyed = false;
   private flightSourceExpiresAt = 0;
   private flightSearchItems: FlightSearchItem[] = [];
@@ -200,6 +216,7 @@ export class SearchManager implements AppModule {
   private liveFlightLookupGeneration = 0;
   private acceptLateBaseHydration = true;
   private searchIndexReady: Promise<void> = Promise.resolve();
+  private detachSentAlertSearch: (() => void) | null = null;
 
   constructor(ctx: AppContext, callbacks: SearchManagerCallbacks) {
     this.ctx = ctx;
@@ -215,8 +232,15 @@ export class SearchManager implements AppModule {
       runWithAgentAnalyticsSuppressed,
       suppressNextAgentPanelView,
       resolveExecutableNewsPanel: (link) => this.resolveExecutableNewsPanel(link),
+      openArticle: (url) => {
+        if (!isOpenableExternalUrl(url)) return false;
+        // Never trade the dashboard for the article if the new tab is blocked.
+        void openExternalUrl(url, null, { sameTabFallback: false });
+        return true;
+      },
       saveToStorage,
       setTheme,
+      openExternalLink: (url) => openSentAlertLink(url),
       // Must stay wrapped, not passed bare: the dispatcher invokes these as
       // `this.bindings.setTimeout(...)` / `this.bindings.clearTimeout(...)`,
       // a method call. The native functions require the receiver to be the
@@ -225,6 +249,33 @@ export class SearchManager implements AppModule {
       // keeps the invocation unqualified, matching every other binding here.
       setTimeout: (callback, delay) => setTimeout(callback, delay),
       clearTimeout: (timer) => clearTimeout(timer),
+    });
+    this.headlineHistory = new HeadlineHistorySearch({
+      // Plan, edition and language are read per request, so a sign-in or a
+      // language switch mid-session asks the right route the next time.
+      fetchHeadlines: (query, signal) => searchHeadlineHistory(query, {
+        variant: SITE_VARIANT || 'full',
+        lang: getCurrentLanguage(),
+        premium: hasPremiumAccess(getAuthState()),
+        signal,
+      }),
+      publish: (items, refresh) => {
+        if (this.destroyed) return;
+        this.ctx.searchModal?.registerSource('headline', items, { updateVisibleMetrics: false });
+        if (refresh) this.ctx.searchModal?.refreshResultsInBackground();
+      },
+      isLoadedMatch: (titleKey, query) => {
+        const normalizedQuery = normalizeSearchText(query);
+        return this.loadedNewsSearchText.get(titleKey)?.some((text) => text.includes(normalizedQuery)) ?? false;
+      },
+      isOpenable: isOpenableExternalUrl,
+      formatAge: formatTime,
+      setPending: (pending) => {
+        if (!this.destroyed) this.ctx.searchModal?.setResultsPending(pending);
+      },
+      setTimeout: (callback, delay) => setTimeout(callback, delay),
+      clearTimeout: (timer) => clearTimeout(timer),
+      now: () => Date.now(),
     });
     this.webMcpSearch = new WebMcpSearchController({
       waitForIndexReady: () => this.waitForSearchIndexReady(),
@@ -260,6 +311,10 @@ export class SearchManager implements AppModule {
       subscribeRuntimeConfig,
       subscribeWidgetAccess,
       onPremiumAccessChanged: (premium, premiumRestored) => {
+        // The headline window is 24 hours or 7 days by plan: drop answers
+        // fetched under the other one, and ask the 7-day route again.
+        resetHeadlineHistoryAccess();
+        this.headlineHistory.reset();
         if (!premium) {
           this.flightSearchItems = [];
           this.flightSourceExpiresAt = 0;
@@ -297,8 +352,11 @@ export class SearchManager implements AppModule {
     this.liveFlightLookupGeneration += 1;
     this.acceptLateBaseHydration = false;
     this.ctx.searchModal?.cancelPendingWork();
+    this.detachSentAlertSearch?.();
+    this.detachSentAlertSearch = null;
     this.webMcpSearch.destroy();
     this.searchSelection.destroy();
+    this.headlineHistory.reset();
     this.flightSearchItems = [];
     this.flightSourceExpiresAt = 0;
     this.liveFlightOverlay = [];
@@ -459,6 +517,9 @@ export class SearchManager implements AppModule {
     }
 
     this.ctx.searchModal.registerSource('country', this.buildCountrySearchItems());
+    if (this.ctx.panelSettings.markets) {
+      this.ctx.searchModal.registerSource('market', this.buildMarketSearchItems());
+    }
 
     this.syncPanelSearchIndex();
     // Filter CMD+K layer commands by (a) variant-allowed, (b) renderer-kind
@@ -495,6 +556,13 @@ export class SearchManager implements AppModule {
     this.ctx.searchModal.setOnFlightSearch((callsign) => {
       this.handleLiveFlightSearch(callsign);
     });
+    this.ctx.searchModal.setOnQueryChange((rawInput) => {
+      this.headlineHistory.onQueryChange(rawInput);
+    });
+    // "Alerts sent to you": fetched when the palette opens, not here, so
+    // building the index never waits on an account-private request.
+    this.detachSentAlertSearch?.();
+    this.detachSentAlertSearch = attachSentAlertSearch(this.ctx.searchModal);
 
   }
 
@@ -674,7 +742,7 @@ export class SearchManager implements AppModule {
       return this.isLayerCommandExecutable('resilienceScore');
     }
     if (category === 'country-map') return getCountryBbox(action) !== null;
-    return ['nav', 'country', 'time', 'view'].includes(category);
+    return ['nav', 'country', 'time', 'view', 'orbital'].includes(category);
   }
 
   private isCommandExecutable(
@@ -697,7 +765,7 @@ export class SearchManager implements AppModule {
           return allowPendingPanelTarget || this.hasLivePanelTarget(panelId);
         }
         if (premium) return true;
-        return !isFreePanelCapCounted(panelId)
+        return !isFreePanelCapCounted(panelId, effective)
           || countFreePanelCapUsage(this.ctx.panelSettings) < FREE_MAX_PANELS;
       }
       case 'layer':
@@ -732,16 +800,45 @@ export class SearchManager implements AppModule {
       .some((element) => element.dataset.panel === panelId);
   }
 
+  private hasDeferredPanelTarget(panelId: string): boolean {
+    if (typeof document === 'undefined') return false;
+    return [...document.querySelectorAll<HTMLElement>('[data-panel][data-deferred-panel]')]
+      .some((element) => element.dataset.panel === panelId);
+  }
+
+  private isNewsItemInCurrentTimeRange(item: NewsItem): boolean {
+    const range = this.ctx.currentTimeRange;
+    if (!range || range === 'all') return true;
+    const cutoff = timeRangeCutoff(range);
+    return cutoff === null || effectivePubDateMs(item) >= cutoff;
+  }
+
   private resolveExecutableNewsPanel(
     link: string,
-  ): [string, AppContext['newsPanels'][string]] | null {
-    for (const [panelId, panel] of Object.entries(this.ctx.newsPanels)) {
+  ): [string, AppContext['newsPanels'][string] | null] | null {
+    const categoryMap = this.ctx.newsCategoryPanelKeys;
+    for (const [categoryKey, panel] of Object.entries(this.ctx.newsPanels)) {
+      const panelId = categoryMap?.get(categoryKey) ?? categoryKey;
       if (
         this.ctx.panelSettings[panelId]?.enabled === true
         && this.hasLivePanelTarget(panelId)
         && panel.hasNewsItem(link)
       ) {
         return [panelId, panel];
+      }
+    }
+    for (const [categoryKey, items] of Object.entries(this.ctx.newsByCategory ?? {})) {
+      if (this.ctx.newsPanels[categoryKey]) continue;
+      if (!Array.isArray(items)) continue;
+      const matchingItem = items.find((item) => item.link === link && this.isNewsItemInCurrentTimeRange(item));
+      if (!matchingItem) continue;
+      const panelId = categoryMap ? categoryMap.get(categoryKey) : categoryKey;
+      if (!panelId) continue;
+      if (
+        this.ctx.panelSettings[panelId]?.enabled === true
+        && this.hasDeferredPanelTarget(panelId)
+      ) {
+        return [panelId, null];
       }
     }
     return null;
@@ -814,6 +911,13 @@ export class SearchManager implements AppModule {
           && this.hasLivePanelTarget('polymarket');
       case 'flight':
         return hasPremiumAccess(getAuthState());
+      case 'headline':
+        // Fetched for the query a person typed, and opens a publisher page:
+        // never issued to an agent as something it can run.
+      case 'alert':
+        // Human-only: WebMcpSearchController excludes the alert source from
+        // agent search, and this keeps a forged or stale key from opening one.
+        return false;
       default:
         return true;
     }
@@ -855,6 +959,7 @@ export class SearchManager implements AppModule {
       case 'startup': return 'startupHubs';
       case 'techevent': return 'techEvents';
       case 'accelerator': return 'accelerators';
+      case 'ailab': return 'aiLabs';
       case 'exchange': return 'stockExchanges';
       case 'financialcenter': return 'financialCenters';
       case 'centralbank': return 'centralBanks';
@@ -929,6 +1034,19 @@ export class SearchManager implements AppModule {
     }));
     console.log(`[Search] Indexing ${newsItems.length} news items (allNews total: ${this.ctx.allNews.length})`);
     this.ctx.searchModal.registerSource('news', newsItems, sourceOptions);
+    // Only rows this source can return: a headline that is loaded but not
+    // indexed here must still come back from the server history.
+    const loadedNewsSearchText = new Map<string, string[]>();
+    for (const item of newsItems) {
+      const titleKey = headlineTitleKey(item.title);
+      const texts = loadedNewsSearchText.get(titleKey) ?? [];
+      // Title and publisher on separate lines: a query never spans both.
+      texts.push(normalizeSearchText(`${item.title}\n${item.subtitle ?? ''}`));
+      loadedNewsSearchText.set(titleKey, texts);
+    }
+    this.loadedNewsSearchText = loadedNewsSearchText;
+    // A headline that just left the loaded news is listed from the history.
+    this.headlineHistory.onLoadedNewsChange();
 
     this.ctx.searchModal.registerSource('prediction', this.ctx.latestPredictions.map(p => ({
       id: p.title,
@@ -937,12 +1055,7 @@ export class SearchManager implements AppModule {
       data: p,
     })), sourceOptions);
 
-    this.ctx.searchModal.registerSource('market', this.ctx.latestMarkets.map(m => ({
-      id: m.symbol,
-      title: `${m.symbol} - ${m.name}`,
-      subtitle: `$${m.price?.toFixed(2) || 'N/A'}`,
-      data: m,
-    })), sourceOptions);
+    this.ctx.searchModal.registerSource('market', this.buildMarketSearchItems(), sourceOptions);
 
     if (SITE_VARIANT === 'tech') {
       this.ctx.searchModal.registerSource('techevent', this.ctx.latestTechEvents.map((e) => ({
@@ -980,7 +1093,61 @@ export class SearchManager implements AppModule {
     );
   }
 
-  private buildCountrySearchItems(): { id: string; title: string; subtitle: string; data: { code: string; name: string } }[] {
+  private buildMarketSearchItems(): { id: string; title: string; subtitle: string; searchText?: string; data: unknown }[] {
+    const liveItems = this.ctx.latestMarkets.map((m) => ({
+      id: m.symbol,
+      title: `${m.symbol} - ${m.name}`,
+      subtitle: `$${m.price?.toFixed(2) || 'N/A'}`,
+      data: m as unknown,
+    }));
+    if (this.ctx.panelSettings.markets?.enabled !== true) return liveItems;
+
+    const seen = new Set(liveItems.map((item) => item.id.toUpperCase()));
+    const staticItems: { id: string; title: string; subtitle: string; searchText?: string; data: unknown }[] = [];
+    // searchText keeps the English category so it still matches under a translated subtitle.
+    const marketsLabel = t('panels.markets', { defaultValue: 'Markets' });
+    const commoditiesLabel = t('header.panelCatCommodities', { defaultValue: 'Commodities' });
+    const cryptoLabel = t('panels.crypto', { defaultValue: 'Crypto' });
+    for (const sym of MARKET_SYMBOLS) {
+      const key = sym.symbol.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      staticItems.push({
+        id: sym.symbol,
+        title: `${sym.display} - ${sym.name}`,
+        subtitle: marketsLabel,
+        searchText: `${sym.symbol} ${sym.display} ${sym.name} Markets`,
+        data: { symbol: sym.symbol, name: sym.name },
+      });
+    }
+    for (const comm of COMMODITIES) {
+      const key = comm.symbol.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      staticItems.push({
+        id: comm.symbol,
+        title: `${comm.display} - ${comm.name}`,
+        subtitle: commoditiesLabel,
+        searchText: `${comm.symbol} ${comm.display} ${comm.name} Commodities`,
+        data: { symbol: comm.symbol, name: comm.name },
+      });
+    }
+    for (const [id, meta] of Object.entries(CRYPTO_MAP)) {
+      const key = meta.symbol.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      staticItems.push({
+        id: meta.symbol,
+        title: `${meta.symbol} - ${meta.name}`,
+        subtitle: cryptoLabel,
+        searchText: `${id} ${meta.symbol} ${meta.name} Crypto`,
+        data: { symbol: meta.symbol, name: meta.name },
+      });
+    }
+    return [...liveItems, ...staticItems];
+  }
+
+  private buildCountrySearchItems(): { id: string; title: string; subtitle: string; searchText?: string; data: { code: string; name: string } }[] {
     const cachedScores = getCachedCountryScores();
     const panelScores = (this.ctx.panels.cii as CIIPanel | undefined)?.getScores() ?? [];
     const scores = cachedScores.length > 0
@@ -989,10 +1156,15 @@ export class SearchManager implements AppModule {
     const ciiByCode = new Map(scores.map((score) => [score.code, score]));
     return Object.entries(TIER1_COUNTRIES).map(([code, name]) => {
       const score = ciiByCode.get(code);
+      const aliases = CURATED_COUNTRIES[code]?.searchAliases
+        .map((alias) => alias.trim())
+        .filter(Boolean)
+        .join(' ');
       return {
         id: code,
         title: `${CountryIntelManager.toFlagEmoji(code)} ${name}`,
         subtitle: score ? `Country instability: ${score.score}/100 • ${score.level}` : 'Country Brief',
+        ...(aliases ? { searchText: aliases } : {}),
         data: { code, name },
       };
     });

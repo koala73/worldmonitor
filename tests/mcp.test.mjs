@@ -135,6 +135,36 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     );
   });
 
+  for (const method of ['tools/list', 'prompts/list', 'resources/list', 'resources/templates/list']) {
+    for (const cursor of [null, 17, false, [], {}]) {
+      it(`${method} rejects non-string cursor ${JSON.stringify(cursor)}`, async () => {
+        const res = await handler(makeReq('POST', {
+          jsonrpc: '2.0', id: 'bad-cursor', method, params: { cursor },
+        }));
+        assert.equal(res.status, 200);
+        const body = await res.json();
+        assert.equal(body.id, 'bad-cursor');
+        assert.equal(body.error?.code, -32602);
+        assert.equal(body.result, undefined);
+        assertNoStore(res, method);
+      });
+    }
+
+    it(`${method} preserves complete terminal lists with absent and string cursors`, async () => {
+      let expected;
+      for (const params of [undefined, {}, { cursor: '' }, { cursor: 'unknown-opaque-token' }]) {
+        const res = await handler(makeReq('POST', { jsonrpc: '2.0', id: 2, method, params }));
+        assert.equal(res.status, 200);
+        const body = await res.json();
+        assert.equal(body.error, undefined);
+        assert.ok(body.result);
+        assert.equal(body.result.nextCursor, undefined);
+        if (expected) assert.deepEqual(body.result, expected);
+        expected = body.result;
+      }
+    });
+  }
+
   it('resources/list succeeds WITHOUT credentials (public discovery) and returns resources', async () => {
     // Mirrors orank's `mcp-resource-listing` check, which drives this
     // anonymously: `initialize` advertises the `resources` capability, so an
@@ -349,7 +379,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.equal(body.error?.message, `Method not found: ${method.slice(0, 100)}`);
   });
 
-  it('malformed body returns JSON-RPC -32600', async () => {
+  it('malformed body returns JSON-RPC -32700', async () => {
     const req = new Request(BASE_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-WorldMonitor-Key': VALID_KEY },
@@ -357,7 +387,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     });
     const res = await handler(req);
     const body = await res.json();
-    assert.equal(body.error?.code, -32600);
+    assert.equal(body.error?.code, -32700);
   });
 
   it('rejects an oversized JSON-RPC body before parsing (#7406)', async () => {
@@ -436,17 +466,18 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.deepEqual(body.result, {});
   });
 
-  it('accepts ordinary scalar JSON-RPC IDs and echoes them unchanged', async () => {
-    for (const id of [42, 'correlation-id']) {
+  it('accepts integer and bounded string JSON-RPC IDs and echoes them unchanged', async () => {
+    for (const id of [0, -0, -42, 42, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1, 1e100, '', 'correlation-id', '🚀'.repeat(64)]) {
       const res = await handler(makeReq('POST', { jsonrpc: '2.0', id, method: 'ping', params: {} }));
       const body = await res.json();
-      assert.equal(body.id, id);
+      assert.equal(body.id, id === 0 ? 0 : id);
       assert.equal(body.error, undefined);
     }
   });
 
-  it('rejects oversized, structured, and non-finite JSON-RPC IDs with id:null', async () => {
+  it('rejects invalid MCP request IDs with id:null', async () => {
     const invalidBodies = [
+      ...[null, 1.25, -1.25, true, false].map(id => ({ label: JSON.stringify(id), body: JSON.stringify({ jsonrpc: '2.0', id, method: 'ping' }) })),
       { label: 'oversized string', body: JSON.stringify({ jsonrpc: '2.0', id: '🚀'.repeat(65), method: 'ping', params: {} }) },
       { label: 'object', body: JSON.stringify({ jsonrpc: '2.0', id: { nested: true }, method: 'ping', params: {} }) },
       { label: 'array', body: JSON.stringify({ jsonrpc: '2.0', id: [1], method: 'ping', params: {} }) },
@@ -461,6 +492,37 @@ describe('api/mcp.ts — PRO MCP Server', () => {
       const body = await res.json();
       assert.equal(body.error?.code, -32600, `${label} must be an Invalid Request`);
       assert.equal(body.id, null, `${label} must not be reflected`);
+    }
+  });
+
+  it('rejects non-object params before authentication or method dispatch', async () => {
+    for (const params of [null, [], [1], 17, 'params', true, false]) {
+      for (const method of ['ping', 'tools/call', 'notifications/initialized']) {
+        const res = await handler(new Request(BASE_URL, {
+          method: 'POST',
+          body: JSON.stringify({ jsonrpc: '2.0', id: 0, method, params }),
+        }));
+        const body = await res.json();
+        assert.equal(res.status, 200);
+        assert.equal(body.error?.code, -32600, `${method} ${JSON.stringify(params)}`);
+        assert.equal(body.id, 0);
+        assertNoStore(res, 'invalid params');
+      }
+    }
+  });
+
+  it('accepts omitted and object params while acknowledging valid notifications without a response body', async () => {
+    for (const fields of [{}, { params: {} }, { params: { _meta: { trace: 'test' } } }]) {
+      const res = await handler(makeReq('POST', { jsonrpc: '2.0', id: 'ping', method: 'ping', ...fields }));
+      assert.deepEqual(await res.json(), { jsonrpc: '2.0', id: 'ping', result: {} });
+      for (const method of ['notifications/initialized', 'notifications/cancelled', 'ping']) {
+        const ack = await handler(new Request(BASE_URL, {
+          method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', method, ...fields }),
+        }));
+        assert.equal(ack.status, 202, method);
+        assert.equal(await ack.text(), '', method);
+        assertNoStore(ack, 'notification');
+      }
     }
   });
 
@@ -611,7 +673,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(toolNames.includes('get_health_signals'), 'get_health_signals must be registered (U2)');
     assert.ok(toolNames.includes('get_energy_intelligence'), 'get_energy_intelligence must be registered (U3)');
     assert.ok(toolNames.includes('get_consumer_prices'), 'get_consumer_prices must be registered (U4)');
-    assert.ok(toolNames.includes('get_tariff_trends'), 'get_tariff_trends must be registered (U5)');
+    assert.ok(toolNames.includes('get_price_and_debt_indicators'), 'get_price_and_debt_indicators must be registered (U5)');
     assert.ok(toolNames.includes('get_chokepoint_status'), 'get_chokepoint_status must be registered (U6)');
     assert.ok(toolNames.includes('get_procurement_opportunities'), 'get_procurement_opportunities must be registered (#5301)');
     assert.ok(toolNames.includes('describe_tool'), 'describe_tool must be registered (v1.5.0 schema compression)');
@@ -917,7 +979,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     // map, multi-key bundle) must now declare ≥1 filter property.
     for (const name of [
       'get_market_data', 'get_country_macro', 'get_conflict_events',
-      'get_economic_data', 'get_chokepoint_status', 'get_eu_housing_cycle',
+      'get_economic_data', 'get_chokepoint_status', 'get_energy_intelligence',
       'get_sanctions_data', 'get_forecast_predictions',
     ]) {
       const props = byName[name]?.inputSchema?.properties ?? {};
@@ -981,6 +1043,8 @@ describe('api/mcp.ts — PRO MCP Server', () => {
         { primaryTitle: 'Official ministry update', primarySource: 'MIIT (China)' },
         { primaryTitle: 'Unreviewed report', primarySource: 'Reuters US' },
         { primaryTitle: 'Reviewed wire report', primarySource: 'Reuters' },
+        { primaryTitle: 'Foreign-facing state broadcast', primarySource: 'Press TV' },
+        { primaryTitle: 'Uncatalogued outlet', primarySource: 'No Such Outlet' },
       ],
     };
     mockCacheKeys(
@@ -989,7 +1053,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     );
 
     const out = await callTool('get_news_intelligence', {});
-    const [government, unreviewed, wire] = out.data.insights.topStories;
+    const [government, unreviewed, wire, stateBroadcast, uncatalogued] = out.data.insights.topStories;
 
     assert.deepEqual(government.sourceProvenance, {
       risk: 'high',
@@ -1001,7 +1065,11 @@ describe('api/mcp.ts — PRO MCP Server', () => {
       stateAffiliated: 'China',
       knownBiases: [],
       note: 'Chinese Ministry of Industry and Information Technology official feed',
-      summary: 'Official government source: China. Perspective: none recorded. Chinese Ministry of Industry and Information Technology official feed.',
+      summary: 'Official government source: China. Perspective: none recorded. Chinese Ministry of Industry and Information Technology official feed. Home CN; domestic audience; language zh; ownership state.',
+      homeCountry: 'CN',
+      audience: 'domestic',
+      language: 'zh',
+      ownershipClass: 'state',
     });
     assert.deepEqual(unreviewed.sourceProvenance, {
       risk: 'unknown',
@@ -1012,7 +1080,11 @@ describe('api/mcp.ts — PRO MCP Server', () => {
       typeReviewed: false,
       knownBiases: [],
       note: 'Provenance not yet reviewed — do not treat as independent journalism',
-      summary: 'Provenance not yet reviewed — do not treat as independent journalism. Perspective: none recorded.',
+      summary: 'Provenance not yet reviewed — do not treat as independent journalism. Perspective: none recorded. Home GB; international audience; language en; ownership private.',
+      homeCountry: 'GB',
+      audience: 'international',
+      language: 'en',
+      ownershipClass: 'private',
     });
     assert.deepEqual(wire.sourceProvenance, {
       risk: 'low',
@@ -1023,8 +1095,21 @@ describe('api/mcp.ts — PRO MCP Server', () => {
       typeReviewed: true,
       knownBiases: [],
       note: 'Wire service, strict editorial standards',
-      summary: 'Reviewed. Perspective: none recorded. Wire service, strict editorial standards.',
+      summary: 'Reviewed. Perspective: none recorded. Wire service, strict editorial standards. Home GB; international audience; language en; ownership private.',
+      homeCountry: 'GB',
+      audience: 'international',
+      language: 'en',
+      ownershipClass: 'private',
     });
+    assert.equal(stateBroadcast.sourceProvenance.audience, 'international');
+    assert.equal(stateBroadcast.sourceProvenance.homeCountry, 'IR');
+    assert.equal(stateBroadcast.sourceProvenance.ownershipClass, 'state');
+    assert.deepEqual(
+      [uncatalogued.sourceProvenance.homeCountry, uncatalogued.sourceProvenance.audience, uncatalogued.sourceProvenance.language, uncatalogued.sourceProvenance.ownershipClass],
+      [null, null, null, null],
+      'an outlet with no profile reports nulls, never a guessed country or audience',
+    );
+    assert.match(uncatalogued.sourceProvenance.summary, /Outlet profile: none recorded\.$/);
   });
 
   // --- Telemetry ---
@@ -1400,6 +1485,60 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(!('stocks-bootstrap' in out.data), 'asset_class crypto → stocks slice dropped');
   });
 
+  it('get_market_data: Friday crude closes stay fresh on Saturday and undated quotes stay stale', async (t) => {
+    t.mock.method(Date, 'now', () => Date.parse('2026-11-07T15:00:00Z'));
+    const priceAt = Date.parse('2026-11-06T21:59:00Z');
+    const brent = { symbol: 'BZ=F', price: 91.60, priceBasis: 'futures', priceSource: 'Yahoo Finance', priceAt };
+    const wti = { symbol: 'CL=F', price: 85 };
+    mockCacheKeys({ 'market:commodities-bootstrap:v1': { quotes: [brent, wti] } });
+    const out = await callTool('get_market_data', { asset_class: ['commodity'] });
+    assert.deepEqual(out.data['commodities-bootstrap'].quotes, [
+      { ...brent, stale: false },
+      { ...wti, stale: true },
+    ]);
+  });
+
+  it('get_market_data: passes the captured clock to oilTapeMaxAgeMs when Date.now advances', (t) => {
+    const captured = Date.parse('2026-12-26T12:00:00Z');
+    const ambient = Date.parse('2026-12-29T16:00:00Z');
+    let clock = captured;
+    t.mock.method(Date, 'now', () => clock);
+    const quote = {
+      symbol: 'CL=F', priceAt: Date.parse('2026-12-24T18:44Z'),
+      // Advance only once the quote is read, after the filter captures its clock.
+      get priceBasis() { clock = ambient; return 'futures'; },
+    };
+    const tool = TOOL_REGISTRY.find(t => t.name === 'get_market_data');
+    const out = tool._postFilter({ 'commodities-bootstrap': { quotes: [quote] } }, {});
+    assert.deepEqual(out['commodities-bootstrap'].quotes, [{ ...quote, stale: false }]);
+    assert.equal(Date.now(), ambient, 'ambient clock differs from the captured clock');
+  });
+
+  it('get_market_data: Christmas closing quotes stay fresh until the holiday weekend ends', async (t) => {
+    t.mock.method(Date, 'now', () => Date.parse('2026-12-26T12:00:00Z'));
+    const quote = { symbol: 'CL=F', price: 85, priceBasis: 'futures', priceAt: Date.parse('2026-12-24T18:44Z') };
+    mockCacheKeys({ 'market:commodities-bootstrap:v1': { quotes: [quote] } });
+    const out = await callTool('get_market_data', { asset_class: ['commodity'] });
+    assert.deepEqual(out.data['commodities-bootstrap'].quotes, [{ ...quote, stale: false }]);
+  });
+
+  it('get_energy_intelligence: observation freshness follows the next EIA release', async (t) => {
+    for (const [date, now, stale] of [
+      ['2025-12-12', '2025-12-29T21:59Z', false],
+      ['2025-12-12', '2025-12-30T22:01Z', true],
+      ['2026-11-06', '2026-11-19T23:59Z', true],
+      ['2026-11-13', '2026-11-19T23:59Z', false],
+    ]) {
+      t.mock.method(Date, 'now', () => Date.parse(now));
+      mockCacheKeys({ 'energy:eia-petroleum:v1': { brent: { date, current: 85 } } }, {
+        'seed-meta:energy:eia-petroleum': { fetchedAt: Date.parse(now) - 60_000, recordCount: 1 },
+      });
+      const out = await callTool('get_energy_intelligence', { dataset: ['eia-petroleum'] });
+      assert.equal(out.data['eia-petroleum'].brent.stale, stale, now);
+      t.mock.restoreAll();
+    }
+  });
+
   it('get_economic_data: China v2 aliases, dataset filter, country filter, and schema stay aligned', async () => {
     // Live clock: this test asserts on the MCP projection, which re-derives
     // transport freshness against Date.now(). A pinned fixture time expires
@@ -1570,7 +1709,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.deepEqual(out.data._countries, ['DE'], 'gas-storage _countries is a string[] — filter must match the string itself');
   });
 
-  it('get_tariff_trends: alpha-2 country filter resolves to alpha-3 national-debt entries', async () => {
+  it('get_price_and_debt_indicators: alpha-2 country filter resolves to alpha-3 national-debt entries', async () => {
     // Regression: national-debt entries are keyed by ISO alpha-3 (iso3:"USA").
     // The country param is alpha-2 (consistent with the rest of the tool), so
     // country:"US" must still match iso3:"USA".
@@ -1578,16 +1717,25 @@ describe('api/mcp.ts — PRO MCP Server', () => {
       { 'economic:national-debt:v1': { entries: [{ iso3: 'USA', debtUsd: 2 }, { iso3: 'DEU', debtUsd: 1 }], seededAt: 1 } },
       { 'seed-meta:economic:national-debt': { fetchedAt: Date.now() - 60_000, recordCount: 2 } },
     );
-    const out = await callTool('get_tariff_trends', { dataset: ['national-debt'], country: 'US' });
+    const out = await callTool('get_price_and_debt_indicators', { dataset: ['national-debt'], country: 'US' });
     assert.equal(out.data['national-debt'].entries.length, 1, 'alpha-2 "US" must match iso3 "USA"');
     assert.equal(out.data['national-debt'].entries[0].iso3, 'USA');
   });
 
-  it('get_tariff_trends: free accounts never receive the Pro-gated US tariff series (#9301)', async () => {
+  it('get_tariff_trends: the pre-rename name still serves get_price_and_debt_indicators', async () => {
+    mockCacheKeys(
+      { 'economic:national-debt:v1': { entries: [{ iso3: 'USA', debtUsd: 2 }, { iso3: 'DEU', debtUsd: 1 }], seededAt: 1 } },
+      { 'seed-meta:economic:national-debt': { fetchedAt: Date.now() - 60_000, recordCount: 2 } },
+    );
+    const out = await callTool('get_tariff_trends', { dataset: ['national-debt'], country: 'US' });
+    assert.deepEqual(out.data['national-debt'].entries.map((e) => e.iso3), ['USA']);
+  });
+
+  it('get_price_and_debt_indicators: free accounts never receive the Pro-gated US tariff series (#9301)', async () => {
     // /api/trade/v1/get-tariff-trends is tier 1 and get_tariff_averages wraps
     // it as a subscription tool. This free-account bundle must not read the
     // same seeded payload straight from Redis.
-    const tool = TOOL_REGISTRY.find((t) => t.name === 'get_tariff_trends');
+    const tool = TOOL_REGISTRY.find((t) => t.name === 'get_price_and_debt_indicators');
     assert.equal(tool._subscriptionOnly, undefined, 'the bundle stays free-account; only the tariff slice leaves');
     assert.deepEqual(tool._cacheKeys.filter((k) => k.startsWith('trade:tariffs:')), []);
     assert.deepEqual(tool._freshnessChecks.filter((c) => c.key === 'seed-meta:trade:tariffs'), []);
@@ -1604,7 +1752,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
         'seed-meta:economic:bigmac': { fetchedAt: Date.now() - 60_000, recordCount: 1 },
       },
     );
-    const out = await callTool('get_tariff_trends', {});
+    const out = await callTool('get_price_and_debt_indicators', {});
     assert.deepEqual(Object.keys(out.data).sort(), ['bigmac', 'fao-ffpi', 'national-debt']);
 
     // A caller still asking for the old slice learns where it went instead of
@@ -1864,11 +2012,10 @@ describe('api/mcp.ts — PRO MCP Server', () => {
 
   // --- limit on country/EU/displacement tools ---
   //
-  // Five tools — get_country_macro, get_eu_housing_cycle,
-  // get_eu_quarterly_gov_debt, get_eu_industrial_production,
-  // get_displacement_data — return per-country payloads that can exceed the
-  // per-tool output budget on default args. The IMF/Eurostat tools cap their
-  // keyed-object country maps via `capNestedMap`; displacement caps arrays.
+  // get_country_macro (IMF and Eurostat datasets) and get_displacement_data
+  // return per-country payloads that can exceed the per-tool output budget on
+  // default args. get_country_macro caps its keyed-object country maps via
+  // `capNestedMap`; displacement caps arrays.
   // `limit: 0` is the customer-facing opt-out and always returns the full
   // payload.
 
@@ -1934,43 +2081,47 @@ describe('api/mcp.ts — PRO MCP Server', () => {
       'limit: 0 is the customer-facing opt-out and returns the full payload');
   });
 
-  it('limit: get_eu_housing_cycle default args → cap to 30, limit:0 → full', async () => {
-    const hp = { countries: makeCountryMap('EU', 40) };
-    const meta = { 'seed-meta:economic:eurostat-house-prices': { fetchedAt: Date.now() - 60_000, recordCount: 40 } };
+  for (const [dataset, key, metaKey] of [
+    ['house-prices', 'economic:eurostat:house-prices:v1', 'seed-meta:economic:eurostat-house-prices'],
+    ['gov-debt-q', 'economic:eurostat:gov-debt-q:v1', 'seed-meta:economic:eurostat-gov-debt-q'],
+    ['industrial-production', 'economic:eurostat:industrial-production:v1', 'seed-meta:economic:eurostat-industrial-production'],
+  ]) {
+    it(`limit: get_country_macro dataset ${dataset} default args → cap to 30, limit:0 → full`, async () => {
+      const map = { countries: makeCountryMap('EU', 40) };
+      const meta = { [metaKey]: { fetchedAt: Date.now() - 60_000, recordCount: 40 } };
 
-    mockCacheKeys({ 'economic:eurostat:house-prices:v1': hp }, meta);
-    const capped = await callTool('get_eu_housing_cycle', {});
-    assert.equal(Object.keys(capped.data['house-prices'].countries).length, 30, 'default args → cap to 30');
+      mockCacheKeys({ [key]: map }, meta);
+      const capped = await callTool('get_country_macro', { dataset: [dataset] });
+      assert.equal(Object.keys(capped.data[dataset].countries).length, 30, 'default args → cap to 30');
 
-    mockCacheKeys({ 'economic:eurostat:house-prices:v1': hp }, meta);
-    const optOut = await callTool('get_eu_housing_cycle', { limit: 0 });
-    assert.equal(Object.keys(optOut.data['house-prices'].countries).length, 40, 'limit: 0 → full payload');
+      mockCacheKeys({ [key]: map }, meta);
+      const optOut = await callTool('get_country_macro', { dataset: [dataset], limit: 0 });
+      assert.equal(Object.keys(optOut.data[dataset].countries).length, 40, 'limit: 0 → full payload');
+    });
+  }
+
+  it('get_country_macro reads and judges staleness on only the selected datasets', async () => {
+    // Only the Eurostat house-price seed exists. Reading the IMF keys too would
+    // judge the response on four seed-meta keys that are absent, so stale.
+    const meta = { 'seed-meta:economic:eurostat-house-prices': { fetchedAt: Date.now() - 60_000, recordCount: 2 } };
+    mockCacheKeys({ 'economic:eurostat:house-prices:v1': { countries: { DE: { latest: 1 }, EL: { latest: 2 } } } }, meta);
+    const scoped = await callTool('get_country_macro', { dataset: ['house-prices'] });
+    assert.deepEqual(Object.keys(scoped.data), ['house-prices']);
+    assert.equal(scoped.stale, false);
+
+    mockCacheKeys({ 'economic:eurostat:house-prices:v1': { countries: { DE: { latest: 1 } } } }, meta);
+    const everything = await callTool('get_country_macro', {});
+    assert.equal(everything.stale, true, 'the full bundle is judged on every dataset');
   });
 
-  it('limit: get_eu_quarterly_gov_debt default args → cap to 30, limit:0 → full', async () => {
-    const gd = { countries: makeCountryMap('EU', 40) };
-    const meta = { 'seed-meta:economic:eurostat-gov-debt-q': { fetchedAt: Date.now() - 60_000, recordCount: 40 } };
-
-    mockCacheKeys({ 'economic:eurostat:gov-debt-q:v1': gd }, meta);
-    const capped = await callTool('get_eu_quarterly_gov_debt', {});
-    assert.equal(Object.keys(capped.data['gov-debt-q'].countries).length, 30, 'default args → cap to 30');
-
-    mockCacheKeys({ 'economic:eurostat:gov-debt-q:v1': gd }, meta);
-    const optOut = await callTool('get_eu_quarterly_gov_debt', { limit: 0 });
-    assert.equal(Object.keys(optOut.data['gov-debt-q'].countries).length, 40, 'limit: 0 → full payload');
-  });
-
-  it('limit: get_eu_industrial_production default args → cap to 30, limit:0 → full', async () => {
-    const ip = { countries: makeCountryMap('EU', 40) };
-    const meta = { 'seed-meta:economic:eurostat-industrial-production': { fetchedAt: Date.now() - 60_000, recordCount: 40 } };
-
-    mockCacheKeys({ 'economic:eurostat:industrial-production:v1': ip }, meta);
-    const capped = await callTool('get_eu_industrial_production', {});
-    assert.equal(Object.keys(capped.data['industrial-production'].countries).length, 30, 'default args → cap to 30');
-
-    mockCacheKeys({ 'economic:eurostat:industrial-production:v1': ip }, meta);
-    const optOut = await callTool('get_eu_industrial_production', { limit: 0 });
-    assert.equal(Object.keys(optOut.data['industrial-production'].countries).length, 40, 'limit: 0 → full payload');
+  it('the retired get_eu_* names call get_country_macro for their own dataset', async () => {
+    const meta = { 'seed-meta:economic:eurostat-gov-debt-q': { fetchedAt: Date.now() - 60_000, recordCount: 1 } };
+    mockCacheKeys({ 'economic:eurostat:gov-debt-q:v1': { countries: { DE: { latest: 63.2 } } } }, meta);
+    const out = await callTool('get_eu_quarterly_gov_debt', { countries: ['Germany'] });
+    assert.deepEqual(Object.keys(out.data), ['gov-debt-q']);
+    assert.deepEqual(out.data['gov-debt-q'].countries, { DE: { latest: 63.2 } });
+    assert.equal(out.stale, false);
+    assert.equal(out.deprecation.replacement, 'get_country_macro');
   });
 
   it('limit: get_displacement_data default args → ≤30 items, limit:0 → full payload', async () => {
@@ -2356,68 +2507,92 @@ describe('api/mcp.ts — PRO MCP Server', () => {
 
   // --- get_consumer_prices (U4: hybrid _execute, country_code-parameterised) ---
 
-  it('get_consumer_prices returns 5-slice data on cache hit for country_code: "ae"', async () => {
-    process.env.UPSTASH_REDIS_REST_URL = 'https://fake.upstash.io';
-    process.env.UPSTASH_REDIS_REST_TOKEN = 'fake_token';
+  for (const [state, ageMin, stale, cachedAtKnown] of [
+    ['fresh', 60, false, true],
+    ['cadence boundary', 1500, false, true],
+    ['expired', 1501, true, true],
+    ['missing', 60, true, false],
+    ['invalid', 60, true, false],
+    ['error', 60, true, true],
+  ]) {
+    it(`get_consumer_prices preserves the MCP envelope with ${state} publisher spread metadata`, async (t) => {
+      process.env.UPSTASH_REDIS_REST_URL = 'https://fake.upstash.io';
+      process.env.UPSTASH_REDIS_REST_TOKEN = 'fake_token';
+      process.env.VERCEL_ENV = 'preview';
+      process.env.VERCEL_GIT_COMMIT_SHA = 'consumer-freshness-test';
+      const now = Date.parse('2026-10-21T10:07:26.681Z');
+      t.mock.method(Date, 'now', () => now);
 
-    const overviewPayload   = { headlineCpiPct: 3.1, asOf: '2026-05-01' };
-    const categoriesPayload = { categories: [{ name: 'Groceries', changePct: 2.4 }] };
-    const moversPayload     = { items: [{ sku: 'milk-1L', changePct: 8.2 }] };
-    const spreadPayload     = { retailers: [{ slug: 'carrefour_ae', basketUsd: 38.9 }, { slug: 'lulu_ae', basketUsd: 41.2 }] };
-    const freshnessPayload  = { retailers: [{ slug: 'carrefour_ae', minsSinceScan: 18 }] };
-    // All within the shared 1500-min budget — use 60min old.
-    const fetchedAt = Date.now() - 60 * 60_000;
+      const overviewPayload   = { headlineCpiPct: 3.1, asOf: '2026-05-01' };
+      const categoriesPayload = { categories: [{ name: 'Groceries', changePct: 2.4 }] };
+      const moversPayload     = { risers: [], fallers: [], upstreamUnavailable: false };
+      const spreadPayload     = { retailers: [{ slug: 'carrefour_ae', basketUsd: 38.9 }, { slug: 'lulu_ae', basketUsd: 41.2 }] };
+      const freshnessPayload  = {
+        retailers: [
+          { slug: 'carrefour_ae', status: 'partial', parseSuccessRate: 83.33, freshnessMin: 28 },
+          { slug: 'spinneys_ae', status: 'failed', parseSuccessRate: 0, freshnessMin: 10104 },
+        ],
+        stalledCount: 1,
+        upstreamUnavailable: false,
+      };
+      const fetchedAt = now - 65 * 60_000;
+      const spreadFetchedAt = now - ageMin * 60_000;
+      const values = new Map();
+      for (const [key, data] of [
+        ['consumer-prices:overview:ae', overviewPayload],
+        ['consumer-prices:categories:ae:30d', categoriesPayload],
+        ['consumer-prices:movers:ae:30d', moversPayload],
+        ['consumer-prices:retailer-spread:ae:essentials-ae', spreadPayload],
+        ['consumer-prices:freshness:ae', freshnessPayload],
+      ]) {
+        values.set(key, { _seed: { fetchedAt, recordCount: 1, sourceVersion: 'consumer-prices-core-publish-v1', schemaVersion: 1, state: 'OK' }, data });
+        values.set(`seed-meta:${key}`, {
+          fetchedAt,
+          recordCount: 1,
+          coverage: { completedPages: 1, failedPages: 0, completionRatio: 1, rejectedCount: 0 },
+        });
+      }
+      const spreadKey = 'seed-meta:consumer-prices:retailer-spread:ae:essentials-ae';
+      values.get(spreadKey).fetchedAt = spreadFetchedAt;
+      if (state === 'missing') values.delete(spreadKey);
+      if (state === 'invalid') values.get(spreadKey).fetchedAt = 'invalid';
+      if (state === 'error') values.get(spreadKey).status = 'error';
+      const reads = [];
 
-    globalThis.fetch = async (url) => {
-      const u = url.toString();
-      // Data keys
-      if (u.includes(`/get/${encodeURIComponent('consumer-prices:overview:ae')}`)) {
-        return new Response(JSON.stringify({ result: JSON.stringify(overviewPayload) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      }
-      if (u.includes(`/get/${encodeURIComponent('consumer-prices:categories:ae:30d')}`)) {
-        return new Response(JSON.stringify({ result: JSON.stringify(categoriesPayload) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      }
-      if (u.includes(`/get/${encodeURIComponent('consumer-prices:movers:ae:30d')}`)) {
-        return new Response(JSON.stringify({ result: JSON.stringify(moversPayload) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      }
-      if (u.includes(`/get/${encodeURIComponent('consumer-prices:retailer-spread:ae:essentials-ae')}`)) {
-        return new Response(JSON.stringify({ result: JSON.stringify(spreadPayload) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      }
-      if (u.includes(`/get/${encodeURIComponent('consumer-prices:freshness:ae')}`)) {
-        return new Response(JSON.stringify({ result: JSON.stringify(freshnessPayload) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      }
-      // Freshness/seed-meta keys — note `spread:ae` (NOT `retailer-spread:ae:essentials-ae`)
-      // matches the producer's actual key shape (see scripts/seed-consumer-prices.mjs:151).
-      if (u.includes(`/get/${encodeURIComponent('seed-meta:consumer-prices:overview:ae')}`)
-        || u.includes(`/get/${encodeURIComponent('seed-meta:consumer-prices:categories:ae:30d')}`)
-        || u.includes(`/get/${encodeURIComponent('seed-meta:consumer-prices:movers:ae:30d')}`)
-        || u.includes(`/get/${encodeURIComponent('seed-meta:consumer-prices:spread:ae')}`)
-        || u.includes(`/get/${encodeURIComponent('seed-meta:consumer-prices:freshness:ae')}`)) {
-        return new Response(JSON.stringify({ result: JSON.stringify({ fetchedAt, recordCount: 1 }) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      }
-      return originalFetch(url);
-    };
+      globalThis.fetch = async (url) => {
+        const path = new URL(url).pathname;
+        if (path.startsWith('/get/')) {
+          const key = decodeURIComponent(path.slice('/get/'.length));
+          reads.push(key);
+          return Response.json({ result: values.has(key) ? JSON.stringify(values.get(key)) : null });
+        }
+        return Response.json({});
+      };
 
-    const freshMod = await import(`../api/mcp.ts?t=${Date.now()}`);
-    const freshHandler = freshMod.default;
+      const freshMod = await import(`../api/mcp.ts?t=${Date.now()}`);
+      const freshHandler = freshMod.default;
 
-    const res = await freshHandler(makeReq('POST', {
-      jsonrpc: '2.0', id: 300, method: 'tools/call',
-      params: { name: 'get_consumer_prices', arguments: { country_code: 'ae' } },
-    }));
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.ok(body.result?.content, 'result.content must be present');
-    const payload = JSON.parse(body.result.content[0].text);
-    assert.equal(payload.country_code, 'ae', 'echoes normalised country_code');
-    assert.equal(payload.stale, false, 'all 5 freshness checks within 1500-min budget → stale=false');
-    assert.equal(payload.cached_at, new Date(fetchedAt).toISOString(), 'cached_at is the oldest valid fetchedAt');
-    assert.deepEqual(payload.data.overview, overviewPayload);
-    assert.deepEqual(payload.data.categories, categoriesPayload);
-    assert.deepEqual(payload.data.movers, moversPayload);
-    assert.deepEqual(payload.data.retailerSpread, spreadPayload);
-    assert.deepEqual(payload.data.freshness, freshnessPayload);
-  });
+      const res = await freshHandler(makeReq('POST', {
+        jsonrpc: '2.0', id: 300, method: 'tools/call',
+        params: { name: 'get_consumer_prices', arguments: { country_code: 'ae' } },
+      }));
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.ok(body.result?.content, 'result.content must be present');
+      const payload = JSON.parse(body.result.content[0].text);
+      assert.equal(payload.country_code, 'ae', 'echoes normalised country_code');
+      assert.equal(payload.stale, stale);
+      assert.equal(payload.cached_at, cachedAtKnown ? new Date(Math.min(fetchedAt, spreadFetchedAt)).toISOString() : null);
+      assert.deepEqual(body.result.structuredContent, payload);
+      assert.ok(reads.includes(spreadKey), 'reads the authoritative publisher metadata');
+      assert.ok(!reads.includes('seed-meta:consumer-prices:spread:ae'), 'does not read the retired manual-seeder alias');
+      assert.deepEqual(payload.data.overview, overviewPayload);
+      assert.deepEqual(payload.data.categories, categoriesPayload);
+      assert.deepEqual(payload.data.movers, moversPayload);
+      assert.deepEqual(payload.data.retailerSpread, spreadPayload);
+      assert.deepEqual(payload.data.freshness, freshnessPayload);
+    });
+  }
 
   it('get_consumer_prices normalises uppercase "AE" to lowercase and succeeds', async () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://fake.upstash.io';
@@ -2475,17 +2650,16 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.equal(payload.error, 'Country not yet supported. Available: ae');
   });
 
-  it('get_consumer_prices returns result-level error when country_code is missing', async () => {
+  it('get_consumer_prices returns Invalid params when country_code is missing', async () => {
     const res = await handler(makeReq('POST', {
       jsonrpc: '2.0', id: 303, method: 'tools/call',
       params: { name: 'get_consumer_prices', arguments: {} },
     }));
     assert.equal(res.status, 200);
     const body = await res.json();
-    assert.ok(body.result?.content, 'missing country_code must return a result, not -32603');
-    assert.equal(body.error, undefined);
-    const payload = JSON.parse(body.result.content[0].text);
-    assert.equal(payload.error, 'country_code is required');
+    assert.equal(body.result, undefined);
+    assert.equal(body.error?.code, -32602);
+    assert.equal(body.error.data.violations[0].field, 'country_code');
   });
 
   it('get_consumer_prices throws cache_all_null (→ -32603) when every 5 cache reads return null', async () => {
@@ -2523,17 +2697,17 @@ describe('api/mcp.ts — PRO MCP Server', () => {
       assert.ok(body.result?.content, `bad country_code ${JSON.stringify(bad)} must return a result, not -32603`);
       assert.equal(body.error, undefined);
       const payload = JSON.parse(body.result.content[0].text);
-      assert.equal(
+      assert.match(
         payload.error,
-        'country_code must be a two-letter ISO code (e.g. "ae")',
-        `${JSON.stringify(bad)} must be rejected by the strict-shape guard`,
+        /^Could not resolve "/,
+        `${JSON.stringify(bad)} must be rejected by whole-value country resolution`,
       );
     }
   });
 
-  // --- get_tariff_trends (U5: trade + economic indicator bundle) ---
+  // --- get_price_and_debt_indicators (U5: trade + economic indicator bundle) ---
 
-  it('get_tariff_trends returns 3-slice data on cache hit when every per-key meta is within budget', async () => {
+  it('get_price_and_debt_indicators returns 3-slice data on cache hit when every per-key meta is within budget', async () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://fake.upstash.io';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'fake_token';
 
@@ -2576,7 +2750,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
 
     const res = await freshHandler(makeReq('POST', {
       jsonrpc: '2.0', id: 400, method: 'tools/call',
-      params: { name: 'get_tariff_trends', arguments: {} },
+      params: { name: 'get_price_and_debt_indicators', arguments: {} },
     }));
     assert.equal(res.status, 200);
     const body = await res.json();
@@ -2589,7 +2763,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.deepEqual(payload.data['national-debt'], debtPayload, 'national-debt slice labelled from cache-key suffix');
   });
 
-  it('get_tariff_trends marks aggregate stale when FAO meta is past its monthly budget while Big Mac is fresh', async () => {
+  it('get_price_and_debt_indicators marks aggregate stale when FAO meta is past its monthly budget while Big Mac is fresh', async () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://fake.upstash.io';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'fake_token';
 
@@ -2632,7 +2806,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
 
     const res = await freshHandler(makeReq('POST', {
       jsonrpc: '2.0', id: 401, method: 'tools/call',
-      params: { name: 'get_tariff_trends', arguments: {} },
+      params: { name: 'get_price_and_debt_indicators', arguments: {} },
     }));
     assert.equal(res.status, 200);
     const body = await res.json();
@@ -2643,7 +2817,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.deepEqual(payload.data['fao-ffpi'], faoPayload, 'stale FAO payload still returned alongside stale=true');
   });
 
-  it('get_tariff_trends returns mixed shape (2 slices null, 1 populated) without throwing when only one key is populated', async () => {
+  it('get_price_and_debt_indicators returns mixed shape (2 slices null, 1 populated) without throwing when only one key is populated', async () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://fake.upstash.io';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'fake_token';
 
@@ -2667,7 +2841,7 @@ describe('api/mcp.ts — PRO MCP Server', () => {
 
     const res = await freshHandler(makeReq('POST', {
       jsonrpc: '2.0', id: 402, method: 'tools/call',
-      params: { name: 'get_tariff_trends', arguments: {} },
+      params: { name: 'get_price_and_debt_indicators', arguments: {} },
     }));
     assert.equal(res.status, 200);
     const body = await res.json();
@@ -2839,8 +3013,10 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.ok(body.result?.content, 'result.content must be present');
     const payload = JSON.parse(body.result.content[0].text);
     assert.equal(payload.stale, false, 'all 6 metas within their per-key budgets must yield stale=false');
-    // chokepoint-baselines is the oldest valid fetchedAt (60d) → anchors cached_at
-    assert.equal(payload.cached_at, new Date(chokepointBaselinesFetchedAt).toISOString(), 'cached_at reflects oldest valid fetchedAt (chokepoint-baselines)');
+    // chokepoint-baselines (60d) and the PortWatch ref (7d) are reference
+    // tables: they count toward stale but do not set cached_at. The oldest
+    // live seed, portwatch-ports (12h), anchors it.
+    assert.equal(payload.cached_at, new Date(portwatchPortsFetchedAt).toISOString(), 'cached_at reflects the oldest live fetchedAt (portwatch-ports), not the reference tables');
     // Label-walk: trailing non-(v\d+|\d+|stale|sebuf) segment.
     // supply_chain:transit-summaries:v1 → "transit-summaries"
     // supply_chain:chokepoint_transits:v1 → "chokepoint_transits"
@@ -2962,13 +3138,18 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.equal(payload.cached_at, null, 'mixed-validity meta yields cached_at=null per evaluateFreshness contract');
   });
 
-  // --- get_energy_intelligence (U3: 9-key energy bundle) ---
+  // --- get_energy_intelligence (U3: energy bundle, storage histories merged in from get_energy_storage) ---
 
-  it('get_energy_intelligence returns 9-slice data on cache hit when every per-key meta is within budget', async () => {
+  it('get_energy_intelligence returns 12-slice data on cache hit when every per-key meta is within budget', async () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://fake.upstash.io';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'fake_token';
 
-    const eiaPayload = { weeklySeries: [{ week: '2026-W18', stocks: 832.1 }] };
+    const latestFriday = new Date();
+    latestFriday.setUTCDate(latestFriday.getUTCDate() - ((latestFriday.getUTCDay() + 2) % 7));
+    const eiaPayload = {
+      brent: { date: latestFriday.toISOString().slice(0, 10), current: 121.17 },
+      stocks: { current: 832.1 },
+    };
     const electricityPayload = { countries: [{ iso: 'DE', priceEurMwh: 88 }] };
     const emberPayload = { regions: [{ id: 'EU', cleanShare: 0.62 }] };
     const gasStoragePayload = { countries: [{ iso: 'DE', fillPct: 71 }] };
@@ -2977,6 +3158,9 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     const crisisPolicyPayload = { policies: [{ country: 'DE', kind: 'price-cap' }] };
     const fossilSharePayload = { countries: [{ iso: 'PL', fossilSharePct: 73 }] };
     const renewablePayload = { countries: [{ iso: 'IS', renewablePct: 84 }] };
+    const euGasPayload = { fillPct: 82, history: [{ date: '2026-09-28', fillPct: 82, gasTwh: 880 }] };
+    const natGasPayload = { latestPeriod: '2026-09-25', weeks: [{ period: '2026-09-25', storBcf: 3100, weeklyChangeBcf: 0 }] };
+    const crudePayload = { latestPeriod: '2026-09-25', weeks: [{ period: '2026-09-25', stocksMb: 420, weeklyChangeMb: -2 }] };
 
     // Budgets: eiaPetroleum=4320min, electricity-prices=2880, ember=2880, gas-storage=2880,
     // fuel-shortages=2880, disruptions=20160, crisis-policies=~400d, fossil-share=11520, renewable=10080.
@@ -3006,6 +3190,9 @@ describe('api/mcp.ts — PRO MCP Server', () => {
       ['energy:crisis-policies:v1', crisisPolicyPayload],
       ['resilience:fossil-electricity-share:v1', fossilSharePayload],
       ['economic:worldbank-renewable:v1', renewablePayload],
+      ['economic:eu-gas-storage:v1', euGasPayload],
+      ['economic:nat-gas-storage:v1', natGasPayload],
+      ['economic:crude-inventories:v1', crudePayload],
       ['seed-meta:energy:eia-petroleum', meta(eiaFetchedAt)],
       ['seed-meta:energy:electricity-prices', meta(electricityFetchedAt)],
       ['seed-meta:energy:ember', meta(emberFetchedAt)],
@@ -3015,6 +3202,9 @@ describe('api/mcp.ts — PRO MCP Server', () => {
       ['seed-meta:energy:crisis-policies', meta(crisisPolicyFetchedAt)],
       ['seed-meta:resilience:fossil-electricity-share', meta(fossilShareFetchedAt)],
       ['seed-meta:economic:worldbank-renewable:v1', meta(renewableFetchedAt)],
+      ['seed-meta:economic:eu-gas-storage', meta(gasStorageFetchedAt)],
+      ['seed-meta:economic:nat-gas-storage', meta(disruptionsFetchedAt)],
+      ['seed-meta:economic:crude-inventories', meta(disruptionsFetchedAt)],
     ]);
     globalThis.fetch = async (url) => {
       const u = url.toString();
@@ -3037,10 +3227,13 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     const body = await res.json();
     assert.ok(body.result?.content, 'result.content must be present');
     const payload = JSON.parse(body.result.content[0].text);
-    assert.equal(payload.stale, false, 'all 9 metas within their per-key budgets must yield stale=false');
+    assert.equal(payload.stale, false, 'all 12 metas within their per-key budgets must yield stale=false');
     assert.equal(payload.cached_at, new Date(crisisPolicyFetchedAt).toISOString(), 'cached_at reflects oldest valid fetchedAt (crisis-policies, 30d old, within ~400d budget)');
     // Label-walk slice names per NON_LABEL=/^(v\d+|\d+|stale|sebuf)$/:
-    assert.deepEqual(payload.data['eia-petroleum'], eiaPayload);
+    assert.deepEqual(payload.data['eia-petroleum'], {
+      ...eiaPayload,
+      brent: { ...eiaPayload.brent, priceBasis: 'spot', priceSource: 'EIA', frequency: 'weekly', stale: false },
+    });
     assert.deepEqual(payload.data['index'], electricityPayload, 'energy:electricity:v1:index → "index"');
     assert.deepEqual(payload.data['_all'], emberPayload, 'energy:ember:v1:_all → "_all"');
     assert.deepEqual(payload.data['_countries'], gasStoragePayload, 'energy:gas-storage:v1:_countries → "_countries"');
@@ -3049,6 +3242,9 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.deepEqual(payload.data['crisis-policies'], crisisPolicyPayload);
     assert.deepEqual(payload.data['fossil-electricity-share'], fossilSharePayload);
     assert.deepEqual(payload.data['worldbank-renewable'], renewablePayload);
+    assert.deepEqual(payload.data['eu-gas-storage'], euGasPayload);
+    assert.deepEqual(payload.data['nat-gas-storage'], natGasPayload);
+    assert.deepEqual(payload.data['crude-inventories'], crudePayload);
   });
 
   it('get_energy_intelligence marks aggregate stale when one slow-cadence key is past budget while fast keys are fresh', async () => {
@@ -3160,9 +3356,10 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     assert.deepEqual(payload.data['shipping_stress'], shippingStressPayload, 'get_supply_chain_data._cacheKeys must still include supply_chain:shipping_stress:v1');
     assert.deepEqual(payload.data['customs-revenue'], customsRevenuePayload, 'get_supply_chain_data._cacheKeys must still include trade:customs-revenue:v1');
     assert.deepEqual(payload.data['flows'], comtradeFlowsPayload, 'get_supply_chain_data._cacheKeys must still include comtrade:flows:v1');
-    assert.deepEqual(Object.keys(payload.data).sort(), ['customs-revenue', 'flows', 'freight-rates', 'gscpi', 'shipping_stress']);
+    assert.deepEqual(Object.keys(payload.data).sort(), ['customs-revenue', 'flows', 'freight-rates', 'gscpi', 'hormuz_monitor', 'shipping_stress']);
     assert.equal(payload.data['freight-rates'], null, 'missing freight seed remains null');
     assert.equal(payload.data.gscpi, null, 'missing GSCPI seed remains null');
+    assert.equal(payload.data.hormuz_monitor, null, 'missing hormuz_monitor seed remains null');
   });
 
   // --- get_airspace ---
@@ -3456,6 +3653,39 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     const body = await res.json();
     assert.equal(body.error?.code, -32002);
     assert.equal(body.error?.data?.code, 'subscription_lapsed');
+  });
+
+  it('a payment failure during a Pro tool call keeps its terminal code and names the billing portal', async () => {
+    globalThis.fetch = async (url) => {
+      const u = url.toString();
+      if (u.includes('/api/aviation/v1/track-aircraft')) {
+        return new Response(
+          JSON.stringify({ error: 'Payment failed. Update your payment method at https://www.worldmonitor.app/dashboard?billing=portal to restore access.', code: 'payment_failed' }),
+          {
+            status: 403,
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': 'no-store',
+              'X-Billing-Verification': 'payment_failed',
+            },
+          },
+        );
+      }
+      return originalFetch(url);
+    };
+
+    const res = await handler(makeReq('POST', {
+      jsonrpc: '2.0', id: 17, method: 'tools/call',
+      params: { name: 'get_airspace', arguments: { country_code: 'DE', type: 'civilian' } },
+    }));
+
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get('X-Billing-Verification'), 'payment_failed');
+    const body = await res.json();
+    assert.equal(body.error?.code, -32002);
+    assert.equal(body.error?.data?.code, 'payment_failed');
+    assert.equal(body.error?.data?.reason, 'payment-failed');
+    assert.equal(body.error?.data?.upgradeUrl, 'https://www.worldmonitor.app/dashboard?billing=portal');
   });
 
   it('get_airspace type=civilian skips military fetch', async () => {
@@ -3937,13 +4167,72 @@ describe('api/mcp.ts — U7 Pro-path', () => {
     });
     process.env.UPSTASH_REDIS_REST_URL = 'https://stub.upstash';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'stub';
+    const reads = [];
+    globalThis.fetch = async (url) => {
+      reads.push(decodeURIComponent(String(url)));
+      return new Response(
+        JSON.stringify({ result: JSON.stringify({ ok: 1 }) }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+    const res = await mcpHandler(proReq('POST', callBody('get_market_data')), deps);
+    assert.equal(res.status, 200, `MCP call-site admits free-account allowance: ${await res.clone().text()}`);
+    assert.ok(pipe.count >= 1, 'free-account meter reserved a slot');
+    // The tier-1 physical-metals datasets stay behind the subscription (#7433
+    // exception closed): never read, and named as locked rather than absent.
+    const payload = JSON.parse((await res.json()).result.content[0].text);
+    for (const key of ['market:physical-premium:v1', 'market:physical-divergence:v1']) {
+      assert.equal(reads.some((url) => url.includes(key)), false, `${key} must never be read for a free account`);
+    }
+    assert.ok(reads.some((url) => url.includes('market:stocks-bootstrap:v1')), 'free quotes are still read');
+    assert.equal(Object.hasOwn(payload.data, 'physical-premium'), false);
+    assert.equal(Object.hasOwn(payload.data, 'physical-divergence'), false);
+    assert.deepEqual(payload.locked, ['physical-premium', 'physical-divergence']);
+    assert.match(payload.upgradeUrl, /^https:\/\//);
+  });
+
+  it('error: ChatGPT gets the locked list without the plans link', async () => {
+    const { deps } = makeProDeps({
+      getEntitlements: async () => ({ planKey: 'free', features: { tier: 0, mcpAccess: false }, validUntil: Date.now() + 86_400_000 }),
+    });
+    process.env.UPSTASH_REDIS_REST_URL = 'https://stub.upstash';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'stub';
     globalThis.fetch = async () => new Response(
       JSON.stringify({ result: JSON.stringify({ ok: 1 }) }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     );
-    const res = await mcpHandler(proReq('POST', callBody('get_market_data')), deps);
-    assert.equal(res.status, 200, `MCP call-site admits free-account allowance: ${await res.clone().text()}`);
-    assert.ok(pipe.count >= 1, 'free-account meter reserved a slot');
+    const res = await mcpHandler(proReq('POST', callBody('get_market_data'), { 'User-Agent': 'openai-mcp/1.0.0' }), deps);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    const payload = JSON.parse(body.result.content[0].text);
+    assert.deepEqual(payload.locked, ['physical-premium', 'physical-divergence']);
+    assert.equal(Object.hasOwn(payload, 'upgradeUrl'), false);
+    assert.equal(Object.hasOwn(body.result.structuredContent, 'upgradeUrl'), false);
+  });
+
+  it('happy: a Pro caller still reads the physical-metals datasets through get_market_data', async () => {
+    const { deps } = makeProDeps();
+    process.env.UPSTASH_REDIS_REST_URL = 'https://stub.upstash';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'stub';
+    const reads = [];
+    globalThis.fetch = async (url) => {
+      const read = decodeURIComponent(String(url));
+      reads.push(read);
+      // A divergence miss keeps the stub clear of the stored-contract validator.
+      return new Response(
+        JSON.stringify({ result: read.includes('market:physical-divergence:v1') ? null : JSON.stringify({ ok: 1 }) }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+    const res = await mcpHandler(proReq('POST', callBody('get_market_data', { asset_class: ['commodity'] })), deps);
+    assert.equal(res.status, 200, await res.clone().text());
+    const payload = JSON.parse((await res.json()).result.content[0].text);
+    for (const key of ['market:physical-premium:v1', 'market:physical-divergence:v1']) {
+      assert.ok(reads.some((url) => url.includes(key)), `${key} is read for a Pro caller`);
+    }
+    assert.ok(Object.hasOwn(payload.data, 'physical-premium'));
+    assert.equal(payload.locked, undefined);
+    assert.equal(payload.upgradeUrl, undefined);
   });
 
   it('error: free-account allowance exhausted → structured denial (#6716)', async () => {
@@ -4514,6 +4803,41 @@ describe('api/mcp.ts — U7 Pro-path', () => {
     assert.equal(a, 'a=1&b=2');
   });
 
+  it('canonicalQueryString orders repeated values, so an edge that sorts the query still verifies (WORLDMONITOR-1CJ)', async () => {
+    // Cloudflare in front of api.worldmonitor.app sorts query values before the
+    // request reaches Vercel: ?symbols=AAPL&symbols=NVDA&symbols=AMZN arrives as
+    // AAPL, AMZN, NVDA. A key-only sort kept the caller's value order and
+    // 401'd every multi-symbol tool call whose symbols were not already sorted.
+    const { canonicalQueryString, signInternalMcpRequest, buildInternalMcpHeaders, verifyInternalMcpRequestDetailed } =
+      await import(`../server/_shared/mcp-internal-hmac.ts?t=${Date.now()}`);
+    assert.equal(
+      canonicalQueryString('?symbols=AAPL&symbols=NVDA&symbols=AMZN&limit=4'),
+      canonicalQueryString('?limit=4&symbols=AAPL&symbols=AMZN&symbols=NVDA'),
+    );
+
+    const path = 'https://api.worldmonitor.app/api/market/v1/get-stock-analysis-history';
+    const signed = await signInternalMcpRequest({
+      method: 'GET',
+      url: `${path}?symbols=AAPL&symbols=NVDA&symbols=AMZN&symbols=MSFT&include_news=false&limit_per_symbol=4`,
+      body: null,
+      userId: PRO_USER_ID,
+      secret: HMAC_SECRET,
+    });
+    const delivered = new Request(
+      `${path}?include_news=false&limit_per_symbol=4&symbols=AAPL&symbols=AMZN&symbols=MSFT&symbols=NVDA&rpc=get-stock-analysis-history`,
+      { headers: buildInternalMcpHeaders(signed) },
+    );
+    const result = await verifyInternalMcpRequestDetailed(delivered, HMAC_SECRET);
+    assert.equal(result.ok, true, `edge-sorted delivery must verify, got ${result.failure}`);
+
+    // A different value set is still a different signature.
+    const tampered = new Request(
+      `${path}?include_news=false&limit_per_symbol=4&symbols=AAPL&symbols=AMZN&symbols=MSFT&symbols=TSLA`,
+      { headers: buildInternalMcpHeaders(signed) },
+    );
+    assert.equal((await verifyInternalMcpRequestDetailed(tampered, HMAC_SECRET)).failure, 'signature_mismatch');
+  });
+
   it('canonicalQueryString URL-encodes values', async () => {
     const { canonicalQueryString } = await import(`../server/_shared/mcp-internal-hmac.ts?t=${Date.now()}`);
     const c = canonicalQueryString('?q=hello world&special=a%2Fb');
@@ -4605,6 +4929,44 @@ describe('get_sanctions_data screening contract', () => {
       assert.ok(tool._freshnessChecks.some(check => check.key === key));
     }
   });
+  it('separates legacy unattributed counts before applying country filters', () => {
+    const unattributed = { entryCount: 8, vesselCount: 3, aircraftCount: 1 };
+    const countries = [{ countryCode: 'RU', entryCount: 4 }];
+    const legacy = { entries: [], countries: [{ countryCode: 'XX', ...unattributed }, ...countries] };
+    const current = { entries: [], countries, unattributed };
+    for (const pressure of [legacy, current]) {
+      const result = tool._postFilter(structuredClone({ pressure }), { country: 'RU' });
+      assert.deepEqual(result.pressure, { ...current, regulationTargets: [] });
+    }
+  });
+  it('fills aircraft counts on flag registries from snapshots that predate them', () => {
+    const pressure = { entries: [], countries: [], flagRegistries: [{ countryCode: 'PA', countryName: 'Panama', vesselCount: 3, newVesselCount: 1 }] };
+    const result = tool._postFilter(structuredClone({ pressure }), {});
+    assert.deepEqual(result.pressure.flagRegistries, [
+      { countryCode: 'PA', countryName: 'Panama', vesselCount: 3, newVesselCount: 1, aircraftCount: 0, newAircraftCount: 0 },
+    ]);
+  });
+  it('narrows registry rows with the country filter even when no direct country rows match', () => {
+    const flagRegistries = ['PA', 'IR', 'RU'].map(countryCode => ({ countryCode, vesselCount: 2, aircraftCount: 1 }));
+    for (const [country, expected] of [['PA', ['PA']], [['PA', 'IR'], ['PA', 'IR']], ['GB', []]]) {
+      const result = tool._postFilter({ pressure: { entries: [], countries: [], flagRegistries } }, { country });
+      assert.deepEqual(result.pressure.flagRegistries.map(row => row.countryCode), expected);
+      assert.deepEqual(result.pressure.countries, []);
+    }
+  });
+  it('exposes regulation targets separately without treating a country filter as target attribution', () => {
+    const regulationTargets = [{ countryCode: 'IR', countryName: 'Iran', entryCount: 500, newEntryCount: 0, vesselCount: 0, aircraftCount: 0 }];
+    const result = tool._postFilter({ pressure: { entries: [], countries: [], regulationTargets } }, { country: 'IR' });
+    assert.deepEqual(result.pressure.regulationTargets, regulationTargets);
+    assert.deepEqual(result.pressure.countries, []);
+    assert.ok(tool.outputSchema.properties.data.properties.pressure.properties.regulationTargets);
+  });
+  it('defaults regulation targets for older snapshots and preserves cache misses', () => {
+    for (const pressure of [{ entries: [], countries: [] }, {}]) {
+      assert.deepEqual(tool._postFilter({ pressure }, {}).pressure.regulationTargets, []);
+    }
+    assert.equal(tool._postFilter({ pressure: null }, {}).pressure, null);
+  });
   it('screens aliases before limiting and composes country, type and primary-name filters', () => {
     const data = { entities: index, pressure: { entries: [], countries: [] } };
     const result = tool._postFilter(structuredClone(data), { screen: 'Northern Star', min_score: 100, country: 'RU', entity_type: 'vessel', limit: 1 });
@@ -4653,8 +5015,29 @@ describe('get_sanctions_data screening contract', () => {
     assert.equal(envelope.data.entities[0].score, 100);
     assert.equal(envelope.stale, false);
     assert.ok(requests.length >= 4);
+    Object.assign(cache['seed-meta:sanctions:entities'], {
+      sourceState: 'error', errorCode: 'URP_INGEST_FAILED', failedSources: ['US-FCC'],
+    });
+    const partial = await mcpHandler(proReq('POST', callBody('get_sanctions_data', {
+      screen: 'Northern Star', min_score: 100,
+    }, 100)), deps);
+    const partialBody = await partial.json();
+    assert.equal(partialBody.error, undefined, JSON.stringify(partialBody));
+    const partialEnvelope = JSON.parse(partialBody.result.content[0].text);
+    assert.equal(partialEnvelope.stale, true);
+    assert.equal(partialEnvelope.data.entities[0].matched_on, 'alias');
     const invalid = await mcpHandler(proReq('POST', callBody('get_sanctions_data', { screen: 'x' }, 101)), deps);
     assert.equal((await invalid.json()).error.code, -32602);
+  });
+  it('screens US Consolidated Screening List rows and filters them by the unspecified type', () => {
+    const csl = { id: 'CSL-EL:ab12', name: 'Semiconductor Manufacturing International Corporation', et: 'unspecified', cc: ['CN'], pr: [], al: ['SMIC'], sl: ['CSL-EL'] };
+    const data = { entities: [...index, csl], pressure: { entries: [], countries: [] } };
+    const [hit] = tool._postFilter(structuredClone(data), { screen: 'SMIC', min_score: 100 }).entities;
+    assert.equal(hit.id, 'CSL-EL:ab12');
+    assert.deepEqual(hit.sl, ['CSL-EL']);
+    assert.equal(hit.matched_on, 'alias');
+    assert.deepEqual(tool._postFilter(structuredClone(data), { entity_type: 'unspecified' }).entities.map(e => e.id), ['CSL-EL:ab12']);
+    assert.match(tool.inputSchema.properties.entity_type.description, /"unspecified"/);
   });
   it('rejects invalid screening arguments and does not turn a missing cache into a valid empty list', () => {
     for (const args of [{ screen: 'x' }, { screen: 123 }, { screen: 'x'.repeat(201) }, { min_score: -1 }, { min_score: 101 }, { min_score: '70' }]) {
@@ -4716,6 +5099,15 @@ describe('get_sanctions_data change feed contract', () => {
     assert.equal(new Set(ids).size, 250);
     assert.throws(() => tool._postFilter(data(), { changes_since_days: 7, changes_cursor: `${now - 1}:1` }));
     assert.throws(() => tool._postFilter(data(), { changes_cursor: `${now}:1` }));
+  });
+  it('keeps the Federal Register citation and list link on CSL events', () => {
+    const csl = { ...event, list: 'CSL-EL', id: 'CSL-EL:ab12', name: 'Acme Electronics', et: 'unspecified', cc: ['CN'], pr: [],
+      notice: '90 FR 14032', url: 'https://www.bis.gov/regulations/ear/744' };
+    const result = tool._postFilter({ changes: { ...log, events: [...log.events, csl] } }, { changes_since_days: 7, entity_type: 'unspecified' });
+    assert.deepEqual(result.changes.events, [csl]);
+    const props = tool.outputSchema.properties.data.properties.changes.properties.events.items.properties;
+    assert.equal(props.notice.type, 'string');
+    assert.equal(props.url.type, 'string');
   });
   it('anchors the paged time window to the history snapshot', () => {
     const cachedAt = now - 6 * 3600000;

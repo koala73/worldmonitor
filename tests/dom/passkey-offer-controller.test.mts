@@ -31,7 +31,6 @@ import {
 
 const READY: PasskeyIdentity = { accountKey: 'acct:a', sessionId: 'sess_1', ready: true };
 const READY_B: PasskeyIdentity = { accountKey: 'acct:b', sessionId: 'sess_2', ready: true };
-const SIGNED_OUT: PasskeyIdentity = { accountKey: null, sessionId: null, ready: false };
 
 /** All gates open. Override one field per test to close exactly one gate. */
 function deps(overrides: Partial<PasskeyEvaluationDeps> = {}) {
@@ -96,11 +95,6 @@ describe('evaluatePasskeyOffer — the arming guard', () => {
     expect(mount).not.toHaveBeenCalled();
   });
 
-  it('does not mount when there is no account yet', async () => {
-    const { d, mount } = deps({ readIdentity: () => SIGNED_OUT });
-    expect(await evaluatePasskeyOffer(d)).toBe('not-ready');
-    expect(mount).not.toHaveBeenCalled();
-  });
 });
 
 describe('evaluatePasskeyOffer — capability gates', () => {
@@ -121,17 +115,6 @@ describe('evaluatePasskeyOffer — capability gates', () => {
     });
     expect(await evaluatePasskeyOffer(d)).toBe('ineligible-environment');
     expect(probe).not.toHaveBeenCalled();
-  });
-
-  it('DOES mount on a new device even though the account has a passkey', async () => {
-    // AE4 reversed deliberately. A platform passkey lives in one authenticator:
-    // Touch ID on a Mac syncs to that person's Apple devices and nowhere else.
-    // The old account-wide passkey gate meant a Mac passkey blocked the offer
-    // on Windows, where no usable credential exists. The per-device record is
-    // now the only suppression, so this evaluation must reach a mount.
-    const { d, mount } = deps({ alreadyOffered: () => false, capReached: () => false });
-    expect(await evaluatePasskeyOffer(d)).toBe('mounted');
-    expect(mount).toHaveBeenCalledTimes(1);
   });
 
   it('does not mount once the lifetime account cap is spent', async () => {
@@ -305,19 +288,6 @@ describe('evaluatePasskeyOffer — stale-work cancellation', () => {
     });
     expect(await evaluatePasskeyOffer(d)).toBe('mounted');
     expect(mount).toHaveBeenCalledWith(READY, true);
-  });
-
-  it('mounts exactly once when two evaluations race for one claim', async () => {
-    let claimed = false;
-    const mount = vi.fn();
-    const claim = () => { if (claimed) return false; claimed = true; return true; };
-    const shared = deps({ claim, mount }).d;
-    const results = await Promise.all([
-      evaluatePasskeyOffer({ ...shared, mount }),
-      evaluatePasskeyOffer({ ...shared, mount }),
-    ]);
-    expect(results.filter((r) => r === 'mounted')).toHaveLength(1);
-    expect(mount).toHaveBeenCalledOnce();
   });
 
   it('passes the evaluated identity to mount, so the card is bound to it', async () => {

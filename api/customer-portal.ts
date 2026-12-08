@@ -72,7 +72,7 @@ export default async function handler(
   }
 
   if (req.method !== 'POST') {
-    return json({ error: 'Method not allowed' }, 405, cors);
+    return json({ error: 'Method not allowed' }, 405, { ...cors, Allow: 'GET, POST, OPTIONS' });
   }
 
   const authHeader = req.headers.get('Authorization') ?? '';
@@ -133,6 +133,13 @@ export default async function handler(
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       console.error('[customer-portal] Relay error:', resp.status, data);
+      if (resp.status !== 404) {
+        captureSilentError(new Error(`Customer portal relay returned HTTP ${resp.status}`), {
+          tags: { route: 'api/customer-portal', step: 'relay-http', httpStatus: String(resp.status) },
+          fingerprint: ['api/customer-portal', 'relay-http', 'error'],
+          ctx,
+        });
+      }
       return completeStandaloneIdempotency(
         idempotency,
         json({ error: data?.error || 'Customer portal unavailable' }, resp.status === 404 ? 404 : 502, cors),

@@ -8,9 +8,9 @@
  * which is available in both Edge and modern Node. Everything else is
  * pure string manipulation.
  *
- * Any change here MUST be mirrored byte-for-byte to
- * `scripts/shared/brief-llm-core.js` (enforced by the shared-mirror
- * parity test; see `feedback_shared_dir_mirror_requirement`).
+ * This file is the canonical copy. `shared/brief-llm-core.js` stays a
+ * one-line re-export of it (enforced by tests/edge-functions.test.mjs), so
+ * edit only this file and keep it free of Node-only imports.
  */
 
 /**
@@ -214,7 +214,7 @@ export const WHY_MATTERS_ANALYST_SYSTEM_V2 =
   '- No markdown, no bullet points, no section labels in the output — plain prose.\n' +
   '- Editorial, impersonal, serious. No calls to action, no questions, no quotes.\n\n' +
   'RELEVANCE RULE (critical, read carefully):\n' +
-  '- The context block may contain facts from world-brief, country-brief, risk scores, ' +
+  '- The context block may contain facts from world-brief, risk scores, ' +
   'forecasts, macro signals, and market data. These are optional BACKGROUND, not a ' +
   "mandatory narrative — most stories should not mention the global context. Only cite what is directly relevant to this story's category and country.\n" +
   '- If NO context fact clearly fits, ground instead in a named actor, place, date, ' +

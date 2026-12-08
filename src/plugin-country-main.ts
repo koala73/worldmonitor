@@ -1,11 +1,17 @@
 import './bootstrap/zod-csp';
+import './bootstrap/abort-signal-fallbacks';
+import './bootstrap/dom-fallbacks';
 import { loadHostCountryMilitaryActivity, type CountryMilitarySignalCounts } from '@/services/country-military-activity';
+import { loadQualifiedCountrySignals } from '@/services/country-signal-projection';
 import { countrySignalsFromMilitary, recoverCountrySignals, recoverRawSignals, composeCountrySignals, type CountryRawSignalSlot } from '@/services/country-signals';
 import './styles/base-layer.css';
 import './styles/plugin-country.css';
-import { z } from 'zod';
+import './styles/plugin-refusal.css';
+import { parseMcpToolRefusal, renderMcpRefusalCard, type McpRefusalUiModel } from '../shared/mcp-refusal-ui';
+import * as z from 'zod';
 import { countryViewSchema, panelAdmissionSchema, type PanelAdmission } from '../shared/country-brief-host';
 import { RAW_SIGNAL_FAMILIES, failedRawSignal, assembleRawSignals } from '../shared/country-raw-signals';
+import { projectQualifiedCountrySignalContext } from '../shared/country-signal-observations';
 import { resolveCountryCode } from '../shared/country-code-resolve';
 import { BRIEF_TOPICS } from '../shared/country-brief-sections';
 import { isChinaDecisionSignalSnapshot } from '../shared/china-decision-signals';
@@ -17,14 +23,18 @@ import { briefSectionState } from '@/components/country-brief-presentation';
 import { createHostCountryBriefSource } from '@/services/country-brief-source';
 import { protoThreatToNewsThreat } from '@/services/news-digest-items';
 import type { EventCategory } from '@/types';
-import { CountrySectionError } from '@/services/country-brief-error';
+import { CountrySectionError, isDeniedRpcError } from '@/services/country-brief-error';
 import { preloadInfrastructureTables } from '@/services/related-assets';
 import { getCountryNameByCode, preloadCountryGeometry, hasCountryGeometry, isCoordinateInCountry } from '@/services/country-geometry';
 import { toCachedCII } from '@/services/cached-risk-scores';
 import { initI18n, t as translate } from '@/services/i18n';
 import { combineAbortSignals } from '@/services/timeout-signal';
+import { isImeEnter } from '@/utils/dom-utils';
 import { createHostCountryDownload, hostSupportsCountryDownload, CountryDownloadRequestError, COUNTRY_EXPORT_REQUEST_BYTES } from '@/utils/country-text-download';
 import type { CountryIntelData } from '@/components/CountryBriefPanel';
+import { hostContextFromInitialize, layoutFlags, mergeHostContext, type PluginHostContext } from './plugin-host-context';
+import { applyHostLayout, createExpandButton, EXPAND_REFUSED } from './plugin-display-mode';
+import { loaderHostChannel } from './plugin-host-channel';
 
 const CHINA_MODEL_CONTEXT_BYTES = 32768;
 const chinaContextTitles = ['Macro Signals', 'Policy & Enforcement', 'Cross-Strait Activity', 'Corporate Disclosures', 'Corridor Conditions', 'Activity Nowcast'];
@@ -361,11 +371,38 @@ async function mountPlugin(): Promise<void> {
   let modelContextRevision = 0;
   let hydratedAt = 0;
   let ready = false;
+  // Host tool calls wait for startup: initialized is sent before translations load.
+  let resolveReady!: () => void;
+  let rejectReady!: (error: unknown) => void;
+  const whenReady = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+  whenReady.catch(() => {});
+  let hostResultSeen = false;
+  let host: PluginHostContext = hostContextFromInitialize(undefined);
+  const reportSize = () => {
+    if (!layoutFlags(host).fillContainer) {
+      const height = document.body.classList.contains('wm-refusal-only')
+        ? Math.ceil(document.body.getBoundingClientRect().height)
+        : document.documentElement.scrollHeight;
+      send({ method: 'ui/notifications/size-changed', params: { height } });
+    }
+  };
+  const expandButton = createExpandButton({
+    className: 'country-expand-btn',
+    request,
+    getHost: () => host,
+    setHost: next => { host = next; relayout(); },
+    onRefused: () => { status.textContent = EXPAND_REFUSED; },
+  });
+  function relayout(): void {
+    if (applyHostLayout(host, expandButton)) reportSize();
+  }
   let toolsAvailable = false;
   let modelContext = false;
   let linksAvailable = false;
   let queuedView: { raw: unknown; receipt?: unknown; fromHost: boolean } | undefined;
   let hostInput: unknown;
+  // Topic from a countryless open (ChatGPT entrypoints); the first country the user picks opens on it.
+  let pickerTopic: string | undefined;
   let contextTimer: ReturnType<typeof setTimeout> | undefined;
   let timeline: CountryTimeline | undefined;
   let openRequest: AbortController | undefined;
@@ -393,12 +430,42 @@ async function mountPlugin(): Promise<void> {
     });
   }
 
+  function renderCountryRefusal(refusal: McpRefusalUiModel, opts?: { hidePickerWhenEmpty?: boolean }): void {
+    const hasLoaded = panel.isVisible();
+    document.body.classList.toggle('wm-refusal-only', !hasLoaded && opts?.hidePickerWhenEmpty === true);
+    const card = renderMcpRefusalCard(refusal, {
+      openLinks: linksAvailable,
+      asBanner: hasLoaded,
+      requestOpenLink: async (url) => {
+        const reply = await request('ui/open-link', { url }) as { isError?: boolean } | undefined;
+        if (reply && typeof reply === 'object' && reply.isError === true) throw new Error('Host refused link');
+      },
+      onLayoutChange: reportSize,
+    });
+    status.replaceChildren(card);
+    reportSize();
+  }
+
+  function handleCountryOpenError(error: unknown): void {
+    if (error instanceof CountrySectionError && error.refusal) {
+      renderCountryRefusal(error.refusal, { hidePickerWhenEmpty: error.refusal.terminal && !panel.isVisible() });
+      return;
+    }
+    status.textContent = error instanceof Error ? error.message : 'WorldMonitor could not open this country brief.';
+  }
+
   async function call(name: string, args: object, signal: AbortSignal): Promise<unknown> {
     if (!toolsAvailable) throw new CountrySectionError('unavailable', 'This host does not support server tools.');
     const panelRequest = admission && ['get_country_brief_section', 'get_country_brief', 'get_country_coverage'].includes(name) ? { panel_request: admission.token } : {};
-    const result = await request('tools/call', { name, arguments: { ...args, ...panelRequest } }, signal) as { isError?: boolean; structuredContent?: unknown; content?: Array<{ type: string; text?: string }> };
+    const result = await request('tools/call', { name, arguments: { ...args, ...panelRequest } }, signal) as { isError?: boolean; structuredContent?: unknown; content?: Array<{ type: string; text?: string }>; _meta?: Record<string, unknown> };
     if (result.isError) {
-      const denied = /subscription|billing|entitlement|scope|unauthoriz|forbidden/i.test(JSON.stringify(result));
+      const refusal = name === 'open_country_brief'
+        ? parseMcpToolRefusal(result, { fallbackMessage: 'WorldMonitor could not open this country brief.' })
+        : null;
+      const denied = Boolean(refusal?.terminal) || /subscription|billing|entitlement|scope|unauthoriz|forbidden/i.test(JSON.stringify(result));
+      if (refusal && (refusal.structured || refusal.terminal || refusal.upgradeUrl)) {
+        throw new CountrySectionError(denied ? 'locked' : 'unavailable', refusal.message, refusal);
+      }
       throw new CountrySectionError(denied ? 'locked' : 'unavailable', denied ? 'This connection is not authorized for this section.' : result.content?.find(item => item.text)?.text ?? 'The source is unavailable.');
     }
     if (result.structuredContent) return result.structuredContent;
@@ -421,6 +488,10 @@ async function mountPlugin(): Promise<void> {
       usage: admission?.usage,
       selectedAtlasAsset: panel.getAtlasSelection(),
       signals: panel.getSignalCounts(),
+      qualifiedCountrySignals: (() => {
+        const value = panel.getQualifiedCountrySignals();
+        return value ? projectQualifiedCountrySignalContext(value) : null;
+      })(),
       signalCoverage,
       topic: currentDocument?.querySelector<HTMLElement>('.cdp-shell')?.dataset.briefTopic,
       sections: Array.from(currentDocument?.querySelectorAll<HTMLElement>('[data-brief-section]') ?? []).map(card => {
@@ -583,6 +654,7 @@ async function mountPlugin(): Promise<void> {
     if (signal.aborted || expectedRevision !== revision || panel.getCode() !== code || signalSlots?.countryCode !== code) return;
     openRequest?.abort();
     signalSlots.raw = null;
+    panel.clearQualifiedCountrySignals();
     signalCoverage = null;
     source.clearLoadedData();
     admissions.delete(code);
@@ -605,7 +677,7 @@ async function mountPlugin(): Promise<void> {
     const supplied = panelAdmissionSchema.safeParse(receipt);
     if (receipt !== undefined && (!supplied.success || supplied.data.countryCode !== code || Date.parse(supplied.data.expiresAt) <= Date.now())) throw new Error('This country request is invalid or expired. Open a new country brief.');
     if (panel.isVisible() && panel.getCode() === code && !refresh && Date.now() - hydratedAt < 300_000) {
-      if (supplied.success && supplied.data.countryCode === code && Date.parse(supplied.data.expiresAt) > Date.now()) { admission = supplied.data; admissions.set(code, admission); showUsage(); }
+      if (supplied.success && supplied.data.countryCode === code && Date.parse(supplied.data.expiresAt) > Date.now()) { admission = supplied.data; admissions.set(code, admission); source.selectAdmission(admission.token); showUsage(); }
       panel.selectTopic(view.topic);
       scheduleContext();
       return snapshot();
@@ -640,10 +712,12 @@ async function mountPlugin(): Promise<void> {
       }
     }
     if (admissionSignal.aborted || openedRevision !== revision) return { state: 'cancelled' };
+    document.body.classList.remove('wm-refusal-only');
     admission = nextAdmission;
     if (admission) {
       admissions.set(code, admission);
       if (admissions.size > 30) admissions.delete(admissions.keys().next().value!);
+      source.selectAdmission(admission.token);
     }
     showUsage();
     if (refresh) { source.clearLoadedData(); coverages.delete(code); }
@@ -675,7 +749,13 @@ async function mountPlugin(): Promise<void> {
       scheduleContext();
     };
     publishSignals();
-    void preloadCountryGeometry().then(() => loadHostCountryMilitaryActivity(source, code, name, signal)).then(summary => {
+    const militaryPromise = preloadCountryGeometry().then(() => loadHostCountryMilitaryActivity(source, code, name, signal));
+    void loadQualifiedCountrySignals(source, code, signal, militaryPromise.then(async value => { await panel.settleHostedOpeningReads(); return value; }), sameCountryRefresh ? panel.getQualifiedCountrySignals() : null).then(value => {
+      if (!current()) return;
+      panel.updateQualifiedCountrySignals(value);
+      scheduleContext();
+    }).catch(() => {}).finally(() => { if (current()) controller.readReservoirContext(code); });
+    void militaryPromise.then(summary => {
       if (!current()) return;
       panel.updateMilitaryActivity(summary);
       const recovered = recoverCountrySignals(countrySignalsFromMilitary(code, summary.signalCounts), priorSignalSlots ? countrySignalsFromMilitary(code, priorSignalSlots.military) : null, summary.deniedSignalFields);
@@ -708,6 +788,7 @@ async function mountPlugin(): Promise<void> {
     status.textContent = `${name} country brief. Sections load independently. Use the topic tabs to explore.`;
     void source.intelligence.getCountryRisk({ countryCode: code }, { signal }).then(risk => {
       if (!current()) return;
+      panel.updateImageryChange(risk.imageryChange ?? null);
       if (risk.upstreamUnavailable || !risk.cii?.components) { panel.updateScore(null, null); return; }
       const score = toCachedCII(risk.cii);
       panel.updateScore({ ...score, lastUpdated: score.lastUpdated ? new Date(score.lastUpdated) : null }, null);
@@ -747,7 +828,8 @@ async function mountPlugin(): Promise<void> {
     return snapshot();
   }
 
-  window.addEventListener('message', event => {
+  const channel = loaderHostChannel();
+  const onHostMessage = (event: MessageEvent) => {
     if (event.source !== window.parent || !event.data || event.data.jsonrpc !== '2.0') return;
     const message = event.data;
     if (typeof message.id === 'number' && pending.has(message.id)) {
@@ -756,7 +838,7 @@ async function mountPlugin(): Promise<void> {
       if (message.error) {
         if (call.method === 'ui/download-file') { call.reject(new CountryDownloadRequestError('rpc')); return; }
         if (call.method === 'ui/update-model-context') { call.reject(new CountryModelContextError('rpc')); return; }
-        const denied = [-32001, -32002].includes(message.error.code) || /subscription|billing|entitlement|scope|unauthoriz|forbidden/i.test(JSON.stringify(message.error));
+        const denied = isDeniedRpcError(message.error);
         call.reject(new CountrySectionError(denied ? 'locked' : 'unavailable', denied ? 'This connection is not authorized for this section.' : String(message.error.message ?? 'The host rejected this request.')));
       }
       else call.resolve(message.result);
@@ -766,22 +848,35 @@ async function mountPlugin(): Promise<void> {
     if (message.method === 'ui/notifications/tool-result') {
       const result = message.params?.result ?? message.params;
       if (result?.isError) {
+        hostResultSeen = true;
         hostInput = undefined;
-        status.textContent = result.content?.find((item: { type: string; text?: string }) => item.type === 'text')?.text ?? 'WorldMonitor could not open this country brief.';
+        const refusal = parseMcpToolRefusal(result, { fallbackMessage: 'WorldMonitor could not open this country brief.' })!;
+        renderCountryRefusal(refusal, { hidePickerWhenEmpty: refusal.terminal && !panel.isVisible() });
         return;
       }
       const data = result?.structuredContent;
       if (data?.countryCode) {
+        hostResultSeen = true;
+        pickerTopic = undefined;
         const requested = countryViewSchema.safeParse(hostInput);
         hostInput = undefined;
-        void open({ country_code: data.countryCode, topic: data.topic ?? 'overview', refresh: requested.success && requested.data.refresh }, false, data.panelRequest, true).catch(error => { status.textContent = error.message; });
+        void open({ country_code: data.countryCode, topic: data.topic ?? 'overview', refresh: requested.success && requested.data.refresh }, false, data.panelRequest, true).catch(handleCountryOpenError);
+      } else if (typeof data?.topic === 'string' && Object.prototype.hasOwnProperty.call(BRIEF_TOPICS, data.topic)) {
+        hostInput = undefined;
+        pickerTopic = data.topic;
+        // A newer countryless open wins over a country open still waiting for admission.
+        revision++;
+        openRequest?.abort();
+        queuedView = undefined;
+        document.body.classList.remove('wm-refusal-only');
       }
     }
     if (message.method === 'tools/list') send({ id: message.id, result: { tools: [
-      { name: 'select_country_view', description: 'Change the country or topic in this rendered country brief. Returns the applied country, topic and section states.', inputSchema: { type: 'object', properties: { country_code: { type: 'string' }, topic: { type: 'string', enum: Object.keys(BRIEF_TOPICS) } }, required: ['country_code'] } },
-      { name: 'open_country_atlas_asset', description: 'Open a loaded pipeline, storage facility or active fuel shortage detail in the current country view. Returns the displayed details and sources.', inputSchema: { type: 'object', additionalProperties: false, properties: { type: { type: 'string', enum: ['pipeline', 'storage', 'shortage'] }, id: { type: 'string' } }, required: ['type', 'id'] } },
+      { name: 'select_country_view', title: 'Change the country or topic', description: 'Change the country or topic in this rendered country brief. Returns the applied country, topic and section states.', inputSchema: { type: 'object', properties: { country_code: { type: 'string' }, topic: { type: 'string', enum: Object.keys(BRIEF_TOPICS) } }, required: ['country_code'] } },
+      { name: 'open_country_atlas_asset', title: 'Open a country energy asset', description: 'Open a loaded pipeline, storage facility or active fuel shortage detail in the current country view. Returns the displayed details and sources.', inputSchema: { type: 'object', additionalProperties: false, properties: { type: { type: 'string', enum: ['pipeline', 'storage', 'shortage'] }, id: { type: 'string' } }, required: ['type', 'id'] } },
     ] } });
     if (message.method === 'tools/call') void (async () => {
+      await whenReady;
       if (message.params?.name === 'select_country_view') return open(message.params.arguments);
       if (message.params?.name !== 'open_country_atlas_asset') throw new Error('Unknown country action');
       const args = message.params.arguments;
@@ -790,18 +885,29 @@ async function mountPlugin(): Promise<void> {
       scheduleContext();
       return snapshot();
     })().then(result => send({ id: message.id, result: { structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] } })).catch(error => send({ id: message.id, result: { isError: true, content: [{ type: 'text', text: error.message }] } }));
-    if (message.method === 'ui/notifications/host-context-changed' && ['light', 'dark'].includes(message.params?.theme)) document.documentElement.dataset.theme = message.params.theme;
-  });
+    if (message.method === 'ui/notifications/host-context-changed') {
+      host = mergeHostContext(host, message.params);
+      relayout();
+    }
+  };
+  if (!channel) window.addEventListener('message', onHostMessage);
 
-  const openSelectedCountry = () => { void open({ country_code: input.value }).catch(error => { status.textContent = error.message; }); };
+  const openSelectedCountry = () => {
+    // Consumed only once the open succeeds, so a rejected entry keeps the picker topic for the retry.
+    const topic = pickerTopic;
+    void open({ country_code: input.value, ...(topic ? { topic } : {}) }).then(result => {
+      // A queued open (before startup) has not been validated yet, so it keeps the topic too.
+      if ((result as { state?: string }).state !== 'connecting' && pickerTopic === topic) pickerTopic = undefined;
+    }, handleCountryOpenError);
+  };
   document.getElementById('openCountry')!.addEventListener('click', openSelectedCountry);
   form.addEventListener('submit', event => { event.preventDefault(); openSelectedCountry(); });
-  input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); openSelectedCountry(); } });
+  input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); if (!isImeEnter(event)) openSelectedCountry(); } });
   document.getElementById('refreshCountry')!.addEventListener('click', () => {
     const code = panel.getCode();
     if (!code) return;
     const topic = document.querySelector<HTMLElement>('.cdp-shell')?.dataset.briefTopic ?? 'overview';
-    void open({ country_code: code, topic }, true).catch(error => { status.textContent = error.message; });
+    void open({ country_code: code, topic }, true).catch(handleCountryOpenError);
   });
   const assessmentButton = document.getElementById('refreshAssessment') as HTMLButtonElement;
   assessmentButton.addEventListener('click', () => {
@@ -821,8 +927,9 @@ async function mountPlugin(): Promise<void> {
   document.addEventListener('click', event => {
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
     if (!link) return;
-    const href = new URL(link.getAttribute('href')!, 'https://www.worldmonitor.app').href;
-    if (!/^https?:$/.test(new URL(href).protocol)) return;
+    const url = new URL(link.getAttribute('href')!, 'https://www.worldmonitor.app');
+    if (!/^https?:$/.test(url.protocol)) return;
+    const href = url.href;
     event.preventDefault();
     if (linksAvailable) void request('ui/open-link', { url: href }).catch(() => { status.textContent = 'The host could not open this source link.'; });
     else status.textContent = 'Opening source links is unavailable in this host.';
@@ -838,26 +945,37 @@ async function mountPlugin(): Promise<void> {
   });
 
   async function start(): Promise<void> {
+    form.appendChild(expandButton);
+    // Handshake before translations and section data: Claude drops views that report initialized late.
+    const initialized = await (channel?.initialized ?? request('ui/initialize', { appInfo: { name: 'WorldMonitor country brief', version: '1.0.0' }, appCapabilities: { tools: {}, availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion: '2026-01-26' })) as { hostCapabilities?: { serverTools?: object; openLinks?: object; updateModelContext?: object } } | null | undefined;
+    if (!channel) send({ method: 'ui/notifications/initialized' });
+    host = hostContextFromInitialize(initialized);
+    toolsAvailable = Boolean(initialized?.hostCapabilities?.serverTools);
+    linksAvailable = Boolean(initialized?.hostCapabilities?.openLinks);
+    modelContext = Boolean(initialized?.hostCapabilities?.updateModelContext);
+    relayout();
+    channel?.adopt(onHostMessage);
     await initI18n({ waitForFullTranslation: true });
     document.getElementById('deep-dive-close')!.setAttribute('aria-label', 'Close country brief');
-    const initialized = await request('ui/initialize', { appInfo: { name: 'WorldMonitor country brief', version: '1.0.0' }, appCapabilities: { tools: {} }, protocolVersion: '2026-01-26' }) as { hostCapabilities?: { serverTools?: object; openLinks?: object; updateModelContext?: object }; hostContext?: { theme?: string } };
     initialization = initialized;
     negotiationState = 'received';
     renderConnection();
-    toolsAvailable = Boolean(initialized.hostCapabilities?.serverTools);
-    linksAvailable = Boolean(initialized.hostCapabilities?.openLinks);
-    modelContext = Boolean(initialized.hostCapabilities?.updateModelContext);
-    renderConnection();
     ready = true;
-    send({ method: 'ui/notifications/initialized' });
-    const resize = new ResizeObserver(() => send({ method: 'ui/notifications/size-changed', params: { height: document.documentElement.scrollHeight } }));
+    resolveReady();
+    const resize = new ResizeObserver(reportSize);
     resize.observe(document.body);
     window.addEventListener('pagehide', () => resize.disconnect(), { once: true });
-    if (['light', 'dark'].includes(initialized.hostContext?.theme ?? '')) document.documentElement.dataset.theme = initialized.hostContext!.theme;
-    status.textContent = toolsAvailable ? 'Select a country to open its brief.' : 'This host cannot call the connected country tools.';
-    if (queuedView) await open(queuedView.raw, false, queuedView.receipt, queuedView.fromHost);
+    // A host result can arrive while translations load; keep its status instead of the idle prompt.
+    if (!hostResultSeen) status.textContent = toolsAvailable ? 'Select a country to open its brief.' : 'This host cannot call the connected country tools.';
+    if (queuedView) {
+      const queued = queuedView;
+      // A country the user chose during startup carries the picker topic; a successful open uses it up.
+      const queuedTopic = !queued.fromHost && queued.raw && typeof queued.raw === 'object' ? (queued.raw as { topic?: unknown }).topic : undefined;
+      const opened = await open(queued.raw, false, queued.receipt, queued.fromHost) as { state?: string };
+      if (queuedTopic !== undefined && pickerTopic === queuedTopic && opened.state !== 'cancelled') pickerTopic = undefined;
+    }
   }
-  void start().catch(() => { if (negotiationState === 'pending') negotiationState = 'unconfirmed'; renderConnection(); status.textContent = 'The ChatGPT host connection is unavailable. Reload the country view.'; });
+  void start().catch(error => { rejectReady(error); if (negotiationState === 'pending') negotiationState = 'unconfirmed'; renderConnection(); status.textContent = 'The ChatGPT host connection is unavailable. Reload the country view.'; });
 
 }
 const mount = () => { void mountPlugin().catch(() => { document.getElementById('countryStatus')!.textContent = 'The country interface could not be loaded. Refresh to retry.'; }); };

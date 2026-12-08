@@ -1,10 +1,16 @@
 import { assertAccountWritable } from "./accountDeletion/guard";
 import { ConvexError, v } from "convex/values";
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query, type MutationCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { TOUCH_DEBOUNCE_MS } from "./apiKeys";
 import { requireUserId, resolveUserId } from "./lib/auth";
-import { mergeEntitlementFeatures } from "./lib/entitlements";
-import { mcpGrantClientSource } from "../shared/agent-client-source";
+import { rowFeatures } from "./lib/entitlements";
+import {
+  CHATGPT_OAUTH_CLIENT_ID,
+  NON_CHATGPT_CLIENT_SOURCES,
+  isChatGptRedirectHost,
+  mcpGrantClientSource,
+} from "../shared/agent-client-source";
 
 /**
  * Pro MCP token (non-key) identity rows.
@@ -35,126 +41,152 @@ const MAX_TOKENS_PER_USER = 5;
  * `userId`. Verifies active Pro MCP entitlement defensively; the edge checks
  * too, but this mutation is the authoritative row-insertion gate.
  *
- * Per-user 5-row cap with silent oldest rotation: if the user already has
- * 5 active rows we revoke the oldest (by createdAt) before inserting the
- * new one — never delete (preserves audit trail).
+ * Per-user 5-row cap with silent rotation: if the user already has 5 active
+ * rows we revoke the least recently used (lastUsedAt, else createdAt) before
+ * inserting the new one — never delete (preserves audit trail).
  */
 export const issueProMcpToken = internalMutation({
   args: {
     userId: v.string(),
     clientId: v.optional(v.string()),
     name: v.optional(v.string()),
+    redirectHost: v.optional(v.string()),
+    isChatGpt: v.optional(v.boolean()),
   },
-  handler: async (ctx, args) => {
-    if (!args.userId) {
-      throw new ConvexError("INVALID_USER_ID");
-    }
-    await assertAccountWritable(ctx, args.userId);
-
-    const entitlement = await ctx.db
-      .query("entitlements")
-      .withIndex("by_userId", (q) => q.eq("userId", args.userId))
-      .first();
-    const mergedFeatures = entitlement
-      ? mergeEntitlementFeatures(entitlement.planKey, entitlement.features)
-      : null;
-    const isPro = Boolean(
-      entitlement
-      && mergedFeatures
-      && entitlement.validUntil >= Date.now()
-      && mergedFeatures.tier >= 1
-      && mergedFeatures.mcpAccess === true,
-    );
-    // #6716 — a CONFIRMED free account may also hold a token.
-    //
-    // Comment-enforced mirror of `isConfirmedFreeMcpAccount` in
-    // server/_shared/pro-mcp-gate.ts; the Convex runtime cannot import from
-    // server/_shared, which is why that file's header already lists this
-    // function as a hand-spelled mirror. Keep the two predicates in step.
-    //
-    // No row at all is the never-subscribed case, and here that is
-    // unambiguous: this is a direct ctx.db read, so there is no
-    // "backend unconfigured" state to confuse with an absent row the way the
-    // edge has. A stored row must be a complete tier-0 `free` shape — an
-    // expired or disabled paid row, or a row whose features were overridden to
-    // look tier-0 while planKey names a paid plan, is a data fault and still
-    // fails closed.
-    // Coverage that has ENDED is a free account, matching the normalisation
-    // `getEntitlementsHandler` already applies at read time ("Expired
-    // entitlements fall back to free tier"). That is what makes this a faithful
-    // mirror: the edge never sees an expired paid row — it sees
-    // FREE_TIER_DEFAULTS — so a gate here that read the RAW row and refused
-    // would admit a churned user at the three edge gates and then throw
-    // PRO_REQUIRED on the final step.
-    //
-    // Dunning does not land here either: `isCoveringAt` keeps an `on_hold` row
-    // covering, so its entitlement `validUntil` is still in the future and it
-    // takes the `isPro` branch above with full access.
-    const coverageEnded = !entitlement || entitlement.validUntil < Date.now();
-    const isConfirmedFreeAccount = coverageEnded || Boolean(
-      mergedFeatures
-      && entitlement.planKey === "free"
-      && mergedFeatures.tier === 0
-      && mergedFeatures.mcpAccess === false,
-    );
-    // The token proves IDENTITY, not entitlement: `validateProMcpToken` returns
-    // only `{userId, lastUsedAt}`, and api/mcp/auth.ts re-derives the verdict on
-    // every gated call. Issuing to a free account therefore grants nothing on
-    // its own — the allowance and its cache-backed-tool restriction are applied
-    // at the call site.
-    if (!isPro && !isConfirmedFreeAccount) {
-      throw new ConvexError("PRO_REQUIRED");
-    }
-
-    // Enforce per-user cap with silent oldest rotation. Match the pattern
-    // used by createApiKey at convex/apiKeys.ts:62 — count only non-revoked
-    // rows, but unlike apiKeys we silently rotate instead of throwing.
-    //
-    // F5 (U7+U8 review pass): "exactly oldest" rotation has a race —
-    // two concurrent issue calls can both observe `active.length === 4`,
-    // both insert, and produce 6 active rows. Convex doesn't serialise
-    // mutations across the entire table; per-userId concurrency is real.
-    // To converge back to the cap even after a brief race window, revoke
-    // ALL rows beyond `MAX_TOKENS_PER_USER - 1` (sorted by createdAt).
-    // This makes the cap "eventually MAX" rather than "atomically MAX":
-    // the next issue call's check trims any temporary overshoot.
-    // Read at most MAX+1 active rows per query. If an old race left more than
-    // that, continue in bounded batches instead of scanning revoked history or
-    // assuming six is the largest possible anomaly.
-    while (true) {
-      const active = await ctx.db
-        .query("mcpProTokens")
-        .withIndex("by_userId_revokedAt_createdAt", (q) => q
-          .eq("userId", args.userId)
-          .eq("revokedAt", undefined))
-        .order("asc")
-        .take(MAX_TOKENS_PER_USER + 1);
-      if (active.length < MAX_TOKENS_PER_USER) break;
-
-      // Leave MAX-1 active rows before insertion. A full batch may mean more
-      // active rows remain, so query again; a short batch was the whole set.
-      const toRevoke = active.slice(0, active.length - (MAX_TOKENS_PER_USER - 1));
-      const now = Date.now();
-      for (const row of toRevoke) {
-        await ctx.db.patch(row._id, { revokedAt: now });
-      }
-      if (active.length < MAX_TOKENS_PER_USER + 1) break;
-    }
-
-    // The edge names the row with mcpGrantName(client_name), so the bucket is
-    // read back from that name rather than from a second edge field.
-    const clientSource = mcpGrantClientSource(args.name);
-    const tokenId = await ctx.db.insert("mcpProTokens", {
-      userId: args.userId,
-      clientId: args.clientId,
-      name: args.name,
-      ...(clientSource ? { clientSource } : {}),
-      createdAt: Date.now(),
-    });
-
-    return { tokenId };
-  },
+  handler: (ctx, args) => issueProMcpTokenRow(ctx, args),
 });
+
+/**
+ * The authoritative issue gate and insert behind {@link issueProMcpToken},
+ * shared with Enterprise Managed Auth (convex/enterpriseSeats.ts) so both
+ * paths apply one entitlement decision and one per-user cap.
+ */
+export async function issueProMcpTokenRow(
+  ctx: MutationCtx,
+  args: {
+    userId: string;
+    clientId?: string;
+    name?: string;
+    redirectHost?: string;
+    isChatGpt?: boolean;
+    emaAccountId?: Id<"enterpriseAccounts">;
+  },
+): Promise<{ tokenId: Id<"mcpProTokens"> }> {
+  if (!args.userId) {
+    throw new ConvexError("INVALID_USER_ID");
+  }
+  await assertAccountWritable(ctx, args.userId);
+
+  const entitlement = await ctx.db
+    .query("entitlements")
+    .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+    .first();
+  const mergedFeatures = entitlement
+    ? rowFeatures(entitlement, Date.now())
+    : null;
+  const isPro = Boolean(
+    entitlement
+    && mergedFeatures
+    && entitlement.validUntil >= Date.now()
+    && mergedFeatures.tier >= 1
+    && mergedFeatures.mcpAccess === true,
+  );
+  // #6716 — a CONFIRMED free account may also hold a token.
+  //
+  // Comment-enforced mirror of `isConfirmedFreeMcpAccount` in
+  // server/_shared/pro-mcp-gate.ts; the Convex runtime cannot import from
+  // server/_shared, which is why that file's header already lists this
+  // function as a hand-spelled mirror. Keep the two predicates in step.
+  //
+  // No row at all is the never-subscribed case, and here that is
+  // unambiguous: this is a direct ctx.db read, so there is no
+  // "backend unconfigured" state to confuse with an absent row the way the
+  // edge has. A stored row must be a complete tier-0 `free` shape — an
+  // expired or disabled paid row, or a row whose features were overridden to
+  // look tier-0 while planKey names a paid plan, is a data fault and still
+  // fails closed.
+  // Coverage that has ENDED is a free account, matching the normalisation
+  // `getEntitlementsHandler` already applies at read time ("Expired
+  // entitlements fall back to free tier"). That is what makes this a faithful
+  // mirror: the edge never sees an expired paid row — it sees
+  // FREE_TIER_DEFAULTS — so a gate here that read the RAW row and refused
+  // would admit a churned user at the three edge gates and then throw
+  // PRO_REQUIRED on the final step.
+  //
+  // Dunning does not land here either while the hold's access grace runs:
+  // its entitlement `validUntil` is still in the future (`accessEndAt`) and
+  // it takes the `isPro` branch above with full access. After the grace the
+  // entitlement has expired and the user is treated as free.
+  const coverageEnded = !entitlement || entitlement.validUntil < Date.now();
+  const isConfirmedFreeAccount = coverageEnded || Boolean(
+    mergedFeatures
+    && entitlement.planKey === "free"
+    && mergedFeatures.tier === 0
+    && mergedFeatures.mcpAccess === false,
+  );
+  // The token proves IDENTITY, not entitlement: `validateProMcpToken` returns
+  // only `{userId, lastUsedAt}`, and api/mcp/auth.ts re-derives the verdict on
+  // every gated call. Issuing to a free account therefore grants nothing on
+  // its own — the allowance and its cache-backed-tool restriction are applied
+  // at the call site.
+  if (!isPro && !isConfirmedFreeAccount) {
+    throw new ConvexError("PRO_REQUIRED");
+  }
+
+  // Enforce per-user cap with silent rotation. Match the pattern used by
+  // createApiKey at convex/apiKeys.ts:62 — count only non-revoked rows, but
+  // unlike apiKeys we silently rotate instead of throwing.
+  //
+  // Rotation revokes the grants unused for longest (lastUsedAt, else
+  // createdAt), not the oldest-created. On 2026-11-07 two Claude reconnects
+  // revoked a Glama health-check grant used one minute earlier, because it
+  // was created first, while grants idle since October survived.
+  //
+  // F5 (U7+U8 review pass): two concurrent issue calls can both observe
+  // `active.length === 4`, both insert, and produce 6 active rows. Convex
+  // doesn't serialise mutations across the entire table; per-userId
+  // concurrency is real. To converge back to the cap after a race, revoke
+  // ALL rows beyond `MAX_TOKENS_PER_USER - 1`. The cap is "eventually MAX"
+  // rather than "atomically MAX": the next issue call trims any overshoot.
+  // The index reads active rows only, so revoked history is never scanned,
+  // and the active set is bounded by the cap plus any race overshoot.
+  const active = await ctx.db
+    .query("mcpProTokens")
+    .withIndex("by_userId_revokedAt_createdAt", (q) => q
+      .eq("userId", args.userId)
+      .eq("revokedAt", undefined))
+    .collect();
+  if (active.length >= MAX_TOKENS_PER_USER) {
+    const lastActivity = (row: { lastUsedAt?: number; createdAt: number }) =>
+      row.lastUsedAt ?? row.createdAt;
+    const toRevoke = active
+      .sort((a, b) => lastActivity(a) - lastActivity(b) || a.createdAt - b.createdAt)
+      .slice(0, active.length - (MAX_TOKENS_PER_USER - 1));
+    const now = Date.now();
+    for (const row of toRevoke) {
+      await ctx.db.patch(row._id, { revokedAt: now });
+    }
+  }
+
+  // The edge names the row with mcpGrantName(client_name), so the bucket is
+  // read back from that name rather than from a second edge field.
+  const clientSource = mcpGrantClientSource(args.name);
+  const redirectHost = typeof args.redirectHost === "string"
+    ? args.redirectHost.trim().toLowerCase().slice(0, 255)
+    : "";
+  const tokenId = await ctx.db.insert("mcpProTokens", {
+    userId: args.userId,
+    clientId: args.clientId,
+    name: args.name,
+    ...(clientSource ? { clientSource } : {}),
+    ...(redirectHost ? { redirectHost } : {}),
+    ...(typeof args.isChatGpt === "boolean" ? { isChatGpt: args.isChatGpt } : {}),
+    ...(args.emaAccountId ? { emaAccountId: args.emaAccountId } : {}),
+    createdAt: Date.now(),
+  });
+
+  return { tokenId };
+}
 
 /**
  * Validate a Pro MCP token by id.
@@ -215,6 +247,40 @@ export const touchProMcpTokenLastUsed = internalMutation({
     if (!row || row.revokedAt) return;
     if (row.lastUsedAt && row.lastUsedAt > Date.now() - TOUCH_DEBOUNCE_MS) return;
     await ctx.db.patch(args.tokenId, { lastUsedAt: Date.now() });
+  },
+});
+
+function isNonChatGptGrantRow(row: {
+  isChatGpt?: boolean;
+  redirectHost?: string;
+  clientId?: string;
+  name?: string;
+  clientSource?: string;
+}): boolean {
+  if (row.isChatGpt === true) return false;
+  if (row.clientId === CHATGPT_OAUTH_CLIENT_ID) return false;
+  if (row.isChatGpt === false) return true;
+  if (row.redirectHost) return !isChatGptRedirectHost(row.redirectHost);
+  // Legacy rows carry only a client-supplied name: admit only a name that
+  // positively identifies a non-ChatGPT client. `other` and unknown fail closed.
+  const source = mcpGrantClientSource(row.name) ?? row.clientSource ?? null;
+  return source !== null && (NON_CHATGPT_CLIENT_SOURCES as readonly string[]).includes(source);
+}
+
+/**
+ * Returns whether the user has at least one active (non-revoked) MCP OAuth
+ * grant issued to a non-ChatGPT client. Bounded to the active set (cap 5).
+ */
+export const hasNonChatGptMcpGrant = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, args) => {
+    const active = await ctx.db
+      .query("mcpProTokens")
+      .withIndex("by_userId_revokedAt_createdAt", (q) => q
+        .eq("userId", args.userId)
+        .eq("revokedAt", undefined))
+      .collect();
+    return { hasNonChatGptMcpGrant: active.some(isNonChatGptGrantRow) };
   },
 });
 

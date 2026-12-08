@@ -10,9 +10,9 @@ import type {
   GetPriceHistoryResponse,
   PriceSeries,
 } from '../../../../src/generated/server/worldmonitor/market/v1/service_server';
-import commodityConfig from '../../../../shared/commodities.json';
+import commodityConfig from '../../../../scripts/shared/commodities.json';
 import stockConfig from '../../../../shared/stocks.json';
-import gulfConfig from '../../../../shared/gulf.json';
+import gulfConfig from '../../../../scripts/shared/gulf.json';
 import { UPSTREAM_TIMEOUT_MS, type YahooChartResponse } from './_shared';
 import { CHROME_UA, yahooGate } from '../../../_shared/constants';
 import { cachedFetchJson } from '../../../_shared/redis';
@@ -23,6 +23,7 @@ const DEFAULT_RANGE = '3mo';
 // The widget relay abandons a data fetch after 15 s; answer before that with
 // whatever finished. Same NODE_TEST_CONTEXT knob as yahooGate.
 const RESPONSE_BUDGET_MS = process.env.NODE_TEST_CONTEXT ? 300 : 12_000;
+const FETCH_TIMEOUT_MS = process.env.NODE_TEST_CONTEXT ? 500 : UPSTREAM_TIMEOUT_MS;
 
 // Commodities come last so their names win where a symbol is listed twice (CL=F).
 export const TRACKED_SYMBOL_NAMES: ReadonlyMap<string, string> = new Map(
@@ -35,7 +36,7 @@ function fetchSeries(symbol: string, name: string, range: string): Promise<Price
     await yahooGate();
     const res = await fetch(
       `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`,
-      { headers: { 'User-Agent': CHROME_UA }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) },
+      { headers: { 'User-Agent': CHROME_UA }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
     );
     if (!res.ok) return null;
 

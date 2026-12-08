@@ -13,7 +13,8 @@ export const config = { runtime: 'edge' };
 import { getHeaderApiKey, USER_API_KEY_GATEWAY_VALIDATION_ERROR, validateApiKey } from '../../../../_api-key.js';
 // @ts-expect-error — JS module, no declaration file
 import { getCorsHeaders } from '../../../../_cors.js';
-import { renderBillingVerificationDenial } from '../../../../../server/_shared/entitlement-check';
+import { getEntitlements, renderBillingVerificationDenial } from '../../../../../server/_shared/entitlement-check';
+import { resolveWebhookPlanLimits } from '../../../../../shared/webhook-limits';
 import { validateUserApiKey } from '../../../../../server/_shared/user-api-key';
 import { checkFailClosedScopedIpRateLimit } from '../../../../../server/_shared/rate-limit';
 import { resolvePremiumCallerIdentity } from '../../../../../server/_shared/premium-check';
@@ -39,11 +40,12 @@ export default async function handler(req: Request): Promise<Response> {
   if (req.method !== 'POST') {
     return new Response(JSON.stringify({ error: 'Method not allowed' }), {
       status: 405,
-      headers: { ...cors, 'Content-Type': 'application/json' },
+      headers: { ...cors, 'Content-Type': 'application/json', Allow: 'POST, OPTIONS' },
     });
   }
 
   const apiKeyResult = await validateApiKey(req, { forceKey: true });
+  let quotaUserId: string | undefined;
   if (apiKeyResult.error === USER_API_KEY_GATEWAY_VALIDATION_ERROR) {
     const validationGuard = await checkFailClosedScopedIpRateLimit(
       req, 'user-api-key:pre-auth-validation', 600, '60 s', cors,
@@ -67,6 +69,7 @@ export default async function handler(req: Request): Promise<Response> {
     }
     apiKeyResult.valid = true;
     apiKeyResult.credential = credential;
+    quotaUserId = userKey.userId;
   }
   if (apiKeyResult.required && !apiKeyResult.valid) {
     return new Response(JSON.stringify({ error: apiKeyResult.error ?? 'API key required' }), {
@@ -107,9 +110,27 @@ export default async function handler(req: Request): Promise<Response> {
     headers: { ...cors, 'Content-Type': 'application/json' },
   });
 
+  // Backfill plan metadata onto legacy records during rotate-secret/reactivate
+  // so the delivery worker can resolve live entitlements for older records.
+  let planBackfill: Partial<Pick<WebhookRecord, 'ownerUserId' | 'planKey' | 'dailyDeliveryLimit'>> = {};
+  if (quotaUserId) {
+    const ent = await getEntitlements(quotaUserId).catch(() => null);
+    if (ent && !ent.verificationUnavailable) {
+      const limits = resolveWebhookPlanLimits(ent);
+      planBackfill = {
+        ownerUserId: quotaUserId,
+        ...(ent.planKey ? { planKey: ent.planKey } : {}),
+        dailyDeliveryLimit: limits.dailyDeliveries,
+      };
+    } else {
+      planBackfill = { ownerUserId: quotaUserId };
+    }
+  }
+
   let ownerHash: string | null = null;
   let newSecret: string | null = null;
   for (let attempt = 0; attempt < PERSIST_ATTEMPTS; attempt += 1) {
+    if (attempt > 0) await new Promise(resolve => setTimeout(resolve, Math.min(500, 50 * 2 ** (attempt - 1)) * (0.5 + Math.random() * 0.5)));
     const read = await readRecord(subscriberId);
     if (read === 'unavailable') return json(503, { error: 'Service temporarily unavailable' });
     if (!read) return json(404, { error: 'Webhook not found' });
@@ -121,10 +142,10 @@ export default async function handler(req: Request): Promise<Response> {
     let next: WebhookRecord;
     if (action === 'rotate-secret') {
       newSecret ??= await generateSecret();
-      next = { ...record, secret: newSecret };
+      next = { ...record, ...planBackfill, secret: newSecret };
     } else {
       const { deactivatedAt: _deactivatedAt, ...revived } = record;
-      next = { ...revived, active: true, failureCount: 0 };
+      next = { ...revived, ...planBackfill, active: true, failureCount: 0 };
     }
 
     const outcome = await persistWebhook(subscriberId, raw, next, record.ownerTag);
@@ -149,6 +170,8 @@ const PERSIST_SCRIPT = [
   "redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])",
   "redis.call('SADD', KEYS[2], ARGV[4])",
   "redis.call('EXPIRE', KEYS[2], ARGV[3])",
+  "redis.call('SADD', KEYS[4], ARGV[4])",
+  "redis.call('EXPIRE', KEYS[4], ARGV[3])",
   "redis.call('SADD', KEYS[3], ARGV[4])",
   'return 1',
 ].join(' ');
@@ -171,8 +194,9 @@ async function persistWebhook(
   ownerTag: string,
 ): Promise<'stored' | 'conflict' | 'unavailable'> {
   const [row] = await runRedisPipeline([[
-    'EVAL', PERSIST_SCRIPT, '3',
+    'EVAL', PERSIST_SCRIPT, '4',
     webhookKey(subscriberId), ownerIndexKey(ownerTag), ALL_INDEX_KEY,
+    ownerIndexKey(record.quotaTag || ownerTag),
     expectedRaw, JSON.stringify(record), String(WEBHOOK_TTL), subscriberId,
   ]]);
   if (!row || row.error) return 'unavailable';

@@ -1,12 +1,15 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import type { PaginationOptions, PaginationResult } from "convex/server";
 import {
   internalAction,
   internalMutation,
   internalQuery,
   type MutationCtx,
+  type QueryCtx,
 } from "../_generated/server";
+import { subtractVoteTallies } from "../investigations";
 import { userIdToShard } from "../lib/shards";
 import { recomputeEntitlementFromAllSubs } from "../payments/subscriptionHelpers";
 import {
@@ -28,6 +31,7 @@ import {
 export const PERSONAL_DELETE_TABLES = [
   "userPreferences",
   "userPreferenceWriteRateLimits",
+  "billingEmailUpdateAttempts",
   "notificationChannels",
   "alertRules",
   "telegramPairingTokens",
@@ -37,14 +41,32 @@ export const PERSONAL_DELETE_TABLES = [
   "userReferralCodes",
   "userReferralCredits",
   "entitlements",
+  "aiRoutingPolicies",
   "apiUsageRollups",
   "apiPlanLimitNotices",
   "checkoutAdmissions",
+  "checkoutSessionEvents",
   "followedCountriesUserMeta",
+  "agentFeedback",
+  // Appended next to the end: in-flight deletions store a table index, and an
+  // insert earlier in the list would make them skip a table.
+  "enterpriseMembers",
+  "proBusinessUpgradeAdmissions",
+  "alertScopeNotices",
+  "userDashboardTabs",
+  "userDashboardTabVersionFloors",
+  "emailEngagementEvents",
+  "checkoutRecoveryEmails",
+  "passReminderSends",
   "users",
+  "investigationVotes",
+  "investigationSubscriptions",
+  "digestTrials",
+  "lifecycleEnrollments",
+  "lifecycleEmails",
 ] as const;
 
-type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
+export type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
 
 /** Bounded retries for a thrown batch before the deletion goes terminal. */
 const MAX_BATCH_ATTEMPTS = 5;
@@ -60,98 +82,198 @@ function batchRetryDelayMs(attempts: number): number {
 
 type DeletionDoc = Doc<"accountDeletions">;
 
-async function takePersonalRows(
-  ctx: MutationCtx,
+/** The account's rows of one personal table, by the table's user index. */
+type PersonalRowsQuery = {
+  take(n: number): Promise<Array<Doc<PersonalDeleteTable>>>;
+  paginate(opts: PaginationOptions): Promise<PaginationResult<Doc<PersonalDeleteTable>>>;
+};
+
+/** Read-only, so the self-serve export in erase.ts pages the same inventory. */
+export function personalRowsQuery(
+  ctx: Pick<QueryCtx, "db">,
   table: PersonalDeleteTable,
   userId: string,
-  limit: number,
-): Promise<Array<Doc<PersonalDeleteTable>>> {
+): PersonalRowsQuery {
   switch (table) {
     case "userPreferences":
       return ctx.db
         .query("userPreferences")
         .withIndex("by_user_variant", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userPreferenceWriteRateLimits":
       return ctx.db
         .query("userPreferenceWriteRateLimits")
         .withIndex("by_user_window", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
+    case "billingEmailUpdateAttempts":
+      return ctx.db
+        .query("billingEmailUpdateAttempts")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "passReminderSends":
+      return ctx.db
+        .query("passReminderSends")
+        .withIndex("by_userId_accessUntil", (q) => q.eq("userId", userId))
+        ;
     case "notificationChannels":
       return ctx.db
         .query("notificationChannels")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "alertRules":
       return ctx.db
         .query("alertRules")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
+    case "userDashboardTabs":
+      return ctx.db
+        .query("userDashboardTabs")
+        .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+        ;
+    case "userDashboardTabVersionFloors":
+      return ctx.db
+        .query("userDashboardTabVersionFloors")
+        .withIndex("by_user_variant", (q) => q.eq("userId", userId))
+        ;
+    case "emailEngagementEvents":
+      return ctx.db
+        .query("emailEngagementEvents")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "checkoutRecoveryEmails":
+      return ctx.db
+        .query("checkoutRecoveryEmails")
+        .withIndex("by_user_episode", (q) => q.eq("userId", userId))
+        ;
+    case "alertScopeNotices":
+      return ctx.db
+        .query("alertScopeNotices")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        ;
+    case "agentFeedback":
+      return ctx.db
+        .query("agentFeedback")
+        .withIndex("by_principal", (q) => q.eq("principalId", userId))
+        ;
     case "telegramPairingTokens":
       return ctx.db
         .query("telegramPairingTokens")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userApiKeys":
       return ctx.db
         .query("userApiKeys")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "embedKeys":
       return ctx.db
         .query("embedKeys")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "mcpProTokens":
       return ctx.db
         .query("mcpProTokens")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userReferralCodes":
       return ctx.db
         .query("userReferralCodes")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "userReferralCredits":
       return ctx.db
         .query("userReferralCredits")
         .withIndex("by_referrer", (q) => q.eq("referrerUserId", userId))
-        .take(limit);
+        ;
     case "entitlements":
       return ctx.db
         .query("entitlements")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
+    case "aiRoutingPolicies":
+      return ctx.db
+        .query("aiRoutingPolicies")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
     case "apiUsageRollups":
       return ctx.db
         .query("apiUsageRollups")
         .withIndex("by_user_window", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "apiPlanLimitNotices":
       return ctx.db
         .query("apiPlanLimitNotices")
         .withIndex("by_user_dimension_current", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
     case "checkoutAdmissions":
       return ctx.db
         .query("checkoutAdmissions")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
+    case "checkoutSessionEvents":
+      return ctx.db
+        .query("checkoutSessionEvents")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        ;
     case "followedCountriesUserMeta":
       return ctx.db
         .query("followedCountriesUserMeta")
         .withIndex("by_user", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
+    case "enterpriseMembers":
+      return ctx.db
+        .query("enterpriseMembers")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "proBusinessUpgradeAdmissions":
+      return ctx.db
+        .query("proBusinessUpgradeAdmissions")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        ;
     case "users":
       return ctx.db
         .query("users")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
-        .take(limit);
+        ;
+    case "investigationVotes":
+      return ctx.db
+        .query("investigationVotes")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "investigationSubscriptions":
+      return ctx.db
+        .query("investigationSubscriptions")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "digestTrials":
+      return ctx.db
+        .query("digestTrials")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "lifecycleEnrollments":
+      return ctx.db
+        .query("lifecycleEnrollments")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "lifecycleEmails":
+      return ctx.db
+        .query("lifecycleEmails")
+        .withIndex("by_userId_stage", (q) => q.eq("userId", userId))
+        ;
     default: {
       const exhaustive: never = table;
       throw new Error(`Unhandled personal table: ${exhaustive}`);
     }
   }
+}
+
+export async function takePersonalRows(
+  ctx: Pick<QueryCtx, "db">,
+  table: PersonalDeleteTable,
+  userId: string,
+  limit: number,
+): Promise<Array<Doc<PersonalDeleteTable>>> {
+  return personalRowsQuery(ctx, table, userId).take(limit);
 }
 
 async function decrementCountryCountIfSeeded(
@@ -272,7 +394,10 @@ async function erasePersonal(
     const table = PERSONAL_DELETE_TABLES[tableIndex];
     if (!table) break;
     const remaining = budget - writes;
-    const rows = await takePersonalRows(ctx, table, deletion.userId, remaining);
+    const takeLimit = table === "investigationVotes"
+      ? Math.max(1, Math.floor(remaining / 2))
+      : remaining;
+    const rows = await takePersonalRows(ctx, table, deletion.userId, takeLimit);
     if (table === "userApiKeys") {
       writes += await mergeDeletionStrings(
         ctx,
@@ -295,11 +420,46 @@ async function erasePersonal(
         rows.map((row) => String(row._id)),
       );
     }
+    const voteDecrements = table === "investigationVotes"
+      ? new Map<string, { humanSignal: number; humanSlop: number; agentSignal: number; agentSlop: number }>()
+      : null;
     for (const row of rows) {
+      if (voteDecrements) {
+        const vote = row as Doc<"investigationVotes">;
+        const entry = voteDecrements.get(vote.investigationId) ?? {
+          humanSignal: 0,
+          humanSlop: 0,
+          agentSignal: 0,
+          agentSlop: 0,
+        };
+        if (vote.voterKind === "agent") {
+          if (vote.verdict === "signal") entry.agentSignal += 1;
+          else if (vote.verdict === "slop") entry.agentSlop += 1;
+        } else if (vote.verdict === "signal") {
+          entry.humanSignal += 1;
+        } else if (vote.verdict === "slop") {
+          entry.humanSlop += 1;
+        }
+        voteDecrements.set(vote.investigationId, entry);
+      }
       await ctx.db.delete(row._id);
       writes += 1;
     }
-    if (rows.length < remaining) {
+    if (voteDecrements && voteDecrements.size > 0) {
+      for (const [investigationId, dec] of voteDecrements) {
+        const inv = await ctx.db
+          .query("investigations")
+          .withIndex("by_investigationId", (q) => q.eq("investigationId", investigationId))
+          .first();
+        if (inv?.voteTallies) {
+          await ctx.db.patch(inv._id, {
+            voteTallies: subtractVoteTallies(inv.voteTallies, dec),
+          });
+          writes += 1;
+        }
+      }
+    }
+    if (rows.length < takeLimit) {
       tableIndex += 1;
     } else {
       break;
@@ -336,12 +496,19 @@ async function collectGrantIds(
     .take(ERASE_WRITE_BUDGET);
   for (const grant of asInvitee) grants.push(grant);
 
+  // A grant accepted by another account keeps the address it was sent to,
+  // which its holder may have since given up: it is their seat, not this
+  // account's (the rule the export and the Enterprise invite sweep apply).
   if (deletion.verifiedEmail) {
     const byEmail = await ctx.db
       .query("businessProGrants")
       .withIndex("by_inviteeEmail", (q) =>
         q.eq("inviteeEmail", deletion.verifiedEmail!),
       )
+      .filter((q) => q.or(
+        q.eq(q.field("inviteeUserId"), undefined),
+        q.eq(q.field("inviteeUserId"), deletion.userId),
+      ))
       .take(ERASE_WRITE_BUDGET);
     for (const grant of byEmail) grants.push(grant);
   }
@@ -385,7 +552,43 @@ async function eraseGrants(
     }
   }
   const leftover = await collectGrantIds(ctx, deletion);
-  return { writes, done: leftover.length === 0 };
+  if (leftover.length > 0) return { writes, done: false };
+  return eraseOwnedTeamDashboards(ctx, deletion, budget, writes);
+}
+
+/**
+ * An API Business team ends with its owner's account (the seats above are
+ * gone and the subscriptions are cancelled), so the dashboards it shared go
+ * too. Enterprise dashboards belong to the contract account and stay.
+ */
+async function eraseOwnedTeamDashboards(
+  ctx: MutationCtx,
+  deletion: DeletionDoc,
+  budget: number,
+  writes: number,
+): Promise<{ writes: number; done: boolean }> {
+  for (const dodoSubscriptionId of deletion.dodoSubscriptionIds ?? []) {
+    const teamKey = `business:${dodoSubscriptionId}`;
+    while (writes < budget) {
+      const rows = await ctx.db
+        .query("teamDashboards")
+        .withIndex("by_team_variant", (q) => q.eq("teamKey", teamKey))
+        .take(budget - writes);
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        await ctx.db.delete(row._id);
+        writes += 1;
+      }
+    }
+    if (writes >= budget) {
+      const more = await ctx.db
+        .query("teamDashboards")
+        .withIndex("by_team_variant", (q) => q.eq("teamKey", teamKey))
+        .first();
+      if (more) return { writes, done: false };
+    }
+  }
+  return { writes, done: true };
 }
 
 async function anonymizeBilling(
@@ -562,6 +765,23 @@ async function eraseEmailKeyed(
     if (writes >= budget) return { writes, done: false };
   }
 
+  // Enterprise invites addressed to this subject (convex/enterpriseSeats.ts).
+  // Rows they accepted carry their userId and went in the personal pass; this
+  // catches pending or withdrawn invites that only hold the address. A row
+  // bound to another user is that user's seat (an accepted row keeps the
+  // invited address, which its holder may have since given up), so an address
+  // match alone never deletes it. An address has only a handful of rows.
+  const invites = (await ctx.db
+    .query("enterpriseMembers")
+    .withIndex("by_email", (q) => q.eq("email", email))
+    .collect())
+    .filter((row) => !row.userId || row.userId === deletion.userId);
+  for (const row of invites) {
+    await ctx.db.delete(row._id);
+    writes += 1;
+    if (writes >= budget) return { writes, done: false };
+  }
+
   const leftoverReg = await ctx.db
     .query("registrations")
     .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email))
@@ -572,9 +792,14 @@ async function eraseEmailKeyed(
       q.eq("normalizedEmail", email),
     )
     .take(1);
+  const leftoverInvite = (await ctx.db
+    .query("enterpriseMembers")
+    .withIndex("by_email", (q) => q.eq("email", email))
+    .collect())
+    .filter((row) => !row.userId || row.userId === deletion.userId);
   return {
     writes,
-    done: leftoverReg.length === 0 && leftoverContact.length === 0,
+    done: leftoverReg.length === 0 && leftoverContact.length === 0 && leftoverInvite.length === 0,
   };
 }
 
@@ -872,6 +1097,13 @@ export const completeEmailKeyedErasure = internalMutation({
 
     const writes = grants.writes + keyed.writes;
     const done = grants.done && keyed.done;
+    // markExternalComplete clears verifiedEmail, but on this repair path it
+    // already ran. Drop the proof once the sweep finishes so a completed
+    // erasure does not keep the subject's address. A row still in progress
+    // keeps it; markExternalComplete clears it when that row completes.
+    if (done && withProof.status === "complete") {
+      await ctx.db.patch(row._id, { verifiedEmail: undefined });
+    }
     if (!done) {
       await ctx.scheduler.runAfter(
         0,

@@ -19,13 +19,16 @@ import {
   earthquakesPublishTransform,
   fetchApprovedAtom,
   fetchMergedEarthquakes,
+  fetchNrcanAtom,
   isIndustryRelated,
   isPublishableEarthquake,
   mergeEarthquakeFeeds,
-  nrcanAtomCacheKey,
   parseNrcanAtom,
   parseUsgsGeojson,
 } from '../scripts/seismology/nrcan-atom.mjs';
+import { createRequire } from 'node:module';
+
+const { parseProxyConfigForAttempt } = createRequire(import.meta.url)('../scripts/_proxy-utils.cjs');
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtureXml = readFileSync(resolve(here, 'fixtures/seismology/nrcan-canada-en.atom'), 'utf8');
@@ -372,7 +375,8 @@ describe('independent upstreams and content-age min()', () => {
     // runSeed writes seed-meta itself and merges only afterPublish's
     // freshnessMetaPatch. A hook that exists but is not registered is inert.
     const seeder = readFileSync(new URL('../scripts/seed-earthquakes.mjs', import.meta.url), 'utf8');
-    assert.match(seeder, /afterPublish:\s*earthquakesAfterPublish/);
+    // The intel-history hook (#11245) wraps it; the wrapper returns this hook's result.
+    assert.match(seeder, /afterPublish:\s*(?:withHistoryAfterPublish\(\s*)?earthquakesAfterPublish\b/);
   });
 
   it('throws when every upstream fails', async () => {
@@ -434,26 +438,22 @@ describe('approved NRCan transport', () => {
     );
   });
 
-  it('pins www.earthquakescanada.nrcan.gc.ca, rejects redirects, caps bytes, and keys cache by Atom URL', async () => {
+  it('pins www.earthquakescanada.nrcan.gc.ca, rejects redirects, and caps bytes', async () => {
     assert.ok(MAX_NRCAN_ATOM_BYTES >= 343771);
     assert.equal(NRCAN_ATOM_URL, 'https://www.earthquakescanada.nrcan.gc.ca/cache/earthquakes/canada-en.atom');
-    assert.ok(nrcanAtomCacheKey(NRCAN_ATOM_URL).includes(NRCAN_ATOM_URL));
     assert.ok(EARTHQUAKES_MAX_CONTENT_AGE_MIN > 0);
 
     let init;
-    const cache = new Map();
     const xml = await fetchApprovedAtom(NRCAN_ATOM_URL, {
       allowedHosts: [NRCAN_ATOM_HOST],
       fetchFn: async (_url, options) => {
         init = options;
         return new Response(EMPTY_ATOM, { headers: { 'content-type': 'application/atom+xml' } });
       },
-      cache,
     });
     assert.equal(init.redirect, 'error');
     assert.match(init.headers['User-Agent'], /Chrome/);
     assert.equal(xml, EMPTY_ATOM);
-    assert.ok(cache.has(nrcanAtomCacheKey(NRCAN_ATOM_URL)));
 
     await assert.rejects(
       fetchApprovedAtom(NRCAN_ATOM_URL, {
@@ -463,6 +463,208 @@ describe('approved NRCan transport', () => {
       }),
       /RESPONSE_TOO_LARGE/,
     );
+  });
+
+  // NRCan moved behind Cloudflare on 2026-10-22 and every Railway run since gets
+  // a direct 403, while the same request from a non-datacenter IP gets 200.
+  const forbidden = async () => new Response('blocked', { status: 403 });
+  const proxyOk = (body = EMPTY_ATOM) => ({ ok: true, status: 200, buffer: Buffer.from(body), contentType: 'application/atom+xml' });
+
+  it('retries a direct 403 through the proxy and returns the Atom body', async () => {
+    const attempts = [];
+    const xml = await fetchApprovedAtom(NRCAN_ATOM_URL, {
+      fetchFn: forbidden,
+      proxyAuth: 'user:pass@gate.example:7000',
+      proxyFetchFn: async (url, { attempt }) => { attempts.push({ url, attempt }); return proxyOk(); },
+    });
+    assert.equal(xml, EMPTY_ATOM);
+    assert.deepEqual(attempts, [{ url: NRCAN_ATOM_URL, attempt: 0 }]);
+  });
+
+  it('rotates to the next proxy exit when an exit is refused or drops', async () => {
+    const attempts = [];
+    const xml = await fetchApprovedAtom(NRCAN_ATOM_URL, {
+      fetchFn: forbidden,
+      proxyAuth: 'user:pass@gate.example:7000',
+      proxyFetchFn: async (_url, { attempt }) => {
+        attempts.push(attempt);
+        if (attempt === 0) return { ok: false, status: 403, buffer: Buffer.alloc(0), contentType: 'text/html' };
+        if (attempt === 1) throw new Error('proxy fetch timeout');
+        return proxyOk();
+      },
+    });
+    assert.equal(xml, EMPTY_ATOM);
+    assert.deepEqual(attempts, [0, 1, 2]);
+  });
+
+  // A Decodo sticky port keeps its exit IP for minutes, so fixed exits 0..2 meant
+  // every 5-minute run retried the same three challenged IPs (WORLDMONITOR-1AM).
+  it('starts each run at its own drawn sticky port', async () => {
+    const proxyAuth = 'user:pass@gate.decodo.com:10001';
+    const runPorts = [];
+    for (const firstExit of [0, 5_000]) {
+      const ports = [];
+      await assert.rejects(fetchApprovedAtom(NRCAN_ATOM_URL, {
+        fetchFn: forbidden,
+        proxyAuth,
+        firstProxyExitFn: () => firstExit,
+        proxyFetchFn: async (_url, { exit }) => {
+          ports.push(Number(parseProxyConfigForAttempt(proxyAuth, exit).port));
+          return { ok: false, status: 403, buffer: Buffer.alloc(0), contentType: 'text/html' };
+        },
+      }), /direct HTTP 403; proxy HTTP 403/);
+      runPorts.push(ports);
+    }
+    assert.deepEqual(runPorts, [[10_001, 10_002, 10_003], [15_001, 15_002, 15_003]]);
+  });
+
+  it('keeps the direct 403 when no proxy is configured or every exit fails', async () => {
+    await assert.rejects(fetchApprovedAtom(NRCAN_ATOM_URL, { fetchFn: forbidden }), (err) => err.status === 403);
+    let calls = 0;
+    await assert.rejects(
+      fetchApprovedAtom(NRCAN_ATOM_URL, {
+        fetchFn: forbidden,
+        proxyAuth: 'user:pass@gate.example:7000',
+        proxyFetchFn: async () => { calls++; return { ok: false, status: 403, buffer: Buffer.alloc(0), contentType: '' }; },
+      }),
+      (err) => err.status === 403 && /direct HTTP 403; proxy HTTP 403/.test(err.message),
+    );
+    assert.equal(calls, 3);
+  });
+
+  it('only falls back on 403, never follows a proxied redirect, and caps proxied bytes', async () => {
+    let calls = 0;
+    await assert.rejects(
+      fetchApprovedAtom(NRCAN_ATOM_URL, {
+        fetchFn: async () => new Response('down', { status: 503 }),
+        proxyAuth: 'user:pass@gate.example:7000',
+        proxyFetchFn: async () => { calls++; return proxyOk(); },
+      }),
+      (err) => err.status === 503,
+    );
+    assert.equal(calls, 0, 'a 503 is not an IP block; the proxy budget stays unspent');
+
+    await assert.rejects(
+      fetchApprovedAtom(NRCAN_ATOM_URL, {
+        fetchFn: forbidden,
+        proxyAuth: 'user:pass@gate.example:7000',
+        proxyFetchFn: async () => ({ ok: false, status: 302, location: 'https://evil.example/feed', buffer: Buffer.alloc(0), contentType: '' }),
+      }),
+      (err) => err.status === 302,
+    );
+
+    let seenMax;
+    await assert.rejects(
+      fetchApprovedAtom(NRCAN_ATOM_URL, {
+        fetchFn: forbidden,
+        maxBytes: 10,
+        proxyAuth: 'user:pass@gate.example:7000',
+        proxyFetchFn: async (_url, { maxBytes }) => { seenMax = maxBytes; return proxyOk(); },
+      }),
+      /RESPONSE_TOO_LARGE/,
+    );
+    assert.equal(seenMax, 10, 'the transport is told the cap so it can stop reading');
+  });
+
+  const connectError = (status) => Object.assign(new Error(`Proxy CONNECT: HTTP/1.1 ${status}`), { status, proxyConnect: true });
+
+  it('rotates past a temporarily down exit but stops on a gateway auth or policy denial', async () => {
+    const attempts = [];
+    const xml = await fetchApprovedAtom(NRCAN_ATOM_URL, {
+      fetchFn: forbidden,
+      proxyAuth: 'user:pass@gate.example:7000',
+      proxyFetchFn: async (_url, { attempt }) => {
+        attempts.push(attempt);
+        if (attempt === 0) throw connectError(502);
+        return proxyOk();
+      },
+    });
+    assert.equal(xml, EMPTY_ATOM);
+    assert.deepEqual(attempts, [0, 1]);
+
+    let calls = 0;
+    await assert.rejects(
+      fetchApprovedAtom(NRCAN_ATOM_URL, {
+        fetchFn: forbidden,
+        proxyAuth: 'user:pass@gate.example:7000',
+        proxyFetchFn: async () => { calls++; throw connectError(407); },
+      }),
+      (err) => err.proxyConnect === true && err.status === 407,
+    );
+    assert.equal(calls, 1, 'no exit fixes rejected proxy credentials');
+  });
+
+  it('keeps withRetry semantics on proxy failures', async () => {
+    const proxied = (status, headers = {}) => fetchApprovedAtom(NRCAN_ATOM_URL, {
+      fetchFn: forbidden,
+      proxyAuth: 'user:pass@gate.example:7000',
+      proxyFetchFn: async () => ({ ok: false, status, headers, buffer: Buffer.alloc(0), contentType: '' }),
+    }).catch(err => err);
+
+    const missing = await proxied(404);
+    assert.equal(missing.status, 404);
+    assert.equal(missing.nonRetryable, true, 'every exit and every retry answers a 404 the same way');
+
+    const limited = await proxied(429, { 'retry-after': '1' });
+    assert.equal(limited.status, 429);
+    assert.notEqual(limited.nonRetryable, true);
+    assert.equal(limited.retryAfterMs, 1_000, 'the retry waits as long as the server asked');
+
+    // Same 2s budget as the direct leg: a hint that outlasts it is not worth sleeping on.
+    const lockedOut = await proxied(429, { 'retry-after': '30' });
+    assert.equal(lockedOut.nonRetryable, true);
+    assert.equal(lockedOut.retryAfterMs, 30_000);
+
+    const refused = await proxied(403);
+    assert.equal(refused.nonRetryable, true, 'a fixed proxy endpoint has no other exit to retry');
+
+    const refusedSticky = await fetchApprovedAtom(NRCAN_ATOM_URL, {
+      fetchFn: forbidden,
+      proxyAuth: 'user:pass@gate.decodo.com:10001',
+      proxyFetchFn: async () => ({ ok: false, status: 403, headers: {}, buffer: Buffer.alloc(0), contentType: '' }),
+    }).catch(err => err);
+    assert.equal(refusedSticky.status, 403);
+    assert.notEqual(refusedSticky.nonRetryable, true, 'a retry draws a fresh set of sticky exits');
+
+    const dropped = await fetchApprovedAtom(NRCAN_ATOM_URL, {
+      fetchFn: forbidden,
+      proxyAuth: 'user:pass@gate.example:7000',
+      proxyFetchFn: async () => { throw new Error('proxy fetch timeout'); },
+    }).catch(err => err);
+    assert.match(dropped.message, /direct HTTP 403; proxy proxy fetch timeout/);
+    assert.notEqual(dropped.nonRetryable, true, 'dropped tunnels may recover on the retry');
+
+    const mixed = await fetchApprovedAtom(NRCAN_ATOM_URL, {
+      fetchFn: forbidden,
+      proxyAuth: 'user:pass@gate.example:7000',
+      proxyFetchFn: async (_url, { attempt }) => {
+        if (attempt === 0) throw new Error('proxy fetch timeout');
+        return { ok: false, status: 403, buffer: Buffer.alloc(0), contentType: '' };
+      },
+    }).catch(err => err);
+    assert.equal(mixed.status, 403);
+    assert.notEqual(mixed.nonRetryable, true, 'exit 0 never answered, so the retry may still reach it');
+  });
+
+  it('spends at most three proxy exits per seeder run when every exit is refused', async () => {
+    const proxyAuth = 'user:pass@gate.decodo.com:10001';
+    let proxyCalls = 0;
+    const data = await fetchMergedEarthquakes({
+      fetchUsgs: async () => ({ earthquakes: [usgsEq()], newestAt: MERGE_NOW, oldestAt: MERGE_NOW }),
+      fetchNrcan: () => fetchNrcanAtom({
+        fetchFn: forbidden,
+        proxyAuth,
+        proxyFetchFn: async () => { proxyCalls++; return { ok: false, status: 403, headers: {}, buffer: Buffer.alloc(0), contentType: '' }; },
+      }),
+      nowMs: MERGE_NOW,
+    });
+    assert.deepEqual(data._failedSources, ['nrcan']);
+    assert.equal(proxyCalls, 3);
+  });
+
+  it('wires the seeder proxy into the NRCan fetch', () => {
+    const seederSrc = readFileSync(resolve(here, '../scripts/seed-earthquakes.mjs'), 'utf8');
+    assert.match(seederSrc, /fetchNrcanAtom\(\{[^}]*proxyAuth: resolveProxyForConnect\(\)/);
   });
 
   it('does not bind fetch or target canada.ca in production code', () => {

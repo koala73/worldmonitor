@@ -1,29 +1,5 @@
-// MCP prompts wire-contract + JMESPath-vs-schema parity.
-//
-// Three concerns:
-//   1. prompts/list returns the documented entries with the spec-shaped
-//      {name, description, arguments} fields. Detects accidental registry
-//      truncation or schema-shape drift.
-//   2. prompts/get interpolates ${arg} tokens, surfaces -32602 for unknown
-//      names and missing required args. Detects the substitution-grammar
-//      regressions that the load-time validator can't see (it only checks
-//      authoring; this exercises runtime).
-//   3. JMESPath-vs-schema parity (the load-bearing assertion). For every
-//      prompt, for every step:
-//        a. the step's `tool` exists in TOOL_REGISTRY,
-//        b. the step's `jmespath` compiles via the same parser the handler
-//           uses at runtime,
-//        c. every field identifier the expression references exists as a
-//           property NAME somewhere in the referenced tool's outputSchema.
-//      A typo'd field path in a prompt OR a renamed field in a tool's schema
-//      fails this test by name, citing the prompt and the offending path.
-//
-// Phase-1 scope: presence-level parity, not full path-level (a Field name
-// must appear in the schema somewhere, not necessarily at the exact
-// dot-path). This is strong enough to catch both sabotage cases documented
-// in the executing-agent notes: a typo'd field name disappears from the
-// schema; a renamed schema field disappears from prompts' Field set. Phase 2
-// (full path-level eval against fixtures) is a follow-up issue.
+// A prompt JMESPath identifier must appear somewhere in that tool's
+// outputSchema. The check is not the field's dot-path.
 
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import { strict as assert } from 'node:assert';
@@ -110,6 +86,7 @@ describe('api/mcp.ts — prompts capability + JMESPath-vs-schema parity', () => 
     const expectedNames = [
       'country-view', 'country-briefing', 'energy-shock-watch', 'market-open-prep',
       'conflict-pulse', 'route-risk-check', 'freshness-audit', 'trade-exposure-check',
+      'investigate-anomaly',
     ];
     assert.equal(body.result.prompts.length, expectedNames.length, `Expected ${expectedNames.length} prompts, got ${body.result.prompts.length}`);
     const actualNames = body.result.prompts.map((p) => p.name);
@@ -158,6 +135,53 @@ describe('api/mcp.ts — prompts capability + JMESPath-vs-schema parity', () => 
         msg.content.text.includes(expectedTool),
         `rendered message must reference step tool "${expectedTool}" — got: ${msg.content.text.slice(0, 200)}…`,
       );
+    }
+  });
+
+  for (const args of [null, 17, false, 'DE', [], ['DE']]) {
+    it(`prompts/get rejects malformed arguments container ${JSON.stringify(args)}`, async () => {
+      const res = await handler(makeReq('POST', {
+        jsonrpc: '2.0', id: 'bad-arguments', method: 'prompts/get',
+        params: { name: 'market-open-prep', arguments: args },
+      }));
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.id, 'bad-arguments');
+      assert.equal(body.error?.code, -32602);
+      assert.equal(body.result, undefined);
+    });
+  }
+
+  for (const value of [null, 17, false, [], {}]) {
+    for (const [name, args] of [
+      ['country-view', { iso2: value }],
+      ['energy-shock-watch', { country: value }],
+      ['market-open-prep', { undeclared: value }],
+    ]) {
+      it(`prompts/get rejects non-string values for ${name}: ${JSON.stringify(args)}`, async () => {
+        const res = await handler(makeReq('POST', {
+          jsonrpc: '2.0', id: 3, method: 'prompts/get', params: { name, arguments: args },
+        }));
+        assert.equal(res.status, 200);
+        const body = await res.json();
+        assert.equal(body.error?.code, -32602);
+        assert.equal(body.result, undefined);
+      });
+    }
+  }
+
+  it('prompts/get preserves omitted, empty and string-map arguments', async () => {
+    let expected;
+    for (const args of [undefined, {}, { undeclared: '17' }]) {
+      const res = await handler(makeReq('POST', {
+        jsonrpc: '2.0', id: 4, method: 'prompts/get',
+        params: { name: 'market-open-prep', arguments: args },
+      }));
+      const body = await res.json();
+      assert.equal(body.error, undefined);
+      assert.ok(body.result?.messages?.length);
+      if (expected) assert.deepEqual(body.result, expected);
+      expected = body.result;
     }
   });
 
@@ -579,6 +603,48 @@ describe('api/mcp.ts — prompts capability + JMESPath-vs-schema parity', () => 
       cached_at: '2026-08-27T00:00:00.000Z',
       stale: false,
       data: { insights: { topStories: [{ primaryTitle: 'Market alert', primarySource: 'Wire', isAlert: true }] } },
+    }),
+    get_investigation: () => ({
+      investigation: {
+        investigationId: 'inv-suez-ais-2026',
+        title: 'Suez northbound tanker queue divergence',
+        status: 'active',
+        domain: 'maritime',
+        forecastProbability: 0.68,
+        tripwireDeadline: 1796126400000,
+      },
+      tripwire: {
+        investigationId: 'inv-suez-ais-2026',
+        status: 'armed',
+        deadlineAt: 1796126400000,
+        condition: 'Dark AIS transits stay above 30 for 72h.',
+      },
+      sensor: {
+        sensorId: 'suez-berth-queue',
+        sourceDomain: 'feeds.example.org',
+        status: 'active',
+        pollIntervalMin: 30,
+      },
+      voteTallies: {
+        humanSignal: 4,
+        humanSlop: 1,
+        agentSignal: 1,
+        agentSlop: 0,
+      },
+      dataAvailable: true,
+    }),
+    list_investigations: () => ({
+      investigations: [
+        {
+          investigationId: 'inv-suez-ais-2026',
+          title: 'Suez northbound tanker queue divergence',
+          status: 'active',
+          domain: 'maritime',
+          forecastProbability: 0.68,
+          tripwireDeadline: 1796126400000,
+        },
+      ],
+      dataAvailable: true,
     }),
   };
 

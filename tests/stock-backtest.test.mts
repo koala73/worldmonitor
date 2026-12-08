@@ -12,6 +12,7 @@ import { TRUSTED_USER_ID_HEADER } from '../server/_shared/mcp-internal-hmac.ts';
 import { mapErrorToResponse } from '../server/error-mapper.ts';
 import {
   backtestStock,
+  simulateEvaluation,
   stockBacktestCacheKey,
   STOCK_BACKTEST_ENGINE_VERSION,
   STOCK_BACKTEST_RATING_BASIS,
@@ -244,6 +245,7 @@ describe('backtestStock handler', () => {
     assert.match(response.evaluations[0]?.analysisId || '', /^ledger:v3-technical-only:/);
     assert.match(response.latestSignal, /buy/i);
     assert.match(response.summary, /technical-only signal/i);
+    assert.match(response.summary, /each scored over the next 10 trading days/);
     assert.match(response.summary, /fundamentals are not included/i);
     assert.equal(response.ratingBasis, STOCK_BACKTEST_RATING_BASIS);
     assert.equal(response.engineVersion, STOCK_BACKTEST_ENGINE_VERSION);
@@ -698,7 +700,7 @@ describe('backtestStock provider-work quota', () => {
     assert.equal(redisFetch.redis.get(backtestStockProviderQuotaKey(eligibleUserId)), '1');
   });
 
-  it('refunds a definitive invalid Yahoo symbol', async () => {
+  it('charges a definitive invalid Yahoo symbol, because Yahoo was still called', async () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
     const redisFetch = createRedisAwareBacktestFetch({
@@ -720,10 +722,65 @@ describe('backtestStock provider-work quota', () => {
 
     assert.equal(response.available, false);
     assert.equal(redisFetch.yahooCallCount(), 1);
-    assert.equal(
-      Number(redisFetch.redis.get(backtestStockProviderQuotaKey('user_pro')) || '0'),
-      0,
+    assert.equal(redisFetch.redis.get(backtestStockProviderQuotaKey('user_pro')), '1');
+  });
+
+  it('stops a caller rotating invalid symbols once the daily budget is spent', async () => {
+    // Each new made-up symbol misses the 120s negative cache and reaches
+    // Yahoo. Refunding those calls let one account drive Yahoo at the route
+    // cap all day while its counter stayed at zero.
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+    const redisFetch = createRedisAwareBacktestFetch({
+      chart: { result: null, error: { code: 'Not Found', description: 'No data found, symbol may be delisted' } },
+    });
+    globalThis.fetch = redisFetch.fetch;
+    redisFetch.redis.set(
+      backtestStockProviderQuotaKey('user_pro'),
+      String(BACKTEST_STOCK_DAILY_PROVIDER_QUOTA_LIMIT - 2),
     );
+
+    for (const symbol of ['ZZQ0001', 'ZZQ0002']) {
+      const response = await backtestStock(makeBacktestCtx('user_pro'), { symbol, name: symbol, evalWindowDays: 10 });
+      assert.equal(response.available, false);
+    }
+    assert.equal(redisFetch.yahooCallCount(), 2);
+
+    await assert.rejects(
+      () => backtestStock(makeBacktestCtx('user_pro'), { symbol: 'ZZQ0003', name: 'ZZQ0003', evalWindowDays: 10 }),
+      (error: unknown) => {
+        assert.ok(error instanceof ApiError);
+        assert.equal(error.statusCode, 429);
+        assert.equal(error.message, BACKTEST_STOCK_PROVIDER_QUOTA_EXCEEDED_MESSAGE);
+        return true;
+      },
+    );
+    assert.equal(redisFetch.yahooCallCount(), 2, 'the over-budget request must not reach Yahoo');
+  });
+
+  it('charges every symbol Yahoo answers without usable history', async () => {
+    // An `unavailable` answer (a 4xx that is not a definitive not-found)
+    // throws out of the fetcher. The old catch-path refund gave the same
+    // rotation bypass as invalid symbols, and Redis never caches the miss.
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+    const redisFetch = createRedisAwareBacktestFetch({ chart: { result: null } });
+    let yahooAttempts = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('query1.finance.yahoo.com')) {
+        yahooAttempts += 1;
+        return new Response(JSON.stringify({ chart: { result: null, error: { code: 'Bad Request', description: 'Invalid input' } } }), { status: 400 });
+      }
+      return redisFetch.fetch(input, init);
+    }) as typeof fetch;
+
+    for (const symbol of ['ZZ^BAD1', 'ZZ^BAD2', 'ZZ^BAD3']) {
+      const response = await backtestStock(makeBacktestCtx('user_pro'), { symbol, name: symbol, evalWindowDays: 10 });
+      assert.equal(response.available, false);
+    }
+    assert.equal(yahooAttempts, 3);
+    assert.equal(redisFetch.redis.get(backtestStockProviderQuotaKey('user_pro')), '3');
   });
 
   it('does not consume the provider-work budget without a trusted user id', async () => {
@@ -781,19 +838,39 @@ describe('backtestStock provider-work quota', () => {
       ![...redisFetch.redis.keys()].some((key) => key.startsWith('market:backtest:')),
       'a transient Yahoo failure must not write the shared backtest entry',
     );
-    // This also covers the reservation rollback on a fetcher throw: the quota
-    // was reserved before computeBacktest ran, the throw unwound through the
-    // outer catch, and the budget is back to 0. (#8385 review: a separate test
-    // used to assert this by arming an exported mutable flag in the production
-    // handler to throw a quota ApiError from INSIDE the fetcher — a state
-    // production cannot reach, since a real quota failure throws from
-    // reserveProviderWork before `quotaHold.reservation` is ever assigned. The
-    // hook and that test are gone; this assertion covers the reachable path,
-    // and the 429/503 quota-rejection cases are covered above.)
-    assert.equal(
-      Number(redisFetch.redis.get(backtestStockProviderQuotaKey('user_pro')) || '0'),
-      0,
-    );
+    // Yahoo was contacted, so the outage attempt still spends its unit: a
+    // refund here would let callers keep hammering Yahoo while it throttles
+    // or fails. The client does not auto-retry, so a legitimate user pays one
+    // unit per manual attempt.
+    assert.equal(redisFetch.redis.get(backtestStockProviderQuotaKey('user_pro')), '1');
+  });
+});
+
+describe('simulateEvaluation', () => {
+  const analysis = {
+    analysisId: 'a1', analysisAt: 1, signal: 'Buy', signalScore: 70,
+    currentPrice: 100, stopLoss: 95, takeProfit: 110,
+  } as unknown as Parameters<typeof simulateEvaluation>[0];
+  const bar = (low: number, high: number, close: number) => ({ timestamp: 0, open: close, high, low, close, volume: 1 });
+
+  it('scores direction on the window close independently of the stopped trade return', () => {
+    const evaluation = simulateEvaluation(analysis, [bar(94, 101, 96), bar(97, 104, 104)]);
+    assert.equal(evaluation?.outcome, 'stop_loss');
+    assert.equal(evaluation?.simulatedReturnPct, -5);
+    assert.equal(evaluation?.directionCorrect, true);
+  });
+
+  it('marks a long signal wrong when the window closes below entry even after a take-profit exit', () => {
+    const evaluation = simulateEvaluation(analysis, [bar(99, 111, 108), bar(90, 100, 92)]);
+    assert.equal(evaluation?.outcome, 'take_profit');
+    assert.equal(evaluation?.simulatedReturnPct, 10);
+    assert.equal(evaluation?.directionCorrect, false);
+  });
+
+  it('does not count a window close flat to the rounded entry price as a directional hit', () => {
+    const evaluation = simulateEvaluation(analysis, [bar(99, 101, 100.004)]);
+    assert.equal(evaluation?.outcome, 'window_close');
+    assert.equal(evaluation?.directionCorrect, false);
   });
 });
 
@@ -811,6 +888,7 @@ describe('technical-only backtest disclosure', () => {
     assert.match(panelSource, /technical signal model/i);
     assert.match(panelSource, /Point-in-time fundamentals are not included/i);
     assert.match(panelSource, /ratingBasis === 'technical_only'/);
+    assert.doesNotMatch(panelSource, /fmtPct\((?:i|item)\.(?:winRate|directionAccuracy)\)/);
     assert.match(storeSource, /market:stock-backtest-store:v3:/);
     assert.match(storeSource, /market:stock-analysis-ledger:index:v2:/);
     assert.match(storeSource, /market:stock-analysis-ledger:item:v2:/);

@@ -19,6 +19,9 @@ interface SeederPort {
   tankerCalls30d?: number | null;
   prevTankerCalls30d?: number | null;
   trendDelta?: number | null;
+  importTankerTonnes30d?: number | null;
+  exportTankerTonnes30d?: number | null;
+  // Backwards-compat fields from older cached Redis payloads.
   importTankerDwt30d?: number | null;
   exportTankerDwt30d?: number | null;
   anomalySignal?: boolean | null;
@@ -28,6 +31,7 @@ interface SeederPayload {
   iso2?: string | null;
   ports?: SeederPort[] | null;
   fetchedAt?: string | null;
+  asof?: string | null;
   cacheWrittenAt?: number | null;
 }
 
@@ -35,13 +39,20 @@ const EMPTY: CountryPortActivityResponse = {
   available: false,
   ports: [],
   fetchedAt: '',
+  stale: false,
+  dataAsOf: '',
 };
 
-// Keep the consumer's hard-expiry boundary aligned with the PortWatch seeder.
-// The scheduler can retain an expired payload under its Redis key solely to
-// preserve the durable refresh cursor while the last-good canonical pointer is
-// held. That state must never become consumer-visible again.
+// The seeder's seven-day boundary (PORTWATCH_MAX_CACHE_AGE_MS): a payload
+// older than this is no longer current and the country counts as a coverage
+// gap in seed-meta, so /api/health keeps warning.
 export const PORTWATCH_PORT_ACTIVITY_MAX_CACHE_AGE_MS = 7 * 86_400_000;
+// How long a country's last data stays servable, marked stale, after its
+// refresh stops succeeding. The seeder keeps that payload under its key while
+// the canonical list is held (2026-11-01: ArcGIS rejected refreshes for ten
+// countries and their panels went blank). Thirty days is one full
+// tankerCalls30d window; past it the figures describe a different month.
+export const PORTWATCH_PORT_ACTIVITY_MAX_SERVE_AGE_MS = 30 * 86_400_000;
 
 export function isCurrentPortActivityPayload(
   payload: unknown,
@@ -53,6 +64,15 @@ export function isCurrentPortActivityPayload(
   return typeof cacheWrittenAt === 'number'
     && Number.isFinite(cacheWrittenAt)
     && (now - cacheWrittenAt) < maxCacheAgeMs;
+}
+
+export function isServablePortActivityPayload(
+  payload: unknown,
+  now = Date.now(),
+): payload is SeederPayload {
+  if (!isCurrentPortActivityPayload(payload, now, PORTWATCH_PORT_ACTIVITY_MAX_SERVE_AGE_MS)) return false;
+  return (payload as SeederPayload).cacheWrittenAt! <= now
+    && Array.isArray((payload as SeederPayload).ports);
 }
 
 export async function getCountryPortActivity(
@@ -79,12 +99,20 @@ export async function getCountryPortActivity(
   if (!data) return EMPTY;
 
   const payload = data as SeederPayload;
-  if (!isCurrentPortActivityPayload(payload)) return EMPTY;
+  const now = Date.now();
+  if (!isServablePortActivityPayload(payload, now)) return EMPTY;
+  const stale = !isCurrentPortActivityPayload(payload, now);
   const rawPorts = Array.isArray(payload.ports) ? payload.ports : [];
   const topPorts = rawPorts.slice(0, 25);
 
   const ports: PortActivityEntry[] = topPorts.map((p) => {
     const calls30d = typeof p.tankerCalls30d === 'number' ? Math.round(p.tankerCalls30d) : 0;
+    const importTonnes = typeof p.importTankerTonnes30d === 'number'
+      ? p.importTankerTonnes30d
+      : (typeof p.importTankerDwt30d === 'number' ? p.importTankerDwt30d : 0);
+    const exportTonnes = typeof p.exportTankerTonnes30d === 'number'
+      ? p.exportTankerTonnes30d
+      : (typeof p.exportTankerDwt30d === 'number' ? p.exportTankerDwt30d : 0);
 
     return {
       portId: p.portId ?? '',
@@ -95,15 +123,23 @@ export async function getCountryPortActivity(
       prevTankerCalls30d: typeof p.prevTankerCalls30d === 'number' && Number.isFinite(p.prevTankerCalls30d)
         && p.prevTankerCalls30d >= 0 ? Math.round(p.prevTankerCalls30d) : undefined,
       trendDeltaPct: typeof p.trendDelta === 'number' ? p.trendDelta : 0,
-      importTankerDwt: typeof p.importTankerDwt30d === 'number' ? p.importTankerDwt30d : 0,
-      exportTankerDwt: typeof p.exportTankerDwt30d === 'number' ? p.exportTankerDwt30d : 0,
-      anomalySignal: p.anomalySignal === true,
+      importTankerDwt: importTonnes,
+      exportTankerDwt: exportTonnes,
+      importTankerTonnes: importTonnes,
+      exportTankerTonnes: exportTonnes,
+      anomalySignal: false,
     };
   });
+
+  const dataAsOf = typeof payload.asof === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payload.asof)
+    ? payload.asof
+    : '';
 
   return {
     available: true,
     ports,
     fetchedAt: typeof payload.fetchedAt === 'string' ? payload.fetchedAt : '',
+    stale,
+    dataAsOf,
   };
 }

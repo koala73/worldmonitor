@@ -14,6 +14,19 @@
  */
 import type { GlobeLayerTruncation } from './globe-marker-budget';
 
+/**
+ * A cut made before the data reached the map: the feed itself sent only
+ * `sent` of `total` items, so no pan or zoom can bring the rest in.
+ */
+export interface LayerFeedCap {
+  sent: number;
+  total: number;
+  /** Plural noun for the items, e.g. "fire detections". */
+  items: string;
+  /** How the feed chose what it kept, e.g. "strongest first". */
+  ranking: string;
+}
+
 /** How the renderer's viewport moves, for the badge's "… to bring others in". */
 export type TruncationMoveVerb = 'pan' | 'rotate';
 
@@ -39,6 +52,7 @@ export function renderLayerTruncationBadges(
   root: HTMLElement,
   truncation: Readonly<Record<string, GlobeLayerTruncation>>,
   moveVerb: TruncationMoveVerb,
+  feedCaps: Readonly<Record<string, LayerFeedCap>> = {},
 ): TruncationBadgeResult {
   const disclosed: string[] = [];
   const rowLayers = new Set<string>();
@@ -47,8 +61,9 @@ export function renderLayerTruncationBadges(
     const layer = row.dataset.layer;
     if (layer) rowLayers.add(layer);
     const counts = layer ? truncation[layer] : undefined;
+    const feedCap = layer ? feedCaps[layer] : undefined;
     const existing = row.querySelector<HTMLElement>('.layer-truncation-count');
-    if (!counts) { existing?.remove(); continue; }
+    if (!counts && !feedCap) { existing?.remove(); continue; }
     const badge = existing ?? document.createElement('span');
     if (!existing) {
       // Sibling of the toggle control, not a child: inside it, every click on
@@ -57,15 +72,22 @@ export function renderLayerTruncationBadges(
       badge.className = 'layer-truncation-count';
       row.appendChild(badge);
     }
-    badge.textContent = `${counts.shown}/${counts.total}`;
+    const shown = feedCap?.sent ?? counts!.shown;
+    const total = feedCap?.total ?? counts!.total;
+    badge.textContent = `${shown}/${total}`;
     // Untranslated literal: a new i18n key is a ~29-file change across locales,
     // and the badge itself is numeric. Real key tracked as follow-up.
     // Says "nearest this view" rather than "highest priority" because that is
     // what the ranking actually does for layers with no severity of their own.
-    badge.title = `Showing ${counts.shown} of ${counts.total} markers — the most significant, and those nearest the current view. The map caps markers per layer to keep interaction responsive; ${moveVerb} or zoom to bring others in.`;
+    const budgetNote = `The map caps markers per layer to keep interaction responsive; ${moveVerb} or zoom to bring others in.`;
+    badge.title = !feedCap
+      ? `Showing ${shown} of ${total} markers — the most significant, and those nearest the current view. ${budgetNote}`
+      : `The feed sent ${feedCap.sent.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} ${feedCap.items} (${feedCap.ranking}), `
+        + `so ${moveVerb === 'pan' ? 'panning' : 'rotating'} or zooming cannot bring in the rest.`
+        + (counts ? ` Of those, the map draws ${counts.shown.toLocaleString('en-US')} of ${counts.total.toLocaleString('en-US')} to keep interaction responsive; ${moveVerb} or zoom to bring others in.` : '');
     if (layer) disclosed.push(layer);
   }
 
-  const undisclosed = Object.keys(truncation).filter((layer) => !rowLayers.has(layer));
+  const undisclosed = [...new Set([...Object.keys(truncation), ...Object.keys(feedCaps)])].filter((layer) => !rowLayers.has(layer));
   return { disclosed, undisclosed };
 }

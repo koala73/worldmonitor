@@ -9,7 +9,11 @@
  *   1. Caller is the Clerk-authenticated apex page; sends Bearer JWT +
  *      JSON `{nonce}` (nonce minted by `api/oauth/authorize.js` and
  *      stored at `oauth:nonce:<n>`).
- *   2. Resolve userId via Clerk JWKS verify. 401 on miss.
+ *   2. Resolve userId via Clerk JWKS verify (local), apply the per-user
+ *      rate limit on that identity, then confirm the token's session is
+ *      still live at Clerk (the grant outlives the bearer, so a revoked
+ *      session must not be able to mint one; a limited caller must not
+ *      spend the shared Clerk quota). 401 on miss.
  *   3. Validate `oauth:nonce:<n>` exists (DO NOT consume — U5 consumes).
  *   4. Resolve the client: `oauth:client:<client_id>` for DCR, or the CIMD
  *      document for a URL client_id (#9244).
@@ -66,7 +70,10 @@
 
 export const config = { runtime: 'edge' };
 
-import { resolveSessionUserId } from '../../server/_shared/auth-session';
+import { verifyClerkSessionActive, type ClerkSessionCheck } from '../../server/auth-session';
+import { resolveVerifiedClerkSession, type ClerkSession } from '../../server/_shared/auth-session';
+// @ts-expect-error — JS module, no declaration file
+import { checkRateLimit } from '../_rate-limit.js';
 import {
   getEntitlements,
   isEntitlementBackendConfigured,
@@ -80,6 +87,8 @@ import {
 // @ts-expect-error — JS module, no declaration file
 import { isAllowedRedirectUri } from '../oauth/_redirect-uri.js';
 import { GrantConfigError, signGrant } from '../_mcp-grant-hmac';
+import { getEmaSetupContext } from '../../server/_shared/ema-convex';
+import { CLAUDE_MCP_CLIENT_ID, CLAUDE_MCP_REDIRECT_URI, EMA_SETUP_SCOPE } from '../../shared/ema-issuer.js';
 // @ts-expect-error — JS module, no declaration file
 import { requestMatchesOAuthBinding } from '../oauth/_browser-binding.js';
 // @ts-expect-error — JS module, no declaration file
@@ -107,6 +116,7 @@ interface NonceData {
   code_challenge: string;
   state?: string;
   bind_hash?: string;
+  requested_scope?: string;
   created_at?: number;
 }
 
@@ -186,8 +196,15 @@ async function rawRedisSetNxEx(key: string, value: unknown, ttlSeconds: number):
 // ---------------------------------------------------------------------------
 
 export interface MintDeps {
-  /** Resolves the Clerk userId from the request's Bearer header. Null = unauth. */
-  resolveUserId: (req: Request) => Promise<string | Response | null>;
+  /**
+   * The bearer's identity from the local JWKS check only (no outbound call).
+   * Null = unauth; a Response = the token could not be verified (retryable).
+   */
+  resolveSession: (req: Request) => Promise<ClerkSession | Response | null>;
+  /** Per-user limit on the locally verified identity, before any Clerk call. */
+  rateLimit: (req: Request, userId: string) => Promise<Response | null>;
+  /** Is that session still live at Clerk, for this user? Runs after the limit. */
+  verifySession: (sessionId: string, userId: string) => Promise<ClerkSessionCheck>;
   /** Reads a raw `oauth:*` or `mcp-grant:*` key from Redis. Throws on transport failure. */
   redisGet: (key: string) => Promise<unknown | null>;
   /** Writes a raw `mcp-grant:*` key with TTL. Returns false on failure. */
@@ -207,7 +224,9 @@ export interface MintDeps {
   /** Same allowlist DCR uses. */
   isAllowedRedirectUri: (uri: string) => boolean;
   /** Signs the wire-format grant token. Throws GrantConfigError if env unset. */
-  signGrant: (payload: { userId: string; nonce: string; exp: number }) => Promise<string>;
+  signGrant: (payload: { userId: string; nonce: string; exp: number; approvedWriteScope?: boolean; emaAccountId?: string }) => Promise<string>;
+  /** Enterprise Managed Auth setup: the account this user administers; defaults to Convex. */
+  getEmaSetupContext?: typeof getEmaSetupContext;
   /** Injectable for deterministic tests. */
   now: () => number;
   /** Fetch for CIMD client metadata documents; defaults to the global fetch. */
@@ -221,9 +240,22 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
     });
   }
 
-  const userId = await deps.resolveUserId(req);
-  if (userId instanceof Response) return grantSessionVerificationUnavailableResponse();
-  if (!userId) {
+  const session = await deps.resolveSession(req);
+  if (session instanceof Response) return grantSessionVerificationUnavailableResponse();
+  // No `sid` means this is not a session token: nothing to keep live.
+  if (!session?.sessionId) {
+    return jsonError('UNAUTHENTICATED', 'A valid Clerk session is required.', 401);
+  }
+  const userId = session.userId;
+
+  // The limiter keys on the network-free identity and runs before the Clerk
+  // call, so a limited caller cannot spend the instance-wide Clerk quota.
+  const limited = await deps.rateLimit(req, userId);
+  if (limited) return limited;
+
+  const liveness = await deps.verifySession(session.sessionId, userId);
+  if (liveness === 'unavailable') return grantSessionVerificationUnavailableResponse();
+  if (liveness !== 'active') {
     return jsonError('UNAUTHENTICATED', 'A valid Clerk session is required.', 401);
   }
 
@@ -311,11 +343,44 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
   // during an entitlement outage.
   if (gate && gate.kind !== 'free_account') return proMcpGateDenialResponse(gate);
 
+  // Enterprise Managed Auth express setup (`ema_issuer:manage`, set only for
+  // Claude's client and exact redirect by /oauth/authorize). The grant names
+  // the account the approving admin administers; authorize-pro and the setup
+  // endpoint re-check that role. The explicit flag keeps a consent card that
+  // does not describe setup (a stale bundle) from approving it.
+  let emaAccountId: string | undefined;
+  if (nonceData.requested_scope === EMA_SETUP_SCOPE) {
+    if (nonceData.client_id !== CLAUDE_MCP_CLIENT_ID || nonceData.redirect_uri !== CLAUDE_MCP_REDIRECT_URI) {
+      return jsonError('INVALID_REQUEST', 'This client may not request Enterprise Managed Auth setup.', 400);
+    }
+    if ((body as { approve_ema_setup?: unknown })?.approve_ema_setup !== true) {
+      return jsonError('EMA_SETUP_NOT_APPROVED', 'Enterprise Managed Auth setup was not approved.', 400);
+    }
+    const ema = await (deps.getEmaSetupContext ?? getEmaSetupContext)(userId);
+    if (ema.kind === 'transient') {
+      return jsonError('SERVICE_UNAVAILABLE', 'Account lookup is temporarily unavailable.', 503);
+    }
+    if (ema.kind === 'not_admin') {
+      return jsonError('NOT_WORKSPACE_ADMIN', 'Only an admin of an active World Monitor Enterprise account can turn on Enterprise Managed Auth.', 403);
+    }
+    emaAccountId = ema.accountId;
+  }
+
   // Mint the signed grant first (cheaper to fail before the Redis write).
+  const requestsWriteScope = typeof nonceData.requested_scope === 'string'
+    && nonceData.requested_scope.trim().split(/\s+/).includes('mcp:write');
+  const approvedWriteScope = requestsWriteScope
+    && (body as { approve_write_scope?: unknown })?.approve_write_scope === true;
   const exp = now + GRANT_TTL_MS;
   let grantToken: string;
   try {
-    grantToken = await deps.signGrant({ userId, nonce, exp });
+    grantToken = await deps.signGrant({
+      userId,
+      nonce,
+      exp,
+      ...(approvedWriteScope ? { approvedWriteScope: true } : {}),
+      ...(emaAccountId ? { emaAccountId } : {}),
+    });
   } catch (err) {
     if (err instanceof GrantConfigError) {
       console.warn('[mcp-grant-mint] missing MCP_PRO_GRANT_HMAC_SECRET');
@@ -343,13 +408,18 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
   // different users for the same nonce can't both win. The loser's GET
   // sees the winner's record and either succeeds (same userId) or 403s.
   const grantKey = `mcp-grant:${nonce}`;
-  const claim = { userId, exp };
+  const claim = {
+    userId,
+    exp,
+    ...(approvedWriteScope ? { approvedWriteScope: true } : {}),
+    ...(emaAccountId ? { emaAccountId } : {}),
+  };
   const claimed = await deps.redisSetNxEx(grantKey, claim, GRANT_TTL_SECONDS);
   if (!claimed) {
     // Either NX collision or transport failure. Disambiguate via GET.
-    let existing: { userId?: unknown; exp?: unknown } | null;
+    let existing: { userId?: unknown; exp?: unknown; approvedWriteScope?: unknown; emaAccountId?: unknown } | null;
     try {
-      existing = (await deps.redisGet(grantKey)) as { userId?: unknown; exp?: unknown } | null;
+      existing = (await deps.redisGet(grantKey)) as { userId?: unknown; exp?: unknown; approvedWriteScope?: unknown; emaAccountId?: unknown } | null;
     } catch {
       return jsonError('SERVICE_UNAVAILABLE', 'Could not persist the authorization grant.', 503);
     }
@@ -368,13 +438,15 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
       );
     }
     // Same userId — idempotent multi-tab retry. Re-sign the grant with
-    // the EXISTING claim's exp so `/oauth/authorize-pro`'s strict tuple
-    // equality on (userId, exp) succeeds against the Redis record.
+    // the EXISTING claim's exp and approvedWriteScope so `/oauth/authorize-pro`'s
+    // strict tuple equality succeeds against the Redis record.
     try {
       grantToken = await deps.signGrant({
         userId,
         nonce,
         exp: existing.exp as number,
+        ...(existing.approvedWriteScope === true ? { approvedWriteScope: true } : {}),
+        ...(typeof existing.emaAccountId === 'string' ? { emaAccountId: existing.emaAccountId } : {}),
       });
     } catch (err) {
       if (err instanceof GrantConfigError) {
@@ -393,9 +465,25 @@ export async function mintGrantHandler(req: Request, deps: MintDeps): Promise<Re
 // Production handler — wires up the real deps.
 // ---------------------------------------------------------------------------
 
+/**
+ * The limiter guards the outbound Clerk session check, so it fails closed: an
+ * unavailable limiter must not let one caller spend the shared Clerk quota.
+ */
+export function mintRateLimitPolicy(userId: string) {
+  return {
+    scope: 'mcp-grant-mint',
+    identifier: `user:${userId}`,
+    limit: 20,
+    window: '10 m',
+    failClosed: true,
+  } as const;
+}
+
 export default async function handler(req: Request): Promise<Response> {
   return mintGrantHandler(req, {
-    resolveUserId: resolveSessionUserId,
+    resolveSession: resolveVerifiedClerkSession,
+    rateLimit: (request, userId) => checkRateLimit(request, NO_STORE_JSON, mintRateLimitPolicy(userId)),
+    verifySession: verifyClerkSessionActive,
     redisGet: rawRedisGet,
     redisSetEx: rawRedisSetEx,
     redisSetNxEx: rawRedisSetNxEx,

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -17,12 +17,19 @@ import {
   LEGACY_TUTORIAL_PROBE_FILTERS,
   PROTECTED_ERROR_MESSAGE_FILTERS,
   assertPublicFunctionsRemainVisible,
+  digestTrialRefusalPattern,
+  digestTrialRefusalPatterns,
   expectedInternalPatternsFromSource,
   formatCommittedFilterList,
+  generatedFilterPatterns,
   mergeErrorMessageFilters,
   parseCommittedFilterList,
+  planChangeRefusalPattern,
+  planChangeRefusalPatterns,
   splitErrorMessageFilters,
 } from '../scripts/sync-sentry-convex-probe-filters.mjs';
+import { PLAN_CHANGE_REFUSAL_KINDS } from '../shared/plan-change-refusals.ts';
+import { DIGEST_TRIAL_REFUSAL_CODES } from '../shared/digest-trial-refusals.ts';
 
 const REPO_CONVEX = join(process.cwd(), 'convex');
 
@@ -218,5 +225,170 @@ describe('sentry convex probe filter safety invariant', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+// Relay matches an error-message filter case-insensitively against
+// "<type>: <value>"; `*` is any run of characters and `?` one character.
+function sentryGlobMatches(pattern, text) {
+  const source = pattern
+    .split('')
+    .map((ch) => (ch === '*' ? '.*' : ch === '?' ? '.' : ch.replace(/[.+^${}()|[\]\\]/g, '\\$&')))
+    .join('');
+  return new RegExp(`^${source}$`, 'is').test(text);
+}
+
+// The message Convex's exception reporting sends for a thrown ConvexError.
+const convexErrorMessage = (data) => `Error: Uncaught ConvexError: ${JSON.stringify(data)}`;
+
+describe('sentry plan-change refusal filters', () => {
+  const generated = planChangeRefusalPatterns();
+  const everyFilter = [
+    ...generated,
+    ...expectedInternalPatternsFromSource(REPO_CONVEX),
+    ...PROTECTED_ERROR_MESSAGE_FILTERS,
+  ];
+
+  it('drops each refusal kind as Convex reports it', () => {
+    for (const kind of PLAN_CHANGE_REFUSAL_KINDS) {
+      const message = convexErrorMessage({ kind });
+      assert.ok(generated.some((p) => sentryGlobMatches(p, message)), `${kind} still reports`);
+    }
+    // Extra fields on the error data do not escape the filter.
+    assert.ok(sentryGlobMatches(
+      planChangeRefusalPattern('UPGRADE_IN_PROGRESS'),
+      convexErrorMessage({ kind: 'UPGRADE_IN_PROGRESS', subscription: 'sub_x' }),
+    ));
+  });
+
+  it('keeps real plan-change and billing failures reporting', () => {
+    const failures = [
+      { kind: 'DODO_PLAN_CHANGE_ERROR' },
+      { kind: 'PLAN_CHANGE_QUOTE_REQUIRED' },
+      { kind: 'PLAN_CHANGE_TARGET_UNAVAILABLE' },
+      { kind: 'INVALID_ACCEPTED_CHARGE' },
+      { kind: 'NO_CUSTOMER', reason: 'SHARED_CUSTOMER' },
+      { kind: 'DODO_PORTAL_ERROR' },
+      // A longer kind that starts with a refusal's name is a different kind.
+      { kind: 'UPGRADE_IN_PROGRESS_STUCK' },
+    ];
+    for (const data of failures) {
+      const message = convexErrorMessage(data);
+      const hit = everyFilter.find((p) => sentryGlobMatches(p, message));
+      assert.equal(hit, undefined, `${message} is filtered by ${hit}`);
+    }
+  });
+
+  it('lists only kinds the plan-change code produces, and never a Dodo failure', () => {
+    const billing = readFileSync(join(REPO_CONVEX, 'payments/billing.ts'), 'utf8');
+    for (const kind of PLAN_CHANGE_REFUSAL_KINDS) {
+      assert.ok(billing.includes(`"${kind}"`), `${kind} is not produced in convex/payments/billing.ts`);
+    }
+    assert.equal(PLAN_CHANGE_REFUSAL_KINDS.includes('DODO_PLAN_CHANGE_ERROR'), false);
+    assert.equal(PLAN_CHANGE_REFUSAL_KINDS.includes('PLAN_CHANGE_TARGET_UNAVAILABLE'), false);
+  });
+
+  it('removes a hand-edited lowercase copy of a refusal filter', () => {
+    // Sentry matches case-insensitively, so this line would still drop events.
+    const lowered = planChangeRefusalPattern('RETIRED_REFUSAL').toLowerCase();
+    const current = [lowered, ...generated, ...PROTECTED_ERROR_MESSAGE_FILTERS];
+    const { merged, removed } = mergeErrorMessageFilters(current, generated);
+    assert.equal(merged.includes(lowered), false);
+    assert.ok(removed.includes(lowered));
+  });
+
+  it('removes a live refusal filter whose kind left the list', () => {
+    const stale = planChangeRefusalPattern('RETIRED_REFUSAL');
+    const current = [stale, generated[0], ...PROTECTED_ERROR_MESSAGE_FILTERS];
+    const { merged, removed } = mergeErrorMessageFilters(current, generated);
+    assert.equal(merged.includes(stale), false);
+    assert.ok(removed.includes(stale));
+    for (const line of generated) assert.ok(merged.includes(line), `missing ${line}`);
+  });
+
+  it('refuses a kind that would put glob syntax into the filter', () => {
+    assert.throws(() => planChangeRefusalPattern('BAD*KIND'), /upper-case identifier/);
+  });
+});
+
+describe('sentry digest-trial refusal filters', () => {
+  const generated = digestTrialRefusalPatterns();
+  const everyFilter = generatedFilterPatterns(expectedInternalPatternsFromSource(REPO_CONVEX))
+    .concat(PROTECTED_ERROR_MESSAGE_FILTERS);
+
+  it('drops each refusal code as Convex reports it, extra fields included', () => {
+    for (const code of DIGEST_TRIAL_REFUSAL_CODES) {
+      const message = convexErrorMessage({ code, message: 'shown to the user' });
+      assert.ok(generated.some((p) => sentryGlobMatches(p, message)), `${code} still reports`);
+    }
+    // The shape of WORLDMONITOR-1J9 after this change adds the trial end date.
+    assert.ok(sentryGlobMatches(
+      digestTrialRefusalPattern('TRIAL_ALREADY_USED'),
+      convexErrorMessage({
+        code: 'TRIAL_ALREADY_USED',
+        message: 'This account has already used its 7-day Pro digest trial.',
+        endsAt: 1797508800000,
+      }),
+    ));
+  });
+
+  it('keeps sign-in, email-verification and unknown trial failures reporting', () => {
+    const failures = [
+      { code: 'UNAUTHENTICATED', message: 'Sign in to start the 7-day Pro digest trial.' },
+      { code: 'EMAIL_NOT_VERIFIED', message: 'A verified account email is required.' },
+      { code: 'TRIAL_PROVISION_FAILED' },
+      // A longer code that starts with a refusal's name is a different code.
+      { code: 'TRIAL_ALREADY_USED_BY_OTHER_ACCOUNT' },
+      // The refusal name as a message, not as the code, is not a refusal.
+      { code: 'UNKNOWN', message: 'TRIAL_ALREADY_USED' },
+    ];
+    for (const data of failures) {
+      const message = convexErrorMessage(data);
+      const hit = everyFilter.find((p) => sentryGlobMatches(p, message));
+      assert.equal(hit, undefined, `${message} is filtered by ${hit}`);
+    }
+  });
+
+  it('lists only codes startDigestTrial produces', () => {
+    const trials = readFileSync(join(REPO_CONVEX, 'digestTrials.ts'), 'utf8');
+    for (const code of DIGEST_TRIAL_REFUSAL_CODES) {
+      assert.ok(trials.includes(`"${code}"`), `${code} is not produced in convex/digestTrials.ts`);
+    }
+    assert.equal(DIGEST_TRIAL_REFUSAL_CODES.includes('UNAUTHENTICATED'), false);
+    assert.equal(DIGEST_TRIAL_REFUSAL_CODES.includes('EMAIL_NOT_VERIFIED'), false);
+  });
+
+  it('keeps a hand-added filter for another ConvexError code', () => {
+    const other = '*Uncaught ConvexError: *"code":"ENTITLEMENT_REQUIRED"*';
+    const all = generatedFilterPatterns(expectedInternalPatternsFromSource(REPO_CONVEX));
+    const { merged, removed } = mergeErrorMessageFilters([other, ...all], all);
+    assert.ok(merged.includes(other));
+    assert.equal(removed.includes(other), false);
+  });
+
+  it('removes a live refusal filter whose code was retired, keeping the plan-change cohort', () => {
+    const stale = digestTrialRefusalPattern('RETIRED_TRIAL_REFUSAL');
+    const all = generatedFilterPatterns(expectedInternalPatternsFromSource(REPO_CONVEX));
+    const current = [stale, stale.toLowerCase(), ...all, ...PROTECTED_ERROR_MESSAGE_FILTERS];
+    const { merged, removed } = mergeErrorMessageFilters(current, all, {
+      retiredDigestTrialCodes: ['RETIRED_TRIAL_REFUSAL'],
+    });
+    assert.equal(merged.includes(stale), false);
+    assert.equal(merged.includes(stale.toLowerCase()), false);
+    assert.ok(removed.includes(stale));
+    for (const line of [...generated, ...planChangeRefusalPatterns()]) {
+      assert.ok(merged.includes(line), `missing ${line}`);
+    }
+  });
+
+  it('commits the digest-trial patterns in the generated list', () => {
+    const committed = parseCommittedFilterList(
+      readFileSync(join(process.cwd(), 'scripts/data/sentry-convex-internal-probe-filters.txt'), 'utf8'),
+    );
+    for (const line of generated) assert.ok(committed.includes(line), `missing ${line}`);
+  });
+
+  it('refuses a code that would put glob syntax into the filter', () => {
+    assert.throws(() => digestTrialRefusalPattern('BAD*CODE'), /upper-case identifier/);
   });
 });

@@ -68,14 +68,6 @@ export function openWebcamStreamInNewTab(
   return true;
 }
 
-export type WebcamLayerClickKind = 'leaf' | 'cluster' | 'none';
-
-export function webcamLayerClickKind(obj: unknown): WebcamLayerClickKind {
-  if (isWebcamClusterMarker(obj)) return 'cluster';
-  if (isWebcamLeafMarker(obj)) return 'leaf';
-  return 'none';
-}
-
 export interface WebcamLayerClickHandlers {
   openWindow?: OpenWindowFn;
   onLeaf: (webcam: WebcamLeafLike) => void;

@@ -11,48 +11,17 @@
   "hero": {
     "noiseWord": "Gürültü",
     "signalWord": "Sinyal",
-    "valueProps": "Jeopolitik yapay zekâ katmanı — ona sorun, abone olun, üzerine inşa edin.",
+    "valueProps": "Bir AI analistine sor, uyarı kuralları belirle, durum raporları al ve Claude'da kullan.",
     "launchingDate": "Şimdi mevcut",
     "tryFreeDashboard": "Ücretsiz kontrol panelini deneyin",
     "choosePlan": "Planınızı seçin",
-    "signIn": "Giriş yap",
     "goToDashboard": "Panoya Git"
   },
   "wired": {
     "asFeaturedIn": "Yer aldığı yerler"
   },
-  "twoPath": {
-    "proTitle": "World Monitor Pro",
-    "proDesc": "Senin AI analistin. Kişisel bir istihbarat masası. Üzerine inşa edebileceğin bir platform.",
-    "proF1": "WM Analyst sohbeti — canlı hizmetleri konuşarak sorgula",
-    "proF2": "AI özeti — günlük, günde iki kez veya haftalık — Slack, Discord, Telegram, E-posta veya webhook'a",
-    "proF3": "Custom Widget Builder — HTML/CSS/JS ile AI destekli düzenleme",
-    "proF4": "MCP konnektörleri — WorldMonitor'u Claude, GPT veya kendi LLM'lerinize bağlayın",
-    "proF5": "Equity research, hisse analizi ve backtesting",
-    "proF6": "Uçuş arama ve fiyat karşılaştırma",
-    "proF7": "Uyarı kuralı motoru — özel tetikleyiciler, sessiz saatler, AES-256 şifreli kanallar",
-    "proF8": "Pazar watchlist'i, makro ve merkez bankası takibi",
-    "proF9": "AI Pazar Etkileri ve Bölgesel İstihbarat",
-    "choosePlan": "Planınızı seçin",
-    "entTitle": "World Monitor Enterprise",
-    "entDesc": "Paylaşılan izleme, API erişimi, deployment seçenekleri, TV uygulamaları ve doğrudan desteğe ihtiyaç duyan ekipler için.",
-    "entF1": "Pro'daki her şey, ayrıca:",
-    "entF2": "Canlı uydu görüntüleri ve SAR",
-    "entF3": "Yatırımcı persona'lı AI ajanları ve MCP",
-    "entF4": "Harita üzerinde işaretlenmiş altyapı varlıkları",
-    "entF5": "Veri konektörleri (Splunk, Snowflake, Sentinel...)",
-    "entF6": "REST API + webhook + toplu dışa aktarım",
-    "entF7": "SSO/MFA/RBAC ile ekip çalışma alanları",
-    "entF8": "White-label ve gömülebilir paneller",
-    "entF9": "SOC duvarları ve trading floor'lar için Android TV uygulaması",
-    "entF10": "Bulut, on-premises veya air-gapped deployment",
-    "entF11": "Adanmış onboarding ve destek",
-    "entCta": "Satışla konuşun",
-    "freeF2": "Seçilmiş akışlar, atfedilmiş kaynaklar ve harita katmanları",
-    "proF10": "İntel belleği — geçmiş arama, zaman çizelgeleri ve benzer olay arama"
-  },
   "whyUpgrade": {
-    "title": "World Monitor Pro'ya neden yükseltme yapmalısınız?",
+    "title": "Haberlerde çıkmadan önce haberdar olun",
     "noiseTitle": "İlk siz bilin",
     "noiseDesc": "AIS anomalisi → Brent sıçraması → Slack'iniz bir dakikadan kısa sürede. Sinyal, manşet değil.",
     "fasterTitle": "Her şeyi sorun",
@@ -66,16 +35,16 @@
     "askIt": "Ona sorun",
     "askItDesc": "WM Analyst sohbeti. Canlı hizmetler düz İngilizcede sorgulanabilir.",
     "subscribeIt": "Abone olun",
-    "subscribeItDesc": "AI özeti sizin temponuzda: günlük, günde iki kez veya haftalık. Slack, Discord, Telegram, E-posta, webhook.",
+    "subscribeItDesc": "AI özeti sizin temponuzda: günlük, günde iki kez veya haftalık. Slack, Teams, Discord, Telegram, E-posta, webhook.",
     "buildOnIt": "Üzerine inşa edin",
     "buildOnItDesc": "Custom Widget Builder (HTML/CSS/JS + AI) ve Claude, GPT, kendi LLM'leriniz için MCP."
   },
   "deliveryDesk": {
     "eyebrow": "TESLİM MASASI",
     "title": "Kişisel istihbarat masası nedir?",
-    "body": "Gönderim başına 30'a kadar sıralanmış öğe, kaynaklar arasında kopyasız, izleme listene göre puanlanmış. Cadenceini seç — günlük, iki günlük veya haftalık — AI Değerlendirmesi ve İzlenecek Sinyallerle birlikte Slack, Discord, Telegram, Email veya webhook'a gönderilir.",
+    "body": "Gönderim başına 30'a kadar sıralanmış öğe, kaynaklar arasında kopyasız, izleme listene göre puanlanmış. Cadenceini seç — günlük, iki günlük veya haftalık — AI Değerlendirmesi ve İzlenecek Sinyallerle birlikte Slack, Microsoft Teams, Discord, Telegram, Email veya webhook'a gönderilir.",
     "closer": "Haber bülteni değil. Analist.",
-    "channels": "Slack · Discord · Telegram · E-posta · Webhook · AES-256 şifreli · Sessiz saatler"
+    "channels": "Slack · Teams · Discord · Telegram · E-posta · Webhook · AES-256 şifreli · Sessiz saatler"
   },
   "livePreview": {
     "windowTitle": "worldmonitor.app — Canlı kontrol paneli",
@@ -87,11 +56,7 @@
   "socialProof": {
     "uniqueVisitors": "Benzersiz ziyaretçiler",
     "peakDailyUsers": "Günlük kullanıcı (zirve)",
-    "countriesReached": "Ulaşılan ülke",
-    "liveDataSources": "Canlı veri kaynakları",
-    "quote": "Piyasalar, para politikası, jeopolitik, enerji — her şey şimdi birlikte hareket ediyor. Bu kuvvetlerin gerçek zamanlı olarak nasıl bağlandığını gösteren bir şeye ihtiyacım vardı; sadece manşetler değil, altta yatan itici güçler.",
-    "ceo": "CEO'su",
-    "asToldTo": "anlatıldığı kişi"
+    "countriesReached": "Ulaşılan ülke"
   },
   "audience": {
     "title": "World Monitor kimlere yönelik olarak tasarlanmıştır?",
@@ -105,36 +70,12 @@
     "journalistsDesc": "Kaynakları elle birleştirmeden piyasalar ve bölgeler arasındaki hızlı gelişmeleri takip edin.",
     "govTitle": "Hükümet ve kurumlar",
     "govDesc": "Jeopolitik ve altyapı sinyalleri üzerinden makro politika takibi, merkez bankası izleme ve durum farkındalığı.",
+    "strategyTitle": "Strateji ve pazar istihbaratı ekipleri",
+    "strategyDesc": "İzlediğiniz ülkeler, enerji piyasaları ve ticaret koridorlarındaki değişiklikleri yönetim için kaynaklı bir brifinge dönüştürün.",
+    "aiTeamsTitle": "Şirket içi yapay zekâ ve veri ekipleri",
+    "aiTeamsDesc": "Şirket asistanınızı MCP üzerinden canlı dünya bağlamıyla besleyin; iç kullanım hakları yazılı olarak verilir.",
     "teamsTitle": "Ekipler ve organizasyonlar",
     "teamsDesc": "Bireysel kullanımdan paylaşılan iş akışlarına, API erişimine, TV uygulamalarına ve yönetilen deployment'lara geçin."
-  },
-  "dataCoverage": {
-    "title": "World Monitor neleri takip eder?",
-    "subtitle": "Hizmet alanları eş zamanlı olarak alınır. Pazar, makro, jeopolitik, enerji, altyapı — her şey normalleştirilmiş ve WebGL kürede işlenmiş.",
-    "markets": "Finansal piyasalar ve hisseler",
-    "marketsDesc": "Küresel hisse analizi, emtia, kripto, ETF akışları, analist hedefleri ve FRED makro verileri",
-    "economy": "Ekonomi ve merkez bankaları",
-    "economyDesc": "Büyük ekonomilerde GSYH, enflasyon, faiz oranları, büyüme döngüleri ve para politikası takibi",
-    "geopolitical": "Jeopolitik analiz",
-    "geopoliticalDesc": "Tırmanma puanlaması, risk çerçeveleri ve trend analizi ile ACLED ve UCDP olayları",
-    "maritime": "Deniz ve ticaret",
-    "maritimeDesc": "Gemi hareketleri, gemi tespiti, liman faaliyeti ve yük çıkarımı",
-    "aviation": "Havacılık takibi",
-    "aviationDesc": "Küresel uçuş desenlerinin ADS-B takibi",
-    "infra": "Kritik altyapı",
-    "infraDesc": "Nükleer tesisler, elektrik şebekeleri, boru hatları, rafineriler — harita üzerinde işaretlenmiş varlıklar",
-    "fire": "Uydu yangın tespiti",
-    "fireDesc": "NASA FIRMS neredeyse gerçek zamanlı yangın ve sıcak nokta verisi",
-    "cables": "Denizaltı kabloları",
-    "cablesDesc": "Denizaltı kablo rotaları ve iniş istasyonları",
-    "internet": "İnternet ve GPS",
-    "internetDesc": "Kesinti tespiti, BGP anomalileri, GPS karıştırma bölgeleri",
-    "cyber": "Siber tehditler",
-    "cyberDesc": "Ransomware beslemeleri, BGP hijack'leri, DDoS tespiti",
-    "gdelt": "GDELT ve haberler",
-    "gdeltDesc": "Seçilmiş RSS beslemeleri, AI'yla puanlanmış GDELT olayları, canlı yayınlar",
-    "seismology": "Sismoloji ve doğal",
-    "seismologyDesc": "USGS depremler, volkanik faaliyet, şiddetli hava"
   },
   "tiers": {
     "free": "Ücretsiz",
@@ -146,7 +87,7 @@
   },
   "proShowcase": {
     "proTier": "PRO SEVİYESİ",
-    "title": "World Monitor yapay zeka analisti ne yapar?",
+    "title": "Hisse senetleri, makro ekonomi ve jeopolitik için bir AI analisti",
     "subtitle": "Ücretsiz kontrol paneli size dünyayı gösterir. Pro, soracağınız bir analist, abone olacağınız bir özet ve üzerine inşa edebileceğiniz primitifler verir. Hisseler, makro, jeopolitik risk — ve aralarındaki bağlantılar.",
     "equityResearch": "Equity research",
     "equityResearchDesc": "Finansal verilerin görselleştirilmesi, analist fiyat hedefleri ve değerleme metrikleri ile küresel hisse analizi. Piyasaları hareket ettiren şeyleri takip edin.",
@@ -157,22 +98,12 @@
     "riskMonitoring": "Risk izleme ve senaryolar",
     "riskMonitoringDesc": "Küresel risk puanlama, senaryo analizi ve jeopolitik risk değerlendirmesi. Piyasa ve siyasi sinyaller arasında yakınsama tespiti.",
     "morningBriefs": "Kişisel istihbarat masası",
-    "morningBriefsDesc": "Özet başına 30'a kadar sıralanmış haber, kaynaklar arasında kopyasız. Günlük, iki günlük veya haftalık cadenceyi seç — veya kritik olaylar için gerçek zamanlı uyarılar. AI Değerlendirmesi ve İzlenecek Sinyallerle birlikte Slack, Discord, Telegram, Email veya webhook'a gönderilir. Haber bülteni değil — bir analist.",
+    "morningBriefsDesc": "Özet başına 30'a kadar sıralanmış haber, kaynaklar arasında kopyasız. Günlük, iki günlük veya haftalık cadenceyi seç — veya kritik olaylar için gerçek zamanlı uyarılar. AI Değerlendirmesi ve İzlenecek Sinyallerle birlikte Slack, Microsoft Teams, Discord, Telegram, Email veya webhook'a gönderilir. Haber bülteni değil — bir analist.",
     "oneKey": "Canlı Hizmetler, 1 Anahtarla",
-    "oneKeyDesc": "Finnhub, FRED, ACLED, UCDP, NASA FIRMS, AISStream, OpenSky ve daha fazlası — hepsi aktif, ayrı kayıt yok.",
+    "oneKeyDesc": "Finnhub, FRED, UCDP, NASA FIRMS, AISStream, OpenSky ve daha fazlası — hepsi aktif, ayrı kayıt yok.",
     "deliveryLabel": "İstihbaratın sizi nasıl bulacağını seçin",
     "supplyChainLab": "Tedarik Zinciri Stres Laboratuvarı",
-    "supplyChainLabDesc": "Ülkeler ve sektörler arasında maliyet şokunun modelini oluşturun. Darboğaz bağımlılığına göre emtia kırılganlığını sıralayın. Madenden rafineri haline kadar konsantrasyon ve SGE–COMEX fiziksel premium farklılaşmasını izleyin — manşet gelmeden hareket eden seri.",
-    "roadmapNote": "Yol haritasında: yörüngesel gözetim, daha uzun geçmiş, premium harita katmanları."
-  },
-  "slackMock": {
-    "morningBrief": "Sabah brifi",
-    "markets": "Piyasalar",
-    "marketsText": "S&P 500 vadeli işlemleri -%1,2 ön piyasa. Fed Başkanı ifadesi EST 10:00'da — faize duyarlı sektörler baskı altında. Q2 kazanç konusunda analist konsensüsü kayıyor.",
-    "elevated": "Makro",
-    "elevatedText": "ECB faizleri %3,75'te tutuyor. Euro bölgesi GSYH %1,1'e yukarı revize edildi. Merkez bankası ayrışması genişliyor — USD/EUR 3 aylık zirvede.",
-    "watch": "Jeopolitik",
-    "watchText": "Hormuz'da AIS anomalisi nedeniyle Brent +%2,3. 6 saatte 4 karanlık gemi. Emtia tedarik zinciri riski yüksek — enerji sektörü korelasyonları fırlıyor."
+    "supplyChainLabDesc": "Ülkeler ve sektörler arasında maliyet şokunun modelini oluşturun. Darboğaz bağımlılığına göre emtia kırılganlığını sıralayın. Madenden rafineri haline kadar konsantrasyon ve SGE–COMEX fiziksel premium farklılaşmasını izleyin — manşet gelmeden hareket eden seri."
   },
   "apiSection": {
     "apiTier": "API SEVİYESİ",
@@ -194,16 +125,16 @@
     "enterpriseTier": "ENTERPRISE SEVİYESİ",
     "title": "World Monitor Enterprise neler içerir?",
     "subtitle": "Maksimum güvenlik, AI ajanları, TV uygulamaları ve veri derinliğiyle tam platforma ihtiyaç duyan hükümetler, kurumlar, trading desk'leri ve organizasyonlar için.",
-    "security": "Hükümet düzeyinde güvenlik",
-    "securityDesc": "Air-gapped deployment, on-premises Docker, özel bulut tenant'ı, SOC 2 Type II yolu, SSO/MFA ve tam denetim izi.",
+    "security": "Devlet düzeyinde güvenlik, sözleşmeyle",
+    "securityDesc": "Sözleşmeyle: ağdan yalıtılmış kurulum, şirket içi Docker, özel bulut tenant'ı, SSO/MFA, eksiksiz denetim kaydı ve SOC 2 Type II yolu.",
     "aiAgents": "AI ajanları ve MCP",
     "aiAgentsDesc": "Yatırımcı persona'ları olan özerk istihbarat ajanları. World Monitor'u Claude, GPT veya kendi LLM'lerinize MCP üzerinden araç olarak bağlayın.",
     "dataLayers": "Genişletilmiş veri katmanları",
-    "dataLayersDesc": "Dünya genelinde haritalanmış on binlerce altyapı varlığı. Değişiklik tespiti ve SAR ile uydu görüntü entegrasyonu.",
+    "dataLayersDesc": "Dünya genelinde haritalanmış on binlerce altyapı varlığı. Değişiklik algılama ve SAR içeren uydu görüntüleri, sözleşmeyle.",
     "connectors": "Veri Konektörleri",
-    "connectorsDesc": "PostgreSQL, Snowflake, Splunk, Sentinel, Jira, Slack, Teams ve daha fazlası. PDF, CSV, JSON'a aktar.",
+    "connectorsDesc": "Slack ve Teams uyarıları ile PDF, CSV ve JSON dışa aktarma. PostgreSQL, Snowflake, Splunk, Sentinel ve Jira bağlayıcıları sözleşmeyle.",
     "whiteLabel": "White-label, TV ve gömülebilir",
-    "whiteLabelDesc": "Markanız, alan adınız, masaüstü uygulamanız. SOC duvarları ve trading floor'lar için Android TV uygulaması. Gömülebilir iframe panelleri.",
+    "whiteLabelDesc": "Markanız, alan adınız, masaüstü uygulamanız. Gömülebilir iframe panelleri. SOC duvarları ve işlem salonları için Android TV uygulaması, sözleşmeyle.",
     "financial": "Finansal istihbarat",
     "financialDesc": "Kazanç takvimi, enerji şebeke verileri, yük çıkarımıyla gelişmiş emtia takibi, AIS korelasyonu ile yaptırım taraması.",
     "commodity": "Emtia ticareti",
@@ -220,7 +151,7 @@
     "namePlaceholder": "Adınız",
     "emailPlaceholder": "İş e-postası",
     "orgPlaceholder": "Şirket *",
-    "phonePlaceholder": "Telefon numarası *",
+    "phonePlaceholder": "Telefon (isteğe bağlı)",
     "messagePlaceholder": "Ne arıyorsunuz?",
     "workEmailRequired": "Lütfen iş e-postanızı kullanın",
     "submitContact": "Mesaj gönder",
@@ -231,64 +162,34 @@
   "pricingTable": {
     "title": "World Monitor planları nasıl karşılaştırılır?",
     "feature": "Özellik",
-    "freeHeader": "Free ($0)",
-    "proHeader": "Pro ($39.99)",
-    "apiHeader": "API ($99.99)",
-    "entHeader": "Enterprise (iletişim)",
-    "dataRefresh": "Veri yenileme",
-    "dashboard": "Kontrol paneli",
-    "ai": "AI",
-    "briefsAlerts": "Brifler ve uyarılar",
-    "delivery": "Teslimat",
-    "apiRow": "API",
-    "infraLayers": "Altyapı katmanları",
-    "satellite": "Yörünge gözetimi",
-    "connectorsRow": "Konnektörler",
-    "deployment": "Deployment",
-    "securityRow": "Güvenlik",
-    "f5_15min": "5-15 dk",
-    "fLt60s": "<60 saniye",
-    "fPerRequest": "İstek başına",
-    "fLiveEdge": "Live-edge",
-    "f50panels": "Panolar",
-    "fWhiteLabel": "White-label",
-    "fBYOK": "BYOK",
+    "rowPrice": "Fiyat",
+    "rowLicense": "Lisans",
+    "rowUsers": "Adlandırılmış kullanıcılar",
+    "rowDashboards": "Özel panolar",
+    "rowAi": "Günlük pano yapay zekâ istekleri",
+    "rowMcp": "Günlük MCP + SDK çağrıları",
+    "rowApi": "Günlük REST API istekleri",
+    "rowExport": "Veri dışa aktarma (CSV, JSON, PDF)",
+    "rowRedistribution": "Müşterilerinize yeniden dağıtım",
+    "rowSupport": "Destek",
+    "rowOrbital": "Uydu görüntüleri (Orbital Watch)",
+    "orbitalLookup": "Geçiş sorgulama ve en son görüntüler",
+    "orbitalAlertsMcp": "Ayrıca uyarılar ve MCP",
+    "orbitalAlertsMcpApi": "Ayrıca uyarılar, MCP ve REST API",
+    "licClient": "Müşteri işleri ve iç kullanım",
+    "licInternal": "Yalnızca iç araçlar",
+    "licCustomer": "Müşteriye dönük ürünler",
+    "noAccount": "Hesap gerekmez",
+    "freeMcp": "Ücretsiz hesapla önbellekten 5 çağrı",
+    "sharedWithRest": "REST kotasıyla ortak",
+    "supportStandard": "Elden geldiğince",
+    "supportPriority": "Öncelikli",
+    "supportDedicated": "Özel",
+    "notIncluded": "Dahil değil",
+    "scrollHint": "Altı planın tamamını karşılaştırmak için yana kaydırın",
     "fIncluded": "Dahil",
-    "fAgentsPersonas": "Ajanlar + persona'lar",
-    "fDailyFlash": "Günlük + flash",
-    "fTeamDist": "Ekip dağıtımı",
-    "fSlackTgWa": "Slack/Discord/TG/E-posta/Webhook",
-    "fWebhook": "Webhook",
-    "fSiemMcp": "+ SIEM/MCP",
-    "fRestWebhook": "REST + webhook",
-    "fMcpBulk": "+ MCP + toplu",
-    "fTensOfThousands": "+ on binlerce",
-    "fLiveTracking": "Canlı takip",
-    "fPassAlerts": "Geçiş uyarıları + analiz",
-    "fImagerySar": "Görüntüler + SAR",
-    "f100plus": "Mevcut",
-    "fCloud": "Bulut",
-    "fCloudOnPrem": "Bulut/on-prem/air-gap",
-    "fStandard": "Standart",
-    "fKeyAuth": "Anahtar kimlik doğrulama",
-    "fSsoMfa": "SSO/MFA/RBAC/denetim",
-    "noteBelow": "Temel platform ücretsiz kalır. Ücretli planlar equity research, makro analitik, AI briflerini ve kurumsal kullanımı açar.",
-    "f50plus": "Mevcut",
-    "sourcesRow": "Kaynaklar",
-    "followedRow": "İzlenen ülkeler",
-    "tabsRow": "Dashboard sekmeler",
     "fUnlimited": "Sınırsız",
-    "f3": "3",
-    "f10": "10",
-    "f25": "25",
-    "fAllLayers": "Tüm katmanlar",
-    "fLayersNoResilience": "Dayanıklılık hariç tümü",
-    "fStandardCadence": "Standart",
-    "fQuotes30s": "Pazar teklifleri: 30s",
-    "panelsRow": "Etkin paneller",
-    "f40": "40",
-    "f80": "80",
-    "fAll": "Tümü"
+    "noteBelow": "Temel platform ücretsiz kalır. Ücretli planlar equity research, makro analitik, AI briflerini ve kurumsal kullanımı açar."
   },
   "faq": {
     "title": "World Monitor Pro hakkında sık sorulan sorular",
@@ -299,25 +200,27 @@
     "q3": "Enterprise kim için?",
     "a3": "Enterprise, paylaşımlı kullanıma, API'lara, entegrasyonlara, deployment seçeneklerine ve doğrudan desteğe ihtiyacı olan ekipler içindir.",
     "q4": "Pro ile başlayıp daha sonra yükseltebilir miyim?",
-    "a4": "Evet. Pro kişisel kullanım içindir. Pro Business (49,99 $/ay) ticari lisans, veri dışa aktarımı, 25 pano ve günde 250 MCP çağrısı ekler. API planları programlı erişim kapsamına alır ve Enterprise özel dağıtımları kapsamına alır. Yükseltmeler faturalandırma portalı üzerinden yapılır — uygulama adımları size kılavuzluk eder.",
+    "a4": "Evet. Pro kişisel kullanım içindir. Pro Business (49,99 $/ay) ticari lisans, veri dışa aktarımı, 25 pano ve günde 250 MCP çağrısı ekler. API planları programlı erişim kapsamına alır ve Enterprise özel dağıtımları kapsamına alır. Pro'dan Pro Business'a geçmek için oturum açıkken Pro Business'ı seçin: aboneliğiniz geçiş yapar, onaylamadan önce bugünkü tutarı görürsünüz ve fatura dönemi o gün yeniden başlar.",
     "q5": "Bu sadece çatışma izleme için mi?",
     "a5": "Hayır. World Monitor öncelikle hisse piyasaları, makroekonomi, jeopolitik analiz, enerji, altyapı ve daha fazlasını kapsayan küresel bir istihbarat platformudur. Çatışma takibi birçok yetenekten biridir — odak noktası değil.",
     "q6": "Neden temel platform ücretsiz?",
     "a6": "Çünkü halka açık erişim önemli. Ücretli planlar ciddi kullanıcılar ve organizasyonlar için daha derin iş akışlarını finanse eder.",
     "q7": "Hâlâ kendi API anahtarlarımı kullanabilir miyim?",
-    "a7": "Evet. Kendi anahtarlarını getir her zaman çalışır. Pro sadece ayrı hizmetlere kaydolmak zorunda olmadığın anlamına gelir.",
+    "a7": "Evet. Kendi barındırılan bir kopya veya masaüstü uygulama, bizden plan gerekmeksizin kendi anahtarlarınızda çalışır—buna dahil olmak üzere kendi AI'nız: OpenRouter, yerel bir Ollama veya kendi barındırılan bir kopya üzerinde OpenAI API'niz gibi herhangi bir OpenAI uyumlu uç nokta. worldmonitor.app'ta Pro, ayrı hizmetlere kaydolmanız gerekmediği anlamına gelir.",
     "q8": "MCP nedir?",
-    "a8": "MCP, AI ajanlarının — Claude, GPT, özel LLM'lerin — WorldMonitor'ı bir araç olarak kullanmasını sağlar, kayıtlı hizmetleri sorgulayarak. Pro'ya dahil. Enterprise, özel MCP sunucuları ve özel dağıtımlar ekler.",
+    "a8": "MCP, AI ajanlarının — Claude, GPT, özel LLM'lerin — World Monitor'ı bir araç olarak kullanmasını sağlar, kayıtlı hizmetleri sorgulayarak. Pro'ya dahil. Enterprise, özel MCP sunucuları ve özel dağıtımlar ekler.",
     "q9": "Kendi panellerimi oluşturabilir miyim?",
     "a9": "Evet. Pro, Custom Widget Builder içerir — HTML, CSS ve JavaScript'ten paneller oluşturun, AI destekli düzenleme ile.",
-    "q10": "Claude veya GPT'yi WorldMonitor'a bağlayabilir miyim?",
-    "a10": "Evet. MCP Pro'ya dahildir — WorldMonitor'u canlı bir araç olarak Claude, GPT veya MCP uyumlu herhangi bir LLM'ye bağlayın.",
+    "q10": "Claude veya GPT'yi World Monitor'a bağlayabilir miyim?",
+    "a10": "Evet. MCP Pro'ya dahildir — World Monitor'u canlı bir araç olarak Claude, GPT veya MCP uyumlu herhangi bir LLM'ye bağlayın.",
     "q11": "Özet ne kadar kişiselleştirilmiş?",
     "a11": "Cadenceini seç — günlük, iki günlük veya haftalık. Her izlenen haberi uyarı kurallarına ve izleme listene karşı yeniden puanlarız, kaynaklar arasında kopyasız işleriz ve AI Değerlendirmesi ve İzlenecek Sinyallerle birlikte 30'a kadar sıralanmış öğe göndeririz. Kritik olaylar için gerçek zamanlı uyarılar da mevcuttur.",
     "q12": "Yenileme hızı nedir?",
     "a12": "Pro piyasa tekliflerini her 30 saniyede yeniler. Diğer veriler kendi kaynağının ritmini izler. Free standart kaynak ritminde kalır.",
     "q13": "Verilerim nereye gidiyor?",
-    "a13": "Bildirim kanalları durağan durumda AES-256 şifrelidir. Özetler pipeline'ımızı asla redakte edilmeden terk etmez."
+    "a13": "Bildirim kanalları durağan durumda AES-256 şifrelidir. Özetler pipeline'ımızı asla redakte edilmeden terk etmez.",
+    "q14": "ChatGPT veya Claude için zaten para ödüyorum. Pro ne katıyor?",
+    "a14": "Modelinizin bilmediği veriler. Pro size canlı akışlar, gemi ve uçak takibi, piyasa ve çatışma verileri sağlar—bunlar ilişkilendirilmiş ve puanlanmış olup uyarılar ve aranabilir geçmiş içerir. MCP üzerinden kendi ChatGPT veya Claude'unuzu bağlayın ve bu veriler üzerinde çalışır. Her şeyi kendi anahtarlarınızda çalıştırmayı mı tercih edersiniz? World Monitor'u ücretsiz olarak barındırın."
   },
   "finalCta": {
     "title": "Pro ile nasıl başlarım veya satış ekibiyle konuşurum?",
@@ -357,8 +260,9 @@
           "Temel gösterge paneli",
           "Küresel haber akışı",
           "Deprem ve hava durumu uyarıları",
-          "Basit harita görünümü",
-          "3 pano sekmesi"
+          "Resilience dışındaki tüm harita katmanları",
+          "3 pano sekmesi",
+          "Açık kaynak: kendi AI anahtarlarınızla ücretsiz olarak barındırın"
         ],
         "cta": "Başlayın"
       },
@@ -371,8 +275,9 @@
           "İntel belleği — geçmiş arama, zaman çizelgeleri ve benzer olaylar",
           "Fiziksel metaller farklılaşması, mineraller konsantrasyonu ve egemen borç verileri",
           "Planlı AI özeti + uyarı kuralları motoru",
-          "Claude Desktop ve diğer AI istemcileri için MCP + SDK erişimi (50 çağrı/gün)",
-          "Özel parçacıklar ve 10 pano (vs 3)"
+          "ChatGPT, Claude Desktop ve diğer AI istemcilerine canlı World Monitor verileri (MCP, günde 50 çağrı)",
+          "Özel parçacıklar ve 10 pano (vs 3)",
+          "Masaüstü uygulaması için anahtar (2 anahtar)"
         ],
         "highlightFeatures": [
           "Kişisel lisans",
@@ -382,46 +287,51 @@
       "api": {
         "description": "Canlı istihbarat verileri üzerinde dahili araçlar oluşturun",
         "features": [
-          "REST API + resmî SDK'lar (npm, PyPI, RubyGems, Go)",
+          "Tam Pro dashboard dahil (1 adlandırılmış kullanıcı)",
+          "REST API + resmi SDK'lar (npm, PyPI, RubyGems, Go)",
           "Lisans / API anahtarı dahil",
-          "Gerçek zamanlı veri akışları",
-          "Dakikada 60 istek",
-          "Günde 1.000 istek dahil (REST + MCP birleşik; canlı MCP çağrısı 2-3 olarak sayılır)",
-          "Webhook bildirimleri"
+          "Olay webhook'ları ve zamanlanmış uyarılar",
+          "60 istek/dakika",
+          "1.000 istek/gün dahil (REST + MCP birleşik; canlı MCP çağrısı 2-3 sayılır)",
+          "5 webhook aboneliği · 500 teslimat/gün"
         ],
         "highlightFeatures": [
-          "Ticari lisans — kuruluşunuz için"
+          "Ticari kullanım — yalnızca dahili, müşteriye yönelik değil"
         ]
       },
       "enterprise": {
         "description": "Kuruluşlar için özel çözümler",
         "features": [
           "Pro + API'de her şey",
-          "Sınırsız API istekleri",
+          "Paylaşılan ekip panoları",
+          "10.000 API isteği/gün ve özel webhook/feed limitleri (sözleşmeyle daha fazla)",
           "Özel destek",
           "Özel entegrasyonlar",
-          "SLA garantisi",
+          "SLA garantisi (sözleşmeyle)",
           "Şirket içi seçenek",
           "Veri İşleme Anlaşması (DPA)",
           "Satın Alma Siparişi Faturalandırması",
-          "SAML SSO, SCIM",
+          "SAML SSO ve SCIM (sözleşmeyle)",
           "Özel Güvenlik ve Gizlilik Ayarları",
-          "Tamamen beyaz etiketli — gelir paylaşımı ile veya olmadan"
+          "Tamamen beyaz etiketli — gelir paylaşımı ile veya olmadan",
+          "Pano ve MCP üzerinden seyahat riski değerlendirme taslakları"
         ],
         "cta": "Satışla İletişime Geçin"
       },
       "apiBusiness": {
-        "description": "WorldMonitor verileri üzerinde kendi ürününüzü başlatın",
+        "description": "World Monitor verileri üzerinde kendi ürününüzü başlatın",
         "features": [
           "API Starter'daki her şey",
           "R1–R3 müşteriye yönelik ürünler için yeniden dağıtım hakları",
-          "300 istek/dakika",
+          "300 istek/dakika · 25 webhook aboneliği (5.000 teslimat/gün)",
           "Günde 10.000 istek dahil (REST + MCP birleşik; canlı MCP çağrısı 2-3 olarak sayılır)",
           "5 Pro lisansı — herhangi bir kurumsal e-posta alan adına sahip kullanıcıları davet edin",
-          "Öncelikli destek"
+          "Paylaşılan ekip panoları",
+          "Öncelikli destek",
+          "Pano ve MCP üzerinden seyahat riski değerlendirme taslakları"
         ],
         "highlightFeatures": [
-          "Ticari lisans — müşterileriniz için"
+          "Ticari kullanım — müşteriye yönelik ürünlerinizde"
         ]
       },
       "proBusiness": {
@@ -431,8 +341,10 @@
           "Müşteri işleri, iç araçlar ve raporlama için kullanın",
           "Veri dışa aktarma — CSV, JSON ve PDF raporları",
           "25 özel pano (vs 10)",
-          "MCP + SDK: 250 çağrı/gün (vs 50)",
-          "Öncelikli destek"
+          "AI istemcilerinizde canlı veriler: günde 250 MCP çağrısı (50'ye karşılık)",
+          "Masaüstü uygulaması için anahtar (3 anahtar)",
+          "Öncelikli destek",
+          "Pano ve MCP üzerinden seyahat riski değerlendirme taslakları"
         ],
         "highlightFeatures": [
           "Ticari lisans dahil",
@@ -447,7 +359,36 @@
     "axisPersonal": "Kişisel",
     "axisPersonalNote": "bireysel kullanım",
     "axisCommercial": "Ticari",
-    "axisCommercialNote": "iş, müşteriler ve ürünler"
+    "axisCommercialNote": "iş, müşteriler ve ürünler",
+    "cancelAnytime": "Hesabınızdan istediğiniz zaman iptal edebilirsiniz. Ödediğiniz dönemin sonuna kadar erişiminiz devam eder.",
+    "promo": {
+      "stripHeadline": "Kara Cuma: Pro'da %{{savings}} indirim. Ayda {{perMonth}}, yıllık faturalama.",
+      "stripDetail": "Aylık ödemede {{monthlyTotal}} yerine ilk yılınız için {{promoPrice}}. Yılda {{listPrice}} olarak yenilenir. O zamana kadar istediğiniz an iptal ederseniz başka ödeme yapmazsınız.",
+      "stripHeadlineYearlyOnly": "Kara Cuma: Pro Yıllık'ta %{{percent}} indirim.",
+      "stripDetailYearlyOnly": "İlk yılınız için {{promoPrice}}. Yılda {{listPrice}} olarak yenilenir. O zamana kadar istediğiniz an iptal ederseniz başka ödeme yapmazsınız.",
+      "suffixFirstYear": "ilk yıl",
+      "payingMonthly": "aylık ödemede",
+      "badge": "%{{percent}} indirim",
+      "annualNote": "Ayda {{perMonth}}, yıllık faturalama. Daha sonra {{listPrice}}/yıl. Teklif {{date}} tarihinde sona eriyor.",
+      "annualNoteYearlyOnly": "Daha sonra {{listPrice}}/yıl. Teklif {{date}} tarihinde sona eriyor.",
+      "monthlyNote": "Kara Cuma: yıllık seçenekle %{{savings}} indirim",
+      "monthlyNoteYearlyOnly": "Kara Cuma: Pro Yıllık'ta %{{percent}} indirim",
+      "srReferencePrice": "Karşılaştırma:",
+      "srOfferPrice": "Teklif fiyatı:",
+      "stripEnds": "Uzatıldı — {{date}} tarihinde sona eriyor.",
+      "cancelNote": "İstediğiniz zaman iptal edebilirsiniz. İlk yılınız bitmeden iptal ederseniz, tekrar ücretlendirilmeyeceksiniz.",
+      "annualNoteShort": "{{perMonth}}/ay, yıllık olarak faturalandırılır. Daha sonra {{listPrice}}/yıl.",
+      "annualNoteShortYearlyOnly": "Daha sonra {{listPrice}}/yıl."
+    },
+    "selfHost": {
+      "title": "Kendiniz çalıştırın, ücretsiz",
+      "body": "World Monitor açık kaynaktır (AGPL-3.0). Panoyu kendiniz barındırın hiçbir ücret ödemeden ve kendi AI'nızı bağlayın: OpenAI API'niz, OpenRouter, yerel bir Ollama veya herhangi bir OpenAI uyumlu uç nokta. Hesap ve plan gerekmez. Bulutumuzdan sunulan Pro özellikleri için yine de Pro masaüstü anahtarı gerekir.",
+      "link": "Kendi barındırma kılavuzu"
+    },
+    "wechatPass": {
+      "cta": "WeChat Pay ile Ödeme Yapın",
+      "note": "Çin anakarasında 30 günlük Pro için ¥199, bir kez ödenir. Otomatik yenilenmez."
+    }
   },
   "welcome": {
     "meta": {
@@ -457,7 +398,7 @@
       "ogDescription": "World Monitor: gerçek zamanlı jeopolitik istihbarat panosu. Çatışmalar, gemiler, uçuşlar, piyasalar ve siber için ücretsiz canlı harita; API ve MCP ile."
     },
     "nav": {
-      "useCases": "Korelasyonlar",
+      "useCases": "Kullanım örnekleri",
       "firstFive": "İlk 5 dakika",
       "depth": "Derinlik",
       "pricing": "Fiyatlandırma",
@@ -476,17 +417,17 @@
       "sub": "Haber olduğunda, zaten biliyordun.",
       "ctaPrimary": "Panoyu başlat",
       "ctaFree": "Ücretsiz · Kayıt yok · Saniyeler içinde yüklenir",
-      "ctaSecondary": "İnsanlar bunu nasıl kullanıyor ↓",
       "trustUsers": "2M+ kullanıcı",
       "trustOpenSource": "Açık kaynak · AGPL-3.0",
       "screenshotAlt": "World Monitor canlı istihbarat panosu — çatışma, nakliye ve pazar katmanları olan global harita",
-      "plateNote": "Canlı haritadan yakalandı — açmak için tıkla",
+      "plateNote": "Pano anlık görüntüsü — canlı haritayı aç",
       "trustBuild": "Buna katkıda bulun:",
-      "positioningLink": "WorldMonitor açık kaynaklı bir Palantir değil",
+      "positioningLink": "World Monitor açık kaynaklı bir Palantir değil",
       "asOf": "{{date}} itibarıyla",
       "whatIsTitle": "World Monitor Nedir?",
       "whatIsBody": "World Monitor, 2M+ kişi tarafından kullanılan ücretsiz ($0), açık kaynaklı (AGPL-3.0) bir paneldir. {{feeds}} haber ve OSINT akışını {{providers}} atfedilen sağlayıcıdan {{mapLayers}} harita katmanı türüyle tek bir canlı dünya haritasına aktarır; jeopolitik, piyasalar, denizcilik, havacılık ve siber alanları kapsar. Bunları ilişkilendirerek yakınsayan olayları başlıklardan önce ortaya çıkarır. Her rakam kaynaklıdır ve her yöntem belgelenmiştir.",
-      "whatIsBestFor": "Canlı jeopolitik sinyallere ihtiyaç duyan analistler, gazeteciler, trader'lar ve geliştiriciler için ideal."
+      "whatIsBestFor": "Canlı jeopolitik sinyallere ihtiyaç duyan analistler, gazeteciler, trader'lar ve geliştiriciler için ideal.",
+      "ctaPro": "Pro {{price}}/ay'dan"
     },
     "live": {
       "eyebrow": "Şu anda canlı",
@@ -494,7 +435,7 @@
       "subtitle": "World Monitor'un gece gündüz izlediği yüz artı sinyal arasından dört tanesi.",
       "liveBadge": "Canlı",
       "pulseBadge": "Yayımlanan pulse {{date}}",
-      "refreshNote": "Yenilemek için JavaScript'i etkinleştirin — yukarıdaki yayımlanan pulse bunu olmadan da kullanılabilir kalır.",
+      "refreshNote": "Yenilemek için JavaScript'i etkinleştirin — yayımlanan World Monitor pulse'u JavaScript olmadan da kullanılabilir.",
       "cardHeadlines": "Üst sinyaller",
       "cardCii": "İstikrarsızlık endeksi",
       "ciiNote": "Ülke başına 12 füzyone sinyal",
@@ -506,7 +447,9 @@
       "marketWeakest": "En zayıf",
       "trendRising": "yükselen",
       "trendFalling": "düşen",
-      "trendStable": "istikrarlı"
+      "trendStable": "istikrarlı",
+      "situationLink": "Durumu izleyin: krizler, başlıklar, dar geçitler ve kesintiler tek bir panelde",
+      "pizzaIndexLink": "Pentagon Pizza Endeksi: Pentagon çevresindeki pizzacıların yoğunluğu"
     },
     "moments": {
       "eyebrow": "Korelasyon motoru",
@@ -585,13 +528,13 @@
       "f4Title": "Lensini seç",
       "f4Desc": "Dünya, Teknoloji, Finans, Emtia, Enerji veya Happy — aynı motor, altı ayarlanmış monitor, bir tık uzakta.",
       "f5Title": "Belki onda birini gördün",
-      "f5Desc": "Harita masaüstünde açıldığında, {{defaultOnLayers}} / {{mapLayers}} harita katmanı türünden, yaklaşık {{defaultOnLayerPct}}% açık duruma getirilir. Geri kalanlar dünya hareket ettikçe ortaya çıkar: uydu geçişleri, GPS jamming, AIS boşluklarından işaretlenen karanlık gemiler, protesto kümeleri ve sivil savunma siren uyarıları. Çoğu katman menüsünden veya ⌘K paletinden açılabilir.",
+      "f5Desc": "Harita masaüstünde açıldığında, {{defaultOnLayers}} / {{mapLayers}} harita katmanı türünden, yaklaşık %{{defaultOnLayerPct}} açık duruma getirilir. Geri kalanlar dünya hareket ettikçe ortaya çıkar: uydu geçişleri, GPS jamming, AIS boşluklarından işaretlenen karanlık gemiler, protesto kümeleri ve sivil savunma siren uyarıları. Çoğu katman menüsünden veya ⌘K paletinden açılabilir.",
       "cta": "Kronometreyi başlat"
     },
     "depth": {
       "eyebrow": "Kapak altında",
       "title": "World Monitor veri modeli ne kadar derindir?",
-      "sub": "Aşağıdaki her sayı bugün panosunda canlıdır — bir yol haritası değil.",
+      "sub": "World Monitor veri modelindeki her sayı bugün dashboard'da canlı — bir yol haritası değil.",
       "s1l": "Harita katmanı türleri",
       "s2l": "Haberler ve OSINT kaynakları",
       "s3l": "Atfedilen sağlayıcılar",
@@ -610,7 +553,7 @@
       "n1Title": "Uydu izleme",
       "n1Desc": "SGP4 ile tarayıcıda hesaplanan canlı yörünge konumları her 3 saniyede güncelleniyor — CelesTrak'tan askeri ve Yer gözlem uyduları, 2 saatte bir yenileniyor.",
       "n2Title": "GPS müdahale bölgeleri",
-      "n2Desc": "Uçak raporlarından günlük RF-parazit haritası: en az 2% oranında uçağın bozulmuş GPS gördüğü hücreler işaretlenir, 10% üzerindekiler yüksek olarak işaretlenir. Hücreler bu raporlardan günde bir kez yeniden oluşturulan altıgenlerdir; bu nedenle harita uçuşların son gün içinde karıştırma veya yanıltmaya maruz kaldığı yerleri gösterir, bu dakikayı değil.",
+      "n2Desc": "Uçak raporlarından günlük RF-parazit haritası: en az %2 oranında uçağın bozulmuş GPS gördüğü hücreler işaretlenir, %10 üzerindekiler yüksek olarak işaretlenir. Hücreler bu raporlardan günde bir kez yeniden oluşturulan altıgenlerdir; bu nedenle harita uçuşların son gün içinde karıştırma veya yanıltmaya maruz kaldığı yerleri gösterir, bu dakikayı değil.",
       "n3Title": "Boğaz geçiş istihbaratı",
       "n3Desc": "Hormuz, Süveyş, Bab el-Mendeb ve 10 kanaldan daha fazlasından geçen gemi sayıları — kesinti puanlaması ile.",
       "n4Title": "AI veri merkezi haritası",
@@ -618,7 +561,7 @@
       "n5Title": "Denizaltı kabloları",
       "n5Desc": "{{submarineCables}} interneti taşıyan denizaltı kablosu, kesinti ve tehdit sinyalleriyle üst üste.",
       "n6Title": "Protesto izleme",
-      "n6Desc": "ACLED ve GDELT'ten protesto tespiti; aynı gün içinde aynı 0,1° hücrede bir kaynaktan gelen raporlar tek bir olaya birleştirilir — sinyal, söylenti değil.",
+      "n6Desc": "GDELT'ten protesto tespiti; aynı gün içinde aynı 0,1° hücrede bir kaynaktan gelen raporlar tek bir olaya birleştirilir — sinyal, söylenti değil.",
       "faith": "Sayılara körü körüne inanmayın —",
       "faithCta": "uygulamayı açın ve sayın.",
       "faithNote": "Kaynaklar her panelde gösterilmiştir."
@@ -626,7 +569,7 @@
     "agents": {
       "eyebrow": "İnşaatçılar & AI ajanları için",
       "title": "World Monitor'ı kendi yığınımdan nasıl geliştirim?",
-      "sub": "Haritadaki her şey aynı zamanda bir API'dir. MCP üzerinden Claude'a {{mcpTools}} canlı araçla bağlayın, herhangi bir yerden REST uç noktalarını çağırın veya Python, Ruby, Go ya da JavaScript için yerel bir istemci yükleyin — kodunuz eğitim verisi anıları yerine canlı verilerle araştırma yapar. MCP erişimi Pro ile gelir, ${{proMonthlyPrice}}/ay'dan.",
+      "sub": "Haritadaki her şey aynı zamanda bir API'dir. MCP üzerinden Claude'a {{mcpTools}} canlı araçla bağlayın, herhangi bir yerden REST uç noktalarını çağırın veya Python, Ruby, Go ya da JavaScript için yerel bir istemci yükleyin — kodunuz eğitim verisi anıları yerine canlı verilerle araştırma yapar. Ücretsiz bir hesap günde en fazla 5 önbellekli MCP çağrısı alır. Pro bu sınırı yükseltir ve canlı veri araçlarının kilidini açar, ${{proMonthlyPrice}}/ay'dan.",
       "b1": "{{mcpTools}} MCP aracı — risk puanları, dar geçitler, çatışmalar, pazar, kısa raporlar",
       "b2": "Belgelenmiş REST API — bir OpenAPI 3.1 spec'i, bir anahtarla",
       "b3": "npm, PyPI, RubyGems ve Go'da resmi SDK'lar — sıfır bağımlılık, MCP-first",
@@ -650,31 +593,32 @@
       "title1": "Ücretsiz gözlemcilik istasyonudur.",
       "title2": "Pro operasyon odasıdır.",
       "sub": "Dashboard 0$ ile ücretsizdir — Resilience dışında her harita katmanı, kaydolmaya gerek yok. Pro, karar katmanını ekler.",
-      "freeTitle": "Ücretsiz",
+      "freeTitle": "Ücretsiz plan",
       "freeDesc": "Ücretsiz katman tam bir üründür, deneme sürümü değil. Resilience dışında her harita katmanı, altı monitörün tamamı — kaydolmaya gerek yok, deneme saati yok.",
       "freeF1": "Resilience hariç tüm harita katmanları ve seçilmiş beslemeler",
       "freeF2": "Ülke brifler, sıcak noktalar, istikrarsızlık puanları",
       "freeF3": "Boğazlar, kablolar, kaskad analizi",
       "freeF4": "Son dakika uyarı hattı & izleme listeleri",
-      "proTitle": "Pro",
-      "proDesc": "Harekete geç. Yukarıdaki anlarda kullanılan karar katmanı:",
+      "proTitle": "Pro planı",
+      "proDesc": "World Monitor Pro ile canlı sinyallere göre harekete geçin:",
       "proF1": "WM Analyst — canlı hizmetler arasında sohbet et, alıntılarla birlikte",
       "proF2": "Senaryo motoru & Rota Gezgini — aksamaları başlamadan önce simüle edin",
       "proF3": "Kişisel AI özeti — günlük, günde iki kez veya haftalık olarak Slack, Telegram veya e-posta'ya",
       "proF4": "MCP, REST API ve resmi SDK'lar — tek anahtarla canlı araçlar",
       "proF5": "Kendi panelleriniz için özel widget oluşturucu",
       "cta": "Planları & fiyatlandırmayı görmek",
-      "note": "Başlangıç fiyatı $39,99/ay · Yıllık ödeme ile 3 ay ücretsiz"
+      "note": "Başlangıç fiyatı $39,99/ay · Yıllık ödeme ile 3 ay ücretsiz",
+      "disclaimer": "World Monitor yalnızca bilgilendirme amaçlıdır ve finans, yatırım, hukuk, güvenlik veya emniyet konularında tavsiye niteliği taşımaz. Gördüklerinizi doğrulayın ve bir hatanın kayba veya zarara yol açabileceği kararları vermeden önce yetkin bir uzmana danışın."
     },
     "faq": {
       "eyebrow": "Ek koşul yok",
       "title": "World Monitor hakkında yaygın sorular nelerdir?",
       "q1": "World Monitor gerçekten ücretsiz mi?",
-      "a1": "Evet. Canlı harita hiçbir kayıt ve deneme süresi olmaksızın 0 $ tutarındadır: {{mapLayers}} harita katmanı türü, Resilience hariç hepsi, ve küratörlü feed'ler, ülke briefler, breaking uyarıları ve izleme yüzeyleri. Pro, feed'leri destekler: WM Analyst, senaryo motorunu, Route Explorer'ı, planlı özet bilgileri, AI istemcileri için MCP erişimini ve Resilience harita katmanını ekler. Reklam yok ve hesap olmadığı için satmak için kullanıcı verisi yok.",
+      "a1": "Evet. Canlı harita hiçbir kayıt ve deneme süresi olmaksızın 0 $ tutarındadır: {{mapLayers}} harita katmanı türü, Resilience hariç hepsi, ve küratörlü feed'ler, ülke briefler, breaking uyarıları ve izleme yüzeyleri. Pro, feed'leri destekler: WM Analyst, senaryo motorunu, Route Explorer'ı, planlı özet bilgileri, AI istemcileri için daha yüksek limitli MCP erişimini (ücretsiz bir hesap günde en fazla 5 önbellekli çağrı alır) ve Resilience harita katmanını ekler. Reklam yok ve hesap olmadığı için satmak için kullanıcı verisi yok.",
       "q2": "Global istihbarat panosu nedir?",
       "a2": "Çoğu aracın ayrı tuttuğu sinyalleri birleştiren tek bir canlı görünüm: çatışma olayları, gemi ve uçak takibi, nakliye darboğazları, uyduları, denizaltı kabloları, boru hatları, pazarlar ve siber tehditleri — tek bir gerçek zamanlı dünya haritasında, AI puanlandırması ve özetleriyle. World Monitor ücretsiz olanıdır.",
       "q3": "Veriler nereden geliyor?",
-      "a3": "{{providers}} atfedilen sağlayıcıdan. Adı geçenler arasında çatışma için ACLED ve UCDP, canlı gemiler için AISStream, uçaklar için OpenSky, yangınlar için NASA FIRMS, depremler için USGS, pazar ve makro için IMF, BIS, FRED ve Finnhub — ayrıca seçilmiş haber akışları yer almaktadır. Her panel kaynaklarını ve zaman damgalarını satır içinde alıntılamaktadır.",
+      "a3": "{{providers}} atfedilen sağlayıcıdan. Adı geçenler arasında çatışma için GDELT ve UCDP, canlı gemiler için AISStream, uçaklar için OpenSky, yangınlar için NASA FIRMS, depremler için USGS, pazar ve makro için IMF, BIS, FRED ve Finnhub — ayrıca seçilmiş haber akışları yer almaktadır. Her panel kaynaklarını ve zaman damgalarını satır içinde alıntılamaktadır.",
       "q4": "Hormuz veya Bab el-Mandeb gibi darboğazları gerçek zamanlı olarak izleyebilir miyim?",
       "a4": "Evet. Hormuzu ve Bab el-Mandeb'den Süveyş'e kadar boğazlar ve kanallar olmak üzere {{chokepoints}} darboğaz, canlı AIS gemi sayılarıyla, haftalık transit değişimiyle ve kesinti puanlamasıyla izlenmektedir — yoğunluk anormallikleri her darboğazın hareketli taban çizgisine karşı işaretlenir.",
       "q5": "Bu, Liveuamap gibi bir çatışma haritasından nasıl farklı?",
@@ -686,7 +630,7 @@
       "q8": "Hesaba ihtiyacım var mı?",
       "a8": "Hayır. Pano kaydolmadan anında çalışır. Bir hesap yalnızca Pro'ya yükselttikten sonra veya cihazlar arasında ayarları senkronize etmek istediğinizde önemlidir.",
       "q9": "Açık kaynaklı mı?",
-      "a9": "Evet — GitHub'da AGPL-3.0 altında açık kaynaklı: kodu okuyun, kendi sunucunuzda barındırın veya üzerine kurun. Windows, macOS ve Linux için yerel masaüstü uygulamaları ve duvar ekranları için Android TV uygulaması da mevcuttur.",
+      "a9": "Evet — GitHub'da AGPL-3.0 altında açık kaynak: kodu okuyun, kendi barındırın veya üzerine inşa edin. Pro ve Pro Business masaüstü anahtarları içerir, böylece kendi masaüstü yapınız Pro bulut verilerini yükleyebilir; Docker kopyaları kendi verileri üzerinde çalışır. Windows, macOS ve Linux için yerel masaüstü uygulamalar ve duvar ekranları için Android TV uygulaması da mevcuttur Enterprise sözleşmesiyle.",
       "q10": "World Monitor neden Palantir değil?",
       "a10": "Palantir, bir kurumun kendi verilerini o kurum içinde operasyonel hale getirir. World Monitor ise ters yönden başlar: halka açık verileri toplar, normalleştirir, ilişkilendirir ve izler, ardından bu istihbarat katmanını ücretsiz bir pano ve açık kaynak kod aracılığıyla yayınlar. Farklı görev, farklı ürün.",
       "q11": "Hangi World Monitor lisansına ihtiyacım var?",
@@ -696,8 +640,8 @@
       "a12": "World Monitor ücretsiz ve açık kaynaklı bir seçenektir: adı belirtilen {{providers}} sağlayıcıdan gelen {{feeds}} haber ve OSINT akışını, {{mapLayers}} harita katmanı türüne sahip tek bir canlı dünya haritasında yayınlar; jeopolitik, piyasalar, denizcilik, havacılık ve siber alanları kapsar. Bunları ilişkilendirir, böylece aynı anda gelişen aksaklıklar manşetlere çıkmadan önce görünür hale gelir. Diğer araçlarla karşılaştırmak için worldmonitor.app/compare/best-geopolitical-risk-dashboards adresine bakın."
     },
     "cta": {
-      "title": "Dünya haritasını izlemeye nasıl başlarım?",
-      "subtitle": "worldmonitor.app/dashboard'u herhangi bir tarayıcıda $0'a, hesap olmadan açın: {{mapLayers}} harita katmanı türü, Resilience dışında hepsi ücretsiz olarak açılabilir. Herhangi bir ülkenin brifingini görmek için tıklayın veya komut paletine erişmek için ⌘K / Ctrl-K tuşlarına basın. Harita bu sayfayı okurken güncellenmeye devam etmiştir.",
+      "title": "Dünya haritası sizi beklemez.",
+      "subtitle": "Bu sayfayı okurken her şey hareket etmeye devam ediyor — boğazlar, kritik bölgeler, piyasalar, seçilmiş haberler. Bunlardan biri yarının manşet haberi olacak.",
       "button": "İlk olarak bul",
       "note": "Ücretsiz · Kaydolmaya gerek yok · Saniyeler içinde yüklenir",
       "secondary": "Veya Pro planlarını görmek →"
@@ -711,22 +655,34 @@
       "chokepointTitle": "Bir boğazı kontrol edin",
       "chokepointDesc": "{{chokepoints}} kritik deniz dar geçidinde kesinti durumunu, gemi akışlarını ve riski inceleyin.",
       "countryRiskTitle": "Bir ülke riski hareketini açıklayın",
-      "countryRiskDesc": "Bir ülkenin değişiminin ardındaki siyasi, güvenlik, ekonomik ve dayanıklılık sinyallerini izleyin; dayanıklılık {{resilienceRanked}} ülke için sıralandı.",
-      "open": "Kanıt görüntüle"
+      "countryRiskDesc": "Bir ülkedeki değişimin ardındaki siyasi, güvenlik, ekonomik ve dayanıklılık sinyallerini izleyin. {{resilienceUniverse}} ülkenin {{resilienceRanked}} tanesi, yani yaklaşık %{{resilienceRankedPct}}, için dayanıklılık sıralaması bulunur. Böylece bir hareket, yalnızca bu haftanın haber başlıklarına göre değil, o ülkenin uzun vadeli yapısal temeline göre yorumlanabilir.",
+      "open": "Kanıt görüntüle",
+      "workflow": "Adım adım iş akışı"
+    },
+    "voices": {
+      "eyebrow": "Kendi sözleriyle",
+      "title": "İnsanlar World Monitor hakkında ne diyor",
+      "sub": "{{countries}} ülkede {{users}} kişi World Monitor’ü kullandı. The Atlantic 14 Mart 2026 tarihinde, El País ise iki gün sonra World Monitor hakkında yazdı. WIRED, The Economic Times, Arabian Business ve L'Orient Today de haber yaptı. İşte basının ve bazı kullanıcıların söyledikleri.",
+      "translatedJa": "Japoncadan çevrildi",
+      "prev": "Önceki alıntılar",
+      "next": "Daha fazla alıntı"
     }
   },
   "whatsNew": {
     "eyebrow": "Gemi sevkiyat günlüğü",
-    "title": "WorldMonitor'daki yenilikler",
+    "title": "World Monitor'daki yenilikler",
     "subtitle": "Son 30 gündeki yeni özellikler — düzeltmeler ve altyapı güncellemeleri dahil değil.",
-    "proTag": "PRO",
-    "m1": "Fiziksel premium farklılaşma endeksi — SGE vs COMEX, geçmiş verileriyle birlikte",
-    "m2": "Emtia tedarik kırılganlığı sıralaması — darboğaz bağımlılığı yayılımı",
-    "m3": "Mineral üretim konsantrasyonu ve savunma endüstrisi temeli",
-    "m4": "Beş faktörlü dayanıklılık karne sistemleri gösterge düzeyinde puanlarla",
-    "m5": "Özel Telegram kanal izleme listeleri",
-    "m6": "Şifre anahtarı ile oturum açma",
-    "m7": "AI ajanları panoyu yönlendirebilir — paneller, sekmeler, harita katmanları ve görevler",
-    "m8": "Daha zengin ülke dayanıklılığı sayfaları"
+    "proTag": "Pro",
+    "m1": "ChatGPT uygulaması — tam ekran haber ve ülke görünümleriyle ChatGPT içinde World Monitor, ayrıca Claude yan panel görünümleri ve Antigravity eklentisi",
+    "m2": "Orbital Watch — görüntüleme uydularının herhangi bir noktanın üzerinden ne zaman geçtiği; arşiv görüntüleri, önce-sonra karşılaştırması ve haritada geçiş izleriyle",
+    "m3": "Canlı Hürmüz ve Babülmendep Boğazları AIS izleyicisi — tanker geçişleri, Füceyre baypas akışları ve Umman Körfezi'nde gemiden gemiye aktarma harita katmanı",
+    "m4": "Yüzen Yapay Zekâ Analisti — her zaman haritanın yanında; panelleri açar, katmanları değiştirir ve satır içi Geri Al özelliğiyle ülkelere yakınlaştırır, ayrıca ücretsiz önizleme sunar",
+    "m5": "İstihbarat bulgusu uyarıları — tüm uyarı kanallarında sinyal yakınsaması, hız sıçramaları ve askeri hareketlilik artışları için otomatik uyarılar",
+    "m6": "Medya Perspektifi paneli — her ülkedeki yayın kuruluşlarının bir haberi nasıl çerçevelediği ve herhangi bir ülkenin yurt dışında nasıl yansıtıldığı",
+    "m7": "Tarihsel istihbarat hafızası — ülke derinlemesine incelemeleri ve yapay zekâ analisti benzer geçmiş olayları hatırlatır",
+    "m8": "Ulusal hava trafiği çöküşü uyarıları — ABD, Birleşik Krallık, Fransa, Almanya, İspanya veya İtalya'da hava yolu kalkışları çöktüğünde gerçek zamanlı uyarılar"
+  },
+  "sourceMarquee": {
+    "label": "İzlediğimiz kaynaklar"
   }
 }

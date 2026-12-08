@@ -7,7 +7,9 @@ _本方法论由 World Monitor 创始人 [Elie Habib](https://www.worldmonitor.a
 
 ## 从这里开始
 
-地图上约有 150 条油气管道，入选标准是"关掉它会出事"——Nord Stream、Druzhba、Power of Siberia、BTC、Trans-Alaska，以及其余那些能把一场地区争端变成整块大陆能源问题的动脉。
+地图上约有 600 条油气管道，入选标准是"关掉它会出事"——Nord Stream、Druzhba、Power of Siberia、BTC、Trans-Alaska，以及其余那些能把一场地区争端变成整块大陆能源问题的动脉。
+
+该注册表列在**油气管道状态**（Oil & Gas Pipeline Status）面板中并绘制在地图上。在面板或平面地图上选择一条管道会打开其证据抽屉；地球视图和 SVG 备用地图绘制管道但不提供该抽屉。
 
 ### 决定这里一切的那条规则
 
@@ -80,7 +82,8 @@ _本方法论由 World Monitor 创始人 [Elie Habib](https://www.worldmonitor.a
 ## 新鲜度 SLA
 
 - 管道登记表字段（几何信息、运营商、容量）：35 天
-- 管道公开徽章（派生状态）：24 小时；在 48 小时自动衰减为 `stale`，并在 7 天后从"活跃中断"计数中排除
+- 管道公开徽章（派生状态）：每次读取时重新派生。`REDUCED` 和 `OFFLINE` 需要最近 14 天内的证据；证据更旧时显示 `DISPUTED`。`FLOWING` 不会因证据老化而失效。
+- 证据（`lastEvidenceUpdate` 及其证据包）：人工整理。每周的种子任务原样重新发布整理好的 JSON，不会更新证据日期，因此种子任务成功并不代表证据已刷新。请依据有日期的来源重新核实条目，并在同一次变更中更新证据日期。一旦超过 14 天的证据导致徽章降级，`/api/health` 会对 `pipelinesGas` 或 `pipelinesOil` 报告 `STALE_CONTENT`：即 `REDUCED` 条目，或有运营商声明、制裁引用、或合同已到期或暂停的 `OFFLINE` 条目。仅有媒体来源的 `OFFLINE` 条目无论证据新旧都显示 `DISPUTED`，已取消或已关闭的管道也不会衰减，因此两者都不影响健康状态。
 
 ## 已知限制
 

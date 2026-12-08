@@ -1,15 +1,26 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 import { VitePWA } from 'vite-plugin-pwa';
+import { appChunkRuntimeCache, createDashboardPrecache } from './shared/pwa-precache';
 import type { OutputBundle } from 'rollup';
-import { resolve, dirname, extname, basename } from 'path';
+import { resolve, dirname, extname, basename, posix, relative, isAbsolute } from 'path';
 import { mkdir, readFile, writeFile } from 'fs/promises';
+import { statSync } from 'fs';
 import { brotliCompress } from 'zlib';
 import { promisify } from 'util';
 import pkg from './package.json';
 import { getSentryBuildMetadata } from './shared/sentry-build-metadata';
+import { closeExternalProxyRules, installE2eOutboundFetchGuard } from './shared/e2e-dev-network-guard';
+import { removeSourceMaps, shouldEmitPublicSourceMaps, viteSourcemapSetting } from './shared/source-map-policy';
+import { isAnalyticsBuildEnabled, stripUmamiScriptTagsInDir } from './shared/analytics-static-pages';
 import { appendChunkOwnership, chunkHasFirstPartyModule } from './shared/chunk-ownership';
+import {
+  createSkewProtectionRenderBuiltUrl,
+  createVercelSkewProtectionPlugin,
+  resolveVercelSkewDeploymentId,
+} from './shared/vercel-skew-protection';
 import { VARIANT_META, type VariantMeta } from './src/config/variant-meta';
+import { CLIENT_COMPAT } from './src/bootstrap/client-compat';
 import {
   WEB_DASHBOARD_VARIANTS,
   renderVariantDashboardHtml,
@@ -120,14 +131,14 @@ const PANEL_CLUSTER: Record<string, PanelChunkName> = {
   ChokepointStrip: 'panels-energy', EnergyComplex: 'panels-energy',
   EnergyCrisis: 'panels-energy', EnergyDisruptions: 'panels-energy',
   EnergyRiskOverview: 'panels-energy', FuelPrices: 'panels-energy',
-  FuelShortage: 'panels-energy', Hormuz: 'panels-energy',
+  FuelShortage: 'panels-energy', GridDisruptionClock: 'panels-energy', Hormuz: 'panels-energy',
   OilInventories: 'panels-energy', PipelineStatus: 'panels-energy',
   StorageFacilityMap: 'panels-energy', RenewableEnergy: 'panels-energy',
   // Defense / military / aviation
   AirlineIntel: 'panels-defense', DefensePatents: 'panels-defense',
   OrefSirens: 'panels-defense', StrategicPosture: 'panels-defense',
   StrategicRisk: 'panels-defense', ThermalEscalation: 'panels-defense',
-  UcdpEvents: 'panels-defense',
+  UcdpEvents: 'panels-defense', UkmtoIncidents: 'panels-defense',
   // News / feeds / briefs
   BreakthroughsTicker: 'panels-news', ClimateNews: 'panels-news',
   DailyMarketBrief: 'panels-news', GdeltIntel: 'panels-news',
@@ -149,15 +160,17 @@ const PANEL_CLUSTER: Record<string, PanelChunkName> = {
   // in this cluster — splitting them across clusters caused TDZ on init.
   ChatAnalyst: 'panels-intel', CII: 'panels-intel',
   Cascade: 'panels-intel', Correlation: 'panels-intel',
-  CountryBrief: 'panels-intel', CountryBriefPage: 'panels-intel',
+  CountryBrief: 'panels-intel',
   CountryDeepDive: 'panels-intel',
   CrossSourceSignals: 'panels-intel', CustomWidget: 'panels-intel',
   Deduction: 'panels-intel',
+  MediaPerspective: 'panels-intel',
   DisasterCorrelation: 'panels-intel',
   EconomicCorrelation: 'panels-intel',
   EscalationCorrelation: 'panels-intel',
   MilitaryCorrelation: 'panels-intel',
   Forecast: 'panels-intel',
+  InvestigationWarRoom: 'panels-intel',
   HeroSpotlight: 'panels-intel', Insights: 'panels-intel',
   LiveWebcams: 'panels-intel', McpData: 'panels-intel',
   Monitor: 'panels-intel', PinnedWebcams: 'panels-intel',
@@ -165,7 +178,7 @@ const PANEL_CLUSTER: Record<string, PanelChunkName> = {
   RegionalIntelligenceBoard: 'panels-intel',
   Regulation: 'panels-intel',
   // Disasters / climate / connectivity / society
-  ClimateAnomaly: 'panels-risk', Counters: 'panels-risk',
+  ClimateAnomaly: 'panels-risk', ReservoirLevels: 'panels-risk', Counters: 'panels-risk',
   DiseaseOutbreaks: 'panels-risk',
   Displacement: 'panels-risk', GeoHubs: 'panels-risk',
   Giving: 'panels-risk', InternetDisruptions: 'panels-risk',
@@ -189,7 +202,7 @@ function panelKeyForComponentId(id: string): string | null {
   if (!match) return null;
   const fileBase = match[1];
   if (fileBase === 'Panel') return null;
-  if (fileBase === 'CountryBriefPage' || fileBase === 'RegionalIntelligenceBoard') return fileBase;
+  if (fileBase === 'RegionalIntelligenceBoard') return fileBase;
   if (fileBase.endsWith('Panel')) return fileBase.slice(0, -'Panel'.length);
   return null;
 }
@@ -227,9 +240,58 @@ function brotliPrecompressPlugin(): Plugin {
   };
 }
 
-// Public pages whose title, description and canonical are their own; the
-// dashboard brand meta below would otherwise mark them duplicates of /dashboard.
-const PAGES_WITH_OWN_HEAD_META = new Set(['verify.html']);
+// Fail-safe for builds whose maps must not be served: after every other plugin
+// (including the Sentry upload and its own deletion) has finished, delete any
+// source map left anywhere in the output, including copied public/ trees.
+function stripPrivateSourceMapsPlugin(): Plugin {
+  let outDir = 'dist';
+  return {
+    name: 'wm-strip-private-source-maps',
+    apply: 'build',
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    closeBundle: {
+      order: 'post',
+      sequential: true,
+      async handler() {
+        const removed = await removeSourceMaps(outDir);
+        if (removed.length > 0) {
+          console.warn(`[wm-strip-private-source-maps] removed ${removed.length} source map(s) from ${outDir}`);
+        }
+      },
+    },
+  };
+}
+
+function stripStaticUmamiTagsPlugin(): Plugin {
+  let outDir = 'dist';
+  return {
+    name: 'wm-strip-static-umami-tags',
+    apply: 'build',
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    closeBundle: {
+      order: 'post',
+      sequential: true,
+      async handler() {
+        const rewritten = await stripUmamiScriptTagsInDir(outDir);
+        console.log(`[wm-strip-static-umami-tags] removed the Umami tag from ${rewritten.length} page(s) in ${outDir}`);
+      },
+    },
+  };
+}
+
+// Pages whose title, description and canonical are their own; the dashboard
+// brand meta below would otherwise mark them duplicates of /dashboard, or title
+// standalone sign-in/MCP tabs as the live world map dashboard.
+const PAGES_WITH_OWN_HEAD_META = new Set([
+  'verify.html',
+  'desktop-sign-in.html',
+  'mcp-grant.html',
+  'mcp-upgrade.html',
+]);
 
 function htmlVariantPlugin(activeMeta: VariantMeta, activeVariant: string, isDesktopBuild: boolean): Plugin {
   return {
@@ -292,6 +354,10 @@ function htmlVariantPlugin(activeMeta: VariantMeta, activeVariant: string, isDes
       // Web builds use 'full' favicons in HTML; runtime JS swaps them per hostname.
       if (activeVariant !== 'full') {
         result = result
+          .replace(
+            /<link rel="icon" type="image\/png" sizes="96x96" href="\/favico\/android-chrome-96x96\.png" \/>/g,
+            `<link rel="icon" type="image/png" sizes="192x192" href="/favico/${activeVariant}/android-chrome-192x192.png" />`
+          )
           .replace(/\/favico\/favicon/g, `/favico/${activeVariant}/favicon`)
           .replace(/\/favico\/apple-touch-icon/g, `/favico/${activeVariant}/apple-touch-icon`)
           .replace(/\/favico\/android-chrome/g, `/favico/${activeVariant}/android-chrome`)
@@ -409,10 +475,10 @@ function variantDashboardHtmlPlugin(): Plugin {
 }
 
 function shouldDeferDashboardStylesheet(tag: string, bundle: OutputBundle): boolean {
-  const href = tag.match(/\bhref=["']([^"']+\.css)["']/i)?.[1];
+  const href = tag.match(/\bhref=["']([^"']+\.css(?:\?[^"']*)?)["']/i)?.[1];
   if (!href) return false;
 
-  const bundleKey = href.replace(/^\//, '');
+  const bundleKey = href.replace(/^\//, '').split('?')[0]!;
   const asset = bundle[bundleKey];
   if (!asset || asset.type !== 'asset') return false;
 
@@ -425,9 +491,9 @@ function shouldDeferDashboardStylesheet(tag: string, bundle: OutputBundle): bool
 // Rewrite large render-blocking dashboard <link rel=stylesheet> tags into a
 // deferred form (media="print" + data-wm-deferred-style="dashboard") plus a
 // <noscript> copy of the original blocking link, so the ~492KB app CSS no
-// longer blocks first paint. src/main.ts activateDeferredDashboardStyles()
-// flips media -> "all" at startup; the attribute name + values written here MUST
-// stay in lockstep with that runtime selector. Only assets >=100KB are deferred
+// longer blocks first paint. src/bootstrap/dashboard-styles.ts flips media
+// -> "all" at startup and holds the skeleton->app swap until the sheet loads;
+// the attribute name + value written here MUST stay in lockstep with its selector. Only assets >=100KB are deferred
 // (shouldDeferDashboardStylesheet) so small stylesheets stay blocking; links
 // that already set media= (an intentionally print/screen-scoped sheet) or are
 // already deferred are skipped. NOTE: during the defer window only the UNLAYERED
@@ -435,7 +501,7 @@ function shouldDeferDashboardStylesheet(tag: string, bundle: OutputBundle): bool
 // future *unconditional* inline rule will beat the bundle (see PR #4346) — keep
 // inline rules scoped to a transient/closed state.
 function deferDashboardStylesheetLinks(html: string, bundle: OutputBundle): string {
-  return html.replace(/<link\b(?=[^>]*\brel=["']stylesheet["'])(?=[^>]*\bhref=["'][^"']+\.css["'])[^>]*>/gi, (tag) => {
+  return html.replace(/<link\b(?=[^>]*\brel=["']stylesheet["'])(?=[^>]*\bhref=["'][^"']+\.css(?:\?[^"']*)?["'])[^>]*>/gi, (tag) => {
     if (/\bdata-wm-deferred-style=/.test(tag) || /\bmedia=/.test(tag)) return tag;
     if (!shouldDeferDashboardStylesheet(tag, bundle)) return tag;
     const deferredTag = tag.replace(/\s*\/?>$/, ' media="print" data-wm-deferred-style="dashboard">');
@@ -491,6 +557,41 @@ function polymarketPlugin(): Plugin {
 }
 
 /**
+ * Dev server only: answer an /api/* request that no dev handler or proxy rule
+ * took with a JSON 404, instead of letting Vite serve the matching api/ source
+ * file as a JavaScript module. Serving it handed the app source text where it
+ * expected JSON, and transforming it made Vite's dependency optimizer discover
+ * server-only packages (@upstash/redis, ...) mid-session, rebuild
+ * its pre-bundle and reload, which left other open pages requesting chunks
+ * that no longer existed (blank map harness in e2e runs).
+ */
+function devApiSourceGuardPlugin(): Plugin {
+  let proxyKeys: string[] = [];
+  return {
+    name: 'wm-dev-api-source-guard',
+    apply: 'serve',
+    configResolved(config) {
+      proxyKeys = Object.keys(config.server.proxy ?? {});
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = (req.url ?? '').split('?')[0]!;
+        if (!path.startsWith('/api/')) return next();
+        if (proxyKeys.some((key) => (key.startsWith('^') ? new RegExp(key).test(path) : path.startsWith(key)))) return next();
+        const file = resolve(__dirname, `.${decodeURIComponent(path)}`);
+        const inApi = relative(resolve(__dirname, 'api'), file);
+        if (!inApi || inApi.startsWith('..') || isAbsolute(inApi)) return next();
+        const isSource = ['', '.js', '.ts', '.mjs'].some((ext) => statSync(file + ext, { throwIfNoEntry: false })?.isFile());
+        if (!isSource) return next();
+        res.statusCode = 404;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Not served by the Vite dev server', path }));
+      });
+    },
+  };
+}
+
+/**
  * Vite dev server plugin for sebuf API routes.
  *
  * Intercepts requests matching /api/{domain}/v1/* and routes them through
@@ -531,6 +632,20 @@ function sebufApiPlugin(): Plugin {
       leadsServerMod, leadsHandlerMod,
       scenarioServerMod, scenarioHandlerMod,
       shippingV2ServerMod, shippingV2HandlerMod,
+      batchServerMod, batchHandlerMod,
+      consumerPricesServerMod, consumerPricesHandlerMod,
+      feedbackServerMod, feedbackHandlerMod,
+      forecastServerMod, forecastHandlerMod,
+      healthServerMod, healthHandlerMod,
+      imageryServerMod, imageryHandlerMod,
+      radiationServerMod, radiationHandlerMod,
+      safetyServerMod, safetyHandlerMod,
+      sanctionsServerMod, sanctionsHandlerMod,
+      scorecardServerMod, scorecardHandlerMod,
+      thermalServerMod, thermalHandlerMod,
+      webcamServerMod, webcamHandlerMod,
+      orbitalServerMod, orbitalHandlerMod,
+      investigationsServerMod, investigationsHandlerMod,
     ] = await Promise.all([
         import('./server/router'),
         import('./server/cors'),
@@ -587,6 +702,34 @@ function sebufApiPlugin(): Plugin {
         import('./server/worldmonitor/scenario/v1/handler'),
         import('./src/generated/server/worldmonitor/shipping/v2/service_server'),
         import('./server/worldmonitor/shipping/v2/handler'),
+        import('./src/generated/server/worldmonitor/batch/v1/service_server'),
+        import('./server/worldmonitor/batch/v1/handler'),
+        import('./src/generated/server/worldmonitor/consumer_prices/v1/service_server'),
+        import('./server/worldmonitor/consumer-prices/v1/handler'),
+        import('./src/generated/server/worldmonitor/feedback/v1/service_server'),
+        import('./server/worldmonitor/feedback/v1/handler'),
+        import('./src/generated/server/worldmonitor/forecast/v1/service_server'),
+        import('./server/worldmonitor/forecast/v1/handler'),
+        import('./src/generated/server/worldmonitor/health/v1/service_server'),
+        import('./server/worldmonitor/health/v1/handler'),
+        import('./src/generated/server/worldmonitor/imagery/v1/service_server'),
+        import('./server/worldmonitor/imagery/v1/handler'),
+        import('./src/generated/server/worldmonitor/radiation/v1/service_server'),
+        import('./server/worldmonitor/radiation/v1/handler'),
+        import('./src/generated/server/worldmonitor/safety/v1/service_server'),
+        import('./server/worldmonitor/safety/v1/handler'),
+        import('./src/generated/server/worldmonitor/sanctions/v1/service_server'),
+        import('./server/worldmonitor/sanctions/v1/handler'),
+        import('./src/generated/server/worldmonitor/scorecard/v1/service_server'),
+        import('./server/worldmonitor/scorecard/v1/handler'),
+        import('./src/generated/server/worldmonitor/thermal/v1/service_server'),
+        import('./server/worldmonitor/thermal/v1/handler'),
+        import('./src/generated/server/worldmonitor/webcam/v1/service_server'),
+        import('./server/worldmonitor/webcam/v1/handler'),
+        import('./src/generated/server/worldmonitor/orbital/v1/service_server'),
+        import('./server/worldmonitor/orbital/v1/handler'),
+        import('./src/generated/server/worldmonitor/investigations/v1/service_server'),
+        import('./server/worldmonitor/investigations/v1/handler'),
       ]);
 
     const serverOptions = {
@@ -620,6 +763,20 @@ function sebufApiPlugin(): Plugin {
       ...leadsServerMod.createLeadsServiceRoutes(leadsHandlerMod.leadsHandler, serverOptions),
       ...scenarioServerMod.createScenarioServiceRoutes(scenarioHandlerMod.scenarioHandler, serverOptions),
       ...shippingV2ServerMod.createShippingV2ServiceRoutes(shippingV2HandlerMod.shippingV2Handler, serverOptions),
+      ...batchServerMod.createBatchServiceRoutes(batchHandlerMod.batchHandler, serverOptions),
+      ...consumerPricesServerMod.createConsumerPricesServiceRoutes(consumerPricesHandlerMod.consumerPricesHandler, serverOptions),
+      ...feedbackServerMod.createFeedbackServiceRoutes(feedbackHandlerMod.feedbackHandler, serverOptions),
+      ...forecastServerMod.createForecastServiceRoutes(forecastHandlerMod.forecastHandler, serverOptions),
+      ...healthServerMod.createHealthServiceRoutes(healthHandlerMod.healthHandler, serverOptions),
+      ...imageryServerMod.createImageryServiceRoutes(imageryHandlerMod.imageryHandler, serverOptions),
+      ...radiationServerMod.createRadiationServiceRoutes(radiationHandlerMod.radiationHandler, serverOptions),
+      ...safetyServerMod.createSafetyServiceRoutes(safetyHandlerMod.safetyHandler, serverOptions),
+      ...sanctionsServerMod.createSanctionsServiceRoutes(sanctionsHandlerMod.sanctionsHandler, serverOptions),
+      ...scorecardServerMod.createScorecardServiceRoutes(scorecardHandlerMod.scorecardHandler, serverOptions),
+      ...thermalServerMod.createThermalServiceRoutes(thermalHandlerMod.thermalHandler, serverOptions),
+      ...webcamServerMod.createWebcamServiceRoutes(webcamHandlerMod.webcamHandler, serverOptions),
+      ...orbitalServerMod.createOrbitalServiceRoutes(orbitalHandlerMod.orbitalHandler, serverOptions),
+      ...investigationsServerMod.createInvestigationsServiceRoutes(investigationsHandlerMod.investigationsHandler, serverOptions),
     ];
     cachedCorsMod = corsMod;
     return routerMod.createRouter(allRoutes);
@@ -695,6 +852,9 @@ function sebufApiPlugin(): Plugin {
               headers[key] = value.join(', ');
             }
           }
+          delete headers['x-user-id'];
+          delete headers['x-wm-mcp-internal-verified'];
+          delete headers['x-wm-rl-principal'];
 
           const webRequest = new Request(url.toString(), {
             method: req.method,
@@ -823,7 +983,7 @@ function rssProxyPlugin(): Plugin {
 
         try {
           const parsed = new URL(feedUrl);
-          if (!isAllowedDomain(parsed.hostname)) {
+          if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password || !isAllowedDomain(parsed.hostname)) {
             res.statusCode = 403;
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify({ error: `Domain not allowed: ${parsed.hostname}` }));
@@ -834,16 +994,38 @@ function rssProxyPlugin(): Plugin {
           const timeout = feedUrl.includes('news.google.com') ? 20000 : 12000;
           const timer = setTimeout(() => controller.abort(), timeout);
 
-          const response = await fetch(feedUrl, {
-            signal: controller.signal,
-            headers: rssFetchHeadersForHost(parsed.hostname),
-            redirect: 'follow',
-          });
-          clearTimeout(timer);
+          let response: Response;
+          try {
+            let current = parsed;
+            for (let hop = 0; ; hop++) {
+              response = await fetch(current.href, {
+                signal: controller.signal,
+                headers: rssFetchHeadersForHost(current.hostname),
+                redirect: 'manual',
+              });
+              if (![301, 302, 303, 307, 308].includes(response.status)) break;
+              const location = response.headers.get('location');
+              await response.body?.cancel();
+              if (!location || hop >= 5) throw new Error('Invalid RSS redirect');
+              const nextUrl = new URL(location, current);
+              if (nextUrl.protocol !== 'https:' || nextUrl.port || nextUrl.username || nextUrl.password || !isAllowedDomain(nextUrl.hostname)) {
+                res.statusCode = 403;
+                res.end(JSON.stringify({ error: 'Redirect not allowed' }));
+                return;
+              }
+              current = nextUrl;
+            }
+          } finally {
+            clearTimeout(timer);
+          }
 
           const data = await response.text();
           res.statusCode = response.status;
-          res.setHeader('Content-Type', 'application/xml');
+          // Same isolation as api/rss-proxy.js: callers parse response.text(),
+          // so feed bytes must never render as a same-origin document.
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
           res.setHeader('Cache-Control', 'public, max-age=300');
           res.setHeader('Access-Control-Allow-Origin', '*');
           res.end(data);
@@ -894,8 +1076,13 @@ function webMcpDevSecurityHeadersPlugin(): Plugin {
     apply: 'serve',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+        let pathname = (req.url ?? '/').split(/[?#]/, 1)[0];
+        try { pathname = decodeURI(pathname); } catch { /* Vite handles malformed paths. */ }
+        pathname = posix.normalize(pathname).replace(/\/$/, '') || '/';
         const isEmbedDocument = pathname === '/embed' || pathname === '/embed.html';
+        if (pathname === '/wm-widget-sandbox.html') {
+          res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox allow-scripts; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://static.cloudflareinsights.com; style-src 'unsafe-inline'; img-src data:; connect-src https://cdn.jsdelivr.net;");
+        }
         res.setHeader('Origin-Agent-Cluster', '?1');
         res.setHeader('Permissions-Policy', isEmbedDocument ? 'tools=()' : 'tools=(self)');
         next();
@@ -904,7 +1091,7 @@ function webMcpDevSecurityHeadersPlugin(): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), '');
   // Inject environment variables from .env files into process.env.
   // This ensures that API keys and other secrets in .env.local are
@@ -921,21 +1108,40 @@ export default defineConfig(({ mode }) => {
       : 3000;
 
   const isE2E = process.env.VITE_E2E === '1';
+  // Set only by playwright.config.ts. Other VITE_E2E launches (wm-verify.sh,
+  // profiling scripts) want the readiness markers but still need live data.
+  const isOfflineE2E = isE2E && command === 'serve' && process.env.WM_E2E_OFFLINE === '1';
+  // Installed before any dev handler loads, so every server-side fetch is guarded.
+  if (isOfflineE2E) installE2eOutboundFetchGuard();
   const isDesktopBuild = process.env.VITE_DESKTOP_RUNTIME === '1';
   const activeVariant = process.env.VITE_VARIANT || 'full';
   const activeMeta = VARIANT_META[activeVariant] || VARIANT_META.full;
-  const emitPublicSourceMaps = process.env.WM_EMIT_SOURCEMAPS === '1'
-    || process.env.VERCEL_ENV === 'preview';
+  // Production deploys never publish maps; see shared/source-map-policy.ts.
+  const emitPublicSourceMaps = shouldEmitPublicSourceMaps(process.env);
   // Sentry source-map upload. Gated on the token so a build without it (local,
   // fork, CI) behaves exactly as before rather than failing. Matching is by
   // debug ID — the plugin stamps the same id into the bundle and its map.
   const uploadSourceMapsToSentry = Boolean(process.env.SENTRY_AUTH_TOKEN);
   const sentryBuild = getSentryBuildMetadata(pkg.version, process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev');
   const publishSentryRelease = process.env.VERCEL_ENV === 'production' && Boolean(sentryBuild.dist);
+  const skewDeploymentId = isDesktopBuild ? null : resolveVercelSkewDeploymentId(process.env);
+  const dashboardPrecache = createDashboardPrecache(skewDeploymentId);
 
   return {
+    ...(skewDeploymentId
+      ? {
+          experimental: {
+            renderBuiltUrl: createSkewProtectionRenderBuiltUrl(skewDeploymentId),
+          },
+        }
+      : {}),
     html: {
       cspNonce: STATIC_SCRIPT_NONCE,
+    },
+    optimizeDeps: {
+      // The initial scan misses the ML worker. Discovering its dependency later
+      // replaces shared chunks while an open dashboard can still request them.
+      include: ['@xenova/transformers'],
     },
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
@@ -947,6 +1153,8 @@ export default defineConfig(({ mode }) => {
       // detects the marker and skips the comparison so dev tabs don't
       // reload on every focus.
       __BUILD_HASH__: JSON.stringify(process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev'),
+      // Strip Sentry's internal debug logger strings; tracing remains active.
+      __SENTRY_DEBUG__: false,
     },
     plugins: [
       // Ship readable dashboard stack traces to Sentry. Without this every
@@ -986,15 +1194,29 @@ export default defineConfig(({ mode }) => {
         name: 'wm-emit-build-hash',
         apply: 'build',
         generateBundle() {
+          const BUILD_SHA = process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev';
           this.emitFile({
             type: 'asset',
             fileName: 'build-hash.txt',
-            source: process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev',
+            source: BUILD_SHA,
+          });
+          // The compatibility marker a tab on an older build reads after it
+          // sees a new hash. Unchanged marker: the tab updates when hidden and
+          // quiet. Changed marker: it reloads at once. Its own file, so
+          // build-hash.txt stays a bare SHA for its other readers. The second
+          // line names the build, so the reader can tell that the marker and
+          // the hash it read a moment earlier came from the same deploy.
+          this.emitFile({
+            type: 'asset',
+            fileName: 'client-compat.txt',
+            source: `${CLIENT_COMPAT}\n${BUILD_SHA}\n`,
           });
         },
       },
       htmlVariantPlugin(activeMeta, activeVariant, isDesktopBuild),
+      ...(skewDeploymentId ? [createVercelSkewProtectionPlugin(skewDeploymentId)] : []),
       firstPartyChunkManifestPlugin(),
+      dashboardPrecache.plugin,
       chunkSizeWarningPolicyPlugin(),
       !isDesktopBuild && dashboardHtmlOutputPlugin(),
       // Variant subdomain SEO pages only make sense on the web deployment,
@@ -1007,7 +1229,11 @@ export default defineConfig(({ mode }) => {
       miitNewsPlugin(),
       gpsjamDevPlugin(),
       sebufApiPlugin(),
+      // Must stay after every plugin that serves /api/* in dev.
+      devApiSourceGuardPlugin(),
       brotliPrecompressPlugin(),
+      ...(emitPublicSourceMaps ? [] : [stripPrivateSourceMapsPlugin()]),
+      ...(isAnalyticsBuildEnabled(process.env) ? [] : [stripStaticUmamiTagsPlugin()]),
       VitePWA({
         registerType: 'autoUpdate',
         injectRegister: false,
@@ -1034,38 +1260,56 @@ export default defineConfig(({ mode }) => {
           theme_color: '#0a0f0a',
           background_color: '#0a0f0a',
           categories: activeMeta.categories,
+          screenshots: [
+            {
+              src: '/pwa/dashboard-wide.webp',
+              sizes: '1440x900',
+              type: 'image/webp',
+              form_factor: 'wide',
+              label: 'World Monitor desktop dashboard with conflict zones, intelligence hotspots, and live news',
+            },
+            {
+              src: '/pwa/dashboard-narrow.webp',
+              sizes: '390x844',
+              type: 'image/webp',
+              form_factor: 'narrow',
+              label: 'World Monitor mobile map with conflict zones and intelligence hotspots',
+            },
+          ],
+          shortcuts: [
+            {
+              name: 'Dashboard',
+              description: 'Open the live global intelligence dashboard',
+              url: '/dashboard',
+              icons: [{ src: '/favico/android-chrome-96x96.png', sizes: '96x96', type: 'image/png' }],
+            },
+            {
+              name: 'Stocks',
+              description: 'Open stock research and market data',
+              url: '/stocks',
+              icons: [{ src: '/favico/android-chrome-96x96.png', sizes: '96x96', type: 'image/png' }],
+            },
+          ],
           icons: [
             { src: '/favico/android-chrome-192x192.png', sizes: '192x192', type: 'image/png' },
+            { src: '/favico/android-chrome-384x384.png', sizes: '384x384', type: 'image/png' },
             { src: '/favico/android-chrome-512x512.png', sizes: '512x512', type: 'image/png' },
-            { src: '/favico/android-chrome-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+            { src: '/favico/worldmonitor-icon-1024.png', sizes: '1024x1024', type: 'image/png' },
+            { src: '/favico/worldmonitor-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+            { src: '/favico/worldmonitor-maskable-384.png', sizes: '384x384', type: 'image/png', purpose: 'maskable' },
+            { src: '/favico/worldmonitor-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+            { src: '/favico/worldmonitor-maskable-1024.png', sizes: '1024x1024', type: 'image/png', purpose: 'maskable' },
           ],
         },
 
         workbox: {
-          globPatterns: ['**/*.{js,css,ico,png,svg,woff2}'],
-          globIgnores: [
-            '**/ml*.js',
-            '**/onnx*.wasm',
-            '**/locale-*.js',
-            '**/clerk-*.js',
-            // Fonts are fetched only when their stylesheet applies. Precache
-            // would pull every local weight into the first mobile visit.
-            '**/*.woff2',
-            // Keep off-page/static-heavy public assets out of the dashboard's
-            // first-visit precache. The small root favicons above remain
-            // explicit includeAssets entries.
-            'pro/**',
-            'favico/**',
-            'textures/**',
-            // #4891: blog OG covers + post images are generated into the prod
-            // build (absent locally), and the png glob was precaching all ~40
-            // of them (~700KB) on every first dashboard visit — and again on
-            // each SW update after a blog deploy. Blog pages fetch their own
-            // images on demand; the dashboard never needs them.
-            'blog/**',
-          ],
-          // globe.gl + three.js grows main bundle past the 2 MiB default limit
-          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+          // The service worker is generated after the Sentry upload has run,
+          // so its map is never uploaded; outside previews it is just a
+          // public file. Production served /sw.js.map until this was set.
+          sourcemap: emitPublicSourceMaps,
+          globPatterns: ['assets/**/*.{js,css}'],
+          manifestTransforms: [dashboardPrecache.manifestTransform],
+          ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^dpl$/],
           navigateFallback: null,
           skipWaiting: true,
           clientsClaim: true,
@@ -1123,7 +1367,8 @@ export default defineConfig(({ mode }) => {
               },
             },
             {
-              urlPattern: /\/assets\/locale-.*\.js$/i,
+              urlPattern: ({ url, sameOrigin }: { url: URL; sameOrigin: boolean }) =>
+                sameOrigin && /^\/assets\/locale-.*\.js$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'locale-files',
@@ -1131,6 +1376,7 @@ export default defineConfig(({ mode }) => {
                 cacheableResponse: { statuses: [0, 200] },
               },
             },
+            appChunkRuntimeCache,
             {
               urlPattern: /\.(?:png|jpg|jpeg|svg|gif|webp)$/i,
               handler: 'StaleWhileRevalidate',
@@ -1163,13 +1409,19 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       // Uploading requires the maps to exist. When they are not also being
-      // published deliberately, the Sentry plugin deletes them after upload so
-      // production keeps shipping no public maps.
-      sourcemap: emitPublicSourceMaps || uploadSourceMapsToSentry,
+      // published deliberately they are 'hidden' (no sourceMappingURL), the
+      // Sentry plugin deletes them after upload, and
+      // stripPrivateSourceMapsPlugin removes anything left.
+      sourcemap: viteSourcemapSetting(process.env),
       // Vite's global threshold accommodates the known lazy GlobeMap bundle.
       // wm-chunk-size-warning-policy keeps the 1200 kB default for every other
       // chunk so unrelated regressions between 1200 and 2000 kB remain visible.
       chunkSizeWarningLimit: 2000,
+      // The gzip column in Vite's build report cost 15s per build on CI (about
+      // 400 files) and nothing reads it: the bundle budgets gate raw bytes and
+      // compute their own sizes, and the brotli plugin writes the shipped .br
+      // files separately.
+      reportCompressedSize: false,
       // Vite 6 hoists every dynamic chunk's STATIC deps into the entry HTML's
       // modulepreload list to avoid latency on the first dynamic import. For the
       // map stack that defeats the whole point of dynamic-importing MapContainer:
@@ -1212,7 +1464,9 @@ export default defineConfig(({ mode }) => {
           settings: resolve(__dirname, 'settings.html'),
           liveChannels: resolve(__dirname, 'live-channels.html'),
           mcpGrant: resolve(__dirname, 'mcp-grant.html'),
+          mcpUpgrade: resolve(__dirname, 'mcp-upgrade.html'),
           verify: resolve(__dirname, 'verify.html'),
+          desktopSignIn: resolve(__dirname, 'desktop-sign-in.html'),
         },
         output: {
           // onlyExplicitManualChunks keeps the panel clusters from forming
@@ -1277,9 +1531,6 @@ export default defineConfig(({ mode }) => {
               if (id.includes('/topojson-client/')) {
                 return 'topojson';
               }
-              if (id.includes('/i18next')) {
-                return 'i18n';
-              }
               if (id.includes('/@sentry/') || id.includes('/@sentry-internal/')) {
                 return 'sentry';
               }
@@ -1313,7 +1564,7 @@ export default defineConfig(({ mode }) => {
             // Map/globe/search consumers import directly (lazy); the eager
             // related-assets/infrastructure-cascade/cable-activity chains
             // lazy-cache it. Kept off the eager @/config barrel above. (#4404)
-            if (id.endsWith('/src/config/geo-map.ts')) {
+            if (id.endsWith('/src/config/geo-map.ts') || id.endsWith('/shared/nuclear-facilities-data.ts')) {
               return 'geo-map-data';
             }
             // Military-bases bulk (~48KB MILITARY_BASES_EXPANDED + merged
@@ -1323,7 +1574,7 @@ export default defineConfig(({ mode }) => {
             // barrel. Co-chunk both files so the merged list and its raw data
             // ship together off the entry chunk. (#4478)
             if (id.endsWith('/src/config/military-bases.ts') || id.endsWith('/src/config/bases-expanded.ts')
-                || id.endsWith('/shared/military-bases-data.ts')) {
+                || id.endsWith('/shared/military-bases-data.js')) {
               return 'military-bases-data';
             }
             // Correlation engine (engine + 4 adapters) is dynamic-imported at its
@@ -1416,9 +1667,12 @@ export default defineConfig(({ mode }) => {
           '**/test-results/**',
           '**/playwright-report/**',
           '**/.playwright-mcp/**',
+          // Cargo output; watching it on Windows fails with EBUSY during `tauri dev` builds.
+          '**/src-tauri/target/**',
         ],
       },
-      proxy: {
+      // E2E runs must not depend on live upstreams; see shared/e2e-dev-network-guard.ts.
+      proxy: closeExternalProxyRules(isOfflineE2E, {
         // Widget agent — forward to Railway relay for SSE streaming
         '/widget-agent': {
           target: 'https://proxy.worldmonitor.app',
@@ -1791,7 +2045,7 @@ export default defineConfig(({ mode }) => {
             });
           },
         },
-      },
+      }),
     },
   };
 });

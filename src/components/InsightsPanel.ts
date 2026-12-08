@@ -6,7 +6,6 @@ import { signalAggregator, type RegionalConvergence } from '@/services/signal-ag
 import { focalPointDetector } from '@/services/focal-point-detector';
 import { stripOrefLabels } from '@/services/oref-alerts';
 import { getCachedCountryScoreValue } from '@/services/cached-risk-scores';
-import { getTheaterPostureSummaries } from '@/services/military-surge';
 import { getCachedPosture } from '@/services/cached-theater-posture';
 import { isMobileDevice } from '@/utils';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
@@ -17,6 +16,7 @@ import { formatIntelBrief } from '@/utils/format-intel-brief';
 import { SITE_VARIANT } from '@/config';
 import { deletePersistentCache, getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
 import { t } from '@/services/i18n';
+import { getPanelDisplayName } from '@/services/panel-display-name';
 import { isDesktopRuntime } from '@/services/runtime';
 import { getAiFlowSettings, isAnyAiProviderEnabled, subscribeAiFlowChange } from '@/services/ai-flow-settings';
 import { getActiveFrameworkForPanel, subscribeFrameworkChange } from '@/services/analysis-framework-store';
@@ -28,18 +28,26 @@ import { TimeoutError, withTimeout } from '@/utils/with-timeout';
 import { extractEntitiesFromTitle } from '@/services/entity-extraction';
 import { getEntityIndex } from '@/services/entity-index';
 
-import type { ClusteredEvent, FocalPoint, MilitaryFlight } from '@/types';
+import type { ClusteredEvent, FocalPoint } from '@/types';
 
 const getAuthoritativeCountryScore = getCachedCountryScoreValue;
+
+// The server snapshot is seeded from the full-variant digest only, so it is
+// always the world brief. Only the client pipeline runs a variant prompt.
+type BriefScope = 'world' | 'tech' | 'commodity' | 'energy';
+
+function parseBriefScope(value: unknown): BriefScope {
+  return value === 'tech' || value === 'commodity' || value === 'energy' ? value : 'world';
+}
 
 export class InsightsPanel extends Panel {
   private lastBriefUpdate = 0;
   private cachedBrief: string | null = null;
   private cachedBriefSources: BriefSource[] = [];
+  private cachedBriefScope: BriefScope = 'world';
   private lastMissedStories: AnalyzedHeadline[] = [];
   private lastConvergenceZones: RegionalConvergence[] = [];
   private lastFocalPoints: FocalPoint[] = [];
-  private lastMilitaryFlights: MilitaryFlight[] = [];
   private lastClusters: ClusteredEvent[] = [];
   private aiFlowUnsubscribe: (() => void) | null = null;
   private frameworkUnsubscribe: (() => void) | null = null;
@@ -63,7 +71,7 @@ export class InsightsPanel extends Panel {
   constructor() {
     super({
       id: 'insights',
-      title: t('panels.insights'),
+      title: getPanelDisplayName('insights'),
       showCount: false,
       infoTooltip: t('components.insights.infoTooltip'),
     });
@@ -92,15 +100,10 @@ export class InsightsPanel extends Panel {
     void this.paintCachedBriefEarly();
   }
 
-  public setMilitaryFlights(flights: MilitaryFlight[]): void {
-    this.lastMilitaryFlights = flights;
-  }
-
   private getTheaterPostureContext(): string {
-    const cachedPostures = getCachedPosture()?.postures;
-    const postures = cachedPostures?.length
-      ? cachedPostures
-      : (this.lastMilitaryFlights.length > 0 ? getTheaterPostureSummaries(this.lastMilitaryFlights) : []);
+    // The published levels only: a browser-side rating from raw flights would
+    // disagree with the Strategic Posture panel (scripts/shared/theater-posture.js).
+    const postures = getCachedPosture()?.postures ?? [];
 
     const significant = postures.filter(
       (p) => p.postureLevel === 'critical' || p.postureLevel === 'elevated' || p.strikeCapable
@@ -126,7 +129,7 @@ export class InsightsPanel extends Panel {
 
   private async loadBriefFromCache(): Promise<boolean> {
     if (this.cachedBrief) return false;
-    const entry = await getPersistentCache<{ summary: string; sources?: BriefSource[] }>(InsightsPanel.BRIEF_CACHE_KEY);
+    const entry = await getPersistentCache<{ summary: string; sources?: BriefSource[]; scope?: BriefScope }>(InsightsPanel.BRIEF_CACHE_KEY);
     if (!entry?.data?.summary) return false;
     const { sources, legacySourceShape } = normalizeCachedBriefSources(entry.data, InsightsPanel.BRIEF_CACHE_MAX_SOURCES);
     if (legacySourceShape) {
@@ -135,6 +138,7 @@ export class InsightsPanel extends Panel {
     }
     this.cachedBrief = entry.data.summary;
     this.cachedBriefSources = sources;
+    this.cachedBriefScope = parseBriefScope(entry.data.scope);
     this.lastBriefUpdate = entry.updatedAt;
     return true;
   }
@@ -189,6 +193,7 @@ export class InsightsPanel extends Panel {
 
     let brief = this.cachedBrief;
     let sources = this.cachedBriefSources;
+    let scope = this.cachedBriefScope;
     if (!brief) {
       let server = getServerInsights();
       if (!server) {
@@ -208,6 +213,7 @@ export class InsightsPanel extends Panel {
       if (server?.worldBrief) {
         brief = server.worldBrief;
         sources = InsightsPanel.serverBriefSources(server);
+        scope = 'world';
       }
     }
     if (!brief) return;
@@ -215,9 +221,9 @@ export class InsightsPanel extends Panel {
 
     this.setDataBadge('cached');
     this.setSafeContent(unsafeRawHtml(
-      this.renderWorldBrief(brief, sources),
+      this.renderWorldBrief(brief, sources, scope),
       'renderWorldBrief formats and links the cached summary (#4890 early brief paint)',
-    ));
+    ), () => this.reportDataPainted());
   }
 
   private extractISQInput(cluster: ClusteredEvent): SignalQualityInput {
@@ -350,13 +356,9 @@ export class InsightsPanel extends Panel {
 
       let signalSummary: ReturnType<typeof signalAggregator.getSummary>;
       if (SITE_VARIANT === 'full') {
-        const _cp = getCachedPosture()?.postures;
-        const theaterPostures = _cp?.length
-          ? _cp
-          : (this.lastMilitaryFlights.length > 0 ? getTheaterPostureSummaries(this.lastMilitaryFlights) : []);
-        if (theaterPostures.length > 0) {
-          signalAggregator.ingestTheaterPostures(theaterPostures);
-        }
+        // An empty list clears earlier theater signals; the posture cache returns
+        // null once it expires.
+        signalAggregator.ingestTheaterPostures(getCachedPosture()?.postures ?? []);
         signalSummary = signalAggregator.getSummary();
         this.lastConvergenceZones = signalSummary.convergenceZones;
         this.lastFocalPoints = focalPointDetector.analyze(clusters, signalSummary).focalPoints;
@@ -400,9 +402,9 @@ export class InsightsPanel extends Panel {
       // resolves inside the debounce window this paint costs nothing.
       if (serverInsights.worldBrief) {
         this.setSafeContent(unsafeRawHtml(
-          this.renderWorldBrief(serverInsights.worldBrief, InsightsPanel.serverBriefSources(serverInsights)),
+          this.renderWorldBrief(serverInsights.worldBrief, InsightsPanel.serverBriefSources(serverInsights), 'world'),
           'renderWorldBrief formats and links the server summary (#7118 pre-sentiment paint)',
-        ));
+        ), () => this.reportDataPainted());
       }
 
       let sentiments: Array<{ label: string; score: number }> | null = null;
@@ -456,13 +458,9 @@ export class InsightsPanel extends Panel {
       let focalSummary: ReturnType<typeof focalPointDetector.analyze>;
 
       if (SITE_VARIANT === 'full') {
-        const _cp = getCachedPosture()?.postures;
-        const theaterPostures = _cp?.length
-          ? _cp
-          : (this.lastMilitaryFlights.length > 0 ? getTheaterPostureSummaries(this.lastMilitaryFlights) : []);
-        if (theaterPostures.length > 0) {
-          signalAggregator.ingestTheaterPostures(theaterPostures);
-        }
+        // An empty list clears earlier theater signals; the posture cache returns
+        // null once it expires.
+        signalAggregator.ingestTheaterPostures(getCachedPosture()?.postures ?? []);
         signalSummary = signalAggregator.getSummary();
         this.lastConvergenceZones = signalSummary.convergenceZones;
         focalSummary = focalPointDetector.analyze(clusters, signalSummary);
@@ -562,8 +560,13 @@ export class InsightsPanel extends Panel {
           worldBrief = result.summary;
           this.cachedBrief = worldBrief;
           this.cachedBriefSources = currentBriefSources;
+          this.cachedBriefScope = parseBriefScope(SITE_VARIANT);
           this.lastBriefUpdate = now;
-          void setPersistentCache(InsightsPanel.BRIEF_CACHE_KEY, { summary: worldBrief, sources: currentBriefSources });
+          void setPersistentCache(InsightsPanel.BRIEF_CACHE_KEY, {
+            summary: worldBrief,
+            sources: currentBriefSources,
+            scope: this.cachedBriefScope,
+          });
         }
       } else {
         this.setProgress(3, totalSteps, t('components.insights.usingCachedBrief'));
@@ -579,14 +582,14 @@ export class InsightsPanel extends Panel {
       // chrome is debug-gated; re-render when the analysis lands. Do not
       // setProgress(4) here: that would replace the brief with a bar and put
       // the wait back on LCP.
-      this.renderInsights(importantItems, sentiments, worldBrief, briefSources);
+      this.renderInsights(importantItems, sentiments, worldBrief, briefSources, this.cachedBriefScope);
 
       const missedStories = await parallelPromise;
 
       if (this.updateGeneration !== thisGeneration) return;
 
       this.lastMissedStories = missedStories;
-      this.renderInsights(importantItems, sentiments, worldBrief, briefSources);
+      this.renderInsights(importantItems, sentiments, worldBrief, briefSources, this.cachedBriefScope);
     } catch (error) {
       console.error('[InsightsPanel] Error:', error);
       this.showError();
@@ -597,10 +600,11 @@ export class InsightsPanel extends Panel {
     items: Array<{ cluster: ClusteredEvent; isq: SignalQuality }>,
     sentiments: Array<{ label: string; score: number }> | null,
     worldBrief: string | null,
-    worldBriefSources: BriefSource[] = [],
+    worldBriefSources: BriefSource[],
+    briefScope: BriefScope,
   ): void {
     const clusters = items.map(({ cluster }) => cluster);
-    const briefHtml = worldBrief ? this.renderWorldBrief(worldBrief, worldBriefSources) : '';
+    const briefHtml = worldBrief ? this.renderWorldBrief(worldBrief, worldBriefSources, briefScope) : '';
     const focalPointsHtml = this.renderFocalPoints();
     const convergenceHtml = this.renderConvergenceZones();
     const sentimentOverview = this.renderSentimentOverview(sentiments);
@@ -619,7 +623,7 @@ export class InsightsPanel extends Panel {
         ${breakingHtml}
       </div>
       ${missedHtml}
-    `, 'legacy Panel.setContent() migration'));
+    `, 'legacy Panel.setContent() migration'), () => this.reportDataPainted());
   }
 
   private renderServerInsights(
@@ -628,7 +632,7 @@ export class InsightsPanel extends Panel {
   ): void {
     const worldBriefSources = InsightsPanel.serverBriefSources(insights);
     const briefHtml = insights.worldBrief
-      ? this.renderWorldBrief(insights.worldBrief, worldBriefSources, this.renderBriefExtras(insights))
+      ? this.renderWorldBrief(insights.worldBrief, worldBriefSources, 'world', this.renderBriefExtras(insights))
       : '';
     if (insights.worldBrief) {
       // #4890: keep the persistent brief cache warm from the dominant server
@@ -636,8 +640,13 @@ export class InsightsPanel extends Panel {
       // visitors had an empty cache and nothing to early-paint at boot).
       this.cachedBrief = insights.worldBrief;
       this.cachedBriefSources = worldBriefSources;
+      this.cachedBriefScope = 'world';
       this.lastBriefUpdate = Date.now();
-      void setPersistentCache(InsightsPanel.BRIEF_CACHE_KEY, { summary: insights.worldBrief, sources: this.cachedBriefSources });
+      void setPersistentCache(InsightsPanel.BRIEF_CACHE_KEY, {
+        summary: insights.worldBrief,
+        sources: this.cachedBriefSources,
+        scope: this.cachedBriefScope,
+      });
     }
     const focalPointsHtml = this.renderFocalPoints();
     const convergenceHtml = this.renderConvergenceZones();
@@ -659,7 +668,7 @@ export class InsightsPanel extends Panel {
         ${storiesHtml}
       </div>
       ${missedHtml}
-    `, 'legacy Panel.setContent() migration'));
+    `, 'legacy Panel.setContent() migration'), () => this.reportDataPainted());
   }
 
   private renderServerStories(
@@ -736,17 +745,17 @@ export class InsightsPanel extends Panel {
   private renderServerStats(insights: ServerInsights): string {
     return `
       <div class="insights-stats">
-        <div class="insight-stat">
-          <span class="insight-stat-value">${insights.multiSourceCount}</span>
-          <span class="insight-stat-label">${t('components.insights.multiSource')}</span>
+        <div class="insight-stat panel-stat">
+          <span class="insight-stat-value panel-stat-value">${insights.multiSourceCount}</span>
+          <span class="insight-stat-label panel-stat-label">${t('components.insights.multiSource')}</span>
         </div>
-        <div class="insight-stat">
-          <span class="insight-stat-value">${insights.fastMovingCount}</span>
-          <span class="insight-stat-label">${t('components.insights.fastMoving')}</span>
+        <div class="insight-stat panel-stat">
+          <span class="insight-stat-value panel-stat-value">${insights.fastMovingCount}</span>
+          <span class="insight-stat-label panel-stat-label">${t('components.insights.fastMoving')}</span>
         </div>
-        <div class="insight-stat">
-          <span class="insight-stat-value">${insights.clusterCount}</span>
-          <span class="insight-stat-label">${t('components.insights.clusters')}</span>
+        <div class="insight-stat panel-stat">
+          <span class="insight-stat-value panel-stat-value">${insights.clusterCount}</span>
+          <span class="insight-stat-label panel-stat-label">${t('components.insights.clusters')}</span>
         </div>
       </div>
     `;
@@ -784,12 +793,12 @@ export class InsightsPanel extends Panel {
     return linesHtml + footer;
   }
 
-  private renderWorldBrief(brief: string, sources: BriefSource[] = [], extrasHtml = ''): string {
+  private renderWorldBrief(brief: string, sources: BriefSource[], scope: BriefScope, extrasHtml = ''): string {
     const heading =
-      SITE_VARIANT === 'tech'      ? `🚀 ${t('components.insights.briefTech')}`
-    : SITE_VARIANT === 'commodity' ? `⛏️ ${t('components.insights.briefCommodity')}`
-    : SITE_VARIANT === 'energy'    ? `⚡ ${t('components.insights.briefEnergy')}`
-    :                                `🌍 ${t('components.insights.briefWorld')}`;
+      scope === 'tech'      ? `🚀 ${t('components.insights.briefTech')}`
+    : scope === 'commodity' ? `⛏️ ${t('components.insights.briefCommodity')}`
+    : scope === 'energy'    ? `⚡ ${t('components.insights.briefEnergy')}`
+    :                         `🌍 ${t('components.insights.briefWorld')}`;
     return `
       <div class="insights-brief">
         <div class="insights-section-title">${heading}</div>
@@ -906,18 +915,18 @@ export class InsightsPanel extends Panel {
 
     return `
       <div class="insights-stats">
-        <div class="insight-stat">
-          <span class="insight-stat-value">${multiSource}</span>
-          <span class="insight-stat-label">${t('components.insights.multiSource')}</span>
+        <div class="insight-stat panel-stat">
+          <span class="insight-stat-value panel-stat-value">${multiSource}</span>
+          <span class="insight-stat-label panel-stat-label">${t('components.insights.multiSource')}</span>
         </div>
-        <div class="insight-stat">
-          <span class="insight-stat-value">${fastMoving}</span>
-          <span class="insight-stat-label">${t('components.insights.fastMoving')}</span>
+        <div class="insight-stat panel-stat">
+          <span class="insight-stat-value panel-stat-value">${fastMoving}</span>
+          <span class="insight-stat-label panel-stat-label">${t('components.insights.fastMoving')}</span>
         </div>
         ${alerts > 0 ? `
-        <div class="insight-stat alert">
-          <span class="insight-stat-value">${alerts}</span>
-          <span class="insight-stat-label">${t('components.insights.alertsLabel')}</span>
+        <div class="insight-stat panel-stat alert">
+          <span class="insight-stat-value panel-stat-value">${alerts}</span>
+          <span class="insight-stat-label panel-stat-label">${t('components.insights.alertsLabel')}</span>
         </div>
         ` : ''}
       </div>

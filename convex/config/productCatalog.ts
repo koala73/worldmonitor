@@ -52,6 +52,18 @@ export const COMPANY_MONITORING_ROLLOUT_FLAGS = {
  */
 export const SHARED_API_BUDGET = "shared-api-budget";
 
+/**
+ * Per-account daily ceiling on desktop-key traffic (KTD6), shared by Pro and
+ * Pro Business. Counted per owner userId and UTC date across every route, so
+ * revoking and recreating keys cannot reset it.
+ */
+// Desktop-key daily ceiling per account: 3x the p99 daily request count of
+// desktop-like clients (Axiom wm_api_usage, 2026-10-25), rounded up. Sized to
+// a dashboard, not to scripted API traffic, so a key cannot back another app.
+export const DESKTOP_KEY_DAILY_CEILING = 7_500;
+/** Per-minute burst for desktop keys; covers startup bursts (p99.9 ~200/IP). */
+export const DESKTOP_KEY_BURST_PER_MINUTE = 120;
+
 export type PlanLimits = {
   /**
    * Daily REST/gateway request allowance. `null` means unlimited for plans
@@ -86,6 +98,29 @@ export type PlanLimits = {
    * telemetry is durable enough to scan.
    */
   mcpBurstRequestsPerMinute: number | null;
+  /**
+   * Per-account daily ceiling on desktop-key requests, across every route
+   * (plan 2026-10-25-001, KTD6). `0` on plans without `desktopKeyAccess`.
+   * Plan structure: the catalog value wins over a stored row in
+   * `mergeEntitlementFeatures`, so a ceiling change reaches existing rows.
+   */
+  desktopKeyRequestsPerDay: number;
+  /** Per-account per-minute burst on desktop-key requests. Catalog wins, as above. */
+  desktopKeyBurstPerMinute: number;
+  /**
+   * Max stored programmatic v2 webhook subscriptions per account
+   * (`/api/v2/shipping/webhooks`). `0` on plans without API access.
+   * Plan structure: the catalog value wins over a stored row in
+   * `mergeEntitlementFeatures`, so limit changes reach existing subscribers.
+   */
+  webhookSubscriptionsMax: number;
+  /**
+   * Max outbound webhook deliveries per UTC day across the account (for both
+   * programmatic v2 webhooks and notification-relay custom webhooks). `null`
+   * means unlimited (custom contract override only). Plan structure: catalog
+   * wins in `mergeEntitlementFeatures`.
+   */
+  webhookDeliveriesPerDay: number | null;
 };
 
 export type PlanLimitDimension =
@@ -96,6 +131,7 @@ export type PlanLimitDimension =
 
 export type PlanFeatures = {
   tier: number;
+  historyDays: number;
   maxDashboards: number;
   apiAccess: boolean;
   apiRateLimit: number;
@@ -144,6 +180,25 @@ export type PlanFeatures = {
    */
   embedAccess?: boolean;
   /**
+   * Desktop-key issuance and use (plan 2026-10-25-001) — a `wm_` key for the
+   * official desktop app or a self-built desktop copy, scoped to what a
+   * signed-in Pro session reaches minus the API-only surfaces. True for Pro
+   * and Pro Business only; deliberately not `apiAccess`.
+   * `shared/desktop-key-access.js` holds the single predicate that reads it.
+   *
+   * Optional for the same reason as `embedAccess`: rows written before the
+   * field existed omit it, the read-time catalog merge supplies the plan
+   * default, and consumers treat `undefined` as false (fail-closed). Catalog
+   * entries below ALWAYS set the field explicitly.
+   */
+  desktopKeyAccess?: boolean;
+  /**
+   * Most active desktop keys one account may hold (R5). `0` where
+   * `desktopKeyAccess` is false. Plan structure: catalog wins in
+   * `mergeEntitlementFeatures`. Optional only because legacy rows omit it.
+   */
+  maxDesktopKeys?: number;
+  /**
    * Per-account daily REST request allowance (the "included" number). Read by
    * the per-account rate-limit layer (#3199): the daily usage meter counts but
    * never rejects at this value; the hard safety ceiling is 10× this number.
@@ -173,6 +228,54 @@ export type PlanFeatures = {
    * entries below ALWAYS set the field explicitly.
    */
   dataExport?: boolean;
+  /**
+   * Alert-ladder capabilities (#4273) — what the plan's notification rules
+   * may hold: followed-country count, delivery channels, event sensitivities,
+   * delivery modes, and whether the AI-composed digest is included. Free is a
+   * deliberately small ladder (critical-only, 3 countries, web push + email)
+   * so the retention loop forms before the paywall; every paid tier gets the
+   * full surface. Read through `resolveAlertCapabilities`
+   * (shared/alert-capabilities.ts), whose BY-TIER fallback covers rows
+   * written before these fields existed: a paid row without them keeps full
+   * access, a free row fails closed to the free ladder.
+   *
+   * These are plan STRUCTURE, like the desktop-key limits:
+   * `mergeEntitlementFeatures` takes them from the catalog regardless of what
+   * a stored row carries, so a ladder change here applies to existing
+   * subscribers at read time. Catalog entries below ALWAYS set them
+   * explicitly.
+   */
+  alertMaxCountries?: number;
+  alertChannels?: string[];
+  alertSensitivities?: string[];
+  alertDigestModes?: string[];
+  aiDigestAccess?: boolean;
+  /**
+   * Dashboard focus (#10453): scoping a tab to chosen countries (plus their
+   * neighbours) and a date window, and sharing a focused team dashboard. True
+   * for Pro Business, API Business and Enterprise. `tier` cannot express this:
+   * Pro Business shares `tier: 1` with Pro, and API Starter shares `tier: 2`
+   * with API Business. `shared/tab-focus-access.ts` holds the predicate.
+   *
+   * Optional for the same reason as `embedAccess`: rows written before the
+   * field existed omit it, the read-time catalog merge supplies the plan
+   * default, and consumers treat `undefined` as false (fail-closed). Catalog
+   * entries below ALWAYS set the field explicitly.
+   */
+  tabFocus?: boolean;
+  /**
+   * Multi-country travel risk assessment drafts (#10451): the
+   * `prepare_travel_risk_assessment` MCP tool. Granted to Pro Business, API
+   * Business and Enterprise. Neither `tier` nor `dataExport` can express that
+   * split: Pro Business shares `tier: 1` with Pro, and API Starter exports
+   * but is not entitled.
+   *
+   * Optional only because rows written before the field existed omit it; the
+   * read-time merge supplies the catalog value. Unlike `dataExport`, consumers
+   * treat `undefined` as **not entitled (fail-CLOSED)** at every tier. Catalog
+   * entries below ALWAYS set the field explicitly.
+   */
+  travelRiskAssessment?: boolean;
 };
 
 export interface CatalogEntry {
@@ -198,14 +301,57 @@ export interface CatalogEntry {
   // portal that can't upgrade anyone.
   canChangePlanSelfServe?: boolean;
   publicVisible: boolean;
+  /**
+   * Set on a plan sold only inside one channel and never listed publicly.
+   * `"mcp"`: offered in MCP upgrade denials and `start_upgrade`, and accepted
+   * at checkout only with MCP attribution. Such a plan keeps
+   * `publicVisible: false`, so no pricing page or generated public file names it.
+   */
+  offerChannel?: "mcp";
+  /**
+   * Set on a one-time product that sells a fixed number of days of another
+   * plan instead of a subscription. Dodo offers WeChat Pay only on one-time
+   * checkouts, so this is how a buyer who cannot pay by card gets Pro. The
+   * payment itself is the access record: `passCoverageFromPayments` in
+   * subscriptionHelpers.ts stacks these payments into one paid-through date.
+   */
+  pass?: { days: number; grantsPlanKey: string };
 }
 
 // ---------------------------------------------------------------------------
 // Shared feature sets (avoids duplication across billing variants)
 // ---------------------------------------------------------------------------
 
+// Alert ladder (#4273). This catalog stays import-free (the product-config
+// generator consumes it), so these literals are the authoritative copy and
+// shared/alert-capabilities.ts carries the matching fallback constants;
+// convex/__tests__/alertRules-free-ladder.test.ts pins the two together.
+// Free `alertDigestModes` opens with realtime only: the digest cron
+// (scripts/seed-digest-notifications.mjs) still delivers to tier >= 1, and
+// advertising a daily digest it would drop is a silent lie. Widen to
+// ["realtime", "daily"] in the change that makes the cron free-aware.
+type AlertCapabilityFields = Required<Pick<PlanFeatures,
+  "alertMaxCountries" | "alertChannels" | "alertSensitivities" | "alertDigestModes" | "aiDigestAccess">>;
+
+const FREE_ALERT_CAPABILITIES: AlertCapabilityFields = {
+  alertMaxCountries: 3,
+  alertChannels: ["web_push", "email"],
+  alertSensitivities: ["critical"],
+  alertDigestModes: ["realtime"],
+  aiDigestAccess: false,
+};
+
+const PAID_ALERT_CAPABILITIES: AlertCapabilityFields = {
+  alertMaxCountries: 50,
+  alertChannels: ["telegram", "slack", "email", "discord", "teams", "webhook", "web_push"],
+  alertSensitivities: ["all", "high", "critical"],
+  alertDigestModes: ["realtime", "daily", "twice_daily", "weekly"],
+  aiDigestAccess: true,
+};
+
 const FREE_FEATURES: PlanFeatures = {
   tier: 0,
+  historyDays: 7,
   maxDashboards: 3,
   apiAccess: false,
   apiRateLimit: 0,
@@ -224,16 +370,26 @@ const FREE_FEATURES: PlanFeatures = {
     mcpCallsPerDay: 0,
     dashboardAiCallsPerDay: 0,
     mcpBurstRequestsPerMinute: 0,
+    desktopKeyRequestsPerDay: 0,
+    desktopKeyBurstPerMinute: 0,
+    webhookSubscriptionsMax: 0,
+    webhookDeliveriesPerDay: 0,
   },
   prioritySupport: false,
   exportFormats: [],
   mcpAccess: false,
   embedAccess: false,
+  desktopKeyAccess: false,
+  maxDesktopKeys: 0,
   dataExport: false,
+  ...FREE_ALERT_CAPABILITIES,
+  tabFocus: false,
+  travelRiskAssessment: false,
 };
 
 const PRO_FEATURES: PlanFeatures = {
   tier: 1,
+  historyDays: 90,
   maxDashboards: 10,
   apiAccess: false,
   apiRateLimit: 0,
@@ -244,12 +400,21 @@ const PRO_FEATURES: PlanFeatures = {
     mcpCallsPerDay: 50,
     dashboardAiCallsPerDay: 500,
     mcpBurstRequestsPerMinute: 60,
+    desktopKeyRequestsPerDay: DESKTOP_KEY_DAILY_CEILING,
+    desktopKeyBurstPerMinute: DESKTOP_KEY_BURST_PER_MINUTE,
+    webhookSubscriptionsMax: 0,
+    webhookDeliveriesPerDay: 25,
   },
   prioritySupport: false,
   exportFormats: [],
   mcpAccess: true,
   embedAccess: true,
+  desktopKeyAccess: true,
+  maxDesktopKeys: 2,
   dataExport: false,
+  ...PAID_ALERT_CAPABILITIES,
+  tabFocus: false,
+  travelRiskAssessment: false,
 };
 
 /**
@@ -265,6 +430,7 @@ const PRO_FEATURES: PlanFeatures = {
  */
 const PRO_BUSINESS_FEATURES: PlanFeatures = {
   tier: 1,
+  historyDays: 90,
   maxDashboards: 25,
   apiAccess: false,
   apiRateLimit: 0,
@@ -275,16 +441,26 @@ const PRO_BUSINESS_FEATURES: PlanFeatures = {
     mcpCallsPerDay: 250,
     dashboardAiCallsPerDay: 2_500,
     mcpBurstRequestsPerMinute: 60,
+    desktopKeyRequestsPerDay: DESKTOP_KEY_DAILY_CEILING,
+    desktopKeyBurstPerMinute: DESKTOP_KEY_BURST_PER_MINUTE,
+    webhookSubscriptionsMax: 0,
+    webhookDeliveriesPerDay: 50,
   },
   prioritySupport: true,
   exportFormats: ["csv", "json", "pdf"],
   mcpAccess: true,
   embedAccess: true,
+  desktopKeyAccess: true,
+  maxDesktopKeys: 3,
   dataExport: true,
+  ...PAID_ALERT_CAPABILITIES,
+  tabFocus: true,
+  travelRiskAssessment: true,
 };
 
 const API_STARTER_FEATURES: PlanFeatures = {
   tier: 2,
+  historyDays: 365,
   maxDashboards: 25,
   apiAccess: true,
   apiRateLimit: 60,
@@ -295,16 +471,26 @@ const API_STARTER_FEATURES: PlanFeatures = {
     mcpCallsPerDay: SHARED_API_BUDGET,
     dashboardAiCallsPerDay: 1_000,
     mcpBurstRequestsPerMinute: 60,
+    desktopKeyRequestsPerDay: 0,
+    desktopKeyBurstPerMinute: 0,
+    webhookSubscriptionsMax: 5,
+    webhookDeliveriesPerDay: 500,
   },
   prioritySupport: false,
   exportFormats: ["csv", "json", "pdf"],
   mcpAccess: true,
   embedAccess: true,
+  desktopKeyAccess: false,
+  maxDesktopKeys: 0,
   dataExport: true,
+  ...PAID_ALERT_CAPABILITIES,
+  tabFocus: false,
+  travelRiskAssessment: false,
 };
 
 const API_BUSINESS_FEATURES: PlanFeatures = {
   tier: 2,
+  historyDays: 365,
   maxDashboards: 100,
   apiAccess: true,
   apiRateLimit: 300,
@@ -315,34 +501,50 @@ const API_BUSINESS_FEATURES: PlanFeatures = {
     mcpCallsPerDay: SHARED_API_BUDGET,
     dashboardAiCallsPerDay: 10_000,
     mcpBurstRequestsPerMinute: 300,
+    desktopKeyRequestsPerDay: 0,
+    desktopKeyBurstPerMinute: 0,
+    webhookSubscriptionsMax: 25,
+    webhookDeliveriesPerDay: 5_000,
   },
   prioritySupport: true,
   // xlsx removed (#4974): no XLSX exporter exists anywhere in the product.
   exportFormats: ["csv", "json", "pdf"],
   mcpAccess: true,
   embedAccess: true,
+  desktopKeyAccess: false,
+  maxDesktopKeys: 0,
   dataExport: true,
+  ...PAID_ALERT_CAPABILITIES,
+  tabFocus: true,
+  travelRiskAssessment: true,
 };
 
-// Enterprise is sold as "Unlimited API requests" under fair use. The daily
-// numbers below are circuit breakers against a leaked key, not plan limits:
-// every one is at least 2.5× the largest self-serve plan, and the high-usage
-// alarm (server/_shared/high-usage-alarm.ts) pages at a quarter of each. An
-// unknown Dodo product also resolves here (FALLBACK_PLAN_KEY in
-// payments/subscriptionHelpers.ts), so "unlimited" was reachable without a
-// sales contract. Pinned by tests/high-usage-alarm.test.mts.
+// Enterprise is sold by contract. These numbers are the contract default —
+// 10,000 requests a day and 300 a minute, the same as API Business, with MCP
+// charged to the REST budget — and apply to every Enterprise user outside a
+// pooled enterprise account. Larger allowances are set per contract, not here.
+// An unknown Dodo product also resolves here (FALLBACK_PLAN_KEY in
+// payments/subscriptionHelpers.ts), so this must stay a finite, sellable
+// default. The read-time merge (lib/entitlements.ts) applies these numbers to
+// stored Enterprise rows too. Pinned by tests/high-usage-alarm.test.mts and
+// convex/__tests__/entitlement-merge-enterprise.test.ts.
 const ENTERPRISE_FEATURES: PlanFeatures = {
   tier: 3,
+  historyDays: 365,
   maxDashboards: -1,
   apiAccess: true,
-  apiRateLimit: 1000,
-  apiDailyAllowance: 100_000,
+  apiRateLimit: 300,
+  apiDailyAllowance: 10_000,
   planLimits: {
-    apiRequestsPerDay: 100_000,
-    apiBurstRequestsPerMinute: 1000,
-    mcpCallsPerDay: 25_000,
-    dashboardAiCallsPerDay: 25_000,
-    mcpBurstRequestsPerMinute: 1000,
+    apiRequestsPerDay: 10_000,
+    apiBurstRequestsPerMinute: 300,
+    mcpCallsPerDay: SHARED_API_BUDGET,
+    dashboardAiCallsPerDay: 10_000,
+    mcpBurstRequestsPerMinute: 300,
+    desktopKeyRequestsPerDay: 0,
+    desktopKeyBurstPerMinute: 0,
+    webhookSubscriptionsMax: 25,
+    webhookDeliveriesPerDay: 5_000,
   },
   prioritySupport: true,
   // xlsx + api-stream removed for the same reason xlsx left API Business
@@ -350,7 +552,12 @@ const ENTERPRISE_FEATURES: PlanFeatures = {
   exportFormats: ["csv", "json", "pdf"],
   mcpAccess: true,
   embedAccess: true,
+  desktopKeyAccess: false,
+  maxDesktopKeys: 0,
   dataExport: true,
+  ...PAID_ALERT_CAPABILITIES,
+  tabFocus: true,
+  travelRiskAssessment: true,
 };
 
 // ---------------------------------------------------------------------------
@@ -369,8 +576,9 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
       "Core dashboard panels",
       "Global news feed",
       "Earthquake & weather alerts",
-      "Basic map view",
+      "Every map layer except Resilience",
       "3 dashboard tabs",
+      "Open source: self-host it free with your own AI keys",
     ],
     selfServe: false,
     highlighted: false,
@@ -393,14 +601,56 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
       "Intel memory — historical search, timelines & similar events",
       "Physical metals divergence, minerals concentration & sovereign debt data",
       "Scheduled AI digest + alert rules engine",
-      "MCP + SDK access for Claude Desktop & other AI clients (50 calls/day)",
+      "Live World Monitor data inside ChatGPT, Claude Desktop & other AI clients (MCP, 50 calls/day)",
       "Custom widgets & 10 dashboards (vs 3)",
+      "Desktop key for the desktop app (2 keys)",
     ],
     highlightFeatures: ["Personal license", "1 named user"],
     selfServe: true,
     highlighted: true,
     currentForCheckout: true,
     publicVisible: true,
+  },
+
+  // Pro sold at $14.99/month only to free accounts that an MCP client refused
+  // (owner decision 2026-11-27: a price test for agent-first users). Same
+  // features as Pro Monthly; never listed on /pro or any public catalog.
+  pro_monthly_mcp: {
+    dodoProductId: "pdt_0NsrAhTS4KiZl1LQy8DbS",
+    planKey: "pro_monthly_mcp",
+    displayName: "Pro Monthly (MCP)",
+    priceCents: 1499,
+    billingPeriod: "monthly",
+    tierGroup: "pro",
+    features: PRO_FEATURES,
+    marketingFeatures: [],
+    selfServe: true,
+    highlighted: false,
+    currentForCheckout: true,
+    publicVisible: false,
+    offerChannel: "mcp",
+  },
+
+  // 30 days of Pro sold as a one-time payment, so buyers in China can pay
+  // with WeChat Pay (Dodo offers it on one-time checkouts only). Owner
+  // decision 2026-12-04. The Dodo product is priced like Pro Monthly: USD
+  // 39.99 with a CN country price of CNY 199, so the product id sells Pro
+  // below list price nowhere outside China. Hidden from every public
+  // catalog; /pro shows it as a second button to China visitors.
+  pro_pass_30d: {
+    dodoProductId: "pdt_0NtLuFPcz8OtmlgBTgVTf",
+    planKey: "pro_pass_30d",
+    displayName: "Pro, 30 days",
+    priceCents: 3999,
+    billingPeriod: "none",
+    tierGroup: "pro",
+    features: PRO_FEATURES,
+    marketingFeatures: [],
+    selfServe: true,
+    highlighted: false,
+    currentForCheckout: true,
+    publicVisible: false,
+    pass: { days: 30, grantsPlanKey: "pro_monthly" },
   },
 
   pro_annual: {
@@ -419,10 +669,8 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
   },
 
   pro_business_monthly: {
-    // PLACEHOLDER — no such product exists in Dodo. Replaced with the real
-    // product ID before launch (activation runbook, plan 2026-07-25-001).
-    // Reaching checkout with this ID is a launch-sequencing bug, not a
-    // supported path.
+    // Live Dodo product "Pro Business Monthly" (USD 49.99/month), created
+    // 2026-07-25 under the activation runbook (plan 2026-07-25-001).
     dodoProductId: "pdt_0NjyFDbhURh2oROgPIU3G",
     planKey: "pro_business_monthly",
     displayName: "Pro Business Monthly",
@@ -435,8 +683,10 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
       "Use for client work, internal tools & reporting",
       "Data export — CSV, JSON & PDF reports",
       "25 custom dashboards (vs 10)",
-      "MCP + SDK: 250 calls/day (vs 50)",
+      "Live data in your AI clients: 250 MCP calls/day (vs 50)",
+      "Desktop key for the desktop app (3 keys)",
       "Priority support",
+      "Travel risk assessment drafts in the dashboard and over MCP",
     ],
     highlightFeatures: ["Commercial license included", "1 named user — not a shared login"],
     selfServe: true,
@@ -444,13 +694,15 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
     currentForCheckout: true,
     // Pro and Pro Business are separate Dodo products, not a
     // subscription-updatable collection — the customer portal cannot perform
-    // the change, so the plan-limit CTA must not point at it.
+    // the change, so the plan-limit CTA must not point at it. Pro subscribers
+    // upgrade in place through the change-plan API instead
+    // (runProBusinessUpgrade in payments/billing.ts).
     canChangePlanSelfServe: false,
     publicVisible: true,
   },
 
   pro_business_annual: {
-    // PLACEHOLDER — see pro_business_monthly.
+    // Live Dodo product "Pro Business Yearly" (USD 449.99/year), created 2026-07-26.
     dodoProductId: "pdt_0Nk072fxPUcHWivZRtlQW",
     planKey: "pro_business_annual",
     displayName: "Pro Business Annual",
@@ -475,14 +727,15 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
     tierGroup: "api_starter",
     features: API_STARTER_FEATURES,
     marketingFeatures: [
+      "Full Pro dashboard included (1 named user)",
       "REST API + official SDKs (npm, PyPI, RubyGems, Go)",
       "License / API key included",
-      "Real-time data streams",
+      "Event webhooks & scheduled alerts",
       "60 requests/minute",
       "1,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3)",
-      "Webhook notifications",
+      "5 webhook subscriptions · 500 deliveries/day",
     ],
-    highlightFeatures: ["Commercial license — for your organization"],
+    highlightFeatures: ["Commercial use — internal only, not customer-facing"],
     selfServe: true,
     highlighted: false,
     currentForCheckout: true,
@@ -519,15 +772,17 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
     marketingFeatures: [
       "Everything in API Starter",
       "R1–R3 redistribution rights for customer-facing products",
-      "300 requests/minute",
+      "300 requests/minute · 25 webhook subscriptions (5,000 deliveries/day)",
       "10,000 requests/day included (REST + MCP combined; a live MCP call counts as 2-3)",
       "5 Pro licenses — invite users at any corporate email domain",
+      "Shared team dashboards",
       "Priority support",
+      "Travel risk assessment drafts in the dashboard and over MCP",
     ],
     // API Business is the paid Embed/OEM tier, so its bundled seats may go to
     // corporate addresses at any domain. The server still rejects free or
     // disposable addresses and enforces the four-invite cap.
-    highlightFeatures: ["Commercial license — for your customers"],
+    highlightFeatures: ["Commercial use — in your customer-facing products"],
     // Published + self-serve since #4945 (bet B4): the tier existed in the
     // billing system but was invisible on every pricing surface and had
     // zero customers. Starter→Business upgrades for existing subscribers
@@ -569,16 +824,18 @@ export const PRODUCT_CATALOG: Record<string, CatalogEntry> = {
     features: ENTERPRISE_FEATURES,
     marketingFeatures: [
       "Everything in Pro + API",
-      "Unlimited API requests",
+      "Shared team dashboards",
+      "10,000 API requests a day & custom webhook/feed limits (more by contract)",
       "Dedicated support",
       "Custom integrations",
-      "SLA guarantee",
+      "SLA guarantee (by contract)",
       "On-premise option",
       "Data processing agreement (DPA)",
       "Purchase-order billing",
-      "SAML SSO, SCIM",
+      "SAML SSO and SCIM (by contract)",
       "Custom security and privacy settings",
       "Fully white-labeled — with or without revenue sharing",
+      "Travel risk assessment drafts in the dashboard and over MCP",
     ],
     selfServe: false,
     highlighted: false,
@@ -637,6 +894,8 @@ export const LEGACY_PRODUCT_ALIASES: Record<string, string> = {
  */
 export const PLAN_PRECEDENCE: Record<string, number> = {
   free: 0,
+  pro_pass_30d: 8, // never an entitlement plan: a pass grants pro_monthly
+  pro_monthly_mcp: 9, // same features as pro_monthly; the list-price plan wins a tie
   pro_monthly: 10,
   pro_annual: 11, // longer commitment outranks monthly at same tier
   // Pro Business shares tier 1 with Pro, so these entries are the ONLY thing
@@ -701,6 +960,14 @@ export function resolveProductToPlan(dodoProductId: string): string | null {
   );
   if (entry) return entry.planKey;
   return LEGACY_PRODUCT_ALIASES[dodoProductId] ?? null;
+}
+
+/** The pass a Dodo product sells, or null for a subscription product. */
+export function resolvePassProduct(
+  dodoProductId: string,
+): (CatalogEntry & { pass: NonNullable<CatalogEntry["pass"]> }) | null {
+  const entry = Object.values(PRODUCT_CATALOG).find((e) => e.dodoProductId === dodoProductId);
+  return entry?.pass ? { ...entry, pass: entry.pass } : null;
 }
 
 export function getCheckoutProducts(): CatalogEntry[] {

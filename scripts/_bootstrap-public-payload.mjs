@@ -1,6 +1,7 @@
 import { compactWildfireDashboardPayload } from './_wildfire-dashboard.mjs';
 import { compactNaturalEventsDashboardPayload } from './_natural-events-dashboard.mjs';
 import { normalizeSocialVelocity } from './_social-velocity.mjs';
+import { capCommoditySparklines } from './_commodity-sparkline-dashboard.mjs';
 
 export function stripXFeedRestrictedFields(value) {
   if (value == null || typeof value !== 'object' || Array.isArray(value)) return value;
@@ -16,6 +17,16 @@ export function stripXFeedRestrictedFields(value) {
   };
 }
 
+export function restoreWildfireBootstrapMetadata(value, seed) {
+  if (seed == null) return value;
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) return value;
+  return {
+    ...value,
+    fetchedAt: value.fetchedAt ?? seed?.fetchedAt ?? 0,
+    dataAvailable: value.dataAvailable ?? Array.isArray(value.fireDetections),
+  };
+}
+
 // All bootstrap transports expose the same public payload shape.
 export function sanitizeBootstrapValue(name, value) {
   if (name === 'socialVelocity' && value != null) return normalizeSocialVelocity(value);
@@ -27,6 +38,7 @@ export function sanitizeBootstrapValue(name, value) {
   if (name === 'xFeed') return stripXFeedRestrictedFields(value);
   if (name === 'wildfires') return compactWildfireDashboardPayload(value);
   if (name === 'naturalEvents') return compactNaturalEventsDashboardPayload(value);
+  if (name === 'commodityQuotes') return capCommoditySparklines(value);
   if (name === 'chokepoints' && Array.isArray(value.chokepoints)) {
     return { ...value, chokepoints: value.chokepoints.map(cp => cp?.transitSummary ? {
       ...cp,

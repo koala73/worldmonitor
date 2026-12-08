@@ -1,10 +1,10 @@
 ---
-title: "API Key Gating & Registration — Deployment Guide"
+title: "API Key Gating & Registration Guide"
 description: "Deploying WORLDMONITOR_API_KEY gating for the desktop app — cloud fallback, local-only fallback, and Convex-backed registration email capture."
 ---
 ## Overview
 
-Desktop cloud fallback is gated on a `WORLDMONITOR_API_KEY`. Without a valid key, the [desktop app](/desktop-app) operates local-only (sidecar). A registration form collects emails via Convex DB for future key distribution.
+Desktop cloud fallback is gated on a `WORLDMONITOR_API_KEY`. Without a valid key, the [desktop app](/desktop-app) uses its local sidecar and, for cloud fallback, an anonymous session that reaches public routes only. A signed-in Pro desktop forwards its session instead, and Pro and Pro Business subscribers can also use a [desktop key](/api-keys#desktop-keys). A registration form collects emails via Convex DB for future key distribution.
 
 ## Architecture
 

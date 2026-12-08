@@ -1,6 +1,6 @@
 import type { NewsItem } from '@/types';
 import type { NewsItem as ProtoNewsItem, ThreatClassification as ProtoThreatClassification } from '@/generated/client/worldmonitor/news/v1/service_client';
-import { protoThreatLevelToLabel } from '../../shared/news-clustering-core.js';
+import { protoThreatLevelToLabel } from '../../shared/news-item-fields.js';
 
 const PROTO_TO_CLIENT_PHASE: Record<string, import('@/types').StoryPhase> = {
   STORY_PHASE_BREAKING:   'breaking',
@@ -40,6 +40,9 @@ export function protoItemToNewsItem(p: ProtoNewsItem): NewsItem {
     ...(p.importanceScore ? { importanceScore: p.importanceScore } : {}),
     ...(Number.isFinite(p.credibilityScore) ? { credibilityScore: p.credibilityScore } : {}),
     ...(p.corroborationCount ? { corroborationCount: p.corroborationCount } : {}),
+    ...(p.publisherName ? { publisher: p.publisherName } : {}),
+    ...(p.originPublisher ? { originPublisher: p.originPublisher } : {}),
+    ...(p.credibilityUnassessed ? { credibilityUnassessed: true } : {}),
     // Cleaned RSS description (U3 proto field 12). Only populated when the
     // upstream feed carried a usable <description>/<content:encoded>/<summary>;
     // empty string otherwise. Consumers render the headline and fall back to

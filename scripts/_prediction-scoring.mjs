@@ -33,15 +33,15 @@ export function tagRegions(title) {
     .map(([region]) => region);
 }
 
-export function parseYesPrice(market) {
+function parseJsonArray(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw !== 'string') return [];
   try {
-    const prices = JSON.parse(market.outcomePrices || '[]');
-    if (prices.length >= 1) {
-      const p = parseFloat(prices[0]);
-      if (!Number.isNaN(p) && p >= 0 && p <= 1) return +(p * 100).toFixed(1);
-    }
-  } catch {}
-  return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 function parseProbabilityValue(raw, minimum) {
@@ -49,6 +49,45 @@ function parseProbabilityValue(raw, minimum) {
   if (typeof raw === 'string' && raw.trim() === '') return null;
   const value = Number(raw);
   return Number.isFinite(value) && value >= minimum && value <= 1 ? value : null;
+}
+
+// Extract the "Yes" probability (0-100) only from binary Yes/No Polymarket
+// contracts. Non-Yes binary markets (e.g. ["SpaceX", "OpenAI"]) return null
+// instead of assuming outcomePrices[0] is "Yes".
+export function parseYesPrice(market) {
+  const outcomes = parseJsonArray(market?.outcomes);
+  const prices = parseJsonArray(market?.outcomePrices);
+  if (outcomes.length !== 2 || prices.length !== 2) return null;
+
+  const labels = outcomes.map(o => (typeof o === 'string' ? o.trim().toLowerCase() : ''));
+  const yesIndex = labels.indexOf('yes');
+  const noIndex = labels.indexOf('no');
+  if (yesIndex === -1 || noIndex === -1) return null;
+
+  const yesPrice = parseProbabilityValue(prices[yesIndex], 0);
+  const noPrice = parseProbabilityValue(prices[noIndex], 0);
+  if (yesPrice === null || noPrice === null) return null;
+  return +(yesPrice * 100).toFixed(1);
+}
+
+// Pick the highest-volume active Polymarket market with a verified Yes price;
+// a non-Yes or unpriced top-volume market must not sink the event when a valid
+// Yes/No sibling exists.
+export function selectPricedPolymarketMarket(markets) {
+  let best = null;
+  let bestPrice = null;
+  let bestVol = -1;
+  for (const m of markets || []) {
+    const price = parseYesPrice(m);
+    if (price === null) continue;
+    const vol = parsePredictionMarketVolume(m);
+    if (vol > bestVol) {
+      best = m;
+      bestVol = vol;
+      bestPrice = price;
+    }
+  }
+  return best ? { market: best, yesPrice: bestPrice } : null;
 }
 
 export function parsePolymarketChange(market, field) {
@@ -65,6 +104,18 @@ export function parseKalshiChange24h(market) {
 export function parsePredictionMarketVolume(market) {
   const value = Number(market?.volumeNum ?? market?.volume);
   return Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+// Gamma reports liquidity as a number on events, and as both a numeric
+// `liquidityNum` and a string `liquidity` on markets. Closed or unquoted markets
+// omit both, and that must stay null: a 0 would read as a known-empty book.
+export function parsePolymarketLiquidity(source) {
+  for (const raw of [source?.liquidityNum, source?.liquidity]) {
+    if ((typeof raw !== 'number' && typeof raw !== 'string') || raw === '') continue;
+    const value = Number(raw);
+    if (Number.isFinite(value)) return value >= 0 ? value : null;
+  }
+  return null;
 }
 
 export function kalshiMarketUrl(seriesTicker) {
