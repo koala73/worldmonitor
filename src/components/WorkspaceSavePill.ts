@@ -1,0 +1,123 @@
+import { subscribeAuthState } from '@/services/auth-state';
+import {
+  trackSoftWallCta,
+  trackSoftWallDismissed,
+  trackSoftWallShown,
+} from '@/services/analytics';
+import {
+  markSoftWallCooldown,
+  recordSoftWallAttribution,
+} from '@/services/soft-wall';
+
+export const WORKSPACE_SAVE_PILL_ID = 'wm-workspace-save-pill';
+
+export interface WorkspaceSavePillOptions {
+  openSignUp: () => void;
+  onDismiss?: () => void;
+}
+
+export interface WorkspaceSavePillHandle {
+  readonly element: HTMLElement;
+  readonly isConnected: boolean;
+  remove(): void;
+}
+
+let activePill: WorkspaceSavePillHandle | null = null;
+
+export function isWorkspaceSavePillPresent(doc: Pick<Document, 'getElementById'> = document): boolean {
+  return doc.getElementById(WORKSPACE_SAVE_PILL_ID) !== null;
+}
+
+export function mountWorkspaceSavePill(
+  options: WorkspaceSavePillOptions,
+): WorkspaceSavePillHandle {
+  activePill?.remove();
+  activePill = null;
+  document.getElementById(WORKSPACE_SAVE_PILL_ID)?.remove();
+
+  const pill = document.createElement('div');
+  pill.id = WORKSPACE_SAVE_PILL_ID;
+  pill.className = 'wm-workspace-save-pill update-toast';
+  pill.setAttribute('role', 'status');
+  pill.setAttribute('aria-live', 'polite');
+
+  const body = document.createElement('div');
+  body.className = 'update-toast-body';
+
+  const title = document.createElement('div');
+  title.className = 'update-toast-title';
+  title.textContent = 'Save this workspace across devices — Free account';
+
+  const detail = document.createElement('div');
+  detail.className = 'update-toast-detail';
+  detail.textContent = 'Sync your panels, map layers, and watched countries automatically.';
+
+  body.append(title, detail);
+
+  const ctaBtn = document.createElement('button');
+  ctaBtn.type = 'button';
+  ctaBtn.className = 'update-toast-action';
+  ctaBtn.dataset.softWallAction = 'cta';
+  ctaBtn.textContent = 'Sign up free';
+
+  const dismissBtn = document.createElement('button');
+  dismissBtn.type = 'button';
+  dismissBtn.className = 'update-toast-dismiss';
+  dismissBtn.dataset.softWallAction = 'dismiss';
+  dismissBtn.setAttribute('aria-label', 'Dismiss workspace save prompt');
+  dismissBtn.textContent = '\u00d7';
+
+  pill.append(body, ctaBtn, dismissBtn);
+
+  let removed = false;
+  let unsubAuth: (() => void) | null = null;
+
+  const remove = (): void => {
+    if (removed) return;
+    removed = true;
+    unsubAuth?.();
+    unsubAuth = null;
+    pill.remove();
+    if (activePill === handle) activePill = null;
+  };
+
+  ctaBtn.addEventListener('click', () => {
+    markSoftWallCooldown('workspace-save');
+    recordSoftWallAttribution('workspace-save');
+    trackSoftWallCta('workspace-save');
+    remove();
+    options.openSignUp();
+  });
+
+  dismissBtn.addEventListener('click', () => {
+    markSoftWallCooldown('workspace-save');
+    trackSoftWallDismissed('workspace-save');
+    remove();
+    options.onDismiss?.();
+  });
+
+  unsubAuth = subscribeAuthState((session) => {
+    if (!session.isPending && session.user) {
+      remove();
+    }
+  });
+
+  const handle: WorkspaceSavePillHandle = {
+    element: pill,
+    get isConnected() {
+      return pill.isConnected;
+    },
+    remove,
+  };
+  activePill = handle;
+
+  document.body.appendChild(pill);
+  trackSoftWallShown('workspace-save');
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => pill.classList.add('visible'));
+  } else {
+    pill.classList.add('visible');
+  }
+
+  return handle;
+}

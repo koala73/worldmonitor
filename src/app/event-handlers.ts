@@ -102,7 +102,19 @@ import {
   trackDownloadClicked,
   trackGateHit,
   trackLayoutCustomized,
+  trackSoftWallSignup,
 } from '@/services/analytics';
+import {
+  consumePendingCountryFollow,
+  consumeSoftWallAttribution,
+  getLastViewedCountry,
+  recordAnonymousWorkspaceCustomization,
+  type PendingCountryFollowIntent,
+} from '@/services/soft-wall';
+import {
+  isWorkspaceSavePillPresent,
+  mountWorkspaceSavePill,
+} from '@/components/WorkspaceSavePill';
 import {
   bindPromptToAccount,
   decideAboutYouPrompt,
@@ -368,6 +380,7 @@ export interface EventHandlerCallbacks {
   promptForFocus?: () => void;
   showFocusGate?: () => void;
   openCountryBrief?: (code: string, name?: string) => void;
+  openDigestTrialConfirm?: (userId: string, countryCode?: string) => void;
 }
 
 export class EventHandlerManager implements AppModule {
@@ -424,6 +437,7 @@ export class EventHandlerManager implements AppModule {
   private missionDataRefreshTimer: number | null = null;
   private authStateUnsubscribers: Array<() => void> = [];
   private d0EvaluatedUserIds = new Set<string>();
+  private softWallFollowConfirmTimer: number | null = null;
   private d0InFlightUserIds = new Set<string>();
   private authSessionGen = 0;
   private lastAuthUserId: string | null = null;
@@ -505,7 +519,10 @@ export class EventHandlerManager implements AppModule {
       }
     }
     userSetPanelEnabled(config, true);
-    if (options?.trackAnalytics !== false) trackPanelToggled(panelId, true);
+    if (options?.trackAnalytics !== false) {
+      trackPanelToggled(panelId, true);
+      this.maybeShowWorkspaceSavePill('toggle');
+    }
     saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
     this.applyPanelSettings();
     this.ctx.unifiedSettings?.refreshPanelToggles();
@@ -759,6 +776,11 @@ export class EventHandlerManager implements AppModule {
     for (const unsub of this.authStateUnsubscribers) unsub();
     this.authStateUnsubscribers = [];
     this.d0EvaluatedUserIds.clear();
+    if (this.softWallFollowConfirmTimer !== null) {
+      window.clearTimeout(this.softWallFollowConfirmTimer);
+      this.softWallFollowConfirmTimer = null;
+    }
+    document.querySelector('.wm-follow-confirm-toast')?.remove();
     this.d0InFlightUserIds.clear();
     for (const unsub of this.proGateUnsubscribers) unsub();
     this.proGateUnsubscribers = [];
@@ -933,7 +955,14 @@ export class EventHandlerManager implements AppModule {
         this.lastAuthUserId = nextUserId;
         this.authSessionGen += 1;
       }
+      if (!state.isPending && nextUserId && !this.ctx.isDestroyed && !this.ctx.isDesktopApp) {
+        this.resumeSoftWallPostAuth(nextUserId);
+      }
     }));
+    const initialAuth = getAuthState();
+    if (!initialAuth.isPending && initialAuth.user?.id && !this.ctx.isDestroyed && !this.ctx.isDesktopApp) {
+      this.resumeSoftWallPostAuth(initialAuth.user.id);
+    }
 
     this.boundPinInvestigationRequestHandler = ((e: CustomEvent<{
       investigationId?: string;
@@ -1021,6 +1050,7 @@ export class EventHandlerManager implements AppModule {
       // calls stopLiveMediaForClose() on every now-disabled panel. Calling it here too
       // double-fired the lifecycle hook for live-news / live-webcams.
       trackPanelToggled(panelId, false);
+      this.maybeShowWorkspaceSavePill('toggle');
       saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
       this.applyPanelSettings();
       this.ctx.unifiedSettings?.refreshPanelToggles();
@@ -1410,6 +1440,7 @@ export class EventHandlerManager implements AppModule {
       const overlay = mountSignupLifecycleOverlay({
         mode: 'd0',
         emailVerified: state.emailVerified,
+        recentCountryCode: getLastViewedCountry()?.code ?? null,
         deps: {
           startTrial: (source) => lifecycle.startDigestTrialForUser(userId, source),
           followCountry: (code) => addCountry(code),
@@ -1806,6 +1837,9 @@ export class EventHandlerManager implements AppModule {
     this.persistMissionPanelOrder(applied.panelOrder);
     saveMissionPreset(applied.preset.id);
     trackMissionSelected(applied.preset.id, source);
+    if (source === 'user') {
+      this.maybeShowWorkspaceSavePill('mission-preset');
+    }
     if (source === 'agent') {
       // An agent-applied preset mounts panels the user never asked to see.
       // Suppress the panel-view records those mounts trigger (same rule the
@@ -2097,7 +2131,12 @@ export class EventHandlerManager implements AppModule {
 
   applyMapLayerChange(layer: keyof MapLayers, enabled: boolean, source: 'user' | 'programmatic'): void {
     console.log(`[App.onLayerChange] ${layer}: ${enabled} (${source})`);
-    if (!isAgentAnalyticsSuppressed()) trackMapLayerToggle(layer, enabled, source);
+    if (!isAgentAnalyticsSuppressed()) {
+      trackMapLayerToggle(layer, enabled, source);
+      if (source === 'user') {
+        this.maybeShowWorkspaceSavePill('toggle');
+      }
+    }
     this.ctx.mapLayers[layer] = enabled;
     saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
     this.syncUrlState();
@@ -2811,16 +2850,19 @@ export class EventHandlerManager implements AppModule {
     this.ctx.unifiedSettings = new LazyUnifiedSettings({
       getPanelSettings: () => this.ctx.panelSettings,
       savePanelSettings: (panels: Record<string, PanelConfig>) => {
+        let anyEnabledChanged = false;
         Object.entries(panels).forEach(([key, nextConfig]) => {
           const current = this.ctx.panelSettings[key];
           if (!current) {
             this.ctx.panelSettings[key] = { ...nextConfig };
             trackPanelToggled(key, nextConfig.enabled);
+            anyEnabledChanged = true;
             return;
           }
           const enabledChanged = current.enabled !== nextConfig.enabled;
           if (enabledChanged) {
             trackPanelToggled(key, nextConfig.enabled);
+            anyEnabledChanged = true;
           }
           Object.assign(current, nextConfig);
           if (nextConfig.fontScale === undefined) delete current.fontScale;
@@ -2831,6 +2873,9 @@ export class EventHandlerManager implements AppModule {
         saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
         this.applyPanelSettings();
         this.callbacks.updateSearchIndex();
+        if (anyEnabledChanged) {
+          this.maybeShowWorkspaceSavePill('toggle');
+        }
       },
       getDisabledSources: () => this.ctx.disabledSources,
       toggleSource: (name: string) => {
@@ -3675,5 +3720,152 @@ export class EventHandlerManager implements AppModule {
    */
   applyPanelSettings(): void {
     this.callbacks.applyPanelSettings();
+  }
+
+  private maybeShowWorkspaceSavePill(kind: 'toggle' | 'mission-preset'): void {
+    if (this.ctx.isDestroyed || this.ctx.isDesktopApp) return;
+    const auth = getAuthState();
+    if (auth.isPending || auth.user) return;
+    if (isModalOpen(document) || isWorkspaceSavePillPresent(document)) return;
+    if (!recordAnonymousWorkspaceCustomization(kind)) return;
+    mountWorkspaceSavePill({
+      openSignUp: () => {
+        void import('@/services/clerk')
+          .then((clerk) => {
+            if (typeof clerk.openSignUp === 'function') clerk.openSignUp();
+            else clerk.openSignIn();
+          })
+          .catch(() => {});
+      },
+    });
+  }
+
+  private resumeSoftWallPostAuth(userId: string): void {
+    const attribution = consumeSoftWallAttribution();
+    if (attribution) {
+      trackSoftWallSignup(attribution);
+      if (attribution === 'workspace-save') {
+        void import('@/utils/cloud-prefs-sync')
+          .then((sync) => {
+            if (sync.isCloudSyncEnabled()) {
+              return sync.syncNow();
+            }
+            return undefined;
+          })
+          .catch(() => {});
+        showToast('Workspace saved to your account.');
+      }
+    }
+
+    const pendingFollow = consumePendingCountryFollow();
+    if (pendingFollow) {
+      void this.resumePendingCountryFollow(userId, pendingFollow);
+    }
+  }
+
+  private async resumePendingCountryFollow(
+    userId: string,
+    intent: PendingCountryFollowIntent,
+  ): Promise<void> {
+    try {
+      const { addCountry, WM_FOLLOWED_COUNTRIES_CHANGED } = await import('@/services/followed-countries');
+      if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
+
+      let res = await addCountry(intent.countryCode);
+      if (
+        !res.ok &&
+        (res.reason === 'HANDOFF_PENDING' || res.reason === 'ENTITLEMENT_LOADING')
+      ) {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = (): void => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            window.removeEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, finish);
+            unsubEnt();
+            resolve();
+          };
+          const timer = window.setTimeout(finish, 4_000);
+          window.addEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, finish, { once: true });
+          const unsubEnt = onEntitlementChange(finish);
+        });
+        if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
+        res = await addCountry(intent.countryCode);
+      }
+
+      if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
+      if (res.ok) {
+        this.showFollowConfirmationToast(userId, intent);
+      }
+    } catch (err) {
+      console.warn('[soft-wall] failed to resume pending country follow', err);
+    }
+  }
+
+  private showFollowConfirmationToast(
+    userId: string,
+    intent: PendingCountryFollowIntent,
+  ): void {
+    if (this.softWallFollowConfirmTimer !== null) {
+      window.clearTimeout(this.softWallFollowConfirmTimer);
+      this.softWallFollowConfirmTimer = null;
+    }
+    document.querySelector('.wm-follow-confirm-toast')?.remove();
+
+    const toast = document.createElement('div');
+    toast.className = 'wm-follow-confirm-toast update-toast';
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+
+    const body = document.createElement('div');
+    body.className = 'update-toast-body';
+
+    const title = document.createElement('div');
+    title.className = 'update-toast-title';
+    title.textContent = `Following ${intent.countryName}`;
+
+    const detail = document.createElement('div');
+    detail.className = 'update-toast-detail';
+    detail.textContent = 'Weekly shift alerts enabled. Want daily Pro briefs for this country?';
+
+    body.append(title, detail);
+
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'update-toast-action';
+    action.dataset.action = 'start-trial';
+    action.textContent = 'Start 7-day Pro Daily Brief';
+
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'update-toast-dismiss';
+    dismiss.dataset.action = 'dismiss';
+    dismiss.setAttribute('aria-label', 'Dismiss');
+    dismiss.textContent = '\u00d7';
+
+    toast.append(body, action, dismiss);
+
+    const clearToast = (): void => {
+      if (this.softWallFollowConfirmTimer !== null) {
+        window.clearTimeout(this.softWallFollowConfirmTimer);
+        this.softWallFollowConfirmTimer = null;
+      }
+      toast.remove();
+    };
+
+    this.softWallFollowConfirmTimer = window.setTimeout(clearToast, 12_000);
+    toast.addEventListener('click', (e) => {
+      const clicked = (e.target as HTMLElement).closest<HTMLElement>('[data-action]')?.dataset.action;
+      if (clicked === 'start-trial') {
+        clearToast();
+        this.callbacks.openDigestTrialConfirm?.(userId, intent.countryCode);
+      } else if (clicked === 'dismiss') {
+        clearToast();
+      }
+    });
+
+    document.body.appendChild(toast);
+    window.requestAnimationFrame(() => toast.classList.add('visible'));
   }
 }

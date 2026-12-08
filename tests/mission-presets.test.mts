@@ -506,6 +506,10 @@ async function loadEventHandlerManager(): Promise<EventHandlerManagerCtor> {
       export function trackDownloadClicked(...args) { push('trackDownloadClicked', args); }
       export function trackGateHit(...args) { push('trackGateHit', args); }
       export function trackLayoutCustomized(...args) { push('trackLayoutCustomized', args); }
+      export function trackSoftWallShown(...args) { push('trackSoftWallShown', args); }
+      export function trackSoftWallCta(...args) { push('trackSoftWallCta', args); }
+      export function trackSoftWallDismissed(...args) { push('trackSoftWallDismissed', args); }
+      export function trackSoftWallSignup(...args) { push('trackSoftWallSignup', args); }
     `],
     ['@/services', `
       export async function saveSnapshot() {}

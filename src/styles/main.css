@@ -29577,6 +29577,132 @@ body.map-width-resizing {
   flex-shrink: 0;
 }
 
+/* Earned anonymous soft-walls inside CountryDeepDivePanel (#12148) */
+.cdp-soft-wall-host {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cdp-soft-wall-host:empty {
+  display: none;
+}
+
+.cdp-follow-capture-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--green) 10%, var(--panel-bg));
+  border: 1px solid color-mix(in srgb, var(--green) 38%, var(--border));
+  border-radius: var(--radius-sm);
+}
+
+.cdp-follow-capture-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1 1 auto;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.35;
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.cdp-follow-capture-btn:hover,
+.cdp-follow-capture-btn:focus-visible {
+  color: var(--green);
+  outline: none;
+}
+
+.cdp-third-brief-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--green);
+  border-radius: var(--radius-sm);
+}
+
+.cdp-third-brief-text {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.cdp-third-brief-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cdp-third-brief-cta {
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--green);
+  color: var(--bg);
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  cursor: pointer;
+}
+
+.cdp-third-brief-cta:hover,
+.cdp-third-brief-cta:focus-visible {
+  filter: brightness(1.08);
+  outline: none;
+}
+
+.cdp-soft-wall-dismiss {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  width: 24px;
+  height: 24px;
+  font-size: calc(var(--fs-md) * var(--wm-panel-effective-scale, 1));
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cdp-soft-wall-dismiss:hover,
+.cdp-soft-wall-dismiss:focus-visible {
+  color: var(--text);
+  border-color: var(--text-dim);
+  outline: none;
+}
+
+@media (max-width: 640px) {
+  .cdp-follow-capture-bar,
+  .cdp-third-brief-banner {
+    padding: 8px 10px;
+  }
+
+  .cdp-third-brief-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
 /* ---------------------------------------------------------------------------
  * FollowedOnlyChip (PR B / U7)
  *
