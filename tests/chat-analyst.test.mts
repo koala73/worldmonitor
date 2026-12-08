@@ -4038,10 +4038,14 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     ['Syrien, Iran und Israel führen die Liste an.', 'SY', 'IR'],
     ['Iran, then Syrien and Israel.', 'IR', 'SY'],
     ['叙利亚的不稳定指数最高，其次是伊朗。', 'SY', 'IR'],
+    // Review on #12107: the display labels "Trinidad & Tobago" and "Macao SAR
+    // China" do not read back as one country.
+    ['Trinidad and Tobago leads, ahead of Ukraine.', 'TT', 'UA'],
+    ['Macao leads, ahead of Ukraine.', 'MO', 'CN'],
   ] as const) {
     it(`"Why?" after "${answer}" is scoped to ${led}, not ${mentioned}`, async () => {
       const payload = livePayload();
-      payload.ciiScores.push(ciiRow('GW', 40), ciiRow('GN', 39), ciiRow('CD', 38), ciiRow('CG', 37));
+      payload.ciiScores.push(ciiRow('GW', 40), ciiRow('GN', 39), ciiRow('CD', 38), ciiRow('CG', 37), ciiRow('TT', 36), ciiRow('MO', 35), ciiRow('CN', 34));
       const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: payload });
       try {
         const ctx = await assembleAnalystContext(undefined, 'all', `Why? ${PRIOR_QUESTION}`, 'Why?', {
