@@ -489,4 +489,19 @@ describe('#12124 working-tree sandbox copy', () => {
       rmSync(target, { recursive: true, force: true });
     }
   });
+
+  it('still throws copy errors other than a source that is gone', () => {
+    const source = mkdtempSync(join(tmpdir(), 'wm-worktree-src-'));
+    const target = mkdtempSync(join(tmpdir(), 'wm-worktree-dst-'));
+    try {
+      mkdirSync(join(source, 'dir-in-source'), { recursive: true });
+      writeFileSync(join(source, 'dir-in-source', 'a.txt'), 'a\n');
+      writeFileSync(join(target, 'dir-in-source'), 'a file where the copy needs a directory\n');
+
+      assert.throws(() => copyFiles(source, target, ['dir-in-source']), (error) => error?.code !== 'ENOENT');
+    } finally {
+      rmSync(source, { recursive: true, force: true });
+      rmSync(target, { recursive: true, force: true });
+    }
+  });
 });
