@@ -2403,7 +2403,7 @@ async function main() {
       await flushPendingLlmEvents();
       process.exit(1);
     }
-    rules = await res.json();
+    rules = res.rules;
   } catch (err) {
     console.error('[digest] Fetch rules failed:', err.message);
     await writeDigestLastRunMeta({
