@@ -253,5 +253,6 @@ it('omits the daily gas storage change when the country has no consecutive readi
   expect(body.textContent).toContain('EU Gas Storage: 80.0% (unknown) as of 2026-12-06');
   expect(body.textContent).not.toContain('today');
   panel.updateEnergyProfile(energyProfile({ ...live, gasStorageChange1d: -0.4, gasStorageTrend: 'withdrawing' }));
-  expect(body.textContent).toContain('EU Gas Storage: 80.0% (-0.4% today, withdrawing) as of 2026-12-06');
+  expect(body.textContent).toContain('EU Gas Storage: 80.0% (-0.4 pp today, withdrawing) as of 2026-12-06');
+  expect(body.textContent).not.toContain('-0.4%');
 });

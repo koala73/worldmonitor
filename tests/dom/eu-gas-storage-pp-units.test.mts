@@ -103,4 +103,14 @@ describe('EU gas storage without a consecutive daily reading', () => {
     expect(text).toContain('Fill: 68.9% | Trend: unknown');
     expect(text).not.toContain('pp/d');
   });
+
+  it('Oil Inventories keeps a measured zero change for equal consecutive readings', async () => {
+    const stableEuGas = { ...euGas, fillPctChange1d: 0, trend: 'stable' };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ euGas: stableEuGas }), { status: 200 })));
+    const panel = new OilInventoriesPanel();
+    document.body.appendChild(panel.getElement());
+    await panel.fetchData();
+    await flush();
+    expect(panel.getElement().textContent ?? '').toContain('Fill: 68.9% | Trend: stable | +0.00 pp/d');
+  });
 });
