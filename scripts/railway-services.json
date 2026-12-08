@@ -410,6 +410,7 @@
       "scripts/lib/digest-only-user.mjs",
       "scripts/lib/digest-opinion-track-filter.mjs",
       "scripts/lib/digest-orchestration-helpers.mjs",
+      "scripts/lib/digest-rules-fetch.mjs",
       "scripts/lib/email-summary-html.mjs",
       "scripts/lib/email-unsubscribe.cjs",
       "scripts/lib/entity-gazetteer.mjs",
