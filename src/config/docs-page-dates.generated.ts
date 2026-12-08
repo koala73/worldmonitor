@@ -462,7 +462,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "usage-errors": {"datePublished":"2026-04-19","dateModified":"2026-12-04"},
   "usage-quickstart": {"datePublished":"2026-04-19","dateModified":"2026-10-20"},
   "usage-rate-limits": {"datePublished":"2026-04-19","dateModified":"2026-12-08"},
-  "webcam-layer": {"datePublished":"2026-03-14","dateModified":"2026-09-20"},
+  "webcam-layer": {"datePublished":"2026-03-14","dateModified":"2026-12-08"},
   "webmcp": {"datePublished":"2026-08-20","dateModified":"2026-12-01"},
   "webmcp-maintenance": {"datePublished":"2026-08-29","dateModified":"2026-12-04"},
   "zh/about": {"datePublished":"2026-07-11","dateModified":"2026-12-05"},
@@ -646,7 +646,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "zh/usage-errors": {"datePublished":"2026-07-11","dateModified":"2026-11-24"},
   "zh/usage-quickstart": {"datePublished":"2026-07-11","dateModified":"2026-09-21"},
   "zh/usage-rate-limits": {"datePublished":"2026-07-11","dateModified":"2026-12-08"},
-  "zh/webcam-layer": {"datePublished":"2026-07-11","dateModified":"2026-09-20"},
+  "zh/webcam-layer": {"datePublished":"2026-07-11","dateModified":"2026-12-08"},
   "zh/webmcp": {"datePublished":"2026-08-20","dateModified":"2026-11-30"},
   "zh/webmcp-maintenance": {"datePublished":"2026-08-29","dateModified":"2026-12-04"},
 };
