@@ -45,8 +45,9 @@ export interface PipelineEvidenceInput {
 // cron republishes that JSON unchanged and never refreshes evidence dates, so a
 // healthy cron says nothing about evidence age. Rows past this window need
 // re-verification against a dated source; until then the badge reads
-// "disputed". /api/health reports the same window as STALE_CONTENT through
-// scripts/_energy-evidence-age.mjs (#11885).
+// "disputed". Detailed /api/health reports the stalest dependent evidence age
+// through scripts/_energy-evidence-age.mjs as an informational field that
+// never sets a status (#11885, #12183).
 export const PIPELINE_EVIDENCE_STALENESS_DAYS = 14;
 
 /**

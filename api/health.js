@@ -2801,9 +2801,13 @@ const SEED_META = {
     },
   },
   sprPolicies:          { key: 'seed-meta:energy:spr-policies',         maxStaleMin: 60 * 24 * 400 }, // 400 days; static registry, same cadence as chokepoint baselines
-  pipelinesGas:         { key: 'seed-meta:energy:pipelines-gas',        maxStaleMin: 20_160 }, // 14d — weekly cron (7d) × 2 headroom
-  pipelinesOil:         { key: 'seed-meta:energy:pipelines-oil',        maxStaleMin: 20_160 }, // 14d — same seed-pipelines.mjs publishes both keys
-  storageFacilities:    { key: 'seed-meta:energy:storage-facilities',   maxStaleMin: 20_160 }, // 14d — weekly cron (7d) × 2 headroom
+  // Evidence age is hand-curation age, not seeder health: the rows re-verify
+  // on no schedule, and the Energy Atlas badges already show DISPUTED once a
+  // REDUCED / OFFLINE claim's evidence passes 14 days. Report the age, never
+  // grade it (#12183).
+  pipelinesGas:         { key: 'seed-meta:energy:pipelines-gas',        maxStaleMin: 20_160, contentAgeInformational: true }, // 14d — weekly cron (7d) × 2 headroom
+  pipelinesOil:         { key: 'seed-meta:energy:pipelines-oil',        maxStaleMin: 20_160, contentAgeInformational: true }, // 14d — same seed-pipelines.mjs publishes both keys
+  storageFacilities:    { key: 'seed-meta:energy:storage-facilities',   maxStaleMin: 20_160, contentAgeInformational: true }, // 14d — weekly cron (7d) × 2 headroom
   fuelShortages:        { key: 'seed-meta:energy:fuel-shortages',       maxStaleMin: 2880 },   // 2d — daily cron × 2 headroom
   energyDisruptions:    { key: 'seed-meta:energy:disruptions',          maxStaleMin: 20_160 }, // 14d — weekly cron × 2 headroom
   energyCrisisPolicies: { key: 'seed-meta:energy:crisis-policies',      maxStaleMin: 60 * 24 * 400 }, // static data, ~400d TTL matches seeder
@@ -4493,7 +4497,14 @@ function readSeedMeta(seedCfg, keyMetaValues, keyMetaErrors, now) {
   // Shared assessor (api/_content-age.js) owns the rule so this endpoint and
   // MCP's evaluateFreshness cannot drift on parsing, the future-dated rule, or
   // re-aging — the same reason buildContentFreshnessAssessment is shared below.
-  const contentAge = assessContentAge(meta, now);
+  const assessedContentAge = assessContentAge(meta, now);
+  // `contentAgeInformational` keeps the age on the wire but never grades it.
+  // Health reports whether a producer runs and reads its inputs; content age
+  // that measures curation quality rather than a broken feed must not set a
+  // status or open a stale-content grace window (#12183).
+  const contentAge = assessedContentAge && seedCfg.contentAgeInformational === true
+    ? { ...assessedContentAge, contentStale: false, preWarning: null, informational: true }
+    : assessedContentAge;
   // The shared assessment owns validation, fail-closed activation semantics,
   // and exact millisecond re-aging. This endpoint keeps only its status and
   // response-shaping concerns local.
@@ -5142,6 +5153,7 @@ function classifyKey(name, redisKey, opts, ctx) {
   if (contentAge) {
     entry.contentAgeMin = contentAge.contentAgeMin;          // null when contentMeta returned null
     entry.maxContentAgeMin = contentAge.maxContentAgeMin;
+    if (contentAge.informational) entry.contentAgeInformational = true;
     if (status === 'CONTENT_AGE_PREWARNING' && contentAge.preWarning) {
       entry.warnAtContentAgeMin = contentAge.preWarning.warnAtContentAgeMin;
       entry.contentAgeRemainingMin = contentAge.preWarning.remainingContentAgeMin;

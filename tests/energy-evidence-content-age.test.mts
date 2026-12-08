@@ -1,10 +1,11 @@
-// Health must report when curated Energy Atlas evidence goes stale (#11885).
+// Health must show how old curated Energy Atlas evidence is (#11885), without
+// grading it (#12183).
 //
 // The pipeline and storage seeders republish hand-curated JSON on a weekly
 // cron, so seed-meta.fetchedAt stays fresh even when every evidence date in
 // the payload is months old. The badge derivers demote REDUCED / OFFLINE to
-// DISPUTED after 14 days; these tests pin the content-age wiring that makes
-// /api/health say the same thing instead of leaving it to the badges.
+// DISPUTED after 14 days; these tests pin the content-age clock that detailed
+// /api/health reports beside those badges as an informational field.
 
 import { strict as assert } from 'node:assert';
 import { describe, test } from 'node:test';
@@ -31,6 +32,7 @@ import { GAS_RUN_SEED_OPTS } from '../scripts/seed-pipelines-gas.mjs';
 import { OIL_RUN_SEED_OPTS } from '../scripts/seed-pipelines-oil.mjs';
 import { STORAGE_RUN_SEED_OPTS } from '../scripts/seed-storage-facilities.mjs';
 import { assessContentAge } from '../api/_content-age.js';
+import { __testing__ as healthTesting } from '../api/health.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const load = (f: string) => JSON.parse(readFileSync(resolve(__dirname, '../scripts/data', f), 'utf-8'));
@@ -143,11 +145,82 @@ describe('seeders opt into the content-age contract', () => {
     });
   }
 
-  test('health reads a row demoted by stale evidence as STALE_CONTENT, and a fresh one as fresh', () => {
+  test('the content-age clock reads a row demoted by stale evidence as stale, and a fresh one as fresh', () => {
     const stale = { pipelines: { a: pipe('a', reduced(iso(NOW - 15 * DAY))) } };
     const fresh = { pipelines: { a: pipe('a', reduced(iso(NOW - 13 * DAY))) } };
     const asMeta = (d: any) => ({ ...pipelineEvidenceContentMeta(d, NOW), maxContentAgeMin: ENERGY_EVIDENCE_MAX_CONTENT_AGE_MIN });
     assert.equal(assessContentAge(asMeta(stale), NOW)?.contentStale, true);
     assert.equal(assessContentAge(asMeta(fresh), NOW)?.contentStale, false);
   });
+});
+
+// Health reports whether the seeder runs, not whether curated evidence is
+// recent (#12183). The evidence age stays on the detailed entry as an
+// informational field, and the DISPUTED badges carry the product signal.
+describe('health keeps evidence age informational', () => {
+  const MIN = 60_000;
+  const APRIL = Date.parse('2026-04-22T00:00:00Z');
+  const ctxFor = (metaKey: string, dataKey: string, meta: Record<string, unknown>) => ({
+    keyStrens: new Map([[dataKey, 100]]),
+    keyErrors: new Map(),
+    keyMetaValues: new Map([[metaKey, JSON.stringify(meta)]]),
+    keyMetaErrors: new Map(),
+    staleContentStateGraceUntilMs: new Map(),
+    now: NOW,
+  });
+
+  for (const [name, dataKey, metaKey] of [
+    ['pipelinesGas', 'energy:pipelines:gas:v1', 'seed-meta:energy:pipelines-gas'],
+    ['pipelinesOil', 'energy:pipelines:oil:v1', 'seed-meta:energy:pipelines-oil'],
+    ['storageFacilities', 'energy:storage-facilities:v1', 'seed-meta:energy:storage-facilities'],
+  ] as const) {
+    test(`${name}: months-old evidence on a fresh seeder run is OK and still reports its age`, () => {
+      const ctx = ctxFor(metaKey, dataKey, {
+        fetchedAt: NOW - 10 * MIN,
+        recordCount: 100,
+        newestItemAt: APRIL,
+        oldestItemAt: APRIL,
+        maxContentAgeMin: ENERGY_EVIDENCE_MAX_CONTENT_AGE_MIN,
+      });
+      const entry = healthTesting.classifyKey(name, dataKey, { allowOnDemand: false }, ctx);
+      assert.equal(entry.status, 'OK');
+      assert.equal(entry.contentAgeMin, Math.round((NOW - APRIL) / MIN));
+      assert.equal(entry.maxContentAgeMin, ENERGY_EVIDENCE_MAX_CONTENT_AGE_MIN);
+      assert.equal(entry.contentAgeInformational, true);
+    });
+
+    test(`${name}: an undatable evidence row does not set a status either`, () => {
+      const ctx = ctxFor(metaKey, dataKey, {
+        fetchedAt: NOW - 10 * MIN,
+        recordCount: 100,
+        newestItemAt: null,
+        oldestItemAt: null,
+        maxContentAgeMin: ENERGY_EVIDENCE_MAX_CONTENT_AGE_MIN,
+      });
+      const entry = healthTesting.classifyKey(name, dataKey, { allowOnDemand: false }, ctx);
+      assert.equal(entry.status, 'OK');
+      assert.equal(entry.contentAgeMin, null);
+    });
+
+    test(`${name}: evidence age never opens a stale-content grace window`, () => {
+      const meta = healthTesting.readSeedMeta(
+        healthTesting.SEED_META[name],
+        new Map([[metaKey, JSON.stringify({ fetchedAt: NOW - 10 * MIN, recordCount: 100, newestItemAt: APRIL, maxContentAgeMin: ENERGY_EVIDENCE_MAX_CONTENT_AGE_MIN })]]),
+        new Map(),
+        NOW,
+      );
+      assert.equal(healthTesting.staleContentGraceEvidence(meta.contentAge, meta.contentFreshness, NOW)?.contentStale ?? false, false);
+    });
+
+    test(`${name}: a stopped seeder still goes STALE_SEED`, () => {
+      const ctx = ctxFor(metaKey, dataKey, {
+        fetchedAt: NOW - 15 * 24 * 60 * MIN,
+        recordCount: 100,
+        newestItemAt: APRIL,
+        maxContentAgeMin: ENERGY_EVIDENCE_MAX_CONTENT_AGE_MIN,
+      });
+      const entry = healthTesting.classifyKey(name, dataKey, { allowOnDemand: false }, ctx);
+      assert.equal(entry.status, 'STALE_SEED');
+    });
+  }
 });
