@@ -80,6 +80,8 @@ const RUNNING_TOTALS = [
   'An average of 50 civilians killed a day in Sudan',
   '50 civilians killed on average a day in Sudan',
   'Nearly 1,000 civilians killed in a month in Sudan',
+  '200 civilians killed in a week of Russian strikes on Kyiv',
+  '1,000 civilians killed in a month of fighting in Darfur',
   'Nearly 1,000 civilians killed over a month in Sudan',
   '200 civilians killed over three months in Darfur',
   '400 civilians killed within a month in Sudan',
@@ -190,6 +192,9 @@ const NEW_EVENTS = [
   'Russian forces kill 14 at bridge repaired over a month ago',
   'Russia launches 500 drones in June 12 attack on Ukraine',
   '50 killed in January 6 attacks',
+  '50 civilians die in Israeli airstrike in November',
+  'Gunmen kill 50 at a month-old refugee camp',
+  'Israel fires 20 missiles during a week of national mourning',
 ];
 
 describe('isRunningTally', () => {

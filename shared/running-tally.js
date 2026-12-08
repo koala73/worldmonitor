@@ -77,17 +77,18 @@ const MULTI_DAY_WINDOW = String.raw`(?:(?:in|during|over) (?:the )?(?:past|last)
 // attribution token — never before a noun or day-of-month ("weekly market",
 // "Daily News", "June 12 attack", "January 6 attacks").
 const RATE_END_BOUNDARY = String.raw`(?=$|\s*[,.;:|\u2013\u2014)\]-]|\s+(?:in|at|on|across|from|by|for|to|into|against|near|around|throughout|within|through|over|under|with|without|as|amid|during|since|while|where|when|and|or|but|says?|said|warns?|warned|according|alone)\b)`;
-const NOT_RELATIVE_TIME = String.raw`(?!\s+(?:ago|later|earlier|after|before)\b)`;
+const NOT_RELATIVE_TIME = String.raw`(?!-|\s+(?:ago|later|earlier|after|before)\b)`;
+const NOT_NON_CAMPAIGN_OF = String.raw`(?!\s+of\b(?!\s+${CAMPAIGN_MODIFIER}${CONFLICT_CAMPAIGN}\b))`;
 const PERIODIC_ADVERB = String.raw`(?:monthly|weekly|yearly|annually|daily)${RATE_END_BOUNDARY}`;
 // Recurring/rate phrases ("monthly", "per month", "every month", "each month",
 // "a month"). "a day" is excluded so 24-hour breaking surges ("in a day") stay
 // critical; explicit "per/every/each day", "daily", and "averaging ... a day"
 // are still caught.
-const PERIODIC_RATE = String.raw`(?:${PERIODIC_ADVERB}|(?:per|every|each)\s+(?:day|week|month|year)|a\s+(?:week|month|year)${NOT_RELATIVE_TIME})`;
+const PERIODIC_RATE = String.raw`(?:${PERIODIC_ADVERB}|(?:per|every|each)\s+(?:day|week|month|year)|a\s+(?:week|month|year)${NOT_RELATIVE_TIME}${NOT_NON_CAMPAIGN_OF})`;
 const UNAMBIGUOUS_MONTH = String.raw`(?:january|february|april|june|july|august|september|october|november|december|jan\.|feb\.|apr\.|aug\.|sept?\.|oct\.|nov\.|dec\.)`;
 const ANY_MONTH = String.raw`(?:january|february|march|april|may|june|july|august|september|october|november|december)`;
 const CALENDAR_PERIOD = String.raw`(?:the\s+month\s+of\s+${ANY_MONTH}|${UNAMBIGUOUS_MONTH}(?:\s+20\d\d)?|(?:march|may)\s+20\d\d|20\d\d)${RATE_END_BOUNDARY}`;
-const EXTENDED_PERIOD_WINDOW = String.raw`(?:(?:in|during|over|within|for|throughout)\s+(?:the\s+)?(?:course\s+of\s+)?(?:(?:past|last)\s+)?(?:(?:a|one|the|a\s+single)\s+(?:week|month|year)|${COUNT}\s+(?:weeks|months|years))${NOT_RELATIVE_TIME}|(?:in|during|over|for|throughout)\s+${CALENDAR_PERIOD})`;
+const EXTENDED_PERIOD_WINDOW = String.raw`(?:(?:in|during|over|within|for|throughout)\s+(?:the\s+)?(?:course\s+of\s+)?(?:(?:past|last)\s+)?(?:(?:a|one|the|a\s+single)\s+(?:week|month|year)|${COUNT}\s+(?:weeks|months|years))${NOT_RELATIVE_TIME}${NOT_NON_CAMPAIGN_OF}|(?:in|during|over|for|throughout)\s+${CALENDAR_PERIOD})`;
 const TALLY_WINDOW = String.raw`(?:${MULTI_DAY_WINDOW}|${PERIODIC_RATE}|${EXTENDED_PERIOD_WINDOW})`;
 const PERIODIC_ADJ = String.raw`(?:monthly|weekly|yearly|annual|daily)`;
 const PERIODIC_MODIFIER = String.raw`(?:(?!(?:after|before|during|following|amid|over|in|on|at|to|from|by|for|with|without|of|as|while|when|despite|until|since|against|under|through|between|into|towards?|around|about|but|and|or)\b)[A-Za-z'\u2019-]+\s+){0,2}`;
@@ -212,7 +213,7 @@ const NEW_EVENT = [
   // "17 killed in Israeli airstrike on school rebuilt in the past month") is a
   // discrete event, not a multi-week running total.
   new RegExp(String.raw`\b${SINGLE_ATTACK}\b(?:\s+(?:on|in|at|near|against|hitting|targeting)\b(?:\s+\S+){1,5})?\s+(?:kills?|wounds?|injures?|hits?|destroys?|leaves?)\b`, 'i'),
-  new RegExp(String.raw`\b(?:killed|wounded|injured|martyred)\s+in\s+(?:a\s+single\s+|one\s+|an?\s+)?${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
+  new RegExp(String.raw`\b(?:killed|wounded|injured|martyred|die(?:s|d)?)\s+in\s+(?:a\s+single\s+|one\s+|an?\s+)?${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:a\s+single|one|an?)\s+${ATTACK_MODIFIER}(?:${SINGLE_ATTACK}|bombardment)\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:overnight|daytime|single)\s+${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
   new RegExp(String.raw`\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)|in\s+(?:${ANY_MONTH}|20\d\d))\b`, 'i'),
