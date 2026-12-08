@@ -62,3 +62,50 @@ describe('ais-relay gscpiMonthsBehind', () => {
     assert.equal(gscpiMonthsBehind('1999-12-01', now), 324);
   });
 });
+
+function relaySeeder(csvText) {
+  const writes = [];
+  const expires = [];
+  const retries = [];
+  const seedGscpi = Function(
+    'deps',
+    `const { fetch, envelopeWrite, upstashSet, upstashExpire, setTimeout, clearTimeout, console } = deps;
+    const CHROME_UA = 'test', PROXY_URL = '', GSCPI_CSV_URL = 'https://example.test/gscpi.csv';
+    const GSCPI_REDIS_KEY = 'economic:fred:v1:GSCPI:0', GSCPI_SEED_TTL = 1, GSCPI_RETRY_MS = 1;
+    ${RELAY_SOURCE.match(/const GSCPI_MAX_MONTHS_BEHIND = \d+;/)[0]}
+    let gscpiSeedInFlight = false, gscpiRetryTimer = null;
+    ${extractFunction('parseGscpiCsv')}
+    ${extractFunction('gscpiMonthsBehind')}
+    async ${extractFunction('seedGscpi')}
+    return seedGscpi;`,
+  )({
+    fetch: async () => ({ ok: true, text: async () => csvText }),
+    envelopeWrite: async (key, payload) => { writes.push({ key, payload }); },
+    upstashSet: async () => {},
+    upstashExpire: async (key) => { expires.push(key); },
+    setTimeout: (fn) => { retries.push(fn); return 1; },
+    clearTimeout: () => {},
+    console: { log() {}, warn() {} },
+  });
+  return { seedGscpi, writes, expires, retries };
+}
+
+describe('ais-relay seedGscpi freshness gate', () => {
+  it('writes a series whose newest month is recent', async () => {
+    const now = new Date();
+    const yy = String(now.getUTCFullYear() % 100).padStart(2, '0');
+    const mon = now.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+    const { seedGscpi, writes } = relaySeeder(`Date,v\n30-Sep-97,-0.5\n28-${mon}-${yy},1.1`);
+    await seedGscpi();
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].payload.series.observations.at(-1).value, 1.1);
+  });
+
+  it('refuses to write a series whose newest month is years old', async () => {
+    const { seedGscpi, writes, expires, retries } = relaySeeder('Date,v\n30-Sep-97,-0.5\n31-Dec-99,-0.25');
+    await seedGscpi();
+    assert.equal(writes.length, 0);
+    assert.deepEqual(expires, ['economic:fred:v1:GSCPI:0']);
+    assert.equal(retries.length, 1);
+  });
+});
