@@ -26,7 +26,9 @@ use std::time::{Duration, Instant};
 
 pub const FORCE_SANDBOX_VAR: &str = "WEBKIT_FORCE_SANDBOX";
 pub const DISABLE_SANDBOX_VAR: &str = "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS";
-const PENDING_FILE: &str = "webkit-sandbox-pending";
+/// Each launch that turns the sandbox on records its version in
+/// `webkit-sandbox-pending.<pid>` and removes only that file once a page loads.
+const PENDING_PREFIX: &str = "webkit-sandbox-pending.";
 
 pub struct Tools {
     pub bwrap: PathBuf,
@@ -98,22 +100,11 @@ pub fn decide(
     let Some(state_dir) = state_dir else {
         return Decision::Unavailable("no data directory to record the attempt in".to_string());
     };
-    let pending = state_dir.join(PENDING_FILE);
-    // A copy of the app that is still starting has not had time to load a
-    // page; only a recorded launch that is gone counts as a failure.
-    let failed_attempt = fs::read_to_string(&pending).is_ok_and(|recorded| {
-        let mut fields = recorded.split_whitespace();
-        fields.next() == Some(version)
-            && !fields
-                .next()
-                .and_then(|pid| pid.parse().ok())
-                .is_some_and(tools.app_running)
-    });
-    if failed_attempt {
+    if let Some(failed) = failed_attempt(state_dir, version, tools.app_running) {
         return Decision::Unavailable(format!(
-            "the last launch of {version} with the sandbox on never loaded a page, so it stays \
-             off until the next version (delete {} to try again)",
-            pending.display()
+            "a launch of {version} with the sandbox on never loaded a page, so it stays off \
+             until the next version (delete {} to try again)",
+            failed.display()
         ));
     }
 
@@ -124,9 +115,8 @@ pub fn decide(
         return Decision::Unavailable(format!("bubblewrap probe failed: {reason}"));
     }
 
-    if let Err(err) = fs::create_dir_all(state_dir)
-        .and_then(|()| fs::write(&pending, format!("{version} {}", std::process::id())))
-    {
+    let pending = own_record(state_dir);
+    if let Err(err) = fs::create_dir_all(state_dir).and_then(|()| fs::write(&pending, version)) {
         return Decision::Unavailable(format!(
             "could not record the attempt in {}: {err}",
             pending.display()
@@ -144,8 +134,38 @@ fn same_app_running(pid: u32) -> bool {
             .is_ok_and(|comm| fs::read("/proc/self/comm").is_ok_and(|own| own == comm))
 }
 
+/// Returns the record of a launch of `version` that turned the sandbox on and
+/// is gone without loading a page. A copy of the app that is still starting
+/// has not had time to load one. Records of other versions are removed.
+fn failed_attempt(
+    state_dir: &Path,
+    version: &str,
+    app_running: fn(u32) -> bool,
+) -> Option<PathBuf> {
+    let entries = fs::read_dir(state_dir).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|n| n.strip_prefix(PENDING_PREFIX)) else {
+            continue;
+        };
+        let path = entry.path();
+        if fs::read_to_string(&path).map_or(true, |recorded| recorded.trim() != version) {
+            let _ = fs::remove_file(&path);
+            continue;
+        }
+        if !pid.parse().is_ok_and(app_running) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn own_record(state_dir: &Path) -> PathBuf {
+    state_dir.join(format!("{PENDING_PREFIX}{}", std::process::id()))
+}
+
 pub fn confirm_page_loaded(state_dir: &Path) {
-    let _ = fs::remove_file(state_dir.join(PENDING_FILE));
+    let _ = fs::remove_file(own_record(state_dir));
 }
 
 fn is_executable_file(path: &Path) -> bool {
@@ -269,7 +289,7 @@ mod tests {
         }
 
         fn pending(&self) -> Option<String> {
-            fs::read_to_string(self.state().join(PENDING_FILE)).ok()
+            fs::read_to_string(own_record(&self.state())).ok()
         }
 
         fn decide(&self, env: &[(&str, &str)], version: &str) -> Decision {
@@ -307,7 +327,7 @@ mod tests {
         let fx = Fixture::new("enable", "exit 0");
         assert_eq!(fx.decide(&[], "2.11.12"), Decision::Enable);
         assert_eq!(fx.probe_runs(), 1);
-        assert!(fx.pending().unwrap().starts_with("2.11.12 "));
+        assert_eq!(fx.pending().as_deref(), Some("2.11.12"));
     }
 
     #[test]
@@ -415,13 +435,13 @@ mod tests {
     }
 
     #[test]
-    fn the_attempt_records_the_launching_process() {
+    fn each_launch_records_its_attempt_under_its_own_pid() {
         let fx = Fixture::new("pid", "exit 0");
         assert_eq!(fx.decide(&[], "2.11.12"), Decision::Enable);
-        assert_eq!(
-            fx.pending().as_deref(),
-            Some(format!("2.11.12 {}", std::process::id()).as_str())
-        );
+        let record = fx
+            .state()
+            .join(format!("webkit-sandbox-pending.{}", std::process::id()));
+        assert_eq!(fs::read_to_string(record).unwrap(), "2.11.12");
     }
 
     #[test]
@@ -436,11 +456,29 @@ mod tests {
     }
 
     #[test]
+    fn a_page_load_leaves_another_launchs_attempt_alone() {
+        let fx = Fixture::new("foreign", "exit 0");
+        fs::create_dir_all(fx.state()).unwrap();
+        let other = fx.state().join("webkit-sandbox-pending.999999");
+        fs::write(&other, "2.11.12").unwrap();
+        confirm_page_loaded(&fx.state());
+        assert!(other.exists());
+        // That launch never loaded a page, so this version stays off.
+        assert!(is_unavailable_with(
+            &fx.decide(&[], "2.11.12"),
+            "never loaded a page"
+        ));
+    }
+
+    #[test]
     fn a_new_version_tries_the_sandbox_again() {
         let fx = Fixture::new("upgrade", "exit 0");
         assert_eq!(fx.decide(&[], "2.11.12"), Decision::Enable);
+        let old = fx.state().join("webkit-sandbox-pending.999999");
+        fs::write(&old, "2.11.12").unwrap();
         assert_eq!(fx.decide(&[], "2.11.13"), Decision::Enable);
-        assert!(fx.pending().unwrap().starts_with("2.11.13 "));
+        assert_eq!(fx.pending().as_deref(), Some("2.11.13"));
+        assert!(!old.exists());
     }
 
     #[test]
