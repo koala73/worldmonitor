@@ -6013,6 +6013,20 @@ export const claimSubscription = mutation({
     // Reassign customer records
     for (const customer of customers) {
       await ctx.db.patch(customer._id, { userId: realUserId });
+      // A held payment-link sale that an operator attributed to this
+      // anonymous buyer names it in resolvedUserId. The portal guard refuses
+      // a customer with a held charge resolved to someone else, so the
+      // attribution must follow the claim. Attribution always writes this
+      // customers row, so the customer id finds every such row.
+      if (customer.dodoCustomerId) {
+        const held = await ctx.db.query("unattributedPaymentEvents")
+          .withIndex("by_dodoCustomerId_lastSeenAt", (q) => q.eq("dodoCustomerId", customer.dodoCustomerId))
+          .filter((q) => q.eq(q.field("resolvedUserId"), args.anonId))
+          .take(100);
+        for (const row of held) {
+          await ctx.db.patch(row._id, { resolvedUserId: realUserId });
+        }
+      }
     }
 
     // Reassign payment events — bounded to prevent runaway memory on pathological sessions

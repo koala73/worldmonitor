@@ -265,6 +265,50 @@ describe("claimSubscription anonymous ownership proof", () => {
     expect(rows.oldSub).toBeNull();
   });
 
+  test("moves held payments attributed to the anonymous buyer so the claimant keeps portal access", async () => {
+    process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
+    process.env.DODO_API_KEY = "synthetic-portal-api-key";
+    dodoPortalMock.mockImplementation(async (customerId: string) => ({
+      link: `https://portal.example.test/${customerId}`,
+    }));
+    const t = convexTest(schema, modules);
+    await seedAnonClaimState(t);
+    const held = (resolvedUserId: string | undefined, webhookId: string) => ({
+      webhookId,
+      eventType: "payment.succeeded",
+      charged: true,
+      dodoCustomerId: "cus_anon_claim_001",
+      rawPayload: {},
+      eventTimestamp: NOW - DAY_MS,
+      receivedAt: NOW - DAY_MS,
+      lastSeenAt: NOW - DAY_MS,
+      occurrences: 1,
+      resolved: resolvedUserId !== undefined,
+      ...(resolvedUserId ? { resolvedUserId, resolvedAt: NOW - DAY_MS } : {}),
+    });
+    const ids = await t.run(async (ctx) => ({
+      mine: await ctx.db.insert("unattributedPaymentEvents", held(ANON_USER_ID, "msg_held_anon")),
+      other: await ctx.db.insert("unattributedPaymentEvents", held("user_someone_else", "msg_held_other")),
+    }));
+    await t.withIdentity(CLAIMANT_A).mutation(api.payments.billing.claimSubscription, {
+      anonId: ANON_USER_ID, claimToken: await signAnonClaimToken(ANON_USER_ID),
+    });
+    const rows = await t.run(async (ctx) => ({
+      mine: await ctx.db.get(ids.mine),
+      other: await ctx.db.get(ids.other),
+    }));
+    expect(rows.mine?.resolvedUserId).toBe(CLAIMANT_A.subject);
+    expect(rows.other?.resolvedUserId).toBe("user_someone_else");
+
+    // The other buyer's held charge still blocks; without it the claimant's
+    // portal opens.
+    await expect(t.withIdentity(CLAIMANT_A).action(api.payments.billing.getCustomerPortalUrl, {}))
+      .rejects.toThrow("SHARED_CUSTOMER");
+    await t.run((ctx) => ctx.db.delete(ids.other));
+    await expect(t.withIdentity(CLAIMANT_A).action(api.payments.billing.getCustomerPortalUrl, {}))
+      .resolves.toEqual({ portal_url: "https://portal.example.test/cus_anon_claim_001" });
+  });
+
   test("moves anonymous checkout session rows to the claimant so account deletion finds them", async () => {
     process.env.DODO_IDENTITY_SIGNING_SECRET = SIGNING_SECRET;
     const t = convexTest(schema, modules);
