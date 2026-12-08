@@ -1,4 +1,4 @@
-import { getCachedJson, readCachedJson } from '../../../_shared/redis';
+import { getCachedJson, logCacheReadError, readCachedJson, type CacheReadResult } from '../../../_shared/redis';
 import { filterRevokedUrls, readRevokedUrlSet, type RevocationRead } from '../../../_shared/digest-revocations';
 // Issue #3724: all LLM-bound headline content goes through sanitizeForPrompt
 // (semantic + structural). The lighter sanitizeHeadline only strips structural
@@ -94,6 +94,8 @@ export interface AnalystContext {
   gasSpotTtf: string;
   activeSources: string[];
   degraded: boolean;
+  /** Market bootstrap Redis keys whose reads failed with a transport/Redis error (#12163). */
+  marketReadErrors?: string[];
   gasStorage?: string;
   electricityPrices?: string;
   energyIntelligence?: string;
@@ -2651,7 +2653,7 @@ async function retrieveIntelHistory(
 
 // ── Source labels & domain filtering ─────────────────────────────────────────
 
-export type AnalystContextSourceField = keyof Omit<AnalystContext, 'timestamp' | 'degraded' | 'activeSources'>;
+export type AnalystContextSourceField = keyof Omit<AnalystContext, 'timestamp' | 'degraded' | 'activeSources' | 'marketReadErrors'>;
 
 export const SOURCE_LABELS: Array<[AnalystContextSourceField, string]> = [
   ['relevantArticles', 'Articles'],
@@ -2751,6 +2753,12 @@ export function asksAboutEnergy(question: string): boolean {
   return ENERGY_FRAGMENTS.some((fragment) => question.includes(fragment));
 }
 
+async function readMarketBootstrap(key: string): Promise<CacheReadResult> {
+  const read = await readCachedJson(key, true);
+  if (read.status === 'error') logCacheReadError(key, read.error);
+  return read;
+}
+
 export async function assembleAnalystContext(
   geoContext?: string,
   domainFocus?: string,
@@ -2783,8 +2791,8 @@ export async function assembleAnalystContext(
     getCachedJson(keys.riskScores, true),
     getCachedJson(keys.marketImplications, true),
     getCachedJson(keys.forecasts, true),
-    getCachedJson(keys.stocks, true),
-    getCachedJson(keys.commodities, true),
+    readMarketBootstrap(keys.stocks),
+    readMarketBootstrap(keys.commodities),
     getCachedJson(keys.macroSignals, true),
     getCachedJson(keys.predictions, true),
     readLiveHeadlinesPayload(),
@@ -2919,8 +2927,8 @@ export async function assembleAnalystContext(
         quotaUserId: options?.stockTechnicalsQuotaUserId,
         fetchHistory: options?.stockHistoryFetcher,
       }),
-      namesCrypto(instrumentTerms, currentTurnTerms, currentTurnText) ? getCachedJson(keys.crypto, true) : Promise.resolve(null),
-      namesDollarIndex(instrumentTerms) ? getCachedJson(keys.goldExtended, true) : Promise.resolve(null),
+      namesCrypto(instrumentTerms, currentTurnTerms, currentTurnText) ? readMarketBootstrap(keys.crypto) : Promise.resolve(null),
+      namesDollarIndex(instrumentTerms) ? readMarketBootstrap(keys.goldExtended) : Promise.resolve(null),
     ]),
   ]);
 
@@ -2932,14 +2940,30 @@ export async function assembleAnalystContext(
     return typeof r.value === 'string' ? r.value : undefined;
   };
 
+  const getReadHit = (r: PromiseSettledResult<CacheReadResult | null>): unknown =>
+    r.status === 'fulfilled' && r.value?.status === 'hit' ? r.value.value : null;
+
+  const marketReadEntries: Array<[string, PromiseSettledResult<CacheReadResult | null>]> = [
+    [keys.stocks, stocksResult],
+    [keys.commodities, commoditiesResult],
+    [keys.crypto, cryptoResult],
+    [keys.goldExtended, goldExtendedResult],
+  ];
+  const marketReadErrors = marketReadEntries
+    .filter(([, r]) => r.status === 'rejected' || r.value?.status === 'error')
+    .map(([key]) => key);
+
   const coreResults: PromiseSettledResult<unknown>[] = [
     insightsResult, riskResult, marketImplResult, forecastsResult,
-    stocksResult, commoditiesResult, macroResult, predResult,
+    macroResult, predResult,
   ];
   if (needsEnergyExposure) coreResults.push(energyExposureResult);
-  const failCount = coreResults.filter((r) => r.status === 'rejected' || !r.value).length;
-
-  const commoditiesData = get(commoditiesResult);
+  const stocksData = getReadHit(stocksResult);
+  const commoditiesData = getReadHit(commoditiesResult);
+  const failCount =
+    coreResults.filter((r) => r.status === 'rejected' || !r.value).length +
+    (stocksData ? 0 : 1) +
+    (commoditiesData ? 0 : 1);
   const siteImagery = siteImageryResult.status === 'fulfilled'
     ? siteImageryResult.value as SiteImageryBlock | undefined
     : undefined;
@@ -2981,16 +3005,16 @@ export async function assembleAnalystContext(
     riskScores: buildRiskScores(get(riskResult), geoIso2 ? [...askedIso2, geoIso2] : askedIso2),
     marketImplications: buildMarketImplications(get(marketImplResult)),
     forecasts: buildForecasts(get(forecastsResult), question),
-    marketData: buildMarketData(get(stocksResult), commoditiesData, instrumentTerms, nowMs, {
-      crypto: get(cryptoResult),
-      goldExtended: get(goldExtendedResult),
+    marketData: buildMarketData(stocksData, commoditiesData, instrumentTerms, nowMs, {
+      crypto: getReadHit(cryptoResult),
+      goldExtended: getReadHit(goldExtendedResult),
       currentTurnTerms,
       currentTurn: currentTurnText,
     }),
     macroSignals: buildMacroSignals(get(macroResult)),
     energyExposure: buildEnergyExposure(get(energyExposureResult)),
-    coalSpotPrice: needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'MTF=F', 'Newcastle coal', '$', '/t') : '',
-    gasSpotTtf:    needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'TTF=F', 'TTF gas', '€')            : '',
+    coalSpotPrice: needsSpotEnergy ? buildSpotCommodityLine(commoditiesData, 'MTF=F', 'Newcastle coal', '$', '/t') : '',
+    gasSpotTtf:    needsSpotEnergy ? buildSpotCommodityLine(commoditiesData, 'TTF=F', 'TTF gas', '€')            : '',
     predictionMarkets: buildPredictionMarkets(get(predResult), question),
     liveHeadlines: liveHeadlines.text,
     relevantArticles: relevantArticles.text,
@@ -2999,7 +3023,8 @@ export async function assembleAnalystContext(
     briefNumbered: Boolean(revoked?.readable),
     headlineCitations: liveHeadlines.citations,
     activeSources: [],
-    degraded: failCount > 4,
+    degraded: failCount > 4 || marketReadErrors.length > 0,
+    ...(marketReadErrors.length > 0 ? { marketReadErrors } : {}),
     gasStorage: getOptStr(gasStorageResult),
     electricityPrices: getOptStr(electricityResult),
     energyIntelligence: getOptStr(energyIntelResult),

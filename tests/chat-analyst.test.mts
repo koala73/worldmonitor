@@ -2268,6 +2268,135 @@ describe('#12106 — assembleAnalystContext reads crypto and the dollar index on
   });
 });
 
+describe('#12163 — error-aware readCachedJson for market, crypto, and DXY bootstrap reads', { concurrency: 1 }, () => {
+  const fullCorePayloads = () => ({
+    ...poisonedPayloads(),
+    'market:commodities-bootstrap:v1': liveCommoditiesFixture(),
+    'market:crypto:v1': LIVE_CRYPTO,
+    'market:gold-extended:v1': LIVE_GOLD_EXTENDED,
+  });
+
+  it('logs and surfaces a Redis timeout on market:crypto:v1 in degraded telemetry', async () => {
+    const harness = withStubbedRedis(fullCorePayloads(), {
+      timeoutKeys: ['market:crypto:v1'],
+    });
+    const logs = captureConsole();
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'Is bitcoin up or down today?', 'Is bitcoin up or down today?');
+      assert.ok(!ctx.marketData.includes('Bitcoin (BTC)'), `timed-out crypto read must not render stale quote; got:\n${ctx.marketData}`);
+      assert.equal(ctx.degraded, true, 'a Redis timeout on a requested crypto read must mark context degraded');
+      assert.deepEqual(ctx.marketReadErrors, ['market:crypto:v1']);
+      assert.ok(
+        logs.lines.some((l) => l.includes('[REDIS-TIMEOUT]') && l.includes('market:crypto:v1')),
+        `timeout must be logged via logCacheReadError with [REDIS-TIMEOUT]; captured: ${JSON.stringify(logs.lines)}`,
+      );
+    } finally {
+      logs.restore();
+      harness.restore();
+    }
+  });
+
+  it('logs and surfaces a Redis HTTP error on market:gold-extended:v1 in degraded telemetry', async () => {
+    const harness = withStubbedRedis(fullCorePayloads(), {
+      failKeys: ['market:gold-extended:v1'],
+    });
+    const logs = captureConsole();
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What is the dollar index doing?', 'What is the dollar index doing?');
+      assert.ok(!ctx.marketData.includes('DX-Y.NYB'), `failed DXY read must not render quote; got:\n${ctx.marketData}`);
+      assert.equal(ctx.degraded, true, 'a Redis error on a requested DXY read must mark context degraded');
+      assert.deepEqual(ctx.marketReadErrors, ['market:gold-extended:v1']);
+      assert.ok(
+        logs.lines.some((l) => l.includes('[redis] getCachedJson failed:') && l.includes('Redis HTTP 500')),
+        `non-timeout error must be logged via logCacheReadError; captured: ${JSON.stringify(logs.lines)}`,
+      );
+    } finally {
+      logs.restore();
+      harness.restore();
+    }
+  });
+
+  it('treats an absent crypto or DXY cache key as a miss without degrading context or logging an error', async () => {
+    const payloads = fullCorePayloads();
+    delete payloads['market:crypto:v1'];
+    delete payloads['market:gold-extended:v1'];
+    const harness = withStubbedRedis(payloads);
+    const logs = captureConsole();
+    try {
+      const cryptoCtx = await assembleAnalystContext(undefined, 'all', 'Is bitcoin up or down today?', 'Is bitcoin up or down today?');
+      assert.equal(cryptoCtx.degraded, false, 'absent crypto key must not flip degraded when core keys are present');
+      assert.equal(cryptoCtx.marketReadErrors, undefined);
+
+      const dxyCtx = await assembleAnalystContext(undefined, 'all', 'What is the dollar index doing?', 'What is the dollar index doing?');
+      assert.equal(dxyCtx.degraded, false, 'absent DXY key must not flip degraded when core keys are present');
+      assert.equal(dxyCtx.marketReadErrors, undefined);
+
+      assert.deepEqual(logs.lines, [], `cache misses must not log Redis read errors; captured: ${JSON.stringify(logs.lines)}`);
+    } finally {
+      logs.restore();
+      harness.restore();
+    }
+  });
+
+  it('distinguishes Redis errors from cache misses on stocks and commodities bootstrap reads', async () => {
+    const missPayloads = fullCorePayloads();
+    delete missPayloads['market:stocks-bootstrap:v1'];
+    const missHarness = withStubbedRedis(missPayloads);
+    const missLogs = captureConsole();
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'How are markets doing?', 'How are markets doing?');
+      assert.equal(ctx.degraded, false, 'single missing stocks bootstrap key must not flip degraded');
+      assert.equal(ctx.marketReadErrors, undefined);
+      assert.deepEqual(missLogs.lines, []);
+    } finally {
+      missLogs.restore();
+      missHarness.restore();
+    }
+
+    const errHarness = withStubbedRedis(fullCorePayloads(), {
+      timeoutKeys: ['market:stocks-bootstrap:v1'],
+      failKeys: ['market:commodities-bootstrap:v1'],
+    });
+    const errLogs = captureConsole();
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'How are markets doing?', 'How are markets doing?');
+      assert.equal(ctx.degraded, true, 'Redis errors on stocks/commodities bootstrap reads must flip degraded');
+      assert.deepEqual(ctx.marketReadErrors, ['market:stocks-bootstrap:v1', 'market:commodities-bootstrap:v1']);
+      assert.ok(
+        errLogs.lines.some((l) => l.includes('[REDIS-TIMEOUT]') && l.includes('market:stocks-bootstrap:v1')),
+        `stocks timeout must log [REDIS-TIMEOUT]; captured: ${JSON.stringify(errLogs.lines)}`,
+      );
+      assert.ok(
+        errLogs.lines.some((l) => l.includes('[redis] getCachedJson failed:') && l.includes('Redis HTTP 500')),
+        `commodities error must log via logCacheReadError; captured: ${JSON.stringify(errLogs.lines)}`,
+      );
+    } finally {
+      errLogs.restore();
+      errHarness.restore();
+    }
+  });
+
+  it('unwraps commodities read hits for spot energy lines as well as Market Data', async () => {
+    const payloads = fullCorePayloads();
+    payloads['market:commodities-bootstrap:v1'] = {
+      quotes: [
+        { symbol: 'MTF=F', name: 'MTF=F', display: 'MTF=F', price: 112.5, change: 1.25 },
+        { symbol: 'TTF=F', name: 'TTF=F', display: 'TTF=F', price: 38.4, change: -0.75 },
+      ],
+    };
+    const harness = withStubbedRedis(payloads);
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What are coal and TTF gas prices?', 'What are coal and TTF gas prices?');
+      assert.match(ctx.coalSpotPrice, /Newcastle coal.*112\.50/);
+      assert.match(ctx.gasSpotTtf, /TTF gas.*38\.40/);
+      assert.equal(ctx.degraded, false);
+      assert.equal(ctx.marketReadErrors, undefined);
+    } finally {
+      harness.restore();
+    }
+  });
+});
+
 describe('assembleAnalystContext — the named instrument reaches the Market Data block', { concurrency: 1 }, () => {
   it('a Brent question grounds the Brent quote in the user turn', async () => {
     const harness = withStubbedRedis({ 'market:commodities-bootstrap:v1': liveCommoditiesFixture() });
