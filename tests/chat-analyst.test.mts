@@ -2053,6 +2053,26 @@ describe('#12106 — crypto, European indices and the dollar index reach the Mar
     assert.match(out, /^Crypto: Chainlink \(LINK\) \$19\.00 \(\+1\.00%, 24h change\)$/m, `got:\n${out}`);
   });
 
+  // Review on #12108: the seed lists a missing coin's neighbours, never a
+  // stand-in, so "bitcoin in crypto" must not fall back to Ethereum's line.
+  it('a named coin the snapshot lacks gets no stand-in coin', () => {
+    const withoutBitcoin = { quotes: LIVE_CRYPTO.quotes.filter((q) => q.symbol !== 'BTC') };
+    assert.equal(buildMarketData(null, null, extractKeywords('How is bitcoin doing in crypto?'), undefined, { crypto: withoutBitcoin }), '');
+  });
+
+  // Review on #12108: in the seed the seven European indices come before ASML,
+  // and the six-quote cap dropped the company the question names.
+  it('a company named beside "European stocks" leads the regional indices', () => {
+    const rows: Array<[string, string, number]> = [
+      ['^GSPC', 'S&P 500', 7206.27], ['AAPL', 'Apple', 230], ['MSFT', 'Microsoft', 410], ['NVDA', 'NVIDIA', 128], ['GOOGL', 'Alphabet', 170], ['AMZN', 'Amazon', 185],
+      ['^FTSE', 'FTSE 100', 9650.1], ['^GDAXI', 'DAX', 23950.4], ['^FCHI', 'CAC 40', 8010.7], ['^SSMI', 'Swiss Market', 12100],
+      ['^AEX', 'AEX Amsterdam', 910], ['^IBEX', 'IBEX 35', 14200], ['FTSEMIB.MI', 'FTSE MIB', 39000], ['ASML', 'ASML', 900],
+    ];
+    const stocks = { quotes: rows.map(([symbol, name, price]) => ({ symbol, name, display: symbol, price, change: 0.5, sparkline: [] })) };
+    const out = buildMarketData(stocks, null, extractKeywords('How is ASML doing compared with European stocks?'));
+    assert.match(out, /^Equities: ASML \$900\.00 \(\+0\.50%\), FTSE 100 \(\^FTSE\)/m, `got:\n${out}`);
+  });
+
   it('"European stocks" selects the European indices', () => {
     const out = buildMarketData(europeanEquitiesFixture(), null, extractKeywords('How are European stocks doing today?'));
     for (const index of [/FTSE 100 \(\^FTSE\) 9650\.10 \(\+0\.31%\)/, /DAX \(\^GDAXI\) 23950\.40 \(-0\.42%\)/, /CAC 40 \(\^FCHI\) 8010\.70 \(\+0\.12%\)/]) {
