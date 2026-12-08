@@ -1543,6 +1543,7 @@
       "scripts/railpack.json",
       "scripts/seed-bundle-resilience.mjs",
       "scripts/_food-stocks-helpers.mjs",
+      "scripts/_gdelt-country-codes.mjs",
       "scripts/seed-food-stocks.mjs",
       "scripts/seed-five-factor-scorecard.mjs",
       "scripts/seed-resilience-scores.mjs",
