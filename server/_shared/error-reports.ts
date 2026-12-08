@@ -142,6 +142,12 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
  * reviewing it, their decision takes it out of the pending sets instead. If
  * every attempt fails, the report stays listed for an operator, whose review
  * frees both slots.
+ *
+ * A take-back the client gave up on (a timeout) may still reach Redis later,
+ * and its DEL would erase a review completed in between. So once any attempt
+ * has an unknown outcome the lock is not released: it lapses after
+ * REVIEW_LOCK_TTL_S, far beyond the request timeout, and only then can a
+ * review start.
  */
 async function takeBackRefusedReport(id: string, sourceKey: string): Promise<void> {
   let claim: boolean | 'unavailable' = 'unavailable';
@@ -156,16 +162,18 @@ async function takeBackRefusedReport(id: string, sourceKey: string): Promise<voi
     ['ZREM', sourceKey, id],
     ['DEL', ERROR_REPORT_KEY(id)],
   ];
+  let unknownOutcome = false;
   try {
     for (let attempt = 0; attempt < ROLLBACK_ATTEMPTS; attempt++) {
       const current = await readErrorReport(id);
       if (current === 'unavailable') continue;
       if (!current || current.status !== 'pending') return;
       if (confirmed(await runRedisTransaction(rollback), rollback.length)) return;
+      unknownOutcome = true;
     }
     console.warn(`[error-reports] refused report ${id} could not be taken back out of the queue`);
   } finally {
-    await releaseReview(id);
+    if (!unknownOutcome) await releaseReview(id);
   }
 }
 

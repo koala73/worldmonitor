@@ -66,12 +66,19 @@ function installMemoryRedis() {
   };
   const saved = { fetch: globalThis.fetch, url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN };
   let failNextRequests = 0;
+  let delayMatching: ((body: Command[]) => boolean) | null = null;
+  const delayed: Command[][] = [];
   globalThis.fetch = (async (_input: unknown, init?: { body?: string }) => {
     if (failNextRequests > 0) {
       failNextRequests--;
       return { ok: false, status: 503, json: async () => ({}) };
     }
     const body = JSON.parse(init?.body ?? '[]') as Command[];
+    if (delayMatching?.(body)) {
+      // The client times out, but the server still runs the request later.
+      delayed.push(body);
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }
     // Commands run when the request arrives, as on a real server, not when the response is read.
     const results = body.map((command) => ({ result: run(command) }));
     return { ok: true, status: 200, json: async () => results };
@@ -83,6 +90,11 @@ function installMemoryRedis() {
     recordCount: () => [...strings.keys()].filter((key) => key.startsWith('trust:report:v1:')).length,
     /** The next n Redis requests fail at the transport, as an Upstash outage blip would. */
     failNext(n: number) { failNextRequests = n; },
+    /** Matching requests time out at the client but stay queued at the server until runDelayed(). */
+    delayWhere(match: ((body: Command[]) => boolean) | null) { delayMatching = match; },
+    runDelayed() { for (const body of delayed.splice(0)) for (const command of body) run(command); },
+    /** Every review lock's TTL lapses. */
+    expireReviewLocks() { for (const key of [...strings.keys()]) if (key.startsWith('trust:report-review-lock:')) strings.delete(key); },
     hasRecord: (id: string) => strings.has(ERROR_REPORT_KEY(id)),
     record: (id: string) => JSON.parse(strings.get(ERROR_REPORT_KEY(id)) ?? 'null') as { status: string } | null,
     restore() {
@@ -279,6 +291,34 @@ describe('submitErrorReport: one network cannot fill the shared review queue', (
     race.restore();
     assert.ok(reviewed, 'the review completed before the take-back');
     assert.equal(redis.record(race.refusedId())?.status, 'rejected', 'the completed review survives the take-back');
+    assert.equal(redis.pendingCount(), PENDING_REPORTS_PER_SOURCE_MAX);
+  });
+
+  it('a take-back that times out but runs later cannot delete a review completed meanwhile', async () => {
+    process.env.TRUST_REVIEW_SECRET = 'review-secret';
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX - 1; i++) await submit(`203.0.113.${i + 1}`);
+    const race = installRace({
+      afterInsert: () => redis.delayWhere((body) => body[0]?.[0] === 'ZREM' && body[0]?.[1] === PENDING_REPORTS_KEY),
+    });
+    await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
+    race.restore();
+    redis.delayWhere(null);
+    const refusedId = race.refusedId();
+    assert.ok(refusedId, 'the race was exercised');
+
+    // Every take-back attempt timed out with its outcome unknown. An operator now reviews the report...
+    const outcome = await reviewErrorReport(ctxFrom('192.0.2.1', { 'x-trust-review-key': 'review-secret' }), {
+      reportId: refusedId, decision: 'reject', publicNote: '',
+    }).then(() => 'reviewed', (err: { statusCode?: number }) => err.statusCode);
+    // ...and the timed-out take-backs reach Redis afterwards.
+    redis.runDelayed();
+    if (outcome === 'reviewed') {
+      assert.equal(redis.record(refusedId)?.status, 'rejected', 'a late take-back must not delete a completed review');
+    } else {
+      assert.equal(outcome, 409, 'the review waits until a late take-back can no longer land');
+      assert.equal(redis.hasRecord(refusedId), false);
+      redis.expireReviewLocks();
+    }
     assert.equal(redis.pendingCount(), PENDING_REPORTS_PER_SOURCE_MAX);
   });
 
