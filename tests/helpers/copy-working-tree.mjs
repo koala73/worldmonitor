@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
@@ -16,8 +16,22 @@ export function listWorkingTreeFiles(rootDir, { env } = {}) {
 }
 
 export function copyWorkingTree(sourceRoot, targetRoot, { env } = {}) {
-  for (const path of listWorkingTreeFiles(sourceRoot, { env })) {
+  copyFiles(sourceRoot, targetRoot, listWorkingTreeFiles(sourceRoot, { env }));
+}
+
+// Other test files running concurrently write and remove short-lived files in
+// the repo (bundle-runner's scripts/fixtures/_bundle-fixture-*.mjs). A path
+// listed above can be gone by the time it is copied; it is no longer part of
+// the working tree, so skip it instead of failing the caller's test.
+export function copyFiles(sourceRoot, targetRoot, paths) {
+  for (const path of paths) {
+    const source = join(sourceRoot, path);
     mkdirSync(dirname(join(targetRoot, path)), { recursive: true });
-    cpSync(join(sourceRoot, path), join(targetRoot, path), { recursive: true, verbatimSymlinks: true });
+    try {
+      cpSync(source, join(targetRoot, path), { recursive: true, verbatimSymlinks: true });
+    } catch (error) {
+      if (error?.code === 'ENOENT' && !existsSync(source)) continue;
+      throw error;
+    }
   }
 }
