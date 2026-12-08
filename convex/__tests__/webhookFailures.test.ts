@@ -578,13 +578,13 @@ describe("Dodo webhook failure tracking", () => {
     });
 
     expect(response.status).toBe(200);
-    // #7900: this existing signed fixture uses an unmapped product. It proves
-    // the authenticated fallback, not that a buyer can purchase that product.
+    // #7900: this existing signed fixture uses an unmapped product. An unknown
+    // product on a new subscription grants the lowest paid plan, never Enterprise.
     const entitlement = await t.query(internal.entitlements.getEntitlementsByUserId, {
       userId: "user_http_recovery",
     });
-    expect(entitlement.planKey).toBe("enterprise");
-    expect(entitlement.features).toEqual(PRODUCT_CATALOG.enterprise.features);
+    expect(entitlement.planKey).toBe("pro_monthly");
+    expect(entitlement.features).toEqual(PRODUCT_CATALOG.pro_monthly.features);
     const rows = await t.run(async (ctx) =>
       ctx.db.query("paymentWebhookFailures").collect(),
     );

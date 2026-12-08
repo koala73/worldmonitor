@@ -908,6 +908,7 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_userId_status_currentPeriodEnd", ["userId", "status", "currentPeriodEnd"])
     .index("by_dodoSubscriptionId", ["dodoSubscriptionId"])
+    .index("by_dodoProductId", ["dodoProductId"])
     .index("by_dodoCustomerId", ["dodoCustomerId"])
     // Dunning scan (#4932): on_hold is a small TRANSIENT set (tens of rows),
     // safe to collect() daily.

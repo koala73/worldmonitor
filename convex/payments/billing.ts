@@ -1779,11 +1779,12 @@ export const applyDodoSubscriptionReconciliation = internalMutation({
 
     // Reuse the shared webhook resolver so reconciliation and organic webhook
     // ingestion resolve a Dodo product ID to a plan key IDENTICALLY —
-    // productPlans table → LEGACY_PRODUCT_ALIASES → enterprise over-grant
-    // fallback (with the same structured console.error escalation).
+    // productPlans table → LEGACY_PRODUCT_ALIASES → code catalog, and an
+    // unknown product keeps the stored plan (with the same structured
+    // console.error escalation).
     let planKey = existing.planKey;
     if (args.remote.productId !== existing.dodoProductId) {
-      planKey = await resolvePlanKey(ctx, args.remote.productId);
+      planKey = await resolvePlanKey(ctx, args.remote.productId, existing.planKey);
     }
 
     // Does this patch actually move the row OUT of the stale-active set? It does

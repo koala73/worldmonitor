@@ -43,7 +43,16 @@ beforeEach(() => {
         assert.deepEqual(body[0], ['EXISTS', `webcam:cameras:geo:${version}`, `webcam:cameras:meta:${version}`]);
         return Response.json([{ result: failure === 'expired-seed' ? 0 : 2 }]);
       }
-      if (failure === 'partial' && body[0][0] === 'HMGET') return Response.json([{ result: [null] }]);
+      if (body[0][0] === 'GET') {
+        responseKeys.push(...body.map((c: string[]) => c[1]));
+        return Response.json(body.map((c: string[]) => ({ result: cache.has(c[1]) ? JSON.stringify(cache.get(c[1])) : null })));
+      }
+      if (body[0][0] === 'SET' && failure === 'SET') return Response.json(body.map(() => ({ error: 'OOM command not allowed when used memory > maxmemory' })));
+      if (body[0][0] === 'SET') {
+        for (const c of body) { assert.equal(c[0], 'SET'); cache.set(c[1], JSON.parse(c[2])); }
+        return Response.json(body.map(() => ({ result: 'OK' })));
+      }
+      if (failure === 'partial' && body[0][0] === 'HMGET') return Response.json([{ result: body[0].slice(2).map(() => null) }]);
       if (body[0][0] === 'HMGET') {
         assert.equal(body[0][1], `webcam:cameras:meta:${version}`);
         return Response.json([{ result: body[0].slice(2).map((id: string) => JSON.stringify(cameras.find(c => c.webcamId === id))) }]);
@@ -77,49 +86,61 @@ for (const field of ['zoom', 'bound_w', 'bound_s', 'bound_e', 'bound_n']) {
     });
   }
 }
-it('preserves ordinary cache quantization, GEOSEARCH, TTL and response', async () => {
-  assert.deepEqual(await (await request()).json(), empty);
-  assert.deepEqual(responseKeys, ['webcam:resp:seed-v1:5:10:20:16:26']);
-  assert.deepEqual(searches()[0], ['GEOSEARCH','webcam:cameras:geo:seed-v1','FROMLONLAT','13','23','BYBOX',String(6*111.32*Math.cos(23*Math.PI/180)),String(6*111.32),'km','ASC','COUNT','2000']);
-  assert.equal(commands.find(c => c[0] === 'SET')?.[4], '3600');
-  await request({ bound_w: 10.8, bound_s: 20.8, bound_e: 15.8, bound_n: 25.8 });
+const camera = (webcamId: string, lat: number, lng: number) => ({ webcamId, title: webcamId, lat, lng, category: 'city', country: 'XX' });
+const tileSets = () => commands.filter(c => c[0] === 'SET');
+it('reads the catalog once, caches it as fixed tiles and filters each viewport to its outward-rounded box', async () => {
+  cameras = [camera('inside', 22, 13), camera('edge', 25.9, 15.9), camera('outside-east', 22, 16.5), camera('outside-north', 26.5, 13)];
+  const first = await (await request()).json();
+  assert.deepEqual(first.webcams.map((w: {webcamId: string}) => w.webcamId).sort(), ['edge', 'inside']);
+  assert.equal(first.totalInView, 2);
+  assert.equal(searches().length, 1);
+  assert.deepEqual(searches()[0], ['GEOSEARCH','webcam:cameras:geo:seed-v1','FROMLONLAT','0','0','BYBOX',String(360*111.32),String(180*111.32),'km','ASC','COUNT','20000']);
+  assert.equal(tileSets().length, 72);
+  assert.ok(tileSets().every(c => /^webcam:tile:seed-v1:\d+:\d+$/.test(String(c[1])) && c[3] === 'EX' && c[4] === 3600));
+  const second = await (await request({ bound_w: 10.8, bound_s: 20.8, bound_e: 15.8, bound_n: 25.8 })).json();
+  assert.deepEqual(second, first);
+  assert.equal(searches().length, 1);
+  assert.equal(tileSets().length, 72);
+});
+it('orders cameras nearest the viewport centre first, as the cluster popup takes the first 20', async () => {
+  cameras = [camera('far', 0.9, 0.9), camera('near', 0.1, 0.05), camera('mid', 0.5, 0.4)];
+  const result = await (await request({ zoom: 10, bound_w: -1, bound_s: -1, bound_e: 1, bound_n: 1 })).json();
+  assert.deepEqual(result.webcams.map((w: {webcamId: string}) => w.webcamId), ['near', 'mid', 'far']);
+});
+it('clamps fractional and excessive zoom without new cache entries', async () => {
+  cameras = [camera('one', 22, 13)];
+  for (const zoom of [5, 4.01, 4.99, 22, 1e200, Number.MAX_VALUE, 0, -1e200, -Number.MAX_VALUE]) {
+    const response = await request({ zoom });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).totalInView, 1);
+  }
+  assert.equal(searches().length, 1);
+  assert.equal(tileSets().length, 72);
+});
+it('constrains extreme bounds to the full globe', async () => {
+  cameras = [camera('north', 89, 179), camera('south', -89, -179), camera('middle', 0, 0)];
+  const full = await (await request({ bound_w:-180,bound_s:-90,bound_e:180,bound_n:90 })).json();
+  const extreme = await (await request({ bound_w:-Number.MAX_VALUE,bound_s:-Number.MAX_VALUE,bound_e:Number.MAX_VALUE,bound_n:Number.MAX_VALUE })).json();
+  assert.equal(full.totalInView, 3);
+  assert.deepEqual(extreme, full);
   assert.equal(searches().length, 1);
 });
-it('normalizes fractional and excessive zoom instead of fragmenting cache identities', async () => {
-  for (const zoom of [5, 4.01, 4.99]) await request({ zoom });
-  assert.deepEqual(new Set(responseKeys), new Set(['webcam:resp:seed-v1:5:10:20:16:26']));
-  assert.equal(searches().length, 1);
-  for (const zoom of [22, 1e200, Number.MAX_VALUE]) await request({ zoom });
-  assert.equal(new Set(responseKeys).size, 2);
-  for (const zoom of [0, -1e200, -Number.MAX_VALUE]) await request({ zoom });
-  assert.equal(new Set(responseKeys).size, 3);
-});
-it('constrains extreme bounds to the existing full-globe query', async () => {
-  await request({ bound_w:-180,bound_s:-90,bound_e:180,bound_n:90 });
-  await request({ bound_w:-Number.MAX_VALUE,bound_s:-Number.MAX_VALUE,bound_e:Number.MAX_VALUE,bound_n:Number.MAX_VALUE });
-  assert.equal(new Set(responseKeys).size, 1);
-  assert.equal(searches().length, 1);
-  assert.deepEqual(searches()[0]?.slice(3,9), ['0','0','BYBOX',String(360*111.32),String(180*111.32),'km']);
-});
-it('preserves antimeridian split queries and seeded geo keys', async () => {
-  await request({ bound_w:170.2,bound_e:-170.2,bound_s:-5.2,bound_n:5.2 });
-  assert.deepEqual(responseKeys, ['webcam:resp:seed-v1:5:170:-6:-170:6']);
-  assert.deepEqual(searches().map(c => c.slice(1,9)), [
-    ['webcam:cameras:geo:seed-v1','FROMLONLAT','175','0','BYBOX',String(10*111.32),String(12*111.32),'km'],
-    ['webcam:cameras:geo:seed-v1','FROMLONLAT','-175','0','BYBOX',String(10*111.32),String(12*111.32),'km'],
-  ]);
+it('returns both sides of an antimeridian-crossing viewport, west side first', async () => {
+  cameras = [camera('east-of-line', 0, -175), camera('west-of-line', 0, 175), camera('elsewhere', 0, 0)];
+  const result = await (await request({ zoom: 10, bound_w:170.2,bound_e:-170.2,bound_s:-5.2,bound_n:5.2 })).json();
+  assert.deepEqual(result.webcams.map((w: {webcamId: string}) => w.webcamId), ['west-of-line', 'east-of-line']);
 });
 
 for (const [zoom, singles, clusterSize] of [[2,0,5],[2.99,0,5],[3,1,4],[4,1,4],[4.01,2,3],[6,2,3],[6.01,3,2],[8,3,2],[8.01,5,0],[10,5,0],[22,5,0]]) {
   it(`preserves seeded-camera clustering at zoom ${zoom}`, async () => {
     cameras = [0.1,0.2,0.6,2.1,5.1].map((lat,i) => ({ webcamId: `camera-${i}`, title: `Camera ${i}`, lat, lng:0.1, category:'city', country:'XX' }));
-    const response = await request({ zoom: zoom! });
+    const response = await request({ zoom: zoom!, bound_w: -1, bound_s: -1, bound_e: 1, bound_n: 6 });
     assert.equal(response.status, 200);
     const result = await response.json();
     assert.equal(result.totalInView, 5);
     assert.equal(result.webcams.length, singles);
     assert.deepEqual(result.clusters.map((c: {count:number}) => c.count), clusterSize ? [clusterSize] : []);
-    if (!clusterSize) assert.deepEqual(result.webcams, cameras);
+    if (!clusterSize) assert.deepEqual([...result.webcams].sort((a: {webcamId: string}, b: {webcamId: string}) => a.webcamId.localeCompare(b.webcamId)), cameras);
   });
 }
 it('bounds every extreme-coordinate combination before forming geometry or cache identity', async () => {
@@ -134,7 +155,7 @@ it('bounds every extreme-coordinate combination before forming geometry or cache
     assert.ok(width! >=0 && width! <=360*111.32);
     assert.ok(height! >=0 && height! <=180*111.32);
   }
-  for (const key of responseKeys) assert.doesNotMatch(key, /Infinity|NaN|e\+/);
+  for (const key of [...responseKeys, ...tileSets().map(c => String(c[1]))]) assert.doesNotMatch(key, /Infinity|NaN|e\+/);
 });
 
 for (const unavailable of ['pointer', 'GEOSEARCH', 'HMGET', 'partial', 'expired-seed']) {
@@ -160,4 +181,46 @@ it('reads the numeric timestamp version written by the webcam seeder', async () 
   assert.equal(response.status, 200);
   assert.equal((await response.json()).totalInView, 1);
   assert.equal(searches()[0]?.[1], `webcam:cameras:geo:${version}`);
+});
+
+it('bounds the shared cache to a fixed tile set however callers shift the viewport or zoom', async () => {
+  cameras = [{ webcamId: 'one', title: 'One', lat: 22, lng: 13, category: 'city', country: 'XX' }];
+  for (let zoom = 9; zoom <= 22; zoom++) {
+    for (let shift = 0; shift < 20; shift++) {
+      assert.equal((await request({ zoom, bound_w: -180 + shift, bound_e: -170 + shift, bound_s: 80 - shift, bound_n: 90 })).status, 200);
+    }
+  }
+  const written = new Set(commands.filter(c => c[0] === 'SET').map(c => String(c[1])));
+  assert.ok(written.size <= 72, `wrote ${written.size} distinct cache keys`);
+  assert.equal(searches().length, 1);
+});
+
+it('refuses and caches nothing when the catalog reaches the tile ceiling', async () => {
+  cameras = Array.from({ length: 20000 }, (_, i) => camera(`c${i}`, 22, 13));
+  const errors = mock.method(console, 'error', () => {});
+  const response = await request();
+  assert.equal(response.status, 503);
+  assert.equal(commands.some(c => c[0] === 'SET' || c[0] === 'HMGET'), false);
+  assert.match(String(errors.mock.calls[0]?.arguments[0]), /tile ceiling/);
+});
+
+it('serves the cameras and warns when Redis rejects the tile writes', async () => {
+  cameras = [camera('one', 22, 13)];
+  failure = 'SET';
+  const warnings = mock.method(console, 'warn', () => {});
+  const response = await request();
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).totalInView, 1);
+  assert.ok(warnings.mock.calls.some(call => /tile cache write rejected/.test(String(call.arguments[0]))));
+});
+
+it('shares one catalog rebuild between concurrent requests and retries after it settles', async () => {
+  cameras = [camera('one', 22, 13)];
+  const results = await Promise.all([request(), request({ bound_w: -20, bound_e: -10 }), request({ zoom: 10 })]);
+  assert.deepEqual(results.map(r => r.status), [200, 200, 200]);
+  assert.equal(searches().length, 1);
+  assert.equal(tileSets().length, 72);
+  cache.clear();
+  await request();
+  assert.equal(searches().length, 2);
 });

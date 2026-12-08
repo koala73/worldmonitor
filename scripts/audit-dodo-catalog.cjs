@@ -11,9 +11,10 @@
  *   subscription.* webhook for a customer on the new product hits
  *   `resolvePlanKey` with an unmapped ID. Before this script, the result
  *   was a 500 webhook → Dodo retries forever → customer's entitlement
- *   wedged. After: `resolvePlanKey` falls open with a fallback + Sentry
- *   alert (subscriptionHelpers.ts), AND this script catches the drift
- *   PROACTIVELY before any webhook arrives.
+ *   wedged. Now `resolvePlanKey` keeps an existing subscription's stored
+ *   plan, gives a new subscription the lowest paid plan, and raises a Sentry
+ *   alert (subscriptionHelpers.ts). This script catches the drift before any
+ *   webhook arrives, so no paying customer sits on the wrong plan.
  *
  * What it does
  *
@@ -22,7 +23,7 @@
  *   2. Calls Dodo Payments API `client.products.list()` to enumerate every
  *      product in the active business account.
  *   3. Diffs the two sets:
- *        NEW:    product_id in Dodo, NOT in catalog → would crash a webhook
+ *        NEW:    product_id in Dodo, NOT in catalog → subscription plan fallback
  *        STALE:  dodoProductId in catalog, NOT in Dodo → safe but cluttered
  *   4. Prints a structured report. Exits 1 if any NEW products are found
  *      (the dangerous direction); exits 0 with a warning if only STALE.
@@ -38,9 +39,8 @@
  *   suggested entry into LEGACY_PRODUCT_ALIASES (or PRODUCT_CATALOG) and
  *   re-runs seedProductPlans.
  *
- *   Wired as `npm run audit:dodo-catalog`. NOT included in PR-gate
- *   typecheck because it requires DODO_API_KEY and a live network call —
- *   intended for nightly CI / on-demand operator use, not per-PR.
+ *   The daily Dodo Catalog Audit workflow runs `npm run audit:dodo-catalog`.
+ *   Run it by hand before and after any product change in the Dodo dashboard.
  */
 
 const fs = require('node:fs');
@@ -238,7 +238,7 @@ async function main() {
   const dodoProducts = await listDodoProducts(apiKey);
   const dodoById = new Map(dodoProducts.map((p) => [p.product_id, p]));
 
-  /** Products in Dodo but NOT in our catalog — would crash a webhook on next sub event. */
+  /** Products in Dodo but NOT in our catalog — subscription webhooks use the fallback plan resolution. */
   const newProducts = [];
   for (const [id, product] of dodoById) {
     if (!localById.has(id)) newProducts.push(product);
@@ -285,10 +285,11 @@ async function main() {
         }
       }
       console.error(
-        '\n  Each NEW product would crash the next subscription.* webhook for any customer ' +
-        'on it (resolvePlanKey would fall through to the FALLBACK_PLAN_KEY in subscriptionHelpers.ts ' +
-        'and capture an alert). Add the suggested entry to convex/config/productCatalog.ts ' +
-        'LEGACY_PRODUCT_ALIASES (or a new PRODUCT_CATALOG entry), then re-run seedProductPlans.',
+        '\n  A subscription.* webhook for a NEW product cannot be mapped: resolvePlanKey keeps an ' +
+        'existing subscription\'s plan, gives a new one the lowest paid plan (pro_monthly), and ' +
+        'captures an alert. Add the suggested entry to convex/config/productCatalog.ts ' +
+        'LEGACY_PRODUCT_ALIASES (or a new PRODUCT_CATALOG entry), re-run seedProductPlans, then run ' +
+        'payments/seedProductPlans:repairSubscriptionsForProduct for each product.',
       );
     }
     if (stale.length > 0) {
