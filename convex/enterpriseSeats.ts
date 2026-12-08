@@ -438,8 +438,8 @@ function emaUsable(account: Doc<"enterpriseAccounts">, now: number): boolean {
 
 /**
  * The one account an assertion is for, or null (spec: reject none or several).
- * Without `aud_tenant`, the issuer's only registration wins; with several, the
- * one that already served a tenant-less sign-in does. Only a Claude-signed
+ * Without `aud_tenant`, only registrations of usable accounts count: the only
+ * one wins; with several, the one that already served a tenant-less sign-in does. Only a Claude-signed
  * assertion for that account's own member sets that mark, so registering
  * someone else's issuer cannot capture or break their tenant-less sign-in.
  */
@@ -459,11 +459,13 @@ async function resolveEmaAccount(
     accountId = ctx.db.normalizeId("enterpriseAccounts", audTenant);
     if (!accountId || !registrations.some((r) => r.accountId === accountId)) return null;
   } else {
-    const proven = registrations.length === 1
-      ? registrations
-      : registrations.filter((r) => r.tenantlessSignInAt !== undefined);
-    if (proven.length !== 1) return null;
-    accountId = proven[0]!.accountId;
+    const usable: Array<{ row: (typeof registrations)[number]; account: Doc<"enterpriseAccounts"> }> = [];
+    for (const row of registrations) {
+      const account = await ctx.db.get(row.accountId);
+      if (account && emaUsable(account, now)) usable.push({ row, account });
+    }
+    const proven = usable.length === 1 ? usable : usable.filter((u) => u.row.tenantlessSignInAt !== undefined);
+    return proven.length === 1 ? proven[0]!.account : null;
   }
   const account = await ctx.db.get(accountId);
   return account && emaUsable(account, now) ? account : null;

@@ -315,10 +315,21 @@ describe("member exchange", () => {
     await enableWithIssuer(t);
     expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true });
     await secondAccount(t);
-    await t.withIdentity(identity(OUTSIDER, "o@other.com")).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+    const outsider = t.withIdentity(identity(OUTSIDER, "o@other.com"));
+    await outsider.mutation(api.enterpriseSeats.setEmaEnabled, { enabled: true });
+    await outsider.mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
 
     expect(await t.mutation(internal.enterpriseSeats.applyEmaSetup, { userId: ADMIN, accountId, issuer: ISSUER }))
       .toEqual({ ok: true, audTenant: accountId });
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ accountId });
+  });
+
+  test("tenant-less resolution ignores registrations of accounts that cannot sign anyone in", async () => {
+    const { t, accountId } = await setup();
+    await enableWithIssuer(t);
+    await secondAccount(t);
+    // EMA stays off for the second account, so its registration resolves nothing.
+    await t.withIdentity(identity(OUTSIDER, "o@other.com")).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
     expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ accountId });
   });
 
@@ -329,7 +340,9 @@ describe("member exchange", () => {
     expect(await exchange(t, { email: "nobody@acme.com" })).toEqual({ ok: false, reason: "no_member" });
 
     await secondAccount(t);
-    await t.withIdentity(identity(OUTSIDER, "o@other.com")).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+    const outsider = t.withIdentity(identity(OUTSIDER, "o@other.com"));
+    await outsider.mutation(api.enterpriseSeats.setEmaEnabled, { enabled: true });
+    await outsider.mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
     expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toBeNull();
   });
 
