@@ -707,6 +707,17 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
     assert.match(buildDiseaseOutbreaks(data, input('Any H5N1 outbreaks?'))!, /\nReports naming avian flu: 1 \(1 watch\)\.\n/);
     assert.match(buildDiseaseOutbreaks(data, input('Any bird flu outbreaks?'))!, /\nReports naming avian flu: 1 \(1 watch\)\.\n/);
     assert.match(buildDiseaseOutbreaks(data, input('Any mpox outbreaks?'))!, /\nReports naming mpox: 1 \(1 alert\)\.\n/);
+    // ThinkGlobalHealth passes its own label through: "Avian influenza" is avian flu,
+    // while plain "Influenza" stays its own disease (#12115 review).
+    const tgh = { fetchedAt: now, outbreaks: [
+      { disease: 'Avian influenza', location: 'Poland', countryCode: 'PL', alertLevel: 'watch', publishedAt: now - 60_000 },
+      { disease: 'Influenza', location: 'Chile', countryCode: 'CL', alertLevel: 'watch', publishedAt: now - 120_000 },
+    ] };
+    const bird = buildDiseaseOutbreaks(tgh, input('Any bird flu outbreaks?'))!;
+    assert.match(bird, /\nReports naming avian flu: 1 \(1 watch\)\.\n/);
+    assert.doesNotMatch(bird, /names avian flu/);
+    assert.match(buildDiseaseOutbreaks(tgh, input('Any avian influenza outbreaks?'))!, /\nReports naming avian flu: 1 \(1 watch\)\.\n/);
+    assert.match(buildDiseaseOutbreaks(tgh, input('Any influenza outbreaks?'))!, /\nReports naming influenza: 1 \(1 watch\)\.\n/);
   });
 
   it('disease outbreaks: a capped list says how many of each alert level it leaves out', () => {
@@ -763,6 +774,13 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
     // The dashboard key keeps at most 50 agency fires, so a full 50 is a floor, not a total.
     const full = { fireDetections: Array.from({ length: 50 }, (_, i) => fire('Quebec', 100 + i)) };
     assert.match(buildWildfires(full, input('wildfires in Canada'))!, /\nCanada, agency-reported active wildfires, largest by area first, 5 of at least 50 \(the others are no larger\):\n/);
+    // The full key, read while the dashboard key is missing, is cut by signal, not
+    // area: an agency fire larger than every one listed can be among those cut (#12115 review).
+    const satellite = Array.from({ length: 600 }, (_, i) => ({ source: 'firms', region: 'Alberta', frp: 10 + i, detectedAt: now }));
+    const canonical = { fireDetections: [...satellite, ...fires.fireDetections], pagination: { totalCount: 20_000 } };
+    const fallback = buildWildfires(canonical, input('wildfires in Canada'))!;
+    assert.match(fallback, /\nCanada, agency-reported active wildfires, largest by area first, 5 of at least 7 \(more are tracked: one not named below is not ruled out\):\n- Alberta: 7,000 ha/);
+    assert.doesNotMatch(fallback, /no larger\)/);
   });
 });
 

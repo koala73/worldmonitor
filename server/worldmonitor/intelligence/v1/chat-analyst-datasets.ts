@@ -266,6 +266,9 @@ const CONTROL_STAGES: ReadonlyMap<string, string> = new Map([
 // The dashboard key keeps at most this many agency fires
 // (WILDFIRE_BOOTSTRAP_CWFIS_RESERVED in scripts/_wildfire-dashboard.mjs).
 const AGENCY_FIRE_SLOTS = 50;
+// The dashboard key holds at most this many detections
+// (WILDFIRE_DASHBOARD_DETECTION_LIMIT in scripts/_wildfire-dashboard.mjs).
+const DASHBOARD_FIRE_ROWS = 500;
 
 export function buildWildfires(data: unknown, input: DatasetBuildInput): string | null {
   if (!isRow(data) || !Array.isArray(data.fireDetections)) return null;
@@ -280,7 +283,11 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
   const agency = all.filter((d) => d.source === 'cwfis' && d.kind !== 'prescribed' && (canada || inScope(d)));
   // The key keeps the largest agency fires up to its slot count, so a full set
   // is a floor, and any fire left out is smaller than every one kept.
-  const agencyFloor = agency.length >= AGENCY_FIRE_SLOTS;
+  // The full key, read while the dashboard key is missing, is cut by signal,
+  // not area: when it is cut, a larger agency fire may be among those left out
+  // (#12115 review).
+  const areaRanked = all.length <= DASHBOARD_FIRE_ROWS || total <= all.length;
+  const agencyFloor = agency.length >= AGENCY_FIRE_SLOTS || !areaRanked;
 
   const lines = [
     `Satellite thermal detections cover a set of monitored regions, not the whole world, and include gas flares and industrial heat in oil-producing regions, so a count is not a count of wildfires. ${snapshotLine(input.fetchedAt)}`.trim(),
@@ -313,7 +320,7 @@ export function buildWildfires(data: unknown, input: DatasetBuildInput): string 
     lines.push(`0 satellite fire detections${input.scope ? ` in ${scopeLabel(input.scope)}` : ''}.`);
   }
   if (agency.length) {
-    lines.push(cappedList('Canada, agency-reported active wildfires, largest by area first', Math.min(5, agency.length), agency.length, { ranked: 'are no larger', floor: agencyFloor }));
+    lines.push(cappedList('Canada, agency-reported active wildfires, largest by area first', Math.min(5, agency.length), agency.length, { ranked: areaRanked ? 'are no larger' : undefined, floor: agencyFloor }));
     const largest = [...agency].sort((a, b) => (num(b.fireSize) ?? 0) - (num(a.fireSize) ?? 0)).slice(0, 5);
     for (const fire of largest) {
       const stage = CONTROL_STAGES.get(clean(fire.stageOfControl, 4)) ?? '';
@@ -1031,6 +1038,8 @@ const OUTBREAK_RANK: ReadonlyMap<string, number> = new Map([['alert', 3], ['warn
 const DISEASE_TERMS = ['cholera', 'measles', 'ebola', 'mpox', 'dengue', 'polio', 'marburg', 'avian flu'];
 const DISEASE_ALIASES: ReadonlyMap<string, string> = new Map([
   ['bird flu', 'avian flu'],
+  // ThinkGlobalHealth passes its own label through (#12115 review).
+  ['avian influenza', 'avian flu'],
   ['h5n1', 'avian flu'],
   ['monkeypox', 'mpox'],
 ]);
