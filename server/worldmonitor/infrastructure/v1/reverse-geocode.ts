@@ -96,7 +96,9 @@ export const reverseGeocode: InfrastructureServiceHandler['reverseGeocode'] = as
     throw new ApiError(503, 'Rate-limit service temporarily unavailable', '');
   }
   if (!clientMissLimit.allowed) {
-    throw new ApiError(429, 'Too many requests', '');
+    // This denial can last most of a minute, so tell the caller when to retry.
+    const retryAfter = Math.max(1, Math.ceil((clientMissLimit.reset - Date.now()) / 1000));
+    throw Object.assign(new ApiError(429, 'Too many requests', ''), { retryAfter });
   }
 
   // Shared with api/reverse-geocode.js as the exact Redis bucket

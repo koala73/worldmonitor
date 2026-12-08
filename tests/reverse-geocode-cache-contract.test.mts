@@ -6,6 +6,7 @@ import { ApiError } from '../src/generated/server/worldmonitor/infrastructure/v1
 import { __resetKeyPrefixCacheForTests } from '../server/_shared/redis.ts';
 import { __resetRateLimitForTest as resetServerRateLimit } from '../server/_shared/rate-limit.ts';
 import { reverseGeocode } from '../server/worldmonitor/infrastructure/v1/reverse-geocode.ts';
+import { mapErrorToResponse } from '../server/error-mapper.ts';
 import edgeReverseGeocode from '../api/reverse-geocode.js';
 import { __resetRateLimitForTest as resetEdgeRateLimit } from '../api/_rate-limit.js';
 import { GEOCODE_CACHE_DECIMALS, geocodeCacheCell, geocodeCacheKey } from '../shared/geocode-cache-key.js';
@@ -46,6 +47,7 @@ function json(value: unknown): Response {
 interface LimiterWire {
   keys: string[];
   limit: number;
+  windowMs: number;
 }
 
 function readLimiterWire(init?: RequestInit): LimiterWire | null {
@@ -59,6 +61,7 @@ function readLimiterWire(init?: RequestInit): LimiterWire | null {
   return {
     keys: rest.slice(0, numKeys).filter((key): key is string => typeof key === 'string'),
     limit: Number(rest[numKeys]),
+    windowMs: Number(rest[numKeys + 2]),
   };
 }
 
@@ -351,7 +354,7 @@ describe('reverse-geocode shared cache contract', () => {
     // can stop one caller from taking every provider slot.
     const hits = new Map<string, number>();
     const providerBucketCallers: string[] = [];
-    const missLimits = new Set<number>();
+    const missLimits = new Set<string>();
     let nominatimCalls = 0;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -363,7 +366,7 @@ describe('reverse-geocode shared cache contract', () => {
           return json(commands.map(() => ({ result: 'OK' })));
         }
         const key = wire.keys[0] ?? '';
-        if (key.includes('rl:scope:reverse-geocode-miss:')) missLimits.add(wire.limit);
+        if (key.includes('rl:scope:reverse-geocode-miss:')) missLimits.add(`${wire.limit}/${wire.windowMs}`);
         if (key.includes('rl:scope:reverse-geocode:global')) {
           providerBucketCallers.push(key);
           return limiterReply(0, 1);
@@ -392,8 +395,7 @@ describe('reverse-geocode shared cache contract', () => {
     for (let n = 0; n < 20; n++) statuses.push((await edgeMiss(attacker, n)).status);
     await Promise.all(waited);
     const allowed = statuses.filter((status) => status === 200).length;
-    assert.ok(allowed > 0, 'a client must still get some provider lookups');
-    assert.ok(allowed <= 10, `one IP got ${allowed} provider lookups in a minute; the cap must be far below the 60/min global budget`);
+    assert.equal(allowed, 10, `one IP got ${allowed} provider lookups; the per-client cap is 10 per minute, far below the 60/min global budget`);
     assert.deepEqual(statuses.slice(allowed), Array(20 - allowed).fill(429));
     assert.equal(nominatimCalls, allowed);
     assert.equal(
@@ -414,11 +416,19 @@ describe('reverse-geocode shared cache contract', () => {
       pathParams: {},
       headers: {},
     } as ServerContext;
-    await assert.rejects(
-      reverseGeocode(gatewayContext, { lat: 11.5, lon: 21.5 }),
-      (error: unknown) => error instanceof ApiError && error.statusCode === 429,
+    const gatewayDenial = await reverseGeocode(gatewayContext, { lat: 11.5, lon: 21.5 }).then(
+      () => assert.fail('the gateway RPC must share the exhausted per-client budget'),
+      (error: unknown) => error,
     );
-    assert.equal(missLimits.size, 1, 'both routes must enforce the same per-client miss limit');
+    assert.ok(gatewayDenial instanceof ApiError && gatewayDenial.statusCode === 429);
+    const gatewayResponse = mapErrorToResponse(gatewayDenial, new Request('https://worldmonitor.app/'));
+    const retryAfter = Number(gatewayResponse.headers.get('Retry-After'));
+    assert.ok(retryAfter >= 1 && retryAfter <= 60, `gateway 429 must carry Retry-After within the window, got ${retryAfter}`);
+    assert.deepEqual(
+      [...missLimits],
+      ['10/60000'],
+      'both routes must enforce the same 10-per-60-second per-client miss limit',
+    );
 
     // A gateway caller with a stamped principal (API key, MCP, batch fan-out)
     // is charged on its own bucket, not on whatever IP the request arrived from.

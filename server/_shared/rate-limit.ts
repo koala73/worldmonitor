@@ -948,8 +948,10 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // a hit on either serves the other. Cache misses also pass through one
   // fail-closed provider-wide bucket, `rl:scope:reverse-geocode:global`, capped
   // at 1 request/second across both handlers. Each caller may spend at most 10
-  // of those misses per minute (`rl:scope:reverse-geocode-miss:*`, shared by
-  // both handlers) so one client cannot hold the whole provider budget.
+  // of those misses per minute (`rl:scope:reverse-geocode-miss:*`) so one
+  // client cannot hold the whole provider budget. Anonymous IP callers share
+  // that allowance across both handlers; a gateway-stamped principal has its
+  // own allowance on the gateway route.
   // (#6234, #6432, #7279)
   '/api/reverse-geocode': { limit: 60, window: '60 s' },
   // Gateway reverse-geocode RPC (#6432): the second Nominatim caller. Same
