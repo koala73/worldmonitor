@@ -1674,6 +1674,38 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       });
       assert.equal(upserts.length, 0);
 
+      // Compatibility Unicode variants (fullwidth / ligatures) of the same wire headline must fold into one family.
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: null,
+        correlationCards: { computedAt: NOW_MS - 60_000, escalation: [twoPipelineCard] },
+        newsPool: {
+          stories: [
+            {
+              countryCodes: ['PL'],
+              primaryTitle: 'Diplomatic envoy summoned over \ufb01re at rail depot',
+              primarySource: 'Reuters',
+              pubDate: isoDateStr,
+              primaryLink: 'https://www.reuters.com/world/pl-wire-1',
+            },
+            {
+              countryCodes: ['PL'],
+              primaryTitle: '\uff24\uff49\uff50\uff4c\uff4f\uff4d\uff41\uff54\uff49\uff43 \uff45\uff4e\uff56\uff4f\uff59 \uff53\uff55\uff4d\uff4d\uff4f\uff4e\uff45\uff44 \uff4f\uff56\uff45\uff52 fire at rail depot - Local Daily',
+              primarySource: 'Local Daily',
+              pubDate: isoDateStr,
+              primaryLink: 'https://local.example.org/pl-wire-2',
+            },
+          ],
+        },
+        domainInputsHealthy: { escalation: true },
+        enableLiveDiscovery: false,
+        enableCorroboratedSynthesis: true,
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.25, reasonCode: 'FALSIFIABLE' }),
+        convexState: { investigations: [], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.equal(upserts.length, 0);
+
       // Two distinct verified real publishers with non-overlapping stories corroborate the card cleanly,
       // and feed-supplied figures in headlines are stripped from both prose and evidence factText.
       await fetchInvestigationsSnapshot({}, {

@@ -553,7 +553,7 @@ function collectDistinctNewsEvidenceForCluster(
     if (!codes.includes(countryIso2)) continue;
     const category = String(story.category ?? '').trim().toLowerCase();
     if (domain && category && category !== domain && domain !== 'escalation') continue;
-    const title = sanitizeForPromptLine(story.primaryTitle ?? story.title ?? '');
+    const title = sanitizeForPromptLine(story.primaryTitle ?? story.title ?? '').normalize('NFKC');
     if (!title) continue;
     const srcs = (
       Array.isArray(story.sources) && story.sources.length > 0
@@ -661,7 +661,7 @@ function synthesizeCorroboratedCorrelationCandidates({
     const seenSignalLabels = [];
     for (const sig of card.signals) {
       if (!sig || typeof sig !== 'object') continue;
-      const rawLabel = typeof sig.label === 'string' ? sanitizeForPromptLine(sig.label).toLowerCase() : '';
+      const rawLabel = typeof sig.label === 'string' ? sanitizeForPromptLine(sig.label).normalize('NFKC').toLowerCase() : '';
       if (rawLabel.length >= 8 && seenSignalLabels.some((lbl) => rawLabel.includes(lbl) || lbl.includes(rawLabel))) {
         continue;
       }
