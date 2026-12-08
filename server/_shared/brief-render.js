@@ -882,6 +882,7 @@ const STYLE_BLOCK = `<style>
     --pager-pad-y: 0.9vh;
     --pager-dot: 9px;
     --pager-band: calc(var(--pager-bottom) + 2 * var(--pager-pad-y) + var(--pager-dot) + 2vh);
+    --share-band: max(32px, 3vh);
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body {
@@ -1181,6 +1182,8 @@ const STYLE_BLOCK = `<style>
     font-size: max(11px, 0.85vw);
     letter-spacing: 0.2em; opacity: 0.55;
   }
+  body.has-share .page { padding-top: calc(6vh + var(--share-band)); }
+  body.has-share .page-number { top: calc(5vh + var(--share-band)); }
   @media (max-width: 640px) {
     .page { padding: 5vh 6vw 8vh; }
     .digest { padding-bottom: max(0px, calc(8vh - var(--pager-band))); }
@@ -1195,6 +1198,8 @@ const STYLE_BLOCK = `<style>
       gap: 1vh; padding-inline-end: 22vw;
     }
     .page-number { top: 4vh; inset-inline-end: 5vw; opacity: 0.6; }
+    body.has-share .page { padding-top: calc(5vh + var(--share-band)); }
+    body.has-share .page-number { top: calc(4vh + var(--share-band)); }
     .digest h2 { font-size: 10vw; max-width: 22ch; margin-bottom: 4vh; }
     .digest blockquote {
       font-size: max(17px, 4.6vw); line-height: 1.35;
@@ -1235,7 +1240,7 @@ const STYLE_BLOCK = `<style>
      authenticated /api/brief/share-url endpoint). */
   .wm-share {
     position: fixed;
-    top: 3vh; inset-inline-end: 3vw;
+    top: max(12px, 2vh); inset-inline-end: 4vw;
     z-index: 30;
     display: inline-flex; align-items: center; gap: 0.5em;
     padding: 0.55em 1em;
@@ -1256,6 +1261,9 @@ const STYLE_BLOCK = `<style>
   .wm-share[data-state="sharing"] { opacity: 0.6; cursor: progress; }
   .wm-share[data-state="copied"]::after { content: ' \u00b7 copied'; opacity: 0.75; }
   .wm-share[data-state="error"]::after { content: ' \u00b7 error'; opacity: 0.75; color: #ff9b9b; }
+  @media (max-width: 640px) {
+    .wm-share { inset-inline-end: 5vw; }
+  }
 
   /* ── Public view: Subscribe banner ─────────────────────────────── */
   .wm-public-strip {
@@ -1832,7 +1840,7 @@ export function renderBriefMagazine(envelope, options = {}) {
     STYLE_BLOCK +
     fonts.style +
     '</head>' +
-    '<body>' +
+    (shareUrl ? '<body class="has-share">' : '<body>') +
     LOGO_SYMBOL +
     publicStripHtml +
     shareButtonHtml +
