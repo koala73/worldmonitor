@@ -69,6 +69,7 @@ updates:
       - "/"
       - "/blog-site"
       - "/consumer-prices-core"
+      - "/docker/redis-rest"
       - "/docker/umami/runtime"
       - "/integrations/zapier"
       - "/pro-test"
