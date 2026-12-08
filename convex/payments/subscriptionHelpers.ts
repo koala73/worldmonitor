@@ -2345,7 +2345,10 @@ export async function handleSubscriptionOnHold(
     currentPeriodStart,
     currentPeriodEnd,
     dodoCustomerId: mergeDodoCustomerId(data, existing),
-    rawPayload: data,
+    // Dunning starts here. Keep the stored recipient when the hold omits the
+    // customer: a buyer whose checkout landed on another account's Dodo
+    // customer has no customers row of its own to fall back on.
+    rawPayload: mergeRawPayloadCustomer(data, existing.rawPayload),
     updatedAt: eventTimestamp,
   });
 

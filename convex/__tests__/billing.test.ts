@@ -10,7 +10,7 @@ import {
   STUCK_PAYMENT_RECONCILIATION_THRESHOLD_MS,
   safeMarkReconcileAttempt,
 } from "../payments/billing";
-import { upsertEntitlements } from "../payments/subscriptionHelpers";
+import { resolveBillingRecipient, upsertEntitlements } from "../payments/subscriptionHelpers";
 import { getFeaturesForPlan } from "../lib/entitlements";
 import { signAnonClaimToken, signUserId } from "../lib/identitySigning";
 
@@ -3252,6 +3252,41 @@ describe("payments billing portal isolation from pass-only owners", () => {
     await expect(t.withIdentity(PASS_OWNER).action(api.payments.billing.getCustomerPortalUrl, {}))
       .rejects.toThrow("SHARED_CUSTOMER");
     expect(dodoPortalMock).not.toHaveBeenCalled();
+  });
+
+  test("the buyer kept off another owner's customers row still has a dunning address after a customer-less hold", async () => {
+    setUpPortal();
+    const t = convexTest(schema, modules);
+    await t.run((ctx) => ctx.db.insert("customers", {
+      userId: PASS_OWNER.subject,
+      dodoCustomerId: VICTIM_CUSTOMER,
+      email: "victim@example.test",
+      normalizedEmail: "victim@example.test",
+      createdAt: NOW - 3 * DAY_MS,
+      updatedAt: NOW - 3 * DAY_MS,
+    }));
+    await deliverReuserSubscription(t);
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: "msg_reuser_on_hold",
+      eventType: "subscription.on_hold",
+      timestamp: NOW + 1_000,
+      rawPayload: {
+        type: "subscription.on_hold",
+        data: {
+          subscription_id: "sub_reuser",
+          product_id: PRODUCT_CATALOG.pro_monthly.dodoProductId!,
+          status: "on_hold",
+          previous_billing_date: new Date(NOW - DAY_MS).toISOString(),
+          next_billing_date: new Date(NOW + 30 * DAY_MS).toISOString(),
+        },
+      },
+    });
+    const recipient = await t.run(async (ctx) => {
+      const sub = await ctx.db.query("subscriptions").first();
+      expect(sub?.status).toBe("on_hold");
+      return resolveBillingRecipient(ctx, sub!);
+    });
+    expect(recipient).toBe("victim@example.test");
   });
 
   test("backfillPaymentEventDodoCustomerId fills the column from the payload in pages", async () => {
