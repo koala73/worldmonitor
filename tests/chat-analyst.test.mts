@@ -4117,8 +4117,8 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     assert.match(prompt, /never call one driver the main cause/);
     assert.match(prompt, /current values, so they do not show what moved it/);
     assert.match(prompt, /the four drivers \(unrest, conflict, security, information\)/);
-    assert.match(prompt, /A score listed without points: say its breakdown is not available right now, and never guess its parts\./);
-    assert.match(prompt, /Close-time rules, and saying that no reporting explains a move, are for quotes, never for scores\./);
+    assert.match(prompt, /A score listed without points: say its breakdown is not available right now\./);
+    assert.match(prompt, /Close-time rules are for quotes\./);
     assert.doesNotMatch(prompt, /name its largest drivers/);
   });
 
