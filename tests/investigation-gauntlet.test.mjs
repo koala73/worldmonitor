@@ -1143,4 +1143,204 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it('extracts moderate correlation cards, rescues failed LLM discovery via curated fallback, and promotes/resolves multi-source correlation investigations', async () => {
+    const { EventEmitter } = await import('node:events');
+    const { CURATED_DOMAIN_SENSOR_CATALOG } = await import('../scripts/lib/zero-day-sensor-discovery.mjs');
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+
+    const moderateSpots = findBlindSpots(
+      {
+        escalation: [
+          { id: 'escalation:UA', countries: ['UA'], score: 39, title: 'conflict + news escalation — Ukraine' },
+        ],
+      },
+      null,
+      [],
+      3,
+    );
+    assert.equal(moderateSpots.length, 1);
+    assert.equal(moderateSpots[0]?.blindSpotId, 'escalation:UA');
+
+    let criticSysPrompt = '';
+    let criticUserPrompt = '';
+    const upserts = [];
+    const sensorSyncs = [];
+    const curSpec = CURATED_DOMAIN_SENSOR_CATALOG[0].spec;
+    const origFetch = globalThis.fetch;
+    const transitions = [];
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target.includes('/relay/investigations/sensor')) {
+        sensorSyncs.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/upsert')) {
+        const body = JSON.parse(init.body);
+        upserts.push(body);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/transition')) {
+        transitions.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/tripwire-observation')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch(url, init);
+    };
+    const mockCuratedRequestImpl = (_opts, onResponse) => {
+      const req = new EventEmitter();
+      req.destroyed = false;
+      req.destroy = () => { req.destroyed = true; };
+      req.setTimeout = () => {};
+      req.end = () => {
+        const res = new EventEmitter();
+        res.statusCode = 200;
+        res.headers = {};
+        queueMicrotask(() => {
+          onResponse(res);
+          res.emit('data', Buffer.from(JSON.stringify({
+            features: [
+              { properties: { time: NOW_MS - 30_000, mag: 3.5, url: 'https://earthquake.usgs.gov/q1' } },
+              { properties: { time: NOW_MS - 90_000, mag: 3.4, url: 'https://earthquake.usgs.gov/q2' } },
+            ],
+            prices: [
+              [NOW_MS - 30_000, 50000],
+              [NOW_MS - 90_000, 49800],
+            ],
+          })));
+          res.emit('end');
+        });
+      };
+      return req;
+    };
+
+    try {
+      const multiCorrPayload = {
+        disaster: [
+          {
+            id: 'disaster:fj',
+            domain: 'disaster',
+            title: 'Seismic cluster',
+            score: 40,
+            countries: [],
+            signals: [{ source: 'usgs', severity: 55, timestamp: NOW_MS - 10_000, label: 'M5.1 seismic' }],
+          },
+        ],
+        escalation: [
+          {
+            id: 'escalation:UA',
+            domain: 'escalation',
+            title: 'conflict + news escalation — Ukraine',
+            score: 39,
+            countries: ['UA'],
+            timestamp: NOW_MS - 10_000,
+            signals: [
+              { source: 'gdelt', severity: 30, country: 'UA', timestamp: NOW_MS - 20_000, label: 'Unrest signal: Ukraine (40 reports)' },
+              { source: 'analysis-core', severity: 75, country: 'UA', timestamp: NOW_MS - 10_000, label: 'Ukrainian air defense intercepts waves' },
+            ],
+          },
+        ],
+      };
+
+      const snapshot = await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: {
+          SHADOW_ENABLED: 'true',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: multiCorrPayload,
+        newsInsights: null,
+        newsPool: null,
+        enableCuratedFallback: true,
+        sensorLlmCall: async () => null, // force LLM unavailable to exercise curated fallback
+        sensorSandboxOptions: {
+          requestImpl: mockCuratedRequestImpl,
+          resolveHostnameRecords: async () => [{ address: '93.184.216.34', family: 4 }],
+        },
+        criticLlm: async (sys, usr) => {
+          criticSysPrompt = sys;
+          criticUserPrompt = usr;
+          return JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.3, reasonCode: 'FALSIFIABLE' });
+        },
+        convexState: { investigations: [], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+
+      assert.match(criticSysPrompt, /<= 0\.5/);
+      assert.match(criticUserPrompt, /Tripwire condition: corr_escalation_ua stays above 29/);
+      assert.ok(sensorSyncs.some((s) => s.spec?.sensorId === curSpec.sensorId));
+      assert.equal(snapshot.sensors.some((s) => s.status === 'shadow_running'), true);
+      assert.equal(upserts.length, 1);
+      assert.equal(upserts[0]?.status, 'shadow_only');
+      assert.equal(upserts[0]?.shadowOnly, true);
+      assert.equal(upserts[0]?.sensorId, 'wm-correlation-cards');
+
+      // Verify post-deadline resolution when correlation cluster cools and exits healthy payload,
+      // plus non-deferral when external sensor is throttled within its pollIntervalMin cache.
+      const resolvedSnap = await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS + 49 * 3_600_000,
+        env: {
+          SHADOW_ENABLED: 'true',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: { escalation: [], disaster: [], military: [], economic: [] },
+        newsInsights: null,
+        newsPool: null,
+        enableLiveDiscovery: false,
+        convexState: {
+          investigations: [
+            upserts[0],
+            makeCandidate({
+              investigationId: 'inv-cached-sensor-hold',
+              sensorId: 'cached-hourly-sensor',
+              status: 'shadow_only',
+              shadowOnly: true,
+              tripwireDeadline: NOW_MS + 72 * 3_600_000,
+            }),
+          ],
+          sensors: [
+            {
+              sensorId: 'cached-hourly-sensor',
+              status: 'active',
+              cleanShadowCount: 5,
+              consecutiveFailures: 0,
+              lastRunAt: NOW_MS + 49 * 3_600_000 - 10 * 60_000,
+              spec: {
+                sensorId: 'cached-hourly-sensor',
+                sourceUrl: 'https://feeds.example.org/hourly.json',
+                format: 'json',
+                pollIntervalMin: 60,
+                timeoutMs: 4000,
+                maxBytes: 65536,
+                attribution: { countryIso2Field: 'country', regionFallback: 'YE' },
+                extractor: {
+                  rowsPath: 'items',
+                  fields: { observedAt: 'ts', metricName: 'm', metricValue: 'v', unit: 'u', recordUrl: null },
+                },
+                freshness: { maxContentAgeMin: 180 },
+              },
+            },
+          ],
+          tripwires: [],
+          recentBrierRecords: [],
+        },
+      });
+      assert.equal(resolvedSnap.noScoredWithinSla, false);
+      assert.deepEqual(
+        transitions.filter((t) => t.investigationId === upserts[0]?.investigationId).map((t) => t.nextStatus),
+        ['tripwire_expired', 'resolved_false'],
+      );
+      assert.equal(
+        transitions.some((t) => t.investigationId === 'inv-cached-sensor-hold'),
+        false,
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

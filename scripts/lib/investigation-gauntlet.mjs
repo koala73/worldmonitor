@@ -216,10 +216,14 @@ function checkGate1FullProseAndCorroboration(candidate, nowMs, verifiedSensorIds
   return { gate1Status: 'verified', rejectionReason: '' };
 }
 
+const INVESTIGATIONS_CRITIC_OPENROUTER_MODEL = process.env.INVESTIGATIONS_LLM_MODEL_OPENROUTER || 'google/gemini-3.5-flash-lite';
+
 function defaultLlmCritic(systemPrompt, userPrompt, opts) {
   return callLLM(systemPrompt, userPrompt, {
     maxTokens: opts?.maxTokens ?? 450,
     temperature: opts?.temperature ?? 0.1,
+    modelOverrides: { openrouter: INVESTIGATIONS_CRITIC_OPENROUTER_MODEL },
+    extraBody: { response_format: { type: 'json_object' } },
     stage: 'investigation-gauntlet-critic',
   });
 }
@@ -234,7 +238,8 @@ async function runGate2Critic(candidate, options) {
 
   const criticRunner = options.criticLlm ?? defaultLlmCritic;
   const systemPrompt = [
-    'You are an adversarial intelligence critic testing whether a proposed investigation is falsifiable or generic noise.',
+    'You are an adversarial intelligence critic testing whether a proposed investigation has concrete corroborating evidence and a falsifiable tripwire condition, or should be rejected as generic noise.',
+    'Set nullHypothesisStrength on 0..1 as how strongly benign noise or normal baseline variance explains away the signal (<= 0.5 when evidence survives critique and passes; > 0.5 when noise dominates and it must be rejected).',
     'Respond with JSON only: {"verdict":"passed"|"rejected","nullHypothesisStrength":0..1,"reasonCode":"..."}.',
   ].join(' ');
 
@@ -247,6 +252,7 @@ async function runGate2Critic(candidate, options) {
     `Title: ${sanitizeForPromptLine(candidate.title)}`,
     `Thesis: ${sanitizeForPromptLine(candidate.thesisSummary)}`,
     `Null hypothesis: ${sanitizeForPromptLine(nullHyp)}`,
+    `Tripwire condition: ${sanitizeForPromptLine(candidate.tripwireCondition)}`,
     `Evidence:\n${sanitizedEvidence}`,
   ].join('\n');
 

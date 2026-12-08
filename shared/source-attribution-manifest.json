@@ -4923,6 +4923,9 @@
           "path": "api/mcp/skill-extension/generated.ts"
         },
         {
+          "path": "scripts/lib/zero-day-sensor-discovery.mjs"
+        },
+        {
           "path": "scripts/seed-earthquakes.mjs"
         }
       ]

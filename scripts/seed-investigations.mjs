@@ -18,8 +18,10 @@ import {
   advanceSensorLifecycle,
   findBlindSpots,
   proposeAndDryRunSensor,
+  selectCuratedSensorSpecs,
 } from './lib/zero-day-sensor-discovery.mjs';
 import { pollDeclarativeSensor } from './lib/zero-day-sensor-sandbox.mjs';
+import { sanitizeForPromptLine } from './lib/investigation-sanitize.mjs';
 import {
   buildNoveltyEntry,
   buildNoveltyIndex,
@@ -27,10 +29,13 @@ import {
 } from './lib/investigation-gauntlet.mjs';
 import {
   assessOutcomeSlaHealth,
+  clampForecastProbability,
   computeDomainBaseRate,
   evaluateTripwireOutcome,
   verifyTripwireAgainstSensorOutcome,
 } from './lib/investigation-brier.mjs';
+import { publisherFamilyFor } from './shared/publisher-families.js';
+import { wireAwareFamilyFor } from './shared/wire-reprints.js';
 
 export const canonicalKey = 'investigations:index:v1';
 export const CACHE_TTL = 14_400; // 4h (> 90m health maxStaleMin and > 3x 30m cron interval)
@@ -43,6 +48,10 @@ const WORKER_CONCURRENCY = 4;
 const WORKER_USER_AGENT = 'WorldMonitor-InvestigationsWorker/1.0 (+https://www.worldmonitor.app)';
 const SLA_WINDOW_MS = 72 * 3_600_000;
 const BRIER_HISTORY_WINDOW_MS = 180 * 86_400_000;
+const POLL_JITTER_SLACK_MS = 120_000;
+export const INTERNAL_CORRELATION_SENSOR_ID = 'wm-correlation-cards';
+const CORRELATION_DOMAIN_BUCKETS = ['military', 'escalation', 'economic', 'disaster'];
+const CORRELATION_CANDIDATE_MIN_SCORE = 25;
 
 const TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS = {
   tripwire_triggered: 'triggered',
@@ -306,6 +315,257 @@ function buildStoredTripwireSummary(inv, storedTripwire, fetchedAt) {
   };
 }
 
+function correlationMetricNameForCard(cardId) {
+  return `corr_${String(cardId ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}`;
+}
+
+function flattenCorrelationCards(correlationPayload) {
+  if (!correlationPayload || typeof correlationPayload !== 'object') return [];
+  if (Array.isArray(correlationPayload.cards)) return correlationPayload.cards;
+  if (Array.isArray(correlationPayload.items)) return correlationPayload.items;
+  const collected = [];
+  for (const domain of CORRELATION_DOMAIN_BUCKETS) {
+    const bucket = correlationPayload[domain];
+    if (!Array.isArray(bucket)) continue;
+    for (const card of bucket) {
+      if (card && typeof card === 'object') collected.push({ domain, ...card });
+    }
+  }
+  return collected;
+}
+
+function evaluateCorrelationCardOutcome(investigation, correlationPayload, nowMs) {
+  if (!correlationPayload || typeof correlationPayload !== 'object') {
+    return null;
+  }
+  const hasHealthyContainer = CORRELATION_DOMAIN_BUCKETS.some((d) => Array.isArray(correlationPayload[d]))
+    || Array.isArray(correlationPayload.cards)
+    || Array.isArray(correlationPayload.items);
+  if (!hasHealthyContainer) return null;
+
+  const conditionLower = String(investigation?.tripwireCondition ?? '').toLowerCase();
+  const cards = flattenCorrelationCards(correlationPayload);
+  for (const card of cards) {
+    const metricName = correlationMetricNameForCard(card?.id);
+    if (!metricName || metricName === 'corr_') continue;
+    if (conditionLower.includes(metricName)) {
+      const scoreNum = Number(card.score ?? card.severityScore ?? 0);
+      return {
+        ok: true,
+        observations: [
+          {
+            observedAt: Number.isFinite(card.timestamp) ? card.timestamp : (Number.isFinite(correlationPayload.computedAt) ? correlationPayload.computedAt : nowMs),
+            metricName,
+            metricValue: Number.isFinite(scoreNum) ? scoreNum : 0,
+            unit: 'score',
+            countryIso2: investigation?.countryIso2 ?? '',
+          },
+        ],
+      };
+    }
+  }
+
+  // Healthy correlation snapshot that no longer carries the cluster means its
+  // convergence score fell below the correlation engine floor (< 20), not an outage.
+  const metricMatch = conditionLower.match(/\b(corr_[a-z0-9_]+)\b/);
+  if (!metricMatch) return null;
+  return {
+    ok: true,
+    observations: [
+      {
+        observedAt: Number.isFinite(correlationPayload.computedAt) ? correlationPayload.computedAt : nowMs,
+        metricName: metricMatch[1],
+        metricValue: 0,
+        unit: 'score',
+        countryIso2: investigation?.countryIso2 ?? '',
+      },
+    ],
+  };
+}
+
+function resolveDistinctNewsEvidenceForCluster(newsPool, countryIso2, domain, excludedFamilies, nowMs) {
+  if (!countryIso2) return null;
+  const stories = Array.isArray(newsPool?.stories) ? newsPool.stories : [];
+  for (const story of stories) {
+    if (!story || typeof story !== 'object') continue;
+    const codes = Array.isArray(story.countryCodes) && story.countryCodes.length > 0
+      ? story.countryCodes.map((c) => String(c).trim().toUpperCase())
+      : [String(story.countryCode ?? '').trim().toUpperCase()].filter(Boolean);
+    if (!codes.includes(countryIso2)) continue;
+    const category = String(story.category ?? '').trim().toLowerCase();
+    if (domain && category && category !== domain && domain !== 'escalation') continue;
+    const srcs = Array.isArray(story.sources) && story.sources.length > 0
+      ? story.sources
+      : [story.primarySource].filter(Boolean);
+    const title = sanitizeForPromptLine(story.primaryTitle ?? story.title ?? '');
+    if (!title || srcs.length === 0) continue;
+    const mapped = srcs.map((src) => ({
+      source: src,
+      title,
+      link: story.primaryLink ?? '',
+      explicitFamily: publisherFamilyFor(src) || String(src).trim().toLowerCase(),
+    }));
+    const ff = wireAwareFamilyFor(mapped, (e) => e.explicitFamily);
+    const chosen = mapped.find((entry) => {
+      const fam = ff(entry);
+      return fam && !excludedFamilies.has(fam);
+    });
+    if (!chosen) continue;
+    const family = ff(chosen);
+    return {
+      family,
+      sourceName: chosen.source,
+      title,
+      link: typeof story.primaryLink === 'string' ? story.primaryLink : undefined,
+      observedAt: Number.isFinite(story.pubDate) ? story.pubDate : nowMs,
+    };
+  }
+  return null;
+}
+
+function stripProseNumerals(text) {
+  return String(text ?? '')
+    .replace(/\([^)]*\d+[^)]*\)/g, '')
+    .replace(/\b\d+(?:\.\d+)?\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function synthesizeCorroboratedCorrelationCandidates({
+  correlationCards,
+  newsPool,
+  existingInvestigations,
+  brierRecords,
+  nowMs,
+  maxCandidates = 2,
+}) {
+  const cards = flattenCorrelationCards(correlationCards)
+    .filter((card) => card && typeof card === 'object' && Array.isArray(card.signals) && card.signals.length >= 2)
+    .sort((a, b) => Number(b.score ?? 0) - Number(a.score ?? 0));
+  if (cards.length === 0) return [];
+
+  const openKeys = new Set(
+    (existingInvestigations ?? [])
+      .filter((inv) => inv && !['gauntlet_rejected', 'retracted', 'resolved_true', 'resolved_false'].includes(inv.status))
+      .map((inv) => `${String(inv.countryIso2 ?? '').toUpperCase()}:${String(inv.domain ?? '').toLowerCase()}`),
+  );
+  const existingIds = new Set((existingInvestigations ?? []).map((inv) => inv?.investigationId).filter(Boolean));
+  const dateStamp = new Date(nowMs).toISOString().slice(0, 10).replace(/-/g, '');
+  const proposals = [];
+
+  for (const card of cards) {
+    if (proposals.length >= maxCandidates) break;
+    const rawScore = Number(card.score ?? card.severityScore ?? 0);
+    if (!Number.isFinite(rawScore) || rawScore < CORRELATION_CANDIDATE_MIN_SCORE) continue;
+    const roundedScore = Math.round(rawScore);
+    const domain = String(card.domain ?? 'escalation').trim().toLowerCase();
+    const rawCountry = Array.isArray(card.countries) && card.countries.length > 0
+      ? card.countries[0]
+      : (card.countryIso2 ?? card.country ?? '');
+    const upperCountry = String(rawCountry ?? '').trim().toUpperCase();
+    const countryIso2 = /^[A-Z]{2}$/.test(upperCountry) ? upperCountry : undefined;
+    const dedupKey = `${countryIso2 ?? ''}:${domain}`;
+    if (openKeys.has(dedupKey)) continue;
+
+    const distinctSignals = [];
+    const seenFamilies = new Set();
+    for (const sig of card.signals) {
+      if (!sig || typeof sig !== 'object') continue;
+      const src = String(sig.source ?? '').trim().toLowerCase();
+      if (!src || seenFamilies.has(src)) continue;
+      seenFamilies.add(src);
+      distinctSignals.push(sig);
+    }
+
+    const newsExtra = distinctSignals.length < 2
+      ? resolveDistinctNewsEvidenceForCluster(newsPool, countryIso2, domain, seenFamilies, nowMs)
+      : null;
+    if (distinctSignals.length < 2 && !newsExtra) continue;
+
+    const slug = String(card.id ?? `${countryIso2 || 'global'}-${domain}`).replace(/[^a-z0-9_-]/gi, '-').toLowerCase();
+    const investigationId = `inv-corr-${slug}-${dateStamp}`.slice(0, 96);
+    if (existingIds.has(investigationId)) continue;
+
+    const sig0 = distinctSignals[0];
+    const sig1 = distinctSignals[1];
+    const titleBase = sanitizeForPromptLine(card.title ?? `${domain} escalation in ${countryIso2 ?? 'global region'}`);
+    const safeTitleProse = stripProseNumerals(titleBase) || `${domain} convergence`;
+    const cardLabel = sanitizeForPromptLine(sig0.label ?? titleBase);
+    const safeLabel0 = stripProseNumerals(cardLabel) || `${sig0.source} signal`;
+    const ev0 = {
+      evidenceId: `ev-corr-0-${slug}`,
+      kind: 'news',
+      publisherFamily: String(sig0.source).trim().toLowerCase(),
+      sourceName: String(sig0.source).trim(),
+      value: String(roundedScore),
+      unit: 'score',
+      factText: `${cardLabel} pushed ${card.id ?? slug} correlation index to ${roundedScore} score.`,
+      observedAt: Number.isFinite(sig0.timestamp) ? sig0.timestamp : nowMs,
+      verdict: 'verified',
+    };
+
+    let ev1;
+    let secondSentence;
+    if (sig1) {
+      const sev = Number.isFinite(sig1.severity) ? Math.round(sig1.severity) : roundedScore;
+      const sig1Label = sanitizeForPromptLine(sig1.label ?? sig1.type ?? domain);
+      const safeLabel1 = stripProseNumerals(sig1Label) || `${sig1.source} signal`;
+      ev1 = {
+        evidenceId: `ev-corr-1-${slug}`,
+        kind: 'news',
+        publisherFamily: String(sig1.source).trim().toLowerCase(),
+        sourceName: String(sig1.source).trim(),
+        value: String(sev),
+        unit: 'severity',
+        factText: `${sig1.source} (${sig1Label}) reported severity ${sev}.`,
+        observedAt: Number.isFinite(sig1.timestamp) ? sig1.timestamp : nowMs,
+        verdict: 'verified',
+      };
+      secondSentence = `Independent ${sig1.source} signal (${safeLabel1}) reached severity ${sev} on the same cluster.`;
+    } else {
+      const safeNewsTitle = stripProseNumerals(newsExtra.title) || newsExtra.sourceName;
+      ev1 = {
+        evidenceId: `ev-corr-news-${slug}`,
+        kind: 'news',
+        publisherFamily: newsExtra.family,
+        sourceName: newsExtra.sourceName,
+        value: String(roundedScore),
+        unit: 'score',
+        factText: `${newsExtra.title} corroborated index ${roundedScore} score.`,
+        ...(newsExtra.link ? { sourceUrl: newsExtra.link } : {}),
+        observedAt: newsExtra.observedAt,
+        verdict: 'verified',
+      };
+      secondSentence = `Independent reporting from ${newsExtra.sourceName} (${safeNewsTitle}) corroborated the index elevation.`;
+    }
+
+    const metricName = correlationMetricNameForCard(card.id ?? slug);
+    const holdThreshold = Math.max(20, Math.round(roundedScore * 0.75));
+    const { baseRate } = computeDomainBaseRate(domain, brierRecords, nowMs);
+    const forecastProbability = clampForecastProbability(0.52 + Math.min(0.25, Math.max(0, (rawScore - 25) / 100)));
+
+    openKeys.add(dedupKey);
+    existingIds.add(investigationId);
+    proposals.push({
+      investigationId,
+      domain,
+      title: `${safeTitleProse} (index ${roundedScore})`,
+      ...(countryIso2 ? { countryIso2 } : {}),
+      ...(card.region ? { region: String(card.region) } : {}),
+      thesisSummary: `${safeLabel0} drove the ${countryIso2 ?? domain} correlation index to ${roundedScore}. ${secondSentence}`,
+      nullHypothesisSummary: `Observed multi-source ${domain} activity in ${countryIso2 ?? 'this cluster'} may cool below threshold before the tripwire window ends.`,
+      evidenceItems: [ev0, ev1],
+      sensorId: INTERNAL_CORRELATION_SENSOR_ID,
+      forecastProbability,
+      baseRateBaseline: baseRate,
+      tripwireDeadline: nowMs + 48 * 3_600_000,
+      tripwireCondition: `${metricName} stays above ${holdThreshold} through next 48 hours`,
+    });
+  }
+
+  return proposals;
+}
+
 function synthesizeCandidateFromBlindSpot(spot, discoveryResult, nowMs, baseRateBaseline) {
   const obs = discoveryResult.pollResult?.observations?.[0];
   if (!obs) return null;
@@ -351,13 +611,16 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
   const creds = deps.creds === undefined ? getOptionalUpstashCreds() : deps.creds;
   const shadowMode = isShadowMode(env);
 
-  const [correlationCards, newsInsights, convexState] = await Promise.all([
+  const [correlationCards, newsInsights, newsPool, convexState] = await Promise.all([
     deps.correlationCards !== undefined
       ? deps.correlationCards
       : readUpstashEnvelope(creds, 'correlation:cards-bootstrap:v1'),
     deps.newsInsights !== undefined
       ? deps.newsInsights
       : readUpstashEnvelope(creds, 'news:insights:v1'),
+    deps.newsPool !== undefined
+      ? deps.newsPool
+      : readUpstashEnvelope(creds, 'news:insights:v1:pool'),
     deps.convexState !== undefined
       ? deps.convexState
       : fetchConvexWorkerState(nowMs, env),
@@ -387,7 +650,9 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
         ? sensor.lastRunAt
         : (Number.isFinite(sensor.updatedAt) ? sensor.updatedAt : 0);
       const pollIntervalMs = (Number.isFinite(sensor.spec.pollIntervalMin) ? sensor.spec.pollIntervalMin : 30) * 60_000;
-      if (lastRunAt > 0 && nowMs - lastRunAt < pollIntervalMs) {
+      // Allow a 2m cron jitter margin so 30m sensors do not skip ticks fired a few seconds early.
+      const effectiveIntervalMs = Math.max(60_000, pollIntervalMs - POLL_JITTER_SLACK_MS);
+      if (lastRunAt > 0 && nowMs - lastRunAt < effectiveIntervalMs) {
         return {
           sensor,
           pollResult: {
@@ -456,12 +721,19 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       continue;
     }
     const sensorId = inv.sensorId;
-    const sensorStatus = sensorId ? sensorStatusById.get(sensorId) : undefined;
-    const sensorOutcome = sensorId ? sensorOutcomeMap.get(sensorId) : undefined;
+    const isInternalCorrelation = sensorId === INTERNAL_CORRELATION_SENSOR_ID;
+    const sensorStatus = sensorId && !isInternalCorrelation ? sensorStatusById.get(sensorId) : undefined;
+    const sensorOutcome = isInternalCorrelation
+      ? evaluateCorrelationCardOutcome(inv, correlationCards, nowMs)
+      : (sensorId ? sensorOutcomeMap.get(sensorId) : undefined);
+    // Respect pollIntervalMin cache skips: do not falsely defer an investigation whose
+    // healthy sensor simply waited for its next scheduled poll interval.
+    if (sensorOutcome?.cached === true && sensorOutcome.ok === true) {
+      continue;
+    }
     const tripwireCheck = verifyTripwireAgainstSensorOutcome(inv, sensorOutcome);
     const sensorMissingOrBroken = !sensorId || !tripwireCheck.compatible || Boolean(
-      sensorStatus === 'quarantined' ||
-      sensorStatus === 'retired' ||
+      (!isInternalCorrelation && (sensorStatus === 'quarantined' || sensorStatus === 'retired')) ||
       !sensorOutcome ||
       !sensorOutcome.ok
     );
@@ -593,6 +865,10 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
 
   let addedInvestigations = [];
   let noScoredOverride;
+  let sensorsDiscovered = 0;
+  let gauntletRejectedCount = 0;
+  const discoveryDiagnostics = [];
+  const gauntletRejections = [];
   if (typeof deps.evaluateCandidates === 'function') {
     const custom = await deps.evaluateCandidates({
       blindSpots,
@@ -608,42 +884,95 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     const enableLiveDiscovery = deps.enableLiveDiscovery !== undefined
       ? deps.enableLiveDiscovery === true
       : env.INVESTIGATIONS_LIVE_DISCOVERY !== 'false';
+    const enableCuratedFallback = deps.enableCuratedFallback !== undefined
+      ? deps.enableCuratedFallback === true
+      : (!deps.sensorLlmCall && env.INVESTIGATIONS_CURATED_FALLBACK !== 'false');
+    const enableCorroboratedSynthesis = deps.enableCorroboratedSynthesis !== undefined
+      ? deps.enableCorroboratedSynthesis === true
+      : (proposals.length === 0 && enableLiveDiscovery);
     const knownSensorsById = new Map();
     for (const sensor of [...rawSensors, ...updatedSensors]) {
       const id = sensor?.sensorId ?? sensor?.spec?.sensorId;
       if (id) knownSensorsById.set(id, sensor);
     }
     const claimedDiscoveryIds = new Set();
+    const resolveDiscoverySensor = (spec) => {
+      const id = spec.sensorId;
+      const existing = knownSensorsById.get(id);
+      if (existing) {
+        if (existing.spec?.sourceUrl && existing.spec.sourceUrl === spec.sourceUrl) {
+          return {
+            action: 'reuse',
+            sensor: existing,
+            pollResult: sensorOutcomeMap.get(id),
+          };
+        }
+        console.warn(`[investigations] Skipping colliding discovered sensorId=${id}`);
+        return { action: 'skip' };
+      }
+      if (claimedDiscoveryIds.has(id)) {
+        return { action: 'skip' };
+      }
+      claimedDiscoveryIds.add(id);
+      return { action: 'create' };
+    };
+    const tryCuratedSensorFallback = async (spot) => {
+      for (const spec of selectCuratedSensorSpecs(spot, knownSensorsById, claimedDiscoveryIds)) {
+        const res = resolveDiscoverySensor(spec);
+        if (res.action === 'skip') continue;
+        if (res.action === 'reuse' && res.sensor) {
+          return {
+            ok: Boolean(res.pollResult?.ok),
+            spec: res.sensor.spec ?? spec,
+            pollResult: res.pollResult ?? { ok: false, errorCode: 'sensor_unavailable', observations: [], signalTriggered: false },
+            lifecycle: res.sensor,
+            reusedExisting: true,
+          };
+        }
+        const dryRun = await pollDeclarativeSensor(spec, {
+          nowMs,
+          ...(deps.sensorSandboxOptions ?? {}),
+        });
+        if (dryRun.ok) {
+          return {
+            ok: true,
+            spec,
+            pollResult: dryRun,
+            lifecycle: advanceSensorLifecycle(
+              { status: 'dry_run_validating', consecutiveFailures: 0, cleanShadowCount: 0 },
+              dryRun,
+              nowMs,
+            ),
+            curatedFallback: true,
+          };
+        }
+      }
+      return null;
+    };
+
     if (proposals.length === 0 && enableLiveDiscovery && blindSpots.length > 0) {
       const discoveryOutcomes = await allSettledWithConcurrency(
         blindSpots,
         WORKER_CONCURRENCY,
         async (spot) => {
-          const disc = await proposeAndDryRunSensor(spot, {
+          let disc = await proposeAndDryRunSensor(spot, {
             nowMs,
             llmCall: deps.sensorLlmCall,
             ...(deps.sensorSandboxOptions ?? {}),
-            resolveExistingSensor: (spec) => {
-              const id = spec.sensorId;
-              const existing = knownSensorsById.get(id);
-              if (existing) {
-                if (existing.spec?.sourceUrl && existing.spec.sourceUrl === spec.sourceUrl) {
-                  return {
-                    action: 'reuse',
-                    sensor: existing,
-                    pollResult: sensorOutcomeMap.get(id),
-                  };
-                }
-                console.warn(`[investigations] Skipping colliding discovered sensorId=${id}`);
-                return { action: 'skip' };
-              }
-              if (claimedDiscoveryIds.has(id)) {
-                return { action: 'skip' };
-              }
-              claimedDiscoveryIds.add(id);
-              return { action: 'create' };
-            },
+            resolveExistingSensor: resolveDiscoverySensor,
           });
+          if ((!disc.ok || !disc.spec) && enableCuratedFallback) {
+            const llmErr = disc.errorCode || 'unknown';
+            const rescued = await tryCuratedSensorFallback(spot);
+            if (rescued) {
+              discoveryDiagnostics.push(`${spot.blindSpotId}:${llmErr}->curated:${rescued.spec.sensorId}`);
+              disc = rescued;
+            } else {
+              discoveryDiagnostics.push(`${spot.blindSpotId}:${llmErr}`);
+            }
+          } else if (!disc.ok || !disc.spec) {
+            discoveryDiagnostics.push(`${spot.blindSpotId}:${disc.errorCode || 'failed'}`);
+          }
           if (!disc.ok || !disc.spec) return null;
           if (!disc.reusedExisting) {
             const newSensor = {
@@ -655,6 +984,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
             if (!synced && !allowOfflineMutation) {
               return null;
             }
+            sensorsDiscovered += 1;
             updatedSensors.push(newSensor);
             if (newSensor.status === 'active') {
               verifiedSensorIds.add(disc.spec.sensorId);
@@ -675,6 +1005,18 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       for (const out of discoveryOutcomes) {
         if (out.status === 'fulfilled' && out.value) proposals.push(out.value);
       }
+    }
+
+    if (enableCorroboratedSynthesis && proposals.length < 3) {
+      const corroborated = synthesizeCorroboratedCorrelationCandidates({
+        correlationCards,
+        newsPool,
+        existingInvestigations: investigations,
+        brierRecords,
+        nowMs,
+        maxCandidates: Math.min(2, 3 - proposals.length),
+      });
+      proposals.push(...corroborated);
     }
 
     const noveltyIndex = buildNoveltyIndex(investigations);
@@ -703,6 +1045,9 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       if (verdict.accepted && verdict.investigation) {
         addedInvestigations.push(verdict.investigation);
         noveltyIndex.push(buildNoveltyEntry(verdict.investigation));
+      } else {
+        gauntletRejectedCount += 1;
+        gauntletRejections.push(`${candidateId || 'unknown'}:${verdict.gateVerdicts?.rejectionReason || 'rejected'}`);
       }
     }
   }
@@ -743,6 +1088,15 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     dataAvailable: true,
   };
   cachedTripwiresBySnapshot.set(snapshot, tripwiresByInvestigationId);
+  console.log(
+    `[investigations] tick summary: shadowMode=${shadowMode} blindSpots=${blindSpots.length}`
+    + ` totalInv=${investigations.length} publicInv=${publicInvestigations.length}`
+    + ` sensors=${updatedSensors.length} (active=${verifiedSensorIds.size}, new=${sensorsDiscovered})`
+    + ` added=${addedInvestigations.length} rejected=${gauntletRejectedCount}`
+    + ` brier=${brierRecords.length}`
+    + (discoveryDiagnostics.length > 0 ? ` discovery=[${discoveryDiagnostics.join(', ')}]` : '')
+    + (gauntletRejections.length > 0 ? ` rejections=[${gauntletRejections.join(', ')}]` : ''),
+  );
   return snapshot;
 }
 
