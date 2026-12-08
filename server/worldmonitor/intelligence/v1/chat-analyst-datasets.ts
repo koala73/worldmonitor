@@ -987,6 +987,35 @@ function selectConflictMonths(months: CountryMonthEntry[], maxMonths: number, re
   return [...picked.values()].sort((a, b) => b.month.localeCompare(a.month));
 }
 
+function appendHighestFatalityCountries(
+  lines: string[],
+  entries: Array<{ name: string; months: CountryMonthEntry[] }>,
+  newestMonth: string,
+  label: string,
+): void {
+  const ranked = entries.map((entry) => {
+    const newest = newestMonth ? entry.months.find((m) => m.month === newestMonth) : undefined;
+    const winDeaths = entry.months.reduce((s, m) => s + m.deaths, 0);
+    const winEvents = entry.months.reduce((s, m) => s + m.events, 0);
+    return {
+      name: clean(entry.name, 50),
+      newestDeaths: newest?.deaths ?? 0,
+      newestEvents: newest?.events ?? 0,
+      winDeaths,
+      winEvents,
+    };
+  }).sort((a, b) => (b.newestDeaths - a.newestDeaths) || (b.winDeaths - a.winDeaths)).slice(0, 6);
+
+  if (!ranked.length) return;
+  lines.push(`Highest-fatality countries${newestMonth ? ` in ${newestMonth}` : ''}${label ? ` (${label})` : ''}:`);
+  for (const r of ranked) {
+    lines.push(
+      `- ${r.name}: ${newestMonth ? `${plural(r.newestDeaths, 'death')} (${plural(r.newestEvents, 'event')}) in ${newestMonth}; ` : ''}`
+      + `${int(r.winDeaths)} deaths (${int(r.winEvents)} events) in window`,
+    );
+  }
+}
+
 function ucdpWindowCoverageNote(win: Row | null, startDay: string): string {
   const notes: string[] = [];
   if (startDay && !startDay.endsWith('-01')) {
@@ -1102,11 +1131,13 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
         const regionCodes = new Set(region.members.map((m) => m.code));
         const regionScope: GeoScope = { countries: [], regions: [region], residualQuery: '' };
         const merged = new Map<string, { events: number; deaths: number }>();
+        const regionEntries: Array<{ name: string; months: CountryMonthEntry[] }> = [];
         for (const entry of countries.values()) {
           const matches = entry.iso2 !== null
             ? regionCodes.has(entry.iso2)
             : textInScope(regionScope, entry.name);
           if (!matches) continue;
+          regionEntries.push(entry);
           for (const m of entry.months) {
             const cur = merged.get(m.month) ?? { events: 0, deaths: 0 };
             cur.events += m.events;
@@ -1130,6 +1161,9 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
           .map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`)
           .join('; ');
         lines.push(`- ${region.label} (${plural(totalDeaths, 'death')}, ${plural(totalEvents, 'event')} in window): ${series}.`);
+        if (asked.length === 0 && askedRegions.length === 1) {
+          appendHighestFatalityCountries(lines, regionEntries, newestMonth, region.label);
+        }
       }
       lines.push(...sampleBlocks);
     } else {
@@ -1156,28 +1190,7 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
         lines.push(`Monthly totals${input.scope ? ` in ${scopeLabel(input.scope)}` : ' worldwide'}: ${series}.`);
       }
 
-      const ranked = inScope.map((entry) => {
-        const newest = newestMonth ? entry.months.find((m) => m.month === newestMonth) : undefined;
-        const winDeaths = entry.months.reduce((s, m) => s + m.deaths, 0);
-        const winEvents = entry.months.reduce((s, m) => s + m.events, 0);
-        return {
-          name: clean(entry.name, 50),
-          newestDeaths: newest?.deaths ?? 0,
-          newestEvents: newest?.events ?? 0,
-          winDeaths,
-          winEvents,
-        };
-      }).sort((a, b) => (b.newestDeaths - a.newestDeaths) || (b.winDeaths - a.winDeaths)).slice(0, 6);
-
-      if (ranked.length) {
-        lines.push(`Highest-fatality countries${newestMonth ? ` in ${newestMonth}` : ''}${input.scope ? ` (${scopeLabel(input.scope)})` : ''}:`);
-        for (const r of ranked) {
-          lines.push(
-            `- ${r.name}: ${newestMonth ? `${plural(r.newestDeaths, 'death')} (${plural(r.newestEvents, 'event')}) in ${newestMonth}; ` : ''}`
-            + `${int(r.winDeaths)} deaths (${int(r.winEvents)} events) in window`,
-          );
-        }
-      }
+      appendHighestFatalityCountries(lines, inScope, newestMonth, input.scope ? scopeLabel(input.scope) : '');
     }
     return lines.join('\n');
   }

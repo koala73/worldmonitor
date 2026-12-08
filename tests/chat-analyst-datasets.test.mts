@@ -1026,6 +1026,27 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     assert.match(regionOut, /- the Middle East \(2,600 deaths, 130 events in window\):/);
     assert.match(regionOut, /- South Asia \(60 deaths, 15 events in window\):/);
 
+    // Single-region query also ranks highest-fatality countries within that region.
+    const singleRegionOut = buildConflictEvents(
+      monthlyPayload,
+      null,
+      input('Which countries in the Middle East had the most armed conflict deaths?'),
+    )!;
+    assert.match(singleRegionOut, /- the Middle East \(2,600 deaths, 130 events in window\):/);
+    assert.match(singleRegionOut, /Highest-fatality countries in 2026-10 \(the Middle East\):\n- Palestine: 200 deaths/);
+
+    // 4-country query naming many months still respects maxMonths and keeps all 4 countries within 1,800 chars.
+    const [manyMonthsBlock] = await blocksFor(
+      'Compare armed conflict deaths in Ukraine, Sudan, Myanmar, and Palestine for 2026-01, 2026-02, 2026-03, 2026-04, 2026-05, 2026-06, 2026-07, 2026-08',
+      'all',
+      read,
+    );
+    assert.ok(manyMonthsBlock && manyMonthsBlock.text.length <= MAX_DATASET_BLOCK_CHARS);
+    assert.match(manyMonthsBlock.text, /- Ukraine /);
+    assert.match(manyMonthsBlock.text, /- Sudan /);
+    assert.match(manyMonthsBlock.text, /- Myanmar \(Burma\) /);
+    assert.match(manyMonthsBlock.text, /- Palestinian Territories /);
+
     // Country ISO2 identity prevents Papua New Guinea from matching Indonesia via "Papua".
     const indonesiaOut = buildConflictEvents(monthlyPayload, null, input('Armed conflict deaths in Indonesia'))!;
     assert.match(indonesiaOut, /- Indonesia \(5 deaths, 2 events in window\): 2026-10: 5 deaths \(2 events\)\./);
