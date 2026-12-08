@@ -103,19 +103,31 @@ function parseProxyConfigForAttempt(raw, attempt = 0) {
  * The curl -x URL for OREF. OREF answers only Israeli IPs, so a Decodo login
  * (normally the shared PROXY_URL) gets Decodo's Israel-targeted username,
  * `user-<name>-country-il`. That lets OREF reuse the one residential login
- * instead of keeping its own copy. Other providers pass through unchanged.
+ * instead of keeping its own copy. A username that already names a country is
+ * kept as configured. Other providers keep their legacy pass-through.
+ *
+ * The route is built by curlProxyString, like every other curl caller, so the
+ * configured TLS transport and the Decodo curl host carry over. Credentials
+ * are re-encoded only when the URL parser decoded them; the other formats hand
+ * back the operator's text verbatim, and encoding it again would corrupt an
+ * already-encoded password.
  */
 function resolveOrefProxyUrl(raw) {
   const value = String(raw || '').trim();
   if (!value) return '';
   const legacy = value.includes('://') ? value : `http://${value}`;
   const cfg = parseProxyConfig(value);
-  if (!cfg?.auth || !/(^|\.)decodo\.com$/i.test(String(cfg.host))) return legacy;
+  const host = String(cfg?.host || '').toLowerCase().replace(/\.$/u, '');
+  if (!cfg?.auth || !/(^|\.)decodo\.com$/.test(host)) return legacy;
   const colon = cfg.auth.indexOf(':');
   let user = cfg.auth.slice(0, colon);
-  const pass = cfg.auth.slice(colon + 1);
+  let pass = cfg.auth.slice(colon + 1);
   if (!/-country-/i.test(user)) user = `${user.startsWith('user-') ? user : `user-${user}`}-country-il`;
-  return `http://${encodeURIComponent(user)}:${encodeURIComponent(pass)}@${cfg.host}:${cfg.port}`;
+  if (/^https?:\/\//i.test(value)) {
+    user = encodeURIComponent(user);
+    pass = encodeURIComponent(pass);
+  }
+  return curlProxyString({ ...cfg, auth: `${user}:${pass}` });
 }
 
 /**

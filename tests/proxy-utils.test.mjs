@@ -470,19 +470,37 @@ describe('proxy utilities', () => {
 describe('resolveOrefProxyUrl', () => {
   it('pins a Decodo login to an Israeli exit, since OREF answers only Israeli IPs', () => {
     assert.equal(
-      resolveOrefProxyUrl('gate.decodo.com:10001:sp123:pa+ss/wd'),
-      'http://user-sp123-country-il:pa%2Bss%2Fwd@gate.decodo.com:10001',
+      resolveOrefProxyUrl('gate.decodo.com:10001:sp123:pa+ss'),
+      'https://user-sp123-country-il:pa+ss@us.decodo.com:10001',
+    );
+  });
+
+  it('keeps the configured proxy transport instead of downgrading to http', () => {
+    assert.equal(
+      resolveOrefProxyUrl('https://user-sp123:secret@gate.decodo.com:7000'),
+      'https://user-sp123-country-il:secret@us.decodo.com:7000',
     );
     assert.equal(
-      resolveOrefProxyUrl('http://user-sp123:secret@gate.decodo.com:7000'),
-      'http://user-sp123-country-il:secret@gate.decodo.com:7000',
+      resolveOrefProxyUrl('http://sp123:secret@gate.decodo.com:7000'),
+      'http://user-sp123-country-il:secret@us.decodo.com:7000',
+    );
+  });
+
+  it('re-encodes credentials the URL parser decoded, and never encodes verbatim ones twice', () => {
+    assert.equal(
+      resolveOrefProxyUrl('http://sp123:pa%2Fss%40wd@gate.decodo.com:7000'),
+      'http://user-sp123-country-il:pa%2Fss%40wd@us.decodo.com:7000',
+    );
+    assert.equal(
+      resolveOrefProxyUrl('user-sp123-country-il:pa%2Bss@gate.decodo.com:7000'),
+      'https://user-sp123-country-il:pa%2Bss@us.decodo.com:7000',
     );
   });
 
   it('keeps a Decodo login that already names a country', () => {
     assert.equal(
       resolveOrefProxyUrl('gate.decodo.com:10001:user-sp123-country-il:secret'),
-      'http://user-sp123-country-il:secret@gate.decodo.com:10001',
+      'https://user-sp123-country-il:secret@us.decodo.com:10001',
     );
   });
 
