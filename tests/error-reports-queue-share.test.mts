@@ -1,0 +1,165 @@
+// #9093 reader error reports: the pending review queue is shared and bounded,
+// so no single network may hold more than a small share of it. Without that
+// cap, 5 reports from each of 200 /64s inside one free IPv6 /48 fill all 1,000
+// slots and every later reader is refused for up to 90 days.
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import {
+  ERROR_REPORT_KEY,
+  PENDING_REPORTS_KEY,
+  PENDING_REPORTS_MAX,
+  PENDING_REPORTS_PER_SOURCE_MAX,
+} from '../server/_shared/error-reports.ts';
+import { reportSourceForIp } from '../server/_shared/client-ip.ts';
+import { reviewErrorReport, submitErrorReport } from '../server/worldmonitor/news/v1/error-reports.ts';
+
+type Command = Array<string | number>;
+
+/** In-memory Redis behind the Upstash REST /pipeline and /multi-exec endpoints: the commands error reports use. */
+function installMemoryRedis() {
+  const strings = new Map<string, string>();
+  const zsets = new Map<string, Map<string, number>>();
+  const zset = (key: string) => {
+    let set = zsets.get(key);
+    if (!set) zsets.set(key, (set = new Map()));
+    return set;
+  };
+  const sorted = (key: string) => [...zset(key)].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).map(([m]) => m);
+  const run = (command: Command): unknown => {
+    const [verb, key, ...rest] = command.map(String) as [string, string, ...string[]];
+    switch (verb.toUpperCase()) {
+      case 'GET': return strings.get(key) ?? null;
+      case 'SET': {
+        const flags = rest.slice(1).map((f) => f.toUpperCase());
+        if (flags.includes('NX') && strings.has(key)) return null;
+        if (flags.includes('XX') && !strings.has(key)) return null;
+        strings.set(key, rest[0]!);
+        return 'OK';
+      }
+      case 'DEL': return Number(strings.delete(key)) + Number(zsets.delete(key));
+      case 'EXPIRE': return 1;
+      case 'ZADD': {
+        const isNew = !zset(key).has(rest[1]!);
+        zset(key).set(rest[1]!, Number(rest[0]));
+        return Number(isNew);
+      }
+      case 'ZREM': return Number(zset(key).delete(rest[0]!));
+      case 'ZCARD': return zset(key).size;
+      case 'ZREMRANGEBYSCORE': {
+        const max = rest[1] === '+inf' ? Infinity : Number(rest[1]);
+        let removed = 0;
+        for (const [member, score] of zset(key)) if (score <= max && zset(key).delete(member)) removed++;
+        return removed;
+      }
+      case 'ZREMRANGEBYRANK': {
+        const members = sorted(key);
+        const end = Number(rest[1]) < 0 ? members.length + Number(rest[1]) : Number(rest[1]);
+        const doomed = members.slice(Number(rest[0]), end + 1);
+        for (const member of doomed) zset(key).delete(member);
+        return doomed.length;
+      }
+      case 'ZRANGE': return sorted(key).slice(Number(rest[0]), Number(rest[1]) + 1);
+      case 'LPUSH': case 'LTRIM': return 'OK';
+      default: throw new Error(`memory redis: unsupported ${verb}`);
+    }
+  };
+  const saved = { fetch: globalThis.fetch, url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN };
+  globalThis.fetch = (async (_input: unknown, init?: { body?: string }) => {
+    const body = JSON.parse(init?.body ?? '[]') as Command[];
+    return { ok: true, status: 200, json: async () => body.map((command) => ({ result: run(command) })) };
+  }) as unknown as typeof fetch;
+  process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
+  process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+  return {
+    pendingCount: () => zset(PENDING_REPORTS_KEY).size,
+    hasRecord: (id: string) => strings.has(ERROR_REPORT_KEY(id)),
+    restore() {
+      globalThis.fetch = saved.fetch;
+      if (saved.url === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = saved.url;
+      if (saved.token === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = saved.token;
+    },
+  };
+}
+
+const ctxFrom = (ip: string, headers: Record<string, string> = {}) => ({
+  request: new Request('https://api.worldmonitor.app/api/news/v1/submit-error-report', { method: 'POST', headers: { 'x-real-ip': ip, ...headers } }),
+  pathParams: {},
+  headers: {},
+});
+
+const submit = (ip: string) =>
+  submitErrorReport(ctxFrom(ip), { message: 'This label is wrong for this story', storyId: '', url: '', contact: '', website: '' });
+
+/** The i-th /64 inside 2001:db8:1::/48. */
+const ipInAttackerSlash48 = (i: number) => `2001:db8:1:${i.toString(16)}::1`;
+
+let redis: ReturnType<typeof installMemoryRedis>;
+const savedSecret = process.env.TRUST_REVIEW_SECRET;
+beforeEach(() => { redis = installMemoryRedis(); });
+afterEach(() => {
+  redis.restore();
+  if (savedSecret === undefined) delete process.env.TRUST_REVIEW_SECRET; else process.env.TRUST_REVIEW_SECRET = savedSecret;
+});
+
+describe('reportSourceForIp groups callers by network', () => {
+  it('IPv6 by /48, IPv4 and IPv4-mapped by /24, junk unchanged', () => {
+    assert.equal(reportSourceForIp('2001:db8:1:2:aaaa::1'), '2001:db8:1::/48');
+    assert.equal(reportSourceForIp('2001:DB8:1:ffff::9'), '2001:db8:1::/48');
+    assert.notEqual(reportSourceForIp('2001:db8:2::1'), reportSourceForIp('2001:db8:1::1'));
+    assert.equal(reportSourceForIp('203.0.113.7'), '203.0.113.0/24');
+    assert.equal(reportSourceForIp('203.0.113.250'), '203.0.113.0/24');
+    assert.equal(reportSourceForIp('::ffff:203.0.113.7'), '203.0.113.0/24');
+    assert.equal(reportSourceForIp('::ffff:cb00:7107'), '203.0.113.0/24');
+    assert.equal(reportSourceForIp('999.0.113.7'), '999.0.113.7');
+    assert.equal(reportSourceForIp('unknown'), 'unknown');
+  });
+});
+
+describe('submitErrorReport: one network cannot fill the shared review queue', () => {
+  it('1,000 submissions from many /64s in one /48 leave room for an unrelated reader', async () => {
+    let accepted = 0;
+    for (let i = 0; i < PENDING_REPORTS_MAX; i++) {
+      try {
+        if ((await submit(ipInAttackerSlash48(i))).status === 'received') accepted++;
+      } catch (err) {
+        assert.equal((err as { statusCode?: number }).statusCode, 429);
+      }
+    }
+    assert.equal(accepted, PENDING_REPORTS_PER_SOURCE_MAX);
+    assert.equal(redis.pendingCount(), PENDING_REPORTS_PER_SOURCE_MAX);
+
+    const alice = await submit('198.51.100.23');
+    assert.equal(alice.status, 'received');
+    assert.ok(redis.hasRecord(alice.reportId));
+  });
+
+  it('a refused report leaves no record and no queue entry behind', async () => {
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX; i++) await submit(`203.0.113.${i + 1}`);
+    const before = redis.pendingCount();
+    await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
+    assert.equal(redis.pendingCount(), before);
+  });
+
+  it('reviewing a report frees its slot for the same network', async () => {
+    process.env.TRUST_REVIEW_SECRET = 'review-secret';
+    const ids: string[] = [];
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX; i++) ids.push((await submit(`203.0.113.${i + 1}`)).reportId);
+    await assert.rejects(submit('203.0.113.99'), (err: { statusCode?: number }) => err.statusCode === 429);
+
+    await reviewErrorReport(ctxFrom('192.0.2.1', { 'x-trust-review-key': 'review-secret' }), {
+      reportId: ids[0]!, decision: 'reject', publicNote: '',
+    });
+    assert.equal((await submit('203.0.113.99')).status, 'received');
+  });
+
+  it('the global cap still refuses once the queue holds 1,000 from distinct networks', async () => {
+    const perNetwork = PENDING_REPORTS_PER_SOURCE_MAX;
+    for (let n = 0; n < PENDING_REPORTS_MAX / perNetwork; n++) {
+      for (let i = 0; i < perNetwork; i++) assert.equal((await submit(`10.${n >> 8}.${n & 0xff}.${i + 1}`)).status, 'received');
+    }
+    assert.equal(redis.pendingCount(), PENDING_REPORTS_MAX);
+    assert.equal((await submit('198.51.100.23')).status, 'queue-full');
+    assert.equal(redis.pendingCount(), PENDING_REPORTS_MAX);
+  });
+});

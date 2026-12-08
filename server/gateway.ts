@@ -659,7 +659,8 @@ export const PUBLIC_NO_AUTH_RPC_PATHS = new Set<string>([
   // #9093 "Report an error": readers report without an account by design. The
   // gates are the handler's honeypot and validation, a fail-closed per-IP
   // endpoint limit (server/_shared/rate-limit.ts), and a bounded review queue
-  // that refuses rather than evicts. Reports are never applied automatically.
+  // that refuses rather than evicts, with a per-network share cap so one /48
+  // or /24 cannot fill it. Reports are never applied automatically.
   '/api/news/v1/submit-error-report',
   // #8721 agent feedback: agents without a key are the reporters we most want
   // (threat model Decision 1), so REST callers are always anonymous. Gates:

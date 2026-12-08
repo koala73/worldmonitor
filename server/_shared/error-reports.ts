@@ -7,7 +7,9 @@
  * Storage: one JSON record per report (90-day TTL), a pending queue and a
  * reviewed list as sorted sets. The pending queue is bounded: when it is full,
  * new reports are refused rather than evicting older ones, so spam can never
- * push a real report out unseen.
+ * push a real report out unseen. No single network (IPv6 /48, IPv4 /24) may
+ * hold more than PENDING_REPORTS_PER_SOURCE_MAX pending reports, so filling
+ * the queue takes 100 separate networks rather than one free routed /48.
  */
 import { runRedisPipeline, runRedisTransaction, type RedisCommandResult } from './redis';
 import { correctionEntry, labelChangeCommands } from './label-history';
@@ -17,6 +19,9 @@ export const ERROR_REPORT_KEY = (id: string) => `trust:report:v1:${id}`;
 export const PENDING_REPORTS_KEY = 'trust:reports:pending:v1';
 export const REVIEWED_REPORTS_KEY = 'trust:reports:reviewed:v1';
 export const PENDING_REPORTS_MAX = 1000;
+/** Pending reports one network may hold at once; a review frees its slot. */
+export const PENDING_REPORTS_PER_SOURCE_MAX = 10;
+const PENDING_SOURCE_KEY = (source: string) => `trust:reports:pending-source:v1:${source}`;
 const REVIEWED_REPORTS_MAX = 500;
 const LIST_LIMIT = 200;
 export const ERROR_REPORT_TTL_S = 90 * 24 * 60 * 60;
@@ -39,6 +44,14 @@ export interface StoredErrorReport {
   createdAt: number;
   reviewedAt: number;
   publicNote: string;
+  /** Hash of the submitter's network (reportSourceForIp); '' on reports stored before it existed. Never on the wire. */
+  source: string;
+}
+
+/** A network bucket as a stored key part: hashed, so neither records nor key names hold an address prefix. */
+export async function hashReportSource(network: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`trust-report-source:${network}`));
+  return [...new Uint8Array(digest).slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /** True only when TRUST_REVIEW_SECRET is set and the request carries it. Unset → nobody is an operator. */
@@ -64,6 +77,7 @@ function parseReport(raw: unknown): StoredErrorReport | null {
       createdAt: Number(value.createdAt) || 0,
       reviewedAt: Number(value.reviewedAt) || 0,
       publicNote: typeof value.publicNote === 'string' ? value.publicNote : '',
+      source: typeof value.source === 'string' ? value.source : '',
     };
   } catch {
     return null;
@@ -74,25 +88,39 @@ const confirmed = (results: RedisCommandResult[], count: number) =>
   results.length === count && results.every((result) => !result.error);
 
 /**
- * 'received', 'queue-full', or 'unavailable' when Redis could not confirm the write.
+ * 'received', 'queue-full', 'source-full' when the submitter's network already
+ * holds its share of the queue, or 'unavailable' when Redis could not confirm
+ * the write.
  *
  * One transaction prunes ids whose records have expired, inserts the report
- * and counts the queue. A report that lands past the cap is taken back out, so
- * the queue never holds more than PENDING_REPORTS_MAX: two concurrent
- * submissions at 999 may both be refused, never both kept.
+ * into the queue and its network's set, and counts both. A report that lands
+ * past either cap is taken back out, so neither count ever exceeds its cap:
+ * two concurrent submissions at the edge may both be refused, never both kept.
  */
-export async function storeErrorReport(report: StoredErrorReport): Promise<'received' | 'queue-full' | 'unavailable'> {
+export async function storeErrorReport(report: StoredErrorReport): Promise<'received' | 'queue-full' | 'source-full' | 'unavailable'> {
+  const cutoff = report.createdAt - ERROR_REPORT_TTL_MS;
+  const sourceKey = PENDING_SOURCE_KEY(report.source);
   const commands = [
-    ['ZREMRANGEBYSCORE', PENDING_REPORTS_KEY, '-inf', report.createdAt - ERROR_REPORT_TTL_MS],
+    ['ZREMRANGEBYSCORE', PENDING_REPORTS_KEY, '-inf', cutoff],
+    ['ZREMRANGEBYSCORE', sourceKey, '-inf', cutoff],
     ['SET', ERROR_REPORT_KEY(report.id), JSON.stringify(report), 'NX', 'EX', ERROR_REPORT_TTL_S],
     ['ZADD', PENDING_REPORTS_KEY, report.createdAt, report.id],
+    ['ZADD', sourceKey, report.createdAt, report.id],
+    ['EXPIRE', sourceKey, ERROR_REPORT_TTL_S],
     ['ZCARD', PENDING_REPORTS_KEY],
+    ['ZCARD', sourceKey],
   ];
   const results = await runRedisTransaction(commands);
   if (!confirmed(results, commands.length)) return 'unavailable';
-  if (Number(results[3]!.result) <= PENDING_REPORTS_MAX) return 'received';
-  await runRedisPipeline([['ZREM', PENDING_REPORTS_KEY, report.id], ['DEL', ERROR_REPORT_KEY(report.id)]]);
-  return 'queue-full';
+  const queued = Number(results[commands.length - 2]!.result);
+  const fromSource = Number(results[commands.length - 1]!.result);
+  if (fromSource <= PENDING_REPORTS_PER_SOURCE_MAX && queued <= PENDING_REPORTS_MAX) return 'received';
+  await runRedisPipeline([
+    ['ZREM', PENDING_REPORTS_KEY, report.id],
+    ['ZREM', sourceKey, report.id],
+    ['DEL', ERROR_REPORT_KEY(report.id)],
+  ]);
+  return fromSource > PENDING_REPORTS_PER_SOURCE_MAX ? 'source-full' : 'queue-full';
 }
 
 /**
@@ -149,6 +177,7 @@ export async function reviewErrorReport(
   const commands = [
     ['SET', ERROR_REPORT_KEY(report.id), JSON.stringify(reviewed), 'XX', 'EX', ERROR_REPORT_TTL_S],
     ['ZREM', PENDING_REPORTS_KEY, report.id],
+    ...(report.source ? [['ZREM', PENDING_SOURCE_KEY(report.source), report.id]] : []),
     ['ZADD', REVIEWED_REPORTS_KEY, now, report.id],
     ['ZREMRANGEBYRANK', REVIEWED_REPORTS_KEY, 0, -(REVIEWED_REPORTS_MAX + 1)],
     ...(decision === 'accepted' ? labelChangeCommands(correctionEntry(report, publicNote, now)) : []),
