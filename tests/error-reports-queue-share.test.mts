@@ -65,7 +65,12 @@ function installMemoryRedis() {
     }
   };
   const saved = { fetch: globalThis.fetch, url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN };
+  let failNextRequests = 0;
   globalThis.fetch = (async (_input: unknown, init?: { body?: string }) => {
+    if (failNextRequests > 0) {
+      failNextRequests--;
+      return { ok: false, status: 503, json: async () => ({}) };
+    }
     const body = JSON.parse(init?.body ?? '[]') as Command[];
     return { ok: true, status: 200, json: async () => body.map((command) => ({ result: run(command) })) };
   }) as unknown as typeof fetch;
@@ -73,6 +78,9 @@ function installMemoryRedis() {
   process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
   return {
     pendingCount: () => zset(PENDING_REPORTS_KEY).size,
+    recordCount: () => [...strings.keys()].filter((key) => key.startsWith('trust:report:v1:')).length,
+    /** The next n Redis requests fail at the transport, as an Upstash outage blip would. */
+    failNext(n: number) { failNextRequests = n; },
     hasRecord: (id: string) => strings.has(ERROR_REPORT_KEY(id)),
     restore() {
       globalThis.fetch = saved.fetch;
@@ -139,6 +147,29 @@ describe('submitErrorReport: one network cannot fill the shared review queue', (
     const before = redis.pendingCount();
     await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
     assert.equal(redis.pendingCount(), before);
+  });
+
+  it('a refused report is still taken back out when the first rollback request fails', async () => {
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX; i++) await submit(`203.0.113.${i + 1}`);
+    const pending = redis.pendingCount();
+    const records = redis.recordCount();
+    const original = globalThis.fetch;
+    let requests = 0;
+    globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+      // Request 1 is the store transaction; fail request 2, the first rollback.
+      if (++requests === 2) redis.failNext(1);
+      return original(...args);
+    }) as typeof fetch;
+    try {
+      await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
+    } finally {
+      globalThis.fetch = original;
+    }
+    assert.equal(redis.pendingCount(), pending);
+    assert.equal(redis.recordCount(), records);
+    // The network's own slots were not consumed by the stranded report.
+    await assert.rejects(submit('203.0.113.201'), (err: { statusCode?: number }) => err.statusCode === 429);
+    assert.equal(redis.pendingCount(), pending);
   });
 
   it('reviewing a report frees its slot for the same network', async () => {

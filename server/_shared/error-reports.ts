@@ -22,6 +22,7 @@ export const PENDING_REPORTS_MAX = 1000;
 /** Pending reports one network may hold at once; a review frees its slot. */
 export const PENDING_REPORTS_PER_SOURCE_MAX = 10;
 const PENDING_SOURCE_KEY = (source: string) => `trust:reports:pending-source:v1:${source}`;
+const ROLLBACK_ATTEMPTS = 3;
 const REVIEWED_REPORTS_MAX = 500;
 const LIST_LIMIT = 200;
 export const ERROR_REPORT_TTL_S = 90 * 24 * 60 * 60;
@@ -115,11 +116,19 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
   const queued = Number(results[commands.length - 2]!.result);
   const fromSource = Number(results[commands.length - 1]!.result);
   if (fromSource <= PENDING_REPORTS_PER_SOURCE_MAX && queued <= PENDING_REPORTS_MAX) return 'received';
-  await runRedisPipeline([
+  const rollback = [
     ['ZREM', PENDING_REPORTS_KEY, report.id],
     ['ZREM', sourceKey, report.id],
     ['DEL', ERROR_REPORT_KEY(report.id)],
-  ]);
+  ];
+  // A refused report left in place would hold a queue slot and its network's
+  // slot for the full TTL, so the take-back is confirmed and retried. It is
+  // idempotent; if every attempt fails, the report stays listed for an
+  // operator, whose review frees both slots.
+  for (let attempt = 0; attempt < ROLLBACK_ATTEMPTS; attempt++) {
+    if (confirmed(await runRedisTransaction(rollback), rollback.length)) break;
+    if (attempt === ROLLBACK_ATTEMPTS - 1) console.warn(`[error-reports] refused report ${report.id} could not be taken back out of the queue`);
+  }
   return fromSource > PENDING_REPORTS_PER_SOURCE_MAX ? 'source-full' : 'queue-full';
 }
 
