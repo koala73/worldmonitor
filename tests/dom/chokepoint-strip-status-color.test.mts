@@ -74,7 +74,7 @@ describe('chokepoint strip status dot', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(response));
     const root = document.createElement('div');
 
-    await mountEmbedChokepointStrip(root, 'wm_test_key');
+    await mountEmbedChokepointStrip(root, { key: 'wm_test_key', origin: '' });
 
     expect(dotColors(root, '.wm-embed-cp-chip', '.wm-embed-cp-dot')).toEqual(expected);
   });

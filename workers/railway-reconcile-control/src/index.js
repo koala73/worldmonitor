@@ -1688,6 +1688,58 @@ async function dispatchAction(action, storage, body, context) {
   reject(501, 'NOT_IMPLEMENTED');
 }
 
+// Every check here is stateless, so the outer Worker runs it before forwarding:
+// only correctly signed requests reach the single Durable Object. The object
+// runs it again before it consumes the nonce and touches state.
+async function authenticateRequest(request, env, now) {
+  const url = new URL(request.url);
+  if (url.search || url.hash) reject(400, 'UNSUPPORTED_URL');
+  const route = ROUTES[url.pathname];
+  if (!route) {
+    const code = /^\/v\d+\//.test(url.pathname)
+      ? 'UNKNOWN_PROTOCOL_VERSION'
+      : 'ROUTE_NOT_FOUND';
+    reject(404, code);
+  }
+  const isStatusRead = route.action === 'status';
+  if ((isStatusRead && request.method !== 'GET') || (!isStatusRead && request.method !== 'POST')) {
+    reject(405, 'METHOD_NOT_ALLOWED');
+  }
+  if (!isStatusRead && !request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
+    reject(415, 'CONTENT_TYPE_REQUIRED');
+  }
+  const contentLength = Number(request.headers.get('content-length') || 0);
+  if (contentLength > MAX_REQUEST_BODY_BYTES) reject(413, 'REQUEST_TOO_LARGE');
+  const bodyBytes = await readBoundedRequestBody(request);
+  if (isStatusRead && bodyBytes.byteLength !== 0) reject(400, 'UNSUPPORTED_FIELD');
+
+  const roleHeader = request.headers.get('x-wm-control-role') || '';
+  const versionHeader = request.headers.get('x-wm-control-version') || '';
+  const timestampText = request.headers.get('x-wm-control-timestamp') || '';
+  const nonce = request.headers.get('x-wm-control-nonce') || '';
+  const signatureHeader = request.headers.get('x-wm-control-signature') || '';
+  if (versionHeader !== '1') reject(400, 'UNKNOWN_PROTOCOL_VERSION');
+  if (roleHeader !== route.role) reject(403, 'AUTH_ROLE_FORBIDDEN');
+  if (!/^\d{1,12}$/.test(timestampText)) reject(401, 'AUTH_INVALID');
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(nonce)) reject(401, 'AUTH_INVALID');
+  if (!/^[0-9a-f]{64}$/.test(signatureHeader)) reject(401, 'AUTH_INVALID');
+  const timestamp = Number(timestampText);
+  if (
+    !Number.isSafeInteger(timestamp)
+    || timestamp <= 0
+    || Math.abs(Math.floor(now / 1000) - timestamp) > AUTH_CLOCK_WINDOW_MS / 1000
+  ) {
+    reject(401, 'AUTH_STALE');
+  }
+  const secret = requireIndependentRoleSecrets(env)[route.role];
+  const bodyDigest = await sha256Hex(bodyBytes);
+  const canonical = `${request.method}\n${url.pathname}\n${bodyDigest}\n${timestampText}\n${nonce}`;
+  if (!await verifyHmac(secret, canonical, signatureHeader)) {
+    reject(401, 'AUTH_INVALID');
+  }
+  return { route, isStatusRead, bodyBytes, bodyDigest, timestamp, nonce };
+}
+
 export class RailwayReconcileControl {
   constructor(state, env, options = {}) {
     this.storage = state?.storage;
@@ -1700,52 +1752,15 @@ export class RailwayReconcileControl {
   async fetch(request) {
     try {
       if (!this.storage?.transaction) reject(503, 'STATE_UNAVAILABLE');
-      const url = new URL(request.url);
-      if (url.search || url.hash) reject(400, 'UNSUPPORTED_URL');
-      const route = ROUTES[url.pathname];
-      if (!route) {
-        const code = /^\/v\d+\//.test(url.pathname)
-          ? 'UNKNOWN_PROTOCOL_VERSION'
-          : 'ROUTE_NOT_FOUND';
-        reject(404, code);
-      }
-      const isStatusRead = route.action === 'status';
-      if ((isStatusRead && request.method !== 'GET') || (!isStatusRead && request.method !== 'POST')) {
-        reject(405, 'METHOD_NOT_ALLOWED');
-      }
-      if (!isStatusRead && !request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
-        reject(415, 'CONTENT_TYPE_REQUIRED');
-      }
-      const contentLength = Number(request.headers.get('content-length') || 0);
-      if (contentLength > MAX_REQUEST_BODY_BYTES) reject(413, 'REQUEST_TOO_LARGE');
-      const bodyBytes = await readBoundedRequestBody(request);
-      if (isStatusRead && bodyBytes.byteLength !== 0) reject(400, 'UNSUPPORTED_FIELD');
-
-      const roleHeader = request.headers.get('x-wm-control-role') || '';
-      const versionHeader = request.headers.get('x-wm-control-version') || '';
-      const timestampText = request.headers.get('x-wm-control-timestamp') || '';
-      const nonce = request.headers.get('x-wm-control-nonce') || '';
-      const signatureHeader = request.headers.get('x-wm-control-signature') || '';
-      if (versionHeader !== '1') reject(400, 'UNKNOWN_PROTOCOL_VERSION');
-      if (roleHeader !== route.role) reject(403, 'AUTH_ROLE_FORBIDDEN');
-      if (!/^\d{1,12}$/.test(timestampText)) reject(401, 'AUTH_INVALID');
-      if (!/^[A-Za-z0-9_-]{16,128}$/.test(nonce)) reject(401, 'AUTH_INVALID');
-      if (!/^[0-9a-f]{64}$/.test(signatureHeader)) reject(401, 'AUTH_INVALID');
-      const timestamp = Number(timestampText);
       const now = this.now();
-      if (
-        !Number.isSafeInteger(timestamp)
-        || timestamp <= 0
-        || Math.abs(Math.floor(now / 1000) - timestamp) > AUTH_CLOCK_WINDOW_MS / 1000
-      ) {
-        reject(401, 'AUTH_STALE');
-      }
-      const secret = requireIndependentRoleSecrets(this.env)[route.role];
-      const bodyDigest = await sha256Hex(bodyBytes);
-      const canonical = `${request.method}\n${url.pathname}\n${bodyDigest}\n${timestampText}\n${nonce}`;
-      if (!await verifyHmac(secret, canonical, signatureHeader)) {
-        reject(401, 'AUTH_INVALID');
-      }
+      const {
+        route,
+        isStatusRead,
+        bodyBytes,
+        bodyDigest,
+        timestamp,
+        nonce,
+      } = await authenticateRequest(request, this.env, now);
 
       const nonceHash = await sha256Hex(`${route.role}\n${nonce}`);
       await this.storage.transaction(async (storage) => {
@@ -1810,7 +1825,19 @@ export default {
       return errorResponse(503, 'CONTROL_PLANE_UNAVAILABLE');
     }
 
+    let authenticated;
+    try {
+      authenticated = await authenticateRequest(request, env, Date.now());
+    } catch (error) {
+      if (error instanceof ControlError) return errorResponse(error.status, error.code);
+      return errorResponse(503, 'CONTROL_PLANE_UNAVAILABLE');
+    }
+
     const id = namespace.idFromName(scope);
-    return namespace.get(id).fetch(request);
+    return namespace.get(id).fetch(new Request(request.url, {
+      method: request.method,
+      headers: request.headers,
+      ...(authenticated.isStatusRead ? {} : { body: authenticated.bodyBytes }),
+    }));
   },
 };

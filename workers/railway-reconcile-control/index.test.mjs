@@ -310,19 +310,18 @@ test('Worker derives its only Durable Object ID from immutable CONTROL_SCOPE', a
     },
   };
   const env = {
+    ...ENV,
     CONTROL_SCOPE: 'worldmonitor/railway-production',
     RAILWAY_RECONCILE_CONTROL: namespace,
   };
+  const control = { fetch: (request) => worker.fetch(request, env) };
+  const clock = { now: Date.now() };
 
   for (const requestedScope of ['attacker/one', 'attacker/two']) {
-    const response = await worker.fetch(new Request(
-      'https://railway-reconcile-control.worldmonitor.app/v1/mutation/acquire',
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ version: 1, scope: requestedScope }),
-      },
-    ), env);
+    const response = await send(control, clock, '/v1/mutation/acquire', 'mutation', {
+      version: 1,
+      scope: requestedScope,
+    });
     assert.equal(response.status, 200);
   }
 
@@ -355,6 +354,170 @@ test('outer Worker version probe exposes only deployment identity without claimi
     deploymentSha: 'a'.repeat(40),
   });
   assert.equal(objectLookups, 0);
+});
+
+function forwardingWorker(env) {
+  const forwarded = [];
+  const namespace = {
+    idFromName(name) { return `id:${name}`; },
+    get() {
+      return {
+        async fetch(request) {
+          forwarded.push({
+            method: request.method,
+            url: request.url,
+            headers: Object.fromEntries(request.headers),
+            body: request.method === 'GET' ? '' : await request.text(),
+          });
+          return Response.json({ ok: true });
+        },
+      };
+    },
+  };
+  const workerEnv = {
+    ...ENV,
+    CONTROL_SCOPE: 'worldmonitor/railway-production',
+    RAILWAY_RECONCILE_CONTROL: namespace,
+    ...env,
+  };
+  return {
+    forwarded,
+    control: { fetch: (request) => worker.fetch(request, workerEnv) },
+    clock: { now: Date.now() },
+  };
+}
+
+test('outer Worker rejects unauthenticated requests before they reach the Durable Object', async () => {
+  const { control, clock, forwarded } = forwardingWorker();
+  const acquireBody = {
+    version: 1,
+    ownerId: 'github-run:31180009999:1',
+    headSha: 'a'.repeat(40),
+    runId: '31180009999',
+    runAttempt: 1,
+  };
+  const cases = [
+    {
+      name: 'unsigned junk',
+      request: () => control.fetch(new Request(
+        'https://railway-reconcile-control.worldmonitor.app/v1/mutation/acquire',
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"junk":true}' },
+      )),
+      status: 400,
+      code: 'UNKNOWN_PROTOCOL_VERSION',
+    },
+    {
+      name: 'unknown route',
+      request: () => control.fetch(new Request('https://railway-reconcile-control.worldmonitor.app/nope')),
+      status: 404,
+      code: 'ROUTE_NOT_FOUND',
+    },
+    {
+      name: 'wrong method',
+      request: () => send(control, clock, '/v1/mutation/acquire', 'mutation', null, { method: 'GET' }),
+      status: 405,
+      code: 'METHOD_NOT_ALLOWED',
+    },
+    {
+      name: 'bad signature',
+      request: () => send(control, clock, '/v1/mutation/acquire', 'mutation', acquireBody, {
+        secret: 'attacker-secret-32-bytes-minimum-00001',
+      }),
+      status: 401,
+      code: 'AUTH_INVALID',
+    },
+    {
+      name: 'another role secret',
+      request: () => send(control, clock, '/v1/mutation/acquire', 'mutation', acquireBody, {
+        secret: ROLE_SECRETS.watchdog,
+      }),
+      status: 401,
+      code: 'AUTH_INVALID',
+    },
+    {
+      name: 'role header mismatch',
+      request: () => send(control, clock, '/v1/mutation/acquire', 'mutation', acquireBody, {
+        roleHeader: 'watchdog',
+      }),
+      status: 403,
+      code: 'AUTH_ROLE_FORBIDDEN',
+    },
+    {
+      name: 'stale timestamp',
+      request: () => send(control, clock, '/v1/mutation/acquire', 'mutation', acquireBody, {
+        timestamp: Math.floor(clock.now / 1000) - 3600,
+      }),
+      status: 401,
+      code: 'AUTH_STALE',
+    },
+    {
+      name: 'oversized declared body',
+      request: () => control.fetch(new Request(
+        'https://railway-reconcile-control.worldmonitor.app/v1/mutation/acquire',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: 'x'.repeat(17 * 1024),
+        },
+      )),
+      status: 413,
+      code: 'REQUEST_TOO_LARGE',
+    },
+  ];
+  for (const entry of cases) {
+    const response = await entry.request();
+    assert.equal(response.status, entry.status, entry.name);
+    assert.equal((await responseBody(response)).error.code, entry.code, entry.name);
+  }
+  assert.equal(forwarded.length, 0);
+});
+
+test('outer Worker forwards a correctly signed request with its exact body and headers', async () => {
+  const { control, clock, forwarded } = forwardingWorker();
+  const acquireBody = {
+    version: 1,
+    ownerId: 'github-run:31180009998:1',
+    headSha: 'a'.repeat(40),
+    runId: '31180009998',
+    runAttempt: 1,
+  };
+  const post = await send(control, clock, '/v1/mutation/acquire', 'mutation', acquireBody);
+  assert.equal(post.status, 200);
+  const get = await send(control, clock, '/v1/watchdog/status', 'watchdog', null, { method: 'GET' });
+  assert.equal(get.status, 200);
+
+  assert.equal(forwarded.length, 2);
+  assert.equal(forwarded[0].method, 'POST');
+  assert.equal(forwarded[0].url, 'https://control.test/v1/mutation/acquire');
+  assert.equal(forwarded[0].body, canonicalJson(acquireBody));
+  assert.equal(forwarded[0].headers['x-wm-control-role'], 'mutation');
+  assert.match(forwarded[0].headers['x-wm-control-signature'], /^[0-9a-f]{64}$/);
+  assert.equal(forwarded[1].method, 'GET');
+  assert.equal(forwarded[1].body, '');
+});
+
+test('forwarded signed request is accepted end to end by the Durable Object', async () => {
+  const storage = new FakeStorage();
+  const object = new RailwayReconcileControl({ storage }, ENV);
+  const env = {
+    ...ENV,
+    CONTROL_SCOPE: 'worldmonitor/railway-production',
+    RAILWAY_RECONCILE_CONTROL: {
+      idFromName: (name) => name,
+      get: () => object,
+    },
+  };
+  const control = { fetch: (request) => worker.fetch(request, env) };
+  const clock = { now: Date.now() };
+  const response = await send(control, clock, '/v1/mutation/acquire', 'mutation', {
+    version: 1,
+    ownerId: 'github-run:31180009997:1',
+    headSha: 'a'.repeat(40),
+    runId: '31180009997',
+    runAttempt: 1,
+  });
+  assert.equal(response.status, 201);
+  assert.equal(typeof (await responseBody(response)).attempt.attemptId, 'string');
 });
 
 test('control object rejects a streaming oversized body without buffering it all', async () => {

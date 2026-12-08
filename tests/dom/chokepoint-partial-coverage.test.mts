@@ -105,7 +105,7 @@ describe('chokepoint partial coverage', () => {
     await vi.advanceTimersByTimeAsync(151);
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(data));
     const root = document.createElement('div');
-    await mountEmbedChokepointStrip(root, 'wm_test_key');
+    await mountEmbedChokepointStrip(root, { key: 'wm_test_key', origin: '' });
     const banners = [
       supplyChain.getElement().querySelector('.economic-warning')?.textContent ?? null,
       strip.getElement().querySelector('.cp-strip-warning')?.textContent ?? null,
@@ -208,7 +208,7 @@ describe('chokepoint partial coverage', () => {
     const mount = async (data: GetChokepointStatusResponse) => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(data));
       const root = document.createElement('div');
-      await mountEmbedChokepointStrip(root, 'wm_test_key');
+      await mountEmbedChokepointStrip(root, { key: 'wm_test_key', origin: '' });
       return root.querySelector('.wm-embed-cp-warn')?.textContent ?? null;
     };
 
