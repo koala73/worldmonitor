@@ -91,10 +91,12 @@ const PERIODIC_ADVERB = String.raw`(?:monthly|weekly|yearly|annually|daily)${RAT
 // critical; explicit "per/every/each day", "daily", and "averaging ... a day"
 // are still caught.
 const PERIODIC_RATE = String.raw`(?:${PERIODIC_ADVERB}|(?:per|every|each)\s+(?:day|week|month|year)${NOT_RELATIVE_TIME}${NOT_NON_CAMPAIGN_OF}|a\s+(?:week|month|year)${NOT_RELATIVE_TIME}${NOT_NON_CAMPAIGN_OF})`;
-const UNAMBIGUOUS_MONTH = String.raw`(?:january|february|april|june|july|august|september|october|november|december|jan\.|feb\.|apr\.|aug\.|sept?\.|oct\.|nov\.|dec\.)`;
-const ANY_MONTH = String.raw`(?:january|february|march|april|may|june|july|august|september|october|november|december)`;
-const CALENDAR_PERIOD = String.raw`(?:the\s+month\s+of\s+${ANY_MONTH}|${UNAMBIGUOUS_MONTH}(?:\s+20\d\d)?|(?:march|may)\s+20\d\d|20\d\d)${RATE_END_BOUNDARY}`;
-const EXTENDED_PERIOD_WINDOW = String.raw`(?:(?:in|during|over|within|throughout)\s+(?:the\s+)?(?:course\s+of\s+)?(?:(?:past|last)\s+)?(?:(?:a|one|the|a\s+single)\s+(?:week|month|year)|${COUNT}\s+(?:weeks|months|years))${NOT_RELATIVE_TIME}${NOT_NON_CAMPAIGN_OF}|(?:in|during|over|throughout)\s+${CALENDAR_PERIOD})`;
+const ANY_MONTH = String.raw`(?:january|february|march|april|may|june|july|august|september|october|november|december|jan\.|feb\.|mar\.|apr\.|aug\.|sept?\.|oct\.|nov\.|dec\.)`;
+// Require explicit cumulative framing ("the month of November", "throughout
+// November", "throughout 2025") rather than bare "in November" / "in 2025",
+// which also appears in discrete single-event headlines.
+const CALENDAR_PERIOD = String.raw`(?:(?:in|during|over|throughout)\s+the\s+month\s+of\s+${ANY_MONTH}|throughout\s+(?:${ANY_MONTH}(?:\s+20\d\d)?|20\d\d))${RATE_END_BOUNDARY}`;
+const EXTENDED_PERIOD_WINDOW = String.raw`(?:(?:in|during|over|within|throughout)\s+(?:the\s+)?(?:course\s+of\s+)?(?:(?:past|last)\s+)?(?:(?:a|one|the|a\s+single)\s+(?:week|month|year)|${COUNT}\s+(?:weeks|months|years))${NOT_RELATIVE_TIME}${NOT_NON_CAMPAIGN_OF}|${CALENDAR_PERIOD})`;
 const TALLY_WINDOW = String.raw`(?:${MULTI_DAY_WINDOW}|${PERIODIC_RATE}|${EXTENDED_PERIOD_WINDOW})`;
 const PERIODIC_ADJ = String.raw`(?:monthly|weekly|yearly|annual|daily)`;
 const PERIODIC_MODIFIER = String.raw`(?:(?:civilian|military|soldier|child|children|reported|official|overall|combined|total|conflict|war)\s+){0,2}`;
@@ -228,7 +230,7 @@ const NEW_EVENT = [
   new RegExp(String.raw`\b(?:killed|wounded|injured|martyred|die(?:s|d)?)\s+(?:in|by|from)\s+(?:a\s+single\s+|one\s+|an?\s+|the\s+)?${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:a\s+single|one|an?)\s+${ATTACK_MODIFIER}(?:${SINGLE_ATTACK}|bombardment)\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:overnight|daytime|single)\s+${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
-  /\bopen(?:s|ed|ing)?\s+fire\b/i,
+  /\bopen(?:s|ed|ing)?\s+(?:[a-z]+\s+)?fire\b/i,
   /\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)\b/i,
   /\b(?:death )?toll (?:from|in|after|of)\b(?: \S+){0,5}? (?:assault|attack|strike|bombing|blast|explosion|raid|massacre|shelling|earthquake|quake|floods?|fire|crash|storm|cyclone|hurricane|typhoon|landslide|collapse)\b/i,
   /\b(?:death )?toll from\b/i,
