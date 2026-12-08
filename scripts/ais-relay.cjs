@@ -13884,6 +13884,7 @@ function handleAviationStackRequest(req, res) {
     if (cached) {
       return sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
+        ...CREDENTIALED_NO_STORE_HEADERS,
         'X-Aviation-Source': 'relay-stale',
       }, cached.json);
     }
@@ -13895,6 +13896,7 @@ function handleAviationStackRequest(req, res) {
     if (cached) {
       return sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
+        ...CREDENTIALED_NO_STORE_HEADERS,
         'X-Aviation-Source': 'relay-stale',
       }, cached.json);
     }

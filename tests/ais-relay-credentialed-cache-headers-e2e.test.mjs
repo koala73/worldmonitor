@@ -98,6 +98,15 @@ test('relay: credentialed R4 and Pro routes are never storable by a shared cache
   assert.equal([...log.text.matchAll(/AVIATIONSTACK_UPSTREAM_CALL/g)].length, 1,
     'the relay in-memory cache still absorbs the repeat lookup');
 
+  // Stale fallbacks: an expired entry is served when upstream errors or times out.
+  const stalePath = '/aviationstack?flight_iata=STALE1&flight_date=2026-12-08&limit=5';
+  assert.equal((await get(port, stalePath)).headers['x-aviation-source'], 'relay-upstream');
+  for (const failure of ['network error', 'timeout']) {
+    const stale = await get(port, stalePath);
+    assert.equal(stale.headers['x-aviation-source'], 'relay-stale', `stale fallback on ${failure}`);
+    assertNotSharedCacheable(stale, `aviationstack relay-stale path (${failure})`);
+  }
+
   for (const path of ['/telegram/feed?limit=50', '/x/feed?limit=50', flightPath]) {
     assert.equal((await get(port, path, { auth: false })).status, 401, `${path} without the relay secret`);
   }
