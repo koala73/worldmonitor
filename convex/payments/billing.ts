@@ -16,7 +16,8 @@ import { action, mutation, query, internalAction, internalMutation, internalQuer
 import { internal } from "../_generated/api";
 import { APIConnectionTimeoutError, DodoPayments } from "dodopayments";
 import type { Subscription as DodoSubscription } from "dodopayments/resources/subscriptions";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { DataModel, Doc, Id } from "../_generated/dataModel";
+import type { FilterBuilder, NamedTableInfo } from "convex/server";
 import { resolveUserId, requireUserId } from "../lib/auth";
 import { getFeaturesForPlan, mergeEntitlementFeatures, rowFeatures } from "../lib/entitlements";
 import { ANON_ID_V4_REGEX, verifyAnonClaimToken } from "../lib/identitySigning";
@@ -38,6 +39,7 @@ import {
   isCancellationScheduled,
   isCoveringAt,
   isNewerEvent,
+  paymentEventCustomerId,
   recomputeAcceptedBusinessInvitees,
   recomputeEntitlementFromAllSubs,
   resolveBillingRecipient,
@@ -1140,6 +1142,56 @@ async function requireExclusivePortalCustomer(
     .filter((q) => q.neq(q.field("userId"), userId))
     .first();
   if (linkedSubscription || linkedCustomer) {
+    throw new ConvexError({ kind: "NO_CUSTOMER", reason: "SHARED_CUSTOMER" });
+  }
+
+  // A Pro pass sale writes no subscription or customers row, so a pass
+  // buyer's ownership of the Dodo customer lives only in paymentEvents.
+  // Without this check, a later checkout under the pass buyer's email (Dodo
+  // reuses one customer per email, and the checkout email is editable) would
+  // open the pass buyer's invoices to the other account. Only settled money
+  // counts as ownership: a declined or abandoned attempt leaves no invoice to
+  // protect, and counting it would let anyone lock an owner out of Manage
+  // Billing with one failed card under the owner's email.
+  const isSettled = (q: FilterBuilder<NamedTableInfo<DataModel, "paymentEvents">>) => q.or(
+    q.eq(q.field("status"), "succeeded"),
+    q.eq(q.field("status"), "dispute_opened"),
+    q.eq(q.field("status"), "dispute_won"),
+    q.eq(q.field("status"), "dispute_lost"),
+    q.eq(q.field("status"), "dispute_closed"),
+  );
+  const linkedPayment = await ctx.db.query("paymentEvents")
+    .withIndex("by_dodoCustomerId", (q) => q.eq("dodoCustomerId", customerId))
+    .filter((q) => q.and(q.neq(q.field("userId"), userId), isSettled(q)))
+    .first();
+  if (linkedPayment) {
+    throw new ConvexError({ kind: "NO_CUSTOMER", reason: "SHARED_CUSTOMER" });
+  }
+  // Rows written before paymentEvents.dodoCustomerId existed carry the id
+  // only in rawPayload. Once backfillPaymentEventDodoCustomerId has run, this
+  // reads only the few rows whose payload has no customer at all.
+  const legacyPayment = await ctx.db.query("paymentEvents")
+    .withIndex("by_dodoCustomerId", (q) => q.eq("dodoCustomerId", undefined))
+    .filter((q) => q.and(
+      q.neq(q.field("userId"), userId),
+      q.eq(q.field("rawPayload.customer.customer_id"), customerId),
+      isSettled(q),
+    ))
+    .first();
+  if (legacyPayment) {
+    throw new ConvexError({ kind: "NO_CUSTOMER", reason: "SHARED_CUSTOMER" });
+  }
+  // A payment-link sale carries no signed owner, so it settles in
+  // unattributedPaymentEvents instead of paymentEvents. Until an operator
+  // attributes it to this caller, someone else paid under this customer.
+  const heldPayment = await ctx.db.query("unattributedPaymentEvents")
+    .withIndex("by_dodoCustomerId_lastSeenAt", (q) => q.eq("dodoCustomerId", customerId))
+    .filter((q) => q.and(
+      q.eq(q.field("charged"), true),
+      q.neq(q.field("resolvedUserId"), userId),
+    ))
+    .first();
+  if (heldPayment) {
     throw new ConvexError({ kind: "NO_CUSTOMER", reason: "SHARED_CUSTOMER" });
   }
 
@@ -2803,6 +2855,39 @@ export const backfillSubscriptionDodoCustomerId = internalMutation({
 });
 
 /**
+ * One-shot, paged backfill of `paymentEvents.dodoCustomerId` from each row's
+ * `rawPayload.customer.customer_id`. The portal's shared-customer guard reads
+ * the indexed column; until this runs it also scans the legacy rows that lack
+ * it. Idempotent: populated rows are skipped.
+ *
+ * Run until `isDone`, passing back `continueCursor`:
+ *   npx convex run --prod payments/billing:backfillPaymentEventDodoCustomerId \
+ *     '{"cursor":null,"numItems":500}'
+ */
+export const backfillPaymentEventDodoCustomerId = internalMutation({
+  args: { cursor: v.union(v.string(), v.null()), numItems: v.number() },
+  handler: async (ctx, args) => {
+    const page = await ctx.db.query("paymentEvents")
+      .paginate({ cursor: args.cursor, numItems: Math.max(1, Math.min(args.numItems, 1000)) });
+    const summary = { inspected: page.page.length, populated: 0, alreadyPopulated: 0, unrecoverable: 0 };
+    for (const row of page.page) {
+      if (row.dodoCustomerId) {
+        summary.alreadyPopulated++;
+        continue;
+      }
+      const customerId = paymentEventCustomerId(row.rawPayload);
+      if (!customerId) {
+        summary.unrecoverable++;
+        continue;
+      }
+      await ctx.db.patch(row._id, { dodoCustomerId: customerId });
+      summary.populated++;
+    }
+    return { ...summary, continueCursor: page.continueCursor, isDone: page.isDone };
+  },
+});
+
+/**
  * Read-only diagnostic: dump the customers row + every subscription's
  * stored payload data for a list of userIds.
  *
@@ -3737,6 +3822,7 @@ export const claimStuckPaymentReconciliation = internalMutation({
         status: args.observedStatus,
         dodoSubscriptionId: args.dodoSubscriptionId,
         planKey: args.planKey,
+        dodoCustomerId: paymentEventCustomerId(args.rawPayload),
         rawPayload: deletion ? redactBillingPayload(args.rawPayload) : args.rawPayload,
         occurredAt: now,
       });
