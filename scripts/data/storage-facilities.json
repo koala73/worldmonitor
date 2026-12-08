@@ -1635,43 +1635,13 @@
       "id": "es-sider-ly", "name": "Es Sider Crude Oil Terminal", "operator": "Waha Oil Company (NOC Libya / ConocoPhillips / Total / Hess JV)",
       "facilityType": "crude_tank_farm", "country": "LY", "location": { "lat": 30.62, "lon": 18.35 },
       "capacityMb": 8, "workingCapacityUnit": "Mb", "inService": 1961,
-      "evidence": {
-        "physicalState": "reduced",
-        "physicalStateSource": "press",
-        "operatorStatement": {
-          "text": "Kpler reported on 27 November 2026 that Libyan crude exports tracked lower for a fourth consecutive month amid recurring domestic shut-ins and offshore security risks, with eastern Oil Crescent terminals loading 740 kb/d in November 2026.",
-          "url": "https://www.kpler.com/blog/libya-supply-risks-in-focus-ahead-of-opec-meeting",
-          "date": "2026-11-27"
-        },
-        "commercialState": "under_contract",
-        "sanctionRefs": [],
-        "fillDisclosed": false,
-        "fillSource": null,
-        "lastEvidenceUpdate": "2026-11-27T00:00:00Z",
-        "classifierVersion": "v1",
-        "classifierConfidence": 0.72
-      }
+      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": "Libya Oil Crescent terminals (Es Sider, Ras Lanuf, Zueitina, Brega) face recurrent NOC force-majeure declarations tied to political blockades.", "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.72 }
     },
     "ras-lanuf-ly": {
       "id": "ras-lanuf-ly", "name": "Ras Lanuf Crude Oil Terminal", "operator": "Harouge Oil Operations (NOC Libya / Petro-Canada successor)",
       "facilityType": "crude_tank_farm", "country": "LY", "location": { "lat": 30.52, "lon": 18.57 },
       "capacityMb": 6, "workingCapacityUnit": "Mb", "inService": 1970,
-      "evidence": {
-        "physicalState": "reduced",
-        "physicalStateSource": "press",
-        "operatorStatement": {
-          "text": "Kpler reported on 27 November 2026 that Libyan crude exports tracked lower for a fourth consecutive month amid recurring domestic shut-ins and offshore security risks, with eastern Oil Crescent terminals loading 740 kb/d in November 2026.",
-          "url": "https://www.kpler.com/blog/libya-supply-risks-in-focus-ahead-of-opec-meeting",
-          "date": "2026-11-27"
-        },
-        "commercialState": "under_contract",
-        "sanctionRefs": [],
-        "fillDisclosed": false,
-        "fillSource": null,
-        "lastEvidenceUpdate": "2026-11-27T00:00:00Z",
-        "classifierVersion": "v1",
-        "classifierConfidence": 0.7
-      }
+      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": "Oil Crescent terminal — tank farm damaged during 2011/2018/2019 conflict periods; partial recovery but below nameplate.", "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.7 }
     },
     "ceyhan-tr": {
       "id": "ceyhan-tr", "name": "Ceyhan Marine Terminal (BTC / ITP / Kirkuk-Ceyhan)", "operator": "BOTAŞ International Limited",
