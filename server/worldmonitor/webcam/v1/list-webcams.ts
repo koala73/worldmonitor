@@ -180,7 +180,11 @@ async function readTiles(
 /** Read the whole seeded catalog once and cache it as every tile, empty ones included. */
 async function buildTiles(version: string, geoKey: string, metaKey: string): Promise<Map<string, TileCamera[]>> {
   const ids = await geoSearchByBoxStrict(geoKey, 0, 0, 360 * 111.32, 180 * 111.32, CATALOG_MAX_CAMERAS, true);
-  if (ids.length >= CATALOG_MAX_CAMERAS) throw new Error('webcam catalog exceeds its ceiling');
+  if (ids.length >= CATALOG_MAX_CAMERAS) {
+    // Distinguish a grown catalog from a dead seed; both surface as 503.
+    console.error(`[webcam] catalog reached the ${CATALOG_MAX_CAMERAS}-camera tile ceiling; raise CATALOG_MAX_CAMERAS`);
+    throw new Error('webcam catalog exceeds its ceiling');
+  }
   if (ids.length === 0) {
     // The active pointer outlives the geo/meta keys by six hours. Redis
     // GEOSEARCH returns [] for a missing key as well as an empty catalog.

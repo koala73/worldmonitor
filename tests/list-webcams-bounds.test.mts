@@ -193,3 +193,12 @@ it('bounds the shared cache to a fixed tile set however callers shift the viewpo
   assert.ok(written.size <= 72, `wrote ${written.size} distinct cache keys`);
   assert.equal(searches().length, 1);
 });
+
+it('refuses and caches nothing when the catalog reaches the tile ceiling', async () => {
+  cameras = Array.from({ length: 20000 }, (_, i) => camera(`c${i}`, 22, 13));
+  const errors = mock.method(console, 'error', () => {});
+  const response = await request();
+  assert.equal(response.status, 503);
+  assert.equal(commands.some(c => c[0] === 'SET' || c[0] === 'HMGET'), false);
+  assert.match(String(errors.mock.calls[0]?.arguments[0]), /tile ceiling/);
+});
