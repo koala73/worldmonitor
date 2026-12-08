@@ -262,7 +262,7 @@ const UNAMBIGUOUS_ACCENTED_WORDS: ReadonlySet<string> = new Set(
 // prepositions/articles ("do" = PT de+o, "in" = IT in, "as" = PT plural article).
 const ROMANCE_ENGLISH_HOMOGRAPHS: ReadonlySet<string> = new Set(['do', 'in', 'as']);
 
-const ITALIAN_INTERROGATIVE_RE = /\bcome (?:va|vanno|sta|stanno|mai|funziona)\b/i;
+const ITALIAN_INTERROGATIVE_RE = /\b(?:come (?:va|vanno|sta|stanno|mai|funziona)|dove (?:va|vanno|sta|stanno))\b/i;
 
 // Lowercase post-apostrophe requirement keeps capitalized names ("L'Oréal", "L'Aquila")
 // out, and omitting "d'" keeps English loanwords ("coup d'état", "raison d'être") out.

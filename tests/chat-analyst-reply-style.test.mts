@@ -280,6 +280,7 @@ describe('#12016 — the reply language is pinned beside the question', () => {
       'Che succede in Libano?',
       "Sta salendo l'inflazione in Europa?",
       'Perché sale il petrolio?',
+      'Dove va il petrolio?',
       "C'è rischio di recessione?",
       'Wat is de situatie in Oekraïne vandaag?',
       'Hur är läget i Ukraina idag?',
