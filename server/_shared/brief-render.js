@@ -882,7 +882,8 @@ const STYLE_BLOCK = `<style>
     --pager-pad-y: 0.9vh;
     --pager-dot: 9px;
     --pager-band: calc(var(--pager-bottom) + 2 * var(--pager-pad-y) + var(--pager-dot) + 2vh);
-    --share-band: max(32px, 3vh);
+    --share-top: max(10px, 1.5vh);
+    --share-band: calc(var(--share-top) + 40px);
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body {
@@ -1182,8 +1183,14 @@ const STYLE_BLOCK = `<style>
     font-size: max(11px, 0.85vw);
     letter-spacing: 0.2em; opacity: 0.55;
   }
-  body.has-share .page { padding-top: calc(6vh + var(--share-band)); }
-  body.has-share .page-number { top: calc(5vh + var(--share-band)); }
+  body.has-share .page {
+    border-top: var(--share-band) solid transparent;
+    padding-top: max(8px, calc(6vh - var(--share-band)));
+  }
+  body.has-share .cover.back { padding-top: 0; padding-bottom: 6vh; }
+  body.has-share .cover.back .hero { margin: auto 0; }
+  body.has-share .cover.back .meta-bottom { position: static; margin-top: 2vh; padding: 0; }
+  body.has-share .page-number { top: max(4px, calc(5vh - var(--share-band))); }
   @media (max-width: 640px) {
     .page { padding: 5vh 6vw 8vh; }
     .digest { padding-bottom: max(0px, calc(8vh - var(--pager-band))); }
@@ -1198,8 +1205,9 @@ const STYLE_BLOCK = `<style>
       gap: 1vh; padding-inline-end: 22vw;
     }
     .page-number { top: 4vh; inset-inline-end: 5vw; opacity: 0.6; }
-    body.has-share .page { padding-top: calc(5vh + var(--share-band)); }
-    body.has-share .page-number { top: calc(4vh + var(--share-band)); }
+    body.has-share .page { padding-top: max(8px, calc(5vh - var(--share-band))); }
+    body.has-share .cover.back { padding-top: 0; }
+    body.has-share .page-number { top: max(4px, calc(4vh - var(--share-band))); }
     .digest h2 { font-size: 10vw; max-width: 22ch; margin-bottom: 4vh; }
     .digest blockquote {
       font-size: max(17px, 4.6vw); line-height: 1.35;
@@ -1240,7 +1248,7 @@ const STYLE_BLOCK = `<style>
      authenticated /api/brief/share-url endpoint). */
   .wm-share {
     position: fixed;
-    top: max(12px, 2vh); inset-inline-end: 4vw;
+    top: var(--share-top); inset-inline-end: 4vw;
     z-index: 30;
     display: inline-flex; align-items: center; gap: 0.5em;
     padding: 0.55em 1em;
@@ -1249,7 +1257,8 @@ const STYLE_BLOCK = `<style>
     border: 1px solid rgba(242, 237, 228, 0.25);
     border-radius: 999px;
     font-family: 'IBM Plex Mono', monospace;
-    font-size: max(11px, 0.8vw);
+    font-size: clamp(11px, 0.8vw, 14px);
+    line-height: 1.2;
     letter-spacing: 0.18em;
     text-transform: uppercase;
     cursor: pointer;

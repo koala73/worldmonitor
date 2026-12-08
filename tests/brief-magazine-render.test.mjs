@@ -1023,11 +1023,23 @@ describe('renderBriefMagazine — Share button (non-public views)', () => {
     assert.ok(publicHtml.includes('<body>'), 'plain body on public view');
 
     const css = withShare.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
-    assert.match(css, /--share-band:\s*max\(32px,\s*3vh\);/);
-    assert.match(css, /body\.has-share \.page \{\s*padding-top: calc\(6vh \+ var\(--share-band\)\);\s*\}/);
-    assert.match(css, /body\.has-share \.page-number \{\s*top: calc\(5vh \+ var\(--share-band\)\);\s*\}/);
-    assert.match(css, /@media \(max-width: 640px\) \{[\s\S]*?body\.has-share \.page \{\s*padding-top: calc\(5vh \+ var\(--share-band\)\);\s*\}[\s\S]*?body\.has-share \.page-number \{\s*top: calc\(4vh \+ var\(--share-band\)\);\s*\}/);
-    assert.match(css, /\.wm-share \{[^}]*top: max\(12px, 2vh\); inset-inline-end: 4vw;/);
+    assert.match(css, /--share-top:\s*max\(10px,\s*1\.5vh\);/);
+    assert.match(css, /--share-band:\s*calc\(var\(--share-top\) \+ 40px\);/);
+    assert.match(
+      css,
+      /body\.has-share \.page \{\s*border-top: var\(--share-band\) solid transparent;\s*padding-top: max\(8px, calc\(6vh - var\(--share-band\)\)\);\s*\}/,
+    );
+    assert.match(css, /body\.has-share \.cover\.back \{\s*padding-top: 0; padding-bottom: 6vh;\s*\}/);
+    assert.match(css, /body\.has-share \.cover\.back \.meta-bottom \{\s*position: static; margin-top: 2vh; padding: 0;\s*\}/);
+    assert.match(css, /body\.has-share \.page-number \{\s*top: max\(4px, calc\(5vh - var\(--share-band\)\)\);\s*\}/);
+    assert.match(
+      css,
+      /@media \(max-width: 640px\) \{[\s\S]*?body\.has-share \.page \{\s*padding-top: max\(8px, calc\(5vh - var\(--share-band\)\)\);\s*\}[\s\S]*?body\.has-share \.page-number \{\s*top: max\(4px, calc\(4vh - var\(--share-band\)\)\);\s*\}/,
+    );
+    assert.match(
+      css,
+      /\.wm-share \{[^}]*top: var\(--share-top\); inset-inline-end: 4vw;[^}]*font-size: clamp\(11px, 0\.8vw, 14px\);[^}]*line-height: 1\.2;/,
+    );
   });
 });
 
