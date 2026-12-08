@@ -2090,6 +2090,53 @@ describe('#12106 — crypto, European indices and the dollar index reach the Mar
     assert.equal(buildMarketData(null, null, extractKeywords('How is bitcoin doing in crypto?'), undefined, { crypto: withoutBitcoin }), '');
   });
 
+  // Review on #12108: only BTC, ETH and AVAX were matched by ticker, so "DOGE
+  // crypto price" listed the seed's first six coins and left Dogecoin out.
+  describe('a ticker names its coin beside a crypto cue', () => {
+    const tenCoins = { quotes: ['Bitcoin:BTC', 'Ethereum:ETH', 'BNB:BNB', 'Solana:SOL', 'XRP:XRP', 'Cardano:ADA', 'Dogecoin:DOGE', 'TRON:TRX', 'Avalanche:AVAX', 'Chainlink:LINK']
+      .map((pair, i) => { const [name, symbol] = pair.split(':'); return { name, symbol, price: 10 + i, change: 1, sparkline: [] }; }) };
+    const cryptoLine = (question: string, extra: { currentTurnTerms?: string[]; currentTurn?: string } = {}) =>
+      buildMarketData(null, null, extractKeywords(question), undefined, { crypto: tenCoins, currentTurn: question, ...extra });
+
+    it('"DOGE crypto price" lists Dogecoin only', () => {
+      assert.equal(cryptoLine('DOGE crypto price'), 'Market Data:\nCrypto: Dogecoin (DOGE) $16.00 (+1.00%, 24h change)');
+    });
+
+    it('"LINK crypto" lists Chainlink only', () => {
+      assert.equal(cryptoLine('LINK crypto'), 'Market Data:\nCrypto: Chainlink (LINK) $19.00 (+1.00%, 24h change)');
+    });
+
+    it('a $TICKER is its own cue', () => {
+      assert.equal(cryptoLine('$SOL'), 'Market Data:\nCrypto: Solana (SOL) $13.00 (+1.00%, 24h change)');
+      assert.equal(cryptoLine('$DOGE price'), 'Market Data:\nCrypto: Dogecoin (DOGE) $16.00 (+1.00%, 24h change)');
+    });
+
+    // "price" is not a crypto cue: a bare SOL or LINK is a word first.
+    it('a bare ticker with no crypto cue lists no coin', () => {
+      assert.equal(cryptoLine('SOL price'), '');
+      assert.equal(cryptoLine('link the two reports'), '');
+    });
+
+    it('an untracked coin beside "crypto" gets no stand-in coins', () => {
+      assert.equal(cryptoLine('PEPE crypto price'), '');
+      assert.equal(cryptoLine('$PEPE crypto price'), '');
+    });
+
+    it('a question that names no coin still lists the leading coins', () => {
+      for (const question of ['crypto prices', 'How is crypto doing?', 'Trump crypto policy']) {
+        assert.match(cryptoLine(question), /^Crypto: Bitcoin \(BTC\) .*, Cardano \(ADA\) \$15\.00 \(\+1\.00%, 24h change\)$/m, question);
+      }
+    });
+
+    it('a prior turn\'s ticker does not narrow a current "How is crypto doing?"', () => {
+      const out = buildMarketData(null, null, extractKeywords('How is crypto doing? LINK crypto'), undefined, {
+        crypto: tenCoins, currentTurnTerms: extractKeywords('How is crypto doing?'), currentTurn: 'How is crypto doing?',
+      });
+      assert.match(out, /^Crypto: Bitcoin \(BTC\) /m, `got:\n${out}`);
+      assert.doesNotMatch(out, /Chainlink/, `got:\n${out}`);
+    });
+  });
+
   // Review on #12108: in the seed the seven European indices come before ASML,
   // and the six-quote cap dropped the company the question names.
   it('a company named beside "European stocks" leads the regional indices', () => {
@@ -2159,6 +2206,30 @@ describe('#12106 — assembleAnalystContext reads crypto and the dollar index on
       assert.ok(!harness.requestedKeys.includes('market:crypto:v1'), `read ${harness.requestedKeys.join(', ')}`);
     } finally {
       harness.restore();
+    }
+  });
+
+  // Review on #12108: a ticker-only question never read the crypto key.
+  it('a $TICKER question reads market:crypto:v1 and grounds the coin', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What is $LINK at?', 'What is $LINK at?');
+      assert.ok(harness.requestedKeys.includes('market:crypto:v1'), `read ${harness.requestedKeys.join(', ')}`);
+      assert.match(ctx.marketData, /^Crypto: Chainlink \(LINK\) \$11\.20 \(\+0\.40%, 24h change\)$/m, `got:\n${ctx.marketData}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('a bare ticker word with no crypto cue does not read crypto', async () => {
+    for (const question of ['SOL price', 'link the two reports']) {
+      const harness = withStubbedRedis(payloads());
+      try {
+        await assembleAnalystContext(undefined, 'all', question, question);
+        assert.ok(!harness.requestedKeys.includes('market:crypto:v1'), `${question}: read ${harness.requestedKeys.join(', ')}`);
+      } finally {
+        harness.restore();
+      }
     }
   });
 

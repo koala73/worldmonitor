@@ -582,7 +582,8 @@ const INSTRUMENT_ALIASES: ReadonlyMap<string, readonly string[]> = new Map<strin
 // ── Named-only quotes: crypto and the dollar index (#12106) ─────────────────
 //
 // Read and listed only when the question names them. A coin is matched by its
-// name, never its ticker: "link", "sol" and "ada" are words. Each coin's
+// name; its ticker counts only beside a crypto cue, since "link", "sol" and
+// "ada" are words (BTC, ETH and AVAX always count). Each coin's
 // change is CoinGecko's 24h move (seed-crypto-quotes.mjs), not a session's.
 const CRYPTO_LABELS: ReadonlyMap<string, string> = new Map(
   Object.values(cryptoConfig.meta).map((c) => [c.symbol, c.name] as const),
@@ -601,14 +602,47 @@ const CRYPTO_WORD_NAMED: ReadonlySet<string> = new Set(['AVAX']);
 const coinNames = (wordNamed: boolean) => [...CRYPTO_LABELS].filter(([symbol]) => CRYPTO_WORD_NAMED.has(symbol) === wordNamed).map(([, name]) => name).join(' ');
 const CRYPTO_COIN_CUES = tokenizeForMatch(`${coinNames(false)} ${[...CRYPTO_ALIASES.values()].join(' ')}`);
 const CRYPTO_WORD_NAMED_CUES = tokenizeForMatch(coinNames(true));
+// Every other ticker ("sol", "link", "doge") counts only from the current turn
+// beside a crypto cue: a crypto word, coin or token, a coin's name, or a
+// $TICKER, which is its own cue (#12108 review). "coin" and "token" gate
+// tickers only; alone they do not list the leading coins.
+const CRYPTO_NOUN_TOKENS = tokenizeForMatch(`${CRYPTO_WORDS} coin coins token tokens`);
+const TRACKED_COIN_TERMS: ReadonlySet<string> = new Set(
+  [...CRYPTO_LABELS].flatMap(([symbol, name]) => [symbol.toLowerCase(), name.toLowerCase()]),
+);
+const CASHTAG = /\$([A-Za-z]{2,10})\b/g;
+// "PEPE crypto": a capitalised ticker right before a crypto noun names a coin.
+const TICKER_BEFORE_CRYPTO_NOUN = /\b([A-Za-z]{3,6})\s+(?:crypto\w*|coins?|tokens?)\b/gi;
+
+interface CryptoTurnCues {
+  /** Tracked coins the current turn names by ticker. */
+  tickers: ReadonlySet<string>;
+  /** The current turn names a coin the seed does not track. */
+  namesUntrackedCoin: boolean;
+  hasCue: boolean;
+}
+
+function cryptoTurnCues(currentTurnTerms: string[], currentTurn: string): CryptoTurnCues {
+  const cashtags = [...currentTurn.matchAll(CASHTAG)].map((m) => m[1]!.toLowerCase());
+  const tickerShaped = [...currentTurn.matchAll(TICKER_BEFORE_CRYPTO_NOUN)]
+    .map((m) => m[1]!).filter((t) => t === t.toUpperCase()).map((t) => t.toLowerCase());
+  const hasCue = cashtags.length > 0
+    || findMatchingKeywords(CRYPTO_NOUN_TOKENS, currentTurnTerms).length > 0
+    || findMatchingKeywords(CRYPTO_COIN_CUES, currentTurnTerms).length > 0;
+  const named = new Set([...cashtags, ...(hasCue ? currentTurnTerms : [])]);
+  const tickers = new Set([...CRYPTO_LABELS.keys()].filter((symbol) => named.has(symbol.toLowerCase())));
+  const namesUntrackedCoin = [...cashtags, ...tickerShaped].some((t) => !TRACKED_COIN_TERMS.has(t));
+  return { tickers, namesUntrackedCoin, hasCue };
+}
 
 // The dollar index is a gold driver in market:gold-extended:v1 (seed-commodity-quotes.mjs).
 const DXY_SYMBOL = 'DX-Y.NYB';
 const DXY_WORDS = 'dxy dollar greenback';
 const DXY_CUES = tokenizeForMatch(DXY_WORDS);
 
-function namesCrypto(keywords: string[]): boolean {
-  return findMatchingKeywords(CRYPTO_COIN_CUES, keywords).length > 0 || findMatchingKeywords(CRYPTO_WORD_TOKENS, keywords).length > 0;
+function namesCrypto(keywords: string[], currentTurnTerms: string[], currentTurn: string): boolean {
+  return findMatchingKeywords(CRYPTO_COIN_CUES, keywords).length > 0 || findMatchingKeywords(CRYPTO_WORD_TOKENS, keywords).length > 0
+    || cryptoTurnCues(currentTurnTerms, currentTurn).tickers.size > 0;
 }
 
 function namesDollarIndex(keywords: string[]): boolean {
@@ -626,24 +660,24 @@ function cryptoRows(payload: unknown): QuoteRow[] {
 /**
  * The coins a question names, and only those: the seed drops a coin missing
  * upstream, and a neighbour's line must not stand in for it (#12108 review).
- * "crypto" with no coin named lists the seed's leading coins.
+ * "crypto" with no coin named lists the seed's leading coins, unless the turn
+ * names a coin the seed does not track.
  */
-function selectCrypto(payload: unknown, keywords: string[], currentTurnTerms: string[] = keywords): QuoteRow[] {
+function selectCrypto(payload: unknown, keywords: string[], currentTurnTerms: string[] = keywords, currentTurn = ''): QuoteRow[] {
   const saysCrypto = findMatchingKeywords(CRYPTO_WORD_TOKENS, keywords).length > 0;
   const namesUnambiguousCoin = findMatchingKeywords(CRYPTO_COIN_CUES, keywords).length > 0;
-  const currentHasCryptoCue = findMatchingKeywords(CRYPTO_WORD_TOKENS, currentTurnTerms).length > 0
-    || findMatchingKeywords(CRYPTO_COIN_CUES, currentTurnTerms).length > 0;
-  const namesWordNamed = currentHasCryptoCue
+  const cues = cryptoTurnCues(currentTurnTerms, currentTurn);
+  const namesWordNamed = cues.hasCue
     && findMatchingKeywords(CRYPTO_WORD_NAMED_CUES, currentTurnTerms).length > 0;
-  if (namesUnambiguousCoin || namesWordNamed) {
+  if (namesUnambiguousCoin || namesWordNamed || cues.tickers.size > 0) {
     const rows = cryptoRows(payload).filter((row) => {
       if (!CRYPTO_WORD_NAMED.has(row.rawSymbol)) return true;
       const tickerAlias = CRYPTO_ALIASES.get(row.rawSymbol);
       return namesWordNamed || (tickerAlias ? matches(tickerAlias, keywords) : false);
-    });
+    }).map((row) => cues.tickers.has(row.rawSymbol) ? { ...row, searchText: `${row.searchText} ${row.rawSymbol}` } : row);
     return selectQuotes(rows, keywords, 0);
   }
-  return saysCrypto ? cryptoRows(payload).slice(0, MAX_NAMED_QUOTES) : [];
+  return saysCrypto && !cues.namesUntrackedCoin ? cryptoRows(payload).slice(0, MAX_NAMED_QUOTES) : [];
 }
 
 function dollarIndexRows(goldExtended: unknown): QuoteRow[] {
@@ -1040,7 +1074,7 @@ export function buildMarketData(
   commodities: unknown,
   keywords: string[] = [],
   nowMs?: number,
-  { crypto, goldExtended, currentTurnTerms }: { crypto?: unknown; goldExtended?: unknown; currentTurnTerms?: string[] } = {},
+  { crypto, goldExtended, currentTurnTerms, currentTurn }: { crypto?: unknown; goldExtended?: unknown; currentTurnTerms?: string[]; currentTurn?: string } = {},
 ): string {
   const parts: string[] = [];
   const format = (row: QuoteRow) => formatQuote(row, nowMs);
@@ -1053,7 +1087,7 @@ export function buildMarketData(
   const commLines = selectQuotes(commRows, keywords, DEFAULT_COMMODITY_QUOTES).map(format);
   if (commLines.length) parts.push(`Commodities: ${commLines.join(', ')}`);
 
-  const cryptoLines = selectCrypto(crypto, keywords, currentTurnTerms).map(format);
+  const cryptoLines = selectCrypto(crypto, keywords, currentTurnTerms, currentTurn).map(format);
   if (cryptoLines.length) parts.push(`Crypto: ${cryptoLines.join(', ')}`);
 
   if (!parts.length) return '';
@@ -2619,6 +2653,7 @@ export async function assembleAnalystContext(
   const currentTurnTerms = effectiveCurrentTurn
     ? extractKeywords(effectiveCurrentTurn, Number.POSITIVE_INFINITY)
     : instrumentTerms;
+  const currentTurnText = effectiveCurrentTurn || effectiveQuery || '';
 
   // Under All, only an energy question (this turn or the one before) gets the global energy blocks (#12021).
   const energyDomain = (domains: string[]) =>
@@ -2726,7 +2761,7 @@ export async function assembleAnalystContext(
         quotaUserId: options?.stockTechnicalsQuotaUserId,
         fetchHistory: options?.stockHistoryFetcher,
       }),
-      namesCrypto(instrumentTerms) ? getCachedJson(keys.crypto, true) : Promise.resolve(null),
+      namesCrypto(instrumentTerms, currentTurnTerms, currentTurnText) ? getCachedJson(keys.crypto, true) : Promise.resolve(null),
       namesDollarIndex(instrumentTerms) ? getCachedJson(keys.goldExtended, true) : Promise.resolve(null),
     ]),
   ]);
@@ -2792,6 +2827,7 @@ export async function assembleAnalystContext(
       crypto: get(cryptoResult),
       goldExtended: get(goldExtendedResult),
       currentTurnTerms,
+      currentTurn: currentTurnText,
     }),
     macroSignals: buildMacroSignals(get(macroResult)),
     energyExposure: buildEnergyExposure(get(energyExposureResult)),
