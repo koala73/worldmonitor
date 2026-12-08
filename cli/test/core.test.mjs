@@ -390,6 +390,28 @@ describe('run', () => {
     assert.equal(pipe.out, `${body}\n`);
   });
 
+  it('escapes a --raw error body by the terminal state of stderr, not stdout', async () => {
+    const body = 'bad\u009b2J gateway';
+    const { fetchImpl } = stubFetch({ ok: false, status: 502, contentType: 'text/plain', body });
+    const errTerminal = collect();
+    assert.equal(await run(['get', '/api/x', '--raw'], { ...errTerminal, fetch: fetchImpl, env: {}, stdoutIsTTY: false, stderrIsTTY: true }), 1);
+    assert.equal(errTerminal.err, 'bad\\u009b2J gateway\n');
+    const errPiped = collect();
+    assert.equal(await run(['get', '/api/x', '--raw'], { ...errPiped, fetch: fetchImpl, env: {}, stdoutIsTTY: true, stderrIsTTY: false }), 1);
+    assert.equal(errPiped.err, `${body}\n`);
+  });
+
+  it('escapes a --raw success body by the terminal state of stdout, not stderr', async () => {
+    const body = 'ok\u009b2J';
+    const { fetchImpl } = stubFetch({ contentType: 'text/plain', body });
+    const outTerminal = collect();
+    assert.equal(await run(['get', '/api/x', '--raw'], { ...outTerminal, fetch: fetchImpl, env: {}, stdoutIsTTY: true, stderrIsTTY: false }), 0);
+    assert.equal(outTerminal.out, 'ok\\u009b2J\n');
+    const outPiped = collect();
+    assert.equal(await run(['get', '/api/x', '--raw'], { ...outPiped, fetch: fetchImpl, env: {}, stdoutIsTTY: false, stderrIsTTY: true }), 0);
+    assert.equal(outPiped.out, `${body}\n`);
+  });
+
   it('hints to pass a key on a REST 401 (e.g. `health` with no key)', async () => {
     const io = collect();
     const { fetchImpl } = stubFetch({ ok: false, status: 401, body: '{"error":"API key required"}' });

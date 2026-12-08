@@ -97,8 +97,9 @@ export async function run(argv, io = {}) {
   // pipe or script it keeps printing help so existing automation is unchanged.
   const interactive = io.isTTY !== undefined ? io.isTTY : Boolean(process.stdout.isTTY && process.stdin.isTTY);
   // `--raw` text is escaped only on a terminal; a pipe gets the body verbatim.
-  const outOptions = { ...options, terminal: io.isTTY !== undefined ? io.isTTY : Boolean(process.stdout.isTTY) };
-  const errOptions = { ...options, terminal: io.isTTY !== undefined ? io.isTTY : Boolean(process.stderr.isTTY) };
+  const streamIsTTY = (override, stream) => override ?? io.isTTY ?? Boolean(stream.isTTY);
+  const outOptions = { ...options, terminal: streamIsTTY(io.stdoutIsTTY, process.stdout) };
+  const errOptions = { ...options, terminal: streamIsTTY(io.stderrIsTTY, process.stderr) };
   // `--help` always prints help, even after `tui` or `web`.
   const wantsTui = !options.help && (command === 'tui' || command === 'dashboard' || (!command && interactive));
   if (wantsTui) {
