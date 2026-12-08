@@ -1277,11 +1277,18 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     }
   }
 
+  // A rejected upsert drops the candidate from this snapshot. Name each one in
+  // the tick summary so "added" is never read as "persisted".
+  let persistedCount = 0;
+  const persistFailures = [];
   await allSettledWithConcurrency(addedInvestigations, WORKER_CONCURRENCY, async (inv) => {
     const upsertRes = await postConvexRelayResult('/relay/investigations/upsert', projectCandidateMutationArgs(inv), env);
     if (!upsertRes.ok && !allowOfflineMutation) {
+      const errorCode = typeof upsertRes.data?.error === 'string' ? upsertRes.data.error : 'unknown';
+      persistFailures.push(`${inv.investigationId}:${upsertRes.status}:${errorCode}`);
       return;
     }
+    persistedCount += 1;
     const existingIdx = investigations.findIndex((item) => item?.investigationId === inv.investigationId);
     if (existingIdx >= 0) {
       investigations[existingIdx] = inv;
@@ -1317,10 +1324,11 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     `[investigations] tick summary: shadowMode=${shadowMode} blindSpots=${blindSpots.length}`
     + ` totalInv=${investigations.length} publicInv=${publicInvestigations.length}`
     + ` sensors=${updatedSensors.length} (active=${verifiedSensorIds.size}, new=${sensorsDiscovered})`
-    + ` added=${addedInvestigations.length} rejected=${gauntletRejectedCount}`
+    + ` added=${addedInvestigations.length} persisted=${persistedCount} rejected=${gauntletRejectedCount}`
     + ` brier=${brierRecords.length}`
     + (discoveryDiagnostics.length > 0 ? ` discovery=[${discoveryDiagnostics.join(', ')}]` : '')
-    + (gauntletRejections.length > 0 ? ` rejections=[${gauntletRejections.join(', ')}]` : ''),
+    + (gauntletRejections.length > 0 ? ` rejections=[${gauntletRejections.join(', ')}]` : '')
+    + (persistFailures.length > 0 ? ` persistFailed=[${persistFailures.join(', ')}]` : ''),
   );
   return snapshot;
 }
