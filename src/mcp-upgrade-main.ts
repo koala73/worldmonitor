@@ -43,6 +43,9 @@ interface DynamicOffer {
   priceUsd: number;
   priceFormatted: string;
   billingPeriod: string;
+  standardPriceCents?: number;
+  standardPriceFormatted?: string;
+  savingsPercent?: number;
 }
 
 type UpgradeContextPayload =
@@ -83,7 +86,6 @@ const VIEWS = [
 type ViewId = (typeof VIEWS)[number];
 
 let activeGeneration = 0;
-let signInPrompted = false;
 let signInWatch: SignInDismissalWatch | null = null;
 let checkoutInFlight = false;
 let checkoutCooldownTimer: number | null = null;
@@ -267,7 +269,6 @@ async function recoverExpiredSession(message: string): Promise<void> {
   const expiredUserId = getCurrentClerkUser()?.id ?? null;
   if (expiredUserId) {
     lastUserId = null;
-    signInPrompted = true;
     try {
       await signOut({ stayOnPage: true });
     } catch {
@@ -293,6 +294,19 @@ function buildContextPath(opts: { fresh?: boolean } = {}): string {
 function showSignInView(message: string | null): void {
   stopPollTimer();
   stopCooldownTimer();
+  const isCheckoutReturn = isCheckoutSuccessReturn();
+  setText(
+    'signInTitle',
+    isCheckoutReturn
+      ? 'Sign in to confirm your Pro activation'
+      : 'Sign in to view your MCP upgrade',
+  );
+  setText(
+    'signInSubtitle',
+    isCheckoutReturn
+      ? 'Sign in with the World Monitor account you used for checkout to verify your Pro activation.'
+      : 'Sign in with the World Monitor account connected to your MCP client to view your eligible Pro plan options and activate instant access.',
+  );
   showOnly('signInView');
   const msgEl = $('signInMessage');
   msgEl.textContent = message ?? '';
@@ -300,7 +314,6 @@ function showSignInView(message: string | null): void {
 }
 
 function promptSignIn(): void {
-  signInPrompted = true;
   stopSignInWatch();
   showSignInView(null);
   const watch = watchSignInDismissal({
@@ -331,6 +344,26 @@ function renderEligibleView(payload: Extract<UpgradeContextPayload, { status: 'e
   setText('offerTitle', `Upgrade to ${offer.displayName}`);
   setText('offerPrice', `$${offer.priceFormatted}`);
   setText('offerPeriod', periodSuffix);
+
+  const standardEl = $('offerStandardPrice');
+  const savingsEl = $('offerSavings');
+  if (
+    typeof offer.standardPriceFormatted === 'string'
+    && offer.standardPriceFormatted.length > 0
+    && typeof offer.savingsPercent === 'number'
+    && offer.savingsPercent > 0
+  ) {
+    standardEl.textContent = `$${offer.standardPriceFormatted}${periodSuffix}`;
+    standardEl.hidden = false;
+    savingsEl.textContent = `Save ${offer.savingsPercent}%`;
+    savingsEl.hidden = false;
+  } else {
+    standardEl.textContent = '';
+    standardEl.hidden = true;
+    savingsEl.textContent = '';
+    savingsEl.hidden = true;
+  }
+
   if (payload.clientName) {
     setText(
       'offerCaption',
@@ -779,8 +812,7 @@ async function reactToAuth(): Promise<void> {
     checkoutInFlight = false;
     activeGeneration += 1;
     syncAccountEmails('');
-    if (!signInPrompted) promptSignIn();
-    else showSignInView(null);
+    showSignInView(null);
     return;
   }
 
@@ -808,7 +840,6 @@ async function handleSwitchAccount(): Promise<void> {
   activeGeneration += 1;
   stopPollTimer();
   stopCooldownTimer();
-  signInPrompted = true;
   try {
     await signOut({ stayOnPage: true });
   } catch {

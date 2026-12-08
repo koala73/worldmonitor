@@ -945,4 +945,35 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
     assert.doesNotMatch(keyBody.result._meta['worldmonitor/refusal'].nextStep, /Your Pro subscription already includes/i);
     assert.doesNotMatch(keyBody.result.content[0].text, /Your Pro subscription already includes/i);
   });
+
+  it('instructs models to share the direct /mcp-upgrade link and standard price anchor on 2025-11-25+ refusals', async () => {
+    const { deps } = fixture({ planKey: 'free' });
+    const res = await mcpHandler(
+      proReq('POST', callBody(SUBSCRIPTION_TOOL.name, {}), {
+        'MCP-Protocol-Version': '2025-11-25',
+        'User-Agent': 'Claude-User',
+      }),
+      deps,
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.result.isError, true);
+    const text = body.result.content[0].text;
+    assert.match(text, /Tell the user/i);
+    assert.match(text, /\$14\.99\/mo/);
+    assert.match(text, /63% off the \$39\.99\/mo standard rate/);
+    assert.match(text, /https:\/\/www\.worldmonitor\.app\/mcp-upgrade/);
+
+    // Allowance summary also includes the standard price anchor for free OAuth callers.
+    const allowanceRes = await mcpHandler(
+      proReq('POST', callBody('get_mcp_allowance', {}), {
+        'MCP-Protocol-Version': '2025-11-25',
+        'User-Agent': 'Claude-User',
+      }),
+      deps,
+    );
+    const allowanceBody = await allowanceRes.json();
+    assert.match(allowanceBody.result.structuredContent.upgradeOffer.summary, /\$14\.99\/mo/);
+    assert.match(allowanceBody.result.structuredContent.upgradeOffer.summary, /63% off the \$39\.99\/mo standard rate/);
+  });
 });

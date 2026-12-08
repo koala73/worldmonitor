@@ -285,8 +285,13 @@ function stripStaticUmamiTagsPlugin(): Plugin {
 
 // Pages whose title, description and canonical are their own; the dashboard
 // brand meta below would otherwise mark them duplicates of /dashboard, or title
-// the desktop sign-in tab as the dashboard.
-const PAGES_WITH_OWN_HEAD_META = new Set(['verify.html', 'desktop-sign-in.html']);
+// standalone sign-in/MCP tabs as the live world map dashboard.
+const PAGES_WITH_OWN_HEAD_META = new Set([
+  'verify.html',
+  'desktop-sign-in.html',
+  'mcp-grant.html',
+  'mcp-upgrade.html',
+]);
 
 function htmlVariantPlugin(activeMeta: VariantMeta, activeVariant: string, isDesktopBuild: boolean): Plugin {
   return {
