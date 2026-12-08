@@ -6,7 +6,7 @@ import {
 } from '../src/services/conflict/ucdp-classify.ts';
 
 function intensityOn(dayMs: number) {
-  return deriveUcdpClassifications({ Ukraine: [[dayMs / DAY_MS, 1, 2000]] }, []).get('Ukraine')?.intensity;
+  return deriveUcdpClassifications({ Ukraine: [[dayMs / DAY_MS, 1, 2000]] }, undefined).get('Ukraine')?.intensity;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

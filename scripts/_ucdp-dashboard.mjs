@@ -69,14 +69,20 @@ function isRecentUcdpClassificationDate(dateMs, now, windowMs) {
     && now - dateMs < windowMs;
 }
 
+// UCDP codes a perpetrator it has not identified as XXX<n>; the seeder writes '[unknown]' for a blank side.
+function isIdentifiedUcdpParty(side) {
+  return side !== '[unknown]' && !/^XXX\d+$/.test(side);
+}
+
 /**
  * MIRROR of deriveUcdpClassifications (src/services/conflict/ucdp-classify.ts).
  * Pinned by tests/ucdp-dashboard-projection.test.mts — do not edit one alone.
  *
- * Counts come from `countryDays` ([UTC day, events, deaths] per country over the
- * whole window); `events` is capped and only names the deadliest event's sides.
+ * Both inputs cover the seeder's whole window and key each event by where it
+ * happened: `countryDays` ([UTC day, events, deaths]) sets the intensity, and
+ * `partyMonths` names the sides of the deadliest identified dyad.
  */
-export function classifyUcdpEvents(countryDays, events, nowMs = Date.now()) {
+export function classifyUcdpEvents(countryDays, partyMonths, nowMs = Date.now()) {
   const result = {};
 
   for (const [country, days] of Object.entries(countryDays ?? {})) {
@@ -100,18 +106,27 @@ export function classifyUcdpEvents(countryDays, events, nowMs = Date.now()) {
       intensity = 'none';
     }
 
-    let maxDeathEvent;
-    for (const e of events) {
-      if (e.country !== country || !isRecentUcdpClassificationDate(Number(e.dateStart), nowMs, TWO_YEARS_MS)) continue;
-      if (!maxDeathEvent || e.deathsBest > maxDeathEvent.deathsBest) maxDeathEvent = e;
+    const dyadDeaths = new Map();
+    let deadliestDyad;
+    let deadliestDeaths = -1;
+    for (const row of partyMonths ?? []) {
+      if (row.country !== country || !isIdentifiedUcdpParty(row.sideA) || !isIdentifiedUcdpParty(row.sideB)) continue;
+      if (!isRecentUcdpClassificationDate(Date.parse(`${row.month}-01T00:00:00Z`), nowMs, TWO_YEARS_MS)) continue;
+      const key = JSON.stringify([row.sideA, row.sideB]);
+      const deaths = (dyadDeaths.get(key) ?? 0) + row.deaths;
+      dyadDeaths.set(key, deaths);
+      if (deaths > deadliestDeaths) {
+        deadliestDeaths = deaths;
+        deadliestDyad = row;
+      }
     }
 
     result[country] = {
       location: country,
       intensity,
       year: new Date(latestDayMs ?? nowMs).getUTCFullYear(),
-      sideA: maxDeathEvent?.sideA,
-      sideB: maxDeathEvent?.sideB,
+      sideA: deadliestDyad?.sideA,
+      sideB: deadliestDyad?.sideB,
     };
   }
 
@@ -196,7 +211,7 @@ export function compactUcdpDashboardPayload(payload, nowMs = Date.now(), rowsPer
 
   const events = payload.events;
   // countryDays and dailyTotals (about 85 KB) feed the CII, not the panel.
-  const { countryDays, dailyTotals: _dailyTotals, partyMonths: _partyMonths, ...panelPayload } = payload;
+  const { countryDays, dailyTotals: _dailyTotals, partyMonths, ...panelPayload } = payload;
   const exposure = selectUcdpExposureRows(events);
   return {
     ...panelPayload,
@@ -205,7 +220,7 @@ export function compactUcdpDashboardPayload(payload, nowMs = Date.now(), rowsPer
     exposureCoverage: exposure.coverage,
     // Everything the UI derives from the full set, precomputed so the capped
     // array cannot change what the user sees.
-    classifications: classifyUcdpEvents(countryDays, events, nowMs),
+    classifications: classifyUcdpEvents(countryDays, partyMonths, nowMs),
     aggregates: summarizeUcdpEvents(events),
     totalEvents: events.length,
   };
