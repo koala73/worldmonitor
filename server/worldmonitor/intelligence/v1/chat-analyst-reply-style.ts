@@ -232,9 +232,9 @@ function dominantScript(text: string): ScriptId | null {
 // and name particles ("la", "le", "de", "el", "van", "von").
 const LATIN_FUNCTION_WORDS: readonly ReadonlySet<string>[] = [
   /* French */ 'est quelle quel quels quelles pourquoi comment aujourd dans avec une sont où qui que sur au aux il ils elle ce cette entre depuis quoi pas à',
-  /* Spanish */ 'qué que cuál cual cuáles cómo como está esta están hoy por para una con es en sobre según entre más dónde cuándo quién hay tiene tienen puede pueden hace hacen fueron será serán sido siendo sigue siguen pasa ocurre sucede pero porque también ahora desde hasta hacia contra durante aunque mientras cuando donde quien quienes cuánto cuántos cuánta cuántas todo todos toda todas otro otra otros otras este estos estas ese esa esos esas muy unos unas algún alguna algunos algunas ningún ninguna mucho muchos mucha muchas poco pocos',
+  /* Spanish */ 'qué que cuál cual cuáles cómo como está esta están hoy por para una con es en sobre según entre más dónde cuándo quién hay tiene tienen puede pueden hace hacen fueron será serán sido siendo sigue siguen pasa ocurre sucede pero porque también ahora desde hasta hacia durante aunque mientras cuando donde quien quienes cuánto cuántos cuánta cuántas todos toda todas otro otra otros otras este estos estas ese esa esos esas muy unos unas algún alguna algunos algunas ningún ninguna mucho muchos mucha muchas poco pocos',
   /* German */ 'ist wie warum und heute nicht für über sind wird der ein eine auch welche gibt zum zur wer wann auf sich das oder nach gegen zwischen',
-  /* Portuguese */ 'qual quais como está estão hoje por para uma com não são é em sobre que entre há mais onde quando quem ao você tem têm pode podem faz fazem foi foram será serão sido vai vão acontece acontecendo ocorre mas porque também agora desde até contra durante embora enquanto quanto quantos quanta quantas tudo todo todos toda todas outro outra outros outras este esta estes estas esse essa esses essas muito muitos muita muitas pouco poucos ainda já só uns umas algum alguma alguns algumas nenhum nenhuma qualquer pelo pela pelos pelas aos às num numa nesse nessa neste nesta desse dessa deste desta',
+  /* Portuguese */ 'qual quais como está estão hoje por para uma com não são é em sobre que entre há mais onde quando quem ao você tem têm pode podem faz fazem foi foram será serão sido vai vão acontece acontecendo ocorre mas porque também agora desde até durante embora enquanto quanto quantos quanta quantas tudo todos toda todas outro outra outros outras este esta estes estas esse essa esses essas muito muitos muita muitas pouco poucos ainda já só uns umas algum alguma alguns algumas nenhum nenhuma qualquer pelo pela pelos pelas aos às num numa nesse nessa neste nesta desse dessa deste desta',
   /* Italian */ 'è qual quale quali perché oggi della dello nel nella sono che con una gli cosa sta tra più dove quando anche sul sulla va vanno stanno hanno può possono fanno erano sarà saranno stato stata stati succede succedendo accade accadendo però ancora adesso dopo senza verso contro durante mentre quanto quanti quanta quante tutto tutti tutta tutte altro altra altri altre questo questa questi queste quello quella quelli quelle molto molti molta molte poco pochi così già sempre cui fra dei degli delle dallo dalla dagli dalle nei negli nelle allo alla agli alle sullo sui sugli sulle',
   /* Dutch */ 'wat hoe waarom vandaag het een zijn voor niet wordt ook naar welke bij aan deze dit',
   /* Swedish */ 'vad hur varför idag är och det för inte som på ett har kan vilka vilken',
@@ -253,9 +253,9 @@ const ENGLISH_WORDS: ReadonlySet<string> = new Set(
 );
 
 // Accented Spanish, Portuguese, and Italian function words that never appear as
-// lowercase English words or common place-name particles (excluding "são" and "à").
+// lowercase English words or common place/party names (excluding "são", "à", "más").
 const UNAMBIGUOUS_ACCENTED_WORDS: ReadonlySet<string> = new Set(
-  'está están estão não é há você qué cuál cuáles cómo dónde cuándo quién según más también cuánto cuántos cuánta cuántas será serán têm até vão já só è perché più può però così già sarà'.split(' '),
+  'está están estão não é há você qué cuál cuáles cómo dónde cuándo quién según también cuánto cuántos cuánta cuántas será serán têm até vão já só è perché più può però così già sarà'.split(' '),
 );
 
 // English function words that are also high-frequency Portuguese or Italian
@@ -266,18 +266,20 @@ const ITALIAN_INTERROGATIVE_RE = /\bcome (?:va|vanno|sta|stanno|mai|funziona)\b/
 
 // Lowercase post-apostrophe requirement keeps capitalized names ("L'Oréal", "L'Aquila")
 // out, and omitting "d'" keeps English loanwords ("coup d'état", "raison d'être") out.
-const ROMANCE_ELISION_RE = /(?:^|[\s¿¡])(?:(?:[Ll]|[Dd]ell|[Nn]ell|[Aa]ll|[Ss]ull|[Uu]n)['’][aeiouàèéìòùáéíóúâêîôû][a-zà-öø-ÿ]+|(?:[Cc]|[Dd]ov|[Cc]om|[Cc]os)['’]è\b)/;
+const ROMANCE_ELISION_RE = /(?:^|[\s¿¡])(?:[Ll]|[Dd]ell|[Nn]ell|[Aa]ll|[Ss]ull|[Uu]n)['’][aeiouàèéìòùáéíóúâêîôû][a-zà-öø-ÿ]+/;
+const QUOTED_SEGMENT_RE = /"[^"]*"|“[^”]*”|«[^»]*»/g;
 
 /**
  * True for a Latin-script question in one of the languages above. Either an
- * unambiguous Romance cue fires (inverted Spanish punctuation, an accented
- * function word, an Italian interrogative, or a lowercase Romance elision)
- * with no contradicting English words, or at least two of one language's
- * function words appear and no fewer than English ones ("is" and "in" are
- * Dutch and German too). A capitalised word past the first is a name or an
- * acronym and does not count, so "What did von der Leyen say to Der Spiegel?"
- * and "AU price EST" stay English. The language is not named to the model:
- * Spanish typed without accents scores as Portuguese too.
+ * unambiguous Romance cue fires (unquoted inverted Spanish punctuation, an
+ * accented function word, an Italian interrogative, or a lowercase Romance
+ * elision alongside a language function word) with no contradicting English
+ * words, or at least two of one language's function words appear and no fewer
+ * than English ones ("is" and "in" are Dutch and German too). A capitalised
+ * word past the first is a name or an acronym and does not count, so "What did
+ * von der Leyen say to Der Spiegel?" and "AU price EST" stay English. The
+ * language is not named to the model: Spanish typed without accents scores as
+ * Portuguese too.
  */
 function isOtherLatinLanguage(text: string): boolean {
   const tokens = text.match(/\p{L}+/gu) ?? [];
@@ -289,12 +291,13 @@ function isOtherLatinLanguage(text: string): boolean {
   const englishMatches = [...words].filter((word) => ENGLISH_WORDS.has(word));
   const english = englishMatches.length;
 
-  if (/[¿¡]/.test(text) && english === 0) return true;
+  if (/[¿¡]/.test(text.replace(QUOTED_SEGMENT_RE, ' ')) && english === 0) return true;
 
   const onlyRomanceHomographEnglish = english === 0 || (english === 1 && ROMANCE_ENGLISH_HOMOGRAPHS.has(englishMatches[0]!));
   if (onlyRomanceHomographEnglish) {
     if (hits(UNAMBIGUOUS_ACCENTED_WORDS) >= 1) return true;
-    if (ITALIAN_INTERROGATIVE_RE.test(text) || ROMANCE_ELISION_RE.test(text)) return true;
+    if (ITALIAN_INTERROGATIVE_RE.test(text)) return true;
+    if (ROMANCE_ELISION_RE.test(text) && LATIN_FUNCTION_WORDS.some((set) => hits(set) >= 1)) return true;
   }
 
   return LATIN_FUNCTION_WORDS.some((set) => {

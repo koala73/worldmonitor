@@ -333,7 +333,11 @@ describe('#12016 — the reply language is pinned beside the question', () => {
       'são paulo stock exchange',
       'Tierra del Fuego shipping lanes',
       'Hay exports from Ukraine',
+      'hay prices in contra costa',
       'no change in oil prices',
+      'l’aquila earthquake risk in italy',
+      'Más Madrid polling',
+      'Milei’s “¡Viva la libertad, carajo!” slogan explained',
       '',
     ]) {
       assert.equal(isNonEnglishQuestion(query), false, query);
