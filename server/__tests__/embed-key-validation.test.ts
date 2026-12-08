@@ -187,6 +187,10 @@ describe("non-conforming backend/cache payloads must not authenticate", () => {
     ["true", true],
     ["userId is an object", { userId: {} }],
     ["userId only on the prototype", Object.create({ userId: "u1" })],
+    // A malformed origin list must deny, never read as "no restriction".
+    ["allowedOrigins is a string", { userId: "u1", allowedOrigins: "https://acme.example" }],
+    ["allowedOrigins holds a non-string", { userId: "u1", allowedOrigins: ["https://acme.example", 1] }],
+    ["allowedOrigins is null", { userId: "u1", allowedOrigins: null }],
   ];
 
   for (const [label, payload] of POISONED) {
@@ -198,6 +202,12 @@ describe("non-conforming backend/cache payloads must not authenticate", () => {
 
   test("the real Convex row shape (id, not keyId) still authenticates", async () => {
     const row = { id: "j97xyz", userId: "u1", name: "partner-site" };
+    cachedFetchJson.mockResolvedValue(row);
+    await expect(validateEmbedKey(VALID_EMBED_KEY)).resolves.toEqual(row);
+  });
+
+  test("declared origins come through to the caller", async () => {
+    const row = { id: "j97xyz", userId: "u1", name: "partner-site", allowedOrigins: ["https://acme.example"] };
     cachedFetchJson.mockResolvedValue(row);
     await expect(validateEmbedKey(VALID_EMBED_KEY)).resolves.toEqual(row);
   });

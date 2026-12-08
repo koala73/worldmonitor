@@ -64,7 +64,7 @@ import {
   type CachedEntitlements,
 } from './_shared/entitlement-check';
 import { EMBED_KEY_RPC_PATHS } from '../shared/embed-panels';
-import { hasEmbedAccess } from '../shared/embed-access';
+import { EMBED_PARENT_ORIGIN_HEADER, hasEmbedAccess, isEmbedOriginAllowed } from '../shared/embed-access';
 import { checkProMcpAccess } from './_shared/pro-mcp-gate';
 import { resolveClerkSession, sessionVerificationUnavailableResponse } from './_shared/auth-session';
 import {
@@ -1899,6 +1899,21 @@ export function createDomainGateway(
       const { validateEmbedKey } = await import('./_shared/embed-key');
       try {
         const embedKeyResult = await validateEmbedKey(wmKey);
+        if (
+          embedKeyResult &&
+          !isEmbedOriginAllowed(
+            embedKeyResult.allowedOrigins,
+            request.headers.get(EMBED_PARENT_ORIGIN_HEADER)?.trim() || null,
+          )
+        ) {
+          // Terminal, like the session and entitlement endpoints: the key is
+          // real but this embedding site is not one its owner declared.
+          emitRequest(403, 'auth_403', null);
+          return new Response(JSON.stringify({ error: 'origin_not_allowed' }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders },
+          });
+        }
         if (embedKeyResult) {
           const embedEntitlement = await getEntitlements(embedKeyResult.userId);
           const embedCovered = hasEmbedAccess(embedEntitlement, Date.now());
