@@ -52,7 +52,6 @@ import { assembleBriefStoryContext } from '../server/worldmonitor/intelligence/v
 import { displayNameForIso2 } from '../server/_shared/country-normalize.ts';
 import { computeCIIScores, emptyAuxiliarySources, type CiiCountryTerms } from '../server/worldmonitor/intelligence/v1/get-risk-scores.ts';
 import { resolveGeoScope } from '../server/worldmonitor/intelligence/v1/chat-analyst-geo-scope.ts';
-import { countryDisplayName, countryMentionTerms } from '../shared/country-mention.js';
 import { getCachedEnvelopeJson, readCachedJson, __resetKeyPrefixCacheForTests } from '../server/_shared/redis.ts';
 import { __resetRevocationMemoForTest } from '../server/_shared/digest-revocations.ts';
 import {
@@ -4064,19 +4063,19 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     });
   }
 
-  it('carries every country the geo resolver can read into a follow-up as a name it reads back as that country', () => {
+  it('carries every country with a display name into a follow-up as a name the resolver reads back as that country', () => {
     const codes = new Set<string>();
     for (let a = 65; a <= 90; a += 1) {
       for (let b = 65; b <= 90; b += 1) {
         const code = String.fromCharCode(a, b);
-        const label = countryDisplayName(code);
+        const label = displayNameForIso2(code);
         if (!label) continue;
-        for (const name of [label, ...countryMentionTerms(code).names]) {
+        for (const name of [label, label.replace(/&/g, 'and')]) {
           for (const c of resolveGeoScope(name).countries) codes.add(c.code);
         }
       }
     }
-    assert.ok(codes.size > 200, `swept ${codes.size} countries`);
+    assert.ok(codes.size >= 238, `swept ${codes.size} countries`);
     const unreadable = [...codes].filter((code) => {
       const name = countryScopeName(code);
       return !name || resolveGeoScope(`Why? ${name}`).countries.map((c) => c.code).join() !== code;
