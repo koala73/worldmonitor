@@ -213,7 +213,7 @@ export const validateKeyByHash = internalQuery({
       id: key._id,
       userId: key.userId,
       name: key.name,
-      ...(key.allowedOrigins?.length ? { allowedOrigins: key.allowedOrigins } : {}),
+      allowedOrigins: key.allowedOrigins ?? [],
       // Consumed ONLY by the /api/internal-validate-embed-key route to decide
       // whether scheduling touchKeyLastUsed is worthwhile; the route strips it
       // before responding, so the edge cache blob is unchanged.
