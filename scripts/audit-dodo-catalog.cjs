@@ -23,7 +23,7 @@
  *   2. Calls Dodo Payments API `client.products.list()` to enumerate every
  *      product in the active business account.
  *   3. Diffs the two sets:
- *        NEW:    product_id in Dodo, NOT in catalog → would crash a webhook
+ *        NEW:    product_id in Dodo, NOT in catalog → subscription plan fallback
  *        STALE:  dodoProductId in catalog, NOT in Dodo → safe but cluttered
  *   4. Prints a structured report. Exits 1 if any NEW products are found
  *      (the dangerous direction); exits 0 with a warning if only STALE.
@@ -39,9 +39,7 @@
  *   suggested entry into LEGACY_PRODUCT_ALIASES (or PRODUCT_CATALOG) and
  *   re-runs seedProductPlans.
  *
- *   Wired as `npm run audit:dodo-catalog`. NOT included in PR-gate
- *   typecheck because it requires DODO_API_KEY and a live network call —
- *   No workflow runs it on a schedule yet: GitHub Actions has no Dodo key.
+ *   The daily Dodo Catalog Audit workflow runs `npm run audit:dodo-catalog`.
  *   Run it by hand before and after any product change in the Dodo dashboard.
  */
 
@@ -240,7 +238,7 @@ async function main() {
   const dodoProducts = await listDodoProducts(apiKey);
   const dodoById = new Map(dodoProducts.map((p) => [p.product_id, p]));
 
-  /** Products in Dodo but NOT in our catalog — would crash a webhook on next sub event. */
+  /** Products in Dodo but NOT in our catalog — subscription webhooks use the fallback plan resolution. */
   const newProducts = [];
   for (const [id, product] of dodoById) {
     if (!localById.has(id)) newProducts.push(product);
