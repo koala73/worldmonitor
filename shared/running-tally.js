@@ -50,9 +50,15 @@ const CLAUSE_CHAR = String.raw`[^,.;:]`;
 // ("Russia strikes Kyiv; NATO to deploy 200 troops in three days") nor a future
 // clause ("as NATO summit begins in three days", "warned it will launch ...")
 // suppresses a new strike or warning.
-const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|where|for|that|which|held|used|visited|runs?|running|operat(?:es?|ed|ing)|host(?:s|ed|ing)?|serv(?:es?|ed|ing)|shelled|bombed|besieged|targeted|raided|pounded|rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded|due|set|expected|scheduled|begins?|opens?|starts?|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|tomorrow)\b)${CLAUSE_CHAR})`;
+const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|where|for|that|which|held|used|visited|runs?|running|operat(?:es?|ed|ing)|host(?:s|ed|ing)?|serv(?:es?|ed|ing)|shelled|bombed|besieged|targeted|raided|pounded|due|set|expected|scheduled|begins?|opens?|starts?|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|tomorrow)\b)${CLAUSE_CHAR})`;
 const SAME_CLAUSE_SHORT = String.raw`${SAME_CLAUSE_CHAR}{0,40}`;
 const SAME_CLAUSE_GAP = String.raw`${SAME_CLAUSE_CHAR}{0,60}`;
+// Between a tally and a trailing period window, also stop at building-history
+// participles so "Russian strikes kill 14 at power plant built in 2024" stays
+// critical while leading recaps ("In the past three days, Israeli strikes on
+// the school opened last year killed 40") still match.
+const TALLY_WINDOW_CHAR = String.raw`(?:(?!\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\b)${SAME_CLAUSE_CHAR})`;
+const TALLY_WINDOW_GAP = String.raw`${TALLY_WINDOW_CHAR}{0,60}`;
 // A multi-day count only counts before the first semicolon ("Israel launches
 // ground operation; 200 drones fired over past three days") and outside a
 // same-clause background/future phrase ("after at least 10 strikes", "after
@@ -151,12 +157,12 @@ const COUNT_FIRST = [
 // days") stay critical. Sticky: matchesAtTokenStart tests each one only at the
 // starts isClauseTally allows.
 const CLAUSE_TALLY = [
-  new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${TALLY_WINDOW}(?![A-Za-z0-9_])`, 'iy'),
-  new RegExp(String.raw`\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${SAME_CLAUSE_GAP}\b${TALLY_WINDOW}(?![A-Za-z0-9_])`, 'iy'),
-  new RegExp(String.raw`\bdeath toll\b${SAME_CLAUSE_GAP}\b${TALLY_WINDOW}(?![A-Za-z0-9_])`, 'iy'),
+  new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${TALLY_WINDOW_GAP}\b${TALLY_WINDOW}(?![A-Za-z0-9_])`, 'iy'),
+  new RegExp(String.raw`\b${TALLY_VERB}\b${SAME_CLAUSE_SHORT}\b${TALLY_COUNT}\b${TALLY_WINDOW_GAP}\b${TALLY_WINDOW}(?![A-Za-z0-9_])`, 'iy'),
+  new RegExp(String.raw`\bdeath toll\b${TALLY_WINDOW_GAP}\b${TALLY_WINDOW}(?![A-Za-z0-9_])`, 'iy'),
   new RegExp(String.raw`\b${PERIODIC_ADJ}\s+${PERIODIC_MODIFIER}${PERIODIC_TOLL_NOUN}\b`, 'iy'),
-  new RegExp(String.raw`\b(?:averaging|average\s+of)\s+(?:nearly\s+|almost\s+|about\s+|around\s+|over\s+|more\s+than\s+|at\s+least\s+)?${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\ba\s+day\b${NOT_RELATIVE_TIME}`, 'iy'),
-  new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${SAME_CLAUSE_GAP}\b${AVERAGE_DAILY_WINDOW}\b`, 'iy'),
+  new RegExp(String.raw`\b(?:averaging|average\s+of)\s+(?:nearly\s+|almost\s+|about\s+|around\s+|over\s+|more\s+than\s+|at\s+least\s+)?${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${TALLY_WINDOW_GAP}\ba\s+day\b${NOT_RELATIVE_TIME}`, 'iy'),
+  new RegExp(String.raw`\b${TALLY_COUNT}\b${SAME_CLAUSE_SHORT}\b${TALLY_NOUN}\b${TALLY_WINDOW_GAP}\b${AVERAGE_DAILY_WINDOW}\b`, 'iy'),
 ];
 const WORD_START_RE = /\b\w/g;
 

@@ -97,6 +97,7 @@ const RUNNING_TOTALS = [
   'In Nov., 1,000 civilians were killed in Sudan',
   'Monthly, nearly 1,000 civilians are killed in Sudan',
   '100 civilians killed in Sudan over the past month near a hospital built in 2024',
+  'In the past three days, Israeli strikes on the school opened last year killed 40',
 ];
 
 const NEW_EVENTS = [
