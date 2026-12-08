@@ -11,7 +11,9 @@ import { PRO_DAILY_QUOTA_TTL_SECONDS, secondsUntilUtcMidnight } from './pro-mcp-
  * fresh for 24h, so a legitimate day is typically one miss per symbol plus
  * retries and same-day watchlist edits. 200 admits four full 50-symbol
  * hydrations without letting one paid identity rotate distinct symbols at
- * the 60/min route cap all day.
+ * the 60/min route cap all day. The handler reserves immediately before the
+ * Yahoo call and never refunds a granted unit, whatever Yahoo answers
+ * (invalid symbol, no usable history, outage).
  */
 export const BACKTEST_STOCK_DAILY_PROVIDER_QUOTA_LIMIT = 200;
 export const BACKTEST_STOCK_REDIS_UNAVAILABLE_RETRY_AFTER_SECONDS = 30;
