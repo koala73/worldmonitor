@@ -52,6 +52,14 @@ function parseStack(stack) {
   return frames.reverse();
 }
 
+function resolveEnvironment() {
+  const explicit = process.env.SENTRY_ENVIRONMENT?.trim();
+  if (explicit) return explicit;
+  const vercelEnv = process.env.VERCEL_ENV?.trim();
+  if (vercelEnv) return vercelEnv;
+  return process.env.VERCEL_GIT_COMMIT_SHA?.trim() ? 'production' : 'development';
+}
+
 /**
  * @param {unknown} err
  * @param {{
@@ -100,7 +108,7 @@ function buildEnvelope(err, ctx, runtimeCfg) {
     timestamp,
     level,
     platform: runtimeCfg.platform,
-    environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? 'production',
+    environment: resolveEnvironment(),
     release: process.env.VERCEL_GIT_COMMIT_SHA,
     exception: {
       values: [
