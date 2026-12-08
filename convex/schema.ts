@@ -1053,6 +1053,30 @@ export default defineSchema({
     sentAt: v.number(),
   }).index("by_sub_step_episode", ["dodoSubscriptionId", "step", "episodeAt"]),
 
+  // Pro Monthly → Pro Yearly in-place switch nudge ledger (#12150): one row
+  // per (subscription, stage), so each subscription receives each stage at
+  // most once and the hot `subscriptions` documents never take a write for
+  // it. `claimed` rows are retried by the daily scan for a bounded window,
+  // then abandoned; `sent` rows are final. See
+  // payments/monthlySwitchNudges.ts.
+  monthlySwitchNudgeEmails: defineTable({
+    dodoSubscriptionId: v.string(),
+    userId: v.string(),
+    stage: v.union(v.literal("day14"), v.literal("day25")),
+    status: v.union(v.literal("claimed"), v.literal("sent"), v.literal("abandoned")),
+    claimedAt: v.number(),
+    // Last time this claim was handed to the send action; the lease gates
+    // overlapping scan ticks.
+    attemptAt: v.optional(v.number()),
+    sentAt: v.optional(v.number()),
+    // Recipient resolved when the row was claimed. The send refuses to post
+    // to a different address under the same idempotency key.
+    email: v.optional(v.string()),
+  })
+    .index("by_subscription_stage", ["dodoSubscriptionId", "stage"])
+    .index("by_status_claimedAt", ["status", "claimedAt"])
+    .index("by_userId", ["userId"]),
+
   entitlements: defineTable({
     userId: v.string(),
     planKey: v.string(),
