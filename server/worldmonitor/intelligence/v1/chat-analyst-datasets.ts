@@ -963,12 +963,16 @@ const MONTH_NAME_TO_NUM: Record<string, string> = {
 function extractRequestedMonths(text: string): Set<string> {
   const out = new Set<string>();
   if (!text) return out;
-  for (const m of text.matchAll(/\b(20\d{2})[-\s](0[1-9]|1[0-2])\b/g)) {
+  const remaining = text.replace(
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(20\d{2})\b/gi,
+    (_, monthName: string, year: string) => {
+      const mm = MONTH_NAME_TO_NUM[monthName.toLowerCase()];
+      if (mm) out.add(`${year}-${mm}`);
+      return ' ';
+    },
+  );
+  for (const m of remaining.matchAll(/\b(20\d{2})[-\s](0[1-9]|1[0-2])\b/g)) {
     out.add(`${m[1]}-${m[2]}`);
-  }
-  for (const m of text.matchAll(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(20\d{2})\b/gi)) {
-    const mm = MONTH_NAME_TO_NUM[m[1]!.toLowerCase()];
-    if (mm) out.add(`${m[2]}-${mm}`);
   }
   return out;
 }
