@@ -26,6 +26,7 @@ import assert from 'node:assert/strict';
 import {
   collectEconomicSignals,
   collectMilitarySignals,
+  computeDomainInputCompleteness,
   INPUT_KEYS,
   fetchInputData,
 } from '../scripts/seed-correlation.mjs';
@@ -496,5 +497,44 @@ describe('economic record validation', () => {
     assert.equal(signals.length, 1);
     assert.equal(signals[0].symbol, 'CL=F');
     assert.equal(signals[0].label, 'Crude Oil +2.5%');
+  });
+});
+
+describe('computeDomainInputCompleteness', () => {
+  it('marks domains incomplete when required input feeds are missing', () => {
+    const partial = computeDomainInputCompleteness({
+      'unrest:events:v1': { events: [] },
+      'infra:outages:v1': { outages: [] },
+      'seismology:earthquakes:v1': { earthquakes: [] },
+      'market:stocks-bootstrap:v1': { quotes: [] },
+      'market:commodities-bootstrap:v1': { quotes: [] },
+      'market:crypto:v1': { quotes: [] },
+      'news:insights:v1': { topStories: [] },
+      'news:insights:v1:pool': { stories: [] },
+    });
+    assert.deepEqual(partial, {
+      military: false,
+      escalation: true,
+      economic: true,
+      disaster: true,
+    });
+
+    const complete = computeDomainInputCompleteness({
+      'military:flights:stale:v1': { flights: [] },
+      'unrest:events:v1': { events: [] },
+      'infra:outages:v1': { outages: [] },
+      'seismology:earthquakes:v1': { earthquakes: [] },
+      'market:stocks-bootstrap:v1': { quotes: [] },
+      'market:commodities-bootstrap:v1': { quotes: [] },
+      'market:crypto:v1': { quotes: [] },
+      'news:insights:v1': { topStories: [] },
+      'news:insights:v1:pool': { stories: [] },
+    });
+    assert.deepEqual(complete, {
+      military: true,
+      escalation: true,
+      economic: true,
+      disaster: true,
+    });
   });
 });

@@ -1337,7 +1337,36 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
         ['resolution_deferred'],
       );
 
-      // Fresh correlation snapshot + confirmed healthy domain inputs allow empty cluster -> resolved_false,
+      // Snapshot computed with incomplete inputs must defer even if inputs have since recovered.
+      transitions.length = 0;
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: dueAtMs,
+        env: {
+          SHADOW_ENABLED: 'true',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: {
+          computedAt: dueAtMs,
+          domainInputsComplete: { escalation: false, disaster: true, military: true, economic: true },
+          escalation: [],
+          disaster: [],
+          military: [],
+          economic: [],
+        },
+        newsInsights: null,
+        newsPool: null,
+        domainInputsHealthy: { escalation: true },
+        enableLiveDiscovery: false,
+        convexState: { investigations: [upserts[0]], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.deepEqual(
+        transitions.map((t) => t.nextStatus),
+        ['resolution_deferred'],
+      );
+
+      // Fresh correlation snapshot + confirmed complete/healthy domain inputs allow empty cluster -> resolved_false,
       // while throttled (cached: true) external sensor holds without deferral.
       transitions.length = 0;
       const resolvedSnap = await fetchInvestigationsSnapshot({}, {
@@ -1348,7 +1377,14 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
           RELAY_SHARED_SECRET: 'test-secret-123456',
         },
         creds: null,
-        correlationCards: { computedAt: dueAtMs, escalation: [], disaster: [], military: [], economic: [] },
+        correlationCards: {
+          computedAt: dueAtMs,
+          domainInputsComplete: { escalation: true },
+          escalation: [],
+          disaster: [],
+          military: [],
+          economic: [],
+        },
         newsInsights: null,
         newsPool: null,
         domainInputsHealthy: { escalation: true },
@@ -1577,6 +1613,76 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       assert.equal(upserts[0]?.investigationId.startsWith('inv-corr-escalation-pl-'), true);
       const newsItems = upserts[0]?.evidenceItems.filter((e) => e.kind === 'news') ?? [];
       assert.equal(newsItems.some((e) => e.observedAt === isoMs), true);
+
+      // Bare news:insights:v1:pool with stale or invalid ISO generatedAt must mark escalation unhealthy -> defer,
+      // while fresh ISO generatedAt allows resolution when snapshot domainInputsComplete is true.
+      const redisCreds = { url: 'https://redis.example.test', token: 'tok' };
+      const buildRedisHealthPipeline = (poolGeneratedAt) => async (commands) =>
+        commands.map(([, key]) => {
+          if (key === 'news:insights:v1:pool') {
+            return { result: JSON.stringify({ stories: [], generatedAt: poolGeneratedAt }) };
+          }
+          if (key === 'military:flights:v1') {
+            return { result: JSON.stringify({ flights: [], fetchedAt: NOW_MS - 60_000 }) };
+          }
+          return {
+            result: JSON.stringify({
+              _seed: { fetchedAt: NOW_MS - 60_000, sourceVersion: 'test', schemaVersion: 1, recordCount: 0 },
+              data: { events: [], outages: [], earthquakes: [], quotes: [], topStories: [] },
+            }),
+          };
+        });
+
+      transitions.length = 0;
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: redisCreds,
+        redisPipeline: buildRedisHealthPipeline(new Date(NOW_MS - 45 * 60_000).toISOString()),
+        correlationCards: { computedAt: NOW_MS - 60_000, domainInputsComplete: { escalation: true }, escalation: [] },
+        newsInsights: null,
+        newsPool: null,
+        enableLiveDiscovery: false,
+        convexState: { investigations: [dueInv], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.deepEqual(
+        transitions.map((t) => t.nextStatus),
+        ['resolution_deferred'],
+      );
+
+      transitions.length = 0;
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: redisCreds,
+        redisPipeline: buildRedisHealthPipeline('not-a-timestamp'),
+        correlationCards: { computedAt: NOW_MS - 60_000, domainInputsComplete: { escalation: true }, escalation: [] },
+        newsInsights: null,
+        newsPool: null,
+        enableLiveDiscovery: false,
+        convexState: { investigations: [dueInv], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.deepEqual(
+        transitions.map((t) => t.nextStatus),
+        ['resolution_deferred'],
+      );
+
+      transitions.length = 0;
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: redisCreds,
+        redisPipeline: buildRedisHealthPipeline(new Date(NOW_MS - 60_000).toISOString()),
+        correlationCards: { computedAt: NOW_MS - 60_000, domainInputsComplete: { escalation: true }, escalation: [] },
+        newsInsights: null,
+        newsPool: null,
+        enableLiveDiscovery: false,
+        convexState: { investigations: [dueInv], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.deepEqual(
+        transitions.map((t) => t.nextStatus),
+        ['tripwire_expired', 'resolved_false'],
+      );
     } finally {
       globalThis.fetch = origFetch;
     }

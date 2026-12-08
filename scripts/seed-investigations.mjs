@@ -138,7 +138,8 @@ async function assessCorrelationDomainInputsHealth(creds, nowMs, deps = {}) {
     ),
   ];
   try {
-    const resp = await defaultRedisPipeline(uniqueKeys.map((k) => ['GET', k]));
+    const pipeline = typeof deps.redisPipeline === 'function' ? deps.redisPipeline : defaultRedisPipeline;
+    const resp = await pipeline(uniqueKeys.map((k) => ['GET', k]));
     if (!Array.isArray(resp) || resp.length !== uniqueKeys.length) return failClosed;
     const parsedByKey = new Map();
     for (let idx = 0; idx < uniqueKeys.length; idx += 1) {
@@ -155,9 +156,12 @@ async function assessCorrelationDomainInputsHealth(creds, nowMs, deps = {}) {
       if (!parsed) return false;
       const { _seed, data } = unwrapEnvelope(parsed);
       if (!data || !isSeedEnvelopeFresh(parsed, maxAgeMin * 60_000, nowMs)) return false;
-      if (!_seed) {
-        const ts = Number(data.fetchedAt ?? data.generatedAt ?? data.computedAt ?? data.updatedAt);
-        if (Number.isFinite(ts) && (nowMs - ts > maxAgeMin * 60_000 || ts > nowMs + 5 * 60_000)) {
+      if (!_seed && !Array.isArray(data)) {
+        const rawTs = data.fetchedAt ?? data.generatedAt ?? data.computedAt ?? data.updatedAt;
+        const ts = typeof rawTs === 'number'
+          ? rawTs
+          : (typeof rawTs === 'string' && rawTs.trim() !== '' ? Date.parse(rawTs) : NaN);
+        if (!Number.isFinite(ts) || ts <= 0 || nowMs - ts > maxAgeMin * 60_000 || ts > nowMs + 5 * 60_000) {
           return false;
         }
       }
@@ -475,9 +479,12 @@ function evaluateCorrelationCardOutcome(investigation, correlationPayload, domai
           },
         ],
       };
-      // If a domain's upstream inputs are unhealthy and this live score fails to trigger,
-      // defer rather than letting partial-input score drops resolve_false.
-      if (domainInputsHealthy?.[invDomain] === false && !verifyTripwireAgainstSensorOutcome(investigation, outcome).triggered) {
+      // If a domain's upstream inputs were incomplete in this snapshot or are currently unhealthy
+      // and this live score fails to trigger, defer rather than letting partial-input drops resolve_false.
+      if (
+        (domainInputsHealthy?.[invDomain] === false || correlationPayload.domainInputsComplete?.[invDomain] === false)
+        && !verifyTripwireAgainstSensorOutcome(investigation, outcome).triggered
+      ) {
         return null;
       }
       return outcome;
@@ -485,8 +492,10 @@ function evaluateCorrelationCardOutcome(investigation, correlationPayload, domai
   }
 
   // Only treat an absent cluster as below-floor (< 20) when the correlation snapshot
-  // is fresh AND every required input feed for that domain is confirmed healthy/fresh.
-  if (!domainHealthy || !Array.isArray(correlationPayload[invDomain])) {
+  // is fresh, was computed from complete upstream domain inputs, AND every required
+  // input feed for that domain is currently healthy/fresh.
+  const snapshotInputsComplete = correlationPayload.domainInputsComplete?.[invDomain] === true;
+  if (!domainHealthy || !snapshotInputsComplete || !Array.isArray(correlationPayload[invDomain])) {
     return null;
   }
   return {
