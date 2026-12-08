@@ -132,22 +132,43 @@ export function getLastViewedCountry(stores?: SoftWallStores): ViewedCountry | n
   }
 }
 
+const memoryCooldowns = new Map<'country-brief-3rd' | 'workspace-save', number>();
+
 export function isSoftWallOnCooldown(
   trigger: 'country-brief-3rd' | 'workspace-save',
   stores?: SoftWallStores,
 ): boolean {
+  const now = getNow(stores);
   const raw = safeGet(getLocal(stores), COOLDOWN_KEYS[trigger]);
-  if (!raw) return false;
-  const ts = Number(raw);
-  if (!Number.isFinite(ts)) return false;
-  return getNow(stores) - ts < SOFT_WALL_COOLDOWN_MS;
+  if (raw) {
+    const ts = Number(raw);
+    if (Number.isFinite(ts) && now - ts < SOFT_WALL_COOLDOWN_MS) return true;
+  }
+  if (!stores) {
+    const memTs = memoryCooldowns.get(trigger);
+    if (memTs !== undefined && now - memTs < SOFT_WALL_COOLDOWN_MS) return true;
+  }
+  return false;
 }
 
 export function markSoftWallCooldown(
   trigger: 'country-brief-3rd' | 'workspace-save',
   stores?: SoftWallStores,
 ): void {
-  safeSet(getLocal(stores), COOLDOWN_KEYS[trigger], String(getNow(stores)));
+  const now = getNow(stores);
+  const local = getLocal(stores);
+  let persisted = false;
+  if (local) {
+    try {
+      local.setItem(COOLDOWN_KEYS[trigger], String(now));
+      persisted = true;
+    } catch {
+      persisted = false;
+    }
+  }
+  if (!persisted && !stores) {
+    memoryCooldowns.set(trigger, now);
+  }
 }
 
 export function isFollowBarDismissedForSession(stores?: SoftWallStores): boolean {
@@ -295,6 +316,9 @@ export function recordAnonymousWorkspaceCustomization(
   if (next < WORKSPACE_SAVE_TOGGLE_THRESHOLD) {
     return false;
   }
-  markSoftWallCooldown('workspace-save', stores);
   return true;
+}
+
+export function markWorkspaceSavePromptShown(stores?: SoftWallStores): void {
+  markSoftWallCooldown('workspace-save', stores);
 }

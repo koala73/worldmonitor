@@ -29654,7 +29654,7 @@ body.map-width-resizing {
 .cdp-third-brief-cta {
   appearance: none;
   -webkit-appearance: none;
-  background: var(--green);
+  background: var(--green-text, var(--green));
   color: var(--bg);
   border: none;
   border-radius: var(--radius-sm);

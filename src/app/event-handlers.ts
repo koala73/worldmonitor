@@ -108,6 +108,8 @@ import {
   consumePendingCountryFollow,
   consumeSoftWallAttribution,
   getLastViewedCountry,
+  isSoftWallOnCooldown,
+  markWorkspaceSavePromptShown,
   peekPendingCountryFollow,
   recordAnonymousWorkspaceCustomization,
   type PendingCountryFollowIntent,
@@ -440,6 +442,7 @@ export class EventHandlerManager implements AppModule {
   private d0EvaluatedUserIds = new Set<string>();
   private softWallFollowConfirmTimer: number | null = null;
   private softWallFollowInFlight = false;
+  private softWallFollowRecoveryCleanup: (() => void) | null = null;
   private workspaceSaveDeferTimer: number | null = null;
   private d0InFlightUserIds = new Set<string>();
   private authSessionGen = 0;
@@ -787,6 +790,8 @@ export class EventHandlerManager implements AppModule {
       window.clearInterval(this.workspaceSaveDeferTimer);
       this.workspaceSaveDeferTimer = null;
     }
+    this.softWallFollowRecoveryCleanup?.();
+    this.softWallFollowRecoveryCleanup = null;
     document.querySelector('.wm-follow-confirm-toast')?.remove();
     this.d0InFlightUserIds.clear();
     for (const unsub of this.proGateUnsubscribers) unsub();
@@ -3740,7 +3745,8 @@ export class EventHandlerManager implements AppModule {
       if (this.ctx.isDestroyed || this.ctx.isDesktopApp) return;
       const currentAuth = getAuthState();
       if (currentAuth.isPending || currentAuth.user) return;
-      if (isWorkspaceSavePillPresent(document)) return;
+      if (isWorkspaceSavePillPresent(document) || isSoftWallOnCooldown('workspace-save')) return;
+      markWorkspaceSavePromptShown();
       mountWorkspaceSavePill({
         openSignUp: () => {
           void import('@/services/clerk')
@@ -3852,10 +3858,28 @@ export class EventHandlerManager implements AppModule {
 
       if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
       if (res.ok) {
+        this.softWallFollowRecoveryCleanup?.();
+        this.softWallFollowRecoveryCleanup = null;
         consumePendingCountryFollow();
         this.showFollowConfirmationToast(userId, intent);
       } else if (res.reason !== 'HANDOFF_PENDING' && res.reason !== 'ENTITLEMENT_LOADING') {
+        this.softWallFollowRecoveryCleanup?.();
+        this.softWallFollowRecoveryCleanup = null;
         consumePendingCountryFollow();
+      } else if (!this.softWallFollowRecoveryCleanup) {
+        const onReady = (): void => {
+          this.softWallFollowRecoveryCleanup?.();
+          this.softWallFollowRecoveryCleanup = null;
+          if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
+          const stillPending = peekPendingCountryFollow();
+          if (stillPending && !this.softWallFollowInFlight) {
+            void this.resumePendingCountryFollow(userId, stillPending);
+          }
+        };
+        window.addEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, onReady, { once: true });
+        this.softWallFollowRecoveryCleanup = () => {
+          window.removeEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, onReady);
+        };
       }
     } catch (err) {
       console.warn('[soft-wall] failed to resume pending country follow', err);

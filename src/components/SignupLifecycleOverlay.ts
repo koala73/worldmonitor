@@ -1,4 +1,5 @@
 import { CURATED_COUNTRIES } from '@/config/countries';
+import { iso2ToCountryName, toIso2 } from '@/utils/country-codes';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { openExternalUrl } from '@/services/external-navigation';
 import type { FollowMutationResult } from '@/services/followed-countries';
@@ -320,14 +321,13 @@ export function mountSignupLifecycleOverlay(
 
   const isD0 = options.mode === 'd0';
   const umamiPrefix = isD0 ? 'lifecycle-d0' : 'lifecycle-s0';
+  let trialStarted = false;
 
-  const normalizedRecent = options.recentCountryCode?.trim().toUpperCase() ?? '';
-  let selectedCountryCode: string =
-    normalizedRecent && CURATED_COUNTRIES[normalizedRecent]
-      ? normalizedRecent
-      : FEATURED_COUNTRIES[0];
-  const getSelectedCountryName = (): string =>
-    CURATED_COUNTRIES[selectedCountryCode]?.name ?? selectedCountryCode;
+  const normalizedRecent = toIso2(options.recentCountryCode);
+  let selectedCountryCode: string = normalizedRecent ?? FEATURED_COUNTRIES[0];
+  const getCountryLabel = (code: string): string =>
+    CURATED_COUNTRIES[code]?.name ?? iso2ToCountryName(code);
+  const getSelectedCountryName = (): string => getCountryLabel(selectedCountryCode);
   const hasCountryFollow = isD0 && typeof options.deps.followCountry === 'function';
   const getPrimaryCtaLabel = (): string =>
     hasCountryFollow
@@ -470,7 +470,6 @@ export function mountSignupLifecycleOverlay(
     const inFlightCountries = new Set<string>();
     const chipMap = new Map<string, HTMLButtonElement>();
     let followSeq = 0;
-    let trialStarted = false;
 
     const updateSelectedCountry = (code: string): void => {
       selectedCountryCode = code;
@@ -529,7 +528,6 @@ export function mountSignupLifecycleOverlay(
     };
 
     ensureSelectedCountryFollowed = async () => {
-      trialStarted = true;
       await handleFollow(selectedCountryCode, getSelectedCountryName());
     };
 
@@ -540,8 +538,7 @@ export function mountSignupLifecycleOverlay(
       : [selectedCountryCode, ...FEATURED_COUNTRIES.slice(0, FEATURED_COUNTRIES.length - 1)];
 
     for (const code of displayedCountries) {
-      const cfg = CURATED_COUNTRIES[code];
-      if (!cfg) continue;
+      const label = getCountryLabel(code);
       const chip = doc.createElement('button');
       chip.type = 'button';
       const isSelected = code === selectedCountryCode;
@@ -549,9 +546,9 @@ export function mountSignupLifecycleOverlay(
       chip.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
       chip.setAttribute('data-lifecycle-country', code);
       chip.setAttribute('data-umami-event', 'lifecycle-d0-follow-country');
-      chip.textContent = cfg.name;
+      chip.textContent = label;
       chip.addEventListener('click', () => {
-        void handleFollow(code, cfg.name);
+        void handleFollow(code, label);
       });
       chipMap.set(code, chip);
       chips.appendChild(chip);
@@ -641,6 +638,7 @@ export function mountSignupLifecycleOverlay(
     }
 
     if (result.ok) {
+      trialStarted = true;
       void options.deps.markAction?.('trial_started');
       if (closed) return;
       startBtn.textContent = '7-day Pro digest trial active';

@@ -4453,9 +4453,13 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         dismissBtn.dataset.softWallAction = 'dismiss';
         dismissBtn.setAttribute('aria-label', `Dismiss follow ${country} prompt`);
         dismissBtn.addEventListener('click', () => {
+          const hadFocus = document.activeElement !== null && bar.contains(document.activeElement);
           dismissFollowBarForSession();
           trackSoftWallDismissed('country-brief-follow');
           bar.remove();
+          if (hadFocus) {
+            this.closeButton.focus();
+          }
         });
 
         bar.append(ctaBtn, dismissBtn);
@@ -4493,10 +4497,14 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         dismissBtn.dataset.softWallAction = 'dismiss';
         dismissBtn.setAttribute('aria-label', 'Dismiss sign in banner');
         dismissBtn.addEventListener('click', () => {
+          const hadFocus = document.activeElement !== null && banner.contains(document.activeElement);
           thirdBriefDismissed = true;
           markSoftWallCooldown('country-brief-3rd');
           trackSoftWallDismissed('country-brief-3rd');
           banner.remove();
+          if (hadFocus) {
+            this.closeButton.focus();
+          }
         });
 
         actions.append(signInBtn, dismissBtn);

@@ -11,6 +11,7 @@ import {
   isFollowBarDismissedForSession,
   isSoftWallOnCooldown,
   markSoftWallCooldown,
+  markWorkspaceSavePromptShown,
   peekPendingCountryFollow,
   recordAnonymousCountryBriefOpen,
   recordAnonymousWorkspaceCustomization,
@@ -113,6 +114,7 @@ describe('earned soft-wall state machine (#12148)', () => {
 
     assert.equal(recordAnonymousWorkspaceCustomization('toggle', stores), false);
     assert.equal(recordAnonymousWorkspaceCustomization('toggle', stores), true);
+    markWorkspaceSavePromptShown(stores);
     assert.equal(recordAnonymousWorkspaceCustomization('toggle', stores), false);
     assert.equal(recordAnonymousWorkspaceCustomization('mission-preset', stores), false);
 
