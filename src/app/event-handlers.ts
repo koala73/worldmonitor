@@ -3867,6 +3867,8 @@ export class EventHandlerManager implements AppModule {
         this.softWallFollowRecoveryCleanup = null;
         consumePendingCountryFollow();
       } else if (!this.softWallFollowRecoveryCleanup) {
+        let syncEmit = true;
+        let unsubEnt: (() => void) | null = null;
         const onReady = (): void => {
           this.softWallFollowRecoveryCleanup?.();
           this.softWallFollowRecoveryCleanup = null;
@@ -3877,8 +3879,14 @@ export class EventHandlerManager implements AppModule {
           }
         };
         window.addEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, onReady, { once: true });
+        unsubEnt = onEntitlementChange(() => {
+          if (!syncEmit) onReady();
+        });
+        syncEmit = false;
         this.softWallFollowRecoveryCleanup = () => {
           window.removeEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, onReady);
+          unsubEnt?.();
+          unsubEnt = null;
         };
       }
     } catch (err) {
