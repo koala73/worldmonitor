@@ -949,7 +949,7 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // fail-closed provider-wide bucket, `rl:scope:reverse-geocode:global`, capped
   // at 1 request/second across both handlers. Each caller may spend at most 10
   // of those misses per minute (`rl:scope:reverse-geocode-miss:*`) so one
-  // client cannot hold the whole provider budget. Anonymous IP callers share
+  // IP or principal cannot hold the whole provider budget. Anonymous IP callers share
   // that allowance across both handlers; a gateway-stamped principal has its
   // own allowance on the gateway route.
   // (#6234, #6432, #7279)
