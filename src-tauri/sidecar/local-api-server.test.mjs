@@ -10,7 +10,7 @@ import net from 'node:net';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
@@ -6292,11 +6292,11 @@ test('desktop sidecar takes its token and secrets from stdin and keeps them out 
     LOCAL_API_BOOTSTRAP_STDIN: '1',
     LOCAL_API_PORT: '0',
     LOCAL_API_PORT_FILE: portFile,
-    LOCAL_API_RESOURCE_DIR: path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..'),
+    LOCAL_API_RESOURCE_DIR: fileURLToPath(new URL('../..', import.meta.url)),
     LOCAL_API_DATA_DIR: tmp,
     LOCAL_API_MODE: 'tauri-sidecar',
   });
-  const child = spawn(process.execPath, [new URL('./local-api-server.mjs', import.meta.url).pathname], {
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./local-api-server.mjs', import.meta.url))], {
     env,
     stdio: ['pipe', 'ignore', 'pipe'],
   });
