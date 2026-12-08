@@ -1010,6 +1010,25 @@ describe('renderBriefMagazine — Share button (non-public views)', () => {
       'hostile quotes are HTML-escaped in data-share-url',
     );
   });
+
+  it('reserves top clearance above the page counter when Share button renders', () => {
+    const env = envelope();
+    const withShare = renderBriefMagazine(env, { shareUrl: SHARE_URL });
+    const withoutShare = renderBriefMagazine(env);
+    const publicHtml = renderBriefMagazine(env, { publicMode: true, shareUrl: SHARE_URL });
+
+    assert.ok(withShare.includes('<body class="has-share">'), 'has-share class set when Share renders');
+    assert.ok(withoutShare.includes('<body>'), 'plain body when Share is absent');
+    assert.ok(!withoutShare.includes('<body class="has-share">'), 'no has-share body class when Share is absent');
+    assert.ok(publicHtml.includes('<body>'), 'plain body on public view');
+
+    const css = withShare.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+    assert.match(css, /--share-band:\s*max\(32px,\s*3vh\);/);
+    assert.match(css, /body\.has-share \.page \{\s*padding-top: calc\(6vh \+ var\(--share-band\)\);\s*\}/);
+    assert.match(css, /body\.has-share \.page-number \{\s*top: calc\(5vh \+ var\(--share-band\)\);\s*\}/);
+    assert.match(css, /@media \(max-width: 640px\) \{[\s\S]*?body\.has-share \.page \{\s*padding-top: calc\(5vh \+ var\(--share-band\)\);\s*\}[\s\S]*?body\.has-share \.page-number \{\s*top: calc\(4vh \+ var\(--share-band\)\);\s*\}/);
+    assert.match(css, /\.wm-share \{[^}]*top: max\(12px, 2vh\); inset-inline-end: 4vw;/);
+  });
 });
 
 describe('renderBriefMagazine — publicMode', () => {
