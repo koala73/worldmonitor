@@ -1181,6 +1181,19 @@ async function requireExclusivePortalCustomer(
   if (legacyPayment) {
     throw new ConvexError({ kind: "NO_CUSTOMER", reason: "SHARED_CUSTOMER" });
   }
+  // A payment-link sale carries no signed owner, so it settles in
+  // unattributedPaymentEvents instead of paymentEvents. Until an operator
+  // attributes it to this caller, someone else paid under this customer.
+  const heldPayment = await ctx.db.query("unattributedPaymentEvents")
+    .withIndex("by_dodoCustomerId_lastSeenAt", (q) => q.eq("dodoCustomerId", customerId))
+    .filter((q) => q.and(
+      q.eq(q.field("charged"), true),
+      q.neq(q.field("resolvedUserId"), userId),
+    ))
+    .first();
+  if (heldPayment) {
+    throw new ConvexError({ kind: "NO_CUSTOMER", reason: "SHARED_CUSTOMER" });
+  }
 
   // Legacy rows can identify the customer only in rawPayload. Keep this
   // check until all legacy customer IDs have been backfilled; never limit

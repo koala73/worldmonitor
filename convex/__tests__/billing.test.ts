@@ -3323,6 +3323,63 @@ describe("payments billing portal isolation from pass-only owners", () => {
     expect(state.customers[0]).toMatchObject({ userId: PASS_OWNER.subject, updatedAt: NOW - 3 * DAY_MS });
   });
 
+  test("a payment-link pass held for manual attribution still blocks the portal", async () => {
+    setUpPortal();
+    const t = convexTest(schema, modules);
+    // No signed metadata: a payment-link sale is captured for manual
+    // attribution instead of landing in paymentEvents.
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: "msg_payment_link_pass",
+      eventType: "payment.succeeded",
+      timestamp: NOW - 2 * DAY_MS,
+      rawPayload: {
+        type: "payment.succeeded",
+        data: {
+          payload_type: "Payment",
+          payment_id: "pay_payment_link_pass",
+          subscription_id: null,
+          total_amount: 1999,
+          currency: "USD",
+          customer: { customer_id: VICTIM_CUSTOMER, email: "victim@example.test", name: "Victim" },
+          product_cart: [{ product_id: PRODUCT_CATALOG.pro_pass_30d.dodoProductId!, quantity: 1 }],
+        },
+      },
+    });
+    const held = await t.run((ctx) => ctx.db.query("unattributedPaymentEvents").collect());
+    expect(held).toHaveLength(1);
+    expect(held[0]).toMatchObject({ charged: true, dodoCustomerId: VICTIM_CUSTOMER, resolved: false });
+    expect(await t.run((ctx) => ctx.db.query("paymentEvents").collect())).toHaveLength(0);
+
+    await deliverReuserSubscription(t);
+    await expect(t.withIdentity(REUSER).action(api.payments.billing.getCustomerPortalUrl, {}))
+      .rejects.toThrow("SHARED_CUSTOMER");
+    expect(dodoPortalMock).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["an uncharged attempt", false, false, undefined],
+    ["a charge attributed to the caller", true, true, REUSER.subject],
+  ] as const)("a held payment that is %s does not block the portal", async (_label, charged, resolved, resolvedUserId) => {
+    setUpPortal();
+    const t = convexTest(schema, modules);
+    await t.run((ctx) => ctx.db.insert("unattributedPaymentEvents", {
+      webhookId: "msg_held",
+      eventType: charged ? "payment.succeeded" : "payment.failed",
+      charged,
+      dodoCustomerId: VICTIM_CUSTOMER,
+      rawPayload: {},
+      eventTimestamp: NOW - DAY_MS,
+      receivedAt: NOW - DAY_MS,
+      lastSeenAt: NOW - DAY_MS,
+      occurrences: 1,
+      resolved,
+      ...(resolvedUserId ? { resolvedUserId, resolvedAt: NOW - DAY_MS } : {}),
+    }));
+    await deliverReuserSubscription(t);
+    await expect(t.withIdentity(REUSER).action(api.payments.billing.getCustomerPortalUrl, {}))
+      .resolves.toEqual({ portal_url: `https://portal.example.test/${VICTIM_CUSTOMER}` });
+  });
+
   test("backfillPaymentEventDodoCustomerId fills the column from the payload in pages", async () => {
     const t = convexTest(schema, modules);
     await t.run(async (ctx) => {
