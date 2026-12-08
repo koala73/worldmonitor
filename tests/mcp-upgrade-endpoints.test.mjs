@@ -139,6 +139,9 @@ describe('GET /api/internal/mcp-upgrade-context', () => {
     assert.equal(body1.proof, 'redis_marker');
     assert.equal(body1.offer.planKey, 'pro_monthly_mcp');
     assert.equal(body1.offer.priceFormatted, (OFFER.priceCents / 100).toFixed(2));
+    assert.equal(body1.offer.standardPriceCents, 3999);
+    assert.equal(body1.offer.standardPriceFormatted, '39.99');
+    assert.equal(body1.offer.savingsPercent, Math.round((1 - OFFER.priceCents / 3999) * 100));
     assert.equal(r1.funnelEvents[0].verdict, 'eligible');
     assert.equal(r1.funnelEvents[0].surface, 'refusal');
 
@@ -520,11 +523,19 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
   });
 });
 
-describe('static /mcp-upgrade isolation invariant', () => {
-  it('static HTML and TS bundle source contain zero hardcoded $14.99 or pro_monthly_mcp literals', () => {
+describe('static /mcp-upgrade isolation & head-meta invariants', () => {
+  it('static HTML and TS bundle source contain zero hardcoded $14.99, $39.99, 63%, or pro_monthly_mcp literals', () => {
     for (const relPath of ['../mcp-upgrade.html', '../src/mcp-upgrade-main.ts']) {
       const source = readFileSync(new URL(relPath, import.meta.url), 'utf8');
-      assert.doesNotMatch(source, /\$14\.99|14\.99|pro_monthly_mcp/i, `${relPath} must not hardcode MCP-only offer`);
+      assert.doesNotMatch(source, /\$14\.99|14\.99|\$39\.99|39\.99|63%|pro_monthly_mcp/i, `${relPath} must not hardcode MCP-only offer or savings anchor`);
     }
+  });
+
+  it('vite html-variant plugin preserves standalone <title> for mcp-grant.html and mcp-upgrade.html', () => {
+    const viteConfig = readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
+    const match = viteConfig.match(/const PAGES_WITH_OWN_HEAD_META = new Set\(\[([\s\S]*?)\]\);/);
+    assert.ok(match, 'PAGES_WITH_OWN_HEAD_META must exist in vite.config.ts');
+    assert.match(match[1], /'mcp-grant\.html'/);
+    assert.match(match[1], /'mcp-upgrade\.html'/);
   });
 });

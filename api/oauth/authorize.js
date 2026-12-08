@@ -213,7 +213,7 @@ export function consentPage(params, nonce, errorMsg = '', { apiKeyMode = false }
     ? `<li>Turn on Enterprise Managed Auth for your Enterprise account</li>
 <li>Let your Claude organization sign members in to World Monitor without a separate sign-in</li>
 <li>Replace any Claude issuers your account trusts today</li>`
-    : `<li>Intelligence data from 1366 attributed providers</li>
+    : `<li>Intelligence data from 1367 attributed providers</li>
 <li>Real-time news &amp; events</li>
 <li>Live flight tracking &amp; AIS vessel positions</li>
 <li>Weather alerts, earthquakes &amp; natural disasters</li>

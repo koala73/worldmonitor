@@ -522,4 +522,123 @@ describe('Zero-Day Declarative Sensor Sandbox', () => {
     assert.equal(emptyRes.ok, false);
     assert.equal(emptyRes.errorCode, 'schema_drift');
   });
+
+  it('supports literal: metric/unit selectors, Unix epoch seconds, compact GDELT timestamps, and $. JSONPath prefixes', async () => {
+    const nowMs = Date.UTC(2026, 11, 8, 8, 0, 0);
+    const recentSec = Math.floor((nowMs - 60_000) / 1000);
+    const oldSec = Math.floor((nowMs - 3600_000) / 1000);
+    const { requestImpl } = createMockHttpsRequest({
+      'https://feeds.example.org/series.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          payload: {
+            rows: [
+              { ts: recentSec, price: 150 },
+              { ts: '20261208T070000Z', price: 100 },
+            ],
+          },
+        }),
+      },
+      'https://feeds.example.org/dollar-key.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          $values: [{ ts: recentSec, price: 210 }],
+        }),
+      },
+      'https://feeds.example.org/bad-compact-ts.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          items: [{ ts: '20261131T000000Z', price: 99 }],
+        }),
+      },
+      'https://feeds.example.org/proto-poison.json': {
+        statusCode: 200,
+        body: JSON.stringify({
+          items: [{ ts: oldSec, v: 42 }],
+        }),
+      },
+    });
+    const lookupDns = async () => [{ address: '93.184.216.34', family: 4 }];
+
+    const res = await pollDeclarativeSensor(
+      makeValidSpec({
+        sourceUrl: 'https://feeds.example.org/series.json',
+        extractor: {
+          rowsPath: '$.payload.rows[*]',
+          fields: {
+            observedAt: 'ts',
+            metricName: 'literal:btc_usd_spot',
+            metricValue: 'price',
+            unit: 'literal:usd',
+            recordUrl: null,
+          },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs, minDeltaRatio: 0.25 },
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.observations.length, 2);
+    assert.equal(res.observations[0]?.metricName, 'btc_usd_spot');
+    assert.equal(res.observations[0]?.unit, 'usd');
+    assert.equal(res.observations[0]?.observedAt, recentSec * 1000);
+    assert.equal(res.signalTriggered, true);
+    assert.equal(res.reason, 'anomaly_detected');
+
+    const unsafePathRes = await pollDeclarativeSensor(
+      makeValidSpec({
+        sourceUrl: 'https://feeds.example.org/proto-poison.json',
+        extractor: {
+          rowsPath: '$.__proto__',
+          fields: {
+            observedAt: 'ts',
+            metricName: 'literal:test',
+            metricValue: 'v',
+            unit: 'literal:u',
+            recordUrl: null,
+          },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs },
+    );
+    assert.equal(unsafePathRes.ok, false);
+    assert.equal(unsafePathRes.errorCode, 'schema_drift');
+
+    const dollarKeyRes = await pollDeclarativeSensor(
+      makeValidSpec({
+        sourceUrl: 'https://feeds.example.org/dollar-key.json',
+        extractor: {
+          rowsPath: '$values',
+          fields: {
+            observedAt: 'ts',
+            metricName: 'literal:dollar_metric',
+            metricValue: 'price',
+            unit: 'literal:usd',
+            recordUrl: null,
+          },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs },
+    );
+    assert.equal(dollarKeyRes.ok, true);
+    assert.equal(dollarKeyRes.observations[0]?.metricValue, 210);
+
+    const badCompactTsRes = await pollDeclarativeSensor(
+      makeValidSpec({
+        sourceUrl: 'https://feeds.example.org/bad-compact-ts.json',
+        extractor: {
+          rowsPath: 'items',
+          fields: {
+            observedAt: 'ts',
+            metricName: 'literal:bad_ts',
+            metricValue: 'price',
+            unit: 'literal:usd',
+            recordUrl: null,
+          },
+        },
+      }),
+      { requestImpl, resolveHostnameRecords: lookupDns, nowMs },
+    );
+    assert.equal(badCompactTsRes.ok, false);
+    assert.equal(badCompactTsRes.errorCode, 'schema_drift');
+  });
 });

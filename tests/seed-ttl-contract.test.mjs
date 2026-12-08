@@ -236,6 +236,7 @@ const UNRECORDED_WRITERS = new Set([
   'tradeFlows',
   'trafficAnomalies',
   'transitSummaries',
+  'ucdpCountryMonths',
   'ucdpEvents',
   'ucdpEventsBootstrap',
   'usHtsDuties',

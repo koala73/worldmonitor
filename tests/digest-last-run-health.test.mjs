@@ -49,17 +49,16 @@ describe('digest-notifications last-run health heartbeat', () => {
     // main() and let the process exit 0: the 2026-09-16 relay 401 (#8208)
     // showed as a green cron in Railway. The write must still come first
     // (health reads the reason), then the run must fail loudly.
+    // The HTTP-status and network-error reasons (and the retry) live in
+    // scripts/lib/digest-rules-fetch.mjs; tests/digest-rules-fetch.test.mjs
+    // pins them. main() must still write the reason, then exit 1.
     const rulesFetch = sourceBetween(
-      "const res = await fetch(`${CONVEX_SITE_URL}/relay/digest-rules`",
+      'const rulesFetch = await fetchDigestRules({',
       'if (!Array.isArray(rules)) {',
     );
     assert.match(
       rulesFetch,
-      /if \(!res\.ok\) \{[\s\S]*?await writeDigestLastRunMeta\(\{[\s\S]*?status: 'error'[\s\S]*?errorReason: `fetch_rules_http_\$\{res\.status\}`,[\s\S]*?\}\);[\s\S]*?await flushPendingLlmEvents\(\);\s*process\.exit\(1\);/,
-    );
-    assert.match(
-      rulesFetch,
-      /catch \(err\) \{[\s\S]*?await writeDigestLastRunMeta\(\{[\s\S]*?status: 'error'[\s\S]*?errorReason: `fetch_rules_failed:\$\{err\.message\}`,[\s\S]*?\}\);[\s\S]*?await flushPendingLlmEvents\(\);\s*process\.exit\(1\);/,
+      /if \(!rulesFetch\.ok\) \{[\s\S]*?await writeDigestLastRunMeta\(\{[\s\S]*?status: 'error'[\s\S]*?errorReason: rulesFetch\.errorReason,[\s\S]*?\}\);[\s\S]*?await flushPendingLlmEvents\(\);\s*process\.exit\(1\);/,
     );
     assert.doesNotMatch(
       rulesFetch,

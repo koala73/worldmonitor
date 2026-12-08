@@ -165,6 +165,7 @@ export async function* anthropicStream(opts: {
     { headers: { 'anthropic-beta': FALLBACK_BETA }, signal: opts.signal },
   );
   let accepted = false;
+  let completed = false;
   for await (const event of stream) {
     if (!accepted && event.type === 'message_start') {
       accepted = true;
@@ -181,6 +182,12 @@ export async function* anthropicStream(opts: {
     if (event.type === 'message_delta' && event.delta.stop_reason === 'max_tokens') {
       throw new AnthropicIncompleteError();
     }
+    if (event.type === 'message_stop') {
+      completed = true;
+    }
+  }
+  if (!completed) {
+    throw new AnthropicTruncatedError();
   }
 }
 
@@ -196,6 +203,13 @@ export class AnthropicIncompleteError extends Error {
   constructor() {
     super('Anthropic stopped at the token limit');
     this.name = 'AnthropicIncompleteError';
+  }
+}
+
+export class AnthropicTruncatedError extends Error {
+  constructor() {
+    super('Anthropic stream ended before message_stop');
+    this.name = 'AnthropicTruncatedError';
   }
 }
 

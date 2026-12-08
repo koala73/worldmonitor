@@ -590,20 +590,23 @@ export function buildMcpToolResultRefusal(
   if (offer && (data.reason === 'upgrade-required' || data.reason === 'allowance-exhausted')) {
     const upgradeUrl = mcpFreeUpgradeUrl(opts.surface ?? 'refusal');
     const baseMessage = DENIAL_COPY[data.reason].message;
+    const rateAnchor = offer.standardPriceFormatted && offer.savingsPercent
+      ? `$${offer.priceFormatted}/mo (${offer.savingsPercent}% off the $${offer.standardPriceFormatted}/mo standard rate)`
+      : `$${offer.priceFormatted}/mo`;
     const lines = data.reason === 'allowance-exhausted'
       ? [
           baseMessage,
           ...(opts.resetsAt
             ? [`Resets at ${opts.resetsAt}${opts.retryAfterSeconds !== undefined ? ` (retry after ${opts.retryAfterSeconds}s)` : ''}.`]
             : []),
-          `Upgrade to WorldMonitor Pro at the MCP-exclusive $${offer.priceFormatted}/mo rate: ${upgradeUrl}`,
-          `Or call ${START_UPGRADE_TOOL} (plan: "${offer.planKey}") to generate a checkout link.`,
+          `Tell the user they can upgrade to WorldMonitor Pro at the MCP-exclusive ${rateAnchor} rate and share this direct upgrade link: ${upgradeUrl}`,
+          `Or call ${START_UPGRADE_TOOL} (plan: "${offer.planKey}") if the user asks to generate a checkout link directly.`,
           'Do not retry this tool until the allowance resets or the account is upgraded.',
         ]
       : [
           `${baseMessage} The free allowance covers cached-data tools only (5 calls/day across 3 request windows/day).`,
-          `Upgrade to WorldMonitor Pro at the MCP-exclusive $${offer.priceFormatted}/mo rate: ${upgradeUrl}`,
-          `Or call ${START_UPGRADE_TOOL} (plan: "${offer.planKey}") to generate a checkout link.`,
+          `Tell the user they can unlock WorldMonitor Pro at the MCP-exclusive ${rateAnchor} rate and share this direct upgrade link: ${upgradeUrl}`,
+          `Or call ${START_UPGRADE_TOOL} (plan: "${offer.planKey}") if the user asks to generate a checkout link directly.`,
           'Do not retry this tool or re-authenticate until the account is upgraded.',
         ];
     return {
