@@ -11,7 +11,7 @@
  * hold more than PENDING_REPORTS_PER_SOURCE_MAX pending reports, so filling
  * the queue takes 100 separate networks rather than one free routed /48.
  */
-import { runRedisPipeline, runRedisTransaction, type RedisCommandResult } from './redis';
+import { compareAndDeleteRedisKey, runRedisPipeline, runRedisTransaction, type RedisCommandResult } from './redis';
 import { correctionEntry, labelChangeCommands } from './label-history';
 import { timingSafeEqual } from './internal-auth';
 
@@ -116,8 +116,9 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
   if (Number(counts[3]!.result) >= PENDING_REPORTS_PER_SOURCE_MAX) return 'source-full';
   if (Number(counts[2]!.result) >= PENDING_REPORTS_MAX) return 'queue-full';
 
+  const stored = JSON.stringify(report);
   const commands = [
-    ['SET', ERROR_REPORT_KEY(report.id), JSON.stringify(report), 'NX', 'EX', ERROR_REPORT_TTL_S],
+    ['SET', ERROR_REPORT_KEY(report.id), stored, 'NX', 'EX', ERROR_REPORT_TTL_S],
     ['ZADD', PENDING_REPORTS_KEY, report.createdAt, report.id],
     ['ZADD', sourceKey, report.createdAt, report.id],
     ['EXPIRE', sourceKey, ERROR_REPORT_TTL_S],
@@ -129,52 +130,37 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
   const queued = Number(results[commands.length - 2]!.result);
   const fromSource = Number(results[commands.length - 1]!.result);
   if (fromSource <= PENDING_REPORTS_PER_SOURCE_MAX && queued <= PENDING_REPORTS_MAX) return 'received';
-  await takeBackRefusedReport(report.id, sourceKey);
+  await takeBackRefusedReport(report.id, stored, sourceKey);
   return fromSource > PENDING_REPORTS_PER_SOURCE_MAX ? 'source-full' : 'queue-full';
 }
 
 /**
  * Takes a refused report back out of the queue, its network's set and the
- * record store. Left in place it would hold both slots for the full TTL, so
- * each step is confirmed and retried. It holds the review lock throughout and
- * removes the report only while it is still pending, so a review that ran
- * first is never deleted and none can start mid-way. If an operator is already
- * reviewing it, their decision takes it out of the pending sets instead. If
- * every attempt fails, the report stays listed for an operator, whose review
- * frees both slots.
+ * record store. Left in place it would hold both slots for the full TTL.
  *
- * A take-back the client gave up on (a timeout) may still reach Redis later,
- * and its DEL would erase a review completed in between. So once any attempt
- * has an unknown outcome the lock is not released: it lapses after
- * REVIEW_LOCK_TTL_S, far beyond the request timeout, and only then can a
- * review start.
+ * Every step is safe to run late, so a request the client timed out on but
+ * Redis still executes afterwards cannot erase a review made in between:
+ * - The ZREMs are retried until confirmed. On a reviewed report they do
+ *   nothing, because the review already took it out of the pending sets.
+ * - The record is deleted only if it still holds exactly what was stored
+ *   (an atomic compare-and-delete). A review rewrites it, so a reviewed
+ *   record is never deleted, however late the request lands.
+ * If the slots are never confirmed free, the record is kept so the report
+ * stays listed for an operator, whose review frees both slots. Where EVAL is
+ * refused (the self-hosted REST proxy), the unlisted record is left to expire.
  */
-async function takeBackRefusedReport(id: string, sourceKey: string): Promise<void> {
-  let claim: boolean | 'unavailable' = 'unavailable';
-  for (let attempt = 0; attempt < ROLLBACK_ATTEMPTS && claim === 'unavailable'; attempt++) claim = await claimReview(id);
-  if (claim === false) return;
-  if (claim === 'unavailable') {
-    console.warn(`[error-reports] refused report ${id} could not be taken back out of the queue`);
-    return;
-  }
-  const rollback = [
+async function takeBackRefusedReport(id: string, stored: string, sourceKey: string): Promise<void> {
+  const unlist = [
     ['ZREM', PENDING_REPORTS_KEY, id],
     ['ZREM', sourceKey, id],
-    ['DEL', ERROR_REPORT_KEY(id)],
   ];
-  let unknownOutcome = false;
-  try {
-    for (let attempt = 0; attempt < ROLLBACK_ATTEMPTS; attempt++) {
-      const current = await readErrorReport(id);
-      if (current === 'unavailable') continue;
-      if (!current || current.status !== 'pending') return;
-      if (confirmed(await runRedisTransaction(rollback), rollback.length)) return;
-      unknownOutcome = true;
+  for (let attempt = 0; attempt < ROLLBACK_ATTEMPTS; attempt++) {
+    if (confirmed(await runRedisTransaction(unlist), unlist.length)) {
+      await compareAndDeleteRedisKey(ERROR_REPORT_KEY(id), stored);
+      return;
     }
-    console.warn(`[error-reports] refused report ${id} could not be taken back out of the queue`);
-  } finally {
-    if (!unknownOutcome) await releaseReview(id);
   }
+  console.warn(`[error-reports] refused report ${id} could not be taken back out of the queue`);
 }
 
 /**
