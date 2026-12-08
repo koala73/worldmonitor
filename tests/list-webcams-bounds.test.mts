@@ -213,3 +213,14 @@ it('serves the cameras and warns when Redis rejects the tile writes', async () =
   assert.equal((await response.json()).totalInView, 1);
   assert.ok(warnings.mock.calls.some(call => /tile cache write rejected/.test(String(call.arguments[0]))));
 });
+
+it('shares one catalog rebuild between concurrent requests and retries after it settles', async () => {
+  cameras = [camera('one', 22, 13)];
+  const results = await Promise.all([request(), request({ bound_w: -20, bound_e: -10 }), request({ zoom: 10 })]);
+  assert.deepEqual(results.map(r => r.status), [200, 200, 200]);
+  assert.equal(searches().length, 1);
+  assert.equal(tileSets().length, 72);
+  cache.clear();
+  await request();
+  assert.equal(searches().length, 2);
+});

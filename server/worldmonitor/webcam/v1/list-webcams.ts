@@ -173,8 +173,22 @@ async function readTiles(
     return [...wanted].flatMap(key => cached.get(key) as TileCamera[]);
   }
 
-  const tiles = await buildTiles(version, geoKey, metaKey);
+  const tiles = await sharedBuildTiles(version, geoKey, metaKey);
   return [...wanted].flatMap(key => tiles.get(key) ?? []);
+}
+
+// Concurrent misses in one instance share a single rebuild per catalog
+// version. The entry is dropped when the rebuild settles, so it never serves
+// as a cache and a failed rebuild is retried by the next request.
+const rebuilds = new Map<string, Promise<Map<string, TileCamera[]>>>();
+
+function sharedBuildTiles(version: string, geoKey: string, metaKey: string): Promise<Map<string, TileCamera[]>> {
+  let rebuild = rebuilds.get(version);
+  if (!rebuild) {
+    rebuild = buildTiles(version, geoKey, metaKey).finally(() => rebuilds.delete(version));
+    rebuilds.set(version, rebuild);
+  }
+  return rebuild;
 }
 
 /** Read the whole seeded catalog once and cache it as every tile, empty ones included. */
