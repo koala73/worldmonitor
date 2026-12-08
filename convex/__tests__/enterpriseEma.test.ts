@@ -324,6 +324,25 @@ describe("member exchange", () => {
     expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ accountId });
   });
 
+  test("a proven account's mark holds while it is off, so another account cannot earn a competing one", async () => {
+    const { t, accountId } = await setup();
+    await enableWithIssuer(t);
+    expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true, userId: MEMBER });
+
+    await secondAccount(t);
+    await addUser(t, OUTSIDER, "o@other.com");
+    clerk[OUTSIDER] = clerkUser(OUTSIDER, "o@other.com");
+    const outsider = t.withIdentity(identity(OUTSIDER, "o@other.com"));
+    await outsider.mutation(api.enterpriseSeats.setEmaEnabled, { enabled: true });
+    await outsider.mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+
+    await t.withIdentity(ADMIN_ID).mutation(api.enterpriseSeats.setEmaEnabled, { enabled: false });
+    expect(await exchange(t, { email: "o@other.com" })).toEqual({ ok: false, reason: "no_member" });
+    await t.withIdentity(ADMIN_ID).mutation(api.enterpriseSeats.setEmaEnabled, { enabled: true });
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ accountId });
+    expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true, userId: MEMBER });
+  });
+
   test("tenant-less resolution ignores registrations of accounts that cannot sign anyone in", async () => {
     const { t, accountId } = await setup();
     await enableWithIssuer(t);
