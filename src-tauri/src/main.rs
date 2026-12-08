@@ -2640,9 +2640,6 @@ fn stop_local_api(app: &AppHandle) {
         if let Ok(mut port_slot) = state.port.lock() {
             *port_slot = None;
         }
-        if let Ok(log_dir) = logs_dir_path(app) {
-            let _ = fs::remove_file(log_dir.join("sidecar.port"));
-        }
     }
 }
 

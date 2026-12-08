@@ -6283,6 +6283,8 @@ test('desktop sidecar reports its bound port on stdout with a token-keyed proof,
   Object.assign(env, {
     LOCAL_API_TOKEN: token,
     LOCAL_API_PORT_NONCE: nonce,
+    // The variable older sidecars wrote their port to: the new one must ignore it.
+    LOCAL_API_PORT_FILE: plantedPortFile,
     LOCAL_API_PORT: '0',
     LOCAL_API_RESOURCE_DIR: path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..'),
     LOCAL_API_DATA_DIR: tmp,
