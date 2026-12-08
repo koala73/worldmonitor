@@ -12,6 +12,7 @@ import type {
 import { callLlm, type LlmRoutingPolicy } from '../../../_shared/llm';
 import { aiRoutingCacheSuffix, resolveAiRouting, toLlmRoutingPolicy } from '../../../_shared/ai-routing-policy';
 import { cachedFetchJson, getCachedJson } from '../../../_shared/redis';
+import { markLlmProviderAccepted } from '../../../_shared/response-headers';
 import { CHROME_UA, yahooGate } from '../../../_shared/constants';
 import { UPSTREAM_TIMEOUT_MS, sanitizeSymbol } from './_shared';
 import { storeStockAnalysisSnapshot } from './premium-stock-store';
@@ -1713,6 +1714,7 @@ async function buildAiOverlay(
   compositeScore: number,
   ratingSignal: Signal,
   routingPolicy: LlmRoutingPolicy | null,
+  onProviderAccepted: () => void,
 ): Promise<{ legacy: AiOverlay; rating: AiOverlay }> {
   const legacyFallback = getFallbackOverlay(name, technical, headlines);
   const ratingFallback = getRatingFallbackOverlay(
@@ -1779,6 +1781,7 @@ async function buildAiOverlay(
     stage: 'analyze-stock',
     providerOrder: ['openrouter', 'generic'],
     routingPolicy,
+    onProviderAccepted,
     validate: (content) => {
       try {
         const parsed = JSON.parse(content) as Record<string, unknown>;
@@ -2124,6 +2127,9 @@ export async function analyzeStock(
       compositeScore,
       ratingSignal,
       toLlmRoutingPolicy(aiRouting),
+      // A billed reply keeps the gateway's quota slot charged whatever the
+      // request ends as.
+      () => markLlmProviderAccepted(ctx.request),
     );
     const analysisAt = history.candles[history.candles.length - 1]?.timestamp || Date.now();
     const earnings = selectEarningsForSymbol(earningsCalendar, symbol, (options.now ?? new Date()).toISOString().slice(0, 10));

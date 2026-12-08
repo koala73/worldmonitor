@@ -155,18 +155,41 @@ describe('embed map frame request', () => {
     ).toBeNull();
   });
 
+  it('sends the key and its embedding origin on the grant exchange', async () => {
+    let sent: Headers | null = null;
+    vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+      sent = new Headers(init?.headers);
+      return new Response(JSON.stringify({ grant: 'wmg_x', expiresAt: NOW }), { status: 200 });
+    });
+    await mintEmbedGrant('map', { key: 'wme_test', origin: 'https://acme.example' });
+    expect(sent!.get('X-WorldMonitor-Key')).toBe('wme_test');
+    expect(sent!.get('X-WorldMonitor-Embed-Origin')).toBe('https://acme.example');
+  });
+
+  it('treats an origin refusal as a terminal denial and tells the partner why', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('fetch', async () => new Response(
+      JSON.stringify({ granted: false, panel: 'map', error: 'origin_not_allowed' }),
+      { status: 403 },
+    ));
+    await expect(mintEmbedGrant('map', { key: 'wme_test', origin: 'https://copier.example' }))
+      .resolves.toEqual({ status: 'denied' });
+    expect(warn.mock.calls[0]?.[0]).toContain('https://copier.example');
+    warn.mockRestore();
+  });
+
   it('keeps rate limits and server failures retryable', async () => {
     vi.stubGlobal('fetch', async () => new Response('', {
       status: 429,
       headers: { 'Retry-After': '7' },
     }));
-    await expect(mintEmbedGrant('map', 'wme_test')).resolves.toEqual({
+    await expect(mintEmbedGrant('map', { key: 'wme_test', origin: 'https://acme.example' })).resolves.toEqual({
       status: 'unavailable',
       retryAfterMs: 7_000,
     });
 
     vi.stubGlobal('fetch', async () => new Response('', { status: 500 }));
-    await expect(mintEmbedGrant('map', 'wme_test')).resolves.toEqual({
+    await expect(mintEmbedGrant('map', { key: 'wme_test', origin: 'https://acme.example' })).resolves.toEqual({
       status: 'unavailable',
       retryAfterMs: 60_000,
     });

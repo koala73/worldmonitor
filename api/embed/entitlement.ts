@@ -15,7 +15,7 @@ import { timingSafeIncludes } from '../_crypto.js';
 import { checkEndpointRateLimit } from '../../server/_shared/rate-limit';
 import { getEntitlements, isEntitlementBackendConfigured } from '../../server/_shared/entitlement-check';
 import { validateUserApiKey } from '../../server/_shared/user-api-key';
-import { embedCredentialFromHeaders, validateEmbedKey } from '../../server/_shared/embed-key';
+import { embedCredentialFromHeaders, embedParentOriginFromHeaders, validateEmbedKey } from '../../server/_shared/embed-key';
 import { lookupClerkPlan } from '../../server/auth-session';
 import {
   evaluateEmbedEntitlement,
@@ -61,6 +61,7 @@ export default async function handler(req: Request): Promise<Response> {
       getAccountPlan: lookupClerkPlan,
       isEntitlementBackendConfigured,
     },
+    embedParentOriginFromHeaders(stripped.headers),
   );
 
   return new Response(JSON.stringify(result.body), {

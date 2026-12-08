@@ -132,7 +132,7 @@ Signed-out callers are rejected outright, and Pro-gated AI routes deny free acco
 |-------|-------|--------|
 | Per authenticated user | **200** uncached Yahoo-history fetches | UTC day |
 
-The 200 ceiling is four full 50-symbol Pro watchlist hydrations. Cached repeats and invalid symbols do not consume the budget. Exceeding it returns **429** with `Retry-After` until the next **00:00 UTC**. If the quota store cannot prove a reservation, the route **fails closed** with **503** rather than fetching Yahoo.
+The 200 ceiling is four full 50-symbol Pro watchlist hydrations. Cached repeats do not consume the budget. Every request that reaches Yahoo does, including invalid symbols and Yahoo errors. Exceeding it returns **429** with `Retry-After` until the next **00:00 UTC**. If the quota store cannot prove a reservation, the route **fails closed** with **503** rather than fetching Yahoo.
 
 ## OAuth endpoints
 

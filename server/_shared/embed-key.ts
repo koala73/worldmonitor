@@ -20,6 +20,7 @@ import { cachedFetchJson, deleteRedisKey } from './redis';
  * Redis/usage stack into every `convex deploy` bundle.
  */
 export { hasEmbedAccess, type EmbedAccessEntitlement } from '../../shared/embed-access';
+import { EMBED_PARENT_ORIGIN_HEADER } from '../../shared/embed-access';
 
 /**
  * The credential an embed request carries, shared by `api/embed/session.ts`
@@ -31,6 +32,14 @@ export function embedCredentialFromHeaders(headers: Headers): string | null {
   return headers.get('X-WorldMonitor-Key')?.trim() || headers.get('X-Api-Key')?.trim() || null;
 }
 
+/**
+ * The embedding page's origin as the frame reports it, or null. See
+ * `isEmbedOriginAllowed` for what this value can and cannot prove.
+ */
+export function embedParentOriginFromHeaders(headers: Headers): string | null {
+  return headers.get(EMBED_PARENT_ORIGIN_HEADER)?.trim() || null;
+}
+
 interface EmbedKeyResult {
   userId: string;
   /**
@@ -40,6 +49,11 @@ interface EmbedKeyResult {
    */
   keyId?: string;
   name?: string;
+  /**
+   * The sites the key may be embedded on. Absent means unrestricted, which is
+   * also what a cache entry written before this field existed reads as.
+   */
+  allowedOrigins?: string[];
 }
 
 /**
@@ -80,7 +94,12 @@ function isEmbedKeyResult(value: unknown): value is EmbedKeyResult {
   // a bare `{}` authenticate through the prototype chain.
   if (!Object.prototype.hasOwnProperty.call(value, 'userId')) return false;
   const userId = (value as { userId?: unknown }).userId;
-  return typeof userId === 'string' && userId.length > 0;
+  if (typeof userId !== 'string' || userId.length === 0) return false;
+  // A malformed origin list must not read as "unrestricted", so it rejects
+  // the whole result instead of being dropped.
+  const allowedOrigins = (value as { allowedOrigins?: unknown }).allowedOrigins;
+  if (allowedOrigins === undefined) return true;
+  return Array.isArray(allowedOrigins) && allowedOrigins.every((o) => typeof o === 'string');
 }
 
 /** SHA-256 hex digest (Web Crypto API — works in Edge Runtime). */

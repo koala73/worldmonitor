@@ -15,7 +15,8 @@ const MAX_ALLOWED_ORIGINS = 10;
 /**
  * Normalize declared embed origins: trimmed, deduped, sorted, and each one a
  * bare origin (`https://partner.example`) rather than a URL with a path.
- * Validation only — nothing enforces these at request time (see schema.ts).
+ * `validateKeyByHash` returns them, and the edge refuses the key on any other
+ * embedding site (`isEmbedOriginAllowed` in shared/embed-access.ts).
  */
 function normalizeAllowedOrigins(origins: string[] | undefined): string[] | undefined {
   if (origins === undefined) return undefined;
@@ -30,6 +31,11 @@ function normalizeAllowedOrigins(origins: string[] | undefined): string[] | unde
       throw new ConvexError("INVALID_ORIGIN");
     }
     if (origin !== value) throw new ConvexError("INVALID_ORIGIN");
+    // `new URL` accepts characters such as a comma in the host, which no
+    // browser reports as a real origin; a key stored with one never matches.
+    if (!/^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])$/.test(new URL(origin).hostname)) {
+      throw new ConvexError("INVALID_ORIGIN");
+    }
     normalized.add(origin);
   }
   if (normalized.size === 0) return undefined;
@@ -207,6 +213,7 @@ export const validateKeyByHash = internalQuery({
       id: key._id,
       userId: key.userId,
       name: key.name,
+      ...(key.allowedOrigins?.length ? { allowedOrigins: key.allowedOrigins } : {}),
       // Consumed ONLY by the /api/internal-validate-embed-key route to decide
       // whether scheduling touchKeyLastUsed is worthwhile; the route strips it
       // before responding, so the edge cache blob is unchanged.
