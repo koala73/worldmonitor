@@ -5857,6 +5857,9 @@ export const backfillTypoBillingEmails = internalAction({
 // Subscription claim (anon ID → authenticated user migration)
 // ---------------------------------------------------------------------------
 
+/** Held payment rows one claim moves per customer; see claimSubscription. */
+const HELD_CLAIM_LIMIT = 100;
+
 /**
  * Claims subscription, entitlement, and customer records from an anonymous
  * browser ID to the currently authenticated user.
@@ -6013,6 +6016,39 @@ export const claimSubscription = mutation({
     // Reassign customer records
     for (const customer of customers) {
       await ctx.db.patch(customer._id, { userId: realUserId });
+    }
+
+    // A held payment-link sale that an operator attributed to this anonymous
+    // buyer names it in resolvedUserId. The portal guard refuses a customer
+    // with a held charge resolved to someone else, so the attribution must
+    // follow the claim. Find the customers through the claimed subscriptions
+    // and payments too: a later signed-in checkout may already have moved the
+    // anonymous customers row, and a pass buyer has no subscription at all.
+    const claimedCustomerIds = new Set<string>();
+    for (const customer of customers) {
+      if (customer.dodoCustomerId) claimedCustomerIds.add(customer.dodoCustomerId);
+    }
+    for (const row of [...subs, ...payments]) {
+      const customerId = row.dodoCustomerId || paymentEventCustomerId(row.rawPayload);
+      if (customerId) claimedCustomerIds.add(customerId);
+    }
+    for (const customerId of claimedCustomerIds) {
+      const held = await ctx.db.query("unattributedPaymentEvents")
+        .withIndex("by_dodoCustomerId_lastSeenAt", (q) => q.eq("dodoCustomerId", customerId))
+        .filter((q) => q.eq(q.field("resolvedUserId"), args.anonId))
+        .take(HELD_CLAIM_LIMIT);
+      for (const row of held) {
+        await ctx.db.patch(row._id, { resolvedUserId: realUserId });
+      }
+      if (held.length === HELD_CLAIM_LIMIT) {
+        // Each match is a charge an operator attributed by hand, so this many
+        // on one customer is not a real purchase history. Any left behind
+        // keep the claimant out of Manage Billing until support moves them.
+        console.error(
+          `[billing/claim] ${HELD_CLAIM_LIMIT} held attributions on customer ${customerId} moved in one claim; ` +
+            `any beyond that still name the anonymous buyer.`,
+        );
+      }
     }
 
     // Reassign payment events — bounded to prevent runaway memory on pathological sessions
