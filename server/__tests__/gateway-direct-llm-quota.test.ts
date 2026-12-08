@@ -1055,6 +1055,24 @@ describe("direct LLM quota release on unserved requests", () => {
     expect(rollback).toHaveBeenCalledTimes(1);
   });
 
+  test("a provider-accepted call stays charged when its body fails to stream", async () => {
+    const gateway = stubGateway(async (request) => {
+      markLlmProviderAccepted(request);
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new Error("body stream broke"));
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    await expect(gateway(classifyRequest(), { waitUntil: () => {} })).rejects.toThrow("body stream broke");
+    expect(reserveDirectLlmQuota).toHaveBeenCalledTimes(1);
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
   test.each([
     ["invalid syntax", "[[[", "invalid_expression"],
     ["invalid input type", "length(classification.confidence)", "invalid_expression"],
