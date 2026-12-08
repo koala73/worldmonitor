@@ -234,15 +234,23 @@ export function evaluateSignupToTrialRate(
     nextAction = "Inspect Day-0 onboarding overlay, S0 welcome email, and soft-wall trial funnel.";
   }
 
-  const primaryValue =
-    latestSignups > 0
+  const primaryValue = trials.truncated
+    ? latestSignups > 0
+      ? `>= ${fmtPct(latestTrials, latestSignups)} (${latestTrials}/${latestSignups}) · 7d >= ${fmtPct(rollingTrials, rollingSignups)} (${rollingTrials}/${rollingSignups}) [truncated]`
+      : rollingSignups > 0
+        ? `n/a (0 signups) · 7d >= ${fmtPct(rollingTrials, rollingSignups)} (${rollingTrials}/${rollingSignups}) [truncated]`
+        : "n/a (0 signups) [truncated]"
+    : latestSignups > 0
       ? `${fmtPct(latestTrials, latestSignups)} (${latestTrials}/${latestSignups}) · 7d ${fmtPct(rollingTrials, rollingSignups)} (${rollingTrials}/${rollingSignups})`
       : rollingSignups > 0
         ? `n/a (0 signups) · 7d ${fmtPct(rollingTrials, rollingSignups)} (${rollingTrials}/${rollingSignups})`
         : "n/a (0 signups)";
 
-  const vsPassKill =
-    rollingRatePct !== null
+  const vsPassKill = trials.truncated
+    ? rollingRatePct !== null
+      ? `7d >= ${rollingRatePct.toFixed(1)}% (truncated lower bound)`
+      : "truncated (0 signups in 7d window)"
+    : rollingRatePct !== null
       ? `7d ${rollingRatePct.toFixed(1)}% vs >= ${SIGNUP_TRIAL_LOW_RATE_PCT.toFixed(1)}% floor`
       : "0 signups in 7d window";
 
@@ -329,7 +337,7 @@ export function evaluateSignupToTrialRate(
     cause,
     primaryLabel: "Trial rate / signups (24h)",
     primaryValue,
-    primaryNumeric: latestRatePct,
+    primaryNumeric: trials.truncated ? null : latestRatePct,
     vsPassKill,
     windowProgress: latestDay
       ? `${latestDay} (rolling ${effectiveClerkDays.length}d)`

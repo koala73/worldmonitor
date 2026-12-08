@@ -253,6 +253,10 @@ describe("signup-to-trial-rate daily readout", () => {
     expect(ev.guardrails.find((g) => g.id === "truncated_scan")?.triggered).toBe(true);
     expect(ev.guardrails.find((g) => g.id === "zero_trials_on_signups")?.triggered).toBe(false);
     expect(ev.guardrails.find((g) => g.id === "low_conversion_rate")?.triggered).toBe(false);
+    expect(ev.primaryNumeric).toBeNull();
+    expect(ev.primaryValue).toContain(">=");
+    expect(ev.primaryValue).toContain("[truncated]");
+    expect(ev.vsPassKill).toContain("truncated lower bound");
     expect(ev.cause).toContain("bounded cap");
     expect(ev.nextAction).toContain("cap");
   });
