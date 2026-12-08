@@ -58,6 +58,8 @@ const ISSUE_4609_GATED_ROUTES = [
   { method: 'GET', path: '/api/supply-chain/v1/get-country-products' },
   { method: 'GET', path: '/api/supply-chain/v1/get-multi-sector-cost-shock' },
   { method: 'GET', path: '/api/supply-chain/v1/get-sector-dependency' },
+  // Pro get-country-cost-shock is built from this scenario, so it is Pro too.
+  { method: 'GET', path: '/api/intelligence/v1/compute-energy-shock' },
   { method: 'GET', path: '/api/trade/v1/list-comtrade-flows' },
   { method: 'GET', path: '/api/trade/v1/get-tariff-trends' },
   { method: 'GET', path: '/api/market/v1/analyze-stock' },
@@ -185,6 +187,23 @@ describe('premium gateway API key enforcement', () => {
       headers: { Origin: 'https://worldmonitor.app', 'X-WorldMonitor-Key': SESSION_TOKEN },
     }));
     assert.equal(insiderTransactionsDenied.status, 401);
+  });
+
+  it('refuses issue #4609 Pro RPCs to an anonymous wms_ session and to a credential-less trusted origin', async () => {
+    const handler = createDomainGateway(ISSUE_4609_GATED_ROUTES.map(({ method, path }) => ({
+      method,
+      path,
+      handler: async () => new Response(JSON.stringify({ leaked: true }), { status: 200 }),
+    })));
+    for (const { method, path } of ISSUE_4609_GATED_ROUTES) {
+      for (const [label, headers] of [
+        ['anonymous wms_ session', { Origin: 'https://worldmonitor.app', 'X-WorldMonitor-Key': SESSION_TOKEN }],
+        ['no credentials', { Origin: 'https://worldmonitor.app' }],
+      ] as const) {
+        const res = await handler(new Request(`https://worldmonitor.app${path}`, { method, headers }));
+        assert.equal(res.status, 401, `${method} ${path} with ${label} should be refused`);
+      }
+    }
   });
 
   it('standardizes issue #4609 Pro RPCs behind the entitlement 403 gate', async () => {
