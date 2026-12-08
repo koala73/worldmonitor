@@ -29,6 +29,7 @@ import {
   computeDomainInputCompleteness,
   INPUT_KEYS,
   fetchInputData,
+  validateFn,
 } from '../scripts/seed-correlation.mjs';
 import { unwrapEnvelope } from '../scripts/_seed-envelope-source.mjs';
 
@@ -536,5 +537,18 @@ describe('computeDomainInputCompleteness', () => {
       economic: true,
       disaster: true,
     });
+
+    assert.equal(
+      validateFn({ military: [], escalation: [], economic: [], disaster: [], domainInputsComplete: partial }),
+      false,
+    );
+    assert.equal(
+      validateFn({ military: [], escalation: [], economic: [], disaster: [], domainInputsComplete: complete }),
+      true,
+    );
+    assert.equal(
+      validateFn({ military: [{ id: 'm1' }], escalation: [], economic: [], disaster: [], domainInputsComplete: partial }),
+      true,
+    );
   });
 });

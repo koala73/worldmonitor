@@ -1125,12 +1125,20 @@ export function declareRecords(data) {
   }, 0);
 }
 
+export function hasCompleteDomainInputs(data) {
+  return (
+    data?.domainInputsComplete != null
+    && typeof data.domainInputsComplete === 'object'
+    && CORRELATION_CARD_DOMAINS.every((domain) => data.domainInputsComplete[domain] === true)
+  );
+}
+
 export function validateFn(data) {
   return (
     data != null &&
     typeof data === 'object' &&
     CORRELATION_CARD_DOMAINS.every((domain) => Array.isArray(data[domain])) &&
-    declareRecords(data) >= MIN_CORRELATION_CARDS
+    (declareRecords(data) >= MIN_CORRELATION_CARDS || hasCompleteDomainInputs(data))
   );
 }
 
@@ -1140,6 +1148,7 @@ if (process.argv[1]?.endsWith('seed-correlation.mjs')) {
     sourceVersion: 'correlation-engine-v1',
     validateFn,
     recordCount: declareRecords,
+    zeroIsValid: true,
     extraKeys: [
       { key: 'correlation:military:v1', ttl: CACHE_TTL },
       { key: 'correlation:escalation:v1', ttl: CACHE_TTL },
