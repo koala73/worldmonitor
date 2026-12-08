@@ -905,4 +905,77 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     assert.match(partial!.text, /Not loaded for this answer: monthly conflict totals by country\./);
     assert.match(partial!.text, /do not sum these into a country total/i);
   });
+
+  it('conflictEvents reports partial/incomplete windows, compares countries with regions, attributes Gaza samples to Palestine, and emits all totals before samples', () => {
+    const monthlyPayload = {
+      fetchedAt: Date.UTC(2026, 10, 15, 6, 0, 0),
+      newestMonth: '2026-10',
+      window: {
+        startMs: Date.UTC(2025, 9, 15),
+        endMs: Date.UTC(2026, 9, 20),
+        gapMonths: ['2026-04'],
+        upstreamGapMonths: ['2026-05'],
+        complete: false,
+      },
+      countryMonths: {
+        Ukraine: [
+          ['2025-10', 12, 100], ['2025-11', 20, 200], ['2025-12', 20, 200],
+          ['2026-01', 20, 200], ['2026-02', 20, 200], ['2026-03', 20, 200],
+          ['2026-06', 20, 200], ['2026-07', 20, 200], ['2026-08', 20, 200],
+          ['2026-09', 20, 200], ['2026-10', 25, 300],
+        ],
+        Israel: [['2026-10', 3, 12]],
+        Palestine: [['2026-10', 40, 260]],
+        'Myanmar (Burma)': [['2026-10', 30, 180]],
+      },
+      countryCount: 4,
+    };
+    const bootstrapPayload = {
+      events: [
+        {
+          country: 'Israel',
+          locationName: 'Gaza City',
+          dateStart: Date.UTC(2026, 9, 18),
+          deathsBest: 19,
+          sideA: 'Government of Israel',
+          sideB: 'Hamas',
+        },
+        {
+          country: 'Ukraine',
+          locationName: 'Donetsk',
+          dateStart: Date.UTC(2026, 9, 19),
+          deathsBest: 11,
+          sideA: 'Government of Russia',
+          sideB: 'Government of Ukraine',
+        },
+      ],
+      window: monthlyPayload.window,
+    };
+
+    // 1. Partial window bounds + incomplete + gapMonths surfaced in coverage notes.
+    const compareOut = buildConflictEvents(
+      monthlyPayload,
+      bootstrapPayload,
+      input('Compare armed conflict deaths in Ukraine and the Middle East'),
+    )!;
+    assert.match(compareOut, /2025-10-15 to 2026-10-20/);
+    assert.match(compareOut, /2025-10 is partial \(from 2025-10-15\)/);
+    assert.match(compareOut, /2026-10 is partial \(through 2026-10-20\)/);
+    assert.match(compareOut, /window incomplete \(missing months: 2026-04\)/);
+    assert.match(compareOut, /upstream gap months: 2026-05/);
+
+    // 2. Both Ukraine and Middle East appear, and samples come after both totals.
+    assert.match(compareOut, /- Ukraine \(2,200 deaths, 217 events in window\):.*2025-10: 100 deaths \(12 events\)/);
+    assert.match(compareOut, /- the Middle East \(272 deaths, 43 events in window\): 2026-10: 272 deaths \(43 events\)\./);
+    assert.ok(
+      compareOut.indexOf('- the Middle East') < compareOut.indexOf('Recent sample events in Ukraine'),
+      'region totals must precede sample events',
+    );
+
+    // 3. Gaza sample coded under UCDP country "Israel" is attributed to Palestine, not Israel.
+    const israelOut = buildConflictEvents(monthlyPayload, bootstrapPayload, input('Armed conflict deaths in Israel'))!;
+    assert.doesNotMatch(israelOut, /Gaza City/);
+    const palestineOut = buildConflictEvents(monthlyPayload, bootstrapPayload, input('Armed conflict deaths in Palestine'))!;
+    assert.match(palestineOut, /Gaza City/);
+  });
 });

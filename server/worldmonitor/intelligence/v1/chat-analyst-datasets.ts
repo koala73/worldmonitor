@@ -1023,6 +1023,7 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
     const asked = input.scope?.countries ?? [];
     const askedRegions = input.scope?.regions ?? [];
     if (asked.length) {
+      const sampleBlocks: string[] = [];
       for (const country of asked) {
         const merged = new Map<string, { events: number; deaths: number }>();
         const singleScope: GeoScope = { countries: [country], regions: [], residualQuery: '' };
@@ -1044,7 +1045,7 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
         }
         const totalDeaths = months.reduce((s, m) => s + m.deaths, 0);
         const totalEvents = months.reduce((s, m) => s + m.events, 0);
-        const series = months.slice(0, 12).map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`).join('; ');
+        const series = months.slice(0, 13).map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`).join('; ');
         lines.push(`- ${country.label} (${plural(totalDeaths, 'death')}, ${plural(totalEvents, 'event')} in window): ${series}.`);
 
         if (sampleEvents.length) {
@@ -1054,7 +1055,10 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
             return textInScope(singleScope, clean(e.country, 60));
           }).slice(0, 2);
           if (matching.length) {
-            lines.push(`  Recent sample events in ${country.label} (sample only, not a complete total):`, ...matching.map((e) => `  ${ucdpEventLine(e)}`));
+            sampleBlocks.push(
+              `  Recent sample events in ${country.label} (sample only, not a complete total):`,
+              ...matching.map((e) => `  ${ucdpEventLine(e)}`),
+            );
           }
         }
       }
@@ -1080,9 +1084,10 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
         }
         const totalDeaths = months.reduce((s, m) => s + m.deaths, 0);
         const totalEvents = months.reduce((s, m) => s + m.events, 0);
-        const series = months.slice(0, 12).map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`).join('; ');
+        const series = months.slice(0, 13).map((m) => `${m.month}: ${int(m.deaths)} deaths (${int(m.events)} events)`).join('; ');
         lines.push(`- ${region.label} (${plural(totalDeaths, 'death')}, ${plural(totalEvents, 'event')} in window): ${series}.`);
       }
+      lines.push(...sampleBlocks);
     } else {
       const codes = input.scope ? scopeCodes(input.scope) : null;
       const inScope = [...countries.values()].filter((entry) => {
