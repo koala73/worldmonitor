@@ -16,7 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { copyWorkingTree } from './helpers/copy-working-tree.mjs';
+import { copyFiles, copyWorkingTree } from './helpers/copy-working-tree.mjs';
 
 import {
   AI_SEARCH_PATH,
@@ -463,6 +463,42 @@ describe('#12124 working-tree sandbox copy', () => {
       assert.equal(readFileSync(join(target, 'tracked.txt'), 'utf8'), 'after\n');
       assert.equal(existsSync(join(target, 'ignored.log')), false);
       assert.equal(existsSync(join(target, 'nested-repo')), false);
+    } finally {
+      rmSync(source, { recursive: true, force: true });
+      rmSync(target, { recursive: true, force: true });
+    }
+  });
+
+  // A concurrent test file (bundle-runner) writes and removes
+  // scripts/fixtures/_bundle-fixture-*.mjs inside the repo. When one is listed
+  // and then removed before the copy reaches it, the sandbox must skip it.
+  it('skips a listed file that another process deleted before the copy reached it', () => {
+    const source = mkdtempSync(join(tmpdir(), 'wm-worktree-src-'));
+    const target = mkdtempSync(join(tmpdir(), 'wm-worktree-dst-'));
+    try {
+      mkdirSync(join(source, 'scripts', 'fixtures'), { recursive: true });
+      writeFileSync(join(source, 'kept.txt'), 'kept\n');
+      const listed = ['scripts/fixtures/_bundle-fixture-gone.mjs', 'kept.txt'];
+
+      copyFiles(source, target, listed);
+
+      assert.equal(existsSync(join(target, 'scripts', 'fixtures', '_bundle-fixture-gone.mjs')), false);
+      assert.equal(readFileSync(join(target, 'kept.txt'), 'utf8'), 'kept\n');
+    } finally {
+      rmSync(source, { recursive: true, force: true });
+      rmSync(target, { recursive: true, force: true });
+    }
+  });
+
+  it('still throws copy errors other than a source that is gone', () => {
+    const source = mkdtempSync(join(tmpdir(), 'wm-worktree-src-'));
+    const target = mkdtempSync(join(tmpdir(), 'wm-worktree-dst-'));
+    try {
+      mkdirSync(join(source, 'dir-in-source'), { recursive: true });
+      writeFileSync(join(source, 'dir-in-source', 'a.txt'), 'a\n');
+      writeFileSync(join(target, 'dir-in-source'), 'a file where the copy needs a directory\n');
+
+      assert.throws(() => copyFiles(source, target, ['dir-in-source']), (error) => error?.code !== 'ENOENT');
     } finally {
       rmSync(source, { recursive: true, force: true });
       rmSync(target, { recursive: true, force: true });
