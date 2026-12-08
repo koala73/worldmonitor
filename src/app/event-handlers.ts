@@ -3784,14 +3784,15 @@ export class EventHandlerManager implements AppModule {
       trackSoftWallSignup(attribution);
       if (attribution === 'workspace-save') {
         void import('@/utils/cloud-prefs-sync')
-          .then((sync) => {
-            if (sync.isCloudSyncEnabled()) {
-              return sync.syncNow();
+          .then(async (sync) => {
+            if (!sync.isCloudSyncEnabled()) return;
+            await sync.syncNow();
+            if (this.ctx.isDestroyed || getAuthState().user?.id !== userId) return;
+            if (sync.getSyncState() === 'synced') {
+              showToast('Workspace saved to your account.');
             }
-            return undefined;
           })
           .catch(() => {});
-        showToast('Workspace saved to your account.');
       }
     }
 

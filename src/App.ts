@@ -413,6 +413,10 @@ export class App {
       notice,
       deps: {
         startTrial: (source) => startDigestTrialForUser(userId, source),
+        followCountry: async (code) => {
+          const { addCountry } = await import('@/services/followed-countries');
+          return addCountry(code);
+        },
         openNotificationsSettings: () => this.state.unifiedSettings?.open('notifications'),
       },
     });

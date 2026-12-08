@@ -328,8 +328,11 @@ export function mountSignupLifecycleOverlay(
       : FEATURED_COUNTRIES[0];
   const getSelectedCountryName = (): string =>
     CURATED_COUNTRIES[selectedCountryCode]?.name ?? selectedCountryCode;
+  const hasCountryFollow = typeof options.deps.followCountry === 'function';
   const getPrimaryCtaLabel = (): string =>
-    `Start 7-day Pro Daily Brief for ${getSelectedCountryName()} (Free, auto-stops, no card)`;
+    hasCountryFollow
+      ? `Start 7-day Pro Daily Brief for ${getSelectedCountryName()} (Free, auto-stops, no card)`
+      : 'Start 7-day Pro digest trial';
 
   const overlay = doc.createElement('div');
   overlay.id = SIGNUP_LIFECYCLE_OVERLAY_ID;
@@ -621,7 +624,11 @@ export function mountSignupLifecycleOverlay(
     let result: StartDigestTrialResult;
     try {
       try {
-        await ensureSelectedCountryFollowed?.();
+        if (ensureSelectedCountryFollowed) {
+          await ensureSelectedCountryFollowed();
+        } else if (options.deps.followCountry && selectedCountryCode) {
+          await options.deps.followCountry(selectedCountryCode);
+        }
       } catch {
         // Never block trial activation if pre-follow fails.
       }
