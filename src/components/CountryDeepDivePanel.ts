@@ -4521,6 +4521,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     };
 
     render();
+    this.softWallAuthUnsub?.();
     this.softWallAuthUnsub = subscribeAuthState(() => {
       render();
     });

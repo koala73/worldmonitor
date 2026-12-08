@@ -71,6 +71,7 @@ export function mountWorkspaceSavePill(
 
   let removed = false;
   let unsubAuth: (() => void) | null = null;
+  let handle: WorkspaceSavePillHandle;
 
   const remove = (): void => {
     if (removed) return;
@@ -79,6 +80,14 @@ export function mountWorkspaceSavePill(
     unsubAuth = null;
     pill.remove();
     if (activePill === handle) activePill = null;
+  };
+
+  handle = {
+    element: pill,
+    get isConnected() {
+      return pill.isConnected;
+    },
+    remove,
   };
 
   ctaBtn.addEventListener('click', () => {
@@ -96,21 +105,19 @@ export function mountWorkspaceSavePill(
     options.onDismiss?.();
   });
 
-  unsubAuth = subscribeAuthState((session) => {
+  const unsub = subscribeAuthState((session) => {
     if (!session.isPending && session.user) {
       remove();
     }
   });
+  unsubAuth = unsub;
+  if (removed) {
+    unsub();
+    unsubAuth = null;
+    return handle;
+  }
 
-  const handle: WorkspaceSavePillHandle = {
-    element: pill,
-    get isConnected() {
-      return pill.isConnected;
-    },
-    remove,
-  };
   activePill = handle;
-
   document.body.appendChild(pill);
   trackSoftWallShown('workspace-save');
   if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
