@@ -1579,7 +1579,7 @@
       "capacityMb": 14, "workingCapacityUnit": "Mb", "inService": 1961,
       "evidence": {
         "physicalState": "operational",
-        "physicalStateSource": "operator",
+        "physicalStateSource": "press",
         "operatorStatement": {
           "text": "NNPC Ltd Group CEO Bashir Bayo Ojulari said on 7 July 2026 that the average recovery rate across five export terminals reached 98% with the Trans Niger Pipeline 100% operational as of 26 June 2026.",
           "url": "https://nigeriannewsdirect.com/we-have-restored-export-terminals-to-98-saved-3-4bn-in-one-year-nnpc-ltd/",
@@ -1636,7 +1636,7 @@
       "capacityMb": 1, "workingCapacityUnit": "Mb", "inService": 1963,
       "evidence": {
         "physicalState": "operational",
-        "physicalStateSource": "operator",
+        "physicalStateSource": "press",
         "operatorStatement": {
           "text": "Tema Oil Refinery Managing Director Edmond Kombat told GhanaWeb on 6 December 2026 that TOR operates 24/7 processing 30,000-45,000 bpd (over 5 million barrels refined since June 2026) and expanded tank farm storage from 400,000 MT to about 1.3 million MT.",
           "url": "https://www.ghanaweb.com/GhanaHomePage/business/TOR-refines-over-5-million-barrels-of-crude-oil-since-June-MD-2064651",

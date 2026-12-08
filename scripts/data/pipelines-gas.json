@@ -885,7 +885,7 @@
       },
       "evidence": {
         "physicalState": "flowing",
-        "physicalStateSource": "operator",
+        "physicalStateSource": "press",
         "operatorStatement": {
           "text": "WAPCo Managing Director Abiodun Bodunrin said on 16 June 2026 that 2025 was the pipeline's best year since 2011 (+20% deliveries) and Q1 2026 throughput averaged 257,000 MMBtu/d with peaks near 315,000 MMBtu/d.",
           "url": "https://www.ghanaweb.com/GhanaHomePage/business/WAPCo-signals-new-phase-for-regional-energy-integration-2039322",
@@ -1127,7 +1127,7 @@
       },
       "evidence": {
         "physicalState": "reduced",
-        "physicalStateSource": "operator",
+        "physicalStateSource": "press",
         "operatorStatement": {
           "text": "AK&M reported on 8 December 2026, citing Gazprom, that Russia and Kazakhstan reviewed reverse-mode Russian gas transit to Uzbekistan via the Central Asia-Center system; traditional northbound Turkmen exports ceased in mid-2024, leaving overall utilization far below nameplate.",
           "url": "https://www.akm.ru/eng/news/russia-and-kazakhstan-discussed-the-development-of-cooperation-in-the-gas-industry/",
@@ -1946,7 +1946,7 @@
       },
       "evidence": {
         "physicalState": "flowing",
-        "physicalStateSource": "operator",
+        "physicalStateSource": "press",
         "operatorStatement": {
           "text": "The Guardian Nigeria reported on 21 January 2026, citing Nigeria's Decade of Gas Office, that the Escravos-Lagos Pipeline System recorded over 90% availability in 2025 following NNPC Ltd's December 2025 restoration to full operations.",
           "url": "https://guardian.ng/energy/decade-of-gas-gains-traction-with-higher-output-investments/",
