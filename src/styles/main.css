@@ -29589,6 +29589,10 @@ body.map-width-resizing {
   display: none;
 }
 
+.wm-follow-confirm-toast {
+  z-index: 10050;
+}
+
 .cdp-follow-capture-bar {
   display: flex;
   align-items: center;
@@ -29617,7 +29621,7 @@ body.map-width-resizing {
 
 .cdp-follow-capture-btn:hover,
 .cdp-follow-capture-btn:focus-visible {
-  color: var(--green);
+  color: var(--green-text, var(--green));
   outline: none;
 }
 
