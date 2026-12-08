@@ -235,7 +235,7 @@ const LATIN_FUNCTION_WORDS: readonly ReadonlySet<string>[] = [
   /* Spanish */ 'qué que cuál cual cuáles cómo como está esta están hoy por para una con es en sobre según entre más dónde cuándo quién hay tiene tienen puede pueden hace hacen fueron será serán sido siendo sigue siguen pasa ocurre sucede pero porque también ahora desde hasta hacia durante aunque mientras cuando donde quien quienes cuánto cuántos cuánta cuántas todos toda todas otro otra otros otras este estos estas ese esa esos esas muy unos unas algún alguna algunos algunas ningún ninguna mucho muchos mucha muchas poco pocos',
   /* German */ 'ist wie warum und heute nicht für über sind wird der ein eine auch welche gibt zum zur wer wann auf sich das oder nach gegen zwischen',
   /* Portuguese */ 'qual quais como está estão hoje por para uma com não são é em sobre que entre há mais onde quando quem ao você tem têm pode podem faz fazem foi foram será serão sido vai vão acontece acontecendo ocorre mas porque também agora desde até durante embora enquanto quanto quantos quanta quantas tudo todos toda todas outro outra outros outras este esta estes estas esse essa esses essas muito muitos muita muitas pouco poucos ainda já só uns umas algum alguma alguns algumas nenhum nenhuma qualquer pelo pela pelos pelas aos às num numa nesse nessa neste nesta desse dessa deste desta',
-  /* Italian */ 'è qual quale quali perché oggi della dello nel nella sono che con una gli cosa sta tra più dove quando anche sul sulla va vanno stanno hanno può possono fanno erano sarà saranno stato stata stati succede succedendo accade accadendo però ancora adesso dopo senza verso contro durante mentre quanto quanti quanta quante tutto tutti tutta tutte altro altra altri altre questo questa questi queste quello quella quelli quelle molto molti molta molte poco pochi così già sempre cui fra dei degli delle dallo dalla dagli dalle nei negli nelle allo alla agli alle sullo sui sugli sulle',
+  /* Italian */ 'è qual quale quali perché oggi della dello nel nella sono che con una gli cosa sta tra più dove quando anche sul sulla vanno stanno hanno può possono fanno erano sarà saranno stato stata stati succede succedendo accade accadendo però ancora adesso dopo senza verso contro durante mentre quanto quanti quanta quante tutto tutti tutta tutte altro altra altri altre questo questa questi queste quello quella quelli quelle molto molti molta molte poco pochi così già sempre cui fra degli delle dallo dalla dagli dalle nei negli nelle allo alla agli alle sullo sui sugli sulle',
   /* Dutch */ 'wat hoe waarom vandaag het een zijn voor niet wordt ook naar welke bij aan deze dit',
   /* Swedish */ 'vad hur varför idag är och det för inte som på ett har kan vilka vilken',
   /* Polish */ 'jest jak dlaczego dzisiaj dziś czy się nie jaka jaki jakie są oraz dla przez',
@@ -282,8 +282,10 @@ const QUOTED_SEGMENT_RE = /"[^"]*"|“[^”]*”|«[^»]*»/g;
  * Portuguese too.
  */
 function isOtherLatinLanguage(text: string): boolean {
-  const tokens = text.match(/\p{L}+/gu) ?? [];
-  const typedInCase = /\p{Ll}/u.test(text);
+  const unquoted = text.replace(QUOTED_SEGMENT_RE, ' ');
+  const analysisText = /\p{L}/u.test(unquoted) ? unquoted : text;
+  const tokens = analysisText.match(/\p{L}+/gu) ?? [];
+  const typedInCase = /\p{Ll}/u.test(analysisText);
   const words = new Set(
     tokens.filter((token, i) => i === 0 || !typedInCase || token === token.toLowerCase()).map((token) => token.toLowerCase()),
   );
@@ -291,13 +293,13 @@ function isOtherLatinLanguage(text: string): boolean {
   const englishMatches = [...words].filter((word) => ENGLISH_WORDS.has(word));
   const english = englishMatches.length;
 
-  if (/[¿¡]/.test(text.replace(QUOTED_SEGMENT_RE, ' ')) && english === 0) return true;
+  if (/[¿¡]/.test(analysisText) && english === 0) return true;
 
   const onlyRomanceHomographEnglish = english === 0 || (english === 1 && ROMANCE_ENGLISH_HOMOGRAPHS.has(englishMatches[0]!));
   if (onlyRomanceHomographEnglish) {
     if (hits(UNAMBIGUOUS_ACCENTED_WORDS) >= 1) return true;
-    if (ITALIAN_INTERROGATIVE_RE.test(text)) return true;
-    if (ROMANCE_ELISION_RE.test(text) && LATIN_FUNCTION_WORDS.some((set) => hits(set) >= 1)) return true;
+    if (ITALIAN_INTERROGATIVE_RE.test(analysisText)) return true;
+    if (ROMANCE_ELISION_RE.test(analysisText) && LATIN_FUNCTION_WORDS.some((set) => hits(set) >= 1)) return true;
   }
 
   return LATIN_FUNCTION_WORDS.some((set) => {

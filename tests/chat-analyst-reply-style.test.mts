@@ -338,6 +338,9 @@ describe('#12016 — the reply language is pinned beside the question', () => {
       'l’aquila earthquake risk in italy',
       'Más Madrid polling',
       'Milei’s “¡Viva la libertad, carajo!” slogan explained',
+      'Explain "qué"',
+      'DEI AT VA?',
+      'DEI CUTS IN VA',
       '',
     ]) {
       assert.equal(isNonEnglishQuestion(query), false, query);
