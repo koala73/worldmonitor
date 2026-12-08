@@ -15,6 +15,59 @@ import {
   verifyTripwireAgainstSensorOutcome,
 } from '../scripts/lib/investigation-brier.mjs';
 import { findBlindSpots } from '../scripts/lib/zero-day-sensor-discovery.mjs';
+import { v } from 'convex/values';
+import { upsertCandidateArgs } from '../convex/lib/investigationValidators.ts';
+
+// The seeder's mocks accept any payload, so nothing else ties its upsert
+// payload to the Convex validator. Convex rejects the whole write on one extra
+// field. This walks the validator's JSON form and lists every mismatch.
+const UPSERT_CANDIDATE_ARGS_JSON = v.object(upsertCandidateArgs).json;
+
+function convexValueViolations(value, schema, path = '$') {
+  switch (schema.type) {
+    case 'string':
+      return typeof value === 'string' ? [] : [`${path}: expected string`];
+    case 'number':
+      return typeof value === 'number' ? [] : [`${path}: expected number`];
+    case 'boolean':
+      return typeof value === 'boolean' ? [] : [`${path}: expected boolean`];
+    case 'null':
+      return value === null ? [] : [`${path}: expected null`];
+    case 'any':
+      return [];
+    case 'literal':
+      return value === schema.value ? [] : [`${path}: expected ${JSON.stringify(schema.value)}`];
+    case 'union':
+      return schema.value.some((member) => convexValueViolations(value, member, path).length === 0)
+        ? []
+        : [`${path}: matches no union member`];
+    case 'array':
+      if (!Array.isArray(value)) return [`${path}: expected array`];
+      return value.flatMap((item, i) => convexValueViolations(item, schema.value, `${path}[${i}]`));
+    case 'object': {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return [`${path}: expected object`];
+      const out = [];
+      for (const key of Object.keys(value)) {
+        if (value[key] === undefined) continue;
+        if (!Object.hasOwn(schema.value, key)) out.push(`${path}.${key}: extra field not in validator`);
+      }
+      for (const [key, field] of Object.entries(schema.value)) {
+        if (value[key] === undefined) {
+          if (!field.optional) out.push(`${path}.${key}: missing required field`);
+          continue;
+        }
+        out.push(...convexValueViolations(value[key], field.fieldType, `${path}.${key}`));
+      }
+      return out;
+    }
+    default:
+      return [`${path}: validator type ${schema.type} is not handled by this test`];
+  }
+}
+
+function assertMatchesUpsertCandidateArgs(payload) {
+  assert.deepEqual(convexValueViolations(payload, UPSERT_CANDIDATE_ARGS_JSON), []);
+}
 
 const NOW_MS = 1_796_100_000_000;
 
@@ -1312,6 +1365,7 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       assert.equal(upserts[0]?.status, 'shadow_only');
       assert.equal(upserts[0]?.shadowOnly, true);
       assert.equal(upserts[0]?.sensorId, 'wm-correlation-cards');
+      assertMatchesUpsertCandidateArgs(upserts[0]);
 
       // Stale correlationCards (> 30m) OR unhealthy domain inputs must defer, never fabricate resolved_false.
       const dueAtMs = NOW_MS + 121 * 3_600_000;
@@ -1739,6 +1793,7 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       });
       assert.equal(upserts.length, 1);
       assert.equal(upserts[0]?.investigationId.startsWith('inv-corr-escalation-pl-'), true);
+      assertMatchesUpsertCandidateArgs(upserts[0]);
       const newsItems = upserts[0]?.evidenceItems.filter((e) => e.kind === 'news') ?? [];
       assert.equal(newsItems.length, 2);
       assert.deepEqual(newsItems.map((e) => e.publisherFamily), ['bbc', 'france-24']);
@@ -1818,6 +1873,77 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       );
     } finally {
       globalThis.fetch = origFetch;
+    }
+  });
+});
+
+describe('investigation candidate Convex write', () => {
+  const card = {
+    id: 'escalation:PL',
+    countries: ['PL'],
+    score: 39,
+    title: 'border conflict escalation',
+    signals: [
+      { type: 'conflict_event', source: 'gdelt', label: 'Border artillery exchange reported', timestamp: NOW_MS - 3600_000 },
+      { type: 'news', source: 'analysis-core', label: 'Regional rail disruption in Poland', timestamp: NOW_MS - 7200_000 },
+    ],
+  };
+  const pubDate = new Date(NOW_MS - 3600_000).toISOString();
+  const deps = {
+    nowMs: NOW_MS,
+    env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+    creds: null,
+    correlationCards: { computedAt: NOW_MS - 60_000, escalation: [card] },
+    newsPool: {
+      stories: [
+        { countryCodes: ['PL'], primaryTitle: 'Diplomatic envoy summoned over rail disruption', primarySource: 'BBC', pubDate, primaryLink: 'https://www.bbc.com/news/pl-1' },
+        { countryCodes: ['PL'], primaryTitle: 'Emergency border customs checkpoints close across eastern highways', primarySource: 'France 24', pubDate, primaryLink: 'https://www.france24.com/en/pl-2' },
+      ],
+    },
+    domainInputsHealthy: { escalation: true },
+    enableLiveDiscovery: false,
+    enableCorroboratedSynthesis: true,
+    criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.25, reasonCode: 'FALSIFIABLE' }),
+    convexState: { investigations: [], sensors: [], tripwires: [], recentBrierRecords: [] },
+  };
+
+  it('the contract checker rejects a field the validator does not declare', () => {
+    const violations = convexValueViolations(
+      { evidenceItems: [{ extra: 'x' }] },
+      { type: 'object', value: { evidenceItems: { fieldType: { type: 'array', value: { type: 'object', value: {} } }, optional: false } } },
+    );
+    assert.deepEqual(violations, ['$.evidenceItems[0].extra: extra field not in validator']);
+  });
+
+  it('reports a rejected upsert in the tick summary and leaves the candidate out of the snapshot', async () => {
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+    const origFetch = globalThis.fetch;
+    const origLog = console.log;
+    const origWarn = console.warn;
+    const logs = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('/relay/investigations/upsert')) {
+        return new Response(JSON.stringify({ error: 'INVALID_BODY' }), { status: 400 });
+      }
+      if (String(url).includes('/relay/investigations/')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch(url, init);
+    };
+    console.log = (...args) => { logs.push(args.join(' ')); };
+    console.warn = (...args) => { logs.push(args.join(' ')); };
+    try {
+      const snapshot = await fetchInvestigationsSnapshot({}, deps);
+      const summary = logs.find((line) => line.includes('[investigations] tick summary'));
+      assert.ok(summary, 'tick summary is logged');
+      assert.match(summary, / added=1 /);
+      assert.match(summary, / persisted=0 /);
+      assert.match(summary, /persistFailed=\[inv-corr-escalation-pl-[^\]]*:400:INVALID_BODY\]/);
+      assert.equal(snapshot.investigations.some((inv) => inv.investigationId.startsWith('inv-corr-escalation-pl-')), false);
+    } finally {
+      globalThis.fetch = origFetch;
+      console.log = origLog;
+      console.warn = origWarn;
     }
   });
 });
