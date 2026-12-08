@@ -23,8 +23,8 @@ jobs:
     if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor')
     name: audit-lockfile
     runs-on: ubuntu-latest
-    # Ten bounded audits plus setup and verdict upload.
-    timeout-minutes: 105
+    # Twelve bounded audits plus setup and verdict upload.
+    timeout-minutes: 125
     env:
       # Authenticate advisory lookups used to date findings for the grace clock.
       GITHUB_TOKEN: ${{ github.token }}
@@ -53,6 +53,10 @@ jobs:
             /pro-test/package-lock.json
             /docker/runtime-package.json
             /docker/runtime-package-lock.json
+            /docker/redis-rest/package.json
+            /docker/redis-rest/package-lock.json
+            /docker/resilience-validation/package.json
+            /docker/resilience-validation/package-lock.json
             /workers/railway-reconcile-control/package.json
             /workers/railway-reconcile-control/package-lock.json
             /workers/api-cors-preflight/package.json
@@ -135,6 +139,28 @@ jobs:
             --workspace "docker" \
             --package-json "docker/runtime-package.json" \
             --lockfile "docker/runtime-package-lock.json"
+      - name: Audit docker/redis-rest/package-lock.json
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        env:
+          AUDIT_STATUS_FILE: ${{ runner.temp }}/audit-status/docker-redis-rest.txt
+        run: |
+          mkdir -p "${{ runner.temp }}/audit-status"
+          node .github/scripts/audit-production-dependencies.mjs \
+            --workspace "docker/redis-rest" \
+            --package-json "docker/redis-rest/package.json" \
+            --lockfile "docker/redis-rest/package-lock.json"
+      - name: Audit docker/resilience-validation/package-lock.json
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        env:
+          AUDIT_STATUS_FILE: ${{ runner.temp }}/audit-status/resilience-validation.txt
+        run: |
+          mkdir -p "${{ runner.temp }}/audit-status"
+          node .github/scripts/audit-production-dependencies.mjs \
+            --workspace "docker/resilience-validation" \
+            --package-json "docker/resilience-validation/package.json" \
+            --lockfile "docker/resilience-validation/package-lock.json"
       - name: Audit workers/railway-reconcile-control/package-lock.json
         if: ${{ !cancelled() }}
         timeout-minutes: 10
@@ -251,7 +277,7 @@ jobs:
           RUST_RESULT: ${{ needs.audit-rust.result }}
           # Names must match the audit-lockfile steps exactly; the
           # ci-workflow-coverage test asserts they do.
-          AUDIT_NAMES: 'root scripts consumer-prices-core blog-site pro-test docker-runtime railway-reconcile-control api-cors-preflight verification-desk zapier'
+          AUDIT_NAMES: 'root scripts consumer-prices-core blog-site pro-test docker-runtime docker-redis-rest resilience-validation railway-reconcile-control api-cors-preflight verification-desk zapier'
           FAIL_ON_OUTAGE: ${{ github.event_name == 'schedule' && '1' || '0' }}
         run: |
           # On a run this workflow's concurrency group evicted (#8443), this

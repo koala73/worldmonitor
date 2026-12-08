@@ -127,7 +127,7 @@ worldmonitor list cyber                   # list documented REST operations from
 | `--timeout <ms>` | Request timeout (default `30000`) |
 | `--theme <id>`, `--no-anim`, `--fps <n>` | Terminal dashboard only ([options](/cli-dashboard#options)); other commands pass them to the API |
 | `--hosted`, `--port <n>`, `--no-open`, `--url <url>` | `web` command only; other commands pass them to the API |
-| `--raw` | Print the response body verbatim |
+| `--raw` | Print the response body verbatim. On a terminal, control characters print as `\uXXXX` escapes |
 | `--compact` | Print single-line JSON |
 | `-h, --help` · `-v, --version` | Help / version |
 

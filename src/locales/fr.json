@@ -6057,7 +6057,6 @@
           "confirmTurnOff": "Désactiver la connexion depuis Claude ? Les membres déjà connectés conservent l'accès jusqu'à une heure.",
           "errors": {
             "invalid": "Entrez une URL d'émetteur Claude au format https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Un autre compte World Monitor fait déjà confiance à cet émetteur. Contactez le support.",
             "limit": "Ce compte fait déjà confiance au maximum de 10 émetteurs. Supprimez-en un d'abord.",
             "failed": "Impossible de mettre à jour la connexion depuis Claude. Réessayez.",
             "loadFailed": "Impossible de charger les paramètres de connexion depuis Claude."

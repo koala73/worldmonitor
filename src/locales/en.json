@@ -6031,7 +6031,6 @@
           "confirmTurnOff": "Turn off sign-in from Claude? Members who already signed in keep access for up to an hour.",
           "errors": {
             "invalid": "Enter a Claude issuer URL in the form https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Another World Monitor account already trusts this issuer. Contact support.",
             "limit": "This account already trusts the maximum of 10 issuers. Remove one first.",
             "failed": "Could not update sign-in from Claude. Try again.",
             "loadFailed": "Could not load the sign-in from Claude settings."

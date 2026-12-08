@@ -36,7 +36,7 @@ async function postConvex(path: string, body: Record<string, unknown>): Promise<
 
 export type EmaResolveResult = { kind: 'found'; accountId: string } | { kind: 'not_found' } | EmaTransient;
 
-/** Is `issuer` (optionally scoped by `aud_tenant`) registered by exactly one usable workspace? */
+/** The usable workspace `aud_tenant` names among `issuer`'s registrations; without it, the only or tenant-less-proven one. */
 export async function resolveEmaWorkspace(issuer: string, audTenant: string | undefined): Promise<EmaResolveResult> {
   const data = await postConvex('/api/internal-ema-resolve', { issuer, audTenant });
   if (!data || !('accountId' in data)) return { kind: 'transient' };
@@ -86,14 +86,14 @@ export async function getEmaSetupContext(userId: string): Promise<EmaSetupContex
 
 export type EmaApplySetupResult =
   | { kind: 'ok'; audTenant: string }
-  | { kind: 'refused'; error: 'access_denied' | 'issuer_in_use' | 'invalid_issuer' }
+  | { kind: 'refused'; error: 'access_denied' | 'invalid_issuer' }
   | EmaTransient;
 
 export async function applyEmaSetup(userId: string, accountId: string, issuer: string): Promise<EmaApplySetupResult> {
   const data = await postConvex('/api/internal-ema-apply-setup', { userId, accountId, issuer });
   if (!data) return { kind: 'transient' };
   if (data.ok === true && typeof data.audTenant === 'string') return { kind: 'ok', audTenant: data.audTenant };
-  if (data.ok === false && (data.error === 'access_denied' || data.error === 'issuer_in_use' || data.error === 'invalid_issuer')) {
+  if (data.ok === false && (data.error === 'access_denied' || data.error === 'invalid_issuer')) {
     return { kind: 'refused', error: data.error };
   }
   return { kind: 'transient' };
