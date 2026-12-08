@@ -440,6 +440,7 @@ export class EventHandlerManager implements AppModule {
   private d0EvaluatedUserIds = new Set<string>();
   private softWallFollowConfirmTimer: number | null = null;
   private softWallFollowInFlight = false;
+  private workspaceSaveDeferTimer: number | null = null;
   private d0InFlightUserIds = new Set<string>();
   private authSessionGen = 0;
   private lastAuthUserId: string | null = null;
@@ -781,6 +782,10 @@ export class EventHandlerManager implements AppModule {
     if (this.softWallFollowConfirmTimer !== null) {
       window.clearTimeout(this.softWallFollowConfirmTimer);
       this.softWallFollowConfirmTimer = null;
+    }
+    if (this.workspaceSaveDeferTimer !== null) {
+      window.clearInterval(this.workspaceSaveDeferTimer);
+      this.workspaceSaveDeferTimer = null;
     }
     document.querySelector('.wm-follow-confirm-toast')?.remove();
     this.d0InFlightUserIds.clear();
@@ -3728,18 +3733,49 @@ export class EventHandlerManager implements AppModule {
     if (this.ctx.isDestroyed || this.ctx.isDesktopApp) return;
     const auth = getAuthState();
     if (auth.isPending || auth.user) return;
-    if (isModalOpen(document) || isWorkspaceSavePillPresent(document)) return;
+    if (isWorkspaceSavePillPresent(document)) return;
     if (!recordAnonymousWorkspaceCustomization(kind)) return;
-    mountWorkspaceSavePill({
-      openSignUp: () => {
-        void import('@/services/clerk')
-          .then((clerk) => {
-            if (typeof clerk.openSignUp === 'function') clerk.openSignUp();
-            else clerk.openSignIn();
-          })
-          .catch(() => {});
-      },
-    });
+
+    const mountNow = (): void => {
+      if (this.ctx.isDestroyed || this.ctx.isDesktopApp) return;
+      const currentAuth = getAuthState();
+      if (currentAuth.isPending || currentAuth.user) return;
+      if (isWorkspaceSavePillPresent(document)) return;
+      mountWorkspaceSavePill({
+        openSignUp: () => {
+          void import('@/services/clerk')
+            .then((clerk) => {
+              if (typeof clerk.openSignUp === 'function') clerk.openSignUp();
+              else clerk.openSignIn();
+            })
+            .catch(() => {});
+        },
+      });
+    };
+
+    if (!isModalOpen(document)) {
+      mountNow();
+      return;
+    }
+
+    if (this.workspaceSaveDeferTimer !== null) return;
+    const deadline = Date.now() + 60_000;
+    this.workspaceSaveDeferTimer = window.setInterval(() => {
+      if (this.ctx.isDestroyed || Date.now() > deadline) {
+        if (this.workspaceSaveDeferTimer !== null) {
+          window.clearInterval(this.workspaceSaveDeferTimer);
+          this.workspaceSaveDeferTimer = null;
+        }
+        return;
+      }
+      if (!isModalOpen(document)) {
+        if (this.workspaceSaveDeferTimer !== null) {
+          window.clearInterval(this.workspaceSaveDeferTimer);
+          this.workspaceSaveDeferTimer = null;
+        }
+        mountNow();
+      }
+    }, 300);
   }
 
   private resumeSoftWallPostAuth(userId: string): void {
