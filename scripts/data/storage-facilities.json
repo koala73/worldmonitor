@@ -890,22 +890,7 @@
       "id": "prelude-flng", "name": "Prelude FLNG", "operator": "Shell",
       "facilityType": "lng_export", "country": "AU", "location": { "lat": -13.77, "lon": 123.33 },
       "capacityMtpa": 3.6, "workingCapacityUnit": "Mtpa", "inService": 2019,
-      "evidence": {
-        "physicalState": "operational",
-        "physicalStateSource": "press",
-        "operatorStatement": {
-          "text": "Hellenic Shipping News reported on 7 September 2026, citing Kpler and a project source, that Australia's 3.6 Mtpa Prelude FLNG completed its ~3.5-month planned maintenance turnaround and resumed LNG exports.",
-          "url": "https://www.hellenicshippingnews.com/restocking-demand-lower-chinese-domestic-gas-production-to-push-global-lng-prices-higher-as-hormuz-transits-remain-constrained/",
-          "date": "2026-09-07"
-        },
-        "commercialState": "under_contract",
-        "sanctionRefs": [],
-        "fillDisclosed": false,
-        "fillSource": null,
-        "lastEvidenceUpdate": "2026-09-07T00:00:00Z",
-        "classifierVersion": "v1",
-        "classifierConfidence": 0.8
-      }
+      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.8 }
     },
     "darwin-lng": {
       "id": "darwin-lng", "name": "Darwin LNG", "operator": "Santos / INPEX",
