@@ -18,13 +18,21 @@ test('the carrier list holds no ticker delisted by Star Bulk’s 2024 Eagle Bulk
 });
 
 test('a quote frozen for several sessions is dropped from the carriers and the score', () => {
-  const live = buildShippingStress([quote('BDRY', 1.9), quote('ZIM', 0.77), quote('MATX', -1.67), quote('SBLK', -0.16)]);
+  const live = buildShippingStress([quote('BDRY', 1.9), quote('ZIM', 0.77), quote('MATX', -1.67), quote('SBLK', -0.16)], MON_CLOSE);
   const withFrozen = buildShippingStress([
     quote('BDRY', 1.9), quote('ZIM', 0.77), quote('MATX', -1.67), quote('SBLK', -0.16),
     quote('EGLE', 0, MON_CLOSE - 6 * DAY_S),
-  ]);
+  ], MON_CLOSE);
   assert.deepEqual(withFrozen.carriers.map((c) => c.symbol), ['BDRY', 'ZIM', 'MATX', 'SBLK']);
   assert.equal(withFrozen.stressScore, live.stressScore);
+});
+
+test('stale singleton and entirely stale baskets yield no payload instead of re-stamping old quotes', () => {
+  assert.equal(buildShippingStress([quote('GNK', 0, MON_CLOSE - 6 * DAY_S)], MON_CLOSE), null);
+  assert.equal(buildShippingStress([
+    quote('BDRY', 0, MON_CLOSE - 6 * DAY_S),
+    quote('ZIM', 0, MON_CLOSE - 7 * DAY_S),
+  ], MON_CLOSE), null);
 });
 
 test('a quote with no valid trade time is dropped because its freshness cannot be shown', () => {
@@ -35,29 +43,29 @@ test('a quote with no valid trade time is dropped because its freshness cannot b
     quote('SBLK', 0, null),
     untimed('MATX', 0),
     quote('BDRY', 0, 0),
-  ]);
+  ], MON_CLOSE);
   assert.deepEqual(stress.carriers.map((c) => c.symbol), ['ZIM']);
   assert.equal(stress.stressScore, 31);
-  assert.equal(buildShippingStress([untimed('ZIM', 3), quote('SBLK', -1, 0), quote('MATX', 0, null)]), null);
+  assert.equal(buildShippingStress([untimed('ZIM', 3), quote('SBLK', -1, 0), quote('MATX', 0, null)], MON_CLOSE), null);
 });
 
 test('a carrier that last traded on Friday still counts on Tuesday after a 3-day holiday weekend', () => {
-  const stress = buildShippingStress([quote('ZIM', 3), quote('BDRY', -1, MON_CLOSE - 4.1 * DAY_S)]);
+  const stress = buildShippingStress([quote('ZIM', 3), quote('BDRY', -1, MON_CLOSE - 4.1 * DAY_S)], MON_CLOSE);
   assert.deepEqual(stress.carriers.map((c) => c.symbol), ['ZIM', 'BDRY']);
   assert.equal(stress.stressScore, 37);
   assert.equal(stress.stressLevel, 'moderate');
 });
 
 test('the score averages carrier moves: a flat market is moderate, a sell-off is elevated', () => {
-  const flat = buildShippingStress([quote('ZIM', 0), quote('SBLK', 0)]);
+  const flat = buildShippingStress([quote('ZIM', 0), quote('SBLK', 0)], MON_CLOSE);
   assert.equal(flat.stressScore, 40);
   assert.equal(flat.stressLevel, 'moderate');
-  assert.equal(buildShippingStress([quote('ZIM', -5), quote('SBLK', -5)]).stressLevel, 'elevated');
-  assert.deepEqual(buildShippingStress([quote('ZIM', 2.346)]).carriers, [
+  assert.equal(buildShippingStress([quote('ZIM', -5), quote('SBLK', -5)], MON_CLOSE).stressLevel, 'elevated');
+  assert.deepEqual(buildShippingStress([quote('ZIM', 2.346)], MON_CLOSE).carriers, [
     { symbol: 'ZIM', name: 'ZIM Integrated Shipping', carrierType: 'carrier', price: 10, changePct: 2.35, sparkline: [10, 10] },
   ]);
 });
 
 test('no quotes yields no payload so the relay keeps the last good key', () => {
-  assert.equal(buildShippingStress([]), null);
+  assert.equal(buildShippingStress([], MON_CLOSE), null);
 });

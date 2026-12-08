@@ -19,10 +19,11 @@ function hasValidTradeTime(quote) {
   return Number.isFinite(quote.lastTradeAt) && quote.lastTradeAt > 0;
 }
 
-function buildShippingStress(entries) {
+function buildShippingStress(entries, nowSec = Date.now() / 1000) {
   const newestTradeAt = Math.max(...entries.filter(({ quote }) => hasValidTradeTime(quote)).map(({ quote }) => quote.lastTradeAt));
+  const referenceTradeAt = Math.max(nowSec, newestTradeAt);
   const carriers = entries
-    .filter(({ quote }) => hasValidTradeTime(quote) && newestTradeAt - quote.lastTradeAt <= MAX_LAST_TRADE_LAG_S)
+    .filter(({ quote }) => hasValidTradeTime(quote) && referenceTradeAt - quote.lastTradeAt <= MAX_LAST_TRADE_LAG_S)
     .map(({ carrier, quote }) => ({
       symbol: carrier.symbol,
       name: carrier.name,
