@@ -892,17 +892,17 @@
       "capacityMtpa": 3.6, "workingCapacityUnit": "Mtpa", "inService": 2019,
       "evidence": {
         "physicalState": "operational",
-        "physicalStateSource": "regulator",
+        "physicalStateSource": "press",
         "operatorStatement": {
-          "text": "NOPSEMA accepted Shell Australia's revised Environment Plan on 27 July 2026 for steady-state operation and production at Prelude FLNG, which resumed LNG cargo loadings in September 2026 after scheduled maintenance.",
-          "url": "https://info.nopsema.gov.au/environment_plans/731/show_public",
-          "date": "2026-07-27"
+          "text": "Hellenic Shipping News reported on 7 September 2026, citing Kpler and a project source, that Australia's 3.6 Mtpa Prelude FLNG completed its ~3.5-month planned maintenance turnaround and resumed LNG exports.",
+          "url": "https://www.hellenicshippingnews.com/restocking-demand-lower-chinese-domestic-gas-production-to-push-global-lng-prices-higher-as-hormuz-transits-remain-constrained/",
+          "date": "2026-09-07"
         },
         "commercialState": "under_contract",
         "sanctionRefs": [],
         "fillDisclosed": false,
         "fillSource": null,
-        "lastEvidenceUpdate": "2026-07-27T00:00:00Z",
+        "lastEvidenceUpdate": "2026-09-07T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.8
       }
