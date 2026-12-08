@@ -590,7 +590,7 @@ const CRYPTO_LABELS: ReadonlyMap<string, string> = new Map(
 const CRYPTO_ALIASES: ReadonlyMap<string, string> = new Map([['BTC', 'btc'], ['ETH', 'eth ether']]);
 const CRYPTO_WORDS = 'crypto cryptocurrency cryptocurrencies';
 const CRYPTO_WORD_TOKENS = tokenizeForMatch(CRYPTO_WORDS);
-const CRYPTO_CUES = tokenizeForMatch(`${[...CRYPTO_LABELS.values()].join(' ')} ${[...CRYPTO_ALIASES.values()].join(' ')} ${CRYPTO_WORDS}`);
+const CRYPTO_COIN_CUES = tokenizeForMatch(`${[...CRYPTO_LABELS.values()].join(' ')} ${[...CRYPTO_ALIASES.values()].join(' ')}`);
 
 // The dollar index is a gold driver in market:gold-extended:v1 (seed-commodity-quotes.mjs).
 const DXY_SYMBOL = 'DX-Y.NYB';
@@ -598,7 +598,7 @@ const DXY_WORDS = 'dxy dollar greenback';
 const DXY_CUES = tokenizeForMatch(DXY_WORDS);
 
 function namesCrypto(keywords: string[]): boolean {
-  return findMatchingKeywords(CRYPTO_CUES, keywords).length > 0;
+  return findMatchingKeywords(CRYPTO_COIN_CUES, keywords).length > 0 || findMatchingKeywords(CRYPTO_WORD_TOKENS, keywords).length > 0;
 }
 
 function namesDollarIndex(keywords: string[]): boolean {
@@ -613,11 +613,14 @@ function cryptoRows(payload: unknown): QuoteRow[] {
   }));
 }
 
-/** The coins a question names; "crypto" alone lists the seed's leading coins. */
+/**
+ * The coins a question names, and only those: the seed drops a coin missing
+ * upstream, and a neighbour's line must not stand in for it (#12108 review).
+ * "crypto" with no coin named lists the seed's leading coins.
+ */
 function selectCrypto(payload: unknown, keywords: string[]): QuoteRow[] {
   const rows = cryptoRows(payload);
-  const named = selectQuotes(rows, keywords, 0);
-  if (named.length) return named;
+  if (findMatchingKeywords(CRYPTO_COIN_CUES, keywords).length) return selectQuotes(rows, keywords, 0);
   return findMatchingKeywords(CRYPTO_WORD_TOKENS, keywords).length ? rows.slice(0, MAX_NAMED_QUOTES) : [];
 }
 
@@ -629,7 +632,7 @@ function dollarIndexRows(goldExtended: unknown): QuoteRow[] {
   if (!dxy || !price) return [];
   return [{
     symbol: DXY_SYMBOL, rawSymbol: DXY_SYMBOL, label: 'US Dollar Index', sign: '', price, change: safeNum(dxy.changePct),
-    priceAt: null, mayBeKept: false, spotDate: null, searchText: DXY_WORDS,
+    priceAt: null, mayBeKept: false, spotDate: null, searchText: DXY_WORDS, aliasText: '',
   }];
 }
 
@@ -946,8 +949,10 @@ interface QuoteRow {
    * stores the date as UTC midnight, which in New York is the evening before.
    */
   spotDate: string | null;
-  /** Symbol, label and aliases: what a question may call this instrument. */
+  /** Symbol and label: the instrument's own names. */
   searchText: string;
+  /** Words shared with other instruments ("oil", "european"); they rank after the own names. */
+  aliasText: string;
   /** A fixed note on what the change covers, in place of a session label. */
   session?: string;
 }
@@ -970,20 +975,29 @@ function quoteRows(payload: unknown, labels: ReadonlyMap<string, string> | null,
     const configured = labels?.get(rawSymbol);
     const payloadName = sanitizeForPromptLine(safeStr(quote.name));
     const label = configured ? sanitizeForPromptLine(configured) : (payloadName && payloadName !== symbol ? payloadName : '');
-    const aliases = (INSTRUMENT_ALIASES.get(rawSymbol) ?? []).join(' ');
+    const aliasText = (INSTRUMENT_ALIASES.get(rawSymbol) ?? []).join(' ');
     const observedAt = typeof quote.priceAt === 'number' && Number.isFinite(quote.priceAt) && quote.priceAt > 0 ? quote.priceAt : null;
     const spotDate = observedAt !== null && quote.priceBasis === 'spot' ? new Date(observedAt).toISOString().slice(0, 10) : null;
     const priceAt = spotDate === null ? observedAt : null;
-    rows.push({ symbol, rawSymbol, label, sign: quoteCurrencySign(rawSymbol), price, change, priceAt, mayBeKept, spotDate, searchText: `${symbol} ${label} ${aliases}` });
+    rows.push({ symbol, rawSymbol, label, sign: quoteCurrencySign(rawSymbol), price, change, priceAt, mayBeKept, spotDate, searchText: `${symbol} ${label}`, aliasText });
   }
   return rows;
 }
 
-/** Quotes the question names first (capped), then the seed's leading quotes. */
+function matches(text: string, keywords: string[]): boolean {
+  return findMatchingKeywords(tokenizeForMatch(text), keywords).length > 0;
+}
+
+/**
+ * Quotes the question names first (capped), then the seed's leading quotes.
+ * An instrument named by its own symbol or label ranks ahead of one matched by
+ * a shared alias, so "ASML compared with European stocks" keeps ASML when the
+ * seven European indices come first in the seed (#12108 review).
+ */
 function selectQuotes(rows: QuoteRow[], keywords: string[], defaultCount: number): QuoteRow[] {
-  const named = keywords.length > 0
-    ? rows.filter((r) => findMatchingKeywords(tokenizeForMatch(r.searchText), keywords).length > 0).slice(0, MAX_NAMED_QUOTES)
-    : [];
+  const own = keywords.length > 0 ? rows.filter((r) => matches(r.searchText, keywords)) : [];
+  const aliased = keywords.length > 0 ? rows.filter((r) => !own.includes(r) && matches(r.aliasText, keywords)) : [];
+  const named = [...own, ...aliased].slice(0, MAX_NAMED_QUOTES);
   const rest = rows.filter((r) => !named.includes(r));
   return [...named, ...rest.slice(0, defaultCount)];
 }
