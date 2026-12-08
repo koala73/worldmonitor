@@ -337,7 +337,29 @@ function normalizeFinishReason(finishReason: string | null): string | null {
   return normalized || null;
 }
 
-type StreamTermination = 'complete' | 'length' | 'truncated';
+// Finish reasons that mean the model ended its answer on its own terms.
+const NORMAL_FINISH_REASONS = new Set([
+  'stop',
+  'end_turn',
+  'stop_sequence',
+  'tool_calls',
+  'function_call',
+]);
+
+// A provider safety filter or model refusal cut the answer; the text sent so
+// far is not a finished answer (OpenRouter relays Gemini SAFETY as content_filter).
+const REFUSAL_FINISH_REASONS = new Set([
+  'content_filter',
+  'safety',
+  'recitation',
+  'blocklist',
+  'prohibited_content',
+  'spii',
+  'image_safety',
+  'refusal',
+]);
+
+type StreamTermination = 'complete' | 'length' | 'refusal' | 'truncated';
 
 function classifyOpenAiStreamTermination(
   providerDone: boolean,
@@ -345,8 +367,8 @@ function classifyOpenAiStreamTermination(
 ): StreamTermination {
   if (finishReason !== null) {
     if (TOKEN_LIMIT_FINISH_REASONS.has(finishReason)) return 'length';
-    if (finishReason === 'error') return 'truncated';
-    return 'complete';
+    if (REFUSAL_FINISH_REASONS.has(finishReason)) return 'refusal';
+    return NORMAL_FINISH_REASONS.has(finishReason) ? 'complete' : 'truncated';
   }
   return providerDone ? 'complete' : 'truncated';
 }

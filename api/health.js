@@ -577,7 +577,7 @@ const STANDALONE_KEYS = {
   // single-payload shape as militaryCii; health checks existence + freshness.
   wildfiresSummary:      'wildfire:fires-summary:v1',
   // Derived by both UCDP writers (ais-relay.cjs, seed-ucdp-events.mjs) from
-  // canonical `countryDays` (#12132): per-country monthly events and deaths so
+  // the window's `classificationDays` (#12132): per-country monthly events and UCDP best-estimate deaths so
   // WM Analyst can answer country totals without reading the ~1.5 MB key.
   ucdpCountryMonths:     'conflict:ucdp-country-months:v1',
   globalTendersSam:             'economic:global-tenders:v1:source:sam',
