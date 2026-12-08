@@ -74,16 +74,16 @@ function isIdentifiedUcdpParty(side: string): boolean {
 // carries a mirror of this function (it cannot import from src/ — Railway builds
 // seeders from a scripts-only root, #5268), and the parity test pins them equal.
 // Both inputs cover the seeder's whole window and key each event by where it
-// happened: `countryDays` sets the intensity, and `partyMonths` names the sides of
+// happened: `classificationDays` sets the intensity, and `partyMonths` names the sides of
 // the deadliest identified dyad.
 export function deriveUcdpClassifications(
-  countryDays: UcdpCountryDays | undefined,
+  classificationDays: UcdpCountryDays | undefined,
   partyMonths: UcdpPartyMonth[] | undefined,
   now = Date.now(),
 ): Map<string, UcdpConflictStatus> {
   const result = new Map<string, UcdpConflictStatus>();
 
-  for (const [country, days] of Object.entries(countryDays ?? {})) {
+  for (const [country, days] of Object.entries(classificationDays ?? {})) {
     let totalDeaths = 0;
     let eventCount = 0;
     let latestDayMs: number | undefined;

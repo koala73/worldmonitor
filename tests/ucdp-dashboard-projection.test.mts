@@ -75,9 +75,9 @@ function fixture(): any[] {
 test('seeder classifier is identical to the client classifier (drift guard)', () => {
   const events = fixture();
 
-  const { countryDays, partyMonths } = windowOf(events);
-  const fromSeeder = classifyUcdpEvents(countryDays, partyMonths, NOW);
-  const fromClient = deriveUcdpClassifications(countryDays, partyMonths, NOW);
+  const { classificationDays, partyMonths } = windowOf(events);
+  const fromSeeder = classifyUcdpEvents(classificationDays, partyMonths, NOW);
+  const fromClient = deriveUcdpClassifications(classificationDays, partyMonths, NOW);
 
   assert.deepEqual(
     Object.keys(fromSeeder).sort(),
@@ -96,8 +96,8 @@ test('seeder classifier is identical to the client classifier (drift guard)', ()
 
 test('classifier honours the trailing-2-year window', () => {
   const events = fixture();
-  const { countryDays, partyMonths } = windowOf(events);
-  const c = classifyUcdpEvents(countryDays, partyMonths, NOW);
+  const { classificationDays, partyMonths } = windowOf(events);
+  const c = classifyUcdpEvents(classificationDays, partyMonths, NOW);
   // Staleland's 50 high-death events are all >2y old ⇒ nothing recent ⇒ 'none'.
   assert.equal(c.Staleland.intensity, 'none');
   assert.equal(c.Warland.intensity, 'war');      // 5 × 400 = 2000 deaths > 1000
@@ -108,12 +108,26 @@ test('classifier honours the trailing-2-year window', () => {
 
 test('classifies from the full per-country counts, not the capped event rows (#12131)', () => {
   const events = fixture().filter(e => e.country === 'Countryland');
-  const { countryDays, partyMonths } = windowOf(events);
+  const { classificationDays, partyMonths } = windowOf(events);
   const capped = events.slice(0, 5);
   const expected = { location: 'Countryland', intensity: 'war', year: 2026, sideA: 'MilA', sideB: 'MilB' };
-  assert.deepEqual(classifyUcdpEvents(countryDays, partyMonths, NOW).Countryland, expected);
-  assert.deepEqual(deriveUcdpClassifications(countryDays, partyMonths, NOW).get('Countryland'), expected);
-  assert.deepEqual(compactUcdpDashboardPayload({ events: capped, countryDays, partyMonths }, NOW).classifications.Countryland, expected);
+  assert.deepEqual(classifyUcdpEvents(classificationDays, partyMonths, NOW).Countryland, expected);
+  assert.deepEqual(deriveUcdpClassifications(classificationDays, partyMonths, NOW).get('Countryland'), expected);
+  assert.deepEqual(compactUcdpDashboardPayload({ events: capped, classificationDays, partyMonths }, NOW).classifications.Countryland, expected);
+});
+
+test('classifies the full window using reported fatalities at the war threshold', () => {
+  for (const [deaths, intensity] of [[1000, 'minor'], [1001, 'war']] as const) {
+    const events = Array.from({ length: 11 }, (_, i) => ({
+      country: 'Example', dateStart: NOW, deathsBest: i === 0 ? deaths : 0,
+    }));
+    const summary = windowOf(events);
+    assert.equal(summary.countryDays.Example[0][2], deaths + 10);
+    const projection = compactUcdpDashboardPayload({ events: [], ...summary }, NOW);
+    assert.equal(projection.classifications.Example.intensity, intensity);
+    assert.equal('classificationDays' in projection, false);
+    assert.equal(deriveUcdpClassifications(summary.classificationDays, summary.partyMonths, NOW).get('Example')?.intensity, intensity);
+  }
 });
 
 test('names the identified sides from events located in the same country as the counts', () => {
@@ -122,11 +136,11 @@ test('names the identified sides from events located in the same country as the 
     { country: 'Israel', dateStart: NOW - DAY, deathsBest: 2, sideA: 'Government of Israel', sideB: 'Hezbollah' },
     { country: 'Israel', dateStart: NOW - DAY, deathsBest: 30, sideA: 'XXX666', sideB: 'XXX666' },
   ];
-  const { countryDays, partyMonths } = windowOf(located);
-  const c = classifyUcdpEvents(countryDays, partyMonths, NOW);
+  const { classificationDays, partyMonths } = windowOf(located);
+  const c = classifyUcdpEvents(classificationDays, partyMonths, NOW);
   assert.equal(c.Israel.sideB, 'Hezbollah');
   assert.equal(c.Palestine.sideB, 'Hamas');
-  assert.deepEqual(deriveUcdpClassifications(countryDays, partyMonths, NOW).get('Palestine'), c.Palestine);
+  assert.deepEqual(deriveUcdpClassifications(classificationDays, partyMonths, NOW).get('Palestine'), c.Palestine);
 });
 
 // ── THE PANEL CONTRACT ──────────────────────────────────────────────────────
@@ -164,8 +178,8 @@ test('keeps the newest N rows PER violence type, in publish order', () => {
 
 test('projection shrinks the payload while preserving every displayed number', () => {
   const events = fixture();
-  const { countryDays, partyMonths } = windowOf(events);
-  const full = { events, countryDays, partyMonths, fetchedAt: NOW, version: '25.1', totalRaw: 9999, filteredCount: events.length };
+  const { countryDays, classificationDays, partyMonths } = windowOf(events);
+  const full = { events, countryDays, classificationDays, partyMonths, fetchedAt: NOW, version: '25.1', totalRaw: 9999, filteredCount: events.length };
   const compact = compactUcdpDashboardPayload(full, NOW);
 
   assert.ok(compact.events.length < events.length, 'events must be capped');
@@ -174,7 +188,7 @@ test('projection shrinks the payload while preserving every displayed number', (
   assert.deepEqual(compact.aggregates, summarizeUcdpEvents(events));
   assert.equal('countryDays' in compact, false);
   assert.equal('partyMonths' in compact, false);
-  assert.deepEqual(compact.classifications, classifyUcdpEvents(countryDays, partyMonths, NOW));
+  assert.deepEqual(compact.classifications, classifyUcdpEvents(classificationDays, partyMonths, NOW));
   // Passthrough metadata is preserved.
   assert.equal(compact.version, '25.1');
   assert.equal(compact.fetchedAt, NOW);

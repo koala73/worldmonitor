@@ -3547,7 +3547,7 @@ async function seedUcdpEvents() {
     if (ok) {
       try {
         const { compactUcdpDashboardPayload, UCDP_BOOTSTRAP_KEY, UCDP_BOOTSTRAP_META_KEY } = await import('./_ucdp-dashboard.mjs');
-        const compact = compactUcdpDashboardPayload(payload);
+        const compact = compactUcdpDashboardPayload({ ...payload, classificationDays: summary.classificationDays });
         if (!await upstashSet(UCDP_BOOTSTRAP_KEY, compact, UCDP_TTL_SECONDS)) throw new Error('projection SET failed');
         if (!await upstashSet(UCDP_BOOTSTRAP_META_KEY, { fetchedAt: Date.now(), recordCount: compact.events.length }, 604800)) {
           throw new Error('projection seed-meta SET failed');

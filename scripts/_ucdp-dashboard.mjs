@@ -5,7 +5,7 @@
  * bootstrap slow tier that EVERY client downloads on EVERY boot. Nothing renders
  * 2,000 events. Each dashboard consumer wants a different projection:
  *
- *   1. CII  — `deriveUcdpClassifications` folds the full-window `countryDays`
+ *   1. CII  — `deriveUcdpClassifications` folds the full-window `classificationDays`
  *             counts into a per-country conflict status. Derived, not displayed.
  *   2. panel — `UcdpEventsPanel` renders `filtered.slice(0, 50)` per violence-type
  *             tab (150 rows max), but computes its tab counts and total-deaths
@@ -79,13 +79,13 @@ function isIdentifiedUcdpParty(side) {
  * Pinned by tests/ucdp-dashboard-projection.test.mts — do not edit one alone.
  *
  * Both inputs cover the seeder's whole window and key each event by where it
- * happened: `countryDays` ([UTC day, events, deaths]) sets the intensity, and
+ * happened: `classificationDays` ([UTC day, events, reported deaths]) sets the intensity, and
  * `partyMonths` names the sides of the deadliest identified dyad.
  */
-export function classifyUcdpEvents(countryDays, partyMonths, nowMs = Date.now()) {
+export function classifyUcdpEvents(classificationDays, partyMonths, nowMs = Date.now()) {
   const result = {};
 
-  for (const [country, days] of Object.entries(countryDays ?? {})) {
+  for (const [country, days] of Object.entries(classificationDays ?? {})) {
     let totalDeaths = 0;
     let eventCount = 0;
     let latestDayMs;
@@ -211,7 +211,7 @@ export function compactUcdpDashboardPayload(payload, nowMs = Date.now(), rowsPer
 
   const events = payload.events;
   // countryDays and dailyTotals (about 85 KB) feed the CII, not the panel.
-  const { countryDays, dailyTotals: _dailyTotals, partyMonths, ...panelPayload } = payload;
+  const { classificationDays, countryDays: _countryDays, dailyTotals: _dailyTotals, partyMonths, ...panelPayload } = payload;
   const exposure = selectUcdpExposureRows(events);
   return {
     ...panelPayload,
@@ -220,7 +220,7 @@ export function compactUcdpDashboardPayload(payload, nowMs = Date.now(), rowsPer
     exposureCoverage: exposure.coverage,
     // Everything the UI derives from the full set, precomputed so the capped
     // array cannot change what the user sees.
-    classifications: classifyUcdpEvents(countryDays, partyMonths, nowMs),
+    classifications: classifyUcdpEvents(classificationDays, partyMonths, nowMs),
     aggregates: summarizeUcdpEvents(events),
     totalEvents: events.length,
   };

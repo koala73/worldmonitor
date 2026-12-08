@@ -387,7 +387,7 @@ async function main() {
   // must not fail the canonical publish; bootstrap falls back to reporting the key
   // missing and the client re-fetches from the RPC.
   try {
-    const compact = compactUcdpDashboardPayload(payload);
+    const compact = compactUcdpDashboardPayload({ ...payload, classificationDays: summary.classificationDays });
     const compactBody = JSON.stringify(['SET', UCDP_BOOTSTRAP_KEY, JSON.stringify(compact), 'EX', 86400]);
     const compactResp = await fetch(redisUrl, {
       method: 'POST',
