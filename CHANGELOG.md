@@ -4,6 +4,10 @@ All notable changes to World Monitor are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **The energy shock scenario is now a PRO feature**: `GET /api/intelligence/v1/compute-energy-shock` and the Shock Scenario widget in the country Energy section require a PRO plan. The scenario is the model the PRO country cost shock reports from, and it was readable without a plan. Calls without PRO access return `401` or `403`.
+
 ## [2.11.11] - 2026-12-07
 
 ### Added

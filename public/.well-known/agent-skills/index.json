@@ -7,7 +7,7 @@
       "type": "skill-md",
       "description": "Model oil or gas supply shock exposure for a country and chokepoint. Use when the user asks how an energy disruption could affect fuel supply, strategic cover, or product deficits.",
       "url": "https://worldmonitor.app/.well-known/agent-skills/assess-energy-shock/SKILL.md",
-      "digest": "sha256:a2bc737ec869901341967090a691edab2bd243197ecc928895b5de8b7a4419d4"
+      "digest": "sha256:7850bbde5a4729427b9dbcab366ef75fad00a9d5e575a49193c63fe3a02d7156"
     },
     {
       "name": "check-airport-delays",

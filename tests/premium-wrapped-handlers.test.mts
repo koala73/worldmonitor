@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -36,7 +36,7 @@ function rpcRoutes(): Map<string, string> {
 }
 
 function routeForHandlerFile(file: string): string | null {
-  const match = /^server\/worldmonitor\/([^/]+)\/(v\d+)\/([^/]+)\.ts$/.exec(relative(root, file));
+  const match = /^server\/worldmonitor\/([^/]+)\/(v\d+)\/([^/]+)\.ts$/.exec(relative(root, file).split(sep).join('/'));
   return match ? `/api/${match[1]}/${match[2]}/${match[3]}` : null;
 }
 
