@@ -1010,6 +1010,37 @@ describe('renderBriefMagazine — Share button (non-public views)', () => {
       'hostile quotes are HTML-escaped in data-share-url',
     );
   });
+
+  it('reserves top clearance above the page counter when Share button renders', () => {
+    const env = envelope();
+    const withShare = renderBriefMagazine(env, { shareUrl: SHARE_URL });
+    const withoutShare = renderBriefMagazine(env);
+    const publicHtml = renderBriefMagazine(env, { publicMode: true, shareUrl: SHARE_URL });
+
+    assert.ok(withShare.includes('<body class="has-share">'), 'has-share class set when Share renders');
+    assert.ok(withoutShare.includes('<body>'), 'plain body when Share is absent');
+    assert.ok(!withoutShare.includes('<body class="has-share">'), 'no has-share body class when Share is absent');
+    assert.ok(publicHtml.includes('<body>'), 'plain body on public view');
+
+    const css = withShare.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? '';
+    assert.match(css, /--share-top:\s*max\(10px,\s*1\.5vh\);/);
+    assert.match(css, /--share-band:\s*calc\(var\(--share-top\) \+ 40px\);/);
+    assert.match(
+      css,
+      /body\.has-share \.page \{\s*border-top: var\(--share-band\) solid transparent;\s*padding-top: max\(8px, calc\(6vh - var\(--share-band\)\)\);\s*\}/,
+    );
+    assert.match(css, /body\.has-share \.cover\.back \{\s*padding-top: 0; padding-bottom: 6vh;\s*\}/);
+    assert.match(css, /body\.has-share \.cover\.back \.meta-bottom \{\s*position: static; margin-top: 2vh; padding: 0;\s*\}/);
+    assert.match(css, /body\.has-share \.page-number \{\s*top: max\(4px, calc\(5vh - var\(--share-band\)\)\);\s*\}/);
+    assert.match(
+      css,
+      /@media \(max-width: 640px\) \{[\s\S]*?body\.has-share \.page \{\s*padding-top: max\(8px, calc\(5vh - var\(--share-band\)\)\);\s*\}[\s\S]*?body\.has-share \.page-number \{\s*top: max\(4px, calc\(4vh - var\(--share-band\)\)\);\s*\}/,
+    );
+    assert.match(
+      css,
+      /\.wm-share \{[^}]*top: var\(--share-top\); inset-inline-end: 4vw;[^}]*font-size: clamp\(11px, 0\.8vw, 14px\);[^}]*line-height: 1\.2;/,
+    );
+  });
 });
 
 describe('renderBriefMagazine — publicMode', () => {

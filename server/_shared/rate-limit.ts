@@ -967,9 +967,11 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // way the entitlement lookup does. A frame mints once per 30-minute grant,
   // which leaves this budget almost entirely as headroom for shared egress IPs.
   '/api/embed/session': { limit: 60, window: '60 s' },
-  // Partner map frame. Public traffic uses the client IP; a verified grant uses
-  // its account owner so every display for one partner shares the same budget.
-  // The CDN absorbs most canonical public requests before this policy runs.
+  // Partner map frame, metered per client IP on both tiers. A grant is never
+  // the bucket key: anyone can mint one from the partner's published wme_ key,
+  // so an account-wide bucket would let one source starve that partner's
+  // displays. Keyed frames poll every 10 minutes, so one office IP fits about
+  // 1,200 displays. The CDN absorbs most canonical public requests first.
   '/api/embed/map-frame': { limit: 120, window: '60 s' },
   // Widget agent is a top-level edge proxy (api/widget-agent.ts) that spends a
   // frontier-model call on every POST. It does not flow through the gateway, so
