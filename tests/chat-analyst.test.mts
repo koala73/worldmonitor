@@ -4809,4 +4809,21 @@ describe('#12135 — gas storage section leads with EU-wide aggregate and preser
       emptyHarness.restore();
     }
   });
+
+  it('omits the day change and trend when the seeder could not compute a 1-day change', async () => {
+    const harness = withStubbedRedis({
+      [EU_GAS_STORAGE_KEY]: {
+        fillPct: 80.0,
+        fillPctChange1d: null,
+        trend: 'unknown',
+        updatedAt: '2026-12-06',
+      },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+      assert.equal(ctx.gasStorage, 'EU-wide: 80.0% (as of 2026-12-06)');
+    } finally {
+      harness.restore();
+    }
+  });
 });

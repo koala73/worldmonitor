@@ -1069,7 +1069,8 @@ function formatEuGasStorageAggregate(data: unknown): string | undefined {
     details.push(`${change > 0 ? '+' : ''}${change.toFixed(2)} pp 1d`);
   }
   const trend = sanitizeForPromptLine(safeStr(d.trend));
-  if (trend) details.push(trend);
+  // The seeder writes 'unknown' when it has no consecutive-day reading.
+  if (trend && trend !== 'unknown') details.push(trend);
   const date = sanitizeForPromptLine(safeStr(d.updatedAt));
   if (date) details.push(`as of ${date}`);
   return `EU-wide: ${d.fillPct.toFixed(1)}%${details.length > 0 ? ` (${details.join(', ')})` : ''}`;
