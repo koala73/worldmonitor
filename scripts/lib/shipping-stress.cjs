@@ -10,15 +10,19 @@ const SHIPPING_CARRIERS = [
   { symbol: 'GNK',  name: 'Genco Shipping & Trading', carrierType: 'carrier' },
 ];
 
-// Every carrier is US-listed, so a quote whose last trade trails the newest
-// one by more than a Friday-to-Monday gap has missed a session, and a frozen
-// 0% move would drag the average toward neutral.
-const MAX_LAST_TRADE_LAG_S = 3 * 24 * 60 * 60;
+// Every carrier is US-listed. Five days covers a 3-day US market holiday
+// weekend plus intra-session timing skew, while still dropping quotes frozen
+// for a week or more so a 0% move cannot drag the average toward neutral.
+const MAX_LAST_TRADE_LAG_S = 5 * 24 * 60 * 60;
+
+function hasValidTradeTime(quote) {
+  return Number.isFinite(quote.lastTradeAt) && quote.lastTradeAt > 0;
+}
 
 function buildShippingStress(entries) {
-  const newestTradeAt = Math.max(...entries.map(({ quote }) => quote.lastTradeAt).filter(Number.isFinite));
+  const newestTradeAt = Math.max(...entries.filter(({ quote }) => hasValidTradeTime(quote)).map(({ quote }) => quote.lastTradeAt));
   const carriers = entries
-    .filter(({ quote }) => Number.isFinite(quote.lastTradeAt) && newestTradeAt - quote.lastTradeAt <= MAX_LAST_TRADE_LAG_S)
+    .filter(({ quote }) => hasValidTradeTime(quote) && newestTradeAt - quote.lastTradeAt <= MAX_LAST_TRADE_LAG_S)
     .map(({ carrier, quote }) => ({
       symbol: carrier.symbol,
       name: carrier.name,

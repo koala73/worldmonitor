@@ -21,21 +21,29 @@ test('a quote frozen for several sessions is dropped from the carriers and the s
   const live = buildShippingStress([quote('BDRY', 1.9), quote('ZIM', 0.77), quote('MATX', -1.67), quote('SBLK', -0.16)]);
   const withFrozen = buildShippingStress([
     quote('BDRY', 1.9), quote('ZIM', 0.77), quote('MATX', -1.67), quote('SBLK', -0.16),
-    quote('EGLE', 0, MON_CLOSE - 4.2 * DAY_S),
+    quote('EGLE', 0, MON_CLOSE - 6 * DAY_S),
   ]);
   assert.deepEqual(withFrozen.carriers.map((c) => c.symbol), ['BDRY', 'ZIM', 'MATX', 'SBLK']);
   assert.equal(withFrozen.stressScore, live.stressScore);
 });
 
-test('a quote with no trade time is dropped because its freshness cannot be shown', () => {
-  const stress = buildShippingStress([quote('ZIM', 3), quote('EGLE', 0, Number.NaN), quote('SBLK', 0, null)]);
+test('a quote with no valid trade time is dropped because its freshness cannot be shown', () => {
+  const untimed = (symbol, change) => ({ carrier: carrier(symbol), quote: { price: 10, change, sparkline: [10, 10] } });
+  const stress = buildShippingStress([
+    quote('ZIM', 3),
+    quote('EGLE', 0, Number.NaN),
+    quote('SBLK', 0, null),
+    untimed('MATX', 0),
+    quote('BDRY', 0, 0),
+  ]);
   assert.deepEqual(stress.carriers.map((c) => c.symbol), ['ZIM']);
   assert.equal(stress.stressScore, 31);
+  assert.equal(buildShippingStress([untimed('ZIM', 3), quote('SBLK', -1, 0), quote('MATX', 0, null)]), null);
 });
 
-test('a carrier that last traded on Friday still counts on Monday', () => {
-  const stress = buildShippingStress([quote('ZIM', 3), quote('SBLK', -1, MON_CLOSE - 3 * DAY_S)]);
-  assert.deepEqual(stress.carriers.map((c) => c.symbol), ['ZIM', 'SBLK']);
+test('a carrier that last traded on Friday still counts on Tuesday after a 3-day holiday weekend', () => {
+  const stress = buildShippingStress([quote('ZIM', 3), quote('BDRY', -1, MON_CLOSE - 4.1 * DAY_S)]);
+  assert.deepEqual(stress.carriers.map((c) => c.symbol), ['ZIM', 'BDRY']);
   assert.equal(stress.stressScore, 37);
   assert.equal(stress.stressLevel, 'moderate');
 });
