@@ -52,6 +52,13 @@ const POLL_JITTER_SLACK_MS = 120_000;
 export const INTERNAL_CORRELATION_SENSOR_ID = 'wm-correlation-cards';
 const CORRELATION_DOMAIN_BUCKETS = ['military', 'escalation', 'economic', 'disaster'];
 const CORRELATION_CANDIDATE_MIN_SCORE = 25;
+const CORRELATION_MAX_AGE_MS = 30 * 60_000;
+const CORRELATION_DOMAIN_INPUT_POLICIES = Object.freeze({
+  military: [['military:flights:v1', 30]],
+  escalation: [['unrest:events:v1', 120], ['infra:outages:v1', 30], ['news:insights:v1', 30]],
+  economic: [['market:stocks-bootstrap:v1', 30], ['market:commodities-bootstrap:v1', 30], ['news:insights:v1', 30]],
+  disaster: [['seismology:earthquakes:v1', 30], ['infra:outages:v1', 30], ['unrest:events:v1', 120]],
+});
 
 const TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS = {
   tripwire_triggered: 'triggered',
@@ -68,16 +75,78 @@ function isShadowMode(env = process.env) {
   return env.SHADOW_ENABLED !== 'false';
 }
 
-async function readUpstashEnvelope(creds, key) {
+function isSeedEnvelopeFresh(rawParsed, maxAgeMs, nowMs) {
+  if (!rawParsed || typeof rawParsed !== 'object') return false;
+  const { _seed } = unwrapEnvelope(rawParsed);
+  if (!_seed) return true;
+  if (_seed.state === 'ERROR') return false;
+  if (maxAgeMs > 0) {
+    if (!Number.isFinite(_seed.fetchedAt)) return false;
+    if (nowMs - _seed.fetchedAt > maxAgeMs || _seed.fetchedAt > nowMs + 5 * 60_000) return false;
+  }
+  return true;
+}
+
+async function readUpstashEnvelope(creds, key, maxAgeMs = 0, nowMs = Date.now()) {
   if (!creds) return null;
   try {
     const resp = await defaultRedisPipeline([['GET', key]]);
     const raw = resp?.[0]?.result;
     if (typeof raw !== 'string') return null;
     const parsed = JSON.parse(raw);
+    if (!isSeedEnvelopeFresh(parsed, maxAgeMs, nowMs)) return null;
     return unwrapEnvelope(parsed).data ?? parsed;
   } catch {
     return null;
+  }
+}
+
+async function assessCorrelationDomainInputsHealth(creds, nowMs, deps = {}) {
+  if (deps.domainInputsHealthy !== undefined) {
+    if (typeof deps.domainInputsHealthy === 'boolean') {
+      return Object.fromEntries(CORRELATION_DOMAIN_BUCKETS.map((d) => [d, deps.domainInputsHealthy]));
+    }
+    if (deps.domainInputsHealthy && typeof deps.domainInputsHealthy === 'object') {
+      return Object.fromEntries(CORRELATION_DOMAIN_BUCKETS.map((d) => [d, deps.domainInputsHealthy[d] === true]));
+    }
+  }
+  const failClosed = Object.fromEntries(CORRELATION_DOMAIN_BUCKETS.map((d) => [d, false]));
+  if (!creds) return failClosed;
+
+  const uniqueKeys = [...new Set(Object.values(CORRELATION_DOMAIN_INPUT_POLICIES).flat().map(([k]) => k))];
+  try {
+    const resp = await defaultRedisPipeline(uniqueKeys.map((k) => ['GET', k]));
+    if (!Array.isArray(resp) || resp.length !== uniqueKeys.length) return failClosed;
+    const parsedByKey = new Map();
+    for (let idx = 0; idx < uniqueKeys.length; idx += 1) {
+      const raw = resp[idx]?.result;
+      if (typeof raw !== 'string') continue;
+      try {
+        parsedByKey.set(uniqueKeys[idx], JSON.parse(raw));
+      } catch {
+        // Invalid JSON counts as unhealthy.
+      }
+    }
+    const result = {};
+    for (const domain of CORRELATION_DOMAIN_BUCKETS) {
+      const reqs = CORRELATION_DOMAIN_INPUT_POLICIES[domain] ?? [];
+      result[domain] = reqs.every(([key, maxAgeMin]) => {
+        const parsed = parsedByKey.get(key);
+        if (!parsed) return false;
+        const { _seed, data } = unwrapEnvelope(parsed);
+        if (!data || !isSeedEnvelopeFresh(parsed, maxAgeMin * 60_000, nowMs)) return false;
+        if (!_seed) {
+          const ts = Number(data.fetchedAt ?? data.generatedAt ?? data.computedAt ?? data.updatedAt);
+          if (Number.isFinite(ts) && (nowMs - ts > maxAgeMin * 60_000 || ts > nowMs + 5 * 60_000)) {
+            return false;
+          }
+        }
+        return true;
+      });
+    }
+    return result;
+  } catch {
+    return failClosed;
   }
 }
 
@@ -334,8 +403,18 @@ function flattenCorrelationCards(correlationPayload) {
   return collected;
 }
 
-function evaluateCorrelationCardOutcome(investigation, correlationPayload, nowMs) {
-  if (!correlationPayload || typeof correlationPayload !== 'object') {
+function isCorrelationSnapshotFresh(correlationPayload, nowMs) {
+  if (!correlationPayload || typeof correlationPayload !== 'object') return false;
+  const computedAt = Number(correlationPayload.computedAt);
+  if (!Number.isFinite(computedAt)) return false;
+  if (nowMs - computedAt > CORRELATION_MAX_AGE_MS || computedAt > nowMs + 5 * 60_000) {
+    return false;
+  }
+  return true;
+}
+
+function evaluateCorrelationCardOutcome(investigation, correlationPayload, domainInputsHealthy, nowMs) {
+  if (!isCorrelationSnapshotFresh(correlationPayload, nowMs)) {
     return null;
   }
   const hasHealthyContainer = CORRELATION_DOMAIN_BUCKETS.some((d) => Array.isArray(correlationPayload[d]))
@@ -343,6 +422,8 @@ function evaluateCorrelationCardOutcome(investigation, correlationPayload, nowMs
     || Array.isArray(correlationPayload.items);
   if (!hasHealthyContainer) return null;
 
+  const invDomain = String(investigation?.domain ?? '').trim().toLowerCase();
+  const domainHealthy = domainInputsHealthy?.[invDomain] === true;
   const conditionLower = String(investigation?.tripwireCondition ?? '').toLowerCase();
   const cards = flattenCorrelationCards(correlationPayload);
   for (const card of cards) {
@@ -350,11 +431,11 @@ function evaluateCorrelationCardOutcome(investigation, correlationPayload, nowMs
     if (!metricName || metricName === 'corr_') continue;
     if (conditionLower.includes(metricName)) {
       const scoreNum = Number(card.score ?? card.severityScore ?? 0);
-      return {
+      const outcome = {
         ok: true,
         observations: [
           {
-            observedAt: Number.isFinite(card.timestamp) ? card.timestamp : (Number.isFinite(correlationPayload.computedAt) ? correlationPayload.computedAt : nowMs),
+            observedAt: Number.isFinite(card.timestamp) ? card.timestamp : correlationPayload.computedAt,
             metricName,
             metricValue: Number.isFinite(scoreNum) ? scoreNum : 0,
             unit: 'score',
@@ -362,18 +443,27 @@ function evaluateCorrelationCardOutcome(investigation, correlationPayload, nowMs
           },
         ],
       };
+      // If a domain's upstream inputs are unhealthy and this live score fails to trigger,
+      // defer rather than letting partial-input score drops resolve_false.
+      if (domainInputsHealthy?.[invDomain] === false && !verifyTripwireAgainstSensorOutcome(investigation, outcome).triggered) {
+        return null;
+      }
+      return outcome;
     }
   }
 
-  // Healthy correlation snapshot that no longer carries the cluster means its
-  // convergence score fell below the correlation engine floor (< 20), not an outage.
+  // Only treat an absent cluster as below-floor (< 20) when the correlation snapshot
+  // is fresh AND every required input feed for that domain is confirmed healthy/fresh.
+  if (!domainHealthy || !Array.isArray(correlationPayload[invDomain])) {
+    return null;
+  }
   const metricMatch = conditionLower.match(/\b(corr_[a-z0-9_]+)\b/);
   if (!metricMatch) return null;
   return {
     ok: true,
     observations: [
       {
-        observedAt: Number.isFinite(correlationPayload.computedAt) ? correlationPayload.computedAt : nowMs,
+        observedAt: correlationPayload.computedAt,
         metricName: metricMatch[1],
         metricValue: 0,
         unit: 'score',
@@ -439,6 +529,7 @@ function synthesizeCorroboratedCorrelationCandidates({
   nowMs,
   maxCandidates = 2,
 }) {
+  if (!isCorrelationSnapshotFresh(correlationCards, nowMs)) return [];
   const cards = flattenCorrelationCards(correlationCards)
     .filter((card) => card && typeof card === 'object' && Array.isArray(card.signals) && card.signals.length >= 2)
     .sort((a, b) => Number(b.score ?? 0) - Number(a.score ?? 0));
@@ -614,7 +705,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
   const [correlationCards, newsInsights, newsPool, convexState] = await Promise.all([
     deps.correlationCards !== undefined
       ? deps.correlationCards
-      : readUpstashEnvelope(creds, 'correlation:cards-bootstrap:v1'),
+      : readUpstashEnvelope(creds, 'correlation:cards-bootstrap:v1', CORRELATION_MAX_AGE_MS, nowMs),
     deps.newsInsights !== undefined
       ? deps.newsInsights
       : readUpstashEnvelope(creds, 'news:insights:v1'),
@@ -627,6 +718,14 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
   ]);
 
   const investigations = [...(convexState.investigations ?? [])];
+  const hasOpenCorrelationInvestigation = investigations.some((inv) => (
+    inv
+    && inv.sensorId === INTERNAL_CORRELATION_SENSOR_ID
+    && ['shadow_only', 'active', 'tripwire_triggered', 'tripwire_expired', 'resolution_deferred'].includes(inv.status)
+  ));
+  const correlationDomainInputsHealthy = hasOpenCorrelationInvestigation
+    ? await assessCorrelationDomainInputsHealth(creds, nowMs, deps)
+    : undefined;
   const rawSensors = [...(convexState.sensors ?? [])];
   const brierRecords = [...(convexState.recentBrierRecords ?? [])];
   const tripwiresByInvestigationId = new Map(
@@ -724,7 +823,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     const isInternalCorrelation = sensorId === INTERNAL_CORRELATION_SENSOR_ID;
     const sensorStatus = sensorId && !isInternalCorrelation ? sensorStatusById.get(sensorId) : undefined;
     const sensorOutcome = isInternalCorrelation
-      ? evaluateCorrelationCardOutcome(inv, correlationCards, nowMs)
+      ? evaluateCorrelationCardOutcome(inv, correlationCards, correlationDomainInputsHealthy, nowMs)
       : (sensorId ? sensorOutcomeMap.get(sensorId) : undefined);
     // Respect pollIntervalMin cache skips: do not falsely defer an investigation whose
     // healthy sensor simply waited for its next scheduled poll interval.
@@ -921,10 +1020,15 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
         const res = resolveDiscoverySensor(spec);
         if (res.action === 'skip') continue;
         if (res.action === 'reuse' && res.sensor) {
+          const usableObservations = Array.isArray(res.pollResult?.observations) && res.pollResult.observations.length > 0;
+          if (!res.pollResult?.ok || !usableObservations) {
+            claimedDiscoveryIds.add(spec.sensorId);
+            continue;
+          }
           return {
-            ok: Boolean(res.pollResult?.ok),
+            ok: true,
             spec: res.sensor.spec ?? spec,
-            pollResult: res.pollResult ?? { ok: false, errorCode: 'sensor_unavailable', observations: [], signalTriggered: false },
+            pollResult: res.pollResult,
             lifecycle: res.sensor,
             reusedExisting: true,
           };

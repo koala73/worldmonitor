@@ -1189,35 +1189,9 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
       }
       return origFetch(url, init);
     };
-    const mockCuratedRequestImpl = (_opts, onResponse) => {
-      const req = new EventEmitter();
-      req.destroyed = false;
-      req.destroy = () => { req.destroyed = true; };
-      req.setTimeout = () => {};
-      req.end = () => {
-        const res = new EventEmitter();
-        res.statusCode = 200;
-        res.headers = {};
-        queueMicrotask(() => {
-          onResponse(res);
-          res.emit('data', Buffer.from(JSON.stringify({
-            features: [
-              { properties: { time: NOW_MS - 30_000, mag: 3.5, url: 'https://earthquake.usgs.gov/q1' } },
-              { properties: { time: NOW_MS - 90_000, mag: 3.4, url: 'https://earthquake.usgs.gov/q2' } },
-            ],
-            prices: [
-              [NOW_MS - 30_000, 50000],
-              [NOW_MS - 90_000, 49800],
-            ],
-          })));
-          res.emit('end');
-        });
-      };
-      return req;
-    };
-
     try {
       const multiCorrPayload = {
+        computedAt: NOW_MS,
         disaster: [
           {
             id: 'disaster:fj',
@@ -1244,6 +1218,44 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
         ],
       };
 
+      // When the first existing curated sensor fails its poll, fallback skips it and discovers the next healthy curated sensor.
+      const failingUsgsExisting = {
+        sensorId: curSpec.sensorId,
+        status: 'shadow_running',
+        cleanShadowCount: 1,
+        consecutiveFailures: 0,
+        lastRunAt: NOW_MS - 40 * 60_000,
+        spec: curSpec,
+      };
+      const nextHealthySpec = CURATED_DOMAIN_SENSOR_CATALOG[1].spec;
+      const selectiveCuratedReqImpl = (_opts, onResponse) => {
+        const req = new EventEmitter();
+        req.destroyed = false;
+        req.destroy = () => { req.destroyed = true; };
+        req.setTimeout = () => {};
+        req.end = () => {
+          const res = new EventEmitter();
+          res.statusCode = _opts.hostname === 'earthquake.usgs.gov' ? 503 : 200;
+          res.headers = {};
+          queueMicrotask(() => {
+            onResponse(res);
+            res.emit('data', Buffer.from(res.statusCode === 200
+              ? JSON.stringify({
+                  prices: [
+                    [NOW_MS - 30_000, 50000],
+                    [NOW_MS - 90_000, 49800],
+                  ],
+                  data: [{ record_date: new Date(NOW_MS - 30_000).toISOString().slice(0, 10), tot_pub_debt_out_amt: 100 }],
+                  hashrates: [{ timestamp: Math.floor((NOW_MS - 30_000) / 1000), avgHashrate: 100 }],
+                  rows: [],
+                })
+              : 'Service Unavailable'));
+            res.emit('end');
+          });
+        };
+        return req;
+      };
+
       const snapshot = await fetchInvestigationsSnapshot({}, {
         nowMs: NOW_MS,
         env: {
@@ -1258,7 +1270,7 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
         enableCuratedFallback: true,
         sensorLlmCall: async () => null, // force LLM unavailable to exercise curated fallback
         sensorSandboxOptions: {
-          requestImpl: mockCuratedRequestImpl,
+          requestImpl: selectiveCuratedReqImpl,
           resolveHostnameRecords: async () => [{ address: '93.184.216.34', family: 4 }],
         },
         criticLlm: async (sys, usr) => {
@@ -1266,31 +1278,77 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
           criticUserPrompt = usr;
           return JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.3, reasonCode: 'FALSIFIABLE' });
         },
-        convexState: { investigations: [], sensors: [], tripwires: [], recentBrierRecords: [] },
+        convexState: { investigations: [], sensors: [failingUsgsExisting], tripwires: [], recentBrierRecords: [] },
       });
 
       assert.match(criticSysPrompt, /<= 0\.5/);
       assert.match(criticUserPrompt, /Tripwire condition: corr_escalation_ua stays above 29/);
-      assert.ok(sensorSyncs.some((s) => s.spec?.sensorId === curSpec.sensorId));
-      assert.equal(snapshot.sensors.some((s) => s.status === 'shadow_running'), true);
+      assert.ok(sensorSyncs.some((s) => s.spec?.sensorId === nextHealthySpec.sensorId));
+      assert.equal(snapshot.sensors.some((s) => s.sensorId === nextHealthySpec.sensorId && s.status === 'shadow_running'), true);
       assert.equal(upserts.length, 1);
       assert.equal(upserts[0]?.status, 'shadow_only');
       assert.equal(upserts[0]?.shadowOnly, true);
       assert.equal(upserts[0]?.sensorId, 'wm-correlation-cards');
 
-      // Verify post-deadline resolution when correlation cluster cools and exits healthy payload,
-      // plus non-deferral when external sensor is throttled within its pollIntervalMin cache.
-      const resolvedSnap = await fetchInvestigationsSnapshot({}, {
-        nowMs: NOW_MS + 49 * 3_600_000,
+      // Stale correlationCards (> 30m) OR unhealthy domain inputs must defer, never fabricate resolved_false.
+      const dueAtMs = NOW_MS + 121 * 3_600_000;
+      const staleSnap = await fetchInvestigationsSnapshot({}, {
+        nowMs: dueAtMs,
         env: {
           SHADOW_ENABLED: 'true',
           CONVEX_SITE_URL: 'https://example.convex.site',
           RELAY_SHARED_SECRET: 'test-secret-123456',
         },
         creds: null,
-        correlationCards: { escalation: [], disaster: [], military: [], economic: [] },
+        correlationCards: { computedAt: dueAtMs - 45 * 60_000, escalation: [], disaster: [], military: [], economic: [] },
         newsInsights: null,
         newsPool: null,
+        domainInputsHealthy: { escalation: true },
+        enableLiveDiscovery: false,
+        convexState: { investigations: [upserts[0]], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.equal(staleSnap.noScoredWithinSla, true);
+      assert.deepEqual(
+        transitions.slice(-1).map((t) => t.nextStatus),
+        ['resolution_deferred'],
+      );
+
+      transitions.length = 0;
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: dueAtMs,
+        env: {
+          SHADOW_ENABLED: 'true',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: { computedAt: dueAtMs, escalation: [], disaster: [], military: [], economic: [] },
+        newsInsights: null,
+        newsPool: null,
+        domainInputsHealthy: { escalation: false },
+        enableLiveDiscovery: false,
+        convexState: { investigations: [upserts[0]], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+      assert.deepEqual(
+        transitions.map((t) => t.nextStatus),
+        ['resolution_deferred'],
+      );
+
+      // Fresh correlation snapshot + confirmed healthy domain inputs allow empty cluster -> resolved_false,
+      // while throttled (cached: true) external sensor holds without deferral.
+      transitions.length = 0;
+      const resolvedSnap = await fetchInvestigationsSnapshot({}, {
+        nowMs: dueAtMs,
+        env: {
+          SHADOW_ENABLED: 'true',
+          CONVEX_SITE_URL: 'https://example.convex.site',
+          RELAY_SHARED_SECRET: 'test-secret-123456',
+        },
+        creds: null,
+        correlationCards: { computedAt: dueAtMs, escalation: [], disaster: [], military: [], economic: [] },
+        newsInsights: null,
+        newsPool: null,
+        domainInputsHealthy: { escalation: true },
         enableLiveDiscovery: false,
         convexState: {
           investigations: [
@@ -1309,7 +1367,7 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
               status: 'active',
               cleanShadowCount: 5,
               consecutiveFailures: 0,
-              lastRunAt: NOW_MS + 49 * 3_600_000 - 10 * 60_000,
+              lastRunAt: dueAtMs - 10 * 60_000,
               spec: {
                 sensorId: 'cached-hourly-sensor',
                 sourceUrl: 'https://feeds.example.org/hourly.json',
