@@ -333,6 +333,7 @@ export default async function handler(
     const stockTechnicalsQuotaUserId = premiumIdentity.kind === 'enterprise'
       ? premiumIdentity.quotaUserId
       : premiumIdentity.userId;
+    const waitUntil = ctx ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
     const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
     const [context, routingDecision, entitlements] = await Promise.all([
       assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, {
@@ -342,7 +343,7 @@ export default async function handler(
         stockTechnicalsQuotaUserId,
         signal: req.signal,
         onProviderAccepted: markQuotaAccepted,
-        waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined,
+        waitUntil,
       }),
       routingDecisionPromise,
       productHelpTopic === 'billing' && premiumIdentity.userId
