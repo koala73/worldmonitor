@@ -942,6 +942,38 @@ function ucdpEventLine(e: Row): string {
   return `- ${utcDay(num(e.dateStart))}, ${place}: ${plural(deaths, 'death')}${sides ? ` (${sides})` : ''}`;
 }
 
+function ucdpIsLastDayOfMonth(isoDay: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay);
+  if (!m) return false;
+  const lastDay = new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate();
+  return Number(m[3]) === lastDay;
+}
+
+function ucdpWindowCoverageNote(win: Row | null, startDay: string, endDay: string): string {
+  const notes: string[] = [];
+  if (startDay && !startDay.endsWith('-01')) {
+    notes.push(`${startDay.slice(0, 7)} is partial (from ${startDay})`);
+  }
+  if (endDay && !ucdpIsLastDayOfMonth(endDay)) {
+    notes.push(`${endDay.slice(0, 7)} is partial (through ${endDay})`);
+  }
+  const gapMonths = Array.isArray(win?.gapMonths)
+    ? win.gapMonths.filter((m): m is string => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m))
+    : [];
+  const upstreamGaps = Array.isArray(win?.upstreamGapMonths)
+    ? win.upstreamGapMonths.filter((m): m is string => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m))
+    : [];
+  if (win?.complete === false) {
+    notes.push(gapMonths.length ? `window incomplete (missing months: ${gapMonths.join(', ')})` : 'window incomplete');
+  } else if (gapMonths.length) {
+    notes.push(`missing months: ${gapMonths.join(', ')}`);
+  }
+  if (upstreamGaps.length) {
+    notes.push(`upstream gap months: ${upstreamGaps.join(', ')}`);
+  }
+  return notes.length ? ` Coverage notes: ${notes.join('; ')}.` : '';
+}
+
 export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown, input: DatasetBuildInput): string | null {
   const monthly = isRow(monthlyData) && isRow(monthlyData.countryMonths) ? monthlyData : null;
   const bootstrap = isRow(bootstrapData) && Array.isArray(bootstrapData.events) ? bootstrapData : null;
@@ -949,6 +981,8 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
 
   const countries = monthly ? parseCountryMonths(monthly.countryMonths) : new Map<string, { name: string; iso2: string | null; months: CountryMonthEntry[] }>();
   const win = isRow(monthly?.window) ? monthly.window : (isRow(bootstrap?.window) ? bootstrap.window : null);
+  const startMs = num(win?.startMs);
+  const startDay = startMs && startMs > 0 ? utcDay(startMs) : '';
   const endMs = num(win?.endMs);
   const endDay = endMs && endMs > 0 ? utcDay(endMs) : '';
 
@@ -966,9 +1000,13 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
   const lines: string[] = [];
 
   if (monthly && countries.size > 0) {
+    const span = startDay && endDay
+      ? ` (${startDay} to ${endDay})`
+      : (endDay ? ` (latest event ${endDay})` : '');
+    const coverageNote = ucdpWindowCoverageNote(win, startDay, endDay);
     lines.push(
-      `UCDP armed conflict totals${newestMonth ? ` through ${newestMonth}` : ''}${endDay ? ` (latest event ${endDay})` : ''}. `
-      + `${newestMonth ? `Newest month UCDP has published: ${newestMonth} ` : ''}(UCDP GED candidate releases lag roughly one month behind real time).`,
+      `UCDP armed conflict totals${newestMonth ? ` through ${newestMonth}` : ''}${span}. `
+      + `${newestMonth ? `Newest month UCDP has published: ${newestMonth} ` : ''}(UCDP GED candidate releases lag roughly one month behind real time).${coverageNote}`,
     );
 
     const asked = input.scope?.countries ?? [];
