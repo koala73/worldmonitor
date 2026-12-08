@@ -113,6 +113,7 @@ function namedFirst<T>(items: readonly T[], question: string, text: (item: T) =>
 // ── Weather alerts ───────────────────────────────────────────────────────────
 
 const ALERT_SEVERITY_RANK: Record<string, number> = { extreme: 3, severe: 2, moderate: 1 };
+const ALERT_SOURCES: Record<string, string> = { nws: 'the US National Weather Service', eccc: 'Environment Canada', swic: 'the WMO severe-weather hub' };
 const ALERT_AGENCIES = [
   { phrases: ['national weather service', 'nws'], code: 'US', label: 'the United States' },
   { phrases: ['environment canada'], code: 'CA', label: 'Canada' },
@@ -120,7 +121,12 @@ const ALERT_AGENCIES = [
 
 export function buildWeatherAlerts(data: unknown, input: DatasetBuildInput): string | null {
   if (!isRow(data) || !Array.isArray(data.alerts)) return null;
-  const all = rows(data.alerts);
+  // The snapshot can be most of an hour old, and the seeder carries a failed source's alerts over from the one before.
+  // An alert whose own expiry has passed is no longer in force. One with no usable expiry stays.
+  const snapshot = rows(data.alerts);
+  const all = snapshot.filter((a) => !(Date.parse(String(a.expires ?? '')) < input.nowMs));
+  const expired = snapshot.length - all.length;
+  const failed = (Array.isArray(data.failedSources) ? data.failedSources : []).flatMap((source) => ALERT_SOURCES[String(source)] ?? []);
   const severity = (a: Row) => clean(a.severity, 12).toLowerCase();
   // A question that names an issuing agency and no place is about that agency's country.
   const agency = input.scope ? undefined : ALERT_AGENCIES.find((a) => a.phrases.some((phrase) => input.question.includes(` ${phrase} `)));
@@ -130,8 +136,12 @@ export function buildWeatherAlerts(data: unknown, input: DatasetBuildInput): str
     .sort((a, b) => (ALERT_SEVERITY_RANK[severity(b)] ?? 0) - (ALERT_SEVERITY_RANK[severity(a)] ?? 0));
 
   const lines = [
-    `Weather alerts in force from the US National Weather Service, Environment Canada and the WMO severe-weather hub: ${all.length} in this snapshot${all.length ? ` (${tally(countBy(all, severity), 4)})` : ''}. The feed keeps the strongest alerts up to a cap of 50 across all countries, so it is not every alert in force. ${snapshotLine(input.fetchedAt)}`.trim(),
+    `Weather alerts in force from the US National Weather Service, Environment Canada and the WMO severe-weather hub: ${all.length} in this snapshot${all.length ? ` (${tally(countBy(all, severity), 4)})` : ''}.${expired ? ` ${expired} more had expired by the time of this answer and ${expired === 1 ? 'is' : 'are'} left out.` : ''} The feed keeps the strongest alerts up to a cap of 50 across all countries, so it is not every alert in force. ${snapshotLine(input.fetchedAt)}`.trim(),
   ];
+  if (failed.length) {
+    const names = failed.length > 1 ? `${failed.slice(0, -1).join(', ')} and ${failed[failed.length - 1]}` : failed[0]!;
+    lines.push(`${names.charAt(0).toUpperCase()}${names.slice(1)} could not be reached for this snapshot. ${failed.length > 1 ? 'Their' : 'Its'} alerts are carried over from the snapshot before, and newer ones are missing.`);
+  }
   if (all.length) lines.push(`By country: ${tally(countBy(all, (a) => countryName(a.countryCode)), 8)}.`);
   if (codes && listed.length === 0) {
     lines.push(`None of the alerts listed is in ${where}. The list is capped, so that does not show no alert is in force there.`);
@@ -710,7 +720,8 @@ export function buildPolicyRates(data: unknown, input: DatasetBuildInput): strin
   ];
   for (const r of ordered) {
     const rate = num(r.rate)!;
-    const previous = num(r.previousRate);
+    // The seeder repeats the rate as `previousRate` when it read one month. `previousDate` is null then, and no comparison is made.
+    const previous = 'previousDate' in r && !clean(r.previousDate, 10) ? null : num(r.previousRate);
     lines.push(`- ${clean(r.centralBank, 50) || 'Central bank'} (${clean(r.countryName, 40)}): ${rate}% as of ${clean(r.date, 10) || 'date not given'}`
       + `${previous === null ? '' : previous === rate ? ', unchanged from the month before' : `, ${rate > previous ? 'up' : 'down'} from ${previous}% the month before`}`);
   }

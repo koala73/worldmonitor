@@ -45,6 +45,7 @@ import { buildAnalystUserTurn } from '../server/worldmonitor/intelligence/v1/cha
 import { normalizePhrase } from '../server/worldmonitor/intelligence/v1/chat-analyst-vocabulary.ts';
 import { __testing__ as llmHealth } from '../server/_shared/llm-health.ts';
 import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { policyRateRows } from '../scripts/seed-bis-data.mjs';
 
 const snapshot = JSON.parse(
   readFileSync(new URL('./fixtures/analyst-data-tools-snapshot.json', import.meta.url), 'utf8'),
@@ -608,6 +609,36 @@ describe('router-only blocks from a production snapshot', () => {
     assert.match(world, /\nShows \d+ of 16 alerts, strongest first\.$/);
   });
 
+  it('weather alerts: an alert past its expiry is left out and counted, and a source that failed is named', () => {
+    const alert = (event: string, expires: string, source = 'nws', countryCode = 'US') =>
+      ({ event, severity: 'Severe', headline: `${event} issued earlier`, areaDesc: `${event} County`, countryCode, source, expires });
+    const data = { alerts: [
+      alert('Winter Storm Warning', '2026-12-07T15:00:00-05:00'),
+      alert('Flood Warning', '2026-12-07T23:00:00Z'),
+      alert('Wind Warning', '', 'eccc', 'CA'),
+      alert('Red Flag Warning', 'not a date'),
+    ] };
+    const at = (iso: string) => input('What severe weather is there worldwide?', { nowMs: Date.parse(iso) });
+    // 20:30 UTC is past the first alert's 15:00 EST expiry. An alert with no usable expiry stays.
+    const later = buildWeatherAlerts(data, at('2026-12-07T20:30:00Z'))!;
+    assert.match(later, /: 3 in this snapshot \(severe 3\)\. 1 more had expired by the time of this answer and is left out\. The feed keeps/);
+    assert.doesNotMatch(later, /Winter Storm Warning/);
+    assert.match(later, /\nBy country: United States 2, Canada 1\.\n/);
+    assert.match(later, /Flood Warning[^\n]*\n[^\n]*Wind Warning|Wind Warning[^\n]*\n/);
+    // Before any expiry the block is what it was.
+    const before = buildWeatherAlerts(data, at('2026-12-07T19:00:00Z'))!;
+    assert.match(before, /: 4 in this snapshot \(severe 4\)\. The feed keeps/);
+    assert.doesNotMatch(before, /expired|could not be reached/);
+    // Every alert expired: the block says so and does not read as a quiet day.
+    const all = buildWeatherAlerts({ alerts: [alert('Winter Storm Warning', '2026-12-07T15:00:00-05:00')] }, at('2026-12-07T20:30:00Z'))!;
+    assert.match(all, /: 0 in this snapshot\. 1 more had expired by the time of this answer and is left out\./);
+    // A source the seeder could not reach: its alerts are carried from the snapshot before, and newer ones are missing.
+    const degraded = buildWeatherAlerts({ ...data, sourceState: 'degraded', failedSources: ['eccc', 'swic', 'made-up'] }, at('2026-12-07T19:00:00Z'))!;
+    assert.match(degraded, /\nEnvironment Canada and the WMO severe-weather hub could not be reached for this snapshot\. Their alerts are carried over from the snapshot before, and newer ones are missing\.\n/);
+    const one = buildWeatherAlerts({ ...data, failedSources: ['nws'] }, at('2026-12-07T19:00:00Z'))!;
+    assert.match(one, /\nThe US National Weather Service could not be reached for this snapshot\. Its alerts are carried over from the snapshot before, and newer ones are missing\.\n/);
+  });
+
   it('climate anomalies: every zone, the flagged ones first, units stated', () => {
     const text = buildClimateAnomalies(payload('climate:anomalies:v2'), input('Which regions have the biggest temperature anomalies this week?'))!;
     assert.match(text, /^Mean temperature and mean daily precipitation over 7 days \(2026-12-01 to 2026-12-07\) against the 1991-2020 normal for the month/);
@@ -939,6 +970,22 @@ describe('router-only blocks from a production snapshot', () => {
     assert.equal(boe.split('\n').filter((line) => line.startsWith('- ')).length, 11);
     const absent = buildPolicyRates(payload('economic:bis:policy:v1'), input('What is the policy rate in Turkey?'))!;
     assert.match(absent, /No central bank of Türkiye is in the dataset\.$/);
+  });
+
+  it('policy rates: a bank with one month in the seeder\'s window is not called unchanged', () => {
+    // The seeder repeats the rate as `previousRate` when its three-month window held one month, because the dashboard
+    // subtracts the two. `previousDate` is what tells "unchanged" from "no earlier month was read".
+    const rates = policyRateRows(new Map([
+      ['IN', [{ date: '2026-09', value: 5.25 }]],
+      ['JP', [{ date: '2026-11', value: 1.25 }, { date: '2026-10', value: 1.25 }]],
+      ['GB', [{ date: '2026-10', value: 3.75 }, { date: '2026-11', value: 4 }]],
+    ]));
+    assert.deepEqual(rates.map((r: any) => [r.countryCode, r.rate, r.previousRate, r.previousDate]),
+      [['IN', 5.25, 5.25, null], ['JP', 1.25, 1.25, '2026-10'], ['GB', 4, 3.75, '2026-10']]);
+    const built = buildPolicyRates({ rates }, input('What is the policy rate in India?'))!.split('\n');
+    assert.equal(built[1], '- Reserve Bank of India (India): 5.25% as of 2026-09');
+    assert.ok(built.includes('- Bank of Japan (Japan): 1.25% as of 2026-11, unchanged from the month before'));
+    assert.ok(built.includes('- Bank of England (United Kingdom): 4% as of 2026-11, up from 3.75% the month before'));
   });
 
   it('fear and greed: the composite, and the CNN reading kept apart from it', () => {
