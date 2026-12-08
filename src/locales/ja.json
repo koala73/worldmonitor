@@ -5969,7 +5969,6 @@
           "confirmTurnOff": "Claudeからのサインインをオフにしますか？すでにサインインしているメンバーは、最大1時間アクセスを維持します。",
           "errors": {
             "invalid": "https://identity.anthropic.com/issuers/<issuer-id> の形式でClaude発行者URLを入力してください。",
-            "inUse": "別のWorld Monitorアカウントが既にこの発行者を信頼しています。サポートにお問い合わせください。",
             "limit": "このアカウントは既に最大10個の発行者を信頼しています。先に1つ削除してください。",
             "failed": "Claudeからのサインイン設定を更新できませんでした。もう一度試してください。",
             "loadFailed": "Claudeからのサインイン設定を読み込めませんでした。"

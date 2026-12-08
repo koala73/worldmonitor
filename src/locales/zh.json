@@ -5969,7 +5969,6 @@
           "confirmTurnOff": "禁用从 Claude 登录？已登录的成员可保持访问权限长达一小时。",
           "errors": {
             "invalid": "请输入格式为 https://identity.anthropic.com/issuers/<issuer-id> 的 Claude 颁发者 URL。",
-            "inUse": "另一个 World Monitor 账户已信任此颁发者。请联系支持。",
             "limit": "此账户已信任最多 10 个颁发者。请先移除一个。",
             "failed": "无法更新“从 Claude 登录”设置。请重试。",
             "loadFailed": "无法加载“从 Claude 登录”设置。"

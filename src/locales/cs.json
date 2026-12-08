@@ -6101,7 +6101,6 @@
           "confirmTurnOff": "Vypnout přihlášení z Claude? Členové, kteří se již přihlásili, si ponechají přístup až jednu hodinu.",
           "errors": {
             "invalid": "Zadejte URL vydavatele Claude ve formátu https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Jiný účet World Monitor již důvěřuje tomuto vydavateli. Kontaktujte podporu.",
             "limit": "Tento účet již důvěřuje maximálnímu počtu 10 vydavatelů. Nejdřív jednoho odeberte.",
             "failed": "Nepodařilo se aktualizovat přihlášení z Claude. Zkuste to znovu.",
             "loadFailed": "Nepodařilo se načíst nastavení přihlášení z Claude."
