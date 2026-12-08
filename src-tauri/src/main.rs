@@ -1525,6 +1525,58 @@ fn build_time_sidecar_env_value(key: &str) -> Option<&'static str> {
     .filter(|value| !value.trim().is_empty())
 }
 
+/// Env var that tells the sidecar to read its token and secrets from stdin.
+const SIDECAR_STDIN_BOOTSTRAP_FLAG: &str = "LOCAL_API_BOOTSTRAP_STDIN";
+
+/// Inherited variables the sidecar must not see: Node and dynamic-loader
+/// overrides that would let a local caller inject code into the process that
+/// holds the keychain secrets, and stale copies of the token.
+const SIDECAR_SCRUBBED_ENV_KEYS: [&str; 13] = [
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "NODE_EXTRA_CA_CERTS",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "OPENSSL_CONF",
+    "LOCAL_API_NODE_BIN",
+    "LOCAL_API_TOKEN",
+    "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+];
+
+/// The one JSON message the sidecar reads from stdin at startup. Any process
+/// of the same OS user can read another process's environment (`ps eww`,
+/// /proc/<pid>/environ), so the token and keychain secrets go over this pipe
+/// instead of `Command::env`.
+fn sidecar_bootstrap_payload(
+    local_api_token: &str,
+    secrets: &HashMap<String, String>,
+) -> Result<Vec<u8>, String> {
+    let mut message: Map<String, Value> = secrets
+        .iter()
+        .filter(|(key, _)| SUPPORTED_SECRET_KEYS.contains(&key.as_str()))
+        .map(|(key, value)| (key.clone(), Value::String(value.clone())))
+        .collect();
+    message.insert(
+        "LOCAL_API_TOKEN".to_string(),
+        Value::String(local_api_token.to_string()),
+    );
+    serde_json::to_vec(&Value::Object(message))
+        .map_err(|e| format!("Failed to encode sidecar bootstrap: {e}"))
+}
+
+/// Scrubs inherited overrides and tells the sidecar to expect its token and
+/// secrets on a stdin pipe. Nothing secret goes in the environment.
+fn prepare_sidecar_bootstrap_env(cmd: &mut Command) {
+    for key in SIDECAR_SCRUBBED_ENV_KEYS {
+        cmd.env_remove(key);
+    }
+    cmd.env(SIDECAR_STDIN_BOOTSTRAP_FLAG, "1").stdin(Stdio::piped());
+}
+
 fn sidecar_env_value(key: &str) -> Option<String> {
     build_time_sidecar_env_value(key)
         .map(ToString::to_string)
@@ -1773,7 +1825,8 @@ mod sanitize_path_tests {
         build_time_sidecar_env_value, can_manage_renderer_secrets, configured_renderer_secret_keys,
         is_renderer_managed_secret_key, local_api_proxy_path_is_allowed, node_not_found_message,
         read_port_file, sanitize_path_for_node, watch_for_late_sidecar_port, LocalApiState,
-        SidecarReadinessOutcome, BUILD_TIME_SIDECAR_ENV_KEYS, DEFAULT_LOCAL_API_PORT,
+        prepare_sidecar_bootstrap_env, sidecar_bootstrap_payload, SidecarReadinessOutcome, BUILD_TIME_SIDECAR_ENV_KEYS,
+        DEFAULT_LOCAL_API_PORT, SIDECAR_SCRUBBED_ENV_KEYS, SIDECAR_STDIN_BOOTSTRAP_FLAG,
         SUPPORTED_SECRET_KEYS,
     };
     use std::collections::HashMap;
@@ -1845,6 +1898,59 @@ mod sanitize_path_tests {
             sanitize_path_for_node(raw),
             r"C:\Users\alice\sidecar\local-api-server.mjs".to_string()
         );
+    }
+
+    #[test]
+    fn sidecar_bootstrap_payload_carries_token_and_secrets() {
+        let mut secrets = HashMap::new();
+        secrets.insert("OPENROUTER_API_KEY".to_string(), "or-\"key".to_string());
+        secrets.insert("GROQ_API_KEY".to_string(), "retired".to_string());
+        let payload = sidecar_bootstrap_payload("tok", &secrets).expect("encode");
+        let decoded: HashMap<String, String> =
+            serde_json::from_slice(&payload).expect("payload is a JSON string map");
+        assert_eq!(decoded.len(), 2);
+        assert_eq!(decoded["LOCAL_API_TOKEN"], "tok");
+        assert_eq!(decoded["OPENROUTER_API_KEY"], "or-\"key");
+    }
+
+    #[test]
+    fn sidecar_env_scrub_covers_loaders_and_token() {
+        for key in [
+            "NODE_OPTIONS",
+            "OPENSSL_CONF",
+            "DYLD_INSERT_LIBRARIES",
+            "DYLD_LIBRARY_PATH",
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "LOCAL_API_TOKEN",
+        ] {
+            assert!(SIDECAR_SCRUBBED_ENV_KEYS.contains(&key), "{key} must be scrubbed");
+        }
+        assert!(!SIDECAR_SCRUBBED_ENV_KEYS.contains(&SIDECAR_STDIN_BOOTSTRAP_FLAG));
+    }
+
+    #[test]
+    fn sidecar_command_env_carries_no_token_and_sets_bootstrap_flag() {
+        let mut cmd = Command::new("node");
+        prepare_sidecar_bootstrap_env(&mut cmd);
+        let envs: HashMap<String, Option<String>> = cmd
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        assert_eq!(envs.get("LOCAL_API_TOKEN"), Some(&None));
+        assert_eq!(envs.get("LD_PRELOAD"), Some(&None));
+        assert_eq!(
+            envs.get(SIDECAR_STDIN_BOOTSTRAP_FLAG),
+            Some(&Some("1".to_string()))
+        );
+        assert!(envs
+            .iter()
+            .all(|(key, value)| value.is_none() || key == SIDECAR_STDIN_BOOTSTRAP_FLAG));
     }
 
     #[test]
@@ -2347,15 +2453,7 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
     drop(token_slot);
 
     let mut cmd = Command::new(&node_binary);
-    // Scrub inherited Node loader / override env vars so an unprivileged local
-    // caller cannot inject code into the sidecar and read keychain secrets.
-    cmd.env_remove("NODE_OPTIONS")
-        .env_remove("NODE_PATH")
-        .env_remove("NODE_EXTRA_CA_CERTS")
-        .env_remove("NODE_TLS_REJECT_UNAUTHORIZED")
-        .env_remove("SSL_CERT_FILE")
-        .env_remove("SSL_CERT_DIR")
-        .env_remove("LOCAL_API_NODE_BIN");
+    prepare_sidecar_bootstrap_env(&mut cmd);
     #[cfg(not(debug_assertions))]
     cmd.env_remove("LOCAL_API_REMOTE_BASE");
     #[cfg(windows)]
@@ -2381,27 +2479,23 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
         .env("LOCAL_API_MODE", "tauri-sidecar")
         .env("LOCAL_API_CLOUD_FALLBACK", "true")
         .env("LOCAL_API_APP_VERSION", env!("CARGO_PKG_VERSION"))
-        .env("LOCAL_API_TOKEN", &local_api_token)
         .stdout(Stdio::from(log_file))
         .stderr(Stdio::from(log_file_err));
     if let Some(parent) = script.parent() {
         cmd.current_dir(parent);
     }
 
-    // Pass cached keychain secrets to sidecar as env vars (no keychain re-read)
-    let mut secret_count = 0u32;
+    // Hand cached keychain secrets (no keychain re-read) and the token to the
+    // sidecar over stdin once it starts. See sidecar_bootstrap_payload.
     let secrets_cache = app.state::<SecretsCache>();
-    if let Ok(secrets) = secrets_cache.secrets.lock() {
-        for (key, value) in secrets.iter() {
-            cmd.env(key, value);
-            secret_count += 1;
-        }
-    }
-    append_desktop_log(
-        app,
-        "INFO",
-        &format!("injected {secret_count} keychain secrets into sidecar env"),
-    );
+    let secrets = secrets_cache
+        .secrets
+        .lock()
+        .map(|secrets| secrets.clone())
+        .unwrap_or_default();
+    let secret_count = secrets.len();
+    let bootstrap = sidecar_bootstrap_payload(&local_api_token, &secrets)?;
+    drop(secrets);
 
     // Inject packaged secrets (CI) with runtime env fallback (dev).
     for key in BUILD_TIME_SIDECAR_ENV_KEYS {
@@ -2410,9 +2504,26 @@ fn start_local_api(app: &AppHandle) -> Result<(), String> {
         }
     }
 
-    let child = cmd
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("Failed to launch local API: {e}"))?;
+    // Write the bootstrap and close the pipe; the sidecar reads to EOF and
+    // exits if the message is missing or malformed.
+    let wrote_bootstrap = match child.stdin.take() {
+        Some(mut stdin) => stdin.write_all(&bootstrap),
+        None => Err(std::io::Error::other("sidecar stdin was not piped")),
+    };
+    drop(bootstrap);
+    if let Err(e) = wrote_bootstrap {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("Failed to send bootstrap to local API: {e}"));
+    }
+    append_desktop_log(
+        app,
+        "INFO",
+        &format!("sent {secret_count} keychain secrets to sidecar over stdin"),
+    );
     let child_pid = child.id();
     append_desktop_log(
         app,

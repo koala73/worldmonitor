@@ -6264,3 +6264,89 @@ test('desktop buffered slow cloud routes raise the socket idle timeout alongside
     await localApi.cleanup();
   }
 });
+
+// The desktop shell hands LOCAL_API_TOKEN and keychain secrets to the sidecar
+// over stdin, not the environment: any process of the same OS user can read
+// another process's environment (`ps eww`, /proc/<pid>/environ), which would
+// skip the macOS keychain prompt.
+async function readProcessEnvironment(pid) {
+  if (process.platform === 'linux') {
+    return readFileSync(`/proc/${pid}/environ`, 'utf8').replace(/\0/g, '\n');
+  }
+  const { execFileSync } = await import('node:child_process');
+  return execFileSync('ps', ['eww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
+}
+
+test('desktop sidecar takes its token and secrets from stdin and keeps them out of its process environment', {
+  skip: process.platform === 'win32' ? 'no portable way to read another process environment block' : false,
+  timeout: 30_000,
+}, async () => {
+  const { spawn } = await import('node:child_process');
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'wm-sidecar-stdin-'));
+  const portFile = path.join(tmp, 'sidecar.port');
+  const token = `stdin-token-${process.pid}-${Date.now()}`;
+  const secret = `stdin-secret-${process.pid}-${Date.now()}`;
+  const env = { ...process.env };
+  for (const key of ['LOCAL_API_TOKEN', 'WORLDMONITOR_API_KEY', 'NODE_OPTIONS', 'WS_RELAY_URL']) delete env[key];
+  Object.assign(env, {
+    LOCAL_API_BOOTSTRAP_STDIN: '1',
+    LOCAL_API_PORT: '0',
+    LOCAL_API_PORT_FILE: portFile,
+    LOCAL_API_RESOURCE_DIR: path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..'),
+    LOCAL_API_DATA_DIR: tmp,
+    LOCAL_API_MODE: 'tauri-sidecar',
+  });
+  const child = spawn(process.execPath, [new URL('./local-api-server.mjs', import.meta.url).pathname], {
+    env,
+    stdio: ['pipe', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  try {
+    child.stdin.end(JSON.stringify({ LOCAL_API_TOKEN: token, WORLDMONITOR_API_KEY: secret }));
+    let port = null;
+    for (let i = 0; i < 200 && !port; i += 1) {
+      try { port = Number(readFileSync(portFile, 'utf8')) || null; } catch { await sleep(50); }
+    }
+    assert.ok(port, `sidecar never wrote its port file; stderr: ${stderr}`);
+
+    // Plain http.get: this test process patches fetch with the sidecar's SSRF
+    // guard, which only trusts ports of sidecars started in-process.
+    const statusOf = (headers) => new Promise((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: '/api/local-status', headers }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      }).on('error', reject);
+    });
+    assert.equal(await statusOf({ Authorization: `Bearer ${token}` }), 200, 'the stdin token must authenticate requests');
+    assert.equal(await statusOf({}), 401);
+
+    const processEnv = await readProcessEnvironment(child.pid);
+    assert.ok(processEnv.includes('LOCAL_API_MODE=tauri-sidecar'), 'env reader must see the sidecar environment');
+    assert.ok(!processEnv.includes(token), 'LOCAL_API_TOKEN leaked into the process environment');
+    assert.ok(!processEnv.includes(secret), 'keychain secret leaked into the process environment');
+  } finally {
+    child.kill();
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('stdin bootstrap accepts only a JSON object of env-style keys with string values', async () => {
+  const { readStdinBootstrap, applyStdinBootstrap } = __testing__;
+  const { Readable: ReadableStream } = await import('node:stream');
+  const read = (text, opts) => readStdinBootstrap(ReadableStream.from([Buffer.from(text)]), opts);
+
+  assert.deepEqual(await read('{"LOCAL_API_TOKEN":"t","FRED_API_KEY":"f"}'), { LOCAL_API_TOKEN: 't', FRED_API_KEY: 'f' });
+  await assert.rejects(read('not json'), /JSON/);
+  await assert.rejects(read('[]'), /object/);
+  await assert.rejects(read('{"lower":"x"}'), /key/);
+  await assert.rejects(read('{"__proto__":"x"}'), /key/);
+  await assert.rejects(read('{"FRED_API_KEY":1}'), /string/);
+  await assert.rejects(read('{}'), /LOCAL_API_TOKEN/);
+  await assert.rejects(read(`{"LOCAL_API_TOKEN":"${'x'.repeat(100)}"}`, { maxBytes: 50 }), /too large/);
+  await assert.rejects(readStdinBootstrap(new ReadableStream({ read() {} }), { timeoutMs: 20 }), /timed out/);
+
+  const env = { KEEP: '1' };
+  applyStdinBootstrap({ LOCAL_API_TOKEN: 't', FRED_API_KEY: 'f' }, env);
+  assert.deepEqual(env, { KEEP: '1', LOCAL_API_TOKEN: 't', FRED_API_KEY: 'f' });
+});

@@ -258,12 +258,12 @@ The market backup bundle also persists 14 days of timestamped hourly Yahoo close
 Tauri 2.x (Rust) manages the app lifecycle, system tray, and IPC commands:
 
 - **Secret management**: Read/write platform keyring (macOS Keychain, Windows Credential Manager, Linux keyring)
-- **Sidecar control**: Spawn Node.js process, probe port, inject environment variables
+- **Sidecar control**: Spawn Node.js process, probe port, send the session token and keychain secrets over stdin
 - **Window management**: Two trusted windows (main, settings) with Edit menu for macOS clipboard shortcuts
 
 ### Node.js Sidecar
 
-`src-tauri/sidecar/local-api-server.mjs` runs on a dynamic port. It dynamically loads Edge Function handler modules from `api/`, injects secrets from the keyring via environment variables, and monkey-patches `globalThis.fetch` to force IPv4 (Node.js tries IPv6 first, but many government APIs have broken IPv6).
+`src-tauri/sidecar/local-api-server.mjs` runs on a dynamic port. It dynamically loads Edge Function handler modules from `api/`, receives secrets from the keyring as one JSON message on stdin (never the spawn environment, which other processes of the same user can read), and monkey-patches `globalThis.fetch` to force IPv4 (Node.js tries IPv6 first, but many government APIs have broken IPv6).
 
 ### Fetch Patching
 
