@@ -95,6 +95,14 @@ describe('a running total or non-event wrapper labelled critical alerts as high'
     expect(await alertLevelFor('Israeli strike on Gaza school shelter kills 14, civil defence says')).toEqual(['critical']);
   });
 
+  it('a discrete attack at a cattle market held every week stays critical', async () => {
+    expect(await alertLevelFor('Gunmen kill 50 at a cattle market held every week in Nigeria')).toEqual(['critical']);
+  });
+
+  it('a discrete attack at a bus station used every day stays critical', async () => {
+    expect(await alertLevelFor('Gunmen kill 30 at a bus station used every day')).toEqual(['critical']);
+  });
+
   it('drops an item dated far in the future', async () => {
     const mod = await import('@/services/breaking-news-alerts');
     const seen: Array<{ threatLevel: string }> = [];
