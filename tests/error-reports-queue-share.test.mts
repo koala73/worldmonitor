@@ -68,7 +68,11 @@ function installMemoryRedis() {
         for (const member of doomed) zset(key).delete(member);
         return doomed.length;
       }
-      case 'ZRANGE': return sorted(key).slice(Number(rest[0]), Number(rest[1]) + 1);
+      case 'ZRANGE': {
+        const members = sorted(key);
+        const end = Number(rest[1]) < 0 ? members.length + Number(rest[1]) : Number(rest[1]);
+        return members.slice(Number(rest[0]), end + 1);
+      }
       case 'LPUSH': case 'LTRIM': return 'OK';
       case 'EVAL': {
         // compareAndDeleteRedisKey's script: delete KEYS[1] only if it still holds ARGV[1].
@@ -426,6 +430,28 @@ describe('submitErrorReport: one network cannot fill the shared review queue', (
     redis.expireRecord(lapsed.reportId);
     assert.equal(await isListed(live.reportId), true);
     assert.equal(redis.pendingCount(), 1, 'the lapsed id no longer occupies the queue');
+  });
+
+  it('a lapsed report stranded by failed take-backs does not keep its network\'s slot', async () => {
+    process.env.TRUST_REVIEW_SECRET = 'review-secret';
+    const ids: string[] = [];
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX - 1; i++) ids.push((await submit(`203.0.113.${i + 1}`)).reportId);
+    // Every take-back attempt fails, so the refused report stays queued in both sets...
+    const race = installRace({ afterInsert: () => { redis.failNext(3); } });
+    await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
+    race.restore();
+    assert.ok(race.refusedId(), 'the race was exercised');
+    // ...until its provisional record lapses and an operator lists the queue.
+    redis.expireRecord(race.refusedId());
+    assert.equal(await isListed(race.refusedId()), false);
+
+    // A review frees one live slot; the network now holds 9 live reports.
+    await reviewErrorReport(ctxFrom('192.0.2.1', { 'x-trust-review-key': 'review-secret' }), {
+      reportId: ids[0]!, decision: 'reject', publicNote: '',
+    });
+    assert.equal((await submit('203.0.113.201')).status, 'received', 'the lapsed id no longer counts against the network');
+    // Live reports still hold every slot.
+    await assert.rejects(submit('203.0.113.202'), (err: { statusCode?: number }) => err.statusCode === 429);
   });
 
   it('reviewing a report frees its slot for the same network', async () => {

@@ -120,7 +120,13 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
   ];
   const counts = await runRedisPipeline(check);
   if (!confirmed(counts, check.length)) return 'unavailable';
-  if (Number(counts[3]!.result) >= PENDING_REPORTS_PER_SOURCE_MAX) return 'source-full';
+  let fromSourceBefore = Number(counts[3]!.result);
+  if (fromSourceBefore >= PENDING_REPORTS_PER_SOURCE_MAX) {
+    const live = await dropLapsedSourceMembers(sourceKey);
+    if (live === null) return 'unavailable';
+    fromSourceBefore = live;
+  }
+  if (fromSourceBefore >= PENDING_REPORTS_PER_SOURCE_MAX) return 'source-full';
   if (Number(counts[2]!.result) >= PENDING_REPORTS_MAX) return 'queue-full';
 
   const commands = [
@@ -155,6 +161,31 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
 }
 
 /**
+ * A network that looks full may be holding ids whose records have lapsed: a
+ * report whose take-back never confirmed keeps only its provisional TTL, and
+ * once that lapses nobody can review it to free the slot. Drops those ids from
+ * the network's set and the queue, and returns the live count, or null when
+ * Redis is unreadable. A queued id always has its record (both are written in
+ * one transaction), so a missing record means it lapsed; live ones keep their
+ * slots. Runs only when the network is at its cap, keeping the common path at
+ * one round trip.
+ */
+async function dropLapsedSourceMembers(sourceKey: string): Promise<number | null> {
+  const [members] = await runRedisPipeline([['ZRANGE', sourceKey, 0, -1]]);
+  if (!members || members.error || !Array.isArray(members.result)) return null;
+  const ids = members.result.filter((id): id is string => typeof id === 'string');
+  if (ids.length === 0) return 0;
+  const records = await runRedisPipeline(ids.map((id) => ['GET', ERROR_REPORT_KEY(id)]));
+  if (records.length !== ids.length || records.some((record) => record.error)) return null;
+  const lapsed = ids.filter((_, i) => records[i]!.result === null);
+  if (lapsed.length > 0) {
+    const pruned = await runRedisPipeline([['ZREM', sourceKey, ...lapsed], ['ZREM', PENDING_REPORTS_KEY, ...lapsed]]);
+    if (!confirmed(pruned, 2)) return null;
+  }
+  return ids.length - lapsed.length;
+}
+
+/**
  * Takes a refused report (or one whose insert was not confirmed) back out of
  * the queue and its network's set, retrying until Redis confirms it. Left in
  * place it would hold both slots for the full TTL.
@@ -167,7 +198,9 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
  * report before the take-back still commits onto its record, which its SET
  * gives the full retention. If the slots are never confirmed free, the report
  * stays listed (and reviewable) until its record lapses, after which an
- * operator listing drops its id from the queue.
+ * operator listing drops its id from the queue and the network's next
+ * submission at its cap drops it from the network's set
+ * (dropLapsedSourceMembers).
  */
 async function takeBackRefusedReport(id: string, sourceKey: string): Promise<void> {
   const unlist = [
