@@ -72,7 +72,9 @@ function installMemoryRedis() {
       return { ok: false, status: 503, json: async () => ({}) };
     }
     const body = JSON.parse(init?.body ?? '[]') as Command[];
-    return { ok: true, status: 200, json: async () => body.map((command) => ({ result: run(command) })) };
+    // Commands run when the request arrives, as on a real server, not when the response is read.
+    const results = body.map((command) => ({ result: run(command) }));
+    return { ok: true, status: 200, json: async () => results };
   }) as unknown as typeof fetch;
   process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example';
   process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
@@ -117,7 +119,7 @@ const insertedReportId = (body: Command[]) => {
  * submission from the same network runs to completion and takes the slot.
  */
 function installRace(hooks: {
-  afterInsert?: () => void;
+  afterInsert?: (refusedId: string) => void | Promise<void>;
   onRequest?: (body: Command[], refusedId: string) => Promise<void>;
 }) {
   const original = globalThis.fetch;
@@ -131,7 +133,7 @@ function installRace(hooks: {
       assert.equal((await submit('203.0.113.199')).status, 'received');
       refusedId = inserted;
       const response = await original(...args);
-      hooks.afterInsert?.();
+      await hooks.afterInsert?.(inserted);
       return response;
     }
     await hooks.onRequest?.(body, refusedId);
@@ -218,7 +220,7 @@ describe('submitErrorReport: one network cannot fill the shared review queue', (
 
   it('a refused report is still taken back out when the first take-back request fails', async () => {
     for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX - 1; i++) await submit(`203.0.113.${i + 1}`);
-    const race = installRace({ afterInsert: () => redis.failNext(1) });
+    const race = installRace({ afterInsert: () => { redis.failNext(1); } });
     await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
     race.restore();
     assert.ok(race.refusedId(), 'the race was exercised');
@@ -227,7 +229,7 @@ describe('submitErrorReport: one network cannot fill the shared review queue', (
     assert.equal(redis.recordCount(), PENDING_REPORTS_PER_SOURCE_MAX);
   });
 
-  it('a review that lands between take-back attempts is never deleted by a retry', async () => {
+  it('a review attempted while the take-back holds the lock waits, and a failed attempt is retried', async () => {
     process.env.TRUST_REVIEW_SECRET = 'review-secret';
     for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX - 1; i++) await submit(`203.0.113.${i + 1}`);
     let review: Promise<unknown> | null = null;
@@ -257,6 +259,26 @@ describe('submitErrorReport: one network cannot fill the shared review queue', (
       assert.equal(outcome, 409, 'the review waits for the take-back');
       assert.equal(redis.hasRecord(race.refusedId()), false);
     }
+    assert.equal(redis.pendingCount(), PENDING_REPORTS_PER_SOURCE_MAX);
+  });
+
+  it('a review that completes before the take-back starts is never deleted', async () => {
+    process.env.TRUST_REVIEW_SECRET = 'review-secret';
+    for (let i = 0; i < PENDING_REPORTS_PER_SOURCE_MAX - 1; i++) await submit(`203.0.113.${i + 1}`);
+    let reviewed = false;
+    const race = installRace({
+      // An operator rejects the still-listed report after its insert, before the take-back claims it.
+      afterInsert: async (refusedId) => {
+        await reviewErrorReport(ctxFrom('192.0.2.1', { 'x-trust-review-key': 'review-secret' }), {
+          reportId: refusedId, decision: 'reject', publicNote: '',
+        });
+        reviewed = true;
+      },
+    });
+    await assert.rejects(submit('203.0.113.200'), (err: { statusCode?: number }) => err.statusCode === 429);
+    race.restore();
+    assert.ok(reviewed, 'the review completed before the take-back');
+    assert.equal(redis.record(race.refusedId())?.status, 'rejected', 'the completed review survives the take-back');
     assert.equal(redis.pendingCount(), PENDING_REPORTS_PER_SOURCE_MAX);
   });
 
