@@ -80,6 +80,7 @@ import { describePublisherRoster, renderPublisherRosterElement } from './news/pu
 import { decodeHtmlEntities } from '@/utils/html-entities';
 import { renderFollowButton } from '@/utils/follow-button';
 import { renderNotifyCountryLink } from '@/utils/notify-country-link';
+import { createCountryBriefSoftWall } from './CountryBriefSoftWall';
 import { ASSUMED_ROUTE_BASIS, MEASURED_LNG_BASIS, SUPPORTED_GAS_MODEL_BASES, lngSharePct, lngWindowLabel } from '@/utils/gas-model-basis';
 import { countryEvidenceMarkdownArtifact } from '@/utils/export';
 import { attemptWebCountryDownload, countryDownloadMessage, type CountryTextDownload } from '@/utils/country-text-download';
@@ -258,6 +259,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
   // Sibling teardown for the U8 "Notify me about this country" sub-action
   // mounted alongside the FollowButton. Same lifecycle constraints.
   private notifyLinkTeardown: (() => void) | null = null;
+  private softWallAuthUnsub: (() => void) | null = null;
 
   private readonly handleGlobalKeydown = (event: KeyboardEvent): void => {
     if (!this.panel.classList.contains('active')) return;
@@ -4051,7 +4053,12 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     bodyGrid.append(fiveFactorScorecardCard, factsCard, ...(chinaSummaryCard ? [chinaSummaryCard] : []), signalsCard, timelineCard, ...(historyCard ? [historyCard] : []), ...(intelMemoryCard ? [intelMemoryCard] : []), newsCard, militaryCard, sanctionsCard, economicCard, no2ActivityCard, housingCard, debtCard, comtradeCard, tariffCard, tradeCard, costShockCalcCard, productImportsCard, marketsCard, energyCard, maritimeCard, commodityVulnerabilityCard, foodStocksCard, infraCard, demographicsCard);
     const lead = this.el('div', 'cdp-overview-lead');
     lead.append(briefCard, summaryGrid);
-    shell.append(header, lead, bodyGrid);
+    const softWallHost = this.buildSoftWallHost(country, code);
+    if (softWallHost) {
+      shell.append(header, softWallHost, lead, bodyGrid);
+    } else {
+      shell.append(header, lead, bodyGrid);
+    }
     this.content.append(shell);
     const sectionOrder = [briefCard, ...Array.from(bodyGrid.children)];
     this.sections.sort((a, b) => sectionOrder.indexOf(a.card) - sectionOrder.indexOf(b.card));
@@ -4372,6 +4379,20 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     }
   }
 
+  private buildSoftWallHost(country: string, code: string): HTMLElement | null {
+    if (this.source?.mode === 'host') return null;
+    this.softWallAuthUnsub?.();
+    const softWall = createCountryBriefSoftWall({
+      country,
+      code,
+      onRestoreFocus: () => {
+        this.closeButton.focus();
+      },
+    });
+    this.softWallAuthUnsub = () => softWall.destroy();
+    return softWall.element;
+  }
+
   private tearDownFollowButton(): void {
     if (this.followButtonTeardown) {
       try {
@@ -4388,6 +4409,14 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         /* swallow */
       }
       this.notifyLinkTeardown = null;
+    }
+    if (this.softWallAuthUnsub) {
+      try {
+        this.softWallAuthUnsub();
+      } catch {
+        /* swallow */
+      }
+      this.softWallAuthUnsub = null;
     }
   }
 

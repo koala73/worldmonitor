@@ -1,0 +1,427 @@
+import { getAuthState, type AuthSession } from '@/services/auth-state';
+import { onEntitlementChange } from '@/services/entitlements';
+import { trackSoftWallSignup } from '@/services/analytics';
+import type { FollowMutationResult } from '@/services/followed-countries';
+import {
+  consumePendingCountryFollow,
+  consumeSoftWallAttribution,
+  isSoftWallOnCooldown,
+  markWorkspaceSavePromptShown,
+  peekPendingCountryFollow,
+  recordAnonymousWorkspaceCustomization,
+  type PendingCountryFollowIntent,
+} from '@/services/soft-wall';
+import {
+  dismissWorkspaceSavePill,
+  isWorkspaceSavePillPresent,
+  mountWorkspaceSavePill,
+} from '@/components/WorkspaceSavePill';
+import {
+  dismissFollowConfirmToast,
+  dismissWorkspaceSaveRetryToast,
+  showFollowConfirmToast,
+  showWorkspaceSaveRetryToast,
+} from '@/components/FollowConfirmToast';
+import { openSoftWallClerkAuth } from '@/components/soft-wall-auth';
+import { isModalOpen } from '@/utils/open-modal';
+import { showToast } from '@/utils';
+import { CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
+import type { CloudPrefsSignInTerminalDetail } from '@/utils/cloud-prefs-sync';
+
+export interface CloudPrefsSyncModule {
+  isCloudSyncEnabled(): boolean;
+  syncNow(): Promise<void>;
+  getSyncState(): string;
+}
+
+export interface SoftWallControllerDeps {
+  isDestroyed: () => boolean;
+  isDesktopApp: boolean;
+  openDigestTrialConfirm?: (userId: string, countryCode?: string) => void;
+  getAuthState?: () => AuthSession;
+  onEntitlementChange?: typeof onEntitlementChange;
+  loadFollowedCountries?: () => Promise<{
+    addCountry: (code: string) => Promise<FollowMutationResult>;
+    WM_FOLLOWED_COUNTRIES_CHANGED: string;
+  }>;
+  loadCloudPrefsSync?: () => Promise<CloudPrefsSyncModule>;
+  openSignUp?: () => void;
+  showToast?: (message: string) => void;
+  isModalOpen?: (doc: Document) => boolean;
+  followRetryBudgetMs?: number;
+  followAttemptWaitMs?: number;
+  workspaceSyncWaitMs?: number;
+  modalDeferPollMs?: number;
+  modalDeferDeadlineMs?: number;
+}
+
+const DEFAULT_FOLLOW_RETRY_BUDGET_MS = 6_000;
+const DEFAULT_FOLLOW_ATTEMPT_WAIT_MS = 1_500;
+const DEFAULT_WORKSPACE_SYNC_WAIT_MS = 8_000;
+const DEFAULT_MODAL_DEFER_POLL_MS = 300;
+const DEFAULT_MODAL_DEFER_DEADLINE_MS = 60_000;
+
+export async function followCountryWithRetry(
+  userId: string,
+  countryCode: string,
+  options?: {
+    isStillActive?: () => boolean;
+    loadFollowedCountries?: SoftWallControllerDeps['loadFollowedCountries'];
+    onEntitlementChange?: typeof onEntitlementChange;
+    retryBudgetMs?: number;
+    attemptWaitMs?: number;
+  },
+): Promise<FollowMutationResult> {
+  const isStillActive = options?.isStillActive ?? (() => getAuthState().user?.id === userId);
+  const loadFollowed = options?.loadFollowedCountries ?? (() => import('@/services/followed-countries'));
+  const subEntitlement = options?.onEntitlementChange ?? onEntitlementChange;
+  const retryBudgetMs = options?.retryBudgetMs ?? DEFAULT_FOLLOW_RETRY_BUDGET_MS;
+  const attemptWaitMs = options?.attemptWaitMs ?? DEFAULT_FOLLOW_ATTEMPT_WAIT_MS;
+
+  const { addCountry, WM_FOLLOWED_COUNTRIES_CHANGED } = await loadFollowed();
+  if (!isStillActive()) return { ok: false, reason: 'HANDOFF_PENDING' };
+
+  const deadline = Date.now() + retryBudgetMs;
+  let res = await addCountry(countryCode);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    if (
+      res.ok ||
+      (res.reason !== 'HANDOFF_PENDING' && res.reason !== 'ENTITLEMENT_LOADING')
+    ) {
+      break;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0 || !isStillActive()) break;
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      let unsubEnt: (() => void) | null = null;
+      let timer = 0;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        window.removeEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, finish);
+        unsubEnt?.();
+        resolve();
+      };
+      timer = window.setTimeout(finish, Math.min(remaining, attemptWaitMs));
+      window.addEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, finish, { once: true });
+      let syncEmit = true;
+      const unsub = subEntitlement(() => {
+        if (!syncEmit) finish();
+      });
+      syncEmit = false;
+      unsubEnt = unsub;
+      if (settled) unsub();
+    });
+
+    if (!isStillActive()) break;
+    res = await addCountry(countryCode);
+  }
+
+  return res;
+}
+
+export class SoftWallController {
+  private readonly deps: SoftWallControllerDeps;
+  private lastAuthUserId: string | null = null;
+  private followSessionGen = 0;
+  private softWallFollowInFlight = false;
+  private softWallFollowRecoveryCleanup: (() => void) | null = null;
+  private workspaceSaveSyncCleanup: (() => void) | null = null;
+  private workspaceSaveDeferTimer: number | null = null;
+
+  constructor(deps: SoftWallControllerDeps) {
+    this.deps = deps;
+  }
+
+  private getAuth(): AuthSession {
+    return (this.deps.getAuthState ?? getAuthState)();
+  }
+
+  private toast(message: string): void {
+    (this.deps.showToast ?? showToast)(message);
+  }
+
+  private checkModalOpen(): boolean {
+    return (this.deps.isModalOpen ?? isModalOpen)(document);
+  }
+
+  private isCurrentSession(userId: string, gen: number): boolean {
+    return (
+      !this.deps.isDestroyed() &&
+      this.followSessionGen === gen &&
+      this.getAuth().user?.id === userId
+    );
+  }
+
+  private clearRecoveryAndSyncListeners(): void {
+    this.softWallFollowRecoveryCleanup?.();
+    this.softWallFollowRecoveryCleanup = null;
+    this.workspaceSaveSyncCleanup?.();
+    this.workspaceSaveSyncCleanup = null;
+  }
+
+  public handleAuthState(state: AuthSession): void {
+    const nextUserId = state.user?.id ?? null;
+    if (nextUserId !== this.lastAuthUserId) {
+      this.lastAuthUserId = nextUserId;
+      this.followSessionGen += 1;
+      this.softWallFollowInFlight = false;
+      this.clearRecoveryAndSyncListeners();
+      dismissFollowConfirmToast();
+      dismissWorkspaceSaveRetryToast();
+    }
+    if (!state.isPending && nextUserId && !this.deps.isDestroyed() && !this.deps.isDesktopApp) {
+      this.resumeSoftWallPostAuth(nextUserId, this.followSessionGen);
+    }
+  }
+
+  public maybeShowWorkspaceSavePill(kind: 'toggle' | 'mission-preset'): void {
+    if (this.deps.isDestroyed() || this.deps.isDesktopApp) return;
+    const auth = this.getAuth();
+    if (auth.isPending || auth.user) return;
+    if (isWorkspaceSavePillPresent(document)) return;
+    if (!recordAnonymousWorkspaceCustomization(kind)) return;
+
+    const mountNow = (): void => {
+      if (this.deps.isDestroyed() || this.deps.isDesktopApp) return;
+      const currentAuth = this.getAuth();
+      if (currentAuth.isPending || currentAuth.user) return;
+      if (isWorkspaceSavePillPresent(document) || isSoftWallOnCooldown('workspace-save')) return;
+      markWorkspaceSavePromptShown();
+      mountWorkspaceSavePill({
+        openSignUp: () => {
+          if (this.deps.openSignUp) {
+            this.deps.openSignUp();
+          } else {
+            void openSoftWallClerkAuth(true);
+          }
+        },
+      });
+    };
+
+    if (!this.checkModalOpen()) {
+      mountNow();
+      return;
+    }
+
+    if (this.workspaceSaveDeferTimer !== null) return;
+    const deadline = Date.now() + (this.deps.modalDeferDeadlineMs ?? DEFAULT_MODAL_DEFER_DEADLINE_MS);
+    const pollMs = this.deps.modalDeferPollMs ?? DEFAULT_MODAL_DEFER_POLL_MS;
+    this.workspaceSaveDeferTimer = window.setInterval(() => {
+      if (this.deps.isDestroyed() || Date.now() > deadline) {
+        if (this.workspaceSaveDeferTimer !== null) {
+          window.clearInterval(this.workspaceSaveDeferTimer);
+          this.workspaceSaveDeferTimer = null;
+        }
+        return;
+      }
+      if (!this.checkModalOpen()) {
+        if (this.workspaceSaveDeferTimer !== null) {
+          window.clearInterval(this.workspaceSaveDeferTimer);
+          this.workspaceSaveDeferTimer = null;
+        }
+        mountNow();
+      }
+    }, pollMs);
+  }
+
+  public destroy(): void {
+    this.followSessionGen += 1;
+    this.softWallFollowInFlight = false;
+    if (this.workspaceSaveDeferTimer !== null) {
+      window.clearInterval(this.workspaceSaveDeferTimer);
+      this.workspaceSaveDeferTimer = null;
+    }
+    this.clearRecoveryAndSyncListeners();
+    dismissWorkspaceSavePill();
+    dismissFollowConfirmToast();
+    dismissWorkspaceSaveRetryToast();
+  }
+
+  private resumeSoftWallPostAuth(userId: string, gen: number): void {
+    const attribution = consumeSoftWallAttribution();
+    if (attribution) {
+      trackSoftWallSignup(attribution);
+      if (attribution === 'workspace-save') {
+        void this.confirmWorkspaceSaveSync(userId, gen);
+      }
+    }
+
+    const pendingFollow = peekPendingCountryFollow();
+    if (pendingFollow && !this.softWallFollowInFlight) {
+      void this.resumePendingCountryFollow(userId, pendingFollow, gen);
+    }
+  }
+
+  private async confirmWorkspaceSaveSync(userId: string, gen: number): Promise<void> {
+    const loadSync = this.deps.loadCloudPrefsSync ?? (() => import('@/utils/cloud-prefs-sync'));
+    try {
+      const sync = await loadSync();
+      if (!this.isCurrentSession(userId, gen) || !sync.isCloudSyncEnabled()) return;
+
+      // App.ts calls prepareSignInDirtyKeyOwnership(userId) synchronously on sign-in
+      // and dispatches CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT once cloudPrefsSignIn settles.
+      // Wait for that terminal event before checking/forcing syncNow() so performUploadNow()
+      // does not exit early with 'stopped' while _pendingSignInMetadataUserId is set.
+      const waitMs = this.deps.workspaceSyncWaitMs ?? DEFAULT_WORKSPACE_SYNC_WAIT_MS;
+      const terminalOutcome = await new Promise<CloudPrefsSignInTerminalDetail['outcome'] | 'timeout'>((resolve) => {
+        let settled = false;
+        let timer = 0;
+        const cleanup = (): void => {
+          window.clearTimeout(timer);
+          window.removeEventListener(CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT, onTerminal as EventListener);
+          if (this.workspaceSaveSyncCleanup === cleanup) {
+            this.workspaceSaveSyncCleanup = null;
+          }
+        };
+        const finish = (outcome: CloudPrefsSignInTerminalDetail['outcome'] | 'timeout'): void => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(outcome);
+        };
+        const onTerminal = (event: CustomEvent<CloudPrefsSignInTerminalDetail>): void => {
+          if (event.detail?.accountId !== userId) return;
+          finish(event.detail.outcome);
+        };
+        this.workspaceSaveSyncCleanup?.();
+        this.workspaceSaveSyncCleanup = () => finish('timeout');
+        window.addEventListener(CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT, onTerminal as EventListener);
+        timer = window.setTimeout(() => finish('timeout'), waitMs);
+      });
+
+      if (!this.isCurrentSession(userId, gen)) return;
+
+      if (terminalOutcome === 'synced') {
+        this.toast('Workspace saved to your account.');
+        return;
+      }
+
+      // If sign-in handoff timed out (e.g., already finished before listener attached)
+      // or ended non-synced, attempt one explicit syncNow() flush and report outcome.
+      await sync.syncNow();
+      if (!this.isCurrentSession(userId, gen)) return;
+
+      if (sync.getSyncState() === 'synced') {
+        this.toast('Workspace saved to your account.');
+      } else {
+        console.warn('[soft-wall] workspace-save sync did not settle as synced', {
+          terminalOutcome,
+          syncState: sync.getSyncState(),
+        });
+        showWorkspaceSaveRetryToast(() => {
+          void this.retryWorkspaceSaveSync(userId, gen);
+        });
+      }
+    } catch (err) {
+      console.warn('[soft-wall] failed to sync workspace after sign-up', err);
+      if (this.isCurrentSession(userId, gen)) {
+        showWorkspaceSaveRetryToast(() => {
+          void this.retryWorkspaceSaveSync(userId, gen);
+        });
+      }
+    }
+  }
+
+  private async retryWorkspaceSaveSync(userId: string, gen: number): Promise<void> {
+    const loadSync = this.deps.loadCloudPrefsSync ?? (() => import('@/utils/cloud-prefs-sync'));
+    try {
+      const sync = await loadSync();
+      if (!this.isCurrentSession(userId, gen) || !sync.isCloudSyncEnabled()) return;
+      await sync.syncNow();
+      if (!this.isCurrentSession(userId, gen)) return;
+      if (sync.getSyncState() === 'synced') {
+        this.toast('Workspace saved to your account.');
+      } else {
+        showWorkspaceSaveRetryToast(() => {
+          void this.retryWorkspaceSaveSync(userId, gen);
+        });
+      }
+    } catch (err) {
+      console.warn('[soft-wall] retry workspace-save sync failed', err);
+      if (this.isCurrentSession(userId, gen)) {
+        showWorkspaceSaveRetryToast(() => {
+          void this.retryWorkspaceSaveSync(userId, gen);
+        });
+      }
+    }
+  }
+
+  private async resumePendingCountryFollow(
+    userId: string,
+    intent: PendingCountryFollowIntent,
+    gen: number,
+  ): Promise<void> {
+    this.softWallFollowInFlight = true;
+    try {
+      const res = await followCountryWithRetry(userId, intent.countryCode, {
+        isStillActive: () => this.isCurrentSession(userId, gen),
+        loadFollowedCountries: this.deps.loadFollowedCountries,
+        onEntitlementChange: this.deps.onEntitlementChange,
+        retryBudgetMs: this.deps.followRetryBudgetMs,
+        attemptWaitMs: this.deps.followAttemptWaitMs,
+      });
+
+      if (!this.isCurrentSession(userId, gen)) return;
+
+      if (res.ok) {
+        this.softWallFollowRecoveryCleanup?.();
+        this.softWallFollowRecoveryCleanup = null;
+        consumePendingCountryFollow();
+        showFollowConfirmToast({
+          countryName: intent.countryName,
+          onStartTrial: () => {
+            this.deps.openDigestTrialConfirm?.(userId, intent.countryCode);
+          },
+        });
+      } else if (res.reason !== 'HANDOFF_PENDING' && res.reason !== 'ENTITLEMENT_LOADING') {
+        this.softWallFollowRecoveryCleanup?.();
+        this.softWallFollowRecoveryCleanup = null;
+        consumePendingCountryFollow();
+        if (res.reason === 'FREE_CAP') {
+          this.toast('Your free watchlist is full (3 countries). Manage watched countries in Settings or upgrade to Pro.');
+        }
+      } else {
+        const loadFollowed = this.deps.loadFollowedCountries ?? (() => import('@/services/followed-countries'));
+        const { WM_FOLLOWED_COUNTRIES_CHANGED } = await loadFollowed();
+        if (!this.isCurrentSession(userId, gen)) return;
+
+        // Always replace any prior recovery listener so a previous account cannot block this one.
+        this.softWallFollowRecoveryCleanup?.();
+        this.softWallFollowRecoveryCleanup = null;
+
+        let syncEmit = true;
+        let unsubEnt: (() => void) | null = null;
+        const subEntitlement = this.deps.onEntitlementChange ?? onEntitlementChange;
+        const onReady = (): void => {
+          this.softWallFollowRecoveryCleanup?.();
+          this.softWallFollowRecoveryCleanup = null;
+          if (!this.isCurrentSession(userId, gen)) return;
+          const stillPending = peekPendingCountryFollow();
+          if (stillPending && !this.softWallFollowInFlight) {
+            void this.resumePendingCountryFollow(userId, stillPending, gen);
+          }
+        };
+        window.addEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, onReady, { once: true });
+        unsubEnt = subEntitlement(() => {
+          if (!syncEmit) onReady();
+        });
+        syncEmit = false;
+        this.softWallFollowRecoveryCleanup = () => {
+          window.removeEventListener(WM_FOLLOWED_COUNTRIES_CHANGED, onReady);
+          unsubEnt?.();
+          unsubEnt = null;
+        };
+      }
+    } catch (err) {
+      console.warn('[soft-wall] failed to resume pending country follow', err);
+    } finally {
+      if (this.followSessionGen === gen) {
+        this.softWallFollowInFlight = false;
+      }
+    }
+  }
+}
