@@ -11,7 +11,7 @@
  * hold more than PENDING_REPORTS_PER_SOURCE_MAX pending reports, so filling
  * the queue takes 100 separate networks rather than one free routed /48.
  */
-import { compareAndDeleteRedisKey, runRedisPipeline, runRedisTransaction, type RedisCommandResult } from './redis';
+import { runRedisPipeline, runRedisTransaction, type RedisCommandResult } from './redis';
 import { correctionEntry, labelChangeCommands } from './label-history';
 import { timingSafeEqual } from './internal-auth';
 
@@ -96,11 +96,12 @@ const confirmed = (results: RedisCommandResult[], count: number) =>
  * A pre-check prunes ids whose records have expired and counts the queue and
  * the network's set; a submission refused there (the network or queue is
  * already full, as under a flood) writes nothing. Otherwise one transaction
- * inserts the report into both and recounts. A report that lands past either
- * cap, which only happens when submissions race for the last slot, is taken
- * back out, so neither count ever exceeds its cap: two concurrent submissions
- * at the edge may both be refused, never both kept. This path runs without
- * EVAL because the self-hosted Redis REST proxy rejects it.
+ * inserts the report into both and recounts; that recount, not the
+ * pre-check, is the strict cap. A report that lands past either cap, which
+ * only happens when submissions race past the pre-check together, is refused
+ * and taken back out (takeBackRefusedReport): two concurrent submissions at
+ * the edge may both be refused, never both kept. This path runs without EVAL
+ * because the self-hosted Redis REST proxy rejects it.
  */
 export async function storeErrorReport(report: StoredErrorReport): Promise<'received' | 'queue-full' | 'source-full' | 'unavailable'> {
   const cutoff = report.createdAt - ERROR_REPORT_TTL_MS;
@@ -116,9 +117,8 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
   if (Number(counts[3]!.result) >= PENDING_REPORTS_PER_SOURCE_MAX) return 'source-full';
   if (Number(counts[2]!.result) >= PENDING_REPORTS_MAX) return 'queue-full';
 
-  const stored = JSON.stringify(report);
   const commands = [
-    ['SET', ERROR_REPORT_KEY(report.id), stored, 'NX', 'EX', ERROR_REPORT_TTL_S],
+    ['SET', ERROR_REPORT_KEY(report.id), JSON.stringify(report), 'NX', 'EX', ERROR_REPORT_TTL_S],
     ['ZADD', PENDING_REPORTS_KEY, report.createdAt, report.id],
     ['ZADD', sourceKey, report.createdAt, report.id],
     ['EXPIRE', sourceKey, ERROR_REPORT_TTL_S],
@@ -130,35 +130,30 @@ export async function storeErrorReport(report: StoredErrorReport): Promise<'rece
   const queued = Number(results[commands.length - 2]!.result);
   const fromSource = Number(results[commands.length - 1]!.result);
   if (fromSource <= PENDING_REPORTS_PER_SOURCE_MAX && queued <= PENDING_REPORTS_MAX) return 'received';
-  await takeBackRefusedReport(report.id, stored, sourceKey);
+  await takeBackRefusedReport(report.id, sourceKey);
   return fromSource > PENDING_REPORTS_PER_SOURCE_MAX ? 'source-full' : 'queue-full';
 }
 
 /**
- * Takes a refused report back out of the queue, its network's set and the
- * record store. Left in place it would hold both slots for the full TTL.
+ * Takes a refused report back out of the queue and its network's set,
+ * retrying until Redis confirms it. Left in place it would hold both slots
+ * for the full TTL.
  *
- * Every step is safe to run late, so a request the client timed out on but
- * Redis still executes afterwards cannot erase a review made in between:
- * - The ZREMs are retried until confirmed. On a reviewed report they do
- *   nothing, because the review already took it out of the pending sets.
- * - The record is deleted only if it still holds exactly what was stored
- *   (an atomic compare-and-delete). A review rewrites it, so a reviewed
- *   record is never deleted, however late the request lands.
- * If the slots are never confirmed free, the record is kept so the report
- * stays listed for an operator, whose review frees both slots. Where EVAL is
- * refused (the self-hosted REST proxy), the unlisted record is left to expire.
+ * The record itself is never deleted; unlisted, it expires with the TTL. That
+ * keeps every ordering with an operator's review consistent, including a
+ * request that Redis runs after the client timed out on it: the ZREMs are a
+ * no-op on a reviewed report (the review already took it out of the pending
+ * sets), and a review that read the report before the take-back still commits
+ * onto its record. If the slots are never confirmed free, the report stays
+ * listed for an operator, whose review frees both slots.
  */
-async function takeBackRefusedReport(id: string, stored: string, sourceKey: string): Promise<void> {
+async function takeBackRefusedReport(id: string, sourceKey: string): Promise<void> {
   const unlist = [
     ['ZREM', PENDING_REPORTS_KEY, id],
     ['ZREM', sourceKey, id],
   ];
   for (let attempt = 0; attempt < ROLLBACK_ATTEMPTS; attempt++) {
-    if (confirmed(await runRedisTransaction(unlist), unlist.length)) {
-      await compareAndDeleteRedisKey(ERROR_REPORT_KEY(id), stored);
-      return;
-    }
+    if (confirmed(await runRedisTransaction(unlist), unlist.length)) return;
   }
   console.warn(`[error-reports] refused report ${id} could not be taken back out of the queue`);
 }
