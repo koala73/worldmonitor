@@ -651,8 +651,14 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
             if (payload === '[DONE]') { providerDone = true; return {}; }
             try {
               const chunk = JSON.parse(payload) as {
+                error?: unknown;
                 choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
               };
+              if (chunk.error != null) {
+                finishReason = 'error';
+                providerDone = true;
+                return {};
+              }
               const chunkFinishReason = normalizeFinishReason(chunk.choices?.[0]?.finish_reason ?? null);
               if (chunkFinishReason) finishReason = chunkFinishReason;
               const delta = chunk.choices?.[0]?.delta?.content;

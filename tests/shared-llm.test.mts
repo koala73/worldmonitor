@@ -1276,6 +1276,24 @@ describe('callLlmReasoningStream termination (#12121)', () => {
     assert.equal(capturedEvents[0]?.reason, 'truncated');
   });
 
+  it('preserves partial text and records truncation after a top-level provider error', async () => {
+    stubStreamResponse([
+      'data: {"choices":[{"delta":{"content":"Partial"}}]}',
+      'data: {"error":{"message":"Provider disconnected"}}',
+      'data: [DONE]',
+      '',
+    ].join('\n\n'));
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.match(output, /"delta":"Partial"/);
+    assert.doesNotMatch(output, /"done":true/);
+    assert.deepEqual(capturedEvents.map(event => [event.ok, event.reason]), [[false, 'truncated']]);
+  });
+
   it('emits done when finish_reason is "stop" without [DONE] or trailing newline', async () => {
     stubStreamResponse('data: {"choices":[{"delta":{"content":"Complete"},"finish_reason":"stop"}]}');
 
