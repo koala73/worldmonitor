@@ -78,10 +78,23 @@ describe('PipelineStatusPanel bootstrap path — every raw pipeline yields a val
     assert.match(nel.evidence.operatorStatement.url, /operatorKey=DE-TSO-0017&pointKey=ITP-00247/);
   });
 
-  test('Keystone XL and Kirkuk–Haifa keep their terminal lifecycle long after the evidence date', () => {
-    const later = Date.parse('2026-11-25T12:00:00Z');
+  test('Keystone XL, Kirkuk–Haifa, IPSA-2, and Brent System keep their terminal lifecycle long after the evidence date', () => {
+    const later = Date.parse('2026-12-08T12:00:00Z');
     assert.equal(derivePipelinePublicBadge(oilRaw.pipelines['keystone-xl-cancelled'].evidence, later), 'cancelled');
     assert.equal(derivePipelinePublicBadge(oilRaw.pipelines['kirkuk-haifa-idle'].evidence, later), 'closed');
+    assert.equal(derivePipelinePublicBadge(oilRaw.pipelines['ipsa-2'].evidence, later), 'closed');
+    assert.equal(derivePipelinePublicBadge(oilRaw.pipelines['brent-pipeline'].evidence, later), 'closed');
+  });
+
+  test('re-verified #12218 state corrections hold without stale Caesar Act or dormant EUGAL text', () => {
+    const at = Date.parse('2026-12-08T12:00:00Z');
+    assert.equal(derivePipelinePublicBadge(gasRaw.pipelines['eugal-pipeline-germany'].evidence, at), 'flowing');
+    assert.equal(derivePipelinePublicBadge(gasRaw.pipelines['escravos-lagos-gas'].evidence, at), 'flowing');
+    assert.equal(derivePipelinePublicBadge(oilRaw.pipelines['trans-andino'].evidence, at), 'flowing');
+    const agp = gasRaw.pipelines['arab-gas-pipeline'].evidence;
+    assert.equal(agp.physicalState, 'reduced');
+    assert.deepEqual(agp.sanctionRefs, []);
+    assert.match(gasRaw.pipelines['opal-pipeline-germany'].evidence.operatorStatement.text, /hydrogen/i);
   });
 
   test('operator labels carry no missing-share or missing-owner placeholders', () => {
