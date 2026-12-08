@@ -1077,7 +1077,10 @@ export function buildConflictEvents(monthlyData: unknown, bootstrapData: unknown
     const asked = input.scope?.countries ?? [];
     const askedRegions = input.scope?.regions ?? [];
     const requestedMonths = extractRequestedMonths(input.scope?.residualQuery ?? '');
-    const rankMonth = [...requestedMonths].sort((a, b) => b.localeCompare(a))[0] ?? newestMonth;
+    const startMonth = startDay ? startDay.slice(0, 7) : '';
+    const rankMonth = [...requestedMonths]
+      .filter((m) => (!newestMonth || m <= newestMonth) && (!startMonth || m >= startMonth))
+      .sort((a, b) => b.localeCompare(a))[0] ?? newestMonth;
     if (asked.length || askedRegions.length) {
       const placeCount = asked.length + askedRegions.length;
       const maxMonths = placeCount <= 1 ? 13 : placeCount === 2 ? 10 : placeCount === 3 ? 6 : 4;

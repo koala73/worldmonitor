@@ -1043,6 +1043,15 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     )!;
     assert.match(singleRegionMonthOut, /Highest-fatality countries in 2026-06 \(the Middle East\):\n- Palestine: 200 deaths \(10 events\) in 2026-06/);
 
+    // Requesting an unpublished future month falls back to newestMonth instead of fabricating 0 deaths.
+    const unpublishedMonthOut = buildConflictEvents(
+      monthlyPayload,
+      null,
+      input('Which countries in the Middle East had the most armed conflict deaths in December 2026?'),
+    )!;
+    assert.match(unpublishedMonthOut, /Highest-fatality countries in 2026-10 \(the Middle East\):\n- Palestine: 200 deaths/);
+    assert.doesNotMatch(unpublishedMonthOut, /0 deaths \(0 events\) in 2026-12/);
+
     // 4-country query naming many months still respects maxMonths and keeps all 4 countries within 1,800 chars.
     const [manyMonthsBlock] = await blocksFor(
       'Compare armed conflict deaths in Ukraine, Sudan, Myanmar, and Palestine for 2026-01, 2026-02, 2026-03, 2026-04, 2026-05, 2026-06, 2026-07, 2026-08',
