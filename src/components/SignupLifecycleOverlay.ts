@@ -328,7 +328,7 @@ export function mountSignupLifecycleOverlay(
       : FEATURED_COUNTRIES[0];
   const getSelectedCountryName = (): string =>
     CURATED_COUNTRIES[selectedCountryCode]?.name ?? selectedCountryCode;
-  const hasCountryFollow = typeof options.deps.followCountry === 'function';
+  const hasCountryFollow = isD0 && typeof options.deps.followCountry === 'function';
   const getPrimaryCtaLabel = (): string =>
     hasCountryFollow
       ? `Start 7-day Pro Daily Brief for ${getSelectedCountryName()} (Free, auto-stops, no card)`
