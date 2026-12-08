@@ -1276,6 +1276,53 @@ describe('callLlmReasoningStream termination (#12121)', () => {
     assert.equal(capturedEvents[0]?.reason, 'truncated');
   });
 
+  for (const finishReason of ['content_filter', 'safety', 'refusal'] as const) {
+    it(`closes without done and records refusal when finish_reason is "${finishReason}" after partial content`, async () => {
+      stubStreamResponse([
+        `data: {"choices":[{"delta":{"content":"Partial"},"finish_reason":"${finishReason}"}]}`,
+        '',
+        'data: [DONE]',
+        '',
+      ].join('\n'));
+
+      const output = await new Response(callLlmReasoningStream({
+        messages: [{ role: 'user', content: 'status' }],
+        stage: 'chat-analyst',
+      })).text();
+
+      assert.match(output, /"delta":"Partial"/);
+      assert.doesNotMatch(output, /"done":true/);
+      assert.deepEqual(capturedEvents.map(event => [event.ok, event.reason]), [[false, 'refusal']]);
+    });
+  }
+
+  it('falls back to the next provider when a content-free stream ends with finish_reason "content_filter"', async () => {
+    let attempts = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        capturedEvents.push(...(JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>));
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      attempts += 1;
+      const body = attempts === 1
+        ? 'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\ndata: [DONE]\n\n'
+        : 'data: {"choices":[{"delta":{"content":"Fallback complete"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.equal(attempts, 2);
+    assert.match(output, /"delta":"Fallback complete"/);
+    assert.match(output, /"done":true/);
+    assert.deepEqual(capturedEvents.map(event => [event.ok, event.reason]), [[false, 'refusal'], [true, '']]);
+  });
+
   it('preserves partial text and records truncation after a top-level provider error', async () => {
     let cancelled = false;
     const frames = [
