@@ -18,7 +18,7 @@ const MAX_LAST_TRADE_LAG_S = 3 * 24 * 60 * 60;
 function buildShippingStress(entries) {
   const newestTradeAt = Math.max(...entries.map(({ quote }) => quote.lastTradeAt).filter(Number.isFinite));
   const carriers = entries
-    .filter(({ quote }) => !(newestTradeAt - quote.lastTradeAt > MAX_LAST_TRADE_LAG_S))
+    .filter(({ quote }) => Number.isFinite(quote.lastTradeAt) && newestTradeAt - quote.lastTradeAt <= MAX_LAST_TRADE_LAG_S)
     .map(({ carrier, quote }) => ({
       symbol: carrier.symbol,
       name: carrier.name,

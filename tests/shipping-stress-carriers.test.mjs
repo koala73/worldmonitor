@@ -27,6 +27,12 @@ test('a quote frozen for several sessions is dropped from the carriers and the s
   assert.equal(withFrozen.stressScore, live.stressScore);
 });
 
+test('a quote with no trade time is dropped because its freshness cannot be shown', () => {
+  const stress = buildShippingStress([quote('ZIM', 3), quote('EGLE', 0, Number.NaN), quote('SBLK', 0, null)]);
+  assert.deepEqual(stress.carriers.map((c) => c.symbol), ['ZIM']);
+  assert.equal(stress.stressScore, 31);
+});
+
 test('a carrier that last traded on Friday still counts on Monday', () => {
   const stress = buildShippingStress([quote('ZIM', 3), quote('SBLK', -1, MON_CLOSE - 3 * DAY_S)]);
   assert.deepEqual(stress.carriers.map((c) => c.symbol), ['ZIM', 'SBLK']);
