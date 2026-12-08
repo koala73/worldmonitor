@@ -23,8 +23,11 @@ The versioned `/v1/` API uses four independent secrets:
 Clients send `x-wm-control-role`, `x-wm-control-version`, an integer-second
 `x-wm-control-timestamp`, a unique `x-wm-control-nonce`, and the raw lowercase
 hex `x-wm-control-signature`. The signature covers the method, path, SHA-256 of
-the exact body bytes, timestamp, and nonce separated by newlines. Nonces are
-replay-protected transactionally in bounded Durable Object state.
+the exact body bytes, timestamp, and nonce separated by newlines. The outer
+Worker checks the route, method, body size, headers, timestamp, and signature
+before it opens the Durable Object, so unsigned traffic never queues on the one
+control object. The object repeats those checks, then replay-protects nonces
+transactionally in bounded Durable Object state.
 
 `/v1/watchdog/status` is the only authenticated GET route. Mutation, verifier,
 watchdog mutation, and operator routes are POST-only and accept closed JSON
