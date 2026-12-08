@@ -54,7 +54,7 @@ export interface DataRoute {
 export interface DataRouteCallOptions {
   signal?: AbortSignal;
   onProviderAccepted?: () => void;
-  /** The routing call's time budget. Defaults to 2.5 seconds. */
+  /** The route's time budget, cache read and model call together. Defaults to 2.5 seconds. */
   timeoutMs?: number;
   /** Keep a background Redis cache write alive past response completion on Vercel Edge. */
   waitUntil?: (promise: Promise<unknown>) => void;
@@ -104,6 +104,9 @@ export async function routeDataTools(
   }
   if (!routingDecision || routingDecision.kind === 'unavailable') return NO_ROUTE;
 
+  // The budget covers the cache read as well as the model call: the answer
+  // waits on this route, and a Redis read alone may take 1.5 seconds.
+  const deadline = Date.now() + (callOptions?.timeoutMs ?? ROUTE_TIMEOUT_MS);
   let cacheKey: string;
   try {
     catalogHash ??= sha256Hex(DATA_ROUTE_SYSTEM_PROMPT).catch((err) => {
@@ -115,15 +118,22 @@ export async function routeDataTools(
   } catch {
     return { status: 'failed', picks: [] };
   }
-  try {
-    const cached = parseDataToolPicks(await getCachedJson(cacheKey));
-    if (cached) return { status: 'cached', picks: cached };
-  } catch {
-    // A failed cache read costs one model call, not the answer.
-  }
+  // A failed cache read costs one model call, not the answer. A read still
+  // out at the deadline counts as a miss.
+  let readTimer: ReturnType<typeof setTimeout> | undefined;
+  const cachedValue = await Promise.race([
+    getCachedJson(cacheKey).catch(() => null),
+    new Promise<null>((resolve) => {
+      readTimer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now()));
+    }),
+  ]);
+  clearTimeout(readTimer);
+  const cached = parseDataToolPicks(cachedValue);
+  if (cached) return { status: 'cached', picks: cached };
   if (callOptions?.signal?.aborted) return NO_ROUTE;
 
-  const timeoutMs = callOptions?.timeoutMs ?? ROUTE_TIMEOUT_MS;
+  const timeoutMs = deadline - Date.now();
+  if (timeoutMs <= 0) return { status: 'failed', picks: [] };
   let budgetTimer: ReturnType<typeof setTimeout> | undefined;
   // The route's own signal: the caller's abort reaches it, and so does the
   // budget. `callLlm` reads it before each provider, so a route that already

@@ -80,6 +80,8 @@ interface Harness {
   llmCalls: Array<{ system: string; user: string }>;
   redisSets: Array<{ key: string; value: string }>;
   redisGets: string[];
+  /** Redis GET replies the stub has sent. */
+  redisGetsAnswered: number;
   /** Reachability probes the provider stub has answered. */
   probesAnswered: number;
   /** The origin of each reachability probe, in the order they started. */
@@ -99,6 +101,8 @@ function withStubs(options: {
   secondProvider?: boolean;
   /** Optional gate that holds Redis SET replies until released (to verify non-blocking waitUntil writes). */
   holdRedisSet?: Promise<void>;
+  /** How long a Redis GET takes to answer. */
+  redisGetDelayMs?: number;
 }): Harness {
   const originalFetch = globalThis.fetch;
   const names = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV', 'OPENROUTER_API_KEY', 'OLLAMA_API_URL', 'LLM_API_URL', 'LLM_API_KEY', 'LLM_MODEL'];
@@ -116,6 +120,7 @@ function withStubs(options: {
     llmCalls: [],
     redisSets: [],
     redisGets: [],
+    redisGetsAnswered: 0,
     probesAnswered: 0,
     probesStarted: [],
     restore() {
@@ -134,6 +139,8 @@ function withStubs(options: {
       if (url.includes('/get/')) {
         const key = decodeURIComponent(url.split('/get/')[1] ?? '');
         harness.redisGets.push(key);
+        if (options.redisGetDelayMs) await new Promise((resolve) => setTimeout(resolve, options.redisGetDelayMs));
+        harness.redisGetsAnswered += 1;
         const value = options.redis?.[key];
         return json({ result: value === undefined ? null : JSON.stringify(value) });
       }
@@ -470,6 +477,31 @@ describe('routeDataTools', { concurrency: 1 }, () => {
     } finally {
       restoreConsole();
     }
+  });
+
+  it('counts a slow cache read against its time budget', async () => {
+    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), redisGetDelayMs: 300 });
+    const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+    assert.deepEqual(route, { status: 'failed', picks: [] });
+    // Order, not elapsed time: the 40 ms budget is due before the 300 ms cache read answers.
+    assert.equal(harness.redisGets.length, 1);
+    assert.equal(harness.redisGetsAnswered, 0, 'the route returned while the cache read was still out');
+    // The read finishes before the stubs come down, and no model call starts after it.
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    assert.equal(harness.redisGetsAnswered, 1);
+    assert.deepEqual(harness.probesStarted, [], 'no provider is probed once the budget is spent');
+    assert.equal(harness.llmCalls.length, 0);
+  });
+
+  it('returns a cache hit that answers inside its time budget', async () => {
+    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']) });
+    await routeDataTools('Any weather alerts?', DEFAULT_ROUTING());
+    const cached = harness.redisSets[0]!;
+    harness.restore();
+    harness = withStubs({ redis: { [cached.key]: JSON.parse(cached.value) }, redisGetDelayMs: 10 });
+    const route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 1_000 });
+    assert.deepEqual(route, { status: 'cached', picks: [{ tool: 'get_climate_data', datasets: ['weather_alerts'] }] });
+    assert.equal(harness.llmCalls.length, 0);
   });
 
   it('does not run without a routing decision, with AI unavailable, when aborted or for an empty question', async () => {
