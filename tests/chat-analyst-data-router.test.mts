@@ -493,6 +493,25 @@ describe('routeDataTools', { concurrency: 1 }, () => {
     assert.equal(harness.llmCalls.length, 0);
   });
 
+  it('spends no model call once the cache read has used the budget, even when the clock reads a millisecond to spare', async () => {
+    // A timer can fire a little before Date.now() reaches its due time, so the
+    // budget left after a timed-out read can read as 1 ms, not 0.
+    harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']), redisGetDelayMs: 300 });
+    const realNow = Date.now;
+    let calls = 0;
+    // The deadline and the read timer see the true clock; every later read lags 5 ms.
+    Date.now = () => (++calls > 2 ? realNow() - 5 : realNow());
+    let route: DataRoute;
+    try {
+      route = await routeDataTools('Any weather alerts?', DEFAULT_ROUTING(), { timeoutMs: 40 });
+    } finally {
+      Date.now = realNow;
+    }
+    assert.deepEqual(route, { status: 'failed', picks: [] });
+    assert.equal(harness.llmCalls.length, 0);
+    await new Promise((resolve) => setTimeout(resolve, 320));
+  });
+
   it('returns a cache hit that answers inside its time budget', async () => {
     harness = withStubs({ reply: picks(['get_climate_data', 'weather_alerts']) });
     await routeDataTools('Any weather alerts?', DEFAULT_ROUTING());

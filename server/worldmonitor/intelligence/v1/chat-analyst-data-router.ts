@@ -119,15 +119,18 @@ export async function routeDataTools(
     return { status: 'failed', picks: [] };
   }
   // A failed cache read costs one model call, not the answer. A read still
-  // out at the deadline counts as a miss.
+  // out at the deadline counts as a miss, and leaves no budget for the model:
+  // a timer can fire a millisecond before Date.now() reaches the deadline.
   let readTimer: ReturnType<typeof setTimeout> | undefined;
+  const READ_TIMED_OUT = Symbol('read-timed-out');
   const cachedValue = await Promise.race([
     getCachedJson(cacheKey).catch(() => null),
-    new Promise<null>((resolve) => {
-      readTimer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now()));
+    new Promise<typeof READ_TIMED_OUT>((resolve) => {
+      readTimer = setTimeout(() => resolve(READ_TIMED_OUT), Math.max(0, deadline - Date.now()));
     }),
   ]);
   clearTimeout(readTimer);
+  if (cachedValue === READ_TIMED_OUT) return { status: 'failed', picks: [] };
   const cached = parseDataToolPicks(cachedValue);
   if (cached) return { status: 'cached', picks: cached };
   if (callOptions?.signal?.aborted) return NO_ROUTE;
