@@ -202,6 +202,10 @@ const NEW_EVENTS = [
   'Hajj stampede: annual pilgrimage deaths rise to 1,400',
   'Shelling kills 20 in Khartoum, as daily casualties rise',
   'Shelling kills 20 in Khartoum as weekly death toll rises',
+  '50 killed at a village shelled daily in Sudan',
+  'Gunmen kill 50 at a camp barely a month old',
+  '17 killed by an Israeli airstrike in November',
+  '17 killed from the Israeli airstrike in November',
 ];
 
 describe('isRunningTally', () => {

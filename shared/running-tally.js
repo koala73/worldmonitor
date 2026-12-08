@@ -50,7 +50,7 @@ const CLAUSE_CHAR = String.raw`[^,.;:]`;
 // ("Russia strikes Kyiv; NATO to deploy 200 troops in three days") nor a future
 // clause ("as NATO summit begins in three days", "warned it will launch ...")
 // suppresses a new strike or warning.
-const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|that|which|held|used|visited|runs?|running|operat(?:es?|ed|ing)|host(?:s|ed|ing)?|serv(?:es?|ed|ing)|due|set|expected|scheduled|begins?|opens?|starts?|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|tomorrow)\b)${CLAUSE_CHAR})`;
+const SAME_CLAUSE_CHAR = String.raw`(?:(?!\b(?:as|after|before|ahead|while|when|that|which|held|used|visited|runs?|running|operat(?:es?|ed|ing)|host(?:s|ed|ing)?|serv(?:es?|ed|ing)|shelled|bombed|besieged|targeted|raided|pounded|due|set|expected|scheduled|begins?|opens?|starts?|will|would|plans?|planned|planning|vows?|vowed|threatens?|threatened|threatening|tomorrow)\b)${CLAUSE_CHAR})`;
 const SAME_CLAUSE_SHORT = String.raw`${SAME_CLAUSE_CHAR}{0,40}`;
 const SAME_CLAUSE_GAP = String.raw`${SAME_CLAUSE_CHAR}{0,60}`;
 // A multi-day count only counts before the first semicolon ("Israel launches
@@ -77,7 +77,7 @@ const MULTI_DAY_WINDOW = String.raw`(?:(?:in|during|over) (?:the )?(?:past|last)
 // attribution token — never before a noun or day-of-month ("weekly market",
 // "Daily News", "June 12 attack", "January 6 attacks").
 const RATE_END_BOUNDARY = String.raw`(?=$|\s*[,.;:|\u2013\u2014)\]-]|\s+(?:in|at|on|across|from|by|for|to|into|against|near|around|throughout|within|through|over|under|with|without|as|amid|during|since|while|where|when|and|or|but|says?|said|warns?|warned|according|alone)\b)`;
-const NOT_RELATIVE_TIME = String.raw`(?!-|\s+(?:ago|later|earlier|after|before)\b)`;
+const NOT_RELATIVE_TIME = String.raw`(?!-|\s+(?:ago|later|earlier|after|before|old)\b)`;
 const NOT_NON_CAMPAIGN_OF = String.raw`(?!\s+of\b(?!\s+${CAMPAIGN_MODIFIER}(?:${CONFLICT_CAMPAIGN}|war|conflict|siege|invasion|offensive|campaign)\b))`;
 const PERIODIC_ADVERB = String.raw`(?:monthly|weekly|yearly|annually|daily)${RATE_END_BOUNDARY}`;
 // Recurring/rate phrases ("monthly", "per month", "every month", "each month",
@@ -213,7 +213,7 @@ const NEW_EVENT = [
   // "17 killed in Israeli airstrike on school rebuilt in the past month") is a
   // discrete event, not a multi-week running total.
   new RegExp(String.raw`\b${SINGLE_ATTACK}\b(?:\s+(?:on|in|at|near|against|hitting|targeting)\b(?:\s+\S+){1,5})?\s+(?:kills?|wounds?|injures?|hits?|destroys?|leaves?)\b`, 'i'),
-  new RegExp(String.raw`\b(?:killed|wounded|injured|martyred|die(?:s|d)?)\s+in\s+(?:a\s+single\s+|one\s+|an?\s+)?${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
+  new RegExp(String.raw`\b(?:killed|wounded|injured|martyred|die(?:s|d)?)\s+(?:in|by|from)\s+(?:a\s+single\s+|one\s+|an?\s+|the\s+)?${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:a\s+single|one|an?)\s+${ATTACK_MODIFIER}(?:${SINGLE_ATTACK}|bombardment)\b`, 'i'),
   new RegExp(String.raw`\bin\s+(?:overnight|daytime|single)\s+${ATTACK_MODIFIER}${SINGLE_ATTACK}\b`, 'i'),
   new RegExp(String.raw`\b(?:rebuilt|built|opened|reopened|renovated|restored|constructed|inaugurated|established|founded)\s+(?:(?:in\s+the\s+(?:past|last)\s+|this\s+)(?:week|month|year)|in\s+(?:${ANY_MONTH}|20\d\d))\b`, 'i'),
