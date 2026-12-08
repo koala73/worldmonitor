@@ -298,6 +298,28 @@ describe('embed entitlement', () => {
     assert.equal(unavailable.body.error, 'key_validation_unavailable');
   });
 
+  it('refuses a wme_ key with declared origins on any other embedding site', async () => {
+    const restricted = deps({
+      validateEmbedKey: async () => ({ userId: 'user_embed', allowedOrigins: ['https://acme.example'] }),
+      getEntitlements: async () => paidEntitlement(),
+    });
+    const allowed = await evaluateEmbedEntitlement('chokepoint-strip', EMBED_KEY, restricted, 'https://acme.example');
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.body.allowed, true);
+
+    for (const origin of ['https://evil.example', null]) {
+      const denied = await evaluateEmbedEntitlement('chokepoint-strip', EMBED_KEY, restricted, origin);
+      assert.equal(denied.status, 403, String(origin));
+      assert.deepEqual(denied.body, { allowed: false, panel: 'chokepoint-strip', error: 'origin_not_allowed' });
+    }
+
+    const legacy = await evaluateEmbedEntitlement('fear-greed', EMBED_KEY, deps({
+      validateEmbedKey: async () => ({ userId: 'user_embed' }),
+      getEntitlements: async () => paidEntitlement(),
+    }));
+    assert.equal(legacy.status, 200, 'a key without declared origins needs no origin');
+  });
+
   it('keeps the free map tier keyless even when a wme_ key is presented', async () => {
     let embedValidatorCalls = 0;
     const result = await evaluateEmbedEntitlement('map', EMBED_KEY, deps({
@@ -315,6 +337,7 @@ describe('embed entitlement', () => {
     // Keyed to the embedding account's key header; resolution is covered in
     // embed-session.test.mts ("credential header resolution").
     assert.match(source, /embedCredentialFromHeaders\(stripped\.headers\)/);
+    assert.match(source, /embedParentOriginFromHeaders\(stripped\.headers\)/);
     assert.match(source, /isEntitlementBackendConfigured/);
     assert.equal(source.includes('validateBearerToken'), false);
     assert.equal(source.includes('getCookie'), false);

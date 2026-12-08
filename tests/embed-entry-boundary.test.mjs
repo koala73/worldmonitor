@@ -47,11 +47,11 @@ describe('embed entry boundary', () => {
 
   it('starts the credential waiter before awaiting initI18n so load-time postMessage is not dropped', () => {
     const source = readFileSync(resolve(root, 'src/embed-main.ts'), 'utf-8');
-    const waitIdx = source.indexOf('waitForEmbeddingApiKey()');
+    const waitIdx = source.indexOf('waitForEmbeddingCredential()');
     const i18nIdx = source.indexOf('await initI18n()');
-    assert.ok(waitIdx !== -1, 'keyed boot must call waitForEmbeddingApiKey()');
+    assert.ok(waitIdx !== -1, 'keyed boot must call waitForEmbeddingCredential()');
     assert.ok(i18nIdx !== -1, 'boot must await initI18n()');
-    assert.ok(waitIdx < i18nIdx, 'waitForEmbeddingApiKey() must start before await initI18n()');
+    assert.ok(waitIdx < i18nIdx, 'waitForEmbeddingCredential() must start before await initI18n()');
   });
 
   it('reaches the network only through the single composed map-frame endpoint', () => {

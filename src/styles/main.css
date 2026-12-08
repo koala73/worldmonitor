@@ -28596,12 +28596,49 @@ body.map-width-resizing {
 .api-keys-create-form,
 .embed-keys-create-form {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
+}
+
+.embed-keys-create-form .embed-keys-name-input {
+  flex-basis: 100%;
+}
+
+.embed-keys-create-form .embed-keys-origins-input {
+  flex: 1 1 240px;
+}
+
+.embed-keys-item {
+  flex-wrap: wrap;
+}
+
+.embed-keys-origins-input {
+  min-width: 0;
+  resize: vertical;
+  font-family: inherit;
+  line-height: 1.4;
+}
+
+.embed-keys-origins-hint {
+  margin: 0 0 12px;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.embed-keys-item-origins {
+  flex-basis: 100%;
+  margin-top: -6px;
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  overflow-wrap: break-word;
 }
 
 .api-keys-name-input,
-.embed-keys-name-input {
+.embed-keys-name-input,
+.embed-keys-origins-input {
   flex: 1;
   padding: 8px 12px;
   background: var(--surface);
@@ -28613,12 +28650,14 @@ body.map-width-resizing {
 }
 
 .api-keys-name-input:focus,
-.embed-keys-name-input:focus {
+.embed-keys-name-input:focus,
+.embed-keys-origins-input:focus {
   border-color: var(--accent);
 }
 
 .api-keys-name-input::placeholder,
-.embed-keys-name-input::placeholder {
+.embed-keys-name-input::placeholder,
+.embed-keys-origins-input::placeholder {
   color: var(--text-dim);
 }
 

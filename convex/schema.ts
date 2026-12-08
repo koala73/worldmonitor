@@ -2355,13 +2355,12 @@ export default defineSchema({
     // so a partner mid-swap can be told which of two dead keys their page is
     // still serving. Rotation is a later unit; nothing writes this yet.
     supersededAt: v.optional(v.number()),
-    // DECLARED, NOT ENFORCED. The origins a partner says they will embed from,
-    // captured at issuance for attribution and to catch honest misconfiguration.
-    // This is NOT an auth boundary and must never be read as one: the key ships
-    // in the partner's public HTML and `Origin` is attacker-controlled off a
-    // browser entirely. A later unit consumes it; nothing reads it yet. The
-    // column lands now so that unit is additive rather than a schema change on
-    // a table with live rows.
+    // The sites a partner embeds from. When set, the edge refuses the key on
+    // any other embedding site, using the origin the frame reads from the
+    // parent's credential postMessage. That stops a browser from reusing a key
+    // copied out of page HTML. It is not authentication: a custom client off a
+    // browser can send any origin. Set at issuance only; there is no edit path,
+    // so a partner changes origins by creating a new key and revoking the old.
     allowedOrigins: v.optional(v.array(v.string())),
   })
     .index("by_userId", ["userId"])
