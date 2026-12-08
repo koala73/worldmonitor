@@ -103,7 +103,9 @@ export function parseEmbedAllowedOrigins(text: string): string[] {
     } catch {
       throw new Error(`"${entry}" is not a website address. Enter it as https://example.com.`);
     }
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    // `new URL` accepts a comma in the host, so two sites joined by a comma
+    // with no scheme on the second would become one host no browser reports.
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !/^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])$/.test(url.hostname)) {
       throw new Error(`"${entry}" is not a website address. Enter it as https://example.com.`);
     }
     origins.add(url.origin);

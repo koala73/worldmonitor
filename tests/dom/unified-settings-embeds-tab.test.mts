@@ -466,6 +466,18 @@ describe('Settings -> Embeds key lifecycle', () => {
     expect(input().value).toBe('marketing-site');
   });
 
+  it('rejects a comma joined to a schemeless second site instead of storing one bad host', async () => {
+    openPage('embeds');
+    input().value = 'marketing-site';
+    const origins = panel('embeds')!.querySelector<HTMLTextAreaElement>('.embed-keys-origins-input')!;
+    origins.value = 'https://good.example,evil.example';
+    button().click();
+
+    expect(createEmbedKey).not.toHaveBeenCalled();
+    expect(internal.overlay.querySelector('#usEmbedKeysError')?.textContent)
+      .toBe('"https://good.example,evil.example" is not a website address. Enter it as https://example.com.');
+  });
+
   it('labels a key without declared websites as usable anywhere', async () => {
     embedKeyRows = [{ id: 'ek_9', name: 'old-site', keyPrefix: 'wme_00001', createdAt: 1 }];
     openPage('embeds');

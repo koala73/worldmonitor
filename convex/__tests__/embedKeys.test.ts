@@ -577,6 +577,8 @@ describe("allowedOrigins", () => {
       "https://partner.example/",        // trailing slash
       "https://partner.example?x=1",     // query
       "not a url",
+      "https://good.example,evil.example", // a comma is a valid URL host character, never a real site's
+      "https://good example",
     ]) {
       await expect(
         t.mutation(internal.embedKeys.createEmbedKeyForUser, {

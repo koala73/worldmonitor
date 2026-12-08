@@ -31,6 +31,11 @@ function normalizeAllowedOrigins(origins: string[] | undefined): string[] | unde
       throw new ConvexError("INVALID_ORIGIN");
     }
     if (origin !== value) throw new ConvexError("INVALID_ORIGIN");
+    // `new URL` accepts characters such as a comma in the host, which no
+    // browser reports as a real origin; a key stored with one never matches.
+    if (!/^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])$/.test(new URL(origin).hostname)) {
+      throw new ConvexError("INVALID_ORIGIN");
+    }
     normalized.add(origin);
   }
   if (normalized.size === 0) return undefined;
