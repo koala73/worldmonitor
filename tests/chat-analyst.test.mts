@@ -2027,6 +2027,247 @@ describe('instrument matching reads the whole question, not the eight-term retri
   });
 });
 
+// #12106: bitcoin, European indices and the dollar index never reached the
+// block, which read only the stock and commodity bootstraps.
+const LIVE_CRYPTO = { quotes: [
+  { name: 'Bitcoin', symbol: 'BTC', price: 47645, change: 2.07188, sparkline: [] },
+  { name: 'Ethereum', symbol: 'ETH', price: 1890.5, change: -1.2, sparkline: [] },
+  { name: 'Chainlink', symbol: 'LINK', price: 11.2, change: 0.4, sparkline: [] },
+] };
+const LIVE_GOLD_EXTENDED = { drivers: [
+  { symbol: '^TNX', label: 'US 10Y Yield', value: 5.01, changePct: -0.2, correlation30d: 0.083 },
+  { symbol: 'DX-Y.NYB', label: 'DXY', value: 104.66, changePct: -0.23, correlation30d: 0.005 },
+] };
+function europeanEquitiesFixture() {
+  const rows: Array<[string, string, number, number]> = [
+    ['^GSPC', 'S&P 500', 7206.27, -1.24], ['AAPL', 'Apple', 230, 0.8], ['MSFT', 'Microsoft', 410, 0.3],
+    ['NVDA', 'NVIDIA', 128, 3.4], ['GOOGL', 'Alphabet', 170, -0.2], ['AMZN', 'Amazon', 185, 0.1], ['META', 'Meta', 600, 0.2],
+    ['^FTSE', 'FTSE 100', 9650.1, 0.31], ['^GDAXI', 'DAX', 23950.4, -0.42], ['^FCHI', 'CAC 40', 8010.7, 0.12], ['ASML', 'ASML', 900, 1.1],
+  ];
+  return { quotes: rows.map(([symbol, name, price, change]) => ({ symbol, name, display: symbol, price, change, sparkline: [] })) };
+}
+
+describe('#12106 — crypto, European indices and the dollar index reach the Market Data block', () => {
+  it('a bitcoin question carries the bitcoin quote and its 24h change', () => {
+    const out = buildMarketData(null, null, extractKeywords('Is bitcoin up or down today?'), undefined, { crypto: LIVE_CRYPTO });
+    assert.match(out, /^Crypto: Bitcoin \(BTC\) \$47645\.00 \(\+2\.07%, 24h change\)$/m, `got:\n${out}`);
+    assert.ok(!out.includes('ETH'), `only the named coin; got:\n${out}`);
+  });
+
+  it('"crypto" names every coin, and a coin\'s ambiguous ticker word does not', () => {
+    assert.match(buildMarketData(null, null, extractKeywords('How is crypto doing?'), undefined, { crypto: LIVE_CRYPTO }), /Ethereum \(ETH\)/);
+    assert.equal(buildMarketData(null, null, extractKeywords('Is there a link between oil and inflation?'), undefined, { crypto: LIVE_CRYPTO }), '');
+  });
+
+  // Review on #12108: every coin matched "crypto", and the six-quote cap kept
+  // the first six in seed order, so a named tenth coin was crowded out.
+  it('a coin named alongside "crypto" is listed even when it is last in the seed', () => {
+    const coins = ['Bitcoin:BTC', 'Ethereum:ETH', 'BNB:BNB', 'Solana:SOL', 'XRP:XRP', 'Cardano:ADA', 'Dogecoin:DOGE', 'TRON:TRX', 'Avalanche:AVAX', 'Chainlink:LINK']
+      .map((pair, i) => { const [name, symbol] = pair.split(':'); return { name, symbol, price: 10 + i, change: 1, sparkline: [] }; });
+    const out = buildMarketData(null, null, extractKeywords('How is Chainlink doing in crypto today?'), undefined, { crypto: { quotes: coins } });
+    assert.match(out, /^Crypto: Chainlink \(LINK\) \$19\.00 \(\+1\.00%, 24h change\)$/m, `got:\n${out}`);
+  });
+
+  // Review on #12108: Avalanche's name is also a hazard, so it counts as a coin only beside "crypto" or another named coin; its ticker AVAX always counts.
+  it('Avalanche is a coin only in crypto context, while explicit AVAX ticker and cross-coin comparisons work', () => {
+    const crypto = { quotes: [...LIVE_CRYPTO.quotes, { name: 'Avalanche', symbol: 'AVAX', price: 21.5, change: -0.8, sparkline: [] }] };
+    assert.equal(buildMarketData(null, null, extractKeywords('What is the avalanche risk in the Alps?'), undefined, { crypto }), '');
+    assert.match(buildMarketData(null, null, extractKeywords('How is Avalanche crypto doing?'), undefined, { crypto }), /^Crypto: Avalanche \(AVAX\) \$21\.50 \(-0\.80%, 24h change\)$/m);
+    assert.match(buildMarketData(null, null, extractKeywords('What is AVAX trading at?'), undefined, { crypto }), /^Crypto: Avalanche \(AVAX\) \$21\.50 \(-0\.80%, 24h change\)$/m);
+    const compared = buildMarketData(null, null, extractKeywords('Compare Bitcoin and Avalanche'), undefined, { crypto });
+    assert.match(compared, /Bitcoin \(BTC\)/, `got:\n${compared}`);
+    assert.match(compared, /Avalanche \(AVAX\)/, `got:\n${compared}`);
+    // A prior-turn hazard word ("avalanche risk") must not hijack a follow-up "How is crypto doing?" to AVAX-only.
+    const followUp = buildMarketData(
+      null,
+      null,
+      extractKeywords('How is crypto doing? What is the avalanche risk in the Alps?'),
+      undefined,
+      { crypto, currentTurnTerms: extractKeywords('How is crypto doing?') },
+    );
+    assert.match(followUp, /Bitcoin \(BTC\)/, `got:\n${followUp}`);
+    assert.match(followUp, /Ethereum \(ETH\)/, `got:\n${followUp}`);
+    // Conversely, a prior-turn coin ("How is Bitcoin doing?") must not turn a current-turn hazard ("avalanche risk") into AVAX.
+    const reverseFollowUp = buildMarketData(
+      null,
+      null,
+      extractKeywords('What is the avalanche risk in the Alps? How is Bitcoin doing?'),
+      undefined,
+      { crypto, currentTurnTerms: extractKeywords('What is the avalanche risk in the Alps?') },
+    );
+    assert.doesNotMatch(reverseFollowUp, /Avalanche \(AVAX\)/, `got:\n${reverseFollowUp}`);
+  });
+
+  // Review on #12108: the seed lists a missing coin's neighbours, never a
+  // stand-in, so "bitcoin in crypto" must not fall back to Ethereum's line.
+  it('a named coin the snapshot lacks gets no stand-in coin', () => {
+    const withoutBitcoin = { quotes: LIVE_CRYPTO.quotes.filter((q) => q.symbol !== 'BTC') };
+    assert.equal(buildMarketData(null, null, extractKeywords('How is bitcoin doing in crypto?'), undefined, { crypto: withoutBitcoin }), '');
+  });
+
+  // Review on #12108: only BTC, ETH and AVAX were matched by ticker, so "DOGE
+  // crypto price" listed the seed's first six coins and left Dogecoin out.
+  describe('a ticker names its coin beside a crypto cue', () => {
+    const tenCoins = { quotes: ['Bitcoin:BTC', 'Ethereum:ETH', 'BNB:BNB', 'Solana:SOL', 'XRP:XRP', 'Cardano:ADA', 'Dogecoin:DOGE', 'TRON:TRX', 'Avalanche:AVAX', 'Chainlink:LINK']
+      .map((pair, i) => { const [name, symbol] = pair.split(':'); return { name, symbol, price: 10 + i, change: 1, sparkline: [] }; }) };
+    const cryptoLine = (question: string, extra: { currentTurnTerms?: string[]; currentTurn?: string } = {}) =>
+      buildMarketData(null, null, extractKeywords(question), undefined, { crypto: tenCoins, currentTurn: question, ...extra });
+
+    it('"DOGE crypto price" lists Dogecoin only', () => {
+      assert.equal(cryptoLine('DOGE crypto price'), 'Market Data:\nCrypto: Dogecoin (DOGE) $16.00 (+1.00%, 24h change)');
+    });
+
+    it('"LINK crypto" lists Chainlink only', () => {
+      assert.equal(cryptoLine('LINK crypto'), 'Market Data:\nCrypto: Chainlink (LINK) $19.00 (+1.00%, 24h change)');
+    });
+
+    it('a $TICKER is its own cue', () => {
+      assert.equal(cryptoLine('$SOL'), 'Market Data:\nCrypto: Solana (SOL) $13.00 (+1.00%, 24h change)');
+      assert.equal(cryptoLine('$DOGE price'), 'Market Data:\nCrypto: Dogecoin (DOGE) $16.00 (+1.00%, 24h change)');
+    });
+
+    // "price" is not a crypto cue: a bare SOL or LINK is a word first.
+    it('a bare ticker with no crypto cue lists no coin', () => {
+      assert.equal(cryptoLine('SOL price'), '');
+      assert.equal(cryptoLine('link the two reports'), '');
+    });
+
+    it('an untracked coin beside "crypto" gets no stand-in coins', () => {
+      assert.equal(cryptoLine('PEPE crypto price'), '');
+      assert.equal(cryptoLine('$PEPE crypto price'), '');
+    });
+
+    it('a question that names no coin still lists the leading coins', () => {
+      for (const question of [
+        'crypto prices',
+        'How is crypto doing?',
+        'Trump crypto policy',
+        'How is the SEC crypto crackdown affecting prices?',
+        'ETF crypto inflows today',
+        'USA crypto reserve debate',
+        'HOW IS THE CRYPTO MARKET DOING?',
+      ]) {
+        assert.match(cryptoLine(question), /^Crypto: Bitcoin \(BTC\) .*, Cardano \(ADA\) \$15\.00 \(\+1\.00%, 24h change\)$/m, question);
+      }
+    });
+
+    it('a prior turn\'s ticker does not narrow a current "How is crypto doing?"', () => {
+      const out = buildMarketData(null, null, extractKeywords('How is crypto doing? LINK crypto'), undefined, {
+        crypto: tenCoins, currentTurnTerms: extractKeywords('How is crypto doing?'), currentTurn: 'How is crypto doing?',
+      });
+      assert.match(out, /^Crypto: Bitcoin \(BTC\) /m, `got:\n${out}`);
+      assert.doesNotMatch(out, /Chainlink/, `got:\n${out}`);
+    });
+  });
+
+  // Review on #12108: in the seed the seven European indices come before ASML,
+  // and the six-quote cap dropped the company the question names.
+  it('a company named beside "European stocks" leads the regional indices', () => {
+    const rows: Array<[string, string, number]> = [
+      ['^GSPC', 'S&P 500', 7206.27], ['AAPL', 'Apple', 230], ['MSFT', 'Microsoft', 410], ['NVDA', 'NVIDIA', 128], ['GOOGL', 'Alphabet', 170], ['AMZN', 'Amazon', 185],
+      ['^FTSE', 'FTSE 100', 9650.1], ['^GDAXI', 'DAX', 23950.4], ['^FCHI', 'CAC 40', 8010.7], ['^SSMI', 'Swiss Market', 12100],
+      ['^AEX', 'AEX Amsterdam', 910], ['^IBEX', 'IBEX 35', 14200], ['FTSEMIB.MI', 'FTSE MIB', 39000], ['ASML', 'ASML', 900],
+    ];
+    const stocks = { quotes: rows.map(([symbol, name, price]) => ({ symbol, name, display: symbol, price, change: 0.5, sparkline: [] })) };
+    const out = buildMarketData(stocks, null, extractKeywords('How is ASML doing compared with European stocks?'));
+    assert.match(out, /^Equities: ASML \$900\.00 \(\+0\.50%\), FTSE 100 \(\^FTSE\)/m, `got:\n${out}`);
+  });
+
+  it('"European stocks" selects the European indices', () => {
+    const out = buildMarketData(europeanEquitiesFixture(), null, extractKeywords('How are European stocks doing today?'));
+    for (const index of [/FTSE 100 \(\^FTSE\) 9650\.10 \(\+0\.31%\)/, /DAX \(\^GDAXI\) 23950\.40 \(-0\.42%\)/, /CAC 40 \(\^FCHI\) 8010\.70 \(\+0\.12%\)/]) {
+      assert.match(out, index, `got:\n${out}`);
+    }
+  });
+
+  it('a dollar index question carries DXY, and the 10-year yield beside it does not come along', () => {
+    const out = buildMarketData(null, liveCommoditiesFixture(), extractKeywords('What is the dollar index doing?'), undefined, { goldExtended: LIVE_GOLD_EXTENDED });
+    assert.match(commodityLine(out), /^Commodities: US Dollar Index \(DX-Y\.NYB\) 104\.66 \(-0\.23%\)/, `got:\n${out}`);
+    assert.ok(!out.includes('^TNX'), `got:\n${out}`);
+  });
+
+  it('an unnamed DXY is not in the block', () => {
+    const out = buildMarketData(null, liveCommoditiesFixture(), extractKeywords('Why is Brent up today?'), undefined, { goldExtended: LIVE_GOLD_EXTENDED });
+    assert.ok(!out.includes('DX-Y'), `got:\n${out}`);
+  });
+});
+
+describe('#12106 — assembleAnalystContext reads crypto and the dollar index only when asked', { concurrency: 1 }, () => {
+  const payloads = () => ({
+    'market:commodities-bootstrap:v1': liveCommoditiesFixture(),
+    'market:crypto:v1': LIVE_CRYPTO,
+    'market:gold-extended:v1': LIVE_GOLD_EXTENDED,
+  });
+
+  it('a bitcoin question reads market:crypto:v1 and grounds the quote', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'Is bitcoin up or down today?', 'Is bitcoin up or down today?');
+      assert.match(ctx.marketData, /Bitcoin \(BTC\) \$47645\.00 \(\+2\.07%, 24h change\)/, `got:\n${ctx.marketData}`);
+      assert.ok(!harness.requestedKeys.includes('market:gold-extended:v1'));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('a dollar index question reads market:gold-extended:v1 and grounds DXY', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What is the dollar index doing?', 'What is the dollar index doing?');
+      assert.match(ctx.marketData, /US Dollar Index \(DX-Y\.NYB\) 104\.66 \(-0\.23%/, `got:\n${ctx.marketData}`);
+      assert.ok(!harness.requestedKeys.includes('market:crypto:v1'));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  // Review on #12108: "avalanche" is a hazard before it is a coin.
+  it('an avalanche hazard question does not read crypto', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      await assembleAnalystContext(undefined, 'all', 'What is the avalanche risk in the Alps?', 'What is the avalanche risk in the Alps?');
+      assert.ok(!harness.requestedKeys.includes('market:crypto:v1'), `read ${harness.requestedKeys.join(', ')}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  // Review on #12108: a ticker-only question never read the crypto key.
+  it('a $TICKER question reads market:crypto:v1 and grounds the coin', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What is $LINK at?', 'What is $LINK at?');
+      assert.ok(harness.requestedKeys.includes('market:crypto:v1'), `read ${harness.requestedKeys.join(', ')}`);
+      assert.match(ctx.marketData, /^Crypto: Chainlink \(LINK\) \$11\.20 \(\+0\.40%, 24h change\)$/m, `got:\n${ctx.marketData}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('a bare ticker word with no crypto cue does not read crypto', async () => {
+    for (const question of ['SOL price', 'link the two reports']) {
+      const harness = withStubbedRedis(payloads());
+      try {
+        await assembleAnalystContext(undefined, 'all', question, question);
+        assert.ok(!harness.requestedKeys.includes('market:crypto:v1'), `${question}: read ${harness.requestedKeys.join(', ')}`);
+      } finally {
+        harness.restore();
+      }
+    }
+  });
+
+  it('an unrelated question reads neither key', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      await assembleAnalystContext(undefined, 'all', 'Why is Brent up today?', 'Why is Brent up today?');
+      assert.ok(!harness.requestedKeys.includes('market:crypto:v1'), `read ${harness.requestedKeys.join(', ')}`);
+      assert.ok(!harness.requestedKeys.includes('market:gold-extended:v1'), `read ${harness.requestedKeys.join(', ')}`);
+    } finally {
+      harness.restore();
+    }
+  });
+});
+
 describe('assembleAnalystContext — the named instrument reaches the Market Data block', { concurrency: 1 }, () => {
   it('a Brent question grounds the Brent quote in the user turn', async () => {
     const harness = withStubbedRedis({ 'market:commodities-bootstrap:v1': liveCommoditiesFixture() });
