@@ -234,6 +234,58 @@ describe('analyst data tool list', () => {
     get_chokepoint_dependencies: 'Which countries depend most on the Strait of Malacca?',
   };
 
+  // #12162: the router's dataset names are the words the routing model reads,
+  // so some differ from the MCP tool's own selector values ("events" says more
+  // than "other"). Each is mapped here to the selector values that hold the
+  // same data, so a selector value the MCP server renames or drops fails this
+  // test instead of drifting apart silently. null: the MCP tool has no
+  // selector value for this data.
+  const MCP_SELECTORS: Readonly<Record<string, { param: string; datasets: Readonly<Record<string, readonly string[] | null>> }>> = {
+    get_natural_disasters: { param: 'dataset', datasets: { earthquakes: ['earthquakes'], wildfires: ['wildfires'], events: ['other'] } },
+    get_climate_data: {
+      param: 'dataset',
+      datasets: { weather_alerts: ['alerts'], temperature_anomalies: ['anomalies'], 'co2-monitoring': ['co2-monitoring'], 'ocean-ice': ['ocean-ice'] },
+    },
+    get_imd_cyclone_marine: { param: 'dataset', datasets: { bulletins: ['cyclone', 'port', 'marine'] } },
+    get_health_signals: { param: 'signal_type', datasets: { outbreaks: ['outbreaks'], air_quality: ['air-quality'] } },
+    get_chokepoint_status: { param: 'dataset', datasets: { transits: ['transit-summaries', 'chokepoint-flows'] } },
+    get_supply_chain_data: {
+      param: 'dataset',
+      datasets: { freight_rates: ['freight-rates', 'shipping_stress'], gscpi: ['gscpi'], hormuz_monitor: ['hormuz_monitor'] },
+    },
+    get_infrastructure_status: { param: 'dataset', datasets: { outages: ['outages', 'traffic', 'ddos'] } },
+    get_displacement_data: { param: 'view', datasets: { displacement: ['annual'] } },
+    // The BIS policy rate key is one the tool's handler does not read (KEYS_OUTSIDE_THE_MCP_CACHE).
+    get_economic_data: { param: 'dataset', datasets: { policy_rates: null, 'fuel-prices': ['fuel-prices'] } },
+    get_market_data: { param: 'asset_class', datasets: { fear_greed: ['sentiment'] } },
+    get_price_and_debt_indicators: { param: 'dataset', datasets: { government_debt: ['national-debt'] } },
+    get_country_macro: { param: 'dataset', datasets: { indicators: ['macro', 'growth', 'labor'] } },
+  };
+  const SELECTOR_PARAMS = new Set(Object.values(MCP_SELECTORS).map((s) => s.param));
+  const selectorValues = (tool: string, param: string): readonly string[] | null => {
+    const prop = (mcpTools.get(tool) as { inputSchema?: { properties?: Record<string, { enum?: string[]; items?: { enum?: string[] } }> } } | undefined)
+      ?.inputSchema?.properties?.[param];
+    return prop?.enum ?? prop?.items?.enum ?? null;
+  };
+
+  it('maps every dataset name onto the MCP tool\'s own selector values', () => {
+    for (const tool of ANALYST_DATA_TOOLS) {
+      const selectors = [...SELECTOR_PARAMS].filter((param) => selectorValues(tool.tool, param));
+      const mapping = MCP_SELECTORS[tool.tool];
+      if (!mapping) {
+        assert.deepEqual(selectors, [], `${tool.tool} has an MCP selector (${selectors.join(', ')}) and no mapping here`);
+        continue;
+      }
+      const values = selectorValues(tool.tool, mapping.param);
+      assert.ok(values, `${tool.tool} no longer has an MCP selector named ${mapping.param}`);
+      assert.deepEqual(Object.keys(mapping.datasets).sort(), Object.keys(tool.datasets).sort(), `${tool.tool}: every dataset name is mapped, and only those`);
+      for (const [name, mcp] of Object.entries(mapping.datasets)) {
+        if (values.includes(name)) assert.ok(mcp?.includes(name), `${tool.tool} ${name}: a name the MCP tool also uses maps to itself`);
+        for (const value of mcp ?? []) assert.ok(values.includes(value), `${tool.tool} ${name}: the MCP tool has no ${mapping.param} "${value}"`);
+      }
+    }
+  });
+
   it('names only tools the MCP server has', () => {
     for (const tool of ANALYST_DATA_TOOLS) assert.ok(mcpTools.has(tool.tool), `${tool.tool} is not an MCP tool`);
     assert.equal(new Set(ANALYST_DATA_TOOLS.map((t) => t.tool)).size, ANALYST_DATA_TOOLS.length);
@@ -243,12 +295,15 @@ describe('analyst data tool list', () => {
     for (const tool of ANALYST_DATA_TOOLS) {
       const mcp = mcpTools.get(tool.tool);
       const served = new Set([...(mcp?._cacheKeys ?? []), ...(mcp?._coverageKeys ?? []), ...(KEYS_OUTSIDE_THE_MCP_CACHE[tool.tool] ?? [])]);
+      const read = new Set<string>();
       for (const def of Object.values(tool.datasets)) {
         if (!ROUTER_BLOCKS.includes(def)) continue;
         const keys = def.keys(snapshot.capturedAt, sourceInput(KEY_QUESTION[tool.tool] ?? 'What is going on worldwide?')).flat();
         for (const key of keys) assert.ok(served.has(key), `${tool.tool} does not serve ${key} (block ${def.id})`);
-        for (const key of KEYS_OUTSIDE_THE_MCP_CACHE[tool.tool] ?? []) assert.ok(keys.includes(key), `${def.id} no longer reads ${key}`);
+        for (const key of keys) read.add(key);
       }
+      // An exception is a key one block of the tool reads; the tool's other blocks read its MCP keys.
+      for (const key of KEYS_OUTSIDE_THE_MCP_CACHE[tool.tool] ?? []) assert.ok(read.has(key), `no block of ${tool.tool} reads ${key} any more`);
     }
   });
 
@@ -266,7 +321,7 @@ describe('analyst data tool list', () => {
   it('lists one line per tool, with dataset names only where there is a choice', () => {
     const lines = dataToolCatalog().split('\n');
     assert.equal(lines.length, ANALYST_DATA_TOOLS.length);
-    assert.ok(lines.some((line) => line.startsWith('get_climate_data: ') && line.endsWith('| datasets: weather_alerts, temperature_anomalies')));
+    assert.ok(lines.some((line) => line.startsWith('get_climate_data: ') && line.endsWith('| datasets: weather_alerts, temperature_anomalies, co2-monitoring, ocean-ice')));
     assert.ok(lines.some((line) => line.startsWith('get_capital_flows: ') && !line.includes('| datasets:')));
     assert.ok(DATA_ROUTE_SYSTEM_PROMPT.includes(dataToolCatalog()));
     // BIS WS_CBPOL covers 11 central banks without Singapore; crypto prices are excluded alongside stocks/FX/commodities.
@@ -283,7 +338,7 @@ describe('analyst data tool list', () => {
       for (const id of item.blocks ?? []) assert.ok(blockIds.has(id), `${item.id}: no block "${id}"`);
       for (const tool of item.pick ?? []) assert.ok(toolNames.has(tool), `${item.id}: no tool "${tool}"`);
     }
-    assert.equal(battery.questions.filter((item) => item.class === 'paraphrase').length, 58);
+    assert.equal(battery.questions.filter((item) => item.class === 'paraphrase').length, 70);
     assert.ok(battery.questions.filter((item) => item.class === 'control').length >= 16);
     // #12114: every question that only an MCP tool answered now names a block.
     assert.deepEqual(battery.questions.filter((item) => item.class === 'gap' && !item.blocks?.length).map((item) => item.id), []);
@@ -344,7 +399,7 @@ describe('parseDataToolPicks', () => {
     const one = { name: 'get_climate_data', datasets: ['weather_alerts'] };
     assert.deepEqual(parseDataToolPicks(JSON.stringify({ tools: [all, one] })), [{ tool: 'get_climate_data', datasets: [] }]);
     assert.deepEqual(parseDataToolPicks(JSON.stringify({ tools: [one, all] })), [{ tool: 'get_climate_data', datasets: [] }]);
-    assert.equal(pickedBlockDefinitions(parseDataToolPicks(JSON.stringify({ tools: [all, one] }))!).length, 2, 'both climate blocks load');
+    assert.equal(pickedBlockDefinitions(parseDataToolPicks(JSON.stringify({ tools: [all, one] }))!).length, 4, 'every climate block loads');
     // A pick with no `datasets` field at all asks for every dataset too.
     assert.deepEqual(parseDataToolPicks(JSON.stringify({ tools: [one, { name: 'get_climate_data' }] })), [{ tool: 'get_climate_data', datasets: [] }]);
   });
@@ -366,7 +421,17 @@ describe('parseDataToolPicks', () => {
 describe('pickedBlockDefinitions', () => {
   it('loads the datasets a pick names, or all of the tool when it names none', () => {
     assert.deepEqual(pickedBlockDefinitions([{ tool: 'get_climate_data', datasets: ['temperature_anomalies'] }]).map((d) => d.id), ['climateAnomalies']);
-    assert.deepEqual(pickedBlockDefinitions([{ tool: 'get_climate_data', datasets: [] }]).map((d) => d.id), ['weatherAlerts', 'climateAnomalies']);
+    assert.deepEqual(pickedBlockDefinitions([{ tool: 'get_climate_data', datasets: [] }]).map((d) => d.id), ['weatherAlerts', 'climateAnomalies', 'co2Monitoring', 'oceanIce']);
+  });
+
+  it('gives every pick its first block before any pick gets a second, so a many-dataset tool cannot take every slot', () => {
+    const order = pickedBlockDefinitions([
+      { tool: 'get_climate_data', datasets: [] },
+      { tool: 'get_supply_chain_data', datasets: ['gscpi', 'freight_rates'] },
+      { tool: 'get_reservoir_levels', datasets: [] },
+    ]).map((d) => d.id);
+    assert.deepEqual(order, ['weatherAlerts', 'supplyChainPressure', 'reservoirLevels', 'climateAnomalies', 'freightRates', 'co2Monitoring', 'oceanIce']);
+    assert.deepEqual(order.slice(0, MAX_ROUTED_BLOCKS), ['weatherAlerts', 'supplyChainPressure', 'reservoirLevels']);
   });
 
   it('reuses the existing builder for a dataset the phrase lists already know', () => {
@@ -643,7 +708,8 @@ describe('loadDatasetBlocksWithRoute', () => {
     const blocks = await load([], picked(['get_climate_data'], ['get_health_signals'], ['get_capital_flows']));
     assert.equal(blocks.length, MAX_ROUTED_BLOCKS);
     const full = await load(['earthquakes', 'wildfires', 'naturalEvents', 'sanctions'], picked(['get_climate_data'], ['get_capital_flows']));
-    assert.deepEqual(full.map((b) => b.id), ['earthquakes', 'wildfires', 'naturalEvents', 'sanctions', 'weatherAlerts', 'climateAnomalies']);
+    // Each picked tool gets a slot before any tool gets a second one.
+    assert.deepEqual(full.map((b) => b.id), ['earthquakes', 'wildfires', 'naturalEvents', 'sanctions', 'weatherAlerts', 'capitalFlows']);
   });
 
   it('gives no slot to a pick the question\'s place rules out', async () => {
@@ -652,15 +718,15 @@ describe('loadDatasetBlocksWithRoute', () => {
     const canada = resolveQuestionScope(question, question).scope;
     const route = picked(['get_fred_series'], ['get_climate_data'], ['get_reservoir_levels']);
     const blocks = await loadDatasetBlocksWithRoute({ ids: [], route, scope: canada, question, nowMs: snapshot.capturedAt, read: snapshotRead });
-    assert.deepEqual(blocks.map((b) => b.id), ['weatherAlerts', 'climateAnomalies', 'reservoirLevels']);
+    assert.deepEqual(blocks.map((b) => b.id), ['weatherAlerts', 'reservoirLevels', 'climateAnomalies']);
     // With no place named the US block is eligible and the cap is unchanged.
-    assert.deepEqual((await load([], route)).map((b) => b.id), ['macroSeries', 'weatherAlerts', 'climateAnomalies']);
+    assert.deepEqual((await load([], route)).map((b) => b.id), ['macroSeries', 'weatherAlerts', 'reservoirLevels']);
     // A phrase-routed dataset the place rules out builds no block, so it holds no slot either.
     const full = await loadDatasetBlocksWithRoute({
       ids: ['earthquakes', 'wildfires', 'naturalEvents', 'macroSeries'], route: picked(['get_climate_data'], ['get_reservoir_levels']),
       scope: canada, question, nowMs: snapshot.capturedAt, read: snapshotRead,
     });
-    assert.deepEqual(full.map((b) => b.id), ['earthquakes', 'wildfires', 'naturalEvents', 'weatherAlerts', 'climateAnomalies', 'reservoirLevels']);
+    assert.deepEqual(full.map((b) => b.id), ['earthquakes', 'wildfires', 'naturalEvents', 'weatherAlerts', 'reservoirLevels', 'climateAnomalies']);
   });
 
   it('keeps the phrase-routed blocks when the route fails, is skipped or rejects', async () => {
@@ -1549,7 +1615,7 @@ describe('router-only blocks: size and sanitizing', () => {
   };
 
   it('every block builds from the snapshot under the size cap, with no unrendered value', async () => {
-    assert.equal(ROUTER_BLOCKS.length, 27);
+    assert.equal(ROUTER_BLOCKS.length, 32);
     assert.deepEqual(ROUTER_BLOCKS.filter((def) => def.compute).map((def) => def.id).sort(), Object.keys(COMPUTED).sort());
     for (const question of QUESTIONS) {
       for (const def of ROUTER_BLOCKS) {
