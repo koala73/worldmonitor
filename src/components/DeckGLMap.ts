@@ -6036,7 +6036,9 @@ export class DeckGLMap {
     const layerId = rawClickLayerId.endsWith('-ghost') ? rawClickLayerId.slice(0, -6) : rawClickLayerId;
 
     if (layerId === 'news-locations-layer') {
-      this.onNewsClick?.(info.object as NewsLocationMarker);
+      const news = info.object as NewsLocationMarker;
+      this.popup.show({ type: 'news', data: news, x: info.x, y: info.y });
+      this.onNewsClick?.(news);
       return;
     }
 
