@@ -224,3 +224,33 @@ describe('health keeps evidence age informational', () => {
     });
   }
 });
+
+describe('curated storage facility identity and dated evidence (#12248)', () => {
+  test('ventspils-crude tracks Vitol Terminal Latvia with dated port authority evidence', () => {
+    const f = storage.facilities['ventspils-crude'];
+    assert.ok(f, 'ventspils-crude should exist in curated storage registry');
+    assert.match(f.name, /Vitol Terminal Latvia/i);
+    assert.doesNotMatch(f.name, /Ventbunkers/i);
+    assert.match(f.operator, /Vitol Terminal Latvia/i);
+    assert.doesNotMatch(f.operator, /Ventbunkers/i);
+    assert.equal(f.facilityType, 'crude_tank_farm');
+    assert.equal(f.capacityMb, 7.5);
+    assert.equal(f.inService, 1961);
+    assert.equal(f.evidence.physicalState, 'operational');
+    assert.equal(f.evidence.physicalStateSource, 'regulator');
+    assert.equal(f.evidence.commercialState, 'unknown');
+    assert.equal(typeof f.evidence.operatorStatement, 'object');
+    assert.ok(f.evidence.operatorStatement !== null);
+    assert.equal(
+      f.evidence.operatorStatement.url,
+      'https://www.portofventspils.lv/en/for-media/vitol-terminal-latvia-introduces-new-aniline-transshipment-service/',
+    );
+    assert.equal(f.evidence.operatorStatement.date, '2024-11-12');
+    assert.doesNotMatch(f.evidence.operatorStatement.text, /\b2010\b/);
+    assert.equal(f.evidence.lastEvidenceUpdate, '2024-11-12T00:00:00Z');
+    assert.equal(
+      deriveStoragePublicBadge(f.evidence, Date.parse('2026-12-09T00:00:00Z')),
+      'operational',
+    );
+  });
+});

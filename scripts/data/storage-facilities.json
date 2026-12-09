@@ -1727,10 +1727,25 @@
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "ventspils-crude": {
-      "id": "ventspils-crude", "name": "Ventspils Crude Oil Terminal (Ventbunkers)", "operator": "Ventbunkers AS",
+      "id": "ventspils-crude", "name": "Vitol Terminal Latvia (Ventspils)", "operator": "SIA Vitol Terminal Latvia",
       "facilityType": "crude_tank_farm", "country": "LV", "location": { "lat": 57.40, "lon": 21.57 },
-      "capacityMb": 2.5, "workingCapacityUnit": "Mb", "inService": 1961,
-      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": "Russian crude exports via Ventspils halted in 2010 after Transneft rerouted to Primorsk/Ust-Luga; terminal converted to refined product trade only.", "commercialState": "suspended", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.75 }
+      "capacityMb": 7.5, "workingCapacityUnit": "Mb", "inService": 1961,
+      "evidence": {
+        "physicalState": "operational",
+        "physicalStateSource": "regulator",
+        "operatorStatement": {
+          "text": "Freeport of Ventspils Authority reported on 12 November 2024 that SIA Vitol Terminal Latvia (formerly Ventspils Nafta Terminal) remains actively operating and expanding cargo handling services, adding aniline storage and transshipment (up to 15,000 tons/year) and commissioning a 400 kW on-site solar park.",
+          "url": "https://www.portofventspils.lv/en/for-media/vitol-terminal-latvia-introduces-new-aniline-transshipment-service/",
+          "date": "2024-11-12"
+        },
+        "commercialState": "unknown",
+        "sanctionRefs": [],
+        "fillDisclosed": false,
+        "fillSource": null,
+        "lastEvidenceUpdate": "2024-11-12T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.8
+      }
     },
     "gdansk-naftoport": {
       "id": "gdansk-naftoport", "name": "Naftoport Gdańsk Crude Terminal", "operator": "Naftoport Sp. z o.o. (PERN)",
