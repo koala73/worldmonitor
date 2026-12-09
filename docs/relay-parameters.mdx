@@ -111,21 +111,45 @@ route has not been deployed.
 
 ## Rate Limit / Logging / Metrics
 
-Public routes such as `/rss` use the socket peer address for rate-limit buckets.
-The relay ignores `CF-Connecting-IP`, `X-Real-IP`, and `X-Forwarded-For` on these
-routes because a caller reaching the origin directly can forge them. Behind
-Cloudflare, Railway ingress, or another reverse proxy, callers sharing a proxy
-peer also share its route limit. Enforce per-visitor limits at the trusted edge
-and restrict direct origin access when deploying behind a proxy; the relay's
-peer limit remains a shared backstop. Authenticated routes retain their existing
-forwarded-IP handling. A request to a public route that carries a valid
-`RELAY_SHARED_SECRET` (the Vercel RSS and widget-agent proxies) uses that same
-authenticated bucket, so anonymous callers cannot exhaust the limit the site's
-own servers depend on. Unknown `/widget-agent/*` paths return 404 before any
-bucket is spent.
+The relay assigns a separate allowance per route group. On public RSS and
+widget-agent routes, a valid relay credential selects the authenticated proxy
+allowance first. A valid Cloudflare relay proof selects the visitor allowance
+by IPv4 address or IPv6 /64. IPv4-mapped IPv6 uses the IPv4 allowance. All
+other public requests share their socket peer's allowance. Unknown widget-agent
+paths return 404 before consuming quota.
+
+### Enable direct-client quotas on the hosted relay
+
+1. Generate a dedicated random 32-byte secret in a password manager. Set
+   `RELAY_EDGE_PROOF_SECRET` on the Railway relay service and deploy the relay
+   version that reads this variable. Keep this credential separate from
+   `RELAY_SHARED_SECRET` and the Vercel edge proof.
+2. Confirm the DNS record for `proxy.worldmonitor.app` is proxied by Cloudflare,
+   the origin connection uses HTTPS, and the origin receives `CF-Connecting-IP`.
+   Keep Pseudo IPv4 in Off or Add Header mode to preserve the IPv6 /64 limit.
+3. In the worldmonitor.app zone, create a **Request Header Transform Rule**.
+   Use this custom filter expression:
+
+   ```text
+   (http.host eq "proxy.worldmonitor.app" and (starts_with(http.request.uri.path, "/rss") or http.request.uri.path in {"/widget-agent" "/widget-agent/health"}))
+   ```
+
+   Select **Set static** for `x-wm-relay-edge-proof` and enter the Railway
+   secret as its value. Set overwrites incoming values. Keep the value out
+   of client builds, logs, and responses. [Cloudflare request header rules](https://developers.cloudflare.com/rules/transform/request-header-modification/)
+4. Verify first on a staging hostname routed through an equivalent rule to one
+   relay replica. Set its RSS limit to two per minute. From one visitor IPv4
+   address, three uncached reads of the same allowlisted test feed should return
+   200, 200, 429. Within that window a second visitor IPv4 address should receive
+   200. Confirm the requests reach the origin by bypassing CDN caching on the
+   staging route. Use the normal limits on production.
+5. To roll back, disable the transform rule and unset `RELAY_EDGE_PROOF_SECRET`
+   on Railway. After redeployment, direct clients use the socket-peer allowance.
+   Vercel proxies continue to use their relay credential throughout rollout.
 
 | Variable | Set On | Default | Required | Purpose |
 | --- | --- | --- | --- | --- |
+| `RELAY_EDGE_PROOF_SECRET` | Railway relay and Cloudflare rule | unset | No | Authenticate the visitor IP for direct-client quotas. |
 | `RELAY_RATE_LIMIT_WINDOW_MS` | Railway | `60000` | No | Global rate-limit window. |
 | `RELAY_RATE_LIMIT_MAX` | Railway | `1200` | No | Default max requests per IP per window. |
 | `RELAY_OPENSKY_RATE_LIMIT_MAX` | Railway | `600` | No | OpenSky route max requests per IP per window. |

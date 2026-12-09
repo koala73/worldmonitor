@@ -22,6 +22,7 @@ const path = require('path');
 const { readFileSync } = require('fs');
 const { execFile } = require('child_process');
 const crypto = require('crypto');
+const { isIP } = require('node:net');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
 const { parseProxyConfig, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
@@ -71,7 +72,7 @@ try {
 const { createPollGenerationGuard } = require('./lib/poll-generation-guard.cjs');
 const { createXPollCycle, xPollSlot } = require('./lib/x-poll-cycle.cjs');
 const { accumulateTickerMentions, rankTickers } = require('./lib/wsb-tickers.cjs');
-const { createGuardedLookup, SSRF_BLOCKED_ERROR_CODE } = require('./lib/notification-webhook-ssrf.cjs');
+const { createGuardedLookup, ipv6ToHextets, SSRF_BLOCKED_ERROR_CODE } = require('./lib/notification-webhook-ssrf.cjs');
 // API fan-out of rss_alert / market_alert queue messages to the Shipping v2
 // webhook worker (news.breaking, market.move in shared/event-triggers.json).
 const {
@@ -314,6 +315,7 @@ const MEMORY_CLEANUP_THRESHOLD_GB = (() => {
   const n = Number(process.env.RELAY_MEMORY_CLEANUP_GB);
   return Number.isFinite(n) && n > 0 ? n : 2.0;
 })();
+const RELAY_EDGE_PROOF_SECRET = process.env.RELAY_EDGE_PROOF_SECRET || '';
 const RELAY_SHARED_SECRET = process.env.RELAY_SHARED_SECRET || '';
 const RELAY_AUTH_HEADER = (process.env.RELAY_AUTH_HEADER || 'x-relay-key').toLowerCase();
 // Auth bypass: new canonical name + legacy alias. The new name's verbose
@@ -10490,12 +10492,27 @@ function brotliSyncBuffer(body) {
   }
 }
 
-function getClientIp(req, isPublic = false) {
-  if (isPublic) {
-    // Direct-origin callers can forge forwarding headers. None is authenticated
-    // here, so public callers must share their socket peer's bucket.
-    return req.socket?.remoteAddress || 'unknown';
+function publicRateLimitIdentity(req) {
+  const proof = req.headers['x-wm-relay-edge-proof'];
+  const ip = req.headers['cf-connecting-ip'];
+  if (RELAY_EDGE_PROOF_SECRET && typeof proof === 'string' && safeTokenEquals(proof, RELAY_EDGE_PROOF_SECRET)
+      && typeof ip === 'string' && !ip.includes('%')) {
+    const family = isIP(ip);
+    if (family === 4) return `edge:${ip}`;
+    if (family === 6) {
+      const groups = ipv6ToHextets(ip);
+      if (groups.slice(0, 5).every(n => n === 0) && groups[5] === 0xffff) {
+        const hi = groups[6];
+        const lo = groups[7];
+        return `edge:${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+      }
+      return `edge:${groups.slice(0, 4).map(n => n.toString(16)).join(':')}::/64`;
+    }
   }
+  return `peer:${req.socket?.remoteAddress || 'unknown'}`;
+}
+
+function getClientIp(req) {
   // Authenticated routes: x-real-ip is safe because auth token validates the caller
   const xRealIp = req.headers['x-real-ip'];
   if (typeof xRealIp === 'string' && xRealIp.trim()) {
@@ -10571,10 +10588,8 @@ function consumeRateLimit(req, pathname, isPublic = false) {
   if (!Number.isFinite(maxRequests) || maxRequests <= 0) return { limited: false, limit: 0, remaining: 0, resetInMs: 0 };
 
   const now = Date.now();
-  const ip = getClientIp(req, isPublic);
-  // Separate namespaces so an anonymous peer key never collides with a
-  // forwarded client address on an authenticated bucket.
-  const key = `${getRouteGroup(pathname)}:${isPublic ? 'peer:' : ''}${ip}`;
+  const identity = isPublic ? publicRateLimitIdentity(req) : `authenticated:${getClientIp(req)}`;
+  const key = `${getRouteGroup(pathname)}:${identity}`;
   const existing = requestRateBuckets.get(key);
   if (!existing || now >= existing.resetAt) {
     const next = { count: 1, resetAt: now + RELAY_RATE_LIMIT_WINDOW_MS };
@@ -14111,10 +14126,7 @@ async function handleRelayRequest(req, res) {
   }
   // Rate limiting applies to all non-health routes (including public /rss)
   if (pathname !== '/health' && pathname !== '/') {
-    // Anonymous public callers share their socket peer's bucket, and behind the
-    // front proxy every caller has the same peer. A caller holding the relay
-    // secret (the Vercel edge proxies, which apply per-user limits first) is
-    // keyed like an authenticated route, so anonymous traffic cannot exhaust it.
+    // Relay authentication takes precedence over Cloudflare visitor identity.
     const anonymousPublic = isPublicRoute && !(RELAY_SHARED_SECRET && isAuthorizedRequest(req));
     const rl = consumeRateLimit(req, pathname, anonymousPublic);
     if (rl.limited) {
