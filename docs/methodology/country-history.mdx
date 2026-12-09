@@ -31,6 +31,7 @@ Higher CII means more instability. Higher resilience means more capacity.
 They measure different concepts and must not be combined into one risk trend.
 
 Each series stops across missing dates, missing scores or a formula change.
+For resilience, a scorer cache-generation change also counts as a formula change.
 The response marks these with `ciiVersionBreak` and `resilienceVersionBreak`.
 Compare changes only within a continuous series with the same formula identity.
 The archive does not interpolate missing days or replace them with zero.
