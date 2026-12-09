@@ -208,6 +208,44 @@ describe('marketing ignoreErrors', () => {
     assert.deepEqual(hits, [], 'the marketing surface now touches ethereum.selectedAddress — re-derive the WORLDMONITOR-16Z rule');
   });
 
+  it('drops Brave iOS injected __firefox__ script errors (WORLDMONITOR-16Z, WORLDMONITOR-1K0)', () => {
+    // Verbatim production values: Brave / iOS 18.7 on `/`, one frame on the
+    // welcome document (line 1) from Brave iOS's Firefox-derived user scripts.
+    assert.equal(
+      isIgnored('TypeError', "undefined is not an object (evaluating 'window.__firefox__.reader')"),
+      true,
+    );
+    assert.equal(
+      isIgnored('TypeError', "undefined is not an object (evaluating 'window.__firefox__.reader.checkReadability')"),
+      true,
+    );
+    assert.equal(
+      isIgnored('ReferenceError', "Can't find variable: __firefox__"),
+      true,
+    );
+    // Counter-fixtures: a first-party message that merely mentions the word
+    // survives, as do non-matching identifiers and unrelated globals.
+    assert.equal(isIgnored('Error', 'Pricing load failed: window.__firefox__ missing'), false);
+    assert.equal(isIgnored('Error', "Telemetry failed: Can't find variable: __firefox__"), false);
+    assert.equal(isIgnored('ReferenceError', "Can't find variable: __firefox__Helper"), false);
+    assert.equal(
+      isIgnored('TypeError', "undefined is not an object (evaluating 'window.firefox.reader')"),
+      false,
+    );
+    assert.equal(
+      isIgnored('TypeError', "undefined is not an object (evaluating 'window.wmPricing.plans')"),
+      false,
+    );
+  });
+
+  it('pins the marketing surface as __firefox__-free, which is what licenses the rule', () => {
+    const hits = marketingFirstPartySources()
+      .filter((f) => !f.rel.includes('sentry-filter-policy'))
+      .filter((f) => /\b__firefox__\b/.test(f.code))
+      .map((f) => f.rel);
+    assert.deepEqual(hits, [], 'the marketing surface now references __firefox__; re-derive the WORLDMONITOR-16Z / WORLDMONITOR-1K0 rule');
+  });
+
   it("drops Meta's in-app browser _META namespace read (WORLDMONITOR-1G0)", () => {
     // Synthetic value in WebKit's shape: Instagram / iOS on `/`, frames on the
     // welcome document only.
