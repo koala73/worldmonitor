@@ -1,5 +1,5 @@
 import { CHROME_UA } from './constants';
-import { isModelUsable, isProviderAvailable, recordModelFailure, recordModelSuccess } from './llm-health';
+import { isModelUsable, isProviderAvailable, isProviderKnownOffline, recordModelFailure, recordModelSuccess } from './llm-health';
 import { sanitizeForPrompt } from './llm-sanitize.js';
 import { buildLlmCallEvent, deliverUsageEvents, type LlmCallEvent } from './usage';
 import {
@@ -895,16 +895,23 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
       // Keep one independent provider reachable inside the caller's wall-clock
       // budget. The fixed free models share OpenRouter's control plane, so a
       // stalled OpenRouter completion must not consume the next origin's reserve.
-      const hasIndependentFallback = isOpenRouterProvider(providerName)
-        && providers.slice(providerIndex + 1).some((laterProvider) => {
-          const laterCreds = getProviderCredentials(laterProvider, {
+      // A fallback whose model is quarantined or whose origin last probed
+      // offline will be skipped, so it earns no reserve.
+      const independentFallback = isOpenRouterProvider(providerName)
+        ? providers.slice(providerIndex + 1)
+          .map((laterProvider) => getProviderCredentials(laterProvider, {
             model: modelOverrides?.[laterProvider as LlmProviderName],
             enableReasoning,
-          });
-          return laterCreds !== null
-            && new URL(laterCreds.apiUrl).origin !== new URL(creds.apiUrl).origin;
-        });
-      const reservedMs = hasIndependentFallback
+          }))
+          .find((laterCreds) => laterCreds !== null
+            && new URL(laterCreds.apiUrl).origin !== new URL(creds.apiUrl).origin
+            && isModelUsable(laterCreds.apiUrl, laterCreds.model)
+            && !isProviderKnownOffline(laterCreds.apiUrl))
+        : undefined;
+      // Probe the fallback's origin now, while this attempt runs, so a cold
+      // probe (up to 2s) is not paid out of the reserve after a timeout.
+      if (independentFallback) void isProviderAvailable(independentFallback.apiUrl);
+      const reservedMs = independentFallback
         ? Math.min(independentFallbackReserveMs, Math.max(0, remainingMs - 1))
         : 0;
       const availableAttemptMs = remainingMs - reservedMs;
@@ -1077,7 +1084,7 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
         } else {
           record(false, { reason: timedOut ? 'timeout' : 'fetch_error' });
         }
-        if (timedOut && hasIndependentFallback) {
+        if (timedOut && independentFallback) {
           skipRemainingOpenRouter = true;
         }
         if (forcedProvider) return null;

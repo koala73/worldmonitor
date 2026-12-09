@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { deductSituation } from '../server/worldmonitor/intelligence/v1/deduct-situation.ts';
-import { __testing__ as llmHealth } from '../server/_shared/llm-health.ts';
+import { __testing__ as llmHealth, recordModelFailure } from '../server/_shared/llm-health.ts';
 
 const originalFetch = globalThis.fetch;
 const originalDateNow = Date.now;
@@ -157,9 +157,10 @@ describe('deduct-situation LLM call', () => {
       process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
     });
 
-    // Production 2026-12-04/07: the paid leg hit its cap, the free leg
-    // answered 429, and the caller got provider:'error' (#12181).
-    it('answers from Anthropic inside the deadline when the paid model stalls and the free model is rate-limited', async () => {
+    // The paid leg stalls to its timeout, the free leg answers 429, and the
+    // Anthropic leg answers after 8.5s. A probe of an origin in `offline`
+    // fails, as a dead origin's would.
+    function stubStall(offline: string[] = []) {
       let now = 1_000;
       Date.now = () => now;
       const delays: number[] = [];
@@ -170,16 +171,20 @@ describe('deduct-situation LLM call', () => {
         delayBySignal.set(signal, delay);
         return signal;
       }) as typeof AbortSignal.timeout;
+      const calls: string[] = [];
       const attempts: string[] = [];
       const paidAttemptMs: number[] = [];
-      let anthropicModel = '';
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input instanceof Request ? input.url : input));
-        if ((init?.method || 'GET') === 'GET') return new Response('ok');
+        if ((init?.method || 'GET') === 'GET') {
+          calls.push(`probe ${url.host}`);
+          if (offline.includes(url.host)) throw new TypeError('fetch failed');
+          return new Response('ok');
+        }
         const body = JSON.parse(String(init?.body)) as ChatBody;
+        calls.push(`post ${url.host}:${body.model}`);
         attempts.push(`${url.host}:${body.model}`);
         if (url.host === 'api.anthropic.com') {
-          anthropicModel = body.model;
           now += 8_500;
           return anthropicMessage(body.model);
         }
@@ -191,16 +196,58 @@ describe('deduct-situation LLM call', () => {
         now += delay;
         throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
       }) as typeof fetch;
+      return { elapsedMs: () => now - 1_000, delays, calls, attempts, paidAttemptMs };
+    }
+
+    // Production 2026-12-04/07: the paid leg hit its cap, the free leg
+    // answered 429, and the caller got provider:'error' (#12181).
+    it('answers from Anthropic inside the deadline when the paid model stalls and the free model is rate-limited', async () => {
+      const stub = stubStall();
 
       const result = await deduct(`Hormuz stall with Anthropic ${Date.now()}`);
 
       assert.equal(result.provider, 'anthropic', JSON.stringify(result));
       assert.equal(result.analysis, ANSWER);
-      assert.equal(anthropicModel, 'claude-haiku-5-5');
-      assert.deepEqual(attempts, ['openrouter.ai:deepseek/deepseek-v4-flash', 'api.anthropic.com:claude-haiku-5-5']);
-      assert.deepEqual(paidAttemptMs, [12_000]);
-      assert.ok(delays.includes(10_000), `Anthropic attempt budget: ${delays.join(',')}`);
-      assert.ok(now - 1_000 <= 22_000, 'the fallback must fit inside the original deadline');
+      assert.equal(result.model, 'claude-haiku-5-5');
+      assert.deepEqual(stub.attempts, ['openrouter.ai:deepseek/deepseek-v4-flash', 'api.anthropic.com:claude-haiku-5-5']);
+      assert.deepEqual(stub.paidAttemptMs, [12_000]);
+      assert.ok(stub.delays.includes(10_000), `Anthropic attempt budget: ${stub.delays.join(',')}`);
+      assert.ok(stub.elapsedMs() <= 22_000, 'the fallback must fit inside the original deadline');
+    });
+
+    // A cold reachability probe takes up to 2s. Run after the paid leg fails,
+    // it would spend that much of the fallback's 10s.
+    it('probes the Anthropic origin while the paid attempt runs, not after it fails', async () => {
+      const stub = stubStall();
+
+      await deduct(`Hormuz probe order ${Date.now()}`);
+
+      const probe = stub.calls.indexOf('probe api.anthropic.com');
+      const paid = stub.calls.indexOf('post openrouter.ai:deepseek/deepseek-v4-flash');
+      assert.ok(probe !== -1 && probe < paid, `call order: ${stub.calls.join(' > ')}`);
+    });
+
+    it('does not cut the paid attempt short for a quarantined fallback model', async () => {
+      const notFound = '{"type":"error","error":{"type":"not_found_error","message":"model: claude-haiku-5-5 not found"}}';
+      for (let i = 0; i < llmHealth.MODEL_FAILURE_THRESHOLD; i += 1) {
+        recordModelFailure('https://api.anthropic.com/v1/messages', 'claude-haiku-5-5', 404, notFound);
+      }
+      const stub = stubStall();
+
+      await deduct(`Hormuz quarantined fallback ${Date.now()}`);
+
+      assert.deepEqual(stub.paidAttemptMs, [15_000]);
+      assert.ok(!stub.attempts.some((a) => a.startsWith('api.anthropic.com')), stub.attempts.join(','));
+    });
+
+    it('does not cut the paid attempt short when the fallback origin last probed offline', async () => {
+      const stub = stubStall(['api.anthropic.com']);
+      await deduct(`Hormuz offline fallback first ${Date.now()}`);
+      stub.paidAttemptMs.length = 0;
+
+      await deduct(`Hormuz offline fallback second ${Date.now()}`);
+
+      assert.deepEqual(stub.paidAttemptMs, [15_000]);
     });
 
     it('answers from Anthropic when OpenRouter is out of credit', async () => {
