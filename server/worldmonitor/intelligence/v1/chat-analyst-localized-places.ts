@@ -212,6 +212,8 @@ export interface LocalizedCountries {
   codes: string[];
   /** The question with each localized name replaced by a space. */
   text: string;
+  /** Where the first localized name starts in the NFC-normalized question, or -1. */
+  firstStart: number;
 }
 
 /**
@@ -226,7 +228,7 @@ export function extractLocalizedCountries(query: string): LocalizedCountries {
     start: match.index,
     end: match.index + match[0].length,
   }));
-  if (words.length === 0) return { codes: [], text: query };
+  if (words.length === 0) return { codes: [], text: query, firstStart: -1 };
   nameIndex ??= buildIndex();
   const index = nameIndex;
 
@@ -282,12 +284,12 @@ export function extractLocalizedCountries(query: string): LocalizedCountries {
     i += consumed;
   }
 
-  if (cuts.length === 0) return { codes, text: query };
+  if (cuts.length === 0) return { codes, text: query, firstStart: -1 };
   let out = '';
   let from = 0;
   for (const [start, end] of cuts) {
     out += `${text.slice(from, start)} `;
     from = end;
   }
-  return { codes, text: out + text.slice(from) };
+  return { codes, text: out + text.slice(from), firstStart: cuts[0]![0] };
 }

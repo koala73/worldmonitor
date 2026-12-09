@@ -42,9 +42,12 @@ import {
   ENERGY_SPINE_KEY_PREFIX,
   CII_RISK_SCORE_CACHE_KEYS,
 } from '../../../_shared/cache-keys';
+import { CII_BASELINE_SHARE, CII_COMPONENT_WEIGHTS, CII_DRIVER_SHARE } from './_risk-config';
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 import { buildWatchedSiteImagery, type SiteImageryBlock } from './chat-analyst-site-imagery';
 import { hasGeoScope, matchPlaces, resolveGeoScope, scopeMacroRegions, type GeoScope } from './chat-analyst-geo-scope';
+import { extractLocalizedCountries } from './chat-analyst-localized-places';
+import { countryDisplayName, countryMentionTerms } from '../../../../shared/country-mention.js';
 import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
 import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
@@ -372,25 +375,41 @@ function ciiMovement(row: Record<string, unknown>): string {
   return ` (${word}, ${delta > 0 ? '+' : ''}${Math.round(delta * 10) / 10} vs 24h ago)`;
 }
 
-const CII_COMPONENT_LABELS: ReadonlyArray<[string, string]> = [
+const CII_COMPONENT_LABELS: ReadonlyArray<[key: string, label: string, weight: number]> = [
   // get-risk-scores.ts keeps legacy wire names for the four CII components.
-  ['ciiContribution', 'unrest'],
-  ['geoConvergence', 'conflict'],
-  ['militaryActivity', 'security'],
-  ['newsActivity', 'information'],
+  ['ciiContribution', 'unrest', CII_COMPONENT_WEIGHTS.unrest],
+  ['geoConvergence', 'conflict', CII_COMPONENT_WEIGHTS.conflict],
+  ['militaryActivity', 'security', CII_COMPONENT_WEIGHTS.security],
+  ['newsActivity', 'information', CII_COMPONENT_WEIGHTS.information],
 ];
 
-/** `; drivers: unrest 49, …; travel advisory: do-not-travel` for an asked country's row (#12009, #12010). */
-function ciiDetail(row: Record<string, unknown>): string {
+/** `; drivers: unrest 49, …; score points: …; travel advisory: do-not-travel` for an asked country's row (#12009, #12010). */
+function ciiDetail(row: Record<string, unknown>, score: number): string {
   const parts: string[] = [];
   const components = row.components;
   if (components && typeof components === 'object') {
     const c = components as Record<string, unknown>;
-    const drivers = CII_COMPONENT_LABELS.flatMap(([key, label]) => {
+    const drivers = CII_COMPONENT_LABELS.flatMap(([key, label, weight]) => {
       const v = Number(c[key]);
-      return Number.isFinite(v) ? [`${label} ${Math.round(v)}`] : [];
+      return Number.isFinite(v) ? [{ label, v, weight }] : [];
     });
-    if (drivers.length) parts.push(`drivers: ${drivers.join(', ')}`);
+    if (drivers.length) parts.push(`drivers: ${drivers.map((d) => `${d.label} ${Math.round(d.v)}`).join(', ')}`);
+    // The raw drivers are weighted unequally and are only part of the score:
+    // Ukraine's 86 on 2026-12-07 drew 12 points from them (review on #12107).
+    const hasBaseline = typeof row.staticBaseline === 'number'
+      || (typeof row.staticBaseline === 'string' && row.staticBaseline.trim() !== '');
+    const baseline = hasBaseline ? Number(row.staticBaseline) : Number.NaN;
+    if (drivers.length === CII_COMPONENT_LABELS.length && Number.isFinite(baseline)) {
+      const roundedScore = Math.round(score);
+      const baselinePoints = Math.round(baseline * CII_BASELINE_SHARE);
+      let driverPoints = Math.round(drivers.reduce((sum, d) => sum + d.v * d.weight, 0) * CII_DRIVER_SHARE);
+      let rest = roundedScore - baselinePoints - driverPoints;
+      if (rest < 0) {
+        driverPoints = Math.max(0, roundedScore - baselinePoints);
+        rest = 0;
+      }
+      parts.push(`score points: country baseline ${baselinePoints}, drivers ${driverPoints}${rest > 0 ? `, boosts and floors such as war, displacement and travel advisories ${rest}` : ''}`);
+    }
   }
   // A `fallback` level is a hand-kept scoring input, not a current advisory.
   const advisory = row.advisoryProvenance === 'live'
@@ -401,7 +420,7 @@ function ciiDetail(row: Record<string, unknown>): string {
 }
 
 function ciiLine({ country, score, row }: CiiRow, movement: boolean, detail: boolean): string {
-  return `- ${sanitizeForPromptLine(country)}: ${score.toFixed(1)}${movement ? ciiMovement(row) : ''}${detail ? ciiDetail(row) : ''}`;
+  return `- ${sanitizeForPromptLine(country)}: ${score.toFixed(1)}${movement ? ciiMovement(row) : ''}${detail ? ciiDetail(row, score) : ''}`;
 }
 
 /**
@@ -1868,6 +1887,74 @@ export function resolveQuestionScope(query: string, currentTurn?: string): Quest
   return { scope, scoped, keywords: terms.slice(0, MAX_KEYWORDS), names: capitalizedNames(query) };
 }
 
+// A bare "Why?" or "How so?", "why is it…", "its score", "that country", and a
+// "there" that is a place. Not the dummy "it" of "Is it safe to invest in oil?"
+// or "Why is it risky to invest in oil?", nor the existential "there" of
+// "Are there other countries…" or "There could be a recession?".
+const REFERS_BACK = new RegExp([
+  /^(?:and |so |but )?(?:why|how come|how so|explain(?: that| why)?)(?: is that| so(?: high| low)?)?\W*$/.source,
+  /^(?:and |so |but )?why (?:is|was|does|did|has) it\b(?! (?:so |too |very |really |more |less )?(?:risky|safe|hard|difficult|easy|possible|impossible|important|useful|worthwhile|better|worse|common|rare|expensive|cheap|dangerous|wise|smart|foolish|necessary|advisable) to\b)/.source,
+  /\bits (?:score|instability|rank(?:ing)?|rating|risk)\b/.source,
+  /\b(?:that|this|the same) (?:country|place|nation)\b/.source,
+].join('|'), 'i');
+const INVERTED_THERE_PRE_RE = /\b(?:is|are|was|were|will|would|could|should|might|may|can|has|have|had|be)\s+$/i;
+const CLAUSE_INITIAL_THERE_PRE_RE = /(?:^|[,;:]\s+|\b(?:if|whether|that|because|while|when|where|since|though|although|and|but|or|so|think|believe|know|hear|heard|say|said|told|doubt|fear|hope|expect|predict|suspect|assume|imagine|suppose|wonder|means?|shows?|suggests?|seems?)\s+)$/i;
+const EXISTENTIAL_THERE_MODAL_BE_RE = /^(?:['’](?:ll|d)\s+be\b|\s+(?:will|would|could|should|might|may|can|cannot|must|won['’]t|wouldn['’]t|couldn['’]t|shouldn['’]t|can['’]t)(?:\s+not)?\s+(?:be|have\s+been)\b|\s+(?:has|have|had|hasn['’]t|haven['’]t|hadn['’]t)\s+been\b)/i;
+const EXISTENTIAL_THERE_POST_RE = /^(?:['’](?:s|re|ll|d|ve)\b|\s+(?:is|are|was|were|be|been|has|have|had|will|would|could|should|might|may|can|cannot|must|seems?|appears?|remains?|exists?|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|won['’]t|wouldn['’]t|couldn['’]t|shouldn['’]t|can['’]t|hasn['’]t|haven['’]t|hadn['’]t)\b)/i;
+
+function hasLocativeThere(text: string): boolean {
+  for (const match of text.matchAll(/\bthere\b/gi)) {
+    const before = text.slice(0, match.index!);
+    const after = text.slice(match.index! + match[0].length);
+    if (INVERTED_THERE_PRE_RE.test(before)) continue;
+    if (EXISTENTIAL_THERE_MODAL_BE_RE.test(after)) continue;
+    if (CLAUSE_INITIAL_THERE_PRE_RE.test(before) && EXISTENTIAL_THERE_POST_RE.test(after)) continue;
+    return true;
+  }
+  return false;
+}
+const MAX_REFER_BACK_WORDS = 12;
+
+/**
+ * The country a text names first. The geo resolver reads each name whole
+ * ("Guinea Bissau" is not Guinea) and lists English names in text order, but
+ * after them the names in another language: one of those comes first only
+ * when no English name precedes it.
+ */
+function firstCountryNamed(text: string): string | null {
+  const localized = extractLocalizedCountries(text);
+  const english = resolveGeoScope(localized.firstStart < 0 ? text : text.normalize('NFC').slice(0, localized.firstStart)).countries[0];
+  return english?.code ?? localized.codes[0] ?? null;
+}
+
+/**
+ * A name the geo resolver reads back as this one country, to carry it into a
+ * follow-up's scope. A display label is not always one: "Trinidad & Tobago"
+ * reads as no country and "Macao SAR China" as two (review on #12107).
+ */
+export function countryScopeName(code: string): string | null {
+  const label = countryDisplayName(code)?.replace(/\s*&\s*/g, ' and ');
+  return [label, ...countryMentionTerms(code).names].find((name) => {
+    const countries = name ? resolveGeoScope(name).countries : [];
+    return countries.length === 1 && countries[0]!.code === code;
+  }) ?? null;
+}
+
+/**
+ * "Which country has the highest instability score?" then "Why?": the
+ * country is named only in the answer (#12105). A short follow-up that refers
+ * back, in a conversation whose own turns name no place, takes the first
+ * country that answer names, never every country it mentions.
+ */
+function countryAnswerLedWith(currentTurn: string, query: string, prevAssistantTurn: string | undefined): string | null {
+  if (!prevAssistantTurn) return null;
+  const trimmed = currentTurn.trim();
+  if (trimmed.split(/\s+/).length > MAX_REFER_BACK_WORDS || (!REFERS_BACK.test(trimmed) && !hasLocativeThere(trimmed))) return null;
+  if (hasGeoScope(resolveGeoScope(query))) return null;
+  const code = firstCountryNamed(prevAssistantTurn);
+  return code ? countryScopeName(code) : null;
+}
+
 export function selectRelevantArticles(
   items: DigestItem[],
   query: string,
@@ -2526,11 +2613,17 @@ export async function assembleAnalystContext(
   // Japan doing?" over an open Lebanon brief is about Japan); else geoContext,
   // the brief open in the panel; else one carried from the prior turn. With
   // two or more named countries there is no single focus.
-  const question = effectiveQuery ? resolveQuestionScope(effectiveQuery, effectiveCurrentTurn) : undefined;
+  // A refer-back follow-up reads as if it named the country its previous answer led with (#12105).
+  const answerCountry = effectiveQuery && effectiveCurrentTurn
+    ? countryAnswerLedWith(effectiveCurrentTurn, effectiveQuery, options?.prevAssistantTurn)
+    : null;
+  const scopeQuery = answerCountry ? `${effectiveQuery} ${answerCountry}` : effectiveQuery;
+  const scopeTurn = answerCountry ? `${effectiveCurrentTurn} ${answerCountry}` : effectiveCurrentTurn;
+  const question = scopeQuery ? resolveQuestionScope(scopeQuery, scopeTurn) : undefined;
   const headlineKeywords = question?.keywords ?? [];
   const headlineScope = question?.scoped ? question.scope : undefined;
   const askedIso2 = question?.scope.countries.map((c) => c.code) ?? [];
-  const currentIso2 = effectiveCurrentTurn ? resolveQuestionScope(effectiveCurrentTurn).scope.countries.map((c) => c.code) : askedIso2;
+  const currentIso2 = scopeTurn ? resolveQuestionScope(scopeTurn).scope.countries.map((c) => c.code) : askedIso2;
   const geoIso2 = geoContext && /^[A-Z]{2}$/i.test(geoContext) ? geoContext.toUpperCase() : null;
   const onlyOne = (codes: string[]): string | null => (codes.length === 1 ? codes[0]! : null);
   const iso2 = currentIso2.length > 0 ? onlyOne(currentIso2) : geoIso2 ?? onlyOne(askedIso2);
@@ -2587,7 +2680,7 @@ export async function assembleAnalystContext(
     coreReadsPromise,
     Promise.allSettled([
       needsEnergyExposure ? getCachedJson(keys.energyExposure, true) : Promise.resolve(null),
-      effectiveQuery ? searchDigest(effectiveQuery, effectiveCurrentTurn, lastCloseMs) : Promise.resolve(noRelevantArticles()),
+      scopeQuery ? searchDigest(scopeQuery, scopeTurn, lastCloseMs) : Promise.resolve(noRelevantArticles()),
       needsGasStorage ? buildGasStorage() : Promise.resolve(undefined),
       needsElectricity ? buildElectricityPrices() : Promise.resolve(undefined),
       needsEnergyIntel ? buildEnergyIntelligence() : Promise.resolve(undefined),
@@ -2602,7 +2695,7 @@ export async function assembleAnalystContext(
       loadAnalystDatasetBlocks({
         ids: resolveDatasetIntents(effectiveQuery, effectiveCurrentTurn, resolvedDomain, effectivePriorUserTurns),
         scope: question?.scope ?? null,
-        question: effectiveCurrentTurn ?? effectiveQuery ?? '',
+        question: scopeTurn ?? scopeQuery ?? '',
       }),
       loadAnalystStockTechnicals({
         currentTurn: effectiveCurrentTurn ?? effectiveQuery ?? '',
