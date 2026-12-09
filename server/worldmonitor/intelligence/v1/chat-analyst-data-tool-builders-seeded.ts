@@ -43,7 +43,8 @@ export function buildCo2Monitoring(data: unknown, input: DatasetBuildInput): str
   const m = isRow(data) && isRow(data.monitoring) ? data.monitoring : null;
   const ppm = m ? num(m.currentPpm) : null;
   if (!m || ppm === null) return null;
-  const yearAgo = num(m.yearAgoPpm);
+  const yearAgoRead = num(m.yearAgoPpm);
+  const yearAgo = yearAgoRead !== null && yearAgoRead > 0 ? yearAgoRead : null;
   const growth = num(m.annualGrowthRate);
   const preIndustrial = num(m.preIndustrialBaseline);
   const methane = num(m.methanePpb);
@@ -166,6 +167,12 @@ function flowLine(label: string, day: unknown, week: unknown, prewar?: unknown):
   return `- ${label}: ${d ?? 'not given'} last 24 hours, ${w ?? 'not given'} 7-day average${against}`;
 }
 
+/** A count the payload left out reads "not given", never a confident 0. */
+function count(v: unknown): string {
+  const n = num(v);
+  return n === null ? 'not given' : int(n);
+}
+
 function shipName(c: Row): string {
   const name = clean(c.name, 40) || 'unnamed';
   const kind = clean(c.category, 30);
@@ -182,7 +189,7 @@ export function buildHormuzMonitor(data: unknown, input: DatasetBuildInput): str
   const lastPoll = Date.parse(clean(data.lastPoll, 40));
   const lines = [
     `Strait of Hormuz ship monitor (hormuz.data-tracking.net, AIS positions), last poll ${Number.isFinite(lastPoll) ? utcMinute(lastPoll) : 'time unknown'}.`
-      + `${Number.isFinite(lastPoll) && input.nowMs - lastPoll > HORMUZ_STALE_MS ? ` That is more than 6 hours old: the figures may be out of date.` : ''}`
+      + `${!Number.isFinite(lastPoll) ? ' How old the figures are is not known, so they may be out of date.' : input.nowMs - lastPoll > HORMUZ_STALE_MS ? ' That is more than 6 hours old: the figures may be out of date.' : ''}`
       + ' AIS can be switched off or jammed, so every count is a lower bound: a ship that crosses dark is counted on the day it reappears.',
   ];
   const period = num(s.periodHours) ?? 24;
@@ -190,14 +197,19 @@ export function buildHormuzMonitor(data: unknown, input: DatasetBuildInput): str
   if (total !== null) {
     const dark = num(s.outboundUnidentified);
     lines.push(
-      `Crossings in the last ${int(period)} hours: ${int(total)}, ${int(num(s.inbound) ?? 0)} into the Gulf and ${int(num(s.outbound) ?? 0)} out.`
-        + ` Outbound by lane: Iranian ${int(num(s.outboundIran) ?? 0)}, Omani ${int(num(s.outboundOman) ?? 0)}${dark !== null ? `, no lane identified ${int(dark)}` : ''}.`
-        + ` Ships in the strait now: ${int(num(s.inStrait) ?? 0)}.`,
+      `Crossings in the last ${int(period)} hours: ${int(total)}, ${count(s.inbound)} into the Gulf and ${count(s.outbound)} out.`
+        + ` Outbound by lane: Iranian ${count(s.outboundIran)}, Omani ${count(s.outboundOman)}${dark !== null ? `, no lane identified ${int(dark)}` : ''}.`
+        + ` Ships in the strait now: ${count(s.inStrait)}.`,
     );
   }
   const crossings = rows(h.recentCrossings);
   const darkGap = crossings.filter((c) => clean(c.transitPath, 20) === 'unidentified');
-  if (crossings.length) {
+  if (crossings.length === 0) {
+    // The seeder writes an empty list and a null sanctions count when the crossings feed failed.
+    lines.push(num(h.sanctionedCrossings24h) === null
+      ? 'The list of individual crossings did not load for this snapshot, so how many ships crossed dark is not known.'
+      : 'No individual crossings are listed for this snapshot, so how many ships crossed dark cannot be given.');
+  } else {
     const gaps = darkGap.map((c) => num(c.gapHours)).filter((g): g is number => g !== null);
     lines.push(
       `Crossed dark, seen on one side and then the other with no track through the strait: ${int(darkGap.length)} of the ${int(crossings.length)} listed crossings, both directions`
@@ -222,19 +234,19 @@ export function buildHormuzMonitor(data: unknown, input: DatasetBuildInput): str
   const sanctionsSource = clean(h.sanctionsSource, 60);
   const named = crossings.filter((c) => c.sanctioned === true).slice(0, MAX_NAMED_SHIPS).map(shipName);
   if (sanctioned !== null && sanctionsSource) {
-    lines.push(`Crossings by ships on a sanctions list (${sanctionsSource}): ${int(sanctioned)} in the last 24 hours.`);
+    lines.push(`Crossings by ships on a sanctions list (${sanctionsSource}; by ship name, not IMO): ${int(sanctioned)} in the last 24 hours.`);
   } else {
     lines.push('The sanctions check did not run for this snapshot: sanctioned crossings are not known.');
   }
   const bab = isRow(data.bab) && isRow(data.bab.summary) ? data.bab.summary : null;
   if (bab) {
     lines.push(
-      `Bab el-Mandeb, last ${int(num(bab.periodHours) ?? 24)} hours: ${int(num(bab.totalCrossings) ?? 0)} crossings, ${int(num(bab.northbound) ?? 0)} northbound and ${int(num(bab.southbound) ?? 0)} southbound`
+      `Bab el-Mandeb, last ${int(num(bab.periodHours) ?? 24)} hours: ${count(bab.totalCrossings)} crossings, ${count(bab.northbound)} northbound and ${count(bab.southbound)} southbound`
         + `${num(bab.oil7dAvgMbd) !== null ? `; oil ${num(bab.oil7dAvgMbd)!.toFixed(2)} mb/d 7-day average` : ''}.`,
     );
   }
   // Last, so a block cut to the size cap loses ship names before the count.
-  if (sanctioned !== null && sanctionsSource && named.length) lines.push(`Sanctioned ships that crossed: ${named.join(', ')}.`);
+  if (sanctioned !== null && sanctionsSource && named.length) lines.push(`Name matches that crossed: ${named.join(', ')}.`);
   return lines.join('\n');
 }
 
@@ -300,7 +312,11 @@ export function buildFuelPrices(data: unknown, input: DatasetBuildInput): string
   const previous = Date.parse(clean(data.prevFetchedAt, 40));
   const lines = [
     `Fuel prices per litre in ${countries.length} countries, from national and EU sources: retail pump prices unless a country's name says otherwise. In local currency with the US dollar figure. Each country has its own observation date; some sources publish weekly or monthly.`
-      + `${Number.isFinite(previous) ? ` Weekly changes compare with the snapshot of ${utcDay(previous)}.` : ' No earlier snapshot is held, so no weekly change is given.'}`
+      + `${Number.isFinite(previous)
+        ? ` Weekly changes compare with the snapshot of ${utcDay(previous)}.`
+        : countries.some((c) => c.petrol?.week != null || c.diesel?.week != null)
+          ? ' Weekly changes compare with an earlier snapshot whose date is not given.'
+          : ' No earlier snapshot is held, so no weekly change is given.'}`
       + `${input.fetchedAt ? ` ${snapshotLine(input.fetchedAt)}` : ''}`,
   ];
   const rankLine = (label: string, pick: (c: FuelCountry) => FuelPrice | null) => {
