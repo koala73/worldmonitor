@@ -17,9 +17,18 @@ World Monitor is a real-time global intelligence service covering geopolitics, a
 | `hazard-watch` | "Any major earthquakes in the last week?" |
 | `market-snapshot` | "How are markets moving this morning?" |
 
+## Install
+
+In Claude Code, add the repository's marketplace and install the plugin:
+
+```sh
+/plugin marketplace add koala73/worldmonitor
+/plugin install worldmonitor@worldmonitor
+```
+
 ## Other agents
 
-The same package also installs in Codex through the repository's agent-agnostic marketplace (`.agents/plugins/marketplace.json`): run `codex plugin marketplace add koala73/worldmonitor`, then install `worldmonitor`. Codex reads `.codex-plugin/plugin.json` and shares the skills and `.mcp.json` connector with Claude. After installing, run `codex mcp login worldmonitor` to sign in.
+The same package also installs in Codex through the repository's agent-agnostic marketplace (`.agents/plugins/marketplace.json`): run `codex plugin marketplace add koala73/worldmonitor`, then `codex plugin add worldmonitor@worldmonitor`. Codex reads `.codex-plugin/plugin.json` and shares the skills and `.mcp.json` connector with Claude. After installing, run `codex mcp login worldmonitor` to sign in.
 
 ## Account and access
 

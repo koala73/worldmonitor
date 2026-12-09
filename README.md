@@ -159,9 +159,11 @@ World Monitor is built for agents and scripts as well as browsers:
   ```sh
   # Codex
   codex plugin marketplace add koala73/worldmonitor
+  codex plugin add worldmonitor@worldmonitor
 
   # Claude Code
   /plugin marketplace add koala73/worldmonitor
+  /plugin install worldmonitor@worldmonitor
   ```
 
   After install, authenticate the World Monitor MCP connector (Codex: `codex mcp login worldmonitor`; Claude Code: `/mcp` → worldmonitor → Authenticate). Details: [`claude-plugin/README.md`](claude-plugin/README.md).
