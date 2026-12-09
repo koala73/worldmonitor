@@ -126,6 +126,8 @@ describe('curated storage rows re-verified for #12218', () => {
     for (const id of ['es-sider-ly', 'jose-terminal-ve']) {
       assert.equal(deriveStoragePublicBadge(storageRaw.facilities[id].evidence, later), 'operational', id);
     }
+    // A loading plan alone is not movement; the Es Sider row must cite tracked deliveries.
+    assert.match(storageRaw.facilities['es-sider-ly'].evidence.operatorStatement.text, /Vortexa and Kpler/);
   });
 
   test('Nigeria LNG and Kochi LNG stay reduced on their newest dated sources', () => {
