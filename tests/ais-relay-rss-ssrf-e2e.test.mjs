@@ -61,6 +61,7 @@ async function startRelay(t, upstreamPort, ctl, envOverrides = {}) {
       AISSTREAM_API_KEY: 'test-key',
       AISSTREAM_URL: `ws://127.0.0.1:${wsPort}/stream`,
       RELAY_SHARED_SECRET: 'relay-secret',
+      RELAY_EDGE_PROOF_SECRET: '',
       RELAY_TEST_MODE: 'true',
       NODE_ENV: 'test',
       PORT: '0',
@@ -132,6 +133,7 @@ test('relay public routes: anonymous callers cannot exhaust the bucket the relay
   const upstreamPort = await listen(upstream);
   t.after(() => new Promise((resolve) => upstream.close(resolve)));
   const { port } = await startRelay(t, upstreamPort, ctl, {
+    RELAY_EDGE_PROOF_SECRET: 'edge-test-only',
     RELAY_RSS_RATE_LIMIT_MAX: '2',
     RELAY_RATE_LIMIT_MAX: '2',
     RELAY_RATE_LIMIT_WINDOW_MS: '60000',
@@ -151,6 +153,28 @@ test('relay public routes: anonymous callers cannot exhaust the bucket the relay
   // A wrong secret is still anonymous.
   assert.equal((await get(port, feed('/good?wrong'), { 'x-relay-key': 'nope' })).status, 429);
   assert.equal((await get(port, '/widget-agent/health', { 'x-relay-key': 'nope' })).status, 429);
+
+  const visitor = (ip) => ({ 'x-wm-relay-edge-proof': 'edge-test-only', 'cf-connecting-ip': ip });
+  for (const headers of [
+    { ...visitor('192.0.2.1'), 'x-wm-relay-edge-proof': 'invalid' },
+    visitor('192.0.2.1, 192.0.2.2'),
+    { 'x-wm-relay-edge-proof': 'edge-test-only' },
+  ]) {
+    assert.equal((await get(port, feed('/good'), headers)).status, 429);
+  }
+
+  for (const [ip, expected] of [
+    ['192.0.2.1', 200], ['::ffff:c000:201', 200], ['192.0.2.1', 429], ['192.0.2.2', 200],
+  ]) {
+    assert.equal((await get(port, feed('/good'), visitor(ip))).status, expected);
+  }
+  assert.notEqual((await get(port, '/widget-agent/health', visitor('192.0.2.1'))).status, 429);
+  for (const [ip, expected] of [
+    ['2001:db8::1', 200], ['2001:0db8:0:0::2', 200], ['2001:db8::3', 429], ['2001:db8:0:1::1', 200],
+  ]) {
+    assert.equal((await get(port, feed('/good'), visitor(ip))).status, expected);
+  }
+  assert.equal((await get(port, feed('/good'), { ...secret, ...visitor('192.0.2.1') })).status, 200);
 
   // The same peer holding the relay secret (the Vercel edge proxies) still gets through.
   assert.equal((await get(port, feed('/good?edge=1'), secret)).status, 200, 'secret-holding rss caller');
