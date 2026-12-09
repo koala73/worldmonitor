@@ -5760,9 +5760,9 @@
       "evidenceFloods": "Phạm vi nước bằng radar (xuyên qua mây)",
       "evidenceFloodsOptical": "Phạm vi nước quang học (chưa có radar)",
       "evidenceStorms": "Khung ảnh thời tiết địa tĩnh quanh thời điểm cảnh báo",
-      "evidenceVolcanoes": "Phạm vi tro, dung nham và cháy quang học (dự phòng radar)",
+      "evidenceVolcanoes": "Phạm vi tro, dung nham và cháy quang học",
       "evidenceVolcanoesRadar": "Biến đổi bề mặt bằng radar (quang học bị che)",
-      "evidenceLandslides": "Biến đổi bề mặt quang học (dự phòng radar)",
+      "evidenceLandslides": "Biến đổi bề mặt quang học",
       "evidenceLandslidesRadar": "Biến đổi sườn dốc bằng radar (quang học bị che)",
       "fire": {
         "title": "Phát hiện cháy từ vệ tinh",

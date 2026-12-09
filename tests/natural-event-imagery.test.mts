@@ -14,8 +14,10 @@ import {
   NATURAL_EVENT_IMAGERY_POLICY,
   STORM_CROP_HALF_SIZE_KM,
   naturalEventImageryPolicy,
-  visibleGeostationaryNoradIds,
 } from '../src/services/orbital/natural-event-imagery.ts';
+import { visibleGeostationaryNoradIds } from '../src/services/orbital/geostationary-view.ts';
+import { GIBS_GEOSTATIONARY } from '../src/services/orbital/archive-gibs.ts';
+import { EUMETSAT_GEOSTATIONARY } from '../src/services/orbital/archive-eumetsat.ts';
 import type { SceneHistory } from '../src/services/orbital/scene-history.ts';
 
 const NOW = Date.UTC(2026, 10, 15, 12);
@@ -102,6 +104,14 @@ describe('visibleGeostationaryNoradIds', () => {
     assert.equal(visibleGeostationaryNoradIds({ lat: 22, lon: 132 })[0], 41836, 'West Pacific -> Himawari-9');
     assert.equal(visibleGeostationaryNoradIds({ lat: 35, lon: 15 })[0], 54743, 'Europe/Med -> Meteosat-12');
     assert.ok(visibleGeostationaryNoradIds({ lat: 15, lon: 70 }).length > 0, 'Indian Ocean is covered');
+  });
+
+  it('covers every satellite in the GIBS and EUMETSAT catalogs, nadir first under each one', () => {
+    const catalog = [...GIBS_GEOSTATIONARY, ...EUMETSAT_GEOSTATIONARY];
+    assert.ok(catalog.length >= 4);
+    for (const layer of catalog) {
+      assert.equal(visibleGeostationaryNoradIds({ lat: 0, lon: layer.subLonDeg })[0], layer.noradId, layer.source);
+    }
   });
 
   it('returns empty for polar latitudes outside geostationary view and invalid points', () => {

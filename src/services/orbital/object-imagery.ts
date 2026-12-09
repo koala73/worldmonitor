@@ -20,7 +20,7 @@ import { GIBS_GEOSTATIONARY, GEOSTATIONARY_LOOKBACK_MS, searchGibsGeostationary,
 import { searchStacArchive, type ImagingProfileId } from './archive-stac';
 import { cropBox, planetaryComputerCropUrl } from './crop-url';
 import { assembleEvidence } from './match';
-import { visibleGeostationaryNoradIds } from './natural-event-imagery';
+import { visibleGeostationaryNoradIds } from './geostationary-view';
 import { CLEAR_LOOK_CLOUD_PCT } from './scene-history';
 import { loadOrbitalCatalog } from './catalog';
 import { createOrbitalPassClient, type OrbitalPassClient, type PointPassLookup } from './pass-client';

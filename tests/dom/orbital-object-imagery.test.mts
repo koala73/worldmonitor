@@ -25,15 +25,15 @@ vi.mock('@/services/orbital/archive-stac', () => ({ searchStacArchive: (archive:
 vi.mock('@/services/orbital/archive-gibs', () => ({
   GEOSTATIONARY_LOOKBACK_MS: 6 * 3_600_000,
   GIBS_GEOSTATIONARY: [
-    { source: 'GOES-East', layer: 'GOES-East_ABI_GeoColor', matrixSet: '1km', noradId: 60133 },
-    { source: 'GOES-West', layer: 'GOES-West_ABI_GeoColor', matrixSet: '1km', noradId: 51850 },
-    { source: 'Himawari-9', layer: 'Himawari_AHI_Band3_Red_Visible_1km', matrixSet: '1km', noradId: 41836 },
+    { source: 'GOES-East', layer: 'GOES-East_ABI_GeoColor', matrixSet: '1km', noradId: 60133, subLonDeg: -75.2 },
+    { source: 'GOES-West', layer: 'GOES-West_ABI_GeoColor', matrixSet: '1km', noradId: 51850, subLonDeg: -137.2 },
+    { source: 'Himawari-9', layer: 'Himawari_AHI_Band3_Red_Visible_1km', matrixSet: '1km', noradId: 41836, subLonDeg: 140.7 },
   ],
   searchGibsGeostationary: (query: unknown) => harness.gibsGeo(query),
 }));
 vi.mock('@/services/orbital/archive-eumetsat', () => ({
   EUMETSAT_GEOSTATIONARY: [
-    { source: 'Meteosat-12', workspace: 'mtg_fd', layer: 'rgb_geocolour', noradId: 54743 },
+    { source: 'Meteosat-12', workspace: 'mtg_fd', layer: 'rgb_geocolour', noradId: 54743, subLonDeg: 0 },
   ],
   searchEumetsatGeostationary: (query: unknown) => harness.eumetsatGeo(query),
 }));

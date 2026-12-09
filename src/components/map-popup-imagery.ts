@@ -220,13 +220,13 @@ function renderEventCompare(access: EventCompareAccess | null, kind: EventAnchor
   return '';
 }
 
-/** The credit line: the shown image's archive credit, and CelesTrak once a next pass is shown. */
 function latestCredit(latest: NonNullable<ObjectImagery['latest']>): string {
   if (latest.archive === 'nasa-gibs') return IMAGE_CREDIT.gibs;
   if (latest.archive === 'eumetsat') return IMAGE_CREDIT.eumetsat;
   return sceneCredit(latest.profileId, latest.datetime);
 }
 
+/** The credit line: the shown image's archive credit, and CelesTrak once a next pass is shown. */
 function renderCredit(imagery: ObjectImagery, showNextPass: boolean): string {
   const credits = [
     imagery.latest ? latestCredit(imagery.latest) : '',

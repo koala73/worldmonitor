@@ -5804,9 +5804,9 @@
       "evidenceFloods": "Radaros vízkiterjedés (átlát a felhőkön)",
       "evidenceFloodsOptical": "Optikai vízkiterjedés (radar nem elérhető)",
       "evidenceStorms": "Geostacionárius időjárási kép a riasztás ideje körül",
-      "evidenceVolcanoes": "Optikai hamu-, láva- és égési kiterjedés (radaros tartalék)",
+      "evidenceVolcanoes": "Optikai hamu-, láva- és égési kiterjedés",
       "evidenceVolcanoesRadar": "Radaros felszínváltozás (optika takarva)",
-      "evidenceLandslides": "Optikai felszínváltozás (radaros tartalék)",
+      "evidenceLandslides": "Optikai felszínváltozás",
       "evidenceLandslidesRadar": "Radaros lejtőváltozás (optika takarva)",
       "fire": {
         "title": "Műhold tűzdetektálás",

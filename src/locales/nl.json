@@ -5804,9 +5804,9 @@
       "evidenceFloods": "Radar-wateromvang (ziet door bewolking)",
       "evidenceFloodsOptical": "Optische wateromvang (radar niet beschikbaar)",
       "evidenceStorms": "Geostationair weerbeeld rond het waarschuwingstijdstip",
-      "evidenceVolcanoes": "Optische as-, lava- en brandomvang (radar als terugval)",
+      "evidenceVolcanoes": "Optische as-, lava- en brandomvang",
       "evidenceVolcanoesRadar": "Radar-oppervlakteverandering (optisch bedekt)",
-      "evidenceLandslides": "Optische oppervlakteverandering (radar als terugval)",
+      "evidenceLandslides": "Optische oppervlakteverandering",
       "evidenceLandslidesRadar": "Radar-hellingverandering (optisch bedekt)",
       "fire": {
         "title": "Satellietbranddetectie",

@@ -5804,9 +5804,9 @@
       "evidenceFloods": "گستره آب با رادار (نفوذ از میان ابر)",
       "evidenceFloodsOptical": "گستره آب نوری (رادار در دسترس نیست)",
       "evidenceStorms": "تصویر هواشناسی زمین‌ثابت پیرامون زمان هشدار",
-      "evidenceVolcanoes": "گستره نوری خاکستر، گدازه و سوختگی (رادار جایگزین)",
+      "evidenceVolcanoes": "گستره نوری خاکستر، گدازه و سوختگی",
       "evidenceVolcanoesRadar": "تغییر سطح با رادار (نوری مسدود)",
-      "evidenceLandslides": "تغییر سطح نوری (رادار جایگزین)",
+      "evidenceLandslides": "تغییر سطح نوری",
       "evidenceLandslidesRadar": "تغییر دامنه با رادار (نوری مسدود)",
       "fire": {
         "title": "تشخیص آتش‌سوزی ماهواره‌ای",

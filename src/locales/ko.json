@@ -5760,9 +5760,9 @@
       "evidenceFloods": "레이더 수역 범위(구름 투과)",
       "evidenceFloodsOptical": "광학 수역 범위(레이더 미제공)",
       "evidenceStorms": "주의보 시각 전후 정지궤도 기상 영상",
-      "evidenceVolcanoes": "광학 화산재·용암·소실 범위(레이더 보완)",
+      "evidenceVolcanoes": "광학 화산재·용암·소실 범위",
       "evidenceVolcanoesRadar": "레이더 지표 변화(광학 차폐)",
-      "evidenceLandslides": "광학 지표 변화(레이더 보완)",
+      "evidenceLandslides": "광학 지표 변화",
       "evidenceLandslidesRadar": "레이더 사면 변화(광학 차폐)",
       "fire": {
         "title": "위성 화재 감지",

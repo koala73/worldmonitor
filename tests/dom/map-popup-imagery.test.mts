@@ -74,13 +74,16 @@ describe('mountImageryRow', () => {
     };
     const processing = (row: HTMLElement) => row.querySelector('[data-orbital-image-processing]');
 
+    const failedNote = (row: HTMLElement) => row.querySelector('[data-orbital-image-failed]');
+
     it('reads as still processing for a Sentinel-1 scene under a day old that answers 404', async () => {
       const row = await show(radar('2026-11-15T09:00:00Z'), failed(404));
       expect(processing(row)?.textContent).toBe('Scene still processing. Try again later.');
+      expect(failedNote(row)).toBeNull();
       expect(row.querySelector('[data-orbital-image]')).toBeNull();
     });
 
-    it('drops the image as before for an older Sentinel-1 404, a fresh Sentinel-1 non-404 and a fresh 404 from another mission', async () => {
+    it('says the image did not load for an older Sentinel-1 404, a fresh Sentinel-1 non-404 and a fresh 404 from another mission', async () => {
       for (const [found, result] of [
         [radar('2026-11-14T09:00:00Z'), failed(404)],
         [radar('2026-11-15T09:00:00Z'), failed(500)],
@@ -90,6 +93,7 @@ describe('mountImageryRow', () => {
         harness.archive.length = 0;
         const row = await show(found, result);
         expect(processing(row)).toBeNull();
+        expect(failedNote(row)?.textContent).toBe(en.orbitalWatch.popup.unavailable);
         expect(row.querySelector('[data-orbital-image]')).toBeNull();
         row.remove();
       }
@@ -580,5 +584,31 @@ describe('#12257: natural-event imagery targets and rendering', () => {
 
     expect(row.querySelector('[data-orbital-evidence-kind]')?.textContent).toBe(en.orbitalWatch.popup.evidenceVolcanoesRadar);
     dispose();
+  });
+
+  it('labels an optical volcano or landslide scene as optical only, never as the radar fallback', async () => {
+    for (const [category, expected] of [
+      ['volcanoes', en.orbitalWatch.popup.evidenceVolcanoes],
+      ['landslides', en.orbitalWatch.popup.evidenceLandslides],
+    ] as const) {
+      const target = imageryTargetFor('natEvent', { category, lat: 37.75, lon: 14.99, date: new Date(NOW) })!;
+      const holder = document.createElement('div');
+      holder.innerHTML = renderImageryRow();
+      const row = holder.firstElementChild as HTMLElement;
+      document.body.appendChild(row);
+      const dispose = mountImageryRow(row, target, {
+        onOpenEvidence: vi.fn(),
+        onLayout: vi.fn(),
+        now: () => NOW,
+        load: async () => imagery('2026-11-15T10:00:00Z'),
+      });
+      await flush();
+
+      const label = row.querySelector('[data-orbital-evidence-kind]')?.textContent;
+      expect(label).toBe(expected);
+      expect(label).not.toMatch(/radar|fallback/i);
+      dispose();
+      row.remove();
+    }
   });
 });

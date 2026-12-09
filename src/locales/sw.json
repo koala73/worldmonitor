@@ -5804,9 +5804,9 @@
       "evidenceFloods": "Eneo la maji kwa rada (huona kupitia mawingu)",
       "evidenceFloodsOptical": "Eneo la maji kwa optiki (rada haipatikani)",
       "evidenceStorms": "Picha ya hali ya hewa ya setilaiti tulivu karibu na muda wa tahadhari",
-      "evidenceVolcanoes": "Majivu ya volkano, lava na eneo lililoungua kwa optiki (rada mbadala)",
+      "evidenceVolcanoes": "Majivu ya volkano, lava na eneo lililoungua kwa optiki",
       "evidenceVolcanoesRadar": "Mabadiliko ya ardhi kwa rada (optiki imefichwa)",
-      "evidenceLandslides": "Mabadiliko ya uso kwa optiki (rada kama mbadala)",
+      "evidenceLandslides": "Mabadiliko ya uso kwa optiki",
       "evidenceLandslidesRadar": "Mabadiliko ya mteremko kwa rada (optiki imefichwa)",
       "fire": {
         "title": "Utambuzi wa moto kwa setilaiti",

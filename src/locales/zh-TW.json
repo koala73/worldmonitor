@@ -5760,9 +5760,9 @@
       "evidenceFloods": "雷達水體範圍（穿透雲層）",
       "evidenceFloodsOptical": "光學水體範圍（暫無雷達影像）",
       "evidenceStorms": "警報時刻附近的地球靜止氣象畫面",
-      "evidenceVolcanoes": "光學火山灰、熔岩和過火範圍（雷達兜底）",
+      "evidenceVolcanoes": "光學火山灰、熔岩和過火範圍",
       "evidenceVolcanoesRadar": "雷達地表變化（光學影像受遮擋）",
-      "evidenceLandslides": "光學地表變化（雷達兜底）",
+      "evidenceLandslides": "光學地表變化",
       "evidenceLandslidesRadar": "雷達邊坡變化（光學影像受遮擋）",
       "fire": {
         "title": "衛星火災檢測",

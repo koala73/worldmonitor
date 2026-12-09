@@ -5892,9 +5892,9 @@
       "evidenceFloods": "Radarowy zasięg wody (przenika chmury)",
       "evidenceFloodsOptical": "Optyczny zasięg wody (radar niedostępny)",
       "evidenceStorms": "Geostacjonarny obraz pogodowy z okolic czasu ostrzeżenia",
-      "evidenceVolcanoes": "Optyczny zasięg popiołu, lawy i spalenizny (zapasowy radar)",
+      "evidenceVolcanoes": "Optyczny zasięg popiołu, lawy i spalenizny",
       "evidenceVolcanoesRadar": "Radarowa zmiana powierzchni (optyka zasłonięta)",
-      "evidenceLandslides": "Optyczna zmiana powierzchni (zapasowy radar)",
+      "evidenceLandslides": "Optyczna zmiana powierzchni",
       "evidenceLandslidesRadar": "Radarowa zmiana zbocza (optyka zasłonięta)",
       "fire": {
         "title": "Detekcja pożarów z satelity",
