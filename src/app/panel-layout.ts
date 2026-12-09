@@ -305,6 +305,8 @@ const WEB_CLERK_PRO_ONLY_PANELS = new Set([
 const LATE_REGISTERED_PANEL_KEYS = new Set(['live-news']);
 const CW_PRO_GATE_TAB_RECOVERY_KEY = 'worldmonitor-cw-pro-gate-tab-recovery-v1';
 const STORAGE_ATLAS_PANEL_KEY = 'storage-facility-map';
+const SUPPLY_CHAIN_PANEL_KEY = 'supply-chain';
+import { captureQueuedOpenRequest, isQueuedOpenStale, type QueuedOpenRequest } from '@/utils/queued-open';
 import { noteInvestigationOpenRequested, setActiveInvestigationSnapshot } from '@/services/investigation-state';
 const INVESTIGATION_WAR_ROOM_PANEL_KEY = 'investigation-war-room';
 
@@ -603,6 +605,8 @@ export class PanelLayoutManager implements AppModule {
   private destroyGitHubStarPrompt: (() => void) | null = null;
   private readonly checkoutReturnFocusController = new AbortController();
   private pendingStorageFacilityId: string | null = null;
+  private pendingSupplyChainChokepointId: string | null = null;
+  private pendingSupplyChainOpenRequest: QueuedOpenRequest | null = null;
   private pendingInvestigationDelivery: { investigationId: string; transient: boolean } | null = null;
   private investigationOverlaySnapshot: {
     camera: { view: import('@/components/Map').MapView; zoom: number; center: { lat: number; lon: number } | null } | null;
@@ -1220,6 +1224,35 @@ export class PanelLayoutManager implements AppModule {
     panel.getElement().scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
+  public focusSupplyChainChokepoint(chokepointId: string): void {
+    const key = SUPPLY_CHAIN_PANEL_KEY;
+    this.pendingSupplyChainChokepointId = chokepointId;
+    this.pendingSupplyChainOpenRequest = captureQueuedOpenRequest();
+    window.dispatchEvent(new CustomEvent('wm:reveal-panel', { detail: { panelId: key } }));
+    const panel = this.ctx.panels[key];
+    if (panel?.getElement().isConnected) {
+      this.deliverPendingSupplyChainChokepoint(panel);
+      return;
+    }
+    document.querySelector(`[data-panel="${key}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  private deliverPendingSupplyChainChokepoint(panel: Panel): void {
+    const chokepointId = this.pendingSupplyChainChokepointId;
+    if (!chokepointId || this.ctx.isDestroyed) return;
+    const request = this.pendingSupplyChainOpenRequest ?? captureQueuedOpenRequest();
+    this.pendingSupplyChainChokepointId = null;
+    this.pendingSupplyChainOpenRequest = null;
+    if (!panel.setCollapsed(false).ok) {
+      panel.setCollapsed(false, { persist: false });
+    }
+    // Judge focus and scroll against the chip click, not this (possibly late) delivery.
+    const stale = isQueuedOpenStale(request, panel.getElement());
+    (panel as Partial<SupplyChainPanel>).openChokepoint?.(chokepointId, request);
+    if (!stale) panel.getElement().scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    this.callbacks.primeVisiblePanelData();
+  }
+
   /**
    * Open the Investigation War Room for a specific investigation.
    * When `transient` is true (e.g. from `?investigation=<id>` deep link),
@@ -1447,6 +1480,8 @@ export class PanelLayoutManager implements AppModule {
     this.variantPlacementCleanup?.();
     this.variantPlacementCleanup = null;
     this.pendingStorageFacilityId = null;
+    this.pendingSupplyChainChokepointId = null;
+    this.pendingSupplyChainOpenRequest = null;
     this.pendingInvestigationDelivery = null;
     this.investigationOverlaySnapshot = null;
     this.restoreInvestigationReveal = null;
@@ -4274,6 +4309,7 @@ export class PanelLayoutManager implements AppModule {
     applyScopeToPanel(key, panel);
     this.bindPanelFilterChoice(key, panel);
     if (key === STORAGE_ATLAS_PANEL_KEY) this.deliverPendingStorageFacility(panel);
+    if (key === SUPPLY_CHAIN_PANEL_KEY) this.deliverPendingSupplyChainChokepoint(panel);
     if (key === INVESTIGATION_WAR_ROOM_PANEL_KEY) this.deliverPendingInvestigation(panel);
     this.observePanelForHydration(panel);
     if (effectiveEnabled) {

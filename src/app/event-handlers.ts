@@ -357,6 +357,7 @@ export interface EventHandlerCallbacks {
   mountLiveNewsIfReady?: () => void;
   isFreeTierFallbackActive?: () => boolean;
   focusStorageFacility?: (facilityId: string) => void;
+  focusSupplyChainChokepoint?: (chokepointId: string) => void;
   openInvestigation?: (investigationId: string, options?: { transient?: boolean }) => void;
   exitInvestigationOverlay?: () => void;
   promoteInvestigationOverlayToPinned?: (pinnedInvestigationId?: string) => void;
@@ -388,6 +389,7 @@ export class EventHandlerManager implements AppModule {
   private boundIdleResetHandler: (() => void) | null = null;
   private boundStorageHandler: ((e: StorageEvent) => void) | null = null;
   private boundOpenStorageAtlas: ((ev: Event) => void) | null = null;
+  private boundOpenSupplyChainChokepoint: ((ev: Event) => void) | null = null;
   /** Leaves map fullscreen when it is active; set by setupMapFullscreen. */
   private exitMapFullscreen: (() => void) | null = null;
   private boundTvKeydownHandler: ((e: KeyboardEvent) => void) | null = null;
@@ -658,6 +660,10 @@ export class EventHandlerManager implements AppModule {
       window.removeEventListener('wm:open-storage-atlas', this.boundOpenStorageAtlas);
       this.boundOpenStorageAtlas = null;
     }
+    if (this.boundOpenSupplyChainChokepoint) {
+      window.removeEventListener('wm:open-supply-chain-chokepoint', this.boundOpenSupplyChainChokepoint);
+      this.boundOpenSupplyChainChokepoint = null;
+    }
     if (this.boundOpenInvestigationHandler) {
       window.removeEventListener('wm:open-investigation', this.boundOpenInvestigationHandler);
       this.boundOpenInvestigationHandler = null;
@@ -891,6 +897,15 @@ export class EventHandlerManager implements AppModule {
       this.callbacks.focusStorageFacility?.(facilityId);
     };
     window.addEventListener('wm:open-storage-atlas', this.boundOpenStorageAtlas);
+
+    this.boundOpenSupplyChainChokepoint = (ev: Event) => {
+      const chokepointId = (ev as CustomEvent<{ chokepointId?: string }>).detail?.chokepointId;
+      if (!chokepointId) return;
+      if (!this.enablePanelById('supply-chain')) return;
+      this.exitMapFullscreen?.();
+      this.callbacks.focusSupplyChainChokepoint?.(chokepointId);
+    };
+    window.addEventListener('wm:open-supply-chain-chokepoint', this.boundOpenSupplyChainChokepoint);
 
     this.boundOpenInvestigationHandler = ((e: CustomEvent<{ investigationId?: string; transient?: boolean }>) => {
       const investigationId = e.detail?.investigationId?.trim();
