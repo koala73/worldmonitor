@@ -5508,7 +5508,9 @@
       "metaScene": "シーンの雲",
       "metaSun": "太陽仰角",
       "showCloudy": "曇りの日を含める ({{count}})",
-      "eventMark": "イベント {{date}}"
+      "eventMark": "イベント {{date}}",
+      "reportAnchor": "初報日を基準 · {{date}}",
+      "reportMark": "初報 {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5744,6 +5746,8 @@
       "openEvidence": "証拠を開く",
       "compareEvent": "前後比較",
       "compareEventLocked": "前後比較 · Pro",
+      "compareReport": "報道日周辺の衛星画像",
+      "compareReportLocked": "報道日周辺の衛星画像 · Pro",
       "compareSearching": "{{date}} の前後のシーンを検索中…",
       "compareNoAfter": "{{date}} 以降の晴天シーンはまだありません。",
       "compareNoAfterWindow": "{{date}} から {{days}} 日以内の晴天シーンはありません。",

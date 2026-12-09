@@ -5508,7 +5508,9 @@
       "metaScene": "场景云量",
       "metaSun": "太阳高度",
       "showCloudy": "包含多云日期（{{count}}）",
-      "eventMark": "事件 {{date}}"
+      "eventMark": "事件 {{date}}",
+      "reportAnchor": "以首次报道为基准 · {{date}}",
+      "reportMark": "首次报道 {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5744,6 +5746,8 @@
       "openEvidence": "打开证据",
       "compareEvent": "前后对比",
       "compareEventLocked": "前后对比 · Pro",
+      "compareReport": "报道日期前后的影像",
+      "compareReportLocked": "报道日期前后的影像 · Pro",
       "compareSearching": "正在搜索 {{date}} 前后的影像…",
       "compareNoAfter": "{{date}} 之后尚无晴空影像。",
       "compareNoAfterWindow": "{{date}} 之后 {{days}} 天内没有晴空影像。",

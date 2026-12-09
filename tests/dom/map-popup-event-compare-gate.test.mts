@@ -66,16 +66,16 @@ describe('who may open before and after from a popup', () => {
   const compareButton = () => document.querySelector('[data-orbital-event-compare]');
   const lockedLink = () => document.querySelector('[data-orbital-event-compare-locked]');
 
-  it('gives a free user the Pro link and no search button', async () => {
+  it('gives a free user the Pro link and no search button, using report-date wording for news pins', async () => {
     await show();
-    expect(lockedLink()).not.toBeNull();
+    expect(lockedLink()?.textContent).toBe('Imagery around the report date · Pro');
     expect(compareButton()).toBeNull();
   });
 
-  it('gives a Pro user the button', async () => {
+  it('gives a Pro user the button with report-date wording for news pins', async () => {
     gate.premium = true;
     await show();
-    expect(compareButton()).not.toBeNull();
+    expect(compareButton()?.textContent).toBe('Imagery around the report date');
     expect(lockedLink()).toBeNull();
   });
 
@@ -107,7 +107,7 @@ describe('the app side of a popup compare', () => {
   it('opens the viewer on the pair a popup sends', async () => {
     const stop = watchOrbitalEvidence();
     const pair = { status: 'ok', profileId: 'sentinel-2', windowEndMs: NOW, scenes: [], before: { key: 'b' }, after: { key: 'a' } } as unknown as Extract<EventPair, { status: 'ok' }>;
-    const detail = { point: { lat: 50.45, lon: 30.52 }, eventMs: NOW - DAY, pair };
+    const detail = { point: { lat: 50.45, lon: 30.52 }, anchor: { kind: 'report' as const, timeMs: NOW - DAY }, pair };
     window.dispatchEvent(new CustomEvent(ORBITAL_EVENT_COMPARE_EVENT, { detail }));
     await vi.dynamicImportSettled();
     expect(gate.openCompare).toHaveBeenCalledWith(detail);

@@ -5544,7 +5544,9 @@
       "metaScene": "Jelenet felhőzete",
       "metaSun": "Nap magassági szöge",
       "showCloudy": "Felhős dátumok megjelenítése ({{count}})",
-      "eventMark": "Esemény {{date}}"
+      "eventMark": "Esemény {{date}}",
+      "reportAnchor": "Az első jelentéshez rögzítve · {{date}}",
+      "reportMark": "Első jelentés {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5788,6 +5790,8 @@
       "openEvidence": "Bizonyítékok megnyitása",
       "compareEvent": "Előtte / utána",
       "compareEventLocked": "Előtte / utána · Pro",
+      "compareReport": "Felvételek a jelentés dátuma körül",
+      "compareReportLocked": "Felvételek a jelentés dátuma körül · Pro",
       "compareSearching": "Felvételek keresése {{date}} előtt és után…",
       "compareNoAfter": "{{date}} óta még nincs tiszta felvétel.",
       "compareNoAfterWindow": "{{date}} után {{days}} napon belül nincs tiszta felvétel.",

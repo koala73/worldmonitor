@@ -5688,7 +5688,9 @@
       "metaScene": "غيوم المشهد",
       "metaSun": "ارتفاع الشمس",
       "showCloudy": "تضمين التواريخ الغائمة ({{count}})",
-      "eventMark": "الحدث {{date}}"
+      "eventMark": "الحدث {{date}}",
+      "reportAnchor": "مرتبط بأول تقرير · {{date}}",
+      "reportMark": "أول تقرير {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5964,6 +5966,8 @@
       "openEvidence": "فتح الأدلة",
       "compareEvent": "قبل / بعد",
       "compareEventLocked": "قبل / بعد · Pro",
+      "compareReport": "صور حول تاريخ التقرير",
+      "compareReportLocked": "صور حول تاريخ التقرير · Pro",
       "compareSearching": "جارٍ البحث عن مشاهد قبل {{date}} وبعده…",
       "compareNoAfter": "لا يوجد مشهد واضح منذ {{date}} حتى الآن.",
       "compareNoAfterWindow": "لا يوجد مشهد واضح خلال {{days}} يومًا بعد {{date}}.",

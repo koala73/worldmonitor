@@ -5580,7 +5580,9 @@
       "metaScene": "Nubes de la escena",
       "metaSun": "Elev. solar",
       "showCloudy": "Incluir fechas nubladas ({{count}})",
-      "eventMark": "Evento {{date}}"
+      "eventMark": "Evento {{date}}",
+      "reportAnchor": "Anclado al primer informe · {{date}}",
+      "reportMark": "Primer informe {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5832,6 +5834,8 @@
       "openEvidence": "Abrir evidencias",
       "compareEvent": "Antes / después",
       "compareEventLocked": "Antes / después · Pro",
+      "compareReport": "Imágenes en torno a la fecha del informe",
+      "compareReportLocked": "Imágenes en torno a la fecha del informe · Pro",
       "compareSearching": "Buscando escenas antes y después del {{date}}…",
       "compareNoAfter": "Aún no hay escena despejada desde el {{date}}.",
       "compareNoAfterWindow": "No hay escena despejada en los {{days}} días posteriores al {{date}}.",

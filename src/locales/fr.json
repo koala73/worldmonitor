@@ -5580,7 +5580,9 @@
       "metaScene": "Nuages de la scène",
       "metaSun": "Élév. solaire",
       "showCloudy": "Inclure les dates nuageuses ({{count}})",
-      "eventMark": "Événement {{date}}"
+      "eventMark": "Événement {{date}}",
+      "reportAnchor": "Ancré sur le premier rapport · {{date}}",
+      "reportMark": "Premier rapport {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5832,6 +5834,8 @@
       "openEvidence": "Ouvrir les preuves",
       "compareEvent": "Avant / après",
       "compareEventLocked": "Avant / après · Pro",
+      "compareReport": "Images autour de la date du rapport",
+      "compareReportLocked": "Images autour de la date du rapport · Pro",
       "compareSearching": "Recherche de scènes avant et après le {{date}}…",
       "compareNoAfter": "Pas encore de scène dégagée depuis le {{date}}.",
       "compareNoAfterWindow": "Aucune scène dégagée dans les {{days}} jours suivant le {{date}}.",

@@ -5508,7 +5508,9 @@
       "metaScene": "เมฆในฉาก",
       "metaSun": "มุมสูงดวงอาทิตย์",
       "showCloudy": "รวมวันที่มีเมฆ ({{count}})",
-      "eventMark": "เหตุการณ์ {{date}}"
+      "eventMark": "เหตุการณ์ {{date}}",
+      "reportAnchor": "อ้างอิงจากรายงานแรก · {{date}}",
+      "reportMark": "รายงานแรก {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5744,6 +5746,8 @@
       "openEvidence": "เปิดหลักฐาน",
       "compareEvent": "ก่อน / หลัง",
       "compareEventLocked": "ก่อน / หลัง · Pro",
+      "compareReport": "ภาพถ่ายช่วงวันที่รายงาน",
+      "compareReportLocked": "ภาพถ่ายช่วงวันที่รายงาน · Pro",
       "compareSearching": "กำลังค้นหาภาพก่อนและหลัง {{date}}…",
       "compareNoAfter": "ยังไม่มีภาพที่ชัดหลัง {{date}}",
       "compareNoAfterWindow": "ไม่มีภาพที่ชัดภายใน {{days}} วันหลัง {{date}}",
