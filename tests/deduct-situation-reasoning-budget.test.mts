@@ -198,7 +198,6 @@ describe('deduct-situation LLM call', () => {
       assert.equal(result.analysis, ANSWER);
       assert.equal(anthropicModel, 'claude-haiku-5-5');
       assert.deepEqual(attempts, ['openrouter.ai:deepseek/deepseek-v4-flash', 'api.anthropic.com:claude-haiku-5-5']);
-      // The paid leg gives up early enough to leave Haiku a 10 s attempt.
       assert.deepEqual(paidAttemptMs, [12_000]);
       assert.ok(delays.includes(10_000), `Anthropic attempt budget: ${delays.join(',')}`);
       assert.ok(now - 1_000 <= 22_000, 'the fallback must fit inside the original deadline');

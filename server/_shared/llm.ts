@@ -430,22 +430,20 @@ export function resolveProviderChain(opts: {
 // free. An operator who names it in LLM_REASONING_PROVIDER still gets it.
 const USER_TEXT_EXCLUDED_PROVIDERS: readonly LlmProviderName[] = ['openrouter-free-backup'];
 
-// The gemma free leg answered no user-text call from 2026-10-13 to 2026-12-08
-// (every call a 429), and an OpenRouter 402 (account out of credit) fails every
-// OpenRouter model at once, so user text falls back to the direct Anthropic
-// API right after the primary (#12181). Only callers without a customer AI
-// routing policy get this; a policy keeps its own chain and models.
+// The free gemma leg is rate-limited upstream almost always, and an OpenRouter
+// 402 (account out of credit) fails every OpenRouter model at once, so user
+// text falls back to the direct Anthropic API right after the primary (#12181).
 // Haiku answers a deduct-situation prompt in ~8.5s p50, ~12s p95: the same
-// ~3k-character answer as DeepSeek, at ~1.9x the tokens. So the completion
-// path leaves it 10s of the caller's budget, capping the paid leg at 12s of
-// deduct's 22s; 3 of 186 paid answers over three weeks took longer. The
-// stream has no wall-clock deadline and uses Sonnet.
+// ~3k-character answer as DeepSeek, at ~1.9x the tokens. The completion path
+// therefore leaves it 10s, capping the paid leg at 12s of deduct's 22s (3 of
+// 186 paid answers took longer). The stream has no wall-clock deadline, so it
+// can afford Sonnet.
 const USER_TEXT_FALLBACK_PROVIDER = 'anthropic' satisfies LlmProviderName;
 const USER_TEXT_FALLBACK_MODEL = 'claude-haiku-5-5';
 const USER_TEXT_STREAM_FALLBACK_MODEL = 'claude-sonnet-5-5';
 const USER_TEXT_FALLBACK_RESERVE_MS = 10_000;
 
-function fallbackProviders(provider: LlmProviderName, excluded: readonly LlmProviderName[]): LlmProviderName[] {
+function fallbackProviders(provider: LlmProviderName, excluded: readonly LlmProviderName[] = []): LlmProviderName[] {
   return PROVIDER_CHAIN.filter((p) => p !== provider && !excluded.includes(p));
 }
 
@@ -465,7 +463,7 @@ function resolveProfileProvider(providerEnv: string, defaultProvider: LlmProvide
 function profileModelOverrides(
   provider: LlmProviderName,
   model: string | undefined,
-  fallbackModel: string | null,
+  fallbackModel: string | undefined,
 ): Partial<Record<LlmProviderName, string>> | undefined {
   const overrides: Partial<Record<LlmProviderName, string>> = {};
   if (fallbackModel && provider !== USER_TEXT_FALLBACK_PROVIDER) overrides[USER_TEXT_FALLBACK_PROVIDER] = fallbackModel;
@@ -485,8 +483,8 @@ function callLlmProfile(
   return callLlm({
     ...(withFallback && getAnthropicApiKey() ? { independentFallbackReserveMs: USER_TEXT_FALLBACK_RESERVE_MS } : {}),
     ...opts,
-    providerOrder: userText ? userTextProviderOrder(provider) : [provider, ...fallbackProviders(provider, [])],
-    modelOverrides: profileModelOverrides(provider, process.env[modelEnv], withFallback ? USER_TEXT_FALLBACK_MODEL : null),
+    providerOrder: userText ? userTextProviderOrder(provider) : [provider, ...fallbackProviders(provider)],
+    modelOverrides: profileModelOverrides(provider, process.env[modelEnv], withFallback ? USER_TEXT_FALLBACK_MODEL : undefined),
   });
 }
 
