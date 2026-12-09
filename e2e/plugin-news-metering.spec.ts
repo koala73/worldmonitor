@@ -1550,6 +1550,10 @@ for (const initialZoom of [4]) {
     await expect.poll(() => host.contexts.length).toBeGreaterThan(beforeMarker);
     expect(await frame.locator('body').evaluate(() => (window as unknown as GlobeMovementWindow).__markerDelivered)).toBe(true);
     expect(host.contexts.at(-1)?.latestInteraction).toEqual(article);
+    const popupClose = frame.locator('.map-popup .popup-close');
+    await expect(popupClose).toBeVisible();
+    await popupClose.click();
+    await expect(frame.locator('.map-popup')).toHaveCount(0);
     const before = await frame.locator('body').evaluate(() => {
       const probe = window as unknown as GlobeMovementWindow;
       return { zoom: probe.__newsMap.getState().zoom, flags: { autoRotate: probe.__newsCamera.controls.autoRotate, enableDamping: probe.__newsCamera.controls.enableDamping } };
@@ -1744,7 +1748,7 @@ test.describe('globe marker gestures', () => {
         expect(await page.evaluate(() => scrollY)).toBe(scrollBefore);
       } else {
         await expect.poll(() => frame.locator('body').evaluate(() => (window as unknown as RendererProbeWindow).__newsMap.getCenter().lon)).not.toBeCloseTo(before.center.lon, 0);
-        await expect(frame.locator('#mapContainer button[aria-label="Close"]')).toHaveCount(0);
+        await expect(frame.locator('.map-popup .popup-close')).toHaveCount(0);
       }
       const changed = await frame.locator('body').evaluate(async () => {
         const map = (window as unknown as RendererProbeWindow).__newsMap;
@@ -1766,7 +1770,7 @@ test.describe('globe marker gestures', () => {
       // and measure the current element instead of retaining stale coordinates.
       if (gesture === 'touch') await marker.tap();
       else await marker.click();
-      await expect(frame.locator('#mapContainer button[aria-label="Close"]')).toBeVisible();
+      await expect(frame.locator('.map-popup .popup-close')).toBeVisible();
       await expect.poll(() => host.contexts.length).toBeGreaterThan(contextsBeforeClick);
       expect(host.contexts.at(-1)?.latestInteraction).toEqual(selected);
       await evidenceScreenshot(page, { path: info.outputPath(`marker-${gesture}-then-click.png`), fullPage: true });
