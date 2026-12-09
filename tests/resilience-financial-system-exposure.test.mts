@@ -1112,6 +1112,15 @@ describe('scoreFinancialSystemExposure — comprehensive-embargo cap (#6459)', (
     assert.equal(result.score, 100, 'SY must follow the observed components, not the revoked static cap');
   });
 
+  it('does not cap Libya, whose government and central bank were unblocked in 2011', async () => {
+    // 31 CFR 570.512: Government of Libya and Central Bank of Libya property
+    // unblocked as of 2011-12-16; only Libyan Investment Authority funds stay
+    // blocked, which is an entity-level freeze the membership criterion excludes.
+    assert.equal(FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO.has('LY'), false);
+    const result = await scoreFinancialSystemExposure('LY', bestCaseReader('LY'));
+    assert.equal(result.score, 100, 'LY must follow the observed components, not a lifted government-wide block');
+  });
+
   it('forces the static embargo policy through a bounded review window', () => {
     const reviewedAt = Date.parse(`${FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON}T00:00:00Z`);
     assert.ok(Number.isFinite(reviewedAt), 'policy review date must be a valid ISO date');

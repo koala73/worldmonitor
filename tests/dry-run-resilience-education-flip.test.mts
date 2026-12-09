@@ -375,9 +375,11 @@ function buildSyntheticAcceptanceArtifact(harnessCommitSha: string, harnessSha25
       extractionStatus: 'implemented',
     },
   ];
+  const measuredAt = '2026-08-13T00:01:00.000Z';
+  const asCaptured = { cohortsAsOf: measuredAt };
   const results = {
     pc: [
-      ...evaluateGates(baseline, proposed, 'pc'),
+      ...evaluateGates(baseline, proposed, 'pc', asCaptured),
       evaluateExtractionCoverageGate({
         plan,
         educationRule,
@@ -386,7 +388,7 @@ function buildSyntheticAcceptanceArtifact(harnessCommitSha: string, harnessSha25
         countryCodes: universe,
       }),
     ],
-    d6: evaluateGates(baseline, proposed, 'd6'),
+    d6: evaluateGates(baseline, proposed, 'd6', asCaptured),
   };
   const summary = summarizeAcceptanceGates(results);
   const keyDigests = {
@@ -395,7 +397,7 @@ function buildSyntheticAcceptanceArtifact(harnessCommitSha: string, harnessSha25
 
   return {
     schemaVersion: 2,
-    measuredAt: '2026-08-13T00:01:00.000Z',
+    measuredAt,
     capture: {
       source: 'production-seed-dry-run',
       activeFormula: 'pc',
@@ -527,7 +529,7 @@ test('artifact validator rejects inconsistent verdicts, scores, gate 9 inputs, p
   const d6Proposed = new Map(
     Object.entries(nonGatingFailureArtifact.scores).map(([countryCode, row]) => [countryCode, row.proposed]),
   );
-  const d6Gates = evaluateGates(d6Baseline, d6Proposed, 'd6');
+  const d6Gates = evaluateGates(d6Baseline, d6Proposed, 'd6', { cohortsAsOf: nonGatingFailureArtifact.measuredAt });
   nonGatingFailureArtifact.acceptanceGates.gates.d6 = d6Gates;
   const nonGatingSummary = summarizeAcceptanceGates(nonGatingFailureArtifact.acceptanceGates.gates);
   nonGatingFailureArtifact.acceptanceGates.nonGatingFailures = structuredClone(nonGatingSummary.nonGatingFailures);

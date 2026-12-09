@@ -189,7 +189,7 @@ OFAC `sanctionCount` 组件（原权重 0.45）被删除 — 统计指定方注�
 
 **覆盖率**：WB IDS 仅发布世界银行借款国（2026-08-11 载荷中为 119 国）。没有 IDS 行但有 BIS CBS 行的司法管辖区，其短期债务槽位采用推算值（分数 75，确定性 0.3，`imputationClass='not-applicable'`）而非丢弃 — 未参与债务报告系统（DRS）意味着没有已报告的短期外部商业债务，而非未知。两个来源都缺失的国家保持 null/丢弃行为。FATF + BIS CBS 一起有效覆盖所有清单国家。
 
-**全面禁运上限**：受全面或政府层面西方封锁计划约束的司法管辖区（RU、BY、IR、KP、CU、SY、MM、VE、LY）在混合后上限为 15。四个分级组件中有三个将金融切断读作优势 — 短期债务薄是因为没有市场准入，跨境债权低是因为无人放贷，FATF `compliant` 是因为 FATF 评估的是反洗钱/反恐融资缺陷而非制裁。成员资格标准以及为何仅重新调整区间无法承载该信号，参见 [financial-system-exposure.md](../../methodology/financial-system-exposure.md)。
+**全面禁运上限**：受全面或政府层面西方封锁计划约束的司法管辖区（RU、BY、IR、KP、CU、MM、VE）在混合后上限为 15。四个分级组件中有三个将金融切断读作优势 — 短期债务薄是因为没有市场准入，跨境债权低是因为无人放贷，FATF `compliant` 是因为 FATF 评估的是反洗钱/反恐融资缺陷而非制裁。成员资格标准以及为何仅重新调整区间无法承载该信号，参见 [financial-system-exposure.md](../../methodology/financial-system-exposure.md)。
 
 **数据来源与许可**：BIS 数据（组件 2 + 4）按 [BIS 使用条款](https://www.bis.org/terms_conditions.htm)发布 — 公开可用，需归属；再分发受限。WB IDS（组件 1）和 FATF（组件 3）是开放数据。BIS 衍生指标按现有 BIS 分类约定在指标注册表中标记 `non-commercial` / `enrichment`；维度本身按 Codex R1 #8 为 `core`（贡献标题分数）。
 
