@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { composeCountrySnapshots, publishCountrySnapshots } from '../scripts/seed-country-history.mjs';
+import { RANKING_KEY, composeCountrySnapshots, publishCountrySnapshots } from '../scripts/seed-country-history.mjs';
+import { RESILIENCE_RANKING_CACHE_KEY } from '../server/worldmonitor/resilience/v1/_shared.ts';
 import { CII_RISK_SCORE_CACHE_KEYS } from '../api/_cii-risk-cache-keys.js';
 
 test('daily source namespaces match the current CII, resilience and news publishers', () => {
@@ -35,7 +36,10 @@ test('daily composition preserves observed zero, absence, source clocks, formula
   const [us, fr] = composeCountrySnapshots(inputs());
   assert.equal(us.date, '2026-10-19');
   assert.deepEqual(us.cii, { score: 0, version: 'v11', observedAt: now - 1000 });
-  assert.equal(us.resilience.version, 'v29:pc:active');
+  // The ranking generation is part of the version, so a cache rotation (a scorer
+  // change under the same formula tag) shows as a break in the country history.
+  assert.equal(RANKING_KEY, RESILIENCE_RANKING_CACHE_KEY, 'the seeder must read the current ranking generation');
+  assert.equal(us.resilience.version, `${RESILIENCE_RANKING_CACHE_KEY}|v29:pc:active`);
   assert.equal(us.topEvents.length, 1);
   assert.equal(us.topEvents[0].category, 'politics');
   assert.equal(fr.cii, undefined);
