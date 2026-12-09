@@ -10,6 +10,7 @@ World Monitor 的所有重要变更均记录于此。通过 [RSS](https://www.wo
 
 ### 安全
 
+- **Linux 桌面版现在在 WebKit 的 bubblewrap 沙箱中运行网页内容**（#12229）。此前 AppImage 和其他 Linux 版本从未启用该沙箱，WebKit 漏洞可以获得用户的全部权限。现在只要 bubblewrap 能创建所需的命名空间，应用就会启用沙箱；否则照旧运行，并在 `desktop.log` 中记录原因。设置 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` 可保持关闭。
 - **`worldmonitor web` 不再从搜索当前目录找到的文件夹启动开发服务器**（npm `worldmonitor` 0.2.3）。已安装的 CLI 会从工作目录向上查找，只要某个文件夹的 `package.json` 名为 `world-monitor` 且旁边有 `vite.config.ts`，就在其中运行 `npm run dev`，并传入用户的全部环境变量，包括 `WORLDMONITOR_API_KEY`。现在它只为 CLI 自身所在的仓库克隆启动开发服务器（`node cli/bin/worldmonitor.mjs web`），其他情况一律打开托管版仪表盘。
 
 ### 变更

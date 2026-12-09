@@ -82,6 +82,16 @@ if [ "$REMOVED" -eq 0 ]; then
   exit 1
 fi
 
+# WebKit's bubblewrap sandbox (#12229); see scripts/appimage-bwrap-shim.sh.
+BUNDLE_BIN=squashfs-root/usr/bin
+if [ ! -d "$BUNDLE_BIN" ]; then
+  echo "::error::$BUNDLE_BIN is missing — build may have changed"
+  exit 1
+fi
+install -m 0755 "$SCRIPT_DIR/appimage-bwrap-shim.sh" "$BUNDLE_BIN/bwrap"
+ln -sfn /usr/bin/xdg-dbus-proxy "$BUNDLE_BIN/xdg-dbus-proxy"
+echo "Installed the bubblewrap shim and the xdg-dbus-proxy link in usr/bin"
+
 TOOL_URL="https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-${TOOL_ARCH}.AppImage"
 TOOL_PATH="$WORK_DIR/appimagetool"
 bash "$SCRIPT_DIR/fetch-with-retry.sh" "$TOOL_URL" "$TOOL_PATH"
@@ -131,6 +141,15 @@ fi
 if [ -n "$BANNED" ]; then
   echo "::error::Banned GPU libraries remain after repack:"
   echo "$BANNED"
+  exit 1
+fi
+
+if ! cmp -s "$SCRIPT_DIR/appimage-bwrap-shim.sh" "$BUNDLE_BIN/bwrap" || [ ! -x "$BUNDLE_BIN/bwrap" ]; then
+  echo "::error::The repacked AppImage does not carry the bubblewrap shim as an executable usr/bin/bwrap"
+  exit 1
+fi
+if [ "$(readlink "$BUNDLE_BIN/xdg-dbus-proxy")" != /usr/bin/xdg-dbus-proxy ]; then
+  echo "::error::The repacked AppImage's usr/bin/xdg-dbus-proxy does not point at /usr/bin/xdg-dbus-proxy"
   exit 1
 fi
 
