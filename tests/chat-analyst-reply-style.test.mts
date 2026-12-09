@@ -644,10 +644,11 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
   });
 
   // The block is a selection, and it is empty when a read fails, so a gap is
-  // what is available right now. Told to say "there is no current reporting",
-  // 17 of 36 battery answers stated absence as a fact (2026-12-06).
-  it('words a gap as what is available right now, not as a fact about the world', () => {
-    assert.match(VOICE_REMINDER, /say once that no current reporting on it is available right now/);
+  // what the model cannot confirm. Told to say "there is no current
+  // reporting", 17 of 36 battery answers stated absence as a fact (2026-12-06).
+  it('treats a gap as unconfirmed, never as an absence, and only when the question is not answered', () => {
+    assert.match(VOICE_REMINDER, /nor claim it did not happen/);
+    assert.match(VOICE_REMINDER, /When the question is answered, end with the answer/);
     assert.doesNotMatch(VOICE_REMINDER, /there is no|you have no/i);
   });
 
@@ -710,7 +711,8 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
     const { system, user } = turn('How is Japan doing right now? Give me the risk picture.');
     assert.ok(system.length < 4080 + 500 + 420, `system prompt grew to ${system.length} characters`);
     const between = notes(user).join('\n');
-    assert.ok(between.length < 79 + 520, `notes beside the question grew to ${between.length} characters`);
+    // +200 for the #12103 gap rule, which describes the behaviour instead of handing over a sentence.
+    assert.ok(between.length < 79 + 720, `notes beside the question grew to ${between.length} characters`);
   });
 });
 
@@ -782,6 +784,36 @@ describe('counted list requests and company-beneficiary guidance', () => {
   });
 });
 
+// The model copies a sentence it is handed. Handed "say once that no current
+// reporting on it is available right now", 112 of 150 battery answers carried
+// it, most of them after answering the question (2026-12-07).
+describe('#12103 — the prompt never hands the model the no-current-reporting sentence', () => {
+  const STOCK_GAP = /no (?:current )?reporting\b|reporting available right now/i;
+  const stockCtx: AnalystContext = { ...ctx(), stockTechnicals: '## World Monitor Data: Stock Technicals\n- AAPL close $190.00 (2026-12-04)' } as AnalystContext;
+  const empty: AnalystContext = { ...ctx(), worldBrief: '', riskScores: '', forecasts: '', marketData: '', liveHeadlines: '', activeSources: [] };
+  const history = [{ role: 'user' as const, content: 'Give me 5 cybersecurity companies benefiting from recent attacks.' }, { role: 'assistant' as const, content: '1. CrowdStrike\n2. Palo Alto Networks' }];
+
+  for (const [name, context, query, hist] of [
+    ['a plain question', ctx(), 'Any cyclone warnings in the Bay of Bengal?', []],
+    ['an empty block', empty, 'Is Iran\'s internet down right now?', []],
+    ['a ticker follow-up', ctx(), 'Tickers?', history],
+    ['a stock technicals question', stockCtx, 'What is Apple\'s RSI?', []],
+  ] as const) {
+    it(`for ${name}`, () => {
+      const messages = buildAnalystMessages({ context, domainFocus: 'all', history: [...hist], query });
+      for (const m of [messages[0]!, messages[messages.length - 1]!]) {
+        assert.doesNotMatch(m.content, STOCK_GAP, `${m.role} message`);
+      }
+    });
+  }
+
+  it('keeps the post-close attribution guardrail without a stock reporting sentence', () => {
+    const system = buildAnalystSystemPrompt(ctx(), 'market');
+    assert.match(system, /no news line predates that close, say in your own words that you cannot confirm what drove that session's move/);
+    assert.doesNotMatch(system, STOCK_GAP);
+  });
+});
+
 describe('#12097 — ticker questions are answered as stable reference identifiers, never refused as no current reporting', () => {
   it('places a ticker reference note beside the question for bare and compound ticker requests', () => {
     for (const query of [
@@ -795,7 +827,8 @@ describe('#12097 — ticker questions are answered as stable reference identifie
     ]) {
       const note = analystTickerNote(query);
       assert.match(note, /stable reference identifiers/i, query);
-      assert.match(note, /never reply "no current reporting"/i, query);
+      assert.match(note, /never (?:say|treat) a ticker[^.]*(?:unavailable|gap)/i, query);
+      assert.match(note, /do not know[^.]*say so[^.]*never guess/i, query);
       const userNotes = notes(turn(query, [
         { role: 'user', content: 'Give me 5 cybersecurity companies benefiting from recent attacks.' },
         { role: 'assistant', content: '1. CrowdStrike\n2. Palo Alto Networks\n3. Fortinet' },
@@ -817,7 +850,7 @@ describe('#12097 — ticker questions are answered as stable reference identifie
   it('includes tickers in the system prompt background rule without breaking standing prompt limits', () => {
     const system = buildAnalystSystemPrompt(ctx(), 'all');
     assert.match(system, /Stable background knowledge[^.]*tickers/i);
-    assert.match(system, /except for stable reference identifiers such as stock tickers when asked/i);
+    assert.match(system, /stable reference identifiers such as stock tickers can still be given when asked/i);
   });
 
   it('asks company-beneficiary answers to include tickers in parentheses and skips company-enumeration note on ticker-only follow-ups', () => {

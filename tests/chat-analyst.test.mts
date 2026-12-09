@@ -170,7 +170,7 @@ describe('buildAnalystLiveContext — domain filtering', () => {
   it('empty context produces no-live-data fallback', () => {
     assert.equal(buildAnalystLiveContext(emptyCtx(), 'all'), NO_LIVE_CONTEXT);
     const system = buildAnalystSystemPrompt(emptyCtx(), 'all');
-    assert.ok(system.includes(NO_LIVE_CONTEXT) && /no current reporting is available right now/i.test(system),
+    assert.ok(system.includes(NO_LIVE_CONTEXT) && /do not present inference or training knowledge as current intelligence/i.test(system),
       'the system prompt must tell the model how to treat the fallback marker');
   });
 
@@ -4873,7 +4873,7 @@ describe('buildMarketData — each change names its session (#12014)', () => {
   it('the prompt says a closed session\'s change is not today\'s and is not explained by later news', () => {
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'market');
     assert.match(prompt, /A news line marked "after the last US close" came after every quote marked with that close date and cannot explain those moves/);
-    assert.match(prompt, /no news line predates that close, say that no reporting available right now explains that session's move/);
+    assert.match(prompt, /no news line predates that close, say in your own words that you cannot confirm what drove that session's move/);
     assert.match(prompt, /A quote's percent change is the move of the session named beside it/);
     assert.match(prompt, /never call it today's move, and never explain it with news published after that session closed/);
   });

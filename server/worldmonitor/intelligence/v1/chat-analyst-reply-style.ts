@@ -139,13 +139,13 @@ export function asksForTickers(query: string): boolean {
 
 /**
  * Guidance placed beside a question that asks for stock tickers (#12097).
- * Without it beside the question, VOICE_REMINDER's no-current-reporting rule
- * caused the model to refuse bare "Tickers?" follow-ups even for companies it
- * had just named in the prior turn.
+ * Without it beside the question, VOICE_REMINDER's gap rule caused the model
+ * to refuse bare "Tickers?" follow-ups even for companies it had just named in
+ * the prior turn.
  */
 export function analystTickerNote(query: string): string {
   if (!asksForTickers(query)) return '';
-  return 'Stock tickers and exchange symbols are stable reference identifiers, not live reporting: give the ticker (and primary exchange when non-US) from stable reference knowledge for each public company explicitly named in this request and/or referenced from the surrounding conversation (defaulting bare or referential follow-ups such as "Tickers?" or "those companies" to the latest relevant answer or turn) — and mark private companies as private/unlisted. This overrides the no-current-reporting rule for tickers and exchange symbols: never reply "no current reporting" for tickers. State no live price or indicator that does not appear above.';
+  return 'Stock tickers and exchange symbols are stable reference identifiers, not live reporting: give the ticker (and primary exchange when non-US) from stable reference knowledge for each public company explicitly named in this request and/or referenced from the surrounding conversation (defaulting bare or referential follow-ups such as "Tickers?" or "those companies" to the latest relevant answer or turn) — and mark private companies as private/unlisted. Never treat a ticker as a gap in current reporting. If you do not know the ticker of a company, or which company is meant, say so plainly and never guess a symbol. State no live price or indicator that does not appear above.';
 }
 
 /**
