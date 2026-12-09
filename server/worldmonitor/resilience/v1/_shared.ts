@@ -21,7 +21,7 @@ import {
   RESILIENCE_DIMENSION_WEIGHTS,
   RESILIENCE_DOMAIN_ORDER,
   RESILIENCE_IMF_LABOR_KEY,
-  FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS,
+  FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS,
   isEducationEnabled,
   isExcludedFromConfidenceMean,
   createMemoizedSeedReader,
@@ -160,8 +160,8 @@ export const RESILIENCE_RANKING_CACHE_TTL_SECONDS = 12 * 60 * 60;
 // v29→v30 (with ranking v29→v30, intervals v12→v13) for #12244: Libya left the
 // comprehensive-embargo cap, so its financialSystemExposure and overall scores
 // move under the same `pc` tag. History stays at v23 so other countries keep
-// their 30-day window; FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS drops only
-// Libya's capped points.
+// their 30-day window; FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS moves only
+// Libya to a fresh history key.
 export const RESILIENCE_SCORE_CACHE_PREFIX = 'resilience:score:v30:';
 // appendHistory writes resilience:history:v23: and the trend reader scans the same prefix.
 export const RESILIENCE_HISTORY_KEY_PREFIX = 'resilience:history:v23:';
@@ -316,8 +316,11 @@ async function readScoreInterval(countryCode: string): Promise<ScoreInterval | u
   return toCurrentScoreInterval(raw);
 }
 
-function historyKey(countryCode: string): string {
-  return `${RESILIENCE_HISTORY_KEY_PREFIX}${countryCode}`;
+export function resilienceHistoryKey(countryCode: string): string {
+  const reset = FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS[countryCode];
+  return reset
+    ? `${RESILIENCE_HISTORY_KEY_PREFIX}${countryCode}:reset-${reset}`
+    : `${RESILIENCE_HISTORY_KEY_PREFIX}${countryCode}`;
 }
 
 function todayIsoDate(): string {
@@ -601,17 +604,9 @@ export function computeLowConfidence(dimensions: ResilienceDimension[], imputati
   return averageCoverage < LOW_CONFIDENCE_COVERAGE_THRESHOLD || imputationShare > LOW_CONFIDENCE_IMPUTATION_SHARE_THRESHOLD;
 }
 
-export function dropHistoryBeforeEmbargoMembershipChange<T extends { date: string }>(
-  countryCode: string,
-  points: readonly T[],
-): T[] {
-  const breakDate = FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS[countryCode];
-  return breakDate ? points.filter((point) => point.date >= breakDate) : [...points];
-}
-
 async function readHistory(countryCode: string): Promise<ResilienceHistoryPoint[]> {
   const result = await runRedisPipeline([
-    ['ZRANGE', historyKey(countryCode), 0, -1, 'WITHSCORES'],
+    ['ZRANGE', resilienceHistoryKey(countryCode), 0, -1, 'WITHSCORES'],
   ]);
   return parseHistoryPoints(result[0]?.result);
 }
@@ -636,11 +631,11 @@ async function appendHistory(
   // activation head could have written before education-state tags landed.
   await runRedisPipeline([
     ...(educationState === 'education-on'
-      ? [['ZREM', historyKey(countryCode), `${today}:${formula}`]]
+      ? [['ZREM', resilienceHistoryKey(countryCode), `${today}:${formula}`]]
       : []),
-    ['ZREMRANGEBYSCORE', historyKey(countryCode), dateScore, dateScore],
-    ['ZADD', historyKey(countryCode), encodeHistoryScore(today, overallScore), `${today}:${formula}:${educationState}`],
-    ['ZREMRANGEBYRANK', historyKey(countryCode), 0, -31],
+    ['ZREMRANGEBYSCORE', resilienceHistoryKey(countryCode), dateScore, dateScore],
+    ['ZADD', resilienceHistoryKey(countryCode), encodeHistoryScore(today, overallScore), `${today}:${formula}:${educationState}`],
+    ['ZREMRANGEBYRANK', resilienceHistoryKey(countryCode), 0, -31],
   ]);
 }
 
@@ -728,7 +723,7 @@ async function buildResilienceScoreGeneration(
   // post-flip score is not diffed against a 30-day window of the other
   // formula's values (which would emit a fake-negative change30d and
   // a false "falling" trend across the ranking on activation day).
-  const history = dropHistoryBeforeEmbargoMembershipChange(normalizedCountryCode, await readHistory(normalizedCountryCode))
+  const history = (await readHistory(normalizedCountryCode))
     .filter((point) => point.formula === formula)
     .filter((point) => point.educationState === educationState)
     .filter((point) => point.date !== todayIsoDate());

@@ -2330,11 +2330,12 @@ export const FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO: ReadonlySet<string> = new S
 export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON = '2026-12-09';
 export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_MAX_AGE_DAYS = 120;
 
-// Countries whose cap membership changed, mapped to the change date. The score
-// reader drops a listed country's trend history from before that date, so a
-// policy change does not read as a 30-day move, while every other country keeps
-// its history. Add an entry whenever a review adds or removes a country.
-export const FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS: Readonly<Record<string, string>> = Object.freeze({
+// Countries whose cap membership changed, mapped to the review date. The score
+// reader gives a listed country its own trend-history key, so points written by
+// the old scorer (even after the review date, before deploy) are never compared
+// with the new score, while every other country keeps its history. Add or
+// update an entry whenever a review adds or removes a country.
+export const FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS: Readonly<Record<string, string>> = Object.freeze({
   LY: '2026-12-09', // left the cap (#12244)
 });
 

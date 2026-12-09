@@ -32,7 +32,7 @@ import {
   FIN_SYS_BAND_ISOLATION_FLOOR,
   FIN_SYS_BAND_OVEREXPOSED_FLOOR,
   FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO,
-  FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS,
+  FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS,
   FIN_SYS_EXPOSURE_EMBARGO_POLICY_MAX_AGE_DAYS,
   FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON,
   FIN_SYS_MARKET_ACCESS_LOW_CLAIMS_PCT_GDP_MAX,
@@ -55,7 +55,7 @@ import {
   ResilienceConfigurationError,
   type ResilienceSeedReader,
 } from '../server/worldmonitor/resilience/v1/_dimension-scorers.ts';
-import { dropHistoryBeforeEmbargoMembershipChange } from '../server/worldmonitor/resilience/v1/_shared.ts';
+import { RESILIENCE_HISTORY_KEY_PREFIX, resilienceHistoryKey } from '../server/worldmonitor/resilience/v1/_shared.ts';
 import {
   FINSYS_BIS_FIXTURE,
   FINSYS_DEBT_FIXTURE,
@@ -1123,23 +1123,18 @@ describe('scoreFinancialSystemExposure — comprehensive-embargo cap (#6459)', (
     assert.equal(result.score, 100, 'LY must follow the observed components, not a lifted government-wide block');
   });
 
-  it('drops trend history recorded before a country left or joined the cap', () => {
-    // LY scored 15 under the cap until 2026-12-09. Comparing its uncapped
-    // score with those points would report the policy change as a 30-day move.
-    assert.equal(FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS.LY, '2026-12-09');
-    const points = [
-      { date: '2026-11-20', score: 15, formula: 'pc' as const, educationState: 'education-on' as const },
-      { date: '2026-12-08', score: 15, formula: 'pc' as const, educationState: 'education-on' as const },
-      { date: '2026-12-09', score: 46, formula: 'pc' as const, educationState: 'education-on' as const },
-    ];
-    assert.deepEqual(dropHistoryBeforeEmbargoMembershipChange('LY', points).map((p) => p.date), ['2026-12-09']);
-    // Countries whose cap membership did not change keep their whole window.
-    assert.deepEqual(dropHistoryBeforeEmbargoMembershipChange('US', points), points);
-    // Every break is a date on or before the last review, for a valid ISO-2 code.
-    for (const [code, date] of Object.entries(FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS)) {
+  it('gives a country whose cap membership changed a fresh trend-history key', () => {
+    // LY scored 15 under the cap. Points the old scorer wrote, including any
+    // between the review date and deploy, sit under the shared key; the new
+    // scorer reads and writes a separate key, so they never reach change30d.
+    assert.equal(FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS.LY, '2026-12-09');
+    assert.equal(resilienceHistoryKey('LY'), `${RESILIENCE_HISTORY_KEY_PREFIX}LY:reset-2026-12-09`);
+    // Countries whose cap membership did not change keep their history key.
+    assert.equal(resilienceHistoryKey('US'), `${RESILIENCE_HISTORY_KEY_PREFIX}US`);
+    for (const [code, date] of Object.entries(FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS)) {
       assert.match(code, /^[A-Z]{2}$/);
       assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
-      assert.ok(date <= FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON, `${code} break ${date} is after the last review`);
+      assert.ok(date <= FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON, `${code} reset ${date} is after the last review`);
     }
   });
 
