@@ -949,15 +949,19 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // fail-closed provider-wide bucket, `rl:scope:reverse-geocode:global`, capped
   // at 1 request/second across both handlers. Each caller may spend at most 10
   // of those misses per minute (`rl:scope:reverse-geocode-miss:*`) so one
-  // IP or principal cannot hold the whole provider budget. Anonymous IP callers share
-  // that allowance across both handlers; a gateway-stamped principal has its
-  // own allowance on the gateway route.
+  // IP or principal cannot hold the whole provider budget. Callers without a
+  // stamped principal (anonymous, enterprise keys, and browser sessions, since
+  // this route runs no session check) are keyed by IP and share that
+  // allowance across both handlers; a gateway-stamped principal has one
+  // allowance across its IPs on the gateway route. Batch sub-requests are
+  // keyed to the batch caller (#12215).
   // (#6234, #6432, #7279)
   '/api/reverse-geocode': { limit: 60, window: '60 s' },
   // Gateway reverse-geocode RPC (#6432): the second Nominatim caller. Same
   // provider, same shared 0.001-degree grid cache, same egress IPs — must carry
-  // the same 60/min budget as the legacy edge route, and it now does. Both are
-  // per-IP budgets. After a shared-cache miss, each handler also applies the
+  // the same 60/min budget as the legacy edge route, and it now does. The edge
+  // route keys it by IP; the gateway keys it by account for callers with a
+  // stamped principal and by IP otherwise. After a shared-cache miss, each handler also applies the
   // same fail-closed `reverse-geocode:global` scoped bucket at 1 request/second
   // before Nominatim. Redis outage therefore 503s instead of inheriting a
   // fail-open path that could expose the provider to unbounded aggregate load.
