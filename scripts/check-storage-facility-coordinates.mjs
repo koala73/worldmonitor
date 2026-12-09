@@ -12,13 +12,14 @@
 //   on-site       a quarter or more of the tanks within 15 km are within 3 km
 //   partial       some tanks within 3 km, but under a quarter
 //   miss          tanks within 15 km, none within 3 km
-//   unmapped      no tanks mapped within 15 km, or none within 3 km of a
-//                 site the registry records with `siteTanksInOsm: false`
+//   unmapped      no tanks mapped within 15 km, or a site the registry
+//                 records with `siteTanksInOsm: false`
 //
 // `siteTanksInOsm: false` marks a site whose own tanks OpenStreetMap does not
 // map (a floating unit, or a terminal drawn only as an outline), placed from
-// the feature or page in its `locationRef`. Tanks further away belong to
-// other facilities, so the script neither scores nor relocates the point.
+// the feature or page in its `locationRef`. Mapped tanks near it belong to
+// other facilities, so the script neither scores nor relocates the point,
+// even when one of them lies within 3 km.
 //
 // `--propose <file>` also writes, for every site, the tank cluster the point
 // would move to, with the OSM name/operator tags of that cluster so a reviewer
@@ -206,7 +207,7 @@ export function tagMatches(facility, features) {
 export function assessSite(facility, tanks, named) {
   const { lat, lon } = facility.location;
   const within3 = tanks.filter((t) => haversineKm(lat, lon, t.lat, t.lon) <= SITE_RADIUS_KM).length;
-  if (within3 === 0 && facility.siteTanksInOsm === false) {
+  if (facility.siteTanksInOsm === false) {
     return { row: 'unmapped', within3, within15: tanks.length, proposal: null };
   }
   const row = classify(within3, tanks.length);

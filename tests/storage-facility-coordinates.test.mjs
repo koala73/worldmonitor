@@ -208,8 +208,9 @@ describe('check-storage-facility-coordinates helpers', () => {
     const facility = { id: 'x', name: 'X', operator: 'Y', siteTanksInOsm: false, location: { lat: 0, lon: 0 } };
     const foreign = [0, 1, 2].map((i) => tank(0.08 + 0.001 * i, 0, { name: 'Cement silo' }, 3000));
     assert.deepEqual(assessSite(facility, foreign, []), { row: 'unmapped', within3: 0, within15: 3, proposal: null });
-    const local = [tank(0.001, 0, {}, 3000)];
-    assert.equal(assessSite(facility, [...local, ...foreign], []).row, 'on-site', 'tanks at the point still count');
+    const neighbour = [tank(0.001, 0, { name: 'Oil terminal' }, 3000)];
+    assert.deepEqual(assessSite(facility, [...neighbour, ...foreign], []), { row: 'unmapped', within3: 1, within15: 4, proposal: null },
+      'a neighbour\'s tank within 3 km is not the site\'s own');
   });
 
   test('the Overpass cache defaults to the gitignored repo .cache, not the shared temp directory', () => {
