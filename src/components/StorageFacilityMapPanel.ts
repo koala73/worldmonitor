@@ -417,6 +417,7 @@ export class StorageFacilityMapPanel extends Panel {
       classifierVersion: this.data.classifierVersion,
       creditName: 'Global Energy Monitor (CC-BY 4.0) / GIE AGSI+ / EIA',
       creditUrl: 'https://globalenergymonitor.org/',
+      extraCredits: [{ name: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' }],
     });
 
     const drawer = this.selectedId ? this.renderDrawer() : '';

@@ -35,6 +35,7 @@ _本方法论由 World Monitor 创始人 [Elie Habib](https://www.worldmonitor.a
 ## 数据来源
 
 - **[Global Energy Monitor](https://globalenergymonitor.org) — Storage Tracker**（CC-BY 4.0），用于设施身份、几何信息和容量。
+- **[OpenStreetMap](https://www.openstreetmap.org/copyright)**（© OpenStreetMap contributors，ODbL 1.0），用于大多数原油罐区和 LNG 接收站的站点坐标。每个坐标是该设施储罐群中心位置的一个已测绘储罐；若储罐未被测绘，则取该接收站在 OpenStreetMap 中的命名要素。登记表以 `locationSource: "openstreetmap"` 标记这些设施；人工定位的设施标记为 `locationSource: "manual"`，并附定位所依据的页面。浮式装置以及自身储罐未被 OpenStreetMap 测绘的接收站标记为 `siteTanksInOsm: false`，坐标检查不会用其他设施的储罐来评估它们。
 - **GIE AGSI+ & ALSI**，用于设施粒度的欧盟天然气 / LNG 填充率（在已公开的情况下）。
 - **EIA Form EIA-191**，用于美国 UGS。
 - **EIA SPR 周度库存报告**，用于美国 SPR 级别的库存。
@@ -64,7 +65,7 @@ _本方法论由 World Monitor 创始人 [Elie Habib](https://www.worldmonitor.a
 
 ## 来源溯源
 
-存储设施登记表数据来源于 [Global Energy Monitor](https://globalenergymonitor.org)（CC-BY 4.0）、GIE AGSI+/ALSI（注册 API 使用）以及 US EIA 开放数据。
+存储设施登记表数据来源于 [Global Energy Monitor](https://globalenergymonitor.org)（CC-BY 4.0）、GIE AGSI+/ALSI（注册 API 使用）以及 US EIA 开放数据。标记为 `openstreetmap` 的地上设施坐标 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，依开放数据库许可协议（ODbL 1.0）提供。
 
 ## 更正
 

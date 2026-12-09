@@ -10954,6 +10954,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/check-storage-facility-coordinates.mjs"
+        },
+        {
           "path": "scripts/fetch-osm-bases.mjs"
         }
       ]
@@ -20724,6 +20727,20 @@
       ]
     },
     {
+      "host": "www.openstreetmap.org",
+      "provider": "www.openstreetmap.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "src/components/StorageFacilityMapPanel.ts"
+        }
+      ]
+    },
+    {
       "host": "www.optimistdaily.com",
       "provider": "www.optimistdaily.com",
       "kind": "feed",
@@ -23124,6 +23141,9 @@
         },
         {
           "path": "scripts/check-population-exposure.mjs"
+        },
+        {
+          "path": "scripts/check-storage-facility-coordinates.mjs"
         },
         {
           "path": "scripts/comparison-shortlist.mjs"

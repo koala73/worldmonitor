@@ -46,6 +46,7 @@ The registry holds about 200 curated critical storage facilities (Release 1 laun
 ## Data sources
 
 - **[Global Energy Monitor](https://globalenergymonitor.org) — Storage Tracker** (CC-BY 4.0) for facility identity, geometry, capacity.
+- **[OpenStreetMap](https://www.openstreetmap.org/copyright)** (© OpenStreetMap contributors, ODbL 1.0) for the site coordinates of most crude tank farms and LNG terminals. Each point is a mapped storage tank at the centre of the facility's tank cluster, or a named OpenStreetMap feature for the terminal where its tanks are not mapped. The registry marks these facilities with `locationSource: "openstreetmap"`; facilities placed by hand carry `locationSource: "manual"` and the page they were placed from. Floating units and terminals whose own tanks OpenStreetMap does not map carry `siteTanksInOsm: false`, so the coordinate check does not score them against other facilities' tanks.
 - **GIE AGSI+ & ALSI** for [EU gas](/api-reference/economicservice/geteugasstorage) / LNG fill % at facility granularity (where published).
 - **EIA Form EIA-191** for US UGS.
 - **EIA SPR weekly stock report** for US SPR-level inventory.
@@ -97,7 +98,7 @@ evidence needs re-verification.
 
 ## Attribution
 
-Storage-facility registry data derived from [Global Energy Monitor](https://globalenergymonitor.org) (CC-BY 4.0), GIE AGSI+/ALSI (registered API usage), and US EIA open data.
+Storage-facility registry data derived from [Global Energy Monitor](https://globalenergymonitor.org) (CC-BY 4.0), GIE AGSI+/ALSI (registered API usage), and US EIA open data. Above-ground site coordinates marked `openstreetmap` are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License (ODbL 1.0).
 
 ## Corrections
 
