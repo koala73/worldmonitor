@@ -631,8 +631,15 @@ const TRACKED_COIN_TERMS: ReadonlySet<string> = new Set(
   [...CRYPTO_LABELS].flatMap(([symbol, name]) => [symbol.toLowerCase(), name.toLowerCase()]),
 );
 const CASHTAG = /\$([A-Za-z]{2,10})\b/g;
-// "PEPE crypto": a capitalised ticker right before a crypto noun names a coin.
+// "PEPE crypto": a capitalised ticker right before a crypto noun names a coin,
+// except on all-caps turns or common uppercase acronyms ("SEC crypto", "ETF crypto").
 const TICKER_BEFORE_CRYPTO_NOUN = /\b([A-Za-z]{3,6})\s+(?:crypto\w*|coins?|tokens?)\b/gi;
+const NON_CRYPTO_ACRONYMS: ReadonlySet<string> = new Set([
+  'the', 'for', 'and', 'sec', 'etf', 'etfs', 'fed', 'usd', 'eur', 'gbp', 'jpy',
+  'usa', 'ecb', 'imf', 'bis', 'cftc', 'fdic', 'occ', 'doj', 'irs', 'gdp', 'cpi',
+  'ppi', 'fomc', 'esma', 'fatf', 'mica', 'otc', 'defi', 'nft', 'nfts', 'dao',
+  'cbdc', 'ipo', 'esg',
+]);
 
 interface CryptoTurnCues {
   /** Tracked coins the current turn names by ticker. */
@@ -644,8 +651,14 @@ interface CryptoTurnCues {
 
 function cryptoTurnCues(currentTurnTerms: string[], currentTurn: string): CryptoTurnCues {
   const cashtags = [...currentTurn.matchAll(CASHTAG)].map((m) => m[1]!.toLowerCase());
-  const tickerShaped = [...currentTurn.matchAll(TICKER_BEFORE_CRYPTO_NOUN)]
-    .map((m) => m[1]!).filter((t) => t === t.toUpperCase()).map((t) => t.toLowerCase());
+  const hasLowercase = /[a-z]/.test(currentTurn);
+  const tickerShaped = hasLowercase
+    ? [...currentTurn.matchAll(TICKER_BEFORE_CRYPTO_NOUN)]
+      .map((m) => m[1]!)
+      .filter((t) => t === t.toUpperCase())
+      .map((t) => t.toLowerCase())
+      .filter((t) => !NON_CRYPTO_ACRONYMS.has(t))
+    : [];
   const hasCue = cashtags.length > 0
     || findMatchingKeywords(CRYPTO_NOUN_TOKENS, currentTurnTerms).length > 0
     || findMatchingKeywords(CRYPTO_COIN_CUES, currentTurnTerms).length > 0;

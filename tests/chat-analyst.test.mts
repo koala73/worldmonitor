@@ -2138,7 +2138,15 @@ describe('#12106 — crypto, European indices and the dollar index reach the Mar
     });
 
     it('a question that names no coin still lists the leading coins', () => {
-      for (const question of ['crypto prices', 'How is crypto doing?', 'Trump crypto policy']) {
+      for (const question of [
+        'crypto prices',
+        'How is crypto doing?',
+        'Trump crypto policy',
+        'How is the SEC crypto crackdown affecting prices?',
+        'ETF crypto inflows today',
+        'USA crypto reserve debate',
+        'HOW IS THE CRYPTO MARKET DOING?',
+      ]) {
         assert.match(cryptoLine(question), /^Crypto: Bitcoin \(BTC\) .*, Cardano \(ADA\) \$15\.00 \(\+1\.00%, 24h change\)$/m, question);
       }
     });
