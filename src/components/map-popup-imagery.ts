@@ -393,6 +393,7 @@ export function syncDrawerImageryRows(
     return current;
   }
   current?.dispose();
+  slot.replaceChildren();
   const rows: HTMLElement[] = [];
   const disposers: Array<() => void> = [];
   for (const item of items) {
@@ -414,6 +415,7 @@ export function syncDrawerImageryRows(
     rows,
     dispose: () => {
       for (const dispose of disposers) dispose();
+      for (const row of rows) row.remove();
     },
   };
 }

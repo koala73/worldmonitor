@@ -26,7 +26,7 @@ vi.mock('@/services/orbital/object-imagery', () => ({
 }));
 
 import { MapPopup } from '@/components/MapPopup';
-import { formatSceneTime, imageryTargetFor, mountImageryRow, renderImageryRow } from '@/components/map-popup-imagery';
+import { formatSceneTime, imageryTargetFor, mountImageryRow, renderImageryRow, syncDrawerImageryRows } from '@/components/map-popup-imagery';
 import { loadArchiveImage } from '@/services/orbital/archive-image';
 import { IMAGE_CREDIT } from '@/services/orbital/credits';
 import { ORBITAL_EVIDENCE_EVENT, type OrbitalEvidenceDetail } from '@/services/orbital/evidence-event';
@@ -392,6 +392,23 @@ describe('MapPopup imagery row lifecycle', () => {
     });
     expect(document.querySelector('[data-orbital-imagery]')).toBeNull();
     expect(harness.loads).toHaveLength(1);
+  });
+
+  it('syncDrawerImageryRows clears retained slot children before mounting replacements and removes owned rows on dispose', async () => {
+    const slot = document.createElement('div');
+    const stale = document.createElement('div');
+    stale.setAttribute('data-orbital-imagery', '');
+    slot.appendChild(stale);
+
+    const mount = syncDrawerImageryRows(null, slot, 'storage:rotterdam', [
+      { target: { kind: 'point', point: { lat: 51.9, lon: 4.0 }, cropHalfSizeKm: 10 } },
+    ]);
+    expect(mount).not.toBeNull();
+    expect(slot.querySelectorAll('[data-orbital-imagery]')).toHaveLength(1);
+    expect(slot.contains(stale)).toBe(false);
+
+    mount!.dispose();
+    expect(slot.querySelectorAll('[data-orbital-imagery]')).toHaveLength(0);
   });
 });
 

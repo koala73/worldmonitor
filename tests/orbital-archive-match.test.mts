@@ -550,8 +550,9 @@ describe('custom cropHalfSizeKm extent threading', () => {
     assert.ok(bboxSpan(hubUrl).dLat / bboxSpan(defaultUrl).dLat > 3, 'hub crop in findArchiveEvidence spans >3x default 6 km');
 
     const point = { lat: dubai.lat + 0.001, lon: dubai.lon + 0.001 };
-    const defaultHist = await searchSceneHistory(point, 'sentinel-2', FIXTURE_NOW, { fetch: fakeArchiveFetch(dubai).fetch });
-    const hubHist = await searchSceneHistory(point, 'sentinel-2', FIXTURE_NOW, { fetch: fakeArchiveFetch(dubai).fetch, cropHalfSizeKm: 10 });
+    const historyFetch = fakeArchiveFetch(dubai).fetch;
+    const defaultHist = await searchSceneHistory(point, 'sentinel-2', FIXTURE_NOW, { fetch: historyFetch });
+    const hubHist = await searchSceneHistory(point, 'sentinel-2', FIXTURE_NOW, { fetch: historyFetch, cropHalfSizeKm: 10 });
     assert.equal(defaultHist.status, 'ok');
     assert.equal(hubHist.status, 'ok');
     const histDefaultUrl = defaultHist.scenes.find((s) => s.imageUrl?.includes('/item/bbox/'))!.imageUrl!;

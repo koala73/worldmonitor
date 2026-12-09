@@ -174,6 +174,41 @@ describe('StorageFacilityMapPanel satellite imagery row', () => {
     await flush();
     expect(harness.loads).toHaveLength(0);
   });
+
+  it('clears retained rows before mounting replacements when a drawer reopens on the same DOM slot', async () => {
+    const hub = {
+      id: 'cushing-hub',
+      name: 'Cushing Crude Hub',
+      operator: 'Multiple',
+      facilityType: 'crude_tank_farm',
+      country: 'US',
+      location: { lat: 35.98, lon: -96.77 },
+      capacityTwh: 0,
+      capacityMb: 90,
+      inService: 1912,
+      publicBadge: 'operational',
+      cropHalfSizeKm: 6,
+    };
+    const panel = new StorageFacilityMapPanel({
+      getStorageFacilityDetail: async () => ({ facility: hub }) as never,
+      listEnergyDisruptions: async () => ({ events: [], upstreamUnavailable: false }) as never,
+    });
+    panels.push(panel);
+    document.body.append(panel.getElement());
+    panel.notifyConnected();
+
+    await panel.presentDetail({ facilities: [hub], classifierVersion: 'v1', fetchedAt: '', upstreamUnavailable: false } as never, hub.id);
+    await vi.waitFor(() => expect(harness.loads).toHaveLength(1));
+    expect(panel.getElement().querySelectorAll('[data-orbital-imagery]')).toHaveLength(1);
+
+    // Close and immediately reopen the same asset; the slot must never accumulate duplicate rows.
+    panel.getElement().querySelector<HTMLButtonElement>('.sf-drawer-close')!.click();
+    expect(panel.getElement().querySelectorAll('[data-orbital-imagery]')).toHaveLength(0);
+
+    await panel.presentDetail({ facilities: [hub], classifierVersion: 'v1', fetchedAt: '', upstreamUnavailable: false } as never, hub.id);
+    await vi.waitFor(() => expect(harness.loads).toHaveLength(2));
+    expect(panel.getElement().querySelectorAll('[data-orbital-imagery]')).toHaveLength(1);
+  });
 });
 
 describe('PipelineStatusPanel endpoint satellite imagery rows', () => {
