@@ -258,7 +258,7 @@ The market backup bundle also persists 14 days of timestamped hourly Yahoo close
 Tauri 2.x (Rust) manages the app lifecycle, system tray, and IPC commands:
 
 - **Secret management**: Read/write platform keyring (macOS Keychain, Windows Credential Manager, Linux keyring)
-- **Sidecar control**: Spawn Node.js process, probe port, inject environment variables
+- **Sidecar control**: Spawn Node.js process, read its signed port line from stdout, inject environment variables
 - **Window management**: Two trusted windows (main, settings) with Edit menu for macOS clipboard shortcuts
 
 ### Node.js Sidecar

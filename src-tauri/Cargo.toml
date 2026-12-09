@@ -17,6 +17,7 @@ reqwest = { version = "0.12", default-features = false, features = ["native-tls"
 getrandom = "0.2"
 opener = "0.8"
 sha2 = "0.10"
+hmac = "0.12"
 base64 = "0.22"
 
 [profile.release]
