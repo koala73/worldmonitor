@@ -122,7 +122,10 @@ export class ChokepointStripPanel extends Panel {
         ? safeHtml`<span class="cp-chip-warn">${cp.activeWarnings}</span>`
         : safeHtml``;
       const warningsAria = hasWarnings ? `, ${cp.activeWarnings} ${t('components.supplyChain.warnings')}` : '';
-      const ariaLabel = `${cp.name}, ${statusLabel}, ${flow}${warningsAria}`;
+      const labelName = cp.name.toLowerCase().includes(short.toLowerCase())
+        ? cp.name
+        : `${short} (${cp.name})`;
+      const ariaLabel = `${labelName}, ${statusLabel}, ${flow}${warningsAria}`;
       return safeHtml`
         <button type="button" class="cp-chip" data-cp="${cp.id}" aria-label="${ariaLabel}" title="${cp.name} - ${statusLabel}">
           <span class="cp-chip-dot" style="background:${color}" aria-hidden="true"></span>

@@ -46,6 +46,21 @@ const response = {
       flowEstimate: { currentMbd: 6.8, baselineMbd: 7.5, flowRatio: 0.907, disrupted: false, latestDate: '2026-11-21' },
       transitSummary: { dataAvailable: true, todayCountsAvailable: true, todayTotal: 42, officialLatestDate: '2026-11-22' },
     },
+    {
+      id: 'bosphorus',
+      name: 'Bosporus Strait',
+      status: 'green',
+      activeWarnings: 0,
+      aisDisruptions: 0,
+      navigationalWarningsAvailable: true,
+      aisSnapshotAvailable: true,
+      affectedRoutes: ['Black Sea-Med'],
+      description: 'Normal flow',
+      directions: ['northbound', 'southbound'],
+      disruptionScore: 10,
+      flowEstimate: { currentMbd: 3.1, baselineMbd: 3.1, flowRatio: 1.0, disrupted: false, latestDate: '2026-11-21' },
+      transitSummary: { dataAvailable: true, todayCountsAvailable: true, todayTotal: 25, officialLatestDate: '2026-11-22' },
+    },
   ],
   fetchedAt: '2026-11-25T04:19:10.309Z',
   upstreamUnavailable: false,
@@ -80,6 +95,11 @@ describe('ChokepointStripPanel chip activation', () => {
     expect(chip!.getAttribute('aria-label')).toContain('Strait of Hormuz');
     expect(chip!.getAttribute('aria-label')).toContain('red');
     expect(chip!.tabIndex).toBeGreaterThanOrEqual(0);
+
+    const bosphorusChip = strip.getElement().querySelector<HTMLButtonElement>('button.cp-chip[data-cp="bosphorus"]');
+    expect(bosphorusChip).not.toBeNull();
+    expect(bosphorusChip!.getAttribute('aria-label')).toContain('Turkish Straits');
+    expect(bosphorusChip!.getAttribute('aria-label')).toContain('Bosporus Strait');
 
     const events: string[] = [];
     const listener = (ev: Event) => {
