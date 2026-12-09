@@ -1,8 +1,6 @@
 import type { GeoPoint } from '../../../shared/orbital/pass-geometry.js';
-import { MAX_CROP_HALF_SIZE_KM, normalizeCropHalfSizeKm } from '../../shared/storage-evidence';
+import { normalizeCropHalfSizeKm } from '../../shared/storage-evidence';
 import type { ImageryTarget } from './object-imagery';
-
-export { MAX_CROP_HALF_SIZE_KM, normalizeCropHalfSizeKm };
 
 /** Above-ground storage classes whose surface tank farms / LNG trains are visible from orbit (#12258). */
 export const ABOVE_GROUND_STORAGE_TYPES: ReadonlySet<string> = new Set([

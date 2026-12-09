@@ -5,6 +5,5 @@
 
 export {
   deriveStoragePublicBadge as deriveStorageBadge,
-  MAX_CROP_HALF_SIZE_KM,
   normalizeCropHalfSizeKm,
 } from '../../../../src/shared/storage-evidence';

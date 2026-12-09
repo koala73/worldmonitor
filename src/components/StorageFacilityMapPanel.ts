@@ -1,6 +1,6 @@
 import { CountrySectionError } from '@/services/country-brief-error';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
-import { normalizeCropHalfSizeKm, storageFacilityImageryTarget } from '@/services/orbital/energy-imagery';
+import { storageFacilityImageryTarget } from '@/services/orbital/energy-imagery';
 import { Panel } from './Panel';
 import { syncDrawerImageryRows, type DrawerImageryMount } from './map-popup-imagery';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
@@ -15,7 +15,12 @@ import type {
   EnergyDisruptionEntry,
 } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
 import { formatEventWindow, formatCapacityOffline } from '@/shared/disruption-timeline';
-import { deriveStoragePublicBadge, isStorageEvidenceStale, STORAGE_EVIDENCE_STALENESS_DAYS } from '@/shared/storage-evidence';
+import {
+  deriveStoragePublicBadge,
+  isStorageEvidenceStale,
+  normalizeCropHalfSizeKm,
+  STORAGE_EVIDENCE_STALENESS_DAYS,
+} from '@/shared/storage-evidence';
 import {
   ensureStorageFacilityRegistryHydrated,
   getCachedStorageFacilityRegistry,

@@ -7,10 +7,10 @@ import {
   ABOVE_GROUND_STORAGE_TYPES,
   hasPreciseCoordinate,
   isAboveGroundStorageFacility,
-  normalizeCropHalfSizeKm,
   pipelineEndpointImageryTargets,
   storageFacilityImageryTarget,
 } from '../src/services/orbital/energy-imagery.ts';
+import { normalizeCropHalfSizeKm } from '../src/shared/storage-evidence.ts';
 import { DEFAULT_CROP_HALF_SIZE_KM } from '../src/services/orbital/crop-url.ts';
 import { validateRegistry } from '../scripts/_storage-facility-registry.mjs';
 import { projectStorageFacility } from '../server/worldmonitor/supply-chain/v1/list-storage-facilities.ts';

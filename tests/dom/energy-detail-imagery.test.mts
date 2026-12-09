@@ -7,6 +7,11 @@ import { initTestI18n } from './helpers/i18n.mts';
 const harness = vi.hoisted(() => ({
   archive: [] as Array<{ resolve: (r: ArchiveImageResult) => void; signal?: AbortSignal }>,
   loads: [] as Array<{ target: ImageryTarget; signal?: AbortSignal; resolve: (v: ObjectImagery) => void; reject: (e: unknown) => void }>,
+  rpc: {
+    getStorageFacilityDetail: vi.fn<(req: { facilityId: string }) => Promise<unknown>>(),
+    getPipelineDetail: vi.fn<(req: { pipelineId: string }) => Promise<unknown>>(),
+    listEnergyDisruptions: vi.fn<(req: { assetId: string; assetType: string; ongoingOnly: boolean }) => Promise<unknown>>(),
+  },
 }));
 
 vi.mock('@/config/orbital-watch-flag', () => ({ ORBITAL_WATCH_ENABLED: true }));
@@ -17,6 +22,19 @@ vi.mock('@/services/orbital/archive-image', () => ({
 vi.mock('@/services/orbital/object-imagery', () => ({
   loadObjectImagery: vi.fn((target: ImageryTarget, signal?: AbortSignal) =>
     new Promise<ObjectImagery>((resolve, reject) => harness.loads.push({ target, signal, resolve, reject }))),
+}));
+vi.mock('@/services/generated-rpc-clients', () => ({
+  SupplyChainServiceClient: class {
+    getStorageFacilityDetail(req: { facilityId: string }) {
+      return harness.rpc.getStorageFacilityDetail(req);
+    }
+    getPipelineDetail(req: { pipelineId: string }) {
+      return harness.rpc.getPipelineDetail(req);
+    }
+    listEnergyDisruptions(req: { assetId: string; assetType: string; ongoingOnly: boolean }) {
+      return harness.rpc.listEnergyDisruptions(req);
+    }
+  },
 }));
 
 import { StorageFacilityMapPanel } from '@/components/StorageFacilityMapPanel';
@@ -48,10 +66,14 @@ beforeAll(async () => {
 beforeEach(() => {
   harness.archive.length = 0;
   harness.loads.length = 0;
+  harness.rpc.getStorageFacilityDetail.mockReset();
+  harness.rpc.getPipelineDetail.mockReset();
+  harness.rpc.listEnergyDisruptions.mockReset();
 });
 
 afterEach(() => {
   for (const panel of panels.splice(0)) panel.destroy();
+  vi.useRealTimers();
   document.body.replaceChildren();
 });
 
@@ -209,6 +231,66 @@ describe('StorageFacilityMapPanel satellite imagery row', () => {
     await vi.waitFor(() => expect(harness.loads).toHaveLength(2));
     expect(panel.getElement().querySelectorAll('[data-orbital-imagery]')).toHaveLength(1);
   });
+
+  it('mounts and preserves imagery across debounced setSafeContent commits when constructed without a detailSource', async () => {
+    vi.useFakeTimers();
+    let resolveEvents!: (v: unknown) => void;
+    const rotterdam = {
+      id: 'rotterdam-hub',
+      name: 'Rotterdam ARA Oil Storage',
+      operator: 'Vopak',
+      facilityType: 'crude_tank_farm',
+      country: 'NL',
+      location: { lat: 51.9, lon: 4.0 },
+      cropHalfSizeKm: 10,
+      capacityMb: 42,
+      inService: 1960,
+      publicBadge: 'operational',
+    };
+    harness.rpc.getStorageFacilityDetail.mockResolvedValue({ facility: rotterdam });
+    harness.rpc.listEnergyDisruptions.mockImplementation(() => new Promise((r) => { resolveEvents = r; }));
+
+    const panel = new StorageFacilityMapPanel();
+    panels.push(panel);
+    document.body.append(panel.getElement());
+    panel.notifyConnected();
+
+    await panel.presentDetail(
+      { facilities: [rotterdam], classifierVersion: 'v1', fetchedAt: '2026-11-25T00:00:00Z', upstreamUnavailable: false } as never,
+      'rotterdam-hub',
+    );
+    expect(harness.loads).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
+    expect(harness.loads).toHaveLength(1);
+    expect(harness.loads[0]!.target).toEqual({ kind: 'point', point: { lat: 51.9, lon: 4.0 }, cropHalfSizeKm: 10 });
+
+    const release = vi.fn();
+    harness.loads[0]!.resolve(imagery());
+    await flush();
+    harness.archive[0]!.resolve(okImage('blob:rotterdam-debounced', release));
+    await flush();
+    expect(panel.getElement().querySelector<HTMLImageElement>('[data-orbital-image] img')?.getAttribute('src')).toBe('blob:rotterdam-debounced');
+
+    // Timeline arrival schedules a debounced re-render; advancing past 150 ms must keep the live imagery row without restarting lookups.
+    resolveEvents({ events: [], upstreamUnavailable: false });
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
+    expect(panel.getElement().textContent).toContain('No disruption events on file');
+    expect(harness.loads).toHaveLength(1);
+    expect(release).not.toHaveBeenCalled();
+    expect(panel.getElement().querySelector<HTMLImageElement>('[data-orbital-image] img')?.getAttribute('src')).toBe('blob:rotterdam-debounced');
+
+    panel.getElement().querySelector<HTMLButtonElement>('.sf-drawer-close')?.click();
+    expect(harness.loads[0]!.signal?.aborted).toBe(true);
+    expect(release).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
+    expect(panel.getElement().querySelector('[data-orbital-imagery]')).toBeNull();
+    expect(harness.loads).toHaveLength(1);
+  });
 });
 
 describe('PipelineStatusPanel endpoint satellite imagery rows', () => {
@@ -324,5 +406,80 @@ describe('PipelineStatusPanel endpoint satellite imagery rows', () => {
     await flush();
     expect(panel.getElement().querySelector('[data-orbital-imagery]')).toBeNull();
     expect(harness.loads).toHaveLength(0);
+  });
+
+  it('mounts and preserves endpoint imagery across debounced setSafeContent commits when constructed without a detailSource', async () => {
+    vi.useFakeTimers();
+    let resolveEvents!: (v: unknown) => void;
+    const pipeline = {
+      id: 'keystone-debounced',
+      name: 'Keystone Pipeline',
+      operator: 'South Bow',
+      commodityType: 'oil',
+      fromCountry: 'CA',
+      toCountry: 'US',
+      transitCountries: [],
+      capacityBcmYr: 0,
+      capacityMbd: 0.62,
+      lengthKm: 3456,
+      inService: 2010,
+      startPoint: { lat: 52.671234, lon: -111.304567 },
+      endPoint: { lat: 35.981234, lon: -96.774567 },
+      waypoints: [{ lat: 44.555555, lon: -102.333333 }],
+      publicBadge: 'flowing',
+    };
+    harness.rpc.getPipelineDetail.mockResolvedValue({ pipeline });
+    harness.rpc.listEnergyDisruptions.mockImplementation(() => new Promise((r) => { resolveEvents = r; }));
+
+    const panel = new PipelineStatusPanel();
+    panels.push(panel);
+    document.body.append(panel.getElement());
+    panel.notifyConnected();
+
+    await panel.presentDetail(
+      { pipelines: [pipeline], classifierVersion: 'v1', fetchedAt: '', upstreamUnavailable: false } as never,
+      pipeline.id,
+    );
+    expect(harness.loads).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
+    expect(panel.getElement().querySelectorAll('[data-orbital-imagery]')).toHaveLength(2);
+    expect(harness.loads).toHaveLength(2);
+
+    const releaseStart = vi.fn();
+    const releaseEnd = vi.fn();
+    harness.loads[0]!.resolve(imagery());
+    harness.loads[1]!.resolve(imagery());
+    await flush();
+    harness.archive[0]!.resolve(okImage('blob:keystone-start', releaseStart));
+    harness.archive[1]!.resolve(okImage('blob:keystone-end', releaseEnd));
+    await flush();
+    expect([...panel.getElement().querySelectorAll<HTMLImageElement>('[data-orbital-image] img')].map((el) => el.getAttribute('src'))).toEqual([
+      'blob:keystone-start',
+      'blob:keystone-end',
+    ]);
+
+    resolveEvents({ events: [], upstreamUnavailable: false });
+    await flush();
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
+    expect(panel.getElement().textContent).toContain('No disruption events on file');
+    expect(harness.loads).toHaveLength(2);
+    expect(releaseStart).not.toHaveBeenCalled();
+    expect(releaseEnd).not.toHaveBeenCalled();
+    expect([...panel.getElement().querySelectorAll<HTMLImageElement>('[data-orbital-image] img')].map((el) => el.getAttribute('src'))).toEqual([
+      'blob:keystone-start',
+      'blob:keystone-end',
+    ]);
+
+    panel.getElement().querySelector<HTMLButtonElement>('.pp-drawer-close')?.click();
+    expect(harness.loads.every((l) => l.signal?.aborted)).toBe(true);
+    expect(releaseStart).toHaveBeenCalledTimes(1);
+    expect(releaseEnd).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
+    expect(panel.getElement().querySelector('[data-orbital-imagery]')).toBeNull();
+    expect(harness.loads).toHaveLength(2);
   });
 });

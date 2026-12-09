@@ -162,7 +162,7 @@ import { hasPremiumAccess } from '@/services/panel-gating';
 import { trackGateHit } from '@/services/analytics';
 import { MapPopup, weatherPopupContent, type PopupType } from './MapPopup';
 import { formatSceneTime } from './map-popup-imagery';
-import { normalizeCropHalfSizeKm } from '@/services/orbital/energy-imagery';
+import { normalizeCropHalfSizeKm } from '@/shared/storage-evidence';
 import { fireDetectionPopupData } from './map-popup-fire';
 import { renderMilitaryVesselTooltipHtml } from './deckgl-tooltip-renderers';
 import type { GetChokepointStatusResponse } from '@/services/supply-chain';
