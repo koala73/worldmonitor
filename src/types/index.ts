@@ -114,6 +114,7 @@ export interface NewsLocationMarker {
   title: string;
   threatLevel: string;
   timestamp?: Date;
+  firstSeen?: Date;
   /** Original loaded article identity; marker titles may include inferred locations. */
   article?: Pick<NewsItem, 'link' | 'title' | 'source'>;
   /**
@@ -1244,6 +1245,7 @@ export interface NaturalEvent {
   lat: number;
   lon: number;
   date: Date;
+  startedAt?: Date;
   magnitude?: number;
   magnitudeUnit?: string;
   sourceUrl?: string;

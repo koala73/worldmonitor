@@ -915,8 +915,12 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
       // Probe the fallback's origin now, while this attempt runs, so a cold
       // probe (up to 2s) is not paid out of the reserve after a timeout.
       if (independentFallback) void isProviderAvailable(independentFallback.apiUrl);
+      // The reserve is at most half the caller's budget. Under a 2.5 s
+      // budget the full reserve left this attempt 1 ms; once the remaining
+      // budget drops to or below the reserve, skip remaining OpenRouter
+      // entries so the independent fallback keeps its full slice.
       const reservedMs = independentFallback
-        ? Math.min(independentFallbackReserveMs, Math.max(0, remainingMs - 1))
+        ? Math.min(independentFallbackReserveMs, Math.floor(timeoutMs / 2))
         : 0;
       const availableAttemptMs = remainingMs - reservedMs;
       if (availableAttemptMs <= 0) continue;

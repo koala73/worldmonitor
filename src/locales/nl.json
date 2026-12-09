@@ -5544,7 +5544,9 @@
       "metaScene": "Bewolking van de scène",
       "metaSun": "Zonhoogte",
       "showCloudy": "Bewolkte datums opnemen ({{count}})",
-      "eventMark": "Gebeurtenis {{date}}"
+      "eventMark": "Gebeurtenis {{date}}",
+      "reportAnchor": "Verankerd op eerste melding · {{date}}",
+      "reportMark": "Eerste melding {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5788,6 +5790,8 @@
       "openEvidence": "Bewijs openen",
       "compareEvent": "Voor / na",
       "compareEventLocked": "Voor / na · Pro",
+      "compareReport": "Beelden rond de meldingsdatum",
+      "compareReportLocked": "Beelden rond de meldingsdatum · Pro",
       "compareSearching": "Opnamen voor en na {{date}} zoeken…",
       "compareNoAfter": "Nog geen heldere opname sinds {{date}}.",
       "compareNoAfterWindow": "Geen heldere opname in de {{days}} dagen na {{date}}.",

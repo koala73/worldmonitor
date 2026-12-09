@@ -548,9 +548,9 @@ export function openOrbitalWatch(at: GeoPoint, returnFocusTo: HTMLElement | null
 }
 
 /** Opens the image viewer in Compare on the pair found around a map event (#10713 unit 2). */
-export function openOrbitalEventCompare({ point, eventMs, pair }: OrbitalEventCompareDetail): void {
+export function openOrbitalEventCompare({ point, anchor, pair }: OrbitalEventCompareDetail): void {
   void import('@/components/OrbitalImageViewer').then(({ openOrbitalImageViewer, subjectForEvent }) =>
-    openOrbitalImageViewer(subjectForEvent(point, eventMs, pair, Date.now()), document.getElementById('mapContainer'), undefined, { compareKey: pair.before.key }));
+    openOrbitalImageViewer(subjectForEvent(point, anchor, pair, Date.now()), document.getElementById('mapContainer'), undefined, { compareKey: pair.before.key }));
 }
 
 /** Opens the lookup with no place yet, focused on its search field. */

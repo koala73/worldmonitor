@@ -1,4 +1,4 @@
-import { getCachedJson, readCachedJson } from '../../../_shared/redis';
+import { getCachedJson, logCacheReadError, readCachedJson, type CacheReadResult } from '../../../_shared/redis';
 import { filterRevokedUrls, readRevokedUrlSet, type RevocationRead } from '../../../_shared/digest-revocations';
 // Issue #3724: all LLM-bound headline content goes through sanitizeForPrompt
 // (semantic + structural). The lighter sanitizeHeadline only strips structural
@@ -31,6 +31,7 @@ import { tokenizeForMatch, findMatchingKeywords } from '../../../../src/utils/ke
 // this module runs under tsx, vitest or the edge bundler, which all resolve a
 // bare JSON import.
 import commodityConfig from '../../../../scripts/shared/commodities.json';
+import cryptoConfig from '../../../../scripts/shared/crypto.json';
 import {
   EU_GAS_STORAGE_KEY,
   GAS_STORAGE_COUNTRIES_KEY,
@@ -51,10 +52,11 @@ import { extractLocalizedCountries } from './chat-analyst-localized-places';
 import { countryDisplayName, countryMentionTerms } from '../../../../shared/country-mention.js';
 import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
-import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { loadDatasetBlocksWithRoute, routeDataTools, type DataRoute } from './chat-analyst-data-router';
 import { loadAnalystStockTechnicals, type StockHistoryFetcher } from './chat-analyst-stock-technicals';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
-import { asksForTimeline } from './chat-analyst-reply-style';
+import { asksForTimeline, isNonEnglishQuestion } from './chat-analyst-reply-style';
 import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import {
@@ -93,6 +95,8 @@ export interface AnalystContext {
   gasSpotTtf: string;
   activeSources: string[];
   degraded: boolean;
+  /** Market bootstrap Redis keys whose reads failed with a transport/Redis error (#12163). */
+  marketReadErrors?: string[];
   gasStorage?: string;
   electricityPrices?: string;
   energyIntelligence?: string;
@@ -128,6 +132,8 @@ export interface AnalystContext {
    * for a question that names none of them.
    */
   datasetBlocks?: AnalystDatasetBlock[];
+  /** What the data router did for this question (#12102): whether it ran and the tools it picked. */
+  dataRoute?: DataRoute;
   /** Per-stock technicals and derived indicators loaded when the question asks for them (#12097). */
   stockTechnicals?: string;
   /** True when at least one requested ticker's daily history loaded. */
@@ -384,7 +390,7 @@ const CII_COMPONENT_LABELS: ReadonlyArray<[key: string, label: string, weight: n
   ['newsActivity', 'information', CII_COMPONENT_WEIGHTS.information],
 ];
 
-/** `; drivers: unrest 49, …; score points: …; travel advisory: do-not-travel` for an asked country's row (#12009, #12010). */
+/** `; drivers: unrest 49, …; score points: …; travel advisory: do-not-travel` for an asked or top-ranked row (#12009, #12010, #12123). */
 function ciiDetail(row: Record<string, unknown>, score: number): string {
   const parts: string[] = [];
   const components = row.components;
@@ -428,9 +434,10 @@ function ciiLine({ country, score, row }: CiiRow, movement: boolean, detail: boo
  * The top 15 scores, then the countries the question names: their own rows
  * when they rank lower, and an explicit "not scored" line when the index does
  * not score them, so the model is never left to estimate one (#12009). Each
- * asked country's row, in the top 15 or not, carries its score drivers and
- * live travel advisory. With no scores loaded there is nothing to list: a
- * missing payload is not evidence that a country is unscored.
+ * asked country's row, in the top 15 or not, and every row tied for the top
+ * score carry their score drivers and live travel advisory (#12123). With no
+ * scores loaded there is nothing to list: a missing payload is not evidence
+ * that a country is unscored.
  */
 export function buildRiskScores(
   data: unknown,
@@ -441,9 +448,11 @@ export function buildRiskScores(
   const rows = readCiiRows(data).sort((a, b) => b.score - a.score);
   if (!rows.length) return '';
   const top = rows.slice(0, 15);
+  const topScore = top[0]!.score.toFixed(1);
   const topCodes = new Set(top.map((r) => r.code));
   const askedCodes = new Set(askedIso2.map((c) => c.toUpperCase()));
-  const line = (r: CiiRow) => ciiLine(r, detail, detail && askedCodes.has(r.code));
+  const line = (r: CiiRow) =>
+    ciiLine(r, detail, detail && (askedCodes.has(r.code) || r.score.toFixed(1) === topScore));
   const askedLines = [...askedCodes].filter((c) => !topCodes.has(c)).flatMap((code) => {
     const row = rows.find((r) => r.code === code);
     if (row) return [line(row)];
@@ -588,14 +597,141 @@ const COMMODITY_LABELS: ReadonlyMap<string, string> = new Map(
 // carry. "oil" must reach Brent, not only "Crude Oil WTI". A Map, like the
 // labels: the symbol is payload text, and a plain-object lookup would walk the
 // prototype chain for a symbol spelled "constructor" (#9780 review).
-const INSTRUMENT_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([
+const INSTRUMENT_ALIASES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([
   ['CL=F', ['oil', 'crude', 'petroleum']],
   ['BZ=F', ['oil', 'crude', 'petroleum']],
   ['NG=F', ['natgas', 'lng']],
   ['TTF=F', ['natgas', 'lng']],
   ['HO=F', ['diesel', 'distillate']],
   ['^VIX', ['volatility']],
+  ...['^FTSE', '^GDAXI', '^FCHI', '^SSMI', '^AEX', '^IBEX', 'FTSEMIB.MI'].map((s): [string, string[]] => [s, ['europe', 'european']]),
 ]);
+
+// ── Named-only quotes: crypto and the dollar index (#12106) ─────────────────
+//
+// Read and listed only when the question names them. A coin is matched by its
+// name; its ticker counts only beside a crypto cue, since "link", "sol" and
+// "ada" are words (BTC, ETH and AVAX always count). Each coin's
+// change is CoinGecko's 24h move (seed-crypto-quotes.mjs), not a session's.
+const CRYPTO_LABELS: ReadonlyMap<string, string> = new Map(
+  Object.values(cryptoConfig.meta).map((c) => [c.symbol, c.name] as const),
+);
+const CRYPTO_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['BTC', 'btc'],
+  ['ETH', 'eth ether'],
+  ['AVAX', 'avax'],
+]);
+const CRYPTO_WORDS = 'crypto cryptocurrency cryptocurrencies';
+const CRYPTO_WORD_TOKENS = tokenizeForMatch(CRYPTO_WORDS);
+// A coin whose name is an everyday word ("What is the avalanche risk in the
+// Alps?") counts as named only from the current turn beside a crypto word or
+// another named coin (#12108 review); its unambiguous ticker (AVAX) always counts.
+const CRYPTO_WORD_NAMED: ReadonlySet<string> = new Set(['AVAX']);
+const coinNames = (wordNamed: boolean) => [...CRYPTO_LABELS].filter(([symbol]) => CRYPTO_WORD_NAMED.has(symbol) === wordNamed).map(([, name]) => name).join(' ');
+const CRYPTO_COIN_CUES = tokenizeForMatch(`${coinNames(false)} ${[...CRYPTO_ALIASES.values()].join(' ')}`);
+const CRYPTO_WORD_NAMED_CUES = tokenizeForMatch(coinNames(true));
+// Every other ticker ("sol", "link", "doge") counts only from the current turn
+// beside a crypto cue: a crypto word, coin or token, a coin's name, or a
+// $TICKER, which is its own cue (#12108 review). "coin" and "token" gate
+// tickers only; alone they do not list the leading coins.
+const CRYPTO_NOUN_TOKENS = tokenizeForMatch(`${CRYPTO_WORDS} coin coins token tokens`);
+const TRACKED_COIN_TERMS: ReadonlySet<string> = new Set(
+  [...CRYPTO_LABELS].flatMap(([symbol, name]) => [symbol.toLowerCase(), name.toLowerCase()]),
+);
+const CASHTAG = /\$([A-Za-z]{2,10})\b/g;
+// "PEPE crypto": a capitalised ticker right before a crypto noun names a coin,
+// except on all-caps turns or common uppercase acronyms ("SEC crypto", "ETF crypto").
+const TICKER_BEFORE_CRYPTO_NOUN = /\b([A-Za-z]{3,6})\s+(?:crypto\w*|coins?|tokens?)\b/gi;
+const NON_CRYPTO_ACRONYMS: ReadonlySet<string> = new Set([
+  'the', 'for', 'and', 'sec', 'etf', 'etfs', 'fed', 'usd', 'eur', 'gbp', 'jpy',
+  'usa', 'ecb', 'imf', 'bis', 'cftc', 'fdic', 'occ', 'doj', 'irs', 'gdp', 'cpi',
+  'ppi', 'fomc', 'esma', 'fatf', 'mica', 'otc', 'defi', 'nft', 'nfts', 'dao',
+  'cbdc', 'ipo', 'esg',
+]);
+
+interface CryptoTurnCues {
+  /** Tracked coins the current turn names by ticker. */
+  tickers: ReadonlySet<string>;
+  /** The current turn names a coin the seed does not track. */
+  namesUntrackedCoin: boolean;
+  hasCue: boolean;
+}
+
+function cryptoTurnCues(currentTurnTerms: string[], currentTurn: string): CryptoTurnCues {
+  const cashtags = [...currentTurn.matchAll(CASHTAG)].map((m) => m[1]!.toLowerCase());
+  const hasLowercase = /[a-z]/.test(currentTurn);
+  const tickerShaped = hasLowercase
+    ? [...currentTurn.matchAll(TICKER_BEFORE_CRYPTO_NOUN)]
+      .map((m) => m[1]!)
+      .filter((t) => t === t.toUpperCase())
+      .map((t) => t.toLowerCase())
+      .filter((t) => !NON_CRYPTO_ACRONYMS.has(t))
+    : [];
+  const hasCue = cashtags.length > 0
+    || findMatchingKeywords(CRYPTO_NOUN_TOKENS, currentTurnTerms).length > 0
+    || findMatchingKeywords(CRYPTO_COIN_CUES, currentTurnTerms).length > 0;
+  const named = new Set([...cashtags, ...(hasCue ? currentTurnTerms : [])]);
+  const tickers = new Set([...CRYPTO_LABELS.keys()].filter((symbol) => named.has(symbol.toLowerCase())));
+  const namesUntrackedCoin = [...cashtags, ...tickerShaped].some((t) => !TRACKED_COIN_TERMS.has(t));
+  return { tickers, namesUntrackedCoin, hasCue };
+}
+
+// The dollar index is a gold driver in market:gold-extended:v1 (seed-commodity-quotes.mjs).
+const DXY_SYMBOL = 'DX-Y.NYB';
+const DXY_WORDS = 'dxy dollar greenback';
+const DXY_CUES = tokenizeForMatch(DXY_WORDS);
+
+function namesCrypto(keywords: string[], currentTurnTerms: string[], currentTurn: string): boolean {
+  return findMatchingKeywords(CRYPTO_COIN_CUES, keywords).length > 0 || findMatchingKeywords(CRYPTO_WORD_TOKENS, keywords).length > 0
+    || cryptoTurnCues(currentTurnTerms, currentTurn).tickers.size > 0;
+}
+
+function namesDollarIndex(keywords: string[]): boolean {
+  return findMatchingKeywords(DXY_CUES, keywords).length > 0;
+}
+
+function cryptoRows(payload: unknown): QuoteRow[] {
+  return quoteRows(payload, CRYPTO_LABELS, false).map((row) => ({
+    ...row,
+    session: ', 24h change',
+    searchText: `${row.label} ${CRYPTO_ALIASES.get(row.rawSymbol) ?? ''}`,
+  }));
+}
+
+/**
+ * The coins a question names, and only those: the seed drops a coin missing
+ * upstream, and a neighbour's line must not stand in for it (#12108 review).
+ * "crypto" with no coin named lists the seed's leading coins, unless the turn
+ * names a coin the seed does not track.
+ */
+function selectCrypto(payload: unknown, keywords: string[], currentTurnTerms: string[] = keywords, currentTurn = ''): QuoteRow[] {
+  const saysCrypto = findMatchingKeywords(CRYPTO_WORD_TOKENS, keywords).length > 0;
+  const namesUnambiguousCoin = findMatchingKeywords(CRYPTO_COIN_CUES, keywords).length > 0;
+  const cues = cryptoTurnCues(currentTurnTerms, currentTurn);
+  const namesWordNamed = cues.hasCue
+    && findMatchingKeywords(CRYPTO_WORD_NAMED_CUES, currentTurnTerms).length > 0;
+  if (namesUnambiguousCoin || namesWordNamed || cues.tickers.size > 0) {
+    const rows = cryptoRows(payload).filter((row) => {
+      if (!CRYPTO_WORD_NAMED.has(row.rawSymbol)) return true;
+      const tickerAlias = CRYPTO_ALIASES.get(row.rawSymbol);
+      return namesWordNamed || (tickerAlias ? matches(tickerAlias, keywords) : false);
+    }).map((row) => cues.tickers.has(row.rawSymbol) ? { ...row, searchText: `${row.searchText} ${row.rawSymbol}` } : row);
+    return selectQuotes(rows, keywords, 0);
+  }
+  return saysCrypto && !cues.namesUntrackedCoin ? cryptoRows(payload).slice(0, MAX_NAMED_QUOTES) : [];
+}
+
+function dollarIndexRows(goldExtended: unknown): QuoteRow[] {
+  const drivers = goldExtended && typeof goldExtended === 'object' ? (goldExtended as Record<string, unknown>).drivers : null;
+  if (!Array.isArray(drivers)) return [];
+  const dxy = drivers.find((d): d is Record<string, unknown> => !!d && typeof d === 'object' && (d as Record<string, unknown>).symbol === DXY_SYMBOL);
+  const price = safeNum(dxy?.value);
+  if (!dxy || !price) return [];
+  return [{
+    symbol: DXY_SYMBOL, rawSymbol: DXY_SYMBOL, label: 'US Dollar Index', sign: '', price, change: safeNum(dxy.changePct),
+    priceAt: null, mayBeKept: false, spotDate: null, searchText: DXY_WORDS, aliasText: '',
+  }];
+}
 
 // ── Quote currency ───────────────────────────────────────────────────────────
 //
@@ -879,7 +1015,7 @@ function isUsListing(rawSymbol: string): boolean {
 /** The session note rendered after a quote's change, or '' when none can be proved. */
 function quoteSessionLabel(row: QuoteRow, nowMs: number): string {
   const { rawSymbol, priceAt, spotDate } = row;
-  if (rawSymbol.endsWith('=F') || rawSymbol.endsWith('=X')) {
+  if (rawSymbol.endsWith('=F') || rawSymbol.endsWith('=X') || rawSymbol === DXY_SYMBOL) {
     const weekend = futuresWeekendLabel(rawSymbol, nowMs, priceAt, spotDate);
     if (weekend) return weekend;
     if (spotDate !== null) return `, daily spot for ${sessionDay(spotDate)}`;
@@ -910,8 +1046,12 @@ interface QuoteRow {
    * stores the date as UTC midnight, which in New York is the evening before.
    */
   spotDate: string | null;
-  /** Symbol, label and aliases: what a question may call this instrument. */
+  /** Symbol and label: the instrument's own names. */
   searchText: string;
+  /** Words shared with other instruments ("oil", "european"); they rank after the own names. */
+  aliasText: string;
+  /** A fixed note on what the change covers, in place of a session label. */
+  session?: string;
 }
 
 function quoteRows(payload: unknown, labels: ReadonlyMap<string, string> | null, mayBeKept: boolean): QuoteRow[] {
@@ -932,27 +1072,36 @@ function quoteRows(payload: unknown, labels: ReadonlyMap<string, string> | null,
     const configured = labels?.get(rawSymbol);
     const payloadName = sanitizeForPromptLine(safeStr(quote.name));
     const label = configured ? sanitizeForPromptLine(configured) : (payloadName && payloadName !== symbol ? payloadName : '');
-    const aliases = (INSTRUMENT_ALIASES.get(rawSymbol) ?? []).join(' ');
+    const aliasText = (INSTRUMENT_ALIASES.get(rawSymbol) ?? []).join(' ');
     const observedAt = typeof quote.priceAt === 'number' && Number.isFinite(quote.priceAt) && quote.priceAt > 0 ? quote.priceAt : null;
     const spotDate = observedAt !== null && quote.priceBasis === 'spot' ? new Date(observedAt).toISOString().slice(0, 10) : null;
     const priceAt = spotDate === null ? observedAt : null;
-    rows.push({ symbol, rawSymbol, label, sign: quoteCurrencySign(rawSymbol), price, change, priceAt, mayBeKept, spotDate, searchText: `${symbol} ${label} ${aliases}` });
+    rows.push({ symbol, rawSymbol, label, sign: quoteCurrencySign(rawSymbol), price, change, priceAt, mayBeKept, spotDate, searchText: `${symbol} ${label}`, aliasText });
   }
   return rows;
 }
 
-/** Quotes the question names first (capped), then the seed's leading quotes. */
+function matches(text: string, keywords: string[]): boolean {
+  return findMatchingKeywords(tokenizeForMatch(text), keywords).length > 0;
+}
+
+/**
+ * Quotes the question names first (capped), then the seed's leading quotes.
+ * An instrument named by its own symbol or label ranks ahead of one matched by
+ * a shared alias, so "ASML compared with European stocks" keeps ASML when the
+ * seven European indices come first in the seed (#12108 review).
+ */
 function selectQuotes(rows: QuoteRow[], keywords: string[], defaultCount: number): QuoteRow[] {
-  const named = keywords.length > 0
-    ? rows.filter((r) => findMatchingKeywords(tokenizeForMatch(r.searchText), keywords).length > 0).slice(0, MAX_NAMED_QUOTES)
-    : [];
+  const own = keywords.length > 0 ? rows.filter((r) => matches(r.searchText, keywords)) : [];
+  const aliased = keywords.length > 0 ? rows.filter((r) => !own.includes(r) && matches(r.aliasText, keywords)) : [];
+  const named = [...own, ...aliased].slice(0, MAX_NAMED_QUOTES);
   const rest = rows.filter((r) => !named.includes(r));
   return [...named, ...rest.slice(0, defaultCount)];
 }
 
 function formatQuote(row: QuoteRow, nowMs: number | undefined): string {
   const name = row.label ? `${row.label} (${row.symbol})` : row.symbol;
-  const session = nowMs === undefined ? '' : quoteSessionLabel(row, nowMs);
+  const session = row.session ?? (nowMs === undefined ? '' : quoteSessionLabel(row, nowMs));
   return `${name} ${row.sign}${row.price.toFixed(2)} (${formatChange(row.change)}${session})`;
 }
 
@@ -961,15 +1110,26 @@ function formatQuote(row: QuoteRow, nowMs: number | undefined): string {
  * With it, the block opens with that time and each quote names the session its
  * change belongs to (#12014); without it the block is unlabelled.
  */
-export function buildMarketData(stocks: unknown, commodities: unknown, keywords: string[] = [], nowMs?: number): string {
+export function buildMarketData(
+  stocks: unknown,
+  commodities: unknown,
+  keywords: string[] = [],
+  nowMs?: number,
+  { crypto, goldExtended, currentTurnTerms, currentTurn }: { crypto?: unknown; goldExtended?: unknown; currentTurnTerms?: string[]; currentTurn?: string } = {},
+): string {
   const parts: string[] = [];
   const format = (row: QuoteRow) => formatQuote(row, nowMs);
 
   const stockLines = selectQuotes(quoteRows(stocks, null, true), keywords, DEFAULT_EQUITY_QUOTES).map(format);
   if (stockLines.length) parts.push(`Equities: ${stockLines.join(', ')}`);
 
-  const commLines = selectQuotes(quoteRows(commodities, COMMODITY_LABELS, false), keywords, DEFAULT_COMMODITY_QUOTES).map(format);
+  // DXY sits after every commodity, so it is never one of the default quotes.
+  const commRows = [...quoteRows(commodities, COMMODITY_LABELS, false), ...dollarIndexRows(goldExtended)];
+  const commLines = selectQuotes(commRows, keywords, DEFAULT_COMMODITY_QUOTES).map(format);
   if (commLines.length) parts.push(`Commodities: ${commLines.join(', ')}`);
+
+  const cryptoLines = selectCrypto(crypto, keywords, currentTurnTerms, currentTurn).map(format);
+  if (cryptoLines.length) parts.push(`Crypto: ${cryptoLines.join(', ')}`);
 
   if (!parts.length) return '';
   if (nowMs !== undefined) {
@@ -2170,6 +2330,8 @@ export interface AssembleAnalystContextOptions {
   signal?: AbortSignal;
   /** Fired if a retrieval-time LLM call (such as query translation) reaches a provider. */
   onProviderAccepted?: () => void;
+  /** Keep optional background cache writes alive past response completion on Vercel Edge. */
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 function mapDomainFocusToHistoryDomain(domainFocus: string): 'conflict' | 'military' | 'energy' | undefined {
@@ -2496,7 +2658,7 @@ async function retrieveIntelHistory(
 
 // ── Source labels & domain filtering ─────────────────────────────────────────
 
-export type AnalystContextSourceField = keyof Omit<AnalystContext, 'timestamp' | 'degraded' | 'activeSources'>;
+export type AnalystContextSourceField = keyof Omit<AnalystContext, 'timestamp' | 'degraded' | 'activeSources' | 'marketReadErrors'>;
 
 export const SOURCE_LABELS: Array<[AnalystContextSourceField, string]> = [
   ['relevantArticles', 'Articles'],
@@ -2596,6 +2758,12 @@ export function asksAboutEnergy(question: string): boolean {
   return ENERGY_FRAGMENTS.some((fragment) => question.includes(fragment));
 }
 
+async function readMarketBootstrap(key: string): Promise<CacheReadResult> {
+  const read = await readCachedJson(key, true);
+  if (read.status === 'error') logCacheReadError(key, read.error);
+  return read;
+}
+
 export async function assembleAnalystContext(
   geoContext?: string,
   domainFocus?: string,
@@ -2611,6 +2779,8 @@ export async function assembleAnalystContext(
     forecasts: 'forecast:predictions:v2',
     stocks: 'market:stocks-bootstrap:v1',
     commodities: 'market:commodities-bootstrap:v1',
+    crypto: 'market:crypto:v1',
+    goldExtended: 'market:gold-extended:v1',
     macroSignals: 'economic:macro-signals:v1',
     predictions: 'prediction:markets-bootstrap:v1',
     energyExposure: 'energy:exposure:v1:index',
@@ -2626,13 +2796,40 @@ export async function assembleAnalystContext(
     getCachedJson(keys.riskScores, true),
     getCachedJson(keys.marketImplications, true),
     getCachedJson(keys.forecasts, true),
-    getCachedJson(keys.stocks, true),
-    getCachedJson(keys.commodities, true),
+    readMarketBootstrap(keys.stocks),
+    readMarketBootstrap(keys.commodities),
     getCachedJson(keys.macroSignals, true),
     getCachedJson(keys.predictions, true),
     readLiveHeadlinesPayload(),
     getCachedJson(INVESTIGATIONS_INDEX_KEY, true),
   ]);
+
+  // The data router runs beside the core reads and translation (#12102) on
+  // single-turn queries and English conversations. When a multi-turn thread
+  // carries a non-English turn, wait for translation first so a follow-up like
+  // "Et au Japon ?" or "What about Canada?" after French turns makes one
+  // router call on the resolved subject instead of firing and discarding a
+  // speculative call (which also avoids burning Pro quota on a discarded pick).
+  const routeOptions = {
+    signal: options?.signal,
+    onProviderAccepted: options?.onProviderAccepted,
+    waitUntil: options?.waitUntil,
+  };
+  const fallbackPrevTurn = currentTurn && userQuery && userQuery.startsWith(currentTurn) && userQuery.length > currentTurn.length
+    ? userQuery.slice(currentTurn.length).trim()
+    : '';
+  const hasPriorTurn = Boolean(options?.priorUserTurns?.length) || Boolean(fallbackPrevTurn);
+  const hasNonEnglishTurn = (currentTurn !== undefined && isNonEnglishQuestion(currentTurn))
+    || Boolean(options?.priorUserTurns?.some((t) => isNonEnglishQuestion(t)))
+    || (fallbackPrevTurn.length > 0 && isNonEnglishQuestion(fallbackPrevTurn));
+  const deferRouteUntilTranslated = hasPriorTurn && hasNonEnglishTurn;
+  const typedRoutePromise = deferRouteUntilTranslated
+    ? null
+    : routeDataTools(
+      routingQuestion(userQuery, currentTurn, options?.priorUserTurns),
+      options?.routingDecisionPromise,
+      routeOptions,
+    );
 
   const { effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns } = await resolveRetrievalQueries(
     userQuery,
@@ -2642,9 +2839,20 @@ export async function assembleAnalystContext(
     { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
   );
 
+  const dataRoutePromise = typedRoutePromise
+    ?? routeDataTools(
+      routingQuestion(effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns),
+      options?.routingDecisionPromise,
+      routeOptions,
+    );
+
   // Every term, not the retrieval cap: the instrument a long question names
   // may sit past its eighth content word.
   const instrumentTerms = effectiveQuery ? extractKeywords(effectiveQuery, Number.POSITIVE_INFINITY) : [];
+  const currentTurnTerms = effectiveCurrentTurn
+    ? extractKeywords(effectiveCurrentTurn, Number.POSITIVE_INFINITY)
+    : instrumentTerms;
+  const currentTurnText = effectiveCurrentTurn || effectiveQuery || '';
 
   // Under All, only an energy question (this turn or the one before) gets the global energy blocks (#12021).
   const energyDomain = (domains: string[]) =>
@@ -2724,6 +2932,8 @@ export async function assembleAnalystContext(
       intelHistoryResult,
       datasetBlocksResult,
       stockTechnicalsResult,
+      cryptoResult,
+      goldExtendedResult,
     ],
   ] = await Promise.all([
     coreReadsPromise,
@@ -2741,8 +2951,9 @@ export async function assembleAnalystContext(
       needsElectricityMix ? buildElectricityMix(iso2!) : Promise.resolve(undefined),
       needsSiteImagery ? buildWatchedSiteImagery(iso2, effectiveQuery ?? '') : Promise.resolve(undefined),
       retrieveIntelHistory(iso2, resolvedDomain, effectiveQuery, effectiveCurrentTurn, options),
-      loadAnalystDatasetBlocks({
+      loadDatasetBlocksWithRoute({
         ids: resolveDatasetIntents(effectiveQuery, effectiveCurrentTurn, resolvedDomain, effectivePriorUserTurns),
+        route: dataRoutePromise,
         scope: question?.scope ?? null,
         question: scopeTurn ?? scopeQuery ?? '',
       }),
@@ -2756,6 +2967,8 @@ export async function assembleAnalystContext(
         quotaUserId: options?.stockTechnicalsQuotaUserId,
         fetchHistory: options?.stockHistoryFetcher,
       }),
+      namesCrypto(instrumentTerms, currentTurnTerms, currentTurnText) ? readMarketBootstrap(keys.crypto) : Promise.resolve(null),
+      namesDollarIndex(instrumentTerms) ? readMarketBootstrap(keys.goldExtended) : Promise.resolve(null),
     ]),
   ]);
 
@@ -2767,14 +2980,30 @@ export async function assembleAnalystContext(
     return typeof r.value === 'string' ? r.value : undefined;
   };
 
+  const getReadHit = (r: PromiseSettledResult<CacheReadResult | null>): unknown =>
+    r.status === 'fulfilled' && r.value?.status === 'hit' ? r.value.value : null;
+
+  const marketReadEntries: Array<[string, PromiseSettledResult<CacheReadResult | null>]> = [
+    [keys.stocks, stocksResult],
+    [keys.commodities, commoditiesResult],
+    [keys.crypto, cryptoResult],
+    [keys.goldExtended, goldExtendedResult],
+  ];
+  const marketReadErrors = marketReadEntries
+    .filter(([, r]) => r.status === 'rejected' || r.value?.status === 'error')
+    .map(([key]) => key);
+
   const coreResults: PromiseSettledResult<unknown>[] = [
     insightsResult, riskResult, marketImplResult, forecastsResult,
-    stocksResult, commoditiesResult, macroResult, predResult,
+    macroResult, predResult,
   ];
   if (needsEnergyExposure) coreResults.push(energyExposureResult);
-  const failCount = coreResults.filter((r) => r.status === 'rejected' || !r.value).length;
-
-  const commoditiesData = get(commoditiesResult);
+  const stocksData = getReadHit(stocksResult);
+  const commoditiesData = getReadHit(commoditiesResult);
+  const failCount =
+    coreResults.filter((r) => r.status === 'rejected' || !r.value).length +
+    (stocksData ? 0 : 1) +
+    (commoditiesData ? 0 : 1);
   const siteImagery = siteImageryResult.status === 'fulfilled'
     ? siteImageryResult.value as SiteImageryBlock | undefined
     : undefined;
@@ -2816,11 +3045,16 @@ export async function assembleAnalystContext(
     riskScores: buildRiskScores(get(riskResult), geoIso2 ? [...askedIso2, geoIso2] : askedIso2),
     marketImplications: buildMarketImplications(get(marketImplResult)),
     forecasts: buildForecasts(get(forecastsResult), question),
-    marketData: buildMarketData(get(stocksResult), commoditiesData, instrumentTerms, nowMs),
+    marketData: buildMarketData(stocksData, commoditiesData, instrumentTerms, nowMs, {
+      crypto: getReadHit(cryptoResult),
+      goldExtended: getReadHit(goldExtendedResult),
+      currentTurnTerms,
+      currentTurn: currentTurnText,
+    }),
     macroSignals: buildMacroSignals(get(macroResult)),
     energyExposure: buildEnergyExposure(get(energyExposureResult)),
-    coalSpotPrice: needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'MTF=F', 'Newcastle coal', '$', '/t') : '',
-    gasSpotTtf:    needsSpotEnergy ? buildSpotCommodityLine(get(commoditiesResult), 'TTF=F', 'TTF gas', '€')            : '',
+    coalSpotPrice: needsSpotEnergy ? buildSpotCommodityLine(commoditiesData, 'MTF=F', 'Newcastle coal', '$', '/t') : '',
+    gasSpotTtf:    needsSpotEnergy ? buildSpotCommodityLine(commoditiesData, 'TTF=F', 'TTF gas', '€')            : '',
     predictionMarkets: buildPredictionMarkets(get(predResult), question),
     liveHeadlines: liveHeadlines.text,
     relevantArticles: relevantArticles.text,
@@ -2829,7 +3063,8 @@ export async function assembleAnalystContext(
     briefNumbered: Boolean(revoked?.readable),
     headlineCitations: liveHeadlines.citations,
     activeSources: [],
-    degraded: failCount > 4,
+    degraded: failCount > 4 || marketReadErrors.length > 0,
+    ...(marketReadErrors.length > 0 ? { marketReadErrors } : {}),
     gasStorage: getOptStr(gasStorageResult),
     electricityPrices: getOptStr(electricityResult),
     energyIntelligence: getOptStr(energyIntelResult),
@@ -2844,6 +3079,7 @@ export async function assembleAnalystContext(
     intelHistory: getOptStr(intelHistoryResult),
     activeInvestigations: buildActiveInvestigations(get(investigationsResult), iso2) || undefined,
     datasetBlocks: datasetBlocksResult.status === 'fulfilled' ? datasetBlocksResult.value : [],
+    dataRoute: await dataRoutePromise,
     stockTechnicals: stockTechnicalsResult.status === 'fulfilled' ? stockTechnicalsResult.value?.text : undefined,
     stockTechnicalsLoaded: stockTechnicalsResult.status === 'fulfilled' ? Boolean(stockTechnicalsResult.value?.loaded) : false,
   };

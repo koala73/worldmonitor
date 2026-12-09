@@ -5544,7 +5544,9 @@
       "metaScene": "ابر صحنه",
       "metaSun": "ارتفاع خورشید",
       "showCloudy": "شامل تاریخ‌های ابری ({{count}})",
-      "eventMark": "رویداد {{date}}"
+      "eventMark": "رویداد {{date}}",
+      "reportAnchor": "مبتنی بر نخستین گزارش · {{date}}",
+      "reportMark": "نخستین گزارش {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5788,6 +5790,8 @@
       "openEvidence": "باز کردن شواهد",
       "compareEvent": "قبل / بعد",
       "compareEventLocked": "قبل / بعد · Pro",
+      "compareReport": "تصاویر پیرامون تاریخ گزارش",
+      "compareReportLocked": "تصاویر پیرامون تاریخ گزارش · Pro",
       "compareSearching": "در حال جست‌وجوی تصاویر پیش و پس از {{date}}…",
       "compareNoAfter": "هنوز تصویر صافی پس از {{date}} وجود ندارد.",
       "compareNoAfterWindow": "در {{days}} روز پس از {{date}} تصویر صافی وجود ندارد.",

@@ -70,6 +70,31 @@ describe('#12097 — stock technical intent detection', () => {
     }
   });
 
+  // #12106: both answers called a trend from one day's move.
+  it('"Is Tesla in an uptrend?" requests Tesla\'s technicals', async () => {
+    for (const query of ['Is Tesla in an uptrend?', 'Is NVDA in a downtrend?', 'Is AAPL trending up?']) {
+      assert.equal(asksForStockTechnicals(query), true, query);
+    }
+    const requested: string[] = [];
+    await loadAnalystStockTechnicals({
+      currentTurn: 'Is Tesla in an uptrend?',
+      fetchHistory: async (symbol) => { requested.push(symbol); return null; },
+      nowMs: Date.UTC(2026, 11, 7, 16, 0),
+    });
+    assert.deepEqual(requested, ['TSLA']);
+
+    // Non-stock trend questions must not request any stock history.
+    requested.length = 0;
+    for (const nonStock of ['Is inflation in an uptrend?', 'What are the global conflict trends?']) {
+      await loadAnalystStockTechnicals({
+        currentTurn: nonStock,
+        fetchHistory: async (symbol) => { requested.push(symbol); return null; },
+        nowMs: Date.UTC(2026, 11, 7, 16, 0),
+      });
+    }
+    assert.deepEqual(requested, []);
+  });
+
   it('does not trigger on geopolitical, macro, or ticker-only questions', () => {
     for (const query of [
       "Summarize today's geopolitical situation",
@@ -233,7 +258,7 @@ describe('#12097 — end-to-end analyst context, Stock Analysis parity, and pric
       query,
     });
     assert.match(messages[0]!.content, /Stock Analysis panel/);
-    assert.match(messages[0]!.content, /cannot be computed rather than saying "no current reporting"/i);
+    assert.match(messages[0]!.content, /state plainly which specific indicators or tickers cannot be computed/i);
     assert.ok(messages[messages.length - 1]!.content.includes('## World Monitor Data: Stock Technicals'));
 
     const groundText = buildAnalystPriceGroundText({

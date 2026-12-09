@@ -125,6 +125,30 @@ function groupByCountry(rows) {
 }
 
 // --- Policy Rates (WS_CBPOL) ---
+// One row per central bank from its monthly observations. `previousRate`
+// repeats the current rate when the window held a single month, because the
+// dashboard and the forecast seeder subtract the two. `previousDate` is empty
+// then, so a reader can tell "unchanged" from "no earlier month was read".
+export function policyRateRows(byCountry) {
+  const rates = [];
+  for (const [cc, observations] of byCountry) {
+    const info = BIS_COUNTRIES[cc];
+    if (!info) continue;
+    const obs = [...observations].sort((a, b) => a.date.localeCompare(b.date));
+    const latest = obs[obs.length - 1];
+    const previous = obs.length >= 2 ? obs[obs.length - 2] : undefined;
+    if (latest) {
+      rates.push({
+        countryCode: cc, countryName: info.name,
+        rate: latest.value, previousRate: previous?.value ?? latest.value,
+        previousDate: previous?.date ?? '',
+        date: latest.date, centralBank: info.centralBank,
+      });
+    }
+  }
+  return rates;
+}
+
 async function fetchPolicyRates() {
   const threeMonthsAgo = new Date();
   threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
@@ -133,21 +157,7 @@ async function fetchPolicyRates() {
   const csv = await fetchBisCSV('WS_CBPOL', `M.${BIS_COUNTRY_KEYS}?startPeriod=${startPeriod}&detail=dataonly`);
   const byCountry = groupByCountry(parseBisCSV(csv));
 
-  const rates = [];
-  for (const [cc, obs] of byCountry) {
-    const info = BIS_COUNTRIES[cc];
-    if (!info) continue;
-    obs.sort((a, b) => a.date.localeCompare(b.date));
-    const latest = obs[obs.length - 1];
-    const previous = obs.length >= 2 ? obs[obs.length - 2] : undefined;
-    if (latest) {
-      rates.push({
-        countryCode: cc, countryName: info.name,
-        rate: latest.value, previousRate: previous?.value ?? latest.value,
-        date: latest.date, centralBank: info.centralBank,
-      });
-    }
-  }
+  const rates = policyRateRows(byCountry);
   console.log(`  Policy rates: ${rates.length} countries`);
   return rates.length > 0 ? { rates } : null;
 }

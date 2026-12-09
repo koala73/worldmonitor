@@ -5544,7 +5544,9 @@
       "metaScene": "दृश्य के बादल",
       "metaSun": "सूर्य की ऊँचाई",
       "showCloudy": "बादल वाली तारीखें शामिल करें ({{count}})",
-      "eventMark": "घटना {{date}}"
+      "eventMark": "घटना {{date}}",
+      "reportAnchor": "पहली रिपोर्ट पर आधारित · {{date}}",
+      "reportMark": "पहली रिपोर्ट {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5788,6 +5790,8 @@
       "openEvidence": "साक्ष्य खोलें",
       "compareEvent": "पहले / बाद",
       "compareEventLocked": "पहले / बाद · Pro",
+      "compareReport": "रिपोर्ट की तारीख़ के आसपास की छवियाँ",
+      "compareReportLocked": "रिपोर्ट की तारीख़ के आसपास की छवियाँ · Pro",
       "compareSearching": "{{date}} से पहले और बाद के दृश्य खोजे जा रहे हैं…",
       "compareNoAfter": "{{date}} के बाद अभी तक कोई साफ़ दृश्य नहीं।",
       "compareNoAfterWindow": "{{date}} के बाद {{days}} दिनों में कोई साफ़ दृश्य नहीं।",

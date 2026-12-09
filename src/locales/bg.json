@@ -5544,7 +5544,9 @@
       "metaScene": "Облачност на сцената",
       "metaSun": "Височина на слънцето",
       "showCloudy": "Включване на облачни дати ({{count}})",
-      "eventMark": "Събитие {{date}}"
+      "eventMark": "Събитие {{date}}",
+      "reportAnchor": "Базирано на първия доклад · {{date}}",
+      "reportMark": "Първи доклад {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5788,6 +5790,8 @@
       "openEvidence": "Отвори доказателствата",
       "compareEvent": "Преди / след",
       "compareEventLocked": "Преди / след · Pro",
+      "compareReport": "Изображения около датата на доклада",
+      "compareReportLocked": "Изображения около датата на доклада · Pro",
       "compareSearching": "Търсят се снимки преди и след {{date}}…",
       "compareNoAfter": "Все още няма ясна снимка след {{date}}.",
       "compareNoAfterWindow": "Няма ясна снимка в рамките на {{days}} дни след {{date}}.",

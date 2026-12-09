@@ -152,7 +152,10 @@ function prependSseEvents(
   });
 }
 
-export default async function handler(req: Request): Promise<Response> {
+export default async function handler(
+  req: Request,
+  ctx?: { waitUntil: (p: Promise<unknown>) => void },
+): Promise<Response> {
   const corsHeaders = getCorsHeaders(req) as Record<string, string>;
   let rollbackQuota: (() => Promise<void>) | null = null;
   const markQuotaAccepted = () => { rollbackQuota = null; };
@@ -330,6 +333,7 @@ export default async function handler(req: Request): Promise<Response> {
     const stockTechnicalsQuotaUserId = premiumIdentity.kind === 'enterprise'
       ? premiumIdentity.quotaUserId
       : premiumIdentity.userId;
+    const waitUntil = typeof ctx?.waitUntil === 'function' ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
     const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
     const [context, routingDecision, entitlements] = await Promise.all([
       assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, {
@@ -339,6 +343,7 @@ export default async function handler(req: Request): Promise<Response> {
         stockTechnicalsQuotaUserId,
         signal: req.signal,
         onProviderAccepted: markQuotaAccepted,
+        waitUntil,
       }),
       routingDecisionPromise,
       productHelpTopic === 'billing' && premiumIdentity.userId

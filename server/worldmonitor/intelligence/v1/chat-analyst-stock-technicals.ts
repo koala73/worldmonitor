@@ -106,7 +106,7 @@ const STRONG_TECHNICAL_RE = new RegExp([
   String.raw`\b(?:technicals?|technical\s+(?:analysis|setup|indicators?|rating|picture|levels?)|stock\s+analysis|signal\s+score|max\s+drawdown|realized\s+volatility|volume\s+ratio|bias\s+ma)\b`,
 ].join('|'), 'i');
 
-const CONTEXTUAL_TECHNICAL_RE = /\b(?:support|resistance|trend|momentum|volatility|drawdown|pullback|breakout|beta)\b/i;
+const CONTEXTUAL_TECHNICAL_RE = /\b(?:support|resistance|(?:up|down)?trend(?:s|ing)?|momentum|volatility|drawdown|pullback|breakout|beta)\b/i;
 const EQUITY_CUE_RE = /\$[A-Z]{1,5}\b|\b(?:stocks?|equit(?:y|ies)|tickers?|shares?)\b/i;
 
 const TICKER_FOLLOWUP_FILLER = new Set([

@@ -5544,7 +5544,9 @@
       "metaScene": "Sahne bulutu",
       "metaSun": "Güneş yükselimi",
       "showCloudy": "Bulutlu tarihleri dahil et ({{count}})",
-      "eventMark": "Olay {{date}}"
+      "eventMark": "Olay {{date}}",
+      "reportAnchor": "İlk rapora dayalı · {{date}}",
+      "reportMark": "İlk rapor {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5788,6 +5790,8 @@
       "openEvidence": "Kanıtları aç",
       "compareEvent": "Önce / sonra",
       "compareEventLocked": "Önce / sonra · Pro",
+      "compareReport": "Rapor tarihi çevresindeki görüntüler",
+      "compareReportLocked": "Rapor tarihi çevresindeki görüntüler · Pro",
       "compareSearching": "{{date}} öncesi ve sonrası görüntüler aranıyor…",
       "compareNoAfter": "{{date}} sonrasında henüz net görüntü yok.",
       "compareNoAfterWindow": "{{date}} sonrasındaki {{days}} gün içinde net görüntü yok.",

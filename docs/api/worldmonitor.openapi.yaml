@@ -8365,7 +8365,7 @@ paths:
                                       "countryCode": "US"
                                       "countryName": "US"
                                       "date": "2026-01-15"
-                                      "previousRate": 75.25
+                                      "previousDate": "2026-01-15"
                             schema:
                                 $ref: '#/components/schemas/worldmonitor_economic_v1_GetBisPolicyRatesResponse'
                 "400":
@@ -48079,13 +48079,19 @@ components:
                 previousRate:
                     type: number
                     format: double
-                    description: Previous period rate percentage.
+                    description: Previous period rate percentage. Repeats `rate` when previous_date is empty.
                 date:
                     type: string
                     description: Date as YYYY-MM.
                 centralBank:
                     type: string
                     description: Central bank name (e.g. "Federal Reserve").
+                previousDate:
+                    type: string
+                    description: |-
+                        Month of the previous period as YYYY-MM. Empty when the source gave one
+                         reading: previous_rate is then not a comparison. Absent on rows written
+                         before this field existed and on rows from other sources.
             description: BisPolicyRate represents a central bank policy rate from BIS.
         worldmonitor_economic_v1_GetBisExchangeRatesRequest:
             type: object
@@ -60243,6 +60249,10 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/worldmonitor_natural_v1_CycloneAgencyObservation'
+                startedAt:
+                    type: integer
+                    format: int64
+                    description: 'Earliest geometry timestamp for multi-update events, as Unix epoch milliseconds.. Warning: Values > 2^53 may lose precision in JavaScript'
         worldmonitor_natural_v1_ForecastPoint:
             type: object
             properties:

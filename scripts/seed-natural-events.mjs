@@ -127,7 +127,8 @@ function validEonetRecords(records) {
   return Array.isArray(records) && records.every(event =>
     typeof event?.id === 'string' && event.id.length > 0
     && typeof event.title === 'string' && NATURAL_EVENT_CATEGORIES.has(event.category)
-    && validPosition(event.lon, event.lat) && Number.isFinite(event.date) && event.date > 0);
+    && validPosition(event.lon, event.lat) && Number.isFinite(event.date) && event.date > 0
+    && (event.startedAt === undefined || (Number.isFinite(event.startedAt) && event.startedAt > 0)));
 }
 
 function validGdacsFeatures(features, eventtype) {
@@ -339,9 +340,15 @@ async function fetchEonet(days, fetchFn = globalThis.fetch, now = Date.now()) {
     if (latestGeo.type !== 'Point') continue;
 
     const eventDate = new Date(latestGeo.date);
+    const eventMs = eventDate.getTime();
+    let startedAt = eventMs;
+    for (const geo of event.geometry) {
+      const geoMs = new Date(geo?.date).getTime();
+      if (Number.isFinite(geoMs) && geoMs > 0 && geoMs < startedAt) startedAt = geoMs;
+    }
     const [lon, lat] = latestGeo.coordinates;
 
-    if (normalizedCategory === 'wildfires' && now - eventDate.getTime() > WILDFIRE_MAX_AGE_MS) continue;
+    if (normalizedCategory === 'wildfires' && now - eventMs > WILDFIRE_MAX_AGE_MS) continue;
 
     const source = event.sources?.[0];
     events.push({
@@ -352,7 +359,8 @@ async function fetchEonet(days, fetchFn = globalThis.fetch, now = Date.now()) {
       categoryTitle: category.title || '',
       lat,
       lon,
-      date: eventDate.getTime(),
+      date: eventMs,
+      startedAt,
       magnitude: latestGeo.magnitudeValue ?? 0,
       magnitudeUnit: latestGeo.magnitudeUnit || '',
       sourceUrl: source?.url || '',

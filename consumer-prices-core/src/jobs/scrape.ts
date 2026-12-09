@@ -105,7 +105,12 @@ async function updateScrapeRun(
 }
 
 import { handleStaleOnInStock, handleStaleOnOutOfStock, handlePinError } from './scrape-pin-recovery.js';
-import { completedRetailersStatement, retailersToScrape } from './scrape-resume.js';
+import {
+  completedRetailersStatement,
+  finishedRetailerSlugs,
+  type ResumeRunRow,
+  retailersToScrape,
+} from './scrape-resume.js';
 
 export async function scrapeRetailer(slug: string) {
   const config = loadRetailerConfig(slug);
@@ -448,8 +453,8 @@ export async function scrapeAll() {
   // Disabled configs stay in the queue so getOrCreateRetailer can set active=false.
   const allConfigs = loadAllRetailerConfigs();
   const completedStatement = completedRetailersStatement();
-  const completed = await query<{ slug: string }>(completedStatement.sql, completedStatement.params);
-  const configs = retailersToScrape(allConfigs, new Set(completed.rows.map((row) => row.slug)));
+  const completed = await query<ResumeRunRow>(completedStatement.sql, completedStatement.params);
+  const configs = retailersToScrape(allConfigs, finishedRetailerSlugs(completed.rows));
   logger.info(
     `Syncing ${configs.length} retailers (${configs.filter((c) => c.enabled).length} enabled to scrape, ` +
       `${allConfigs.length - configs.length} already finished this cycle)`,
