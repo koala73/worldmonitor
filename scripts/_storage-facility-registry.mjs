@@ -88,6 +88,7 @@ export function validateRegistry(data) {
     if (f.locationRef !== undefined &&
         (typeof f.locationRef !== 'string' || !f.locationRef.startsWith('https://'))) return false;
     if (f.locationSource === 'manual' && f.locationRef === undefined) return false;
+    if (f.siteTanksInOsm !== undefined && (f.siteTanksInOsm !== false || f.locationRef === undefined)) return false;
 
     // Capacity must match facility-type pairing.
     const pairing = CAPACITY_FIELD_BY_TYPE[/** @type {keyof typeof CAPACITY_FIELD_BY_TYPE} */ (f.facilityType)];

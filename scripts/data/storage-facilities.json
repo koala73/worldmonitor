@@ -781,7 +781,7 @@
     },
     "qalhat-lng": {
       "id": "qalhat-lng", "name": "Qalhat LNG Terminal (Sur)", "operator": "Oman LNG / Qalhat LNG",
-      "facilityType": "lng_export", "country": "OM", "location": { "lat": 22.6611, "lon": 59.4053 }, "locationSource": "manual", "locationRef": "https://en.wikipedia.org/wiki/Qalhat_LNG_Terminal",
+      "facilityType": "lng_export", "country": "OM", "location": { "lat": 22.6611, "lon": 59.4053 }, "locationSource": "manual", "locationRef": "https://en.wikipedia.org/wiki/Qalhat_LNG_Terminal", "siteTanksInOsm": false,
       "capacityMtpa": 11.4, "workingCapacityUnit": "Mtpa", "inService": 2000,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
@@ -982,7 +982,7 @@
     },
     "hilli-episeyo-flng": {
       "id": "hilli-episeyo-flng", "name": "Hilli Episeyo FLNG (Kribi)", "operator": "Golar LNG / Perenco / SNH",
-      "facilityType": "lng_export", "country": "CM", "location": { "lat": 2.8717, "lon": 9.8200 }, "locationSource": "manual", "locationRef": "https://www.gem.wiki/Cameroon_FLNG_Terminal",
+      "facilityType": "lng_export", "country": "CM", "location": { "lat": 2.8717, "lon": 9.8200 }, "locationSource": "manual", "locationRef": "https://www.gem.wiki/Cameroon_FLNG_Terminal", "siteTanksInOsm": false,
       "capacityMtpa": 2.4, "workingCapacityUnit": "Mtpa", "inService": 2018,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
@@ -1157,7 +1157,7 @@
     },
     "sidi-kerir": {
       "id": "sidi-kerir", "name": "Sidi Kerir SuMed Terminal", "operator": "Arab Petroleum Pipelines Company (SUMED)",
-      "facilityType": "crude_tank_farm", "country": "EG", "location": { "lat": 31.0479, "lon": 29.6741 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/93602398",
+      "facilityType": "crude_tank_farm", "country": "EG", "location": { "lat": 31.0479, "lon": 29.6741 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/93602398", "siteTanksInOsm": false,
       "capacityMb": 15, "workingCapacityUnit": "Mb", "inService": 1977,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
@@ -1255,7 +1255,7 @@
     },
     "qingdao-port-crude": {
       "id": "qingdao-port-crude", "name": "Qingdao Commercial Crude Storage", "operator": "Sinopec / Qingdao Port International",
-      "facilityType": "crude_tank_farm", "country": "CN", "location": { "lat": 36.0503, "lon": 120.2253 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/relation/20034946",
+      "facilityType": "crude_tank_farm", "country": "CN", "location": { "lat": 36.0503, "lon": 120.2253 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/relation/20034946", "siteTanksInOsm": false,
       "capacityMb": 24, "workingCapacityUnit": "Mb", "inService": 2003,
       "evidence": { "physicalState": "operational", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.75 }
     },
@@ -1291,7 +1291,7 @@
     },
     "klaipeda-fsru": {
       "id": "klaipeda-fsru", "name": "Klaipėda LNG FSRU (Independence)", "operator": "KN Energies (Klaipėdos nafta)",
-      "facilityType": "lng_import", "country": "LT", "location": { "lat": 55.7250, "lon": 21.1070 }, "locationSource": "openstreetmap",
+      "facilityType": "lng_import", "country": "LT", "location": { "lat": 55.6645, "lon": 21.1376 }, "locationSource": "manual", "locationRef": "https://en.wikipedia.org/wiki/Klaip%C4%97da_LNG_terminal", "siteTanksInOsm": false,
       "capacityMtpa": 2.9, "workingCapacityUnit": "Mtpa", "inService": 2014,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
@@ -1366,13 +1366,13 @@
     },
     "himeji-lng": {
       "id": "himeji-lng", "name": "Himeji LNG Terminal (Joint)", "operator": "Osaka Gas / Kansai Electric",
-      "facilityType": "lng_import", "country": "JP", "location": { "lat": 34.7655, "lon": 134.6959 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/367261464",
+      "facilityType": "lng_import", "country": "JP", "location": { "lat": 34.7655, "lon": 134.6959 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/367261464", "siteTanksInOsm": false,
       "capacityMtpa": 11.4, "workingCapacityUnit": "Mtpa", "inService": 1984,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "pyeongtaek-lng": {
       "id": "pyeongtaek-lng", "name": "Pyeongtaek LNG Terminal", "operator": "KOGAS",
-      "facilityType": "lng_import", "country": "KR", "location": { "lat": 37.0060, "lon": 126.7845 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/742723469",
+      "facilityType": "lng_import", "country": "KR", "location": { "lat": 37.0060, "lon": 126.7845 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/742723469", "siteTanksInOsm": false,
       "capacityMtpa": 15.2, "workingCapacityUnit": "Mtpa", "inService": 1986,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "KOGAS disclosure", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
@@ -1495,19 +1495,19 @@
     },
     "krk-fsru": {
       "id": "krk-fsru", "name": "Krk FSRU (LNG Hrvatska)", "operator": "LNG Croatia LLC",
-      "facilityType": "lng_import", "country": "HR", "location": { "lat": 45.2169, "lon": 14.5385 }, "locationSource": "openstreetmap",
+      "facilityType": "lng_import", "country": "HR", "location": { "lat": 45.2004, "lon": 14.5340 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/1042656319", "siteTanksInOsm": false,
       "capacityMtpa": 2.9, "workingCapacityUnit": "Mtpa", "inService": 2021,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "wilhelmshaven-fsru": {
       "id": "wilhelmshaven-fsru", "name": "Wilhelmshaven FSRU (Höegh Esperanza)", "operator": "Deutsche Energy Terminal (DET) / Uniper",
-      "facilityType": "lng_import", "country": "DE", "location": { "lat": 53.5545, "lon": 8.1502 }, "locationSource": "openstreetmap",
+      "facilityType": "lng_import", "country": "DE", "location": { "lat": 53.6421, "lon": 8.1098 }, "locationSource": "manual", "locationRef": "https://en.wikipedia.org/wiki/Wilhelmshaven_LNG_terminal", "siteTanksInOsm": false,
       "capacityMtpa": 5.0, "workingCapacityUnit": "Mtpa", "inService": 2022,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
     "brunsbuettel-lng": {
       "id": "brunsbuettel-lng", "name": "Brunsbüttel FSRU (Höegh Gannet)", "operator": "Deutsche Energy Terminal (DET) / RWE",
-      "facilityType": "lng_import", "country": "DE", "location": { "lat": 53.9034, "lon": 9.1807 }, "locationSource": "openstreetmap",
+      "facilityType": "lng_import", "country": "DE", "location": { "lat": 53.8893, "lon": 9.1749 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/288535360", "siteTanksInOsm": false,
       "capacityMtpa": 3.5, "workingCapacityUnit": "Mtpa", "inService": 2023,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
@@ -1667,7 +1667,7 @@
     },
     "puerto-rosales-ar": {
       "id": "puerto-rosales-ar", "name": "Puerto Rosales Crude Terminal (Oiltanking Ebytem)", "operator": "Oiltanking Ebytem S.A.",
-      "facilityType": "crude_tank_farm", "country": "AR", "location": { "lat": -38.9254, "lon": -62.0483 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/193005804",
+      "facilityType": "crude_tank_farm", "country": "AR", "location": { "lat": -38.9254, "lon": -62.0483 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/193005804", "siteTanksInOsm": false,
       "capacityMb": 2.4, "workingCapacityUnit": "Mb", "inService": 1980,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.78 }
     },

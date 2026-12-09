@@ -70,6 +70,12 @@ describe('storage registry: above-ground coordinates', () => {
     }
   });
 
+  test('every site recorded without OSM tanks names the source it was placed from', () => {
+    const flagged = aboveGround.filter((f) => f.siteTanksInOsm === false);
+    assert.ok(flagged.length > 0);
+    for (const f of flagged) assert.match(f.locationRef ?? '', /^https:\/\//, f.id);
+  });
+
   test('registry credits OpenStreetMap for the derived coordinates', () => {
     assert.match(registry.source, /© OpenStreetMap contributors/);
     assert.match(registry.locationLicence ?? '', /ODbL/);
@@ -88,6 +94,13 @@ describe('storage registry: above-ground coordinates', () => {
     const badRef = structuredClone(registry);
     badRef.facilities[first].locationRef = 'osm way 1';
     assert.equal(validateRegistry(badRef), false);
+    const flagNoRef = structuredClone(registry);
+    flagNoRef.facilities[first].siteTanksInOsm = false;
+    delete flagNoRef.facilities[first].locationRef;
+    assert.equal(validateRegistry(flagNoRef), false, 'a site whose tanks are not in OSM needs a locationRef');
+    const flagTrue = structuredClone(registry);
+    flagTrue.facilities[first].siteTanksInOsm = true;
+    assert.equal(validateRegistry(flagTrue), false, 'siteTanksInOsm is only ever recorded as false');
   });
 });
 
@@ -164,6 +177,38 @@ describe('check-storage-facility-coordinates helpers', () => {
     assert.equal(result.proposal.mode, 'refine');
     assert.ok(result.proposal.moveKm <= 3, JSON.stringify(result.proposal));
     assert.equal(result.proposal.alternative.tagMatches[0], 'acme', 'the named cluster is reported, not chosen');
+    assert.equal(result.proposal.clusterSize, 4, 'clusterSize describes the cluster the point sits on');
+  });
+
+  test('assessSite reports no alternative when the refined point sits on the only cluster', () => {
+    const facility = { id: 'x', name: 'Example Crude Hub', operator: 'Acme', location: { lat: 0, lon: 0 } };
+    const local = [0, 1, 2, 3].map((i) => tank(0.001 * i, 0.001, {}, 3000));
+    const result = assessSite(facility, local, []);
+    assert.equal(result.proposal.mode, 'refine');
+    assert.equal(result.proposal.alternative, null);
+  });
+
+  test('assessSite counts every tank within 3 km of a relocated point', () => {
+    const facility = { id: 'x', name: 'Example Crude Hub', operator: 'Acme', location: { lat: 0.1, lon: 0 } };
+    const tanks = [
+      tank(0, 0, { operator: 'Acme' }),
+      tank(0.001, 0, { operator: 'Acme' }),
+      tank(0.026, 0),
+      tank(0.0275, 0),
+    ];
+    const result = assessSite(facility, tanks, []);
+    assert.equal(result.proposal.mode, 'relocate');
+    const { lat, lon } = result.proposal;
+    const expected = tanks.filter((t) => haversineKm(lat, lon, t.lat, t.lon) <= 3).length;
+    assert.equal(result.proposal.tanksWithin3, expected, JSON.stringify(result.proposal));
+  });
+
+  test('assessSite reports a site whose own tanks are not in OSM as unmapped, not as a miss on foreign tanks', () => {
+    const facility = { id: 'x', name: 'X', operator: 'Y', siteTanksInOsm: false, location: { lat: 0, lon: 0 } };
+    const foreign = [0, 1, 2].map((i) => tank(0.08 + 0.001 * i, 0, { name: 'Cement silo' }, 3000));
+    assert.deepEqual(assessSite(facility, foreign, []), { row: 'unmapped', within3: 0, within15: 3, proposal: null });
+    const local = [tank(0.001, 0, {}, 3000)];
+    assert.equal(assessSite(facility, [...local, ...foreign], []).row, 'on-site', 'tanks at the point still count');
   });
 
   test('assessSite reports unmapped with no proposal', () => {
