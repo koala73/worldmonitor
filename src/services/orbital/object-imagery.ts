@@ -21,6 +21,7 @@ import { searchStacArchive, type ImagingProfileId } from './archive-stac';
 import { cropBox, planetaryComputerCropUrl } from './crop-url';
 import { assembleEvidence } from './match';
 import { visibleGeostationaryNoradIds } from './natural-event-imagery';
+import { CLEAR_LOOK_CLOUD_PCT } from './scene-history';
 import { loadOrbitalCatalog } from './catalog';
 import { createOrbitalPassClient, type OrbitalPassClient, type PointPassLookup } from './pass-client';
 import { BoundedCache, shareWork, type SharedWork } from './request-cache';
@@ -177,6 +178,13 @@ const DAY_MS = 86_400_000;
 
 type LatestImage = Pick<ObjectImagery, 'latest' | 'imageSearchFailed'>;
 
+function isUsablePreferredScene(acquisition: { profileId: string; condition?: string; cloudCoverPct?: number | null }): boolean {
+  if (acquisition.profileId === RADAR_PROFILE_ID) return true;
+  if (acquisition.condition === 'clear') return true;
+  if (acquisition.condition === 'cloud' || acquisition.condition === 'cloud-shadow') return false;
+  return acquisition.cloudCoverPct == null || acquisition.cloudCoverPct < CLEAR_LOOK_CLOUD_PCT;
+}
+
 /** The newest scene at the point; a failed archive reads as unavailable, not as no image. */
 async function latestImageAt(
   point: GeoPoint,
@@ -195,10 +203,20 @@ async function latestImageAt(
   if (preferred?.length) {
     for (const profileId of preferred) {
       if (optical && profileId === RADAR_PROFILE_ID) continue;
-      const match = evidence.acquisitions.find((a) => a.imageUrl && a.profileId === profileId);
+      const match = evidence.acquisitions.find((a) => a.imageUrl && a.profileId === profileId && isUsablePreferredScene(a));
       if (match) {
         newest = match;
         break;
+      }
+    }
+    if (!newest) {
+      for (const profileId of preferred) {
+        if (optical && profileId === RADAR_PROFILE_ID) continue;
+        const match = evidence.acquisitions.find((a) => a.imageUrl && a.profileId === profileId);
+        if (match) {
+          newest = match;
+          break;
+        }
       }
     }
   } else {

@@ -371,6 +371,22 @@ describe('#12257: hazard-matched sensor selection for natural events', () => {
     expect(result.latest?.profileId).toBe('landsat');
   });
 
+  it('falls back to Sentinel-1 radar when optical scenes are cloud-covered', async () => {
+    harness.evidence.mockImplementation(() => ({
+      acquisitions: [
+        { startMs: Date.parse('2026-11-14T10:00:00Z'), profileId: 'sentinel-2', condition: 'cloud', cloudCoverPct: 88, imageUrl: browserImage },
+        { startMs: Date.parse('2026-11-13T06:00:00Z'), profileId: 'sentinel-1', condition: 'not-applicable', cloudCoverPct: null, imageUrl: radarImage },
+      ],
+      failures: [],
+    }));
+    const result = await loadObjectImagery({
+      kind: 'point',
+      point,
+      preferredProfiles: ['sentinel-2', 'landsat', 'sentinel-1'],
+    });
+    expect(result.latest?.profileId).toBe('sentinel-1');
+  });
+
   it('loads a storm-scale geostationary frame around advisoryMs without starting STAC or pass jobs', async () => {
     const advisoryMs = Date.now() - 2 * HOUR;
     const stormPoint = { lat: 25, lon: -70 };
