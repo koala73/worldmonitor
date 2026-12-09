@@ -562,7 +562,7 @@ describe('before and after anchored on a map event', () => {
     const scenes = [scene(20, 1), after, before, scene(55, 4)];
     const searchHistory = history(scenes);
     const windowEndMs = eventMs + 30 * DAY;
-    openOrbitalImageViewer(subjectForEvent(point, eventMs, { status: 'ok', profileId: 'sentinel-2', windowEndMs, scenes, before, after }, NOW), null,
+    openOrbitalImageViewer(subjectForEvent(point, { kind: 'occurrence', timeMs: eventMs }, { status: 'ok', profileId: 'sentinel-2', windowEndMs, scenes, before, after }, NOW), null,
       { loadImage: loaded, searchHistory }, { compareKey: before.key });
     await settle();
     await settle();
@@ -573,6 +573,23 @@ describe('before and after anchored on a map event', () => {
     expect(viewer()!.querySelector('.oiv-event')!.textContent).toBe('Event 4 OCT 2026');
     const list = [...viewer()!.querySelectorAll('.oiv-dates > li')].map((li) => li.classList.contains('oiv-date-event') ? 'event' : li.textContent!.slice(0, 11));
     expect(list).toEqual(['24 OCT 2026', 'event', '29 SEP 2026', '19 SEP 2026']);
+  });
+
+  it('states that a report-anchored comparison is anchored on the first report date while showing both acquisition dates', async () => {
+    const reportMs = NOW - 40 * DAY;
+    const before = scene(45, 3);
+    const after = scene(35, 2);
+    const scenes = [scene(20, 1), after, before, scene(55, 4)];
+    const searchHistory = history(scenes);
+    const windowEndMs = reportMs + 30 * DAY;
+    openOrbitalImageViewer(subjectForEvent(point, { kind: 'report', timeMs: reportMs }, { status: 'ok', profileId: 'sentinel-2', windowEndMs, scenes, before, after }, NOW), null,
+      { loadImage: loaded, searchHistory }, { compareKey: before.key });
+    await settle();
+    await settle();
+
+    expect(viewer()!.querySelector('.oiv-event')!.textContent).toBe('Anchored on first report · 4 OCT 2026');
+    expect(viewer()!.querySelector('.oiv-date-event')!.textContent).toBe('First report 4 OCT 2026');
+    expect([...viewer()!.querySelectorAll('.oiv-chip')].map((chip) => chip.textContent)).toEqual(['29 SEP 2026', '9 OCT 2026']);
   });
 
 });
@@ -638,7 +655,7 @@ describe('display time-zone consistency with the lookup sheet', () => {
     setOrbitalDisplayZone('Asia/Tokyo', 'UTC+9');
     const subject = subjectForEvent(
       { lat: 51.5, lon: -0.1 },
-      eventMs,
+      { kind: 'occurrence', timeMs: eventMs },
       { status: 'ok', profileId: 'sentinel-2', before, after, scenes: [after, before], windowEndMs: after.startMs + 86_400_000 },
       after.startMs + 3_600_000,
     );

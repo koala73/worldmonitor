@@ -5616,7 +5616,9 @@
       "metaScene": "Хмарність сцени",
       "metaSun": "Висота сонця",
       "showCloudy": "Включити хмарні дати ({{count}})",
-      "eventMark": "Подія {{date}}"
+      "eventMark": "Подія {{date}}",
+      "reportAnchor": "Прив'язано до першого повідомлення · {{date}}",
+      "reportMark": "Перше повідомлення {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5876,6 +5878,8 @@
       "openEvidence": "Відкрити докази",
       "compareEvent": "До / після",
       "compareEventLocked": "До / після · Pro",
+      "compareReport": "Знімки поблизу дати повідомлення",
+      "compareReportLocked": "Знімки поблизу дати повідомлення · Pro",
       "compareSearching": "Пошук знімків до і після {{date}}…",
       "compareNoAfter": "Після {{date}} чіткого знімка ще немає.",
       "compareNoAfterWindow": "Немає чіткого знімка протягом {{days}} днів після {{date}}.",

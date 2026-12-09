@@ -5616,7 +5616,9 @@
       "metaScene": "Облачность сцены",
       "metaSun": "Высота солнца",
       "showCloudy": "Включить облачные даты ({{count}})",
-      "eventMark": "Событие {{date}}"
+      "eventMark": "Событие {{date}}",
+      "reportAnchor": "Привязано к первому сообщению · {{date}}",
+      "reportMark": "Первое сообщение {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5876,6 +5878,8 @@
       "openEvidence": "Открыть доказательства",
       "compareEvent": "До / после",
       "compareEventLocked": "До / после · Pro",
+      "compareReport": "Снимки около даты сообщения",
+      "compareReportLocked": "Снимки около даты сообщения · Pro",
       "compareSearching": "Поиск снимков до и после {{date}}…",
       "compareNoAfter": "После {{date}} ясного снимка пока нет.",
       "compareNoAfterWindow": "Нет ясного снимка в течение {{days}} дней после {{date}}.",

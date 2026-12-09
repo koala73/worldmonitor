@@ -60243,6 +60243,10 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/worldmonitor_natural_v1_CycloneAgencyObservation'
+                startedAt:
+                    type: integer
+                    format: int64
+                    description: 'Earliest geometry timestamp for multi-update events, as Unix epoch milliseconds.. Warning: Values > 2^53 may lose precision in JavaScript'
         worldmonitor_natural_v1_ForecastPoint:
             type: object
             properties:

@@ -53,6 +53,7 @@ export function toNaturalEvent(e: NaturalMapEvent): NaturalEvent {
     lat: e.lat,
     lon: e.lon,
     date: new Date(e.date),
+    startedAt: typeof e.startedAt === 'number' && Number.isFinite(e.startedAt) && e.startedAt > 0 ? new Date(e.startedAt) : undefined,
     magnitude: e.magnitude ?? undefined,
     magnitudeUnit: e.magnitudeUnit ?? undefined,
     sourceUrl: e.sourceUrl || undefined,

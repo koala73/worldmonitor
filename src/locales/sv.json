@@ -5544,7 +5544,9 @@
       "metaScene": "Moln i scenen",
       "metaSun": "Solhöjd",
       "showCloudy": "Inkludera molniga datum ({{count}})",
-      "eventMark": "Händelse {{date}}"
+      "eventMark": "Händelse {{date}}",
+      "reportAnchor": "Förankrat i första rapporten · {{date}}",
+      "reportMark": "Första rapporten {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5788,6 +5790,8 @@
       "openEvidence": "Öppna bevis",
       "compareEvent": "Före / efter",
       "compareEventLocked": "Före / efter · Pro",
+      "compareReport": "Bilder kring rapportdatumet",
+      "compareReportLocked": "Bilder kring rapportdatumet · Pro",
       "compareSearching": "Söker bilder före och efter {{date}}…",
       "compareNoAfter": "Ingen klar bild sedan {{date}} ännu.",
       "compareNoAfterWindow": "Ingen klar bild under de {{days}} dagarna efter {{date}}.",

@@ -9,7 +9,7 @@ import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { t, getCurrentLanguageTag } from '@/services/i18n';
 import { loadArchiveImage } from '@/services/orbital/archive-image';
 import { IMAGE_CREDIT, sceneCredit } from '@/services/orbital/credits';
-import type { EventPair } from '@/services/orbital/event-imagery';
+import type { EventAnchor, EventAnchorKind, EventPair } from '@/services/orbital/event-imagery';
 import { isFirmsDetection, type FireDetectionPopupData } from '@/services/orbital/fire-mosaic';
 import type { ImageryTarget, ObjectImagery } from '@/services/orbital/object-imagery';
 import { isSceneStillProcessing } from '@/services/orbital/scene-processing';
@@ -76,24 +76,32 @@ export function imageryTargetFor(type: string, data: unknown): ImageryTarget | n
 const validTime = (ms: number): number | null => (Number.isFinite(ms) && ms > 0 ? ms : null);
 
 /**
- * The time a dated event happened, for the before/after around it (#10713 unit 2), or null for objects
+ * The anchor time and meaning for imagery comparison (#10713 unit 2, #12253), or null for objects
  * with no single date: sites (conflict zones included), and every popup without an imagery row. Outages
  * have no row: their point is the country's centroid, not the place that went dark.
  */
-export function eventTimeFor(type: string, data: unknown): number | null {
+export function eventAnchorFor(type: string, data: unknown): EventAnchor | null {
   if (!imageryTargetFor(type, data)) return null;
   switch (type) {
     case 'iranEvent': {
       const { timestamp } = data as EventPointData;
-      return timestamp === undefined ? null : validTime(typeof timestamp === 'number' || /^\d+$/.test(timestamp) ? Number(timestamp) : Date.parse(timestamp));
+      const ms = timestamp === undefined ? null : validTime(typeof timestamp === 'number' || /^\d+$/.test(timestamp) ? Number(timestamp) : Date.parse(timestamp));
+      return ms === null ? null : { kind: 'occurrence', timeMs: ms };
     }
-    case 'natEvent':
-      return validTime(new Date((data as NaturalEvent).date).getTime());
-    case 'fireDetection':
-      return validTime((data as FireDetectionPopupData).detected_at!);
+    case 'natEvent': {
+      const { startedAt, date } = data as NaturalEvent;
+      const ms = (startedAt ? validTime(new Date(startedAt).getTime()) : null) ?? validTime(new Date(date).getTime());
+      return ms === null ? null : { kind: 'occurrence', timeMs: ms };
+    }
+    case 'fireDetection': {
+      const ms = validTime((data as FireDetectionPopupData).detected_at!);
+      return ms === null ? null : { kind: 'occurrence', timeMs: ms };
+    }
     case 'news': {
-      const { timestamp } = data as NewsLocationMarker;
-      return timestamp ? validTime(new Date(timestamp).getTime()) : null;
+      const { firstSeen, timestamp } = data as NewsLocationMarker;
+      const ms = (firstSeen ? validTime(new Date(firstSeen).getTime()) : null)
+        ?? (timestamp ? validTime(new Date(timestamp).getTime()) : null);
+      return ms === null ? null : { kind: 'report', timeMs: ms };
     }
     default:
       return null;
@@ -149,13 +157,15 @@ export const formatDay = (ms: number) => new Intl.DateTimeFormat(getCurrentLangu
 /** Before/after is Pro (#10713 tier table): Pro opens it, everyone else sees where it is unlocked. */
 export type EventCompareAccess = 'open' | 'locked';
 
-function renderEventCompare(access: EventCompareAccess | null): string {
+function renderEventCompare(access: EventCompareAccess | null, kind: EventAnchorKind = 'occurrence'): string {
+  const openKey = kind === 'report' ? 'compareReport' : 'compareEvent';
+  const lockedKey = kind === 'report' ? 'compareReportLocked' : 'compareEventLocked';
   if (access === 'open') {
-    return `<button type="button" class="popup-imagery-open popup-imagery-compare" data-orbital-event-compare>${label('compareEvent')}</button>
+    return `<button type="button" class="popup-imagery-open popup-imagery-compare" data-orbital-event-compare>${label(openKey)}</button>
       <span class="popup-imagery-status" data-orbital-event-status hidden></span>`;
   }
   if (access === 'locked') {
-    return `<a class="popup-imagery-compare-locked" href="/pro#pricing" target="_blank" rel="noopener" data-orbital-event-compare-locked>${label('compareEventLocked')}</a>`;
+    return `<a class="popup-imagery-compare-locked" href="/pro#pricing" target="_blank" rel="noopener" data-orbital-event-compare-locked>${label(lockedKey)}</a>`;
   }
   return '';
 }
@@ -169,7 +179,13 @@ function renderCredit(imagery: ObjectImagery, showNextPass: boolean): string {
   return credits.map((credit) => `<span class="popup-imagery-source">${escapeHtml(credit)}</span>`).join('');
 }
 
-export function renderImageryDetails(imagery: ObjectImagery, nowMs: number, showNextPass = true, eventCompare: EventCompareAccess | null = null): string {
+export function renderImageryDetails(
+  imagery: ObjectImagery,
+  nowMs: number,
+  showNextPass = true,
+  eventCompare: EventCompareAccess | null = null,
+  anchorKind: EventAnchorKind = 'occurrence',
+): string {
   const latestMs = imagery.latest ? Date.parse(imagery.latest.datetime) : NaN;
   const stale = Number.isFinite(latestMs) && nowMs - latestMs > IMAGE_STALE_MS;
   const latest = imagery.latest && Number.isFinite(latestMs)
@@ -185,7 +201,7 @@ export function renderImageryDetails(imagery: ObjectImagery, nowMs: number, show
     ${renderChangeFlagRow(imagery)}
     <div class="popup-imagery-actions">
       <button type="button" class="popup-imagery-open" data-orbital-open-evidence>${label('openEvidence')}</button>
-      ${renderEventCompare(eventCompare)}
+      ${renderEventCompare(eventCompare, anchorKind)}
     </div>`;
 }
 
@@ -202,9 +218,9 @@ const loadFindEventPair: FindEventPair = (...args) =>
   import('@/services/orbital/event-imagery').then(({ findEventPair }) => findEventPair(...args));
 
 export interface EventCompareHooks {
-  eventMs: number;
+  anchor: EventAnchor;
   access: EventCompareAccess;
-  onOpen: (target: ImageryTarget, eventMs: number, pair: Extract<EventPair, { status: 'ok' }>) => void;
+  onOpen: (target: ImageryTarget, anchor: EventAnchor, pair: Extract<EventPair, { status: 'ok' }>) => void;
   findPair?: FindEventPair;
 }
 
@@ -233,7 +249,7 @@ function bindEventCompare(body: HTMLElement, target: ImageryTarget, hooks: Image
   const button = body.querySelector<HTMLButtonElement>('[data-orbital-event-compare]');
   const status = body.querySelector<HTMLElement>('[data-orbital-event-status]');
   if (!compare || !button || !status) return;
-  const date = formatDay(compare.eventMs);
+  const date = formatDay(compare.anchor.timeMs);
   const say = (text: string) => {
     status.textContent = text;
     status.hidden = false;
@@ -244,15 +260,15 @@ function bindEventCompare(body: HTMLElement, target: ImageryTarget, hooks: Image
     say(t('orbitalWatch.popup.compareSearching', { date }));
     const find = compare.findPair ?? loadFindEventPair;
     const nowMs = (hooks.now ?? Date.now)();
-    void find(target.point, compare.eventMs, nowMs, { signal }).catch((): EventPair => ({ status: 'failed' })).then((pair) => {
+    void find(target.point, compare.anchor.timeMs, nowMs, { signal }).catch((): EventPair => ({ status: 'failed' })).then((pair) => {
       if (signal.aborted) return;
       button.disabled = false;
       if (pair.status === 'ok') {
         status.hidden = true;
-        compare.onOpen(target, compare.eventMs, pair);
+        compare.onOpen(target, compare.anchor, pair);
         return;
       }
-      say(pair.status === 'none' ? noPairText(pair, compare.eventMs, nowMs, date) : t('orbitalWatch.popup.compareFailed'));
+      say(pair.status === 'none' ? noPairText(pair, compare.anchor.timeMs, nowMs, date) : t('orbitalWatch.popup.compareFailed'));
     });
   });
 }
@@ -267,7 +283,7 @@ export function mountImageryRow(root: HTMLElement, target: ImageryTarget, hooks:
   const showNextPass = !(target.kind === 'point' && target.ownNextPass);
   let early: ObjectImagery | null = null;
   const paint = async (imagery: ObjectImagery) => {
-    setTrustedHtml(body, trustedHtml(renderImageryDetails(imagery, (hooks.now ?? Date.now)(), showNextPass, hooks.eventCompare?.access ?? null), 'imagery row markup escapes every value'));
+    setTrustedHtml(body, trustedHtml(renderImageryDetails(imagery, (hooks.now ?? Date.now)(), showNextPass, hooks.eventCompare?.access ?? null, hooks.eventCompare?.anchor.kind ?? 'occurrence'), 'imagery row markup escapes every value'));
     body.querySelector('[data-orbital-open-evidence]')?.addEventListener('click', () => hooks.onOpenEvidence(target));
     bindEventCompare(body, target, hooks, controller.signal);
     hooks.onLayout();

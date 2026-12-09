@@ -3,7 +3,7 @@ import { ArchiveImageError, type LoadedArchiveImage } from '@/services/orbital/a
 import type { ArchiveFailure } from '@/services/orbital/archive-result';
 import type { ImagingProfileId } from '@/services/orbital/archive-stac';
 import type { DailyMosaicRow, GeostationaryRow } from '@/services/orbital/archive-gibs';
-import type { EventPair } from '@/services/orbital/event-imagery';
+import type { EventAnchor, EventPair } from '@/services/orbital/event-imagery';
 import { DEFAULT_CROP_HALF_SIZE_KM } from '@/services/orbital/crop-url';
 import { isSceneStillProcessing } from '@/services/orbital/scene-processing';
 import { describePointCondition, type MatchedAcquisition, type OrbitalEvidence } from '@/services/orbital/match';
@@ -60,8 +60,8 @@ export interface ImageViewerSubject {
   timeZone?: string;
   /** Where the compare history window ends; `nowMs` when absent. Set when the window is anchored on an event. */
   historyEndMs?: number;
-  /** The time of the map event the before/after is anchored on. */
-  eventMs?: number;
+  /** The anchor time and meaning (occurrence vs report) the compare view is anchored on. */
+  eventAnchor?: EventAnchor;
 }
 
 export interface ViewerDependencies {
@@ -541,7 +541,7 @@ export class OrbitalImageViewer {
         reticle(),
         h('span', { className: 'oiv-chip oiv-chip-before' }, labels.get(before.key)!),
         h('span', { className: 'oiv-chip oiv-chip-after' }, labels.get(after.key)!)),
-      this.subject.eventMs === undefined ? null : h('p', { className: 'oiv-label oiv-event' }, this.eventMark),
+      this.subject.eventAnchor === undefined ? null : h('p', { className: 'oiv-label oiv-event' }, this.anchorLabel),
       h('input', { type: 'range', min: '0', max: '100', value: String(this.dividerPct), className: 'oiv-divider', 'aria-label': t('orbitalWatch.viewer.divider'), dataset: { action: 'divider' } }),
       h('p', { className: 'oiv-credit' }, before.credit === after.credit ? after.credit : `${before.credit} · ${after.credit}`));
   }
@@ -593,8 +593,16 @@ export class OrbitalImageViewer {
       scene.sunElevationDeg !== null ? metaCell(t('orbitalWatch.viewer.metaSun'), scene.sunElevationDeg.toFixed(0), '°') : null);
   }
 
-  private get eventMark(): string {
-    return t('orbitalWatch.viewer.eventMark', { date: chipDate(this.subject.eventMs!, this.timeZone) });
+  private get anchorLabel(): string {
+    const { timeMs, kind } = this.subject.eventAnchor!;
+    const date = chipDate(timeMs, this.timeZone);
+    return t(kind === 'report' ? 'orbitalWatch.viewer.reportAnchor' : 'orbitalWatch.viewer.eventMark', { date });
+  }
+
+  private get anchorMark(): string {
+    const { timeMs, kind } = this.subject.eventAnchor!;
+    const date = chipDate(timeMs, this.timeZone);
+    return t(kind === 'report' ? 'orbitalWatch.viewer.reportMark' : 'orbitalWatch.viewer.eventMark', { date });
   }
 
   private renderDates(): DomChild[] {
@@ -603,17 +611,17 @@ export class OrbitalImageViewer {
     const labels = compareDateLabels(visibleScenes, this.timeZone);
     const pickedKey = this.compareKey;
     const hidden = this.hiddenCloudyCount;
-    const { eventMs } = this.subject;
+    const anchorMs = this.subject.eventAnchor?.timeMs;
     const items: DomChild[] = others.map((scene) => h('li', null, h('button', {
       type: 'button',
       className: 'oiv-date',
       'aria-pressed': String(scene.key === pickedKey),
       dataset: { action: 'compare-date', key: scene.key },
     }, h('span', null, labels.get(scene.key)!), cloudWord(scene) ? h('span', { className: 'oiv-date-cloud' }, cloudWord(scene)!) : null)));
-    if (eventMs !== undefined && others.length > 0) {
-      // Dates run newest first; the event mark sits where the list crosses the event time.
-      const at = others.findIndex((scene) => scene.timeMs < eventMs);
-      items.splice(at === -1 ? items.length : at, 0, h('li', { className: 'oiv-date-event', role: 'separator' }, this.eventMark));
+    if (anchorMs !== undefined && others.length > 0) {
+      // Dates run newest first; the anchor mark sits where the list crosses the anchor time.
+      const at = others.findIndex((scene) => scene.timeMs < anchorMs);
+      items.splice(at === -1 ? items.length : at, 0, h('li', { className: 'oiv-date-event', role: 'separator' }, this.anchorMark));
     }
     return [
       h('p', { className: 'oiv-label oiv-side-label' }, t('orbitalWatch.viewer.compareDates')),
@@ -691,8 +699,8 @@ export function openOrbitalImageViewer(subject: ImageViewerSubject, returnFocusT
 
 export type ViewableImage = { kind: 'acquisition' | 'mosaic' | 'frame'; key: string };
 
-/** The viewer subject for a before/after anchored on a map event: it opens on the scene after the event, beside the one before. */
-export function subjectForEvent(point: GeoPoint, eventMs: number, pair: Extract<EventPair, { status: 'ok' }>, nowMs: number): ImageViewerSubject {
+/** The viewer subject for a compare anchored on a map event or report: opens on the later scene beside the earlier one. */
+export function subjectForEvent(point: GeoPoint, anchor: EventAnchor, pair: Extract<EventPair, { status: 'ok' }>, nowMs: number): ImageViewerSubject {
   return {
     point,
     nowMs,
@@ -700,7 +708,7 @@ export function subjectForEvent(point: GeoPoint, eventMs: number, pair: Extract<
     scenes: pair.scenes.map(sceneFromAcquisition),
     historyProfile: pair.profileId,
     historyEndMs: pair.windowEndMs,
-    eventMs,
+    eventAnchor: anchor,
     timeZone: 'UTC',
   };
 }
