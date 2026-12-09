@@ -91,6 +91,7 @@ describe('claude-plugin bundle', () => {
     assert.equal(codex.skills, './skills/');
     assert.equal(codex.mcpServers, './.mcp.json');
     assert.equal(codex.interface?.websiteURL, 'https://www.worldmonitor.app');
+    assert.equal(typeof codex.interface?.logo, 'string', 'Codex manifest declares interface.logo');
     assert.ok(existsSync(join(PLUGIN, codex.interface.logo.replace(/^\.\//, ''))), 'Codex logo path resolves');
   });
 
