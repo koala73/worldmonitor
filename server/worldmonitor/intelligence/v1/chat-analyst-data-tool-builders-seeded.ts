@@ -52,7 +52,7 @@ export function buildCo2Monitoring(data: unknown, input: DatasetBuildInput): str
   const lines = [`Greenhouse gas concentrations from NOAA's Global Monitoring Laboratory. ${snapshotLine(input.fetchedAt)}`.trim()];
   lines.push(
     `Carbon dioxide at ${station}, daily mean for ${utcDay(num(m.measuredAt))}: ${ppm.toFixed(2)} ppm`
-      + `${yearAgo !== null ? `, ${movedFrom(ppm, yearAgo, 2, ' ppm')} on the same day a year earlier` : ''}`
+      + `${yearAgo !== null ? `, ${movedFrom(ppm, yearAgo, 2, ' ppm')} about a year earlier` : ''}`
       + `${preIndustrial !== null ? `, against about ${int(preIndustrial)} ppm before industrialisation` : ''}.`,
   );
   if (growth !== null) lines.push(`The global annual mean of carbon dioxide rose ${growth.toFixed(2)} ppm from the year before to the latest full year.`);
@@ -153,7 +153,7 @@ const MAX_NAMED_SHIPS = 6;
 
 function mbd(v: unknown): string | null {
   const n = num(v);
-  return n === null ? null : `${n.toFixed(2)} mb/d`;
+  return n === null ? null : n.toFixed(2);
 }
 
 function flowLine(label: string, day: unknown, week: unknown, prewar?: unknown): string | null {
@@ -220,11 +220,9 @@ export function buildHormuzMonitor(data: unknown, input: DatasetBuildInput): str
   const sanctioned = num(h.sanctionedCrossings24h);
   // The seeder writes a count of 0 and no source when the sanctions list did not load.
   const sanctionsSource = clean(h.sanctionsSource, 60);
+  const named = crossings.filter((c) => c.sanctioned === true).slice(0, MAX_NAMED_SHIPS).map(shipName);
   if (sanctioned !== null && sanctionsSource) {
-    const named = crossings.filter((c) => c.sanctioned === true).slice(0, MAX_NAMED_SHIPS).map(shipName);
-    lines.push(
-      `Crossings by ships on a sanctions list (${sanctionsSource}): ${int(sanctioned)} in the last 24 hours${named.length ? `: ${named.join(', ')}` : ''}.`,
-    );
+    lines.push(`Crossings by ships on a sanctions list (${sanctionsSource}): ${int(sanctioned)} in the last 24 hours.`);
   } else {
     lines.push('The sanctions check did not run for this snapshot: sanctioned crossings are not known.');
   }
@@ -235,6 +233,8 @@ export function buildHormuzMonitor(data: unknown, input: DatasetBuildInput): str
         + `${num(bab.oil7dAvgMbd) !== null ? `; oil ${num(bab.oil7dAvgMbd)!.toFixed(2)} mb/d 7-day average` : ''}.`,
     );
   }
+  // Last, so a block cut to the size cap loses ship names before the count.
+  if (sanctioned !== null && sanctionsSource && named.length) lines.push(`Sanctioned ships that crossed: ${named.join(', ')}.`);
   return lines.join('\n');
 }
 
@@ -273,10 +273,15 @@ interface FuelCountry {
   diesel: FuelPrice | null;
 }
 
-function fuelPart(label: string, p: FuelPrice | null, currency: string): string | null {
+function fuelSource(p: FuelPrice): string {
+  return `(${p.source || 'source not given'}, ${p.observed ? `observed ${p.observed}` : 'observation date not given'})`;
+}
+
+function fuelPart(label: string, p: FuelPrice | null, currency: string, ownSource: boolean): string | null {
   if (!p) return null;
   return `${label}${p.grade ? ` ${p.grade}` : ''} ${currency} ${p.local.toFixed(2)}${p.usd !== null && currency !== 'USD' ? ` ($${p.usd.toFixed(2)})` : ''}`
-    + `${p.week !== null ? `, ${p.week === 0 ? 'unchanged' : `${p.week > 0 ? 'up' : 'down'} ${Math.abs(p.week).toFixed(1)}%`} in US dollars since the previous snapshot` : ''}`;
+    + `${p.week !== null ? `, ${p.week === 0 ? 'unchanged' : `${p.week > 0 ? 'up' : 'down'} ${Math.abs(p.week).toFixed(1)}%`} in US dollars since the previous snapshot` : ''}`
+    + `${ownSource ? ` ${fuelSource(p)}` : ''}`;
 }
 
 export function buildFuelPrices(data: unknown, input: DatasetBuildInput): string | null {
@@ -306,9 +311,9 @@ export function buildFuelPrices(data: unknown, input: DatasetBuildInput): string
     return lines.join('\n');
   }
   const rowLines = listed.map((c) => {
-    const parts = [fuelPart('petrol', c.petrol, c.currency), fuelPart('diesel', c.diesel, c.currency)].filter(Boolean);
-    const p = c.petrol ?? c.diesel!;
-    return `- ${countryName(c.code)}: ${parts.join('; ')} (${p.source || 'source not given'}, ${p.observed ? `observed ${p.observed}` : 'observation date not given'})`;
+    const shared = !c.petrol || !c.diesel || (c.petrol.source === c.diesel.source && c.petrol.observed === c.diesel.observed);
+    const parts = [fuelPart('petrol', c.petrol, c.currency, !shared), fuelPart('diesel', c.diesel, c.currency, !shared)].filter(Boolean);
+    return `- ${countryName(c.code)}: ${parts.join('; ')}${shared ? ` ${fuelSource(c.petrol ?? c.diesel!)}` : ''}`;
   });
   return fitRows(lines, rowLines, `countries in ${scopeLabel(input.scope!)}`, MAX_FUEL_ROWS, listed.length).join('\n');
 }

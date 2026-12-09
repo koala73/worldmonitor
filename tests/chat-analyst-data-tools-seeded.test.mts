@@ -18,6 +18,7 @@ import {
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-data-tools.ts';
 import {
   MAX_DATASET_BLOCK_CHARS,
+  capLines,
   loadAnalystDatasetBlocks,
   type DatasetBuildInput,
   type DatasetRead,
@@ -70,7 +71,7 @@ describe('the router picks the new blocks by the MCP dataset names', () => {
 describe('buildCo2Monitoring', () => {
   it('gives the Mauna Loa reading, the year-on-year change and the growth of the annual mean', () => {
     const text = buildCo2Monitoring(payload('climate:co2-monitoring:v1'), input('What is the CO2 level now?'))!;
-    assert.match(text, /Carbon dioxide at Mauna Loa, Hawaii, daily mean for 2026-12-05: 431\.89 ppm, up 4\.77 ppm from 427\.12 ppm on the same day a year earlier, against about 280 ppm before industrialisation\./);
+    assert.match(text, /Carbon dioxide at Mauna Loa, Hawaii, daily mean for 2026-12-05: 431\.89 ppm, up 4\.77 ppm from 427\.12 ppm about a year earlier, against about 280 ppm before industrialisation\./);
     assert.match(text, /rose 2\.84 ppm from the year before to the latest full year/);
     assert.match(text, /2026-10 426\.69 \(\+1\.82\)/);
   });
@@ -147,16 +148,17 @@ describe('buildHormuzMonitor', () => {
 
   it('gives each oil route against its pre-war level and says the strait row undercounts', () => {
     const text = buildHormuzMonitor(data(), input('How much oil is leaving the Gulf?'))!;
-    assert.match(text, /- Through the strait: 0\.35 mb\/d last 24 hours, 0\.48 mb\/d 7-day average \(2% of the pre-war 20\.0\)/);
-    assert.match(text, /- Fujairah pipeline bypass loadings: 0\.00 mb\/d last 24 hours, 2\.63 mb\/d 7-day average \(219% of the pre-war 1\.2\)/);
-    assert.match(text, /- Total measured: 0\.35 mb\/d last 24 hours, 4\.82 mb\/d 7-day average \(23% of the pre-war 21\.2\)/);
+    assert.match(text, /- Through the strait: 0\.35 last 24 hours, 0\.48 7-day average \(2% of the pre-war 20\.0\)/);
+    assert.match(text, /- Fujairah pipeline bypass loadings: 0\.00 last 24 hours, 2\.63 7-day average \(219% of the pre-war 1\.2\)/);
+    assert.match(text, /- Total measured: 0\.35 last 24 hours, 4\.82 7-day average \(23% of the pre-war 21\.2\)/);
     assert.match(text, /not cargo records\. Most large tankers have crossed with AIS off/);
     assert.match(text, /crude 0 barrels, refined and petrochemical products 348,168 barrels/);
   });
 
   it('names the ships on a sanctions list, and says when the check did not run', () => {
     const text = buildHormuzMonitor(data(), input('Did sanctioned tankers cross Hormuz?'))!;
-    assert.match(text, /: 3 in the last 24 hours: FORTUNE GAS \(LPG Tanker, PA flag\), ALEXANDRA \(Oil Products Tanker, HK flag\), YOUNES \(General Cargo, GM flag\)\./);
+    assert.match(text, /: 3 in the last 24 hours\./);
+    assert.match(text, /\nSanctioned ships that crossed: FORTUNE GAS \(LPG Tanker, PA flag\), ALEXANDRA \(Oil Products Tanker, HK flag\), YOUNES \(General Cargo, GM flag\)\.$/);
     const unchecked = data();
     unchecked.hormuz.sanctionedCrossings24h = null;
     assert.match(buildHormuzMonitor(unchecked, input('sanctioned'))!, /The sanctions check did not run for this snapshot/);
@@ -166,6 +168,16 @@ describe('buildHormuzMonitor', () => {
     const text2 = buildHormuzMonitor(unloaded, input('sanctioned'))!;
     assert.match(text2, /The sanctions check did not run for this snapshot/);
     assert.doesNotMatch(text2, /Crossings by ships on a sanctions list/);
+  });
+
+  it('keeps the sanctions count when long ship names push the block past the cap', () => {
+    const long = data();
+    long.hormuz.sanctionedCrossings24h = 6;
+    long.hormuz.recentCrossings.slice(0, 6).forEach((c: Record<string, unknown>, i: number) => {
+      Object.assign(c, { sanctioned: true, name: `${'VERY LONG TANKER NAME '.repeat(2)}${i}`.slice(0, 40), category: 'Crude Oil Tanker Very Large Long', flag: 'PA' });
+    });
+    const capped = capLines(buildHormuzMonitor(long, input('Did sanctioned tankers cross Hormuz?'))!, MAX_DATASET_BLOCK_CHARS);
+    assert.match(capped, /Crossings by ships on a sanctions list \(OFAC\/US-CSL\/SEMA \(WorldMonitor\)\): 6 in the last 24 hours\./);
   });
 
   it('gives Bab el-Mandeb traffic too', () => {
@@ -196,6 +208,12 @@ describe('buildFuelPrices', () => {
   it('gives a named country its local and dollar price, the weekly change and its own observation date', () => {
     const text = buildFuelPrices(data(), input('What does petrol cost in Malaysia?'))!;
     assert.match(text, /- Malaysia: petrol RON95 MYR 3\.42 \(\$0\.82\), down 2\.5% in US dollars since the previous snapshot; diesel Euro5 MYR 4\.42 \(\$1\.06\), down 2\.2% in US dollars since the previous snapshot \(data\.gov\.my, observed 2026-12-03\)/);
+  });
+
+  it('gives each fuel its own source and date when they differ', () => {
+    const mixed = data();
+    mixed.countries.find((c: { code: string }) => c.code === 'MY').diesel.observedAt = '2026-11-26';
+    assert.match(buildFuelPrices(mixed, input('What does petrol cost in Malaysia?'))!, /- Malaysia: petrol RON95 MYR 3\.42 \(\$0\.82\), down 2\.5% in US dollars since the previous snapshot \(data\.gov\.my, observed 2026-12-03\); diesel Euro5 MYR 4\.42 \(\$1\.06\), down 2\.2% in US dollars since the previous snapshot \(data\.gov\.my, observed 2026-11-26\)$/m);
   });
 
   it('gives no weekly change where the row has none, and says when a country is not covered', () => {
