@@ -9,7 +9,11 @@ vi.mock('@/services/supply-chain', () => ({
   refreshChokepointStatusAfterHydration: async () => null,
 }));
 
+import { EventHandlerManager } from '@/app/event-handlers';
+import { PanelLayoutManager } from '@/app/panel-layout';
 import { ChokepointStripPanel } from '@/components/ChokepointStripPanel';
+import type { Panel } from '@/components/Panel';
+import type { PanelConfig } from '@/types';
 import { SupplyChainPanel } from '@/components/SupplyChainPanel';
 import { mountEmbedChokepointStrip } from '@/embed/panels/chokepoint-strip';
 import { initTestI18n } from './helpers/i18n.mts';
@@ -126,37 +130,96 @@ describe('ChokepointStripPanel chip activation', () => {
     expect(root.querySelector('button.wm-embed-cp-chip')).toBeNull();
   });
 
-  it('opens and expands the matching card in SupplyChainPanel when the event is bridged', async () => {
+  it('runs the production path: chip -> EventHandlerManager -> PanelLayoutManager -> deferred mount delivery', async () => {
     const strip = new ChokepointStripPanel();
-    const supplyChain = new SupplyChainPanel();
-    document.body.append(strip.getElement(), supplyChain.getElement());
-
-    let panelEnabled = false;
-    supplyChain.toggle(false);
-
+    document.body.append(strip.getElement());
     await strip.fetchData();
-    supplyChain.updateChokepointStatus(response);
     await vi.advanceTimersByTimeAsync(151);
 
-    const listener = (ev: Event) => {
-      const id = (ev as CustomEvent<{ chokepointId?: string }>).detail?.chokepointId;
-      if (!id) return;
-      panelEnabled = true;
-      supplyChain.toggle(true);
-      supplyChain.setCollapsed(false);
-      supplyChain.openChokepoint(id);
+    const panelSettings: Record<string, PanelConfig> = {
+      'supply-chain': { name: 'Supply Chain', enabled: false, priority: 1 },
     };
-    window.addEventListener('wm:open-supply-chain-chokepoint', listener);
+    const ctx = { isDestroyed: false, container: document.createElement('div'), panels: {} as Record<string, Panel>, panelSettings };
+    const primeVisiblePanelData = vi.fn();
+    const layout = Object.create(PanelLayoutManager.prototype) as PanelLayoutManager;
+    Reflect.set(layout, 'ctx', ctx);
+    Reflect.set(layout, 'pendingSupplyChainChokepointId', null);
+    Reflect.set(layout, 'callbacks', { primeVisiblePanelData });
+    Reflect.set(layout, 'observePanelForHydration', () => {});
+    Reflect.set(layout, 'scheduleHydrationForPanelElement', () => {});
+    Reflect.set(layout, 'activeTab', () => null);
+
+    const revealed: string[] = [];
+    const onReveal = (ev: Event) => revealed.push((ev as CustomEvent<{ panelId?: string }>).detail?.panelId ?? '');
+    window.addEventListener('wm:reveal-panel', onReveal);
+
+    const exitMapFullscreen = vi.fn();
+    // Same wiring as App.ts: the handler's focus callback is the layout's method.
+    const manager = new EventHandlerManager(ctx as never, {
+      focusSupplyChainChokepoint: (id: string) => layout.focusSupplyChainChokepoint(id),
+    } as never);
+    Reflect.set(manager, 'applyPanelSettings', () => {});
+    (manager as unknown as { setupEventListeners(): void }).setupEventListeners();
+    Reflect.set(manager, 'exitMapFullscreen', exitMapFullscreen);
+
     try {
+      // The Supply Chain panel is disabled and not mounted yet.
       strip.getElement().querySelector<HTMLButtonElement>('button.cp-chip[data-cp="suez"]')!.click();
-      expect(panelEnabled).toBe(true);
+      expect(panelSettings['supply-chain']!.enabled).toBe(true);
+      expect(exitMapFullscreen).toHaveBeenCalledOnce();
+      expect(revealed).toEqual(['supply-chain']);
+      expect(Reflect.get(layout, 'pendingSupplyChainChokepointId')).toBe('suez');
+
+      // The deferred panel mounts with saved collapsed state; delivery happens in afterPanelMounted.
+      const supplyChain = new SupplyChainPanel();
+      document.body.append(supplyChain.getElement());
+      supplyChain.updateChokepointStatus(response);
+      await vi.advanceTimersByTimeAsync(151);
+      supplyChain.setCollapsed(true);
+      ctx.panels['supply-chain'] = supplyChain;
+      (layout as unknown as { afterPanelMounted(key: string, panel: Panel): void }).afterPanelMounted('supply-chain', supplyChain);
+
+      expect(Reflect.get(layout, 'pendingSupplyChainChokepointId')).toBeNull();
+      expect(supplyChain.isCollapsed()).toBe(false);
       const card = supplyChain.getElement().querySelector<HTMLElement>('.trade-restriction-card[data-cp-id="suez"]');
       expect(card?.classList.contains('expanded')).toBe(true);
       expect(card?.querySelector('.trade-restriction-header')?.getAttribute('aria-expanded')).toBe('true');
-    } finally {
-      window.removeEventListener('wm:open-supply-chain-chokepoint', listener);
-      strip.destroy();
+      expect(primeVisiblePanelData).toHaveBeenCalled();
+
+      // Once mounted, a second chip opens the other card immediately.
+      strip.getElement().querySelector<HTMLButtonElement>('button.cp-chip[data-cp="hormuz_strait"]')!.click();
+      expect(supplyChain.getElement().querySelector('.trade-restriction-card[data-cp-id="hormuz_strait"]')?.classList.contains('expanded')).toBe(true);
+      expect(Reflect.get(layout, 'pendingSupplyChainChokepointId')).toBeNull();
       supplyChain.destroy();
+    } finally {
+      window.removeEventListener('wm:reveal-panel', onReveal);
+      manager.destroy();
+      strip.destroy();
+    }
+  });
+
+  it('does nothing when the Supply Chain panel cannot be enabled', async () => {
+    const strip = new ChokepointStripPanel();
+    document.body.append(strip.getElement());
+    await strip.fetchData();
+    await vi.advanceTimersByTimeAsync(151);
+
+    const focusSupplyChainChokepoint = vi.fn();
+    const exitMapFullscreen = vi.fn();
+    // A variant without the panel: enablePanelById finds no config and refuses.
+    const manager = new EventHandlerManager({ isDestroyed: false, container: document.createElement('div'), panels: {}, panelSettings: {} } as never, {
+      focusSupplyChainChokepoint,
+    } as never);
+    Reflect.set(manager, 'applyPanelSettings', () => {});
+    (manager as unknown as { setupEventListeners(): void }).setupEventListeners();
+    Reflect.set(manager, 'exitMapFullscreen', exitMapFullscreen);
+    try {
+      strip.getElement().querySelector<HTMLButtonElement>('button.cp-chip[data-cp="suez"]')!.click();
+      expect(focusSupplyChainChokepoint).not.toHaveBeenCalled();
+      expect(exitMapFullscreen).not.toHaveBeenCalled();
+    } finally {
+      manager.destroy();
+      strip.destroy();
     }
   });
 });

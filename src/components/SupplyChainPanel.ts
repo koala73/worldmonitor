@@ -64,6 +64,8 @@ function hasPublishedTransitCount(ts?: { todayTotal?: number; todayCountsAvailab
   return ts.todayCountsAvailable ?? ((ts.todayTotal ?? 0) > 0);
 }
 
+const QUEUED_OPEN_MAX_WAIT_MS = 30_000;
+
 function formatCalendarDate(isoDate: string | null | undefined): string {
   if (!isoDate) return '';
   const observed = new Date(`${isoDate}T00:00:00Z`);
@@ -100,6 +102,12 @@ export class SupplyChainPanel extends Panel {
   private expandedChokepoint: string | null = null;
   private pendingFocusChokepoint: string | null = null;
   private pendingScrollChokepoint: string | null = null;
+  /**
+   * An open requested before chokepoint cards exist. When data lands, focus and scroll
+   * move to the card only if the reader is still waiting: within QUEUED_OPEN_MAX_WAIT_MS
+   * and with focus still where it was at the request (or inside this panel).
+   */
+  private queuedOpen: { requestedAt: number; focusAnchor: Element | null } | null = null;
   private transitChart = new TransitChart();
   private chartObserver: MutationObserver | null = null;
   private chartMountTimer: ReturnType<typeof setTimeout> | null = null;
@@ -169,6 +177,8 @@ export class SupplyChainPanel extends Panel {
         if (tabId !== this.activeTab) {
           this.clearTransitChart();
           this.pendingScrollChokepoint = null;
+          this.pendingFocusChokepoint = null;
+          this.queuedOpen = null;
           this.activeTab = tabId;
           this.render();
         }
@@ -188,6 +198,7 @@ export class SupplyChainPanel extends Panel {
         this.expandedChokepoint = newId;
         this.pendingFocusChokepoint = card.dataset.cpId ?? null;
         this.pendingScrollChokepoint = null;
+        this.queuedOpen = null;
         this.render();
       }
     });
@@ -238,7 +249,29 @@ export class SupplyChainPanel extends Panel {
     this.expandedChokepoint = resolved;
     this.pendingFocusChokepoint = resolved;
     this.pendingScrollChokepoint = resolved;
+    this.queuedOpen = { requestedAt: Date.now(), focusAnchor: document.activeElement };
     this.renderFromUser();
+  }
+
+  /**
+   * Settle a queued open once cards are rendered: keep its focus and scroll only while the
+   * reader is still waiting for it, so a late or retried load never moves focus away from
+   * whatever the reader has gone on to do. The card stays expanded either way.
+   */
+  private settleQueuedOpen(): void {
+    const queued = this.queuedOpen;
+    if (!queued) return;
+    if (!this.content.querySelector('.trade-restriction-card')) return;
+    this.queuedOpen = null;
+    const active = document.activeElement;
+    const focusMoved = active !== null
+      && active !== document.body
+      && active !== queued.focusAnchor
+      && !this.element.contains(active);
+    if (focusMoved || Date.now() - queued.requestedAt > QUEUED_OPEN_MAX_WAIT_MS) {
+      this.pendingFocusChokepoint = null;
+      this.pendingScrollChokepoint = null;
+    }
   }
 
   private scrollPendingChokepointIntoView(): void {
@@ -402,6 +435,7 @@ export class SupplyChainPanel extends Panel {
       <div class="economic-content">${contentHtml}</div>
     `, 'legacy Panel.setContent() migration');
     const afterUpdate = (): void => {
+      this.settleQueuedOpen();
       this.scrollPendingChokepointIntoView();
       this.restoreChokepointHeaderFocus();
       for (const trigger of this.content.querySelectorAll<HTMLElement>('.sc-scenario-trigger')) {

@@ -100,10 +100,24 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-25T06:00:00Z'));
 });
 
+const originalScrollIntoView = Element.prototype.scrollIntoView;
+
 afterEach(() => {
+  Element.prototype.scrollIntoView = originalScrollIntoView;
+  document.body.replaceChildren();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+function spyOnScrolls(): HTMLElement[] {
+  const scrolled: HTMLElement[] = [];
+  Element.prototype.scrollIntoView = function (this: HTMLElement) { scrolled.push(this); };
+  return scrolled;
+}
+
+function hormuzHeader(panel: SupplyChainPanel): HTMLElement | null {
+  return panel.getElement().querySelector<HTMLElement>('[data-cp-id="hormuz_strait"] .trade-restriction-header');
+}
 
 describe('SupplyChainPanel.openChokepoint and id keying', () => {
   it('keys cards by chokepoint id and opens the matching card from another tab', async () => {
@@ -202,5 +216,71 @@ describe('SupplyChainPanel.openChokepoint and id keying', () => {
     expect(zeroFacts[1]!.textContent).toContain('0 vessels');
     expect(zeroFacts[1]!.textContent).not.toContain('Transit count unavailable');
     measuredZeroPanel.destroy();
+  });
+});
+
+describe('SupplyChainPanel queued open before data', () => {
+  it('focuses and scrolls to the card when data lands while the reader is still waiting', async () => {
+    const panel = new SupplyChainPanel();
+    document.body.append(panel.getElement());
+    const scrolled = spyOnScrolls();
+
+    panel.openChokepoint('hormuz_strait');
+    await vi.advanceTimersByTimeAsync(2_000);
+    panel.updateChokepointStatus(makeResponse());
+    await vi.advanceTimersByTimeAsync(151);
+
+    expect(document.activeElement).toBe(hormuzHeader(panel));
+    expect(scrolled.some((el) => el.dataset.cpId === 'hormuz_strait')).toBe(true);
+    panel.destroy();
+  });
+
+  it('does not take focus or scroll once the reader has moved focus elsewhere', async () => {
+    const panel = new SupplyChainPanel();
+    const search = document.createElement('input');
+    document.body.append(panel.getElement(), search);
+    const scrolled = spyOnScrolls();
+
+    panel.openChokepoint('hormuz_strait');
+    search.focus();
+    panel.updateChokepointStatus(makeResponse());
+    await vi.advanceTimersByTimeAsync(151);
+
+    expect(document.activeElement).toBe(search);
+    expect(scrolled).toEqual([]);
+    const card = panel.getElement().querySelector<HTMLElement>('.trade-restriction-card[data-cp-id="hormuz_strait"]');
+    expect(card?.classList.contains('expanded')).toBe(true);
+    panel.destroy();
+  });
+
+  it('does not take focus or scroll when data lands long after the request (failed fetch, later refresh)', async () => {
+    const panel = new SupplyChainPanel();
+    document.body.append(panel.getElement());
+    const scrolled = spyOnScrolls();
+
+    panel.openChokepoint('hormuz_strait');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    panel.updateChokepointStatus(makeResponse());
+    await vi.advanceTimersByTimeAsync(151);
+
+    expect(document.activeElement).not.toBe(hormuzHeader(panel));
+    expect(scrolled).toEqual([]);
+    panel.destroy();
+  });
+
+  it('drops the queued focus when the reader switches tabs before data lands', async () => {
+    const panel = new SupplyChainPanel();
+    document.body.append(panel.getElement());
+    const scrolled = spyOnScrolls();
+
+    panel.openChokepoint('hormuz_strait');
+    panel.getElement().querySelector<HTMLButtonElement>('[data-tab="shipping"]')!.click();
+    panel.getElement().querySelector<HTMLButtonElement>('[data-tab="chokepoints"]')!.click();
+    panel.updateChokepointStatus(makeResponse());
+    await vi.advanceTimersByTimeAsync(151);
+
+    expect(document.activeElement).not.toBe(hormuzHeader(panel));
+    expect(scrolled).toEqual([]);
+    panel.destroy();
   });
 });
