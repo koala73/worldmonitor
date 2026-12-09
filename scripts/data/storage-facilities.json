@@ -797,7 +797,22 @@
       "id": "bontang-lng", "name": "Bontang LNG", "operator": "Badak NGL (Pertamina-led)",
       "facilityType": "lng_export", "country": "ID", "location": { "lat": 0.13, "lon": 117.50 },
       "capacityMtpa": 22.5, "workingCapacityUnit": "Mtpa", "inService": 1977,
-      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.8 }
+      "evidence": {
+        "physicalState": "reduced",
+        "physicalStateSource": "press",
+        "operatorStatement": {
+          "text": "Upstream Online reported on 7 December 2026 that Badak NGL launched a tender to reactivate trains C and D at Bontang LNG while the eight-train complex remains constrained by declining upstream feedgas.",
+          "url": "https://www.upstreamonline.com/lng/tender-launched-to-reactivate-two-more-trains-at-bontang-lng/2-1-2084710",
+          "date": "2026-12-07"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "fillDisclosed": false,
+        "fillSource": null,
+        "lastEvidenceUpdate": "2026-12-07T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.8
+      }
     },
     "vizag-spr": {
       "id": "vizag-spr", "name": "Visakhapatnam Strategic Petroleum Reserve", "operator": "Indian Strategic Petroleum Reserves Ltd (ISPRL)",
@@ -920,7 +935,22 @@
       "id": "angola-lng", "name": "Angola LNG (Soyo)", "operator": "Angola LNG Supply Services",
       "facilityType": "lng_export", "country": "AO", "location": { "lat": -6.13, "lon": 12.37 },
       "capacityMtpa": 5.2, "workingCapacityUnit": "Mtpa", "inService": 2013,
-      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.8 }
+      "evidence": {
+        "physicalState": "operational",
+        "physicalStateSource": "regulator",
+        "operatorStatement": {
+          "text": "Angola's regulator ANPG reported on 15 October 2026 that Angola LNG in Soyo resumed normal operations after its planned 2026 turnaround, averaging about 950 MMSCFD and peaking at 1,011 MMSCFD at 99% efficiency.",
+          "url": "https://anpg.co.ao/noticias/anpg-comunica-retoma-de-operacoes-na-fabrica-alng-complexo-sanha-e-sanha-fpso-apos-manutencao",
+          "date": "2026-10-15"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "fillDisclosed": false,
+        "fillSource": null,
+        "lastEvidenceUpdate": "2026-10-15T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.8
+      }
     },
     "equatorial-guinea-lng": {
       "id": "equatorial-guinea-lng", "name": "Equatorial Guinea LNG (Punta Europa)", "operator": "EG LNG (Marathon Oil-led)",
@@ -944,7 +974,22 @@
       "id": "trinidad-atlantic-lng", "name": "Atlantic LNG (Point Fortin)", "operator": "Atlantic LNG Company of Trinidad and Tobago",
       "facilityType": "lng_export", "country": "TT", "location": { "lat": 10.17, "lon": -61.68 },
       "capacityMtpa": 14.8, "workingCapacityUnit": "Mtpa", "inService": 1999,
-      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
+      "evidence": {
+        "physicalState": "reduced",
+        "physicalStateSource": "press",
+        "operatorStatement": {
+          "text": "Entelera Research reported on 2 December 2026 that Atlantic LNG remains feedgas-constrained (~9 Mtpa output vs 12 Mtpa nameplate, with Train 1 retired) as BP won a new Venezuelan offshore licence to pursue cross-border supply.",
+          "url": "https://entelera.com/trinidad-lng-bp-venezuela-gas-atlantic-lng/",
+          "date": "2026-12-02"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "fillDisclosed": false,
+        "fillSource": null,
+        "lastEvidenceUpdate": "2026-12-02T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.82
+      }
     },
     "south-hook-lng": {
       "id": "south-hook-lng", "name": "South Hook LNG (Milford Haven)", "operator": "South Hook LNG Terminal Company",
@@ -1256,7 +1301,22 @@
       "id": "kochi-lng", "name": "Kochi LNG (Puthuvypeen)", "operator": "Petronet LNG",
       "facilityType": "lng_import", "country": "IN", "location": { "lat": 9.97, "lon": 76.22 },
       "capacityMtpa": 5, "workingCapacityUnit": "Mtpa", "inService": 2013,
-      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.78 }
+      "evidence": {
+        "physicalState": "reduced",
+        "physicalStateSource": "press",
+        "operatorStatement": {
+          "text": "Business Upturn reported on 28 September 2026, citing Nomura and UBS, that Petronet's 5 Mtpa Kochi LNG terminal runs at roughly 25% utilization due to incomplete inland pipeline connectivity, with the Kochi-Mangaluru-Bengaluru link expected by March 2027.",
+          "url": "https://businessupturn.com/finance/stock-market/brokerages/petronet-lng-shares-nomura-ubs-kochi-terminal-utilisation-targets/",
+          "date": "2026-09-28"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "fillDisclosed": false,
+        "fillSource": null,
+        "lastEvidenceUpdate": "2026-09-28T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.78
+      }
     },
     "ennore-lng": {
       "id": "ennore-lng", "name": "Ennore LNG", "operator": "Indian Oil Corporation",
@@ -1517,7 +1577,22 @@
       "id": "bonny-crude", "name": "Bonny Crude Oil Terminal (SPDC)", "operator": "Shell Petroleum Development Company / NNPC",
       "facilityType": "crude_tank_farm", "country": "NG", "location": { "lat": 4.44, "lon": 7.18 },
       "capacityMb": 14, "workingCapacityUnit": "Mb", "inService": 1961,
-      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": "Persistent theft + pipeline sabotage on Nembe Creek / Trans-Niger feeders caps effective throughput below nameplate.", "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.78 }
+      "evidence": {
+        "physicalState": "operational",
+        "physicalStateSource": "press",
+        "operatorStatement": {
+          "text": "NNPC Ltd Group CEO Bashir Bayo Ojulari said on 7 July 2026 that the average recovery rate across five export terminals reached 98% with the Trans Niger Pipeline 100% operational as of 26 June 2026.",
+          "url": "https://nigeriannewsdirect.com/we-have-restored-export-terminals-to-98-saved-3-4bn-in-one-year-nnpc-ltd/",
+          "date": "2026-07-07"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "fillDisclosed": false,
+        "fillSource": null,
+        "lastEvidenceUpdate": "2026-07-07T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.78
+      }
     },
     "es-sider-ly": {
       "id": "es-sider-ly", "name": "Es Sider Crude Oil Terminal", "operator": "Waha Oil Company (NOC Libya / ConocoPhillips / Total / Hess JV)",
@@ -1559,7 +1634,22 @@
       "id": "tema-gh", "name": "Tema Oil Refinery Tank Farm", "operator": "Tema Oil Refinery (TOR) / GHAPOHA",
       "facilityType": "crude_tank_farm", "country": "GH", "location": { "lat": 5.63, "lon": 0.00 },
       "capacityMb": 1, "workingCapacityUnit": "Mb", "inService": 1963,
-      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": "TOR has operated intermittently due to financial distress and feedstock shortages through the 2010s-2020s.", "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.7 }
+      "evidence": {
+        "physicalState": "operational",
+        "physicalStateSource": "press",
+        "operatorStatement": {
+          "text": "Tema Oil Refinery Managing Director Edmond Kombat told GhanaWeb on 6 December 2026 that TOR operates 24/7 processing 30,000-45,000 bpd (over 5 million barrels refined since June 2026) and expanded tank farm storage from 400,000 MT to about 1.3 million MT.",
+          "url": "https://www.ghanaweb.com/GhanaHomePage/business/TOR-refines-over-5-million-barrels-of-crude-oil-since-June-MD-2064651",
+          "date": "2026-12-06"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "fillDisclosed": false,
+        "fillSource": null,
+        "lastEvidenceUpdate": "2026-12-06T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.7
+      }
     },
     "mombasa-ke": {
       "id": "mombasa-ke", "name": "Kenya Pipeline Company Mombasa Terminal", "operator": "Kenya Pipeline Company (KPC)",
