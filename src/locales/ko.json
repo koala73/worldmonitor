@@ -5508,7 +5508,9 @@
       "metaScene": "장면 구름",
       "metaSun": "태양 고도",
       "showCloudy": "흐린 날짜 포함 ({{count}})",
-      "eventMark": "이벤트 {{date}}"
+      "eventMark": "이벤트 {{date}}",
+      "reportAnchor": "최초 보도 기준 · {{date}}",
+      "reportMark": "최초 보도 {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5744,6 +5746,8 @@
       "openEvidence": "증거 열기",
       "compareEvent": "전 / 후",
       "compareEventLocked": "전 / 후 · Pro",
+      "compareReport": "보도일 전후 위성 영상",
+      "compareReportLocked": "보도일 전후 위성 영상 · Pro",
       "compareSearching": "{{date}} 전후 장면을 찾는 중…",
       "compareNoAfter": "{{date}} 이후 맑은 장면이 아직 없습니다.",
       "compareNoAfterWindow": "{{date}} 이후 {{days}}일 동안 맑은 장면이 없습니다.",

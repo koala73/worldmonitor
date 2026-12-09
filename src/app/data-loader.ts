@@ -2799,6 +2799,7 @@ export class DataLoaderManager implements AppModule {
         title: c.primaryTitle,
         threatLevel: c.threat?.level ?? 'info',
         timestamp: c.lastUpdated,
+        firstSeen: c.firstSeen,
         // #9213: the verdict the News panel shows for this cluster.
         ...(assessCorroboration && evidenceFromCluster
           ? { corroboration: assessCorroboration(evidenceFromCluster(c)) }

@@ -5616,7 +5616,9 @@
       "metaScene": "Chmury sceny",
       "metaSun": "Wysokość słońca",
       "showCloudy": "Uwzględnij pochmurne daty ({{count}})",
-      "eventMark": "Zdarzenie {{date}}"
+      "eventMark": "Zdarzenie {{date}}",
+      "reportAnchor": "Odniesione do pierwszego raportu · {{date}}",
+      "reportMark": "Pierwszy raport {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5876,6 +5878,8 @@
       "openEvidence": "Otwórz dowody",
       "compareEvent": "Przed / po",
       "compareEventLocked": "Przed / po · Pro",
+      "compareReport": "Zdjęcia z okolic daty raportu",
+      "compareReportLocked": "Zdjęcia z okolic daty raportu · Pro",
       "compareSearching": "Szukanie zdjęć przed i po {{date}}…",
       "compareNoAfter": "Od {{date}} nie ma jeszcze czystego zdjęcia.",
       "compareNoAfterWindow": "Brak czystego zdjęcia w ciągu {{days}} dni po {{date}}.",

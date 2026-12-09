@@ -5544,7 +5544,9 @@
       "metaScene": "Mawingu ya picha",
       "metaSun": "Mwinuko wa jua",
       "showCloudy": "Jumuisha tarehe zenye mawingu ({{count}})",
-      "eventMark": "Tukio {{date}}"
+      "eventMark": "Tukio {{date}}",
+      "reportAnchor": "Imewekwa kwa ripoti ya kwanza · {{date}}",
+      "reportMark": "Ripoti ya kwanza {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5788,6 +5790,8 @@
       "openEvidence": "Fungua ushahidi",
       "compareEvent": "Kabla / baada",
       "compareEventLocked": "Kabla / baada · Pro",
+      "compareReport": "Picha karibu na tarehe ya ripoti",
+      "compareReportLocked": "Picha karibu na tarehe ya ripoti · Pro",
       "compareSearching": "Inatafuta picha kabla na baada ya {{date}}…",
       "compareNoAfter": "Bado hakuna picha safi tangu {{date}}.",
       "compareNoAfterWindow": "Hakuna picha safi katika siku {{days}} baada ya {{date}}.",

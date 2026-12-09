@@ -19,6 +19,14 @@ export const EVENT_AFTER_DAYS = 30;
 /** Optical first; radar when cloud or smoke leaves the optical pair incomplete. */
 export const EVENT_PROFILES: readonly ImagingProfileId[] = ['sentinel-2', 'sentinel-1'];
 
+/** Whether an imagery comparison is anchored on when an event occurred or when it was first reported. */
+export type EventAnchorKind = 'occurrence' | 'report';
+
+export interface EventAnchor {
+  readonly timeMs: number;
+  readonly kind: EventAnchorKind;
+}
+
 export type EventPair =
   | { status: 'ok'; profileId: ImagingProfileId; windowEndMs: number; scenes: MatchedAcquisition[]; before: MatchedAcquisition; after: MatchedAcquisition }
   | { status: 'none'; missing: 'before' | 'after'; windowEndMs: number }

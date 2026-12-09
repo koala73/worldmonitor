@@ -5544,7 +5544,9 @@
       "metaScene": "Νέφη σκηνής",
       "metaSun": "Ύψωση ηλίου",
       "showCloudy": "Συμπερίληψη νεφελωδών ημερομηνιών ({{count}})",
-      "eventMark": "Συμβάν {{date}}"
+      "eventMark": "Συμβάν {{date}}",
+      "reportAnchor": "Βασισμένο στην πρώτη αναφορά · {{date}}",
+      "reportMark": "Πρώτη αναφορά {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5788,6 +5790,8 @@
       "openEvidence": "Άνοιγμα τεκμηρίων",
       "compareEvent": "Πριν / μετά",
       "compareEventLocked": "Πριν / μετά · Pro",
+      "compareReport": "Εικόνες γύρω από την ημερομηνία αναφοράς",
+      "compareReportLocked": "Εικόνες γύρω από την ημερομηνία αναφοράς · Pro",
       "compareSearching": "Αναζήτηση λήψεων πριν και μετά τις {{date}}…",
       "compareNoAfter": "Δεν υπάρχει ακόμη καθαρή λήψη μετά τις {{date}}.",
       "compareNoAfterWindow": "Καμία καθαρή λήψη στις {{days}} ημέρες μετά τις {{date}}.",
