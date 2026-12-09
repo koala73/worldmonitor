@@ -2306,24 +2306,38 @@ function readEducationAttainment(
 // and arms embargoes do NOT qualify — those are ordinary policy friction and
 // belong in the graded components.
 export const FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO: ReadonlySet<string> = new Set([
-  'RU', // EO 14024 + G7 reserve immobilisation + SWIFT exclusion of major banks (2022–)
-  'BY', // EO 14038 + EU Reg. 765/2006 as amended; SWIFT exclusion (2022–)
+  'RU', // EO 14024 + EU Reg. 833/2014 Art. 5a(4) (central-bank reserve transactions) + G7 reserve immobilisation + SWIFT exclusion of major banks (2022–)
+  'BY', // EO 14038 + EU Reg. 765/2006 Art. 1ja (central-bank reserve transactions) as amended (renewed to 2027-02-28); SWIFT exclusion (2022–).
+        // OFAC's March 2026 easing (Directive 1 rescinded; MinFin, Belinvestbank, Development Bank relieved) left the programme in force.
   'IR', // 31 CFR 560 Iranian Transactions and Sanctions Regulations (comprehensive)
   'KP', // 31 CFR 510 North Korea Sanctions Regulations (comprehensive)
-  'CU', // 31 CFR 515 Cuban Assets Control Regulations (comprehensive, 1963–)
-  'MM', // EO 14014 Burma blocking programme + EU Reg. 2013/184
-  'VE', // EO 13884 blocks all property of the Government of Venezuela
-  'LY', // EO 13566 blocks all property of the Government of Libya; UNSCR 1970/1973
+  'CU', // 31 CFR 515 Cuban Assets Control Regulations (comprehensive, 1963–), tightened 2026-09-30 + 31 CFR 516
+  'MM', // EO 14014 + SDN designation of the state FX banks MFTB and MICB (2023); EU Decision 2013/184/CFSP, Reg. (EU) 401/2013
+  'VE', // EO 13884 blocks all property of the Government of Venezuela; still in force, BCV still on the SDN list.
+        // GL 57 (2026-04-14) licenses correspondent services with the BCV and three state banks but unblocks no property.
 ]);
 
 // Static policy state must expire rather than age silently. OFAC revoked the
 // comprehensive Syria programme effective 2025-07-01
 // (https://ofac.treasury.gov/recent-actions/20250630), but the first #6459 list
-// still included SY in August 2026. Tests enforce this review window so
-// every entry is re-checked against current primary sources before the policy
-// can drift for another release cycle.
-export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON = '2026-08-11';
+// still included SY in August 2026. The 2026-12-09 review removed LY: OFAC
+// unblocked the Government of Libya and the Central Bank of Libya as of
+// 2011-12-16 (31 CFR 570.512), and the UN delisted the Central Bank and the
+// Libyan Foreign Bank the same day (SC/10493). Only
+// Libyan Investment Authority funds stay blocked, an entity-level freeze.
+// Tests enforce this review window so every entry is re-checked against
+// current primary sources before the policy can drift for another release cycle.
+export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON = '2026-12-09';
 export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_MAX_AGE_DAYS = 120;
+
+// Countries whose cap membership changed, mapped to the review date. The score
+// reader gives a listed country its own trend-history key, so points written by
+// the old scorer (even after the review date, before deploy) are never compared
+// with the new score, while every other country keeps its history. Add or
+// update an entry whenever a review adds or removes a country.
+export const FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS: Readonly<Record<string, string>> = Object.freeze({
+  LY: '2026-12-09', // left the cap (#12244)
+});
 
 // Cap, not a floor-to-zero: the graded components still order jurisdictions
 // WITHIN the embargoed set (DPRK's FATF black listing keeps it at 0, below

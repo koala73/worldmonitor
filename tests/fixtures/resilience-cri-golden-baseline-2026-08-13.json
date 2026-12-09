@@ -5,7 +5,7 @@
   "acceptedSourceCommit": "4b11794aaaca6de0be82c0b6a0807603df662ae1",
   "formula": "pc",
   "scorerCacheIdentity": {
-    "scoreCachePrefix": "resilience:score:v29:",
+    "scoreCachePrefix": "resilience:score:v30:",
     "historyKeyPrefix": "resilience:history:v23:"
   },
   "frozenClockIso": "2026-08-29T00:00:00.000Z",
