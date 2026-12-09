@@ -5616,7 +5616,9 @@
       "metaScene": "Oblačnost scény",
       "metaSun": "Výška Slunce",
       "showCloudy": "Zahrnout zatažené dny ({{count}})",
-      "eventMark": "Událost {{date}}"
+      "eventMark": "Událost {{date}}",
+      "reportAnchor": "Vztaženo k první zprávě · {{date}}",
+      "reportMark": "První zpráva {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5876,6 +5878,8 @@
       "openEvidence": "Otevřít důkazy",
       "compareEvent": "Před / po",
       "compareEventLocked": "Před / po · Pro",
+      "compareReport": "Snímky kolem data zprávy",
+      "compareReportLocked": "Snímky kolem data zprávy · Pro",
       "compareSearching": "Hledají se snímky před a po {{date}}…",
       "compareNoAfter": "Od {{date}} zatím není jasný snímek.",
       "compareNoAfterWindow": "Během {{days}} dní po {{date}} není jasný snímek.",

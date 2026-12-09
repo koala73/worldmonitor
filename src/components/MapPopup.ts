@@ -15,7 +15,7 @@ import { parseLocalDate } from '@/utils/calendar-date';
 import { assessCorroboration, corroborationLabelHtml, evidenceFromItem } from '@/utils/corroboration-flag';
 import { isMobileDevice, getCSSColor } from '@/utils';
 import { TransitChart } from '@/utils/transit-chart';
-import { eventTimeFor, hasImageryRow, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
+import { eventAnchorFor, hasImageryRow, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
 import { mountFireMosaic, renderFireDetectionPopup, type FireDetectionPopupData } from './map-popup-fire';
 import { renderHormuzBypassPopup, type HormuzBypassPopupData } from './map-popup-hormuz';
 import { ORBITAL_EVENT_COMPARE_EVENT, ORBITAL_EVIDENCE_EVENT, type OrbitalEventCompareDetail } from '@/services/orbital/evidence-event';
@@ -367,18 +367,18 @@ export class MapPopup {
       const row = holder.firstElementChild as HTMLElement | null;
       if (!row) return;
       host.appendChild(row);
-      const eventMs = eventTimeFor(data.type, data.data);
+      const anchor = eventAnchorFor(data.type, data.data);
       let eventCompare: EventCompareHooks | undefined;
       let unsubscribeAuth: (() => void) | null = null;
-      if (eventMs !== null) {
+      if (anchor !== null) {
         const access = hasPremiumAccess(getAuthState()) ? 'open' : 'locked';
         if (access === 'locked') trackGateHit('orbital-event-compare');
         eventCompare = {
-          eventMs,
+          anchor,
           access,
-          onOpen: (picked, anchorMs, pair) => {
+          onOpen: (picked, pickedAnchor, pair) => {
             this.hide();
-            const detail: OrbitalEventCompareDetail = { point: picked.point, eventMs: anchorMs, pair };
+            const detail: OrbitalEventCompareDetail = { point: picked.point, anchor: pickedAnchor, pair };
             window.dispatchEvent(new CustomEvent(ORBITAL_EVENT_COMPARE_EVENT, { detail }));
           },
         };

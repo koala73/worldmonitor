@@ -435,3 +435,26 @@ test('a single recorded miss alarms once the bounded pending window has closed',
   assert.equal(late.sourceFailurePendingUntil, undefined);
   assert.equal(isIncident(late, NOW + 5 * HOUR), true);
 });
+
+test('multi-geometry EONET events carry earliest geometry date as startedAt and keep latest date for display', async () => {
+  const day1 = NOW - 3 * 24 * HOUR;
+  const day2 = NOW - 2 * 24 * HOUR;
+  const day4 = NOW - HOUR;
+  const multiGeoFire = {
+    id: 'EONET_MULTI_FIRE',
+    title: 'Multi-day Wildfire',
+    categories: [{ id: 'wildfires', title: 'Wildfires' }],
+    geometry: [
+      { type: 'Point', coordinates: [-120.1, 38.1], date: new Date(day1).toISOString() },
+      { type: 'Point', coordinates: [-120.2, 38.2], date: new Date(day2).toISOString() },
+      { type: 'Point', coordinates: [-120.3, 38.3], date: new Date(day4).toISOString() },
+    ],
+    sources: [{ id: 'IRWIN', url: 'https://example.com/fire' }],
+    closed: null,
+  };
+  const data = await run({ eonetBody: { events: [multiGeoFire] } });
+  const fire = data.events.find((event) => event.id === 'EONET_MULTI_FIRE');
+  assert.ok(fire);
+  assert.equal(fire.date, day4);
+  assert.equal(fire.startedAt, day1);
+});
