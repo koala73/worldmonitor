@@ -13875,6 +13875,36 @@ button.popup-link {
   border-left-width: 2px;
 }
 
+.sc-expanded-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 10px;
+  margin: 4px 0 6px;
+  padding: 6px 8px;
+  background: var(--overlay-light);
+  border: 1px solid var(--border-subtle, var(--overlay-medium));
+  border-radius: var(--radius-sm);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.35;
+}
+
+.sc-expanded-fact {
+  display: contents;
+}
+
+.sc-expanded-fact dt {
+  color: var(--text-dim);
+  font-weight: var(--fw-strong);
+  white-space: nowrap;
+}
+
+.sc-expanded-fact dd {
+  margin: 0;
+  color: var(--text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .trade-revenue-chart {
   display: flex;
   align-items: flex-end;
