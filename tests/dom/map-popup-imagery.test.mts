@@ -370,6 +370,29 @@ describe('#12257: natural-event imagery targets and rendering', () => {
       evidenceKey: 'evidenceStorms',
     });
 
+    const activeGdacsStorm = imageryTargetFor('natEvent', {
+      id: 'gdacs-TC-1001',
+      sourceName: 'GDACS',
+      closed: false,
+      category: 'severeStorms',
+      lat: 25,
+      lon: -70,
+      date: new Date(NOW - 4 * DAY),
+    });
+    expect(activeGdacsStorm).toMatchObject({ kind: 'geostationary', advisoryMs: undefined });
+
+    const observedStorm = imageryTargetFor('natEvent', {
+      id: 'gdacs-TC-1002',
+      sourceName: 'GDACS',
+      closed: false,
+      category: 'severeStorms',
+      lat: 25,
+      lon: -70,
+      date: new Date(NOW - 4 * DAY),
+      agencyObservations: [{ agency: 'NHC', agencyId: 'nhc', observedAt: NOW - 3_600_000, lat: 25, lon: -70, status: 'active' }],
+    });
+    expect(observedStorm).toMatchObject({ kind: 'geostationary', advisoryMs: NOW - 3_600_000 });
+
     const volcano = imageryTargetFor('natEvent', { category: 'volcanoes', lat: 37.75, lon: 14.99, date: new Date(NOW) });
     expect(volcano).toEqual({
       kind: 'point',

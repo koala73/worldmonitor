@@ -63,7 +63,7 @@ export function imageryTargetFor(type: string, data: unknown): ImageryTarget | n
       const policy = naturalEventImageryPolicy(e.category);
       if (!policy) return null;
       if (policy.mode === 'geostationary') {
-        const advisoryMs = validTime(new Date(e.date).getTime()) ?? undefined;
+        const advisoryMs = stormAdvisoryMs(e);
         return {
           kind: 'geostationary',
           point: { lat: e.lat, lon: e.lon },
@@ -94,6 +94,28 @@ export function imageryTargetFor(type: string, data: unknown): ImageryTarget | n
 }
 
 const validTime = (ms: number): number | null => (Number.isFinite(ms) && ms > 0 ? ms : null);
+
+/**
+ * Latest advisory timestamp for a storm event. GDACS stores storm start (`fromdate`)
+ * in `date`, so active GDACS storms without a newer agency observation or track point
+ * leave `advisoryMs` unset to fetch the latest live geostationary frame.
+ */
+function stormAdvisoryMs(e: NaturalEvent): number | undefined {
+  let latest: number | null = null;
+  for (const obs of e.agencyObservations ?? []) {
+    const ms = validTime(obs.observedAt);
+    if (ms !== null && (latest === null || ms > latest)) latest = ms;
+  }
+  if (latest !== null) return latest;
+  for (const pt of e.pastTrack ?? []) {
+    const ms = validTime(pt.timestamp);
+    if (ms !== null && (latest === null || ms > latest)) latest = ms;
+  }
+  if (latest !== null) return latest;
+  const isGdacs = e.sourceName === 'GDACS' || e.id?.startsWith('gdacs-');
+  if (isGdacs && !e.closed) return undefined;
+  return validTime(new Date(e.date).getTime()) ?? undefined;
+}
 
 /**
  * The anchor time and meaning for imagery comparison (#10713 unit 2, #12253), or null for objects
