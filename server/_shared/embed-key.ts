@@ -43,17 +43,16 @@ export function embedParentOriginFromHeaders(headers: Headers): string | null {
 interface EmbedKeyResult {
   userId: string;
   /**
-   * Only `userId` is guaranteed — the runtime guard below requires nothing
-   * else, mirroring `user-api-key.ts`. Convex's validateKeyByHash returns
+   * Convex's validateKeyByHash returns
    * `id`, not `keyId`; no caller reads either.
    */
   keyId?: string;
   name?: string;
   /**
-   * The sites the key may be embedded on. Absent means unrestricted, which is
-   * also what a cache entry written before this field existed reads as.
+   * Convex explicitly returns an empty list for an unrestricted key. Older
+   * cache entries without a list cannot establish the current policy.
    */
-  allowedOrigins?: string[];
+  allowedOrigins: string[];
 }
 
 /**
@@ -98,7 +97,7 @@ function isEmbedKeyResult(value: unknown): value is EmbedKeyResult {
   // A malformed origin list must not read as "unrestricted", so it rejects
   // the whole result instead of being dropped.
   const allowedOrigins = (value as { allowedOrigins?: unknown }).allowedOrigins;
-  if (allowedOrigins === undefined) return true;
+  if (!Object.prototype.hasOwnProperty.call(value, 'allowedOrigins')) return false;
   return Array.isArray(allowedOrigins) && allowedOrigins.every((o) => typeof o === 'string');
 }
 
