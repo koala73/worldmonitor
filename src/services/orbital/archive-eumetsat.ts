@@ -9,10 +9,12 @@ interface EumetsatLayer {
   workspace: string;
   layer: string;
   noradId: number;
+  /** Nominal equatorial longitude, which decides what the satellite's disk can see. */
+  subLonDeg: number;
 }
 
 export const EUMETSAT_GEOSTATIONARY: readonly EumetsatLayer[] = [
-  { source: 'Meteosat-12', workspace: 'mtg_fd', layer: 'rgb_geocolour', noradId: 54743 },
+  { source: 'Meteosat-12', workspace: 'mtg_fd', layer: 'rgb_geocolour', noradId: 54743, subLonDeg: 0 },
 ];
 
 /** Reads the layer's time extent from its own capabilities document, which carries no point. */
