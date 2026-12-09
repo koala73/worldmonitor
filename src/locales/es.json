@@ -980,7 +980,20 @@
       "productionProLocked": "Actualiza a PRO para obtener acciones de minas y refinerías por país con concentración (índice de concentración de productores) por etapa.",
       "partialTransitCoverage": "Datos de tránsito no disponibles para {{names}}",
       "oilPipelinesUnavailable": "Datos de oleoductos no disponibles",
-      "gasPipelinesUnavailable": "Datos de gasoductos no disponibles"
+      "gasPipelinesUnavailable": "Datos de gasoductos no disponibles",
+      "factWarning": "Advertencia",
+      "factTraffic": "Tráfico vs normal",
+      "factCoverage": "Cobertura utilizable",
+      "warningsUnavailable": "Advertencias no disponibles",
+      "transitCountUnavailable": "Recuento de tránsitos no disponible",
+      "coverageTimeUnavailable": "Tiempo de cobertura no disponible",
+      "partialCoverage": "cobertura parcial",
+      "avg7dVsBaseline": "promedio 7d {{avg}}/día vs {{baseline}}/día de línea base",
+      "baselinePerDay": "línea base {{baseline}}/día",
+      "flowVsNormal": "~{{current}} mb/d ({{pct}}% de {{baseline}} mb/d normal)",
+      "coverageTransits": "tránsitos {{date}}",
+      "coverageFlow": "flujo {{date}}",
+      "coverageStatus": "estado {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Aranceles",

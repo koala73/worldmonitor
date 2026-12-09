@@ -996,7 +996,20 @@
       "productionProLocked": "Перейдите на PRO для доли стран по добыче и переработке с концентрацией (индекс концентрации производителей) по стадиям.",
       "partialTransitCoverage": "Данные транзита недоступны: {{names}}",
       "oilPipelinesUnavailable": "Данные о нефтепроводах недоступны",
-      "gasPipelinesUnavailable": "Данные о газопроводах недоступны"
+      "gasPipelinesUnavailable": "Данные о газопроводах недоступны",
+      "factWarning": "Предупреждение",
+      "factTraffic": "Трафик относительно нормы",
+      "factCoverage": "Доступное покрытие",
+      "warningsUnavailable": "Предупреждения недоступны",
+      "transitCountUnavailable": "Количество транзитов недоступно",
+      "coverageTimeUnavailable": "Время покрытия недоступно",
+      "partialCoverage": "частичное покрытие",
+      "avg7dVsBaseline": "Среднее за 7 дней {{avg}}/день при базовом уровне {{baseline}}/день",
+      "baselinePerDay": "базовый уровень {{baseline}}/день",
+      "flowVsNormal": "~{{current}} млн баррелей/сут ({{pct}}% от нормы {{baseline}} млн баррелей/сут)",
+      "coverageTransits": "транзиты {{date}}",
+      "coverageFlow": "поток {{date}}",
+      "coverageStatus": "статус {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Тарифы",

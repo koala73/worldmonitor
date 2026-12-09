@@ -984,7 +984,20 @@
       "productionProLocked": "PROにアップグレードして、鉱山・精製所の国別シェアおよび段階別の集中度（生産者集中度指数）を確認してください。",
       "partialTransitCoverage": "通過データが利用できません：{{names}}",
       "oilPipelinesUnavailable": "石油パイプラインデータが利用不可",
-      "gasPipelinesUnavailable": "ガスパイプラインデータが利用不可"
+      "gasPipelinesUnavailable": "ガスパイプラインデータが利用不可",
+      "factWarning": "警告",
+      "factTraffic": "通航量 vs 平常",
+      "factCoverage": "利用可能なカバレッジ",
+      "warningsUnavailable": "警告を利用できません",
+      "transitCountUnavailable": "通過数を利用できません",
+      "coverageTimeUnavailable": "カバレッジ時間を利用できません",
+      "partialCoverage": "部分的なカバレッジ",
+      "avg7dVsBaseline": "7日平均 {{avg}}/日 vs {{baseline}}/日 ベースライン",
+      "baselinePerDay": "ベースライン {{baseline}}/日",
+      "flowVsNormal": "~{{current}} 百万バレル/日（平常時 {{baseline}} 百万バレル/日の {{pct}}%）",
+      "coverageTransits": "通過 {{date}}",
+      "coverageFlow": "フロー {{date}}",
+      "coverageStatus": "ステータス {{date}}"
     },
     "tradePolicy": {
       "tariffs": "関税",

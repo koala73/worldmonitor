@@ -75,7 +75,7 @@ function formatCalendarDate(isoDate: string | null | undefined): string {
 
 function formatSnapshotTimestamp(raw: string | number | null | undefined): string {
   if (raw == null || raw === '') return '';
-  const d = typeof raw === 'number' ? new Date(raw) : new Date(raw);
+  const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return '';
   const year = d.getUTCFullYear() === new Date().getUTCFullYear() ? undefined : 'numeric';
   const date = d.toLocaleDateString(getLocale(), { year, month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -276,9 +276,12 @@ export class SupplyChainPanel extends Panel {
     const id = this.pendingScrollChokepoint;
     if (!id) return;
     const cards = this.content.querySelectorAll<HTMLElement>('.trade-restriction-card');
+    if (!cards.length) return;
+    // Like the queued focus, a scroll is settled by the first render with cards: a card that
+    // appears in some later refresh must not scroll the panel long after the request.
+    this.pendingScrollChokepoint = null;
     for (const card of cards) {
       if (card.dataset.cpId === id) {
-        this.pendingScrollChokepoint = null;
         card.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
         return;
       }
@@ -465,12 +468,7 @@ export class SupplyChainPanel extends Panel {
       const expandedCpId = this.expandedChokepoint;
       const cp = this.chokepointData?.chokepoints?.find(c => c.id === expandedCpId);
 
-      const findChartEl = (targetId: string): HTMLElement | null => {
-        for (const candidate of this.content.querySelectorAll<HTMLElement>('[data-chart-cp-id]')) {
-          if (candidate.dataset.chartCpId === targetId) return candidate;
-        }
-        return null;
-      };
+      const findChartEl = (targetId: string): HTMLElement | null => this.findByDataset('chartCpId', targetId);
 
       const mountTransitChart = (): boolean => {
         const el = findChartEl(expandedCpId);
@@ -519,13 +517,7 @@ export class SupplyChainPanel extends Panel {
       };
 
       const mountBypassOptions = (): boolean => {
-        let bypassEl: HTMLElement | null = null;
-        for (const candidate of this.content.querySelectorAll<HTMLElement>('[data-bypass-cp]')) {
-          if (candidate.dataset.bypassCp === (cp?.id ?? '')) {
-            bypassEl = candidate;
-            break;
-          }
-        }
+        const bypassEl = this.findByDataset('bypassCp', cp?.id ?? '');
         if (!bypassEl) return false;
         this.renderBypassSection(bypassEl, cp?.id ?? '');
         return true;
@@ -630,10 +622,21 @@ export class SupplyChainPanel extends Panel {
     });
   }
 
+  /** First content element whose `data-*` value equals `value`, compared as data, not as a selector. */
+  private findByDataset(key: 'chartCpId' | 'bypassCp', value: string): HTMLElement | null {
+    const attr = key === 'chartCpId' ? 'data-chart-cp-id' : 'data-bypass-cp';
+    for (const candidate of this.content.querySelectorAll<HTMLElement>(`[${attr}]`)) {
+      if (candidate.dataset[key] === value) return candidate;
+    }
+    return null;
+  }
+
   private renderExpandedFacts(cp: GetChokepointStatusResponse['chokepoints'][number]): string {
     const ts = cp.transitSummary;
     const fe = cp.flowEstimate;
-    const fetchedAt = this.chokepointData?.fetchedAt;
+    const snapshotDate = formatSnapshotTimestamp(this.chokepointData?.fetchedAt);
+    const transitDate = ts?.dataAvailable !== false ? formatCalendarDate(ts?.officialLatestDate) : '';
+    const flowDate = fe ? formatCalendarDate(fe.latestDate) : '';
 
     const hazardName = fe?.hazardAlertLevel && fe?.hazardAlertName ? fe.hazardAlertName : '';
     const warningParts: string[] = [];
@@ -641,52 +644,53 @@ export class SupplyChainPanel extends Panel {
     if (cp.navigationalWarningsAvailable === true) {
       warningParts.push(`${cp.activeWarnings} ${t('components.supplyChain.warnings')}`);
     } else if (!hazardName) {
-      warningParts.push('Warnings unavailable');
+      warningParts.push(t('components.supplyChain.warningsUnavailable'));
     }
-    const warningDate = formatSnapshotTimestamp(fetchedAt);
-    const warningValue = warningDate
-      ? `${warningParts.join(' · ')} (${t('components.supplyChain.asOf', { date: warningDate })})`
+    const warningValue = snapshotDate
+      ? `${warningParts.join(' · ')} (${t('components.supplyChain.asOf', { date: snapshotDate })})`
       : warningParts.join(' · ');
 
     const trafficParts: string[] = [];
-    const officialTransitDate = ts?.dataAvailable !== false ? formatCalendarDate(ts?.officialLatestDate) : '';
     if (hasPublishedTransitCount(ts)) {
       trafficParts.push(`${ts!.todayTotal} ${t('components.supplyChain.vessels')}`);
-    } else if (officialTransitDate) {
-      trafficParts.push(`${ts!.officialLatestTotal} ${t('components.supplyChain.vessels')} (${officialTransitDate})`);
+    } else if (transitDate) {
+      trafficParts.push(`${ts!.officialLatestTotal} ${t('components.supplyChain.vessels')} (${transitDate})`);
     } else {
-      trafficParts.push('Transit count unavailable');
+      trafficParts.push(t('components.supplyChain.transitCountUnavailable'));
     }
     if (ts && ts.baselineAvgDaily > 0 && ts.baselineFrom) {
+      const baseline = String(Math.round(ts.baselineAvgDaily));
       if (ts.officialAvg7d != null && Number.isFinite(ts.officialAvg7d)) {
-        trafficParts.push(`7d avg ${Math.round(ts.officialAvg7d)}/day vs ${Math.round(ts.baselineAvgDaily)}/day baseline`);
+        trafficParts.push(t('components.supplyChain.avg7dVsBaseline', { avg: String(Math.round(ts.officialAvg7d)), baseline }));
       } else {
-        trafficParts.push(`baseline ${Math.round(ts.baselineAvgDaily)}/day`);
+        trafficParts.push(t('components.supplyChain.baselinePerDay', { baseline }));
       }
     }
     if (fe) {
-      const pct = Math.round(fe.flowRatio * 100);
-      trafficParts.push(`~${fe.currentMbd} mb/d (${pct}% of ${fe.baselineMbd} mb/d normal)`);
+      trafficParts.push(t('components.supplyChain.flowVsNormal', {
+        current: String(fe.currentMbd),
+        pct: String(Math.round(fe.flowRatio * 100)),
+        baseline: String(fe.baselineMbd),
+      }));
     }
     const trafficValue = trafficParts.join(' · ');
 
     const coverageParts: string[] = [];
-    const transitDate = ts?.dataAvailable !== false ? formatCalendarDate(ts?.officialLatestDate) : '';
-    const flowDate = fe ? formatCalendarDate(fe.latestDate) : '';
-    const statusDate = formatSnapshotTimestamp(fetchedAt);
-    if (transitDate) coverageParts.push(`transits ${transitDate}`);
-    if (flowDate) coverageParts.push(`flow ${flowDate}`);
-    if (statusDate) coverageParts.push(`status ${statusDate}`);
+    if (transitDate) coverageParts.push(t('components.supplyChain.coverageTransits', { date: transitDate }));
+    if (flowDate) coverageParts.push(t('components.supplyChain.coverageFlow', { date: flowDate }));
+    if (snapshotDate) coverageParts.push(t('components.supplyChain.coverageStatus', { date: snapshotDate }));
     const partial = ts?.dataAvailable === false
       || cp.navigationalWarningsAvailable === false
       || cp.aisSnapshotAvailable === false;
-    let coverageValue = coverageParts.length ? coverageParts.join(' · ') : 'Coverage time unavailable';
-    if (partial) coverageValue += ' (partial coverage)';
+    let coverageValue = coverageParts.length
+      ? coverageParts.join(' · ')
+      : t('components.supplyChain.coverageTimeUnavailable');
+    if (partial) coverageValue += ` (${t('components.supplyChain.partialCoverage')})`;
 
     return `<dl class="sc-expanded-facts">
-      <div class="sc-expanded-fact" data-sc-fact="warning"><dt>Warning</dt><dd>${escapeHtml(warningValue)}</dd></div>
-      <div class="sc-expanded-fact" data-sc-fact="traffic"><dt>Traffic vs normal</dt><dd>${escapeHtml(trafficValue)}</dd></div>
-      <div class="sc-expanded-fact" data-sc-fact="coverage"><dt>Usable coverage</dt><dd>${escapeHtml(coverageValue)}</dd></div>
+      <div class="sc-expanded-fact" data-sc-fact="warning"><dt>${escapeHtml(t('components.supplyChain.factWarning'))}</dt><dd>${escapeHtml(warningValue)}</dd></div>
+      <div class="sc-expanded-fact" data-sc-fact="traffic"><dt>${escapeHtml(t('components.supplyChain.factTraffic'))}</dt><dd>${escapeHtml(trafficValue)}</dd></div>
+      <div class="sc-expanded-fact" data-sc-fact="coverage"><dt>${escapeHtml(t('components.supplyChain.factCoverage'))}</dt><dd>${escapeHtml(coverageValue)}</dd></div>
     </dl>`;
   }
 

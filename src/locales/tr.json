@@ -988,7 +988,20 @@
       "productionProLocked": "Madencilik ve rafineri ülke payları için (üretici yoğunlaşma endeksi) aşama bazında yoğunlaşma ile PRO sürümüne yükseltin.",
       "partialTransitCoverage": "{{names}} transit verileri kullanılamıyor",
       "oilPipelinesUnavailable": "Petrol boru hattı verileri kullanılamıyor",
-      "gasPipelinesUnavailable": "Gaz boru hattı verileri kullanılamıyor"
+      "gasPipelinesUnavailable": "Gaz boru hattı verileri kullanılamıyor",
+      "factWarning": "Uyarı",
+      "factTraffic": "Normale göre trafik",
+      "factCoverage": "Kullanılabilir kapsam",
+      "warningsUnavailable": "Uyarılar kullanılamıyor",
+      "transitCountUnavailable": "Geçiş sayısı kullanılamıyor",
+      "coverageTimeUnavailable": "Kapsam zamanı kullanılamıyor",
+      "partialCoverage": "kısmi kapsam",
+      "avg7dVsBaseline": "7 günlük ort. {{avg}}/gün, temel değer {{baseline}}/gün",
+      "baselinePerDay": "temel değer {{baseline}}/gün",
+      "flowVsNormal": "~{{current}} milyon varil/gün (normal düzey {{baseline}} milyon varil/gün; oran %{{pct}})",
+      "coverageTransits": "geçişler {{date}}",
+      "coverageFlow": "akış {{date}}",
+      "coverageStatus": "durum {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Gümrük Tarifeleri",

@@ -984,7 +984,20 @@
       "productionProLocked": "升級至PRO版本以獲取按階段分類的採礦和煉油廠國家份額及集中度（生產商集中度指數）。",
       "partialTransitCoverage": "過境資料不可用：{{names}}",
       "oilPipelinesUnavailable": "石油管道資料不可用",
-      "gasPipelinesUnavailable": "天然氣管道資料不可用"
+      "gasPipelinesUnavailable": "天然氣管道資料不可用",
+      "factWarning": "警告",
+      "factTraffic": "通航量 vs 正常值",
+      "factCoverage": "可用覆蓋範圍",
+      "warningsUnavailable": "警告不可用",
+      "transitCountUnavailable": "過境次數不可用",
+      "coverageTimeUnavailable": "覆蓋時間不可用",
+      "partialCoverage": "部分覆蓋",
+      "avg7dVsBaseline": "7天平均 {{avg}}/天 vs 基線 {{baseline}}/天",
+      "baselinePerDay": "基線 {{baseline}}/天",
+      "flowVsNormal": "~{{current}} 百萬桶/天（正常值 {{baseline}} 百萬桶/天的 {{pct}}%）",
+      "coverageTransits": "過境 {{date}}",
+      "coverageFlow": "流量 {{date}}",
+      "coverageStatus": "狀態 {{date}}"
     },
     "tradePolicy": {
       "tariffs": "關稅",

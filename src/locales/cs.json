@@ -984,7 +984,20 @@
       "productionProLocked": "Upgrade na PRO pro podíly zemí dolů a rafinerií s koncentrací (index koncentrace producenta) podle stupně.",
       "partialTransitCoverage": "{{names}} - údaje o tranzitu nejsou dostupné",
       "oilPipelinesUnavailable": "Data o ropovodech nejsou dostupná",
-      "gasPipelinesUnavailable": "Data o plynovodech nejsou dostupná"
+      "gasPipelinesUnavailable": "Data o plynovodech nejsou dostupná",
+      "factWarning": "Varování",
+      "factTraffic": "Provoz vs. normál",
+      "factCoverage": "Použitelné pokrytí",
+      "warningsUnavailable": "Varování nejsou k dispozici",
+      "transitCountUnavailable": "Počet tranzitů není k dispozici",
+      "coverageTimeUnavailable": "Čas pokrytí není k dispozici",
+      "partialCoverage": "částečné pokrytí",
+      "avg7dVsBaseline": "7denní průměr {{avg}}/den vs. základní hodnota {{baseline}}/den",
+      "baselinePerDay": "základní hodnota {{baseline}}/den",
+      "flowVsNormal": "~{{current}} mil. barelů/den ({{pct}}% z normálu {{baseline}} mil. barelů/den)",
+      "coverageTransits": "tranzity {{date}}",
+      "coverageFlow": "tok {{date}}",
+      "coverageStatus": "stav {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Cla",

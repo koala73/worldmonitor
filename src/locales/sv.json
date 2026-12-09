@@ -1769,7 +1769,20 @@
       "productionProLocked": "Uppgradera till PRO för gruv- och raffinaderiländsandelar med koncentration (producentkoncentrationsindex) per steg.",
       "partialTransitCoverage": "Transitdata otillgänglig: {{names}}",
       "oilPipelinesUnavailable": "Data om oljeledningar är inte tillgängliga",
-      "gasPipelinesUnavailable": "Data om gasledningar är inte tillgängliga"
+      "gasPipelinesUnavailable": "Data om gasledningar är inte tillgängliga",
+      "factWarning": "Varning",
+      "factTraffic": "Trafik vs normalt",
+      "factCoverage": "Användbar täckning",
+      "warningsUnavailable": "Varningar inte tillgängliga",
+      "transitCountUnavailable": "Antal transiteringar inte tillgängligt",
+      "coverageTimeUnavailable": "Täckningstid inte tillgänglig",
+      "partialCoverage": "partiell täckning",
+      "avg7dVsBaseline": "7d snitt {{avg}}/dag vs baslinje {{baseline}}/dag",
+      "baselinePerDay": "baslinje {{baseline}}/dag",
+      "flowVsNormal": "~{{current}} mb/d ({{pct}}% av {{baseline}} mb/d normalt)",
+      "coverageTransits": "transiteringar {{date}}",
+      "coverageFlow": "flöde {{date}}",
+      "coverageStatus": "status {{date}}"
     },
     "positiveNewsFeed": {
       "noStories": "Inga berättelser i denna kategori ännu"

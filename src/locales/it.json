@@ -980,7 +980,20 @@
       "productionProLocked": "Esegui l'upgrade a PRO per quote di paesi di miniere e raffinerie con concentrazione (indice di concentrazione dei produttori) per fase.",
       "partialTransitCoverage": "Dati di transito non disponibili: {{names}}",
       "oilPipelinesUnavailable": "Dati sugli oleodotti non disponibili",
-      "gasPipelinesUnavailable": "Dati sui gasdotti non disponibili"
+      "gasPipelinesUnavailable": "Dati sui gasdotti non disponibili",
+      "factWarning": "Avviso",
+      "factTraffic": "Traffico rispetto alla norma",
+      "factCoverage": "Copertura utilizzabile",
+      "warningsUnavailable": "Avvisi non disponibili",
+      "transitCountUnavailable": "Conteggio transiti non disponibile",
+      "coverageTimeUnavailable": "Tempo di copertura non disponibile",
+      "partialCoverage": "copertura parziale",
+      "avg7dVsBaseline": "media 7g {{avg}}/giorno vs linea di base {{baseline}}/giorno",
+      "baselinePerDay": "linea di base {{baseline}}/giorno",
+      "flowVsNormal": "~{{current}} mb/g ({{pct}}% dei {{baseline}} mb/g normali)",
+      "coverageTransits": "transiti {{date}}",
+      "coverageFlow": "flusso {{date}}",
+      "coverageStatus": "stato {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Dazi",

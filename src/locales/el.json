@@ -988,7 +988,20 @@
       "productionProLocked": "Αναβάθμιση σε PRO για μετοχές χώρας ορυχείου και διυλιστηρίου με συγκέντρωση (δείκτης συγκέντρωσης παραγωγού) ανά στάδιο.",
       "partialTransitCoverage": "Τα δεδομένα διακίνησης για {{names}} δεν είναι διαθέσιμα",
       "oilPipelinesUnavailable": "Τα δεδομένα αγωγών πετρελαίου δεν είναι διαθέσιμα",
-      "gasPipelinesUnavailable": "Τα δεδομένα αγωγών φυσικού αερίου δεν είναι διαθέσιμα"
+      "gasPipelinesUnavailable": "Τα δεδομένα αγωγών φυσικού αερίου δεν είναι διαθέσιμα",
+      "factWarning": "Προειδοποίηση",
+      "factTraffic": "Κίνηση σε σχέση με το κανονικό",
+      "factCoverage": "Χρησιμοποιήσιμη κάλυψη",
+      "warningsUnavailable": "Προειδοποιήσεις μη διαθέσιμες",
+      "transitCountUnavailable": "Αριθμός διελεύσεων μη διαθέσιμος",
+      "coverageTimeUnavailable": "Χρόνος κάλυψης μη διαθέσιμος",
+      "partialCoverage": "μερική κάλυψη",
+      "avg7dVsBaseline": "Μέσος όρος 7 ημερών {{avg}}/ημέρα έναντι βάσης αναφοράς {{baseline}}/ημέρα",
+      "baselinePerDay": "βάση αναφοράς {{baseline}}/ημέρα",
+      "flowVsNormal": "~{{current}} εκ. βαρ./ημ. ({{pct}}% του κανονικού {{baseline}} εκ. βαρ./ημ.)",
+      "coverageTransits": "διελεύσεις {{date}}",
+      "coverageFlow": "ροή {{date}}",
+      "coverageStatus": "κατάσταση {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Δασμοί",

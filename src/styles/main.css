@@ -13894,7 +13894,8 @@ button.popup-link {
 
 .sc-expanded-facts {
   display: grid;
-  grid-template-columns: auto 1fr;
+  /* Cap the label column so a long translated label wraps instead of starving the values. */
+  grid-template-columns: fit-content(42%) minmax(0, 1fr);
   gap: 3px 10px;
   margin: 4px 0 6px;
   padding: 6px 8px;
@@ -13912,7 +13913,8 @@ button.popup-link {
 .sc-expanded-fact dt {
   color: var(--text-dim);
   font-weight: var(--fw-strong);
-  white-space: nowrap;
+  /* anywhere, not break-word: it also lowers min-content, so one long word cannot widen the capped column. */
+  overflow-wrap: anywhere;
 }
 
 .sc-expanded-fact dd {

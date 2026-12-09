@@ -1103,7 +1103,20 @@
       "productionProLocked": "Виконайте оновлення до PRO для поділу гірництва та нафтопереробних заводів за країнами з концентрацією (індекс концентрації виробників) за етапом.",
       "partialTransitCoverage": "Дані про транзит недоступні: {{names}}",
       "oilPipelinesUnavailable": "Дані про нафтопроводи недоступні",
-      "gasPipelinesUnavailable": "Дані про газопроводи недоступні"
+      "gasPipelinesUnavailable": "Дані про газопроводи недоступні",
+      "factWarning": "Попередження",
+      "factTraffic": "Трафік порівняно з нормою",
+      "factCoverage": "Корисне покриття",
+      "warningsUnavailable": "Попередження недоступні",
+      "transitCountUnavailable": "Кількість транзитів недоступна",
+      "coverageTimeUnavailable": "Час покриття недоступний",
+      "partialCoverage": "часткове покриття",
+      "avg7dVsBaseline": "Середнє за 7 днів {{avg}}/день порівняно з базовим рівнем {{baseline}}/день",
+      "baselinePerDay": "базовий рівень {{baseline}}/день",
+      "flowVsNormal": "~{{current}} млн барелів/день ({{pct}}% від норми {{baseline}} млн барелів/день)",
+      "coverageTransits": "транзити {{date}}",
+      "coverageFlow": "потік {{date}}",
+      "coverageStatus": "статус {{date}}"
     },
     "tradePolicy": {
       "overview": "Огляд",

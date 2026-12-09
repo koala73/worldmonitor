@@ -1095,7 +1095,20 @@
       "productionProLocked": "खनन और रिफाइनरी देश शेयर को एकाग्रता के साथ अपग्रेड करने के लिए PRO में अपग्रेड करें (उत्पादक एकाग्रता सूचकांक) चरण द्वारा।",
       "partialTransitCoverage": "{{names}} के लिए पारगमन डेटा उपलब्ध नहीं है",
       "oilPipelinesUnavailable": "तेल पाइपलाइन डेटा उपलब्ध नहीं है",
-      "gasPipelinesUnavailable": "गैस पाइपलाइन डेटा उपलब्ध नहीं है"
+      "gasPipelinesUnavailable": "गैस पाइपलाइन डेटा उपलब्ध नहीं है",
+      "factWarning": "चेतावनी",
+      "factTraffic": "ट्रैफिक बनाम सामान्य",
+      "factCoverage": "उपयोगी कवरेज",
+      "warningsUnavailable": "चेतावनियाँ उपलब्ध नहीं",
+      "transitCountUnavailable": "पारगमन संख्या उपलब्ध नहीं",
+      "coverageTimeUnavailable": "कवरेज समय उपलब्ध नहीं",
+      "partialCoverage": "आंशिक कवरेज",
+      "avg7dVsBaseline": "7 दिन का औसत {{avg}}/दिन बनाम आधार {{baseline}}/दिन",
+      "baselinePerDay": "आधार {{baseline}}/दिन",
+      "flowVsNormal": "~{{current}} mb/d ({{baseline}} mb/d सामान्य का {{pct}}%)",
+      "coverageTransits": "पारगमन {{date}}",
+      "coverageFlow": "प्रवाह {{date}}",
+      "coverageStatus": "स्थिति {{date}}"
     },
     "tradePolicy": {
       "overview": "ओवरव्यू",

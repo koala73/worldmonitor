@@ -1780,7 +1780,20 @@
       "productionProLocked": "Atualize para PRO para participações de país de mina e refinaria com concentração (índice de concentração de produtor) por estágio.",
       "partialTransitCoverage": "Dados de trânsito indisponíveis para {{names}}",
       "oilPipelinesUnavailable": "Dados de oleoduto indisponíveis",
-      "gasPipelinesUnavailable": "Dados de gasoduto indisponíveis"
+      "gasPipelinesUnavailable": "Dados de gasoduto indisponíveis",
+      "factWarning": "Aviso",
+      "factTraffic": "Tráfego vs normal",
+      "factCoverage": "Cobertura utilizável",
+      "warningsUnavailable": "Avisos indisponíveis",
+      "transitCountUnavailable": "Contagem de trânsitos indisponível",
+      "coverageTimeUnavailable": "Tempo de cobertura indisponível",
+      "partialCoverage": "cobertura parcial",
+      "avg7dVsBaseline": "Média 7d {{avg}}/dia vs linha de base {{baseline}}/dia",
+      "baselinePerDay": "linha de base {{baseline}}/dia",
+      "flowVsNormal": "~{{current}} mb/d ({{pct}}% de {{baseline}} mb/d normal)",
+      "coverageTransits": "trânsitos {{date}}",
+      "coverageFlow": "fluxo {{date}}",
+      "coverageStatus": "status {{date}}"
     },
     "positiveNewsFeed": {
       "noStories": "Ainda não há histórias nesta categoria"

@@ -976,7 +976,20 @@
       "productionProLocked": "Upgrade auf PRO für Bergbau- und Raffinerie-Länderanteile mit Konzentration (Produzentenkonzentrationsindex) nach Stufe.",
       "partialTransitCoverage": "Transitdaten nicht verfügbar: {{names}}",
       "oilPipelinesUnavailable": "Ölpipeline-Daten nicht verfügbar",
-      "gasPipelinesUnavailable": "Gaspipeline-Daten nicht verfügbar"
+      "gasPipelinesUnavailable": "Gaspipeline-Daten nicht verfügbar",
+      "factWarning": "Warnung",
+      "factTraffic": "Verkehr vs. Normal",
+      "factCoverage": "Nutzbare Erfassung",
+      "warningsUnavailable": "Warnungen nicht verfügbar",
+      "transitCountUnavailable": "Transitanzahl nicht verfügbar",
+      "coverageTimeUnavailable": "Erfassungszeit nicht verfügbar",
+      "partialCoverage": "teilweise Erfassung",
+      "avg7dVsBaseline": "7-Tage-Durchschnitt {{avg}}/Tag vs. Basislinie {{baseline}}/Tag",
+      "baselinePerDay": "Basislinie {{baseline}}/Tag",
+      "flowVsNormal": "~{{current}} Mio. Fass/Tag ({{pct}}% des Normalwerts von {{baseline}} Mio. Fass/Tag)",
+      "coverageTransits": "Transite {{date}}",
+      "coverageFlow": "Fluss {{date}}",
+      "coverageStatus": "Status {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Zölle",

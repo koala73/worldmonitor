@@ -984,7 +984,20 @@
       "productionProLocked": "PRO로 업그레이드하여 생산 단계별 광산 및 정유소 국가 비중과 집중도(생산업체 집중도 지수)를 확인하세요.",
       "partialTransitCoverage": "통과 데이터 미제공: {{names}}",
       "oilPipelinesUnavailable": "석유 파이프라인 데이터를 사용할 수 없습니다",
-      "gasPipelinesUnavailable": "가스 파이프라인 데이터를 사용할 수 없습니다"
+      "gasPipelinesUnavailable": "가스 파이프라인 데이터를 사용할 수 없습니다",
+      "factWarning": "경고",
+      "factTraffic": "평시 대비 통항량",
+      "factCoverage": "사용 가능한 커버리지",
+      "warningsUnavailable": "경고 미제공",
+      "transitCountUnavailable": "통과 횟수 미제공",
+      "coverageTimeUnavailable": "커버리지 시간 미제공",
+      "partialCoverage": "부분 커버리지",
+      "avg7dVsBaseline": "7일 평균 {{avg}}/일 vs 기준선 {{baseline}}/일",
+      "baselinePerDay": "기준선 {{baseline}}/일",
+      "flowVsNormal": "~{{current}} 백만 배럴/일 (평시 {{baseline}} 백만 배럴/일의 {{pct}}%)",
+      "coverageTransits": "통과 {{date}}",
+      "coverageFlow": "유동 {{date}}",
+      "coverageStatus": "상태 {{date}}"
     },
     "tradePolicy": {
       "tariffs": "관세",
