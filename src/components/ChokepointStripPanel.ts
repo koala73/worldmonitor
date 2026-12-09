@@ -57,12 +57,28 @@ function formatFlow(cp: ChokepointInfo): string {
 
 export class ChokepointStripPanel extends Panel {
   private data: GetChokepointStatusResponse | null = null;
+  private focusedChipId: string | null = null;
 
   constructor() {
     super({
       id: 'chokepoint-strip',
       title: t('components.chokepointStrip.title'),
       infoTooltip: t('components.chokepointStrip.infoTooltip'),
+    });
+    // A re-render replaces the chips, which drops a keyboard user's focus to <body>.
+    // Remember the focused chip so render() can put focus back on its replacement.
+    this.content.addEventListener('focusin', (e) => {
+      this.focusedChipId = (e.target as HTMLElement).closest<HTMLButtonElement>('button.cp-chip[data-cp]')?.dataset.cp ?? null;
+    });
+    this.content.addEventListener('focusout', (e) => {
+      const next = e.relatedTarget as Node | null;
+      if (next && this.content.contains(next)) return;
+      const left = e.target as Node;
+      // An engine that fires focusout while removing the chip must not forget it: only a chip
+      // still in the document lost focus because the reader moved on.
+      queueMicrotask(() => {
+        if (left.isConnected) this.focusedChipId = null;
+      });
     });
     this.content.addEventListener('click', (e) => {
       const chip = (e.target as HTMLElement).closest<HTMLButtonElement>('button.cp-chip[data-cp]');
@@ -127,7 +143,7 @@ export class ChokepointStripPanel extends Panel {
         : `${short} (${cp.name})`;
       const ariaLabel = `${labelName}, ${statusLabel}, ${flow}${warningsAria}`;
       return safeHtml`
-        <button type="button" class="cp-chip" data-cp="${cp.id}" aria-label="${ariaLabel}" title="${cp.name} - ${statusLabel}">
+        <button type="button" class="cp-chip" data-cp="${cp.id}" data-focus-key="cp-chip:${cp.id}" aria-label="${ariaLabel}" title="${cp.name} - ${statusLabel}">
           <span class="cp-chip-dot" style="background:${color}" aria-hidden="true"></span>
           <span class="cp-chip-body">
             <span class="cp-chip-name">${short}${warnings}</span>
@@ -192,6 +208,19 @@ export class ChokepointStripPanel extends Panel {
         .cp-chip-warn { background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);color:var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 80%, white));border:1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);border-radius:var(--radius-sm);padding:0 5px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong); }
         .cp-chip-flow { color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
       </style>
-    `);
+    `, () => this.restoreChipFocus());
+  }
+
+  private restoreChipFocus(): void {
+    const id = this.focusedChipId;
+    if (!id) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    for (const chip of this.content.querySelectorAll<HTMLButtonElement>('button.cp-chip[data-cp]')) {
+      if (chip.dataset.cp === id) {
+        chip.focus({ preventScroll: true });
+        return;
+      }
+    }
   }
 }

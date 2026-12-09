@@ -1102,7 +1102,20 @@
       "productionProLocked": "Nadogradite se na PRO za udio rudnika i rafinerija po zemlji s koncentracijom (indeks koncentracije proizvođača) po fazi.",
       "partialTransitCoverage": "Podaci o tranzitu nedostupni: {{names}}",
       "oilPipelinesUnavailable": "Podaci o naftovodima nisu dostupni",
-      "gasPipelinesUnavailable": "Podaci o plinovodima nisu dostupni"
+      "gasPipelinesUnavailable": "Podaci o plinovodima nisu dostupni",
+      "factWarning": "Upozorenje",
+      "factTraffic": "Promet naspram normalnog",
+      "factCoverage": "Upotrebljiva pokrivenost",
+      "warningsUnavailable": "Upozorenja nisu dostupna",
+      "transitCountUnavailable": "Broj tranzita nije dostupan",
+      "coverageTimeUnavailable": "Vrijeme pokrivenosti nije dostupno",
+      "partialCoverage": "djelomična pokrivenost",
+      "avg7dVsBaseline": "7d prosjek {{avg}}/dan naspram {{baseline}}/dan bazne vrijednosti",
+      "baselinePerDay": "bazna vrijednost {{baseline}}/dan",
+      "flowVsNormal": "~{{current}} mil. bbl/dan ({{pct}}% od normalnih {{baseline}} mil. bbl/dan)",
+      "coverageTransits": "tranziti {{date}}",
+      "coverageFlow": "protok {{date}}",
+      "coverageStatus": "status {{date}}"
     },
     "tradePolicy": {
       "overview": "Pregled",

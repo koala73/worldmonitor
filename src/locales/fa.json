@@ -1095,7 +1095,20 @@
       "productionProLocked": "برای سهم کشور معدن و پالایشگاه با تمرکز (شاخص تمرکز تولید‌کننده) بر اساس مرحله، به PRO ارتقا دهید.",
       "partialTransitCoverage": "داده‌های ترانزیت برای {{names}} در دسترس نیست",
       "oilPipelinesUnavailable": "داده‌های خط لوله نفت در دسترس نیست",
-      "gasPipelinesUnavailable": "داده‌های خط لوله گاز در دسترس نیست"
+      "gasPipelinesUnavailable": "داده‌های خط لوله گاز در دسترس نیست",
+      "factWarning": "هشدار",
+      "factTraffic": "ترافیک در مقابل حالت عادی",
+      "factCoverage": "پوشش قابل استفاده",
+      "warningsUnavailable": "هشدارها در دسترس نیستند",
+      "transitCountUnavailable": "تعداد ترانزیت در دسترس نیست",
+      "coverageTimeUnavailable": "زمان پوشش در دسترس نیست",
+      "partialCoverage": "پوشش جزئی",
+      "avg7dVsBaseline": "میانگین ۷ روز {{avg}} در روز در مقابل {{baseline}} در روز خط مبنا",
+      "baselinePerDay": "خط مبنا {{baseline}} در روز",
+      "flowVsNormal": "~{{current}} میلیون بشکه در روز ({{pct}}% از سطح عادی {{baseline}} میلیون بشکه در روز)",
+      "coverageTransits": "ترانزیت‌ها {{date}}",
+      "coverageFlow": "جریان {{date}}",
+      "coverageStatus": "وضعیت {{date}}"
     },
     "tradePolicy": {
       "overview": "نمای کلی",

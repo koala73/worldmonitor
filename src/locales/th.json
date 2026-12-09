@@ -984,7 +984,20 @@
       "productionProLocked": "อัปเกรดเป็น PRO สำหรับสัดส่วนประเทศเหมืองและสถานกลั่นพร้อมความเข้มข้น (ดัชนีความเข้มข้นของผู้ผลิต) ตามขั้นตอน",
       "partialTransitCoverage": "ไม่มีข้อมูลการขนส่งของ {{names}}",
       "oilPipelinesUnavailable": "ข้อมูลท่อส่งน้ำมันไม่พร้อมใช้งาน",
-      "gasPipelinesUnavailable": "ข้อมูลท่อส่งก๊าซไม่พร้อมใช้งาน"
+      "gasPipelinesUnavailable": "ข้อมูลท่อส่งก๊าซไม่พร้อมใช้งาน",
+      "factWarning": "คำเตือน",
+      "factTraffic": "ปริมาณการเดินเรือเทียบกับปกติ",
+      "factCoverage": "การครอบคลุมที่ใช้ได้",
+      "warningsUnavailable": "คำเตือนไม่พร้อมใช้งาน",
+      "transitCountUnavailable": "จำนวนการผ่านไม่พร้อมใช้งาน",
+      "coverageTimeUnavailable": "เวลาการครอบคลุมไม่พร้อมใช้งาน",
+      "partialCoverage": "การครอบคลุมบางส่วน",
+      "avg7dVsBaseline": "ค่าเฉลี่ย 7 วัน {{avg}}/วัน เทียบกับเส้นฐาน {{baseline}}/วัน",
+      "baselinePerDay": "เส้นฐาน {{baseline}}/วัน",
+      "flowVsNormal": "~{{current}} ล้านบาร์เรล/วัน ({{pct}}% ของระดับปกติ {{baseline}} ล้านบาร์เรล/วัน)",
+      "coverageTransits": "การผ่าน {{date}}",
+      "coverageFlow": "ปริมาณการไหล {{date}}",
+      "coverageStatus": "สถานะ {{date}}"
     },
     "tradePolicy": {
       "tariffs": "ภาษีศุลกากร",

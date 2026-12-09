@@ -1095,7 +1095,20 @@
       "productionProLocked": "Panda kwa PRO kwa sehemu za nchi ya mgodi na rafinery na mkusanyiko (fahirisi ya mkusanyiko wa uzalishaji) kwa hatua.",
       "partialTransitCoverage": "{{names}} data ya usafiri haipatikani",
       "oilPipelinesUnavailable": "Data ya mabomba ya mafuta haipatikani",
-      "gasPipelinesUnavailable": "Data ya mabomba ya gesi haipatikani"
+      "gasPipelinesUnavailable": "Data ya mabomba ya gesi haipatikani",
+      "factWarning": "Onyo",
+      "factTraffic": "Trafiki dhidi ya kawaida",
+      "factCoverage": "Kufunikwa kunakoweza kutumika",
+      "warningsUnavailable": "Maonyo hayapatikani",
+      "transitCountUnavailable": "Idadi ya mapito haipatikani",
+      "coverageTimeUnavailable": "Wakati wa kufunikwa haupatikani",
+      "partialCoverage": "kufunikwa kwa sehemu",
+      "avg7dVsBaseline": "Wastani wa siku 7 {{avg}}/siku dhidi ya msingi {{baseline}}/siku",
+      "baselinePerDay": "msingi {{baseline}}/siku",
+      "flowVsNormal": "~mapipa milioni {{current}}/siku ({{pct}}% ya kawaida ya mapipa milioni {{baseline}}/siku)",
+      "coverageTransits": "mapito {{date}}",
+      "coverageFlow": "mtiririko {{date}}",
+      "coverageStatus": "hali {{date}}"
     },
     "tradePolicy": {
       "overview": "Muhtasari",
