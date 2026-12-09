@@ -4281,7 +4281,7 @@ http.route({
       issuer,
       audTenant: emaString(body.audTenant, 256),
     });
-    return Response.json({ accountId: result?.accountId ?? null });
+    return Response.json(result ?? { accountId: null });
   }),
 });
 

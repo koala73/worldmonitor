@@ -622,11 +622,11 @@ describe("allowedOrigins", () => {
     });
     expect(restricted?.allowedOrigins).toEqual(["https://partner.example"]);
 
-    // A key without origins omits the field, so the edge reads it as unrestricted.
+    // Only the authoritative lookup can establish that a key is unrestricted.
     const open = await t.query(internal.embedKeys.validateKeyByHash, {
       keyHash: makeKeyArgs(2).keyHash,
     });
-    expect(open).not.toHaveProperty("allowedOrigins");
+    expect(open?.allowedOrigins).toEqual([]);
   });
 });
 

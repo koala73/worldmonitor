@@ -5263,6 +5263,7 @@ version = "2.11.11"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.2.17",
+ "hmac",
  "keyring",
  "opener",
  "reqwest 0.12.28",

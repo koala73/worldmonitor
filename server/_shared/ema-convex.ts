@@ -34,11 +34,12 @@ async function postConvex(path: string, body: Record<string, unknown>): Promise<
   }
 }
 
-export type EmaResolveResult = { kind: 'found'; accountId: string } | { kind: 'not_found' } | EmaTransient;
+export type EmaResolveResult = { kind: 'found'; accountId?: string } | { kind: 'not_found' } | EmaTransient;
 
-/** The usable workspace `aud_tenant` names among `issuer`'s registrations; without it, the only or tenant-less-proven one. */
+/** Gate key discovery. Shared issuers select the workspace after signature verification. */
 export async function resolveEmaWorkspace(issuer: string, audTenant: string | undefined): Promise<EmaResolveResult> {
   const data = await postConvex('/api/internal-ema-resolve', { issuer, audTenant });
+  if (audTenant === undefined && data?.memberMatchRequired === true) return { kind: 'found' };
   if (!data || !('accountId' in data)) return { kind: 'transient' };
   return typeof data.accountId === 'string' && data.accountId
     ? { kind: 'found', accountId: data.accountId }

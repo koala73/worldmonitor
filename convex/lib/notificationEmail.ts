@@ -9,22 +9,42 @@ export function requireVerifiedAccountEmail(requested: string | undefined, verif
   return email;
 }
 
-export async function lookupVerifiedAccountEmail(userId: string, options: { allowMissingUser?: boolean } = {}): Promise<string | undefined> {
-  const secret = process.env.CLERK_SECRET_KEY;
-  if (!secret) throw new Error("EMAIL_VERIFICATION_UNAVAILABLE");
-  const response = await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(userId)}`, {
-    headers: { Authorization: `Bearer ${secret}`, "User-Agent": "worldmonitor-convex/1.0" },
-    signal: AbortSignal.timeout(5_000),
-  });
-  if (response.status === 404 && options.allowMissingUser) return undefined;
-  if (!response.ok) throw new Error("EMAIL_VERIFICATION_UNAVAILABLE");
-  const user = await response.json() as {
-    id?: string;
-    primary_email_address_id?: string;
-    email_addresses?: Array<{ id: string; email_address: string; verification?: { status?: string } }>;
-  };
-  if (user.id !== userId) throw new Error("EMAIL_VERIFICATION_UNAVAILABLE");
+type ClerkEmailUser = {
+  id?: string;
+  primary_email_address_id?: string;
+  email_addresses?: Array<{ id: string; email_address: string; verification?: { status?: string } }>;
+};
+
+function verifiedPrimaryEmail(user: ClerkEmailUser) {
   return user.email_addresses?.find(address =>
     address.id === user.primary_email_address_id && address.verification?.status === "verified",
   )?.email_address;
+}
+
+function fetchClerkUsers(suffix: string) {
+  const secret = process.env.CLERK_SECRET_KEY;
+  if (!secret) throw new Error("EMAIL_VERIFICATION_UNAVAILABLE");
+  return fetch(`https://api.clerk.com/v1/users${suffix}`, {
+    headers: { Authorization: `Bearer ${secret}`, "User-Agent": "worldmonitor-convex/1.0" },
+    signal: AbortSignal.timeout(5_000),
+  });
+}
+
+export async function lookupVerifiedAccountEmail(userId: string, options: { allowMissingUser?: boolean } = {}): Promise<string | undefined> {
+  const response = await fetchClerkUsers(`/${encodeURIComponent(userId)}`);
+  if (response.status === 404 && options.allowMissingUser) return undefined;
+  if (!response.ok) throw new Error("EMAIL_VERIFICATION_UNAVAILABLE");
+  const user = await response.json() as ClerkEmailUser;
+  if (user.id !== userId) throw new Error("EMAIL_VERIFICATION_UNAVAILABLE");
+  return verifiedPrimaryEmail(user);
+}
+
+export async function lookupUserByVerifiedPrimaryEmail(email: string): Promise<string | undefined> {
+  const query = new URLSearchParams({ email_address: email, limit: "2" });
+  const response = await fetchClerkUsers(`?${query}`);
+  if (!response.ok) throw new Error("EMAIL_VERIFICATION_UNAVAILABLE");
+  const users = await response.json() as ClerkEmailUser[];
+  if (!Array.isArray(users)) throw new Error("EMAIL_VERIFICATION_UNAVAILABLE");
+  const user = users.length === 1 ? users[0] : undefined;
+  return user && verifiedPrimaryEmail(user)?.toLowerCase() === email ? user.id : undefined;
 }
