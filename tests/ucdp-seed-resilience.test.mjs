@@ -257,6 +257,31 @@ describe('UCDP version selection prefers the newest release', () => {
     assert.ok(health.includes(`ucdpEventsBootstrap: { key: '${UCDP_BOOTSTRAP_META_KEY}'`));
   });
 
+  it('every UCDP writer also publishes the country-months key, its seed-meta, and its activation marker (#12132)', () => {
+    for (const path of ucdpRedisWriterPaths()) {
+      const text = readFileSync(path, 'utf8');
+      assert.ok(/buildUcdpCountryMonthsPayload\(\{ \.\.\.payload, classificationDays: summary\.classificationDays \}\)/.test(text), `${path} must build the country-months projection from reported deaths, not the CII-floored countryDays`);
+      assert.ok(/(?:upstashSet\(|\['SET',\s*)UCDP_COUNTRY_MONTHS_KEY,/.test(text), `${path} must write the country-months key`);
+      assert.ok(/(?:upstashSet\(|\['SET',\s*)UCDP_COUNTRY_MONTHS_META_KEY,/.test(text), `${path} must write the country-months seed-meta`);
+      assert.ok(/(?:upstashSet\(|\['SET',\s*)UCDP_COUNTRY_MONTHS_ACTIVATION_KEY,/.test(text), `${path} must write the durable activation marker`);
+    }
+  });
+
+  it('registers ucdpCountryMonths in health with activation-marker cutover and TTL outliving maxStaleMin (#12132)', async () => {
+    const {
+      UCDP_COUNTRY_MONTHS_KEY,
+      UCDP_COUNTRY_MONTHS_META_KEY,
+      UCDP_COUNTRY_MONTHS_ACTIVATION_KEY,
+    } = await import('../scripts/_ucdp-dashboard.mjs');
+    const { __testing__: health } = await import('../api/health.js');
+    assert.equal(health.STANDALONE_KEYS.ucdpCountryMonths, UCDP_COUNTRY_MONTHS_KEY);
+    assert.equal(health.SEED_META.ucdpCountryMonths?.key, UCDP_COUNTRY_MONTHS_META_KEY);
+    assert.equal(health.SEED_META.ucdpCountryMonths?.activationKey, UCDP_COUNTRY_MONTHS_ACTIVATION_KEY);
+    assert.equal(health.ACTIVATION_MARKERS.ucdpCountryMonths, UCDP_COUNTRY_MONTHS_ACTIVATION_KEY);
+    assert.ok(health.ON_DEMAND_KEYS.has('ucdpCountryMonths'));
+    assert.ok(86400 > health.SEED_META.ucdpCountryMonths.maxStaleMin * 60, '24h data TTL must outlive health maxStaleMin');
+  });
+
   it('does not treat ephemeral repo-root tmp fixtures as UCDP writers', () => {
     const fixtureDir = 'tmp-ucdp-writer-scan-test';
     mkdirSync(fixtureDir, { recursive: true });

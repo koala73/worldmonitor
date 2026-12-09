@@ -1370,10 +1370,11 @@ export interface CiiCountryTerms {
 
 export function computeCIIScores(
   acled: Array<{ country: string; event_type: string; fatalities: number; daysAgo?: number }>,
-  aux: AuxiliarySources,
+  auxInput: Partial<AuxiliarySources>,
   trendOptions: CiiTrendComparisonOptions = {},
   termsSink?: Record<string, CiiCountryTerms>,
 ): CiiScore[] {
+  const aux: AuxiliarySources = { ...emptyAuxiliarySources(), ...auxInput };
   const computedAt = Number.isFinite(trendOptions.nowMs) ? Number(trendOptions.nowMs) : Date.now();
   const priorByRegion = buildPriorCiiScoreMap(trendOptions.priorScores);
   const data: Record<string, CountrySignals> = {};

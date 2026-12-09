@@ -1,0 +1,524 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  mountSignupLifecycleOverlay,
+  SIGNUP_LIFECYCLE_OVERLAY_ID,
+  type SignupLifecycleOverlayDeps,
+} from '@/components/SignupLifecycleOverlay';
+import {
+  dismissWorkspaceSavePill,
+  isWorkspaceSavePillPresent,
+  mountWorkspaceSavePill,
+  WORKSPACE_SAVE_PILL_ID,
+} from '@/components/WorkspaceSavePill';
+import { createCountryBriefSoftWall } from '@/components/CountryBriefSoftWall';
+import {
+  dismissFollowConfirmToast,
+  dismissWorkspaceSaveRetryToast,
+  FOLLOW_CONFIRM_TOAST_CLASS,
+  WORKSPACE_SAVE_RETRY_TOAST_CLASS,
+} from '@/components/FollowConfirmToast';
+import { SoftWallController } from '@/app/soft-wall-controller';
+import { CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT } from '@/utils/cloud-prefs-events';
+import {
+  capturePendingCountryFollow,
+  consumePendingCountryFollow,
+  consumeSoftWallAttribution,
+  isSoftWallOnCooldown,
+  recordSoftWallAttribution,
+} from '@/services/soft-wall';
+
+function makeOverlayDeps(
+  overrides: Partial<SignupLifecycleOverlayDeps> = {},
+): SignupLifecycleOverlayDeps {
+  return {
+    startTrial: vi.fn(async () => ({
+      ok: true as const,
+      startedAt: Date.parse('2026-12-10T12:00:00Z'),
+      endsAt: Date.parse('2026-12-17T12:00:00Z'),
+      pausedRealtimeAlerts: false,
+    })),
+    followCountry: vi.fn(async () => ({ ok: true as const })),
+    markAction: vi.fn(async () => true),
+    openNotificationsSettings: vi.fn(),
+    ...overrides,
+  };
+}
+
+async function flush(): Promise<void> {
+  for (let i = 0; i < 6; i += 1) await Promise.resolve();
+}
+
+describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
+  afterEach(() => {
+    document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)?.remove();
+    dismissWorkspaceSavePill();
+    dismissFollowConfirmToast();
+    dismissWorkspaceSaveRetryToast();
+    document.body.innerHTML = '';
+    localStorage.clear();
+    sessionStorage.clear();
+    delete (window as { umami?: unknown }).umami;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('pre-selects the most recently viewed country in SignupLifecycleOverlay and follows it on 1-click trial start', async () => {
+    const deps = makeOverlayDeps();
+    const handle = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      emailVerified: true,
+      recentCountryCode: 'JP',
+      deps,
+    });
+
+    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    const startBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+    expect(startBtn.getAttribute('data-lifecycle-selected-country')).toBe('JP');
+    expect(startBtn.textContent).toBe(
+      'Start 7-day Pro Daily Brief for Japan (Free, auto-stops, no card)',
+    );
+
+    const jpChip = el.querySelector<HTMLButtonElement>('[data-lifecycle-country="JP"]')!;
+    expect(jpChip).not.toBeNull();
+    expect(jpChip.getAttribute('aria-pressed')).toBe('true');
+
+    startBtn.click();
+    await flush();
+
+    expect(deps.followCountry).toHaveBeenCalledWith('JP');
+    expect(deps.startTrial).toHaveBeenCalledWith('d0');
+    const followOrder = (deps.followCountry as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    const trialOrder = (deps.startTrial as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
+    expect(followOrder).toBeLessThan(trialOrder);
+    expect(deps.markAction).toHaveBeenCalledWith('trial_started');
+    handle.close();
+  });
+
+  it('falls back to the top featured hotspot when no recent country was viewed and updates CTA on chip click', async () => {
+    const deps = makeOverlayDeps();
+    const handle = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      emailVerified: true,
+      recentCountryCode: null,
+      deps,
+    });
+
+    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    const startBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+    expect(startBtn.getAttribute('data-lifecycle-selected-country')).toBe('US');
+    expect(startBtn.textContent).toBe(
+      'Start 7-day Pro Daily Brief for United States (Free, auto-stops, no card)',
+    );
+
+    const uaChip = el.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
+    uaChip.click();
+    await flush();
+
+    expect(startBtn.getAttribute('data-lifecycle-selected-country')).toBe('UA');
+    expect(startBtn.textContent).toBe(
+      'Start 7-day Pro Daily Brief for Ukraine (Free, auto-stops, no card)',
+    );
+    expect(deps.followCountry).toHaveBeenCalledWith('UA');
+    handle.close();
+  });
+
+  it('mounts WorkspaceSavePill, emits Umami telemetry, records attribution on CTA, and enforces cooldown on dismiss', () => {
+    const events: Array<{ event: string; data?: Record<string, unknown> }> = [];
+    (window as { umami?: { track: (e: string, d?: Record<string, unknown>) => void } }).umami = {
+      track: (event, data) => events.push({ event, data }),
+    };
+
+    const openSignUp = vi.fn();
+    mountWorkspaceSavePill({ openSignUp });
+
+    expect(isWorkspaceSavePillPresent()).toBe(true);
+    const pill = document.getElementById(WORKSPACE_SAVE_PILL_ID)!;
+    expect(pill.textContent).toContain('Save this workspace across devices — Free account');
+    expect(events).toEqual([{ event: 'soft-wall-shown', data: { trigger: 'workspace-save' } }]);
+
+    pill.querySelector<HTMLButtonElement>('[data-soft-wall-action="cta"]')!.click();
+    expect(openSignUp).toHaveBeenCalledTimes(1);
+    expect(isWorkspaceSavePillPresent()).toBe(false);
+    expect(consumeSoftWallAttribution()).toBe('workspace-save');
+    expect(events).toContainEqual({ event: 'soft-wall-cta', data: { trigger: 'workspace-save' } });
+
+    localStorage.clear();
+    const onDismiss = vi.fn();
+    mountWorkspaceSavePill({ openSignUp, onDismiss });
+    document
+      .getElementById(WORKSPACE_SAVE_PILL_ID)!
+      .querySelector<HTMLButtonElement>('[data-soft-wall-action="dismiss"]')!
+      .click();
+
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(isWorkspaceSavePillPresent()).toBe(false);
+    expect(isSoftWallOnCooldown('workspace-save')).toBe(true);
+    expect(events).toContainEqual({
+      event: 'soft-wall-dismissed',
+      data: { trigger: 'workspace-save' },
+    });
+  });
+
+  it('supports s0-confirm mode with recentCountryCode and followCountry, non-curated ISO-2 codes, and awaits in-flight chip follows', async () => {
+    const s0Deps = makeOverlayDeps();
+    const s0Handle = mountSignupLifecycleOverlay({
+      mode: 's0-confirm',
+      emailVerified: true,
+      recentCountryCode: 'PT',
+      deps: s0Deps,
+    });
+    const s0El = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    const s0Btn = s0El.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+    expect(s0Btn.textContent).toContain('Portugal');
+    s0Btn.click();
+    await flush();
+    expect(s0Deps.followCountry).toHaveBeenCalledWith('PT');
+    expect(s0Deps.startTrial).toHaveBeenCalledWith('s0');
+    s0Handle.close();
+
+    // Clicking a chip and immediately clicking Start must await the in-flight follow before startTrial
+    let resolveFollow!: (res: { ok: true }) => void;
+    const followCountry = vi.fn(
+      () => new Promise<{ ok: true }>((resolve) => { resolveFollow = resolve; }),
+    );
+    const startTrial = vi.fn(async () => ({
+      ok: true as const,
+      startedAt: Date.parse('2026-12-10T12:00:00Z'),
+      endsAt: Date.parse('2026-12-17T12:00:00Z'),
+      pausedRealtimeAlerts: false,
+    }));
+    const d0Handle = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      emailVerified: true,
+      recentCountryCode: 'US',
+      deps: makeOverlayDeps({ followCountry, startTrial }),
+    });
+    const d0El = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    const uaChip = d0El.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
+    const startBtn = d0El.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+    uaChip.click();
+    startBtn.click();
+    await flush();
+    expect(followCountry).toHaveBeenCalledTimes(1);
+    expect(startTrial).not.toHaveBeenCalled();
+
+    resolveFollow({ ok: true });
+    await flush();
+    expect(startTrial).toHaveBeenCalledWith('d0');
+    d0Handle.close();
+  });
+
+  it('does not invoke startTrial if SignupLifecycleOverlay is closed while pre-follow is pending', async () => {
+    let resolveFollow!: (res: { ok: true }) => void;
+    const followCountry = vi.fn(
+      () => new Promise<{ ok: true }>((resolve) => { resolveFollow = resolve; }),
+    );
+    const startTrial = vi.fn(async () => ({
+      ok: true as const,
+      startedAt: Date.parse('2026-12-10T12:00:00Z'),
+      endsAt: Date.parse('2026-12-17T12:00:00Z'),
+      pausedRealtimeAlerts: false,
+    }));
+    const handle = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      emailVerified: true,
+      recentCountryCode: 'JP',
+      deps: makeOverlayDeps({ followCountry, startTrial }),
+    });
+    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!.click();
+    await flush();
+    handle.close();
+    resolveFollow({ ok: true });
+    await flush();
+    expect(startTrial).not.toHaveBeenCalled();
+  });
+
+  it('renders CountryBriefSoftWall follow bar and 3rd-brief banner, captures pending follow, restores focus on dismiss, and hides on sign-in', () => {
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    document.body.appendChild(closeBtn);
+    const openClerkAuth = vi.fn();
+    const listeners = new Set<(state: { user: { id: string; name: string; email: string; role: 'free' } | null; isPending: boolean }) => void>();
+    let currentAuth: { user: { id: string; name: string; email: string; role: 'free' } | null; isPending: boolean } = {
+      user: null,
+      isPending: false,
+    };
+    const subscribeAuth = (cb: (state: typeof currentAuth) => void): (() => void) => {
+      cb(currentAuth);
+      listeners.add(cb);
+      return () => {
+        listeners.delete(cb);
+      };
+    };
+
+    // 1st and 2nd opens: follow bar only
+    for (let i = 0; i < 2; i += 1) {
+      const sw = createCountryBriefSoftWall({
+        country: 'Japan',
+        code: 'JP',
+        onRestoreFocus: () => closeBtn.focus(),
+        openClerkAuth,
+        subscribeAuth,
+      });
+      document.body.appendChild(sw.element);
+      expect(sw.element.querySelector('[data-soft-wall="country-brief-follow"]')).not.toBeNull();
+      expect(sw.element.querySelector('[data-soft-wall="country-brief-3rd"]')).toBeNull();
+      sw.destroy();
+      sw.element.remove();
+    }
+
+    // 3rd open: both follow bar and 3rd-brief banner appear
+    const sw3 = createCountryBriefSoftWall({
+      country: 'Ukraine',
+      code: 'UA',
+      onRestoreFocus: () => closeBtn.focus(),
+      openClerkAuth,
+      subscribeAuth,
+    });
+    document.body.appendChild(sw3.element);
+    const followCta = sw3.element.querySelector<HTMLButtonElement>(
+      '[data-soft-wall="country-brief-follow"] [data-soft-wall-action="cta"]',
+    )!;
+    const thirdBanner = sw3.element.querySelector('[data-soft-wall="country-brief-3rd"]')!;
+    expect(thirdBanner).not.toBeNull();
+
+    followCta.click();
+    expect(openClerkAuth).toHaveBeenCalledWith(true);
+    expect(consumePendingCountryFollow()?.countryCode).toBe('UA');
+    expect(consumeSoftWallAttribution()).toBe('country-brief-follow');
+
+    const dismissThird = thirdBanner.querySelector<HTMLButtonElement>('[data-soft-wall-action="dismiss"]')!;
+    dismissThird.focus();
+    dismissThird.click();
+    expect(document.activeElement).toBe(closeBtn);
+    expect(isSoftWallOnCooldown('country-brief-3rd')).toBe(true);
+
+    // Signing in clears the remaining follow bar automatically
+    currentAuth = { user: { id: 'u-1', name: 'Test', email: 't@example.com', role: 'free' }, isPending: false };
+    for (const cb of listeners) cb(currentAuth);
+    expect(sw3.element.children.length).toBe(0);
+    sw3.destroy();
+  });
+
+  it('SoftWallController defers WorkspaceSavePill while modal is open and removes it on destroy()', () => {
+    vi.useFakeTimers();
+    let modalOpen = true;
+    const controller = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => ({ user: null, isPending: false }),
+      isModalOpen: () => modalOpen,
+      openSignUp: vi.fn(),
+      modalDeferPollMs: 100,
+    });
+
+    controller.maybeShowWorkspaceSavePill('toggle');
+    controller.maybeShowWorkspaceSavePill('toggle');
+    expect(isWorkspaceSavePillPresent()).toBe(false);
+
+    modalOpen = false;
+    vi.advanceTimersByTime(150);
+    expect(isWorkspaceSavePillPresent()).toBe(true);
+
+    controller.destroy();
+    expect(isWorkspaceSavePillPresent()).toBe(false);
+  });
+
+  it('SoftWallController waits for CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT before confirming workspace save and offers retry on failure', async () => {
+    const toasts: string[] = [];
+    let syncState = 'pending';
+    const syncNow = vi.fn(async () => {
+      syncState = 'error';
+    });
+    let authUser: { id: string; name: string; email: string; role: 'free' } | null = {
+      id: 'user-1',
+      name: 'Test',
+      email: 't@example.com',
+      role: 'free',
+    };
+
+    const controller = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => ({ user: authUser, isPending: false }),
+      loadCloudPrefsSync: async () => ({
+        isCloudSyncEnabled: () => true,
+        syncNow,
+        getSyncState: () => syncState,
+      }),
+      showToast: (msg) => toasts.push(msg),
+      workspaceSyncWaitMs: 500,
+    });
+
+    recordSoftWallAttribution('workspace-save');
+    controller.handleAuthState({ user: authUser, isPending: false });
+    await flush();
+    expect(toasts).toEqual([]);
+
+    // Sign-in handoff completes as synced -> confirmation toast fires without premature syncNow()
+    window.dispatchEvent(
+      new CustomEvent(CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT, {
+        detail: {
+          accountId: 'user-1',
+          authGeneration: 1,
+          handoffGeneration: 1,
+          origin: 'sign-in',
+          outcome: 'synced',
+        },
+      }),
+    );
+    await flush();
+    expect(toasts).toEqual(['Workspace saved to your account.']);
+    expect(syncNow).not.toHaveBeenCalled();
+
+    // Error outcome triggers syncNow() fallback and renders retry toast when still not synced
+    recordSoftWallAttribution('workspace-save');
+    authUser = { id: 'user-2', name: 'Test 2', email: 't2@example.com', role: 'free' };
+    controller.handleAuthState({ user: authUser, isPending: false });
+    await flush();
+    window.dispatchEvent(
+      new CustomEvent(CLOUD_PREFS_SIGN_IN_TERMINAL_EVENT, {
+        detail: {
+          accountId: 'user-2',
+          authGeneration: 2,
+          handoffGeneration: 2,
+          origin: 'sign-in',
+          outcome: 'error',
+        },
+      }),
+    );
+    await flush();
+    expect(syncNow).toHaveBeenCalledTimes(1);
+    const retryToast = document.querySelector(`.${WORKSPACE_SAVE_RETRY_TOAST_CLASS}`);
+    expect(retryToast).not.toBeNull();
+
+    // Clicking Retry syncs and shows success toast once synced
+    syncNow.mockImplementationOnce(async () => {
+      syncState = 'synced';
+    });
+    retryToast!.querySelector<HTMLButtonElement>('[data-action="retry-sync"]')!.click();
+    await flush();
+    expect(toasts).toEqual([
+      'Workspace saved to your account.',
+      'Workspace saved to your account.',
+    ]);
+    controller.destroy();
+  });
+
+  it('SoftWallController retries HANDOFF_PENDING follow, shows confirmation toast, and resets recovery on account switch', async () => {
+    const openDigestTrialConfirm = vi.fn();
+    let calls = 0;
+    const addCountry = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return { ok: false as const, reason: 'HANDOFF_PENDING' as const };
+      return { ok: true as const };
+    });
+    let currentUser = { id: 'user-a', name: 'A', email: 'a@example.com', role: 'free' as const };
+    const controller = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => ({ user: currentUser, isPending: false }),
+      onEntitlementChange: () => () => {},
+      loadFollowedCountries: async () => ({
+        addCountry,
+        WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
+      }),
+      openDigestTrialConfirm,
+      followRetryBudgetMs: 1_000,
+      followAttemptWaitMs: 20,
+    });
+
+    capturePendingCountryFollow('TW', 'Taiwan');
+    controller.handleAuthState({ user: currentUser, isPending: false });
+    await new Promise((r) => setTimeout(r, 60));
+    await flush();
+
+    expect(addCountry).toHaveBeenCalledTimes(2);
+    const toast = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)!;
+    expect(toast).not.toBeNull();
+    expect(toast.textContent).toContain('Following Taiwan');
+    toast.querySelector<HTMLButtonElement>('[data-action="start-trial"]')!.click();
+    expect(openDigestTrialConfirm).toHaveBeenCalledWith('user-a', 'TW');
+
+    // Account switch dismisses any active toast and cleans up recovery state
+    currentUser = { id: 'user-b', name: 'B', email: 'b@example.com', role: 'free' as const };
+    controller.handleAuthState({ user: currentUser, isPending: false });
+    expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).toBeNull();
+    controller.destroy();
+  });
+
+  it('informs the user in s0-confirm when pre-follow fails due to FREE_CAP', async () => {
+    const handle = mountSignupLifecycleOverlay({
+      mode: 's0-confirm',
+      emailVerified: true,
+      recentCountryCode: 'JP',
+      deps: {
+        followCountry: vi.fn(async () => ({ ok: false as const, reason: 'FREE_CAP' as const })),
+        startTrial: vi.fn(async () => ({
+          ok: true as const,
+          startedAt: Date.UTC(2026, 4, 25),
+          endsAt: Date.UTC(2026, 5, 1),
+          pausedRealtimeAlerts: false,
+        })),
+      },
+    });
+
+    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!.click();
+    await flush();
+
+    const status = handle.element.querySelector('.wm-lifecycle-status--ok')!;
+    expect(status.textContent).toContain('Trial active through');
+    expect(status.textContent).toContain('Japan was not added because your watchlist is full');
+    handle.remove();
+  });
+
+  it('keeps followed country chips selectable in d0 without re-triggering followCountry', async () => {
+    const followCountry = vi.fn(async () => ({ ok: true as const, count: 1 }));
+    const handle = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      emailVerified: true,
+      recentCountryCode: 'PT',
+      deps: {
+        followCountry,
+        startTrial: vi.fn(async () => ({
+          ok: true as const,
+          startedAt: Date.UTC(2026, 4, 25),
+          endsAt: Date.UTC(2026, 5, 1),
+          pausedRealtimeAlerts: false,
+        })),
+      },
+    });
+
+    const ptChip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-country="PT"]')!;
+    const uaChip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
+    ptChip.click();
+    await flush();
+    expect(ptChip.disabled).toBe(false);
+    expect(followCountry).toHaveBeenCalledTimes(1);
+
+    uaChip.click();
+    await flush();
+    expect(handle.element.querySelector('[data-lifecycle-start-trial]')!.textContent).toContain('Ukraine');
+
+    ptChip.click();
+    await flush();
+    expect(handle.element.querySelector('[data-lifecycle-start-trial]')!.textContent).toContain('Portugal');
+    expect(followCountry).toHaveBeenCalledTimes(2);
+    handle.remove();
+  });
+
+  it('skips CountryBriefSoftWall prompts on desktop runtime', () => {
+    const sw = createCountryBriefSoftWall({
+      country: 'Japan',
+      code: 'JP',
+      isDesktop: true,
+      subscribeAuth: (cb) => {
+        cb({ user: null, isPending: false });
+        return () => {};
+      },
+    });
+    expect(sw.element.querySelector('[data-soft-wall="country-brief-follow"]')).toBeNull();
+    sw.destroy();
+  });
+});

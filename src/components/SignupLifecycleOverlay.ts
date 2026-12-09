@@ -1,4 +1,5 @@
 import { CURATED_COUNTRIES } from '@/config/countries';
+import { iso2ToCountryName, toIso2 } from '@/utils/country-codes';
 import { WEB_APP_ORIGIN } from '@/config/web-origin';
 import { openExternalUrl } from '@/services/external-navigation';
 import type { FollowMutationResult } from '@/services/followed-countries';
@@ -27,6 +28,8 @@ export interface SignupLifecycleOverlayDeps {
 export interface SignupLifecycleOverlayOptions {
   mode: SignupLifecycleOverlayMode;
   emailVerified: boolean;
+  /** Most recently viewed country ISO-2 code; pre-selected for the 1-click trial CTA. */
+  recentCountryCode?: string | null;
   /** The account cannot start a trial: show this instead of the offer. */
   notice?: DigestTrialNotice | null;
   deps: SignupLifecycleOverlayDeps;
@@ -318,6 +321,18 @@ export function mountSignupLifecycleOverlay(
 
   const isD0 = options.mode === 'd0';
   const umamiPrefix = isD0 ? 'lifecycle-d0' : 'lifecycle-s0';
+  let trialStarted = false;
+
+  const normalizedRecent = toIso2(options.recentCountryCode);
+  let selectedCountryCode: string = normalizedRecent ?? FEATURED_COUNTRIES[0];
+  const getCountryLabel = (code: string): string =>
+    CURATED_COUNTRIES[code]?.name ?? iso2ToCountryName(code);
+  const getSelectedCountryName = (): string => getCountryLabel(selectedCountryCode);
+  const hasCountryFollow = typeof options.deps.followCountry === 'function';
+  const getPrimaryCtaLabel = (): string =>
+    hasCountryFollow
+      ? `Start 7-day Pro Daily Brief for ${getSelectedCountryName()} (Free, auto-stops, no card)`
+      : 'Start 7-day Pro digest trial';
 
   const overlay = doc.createElement('div');
   overlay.id = SIGNUP_LIFECYCLE_OVERLAY_ID;
@@ -384,11 +399,12 @@ export function mountSignupLifecycleOverlay(
   startBtn.type = 'button';
   startBtn.className = 'wm-lifecycle-primary';
   startBtn.setAttribute('data-lifecycle-start-trial', '');
+  startBtn.setAttribute('data-lifecycle-selected-country', selectedCountryCode);
   startBtn.setAttribute(
     'data-umami-event',
     isD0 ? 'lifecycle-d0-start-trial' : 'lifecycle-s0-confirm-trial',
   );
-  startBtn.textContent = isD0 ? 'Start 7-day digest trial' : 'Start 7-day Pro digest trial';
+  startBtn.textContent = getPrimaryCtaLabel();
 
   const trialStatus = doc.createElement('p');
   trialStatus.className = 'wm-lifecycle-status';
@@ -434,13 +450,15 @@ export function mountSignupLifecycleOverlay(
     if (moveFocus) subtitle.focus();
   };
 
+  let ensureSelectedCountryFollowed: (() => Promise<FollowMutationResult | null>) | null = null;
+
   if (isD0 && options.deps.followCountry) {
     const followCountry = options.deps.followCountry;
     const followSection = doc.createElement('div');
     followSection.className = 'wm-lifecycle-section';
     const followLabel = doc.createElement('p');
     followLabel.className = 'wm-lifecycle-section-label';
-    followLabel.textContent = 'Follow a country (free — up to 3)';
+    followLabel.textContent = 'Brief focus country (free — up to 3 followed)';
 
     const chips = doc.createElement('div');
     chips.className = 'wm-lifecycle-chips';
@@ -449,63 +467,94 @@ export function mountSignupLifecycleOverlay(
     followStatus.setAttribute('aria-live', 'polite');
 
     const followedSet = new Set<string>();
-    const inFlightCountries = new Set<string>();
+    const inFlightCountries = new Map<string, Promise<void>>();
     const chipMap = new Map<string, HTMLButtonElement>();
     let followSeq = 0;
 
-    const handleFollow = async (code: string, name: string): Promise<void> => {
-      if (closed || followedSet.has(code) || inFlightCountries.has(code)) return;
-      inFlightCountries.add(code);
+    const updateSelectedCountry = (code: string): void => {
+      selectedCountryCode = code;
+      startBtn.setAttribute('data-lifecycle-selected-country', code);
+      if (!trialStarted && !trialInFlight) {
+        startBtn.textContent = getPrimaryCtaLabel();
+      }
+      for (const [chipCode, btn] of chipMap.entries()) {
+        const isSelected = chipCode === code;
+        btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+        btn.classList.toggle('wm-lifecycle-chip--active', isSelected || followedSet.has(chipCode));
+      }
+    };
+
+    const handleFollow = (code: string, name: string): Promise<void> => {
+      updateSelectedCountry(code);
+      if (closed || followedSet.has(code)) return Promise.resolve();
+      const existing = inFlightCountries.get(code);
+      if (existing) return existing;
       const seq = ++followSeq;
       const chipBtn = chipMap.get(code);
       if (chipBtn) chipBtn.disabled = true;
       followStatus.className = 'wm-lifecycle-status';
       followStatus.textContent = `Following ${name}...`;
-      let res: { ok: boolean; reason?: string };
-      try {
-        res = await followCountry(code);
-      } catch {
-        res = { ok: false };
-      } finally {
-        inFlightCountries.delete(code);
-      }
-      if (closed) return;
-      if (res.ok) {
-        followedSet.add(code);
-        if (chipBtn) {
-          chipBtn.classList.add('wm-lifecycle-chip--active');
-          chipBtn.textContent = `✓ ${name}`;
-          chipBtn.disabled = true;
+      const promise = (async () => {
+        let res: { ok: boolean; reason?: string };
+        try {
+          res = await followCountry(code);
+        } catch {
+          res = { ok: false };
+        } finally {
+          inFlightCountries.delete(code);
         }
-        if (seq === followSeq) {
-          followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
-          followStatus.textContent = `${name} added to your watchlist.`;
-        }
-        void options.deps.markAction?.('country_followed');
-      } else {
-        if (chipBtn && !followedSet.has(code)) chipBtn.disabled = false;
-        if (seq !== followSeq) return;
-        if (res.reason === 'FREE_CAP') {
-          followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--warn';
-          followStatus.textContent = 'Free accounts can follow up to 3 countries.';
+        if (closed) return;
+        if (res.ok) {
+          followedSet.add(code);
+          if (chipBtn) {
+            chipBtn.classList.add('wm-lifecycle-chip--active');
+            chipBtn.textContent = `✓ ${name}`;
+            chipBtn.disabled = false;
+          }
+          if (seq === followSeq) {
+            followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
+            followStatus.textContent = `${name} added to your watchlist.`;
+          }
+          void options.deps.markAction?.('country_followed');
         } else {
-          followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
-          followStatus.textContent = 'Could not follow that country right now. Try again in a moment.';
+          if (chipBtn && !followedSet.has(code)) chipBtn.disabled = false;
+          if (seq !== followSeq) return;
+          if (res.reason === 'FREE_CAP') {
+            followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--warn';
+            followStatus.textContent = 'Free accounts can follow up to 3 countries.';
+          } else {
+            followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
+            followStatus.textContent = 'Could not follow that country right now. Try again in a moment.';
+          }
         }
-      }
+      })();
+      inFlightCountries.set(code, promise);
+      return promise;
     };
 
-    for (const code of FEATURED_COUNTRIES) {
-      const cfg = CURATED_COUNTRIES[code];
-      if (!cfg) continue;
+    ensureSelectedCountryFollowed = async () => {
+      await handleFollow(selectedCountryCode, getSelectedCountryName());
+      return null;
+    };
+
+    const displayedCountries: string[] = FEATURED_COUNTRIES.includes(
+      selectedCountryCode as (typeof FEATURED_COUNTRIES)[number],
+    )
+      ? [...FEATURED_COUNTRIES]
+      : [selectedCountryCode, ...FEATURED_COUNTRIES.slice(0, FEATURED_COUNTRIES.length - 1)];
+
+    for (const code of displayedCountries) {
+      const label = getCountryLabel(code);
       const chip = doc.createElement('button');
       chip.type = 'button';
-      chip.className = 'wm-lifecycle-chip';
+      const isSelected = code === selectedCountryCode;
+      chip.className = isSelected ? 'wm-lifecycle-chip wm-lifecycle-chip--active' : 'wm-lifecycle-chip';
+      chip.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
       chip.setAttribute('data-lifecycle-country', code);
       chip.setAttribute('data-umami-event', 'lifecycle-d0-follow-country');
-      chip.textContent = cfg.name;
+      chip.textContent = label;
       chip.addEventListener('click', () => {
-        void handleFollow(code, cfg.name);
+        void handleFollow(code, label);
       });
       chipMap.set(code, chip);
       chips.appendChild(chip);
@@ -540,6 +589,12 @@ export function mountSignupLifecycleOverlay(
 
     followSection.append(followLabel, chips, select, followStatus);
     card.appendChild(followSection);
+  } else if (options.deps.followCountry) {
+    const followCountry = options.deps.followCountry;
+    ensureSelectedCountryFollowed = async () => {
+      if (closed) return null;
+      return followCountry(selectedCountryCode);
+    };
   }
 
   // Footer
@@ -576,7 +631,20 @@ export function mountSignupLifecycleOverlay(
     trialStatus.textContent = '';
 
     let result: StartDigestTrialResult;
+    let preFollowFailureReason: string | null = null;
     try {
+      try {
+        const preFollowResult = await ensureSelectedCountryFollowed?.();
+        if (preFollowResult && !preFollowResult.ok) {
+          preFollowFailureReason = preFollowResult.reason;
+        }
+      } catch {
+        // Never block trial activation if pre-follow fails.
+        if (!isD0 && hasCountryFollow) {
+          preFollowFailureReason = 'UNKNOWN';
+        }
+      }
+      if (closed) return;
       result = await options.deps.startTrial(isD0 ? 'd0' : 's0');
     } catch {
       result = {
@@ -588,18 +656,30 @@ export function mountSignupLifecycleOverlay(
     } finally {
       trialInFlight = false;
     }
-    if (closed) return;
 
     if (result.ok) {
+      trialStarted = true;
+      void options.deps.markAction?.('trial_started');
+      if (closed) return;
       startBtn.textContent = '7-day Pro digest trial active';
       trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
       const expiry = formatExpiryDate(result.endsAt);
-      trialStatus.textContent = result.pausedRealtimeAlerts
+      const baseText = result.pausedRealtimeAlerts
         ? `Trial active through ${expiry}. Daily digests are enabled and your existing real-time alerts are paused until the trial ends.`
         : `Trial active through ${expiry}. Your first daily Pro brief will arrive to your verified account email.`;
-      void options.deps.markAction?.('trial_started');
+      if (preFollowFailureReason !== null) {
+        const countryName = getSelectedCountryName();
+        const followNote =
+          preFollowFailureReason === 'FREE_CAP'
+            ? ` ${countryName} was not added because your watchlist is full — unfollow a country in its Country Brief to make room.`
+            : ` ${countryName} could not be added to your watchlist right now — you can follow it from its Country Brief.`;
+        trialStatus.textContent = `${baseText}${followNote}`;
+      } else {
+        trialStatus.textContent = baseText;
+      }
       return;
     }
+    if (closed) return;
 
     const notice = digestTrialNoticeFromResult(result);
     if (notice) {
@@ -613,7 +693,7 @@ export function mountSignupLifecycleOverlay(
       startBtn.textContent = 'Trial unavailable';
     } else {
       startBtn.disabled = false;
-      startBtn.textContent = isD0 ? 'Start 7-day digest trial' : 'Start 7-day Pro digest trial';
+      startBtn.textContent = getPrimaryCtaLabel();
     }
   });
 

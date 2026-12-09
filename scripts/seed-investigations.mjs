@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createHash } from 'node:crypto';
 import {
   allSettledWithConcurrency,
   loadEnvFile,
@@ -18,19 +19,25 @@ import {
   advanceSensorLifecycle,
   findBlindSpots,
   proposeAndDryRunSensor,
+  selectCuratedSensorSpecs,
 } from './lib/zero-day-sensor-discovery.mjs';
 import { pollDeclarativeSensor } from './lib/zero-day-sensor-sandbox.mjs';
+import { sanitizeForPromptLine } from './lib/investigation-sanitize.mjs';
 import {
   buildNoveltyEntry,
   buildNoveltyIndex,
   evaluateFourGateGauntlet,
+  INTERNAL_PIPELINE_CORROBORATION_LABELS,
 } from './lib/investigation-gauntlet.mjs';
 import {
   assessOutcomeSlaHealth,
+  clampForecastProbability,
   computeDomainBaseRate,
   evaluateTripwireOutcome,
   verifyTripwireAgainstSensorOutcome,
 } from './lib/investigation-brier.mjs';
+import { publisherFamilyFor } from './shared/publisher-families.js';
+import { wireAwareFamilyFor } from './shared/wire-reprints.js';
 
 export const canonicalKey = 'investigations:index:v1';
 export const CACHE_TTL = 14_400; // 4h (> 90m health maxStaleMin and > 3x 30m cron interval)
@@ -43,6 +50,32 @@ const WORKER_CONCURRENCY = 4;
 const WORKER_USER_AGENT = 'WorldMonitor-InvestigationsWorker/1.0 (+https://www.worldmonitor.app)';
 const SLA_WINDOW_MS = 72 * 3_600_000;
 const BRIER_HISTORY_WINDOW_MS = 180 * 86_400_000;
+const POLL_JITTER_SLACK_MS = 120_000;
+export const INTERNAL_CORRELATION_SENSOR_ID = 'wm-correlation-cards';
+const CORRELATION_DOMAIN_BUCKETS = ['military', 'escalation', 'economic', 'disaster'];
+const CORRELATION_CANDIDATE_MIN_SCORE = 25;
+const CORRELATION_MAX_AGE_MS = 30 * 60_000;
+const CORRELATION_DOMAIN_INPUT_POLICIES = Object.freeze({
+  military: [[['military:flights:v1', 30], ['military:flights:stale:v1', 30]]],
+  escalation: [
+    [['unrest:events:v1', 120]],
+    [['infra:outages:v1', 30]],
+    [['news:insights:v1', 30]],
+    [['news:insights:v1:pool', 30]],
+  ],
+  economic: [
+    [['market:stocks-bootstrap:v1', 30]],
+    [['market:commodities-bootstrap:v1', 30]],
+    [['market:crypto:v1', 30]],
+    [['news:insights:v1', 30]],
+    [['news:insights:v1:pool', 30]],
+  ],
+  disaster: [
+    [['seismology:earthquakes:v1', 30]],
+    [['infra:outages:v1', 30]],
+    [['unrest:events:v1', 120]],
+  ],
+});
 
 const TRIPWIRE_STATUS_BY_INVESTIGATION_STATUS = {
   tripwire_triggered: 'triggered',
@@ -59,16 +92,92 @@ function isShadowMode(env = process.env) {
   return env.SHADOW_ENABLED !== 'false';
 }
 
-async function readUpstashEnvelope(creds, key) {
+function isSeedEnvelopeFresh(rawParsed, maxAgeMs, nowMs) {
+  if (!rawParsed || typeof rawParsed !== 'object') return false;
+  const { _seed } = unwrapEnvelope(rawParsed);
+  if (!_seed) return true;
+  if (_seed.state === 'ERROR') return false;
+  if (maxAgeMs > 0) {
+    if (!Number.isFinite(_seed.fetchedAt)) return false;
+    if (nowMs - _seed.fetchedAt > maxAgeMs || _seed.fetchedAt > nowMs + 5 * 60_000) return false;
+  }
+  return true;
+}
+
+async function readUpstashEnvelope(creds, key, maxAgeMs = 0, nowMs = Date.now()) {
   if (!creds) return null;
   try {
     const resp = await defaultRedisPipeline([['GET', key]]);
     const raw = resp?.[0]?.result;
     if (typeof raw !== 'string') return null;
     const parsed = JSON.parse(raw);
+    if (!isSeedEnvelopeFresh(parsed, maxAgeMs, nowMs)) return null;
     return unwrapEnvelope(parsed).data ?? parsed;
   } catch {
     return null;
+  }
+}
+
+async function assessCorrelationDomainInputsHealth(creds, nowMs, deps = {}) {
+  if (deps.domainInputsHealthy !== undefined) {
+    if (typeof deps.domainInputsHealthy === 'boolean') {
+      return Object.fromEntries(CORRELATION_DOMAIN_BUCKETS.map((d) => [d, deps.domainInputsHealthy]));
+    }
+    if (deps.domainInputsHealthy && typeof deps.domainInputsHealthy === 'object') {
+      return Object.fromEntries(CORRELATION_DOMAIN_BUCKETS.map((d) => [d, deps.domainInputsHealthy[d] === true]));
+    }
+  }
+  const failClosed = Object.fromEntries(CORRELATION_DOMAIN_BUCKETS.map((d) => [d, false]));
+  if (!creds) return failClosed;
+
+  const uniqueKeys = [
+    ...new Set(
+      Object.values(CORRELATION_DOMAIN_INPUT_POLICIES)
+        .flat()
+        .flat()
+        .map(([k]) => k),
+    ),
+  ];
+  try {
+    const pipeline = typeof deps.redisPipeline === 'function' ? deps.redisPipeline : defaultRedisPipeline;
+    const resp = await pipeline(uniqueKeys.map((k) => ['GET', k]));
+    if (!Array.isArray(resp) || resp.length !== uniqueKeys.length) return failClosed;
+    const parsedByKey = new Map();
+    for (let idx = 0; idx < uniqueKeys.length; idx += 1) {
+      const raw = resp[idx]?.result;
+      if (typeof raw !== 'string') continue;
+      try {
+        parsedByKey.set(uniqueKeys[idx], JSON.parse(raw));
+      } catch {
+        // Invalid JSON counts as unhealthy.
+      }
+    }
+    const isInputKeyFresh = (key, maxAgeMin) => {
+      const parsed = parsedByKey.get(key);
+      if (!parsed) return false;
+      const { _seed, data } = unwrapEnvelope(parsed);
+      if (!data || !isSeedEnvelopeFresh(parsed, maxAgeMin * 60_000, nowMs)) return false;
+      if (!_seed && !Array.isArray(data)) {
+        const rawTs = data.fetchedAt ?? data.generatedAt ?? data.computedAt ?? data.updatedAt;
+        const ts = typeof rawTs === 'number'
+          ? rawTs
+          : (typeof rawTs === 'string' && rawTs.trim() !== '' ? Date.parse(rawTs) : NaN);
+        if (!Number.isFinite(ts) || ts <= 0 || nowMs - ts > maxAgeMin * 60_000 || ts > nowMs + 5 * 60_000) {
+          return false;
+        }
+      }
+      return true;
+    };
+    const result = {};
+    for (const domain of CORRELATION_DOMAIN_BUCKETS) {
+      const groups = CORRELATION_DOMAIN_INPUT_POLICIES[domain] ?? [];
+      result[domain] = groups.every((alternatives) =>
+        alternatives.some(([key, maxAgeMin]) => isInputKeyFresh(key, maxAgeMin)),
+      );
+    }
+    return result;
+  } catch {
+    return failClosed;
   }
 }
 
@@ -306,18 +415,354 @@ function buildStoredTripwireSummary(inv, storedTripwire, fetchedAt) {
   };
 }
 
+export function correlationMetricNameForCard(cardId) {
+  const raw = String(cardId ?? '').trim();
+  const slug = raw.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'card';
+  const digest = createHash('sha256').update(raw).digest('hex').slice(0, 8);
+  return `corr_${slug.slice(0, 48)}_${digest}`;
+}
+
+function flattenCorrelationCards(correlationPayload) {
+  if (!correlationPayload || typeof correlationPayload !== 'object') return [];
+  if (Array.isArray(correlationPayload.cards)) return correlationPayload.cards;
+  if (Array.isArray(correlationPayload.items)) return correlationPayload.items;
+  const collected = [];
+  for (const domain of CORRELATION_DOMAIN_BUCKETS) {
+    const bucket = correlationPayload[domain];
+    if (!Array.isArray(bucket)) continue;
+    for (const card of bucket) {
+      if (card && typeof card === 'object') collected.push({ domain, ...card });
+    }
+  }
+  return collected;
+}
+
+function isCorrelationSnapshotFresh(correlationPayload, nowMs) {
+  if (!correlationPayload || typeof correlationPayload !== 'object') return false;
+  const computedAt = Number(correlationPayload.computedAt);
+  if (!Number.isFinite(computedAt)) return false;
+  if (nowMs - computedAt > CORRELATION_MAX_AGE_MS || computedAt > nowMs + 5 * 60_000) {
+    return false;
+  }
+  return true;
+}
+
+function evaluateCorrelationCardOutcome(investigation, correlationPayload, domainInputsHealthy, nowMs) {
+  if (!isCorrelationSnapshotFresh(correlationPayload, nowMs)) {
+    return null;
+  }
+  const hasHealthyContainer = CORRELATION_DOMAIN_BUCKETS.some((d) => Array.isArray(correlationPayload[d]))
+    || Array.isArray(correlationPayload.cards)
+    || Array.isArray(correlationPayload.items);
+  if (!hasHealthyContainer) return null;
+
+  const invDomain = String(investigation?.domain ?? '').trim().toLowerCase();
+  const domainHealthy = domainInputsHealthy?.[invDomain] === true;
+  const conditionLower = String(investigation?.tripwireCondition ?? '').toLowerCase();
+  const metricMatch = conditionLower.match(/\b(corr_[a-z0-9_]+)\b/);
+  if (!metricMatch) return null;
+  const targetMetricName = metricMatch[1];
+
+  const cards = flattenCorrelationCards(correlationPayload);
+  for (const card of cards) {
+    const metricName = correlationMetricNameForCard(card?.id);
+    if (metricName === targetMetricName) {
+      const scoreNum = Number(card.score ?? card.severityScore ?? 0);
+      const outcome = {
+        ok: true,
+        observations: [
+          {
+            observedAt: Number.isFinite(card.timestamp) ? card.timestamp : correlationPayload.computedAt,
+            metricName,
+            metricValue: Number.isFinite(scoreNum) ? scoreNum : 0,
+            unit: 'score',
+            countryIso2: investigation?.countryIso2 ?? '',
+          },
+        ],
+      };
+      // If a domain's upstream inputs were incomplete in this snapshot or are currently unhealthy
+      // and this live score fails to trigger, defer rather than letting partial-input drops resolve_false.
+      if (
+        (domainInputsHealthy?.[invDomain] === false || correlationPayload.domainInputsComplete?.[invDomain] === false)
+        && !verifyTripwireAgainstSensorOutcome(investigation, outcome).triggered
+      ) {
+        return null;
+      }
+      return outcome;
+    }
+  }
+
+  // Only treat an absent cluster as below-floor (< 20) when the correlation snapshot
+  // is fresh, was computed from complete upstream domain inputs, AND every required
+  // input feed for that domain is currently healthy/fresh.
+  const snapshotInputsComplete = correlationPayload.domainInputsComplete?.[invDomain] === true;
+  if (!domainHealthy || !snapshotInputsComplete || !Array.isArray(correlationPayload[invDomain])) {
+    return null;
+  }
+  return {
+    ok: true,
+    observations: [
+      {
+        observedAt: correlationPayload.computedAt,
+        metricName: targetMetricName,
+        metricValue: 0,
+        unit: 'score',
+        countryIso2: investigation?.countryIso2 ?? '',
+      },
+    ],
+  };
+}
+
+function parseStoryPubDateMs(rawPubDate, nowMs) {
+  let ms;
+  if (typeof rawPubDate === 'number') {
+    ms = rawPubDate >= 1_000_000_000 && rawPubDate < 10_000_000_000 ? rawPubDate * 1000 : rawPubDate;
+  } else if (typeof rawPubDate === 'string' && rawPubDate.trim().length > 0) {
+    ms = Date.parse(rawPubDate);
+  } else {
+    return null;
+  }
+  if (!Number.isFinite(ms) || ms <= 0 || ms > nowMs + 5 * 60_000) {
+    return null;
+  }
+  return ms;
+}
+
+function collectDistinctNewsEvidenceForCluster(
+  newsPool,
+  newsInsights,
+  countryIso2,
+  domain,
+  nowMs,
+  needed = 2,
+) {
+  if (!countryIso2) return [];
+  const rawStories = [
+    ...(Array.isArray(newsPool?.stories) ? newsPool.stories : []),
+    ...(Array.isArray(newsInsights?.topStories) ? newsInsights.topStories : []),
+  ];
+  const entries = [];
+  for (let idx = 0; idx < rawStories.length; idx += 1) {
+    const story = rawStories[idx];
+    if (!story || typeof story !== 'object') continue;
+    const observedAt = parseStoryPubDateMs(story.pubDate, nowMs);
+    if (observedAt === null) continue;
+    const codes = Array.isArray(story.countryCodes) && story.countryCodes.length > 0
+      ? story.countryCodes.map((c) => String(c).trim().toUpperCase())
+      : [String(story.countryCode ?? '').trim().toUpperCase()].filter(Boolean);
+    if (!codes.includes(countryIso2)) continue;
+    const category = String(story.category ?? '').trim().toLowerCase();
+    if (domain && category && category !== domain && domain !== 'escalation') continue;
+    const title = sanitizeForPromptLine(story.primaryTitle ?? story.title ?? '').normalize('NFKC');
+    if (!title) continue;
+    const srcs = (
+      Array.isArray(story.sources) && story.sources.length > 0
+        ? story.sources
+        : [story.primarySource ?? story.source].filter(Boolean)
+    )
+      .map((s) => sanitizeForPromptLine(String(s ?? '')).trim())
+      .filter((s) => s && !INTERNAL_PIPELINE_CORROBORATION_LABELS.has(s.toLowerCase()));
+    if (srcs.length === 0) continue;
+    const rawLink = story.primaryLink ?? story.link ?? '';
+    const link = typeof rawLink === 'string' && /^https?:\/\//i.test(rawLink.trim()) ? rawLink.trim() : undefined;
+    for (const src of srcs) {
+      entries.push({
+        storyIdx: idx,
+        source: src,
+        title,
+        normTitle: title.toLowerCase(),
+        link: link ?? '',
+        observedAt,
+        explicitFamily: publisherFamilyFor(src) || src.toLowerCase(),
+      });
+    }
+  }
+  if (entries.length === 0) return [];
+
+  const ff = wireAwareFamilyFor(entries, (e) => e.explicitFamily);
+  const chosen = [];
+  const seenFamilies = new Set();
+  const seenStoryIndices = new Set();
+  const seenTitles = [];
+  const seenLinks = new Set();
+
+  for (const entry of entries) {
+    if (chosen.length >= needed) break;
+    if (seenStoryIndices.has(entry.storyIdx)) continue;
+    if (entry.link && seenLinks.has(entry.link)) continue;
+    if (seenTitles.some((t) => entry.normTitle.includes(t) || t.includes(entry.normTitle))) continue;
+    const family = ff(entry);
+    if (!family || INTERNAL_PIPELINE_CORROBORATION_LABELS.has(family) || seenFamilies.has(family)) continue;
+
+    seenFamilies.add(family);
+    seenStoryIndices.add(entry.storyIdx);
+    seenTitles.push(entry.normTitle);
+    if (entry.link) seenLinks.add(entry.link);
+    chosen.push({
+      family,
+      sourceName: entry.source,
+      title: entry.title,
+      link: entry.link || undefined,
+      observedAt: entry.observedAt,
+    });
+  }
+  return chosen;
+}
+
+function stripProseNumerals(text) {
+  return String(text ?? '')
+    .replace(/\([^)]*\d+[^)]*\)/g, '')
+    .replace(/\b\d+(?:\.\d+)?\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function synthesizeCorroboratedCorrelationCandidates({
+  correlationCards,
+  newsPool,
+  newsInsights,
+  existingInvestigations,
+  brierRecords,
+  nowMs,
+  maxCandidates = 2,
+}) {
+  if (!isCorrelationSnapshotFresh(correlationCards, nowMs)) return [];
+  const cards = flattenCorrelationCards(correlationCards)
+    .filter((card) => card && typeof card === 'object' && Array.isArray(card.signals) && card.signals.length >= 2)
+    .sort((a, b) => Number(b.score ?? 0) - Number(a.score ?? 0));
+  if (cards.length === 0) return [];
+
+  const openKeys = new Set(
+    (existingInvestigations ?? [])
+      .filter((inv) => inv && !['gauntlet_rejected', 'retracted', 'resolved_true', 'resolved_false'].includes(inv.status))
+      .map((inv) => `${String(inv.countryIso2 ?? '').toUpperCase()}:${String(inv.domain ?? '').toLowerCase()}`),
+  );
+  const existingIds = new Set((existingInvestigations ?? []).map((inv) => inv?.investigationId).filter(Boolean));
+  const dateStamp = new Date(nowMs).toISOString().slice(0, 10).replace(/-/g, '');
+  const proposals = [];
+
+  for (const card of cards) {
+    if (proposals.length >= maxCandidates) break;
+    const rawScore = Number(card.score ?? card.severityScore ?? 0);
+    if (!Number.isFinite(rawScore) || rawScore < CORRELATION_CANDIDATE_MIN_SCORE) continue;
+    const roundedScore = Math.round(rawScore);
+    const domain = String(card.domain ?? 'escalation').trim().toLowerCase();
+    const rawCountry = Array.isArray(card.countries) && card.countries.length > 0
+      ? card.countries[0]
+      : (card.countryIso2 ?? card.country ?? '');
+    const upperCountry = String(rawCountry ?? '').trim().toUpperCase();
+    const countryIso2 = /^[A-Z]{2}$/.test(upperCountry) ? upperCountry : undefined;
+    const dedupKey = `${countryIso2 ?? ''}:${domain}`;
+    if (openKeys.has(dedupKey)) continue;
+
+    // Track pipeline-level convergence separately and dedupe overlapping signal headlines.
+    const pipelineConvergence = [];
+    const seenPipelineSources = new Set();
+    const seenSignalLabels = [];
+    for (const sig of card.signals) {
+      if (!sig || typeof sig !== 'object') continue;
+      const rawLabel = typeof sig.label === 'string' ? sanitizeForPromptLine(sig.label).normalize('NFKC').toLowerCase() : '';
+      if (rawLabel.length >= 8 && seenSignalLabels.some((lbl) => rawLabel.includes(lbl) || lbl.includes(rawLabel))) {
+        continue;
+      }
+      if (rawLabel.length >= 8) seenSignalLabels.push(rawLabel);
+      const src = sanitizeForPromptLine(String(sig.source ?? '')).trim().toLowerCase();
+      if (!src || seenPipelineSources.has(src)) continue;
+      seenPipelineSources.add(src);
+      pipelineConvergence.push(src);
+    }
+    if (pipelineConvergence.length < 2) continue;
+
+    const corroboratingStories = collectDistinctNewsEvidenceForCluster(
+      newsPool,
+      newsInsights,
+      countryIso2,
+      domain,
+      nowMs,
+      2,
+    );
+    if (corroboratingStories.length < 2) continue;
+
+    const slug = String(card.id ?? `${countryIso2 || 'global'}-${domain}`).replace(/[^a-z0-9_-]/gi, '-').toLowerCase();
+    const investigationId = `inv-corr-${slug}-${dateStamp}`.slice(0, 96);
+    if (existingIds.has(investigationId)) continue;
+
+    const [story0, story1] = corroboratingStories;
+    const titleBase = sanitizeForPromptLine(card.title ?? `${domain} escalation in ${countryIso2 ?? 'global region'}`);
+    const safeTitleProse = stripProseNumerals(titleBase) || `${domain} convergence`;
+    const safeSourceName0 = stripProseNumerals(story0.sourceName) || story0.family;
+    const safeSourceName1 = stripProseNumerals(story1.sourceName) || story1.family;
+    const safeStoryTitle0 = stripProseNumerals(story0.title) || safeSourceName0;
+    const safeStoryTitle1 = stripProseNumerals(story1.title) || safeSourceName1;
+    const scopeLabel = `${countryIso2 ?? domain} ${domain}`.trim();
+
+    const ev0 = {
+      evidenceId: `ev-corr-0-${slug}`,
+      kind: 'news',
+      publisherFamily: story0.family,
+      sourceName: story0.sourceName,
+      value: String(roundedScore),
+      unit: 'score',
+      factText: `${safeStoryTitle0} (${safeSourceName0}) coincided with ${scopeLabel} correlation index ${roundedScore} score.`,
+      ...(story0.link ? { sourceUrl: story0.link } : {}),
+      observedAt: story0.observedAt,
+      verdict: 'verified',
+    };
+
+    const ev1 = {
+      evidenceId: `ev-corr-1-${slug}`,
+      kind: 'news',
+      publisherFamily: story1.family,
+      sourceName: story1.sourceName,
+      value: String(roundedScore),
+      unit: 'score',
+      factText: `${safeStoryTitle1} (${safeSourceName1}) corroborated ${scopeLabel} correlation index ${roundedScore} score.`,
+      ...(story1.link ? { sourceUrl: story1.link } : {}),
+      observedAt: story1.observedAt,
+      verdict: 'verified',
+    };
+
+    const metricName = correlationMetricNameForCard(card.id ?? slug);
+    const holdThreshold = Math.max(20, Math.round(roundedScore * 0.75));
+    const { baseRate } = computeDomainBaseRate(domain, brierRecords, nowMs);
+    const forecastProbability = clampForecastProbability(0.52 + Math.min(0.25, Math.max(0, (rawScore - 25) / 100)));
+
+    openKeys.add(dedupKey);
+    existingIds.add(investigationId);
+    proposals.push({
+      investigationId,
+      domain,
+      title: `${safeTitleProse} (index ${roundedScore})`,
+      ...(countryIso2 ? { countryIso2 } : {}),
+      ...(card.region ? { region: String(card.region) } : {}),
+      pipelineConvergence,
+      thesisSummary: `${safeStoryTitle0} (${safeSourceName0}) coincided with the ${scopeLabel} correlation index reaching ${roundedScore}. Independent reporting from ${safeSourceName1} (${safeStoryTitle1}) corroborated the index elevation.`,
+      nullHypothesisSummary: `Observed ${domain} reporting and multi-pipeline activity in ${countryIso2 ?? 'this cluster'} may cool below threshold before the tripwire window ends.`,
+      evidenceItems: [ev0, ev1],
+      sensorId: INTERNAL_CORRELATION_SENSOR_ID,
+      forecastProbability,
+      baseRateBaseline: baseRate,
+      tripwireDeadline: nowMs + 48 * 3_600_000,
+      tripwireCondition: `${metricName} stays above ${holdThreshold} through next 48 hours`,
+    });
+  }
+
+  return proposals;
+}
+
 function synthesizeCandidateFromBlindSpot(spot, discoveryResult, nowMs, baseRateBaseline) {
   const obs = discoveryResult.pollResult?.observations?.[0];
   if (!obs) return null;
   const country = spot.countryIso2 || obs.countryIso2 || 'GLOBAL';
-  const metricText = `${obs.metricName} (${country}) recorded ${obs.metricValue} ${obs.unit} alongside ${spot.summary}`;
+  const safeSpotSummary = stripProseNumerals(sanitizeForPromptLine(spot.summary)) || `${spot.domain} anomaly`;
+  const metricText = `${obs.metricName} (${country}) recorded ${obs.metricValue} ${obs.unit} alongside ${safeSpotSummary}`;
   return {
     investigationId: `inv-${spot.blindSpotId}`.replace(/[^a-z0-9_-]/gi, '-').toLowerCase().slice(0, 96),
     domain: spot.domain,
-    title: `${spot.summary} (${obs.metricName} ${obs.metricValue} ${obs.unit})`,
+    title: `${safeSpotSummary} (${obs.metricName} ${obs.metricValue} ${obs.unit})`,
     countryIso2: /^[A-Z]{2}$/.test(country) ? country : undefined,
     region: spot.region || undefined,
-    thesisSummary: `Detected ${obs.metricValue} ${obs.unit} shift on ${obs.metricName} alongside ${spot.summary}.`,
+    thesisSummary: `Detected ${obs.metricValue} ${obs.unit} shift on ${obs.metricName} alongside ${safeSpotSummary}.`,
     nullHypothesisSummary: `Temporary reporting lag in ${spot.domain} could revert within the next observation window.`,
     evidenceItems: [
       {
@@ -351,19 +796,30 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
   const creds = deps.creds === undefined ? getOptionalUpstashCreds() : deps.creds;
   const shadowMode = isShadowMode(env);
 
-  const [correlationCards, newsInsights, convexState] = await Promise.all([
+  const [correlationCards, newsInsights, newsPool, convexState] = await Promise.all([
     deps.correlationCards !== undefined
       ? deps.correlationCards
-      : readUpstashEnvelope(creds, 'correlation:cards-bootstrap:v1'),
+      : readUpstashEnvelope(creds, 'correlation:cards-bootstrap:v1', CORRELATION_MAX_AGE_MS, nowMs),
     deps.newsInsights !== undefined
       ? deps.newsInsights
       : readUpstashEnvelope(creds, 'news:insights:v1'),
+    deps.newsPool !== undefined
+      ? deps.newsPool
+      : readUpstashEnvelope(creds, 'news:insights:v1:pool'),
     deps.convexState !== undefined
       ? deps.convexState
       : fetchConvexWorkerState(nowMs, env),
   ]);
 
   const investigations = [...(convexState.investigations ?? [])];
+  const hasOpenCorrelationInvestigation = investigations.some((inv) => (
+    inv
+    && inv.sensorId === INTERNAL_CORRELATION_SENSOR_ID
+    && ['shadow_only', 'active', 'tripwire_triggered', 'tripwire_expired', 'resolution_deferred'].includes(inv.status)
+  ));
+  const correlationDomainInputsHealthy = hasOpenCorrelationInvestigation
+    ? await assessCorrelationDomainInputsHealth(creds, nowMs, deps)
+    : undefined;
   const rawSensors = [...(convexState.sensors ?? [])];
   const brierRecords = [...(convexState.recentBrierRecords ?? [])];
   const tripwiresByInvestigationId = new Map(
@@ -387,7 +843,9 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
         ? sensor.lastRunAt
         : (Number.isFinite(sensor.updatedAt) ? sensor.updatedAt : 0);
       const pollIntervalMs = (Number.isFinite(sensor.spec.pollIntervalMin) ? sensor.spec.pollIntervalMin : 30) * 60_000;
-      if (lastRunAt > 0 && nowMs - lastRunAt < pollIntervalMs) {
+      // Allow a 2m cron jitter margin so 30m sensors do not skip ticks fired a few seconds early.
+      const effectiveIntervalMs = Math.max(60_000, pollIntervalMs - POLL_JITTER_SLACK_MS);
+      if (lastRunAt > 0 && nowMs - lastRunAt < effectiveIntervalMs) {
         return {
           sensor,
           pollResult: {
@@ -456,12 +914,19 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       continue;
     }
     const sensorId = inv.sensorId;
-    const sensorStatus = sensorId ? sensorStatusById.get(sensorId) : undefined;
-    const sensorOutcome = sensorId ? sensorOutcomeMap.get(sensorId) : undefined;
+    const isInternalCorrelation = sensorId === INTERNAL_CORRELATION_SENSOR_ID;
+    const sensorStatus = sensorId && !isInternalCorrelation ? sensorStatusById.get(sensorId) : undefined;
+    const sensorOutcome = isInternalCorrelation
+      ? evaluateCorrelationCardOutcome(inv, correlationCards, correlationDomainInputsHealthy, nowMs)
+      : (sensorId ? sensorOutcomeMap.get(sensorId) : undefined);
+    // Respect pollIntervalMin cache skips: do not falsely defer an investigation whose
+    // healthy sensor simply waited for its next scheduled poll interval.
+    if (sensorOutcome?.cached === true && sensorOutcome.ok === true) {
+      continue;
+    }
     const tripwireCheck = verifyTripwireAgainstSensorOutcome(inv, sensorOutcome);
     const sensorMissingOrBroken = !sensorId || !tripwireCheck.compatible || Boolean(
-      sensorStatus === 'quarantined' ||
-      sensorStatus === 'retired' ||
+      (!isInternalCorrelation && (sensorStatus === 'quarantined' || sensorStatus === 'retired')) ||
       !sensorOutcome ||
       !sensorOutcome.ok
     );
@@ -475,6 +940,32 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       signalTriggeredSince: existingTripwire?.signalTriggeredSince,
       priorTriggered: existingTripwire?.triggeredConfirmed === true || inv.triggeredConfirmed === true,
     });
+
+    // Clear any unconfirmed sustain timer when verification defers so intermittent
+    // outages cannot bridge an early trigger into a false sustained match at deadline.
+    if (
+      sensorMissingOrBroken
+      && existingTripwire
+      && existingTripwire.signalTriggeredSince !== undefined
+      && existingTripwire.triggeredConfirmed !== true
+      && inv.triggeredConfirmed !== true
+      && inv.status !== 'tripwire_triggered'
+    ) {
+      const clearRes = await postConvexRelayResult('/relay/investigations/tripwire-observation', {
+        investigationId: inv.investigationId,
+        triggered: false,
+        checkedAt: nowMs,
+        conditionRevision: evaluatedConditionRevision,
+      }, env);
+      if ((clearRes.ok && clearRes.data?.stale !== true) || allowOfflineMutation) {
+        tripwiresByInvestigationId.set(inv.investigationId, {
+          ...existingTripwire,
+          lastCheckedAt: nowMs,
+          updatedAt: nowMs,
+          signalTriggeredSince: undefined,
+        });
+      }
+    }
 
     if (resolution.steps.length === 0 && !sensorMissingOrBroken && existingTripwire) {
       // Retry durable idempotent enqueue if a prior committed tripwire_triggered transition
@@ -593,6 +1084,10 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
 
   let addedInvestigations = [];
   let noScoredOverride;
+  let sensorsDiscovered = 0;
+  let gauntletRejectedCount = 0;
+  const discoveryDiagnostics = [];
+  const gauntletRejections = [];
   if (typeof deps.evaluateCandidates === 'function') {
     const custom = await deps.evaluateCandidates({
       blindSpots,
@@ -608,42 +1103,100 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     const enableLiveDiscovery = deps.enableLiveDiscovery !== undefined
       ? deps.enableLiveDiscovery === true
       : env.INVESTIGATIONS_LIVE_DISCOVERY !== 'false';
+    const enableCuratedFallback = deps.enableCuratedFallback !== undefined
+      ? deps.enableCuratedFallback === true
+      : (!deps.sensorLlmCall && env.INVESTIGATIONS_CURATED_FALLBACK !== 'false');
+    const enableCorroboratedSynthesis = deps.enableCorroboratedSynthesis !== undefined
+      ? deps.enableCorroboratedSynthesis === true
+      : (proposals.length === 0 && enableLiveDiscovery);
     const knownSensorsById = new Map();
     for (const sensor of [...rawSensors, ...updatedSensors]) {
       const id = sensor?.sensorId ?? sensor?.spec?.sensorId;
       if (id) knownSensorsById.set(id, sensor);
     }
     const claimedDiscoveryIds = new Set();
+    const resolveDiscoverySensor = (spec) => {
+      const id = spec.sensorId;
+      const existing = knownSensorsById.get(id);
+      if (existing) {
+        if (existing.spec?.sourceUrl && existing.spec.sourceUrl === spec.sourceUrl) {
+          return {
+            action: 'reuse',
+            sensor: existing,
+            pollResult: sensorOutcomeMap.get(id),
+          };
+        }
+        console.warn(`[investigations] Skipping colliding discovered sensorId=${id}`);
+        return { action: 'skip' };
+      }
+      if (claimedDiscoveryIds.has(id)) {
+        return { action: 'skip' };
+      }
+      claimedDiscoveryIds.add(id);
+      return { action: 'create' };
+    };
+    const tryCuratedSensorFallback = async (spot) => {
+      for (const spec of selectCuratedSensorSpecs(spot, knownSensorsById, claimedDiscoveryIds)) {
+        const res = resolveDiscoverySensor(spec);
+        if (res.action === 'skip') continue;
+        if (res.action === 'reuse' && res.sensor) {
+          const usableObservations = Array.isArray(res.pollResult?.observations) && res.pollResult.observations.length > 0;
+          if (!res.pollResult?.ok || !usableObservations) {
+            claimedDiscoveryIds.add(spec.sensorId);
+            continue;
+          }
+          return {
+            ok: true,
+            spec: res.sensor.spec ?? spec,
+            pollResult: res.pollResult,
+            lifecycle: res.sensor,
+            reusedExisting: true,
+          };
+        }
+        const dryRun = await pollDeclarativeSensor(spec, {
+          nowMs,
+          ...(deps.sensorSandboxOptions ?? {}),
+        });
+        if (dryRun.ok) {
+          return {
+            ok: true,
+            spec,
+            pollResult: dryRun,
+            lifecycle: advanceSensorLifecycle(
+              { status: 'dry_run_validating', consecutiveFailures: 0, cleanShadowCount: 0 },
+              dryRun,
+              nowMs,
+            ),
+            curatedFallback: true,
+          };
+        }
+      }
+      return null;
+    };
+
     if (proposals.length === 0 && enableLiveDiscovery && blindSpots.length > 0) {
       const discoveryOutcomes = await allSettledWithConcurrency(
         blindSpots,
         WORKER_CONCURRENCY,
         async (spot) => {
-          const disc = await proposeAndDryRunSensor(spot, {
+          let disc = await proposeAndDryRunSensor(spot, {
             nowMs,
             llmCall: deps.sensorLlmCall,
             ...(deps.sensorSandboxOptions ?? {}),
-            resolveExistingSensor: (spec) => {
-              const id = spec.sensorId;
-              const existing = knownSensorsById.get(id);
-              if (existing) {
-                if (existing.spec?.sourceUrl && existing.spec.sourceUrl === spec.sourceUrl) {
-                  return {
-                    action: 'reuse',
-                    sensor: existing,
-                    pollResult: sensorOutcomeMap.get(id),
-                  };
-                }
-                console.warn(`[investigations] Skipping colliding discovered sensorId=${id}`);
-                return { action: 'skip' };
-              }
-              if (claimedDiscoveryIds.has(id)) {
-                return { action: 'skip' };
-              }
-              claimedDiscoveryIds.add(id);
-              return { action: 'create' };
-            },
+            resolveExistingSensor: resolveDiscoverySensor,
           });
+          if ((!disc.ok || !disc.spec) && enableCuratedFallback) {
+            const llmErr = disc.errorCode || 'unknown';
+            const rescued = await tryCuratedSensorFallback(spot);
+            if (rescued) {
+              discoveryDiagnostics.push(`${spot.blindSpotId}:${llmErr}->curated:${rescued.spec.sensorId}`);
+              disc = rescued;
+            } else {
+              discoveryDiagnostics.push(`${spot.blindSpotId}:${llmErr}`);
+            }
+          } else if (!disc.ok || !disc.spec) {
+            discoveryDiagnostics.push(`${spot.blindSpotId}:${disc.errorCode || 'failed'}`);
+          }
           if (!disc.ok || !disc.spec) return null;
           if (!disc.reusedExisting) {
             const newSensor = {
@@ -655,6 +1208,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
             if (!synced && !allowOfflineMutation) {
               return null;
             }
+            sensorsDiscovered += 1;
             updatedSensors.push(newSensor);
             if (newSensor.status === 'active') {
               verifiedSensorIds.add(disc.spec.sensorId);
@@ -675,6 +1229,19 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       for (const out of discoveryOutcomes) {
         if (out.status === 'fulfilled' && out.value) proposals.push(out.value);
       }
+    }
+
+    if (enableCorroboratedSynthesis && proposals.length < 3) {
+      const corroborated = synthesizeCorroboratedCorrelationCandidates({
+        correlationCards,
+        newsPool,
+        newsInsights,
+        existingInvestigations: investigations,
+        brierRecords,
+        nowMs,
+        maxCandidates: Math.min(2, 3 - proposals.length),
+      });
+      proposals.push(...corroborated);
     }
 
     const noveltyIndex = buildNoveltyIndex(investigations);
@@ -703,15 +1270,25 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       if (verdict.accepted && verdict.investigation) {
         addedInvestigations.push(verdict.investigation);
         noveltyIndex.push(buildNoveltyEntry(verdict.investigation));
+      } else {
+        gauntletRejectedCount += 1;
+        gauntletRejections.push(`${candidateId || 'unknown'}:${verdict.gateVerdicts?.rejectionReason || 'rejected'}`);
       }
     }
   }
 
+  // A rejected upsert drops the candidate from this snapshot. Name each one in
+  // the tick summary so "added" is never read as "persisted".
+  let persistedCount = 0;
+  const persistFailures = [];
   await allSettledWithConcurrency(addedInvestigations, WORKER_CONCURRENCY, async (inv) => {
     const upsertRes = await postConvexRelayResult('/relay/investigations/upsert', projectCandidateMutationArgs(inv), env);
     if (!upsertRes.ok && !allowOfflineMutation) {
+      const errorCode = typeof upsertRes.data?.error === 'string' ? upsertRes.data.error : 'unknown';
+      persistFailures.push(`${inv.investigationId}:${upsertRes.status}:${errorCode}`);
       return;
     }
+    persistedCount += 1;
     const existingIdx = investigations.findIndex((item) => item?.investigationId === inv.investigationId);
     if (existingIdx >= 0) {
       investigations[existingIdx] = inv;
@@ -743,6 +1320,16 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     dataAvailable: true,
   };
   cachedTripwiresBySnapshot.set(snapshot, tripwiresByInvestigationId);
+  console.log(
+    `[investigations] tick summary: shadowMode=${shadowMode} blindSpots=${blindSpots.length}`
+    + ` totalInv=${investigations.length} publicInv=${publicInvestigations.length}`
+    + ` sensors=${updatedSensors.length} (active=${verifiedSensorIds.size}, new=${sensorsDiscovered})`
+    + ` added=${addedInvestigations.length} persisted=${persistedCount} rejected=${gauntletRejectedCount}`
+    + ` brier=${brierRecords.length}`
+    + (discoveryDiagnostics.length > 0 ? ` discovery=[${discoveryDiagnostics.join(', ')}]` : '')
+    + (gauntletRejections.length > 0 ? ` rejections=[${gauntletRejections.join(', ')}]` : '')
+    + (persistFailures.length > 0 ? ` persistFailed=[${persistFailures.join(', ')}]` : ''),
+  );
   return snapshot;
 }
 

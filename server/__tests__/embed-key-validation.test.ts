@@ -25,7 +25,7 @@ import { validateUserApiKey } from "../_shared/user-api-key";
 
 const VALID_EMBED_KEY = `wme_${"a1b2c3d4e5".repeat(4)}`; // wme_ + 40 lowercase hex
 const VALID_USER_KEY = `wm_${"a1b2c3d4e5".repeat(4)}`; // wm_ + 40 lowercase hex
-const VALID_RESULT = { userId: "user_123", keyId: "k1", name: "partner-site" };
+const VALID_RESULT = { userId: "user_123", keyId: "k1", name: "partner-site", allowedOrigins: [] };
 const NOW = Date.now();
 
 beforeEach(() => {
@@ -178,6 +178,7 @@ describe("malformed embed keys are rejected without amplification", () => {
 describe("non-conforming backend/cache payloads must not authenticate", () => {
   const POISONED: Array<[string, unknown]> = [
     ["empty object", {}],
+    ["legacy cache entry without origin policy", { userId: "u1" }],
     ["empty userId", { userId: "" }],
     ["numeric userId", { userId: 123 }],
     ["null userId", { userId: null }],
@@ -187,6 +188,10 @@ describe("non-conforming backend/cache payloads must not authenticate", () => {
     ["true", true],
     ["userId is an object", { userId: {} }],
     ["userId only on the prototype", Object.create({ userId: "u1" })],
+    // A malformed origin list must deny, never read as "no restriction".
+    ["allowedOrigins is a string", { userId: "u1", allowedOrigins: "https://acme.example" }],
+    ["allowedOrigins holds a non-string", { userId: "u1", allowedOrigins: ["https://acme.example", 1] }],
+    ["allowedOrigins is null", { userId: "u1", allowedOrigins: null }],
   ];
 
   for (const [label, payload] of POISONED) {
@@ -197,7 +202,13 @@ describe("non-conforming backend/cache payloads must not authenticate", () => {
   }
 
   test("the real Convex row shape (id, not keyId) still authenticates", async () => {
-    const row = { id: "j97xyz", userId: "u1", name: "partner-site" };
+    const row = { id: "j97xyz", userId: "u1", name: "partner-site", allowedOrigins: [] };
+    cachedFetchJson.mockResolvedValue(row);
+    await expect(validateEmbedKey(VALID_EMBED_KEY)).resolves.toEqual(row);
+  });
+
+  test("declared origins come through to the caller", async () => {
+    const row = { id: "j97xyz", userId: "u1", name: "partner-site", allowedOrigins: ["https://acme.example"] };
     cachedFetchJson.mockResolvedValue(row);
     await expect(validateEmbedKey(VALID_EMBED_KEY)).resolves.toEqual(row);
   });

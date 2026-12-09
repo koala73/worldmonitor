@@ -1555,6 +1555,8 @@ describe('closure detection layers', () => {
         [
           '.dockerignore',
           'Dockerfile.seed-bundle-resilience-validation',
+          'docker/resilience-validation/package-lock.json',
+          'docker/resilience-validation/package.json',
           'tsconfig.api.json',
           'tsconfig.json',
         ],

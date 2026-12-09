@@ -140,12 +140,15 @@ export async function readAccountAllowance(
   if (context.kind === 'pro' && opts?.paymentFailed !== true && opts?.informOnly !== true) {
     const offer = mcpOfferPlan(recommendedPlanFor('free'));
     if (offer) {
+      const rateDetail = offer.standardPriceFormatted && offer.savingsPercent
+        ? `$${offer.priceFormatted}/mo (${offer.savingsPercent}% off the $${offer.standardPriceFormatted}/mo standard rate for MCP accounts)`
+        : `$${offer.priceFormatted}/mo (MCP account rate)`;
       upgradeOffer = {
         plan: offer.planKey,
         priceUsd: offer.priceUsd,
         upgradeUrl: mcpFreeUpgradeUrl('allowance'),
         checkoutTool: START_UPGRADE_TOOL,
-        summary: `Upgrade to WorldMonitor Pro for $${offer.priceFormatted}/mo (MCP account rate) to unlock all live & interactive tools and 50 requests/day.`,
+        summary: `Upgrade to WorldMonitor Pro for ${rateDetail} to unlock all live & interactive tools and 50 requests/day.`,
       };
     }
   }

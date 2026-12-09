@@ -267,7 +267,7 @@ export interface LlmCallEvent {
   max_tokens: number;
   /** 0 = first provider attempted; 1+ = fallbacks (each re-sends the full prompt). */
   fallback_index: number;
-  /** '' on success; 'http_<status>' | 'timeout' | 'fetch_error' | 'empty' | 'stripped_empty' | 'validate_reject'. */
+  /** '' on success; 'http_<status>' | 'timeout' | 'fetch_error' | 'empty' | 'stripped_empty' | 'validate_reject' | 'length' | 'truncated' | 'refusal'. */
   reason: string;
   /** Request mode within a stage, e.g. summarize-article 'brief' | 'analysis' | 'translate'. Absent when the stage has one mode. */
   mode?: string;

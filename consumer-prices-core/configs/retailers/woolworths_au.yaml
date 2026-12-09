@@ -5,7 +5,14 @@ retailer:
   currencyCode: AUD
   adapter: search
   baseUrl: https://www.woolworths.com.au
-  enabled: true
+  # disabled 2026-12-09 (#12186): woolworths.com.au answers HTTP 503 to every
+  # Firecrawl product-page request, on the plain AND the stealth proxy tier
+  # (probed live 2026-12-09), 0/12 pages on the 12-08 and 12-09 scrapes.
+  # Exa's stored crawl returns the product description but no price, so the
+  # exa extraction fallback cannot help either (same dead end as tesco_gb).
+  # Left enabled it held AU at COVERAGE_DEGRADED. Re-probe both providers
+  # before re-enabling.
+  enabled: false
 
   searchConfig:
     numResults: 5

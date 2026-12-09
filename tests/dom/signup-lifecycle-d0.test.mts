@@ -458,11 +458,12 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
 
     const openNotificationsSettings = vi.fn();
     let resolveFollow!: (res: { ok: true } | { ok: false; reason: 'FREE_CAP' }) => void;
-    const followCountry = vi.fn(
-      () => new Promise<{ ok: true } | { ok: false; reason: 'FREE_CAP' }>((r) => {
+    const followCountry = vi.fn((code: string) => {
+      if (code !== 'UA') return Promise.resolve({ ok: true as const });
+      return new Promise<{ ok: true } | { ok: false; reason: 'FREE_CAP' }>((r) => {
         resolveFollow = r;
-      }),
-    );
+      });
+    });
     const markAction = vi.fn(async () => true);
     let trialCalls = 0;
     const startTrial = vi.fn(async (): Promise<StartDigestTrialResult> => {
@@ -500,6 +501,7 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(el.textContent).toContain('Could not start the digest trial right now');
 
     // Duplicate click on in-flight country chip deduplicates, and FREE_CAP renders warning
+    followCountry.mockClear();
     const uaChip = el.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
     uaChip.click();
     uaChip.click();

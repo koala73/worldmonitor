@@ -124,16 +124,28 @@ describe('upstream moves through the real seed and pool builders', () => {
       fetchPolymarketEventsByTag: async () => [{
         id: 'fixture', title: 'Will China GDP grow?', slug: 'china-gdp-move-fixture', volume: 100_000, liquidity: 250_000, tags: [{ slug: 'geopolitics' }],
         markets: [
-          { question: 'Will China GDP grow above 5%?', volume: 50_000, liquidityNum: 40_000, outcomePrices: '["0.7","0.3"]', oneDayPriceChange: '-0.007', oneWeekPriceChange: 0 },
-          { question: 'Will China GDP grow above 6%?', volume: 10_000, outcomePrices: '["0.6","0.4"]', oneDayPriceChange: 0.9, oneWeekPriceChange: 0.8 },
+          { question: 'Will China GDP grow above 5%?', volume: 50_000, liquidityNum: 40_000, outcomes: '["Yes","No"]', outcomePrices: '["0.7","0.3"]', oneDayPriceChange: '-0.007', oneWeekPriceChange: 0 },
+          { question: 'Will China GDP grow above 6%?', volume: 10_000, outcomes: '["Yes","No"]', outcomePrices: '["0.6","0.4"]', oneDayPriceChange: 0.9, oneWeekPriceChange: 0.8 },
         ],
       }, {
         id: 'unknown', title: 'Will Iran GDP grow?', slug: 'iran-gdp-move-fixture', volume: 100_000, tags: [{ slug: 'geopolitics' }],
-        markets: [{ question: 'Will Iran GDP grow?', volume: 50_000, outcomePrices: '["0.7","0.3"]' }],
+        markets: [{ question: 'Will Iran GDP grow?', volume: 50_000, outcomes: '["Yes","No"]', outcomePrices: '["0.7","0.3"]' }],
+      }, {
+        id: 'non-yes', title: 'SpaceX or OpenAI higher IPO Market Cap?', slug: 'spacex-vs-openai-ipo', volume: 500_000, tags: [{ slug: 'geopolitics' }],
+        markets: [{ question: 'SpaceX or OpenAI higher IPO Market Cap?', volume: 500_000, outcomes: '["SpaceX","OpenAI"]', outcomePrices: '["0.822","0.178"]' }],
+      }, {
+        id: 'reversed', title: 'Will Taiwan hold talks?', slug: 'taiwan-talks-fixture', volume: 90_000, tags: [{ slug: 'geopolitics' }],
+        markets: [
+          { question: 'China or Taiwan higher growth?', volume: 80_000, outcomes: '["China","Taiwan"]', outcomePrices: '["0.6","0.4"]' },
+          { question: 'Will Taiwan hold talks?', volume: 40_000, outcomes: '["No","Yes"]', outcomePrices: '["0.25","0.75"]' },
+        ],
       }],
     };
     const subject = new Function(...Object.keys(deps), `${body}\nreturn fetchAllPredictions;`)(...Object.values(deps));
     const result = await subject();
+    assert.equal(result.geopolitical.some(row => row.title.includes('SpaceX or OpenAI')), false, 'non-Yes binary markets must be excluded');
+    assert.equal(result.geopolitical.find(row => row.title === 'Will Taiwan hold talks?')?.yesPrice, 75);
+    assert.equal(result.countryMarkets.CN.some(row => row.title === 'China or Taiwan higher growth?'), false);
     const selected = result.geopolitical.find(row => row.title === 'Will China GDP grow above 5%?');
     assert.equal(selected.change24h, -0.7);
     assert.equal(selected.change7d, 0);

@@ -100,6 +100,39 @@ function parseProxyConfigForAttempt(raw, attempt = 0) {
 }
 
 /**
+ * The curl -x URL for OREF. OREF answers only Israeli IPs, so a Decodo login
+ * (normally the shared PROXY_URL) gets Decodo's Israel-targeted username,
+ * `user-<name>-country-il`. That lets OREF reuse the one residential login
+ * instead of keeping its own copy. A username that already names a country is
+ * kept as configured. Other providers keep their legacy pass-through.
+ *
+ * The route is built by curlProxyString, like every other curl caller, so the
+ * configured TLS transport and the Decodo curl host carry over. Credentials
+ * are encoded once: URL and host:port:user:pass inputs are encoded here, and
+ * the bare user:pass@host form, which is already URL-shaped, is kept as is.
+ */
+function resolveOrefProxyUrl(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  const legacy = value.includes('://') ? value : `http://${value}`;
+  const cfg = parseProxyConfig(value);
+  const host = String(cfg?.host || '').toLowerCase().replace(/\.$/u, '');
+  if (!cfg?.auth || !/(^|\.)decodo\.com$/.test(host)) return legacy;
+  const colon = cfg.auth.indexOf(':');
+  let user = cfg.auth.slice(0, colon);
+  let pass = cfg.auth.slice(colon + 1);
+  if (!/-country-/i.test(user)) user = `${user.startsWith('user-') ? user : `user-${user}`}-country-il`;
+  // A URL's credentials were decoded by the parser and host:port:user:pass
+  // carries raw text, so both are encoded here exactly once. Only the bare
+  // user:pass@host:port form is already URL-shaped and passes verbatim.
+  if (/^https?:\/\//i.test(value) || !value.includes('@')) {
+    user = encodeURIComponent(user);
+    pass = encodeURIComponent(pass);
+  }
+  return curlProxyString({ ...cfg, auth: `${user}:${pass}` });
+}
+
+/**
  * Resolve proxy from PROXY_URL only. Returns { host, port, auth } or null.
  * Use this for sources where OREF (IL-exit) proxy must NOT be used (e.g. USNI).
  */
@@ -402,6 +435,7 @@ module.exports = {
   parseProxyConfigForAttempt,
   resolveProxyConfig,
   resolveProxyConfigWithFallback,
+  resolveOrefProxyUrl,
   resolveProxyString,
   resolveProxyStringForAttempt,
   resolveProxyStringConnect,

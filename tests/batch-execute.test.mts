@@ -614,6 +614,31 @@ describe('batch gateway access', () => {
     }
   });
 
+  it('charges each anonymous geocoding caller the same key through batch and direct requests', async () => {
+    installRedis({});
+    __resetRateLimitForTest();
+    const { createDomainGateway } = await import('../server/gateway.ts');
+    const { placeSearchCallerKey } = await import('../server/worldmonitor/infrastructure/v1/search-place.ts');
+    process.env.WORLDMONITOR_VALID_KEYS = 'operator-key';
+    const path = '/api/infrastructure/v1/search-place';
+    const gateway = createDomainGateway([{
+      method: 'GET', path,
+      handler: async (request) => Response.json({ key: placeSearchCallerKey(request) }),
+    }]);
+    const batch = createExecuteBatch(async (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('x-real-ip', '66.249.1.1');
+      return gateway(new Request(url, { ...init, headers }));
+    });
+    for (const [ip, expected] of [[CALLER_IP, CALLER_IP], ['2001:db8::1234', '2001:db8:0:0::/64']] as const) {
+      const ctx = makeCtx({ 'x-real-ip': ip, 'X-WorldMonitor-Key': 'operator-key' });
+      const result = await batch(ctx, { operations: [{ id: 'a', path }] });
+      assert.equal(result.results[0]?.status, 200);
+      assert.deepEqual(result.results[0]?.body, { key: `ip:${expected}` });
+      assert.equal(placeSearchCallerKey(ctx.request), `ip:${expected}`);
+    }
+  });
+
   it('accepts a principal-bound admission on a public inner route without charging egress', async () => {
     const [{ createDomainGateway }] = await Promise.all([
       import('../server/gateway.ts'),

@@ -6013,7 +6013,6 @@
           "confirmTurnOff": "Uzime kuingia kupitia Claude? Wanachama ambao tayari wameingia wataendelea kuwa na ufikiaji kwa hadi saa moja.",
           "errors": {
             "invalid": "Weka URL ya mtoaji wa Claude katika muundo https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Akaunti nyingine ya World Monitor tayari inamwamini mtoaji huyu. Wasiliana na timu ya usaidizi.",
             "limit": "Akaunti hii tayari inawaamini watoaji 10, ambayo ndiyo idadi ya juu zaidi. Ondoa mmoja kwanza.",
             "failed": "Imeshindwa kusasisha kuingia kupitia Claude. Jaribu tena.",
             "loadFailed": "Imeshindwa kupakia mipangilio ya kuingia kupitia Claude."

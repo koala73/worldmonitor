@@ -908,6 +908,7 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_userId_status_currentPeriodEnd", ["userId", "status", "currentPeriodEnd"])
     .index("by_dodoSubscriptionId", ["dodoSubscriptionId"])
+    .index("by_dodoProductId", ["dodoProductId"])
     .index("by_dodoCustomerId", ["dodoCustomerId"])
     // Dunning scan (#4932): on_hold is a small TRANSIENT set (tens of rows),
     // safe to collect() daily.
@@ -1125,11 +1126,15 @@ export default defineSchema({
 
   // Trusted Claude issuer URLs for Enterprise Managed Auth, one row per
   // (account, issuer). `issuer` is the exact canonical URL
-  // (shared/ema-issuer.js); an issuer belongs to at most one account.
+  // (shared/ema-issuer.js). Several accounts may register one issuer;
+  // `aud_tenant` picks between them. `tenantlessSignInAt` records the first
+  // sign-in this row served without `aud_tenant`, which keeps tenant-less
+  // assertions resolving here after another account registers the issuer.
   enterpriseEmaIssuers: defineTable({
     accountId: v.id("enterpriseAccounts"),
     issuer: v.string(),
     createdAt: v.number(),
+    tenantlessSignInAt: v.optional(v.number()),
   })
     .index("by_issuer", ["issuer"])
     .index("by_accountId", ["accountId"]),
@@ -1693,11 +1698,18 @@ export default defineSchema({
     // (#4438). Optional: legacy rows and sessions created before the bridge
     // shipped simply have none (the guard fails open for those — see #4438 plan).
     planKey: v.optional(v.string()),
+    // The Dodo customer the payment was charged to. A pass sale writes no
+    // customers row, so this column is the only indexed record that a
+    // pass-only buyer owns their Dodo customer; the portal's shared-customer
+    // guard reads it. Optional: rows written before the column shipped carry
+    // the id only in rawPayload until backfillPaymentEventDodoCustomerId runs.
+    dodoCustomerId: v.optional(v.string()),
     rawPayload: v.any(),
     occurredAt: v.number(),
   })
     .index("by_userId", ["userId"])
     .index("by_dodoPaymentId", ["dodoPaymentId"])
+    .index("by_dodoCustomerId", ["dodoCustomerId"])
     .index("by_occurredAt", ["occurredAt"])
     // Time-bounded read for the duplicate-payment guard (#4438): it only needs
     // recent rows (within the staleness window), so it queries this index with a
@@ -2355,13 +2367,12 @@ export default defineSchema({
     // so a partner mid-swap can be told which of two dead keys their page is
     // still serving. Rotation is a later unit; nothing writes this yet.
     supersededAt: v.optional(v.number()),
-    // DECLARED, NOT ENFORCED. The origins a partner says they will embed from,
-    // captured at issuance for attribution and to catch honest misconfiguration.
-    // This is NOT an auth boundary and must never be read as one: the key ships
-    // in the partner's public HTML and `Origin` is attacker-controlled off a
-    // browser entirely. A later unit consumes it; nothing reads it yet. The
-    // column lands now so that unit is additive rather than a schema change on
-    // a table with live rows.
+    // The sites a partner embeds from. When set, the edge refuses the key on
+    // any other embedding site, using the origin the frame reads from the
+    // parent's credential postMessage. That stops a browser from reusing a key
+    // copied out of page HTML. It is not authentication: a custom client off a
+    // browser can send any origin. Set at issuance only; there is no edit path,
+    // so a partner changes origins by creating a new key and revoking the old.
     allowedOrigins: v.optional(v.array(v.string())),
   })
     .index("by_userId", ["userId"])

@@ -37,9 +37,10 @@ export interface StorageEvidenceInput {
 // Same 14-day staleness window as pipelines. Evidence is hand-curated in
 // scripts/data/storage-facilities.json; the weekly seed-storage-facilities.mjs
 // cron republishes it unchanged and never refreshes evidence dates. Rows past
-// this window need re-verification against a dated source. /api/health reports
-// the same window as STALE_CONTENT through scripts/_energy-evidence-age.mjs
-// (#11885).
+// this window need re-verification against a dated source. Detailed /api/health
+// reports the stalest dependent evidence age through
+// scripts/_energy-evidence-age.mjs as an informational field that never sets a
+// status (#11885, #12183).
 export const STORAGE_EVIDENCE_STALENESS_DAYS = 14;
 
 /**

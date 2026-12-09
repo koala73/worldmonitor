@@ -77,9 +77,10 @@ Skip this section for the free map. Embed access is available on every [paid pla
 1. Sign in to the account that will provide the embed.
 2. Open **Settings → Embeds**. You can also click **Manage embed keys** in the map's Embed dialog.
 3. Enter a key name, such as `marketing-site`.
-4. Click **Create Embed Key**.
-5. Copy the key immediately. It is shown only once.
-6. Paste the key into the snippet's `data-key` attribute.
+4. Optional: enter the websites that will show the embed, such as `https://www.example.com, https://example.com`. List each host your pages use, including `www` and non-`www` forms.
+5. Click **Create Embed Key**.
+6. Copy the key immediately. It is shown only once.
+7. Paste the key into the snippet's `data-key` attribute.
 
 You can have up to five active embed keys. The Embeds tab lists their names, prefixes, and usage information. If you lose a key, create a replacement. To rotate a key, update your website with the replacement, check the embed, then revoke the old key in the same tab.
 
@@ -296,7 +297,15 @@ Map grants last 30 minutes and are scoped to the account and panel. The map's en
 
 An embed key authorizes the embed session, entitlement check, and the two panel data routes above. It does not unlock the general REST API. The free map uses the composed map-frame endpoint; it does not grant anonymous access to the underlying conflict, earthquake, natural-event, or unrest REST routes. See [API authentication](/usage-auth) for direct data access.
 
-Embed keys are not restricted to a website domain. The key model can store `allowedOrigins`, but requests do not enforce that field, and the Settings form does not expose it.
+### Allowed websites
+
+A key created with a list of websites works only on those websites. The frame reads the origin of the page that posts the key, and World Monitor checks it when the frame exchanges the key for a map grant, checks a paid panel's entitlement, or reads a paid panel's data. On any other website the paid map stays on its free tier, and a paid-only panel shows that the key is not enabled for the site. The check compares the scheme, host, and port exactly. It has no wildcards.
+
+A key created without a list works on any website. Keys created before this option existed have no list.
+
+You set the list when you create the key and cannot edit it later. To change it, create a key with the new list, update your website, then revoke the old key.
+
+The list stops someone from copying your key out of your page HTML and using it on their own site in a browser. It does not authenticate requests: a program outside a browser can claim any website.
 
 ### Failure behavior
 

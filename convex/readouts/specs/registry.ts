@@ -13,6 +13,7 @@ import { livingInvestigationsShadowSpec } from "./livingInvestigationsShadow";
 import { proCheckoutChooserSpec } from "./proCheckoutChooser";
 import { seoAnswerPagesSpec } from "./seoAnswerPages";
 import { signUpEscapeSpec } from "./signUpEscape";
+import { signupToTrialRateSpec } from "./signupToTrialRate";
 import { wmAnalystAdoptionSpec } from "./wmAnalystAdoption";
 
 /**
@@ -47,6 +48,7 @@ export function validateSpecRegistry(
 export const READOUT_SPECS: readonly ReadoutSpecDefinition[] = validateSpecRegistry([
   alertPreclassifierLossSpec,
   signUpEscapeSpec,
+  signupToTrialRateSpec,
   lifecycleExperimentSpec,
   alertQualitySpec,
   seoAnswerPagesSpec,

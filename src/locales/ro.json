@@ -6057,7 +6057,6 @@
           "confirmTurnOff": "Dezactivezi conectarea din Claude? Membrii deja conectați își păstrează accesul timp de până la o oră.",
           "errors": {
             "invalid": "Introdu un URL de emitent Claude în formatul https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Un alt cont World Monitor are deja încredere în acest emitent. Contactează asistența.",
             "limit": "Acest cont are deja încredere în numărul maxim de 10 emitenți. Elimină mai întâi unul.",
             "failed": "Nu s-a putut actualiza conectarea din Claude. Încearcă din nou.",
             "loadFailed": "Nu s-au putut încărca setările de conectare din Claude."
