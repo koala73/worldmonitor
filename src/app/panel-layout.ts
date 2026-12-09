@@ -1225,6 +1225,11 @@ export class PanelLayoutManager implements AppModule {
   public focusSupplyChainChokepoint(chokepointId: string): void {
     const key = SUPPLY_CHAIN_PANEL_KEY;
     this.pendingSupplyChainChokepointId = chokepointId;
+    const deferred = this.deferredPanelMounts.get(key);
+    if (deferred?.failed) {
+      deferred.failed = false;
+      deferred.retryAttempts = 0;
+    }
     this.mountDeferredPanel(key);
     const panel = this.ctx.panels[key];
     if (panel?.getElement().isConnected) {
@@ -1238,7 +1243,9 @@ export class PanelLayoutManager implements AppModule {
     const chokepointId = this.pendingSupplyChainChokepointId;
     if (!chokepointId || this.ctx.isDestroyed) return;
     this.pendingSupplyChainChokepointId = null;
-    panel.setCollapsed(false);
+    if (!panel.setCollapsed(false).ok) {
+      panel.setCollapsed(false, { persist: false });
+    }
     window.dispatchEvent(new CustomEvent('wm:reveal-panel', { detail: { panelId: SUPPLY_CHAIN_PANEL_KEY } }));
     if (typeof (panel as SupplyChainPanel).openChokepoint === 'function') {
       (panel as SupplyChainPanel).openChokepoint(chokepointId);
