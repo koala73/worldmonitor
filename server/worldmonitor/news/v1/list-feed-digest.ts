@@ -43,7 +43,7 @@ import {
   type FailedDigestAttempt,
   type LastGoodRead,
 } from './_lastgood-store';
-import { markNoCacheResponse } from '../../../_shared/response-headers';
+import { markNoCacheResponse, setResponseHeader } from '../../../_shared/response-headers';
 import { getUsageScope } from '../../../_shared/usage';
 import { sha256Hex } from '../../../_shared/hash';
 import { CHROME_UA } from '../../../_shared/constants';
@@ -2995,29 +2995,28 @@ async function listWholeFeedDigest(
    * six-hour contract as the durable tier: the `ts` recorded at write time was
    * previously never read, so this tier could replay content of unbounded age.
    */
-  const serveIsolateFallback = async (
+  const serveIsolateFallback = (
+    targetLang: string,
     reason: StaleReason,
     at: string,
     revoked: RevocationRead,
-  ): Promise<ListFeedDigestResponse> => {
-    const entry = fallbackDigestCache.get(fallbackKey);
-    if (!entry) {
-      console.log(`[digest-serving] outcome=unavailable reason=${reason} variant=${variant} lang=${lang}`);
-      return empty(at, reason);
-    }
+  ): ListFeedDigestResponse | null => {
+    const key = `${variant}:${targetLang}`;
+    const entry = fallbackDigestCache.get(key);
+    if (!entry) return null;
     // A serve-time hit is the strongest possible signal this key is in use, so
     // it must refresh recency — otherwise the tier evicts the very entry it
     // exists to keep warm. Safe before the gates below: a key that later proves
     // unservable is deleted outright by those branches.
-    touchIsolateEntry(fallbackKey);
+    touchIsolateEntry(key);
     if (!revoked.readable) {
       // Same fail-closed rule as the durable tier: replayed content must not
       // go out unfiltered when the suppression set could not be read.
       console.warn(
-        `[digest-serving] outcome=unavailable reason=revocations-unreadable variant=${variant} lang=${lang} tier=isolate`,
+        `[digest-serving] outcome=unavailable reason=revocations-unreadable variant=${variant} lang=${targetLang} tier=isolate`,
       );
       captureSilentError(new Error('revocation set unreadable on isolate serving path'), {
-        tags: { surface: 'news', component: 'digest-lastgood', stage: 'revocation-read', variant, lang },
+        tags: { surface: 'news', component: 'digest-lastgood', stage: 'revocation-read', variant, lang: targetLang },
         fingerprint: ['digest-lastgood', 'revocations-unreadable-isolate'],
       });
       return empty(at, reason);
@@ -3033,31 +3032,31 @@ async function listWholeFeedDigest(
       // two replay tiers cannot drift apart on what "six hours" means.
       const verdict = classifyStaleSnapshot({ acceptedAt: entry.ts, data }, Date.now());
       if (!verdict.serve) {
-        fallbackDigestCache.delete(fallbackKey);
+        fallbackDigestCache.delete(key);
         console.log(
-          `[digest-serving] outcome=${verdict.outcome} reason=${reason} variant=${variant} ` +
-            `lang=${lang} tier=isolate age_s=${verdict.ageSeconds}`,
+          `[digest-serving] tier=isolate result=${verdict.outcome} reason=${reason} variant=${variant} ` +
+            `lang=${targetLang} age_s=${verdict.ageSeconds}`,
         );
-        return empty(at, reason);
+        return null;
       }
       const ageSeconds = verdict.ageSeconds;
       console.log(
         `[digest-serving] outcome=isolate-fallback reason=${reason} age_s=${ageSeconds} ` +
-          `variant=${variant} lang=${lang} revoked_urls=${revoked.urls.size} revoked_dropped=${dropped}`,
+          `variant=${variant} lang=${targetLang} revoked_urls=${revoked.urls.size} revoked_dropped=${dropped}`,
       );
       return markFallbackCoverageStale(data, at, { ageSeconds, reason });
     } catch (err) {
-      fallbackDigestCache.delete(fallbackKey);
-      console.warn(`[digest-serving] outcome=unavailable reason=isolate-malformed variant=${variant} lang=${lang}`);
+      fallbackDigestCache.delete(key);
+      console.warn(`[digest-serving] tier=isolate result=isolate-malformed variant=${variant} lang=${targetLang}`);
       captureSilentError(err, {
-        tags: { surface: 'news', component: 'digest-lastgood', stage: 'isolate-serve', variant, lang },
+        tags: { surface: 'news', component: 'digest-lastgood', stage: 'isolate-serve', variant, lang: targetLang },
         fingerprint: ['digest-lastgood', 'isolate-serve-threw'],
       });
-      return empty(at, reason);
+      return null;
     }
   };
 
-  /** Durable snapshot first, warm isolate second, unavailable last. */
+  /** Durable snapshot first, warm isolate second, English fallback for non-English third, unavailable last. */
   const serveDegraded = async (
     fallbackReason: StaleReason,
     knownAttempt: FailedDigestAttempt | null,
@@ -3095,11 +3094,31 @@ async function listWholeFeedDigest(
       responseDeadlineAt,
       { urls: new Set<string>(), readable: false },
     );
-    return settleBeforeDeadline(
-      serveIsolateFallback(attempt.reason, attempt.at, revoked),
-      responseDeadlineAt,
-      unavailable,
-    );
+    const isolate = serveIsolateFallback(lang, attempt.reason, attempt.at, revoked);
+    if (isolate) return isolate;
+    if (lang !== DEFAULT_DIGEST_LANG && revoked.readable) {
+      let englishFallback: ListFeedDigestResponse | null = null;
+      if (Date.now() < responseDeadlineAt) {
+        englishFallback = await settleBeforeDeadline(
+          serveLastGood(
+            variant,
+            DEFAULT_DIGEST_LANG,
+            attempt.reason,
+            attempt.at,
+            Promise.resolve(revoked),
+          ),
+          responseDeadlineAt,
+          null,
+        );
+      }
+      englishFallback ??= serveIsolateFallback(DEFAULT_DIGEST_LANG, attempt.reason, attempt.at, revoked);
+      if (englishFallback) {
+        setResponseHeader(ctx.request, 'X-Digest-Fallback-Lang', DEFAULT_DIGEST_LANG);
+        return englishFallback;
+      }
+    }
+    console.log(`[digest-serving] outcome=unavailable reason=${attempt.reason} variant=${variant} lang=${lang}`);
+    return unavailable;
   };
 
   let leaderSlot: ReturnType<typeof beginDigestAttempt> | null = null;

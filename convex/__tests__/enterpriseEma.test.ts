@@ -101,6 +101,12 @@ beforeEach(() => {
   clerkDown = false;
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.startsWith("https://api.clerk.com/v1/users?")) {
+      if (clerkDown) return new Response("down", { status: 503 });
+      const email = new URL(url).searchParams.get("email_address");
+      const users = Object.values(clerk) as ReturnType<typeof clerkUser>[];
+      return Response.json(users.filter((user) => user.email_addresses.some((a) => a.email_address.toLowerCase() === email)));
+    }
     const match = /^https:\/\/api\.clerk\.com\/v1\/users\/(.+)$/.exec(url);
     if (!match) return new Response("{}", { status: 200 });
     if (clerkDown) return new Response("down", { status: 503 });
@@ -142,7 +148,7 @@ describe("Settings controls", () => {
       .toEqual({ tenantId: accountId, enabled: false, issuers: [] });
   });
 
-  test("addEmaIssuer accepts only exact Claude issuer URLs, one account per issuer, ten per account", async () => {
+  test("addEmaIssuer accepts only exact Claude issuer URLs, ten per account", async () => {
     const { t } = await setup();
     for (const issuer of [
       "https://identity.anthropic.com/issuers/acme/",
@@ -156,8 +162,9 @@ describe("Settings controls", () => {
 
     await secondAccount(t);
     await t.withIdentity(identity(OUTSIDER, "o@other.com")).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: OTHER_ISSUER });
-    await expect(t.withIdentity(ADMIN_ID).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: OTHER_ISSUER }))
-      .rejects.toThrow(/EMA_ISSUER_IN_USE/);
+    expect(await t.withIdentity(ADMIN_ID).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: OTHER_ISSUER }))
+      .toEqual({ status: "added" });
+    await t.withIdentity(ADMIN_ID).mutation(api.enterpriseSeats.removeEmaIssuer, { issuer: OTHER_ISSUER });
 
     for (let i = 0; i < 10; i++) {
       await t.withIdentity(ADMIN_ID).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: `${ISSUER}${i}` });
@@ -192,7 +199,7 @@ describe("express setup", () => {
       .toEqual({ tenantId: accountId, enabled: true, issuers: [{ issuer: ISSUER, createdAt: NOW }] });
   });
 
-  test("applyEmaSetup refuses a non-admin, another account, a foreign issuer and a taken issuer", async () => {
+  test("applyEmaSetup refuses a non-admin, another account and a foreign issuer", async () => {
     const { t, accountId } = await setup();
     const other = await secondAccount(t);
     await t.mutation(internal.enterpriseSeats.applyEmaSetup, { userId: OUTSIDER, accountId: other, issuer: OTHER_ISSUER });
@@ -201,13 +208,42 @@ describe("express setup", () => {
       [{ userId: MEMBER, accountId, issuer: ISSUER }, "access_denied"],
       [{ userId: ADMIN, accountId: other, issuer: ISSUER }, "access_denied"],
       [{ userId: ADMIN, accountId, issuer: "https://okta.example.com/oauth2/default" }, "invalid_issuer"],
-      [{ userId: ADMIN, accountId, issuer: OTHER_ISSUER }, "issuer_in_use"],
     ];
     for (const [args, error] of cases) {
       expect(await t.mutation(internal.enterpriseSeats.applyEmaSetup, args)).toEqual({ ok: false, error });
     }
     expect(await t.withIdentity(ADMIN_ID).query(api.enterpriseSeats.getMyEmaSettings, {}))
       .toMatchObject({ enabled: false, issuers: [] });
+  });
+});
+
+describe("shared issuers", () => {
+  // An issuer URL proves nothing about who owns it, so a first registration
+  // must not lock the issuer away from its real owner; aud_tenant picks the account.
+  test("another account registering an issuer first does not block its owner", async () => {
+    const { t, accountId } = await setup();
+    const squatter = await secondAccount(t);
+    const outsider = t.withIdentity(identity(OUTSIDER, "o@other.com"));
+    await outsider.mutation(api.enterpriseSeats.setEmaEnabled, { enabled: true });
+    await outsider.mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+
+    expect(await t.mutation(internal.enterpriseSeats.applyEmaSetup, { userId: ADMIN, accountId, issuer: ISSUER }))
+      .toEqual({ ok: true, audTenant: accountId });
+
+    const resolve = (audTenant?: string) =>
+      t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER, ...(audTenant !== undefined ? { audTenant } : {}) });
+    expect(await resolve(accountId)).toEqual({ accountId });
+    expect(await resolve(squatter)).toEqual({ accountId: squatter });
+    expect(await resolve()).toEqual({ memberMatchRequired: true });
+  });
+
+  test("the Settings add also accepts an issuer another account registered first", async () => {
+    const { t, accountId } = await setup();
+    await secondAccount(t);
+    await t.withIdentity(identity(OUTSIDER, "o@other.com")).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+    await enableWithIssuer(t);
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER, audTenant: accountId }))
+      .toEqual({ accountId });
   });
 });
 
@@ -259,6 +295,123 @@ describe("member exchange", () => {
     const rows = await t.run((ctx) => ctx.db.query("mcpProTokens").collect());
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ userId: MEMBER, clientId: CLAUDE_CLIENT, emaAccountId: accountId });
+  });
+
+  test("the first tenant-less exchange requires a verified member of exactly one eligible workspace", async () => {
+    const { t, accountId } = await setup();
+    const other = await secondAccount(t);
+    await t.mutation(internal.enterpriseSeats.applyEmaSetup, { userId: OUTSIDER, accountId: other, issuer: ISSUER });
+    await enableWithIssuer(t);
+
+    const signIn = () => exchange(t, { email: "member@acme.com" });
+    clerkDown = true;
+    expect(await signIn()).toEqual({ ok: false, reason: "transient" });
+    clerkDown = false;
+    clerk[MEMBER] = clerkUser(MEMBER, "member@acme.com", "unverified");
+    expect(await signIn()).toEqual({ ok: false, reason: "no_member" });
+    clerk[MEMBER] = clerkUser(MEMBER, "member@acme.com");
+    const extraSeat = await t.run(async (ctx) => {
+      const seat = await ctx.db.query("enterpriseMembers").withIndex("by_userId", (q) => q.eq("userId", MEMBER)).first();
+      const { _id, _creationTime, ...fields } = seat!;
+      return ctx.db.insert("enterpriseMembers", { ...fields, accountId: other });
+    });
+    expect(await signIn()).toEqual({ ok: false, reason: "no_member" });
+    expect(await t.run((ctx) => ctx.db.query("mcpProTokens").collect())).toHaveLength(0);
+    await t.run((ctx) => ctx.db.patch(extraSeat, { status: "removed" }));
+    expect(await signIn()).toMatchObject({ ok: true, userId: MEMBER });
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ accountId });
+  });
+
+  test("renews a pinned grant with a stale stored email in a 21-seat workspace", async () => {
+    const { t, accountId } = await setup({ seatCap: 21 });
+    for (let i = 0; i < 19; i++) {
+      await t.mutation(internal.enterpriseAccounts.addMemberByUserId, { accountId, userId: `user_extra_${i}` });
+    }
+    await enableWithIssuer(t);
+    const other = await secondAccount(t);
+    await t.mutation(internal.enterpriseSeats.applyEmaSetup, { userId: OUTSIDER, accountId: other, issuer: ISSUER });
+    const email = "new-corp@acme.com";
+    clerk[MEMBER] = clerkUser(MEMBER, email);
+    const first = await exchange(t, { email });
+    expect(first).toMatchObject({ ok: true, userId: MEMBER });
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ accountId });
+    expect(await exchange(t, { email })).toEqual(first);
+    clerk[OUTSIDER] = clerkUser(OUTSIDER, "outsider@other.com");
+    expect(await exchange(t, { email: "outsider@other.com" })).toEqual({ ok: false, reason: "no_member" });
+  });
+
+  // A tenant-less sign-in that succeeded is proof the issuer signs for this
+  // account's members; a later registration elsewhere must not break it.
+  test("a proven tenant-less sign-in keeps resolving after another account registers the issuer", async () => {
+    const { t, accountId } = await setup();
+    await enableWithIssuer(t);
+    expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true, userId: MEMBER });
+
+    const other = await secondAccount(t);
+    const outsider = t.withIdentity(identity(OUTSIDER, "o@other.com"));
+    await outsider.mutation(api.enterpriseSeats.setEmaEnabled, { enabled: true });
+    await outsider.mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+
+    const resolve = (audTenant?: string) =>
+      t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER, ...(audTenant !== undefined ? { audTenant } : {}) });
+    expect(await resolve()).toEqual({ accountId });
+    expect(await resolve(other)).toEqual({ accountId: other });
+    expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true, userId: MEMBER });
+  });
+
+  test("repeating express setup with the same issuer keeps the tenant-less proof", async () => {
+    const { t, accountId } = await setup();
+    await enableWithIssuer(t);
+    expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true });
+    await secondAccount(t);
+    const outsider = t.withIdentity(identity(OUTSIDER, "o@other.com"));
+    await outsider.mutation(api.enterpriseSeats.setEmaEnabled, { enabled: true });
+    await outsider.mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+
+    expect(await t.mutation(internal.enterpriseSeats.applyEmaSetup, { userId: ADMIN, accountId, issuer: ISSUER }))
+      .toEqual({ ok: true, audTenant: accountId });
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ accountId });
+  });
+
+  test("a proven account's mark holds while it is off, so another account cannot earn a competing one", async () => {
+    const { t, accountId } = await setup();
+    await enableWithIssuer(t);
+    expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true, userId: MEMBER });
+
+    await secondAccount(t);
+    await addUser(t, OUTSIDER, "o@other.com");
+    clerk[OUTSIDER] = clerkUser(OUTSIDER, "o@other.com");
+    const outsider = t.withIdentity(identity(OUTSIDER, "o@other.com"));
+    await outsider.mutation(api.enterpriseSeats.setEmaEnabled, { enabled: true });
+    await outsider.mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+
+    await t.withIdentity(ADMIN_ID).mutation(api.enterpriseSeats.setEmaEnabled, { enabled: false });
+    expect(await exchange(t, { email: "o@other.com" })).toEqual({ ok: false, reason: "no_member" });
+    await t.withIdentity(ADMIN_ID).mutation(api.enterpriseSeats.setEmaEnabled, { enabled: true });
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ accountId });
+    expect(await exchange(t, { email: "member@acme.com" })).toMatchObject({ ok: true, userId: MEMBER });
+  });
+
+  test("tenant-less resolution ignores registrations of accounts that cannot sign anyone in", async () => {
+    const { t, accountId } = await setup();
+    await enableWithIssuer(t);
+    await secondAccount(t);
+    // EMA stays off for the second account, so its registration resolves nothing.
+    await t.withIdentity(identity(OUTSIDER, "o@other.com")).mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ accountId });
+  });
+
+  test("a tenant-scoped or failed sign-in proves nothing for tenant-less resolution", async () => {
+    const { t, accountId } = await setup();
+    await enableWithIssuer(t);
+    expect(await exchange(t, { email: "member@acme.com", audTenant: accountId })).toMatchObject({ ok: true });
+    expect(await exchange(t, { email: "nobody@acme.com" })).toEqual({ ok: false, reason: "no_member" });
+
+    await secondAccount(t);
+    const outsider = t.withIdentity(identity(OUTSIDER, "o@other.com"));
+    await outsider.mutation(api.enterpriseSeats.setEmaEnabled, { enabled: true });
+    await outsider.mutation(api.enterpriseSeats.addEmaIssuer, { issuer: ISSUER });
+    expect(await t.query(internal.enterpriseSeats.resolveEmaWorkspace, { issuer: ISSUER })).toEqual({ memberMatchRequired: true });
   });
 
   test("refuses an email that is not an active member's", async () => {

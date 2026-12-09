@@ -26,6 +26,7 @@ import {
   resolvePremiumCallerIdentity,
 } from '../../../_shared/premium-check';
 import {
+  markLlmProviderAccepted,
   markRetryableResponse,
   markUnservedLlmResponse,
   setResponseHeader,
@@ -224,8 +225,9 @@ export async function summarizeArticle(
     && provider === 'ollama';
   // Every empty-summary envelope below (denied, skipped, rejected, failed)
   // serves no LLM output; the gateway reserved a daily-quota slot for this
-  // call and releases it on this marker. The served and cached paths do not
-  // go through here and stay charged.
+  // call and releases it on this marker, unless a provider already billed the
+  // reply (markLlmProviderAccepted). The served and cached paths do not go
+  // through here and stay charged.
   const unserved = (payload: SummarizeArticleResponse): SummarizeArticleResponse => {
     markUnservedLlmResponse(ctx.request);
     return payload;
@@ -539,6 +541,7 @@ export async function summarizeArticle(
             stage: 'summarize-article',
             validate: (text) => !rejectsSummary(cleanAnswer(text)),
             retryOnLengthLimit: true,
+            onProviderAccepted: () => markLlmProviderAccepted(ctx.request),
           });
           return result
             ? { summary: cleanAnswer(result.content), model: result.model, tokens: result.tokens, provider: result.provider }
@@ -576,6 +579,9 @@ export async function summarizeArticle(
         // below is an application-level concern and must not preserve a stale
         // model-rejection streak.
         recordModelSuccess(apiUrl, model);
+        // The provider has billed this reply. Rejecting it below still returns
+        // an unserved envelope, but the gateway keeps the quota slot charged.
+        markLlmProviderAccepted(ctx.request);
 
         const data = await response.json() as any;
         const tokens = (data.usage?.total_tokens as number) || 0;

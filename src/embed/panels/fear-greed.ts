@@ -1,6 +1,7 @@
 import { MarketServiceClient } from '@/services/generated-rpc-clients';
 import { buildWorldMonitorAttributionUrl } from '@/embed/embed-url';
 import { createKeyedEmbedFetch } from '@/embed/embed-fetch';
+import type { EmbedCredential } from '@/embed/embed-credential';
 import { semanticText } from '@/utils/theme-colors';
 
 function scoreColor(score: number): string {
@@ -93,8 +94,8 @@ function appendGauge(parent: HTMLElement, score: number, label: string, color: s
   parent.appendChild(gauge);
 }
 
-export async function mountEmbedFearGreed(root: HTMLElement, apiKey: string): Promise<void> {
-  const client = new MarketServiceClient('', { fetch: createKeyedEmbedFetch(apiKey) });
+export async function mountEmbedFearGreed(root: HTMLElement, credential: EmbedCredential): Promise<void> {
+  const client = new MarketServiceClient('', { fetch: createKeyedEmbedFetch(credential) });
   const data = await client.getFearGreedIndex({});
   if (data.unavailable || !Number.isFinite(data.compositeScore)) {
     throw new Error('fear_greed_unavailable');

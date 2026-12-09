@@ -237,14 +237,14 @@ Brief 视图把 AI 世界简报做成一个页面：左侧是简报段落与编�
 worldmonitor web
 ```
 
-在浏览器中打开 [worldmonitor.app/dashboard](https://www.worldmonitor.app/dashboard)。如果在 World Monitor 仓库的克隆目录中运行，则会启动本地开发服务器（`npm run dev`）并打开本地地址。
+在浏览器中打开 [worldmonitor.app/dashboard](https://www.worldmonitor.app/dashboard)。如果从 World Monitor 仓库的克隆中运行 CLI 本身（`node cli/bin/worldmonitor.mjs web`），则会启动该克隆的本地开发服务器（`npm run dev`）并打开本地地址。已安装的 CLI 不会从当前目录启动开发服务器，因为任何目录都可以冒充 World Monitor 克隆。
 
 | 参数 | 作用 |
 |---|---|
-| `--hosted` | 即使在仓库目录中也始终打开托管版仪表盘 |
+| `--hosted` | 即使从仓库克隆中运行 CLI 也始终打开托管版仪表盘 |
 | `--port <n>` | 本地开发服务器端口（默认 5173） |
 | `--no-open` | 只打印地址，不打开浏览器 |
-| `--url <url>` | 打开此地址，而非托管版仪表盘。在仓库目录中需同时加上 `--hosted`，否则会启动本地开发服务器 |
+| `--url <url>` | 打开此地址，而非托管版仪表盘。从仓库克隆中运行 CLI 时需同时加上 `--hosted`，否则会启动本地开发服务器 |
 
 ## 故障排除
 

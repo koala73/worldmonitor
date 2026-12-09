@@ -249,7 +249,9 @@ export class OilInventoriesPanel extends Panel {
       const chartData = reversed.map(h => ({ x: h.date, y: h.fillPct }));
       const chart = buildLineChart(chartData, 'var(--semantic-info)', '%', 70);
       const sign = d.euGas.fillPctChange1d >= 0 ? '+' : '';
-      const meta = `Fill: ${escapeHtml(fmtNum(d.euGas.fillPct))}% | Trend: ${escapeHtml(d.euGas.trend)} | ${escapeHtml(sign + fmtNum(d.euGas.fillPctChange1d, 2))} pp/d`;
+      // Trend 'unknown' means no consecutive gas day to diff; the RPC sends that change as 0.
+      const change = d.euGas.trend === 'unknown' ? '' : ` | ${escapeHtml(sign + fmtNum(d.euGas.fillPctChange1d, 2))} pp/d`;
+      const meta = `Fill: ${escapeHtml(fmtNum(d.euGas.fillPct))}% | Trend: ${escapeHtml(d.euGas.trend)}${change}`;
       parts.push(section('EU Gas Storage Fill', chart, meta));
     }
 

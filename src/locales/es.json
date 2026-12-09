@@ -6057,7 +6057,6 @@
           "confirmTurnOff": "¿Desactivar el inicio de sesión desde Claude? Los miembros que ya iniciaron sesión conservan el acceso durante una hora como máximo.",
           "errors": {
             "invalid": "Introduce una URL de emisor de Claude en el formato https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Otra cuenta de World Monitor ya confía en este emisor. Contacta con soporte.",
             "limit": "Esta cuenta ya confía en el máximo de 10 emisores. Elimina uno primero.",
             "failed": "No se pudo actualizar el inicio de sesión desde Claude. Inténtalo de nuevo.",
             "loadFailed": "No se pudieron cargar los ajustes de inicio de sesión desde Claude."

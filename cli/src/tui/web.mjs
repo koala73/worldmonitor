@@ -1,8 +1,8 @@
-// `worldmonitor web`: open the original web dashboard. Inside a WorldMonitor
-// repository checkout this starts the Vite dev server and opens it; elsewhere
-// it opens the hosted dashboard in the default browser.
+// `worldmonitor web`: open the original web dashboard. When this CLI runs from
+// a WorldMonitor repository checkout, it starts that checkout's Vite dev server
+// and opens it; otherwise it opens the hosted dashboard in the default browser.
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openExternal } from './video.mjs';
@@ -19,27 +19,27 @@ function isWorldMonitorRoot(dir) {
   }
 }
 
-// Walk up from `start` looking for the repository root; also try the CLI's own
-// parent directory (the CLI lives in <repo>/cli when run from a checkout).
-export function findRepoRoot(start = process.cwd(), selfUrl = import.meta.url) {
-  let dir = resolve(start);
-  for (let i = 0; i < 8; i++) {
-    if (isWorldMonitorRoot(dir)) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
+// The checkout that contains this CLI is the only one trusted to run
+// `npm run dev`: the user is already running its code. A folder found by
+// searching the working directory is not trusted, because anyone can write a
+// package.json named world-monitor and an empty vite.config.ts.
+export function findRepoRoot(selfUrl = import.meta.url) {
   try {
-    const here = resolve(dirname(fileURLToPath(selfUrl)), '..', '..', '..');
-    if (isWorldMonitorRoot(here)) return here;
+    const self = fileURLToPath(selfUrl);
+    const root = resolve(dirname(self), '..', '..', '..');
+    if (!isWorldMonitorRoot(root)) return null;
+    // An npm install puts this file under node_modules, three levels below a
+    // folder that is not this package's checkout; require the file itself.
+    if (realpathSync(join(root, 'cli', 'src', 'tui', 'web.mjs')) !== realpathSync(self)) return null;
+    return root;
   } catch {
-    // not a file URL
+    // not a file URL, or the checkout layout does not match
+    return null;
   }
-  return null;
 }
 
-export async function runWeb({ options = {}, stdout = (s) => process.stdout.write(s), stderr = (s) => process.stderr.write(s), env = process.env, spawnImpl = spawn, open = openExternal, cwd = process.cwd(), platform = process.platform } = {}) {
-  const root = options.hosted ? null : findRepoRoot(cwd);
+export async function runWeb({ options = {}, stdout = (s) => process.stdout.write(s), stderr = (s) => process.stderr.write(s), env = process.env, spawnImpl = spawn, open = openExternal, platform = process.platform, selfUrl = import.meta.url } = {}) {
+  const root = options.hosted ? null : findRepoRoot(selfUrl);
   if (!root) {
     const url = options.url || HOSTED_DASHBOARD_URL;
     stdout(`Opening ${url}\n`);

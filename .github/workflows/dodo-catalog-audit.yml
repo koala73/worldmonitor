@@ -1,0 +1,29 @@
+name: Dodo Catalog Audit
+
+on:
+  schedule:
+    - cron: '37 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    if: (github.event_name != 'schedule' || github.repository == 'koala73/worldmonitor') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --omit=dev --ignore-scripts
+      - name: Check live Dodo products against the catalog
+        env:
+          DODO_API_KEY: ${{ secrets.DODO_CATALOG_READ_ONLY_KEY }}
+        shell: bash
+        run: npm run --silent audit:dodo-catalog -- --json | jq .summary

@@ -394,6 +394,7 @@ describe('baseline entry validation', () => {
     assert.deepEqual(Object.keys(BASELINE_ADVISORIES_BY_LOCKFILE).sort(), [
       'blog-site/package-lock.json',
       'consumer-prices-core/package-lock.json',
+      'docker/redis-rest/package-lock.json',
       'docker/runtime-package-lock.json',
       'package-lock.json',
       'pro-test/package-lock.json',

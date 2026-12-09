@@ -13,6 +13,7 @@ const originalLlmApiUrl = process.env.LLM_API_URL;
 const originalLlmApiKey = process.env.LLM_API_KEY;
 const originalLlmModel = process.env.LLM_MODEL;
 const originalLlmToolProvider = process.env.LLM_TOOL_PROVIDER;
+const originalAnthropicApiKey = process.env.ANTHROPIC_API_KEY;
 
 const GENERIC_URL = 'https://llm.example.test/v1/chat/completions';
 const GENERIC_MODEL = 'generic-test-model';
@@ -49,6 +50,9 @@ afterEach(() => {
 
   if (originalLlmApiKey === undefined) delete process.env.LLM_API_KEY;
   else process.env.LLM_API_KEY = originalLlmApiKey;
+
+  if (originalAnthropicApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+  else process.env.ANTHROPIC_API_KEY = originalAnthropicApiKey;
 });
 
 describe('callLlmReasoningStream error bodies', () => {
@@ -461,6 +465,43 @@ describe('callLlm', () => {
     assert.equal('reasoning' in (bodies[0] ?? {}), false, 'the default still lets the model reason');
   });
 
+  // The gateway keeps a direct-LLM quota slot charged once a provider accepts
+  // the prompt, so the reasoning profile (deduct-situation) must forward the
+  // hook to the attempt loop, including for a reply the caller then rejects.
+  for (const [label, status, billed] of [
+    ['reports acceptance for a billed reply that fails validation', 200, true],
+    ['does not report acceptance when the provider refuses the prompt', 503, false],
+  ] as const) {
+    it(`callLlmReasoning ${label}`, async () => {
+      process.env.OPENROUTER_API_KEY = 'or-test-key';
+      process.env.LLM_REASONING_PROVIDER = 'openrouter';
+      delete process.env.LLM_REASONING_MODEL;
+      delete process.env.OLLAMA_API_URL;
+      delete process.env.LLM_API_URL;
+      delete process.env.LLM_API_KEY;
+
+      globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+        if (status !== 200) return new Response('overloaded', { status });
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: 'not the shape the caller wants' }, finish_reason: 'stop' }],
+          usage: { total_tokens: 30 },
+        }), { status: 200 });
+      }) as typeof fetch;
+
+      let accepted = 0;
+      const result = await callLlmReasoning({
+        messages: [{ role: 'user', content: 'Deduce the situation.' }],
+        validate: () => false,
+        onProviderAccepted: () => { accepted += 1; },
+      });
+
+      assert.equal(result, null);
+      // Every provider in the chain that answered 2xx billed its attempt.
+      assert.equal(accepted > 0, billed);
+    });
+  }
+
   it('callLlmReasoning honors enableReasoning:false to disable reasoning on the reasoning-tier model (#4983)', async () => {
     process.env.OPENROUTER_API_KEY = 'or-test-key';
     process.env.LLM_REASONING_PROVIDER = 'openrouter';
@@ -706,6 +747,52 @@ describe('callLlm', () => {
       { model: 'deepseek/deepseek-v4-flash', timeout: 15_000 },
       { model: 'google/gemma-4-26b-a4b-it:free', timeout: 8_000 },
       { model: GENERIC_MODEL, timeout: 14_000 },
+    ]);
+  });
+
+  it('keeps the default reserve for a self-hosted fallback when no Anthropic key is set', async () => {
+    process.env.OPENROUTER_API_KEY = 'or-test-key';
+    process.env.LLM_API_URL = GENERIC_URL;
+    process.env.LLM_API_KEY = 'generic-test-key';
+    process.env.LLM_MODEL = GENERIC_MODEL;
+    delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.LLM_REASONING_PROVIDER;
+    delete process.env.LLM_REASONING_MODEL;
+    delete process.env.OLLAMA_API_URL;
+
+    let now = 1_000;
+    Date.now = () => now;
+    const timeoutBySignal = new Map<AbortSignal, number>();
+    AbortSignal.timeout = ((delay: number) => {
+      const signal = new AbortController().signal;
+      timeoutBySignal.set(signal, delay);
+      return signal;
+    }) as typeof AbortSignal.timeout;
+
+    const attempted: Array<{ model: string; timeout: number }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = JSON.parse(String(init?.body || '{}')) as { model?: string };
+      const timeout = timeoutBySignal.get(init?.signal as AbortSignal) ?? -1;
+      attempted.push({ model: body.model || '', timeout });
+      if (url.includes('llm.example.test')) {
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'generic answer' } }], usage: { total_tokens: 5 } }), { status: 200 });
+      }
+      now += timeout;
+      throw Object.assign(new Error('paid model stalled'), { name: 'TimeoutError' });
+    }) as typeof fetch;
+
+    const result = await callLlmReasoning({
+      messages: [{ role: 'user', content: 'What happens next?' }],
+      enableReasoning: false,
+      timeoutMs: 22_000,
+    });
+
+    assert.equal(result?.provider, 'generic');
+    assert.deepEqual(attempted, [
+      { model: 'deepseek/deepseek-v4-flash', timeout: 15_000 },
+      { model: GENERIC_MODEL, timeout: 7_000 },
     ]);
   });
 
