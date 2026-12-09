@@ -341,7 +341,7 @@ export const ANALYST_DATA_TOOLS: readonly AnalystDataTool[] = [
   },
   {
     tool: 'get_chokepoint_status',
-    catalog: 'Daily vessel transit counts against baseline, oil flow and disruption status for shipping chokepoints: Suez, Red Sea/Bab el-Mandeb, Hormuz, Panama, Malacca, Bosphorus and others',
+    catalog: 'Daily vessel transit counts against baseline, oil flow and disruption status for shipping chokepoints: Suez, Red Sea/Bab el-Mandeb, Hormuz, Panama, Malacca, Bosphorus and others. Not ships crossing dark or sanctioned ships',
     datasets: { transits: existing('chokepoints') },
   },
   {
