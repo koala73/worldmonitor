@@ -1636,10 +1636,13 @@ describe('#5697 spike-tool Redis key drift', () => {
     // Read the whole registry dir: pinning one filename is how a static guard
     // silently loses reach when the code it guards moves to a sibling module.
     const registryDir = new URL('../api/mcp/registry/', import.meta.url);
-    const src = readdirSync(registryDir)
-      .filter((f) => f.endsWith('.ts') && f !== 'index.ts')
-      .map((f) => readFileSync(new URL(f, registryDir), 'utf8'))
-      .join('\n');
+    const src = [
+      ...readdirSync(registryDir)
+        .filter((f) => f.endsWith('.ts') && f !== 'index.ts')
+        .map((f) => readFileSync(new URL(f, registryDir), 'utf8')),
+      // The spike computation moved here so WM Analyst can share it (#12114).
+      readFileSync(new URL('../server/_shared/keyword-spikes.ts', import.meta.url), 'utf8'),
+    ].join('\n');
     assert.ok(
       src.includes(`'${DIGEST_ACCUMULATOR_KEY('full', 'en')}'`),
       `the MCP registry must read the canonical accumulator key ${DIGEST_ACCUMULATOR_KEY('full', 'en')}`,

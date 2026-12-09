@@ -33,11 +33,16 @@ export const READ_COMMANDS: ReadonlySet<string> = new Set([
 
 export const DEFAULT_ROUTE_CACHE_MARK = 'chat-analyst:data-route:';
 export const DEFAULT_ROUTER_PROMPT_MARK = 'You route a question to World Monitor data tools';
+/** Longer than a computed dataset block's 3 second budget, so `--stall-keys` takes the block down its timeout path. */
+export const STALL_READ_MS = 4_000;
 
 export interface EvalFetchGuardOptions {
   redisUrl: string;
   realFetch: typeof fetch;
   dropKeys?: RegExp | null;
+  /** A read of a matching key is held for `stallMs`, then forwarded. */
+  stallKeys?: RegExp | null;
+  stallMs?: number;
   routeCacheMark?: string;
   routerPromptMark?: string;
   isBaseline?: () => boolean;
@@ -46,6 +51,7 @@ export interface EvalFetchGuardOptions {
 export interface EvalFetchGuardStats {
   blockedWrites: number;
   droppedReads: number;
+  stalledReads: number;
   routerCallMs: number[];
   routerCallErrors: number;
 }
@@ -86,9 +92,17 @@ export function createEvalFetchGuard(options: EvalFetchGuardOptions): {
   const routeCacheMark = options.routeCacheMark ?? DEFAULT_ROUTE_CACHE_MARK;
   const routerPromptMark = options.routerPromptMark ?? DEFAULT_ROUTER_PROMPT_MARK;
   const isBaseline = options.isBaseline ?? (() => false);
+  const stallKeys = options.stallKeys ?? null;
+  const stallMs = options.stallMs ?? STALL_READ_MS;
 
   let blockedWrites = 0;
   let droppedReads = 0;
+  let stalledReads = 0;
+  const stall = async (keys: readonly string[]) => {
+    if (!stallKeys || !keys.some((k) => stallKeys.test(k))) return;
+    stalledReads += 1;
+    await new Promise((done) => setTimeout(done, stallMs));
+  };
   const routerCallMs: number[] = [];
   let routerCallErrors = 0;
 
@@ -130,6 +144,7 @@ export function createEvalFetchGuard(options: EvalFetchGuardOptions): {
           return localReply({ result: null });
         }
         if (match === 'route-cache') return localReply({ result: null });
+        await stall([key]);
         return options.realFetch(input, init);
       }
 
@@ -163,6 +178,8 @@ export function createEvalFetchGuard(options: EvalFetchGuardOptions): {
           const replies = commands.map((c) => syntheticWriteReply(Array.isArray(c) ? c : []));
           return localReply(isBatch ? replies : replies[0]);
         }
+
+        await stall(commands.flatMap((c) => c.slice(1).map((k) => String(k ?? ''))));
 
         // All commands are read-only; apply `--drop-keys` and route-cache miss per command.
         const syntheticByIndex = new Map<number, { result: unknown }>();
@@ -283,6 +300,7 @@ export function createEvalFetchGuard(options: EvalFetchGuardOptions): {
     getStats: () => ({
       blockedWrites,
       droppedReads,
+      stalledReads,
       routerCallMs: [...routerCallMs],
       routerCallErrors,
     }),

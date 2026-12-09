@@ -21,6 +21,10 @@ for (const [entry, budget] of [
   // Orbital Watch point and country RPCs: about 166 KiB after #10725 added per-mission coverage grids (85 KB minified);
   // the budget leaves room for one more mission grid.
   ['api/orbital/v1/[rpc].ts', 192 * 1024],
+  // WM Analyst: about 567 KiB once the data router ran the energy shock handler and keyword spike
+  // reader in process (#12114) alongside the city-coordinate air-quality gazetteer (#12130).
+  // Importing api/mcp/registry instead takes it past the 1 MiB ceiling.
+  ['api/chat-analyst.ts', 640 * 1024],
 ]) {
   test(`${entry} stays within its compressed function budget`, async (t) => {
     const result = await build({
