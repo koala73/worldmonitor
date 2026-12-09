@@ -153,6 +153,17 @@ describe('check-storage-facility-coordinates helpers', () => {
     assert.ok(result.proposal.tanksWithin3 >= 2);
   });
 
+  test('assessSite keeps an on-site point within 3 km even when a named cluster lies further away', () => {
+    const facility = { id: 'x', name: 'Example Crude Hub', operator: 'Acme', location: { lat: 0, lon: 0 } };
+    const local = [0, 1, 2, 3].map((i) => tank(0.001 * i, 0.001, {}, 3000));
+    const named = [tank(0.06, 0, { operator: 'Acme' }, 3000)];
+    const result = assessSite(facility, [...local, ...named], []);
+    assert.equal(result.row, 'on-site');
+    assert.equal(result.proposal.mode, 'refine');
+    assert.ok(result.proposal.moveKm <= 3, JSON.stringify(result.proposal));
+    assert.equal(result.proposal.alternative.tagMatches[0], 'acme', 'the named cluster is reported, not chosen');
+  });
+
   test('assessSite reports unmapped with no proposal', () => {
     const facility = { id: 'x', name: 'X', operator: 'Y', location: { lat: 0, lon: 0 } };
     assert.deepEqual(assessSite(facility, [], []), { row: 'unmapped', within3: 0, within15: 0, proposal: null });
