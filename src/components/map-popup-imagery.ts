@@ -103,19 +103,15 @@ const validTime = (ms: number): number | null => (Number.isFinite(ms) && ms > 0 
  */
 function stormAdvisoryMs(e: NaturalEvent): number | undefined {
   let latest: number | null = null;
-  for (const obs of e.agencyObservations ?? []) {
-    const ms = validTime(obs.observedAt);
+  const consider = (raw: number) => {
+    const ms = validTime(raw);
     if (ms !== null && (latest === null || ms > latest)) latest = ms;
-  }
-  if (latest !== null) return latest;
-  for (const pt of e.pastTrack ?? []) {
-    const ms = validTime(pt.timestamp);
-    if (ms !== null && (latest === null || ms > latest)) latest = ms;
-  }
-  if (latest !== null) return latest;
+  };
+  for (const obs of e.agencyObservations ?? []) consider(obs.observedAt);
+  for (const pt of e.pastTrack ?? []) consider(pt.timestamp);
   const isGdacs = e.sourceName === 'GDACS' || e.id?.startsWith('gdacs-');
-  if (isGdacs && !e.closed) return undefined;
-  return validTime(new Date(e.date).getTime()) ?? undefined;
+  if (!isGdacs || e.closed) consider(new Date(e.date).getTime());
+  return latest ?? undefined;
 }
 
 /**

@@ -394,6 +394,18 @@ describe('#12257: natural-event imagery targets and rendering', () => {
     });
     expect(observedStorm).toMatchObject({ kind: 'geostationary', advisoryMs: NOW - 3_600_000 });
 
+    const nhcStorm = imageryTargetFor('natEvent', {
+      id: 'nhc-AL052026',
+      sourceName: 'NHC',
+      closed: false,
+      category: 'severeStorms',
+      lat: 25,
+      lon: -70,
+      date: new Date(NOW - 1_800_000),
+      pastTrack: [{ lat: 24, lon: -69, windKt: 90, timestamp: NOW - 6 * 3_600_000 }],
+    });
+    expect(nhcStorm).toMatchObject({ kind: 'geostationary', advisoryMs: NOW - 1_800_000 });
+
     const volcano = imageryTargetFor('natEvent', { category: 'volcanoes', lat: 37.75, lon: 14.99, date: new Date(NOW) });
     expect(volcano).toEqual({
       kind: 'point',
