@@ -467,4 +467,39 @@ describe('#12257: natural-event imagery targets and rendering', () => {
     expect(row.textContent).toContain(en.orbitalWatch.popup.noGeostationary);
     dispose();
   });
+
+  it('updates the displayed acquisition time when a fallback geostationary frame loads', async () => {
+    imageHarness.load.mockResolvedValueOnce({
+      status: 'ok',
+      image: { objectUrl: 'blob:fallback', index: 1, release: vi.fn() },
+    });
+    const target = imageryTargetFor('natEvent', { category: 'severeStorms', lat: 25, lon: -70, date: new Date(NOW) })!;
+    const holder = document.createElement('div');
+    holder.innerHTML = renderImageryRow();
+    const row = holder.firstElementChild as HTMLElement;
+    document.body.appendChild(row);
+    const dispose = mountImageryRow(row, target, {
+      onOpenEvidence: vi.fn(),
+      onLayout: vi.fn(),
+      now: () => NOW,
+      load: async () => ({
+        latest: {
+          datetime: '2026-11-15T11:50:00Z',
+          profileId: 'geostationary',
+          sourceLabel: 'GOES-East',
+          archive: 'nasa-gibs',
+          candidates: [
+            'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?TIME=2026-11-15T11:50:00Z',
+            'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?TIME=2026-11-15T11:40:00Z',
+          ],
+          candidateDatetimes: ['2026-11-15T11:50:00Z', '2026-11-15T11:40:00Z'],
+        },
+        nextPass: null,
+      }),
+    });
+    await flush();
+
+    expect(row.querySelector('[data-orbital-latest-time]')?.textContent).toContain('11:40');
+    dispose();
+  });
 });

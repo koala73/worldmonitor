@@ -429,6 +429,7 @@ describe('#12257: hazard-matched sensor selection for natural events', () => {
         sourceLabel: 'GOES-East',
         archive: 'nasa-gibs',
         candidates: [mainUrl, fallbackUrl],
+        candidateDatetimes: ['2026-11-15T10:00:00Z', '2026-11-15T09:50:00Z'],
       },
       imageSearchFailed: false,
       nextPass: null,

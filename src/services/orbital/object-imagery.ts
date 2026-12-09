@@ -63,6 +63,8 @@ export interface ObjectImage {
   archive: ArchiveId;
   /** May carry the point: paint through `loadArchiveImage`, never straight into `img.src`. */
   candidates: string[];
+  /** Acquisition timestamps parallel to `candidates`, when fallback frames come from earlier times. */
+  candidateDatetimes?: string[];
 }
 
 export interface ObjectPass { satellite: string; profileId: string; timeMs: number }
@@ -277,14 +279,15 @@ async function latestGeostationaryAt(
   for (const noradId of visible) {
     const row = rowsByNorad.get(noradId);
     if (!row?.latest?.imageUrl) continue;
-    const candidates = [row.latest.imageUrl, ...row.latest.fallbacks.map((fallback) => fallback.imageUrl)];
+    const frames = [row.latest, ...row.latest.fallbacks];
     return {
       latest: {
         datetime: row.latest.time,
         profileId: 'geostationary',
         sourceLabel: row.source,
         archive: row.archive,
-        candidates,
+        candidates: frames.map((frame) => frame.imageUrl),
+        candidateDatetimes: frames.map((frame) => frame.time),
       },
       imageSearchFailed: false,
       nextPass: null,

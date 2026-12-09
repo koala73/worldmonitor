@@ -250,7 +250,7 @@ export function renderImageryDetails(
   const latestMs = imagery.latest ? Date.parse(imagery.latest.datetime) : NaN;
   const stale = Number.isFinite(latestMs) && nowMs - latestMs > IMAGE_STALE_MS;
   const latest = imagery.latest && Number.isFinite(latestMs)
-    ? `${escapeHtml(formatUtc(latestMs))}<span class="popup-imagery-source">${escapeHtml(latestSourceName(imagery.latest))}</span>`
+    ? `<span data-orbital-latest-time>${escapeHtml(formatUtc(latestMs))}</span><span class="popup-imagery-source">${escapeHtml(latestSourceName(imagery.latest))}</span>`
     : label(imagery.imageSearchFailed ? 'unavailable' : (options.noImageKey ?? 'noImage'));
   const next = renderNextPass(imagery);
   const evidenceLine = options.evidenceKey
@@ -258,7 +258,7 @@ export function renderImageryDetails(
     : '';
   return `${evidenceLine}${imagery.latest ? '<div class="popup-imagery-frame" data-orbital-image></div>' : ''}
     <div class="popup-stats popup-imagery-stats">
-      <div class="popup-stat${stale ? ' popup-imagery-stale' : ''}"><span class="stat-label">${label('latest')}</span><span class="stat-value">${latest}</span></div>
+      <div class="popup-stat${stale ? ' popup-imagery-stale' : ''}" data-orbital-latest-stat><span class="stat-label">${label('latest')}</span><span class="stat-value">${latest}</span></div>
       ${showNextPass ? `<div class="popup-stat"><span class="stat-label">${label('nextPass')}</span><span class="stat-value" data-orbital-next-pass>${next}</span></div>` : ''}
     </div>
     <div class="popup-imagery-credit" data-orbital-credit>${renderCredit(imagery, showNextPass)}</div>
@@ -382,6 +382,16 @@ export function mountImageryRow(root: HTMLElement, target: ImageryTarget, hooks:
     }
     if (controller.signal.aborted) return result.image.release();
     release = result.image.release;
+    const loadedDatetime = latest.candidateDatetimes?.[result.image.index];
+    if (loadedDatetime && loadedDatetime !== latest.datetime) {
+      const loadedMs = Date.parse(loadedDatetime);
+      if (Number.isFinite(loadedMs)) {
+        const timeEl = body.querySelector<HTMLElement>('[data-orbital-latest-time]');
+        if (timeEl) timeEl.textContent = formatUtc(loadedMs);
+        const statEl = body.querySelector<HTMLElement>('[data-orbital-latest-stat]');
+        if (statEl) statEl.classList.toggle('popup-imagery-stale', (hooks.now ?? Date.now)() - loadedMs > IMAGE_STALE_MS);
+      }
+    }
     const img = document.createElement('img');
     img.alt = t('orbitalWatch.popup.imageAlt', { source: latestSourceName(latest) });
     img.decoding = 'async';
