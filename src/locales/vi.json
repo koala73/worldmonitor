@@ -984,7 +984,20 @@
       "productionProLocked": "Nâng cấp lên PRO để xem tỷ lệ mỏ và nhà máy lọc theo quốc gia với tập trung (chỉ số tập trung nhà sản xuất) theo giai đoạn.",
       "partialTransitCoverage": "Dữ liệu quá cảnh không khả dụng: {{names}}",
       "oilPipelinesUnavailable": "Dữ liệu đường ống dầu không có sẵn",
-      "gasPipelinesUnavailable": "Dữ liệu đường ống khí không có sẵn"
+      "gasPipelinesUnavailable": "Dữ liệu đường ống khí không có sẵn",
+      "factWarning": "Cảnh báo",
+      "factTraffic": "Lưu lượng tàu so với bình thường",
+      "factCoverage": "Phạm vi sử dụng được",
+      "warningsUnavailable": "Cảnh báo không khả dụng",
+      "transitCountUnavailable": "Số lượt quá cảnh không khả dụng",
+      "coverageTimeUnavailable": "Thời gian phạm vi không khả dụng",
+      "partialCoverage": "phạm vi một phần",
+      "avg7dVsBaseline": "Trung bình 7 ngày {{avg}}/ngày so với mức cơ sở {{baseline}}/ngày",
+      "baselinePerDay": "mức cơ sở {{baseline}}/ngày",
+      "flowVsNormal": "~{{current}} mb/ngày ({{pct}}% mức bình thường {{baseline}} mb/ngày)",
+      "coverageTransits": "quá cảnh {{date}}",
+      "coverageFlow": "lưu lượng {{date}}",
+      "coverageStatus": "trạng thái {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Thuế quan",

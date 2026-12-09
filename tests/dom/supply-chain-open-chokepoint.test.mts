@@ -8,6 +8,7 @@ vi.mock('@/services/supply-chain', () => ({
 }));
 
 import { SupplyChainPanel } from '@/components/SupplyChainPanel';
+import { t } from '@/services/i18n';
 import { initTestI18n } from './helpers/i18n.mts';
 
 function makeResponse(overrides?: {
@@ -217,6 +218,36 @@ describe('SupplyChainPanel.openChokepoint and id keying', () => {
     expect(zeroFacts[1]!.textContent).not.toContain('Transit count unavailable');
     measuredZeroPanel.destroy();
   });
+
+  it('takes the expanded-fact labels and fallbacks from the locale catalog', async () => {
+    const panel = new SupplyChainPanel();
+    document.body.append(panel.getElement());
+    const partial = makeResponse({ hormuzTodayAvailable: false, hormuzTodayTotal: 0, hormuzOfficialLatestDate: '' });
+    const hormuz = partial.chokepoints[0]!;
+    hormuz.navigationalWarningsAvailable = false;
+    hormuz.flowEstimate = undefined;
+    partial.fetchedAt = '' as never;
+    panel.updateChokepointStatus(partial);
+    await vi.advanceTimersByTimeAsync(151);
+    panel.openChokepoint('hormuz_strait');
+
+    const keys = ['factWarning', 'factTraffic', 'factCoverage', 'warningsUnavailable', 'transitCountUnavailable', 'coverageTimeUnavailable', 'partialCoverage'];
+    for (const key of keys) {
+      expect(t(`components.supplyChain.${key}`), key).not.toBe(`components.supplyChain.${key}`);
+    }
+    const facts = [...panel.getElement().querySelectorAll<HTMLElement>('[data-cp-id="hormuz_strait"] [data-sc-fact]')];
+    expect(facts.map((el) => el.querySelector('dt')?.textContent)).toEqual([
+      t('components.supplyChain.factWarning'),
+      t('components.supplyChain.factTraffic'),
+      t('components.supplyChain.factCoverage'),
+    ]);
+    expect(facts[0]!.querySelector('dd')?.textContent).toBe(t('components.supplyChain.warningsUnavailable'));
+    expect(facts[1]!.querySelector('dd')?.textContent).toContain(t('components.supplyChain.transitCountUnavailable'));
+    expect(facts[2]!.querySelector('dd')?.textContent).toBe(
+      `${t('components.supplyChain.coverageTimeUnavailable')} (${t('components.supplyChain.partialCoverage')})`,
+    );
+    panel.destroy();
+  });
 });
 
 describe('SupplyChainPanel queued open before data', () => {
@@ -280,6 +311,57 @@ describe('SupplyChainPanel queued open before data', () => {
     await vi.advanceTimersByTimeAsync(151);
 
     expect(document.activeElement).not.toBe(hormuzHeader(panel));
+    expect(scrolled).toEqual([]);
+    panel.destroy();
+  });
+  it('treats an open whose focus never left the requesting element as still waiting', async () => {
+    const panel = new SupplyChainPanel();
+    const requester = document.createElement('button');
+    document.body.append(panel.getElement(), requester);
+    const scrolled = spyOnScrolls();
+
+    requester.focus();
+    panel.openChokepoint('hormuz_strait');
+    panel.updateChokepointStatus(makeResponse());
+    await vi.advanceTimersByTimeAsync(151);
+
+    expect(document.activeElement).toBe(hormuzHeader(panel));
+    expect(scrolled.some((el) => el.dataset.cpId === 'hormuz_strait')).toBe(true);
+    panel.destroy();
+  });
+
+  it('treats focus that moved inside the panel as still waiting', async () => {
+    const panel = new SupplyChainPanel();
+    document.body.append(panel.getElement());
+    const scrolled = spyOnScrolls();
+
+    panel.openChokepoint('hormuz_strait');
+    // A header control outside the re-rendered content, so focus survives the data render.
+    panel.getElement().querySelector<HTMLButtonElement>('.panel-info-btn')!.focus();
+    panel.updateChokepointStatus(makeResponse());
+    await vi.advanceTimersByTimeAsync(151);
+
+    expect(document.activeElement).toBe(hormuzHeader(panel));
+    expect(scrolled.some((el) => el.dataset.cpId === 'hormuz_strait')).toBe(true);
+    panel.destroy();
+  });
+
+  it('drops a queued scroll whose chokepoint is missing once cards render', async () => {
+    const panel = new SupplyChainPanel();
+    document.body.append(panel.getElement());
+    const full = makeResponse();
+    const withoutSuez = { ...full, chokepoints: full.chokepoints.filter((cp) => cp.id !== 'suez') } as GetChokepointStatusResponse;
+    panel.updateChokepointStatus(withoutSuez);
+    await vi.advanceTimersByTimeAsync(151);
+    const scrolled = spyOnScrolls();
+
+    panel.openChokepoint('suez');
+    await vi.advanceTimersByTimeAsync(151);
+    // Minutes later a refresh adds the chokepoint; the reader is long gone.
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    panel.updateChokepointStatus(full);
+    await vi.advanceTimersByTimeAsync(151);
+
     expect(scrolled).toEqual([]);
     panel.destroy();
   });

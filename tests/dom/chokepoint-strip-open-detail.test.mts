@@ -235,10 +235,76 @@ describe('ChokepointStripPanel chip activation', () => {
       const card = supplyChain.getElement().querySelector<HTMLElement>('.trade-restriction-card[data-cp-id="suez"]');
       expect(card?.classList.contains('expanded')).toBe(true);
       expect(document.activeElement).toBe(search);
-      expect(scrolled.some((el) => (el as HTMLElement).dataset?.cpId === 'suez')).toBe(false);
+      expect(scrolled).toEqual([]);
     } finally {
       Element.prototype.scrollIntoView = originalScroll;
       supplyChain.destroy();
+      strip.destroy();
+    }
+  });
+
+  it('focuses and scrolls the card when the panel mounts while focus is still on the chip', async () => {
+    const strip = new ChokepointStripPanel();
+    document.body.append(strip.getElement());
+    await strip.fetchData();
+    await vi.advanceTimersByTimeAsync(151);
+
+    const ctx = { isDestroyed: false, panels: {} as Record<string, Panel>, panelSettings: {} };
+    const layout = Object.create(PanelLayoutManager.prototype) as PanelLayoutManager;
+    Reflect.set(layout, 'ctx', ctx);
+    Reflect.set(layout, 'pendingSupplyChainChokepointId', null);
+    Reflect.set(layout, 'callbacks', { primeVisiblePanelData: () => {} });
+    Reflect.set(layout, 'observePanelForHydration', () => {});
+    Reflect.set(layout, 'scheduleHydrationForPanelElement', () => {});
+    Reflect.set(layout, 'activeTab', () => null);
+
+    const chip = strip.getElement().querySelector<HTMLButtonElement>('button.cp-chip[data-cp="suez"]')!;
+    chip.focus();
+    layout.focusSupplyChainChokepoint('suez');
+
+    const scrolled: Element[] = [];
+    const originalScroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+    const supplyChain = new SupplyChainPanel();
+    try {
+      document.body.append(supplyChain.getElement());
+      supplyChain.updateChokepointStatus(response);
+      await vi.advanceTimersByTimeAsync(151);
+      ctx.panels['supply-chain'] = supplyChain;
+      (layout as unknown as { afterPanelMounted(key: string, panel: Panel): void }).afterPanelMounted('supply-chain', supplyChain);
+      await vi.advanceTimersByTimeAsync(151);
+
+      const card = supplyChain.getElement().querySelector<HTMLElement>('.trade-restriction-card[data-cp-id="suez"]');
+      expect(card?.classList.contains('expanded')).toBe(true);
+      expect(document.activeElement).toBe(card?.querySelector('.trade-restriction-header'));
+      expect(scrolled).toContain(card);
+      expect(scrolled).toContain(supplyChain.getElement());
+    } finally {
+      Element.prototype.scrollIntoView = originalScroll;
+      supplyChain.destroy();
+      strip.destroy();
+    }
+  });
+
+  it('keeps keyboard focus on the same chip when the strip re-renders', async () => {
+    const strip = new ChokepointStripPanel();
+    document.body.append(strip.getElement());
+    await strip.fetchData();
+    await vi.advanceTimersByTimeAsync(151);
+    try {
+      strip.getElement().querySelector<HTMLButtonElement>('button.cp-chip[data-cp="suez"]')!.focus();
+      const refreshed = {
+        ...response,
+        chokepoints: response.chokepoints.map((cp) => (cp.id === 'suez' ? { ...cp, activeWarnings: 4 } : cp)),
+      };
+      Reflect.set(strip, 'data', refreshed);
+      (strip as unknown as { render(): void }).render();
+      await vi.advanceTimersByTimeAsync(151);
+
+      const chip = strip.getElement().querySelector<HTMLButtonElement>('button.cp-chip[data-cp="suez"]');
+      expect(chip?.getAttribute('aria-label')).toContain('4');
+      expect(document.activeElement).toBe(chip);
+    } finally {
       strip.destroy();
     }
   });

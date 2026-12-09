@@ -988,7 +988,20 @@
       "productionProLocked": "Надстройте до PRO за мини и рафинерийни акции по държави с концентрация (индекс на концентрация на производителите) по етап.",
       "partialTransitCoverage": "Данни за преходите недостъпни: {{names}}",
       "oilPipelinesUnavailable": "Данни за нефтопроводите недостъпни",
-      "gasPipelinesUnavailable": "Данни за газопроводите недостъпни"
+      "gasPipelinesUnavailable": "Данни за газопроводите недостъпни",
+      "factWarning": "Предупреждение",
+      "factTraffic": "Трафик спрямо норма",
+      "factCoverage": "Използваемо покритие",
+      "warningsUnavailable": "Предупреждения недостъпни",
+      "transitCountUnavailable": "Брой преходи недостъпен",
+      "coverageTimeUnavailable": "Време на покритие недостъпно",
+      "partialCoverage": "частично покритие",
+      "avg7dVsBaseline": "7-дневна средна {{avg}}/ден спрямо базова стойност {{baseline}}/ден",
+      "baselinePerDay": "базова стойност {{baseline}}/ден",
+      "flowVsNormal": "~{{current}} млн. бар./ден ({{pct}}% от нормалните {{baseline}} млн. бар./ден)",
+      "coverageTransits": "преходи {{date}}",
+      "coverageFlow": "поток {{date}}",
+      "coverageStatus": "статус {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Митнически такси",

@@ -992,7 +992,20 @@
       "productionProLocked": "Upgrade la PRO pentru ponderi de țară ale minelor și rafinăriilor cu concentrare (indice de concentrare a producătorilor) pe etapă.",
       "partialTransitCoverage": "Date de tranzit indisponibile pentru {{names}}",
       "oilPipelinesUnavailable": "Datele conductelor de petrol nu sunt disponibile",
-      "gasPipelinesUnavailable": "Datele conductelor de gaze nu sunt disponibile"
+      "gasPipelinesUnavailable": "Datele conductelor de gaze nu sunt disponibile",
+      "factWarning": "Avertisment",
+      "factTraffic": "Trafic vs normal",
+      "factCoverage": "Acoperire utilizabilă",
+      "warningsUnavailable": "Avertismente indisponibile",
+      "transitCountUnavailable": "Numărul tranzitelor indisponibil",
+      "coverageTimeUnavailable": "Timp acoperire indisponibil",
+      "partialCoverage": "acoperire parțială",
+      "avg7dVsBaseline": "medie 7z {{avg}}/zi vs linie de bază {{baseline}}/zi",
+      "baselinePerDay": "linie de bază {{baseline}}/zi",
+      "flowVsNormal": "~{{current}} mb/z ({{pct}}% din {{baseline}} mb/z normal)",
+      "coverageTransits": "tranzite {{date}}",
+      "coverageFlow": "flux {{date}}",
+      "coverageStatus": "stare {{date}}"
     },
     "tradePolicy": {
       "tariffs": "Tarife vamale",

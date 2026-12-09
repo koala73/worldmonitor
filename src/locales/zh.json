@@ -984,7 +984,20 @@
       "productionProLocked": "升级至PRO版本以获取按阶段分类的采矿和炼油厂国家份额及集中度（生产商集中度指数）。",
       "partialTransitCoverage": "过境数据不可用：{{names}}",
       "oilPipelinesUnavailable": "石油管道数据不可用",
-      "gasPipelinesUnavailable": "天然气管道数据不可用"
+      "gasPipelinesUnavailable": "天然气管道数据不可用",
+      "factWarning": "警告",
+      "factTraffic": "通航量 vs 正常值",
+      "factCoverage": "可用覆盖范围",
+      "warningsUnavailable": "警告不可用",
+      "transitCountUnavailable": "过境次数不可用",
+      "coverageTimeUnavailable": "覆盖时间不可用",
+      "partialCoverage": "部分覆盖",
+      "avg7dVsBaseline": "7天平均 {{avg}}/天 vs 基线 {{baseline}}/天",
+      "baselinePerDay": "基线 {{baseline}}/天",
+      "flowVsNormal": "~{{current}} 百万桶/天（正常值 {{baseline}} 百万桶/天的 {{pct}}%）",
+      "coverageTransits": "过境 {{date}}",
+      "coverageFlow": "流量 {{date}}",
+      "coverageStatus": "状态 {{date}}"
     },
     "tradePolicy": {
       "tariffs": "关税",
