@@ -384,7 +384,7 @@ const CII_COMPONENT_LABELS: ReadonlyArray<[key: string, label: string, weight: n
   ['newsActivity', 'information', CII_COMPONENT_WEIGHTS.information],
 ];
 
-/** `; drivers: unrest 49, …; score points: …; travel advisory: do-not-travel` for an asked country's row (#12009, #12010). */
+/** `; drivers: unrest 49, …; score points: …; travel advisory: do-not-travel` for an asked or top-ranked row (#12009, #12010, #12123). */
 function ciiDetail(row: Record<string, unknown>, score: number): string {
   const parts: string[] = [];
   const components = row.components;
@@ -428,9 +428,10 @@ function ciiLine({ country, score, row }: CiiRow, movement: boolean, detail: boo
  * The top 15 scores, then the countries the question names: their own rows
  * when they rank lower, and an explicit "not scored" line when the index does
  * not score them, so the model is never left to estimate one (#12009). Each
- * asked country's row, in the top 15 or not, carries its score drivers and
- * live travel advisory. With no scores loaded there is nothing to list: a
- * missing payload is not evidence that a country is unscored.
+ * asked country's row, in the top 15 or not, and every row tied for the top
+ * score carry their score drivers and live travel advisory (#12123). With no
+ * scores loaded there is nothing to list: a missing payload is not evidence
+ * that a country is unscored.
  */
 export function buildRiskScores(
   data: unknown,
@@ -441,9 +442,11 @@ export function buildRiskScores(
   const rows = readCiiRows(data).sort((a, b) => b.score - a.score);
   if (!rows.length) return '';
   const top = rows.slice(0, 15);
+  const topScore = top[0]!.score.toFixed(1);
   const topCodes = new Set(top.map((r) => r.code));
   const askedCodes = new Set(askedIso2.map((c) => c.toUpperCase()));
-  const line = (r: CiiRow) => ciiLine(r, detail, detail && askedCodes.has(r.code));
+  const line = (r: CiiRow) =>
+    ciiLine(r, detail, detail && (askedCodes.has(r.code) || r.score.toFixed(1) === topScore));
   const askedLines = [...askedCodes].filter((c) => !topCodes.has(c)).flatMap((code) => {
     const row = rows.find((r) => r.code === code);
     if (row) return [line(row)];
