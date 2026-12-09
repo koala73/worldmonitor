@@ -5849,7 +5849,9 @@
       "evidenceFloodsOptical": "Estensione idrica ottica (radar non disponibile)",
       "evidenceStorms": "Immagine meteo geostazionaria attorno all'orario dell'avviso",
       "evidenceVolcanoes": "Estensione ottica di cenere, lava e aree bruciate (fallback radar)",
+      "evidenceVolcanoesRadar": "Variazione superficiale radar (ottica ostruita)",
       "evidenceLandslides": "Variazione ottica della superficie (fallback radar)",
+      "evidenceLandslidesRadar": "Variazione di versante radar (ottica ostruita)",
       "fire": {
         "title": "Rilevamento incendi da satellite",
         "detected": "Rilevato",

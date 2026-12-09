@@ -5225,7 +5225,9 @@
       "evidenceFloodsOptical": "Optical water extent (radar unavailable)",
       "evidenceStorms": "Geostationary weather frame around advisory time",
       "evidenceVolcanoes": "Optical ash, lava and burn extent (radar fallback)",
+      "evidenceVolcanoesRadar": "Radar surface change (optical obscured)",
       "evidenceLandslides": "Optical surface change (radar fallback)",
+      "evidenceLandslidesRadar": "Radar slope change (optical obscured)",
       "fire": {
         "title": "Satellite fire detection",
         "detected": "Detected",

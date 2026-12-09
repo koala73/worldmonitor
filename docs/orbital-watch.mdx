@@ -88,7 +88,7 @@ Natural-event map popups match the sensor to the hazard, using the archives alre
 | Landslides | Sentinel-2, Sentinel-1 radar fallback | Optical surface change before and after, with radar fallback | Useful only when the event point is precise; a coarse regional point will not frame a small slope failure |
 | Wildfires | Sentinel-2, Landsat, Sentinel-1 radar fallback (compare: Sentinel-2 then Sentinel-1) | Optical and radar burn extent before and after, anchored on event start time | Smoke and cloud can obscure active flames in optical scenes |
 
-Out of scope for popup imagery: earthquakes (structural damage rarely resolves at 10 m), drought, dust haze, snow, sea/lake ice, temperature extremes, water colour, and man-made events. For every supported category, the popup names the evidence type and acquisition timestamp, and states when no later scene exists, when a fresh scene is still processing, or when the archive lookup failed.
+Out of scope for popup imagery: earthquakes (structural damage rarely resolves at 10 m), drought, dust haze, snow, sea/lake ice, temperature extremes, water colour, and man-made events. For every supported category, the popup names the evidence type and acquisition timestamp, and states when no recent image or geostationary frame exists, when a fresh scene is still processing, or when the archive lookup failed; before/after comparisons also state when no later scene exists.
 
 ## Reservoir water extent
 

@@ -5893,7 +5893,9 @@
       "evidenceFloodsOptical": "Optický rozsah vody (radar nedostupný)",
       "evidenceStorms": "Geostacionární meteorologický snímek kolem času výstrahy",
       "evidenceVolcanoes": "Optický rozsah popela, lávy a spáleniště (záložní radar)",
+      "evidenceVolcanoesRadar": "Radarová změna povrchu (optika zakryta)",
       "evidenceLandslides": "Optická změna povrchu (záložní radar)",
+      "evidenceLandslidesRadar": "Radarová změna svahu (optika zakryta)",
       "fire": {
         "title": "Detekce požáru ze satelitu",
         "detected": "Detekováno",

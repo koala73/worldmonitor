@@ -5849,7 +5849,9 @@
       "evidenceFloodsOptical": "Extindere optică a apei (radar indisponibil)",
       "evidenceStorms": "Cadru meteo geostaționar în jurul orei avertizării",
       "evidenceVolcanoes": "Extindere optică de cenușă, lavă și arsuri (rezervă radar)",
+      "evidenceVolcanoesRadar": "Modificare de suprafață radar (optică obturată)",
       "evidenceLandslides": "Modificare optică a suprafeței (rezervă radar)",
+      "evidenceLandslidesRadar": "Modificare de versant radar (optică obturată)",
       "fire": {
         "title": "Detecție incendii prin satelit",
         "detected": "Detectat",

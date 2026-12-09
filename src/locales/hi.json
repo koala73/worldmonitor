@@ -5805,7 +5805,9 @@
       "evidenceFloodsOptical": "ऑप्टिकल जल विस्तार (रडार उपलब्ध नहीं)",
       "evidenceStorms": "चेतावनी समय के आसपास भूस्थिर मौसम छवि",
       "evidenceVolcanoes": "ऑप्टिकल राख, लावा और जले क्षेत्र का विस्तार (रडार बैकअप)",
+      "evidenceVolcanoesRadar": "रडार सतह परिवर्तन (ऑप्टिकल अवरुद्ध)",
       "evidenceLandslides": "ऑप्टिकल सतह परिवर्तन (रडार बैकअप)",
+      "evidenceLandslidesRadar": "रडार ढलान परिवर्तन (ऑप्टिकल अवरुद्ध)",
       "fire": {
         "title": "उपग्रह अग्नि संसूचन",
         "detected": "पता चला",

@@ -5849,7 +5849,9 @@
       "evidenceFloodsOptical": "Extensão óptica de água (radar indisponível)",
       "evidenceStorms": "Imagem meteorológica geoestacionária perto do horário do aviso",
       "evidenceVolcanoes": "Extensão óptica de cinzas, lava e queimada (reserva de radar)",
+      "evidenceVolcanoesRadar": "Alteração superficial por radar (ótica obstruída)",
       "evidenceLandslides": "Mudança óptica da superfície (reserva de radar)",
+      "evidenceLandslidesRadar": "Alteração de encosta por radar (ótica obstruída)",
       "fire": {
         "title": "Detecção de incêndio por satélite",
         "detected": "Detectado",

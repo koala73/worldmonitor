@@ -406,6 +406,18 @@ describe('#12257: natural-event imagery targets and rendering', () => {
     });
     expect(nhcStorm).toMatchObject({ kind: 'geostationary', advisoryMs: NOW - 1_800_000 });
 
+    const canonicalWpGdacsStorm = imageryTargetFor('natEvent', {
+      id: 'wp-typhoon-2026',
+      sourceName: 'GDACS',
+      closed: false,
+      category: 'severeStorms',
+      lat: 18,
+      lon: 130,
+      date: new Date(NOW - 4 * 86_400_000),
+      agencyObservations: [{ agency: 'GDACS', agencyId: 'gdacs-TC-2001', observedAt: NOW - 4 * 86_400_000, lat: 18, lon: 130, status: 'active' }],
+    });
+    expect(canonicalWpGdacsStorm).toMatchObject({ kind: 'geostationary', advisoryMs: undefined });
+
     const volcano = imageryTargetFor('natEvent', { category: 'volcanoes', lat: 37.75, lon: 14.99, date: new Date(NOW) });
     expect(volcano).toEqual({
       kind: 'point',
@@ -413,6 +425,7 @@ describe('#12257: natural-event imagery targets and rendering', () => {
       preferredProfiles: ['sentinel-2', 'landsat', 'sentinel-1'],
       compareProfiles: ['sentinel-2', 'landsat', 'sentinel-1'],
       evidenceKey: 'evidenceVolcanoes',
+      fallbackEvidenceKey: 'evidenceVolcanoesRadar',
     });
 
     const landslide = imageryTargetFor('natEvent', { category: 'landslides', lat: 46.5, lon: 8.1, date: new Date(NOW) });
@@ -422,6 +435,7 @@ describe('#12257: natural-event imagery targets and rendering', () => {
       preferredProfiles: ['sentinel-2', 'sentinel-1'],
       compareProfiles: ['sentinel-2', 'sentinel-1'],
       evidenceKey: 'evidenceLandslides',
+      fallbackEvidenceKey: 'evidenceLandslidesRadar',
     });
 
     const wildfire = imageryTargetFor('natEvent', { category: 'wildfires', lat: 38, lon: -120, date: new Date(NOW) });
@@ -539,6 +553,32 @@ describe('#12257: natural-event imagery targets and rendering', () => {
     await flush();
 
     expect(row.querySelector('[data-orbital-evidence-kind]')?.textContent).toBe(en.orbitalWatch.popup.evidenceFloodsOptical);
+    dispose();
+  });
+
+  it('uses radar-specific evidence labels when volcano or landslide imagery falls back to Sentinel-1', async () => {
+    const target = imageryTargetFor('natEvent', { category: 'volcanoes', lat: 37.75, lon: 14.99, date: new Date(NOW) })!;
+    const holder = document.createElement('div');
+    holder.innerHTML = renderImageryRow();
+    const row = holder.firstElementChild as HTMLElement;
+    document.body.appendChild(row);
+    const dispose = mountImageryRow(row, target, {
+      onOpenEvidence: vi.fn(),
+      onLayout: vi.fn(),
+      now: () => NOW,
+      load: async () => ({
+        latest: {
+          datetime: '2026-11-15T10:00:00Z',
+          profileId: 'sentinel-1',
+          archive: 'planetary-computer',
+          candidates: ['https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/14.97,37.73,15.01,37.77/512x512.png?collection=sentinel-1-rtc&item=S1A_1'],
+        },
+        nextPass: null,
+      }),
+    });
+    await flush();
+
+    expect(row.querySelector('[data-orbital-evidence-kind]')?.textContent).toBe(en.orbitalWatch.popup.evidenceVolcanoesRadar);
     dispose();
   });
 });

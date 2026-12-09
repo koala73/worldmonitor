@@ -5805,7 +5805,9 @@
       "evidenceFloodsOptical": "Optische Wasserausdehnung (Radar nicht verfügbar)",
       "evidenceStorms": "Geostationäres Wetterbild um die Warnzeit",
       "evidenceVolcanoes": "Optische Asche-, Lava- und Brandfläche (Radar-Fallback)",
+      "evidenceVolcanoesRadar": "Radar-Oberflächenänderung (optisch verdeckt)",
       "evidenceLandslides": "Optische Oberflächenänderung (Radar-Fallback)",
+      "evidenceLandslidesRadar": "Radar-Hangveränderung (optisch verdeckt)",
       "fire": {
         "title": "Satellitenerkennung von Bränden",
         "detected": "Erkannt",

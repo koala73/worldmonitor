@@ -5805,7 +5805,9 @@
       "evidenceFloodsOptical": "Optisk vattenutbredning (radar ej tillgänglig)",
       "evidenceStorms": "Geostationär väderbild kring varningstiden",
       "evidenceVolcanoes": "Optisk ask-, lava- och brandutbredning (radar som reserv)",
+      "evidenceVolcanoesRadar": "Radarytförändring (optik skymd)",
       "evidenceLandslides": "Optisk ytförändring (radar som reserv)",
+      "evidenceLandslidesRadar": "Radarsläntförändring (optik skymd)",
       "fire": {
         "title": "Upptäckning av satellielbränder",
         "detected": "Upptäckt",

@@ -98,8 +98,9 @@ const validTime = (ms: number): number | null => (Number.isFinite(ms) && ms > 0 
 
 /**
  * Latest advisory timestamp for a storm event. GDACS stores storm start (`fromdate`)
- * in `date`, so active GDACS storms without a newer agency observation or track point
- * leave `advisoryMs` unset to fetch the latest live geostationary frame.
+ * in `date` (and mirrors it onto synthetic `agency: 'GDACS'` observations), so active
+ * GDACS storms without a newer non-GDACS agency observation or track point leave
+ * `advisoryMs` unset to fetch the latest live geostationary frame.
  */
 function stormAdvisoryMs(e: NaturalEvent): number | undefined {
   let latest: number | null = null;
@@ -107,7 +108,10 @@ function stormAdvisoryMs(e: NaturalEvent): number | undefined {
     const ms = validTime(raw);
     if (ms !== null && (latest === null || ms > latest)) latest = ms;
   };
-  for (const obs of e.agencyObservations ?? []) consider(obs.observedAt);
+  for (const obs of e.agencyObservations ?? []) {
+    if (!e.closed && obs.agency === 'GDACS') continue;
+    consider(obs.observedAt);
+  }
   for (const pt of e.pastTrack ?? []) consider(pt.timestamp);
   const isGdacs = e.sourceName === 'GDACS' || e.id?.startsWith('gdacs-');
   if (!isGdacs || e.closed) consider(new Date(e.date).getTime());
@@ -252,9 +256,15 @@ export function renderImageryDetails(
     ? `<span data-orbital-latest-time>${escapeHtml(formatUtc(latestMs))}</span><span class="popup-imagery-source">${escapeHtml(latestSourceName(imagery.latest))}</span>`
     : label(imagery.imageSearchFailed ? 'unavailable' : (options.noImageKey ?? 'noImage'));
   const next = renderNextPass(imagery);
-  const resolvedEvidenceKey = imagery.latest && options.fallbackEvidenceKey && options.primaryProfileId && imagery.latest.profileId !== options.primaryProfileId
-    ? options.fallbackEvidenceKey
-    : options.evidenceKey;
+  const isFallbackSensor = Boolean(
+    imagery.latest
+      && options.fallbackEvidenceKey
+      && options.primaryProfileId
+      && (options.primaryProfileId === 'sentinel-1'
+        ? imagery.latest.profileId !== 'sentinel-1'
+        : imagery.latest.profileId === 'sentinel-1'),
+  );
+  const resolvedEvidenceKey = isFallbackSensor ? options.fallbackEvidenceKey : options.evidenceKey;
   const evidenceLine = resolvedEvidenceKey
     ? `<span class="popup-imagery-evidence" data-orbital-evidence-kind>${label(resolvedEvidenceKey)}</span>`
     : '';

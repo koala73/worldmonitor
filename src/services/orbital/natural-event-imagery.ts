@@ -68,6 +68,7 @@ export const NATURAL_EVENT_IMAGERY_POLICY: Readonly<Partial<Record<NaturalEventC
     latestProfiles: ['sentinel-2', 'landsat', 'sentinel-1'],
     compareProfiles: ['sentinel-2', 'landsat', 'sentinel-1'],
     evidenceKey: 'evidenceVolcanoes',
+    fallbackEvidenceKey: 'evidenceVolcanoesRadar',
   },
   landslides: {
     mode: 'stac',
@@ -75,6 +76,7 @@ export const NATURAL_EVENT_IMAGERY_POLICY: Readonly<Partial<Record<NaturalEventC
     latestProfiles: ['sentinel-2', 'sentinel-1'],
     compareProfiles: ['sentinel-2', 'sentinel-1'],
     evidenceKey: 'evidenceLandslides',
+    fallbackEvidenceKey: 'evidenceLandslidesRadar',
   },
 };
 

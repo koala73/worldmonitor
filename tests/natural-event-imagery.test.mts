@@ -68,6 +68,7 @@ describe('naturalEventImageryPolicy', () => {
       latestProfiles: ['sentinel-2', 'landsat', 'sentinel-1'],
       compareProfiles: ['sentinel-2', 'landsat', 'sentinel-1'],
       evidenceKey: 'evidenceVolcanoes',
+      fallbackEvidenceKey: 'evidenceVolcanoesRadar',
     });
     assert.deepEqual(naturalEventImageryPolicy('landslides'), {
       mode: 'stac',
@@ -75,6 +76,7 @@ describe('naturalEventImageryPolicy', () => {
       latestProfiles: ['sentinel-2', 'sentinel-1'],
       compareProfiles: ['sentinel-2', 'sentinel-1'],
       evidenceKey: 'evidenceLandslides',
+      fallbackEvidenceKey: 'evidenceLandslidesRadar',
     });
     assert.deepEqual(naturalEventImageryPolicy('wildfires'), {
       mode: 'stac',

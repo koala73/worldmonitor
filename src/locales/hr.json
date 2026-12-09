@@ -5859,7 +5859,9 @@
       "evidenceFloodsOptical": "Optički opseg vode (radar nedostupan)",
       "evidenceStorms": "Geostacionarna meteorološka snimka oko vremena upozorenja",
       "evidenceVolcanoes": "Optički opseg pepela, lave i opožarenog područja (rezervni radar)",
+      "evidenceVolcanoesRadar": "Radarska promjena površine (optika zaklonjena)",
       "evidenceLandslides": "Optička promjena površine (rezervni radar)",
+      "evidenceLandslidesRadar": "Radarska promjena padine (optika zaklonjena)",
       "fire": {
         "title": "Detekcija požara iz satelita",
         "detected": "Detektirano",
