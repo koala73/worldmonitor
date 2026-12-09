@@ -154,7 +154,7 @@ client_id=https://claude.ai/oauth/mcp-oauth-client-metadata
 resource=<可选:MCP 服务器 URL>
 ```
 
-断言必须使用 ES256 或 RS256 签名,密钥发布于 `<iss>/.well-known/openid-configuration` → `jwks_uri`;`iss` 形如 `https://identity.anthropic.com/issuers/<issuer-id>`,且必须注册于启用了 EMA 的有效企业账户(若提供 `aud_tenant`,则由其指定账户;未提供时,该颁发者必须只注册于一个账户,或只有一个已在无 `aud_tenant` 的情况下成功登录过成员的账户)。多个账户可以注册同一颁发者。`aud` 必须等于本服务器的 `issuer`,`client_id` 必须与请求一致,`exp`/`iat` 允许 60 秒时钟偏差。每个 `jti` 只接受一次。成员为已验证主邮箱与断言 `email` 相同的有效账户席位。
+断言必须使用 ES256 或 RS256 签名,密钥发布于 `<iss>/.well-known/openid-configuration` → `jwks_uri`;`iss` 形如 `https://identity.anthropic.com/issuers/<issuer-id>`,且必须注册于启用了 EMA 的有效企业账户(若提供 `aud_tenant`,则由其指定账户;未提供时,使用此前已成功完成无租户登录的账户。首次无租户登录时,已验证成员必须仅在一个信任该颁发者的有效账户中拥有活跃席位)。多个账户可以注册同一颁发者。`aud` 必须等于本服务器的 `issuer`,`client_id` 必须与请求一致,`exp`/`iat` 允许 60 秒时钟偏差。每个 `jti` 只接受一次。成员为已验证主邮箱与断言 `email` 相同的有效账户席位。
 
 响应为 1 小时有效、scope 为 `mcp_pro` 的访问令牌,不含刷新令牌;过期后 Claude 会交换新的断言。这些令牌为只读:写入工具需要 `mcp:write`。断言失败返回 `invalid_grant`,未知 `resource` 返回 `invalid_target`,查询服务中断返回带 `Retry-After` 的 `503`。
 

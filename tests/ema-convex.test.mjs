@@ -58,6 +58,11 @@ describe('server/_shared/ema-convex', () => {
       assert.ok(calls[0].signal instanceof AbortSignal);
     });
 
+    it('admits a shared issuer for post-signature member matching', async () => {
+      stubFetch(() => Response.json({ memberMatchRequired: true }));
+      assert.deepEqual(await mod.resolveEmaWorkspace(ISSUER, undefined), { kind: 'found' });
+    });
+
     it('returns not_found for null or empty accountId', async () => {
       for (const payload of [{ accountId: null }, { accountId: '' }]) {
         stubFetch(() => Response.json(payload));
