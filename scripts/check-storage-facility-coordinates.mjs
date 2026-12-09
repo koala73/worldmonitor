@@ -23,8 +23,7 @@
 //   node scripts/check-storage-facility-coordinates.mjs [--cache-dir DIR]
 //        [--refresh] [--propose FILE] [--only id,id] [--strict]
 //
-// `--strict` exits 1 when any site is in the `miss` row (the acceptance rule
-// of #12264). Overpass responses are cached per site and per coordinate, so a
+// `--strict` exits 1 when any site is in the `miss` row. Overpass responses are cached per site and per coordinate, so a
 // rerun after a coordinate change fetches only the moved sites.
 //
 // Data from OpenStreetMap, © OpenStreetMap contributors, ODbL 1.0.
@@ -33,6 +32,9 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { haversineKm } from '../shared/geo-distance.js';
+
+export { haversineKm };
 
 export const ABOVE_GROUND_TYPES = new Set(['crude_tank_farm', 'lng_import', 'lng_export']);
 export const SITE_RADIUS_KM = 3;
@@ -41,17 +43,8 @@ const CLUSTER_LINK_KM = 0.4;
 
 // Other public mirrors (kumi, private.coffee, mail.ru) returned database or
 // gateway errors when this script was written, so only the main one is used.
-const OVERPASS_ENDPOINTS = ['https://overpass-api.de/api/interpreter'];
+const OVERPASS_ENDPOINT = 'https://overpass-api.de/api/interpreter';
 const USER_AGENT = 'worldmonitor-storage-registry-check/1.0 (+https://www.worldmonitor.app)';
-
-/** @param {number} lat1 @param {number} lon1 @param {number} lat2 @param {number} lon2 */
-export function haversineKm(lat1, lon1, lat2, lon2) {
-  const toRad = (/** @type {number} */ d) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(a)));
-}
 
 /**
  * @typedef {{ lat: number, lon: number, areaM2: number, tags: Record<string, string> }} Tank
@@ -69,15 +62,12 @@ export function classify(within3, within15) {
   return within3 / within15 >= 0.25 ? 'on-site' : 'partial';
 }
 
-// A tank mapped as a bare node has no footprint; assume a small 15 m tank.
 const NODE_TANK_AREA_M2 = Math.PI * 7.5 ** 2;
 
 /**
  * Overpass element → point with an approximate footprint. Nodes carry
  * lat/lon; ways and relations carry `bounds` when queried with `out bb`, and
- * the footprint is the ellipse inscribed in that box. Footprint matters
- * because an LNG terminal is a few 80 m tanks beside chemical plants with
- * dozens of 15 m ones: counting tanks picks the chemical plant.
+ * the footprint is the ellipse inscribed in that box.
  * @param {any} el
  * @returns {Tank | null}
  */
@@ -100,6 +90,9 @@ export function elementPoint(el) {
   }
   return null;
 }
+
+/** @param {number} v @param {number} dp */
+const round = (v, dp) => Math.round(v * 10 ** dp) / 10 ** dp;
 
 /** @param {Tank[]} tanks */
 export const totalArea = (tanks) => tanks.reduce((sum, t) => sum + t.areaM2, 0);
@@ -167,7 +160,7 @@ const STOPWORDS = new Set([
   'export', 'import', 'complex', 'petroleum', 'plant', 'port', 'multi', 'operator', 'formerly',
   'company', 'co', 'ltd', 'inc', 'llc', 'sa', 'ag', 'plc', 'corp', 'corporation', 'energy', 'de',
   'la', 'le', 'del', 'des', 'commercial', 'national', 'regas', 'regasification', 'liquefaction',
-  'project', 'facility', 'station', 'reserve', 'strategic', 'phase', 'train', 'trains', 'terminals', 'storage', 'tanks', 'base',
+  'project', 'facility', 'station', 'reserve', 'strategic', 'phase', 'train', 'trains', 'terminals', 'tanks', 'base',
 ]);
 
 /** @param {string} s */
@@ -225,30 +218,26 @@ export function assessSite(facility, tanks, named) {
   clusters.sort((a, b) => score(b) - score(a));
   const chosen = clusters[0];
 
-  // A site already on its tanks only snaps to the densest tank within 3 km
-  // of where it is: a name match elsewhere is more often a sister refinery
-  // or power plant than a better centre. Other sites relocate to the chosen
-  // cluster, re-centred over every tank within 3 km of it so a hub split
-  // into several clusters is still covered.
+  // A name match elsewhere is more often a sister refinery or power plant
+  // than a better centre, so a site already on its tanks stays near them.
   const mode = row === 'on-site' ? 'refine' : 'relocate';
-  const near = (/** @type {Tank} */ origin) =>
+  const near = (/** @type {{ lat: number, lon: number }} */ origin) =>
     tanks.filter((t) => haversineKm(origin.lat, origin.lon, t.lat, t.lon) <= SITE_RADIUS_KM);
   const centre = mode === 'refine'
-    ? densestTank(near({ lat, lon, areaM2: 0, tags: {} }), tanks, SITE_RADIUS_KM)
+    ? densestTank(near({ lat, lon }), tanks, SITE_RADIUS_KM)
     : densestTank(chosen.members, near(chosen.tank), SITE_RADIUS_KM);
   const centreTanks = near(centre.tank);
   const alternative = clusters[mode === 'refine' ? 0 : 1];
   const centreNamed = named.filter((n) => haversineKm(n.lat, n.lon, centre.tank.lat, centre.tank.lon) <= SITE_RADIUS_KM);
 
-  const round4 = (/** @type {number} */ v) => Math.round(v * 1e4) / 1e4;
   return {
     row,
     within3,
     within15: tanks.length,
     proposal: {
-      lat: round4(centre.tank.lat),
-      lon: round4(centre.tank.lon),
-      moveKm: Math.round(haversineKm(lat, lon, centre.tank.lat, centre.tank.lon) * 100) / 100,
+      lat: round(centre.tank.lat, 4),
+      lon: round(centre.tank.lon, 4),
+      moveKm: round(haversineKm(lat, lon, centre.tank.lat, centre.tank.lon), 2),
       mode,
       tanksWithin3: centre.count,
       clusterSize: chosen.members.length,
@@ -256,13 +245,12 @@ export function assessSite(facility, tanks, named) {
       tagMatches: tagMatches(facility, [...centreTanks, ...centreNamed]),
       clusterLabels: [...new Set([...centreTanks, ...centreNamed]
         .flatMap((t) => [t.tags.name, t.tags.operator, t.tags.owner].filter(Boolean)))].slice(0, 8),
-      // The best other cluster: in refine mode, the one relocation would pick.
       alternative: alternative
         ? {
-          lat: round4(alternative.tank.lat),
-          lon: round4(alternative.tank.lon),
+          lat: round(alternative.tank.lat, 4),
+          lon: round(alternative.tank.lon, 4),
           size: alternative.members.length,
-          distKm: Math.round(alternative.centreDistKm * 100) / 100,
+          distKm: round(alternative.centreDistKm, 2),
           tagMatches: alternative.matches,
         }
         : null,
@@ -298,6 +286,8 @@ ${areas}
 out tags bb;`;
 }
 
+const OVERPASS_ATTEMPTS = 10;
+
 /** @param {number} ms */
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -308,10 +298,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function fetchOverpass(points) {
   const body = new URLSearchParams({ data: overpassQuery(points) });
   let delay = 5_000;
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const endpoint = OVERPASS_ENDPOINTS[attempt % OVERPASS_ENDPOINTS.length];
+  for (let attempt = 1; attempt <= OVERPASS_ATTEMPTS; attempt++) {
     try {
-      const res = await fetch(endpoint, {
+      const res = await fetch(OVERPASS_ENDPOINT, {
         method: 'POST',
         body,
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
@@ -325,9 +314,10 @@ async function fetchOverpass(points) {
         }
         return json;
       }
-      throw new Error(`HTTP ${res.status} from ${endpoint}: ${text.slice(0, 80).replace(/\s+/g, ' ')}`);
+      throw new Error(`HTTP ${res.status} from ${OVERPASS_ENDPOINT}: ${text.slice(0, 80).replace(/\s+/g, ' ')}`);
     } catch (err) {
-      console.error(`  retry ${attempt + 1} in ${delay / 1000}s: ${/** @type {Error} */ (err).message}`);
+      if (attempt === OVERPASS_ATTEMPTS) break;
+      console.error(`  retry ${attempt} in ${delay / 1000}s: ${/** @type {Error} */ (err).message}`);
       await wait(delay);
       delay = Math.min(delay * 2, 120_000);
     }
@@ -426,7 +416,7 @@ async function main() {
   const byType = (/** @type {string} */ row, /** @type {(t: string) => boolean} */ pred) =>
     results.filter((r) => r.row === row && pred(r.facilityType)).length;
   const crude = (/** @type {string} */ t) => t === 'crude_tank_farm';
-  const lng = (/** @type {string} */ t) => t !== 'crude_tank_farm';
+  const lng = (/** @type {string} */ t) => t === 'lng_import' || t === 'lng_export';
   console.log('| Outcome | Crude tank farms | LNG terminals | All |');
   console.log('|---|---|---|---|');
   for (const row of /** @type {Row[]} */ (['on-site', 'partial', 'miss', 'unmapped'])) {

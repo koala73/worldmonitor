@@ -1,6 +1,3 @@
-// The storage panel footer must credit OpenStreetMap beside Global Energy
-// Monitor, because above-ground site coordinates are ODbL-derived (#12264).
-
 import { strict as assert } from 'node:assert';
 import { describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';

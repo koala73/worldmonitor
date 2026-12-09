@@ -1,12 +1,3 @@
-// Above-ground storage facilities must sit on their tanks (#12264).
-//
-// Every registry point used to be stored to two decimals, and a third of the
-// crude tank farms and LNG terminals had no mapped tank within 3 km, so the
-// map dot and the 6 km imagery crop looked at the wrong ground. These tests
-// pin the repaired registry so it cannot drift back, and pin the pure helpers
-// of scripts/check-storage-facility-coordinates.mjs, the script that reruns
-// the OpenStreetMap check.
-
 import { strict as assert } from 'node:assert';
 import { describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -122,7 +113,7 @@ describe('check-storage-facility-coordinates helpers', () => {
   test('elementPoint sizes ways from their bounding box and nodes as small tanks', () => {
     const way = elementPoint({ type: 'way', bounds: { minlat: 0, minlon: 0, maxlat: 0.0008, maxlon: 0.0008 }, tags: {} });
     assert.ok(Math.abs(way.lat - 0.0004) < 1e-9);
-    assert.ok(way.areaM2 > 6000 && way.areaM2 < 7000, String(way.areaM2)); // ~89 m across
+    assert.ok(way.areaM2 > 6000 && way.areaM2 < 7000, String(way.areaM2));
     const node = elementPoint({ type: 'node', lat: 1, lon: 2, tags: {} });
     assert.ok(node.areaM2 < 200);
     assert.equal(elementPoint({ type: 'way', tags: {} }), null);

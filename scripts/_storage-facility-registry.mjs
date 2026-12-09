@@ -84,10 +84,6 @@ export function validateRegistry(data) {
     if (!f.location || typeof f.location.lat !== 'number' || typeof f.location.lon !== 'number') return false;
     if (!isValidLatLon(f.location.lat, f.location.lon)) return false;
 
-    // Where the coordinate came from (#12264). `openstreetmap` marks the
-    // ODbL-derived subset; `manual` must cite the page it was placed from.
-    // `locationRef`, when present, is that citation (an OSM feature URL for
-    // points taken from a named OSM feature).
     if (f.locationSource !== undefined && !VALID_LOCATION_SOURCES.has(f.locationSource)) return false;
     if (f.locationRef !== undefined &&
         (typeof f.locationRef !== 'string' || !f.locationRef.startsWith('https://'))) return false;
