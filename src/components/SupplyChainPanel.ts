@@ -23,6 +23,7 @@ import { runScenario, getScenarioStatus } from '@/services/scenario';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { bindActivationKeys } from '@/utils/activation';
 import { ISO2_TO_ISO3 } from '@/utils/country-codes';
+import { captureQueuedOpenRequest, isQueuedOpenStale, type QueuedOpenRequest } from '@/utils/queued-open';
 import COUNTRY_PORT_CLUSTERS from '../../scripts/shared/country-port-clusters.json';
 import { semanticText } from '@/utils/theme-colors';
 
@@ -64,8 +65,6 @@ function hasPublishedTransitCount(ts?: { todayTotal?: number; todayCountsAvailab
   return ts.todayCountsAvailable ?? ((ts.todayTotal ?? 0) > 0);
 }
 
-const QUEUED_OPEN_MAX_WAIT_MS = 30_000;
-
 function formatCalendarDate(isoDate: string | null | undefined): string {
   if (!isoDate) return '';
   const observed = new Date(`${isoDate}T00:00:00Z`);
@@ -104,10 +103,9 @@ export class SupplyChainPanel extends Panel {
   private pendingScrollChokepoint: string | null = null;
   /**
    * An open requested before chokepoint cards exist. When data lands, focus and scroll
-   * move to the card only if the reader is still waiting: within QUEUED_OPEN_MAX_WAIT_MS
-   * and with focus still where it was at the request (or inside this panel).
+   * move to the card only while the reader is still waiting (see isQueuedOpenStale).
    */
-  private queuedOpen: { requestedAt: number; focusAnchor: Element | null } | null = null;
+  private queuedOpen: QueuedOpenRequest | null = null;
   private transitChart = new TransitChart();
   private chartObserver: MutationObserver | null = null;
   private chartMountTimer: ReturnType<typeof setTimeout> | null = null;
@@ -241,7 +239,12 @@ export class SupplyChainPanel extends Panel {
     return byName ? byName.id : target;
   }
 
-  public openChokepoint(chokepointId: string): void {
+  /**
+   * Expand a chokepoint card. `request` is the user action that asked for it; pass it
+   * when the open was delivered late (after a deferred mount) so focus and scroll are
+   * judged against the original action, not the moment of delivery.
+   */
+  public openChokepoint(chokepointId: string, request: QueuedOpenRequest = captureQueuedOpenRequest()): void {
     const target = chokepointId.trim();
     if (!target) return;
     const resolved = this.resolveChokepointId(target);
@@ -249,7 +252,7 @@ export class SupplyChainPanel extends Panel {
     this.expandedChokepoint = resolved;
     this.pendingFocusChokepoint = resolved;
     this.pendingScrollChokepoint = resolved;
-    this.queuedOpen = { requestedAt: Date.now(), focusAnchor: document.activeElement };
+    this.queuedOpen = request;
     this.renderFromUser();
   }
 
@@ -263,12 +266,7 @@ export class SupplyChainPanel extends Panel {
     if (!queued) return;
     if (!this.content.querySelector('.trade-restriction-card')) return;
     this.queuedOpen = null;
-    const active = document.activeElement;
-    const focusMoved = active !== null
-      && active !== document.body
-      && active !== queued.focusAnchor
-      && !this.element.contains(active);
-    if (focusMoved || Date.now() - queued.requestedAt > QUEUED_OPEN_MAX_WAIT_MS) {
+    if (isQueuedOpenStale(queued, this.element)) {
       this.pendingFocusChokepoint = null;
       this.pendingScrollChokepoint = null;
     }

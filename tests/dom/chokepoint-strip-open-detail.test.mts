@@ -198,6 +198,51 @@ describe('ChokepointStripPanel chip activation', () => {
     }
   });
 
+  it('keeps the chip click as the reference when the panel mounts after the reader has moved on', async () => {
+    const strip = new ChokepointStripPanel();
+    const search = document.createElement('input');
+    document.body.append(strip.getElement(), search);
+    await strip.fetchData();
+    await vi.advanceTimersByTimeAsync(151);
+
+    const ctx = { isDestroyed: false, panels: {} as Record<string, Panel>, panelSettings: {} };
+    const layout = Object.create(PanelLayoutManager.prototype) as PanelLayoutManager;
+    Reflect.set(layout, 'ctx', ctx);
+    Reflect.set(layout, 'pendingSupplyChainChokepointId', null);
+    Reflect.set(layout, 'callbacks', { primeVisiblePanelData: () => {} });
+    Reflect.set(layout, 'observePanelForHydration', () => {});
+    Reflect.set(layout, 'scheduleHydrationForPanelElement', () => {});
+    Reflect.set(layout, 'activeTab', () => null);
+
+    const chip = strip.getElement().querySelector<HTMLButtonElement>('button.cp-chip[data-cp="suez"]')!;
+    chip.focus();
+    layout.focusSupplyChainChokepoint('suez');
+    // The reader goes on to search while the deferred panel chunk loads.
+    search.focus();
+
+    const scrolled: Element[] = [];
+    const originalScroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+    const supplyChain = new SupplyChainPanel();
+    try {
+      document.body.append(supplyChain.getElement());
+      supplyChain.updateChokepointStatus(response);
+      await vi.advanceTimersByTimeAsync(151);
+      ctx.panels['supply-chain'] = supplyChain;
+      (layout as unknown as { afterPanelMounted(key: string, panel: Panel): void }).afterPanelMounted('supply-chain', supplyChain);
+      await vi.advanceTimersByTimeAsync(151);
+
+      const card = supplyChain.getElement().querySelector<HTMLElement>('.trade-restriction-card[data-cp-id="suez"]');
+      expect(card?.classList.contains('expanded')).toBe(true);
+      expect(document.activeElement).toBe(search);
+      expect(scrolled.some((el) => (el as HTMLElement).dataset?.cpId === 'suez')).toBe(false);
+    } finally {
+      Element.prototype.scrollIntoView = originalScroll;
+      supplyChain.destroy();
+      strip.destroy();
+    }
+  });
+
   it('does nothing when the Supply Chain panel cannot be enabled', async () => {
     const strip = new ChokepointStripPanel();
     document.body.append(strip.getElement());
