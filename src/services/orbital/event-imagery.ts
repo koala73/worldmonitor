@@ -58,6 +58,11 @@ export function pickEventPair(eventMs: number, scenes: readonly MatchedAcquisiti
   return { before, after };
 }
 
+export interface EventPairOptions extends ArchiveRequestOptions {
+  /** Ordered sensor profiles to try; defaults to `EVENT_PROFILES`. */
+  profiles?: readonly ImagingProfileId[];
+}
+
 export interface EventPairDependencies {
   searchHistory?: typeof searchSceneHistory;
 }
@@ -67,16 +72,17 @@ export async function findEventPair(
   point: GeoPoint,
   eventMs: number,
   nowMs: number,
-  options: ArchiveRequestOptions = {},
+  options: EventPairOptions = {},
   deps: EventPairDependencies = {},
 ): Promise<EventPair> {
   const search = deps.searchHistory ?? searchSceneHistory;
+  const profiles = options.profiles?.length ? options.profiles : EVENT_PROFILES;
   const anchorMs = clampEventMs(eventMs, nowMs);
   const windowEndMs = eventWindowEndMs(eventMs, nowMs);
   let answered = false;
   let anyFailed = false;
   let anyAfter = false;
-  for (const profileId of EVENT_PROFILES) {
+  for (const profileId of profiles) {
     const history = await search(point, profileId, windowEndMs, options);
     if (options.signal?.aborted) return { status: 'failed' };
     if (history.status !== 'ok') {

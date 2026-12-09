@@ -11364,6 +11364,13 @@ a.prediction-link:hover {
   color: var(--text-muted);
 }
 
+.popup-imagery-evidence {
+  display: block;
+  margin: 2px 0 4px;
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-muted);
+}
+
 .popup-imagery-frame {
   aspect-ratio: 1;
   max-width: 180px;
@@ -11395,6 +11402,16 @@ a.prediction-link:hover {
 
 .popup-stat.popup-imagery-stale .stat-value {
   color: var(--semantic-elevated-text, var(--semantic-elevated));
+}
+
+.popup-imagery-predates {
+  display: block;
+  color: var(--semantic-elevated-text, var(--semantic-elevated));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+}
+
+.popup-imagery-predates[hidden] {
+  display: none;
 }
 
 .popup-imagery-open {

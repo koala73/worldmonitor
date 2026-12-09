@@ -56,6 +56,12 @@ describe('eventAnchorFor', () => {
       .toEqual({ kind: 'occurrence', timeMs: NOW });
     expect(eventAnchorFor('natEvent', { category: 'wildfires', lat: 38, lon: -120, date: new Date(NOW), startedAt: new Date(NOW - 4 * DAY) }))
       .toEqual({ kind: 'occurrence', timeMs: NOW - 4 * DAY });
+    expect(eventAnchorFor('natEvent', { category: 'floods', lat: 23.8, lon: 90.4, date: new Date(NOW), startedAt: new Date(NOW - 2 * DAY) }))
+      .toEqual({ kind: 'occurrence', timeMs: NOW - 2 * DAY });
+    expect(eventAnchorFor('natEvent', { category: 'volcanoes', lat: 37.75, lon: 14.99, date: new Date(NOW) }))
+      .toEqual({ kind: 'occurrence', timeMs: NOW });
+    expect(eventAnchorFor('natEvent', { category: 'landslides', lat: 46.5, lon: 8.1, date: new Date(NOW) }))
+      .toEqual({ kind: 'occurrence', timeMs: NOW });
     const fire = { lat: 38, lon: -120, brightness: 330, frp: 12, confidence: 95, region: 'US', acq_date: '2026-11-12', daynight: 'D', satellite: 'N20' };
     expect(eventAnchorFor('fireDetection', { ...fire, detected_at: NOW - DAY }))
       .toEqual({ kind: 'occurrence', timeMs: NOW - DAY });
@@ -75,7 +81,9 @@ describe('eventAnchorFor', () => {
   it('gives no anchor to sites, undated events, or popups without an imagery row', () => {
     expect(eventAnchorFor('base', { id: 'b', lat: 1, lon: 2 })).toBeNull();
     expect(eventAnchorFor('iranEvent', { latitude: 35.69, longitude: 51.39, timestamp: 'not a date' })).toBeNull();
-    expect(eventAnchorFor('natEvent', { category: 'volcanoes', lat: 1, lon: 2, date: new Date(NOW) })).toBeNull();
+    expect(eventAnchorFor('natEvent', { category: 'earthquakes', lat: 1, lon: 2, date: new Date(NOW) })).toBeNull();
+    expect(eventAnchorFor('natEvent', { category: 'drought', lat: 1, lon: 2, date: new Date(NOW) })).toBeNull();
+    expect(eventAnchorFor('natEvent', { category: 'severeStorms', lat: 25, lon: -70, date: new Date(NOW) })).toBeNull();
     expect(eventAnchorFor('conflict', { id: 'c', name: 'Zone', center: [30, 50], startDate: '2022-02-24' })).toBeNull();
     expect(eventAnchorFor('outage', { lat: 1, lon: 2, pubDate: new Date(NOW) })).toBeNull();
     expect(eventAnchorFor('news', { lat: 1, lon: 2, title: 'Undated', threatLevel: 'info' })).toBeNull();
@@ -141,6 +149,31 @@ describe('before and after in the imagery row', () => {
     await flush();
     expect(onOpen).toHaveBeenCalledWith(target, anchor, pair);
     expect(row.querySelector<HTMLElement>('[data-orbital-event-status]')!.hidden).toBe(true);
+  });
+
+  it('passes radar-first compareProfiles to findPair for floods', async () => {
+    const floodTarget = imageryTargetFor('natEvent', { category: 'floods', lat: 23.8, lon: 90.4, date: new Date(NOW - 3 * DAY) })!;
+    const anchor: EventAnchor = { kind: 'occurrence', timeMs: NOW - 3 * DAY };
+    const findPair = vi.fn(async (): Promise<EventPair> => ({ status: 'none', missing: 'after', windowEndMs: NOW }));
+    const holder = document.createElement('div');
+    holder.innerHTML = renderImageryRow();
+    const row = holder.firstElementChild as HTMLElement;
+    document.body.appendChild(row);
+    mountImageryRow(row, floodTarget, {
+      onOpenEvidence: vi.fn(),
+      onLayout: vi.fn(),
+      load: async () => imagery,
+      now: () => NOW,
+      eventCompare: { anchor, access: 'open', onOpen: vi.fn(), findPair },
+    });
+    await flush();
+    row.querySelector<HTMLButtonElement>('[data-orbital-event-compare]')!.click();
+    expect(findPair).toHaveBeenCalledWith(
+      { lat: 23.8, lon: 90.4 },
+      anchor.timeMs,
+      NOW,
+      expect.objectContaining({ signal: expect.any(AbortSignal), profiles: ['sentinel-1', 'sentinel-2'] }),
+    );
   });
 
   it('says in place which side of the event has no clear scene', async () => {
