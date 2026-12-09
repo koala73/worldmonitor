@@ -5751,6 +5751,7 @@
       "compareReportLocked": "보도일 전후 위성 영상 · Pro",
       "compareSearching": "{{date}} 전후 장면을 찾는 중…",
       "compareNoAfter": "{{date}} 이후 맑은 장면이 아직 없습니다.",
+      "predatesEvent": "이 사건이 시작된 {{date}} 이전에 촬영됨",
       "compareNoAfterWindow": "{{date}} 이후 {{days}}일 동안 맑은 장면이 없습니다.",
       "compareNoBefore": "아카이브 기간에 {{date}} 이전 맑은 장면이 없습니다.",
       "compareFailed": "아카이브 검색에 실패했습니다. 다시 시도하세요.",

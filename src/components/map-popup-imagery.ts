@@ -240,7 +240,12 @@ export interface ImageryDetailsOptions {
   fallbackEvidenceKey?: string;
   primaryProfileId?: string;
   noImageKey?: string;
+  /** When the dated event began; a latest scene taken before it is marked as predating the event. */
+  eventStartMs?: number;
 }
+
+const predatesEvent = (sceneMs: number, eventStartMs: number | undefined) =>
+  eventStartMs !== undefined && Number.isFinite(sceneMs) && sceneMs < eventStartMs;
 
 export function renderImageryDetails(
   imagery: ObjectImagery,
@@ -255,6 +260,9 @@ export function renderImageryDetails(
   const latest = imagery.latest && Number.isFinite(latestMs)
     ? `<span data-orbital-latest-time>${escapeHtml(formatUtc(latestMs))}</span><span class="popup-imagery-source">${escapeHtml(latestSourceName(imagery.latest))}</span>`
     : label(imagery.imageSearchFailed ? 'unavailable' : (options.noImageKey ?? 'noImage'));
+  const predates = imagery.latest && options.eventStartMs !== undefined
+    ? `<span class="popup-imagery-predates" data-orbital-predates-event${predatesEvent(latestMs, options.eventStartMs) ? '' : ' hidden'}>${label('predatesEvent', { date: formatDay(options.eventStartMs) })}</span>`
+    : '';
   const next = renderNextPass(imagery);
   const isFallbackSensor = Boolean(
     imagery.latest
@@ -270,7 +278,7 @@ export function renderImageryDetails(
     : '';
   return `${evidenceLine}${imagery.latest ? '<div class="popup-imagery-frame" data-orbital-image></div>' : ''}
     <div class="popup-stats popup-imagery-stats">
-      <div class="popup-stat${stale ? ' popup-imagery-stale' : ''}" data-orbital-latest-stat><span class="stat-label">${label('latest')}</span><span class="stat-value">${latest}</span></div>
+      <div class="popup-stat${stale ? ' popup-imagery-stale' : ''}" data-orbital-latest-stat><span class="stat-label">${label('latest')}</span><span class="stat-value">${latest}${predates}</span></div>
       ${showNextPass ? `<div class="popup-stat"><span class="stat-label">${label('nextPass')}</span><span class="stat-value" data-orbital-next-pass>${next}</span></div>` : ''}
     </div>
     <div class="popup-imagery-credit" data-orbital-credit>${renderCredit(imagery, showNextPass)}</div>
@@ -365,6 +373,7 @@ export function mountImageryRow(root: HTMLElement, target: ImageryTarget, hooks:
     fallbackEvidenceKey: target.kind === 'point' ? target.fallbackEvidenceKey : undefined,
     primaryProfileId: target.kind === 'point' ? target.preferredProfiles?.[0] : undefined,
     noImageKey: target.kind === 'geostationary' ? 'noGeostationary' : undefined,
+    eventStartMs: hooks.eventCompare?.anchor.kind === 'occurrence' ? hooks.eventCompare.anchor.timeMs : undefined,
   };
   let early: ObjectImagery | null = null;
   const paint = async (imagery: ObjectImagery) => {
@@ -404,6 +413,8 @@ export function mountImageryRow(root: HTMLElement, target: ImageryTarget, hooks:
         if (timeEl) timeEl.textContent = formatUtc(loadedMs);
         const statEl = body.querySelector<HTMLElement>('[data-orbital-latest-stat]');
         if (statEl) statEl.classList.toggle('popup-imagery-stale', (hooks.now ?? Date.now)() - loadedMs > IMAGE_STALE_MS);
+        const predatesEl = body.querySelector<HTMLElement>('[data-orbital-predates-event]');
+        if (predatesEl) predatesEl.hidden = !predatesEvent(loadedMs, detailsOptions.eventStartMs);
       }
     }
     const img = document.createElement('img');

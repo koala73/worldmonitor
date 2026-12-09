@@ -5751,6 +5751,7 @@
       "compareReportLocked": "ภาพถ่ายช่วงวันที่รายงาน · Pro",
       "compareSearching": "กำลังค้นหาภาพก่อนและหลัง {{date}}…",
       "compareNoAfter": "ยังไม่มีภาพที่ชัดหลัง {{date}}",
+      "predatesEvent": "ถ่ายก่อนเหตุการณ์นี้เริ่มเมื่อ {{date}}",
       "compareNoAfterWindow": "ไม่มีภาพที่ชัดภายใน {{days}} วันหลัง {{date}}",
       "compareNoBefore": "ไม่มีภาพที่ชัดก่อน {{date}} ในช่วงคลังข้อมูล",
       "compareFailed": "ค้นหาคลังข้อมูลไม่สำเร็จ ลองอีกครั้ง",

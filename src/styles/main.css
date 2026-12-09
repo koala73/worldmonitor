@@ -11404,6 +11404,16 @@ a.prediction-link:hover {
   color: var(--semantic-elevated-text, var(--semantic-elevated));
 }
 
+.popup-imagery-predates {
+  display: block;
+  color: var(--semantic-elevated-text, var(--semantic-elevated));
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+}
+
+.popup-imagery-predates[hidden] {
+  display: none;
+}
+
 .popup-imagery-open {
   font-family: var(--font-mono);
   font-size: calc(10px * var(--wm-panel-effective-scale, 1));

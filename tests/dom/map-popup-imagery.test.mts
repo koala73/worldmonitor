@@ -26,7 +26,7 @@ vi.mock('@/services/orbital/object-imagery', () => ({
 }));
 
 import { MapPopup } from '@/components/MapPopup';
-import { formatSceneTime, imageryTargetFor, mountImageryRow, renderImageryRow } from '@/components/map-popup-imagery';
+import { formatDay, formatSceneTime, imageryTargetFor, mountImageryRow, renderImageryRow } from '@/components/map-popup-imagery';
 import { loadArchiveImage } from '@/services/orbital/archive-image';
 import { IMAGE_CREDIT } from '@/services/orbital/credits';
 
@@ -610,5 +610,34 @@ describe('#12257: natural-event imagery targets and rendering', () => {
       dispose();
       row.remove();
     }
+  });
+
+  it('says the latest scene predates the event when every scene was taken before it began', async () => {
+    const eventMs = Date.parse('2026-11-14T00:00:00Z');
+    const mountWith = async (datetime: string) => {
+      const target = imageryTargetFor('natEvent', { category: 'floods', lat: 23.8, lon: 90.4, date: new Date(eventMs) })!;
+      const holder = document.createElement('div');
+      holder.innerHTML = renderImageryRow();
+      const row = holder.firstElementChild as HTMLElement;
+      document.body.appendChild(row);
+      const dispose = mountImageryRow(row, target, {
+        onOpenEvidence: vi.fn(),
+        onLayout: vi.fn(),
+        now: () => NOW,
+        load: async () => ({ ...imagery(datetime), latest: { ...imagery(datetime).latest!, profileId: 'sentinel-1' } }),
+        eventCompare: { anchor: { kind: 'occurrence', timeMs: eventMs }, access: 'locked', onOpen: vi.fn() },
+      });
+      await flush();
+      const note = row.querySelector<HTMLElement>('[data-orbital-predates-event]');
+      const shown = note && !note.hidden ? note.textContent : null;
+      dispose();
+      row.remove();
+      return shown;
+    };
+
+    const before = await mountWith('2026-11-11T23:00:00Z');
+    expect(before).toBe(en.orbitalWatch.popup.predatesEvent.replace('{{date}}', formatDay(eventMs)));
+    expect(await mountWith('2026-11-14T00:00:00Z')).toBeNull();
+    expect(await mountWith('2026-11-15T06:00:00Z')).toBeNull();
   });
 });

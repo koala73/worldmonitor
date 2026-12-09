@@ -5795,6 +5795,7 @@
       "compareReportLocked": "Picha karibu na tarehe ya ripoti · Pro",
       "compareSearching": "Inatafuta picha kabla na baada ya {{date}}…",
       "compareNoAfter": "Bado hakuna picha safi tangu {{date}}.",
+      "predatesEvent": "Ilipigwa kabla ya tukio hili kuanza tarehe {{date}}",
       "compareNoAfterWindow": "Hakuna picha safi katika siku {{days}} baada ya {{date}}.",
       "compareNoBefore": "Hakuna picha safi kabla ya {{date}} katika kipindi cha kumbukumbu.",
       "compareFailed": "Utafutaji wa kumbukumbu umeshindwa. Jaribu tena.",

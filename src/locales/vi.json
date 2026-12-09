@@ -5751,6 +5751,7 @@
       "compareReportLocked": "Ảnh vệ tinh quanh ngày báo cáo · Pro",
       "compareSearching": "Đang tìm ảnh trước và sau {{date}}…",
       "compareNoAfter": "Chưa có ảnh rõ nào kể từ {{date}}.",
+      "predatesEvent": "Chụp trước khi sự kiện này bắt đầu vào {{date}}",
       "compareNoAfterWindow": "Không có ảnh rõ nào trong {{days}} ngày sau {{date}}.",
       "compareNoBefore": "Không có ảnh rõ trước {{date}} trong khoảng lưu trữ.",
       "compareFailed": "Tìm kiếm kho lưu trữ thất bại. Hãy thử lại.",

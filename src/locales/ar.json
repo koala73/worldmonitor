@@ -5971,6 +5971,7 @@
       "compareReportLocked": "صور حول تاريخ التقرير · Pro",
       "compareSearching": "جارٍ البحث عن مشاهد قبل {{date}} وبعده…",
       "compareNoAfter": "لا يوجد مشهد واضح منذ {{date}} حتى الآن.",
+      "predatesEvent": "التُقطت قبل بدء هذا الحدث في {{date}}",
       "compareNoAfterWindow": "لا يوجد مشهد واضح خلال {{days}} يومًا بعد {{date}}.",
       "compareNoBefore": "لا يوجد مشهد واضح قبل {{date}} ضمن فترة الأرشيف.",
       "compareFailed": "تعذّر البحث في الأرشيف. حاول مرة أخرى.",

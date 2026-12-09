@@ -5795,6 +5795,7 @@
       "compareReportLocked": "Aufnahmen rund um das Meldedatum · Pro",
       "compareSearching": "Suche Aufnahmen vor und nach dem {{date}}…",
       "compareNoAfter": "Seit dem {{date}} noch keine klare Aufnahme.",
+      "predatesEvent": "Aufgenommen vor Beginn dieses Ereignisses am {{date}}",
       "compareNoAfterWindow": "Keine klare Aufnahme in den {{days}} Tagen nach dem {{date}}.",
       "compareNoBefore": "Keine klare Aufnahme vor dem {{date}} im Archivzeitraum.",
       "compareFailed": "Archivsuche fehlgeschlagen. Erneut versuchen.",

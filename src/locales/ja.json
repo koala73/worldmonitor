@@ -5751,6 +5751,7 @@
       "compareReportLocked": "報道日周辺の衛星画像 · Pro",
       "compareSearching": "{{date}} の前後のシーンを検索中…",
       "compareNoAfter": "{{date}} 以降の晴天シーンはまだありません。",
+      "predatesEvent": "このイベントが始まった{{date}}より前に撮影",
       "compareNoAfterWindow": "{{date}} から {{days}} 日以内の晴天シーンはありません。",
       "compareNoBefore": "アーカイブ期間内に {{date}} より前の晴天シーンがありません。",
       "compareFailed": "アーカイブ検索に失敗しました。再試行してください。",

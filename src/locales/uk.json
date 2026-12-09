@@ -5883,6 +5883,7 @@
       "compareReportLocked": "Знімки поблизу дати повідомлення · Pro",
       "compareSearching": "Пошук знімків до і після {{date}}…",
       "compareNoAfter": "Після {{date}} чіткого знімка ще немає.",
+      "predatesEvent": "Знято до початку цієї події {{date}}",
       "compareNoAfterWindow": "Немає чіткого знімка протягом {{days}} днів після {{date}}.",
       "compareNoBefore": "У вікні архіву немає чіткого знімка до {{date}}.",
       "compareFailed": "Пошук в архіві не вдався. Спробуйте ще раз.",

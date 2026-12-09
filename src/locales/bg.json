@@ -5795,6 +5795,7 @@
       "compareReportLocked": "Изображения около датата на доклада · Pro",
       "compareSearching": "Търсят се снимки преди и след {{date}}…",
       "compareNoAfter": "Все още няма ясна снимка след {{date}}.",
+      "predatesEvent": "Заснето преди началото на това събитие на {{date}}",
       "compareNoAfterWindow": "Няма ясна снимка в рамките на {{days}} дни след {{date}}.",
       "compareNoBefore": "Няма ясна снимка преди {{date}} в периода на архива.",
       "compareFailed": "Търсенето в архива не успя. Опитайте отново.",

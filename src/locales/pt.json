@@ -5839,6 +5839,7 @@
       "compareReportLocked": "Imagens em torno da data do relato · Pro",
       "compareSearching": "Procurando cenas antes e depois de {{date}}…",
       "compareNoAfter": "Ainda não há cena limpa desde {{date}}.",
+      "predatesEvent": "Captada antes do início deste evento em {{date}}",
       "compareNoAfterWindow": "Nenhuma cena limpa nos {{days}} dias após {{date}}.",
       "compareNoBefore": "Não há cena limpa antes de {{date}} na janela do arquivo.",
       "compareFailed": "A busca no arquivo falhou. Tente novamente.",
