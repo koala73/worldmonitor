@@ -347,3 +347,101 @@ describe('#11882: a scene capture time on the map', () => {
     expect(formatSceneTime('unknown')).toBe('unknown');
   });
 });
+
+describe('#12257: natural-event imagery targets and rendering', () => {
+  afterEach(() => { document.body.replaceChildren(); });
+
+  it('maps floods, severe storms, volcanoes, landslides, and wildfires to hazard-appropriate targets', () => {
+    const flood = imageryTargetFor('natEvent', { category: 'floods', lat: 23.8, lon: 90.4, date: new Date(NOW) });
+    expect(flood).toEqual({
+      kind: 'point',
+      point: { lat: 23.8, lon: 90.4 },
+      preferredProfiles: ['sentinel-1', 'sentinel-2', 'landsat'],
+      compareProfiles: ['sentinel-1', 'sentinel-2'],
+      evidenceKey: 'evidenceFloods',
+    });
+
+    const storm = imageryTargetFor('natEvent', { category: 'severeStorms', lat: 25, lon: -70, date: new Date(NOW) });
+    expect(storm).toEqual({
+      kind: 'geostationary',
+      point: { lat: 25, lon: -70 },
+      advisoryMs: NOW,
+      cropHalfSizeKm: 600,
+      evidenceKey: 'evidenceStorms',
+    });
+
+    const volcano = imageryTargetFor('natEvent', { category: 'volcanoes', lat: 37.75, lon: 14.99, date: new Date(NOW) });
+    expect(volcano).toEqual({
+      kind: 'point',
+      point: { lat: 37.75, lon: 14.99 },
+      preferredProfiles: ['sentinel-2', 'landsat', 'sentinel-1'],
+      compareProfiles: ['sentinel-2', 'landsat', 'sentinel-1'],
+      evidenceKey: 'evidenceVolcanoes',
+    });
+
+    const landslide = imageryTargetFor('natEvent', { category: 'landslides', lat: 46.5, lon: 8.1, date: new Date(NOW) });
+    expect(landslide).toEqual({
+      kind: 'point',
+      point: { lat: 46.5, lon: 8.1 },
+      preferredProfiles: ['sentinel-2', 'sentinel-1'],
+      compareProfiles: ['sentinel-2', 'sentinel-1'],
+      evidenceKey: 'evidenceLandslides',
+    });
+
+    const wildfire = imageryTargetFor('natEvent', { category: 'wildfires', lat: 38, lon: -120, date: new Date(NOW) });
+    expect(wildfire).toMatchObject({ kind: 'point', point: { lat: 38, lon: -120 }, evidenceKey: 'evidenceWildfires' });
+
+    for (const excluded of ['earthquakes', 'drought', 'dustHaze', 'seaLakeIce', 'tempExtremes']) {
+      expect(imageryTargetFor('natEvent', { category: excluded, lat: 10, lon: 20, date: new Date(NOW) })).toBeNull();
+    }
+    expect(imageryTargetFor('natEvent', { category: 'floods', lat: Number.NaN, lon: 20, date: new Date(NOW) })).toBeNull();
+  });
+
+  it('renders geostationary storm frames with evidence label, source credit, and no next-pass stat', async () => {
+    const target = imageryTargetFor('natEvent', { category: 'severeStorms', lat: 25, lon: -70, date: new Date(NOW) })!;
+    const holder = document.createElement('div');
+    holder.innerHTML = renderImageryRow();
+    const row = holder.firstElementChild as HTMLElement;
+    document.body.appendChild(row);
+    const dispose = mountImageryRow(row, target, {
+      onOpenEvidence: vi.fn(),
+      onLayout: vi.fn(),
+      now: () => NOW,
+      load: async () => ({
+        latest: {
+          datetime: '2026-11-15T11:50:00Z',
+          profileId: 'geostationary',
+          sourceLabel: 'GOES-East',
+          archive: 'nasa-gibs',
+          candidates: ['https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?LAYERS=GOES-East_ABI_GeoColor'],
+        },
+        nextPass: null,
+      }),
+    });
+    await flush();
+
+    expect(row.querySelector('[data-orbital-evidence-kind]')?.textContent).toBe(en.orbitalWatch.popup.evidenceStorms);
+    expect([...row.querySelectorAll('.stat-label')].map((el) => el.textContent)).toEqual([en.orbitalWatch.popup.latest]);
+    expect(row.textContent).toContain('GOES-East');
+    expect(row.querySelector('[data-orbital-credit]')?.textContent).toBe(IMAGE_CREDIT.gibs);
+    dispose();
+  });
+
+  it('states when a geostationary storm has no frame around the advisory', async () => {
+    const target = imageryTargetFor('natEvent', { category: 'severeStorms', lat: 85, lon: 0, date: new Date(NOW) })!;
+    const holder = document.createElement('div');
+    holder.innerHTML = renderImageryRow();
+    const row = holder.firstElementChild as HTMLElement;
+    document.body.appendChild(row);
+    const dispose = mountImageryRow(row, target, {
+      onOpenEvidence: vi.fn(),
+      onLayout: vi.fn(),
+      now: () => NOW,
+      load: async () => ({ latest: null, imageSearchFailed: false, nextPass: null }),
+    });
+    await flush();
+
+    expect(row.textContent).toContain(en.orbitalWatch.popup.noGeostationary);
+    dispose();
+  });
+});

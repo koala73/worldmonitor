@@ -11364,6 +11364,13 @@ a.prediction-link:hover {
   color: var(--text-muted);
 }
 
+.popup-imagery-evidence {
+  display: block;
+  margin: 2px 0 4px;
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-muted);
+}
+
 .popup-imagery-frame {
   aspect-ratio: 1;
   max-width: 180px;

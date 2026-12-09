@@ -11,6 +11,7 @@ import { loadArchiveImage } from '@/services/orbital/archive-image';
 import { IMAGE_CREDIT, sceneCredit } from '@/services/orbital/credits';
 import type { EventAnchor, EventAnchorKind, EventPair } from '@/services/orbital/event-imagery';
 import { isFirmsDetection, type FireDetectionPopupData } from '@/services/orbital/fire-mosaic';
+import { naturalEventImageryPolicy } from '@/services/orbital/natural-event-imagery';
 import type { ImageryTarget, ObjectImagery } from '@/services/orbital/object-imagery';
 import { isSceneStillProcessing } from '@/services/orbital/scene-processing';
 import type { ConflictZone, MilitaryBase, NaturalEvent, NewsLocationMarker, NuclearFacility, Port, StrategicWaterway } from '@/types';
@@ -58,7 +59,26 @@ export function imageryTargetFor(type: string, data: unknown): ImageryTarget | n
     }
     case 'natEvent': {
       const e = data as NaturalEvent;
-      return e.category === 'wildfires' ? { kind: 'point', point: { lat: e.lat, lon: e.lon } } : null;
+      if (!Number.isFinite(e.lat) || !Number.isFinite(e.lon)) return null;
+      const policy = naturalEventImageryPolicy(e.category);
+      if (!policy) return null;
+      if (policy.mode === 'geostationary') {
+        const advisoryMs = validTime(new Date(e.date).getTime()) ?? undefined;
+        return {
+          kind: 'geostationary',
+          point: { lat: e.lat, lon: e.lon },
+          advisoryMs,
+          cropHalfSizeKm: policy.cropHalfSizeKm,
+          evidenceKey: policy.evidenceKey,
+        };
+      }
+      return {
+        kind: 'point',
+        point: { lat: e.lat, lon: e.lon },
+        preferredProfiles: policy.latestProfiles,
+        compareProfiles: policy.compareProfiles,
+        evidenceKey: policy.evidenceKey,
+      };
     }
     case 'fireDetection': {
       const f = data as PointData;
@@ -81,7 +101,8 @@ const validTime = (ms: number): number | null => (Number.isFinite(ms) && ms > 0 
  * have no row: their point is the country's centroid, not the place that went dark.
  */
 export function eventAnchorFor(type: string, data: unknown): EventAnchor | null {
-  if (!imageryTargetFor(type, data)) return null;
+  const target = imageryTargetFor(type, data);
+  if (!target || target.kind === 'geostationary') return null;
   switch (type) {
     case 'iranEvent': {
       const { timestamp } = data as EventPointData;
@@ -140,8 +161,14 @@ export function formatSceneTime(datetime: string): string {
   return Number.isFinite(ms) ? formatUtc(ms) : datetime;
 }
 
-const PROFILE_NAMES: Record<string, string> = { 'sentinel-2': 'Sentinel-2', 'sentinel-1': 'Sentinel-1 radar', landsat: 'Landsat' };
+const PROFILE_NAMES: Record<string, string> = {
+  'sentinel-2': 'Sentinel-2',
+  'sentinel-1': 'Sentinel-1 radar',
+  landsat: 'Landsat',
+  geostationary: 'Geostationary weather',
+};
 const profileName = (id: string) => PROFILE_NAMES[id] ?? id;
+const latestSourceName = (latest: NonNullable<ObjectImagery['latest']>) => latest.sourceLabel ?? profileName(latest.profileId);
 
 function renderNextPass(imagery: ObjectImagery): string {
   if (imagery.nextPassPending) return '…';
@@ -171,12 +198,23 @@ function renderEventCompare(access: EventCompareAccess | null, kind: EventAnchor
 }
 
 /** The credit line: the shown image's archive credit, and CelesTrak once a next pass is shown. */
+function latestCredit(latest: NonNullable<ObjectImagery['latest']>): string {
+  if (latest.archive === 'nasa-gibs') return IMAGE_CREDIT.gibs;
+  if (latest.archive === 'eumetsat') return IMAGE_CREDIT.eumetsat;
+  return sceneCredit(latest.profileId, latest.datetime);
+}
+
 function renderCredit(imagery: ObjectImagery, showNextPass: boolean): string {
   const credits = [
-    imagery.latest ? sceneCredit(imagery.latest.profileId, imagery.latest.datetime) : '',
+    imagery.latest ? latestCredit(imagery.latest) : '',
     showNextPass && imagery.nextPass ? IMAGE_CREDIT.celestrak : '',
   ].filter(Boolean);
   return credits.map((credit) => `<span class="popup-imagery-source">${escapeHtml(credit)}</span>`).join('');
+}
+
+export interface ImageryDetailsOptions {
+  evidenceKey?: string;
+  noImageKey?: string;
 }
 
 export function renderImageryDetails(
@@ -185,14 +223,18 @@ export function renderImageryDetails(
   showNextPass = true,
   eventCompare: EventCompareAccess | null = null,
   anchorKind: EventAnchorKind = 'occurrence',
+  options: ImageryDetailsOptions = {},
 ): string {
   const latestMs = imagery.latest ? Date.parse(imagery.latest.datetime) : NaN;
   const stale = Number.isFinite(latestMs) && nowMs - latestMs > IMAGE_STALE_MS;
   const latest = imagery.latest && Number.isFinite(latestMs)
-    ? `${escapeHtml(formatUtc(latestMs))}<span class="popup-imagery-source">${escapeHtml(profileName(imagery.latest.profileId))}</span>`
-    : label(imagery.imageSearchFailed ? 'unavailable' : 'noImage');
+    ? `${escapeHtml(formatUtc(latestMs))}<span class="popup-imagery-source">${escapeHtml(latestSourceName(imagery.latest))}</span>`
+    : label(imagery.imageSearchFailed ? 'unavailable' : (options.noImageKey ?? 'noImage'));
   const next = renderNextPass(imagery);
-  return `${imagery.latest ? '<div class="popup-imagery-frame" data-orbital-image></div>' : ''}
+  const evidenceLine = options.evidenceKey
+    ? `<span class="popup-imagery-evidence" data-orbital-evidence-kind>${label(options.evidenceKey)}</span>`
+    : '';
+  return `${evidenceLine}${imagery.latest ? '<div class="popup-imagery-frame" data-orbital-image></div>' : ''}
     <div class="popup-stats popup-imagery-stats">
       <div class="popup-stat${stale ? ' popup-imagery-stale' : ''}"><span class="stat-label">${label('latest')}</span><span class="stat-value">${latest}</span></div>
       ${showNextPass ? `<div class="popup-stat"><span class="stat-label">${label('nextPass')}</span><span class="stat-value" data-orbital-next-pass>${next}</span></div>` : ''}
@@ -260,7 +302,10 @@ function bindEventCompare(body: HTMLElement, target: ImageryTarget, hooks: Image
     say(t('orbitalWatch.popup.compareSearching', { date }));
     const find = compare.findPair ?? loadFindEventPair;
     const nowMs = (hooks.now ?? Date.now)();
-    void find(target.point, compare.anchor.timeMs, nowMs, { signal }).catch((): EventPair => ({ status: 'failed' })).then((pair) => {
+    const findOptions = target.kind === 'point' && target.compareProfiles?.length
+      ? { signal, profiles: target.compareProfiles }
+      : { signal };
+    void find(target.point, compare.anchor.timeMs, nowMs, findOptions).catch((): EventPair => ({ status: 'failed' })).then((pair) => {
       if (signal.aborted) return;
       button.disabled = false;
       if (pair.status === 'ok') {
@@ -280,10 +325,14 @@ export function mountImageryRow(root: HTMLElement, target: ImageryTarget, hooks:
   const body = root.querySelector<HTMLElement>('.popup-imagery-body');
   const load = hooks.load ?? loadObjectImagery;
   if (!body) return () => {};
-  const showNextPass = !(target.kind === 'point' && target.ownNextPass);
+  const showNextPass = target.kind !== 'geostationary' && !(target.kind === 'point' && target.ownNextPass);
+  const detailsOptions: ImageryDetailsOptions = {
+    evidenceKey: target.kind !== 'site' ? target.evidenceKey : undefined,
+    noImageKey: target.kind === 'geostationary' ? 'noGeostationary' : undefined,
+  };
   let early: ObjectImagery | null = null;
   const paint = async (imagery: ObjectImagery) => {
-    setTrustedHtml(body, trustedHtml(renderImageryDetails(imagery, (hooks.now ?? Date.now)(), showNextPass, hooks.eventCompare?.access ?? null, hooks.eventCompare?.anchor.kind ?? 'occurrence'), 'imagery row markup escapes every value'));
+    setTrustedHtml(body, trustedHtml(renderImageryDetails(imagery, (hooks.now ?? Date.now)(), showNextPass, hooks.eventCompare?.access ?? null, hooks.eventCompare?.anchor.kind ?? 'occurrence', detailsOptions), 'imagery row markup escapes every value'));
     body.querySelector('[data-orbital-open-evidence]')?.addEventListener('click', () => hooks.onOpenEvidence(target));
     bindEventCompare(body, target, hooks, controller.signal);
     hooks.onLayout();
@@ -300,7 +349,11 @@ export function mountImageryRow(root: HTMLElement, target: ImageryTarget, hooks:
         note.textContent = t('orbitalWatch.tile.processing');
         frame.replaceWith(note);
       } else {
-        frame.remove();
+        const note = document.createElement('span');
+        note.className = 'popup-imagery-status';
+        note.dataset.orbitalImageFailed = '';
+        note.textContent = t('orbitalWatch.popup.unavailable');
+        frame.replaceWith(note);
       }
       hooks.onLayout();
       return;
@@ -308,7 +361,7 @@ export function mountImageryRow(root: HTMLElement, target: ImageryTarget, hooks:
     if (controller.signal.aborted) return result.image.release();
     release = result.image.release;
     const img = document.createElement('img');
-    img.alt = t('orbitalWatch.popup.imageAlt', { source: profileName(latest.profileId) });
+    img.alt = t('orbitalWatch.popup.imageAlt', { source: latestSourceName(latest) });
     img.decoding = 'async';
     img.src = result.image.objectUrl;
     frame.appendChild(img);
