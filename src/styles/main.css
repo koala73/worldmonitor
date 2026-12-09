@@ -13913,7 +13913,8 @@ button.popup-link {
 .sc-expanded-fact dt {
   color: var(--text-dim);
   font-weight: var(--fw-strong);
-  overflow-wrap: break-word;
+  /* anywhere, not break-word: it also lowers min-content, so one long word cannot widen the capped column. */
+  overflow-wrap: anywhere;
 }
 
 .sc-expanded-fact dd {
