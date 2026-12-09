@@ -5890,6 +5890,7 @@
       "unavailable": "Satelitní snímky se nepodařilo načíst.",
       "evidenceWildfires": "Optický a radarový rozsah spáleniště",
       "evidenceFloods": "Radarový rozsah vody (vidí skrz oblačnost)",
+      "evidenceFloodsOptical": "Optický rozsah vody (radar nedostupný)",
       "evidenceStorms": "Geostacionární meteorologický snímek kolem času výstrahy",
       "evidenceVolcanoes": "Optický rozsah popela, lávy a spáleniště (záložní radar)",
       "evidenceLandslides": "Optická změna povrchu (záložní radar)",

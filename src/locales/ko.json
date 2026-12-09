@@ -5758,6 +5758,7 @@
       "unavailable": "위성 영상을 불러오지 못했습니다.",
       "evidenceWildfires": "광학 및 레이더 소실 범위",
       "evidenceFloods": "레이더 수역 범위(구름 투과)",
+      "evidenceFloodsOptical": "광학 수역 범위(레이더 미제공)",
       "evidenceStorms": "주의보 시각 전후 정지궤도 기상 영상",
       "evidenceVolcanoes": "광학 화산재·용암·소실 범위(레이더 보완)",
       "evidenceLandslides": "광학 지표 변화(레이더 보완)",

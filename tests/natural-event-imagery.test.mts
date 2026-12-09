@@ -54,6 +54,7 @@ describe('naturalEventImageryPolicy', () => {
       latestProfiles: ['sentinel-1', 'sentinel-2', 'landsat'],
       compareProfiles: ['sentinel-1', 'sentinel-2'],
       evidenceKey: 'evidenceFloods',
+      fallbackEvidenceKey: 'evidenceFloodsOptical',
     });
     assert.deepEqual(naturalEventImageryPolicy('severeStorms'), {
       mode: 'geostationary',

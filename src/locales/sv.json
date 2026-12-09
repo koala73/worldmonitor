@@ -5802,6 +5802,7 @@
       "unavailable": "Satellitbilderna kunde inte läsas in.",
       "evidenceWildfires": "Optisk och radarbaserad brandutbredning",
       "evidenceFloods": "Radarutbredning av vatten (ser genom moln)",
+      "evidenceFloodsOptical": "Optisk vattenutbredning (radar ej tillgänglig)",
       "evidenceStorms": "Geostationär väderbild kring varningstiden",
       "evidenceVolcanoes": "Optisk ask-, lava- och brandutbredning (radar som reserv)",
       "evidenceLandslides": "Optisk ytförändring (radar som reserv)",

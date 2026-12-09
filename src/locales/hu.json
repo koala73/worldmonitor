@@ -5802,6 +5802,7 @@
       "unavailable": "A műholdképek nem töltődtek be.",
       "evidenceWildfires": "Optikai és radaros égési kiterjedés",
       "evidenceFloods": "Radaros vízkiterjedés (átlát a felhőkön)",
+      "evidenceFloodsOptical": "Optikai vízkiterjedés (radar nem elérhető)",
       "evidenceStorms": "Geostacionárius időjárási kép a riasztás ideje körül",
       "evidenceVolcanoes": "Optikai hamu-, láva- és égési kiterjedés (radaros tartalék)",
       "evidenceLandslides": "Optikai felszínváltozás (radaros tartalék)",

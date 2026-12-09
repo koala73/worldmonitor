@@ -78,6 +78,7 @@ export function imageryTargetFor(type: string, data: unknown): ImageryTarget | n
         preferredProfiles: policy.latestProfiles,
         compareProfiles: policy.compareProfiles,
         evidenceKey: policy.evidenceKey,
+        ...(policy.fallbackEvidenceKey ? { fallbackEvidenceKey: policy.fallbackEvidenceKey } : {}),
       };
     }
     case 'fireDetection': {
@@ -236,6 +237,8 @@ function renderCredit(imagery: ObjectImagery, showNextPass: boolean): string {
 
 export interface ImageryDetailsOptions {
   evidenceKey?: string;
+  fallbackEvidenceKey?: string;
+  primaryProfileId?: string;
   noImageKey?: string;
 }
 
@@ -253,8 +256,11 @@ export function renderImageryDetails(
     ? `<span data-orbital-latest-time>${escapeHtml(formatUtc(latestMs))}</span><span class="popup-imagery-source">${escapeHtml(latestSourceName(imagery.latest))}</span>`
     : label(imagery.imageSearchFailed ? 'unavailable' : (options.noImageKey ?? 'noImage'));
   const next = renderNextPass(imagery);
-  const evidenceLine = options.evidenceKey
-    ? `<span class="popup-imagery-evidence" data-orbital-evidence-kind>${label(options.evidenceKey)}</span>`
+  const resolvedEvidenceKey = imagery.latest && options.fallbackEvidenceKey && options.primaryProfileId && imagery.latest.profileId !== options.primaryProfileId
+    ? options.fallbackEvidenceKey
+    : options.evidenceKey;
+  const evidenceLine = resolvedEvidenceKey
+    ? `<span class="popup-imagery-evidence" data-orbital-evidence-kind>${label(resolvedEvidenceKey)}</span>`
     : '';
   return `${evidenceLine}${imagery.latest ? '<div class="popup-imagery-frame" data-orbital-image></div>' : ''}
     <div class="popup-stats popup-imagery-stats">
@@ -350,6 +356,8 @@ export function mountImageryRow(root: HTMLElement, target: ImageryTarget, hooks:
   const showNextPass = target.kind !== 'geostationary' && !(target.kind === 'point' && target.ownNextPass);
   const detailsOptions: ImageryDetailsOptions = {
     evidenceKey: target.kind !== 'site' ? target.evidenceKey : undefined,
+    fallbackEvidenceKey: target.kind === 'point' ? target.fallbackEvidenceKey : undefined,
+    primaryProfileId: target.kind === 'point' ? target.preferredProfiles?.[0] : undefined,
     noImageKey: target.kind === 'geostationary' ? 'noGeostationary' : undefined,
   };
   let early: ObjectImagery | null = null;

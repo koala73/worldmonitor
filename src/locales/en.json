@@ -5222,6 +5222,7 @@
       "unavailable": "Satellite imagery did not load.",
       "evidenceWildfires": "Optical and radar burn extent",
       "evidenceFloods": "Radar water extent (sees through cloud)",
+      "evidenceFloodsOptical": "Optical water extent (radar unavailable)",
       "evidenceStorms": "Geostationary weather frame around advisory time",
       "evidenceVolcanoes": "Optical ash, lava and burn extent (radar fallback)",
       "evidenceLandslides": "Optical surface change (radar fallback)",

@@ -5890,6 +5890,7 @@
       "unavailable": "Nie udało się wczytać zdjęć satelitarnych.",
       "evidenceWildfires": "Optyczny i radarowy zasięg spalenizny",
       "evidenceFloods": "Radarowy zasięg wody (przenika chmury)",
+      "evidenceFloodsOptical": "Optyczny zasięg wody (radar niedostępny)",
       "evidenceStorms": "Geostacjonarny obraz pogodowy z okolic czasu ostrzeżenia",
       "evidenceVolcanoes": "Optyczny zasięg popiołu, lawy i spalenizny (zapasowy radar)",
       "evidenceLandslides": "Optyczna zmiana powierzchni (zapasowy radar)",

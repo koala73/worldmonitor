@@ -25,6 +25,8 @@ export type NaturalEventImageryPolicy =
       readonly compareProfiles: readonly ImagingProfileId[];
       /** Key under `orbitalWatch.popup.*` naming what evidence the row shows. */
       readonly evidenceKey: string;
+      /** Alternate evidence key when the loaded scene is from a fallback sensor (not `latestProfiles[0]`). */
+      readonly fallbackEvidenceKey?: string;
     }
   | {
       readonly mode: 'geostationary';
@@ -52,6 +54,7 @@ export const NATURAL_EVENT_IMAGERY_POLICY: Readonly<Partial<Record<NaturalEventC
     latestProfiles: ['sentinel-1', 'sentinel-2', 'landsat'],
     compareProfiles: ['sentinel-1', 'sentinel-2'],
     evidenceKey: 'evidenceFloods',
+    fallbackEvidenceKey: 'evidenceFloodsOptical',
   },
   severeStorms: {
     mode: 'geostationary',

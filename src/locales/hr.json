@@ -5856,6 +5856,7 @@
       "unavailable": "Satelitske snimke nisu se učitale.",
       "evidenceWildfires": "Optički i radarski opseg opožarenog područja",
       "evidenceFloods": "Radarski opseg vode (vidi kroz oblake)",
+      "evidenceFloodsOptical": "Optički opseg vode (radar nedostupan)",
       "evidenceStorms": "Geostacionarna meteorološka snimka oko vremena upozorenja",
       "evidenceVolcanoes": "Optički opseg pepela, lave i opožarenog područja (rezervni radar)",
       "evidenceLandslides": "Optička promjena površine (rezervni radar)",

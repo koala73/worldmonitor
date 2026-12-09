@@ -5846,6 +5846,7 @@
       "unavailable": "Imaginile din satelit nu s-au încărcat.",
       "evidenceWildfires": "Extindere optică și radar a zonei arse",
       "evidenceFloods": "Extinderea apei prin radar (trece prin nori)",
+      "evidenceFloodsOptical": "Extindere optică a apei (radar indisponibil)",
       "evidenceStorms": "Cadru meteo geostaționar în jurul orei avertizării",
       "evidenceVolcanoes": "Extindere optică de cenușă, lavă și arsuri (rezervă radar)",
       "evidenceLandslides": "Modificare optică a suprafeței (rezervă radar)",

@@ -5758,6 +5758,7 @@
       "unavailable": "衛星画像を読み込めませんでした。",
       "evidenceWildfires": "光学およびレーダーの焼失範囲",
       "evidenceFloods": "レーダー浸水範囲（雲を透過）",
+      "evidenceFloodsOptical": "光学浸水範囲（レーダー未取得）",
       "evidenceStorms": "警報時刻前後の静止気象衛星画像",
       "evidenceVolcanoes": "光学による火山灰・溶岩・焼失範囲（レーダー補完）",
       "evidenceLandslides": "光学地表変化（レーダー補完）",

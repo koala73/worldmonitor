@@ -43,6 +43,7 @@ export type ImageryTarget =
       preferredProfiles?: readonly ImagingProfileId[];
       compareProfiles?: readonly ImagingProfileId[];
       evidenceKey?: string;
+      fallbackEvidenceKey?: string;
     }
   /**
    * Geostationary weather imagery around an advisory time (e.g. cyclones and severe storms).
@@ -279,7 +280,7 @@ async function latestGeostationaryAt(
   for (const noradId of visible) {
     const row = rowsByNorad.get(noradId);
     if (!row?.latest?.imageUrl) continue;
-    const frames = [row.latest, ...row.latest.fallbacks];
+    const frames = [{ imageUrl: row.latest.imageUrl, time: row.latest.time }, ...row.latest.fallbacks];
     return {
       latest: {
         datetime: row.latest.time,

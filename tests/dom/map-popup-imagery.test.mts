@@ -359,6 +359,7 @@ describe('#12257: natural-event imagery targets and rendering', () => {
       preferredProfiles: ['sentinel-1', 'sentinel-2', 'landsat'],
       compareProfiles: ['sentinel-1', 'sentinel-2'],
       evidenceKey: 'evidenceFloods',
+      fallbackEvidenceKey: 'evidenceFloodsOptical',
     });
 
     const storm = imageryTargetFor('natEvent', { category: 'severeStorms', lat: 25, lon: -70, date: new Date(NOW) });
@@ -377,7 +378,7 @@ describe('#12257: natural-event imagery targets and rendering', () => {
       category: 'severeStorms',
       lat: 25,
       lon: -70,
-      date: new Date(NOW - 4 * DAY),
+      date: new Date(NOW - 4 * 86_400_000),
     });
     expect(activeGdacsStorm).toMatchObject({ kind: 'geostationary', advisoryMs: undefined });
 
@@ -388,7 +389,7 @@ describe('#12257: natural-event imagery targets and rendering', () => {
       category: 'severeStorms',
       lat: 25,
       lon: -70,
-      date: new Date(NOW - 4 * DAY),
+      date: new Date(NOW - 4 * 86_400_000),
       agencyObservations: [{ agency: 'NHC', agencyId: 'nhc', observedAt: NOW - 3_600_000, lat: 25, lon: -70, status: 'active' }],
     });
     expect(observedStorm).toMatchObject({ kind: 'geostationary', advisoryMs: NOW - 3_600_000 });
@@ -469,7 +470,7 @@ describe('#12257: natural-event imagery targets and rendering', () => {
   });
 
   it('updates the displayed acquisition time when a fallback geostationary frame loads', async () => {
-    imageHarness.load.mockResolvedValueOnce({
+    vi.mocked(loadArchiveImage).mockResolvedValueOnce({
       status: 'ok',
       image: { objectUrl: 'blob:fallback', index: 1, release: vi.fn() },
     });
@@ -500,6 +501,32 @@ describe('#12257: natural-event imagery targets and rendering', () => {
     await flush();
 
     expect(row.querySelector('[data-orbital-latest-time]')?.textContent).toContain('11:40');
+    dispose();
+  });
+
+  it('uses the optical flood evidence label when flood imagery falls back from radar to Sentinel-2', async () => {
+    const target = imageryTargetFor('natEvent', { category: 'floods', lat: 23.8, lon: 90.4, date: new Date(NOW) })!;
+    const holder = document.createElement('div');
+    holder.innerHTML = renderImageryRow();
+    const row = holder.firstElementChild as HTMLElement;
+    document.body.appendChild(row);
+    const dispose = mountImageryRow(row, target, {
+      onOpenEvidence: vi.fn(),
+      onLayout: vi.fn(),
+      now: () => NOW,
+      load: async () => ({
+        latest: {
+          datetime: '2026-11-15T10:00:00Z',
+          profileId: 'sentinel-2',
+          archive: 'planetary-computer',
+          candidates: ['https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/90.38,23.78,90.44,23.84/512x512.png?collection=sentinel-2-l2a&item=S2A_1'],
+        },
+        nextPass: null,
+      }),
+    });
+    await flush();
+
+    expect(row.querySelector('[data-orbital-evidence-kind]')?.textContent).toBe(en.orbitalWatch.popup.evidenceFloodsOptical);
     dispose();
   });
 });

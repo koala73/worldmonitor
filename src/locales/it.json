@@ -5846,6 +5846,7 @@
       "unavailable": "Impossibile caricare le immagini satellitari.",
       "evidenceWildfires": "Estensione ottica e radar delle aree bruciate",
       "evidenceFloods": "Estensione idrica radar (attraversa le nubi)",
+      "evidenceFloodsOptical": "Estensione idrica ottica (radar non disponibile)",
       "evidenceStorms": "Immagine meteo geostazionaria attorno all'orario dell'avviso",
       "evidenceVolcanoes": "Estensione ottica di cenere, lava e aree bruciate (fallback radar)",
       "evidenceLandslides": "Variazione ottica della superficie (fallback radar)",

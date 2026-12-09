@@ -5758,6 +5758,7 @@
       "unavailable": "Không tải được ảnh vệ tinh.",
       "evidenceWildfires": "Phạm vi cháy quang học và radar",
       "evidenceFloods": "Phạm vi nước bằng radar (xuyên qua mây)",
+      "evidenceFloodsOptical": "Phạm vi nước quang học (chưa có radar)",
       "evidenceStorms": "Khung ảnh thời tiết địa tĩnh quanh thời điểm cảnh báo",
       "evidenceVolcanoes": "Phạm vi tro, dung nham và cháy quang học (dự phòng radar)",
       "evidenceLandslides": "Biến đổi bề mặt quang học (dự phòng radar)",

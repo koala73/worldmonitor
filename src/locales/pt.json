@@ -5846,6 +5846,7 @@
       "unavailable": "Não foi possível carregar as imagens de satélite.",
       "evidenceWildfires": "Extensão óptica e de radar da área queimada",
       "evidenceFloods": "Extensão de água por radar (atravessa nuvens)",
+      "evidenceFloodsOptical": "Extensão óptica de água (radar indisponível)",
       "evidenceStorms": "Imagem meteorológica geoestacionária perto do horário do aviso",
       "evidenceVolcanoes": "Extensão óptica de cinzas, lava e queimada (reserva de radar)",
       "evidenceLandslides": "Mudança óptica da superfície (reserva de radar)",

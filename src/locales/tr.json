@@ -5802,6 +5802,7 @@
       "unavailable": "Uydu görüntüleri yüklenemedi.",
       "evidenceWildfires": "Optik ve radar yanık alanı",
       "evidenceFloods": "Radar su yayılımı (bulutları aşar)",
+      "evidenceFloodsOptical": "Optik su yayılımı (radar kullanılamıyor)",
       "evidenceStorms": "Uyarı saati civarında jeostatik hava görüntüsü",
       "evidenceVolcanoes": "Optik kül, lav ve yanık alanı (radar yedekli)",
       "evidenceLandslides": "Optik yüzey değişimi (radar yedekli)",
