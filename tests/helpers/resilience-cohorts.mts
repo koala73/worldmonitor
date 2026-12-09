@@ -24,6 +24,12 @@ export interface ResilienceCohort {
   source: string;
   /** ISO-3166 alpha-2 country codes in the cohort. */
   countryCodes: readonly string[];
+  /**
+   * Members removed after curation, with the UTC date they left. Committed
+   * acceptance artifacts recompute their gates against the membership in
+   * force when they were measured, so a removal must not rewrite history.
+   */
+  formerMembers?: readonly { countryCode: string; removedOn: string }[];
 }
 
 export const RESILIENCE_COHORTS: readonly ResilienceCohort[] = [
@@ -106,12 +112,16 @@ export const RESILIENCE_COHORTS: readonly ResilienceCohort[] = [
     definition:
       'Jurisdictions subject to a comprehensive or government-wide Western blocking programme, whose banking systems are severed from USD/EUR correspondent clearing as a realized fact rather than a forecast. This is the cohort `docs/methodology/financial-system-exposure.md` § "Sanctions-isolated jurisdiction sanity check" names as the construct activation anchor: every member must score < 20 on `financialSystemExposure`, because maximal realized severance is the worst possible reading of that construct, not the best.',
     source:
-      'US OFAC comprehensive/territory-wide and government-wide blocking programmes (31 CFR 500-599 + the EO series) cross-checked against EU Council consolidated restrictive measures. Membership is the eight jurisdictions enumerated in the financial-system-exposure methodology anchor. Curated 2026-08-11.',
+      'US OFAC comprehensive/territory-wide and government-wide blocking programmes (31 CFR 500-599 + the EO series) cross-checked against EU Council consolidated restrictive measures. Membership is the seven jurisdictions enumerated in the financial-system-exposure methodology anchor. Curated 2026-08-11; reviewed 2026-12-09, when LY left because OFAC unblocked the Government of Libya and the Central Bank of Libya in 2011 (31 CFR 570.512) and the UN delisted the Central Bank and the Libyan Foreign Bank (SC/10493).',
     countryCodes: [
       'RU', 'BY',        // Post-2022 coordinated G7/EU financial severance
       'IR', 'KP',        // Long-standing comprehensive programmes (also FATF black)
       'CU', 'VE',        // Western-hemisphere comprehensive / government-wide blocking
-      'LY', 'MM',        // Government-wide asset freezes (MM also FATF black)
+      'MM',              // State FX banks blocked (also FATF black)
+    ],
+    formerMembers: [
+      // Government of Libya and Central Bank of Libya unblocked 2011-12-16 (31 CFR 570.512).
+      { countryCode: 'LY', removedOn: '2026-12-09' },
     ],
   },
   {
@@ -130,6 +140,20 @@ export const RESILIENCE_COHORTS: readonly ResilienceCohort[] = [
     ],
   },
 ] as const;
+
+/**
+ * Country codes in `cohort` as of `asOfIso`. Without a date this is the
+ * current membership; with one, members removed after that instant count again.
+ */
+export function cohortCountryCodesAsOf(cohort: ResilienceCohort, asOfIso?: string): readonly string[] {
+  if (asOfIso === undefined) return cohort.countryCodes;
+  const asOf = Date.parse(asOfIso);
+  if (!Number.isFinite(asOf)) throw new Error(`invalid cohort as-of date: ${String(asOfIso)}`);
+  const stillMembers = (cohort.formerMembers ?? [])
+    .filter((member) => asOf < Date.parse(`${member.removedOn}T00:00:00Z`))
+    .map((member) => member.countryCode);
+  return [...cohort.countryCodes, ...stillMembers];
+}
 
 export function cohortMembershipFor(countryCode: string): readonly string[] {
   const cc = countryCode.trim().toUpperCase();
