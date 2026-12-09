@@ -1532,6 +1532,7 @@ const EXCLUDED_HOSTS = new Set([
   'tiles.openfreemap.org',
   'webcams.windy.com',
   'openstreetmap.org',
+  'www.openstreetmap.org',
   'protomaps.com',
   // Video-page URLs and embeds are presentation transport, not ingested
   // upstream datasets; keep them out of the provider count like native HLS.
