@@ -236,8 +236,8 @@ Three of the four graded components read that severance as **strength**:
 
 ```
 FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO  (server/worldmonitor/resilience/v1/_dimension-scorers.ts)
-  RU  EO 14024 + G7 reserve immobilisation + SWIFT exclusion of major banks (2022–)
-  BY  EO 14038 + EU Reg. 765/2006 as amended (renewed to 2027-02-28); SWIFT exclusion (2022–)
+  RU  EO 14024 + EU Reg. 833/2014 Art. 5a(4) (central-bank reserve transactions) + G7 reserve immobilisation + SWIFT exclusion of major banks (2022–)
+  BY  EO 14038 + EU Reg. 765/2006 Art. 1ja (central-bank reserve transactions) as amended (renewed to 2027-02-28); SWIFT exclusion (2022–)
   IR  31 CFR 560 Iranian Transactions and Sanctions Regulations (comprehensive)
   KP  31 CFR 510 North Korea Sanctions Regulations (comprehensive)
   CU  31 CFR 515 Cuban Assets Control Regulations (comprehensive, 1963–) + 31 CFR 516 (2026)
@@ -438,7 +438,7 @@ Every entry in the comprehensive-embargo cap was re-checked against OFAC, EU and
 
 No new country-wide programme appears on OFAC's active programme list since 2026-08-11, so nothing was added.
 
-LY now re-enters the graded components. On the pinned 2026-08-11 production payload it scores 46 at coverage 0.65, up from the capped 15. The ranking seeder forces a recompute on every run, so production picks up the change on the first run after deploy without a cache-prefix rotation.
+LY now re-enters the graded components. On the pinned 2026-08-11 production payload it scores 46 at coverage 0.65, up from the capped 15. The score, ranking, history, and interval cache generations rotate with this change (score/ranking `v29`→`v30`, history `v23`→`v24`, intervals `v12`→`v13`), so cached capped scores and trend history do not mix with the new values.
 
 ### 2026-08-11 — #6459 construct recalibration (still flag-dark)
 

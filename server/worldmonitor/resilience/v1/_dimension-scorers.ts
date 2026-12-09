@@ -2306,8 +2306,8 @@ function readEducationAttainment(
 // and arms embargoes do NOT qualify — those are ordinary policy friction and
 // belong in the graded components.
 export const FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO: ReadonlySet<string> = new Set([
-  'RU', // EO 14024 + G7 reserve immobilisation + SWIFT exclusion of major banks (2022–)
-  'BY', // EO 14038 + EU Reg. 765/2006 as amended (renewed to 2027-02-28); SWIFT exclusion (2022–).
+  'RU', // EO 14024 + EU Reg. 833/2014 Art. 5a(4) (central-bank reserve transactions) + G7 reserve immobilisation + SWIFT exclusion of major banks (2022–)
+  'BY', // EO 14038 + EU Reg. 765/2006 Art. 1ja (central-bank reserve transactions) as amended (renewed to 2027-02-28); SWIFT exclusion (2022–).
         // OFAC's March 2026 easing (Directive 1 rescinded; MinFin, Belinvestbank, Development Bank relieved) left the programme in force.
   'IR', // 31 CFR 560 Iranian Transactions and Sanctions Regulations (comprehensive)
   'KP', // 31 CFR 510 North Korea Sanctions Regulations (comprehensive)
