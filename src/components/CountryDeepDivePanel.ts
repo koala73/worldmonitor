@@ -1867,7 +1867,9 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         const row = this.el('div', '');
         row.style.cssText = 'font-size:calc(12px * var(--wm-panel-effective-scale, 1));margin-bottom:4px';
         const deltaSign = data.gasStorageChange1d >= 0 ? '+' : '';
-        row.textContent = `EU Gas Storage: ${data.gasStorageFillPct.toFixed(1)}% (${deltaSign}${data.gasStorageChange1d.toFixed(1)}% today, ${data.gasStorageTrend}) as of ${data.gasStorageDate}`;
+        // Trend 'unknown' means no consecutive gas day to diff; the RPC sends that change as 0.
+        const delta = data.gasStorageTrend === 'unknown' ? '' : `${deltaSign}${data.gasStorageChange1d.toFixed(1)} pp today, `;
+        row.textContent = `EU Gas Storage: ${data.gasStorageFillPct.toFixed(1)}% (${delta}${data.gasStorageTrend}) as of ${data.gasStorageDate}`;
         section.append(row);
       }
 

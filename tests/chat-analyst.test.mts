@@ -59,6 +59,7 @@ import {
   ELECTRICITY_INDEX_KEY,
   ENERGY_INTELLIGENCE_KEY,
   ENERGY_SPINE_KEY_PREFIX,
+  EU_GAS_STORAGE_KEY,
   GAS_STORAGE_COUNTRIES_KEY,
   GAS_STORAGE_KEY_PREFIX,
   REFINERY_INPUTS_KEY,
@@ -1671,8 +1672,19 @@ function poisonedPayloads(): Record<string, unknown> {
         },
       },
     },
+    [EU_GAS_STORAGE_KEY]: {
+      fillPct: 54.2,
+      fillPctChange1d: -0.24,
+      trend: `withdrawing${FORGED_SECTION}`,
+      updatedAt: `2026-12-07${FORGED_SECTION}`,
+    },
     [GAS_STORAGE_COUNTRIES_KEY]: ['UA'],
-    [`${GAS_STORAGE_KEY_PREFIX}UA`]: { iso2: `UA${FORGED_SECTION}`, fillPct: 51.2, trend: `falling${FORGED_SECTION}` },
+    [`${GAS_STORAGE_KEY_PREFIX}UA`]: {
+      iso2: `UA${FORGED_SECTION}`,
+      countryName: `Ukraine${FORGED_SECTION}`,
+      fillPct: 51.2,
+      trend: `falling${FORGED_SECTION}`,
+    },
     [ELECTRICITY_INDEX_KEY]: [{ region: `DE${FORGED_SECTION}`, price: 91.4, currency: 'EUR', unit: `MWh${FORGED_SECTION}` }],
     [ENERGY_INTELLIGENCE_KEY]: {
       items: [{ title: `LNG cargo diverted${FORGED_SECTION}`, source: `platts${FORGED_SECTION}` }],
@@ -4931,5 +4943,123 @@ describe('chat-analyst-grounding — post-close news given as a cause (#12035)',
     const t0 = performance.now();
     findPostCloseCauses('The Friday decline reflects market caution.', adversarialGround);
     assert.ok(performance.now() - t0 < 200, 'publisher suffix strip should stay linear on 64 KB title');
+  });
+});
+
+describe('#12135 — gas storage section leads with EU-wide aggregate and preserves country names', { concurrency: 1 }, () => {
+  const GAS_QUESTION = 'How full is EU gas storage?';
+
+  it('leads with EU-wide fill level, 1d change in pp, trend, and date, then five lowest countries by name', async () => {
+    const harness = withStubbedRedis({
+      [EU_GAS_STORAGE_KEY]: {
+        fillPct: 54.23,
+        fillPctChange1d: -0.24,
+        trend: 'withdrawing',
+        updatedAt: '2026-12-07',
+      },
+      [GAS_STORAGE_COUNTRIES_KEY]: ['ES', 'DE', 'SK', 'AT', 'FR', 'NL'],
+      [`${GAS_STORAGE_KEY_PREFIX}SK`]: { iso2: 'SK', countryName: 'Slovakia', fillPct: 41.1, trend: 'withdrawing' },
+      // Omit countryName on DE to confirm ISO2 fallback resolves the full country name too.
+      [`${GAS_STORAGE_KEY_PREFIX}DE`]: { iso2: 'DE', fillPct: 48.0, trend: 'stable' },
+      [`${GAS_STORAGE_KEY_PREFIX}NL`]: { iso2: 'NL', countryName: 'Netherlands', fillPct: 51.4, trend: 'withdrawing' },
+      [`${GAS_STORAGE_KEY_PREFIX}FR`]: { iso2: 'FR', countryName: 'France', fillPct: 55.2, trend: 'withdrawing' },
+      [`${GAS_STORAGE_KEY_PREFIX}AT`]: { iso2: 'AT', countryName: 'Austria', fillPct: 60.5, trend: 'stable' },
+      [`${GAS_STORAGE_KEY_PREFIX}ES`]: { iso2: 'ES', countryName: 'Spain', fillPct: 72.1, trend: 'injecting' },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+      assert.equal(
+        ctx.gasStorage,
+        'EU-wide: 54.2% (-0.24 pp 1d, withdrawing, as of 2026-12-07) | Lowest countries: Slovakia: 41.1% (withdrawing), Germany: 48.0% (stable), Netherlands: 51.4% (withdrawing), France: 55.2% (withdrawing), Austria: 60.5% (stable)',
+      );
+      const turn = buildAnalystUserTurn(ctx, 'all', GAS_QUESTION);
+      assert.ok(turn.includes('## Gas Storage\nEU-wide: 54.2% (-0.24 pp 1d, withdrawing, as of 2026-12-07)'));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('returns the EU-wide aggregate even when per-country keys are absent', async () => {
+    const harness = withStubbedRedis({
+      [EU_GAS_STORAGE_KEY]: {
+        fillPct: 74.31,
+        fillPctChange1d: 0.09,
+        trend: 'injecting',
+        updatedAt: '2026-10-16',
+      },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+      assert.equal(ctx.gasStorage, 'EU-wide: 74.3% (+0.09 pp 1d, injecting, as of 2026-10-16)');
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('states EU-wide unavailable when the aggregate key is missing or marked unavailable while countries load', async () => {
+    for (const euPayload of [
+      undefined,
+      { unavailable: true, fillPct: 0, fillPctChange1d: 0, trend: '', updatedAt: '' },
+      { fillPct: 0, fillPctChange1d: 0, trend: 'stable', updatedAt: '2026-12-07' },
+    ]) {
+      const payloads: Record<string, unknown> = {
+        [GAS_STORAGE_COUNTRIES_KEY]: ['DE', 'SK'],
+        [`${GAS_STORAGE_KEY_PREFIX}SK`]: { iso2: 'SK', countryName: 'Slovakia', fillPct: 41.1, trend: 'withdrawing' },
+        [`${GAS_STORAGE_KEY_PREFIX}DE`]: { iso2: 'DE', countryName: 'Germany', fillPct: 48.0, trend: 'stable' },
+      };
+      if (euPayload !== undefined) payloads[EU_GAS_STORAGE_KEY] = euPayload;
+      const harness = withStubbedRedis(payloads);
+      try {
+        const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+        assert.equal(
+          ctx.gasStorage,
+          'EU-wide: unavailable | Lowest countries: Slovakia: 41.1% (withdrawing), Germany: 48.0% (stable)',
+        );
+      } finally {
+        harness.restore();
+      }
+    }
+  });
+
+  it('normalizes near-zero negative day change and returns undefined when neither source has data', async () => {
+    const zeroHarness = withStubbedRedis({
+      [EU_GAS_STORAGE_KEY]: {
+        fillPct: 60.0,
+        fillPctChange1d: -0.001,
+        trend: 'stable',
+        updatedAt: '2026-12-07',
+      },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+      assert.equal(ctx.gasStorage, 'EU-wide: 60.0% (0.00 pp 1d, stable, as of 2026-12-07)');
+    } finally {
+      zeroHarness.restore();
+    }
+
+    const emptyHarness = withStubbedRedis({});
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+      assert.equal(ctx.gasStorage, undefined);
+    } finally {
+      emptyHarness.restore();
+    }
+  });
+
+  it('omits the day change and trend when the seeder could not compute a 1-day change', async () => {
+    const harness = withStubbedRedis({
+      [EU_GAS_STORAGE_KEY]: {
+        fillPct: 80.0,
+        fillPctChange1d: null,
+        trend: 'unknown',
+        updatedAt: '2026-12-06',
+      },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+      assert.equal(ctx.gasStorage, 'EU-wide: 80.0% (as of 2026-12-06)');
+    } finally {
+      harness.restore();
+    }
   });
 });

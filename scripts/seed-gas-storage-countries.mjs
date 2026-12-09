@@ -86,11 +86,19 @@ export function parseFillEntry(entry) {
   return { fill, gwh, date, change };
 }
 
-/** Derive trend string from 1-day fill % change */
+/** Derive trend string from 1-day fill % change; null means no 1-day change is known */
 export function computeTrend(fillPctChange1d) {
+  if (fillPctChange1d === null) return 'unknown';
   if (fillPctChange1d > 0.05) return 'injecting';
   if (fillPctChange1d < -0.05) return 'withdrawing';
   return 'stable';
+}
+
+// True when `earlier` (YYYY-MM-DD) is exactly the UTC calendar day before `later`.
+function isPreviousDay(earlier, later) {
+  const a = Date.parse(`${String(earlier).slice(0, 10)}T00:00:00Z`);
+  const b = Date.parse(`${String(later).slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(a) && Number.isFinite(b) && b - a === 86_400_000;
 }
 
 /** GIE marks a country with no underground storage `status: 'N'` and fills its fields with '-'. */
@@ -122,8 +130,11 @@ export function buildCountriesPayload(rawEntries) {
 
     if (!Number.isFinite(current.gwh) || current.gwh < 0) continue;
 
-    const fillPctChange1d = prev !== null && Number.isFinite(prev.fill)
-      ? +(fillPct - prev.fill).toFixed(2) : 0;
+    // A 1-day change needs the previous calendar day's reading. GIE can skip
+    // days, and a country may return a single entry; in both cases the change
+    // and the trend derived from it are unknown, not zero.
+    const fillPctChange1d = prev !== null && Number.isFinite(prev.fill) && isPreviousDay(prev.date, current.date)
+      ? +(fillPct - prev.fill).toFixed(2) : null;
     const trend = computeTrend(fillPctChange1d);
 
     const countryName =

@@ -117,6 +117,7 @@ export const CHINA_CORRIDOR_DIRECTIONAL_HISTORY_KEY =
 
 export const ENERGY_MIX_KEY_PREFIX = 'energy:mix:v1:';
 export const ENERGY_EXPOSURE_INDEX_KEY = 'energy:exposure:v1:index';
+export const EU_GAS_STORAGE_KEY = 'economic:eu-gas-storage:v1';
 export const GAS_STORAGE_KEY_PREFIX = 'energy:gas-storage:v1:';
 export const GAS_STORAGE_COUNTRIES_KEY = 'energy:gas-storage:v1:_countries';
 export const ELECTRICITY_KEY_PREFIX = 'energy:electricity:v1:';

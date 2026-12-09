@@ -32,6 +32,7 @@ import { tokenizeForMatch, findMatchingKeywords } from '../../../../src/utils/ke
 // bare JSON import.
 import commodityConfig from '../../../../scripts/shared/commodities.json';
 import {
+  EU_GAS_STORAGE_KEY,
   GAS_STORAGE_COUNTRIES_KEY,
   GAS_STORAGE_KEY_PREFIX,
   ELECTRICITY_INDEX_KEY,
@@ -1074,37 +1075,85 @@ function buildSpotCommodityLine(commodities: unknown, symbol: string, label: str
   return `${label}: ${unit}${price.toFixed(2)}${denominator} (${sign}${change.toFixed(2)}% today)`;
 }
 
+function formatEuGasStorageAggregate(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return undefined;
+  const d = data as Record<string, unknown>;
+  if (d.unavailable === true) return undefined;
+  if (typeof d.fillPct !== 'number' || !Number.isFinite(d.fillPct) || d.fillPct <= 0 || d.fillPct > 100) {
+    return undefined;
+  }
+  const details: string[] = [];
+  if (typeof d.fillPctChange1d === 'number' && Number.isFinite(d.fillPctChange1d)) {
+    const change = Math.abs(d.fillPctChange1d) < 0.005 ? 0 : d.fillPctChange1d;
+    details.push(`${change > 0 ? '+' : ''}${change.toFixed(2)} pp 1d`);
+  }
+  const trend = sanitizeForPromptLine(safeStr(d.trend));
+  // The seeder writes 'unknown' when it has no consecutive-day reading.
+  if (trend && trend !== 'unknown') details.push(trend);
+  const date = sanitizeForPromptLine(safeStr(d.updatedAt));
+  if (date) details.push(`as of ${date}`);
+  return `EU-wide: ${d.fillPct.toFixed(1)}%${details.length > 0 ? ` (${details.join(', ')})` : ''}`;
+}
+
 async function buildGasStorage(): Promise<string | undefined> {
   try {
-    const countries = await getCachedJson(GAS_STORAGE_COUNTRIES_KEY, true);
-    if (!Array.isArray(countries) || countries.length === 0) return undefined;
-    const entries: Array<{ iso2: string; fillPct: number; trend?: string }> = [];
-    await Promise.allSettled(
-      (countries as string[]).map(async (iso2) => {
-        try {
-          const data = await getCachedJson(`${GAS_STORAGE_KEY_PREFIX}${iso2}`, true);
-          if (data && typeof data === 'object') {
-            const d = data as Record<string, unknown>;
-            if (typeof d.fillPct === 'number') {
-              entries.push({
-                // Both sides of the fallback are Redis-derived — the loop's
-                // iso2 comes from the seeded countries list, so it needs the
-                // same guard as the payload's own field.
-                iso2: sanitizeForPromptLine(safeStr(d.iso2)) || sanitizeForPromptLine(iso2),
-                fillPct: d.fillPct,
-                trend: sanitizeForPromptLine(safeStr(d.trend)) || undefined,
-              });
+    const [euResult, countriesResult] = await Promise.allSettled([
+      getCachedJson(EU_GAS_STORAGE_KEY, true),
+      getCachedJson(GAS_STORAGE_COUNTRIES_KEY, true),
+    ]);
+
+    const euSummary = euResult.status === 'fulfilled'
+      ? formatEuGasStorageAggregate(euResult.value)
+      : undefined;
+
+    const countries = countriesResult.status === 'fulfilled' && Array.isArray(countriesResult.value)
+      ? countriesResult.value
+      : [];
+
+    const entries: Array<{ label: string; fillPct: number; trend?: string }> = [];
+    if (countries.length > 0) {
+      await Promise.allSettled(
+        countries.map(async (iso2) => {
+          if (typeof iso2 !== 'string' || !iso2) return;
+          try {
+            const data = await getCachedJson(`${GAS_STORAGE_KEY_PREFIX}${iso2}`, true);
+            if (data && typeof data === 'object' && !Array.isArray(data)) {
+              const d = data as Record<string, unknown>;
+              if (typeof d.fillPct === 'number' && Number.isFinite(d.fillPct) && d.fillPct >= 0 && d.fillPct <= 100) {
+                // Both the payload fields and the seeded countries-list fallback are
+                // Redis-derived, so every path goes through sanitizeForPromptLine.
+                const rawIso2 = safeStr(d.iso2) || iso2;
+                const label = sanitizeForPromptLine(safeStr(d.countryName))
+                  || sanitizeForPromptLine(displayNameForIso2(rawIso2) ?? '')
+                  || sanitizeForPromptLine(safeStr(d.iso2))
+                  || sanitizeForPromptLine(iso2);
+                if (!label) return;
+                entries.push({
+                  label,
+                  fillPct: d.fillPct,
+                  trend: sanitizeForPromptLine(safeStr(d.trend)) || undefined,
+                });
+              }
             }
+          } catch {
+            // skip missing country
           }
-        } catch {
-          // skip missing country
-        }
-      }),
-    );
-    if (entries.length === 0) return undefined;
-    const sorted = entries.sort((a, b) => a.fillPct - b.fillPct).slice(0, 5);
-    const parts = sorted.map((e) => `${e.iso2}: ${e.fillPct.toFixed(1)}%${e.trend ? ` (${e.trend})` : ''}`);
-    return parts.join(' | ');
+        }),
+      );
+    }
+
+    const lowestLine = entries.length > 0
+      ? `Lowest countries: ${entries
+        .sort((a, b) => a.fillPct - b.fillPct)
+        .slice(0, 5)
+        .map((e) => `${e.label}: ${e.fillPct.toFixed(1)}%${e.trend ? ` (${e.trend})` : ''}`)
+        .join(', ')}`
+      : undefined;
+
+    if (!euSummary && !lowestLine) return undefined;
+    if (euSummary && lowestLine) return `${euSummary} | ${lowestLine}`;
+    if (euSummary) return euSummary;
+    return `EU-wide: unavailable | ${lowestLine}`;
   } catch {
     return undefined;
   }
