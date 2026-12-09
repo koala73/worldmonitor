@@ -898,7 +898,7 @@
     },
     "pluto-lng": {
       "id": "pluto-lng", "name": "Pluto LNG", "operator": "Woodside Energy",
-      "facilityType": "lng_export", "country": "AU", "location": { "lat": -20.6104, "lon": 116.7654 }, "locationSource": "openstreetmap",
+      "facilityType": "lng_export", "country": "AU", "location": { "lat": -20.6098, "lon": 116.7616 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/1267540930",
       "capacityMtpa": 4.9, "workingCapacityUnit": "Mtpa", "inService": 2012,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
@@ -1111,7 +1111,7 @@
     },
     "singapore-pulau-ayer-chawan": {
       "id": "singapore-pulau-ayer-chawan", "name": "Pulau Ayer Chawan Petroleum Storage (Singapore)", "operator": "ExxonMobil / Shell (Jurong Island legacy)",
-      "facilityType": "crude_tank_farm", "country": "SG", "location": { "lat": 1.2702, "lon": 103.7016 }, "locationSource": "openstreetmap",
+      "facilityType": "crude_tank_farm", "country": "SG", "location": { "lat": 1.2748, "lon": 103.7013 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/node/5341596238",
       "capacityMb": 32, "workingCapacityUnit": "Mb", "inService": 1970,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.78 }
     },
@@ -1438,7 +1438,7 @@
     },
     "nlng-bonny": {
       "id": "nlng-bonny", "name": "Nigeria LNG (Bonny Island)", "operator": "Nigeria LNG Ltd (Shell/NNPC/Total/Eni)",
-      "facilityType": "lng_export", "country": "NG", "location": { "lat": 4.4279, "lon": 7.1601 }, "locationSource": "openstreetmap",
+      "facilityType": "lng_export", "country": "NG", "location": { "lat": 4.4233, "lon": 7.1562 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/662609636",
       "capacityMtpa": 22.5, "workingCapacityUnit": "Mtpa", "inService": 1999,
       "evidence": {
         "physicalState": "reduced",
@@ -1483,7 +1483,7 @@
     },
     "nwsh-karratha-lng": {
       "id": "nwsh-karratha-lng", "name": "North West Shelf LNG (Karratha Gas Plant)", "operator": "Woodside Energy (on behalf of NWS JV)",
-      "facilityType": "lng_export", "country": "AU", "location": { "lat": -20.6104, "lon": 116.7654 }, "locationSource": "openstreetmap",
+      "facilityType": "lng_export", "country": "AU", "location": { "lat": -20.5879, "lon": 116.7765 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/way/246977755",
       "capacityMtpa": 16.9, "workingCapacityUnit": "Mtpa", "inService": 1989,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },
@@ -1613,7 +1613,7 @@
     },
     "bonny-crude": {
       "id": "bonny-crude", "name": "Bonny Crude Oil Terminal (SPDC)", "operator": "Shell Petroleum Development Company / NNPC",
-      "facilityType": "crude_tank_farm", "country": "NG", "location": { "lat": 4.4279, "lon": 7.1601 }, "locationSource": "openstreetmap",
+      "facilityType": "crude_tank_farm", "country": "NG", "location": { "lat": 4.4296, "lon": 7.1616 }, "locationSource": "openstreetmap", "locationRef": "https://www.openstreetmap.org/relation/10187279",
       "capacityMb": 14, "workingCapacityUnit": "Mb", "inService": 1961,
       "evidence": {
         "physicalState": "operational",

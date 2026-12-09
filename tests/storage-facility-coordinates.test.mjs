@@ -49,6 +49,17 @@ describe('storage registry: above-ground coordinates', () => {
     assert.deepEqual(coarse, [], 'two-decimal coordinates are a town, not a site');
   });
 
+  test('no two above-ground facilities share a coordinate', () => {
+    const seen = new Map();
+    const shared = [];
+    for (const f of aboveGround) {
+      const key = `${f.location.lat},${f.location.lon}`;
+      if (seen.has(key)) shared.push(`${seen.get(key)} = ${f.id} @ ${key}`);
+      else seen.set(key, f.id);
+    }
+    assert.deepEqual(shared, [], 'each facility sits on its own tanks');
+  });
+
   test('every above-ground facility records where its coordinate came from', () => {
     for (const f of aboveGround) {
       assert.ok(['openstreetmap', 'manual'].includes(f.locationSource), `${f.id} locationSource=${f.locationSource}`);
