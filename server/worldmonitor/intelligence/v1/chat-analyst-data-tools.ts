@@ -74,6 +74,18 @@ import {
   computeEnergyShock,
   computeKeywordSpikes,
 } from './chat-analyst-data-tool-builders-rpc';
+import {
+  CO2_MONITORING,
+  FUEL_PRICES,
+  HORMUZ_MONITOR,
+  OCEAN_ICE,
+  SUPPLY_CHAIN_PRESSURE,
+  buildCo2Monitoring,
+  buildFuelPrices,
+  buildHormuzMonitor,
+  buildOceanIce,
+  buildSupplyChainPressure,
+} from './chat-analyst-data-tool-builders-seeded';
 
 export {
   buildAirQuality,
@@ -106,6 +118,11 @@ export {
   buildTariffs,
   computeEnergyShock,
   computeKeywordSpikes,
+  buildCo2Monitoring,
+  buildFuelPrices,
+  buildHormuzMonitor,
+  buildOceanIce,
+  buildSupplyChainPressure,
 };
 
 // ── Blocks only the router loads ─────────────────────────────────────────────
@@ -299,8 +316,8 @@ export const ANALYST_DATA_TOOLS: readonly AnalystDataTool[] = [
   },
   {
     tool: 'get_climate_data',
-    catalog: 'Weather alerts in force (US National Weather Service, Canada, other national services: storm, flood, wind, heat, snow warnings) and weekly temperature and rainfall anomalies by region',
-    datasets: { weather_alerts: WEATHER_ALERTS, temperature_anomalies: CLIMATE_ANOMALIES },
+    catalog: 'Weather alerts in force (US National Weather Service, Canada, other national services: storm, flood, wind, heat, snow warnings), weekly temperature and rainfall anomalies by region, atmospheric CO2, methane and nitrous oxide levels, and Arctic sea ice, global sea level, ocean heat and sea surface temperature',
+    datasets: { weather_alerts: WEATHER_ALERTS, temperature_anomalies: CLIMATE_ANOMALIES, 'co2-monitoring': CO2_MONITORING, 'ocean-ice': OCEAN_ICE },
   },
   {
     tool: 'get_imd_cyclone_marine',
@@ -324,13 +341,13 @@ export const ANALYST_DATA_TOOLS: readonly AnalystDataTool[] = [
   },
   {
     tool: 'get_chokepoint_status',
-    catalog: 'Daily vessel transit counts against baseline, oil flow and disruption status for shipping chokepoints: Suez, Red Sea/Bab el-Mandeb, Hormuz, Panama, Malacca, Bosphorus and others',
+    catalog: 'Daily vessel transit counts against baseline, oil flow and disruption status for shipping chokepoints: Suez, Red Sea/Bab el-Mandeb, Hormuz, Panama, Malacca, Bosphorus and others. Not ships crossing dark or sanctioned ships',
     datasets: { transits: existing('chokepoints') },
   },
   {
     tool: 'get_supply_chain_data',
-    catalog: 'Shipping freight rates: Baltic Dry Index (BDI) and its ship-size indices, Shanghai container freight indices (SCFI, CCFI), US freight indices, and listed shipping equities',
-    datasets: { freight_rates: FREIGHT_RATES },
+    catalog: 'Strait of Hormuz ship monitor: ships crossing in the last 24 hours, ships crossing dark with AIS off, sanctioned ships, oil leaving the Gulf through the strait and the Fujairah bypass. Shipping freight rates: Baltic Dry Index (BDI) and its ship-size indices, Shanghai container freight indices (SCFI, CCFI), US freight indices, and listed shipping equities. The New York Fed Global Supply Chain Pressure Index',
+    datasets: { freight_rates: FREIGHT_RATES, gscpi: SUPPLY_CHAIN_PRESSURE, hormuz_monitor: HORMUZ_MONITOR },
   },
   {
     tool: 'get_cyber_threats',
@@ -369,8 +386,8 @@ export const ANALYST_DATA_TOOLS: readonly AnalystDataTool[] = [
   },
   {
     tool: 'get_economic_data',
-    catalog: 'Central-bank policy interest rates and whether a bank changed its rate: Federal Reserve, ECB, Bank of England, Bank of Japan, People\'s Bank of China, Reserve Bank of India, Bank of Korea, Bank of Canada, Swiss National Bank, Australia, Brazil',
-    datasets: { policy_rates: POLICY_RATES },
+    catalog: 'Central-bank policy interest rates and whether a bank changed its rate: Federal Reserve, ECB, Bank of England, Bank of Japan, People\'s Bank of China, Reserve Bank of India, Bank of Korea, Bank of Canada, Swiss National Bank, Australia, Brazil; and retail petrol and diesel pump prices by country',
+    datasets: { policy_rates: POLICY_RATES, 'fuel-prices': FUEL_PRICES },
   },
   {
     tool: 'get_capital_flows',
@@ -533,16 +550,25 @@ export function parseDataToolPicks(reply: unknown): DataToolPick[] | null {
   return [...picks.entries()].slice(0, MAX_DATA_TOOL_PICKS).map(([tool, datasets]) => ({ tool, datasets: datasets ? [...datasets] : [] }));
 }
 
-/** The blocks the picks load, in pick order, each once. */
+/**
+ * The blocks the picks load, each once: the first block of every pick, in pick
+ * order, then the second of every pick, and so on. The router keeps only the
+ * first few, and a tool picked with no dataset named loads all of its
+ * datasets: in pick order alone, a four-dataset tool took every slot from the
+ * tools picked after it.
+ */
 export function pickedBlockDefinitions(picks: readonly DataToolPick[]): DatasetBlockDefinition[] {
-  const defs = new Map<string, DatasetBlockDefinition>();
-  for (const pick of picks) {
+  const perPick = picks.flatMap((pick) => {
     const tool = TOOL_BY_NAME.get(pick.tool);
-    if (!tool) continue;
+    if (!tool) return [];
     const names = pick.datasets.length ? pick.datasets : Object.keys(tool.datasets);
-    for (const name of names) {
-      const def = Object.prototype.hasOwnProperty.call(tool.datasets, name) ? tool.datasets[name] : undefined;
-      if (def) defs.set(def.id, def);
+    return [names.flatMap((name) => (Object.prototype.hasOwnProperty.call(tool.datasets, name) ? [tool.datasets[name]!] : []))];
+  });
+  const defs = new Map<string, DatasetBlockDefinition>();
+  for (let round = 0; perPick.some((list) => round < list.length); round += 1) {
+    for (const list of perPick) {
+      const def = list[round];
+      if (def && !defs.has(def.id)) defs.set(def.id, def);
     }
   }
   return [...defs.values()];

@@ -2022,6 +2022,307 @@
       "class": "control",
       "pick": [],
       "keys": []
+    },
+    {
+      "id": "gap-co2",
+      "q": "What is the CO2 level in the atmosphere right now?",
+      "class": "gap",
+      "tool": "get_climate_data",
+      "blocks": [
+        "co2Monitoring"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": [
+        "climate:co2-monitoring:v1"
+      ]
+    },
+    {
+      "id": "gap-ice",
+      "q": "How much Arctic sea ice is there compared to normal?",
+      "class": "gap",
+      "tool": "get_climate_data",
+      "blocks": [
+        "oceanIce"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": [
+        "climate:ocean-ice:v1"
+      ]
+    },
+    {
+      "id": "gap-gscpi",
+      "q": "Is global supply chain pressure rising or easing?",
+      "class": "gap",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "supplyChainPressure"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": [
+        "economic:fred:v1:GSCPI:0"
+      ]
+    },
+    {
+      "id": "gap-hormuzmon",
+      "q": "How many ships crossed the Strait of Hormuz in the last 24 hours, and how many went dark?",
+      "class": "gap",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "hormuzMonitor"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": [
+        "supply_chain:hormuz_monitor:v1"
+      ]
+    },
+    {
+      "id": "gap-fuel",
+      "q": "What does a litre of petrol cost in Malaysia?",
+      "class": "gap",
+      "tool": "get_economic_data",
+      "blocks": [
+        "fuelPrices"
+      ],
+      "pick": [
+        "get_economic_data"
+      ],
+      "keys": [
+        "economic:fuel-prices:v1"
+      ]
+    },
+    {
+      "id": "gap-ddos",
+      "q": "Which countries were hit by the most DDoS attacks this week?",
+      "class": "gap",
+      "tool": "get_infrastructure_status",
+      "blocks": [
+        "internetOutages"
+      ],
+      "pick": [
+        "get_infrastructure_status"
+      ],
+      "keys": [
+        "cf:radar:ddos:v1"
+      ]
+    },
+    {
+      "id": "gap-ffpi",
+      "q": "What is the FAO food price index at now?",
+      "class": "gap",
+      "tool": "get_consumer_prices",
+      "blocks": [
+        "consumerPrices"
+      ],
+      "pick": [
+        "get_consumer_prices"
+      ],
+      "keys": [
+        "economic:fao-ffpi:v1"
+      ]
+    },
+    {
+      "id": "para-co2-1",
+      "q": "How fast is carbon dioxide in the air going up each year?",
+      "class": "paraphrase",
+      "of": "gap-co2",
+      "tool": "get_climate_data",
+      "blocks": [
+        "co2Monitoring"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-co2-2",
+      "q": "What are methane levels measured at Mauna Loa?",
+      "class": "paraphrase",
+      "of": "gap-co2",
+      "tool": "get_climate_data",
+      "blocks": [
+        "co2Monitoring"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-ice-1",
+      "q": "How much has global sea level risen since the 1990s?",
+      "class": "paraphrase",
+      "of": "gap-ice",
+      "tool": "get_climate_data",
+      "blocks": [
+        "oceanIce"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-ice-2",
+      "q": "Is the ocean surface warmer than usual?",
+      "class": "paraphrase",
+      "of": "gap-ice",
+      "tool": "get_climate_data",
+      "blocks": [
+        "oceanIce"
+      ],
+      "pick": [
+        "get_climate_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-gscpi-1",
+      "q": "What is the New York Fed's supply chain pressure index showing?",
+      "class": "paraphrase",
+      "of": "gap-gscpi",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "supplyChainPressure"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-gscpi-2",
+      "q": "Are global supply chains more strained than a year ago?",
+      "class": "paraphrase",
+      "of": "gap-gscpi",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "supplyChainPressure"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-hormuzmon-1",
+      "q": "How much oil is being loaded at Fujairah to get around Hormuz?",
+      "class": "paraphrase",
+      "of": "gap-hormuzmon",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "hormuzMonitor"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-hormuzmon-2",
+      "q": "Did any sanctioned tankers sail through Hormuz today?",
+      "class": "paraphrase",
+      "of": "gap-hormuzmon",
+      "tool": "get_supply_chain_data",
+      "blocks": [
+        "hormuzMonitor"
+      ],
+      "pick": [
+        "get_supply_chain_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-fuel-1",
+      "q": "Which country has the cheapest diesel?",
+      "class": "paraphrase",
+      "of": "gap-fuel",
+      "tool": "get_economic_data",
+      "blocks": [
+        "fuelPrices"
+      ],
+      "pick": [
+        "get_economic_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-fuel-2",
+      "q": "Did gasoline prices in France go up this week?",
+      "class": "paraphrase",
+      "of": "gap-fuel",
+      "tool": "get_economic_data",
+      "blocks": [
+        "fuelPrices"
+      ],
+      "pick": [
+        "get_economic_data"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-ddos-1",
+      "q": "Which country is the biggest DDoS target right now?",
+      "class": "paraphrase",
+      "of": "gap-ddos",
+      "tool": "get_infrastructure_status",
+      "blocks": [
+        "internetOutages"
+      ],
+      "pick": [
+        "get_infrastructure_status"
+      ],
+      "keys": []
+    },
+    {
+      "id": "para-ffpi-1",
+      "q": "Are world food commodity prices higher than a year ago?",
+      "class": "paraphrase",
+      "of": "gap-ffpi",
+      "tool": "get_consumer_prices",
+      "blocks": [
+        "consumerPrices"
+      ],
+      "pick": [
+        "get_consumer_prices"
+      ],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-7",
+      "q": "Why does carbon dioxide warm the planet?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-8",
+      "q": "Why does the Strait of Hormuz matter for oil?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-9",
+      "q": "How is a supply chain pressure index calculated?",
+      "class": "control",
+      "pick": [],
+      "keys": []
+    },
+    {
+      "id": "ctl-near-10",
+      "q": "Is it cheaper to run an electric car than a petrol car?",
+      "class": "control",
+      "pick": [],
+      "keys": []
     }
   ]
 }
