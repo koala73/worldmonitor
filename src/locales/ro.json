@@ -5886,7 +5886,9 @@
         "mosaicNoLayer": "Niciun mozaic zilei nu este disponibil pentru acest satelit.",
         "mosaicUnavailable": "Mozaicul zilei nu s-a încărcat.",
         "mosaicAlt": "Mozaic zilei NASA GIBS {{source}} pentru {{date}}"
-      }
+      },
+      "startTerminal": "Terminal de plecare",
+      "endTerminal": "Terminal de destinație"
     },
     "site": {
       "heading": "Loc monitorizat",

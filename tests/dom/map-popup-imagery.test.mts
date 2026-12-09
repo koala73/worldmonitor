@@ -26,9 +26,10 @@ vi.mock('@/services/orbital/object-imagery', () => ({
 }));
 
 import { MapPopup } from '@/components/MapPopup';
-import { formatDay, formatSceneTime, imageryTargetFor, mountImageryRow, renderImageryRow } from '@/components/map-popup-imagery';
+import { formatDay, formatSceneTime, imageryTargetFor, mountImageryRow, renderImageryRow, syncDrawerImageryRows } from '@/components/map-popup-imagery';
 import { loadArchiveImage } from '@/services/orbital/archive-image';
 import { IMAGE_CREDIT } from '@/services/orbital/credits';
+import { ORBITAL_EVIDENCE_EVENT, type OrbitalEvidenceDetail } from '@/services/orbital/evidence-event';
 
 const NOW = Date.parse('2026-11-15T12:00:00Z');
 const imagery = (datetime = '2026-11-14T10:00:00Z'): ObjectImagery => ({
@@ -339,6 +340,79 @@ describe('MapPopup imagery row lifecycle', () => {
     await flush();
     expect(release).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-orbital-image] img')).toBeNull();
+  });
+
+  it('mounts the imagery row on above-ground storage facility popups, forwards cropHalfSizeKm on Open evidence, and omits it for UGS/SPR and pipelines', async () => {
+    expect(imageryTargetFor('storageFacility', { id: 'rotterdam-hub', facilityType: 'crude_tank_farm', lat: 51.9, lon: 4.0, cropHalfSizeKm: 10 }))
+      .toEqual({ kind: 'point', point: { lat: 51.9, lon: 4.0 }, cropHalfSizeKm: 10 });
+    expect(imageryTargetFor('storageFacility', { id: 'rehden', facilityType: 'ugs', lat: 52.58, lon: 8.44 })).toBeNull();
+    expect(imageryTargetFor('storageFacility', { id: 'bryan-mound', facilityType: 'spr', lat: 28.92, lon: -95.38 })).toBeNull();
+    expect(imageryTargetFor('pipeline', { id: 'druzhba', name: 'Druzhba', type: 'oil', status: 'operating', points: [[49.4, 52.6], [14.06, 52.32]] })).toBeNull();
+
+    popup.show({
+      type: 'storageFacility',
+      data: {
+        id: 'rotterdam-hub',
+        name: 'Rotterdam ARA Oil Storage',
+        operator: 'Vopak',
+        facilityType: 'crude_tank_farm',
+        country: 'NL',
+        capacityDisplay: '42 Mb',
+        badge: 'operational',
+        lat: 51.9,
+        lon: 4.0,
+        cropHalfSizeKm: 10,
+      },
+      x: 10,
+      y: 10,
+    });
+    await vi.waitFor(() => expect(harness.loads).toHaveLength(1));
+    expect(harness.loads[0]!.target).toEqual({ kind: 'point', point: { lat: 51.9, lon: 4.0 }, cropHalfSizeKm: 10 });
+
+    harness.loads[0]!.resolve(imagery());
+    await flush();
+    const received: OrbitalEvidenceDetail[] = [];
+    const onEvidence = (ev: Event) => received.push((ev as CustomEvent<OrbitalEvidenceDetail>).detail);
+    window.addEventListener(ORBITAL_EVIDENCE_EVENT, onEvidence);
+    document.querySelector<HTMLButtonElement>('[data-orbital-open-evidence]')?.click();
+    window.removeEventListener(ORBITAL_EVIDENCE_EVENT, onEvidence);
+    expect(received).toEqual([{ lat: 51.9, lon: 4.0, cropHalfSizeKm: 10 }]);
+
+    popup.show({
+      type: 'storageFacility',
+      data: {
+        id: 'rehden',
+        name: 'Rehden Gas Storage',
+        operator: 'Astora',
+        facilityType: 'ugs',
+        country: 'DE',
+        capacityDisplay: '45.5 TWh',
+        badge: 'operational',
+        lat: 52.58,
+        lon: 8.44,
+      },
+      x: 10,
+      y: 10,
+    });
+    expect(document.querySelector('[data-orbital-imagery]')).toBeNull();
+    expect(harness.loads).toHaveLength(1);
+  });
+
+  it('syncDrawerImageryRows clears retained slot children before mounting replacements and removes owned rows on dispose', async () => {
+    const slot = document.createElement('div');
+    const stale = document.createElement('div');
+    stale.setAttribute('data-orbital-imagery', '');
+    slot.appendChild(stale);
+
+    const mount = syncDrawerImageryRows(null, slot, 'storage:rotterdam', [
+      { target: { kind: 'point', point: { lat: 51.9, lon: 4.0 }, cropHalfSizeKm: 10 } },
+    ]);
+    expect(mount).not.toBeNull();
+    expect(slot.querySelectorAll('[data-orbital-imagery]')).toHaveLength(1);
+    expect(slot.contains(stale)).toBe(false);
+
+    mount!.dispose();
+    expect(slot.querySelectorAll('[data-orbital-imagery]')).toHaveLength(0);
   });
 });
 

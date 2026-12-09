@@ -5262,7 +5262,9 @@
         "mosaicNoLayer": "No daily mosaic is available for this satellite.",
         "mosaicUnavailable": "The daily mosaic did not load.",
         "mosaicAlt": "NASA GIBS {{source}} daily mosaic for {{date}}"
-      }
+      },
+      "startTerminal": "Start terminal",
+      "endTerminal": "End terminal"
     },
     "site": {
       "heading": "Monitored site",

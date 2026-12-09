@@ -5842,7 +5842,9 @@
         "mosaicNoLayer": "इस उपग्रह के लिए कोई दैनिक मोज़ेक उपलब्ध नहीं है।",
         "mosaicUnavailable": "दैनिक मोज़ेक लोड नहीं हुआ।",
         "mosaicAlt": "NASA GIBS {{source}} {{date}} के लिए दैनिक मोज़ेक"
-      }
+      },
+      "startTerminal": "प्रारंभिक टर्मिनल",
+      "endTerminal": "अंतिम टर्मिनल"
     },
     "site": {
       "heading": "निगरानी वाला स्थल",

@@ -5842,7 +5842,9 @@
         "mosaicNoLayer": "Bu uydu için günlük mozaik mevcut değildir.",
         "mosaicUnavailable": "Günlük mozaik yüklenemedi.",
         "mosaicAlt": "NASA GIBS {{source}} {{date}} günlük mozaiği"
-      }
+      },
+      "startTerminal": "Başlangıç terminali",
+      "endTerminal": "Varış terminali"
     },
     "site": {
       "heading": "İzlenen alan",

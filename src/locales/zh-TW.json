@@ -5798,7 +5798,9 @@
         "mosaicNoLayer": "此衛星沒有可用的每日合成圖。",
         "mosaicUnavailable": "每日合成圖載入失敗。",
         "mosaicAlt": "NASA GIBS {{source}} {{date}} 每日合成圖"
-      }
+      },
+      "startTerminal": "起點終端",
+      "endTerminal": "終點終端"
     },
     "site": {
       "heading": "監測站點",

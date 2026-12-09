@@ -1,5 +1,9 @@
 import { CountrySectionError } from '@/services/country-brief-error';
+import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
+import { t } from '@/services/i18n';
+import { pipelineEndpointImageryTargets } from '@/services/orbital/energy-imagery';
 import { Panel } from './Panel';
+import { syncDrawerImageryRows, type DrawerImageryMount } from './map-popup-imagery';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import { iso2ToCountryName } from '@/utils/country-codes';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
@@ -186,6 +190,7 @@ export class PipelineStatusPanel extends Panel {
   // alongside getPipelineDetail. undefined = not yet fetched;
   // empty array = fetched and no events on file.
   private detailEvents: EnergyDisruptionEntry[] | null | undefined = undefined;
+  private imageryMount: DrawerImageryMount | null = null;
   private usedHydrationPaint = false;
   private openDetailHandler = (ev: Event): void => {
     const id = (ev as CustomEvent<{ pipelineId?: string }>).detail?.pipelineId;
@@ -227,6 +232,8 @@ export class PipelineStatusPanel extends Panel {
   };
 
   public destroy(): void {
+    this.imageryMount?.dispose();
+    this.imageryMount = null;
     if (!this.detailSource && typeof window !== 'undefined') {
       window.removeEventListener('energy:open-pipeline-detail', this.openDetailHandler);
     }
@@ -258,6 +265,7 @@ export class PipelineStatusPanel extends Panel {
       const hydrated = gas && oil ? buildBootstrapResponse(gas, oil) : null;
       if (hydrated) {
         const apply = (): void => {
+          if (this.signal.aborted) return;
           this.data = hydrated;
           this.render();
         };
@@ -282,10 +290,13 @@ export class PipelineStatusPanel extends Panel {
         this.usedHydrationPaint = true;
       }
       const applyLive = (): void => {
+        if (this.signal.aborted) return;
         // upstreamUnavailable with rows means partial coverage (one of gas/oil
         // missing). Match ChokepointStripPanel: keep useful data and warn in
         // render(). Still refuse to cache a one-sided response above.
         if (shouldErrorOnPipelineLiveResponse(live)) {
+          this.imageryMount?.dispose();
+          this.imageryMount = null;
           this.showError('Pipeline registry unavailable', () => void this.fetchData());
           return;
         }
@@ -300,6 +311,9 @@ export class PipelineStatusPanel extends Panel {
     } catch (err) {
       if (this.isAbortError(err)) return;
       const applyError = (): void => {
+        if (this.signal.aborted) return;
+        this.imageryMount?.dispose();
+        this.imageryMount = null;
         this.showError('Pipeline registry error', () => void this.fetchData());
       };
       if (!this.element?.isConnected) {
@@ -328,21 +342,22 @@ export class PipelineStatusPanel extends Panel {
     this.detailLoading = true;
     this.detailError = null;
     this.detailEvents = undefined;
+    this.content.scrollTop = 0;
     this.render();
     try {
       const timeline = (this.detailSource ?? getSupplyChainClient()).listEnergyDisruptions({ assetId: pipelineId, assetType: 'pipeline', ongoingOnly: false }).catch(() => undefined);
       const d = await (this.detailSource ?? getSupplyChainClient()).getPipelineDetail({ pipelineId });
-      if (!this.element?.isConnected || this.selectedId !== pipelineId) return;
+      if (this.signal.aborted || !this.element?.isConnected || this.selectedId !== pipelineId) return;
       this.detail = d;
       this.detailLoading = false;
       this.render();
       void timeline.then(events => {
-        if (!this.element?.isConnected || this.selectedId !== pipelineId) return;
+        if (this.signal.aborted || !this.element?.isConnected || this.selectedId !== pipelineId) return;
         this.detailEvents = events && !events.upstreamUnavailable ? events.events : null;
         this.render();
       });
     } catch (error) {
-      if (!this.element?.isConnected) return;
+      if (this.signal.aborted || !this.element?.isConnected) return;
       // Mirror the same stale-response guard the success path uses: if the
       // user has already clicked a different pipeline while this one was
       // in flight, the newer request owns detailLoading / detail state.
@@ -357,10 +372,33 @@ export class PipelineStatusPanel extends Panel {
   }
 
   private closeDetail(): void {
+    this.imageryMount?.dispose();
+    this.imageryMount = null;
     this.selectedId = null;
     this.detail = null;
     this.detailEvents = undefined;
     this.render();
+  }
+
+  private syncEndpointImagery(): void {
+    if (this.signal.aborted) {
+      this.imageryMount?.dispose();
+      this.imageryMount = null;
+      return;
+    }
+    const p = !this.detailLoading ? this.detail?.pipeline : null;
+    const endpoints = ORBITAL_WATCH_ENABLED && p ? pipelineEndpointImageryTargets(p) : [];
+    const slot = this.content.querySelector<HTMLElement>('[data-orbital-endpoints-slot]');
+    const key = p && endpoints.length > 0
+      ? `${p.id}:${endpoints.map((e) => `${e.role}@${e.target.point.lat},${e.target.point.lon}`).join('|')}`
+      : null;
+    const items = endpoints.map((endpoint) => {
+      const roleLabel = t(endpoint.role === 'start' ? 'orbitalWatch.popup.startTerminal' : 'orbitalWatch.popup.endTerminal');
+      const place = endpoint.country ? iso2ToCountryName(endpoint.country) : '';
+      const subtitle = [roleLabel, place].filter(Boolean).join(' · ');
+      return { target: endpoint.target, subtitle };
+    });
+    this.imageryMount = syncDrawerImageryRows(this.imageryMount, slot, key, items);
   }
 
   private renderDisruptionTimeline(): string {
@@ -475,8 +513,9 @@ export class PipelineStatusPanel extends Panel {
         .pp-ev-item a:hover { text-decoration: underline; }
       </style>
     `, 'legacy Panel.setContent() migration');
-    if (this.detailSource) this.setSafeContentImmediate(html);
-    else this.setSafeContent(html);
+    const afterUpdate = () => this.syncEndpointImagery();
+    if (this.detailSource) this.setSafeContentImmediate(html, afterUpdate);
+    else this.setSafeContent(html, afterUpdate);
   }
 
   private renderRow(p: PipelineEntry): string {
@@ -534,6 +573,9 @@ export class PipelineStatusPanel extends Panel {
     const transit = p.transitCountries.length > 0
       ? ` via ${p.transitCountries.map(c => escapeHtml(iso2ToCountryName(c))).join(', ')}`
       : '';
+    const imagerySlot = ORBITAL_WATCH_ENABLED && pipelineEndpointImageryTargets(p).length > 0
+      ? '<div data-orbital-endpoints-slot></div>'
+      : '';
 
     return `
       <div class="pp-drawer">
@@ -547,6 +589,7 @@ export class PipelineStatusPanel extends Panel {
           <div class="pp-kv-key">Length</div>     <div>${p.lengthKm > 0 ? `${p.lengthKm.toLocaleString()} km` : '—'}</div>
           <div class="pp-kv-key">In service</div> <div>${p.inService > 0 ? escapeHtml(String(p.inService)) : '—'}</div>
         </div>
+        ${imagerySlot}
         <div class="pp-evidence">
           <div class="pp-sub" style="margin-bottom:6px">Evidence</div>
           <div class="pp-ev-item">

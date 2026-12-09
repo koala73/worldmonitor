@@ -5896,7 +5896,9 @@
         "mosaicNoLayer": "Dnevni mozaik nije dostupan za ovaj satelit.",
         "mosaicUnavailable": "Dnevni mozaik se nije učitao.",
         "mosaicAlt": "NASA GIBS {{source}} dnevni mozaik za {{date}}"
-      }
+      },
+      "startTerminal": "Početni terminal",
+      "endTerminal": "Završni terminal"
     },
     "site": {
       "heading": "Praćena lokacija",

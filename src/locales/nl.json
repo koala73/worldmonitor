@@ -5842,7 +5842,9 @@
         "mosaicNoLayer": "Er is geen dagelijks mozaïek beschikbaar voor deze satelliet.",
         "mosaicUnavailable": "Het dagelijks mozaïek is niet geladen.",
         "mosaicAlt": "Dagelijks NASA GIBS-mozaïek ({{source}}) voor {{date}}"
-      }
+      },
+      "startTerminal": "Startterminal",
+      "endTerminal": "Eindterminal"
     },
     "site": {
       "heading": "Gemonitorde locatie",

@@ -10,7 +10,7 @@ import { ArchiveImageError, loadArchiveImage, type ArchiveImageResult, type Load
 import { noDataAtPoint } from '@/services/orbital/image-no-data';
 import { isSceneStillProcessing } from '@/services/orbital/scene-processing';
 import { MOSAIC_FALLBACK_DAYS, type CropPosition, type DailyMosaicRow } from '@/services/orbital/archive-gibs';
-import { DEFAULT_CROP_HALF_SIZE_KM } from '@/services/orbital/crop-url';
+import { DEFAULT_CROP_HALF_SIZE_KM, scaleBarKmForWidth } from '@/services/orbital/crop-url';
 import { imageGrid, isClearScene } from '@/services/orbital/scene-history';
 import { acquisitionCredit, ORBITAL_WATCH_DOCS_URL, resultCredits, type ResultCredit } from '@/services/orbital/credits';
 import { getCurrentLanguageTag, t } from '@/services/i18n';
@@ -90,8 +90,6 @@ const acquisitionRowCredit = (acquisition: MatchedAcquisition): RowCredit => ({
 const EARTH_RADIUS_KM = 6371;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
-const CROP_WIDTH_KM = DEFAULT_CROP_HALF_SIZE_KM * 2;
-const SCALE_BAR_KM = 2;
 
 const passKey = (pass: { noradId: number; timeMs: number }) => `${pass.noradId}:${pass.timeMs}`;
 
@@ -406,12 +404,14 @@ function shownTileUrl(tile: HTMLElement | null): string | null {
   return (tile && tileShownUrls.get(tile)?.()) ?? null;
 }
 
-function imageOverlays(): DomChild[] {
+function imageOverlays(cropHalfSizeKm = DEFAULT_CROP_HALF_SIZE_KM): DomChild[] {
+  const cropWidthKm = cropHalfSizeKm * 2;
+  const scaleBarKm = scaleBarKmForWidth(cropWidthKm);
   return [
     h('span', { className: 'ow-reticle', 'aria-hidden': 'true' }),
-    h('span', { className: 'ow-scale ow-label', 'aria-hidden': 'true' },
-      h('span', { className: 'ow-scale-bar', style: `width: ${((SCALE_BAR_KM / CROP_WIDTH_KM) * 100).toFixed(2)}%` }),
-      `${SCALE_BAR_KM} KM`),
+    h('span', { className: 'ow-scale ow-label', 'aria-hidden': 'true', style: `width: ${((scaleBarKm / cropWidthKm) * 100).toFixed(2)}%` },
+      h('span', { className: 'ow-scale-bar' }),
+      `${scaleBarKm} KM`),
     h('span', { className: 'ow-north ow-label', 'aria-hidden': 'true' }, '▲ N'),
   ];
 }
@@ -632,6 +632,7 @@ export class OrbitalWatchPage {
   private readonly slots: Record<OrbitalSlot, HTMLElement>;
   private returnFocusTo: HTMLElement | null = null;
   private point: GeoPoint | null = null;
+  private cropHalfSizeKm: number | undefined;
   private placeName: string | null = null;
   private placeZone: PlaceTimeZone | null = null;
   /** Times show in the place's zone unless the reader switched to UTC. */
@@ -761,10 +762,11 @@ export class OrbitalWatchPage {
     this.handle.setAttribute('aria-label', t(`orbitalWatch.sheet.height.${height}`));
   }
 
-  open(point: GeoPoint | null, returnFocusTo: HTMLElement | null): void {
+  open(point: GeoPoint | null, returnFocusTo: HTMLElement | null, cropHalfSizeKm?: number): void {
     this.openSeq++;
     this.returnFocusTo = returnFocusTo;
     this.point = point;
+    this.cropHalfSizeKm = cropHalfSizeKm;
     this.placeName = null;
     this.place.title = '';
     lookupImages.reset();
@@ -1014,7 +1016,7 @@ export class OrbitalWatchPage {
         h('select', { className: 'ies-select', 'aria-label': t('orbitalWatch.sheet.compareDate'), dataset: { role: 'compare-date' } },
           ...others.map((acquisition) => h('option', { value: acquisition.key, selected: acquisition.key === this.compareKey }, formatStamp(acquisition.startMs)))))
       : null;
-    const hero = imageTile(latest.imageUrl, alt, sensor, 'hero', [...imageOverlays(), viewButton(view, alt)], null, acquisitionScene(latest));
+    const hero = imageTile(latest.imageUrl, alt, sensor, 'hero', [...imageOverlays(this.cropHalfSizeKm), viewButton(view, alt)], null, acquisitionScene(latest));
     hero.classList.toggle('is-radar', isRadar(latest));
     const newerWithoutPreview = newest && newest !== latest
       ? h('p', { className: 'ies-note' }, t('orbitalWatch.sheet.newestNoPreview', { when: formatStamp(newest.startMs) }))
@@ -1272,7 +1274,7 @@ export class OrbitalWatchPage {
     const seq = this.openSeq;
     void import('./OrbitalImageViewer').then(({ openOrbitalImageViewer, subjectForImage }) => {
       const subject = subjectForImage(evidence, image, lookup, shownTileUrl(trigger.closest<HTMLElement>('.ow-tile')), (url) => lookupImages.isEmpty(url));
-      if (subject && this.isOpen && seq === this.openSeq) openOrbitalImageViewer({ ...subject, place: this.placeName, timeZone: getOrbitalDisplayZone().timeZone }, returnFocusTo, undefined, { compareKey });
+      if (subject && this.isOpen && seq === this.openSeq) openOrbitalImageViewer({ ...subject, place: this.placeName, timeZone: getOrbitalDisplayZone().timeZone, ...(this.cropHalfSizeKm !== undefined ? { cropHalfSizeKm: this.cropHalfSizeKm } : {}) }, returnFocusTo, undefined, { compareKey });
     });
   }
 

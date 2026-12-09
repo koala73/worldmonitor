@@ -5842,7 +5842,9 @@
         "mosaicNoLayer": "Hakuna mozaiki ya kila siku inayopatikana kwa sateliti hii.",
         "mosaicUnavailable": "Imeshindwa kupakia mozaiki ya kila siku.",
         "mosaicAlt": "Mozaiki ya kila siku ya NASA GIBS {{source}} kwa {{date}}"
-      }
+      },
+      "startTerminal": "Kituo cha kuanzia",
+      "endTerminal": "Kituo cha mwisho"
     },
     "site": {
       "heading": "Eneo linalofuatiliwa",

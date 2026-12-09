@@ -5798,7 +5798,9 @@
         "mosaicNoLayer": "ไม่มีโมเสกรายวันสำหรับดาวเทียมนี้",
         "mosaicUnavailable": "โมเสกรายวันไม่สามารถโหลดได้",
         "mosaicAlt": "โมเสกรายวัน NASA GIBS {{source}} สำหรับ {{date}}"
-      }
+      },
+      "startTerminal": "สถานีต้นทาง",
+      "endTerminal": "สถานีปลายทาง"
     },
     "site": {
       "heading": "พื้นที่ที่ติดตาม",

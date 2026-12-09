@@ -5930,7 +5930,9 @@
         "mosaicNoLayer": "Dla tego satelity nie ma dostępnej mozaiki dziennej.",
         "mosaicUnavailable": "Mozaika dzienna nie została załadowana.",
         "mosaicAlt": "Mozaika dzienna NASA GIBS {{source}} dla {{date}}"
-      }
+      },
+      "startTerminal": "Terminal początkowy",
+      "endTerminal": "Terminal końcowy"
     },
     "site": {
       "heading": "Monitorowane miejsce",

@@ -5930,7 +5930,9 @@
         "mosaicNoLayer": "Pro tento satelit není dostupná denní mozaika.",
         "mosaicUnavailable": "Denní mozaika se nenačetla.",
         "mosaicAlt": "NASA GIBS {{source}} denní mozaika pro {{date}}"
-      }
+      },
+      "startTerminal": "Počáteční terminál",
+      "endTerminal": "Koncový terminál"
     },
     "site": {
       "heading": "Sledované místo",

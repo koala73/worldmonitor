@@ -6018,7 +6018,9 @@
         "mosaicNoLayer": "لا توجد فسيفساء يومية متاحة لهذا القمر الصناعي.",
         "mosaicUnavailable": "لم يتم تحميل الفسيفساء اليومية.",
         "mosaicAlt": "فسيفساء NASA GIBS اليومية {{source}} لـ {{date}}"
-      }
+      },
+      "startTerminal": "محطة البداية",
+      "endTerminal": "محطة النهاية"
     },
     "site": {
       "heading": "موقع مراقَب",

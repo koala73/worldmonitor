@@ -245,6 +245,7 @@
       "facilityType": "lng_export",
       "country": "QA",
       "location": { "lat": 25.9085, "lon": 51.5619 },
+      "cropHalfSizeKm": 6,
       "locationSource": "openstreetmap",
       "capacityMtpa": 77,
       "workingCapacityUnit": "Mtpa",
@@ -428,6 +429,7 @@
       "facilityType": "crude_tank_farm",
       "country": "US",
       "location": { "lat": 35.9549, "lon": -96.7458 },
+      "cropHalfSizeKm": 6,
       "locationSource": "openstreetmap",
       "capacityMb": 98,
       "workingCapacityUnit": "Mb",
@@ -452,6 +454,7 @@
       "facilityType": "crude_tank_farm",
       "country": "AE",
       "location": { "lat": 25.1912, "lon": 56.3545 },
+      "cropHalfSizeKm": 6,
       "locationSource": "openstreetmap",
       "capacityMb": 69,
       "workingCapacityUnit": "Mb",
@@ -476,6 +479,7 @@
       "facilityType": "crude_tank_farm",
       "country": "NL",
       "location": { "lat": 51.9250, "lon": 4.1791 },
+      "cropHalfSizeKm": 10,
       "locationSource": "openstreetmap",
       "capacityMb": 42,
       "workingCapacityUnit": "Mb",
@@ -500,6 +504,7 @@
       "facilityType": "crude_tank_farm",
       "country": "CN",
       "location": { "lat": 29.9539, "lon": 122.1423 },
+      "cropHalfSizeKm": 8,
       "locationSource": "openstreetmap",
       "capacityMb": 220,
       "workingCapacityUnit": "Mb",
@@ -1082,6 +1087,7 @@
     "saldanha-bay": {
       "id": "saldanha-bay", "name": "Saldanha Bay Crude Storage", "operator": "PetroSA / Strategic Fuel Fund",
       "facilityType": "crude_tank_farm", "country": "ZA", "location": { "lat": -33.0079, "lon": 18.0456 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 5,
       "capacityMb": 45, "workingCapacityUnit": "Mb", "inService": 1979,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "SFF disclosure", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
@@ -1094,18 +1100,21 @@
     "antwerp-petroleum-hub": {
       "id": "antwerp-petroleum-hub", "name": "Antwerp Petroleum Hub (ARA)", "operator": "Vopak / SEA-Tank / ITC / multi-operator",
       "facilityType": "crude_tank_farm", "country": "BE", "location": { "lat": 51.2903, "lon": 4.3418 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 7,
       "capacityMb": 55, "workingCapacityUnit": "Mb", "inService": 1950,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "Insights Global ARA stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "amsterdam-petroleum-hub": {
       "id": "amsterdam-petroleum-hub", "name": "Amsterdam Petroleum Hub (ARA)", "operator": "Vopak / Oiltanking / Koole (multi-operator)",
       "facilityType": "crude_tank_farm", "country": "NL", "location": { "lat": 52.4122, "lon": 4.7841 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 6,
       "capacityMb": 28, "workingCapacityUnit": "Mb", "inService": 1960,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "Insights Global ARA stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "singapore-jurong": {
       "id": "singapore-jurong", "name": "Jurong Island Petroleum Storage (Singapore)", "operator": "Vopak / Oiltanking / Horizon Terminals / multi-operator",
       "facilityType": "crude_tank_farm", "country": "SG", "location": { "lat": 1.2702, "lon": 103.7016 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 6,
       "capacityMb": 120, "workingCapacityUnit": "Mb", "inService": 2000,
       "evidence": { "physicalState": "operational", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
@@ -1268,6 +1277,7 @@
     "maoming-petrochina": {
       "id": "maoming-petrochina", "name": "Maoming Commercial Crude Storage", "operator": "Sinopec Maoming",
       "facilityType": "crude_tank_farm", "country": "CN", "location": { "lat": 21.6858, "lon": 110.8867 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 6,
       "capacityMb": 14, "workingCapacityUnit": "Mb", "inService": 1962,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.72 }
     },
@@ -1385,36 +1395,42 @@
     "lake-charles-crude-terminal": {
       "id": "lake-charles-crude-terminal", "name": "Lake Charles Crude Storage Complex", "operator": "Phillips 66 / Motiva / multi-operator",
       "facilityType": "crude_tank_farm", "country": "US", "location": { "lat": 30.2388, "lon": -93.2645 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 7,
       "capacityMb": 22, "workingCapacityUnit": "Mb", "inService": 1940,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "EIA weekly PADD 3 stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },
     "corpus-christi-crude-terminal": {
       "id": "corpus-christi-crude-terminal", "name": "Corpus Christi Crude Storage", "operator": "Magellan / Buckeye / multi-operator",
       "facilityType": "crude_tank_farm", "country": "US", "location": { "lat": 27.8127, "lon": -97.4236 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 6,
       "capacityMb": 38, "workingCapacityUnit": "Mb", "inService": 1952,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "EIA weekly PADD 3 stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "patoka-il-hub": {
       "id": "patoka-il-hub", "name": "Patoka Crude Hub (Illinois)", "operator": "Marathon / Energy Transfer / multi-operator",
       "facilityType": "crude_tank_farm", "country": "US", "location": { "lat": 38.7923, "lon": -89.0747 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 5,
       "capacityMb": 16, "workingCapacityUnit": "Mb", "inService": 1960,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "EIA weekly PADD 2 stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.82 }
     },
     "edmonton-ab-hub": {
       "id": "edmonton-ab-hub", "name": "Edmonton Crude Hub (Alberta)", "operator": "Enbridge / Gibson Energy / Pembina",
       "facilityType": "crude_tank_farm", "country": "CA", "location": { "lat": 53.5458, "lon": -113.3628 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 6,
       "capacityMb": 30, "workingCapacityUnit": "Mb", "inService": 1970,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "CER crude stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "hardisty-ab-hub": {
       "id": "hardisty-ab-hub", "name": "Hardisty Crude Hub (Alberta)", "operator": "Enbridge / Gibson Energy / TC Energy",
       "facilityType": "crude_tank_farm", "country": "CA", "location": { "lat": 52.6406, "lon": -111.2656 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 5,
       "capacityMb": 32, "workingCapacityUnit": "Mb", "inService": 1956,
       "evidence": { "physicalState": "operational", "physicalStateSource": "regulator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "CER crude stocks", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "taiwan-kaohsiung-crude": {
       "id": "taiwan-kaohsiung-crude", "name": "Kaohsiung Crude Storage Complex (CPC Taiwan)", "operator": "CPC Corporation, Taiwan",
       "facilityType": "crude_tank_farm", "country": "TW", "location": { "lat": 22.5821, "lon": 120.3029 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 7,
       "capacityMb": 24, "workingCapacityUnit": "Mb", "inService": 1974,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.8 }
     },
@@ -1719,12 +1735,14 @@
     "juaymah-terminal": {
       "id": "juaymah-terminal", "name": "Juaymah Crude Tank Farm (Aramco)", "operator": "Saudi Aramco",
       "facilityType": "crude_tank_farm", "country": "SA", "location": { "lat": 26.8087, "lon": 49.9875 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 5,
       "capacityMb": 33, "workingCapacityUnit": "Mb", "inService": 1978,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.88 }
     },
     "ras-tanura": {
       "id": "ras-tanura", "name": "Ras Tanura Crude Oil Terminal (Aramco)", "operator": "Saudi Aramco",
       "facilityType": "crude_tank_farm", "country": "SA", "location": { "lat": 26.6545, "lon": 50.1466 }, "locationSource": "openstreetmap",
+      "cropHalfSizeKm": 6,
       "capacityMb": 50, "workingCapacityUnit": "Mb", "inService": 1945,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.9 }
     },

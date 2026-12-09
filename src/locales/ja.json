@@ -5798,7 +5798,9 @@
         "mosaicNoLayer": "この衛星の日次モザイクは利用できません。",
         "mosaicUnavailable": "日次モザイクが読み込まれませんでした。",
         "mosaicAlt": "NASA GIBS {{source}} {{date}}の日次モザイク"
-      }
+      },
+      "startTerminal": "起点ターミナル",
+      "endTerminal": "終点ターミナル"
     },
     "site": {
       "heading": "監視対象サイト",

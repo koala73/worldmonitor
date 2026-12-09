@@ -5798,7 +5798,9 @@
         "mosaicNoLayer": "Không có ảnh ghép hàng ngày cho vệ tinh này.",
         "mosaicUnavailable": "Ảnh ghép hàng ngày không tải được.",
         "mosaicAlt": "Ảnh ghép hàng ngày NASA GIBS {{source}} cho {{date}}"
-      }
+      },
+      "startTerminal": "Trạm đầu tuyến",
+      "endTerminal": "Trạm cuối tuyến"
     },
     "site": {
       "heading": "Địa điểm được giám sát",

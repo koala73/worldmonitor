@@ -5886,7 +5886,9 @@
         "mosaicNoLayer": "Nessun mosaico giornaliero è disponibile per questo satellite.",
         "mosaicUnavailable": "Il mosaico giornaliero non è stato caricato.",
         "mosaicAlt": "Mosaico giornaliero NASA GIBS {{source}} per {{date}}"
-      }
+      },
+      "startTerminal": "Terminale di partenza",
+      "endTerminal": "Terminale di arrivo"
     },
     "site": {
       "heading": "Sito monitorato",

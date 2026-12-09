@@ -9,7 +9,9 @@ import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { t, getCurrentLanguageTag } from '@/services/i18n';
 import { loadArchiveImage } from '@/services/orbital/archive-image';
 import { IMAGE_CREDIT, sceneCredit } from '@/services/orbital/credits';
+import { storageFacilityImageryTarget, type StorageFacilityImageryInput } from '@/services/orbital/energy-imagery';
 import type { EventAnchor, EventAnchorKind, EventPair } from '@/services/orbital/event-imagery';
+import { ORBITAL_EVIDENCE_EVENT, type OrbitalEvidenceDetail } from '@/services/orbital/evidence-event';
 import { isFirmsDetection, type FireDetectionPopupData } from '@/services/orbital/fire-mosaic';
 import { naturalEventImageryPolicy } from '@/services/orbital/natural-event-imagery';
 import type { ImageryTarget, ObjectImagery } from '@/services/orbital/object-imagery';
@@ -89,6 +91,8 @@ export function imageryTargetFor(type: string, data: unknown): ImageryTarget | n
       const n = data as PointData;
       return Number.isFinite(n.lat) && Number.isFinite(n.lon) ? { kind: 'point', point: { lat: n.lat, lon: n.lon } } : null;
     }
+    case 'storageFacility':
+      return storageFacilityImageryTarget(data as StorageFacilityImageryInput);
     default:
       return null;
   }
@@ -159,9 +163,16 @@ export function hasImageryRow(type: string, data: unknown, enabled = ORBITAL_WAT
 
 const label = (key: string, params?: Record<string, string>) => escapeHtml(t(`orbitalWatch.popup.${key}`, params));
 
-export function renderImageryRow(): string {
+export function evidenceDetailFor(target: ImageryTarget): OrbitalEvidenceDetail {
+  return target.kind === 'point' && target.cropHalfSizeKm !== undefined
+    ? { ...target.point, cropHalfSizeKm: target.cropHalfSizeKm }
+    : target.point;
+}
+
+export function renderImageryRow(subtitle?: string): string {
+  const title = subtitle ? `${label('title')} · ${escapeHtml(subtitle)}` : label('title');
   return `<div class="popup-section popup-imagery" data-orbital-imagery aria-live="polite">
-    <span class="section-label">${label('title')}</span>
+    <span class="section-label">${title}</span>
     <div class="popup-imagery-body"><span class="popup-imagery-status">${label('loading')}</span></div>
   </div>`;
 }
@@ -294,8 +305,16 @@ type FindEventPair = typeof import('@/services/orbital/event-imagery').findEvent
 type LoadObjectImagery = typeof import('@/services/orbital/object-imagery').loadObjectImagery;
 
 /** Loaded when a row mounts, so the pass client and archive search stay out of the popup's chunk. */
-const loadObjectImagery: LoadObjectImagery = (...args) =>
-  import('@/services/orbital/object-imagery').then(({ loadObjectImagery }) => loadObjectImagery(...args));
+let objectImageryModule: Promise<typeof import('@/services/orbital/object-imagery')> | null = null;
+const loadObjectImagery: LoadObjectImagery = (...args) => {
+  if (!objectImageryModule) {
+    objectImageryModule = import('@/services/orbital/object-imagery').catch((err) => {
+      objectImageryModule = null;
+      throw err;
+    });
+  }
+  return objectImageryModule.then(({ loadObjectImagery }) => loadObjectImagery(...args));
+};
 
 /** Loaded on the first click, so the archive search code stays out of the popup's chunk. */
 const loadFindEventPair: FindEventPair = (...args) =>
@@ -450,5 +469,63 @@ export function mountImageryRow(root: HTMLElement, target: ImageryTarget, hooks:
   return () => {
     controller.abort();
     release();
+  };
+}
+
+export interface DrawerImageryItem {
+  target: ImageryTarget;
+  subtitle?: string;
+}
+
+export interface DrawerImageryMount {
+  key: string;
+  rows: HTMLElement[];
+  dispose: () => void;
+}
+
+/**
+ * Keeps one or more imagery rows mounted inside a detail drawer across innerHTML
+ * re-renders (e.g. when a disruption timeline resolves), reusing the live DOM nodes
+ * for the same key and disposing lookups/blob URLs when the key changes or closes.
+ */
+export function syncDrawerImageryRows(
+  current: DrawerImageryMount | null,
+  slot: HTMLElement | null,
+  key: string | null,
+  items: readonly DrawerImageryItem[],
+): DrawerImageryMount | null {
+  if (!slot || !key || items.length === 0) {
+    current?.dispose();
+    return null;
+  }
+  if (current?.key === key) {
+    slot.replaceChildren(...current.rows);
+    return current;
+  }
+  current?.dispose();
+  slot.replaceChildren();
+  const rows: HTMLElement[] = [];
+  const disposers: Array<() => void> = [];
+  for (const item of items) {
+    const holder = document.createElement('div');
+    setTrustedHtml(holder, trustedHtml(renderImageryRow(item.subtitle), 'imagery row markup escapes every value'));
+    const row = holder.firstElementChild as HTMLElement | null;
+    if (!row) continue;
+    slot.appendChild(row);
+    rows.push(row);
+    disposers.push(mountImageryRow(row, item.target, {
+      onLayout: () => {},
+      onOpenEvidence: (picked) => {
+        window.dispatchEvent(new CustomEvent(ORBITAL_EVIDENCE_EVENT, { detail: evidenceDetailFor(picked) }));
+      },
+    }));
+  }
+  return {
+    key,
+    rows,
+    dispose: () => {
+      for (const dispose of disposers) dispose();
+      for (const row of rows) row.remove();
+    },
   };
 }

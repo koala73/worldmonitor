@@ -5842,7 +5842,9 @@
         "mosaicNoLayer": "Für diesen Satelliten ist kein tägliches Mosaik verfügbar.",
         "mosaicUnavailable": "Das tägliche Mosaik konnte nicht geladen werden.",
         "mosaicAlt": "Tägliches NASA-GIBS-Mosaik ({{source}}) für {{date}}"
-      }
+      },
+      "startTerminal": "Startterminal",
+      "endTerminal": "Endterminal"
     },
     "site": {
       "heading": "Beobachteter Ort",

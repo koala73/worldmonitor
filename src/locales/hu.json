@@ -5842,7 +5842,9 @@
         "mosaicNoLayer": "Ehhez a műholdhoz nincs elérhető napi mozaik.",
         "mosaicUnavailable": "A napi mozaik nem töltődött be.",
         "mosaicAlt": "NASA GIBS {{source}} napi mozaik {{date}} napra"
-      }
+      },
+      "startTerminal": "Kiinduló terminál",
+      "endTerminal": "Végterminál"
     },
     "site": {
       "heading": "Megfigyelt helyszín",

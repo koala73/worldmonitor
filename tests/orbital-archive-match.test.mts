@@ -5,6 +5,7 @@ import { assembleEvidence, compareBestView, describePointCondition, findArchiveE
 import { parseStacItem, readPointCondition, searchStacArchive } from '../src/services/orbital/archive-stac.ts';
 import { hasNoDataAtPoint, pointInCrop, searchGibsDailyMosaics } from '../src/services/orbital/archive-gibs.ts';
 import { cropBox } from '../src/services/orbital/crop-url.ts';
+import { searchSceneHistory } from '../src/services/orbital/scene-history.ts';
 import { searchEumetsatGeostationary } from '../src/services/orbital/archive-eumetsat.ts';
 import { requestArchive } from '../src/services/orbital/archive-result.ts';
 import { loadArchiveImage } from '../src/services/orbital/archive-image.ts';
@@ -531,5 +532,31 @@ describe('daily mosaic no-data check', () => {
     const swathEndsEastOfCentre = crop((x) => (x < 24 ? [0, 0, 0, 255] : [80, 90, 70, 255]));
     assert.equal(hasNoDataAtPoint(swathEndsEastOfCentre, 32, 32), true);
     assert.equal(hasNoDataAtPoint(swathEndsEastOfCentre, 32, 32, atEastEdge), false, 'a day with data at the point is kept');
+  });
+});
+
+describe('custom cropHalfSizeKm extent threading', () => {
+  const bboxSpan = (url: string) => {
+    const [west, south, east, north] = /\/item\/bbox\/([^/]+)\//.exec(new URL(url).pathname)![1]!.split(',').map(Number);
+    return { dLon: east! - west!, dLat: north! - south! };
+  };
+
+  it('uses the wider cropBox in findArchiveEvidence and isolates searchSceneHistory cache entries by extent', async () => {
+    const lookup = await fixtureLookup(dubai);
+    const defaultEv = await findArchiveEvidence(lookup, { fetch: fakeArchiveFetch(dubai).fetch });
+    const hubEv = await findArchiveEvidence(lookup, { fetch: fakeArchiveFetch(dubai).fetch, cropHalfSizeKm: 10 });
+    const defaultUrl = defaultEv.acquisitions.find((a) => a.imageUrl?.includes('/item/bbox/'))!.imageUrl!;
+    const hubUrl = hubEv.acquisitions.find((a) => a.imageUrl?.includes('/item/bbox/'))!.imageUrl!;
+    assert.ok(bboxSpan(hubUrl).dLat / bboxSpan(defaultUrl).dLat > 3, 'hub crop in findArchiveEvidence spans >3x default 6 km');
+
+    const point = { lat: dubai.lat + 0.001, lon: dubai.lon + 0.001 };
+    const historyFetch = fakeArchiveFetch(dubai).fetch;
+    const defaultHist = await searchSceneHistory(point, 'sentinel-2', FIXTURE_NOW, { fetch: historyFetch });
+    const hubHist = await searchSceneHistory(point, 'sentinel-2', FIXTURE_NOW, { fetch: historyFetch, cropHalfSizeKm: 10 });
+    assert.equal(defaultHist.status, 'ok');
+    assert.equal(hubHist.status, 'ok');
+    const histDefaultUrl = defaultHist.scenes.find((s) => s.imageUrl?.includes('/item/bbox/'))!.imageUrl!;
+    const histHubUrl = hubHist.scenes.find((s) => s.imageUrl?.includes('/item/bbox/'))!.imageUrl!;
+    assert.ok(bboxSpan(histHubUrl).dLat / bboxSpan(histDefaultUrl).dLat > 3, 'searchSceneHistory does not collide cached 3 km and 10 km crops');
   });
 });

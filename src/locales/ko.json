@@ -5798,7 +5798,9 @@
         "mosaicNoLayer": "이 위성에 사용 가능한 일일 모자이크가 없습니다.",
         "mosaicUnavailable": "일일 모자이크를 불러올 수 없습니다.",
         "mosaicAlt": "NASA GIBS {{source}} {{date}} 일일 모자이크"
-      }
+      },
+      "startTerminal": "시점 터미널",
+      "endTerminal": "종점 터미널"
     },
     "site": {
       "heading": "모니터링 지점",

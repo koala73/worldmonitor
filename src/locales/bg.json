@@ -5842,7 +5842,9 @@
         "mosaicNoLayer": "Няма налична дневна мозайка за този спътник.",
         "mosaicUnavailable": "Дневната мозайка не се зареди.",
         "mosaicAlt": "NASA GIBS {{source}} дневна мозайка за {{date}}"
-      }
+      },
+      "startTerminal": "Начален терминал",
+      "endTerminal": "Краен терминал"
     },
     "site": {
       "heading": "Наблюдаван обект",

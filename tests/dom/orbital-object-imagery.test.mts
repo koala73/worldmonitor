@@ -49,6 +49,7 @@ vi.mock('../../shared/watched-sites', () => ({
   composeWatchedSites: () => [{ id: 'military-base:al_udeid', origins: [{ list: 'military-base', id: 'al_udeid' }] }],
 }));
 
+import { cropBox } from '@/services/orbital/crop-url';
 import { forgetNextPasses, LATEST_IMAGE_DAYS, loadObjectImagery, NEXT_PASS_HOURS, type ImageryTarget, type ObjectImagery } from '@/services/orbital/object-imagery';
 
 const HOUR = 3_600_000;
@@ -328,6 +329,67 @@ describe('#10758 item 3: the next pass is shared in browser memory', () => {
     answerPasses(passLookup([{ name: 'LANDSAT 9', timeMs: Date.now() + 2 * HOUR }]));
     expect((await second).nextPass?.satellite).toBe('LANDSAT 9');
     expect(harness.lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes a custom CropBox to assembleEvidence when the target carries cropHalfSizeKm', async () => {
+    const hubPoint = { lat: 51.9, lon: 4.0 };
+    await loadObjectImagery({ kind: 'point', point: hubPoint, cropHalfSizeKm: 10 });
+
+    expect(harness.evidence).toHaveBeenCalledWith(expect.objectContaining({
+      box: cropBox(hubPoint, 10),
+    }));
+  });
+
+  it('queues pass lookups for distinct concurrent points so a second endpoint does not cancel the first', async () => {
+    const started: Array<{ point: { lat: number; lon: number }; resolve: (v: unknown) => void }> = [];
+    harness.lookup.mockImplementation((query) => new Promise((resolve) => {
+      started.push({ point: (query as { point: { lat: number; lon: number } }).point, resolve });
+    }));
+    const startPoint = { lat: 52.671234, lon: -111.304567 };
+    const endPoint = { lat: 35.981234, lon: -96.774567 };
+
+    const first = loadObjectImagery({ kind: 'point', point: startPoint });
+    const second = loadObjectImagery({ kind: 'point', point: endPoint });
+    await vi.waitFor(() => expect(started).toHaveLength(1));
+    expect(started[0]!.point).toEqual(startPoint);
+
+    started[0]!.resolve(passLookup([{ name: 'SENTINEL-2A', timeMs: Date.now() + 2 * HOUR }]));
+    await vi.waitFor(() => expect(started).toHaveLength(2));
+    expect(started[1]!.point).toEqual(endPoint);
+
+    started[1]!.resolve(passLookup([{ name: 'LANDSAT 9', timeMs: Date.now() + 4 * HOUR }]));
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+    expect(firstResult.nextPass?.satellite).toBe('SENTINEL-2A');
+    expect(secondResult.nextPass?.satellite).toBe('LANDSAT 9');
+  });
+
+  it('recovers passQueue after a failed lookup and skips queued endpoints aborted while waiting', async () => {
+    const started: Array<{ point: { lat: number; lon: number }; resolve: (v: unknown) => void; reject: (e: unknown) => void }> = [];
+    harness.lookup.mockImplementation((query) => new Promise((resolve, reject) => {
+      started.push({ point: (query as { point: { lat: number; lon: number } }).point, resolve, reject });
+    }));
+    const p1 = { lat: 41.1234, lon: 29.1234 };
+    const p2 = { lat: 42.1234, lon: 30.1234 };
+    const p3 = { lat: 43.1234, lon: 31.1234 };
+    const abortedWhileQueued = new AbortController();
+
+    const first = loadObjectImagery({ kind: 'point', point: p1 });
+    const second = loadObjectImagery({ kind: 'point', point: p2 }, abortedWhileQueued.signal);
+    const third = loadObjectImagery({ kind: 'point', point: p3 });
+
+    await vi.waitFor(() => expect(started).toHaveLength(1));
+    abortedWhileQueued.abort();
+    started[0]!.reject(new Error('worker failed'));
+
+    await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => expect(started).toHaveLength(2));
+    expect(started[1]!.point).toEqual(p3);
+
+    started[1]!.resolve(passLookup([{ name: 'SENTINEL-2B', timeMs: Date.now() + 3 * HOUR }]));
+    const [firstResult, thirdResult] = await Promise.all([first, third]);
+    expect(firstResult.nextPass).toBeNull();
+    expect(thirdResult.nextPass?.satellite).toBe('SENTINEL-2B');
+    expect(started).toHaveLength(2);
   });
 });
 

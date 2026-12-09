@@ -84,6 +84,11 @@ export function validateRegistry(data) {
     if (!f.location || typeof f.location.lat !== 'number' || typeof f.location.lon !== 'number') return false;
     if (!isValidLatLon(f.location.lat, f.location.lon)) return false;
 
+    if (f.cropHalfSizeKm !== undefined) {
+      if (typeof f.cropHalfSizeKm !== 'number' || !Number.isFinite(f.cropHalfSizeKm) ||
+          f.cropHalfSizeKm <= 0 || f.cropHalfSizeKm > 50) return false;
+    }
+
     if (f.locationSource !== undefined && !VALID_LOCATION_SOURCES.has(f.locationSource)) return false;
     if (f.locationRef !== undefined &&
         (typeof f.locationRef !== 'string' || !f.locationRef.startsWith('https://'))) return false;

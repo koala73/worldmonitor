@@ -5842,7 +5842,9 @@
         "mosaicNoLayer": "موزاییک روزانه برای این ماهواره دسترس‌پذیر نیست.",
         "mosaicUnavailable": "موزاییک روزانه بارگذاری نشد.",
         "mosaicAlt": "موزاییک روزانه NASA GIBS {{source}} برای {{date}}"
-      }
+      },
+      "startTerminal": "پایانه مبدا",
+      "endTerminal": "پایانه مقصد"
     },
     "site": {
       "heading": "مکان پایش‌شده",
