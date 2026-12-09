@@ -346,7 +346,7 @@ export const ANALYST_DATA_TOOLS: readonly AnalystDataTool[] = [
   },
   {
     tool: 'get_supply_chain_data',
-    catalog: 'Shipping freight rates: Baltic Dry Index (BDI) and its ship-size indices, Shanghai container freight indices (SCFI, CCFI), US freight indices, and listed shipping equities; the New York Fed Global Supply Chain Pressure Index; and the Strait of Hormuz ship monitor: crossings, dark crossings, sanctioned ships, oil leaving the Gulf through the strait and the Fujairah bypass',
+    catalog: 'Strait of Hormuz ship monitor: ships crossing in the last 24 hours, ships crossing dark with AIS off, sanctioned ships, oil leaving the Gulf through the strait and the Fujairah bypass. Shipping freight rates: Baltic Dry Index (BDI) and its ship-size indices, Shanghai container freight indices (SCFI, CCFI), US freight indices, and listed shipping equities. The New York Fed Global Supply Chain Pressure Index',
     datasets: { freight_rates: FREIGHT_RATES, gscpi: SUPPLY_CHAIN_PRESSURE, hormuz_monitor: HORMUZ_MONITOR },
   },
   {
