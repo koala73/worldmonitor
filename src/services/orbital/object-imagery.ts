@@ -27,8 +27,9 @@ export type ImageryTarget =
   /**
    * `ownNextPass`: the popup already names the object's next measurement, so the row leaves its next pass out.
    * `optical`: only an optical scene counts as the latest image (a reservoir's radar reading has its own row).
+   * `cropHalfSizeKm`: custom half-width in km for large complexes that outgrow the default 6 km crop.
    */
-  | { kind: 'point'; point: GeoPoint; ownNextPass?: true; optical?: true };
+  | { kind: 'point'; point: GeoPoint; ownNextPass?: true; optical?: true; cropHalfSizeKm?: number };
 
 export interface ObjectImage {
   datetime: string;
@@ -91,10 +92,17 @@ const HOUR_MS = 3_600_000;
 /** How long "no pass within the window" stands before the window has slid enough to look again. */
 const NO_PASS_FRESH_MS = HOUR_MS;
 
-// The client is shared, and a new lookup cancels the running one, so a closed popup must not start one.
-const lookupPasses = async (point: GeoPoint, signal?: AbortSignal) => {
+// The client is shared, and a new lookup cancels the running one, so a closed popup must not start one
+// and concurrent distinct points (such as a pipeline's two terminal endpoints) take turns on the worker.
+let passQueue: Promise<unknown> = Promise.resolve();
+const lookupPasses = (point: GeoPoint, signal?: AbortSignal): Promise<PointPassLookup> => {
   signal?.throwIfAborted();
-  return (passClient ??= createOrbitalPassClient()).lookup({ point, pastDays: 0, futureHours: NEXT_PASS_HOURS }, { signal });
+  const run = passQueue.then(() => {
+    signal?.throwIfAborted();
+    return (passClient ??= createOrbitalPassClient()).lookup({ point, pastDays: 0, futureHours: NEXT_PASS_HOURS }, { signal });
+  });
+  passQueue = run.catch(() => {});
+  return run;
 };
 
 function nextPassOf(passes: PointPassLookup['passes'], nowMs: number): ObjectPass | null {
@@ -152,13 +160,14 @@ const DAY_MS = 86_400_000;
 type LatestImage = Pick<ObjectImagery, 'latest' | 'imageSearchFailed'>;
 
 /** The newest scene at the point; a failed archive reads as unavailable, not as no image. */
-async function latestImageAt(point: GeoPoint, signal?: AbortSignal, optical = false): Promise<LatestImage> {
+async function latestImageAt(point: GeoPoint, signal?: AbortSignal, optical = false, cropHalfSizeKm?: number): Promise<LatestImage> {
   const nowMs = Date.now();
   const window = { startMs: nowMs - LATEST_IMAGE_DAYS * DAY_MS, endMs: nowMs };
   const stac = await Promise.all((['earth-search', 'planetary-computer'] as const).map((archive) => searchStacArchive(archive, { point, window, signal })));
   signal?.throwIfAborted();
   // The image of an acquisition does not depend on its pass, so no pass lookup is needed here.
-  const evidence = assembleEvidence({ lookup: { point, nowMs, passes: [] }, stac });
+  const box = cropHalfSizeKm !== undefined ? cropBox(point, cropHalfSizeKm) : undefined;
+  const evidence = assembleEvidence({ lookup: { point, nowMs, passes: [] }, stac, ...(box ? { box } : {}) });
   const newest = evidence.acquisitions.find((a) => a.imageUrl && !(optical && a.profileId === RADAR_PROFILE_ID));
   return {
     latest: newest?.imageUrl
@@ -187,13 +196,13 @@ async function withNextPass(image: LatestImage, pass: Promise<ObjectPass | null>
  * Answered entirely in the browser: the point goes to the pass worker and the
  * public archives only. `wantNextPass: false` starts no pass job at all.
  */
-export async function lookupPointImagery(point: GeoPoint, signal?: AbortSignal, options: { wantNextPass?: boolean; onImageReady?: OnImageReady; optical?: boolean } = {}): Promise<ObjectImagery> {
+export async function lookupPointImagery(point: GeoPoint, signal?: AbortSignal, options: { wantNextPass?: boolean; onImageReady?: OnImageReady; optical?: boolean; cropHalfSizeKm?: number } = {}): Promise<ObjectImagery> {
   signal?.throwIfAborted();
   const optical = options.optical === true;
-  if (options.wantNextPass === false) return { ...(await latestImageAt(point, signal, optical)), nextPass: null };
+  if (options.wantNextPass === false) return { ...(await latestImageAt(point, signal, optical, options.cropHalfSizeKm)), nextPass: null };
   const pass = nextPassAt(point, signal);
   pass.catch(() => {});
-  return withNextPass(await latestImageAt(point, signal, optical), pass, options.onImageReady, signal);
+  return withNextPass(await latestImageAt(point, signal, optical, options.cropHalfSizeKm), pass, options.onImageReady, signal);
 }
 
 /** A strategic reservoir's newest radar water-extent reading, read by its watched-site id; null when it has none. */
@@ -224,5 +233,5 @@ export async function loadObjectImagery(target: ImageryTarget, signal?: AbortSig
     }
   }
   const point = target.kind === 'point' ? target : null;
-  return lookupPointImagery(target.point, signal, { wantNextPass: !point?.ownNextPass, onImageReady, optical: point?.optical === true });
+  return lookupPointImagery(target.point, signal, { wantNextPass: !point?.ownNextPass, onImageReady, optical: point?.optical === true, cropHalfSizeKm: point?.cropHalfSizeKm });
 }

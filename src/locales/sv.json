@@ -5819,7 +5819,9 @@
         "mosaicNoLayer": "Ingen daglig mosaik är tillgänglig för denna satellit.",
         "mosaicUnavailable": "Den dagliga mosaiken laddades inte.",
         "mosaicAlt": "NASA GIBS {{source}} daglig mosaik för {{date}}"
-      }
+      },
+      "startTerminal": "Startterminal",
+      "endTerminal": "Slutterminal"
     },
     "site": {
       "heading": "Övervakad plats",

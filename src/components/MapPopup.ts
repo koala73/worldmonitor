@@ -15,7 +15,7 @@ import { parseLocalDate } from '@/utils/calendar-date';
 import { assessCorroboration, corroborationLabelHtml, evidenceFromItem } from '@/utils/corroboration-flag';
 import { isMobileDevice, getCSSColor } from '@/utils';
 import { TransitChart } from '@/utils/transit-chart';
-import { eventAnchorFor, hasImageryRow, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
+import { eventAnchorFor, evidenceDetailFor, hasImageryRow, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
 import { mountFireMosaic, renderFireDetectionPopup, type FireDetectionPopupData } from './map-popup-fire';
 import { renderHormuzBypassPopup, type HormuzBypassPopupData } from './map-popup-hormuz';
 import { ORBITAL_EVENT_COMPARE_EVENT, ORBITAL_EVIDENCE_EVENT, type OrbitalEventCompareDetail } from '@/services/orbital/evidence-event';
@@ -286,6 +286,9 @@ interface StorageFacilityPopupData {
   country: string;
   capacityDisplay: string;
   badge: string;
+  lat?: number;
+  lon?: number;
+  cropHalfSizeKm?: number;
 }
 
 interface PopupData {
@@ -403,7 +406,7 @@ export class MapPopup {
         },
         onOpenEvidence: (picked) => {
           this.hide();
-          window.dispatchEvent(new CustomEvent(ORBITAL_EVIDENCE_EVENT, { detail: picked.point }));
+          window.dispatchEvent(new CustomEvent(ORBITAL_EVIDENCE_EVENT, { detail: evidenceDetailFor(picked) }));
         },
       });
       this.disposeImagery = () => {

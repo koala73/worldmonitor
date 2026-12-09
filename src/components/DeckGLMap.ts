@@ -162,6 +162,7 @@ import { hasPremiumAccess } from '@/services/panel-gating';
 import { trackGateHit } from '@/services/analytics';
 import { MapPopup, weatherPopupContent, type PopupType } from './MapPopup';
 import { formatSceneTime } from './map-popup-imagery';
+import { normalizeCropHalfSizeKm } from '@/services/orbital/energy-imagery';
 import { fireDetectionPopupData } from './map-popup-fire';
 import { renderMilitaryVesselTooltipHtml } from './deckgl-tooltip-renderers';
 import type { GetChokepointStatusResponse } from '@/services/supply-chain';
@@ -3052,6 +3053,7 @@ export class DeckGLMap {
       id?: string; name?: string; operator?: string;
       facilityType?: string; country?: string;
       location?: { lat?: number; lon?: number };
+      cropHalfSizeKm?: number;
       capacityTwh?: number; capacityMb?: number; capacityMtpa?: number;
       evidence?: StorageEvidenceInput;
     }
@@ -3062,6 +3064,7 @@ export class DeckGLMap {
       facilityType: string;
       country: string;
       position: [number, number];
+      cropHalfSizeKm?: number;
       capacityDisplay: string;
       radius: number;
       badge: StoragePublicBadge;
@@ -3101,6 +3104,7 @@ export class DeckGLMap {
         // keep hit targets reasonable at all zoom levels.
         const radius = Math.max(6000, Math.min(26000, 5000 + Math.log(Math.max(cap, 1)) * 5500));
 
+        const cropHalfSizeKm = normalizeCropHalfSizeKm(raw.cropHalfSizeKm);
         return {
           id,
           name: raw.name || id,
@@ -3108,6 +3112,7 @@ export class DeckGLMap {
           facilityType: raw.facilityType || 'unknown',
           country: raw.country || '',
           position: [loc.lon, loc.lat] as [number, number],
+          ...(cropHalfSizeKm !== undefined ? { cropHalfSizeKm } : {}),
           capacityDisplay: capDisplay,
           radius,
           badge: deriveStoragePublicBadge(raw.evidence),
@@ -3161,6 +3166,9 @@ export class DeckGLMap {
               country: obj.country,
               capacityDisplay: obj.capacityDisplay,
               badge: obj.badge,
+              lat: obj.position[1],
+              lon: obj.position[0],
+              ...(obj.cropHalfSizeKm !== undefined ? { cropHalfSizeKm: obj.cropHalfSizeKm } : {}),
             },
             x: info.x ?? 0,
             y: info.y ?? 0,

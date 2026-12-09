@@ -83,6 +83,11 @@ export function validateRegistry(data) {
     if (!f.location || typeof f.location.lat !== 'number' || typeof f.location.lon !== 'number') return false;
     if (!isValidLatLon(f.location.lat, f.location.lon)) return false;
 
+    if (f.cropHalfSizeKm !== undefined) {
+      if (typeof f.cropHalfSizeKm !== 'number' || !Number.isFinite(f.cropHalfSizeKm) ||
+          f.cropHalfSizeKm <= 0 || f.cropHalfSizeKm > 50) return false;
+    }
+
     // Capacity must match facility-type pairing.
     const pairing = CAPACITY_FIELD_BY_TYPE[/** @type {keyof typeof CAPACITY_FIELD_BY_TYPE} */ (f.facilityType)];
     if (!pairing) return false;

@@ -18,6 +18,8 @@ import type { PointPass } from '@/services/orbital/pass-job';
 import type { EvidenceProgress, MatchedAcquisition, OrbitalEvidence } from '@/services/orbital/match';
 import { formatOrbitalTime, OrbitalWatchPage, setOrbitalDisplayZone, type OrbitalWatchState } from '@/components/OrbitalWatchPage';
 import { openOrbitalWatch } from '@/app/orbital-watch';
+import { watchOrbitalEvidence } from '@/app/orbital-route';
+import { ORBITAL_EVIDENCE_EVENT } from '@/services/orbital/evidence-event';
 
 const NOW = Date.UTC(2026, 10, 13, 12);
 const HOUR = 3_600_000;
@@ -630,5 +632,47 @@ describe('opening the lookup for a point', () => {
     evidenceMock.mockResolvedValueOnce(evidence([]));
     click('[data-action="retry"]');
     await vi.waitFor(() => expect(text()).toContain('No satellite came within reach of this point during this period.'));
+  });
+
+  it('threads cropHalfSizeKm into findArchiveEvidence, scales the hero scale bar on .ow-scale, and re-runs on extent change', async () => {
+    const { all, confirmedNew } = tiered();
+    lookupMock.mockResolvedValue(lookup(all));
+    evidenceMock.mockResolvedValue(evidence(all, { acquisitions: [acquisition(confirmedNew)] }));
+
+    openOrbitalWatch(point, null, null, { cropHalfSizeKm: 10 });
+    await vi.waitFor(() => expect(evidenceMock).toHaveBeenCalledTimes(1));
+    expect(evidenceMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ cropHalfSizeKm: 10 }));
+
+    await vi.waitFor(() => expect(sheet().querySelector('.ow-scale')).not.toBeNull());
+    const scale = sheet().querySelector<HTMLElement>('.ow-scale')!;
+    expect(scale.textContent).toBe('5 KM');
+    expect(scale.style.width).toBe('25.00%');
+    expect(scale.querySelector<HTMLElement>('.ow-scale-bar')?.style.width).toBe('');
+
+    // Reopening the same point with the same extent reuses the open sheet; a new extent triggers a fresh lookup.
+    openOrbitalWatch(point, null, null, { cropHalfSizeKm: 10 });
+    expect(lookupMock).toHaveBeenCalledTimes(1);
+
+    openOrbitalWatch(point, null, null, { cropHalfSizeKm: 6 });
+    await vi.waitFor(() => expect(evidenceMock).toHaveBeenCalledTimes(2));
+    expect(evidenceMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ cropHalfSizeKm: 6 }));
+    await vi.waitFor(() => expect(sheet().querySelector<HTMLElement>('.ow-scale')?.style.width).toBe('41.67%'));
+  });
+
+  it('forwards valid cropHalfSizeKm from ORBITAL_EVIDENCE_EVENT and drops out-of-range values', async () => {
+    const { all } = tiered();
+    lookupMock.mockResolvedValue(lookup(all));
+    evidenceMock.mockResolvedValue(evidence(all));
+
+    const stop = watchOrbitalEvidence();
+    onTestFinished(stop);
+
+    window.dispatchEvent(new CustomEvent(ORBITAL_EVIDENCE_EVENT, { detail: { lat: point.lat, lon: point.lon, cropHalfSizeKm: 8 } }));
+    await vi.waitFor(() => expect(evidenceMock).toHaveBeenCalledTimes(1));
+    expect(evidenceMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ cropHalfSizeKm: 8 }));
+
+    window.dispatchEvent(new CustomEvent(ORBITAL_EVIDENCE_EVENT, { detail: { lat: point.lat, lon: point.lon, cropHalfSizeKm: 999 } }));
+    await vi.waitFor(() => expect(evidenceMock).toHaveBeenCalledTimes(2));
+    expect(evidenceMock.mock.calls[1]?.[1]).not.toHaveProperty('cropHalfSizeKm');
   });
 });

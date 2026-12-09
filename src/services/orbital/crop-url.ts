@@ -14,6 +14,18 @@ const COORDINATE_DECIMALS = 4;
 export const DEFAULT_CROP_HALF_SIZE_KM = 3;
 export const DEFAULT_CROP_PIXELS = 512;
 
+const SCALE_BAR_STEPS_KM = [0.5, 1, 2, 5, 10, 20, 25, 50] as const;
+
+/** Picks a round scale-bar length (~20%–45% of the frame width); returns 2 km for the default 6 km crop. */
+export function scaleBarKmForWidth(cropWidthKm: number): number {
+  const maxBar = cropWidthKm * 0.45;
+  let chosen: number = SCALE_BAR_STEPS_KM[0];
+  for (const step of SCALE_BAR_STEPS_KM) {
+    if (step <= maxBar) chosen = step;
+  }
+  return chosen;
+}
+
 const round = (value: number) => Number(value.toFixed(COORDINATE_DECIMALS));
 
 /** Fixed-decimal text for a coordinate in a URL; never exponent form, so telemetry scrubbing always recognises it. */

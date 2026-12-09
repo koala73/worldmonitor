@@ -43,6 +43,15 @@ export interface StorageEvidenceInput {
 // status (#11885, #12183).
 export const STORAGE_EVIDENCE_STALENESS_DAYS = 14;
 
+/** Upper bound on per-facility satellite imagery crop half-size in km (100 km square). */
+export const MAX_CROP_HALF_SIZE_KM = 50;
+
+export function normalizeCropHalfSizeKm(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= MAX_CROP_HALF_SIZE_KM
+    ? value
+    : undefined;
+}
+
 /**
  * Derive the public badge for a single storage facility.
  *

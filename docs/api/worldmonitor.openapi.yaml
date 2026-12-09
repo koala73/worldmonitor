@@ -36396,12 +36396,7 @@ paths:
                                       "capacityMtpa": 1.5
                                       "capacityTwh": 1.5
                                       "country": "US"
-                                      "evidence":
-                                          "classifierConfidence": 0.82
-                                          "classifierVersion": "example"
-                                          "commercialState": "example"
-                                          "fillDisclosed": true
-                                          "fillSource": "example"
+                                      "cropHalfSizeKm": 1.5
                                 "fetchedAt": "2026-01-15T12:00:00Z"
                                 "upstreamUnavailable": false
                             schema:
@@ -36525,12 +36520,7 @@ paths:
                                     "capacityMtpa": 1.5
                                     "capacityTwh": 1.5
                                     "country": "US"
-                                    "evidence":
-                                        "classifierConfidence": 0.82
-                                        "classifierVersion": "example"
-                                        "commercialState": "example"
-                                        "fillDisclosed": true
-                                        "fillSource": "example"
+                                    "cropHalfSizeKm": 1.5
                                 "fetchedAt": "2026-01-15T12:00:00Z"
                                 "revisions":
                                     - "classifierVersion": "example"
@@ -66721,6 +66711,12 @@ components:
                     description: |-
                         Server-derived public badge. One of:
                            "operational" | "reduced" | "offline" | "disputed"
+                cropHalfSizeKm:
+                    type: number
+                    format: double
+                    description: |-
+                        Optional half-width in km for satellite imagery crops at large hubs whose
+                         tank clusters exceed the default 6 km square (half-size 3 km).
         worldmonitor_supply_chain_v1_StorageLatLon:
             type: object
             properties:
