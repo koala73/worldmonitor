@@ -815,6 +815,11 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
   });
 }
 
+/** A fallback whose model is quarantined or whose origin last probed offline will be skipped. */
+function fallbackStillEligible(creds: { apiUrl: string; model: string }): boolean {
+  return isModelUsable(creds.apiUrl, creds.model) && !isProviderKnownOffline(creds.apiUrl);
+}
+
 export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | null> {
   const {
     messages: rawMessages,
@@ -905,8 +910,7 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
           }))
           .find((laterCreds) => laterCreds !== null
             && new URL(laterCreds.apiUrl).origin !== new URL(creds.apiUrl).origin
-            && isModelUsable(laterCreds.apiUrl, laterCreds.model)
-            && !isProviderKnownOffline(laterCreds.apiUrl))
+            && fallbackStillEligible(laterCreds))
         : undefined;
       // Probe the fallback's origin now, while this attempt runs, so a cold
       // probe (up to 2s) is not paid out of the reserve after a timeout.
@@ -1084,7 +1088,9 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
         } else {
           record(false, { reason: timedOut ? 'timeout' : 'fetch_error' });
         }
-        if (timedOut && independentFallback) {
+        // Re-check: the early probe may have found the fallback offline while
+        // this attempt ran, and then the free OpenRouter models must still run.
+        if (timedOut && independentFallback && fallbackStillEligible(independentFallback)) {
           skipRemainingOpenRouter = true;
         }
         if (forcedProvider) return null;

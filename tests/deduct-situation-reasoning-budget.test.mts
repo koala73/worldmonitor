@@ -160,7 +160,7 @@ describe('deduct-situation LLM call', () => {
     // The paid leg stalls to its timeout, the free leg answers 429, and the
     // Anthropic leg answers after 8.5s. A probe of an origin in `offline`
     // fails, as a dead origin's would.
-    function stubStall(offline: string[] = []) {
+    function stubStall(offline: string[] = [], freeAnswers = false) {
       let now = 1_000;
       Date.now = () => now;
       const delays: number[] = [];
@@ -189,10 +189,13 @@ describe('deduct-situation LLM call', () => {
           return anthropicMessage(body.model);
         }
         if (body.model.endsWith(':free')) {
+          if (freeAnswers) return chatResponse(ANSWER, 'stop', 420);
           return new Response('{"error":{"code":429,"message":"rate-limited upstream"}}', { status: 429 });
         }
         const delay = delayBySignal.get(init?.signal as AbortSignal)!;
         paidAttemptMs.push(delay);
+        // The stall spans real time, so in-flight probes settle before it ends.
+        await new Promise((resolve) => setImmediate(resolve));
         now += delay;
         throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
       }) as typeof fetch;
@@ -238,6 +241,17 @@ describe('deduct-situation LLM call', () => {
 
       assert.deepEqual(stub.paidAttemptMs, [15_000]);
       assert.ok(!stub.attempts.some((a) => a.startsWith('api.anthropic.com')), stub.attempts.join(','));
+    });
+
+    // The early probe can learn the fallback is offline while the paid attempt
+    // runs; the free OpenRouter model must still get its turn.
+    it('tries the free model after a paid timeout when the fallback probed offline during the attempt', async () => {
+      const stub = stubStall(['api.anthropic.com'], true);
+
+      const result = await deduct(`Hormuz fallback went offline ${Date.now()}`);
+
+      assert.equal(result.provider, 'openrouter-free', JSON.stringify(result));
+      assert.deepEqual(stub.attempts, ['openrouter.ai:deepseek/deepseek-v4-flash', 'openrouter.ai:google/gemma-4-26b-a4b-it:free']);
     });
 
     it('does not cut the paid attempt short when the fallback origin last probed offline', async () => {
