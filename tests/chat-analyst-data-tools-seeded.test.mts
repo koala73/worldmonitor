@@ -1,0 +1,203 @@
+// #12162: five seeded datasets that MCP tools already in the data router serve
+// had no block: greenhouse gases and ocean and sea ice (get_climate_data),
+// supply chain pressure and the Hormuz ship monitor (get_supply_chain_data),
+// and retail fuel prices (get_economic_data). These tests pin what each block
+// says from the production snapshot captured 2026-12-09.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
+
+import {
+  ANALYST_DATA_TOOLS,
+  buildCo2Monitoring,
+  buildFuelPrices,
+  buildHormuzMonitor,
+  buildOceanIce,
+  buildSupplyChainPressure,
+  pickedBlockDefinitions,
+} from '../server/worldmonitor/intelligence/v1/chat-analyst-data-tools.ts';
+import {
+  MAX_DATASET_BLOCK_CHARS,
+  loadAnalystDatasetBlocks,
+  type DatasetBuildInput,
+  type DatasetRead,
+} from '../server/worldmonitor/intelligence/v1/chat-analyst-datasets.ts';
+import { resolveQuestionScope } from '../server/worldmonitor/intelligence/v1/chat-analyst-context.ts';
+import { normalizePhrase } from '../server/worldmonitor/intelligence/v1/chat-analyst-vocabulary.ts';
+
+const snapshot = JSON.parse(
+  readFileSync(new URL('./fixtures/analyst-data-tools-snapshot.json', import.meta.url), 'utf8'),
+) as { keys: Record<string, any> };
+
+/** 2026-12-09 09:30 UTC, half an hour after the Hormuz monitor's last poll in the snapshot. */
+const NOW = Date.UTC(2026, 11, 9, 9, 30);
+const payload = (key: string) => structuredClone(snapshot.keys[key]);
+
+function input(question: string, nowMs = NOW): DatasetBuildInput {
+  const scope = resolveQuestionScope(question, question);
+  return { scope: scope.scoped ? scope.scope : null, question: ` ${normalizePhrase(question)} `, nowMs, fetchedAt: NOW };
+}
+
+const snapshotRead = async (key: string): Promise<DatasetRead> => (key in snapshot.keys
+  ? { status: 'hit', data: structuredClone(snapshot.keys[key]), fetchedAt: NOW }
+  : { status: 'miss', data: null, fetchedAt: null });
+
+describe('the router picks the new blocks by the MCP dataset names', () => {
+  const picked = (tool: string, dataset: string) => pickedBlockDefinitions([{ tool, datasets: [dataset] }]).map((d) => d.id);
+
+  it('loads each block from its tool and dataset name', () => {
+    assert.deepEqual(picked('get_climate_data', 'co2-monitoring'), ['co2Monitoring']);
+    assert.deepEqual(picked('get_climate_data', 'ocean-ice'), ['oceanIce']);
+    assert.deepEqual(picked('get_supply_chain_data', 'gscpi'), ['supplyChainPressure']);
+    assert.deepEqual(picked('get_supply_chain_data', 'hormuz_monitor'), ['hormuzMonitor']);
+    assert.deepEqual(picked('get_economic_data', 'fuel-prices'), ['fuelPrices']);
+  });
+
+  it('keeps every new block under the size cap on the loader path, for a question with and without a place', async () => {
+    const defs = ['co2Monitoring', 'oceanIce', 'supplyChainPressure', 'hormuzMonitor', 'fuelPrices'].map((id) => ANALYST_DATA_TOOLS
+      .flatMap((t) => Object.values(t.datasets)).find((d) => d.id === id)!);
+    for (const question of ['What is going on worldwide?', 'Fuel prices in France, Germany, Italy, Spain, Poland, Greece, Austria, Belgium, Portugal, Sweden, Denmark and Finland?']) {
+      const blocks = await loadAnalystDatasetBlocks({ defs, scope: input(question).scope, question, read: snapshotRead, nowMs: NOW });
+      assert.equal(blocks.length, defs.length);
+      for (const block of blocks) {
+        assert.ok(block.text.length <= MAX_DATASET_BLOCK_CHARS, `${block.id} is ${block.text.length} characters`);
+        assert.doesNotMatch(block.text, /did not load/, block.id);
+      }
+    }
+  });
+});
+
+describe('buildCo2Monitoring', () => {
+  it('gives the Mauna Loa reading, the year-on-year change and the growth of the annual mean', () => {
+    const text = buildCo2Monitoring(payload('climate:co2-monitoring:v1'), input('What is the CO2 level now?'))!;
+    assert.match(text, /Carbon dioxide at Mauna Loa, Hawaii, daily mean for 2026-12-05: 431\.89 ppm, up 4\.77 ppm from 427\.12 ppm on the same day a year earlier, against about 280 ppm before industrialisation\./);
+    assert.match(text, /rose 2\.84 ppm from the year before to the latest full year/);
+    assert.match(text, /2026-10 426\.69 \(\+1\.82\)/);
+  });
+
+  it('says it holds no earlier methane or nitrous oxide figure, so no change is invented', () => {
+    const text = buildCo2Monitoring(payload('climate:co2-monitoring:v1'), input('Are methane levels rising?'))!;
+    assert.match(text, /methane 1936\.4 ppb, nitrous oxide 340\.0 ppb/);
+    assert.match(text, /No earlier methane or nitrous oxide figure is held here/);
+  });
+
+  it('leaves out a month whose year-earlier month was missing, rather than print a change of zero', () => {
+    const data = payload('climate:co2-monitoring:v1');
+    data.monitoring.trend12m[0].anomaly = 0;
+    const text = buildCo2Monitoring(data, input('CO2 trend'))!;
+    assert.match(text, /2025-11 426\.46, 2025-12/);
+  });
+
+  it('is null without a reading', () => {
+    assert.equal(buildCo2Monitoring({ monitoring: {} }, input('CO2')), null);
+    assert.equal(buildCo2Monitoring(null, input('CO2')), null);
+  });
+});
+
+describe('buildOceanIce', () => {
+  it('gives Arctic extent against the 1981-2010 median with the record flag, and says it holds no Antarctic figure', () => {
+    const text = buildOceanIce(payload('climate:ocean-ice:v1'), input('How much Arctic sea ice is there?'))!;
+    assert.match(text, /Arctic sea ice extent, latest daily reading: 10\.28 million km², 2\.09 million km² below the 1981-2010 median for the day; the lowest extent on record for this day of the year\./);
+    assert.match(text, /2026-12 10\.28 \(-2\.09\)/);
+    assert.match(text, /No Antarctic sea ice figure is held here\./);
+  });
+
+  it('gives sea level, ocean heat as an anomaly, and sea surface temperature against its baseline', () => {
+    const text = buildOceanIce(payload('climate:ocean-ice:v1'), input('Is the sea level rising?'))!;
+    assert.match(text, /117\.4 mm above 1993, rising about 4\.4 mm a year/);
+    assert.match(text, /228\.45 zettajoules\. It is an anomaly against NOAA's long-term climatology, not the total heat the ocean holds\./);
+    assert.match(text, /0\.61 °C above the 1971-2000 average/);
+  });
+
+  it('keeps the parts that loaded when one section of the seed failed', () => {
+    const data = payload('climate:ocean-ice:v1');
+    delete data.arctic_extent_mkm2;
+    delete data.arctic_extent_anomaly_mkm2;
+    delete data.arctic_trend;
+    const text = buildOceanIce(data, input('ocean'))!;
+    assert.doesNotMatch(text, /latest daily reading/);
+    assert.match(text, /117\.4 mm above 1993/);
+    assert.equal(buildOceanIce({}, input('ocean')), null);
+  });
+});
+
+describe('buildSupplyChainPressure', () => {
+  it('gives the latest month with the direction against the month and the year before, in words', () => {
+    const text = buildSupplyChainPressure(payload('economic:fred:v1:GSCPI:0'), input('Is supply chain pressure rising?'))!;
+    assert.match(text, /in standard deviations from its average since 1997: 0 is normal pressure/);
+    assert.match(text, /2026-11: 1\.08, down 0\.16 from 1\.24 in 2026-10 and up 1\.23 from -0\.15 a year earlier, in 2025-11\./);
+    assert.match(text, /Highest reading in the series: 4\.43 in 2021-12\./);
+    assert.match(text, /Last 12 months: 2025-12 0\.55, .*2026-11 1\.08\./);
+  });
+
+  it('is null without observations', () => {
+    assert.equal(buildSupplyChainPressure({ series: { observations: [] } }, input('gscpi')), null);
+  });
+});
+
+describe('buildHormuzMonitor', () => {
+  const data = () => payload('supply_chain:hormuz_monitor:v1');
+
+  it('gives crossings by direction and lane, and how many crossed with no track through the strait', () => {
+    const text = buildHormuzMonitor(data(), input('How many ships crossed Hormuz today?'))!;
+    assert.match(text, /Crossings in the last 24 hours: 43, 32 into the Gulf and 11 out\. Outbound by lane: Iranian 3, Omani 1, no lane identified 7\./);
+    assert.match(text, /Crossed dark, seen on one side and then the other with no track through the strait: 37 of the 43 listed crossings, both directions, unseen for 0\.5 to 525\.5 hours\./);
+    assert.match(text, /every count is a lower bound/);
+  });
+
+  it('gives each oil route against its pre-war level and says the strait row undercounts', () => {
+    const text = buildHormuzMonitor(data(), input('How much oil is leaving the Gulf?'))!;
+    assert.match(text, /- Through the strait: 0\.35 mb\/d last 24 hours, 0\.48 mb\/d 7-day average \(2% of the pre-war 20\.0\)/);
+    assert.match(text, /- Fujairah pipeline bypass loadings: 0\.00 mb\/d last 24 hours, 2\.63 mb\/d 7-day average \(219% of the pre-war 1\.2\)/);
+    assert.match(text, /- Total measured: 0\.35 mb\/d last 24 hours, 4\.82 mb\/d 7-day average \(23% of the pre-war 21\.2\)/);
+    assert.match(text, /not cargo records\. Most large tankers have crossed with AIS off/);
+    assert.match(text, /crude 0 barrels, refined and petrochemical products 348,168 barrels/);
+  });
+
+  it('names the ships on a sanctions list, and says when the check did not run', () => {
+    const text = buildHormuzMonitor(data(), input('Did sanctioned tankers cross Hormuz?'))!;
+    assert.match(text, /: 3 in the last 24 hours: FORTUNE GAS \(LPG Tanker, PA flag\), ALEXANDRA \(Oil Products Tanker, HK flag\), YOUNES \(General Cargo, GM flag\)\./);
+    const unchecked = data();
+    unchecked.hormuz.sanctionedCrossings24h = null;
+    assert.match(buildHormuzMonitor(unchecked, input('sanctioned'))!, /The sanctions check did not run for this snapshot/);
+  });
+
+  it('gives Bab el-Mandeb traffic too', () => {
+    assert.match(buildHormuzMonitor(data(), input('Bab el-Mandeb'))!, /Bab el-Mandeb, last 24 hours: 50 crossings, 29 northbound and 21 southbound; oil 11\.10 mb\/d 7-day average\./);
+  });
+
+  it('says the figures may be out of date after six hours without a poll', () => {
+    assert.doesNotMatch(buildHormuzMonitor(data(), input('Hormuz'))!, /more than 6 hours old/);
+    assert.match(buildHormuzMonitor(data(), input('Hormuz', NOW + 7 * 3_600_000))!, /more than 6 hours old/);
+  });
+
+  it('is null without the Hormuz summary', () => {
+    assert.equal(buildHormuzMonitor({ hormuz: {} }, input('Hormuz')), null);
+  });
+});
+
+describe('buildFuelPrices', () => {
+  const data = () => payload('economic:fuel-prices:v1');
+
+  it('ranks the cheapest and dearest countries for each fuel in dollars, and names the failed source', () => {
+    const text = buildFuelPrices(data(), input('Where is diesel cheapest?'))!;
+    assert.match(text, /Petrol, in US dollars per litre, of 47 countries: cheapest Qatar \$0\.58, Malaysia \$0\.82, Guatemala \$0\.91, United States \$0\.93, Taiwan \$0\.94; most expensive Norway \$2\.59, Denmark \$2\.52/);
+    assert.match(text, /Diesel, in US dollars per litre, of 47 countries: cheapest Qatar \$0\.56, Colombia \$0\.88/);
+    assert.match(text, /2026-12-01\. Sources that failed this run: Spain-Minetur\. Snapshot/);
+    assert.match(text, /Weekly changes compare with the snapshot of 2026-12-01\./);
+  });
+
+  it('gives a named country its local and dollar price, the weekly change and its own observation date', () => {
+    const text = buildFuelPrices(data(), input('What does petrol cost in Malaysia?'))!;
+    assert.match(text, /- Malaysia: petrol RON95 MYR 3\.42 \(\$0\.82\), down 2\.5% since the previous snapshot; diesel Euro5 MYR 4\.42 \(\$1\.06\), down 2\.2% since the previous snapshot \(data\.gov\.my, observed 2026-12-03\)/);
+  });
+
+  it('gives no weekly change where the row has none, and says when a country is not covered', () => {
+    assert.match(buildFuelPrices(data(), input('Fuel prices in Spain'))!, /- Spain: petrol E5 EUR 1\.50 \(\$1\.62\); diesel Diesel EUR 1\.73 \(\$1\.87\) \(energy\.ec\.europa\.eu, observed 2026-11-30\)/);
+    assert.match(buildFuelPrices(data(), input('Fuel prices in Japan'))!, /No fuel price is held here for Japan\./);
+  });
+
+  it('is null without country rows', () => {
+    assert.equal(buildFuelPrices({ countries: [] }, input('fuel')), null);
+  });
+});
