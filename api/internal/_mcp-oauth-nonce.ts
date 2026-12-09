@@ -7,6 +7,7 @@
  */
 
 import mcpOffers from '../../shared/mcp-offer-plans.generated.json';
+import productCatalog from '../../shared/product-catalog.generated.json';
 import { mcpEligibleUserKey } from '../../shared/mcp-attribution';
 import { CHATGPT_OAUTH_CLIENT_ID, isChatGptRedirectHost, mcpGrantClientSource } from '../../shared/agent-client-source.js';
 import {
@@ -78,6 +79,9 @@ export interface McpOfferPlanDetails {
   priceCents: number;
   priceUsd: number;
   priceFormatted: string;
+  standardPriceCents?: number;
+  standardPriceFormatted?: string;
+  savingsPercent?: number;
 }
 
 const MCP_OFFER_PLANS = mcpOffers.plans as Array<{
@@ -91,10 +95,35 @@ const MCP_OFFER_PLANS = mcpOffers.plans as Array<{
   currentForCheckout: boolean;
 }>;
 
+const PUBLIC_CATALOG_PLANS = productCatalog.facts.plans as Array<{
+  planKey: string;
+  tierGroup: string;
+  billingPeriod?: string;
+  price?: number;
+  selfServe: boolean;
+  currentForCheckout: boolean;
+}>;
+
 export function getMcpProOfferPlan(): McpOfferPlanDetails | null {
   const plan = MCP_OFFER_PLANS.find((candidate) => candidate.tierGroup === 'pro' && candidate.selfServe && candidate.currentForCheckout);
   if (!plan) return null;
   const priceUsd = plan.priceCents / 100;
+  const standardPlan = PUBLIC_CATALOG_PLANS.find(
+    (candidate) =>
+      candidate.tierGroup === plan.tierGroup
+      && candidate.billingPeriod === plan.billingPeriod
+      && candidate.selfServe
+      && candidate.currentForCheckout
+      && typeof candidate.price === 'number'
+      && candidate.price > 0,
+  );
+  const standardPriceCents = standardPlan && typeof standardPlan.price === 'number'
+    ? Math.round(standardPlan.price * 100)
+    : undefined;
+  const hasSavingsAnchor = standardPriceCents !== undefined && standardPriceCents > plan.priceCents;
+  const savingsPercent = hasSavingsAnchor
+    ? Math.round((1 - plan.priceCents / standardPriceCents) * 100)
+    : undefined;
   return {
     planKey: plan.planKey,
     dodoProductId: plan.dodoProductId,
@@ -104,6 +133,13 @@ export function getMcpProOfferPlan(): McpOfferPlanDetails | null {
     priceCents: plan.priceCents,
     priceUsd,
     priceFormatted: priceUsd.toFixed(2),
+    ...(hasSavingsAnchor && savingsPercent !== undefined && savingsPercent > 0
+      ? {
+          standardPriceCents,
+          standardPriceFormatted: (standardPriceCents / 100).toFixed(2),
+          savingsPercent,
+        }
+      : {}),
   };
 }
 

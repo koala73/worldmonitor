@@ -96,6 +96,10 @@ export async function run(argv, io = {}) {
   // A bare `worldmonitor` on an interactive terminal opens the dashboard; in a
   // pipe or script it keeps printing help so existing automation is unchanged.
   const interactive = io.isTTY !== undefined ? io.isTTY : Boolean(process.stdout.isTTY && process.stdin.isTTY);
+  // `--raw` text is escaped only on a terminal; a pipe gets the body verbatim.
+  const streamIsTTY = (override, stream) => override ?? io.isTTY ?? Boolean(stream.isTTY);
+  const outOptions = { ...options, terminal: streamIsTTY(io.stdoutIsTTY, process.stdout) };
+  const errOptions = { ...options, terminal: streamIsTTY(io.stderrIsTTY, process.stderr) };
   // `--help` always prints help, even after `tui` or `web`.
   const wantsTui = !options.help && (command === 'tui' || command === 'dashboard' || (!command && interactive));
   if (wantsTui) {
@@ -141,7 +145,7 @@ export async function run(argv, io = {}) {
         return { res, spec: parseBody(await res.text(), res.headers) };
       });
       if (!res.ok) {
-        stderr(`${formatOutput(spec, options)}\n`);
+        stderr(`${formatOutput(spec, errOptions)}\n`);
         if (res.status === 401) stderr(`${AUTH_HINT}\n`);
         return 1;
       }
@@ -158,29 +162,29 @@ export async function run(argv, io = {}) {
 
     if (plan.kind === 'mcp') {
       if (value && typeof value === 'object' && value.error && typeof value.error === 'object') {
-        stderr(`${formatOutput(value.error, options)}\n`);
+        stderr(`${formatOutput(value.error, errOptions)}\n`);
         if (value.error.code === MCP_AUTH_ERROR_CODE) {
           stderr(`${AUTH_HINT}\n`);
         }
         return 1;
       }
       if (!res.ok) {
-        stderr(`${formatOutput(value, options)}\n`);
+        stderr(`${formatOutput(value, errOptions)}\n`);
         if (res.status === 401) stderr(`${AUTH_HINT}\n`);
         return 1;
       }
       const result = value && typeof value === 'object' && 'result' in value ? value.result : value;
-      stdout(`${formatOutput(result, options)}\n`);
+      stdout(`${formatOutput(result, outOptions)}\n`);
       return 0;
     }
 
     // plan.kind === 'rest'
     if (!res.ok) {
-      stderr(`${formatOutput(value, options)}\n`);
+      stderr(`${formatOutput(value, errOptions)}\n`);
       if (res.status === 401) stderr(`${AUTH_HINT}\n`);
       return 1;
     }
-    stdout(`${formatOutput(value, options)}\n`);
+    stdout(`${formatOutput(value, outOptions)}\n`);
     return 0;
   } catch (err) {
     return fail(err);

@@ -139,7 +139,7 @@ jobs:
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: '24'
           cache: 'npm'
@@ -224,7 +224,7 @@ jobs:
         run: node scripts/check-rust-security-floors.mjs
 
       - name: Setup bundled Node.js runtime
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version-file: scripts/bundled-node-version
           architecture: ${{ matrix.node_arch }}
@@ -236,7 +236,7 @@ jobs:
         run: node scripts/bundle-node-runtime.mjs --target "$NODE_TARGET"
 
       - name: Restore build Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version-file: .nvmrc
 
@@ -484,32 +484,25 @@ jobs:
         if: contains(matrix.platform, 'ubuntu')
         shell: bash
         run: |
-          sudo apt-get install -y xvfb imagemagick
+          sudo apt-get install -y xvfb imagemagick bubblewrap xdg-dbus-proxy
           APPIMAGE=$(find src-tauri/target -path '*/bundle/appimage/*.AppImage' | head -1)
           if [ -z "$APPIMAGE" ]; then
             echo "::error::No AppImage found after build"
             exit 1
           fi
-          chmod +x "$APPIMAGE"
-          # Start Xvfb with known display number
           Xvfb :99 -screen 0 1440x900x24 &
           export DISPLAY=:99
           sleep 2
-          # Launch AppImage under virtual framebuffer
-          "$APPIMAGE" --no-sandbox &
-          APP_PID=$!
-          # Wait for app to render
-          sleep 15
-          # Screenshot the virtual display
-          import -window root screenshot.png || true
-          # Verify app is still running (didn't crash)
-          if kill -0 $APP_PID 2>/dev/null; then
-            echo "✅ AppImage launched successfully"
-            kill $APP_PID || true
-          else
-            echo "❌ AppImage crashed during startup"
-            exit 1
-          fi
+          # Ubuntu 24.04 limits unprivileged user namespaces through AppArmor;
+          # lift that so the sandboxed path is the one under test (#12229).
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bash scripts/smoke-linux-webkit-sandbox.sh "$APPIMAGE" sandboxed screenshot.png
+          USERNS_MAX=$(sysctl -n user.max_user_namespaces)
+          sudo sysctl -w user.max_user_namespaces=0
+          RESULT=0
+          bash scripts/smoke-linux-webkit-sandbox.sh "$APPIMAGE" unsandboxed || RESULT=$?
+          sudo sysctl -w user.max_user_namespaces="$USERNS_MAX"
+          exit "$RESULT"
 
       - name: Upload smoke test screenshot
         if: contains(matrix.platform, 'ubuntu')

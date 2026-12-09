@@ -261,10 +261,28 @@ describe('#12016 — the reply language is pinned beside the question', () => {
       '¿Cuál es la situación en el Líbano hoy?',
       '¿Por qué sube el petróleo?',
       'cual es la situacion en venezuela hoy',
+      '¿Hay terremotos recientes en Chile?',
+      'Hay terremotos recientes en Chile?',
+      '¿Está saliendo capital extranjero de Brasil?',
+      'Está saliendo capital extranjero de Brasil?',
+      '¿Y en Turquía?',
+      '¿Cómo va la economía?',
       'Wie ist die Lage in der Ukraine heute?',
       'Warum steigt der Ölpreis?',
       'Qual é a situação no Brasil hoje?',
+      'O capital estrangeiro está saindo do Brasil?',
+      'O petróleo está subindo?',
+      'Há terremotos recentes no Chile?',
+      'Como vai a economia no Brasil?',
       'Qual è la situazione in Libano oggi?',
+      "Come va l'economia in Italia?",
+      'Come va il petrolio oggi?',
+      'Che succede in Libano?',
+      "Sta salendo l'inflazione in Europa?",
+      'Perché sale il petrolio?',
+      'Dove va il petrolio?',
+      'Dove  va il petrolio?',
+      "C'è rischio di recessione?",
       'Wat is de situatie in Oekraïne vandaag?',
       'Hur är läget i Ukraina idag?',
       'Jaka jest sytuacja na Ukrainie dzisiaj?',
@@ -308,6 +326,25 @@ describe('#12016 — the reply language is pinned beside the question', () => {
       'Pas de Calais migrant crossings',
       'What is the mood in São Paulo and Düsseldorf?',
       'What does 下一步 mean in the Sudan report?',
+      'Do oil prices rise in summer?',
+      'Come in and review the Iran brief',
+      "Coup d'état risks in West Africa",
+      "L'Oréal earnings and stock price",
+      'What does "¿Hay terremotos?" mean?',
+      'do i need esta for us travel',
+      'são paulo stock exchange',
+      'Tierra del Fuego shipping lanes',
+      'Hay exports from Ukraine',
+      'hay prices in contra costa',
+      'no change in oil prices',
+      'l’aquila earthquake risk in italy',
+      'Más Madrid polling',
+      'Milei’s “¡Viva la libertad, carajo!” slogan explained',
+      'Explain "qué"',
+      'DEI AT VA?',
+      'DEI CUTS IN VA',
+      'Rita Dove VA news',
+      'Dove VA news',
       '',
     ]) {
       assert.equal(isNonEnglishQuestion(query), false, query);
@@ -668,10 +705,11 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
   // turn. Re-baselined after #12034/#12046/#12036/#12038 landed on main at
   // aaae01eff7 (~4,080 chars of system prompt; 79 of notes). The notes grew
   // by about 120 characters when the voice reminder named the substitutes
-  // the model used after #12040 (#12029).
+  // the model used after #12040 (#12029). #12105 added ~395 characters: the
+  // rule that explains a score from its score points and drivers.
   it('keeps the standing prompt small', () => {
     const { system, user } = turn('How is Japan doing right now? Give me the risk picture.');
-    assert.ok(system.length < 4080 + 500, `system prompt grew to ${system.length} characters`);
+    assert.ok(system.length < 4080 + 500 + 420, `system prompt grew to ${system.length} characters`);
     const between = notes(user).join('\n');
     // +200 for the #12103 gap rule, which describes the behaviour instead of handing over a sentence.
     assert.ok(between.length < 79 + 720, `notes beside the question grew to ${between.length} characters`);

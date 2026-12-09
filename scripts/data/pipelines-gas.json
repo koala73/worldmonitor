@@ -750,19 +750,16 @@
         "lon": 35.67
       },
       "evidence": {
-        "physicalState": "offline",
+        "physicalState": "reduced",
         "physicalStateSource": "press",
-        "operatorStatement": null,
-        "commercialState": "suspended",
-        "sanctionRefs": [
-          {
-            "authority": "US",
-            "listId": "Caesar Act (Syria)",
-            "date": "2020-06-17",
-            "url": "https://www.congress.gov/bill/116th-congress/house-bill/31"
-          }
-        ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "operatorStatement": {
+          "text": "Lebanon Gas and Oil reported on 22 November 2026 that actual Jordanian gas deliveries stand at about one million cubic metres per day against the four million in the original agreement, and that starting deliveries to Lebanon in the second quarter of 2027 remains a target.",
+          "url": "https://lebanongasoil.com/two-million-cubic-metres-of-gas-daily-for-lebanon-could-jordan-revive-the-arab-energy-corridor/",
+          "date": "2026-11-22"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "lastEvidenceUpdate": "2026-11-22T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.85
       }
@@ -887,12 +884,16 @@
         "lon": -1.27
       },
       "evidence": {
-        "physicalState": "reduced",
+        "physicalState": "flowing",
         "physicalStateSource": "press",
-        "operatorStatement": "Chronic feedgas shortages from Nigerian domestic demand + recurring vandalism of Escravos-Lagos feeder have kept WAGP throughput intermittent since 2012 per GhanaWeb / Reuters coverage and operator WAPCo status notices.",
+        "operatorStatement": {
+          "text": "WAPCo Managing Director Abiodun Bodunrin said on 16 June 2026 that 2025 was the pipeline's best year since 2011 (+20% deliveries) and Q1 2026 throughput averaged 257,000 MMBtu/d with peaks near 315,000 MMBtu/d.",
+          "url": "https://www.ghanaweb.com/GhanaHomePage/business/WAPCo-signals-new-phase-for-regional-energy-integration-2039322",
+          "date": "2026-06-16"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-06-16T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.78
       }
@@ -1081,10 +1082,14 @@
         "lon": 47.8
       },
       "evidence": {
-        "physicalState": "reduced",
+        "physicalState": "offline",
         "physicalStateSource": "press",
-        "operatorStatement": null,
-        "commercialState": "under_contract",
+        "operatorStatement": {
+          "text": "Iraqi News reported on 8 December 2026, citing Iraqi Electricity Ministry sources, that Iran abruptly halted gas supplies to Iraq amid winter domestic demand after flows had already fallen to about 10 MMcm/d.",
+          "url": "https://www.iraqinews.com/iraq/iran-abruptly-suspends-gas-supplies-to-iraq/",
+          "date": "2026-12-08"
+        },
+        "commercialState": "suspended",
         "sanctionRefs": [
           {
             "authority": "US",
@@ -1093,7 +1098,7 @@
             "url": "https://home.treasury.gov/policy-issues/financial-sanctions/sanctions-programs-and-country-information/iran-sanctions"
           }
         ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-08T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.78
       }
@@ -1123,10 +1128,14 @@
       "evidence": {
         "physicalState": "reduced",
         "physicalStateSource": "press",
-        "operatorStatement": "Gazprom terminated Turkmen imports in 2016 over price dispute; limited 2019+ reactivation at well below nameplate per Reuters and TASS coverage.",
+        "operatorStatement": {
+          "text": "AK&M reported on 8 December 2026, citing Gazprom, that Russia and Kazakhstan reviewed reverse-mode Russian gas transit to Uzbekistan via the Central Asia-Center system; traditional northbound Turkmen exports ceased in mid-2024, leaving overall utilization far below nameplate.",
+          "url": "https://www.akm.ru/eng/news/russia-and-kazakhstan-discussed-the-development-of-cooperation-in-the-gas-industry/",
+          "date": "2026-12-08"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-08T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.75
       }
@@ -1244,11 +1253,15 @@
       },
       "evidence": {
         "physicalState": "reduced",
-        "physicalStateSource": "press",
-        "operatorStatement": "Bolivian upstream output declining since 2018; YPFB-CIESA exports fell from 22 MMcm/d to <14 MMcm/d by 2023 per IEA Gas Market Report + BNamericas coverage.",
+        "physicalStateSource": "operator",
+        "operatorStatement": {
+          "text": "Regular Bolivian gas exports to Argentina ended in September 2024; YPFB reported on 7 December 2026 that nine transit contracts running October 2026 to April 2027 move Argentine gas north through Bolivia to Brazil at a projected 1.3-2.0 MMcm/d, well below historical nameplate capacity.",
+          "url": "https://www.ypfb.gob.bo/pagina-notas-de-prensa",
+          "date": "2026-12-07"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-07T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.78
       }
@@ -1276,9 +1289,9 @@
         "physicalState": "offline",
         "physicalStateSource": "press",
         "operatorStatement": {
-          "text": "Exports halted 2015; both sides have floated restarts but no flows recorded in recent GIE / industry data.",
-          "url": "https://www.tgi.com.co/",
-          "date": "2015-08-01"
+          "text": "Latin Times reported on 8 December 2026 that Ecopetrol and PDVSA completed a joint diagnostic of the Antonio Ricaurte pipeline, which has been out of service since 2015, while no U.S. OFAC license has been granted to resume flows.",
+          "url": "https://www.latintimes.com/ecopetrol-pdvsa-diagnostico-gasoducto-antonio-ricaurte-602392",
+          "date": "2026-12-08"
         },
         "commercialState": "suspended",
         "sanctionRefs": [
@@ -1289,7 +1302,7 @@
             "url": "https://home.treasury.gov/policy-issues/financial-sanctions/sanctions-programs-and-country-information/venezuela-related-sanctions"
           }
         ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-08T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.85
       }
@@ -1932,12 +1945,16 @@
         "lon": 3.37
       },
       "evidence": {
-        "physicalState": "reduced",
+        "physicalState": "flowing",
         "physicalStateSource": "press",
-        "operatorStatement": "Regular pipeline vandalism and NNPC/Chevron force-majeure declarations (2020-2024) per NNPC press releases + Reuters Lagos coverage.",
+        "operatorStatement": {
+          "text": "The Guardian Nigeria reported on 21 January 2026, citing Nigeria's Decade of Gas Office, that the Escravos-Lagos Pipeline System recorded over 90% availability in 2025 following NNPC Ltd's December 2025 restoration to full operations.",
+          "url": "https://guardian.ng/energy/decade-of-gas-gains-traction-with-higher-output-investments/",
+          "date": "2026-01-21"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-01-21T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.75
       }
@@ -2118,10 +2135,14 @@
       "evidence": {
         "physicalState": "reduced",
         "physicalStateSource": "press",
-        "operatorStatement": "Direct Nord Stream 1 continuation; flows reduced to zero post-Sep-2022 sabotage per OPAL operator notice + BBC coverage.",
+        "operatorStatement": {
+          "text": "Berliner Zeitung reported on 25 November 2026 that about 400 km of the OPAL and JAGAL lines have been unavailable for natural-gas transport since December 2025, after GASCADE switched those sections to hydrogen.",
+          "url": "https://www.berliner-zeitung.de/article/400-kilometer-erdgasleitung-weggefallen-reicht-das-netz-in-ostdeutschland-bei-extremkaelte-10631458",
+          "date": "2026-11-25"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-11-25T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.8
       }
@@ -2146,23 +2167,16 @@
         "lon": 14.03
       },
       "evidence": {
-        "physicalState": "offline",
-        "physicalStateSource": "press",
+        "physicalState": "flowing",
+        "physicalStateSource": "operator",
         "operatorStatement": {
-          "text": "Built to carry Nord Stream 2 volumes into Central/Southern Europe; never reached commercial operation after NS2 certification was halted (Feb 2022) and NS2 was damaged (Sep 2022). Pipeline physically complete but dormant.",
-          "url": "https://www.eugal.de/en/",
-          "date": "2022-02-22"
+          "text": "EUGAL has operated commercially since April 2021 and links Mukran LNG via OAL/Lubmin to the German-Czech border; GASCADE reported non-zero physical exit flow at VIP Brandov on every gas day from 24 November to 7 December 2026 (67,609,320 kWh/d on 7 December 2026).",
+          "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=DE-TSO-0001&pointKey=ITP-00537&directionKey=exit&from=2026-11-24&to=2026-12-08&periodType=day&indicator=Physical%20Flow&limit=-1",
+          "date": "2026-12-07"
         },
-        "commercialState": "suspended",
-        "sanctionRefs": [
-          {
-            "authority": "EU",
-            "listId": "2022/1269 (energy sanctions package 8)",
-            "date": "2022-10-06",
-            "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32022R1269"
-          }
-        ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "lastEvidenceUpdate": "2026-12-07T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.88
       }
@@ -2218,8 +2232,12 @@
       },
       "evidence": {
         "physicalState": "reduced",
-        "physicalStateSource": "press",
-        "operatorStatement": null,
+        "physicalStateSource": "operator",
+        "operatorStatement": {
+          "text": "TAG GmbH reported Austria-to-Italy physical exit flows at Arnoldstein/Tarvisio ranging from 0.0 to 329.0 GWh/d across gas days 24 November to 8 December 2026 (averaging 126.5 GWh/d, ~11% of its 41 bcm/yr design capacity, with 84.1 GWh/d on 8 December 2026).",
+          "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=AT-TSO-0003&pointKey=ITP-00040&directionKey=exit&from=2026-11-24&to=2026-12-08&periodType=day&indicator=Physical%20Flow&limit=-1",
+          "date": "2026-12-08"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [
           {
@@ -2229,7 +2247,7 @@
             "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32022R1269"
           }
         ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-08T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.82
       }

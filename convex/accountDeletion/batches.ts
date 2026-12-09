@@ -496,12 +496,19 @@ async function collectGrantIds(
     .take(ERASE_WRITE_BUDGET);
   for (const grant of asInvitee) grants.push(grant);
 
+  // A grant accepted by another account keeps the address it was sent to,
+  // which its holder may have since given up: it is their seat, not this
+  // account's (the rule the export and the Enterprise invite sweep apply).
   if (deletion.verifiedEmail) {
     const byEmail = await ctx.db
       .query("businessProGrants")
       .withIndex("by_inviteeEmail", (q) =>
         q.eq("inviteeEmail", deletion.verifiedEmail!),
       )
+      .filter((q) => q.or(
+        q.eq(q.field("inviteeUserId"), undefined),
+        q.eq(q.field("inviteeUserId"), deletion.userId),
+      ))
       .take(ERASE_WRITE_BUDGET);
     for (const grant of byEmail) grants.push(grant);
   }

@@ -82,8 +82,8 @@ Monitor availability via UptimeRobot / Better Stack with `?compact=1` and alert 
   "dataStatus": "OK",
   "checkedAt": "2026-08-07T12:00:00Z",
   "summary": {
-    "total": 451,
-    "ok": 450,
+    "total": 452,
+    "ok": 451,
     "warn": 0,
     "containedWarn": 0,
     "onDemandWarn": 1,
@@ -145,7 +145,7 @@ Geo-IP echo: returns `{ "country": "<ISO2>" }` derived from the CDN's country he
 
 ### `GET /api/reverse-geocode?lat=40.7&lon=-74.0`
 
-Reverse geocodes a lat/lon to the nearest country + city via OpenStreetMap Nominatim. Results are cached on a 0.001-degree grid for seven days, and the route is limited to 60 req/min/IP.
+Reverse geocodes a lat/lon to the nearest country + city via OpenStreetMap Nominatim. Results are cached on a 0.001-degree grid for seven days, and the route is limited to 60 req/min/IP, of which at most 10 per minute may be cache misses that reach Nominatim.
 
 ## Account & session helpers
 

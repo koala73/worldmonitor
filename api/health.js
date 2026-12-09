@@ -576,6 +576,10 @@ const STANDALONE_KEYS = {
   // temporal-anomaly rebuilds instead of the 2-5 MB canonical payload. Same
   // single-payload shape as militaryCii; health checks existence + freshness.
   wildfiresSummary:      'wildfire:fires-summary:v1',
+  // Derived by both UCDP writers (ais-relay.cjs, seed-ucdp-events.mjs) from
+  // the window's `classificationDays` (#12132): per-country monthly events and UCDP best-estimate deaths so
+  // WM Analyst can answer country totals without reading the ~1.5 MB key.
+  ucdpCountryMonths:     'conflict:ucdp-country-months:v1',
   globalTendersSam:             'economic:global-tenders:v1:source:sam',
   globalTendersTed:             'economic:global-tenders:v1:source:ted',
   globalTendersContractsFinder: 'economic:global-tenders:v1:source:contracts-finder',
@@ -754,7 +758,7 @@ const STANDALONE_KEYS = {
   // Atomic country evidence + derived five-factor results (#6441). The public
   // API and MCP service read this key only; no request-time source fan-out.
   scorecardFiveFactor:       'scorecard:five-factor:v1',
-  resilienceRanking:        'resilience:ranking:v29',
+  resilienceRanking:        'resilience:ranking:v30',
   productCatalog:           'product-catalog:v3',
   energySpineCountries:     'energy:spine:v1:_countries',
   energyExposure:           'energy:exposure:v1:index',
@@ -801,7 +805,7 @@ const STANDALONE_KEYS = {
   regionalEnergyNosbih:  'energy:regional:nosbih:v1',
   regionalEnergyMepso:   'energy:regional:mepso:v1',
   regionalEnergyOsinergmin: 'energy:regional:osinergmin:v1',
-  resilienceIntervals:      'resilience:intervals:v12:US',
+  resilienceIntervals:      'resilience:intervals:v13:US',
   sprPolicies:              'energy:spr-policies:v1',
   pipelinesGas:             'energy:pipelines:gas:v1',
   pipelinesOil:             'energy:pipelines:oil:v1',
@@ -1093,14 +1097,16 @@ const SEED_META = {
         successAtField: 'lastSourceSuccessAt',
         failureCodePattern: /^NHC_(POINT_REQUEST_FAILED|POINT_RESPONSE_INVALID)$/,
       },
-      // WORLDMONITOR-1AG: a single GDACS type or EONET miss whose validated
-      // records are retained (9h / 18h) is pending, not an incident; the second
-      // consecutive miss alarms. Requires a per-source failure clock on every
-      // failed source, so an unretained source, an NHC failure in the same run,
-      // or every source failing at once alarms on the first miss.
+      // WORLDMONITOR-1AG: a GDACS type or EONET miss whose validated records are
+      // retained (9h / 18h) is pending until 4 consecutive misses (~2h), 6h of
+      // remaining retention, or the 150-min pending window (3 misses + 1 deploy-
+      // killed run + jitter). Requires a per-source failure clock on every failed
+      // source, so an unretained source, an NHC failure in the same run, or every
+      // source failing at once alarms on the first miss.
       {
-        warnAfterConsecutive: 2,
-        maxPendingMin: 60, // the next */30 run settles a single miss, as for NHC above
+        warnAfterConsecutive: 4,
+        maxPendingMin: 150,
+        minRemainingRetentionMin: 360,
         successAtField: 'lastSourceSuccessAt',
         sources: ['gdacs:EQ', 'gdacs:TC', 'gdacs:FL', 'gdacs:VO', 'gdacs:DR', 'gdacs:WF', 'eonet'],
         failureCodePattern: /^(GDACS_TYPE_COVERAGE_INCOMPLETE|EONET_SOURCE_FAILED)$/,
@@ -1364,6 +1370,17 @@ const SEED_META = {
   iranEvents:       { key: 'seed-meta:conflict:iran-events',      maxStaleMin: 45 }, // ais-relay Middle East strike loop (Telegram + GDELT) every 10min; 45 = 4 missed ticks. The relay withholds seed-meta when the Telegram poll is stale or the classifier fails, so either outage turns STALE_SEED rather than reading a frozen feed as fresh.
   ucdpEvents:       { key: 'seed-meta:conflict:ucdp-events',      maxStaleMin: 420 },
   ucdpEventsBootstrap: { key: 'seed-meta:conflict:ucdp-events-bootstrap', maxStaleMin: 420 }, // Same cron. Monitored separately because the bootstrap tier now hydrates from the compact projection, and a transform/write failure there must not hide behind a healthy canonical key (#5300).
+  ucdpCountryMonths: {
+    key: 'seed-meta:conflict:ucdp-country-months',
+    maxStaleMin: 420,
+    activationKey: 'seed-activated:conflict:ucdp-country-months',
+    cutover: {
+      mode: 'activation-marker',
+      fromKey: null,
+      issue: 12132,
+      activationKey: 'seed-activated:conflict:ucdp-country-months',
+    },
+  },
   acledIntel:       { key: 'seed-meta:conflict:acled-intel',      maxStaleMin: 38 }, // conflict:acled:v1:all:0:0, now ACLED-or-GDELT fallback for the forecast EMA input (#5099).
   militaryFlights:  { key: 'seed-meta:military:flights',           maxStaleMin: 30 }, // cron ~10min (LIVE_TTL=600s); 30min = 3x interval,
   // These are late-stage outputs of the same ~10min seeder. Keep their
@@ -2786,9 +2803,13 @@ const SEED_META = {
     },
   },
   sprPolicies:          { key: 'seed-meta:energy:spr-policies',         maxStaleMin: 60 * 24 * 400 }, // 400 days; static registry, same cadence as chokepoint baselines
-  pipelinesGas:         { key: 'seed-meta:energy:pipelines-gas',        maxStaleMin: 20_160 }, // 14d — weekly cron (7d) × 2 headroom
-  pipelinesOil:         { key: 'seed-meta:energy:pipelines-oil',        maxStaleMin: 20_160 }, // 14d — same seed-pipelines.mjs publishes both keys
-  storageFacilities:    { key: 'seed-meta:energy:storage-facilities',   maxStaleMin: 20_160 }, // 14d — weekly cron (7d) × 2 headroom
+  // Evidence age is hand-curation age, not seeder health: the rows re-verify
+  // on no schedule, and the Energy Atlas badges already show DISPUTED once a
+  // REDUCED / OFFLINE claim's evidence passes 14 days. Report the age, never
+  // grade it (#12183).
+  pipelinesGas:         { key: 'seed-meta:energy:pipelines-gas',        maxStaleMin: 20_160, contentAgeInformational: true }, // 14d — weekly cron (7d) × 2 headroom
+  pipelinesOil:         { key: 'seed-meta:energy:pipelines-oil',        maxStaleMin: 20_160, contentAgeInformational: true }, // 14d — same seed-pipelines.mjs publishes both keys
+  storageFacilities:    { key: 'seed-meta:energy:storage-facilities',   maxStaleMin: 20_160, contentAgeInformational: true }, // 14d — weekly cron (7d) × 2 headroom
   fuelShortages:        { key: 'seed-meta:energy:fuel-shortages',       maxStaleMin: 2880 },   // 2d — daily cron × 2 headroom
   energyDisruptions:    { key: 'seed-meta:energy:disruptions',          maxStaleMin: 20_160 }, // 14d — weekly cron × 2 headroom
   energyCrisisPolicies: { key: 'seed-meta:energy:crisis-policies',      maxStaleMin: 60 * 24 * 400 }, // static data, ~400d TTL matches seeder
@@ -3208,6 +3229,10 @@ const ON_DEMAND_KEYS = new Set([
   // seed-fire-detections' next 10-minute tick writes the key. The seeder SETs
   // the durable marker on every successful publish; strict from then on.
   'wildfiresSummary',
+  // Deployment-order bridge (#12132): Vercel can ship the reader before the
+  // next 6h UCDP tick writes the country-months key. Both UCDP writers SET the
+  // durable marker on every successful publish; strict from then on.
+  'ucdpCountryMonths',
   // Deployment-order bridge. The worker writes a permanent activation marker
   // on its first healthy loop report; absence becomes strict immediately after.
   'companyMonitoringWorker',
@@ -3501,6 +3526,9 @@ const ACTIVATION_MARKERS = {
   // Written by scripts/seed-fire-detections.mjs in runSeed's afterFreshness hook,
   // after the summary extra key and the canonical seed-meta (#9509).
   wildfiresSummary: SEED_META.wildfiresSummary.activationKey,
+  // Written by both UCDP writers (ais-relay.cjs, seed-ucdp-events.mjs) after
+  // publishing conflict:ucdp-country-months:v1 and its seed-meta (#12132).
+  ucdpCountryMonths: SEED_META.ucdpCountryMonths.activationKey,
   usCpiMonthly: SEED_META.usCpiMonthly.activationKey,
   usTreasuryParYield: SEED_META.usTreasuryParYield.activationKey,
   usInterestRates: SEED_META.usInterestRates.activationKey,
@@ -4056,6 +4084,10 @@ const ZERO_RECORD_DATA_OK_KEYS = new Set([
   // disruptions. The seeder always publishes {alerts:[]}, so a missing
   // canonical key is still EMPTY (crit).
   'ttcAlerts',
+  // seed-correlation runs with zeroIsValid when every domain had complete fresh
+  // upstream inputs and still scored zero cards (calm state), while incomplete
+  // zero-card runs still fail validation. A missing key stays EMPTY (crit).
+  'correlationCards',
 ]);
 
 // Cascade groups: if any key in the group has data, all empty siblings are OK.
@@ -4330,8 +4362,11 @@ function projectSourceFailure(meta, policy, now, maxStaleMin) {
     const success = meta[policy.successAtField || 'fetchedAt'];
     const validEpisode = [first, attempt, success].every((value) => Number.isSafeInteger(value) && value > 0)
       && success <= first && first <= attempt && attempt <= now;
+    const retentionBound = policy.sources && policy.minRemainingRetentionMin != null
+      ? retainedUntil - policy.minRemainingRetentionMin * 60_000
+      : Math.min(success + maxStaleMin * 60_000, retainedUntil);
     const deadline = validEpisode
-      ? Math.min(first + policy.maxPendingMin * 60_000, success + maxStaleMin * 60_000, retainedUntil)
+      ? Math.min(first + policy.maxPendingMin * 60_000, retentionBound)
       : NaN;
     pending = pending && parseFiniteRecordCount(meta.count ?? meta.recordCount) > 0
       && Number.isFinite(deadline) && now < deadline;
@@ -4467,7 +4502,14 @@ function readSeedMeta(seedCfg, keyMetaValues, keyMetaErrors, now) {
   // Shared assessor (api/_content-age.js) owns the rule so this endpoint and
   // MCP's evaluateFreshness cannot drift on parsing, the future-dated rule, or
   // re-aging — the same reason buildContentFreshnessAssessment is shared below.
-  const contentAge = assessContentAge(meta, now);
+  const assessedContentAge = assessContentAge(meta, now);
+  // `contentAgeInformational` keeps the age on the wire but never grades it.
+  // Health reports whether a producer runs and reads its inputs; content age
+  // that measures curation quality rather than a broken feed must not set a
+  // status or open a stale-content grace window (#12183).
+  const contentAge = assessedContentAge && seedCfg.contentAgeInformational === true
+    ? { ...assessedContentAge, contentStale: false, preWarning: null, informational: true }
+    : assessedContentAge;
   // The shared assessment owns validation, fail-closed activation semantics,
   // and exact millisecond re-aging. This endpoint keeps only its status and
   // response-shaping concerns local.
@@ -5116,6 +5158,7 @@ function classifyKey(name, redisKey, opts, ctx) {
   if (contentAge) {
     entry.contentAgeMin = contentAge.contentAgeMin;          // null when contentMeta returned null
     entry.maxContentAgeMin = contentAge.maxContentAgeMin;
+    if (contentAge.informational) entry.contentAgeInformational = true;
     if (status === 'CONTENT_AGE_PREWARNING' && contentAge.preWarning) {
       entry.warnAtContentAgeMin = contentAge.preWarning.warnAtContentAgeMin;
       entry.contentAgeRemainingMin = contentAge.preWarning.remainingContentAgeMin;

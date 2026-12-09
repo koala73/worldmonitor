@@ -193,7 +193,7 @@ World Monitor 桌面端使用一个运行时配置 schema，具备按功能切�
 
 ### 动态端口分配
 
-sidecar 默认使用端口 46123，但会优雅地处理 `EADDRINUSE` —— 如果端口被占用（另一个 World Monitor 实例，或任何其他进程），sidecar 会绑定到端口 0 并让 OS 分配一个可用的临时端口。实际绑定的端口会写入一个端口文件（日志目录中的 `sidecar.port`），Rust 宿主在启动时轮询该文件（100 毫秒间隔，5 秒超时）。前端在运行时通过 `get_local_api_port` IPC 命令发现端口，`runtime.ts` 中的 `getApiBaseUrl()` 是规范的访问器 —— 禁止在前端代码中硬编码端口 46123。CSP 的 `connect-src` 指令使用 `http://127.0.0.1:*` 以适配任意端口。
+sidecar 默认使用端口 46123，但会优雅地处理 `EADDRINUSE` —— 如果端口被占用（另一个 World Monitor 实例，或任何其他进程），sidecar 会绑定到端口 0 并让 OS 分配一个可用的临时端口。sidecar 在其 stdout 管道上以一行文本报告实际绑定的端口，只有 Rust 宿主读取该管道；这一行附带以会话令牌为密钥、覆盖每次启动的随机数和端口的 HMAC 签名。宿主最多等待 5 秒，只接受签名验证通过的行，且从不回退到默认端口。它不使用日志目录中的文件，因为同一操作系统用户的任何进程都可以抢先写入伪造端口并获得令牌。前端在运行时通过 `get_local_api_port` IPC 命令发现端口，`runtime.ts` 中的 `getApiBaseUrl()` 是规范的访问器 —— 禁止在前端代码中硬编码端口 46123。CSP 的 `connect-src` 指令使用 `http://127.0.0.1:*` 以适配任意端口。
 
 ### 本地 RSS 代理
 

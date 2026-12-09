@@ -4,6 +4,15 @@ All notable changes to World Monitor are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **The energy shock scenario is now a PRO feature**: `GET /api/intelligence/v1/compute-energy-shock` and the Shock Scenario widget in the country Energy section require a PRO plan. The scenario is the model the PRO country cost shock reports from, and it was readable without a plan. Calls without PRO access return `401` or `403`.
+
+### Security
+
+- **The Linux desktop app runs web content in WebKit's bubblewrap sandbox** (#12229). The AppImage and other Linux builds never enabled it, so a WebKit exploit ran with the user's full access. The app now turns it on when bubblewrap can create the namespaces it needs, and otherwise runs as before and records why in `desktop.log`. Setting `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` keeps it off.
+- **`worldmonitor web` no longer runs a dev server from a folder it finds by searching the current directory** (npm `worldmonitor` 0.2.3). The installed CLI walked up from the working directory and ran `npm run dev` in any folder whose `package.json` was named `world-monitor` next to a `vite.config.ts`, with the user's full environment, including `WORLDMONITOR_API_KEY`. It now starts a dev server only for the checkout the CLI itself runs from (`node cli/bin/worldmonitor.mjs web`) and opens the hosted dashboard everywhere else.
+
 ## [2.11.11] - 2026-12-07
 
 ### Added

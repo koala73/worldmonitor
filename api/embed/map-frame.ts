@@ -158,24 +158,19 @@ export async function handleEmbedMapFrame(
   const sharedLayers = classifyPublicEmbedFrameRequest(req.url, req.method);
 
   let tier: EmbedMapFrameTier = 'free';
-  let principalUserId: string | undefined;
   if (sharedLayers === null) {
     const claims = await deps.verifyGrant(grantFromHeaders(req.headers));
     // An absent or expired grant is not an error: it drops to the free tier,
     // which is what the frame renders while it re-mints. A grant minted for a
     // different panel does not unlock this one.
-    if (claims && claims.panel === 'map') {
-      tier = 'keyed';
-      principalUserId = claims.accountId;
-    }
+    if (claims && claims.panel === 'map') tier = 'keyed';
   }
 
-  const limited = await deps.checkRateLimit(
-    req,
-    EMBED_MAP_FRAME_PATH,
-    cors,
-    principalUserId ? { principalUserId } : {},
-  );
+  // Both tiers are metered on the caller's IP. A grant is not a principal: the
+  // wme_ key that mints it is published in the partner's HTML, so anyone can
+  // hold one for any partner. Charging the partner's account would let one
+  // source fill that account's bucket and freeze every display it owns.
+  const limited = await deps.checkRateLimit(req, EMBED_MAP_FRAME_PATH, cors);
   if (limited) return limited;
 
   const url = new URL(req.url);

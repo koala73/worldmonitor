@@ -80,6 +80,7 @@ import { describePublisherRoster, renderPublisherRosterElement } from './news/pu
 import { decodeHtmlEntities } from '@/utils/html-entities';
 import { renderFollowButton } from '@/utils/follow-button';
 import { renderNotifyCountryLink } from '@/utils/notify-country-link';
+import { createCountryBriefSoftWall } from './CountryBriefSoftWall';
 import { ASSUMED_ROUTE_BASIS, MEASURED_LNG_BASIS, SUPPORTED_GAS_MODEL_BASES, lngSharePct, lngWindowLabel } from '@/utils/gas-model-basis';
 import { countryEvidenceMarkdownArtifact } from '@/utils/export';
 import { attemptWebCountryDownload, countryDownloadMessage, type CountryTextDownload } from '@/utils/country-text-download';
@@ -101,6 +102,7 @@ const DEPENDENCY_FLAG_LABELS: Record<string, { text: string; cls: string }> = {
   DEPENDENCY_FLAG_DIVERSIFIABLE:            { text: 'Diversifiable',   cls: 'cdp-dep-ok' },
 };
 import { toApiUrl } from '@/services/runtime';
+import { premiumFetch } from '@/services/premium-fetch';
 import type { ComputeEnergyShockScenarioResponse, CrudeShareBaseline, ImageryChangeContext, ProductImpact, RegionalEnergyFeed } from '@/generated/client/worldmonitor/intelligence/v1/service_client';
 import { IMAGERY_CONTEXT_EXCLUSION, IMAGERY_CONTEXT_METHODOLOGY_HREF, imageryChangeSummary } from './_risk-imagery-context';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
@@ -205,6 +207,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
   private briefBody: HTMLElement | null = null;
   private timelineBody: HTMLElement | null = null;
   private intelMemoryBody: HTMLElement | null = null;
+  private shockScenarioWidget: HTMLElement | null = null;
   private intelMemory: CountryIntelMemory | null = null;
   private intelMemorySignalCleanup: (() => void) | null = null;
   private scoreCard: HTMLElement | null = null;
@@ -258,6 +261,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
   // Sibling teardown for the U8 "Notify me about this country" sub-action
   // mounted alongside the FollowButton. Same lifecycle constraints.
   private notifyLinkTeardown: (() => void) | null = null;
+  private softWallAuthUnsub: (() => void) | null = null;
 
   private readonly handleGlobalKeydown = (event: KeyboardEvent): void => {
     if (!this.panel.classList.contains('active')) return;
@@ -847,6 +851,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         ? this.makeLoading(t('countryBrief.intelMemory.loading'))
         : this.makeProLocked(t('countryBrief.intelMemory.proLocked')));
     }
+    if (this.shockScenarioWidget?.isConnected) this.shockScenarioWidget.replaceWith(this.renderShockScenarioWidget());
     if (hasAccess && this.currentCode) {
       if (this.foodStocksBody) void this.renderFoodStocks(this.currentCode, this.foodStocksBody);
       if (this.demographicsBody) void this.renderDemographicsCapability(this.currentCode, this.demographicsBody);
@@ -1862,7 +1867,9 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         const row = this.el('div', '');
         row.style.cssText = 'font-size:calc(12px * var(--wm-panel-effective-scale, 1));margin-bottom:4px';
         const deltaSign = data.gasStorageChange1d >= 0 ? '+' : '';
-        row.textContent = `EU Gas Storage: ${data.gasStorageFillPct.toFixed(1)}% (${deltaSign}${data.gasStorageChange1d.toFixed(1)}% today, ${data.gasStorageTrend}) as of ${data.gasStorageDate}`;
+        // Trend 'unknown' means no consecutive gas day to diff; the RPC sends that change as 0.
+        const delta = data.gasStorageTrend === 'unknown' ? '' : `${deltaSign}${data.gasStorageChange1d.toFixed(1)} pp today, `;
+        row.textContent = `EU Gas Storage: ${data.gasStorageFillPct.toFixed(1)}% (${delta}${data.gasStorageTrend}) as of ${data.gasStorageDate}`;
         section.append(row);
       }
 
@@ -2348,9 +2355,18 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
   private renderShockScenarioWidget(): HTMLElement {
     const wrapper = this.el('div', '');
     wrapper.style.cssText = 'margin-top:12px;border-top:1px solid #374151;padding-top:10px';
+    // syncCountryPremiumSectionsAccess swaps this element when access changes.
+    this.shockScenarioWidget = wrapper;
 
     const title = this.el('div', 'cdp-subtitle', 'Shock Scenario');
     wrapper.append(title);
+
+    if (!this.canRequestPremium()) {
+      const gateEl = this.makeProLocked('Upgrade to PRO for energy shock scenarios');
+      gateEl.addEventListener('click', () => trackGateHit('energy-shock-scenario'), { once: true });
+      wrapper.append(gateEl);
+      return wrapper;
+    }
 
     const controls = this.el('div', '');
     controls.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px';
@@ -2412,7 +2428,7 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
       coverageBadge.textContent = '';
 
       const url = (this.source?.mode === 'host' ? (path: string) => `https://www.worldmonitor.app${path}` : toApiUrl)(`/api/intelligence/v1/compute-energy-shock?country_code=${encodeURIComponent(code)}&chokepoint_id=${encodeURIComponent(chokepoint)}&disruption_pct=${disruption}&fuel_mode=${encodeURIComponent(fuelModeSelect.value)}`);
-      (this.source?.fetch ?? globalThis.fetch)(url, { signal: this.signal })
+      (this.source?.fetch ?? premiumFetch)(url, { signal: this.signal })
         .then((r) => { if (!r.ok) throw new Error('Scenario unavailable'); return r.json(); })
         .then((result) => result as ComputeEnergyShockScenarioResponse)
         .then((result) => {
@@ -4051,7 +4067,12 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     bodyGrid.append(fiveFactorScorecardCard, factsCard, ...(chinaSummaryCard ? [chinaSummaryCard] : []), signalsCard, timelineCard, ...(historyCard ? [historyCard] : []), ...(intelMemoryCard ? [intelMemoryCard] : []), newsCard, militaryCard, sanctionsCard, economicCard, no2ActivityCard, housingCard, debtCard, comtradeCard, tariffCard, tradeCard, costShockCalcCard, productImportsCard, marketsCard, energyCard, maritimeCard, commodityVulnerabilityCard, foodStocksCard, infraCard, demographicsCard);
     const lead = this.el('div', 'cdp-overview-lead');
     lead.append(briefCard, summaryGrid);
-    shell.append(header, lead, bodyGrid);
+    const softWallHost = this.buildSoftWallHost(country, code);
+    if (softWallHost) {
+      shell.append(header, softWallHost, lead, bodyGrid);
+    } else {
+      shell.append(header, lead, bodyGrid);
+    }
     this.content.append(shell);
     const sectionOrder = [briefCard, ...Array.from(bodyGrid.children)];
     this.sections.sort((a, b) => sectionOrder.indexOf(a.card) - sectionOrder.indexOf(b.card));
@@ -4372,6 +4393,20 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     }
   }
 
+  private buildSoftWallHost(country: string, code: string): HTMLElement | null {
+    if (this.source?.mode === 'host') return null;
+    this.softWallAuthUnsub?.();
+    const softWall = createCountryBriefSoftWall({
+      country,
+      code,
+      onRestoreFocus: () => {
+        this.closeButton.focus();
+      },
+    });
+    this.softWallAuthUnsub = () => softWall.destroy();
+    return softWall.element;
+  }
+
   private tearDownFollowButton(): void {
     if (this.followButtonTeardown) {
       try {
@@ -4388,6 +4423,14 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         /* swallow */
       }
       this.notifyLinkTeardown = null;
+    }
+    if (this.softWallAuthUnsub) {
+      try {
+        this.softWallAuthUnsub();
+      } catch {
+        /* swallow */
+      }
+      this.softWallAuthUnsub = null;
     }
   }
 

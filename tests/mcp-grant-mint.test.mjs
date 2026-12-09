@@ -604,6 +604,8 @@ describe('grantContextHandler', () => {
     assert.equal(body.is_chatgpt_surface, undefined);
     assert.ok(body.mcp_offer);
     assert.match(body.mcp_offer.label, /\$14\.99\/mo/);
+    assert.match(body.mcp_offer.label, /save 63%/i);
+    assert.match(body.mcp_offer.label, /\$39\.99/);
     assert.equal(
       body.mcp_offer.url,
       'https://www.worldmonitor.app/mcp-upgrade?nonce=nonce_xyz&utm_source=mcp&utm_medium=oauth&utm_campaign=mcp-paid-funnel&utm_content=mcp-grant',

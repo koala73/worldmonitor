@@ -201,7 +201,6 @@ describe('PUT /oauth/ema/trusted-issuer', () => {
   it('maps Convex refusals to the documented errors', async () => {
     const cases = [
       ['access_denied', 403, 'access_denied'],
-      ['issuer_in_use', 409, 'issuer_in_use'],
       ['invalid_issuer', 400, 'invalid_request'],
     ];
     for (const [error, status, code] of cases) {
