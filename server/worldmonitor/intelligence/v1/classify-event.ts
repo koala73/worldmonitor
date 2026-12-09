@@ -6,7 +6,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/intelligence/v1/service_server';
 
 import { cachedFetchJson } from '../../../_shared/redis';
-import { markNoCacheResponse, markUnservedLlmResponse } from '../../../_shared/response-headers';
+import { markLlmProviderAccepted, markNoCacheResponse, markUnservedLlmResponse } from '../../../_shared/response-headers';
 import { CLASSIFY_VALID_CATEGORIES, CLASSIFY_VALID_LEVELS, UPSTREAM_TIMEOUT_MS, buildClassifyCacheKey, isValidClassifyHit } from './_shared';
 import { callLlm } from '../../../_shared/llm';
 import { aiRoutingCacheSuffix, resolveAiRouting, toLlmRoutingPolicy } from '../../../_shared/ai-routing-policy';
@@ -115,6 +115,9 @@ Return: {"level":"...","category":"..."}`;
           temperature: 0,
           modelOverrides: CLASSIFY_MODEL_OVERRIDES,
           routingPolicy: toLlmRoutingPolicy(aiRouting),
+          // The provider bills an accepted prompt even when the reply then
+          // fails validation; the gateway keeps that quota slot charged.
+          onProviderAccepted: () => markLlmProviderAccepted(ctx.request),
           // Sized for the REASONING fallback, not the primary. DeepSeek answers
           // this two-field JSON in ~10 tokens (4,264 successful calls over the
           // 7 days to 2026-08-29: p50=10, p95=11, max=12), so the old ceiling of

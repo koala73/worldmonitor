@@ -758,7 +758,7 @@ const STANDALONE_KEYS = {
   // Atomic country evidence + derived five-factor results (#6441). The public
   // API and MCP service read this key only; no request-time source fan-out.
   scorecardFiveFactor:       'scorecard:five-factor:v1',
-  resilienceRanking:        'resilience:ranking:v29',
+  resilienceRanking:        'resilience:ranking:v30',
   productCatalog:           'product-catalog:v3',
   energySpineCountries:     'energy:spine:v1:_countries',
   energyExposure:           'energy:exposure:v1:index',
@@ -805,7 +805,7 @@ const STANDALONE_KEYS = {
   regionalEnergyNosbih:  'energy:regional:nosbih:v1',
   regionalEnergyMepso:   'energy:regional:mepso:v1',
   regionalEnergyOsinergmin: 'energy:regional:osinergmin:v1',
-  resilienceIntervals:      'resilience:intervals:v12:US',
+  resilienceIntervals:      'resilience:intervals:v13:US',
   sprPolicies:              'energy:spr-policies:v1',
   pipelinesGas:             'energy:pipelines:gas:v1',
   pipelinesOil:             'energy:pipelines:oil:v1',
@@ -1097,14 +1097,16 @@ const SEED_META = {
         successAtField: 'lastSourceSuccessAt',
         failureCodePattern: /^NHC_(POINT_REQUEST_FAILED|POINT_RESPONSE_INVALID)$/,
       },
-      // WORLDMONITOR-1AG: a single GDACS type or EONET miss whose validated
-      // records are retained (9h / 18h) is pending, not an incident; the second
-      // consecutive miss alarms. Requires a per-source failure clock on every
-      // failed source, so an unretained source, an NHC failure in the same run,
-      // or every source failing at once alarms on the first miss.
+      // WORLDMONITOR-1AG: a GDACS type or EONET miss whose validated records are
+      // retained (9h / 18h) is pending until 4 consecutive misses (~2h), 6h of
+      // remaining retention, or the 150-min pending window (3 misses + 1 deploy-
+      // killed run + jitter). Requires a per-source failure clock on every failed
+      // source, so an unretained source, an NHC failure in the same run, or every
+      // source failing at once alarms on the first miss.
       {
-        warnAfterConsecutive: 2,
-        maxPendingMin: 60, // the next */30 run settles a single miss, as for NHC above
+        warnAfterConsecutive: 4,
+        maxPendingMin: 150,
+        minRemainingRetentionMin: 360,
         successAtField: 'lastSourceSuccessAt',
         sources: ['gdacs:EQ', 'gdacs:TC', 'gdacs:FL', 'gdacs:VO', 'gdacs:DR', 'gdacs:WF', 'eonet'],
         failureCodePattern: /^(GDACS_TYPE_COVERAGE_INCOMPLETE|EONET_SOURCE_FAILED)$/,
@@ -2801,9 +2803,13 @@ const SEED_META = {
     },
   },
   sprPolicies:          { key: 'seed-meta:energy:spr-policies',         maxStaleMin: 60 * 24 * 400 }, // 400 days; static registry, same cadence as chokepoint baselines
-  pipelinesGas:         { key: 'seed-meta:energy:pipelines-gas',        maxStaleMin: 20_160 }, // 14d — weekly cron (7d) × 2 headroom
-  pipelinesOil:         { key: 'seed-meta:energy:pipelines-oil',        maxStaleMin: 20_160 }, // 14d — same seed-pipelines.mjs publishes both keys
-  storageFacilities:    { key: 'seed-meta:energy:storage-facilities',   maxStaleMin: 20_160 }, // 14d — weekly cron (7d) × 2 headroom
+  // Evidence age is hand-curation age, not seeder health: the rows re-verify
+  // on no schedule, and the Energy Atlas badges already show DISPUTED once a
+  // REDUCED / OFFLINE claim's evidence passes 14 days. Report the age, never
+  // grade it (#12183).
+  pipelinesGas:         { key: 'seed-meta:energy:pipelines-gas',        maxStaleMin: 20_160, contentAgeInformational: true }, // 14d — weekly cron (7d) × 2 headroom
+  pipelinesOil:         { key: 'seed-meta:energy:pipelines-oil',        maxStaleMin: 20_160, contentAgeInformational: true }, // 14d — same seed-pipelines.mjs publishes both keys
+  storageFacilities:    { key: 'seed-meta:energy:storage-facilities',   maxStaleMin: 20_160, contentAgeInformational: true }, // 14d — weekly cron (7d) × 2 headroom
   fuelShortages:        { key: 'seed-meta:energy:fuel-shortages',       maxStaleMin: 2880 },   // 2d — daily cron × 2 headroom
   energyDisruptions:    { key: 'seed-meta:energy:disruptions',          maxStaleMin: 20_160 }, // 14d — weekly cron × 2 headroom
   energyCrisisPolicies: { key: 'seed-meta:energy:crisis-policies',      maxStaleMin: 60 * 24 * 400 }, // static data, ~400d TTL matches seeder
@@ -4356,8 +4362,11 @@ function projectSourceFailure(meta, policy, now, maxStaleMin) {
     const success = meta[policy.successAtField || 'fetchedAt'];
     const validEpisode = [first, attempt, success].every((value) => Number.isSafeInteger(value) && value > 0)
       && success <= first && first <= attempt && attempt <= now;
+    const retentionBound = policy.sources && policy.minRemainingRetentionMin != null
+      ? retainedUntil - policy.minRemainingRetentionMin * 60_000
+      : Math.min(success + maxStaleMin * 60_000, retainedUntil);
     const deadline = validEpisode
-      ? Math.min(first + policy.maxPendingMin * 60_000, success + maxStaleMin * 60_000, retainedUntil)
+      ? Math.min(first + policy.maxPendingMin * 60_000, retentionBound)
       : NaN;
     pending = pending && parseFiniteRecordCount(meta.count ?? meta.recordCount) > 0
       && Number.isFinite(deadline) && now < deadline;
@@ -4493,7 +4502,14 @@ function readSeedMeta(seedCfg, keyMetaValues, keyMetaErrors, now) {
   // Shared assessor (api/_content-age.js) owns the rule so this endpoint and
   // MCP's evaluateFreshness cannot drift on parsing, the future-dated rule, or
   // re-aging — the same reason buildContentFreshnessAssessment is shared below.
-  const contentAge = assessContentAge(meta, now);
+  const assessedContentAge = assessContentAge(meta, now);
+  // `contentAgeInformational` keeps the age on the wire but never grades it.
+  // Health reports whether a producer runs and reads its inputs; content age
+  // that measures curation quality rather than a broken feed must not set a
+  // status or open a stale-content grace window (#12183).
+  const contentAge = assessedContentAge && seedCfg.contentAgeInformational === true
+    ? { ...assessedContentAge, contentStale: false, preWarning: null, informational: true }
+    : assessedContentAge;
   // The shared assessment owns validation, fail-closed activation semantics,
   // and exact millisecond re-aging. This endpoint keeps only its status and
   // response-shaping concerns local.
@@ -5142,6 +5158,7 @@ function classifyKey(name, redisKey, opts, ctx) {
   if (contentAge) {
     entry.contentAgeMin = contentAge.contentAgeMin;          // null when contentMeta returned null
     entry.maxContentAgeMin = contentAge.maxContentAgeMin;
+    if (contentAge.informational) entry.contentAgeInformational = true;
     if (status === 'CONTENT_AGE_PREWARNING' && contentAge.preWarning) {
       entry.warnAtContentAgeMin = contentAge.preWarning.warnAtContentAgeMin;
       entry.contentAgeRemainingMin = contentAge.preWarning.remainingContentAgeMin;

@@ -175,11 +175,14 @@ export class EnergyComplexPanel extends Panel {
 
     // EU gas storage
     const euFillPct = this.euGas?.fillPct ?? null;
-    const euChange1d = this.euGas?.fillPctChange1d ?? null;
+    // Trend 'unknown' means the seeder had no consecutive gas day to diff; the RPC sends that change as 0.
+    const euChange1d = this.euGas?.trend === 'unknown' ? null : this.euGas?.fillPctChange1d ?? null;
     const euSign = euChange1d !== null && euChange1d > 0 ? '+' : '';
     const euClass = euChange1d === null ? '' : euChange1d > 0 ? 'change-positive' : 'change-negative';
     const euTrend = this.euGas?.trend ?? '';
     const euSparklineValues = (this.euGas?.history ?? []).slice().reverse().map(h => h.fillPct);
+    // Without a daily change, colour the sparkline by the direction of the history it draws.
+    const euSparklineDirection = euSparklineValues.length > 1 ? euSparklineValues[euSparklineValues.length - 1]! - euSparklineValues[0]! : null;
 
     this.setSafeContent(unsafeRawHtml(`
       <div class="energy-complex-content">
@@ -243,7 +246,7 @@ export class EnergyComplexPanel extends Panel {
           <div class="energy-tape-section" style="margin-top:8px">
             <div class="energy-section-title">EU Gas Storage (Fill %)</div>
             <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
-              ${miniSparkline(euSparklineValues, euChange1d, 80, 22)}
+              ${miniSparkline(euSparklineValues, euChange1d ?? euSparklineDirection, 80, 22)}
               <div>
                 <span class="commodity-price">${escapeHtml(euFillPct.toFixed(1))}%</span>
                 ${euChange1d !== null ? `<span class="commodity-change ${escapeHtml(euClass)}" style="margin-left:6px">${escapeHtml(euSign + euChange1d.toFixed(2))} pp 1d</span>` : ''}

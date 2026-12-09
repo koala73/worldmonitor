@@ -908,6 +908,44 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
       abortEnv.restore();
     }
   });
+
+  it('translates short Spanish, Portuguese, and Italian questions and place-only follow-ups (#12119)', async () => {
+    const esTurn1 = '¿Está saliendo capital extranjero de Brasil?';
+    const esTurn2 = '¿Y en Turquía?';
+    const esEnv = withStubbedRetrievalEnv(DIGEST, (q) => ({
+      content: q === esTurn1 ? 'Is foreign capital leaving Brazil?' : q === esTurn2 ? 'What about Turkey?' : '',
+    }));
+    try {
+      await assembleAnalystContext(
+        undefined,
+        'all',
+        `${esTurn2} ${esTurn1}`,
+        esTurn2,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [esTurn1] },
+      );
+      assert.equal(esEnv.llmCalls.length, 2, 'both the short Spanish question and its place-only follow-up must translate');
+    } finally {
+      esEnv.restore();
+    }
+
+    const ptQuestion = 'O capital estrangeiro está saindo do Brasil?';
+    const ptEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'Is foreign capital leaving Brazil?' }));
+    try {
+      await assembleAnalystContext(undefined, 'all', ptQuestion, ptQuestion, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.equal(ptEnv.llmCalls.length, 1, 'short Portuguese question must translate');
+    } finally {
+      ptEnv.restore();
+    }
+
+    const itQuestion = "Come va l'economia in Italia?";
+    const itEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'How is the economy doing in Italy?' }));
+    try {
+      await assembleAnalystContext(undefined, 'all', itQuestion, itQuestion, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.equal(itEnv.llmCalls.length, 1, 'short Italian question must translate');
+    } finally {
+      itEnv.restore();
+    }
+  });
 });
 
 describe('cyber and company-beneficiary retrieval', () => {

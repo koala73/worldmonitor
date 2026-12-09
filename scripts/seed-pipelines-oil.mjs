@@ -35,8 +35,9 @@ export const OIL_RUN_SEED_OPTS = {
   // See seed-pipelines-gas.mjs for rationale — strict validation failure
   // must leave seed-meta stale so the bundle retries every tick.
   emptyDataIsFailure: true,
-  // Health reads STALE_CONTENT once any REDUCED / OFFLINE claim's evidence
-  // is older than the 14-day badge window (#11885). See _energy-evidence-age.mjs.
+  // Detailed health shows how old the stalest REDUCED / OFFLINE claim's
+  // evidence is (#11885). The age is informational and never sets a status
+  // (#12183). See _energy-evidence-age.mjs.
   contentMeta: pipelineEvidenceContentMeta,
   maxContentAgeMin: ENERGY_EVIDENCE_MAX_CONTENT_AGE_MIN,
 };

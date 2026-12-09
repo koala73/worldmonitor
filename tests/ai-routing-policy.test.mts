@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { callLlm, callLlmReasoningStream, resolveProviderChain } from '../server/_shared/llm.ts';
+import { callLlm, callLlmReasoning, callLlmReasoningStream, resolveProviderChain } from '../server/_shared/llm.ts';
 import { aiRoutingCacheSuffix, getAiRoutingDecisionForUser, toLlmRoutingPolicy } from '../server/_shared/ai-routing-policy.ts';
 import { toAnthropicMessages } from '../server/_shared/llm-anthropic.ts';
 import { classifyEvent } from '../server/worldmonitor/intelligence/v1/classify-event.ts';
@@ -42,6 +42,7 @@ function stubUpstreams(opts: {
   anthropicStopReason?: string;
   streamStopReason?: string;
   truncateStream?: boolean;
+  openrouterStatus?: number;
 } = {}) {
   const sent: Sent[] = [];
   const redisKeysRead: string[] = [];
@@ -63,6 +64,9 @@ function stubUpstreams(opts: {
 
     sent.push({ host: url.host, path: url.pathname, body });
     const text = opts.completionText ?? CLASSIFY_JSON;
+    if (url.host === 'openrouter.ai' && opts.openrouterStatus && opts.openrouterStatus !== 200) {
+      return new Response(JSON.stringify({ error: { code: opts.openrouterStatus, message: 'Insufficient credits' } }), { status: opts.openrouterStatus });
+    }
     if (url.host === 'api.anthropic.com') {
       if (opts.anthropicStatus && opts.anthropicStatus !== 200) {
         return new Response(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'boom' } }), {
@@ -302,6 +306,47 @@ describe('AI routing policy', () => {
       assert.match(text, /"delta":"analyst"/);
       assert.match(text, /"done":true/);
       assert.deepEqual(hosts(sent), ['api.anthropic.com']);
+      assert.equal(sent[0]?.body?.model, 'claude-opus-5-5', 'a policy-routed stream keeps the configured Anthropic model');
+    });
+
+    it('a policy-routed reasoning call keeps the configured Anthropic model, not the unrestricted fallback model', async () => {
+      process.env.LLM_REASONING_PROVIDER = 'openrouter';
+      const { sent } = stubUpstreams({ completionText: 'analysis', openrouterStatus: 402 });
+      const result = await callLlmReasoning({
+        messages: [{ role: 'user', content: 'hi' }],
+        enableReasoning: false,
+        timeoutMs: 22_000,
+        routingPolicy: { allowedProviders: ['openrouter', 'anthropic'] },
+      });
+      assert.equal(result?.provider, 'anthropic');
+      assert.deepEqual(hosts(sent), ['openrouter.ai', 'api.anthropic.com']);
+      assert.equal(sent[1]?.body?.model, 'claude-opus-5-5');
+    });
+  });
+
+  describe('unrestricted user-text fallback', () => {
+    it('the reasoning stream falls back to Sonnet when OpenRouter is out of credit', async () => {
+      process.env.LLM_REASONING_PROVIDER = 'openrouter';
+      const { sent } = stubUpstreams({ openrouterStatus: 402 });
+      const text = await new Response(callLlmReasoningStream({
+        messages: [{ role: 'user', content: 'What does this mean for my portfolio?' }],
+        enableReasoning: false,
+      })).text();
+      assert.match(text, /"delta":"analyst"/);
+      assert.match(text, /"done":true/);
+      assert.deepEqual(hosts(sent), ['openrouter.ai', 'api.anthropic.com']);
+      assert.equal(sent[1]?.body?.model, 'claude-sonnet-5-5');
+    });
+
+    it('without an Anthropic key the chain is unchanged', async () => {
+      delete process.env.ANTHROPIC_API_KEY;
+      delete process.env.LLM_API_URL;
+      delete process.env.LLM_API_KEY;
+      process.env.LLM_REASONING_PROVIDER = 'openrouter';
+      const { sent } = stubUpstreams({ openrouterStatus: 402 });
+      const result = await callLlmReasoning({ messages: [{ role: 'user', content: 'hi' }], enableReasoning: false });
+      assert.equal(result, null);
+      assert.deepEqual(sent.map((s) => s.body?.model), ['deepseek/deepseek-v4-flash', 'google/gemma-4-26b-a4b-it:free']);
     });
   });
 

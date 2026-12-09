@@ -93,7 +93,7 @@ import {
   type SelfHostKeyWriteResult,
 } from '@/services/self-host-key';
 import { hasDesktopKeyAccess } from '../../shared/desktop-key-access.js';
-import { createEmbedKey, listEmbedKeys, revokeEmbedKey, type EmbedKeyInfo } from '@/services/embed-keys';
+import { createEmbedKey, listEmbedKeys, parseEmbedAllowedOrigins, revokeEmbedKey, type EmbedKeyInfo } from '@/services/embed-keys';
 import { listMcpClients, revokeMcpClient, fetchMcpQuota, type McpClientInfo, type McpQuota } from '@/services/mcp-clients';
 import { MCP_AGENT_CLIENTS, MCP_SERVER_URL, type McpAgentClient } from '@/config/mcp-agent-clients';
 import {
@@ -3385,8 +3385,10 @@ export class UnifiedSettings {
         </div>
         <div class="embed-keys-create-form">
           <input type="text" class="embed-keys-name-input" placeholder="Key name (e.g. marketing-site)" aria-label="Embed key name" maxlength="64" />
+          <textarea class="embed-keys-origins-input" rows="2" placeholder="Allowed websites, e.g. https://www.example.com" aria-label="Websites allowed to use this embed key" aria-describedby="usEmbedKeysOriginsHint" maxlength="1000" autocomplete="off" spellcheck="false"></textarea>
           <button class="btn btn-primary embed-keys-create-btn" ${this.embedKeyCreating ? 'disabled' : ''}>${this.embedKeyCreating ? 'Creating...' : 'Create Embed Key'}</button>
         </div>
+        <p class="embed-keys-origins-hint" id="usEmbedKeysOriginsHint">List the websites that will show your embed, one per line or separated by commas. Paid panels then load only on those sites. Leave it blank to allow any website. You cannot edit the list later; create a new key and revoke the old one.</p>
         <div class="embed-keys-created-banner" id="usEmbedKeysBanner" style="display:none;"></div>
         <div class="embed-keys-error" id="usEmbedKeysError" style="display:none;"></div>
         <div class="embed-keys-list" id="usEmbedKeysList">
@@ -3423,6 +3425,16 @@ export class UnifiedSettings {
     const btn = this.overlay.querySelector<HTMLButtonElement>('.embed-keys-create-btn');
     const name = input?.value.trim();
     if (!name || !input || !btn) return;
+    let allowedOrigins: string[];
+    try {
+      allowedOrigins = parseEmbedAllowedOrigins(
+        this.overlay.querySelector<HTMLTextAreaElement>('.embed-keys-origins-input')?.value ?? '',
+      );
+    } catch (err) {
+      this.embedKeysError = err instanceof Error ? err.message : 'Check the allowed websites.';
+      this.renderEmbedKeysError();
+      return;
+    }
     const request = this.captureAccountRequest();
     if (!request) return;
 
@@ -3434,11 +3446,12 @@ export class UnifiedSettings {
     this.hideEmbedKeysBanner();
 
     try {
-      const result = await createEmbedKey(name);
+      const result = await createEmbedKey(name, allowedOrigins);
       if (!this.isAccountRequestCurrent(request)) return;
       this.newlyCreatedEmbedKey = result.key;
-      const currentInput = this.overlay.querySelector<HTMLInputElement>('.embed-keys-name-input');
-      if (currentInput) currentInput.value = '';
+      for (const field of this.overlay.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('.embed-keys-name-input, .embed-keys-origins-input')) {
+        field.value = '';
+      }
       this.showEmbedKeysCreatedBanner(result.key);
       await this.loadEmbedKeys();
     } catch (err) {
@@ -3448,6 +3461,10 @@ export class UnifiedSettings {
         ? 'Maximum of 5 active embed keys reached. Revoke an existing key first.'
         : msg.includes('EMBED_ACCESS_REQUIRED')
         ? 'Embed keys require an active paid plan.'
+        : msg.includes('INVALID_ORIGIN')
+        ? 'Enter each allowed website as https://example.com.'
+        : msg.includes('TOO_MANY_ORIGINS')
+        ? 'An embed key can list at most 10 websites.'
         : msg;
       this.renderEmbedKeysError();
     } finally {
@@ -3549,6 +3566,9 @@ export class UnifiedSettings {
             ${isRevoked ? `<span class="embed-keys-item-revoked-badge">Revoked ${formatDate(k.revokedAt!)}</span>` : ''}
           </div>
           ${!isRevoked ? `<button class="btn btn-ghost embed-keys-revoke-btn" data-key-id="${escapeHtml(k.id)}">Revoke</button>` : ''}
+          <div class="embed-keys-item-origins">${k.allowedOrigins?.length
+            ? `Only on ${k.allowedOrigins.map(escapeHtml).join(', ')}`
+            : 'Any website'}</div>
         </div>
       `;
     };

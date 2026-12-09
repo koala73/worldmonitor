@@ -9,7 +9,7 @@
 // user API key. A small REST escape hatch (`health`, `get <path>`) and an
 // OpenAPI listing (`list`) round it out for host-relative and self-hosted use.
 
-export const VERSION = '0.2.2';
+export const VERSION = '0.2.3';
 
 // Cloudflare's WAF challenges generic library User-Agents (node, curl,
 // python-requests, empty) on the API edge, so we always identify ourselves.
@@ -326,10 +326,29 @@ export function planRequest(parsed, config = {}) {
   throw new UsageError(`Unknown command: ${command || '(none)'}. Run \`worldmonitor --help\`.`);
 }
 
+// Characters a terminal can act on: C0 and C1 controls (U+009B is a one-byte
+// CSI, U+009D an OSC), DEL, and the bidi marks and overrides that reorder text.
+// Response data (feed headlines, upstream titles) is untrusted, so it reaches
+// the terminal with these written as \uXXXX escapes.
+const TERMINAL_CONTROLS = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g;
+const escapeControl = (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`;
+
+export function escapeTerminalControls(text, keep = '') {
+  return String(text).replace(TERMINAL_CONTROLS, (ch) => (keep.includes(ch) ? ch : escapeControl(ch)));
+}
+
+// JSON output stays valid JSON with the same value: JSON.stringify already
+// escapes C0 inside strings, so the only raw C0 left is pretty-print newlines,
+// and every other control can only sit inside a string, where \uXXXX is legal.
+// With `--raw`, output is escaped only when it is bound for a terminal, so a
+// pipe still gets the characters the server sent.
 export function formatOutput(value, options = {}) {
-  if (options.raw && typeof value === 'string') return value;
-  if (options.compact) return JSON.stringify(value);
-  return JSON.stringify(value, null, 2);
+  if (options.raw && typeof value === 'string') {
+    return options.terminal ? escapeTerminalControls(value, '\n\t') : value;
+  }
+  const json = options.compact ? JSON.stringify(value) : JSON.stringify(value, null, 2);
+  if (json === undefined || (options.raw && !options.terminal)) return json;
+  return escapeTerminalControls(json, '\n');
 }
 
 // Flatten an OpenAPI document into printable operation rows, optionally scoped
@@ -356,8 +375,7 @@ export function summarizeSpec(spec, serviceFilter) {
 
 export function renderListing(rows) {
   if (!rows.length) return 'No operations found.';
-  const printable = (value) => String(value).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
-    ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const printable = escapeTerminalControls;
   const lines = rows.map(
     (r) => `${printable(r.method).padEnd(5)} ${printable(r.path)}${r.summary ? `  — ${printable(r.summary)}` : ''}`,
   );
@@ -375,8 +393,9 @@ DASHBOARD
   tui                      Interactive terminal dashboard: news, markets, conflict,
                            cyber, climate, predictions, live TV, intel, system
                            (--theme <id>, --no-anim, --fps <n>; no key required)
-  web                      Original web dashboard: starts the Vite dev server in a
-                           repository checkout, otherwise opens worldmonitor.app
+  web                      Original web dashboard: opens worldmonitor.app. From a
+                           checkout, node cli/bin/worldmonitor.mjs web starts its
+                           Vite dev server instead
                            (--hosted, --port <n>, --no-open, --url <url>)
 
 DATA COMMANDS (MCP tools/call — need --api-key except call get_sources)
@@ -408,7 +427,8 @@ FLAGS
   --base-url <url>         REST base (default ${DEFAULT_BASE_URL})
   --args <json>            Typed arguments object for a tool call
   --timeout <ms>           Request timeout (default 30000)
-  --raw                    Print the response body verbatim
+  --raw                    Print the response body verbatim (control
+                           characters escaped on a terminal)
   --compact                Print single-line JSON
   -h, --help               Show this help
   -v, --version            Print version

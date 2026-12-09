@@ -551,6 +551,7 @@ const GATE_CHECK_EXEMPTIONS: Record<string, { workflow: string; coveredBy: strin
 
 const REQUIRED_RESILIENCE_VALIDATION_INPUTS = [
   'Dockerfile.seed-bundle-resilience-validation',
+  'docker/resilience-validation/',
   'docs/methodology/country-resilience-index/validation/',
   'scripts/benchmark-resilience-external.mjs',
   'scripts/backtest-resilience-outcomes.mjs',

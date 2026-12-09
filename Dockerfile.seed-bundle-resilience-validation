@@ -11,7 +11,7 @@
 # is tsx (to register the ESM loader for .ts imports).
 # =============================================================================
 
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 
 WORKDIR /app
 
@@ -20,7 +20,18 @@ WORKDIR /app
 # /app/node_modules and /app/scripts/node_modules and Node 22 resolved the
 # wrong one (which had an incomplete dist/). The test is a build-time assert
 # that tsx's ESM loader is at the path referenced by NODE_OPTIONS below.
-RUN npm install --prefix /app --no-save --no-audit --no-fund --no-package-lock tsx@4.21.0 \
+#
+# The whole tree (tsx, esbuild, get-tsconfig, resolve-pkg-maps) comes from the
+# committed lockfile, and install scripts never run. A bare `npm install tsx@x`
+# re-resolved tsx's dependency ranges against the live registry at every
+# build, and NODE_OPTIONS loads that tree into every process holding the
+# production Redis token. esbuild needs no postinstall: it loads its binary
+# from the pinned @esbuild/linux-* optional package, so optional deps stay on.
+# The manifest is removed after install so /app has no package.json, the same
+# module-resolution layout the scripts and server/*.ts ran under before.
+COPY docker/resilience-validation/package.json docker/resilience-validation/package-lock.json ./
+RUN npm ci --prefix /app --omit=dev --ignore-scripts --no-audit --no-fund \
+    && rm package.json package-lock.json \
     && test -f /app/node_modules/tsx/dist/loader.mjs
 
 # Ship the full scripts/ tree rather than a hand-picked file list. The cherry-

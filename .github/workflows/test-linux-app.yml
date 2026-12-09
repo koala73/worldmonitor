@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: '24'
           cache: 'npm'
@@ -65,13 +65,15 @@ jobs:
             xwayland-run \
             xvfb \
             imagemagick \
-            xdotool
+            xdotool \
+            bubblewrap \
+            xdg-dbus-proxy
 
       - name: Install frontend dependencies
         run: npm ci
 
       - name: Setup bundled Node.js runtime
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version-file: scripts/bundled-node-version
           architecture: x64
@@ -83,7 +85,7 @@ jobs:
         run: node scripts/bundle-node-runtime.mjs --target "$NODE_TARGET"
 
       - name: Restore build Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version-file: .nvmrc
 
@@ -172,6 +174,10 @@ jobs:
           fi
           chmod +x "$APPIMAGE"
           APPIMAGE_ABS=$(realpath "$APPIMAGE")
+          # Ubuntu 24.04 limits unprivileged user namespaces through AppArmor.
+          # Lift that so the web process renders inside the bubblewrap
+          # sandbox, the path a desktop with working namespaces takes (#12229).
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
           # Write the inner test script (runs inside the display server)
           cat > /tmp/smoke-test.sh <<'SCRIPT'
@@ -315,6 +321,23 @@ jobs:
             exit 1
           fi
           echo "✅ Screenshot has content ($COLORS unique colors)"
+
+      - name: Check the WebKit sandbox
+        shell: bash
+        run: |
+          APPIMAGE=$(find src-tauri/target/release/bundle/appimage -name '*.AppImage' | head -1)
+          Xvfb :98 -screen 0 1440x900x24 &
+          XVFB_PID=$!
+          export DISPLAY=:98
+          sleep 2
+          RESULT=0
+          bash scripts/smoke-linux-webkit-sandbox.sh "$APPIMAGE" sandboxed || RESULT=$?
+          USERNS_MAX=$(sysctl -n user.max_user_namespaces)
+          sudo sysctl -w user.max_user_namespaces=0
+          bash scripts/smoke-linux-webkit-sandbox.sh "$APPIMAGE" unsandboxed || RESULT=$?
+          sudo sysctl -w user.max_user_namespaces="$USERNS_MAX"
+          kill "$XVFB_PID" 2>/dev/null || true
+          exit "$RESULT"
 
       - name: Upload smoke test screenshot
         if: always()

@@ -722,7 +722,7 @@ export function buildCapitalFlows(data: unknown, input: DatasetBuildInput): stri
     `${list.slice(0, cap).map((r) => `${countryName(r.code)} (z ${signed(z(r) ?? 0, 2)})`).join(', ') || 'none'}${list.length > cap ? `, and ${list.length - cap} more` : ''}`;
   const stops = pool.filter((r) => r.inflowState === 'stop').sort((a, b) => (a.inflowZ ?? 0) - (b.inflowZ ?? 0));
   const flights = pool.filter((r) => r.outflowState === 'flight').sort((a, b) => (b.outflowZ ?? 0) - (a.outflowZ ?? 0));
-  const surges = pool.filter((r) => r.inflowState === 'surge').sort((a, b) => (b.outflowZ ?? 0) - (a.outflowZ ?? 0));
+  const surges = pool.filter((r) => r.inflowState === 'surge').sort((a, b) => (b.inflowZ ?? 0) - (a.inflowZ ?? 0));
   const retrenchments = pool.filter((r) => r.outflowState === 'retrenchment').sort((a, b) => (a.outflowZ ?? 0) - (b.outflowZ ?? 0));
   const yearly = pool.filter((r) => r.yearly);
   const negative = (list: FlowRow[], cap: number) => list.filter((r) => (r.inflows ?? 0) <= -0.05).sort((a, b) => a.inflows! - b.inflows!)

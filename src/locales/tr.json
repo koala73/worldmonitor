@@ -6013,7 +6013,6 @@
           "confirmTurnOff": "Claude'dan oturum açma kapatılsın mı? Zaten oturum açmış üyeler erişimlerini en fazla bir saat daha korur.",
           "errors": {
             "invalid": "https://identity.anthropic.com/issuers/<issuer-id> biçiminde bir Claude yayınlayan URL'si girin.",
-            "inUse": "Başka bir World Monitor hesabı zaten bu yayınlayana güveniyor. Destek ekibiyle iletişim kurun.",
             "limit": "Bu hesap zaten izin verilen en fazla 10 yayınlayana güveniyor. Lütfen önce birini kaldırın.",
             "failed": "Claude'dan oturum açma güncellenemedi. Lütfen tekrar deneyin.",
             "loadFailed": "Claude'dan oturum açma ayarları yüklenemedi."

@@ -56,9 +56,8 @@ function refuse(status: number, error: string, description: string, extra: Recor
   return reply({ error, error_description: description }, status, extra);
 }
 
-const REFUSALS: Record<'access_denied' | 'issuer_in_use' | 'invalid_issuer', [number, string, string]> = {
+const REFUSALS: Record<'access_denied' | 'invalid_issuer', [number, string, string]> = {
   access_denied: [403, 'access_denied', 'You must be an admin of an active World Monitor Enterprise account to turn on Enterprise Managed Auth.'],
-  issuer_in_use: [409, 'issuer_in_use', 'Another World Monitor workspace already trusts this issuer. Contact World Monitor support.'],
   invalid_issuer: [400, 'invalid_request', 'World Monitor accepts only Claude-issued assertions. Choose Claude-issued as the identity source; ema_issuer must be https://identity.anthropic.com/issuers/<issuer-id>.'],
 };
 

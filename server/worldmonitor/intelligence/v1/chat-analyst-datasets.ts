@@ -71,6 +71,8 @@ export const MAX_DATASET_BLOCKS = 4;
 export const MAX_DATASET_BLOCK_CHARS = 1800;
 
 export const DATASET_SECTION_PREFIX = 'World Monitor Data: ';
+export const DEFAULT_DATASET_FAILURE_LINE =
+  'This dataset did not load for this answer. That is a loading failure, not a reading of zero: do not report it as "none" and do not rebuild it from the other sections. Say that it could not be loaded.';
 const DAY_MS = 86_400_000;
 
 // ── Small readers ────────────────────────────────────────────────────────────
@@ -1273,6 +1275,8 @@ export interface DatasetRead {
 
 export type DatasetReader = (key: string) => Promise<DatasetRead>;
 
+export type DatasetFailureInput = Pick<DatasetBuildInput, 'scope' | 'question'>;
+
 /** One block: the payloads it reads and the section it renders from them. */
 export interface DatasetBlockDefinition {
   id: string;
@@ -1292,12 +1296,17 @@ export interface DatasetBlockDefinition {
    * from several keys: when one fails and the rest load, the section names it.
    */
   parts?: readonly string[];
+  /**
+   * Optional dataset-specific notice used when the block fails to load,
+   * overriding `DEFAULT_DATASET_FAILURE_LINE`.
+   */
+  failureLine?: string | ((input: DatasetFailureInput) => string);
   build: (payloads: readonly unknown[], input: DatasetBuildInput) => string | null;
   /** Skip the block when the question's places make it beside the point. */
   applies?: (scope: GeoScope | null) => boolean;
 }
 
-interface DatasetDefinition extends DatasetBlockDefinition {
+export interface DatasetDefinition extends DatasetBlockDefinition {
   id: AnalystDatasetId;
   /**
    * Normalized whole phrases that route a question here. Closed lists: a bare
@@ -1681,9 +1690,27 @@ async function readFirst(read: DatasetReader, chain: readonly string[]): Promise
   return last;
 }
 
-function section(def: DatasetBlockDefinition, body: string): string {
+function section(def: Pick<DatasetBlockDefinition, 'title' | 'panels' | 'layers'>, body: string): string {
   const where = datasetLocation(def);
   return `${DATASET_SECTION_PREFIX}${def.title}\n${body}${where ? `\nIn World Monitor: ${where}.` : ''}`;
+}
+
+export function datasetFailureSection(
+  def: Pick<DatasetDefinition, 'title' | 'panels' | 'layers' | 'failureLine'>,
+  input: DatasetFailureInput = { scope: null, question: '' },
+): string {
+  let custom: string | undefined;
+  if (typeof def.failureLine === 'function') {
+    try {
+      custom = def.failureLine(input);
+    } catch (err) {
+      console.warn(`[chat-analyst] dataset failureLine for "${def.title}" failed:`, err instanceof Error ? err.message : String(err));
+    }
+  } else {
+    custom = def.failureLine;
+  }
+  const line = custom?.trim() || DEFAULT_DATASET_FAILURE_LINE;
+  return section(def, line);
 }
 
 export interface LoadDatasetBlocksInput {
@@ -1741,7 +1768,7 @@ export async function loadAnalystDatasetBlocks(input: LoadDatasetBlocksInput): P
         id: def.id,
         label: def.label,
         loaded: false,
-        text: section(def, 'This dataset did not load for this answer. That is a loading failure, not a reading of zero: do not report it as "none" and do not rebuild it from the other sections. Say that it could not be loaded.'),
+        text: datasetFailureSection(def, { scope, question }),
       };
     }
     return { id: def.id, label: def.label, loaded: true, text: section(def, capLines(body, MAX_DATASET_BLOCK_CHARS)) };

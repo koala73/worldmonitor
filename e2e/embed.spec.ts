@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http';
-import { expect, test, type FrameLocator, type Page } from '@playwright/test';
+import { expect, test, type FrameLocator, type Page, type Route } from '@playwright/test';
 
 import { classifyPublicEmbedFrameRequest } from '../shared/embed-map-frame';
 import { evidenceScreenshot } from './evidence-screenshot';
@@ -547,10 +547,16 @@ test.describe('allowlisted panel embeds', () => {
     await stubPanelApis(page);
     const localBaseUrl = baseURL ?? 'http://127.0.0.1:4173';
     const keyedRequests: string[] = [];
+    // A key that declares websites is refused wherever this header is missing,
+    // so both keyed reads must carry the embedding page's origin.
+    const reportedOrigins: Record<string, string[]> = { entitlement: [], data: [] };
     page.on('request', (request) => {
       const url = new URL(request.url());
+      const origin = request.headers()['x-worldmonitor-embed-origin'] ?? '';
+      if (url.pathname === '/api/embed/entitlement') reportedOrigins.entitlement!.push(origin);
       if (url.pathname === '/api/supply-chain/v1/get-chokepoint-status') {
         keyedRequests.push(request.headers()['x-worldmonitor-key'] ?? '');
+        reportedOrigins.data!.push(origin);
       }
     });
 
@@ -570,8 +576,92 @@ test.describe('allowlisted panel embeds', () => {
       await expect(frame.locator('.wm-embed-chokepoints')).toBeVisible();
       expect(keyedRequests.some((key) => key === embedKey)).toBe(true);
       expect(keyedRequests.some((key) => key.startsWith('wm_'))).toBe(false);
+      const hostOrigin = new URL(host.url).origin;
+      expect(reportedOrigins.entitlement).toEqual([hostOrigin]);
+      expect(reportedOrigins.data!.length).toBeGreaterThan(0);
+      expect(new Set(reportedOrigins.data)).toEqual(new Set([hostOrigin]));
     } finally {
       await host.close();
+    }
+  });
+
+  test('a wme_ key copied to an undeclared site loads no paid panel or paid map', async ({ page, baseURL }, testInfo) => {
+    // Mirrors the edge: this key declares one website, so the stubs refuse
+    // any other origin the frame reports. The frame must report the host page.
+    await stubPanelApis(page);
+    await stubWorldAtlas(page);
+    const declaredOrigin = 'https://acme.example';
+    const reportedOrigins: string[] = [];
+    const grantedFrameReads: string[] = [];
+    const dataReads: string[] = [];
+    const warnings: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'warning') warnings.push(message.text());
+    });
+    const refuse = async (route: Route, body: Record<string, unknown>) => {
+      const origin = route.request().headers()['x-worldmonitor-embed-origin'] ?? '';
+      reportedOrigins.push(origin);
+      if (origin === declaredOrigin) throw new Error('the test host must not be the declared origin');
+      await route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify(body) });
+    };
+    await page.route('**/api/embed/entitlement**', (route) => refuse(route, {
+      allowed: false, panel: 'chokepoint-strip', error: 'origin_not_allowed',
+    }));
+    await page.route('**/api/embed/session**', (route) => refuse(route, {
+      granted: false, panel: 'map', error: 'origin_not_allowed',
+    }));
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === '/api/supply-chain/v1/get-chokepoint-status') dataReads.push(url.pathname);
+      if (url.pathname === '/api/embed/map-frame' && request.headers()['x-worldmonitor-grant']) {
+        grantedFrameReads.push(request.url());
+      }
+    });
+
+    const localBaseUrl = baseURL ?? 'http://127.0.0.1:4173';
+    const panelHost = await serveThirdPartyHostPage(`
+      <!doctype html>
+      <html>
+        <body style="margin:0;background:#111">
+          <script src="${localBaseUrl}/embed.js" data-panel="chokepoint-strip" data-key="${embedKey}" data-theme="dark" data-height="360"></script>
+        </body>
+      </html>
+    `);
+    try {
+      await page.goto(panelHost.url);
+      const frame = page.frameLocator('iframe[title="World Monitor embed"]');
+      await expect(frame.locator('body')).toHaveAttribute('data-embed-ready', 'error');
+      await expect(frame.locator('.wm-embed-error')).toHaveText('This World Monitor embed key is not enabled for this website.');
+      expect(reportedOrigins).toEqual([new URL(panelHost.url).origin]);
+      expect(dataReads).toEqual([]);
+      await evidenceScreenshot(
+        page,
+        { path: testInfo.outputPath('embed-origin-refused.png') },
+        { testInfo, name: 'embed-origin-refused' },
+      );
+    } finally {
+      await panelHost.close();
+    }
+
+    reportedOrigins.length = 0;
+    const mapHost = await serveThirdPartyHostPage(`
+      <!doctype html>
+      <html>
+        <body style="margin:0;background:#111">
+          <script src="${localBaseUrl}/embed.js" data-panel="map" data-key="${embedKey}" data-layers="conflicts,protests" data-theme="dark" data-height="360"></script>
+        </body>
+      </html>
+    `);
+    try {
+      await page.goto(mapHost.url);
+      const frame = page.frameLocator('iframe[title="World Monitor embed"]');
+      await expect(frame.locator('body')).toHaveAttribute('data-embed-ready', 'true');
+      await expect.poll(() => reportedOrigins.length).toBeGreaterThan(0);
+      expect(new Set(reportedOrigins)).toEqual(new Set([new URL(mapHost.url).origin]));
+      expect(grantedFrameReads, 'a refused key must leave the map on its free tier').toEqual([]);
+      await expect.poll(() => warnings.some((line) => line.includes('allowed website'))).toBe(true);
+    } finally {
+      await mapHost.close();
     }
   });
 

@@ -112,10 +112,11 @@ describe("E2E checkout-to-entitlement contract", () => {
     });
   }
 
-  // Characterization after webhook authentication, not proof that Dodo sells
-  // either synthetic ID. Merchant reachability is a separate investigation.
+  // An unknown product must never grant more than the lowest paid plan. The
+  // event is still accepted (no webhook 500), the product ID is stored for the
+  // operator repair, and the plan is pro_monthly, not Enterprise.
   test.each(["pdt_unmapped_investigation", "not-a-product-id"])(
-    "characterizes accepted subscription event for unmapped %s",
+    "a new subscription on unmapped %s gets the lowest paid plan, not Enterprise",
     async (productId) => {
       const t = convexTest(schema, modules);
       await seedAndListPlans(t);
@@ -128,10 +129,192 @@ describe("E2E checkout-to-entitlement contract", () => {
       const entitlement = await t.query(internal.entitlements.getEntitlementsByUserId, {
         userId: TEST_USER_ID,
       });
-      expect(entitlement.planKey).toBe("enterprise");
-      expect(entitlement.features).toEqual(PRODUCT_CATALOG.enterprise.features);
+      expect(entitlement.planKey).toBe("pro_monthly");
+      expect(entitlement.features).toEqual(PRODUCT_CATALOG.pro_monthly.features);
+      expect(entitlement.features.apiAccess).toBe(false);
+      const sub = await t.run((ctx) => ctx.db.query("subscriptions")
+        .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", "sub_unmapped")).unique());
+      expect(sub?.planKey).toBe("pro_monthly");
+      expect(sub?.dodoProductId).toBe(productId);
     },
   );
+
+  test("an existing subscription moved to an unmapped product keeps its known plan", async () => {
+    const t = convexTest(schema, modules);
+    await seedAndListPlans(t);
+    await seedCustomer(t);
+    await simulateSubscriptionWebhook(t, {
+      webhookId: "wh_known_first",
+      subscriptionId: "sub_migrated",
+      productId: PRODUCT_CATALOG.api_business.dodoProductId!,
+    });
+    await simulateSubscriptionWebhook(t, {
+      webhookId: "wh_unknown_after",
+      subscriptionId: "sub_migrated",
+      productId: "pdt_operator_repriced",
+      timestamp: BASE_TIMESTAMP + 1000,
+    });
+    const entitlement = await t.query(internal.entitlements.getEntitlementsByUserId, {
+      userId: TEST_USER_ID,
+    });
+    expect(entitlement.planKey).toBe("api_business");
+    const sub = await t.run((ctx) => ctx.db.query("subscriptions")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", "sub_migrated")).unique());
+    expect(sub?.planKey).toBe("api_business");
+    expect(sub?.dodoProductId).toBe("pdt_operator_repriced");
+  });
+
+  test("a plan change to an unmapped product keeps the known plan", async () => {
+    const t = convexTest(schema, modules);
+    await seedAndListPlans(t);
+    await seedCustomer(t);
+    await simulateSubscriptionWebhook(t, {
+      webhookId: "wh_plan_known",
+      subscriptionId: "sub_plan_change",
+      productId: PRODUCT_CATALOG.api_starter.dodoProductId!,
+    });
+    await t.mutation(internal.payments.webhookMutations.processWebhookEvent, {
+      webhookId: "wh_plan_unknown",
+      eventType: "subscription.plan_changed",
+      rawPayload: {
+        type: "subscription.plan_changed",
+        data: {
+          subscription_id: "sub_plan_change",
+          product_id: "pdt_operator_repriced",
+          customer: { customer_id: TEST_CUSTOMER_ID },
+          metadata: {},
+        },
+      },
+      timestamp: BASE_TIMESTAMP + 1000,
+    });
+    const entitlement = await t.query(internal.entitlements.getEntitlementsByUserId, {
+      userId: TEST_USER_ID,
+    });
+    expect(entitlement.planKey).toBe("api_starter");
+    const sub = await t.run((ctx) => ctx.db.query("subscriptions")
+      .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", "sub_plan_change")).unique());
+    expect(sub?.planKey).toBe("api_starter");
+    expect(sub?.dodoProductId).toBe("pdt_operator_repriced");
+  });
+
+  test("repairSubscriptionsForProduct applies a mapping added after the webhook", async () => {
+    const t = convexTest(schema, modules);
+    await seedAndListPlans(t);
+    await seedCustomer(t);
+    await simulateSubscriptionWebhook(t, {
+      webhookId: "wh_repair",
+      subscriptionId: "sub_repair",
+      productId: "pdt_mapped_later",
+    });
+    expect((await t.query(internal.entitlements.getEntitlementsByUserId, { userId: TEST_USER_ID })).planKey)
+      .toBe("pro_monthly");
+
+    // Still unmapped: the repair refuses and changes nothing.
+    await expect(t.mutation(internal.payments.seedProductPlans.repairSubscriptionsForProduct, {
+      dodoProductId: "pdt_mapped_later",
+    })).rejects.toThrow(/still unmapped/);
+
+    await t.run(async (ctx) => {
+      await ctx.db.insert("productPlans", {
+        dodoProductId: "pdt_mapped_later",
+        planKey: "api_business",
+        displayName: "API Business (repriced)",
+        isActive: true,
+      });
+    });
+    const result = await t.mutation(internal.payments.seedProductPlans.repairSubscriptionsForProduct, {
+      dodoProductId: "pdt_mapped_later",
+    });
+    expect(result).toMatchObject({ planKey: "api_business", matched: 1, repaired: 1, isDone: true });
+    const entitlement = await t.query(internal.entitlements.getEntitlementsByUserId, {
+      userId: TEST_USER_ID,
+    });
+    expect(entitlement.planKey).toBe("api_business");
+    expect(entitlement.features).toEqual(PRODUCT_CATALOG.api_business.features);
+
+    // Idempotent.
+    expect(await t.mutation(internal.payments.seedProductPlans.repairSubscriptionsForProduct, {
+      dodoProductId: "pdt_mapped_later",
+    })).toMatchObject({ planKey: "api_business", matched: 1, repaired: 0, isDone: true });
+  });
+
+  test("repairSubscriptionsForProduct pages through a large product with a cursor", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("productPlans", {
+        dodoProductId: "pdt_mapped_later",
+        planKey: "api_starter",
+        displayName: "API Starter (repriced)",
+        isActive: true,
+      });
+      for (const n of [1, 2, 3]) {
+        await ctx.db.insert("subscriptions", {
+          userId: `user_page_${n}`,
+          dodoSubscriptionId: `sub_page_${n}`,
+          dodoProductId: "pdt_mapped_later",
+          planKey: "pro_monthly",
+          status: "active",
+          currentPeriodStart: BASE_TIMESTAMP,
+          currentPeriodEnd: BASE_TIMESTAMP + 30 * 24 * 60 * 60 * 1000,
+          rawPayload: {},
+          updatedAt: BASE_TIMESTAMP,
+        });
+      }
+    });
+    let cursor: string | null = null;
+    let pages = 0;
+    let repaired = 0;
+    for (;;) {
+      const page: { repaired: number; isDone: boolean; continueCursor: string } = await t.mutation(
+        internal.payments.seedProductPlans.repairSubscriptionsForProduct,
+        { dodoProductId: "pdt_mapped_later", cursor, numItems: 2 },
+      );
+      pages++;
+      repaired += page.repaired;
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    expect(pages).toBe(2);
+    expect(repaired).toBe(3);
+    const plans = await t.run((ctx) => ctx.db.query("subscriptions").collect());
+    expect(plans.map((row) => row.planKey)).toEqual(["api_starter", "api_starter", "api_starter"]);
+  });
+
+  test("repairSubscriptionsForProduct corrects a deleted account's row without recreating its entitlement", async () => {
+    const t = convexTest(schema, modules);
+    const tombstone = "deleted:hash_repair_case";
+    await t.run(async (ctx) => {
+      await ctx.db.insert("productPlans", {
+        dodoProductId: "pdt_mapped_later",
+        planKey: "api_business",
+        displayName: "API Business (repriced)",
+        isActive: true,
+      });
+      await ctx.db.insert("subscriptions", {
+        userId: tombstone,
+        dodoSubscriptionId: "sub_deleted_owner",
+        dodoProductId: "pdt_mapped_later",
+        planKey: "pro_monthly",
+        status: "active",
+        currentPeriodStart: BASE_TIMESTAMP,
+        currentPeriodEnd: BASE_TIMESTAMP + 30 * 24 * 60 * 60 * 1000,
+        rawPayload: {},
+        updatedAt: BASE_TIMESTAMP,
+      });
+    });
+    const result = await t.mutation(internal.payments.seedProductPlans.repairSubscriptionsForProduct, {
+      dodoProductId: "pdt_mapped_later",
+    });
+    expect(result).toMatchObject({ planKey: "api_business", matched: 1, repaired: 1, isDone: true });
+    const rows = await t.run(async (ctx) => ({
+      sub: await ctx.db.query("subscriptions")
+        .withIndex("by_dodoSubscriptionId", (q) => q.eq("dodoSubscriptionId", "sub_deleted_owner")).unique(),
+      entitlement: await ctx.db.query("entitlements")
+        .withIndex("by_userId", (q) => q.eq("userId", tombstone)).first(),
+    }));
+    expect(rows.sub?.planKey).toBe("api_business");
+    expect(rows.entitlement).toBeNull();
+  });
 
   test("product plans can be seeded and queried", async () => {
     const t = convexTest(schema, modules);

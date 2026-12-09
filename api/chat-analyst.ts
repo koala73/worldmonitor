@@ -333,7 +333,7 @@ export default async function handler(
     const stockTechnicalsQuotaUserId = premiumIdentity.kind === 'enterprise'
       ? premiumIdentity.quotaUserId
       : premiumIdentity.userId;
-    const waitUntil = ctx ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
+    const waitUntil = typeof ctx?.waitUntil === 'function' ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
     const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
     const [context, routingDecision, entitlements] = await Promise.all([
       assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, {

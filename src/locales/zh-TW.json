@@ -5969,7 +5969,6 @@
           "confirmTurnOff": "禁用從 Claude 登入？已登入的成員可保持存取權限長達一小時。",
           "errors": {
             "invalid": "請輸入格式為 https://identity.anthropic.com/issuers/<issuer-id> 的 Claude 頒發者 URL。",
-            "inUse": "另一個 World Monitor 帳戶已信任此頒發者。請聯絡支援。",
             "limit": "此帳戶已信任最多 10 個頒發者。請先移除一個。",
             "failed": "無法更新“從 Claude 登入”設定。請重試。",
             "loadFailed": "無法載入“從 Claude 登入”設定。"

@@ -74,7 +74,9 @@ export function findSentryResolveReferences(text) {
 }
 
 function git(args) {
-  return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return execFileSync('git', args, {
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024,
+  });
 }
 
 function hasCommit(ref) {
@@ -92,9 +94,9 @@ export function pushedCommitMessages(pushStdin) {
     const [, localSha, remoteRef, remoteSha] = line.trim().split(/\s+/);
     if (!localSha || ZERO_SHA_RE.test(localSha) || !remoteRef?.startsWith('refs/heads/')) continue;
     if (!hasCommit(localSha)) continue;
-    let exclude = [];
-    if (remoteSha && !ZERO_SHA_RE.test(remoteSha) && hasCommit(remoteSha)) exclude = [`^${remoteSha}`];
-    else if (hasCommit('refs/remotes/origin/main')) exclude = ['^refs/remotes/origin/main'];
+    const exclude = [];
+    if (remoteSha && !ZERO_SHA_RE.test(remoteSha) && hasCommit(remoteSha)) exclude.push(`^${remoteSha}`);
+    if (hasCommit('refs/remotes/origin/main')) exclude.push('^refs/remotes/origin/main');
     const log = git(['log', '--format=%H%x00%B%x1e', localSha, ...exclude]);
     for (const entry of log.split('\x1e')) {
       const [sha, body] = entry.replace(/^\n/, '').split('\x00');

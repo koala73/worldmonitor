@@ -36,7 +36,7 @@ function requireSeedRefreshKey() {
   throw new Error('WORLDMONITOR_SEED_REFRESH_KEY is required for resilience ranking refresh');
 }
 
-// resilience:score:v29: and resilience:ranking:v29 must match server/worldmonitor/resilience/v1/_shared.ts. The handlers write these keys and the seeder reads them.
+// resilience:score:v30: and resilience:ranking:v30 must match server/worldmonitor/resilience/v1/_shared.ts. The handlers write these keys and the seeder reads them.
 // v22 → v23 batches three same-tag `pc` scorer changes: import-HHI stale /
 // missing source years now derate certainty coverage (#4088), observed
 // zero-outage feeds score as observed-quiet in infrastructure (P3-8), and WTO
@@ -46,8 +46,8 @@ function requireSeedRefreshKey() {
 // v23 → v24 for country-resilience audit round 5 R5-2 / PR #4101: governance
 // WGI indicator slot semantics changed under the same `pc` formula tag, so the
 // seeder-written score/ranking namespace must match the server reader bump.
-export const RESILIENCE_SCORE_CACHE_PREFIX = 'resilience:score:v29:';
-export const RESILIENCE_RANKING_CACHE_KEY = 'resilience:ranking:v29';
+export const RESILIENCE_SCORE_CACHE_PREFIX = 'resilience:score:v30:';
+export const RESILIENCE_RANKING_CACHE_KEY = 'resilience:ranking:v30';
 // Must match the server-side RESILIENCE_RANKING_CACHE_TTL_SECONDS. Extended
 // to 12h (2x the cron interval) so a missed/slow cron can't create an
 // EMPTY_ON_DEMAND gap before the next successful rebuild.

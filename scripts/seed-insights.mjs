@@ -791,7 +791,7 @@ function buildImportanceObservability(clusters, topStories) {
   };
 }
 
-async function warmDigestCache(language = 'en') {
+export async function warmDigestCache(language = 'en') {
   const apiBase = process.env.API_BASE_URL || 'https://api.worldmonitor.app';
   const headers = {
     'User-Agent': CHROME_UA,
@@ -804,6 +804,11 @@ async function warmDigestCache(language = 'en') {
       signal: AbortSignal.timeout(30_000),
     });
     if (resp.ok) {
+      const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
+      if (fallbackLang && fallbackLang !== language) {
+        console.warn(`  Digest warm returned ${fallbackLang} fallback for ${language}; ignoring for ${language} coverage`);
+        return null;
+      }
       const digest = await resp.json();
       if (isAcceptableDigest(digest)) {
         console.log(`  ${language} digest cache warmed via RPC`);

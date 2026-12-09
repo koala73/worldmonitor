@@ -5969,7 +5969,6 @@
           "confirmTurnOff": "Claude에서의 로그인을 끄시겠습니까? 이미 로그인한 멤버는 최대 1시간 동안 액세스를 유지합니다.",
           "errors": {
             "invalid": "https://identity.anthropic.com/issuers/<issuer-id> 형식의 Claude 발급자 URL을 입력하세요.",
-            "inUse": "다른 World Monitor 계정이 이미 이 발급자를 신뢰합니다. 지원팀에 문의하세요.",
             "limit": "이 계정은 이미 최대 10개의 발급자를 신뢰합니다. 먼저 하나를 제거하세요.",
             "failed": "Claude에서의 로그인을 업데이트할 수 없습니다. 다시 시도하세요.",
             "loadFailed": "Claude에서의 로그인 설정을 로드할 수 없습니다."

@@ -16,7 +16,7 @@ import { callLlm } from '../../../_shared/llm';
 import { aiRoutingCacheSuffix, resolveAiRouting, toLlmRoutingPolicy } from '../../../_shared/ai-routing-policy';
 import { verifyCitationIndexes, checkLeadGrounding, validateNoHallucinatedProperNouns, validateNoHallucinatedFacts, validateNoHallucinatedStatusQualifiers } from '../../../../shared/brief-llm-core.js';
 import { isCallerPremium } from '../../../_shared/premium-check';
-import { markUnservedLlmResponse } from '../../../_shared/response-headers';
+import { markLlmProviderAccepted, markUnservedLlmResponse } from '../../../_shared/response-headers';
 import { sanitizeForPrompt } from '../../../_shared/llm-sanitize.js';
 import { ENERGY_SPINE_KEY_PREFIX } from '../../../_shared/cache-keys';
 import { deriveCountryIntelCacheKey, fetchSharedCountryContext } from './_country-brief-context';
@@ -661,6 +661,9 @@ Rules:
         // and the non-English path has no validate step to catch it.
         retryOnLengthLimit: true,
         routingPolicy: toLlmRoutingPolicy(aiRouting),
+        // A billed reply keeps the gateway's quota slot charged even when the
+        // brief is then rejected.
+        onProviderAccepted: () => markLlmProviderAccepted(ctx.request),
         validate: english
           ? content => renderEvidenceGroundedCountryBrief(content, entrySources, evidence, countryName) !== null
           : undefined,
