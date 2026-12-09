@@ -259,7 +259,7 @@ function fuelPrice(v: unknown): FuelPrice | null {
   return {
     local,
     usd: num(v.usdPrice),
-    grade: clean(v.grade, 30),
+    grade: clean(v.grade, 50),
     week: num(v.wowPct),
     observed: clean(v.observedAt, 10),
     source: clean(v.source, 50),
@@ -268,9 +268,16 @@ function fuelPrice(v: unknown): FuelPrice | null {
 
 interface FuelCountry {
   code: string;
+  label: string;
   currency: string;
   petrol: FuelPrice | null;
   diesel: FuelPrice | null;
+}
+
+// The seeder names a partial source in brackets, such as "Australia (Western Australia)" or "Peru (distributor)".
+function fuelCountryLabel(code: string, name: unknown): string {
+  const coverage = /\(([^()]{1,40})\)\s*$/.exec(clean(name, 80))?.[1];
+  return coverage ? `${countryName(code)} (${coverage})` : countryName(code);
 }
 
 function fuelSource(p: FuelPrice): string {
@@ -287,19 +294,19 @@ function fuelPart(label: string, p: FuelPrice | null, currency: string, ownSourc
 export function buildFuelPrices(data: unknown, input: DatasetBuildInput): string | null {
   if (!isRow(data)) return null;
   const countries: FuelCountry[] = rows(data.countries)
-    .map((c) => ({ code: iso2(c.code), currency: clean(c.currency, 3).toUpperCase(), petrol: fuelPrice(c.gasoline), diesel: fuelPrice(c.diesel) }))
+    .map((c) => ({ code: iso2(c.code), label: fuelCountryLabel(iso2(c.code), c.name), currency: clean(c.currency, 3).toUpperCase(), petrol: fuelPrice(c.gasoline), diesel: fuelPrice(c.diesel) }))
     .filter((c) => c.code !== '' && (c.petrol || c.diesel));
   if (countries.length === 0) return null;
   const previous = Date.parse(clean(data.prevFetchedAt, 40));
   const lines = [
-    `Retail pump prices per litre in ${countries.length} countries, from national and EU sources, in local currency with the US dollar figure. Each country has its own observation date; some sources publish weekly or monthly.`
+    `Fuel prices per litre in ${countries.length} countries, from national and EU sources: retail pump prices unless a country's name says otherwise. In local currency with the US dollar figure. Each country has its own observation date; some sources publish weekly or monthly.`
       + `${Number.isFinite(previous) ? ` Weekly changes compare with the snapshot of ${utcDay(previous)}.` : ' No earlier snapshot is held, so no weekly change is given.'}`
       + `${input.fetchedAt ? ` ${snapshotLine(input.fetchedAt)}` : ''}`,
   ];
   const rankLine = (label: string, pick: (c: FuelCountry) => FuelPrice | null) => {
     const list = countries.filter((c) => pick(c)?.usd != null).sort((a, b) => pick(a)!.usd! - pick(b)!.usd!);
     if (list.length === 0) return null;
-    const fmt = (c: FuelCountry) => `${countryName(c.code)} $${pick(c)!.usd!.toFixed(2)}`;
+    const fmt = (c: FuelCountry) => `${c.label} $${pick(c)!.usd!.toFixed(2)}`;
     return `${label}, in US dollars per litre, of ${list.length} countries: cheapest ${list.slice(0, FUEL_RANK).map(fmt).join(', ')}; most expensive ${list.slice(-FUEL_RANK).reverse().map(fmt).join(', ')}.`;
   };
   for (const line of [rankLine('Petrol', (c) => c.petrol), rankLine('Diesel', (c) => c.diesel)]) if (line) lines.push(line);
@@ -313,7 +320,7 @@ export function buildFuelPrices(data: unknown, input: DatasetBuildInput): string
   const rowLines = listed.map((c) => {
     const shared = !c.petrol || !c.diesel || (c.petrol.source === c.diesel.source && c.petrol.observed === c.diesel.observed);
     const parts = [fuelPart('petrol', c.petrol, c.currency, !shared), fuelPart('diesel', c.diesel, c.currency, !shared)].filter(Boolean);
-    return `- ${countryName(c.code)}: ${parts.join('; ')}${shared ? ` ${fuelSource(c.petrol ?? c.diesel!)}` : ''}`;
+    return `- ${c.label}: ${parts.join('; ')}${shared ? ` ${fuelSource(c.petrol ?? c.diesel!)}` : ''}`;
   });
   return fitRows(lines, rowLines, `countries in ${scopeLabel(input.scope!)}`, MAX_FUEL_ROWS, listed.length).join('\n');
 }

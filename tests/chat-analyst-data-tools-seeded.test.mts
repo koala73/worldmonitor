@@ -210,6 +210,13 @@ describe('buildFuelPrices', () => {
     assert.match(text, /- Malaysia: petrol RON95 MYR 3\.42 \(\$0\.82\), down 2\.5% in US dollars since the previous snapshot; diesel Euro5 MYR 4\.42 \(\$1\.06\), down 2\.2% in US dollars since the previous snapshot \(data\.gov\.my, observed 2026-12-03\)/);
   });
 
+  it("keeps a country's coverage note, so a state or distributor price is not read as a national pump price", () => {
+    const text = buildFuelPrices(data(), input('Fuel prices in Australia and Peru'))!;
+    assert.match(text, /^Fuel prices per litre in 48 countries, from national and EU sources: retail pump prices unless a country's name says otherwise\./);
+    assert.match(text, /^- Australia \(Western Australia\): petrol /m);
+    assert.match(text, /^- Peru \(distributor\): diesel Diesel B5 S-50 \(distributor midpoint\) PEN /m);
+  });
+
   it('gives each fuel its own source and date when they differ', () => {
     const mixed = data();
     mixed.countries.find((c: { code: string }) => c.code === 'MY').diesel.observedAt = '2026-11-26';
