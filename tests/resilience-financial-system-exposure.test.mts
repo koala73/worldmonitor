@@ -1106,11 +1106,12 @@ describe('scoreFinancialSystemExposure — comprehensive-embargo cap (#6459)', (
     assert.equal(result.score, 100, `non-embargoed best case must be untouched, got ${result.score}`);
   });
 
-  it('does not cap Syria after the comprehensive program was revoked', async () => {
-    assert.equal(FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO.has('SY'), false);
-    const result = await scoreFinancialSystemExposure('SY', bestCaseReader('SY'));
-    assert.equal(result.score, 100, 'SY must follow the observed components, not the revoked static cap');
-  });
+  for (const iso2 of ['SY', 'MM', 'LY', 'VE']) {
+    it(`scores ${iso2} from the observed components after embargo policy review`, async () => {
+      const result = await scoreFinancialSystemExposure(iso2, bestCaseReader(iso2));
+      assert.equal(result.score, 100);
+    });
+  }
 
   it('forces the static embargo policy through a bounded review window', () => {
     const reviewedAt = Date.parse(`${FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON}T00:00:00Z`);

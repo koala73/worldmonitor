@@ -2306,14 +2306,11 @@ function readEducationAttainment(
 // and arms embargoes do NOT qualify — those are ordinary policy friction and
 // belong in the graded components.
 export const FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO: ReadonlySet<string> = new Set([
-  'RU', // EO 14024 + G7 reserve immobilisation + SWIFT exclusion of major banks (2022–)
-  'BY', // EO 14038 + EU Reg. 765/2006 as amended; SWIFT exclusion (2022–)
+  'RU', // EU Reg. 833/2014, Art. 5a: central-bank reserves immobilised
+  'BY', // EU Reg. 765/2006, Art. 1ja: central-bank reserve transactions prohibited
   'IR', // 31 CFR 560 Iranian Transactions and Sanctions Regulations (comprehensive)
   'KP', // 31 CFR 510 North Korea Sanctions Regulations (comprehensive)
   'CU', // 31 CFR 515 Cuban Assets Control Regulations (comprehensive, 1963–)
-  'MM', // EO 14014 Burma blocking programme + EU Reg. 2013/184
-  'VE', // EO 13884 blocks all property of the Government of Venezuela
-  'LY', // EO 13566 blocks all property of the Government of Libya; UNSCR 1970/1973
 ]);
 
 // Static policy state must expire rather than age silently. OFAC revoked the
@@ -2322,7 +2319,7 @@ export const FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO: ReadonlySet<string> = new S
 // still included SY in August 2026. Tests enforce this review window so
 // every entry is re-checked against current primary sources before the policy
 // can drift for another release cycle.
-export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON = '2026-08-11';
+export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON = '2026-12-09';
 export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_MAX_AGE_DAYS = 120;
 
 // Cap, not a floor-to-zero: the graded components still order jurisdictions

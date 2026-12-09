@@ -236,14 +236,11 @@ Three of the four graded components read that severance as **strength**:
 
 ```
 FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO  (server/worldmonitor/resilience/v1/_dimension-scorers.ts)
-  RU  EO 14024 + G7 reserve immobilisation + SWIFT exclusion of major banks (2022–)
-  BY  EO 14038 + EU Reg. 765/2006 as amended; SWIFT exclusion (2022–)
+  RU  EU Reg. 833/2014, Art. 5a: central-bank reserves immobilised
+  BY  EU Reg. 765/2006, Art. 1ja: central-bank reserve transactions prohibited
   IR  31 CFR 560 Iranian Transactions and Sanctions Regulations (comprehensive)
   KP  31 CFR 510 North Korea Sanctions Regulations (comprehensive)
   CU  31 CFR 515 Cuban Assets Control Regulations (comprehensive, 1963–)
-  MM  EO 14014 Burma blocking programme + EU Reg. 2013/184
-  VE  EO 13884 blocks all property of the Government of Venezuela
-  LY  EO 13566 blocks all property of the Government of Libya; UNSCR 1970/1973
 ```
 
 **Membership criterion**: a comprehensive/territory-wide embargo, **or** a government-wide blocking programme that severs the sovereign from Western correspondent clearing. Individual-entity designations, sectoral measures and arms embargoes do **not** qualify — those are ordinary policy friction and belong in the graded components.
@@ -254,7 +251,15 @@ FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO  (server/worldmonitor/resilience/v1/_dime
 
 **This is not the rejected "transit-hub exclusion list"** ([Alternative 2](#alternative-2-%E2%80%94-transit-hub-exclusion-list)). That would have been an editorial carve-out of jurisdictions the construct scored inconveniently. This list *is* the construct's subject, and its membership is externally defined by published US OFAC and EU Council programmes rather than drawn by us.
 
-**Maintenance**: the list is static and must be reviewed when a programme is materially lifted or imposed. It was last reviewed on **2026-08-11** and has a maximum review age of **120 days**, enforced in CI. Syria was removed during that review because [OFAC revoked the comprehensive Syria sanctions program effective 2025-07-01](https://ofac.treasury.gov/recent-actions/20250630). A jurisdiction leaving the list re-enters the graded components on its own merits; tests require the runtime set, calibration cohort, and this code block to remain identical.
+**Maintenance**: the list is static and must be reviewed when a programme is materially lifted or imposed. It was last reviewed on **2026-12-09** and has a maximum review age of **120 days**, enforced in CI. Syria was removed in August 2026 because [OFAC revoked the comprehensive Syria sanctions program effective 2025-07-01](https://ofac.treasury.gov/recent-actions/20250630). A jurisdiction leaving the list re-enters the graded components on its own merits; tests require the runtime set, calibration cohort, and this code block to remain identical.
+
+The December review retained Russia and Belarus because of EU restrictions on their central banks. Iran, North Korea and Cuba retain broad US transaction restrictions under their respective OFAC regulations. [EU financial sanctions](https://www.consilium.europa.eu/en/policies/sanctions-against-russia-explained/), [Iran](https://ofac.treasury.gov/sanctions-programs-and-country-information/iran-sanctions), [North Korea](https://ofac.treasury.gov/sanctions-programs-and-country-information/north-korea-sanctions), [Cuba](https://ofac.treasury.gov/sanctions-programs-and-country-information/cuba-sanctions).
+
+Three jurisdictions returned to component scoring in December:
+
+- Myanmar's measures target designated parties and specified financial services. FinCEN permits correspondent accounts for Burmese banks under conditions. [OFAC Burma programme](https://ofac.treasury.gov/sanctions-programs-and-country-information/burma), [FinCEN exception](https://www.fincen.gov/news/news-releases/fincen-issues-exception-prohibition-imposed-section-311-action-against-burma).
+- Libya's government and central bank received broad relief. Restrictions remain on listed parties and certain investment authority funds. [OFAC GL 11](https://ofac.treasury.gov/recent-actions/20111216), [UN Libya sanctions committee](https://main.un.org/securitycouncil/en/sanctions/1970).
+- Venezuela remains subject to EO 13884. GL 57 authorizes US dollar correspondent services for its central bank and other named banks, subject to the license conditions. [OFAC GL 57](https://ofac.treasury.gov/system/files/2026-04/venezuela_gl57.pdf).
 
 ## Fail-closed preflight
 
@@ -280,13 +285,13 @@ When `RESILIENCE_FIN_SYS_EXPOSURE_ENABLED` is unset or false (the code default),
 
 The construct is calibrated such that countries with comprehensive financial sanctions and weak banking infrastructure score very low on this dim. The cohort sanity-check anchor:
 
-- **Russia, Iran, DPRK, Cuba, Venezuela, Belarus, Libya, Myanmar** must score < 20 on `financialSystemExposure`. If they don't, the construct is mis-calibrated and the production flag must be rolled back before further activation work.
+- **Russia, Iran, DPRK, Cuba and Belarus** must score < 20 on `financialSystemExposure`. If they don't, the construct is mis-calibrated and the production flag must be rolled back before further activation work.
 
 **This anchor is executable (#6459). It was prose for three and a half months and nothing evaluated it, which is how an unsatisfiable construct sat merged and dark.** It now runs in CI:
 
 | Gate | Where |
 |---|---|
-| Sanctions cohort < 20, all eight | `tests/resilience-financial-system-exposure-calibration.test.mts` |
+| Sanctions cohort < 20, all members | `tests/resilience-financial-system-exposure-calibration.test.mts` |
 | Cohort membership == this doc's list | same file — the cohort cannot be trimmed to make the gate pass |
 | Cohort members carry non-zero coverage | same file — a coverage-0 pass would clear `< 20` while proving nothing |
 | Dimension-level direction: LU > BY, SG > MM, CH > RU, US > CU (minGap 10) | same file, via `FIN_SYS_EXPOSURE_MATCHED_PAIRS` |
