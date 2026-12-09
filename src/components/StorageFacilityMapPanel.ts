@@ -277,6 +277,7 @@ export class StorageFacilityMapPanel extends Panel {
       const hydrated = buildBootstrapResponse(registry);
       if (hydrated) {
         const apply = (): void => {
+          if (this.signal.aborted) return;
           this.data = hydrated;
           this.render();
         };
@@ -302,6 +303,7 @@ export class StorageFacilityMapPanel extends Panel {
         this.usedHydrationPaint = true;
       }
       const applyLive = (): void => {
+        if (this.signal.aborted) return;
         if (live.upstreamUnavailable || !live.facilities?.length) {
           this.imageryMount?.dispose();
           this.imageryMount = null;
@@ -319,6 +321,7 @@ export class StorageFacilityMapPanel extends Panel {
     } catch (err) {
       if (this.isAbortError(err)) return;
       const applyError = (): void => {
+        if (this.signal.aborted) return;
         this.imageryMount?.dispose();
         this.imageryMount = null;
         this.showError('Storage registry error', () => void this.fetchData());
@@ -386,6 +389,11 @@ export class StorageFacilityMapPanel extends Panel {
   }
 
   private syncImageryRow(): void {
+    if (this.signal.aborted) {
+      this.imageryMount?.dispose();
+      this.imageryMount = null;
+      return;
+    }
     const f = !this.detailLoading ? this.detail?.facility : null;
     const target = ORBITAL_WATCH_ENABLED && f ? storageFacilityImageryTarget(f) : null;
     const slot = this.content.querySelector<HTMLElement>('[data-orbital-imagery-slot]');

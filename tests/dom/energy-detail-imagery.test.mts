@@ -9,7 +9,9 @@ const harness = vi.hoisted(() => ({
   loads: [] as Array<{ target: ImageryTarget; signal?: AbortSignal; resolve: (v: ObjectImagery) => void; reject: (e: unknown) => void }>,
   rpc: {
     getStorageFacilityDetail: vi.fn<(req: { facilityId: string }) => Promise<unknown>>(),
+    listStorageFacilities: vi.fn<(req: { facilityType: string }) => Promise<unknown>>(),
     getPipelineDetail: vi.fn<(req: { pipelineId: string }) => Promise<unknown>>(),
+    listPipelines: vi.fn<(req: { commodityType: string }) => Promise<unknown>>(),
     listEnergyDisruptions: vi.fn<(req: { assetId: string; assetType: string; ongoingOnly: boolean }) => Promise<unknown>>(),
   },
 }));
@@ -28,8 +30,14 @@ vi.mock('@/services/generated-rpc-clients', () => ({
     getStorageFacilityDetail(req: { facilityId: string }) {
       return harness.rpc.getStorageFacilityDetail(req);
     }
+    listStorageFacilities(req: { facilityType: string }) {
+      return harness.rpc.listStorageFacilities(req);
+    }
     getPipelineDetail(req: { pipelineId: string }) {
       return harness.rpc.getPipelineDetail(req);
+    }
+    listPipelines(req: { commodityType: string }) {
+      return harness.rpc.listPipelines(req);
     }
     listEnergyDisruptions(req: { assetId: string; assetType: string; ongoingOnly: boolean }) {
       return harness.rpc.listEnergyDisruptions(req);
@@ -39,6 +47,16 @@ vi.mock('@/services/generated-rpc-clients', () => ({
 
 import { StorageFacilityMapPanel } from '@/components/StorageFacilityMapPanel';
 import { PipelineStatusPanel } from '@/components/PipelineStatusPanel';
+import {
+  __resetStorageFacilityRegistryStoreForTests,
+  __setBootstrapReaderForTests as setStorageBootstrapReader,
+  __setOnDemandLoaderForTests as setStorageOnDemandLoader,
+} from '@/shared/storage-facility-registry-store';
+import {
+  __resetPipelineRegistryStoreForTests,
+  __setBootstrapReaderForTests as setPipelineBootstrapReader,
+  __setOnDemandLoaderForTests as setPipelineOnDemandLoader,
+} from '@/shared/pipeline-registry-store';
 
 const imagery = (datetime = '2026-11-14T10:00:00Z'): ObjectImagery => ({
   latest: {
@@ -67,12 +85,18 @@ beforeEach(() => {
   harness.archive.length = 0;
   harness.loads.length = 0;
   harness.rpc.getStorageFacilityDetail.mockReset();
+  harness.rpc.listStorageFacilities.mockReset();
   harness.rpc.getPipelineDetail.mockReset();
+  harness.rpc.listPipelines.mockReset();
   harness.rpc.listEnergyDisruptions.mockReset();
+  __resetStorageFacilityRegistryStoreForTests();
+  __resetPipelineRegistryStoreForTests();
 });
 
 afterEach(() => {
   for (const panel of panels.splice(0)) panel.destroy();
+  __resetStorageFacilityRegistryStoreForTests();
+  __resetPipelineRegistryStoreForTests();
   vi.useRealTimers();
   document.body.replaceChildren();
 });
@@ -291,6 +315,52 @@ describe('StorageFacilityMapPanel satellite imagery row', () => {
     expect(panel.getElement().querySelector('[data-orbital-imagery]')).toBeNull();
     expect(harness.loads).toHaveLength(1);
   });
+
+  it('does not remount imagery if destroy() runs while a fetchData() refresh is pending', async () => {
+    vi.useFakeTimers();
+    let resolveList!: (v: unknown) => void;
+    const rotterdam = {
+      id: 'rotterdam-hub',
+      name: 'Rotterdam ARA Oil Storage',
+      operator: 'Vopak',
+      facilityType: 'crude_tank_farm',
+      country: 'NL',
+      location: { lat: 51.9, lon: 4.0 },
+      cropHalfSizeKm: 10,
+      capacityMb: 42,
+      inService: 1960,
+      publicBadge: 'operational',
+    };
+    setStorageBootstrapReader(() => undefined);
+    setStorageOnDemandLoader(async () => undefined);
+    harness.rpc.getStorageFacilityDetail.mockResolvedValue({ facility: rotterdam });
+    harness.rpc.listEnergyDisruptions.mockResolvedValue({ events: [], upstreamUnavailable: false });
+    harness.rpc.listStorageFacilities.mockImplementation(() => new Promise((r) => { resolveList = r; }));
+
+    const panel = new StorageFacilityMapPanel();
+    panels.push(panel);
+    document.body.append(panel.getElement());
+    panel.notifyConnected();
+
+    await panel.presentDetail(
+      { facilities: [rotterdam], classifierVersion: 'v1', fetchedAt: '2026-11-25T00:00:00Z', upstreamUnavailable: false } as never,
+      'rotterdam-hub',
+    );
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
+    expect(harness.loads).toHaveLength(1);
+
+    const refresh = panel.fetchData();
+    await flush();
+    panel.destroy();
+    expect(harness.loads[0]!.signal?.aborted).toBe(true);
+
+    resolveList({ facilities: [rotterdam], classifierVersion: 'v1', fetchedAt: '2026-11-26T00:00:00Z', upstreamUnavailable: false });
+    await refresh;
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
+    expect(harness.loads).toHaveLength(1);
+  });
 });
 
 describe('PipelineStatusPanel endpoint satellite imagery rows', () => {
@@ -480,6 +550,57 @@ describe('PipelineStatusPanel endpoint satellite imagery rows', () => {
     await vi.advanceTimersByTimeAsync(150);
     await flush();
     expect(panel.getElement().querySelector('[data-orbital-imagery]')).toBeNull();
+    expect(harness.loads).toHaveLength(2);
+  });
+
+  it('does not remount endpoint imagery if destroy() runs while a fetchData() refresh is pending', async () => {
+    vi.useFakeTimers();
+    let resolveList!: (v: unknown) => void;
+    const pipeline = {
+      id: 'keystone-refresh-destroy',
+      name: 'Keystone Pipeline',
+      operator: 'South Bow',
+      commodityType: 'oil',
+      fromCountry: 'CA',
+      toCountry: 'US',
+      transitCountries: [],
+      capacityBcmYr: 0,
+      capacityMbd: 0.62,
+      lengthKm: 3456,
+      inService: 2010,
+      startPoint: { lat: 52.671234, lon: -111.304567 },
+      endPoint: { lat: 35.981234, lon: -96.774567 },
+      waypoints: [],
+      publicBadge: 'flowing',
+    };
+    setPipelineBootstrapReader(() => undefined);
+    setPipelineOnDemandLoader(async () => undefined);
+    harness.rpc.getPipelineDetail.mockResolvedValue({ pipeline });
+    harness.rpc.listEnergyDisruptions.mockResolvedValue({ events: [], upstreamUnavailable: false });
+    harness.rpc.listPipelines.mockImplementation(() => new Promise((r) => { resolveList = r; }));
+
+    const panel = new PipelineStatusPanel();
+    panels.push(panel);
+    document.body.append(panel.getElement());
+    panel.notifyConnected();
+
+    await panel.presentDetail(
+      { pipelines: [pipeline], classifierVersion: 'v1', fetchedAt: '2026-11-25T00:00:00Z', upstreamUnavailable: false } as never,
+      pipeline.id,
+    );
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
+    expect(harness.loads).toHaveLength(2);
+
+    const refresh = panel.fetchData();
+    await flush();
+    panel.destroy();
+    expect(harness.loads.every((l) => l.signal?.aborted)).toBe(true);
+
+    resolveList({ pipelines: [pipeline], classifierVersion: 'v1', fetchedAt: '2026-11-26T00:00:00Z', upstreamUnavailable: false });
+    await refresh;
+    await vi.advanceTimersByTimeAsync(150);
+    await flush();
     expect(harness.loads).toHaveLength(2);
   });
 });

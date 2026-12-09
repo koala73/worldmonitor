@@ -265,6 +265,7 @@ export class PipelineStatusPanel extends Panel {
       const hydrated = gas && oil ? buildBootstrapResponse(gas, oil) : null;
       if (hydrated) {
         const apply = (): void => {
+          if (this.signal.aborted) return;
           this.data = hydrated;
           this.render();
         };
@@ -289,6 +290,7 @@ export class PipelineStatusPanel extends Panel {
         this.usedHydrationPaint = true;
       }
       const applyLive = (): void => {
+        if (this.signal.aborted) return;
         // upstreamUnavailable with rows means partial coverage (one of gas/oil
         // missing). Match ChokepointStripPanel: keep useful data and warn in
         // render(). Still refuse to cache a one-sided response above.
@@ -309,6 +311,7 @@ export class PipelineStatusPanel extends Panel {
     } catch (err) {
       if (this.isAbortError(err)) return;
       const applyError = (): void => {
+        if (this.signal.aborted) return;
         this.imageryMount?.dispose();
         this.imageryMount = null;
         this.showError('Pipeline registry error', () => void this.fetchData());
@@ -378,6 +381,11 @@ export class PipelineStatusPanel extends Panel {
   }
 
   private syncEndpointImagery(): void {
+    if (this.signal.aborted) {
+      this.imageryMount?.dispose();
+      this.imageryMount = null;
+      return;
+    }
     const p = !this.detailLoading ? this.detail?.pipeline : null;
     const endpoints = ORBITAL_WATCH_ENABLED && p ? pipelineEndpointImageryTargets(p) : [];
     const slot = this.content.querySelector<HTMLElement>('[data-orbital-endpoints-slot]');
