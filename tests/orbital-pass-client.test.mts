@@ -363,18 +363,19 @@ describe('orbital catalog', () => {
 
   it('bounds catalog loading with requestTimeoutMs so a hung catalog load does not block queued lookups indefinitely', async () => {
     let calls = 0;
+    const fastCatalog: OrbitalCatalog = { status: 'fresh', fetchedAt: NOW - HOUR, inventoryVersion: 'test', satellites: [] };
     const client = createOrbitalPassClient({
       now: () => NOW,
-      requestTimeoutMs: 25,
+      requestTimeoutMs: 50,
       createWorker: () => new InProcessWorker(),
       loadCatalog: () => {
         calls += 1;
-        return calls === 1 ? new Promise(() => {}) : Promise.resolve(catalog);
+        return calls === 1 ? new Promise(() => {}) : Promise.resolve(fastCatalog);
       },
     });
     await assert.rejects(
       client.lookup({ point: PARIS, pastDays: 0, futureHours: 72 }),
-      /timed out after 25 ms/,
+      /Orbital catalog lookup timed out after 50 ms/,
     );
     const recovered = await client.lookup({ point: NAIROBI, pastDays: 0, futureHours: 72 });
     assert.equal(calls, 2);
