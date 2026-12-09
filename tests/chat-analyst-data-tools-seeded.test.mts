@@ -97,7 +97,7 @@ describe('buildCo2Monitoring', () => {
 describe('buildOceanIce', () => {
   it('gives Arctic extent against the 1981-2010 median with the record flag, and says it holds no Antarctic figure', () => {
     const text = buildOceanIce(payload('climate:ocean-ice:v1'), input('How much Arctic sea ice is there?'))!;
-    assert.match(text, /Arctic sea ice extent, latest daily reading: 10\.28 million km², 2\.09 million km² below the 1981-2010 median for the day; the lowest extent on record for this day of the year\./);
+    assert.match(text, /Arctic sea ice extent, latest daily reading \(its date is not given here\): 10\.28 million km², 2\.09 million km² below the 1981-2010 median for the day; the lowest extent on record for this day of the year\./);
     assert.match(text, /2026-12 10\.28 \(-2\.09\)/);
     assert.match(text, /No Antarctic sea ice figure is held here\./);
   });
@@ -179,11 +179,12 @@ describe('buildHormuzMonitor', () => {
 describe('buildFuelPrices', () => {
   const data = () => payload('economic:fuel-prices:v1');
 
-  it('ranks the cheapest and dearest countries for each fuel in dollars, and names the failed source', () => {
+  it('ranks the cheapest and dearest countries for each fuel in dollars', () => {
     const text = buildFuelPrices(data(), input('Where is diesel cheapest?'))!;
     assert.match(text, /Petrol, in US dollars per litre, of 47 countries: cheapest Qatar \$0\.58, Malaysia \$0\.82, Guatemala \$0\.91, United States \$0\.93, Taiwan \$0\.94; most expensive Norway \$2\.59, Denmark \$2\.52/);
     assert.match(text, /Diesel, in US dollars per litre, of 47 countries: cheapest Qatar \$0\.56, Colombia \$0\.88/);
-    assert.match(text, /2026-12-01\. Sources that failed this run: Spain-Minetur\. Snapshot/);
+    // A failed source was named here once, and answers then left Spain out, though another source still carries it.
+    assert.doesNotMatch(text, /Minetur|failed/i);
     assert.match(text, /Weekly changes compare with the snapshot of 2026-12-01\./);
   });
 

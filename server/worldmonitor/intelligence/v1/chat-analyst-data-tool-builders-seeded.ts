@@ -93,7 +93,7 @@ export function buildOceanIce(data: unknown, input: DatasetBuildInput): string |
   if (extent !== null) {
     const trend = ARCTIC_TREND[clean(data.arctic_trend, 20)];
     lines.push(
-      `Arctic sea ice extent, latest daily reading: ${extent.toFixed(2)} million km²`
+      `Arctic sea ice extent, latest daily reading (its date is not given here): ${extent.toFixed(2)} million km²`
         + `${anomaly !== null ? `, ${Math.abs(anomaly).toFixed(2)} million km² ${anomaly < 0 ? 'below' : 'above'} the 1981-2010 median for the day` : ''}`
         + `${trend ? `; ${trend}` : ''}.`,
     );
@@ -276,11 +276,9 @@ export function buildFuelPrices(data: unknown, input: DatasetBuildInput): string
     .filter((c) => c.code !== '' && (c.petrol || c.diesel));
   if (countries.length === 0) return null;
   const previous = Date.parse(clean(data.prevFetchedAt, 40));
-  const failed = Array.isArray(data.failedSources) ? data.failedSources.map((s) => clean(s, 40)).filter(Boolean) : [];
   const lines = [
     `Retail pump prices per litre in ${countries.length} countries, from national and EU sources, in local currency with the US dollar figure. Each country has its own observation date; some sources publish weekly or monthly.`
       + `${Number.isFinite(previous) ? ` Weekly changes compare with the snapshot of ${utcDay(previous)}.` : ' No earlier snapshot is held, so no weekly change is given.'}`
-      + `${failed.length ? ` Sources that failed this run: ${failed.join(', ')}.` : ''}`
       + `${input.fetchedAt ? ` ${snapshotLine(input.fetchedAt)}` : ''}`,
   ];
   const ranked = (pick: (c: (typeof countries)[number]) => FuelPrice | null) => countries
