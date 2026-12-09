@@ -52,10 +52,11 @@ import { extractLocalizedCountries } from './chat-analyst-localized-places';
 import { countryDisplayName, countryMentionTerms } from '../../../../shared/country-mention.js';
 import { dropGenericQuestionWords, isSameStory, normalizeRetrievalQuery, retrievalKeywordVariants, toStory, type Story } from './chat-analyst-retrieval';
 import { stripSourceSuffix } from '../../../../shared/headline-words';
-import { loadAnalystDatasetBlocks, resolveDatasetIntents, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { resolveDatasetIntents, routingQuestion, type AnalystDatasetBlock } from './chat-analyst-datasets';
+import { loadDatasetBlocksWithRoute, routeDataTools, type DataRoute } from './chat-analyst-data-router';
 import { loadAnalystStockTechnicals, type StockHistoryFetcher } from './chat-analyst-stock-technicals';
 import { resolveRetrievalQueries } from './chat-analyst-query-translate';
-import { asksForTimeline } from './chat-analyst-reply-style';
+import { asksForTimeline, isNonEnglishQuestion } from './chat-analyst-reply-style';
 import { getForecastMacroRegion, type ForecastMacroRegionId } from '../../../../shared/forecast-macro-regions.js';
 import type { AiRoutingDecision } from '../../../_shared/ai-routing-policy';
 import {
@@ -131,6 +132,8 @@ export interface AnalystContext {
    * for a question that names none of them.
    */
   datasetBlocks?: AnalystDatasetBlock[];
+  /** What the data router did for this question (#12102): whether it ran and the tools it picked. */
+  dataRoute?: DataRoute;
   /** Per-stock technicals and derived indicators loaded when the question asks for them (#12097). */
   stockTechnicals?: string;
   /** True when at least one requested ticker's daily history loaded. */
@@ -2327,6 +2330,8 @@ export interface AssembleAnalystContextOptions {
   signal?: AbortSignal;
   /** Fired if a retrieval-time LLM call (such as query translation) reaches a provider. */
   onProviderAccepted?: () => void;
+  /** Keep optional background cache writes alive past response completion on Vercel Edge. */
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 function mapDomainFocusToHistoryDomain(domainFocus: string): 'conflict' | 'military' | 'energy' | undefined {
@@ -2799,6 +2804,33 @@ export async function assembleAnalystContext(
     getCachedJson(INVESTIGATIONS_INDEX_KEY, true),
   ]);
 
+  // The data router runs beside the core reads and translation (#12102) on
+  // single-turn queries and English conversations. When a multi-turn thread
+  // carries a non-English turn, wait for translation first so a follow-up like
+  // "Et au Japon ?" or "What about Canada?" after French turns makes one
+  // router call on the resolved subject instead of firing and discarding a
+  // speculative call (which also avoids burning Pro quota on a discarded pick).
+  const routeOptions = {
+    signal: options?.signal,
+    onProviderAccepted: options?.onProviderAccepted,
+    waitUntil: options?.waitUntil,
+  };
+  const fallbackPrevTurn = currentTurn && userQuery && userQuery.startsWith(currentTurn) && userQuery.length > currentTurn.length
+    ? userQuery.slice(currentTurn.length).trim()
+    : '';
+  const hasPriorTurn = Boolean(options?.priorUserTurns?.length) || Boolean(fallbackPrevTurn);
+  const hasNonEnglishTurn = (currentTurn !== undefined && isNonEnglishQuestion(currentTurn))
+    || Boolean(options?.priorUserTurns?.some((t) => isNonEnglishQuestion(t)))
+    || (fallbackPrevTurn.length > 0 && isNonEnglishQuestion(fallbackPrevTurn));
+  const deferRouteUntilTranslated = hasPriorTurn && hasNonEnglishTurn;
+  const typedRoutePromise = deferRouteUntilTranslated
+    ? null
+    : routeDataTools(
+      routingQuestion(userQuery, currentTurn, options?.priorUserTurns),
+      options?.routingDecisionPromise,
+      routeOptions,
+    );
+
   const { effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns } = await resolveRetrievalQueries(
     userQuery,
     currentTurn,
@@ -2806,6 +2838,13 @@ export async function assembleAnalystContext(
     options?.priorUserTurns,
     { signal: options?.signal, onProviderAccepted: options?.onProviderAccepted },
   );
+
+  const dataRoutePromise = typedRoutePromise
+    ?? routeDataTools(
+      routingQuestion(effectiveQuery, effectiveCurrentTurn, effectivePriorUserTurns),
+      options?.routingDecisionPromise,
+      routeOptions,
+    );
 
   // Every term, not the retrieval cap: the instrument a long question names
   // may sit past its eighth content word.
@@ -2912,8 +2951,9 @@ export async function assembleAnalystContext(
       needsElectricityMix ? buildElectricityMix(iso2!) : Promise.resolve(undefined),
       needsSiteImagery ? buildWatchedSiteImagery(iso2, effectiveQuery ?? '') : Promise.resolve(undefined),
       retrieveIntelHistory(iso2, resolvedDomain, effectiveQuery, effectiveCurrentTurn, options),
-      loadAnalystDatasetBlocks({
+      loadDatasetBlocksWithRoute({
         ids: resolveDatasetIntents(effectiveQuery, effectiveCurrentTurn, resolvedDomain, effectivePriorUserTurns),
+        route: dataRoutePromise,
         scope: question?.scope ?? null,
         question: scopeTurn ?? scopeQuery ?? '',
       }),
@@ -3039,6 +3079,7 @@ export async function assembleAnalystContext(
     intelHistory: getOptStr(intelHistoryResult),
     activeInvestigations: buildActiveInvestigations(get(investigationsResult), iso2) || undefined,
     datasetBlocks: datasetBlocksResult.status === 'fulfilled' ? datasetBlocksResult.value : [],
+    dataRoute: await dataRoutePromise,
     stockTechnicals: stockTechnicalsResult.status === 'fulfilled' ? stockTechnicalsResult.value?.text : undefined,
     stockTechnicalsLoaded: stockTechnicalsResult.status === 'fulfilled' ? Boolean(stockTechnicalsResult.value?.loaded) : false,
   };
