@@ -411,6 +411,7 @@ interface NotamRingMarker extends BaseMarker {
 interface NewsLocationMarker extends BaseMarker {
   _kind: 'newsLocation';
   id: string;
+  news: NewsLocationInput;
   article?: NewsLocationInput['article'];
   title: string;
   threatLevel: string;
@@ -1735,8 +1736,24 @@ export class GlobeMap {
       });
       return;
     }
+    if (d._kind === 'newsLocation') {
+      if (this.popup) {
+        const rect = anchor.getBoundingClientRect();
+        const containerRect = this.container.getBoundingClientRect();
+        this.hideTooltip();
+        this.popup.show({
+          type: 'news',
+          data: d.news,
+          x: rect.left - containerRect.left + rect.width / 2,
+          y: rect.top - containerRect.top,
+        });
+      } else {
+        this.showMarkerTooltip(d, anchor);
+      }
+      this.onNewsClick?.(d.news);
+      return;
+    }
     this.showMarkerTooltip(d, anchor);
-    if (d._kind === 'newsLocation') this.onNewsClick?.(d);
   }
 
   private showMarkerTooltip(d: GlobeMarker, anchor: HTMLElement): void {
@@ -4358,6 +4375,7 @@ export class GlobeMap {
         _lng: d.lon,
         _time: parseTimestamp(d.timestamp),
         id: `news-${i}-${d.title.slice(0, 20)}`,
+        news: d,
         article: d.article,
         title: d.title,
         threatLevel: d.threatLevel ?? 'info',

@@ -2,30 +2,56 @@ import { describe, expect, it, vi } from 'vitest';
 import { MapContainer } from '@/components/MapContainer';
 import { DeckGLMap } from '@/components/DeckGLMap';
 import { GlobeMap } from '@/components/GlobeMap';
+import { eventAnchorFor, hasImageryRow } from '@/components/map-popup-imagery';
 
-const marker = { lat: 35, lon: 139, title: 'Same headline (approximate location: Tokyo)', threatLevel: 'info', article: { link: 'https://example.com/second', title: 'Same headline', source: 'Second publisher' } };
+const marker = {
+  lat: 35,
+  lon: 139,
+  title: 'Same headline (approximate location: Tokyo)',
+  threatLevel: 'info',
+  timestamp: new Date('2026-12-09T06:00:00Z'),
+  firstSeen: new Date('2026-12-09T04:30:00Z'),
+  corroboration: { state: 'corroborated' as const, publishers: 2 },
+  article: { link: 'https://example.com/second', title: 'Same headline', source: 'Second publisher' },
+};
 
 describe('loaded news selection callbacks', () => {
-  it('dispatches the original picked Deck marker without a popup or country action', () => {
+  it('opens the news popup and dispatches the picked Deck marker without triggering country click', () => {
     const clicked = vi.fn();
     const map = Object.assign(Object.create(DeckGLMap.prototype), { onCountryClick: vi.fn(), popup: { show: vi.fn() } });
     map.setOnNewsClick(clicked);
     map.handleClick({ layer: { id: 'news-locations-layer' }, object: marker, x: 10, y: 10 });
+    expect(map.popup.show).toHaveBeenCalledExactlyOnceWith({ type: 'news', data: marker, x: 10, y: 10 });
     expect(clicked).toHaveBeenCalledExactlyOnceWith(marker);
-    expect(map.popup.show).not.toHaveBeenCalled();
     expect(map.onCountryClick).not.toHaveBeenCalled();
+    const popupArg = map.popup.show.mock.calls[0][0];
+    expect(hasImageryRow(popupArg.type, popupArg.data, true)).toBe(true);
+    expect(eventAnchorFor(popupArg.type, popupArg.data)).toEqual({ kind: 'report', timeMs: marker.firstSeen.getTime() });
   });
 
-  it('preserves the original article descriptor through Globe marker projection and click', () => {
+  it('opens the news popup with coordinates and report anchor and dispatches the click callback on Globe', () => {
     const clicked = vi.fn();
-    const map = Object.assign(Object.create(GlobeMap.prototype), { flushMarkers: vi.fn(), showMarkerTooltip: vi.fn() });
+    const container = document.createElement('div');
+    const anchor = document.createElement('div');
+    const map = Object.assign(Object.create(GlobeMap.prototype), {
+      container,
+      popup: { show: vi.fn() },
+      hideTooltip: vi.fn(),
+      flushMarkers: vi.fn(),
+      showMarkerTooltip: vi.fn(),
+    });
     map.setOnNewsClick(clicked);
     map.setNewsLocations([marker]);
     const projected = map.newsLocationMarkers[0];
     expect(projected.article).toBe(marker.article);
-    map.handleMarkerClick(projected, document.createElement('div'));
+    map.handleMarkerClick(projected, anchor);
+    expect(map.hideTooltip).toHaveBeenCalledOnce();
+    expect(map.popup.show).toHaveBeenCalledExactlyOnceWith({ type: 'news', data: marker, x: 0, y: 0 });
+    expect(map.showMarkerTooltip).not.toHaveBeenCalled();
     expect(clicked).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ article: marker.article, title: marker.title }));
-    expect(map.showMarkerTooltip).toHaveBeenCalledExactlyOnceWith(projected, expect.any(HTMLElement));
+    const popupArg = map.popup.show.mock.calls[0][0];
+    expect(hasImageryRow(popupArg.type, popupArg.data, true)).toBe(true);
+    expect(eventAnchorFor(popupArg.type, popupArg.data)).toEqual({ kind: 'report', timeMs: marker.firstSeen.getTime() });
   });
 
   it('rewires one cached callback through each active renderer after a switch', () => {
