@@ -1,8 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 // Direct Anthropic Messages API provider for llm.ts. It is never part of the
-// default provider chain: callers reach it only through a customer AI routing
-// policy (server/_shared/ai-routing-policy.ts) or an explicit provider name.
+// default provider chain: callers reach it through a customer AI routing
+// policy (server/_shared/ai-routing-policy.ts), an explicit provider name, or
+// the user-text profile's independent fallback (llm.ts).
 //
 // Current models reject `temperature`, and thinking cannot be disabled on
 // Claude Opus 5.5, so the adapter sends neither and controls depth with effort.
