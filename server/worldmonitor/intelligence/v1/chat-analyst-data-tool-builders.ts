@@ -56,9 +56,11 @@ export function fitRows(
   what: string,
   max = rowLines.length,
   total = rowLines.length,
+  reserveExtraChars = 0,
 ): string[] {
+  const budget = Math.max(0, MAX_DATASET_BLOCK_CHARS - reserveExtraChars);
   const candidates = rowLines.slice(0, max);
-  if (candidates.length === total && [...head, ...candidates].join('\n').length <= MAX_DATASET_BLOCK_CHARS) {
+  if (candidates.length === total && [...head, ...candidates].join('\n').length <= budget) {
     return [...head, ...candidates];
   }
   const out = [...head];
@@ -67,7 +69,7 @@ export function fitRows(
   let used = head.reduce((sum, line) => sum + line.length + 1, 0) + closing + int(total).length;
   let shown = 0;
   for (const line of candidates) {
-    if (used + line.length + 1 > MAX_DATASET_BLOCK_CHARS) break;
+    if (used + line.length + 1 > budget) break;
     out.push(line);
     used += line.length + 1;
     shown += 1;
@@ -88,8 +90,14 @@ export function questionWords(question: string): string[] {
 }
 
 /** Rows that share the most words with the question come first; order is otherwise kept. */
-export function namedFirst<T>(items: readonly T[], question: string, text: (item: T) => string): { ordered: T[]; named: number } {
-  const words = questionWords(question);
+export function namedFirst<T>(
+  items: readonly T[],
+  question: string,
+  text: (item: T) => string,
+  ignore: readonly string[] = [],
+): { ordered: T[]; named: number } {
+  const ignoreSet = ignore.length ? new Set(ignore) : null;
+  const words = ignoreSet ? questionWords(question).filter((w) => !ignoreSet.has(w)) : questionWords(question);
   const matchCount = (item: T) => {
     const haystack = ` ${normalizePhrase(text(item))} `;
     // `normalizePhrase` folds a possessive into its word: "England's" arrives as "englands".

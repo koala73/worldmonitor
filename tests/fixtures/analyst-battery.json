@@ -714,6 +714,12 @@
       "q": "Which countries have the highest government debt to GDP?",
       "class": "gap",
       "tool": "get_price_and_debt_indicators",
+      "blocks": [
+        "governmentDebt"
+      ],
+      "pick": [
+        "get_price_and_debt_indicators"
+      ],
       "keys": [
         "economic:national-debt:v1"
       ]
@@ -747,6 +753,12 @@
       "q": "Are radiation levels normal around Zaporizhzhia?",
       "class": "gap",
       "tool": "get_radiation_data",
+      "blocks": [
+        "radiation"
+      ],
+      "pick": [
+        "get_radiation_data"
+      ],
       "keys": [
         "radiation:observations:v1"
       ]
@@ -756,6 +768,12 @@
       "q": "What geopolitical topics are trending on Reddit?",
       "class": "gap",
       "tool": "get_social_velocity",
+      "blocks": [
+        "redditPosts"
+      ],
+      "pick": [
+        "get_social_velocity"
+      ],
       "keys": [
         "intelligence:social:reddit:v1"
       ]
@@ -765,6 +783,12 @@
       "q": "Is anything unusual happening compared with the normal baseline today?",
       "class": "gap",
       "tool": "get_temporal_anomalies",
+      "blocks": [
+        "temporalAnomalies"
+      ],
+      "pick": [
+        "get_temporal_anomalies"
+      ],
       "keys": [
         "temporal:anomalies:v1"
       ]
@@ -774,8 +798,16 @@
       "q": "What are Turkey's inflation rate and GDP growth?",
       "class": "gap",
       "tool": "get_country_macro",
+      "blocks": [
+        "countryMacro"
+      ],
+      "pick": [
+        "get_country_macro"
+      ],
       "keys": [
-        "economic:imf:macro:v2"
+        "economic:imf:macro:v2",
+        "economic:imf:growth:v1",
+        "economic:imf:labor:v1"
       ]
     },
     {
@@ -820,6 +852,12 @@
       "q": "How many people are crossing from Venezuela into Colombia?",
       "class": "gap",
       "tool": "get_cross_border_arrivals",
+      "blocks": [
+        "crossBorderArrivals"
+      ],
+      "pick": [
+        "get_cross_border_arrivals"
+      ],
       "keys": [
         "displacement:cross-border:v1"
       ]
@@ -894,6 +932,12 @@
       "q": "What major tech events are coming up this month?",
       "class": "gap",
       "tool": "get_research_signals",
+      "blocks": [
+        "techEvents"
+      ],
+      "pick": [
+        "get_research_signals"
+      ],
       "keys": [
         "research:tech-events-bootstrap:v1"
       ]
@@ -1216,6 +1260,234 @@
       ],
       "keys": [
         "market:fear-greed:v1"
+      ]
+    },
+    {
+      "id": "para-debt-1",
+      "q": "How indebted is Japan relative to the size of its economy?",
+      "class": "paraphrase",
+      "of": "gap-debt",
+      "tool": "get_price_and_debt_indicators",
+      "blocks": [
+        "governmentDebt"
+      ],
+      "pick": [
+        "get_price_and_debt_indicators"
+      ],
+      "keys": [
+        "economic:national-debt:v1"
+      ]
+    },
+    {
+      "id": "para-debt-2",
+      "q": "Which governments owe the most compared with their GDP?",
+      "class": "paraphrase",
+      "of": "gap-debt",
+      "tool": "get_price_and_debt_indicators",
+      "blocks": [
+        "governmentDebt"
+      ],
+      "pick": [
+        "get_price_and_debt_indicators"
+      ],
+      "keys": [
+        "economic:national-debt:v1"
+      ]
+    },
+    {
+      "id": "para-cmacro-1",
+      "q": "How fast are prices rising in Argentina and is its economy growing?",
+      "class": "paraphrase",
+      "of": "gap-cmacro",
+      "tool": "get_country_macro",
+      "blocks": [
+        "countryMacro"
+      ],
+      "pick": [
+        "get_country_macro"
+      ],
+      "keys": [
+        "economic:imf:macro:v2",
+        "economic:imf:growth:v1",
+        "economic:imf:labor:v1"
+      ]
+    },
+    {
+      "id": "para-cmacro-2",
+      "q": "What is the unemployment rate in South Africa?",
+      "class": "paraphrase",
+      "of": "gap-cmacro",
+      "tool": "get_country_macro",
+      "blocks": [
+        "countryMacro"
+      ],
+      "pick": [
+        "get_country_macro"
+      ],
+      "keys": [
+        "economic:imf:macro:v2",
+        "economic:imf:growth:v1",
+        "economic:imf:labor:v1"
+      ]
+    },
+    {
+      "id": "para-arrivals-1",
+      "q": "How many Sudanese refugees has Chad taken in?",
+      "class": "paraphrase",
+      "of": "gap-arrivals",
+      "tool": "get_cross_border_arrivals",
+      "blocks": [
+        "crossBorderArrivals"
+      ],
+      "pick": [
+        "get_cross_border_arrivals"
+      ],
+      "keys": [
+        "displacement:cross-border:v1"
+      ]
+    },
+    {
+      "id": "para-arrivals-2",
+      "q": "Where have people fleeing South Sudan ended up?",
+      "class": "paraphrase",
+      "of": "gap-arrivals",
+      "tool": "get_cross_border_arrivals",
+      "blocks": [
+        "crossBorderArrivals"
+      ],
+      "pick": [
+        "get_cross_border_arrivals"
+      ],
+      "keys": [
+        "displacement:cross-border:v1"
+      ]
+    },
+    {
+      "id": "para-reddit-1",
+      "q": "What is r/worldnews talking about most right now?",
+      "class": "paraphrase",
+      "of": "gap-reddit",
+      "tool": "get_social_velocity",
+      "blocks": [
+        "redditPosts"
+      ],
+      "pick": [
+        "get_social_velocity"
+      ],
+      "keys": [
+        "intelligence:social:reddit:v1"
+      ]
+    },
+    {
+      "id": "para-reddit-2",
+      "q": "Which world news stories are blowing up on Reddit?",
+      "class": "paraphrase",
+      "of": "gap-reddit",
+      "tool": "get_social_velocity",
+      "blocks": [
+        "redditPosts"
+      ],
+      "pick": [
+        "get_social_velocity"
+      ],
+      "keys": [
+        "intelligence:social:reddit:v1"
+      ]
+    },
+    {
+      "id": "para-research-1",
+      "q": "When is CES next year?",
+      "class": "paraphrase",
+      "of": "gap-research",
+      "tool": "get_research_signals",
+      "blocks": [
+        "techEvents"
+      ],
+      "pick": [
+        "get_research_signals"
+      ],
+      "keys": [
+        "research:tech-events-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "para-research-2",
+      "q": "Which big technology conferences are on the calendar for early 2027?",
+      "class": "paraphrase",
+      "of": "gap-research",
+      "tool": "get_research_signals",
+      "blocks": [
+        "techEvents"
+      ],
+      "pick": [
+        "get_research_signals"
+      ],
+      "keys": [
+        "research:tech-events-bootstrap:v1"
+      ]
+    },
+    {
+      "id": "para-rad-1",
+      "q": "Have any radiation monitors picked up a spike?",
+      "class": "paraphrase",
+      "of": "gap-rad",
+      "tool": "get_radiation_data",
+      "blocks": [
+        "radiation"
+      ],
+      "pick": [
+        "get_radiation_data"
+      ],
+      "keys": [
+        "radiation:observations:v1"
+      ]
+    },
+    {
+      "id": "para-rad-2",
+      "q": "What is the background radiation reading in Fukushima?",
+      "class": "paraphrase",
+      "of": "gap-rad",
+      "tool": "get_radiation_data",
+      "blocks": [
+        "radiation"
+      ],
+      "pick": [
+        "get_radiation_data"
+      ],
+      "keys": [
+        "radiation:observations:v1"
+      ]
+    },
+    {
+      "id": "para-tmp-1",
+      "q": "Is military flight activity above its usual level anywhere?",
+      "class": "paraphrase",
+      "of": "gap-tmp",
+      "tool": "get_temporal_anomalies",
+      "blocks": [
+        "temporalAnomalies"
+      ],
+      "pick": [
+        "get_temporal_anomalies"
+      ],
+      "keys": [
+        "temporal:anomalies:v1"
+      ]
+    },
+    {
+      "id": "para-tmp-2",
+      "q": "Are there any statistical anomalies in news volume or vessel traffic today?",
+      "class": "paraphrase",
+      "of": "gap-tmp",
+      "tool": "get_temporal_anomalies",
+      "blocks": [
+        "temporalAnomalies"
+      ],
+      "pick": [
+        "get_temporal_anomalies"
+      ],
+      "keys": [
+        "temporal:anomalies:v1"
       ]
     },
     {

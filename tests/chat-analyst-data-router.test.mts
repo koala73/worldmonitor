@@ -12,11 +12,18 @@ import {
   buildAirQuality,
   buildCapitalFlows,
   buildClimateAnomalies,
+  buildCountryMacro,
+  buildCrossBorderArrivals,
   buildCycloneBulletins,
   buildFearGreed,
   buildFreightRates,
+  buildGovernmentDebt,
   buildPolicyRates,
+  buildRadiation,
+  buildRedditPosts,
   buildReservoirLevels,
+  buildTechEvents,
+  buildTemporalAnomalies,
   buildWeatherAlerts,
   dataToolCatalog,
   fitRows,
@@ -230,7 +237,8 @@ describe('analyst data tool list', () => {
     // BIS WS_CBPOL covers 11 central banks without Singapore; crypto prices are excluded alongside stocks/FX/commodities.
     const economicLine = lines.find((line) => line.startsWith('get_economic_data: '))!;
     assert.doesNotMatch(economicLine, /\bSingapore\b/);
-    assert.match(DATA_ROUTE_SYSTEM_PROMPT, /currency and crypto prices\./);
+    assert.match(DATA_ROUTE_SYSTEM_PROMPT, /currency and crypto prices/);
+    assert.match(DATA_ROUTE_SYSTEM_PROMPT, /Reddit trends, tech conferences, hotspots, sanctions, or activity anomalies/);
   });
 
   it('covers every battery question that names a block or an expected pick', () => {
@@ -240,7 +248,7 @@ describe('analyst data tool list', () => {
       for (const id of item.blocks ?? []) assert.ok(blockIds.has(id), `${item.id}: no block "${id}"`);
       for (const tool of item.pick ?? []) assert.ok(toolNames.has(tool), `${item.id}: no tool "${tool}"`);
     }
-    assert.equal(battery.questions.filter((item) => item.class === 'paraphrase').length, 20);
+    assert.equal(battery.questions.filter((item) => item.class === 'paraphrase').length, 34);
     assert.ok(battery.questions.filter((item) => item.class === 'control').length >= 10);
   });
 });
@@ -1135,7 +1143,199 @@ describe('router-only blocks from a production snapshot', () => {
       assert.equal(buildCapitalFlows(bad, question), null);
       assert.equal(buildPolicyRates(bad, question), null);
       assert.equal(buildFearGreed(bad, question), null);
+      assert.equal(buildGovernmentDebt(bad, question), null);
+      assert.equal(buildCountryMacro(bad, bad, bad, question), null);
+      assert.equal(buildRedditPosts(bad, question), null);
+      assert.equal(buildTechEvents(bad, question), null);
+      assert.equal(buildCrossBorderArrivals(bad, question), null);
+      assert.equal(buildRadiation(bad, question), null);
+      assert.equal(buildTemporalAnomalies(bad, question), null);
     }
+  });
+
+  it('government debt: the ratio with the prior year beside it, the named countries only', () => {
+    const top = buildGovernmentDebt(payload('economic:national-debt:v1'), input('Which countries have the highest government debt to GDP?'))!;
+    assert.match(top, /^General government gross debt for 24 countries, as a share of GDP, from the IMF World Economic Outlook\. The dollar figure is a running estimate from that ratio, not a reported number, except for the United States, where it runs from the Treasury's reported total\. Snapshot /);
+    const noTreasury = payload('economic:national-debt:v1');
+    for (const e of noTreasury.entries) e.source = 'IMF WEO 2026';
+    assert.match(buildGovernmentDebt(noTreasury, input('Which countries have the highest government debt to GDP?'))!, /The dollar figure is a running estimate from that ratio, not a reported number\. Snapshot /);
+    assert.match(top, /\n- Sudan: 334\.4% of GDP, up from 204\.4% a year earlier, about \$103\.2 billion \(rank 1 of 24; IMF WEO 2026\)\n- Japan: 199\.4% of GDP, down from 204\.8% a year earlier, about \$8\.66 trillion \(rank 2 of 24; IMF WEO 2026\)\n/);
+    assert.match(top, /\nShows 12 of 24 countries, highest debt ratio first\.$/);
+
+    const named = buildGovernmentDebt(payload('economic:national-debt:v1'), input('How indebted are Japan and Italy?'))!;
+    assert.deepEqual(named.split('\n').slice(1).map((line) => line.split(':')[0]), ['- Japan', '- Italy']);
+
+    assert.match(buildGovernmentDebt(payload('economic:national-debt:v1'), input('What is the debt of Kenya?'))!, /\nNo government debt figure is covered here for Kenya\.$/);
+
+    // A zero stands for "no prior year" in the seed, so no comparison is printed for it.
+    const noPrior = payload('economic:national-debt:v1');
+    noPrior.entries.find((e: { iso3: string }) => e.iso3 === 'ITA').annualGrowth = 0;
+    assert.match(buildGovernmentDebt(noPrior, input('What is the debt of Italy?'))!, /\n- Italy: 137\.9% of GDP, about \$3\.72 trillion \(rank 6 of 24; IMF WEO 2026\)$/);
+  });
+
+  it('country macro: one row for a named country, a ranking by the named indicator otherwise, and stays under the cap at 150+ countries', () => {
+    const [macro, growth, labor] = ['economic:imf:macro:v2', 'economic:imf:growth:v1', 'economic:imf:labor:v1'].map(payload);
+    const turkey = buildCountryMacro(macro, growth, labor, input('What are Turkey\'s inflation rate and GDP growth?'))!;
+    assert.match(turkey, /^Annual macro indicators for 20 countries from the IMF World Economic Outlook\. Each figure is for the year shown; the current year is an IMF estimate, not a monthly reading\./);
+    assert.match(turkey, /\n- Türkiye \(2026\): inflation, annual average 31\.2%; real GDP growth 2\.7%; unemployment 8\.2%; current account, share of GDP -2\.9%; GDP per person \$21,079; inflation at year end 29\.9%$/);
+
+    const ranked = buildCountryMacro(macro, growth, labor, input('Which countries have the highest unemployment?'))!;
+    assert.match(ranked, /\nRanked by unemployment, highest first:\n- Sudan: 59\.5% \(2026\)\n- South Africa: 33\.1% \(2026\)\n- Jordan: 21\.3% \(2025\)\n/);
+    assert.match(ranked, /\nShows 10 of 19 countries, highest first\.\nLowest: Thailand 1\.0%, Japan 2\.5%, Germany 4\.0%\.$/);
+
+    // "GDP" alone means growth; a longer phrase that names another indicator wins over it.
+    assert.match(buildCountryMacro(macro, growth, labor, input('Which countries have the highest GDP per capita?'))!, /\nRanked by GDP per person, highest first:\n- [^\n]+: \$[\d,]+ \(\d{4}\)\n/);
+    assert.match(buildCountryMacro(macro, growth, labor, input('Who has the largest current account surplus as a percentage of GDP?'))!, /\nRanked by current account, share of GDP, highest first:\n/);
+    assert.match(buildCountryMacro(macro, growth, labor, input('Which countries have the fastest GDP growth?'))!, /\nRanked by real GDP growth, highest first:\n/);
+
+    // Figures for different years carry their own year instead of sharing the row's.
+    labor.countries.TR.periods.unemploymentPct = 2025;
+    assert.match(buildCountryMacro(macro, growth, labor, input('Unemployment in Turkey?'))!, /\n- Türkiye: inflation, annual average 31\.2% \(2026\); real GDP growth 2\.7% \(2026\); unemployment 8\.2% \(2025\); /);
+
+    assert.match(buildCountryMacro(macro, null, null, input('Inflation in Turkey?'))!, /\n- Türkiye \(2026\): inflation, annual average 31\.2%; current account, share of GDP -2\.9%; inflation at year end 29\.9%$/);
+    assert.match(buildCountryMacro(macro, growth, labor, input('Inflation in Kenya?'))!, /\nNo macro indicator is covered here for Kenya\.$/);
+
+    // 150-country payload keeps both the truncation notice and the Lowest footer inside MAX_DATASET_BLOCK_CHARS.
+    const bigMacro = { countries: {} as Record<string, { inflationPct: number; year: number }> };
+    for (let i = 0; i < 150; i += 1) {
+      const code = `X${String(i).padStart(2, '0')}`;
+      bigMacro.countries[code] = { inflationPct: 200 - i, year: 2026 };
+    }
+    const big = buildCountryMacro(bigMacro, null, null, input('Which countries have the highest inflation?'))!;
+    assert.ok(big.length <= MAX_DATASET_BLOCK_CHARS, `${big.length} chars`);
+    assert.match(big, /\nShows \d+ of 150 countries, highest first\.\nLowest: /);
+  });
+
+  it('country macro: a country with only the year-end inflation figure still gets a row, and sits beside the annual-average ranking, not in it', () => {
+    // The IMF seeder keeps a country when any one series exists, so inflationPct can be null beside a year-end figure.
+    const macro = payload('economic:imf:macro:v2');
+    Object.assign(macro.countries.TR, { inflationPct: null, currentAccountPct: null });
+    assert.match(buildCountryMacro(macro, null, null, input('Inflation in Turkey?'))!, /\n- Türkiye \(2026\): inflation at year end 29\.9%$/);
+
+    const ranked = buildCountryMacro(macro, null, null, input('Which countries have the highest inflation?'))!;
+    const rankedRows = ranked.split('\n').filter((line) => line.startsWith('- '));
+    assert.ok(rankedRows.length > 0);
+    assert.ok(!rankedRows.some((line) => line.startsWith('- Türkiye')), 'a year-end figure is not ranked among annual averages');
+    assert.match(ranked, /\nYear-end inflation only, no annual average: Türkiye 29\.9% \(2026\)\.$/);
+
+    // With both series, the country is ranked by its annual average and no year-end note is added.
+    const both = buildCountryMacro(payload('economic:imf:macro:v2'), null, null, input('Which countries have the highest inflation?'))!;
+    assert.match(both, /\n- Türkiye: 31\.2% \(2026\)\n/);
+    assert.doesNotMatch(both, /Year-end inflation only/);
+  });
+
+  it('reddit posts: what the list is, with posts that share a word with the question first', () => {
+    const text = buildRedditPosts(payload('intelligence:social:reddit:v1'), input('What is trending on Reddit about Ukraine?'))!;
+    assert.match(text, /^The 16 fastest-rising Reddit posts World Monitor holds, all from r\/worldnews\. It follows a short list of news subreddits, not all of Reddit\. Ranked by a velocity score that favours recent, well-upvoted posts\. It is what Reddit users are upvoting, not a measure of what is happening\. Snapshot 2026-12-07 17:57 UTC\./);
+    assert.match(text, /\n4 of the 16 share a word with the question and lead\.\n- r\/worldnews: [^\n]*Ukra[^\n]* \(259 points, 2 comments, posted 2026-12-07 15:27 UTC\)\n/);
+    assert.match(text, /\nShows \d+ of 16 posts, fastest-rising first\.$/);
+    assert.doesNotMatch(buildRedditPosts(payload('intelligence:social:reddit:v1'), input('What is trending?'))!, /share a word with the question/);
+  });
+
+  it('tech events: major events first by date, a named event ahead of them, past events left out, empty endDate falls back to startDate', () => {
+    const month = buildTechEvents(payload('research:tech-events-bootstrap:v1'), input('What major tech events are coming up this month?'))!;
+    assert.match(month, /^Technology conferences and earnings dates: 25 upcoming or under way as of 2026-12-07, 13 of them from Techmeme's calendar of major events and the rest developer meetups\./);
+    assert.match(month, /\n- NeurIPS \(conference\): 2026-12-06 to 2026-12-12, Sydney\n- Fortune Brainstorm AI \(conference\): 2026-12-07 to 2026-12-08, San Francisco\n/);
+    assert.match(month, /\nShows \d+ of 25 events, major ones first, then by date\.$/);
+
+    const ces = buildTechEvents(payload('research:tech-events-bootstrap:v1'), input('When is CES?'))!;
+    assert.match(ces, /\.\n- CES \(conference\): 2027-01-06 to 2027-01-09, Las Vegas\n/);
+    assert.match(ces, /events, those the question names first\.$/);
+
+    // An event with an empty-string `endDate: ""` must fall back to `startDate` instead of being dropped.
+    const emptyEnd = buildTechEvents({
+      events: [{ title: 'Open Source Summit', type: 'conference', source: 'techmeme', startDate: '2026-12-15', endDate: '', location: 'Austin' }],
+    }, input('What tech events are coming up?'))!;
+    assert.match(emptyEnd, /- Open Source Summit \(conference\): 2026-12-15, Austin/);
+
+    const later = buildTechEvents(payload('research:tech-events-bootstrap:v1'), input('When is CES?', { nowMs: Date.UTC(2027, 0, 20) }))!;
+    assert.doesNotMatch(later, /- CES |- NeurIPS /);
+    assert.match(buildTechEvents(payload('research:tech-events-bootstrap:v1'), input('Any events?', { nowMs: Date.UTC(2030, 0, 1) }))!, /\nNo upcoming event is scheduled after 2030-01-01\.$/);
+  });
+
+  it('cross-border arrivals: the named situation with its host countries, and a place no situation covers', () => {
+    const sudan = buildCrossBorderArrivals(payload('displacement:cross-border:v1'), input('How many refugees have fled Sudan into Chad?'))!;
+    assert.match(sudan, /^Cross-border displacement in 16 situations the UN refugee agency \(UNHCR\) reports on its Operational Data Portal: people who have crossed a border, by the country now hosting them\./);
+    assert.match(sudan, /\n- Sudan crisis:\n {2}Refugees from Sudan: 3,734,240 in total, a count of people now registered, not a daily or monthly flow, as of 2026-11-30\.\n {2}By country: Chad 993,962 \(2026-11-30, \+4,135 since 2026-11-16\); Egypt 1,500,000 \(2025-01-31\); /);
+    assert.match(sudan, /\nShows \d+ of \d+ situations involving Sudan, Chad\.$/);
+
+    const none = buildCrossBorderArrivals(payload('displacement:cross-border:v1'), input('How many people are crossing from Venezuela into Colombia?'))!;
+    assert.match(none, /\nNo tracked situation involves Venezuela, Colombia\. Tracked: Sudan crisis; South Sudan; /);
+
+    // A host the question names is listed even when it is not among the four largest.
+    const uganda = buildCrossBorderArrivals(payload('displacement:cross-border:v1'), input('How many refugees from Sudan are in Uganda?'))!;
+    assert.match(uganda, /\n- Sudan crisis:\n {2}Refugees from Sudan: 3,734,240 [^\n]*\n {2}By country: Uganda 93,724 \([^)]*\); Egypt 1,500,000 \([^)]*\); Chad 993,962 \([^)]*\); Libya 570,481 \([^)]*\); and 2 more\.\n/);
+
+    // A situation with no origin of its own is found through the origin of each of its flows.
+    const iran = buildCrossBorderArrivals(payload('displacement:cross-border:v1'), input('How many people have fled Iran?'))!;
+    assert.match(iran, /\n- Middle East situation:\n {2}Iranians crossing into neighbouring countries: 636,400 [^\n]*\n {2}By country: Türkiye 462,000 /);
+    assert.ok(iran.indexOf('- Middle East situation:') < iran.indexOf('- Afghanistan situation:'), 'the situation people leave Iran in leads the one Iran only hosts');
+    // A question that names the people, not the place: the place resolver leaves a demonym alone.
+    const iranians = buildCrossBorderArrivals(payload('displacement:cross-border:v1'), input('How many Iranians have crossed into neighbouring countries, and which countries took them?'))!;
+    assert.match(iranians, /\n- Middle East situation:\n {2}Iranians crossing into neighbouring countries: [\d,]+ in total, [^\n]*\n {2}By country: Türkiye [\d,]+ /);
+    assert.doesNotMatch(iranians, /Situations, with the people counted/, 'not the worldwide list');
+    const lebanese = buildCrossBorderArrivals(payload('displacement:cross-border:v1'), input('How many Lebanese have fled to Syria?'))!;
+    assert.match(lebanese, /\n- Middle East situation:\n {2}Lebanese crossing into neighbouring countries: [^\n]*\n {2}By country: Syrian Arab Republic [\d,]+ [^\n]*\n[\s\S]*\n- Syria regional response:/, 'the people named lead the country named');
+    const southSudanese = buildCrossBorderArrivals(payload('displacement:cross-border:v1'), input('Where have South Sudanese refugees gone?'))!;
+    assert.match(southSudanese.split('\n')[1]!, /^- South Sudan/);
+    assert.doesNotMatch(buildCrossBorderArrivals(payload('displacement:cross-border:v1'), input('Where are refugee flows largest?'))!, /\n- /, 'no people named, no place named: the worldwide list');
+    const lebanon = buildCrossBorderArrivals(payload('displacement:cross-border:v1'), input('How many people have left Lebanon?'))!;
+    assert.match(lebanon, /\n- Middle East situation:\n {2}Lebanese crossing into neighbouring countries: 379,500 /);
+
+    // The seeder sums a monthly flow from 1 January: the total is a year-to-date count.
+    const monthly = payload('displacement:cross-border:v1');
+    const route = monthly.situations.find((s: { name: string }) => s.name.startsWith('Mediterranean')).flows[0];
+    route.months = [{ month: '2026-12', individuals: 0 }, { month: '2026-11', individuals: 27247 }, { month: '2026-10', individuals: 19588 }];
+    const spain = buildCrossBorderArrivals(monthly, input('How many migrants have reached Spain by sea?'))!;
+    assert.match(spain, /\n {2}Sea and land arrivals: 125,259 since 1 January 2026, a year-to-date count, not one month's; 27,247 in 2026-11, the latest full month; as of 2026-11-30\.\n {2}By country, year to date: Spain 49,410 /);
+    assert.doesNotMatch(spain, /monthly count/);
+    // When months[0] is already a completed month (< current UTC month), pick it instead of skipping to months[1].
+    route.months = [{ month: '2026-11', individuals: 27247 }, { month: '2026-10', individuals: 19588 }];
+    assert.match(buildCrossBorderArrivals(monthly, input('How many migrants have reached Spain by sea?'))!, /27,247 in 2026-11, the latest full month/);
+    route.months = null;
+    assert.match(buildCrossBorderArrivals(monthly, input('How many migrants have reached Spain by sea?'))!, /\n {2}Sea and land arrivals: 125,259 since 1 January 2026, a year-to-date count, not one month's; as of 2026-11-30\.\n/);
+
+    const world = buildCrossBorderArrivals(payload('displacement:cross-border:v1'), input('Where are refugee flows largest?'))!;
+    assert.match(world, /\nSituations, with the people counted in each one's main flow: Sudan crisis 3,734,240; South Sudan 2,502,221; .*Sahel crisis 3,260,863 \(accelerating\); /);
+  });
+
+  it('radiation: what the short site list covers, flagged sites first, and a country with no site', () => {
+    const world = buildRadiation(payload('radiation:observations:v1'), input('Any radiation spikes?'))!;
+    assert.match(world, /^Ambient radiation dose rate at 11 monitoring sites \(US EPA RadNet and Safecast\), each against that site's own baseline\. This is a short list of sites, not coverage of every country or of any nuclear plant\. Snapshot 2026-12-07 20:02 UTC\.\n2 of 11 sites read above their baseline: Anchorage \(elevated\), Houston \(elevated\)\. The rest are normal\.\nSites by country: United States 10, Japan 1\.\n- Anchorage, United States: 37 nSv\/h, baseline 33\.6, elevated \(z \+2\.07\), live reading of 2026-12-07 19:32 UTC, medium confidence\n/);
+    assert.equal(world.split('\n').filter((line) => line.startsWith('- ')).length, 11);
+
+    const japan = buildRadiation(payload('radiation:observations:v1'), input('Is radiation elevated in Japan?'))!;
+    assert.deepEqual(japan.split('\n').filter((line) => line.startsWith('- ')), ['- Fukushima, Japan: 74.3 nSv/h, baseline 68.6, normal, historical reading of 2026-01-27 03:28 UTC, low confidence']);
+
+    const ukraine = buildRadiation(payload('radiation:observations:v1'), input('Is there a radiation spike in Ukraine?'))!;
+    assert.match(ukraine, /\nNo monitored site is in Ukraine, so there is no radiation reading for Ukraine\. Sites: Anchorage, United States; /);
+
+    const calm = payload('radiation:observations:v1');
+    for (const o of calm.observations) o.severity = 'RADIATION_SEVERITY_NORMAL';
+    assert.match(buildRadiation(calm, input('Any radiation spikes?'))!, /\nAll 11 sites read normal against their baseline\.\n/);
+  });
+
+  it('temporal anomalies: an empty list says what it covers, a flagged count gives both numbers', () => {
+    const quiet = buildTemporalAnomalies(payload('temporal:anomalies:v1'), input('Is anything unusual happening today?'))!;
+    assert.equal(quiet, [
+      'Worldwide activity counts compared with the usual level for the same weekday and month, for: news volume, satellite fire detections, military flights, vessel counts, vessel tracking gaps. One count per type for the whole world, not per country. Computed 2026-12-07 19:54 UTC.',
+      'No count is flagged right now. A type is checked only once it has enough history for the same weekday and month, and it is not known which types have enough history, so no flagged count does not show that activity is normal. This covers only those activity types, not everything in World Monitor.',
+    ].join('\n'));
+
+    // Rows as server/worldmonitor/infrastructure/v1/list-temporal-anomalies.ts writes them.
+    const flagged = payload('temporal:anomalies:v1');
+    flagged.anomalies = [
+      { type: 'news', region: 'global', currentCount: 410, expectedCount: 260, zScore: 1.62, severity: 'medium', multiplier: 1.58, message: 'ignored' },
+      { type: 'military_flights', region: 'global', currentCount: 12, expectedCount: 48, zScore: 3.4, severity: 'critical', multiplier: 0.25, message: 'ignored' },
+      { type: 'ais_gaps', region: 'global', currentCount: 7, expectedCount: 0, zScore: 2.1, severity: 'high', multiplier: 999, message: 'ignored' },
+    ];
+    const text = buildTemporalAnomalies(flagged, input('Is anything unusual happening today?'))!;
+    assert.deepEqual(text.split('\n').slice(1), [
+      '3 flagged:',
+      '- military flights: 12 against a usual 48, 0.25 times usual, 3.4 standard deviations from usual, critical severity',
+      '- vessel tracking gaps: 7 against a usual 0, 2.1 standard deviations from usual, high severity',
+      '- news volume: 410 against a usual 260, 1.58 times usual, 1.6 standard deviations from usual, medium severity',
+    ]);
   });
 });
 
@@ -1144,10 +1344,11 @@ describe('router-only blocks: size and sanitizing', () => {
     'What is going on worldwide?',
     'What about the United States, India and Egypt?',
     'Bay of Bengal Baltic Dry Index Lake Mead Bank of England container',
+    'Sudan, Chad, Japan and Turkey: unemployment, CES, Fukushima',
   ];
 
   it('every block builds from the snapshot under the size cap, with no unrendered value', async () => {
-    assert.equal(ROUTER_BLOCKS.length, 9);
+    assert.equal(ROUTER_BLOCKS.length, 16);
     for (const question of QUESTIONS) {
       const scope = resolveQuestionScope(question, question);
       for (const def of ROUTER_BLOCKS) {
@@ -1191,6 +1392,24 @@ describe('router-only blocks: size and sanitizing', () => {
     anomalies.anomalies[0].zone = attack;
     const fearGreed = payload('market:fear-greed:v1');
     fearGreed.composite.label = attack;
+    const debt = payload('economic:national-debt:v1');
+    debt.entries[0].source = attack;
+    const macro = payload('economic:imf:macro:v2');
+    const growth = payload('economic:imf:growth:v1');
+    const labor = payload('economic:imf:labor:v1');
+    const reddit = payload('intelligence:social:reddit:v1');
+    Object.assign(reddit.posts[0], { title: attack, subreddit: attack, velocityScore: 1e9 });
+    const events = payload('research:tech-events-bootstrap:v1');
+    Object.assign(events.events.find((e: { source: string }) => e.source === 'techmeme'), { title: attack, location: attack, type: attack });
+    const arrivals = payload('displacement:cross-border:v1');
+    arrivals.situations[0].name = attack;
+    arrivals.situations[0].flows[0].label = attack;
+    arrivals.situations[0].flows[0].countries[0].country = attack;
+    const radiation = payload('radiation:observations:v1');
+    Object.assign(radiation.observations[0], { locationName: attack, country: attack, unit: attack });
+    const temporal = payload('temporal:anomalies:v1');
+    temporal.trackedTypes = [attack];
+    temporal.anomalies = [{ type: attack, region: attack, currentCount: 9, expectedCount: 3, zScore: 4, severity: attack, multiplier: 3 }];
 
     const bodies = [
       buildWeatherAlerts(alerts, question),
@@ -1201,6 +1420,15 @@ describe('router-only blocks: size and sanitizing', () => {
       buildPolicyRates(rates, question),
       buildClimateAnomalies(anomalies, question),
       buildFearGreed(fearGreed, question),
+      buildGovernmentDebt(debt, question),
+      buildCountryMacro(macro, growth, labor, question),
+      buildCountryMacro(macro, growth, labor, input('Inflation in Turkey?')),
+      buildRedditPosts(reddit, question),
+      buildTechEvents(events, question),
+      buildCrossBorderArrivals(arrivals, question),
+      buildCrossBorderArrivals(arrivals, input('Refugees from Sudan?')),
+      buildRadiation(radiation, question),
+      buildTemporalAnomalies(temporal, question),
     ];
     for (const body of bodies) {
       assert.ok(body);
@@ -1245,5 +1473,17 @@ describe('router-only blocks: size and sanitizing', () => {
       products: { constructor: { status: 'failed' }, toString: { status: 'partial' } },
     }, q)!;
     assert.doesNotMatch(imd, /function /);
+
+    const arrivals = buildCrossBorderArrivals({
+      situations: [{ name: 'Test Crisis', origin: 'SD', flows: [{ kind: 'constructor', total: 100, measure: 'stock', asOf: '2026-11-30', countries: [] }] }],
+    }, input('Refugees from Sudan?'))!;
+    assert.doesNotMatch(arrivals, /function /);
+    assert.match(arrivals, /Flow: 100/);
+
+    const temporal = buildTemporalAnomalies({
+      trackedTypes: ['constructor', 'toString', 'news'],
+      anomalies: [{ type: '__proto__', region: 'global', currentCount: 5, expectedCount: 1, zScore: 3, severity: 'high', multiplier: 5 }],
+    }, q)!;
+    assert.doesNotMatch(temporal, /function /);
   });
 });

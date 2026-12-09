@@ -39,16 +39,32 @@ import {
   buildWeatherAlerts,
   fitRows,
 } from './chat-analyst-data-tool-builders';
+import {
+  buildCountryMacro,
+  buildCrossBorderArrivals,
+  buildGovernmentDebt,
+  buildRadiation,
+  buildRedditPosts,
+  buildTechEvents,
+  buildTemporalAnomalies,
+} from './chat-analyst-data-tool-builders-more';
 
 export {
   buildAirQuality,
   buildCapitalFlows,
   buildClimateAnomalies,
+  buildCountryMacro,
+  buildCrossBorderArrivals,
   buildCycloneBulletins,
   buildFearGreed,
   buildFreightRates,
+  buildGovernmentDebt,
   buildPolicyRates,
+  buildRadiation,
+  buildRedditPosts,
   buildReservoirLevels,
+  buildTechEvents,
+  buildTemporalAnomalies,
   buildWeatherAlerts,
   fitRows,
 };
@@ -144,6 +160,77 @@ const FEAR_GREED: DatasetBlockDefinition = {
   layers: [],
   keys: () => ['market:fear-greed:v1'],
   build: ([data], input) => buildFearGreed(data, input),
+};
+
+const GOVERNMENT_DEBT: DatasetBlockDefinition = {
+  id: 'governmentDebt',
+  label: 'GovernmentDebt',
+  title: 'Government Debt',
+  panels: ['national-debt'],
+  layers: [],
+  keys: () => ['economic:national-debt:v1'],
+  build: ([data], input) => buildGovernmentDebt(data, input),
+};
+
+const COUNTRY_MACRO: DatasetBlockDefinition = {
+  id: 'countryMacro',
+  label: 'CountryMacro',
+  title: 'Country Macro Indicators',
+  panels: [],
+  layers: [],
+  keys: () => ['economic:imf:macro:v2', 'economic:imf:growth:v1', 'economic:imf:labor:v1'],
+  parts: ['inflation and current account', 'GDP growth', 'unemployment'],
+  build: ([macro, growth, labor], input) => buildCountryMacro(macro, growth, labor, input),
+};
+
+const REDDIT_POSTS: DatasetBlockDefinition = {
+  id: 'redditPosts',
+  label: 'Reddit',
+  title: 'Reddit Top Posts',
+  panels: ['social-velocity'],
+  layers: [],
+  keys: () => ['intelligence:social:reddit:v1'],
+  build: ([data], input) => buildRedditPosts(data, input),
+};
+
+const TECH_EVENTS: DatasetBlockDefinition = {
+  id: 'techEvents',
+  label: 'TechEvents',
+  title: 'Tech Events',
+  panels: ['events'],
+  layers: ['techEvents'],
+  keys: () => ['research:tech-events-bootstrap:v1'],
+  build: ([data], input) => buildTechEvents(data, input),
+};
+
+const CROSS_BORDER_ARRIVALS: DatasetBlockDefinition = {
+  id: 'crossBorderArrivals',
+  label: 'BorderCrossings',
+  title: 'Cross-Border Displacement',
+  panels: ['displacement'],
+  layers: ['displacement'],
+  keys: () => ['displacement:cross-border:v1'],
+  build: ([data], input) => buildCrossBorderArrivals(data, input),
+};
+
+const RADIATION: DatasetBlockDefinition = {
+  id: 'radiation',
+  label: 'Radiation',
+  title: 'Radiation Readings',
+  panels: ['radiation-watch'],
+  layers: ['radiationWatch'],
+  keys: () => ['radiation:observations:v1'],
+  build: ([data], input) => buildRadiation(data, input),
+};
+
+const TEMPORAL_ANOMALIES: DatasetBlockDefinition = {
+  id: 'temporalAnomalies',
+  label: 'Anomalies',
+  title: 'Activity Anomalies',
+  panels: [],
+  layers: [],
+  keys: () => ['temporal:anomalies:v1'],
+  build: ([data], input) => buildTemporalAnomalies(data, input),
 };
 
 // ── The tool table ───────────────────────────────────────────────────────────
@@ -255,6 +342,41 @@ export const ANALYST_DATA_TOOLS: readonly AnalystDataTool[] = [
     tool: 'get_market_data',
     catalog: 'The Fear & Greed index and the market sentiment readings behind it: VIX, market breadth, credit spreads, the AAII investor survey. No stock, index, commodity, currency or crypto prices',
     datasets: { fear_greed: FEAR_GREED },
+  },
+  {
+    tool: 'get_price_and_debt_indicators',
+    catalog: 'Government debt by country: debt as a share of GDP, the debt total, and which countries are most indebted',
+    datasets: { government_debt: GOVERNMENT_DEBT },
+  },
+  {
+    tool: 'get_country_macro',
+    catalog: 'Annual macro indicators for any country from the IMF: inflation, real GDP growth, unemployment, current account, GDP per person. Use it for every country except United States monthly series',
+    datasets: { indicators: COUNTRY_MACRO },
+  },
+  {
+    tool: 'get_cross_border_arrivals',
+    catalog: 'People crossing borders in refugee situations (Sudan, South Sudan, DR Congo, Myanmar, Syria, Afghanistan, Sahel, Mediterranean routes): how many have arrived in each host country and recent changes',
+    datasets: { situations: CROSS_BORDER_ARRIVALS },
+  },
+  {
+    tool: 'get_social_velocity',
+    catalog: 'What is trending on Reddit: the top rising posts on r/worldnews and r/geopolitics',
+    datasets: { reddit: REDDIT_POSTS },
+  },
+  {
+    tool: 'get_research_signals',
+    catalog: 'Upcoming technology conferences and company earnings dates',
+    datasets: { tech_events: TECH_EVENTS },
+  },
+  {
+    tool: 'get_radiation_data',
+    catalog: 'Radiation dose-rate readings at monitoring sites, against each site\'s baseline',
+    datasets: { readings: RADIATION },
+  },
+  {
+    tool: 'get_temporal_anomalies',
+    catalog: 'Whether worldwide activity is unusual against its normal baseline right now: news volume, military flights, vessel counts, vessel tracking gaps, fire detections',
+    datasets: { anomalies: TEMPORAL_ANOMALIES },
   },
 ];
 
