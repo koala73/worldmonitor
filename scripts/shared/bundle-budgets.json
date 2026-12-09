@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 166035
+    "raw": 166874
   },
   "chunks": {
     "agent-ref": {
@@ -15,7 +15,7 @@
       "files": 1
     },
     "bootstrap-prefetch": {
-      "raw": 12382,
+      "raw": 12732,
       "files": 1
     },
     "dashboard-tab-sync": {
@@ -43,7 +43,7 @@
       "files": 1
     },
     "main": {
-      "raw": 104765,
+      "raw": 105210,
       "files": 1
     },
     "safe-storage": {
@@ -63,7 +63,7 @@
       "files": 1
     },
     "theme-colors": {
-      "raw": 18202,
+      "raw": 18246,
       "files": 1
     },
     "theme-manager": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1235094
+      "raw": 1251713
     },
     "chunks": {
       "App": {
-        "raw": 753660,
+        "raw": 769161,
         "files": 1
       },
       "ai-flow-settings": {
@@ -89,7 +89,7 @@
         "files": 1
       },
       "analytics": {
-        "raw": 58798,
+        "raw": 59379,
         "files": 1
       },
       "audience-profile": {
@@ -113,11 +113,11 @@
         "files": 1
       },
       "clerk": {
-        "raw": 23921,
+        "raw": 24090,
         "files": 1
       },
       "cloud-prefs-sync": {
-        "raw": 14618,
+        "raw": 15177,
         "files": 1
       },
       "convex-client": {
@@ -129,11 +129,11 @@
         "files": 1
       },
       "desktop-cloud-auth": {
-        "raw": 1724,
+        "raw": 1679,
         "files": 1
       },
       "entitlements": {
-        "raw": 3268,
+        "raw": 2735,
         "files": 1
       },
       "exclusive-choropleths": {
@@ -153,7 +153,7 @@
         "files": 1
       },
       "i18n": {
-        "raw": 59286,
+        "raw": 59098,
         "files": 1
       },
       "i18n-url": {
@@ -173,7 +173,7 @@
         "files": 1
       },
       "map-layer-definitions": {
-        "raw": 15378,
+        "raw": 15545,
         "files": 1
       },
       "markets": {
@@ -189,7 +189,7 @@
         "files": 1
       },
       "panel-gating": {
-        "raw": 6787,
+        "raw": 6769,
         "files": 1
       },
       "panel-storage": {
@@ -197,7 +197,7 @@
         "files": 1
       },
       "panels": {
-        "raw": 39723,
+        "raw": 39714,
         "files": 1
       },
       "persistent-cache": {
@@ -221,7 +221,7 @@
         "files": 1
       },
       "settings-persistence": {
-        "raw": 8858,
+        "raw": 9320,
         "files": 1
       },
       "tab-store": {
@@ -241,7 +241,7 @@
         "files": 1
       },
       "widget-store": {
-        "raw": 28513,
+        "raw": 28486,
         "files": 1
       }
     }

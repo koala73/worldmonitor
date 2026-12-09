@@ -157,8 +157,6 @@ describe('SupplyChainPanel scenario controls', () => {
       affectedRoutes: [], description: 'Fixture', lat: 26, lon: 56,
     })), fetchedAt: Date.now() } as never);
     await settle();
-    panel.getElement().querySelector<HTMLElement>('.trade-restriction-header')!.click();
-    await settle();
     let releaseFirst: (value: unknown) => void = () => {};
     mocks.poll.mockReturnValueOnce(new Promise(r => { releaseFirst = r; }));
     button().click(); await settle();

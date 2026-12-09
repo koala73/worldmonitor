@@ -1932,6 +1932,7 @@ export class App {
       stopLayerActivity: (layer) => this.dataLoader.stopLayerActivity(layer),
       mountLiveNewsIfReady: () => this.panelLayout.mountLiveNewsIfReady(),
       focusStorageFacility: (facilityId) => this.panelLayout.focusStorageFacility(facilityId),
+      focusSupplyChainChokepoint: (chokepointId) => this.panelLayout.focusSupplyChainChokepoint(chokepointId),
       openInvestigation: (investigationId, options) => this.panelLayout.openInvestigationWarRoom(investigationId, options),
       exitInvestigationOverlay: () => this.panelLayout.exitInvestigationOverlay(),
       promoteInvestigationOverlayToPinned: (pinnedInvestigationId) => this.panelLayout.promoteInvestigationOverlayToPinned(pinnedInvestigationId),
