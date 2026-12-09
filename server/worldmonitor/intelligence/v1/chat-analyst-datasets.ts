@@ -250,8 +250,15 @@ export function buildEarthquakes(data: unknown, input: DatasetBuildInput): strin
   let n2 = secondRows.length;
   let body = buildBody(n24, n2);
   while (body.length > MAX_DATASET_BLOCK_CHARS && (n2 > 0 || n24 > 0)) {
-    if (n2 > 0) n2 -= 1;
-    else n24 -= 1;
+    // When the question names a scope, preserve its scoped rows ahead of global 24h rows.
+    if (input.scope) {
+      if (n24 > 0) n24 -= 1;
+      else n2 -= 1;
+    } else if (n2 > 0) {
+      n2 -= 1;
+    } else {
+      n24 -= 1;
+    }
     body = buildBody(n24, n2);
   }
   return body;
@@ -544,7 +551,7 @@ export function buildChokepoints(summaries: unknown, flows: unknown, input: Data
   const measured = CHOKEPOINTS.filter((c) => hasFlowReading(c.id));
   const disrupted = measured.filter((c) => flowOf(c.id)!.disrupted === true);
   const flagged = CHOKEPOINTS.filter((c) => !named.includes(c)
-    && (flowOf(c.id)?.disrupted === true || clean(summaryOf(c.id)?.riskLevel, 12) === 'critical'));
+    && ((hasFlowReading(c.id) && flowOf(c.id)!.disrupted === true) || clean(summaryOf(c.id)?.riskLevel, 12) === 'critical'));
   const unflagged = CHOKEPOINTS.filter((c) => !named.includes(c) && !flagged.includes(c) && (summaryOf(c.id) || flowOf(c.id)));
   const quiet = unflagged.filter((c) => hasFlowReading(c.id));
   const unknown = unflagged.filter((c) => !hasFlowReading(c.id));

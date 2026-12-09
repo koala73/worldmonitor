@@ -766,6 +766,17 @@ describe('analyst dataset blocks state their derived facts (#12104)', () => {
     assert.match(buildEarthquakes(quakes, input('earthquakes in Indonesia'))!, /Past 7 days naming Indonesia: 9\. Largest first, 5 of 9 \(the other 4 are no larger\):\n- M5\.4/);
     // A filter over the whole feed is a real negative and stays one.
     assert.match(buildEarthquakes(quakes, input('earthquakes in Brazil'))!, /Past 7 days: no M4\.5\+ earthquake in the feed names Brazil\./);
+    // When scoped under the 1,800-char cap, global 24h rows trim before the asked country's rows.
+    const longQuakes = {
+      earthquakes: [
+        ...Array.from({ length: 6 }, (_, i) => quake(6.5 - i * 0.1, `${120 + i} km ESE of Very Long Unscoped Pacific Ocean Trench Ridge Sector ${i}`)),
+        ...Array.from({ length: 5 }, (_, i) => quake(5.5 - i * 0.1, `${50 + i} km NNE of Sendai Offshore Monitoring Zone, Japan ${i}`)),
+      ],
+    };
+    const scopedCapped = buildEarthquakes(longQuakes, input('earthquakes in Japan'))!;
+    assert.ok(scopedCapped.length <= MAX_DATASET_BLOCK_CHARS, `${scopedCapped.length} chars`);
+    assert.match(scopedCapped, /Past 7 days naming Japan: 5\. Largest first/, `got:\n${scopedCapped}`);
+    assert.match(scopedCapped, /Sendai Offshore Monitoring Zone, Japan 0/, `scoped row must survive cap; got:\n${scopedCapped}`);
 
     const fire = (region: string, fireSize: number) => ({ source: 'cwfis', kind: 'active', region, fireSize, stageOfControl: 'OC', detectedAt: now });
     const fires = { fireDetections: Array.from({ length: 7 }, (_, i) => fire(i % 2 ? 'Quebec' : 'Alberta', 1000 * (i + 1))) };
