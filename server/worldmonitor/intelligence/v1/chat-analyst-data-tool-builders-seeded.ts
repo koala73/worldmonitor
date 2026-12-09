@@ -25,6 +25,7 @@ import {
   type Row,
 } from './chat-analyst-datasets';
 import { fitRows, iso2, signed } from './chat-analyst-data-tool-builders';
+import { CLIMATE_CO2_MONITORING_KEY, CLIMATE_OCEAN_ICE_KEY } from '../../../_shared/cache-keys';
 
 const MONTH = /^\d{4}-\d{2}$/;
 const HOUR_MS = 3_600_000;
@@ -173,11 +174,12 @@ function shipName(c: Row): string {
 }
 
 export function buildHormuzMonitor(data: unknown, input: DatasetBuildInput): string | null {
-  const h = isRow(data) && isRow(data.hormuz) ? data.hormuz : null;
+  if (!isRow(data)) return null;
+  const h = isRow(data.hormuz) ? data.hormuz : null;
   const s = h && isRow(h.summary) ? h.summary : null;
   if (!h || !s) return null;
   const f = isRow(h.flows) ? h.flows : {};
-  const lastPoll = isRow(data) ? Date.parse(clean(data.lastPoll, 40)) : NaN;
+  const lastPoll = Date.parse(clean(data.lastPoll, 40));
   const lines = [
     `Strait of Hormuz ship monitor (hormuz.data-tracking.net, AIS positions), last poll ${Number.isFinite(lastPoll) ? utcMinute(lastPoll) : 'time unknown'}.`
       + `${Number.isFinite(lastPoll) && input.nowMs - lastPoll > HORMUZ_STALE_MS ? ` That is more than 6 hours old: the figures may be out of date.` : ''}`
@@ -208,7 +210,6 @@ export function buildHormuzMonitor(data: unknown, input: DatasetBuildInput): str
     flowLine('Ship-to-ship exports in the Gulf of Oman', f.stsExports24hMbd, f.stsExports7dAvgMbd),
     flowLine('Total measured', f.totalMeasured24hMbd, f.totalMeasured7dAvgMbd, f.prewarTotalMbd),
   ].filter((l): l is string => l !== null);
-  // The upstream monitor's own caveat: since mid-2026 most large tankers cross with AIS off.
   if (flows.length) lines.push('Oil leaving the Gulf, mb/d, estimated from tanker size, not cargo records. Most large tankers have crossed with AIS off since mid-2026, so the strait row shows only a small part of it:', ...flows);
   const crude = num(s.oilExportCrudeBarrels24h);
   const petrochem = num(s.oilExportPetrochemBarrels24h);
@@ -225,7 +226,7 @@ export function buildHormuzMonitor(data: unknown, input: DatasetBuildInput): str
   } else {
     lines.push('The sanctions check did not run for this snapshot: sanctioned crossings are not known.');
   }
-  const bab = isRow(data) && isRow(data.bab) && isRow(data.bab.summary) ? data.bab.summary : null;
+  const bab = isRow(data.bab) && isRow(data.bab.summary) ? data.bab.summary : null;
   if (bab) {
     lines.push(
       `Bab el-Mandeb, last ${int(num(bab.periodHours) ?? 24)} hours: ${int(num(bab.totalCrossings) ?? 0)} crossings, ${int(num(bab.northbound) ?? 0)} northbound and ${int(num(bab.southbound) ?? 0)} southbound`
@@ -263,6 +264,13 @@ function fuelPrice(v: unknown): FuelPrice | null {
   };
 }
 
+interface FuelCountry {
+  code: string;
+  currency: string;
+  petrol: FuelPrice | null;
+  diesel: FuelPrice | null;
+}
+
 function fuelPart(label: string, p: FuelPrice | null, currency: string): string | null {
   if (!p) return null;
   return `${label}${p.grade ? ` ${p.grade}` : ''} ${currency} ${p.local.toFixed(2)}${p.usd !== null && currency !== 'USD' ? ` ($${p.usd.toFixed(2)})` : ''}`
@@ -271,7 +279,7 @@ function fuelPart(label: string, p: FuelPrice | null, currency: string): string 
 
 export function buildFuelPrices(data: unknown, input: DatasetBuildInput): string | null {
   if (!isRow(data)) return null;
-  const countries = rows(data.countries)
+  const countries: FuelCountry[] = rows(data.countries)
     .map((c) => ({ code: iso2(c.code), currency: clean(c.currency, 3).toUpperCase(), petrol: fuelPrice(c.gasoline), diesel: fuelPrice(c.diesel) }))
     .filter((c) => c.code !== '' && (c.petrol || c.diesel));
   if (countries.length === 0) return null;
@@ -281,17 +289,13 @@ export function buildFuelPrices(data: unknown, input: DatasetBuildInput): string
       + `${Number.isFinite(previous) ? ` Weekly changes compare with the snapshot of ${utcDay(previous)}.` : ' No earlier snapshot is held, so no weekly change is given.'}`
       + `${input.fetchedAt ? ` ${snapshotLine(input.fetchedAt)}` : ''}`,
   ];
-  const ranked = (pick: (c: (typeof countries)[number]) => FuelPrice | null) => countries
-    .filter((c) => pick(c)?.usd != null)
-    .sort((a, b) => pick(a)!.usd! - pick(b)!.usd!);
-  const rankLine = (label: string, list: ReturnType<typeof ranked>, pick: (c: (typeof countries)[number]) => FuelPrice | null) => {
+  const rankLine = (label: string, pick: (c: FuelCountry) => FuelPrice | null) => {
+    const list = countries.filter((c) => pick(c)?.usd != null).sort((a, b) => pick(a)!.usd! - pick(b)!.usd!);
     if (list.length === 0) return null;
-    const fmt = (c: (typeof countries)[number]) => `${countryName(c.code)} $${pick(c)!.usd!.toFixed(2)}`;
+    const fmt = (c: FuelCountry) => `${countryName(c.code)} $${pick(c)!.usd!.toFixed(2)}`;
     return `${label}, in US dollars per litre, of ${list.length} countries: cheapest ${list.slice(0, FUEL_RANK).map(fmt).join(', ')}; most expensive ${list.slice(-FUEL_RANK).reverse().map(fmt).join(', ')}.`;
   };
-  const petrolRank = ranked((c) => c.petrol);
-  const dieselRank = ranked((c) => c.diesel);
-  for (const line of [rankLine('Petrol', petrolRank, (c) => c.petrol), rankLine('Diesel', dieselRank, (c) => c.diesel)]) if (line) lines.push(line);
+  for (const line of [rankLine('Petrol', (c) => c.petrol), rankLine('Diesel', (c) => c.diesel)]) if (line) lines.push(line);
   const codes = input.scope ? scopeCodes(input.scope) : null;
   if (!codes) return fitRows(lines, [], 'countries').join('\n');
   const listed = countries.filter((c) => codes.has(c.code));
@@ -315,7 +319,7 @@ export const CO2_MONITORING: DatasetBlockDefinition = {
   title: 'Greenhouse Gases',
   panels: [],
   layers: [],
-  keys: () => ['climate:co2-monitoring:v1'],
+  keys: () => [CLIMATE_CO2_MONITORING_KEY],
   build: ([data], input) => buildCo2Monitoring(data, input),
 };
 
@@ -325,7 +329,7 @@ export const OCEAN_ICE: DatasetBlockDefinition = {
   title: 'Ocean and Sea Ice',
   panels: [],
   layers: [],
-  keys: () => ['climate:ocean-ice:v1'],
+  keys: () => [CLIMATE_OCEAN_ICE_KEY],
   build: ([data], input) => buildOceanIce(data, input),
 };
 

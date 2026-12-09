@@ -718,7 +718,6 @@ describe('loadDatasetBlocksWithRoute', () => {
     const canada = resolveQuestionScope(question, question).scope;
     const route = picked(['get_fred_series'], ['get_climate_data'], ['get_reservoir_levels']);
     const blocks = await loadDatasetBlocksWithRoute({ ids: [], route, scope: canada, question, nowMs: snapshot.capturedAt, read: snapshotRead });
-    // get_climate_data, picked with no dataset named, loads four blocks (#12162); reservoirs still get their slot.
     assert.deepEqual(blocks.map((b) => b.id), ['weatherAlerts', 'reservoirLevels', 'climateAnomalies']);
     // With no place named the US block is eligible and the cap is unchanged.
     assert.deepEqual((await load([], route)).map((b) => b.id), ['macroSeries', 'weatherAlerts', 'reservoirLevels']);

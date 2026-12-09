@@ -183,7 +183,6 @@ describe('buildFuelPrices', () => {
     const text = buildFuelPrices(data(), input('Where is diesel cheapest?'))!;
     assert.match(text, /Petrol, in US dollars per litre, of 47 countries: cheapest Qatar \$0\.58, Malaysia \$0\.82, Guatemala \$0\.91, United States \$0\.93, Taiwan \$0\.94; most expensive Norway \$2\.59, Denmark \$2\.52/);
     assert.match(text, /Diesel, in US dollars per litre, of 47 countries: cheapest Qatar \$0\.56, Colombia \$0\.88/);
-    // A failed source was named here once, and answers then left Spain out, though another source still carries it.
     assert.doesNotMatch(text, /Minetur|failed/i);
     assert.match(text, /Weekly changes compare with the snapshot of 2026-12-01\./);
   });
