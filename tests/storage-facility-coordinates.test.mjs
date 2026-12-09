@@ -77,6 +77,15 @@ describe('storage registry: above-ground coordinates', () => {
     for (const f of flagged) assert.match(f.locationRef ?? '', /^https:\/\//, f.id);
   });
 
+  test('floating LNG units are never placed on onshore tank clusters', () => {
+    // A ship has no mapped tanks, so a tank-cluster proposal lands on the
+    // neighbouring oil or chemical terminal (Klaipėda went 7 km north).
+    const floating = aboveGround.filter((f) => /\b(FSRU|FLNG)\b/.test(f.name));
+    assert.ok(floating.length > 0);
+    const snapped = floating.filter((f) => f.locationSource !== 'manual' && f.siteTanksInOsm !== false).map((f) => f.id);
+    assert.deepEqual(snapped, [], 'place each FSRU/FLNG at its berth with a locationRef and siteTanksInOsm: false');
+  });
+
   test('registry credits OpenStreetMap for the derived coordinates', () => {
     assert.match(registry.source, /© OpenStreetMap contributors/);
     assert.match(registry.locationLicence ?? '', /ODbL/);
