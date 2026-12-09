@@ -263,6 +263,28 @@ function domainEmphasis(domainFocus?: string): string {
 
 const ARTICLES_HEADING = '## Matched News Articles\n';
 
+// World Monitor's forecasts were reported as prediction-market odds (#12104).
+// No percent in either note: the grounding check reads every percent in these
+// sections as a listed probability.
+const FORECASTS_NOTE = "These are World Monitor's own forecasts: model estimates, not prediction-market prices or betting odds.";
+// buildPredictionMarkets keeps a selection of contracts, so the note claims
+// only what the section shows: a missing title is not a missing market.
+const MARKETS_NOTE = 'Prediction-market contract prices: each Yes figure is the market\'s probability for its exact title only. This is a selection of contracts, not every market: when no title here names the event asked about, no price for that event is available here, and no other contract or forecast stands in for one.';
+
+/** A section with a line under its heading that says what its figures are. */
+function withNote(section: string, note: string): string {
+  const [heading, ...rows] = section.split('\n');
+  return [heading, note, ...rows].join('\n');
+}
+
+/**
+ * The model copies a row, not its heading: a forecast figure quoted on its own
+ * was still called a market price, so each one carries its label.
+ */
+function labelForecastRows(section: string): string {
+  return section.replace(/ — (\d+(?:\.\d+)?%)$/gm, ' — World Monitor forecast $1');
+}
+
 /**
  * The feed-derived data block. Rendered into the user turn, never the system
  * prompt: the system prompt holds instructions only, so untrusted third-party
@@ -299,7 +321,7 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
   if (ctx.marketImplications && include('marketImplications'))
     contextSections.push(`## ${ctx.marketImplications}`);
   if (ctx.forecasts && include('forecasts'))
-    contextSections.push(`## ${ctx.forecasts}`);
+    contextSections.push(`## ${withNote(labelForecastRows(ctx.forecasts), FORECASTS_NOTE)}`);
   if (ctx.marketData && include('marketData'))
     contextSections.push(`## ${ctx.marketData}`);
   if (ctx.macroSignals && include('macroSignals'))
@@ -331,7 +353,7 @@ export function buildAnalystLiveContext(ctx: AnalystContext, domainFocus?: strin
     if (energyDataParts.length) contextSections.push(`## Country Energy Data\n${energyDataParts.join('\n')}`);
   }
   if (ctx.predictionMarkets && include('predictionMarkets'))
-    contextSections.push(`## ${ctx.predictionMarkets}`);
+    contextSections.push(`## ${withNote(ctx.predictionMarkets, MARKETS_NOTE)}`);
   if (ctx.liveHeadlines && include('liveHeadlines')) {
     if (cites(ctx.headlineCitations)) numberedSections.add(contextSections.length);
     contextSections.push(`## ${ctx.liveHeadlines}`);

@@ -252,25 +252,25 @@ describe('analyst dataset blocks from a production snapshot', () => {
     const text = buildEarthquakes(snapshot.keys['seismology:earthquakes:v1'], input('any earthquakes?'))!;
     assert.match(text, /Last 24 hours: 16 at M4\.5\+, 5 of them M5\.0 or larger/);
     assert.match(text, /- M5\.6, D'Entrecasteaux Islands region, 10 km deep, 2026-12-06 12:21 UTC/);
-    assert.match(text, /Largest in the past 7 days:\n- M7\.4/);
+    assert.match(text, /Largest in the past 7 days, 3 of 34 \(the other 31 are no larger\):\n- M7\.4/);
   });
 
   it('earthquakes: a named country gets its own rows, or an explicit none', () => {
     const data = snapshot.keys['seismology:earthquakes:v1'];
-    assert.match(buildEarthquakes(data, input('earthquakes in Indonesia'))!, /Past 7 days naming Indonesia:\n- M5\.6, 108 km NNE of Bangkalan, Indonesia/);
+    assert.match(buildEarthquakes(data, input('earthquakes in Indonesia'))!, /Past 7 days naming Indonesia: 4\. Largest first:\n- M5\.6, 108 km NNE of Bangkalan, Indonesia/);
     assert.match(buildEarthquakes(data, input('earthquakes in Brazil'))!, /no M4\.5\+ earthquake in the feed names Brazil/);
   });
 
   it('natural events: lists open events by alert level and scopes to a named country', () => {
     const data = snapshot.keys['natural:events:v1'];
     const text = buildNaturalEvents(data, input('any natural disasters?'))!;
-    assert.match(text, /^Open natural events \(storms, volcanoes, floods, droughts\): 6\. Snapshot 2026-12-06 18:41 UTC\.\n- drought: Drought in Aruba, .+, orange alert, since 2022-09-21\n- severe storms: Tropical Cyclone Bertrand, since 2026-12-06/);
+    assert.match(text, /^Open natural hazard events tracked worldwide: 6 \(3 sea and lake ice, 2 severe storms, 1 drought\)\. [^\n]+ Snapshot 2026-12-06 18:41 UTC\.\nHighest alert level first:\n- drought: Drought in Aruba, .+, orange alert, since 2022-09-21\n- severe storms: Tropical Cyclone Bertrand, since 2026-12-06/);
     // Tracked icebergs come last: a storm or an eruption is what gets asked about.
-    assert.ok(text.indexOf('sea lake ice: Iceberg') > text.indexOf('Tropical Cyclone Xavier'));
+    assert.ok(text.indexOf('sea and lake ice: Iceberg') > text.indexOf('Tropical Cyclone Xavier'));
     assert.match(buildNaturalEvents(data, input('any floods in Brazil?'))!, /\n- drought: Drought in Aruba, , Brazil/);
     assert.match(buildNaturalEvents(data, input('any floods in Japan?'))!, /None of them names Japan\./);
     assert.equal(buildNaturalEvents({ unexpected: true }, input('any natural disasters?')), null);
-    assert.match(buildNaturalEvents({ events: [] }, input('any natural disasters?'))!, /^Open natural events \(storms, volcanoes, floods, droughts\): 0\./);
+    assert.match(buildNaturalEvents({ events: [] }, input('any natural disasters?'))!, /^Open natural hazard events tracked worldwide: 0\. /);
   });
 
   it('earthquakes: a quiet day reads as none, an unreadable payload as not loaded', () => {
@@ -285,11 +285,12 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.match(text, /a count is not a count of wildfires/);
     // The dashboard key holds the strongest detections of a larger total.
     assert.match(text, /Active detections tracked: 2,134\. The figures below cover the 60 strongest, the set the map draws\./);
-    assert.match(text, /48 satellite fire detections, newest 2026-12-06 10:40 UTC\. By region \(detections, strongest fire radiative power\):\n- Saudi Arabia: 21, max 116 MW/);
-    assert.match(text, /Canada, agency-reported active wildfires, largest by area:\n- British Columbia: 165,909 ha, under control/);
+    assert.match(text, /48 satellite fire detections, newest 2026-12-06 10:40 UTC\. By region \(detections, strongest fire radiative power\), most detections first:\n- Saudi Arabia: 21, max 116 MW/);
+    assert.match(text, /Canada, agency-reported active wildfires, largest by area first, 5 of 12 \(the other 7 are no larger\):\n- British Columbia: 165,909 ha, under control/);
     assert.match(buildWildfires(data, input('wildfires in Japan'))!, /None of the strongest detections is filed under Japan\./);
     // Canadian agency fires are filed by province.
-    assert.match(buildWildfires(data, input('wildfires in Canada'))!, /0 satellite fire detections in Canada\.\nCanada, agency-reported active wildfires, largest by area:\n- British Columbia: 165,909 ha/);
+    // Only the strongest detections are held, so none in Canada is not zero fires in Canada.
+    assert.match(buildWildfires(data, input('wildfires in Canada'))!, /None of the 60 strongest detections is a satellite detection in Canada; weaker detections are not listed\.\nCanada, agency-reported active wildfires, largest by area first, 5 of 12 [^\n]+\n- British Columbia: 165,909 ha/);
     assert.match(buildWildfires({ fireDetections: [{ source: 'cwfis', kind: 'prescribed', region: 'Alberta', fireSize: 900 }] }, input('wildfires'))!, /Active detections tracked: 1\.\n0 satellite fire detections/);
   });
 
@@ -338,10 +339,25 @@ describe('analyst dataset blocks from a production snapshot', () => {
       input("What's the status of shipping through the Red Sea and the Strait of Hormuz right now?"),
     )!;
     assert.match(text, /Oil-flow estimates mark 4 of 7 measured chokepoints disrupted: Strait of Hormuz, Bab el-Mandeb, Suez Canal, Bosphorus\./);
-    assert.match(text, /Chokepoints the question names:\n- Strait of Hormuz: 3 transits on 2026-11-29 \(7-day average 1\.7\/day, one-year baseline 86\.6\/day\), -36\.8% week on week; risk critical, 457 incidents in 7 days; oil flow 0\.2 mb\/d, baseline 21 mb\/d, disrupted, hazard alert red\n- Bab el-Mandeb: /);
-    assert.match(text, /trail by about a week/);
+    assert.match(text, /Chokepoints the question names:\n- Strait of Hormuz: 3 transits on 2026-11-29; 7-day average 1\.7\/day is 98% below the one-year baseline of 86\.6\/day; last 7 days down 36\.8% on the 7 days before; risk critical, 457 incidents in 7 days\n- Strait of Hormuz oil flow on 2026-11-29: 0\.2 mb\/d, 99% below its 21 mb\/d baseline, disrupted, hazard alert red\n- Bab el-Mandeb: /);
+    // The full block fits under the cap: the quiet chokepoints line survives.
+    assert.ok(text.length <= MAX_DATASET_BLOCK_CHARS, `${text.length} chars`);
+    assert.match(text, /\nNeither disrupted nor at critical risk: Strait of Malacca/);
+    // "Yesterday" was answered with a week-old count as if it were yesterday's (#12104).
+    assert.match(text, /^Transit counts are official daily vessel counts, which trail by about a week: no day after 2026-11-29 has a count yet\. /);
+    // Every named reading survives the cap: optional detail on other chokepoints goes first (#12115 review).
+    const five = buildChokepoints(snapshot.keys['supply_chain:transit-summaries:v1'], snapshot.keys['energy:chokepoint-flows:v1'], input('Compare shipping through Hormuz, the Red Sea, the Taiwan Strait, the Panama Canal and the Bosphorus'))!;
+    assert.ok(five.length <= MAX_DATASET_BLOCK_CHARS, `${five.length} chars`);
+    for (const name of ['Strait of Hormuz', 'Bab el-Mandeb', 'Suez Canal', 'Taiwan Strait', 'Panama Canal', 'Bosphorus']) {
+      assert.match(five, new RegExp(`\\n- ${name}: \\d+ transits? on `), name);
+    }
+    assert.match(five, /\n- Bosphorus oil flow on /);
+    // A question naming no chokepoint lists up to 8 flagged ones, two lines each: still under the cap.
+    const unnamed = buildChokepoints(snapshot.keys['supply_chain:transit-summaries:v1'], snapshot.keys['energy:chokepoint-flows:v1'], input('Which shipping routes are disrupted right now?'))!;
+    assert.ok(unnamed.length <= MAX_DATASET_BLOCK_CHARS, `${unnamed.length} chars`);
+    assert.match(unnamed, /\nDisrupted or at critical risk:\n/);
     // Either payload alone still yields a block.
-    assert.match(buildChokepoints(null, snapshot.keys['energy:chokepoint-flows:v1'], input('shipping'))!, /oil flow 0\.2 mb\/d/);
+    assert.match(buildChokepoints(null, snapshot.keys['energy:chokepoint-flows:v1'], input('shipping'))!, /- Strait of Hormuz oil flow on 2026-11-29: 0\.2 mb\/d/);
     assert.equal(buildChokepoints(null, null, input('shipping')), null);
   });
 
@@ -429,7 +445,8 @@ describe('analyst dataset blocks from a production snapshot', () => {
   it('airport delays: ranks disrupted airports and leaves "unknown" coverage out of the count', () => {
     const text = buildAviationDelays(snapshot.keys['aviation:delays-bootstrap:v2'], input('worst flight delays'))!;
     assert.match(text, /disrupted now: 33 \(3 severe, 6 major, 16 moderate, 8 minor\)/);
-    assert.match(text, /Worst first:\n- TLV Ben Gurion Airport \(Israel\): severe, ground delay, 72% of flights delayed, average delay 65 min/);
+    assert.match(text, /The 10 worst of the 33 disrupted, by tier:\nSevere: 3 airports in all:\n- TLV Ben Gurion Airport \(Israel\): severe, ground delay, 72% of flights delayed, average delay 65 min/);
+    assert.match(text, /\nModerate: 16 airports in all, the worst follows:\n- GRU [^\n]+\nThe other 23 disrupted: 15 more moderate and 8 minor\.$/);
     assert.match(buildAviationDelays(snapshot.keys['aviation:delays-bootstrap:v2'], input('airport delays in France'))!, /Disrupted in France: \d+\.\n- CDG Paris Charles de Gaulle/);
   });
 
@@ -530,6 +547,260 @@ describe('analyst dataset blocks from a production snapshot', () => {
     assert.equal(lists('Western Europe', 'Focal points in Asia'), false);
     assert.equal(lists('Middle East', 'Focal points in Europe'), false);
     assert.equal(lists('North America', 'Focal points in the United States'), true);
+  });
+});
+
+// #12104: each block states the derived fact (direction against baseline,
+// totals per tier, how many of how many rows follow) instead of leaving the
+// comparison or the coverage to the model, which got it wrong.
+describe('analyst dataset blocks state their derived facts (#12104)', () => {
+  const suez = { officialLatestTotal: 41, officialLatestDate: '2026-11-29', officialAvg7d: 42.1, baselineAvgDaily: 38.3, wowChangePct: -7.5, riskLevel: 'critical', incidentCount7d: 6 };
+  const suezFlow = { currentMbd: 6.2, baselineMbd: 7.6, disrupted: true, latestDate: '2026-11-29' };
+  const chokepoints = (summary: Record<string, unknown>, flow?: Record<string, unknown>) => buildChokepoints(
+    { summaries: { suez: summary } },
+    flow ? { suez: flow } : null,
+    input('How much traffic is going through the Suez Canal compared with normal?'),
+  )!;
+
+  it('chokepoints: transits say which way and how far they sit from baseline, oil flow on its own line', () => {
+    const text = chokepoints(suez, suezFlow);
+    assert.match(text, /^- Suez Canal: 41 transits on 2026-11-29; 7-day average 42\.1\/day is 10% above the one-year baseline of 38\.3\/day; last 7 days down 7\.5% on the 7 days before; risk critical, 6 incidents in 7 days$/m);
+    assert.match(text, /^- Suez Canal oil flow on 2026-11-29: 6\.2 mb\/d, 18% below its 7\.6 mb\/d baseline, disrupted$/m);
+    assert.doesNotMatch(text, /Suez Canal: [^\n]*oil flow/);
+  });
+
+  it('chokepoints: below and level readings, and no comparison without a baseline', () => {
+    assert.match(chokepoints({ ...suez, officialAvg7d: 1.7, baselineAvgDaily: 86.6 }), /7-day average 1\.7\/day is 98% below the one-year baseline of 86\.6\/day/);
+    assert.match(chokepoints({ ...suez, officialAvg7d: 38.4 }), /7-day average 38\.4\/day is level with the one-year baseline of 38\.3\/day/);
+    const noBaseline = chokepoints({ ...suez, baselineAvgDaily: 0, wowChangePct: 0 });
+    assert.match(noBaseline, /- Suez Canal: 41 transits on 2026-11-29; 7-day average 42\.1\/day; risk critical/);
+    // A zero week-on-week change is the seeder's "not enough history" value.
+    assert.doesNotMatch(noBaseline, /baseline|7 days before/);
+    assert.match(chokepoints(suez, { ...suezFlow, currentMbd: 9.1, disrupted: false }), /oil flow on 2026-11-29: 9\.1 mb\/d, 20% above its 7\.6 mb\/d baseline, not disrupted$/m);
+  });
+
+  it('chokepoints: a missing oil-flow reading never reads as not disrupted', () => {
+    // Hormuz transits 63% below baseline at high risk: with no flow reading it was listed as "Neither disrupted nor at critical risk".
+    const transits = {
+      summaries: {
+        hormuz_strait: { officialLatestTotal: 30, officialLatestDate: '2026-11-29', officialAvg7d: 32, baselineAvgDaily: 86.6, riskLevel: 'high' },
+        malacca_strait: { officialLatestTotal: 210, officialLatestDate: '2026-11-29', officialAvg7d: 205, baselineAvgDaily: 200, riskLevel: 'low' },
+      },
+    };
+    const hormuzFlow = { currentMbd: 14, baselineMbd: 21, disrupted: false, latestDate: '2026-11-29' };
+    const malaccaFlow = { currentMbd: 16, baselineMbd: 16.5, disrupted: false, latestDate: '2026-11-29' };
+    const unnamed = (flows: unknown) => buildChokepoints(transits, flows, input('Which shipping routes are disrupted right now?'))!;
+
+    for (const [label, flows] of [['null', null], ['empty', {}]] as const) {
+      const text = unnamed(flows);
+      assert.doesNotMatch(text, /Neither disrupted/, label);
+      assert.match(text, /\nOil-flow estimates are unavailable/, label);
+      assert.match(text, /\nNo oil-flow reading for: Strait of Hormuz, Strait of Malacca \(disruption status unknown, not normal\)\./, label);
+    }
+
+    // A flow row without both numbers is not a reading: not measured, not quiet.
+    const noNumbers = unnamed({ hormuz_strait: { disrupted: false, latestDate: '2026-11-29' }, malacca_strait: malaccaFlow });
+    assert.match(noNumbers, /Oil-flow estimates mark 0 of 1 measured chokepoints disrupted\./);
+    assert.match(noNumbers, /\nNeither disrupted nor at critical risk: Strait of Malacca\./);
+    assert.match(noNumbers, /\nNo oil-flow reading for: Strait of Hormuz \(disruption status unknown, not normal\)\./);
+
+    // Partial coverage: only Malacca has a flow row.
+    const partial = unnamed({ malacca_strait: malaccaFlow });
+    assert.match(partial, /Oil-flow estimates mark 0 of 1 measured chokepoints disrupted\./);
+    assert.match(partial, /\nNeither disrupted nor at critical risk: Strait of Malacca\./);
+    assert.match(partial, /\nNo oil-flow reading for: Strait of Hormuz \(disruption status unknown, not normal\)\./);
+    assert.doesNotMatch(partial, /unavailable/);
+
+    // A named chokepoint without a usable flow reading says so instead of dropping the line.
+    const named = buildChokepoints(transits, { malacca_strait: malaccaFlow }, input('Is shipping through the Strait of Hormuz disrupted?'))!;
+    assert.match(named, /^- Strait of Hormuz: 30 transits on 2026-11-29; [^\n]+; risk high\n- Strait of Hormuz oil flow: no current reading$/m);
+
+    // Regression: every flow present keeps the quiet list and adds no unknown line.
+    const full = unnamed({ hormuz_strait: hormuzFlow, malacca_strait: malaccaFlow });
+    assert.match(full, /Oil-flow estimates mark 0 of 2 measured chokepoints disrupted\./);
+    assert.match(full, /\nNeither disrupted nor at critical risk: Strait of Hormuz, Strait of Malacca\./);
+    assert.doesNotMatch(full, /No oil-flow reading|unavailable/);
+  });
+
+  const now = snapshot.capturedAt;
+  function delays(country: string) {
+    let i = 0;
+    const tiers: Array<[string, number]> = [['SEVERE', 2], ['MAJOR', 12], ['MODERATE', 15], ['MINOR', 8], ['UNKNOWN', 3]];
+    return {
+      alerts: tiers.flatMap(([tier, n]) => Array.from({ length: n }, () => {
+        i += 1;
+        return { iata: `Q${String(i).padStart(2, '0')}`, name: `Airport ${i}`, country, severity: `FLIGHT_DELAY_SEVERITY_${tier}`, delayedFlightsPct: 95 - i, updatedAt: now };
+      })),
+    };
+  }
+
+  it('airport delays: the rows say how many of each tier they cover and what the rest are', () => {
+    const text = buildAviationDelays(delays('Germany'), input('Which airports have the worst delays right now?'))!;
+    assert.match(text, /disrupted now: 37 \(2 severe, 12 major, 15 moderate, 8 minor\)/);
+    assert.match(text, /\nThe 10 worst of the 37 disrupted, by tier:\nSevere: 2 airports in all:\n- Q01 [^\n]+\n- Q02 [^\n]+\nMajor: 12 airports in all, the 8 worst follow:\n- Q03 /);
+    assert.match(text, /\n- Q10 [^\n]+\nThe other 27 disrupted: 4 more major, 15 moderate and 8 minor\.$/);
+    assert.equal(text.split('\n').filter((l) => l.startsWith('- ')).length, 10);
+    const scoped = buildAviationDelays(delays('Germany'), input('Which airports in Germany have the worst delays?'))!;
+    assert.match(scoped, /Disrupted in Germany: 37\.[^\n]*\nThe 10 worst of the 37 disrupted, by tier:\nSevere: 2 airports in all:/);
+    const few = buildAviationDelays({ alerts: delays('Germany').alerts.slice(0, 3) }, input('worst airport delays'))!;
+    assert.match(few, /\nWorst first:\n- Q01 /);
+    assert.doesNotMatch(few, / of \d+/);
+  });
+
+  it('airport delays: the headings count only the rows that fit under the block cap', () => {
+    // The headings were written before the cap cut rows, so they promised rows
+    // the model never saw (#12115 review).
+    const long = delays('Democratic Republic of the Congo');
+    for (const a of long.alerts) Object.assign(a, { name: 'International Airport With A Very Long Official Name Indeed', avgDelayMinutes: 125, cancelledFlights: 1_234 });
+    const text = buildAviationDelays(long, input('Which airports have the worst delays right now?'))!;
+    assert.ok(text.length <= MAX_DATASET_BLOCK_CHARS, `${text.length} chars`);
+    const rows = text.split('\n').filter((l) => l.startsWith('- '));
+    const stated = Number(/\nThe (\d+) worst of the 37 disrupted, by tier:\n/.exec(text)?.[1]);
+    assert.ok(stated > 0 && stated < 10, text);
+    assert.equal(rows.length, stated);
+    // Each tier heading's "the N worst follow" matches the rows under it, and the closing line survives.
+    for (const m of text.matchAll(/\n(Severe|Major|Moderate|Minor): \d+ airports? in all(?:, the (\d+) worst follow|, the worst follows)?:\n((?:- [^\n]+\n?)+)/g)) {
+      const under = m[3]!.trim().split('\n').length;
+      if (m[2]) assert.equal(under, Number(m[2]), m[0]);
+    }
+    assert.match(text, /\nThe other \d+ disrupted: [^\n]+\.$/);
+  });
+
+  function outbreaks() {
+    const row = (disease: string, alertLevel: string, daysAgo: number, countryCode = 'CD') => ({ disease, alertLevel, countryCode, location: countryCode, publishedAt: now - daysAgo * 86_400_000 });
+    return {
+      fetchedAt: now,
+      outbreaks: [
+        ...Array.from({ length: 10 }, (_, i) => row('Measles', 'alert', i + 1, 'BD')),
+        row('Ebola', 'alert', 3),
+        row('Ebola', 'watch', 4),
+        ...Array.from({ length: 50 }, (_, i) => row('Polio', 'watch', i + 1, 'PK')),
+        row('Measles, Cholera', 'watch', 90, 'NG'),
+      ],
+    };
+  }
+
+  it('disease outbreaks: a disease the question names is counted across every report, not just the rows that follow', () => {
+    const text = buildDiseaseOutbreaks(outbreaks(), input('Are there any new cholera or Ebola outbreaks?'))!;
+    assert.match(text, /^Disease outbreak reports tracked: 63 /);
+    assert.match(text, /\nReports naming cholera: 1 \(1 watch\)\.\nReports naming ebola: 2 \(1 alert, 1 watch\)\.\n/);
+    const rows = text.split('\n').filter((l) => l.startsWith('- '));
+    assert.equal(rows.length, 8);
+    assert.match(rows[0]!, /^- Ebola, CD: alert/);
+    assert.ok(rows.some((r) => r.startsWith('- Measles, Cholera, NG: watch')), rows.join('\n'));
+    assert.match(text, /Reports naming those diseases first, then highest alert level and newest, 8 of 63 \(55 more are tracked: [^;]+; one not named below is not ruled out\):/);
+    // Every row the heading counts fits under the block cap, long summaries and all.
+    const long = outbreaks();
+    for (const o of long.outbreaks) Object.assign(o, { summary: 'x'.repeat(300), location: 'Democratic Republic of the Congo', cases: 25_269 });
+    const capped = buildDiseaseOutbreaks(long, input('Are there any new cholera or Ebola outbreaks?'))!;
+    assert.ok(capped.length <= MAX_DATASET_BLOCK_CHARS, `${capped.length} chars`);
+    const stated = Number(/, (\d+) of 63 \(/.exec(capped)?.[1]);
+    assert.ok(stated > 0 && stated < 8, capped);
+    assert.equal(capped.split('\n').filter((l) => l.startsWith('- ')).length, stated);
+    assert.match(buildDiseaseOutbreaks(outbreaks(), input('Any Marburg outbreaks?'))!, /\nNo tracked report names marburg\.\n/);
+    assert.match(buildDiseaseOutbreaks(outbreaks(), input('Any cholera in Pakistan?'))!, /\nNo tracked report in Pakistan names cholera\.\n/);
+  });
+
+  it('disease outbreaks: a question naming no disease is told the rows are a subset', () => {
+    const text = buildDiseaseOutbreaks(outbreaks(), input('Any disease outbreaks?'))!;
+    assert.doesNotMatch(text, /Reports naming/);
+    assert.match(text, /\nHighest alert level and newest first, 8 of 63 \(55 more are tracked: [^;]+; one not named below is not ruled out\):\n- Measles, BD: alert/);
+  });
+
+  it('disease outbreaks: a report filed under an alias counts for the disease asked about', () => {
+    // The producer can file "H5n1" or "Monkeypox"; the question side was mapped, the report side was not (#12115 review).
+    const data = { fetchedAt: now, outbreaks: [
+      { disease: 'H5n1', location: 'Cambodia', countryCode: 'KH', alertLevel: 'watch', publishedAt: now - 60_000 },
+      { disease: 'Monkeypox', location: 'Toronto', countryCode: 'CA', alertLevel: 'alert', publishedAt: now - 120_000 },
+    ] };
+    assert.match(buildDiseaseOutbreaks(data, input('Any H5N1 outbreaks?'))!, /\nReports naming avian flu: 1 \(1 watch\)\.\n/);
+    assert.match(buildDiseaseOutbreaks(data, input('Any bird flu outbreaks?'))!, /\nReports naming avian flu: 1 \(1 watch\)\.\n/);
+    assert.match(buildDiseaseOutbreaks(data, input('Any mpox outbreaks?'))!, /\nReports naming mpox: 1 \(1 alert\)\.\n/);
+    // ThinkGlobalHealth passes its own label through: "Avian influenza" is avian flu,
+    // while plain "Influenza" stays its own disease (#12115 review).
+    const tgh = { fetchedAt: now, outbreaks: [
+      { disease: 'Avian influenza', location: 'Poland', countryCode: 'PL', alertLevel: 'watch', publishedAt: now - 60_000 },
+      { disease: 'Influenza', location: 'Chile', countryCode: 'CL', alertLevel: 'watch', publishedAt: now - 120_000 },
+    ] };
+    const bird = buildDiseaseOutbreaks(tgh, input('Any bird flu outbreaks?'))!;
+    assert.match(bird, /\nReports naming avian flu: 1 \(1 watch\)\.\n/);
+    assert.doesNotMatch(bird, /names avian flu/);
+    assert.match(buildDiseaseOutbreaks(tgh, input('Any avian influenza outbreaks?'))!, /\nReports naming avian flu: 1 \(1 watch\)\.\n/);
+    assert.match(buildDiseaseOutbreaks(tgh, input('Any influenza outbreaks?'))!, /\nReports naming influenza: 1 \(1 watch\)\.\n/);
+  });
+
+  it('disease outbreaks: a capped list says how many of each alert level it leaves out', () => {
+    // "Eight outbreaks are on alert" was read off 8 rows while the header counted 20 (#12104).
+    const report = (alertLevel: string, i: number) => ({ disease: 'Measles', location: `Place ${i}`, countryCode: 'BD', alertLevel, publishedAt: now - i * 60_000 });
+    const data = { fetchedAt: now, outbreaks: [...Array.from({ length: 10 }, (_, i) => report('alert', i)), ...Array.from({ length: 3 }, (_, i) => report('watch', 10 + i))] };
+    const text = buildDiseaseOutbreaks(data, input('Which disease outbreaks are on alert right now?'))!;
+    assert.match(text, /^Disease outbreak reports tracked: 13 \(10 alert, 3 watch\)\. /);
+    assert.match(text, /\nHighest alert level and newest first, 8 of 13 \(5 more are tracked: 2 alert and 3 watch; one not named below is not ruled out\):\n/);
+  });
+
+  function hazards() {
+    const event = (category: string, title: string, alertLevel?: string) => ({ category, title, description: title, alertLevel, closed: false, date: now - 86_400_000 });
+    return {
+      fetchedAt: now,
+      events: [
+        ...Array.from({ length: 11 }, (_, i) => event('seaLakeIce', `Iceberg A${i}`)),
+        event('severeStorms', 'Tropical Cyclone Xavier'),
+        event('severeStorms', 'Tropical Cyclone Bertrand'),
+        event('drought', 'Drought in Brazil', 'Orange'),
+      ],
+    };
+  }
+
+  it('natural events: says what the events cover, so no row for a place is not read as no weather alerts there', () => {
+    const text = buildNaturalEvents(hazards(), input('Are there any severe weather alerts in the US right now?'))!;
+    assert.match(text, /^Open natural hazard events tracked worldwide: 14 \(11 sea and lake ice, 2 severe storms, 1 drought\)\. These are major hazards such as severe storms \(tropical cyclones count as severe storms\), volcanoes, floods and droughts\. They are not weather alerts: no warning or watch a national weather service issues is among them\./);
+    assert.match(text, /\nNone of them names United States\. Whether any weather warning or watch is in force in United States is unknown from these events\./);
+    // The category counts cover every event, so the unlisted ones are not unknown:
+    // "a missing one is not evidence of absence" had the model hedge that a volcano might hide there.
+    const world = buildNaturalEvents(hazards(), input('any natural disasters?'))!;
+    assert.match(world, /\nHighest alert level first, 8 of 14 \(the counts by category above cover all 14\):\n- drought: Drought in Brazil, orange alert/);
+    assert.doesNotMatch(world, /evidence of absence/);
+  });
+
+  it('earthquakes and fires: a capped list says how many of how many it holds', () => {
+    const quake = (magnitude: number, place: string) => ({ magnitude, place, depthKm: 10, occurredAt: now - 3_600_000 });
+    const quakes = { earthquakes: [...Array.from({ length: 9 }, (_, i) => quake(4.6 + i / 10, `${i} km N of Jayapura, Indonesia`)), quake(5.0, 'Fiji region')] };
+    const world = buildEarthquakes(quakes, input('any earthquakes?'))!;
+    assert.match(world, /Last 24 hours: 10 at M4\.5\+, 6 of them M5\.0 or larger\. Largest first, 6 of 10 \(the other 4 are no larger\):\n- M5\.4/);
+    assert.match(world, /Largest in the past 7 days, 3 of 10 \(the other 7 are no larger\):\n- M5\.4/);
+    // "not itemized" was copied into answers as a description of the prompt.
+    assert.doesNotMatch(world, /itemi[sz]ed/);
+    assert.match(buildEarthquakes(quakes, input('earthquakes in Indonesia'))!, /Past 7 days naming Indonesia: 9\. Largest first, 5 of 9 \(the other 4 are no larger\):\n- M5\.4/);
+    // A filter over the whole feed is a real negative and stays one.
+    assert.match(buildEarthquakes(quakes, input('earthquakes in Brazil'))!, /Past 7 days: no M4\.5\+ earthquake in the feed names Brazil\./);
+    // When scoped under the 1,800-char cap, global 24h rows trim before the asked country's rows.
+    const longQuakes = {
+      earthquakes: [
+        ...Array.from({ length: 6 }, (_, i) => quake(6.5 - i * 0.1, `${120 + i} km ESE of Very Long Unscoped Pacific Ocean Trench Ridge Sector ${i}`)),
+        ...Array.from({ length: 5 }, (_, i) => quake(5.5 - i * 0.1, `${50 + i} km NNE of Sendai Offshore Monitoring Zone, Japan ${i}`)),
+      ],
+    };
+    const scopedCapped = buildEarthquakes(longQuakes, input('earthquakes in Japan'))!;
+    assert.ok(scopedCapped.length <= MAX_DATASET_BLOCK_CHARS, `${scopedCapped.length} chars`);
+    assert.match(scopedCapped, /Past 7 days naming Japan: 5\. Largest first/, `got:\n${scopedCapped}`);
+    assert.match(scopedCapped, /Sendai Offshore Monitoring Zone, Japan 0/, `scoped row must survive cap; got:\n${scopedCapped}`);
+
+    const fire = (region: string, fireSize: number) => ({ source: 'cwfis', kind: 'active', region, fireSize, stageOfControl: 'OC', detectedAt: now });
+    const fires = { fireDetections: Array.from({ length: 7 }, (_, i) => fire(i % 2 ? 'Quebec' : 'Alberta', 1000 * (i + 1))) };
+    const canada = buildWildfires(fires, input('wildfires in Canada'))!;
+    assert.match(canada, /\nCanada, agency-reported active wildfires, largest by area first, 5 of 7 \(the other 2 are no larger\):\n- Alberta: 7,000 ha/);
+    // Months-old status dates were read as "the fires are out".
+    assert.match(canada, /\nA status date is when the agency last updated that fire: an old date alone does not mean the fire is out\.$/);
+    // The dashboard key keeps at most 50 agency fires, so a full 50 is a floor, not a total.
+    const full = { fireDetections: Array.from({ length: 50 }, (_, i) => fire('Quebec', 100 + i)) };
+    assert.match(buildWildfires(full, input('wildfires in Canada'))!, /\nCanada, agency-reported active wildfires, largest by area first, 5 of at least 50 \(the others are no larger\):\n/);
+    // The full key, read while the dashboard key is missing, is cut by signal, not
+    // area: an agency fire larger than every one listed can be among those cut (#12115 review).
+    const satellite = Array.from({ length: 600 }, (_, i) => ({ source: 'firms', region: 'Alberta', frp: 10 + i, detectedAt: now }));
+    const canonical = { fireDetections: [...satellite, ...fires.fireDetections], pagination: { totalCount: 20_000 } };
+    const fallback = buildWildfires(canonical, input('wildfires in Canada'))!;
+    assert.match(fallback, /\nCanada, agency-reported active wildfires, largest by area first, 5 of at least 7 \(more are tracked: one not named below is not ruled out\):\n- Alberta: 7,000 ha/);
+    assert.doesNotMatch(fallback, /no larger\)/);
   });
 });
 
@@ -880,6 +1151,66 @@ describe('assembleAnalystContext loads dataset blocks only when asked (#12011)',
     assert.match(out, /0 satellite fire detections in Canada\./);
     assert.doesNotMatch(out, /By region/);
     assert.match(out, /Alberta: 1,200 ha, out of control/);
+  });
+
+  it('ignores Object.prototype keys in disease, outbreak, and natural-event rank lookups', () => {
+    const outbreaks = buildDiseaseOutbreaks({
+      outbreaks: [
+        { disease: 'constructor', alertLevel: '__proto__', location: 'Testville', countryCode: 'US', publishedAt: snapshot.capturedAt },
+        { disease: 'toString', alertLevel: 'constructor', location: 'Sampleton', countryCode: 'GB', publishedAt: snapshot.capturedAt - 1000 },
+      ],
+      fetchedAt: snapshot.capturedAt,
+    }, { scope: null, question: ' constructor toString ', nowMs: snapshot.capturedAt, fetchedAt: snapshot.capturedAt });
+    assert.ok(outbreaks);
+    assert.doesNotMatch(outbreaks, /native code|function Object/i);
+
+    const events = buildNaturalEvents({
+      events: [
+        { title: 'Storm A', category: 'severeStorms', alertLevel: 'constructor', date: snapshot.capturedAt },
+        { title: 'Storm B', category: 'severeStorms', alertLevel: '__proto__', date: snapshot.capturedAt - 1000 },
+      ],
+      fetchedAt: snapshot.capturedAt,
+    }, { scope: null, question: ' storms ', nowMs: snapshot.capturedAt, fetchedAt: snapshot.capturedAt });
+    assert.ok(events);
+    assert.doesNotMatch(events, /native code|NaN/i);
+  });
+
+  it('buildChokepoints handles zero and negative baselines without Infinity%, NaN%, or bogus percentages', () => {
+    const out = buildChokepoints(
+      { summaries: { suez: { officialLatestTotal: 30, officialLatestDate: '2026-12-01', officialAvg7d: 28.5, baselineAvgDaily: -5 } } },
+      { suez: { currentMbd: 4.5, baselineMbd: 0, latestDate: '2026-12-01', disrupted: false } },
+      { scope: null, question: ' suez ', nowMs: snapshot.capturedAt, fetchedAt: snapshot.capturedAt },
+    );
+    assert.ok(out);
+    assert.match(out, /30 transits on 2026-12-01/);
+    assert.match(out, /7-day average 28\.5\/day/);
+    assert.doesNotMatch(out, /Infinity|NaN|% (?:above|below)/i);
+  });
+
+  it('keeps earthquake, natural-event, and outbreak headings aligned with delivered rows under the block cap', () => {
+    // Long natural-event titles: heading count must equal the actual bullet rows kept within MAX_DATASET_BLOCK_CHARS.
+    const manyEvents = buildNaturalEvents({
+      events: Array.from({ length: 16 }, (_, i) => ({
+        title: `Major Tropical Cyclone Warning System Number ${i + 1} Approaching Coastal Infrastructure Corridor Region`,
+        category: i % 2 === 0 ? 'severeStorms' : 'wildfires',
+        alertLevel: 'Orange',
+        date: snapshot.capturedAt - i * 3600_000,
+      })),
+      fetchedAt: snapshot.capturedAt,
+    }, { scope: null, question: ' storms ', nowMs: snapshot.capturedAt, fetchedAt: snapshot.capturedAt })!;
+    assert.ok(manyEvents.length <= MAX_DATASET_BLOCK_CHARS, `${manyEvents.length} chars`);
+    const shownCount = manyEvents.split('\n').filter((l) => l.startsWith('- ')).length;
+    assert.ok(manyEvents.includes(`${shownCount} of 16`), `expected heading count ${shownCount} in:\n${manyEvents}`);
+
+    // Long scoped earthquakes: heading counts must equal delivered rows and stay under MAX_DATASET_BLOCK_CHARS.
+    const longPlace = (tag: string) => `${tag} ${'Northern Coastal Seismic Monitoring Zone '.repeat(2)}United States`;
+    const eq = buildEarthquakes({
+      earthquakes: [
+        ...Array.from({ length: 7 }, (_, i) => ({ magnitude: 6.5 - i * 0.1, place: longPlace(`Recent${i}`), depthKm: 120, occurredAt: snapshot.capturedAt - (i + 1) * 3600_000 })),
+        ...Array.from({ length: 6 }, (_, i) => ({ magnitude: 5.5 - i * 0.1, place: longPlace(`Older${i}`), depthKm: 150, occurredAt: snapshot.capturedAt - (i + 2) * 86_400_000 })),
+      ],
+    }, { scope: resolveQuestionScope('earthquakes in United States and United Kingdom').scope, question: ' earthquakes ', nowMs: snapshot.capturedAt, fetchedAt: snapshot.capturedAt })!;
+    assert.ok(eq.length <= MAX_DATASET_BLOCK_CHARS, `${eq.length} chars`);
   });
 
   it('conflictEvents routes armed conflict fatality questions and answers Myanmar monthly totals from ucdp-country-months (#12132)', async () => {

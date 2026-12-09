@@ -112,6 +112,28 @@ function fullCtx(): AnalystContext {
 // buildAnalystLiveContext — domain filtering
 // ---------------------------------------------------------------------------
 
+// #12104: World Monitor's forecasts were reported as prediction-market odds.
+// Each section now says what its figures are, with no percent of its own:
+// the grounding check reads every percent in these sections as a probability.
+describe('buildAnalystLiveContext — forecasts and prediction markets say what they are (#12104)', () => {
+  it('labels forecasts as World Monitor estimates and market lines as contract prices', () => {
+    const prompt = buildAnalystLiveContext(fullCtx(), 'all');
+    // The model copies the row, not the heading: each figure carries its own label.
+    const forecasts = /## Active Forecasts:\n([^\n]+)\n- \[Geopolitics\] Ukraine ceasefire — World Monitor forecast 22%\n/.exec(prompt);
+    const markets = /## Prediction Markets:\n([^\n]+)\n- "Taiwan invasion" Yes: 12%/.exec(prompt);
+    assert.ok(forecasts && markets, prompt);
+    assert.match(forecasts[1]!, /World Monitor's own forecasts/);
+    assert.match(forecasts[1]!, /not prediction-market prices or betting odds/);
+    assert.match(markets[1]!, /prediction-market contract/i);
+    assert.match(markets[1]!, /exact title only\./);
+    // The section holds a selection of contracts, so a missing title is not a missing market (#12115 review).
+    assert.match(markets[1]!, /a selection of contracts, not every market: when no title here names the event asked about, no price for that event is available here, and no other contract or forecast stands in for one\./);
+    assert.doesNotMatch(markets[1]!, /no market prices|\blisted\b/i);
+    assert.doesNotMatch(`${forecasts[1]}${markets[1]}`, /\d|%/);
+    assert.ok(forecasts[1]!.length + markets[1]!.length < 450, `forecast + market notes grew to ${forecasts[1]!.length + markets[1]!.length} characters`);
+  });
+});
+
 describe('buildAnalystLiveContext — domain filtering', () => {
   it('"all" domain includes all sections that have content', () => {
     const prompt = buildAnalystLiveContext(fullCtx(), 'all');
