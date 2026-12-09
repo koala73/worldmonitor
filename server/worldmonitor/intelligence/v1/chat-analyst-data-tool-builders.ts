@@ -22,6 +22,8 @@ import {
   type DatasetBuildInput,
   type Row,
 } from './chat-analyst-datasets';
+import { haversineKm } from '../../../../shared/geo-distance.js';
+import { normalizeCityKey, resolveGeoCities, type GeoCity } from './chat-analyst-geo-scope';
 import { normalizePhrase } from './chat-analyst-vocabulary';
 
 // ── Shared row helpers ───────────────────────────────────────────────────────
@@ -204,6 +206,8 @@ export function buildClimateAnomalies(data: unknown, input: DatasetBuildInput): 
 // ── Air quality ──────────────────────────────────────────────────────────────
 
 const MAX_AIR_QUALITY_ROWS = 10;
+/** Radius around a resolved city center that captures its metro monitoring stations. */
+const CITY_STATION_RADIUS_KM = 50;
 
 export function buildAirQuality(data: unknown, input: DatasetBuildInput): string | null {
   if (!isRow(data) || !Array.isArray(data.stations)) return null;
@@ -235,11 +239,36 @@ export function buildAirQuality(data: unknown, input: DatasetBuildInput): string
     return norm;
   };
 
-  // A station matches when the question holds a part of its name whole: "San Francisco" in
-  // "San Francisco-Oakland-Fremont". Its country is the scope's job, and a short part is too common a word.
+  const cities = resolveGeoCities(input.question, input.scope);
+  const nearCityByStation = new Map<Row, GeoCity>();
+  const nearestCity = (s: Row): GeoCity | null => {
+    if (cities.length === 0) return null;
+    const lat = num(s.lat);
+    const lng = num(s.lng);
+    if (lat === null || lng === null) return null;
+    const cc = iso2(s.country_code);
+    let best: GeoCity | null = null;
+    let bestKm = CITY_STATION_RADIUS_KM;
+    for (const c of cities) {
+      if (cc && cc !== c.countryCode) continue;
+      const km = haversineKm(c.lat, c.lng, lat, lng);
+      if (km <= bestKm) {
+        bestKm = km;
+        best = c;
+      }
+    }
+    if (best) nearCityByStation.set(s, best);
+    return best;
+  };
+
+  // A station matches when it sits near a city the question names, or when the question holds a
+  // part of its name whole: "San Francisco" in "San Francisco-Oakland-Fremont". Its country is the
+  // scope's job, and a short part is too common a word.
   const canMatchStationName = input.question.trim().length >= 5;
-  const matching = canMatchStationName
+  const matching = (cities.length > 0 || canMatchStationName)
     ? byReading.filter((s) => {
+      if (nearestCity(s) !== null) return true;
+      if (!canMatchStationName) return false;
       const countryNorm = countryNormOf(s.country_code);
       return clean(s.city, 60).split(/[-,/()|]/).some((rawPart) => {
         const part = normalizePhrase(rawPart);
@@ -257,10 +286,18 @@ export function buildAirQuality(data: unknown, input: DatasetBuildInput): string
     const country = countryOf(s.country_code);
     return name && name.toLowerCase() === country.toLowerCase() ? `One station labelled "${name}", not a national figure` : name || 'Unnamed station';
   };
+  const nearTag = (s: Row) => {
+    const near = nearCityByStation.get(s);
+    if (!near) return '';
+    const cityLabel = clean(near.name, 40);
+    const cityKey = normalizeCityKey(cityLabel);
+    if (!cityKey || ` ${normalizeCityKey(clean(s.city, 60))} `.includes(` ${cityKey} `)) return '';
+    return ` (near ${cityLabel})`;
+  };
   const stationLine = (s: Row) => {
     const country = countryOf(s.country_code);
     return `- ${stationName(s)}${(codes && codes.size === 1) || !country ? '' : `, ${country}`}: `
-      + `AQI ${int(num(s.aqi)!)}${num(s.pm25) !== null ? `, PM2.5 ${num(s.pm25)} µg/m³` : ''}, ${risk(s) || 'unrated'}`;
+      + `AQI ${int(num(s.aqi)!)}${num(s.pm25) !== null ? `, PM2.5 ${num(s.pm25)} µg/m³` : ''}, ${risk(s) || 'unrated'}${nearTag(s)}`;
   };
 
   const lines = [
