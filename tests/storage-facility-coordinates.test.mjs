@@ -12,6 +12,7 @@ import {
   densestTank,
   elementPoint,
   haversineKm,
+  parseArgs,
   tagMatches,
 } from '../scripts/check-storage-facility-coordinates.mjs';
 import { validateRegistry } from '../scripts/_storage-facility-registry.mjs';
@@ -209,6 +210,10 @@ describe('check-storage-facility-coordinates helpers', () => {
     assert.deepEqual(assessSite(facility, foreign, []), { row: 'unmapped', within3: 0, within15: 3, proposal: null });
     const local = [tank(0.001, 0, {}, 3000)];
     assert.equal(assessSite(facility, [...local, ...foreign], []).row, 'on-site', 'tanks at the point still count');
+  });
+
+  test('the Overpass cache defaults to the gitignored repo .cache, not the shared temp directory', () => {
+    assert.equal(parseArgs([]).cacheDir, resolve(__dirname, '../.cache/storage-osm'));
   });
 
   test('assessSite reports unmapped with no proposal', () => {

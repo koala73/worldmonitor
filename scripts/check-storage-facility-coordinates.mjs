@@ -29,14 +29,14 @@
 //   node scripts/check-storage-facility-coordinates.mjs [--cache-dir DIR]
 //        [--refresh] [--propose FILE] [--only id,id] [--strict]
 //
-// `--strict` exits 1 when any site is in the `miss` row. Overpass responses are cached per site and per coordinate, so a
+// `--strict` exits 1 when any site is in the `miss` row. Overpass responses are cached per site and per coordinate
+// (default `.cache/storage-osm` in the repo, which git ignores), so a
 // rerun after a coordinate change fetches only the moved sites.
 //
 // Data from OpenStreetMap, © OpenStreetMap contributors, ODbL 1.0.
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve, join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { haversineKm } from '../shared/geo-distance.js';
 
@@ -337,10 +337,10 @@ async function fetchOverpass(points) {
 
 const BATCH_SIZE = 5;
 
-function parseArgs(/** @type {string[]} */ argv) {
+export function parseArgs(/** @type {string[]} */ argv) {
   /** @type {{ cacheDir: string, refresh: boolean, propose: string | null, only: Set<string> | null, strict: boolean, registry: string }} */
   const opts = {
-    cacheDir: join(tmpdir(), 'wm-storage-osm-cache'),
+    cacheDir: resolve(dirname(fileURLToPath(import.meta.url)), '..', '.cache', 'storage-osm'),
     refresh: false,
     propose: null,
     only: null,
@@ -362,7 +362,7 @@ function parseArgs(/** @type {string[]} */ argv) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  mkdirSync(opts.cacheDir, { recursive: true });
+  mkdirSync(opts.cacheDir, { recursive: true, mode: 0o700 });
   const registry = JSON.parse(readFileSync(opts.registry, 'utf-8'));
   const sites = Object.values(registry.facilities)
     .filter((/** @type {any} */ f) => ABOVE_GROUND_TYPES.has(f.facilityType))
