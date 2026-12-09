@@ -8,7 +8,9 @@ vi.mock('@/services/supply-chain', () => ({
 }));
 
 import { SupplyChainPanel } from '@/components/SupplyChainPanel';
-import { t } from '@/services/i18n';
+import { i18nEngine } from '@/services/i18n';
+import en from '@/locales/en.json';
+import fr from '@/locales/fr.json';
 import { initTestI18n } from './helpers/i18n.mts';
 
 function makeResponse(overrides?: {
@@ -219,34 +221,36 @@ describe('SupplyChainPanel.openChokepoint and id keying', () => {
     measuredZeroPanel.destroy();
   });
 
-  it('takes the expanded-fact labels and fallbacks from the locale catalog', async () => {
+  it('renders the expanded-fact labels and fallbacks in the reader\'s language', async () => {
+    // A non-English catalog, so a label hardcoded back to English cannot match by accident.
+    i18nEngine.addResourceBundle('fr', fr as Record<string, unknown>, true, true);
+    i18nEngine.changeLanguage('fr');
     const panel = new SupplyChainPanel();
-    document.body.append(panel.getElement());
-    const partial = makeResponse({ hormuzTodayAvailable: false, hormuzTodayTotal: 0, hormuzOfficialLatestDate: '' });
-    const hormuz = partial.chokepoints[0]!;
-    hormuz.navigationalWarningsAvailable = false;
-    hormuz.flowEstimate = undefined;
-    partial.fetchedAt = '' as never;
-    panel.updateChokepointStatus(partial);
-    await vi.advanceTimersByTimeAsync(151);
-    panel.openChokepoint('hormuz_strait');
+    try {
+      document.body.append(panel.getElement());
+      const partial = makeResponse({ hormuzTodayAvailable: false, hormuzTodayTotal: 0, hormuzOfficialLatestDate: '' });
+      const hormuz = partial.chokepoints[0]!;
+      hormuz.navigationalWarningsAvailable = false;
+      hormuz.flowEstimate = undefined;
+      partial.fetchedAt = '' as never;
+      panel.updateChokepointStatus(partial);
+      await vi.advanceTimersByTimeAsync(151);
+      panel.openChokepoint('hormuz_strait');
 
-    const keys = ['factWarning', 'factTraffic', 'factCoverage', 'warningsUnavailable', 'transitCountUnavailable', 'coverageTimeUnavailable', 'partialCoverage'];
-    for (const key of keys) {
-      expect(t(`components.supplyChain.${key}`), key).not.toBe(`components.supplyChain.${key}`);
+      const frSc = fr.components.supplyChain;
+      const enSc = en.components.supplyChain;
+      const keys = ['factWarning', 'factTraffic', 'factCoverage', 'warningsUnavailable', 'transitCountUnavailable', 'coverageTimeUnavailable', 'partialCoverage'] as const;
+      for (const key of keys) expect(frSc[key], key).not.toBe(enSc[key]);
+
+      const facts = [...panel.getElement().querySelectorAll<HTMLElement>('[data-cp-id="hormuz_strait"] [data-sc-fact]')];
+      expect(facts.map((el) => el.querySelector('dt')?.textContent)).toEqual([frSc.factWarning, frSc.factTraffic, frSc.factCoverage]);
+      expect(facts[0]!.querySelector('dd')?.textContent).toBe(frSc.warningsUnavailable);
+      expect(facts[1]!.querySelector('dd')?.textContent).toContain(frSc.transitCountUnavailable);
+      expect(facts[2]!.querySelector('dd')?.textContent).toBe(`${frSc.coverageTimeUnavailable} (${frSc.partialCoverage})`);
+    } finally {
+      panel.destroy();
+      i18nEngine.changeLanguage('en');
     }
-    const facts = [...panel.getElement().querySelectorAll<HTMLElement>('[data-cp-id="hormuz_strait"] [data-sc-fact]')];
-    expect(facts.map((el) => el.querySelector('dt')?.textContent)).toEqual([
-      t('components.supplyChain.factWarning'),
-      t('components.supplyChain.factTraffic'),
-      t('components.supplyChain.factCoverage'),
-    ]);
-    expect(facts[0]!.querySelector('dd')?.textContent).toBe(t('components.supplyChain.warningsUnavailable'));
-    expect(facts[1]!.querySelector('dd')?.textContent).toContain(t('components.supplyChain.transitCountUnavailable'));
-    expect(facts[2]!.querySelector('dd')?.textContent).toBe(
-      `${t('components.supplyChain.coverageTimeUnavailable')} (${t('components.supplyChain.partialCoverage')})`,
-    );
-    panel.destroy();
   });
 });
 

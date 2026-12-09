@@ -143,7 +143,7 @@ export class ChokepointStripPanel extends Panel {
         : `${short} (${cp.name})`;
       const ariaLabel = `${labelName}, ${statusLabel}, ${flow}${warningsAria}`;
       return safeHtml`
-        <button type="button" class="cp-chip" data-cp="${cp.id}" aria-label="${ariaLabel}" title="${cp.name} - ${statusLabel}">
+        <button type="button" class="cp-chip" data-cp="${cp.id}" data-focus-key="cp-chip:${cp.id}" aria-label="${ariaLabel}" title="${cp.name} - ${statusLabel}">
           <span class="cp-chip-dot" style="background:${color}" aria-hidden="true"></span>
           <span class="cp-chip-body">
             <span class="cp-chip-name">${short}${warnings}</span>
