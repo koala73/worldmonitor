@@ -160,6 +160,12 @@ describe('buildHormuzMonitor', () => {
     const unchecked = data();
     unchecked.hormuz.sanctionedCrossings24h = null;
     assert.match(buildHormuzMonitor(unchecked, input('sanctioned'))!, /The sanctions check did not run for this snapshot/);
+    const unloaded = data();
+    unloaded.hormuz.sanctionedCrossings24h = 0;
+    unloaded.hormuz.sanctionsSource = null;
+    const text2 = buildHormuzMonitor(unloaded, input('sanctioned'))!;
+    assert.match(text2, /The sanctions check did not run for this snapshot/);
+    assert.doesNotMatch(text2, /Crossings by ships on a sanctions list/);
   });
 
   it('gives Bab el-Mandeb traffic too', () => {
@@ -189,7 +195,7 @@ describe('buildFuelPrices', () => {
 
   it('gives a named country its local and dollar price, the weekly change and its own observation date', () => {
     const text = buildFuelPrices(data(), input('What does petrol cost in Malaysia?'))!;
-    assert.match(text, /- Malaysia: petrol RON95 MYR 3\.42 \(\$0\.82\), down 2\.5% since the previous snapshot; diesel Euro5 MYR 4\.42 \(\$1\.06\), down 2\.2% since the previous snapshot \(data\.gov\.my, observed 2026-12-03\)/);
+    assert.match(text, /- Malaysia: petrol RON95 MYR 3\.42 \(\$0\.82\), down 2\.5% in US dollars since the previous snapshot; diesel Euro5 MYR 4\.42 \(\$1\.06\), down 2\.2% in US dollars since the previous snapshot \(data\.gov\.my, observed 2026-12-03\)/);
   });
 
   it('gives no weekly change where the row has none, and says when a country is not covered', () => {

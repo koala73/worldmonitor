@@ -218,10 +218,12 @@ export function buildHormuzMonitor(data: unknown, input: DatasetBuildInput): str
   const dry = num(f.dryCargo24hKt);
   if (gas !== null || dry !== null) lines.push(`${gas !== null ? `LNG and LPG out of the strait: ${gas.toFixed(1)} thousand tonnes a day over 7 days. ` : ''}${dry !== null ? `Dry cargo both ways in the last 24 hours: ${dry.toFixed(1)} thousand tonnes.` : ''}`.trim());
   const sanctioned = num(h.sanctionedCrossings24h);
-  if (sanctioned !== null) {
+  // The seeder writes a count of 0 and no source when the sanctions list did not load.
+  const sanctionsSource = clean(h.sanctionsSource, 60);
+  if (sanctioned !== null && sanctionsSource) {
     const named = crossings.filter((c) => c.sanctioned === true).slice(0, MAX_NAMED_SHIPS).map(shipName);
     lines.push(
-      `Crossings by ships on a sanctions list (${clean(h.sanctionsSource, 60) || 'source not given'}): ${int(sanctioned)} in the last 24 hours${named.length ? `: ${named.join(', ')}` : ''}.`,
+      `Crossings by ships on a sanctions list (${sanctionsSource}): ${int(sanctioned)} in the last 24 hours${named.length ? `: ${named.join(', ')}` : ''}.`,
     );
   } else {
     lines.push('The sanctions check did not run for this snapshot: sanctioned crossings are not known.');
@@ -274,7 +276,7 @@ interface FuelCountry {
 function fuelPart(label: string, p: FuelPrice | null, currency: string): string | null {
   if (!p) return null;
   return `${label}${p.grade ? ` ${p.grade}` : ''} ${currency} ${p.local.toFixed(2)}${p.usd !== null && currency !== 'USD' ? ` ($${p.usd.toFixed(2)})` : ''}`
-    + `${p.week !== null ? `, ${p.week === 0 ? 'unchanged' : `${p.week > 0 ? 'up' : 'down'} ${Math.abs(p.week).toFixed(1)}%`} since the previous snapshot` : ''}`;
+    + `${p.week !== null ? `, ${p.week === 0 ? 'unchanged' : `${p.week > 0 ? 'up' : 'down'} ${Math.abs(p.week).toFixed(1)}%`} in US dollars since the previous snapshot` : ''}`;
 }
 
 export function buildFuelPrices(data: unknown, input: DatasetBuildInput): string | null {
