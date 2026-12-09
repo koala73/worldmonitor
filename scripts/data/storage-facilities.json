@@ -904,7 +904,7 @@
     },
     "prelude-flng": {
       "id": "prelude-flng", "name": "Prelude FLNG", "operator": "Shell",
-      "facilityType": "lng_export", "country": "AU", "location": { "lat": -13.7867, "lon": 123.3167 }, "locationSource": "manual", "locationRef": "https://www.shell.com.au/about-us/projects-and-locations/prelude-flng-marine-terminal.html",
+      "facilityType": "lng_export", "country": "AU", "location": { "lat": -13.7867, "lon": 123.3167 }, "locationSource": "manual", "locationRef": "https://www.shell.com.au/about-us/projects-and-locations/prelude-flng-marine-terminal.html", "siteTanksInOsm": false,
       "capacityMtpa": 3.6, "workingCapacityUnit": "Mtpa", "inService": 2019,
       "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.8 }
     },
@@ -1285,7 +1285,7 @@
     },
     "olt-livorno-lng": {
       "id": "olt-livorno-lng", "name": "OLT Offshore LNG Toscana (Livorno FSRU)", "operator": "OLT Offshore LNG Toscana",
-      "facilityType": "lng_import", "country": "IT", "location": { "lat": 43.6444, "lon": 9.9889 }, "locationSource": "manual", "locationRef": "https://www.gem.wiki/Toscana_LNG_Terminal",
+      "facilityType": "lng_import", "country": "IT", "location": { "lat": 43.6444, "lon": 9.9889 }, "locationSource": "manual", "locationRef": "https://www.gem.wiki/Toscana_LNG_Terminal", "siteTanksInOsm": false,
       "capacityMtpa": 3.75, "workingCapacityUnit": "Mtpa", "inService": 2013,
       "evidence": { "physicalState": "operational", "physicalStateSource": "operator", "operatorStatement": null, "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": true, "fillSource": "GIE ALSI", "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.85 }
     },

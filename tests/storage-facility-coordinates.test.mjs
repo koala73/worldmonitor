@@ -82,8 +82,8 @@ describe('storage registry: above-ground coordinates', () => {
     // neighbouring oil or chemical terminal (Klaipėda went 7 km north).
     const floating = aboveGround.filter((f) => /\b(FSRU|FLNG)\b/.test(f.name));
     assert.ok(floating.length > 0);
-    const snapped = floating.filter((f) => f.locationSource !== 'manual' && f.siteTanksInOsm !== false).map((f) => f.id);
-    assert.deepEqual(snapped, [], 'place each FSRU/FLNG at its berth with a locationRef and siteTanksInOsm: false');
+    const unflagged = floating.filter((f) => f.siteTanksInOsm !== false).map((f) => f.id);
+    assert.deepEqual(unflagged, [], 'place each FSRU/FLNG at its berth with a locationRef and siteTanksInOsm: false');
   });
 
   test('registry credits OpenStreetMap for the derived coordinates', () => {
