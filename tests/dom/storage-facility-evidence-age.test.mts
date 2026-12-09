@@ -85,3 +85,16 @@ describe('Storage atlas evidence age', () => {
     expect(drawer).not.toContain('older than');
   });
 });
+
+describe('Storage atlas footer', () => {
+  it('credits OpenStreetMap with a link to its copyright page, after the primary credit', async () => {
+    const site = facility('ras-laffan', 'Ras Laffan LNG', '2026-11-20T00:00:00Z');
+
+    const root = await present(site, [site]);
+
+    const credits = [...root.querySelectorAll('.attr-credit')].map(el => el.textContent?.trim());
+    expect(credits).toEqual(['Global Energy Monitor (CC-BY 4.0) / GIE AGSI+ / EIA', '© OpenStreetMap contributors']);
+    const osm = [...root.querySelectorAll<HTMLAnchorElement>('a.attr-credit')].find(a => a.textContent?.includes('OpenStreetMap'));
+    expect(osm?.getAttribute('href')).toBe('https://www.openstreetmap.org/copyright');
+  });
+});
