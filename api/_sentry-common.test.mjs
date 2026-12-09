@@ -202,6 +202,100 @@ test('envelope exception type is unchanged for native error classes', async () =
   assert.deepEqual(types, ['TypeError', 'TimeoutError']);
 });
 
+test('envelope environment defaults to development when no Vercel or explicit Sentry env is set', async () => {
+  delete process.env.NODE_TEST_CONTEXT;
+  delete process.env.SENTRY_ENVIRONMENT;
+  delete process.env.VERCEL_ENV;
+  delete process.env.VERCEL_GIT_COMMIT_SHA;
+  delete process.env.NODE_ENV;
+  process.env.VITE_SENTRY_DSN = 'https://public@example.ingest.sentry.io/12345';
+
+  const fetchCalls = [];
+  globalThis.fetch = async (input, init) => {
+    fetchCalls.push({ input, init });
+    return new Response(null, { status: 200 });
+  };
+
+  const { makeCaptureSilentError } = await import(`./_sentry-common.js?env-local=${Date.now()}-${Math.random()}`);
+  const captureSilentError = makeCaptureSilentError({
+    runtime: 'edge',
+    platform: 'javascript',
+    logPrefix: '[sentry-test]',
+  });
+
+  await captureSilentError(new Error('local run error'));
+
+  const event = JSON.parse(String(fetchCalls[0].init.body).split('\n')[2]);
+  assert.equal(event.environment, 'development');
+});
+
+test('envelope environment does not fall back to production on local NODE_ENV=production without Vercel env', async () => {
+  delete process.env.NODE_TEST_CONTEXT;
+  delete process.env.SENTRY_ENVIRONMENT;
+  delete process.env.VERCEL_ENV;
+  delete process.env.VERCEL_GIT_COMMIT_SHA;
+  process.env.NODE_ENV = 'production';
+  process.env.VITE_SENTRY_DSN = 'https://public@example.ingest.sentry.io/12345';
+
+  const fetchCalls = [];
+  globalThis.fetch = async (input, init) => {
+    fetchCalls.push({ input, init });
+    return new Response(null, { status: 200 });
+  };
+
+  const { makeCaptureSilentError } = await import(`./_sentry-common.js?env-node-prod=${Date.now()}-${Math.random()}`);
+  const captureSilentError = makeCaptureSilentError({
+    runtime: 'node',
+    platform: 'node',
+    logPrefix: '[sentry-test]',
+  });
+
+  await captureSilentError(new Error('local node prod error'));
+
+  const event = JSON.parse(String(fetchCalls[0].init.body).split('\n')[2]);
+  assert.equal(event.environment, 'development');
+});
+
+test('envelope environment resolves SENTRY_ENVIRONMENT > VERCEL_ENV > VERCEL_GIT_COMMIT_SHA > development', async () => {
+  delete process.env.NODE_TEST_CONTEXT;
+  delete process.env.NODE_ENV;
+  process.env.VITE_SENTRY_DSN = 'https://public@example.ingest.sentry.io/12345';
+
+  const fetchCalls = [];
+  globalThis.fetch = async (input, init) => {
+    fetchCalls.push({ input, init });
+    return new Response(null, { status: 200 });
+  };
+
+  const { makeCaptureSilentError } = await import(`./_sentry-common.js?env-precedence=${Date.now()}-${Math.random()}`);
+  const captureSilentError = makeCaptureSilentError({
+    runtime: 'edge',
+    platform: 'javascript',
+    logPrefix: '[sentry-test]',
+  });
+
+  delete process.env.SENTRY_ENVIRONMENT;
+  delete process.env.VERCEL_ENV;
+  process.env.VERCEL_GIT_COMMIT_SHA = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+  await captureSilentError(new Error('vercel sha only'));
+
+  process.env.VERCEL_ENV = 'preview';
+  await captureSilentError(new Error('vercel preview'));
+
+  process.env.SENTRY_ENVIRONMENT = 'staging';
+  await captureSilentError(new Error('explicit sentry env'));
+
+  process.env.SENTRY_ENVIRONMENT = '   ';
+  process.env.VERCEL_ENV = '  ';
+  process.env.VERCEL_GIT_COMMIT_SHA = '  ';
+  await captureSilentError(new Error('whitespace env vars'));
+
+  const environments = fetchCalls.map(
+    (call) => JSON.parse(String(call.init.body).split('\n')[2]).environment,
+  );
+  assert.deepEqual(environments, ['production', 'preview', 'staging', 'development']);
+});
+
 // The `err.name` preference above is only an improvement while every custom
 // error class actually sets `this.name`. A subclass that omits it inherits
 // `Error.prototype.name === 'Error'` and silently reports the generic type —

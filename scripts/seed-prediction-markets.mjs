@@ -7,7 +7,7 @@ import {
   validateBootstrapPayload,
 } from './_prediction-classify.mjs';
 import {
-  isExcluded, parseYesPrice, parseKalshiYesPrice, parsePredictionMarketVolume, parsePolymarketLiquidity,
+  isExcluded, parseYesPrice, selectPricedPolymarketMarket, parseKalshiYesPrice, parsePredictionMarketVolume, parsePolymarketLiquidity,
   selectPricedKalshiMarket, isExpired, kalshiMarketUrl, parsePolymarketChange, parseKalshiChange24h,
 } from './_prediction-scoring.mjs';
 import {
@@ -228,14 +228,9 @@ async function fetchAllPredictions() {
           const active = event.markets.filter(m => !m.closed && !isExpired(m.endDate));
           if (active.length === 0) continue;
 
-          const topMarket = active.reduce((best, m) => {
-            const vol = parsePredictionMarketVolume(m);
-            const bestVol = parsePredictionMarketVolume(best);
-            return vol > bestVol ? m : best;
-          });
-
-          const yesPrice = parseYesPrice(topMarket);
-          if (yesPrice === null) continue;
+          const selected = selectPricedPolymarketMarket(active);
+          if (!selected) continue;
+          const { market: topMarket, yesPrice } = selected;
 
           const eventKey = `polymarket:${event.id}`;
           const change24h = parsePolymarketChange(topMarket, 'oneDayPriceChange');

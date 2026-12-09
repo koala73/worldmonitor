@@ -41,7 +41,7 @@ describe('chokepoint coverage banner before the full English catalogue loads', (
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(data));
     const root = document.createElement('div');
 
-    await mountEmbedChokepointStrip(root, 'wm_test_key');
+    await mountEmbedChokepointStrip(root, { key: 'wm_test_key', origin: '' });
 
     expect(root.querySelector('.wm-embed-cp-warning')?.textContent).toBe('Korea Strait transit data unavailable');
   });

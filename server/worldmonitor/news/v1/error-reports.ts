@@ -15,8 +15,10 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
 import { ApiError, ValidationError } from '../../../../src/generated/server/worldmonitor/news/v1/service_server';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
+import { getClientIp, reportSourceForIp } from '../../../_shared/client-ip';
 import {
   claimReview,
+  hashReportSource,
   isTrustReviewer,
   listErrorReports as readReports,
   readErrorReport,
@@ -96,9 +98,12 @@ export async function submitErrorReport(
     createdAt: Date.now(),
     reviewedAt: 0,
     publicNote: '',
+    source: await hashReportSource(reportSourceForIp(getClientIp(ctx.request))),
   };
   const stored = await storeErrorReport(report);
   if (stored === 'unavailable') throw new ApiError(503, 'Reports are temporarily unavailable', '');
+  // One network's share of the queue is full; the trust page shows 429 as "too many reports from this connection".
+  if (stored === 'source-full') throw new ApiError(429, 'Too many pending reports from this network', '');
   return stored === 'received'
     ? { status: 'received', reportId: report.id }
     : { status: 'queue-full', reportId: '' };

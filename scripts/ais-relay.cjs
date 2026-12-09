@@ -22,9 +22,10 @@ const path = require('path');
 const { readFileSync } = require('fs');
 const { execFile } = require('child_process');
 const crypto = require('crypto');
+const { isIP } = require('node:net');
 const v8 = require('v8');
 const { WebSocketServer, WebSocket } = require('ws');
-const { parseProxyConfig, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
+const { parseProxyConfig, resolveOrefProxyUrl, resolveProxyString, resolveProxyStringForAttempt } = require('./_proxy-utils.cjs');
 const { parseWidgetAgentResponse } = require('./_widget-response-parser.cjs');
 const { WIDGET_DATA_CATALOG, buildWidgetDataUrl } = require('./_widget-data-policy.cjs');
 const {
@@ -52,6 +53,7 @@ const xNewsAccounts = require('./lib/x-news-accounts.cjs');
 const { SAUDI_CIVIL_DEFENSE, MAX_POST_CHARS, publishSaudiCivilDefenseAlerts } = require('./lib/saudi-civil-defense-alerts.cjs');
 const { publishChokepointDisruptionAlerts } = require('./lib/chokepoint-disruption-alerts.cjs');
 const notifyPolicy = require('./lib/notification-publish-policy.cjs');
+const { SHIPPING_CARRIERS, buildShippingStress } = require('./lib/shipping-stress.cjs');
 // Loaded defensively: the gazetteer validates its data files at require time,
 // and a bad regenerated data file must disable only this feed, not the relay.
 let middleEastStrikes = null;
@@ -70,7 +72,7 @@ try {
 const { createPollGenerationGuard } = require('./lib/poll-generation-guard.cjs');
 const { createXPollCycle, xPollSlot } = require('./lib/x-poll-cycle.cjs');
 const { accumulateTickerMentions, rankTickers } = require('./lib/wsb-tickers.cjs');
-const { createGuardedLookup, SSRF_BLOCKED_ERROR_CODE } = require('./lib/notification-webhook-ssrf.cjs');
+const { createGuardedLookup, ipv6ToHextets, SSRF_BLOCKED_ERROR_CODE } = require('./lib/notification-webhook-ssrf.cjs');
 // API fan-out of rss_alert / market_alert queue messages to the Shipping v2
 // webhook worker (news.breaking, market.move in shared/event-triggers.json).
 const {
@@ -313,6 +315,7 @@ const MEMORY_CLEANUP_THRESHOLD_GB = (() => {
   const n = Number(process.env.RELAY_MEMORY_CLEANUP_GB);
   return Number.isFinite(n) && n > 0 ? n : 2.0;
 })();
+const RELAY_EDGE_PROOF_SECRET = process.env.RELAY_EDGE_PROOF_SECRET || '';
 const RELAY_SHARED_SECRET = process.env.RELAY_SHARED_SECRET || '';
 const RELAY_AUTH_HEADER = (process.env.RELAY_AUTH_HEADER || 'x-relay-key').toLowerCase();
 // Auth bypass: new canonical name + legacy alias. The new name's verbose
@@ -389,11 +392,17 @@ const PROXY_URL = process.env.PROXY_URL || ''; // generic residential proxy (US 
 
 // Tzeva Adom (primary) + OREF (fallback) siren alerts
 const TZEVA_ADOM_URL = 'https://api.tzevaadom.co.il/notifications';
-const OREF_PROXY_AUTH = process.env.OREF_PROXY_AUTH || ''; // format: user:pass@host:port
-const OREF_ALERTS_URL = 'https://www.oref.org.il/WarningMessages/alert/alerts.json';
-const OREF_HISTORY_URL = 'https://www.oref.org.il/WarningMessages/alert/History/AlertsHistory.json';
+// user:pass@host:port, a proxy URL, or a Decodo login (host:port:user:pass),
+// which resolveOrefProxyUrl pins to an Israeli exit.
+const OREF_PROXY_AUTH = process.env.OREF_PROXY_AUTH || '';
+const OREF_PROXY_URL = resolveOrefProxyUrl(OREF_PROXY_AUTH);
+// OREF moved behind CloudFront in late 2026 and its paths became
+// case-sensitive: the old WarningMessages/alert/alerts.json answers a 302 and
+// the old history path a 404.
+const OREF_ALERTS_URL = 'https://www.oref.org.il/warningMessages/alert/Alerts.json';
+const OREF_HISTORY_URL = 'https://www.oref.org.il/warningMessages/alert/History/AlertsHistory.json';
 const OREF_POLL_INTERVAL_MS = Math.max(30_000, Number(process.env.OREF_POLL_INTERVAL_MS || 300_000));
-const OREF_PROXY_AVAILABLE = !!OREF_PROXY_AUTH;
+const OREF_PROXY_AVAILABLE = !!OREF_PROXY_URL;
 const SIREN_ALERTS_ENABLED = true; // Tzeva Adom is free, no proxy needed
 
 // Hebrew→English translation dictionaries for siren alerts
@@ -592,7 +601,10 @@ function upstashSet(key, value, ttlSeconds) {
   return new Promise((resolve) => {
     if (!UPSTASH_ENABLED) return resolve(false);
     const url = new URL('/', UPSTASH_REDIS_REST_URL);
-    const body = JSON.stringify(['SET', key, JSON.stringify(value), 'EX', String(ttlSeconds)]);
+    const cmd = ttlSeconds != null
+      ? ['SET', key, JSON.stringify(value), 'EX', String(ttlSeconds)]
+      : ['SET', key, JSON.stringify(value)];
+    const body = JSON.stringify(cmd);
     const req = UPSTASH_HTTP_MODULE.request(url, {
       method: 'POST',
       headers: {
@@ -2736,10 +2748,10 @@ function stripBom(text) {
   return text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
 }
 
-// The configured `user:pass` of the OREF proxy, so log lines can drop the
+// The `user:pass` the OREF curl call sends (percent-encoded as in its argv), so log lines can drop the
 // exact secret rather than guess its shape with a pattern.
 const OREF_PROXY_CREDENTIAL = (() => {
-  const raw = OREF_PROXY_AUTH.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+  const raw = OREF_PROXY_URL.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
   const at = raw.lastIndexOf('@');
   return at > 0 ? raw.slice(0, at) : '';
 })();
@@ -2884,7 +2896,7 @@ async function orefFetchAlerts() {
   } else if (OREF_PROXY_AVAILABLE) {
     // Fallback: OREF direct (requires Israeli proxy)
     try {
-      const raw = orefCurlFetch(OREF_PROXY_AUTH, OREF_ALERTS_URL);
+      const raw = orefCurlFetch(OREF_PROXY_URL, OREF_ALERTS_URL);
       const cleaned = stripBom(raw).trim();
       if (cleaned && cleaned !== '[]' && cleaned !== 'null') {
         try {
@@ -2993,7 +3005,7 @@ async function orefBootstrapHistoryFromUpstream() {
   const tmpFile = require('path').join(require('os').tmpdir(), `oref-history-${Date.now()}.json`);
   let raw;
   try {
-    raw = orefCurlFetch(OREF_PROXY_AUTH, OREF_HISTORY_URL, { toFile: tmpFile });
+    raw = orefCurlFetch(OREF_PROXY_URL, OREF_HISTORY_URL, { toFile: tmpFile });
   } finally {
     try { require('fs').unlinkSync(tmpFile); } catch {}
   }
@@ -3541,13 +3553,40 @@ async function seedUcdpEvents() {
     if (ok) {
       try {
         const { compactUcdpDashboardPayload, UCDP_BOOTSTRAP_KEY, UCDP_BOOTSTRAP_META_KEY } = await import('./_ucdp-dashboard.mjs');
-        const compact = compactUcdpDashboardPayload(payload);
+        const compact = compactUcdpDashboardPayload({ ...payload, classificationDays: summary.classificationDays });
         if (!await upstashSet(UCDP_BOOTSTRAP_KEY, compact, UCDP_TTL_SECONDS)) throw new Error('projection SET failed');
         if (!await upstashSet(UCDP_BOOTSTRAP_META_KEY, { fetchedAt: Date.now(), recordCount: compact.events.length }, 604800)) {
           throw new Error('projection seed-meta SET failed');
         }
       } catch (err) {
         console.warn(`[UCDP] Compact projection write failed: ${err?.message || err}`);
+      }
+      // Per-country monthly totals (#12132) derived from `classificationDays` so WM
+      // Analyst can answer country conflict totals without reading the ~1.5 MB
+      // canonical key. Best-effort and independent of the bootstrap projection.
+      try {
+        const {
+          buildUcdpCountryMonthsPayload,
+          UCDP_COUNTRY_MONTHS_ACTIVATION_KEY,
+          UCDP_COUNTRY_MONTHS_KEY,
+          UCDP_COUNTRY_MONTHS_META_KEY,
+        } = await import('./_ucdp-dashboard.mjs');
+        const countryMonths = buildUcdpCountryMonthsPayload({ ...payload, classificationDays: summary.classificationDays });
+        if (!await upstashSet(UCDP_COUNTRY_MONTHS_KEY, countryMonths, UCDP_TTL_SECONDS)) {
+          throw new Error('country-months SET failed');
+        }
+        if (!await upstashSet(UCDP_COUNTRY_MONTHS_META_KEY, {
+          fetchedAt: Date.now(),
+          recordCount: countryMonths.countryCount,
+          newestMonth: countryMonths.newestMonth,
+        }, 604800)) {
+          throw new Error('country-months seed-meta SET failed');
+        }
+        if (!await upstashSet(UCDP_COUNTRY_MONTHS_ACTIVATION_KEY, '1')) {
+          throw new Error('country-months activation marker SET failed');
+        }
+      } catch (err) {
+        console.warn(`[UCDP] Country-months projection write failed: ${err?.message || err}`);
       }
       // Intel-history (#11245): the same hook the seed-ucdp-events backup runs,
       // so either writer appends identical rows under one ingest-health record.
@@ -8468,6 +8507,7 @@ const GSCPI_SEED_TTL = 259200; // 72h — 3x 24h interval; survives 2 missed cyc
 const GSCPI_RETRY_MS = 20 * 60 * 1000; // 20min retry on failure
 const GSCPI_SEED_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24h
 const GSCPI_REDIS_KEY = 'economic:fred:v1:GSCPI:0'; // FRED-compatible key
+const GSCPI_MAX_MONTHS_BEHIND = 4; // NY Fed publishes month M early in M+1
 const GSCPI_CSV_URL = 'https://www.newyorkfed.org/medialibrary/research/interactives/data/gscpi/gscpi_interactive_data.csv';
 
 let gscpiSeedInFlight = false;
@@ -8494,16 +8534,24 @@ function parseGscpiCsv(text) {
       }
     }
     if (value === null) continue;
-    // Parse "31-Jan-2026" → "2026-01-01"
+    // NY Fed writes "31-Jan-26"; older files wrote "31-Jan-2026". Both → "2026-01-01".
     const parts = dateStr.split('-');
     if (parts.length !== 3) continue;
     const mon = MONTH_MAP[parts[1]];
-    const year = parts[2];
-    if (!mon || !year) continue;
+    if (!mon || !/^(\d{2}|\d{4})$/.test(parts[2])) continue;
+    // The series starts in September 1997, so two-digit 90-99 are 19xx.
+    const yy = Number(parts[2]);
+    const year = parts[2].length === 4 ? yy : yy >= 90 ? 1900 + yy : 2000 + yy;
     observations.push({ date: `${year}-${mon}-01`, value });
   }
   // Return oldest-first (FRED convention)
   return observations.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function gscpiMonthsBehind(isoDate, nowMs) {
+  const [year, month] = isoDate.split('-').map(Number);
+  const now = new Date(nowMs);
+  return (now.getUTCFullYear() * 12 + now.getUTCMonth()) - (year * 12 + month - 1);
 }
 
 async function seedGscpi() {
@@ -8538,6 +8586,10 @@ async function seedGscpi() {
       return;
     }
     const latest = observations[observations.length - 1];
+    const monthsBehind = gscpiMonthsBehind(latest.date, Date.now());
+    if (!(monthsBehind <= GSCPI_MAX_MONTHS_BEHIND)) {
+      throw new Error(`latest observation ${latest.date} is ${monthsBehind} months old`);
+    }
     const payload = {
       series: {
         series_id: 'GSCPI',
@@ -9170,14 +9222,6 @@ const SHIPPING_STRESS_REDIS_KEY = 'supply_chain:shipping_stress:v1';
 const SHIPPING_STRESS_TTL = 3600; // 1h — seed runs every 15min (4× safety margin)
 const SHIPPING_STRESS_INTERVAL_MS = 15 * 60 * 1000;
 
-const SHIPPING_CARRIERS = [
-  { symbol: 'BDRY', name: 'Breakwave Dry Bulk ETF',  carrierType: 'etf' },
-  { symbol: 'ZIM',  name: 'ZIM Integrated Shipping', carrierType: 'carrier' },
-  { symbol: 'MATX', name: 'Matson Inc',              carrierType: 'carrier' },
-  { symbol: 'SBLK', name: 'Star Bulk Carriers',      carrierType: 'carrier' },
-  { symbol: 'EGLE', name: 'Eagle Bulk Shipping',       carrierType: 'carrier' },
-];
-
 let shippingStressInFlight = false;
 let shippingStressRetryTimer = null;
 const SHIPPING_STRESS_RETRY_MS = 20 * 60 * 1000;
@@ -9189,34 +9233,24 @@ async function seedShippingStress() {
   console.log('[ShippingStress] Fetching...');
   const t0 = Date.now();
   try {
-    const results = [];
+    const quotes = [];
     for (const carrier of SHIPPING_CARRIERS) {
       await new Promise(r => setTimeout(r, 150));
       const quote = await fetchYahooChartDirect(carrier.symbol);
-      if (!quote) continue;
-      results.push({
-        symbol: carrier.symbol,
-        name: carrier.name,
-        carrierType: carrier.carrierType,
-        price: quote.price,
-        changePct: Number(quote.change.toFixed(2)),
-        sparkline: quote.sparkline,
-      });
+      if (quote) quotes.push({ carrier, quote });
     }
-    if (!results.length) {
+    const stress = buildShippingStress(quotes);
+    if (!stress) {
       console.warn('[ShippingStress] No carrier data — extending TTL, retrying in 20min');
       try { await upstashExpire(SHIPPING_STRESS_REDIS_KEY, SHIPPING_STRESS_TTL); } catch {}
       shippingStressRetryTimer = setTimeout(() => { seedShippingStress().catch(() => {}); }, SHIPPING_STRESS_RETRY_MS);
       return;
     }
-    const avgChange = results.reduce((a, b) => a + b.changePct, 0) / results.length;
-    // Neutral market (0% change) → score=40 (moderate). Positive change = lower stress.
-    const stressScore = Math.min(100, Math.max(0, Math.round(40 - avgChange * 3)));
-    const stressLevel = stressScore >= 75 ? 'critical' : stressScore >= 50 ? 'elevated' : stressScore >= 25 ? 'moderate' : 'low';
-    const payload = { carriers: results, stressScore, stressLevel, fetchedAt: Date.now() };
-    const ok = await envelopeWrite(SHIPPING_STRESS_REDIS_KEY, payload, SHIPPING_STRESS_TTL, { recordCount: results.length, sourceVersion: 'shipping-stress' });
-    await upstashSet('seed-meta:supply_chain:shipping_stress', { fetchedAt: Date.now(), recordCount: results.length }, 604800);
-    console.log(`[ShippingStress] Seeded ${results.length} carriers score=${stressScore}/${stressLevel} (redis: ${ok ? 'OK' : 'FAIL'}) in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+    const { carriers, stressScore, stressLevel } = stress;
+    const payload = { carriers, stressScore, stressLevel, fetchedAt: Date.now() };
+    const ok = await envelopeWrite(SHIPPING_STRESS_REDIS_KEY, payload, SHIPPING_STRESS_TTL, { recordCount: carriers.length, sourceVersion: 'shipping-stress' });
+    await upstashSet('seed-meta:supply_chain:shipping_stress', { fetchedAt: Date.now(), recordCount: carriers.length }, 604800);
+    console.log(`[ShippingStress] Seeded ${carriers.length} carriers score=${stressScore}/${stressLevel} (redis: ${ok ? 'OK' : 'FAIL'}) in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     // Keyed on the band for a day (#10873), not on the title's live score.
     const stressNotification = notifyPolicy.shippingStressNotification(stressScore, stressLevel);
     if (stressNotification) {
@@ -10458,12 +10492,27 @@ function brotliSyncBuffer(body) {
   }
 }
 
-function getClientIp(req, isPublic = false) {
-  if (isPublic) {
-    // Direct-origin callers can forge forwarding headers. None is authenticated
-    // here, so public callers must share their socket peer's bucket.
-    return req.socket?.remoteAddress || 'unknown';
+function publicRateLimitIdentity(req) {
+  const proof = req.headers['x-wm-relay-edge-proof'];
+  const ip = req.headers['cf-connecting-ip'];
+  if (RELAY_EDGE_PROOF_SECRET && typeof proof === 'string' && safeTokenEquals(proof, RELAY_EDGE_PROOF_SECRET)
+      && typeof ip === 'string' && !ip.includes('%')) {
+    const family = isIP(ip);
+    if (family === 4) return `edge:${ip}`;
+    if (family === 6) {
+      const groups = ipv6ToHextets(ip);
+      if (groups.slice(0, 5).every(n => n === 0) && groups[5] === 0xffff) {
+        const hi = groups[6];
+        const lo = groups[7];
+        return `edge:${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+      }
+      return `edge:${groups.slice(0, 4).map(n => n.toString(16)).join(':')}::/64`;
+    }
   }
+  return `peer:${req.socket?.remoteAddress || 'unknown'}`;
+}
+
+function getClientIp(req) {
   // Authenticated routes: x-real-ip is safe because auth token validates the caller
   const xRealIp = req.headers['x-real-ip'];
   if (typeof xRealIp === 'string' && xRealIp.trim()) {
@@ -10539,8 +10588,8 @@ function consumeRateLimit(req, pathname, isPublic = false) {
   if (!Number.isFinite(maxRequests) || maxRequests <= 0) return { limited: false, limit: 0, remaining: 0, resetInMs: 0 };
 
   const now = Date.now();
-  const ip = getClientIp(req, isPublic);
-  const key = `${getRouteGroup(pathname)}:${ip}`;
+  const identity = isPublic ? publicRateLimitIdentity(req) : `authenticated:${getClientIp(req)}`;
+  const key = `${getRouteGroup(pathname)}:${identity}`;
   const existing = requestRateBuckets.get(key);
   if (!existing || now >= existing.resetAt) {
     const next = { count: 1, resetAt: now + RELAY_RATE_LIMIT_WINDOW_MS };
@@ -13780,6 +13829,15 @@ function handleCryptoQuotesRequest(req, res) {
 }
 
 
+// Routes that serve R4 post text, Pro-gated data, or per-call-billed upstream
+// data. Cloudflare caches proxy.worldmonitor.app by URL and answers a stored
+// copy before the relay checks its secret, so these responses must never be
+// storable by a shared cache. The relay's in-memory caches absorb repeats.
+const CREDENTIALED_NO_STORE_HEADERS = Object.freeze({
+  'Cache-Control': 'private, no-store',
+  'CDN-Cache-Control': 'no-store',
+});
+
 // ── AviationStack Proxy ─────────────────────────────────────────────
 // Vercel handlers proxy flight queries through Railway to keep the API key
 // off Vercel edge and consolidate external calls on one egress IP.
@@ -13801,7 +13859,7 @@ function handleAviationStackRequest(req, res) {
   if (cached && Date.now() - cached.ts < AVIATIONSTACK_CACHE_TTL_MS) {
     return sendCompressed(req, res, 200, {
       'Content-Type': 'application/json',
-      'Cache-Control': 'public, max-age=120, s-maxage=120',
+      ...CREDENTIALED_NO_STORE_HEADERS,
       'X-Aviation-Source': 'relay-cache',
     }, cached.json);
   }
@@ -13833,7 +13891,7 @@ function handleAviationStackRequest(req, res) {
       }
       sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=120, s-maxage=120',
+        ...CREDENTIALED_NO_STORE_HEADERS,
         'X-Aviation-Source': 'relay-upstream',
       }, body);
     });
@@ -13843,6 +13901,7 @@ function handleAviationStackRequest(req, res) {
     if (cached) {
       return sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
+        ...CREDENTIALED_NO_STORE_HEADERS,
         'X-Aviation-Source': 'relay-stale',
       }, cached.json);
     }
@@ -13854,6 +13913,7 @@ function handleAviationStackRequest(req, res) {
     if (cached) {
       return sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
+        ...CREDENTIALED_NO_STORE_HEADERS,
         'X-Aviation-Source': 'relay-stale',
       }, cached.json);
     }
@@ -14037,10 +14097,12 @@ async function handleRelayRequest(req, res) {
     return res.end();
   }
 
-  // NOTE: With Cloudflare edge caching (CDN-Cache-Control), authenticated responses may be
-  // served to unauthenticated requests from edge cache. This is acceptable — all proxied data
-  // is public (RSS, WorldBank, UCDP, Polymarket, OpenSky, AIS). Auth exists for abuse
-  // prevention (rate limiting), not data protection. Cloudflare WAF provides edge-level protection.
+  // NOTE: Cloudflare edge-caches this host and keys entries on the URL alone, so a
+  // response marked `public` or `s-maxage` here is replayed to later callers WITHOUT
+  // checking the relay secret. That is acceptable only for data the dashboard already
+  // serves anonymously (RSS, WorldBank, UCDP, Polymarket, OpenSky, AIS), where auth is
+  // abuse prevention. Any route whose data is R4 (Telegram/X post text), Pro-gated or
+  // billed per call (AviationStack) must send CREDENTIALED_NO_STORE_HEADERS instead.
   const isPublicRoute = pathname === '/health' || pathname === '/' || isRssRoute || pathname.startsWith('/widget-agent');
   if (!isPublicRoute) {
     const authorized = pathname === '/status' || pathname === '/wits'
@@ -14057,9 +14119,16 @@ async function handleRelayRequest(req, res) {
         JSON.stringify({ error: 'Unauthorized', time: Date.now() }));
     }
   }
+  // Junk widget-agent paths must not spend the shared public bucket.
+  if (pathname.startsWith('/widget-agent') && pathname !== '/widget-agent' && pathname !== '/widget-agent/health') {
+    res.writeHead(404);
+    return res.end();
+  }
   // Rate limiting applies to all non-health routes (including public /rss)
   if (pathname !== '/health' && pathname !== '/') {
-    const rl = consumeRateLimit(req, pathname, isPublicRoute);
+    // Relay authentication takes precedence over Cloudflare visitor identity.
+    const anonymousPublic = isPublicRoute && !(RELAY_SHARED_SECRET && isAuthorizedRequest(req));
+    const rl = consumeRateLimit(req, pathname, anonymousPublic);
     if (rl.limited) {
       const routeGroup = getRouteGroup(pathname);
       if (routeGroup === 'opensky') {
@@ -14499,8 +14568,7 @@ async function handleRelayRequest(req, res) {
 
       sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=10',
-        'CDN-Cache-Control': 'public, max-age=10',
+        ...CREDENTIALED_NO_STORE_HEADERS,
       }, JSON.stringify({
         source: 'telegram',
         earlySignal: true,
@@ -14531,8 +14599,7 @@ async function handleRelayRequest(req, res) {
 
       sendCompressed(req, res, 200, {
         'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=10',
-        'CDN-Cache-Control': 'public, max-age=10',
+        ...CREDENTIALED_NO_STORE_HEADERS,
       }, JSON.stringify({
         source: 'x',
         earlySignal: true,

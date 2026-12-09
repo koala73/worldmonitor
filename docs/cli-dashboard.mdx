@@ -237,14 +237,14 @@ Data refreshes in the background: the fast tier every minute, news and health ev
 worldmonitor web
 ```
 
-Opens [worldmonitor.app/dashboard](https://www.worldmonitor.app/dashboard) in your browser. Inside a clone of the World Monitor repository it starts the local development server (`npm run dev`) instead and opens the local URL.
+Opens [worldmonitor.app/dashboard](https://www.worldmonitor.app/dashboard) in your browser. When you run the CLI from a clone of the World Monitor repository (`node cli/bin/worldmonitor.mjs web`), it starts that clone's local development server (`npm run dev`) instead and opens the local URL. The installed CLI never starts a development server from the current directory, because any folder can claim to be a World Monitor clone.
 
 | Flag | Effect |
 |---|---|
-| `--hosted` | Always open the hosted dashboard, even inside a checkout |
+| `--hosted` | Always open the hosted dashboard, even when the CLI runs from a clone |
 | `--port <n>` | Port for the local development server (default 5173) |
 | `--no-open` | Print the URL without opening a browser |
-| `--url <url>` | Open this URL instead of the hosted dashboard. Inside a checkout, add `--hosted`, or the local development server starts instead |
+| `--url <url>` | Open this URL instead of the hosted dashboard. When the CLI runs from a clone, add `--hosted`, or the local development server starts instead |
 
 ## Troubleshooting
 

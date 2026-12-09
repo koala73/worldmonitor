@@ -54,6 +54,19 @@ describe('EMS Serbia hourly load', () => {
     assert.equal(at(points, 'demand', '2026-11-26T01:00:00.000Z', 'provisional'), 4060.72);
   });
 
+  it('keeps publishing the hours EMS has when it skips one', () => {
+    // EMS's live day can miss an hour: on 8 December row _14 (13:00) was
+    // followed by _16 (15:00). Each row still names its own hour, so the gap
+    // costs one point instead of the whole day.
+    const live = emsJson(raw('ems-live-2026-12-08-gap.json'));
+    assert.equal(live[14].DATUMVREME, '20261208_16');
+    const points = parseEmsLive(live, '2026-12-08');
+    assert.equal(points.length, live.length);
+    assert.equal(points.filter(p => p.period === '2026-12-08T13:00:00.000Z').length, 0, 'the skipped 14:00 local hour has no point');
+    assert.equal(at(points, 'demand', '2026-12-08T12:00:00.000Z', 'provisional'), live[13].value);
+    assert.equal(at(points, 'demand', '2026-12-08T14:00:00.000Z', 'provisional'), live[14].value);
+  });
+
   it('treats the PHP notice and null of a day without live values as no data', () => {
     assert.match(raw('ems-live-2026-11-25.txt'), /Notice/);
     assert.deepEqual(parseEmsLive(emsJson(raw('ems-live-2026-11-25.txt')), '2026-11-25'), []);
@@ -92,6 +105,11 @@ describe('EMS Serbia hourly load', () => {
     assert.throws(() => parseEmsLive([live[1], live[0]], '2026-11-26'), /Changed EMS live load row/);
     assert.throws(() => parseEmsLive([{ ...live[0], time: '2026-11-26 24:00:00' }], '2026-11-26'), /Changed EMS live load row/);
     assert.throws(() => parseEmsLive([{ ...live[0], value: 99999 }], '2026-11-26'), /Implausible EMS load/);
+    // A row whose number disagrees with its own hour, a repeated hour and a
+    // backwards step are still changes, not gaps.
+    assert.throws(() => parseEmsLive([{ ...live[0], DATUMVREME: '20261126_02' }], '2026-11-26'), /Changed EMS live load row/);
+    assert.throws(() => parseEmsLive([live[0], live[0]], '2026-11-26'), /Changed EMS live load row/);
+    assert.throws(() => parseEmsLive([live[0], live[2], live[1]], '2026-11-26'), /Changed EMS live load row/);
     const realised = emsJson(raw('ems-realised-2026-11-24.json'));
     const { S24, ...short } = realised[1][0];
     assert.throws(() => parseEmsRealised([realised[0], [short]], '2026-11-24'), /Changed EMS realised load row/);

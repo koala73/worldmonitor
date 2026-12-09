@@ -10,6 +10,148 @@ const require = createRequire(import.meta.url);
 const { callLLM } = require('./llm-chain.cjs');
 
 const CORRELATION_DOMAINS = ['military', 'escalation', 'economic', 'disaster'];
+const CORRELATION_MIN_SCORE = 0.25;
+const NEWS_MIN_SCORE = 0.6;
+const DEFAULT_INVESTIGATIONS_OPENROUTER_MODEL = 'google/gemini-3.5-flash-lite';
+
+export const CURATED_DOMAIN_SENSOR_CATALOG = Object.freeze([
+  {
+    domains: ['disaster', 'earthquake', 'infra'],
+    spec: {
+      sensorId: 'usgs-earthquakes-25-day',
+      sourceUrl: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson', // feed endpoint
+      format: 'json',
+      pollIntervalMin: 30,
+      timeoutMs: 6000,
+      maxBytes: 1048576,
+      attribution: { countryIso2Field: null, regionFallback: null },
+      extractor: {
+        rowsPath: 'features',
+        fields: {
+          observedAt: 'properties.time',
+          metricName: 'literal:usgs_quake_mag',
+          metricValue: 'properties.mag',
+          unit: 'literal:mag',
+          recordUrl: 'properties.url',
+        },
+      },
+      freshness: { maxContentAgeMin: 1440 },
+    },
+  },
+  {
+    domains: ['economic', 'markets', 'energy'],
+    spec: {
+      sensorId: 'coingecko-btc-usd-48h',
+      sourceUrl: 'https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=2', // feed endpoint
+      format: 'json',
+      pollIntervalMin: 30,
+      timeoutMs: 6000,
+      maxBytes: 1048576,
+      attribution: { countryIso2Field: null, regionFallback: null },
+      extractor: {
+        rowsPath: 'prices',
+        fields: {
+          observedAt: '0',
+          metricName: 'literal:btc_usd_spot',
+          metricValue: '1',
+          unit: 'literal:usd',
+          recordUrl: null,
+        },
+      },
+      freshness: { maxContentAgeMin: 1440 },
+    },
+  },
+  {
+    domains: ['military', 'cyber', 'infra', 'escalation'],
+    spec: {
+      sensorId: 'noaa-swpc-kp-index',
+      sourceUrl: 'https://services.swpc.noaa.gov/json/planetary_k_index_1m.json', // feed endpoint
+      format: 'json',
+      pollIntervalMin: 30,
+      timeoutMs: 6000,
+      maxBytes: 1048576,
+      attribution: { countryIso2Field: null, regionFallback: null },
+      extractor: {
+        rowsPath: '$',
+        fields: {
+          observedAt: 'time_tag',
+          metricName: 'literal:noaa_planetary_kp',
+          metricValue: 'kp_index',
+          unit: 'literal:kp',
+          recordUrl: null,
+        },
+      },
+      freshness: { maxContentAgeMin: 1440 },
+    },
+  },
+  {
+    domains: ['economic', 'cyber', 'infra'],
+    spec: {
+      sensorId: 'mempool-btc-hashrate-3d',
+      sourceUrl: 'https://mempool.space/api/v1/mining/hashrate/3d', // feed endpoint
+      format: 'json',
+      pollIntervalMin: 30,
+      timeoutMs: 6000,
+      maxBytes: 262144,
+      attribution: { countryIso2Field: null, regionFallback: null },
+      extractor: {
+        rowsPath: 'hashrates',
+        fields: {
+          observedAt: 'timestamp',
+          metricName: 'literal:btc_network_hashrate',
+          metricValue: 'avgHashrate',
+          unit: 'literal:hashes_per_sec',
+          recordUrl: null,
+        },
+      },
+      freshness: { maxContentAgeMin: 4320 },
+    },
+  },
+  {
+    domains: ['economic', 'diplomatic', 'geopolitics'],
+    spec: {
+      sensorId: 'us-treasury-debt-to-penny',
+      sourceUrl: 'https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny?sort=-record_date&page[size]=10', // feed endpoint
+      format: 'json',
+      pollIntervalMin: 30,
+      timeoutMs: 6000,
+      maxBytes: 262144,
+      attribution: { countryIso2Field: null, regionFallback: 'US' },
+      extractor: {
+        rowsPath: 'data',
+        fields: {
+          observedAt: 'record_date',
+          metricName: 'literal:us_public_debt_usd',
+          metricValue: 'tot_pub_debt_out_amt',
+          unit: 'literal:usd',
+          recordUrl: null,
+        },
+      },
+      freshness: { maxContentAgeMin: 10080 },
+    },
+  },
+]);
+
+/**
+ * Select curated verified public sensors ordered by domain relevance so failed
+ * open-web LLM proposals can still populate real sandboxed shadow telemetry.
+ */
+export function selectCuratedSensorSpecs(blindSpot, existingSensorsById = new Map(), excludedIds = new Set()) {
+  const domain = String(blindSpot?.domain ?? '').trim().toLowerCase();
+  const ordered = [
+    ...CURATED_DOMAIN_SENSOR_CATALOG.filter((entry) => entry.domains.includes(domain)),
+    ...CURATED_DOMAIN_SENSOR_CATALOG.filter((entry) => !entry.domains.includes(domain)),
+  ];
+  const candidates = [];
+  for (const entry of ordered) {
+    const id = entry.spec.sensorId;
+    if (excludedIds.has(id)) continue;
+    const existing = existingSensorsById.get(id);
+    if (existing && (existing.status === 'quarantined' || existing.status === 'retired')) continue;
+    candidates.push(entry.spec);
+  }
+  return candidates;
+}
 
 export function parseFencedJson(raw) {
   if (typeof raw !== 'string' || !raw.trim()) return null;
@@ -44,9 +186,21 @@ function extractNormalizedScore(rawScore) {
   return num > 1 ? Math.min(1, num / 100) : num;
 }
 
-function pushBlindSpot({ blindSpots, coveredKeys, domain, countryIso2, region, blindSpotId, summary, score, baseline, maxCandidates }) {
+function pushBlindSpot({
+  blindSpots,
+  coveredKeys,
+  domain,
+  countryIso2,
+  region,
+  blindSpotId,
+  summary,
+  score,
+  baseline,
+  maxCandidates,
+  minScore = NEWS_MIN_SCORE,
+}) {
   if (blindSpots.length >= maxCandidates) return;
-  if (!Number.isFinite(score) || score < 0.6) return;
+  if (!Number.isFinite(score) || score < minScore) return;
   if (Number.isFinite(baseline) && score - baseline < 0.15) return;
   const dedupKey = `${countryIso2}:${domain}`;
   if (coveredKeys.has(dedupKey)) return;
@@ -92,6 +246,7 @@ export function findBlindSpots(correlationPayload, newsInsightsPayload, existing
       score,
       baseline,
       maxCandidates,
+      minScore: CORRELATION_MIN_SCORE,
     });
     if (blindSpots.length >= maxCandidates) break;
   }
@@ -238,10 +393,13 @@ const SENSOR_SPEC_JSON_SCHEMA = {
 };
 
 function defaultSensorDiscoveryLlm(systemPrompt, userPrompt, opts) {
+  const openrouterModel = process.env.INVESTIGATIONS_LLM_MODEL_OPENROUTER || DEFAULT_INVESTIGATIONS_OPENROUTER_MODEL;
   return callLLM(systemPrompt, userPrompt, {
     maxTokens: opts?.maxTokens ?? 700,
     temperature: opts?.temperature ?? 0.1,
     jsonSchema: opts?.jsonSchema,
+    modelOverrides: { openrouter: openrouterModel },
+    extraBody: { response_format: { type: 'json_object' } },
     stage: 'zero-day-sensor-discovery',
   });
 }
@@ -254,11 +412,11 @@ export async function proposeAndDryRunSensor(blindSpot, options = {}) {
   const llmRunner = options.llmCall ?? defaultSensorDiscoveryLlm;
   const systemPrompt = [
     'Propose one read-only public HTTPS JSON, CSV, or RSS sensor spec JSON object to verify this blind spot.',
-    'Return bare JSON only matching required keys: sensorId (lowercase slug 3-48 chars), sourceUrl (HTTPS port 443, no credentials),',
-    'format ("json"|"csv"|"rss"), pollIntervalMin (15..360), timeoutMs (1000..8000), maxBytes (1024..1048576),',
+    'Return bare JSON only matching required keys: sensorId (lowercase slug with hyphens only 3-48 chars matching ^[a-z0-9][a-z0-9-]{2,47}$), sourceUrl (HTTPS port 443, no credentials),',
+    'format ("json"|"csv"|"rss"), pollIntervalMin (30), timeoutMs (1000..8000), maxBytes (1024..1048576),',
     'attribution {countryIso2Field: string|null, regionFallback: ISO2|null},',
-    'extractor {rowsPath: string, fields: {observedAt, metricName, metricValue, unit, recordUrl: string|null}},',
-    'and freshness {maxContentAgeMin (15..43200)}.',
+    'extractor {rowsPath: plain dot-path string without $, fields: {observedAt, metricName, metricValue (numeric field path only, never prose), unit (non-empty string or literal:label, never null), recordUrl: string|null}},',
+    'and freshness {maxContentAgeMin (60..43200)}.',
   ].join(' ');
   const userPrompt = [
     `Domain: ${sanitizeForPromptLine(blindSpot.domain)}`,
@@ -307,6 +465,7 @@ export async function proposeAndDryRunSensor(blindSpot, options = {}) {
   const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
   return {
     ok: dryRun.ok,
+    ...(dryRun.errorCode ? { errorCode: dryRun.errorCode } : {}),
     spec: valid.spec,
     pollResult: dryRun,
     lifecycle: advanceSensorLifecycle(

@@ -1,11 +1,11 @@
 import type { ListWebcamsRequest, ListWebcamsResponse, WebcamEntry, WebcamCluster, ServerContext } from '../../../../src/generated/server/worldmonitor/webcam/v1/service_server';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/webcam/v1/service_server';
-import { geoSearchByBoxStrict, getHashFieldsBatchStrict, getCachedJson, runRedisPipeline, setCachedJson } from '../../../_shared/redis';
+import { geoSearchByBoxStrict, getHashFieldsBatchStrict, getCachedJsonBatch, runRedisPipeline } from '../../../_shared/redis';
 
 import { readRequiredSeed, SeedUnavailableError } from '../../../_shared/required-seed';
 
 const MAX_RESULTS = 2000;
-const RESPONSE_CACHE_TTL = 3600; // 1 hour
+const RESPONSE_CACHE_TTL = 3600; // 1 hour, per catalog tile
 
 function getClusterCellSize(zoom: number): number {
   if (zoom < 3) return 8;
@@ -87,13 +87,13 @@ export async function listWebcams(_ctx: ServerContext, req: ListWebcamsRequest):
   if (violations.length) throw new ValidationError(violations);
 
   // MapLibre supports zoom through 22. Preserve the existing <3 / <=4 / <=6
-  // / <=8 clustering boundaries while collapsing fractional cache identities.
+  // / <=8 clustering boundaries for fractional zoom values.
   const zoom = Math.max(0, Math.min(22,
     values.zoom < 3 ? Math.floor(values.zoom) : Math.ceil(values.zoom)));
 
   // Clamp before quantization: the global map still needs the full 360 x 180
-  // degree box, but no query can exceed that globe-sized maximum. Every
-  // viewport sharing a quantized key must use the same superset query.
+  // degree box, but no query can exceed that globe-sized maximum. Bounds round
+  // outward to whole degrees, so a viewport gets every camera at its edges.
   const qW = Math.floor(Math.max(-180, Math.min(180, values.boundW)));
   const qS = Math.floor(Math.max(-90, Math.min(90, values.boundS)));
   const qE = Math.ceil(Math.max(-180, Math.min(180, values.boundE)));
@@ -104,87 +104,142 @@ export async function listWebcams(_ctx: ServerContext, req: ListWebcamsRequest):
     typeof value === 'string' && value.length > 0 ? value
       : typeof value === 'number' && Number.isFinite(value) ? String(value) : undefined);
 
-  // Check response cache (quantized bbox + zoom + version)
-  const cacheKey = `webcam:resp:${version}:${zoom}:${qW}:${qS}:${qE}:${qN}`;
-  const cached = await getCachedJson(cacheKey) as ListWebcamsResponse | null;
-  if (cached) return cached;
-
   const geoKey = `webcam:cameras:geo:${version}`;
   const metaKey = `webcam:cameras:meta:${version}`;
 
+  // S > N describes the same latitude band (the old query used |N - S|).
+  const latLo = Math.min(qS, qN);
+  const latHi = Math.max(qS, qN);
+  // W > E crosses the antimeridian: two longitude ranges, each ordered and
+  // capped on its own as the two GEOSEARCH calls were.
+  const lonRanges: Array<[number, number]> = qW > qE ? [[qW, 180], [-180, qE]] : [[qW, qE]];
+
   try {
-    // Compute center and dimensions for GEOSEARCH using quantized bounds
-    const centerLat = (qN + qS) / 2;
-    const heightKm = Math.abs(qN - qS) * 111.32;
-
-    // Antimeridian: if W > E, split into two queries
-    let ids: string[];
-    if (qW > qE) {
-      const centerLon1 = (qW + 180) / 2;
-      const centerLon2 = (-180 + qE) / 2;
-      const width1 = (180 - qW) * 111.32 * Math.cos(centerLat * Math.PI / 180);
-      const width2 = (qE + 180) * 111.32 * Math.cos(centerLat * Math.PI / 180);
-      const [ids1, ids2] = await Promise.all([
-        geoSearchByBoxStrict(geoKey, centerLon1, centerLat, width1, heightKm, MAX_RESULTS, true),
-        geoSearchByBoxStrict(geoKey, centerLon2, centerLat, width2, heightKm, MAX_RESULTS, true),
-      ]);
-      ids = [...ids1, ...ids2];
-    } else {
-      const centerLon = (qW + qE) / 2;
-      const widthKm = equirectangularWidthKm(qS, qN, qW, qE);
-      ids = await geoSearchByBoxStrict(geoKey, centerLon, centerLat, widthKm, heightKm, MAX_RESULTS, true);
-    }
-
-    if (ids.length === 0) {
-      // The active pointer outlives the geo/meta keys by six hours. Redis
-      // GEOSEARCH returns [] for a missing key as well as an empty viewport.
-      const [seedKeys] = await runRedisPipeline([['EXISTS', geoKey, metaKey]], true);
-      if (seedKeys?.error || seedKeys?.result !== 2) throw new SeedUnavailableError(geoKey);
-      const empty: ListWebcamsResponse = { webcams: [], clusters: [], totalInView: 0 };
-      await setCachedJson(cacheKey, empty, RESPONSE_CACHE_TTL);
-      return empty;
-    }
-
-    // Fetch metadata
-    const metaMap = await getHashFieldsBatchStrict(metaKey, ids, true);
-    const webcams: Array<{ webcamId: string; title: string; lat: number; lng: number; category: string; country: string }> = [];
-
-    for (const id of ids) {
-      const raw = metaMap.get(id);
-      if (!raw) throw new SeedUnavailableError(metaKey);
-      try {
-        const meta = JSON.parse(raw);
-        webcams.push({
-          webcamId: id,
-          title: meta.title || '',
-          lat: meta.lat || 0,
-          lng: meta.lng || 0,
-          category: meta.category || 'other',
-          country: meta.country || '',
-        });
-      } catch { throw new SeedUnavailableError(metaKey); }
+    const tiles = await readTiles(version, geoKey, metaKey, lonRanges, latLo, latHi);
+    const centerLat = (latLo + latHi) / 2;
+    const webcams: TileCamera[] = [];
+    for (const [w, e] of lonRanges) {
+      const centerLon = (w + e) / 2;
+      const inRange = tiles.filter(c => c.lat >= latLo && c.lat <= latHi && c.lng >= w && c.lng <= e);
+      // Nearest the viewport centre first, as GEOSEARCH ... ASC returned them;
+      // the cluster popup shows the first 20.
+      inRange.sort((a, b) => haversineKm(centerLat, centerLon, a.lat, a.lng) - haversineKm(centerLat, centerLon, b.lat, b.lng));
+      webcams.push(...inRange.slice(0, MAX_RESULTS));
     }
 
     const cellSize = getClusterCellSize(zoom);
     const { singles, clusters } = clusterWebcams(webcams, cellSize);
-
-    const result: ListWebcamsResponse = {
-      webcams: singles,
-      clusters,
-      totalInView: webcams.length,
-    };
-
-    setCachedJson(cacheKey, result, RESPONSE_CACHE_TTL).catch(err => {
-      console.warn('[webcam] response cache write failed:', err);
-    });
-
-    return result;
+    return { webcams: singles, clusters, totalInView: webcams.length };
   } catch {
     throw new SeedUnavailableError(geoKey);
   }
 }
 
-function equirectangularWidthKm(s: number, n: number, w: number, e: number): number {
-  const midLat = ((s + n) / 2) * Math.PI / 180;
-  return Math.abs(e - w) * 111.32 * Math.cos(midLat);
+type TileCamera = { webcamId: string; title: string; lat: number; lng: number; category: string; country: string };
+
+// The shared cache holds the seeded catalog split into fixed 30-degree tiles,
+// never a caller's viewport: 12 x 6 = 72 entries per catalog version, together
+// the size of the catalog once. The viewport filter, ordering and clustering
+// run here, so no request parameter can mint a new cache entry.
+const TILE_DEG = 30;
+const TILE_COLS = 360 / TILE_DEG;
+const TILE_ROWS = 180 / TILE_DEG;
+// A rebuild reads the whole catalog. This is a safety ceiling far above the
+// seeded catalog, not a sampling limit: reaching it fails the request uncached
+// rather than caching a truncated catalog.
+const CATALOG_MAX_CAMERAS = 20000;
+
+const tileCol = (lng: number) => Math.max(0, Math.min(TILE_COLS - 1, Math.floor((lng + 180) / TILE_DEG)));
+const tileRow = (lat: number) => Math.max(0, Math.min(TILE_ROWS - 1, Math.floor((lat + 90) / TILE_DEG)));
+const tileKey = (version: string, col: number, row: number) => `webcam:tile:${version}:${col}:${row}`;
+
+async function readTiles(
+  version: string,
+  geoKey: string,
+  metaKey: string,
+  lonRanges: Array<[number, number]>,
+  latLo: number,
+  latHi: number,
+): Promise<TileCamera[]> {
+  const wanted = new Set<string>();
+  for (const [w, e] of lonRanges) {
+    for (let col = tileCol(w); col <= tileCol(e); col++) {
+      for (let row = tileRow(latLo); row <= tileRow(latHi); row++) wanted.add(tileKey(version, col, row));
+    }
+  }
+
+  const cached = await getCachedJsonBatch([...wanted]);
+  if ([...wanted].every(key => Array.isArray(cached.get(key)))) {
+    return [...wanted].flatMap(key => cached.get(key) as TileCamera[]);
+  }
+
+  const tiles = await sharedBuildTiles(version, geoKey, metaKey);
+  return [...wanted].flatMap(key => tiles.get(key) ?? []);
+}
+
+// Concurrent misses in one instance share a single rebuild per catalog
+// version. The entry is dropped when the rebuild settles, so it never serves
+// as a cache and a failed rebuild is retried by the next request.
+const rebuilds = new Map<string, Promise<Map<string, TileCamera[]>>>();
+
+function sharedBuildTiles(version: string, geoKey: string, metaKey: string): Promise<Map<string, TileCamera[]>> {
+  let rebuild = rebuilds.get(version);
+  if (!rebuild) {
+    rebuild = buildTiles(version, geoKey, metaKey).finally(() => rebuilds.delete(version));
+    rebuilds.set(version, rebuild);
+  }
+  return rebuild;
+}
+
+/** Read the whole seeded catalog once and cache it as every tile, empty ones included. */
+async function buildTiles(version: string, geoKey: string, metaKey: string): Promise<Map<string, TileCamera[]>> {
+  const ids = await geoSearchByBoxStrict(geoKey, 0, 0, 360 * 111.32, 180 * 111.32, CATALOG_MAX_CAMERAS, true);
+  if (ids.length >= CATALOG_MAX_CAMERAS) {
+    // Distinguish a grown catalog from a dead seed; both surface as 503.
+    console.error(`[webcam] catalog reached the ${CATALOG_MAX_CAMERAS}-camera tile ceiling; raise CATALOG_MAX_CAMERAS`);
+    throw new Error('webcam catalog exceeds its ceiling');
+  }
+  if (ids.length === 0) {
+    // The active pointer outlives the geo/meta keys by six hours. Redis
+    // GEOSEARCH returns [] for a missing key as well as an empty catalog.
+    const [seedKeys] = await runRedisPipeline([['EXISTS', geoKey, metaKey]], true);
+    if (seedKeys?.error || seedKeys?.result !== 2) throw new SeedUnavailableError(geoKey);
+  }
+
+  const tiles = new Map<string, TileCamera[]>();
+  for (let col = 0; col < TILE_COLS; col++) {
+    for (let row = 0; row < TILE_ROWS; row++) tiles.set(tileKey(version, col, row), []);
+  }
+  const metaMap = await getHashFieldsBatchStrict(metaKey, ids, true);
+  for (const id of ids) {
+    const raw = metaMap.get(id);
+    if (!raw) throw new SeedUnavailableError(metaKey);
+    let meta: { title?: string; lat?: number; lng?: number; category?: string; country?: string };
+    try { meta = JSON.parse(raw); } catch { throw new SeedUnavailableError(metaKey); }
+    const camera: TileCamera = {
+      webcamId: id,
+      title: meta.title || '',
+      lat: meta.lat || 0,
+      lng: meta.lng || 0,
+      category: meta.category || 'other',
+      country: meta.country || '',
+    };
+    tiles.get(tileKey(version, tileCol(camera.lng), tileRow(camera.lat)))!.push(camera);
+  }
+
+  // One pipelined write. runRedisPipeline logs transport failures itself but
+  // returns per-command errors (a full Redis rejects writes this way), so a
+  // rejected write must be reported here; the cameras are still served.
+  const writes = await runRedisPipeline([...tiles].map(([key, tile]) => ['SET', key, JSON.stringify(tile), 'EX', RESPONSE_CACHE_TTL]));
+  const rejected = writes.filter(write => write?.error);
+  if (rejected.length) console.warn(`[webcam] tile cache write rejected for ${rejected.length}/${tiles.size} tiles: ${rejected[0]!.error}`);
+  return tiles;
+}
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * toRad;
+  const dLon = (lon2 - lon1) * toRad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.min(1, Math.sqrt(a)));
 }

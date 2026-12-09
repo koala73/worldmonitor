@@ -187,6 +187,14 @@ async function resolveEventOwnerId(
         && !(await billingDeletionForUser(ctx, signedOwner))) {
         return signedOwner;
       }
+      // The reverse: the mapping belongs to another account (a checkout that
+      // reused its customer keeps the mapping with that owner), but the
+      // signed buyer has since deleted their account. The event must reach
+      // that deletion, or its subscription is never cancelled.
+      if (signedOwner && signedOwner !== existing.userId
+        && await billingDeletionForUser(ctx, signedOwner)) {
+        return signedOwner;
+      }
       return existing.userId;
     }
   }
@@ -238,7 +246,9 @@ async function retainDeletedSubscriptionEvent(
     userId: tombstoneUserId(deletion.userIdHash),
     dodoSubscriptionId: data.subscription_id,
     dodoProductId: data.product_id ?? existing?.dodoProductId ?? "",
-    planKey: data.product_id ? await resolvePlanKey(ctx, data.product_id) : existing?.planKey ?? "free",
+    planKey: data.product_id
+      ? await resolvePlanKey(ctx, data.product_id, existing?.planKey ?? UNMAPPED_NEW_SUBSCRIPTION_PLAN_KEY)
+      : existing?.planKey ?? "free",
     status,
     currentPeriodStart: data.previous_billing_date == null ? existing?.currentPeriodStart ?? eventTimestamp
       : toEpochMs(data.previous_billing_date, "previous_billing_date", eventTimestamp),
@@ -1253,51 +1263,33 @@ export const reconcileBusinessProGrants = internalMutation({
 // ---------------------------------------------------------------------------
 
 /**
- * Fallback plan key when a webhook references a Dodo product ID we don't
- * recognize (operator edited a product in the Dodo dashboard, didn't update
- * our catalog).
+ * Plan for a NEW subscription whose Dodo product ID no lookup recognizes
+ * (an operator created or repriced a product in the Dodo dashboard and did
+ * not add it to our catalog).
  *
- * Picked as the HIGHEST-tier paid plan to maximise over-grant. Rationale:
- * we don't know what the customer paid for, but they ARE paying (the
- * webhook is from Dodo for an active subscription). The downside of
- * over-grant — a Pro customer briefly gets Enterprise features until
- * ops fixes the catalog — is bounded and cheap. The downside of under-
- * grant — an Enterprise customer silently loses apiAccess + priority
- * support mid-billing-cycle because we mapped them to pro_monthly
- * (tier 1, apiAccess: false) — is a real-money regression on the exact
- * customers this fallback is supposed to protect.
+ * The lowest paid plan, never a higher one. The product's real plan is
+ * unknown, so any guess above the cheapest tier lets a buyer pay for a cheap
+ * product and receive more than they paid for. Enterprise was the fallback
+ * until the unknown-product path was found to grant API access and
+ * Enterprise limits to any subscription on an unmapped product. pro_monthly
+ * keeps a paying customer on paid features (no API access) while ops fixes
+ * the mapping and runs `repairSubscriptionsForProduct`.
  *
- * The "fail open" branch in `resolvePlanKey` ALSO fires a loud
- * console.error which Convex auto-Sentry forwards, so ops gets paged
- * before the customer notices their entitlement is wrong. Combined with
- * scripts/audit-dodo-catalog.cjs running on a schedule, the fallback
- * window is short — usually hours, not days.
- *
- * Greptile P1 review on PR #3642 caught the original `pro_monthly`
- * choice silently revoking API access from `api_*` / `enterprise` customers.
+ * An EXISTING subscription never uses this value: callers pass the row's
+ * stored plan as the fallback, so a customer moved to an unmapped product
+ * keeps the plan we already knew they paid for.
  */
-const FALLBACK_PLAN_KEY = "enterprise";
+export const UNMAPPED_NEW_SUBSCRIPTION_PLAN_KEY = "pro_monthly";
 
 /**
- * Resolves a Dodo product ID to a plan key. Lookup order:
- * productPlans table → LEGACY_PRODUCT_ALIASES → code catalog
- * (`resolveProductToPlan`) → FALLBACK_PLAN_KEY.
- *
- * Fail-open behaviour (added 2026-05-10 after sub_0NeQV8vJI0fEwUEDjp3cA
- * incident): if the product ID is unknown to EVERY lookup, log a structured
- * error and return FALLBACK_PLAN_KEY instead of throwing. The previous
- * behaviour (throw → webhook 500 → Dodo retries forever) blocked entitlement
- * updates for any customer whose subscription was migrated to a new Dodo
- * product ID.
- *
- * The fallback is paired with `scripts/audit-dodo-catalog.cjs` which
- * runs on a schedule and detects "Dodo has products our catalog doesn't"
- * BEFORE a webhook arrives, so most cases are caught proactively.
+ * Looks up the plan for a Dodo product ID: productPlans table →
+ * LEGACY_PRODUCT_ALIASES → code catalog (`resolveProductToPlan`). Returns
+ * null when none of them knows the product.
  */
-export async function resolvePlanKey(
-  ctx: MutationCtx,
+export async function lookupPlanKey(
+  ctx: QueryCtx | MutationCtx,
   dodoProductId: string,
-): Promise<string> {
+): Promise<string | null> {
   const mapping = await ctx.db
     .query("productPlans")
     .withIndex("by_dodoProductId", (q) => q.eq("dodoProductId", dodoProductId))
@@ -1318,12 +1310,11 @@ export async function resolvePlanKey(
     return aliasedPlan;
   }
 
-  // Last resort BEFORE the over-grant fallback: the code catalog itself.
-  // A product can be in PRODUCT_CATALOG and still be absent from the
-  // productPlans table — every new tier opens that window between deploy and
-  // `seedProductPlans` — and answering "enterprise" there is a real
-  // over-grant when the correct plan key is sitting in the deployed code.
-  // Still escalates loudly: the seed is what ops must fix.
+  // Last resort: the code catalog itself. A product can be in PRODUCT_CATALOG
+  // and still be absent from the productPlans table — every new tier opens
+  // that window between deploy and `seedProductPlans` — and the correct plan
+  // key is sitting in the deployed code. Still escalates loudly: the seed is
+  // what ops must fix.
   const catalogPlan = resolveProductToPlan(dodoProductId);
   if (catalogPlan) {
     // sentry-coverage-ok: structured console.error is forwarded by Convex
@@ -1332,30 +1323,47 @@ export async function resolvePlanKey(
     // a customer-facing one.
     console.error(
       `[subscriptionHelpers] Dodo product ID "${dodoProductId}" is in PRODUCT_CATALOG ` +
-        `but NOT in the productPlans table — resolved to "${catalogPlan}" from the code ` +
-        `catalog instead of over-granting "${FALLBACK_PLAN_KEY}". ` +
+        `but NOT in the productPlans table — resolved to "${catalogPlan}" from the code catalog. ` +
         `ACTION REQUIRED: re-run seedProductPlans so webhook resolution stops depending ` +
         `on the deployed catalog. See scripts/audit-dodo-catalog.cjs.`,
     );
     return catalogPlan;
   }
+  return null;
+}
+
+/**
+ * Resolves a Dodo product ID to a plan key, or returns `fallbackPlanKey` when
+ * the product is unknown to every lookup (see `lookupPlanKey`).
+ *
+ * Callers choose the fallback: an existing subscription passes its stored
+ * plan, so a move to an unmapped product never changes what the customer
+ * has; a new subscription passes UNMAPPED_NEW_SUBSCRIPTION_PLAN_KEY. The
+ * unknown branch never throws — a throw would 500 the webhook and leave the
+ * customer's entitlement wedged in Dodo's retries (sub_0NeQV8vJI0fEwUEDjp3cA,
+ * 2026-05-10).
+ */
+export async function resolvePlanKey(
+  ctx: MutationCtx,
+  dodoProductId: string,
+  fallbackPlanKey: string,
+): Promise<string> {
+  const planKey = await lookupPlanKey(ctx, dodoProductId);
+  if (planKey) return planKey;
 
   // sentry-coverage-ok: structured console.error is forwarded by Convex
-  // auto-Sentry so on-call sees the unmapped product immediately. We do
-  // NOT throw — that would 500 the webhook and trigger Dodo's retry storm,
-  // which leaves the customer's entitlement wedged. The over-grant
-  // fallback (FALLBACK_PLAN_KEY = enterprise) is intentional — see the
-  // const's JSDoc for the rationale.
+  // auto-Sentry so on-call sees the unmapped product immediately.
   console.error(
     `[subscriptionHelpers] Unknown Dodo product ID "${dodoProductId}" — ` +
-      `not in productPlans table and not in LEGACY_PRODUCT_ALIASES. ` +
-      `Falling back to "${FALLBACK_PLAN_KEY}" (over-grant) so the customer ` +
-      `keeps full paid entitlement until catalog is fixed. ` +
-      `ACTION REQUIRED: add this product to ` +
-      `convex/config/productCatalog.ts (LEGACY_PRODUCT_ALIASES or PRODUCT_CATALOG) ` +
-      `and re-run seedProductPlans. See scripts/audit-dodo-catalog.cjs.`,
+      `not in productPlans, LEGACY_PRODUCT_ALIASES or PRODUCT_CATALOG. ` +
+      `Using "${fallbackPlanKey}" (the subscription's stored plan, or the lowest ` +
+      `paid plan for a new subscription) until the catalog is fixed. ` +
+      `ACTION REQUIRED: add this product to convex/config/productCatalog.ts ` +
+      `(LEGACY_PRODUCT_ALIASES or PRODUCT_CATALOG), re-run seedProductPlans, then run ` +
+      `payments/seedProductPlans:repairSubscriptionsForProduct '{"dodoProductId":"${dodoProductId}"}'. ` +
+      `See scripts/audit-dodo-catalog.cjs.`,
   );
-  return FALLBACK_PLAN_KEY;
+  return fallbackPlanKey;
 }
 
 /**
@@ -1651,6 +1659,18 @@ async function resolveSignedCheckoutLoginEmail(
   return { email: stamped, issuedAt: parsed.issuedAt };
 }
 
+/**
+ * The Dodo customer a payment payload was charged to, for
+ * `paymentEvents.dodoCustomerId`. A pass sale writes no customers row, so this
+ * column is the portal guard's only indexed evidence that a pass buyer owns the
+ * customer (see requireExclusivePortalCustomer in billing.ts).
+ */
+export function paymentEventCustomerId(payload: unknown): string | undefined {
+  const id = (payload as { customer?: { customer_id?: unknown } } | null | undefined)
+    ?.customer?.customer_id;
+  return typeof id === "string" && id.length > 0 ? id : undefined;
+}
+
 function preferExistingCustomerOwner(
   existingCustomerUserId: string | undefined,
   resolvedUserId: string,
@@ -1685,7 +1705,6 @@ export async function handleSubscriptionActive(
 ): Promise<void> {
   if (await retainDeletedSubscriptionEvent(ctx, data, eventTimestamp, eventType)) return;
   if (await billingDeletionForEvent(ctx, data)) return;
-  const planKey = await resolvePlanKey(ctx, data.product_id);
 
   const currentPeriodStart = toEpochMs(data.previous_billing_date, "previous_billing_date", eventTimestamp);
   const currentPeriodEnd = toEpochMs(data.next_billing_date, "next_billing_date", eventTimestamp);
@@ -1709,6 +1728,14 @@ export async function handleSubscriptionActive(
       : undefined;
 
   if (existing && !isNewerEvent(existing.updatedAt, eventTimestamp)) return;
+
+  // An unknown product keeps an existing row's plan; a new row gets the
+  // lowest paid plan (see UNMAPPED_NEW_SUBSCRIPTION_PLAN_KEY).
+  const planKey = await resolvePlanKey(
+    ctx,
+    data.product_id,
+    existing?.planKey ?? UNMAPPED_NEW_SUBSCRIPTION_PLAN_KEY,
+  );
 
   const existingCustomer = incomingDodoCustomerId
     ? await ctx.db
@@ -1930,6 +1957,23 @@ export async function handleSubscriptionActive(
       // evidence; the new subscription row carries the customer id itself.
       const keepDeletedOwner = existingCustomer.userId !== userId
         && await billingDeletionForUser(ctx, existingCustomer.userId) != null;
+      // A different signed-in account already owns this Dodo customer. The
+      // checkout email is editable and Dodo reuses one customer per email, so
+      // a buyer who typed someone else's address lands on that person's
+      // customer. Keep the mapping with its owner; the new subscription row
+      // still records the customer id, so the portal guard refuses it to both
+      // accounts instead of handing the owner's invoices to the buyer.
+      const keepOtherLiveOwner = existingCustomer.userId !== userId
+        && liveCustomerOwner === existingCustomer.userId
+        && !ANON_ID_V4_REGEX.test(existingCustomer.userId);
+      if (keepOtherLiveOwner) {
+        // sentry-coverage-ok: support signal, not a defect. Both accounts now
+        // get SHARED_CUSTOMER from Manage Billing until support untangles it.
+        console.warn(
+          `[subscriptionHelpers] subscription ${data.subscription_id} reuses Dodo customer ` +
+            `${incomingDodoCustomerId} already owned by another account; kept the existing owner.`,
+        );
+      }
       // Skip the rewrite when nothing changes. Dodo delivers related events
       // for one purchase in a burst (subscription.active + payment.succeeded
       // + subscription.updated within milliseconds), and re-patching the same
@@ -1941,7 +1985,7 @@ export async function handleSubscriptionActive(
         existingCustomer.userId === userId &&
         existingCustomer.email === email &&
         existingCustomer.normalizedEmail === normalizedEmail;
-      if (!customerUnchanged && !keepDeletedOwner) {
+      if (!customerUnchanged && !keepDeletedOwner && !keepOtherLiveOwner) {
         await ctx.db.patch(existingCustomer._id, {
           userId,
           email,
@@ -2316,7 +2360,10 @@ export async function handleSubscriptionOnHold(
     currentPeriodStart,
     currentPeriodEnd,
     dodoCustomerId: mergeDodoCustomerId(data, existing),
-    rawPayload: data,
+    // Dunning starts here. Keep the stored recipient when the hold omits the
+    // customer: a buyer whose checkout landed on another account's Dodo
+    // customer has no customers row of its own to fall back on.
+    rawPayload: mergeRawPayloadCustomer(data, existing.rawPayload),
     updatedAt: eventTimestamp,
   });
 
@@ -2656,7 +2703,7 @@ export async function handleSubscriptionPlanChanged(
   // re-applies the same snapshot, so an equal timestamp is not stale.
   if (eventTimestamp < existing.updatedAt) return;
 
-  const newPlanKey = await resolvePlanKey(ctx, data.product_id);
+  const newPlanKey = await resolvePlanKey(ctx, data.product_id, existing.planKey);
   const leftBusinessPlan = isBusinessPlan(existing.planKey) && !isBusinessPlan(newPlanKey);
 
   await ctx.db.patch(existing._id, {
@@ -2935,6 +2982,7 @@ export async function handlePaymentOrRefundEvent(
       rawPayload: data,
       occurredAt: eventTimestamp,
     }) : null) ?? data.metadata?.wm_plan_key,
+    dodoCustomerId: paymentEventCustomerId(data),
     rawPayload: deletion ? redactBillingPayload(data) : data,
     occurredAt: eventTimestamp,
   });
@@ -3302,6 +3350,7 @@ export async function handleDisputeEvent(
     currency: data.currency ?? "USD",
     status: disputeStatus,
     dodoSubscriptionId: subscriptionId,
+    dodoCustomerId: paymentEventCustomerId(data),
     rawPayload: deletion ? redactBillingPayload(data) : data,
     occurredAt: eventTimestamp,
   });

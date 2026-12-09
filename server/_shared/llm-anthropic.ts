@@ -1,8 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 // Direct Anthropic Messages API provider for llm.ts. It is never part of the
-// default provider chain: callers reach it only through a customer AI routing
-// policy (server/_shared/ai-routing-policy.ts) or an explicit provider name.
+// default provider chain: callers reach it through a customer AI routing
+// policy (server/_shared/ai-routing-policy.ts), an explicit provider name, or
+// the user-text profile's independent fallback (llm.ts).
 //
 // Current models reject `temperature`, and thinking cannot be disabled on
 // Claude Opus 5.5, so the adapter sends neither and controls depth with effort.
@@ -165,6 +166,7 @@ export async function* anthropicStream(opts: {
     { headers: { 'anthropic-beta': FALLBACK_BETA }, signal: opts.signal },
   );
   let accepted = false;
+  let completed = false;
   for await (const event of stream) {
     if (!accepted && event.type === 'message_start') {
       accepted = true;
@@ -181,6 +183,12 @@ export async function* anthropicStream(opts: {
     if (event.type === 'message_delta' && event.delta.stop_reason === 'max_tokens') {
       throw new AnthropicIncompleteError();
     }
+    if (event.type === 'message_stop') {
+      completed = true;
+    }
+  }
+  if (!completed) {
+    throw new AnthropicTruncatedError();
   }
 }
 
@@ -196,6 +204,13 @@ export class AnthropicIncompleteError extends Error {
   constructor() {
     super('Anthropic stopped at the token limit');
     this.name = 'AnthropicIncompleteError';
+  }
+}
+
+export class AnthropicTruncatedError extends Error {
+  constructor() {
+    super('Anthropic stream ended before message_stop');
+    this.name = 'AnthropicTruncatedError';
   }
 }
 

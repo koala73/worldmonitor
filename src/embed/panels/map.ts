@@ -1,6 +1,7 @@
 import { MapContainer, type MapContainerState } from '@/components/MapContainer';
 import { EmbedDataLoader } from '@/embed/embed-data-loader';
 import { mintEmbedGrant } from '@/embed/embed-fetch';
+import type { EmbedCredential } from '@/embed/embed-credential';
 import {
   buildWorldMonitorAttributionUrl,
   type EmbedMapState,
@@ -27,7 +28,7 @@ function getReferrerHost(): string | null {
 export async function mountEmbedMapPanel(
   root: HTMLElement,
   params: EmbedMapState,
-  apiKeyPromise: Promise<string | null> = Promise.resolve(null),
+  credentialPromise: Promise<EmbedCredential | null> = Promise.resolve(null),
 ): Promise<() => void> {
   const mapMount = document.createElement('div');
   mapMount.className = 'wm-embed-map';
@@ -56,19 +57,19 @@ export async function mountEmbedMapPanel(
 
   // Resolved once and reused for every re-mint, so an expiring grant does not
   // re-run the parent handshake.
-  let embeddingApiKey: string | null = null;
+  let credential: EmbedCredential | null = null;
   const loader = new EmbedDataLoader(map, params.layerIds, {
     renewGrant: async () => (
-      embeddingApiKey
-        ? mintEmbedGrant('map', embeddingApiKey)
+      credential
+        ? mintEmbedGrant('map', credential)
         : { status: 'denied' as const }
     ),
   });
   await loader.start();
 
   void (async () => {
-    embeddingApiKey = await apiKeyPromise;
-    if (!embeddingApiKey) return;
+    credential = await credentialPromise;
+    if (!credential) return;
     await loader.requestGrant();
   })();
 

@@ -126,6 +126,33 @@ describe('buildEuGasStoragePayload — shape and derivations', () => {
     assert.equal(stable.trend, 'stable');
   });
 
+  it('computes the 1d change across consecutive gas days, including a month boundary', () => {
+    const out = buildEuGasStoragePayload([
+      { gasDayStart: '2026-12-01', full: '80.0' },
+      { gasDayStart: '2026-11-30', full: '80.4' },
+    ]);
+    assert.equal(out.fillPctChange1d, -0.4);
+    assert.equal(out.trend, 'withdrawing');
+  });
+
+  it('leaves the 1d change null when the two newest readings are not consecutive days', () => {
+    const out = buildEuGasStoragePayload([
+      { gasDayStart: '2026-12-06', full: '80.0' },
+      { gasDayStart: '2026-12-01', full: '82.5' },
+    ]);
+    assert.equal(out.fillPctChange1d, null,
+      'a 5-day gap must not be published as a 1-day change');
+    assert.equal(out.trend, 'unknown');
+    assert.equal(out.fillPct, 80);
+  });
+
+  it('leaves the 1d change null when only one reading exists', () => {
+    const out = buildEuGasStoragePayload([{ gasDayStart: '2026-12-06', full: '80.0' }]);
+    assert.equal(out.fillPctChange1d, null,
+      'a single reading has no day-over-day change, not a zero change');
+    assert.equal(out.trend, 'unknown');
+  });
+
   it('does not mutate the caller-provided entries array', () => {
     const entries = [
       { gasDayStart: '2024-05-18', full: '60' },

@@ -718,6 +718,7 @@ export class DataLoaderManager implements AppModule {
    * cached, so the next refresh retries it.
    */
   private readonly crossEditionDigests = new Map<string, { at: number; promise: Promise<ListFeedDigestResponse | null> }>();
+  private readonly crossLanguageFallbackDigests = new WeakSet<ListFeedDigestResponse>();
   private readonly crossEditionDigestTtlMs = 5 * 60_000;
 
   private fetchEditionDigest(edition: string, language: string): Promise<ListFeedDigestResponse | null> {
@@ -732,10 +733,15 @@ export class DataLoaderManager implements AppModule {
           { signal: AbortSignal.timeout(this.digestRequestTimeoutMs) },
         );
         if (!resp.ok) return null;
+        const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
+        const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== language);
         const data = await resp.json() as ListFeedDigestResponse;
         if (countDigestCategories(data) === 0) return null;
-        // As for the home digest (#7084), a stale replay must not restart the saved copy's clock.
-        if (data.coverage?.servedStale !== true) this.persistDigest(digestCacheKey(edition, language), data);
+        if (isCrossLanguageFallback) this.crossLanguageFallbackDigests.add(data);
+        // As for the home digest (#7084), a stale or cross-language replay must not restart the saved copy's clock.
+        if (data.coverage?.servedStale !== true && !isCrossLanguageFallback) {
+          this.persistDigest(digestCacheKey(edition, language), data);
+        }
         return data;
       } catch (e) {
         console.warn(`[News] ${edition} digest fetch for a cross-edition panel failed:`, e);
@@ -752,7 +758,14 @@ export class DataLoaderManager implements AppModule {
   /** The live edition digest, else the copy a previous page load saved. */
   private async selectEditionDigest(edition: string, language: string): Promise<SelectedNewsDigest | null> {
     const live = await this.fetchEditionDigest(edition, language);
-    if (live) return { digest: live, servedStale: live.coverage?.servedStale === true };
+    if (live) {
+      if (this.crossLanguageFallbackDigests.has(live)) {
+        const saved = await this.readSavedDigest(digestCacheKey(edition, language));
+        if (saved && digestHasItems(saved)) return { digest: saved, servedStale: true };
+        return { digest: live, servedStale: true };
+      }
+      return { digest: live, servedStale: live.coverage?.servedStale === true };
+    }
     const saved = await this.readSavedDigest(digestCacheKey(edition, language));
     return saved ? { digest: saved, servedStale: true } : null;
   }
@@ -862,6 +875,8 @@ export class DataLoaderManager implements AppModule {
       deadline = AbortSignal.timeout(Math.max(0, this.digestRequestTimeoutMs - primedNewsDigestBudgetUsedMs(url)));
       const resp = await (adoptPrimedNewsDigest(url, deadline) ?? publicRpcFetch(url, { signal: deadline }));
       if (!resp.ok) throw new DigestHttpError(resp);
+      const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
+      const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== requestLanguage);
       const data = await resp.json() as ListFeedDigestResponse;
       const catCount = countDigestCategories(data);
       // A 200 carrying no categories is an outage wearing a success status: every
@@ -882,10 +897,10 @@ export class DataLoaderManager implements AppModule {
       // last-good. The in-memory retained digest below is deliberately still
       // updated: it carries no clock, does not survive a reload, and so cannot
       // extend any window.
-      if (data.coverage?.servedStale === true) {
+      if (data.coverage?.servedStale === true || isCrossLanguageFallback) {
         console.info(
-          `[News] Digest served stale (${data.coverage.staleReason || 'unknown'}, ` +
-            `${data.coverage.staleAgeSeconds ?? 0}s) — rendering without re-persisting`,
+          `[News] Digest served stale (${data.coverage?.staleReason || 'unknown'}, ` +
+            `${data.coverage?.staleAgeSeconds ?? 0}s) — rendering without re-persisting`,
         );
       } else {
         this.persistDigest(requestKey, data);
@@ -900,6 +915,18 @@ export class DataLoaderManager implements AppModule {
         const fallback = this.getRetainedDigest(currentKey) ?? await this.loadPersistedDigest(currentKey);
         this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable', 'switching');
         return fallback ? { digest: fallback, servedStale: true } : null;
+      }
+      if (isCrossLanguageFallback) {
+        const retainedLocal = this.getRetainedDigest(currentKey);
+        const existingLocal = retainedLocal ?? await this.loadPersistedDigest(currentKey);
+        if (existingLocal && digestHasItems(existingLocal)) {
+          if (firstFailure) this.reportDigestFetchFailure(firstFailure.error, retainedLocal ? 'retained' : 'saved', firstFailure.deadlineExpired, 'recovered');
+          this.reportDigestCoverage(existingLocal, 'stale');
+          return { digest: existingLocal, servedStale: true };
+        }
+        if (firstFailure) this.reportDigestFetchFailure(firstFailure.error, 'none', firstFailure.deadlineExpired, digestHasItems(data) ? 'recovered' : 'failed');
+        this.reportDigestCoverage(data);
+        return { digest: data, servedStale: true };
       }
       this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, requestKey, data);
       // A retry that answered with no stories left the panels as empty as the

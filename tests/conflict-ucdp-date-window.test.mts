@@ -5,43 +5,24 @@ import {
   deriveUcdpClassifications,
 } from '../src/services/conflict/ucdp-classify.ts';
 
-function ucdpEvent(country: string, deathsBest: number, dateStart: number) {
-  return {
-    country,
-    deathsBest,
-    dateStart,
-    violenceType: 'UCDP_VIOLENCE_TYPE_STATE_BASED',
-  };
+function intensityOn(dayMs: number) {
+  return deriveUcdpClassifications({ Ukraine: [[dayMs / DAY_MS, 1, 2000]] }, undefined).get('Ukraine')?.intensity;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 describe('frontend UCDP classification date guard', () => {
-  it('ignores future and non-finite dates while preserving valid current/past rows', () => {
+  it('ignores future and non-finite days while preserving valid current/past rows', () => {
     const now = 1_700_000_000_000;
-    const dayMs = 24 * 60 * 60 * 1000;
-    const twoYearsMs = 2 * 365 * dayMs;
+    const today = Math.floor(now / DAY_MS) * DAY_MS;
+    const twoYearsMs = 2 * 365 * DAY_MS;
     const originalDateNow = Date.now;
     Date.now = () => now;
     try {
-      assert.equal(
-        deriveUcdpClassifications([ucdpEvent('Ukraine', 2000, now + 365 * dayMs)]).get('Ukraine')?.intensity,
-        'none',
-        'future-dated high-death UCDP rows must not classify as war',
-      );
-      assert.equal(
-        deriveUcdpClassifications([ucdpEvent('Ukraine', 2000, Number.NaN)]).get('Ukraine')?.intensity,
-        'none',
-        'non-finite UCDP dates must fail closed',
-      );
-      assert.equal(
-        deriveUcdpClassifications([ucdpEvent('Ukraine', 2000, now)]).get('Ukraine')?.intensity,
-        'war',
-        'current UCDP rows must still classify',
-      );
-      assert.equal(
-        deriveUcdpClassifications([ucdpEvent('Ukraine', 2000, now - twoYearsMs + dayMs)]).get('Ukraine')?.intensity,
-        'war',
-        'past UCDP rows inside the trailing window must still classify',
-      );
+      assert.equal(intensityOn(today + 365 * DAY_MS), 'none', 'future-dated high-death UCDP rows must not classify as war');
+      assert.equal(intensityOn(Number.NaN), 'none', 'non-finite UCDP days must fail closed');
+      assert.equal(intensityOn(today), 'war', 'current UCDP rows must still classify');
+      assert.equal(intensityOn(today - twoYearsMs + 2 * DAY_MS), 'war', 'past UCDP rows inside the trailing window must still classify');
     } finally {
       Date.now = originalDateNow;
     }

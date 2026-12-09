@@ -17,13 +17,16 @@ import {
   shouldSanitizeLockedLayers,
 } from '@/config/map-layer-definitions';
 import {
+  ALL_PANELS,
   FREE_MAX_PANELS,
   FREE_MAX_SOURCES,
   countFreePanelCapUsage,
   enforceFreePanelLimit,
+  getEffectivePanelConfig,
   getInitialPanelSettingsForVariant,
   isFreePanelCapCounted,
   isPanelEntitled,
+  isPanelInVariantDefaults,
   userSetPanelEnabled,
 } from '@/config/panels';
 import { applySetPanelEnabled } from '@/app/panel-enablement';
@@ -103,6 +106,8 @@ import {
   trackGateHit,
   trackLayoutCustomized,
 } from '@/services/analytics';
+import { getLastViewedCountry } from '@/services/soft-wall';
+import { followCountryWithRetry, SoftWallController } from './soft-wall-controller';
 import {
   bindPromptToAccount,
   decideAboutYouPrompt,
@@ -368,6 +373,7 @@ export interface EventHandlerCallbacks {
   promptForFocus?: () => void;
   showFocusGate?: () => void;
   openCountryBrief?: (code: string, name?: string) => void;
+  openDigestTrialConfirm?: (userId: string, countryCode?: string) => void;
 }
 
 export class EventHandlerManager implements AppModule {
@@ -424,6 +430,7 @@ export class EventHandlerManager implements AppModule {
   private missionDataRefreshTimer: number | null = null;
   private authStateUnsubscribers: Array<() => void> = [];
   private d0EvaluatedUserIds = new Set<string>();
+  private readonly softWallController: SoftWallController;
   private d0InFlightUserIds = new Set<string>();
   private authSessionGen = 0;
   private lastAuthUserId: string | null = null;
@@ -456,6 +463,13 @@ export class EventHandlerManager implements AppModule {
   constructor(ctx: AppContext, callbacks: EventHandlerCallbacks) {
     this.ctx = ctx;
     this.callbacks = callbacks;
+    this.softWallController = new SoftWallController({
+      isDestroyed: () => this.ctx.isDestroyed,
+      isDesktopApp: this.ctx.isDesktopApp,
+      openDigestTrialConfirm: (userId, countryCode) => {
+        this.callbacks.openDigestTrialConfirm?.(userId, countryCode);
+      },
+    });
     this.mobilePrimaryNav = new MobilePrimaryNav(ctx, {
       openSearch: (options) => this.callbacks.openSearch(options),
       navigateToVariant: async (variant, options) => {
@@ -505,7 +519,10 @@ export class EventHandlerManager implements AppModule {
       }
     }
     userSetPanelEnabled(config, true);
-    if (options?.trackAnalytics !== false) trackPanelToggled(panelId, true);
+    if (options?.trackAnalytics !== false) {
+      trackPanelToggled(panelId, true);
+      this.maybeShowWorkspaceSavePill('toggle');
+    }
     saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
     this.applyPanelSettings();
     this.ctx.unifiedSettings?.refreshPanelToggles();
@@ -759,6 +776,7 @@ export class EventHandlerManager implements AppModule {
     for (const unsub of this.authStateUnsubscribers) unsub();
     this.authStateUnsubscribers = [];
     this.d0EvaluatedUserIds.clear();
+    this.softWallController.destroy();
     this.d0InFlightUserIds.clear();
     for (const unsub of this.proGateUnsubscribers) unsub();
     this.proGateUnsubscribers = [];
@@ -933,6 +951,7 @@ export class EventHandlerManager implements AppModule {
         this.lastAuthUserId = nextUserId;
         this.authSessionGen += 1;
       }
+      this.softWallController.handleAuthState(state);
     }));
 
     this.boundPinInvestigationRequestHandler = ((e: CustomEvent<{
@@ -1021,6 +1040,7 @@ export class EventHandlerManager implements AppModule {
       // calls stopLiveMediaForClose() on every now-disabled panel. Calling it here too
       // double-fired the lifecycle hook for live-news / live-webcams.
       trackPanelToggled(panelId, false);
+      this.maybeShowWorkspaceSavePill('toggle');
       saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
       this.applyPanelSettings();
       this.ctx.unifiedSettings?.refreshPanelToggles();
@@ -1410,9 +1430,16 @@ export class EventHandlerManager implements AppModule {
       const overlay = mountSignupLifecycleOverlay({
         mode: 'd0',
         emailVerified: state.emailVerified,
+        recentCountryCode: getLastViewedCountry()?.code ?? null,
         deps: {
           startTrial: (source) => lifecycle.startDigestTrialForUser(userId, source),
-          followCountry: (code) => addCountry(code),
+          followCountry: (code) => followCountryWithRetry(userId, code, {
+            isStillActive: stillCurrent,
+            loadFollowedCountries: () => Promise.resolve({
+              addCountry,
+              WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
+            }),
+          }),
           markAction: (action) => lifecycle.markD0Action(userId, action),
           openNotificationsSettings: () => this.ctx.unifiedSettings?.open('notifications'),
         },
@@ -1806,6 +1833,9 @@ export class EventHandlerManager implements AppModule {
     this.persistMissionPanelOrder(applied.panelOrder);
     saveMissionPreset(applied.preset.id);
     trackMissionSelected(applied.preset.id, source);
+    if (source === 'user') {
+      this.maybeShowWorkspaceSavePill('mission-preset');
+    }
     if (source === 'agent') {
       // An agent-applied preset mounts panels the user never asked to see.
       // Suppress the panel-view records those mounts trigger (same rule the
@@ -2097,7 +2127,12 @@ export class EventHandlerManager implements AppModule {
 
   applyMapLayerChange(layer: keyof MapLayers, enabled: boolean, source: 'user' | 'programmatic'): void {
     console.log(`[App.onLayerChange] ${layer}: ${enabled} (${source})`);
-    if (!isAgentAnalyticsSuppressed()) trackMapLayerToggle(layer, enabled, source);
+    if (!isAgentAnalyticsSuppressed()) {
+      trackMapLayerToggle(layer, enabled, source);
+      if (source === 'user') {
+        this.maybeShowWorkspaceSavePill('toggle');
+      }
+    }
     this.ctx.mapLayers[layer] = enabled;
     saveToStorage(STORAGE_KEYS.mapLayers, this.ctx.mapLayers);
     this.syncUrlState();
@@ -2811,16 +2846,25 @@ export class EventHandlerManager implements AppModule {
     this.ctx.unifiedSettings = new LazyUnifiedSettings({
       getPanelSettings: () => this.ctx.panelSettings,
       savePanelSettings: (panels: Record<string, PanelConfig>) => {
+        let enabledChangedCount = 0;
         Object.entries(panels).forEach(([key, nextConfig]) => {
           const current = this.ctx.panelSettings[key];
           if (!current) {
             this.ctx.panelSettings[key] = { ...nextConfig };
-            trackPanelToggled(key, nextConfig.enabled);
+            const defaultEnabled =
+              Boolean(ALL_PANELS[key])
+              && isPanelInVariantDefaults(key)
+              && getEffectivePanelConfig(key, SITE_VARIANT).enabled;
+            if (nextConfig.enabled !== defaultEnabled) {
+              trackPanelToggled(key, nextConfig.enabled);
+              enabledChangedCount += 1;
+            }
             return;
           }
           const enabledChanged = current.enabled !== nextConfig.enabled;
           if (enabledChanged) {
             trackPanelToggled(key, nextConfig.enabled);
+            enabledChangedCount += 1;
           }
           Object.assign(current, nextConfig);
           if (nextConfig.fontScale === undefined) delete current.fontScale;
@@ -2831,6 +2875,9 @@ export class EventHandlerManager implements AppModule {
         saveToStorage(STORAGE_KEYS.panels, this.ctx.panelSettings);
         this.applyPanelSettings();
         this.callbacks.updateSearchIndex();
+        for (let i = 0; i < enabledChangedCount; i += 1) {
+          this.maybeShowWorkspaceSavePill('toggle');
+        }
       },
       getDisabledSources: () => this.ctx.disabledSources,
       toggleSource: (name: string) => {
@@ -3675,5 +3722,9 @@ export class EventHandlerManager implements AppModule {
    */
   applyPanelSettings(): void {
     this.callbacks.applyPanelSettings();
+  }
+
+  private maybeShowWorkspaceSavePill(kind: 'toggle' | 'mission-preset'): void {
+    this.softWallController.maybeShowWorkspaceSavePill(kind);
   }
 }

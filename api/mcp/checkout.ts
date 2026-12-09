@@ -46,6 +46,8 @@ const SWITCH_URL = 'https://www.worldmonitor.app/dashboard?settings=account';
 interface CatalogPlan {
   planKey: string;
   tierGroup: string;
+  billingPeriod?: string;
+  price?: number;
   selfServe: boolean;
   currentForCheckout: boolean;
 }
@@ -57,7 +59,8 @@ interface McpOfferPlan extends CatalogPlan {
 
 /** Plans sold only through MCP (catalog `offerChannel: "mcp"`), never listed publicly. */
 const MCP_OFFER_PLANS = mcpOffers.plans as McpOfferPlan[];
-const PLANS: CatalogPlan[] = [...(catalog.facts.plans as CatalogPlan[]), ...MCP_OFFER_PLANS];
+const PUBLIC_PLANS = catalog.facts.plans as CatalogPlan[];
+const PLANS: CatalogPlan[] = [...PUBLIC_PLANS, ...MCP_OFFER_PLANS];
 const PRODUCTS: Record<string, { planKey: string }> = {
   ...(catalog.products as Record<string, { planKey: string }>),
   ...Object.fromEntries(MCP_OFFER_PLANS.map((plan) => [plan.dodoProductId, { planKey: plan.planKey }])),
@@ -119,15 +122,41 @@ export function mcpOfferPlan(plan: string | undefined): {
   priceCents: number;
   priceUsd: number;
   priceFormatted: string;
+  standardPriceCents?: number;
+  standardPriceFormatted?: string;
+  savingsPercent?: number;
 } | undefined {
   const offer = MCP_OFFER_PLANS.find((candidate) => candidate.planKey === plan);
   if (!offer) return undefined;
   const priceUsd = offer.priceCents / 100;
+  const standardPlan = PUBLIC_PLANS.find(
+    (candidate) =>
+      candidate.tierGroup === offer.tierGroup
+      && candidate.billingPeriod === offer.billingPeriod
+      && candidate.selfServe
+      && candidate.currentForCheckout
+      && typeof candidate.price === 'number'
+      && candidate.price > 0,
+  );
+  const standardPriceCents = standardPlan && typeof standardPlan.price === 'number'
+    ? Math.round(standardPlan.price * 100)
+    : undefined;
+  const hasSavingsAnchor = standardPriceCents !== undefined && standardPriceCents > offer.priceCents;
+  const savingsPercent = hasSavingsAnchor
+    ? Math.round((1 - offer.priceCents / standardPriceCents) * 100)
+    : undefined;
   return {
     planKey: offer.planKey,
     priceCents: offer.priceCents,
     priceUsd,
     priceFormatted: priceUsd.toFixed(2),
+    ...(hasSavingsAnchor && savingsPercent !== undefined && savingsPercent > 0
+      ? {
+          standardPriceCents,
+          standardPriceFormatted: (standardPriceCents / 100).toFixed(2),
+          savingsPercent,
+        }
+      : {}),
   };
 }
 

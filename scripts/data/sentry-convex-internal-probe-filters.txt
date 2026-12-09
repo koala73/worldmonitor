@@ -312,6 +312,7 @@
 *Could not find public function for 'payments/billing:applyDodoSubscriptionReconciliation'*
 *Could not find public function for 'payments/billing:applyOnHoldRecovery'*
 *Could not find public function for 'payments/billing:backfillMissingCustomers'*
+*Could not find public function for 'payments/billing:backfillPaymentEventDodoCustomerId'*
 *Could not find public function for 'payments/billing:backfillSubscriptionDodoCustomerId'*
 *Could not find public function for 'payments/billing:backfillTypoBillingEmails'*
 *Could not find public function for 'payments/billing:claimBillingEmailUpdate'*
@@ -388,6 +389,7 @@
 *Could not find public function for 'payments/passEmails:sendPassExpiryReminder'*
 *Could not find public function for 'payments/passEmails:sendPassPurchaseEmails'*
 *Could not find public function for 'payments/repairStaleOnHoldDerivedState:run'*
+*Could not find public function for 'payments/seedProductPlans:repairSubscriptionsForProduct'*
 *Could not find public function for 'payments/seedProductPlans:seedProductPlans'*
 *Could not find public function for 'payments/subscriptionEmails:canSendBillingEmail'*
 *Could not find public function for 'payments/subscriptionEmails:findAlertCharge'*
@@ -431,6 +433,7 @@
 *Could not find public function for 'readouts/ledger:claimSendPayload'*
 *Could not find public function for 'readouts/ledger:collectActivePayingSubscribersCount'*
 *Could not find public function for 'readouts/ledger:collectCheckoutSubscriptionsWindow'*
+*Could not find public function for 'readouts/ledger:collectDigestTrialsDailyWindow'*
 *Could not find public function for 'readouts/ledger:collectInvestigationsShadowSnapshot'*
 *Could not find public function for 'readouts/ledger:getDeliveryState'*
 *Could not find public function for 'readouts/ledger:getDigestByDate'*

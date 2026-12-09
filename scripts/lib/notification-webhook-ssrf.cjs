@@ -423,6 +423,7 @@ module.exports = {
   blockedNotificationWebhookUrlReason,
   blockedTeamsWebhookUrlReason,
   createGuardedLookup,
+  ipv6ToHextets,
   isBlockedResolvedAddress,
   postJsonWithPinnedAddress,
   responseFromNode,

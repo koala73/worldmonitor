@@ -511,6 +511,66 @@ describe('pre-push wiring: the hook must consume these decisions', () => {
   });
 });
 
+describe('pre-push PR lookup reads only the gh stdout line (#12120)', () => {
+  // `gh pr view` can print a multi-line hint on stderr (for example the
+  // `gh event listen` suggestion). Merged into PR_INFO, the hint became
+  // PR_STATE, so the merged/closed guard never fired and the stacked base
+  // became an unresolvable ref. These cases run the hook's own lookup lines
+  // against a stub gh rather than grepping for a redirect.
+  const hook = readFileSync(join(REPO_ROOT, '.husky', 'pre-push'), 'utf8');
+  const lookup = hook
+    .split('\n')
+    .filter((line) => /^\s*PR_(INFO|STATE|BASE_REF)=/.test(line))
+    .map((line) => line.trim());
+
+  function runLookup({ stdout, stderr, exitCode = 0 }) {
+    const bin = mkdtempSync(join(tmpdir(), 'wm-prepush-gh-'));
+    fixtures.push(bin);
+    writeFileSync(
+      join(bin, 'gh'),
+      `#!/usr/bin/env bash\nprintf '%s' "$WM_GH_STDERR" >&2\nprintf '%s' "$WM_GH_STDOUT"\nexit ${exitCode}\n`,
+      { mode: 0o755 },
+    );
+    const script = `BRANCH=feature\n${lookup.join('\n')}\nprintf '%s\\n%s\\n' "$PR_STATE" "$PR_BASE_REF"\n`;
+    const out = execFileSync('bash', ['-c', script], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WM_GH_STDOUT: stdout, WM_GH_STDERR: stderr },
+      encoding: 'utf8',
+    });
+    const [state, base] = out.split('\n');
+    return { state, base };
+  }
+
+  const hint =
+    'hint: if you need to wait for this pull request to be reviewed, merged, or closed before continuing, use this instead of polling:\n' +
+    '  gh event listen --resource https://github.com/example/repo/pull/1 ...\n';
+
+  test('the hook still defines the three lookup lines', () => {
+    assert.equal(lookup.length, 3, `expected PR_INFO, PR_STATE and PR_BASE_REF, got: ${lookup.join(' | ')}`);
+  });
+
+  test('a stderr hint does not hide a MERGED state from the guard', () => {
+    const { state, base } = runLookup({ stdout: 'MERGED\tfeat/parent\n', stderr: hint });
+    assert.equal(state, 'MERGED');
+    assert.equal(base, 'feat/parent');
+  });
+
+  test('a stderr hint does not leak into the stacked base ref', () => {
+    const { state, base } = runLookup({ stdout: 'OPEN\tfeat/parent\n', stderr: hint });
+    assert.equal(state, 'OPEN');
+    assert.equal(base, 'feat/parent');
+  });
+
+  test('no PR for the branch leaves state and base empty', () => {
+    const { state, base } = runLookup({
+      stdout: '',
+      stderr: 'no pull requests found for branch "feature"\n',
+      exitCode: 1,
+    });
+    assert.equal(state, '');
+    assert.equal(base, '');
+  });
+});
+
 describe('base-guard fetches lazily and only to disprove a violation (#6764)', () => {
   // The old hook fetched origin on EVERY push (2s warm, 72s cold) to protect
   // a guard that almost never fires. base-guard keeps the zero-fetch shortcut

@@ -1,6 +1,6 @@
 import { getCorsHeaders, getPublicCorsHeaders, isDisallowedOrigin } from './_cors.js';
 import { jsonResponse } from './_json-response.js';
-import { checkRateLimit } from './_rate-limit.js';
+import { checkRateLimit, getClientRateLimitKey } from './_rate-limit.js';
 // @ts-expect-error — JS module, no declaration file
 import { readJsonFromUpstash, setCachedData } from './_upstash-json.js';
 import { geocodeCacheKey } from './_geocode-cache-key.js';
@@ -23,6 +23,15 @@ const RATE_LIMIT_PER_MINUTE = 60;
 const PROVIDER_RATE_LIMIT_SCOPE = 'scope';
 const PROVIDER_RATE_LIMIT_IDENTIFIER = 'reverse-geocode:global';
 const PROVIDER_RATE_LIMIT_PER_SECOND = 1;
+// Per-client cap on cache misses, checked before the global bucket. The
+// 60/min request budget above equals the whole 1/s provider budget, so without
+// this one IP sending fresh coordinates could hold every provider slot and
+// starve all other users. Must match CLIENT_MISS_RATE_LIMIT_* in the gateway
+// RPC: both routes key anonymous callers as
+// `rl:scope:reverse-geocode-miss:ip:<client>`, so alternating routes does not
+// double a client's share.
+const CLIENT_MISS_RATE_LIMIT_PREFIX = 'reverse-geocode-miss';
+const CLIENT_MISS_RATE_LIMIT_PER_MINUTE = 10;
 
 function normalizeCacheEntry(entry) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
@@ -87,6 +96,18 @@ export default async function handler(req, ctx) {
       },
     });
   }
+
+  // The first checkRateLimit above already enforced the Cloudflare edge proof
+  // for this client IP, so the explicit identifier here is a proven key.
+  const clientMissLimited = await checkRateLimit(req, cors, {
+    ctx,
+    scope: PROVIDER_RATE_LIMIT_SCOPE,
+    identifier: `${CLIENT_MISS_RATE_LIMIT_PREFIX}:ip:${getClientRateLimitKey(req)}`,
+    limit: CLIENT_MISS_RATE_LIMIT_PER_MINUTE,
+    window: '60 s',
+    failClosed: true,
+  });
+  if (clientMissLimited) return clientMissLimited;
 
   // Nominatim permits at most one request per second for the application as a
   // whole. Apply this only after the shared cache misses so cached traffic is

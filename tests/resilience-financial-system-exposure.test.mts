@@ -32,6 +32,7 @@ import {
   FIN_SYS_BAND_ISOLATION_FLOOR,
   FIN_SYS_BAND_OVEREXPOSED_FLOOR,
   FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO,
+  FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS,
   FIN_SYS_EXPOSURE_EMBARGO_POLICY_MAX_AGE_DAYS,
   FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON,
   FIN_SYS_MARKET_ACCESS_LOW_CLAIMS_PCT_GDP_MAX,
@@ -54,6 +55,7 @@ import {
   ResilienceConfigurationError,
   type ResilienceSeedReader,
 } from '../server/worldmonitor/resilience/v1/_dimension-scorers.ts';
+import { RESILIENCE_HISTORY_KEY_PREFIX, resilienceHistoryKey } from '../server/worldmonitor/resilience/v1/_shared.ts';
 import {
   FINSYS_BIS_FIXTURE,
   FINSYS_DEBT_FIXTURE,
@@ -1110,6 +1112,30 @@ describe('scoreFinancialSystemExposure — comprehensive-embargo cap (#6459)', (
     assert.equal(FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO.has('SY'), false);
     const result = await scoreFinancialSystemExposure('SY', bestCaseReader('SY'));
     assert.equal(result.score, 100, 'SY must follow the observed components, not the revoked static cap');
+  });
+
+  it('does not cap Libya, whose government and central bank were unblocked in 2011', async () => {
+    // 31 CFR 570.512: Government of Libya and Central Bank of Libya property
+    // unblocked as of 2011-12-16; only Libyan Investment Authority funds stay
+    // blocked, which is an entity-level freeze the membership criterion excludes.
+    assert.equal(FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO.has('LY'), false);
+    const result = await scoreFinancialSystemExposure('LY', bestCaseReader('LY'));
+    assert.equal(result.score, 100, 'LY must follow the observed components, not a lifted government-wide block');
+  });
+
+  it('gives a country whose cap membership changed a fresh trend-history key', () => {
+    // LY scored 15 under the cap. Points the old scorer wrote, including any
+    // between the review date and deploy, sit under the shared key; the new
+    // scorer reads and writes a separate key, so they never reach change30d.
+    assert.equal(FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS.LY, '2026-12-09');
+    assert.equal(resilienceHistoryKey('LY'), `${RESILIENCE_HISTORY_KEY_PREFIX}LY:reset-2026-12-09`);
+    // Countries whose cap membership did not change keep their history key.
+    assert.equal(resilienceHistoryKey('US'), `${RESILIENCE_HISTORY_KEY_PREFIX}US`);
+    for (const [code, date] of Object.entries(FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS)) {
+      assert.match(code, /^[A-Z]{2}$/);
+      assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
+      assert.ok(date <= FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON, `${code} reset ${date} is after the last review`);
+    }
   });
 
   it('forces the static embargo policy through a bounded review window', () => {

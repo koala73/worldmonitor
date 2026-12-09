@@ -1028,3 +1028,76 @@ export const collectActivePayingSubscribersCount = internalQuery({
     };
   },
 });
+
+const DIGEST_TRIALS_WINDOW_CAP = 5_000;
+
+export interface DigestTrialsSourceCounts {
+  d0: number;
+  s0: number;
+  settings: number;
+}
+
+export interface DigestTrialsDailyRow {
+  day: string;
+  total: number;
+  bySource: DigestTrialsSourceCounts;
+}
+
+export interface DigestTrialsWindowSummary {
+  windowStartMs: number;
+  windowEndMs: number;
+  totalTrials: number;
+  bySource: DigestTrialsSourceCounts;
+  days: DigestTrialsDailyRow[];
+  truncated: boolean;
+}
+
+/**
+ * Bounded zero-PII daily count of new digest trials started in `[startMs, endMs)`
+ * using `digestTrials.by_startedAt`, broken down by UTC day and activation source
+ * (`d0` Day-0 signup modal, `s0` onboarding email, `settings`).
+ */
+export const collectDigestTrialsDailyWindow = internalQuery({
+  args: {
+    startMs: v.number(),
+    endMs: v.number(),
+  },
+  handler: async (ctx, args): Promise<DigestTrialsWindowSummary> => {
+    const rows = await ctx.db
+      .query("digestTrials")
+      .withIndex("by_startedAt", (q) =>
+        q.gte("startedAt", args.startMs).lt("startedAt", args.endMs),
+      )
+      .take(DIGEST_TRIALS_WINDOW_CAP + 1);
+    const truncated = rows.length > DIGEST_TRIALS_WINDOW_CAP;
+    const bounded = rows.slice(0, DIGEST_TRIALS_WINDOW_CAP);
+
+    const bySource: DigestTrialsSourceCounts = { d0: 0, s0: 0, settings: 0 };
+    const byDay = new Map<string, DigestTrialsDailyRow>();
+
+    for (const row of bounded) {
+      const day = new Date(row.startedAt).toISOString().slice(0, 10);
+      let entry = byDay.get(day);
+      if (!entry) {
+        entry = { day, total: 0, bySource: { d0: 0, s0: 0, settings: 0 } };
+        byDay.set(day, entry);
+      }
+      entry.total += 1;
+      if (row.source === "d0" || row.source === "s0" || row.source === "settings") {
+        entry.bySource[row.source] += 1;
+        bySource[row.source] += 1;
+      }
+    }
+
+    const days = [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+
+    return {
+      windowStartMs: args.startMs,
+      windowEndMs: args.endMs,
+      totalTrials: bounded.length,
+      bySource,
+      days,
+      truncated,
+    };
+  },
+});

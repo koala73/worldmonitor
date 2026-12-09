@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { RESILIENCE_COHORTS, unionMembership } from './helpers/resilience-cohorts.mts';
+import { RESILIENCE_COHORTS, cohortCountryCodesAsOf, unionMembership } from './helpers/resilience-cohorts.mts';
 import {
   FIN_SYS_EXPOSURE_MATCHED_PAIRS,
   MATCHED_PAIRS,
@@ -94,6 +94,25 @@ describe('resilience cohort configuration', () => {
         `cohort ${cohort.id} has duplicate members: ${cohort.countryCodes.length - unique.size} duplicates`,
       );
     }
+  });
+
+  it('former members are dated and no longer current', () => {
+    for (const cohort of RESILIENCE_COHORTS) {
+      for (const { countryCode, removedOn } of cohort.formerMembers ?? []) {
+        assert.match(removedOn, /^\d{4}-\d{2}-\d{2}$/, `${cohort.id}:${countryCode} removedOn must be YYYY-MM-DD`);
+        assert.ok(Number.isFinite(Date.parse(`${removedOn}T00:00:00Z`)), `${cohort.id}:${countryCode} removedOn is not a date`);
+        assert.ok(!cohort.countryCodes.includes(countryCode), `${cohort.id}:${countryCode} is both current and former`);
+      }
+    }
+  });
+
+  it('as-of membership counts a removed member only before its removal date', () => {
+    const sanctions = RESILIENCE_COHORTS.find((cohort) => cohort.id === 'sanctions-isolated');
+    assert.ok(sanctions, 'sanctions-isolated cohort must exist');
+    assert.ok(cohortCountryCodesAsOf(sanctions, '2026-08-13T07:37:45.159Z').includes('LY'));
+    assert.ok(!cohortCountryCodesAsOf(sanctions, '2026-12-09T00:00:00Z').includes('LY'));
+    assert.deepEqual(cohortCountryCodesAsOf(sanctions), sanctions.countryCodes);
+    assert.throws(() => cohortCountryCodesAsOf(sanctions, 'not-a-date'), /invalid cohort as-of date/);
   });
 
   it('every cohort has a documented definition and source', () => {

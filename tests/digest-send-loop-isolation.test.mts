@@ -9,6 +9,7 @@ import { buildBriefOnlyRules, orderBriefOnlyRulesByStaleness } from '../scripts/
 import { selectDigestChannelContent } from '../scripts/lib/digest-channel-content.mjs';
 import { briefIntlLocale, briefPlural, briefT, formatBriefDate } from '../shared/brief-strings.js';
 import { truncateForDisplay } from '../shared/brief-text.js';
+import { fetchDigestRules } from '../scripts/lib/digest-rules-fetch.mjs';
 
 // A transient Upstash timeout in one user's send path used to reach
 // main().catch and end the whole cron tick, so every user after it in the
@@ -77,7 +78,7 @@ function runDigest({ failingUsers, rulesResponse, exitError, briefOnlyUserIds = 
         userId, channelType: 'email', email: `${userId}@example.com`, verified: true, emailOwnership: 'verified_account',
       }]);
     },
-    parseDigestOnlyUser: () => ({ kind: 'unset' }),
+    fetchDigestRules, parseDigestOnlyUser: () => ({ kind: 'unset' }),
     fetchBriefOnlyUserIds: async () => briefOnlyUserIds, buildBriefOnlyRules, orderBriefOnlyRulesByStaleness,
     fetchBriefComposeTimes: async () => synthesizedAt,
     BRIEF_ONLY_COMPOSE_BUDGET_MS: 60_000,

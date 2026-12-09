@@ -117,6 +117,26 @@ describe('check-sentry-resolve-markers CLI', () => {
       assert.match(blocked.stderr, /WORLDMONITOR-NEW/);
       assert.doesNotMatch(blocked.stderr, /WORLDMONITOR-OLD/);
 
+      git('checkout', '-q', '-b', 'upstream', base);
+      git('commit', '-q', '--allow-empty', '-m', 'Closes WORLDMONITOR-UPSTREAM');
+      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      git('checkout', '-q', '-b', 'feature', marked);
+      git('merge', '-q', '--no-edit', 'upstream');
+      const merged = git('rev-parse', 'HEAD');
+      const cleanMerge = push(merged, marked);
+      assert.equal(cleanMerge.status, 0, cleanMerge.stderr);
+      const markedBranch = push(merged, clean);
+      assert.equal(markedBranch.status, 1, markedBranch.stderr);
+      assert.match(markedBranch.stderr, /WORLDMONITOR-NEW/);
+      assert.doesNotMatch(markedBranch.stderr, /WORLDMONITOR-UPSTREAM/);
+
+      const messageFile = join(dir, 'large-message');
+      writeFileSync(messageFile, 'Large branch commit\n\n' + 'x'.repeat(1024 * 1024) + '\nFixes WORLDMONITOR-END');
+      git('commit', '-q', '--allow-empty', '-F', messageFile);
+      const large = push(git('rev-parse', 'HEAD'), merged);
+      assert.equal(large.status, 1, large.stderr);
+      assert.match(large.stderr, /Sentry would resolve WORLDMONITOR-END/);
+
       const zero = '0'.repeat(40);
       const run = (input) => spawnSync(process.execPath, [script, '--push-stdin'], { cwd: dir, env, encoding: 'utf8', input });
       const deletion = run(`(delete) ${zero} refs/heads/x ${base}\n`);

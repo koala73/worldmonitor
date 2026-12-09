@@ -61,6 +61,7 @@ async function startRelay(t, upstreamPort, ctl, envOverrides = {}) {
       AISSTREAM_API_KEY: 'test-key',
       AISSTREAM_URL: `ws://127.0.0.1:${wsPort}/stream`,
       RELAY_SHARED_SECRET: 'relay-secret',
+      RELAY_EDGE_PROOF_SECRET: '',
       RELAY_TEST_MODE: 'true',
       NODE_ENV: 'test',
       PORT: '0',
@@ -118,6 +119,66 @@ test('relay /rss: rotating forged IP headers cannot bypass the origin rate limit
   assert.equal((await get(port, feed('/good?no-headers'))).status, 429,
     'removing the headers does not create another bucket');
   assert.equal((await get(port, '/health')).status, 200, 'health stays exempt');
+});
+
+test('relay public routes: anonymous callers cannot exhaust the bucket the relay-secret callers use', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rss-rate-limit-split-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ctl = path.join(dir, 'mode');
+  fs.writeFileSync(ctl, 'reroute');
+  const upstream = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/xml', Connection: 'close' });
+    res.end('<rss/>');
+  });
+  const upstreamPort = await listen(upstream);
+  t.after(() => new Promise((resolve) => upstream.close(resolve)));
+  const { port } = await startRelay(t, upstreamPort, ctl, {
+    RELAY_EDGE_PROOF_SECRET: 'edge-test-only',
+    RELAY_RSS_RATE_LIMIT_MAX: '2',
+    RELAY_RATE_LIMIT_MAX: '2',
+    RELAY_RATE_LIMIT_WINDOW_MS: '60000',
+  });
+  const secret = { 'x-relay-key': 'relay-secret' };
+
+  // Unknown widget-agent paths answer 404 without spending anyone's quota.
+  for (let i = 0; i < 4; i++) {
+    assert.equal((await get(port, '/widget-agent/x')).status, 404, `junk widget path ${i}`);
+  }
+
+  // The anonymous caller fills both public buckets for its socket peer.
+  for (let i = 1; i <= 3; i++) {
+    assert.equal((await get(port, feed(`/good?anon=${i}`))).status, i <= 2 ? 200 : 429, `anon rss ${i}`);
+    assert.equal((await get(port, '/widget-agent/health')).status === 429, i > 2, `anon widget ${i}`);
+  }
+  // A wrong secret is still anonymous.
+  assert.equal((await get(port, feed('/good?wrong'), { 'x-relay-key': 'nope' })).status, 429);
+  assert.equal((await get(port, '/widget-agent/health', { 'x-relay-key': 'nope' })).status, 429);
+
+  const visitor = (ip) => ({ 'x-wm-relay-edge-proof': 'edge-test-only', 'cf-connecting-ip': ip });
+  for (const headers of [
+    { ...visitor('192.0.2.1'), 'x-wm-relay-edge-proof': 'invalid' },
+    visitor('192.0.2.1, 192.0.2.2'),
+    { 'x-wm-relay-edge-proof': 'edge-test-only' },
+  ]) {
+    assert.equal((await get(port, feed('/good'), headers)).status, 429);
+  }
+
+  for (const [ip, expected] of [
+    ['192.0.2.1', 200], ['::ffff:c000:201', 200], ['192.0.2.1', 429], ['192.0.2.2', 200],
+  ]) {
+    assert.equal((await get(port, feed('/good'), visitor(ip))).status, expected);
+  }
+  assert.notEqual((await get(port, '/widget-agent/health', visitor('192.0.2.1'))).status, 429);
+  for (const [ip, expected] of [
+    ['2001:db8::1', 200], ['2001:0db8:0:0::2', 200], ['2001:db8::3', 429], ['2001:db8:0:1::1', 200],
+  ]) {
+    assert.equal((await get(port, feed('/good'), visitor(ip))).status, expected);
+  }
+  assert.equal((await get(port, feed('/good'), { ...secret, ...visitor('192.0.2.1') })).status, 200);
+
+  // The same peer holding the relay secret (the Vercel edge proxies) still gets through.
+  assert.equal((await get(port, feed('/good?edge=1'), secret)).status, 200, 'secret-holding rss caller');
+  assert.notEqual((await get(port, '/widget-agent/health', secret)).status, 429, 'secret-holding widget caller');
 });
 
 test('relay /rss: a blocked DNS answer is a terminal 403 for every caller and nothing stale leaks', async (t) => {

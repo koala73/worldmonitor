@@ -21,6 +21,7 @@ import {
   RESILIENCE_DIMENSION_WEIGHTS,
   RESILIENCE_DOMAIN_ORDER,
   RESILIENCE_IMF_LABOR_KEY,
+  FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS,
   isEducationEnabled,
   isExcludedFromConfidenceMean,
   createMemoizedSeedReader,
@@ -156,14 +157,19 @@ export const RESILIENCE_RANKING_CACHE_TTL_SECONDS = 12 * 60 * 60;
 // signal instead of relying on drift-prone slot semantics. The formula tag is
 // still `pc`, but governance, state-continuity, pillar, and overall payloads can
 // move, so cached score entries must not survive the methodology change.
-export const RESILIENCE_SCORE_CACHE_PREFIX = 'resilience:score:v29:';
+// v29→v30 (with ranking v29→v30, intervals v12→v13) for #12244: Libya left the
+// comprehensive-embargo cap, so its financialSystemExposure and overall scores
+// move under the same `pc` tag. History stays at v23 so other countries keep
+// their 30-day window; FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS moves only
+// Libya to a fresh history key.
+export const RESILIENCE_SCORE_CACHE_PREFIX = 'resilience:score:v30:';
 // appendHistory writes resilience:history:v23: and the trend reader scans the same prefix.
 export const RESILIENCE_HISTORY_KEY_PREFIX = 'resilience:history:v23:';
 // Must match scripts/seed-resilience-scores.mjs and api/health.js. getResilienceRanking writes this key. The seeder and the health probe read it.
-export const RESILIENCE_RANKING_CACHE_KEY = 'resilience:ranking:v29';
+export const RESILIENCE_RANKING_CACHE_KEY = 'resilience:ranking:v30';
 export const RESILIENCE_STATIC_INDEX_KEY = 'resilience:static:index:v1';
 // Must match scripts/_resilience-intervals.mjs and api/seed-health.js. The seeder writes these keys and getResilienceScore reads them.
-export const RESILIENCE_INTERVAL_KEY_PREFIX = 'resilience:intervals:v12:';
+export const RESILIENCE_INTERVAL_KEY_PREFIX = 'resilience:intervals:v13:';
 export const RESILIENCE_INTERVAL_METHODOLOGY = 'weight-perturbation-sensitivity-v3';
 export const RESILIENCE_STATIC_META_KEY = 'seed-meta:resilience:static';
 export const RESILIENCE_RANKING_META_KEY = 'seed-meta:resilience:ranking';
@@ -310,8 +316,11 @@ async function readScoreInterval(countryCode: string): Promise<ScoreInterval | u
   return toCurrentScoreInterval(raw);
 }
 
-function historyKey(countryCode: string): string {
-  return `${RESILIENCE_HISTORY_KEY_PREFIX}${countryCode}`;
+export function resilienceHistoryKey(countryCode: string): string {
+  const reset = FIN_SYS_EXPOSURE_EMBARGO_HISTORY_RESETS[countryCode];
+  return reset
+    ? `${RESILIENCE_HISTORY_KEY_PREFIX}${countryCode}:reset-${reset}`
+    : `${RESILIENCE_HISTORY_KEY_PREFIX}${countryCode}`;
 }
 
 function todayIsoDate(): string {
@@ -597,7 +606,7 @@ export function computeLowConfidence(dimensions: ResilienceDimension[], imputati
 
 async function readHistory(countryCode: string): Promise<ResilienceHistoryPoint[]> {
   const result = await runRedisPipeline([
-    ['ZRANGE', historyKey(countryCode), 0, -1, 'WITHSCORES'],
+    ['ZRANGE', resilienceHistoryKey(countryCode), 0, -1, 'WITHSCORES'],
   ]);
   return parseHistoryPoints(result[0]?.result);
 }
@@ -622,11 +631,11 @@ async function appendHistory(
   // activation head could have written before education-state tags landed.
   await runRedisPipeline([
     ...(educationState === 'education-on'
-      ? [['ZREM', historyKey(countryCode), `${today}:${formula}`]]
+      ? [['ZREM', resilienceHistoryKey(countryCode), `${today}:${formula}`]]
       : []),
-    ['ZREMRANGEBYSCORE', historyKey(countryCode), dateScore, dateScore],
-    ['ZADD', historyKey(countryCode), encodeHistoryScore(today, overallScore), `${today}:${formula}:${educationState}`],
-    ['ZREMRANGEBYRANK', historyKey(countryCode), 0, -31],
+    ['ZREMRANGEBYSCORE', resilienceHistoryKey(countryCode), dateScore, dateScore],
+    ['ZADD', resilienceHistoryKey(countryCode), encodeHistoryScore(today, overallScore), `${today}:${formula}:${educationState}`],
+    ['ZREMRANGEBYRANK', resilienceHistoryKey(countryCode), 0, -31],
   ]);
 }
 

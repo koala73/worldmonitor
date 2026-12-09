@@ -2,6 +2,7 @@ import { issueSubRequestAdmission, SUB_REQUEST_MARKER_HEADER } from './sub-reque
 import {
   chargeServerSubRequestOperation,
   formatTrustedRateLimitPrincipal,
+  getClientRateLimitKey,
   resolveServerSubRequestCharge,
 } from './rate-limit';
 
@@ -53,6 +54,7 @@ export async function dispatchServerSubRequest(
           charge.opts.principalScope ?? 'session',
         )
       : null,
+    charge.opts.principalUserId ? null : getClientRateLimitKey(options.inbound),
   );
   if (!admission) {
     return {

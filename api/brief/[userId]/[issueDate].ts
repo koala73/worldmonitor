@@ -31,6 +31,8 @@ import { readRawJsonFromUpstash, redisPipeline } from '../../_upstash-json.js';
 import { verifyBriefToken, BriefUrlError } from '../../../server/_shared/brief-url';
 // @ts-expect-error — JS module, no declaration file
 import { checkRateLimit } from '../../_rate-limit.js';
+import { checkTierProEntitlement } from '../../../server/_shared/pro-entitlement';
+import { lookupClerkPlan } from '../../../server/auth-session';
 import {
   BRIEF_PUBLIC_POINTER_PREFIX,
   buildPublicBriefUrl,
@@ -99,6 +101,32 @@ const UNAVAILABLE_PAGE = renderErrorPage(
 );
 
 const FOLLOWED_COUNTRIES_TIMEOUT_MS = 500;
+// The owner-plan lookup gates only the Share button, so it gets a short budget
+// on this reader-facing path and denies on timeout instead of delaying the page.
+const OWNER_SHARE_CHECK_TIMEOUT_MS = 1_500;
+
+/**
+ * Whether the brief's owner may share it: the same rule as
+ * POST /api/brief/share-url (checkProEntitlement), which accepts a current
+ * Convex tier >= 1 or a Clerk `plan: pro` grant. This route has no session, so
+ * the Clerk plan is looked up by userId, and only when the tier denies. Never
+ * throws; a lookup failure or timeout answers false, which hides the button.
+ */
+async function ownerCanShareBrief(userId: string): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), OWNER_SHARE_CHECK_TIMEOUT_MS);
+  });
+  const lookup = (async () => {
+    if ((await checkTierProEntitlement(userId, {})).allowed) return true;
+    return (await lookupClerkPlan(userId)) === 'pro';
+  })().catch(() => false);
+  try {
+    return await Promise.race([lookup, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Best-effort edge-runtime fetch of the recipient's followed-country
@@ -228,6 +256,14 @@ export default async function handler(
   // envelope read so relay latency overlaps the required brief fetch.
   // The promise never rejects and is bounded by FOLLOWED_COUNTRIES_TIMEOUT_MS.
   const followedCountriesPromise = fetchFollowedCountriesEdge(userId, ctx);
+  // Sharing is a Pro feature (POST /api/brief/share-url answers 403
+  // pro_required otherwise), and the ?t= token proves only that the reader
+  // holds this link, not that the brief's owner is on Pro. Digest-trial users
+  // (tier 0), brief-only free accounts and recently lapsed subscribers still
+  // hold signed magazine links, so check the owner's plan before minting a
+  // public link. Started early so it overlaps the envelope read.
+  const shareSecret = process.env.BRIEF_SHARE_SECRET;
+  const ownerCanSharePromise = shareSecret ? ownerCanShareBrief(userId) : Promise.resolve(false);
 
   // The helper throws on infrastructure failure (Upstash down, config
   // missing, parse failure). Only a genuine miss returns null. We must
@@ -254,19 +290,18 @@ export default async function handler(
     return htmlResponse(req, 404, EXPIRED_PAGE);
   }
 
-  // Prepare the share URL (if BRIEF_SHARE_SECRET is set) so the Share
-  // button in the rendered magazine can navigator.share / clipboard
-  // the URL without having to make an authenticated fetch at click
-  // time. The HMAC token already verified this reader legitimately
-  // holds the per-user magazine URL, so deriving + materialising the
-  // share pointer here is as safe as rendering the magazine at all.
+  // Prepare the share URL (if BRIEF_SHARE_SECRET is set and the owner is on
+  // Pro) so the Share button in the rendered magazine can navigator.share /
+  // clipboard the URL without having to make an authenticated fetch at click
+  // time. The HMAC token verified that this reader holds the per-user
+  // magazine URL; the entitlement check above verified that the owner may
+  // share it.
   //
-  // If the secret isn't configured or the pointer write fails, we
-  // still render the magazine — the Share button just gracefully
+  // If the secret isn't configured, the owner is not on Pro, or the pointer
+  // write fails, we still render the magazine — the Share button just
   // hides (renderer requires options.shareUrl to emit the button).
   let shareUrl: string | undefined;
-  const shareSecret = process.env.BRIEF_SHARE_SECRET;
-  if (shareSecret) {
+  if (shareSecret && await ownerCanSharePromise) {
     try {
       const built = await buildPublicBriefUrl({
         userId,

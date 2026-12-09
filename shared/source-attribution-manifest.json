@@ -912,6 +912,9 @@
           "path": "scripts/lib/llm-telemetry.cjs"
         },
         {
+          "path": "scripts/llm-error-monitor.mjs"
+        },
+        {
           "path": "scripts/seed-forecasts.mjs"
         },
         {
@@ -1013,6 +1016,9 @@
       "references": [
         {
           "path": "scripts/ais-relay.cjs"
+        },
+        {
+          "path": "scripts/lib/zero-day-sensor-discovery.mjs"
         }
       ]
     },
@@ -1208,6 +1214,9 @@
       "attribution": "Credit api.fiscaldata.treasury.gov and link to the original upstream API/dataset.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/lib/zero-day-sensor-discovery.mjs"
+        },
         {
           "path": "scripts/seed-national-debt.mjs"
         },
@@ -1662,6 +1671,9 @@
       "attribution": "Credit api.telegram.org and link to the original upstream API/dataset.",
       "status": "terms-review",
       "references": [
+        {
+          "path": "scripts/llm-error-monitor.mjs"
+        },
         {
           "path": "scripts/notification-relay.cjs"
         },
@@ -4921,6 +4933,9 @@
       "references": [
         {
           "path": "api/mcp/skill-extension/generated.ts"
+        },
+        {
+          "path": "scripts/lib/zero-day-sensor-discovery.mjs"
         },
         {
           "path": "scripts/seed-earthquakes.mjs"
@@ -9382,6 +9397,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/lib/zero-day-sensor-discovery.mjs"
+        },
+        {
           "path": "scripts/seed-economy.mjs"
         }
       ]
@@ -12734,6 +12752,20 @@
       "references": [
         {
           "path": "scripts/seed-cve-reference.mjs"
+        }
+      ]
+    },
+    {
+      "host": "services.swpc.noaa.gov",
+      "provider": "NOAA Space Weather Prediction Center (SWPC)",
+      "kind": "structured",
+      "observed": true,
+      "license": "U.S. government public domain data (NOAA / NWS)",
+      "attribution": "NOAA Space Weather Prediction Center (SWPC); link to the planetary K-index feed.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/zero-day-sensor-discovery.mjs"
         }
       ]
     },
@@ -23134,6 +23166,9 @@
         },
         {
           "path": "scripts/live-pages/common.mjs"
+        },
+        {
+          "path": "scripts/llm-error-monitor.mjs"
         },
         {
           "path": "scripts/mcp-proxy-live-smoke.mjs"

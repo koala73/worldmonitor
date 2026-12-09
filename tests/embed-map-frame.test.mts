@@ -369,10 +369,9 @@ describe('embed map frame', () => {
 
     it('rate limits both keyless and keyed paths', () => {
       assert.match(source, /checkEndpointRateLimit/);
-      assert.match(source, /principalUserId \? \{ principalUserId \} : \{\}/);
     });
 
-    it('uses the verified account as the paid-frame rate-limit principal before source reads', async () => {
+    it('meters a keyed frame on the caller IP, not the partner account, before source reads', async () => {
       const calls: string[] = [];
       let options: { principalUserId?: string } | undefined;
       const deps: EmbedMapFrameHandlerDeps = {
@@ -402,8 +401,50 @@ describe('embed map frame', () => {
       );
 
       assert.equal(response.status, 503);
-      assert.deepEqual(options, { principalUserId: 'user_partner' });
+      assert.equal(options?.principalUserId, undefined);
       assert.deepEqual(calls, ['limit']);
+    });
+
+    it('does not let one source of a published key starve the partner\'s other displays', async () => {
+      // The wme_ key is in the partner's public HTML, so anyone can mint a
+      // grant for the partner's account. Mirror how checkEndpointRateLimit
+      // derives the bucket: a principal becomes `user:<id>`, otherwise the IP.
+      const POLICY_LIMIT = 120;
+      const buckets = new Map<string, number>();
+      const deps: EmbedMapFrameHandlerDeps = {
+        getCorsHeaders: () => ({}),
+        verifyGrant: async () => ({
+          panel: 'map',
+          accountId: 'user_acme',
+          issuedAt: NOW,
+          expiresAt: NOW + 60_000,
+        }),
+        checkRateLimit: async (req, path, _cors, opts) => {
+          const id = opts?.principalUserId
+            ? `user:${opts.principalUserId}`
+            : `ip:${req.headers.get('cf-connecting-ip')}`;
+          const key = `${path}:${id}`;
+          const used = (buckets.get(key) ?? 0) + 1;
+          buckets.set(key, used);
+          return used > POLICY_LIMIT ? new Response('', { status: 429 }) : null;
+        },
+        composeFrame: async () => composeEmbedMapFrame(['conflicts'], 'keyed', sources(), NOW),
+      };
+      const frame = (ip: string, grant: string) => handleEmbedMapFrame(
+        new Request('https://www.worldmonitor.app/api/embed/map-frame?layers=conflicts', {
+          headers: { 'X-WorldMonitor-Grant': grant, 'cf-connecting-ip': ip },
+        }),
+        deps,
+      );
+
+      let attackerLimited = 0;
+      for (let i = 0; i < POLICY_LIMIT + 1; i += 1) {
+        if ((await frame('203.0.113.66', 'wmg_mallory')).status === 429) attackerLimited += 1;
+      }
+      assert.equal(attackerLimited, 1, 'the flooding source is still capped');
+
+      const display = await frame('198.51.100.10', 'wmg_acme_wall');
+      assert.equal(display.status, 200, 'the partner\'s own display keeps getting fresh frames');
     });
 
     it('ignores an attached grant on the canonical public URL and keeps the IP budget', async () => {
@@ -431,7 +472,7 @@ describe('embed map frame', () => {
 
       assert.equal(response.status, 429);
       assert.equal(grantReads, 0);
-      assert.deepEqual(options, {});
+      assert.equal(options?.principalUserId, undefined);
     });
 
     it('accepts only the grant, never a wm_ key or a viewer cookie', () => {

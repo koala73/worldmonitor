@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import http, { createServer } from 'node:http';
 import https from 'node:https';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import dns from 'node:dns/promises';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
@@ -12,6 +12,68 @@ import { promisify } from 'node:util';
 import { brotliCompress, gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+// The desktop shell sends LOCAL_API_TOKEN and the keychain secrets as one JSON
+// object on stdin, then closes the pipe. They never go in the spawn
+// environment, because any process of the same OS user can read that
+// (`ps eww`, /proc/<pid>/environ) without the macOS keychain prompt. Setting
+// process.env here does not change the kernel's copy of the spawn environment.
+// This runs before any module-level read of process.env below.
+const STDIN_BOOTSTRAP_FLAG = 'LOCAL_API_BOOTSTRAP_STDIN';
+const STDIN_BOOTSTRAP_KEY = /^[A-Z][A-Z0-9_]*$/;
+
+async function readStdinBootstrap(stream, { maxBytes = 256 * 1024, timeoutMs = 10_000 } = {}) {
+  const chunks = [];
+  let total = 0;
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('stdin bootstrap timed out')), timeoutMs);
+  });
+  const read = (async () => {
+    for await (const chunk of stream) {
+      total += chunk.length;
+      if (total > maxBytes) throw new Error('stdin bootstrap too large');
+      chunks.push(chunk);
+    }
+  })();
+  try {
+    await Promise.race([read, timeout]);
+  } finally {
+    clearTimeout(timer);
+    stream.destroy?.();
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new Error('stdin bootstrap is not valid JSON');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('stdin bootstrap must be a JSON object');
+  }
+  const values = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (!STDIN_BOOTSTRAP_KEY.test(key)) throw new Error('stdin bootstrap has an invalid key');
+    if (typeof value !== 'string') throw new Error(`stdin bootstrap value for ${key} must be a string`);
+    values[key] = value;
+  }
+  if (!values.LOCAL_API_TOKEN) throw new Error('stdin bootstrap is missing LOCAL_API_TOKEN');
+  return values;
+}
+
+function applyStdinBootstrap(values, env = process.env) {
+  for (const [key, value] of Object.entries(values)) env[key] = value;
+}
+
+if (process.env[STDIN_BOOTSTRAP_FLAG] === '1' && isMainModule()) {
+  delete process.env[STDIN_BOOTSTRAP_FLAG];
+  try {
+    applyStdinBootstrap(await readStdinBootstrap(process.stdin));
+  } catch (error) {
+    console.error(`[local-api] startup failed: ${error.message}`);
+    process.exit(1);
+  }
+}
 
 const sharedResourceRoot = process.env.LOCAL_API_RESOURCE_DIR
   || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -2989,6 +3051,8 @@ async function dispatch(requestUrl, req, routes, context) {
 // test doesn't have to wait out the real production values.
 // Production code never calls this.
 export const __testing__ = {
+  readStdinBootstrap,
+  applyStdinBootstrap,
   isCloudPreferred,
   canCompress,
   jsonForScript,
@@ -3231,9 +3295,17 @@ export async function createLocalApiServer(options = {}) {
       }
       unregisterSelfFetchOrigins = registerSidecarAllowedPrivateFetchOrigins(boundPort, extraAllowedPrivateOrigins);
 
-      const portFile = process.env.LOCAL_API_PORT_FILE;
-      if (portFile) {
-        try { writeFileSync(portFile, String(boundPort)); } catch {}
+      // The desktop shell learns the bound port from this stdout line, a pipe
+      // it owns, never from a file other processes could write. The HMAC over
+      // the shell's per-launch nonce and the port, keyed by LOCAL_API_TOKEN,
+      // stops a same-user process that writes into the pipe (Linux
+      // /proc/<pid>/fd/1) from steering the token to its own listener.
+      const portNonce = process.env.LOCAL_API_PORT_NONCE;
+      if (portNonce && process.env.LOCAL_API_TOKEN) {
+        const proof = createHmac('sha256', process.env.LOCAL_API_TOKEN)
+          .update(`worldmonitor-sidecar-port:${portNonce}:${boundPort}`)
+          .digest('hex');
+        process.stdout.write(`\nWM_LOCAL_API_PORT=${boundPort} ${proof}\n`);
       }
 
       context.logger.log(`[local-api] listening on http://127.0.0.1:${boundPort} (apiDir=${context.apiDir}, routes=${routes.length}, cloudFallback=${context.cloudFallback})`);
