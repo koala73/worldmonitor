@@ -16,6 +16,7 @@ const originalAbortSignalTimeout = AbortSignal.timeout;
 const ENV_KEYS = [
   'OPENROUTER_API_KEY', 'LLM_REASONING_PROVIDER', 'LLM_REASONING_MODEL', 'OLLAMA_API_URL',
   'LLM_API_URL', 'LLM_API_KEY', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN',
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL', 'ANTHROPIC_REASONING_MODEL',
 ] as const;
 const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
 
@@ -135,4 +136,90 @@ describe('deduct-situation LLM call', () => {
       assert.ok(now - 1_000 <= 22_000, 'fallback must fit inside the original deadline');
     });
   }
+
+  describe('with the Anthropic fallback configured', () => {
+    const DEDUCT_URL = 'https://api.worldmonitor.app/api/intelligence/v1/deduct-situation';
+    const deduct = (query: string) => deductSituation(
+      { request: new Request(DEDUCT_URL, { method: 'POST' }) } as never,
+      { query, geoContext: '', framework: '' },
+    );
+
+    function anthropicMessage(model: string): Response {
+      return new Response(JSON.stringify({
+        id: 'msg_1', type: 'message', role: 'assistant', model,
+        content: [{ type: 'text', text: ANSWER }],
+        stop_reason: 'end_turn', stop_sequence: null,
+        usage: { input_tokens: 640, output_tokens: 1_480 },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+
+    beforeEach(() => {
+      process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
+    });
+
+    // Production 2026-12-04/07: the paid leg hit its cap, the free leg
+    // answered 429, and the caller got provider:'error' (#12181).
+    it('answers from Anthropic inside the deadline when the paid model stalls and the free model is rate-limited', async () => {
+      let now = 1_000;
+      Date.now = () => now;
+      const delays: number[] = [];
+      const delayBySignal = new Map<AbortSignal, number>();
+      AbortSignal.timeout = ((delay: number) => {
+        const signal = new AbortController().signal;
+        delays.push(delay);
+        delayBySignal.set(signal, delay);
+        return signal;
+      }) as typeof AbortSignal.timeout;
+      const attempts: string[] = [];
+      const paidAttemptMs: number[] = [];
+      let anthropicModel = '';
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input instanceof Request ? input.url : input));
+        if ((init?.method || 'GET') === 'GET') return new Response('ok');
+        const body = JSON.parse(String(init?.body)) as ChatBody;
+        attempts.push(`${url.host}:${body.model}`);
+        if (url.host === 'api.anthropic.com') {
+          anthropicModel = body.model;
+          now += 8_500;
+          return anthropicMessage(body.model);
+        }
+        if (body.model.endsWith(':free')) {
+          return new Response('{"error":{"code":429,"message":"rate-limited upstream"}}', { status: 429 });
+        }
+        const delay = delayBySignal.get(init?.signal as AbortSignal)!;
+        paidAttemptMs.push(delay);
+        now += delay;
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }) as typeof fetch;
+
+      const result = await deduct(`Hormuz stall with Anthropic ${Date.now()}`);
+
+      assert.equal(result.provider, 'anthropic', JSON.stringify(result));
+      assert.equal(result.analysis, ANSWER);
+      assert.equal(anthropicModel, 'claude-haiku-5-5');
+      assert.deepEqual(attempts, ['openrouter.ai:deepseek/deepseek-v4-flash', 'api.anthropic.com:claude-haiku-5-5']);
+      // The paid leg gives up early enough to leave Haiku a 10 s attempt.
+      assert.deepEqual(paidAttemptMs, [12_000]);
+      assert.ok(delays.includes(10_000), `Anthropic attempt budget: ${delays.join(',')}`);
+      assert.ok(now - 1_000 <= 22_000, 'the fallback must fit inside the original deadline');
+    });
+
+    it('answers from Anthropic when OpenRouter is out of credit', async () => {
+      const attempts: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input instanceof Request ? input.url : input));
+        if ((init?.method || 'GET') === 'GET') return new Response('ok');
+        const body = JSON.parse(String(init?.body)) as ChatBody;
+        attempts.push(`${url.host}:${body.model}`);
+        if (url.host === 'api.anthropic.com') return anthropicMessage(body.model);
+        return new Response('{"error":{"code":402,"message":"Insufficient credits"}}', { status: 402 });
+      }) as typeof fetch;
+
+      const result = await deduct(`Hormuz out of credit ${Date.now()}`);
+
+      assert.equal(result.provider, 'anthropic', JSON.stringify(result));
+      assert.equal(result.model, 'claude-haiku-5-5');
+      assert.deepEqual(attempts, ['openrouter.ai:deepseek/deepseek-v4-flash', 'api.anthropic.com:claude-haiku-5-5']);
+    });
+  });
 });

@@ -55,7 +55,8 @@ const PROVIDER_CHAIN = [
 
 // Providers that are never in the default chain. A caller reaches them only by
 // naming them: an explicit provider, a providerOrder entry, or a customer AI
-// routing policy (server/_shared/ai-routing-policy.ts).
+// routing policy (server/_shared/ai-routing-policy.ts). The user-text profile
+// names anthropic as its independent fallback (USER_TEXT_FALLBACK_PROVIDER).
 const OPT_IN_PROVIDERS = ['anthropic'] as const;
 
 export type LlmProviderName = typeof PROVIDER_CHAIN[number] | typeof OPT_IN_PROVIDERS[number];
@@ -298,6 +299,12 @@ export interface LlmCallOptions {
   signal?: AbortSignal;
   /** Called once a provider accepts a completion request with HTTP success (billable work started). */
   onProviderAccepted?: () => void;
+  /**
+   * Wall-clock an OpenRouter attempt leaves for a later provider on another
+   * origin. Defaults to INDEPENDENT_FALLBACK_RESERVE_MS; a profile whose
+   * fallback needs longer to answer raises it.
+   */
+  independentFallbackReserveMs?: number;
 }
 
 export interface LlmCallResult {
@@ -423,8 +430,47 @@ export function resolveProviderChain(opts: {
 // free. An operator who names it in LLM_REASONING_PROVIDER still gets it.
 const USER_TEXT_EXCLUDED_PROVIDERS: readonly LlmProviderName[] = ['openrouter-free-backup'];
 
+// The gemma free leg answered no user-text call from 2026-10-13 to 2026-12-08
+// (every call a 429), and an OpenRouter 402 (account out of credit) fails every
+// OpenRouter model at once, so user text falls back to the direct Anthropic
+// API right after the primary (#12181). Only callers without a customer AI
+// routing policy get this; a policy keeps its own chain and models.
+// Haiku answers a deduct-situation prompt in ~8.5s p50, ~12s p95: the same
+// ~3k-character answer as DeepSeek, at ~1.9x the tokens. So the completion
+// path leaves it 10s of the caller's budget, capping the paid leg at 12s of
+// deduct's 22s; 3 of 186 paid answers over three weeks took longer. The
+// stream has no wall-clock deadline and uses Sonnet.
+const USER_TEXT_FALLBACK_PROVIDER = 'anthropic' satisfies LlmProviderName;
+const USER_TEXT_FALLBACK_MODEL = 'claude-haiku-5-5';
+const USER_TEXT_STREAM_FALLBACK_MODEL = 'claude-sonnet-5-5';
+const USER_TEXT_FALLBACK_RESERVE_MS = 10_000;
+
 function fallbackProviders(provider: LlmProviderName, excluded: readonly LlmProviderName[]): LlmProviderName[] {
   return PROVIDER_CHAIN.filter((p) => p !== provider && !excluded.includes(p));
+}
+
+function userTextProviderOrder(provider: LlmProviderName): LlmProviderName[] {
+  const rest = fallbackProviders(provider, USER_TEXT_EXCLUDED_PROVIDERS);
+  return provider === USER_TEXT_FALLBACK_PROVIDER ? [provider, ...rest] : [provider, USER_TEXT_FALLBACK_PROVIDER, ...rest];
+}
+
+function resolveProfileProvider(providerEnv: string, defaultProvider: LlmProviderName): LlmProviderName {
+  const envProvider = process.env[providerEnv];
+  if (envProvider && PROVIDER_SET.has(envProvider)) return envProvider as LlmProviderName;
+  if (envProvider) console.warn(`[llm] ${providerEnv}="${envProvider}" is not a known provider; falling back to "${defaultProvider}"`);
+  return defaultProvider;
+}
+
+/** Model overrides for a profile: the operator's model for the primary, plus the user-text fallback model. */
+function profileModelOverrides(
+  provider: LlmProviderName,
+  model: string | undefined,
+  fallbackModel: string | null,
+): Partial<Record<LlmProviderName, string>> | undefined {
+  const overrides: Partial<Record<LlmProviderName, string>> = {};
+  if (fallbackModel && provider !== USER_TEXT_FALLBACK_PROVIDER) overrides[USER_TEXT_FALLBACK_PROVIDER] = fallbackModel;
+  if (model) overrides[provider] = model;
+  return Object.keys(overrides).length > 0 ? overrides : undefined;
 }
 
 function callLlmProfile(
@@ -432,19 +478,15 @@ function callLlmProfile(
   providerEnv: string,
   modelEnv: string,
   defaultProvider: LlmProviderName,
-  excluded: readonly LlmProviderName[] = [],
+  userText = false,
 ): Promise<LlmCallResult | null> {
-  const envProvider = process.env[providerEnv];
-  const provider = (envProvider && PROVIDER_SET.has(envProvider) ? envProvider : (() => {
-    if (envProvider) console.warn(`[llm] ${providerEnv}="${envProvider}" is not a known provider; falling back to "${defaultProvider}"`);
-    return defaultProvider;
-  })()) as LlmProviderName;
-  const model = process.env[modelEnv];
-  const remaining = fallbackProviders(provider, excluded);
+  const provider = resolveProfileProvider(providerEnv, defaultProvider);
+  const withFallback = userText && !opts.routingPolicy;
   return callLlm({
+    ...(withFallback && getAnthropicApiKey() ? { independentFallbackReserveMs: USER_TEXT_FALLBACK_RESERVE_MS } : {}),
     ...opts,
-    providerOrder: [provider, ...remaining],
-    modelOverrides: model ? { [provider]: model } as Partial<Record<LlmProviderName, string>> : undefined,
+    providerOrder: userText ? userTextProviderOrder(provider) : [provider, ...fallbackProviders(provider, [])],
+    modelOverrides: profileModelOverrides(provider, process.env[modelEnv], withFallback ? USER_TEXT_FALLBACK_MODEL : null),
   });
 }
 
@@ -462,7 +504,7 @@ export const callLlmTool = (opts: Omit<LlmCallOptions, 'providerOrder' | 'modelO
  * budget on hidden reasoning tokens and return empty content (#4983).
  */
 export const callLlmReasoning = (opts: Omit<LlmCallOptions, 'providerOrder' | 'modelOverrides'>) =>
-  callLlmProfile({ enableReasoning: true, ...opts }, 'LLM_REASONING_PROVIDER', 'LLM_REASONING_MODEL', 'openrouter', USER_TEXT_EXCLUDED_PROVIDERS);
+  callLlmProfile({ enableReasoning: true, ...opts }, 'LLM_REASONING_PROVIDER', 'LLM_REASONING_MODEL', 'openrouter', true);
 
 // enableReasoning defaults to ON here (the stream is the reasoning profile);
 // a caller with a small max_tokens budget opts out, as callLlmReasoning
@@ -486,16 +528,13 @@ export type LlmStreamOptions = Omit<LlmCallOptions, 'stripThinkingTags' | 'valid
  * Returns null if no provider is available.
  */
 export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<Uint8Array> {
-  const envProvider = process.env.LLM_REASONING_PROVIDER;
-  const provider = (envProvider && PROVIDER_SET.has(envProvider) ? envProvider : 'openrouter') as LlmProviderName;
-  const model = process.env.LLM_REASONING_MODEL;
-  const remaining = fallbackProviders(provider, USER_TEXT_EXCLUDED_PROVIDERS);
+  const provider = resolveProfileProvider('LLM_REASONING_PROVIDER', 'openrouter');
   const providerOrder = opts.routingPolicy
     ? resolveProviderChain({ routingPolicy: opts.routingPolicy })
-    : [provider, ...remaining];
-  const modelOverrides = model && !opts.routingPolicy
-    ? { [provider]: model } as Partial<Record<LlmProviderName, string>>
-    : undefined;
+    : userTextProviderOrder(provider);
+  const modelOverrides = opts.routingPolicy
+    ? undefined
+    : profileModelOverrides(provider, process.env.LLM_REASONING_MODEL, USER_TEXT_STREAM_FALLBACK_MODEL);
 
   const {
     messages: rawMessages,
@@ -794,6 +833,7 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
     retryOnLengthLimit = false,
     signal: clientSignal,
     onProviderAccepted,
+    independentFallbackReserveMs = INDEPENDENT_FALLBACK_RESERVE_MS,
   } = opts;
 
   let messages = rawMessages;
@@ -867,7 +907,7 @@ export async function callLlm(opts: LlmCallOptions): Promise<LlmCallResult | nul
             && new URL(laterCreds.apiUrl).origin !== new URL(creds.apiUrl).origin;
         });
       const reservedMs = hasIndependentFallback
-        ? Math.min(INDEPENDENT_FALLBACK_RESERVE_MS, Math.max(0, remainingMs - 1))
+        ? Math.min(independentFallbackReserveMs, Math.max(0, remainingMs - 1))
         : 0;
       const availableAttemptMs = remainingMs - reservedMs;
       if (availableAttemptMs <= 0) continue;
