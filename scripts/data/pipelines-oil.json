@@ -1267,16 +1267,16 @@
         "lon": 48.13
       },
       "evidence": {
-        "physicalState": "reduced",
+        "physicalState": "offline",
         "physicalStateSource": "press",
         "operatorStatement": {
-          "text": "Energy Intelligence reported on 16 November 2026 that Neutral Zone oil output averaged 274,000 bpd in Q1 2026, down from 311,000 bpd in 2025 and below the ~500,000 bpd combined zone nameplate.",
-          "url": "https://www.energyintel.com/wcod/country-profile/neutral-zone",
-          "date": "2026-11-16"
+          "text": "The IEA Oil Market Report of 17 June 2026 stated that Neutral Zone production, shared equally between Saudi Arabia and Kuwait, remains shut-in.",
+          "url": "https://iea.blob.core.windows.net/assets/51c76f0c-a266-4918-9e67-b0705fef95d6/-17JUN2026__OilMarketReport.pdf",
+          "date": "2026-06-17"
         },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-11-16T00:00:00Z",
+        "lastEvidenceUpdate": "2026-06-17T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.7
       }
@@ -1374,7 +1374,11 @@
       "evidence": {
         "physicalState": "offline",
         "physicalStateSource": "press",
-        "operatorStatement": null,
+        "operatorStatement": {
+          "text": "ZAXID.NET reported on 31 March 2026 that Ukrtransnafta's Brody pumping station, which pumps crude for trunk lines including Odesa–Brody, stopped working after being damaged by shelling, and that it is to be partially repaired.",
+          "url": "https://zaxid.net/ukrayina_chastkovo_vidremontuye_poshkodzhenu_obstrilami_naftoperekachuvalnu_stantsiyu_v_brodah_n1633811",
+          "date": "2026-03-31"
+        },
         "commercialState": "expired",
         "sanctionRefs": [
           {
@@ -1384,7 +1388,7 @@
             "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32022R0879"
           }
         ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-03-31T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.8
       }
@@ -1680,7 +1684,7 @@
         "physicalState": "reduced",
         "physicalStateSource": "press",
         "operatorStatement": {
-          "text": "Sputnik Azerbaijan reported on 16 October 2026 that Azerbaijan is considering using the underutilized Baku-Novorossiysk pipeline in reverse to receive Russian crude for domestic refineries.",
+          "text": "Sputnik Azerbaijan reported on 16 October 2026 that Azerbaijan may use the Baku–Novorossiysk pipeline in reverse to receive Russian crude for its refineries.",
           "url": "https://az.sputniknews.ru/20261016/azerbaydzhan-mozhet-prinyat-neft-iz-rf-na-svoi-npz-po-truboprovodu-baku--novorossiysk-474429364.html",
           "date": "2026-10-16"
         },
@@ -1722,7 +1726,7 @@
         "physicalState": "reduced",
         "physicalStateSource": "press",
         "operatorStatement": {
-          "text": "Nacion Llanera reported on 11 August 2026 that Colombian troops neutralized an illegal ELN tap on the Cano Limon-Covenas pipeline, following Cenit emergency activations after attacks in January and July 2026.",
+          "text": "Nación Llanera reported on 11 August 2026 that Colombian Army troops deactivated an illegal connection on the Caño Limón–Coveñas pipeline.",
           "url": "https://nacionllanera.com/ejercito-desactiva-conexion-ilegal-en-cano-limon-covenas/",
           "date": "2026-08-11"
         },
@@ -2037,7 +2041,7 @@
         "physicalState": "reduced",
         "physicalStateSource": "press",
         "operatorStatement": {
-          "text": "Iran International reported on 2 October 2026 that northern Caspian oil swaps via Neka remain limited and cannot replace Persian Gulf crude export infrastructure.",
+          "text": "Iran International reported on 2 October 2026 that Caspian crude swap volumes through Neka peaked at about 110,000 barrels per day in June 2006, fell to almost zero by 2011 and did not subsequently resume at scale.",
           "url": "https://www.iranintl.com/en/202609305707",
           "date": "2026-10-02"
         },
@@ -2490,16 +2494,16 @@
         "lon": -99.13
       },
       "evidence": {
-        "physicalState": "reduced",
+        "physicalState": "flowing",
         "physicalStateSource": "press",
         "operatorStatement": {
-          "text": "Infobae reported on 4 November 2026 that Pemex and federal authorities dismantled another clandestine fuel tap on the Tuxpan-Azcapotzalco products pipeline in Ecatepec, following similar seizures in September and October 2026.",
-          "url": "https://www.infobae.com/mexico/2026/11/04/descubren-toma-clandestina-de-pemex-en-ecatepec-almacenaban-combustible-en-una-nave-industrial/",
-          "date": "2026-11-04"
+          "text": "Canal tu opinión reported on 7 November 2026, citing La Jornada, that Pemex staff found and sealed a clandestine tap at km 289+300 of the Tuxpan–Azcapotzalco products pipeline in Ecatepec on 3 November 2026 after detecting a variation in the pipeline's flow.",
+          "url": "https://canaltuopinion.com/hallan-conexion-ilegal-al-poliducto-tuxpan-azcapotzalco-dentro-de-una-bodega-en-ecatepec/",
+          "date": "2026-11-07"
         },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-11-04T00:00:00Z",
+        "lastEvidenceUpdate": "2026-11-07T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.68
       }

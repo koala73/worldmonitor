@@ -1305,15 +1305,15 @@
         "physicalState": "reduced",
         "physicalStateSource": "press",
         "operatorStatement": {
-          "text": "Business Upturn reported on 28 September 2026, citing Nomura and UBS, that Petronet's 5 Mtpa Kochi LNG terminal runs at roughly 25% utilization due to incomplete inland pipeline connectivity, with the Kochi-Mangaluru-Bengaluru link expected by March 2027.",
-          "url": "https://businessupturn.com/finance/stock-market/brokerages/petronet-lng-shares-nomura-ubs-kochi-terminal-utilisation-targets/",
-          "date": "2026-09-28"
+          "text": "DSIJ reported on 4 November 2026, summarising a brokerage report, that Petronet's Kochi terminal utilisation was about 23 per cent in July–September 2026, with volumes expected to improve after the Kochi–Bengaluru pipeline is completed by the end of March 2027.",
+          "url": "https://insights.dsij.in/markets/reports/report-details/petronet-lng-ltd/46026",
+          "date": "2026-11-04"
         },
         "commercialState": "under_contract",
         "sanctionRefs": [],
         "fillDisclosed": false,
         "fillSource": null,
-        "lastEvidenceUpdate": "2026-09-28T00:00:00Z",
+        "lastEvidenceUpdate": "2026-11-04T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.78
       }
@@ -1426,17 +1426,17 @@
       "capacityMtpa": 22.5, "workingCapacityUnit": "Mtpa", "inService": 1999,
       "evidence": {
         "physicalState": "reduced",
-        "physicalStateSource": "press",
+        "physicalStateSource": "operator",
         "operatorStatement": {
-          "text": "ThisDay reported on 22 November 2026 that Nigeria LNG runs six trains while Train 7 is 95% complete, and that feedgas constraints still need sustained attention.",
-          "url": "https://www.thisdaylive.com/2026/11/22/nmdpra-backs-nlngs-30m-tonne-capacity-expansion/",
-          "date": "2026-11-22"
+          "text": "MSME Africa reported on 30 November 2026 that Nigeria LNG operates six production trains with 22 million tonnes per annum of installed capacity, and that its managing director acknowledged that feedgas constraints and infrastructure challenges remained important issues.",
+          "url": "https://msmeafricaonline.com/as-cooking-gas-hits-%E2%82%A61700-kg-nlng-reveals-where-its-lpg-goes/",
+          "date": "2026-11-30"
         },
         "commercialState": "under_contract",
         "sanctionRefs": [],
         "fillDisclosed": false,
         "fillSource": null,
-        "lastEvidenceUpdate": "2026-11-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-11-30T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.8
       }
@@ -1553,7 +1553,29 @@
       "id": "jose-terminal-ve", "name": "José Antonio Anzoátegui Petroindustrial Complex", "operator": "PDVSA",
       "facilityType": "crude_tank_farm", "country": "VE", "location": { "lat": 10.15, "lon": -64.80 },
       "capacityMb": 50, "workingCapacityUnit": "Mb", "inService": 1986,
-      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": "PDVSA output collapse since 2017; sanctions + infrastructure degradation limit throughput (OFAC-designated).", "commercialState": "suspended", "sanctionRefs": [{ "authority": "US", "listId": "OFAC SDN (PDVSA, Jan 2019)", "date": "2019-01-28", "url": "https://ofac.treasury.gov/recent-actions/20190128_33" }], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.75 }
+      "evidence": {
+        "physicalState": "operational",
+        "physicalStateSource": "press",
+        "operatorStatement": {
+          "text": "Baird Maritime, republishing Reuters, reported on 21 August 2026 that the Jose port handles about 70 per cent of Venezuela's oil exports, with interruptions this year from equipment malfunctions, quality issues and power outages.",
+          "url": "https://www.bairdmaritime.com/shipping/tankers/feature-venezuela-oil-export-boom-capped-by-decaying-port-terminals",
+          "date": "2026-08-21"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [
+          {
+            "authority": "US",
+            "listId": "OFAC SDN (PDVSA, Jan 2019)",
+            "date": "2019-01-28",
+            "url": "https://ofac.treasury.gov/recent-actions/20190128_33"
+          }
+        ],
+        "fillDisclosed": false,
+        "fillSource": null,
+        "lastEvidenceUpdate": "2026-08-21T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.75
+      }
     },
     "santos-br": {
       "id": "santos-br", "name": "Port of Santos Petroleum Tank Farm (Transpetro/Alemoa)", "operator": "Transpetro / Stolthaven / Adonai Química",
@@ -1598,7 +1620,22 @@
       "id": "es-sider-ly", "name": "Es Sider Crude Oil Terminal", "operator": "Waha Oil Company (NOC Libya / ConocoPhillips / Total / Hess JV)",
       "facilityType": "crude_tank_farm", "country": "LY", "location": { "lat": 30.62, "lon": 18.35 },
       "capacityMb": 8, "workingCapacityUnit": "Mb", "inService": 1961,
-      "evidence": { "physicalState": "reduced", "physicalStateSource": "press", "operatorStatement": "Libya Oil Crescent terminals (Es Sider, Ras Lanuf, Zueitina, Brega) face recurrent NOC force-majeure declarations tied to political blockades.", "commercialState": "under_contract", "sanctionRefs": [], "fillDisclosed": false, "fillSource": null, "lastEvidenceUpdate": "2026-04-22T00:00:00Z", "classifierVersion": "v1", "classifierConfidence": 0.72 }
+      "evidence": {
+        "physicalState": "operational",
+        "physicalStateSource": "press",
+        "operatorStatement": {
+          "text": "Argus Crude reported on 2 November 2026 that Libyan Es Sider made up around one-third of Croatia's Omisalj crude imports so far in 2026, according to Vortexa and Kpler, and that a preliminary loading programme plans Es Sider exports at 364,000 b/d on 19 cargoes in November.",
+          "url": "https://view.argusmedia.com/rs/584-BUW-606/images/Argus%20Crude%20(2026-11-02).pdf",
+          "date": "2026-11-02"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "fillDisclosed": false,
+        "fillSource": null,
+        "lastEvidenceUpdate": "2026-11-02T00:00:00Z",
+        "classifierVersion": "v1",
+        "classifierConfidence": 0.72
+      }
     },
     "ras-lanuf-ly": {
       "id": "ras-lanuf-ly", "name": "Ras Lanuf Crude Oil Terminal", "operator": "Harouge Oil Operations (NOC Libya / Petro-Canada successor)",
