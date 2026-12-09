@@ -231,6 +231,14 @@ export const MARKETING_IGNORE_ERRORS: RegExp[] = [
   // `tests/pro-sentry-filter-policy.test.mts` pins that no first-party source
   // on this surface touches `ethereum.selectedAddress`.
   /evaluating 'window\.ethereum\.selectedAddress = undefined'/,
+  // Brave iOS is built on Firefox iOS, which injects reader-mode and helper
+  // scripts under `window.__firefox__`. Both observed WebKit shapes land on
+  // document line 1 (WORLDMONITOR-16Z regression and WORLDMONITOR-1K0). The
+  // dashboard drops `/__firefox__/`; this marketing rule keys on both WebKit
+  // phrasings so a first-party message mentioning the word still reports, and
+  // `tests/pro-sentry-filter-policy.test.mts` pins the surface as
+  // `__firefox__`-free.
+  /\(evaluating 'window\.__firefox__\.[\w$]+(?:\.[\w$]+)*'\)$|^(?:ReferenceError: )?Can't find variable: __firefox__$/,
   // Meta's in-app browser (Instagram / Facebook on iOS) injects a script that
   // reads `window._META.<flag>` before its own `_META` namespace exists.
   // WORLDMONITOR-1G0 is the shape: Instagram / iOS on `/`, a TypeError whose
