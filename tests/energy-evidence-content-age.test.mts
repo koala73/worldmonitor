@@ -238,16 +238,16 @@ describe('curated storage facility identity and dated evidence (#12248)', () => 
     assert.equal(f.inService, 1961);
     assert.equal(f.evidence.physicalState, 'operational');
     assert.equal(f.evidence.physicalStateSource, 'regulator');
-    assert.equal(f.evidence.commercialState, 'under_contract');
+    assert.equal(f.evidence.commercialState, 'unknown');
     assert.equal(typeof f.evidence.operatorStatement, 'object');
     assert.ok(f.evidence.operatorStatement !== null);
     assert.equal(
       f.evidence.operatorStatement.url,
-      'https://www.portofventspils.lv/en/port-services/terminals/vitol-terminal-latvia/',
+      'https://www.portofventspils.lv/en/for-media/vitol-terminal-latvia-introduces-new-aniline-transshipment-service/',
     );
-    assert.equal(f.evidence.operatorStatement.date, '2026-10-27');
+    assert.equal(f.evidence.operatorStatement.date, '2024-11-12');
     assert.doesNotMatch(f.evidence.operatorStatement.text, /\b2010\b/);
-    assert.equal(f.evidence.lastEvidenceUpdate, '2026-10-27T00:00:00Z');
+    assert.equal(f.evidence.lastEvidenceUpdate, '2024-11-12T00:00:00Z');
     assert.equal(
       deriveStoragePublicBadge(f.evidence, Date.parse('2026-12-09T00:00:00Z')),
       'operational',

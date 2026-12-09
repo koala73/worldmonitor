@@ -1734,15 +1734,15 @@
         "physicalState": "operational",
         "physicalStateSource": "regulator",
         "operatorStatement": {
-          "text": "Freeport of Ventspils Authority (updated 27 October 2026) lists Vitol Terminal Latvia (in service since 1961) as operating in Ventspils, receiving, storing, and transshipping crude oil, white oil products, liquid chemicals, and spirits with a 1,195,000 m³ tank park (~7.5 Mb).",
-          "url": "https://www.portofventspils.lv/en/port-services/terminals/vitol-terminal-latvia/",
-          "date": "2026-10-27"
+          "text": "Freeport of Ventspils Authority reported on 12 November 2024 that SIA Vitol Terminal Latvia (formerly Ventspils Nafta Terminal) remains actively operating and expanding cargo handling services, adding aniline storage and transshipment (up to 15,000 tons/year) and commissioning a 400 kW on-site solar park.",
+          "url": "https://www.portofventspils.lv/en/for-media/vitol-terminal-latvia-introduces-new-aniline-transshipment-service/",
+          "date": "2024-11-12"
         },
-        "commercialState": "under_contract",
+        "commercialState": "unknown",
         "sanctionRefs": [],
         "fillDisclosed": false,
         "fillSource": null,
-        "lastEvidenceUpdate": "2026-10-27T00:00:00Z",
+        "lastEvidenceUpdate": "2024-11-12T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.8
       }
