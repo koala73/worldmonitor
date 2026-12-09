@@ -21,10 +21,14 @@
 //   --answer-model <id>   sets LLM_REASONING_MODEL for answer mode.
 //   --out <file>          write one JSON row per question.
 //   --pool <count>        questions in flight at once (default 4).
-//   --drop-keys <regex>   answer a single-key Redis read of a matching key as
-//                         a miss. A dataset block then takes its "did not
-//                         load" path (every key dropped) or its partial path
-//                         (one key of several), so those can be judged too.
+//   --drop-keys <regex>   answer a Redis read of a matching key as a miss,
+//                         alone or inside a pipeline. A dataset block then
+//                         takes its "did not load" path (every key dropped)
+//                         or its partial path (one key of several), so those
+//                         can be judged too.
+//   --stall-keys <regex>  hold a Redis read of a matching key for 4 seconds.
+//                         A block that runs a handler then runs out of its
+//                         3 second budget and takes its "did not load" path.
 //
 // Production Redis is read-only here. Every Upstash request passes a guard
 // that forwards read commands and answers a write locally without sending it.
@@ -67,7 +71,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { loadEnvFile } from './_seed-utils.mjs';
-import { createEvalFetchGuard, fieldHit } from './lib/eval-analyst-redis-guard.mts';
+import { createEvalFetchGuard, fieldHit, STALL_READ_MS } from './lib/eval-analyst-redis-guard.mts';
 
 const { values } = parseArgs({
   options: {
@@ -81,6 +85,7 @@ const { values } = parseArgs({
     out: { type: 'string' },
     pool: { type: 'string', default: '4' },
     'drop-keys': { type: 'string' },
+    'stall-keys': { type: 'string' },
   },
 });
 if (values.mode !== 'route' && values.mode !== 'answer') throw new Error('--mode must be route or answer');
@@ -105,6 +110,7 @@ if (!redisUrl || !redisToken) throw new Error('UPSTASH_REDIS_REST_URL and UPSTAS
 // ── Read-only Redis guard ────────────────────────────────────────────────────
 
 const dropKeys = values['drop-keys'] ? new RegExp(values['drop-keys']) : null;
+const stallKeys = values['stall-keys'] ? new RegExp(values['stall-keys']) : null;
 const realFetch = globalThis.fetch;
 // Set while the baseline checkout assembles a context. A baseline that has a
 // router of its own must not add its calls to the measured checkout's timings.
@@ -113,6 +119,7 @@ const fetchGuard = createEvalFetchGuard({
   redisUrl,
   realFetch,
   dropKeys,
+  stallKeys,
   isBaseline: () => Boolean(baselineCall.getStore()),
 });
 globalThis.fetch = fetchGuard.fetch;
@@ -321,7 +328,7 @@ const unreachable = inClass('gap').filter((r) => !battery.find((q) => q.id === r
 if (unreachable.length) console.log(`Gap questions with no block yet where the router still picked a tool: ${ratio(unreachable.filter((r) => r.picked.length > 0).length, unreachable.length)}`);
 const misses = out.filter((r) => r.pickHit === false || (r.reach === false && battery.find((q) => q.id === r.id)?.blocks));
 for (const row of misses) console.log(`  miss ${row.id}: picked ${row.picked.join(',') || 'nothing'}, blocks ${(row.blocks as string[]).join(',') || 'none'}`);
-const { blockedWrites, droppedReads, routerCallMs, routerCallErrors } = fetchGuard.getStats();
+const { blockedWrites, droppedReads, stalledReads, routerCallMs, routerCallErrors } = fetchGuard.getStats();
 if (routerCallMs.length) console.log(`Routing model response time: p50 ${quantile(routerCallMs, 0.5)} ms, p90 ${quantile(routerCallMs, 0.9)} ms (${routerCallMs.length} ok calls${routerCallErrors ? `, ${routerCallErrors} failed/aborted` : ''})`);
 else if (routerCallErrors) console.log(`Routing model calls failed/aborted: ${routerCallErrors}`);
 const contextMs = out.map((r) => r.contextMs as number);
@@ -336,6 +343,7 @@ const promptChars = out.map((r) => r.promptChars as number);
 console.log(`Prompt size: p50 ${quantile(promptChars, 0.5)} chars, max ${Math.max(...promptChars)} chars`);
 console.log(`Redis writes answered locally and not sent: ${blockedWrites}`);
 if (dropKeys) console.log(`Redis reads answered as a miss by --drop-keys: ${droppedReads}`);
+if (stallKeys) console.log(`Redis reads held for ${STALL_READ_MS} ms by --stall-keys: ${stalledReads}`);
 
 if (values.out) writeFileSync(values.out, `${JSON.stringify(out, null, 2)}\n`);
 

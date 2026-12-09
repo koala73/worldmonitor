@@ -146,6 +146,30 @@ describe('eval-analyst-battery read-only Redis guard (#12102)', () => {
     assert.equal(guard.getStats().blockedWrites, 0);
   });
 
+  it('holds a read of a --stall-keys key, alone or in a pipeline, and still forwards it', async () => {
+    const forwarded: string[] = [];
+    const realFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      forwarded.push(String(init?.body ?? (input instanceof Request ? input.url : String(input))));
+      return new Response(JSON.stringify(init?.body ? [{ result: '"live"' }] : { result: '"live"' }), { status: 200 });
+    }) as typeof fetch;
+    const guard = createEvalFetchGuard({ redisUrl: REDIS_URL, realFetch, stallKeys: /energy:shock:/, stallMs: 40 });
+    const timed = async (run: () => Promise<Response>) => {
+      const started = performance.now();
+      const res = await run();
+      return { ms: performance.now() - started, body: await res.json() };
+    };
+
+    const single = await timed(() => guard.fetch('https://prod-redis.upstash.io/get/energy%3Ashock%3Av2%3AJP'));
+    assert.ok(single.ms >= 35, `single read held ${single.ms} ms`);
+    assert.deepEqual(single.body, { result: '"live"' });
+    const pipeline = await timed(() => guard.fetch('https://prod-redis.upstash.io/pipeline', { method: 'POST', body: JSON.stringify([['GET', 'energy:shock:v2:JP']]) }));
+    assert.ok(pipeline.ms >= 35, `pipeline read held ${pipeline.ms} ms`);
+    const other = await timed(() => guard.fetch('https://prod-redis.upstash.io/get/market%3Acot%3Av1'));
+    assert.ok(other.ms < 35, `an unmatched read was held ${other.ms} ms`);
+    assert.equal(forwarded.length, 3);
+    assert.equal(guard.getStats().stalledReads, 2);
+  });
+
   it('tracks ok router call latencies separately from failed/aborted calls and ignores baseline calls', async () => {
     let baseline = false;
     let call = 0;

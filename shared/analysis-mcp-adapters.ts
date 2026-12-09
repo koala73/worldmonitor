@@ -19,9 +19,16 @@ import {
 } from './entity-extraction-core.js';
 import {
   GEO_CONVERGENCE_WINDOW_MS,
+  GeoConvergenceEngine,
   type GeoEventInput,
   type GeoPlaceDatasets,
 } from './analysis-geo-convergence';
+import {
+  computeEscalationScore,
+  countMilitaryNearHotspot,
+  type EscalationComponents,
+} from './analysis-hotspot-escalation';
+import { getHotspotCountryScore } from './hotspot-country-map';
 import type {
   CountrySignalCluster,
   FocalClusterInput,
@@ -35,7 +42,7 @@ import type {
   TheaterActivity,
   TheaterPostureSummary,
 } from './analysis-military-surge';
-import { CONFLICT_ZONES, INTEL_HOTSPOTS, STRATEGIC_WATERWAYS } from './geo-data';
+import { CONFLICT_ZONES, INTEL_HOTSPOTS, STRATEGIC_WATERWAYS, type EscalationTrend, type Hotspot } from './geo-data';
 import {
   asArray,
   asRecord,
@@ -630,4 +637,88 @@ export function surgeHistoryToActivityHistory(payload: unknown): Map<string, The
   }
 
   return history;
+}
+
+// ---------------------------------------------------------------------------
+// Hotspot escalation
+// ---------------------------------------------------------------------------
+
+/** The five seeded feeds a server-side hotspot escalation reading is scored from. A feed that did not load is null. */
+export interface HotspotEscalationFeeds {
+  insights: unknown;
+  riskScores: unknown;
+  militaryFlights: unknown;
+  unrest: unknown;
+  earthquakes: unknown;
+}
+
+export interface HotspotEscalationReading {
+  hotspotId: string;
+  name: string;
+  lat: number;
+  lon: number;
+  staticBaseline: number;
+  dynamicScore: number;
+  combinedScore: number;
+  components: EscalationComponents;
+  trend: EscalationTrend;
+}
+
+/**
+ * The dashboard escalation engine over seeded feeds, highest composite first.
+ * A server has no browser session, so breaking-news flags, news velocity,
+ * score history and vessel positions are scored as absent.
+ */
+export function scoreHotspotEscalation(
+  feeds: HotspotEscalationFeeds,
+  now: number,
+  targets: readonly Hotspot[] = INTEL_HOTSPOTS,
+): HotspotEscalationReading[] {
+  const clusters = insightsToFocalClusters(feeds.insights);
+  const ciiLookup = riskScoresToCiiLookup(feeds.riskScores);
+  const flights = militaryFlightsToSurgeInputs(feeds.militaryFlights);
+
+  const geoEngine = new GeoConvergenceEngine({ now: () => now });
+  geoEngine.ingestEvents(unrestEventsToGeoEvents(feeds.unrest, { now }), 'protest');
+  geoEngine.ingestEvents(militaryFlightsToGeoEvents(feeds.militaryFlights, { now }), 'military_flight');
+  geoEngine.ingestEvents(earthquakesToGeoEvents(feeds.earthquakes, { now }), 'earthquake');
+
+  const scored = targets.map((hotspot) => {
+    const keywords = (hotspot.keywords ?? []).map((keyword) => keyword.toLowerCase());
+    const matchesKeyword = (title: string) => {
+      const lower = title.toLowerCase();
+      return keywords.some((keyword) => lower.includes(keyword));
+    };
+    const newsMatches = clusters.filter(
+      (cluster) => matchesKeyword(cluster.primaryTitle) || (cluster.allItems ?? []).some((item) => matchesKeyword(item.title)),
+    ).length;
+    const nearby = geoEngine.alertsNear(hotspot.lat, hotspot.lon, 300);
+    const ciiScore = getHotspotCountryScore(hotspot.id, ciiLookup);
+    const score = computeEscalationScore(
+      hotspot,
+      {
+        newsMatches,
+        hasBreaking: false,
+        newsVelocity: 0,
+        ciiScore,
+        geoAlertScore: nearby?.score ?? 0,
+        geoAlertTypes: nearby?.types ?? 0,
+        flightsNearby: countMilitaryNearHotspot(hotspot, flights, []).flights,
+        vesselsNearby: 0,
+      },
+      { now, previousHistory: [] },
+    );
+    return {
+      hotspotId: score.hotspotId,
+      name: hotspot.name,
+      lat: hotspot.lat,
+      lon: hotspot.lon,
+      staticBaseline: score.staticBaseline,
+      dynamicScore: score.dynamicScore,
+      combinedScore: score.combinedScore,
+      components: score.components,
+      trend: score.trend,
+    };
+  });
+  return scored.sort((a, b) => b.combinedScore - a.combinedScore || b.dynamicScore - a.dynamicScore);
 }

@@ -474,7 +474,7 @@ export function buildMilitaryPosture(data: unknown, activity: unknown, input: Da
 
 // ── Chokepoints ──────────────────────────────────────────────────────────────
 
-interface ChokepointName { id: string; name: string; aliases: readonly string[] }
+export interface ChokepointName { id: string; name: string; aliases: readonly string[] }
 
 /** The 13 tracked chokepoints (ids match shared/geo-data.ts STRATEGIC_WATERWAYS). */
 export const CHOKEPOINTS: readonly ChokepointName[] = [
@@ -1481,6 +1481,20 @@ export interface DatasetRead {
 
 export type DatasetReader = (key: string) => Promise<DatasetRead>;
 
+/** What a block may read of the question to name its payloads. */
+export interface DatasetSourceInput {
+  /** The places the question names, or null when it names none. */
+  scope: GeoScope | null;
+  /** The question, normalized with `normalizePhrase` and space-padded. */
+  question: string;
+  /** The question as asked. Normalizing turns "12.5%" into "12 5 percent". */
+  rawQuestion: string;
+  nowMs: number;
+}
+
+/** A computed payload may take this long before its block reports it as not loaded. */
+export const DATASET_COMPUTE_BUDGET_MS = 3_000;
+
 export type DatasetFailureInput = Pick<DatasetBuildInput, 'scope' | 'question'>;
 
 /** One block: the payloads it reads and the section it renders from them. */
@@ -1494,12 +1508,22 @@ export interface DatasetBlockDefinition {
   /**
    * One entry per payload `build` receives. An entry that is a list is read
    * in order and stops at the first key that exists, so a fallback costs a
-   * second read only when the first key is missing.
+   * second read only when the first key is missing. A dataset stored under
+   * one key per country or chokepoint names its keys from `input`.
    */
-  keys: (nowMs: number) => ReadonlyArray<string | readonly string[]>;
+  keys: (nowMs: number, input: DatasetSourceInput) => ReadonlyArray<string | readonly string[]>;
   /**
-   * What each payload carries, one name per `keys` entry, for a dataset read
-   * from several keys: when one fails and the rest load, the section names it.
+   * A payload no single key holds: a scenario a server handler computes, a
+   * set read through a pipeline. `build` receives its result after the
+   * `keys` payloads. Null, a throw, or a result later than
+   * `DATASET_COMPUTE_BUDGET_MS` is a failed read, the same as a key that
+   * could not be read.
+   */
+  compute?: (input: DatasetSourceInput) => Promise<unknown>;
+  /**
+   * What each payload carries, one name per `keys` entry and then one for
+   * `compute`, for a dataset read from several sources: when one fails and
+   * the rest load, the section names it.
    */
   parts?: readonly string[];
   /**
@@ -1896,6 +1920,29 @@ async function readFirst(read: DatasetReader, chain: readonly string[]): Promise
   return last;
 }
 
+/** A block's computed payload as a read: a hit, or an error when it is null, throws or outlives its budget. */
+async function computeRead(def: DatasetBlockDefinition, source: DatasetSourceInput): Promise<DatasetRead> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const data = await Promise.race([
+      def.compute!(source),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => {
+          console.warn(`[chat-analyst] dataset block ${def.id}: computed payload passed ${DATASET_COMPUTE_BUDGET_MS} ms`);
+          resolve(null);
+        }, DATASET_COMPUTE_BUDGET_MS);
+      }),
+    ]);
+    return data === null || data === undefined ? { status: 'error', data: null, fetchedAt: null } : { status: 'hit', data, fetchedAt: null };
+  } catch (err) {
+    console.warn(`[chat-analyst] dataset block ${def.id}: computed payload failed:`, err instanceof Error ? err.message : String(err));
+    void captureSilentError(err, { tags: { route: 'intelligence/chat-analyst-datasets', step: 'dataset-block-compute', dataset: def.id } });
+    return { status: 'error', data: null, fetchedAt: null };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 function section(def: Pick<DatasetBlockDefinition, 'title' | 'panels' | 'layers'>, body: string): string {
   const where = datasetLocation(def);
   return `${DATASET_SECTION_PREFIX}${def.title}\n${body}${where ? `\nIn World Monitor: ${where}.` : ''}`;
@@ -1954,12 +2001,16 @@ export async function loadAnalystDatasetBlocks(input: LoadDatasetBlocksInput): P
   return Promise.all(defs.map(async (def): Promise<AnalystDatasetBlock> => {
     let body: string | null = null;
     try {
-      const reads = await Promise.all(def.keys(nowMs).map((entry) => readFirst(read, typeof entry === 'string' ? [entry] : entry)));
+      const source: DatasetSourceInput = { scope, question, rawQuestion: input.question, nowMs };
+      const reads = await Promise.all([
+        ...def.keys(nowMs, source).map((entry) => readFirst(read, typeof entry === 'string' ? [entry] : entry)),
+        ...(def.compute ? [computeRead(def, source)] : []),
+      ]);
       const fetchedAt = reads.find((r) => r.status === 'hit' && r.fetchedAt)?.fetchedAt ?? null;
       body = def.build(reads.map((r) => (r.status === 'hit' ? r.data : null)), { scope, question, nowMs, fetchedAt });
       // One payload of several failed and the rest built a section: without
       // this line the missing part reads as "nothing to report".
-      const failed = reads.flatMap((r, i) => (r.status !== 'hit' && def.parts?.[i] ? [def.parts[i]!] : []));
+      const failed = [...new Set(reads.flatMap((r, i) => (r.status !== 'hit' && def.parts?.[i] ? [def.parts[i]!] : [])))];
       if (body !== null && failed.length) {
         body = `Not loaded for this answer: ${failed.join('; ')}. That is a loading failure, not a reading of zero: do not report it as "none" or "no new", and do not rebuild it from the other sections. Open the answer by saying that it could not be loaded. The lines below cover the rest of this dataset only.\n${body}`;
       }

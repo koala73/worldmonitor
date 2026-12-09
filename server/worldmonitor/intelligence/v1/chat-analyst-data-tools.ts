@@ -48,6 +48,32 @@ import {
   buildTechEvents,
   buildTemporalAnomalies,
 } from './chat-analyst-data-tool-builders-more';
+import {
+  CHOKEPOINT_DEPENDENCIES,
+  CONSUMER_PRICES,
+  ENERGY_SHOCK,
+  FOOD_STOCKS,
+  GOLD_MARKET,
+  GOOD_NEWS,
+  HOTSPOT_ESCALATION,
+  KEYWORD_SPIKES,
+  MINERAL_PRODUCTION,
+  OIL_TRADE,
+  TARIFFS,
+  buildChokepointDependencies,
+  buildConsumerPrices,
+  buildEnergyShock,
+  buildFoodStocks,
+  buildGoldMarket,
+  buildGoodNews,
+  buildHotspotEscalation,
+  buildKeywordSpikes,
+  buildMineralProduction,
+  buildOilTrade,
+  buildTariffs,
+  computeEnergyShock,
+  computeKeywordSpikes,
+} from './chat-analyst-data-tool-builders-rpc';
 
 export {
   buildAirQuality,
@@ -67,6 +93,19 @@ export {
   buildTemporalAnomalies,
   buildWeatherAlerts,
   fitRows,
+  buildChokepointDependencies,
+  buildConsumerPrices,
+  buildEnergyShock,
+  buildFoodStocks,
+  buildGoldMarket,
+  buildGoodNews,
+  buildHotspotEscalation,
+  buildKeywordSpikes,
+  buildMineralProduction,
+  buildOilTrade,
+  buildTariffs,
+  computeEnergyShock,
+  computeKeywordSpikes,
 };
 
 // ── Blocks only the router loads ─────────────────────────────────────────────
@@ -373,6 +412,69 @@ export const ANALYST_DATA_TOOLS: readonly AnalystDataTool[] = [
     catalog: 'Radiation dose-rate readings at monitoring sites, against each site\'s baseline',
     datasets: { readings: RADIATION },
   },
+  {
+    tool: 'get_food_stocks',
+    catalog: 'World grain and oilseed stocks from USDA estimates: ending stocks, stocks-to-use, production and consumption of wheat, corn, rice, soybeans, barley and palm oil. World totals only',
+    datasets: { world_balance: FOOD_STOCKS },
+  },
+  {
+    tool: 'get_mineral_production',
+    catalog: 'Which countries mine and refine critical minerals, with output and world share: cobalt, lithium, nickel, copper, rare earths, graphite, tungsten, gallium, helium, aluminum, bauxite, alumina',
+    datasets: { producers: MINERAL_PRODUCTION },
+  },
+  {
+    tool: 'get_gold_intelligence',
+    catalog: 'Gold market figures only: the gold price and its change, central-bank gold reserves and buying, the largest gold fund\'s holdings, and futures positioning. Not why gold behaves as it does',
+    datasets: { gold: GOLD_MARKET },
+  },
+  {
+    tool: 'get_consumer_prices',
+    catalog: 'Food and grocery prices: supermarket shelf prices and a basket index for the United Arab Emirates, and the FAO world food price index (cereals, vegetable oils, meat, dairy, sugar). Use it for any question about food prices, in any country',
+    datasets: { food_prices: CONSUMER_PRICES },
+  },
+  {
+    tool: 'get_tariff_averages',
+    catalog: 'Import tariff rates: the average tariff a country applies to imports, by year, for about 165 countries, and the effective United States tariff rate. Use it for any question about a tariff rate',
+    datasets: { tariffs: TARIFFS },
+  },
+  {
+    tool: 'get_oil_trade_series',
+    catalog: 'Oil trade volumes by country in barrels a day: how much crude a country imports, exports, produces and refines, its fuel demand, and which exporters supply it. No inventories, stockpiles or strategic reserves, and no prices',
+    datasets: { oil_trade: OIL_TRADE },
+  },
+  {
+    tool: 'get_chokepoint_dependencies',
+    catalog: 'Which countries depend on a named chokepoint for their imports, and for which commodities (Malacca, Hormuz, Suez, Bab el-Mandeb, Panama, Bosphorus, Gibraltar, Taiwan Strait, Cape of Good Hope). Not live ship traffic',
+    datasets: { dependencies: CHOKEPOINT_DEPENDENCIES },
+  },
+  {
+    tool: 'get_conflict_events',
+    catalog: 'Armed conflict deaths and events recorded by the Uppsala Conflict Data Program: how many were killed, events per month, which countries are at war, the newest recorded clashes',
+    datasets: { events: existing('conflictEvents') },
+  },
+  {
+    tool: 'get_positive_events',
+    catalog: 'Good news: positive, uplifting, science and nature headlines from good-news publishers',
+    datasets: { good_news: GOOD_NEWS },
+  },
+  {
+    tool: 'get_hotspot_escalation',
+    catalog: 'Escalation level, 1 to 5, of 29 watched geopolitical hotspots such as Tehran, Taipei, Kyiv and the Sahel: which are most escalated and what drives each level',
+    datasets: { levels: HOTSPOT_ESCALATION },
+  },
+  {
+    tool: 'get_keyword_spikes',
+    catalog: 'Which words and names are spiking in news headlines right now: terms in far more stories in the last 2 hours than usual',
+    datasets: { spikes: KEYWORD_SPIKES },
+  },
+  {
+    tool: 'compute_energy_shock',
+    catalog: 'What-if scenario: how a closure of Hormuz, Malacca, Suez or Bab el-Mandeb would hit one named country\'s oil, fuel and gas supply, and how long its stocks would last',
+    datasets: { scenario: ENERGY_SHOCK },
+  },
+  // Kept last. With twelve tools listed after it, the routing model added it to "Are there more US tankers and AWACS
+  // in the air than usual?" in 8 of 8 runs and once picked it alone, and its worldwide flight count was then given as
+  // the answer. Listed last, as it was before those twelve, that question picks military posture alone.
   {
     tool: 'get_temporal_anomalies',
     catalog: 'Whether worldwide activity is unusual against its normal baseline right now: news volume, military flights, vessel counts, vessel tracking gaps, fire detections',
