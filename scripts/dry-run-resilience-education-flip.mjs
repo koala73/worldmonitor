@@ -425,7 +425,7 @@ function matchedPairStatus(gap, minGap) {
   return gap >= minGap ? 'pass' : (gap > 0 ? 'near-flip' : 'inverted');
 }
 
-function evaluateGates(baseline, proposed, formula) {
+function evaluateGates(baseline, proposed, formula, cohorts = RESILIENCE_COHORTS) {
   const gates = [];
   const add = (id, name, status, detail, evidence = {}) => gates.push({ id, name, status, detail, evidence });
 
@@ -446,7 +446,7 @@ function evaluateGates(baseline, proposed, formula) {
     `max |delta| ${round2(maxDrift)} (${movers[0]?.countryCode ?? 'n/a'})`,
     { topMovers: movers.slice(0, 15).map((m) => ({ ...m, delta: round2(m.delta) })) });
 
-  const cohortShifts = RESILIENCE_COHORTS.map((cohort) => {
+  const cohortShifts = cohorts.map((cohort) => {
     const members = cohort.countryCodes.filter((cc) => b.has(cc));
     const shift = members.length
       ? median(members.map((cc) => p.get(cc))) - median(members.map((cc) => b.get(cc)))
@@ -838,9 +838,16 @@ export function validateEducationAcceptanceArtifact(artifact, { filename } = {})
     || !jsonEqual([...gate9CountryCodes].sort(), [...measurement.observedEducation].sort())) {
     throw new Error('gate 9 education cohort does not match observed score coverage');
   }
+  // Replay the August capture with the sanctions cohort at its recorded commit.
+  // New measurements use the current cohort, including subsequent policy reviews.
+  const cohorts = artifact.capture.harnessCommitSha === '465c3837cf51403e9eee1cf1afb5ca05b37e366c'
+    ? RESILIENCE_COHORTS.map((cohort) => cohort.id === 'sanctions-isolated'
+      ? { ...cohort, countryCodes: ['RU', 'BY', 'IR', 'KP', 'CU', 'VE', 'LY', 'MM'] }
+      : cohort)
+    : RESILIENCE_COHORTS;
   const recomputedResults = {
-    pc: [...evaluateGates(baseline, proposed, 'pc'), deriveRecordedExtractionCoverageGate(reportedGate9?.evidence)],
-    d6: evaluateGates(baseline, proposed, 'd6'),
+    pc: [...evaluateGates(baseline, proposed, 'pc', cohorts), deriveRecordedExtractionCoverageGate(reportedGate9?.evidence)],
+    d6: evaluateGates(baseline, proposed, 'd6', cohorts),
   };
   if (!jsonEqual(
     Object.fromEntries(Object.entries(reportedResults ?? {}).map(([formula, gates]) => [formula, projectAcceptanceGateOutcomes(gates)])),
