@@ -3806,13 +3806,83 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
       `the asked country's live score, movement and drivers must be in the block; got:\n${out}`);
   });
 
-  it('gives every asked country its drivers and live advisory, in the top 15 or not, and no other row', () => {
+  it('gives every asked country and the top-ranked country their drivers and live advisory, and keeps other rows short', () => {
     const payload = livePayload();
     payload.ciiScores[1] = ciiRow('RU', 89, { advisoryLevel: 'do-not-travel', advisoryProvenance: 'live' });
     const out = buildRiskScores(payload, ['RU', 'LB']);
+    assert.match(out, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1; score points: country baseline 12, drivers 1, boosts and floors such as war, displacement and travel advisories 77$/m, `top-ranked row must carry its breakdown; got:\n${out}`);
     assert.match(out, /^- Russia: 89\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1; score points: country baseline 12, drivers 1, boosts and floors such as war, displacement and travel advisories 76; travel advisory: do-not-travel$/m, `got:\n${out}`);
     assert.match(out, /^- Lebanon: 68\.0 \(falling, -5 vs 24h ago\); drivers: unrest 49, conflict 25, security 25, information 0; score points: country baseline 16, drivers 15, boosts and floors such as war, displacement and travel advisories 37; travel advisory: do-not-travel$/m, `got:\n${out}`);
-    assert.match(out, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\)$/m, 'a country the question does not name keeps the short row');
+    assert.match(out, /^- Israel: 88\.0 \(stable, 0 vs 24h ago\)$/m, 'a non-top country the question does not name keeps the short row');
+  });
+
+  it('gives the top-ranked row its drivers and live advisory when the question names no country (#12123)', () => {
+    const payload = {
+      ciiScores: [
+        ciiRow('IL', 70, {
+          components: { newsActivity: 5, ciiContribution: 10, geoConvergence: 20, militaryActivity: 15 },
+          advisoryLevel: 'do-not-travel',
+          advisoryProvenance: 'live',
+        }),
+        ciiRow('UA', 75, {
+          components: { newsActivity: 18, ciiContribution: 12, geoConvergence: 45, militaryActivity: 30 },
+          advisoryLevel: 'do-not-travel',
+          advisoryProvenance: 'live',
+        }),
+      ],
+      strategicRisks: [],
+      degraded: false,
+      stale: false,
+    };
+    const out = buildRiskScores(payload);
+    assert.match(out, /^- Ukraine: 75\.0 \(stable, 0 vs 24h ago\); drivers: unrest 12, conflict 45, security 30, information 18; score points: .*; travel advisory: do-not-travel$/m, `got:\n${out}`);
+    assert.match(out, /^- Israel: 70\.0 \(stable, 0 vs 24h ago\)$/m, `runner-up keeps the short row; got:\n${out}`);
+  });
+
+  it('gives every row tied at the top its breakdown, even when only one is in askedIso2 (#12123)', () => {
+    const payload = {
+      ciiScores: [
+        ciiRow('UA', 75, {
+          components: { newsActivity: 18, ciiContribution: 12, geoConvergence: 45, militaryActivity: 30 },
+          advisoryLevel: 'do-not-travel',
+          advisoryProvenance: 'live',
+        }),
+        ciiRow('YE', 75, {
+          components: { newsActivity: 6, ciiContribution: 22, geoConvergence: 38, militaryActivity: 19 },
+          advisoryLevel: 'do-not-travel',
+          advisoryProvenance: 'live',
+        }),
+        ciiRow('IL', 70, {
+          components: { newsActivity: 5, ciiContribution: 10, geoConvergence: 20, militaryActivity: 15 },
+        }),
+      ],
+      strategicRisks: [],
+      degraded: false,
+      stale: false,
+    };
+    for (const asked of [[], ['UA']] as const) {
+      const out = buildRiskScores(payload, asked);
+      assert.match(out, /^- Ukraine: 75\.0 \(stable, 0 vs 24h ago\); drivers: unrest 12, conflict 45, security 30, information 18; score points: .*; travel advisory: do-not-travel$/m, `asked=${JSON.stringify(asked)}:\n${out}`);
+      assert.match(out, /^- Yemen: 75\.0 \(stable, 0 vs 24h ago\); drivers: unrest 22, conflict 38, security 19, information 6; score points: .*; travel advisory: do-not-travel$/m, `asked=${JSON.stringify(asked)}:\n${out}`);
+      assert.match(out, /^- Israel: 70\.0 \(stable, 0 vs 24h ago\)$/m, `asked=${JSON.stringify(asked)}:\n${out}`);
+    }
+  });
+
+  it('gives tied top rows their breakdown when they tie at the displayed 1-decimal score (#12123)', () => {
+    const payload = {
+      ciiScores: [
+        ciiRow('UA', 75.04, { components: { newsActivity: 1, ciiContribution: 2, geoConvergence: 3, militaryActivity: 4 } }),
+        ciiRow('YE', 75.01, { components: { newsActivity: 5, ciiContribution: 6, geoConvergence: 7, militaryActivity: 8 } }),
+        ciiRow('IL', 74.9, { components: { newsActivity: 9, ciiContribution: 10, geoConvergence: 11, militaryActivity: 12 } }),
+      ],
+      strategicRisks: [],
+      degraded: false,
+      stale: false,
+    };
+    const out = buildRiskScores(payload);
+    assert.match(out, /^- Ukraine: 75\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1; score points: .*$/m, `got:\n${out}`);
+    assert.match(out, /^- Yemen: 75\.0 \(stable, 0 vs 24h ago\); drivers: unrest 6, conflict 7, security 8, information 5; score points: .*$/m, `got:\n${out}`);
+    assert.match(out, /^- Israel: 74\.9 \(stable, 0 vs 24h ago\)$/m, `got:\n${out}`);
   });
 
   // Review on #12107: the four drivers are weighted unequally and are only part
@@ -3886,7 +3956,8 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
 
   it('carries each listed score\'s 24h movement, and a missing prior reading is not "stable"', () => {
     const out = buildRiskScores(livePayload(), ['DE', 'BR']);
-    assert.match(out, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${out}`);
+    assert.match(out, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\); drivers: /m, `got:\n${out}`);
+    assert.match(out, /^- Russia: 89\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${out}`);
     assert.match(out, /^- Brazil: 30\.0 \(rising, \+4 vs 24h ago\); drivers: /m, `got:\n${out}`);
     assert.match(out, /^- Germany: 20\.0 \(no reading from 24h ago\); drivers: /m, `got:\n${out}`);
   });
@@ -4033,9 +4104,9 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
       try {
         const ctx = await assembleAnalystContext(undefined, 'all', `${followUp} ${PRIOR_QUESTION}`, followUp, {
           priorUserTurns: [PRIOR_QUESTION],
-          prevAssistantTurn: LED_WITH_UKRAINE,
+          prevAssistantTurn: 'Russia has the second-highest score at 89.0, ahead of Israel at 88.0.',
         });
-        assert.match(ctx.riskScores, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${ctx.riskScores}`);
+        assert.match(ctx.riskScores, /^- Russia: 89\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${ctx.riskScores}`);
       } finally {
         harness.restore();
       }
@@ -4074,7 +4145,7 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     ['叙利亚的不稳定指数最高，其次是伊朗。', 'SY', 'IR'],
     // Review on #12107: the display labels "Trinidad & Tobago" and "Macao SAR
     // China" do not read back as one country.
-    ['Trinidad and Tobago leads, ahead of Ukraine.', 'TT', 'UA'],
+    ['Trinidad and Tobago leads, ahead of Russia.', 'TT', 'RU'],
     ['Macao leads, ahead of Ukraine.', 'MO', 'CN'],
   ] as const) {
     it(`"Why?" after "${answer}" is scoped to ${led}, not ${mentioned}`, async () => {
@@ -4120,6 +4191,37 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     try {
       const ctx = await assembleAnalystContext('JP', 'all', 'Why did the score move?', 'Why did the score move?');
       assert.match(ctx.riskScores, /^- Japan: 23\.0 \(falling, -2 vs 24h ago\); drivers: /m, `got:\n${ctx.riskScores}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('"Which country has the highest instability score right now, and why?" loads the top tied rows\' breakdowns (#12123)', async () => {
+    const payload = {
+      ciiScores: [
+        ciiRow('UA', 75, {
+          components: { newsActivity: 18, ciiContribution: 12, geoConvergence: 45, militaryActivity: 30 },
+          advisoryLevel: 'do-not-travel',
+          advisoryProvenance: 'live',
+        }),
+        ciiRow('YE', 75, {
+          components: { newsActivity: 6, ciiContribution: 22, geoConvergence: 38, militaryActivity: 19 },
+          advisoryLevel: 'do-not-travel',
+          advisoryProvenance: 'live',
+        }),
+        ciiRow('IL', 70),
+      ],
+      strategicRisks: [],
+      degraded: false,
+      stale: false,
+    };
+    const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: payload });
+    try {
+      const q = 'Which country has the highest instability score right now, and why?';
+      const ctx = await assembleAnalystContext(undefined, 'all', q, q);
+      assert.match(ctx.riskScores, /^- Ukraine: 75\.0 .*; drivers: unrest 12, conflict 45, security 30, information 18; score points: .*; travel advisory: do-not-travel$/m, `got:\n${ctx.riskScores}`);
+      assert.match(ctx.riskScores, /^- Yemen: 75\.0 .*; drivers: unrest 22, conflict 38, security 19, information 6; score points: .*; travel advisory: do-not-travel$/m, `got:\n${ctx.riskScores}`);
+      assert.match(ctx.riskScores, /^- Israel: 70\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${ctx.riskScores}`);
     } finally {
       harness.restore();
     }

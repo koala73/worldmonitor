@@ -5133,7 +5133,9 @@
       "metaScene": "Scene cloud",
       "metaSun": "Sun elev.",
       "showCloudy": "Include cloudy dates ({{count}})",
-      "eventMark": "Event {{date}}"
+      "eventMark": "Event {{date}}",
+      "reportAnchor": "Anchored on first report · {{date}}",
+      "reportMark": "First report {{date}}"
     },
     "search": {
       "label": "Place or coordinates",
@@ -5208,6 +5210,8 @@
       "openEvidence": "Open evidence",
       "compareEvent": "Before / after",
       "compareEventLocked": "Before / after · Pro",
+      "compareReport": "Imagery around the report date",
+      "compareReportLocked": "Imagery around the report date · Pro",
       "compareSearching": "Searching scenes either side of {{date}}…",
       "compareNoAfter": "No clear scene since {{date}} yet.",
       "compareNoAfterWindow": "No clear scene in the {{days}} days after {{date}}.",

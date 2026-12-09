@@ -5544,7 +5544,9 @@
       "metaScene": "Wolken der Szene",
       "metaSun": "Sonnenhöhe",
       "showCloudy": "Bewölkte Tage einbeziehen ({{count}})",
-      "eventMark": "Ereignis {{date}}"
+      "eventMark": "Ereignis {{date}}",
+      "reportAnchor": "Verankert an der Erstmeldung · {{date}}",
+      "reportMark": "Erstmeldung {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5788,6 +5790,8 @@
       "openEvidence": "Belege öffnen",
       "compareEvent": "Vorher / nachher",
       "compareEventLocked": "Vorher / nachher · Pro",
+      "compareReport": "Aufnahmen rund um das Meldedatum",
+      "compareReportLocked": "Aufnahmen rund um das Meldedatum · Pro",
       "compareSearching": "Suche Aufnahmen vor und nach dem {{date}}…",
       "compareNoAfter": "Seit dem {{date}} noch keine klare Aufnahme.",
       "compareNoAfterWindow": "Keine klare Aufnahme in den {{days}} Tagen nach dem {{date}}.",

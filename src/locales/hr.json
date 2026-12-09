@@ -5590,7 +5590,9 @@
       "metaScene": "Oblaci scene",
       "metaSun": "Visina sunca",
       "showCloudy": "Uključi oblačne datume ({{count}})",
-      "eventMark": "Događaj {{date}}"
+      "eventMark": "Događaj {{date}}",
+      "reportAnchor": "Vezano uz prvo izvješće · {{date}}",
+      "reportMark": "Prvo izvješće {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5842,6 +5844,8 @@
       "openEvidence": "Otvori dokaze",
       "compareEvent": "Prije / poslije",
       "compareEventLocked": "Prije / poslije · Pro",
+      "compareReport": "Snimke oko datuma izvješća",
+      "compareReportLocked": "Snimke oko datuma izvješća · Pro",
       "compareSearching": "Traže se snimke prije i poslije {{date}}…",
       "compareNoAfter": "Još nema jasne snimke nakon {{date}}.",
       "compareNoAfterWindow": "Nema jasne snimke u {{days}} dana nakon {{date}}.",

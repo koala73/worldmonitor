@@ -5508,7 +5508,9 @@
       "metaScene": "場景雲量",
       "metaSun": "太陽高度",
       "showCloudy": "包含多雲日期（{{count}}）",
-      "eventMark": "事件 {{date}}"
+      "eventMark": "事件 {{date}}",
+      "reportAnchor": "以首次報道為基準 · {{date}}",
+      "reportMark": "首次報道 {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5744,6 +5746,8 @@
       "openEvidence": "開啟證據",
       "compareEvent": "前後對比",
       "compareEventLocked": "前後對比 · Pro",
+      "compareReport": "報道日期前後的影像",
+      "compareReportLocked": "報道日期前後的影像 · Pro",
       "compareSearching": "正在搜尋 {{date}} 前後的影像…",
       "compareNoAfter": "{{date}} 之後尚無晴空影像。",
       "compareNoAfterWindow": "{{date}} 之後 {{days}} 天內沒有晴空影像。",
