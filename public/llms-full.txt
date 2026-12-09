@@ -2416,7 +2416,7 @@ The CRI is designed to be auditable end-to-end: given the Redis snapshot at any 
 |---|---|---|---|---|
 | `resilience:score:v30:{countryCode}` | JSON | 6 hours | `buildResilienceScore` in `server/worldmonitor/resilience/v1/_shared.ts` | `getResilienceScore` handler |
 | `resilience:ranking:v30` | JSON | 12 hours | `getResilienceRanking` warm path, only when at least 90% of countries are scored (`RANKING_CACHE_MIN_COVERAGE = 0.90`) | `getResilienceRanking` handler |
-| `resilience:history:v24:{countryCode}` | sorted set | indefinite, trimmed to 30 days | `appendHistory` during scoring | trend and `change30d` computation |
+| `resilience:history:v23:{countryCode}` | sorted set | indefinite, trimmed to 30 days | `appendHistory` during scoring | trend and `change30d` computation |
 | `resilience:intervals:v13:{countryCode}` | JSON | 7 days; freshness monitored via `seed-meta`/health cadence | `scripts/seed-resilience-scores.mjs` | `getResilienceScore` (optional `scoreInterval` field) and `getResilienceRanking` (`rankStable`) |
 | `seed-meta:resilience:static` | JSON | 400 days | `scripts/seed-resilience-static.mjs` at the end of each successful seed run | scorer for `dataVersion` population, health checks |
 | `resilience:static:{countryCode}` | JSON | 400 days | `scripts/seed-resilience-static.mjs` | scorer for all baseline signals (WGI, WHO, FAO, GPI, RSF, and so on) |
@@ -2610,7 +2610,7 @@ The plan's non-compensatory pillar combine is the methodologically stronger form
 4. **Re-anchored release-gate bands**: `tests/resilience-pillar-combine-activation.test.mts` pins high-band anchors (NO, CH, DK) at ≥ 55 (vs the 6-domain formula's ≥ 70 floor) and low-band anchors (YE, SO) at ≤ 40 (vs ≤ 45). The snapshot test reads `methodologyFormula` from each snapshot and applies the matching bands. The reference-edition recompute confirms the bands hold with margin after domain-weighted pillar aggregation: NO = 74.85 (≥ 55 by 19.85 points), YE = 29.20 (≤ 40 by 10.80 points).
 5. **Projected and authoritative snapshots**: `docs/snapshots/resilience-ranking-pillar-combined-projected-2026-04-21.json` carries the 52-country preview tables used before activation. `docs/snapshots/resilience-ranking-2026-05-28.json` remains a labelled pre-P1-1 historical capture. `docs/snapshots/resilience-ranking-2026-08-29.json` is the current full-universe capture and applies domain design weights inside pillar aggregation.
 
-Rollback: set `RESILIENCE_PILLAR_COMBINE_ENABLED=false`, flush the current `resilience:score:v30:*`, `resilience:ranking:v30`, `resilience:history:v24:*`, and `resilience:intervals:v13:*` keys (or wait for TTLs to expire). The 6-domain formula lives alongside the pillar combine in `_shared.ts` and needs no code change to come back.
+Rollback: set `RESILIENCE_PILLAR_COMBINE_ENABLED=false`, flush the current `resilience:score:v30:*`, `resilience:ranking:v30`, `resilience:history:v23:*`, and `resilience:intervals:v13:*` keys (or wait for TTLs to expire). The 6-domain formula lives alongside the pillar combine in `_shared.ts` and needs no code change to come back.
 
 <a id="corpus-scorecard-v2-0-self-assessment"></a>
 ### Scorecard (v2.0 self-assessment)
@@ -2691,7 +2691,8 @@ See [`financial-system-exposure-flag-flip-runbook.md`](https://github.com/koala7
 
 **Status: active.** The comprehensive-embargo cap in `financialSystemExposure` (score capped at 15) now covers RU, BY, IR, KP, CU, MM, and VE. Libya left the list: the US Treasury unblocked the Government of Libya and the Central Bank of Libya in 2011 (31 CFR 570.512), and the UN delisted the Central Bank and the Libyan Foreign Bank. The other seven entries were re-checked against US Treasury, EU, and UN sources and kept. See the [financial-system exposure changelog](/docs/methodology/financial-system-exposure) for the per-entry review.
 
-- **Cache generations rotated**: score/ranking `v29`→`v30` (`resilience:score:v30:`, `resilience:ranking:v30`), history `v23`→`v24`, and intervals `v12`→`v13`. Libya's score moves under the same formula tag, so the rotation keeps cached scores, trend history, and stability bands from mixing the capped and uncapped values.
+- **Cache generations rotated**: score/ranking `v29`→`v30` (`resilience:score:v30:`, `resilience:ranking:v30`) and intervals `v12`→`v13`. Libya's score moves under the same formula tag, so the rotation keeps cached scores and stability bands from mixing the capped and uncapped values.
+- **History kept, with a per-country break.** History stays at `resilience:history:v23:`, so every other country keeps its 30-day window. `FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS` drops Libya's points from before 2026-12-09, so its uncapped score is not compared with capped ones in `change30d` or the trend. Country-history snapshots now record the ranking generation in the resilience version, so the rotation shows as a version break there.
 - **Golden baseline (frozen 2026-08-13 whole-index fixture, 17 countries).** No country moves; Libya is not in the fixture. Only the recorded cache identity changes.
 
 <a id="corpus-editorial-notes"></a>

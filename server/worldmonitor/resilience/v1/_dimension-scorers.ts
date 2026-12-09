@@ -2330,6 +2330,14 @@ export const FIN_SYS_EXPOSURE_COMPREHENSIVE_EMBARGO: ReadonlySet<string> = new S
 export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_REVIEWED_ON = '2026-12-09';
 export const FIN_SYS_EXPOSURE_EMBARGO_POLICY_MAX_AGE_DAYS = 120;
 
+// Countries whose cap membership changed, mapped to the change date. The score
+// reader drops a listed country's trend history from before that date, so a
+// policy change does not read as a 30-day move, while every other country keeps
+// its history. Add an entry whenever a review adds or removes a country.
+export const FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS: Readonly<Record<string, string>> = Object.freeze({
+  LY: '2026-12-09', // left the cap (#12244)
+});
+
 // Cap, not a floor-to-zero: the graded components still order jurisdictions
 // WITHIN the embargoed set (DPRK's FATF black listing keeps it at 0, below
 // Russia's 15), and a country that already scores below the cap is untouched.

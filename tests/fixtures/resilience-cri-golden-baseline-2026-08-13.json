@@ -6,7 +6,7 @@
   "formula": "pc",
   "scorerCacheIdentity": {
     "scoreCachePrefix": "resilience:score:v30:",
-    "historyKeyPrefix": "resilience:history:v24:"
+    "historyKeyPrefix": "resilience:history:v23:"
   },
   "frozenClockIso": "2026-08-29T00:00:00.000Z",
   "envFlags": {

@@ -438,7 +438,7 @@ Every entry in the comprehensive-embargo cap was re-checked against OFAC, EU and
 
 No new country-wide programme appears on OFAC's active programme list since 2026-08-11, so nothing was added.
 
-LY now re-enters the graded components. On the pinned 2026-08-11 production payload it scores 46 at coverage 0.65, up from the capped 15. The score, ranking, history, and interval cache generations rotate with this change (score/ranking `v29`→`v30`, history `v23`→`v24`, intervals `v12`→`v13`), so cached capped scores and trend history do not mix with the new values.
+LY now re-enters the graded components. On the pinned 2026-08-11 production payload it scores 46 at coverage 0.65, up from the capped 15. The score, ranking, and interval cache generations rotate with this change (score/ranking `v29`→`v30`, intervals `v12`→`v13`). History keeps its generation so other countries keep their trend window; `FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS` drops LY's points from before 2026-12-09, so its uncapped score is not compared with capped ones in `change30d`.
 
 ### 2026-08-11 — #6459 construct recalibration (still flag-dark)
 

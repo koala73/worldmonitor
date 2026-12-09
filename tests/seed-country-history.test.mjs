@@ -35,7 +35,9 @@ test('daily composition preserves observed zero, absence, source clocks, formula
   const [us, fr] = composeCountrySnapshots(inputs());
   assert.equal(us.date, '2026-10-19');
   assert.deepEqual(us.cii, { score: 0, version: 'v11', observedAt: now - 1000 });
-  assert.equal(us.resilience.version, 'v29:pc:active');
+  // The ranking generation is part of the version, so a cache rotation (a scorer
+  // change under the same formula tag) shows as a break in the country history.
+  assert.match(us.resilience.version, /^resilience:ranking:v\d+\|v29:pc:active$/);
   assert.equal(us.topEvents.length, 1);
   assert.equal(us.topEvents[0].category, 'politics');
   assert.equal(fr.cii, undefined);

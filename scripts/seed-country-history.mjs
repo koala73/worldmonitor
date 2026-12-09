@@ -201,7 +201,7 @@ export function composeCountrySnapshots({ countries, risk, ranking, digest, pool
     return {
       countryCode, date: new Date(now).toISOString().slice(0, 10), capturedAt: now,
       ...(cii ? { cii: { score: cii.combinedScore, version: cii.methodologyVersion, observedAt: cii.computedAt } } : {}),
-      ...(res && validScore(res.overallScore) ? { resilience: { score: res.overallScore, version: ranking._scoreCacheIdentity, observedAt: rankingAt } } : {}),
+      ...(res && validScore(res.overallScore) ? { resilience: { score: res.overallScore, version: `${RANKING_KEY}|${ranking._scoreCacheIdentity}`, observedAt: rankingAt } } : {}),
       topEvents,
       keySignals: [!cii && 'cii_unavailable', (!res || !validScore(res.overallScore)) && 'resilience_unavailable', newsPartial && 'news_partial'].filter(Boolean),
     };

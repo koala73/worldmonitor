@@ -21,6 +21,7 @@ import {
   RESILIENCE_DIMENSION_WEIGHTS,
   RESILIENCE_DOMAIN_ORDER,
   RESILIENCE_IMF_LABOR_KEY,
+  FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS,
   isEducationEnabled,
   isExcludedFromConfidenceMean,
   createMemoizedSeedReader,
@@ -156,13 +157,14 @@ export const RESILIENCE_RANKING_CACHE_TTL_SECONDS = 12 * 60 * 60;
 // signal instead of relying on drift-prone slot semantics. The formula tag is
 // still `pc`, but governance, state-continuity, pillar, and overall payloads can
 // move, so cached score entries must not survive the methodology change.
-// v29→v30 (with history v23→v24, ranking v29→v30, intervals v12→v13) for
-// #12244: Libya left the comprehensive-embargo cap, so its financialSystemExposure
-// and overall scores move under the same `pc` tag. Without the history rotation
-// the correction would read as a real 30-day improvement in change30d and trend.
+// v29→v30 (with ranking v29→v30, intervals v12→v13) for #12244: Libya left the
+// comprehensive-embargo cap, so its financialSystemExposure and overall scores
+// move under the same `pc` tag. History stays at v23 so other countries keep
+// their 30-day window; FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS drops only
+// Libya's capped points.
 export const RESILIENCE_SCORE_CACHE_PREFIX = 'resilience:score:v30:';
-// appendHistory writes resilience:history:v24: and the trend reader scans the same prefix.
-export const RESILIENCE_HISTORY_KEY_PREFIX = 'resilience:history:v24:';
+// appendHistory writes resilience:history:v23: and the trend reader scans the same prefix.
+export const RESILIENCE_HISTORY_KEY_PREFIX = 'resilience:history:v23:';
 // Must match scripts/seed-resilience-scores.mjs and api/health.js. getResilienceRanking writes this key. The seeder and the health probe read it.
 export const RESILIENCE_RANKING_CACHE_KEY = 'resilience:ranking:v30';
 export const RESILIENCE_STATIC_INDEX_KEY = 'resilience:static:index:v1';
@@ -599,6 +601,14 @@ export function computeLowConfidence(dimensions: ResilienceDimension[], imputati
   return averageCoverage < LOW_CONFIDENCE_COVERAGE_THRESHOLD || imputationShare > LOW_CONFIDENCE_IMPUTATION_SHARE_THRESHOLD;
 }
 
+export function dropHistoryBeforeEmbargoMembershipChange<T extends { date: string }>(
+  countryCode: string,
+  points: readonly T[],
+): T[] {
+  const breakDate = FIN_SYS_EXPOSURE_EMBARGO_HISTORY_BREAKS[countryCode];
+  return breakDate ? points.filter((point) => point.date >= breakDate) : [...points];
+}
+
 async function readHistory(countryCode: string): Promise<ResilienceHistoryPoint[]> {
   const result = await runRedisPipeline([
     ['ZRANGE', historyKey(countryCode), 0, -1, 'WITHSCORES'],
@@ -718,7 +728,7 @@ async function buildResilienceScoreGeneration(
   // post-flip score is not diffed against a 30-day window of the other
   // formula's values (which would emit a fake-negative change30d and
   // a false "falling" trend across the ranking on activation day).
-  const history = (await readHistory(normalizedCountryCode))
+  const history = dropHistoryBeforeEmbargoMembershipChange(normalizedCountryCode, await readHistory(normalizedCountryCode))
     .filter((point) => point.formula === formula)
     .filter((point) => point.educationState === educationState)
     .filter((point) => point.date !== todayIsoDate());
