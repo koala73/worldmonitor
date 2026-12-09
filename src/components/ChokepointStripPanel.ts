@@ -64,6 +64,14 @@ export class ChokepointStripPanel extends Panel {
       title: t('components.chokepointStrip.title'),
       infoTooltip: t('components.chokepointStrip.infoTooltip'),
     });
+    this.content.addEventListener('click', (e) => {
+      const chip = (e.target as HTMLElement).closest<HTMLButtonElement>('button.cp-chip[data-cp]');
+      const chokepointId = chip?.dataset.cp;
+      if (!chokepointId) return;
+      window.dispatchEvent(new CustomEvent('wm:open-supply-chain-chokepoint', {
+        detail: { chokepointId },
+      }));
+    });
   }
 
   public async fetchData(): Promise<void> {
@@ -108,17 +116,21 @@ export class ChokepointStripPanel extends Panel {
       const color = chokepointStatusColor(cp.status);
       const short = shortName(cp.id) || cp.name;
       const flow = formatFlow(cp);
-      const warnings = cp.navigationalWarningsAvailable === true && cp.activeWarnings > 0
+      const statusLabel = cp.status || t('components.chokepointStrip.unknown');
+      const hasWarnings = cp.navigationalWarningsAvailable === true && cp.activeWarnings > 0;
+      const warnings = hasWarnings
         ? safeHtml`<span class="cp-chip-warn">${cp.activeWarnings}</span>`
         : safeHtml``;
+      const warningsAria = hasWarnings ? `, ${cp.activeWarnings} ${t('components.supplyChain.warnings')}` : '';
+      const ariaLabel = `${cp.name}, ${statusLabel}, ${flow}${warningsAria}`;
       return safeHtml`
-        <div class="cp-chip" data-cp="${cp.id}" title="${cp.name} - ${cp.status || t('components.chokepointStrip.unknown')}">
-          <div class="cp-chip-dot" style="background:${color}"></div>
-          <div class="cp-chip-body">
-            <div class="cp-chip-name">${short}${warnings}</div>
-            <div class="cp-chip-flow">${flow}</div>
-          </div>
-        </div>`;
+        <button type="button" class="cp-chip" data-cp="${cp.id}" aria-label="${ariaLabel}" title="${cp.name} - ${statusLabel}">
+          <span class="cp-chip-dot" style="background:${color}" aria-hidden="true"></span>
+          <span class="cp-chip-body">
+            <span class="cp-chip-name">${short}${warnings}</span>
+            <span class="cp-chip-flow">${flow}</span>
+          </span>
+        </button>`;
     }));
     const coverageText = chokepointCoverageWarning(this.data);
     const coverageWarning = coverageText
@@ -156,8 +168,20 @@ export class ChokepointStripPanel extends Panel {
           border: 1px solid var(--overlay-medium);
           border-radius: var(--radius-sm);
           min-width: 120px;
+          font: inherit;
           font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
-          cursor: default;
+          color: inherit;
+          text-align: left;
+          cursor: pointer;
+          transition: background 0.15s, border-color 0.15s;
+        }
+        .cp-chip:hover {
+          background: var(--overlay-medium);
+          border-color: var(--border-strong, var(--text-dim));
+        }
+        .cp-chip:focus-visible {
+          outline: 2px solid var(--accent, var(--semantic-info));
+          outline-offset: 2px;
         }
         .cp-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; }
         .cp-chip-body { display: flex; flex-direction: column; line-height: 1.2; }
