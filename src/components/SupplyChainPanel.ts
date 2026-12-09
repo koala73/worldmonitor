@@ -611,16 +611,17 @@ export class SupplyChainPanel extends Panel {
     } else if (!hazardName) {
       warningParts.push('Warnings unavailable');
     }
-    const warningDate = (hazardName && formatCalendarDate(fe?.latestDate))
-      || formatSnapshotTimestamp(fetchedAt)
-      || formatCalendarDate(ts?.officialLatestDate);
+    const warningDate = formatSnapshotTimestamp(fetchedAt);
     const warningValue = warningDate
       ? `${warningParts.join(' · ')} (${t('components.supplyChain.asOf', { date: warningDate })})`
       : warningParts.join(' · ');
 
     const trafficParts: string[] = [];
+    const officialTransitDate = ts?.dataAvailable !== false ? formatCalendarDate(ts?.officialLatestDate) : '';
     if (hasPublishedTransitCount(ts)) {
       trafficParts.push(`${ts!.todayTotal} ${t('components.supplyChain.vessels')}`);
+    } else if (officialTransitDate) {
+      trafficParts.push(`${ts!.officialLatestTotal} ${t('components.supplyChain.vessels')} (${officialTransitDate})`);
     } else {
       trafficParts.push('Transit count unavailable');
     }

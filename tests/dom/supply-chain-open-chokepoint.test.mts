@@ -13,6 +13,7 @@ import { initTestI18n } from './helpers/i18n.mts';
 function makeResponse(overrides?: {
   hormuzTodayAvailable?: boolean;
   hormuzTodayTotal?: number;
+  hormuzOfficialLatestDate?: string;
 }): GetChokepointStatusResponse {
   return {
     chokepoints: [
@@ -33,7 +34,7 @@ function makeResponse(overrides?: {
           todayCountsAvailable: overrides?.hormuzTodayAvailable ?? false,
           todayTotal: overrides?.hormuzTodayTotal ?? 0,
           wowChangePct: -18.5,
-          officialLatestDate: '2026-11-22',
+          officialLatestDate: overrides?.hormuzOfficialLatestDate ?? '2026-11-22',
           officialLatestTotal: 28,
           officialAvg7d: 31,
           baselineAvgDaily: 52,
@@ -158,21 +159,37 @@ describe('SupplyChainPanel.openChokepoint and id keying', () => {
     panel.destroy();
   });
 
-  it('orders the three expanded facts (warning+date, traffic vs normal, usable coverage) and distinguishes unavailable vs measured zero', async () => {
+  it('orders the three expanded facts, keeps warning dates off traffic dates, and distinguishes PortWatch, unavailable, and measured zero counts', async () => {
+    const portwatchPanel = new SupplyChainPanel();
+    document.body.append(portwatchPanel.getElement());
+    portwatchPanel.updateChokepointStatus(makeResponse({ hormuzTodayAvailable: false, hormuzTodayTotal: 0 }));
+    await vi.advanceTimersByTimeAsync(151);
+    portwatchPanel.openChokepoint('hormuz_strait');
+
+    const portwatchFacts = [...portwatchPanel.getElement().querySelectorAll<HTMLElement>('[data-cp-id="hormuz_strait"] [data-sc-fact]')];
+    expect(portwatchFacts.map((el) => el.dataset.scFact)).toEqual(['warning', 'traffic', 'coverage']);
+    expect(portwatchFacts[0]!.textContent).toContain('Maritime security alert');
+    expect(portwatchFacts[0]!.textContent).toContain('Nov 25');
+    expect(portwatchFacts[0]!.textContent).not.toContain('Nov 21');
+    expect(portwatchFacts[1]!.textContent).toContain('28 vessels (Nov 22)');
+    expect(portwatchFacts[1]!.textContent).not.toContain('Transit count unavailable');
+    expect(portwatchFacts[1]!.textContent).toContain('14.2 mb/d');
+    expect(portwatchFacts[2]!.textContent).toContain('Nov 22');
+    portwatchPanel.destroy();
+
     const unavailablePanel = new SupplyChainPanel();
     document.body.append(unavailablePanel.getElement());
-    unavailablePanel.updateChokepointStatus(makeResponse({ hormuzTodayAvailable: false, hormuzTodayTotal: 0 }));
+    unavailablePanel.updateChokepointStatus(makeResponse({
+      hormuzTodayAvailable: false,
+      hormuzTodayTotal: 0,
+      hormuzOfficialLatestDate: '',
+    }));
     await vi.advanceTimersByTimeAsync(151);
     unavailablePanel.openChokepoint('hormuz_strait');
 
     const unavailableFacts = [...unavailablePanel.getElement().querySelectorAll<HTMLElement>('[data-cp-id="hormuz_strait"] [data-sc-fact]')];
-    expect(unavailableFacts.map((el) => el.dataset.scFact)).toEqual(['warning', 'traffic', 'coverage']);
-    expect(unavailableFacts[0]!.textContent).toContain('Maritime security alert');
-    expect(unavailableFacts[0]!.textContent).toContain('Nov 21');
     expect(unavailableFacts[1]!.textContent).toContain('Transit count unavailable');
     expect(unavailableFacts[1]!.textContent).not.toContain('0 vessels');
-    expect(unavailableFacts[1]!.textContent).toContain('14.2 mb/d');
-    expect(unavailableFacts[2]!.textContent).toContain('Nov 22');
     unavailablePanel.destroy();
 
     const measuredZeroPanel = new SupplyChainPanel();
