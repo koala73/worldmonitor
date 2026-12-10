@@ -13,6 +13,8 @@ import {
 } from './helpers/mcp-pro-deps.mjs';
 import { buildOfficialChinaMacroFixture } from './helpers/china-macro-fixture.mjs';
 import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { executeTool } from '../api/mcp/dispatch.ts';
+import { buildEnvelope } from '../scripts/_seed-envelope-source.mjs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
 
@@ -1536,6 +1538,37 @@ describe('api/mcp.ts — PRO MCP Server', () => {
       const out = await callTool('get_energy_intelligence', { dataset: ['eia-petroleum'] });
       assert.equal(out.data['eia-petroleum'].brent.stale, stale, now);
       t.mock.restoreAll();
+    }
+  });
+
+  it('get_economic_data serves only publication-confirmed GDP actuals', async () => {
+    const tool = TOOL_REGISTRY.find(({ name }) => name === 'get_economic_data');
+    const releaseAt = Date.parse('2026-12-23T13:30:00Z');
+    const gdp = {
+      event: 'GDP', country: 'US', date: '2026-12-23', releaseAt,
+      actual: '4.6', previous: '2.4', estimate: '', unit: '%', impact: 'high',
+    };
+    const cpi = { ...gdp, event: 'CPI' };
+    const recentPrints = [{ event: 'GDP', actual: '4.3' }];
+    const calendar = { events: [gdp, cpi], recentPrints };
+    process.env.UPSTASH_REDIS_REST_URL = 'https://calendar-redis.invalid';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'calendar-fixture';
+
+    for (const [sourceVersion, now, confirmed] of [
+      ['fred-v1', releaseAt - 1, false],
+      ['fred-v1', releaseAt, false],
+      ['fred-bea-gdp-v1', releaseAt - 1, false],
+      ['fred-bea-gdp-v1', releaseAt, true],
+    ]) {
+      const seed = buildEnvelope({
+        sourceVersion, data: calendar, fetchedAt: releaseAt, state: 'OK', schemaVersion: 1, recordCount: 2,
+      });
+      mockCacheKeys({ 'economic:econ-calendar:v1': seed });
+      const result = await executeTool(tool, { dataset: ['econ-calendar'] }, now);
+      assert.deepEqual(result.data['econ-calendar'], {
+        events: [confirmed ? gdp : { ...gdp, actual: '', previous: '' }, cpi],
+        recentPrints,
+      }, sourceVersion + ' at ' + now);
     }
   });
 
