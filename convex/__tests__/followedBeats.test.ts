@@ -85,4 +85,25 @@ describe("followedBeats (Convex)", () => {
     const t = convexTest(schema, modules);
     expect(await t.query(api.followedBeats.listBeats, {})).toEqual([]);
   });
+
+  test("listAllFollowedBeats paginates followed beats across users for relay enrichment", async () => {
+    const t = convexTest(schema, modules);
+    const u1 = t.withIdentity({ subject: "user_relay_beats_1" });
+    const u2 = t.withIdentity({ subject: "user_relay_beats_2" });
+
+    await u1.mutation(api.followedBeats.addBeat, { beat: "energy" });
+    await u2.mutation(api.followedBeats.addBeat, { beat: "shipping" });
+
+    const page = await t.query(internal.followedBeats.listAllFollowedBeats, {
+      cursor: null,
+      numItems: 50,
+    });
+    expect(page.isDone).toBe(true);
+    expect(page.page).toEqual(
+      expect.arrayContaining([
+        { userId: "user_relay_beats_1", beats: ["energy"] },
+        { userId: "user_relay_beats_2", beats: ["shipping"] },
+      ]),
+    );
+  });
 });

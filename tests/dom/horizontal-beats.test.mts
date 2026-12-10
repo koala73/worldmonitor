@@ -37,7 +37,7 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     });
 
     const startBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(startBtn.textContent).toContain('Start 7-day Pro Daily Brief');
+    expect(startBtn.textContent).toContain('Start 7-day Pro Daily Brief for Energy');
 
     // Click Shipping & Chokepoints chip
     const shippingChip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-beat="shipping"]')!;
@@ -45,6 +45,7 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     await vi.waitFor(() => {
       expect(followBeat).toHaveBeenCalledWith('shipping');
       expect(startBtn.getAttribute('data-lifecycle-selected-beat')).toBe('shipping');
+      expect(startBtn.textContent).toContain('Start 7-day Pro Daily Brief for Shipping');
     });
 
     expect(markAction).toHaveBeenCalledWith('beat_followed');

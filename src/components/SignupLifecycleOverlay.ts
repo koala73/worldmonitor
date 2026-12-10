@@ -370,7 +370,8 @@ export function mountSignupLifecycleOverlay(
   const hasCountryFollow = typeof options.deps.followCountry === 'function';
   const getPrimaryCtaLabel = (): string => {
     if (activeFocusTab === 'beats' && hasBeatFollow) {
-      return 'Start 7-day Pro Daily Brief (Free, auto-stops, no card)';
+      const beatLabel = getBeat(selectedBeatId)?.shortLabel ?? 'your beat';
+      return `Start 7-day Pro Daily Brief for ${beatLabel} (Free, auto-stops, no card)`;
     }
     return hasCountryFollow
       ? `Start 7-day Pro Daily Brief for ${getSelectedCountryName()} (Free, auto-stops, no card)`
