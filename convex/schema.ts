@@ -456,6 +456,9 @@ export default defineSchema({
     // duplicate `/start` webhooks skip re-prompting while failed Telegram
     // sends can still retry.
     promptSentChatId: v.optional(v.string()),
+    // In-flight claim timestamp while a Telegram confirmation prompt is being
+    // sent, preventing overlapping `/start` webhooks from sending two prompts.
+    promptClaimedAt: v.optional(v.number()),
   })
     .index("by_token", ["token"])
     .index("by_expiresAt", ["expiresAt"])

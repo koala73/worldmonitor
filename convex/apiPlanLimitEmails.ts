@@ -23,6 +23,7 @@ type NoticeEmailRow = {
   ctaKind: "checkout" | "billing_portal" | "contact_support" | "none";
   blockedReason?: string;
   emailAttempts?: number;
+  lastEmailedAt?: number;
 };
 
 type Recipient = {
@@ -246,7 +247,7 @@ export const sendDuePlanLimitEmails = internalAction({
           recipient.email,
           noticeSubject(notice),
           noticeHtml(notice),
-          `api-plan-limit/${String(notice._id)}/${notice.state}/${notice.usage}`,
+          `api-plan-limit/${String(notice._id)}/${notice.lastEmailedAt ?? 0}/${notice.state}/${notice.usage}`,
         );
         await ctx.runMutation(
           (internal as any).apiPlanLimitNotices.markEmailStatus,

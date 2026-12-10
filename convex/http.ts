@@ -1057,6 +1057,12 @@ http.route({
           token: match[1],
           chatId,
         });
+      } else if (staged.claimedAt != null) {
+        await ctx.runMutation(internal.notificationChannels.releasePairingPromptClaim, {
+          token: match[1],
+          chatId,
+          claimedAt: staged.claimedAt,
+        });
       }
     }
 

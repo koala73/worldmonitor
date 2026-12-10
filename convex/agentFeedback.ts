@@ -476,6 +476,12 @@ export const listUnannouncedSecurity = internalQuery({
   },
 });
 
+async function batchDigestHash(reportIds: ReadonlyArray<string>): Promise<string> {
+  const canonical = [...reportIds].sort().join(",");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  return Array.from(new Uint8Array(digest).slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export const sendSecurityDigest = internalAction({
   args: { now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<{ listed: number }> => {
@@ -496,11 +502,12 @@ export const sendSecurityDigest = internalAction({
       ${emailNote(TRIAGE_HINT)}`,
     });
     const digestDay = new Date(args.now ?? Date.now()).toISOString().slice(0, 10);
+    const batchHash = await batchDigestHash(pending.map((p) => String(p.reportId)));
     const sent = await sendOwnerEmail(
       ctx,
       `[WM] Agent security digest: ${pending.length} unannounced report(s)`,
       html,
-      `agent-feedback-security-digest/${digestDay}/${pending[0]!.reportId}/${pending.length}`,
+      `agent-feedback-security-digest/${digestDay}/${batchHash}`,
     );
     if (!sent) return { listed: 0 };
     await ctx.runMutation(internal.agentFeedback.markNotified, {
@@ -642,11 +649,12 @@ export const sendFeedbackDigest = internalAction({
       ${emailNote("Triage them with <code>node scripts/triage-agent-feedback.mjs list --join</code>.")}`,
     });
     const digestDay = new Date().toISOString().slice(0, 10);
+    const batchHash = await batchDigestHash(pending.map((p) => String(p.reportId)));
     const sent = await sendOwnerEmail(
       ctx,
       `[WM] Agent feedback: ${pending.length} new report(s)`,
       html,
-      `agent-feedback-digest/${digestDay}/${pending[0]!.reportId}/${pending.length}`,
+      `agent-feedback-digest/${digestDay}/${batchHash}`,
     );
     if (!sent) return { listed: 0 };
     const notifiedAt = Date.now();

@@ -166,9 +166,13 @@ describe("idempotency audit: sending the same event twice matches sending it onc
     expect(tgCalls).toHaveLength(1);
     expect(tgCalls[0]?.status).toBe(500);
 
-    // Retry after transient failure: sends the prompt and marks promptSentChatId.
-    const succeededRetry = await t.fetch("/api/telegram-pair-callback", makeReq());
-    expect(succeededRetry.status).toBe(200);
+    // Overlapping deliveries after failure release: only one wins the in-flight claim.
+    const [overlapA, overlapB] = await Promise.all([
+      t.fetch("/api/telegram-pair-callback", makeReq()),
+      t.fetch("/api/telegram-pair-callback", makeReq()),
+    ]);
+    expect(overlapA.status).toBe(200);
+    expect(overlapB.status).toBe(200);
     const stateAfterSuccess = await t.run((ctx) => ctx.db.query("telegramPairingTokens").collect());
     expect(tgCalls).toHaveLength(2);
     expect(tgCalls[1]?.status).toBe(200);
@@ -223,12 +227,12 @@ describe("idempotency audit: sending the same event twice matches sending it onc
     await t.action((internal as any).apiPlanLimitEmails.sendDuePlanLimitEmails, { now, live: true });
     expect(resend.delivered).toHaveLength(1);
     expect(resend.delivered[0]?.idempotencyKey).toBe(
-      `api-plan-limit/${String(evalResult.noticeId)}/over_limit/1200`,
+      `api-plan-limit/${String(evalResult.noticeId)}/0/over_limit/1200`,
     );
 
-    // Simulate a crash between send and markEmailStatus (notice still pending) and run again
+    // Simulate a crash between send and markEmailStatus (notice still pending, lastEmailedAt unset) and run again
     await t.run(async (ctx) => {
-      await ctx.db.patch(evalResult.noticeId, { emailStatus: "pending" });
+      await ctx.db.patch(evalResult.noticeId, { emailStatus: "pending", lastEmailedAt: undefined });
     });
     await t.action((internal as any).apiPlanLimitEmails.sendDuePlanLimitEmails, { now, live: true });
 
