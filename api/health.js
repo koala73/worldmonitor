@@ -1935,7 +1935,18 @@ const SEED_META = {
       status: 'EMPTY',
     },
   },
-  securityAdvisories:  { key: 'seed-meta:intelligence:advisories',           maxStaleMin: 120 },
+  securityAdvisories: {
+    key: 'seed-meta:intelligence:advisories',
+    maxStaleMin: 120,
+    sourceFailure: {
+      warnAfterConsecutive: 2,
+      // Hold one miss only while every failed register still has retained rows.
+      maxPendingMin: 180,
+      minRemainingRetentionMin: 0,
+      sources: ['AU', 'UK', 'US'],
+      failureCodePattern: /^ADVISORY_REGISTER_MISSING_(AU|UK|AU_UK)$/,
+    },
+  },
   secCikMap:           { key: 'seed-meta:intelligence:sec-cik-map',          maxStaleMin: 2880, minRecordCount: 5000 }, // daily bundle section; 2880min = 48h = 2x interval. minRecordCount mirrors MIN_CIK_ENTRIES in scripts/seed-sec-cik-map.mjs.
   sec8kStream:         { key: 'seed-meta:intelligence:sec-8k-stream',        maxStaleMin: 120, minRecordCount: 50 }, // 30min bundle section; 120min = 4x interval. minRecordCount mirrors MIN_STREAM_EVENTS in scripts/seed-sec-8k-stream.mjs — a drained window means Atom-parse decay, not a quiet market.
   customsRevenue:      { key: 'seed-meta:trade:customs-revenue',              maxStaleMin: 1440 },

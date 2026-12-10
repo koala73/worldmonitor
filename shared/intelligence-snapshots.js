@@ -82,11 +82,17 @@ export function isAdvisoryRegisterLevel(item) {
 
 /**
  * The per-government register levels of an advisory snapshot. Absent (a seed
- * written before the field existed) is an empty list; invalid rows are dropped.
+ * written before the field existed) is an empty list. Drop invalid rows and
+ * expired carry-forward rows even if a failed seed left the snapshot in place.
  */
 export function normalizeAdvisoryRegisterLevels(value) {
   if (!record(value) || !Array.isArray(value.registerLevels)) return [];
-  return value.registerLevels.filter(isAdvisoryRegisterLevel);
+  const now = Date.now();
+  return value.registerLevels.filter((row) => {
+    if (!isAdvisoryRegisterLevel(row)) return false;
+    const retention = value.registerRetention?.[row.sourceCountry];
+    return retention == null || (Number.isSafeInteger(retention.retainedUntil) && now < retention.retainedUntil);
+  });
 }
 
 export function isGdeltArticle(value) {
