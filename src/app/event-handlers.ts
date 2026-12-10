@@ -969,6 +969,11 @@ export class EventHandlerManager implements AppModule {
         this.lastAuthUserId = nextUserId;
         this.authSessionGen += 1;
       }
+      if (!state.isPending && state.user?.id) {
+        void import('@/services/followed-beats')
+          .then((m) => m.mergeAnonymousBeatsOnSignIn(state.user!.id))
+          .catch(() => {});
+      }
       this.softWallController.handleAuthState(state);
     }));
 
@@ -1463,10 +1468,12 @@ export class EventHandlerManager implements AppModule {
       }
       let mountSignupLifecycleOverlay: typeof import('@/components/SignupLifecycleOverlay').mountSignupLifecycleOverlay;
       let addCountry: typeof import('@/services/followed-countries').addCountry;
+      let addBeat: typeof import('@/services/followed-beats').addBeat;
       try {
-        [{ mountSignupLifecycleOverlay }, { addCountry }] = await Promise.all([
+        [{ mountSignupLifecycleOverlay }, { addCountry }, { addBeat }] = await Promise.all([
           import('@/components/SignupLifecycleOverlay'),
           import('@/services/followed-countries'),
+          import('@/services/followed-beats'),
         ]);
       } catch (err) {
         reservation.release();
@@ -1500,6 +1507,7 @@ export class EventHandlerManager implements AppModule {
               WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
             }),
           }),
+          followBeat: (beatId) => addBeat(beatId),
           markAction: (action) => lifecycle.markD0Action(userId, action),
           openNotificationsSettings: () => this.ctx.unifiedSettings?.open('notifications'),
         },

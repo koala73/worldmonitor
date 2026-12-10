@@ -231,6 +231,7 @@
 *Could not find public function for 'followedCountries:_dedupeShards'*
 *Could not find public function for 'followedCountries:_seedCountryLocks'*
 *Could not find public function for 'followedCountries:_seedShards'*
+*Could not find public function for 'followedCountries:getFollowedBeatsForUser'*
 *Could not find public function for 'followedCountries:internalListFollowedForUser'*
 *Could not find public function for 'followedCountries:listFollowersPage'*
 *Could not find public function for 'intelHistory:_seedAppendLock'*

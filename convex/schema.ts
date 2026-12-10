@@ -361,6 +361,14 @@ export default defineSchema({
     .index("by_country", ["country"])
     .index("by_user_country", ["userId", "country"]),
 
+  // Per-user followed horizontal intelligence beats (free = 1, Pro = all 6).
+  // One row per account keeps cap enforcement atomic without extra lock tables.
+  followedBeats: defineTable({
+    userId: v.string(),
+    beats: v.array(v.string()),
+    updatedAt: v.number(),
+  }).index("by_userId", ["userId"]),
+
   // Aggregate-counter table for `countFollowers`. One row per country, kept
   // in lockstep with `followedCountries` row inserts/deletes by the
   // followCountry/unfollowCountry/mergeAnonymousLocal mutations (atomic

@@ -49,6 +49,7 @@ import {
 } from '@/services/market-watchlist';
 import { SITE_VARIANT } from '@/config/variant';
 import { CHOKEPOINT_REGISTRY } from '@/config/chokepoint-registry';
+import { FLAGSHIP_BEATS, FREE_TIER_BEAT_LIMIT, type BeatId } from '../../shared/beats';
 import { mountCountryChipPicker, loadFollowedCountriesSafe, type CountryChipPickerHandle } from '@/utils/country-chip-picker';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { CLOUD_PREFS_READY_EVENT } from '@/utils/cloud-prefs-events';
@@ -1122,6 +1123,14 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             </select>
             <div id="usBriefLanguageHint" class="ai-flow-toggle-desc" style="margin-top:4px" hidden></div>
           </div>
+          <div class="ai-flow-section-label" style="margin-top:8px">Global beats</div>
+          <div class="ai-flow-toggle-desc" style="margin-bottom:6px">${isPro
+            ? 'Follow any of the 6 global intelligence beats for your daily briefs and alerts.'
+            : `Follow ${FREE_TIER_BEAT_LIMIT} global intelligence beat free alongside up to ${caps.maxCountries} countries. Pro unlocks all ${FLAGSHIP_BEATS.length} beats.`}</div>
+          <div class="us-notif-beats-chips" id="usNotifBeatChips">
+            ${FLAGSHIP_BEATS.map((beat) => `<button type="button" class="us-notif-beat-chip" data-notif-beat="${escapeHtml(beat.id)}" aria-pressed="false" title="${escapeHtml(beat.tagline)}">${escapeHtml(beat.label)}</button>`).join('')}
+          </div>
+          <div id="usNotifBeatStatus" class="ai-flow-toggle-desc us-notif-beat-status" aria-live="polite"></div>
           <div class="ai-flow-section-label" style="margin-top:8px">Country scope</div>
           <div class="ai-flow-toggle-desc" style="margin-bottom:6px">${scopeRequired
             ? `Pick 1–${caps.maxCountries} countries (ISO-3166 alpha-2) to follow for alerts — the free plan needs an explicit country scope. Worldwide alerts are available on Pro.`
@@ -1536,6 +1545,65 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             if (connectedNow.some((type) => !storedChannels.has(type))) {
               saveCurrentAlertRule();
             }
+          }
+
+          const beatChipsRoot = contentEl.querySelector<HTMLElement>('#usNotifBeatChips');
+          const beatStatusEl = contentEl.querySelector<HTMLElement>('#usNotifBeatStatus');
+          if (beatChipsRoot && beatStatusEl && renderedUserId) {
+            void import('@/services/followed-beats')
+              .then(async (beatsSvc) => {
+                const followed = await beatsSvc.loadFollowedBeats();
+                if (signal.aborted || generation !== notifReloadGeneration) return;
+                const activeSet = new Set<BeatId>(followed);
+                const syncBeatChips = (): void => {
+                  for (const btn of beatChipsRoot.querySelectorAll<HTMLButtonElement>('[data-notif-beat]')) {
+                    const id = btn.dataset.notifBeat as BeatId;
+                    const on = activeSet.has(id);
+                    btn.classList.toggle('us-notif-beat-chip--active', on);
+                    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+                  }
+                };
+                syncBeatChips();
+                let beatMutating = false;
+                beatChipsRoot.addEventListener('click', async (ev) => {
+                  const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-notif-beat]');
+                  if (!btn || beatMutating || signal.aborted) return;
+                  if (getCurrentClerkUser()?.id !== renderedUserId) return;
+                  const id = btn.dataset.notifBeat as BeatId;
+                  const removing = activeSet.has(id);
+                  beatMutating = true;
+                  btn.disabled = true;
+                  beatStatusEl.textContent = '';
+                  try {
+                    const res = removing ? await beatsSvc.removeBeat(id) : await beatsSvc.addBeat(id);
+                    if (signal.aborted || generation !== notifReloadGeneration) return;
+                    if (res.ok) {
+                      activeSet.clear();
+                      for (const b of res.beats) activeSet.add(b);
+                      syncBeatChips();
+                    } else if (res.reason === 'FREE_CAP') {
+                      beatStatusEl.textContent = '';
+                      beatStatusEl.append(
+                        document.createTextNode(`Free plan includes ${FREE_TIER_BEAT_LIMIT} global beat — unselect your current beat to switch, or `),
+                      );
+                      const upg = document.createElement('button');
+                      upg.type = 'button';
+                      upg.className = 'us-notif-ch-btn us-notif-ladder-chip';
+                      upg.setAttribute('data-ladder-upgrade', '');
+                      upg.textContent = 'Upgrade';
+                      beatStatusEl.append(upg);
+                    } else {
+                      beatStatusEl.textContent = 'Could not update your beats right now. Try again in a moment.';
+                    }
+                  } finally {
+                    btn.disabled = false;
+                    beatMutating = false;
+                  }
+                }, { signal });
+              })
+              .catch(() => {
+                // Keep chips rendered; beat hydration failure never blocks Notification Settings.
+              });
           }
         }).catch((err) => {
           if (signal.aborted || generation !== notifReloadGeneration) return;

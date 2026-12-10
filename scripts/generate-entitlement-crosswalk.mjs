@@ -362,7 +362,7 @@ const SITE_BASELINE = {
   "convex/companyMonitoring/_shared.ts::tier": 1,
   "convex/companyMonitoring/accounts.ts::tier": 1,
   "convex/embedKeys.ts::embedAccess": 1,
-  "convex/followedCountries.ts::tier": 2,
+  "convex/followedCountries.ts::tier": 4,
   "convex/http.ts::apiAccess": 1,
   "convex/http.ts::mcpAccess": 1,
   "convex/http.ts::tier": 3,
