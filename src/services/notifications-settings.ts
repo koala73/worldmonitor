@@ -1633,10 +1633,20 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                     const res = removing ? await beatsSvc.removeBeat(id) : await beatsSvc.addBeat(id);
                     if (signal.aborted || generation !== notifReloadGeneration) return;
                     if (res.ok) {
+                      const prevHadBeats = activeSet.size > 0;
                       beatStateVersion += 1;
                       activeSet.clear();
                       for (const b of res.beats) activeSet.add(b);
                       syncBeatChips();
+                      const nowHasBeats = activeSet.size > 0;
+                      if (
+                        caps.requireCountryScope &&
+                        (countryPicker?.getValue().length ?? 0) === 0 &&
+                        prevHadBeats !== nowHasBeats &&
+                        contentEl.querySelector<HTMLInputElement>('#usNotifEnabled')?.checked
+                      ) {
+                        void saveCurrentAlertRule();
+                      }
                     } else if (res.reason === 'FREE_CAP') {
                       beatStatusEl.textContent = '';
                       beatStatusEl.append(
@@ -1929,7 +1939,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         return p;
       }
 
-      function rememberWatchlistRule(result: Partial<RuleSaveResult>, state: Pick<AlertRule, 'eventTypes' | 'tickers'>): void {
+      function rememberWatchlistRule(result: Partial<RuleSaveResult>, state: Pick<AlertRule, 'eventTypes' | 'tickers' | 'countries'>): void {
         if (result.enabled === undefined) return;
         if (state.tickers !== undefined) watchlistRuleTickersRevision += 1;
         const order = ruleSaveOrder.get(state) ?? 0;
@@ -1946,6 +1956,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           enabled: result.enabled,
           eventTypes: state.eventTypes,
           tickers: state.tickers ?? (cleared ? [] : watchlistRule?.tickers),
+          countries: state.countries ?? watchlistRule?.countries,
         };
         const activated = isActive && (!wasActive || cleared);
         if (activated) {
