@@ -2256,7 +2256,7 @@ function parseClassifyCacheHit(raw: unknown): { level: string; category: string 
   return { level, category };
 }
 
-async function enrichWithAiCache(items: ParsedItem[]): Promise<void> {
+async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void> {
   // Apply the LLM cache to BOTH 'keyword' and 'keyword-historical-downgrade'
   // sources. The historical-downgrade path forced an info level based on a
   // headline-shape heuristic; the LLM cache (when warmed) is a stronger
@@ -2282,10 +2282,21 @@ async function enrichWithAiCache(items: ParsedItem[]): Promise<void> {
     keyMap.set(key, existing);
   }
 
-  const keys = [...keyMap.keys()];
-  const cached = await getCachedJsonBatch(keys);
+  // #12282: the relay labels a local-language edition's own headlines from its
+  // label pool under a language-scoped key, read only by that edition. The
+  // shared label, when the English pass wrote one, is read first and wins.
+  const scopedKeyMap = new Map<string, ParsedItem[]>();
+  if (lang !== 'en') {
+    for (const { key, item } of keyed) {
+      if (!isHeadlineInLanguage(item, lang)) continue;
+      const scopedKey = labelPoolClassifyKey(key, lang);
+      scopedKeyMap.set(scopedKey, [...(scopedKeyMap.get(scopedKey) ?? []), item]);
+    }
+  }
 
-  for (const [key, relatedItems] of keyMap) {
+  const cached = await getCachedJsonBatch([...keyMap.keys(), ...scopedKeyMap.keys()]);
+
+  for (const [key, relatedItems] of [...keyMap, ...scopedKeyMap]) {
     const hit = parseClassifyCacheHit(cached.get(key));
     // `hit.level === '_skip'` is currently unreachable and kept only as
     // defence-in-depth: both relay skip-writes emit `{ level: '_skip',
@@ -2302,6 +2313,8 @@ async function enrichWithAiCache(items: ParsedItem[]): Promise<void> {
     if (!isValidClassifyHit(hit)) continue;
 
     for (const item of relatedItems) {
+      // Labelled from the shared key above; its scoped label is not read.
+      if (item.classSource === 'llm') continue;
       // L3 defense-in-depth runs FIRST, BEFORE capLlmUpgrade. If the
       // title carries a historical-retrospective marker, force info
       // regardless of what the LLM cache claimed — retrospective content
@@ -3385,6 +3398,49 @@ function headlineLanguagesBySource(): Map<string, Set<string>> {
   }
   return headlineLanguages;
 }
+function isHeadlineInLanguage(item: Pick<ParsedItem, 'source' | 'lang'>, lang: string): boolean {
+  return headlineLanguagesBySource().get(item.source)?.has(lang) ?? item.lang === lang;
+}
+
+/**
+ * #12282: the relay labels only the English digest and its alert pool, so a
+ * local outlet's headline in its own edition (NOS in Dutch) kept its English
+ * keyword verdict, info at confidence 0.3, and never cleared the category cap.
+ * A non-English build lists its unlabelled in-language headlines here, best
+ * tier first, for the relay to label under a key only this edition reads
+ * (labelPoolClassifyKey), so the English edition is unchanged and these labels
+ * never alert. A label lands on the next build.
+ */
+export const LABEL_POOL_MAX_ITEMS = 200;
+// A medium label on a tier-2 outlet stops clearing a typical cap about 11 h after publication.
+const LABEL_POOL_WINDOW_MS = 12 * 60 * 60 * 1000;
+
+export function labelPoolKey(variant: string, lang: string): string {
+  return `news:label-pool:v1:${variant}:${lang}`;
+}
+
+export function labelPoolClassifyKey(classifyKey: string, lang: string): string {
+  return `${classifyKey}:lang:${lang}`;
+}
+
+export function labelPoolItems(servable: readonly ParsedItem[], now: number, lang: string) {
+  if (lang === 'en') return [];
+  const seen = new Set<string>();
+  return servable
+    .filter(item => item.classSource !== 'llm' && item.publishedAt >= now - LABEL_POOL_WINDOW_MS && isHeadlineInLanguage(item, lang))
+    .sort((a, b) => getSourceTier(a.source) - getSourceTier(b.source) || b.publishedAt - a.publishedAt)
+    .filter(item => !seen.has(item.title) && seen.add(item.title))
+    .slice(0, LABEL_POOL_MAX_ITEMS)
+    .map(item => ({ title: item.title, source: item.source, publishedAt: item.publishedAt }));
+}
+
+async function recordLabelPool(servable: readonly ParsedItem[], variant: string, lang: string, now: number, deadlineAt: number): Promise<void> {
+  const timeout = redisTimeoutForDeadline(deadlineAt);
+  if (!timeout) return;
+  const items = labelPoolItems(servable, now, lang);
+  await runRedisTransaction([['SET', labelPoolKey(variant, lang), JSON.stringify({ generatedAt: now, items }), 'EX', 1800]], false, timeout);
+}
+
 const ALERT_POOL_WINDOW_MS = 6 * 60 * 60 * 1000;
 // Matches RELAY_RECENCY_MS in scripts/ais-relay.cjs: items inside the relay's
 // 15-minute recency gate always rank ahead of older items when allocating the
@@ -3443,8 +3499,7 @@ export function alertPoolItems(
   lang: string,
   overflow: readonly AlertOverflowItem[] = [],
 ) {
-  const inLanguage = (item: Pick<AlertPoolCandidate, 'source' | 'lang'>) =>
-    headlineLanguagesBySource().get(item.source)?.has(lang) ?? item.lang === lang;
+  const inLanguage = (item: Pick<AlertPoolCandidate, 'source' | 'lang'>) => isHeadlineInLanguage(item, lang);
   // A served copy the relay will not alert leaves its title free for a copy it will.
   const taken = new Set(served.filter(inLanguage).map(item => item.title));
   const freshCutoff = now - ALERT_POOL_FRESH_WINDOW_MS;
@@ -4649,7 +4704,7 @@ async function buildDigest(
     // Enrich ALL items with the AI classification cache BEFORE scoring so that
     // importanceScore uses the final (post-LLM) threat level, and truncation
     // discards items based on their true score.
-    await enrichWithAiCache(allItems);
+    await enrichWithAiCache(allItems, lang);
 
     const entityCorroborationSignals = computeEntityCorroborationSignals(allItems);
     let diplomacySignalCount = 0;
@@ -4735,8 +4790,8 @@ async function buildDigest(
       : allAlertOverflow.filter((item) => typeof item.link !== 'string' || !revokedUrls.has(item.link));
     const alertPoolWrite = (lang === 'en'
       ? recordAlertPool(servableItems, allSliced, variant, lang, now, storyTrackingDeadlineAt, servableOverflow)
-      : Promise.resolve())
-      .catch((err: unknown) => console.warn('[digest] alert pool unavailable:', err));
+      : recordLabelPool(servableItems, variant, lang, now, storyTrackingDeadlineAt))
+      .catch((err: unknown) => console.warn('[digest] alert or label pool unavailable:', err));
 
     // Read existing story tracking BEFORE writing so we know the previous cycle's
     // mentionCount. We merge read state + this cycle's increment in memory to

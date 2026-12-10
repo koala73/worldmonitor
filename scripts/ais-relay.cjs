@@ -95,6 +95,7 @@ const {
   poolClassifiedDayKey,
   poolClassifiedField,
 } = require('./lib/digest-stale-gate.cjs');
+const labelPool = require('./lib/label-pool.cjs');
 const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
@@ -6396,6 +6397,26 @@ async function seedClassify() {
       } catch (e) {
         variantErrors += 1;
         console.warn(`[Classify] ${CLASSIFY_VARIANTS[v]} error:`, e?.message || e);
+      }
+      // #12282: local-language headlines for that edition only. Never alerts,
+      // never counted in the threat summary or seed-meta.
+      try {
+        const labelStats = await runClassifyExclusive(() => labelPool.labelLanguagePools(CLASSIFY_VARIANTS[v], {
+          mget: upstashMGet,
+          classify: (titles) => classifyFetchLlm(titles),
+          isValidLabel: (level, category) => CLASSIFY_VALID_LEVELS.includes(level) && CLASSIFY_VALID_CATEGORIES.includes(category),
+          set: upstashSet,
+          setNx: upstashSetNx,
+          classifyKey: classifyCacheKey,
+          batchSize: CLASSIFY_BATCH_SIZE,
+          cacheTtl: CLASSIFY_CACHE_TTL,
+          skipTtl: CLASSIFY_SKIP_TTL,
+        }));
+        if (labelStats.pooled > 0) {
+          console.log(`[Classify] ${CLASSIFY_VARIANTS[v]} label pools: ${labelStats.pooled} pooled, ${labelStats.asked} asked, ${labelStats.labelled} labelled, ${labelStats.skipped} skipped`);
+        }
+      } catch (e) {
+        console.warn(`[Classify] ${CLASSIFY_VARIANTS[v]} label pools error:`, e?.message || e);
       }
     }
 
