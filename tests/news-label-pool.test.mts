@@ -179,6 +179,16 @@ describe('label pool (relay side)', () => {
     assert.ok(recent.get('classify:sebuf:v6:b:lang:nl')! < recent.get('classify:sebuf:v6:a:lang:nl')!);
   });
 
+  it('keys a label on the title exactly as the digest hashes it, padding included', async () => {
+    // Feed ingest trims before it decodes entities, so &#160; padding survives,
+    // and a title with marks keeps its exact text in the classify identity.
+    const padded = ' حَرِيق في ميناء روتردام ';
+    const ar = { [relay.labelPoolKey('full', 'ar')]: JSON.stringify(pool([{ title: padded, source: 'Al Jazeera Arabic', publishedAt: now }])) };
+    const { writes, asked } = await pass(ar, () => [{ i: 0, l: 'high', c: 'infrastructure' }]);
+    assert.deepEqual(asked, [[padded]]);
+    assert.deepEqual(writes, [[relay.labelPoolClassifyKey(`classify:sebuf:v6:${padded}`, 'ar'), 'high', 86400]]);
+  });
+
   it('does not ask again about a title it just labelled, until that memory expires', async () => {
     const recent = new Map([['classify:sebuf:v6:a:lang:nl', now + 1], ['classify:sebuf:v6:b:lang:nl', now]]);
     const { asked } = await pass(nl([nos('a'), nos('b')]), () => [], { recent });

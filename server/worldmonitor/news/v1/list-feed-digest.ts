@@ -1356,7 +1356,9 @@ export async function fetchAndParseRss(
       }
       // Serve the cached parse now; confirm it with upstream after the
       // response, so the next build sees new items without this one waiting.
-      if (isDueForRefresh(cached, Date.now())) scheduleFeedRefresh(feed, variant, cached);
+      // The refresh gets its own copy: the build labels these items in place
+      // for its edition (#12282), and a 304 renewal writes the items back.
+      if (isDueForRefresh(cached, Date.now())) scheduleFeedRefresh(feed, variant, structuredClone(cached));
       return cached;
     }
 

@@ -62,8 +62,9 @@ function selectLabelPoolTitles(pools, now) {
     const seen = new Set();
     const titles = [];
     for (const item of pool.items) {
-      const title = typeof item?.title === 'string' ? item.title.trim() : '';
-      if (!title || seen.has(title)) continue;
+      // Untrimmed: the digest hashes the title as parsed, padding included.
+      const title = typeof item?.title === 'string' ? item.title : '';
+      if (!title.trim() || seen.has(title)) continue;
       if (!(Number(item.publishedAt) >= now - LABEL_POOL_WINDOW_MS)) continue;
       if (!isOtherLanguageCandidate(item.source, title)) continue;
       seen.add(title);
