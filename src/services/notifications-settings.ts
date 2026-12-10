@@ -49,6 +49,7 @@ import {
 } from '@/services/market-watchlist';
 import { SITE_VARIANT } from '@/config/variant';
 import { CHOKEPOINT_REGISTRY } from '@/config/chokepoint-registry';
+import { FLAGSHIP_BEATS, FREE_TIER_BEAT_LIMIT, type BeatId } from '../../shared/beats';
 import { mountCountryChipPicker, loadFollowedCountriesSafe, type CountryChipPickerHandle } from '@/utils/country-chip-picker';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { CLOUD_PREFS_READY_EVENT } from '@/utils/cloud-prefs-events';
@@ -1122,6 +1123,14 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             </select>
             <div id="usBriefLanguageHint" class="ai-flow-toggle-desc" style="margin-top:4px" hidden></div>
           </div>
+          <div class="ai-flow-section-label" style="margin-top:8px">Global beats</div>
+          <div class="ai-flow-toggle-desc" style="margin-bottom:6px">${isPro
+            ? 'Save any of the 6 global intelligence beats you monitor (beat-scoped briefs and alerts roll out next).'
+            : `Save ${FREE_TIER_BEAT_LIMIT} global intelligence beat free alongside up to ${caps.maxCountries} countries. Pro unlocks all ${FLAGSHIP_BEATS.length} beats.`}</div>
+          <div class="us-notif-beats-chips" id="usNotifBeatChips">
+            ${FLAGSHIP_BEATS.map((beat) => `<button type="button" class="us-notif-beat-chip" data-notif-beat="${escapeHtml(beat.id)}" aria-pressed="false" title="${escapeHtml(beat.tagline)}" disabled>${escapeHtml(beat.label)}</button>`).join('')}
+          </div>
+          <div id="usNotifBeatStatus" class="ai-flow-toggle-desc us-notif-beat-status" aria-live="polite"></div>
           <div class="ai-flow-section-label" style="margin-top:8px">Country scope</div>
           <div class="ai-flow-toggle-desc" style="margin-bottom:6px">${scopeRequired
             ? `Pick 1–${caps.maxCountries} countries (ISO-3166 alpha-2) to follow for alerts — the free plan needs an explicit country scope. Worldwide alerts are available on Pro.`
@@ -1536,6 +1545,121 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             if (connectedNow.some((type) => !storedChannels.has(type))) {
               saveCurrentAlertRule();
             }
+          }
+
+          const beatChipsRoot = contentEl.querySelector<HTMLElement>('#usNotifBeatChips');
+          const beatStatusEl = contentEl.querySelector<HTMLElement>('#usNotifBeatStatus');
+          if (beatChipsRoot && beatStatusEl && renderedUserId) {
+            void import('@/services/followed-beats')
+              .then(async (beatsSvc) => {
+                const activeSet = new Set<BeatId>();
+                const setChipsDisabled = (disabled: boolean): void => {
+                  for (const btn of beatChipsRoot.querySelectorAll<HTMLButtonElement>('[data-notif-beat]')) {
+                    btn.disabled = disabled;
+                  }
+                };
+                const syncBeatChips = (): void => {
+                  for (const btn of beatChipsRoot.querySelectorAll<HTMLButtonElement>('[data-notif-beat]')) {
+                    const id = btn.dataset.notifBeat as BeatId;
+                    const on = activeSet.has(id);
+                    btn.classList.toggle('us-notif-beat-chip--active', on);
+                    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+                  }
+                };
+                let beatMutating = false;
+                // Bumped whenever a merge event or a saved change sets activeSet,
+                // so a load that started earlier cannot overwrite newer state.
+                let beatStateVersion = 0;
+                const hydrateBeats = async (): Promise<void> => {
+                  setChipsDisabled(true);
+                  beatStatusEl.textContent = '';
+                  const startVersion = beatStateVersion;
+                  const followed = await beatsSvc.loadFollowedBeats();
+                  if (signal.aborted || generation !== notifReloadGeneration) return;
+                  if (beatStateVersion !== startVersion) {
+                    if (!beatMutating) setChipsDisabled(false);
+                    return;
+                  }
+                  if (followed === null) {
+                    beatStatusEl.textContent = '';
+                    beatStatusEl.append(document.createTextNode('Could not load your saved beats. '));
+                    const retryBtn = document.createElement('button');
+                    retryBtn.type = 'button';
+                    retryBtn.className = 'us-notif-ch-btn';
+                    retryBtn.textContent = 'Retry';
+                    retryBtn.addEventListener('click', () => {
+                      void hydrateBeats();
+                    }, { signal });
+                    beatStatusEl.append(retryBtn);
+                    return;
+                  }
+                  activeSet.clear();
+                  for (const b of followed) activeSet.add(b);
+                  syncBeatChips();
+                  setChipsDisabled(false);
+                };
+                // The sign-in merge of signed-out picks can commit after the first
+                // load, so follow the service's change event for this user.
+                window.addEventListener(beatsSvc.WM_FOLLOWED_BEATS_CHANGED, (ev) => {
+                  if (signal.aborted || generation !== notifReloadGeneration) return;
+                  if (getCurrentClerkUser()?.id !== renderedUserId) return;
+                  const beats = (ev as CustomEvent<{ beats?: unknown }>).detail?.beats;
+                  if (!Array.isArray(beats)) return;
+                  beatStateVersion += 1;
+                  const known = new Set<string>(FLAGSHIP_BEATS.map((beat) => beat.id));
+                  activeSet.clear();
+                  for (const b of beats) {
+                    if (typeof b === 'string' && known.has(b)) activeSet.add(b as BeatId);
+                  }
+                  syncBeatChips();
+                  if (!beatMutating) {
+                    beatStatusEl.textContent = '';
+                    setChipsDisabled(false);
+                  }
+                }, { signal });
+                beatChipsRoot.addEventListener('click', async (ev) => {
+                  const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-notif-beat]');
+                  if (!btn || btn.disabled || beatMutating || signal.aborted || generation !== notifReloadGeneration) return;
+                  if (getCurrentClerkUser()?.id !== renderedUserId) return;
+                  const id = btn.dataset.notifBeat as BeatId;
+                  const removing = activeSet.has(id);
+                  beatMutating = true;
+                  btn.disabled = true;
+                  beatStatusEl.textContent = '';
+                  try {
+                    const res = removing ? await beatsSvc.removeBeat(id) : await beatsSvc.addBeat(id);
+                    if (signal.aborted || generation !== notifReloadGeneration) return;
+                    if (res.ok) {
+                      beatStateVersion += 1;
+                      activeSet.clear();
+                      for (const b of res.beats) activeSet.add(b);
+                      syncBeatChips();
+                    } else if (res.reason === 'FREE_CAP') {
+                      beatStatusEl.textContent = '';
+                      beatStatusEl.append(
+                        document.createTextNode(`Free plan includes ${FREE_TIER_BEAT_LIMIT} global beat — unselect your current beat to switch, or `),
+                      );
+                      const upg = document.createElement('button');
+                      upg.type = 'button';
+                      upg.className = 'us-notif-ch-btn us-notif-ladder-chip';
+                      upg.setAttribute('data-ladder-upgrade', '');
+                      upg.textContent = 'Upgrade';
+                      beatStatusEl.append(upg);
+                    } else {
+                      beatStatusEl.textContent = 'Could not update your beats right now. Try again in a moment.';
+                    }
+                  } finally {
+                    btn.disabled = false;
+                    beatMutating = false;
+                  }
+                }, { signal });
+                // The click handler is attached first: a merge event can enable the
+                // chips while this load is still pending.
+                await hydrateBeats();
+              })
+              .catch(() => {
+                // Keep chips disabled; beat hydration failure never blocks Notification Settings.
+              });
           }
         }).catch((err) => {
           if (signal.aborted || generation !== notifReloadGeneration) return;

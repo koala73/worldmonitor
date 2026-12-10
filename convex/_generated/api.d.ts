@@ -60,6 +60,7 @@ import type * as embedKeys from "../embedKeys.js";
 import type * as enterpriseAccounts from "../enterpriseAccounts.js";
 import type * as enterpriseSeats from "../enterpriseSeats.js";
 import type * as entitlements from "../entitlements.js";
+import type * as followedBeats from "../followedBeats.js";
 import type * as followedCountries from "../followedCountries.js";
 import type * as http from "../http.js";
 import type * as intelHistory from "../intelHistory.js";
@@ -187,6 +188,7 @@ declare const fullApi: ApiFromModules<{
   enterpriseAccounts: typeof enterpriseAccounts;
   enterpriseSeats: typeof enterpriseSeats;
   entitlements: typeof entitlements;
+  followedBeats: typeof followedBeats;
   followedCountries: typeof followedCountries;
   http: typeof http;
   intelHistory: typeof intelHistory;

@@ -588,6 +588,11 @@ const PERSONAL_ROW_SEEDERS: Record<
       unsubscribeUrl: null,
     },
   }),
+  followedBeats: (ctx, userId, _email, now) => ctx.db.insert("followedBeats", {
+    userId,
+    beats: ["energy"],
+    updatedAt: now,
+  }),
 };
 
 const SEEDED_PERSONAL_TABLES = PERSONAL_DELETE_TABLES.filter((table) => table !== "users");

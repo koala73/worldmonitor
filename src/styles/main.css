@@ -31319,6 +31319,54 @@ body.map-width-resizing {
   cursor: not-allowed;
 }
 
+.us-notif-beats-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.us-notif-beat-chip {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  cursor: pointer;
+}
+
+.us-notif-beat-chip:hover:not(:disabled) {
+  border-color: var(--green-text, var(--green));
+}
+
+.us-notif-beat-chip:focus-visible {
+  border-color: var(--green-text, var(--green));
+  outline: 2px solid var(--green-text, var(--green));
+  outline-offset: 2px;
+}
+
+.us-notif-beat-chip--active {
+  border-color: var(--green-text, var(--green));
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+  color: var(--green-text, var(--green));
+}
+
+.us-notif-beat-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.us-notif-beat-status {
+  margin-top: 2px;
+  margin-bottom: 4px;
+}
+
+.us-notif-beat-status:empty {
+  display: none;
+}
+
 .us-notif-ch-locked .us-notif-ch-icon,
 .us-notif-ch-locked .us-notif-ch-name,
 .us-notif-ch-locked .us-notif-ch-sub {

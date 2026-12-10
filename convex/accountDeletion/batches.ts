@@ -64,6 +64,7 @@ export const PERSONAL_DELETE_TABLES = [
   "digestTrials",
   "lifecycleEnrollments",
   "lifecycleEmails",
+  "followedBeats",
 ] as const;
 
 export type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
@@ -259,6 +260,11 @@ export function personalRowsQuery(
       return ctx.db
         .query("lifecycleEmails")
         .withIndex("by_userId_stage", (q) => q.eq("userId", userId))
+        ;
+    case "followedBeats":
+      return ctx.db
+        .query("followedBeats")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
         ;
     default: {
       const exhaustive: never = table;
