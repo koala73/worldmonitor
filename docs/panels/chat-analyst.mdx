@@ -35,7 +35,17 @@ Panel id is `chat-analyst`; canonical component is `src/components/ChatAnalystPa
 
 The panel POSTs to `/api/chat-analyst` (edge function backed by `api/chat-analyst.ts`) via `premiumFetch()`, which injects the caller's credentials (`WORLDMONITOR_API_KEY` on desktop, Clerk bearer + PRO in the browser). The edge function composes context from the intelligence, conflict, markets, forecasts, and risk caches (scoped to the selected domain), streams tokens back, and the panel renders incrementally.
 
-A question about a dataset World Monitor tracks also loads that dataset, whatever domain is selected: earthquakes, wildfires, natural hazards, military posture, chokepoint traffic, cyber threats, internet outages, sanctions changes, displacement, airport delays, focal points, United States macro series and disease outbreaks. It is read from the same cache the dashboard panel or map layer reads, scoped to the countries the question names. The answer shows a chip for it (`Quakes`, `Sanctions` …) and can name the panel or layer that holds the data. A dataset that fails to load is reported as not loaded, never as an empty result. Other questions load nothing extra.
+A question about a dataset World Monitor tracks also loads that dataset, whatever domain is selected: earthquakes, wildfires, natural hazards, military posture, chokepoint traffic, cyber threats, internet outages, sanctions changes, displacement, airport delays, focal points, United States macro series and disease outbreaks. It is read from the same cache the dashboard panel or map layer reads, scoped to the countries the question names. The answer shows a chip for it (`Quakes`, `Sanctions` …) and can name the panel or layer that holds the data. A dataset that fails to load is reported as not loaded, never as an empty result.
+
+A data router can add more datasets. A small model call reads the question and a fixed list of World Monitor data tools, named like the [MCP tools](/mcp-overview), and picks up to three. Each pick loads that tool's dataset block from the same caches. Router picks add to the phrase-matched datasets and never replace them, and an answer holds at most six dataset blocks. The router can load:
+
+- **Hazards and climate**: weather alerts in force, temperature and rainfall anomalies, greenhouse gas levels, Arctic ocean and sea ice, India Meteorological Department cyclone and marine bulletins, strategic reservoir levels, air quality and radiation readings.
+- **Shipping and supply chain**: freight rates, the NY Fed Global Supply Chain Pressure Index (GSCPI), the Strait of Hormuz ship monitor, and which countries depend on a chokepoint.
+- **Economy and markets**: central-bank policy rates, retail fuel prices, capital flows, the Fear & Greed index, government debt, IMF country macro indicators, tariff rates, oil trade, world grain and oilseed stocks, critical mineral production, gold market figures and food prices.
+- **Conflict and signals**: UCDP conflict deaths and events, hotspot escalation levels, cross-border refugee arrivals, headline keyword spikes, activity anomalies against baseline, trending Reddit posts, upcoming tech conferences and earnings dates, and good news.
+- **Scenarios**: the energy shock what-if for a closure of Hormuz, Malacca, Suez or Bab el-Mandeb.
+
+The router has 2.5 seconds. When it fails or runs out of time, the answer uses the phrase-matched datasets alone. A question that matches no phrase and gets no router pick loads nothing extra.
 
 The stream is server-sent events. The first event is `meta`: the source chips, a `degraded` flag, and, when articles can be cited, a `citations` list of `{ n, title, url, source, publishedAt }` entries whose `n` matches the `[n]` markers in the answer text.
 
