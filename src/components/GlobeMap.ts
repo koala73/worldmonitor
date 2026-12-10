@@ -602,9 +602,7 @@ export class GlobeMap {
   private unsubscribePipelineRoutes: (() => void) | null = null;
   // A route file arriving (oil and gas load separately) rebuilds only the pipeline paths.
   private readonly onPipelineRoutesLoaded = (): void => {
-    if (this.destroyed || !this.globePaths.length || getCachedPipelineRoutes() === this.globePathsRouteSet) return;
-    this.globePaths = [...this.globePaths.filter(p => p.pathType === 'cable'), ...this.buildPipelinePaths()];
-    this.flushPaths();
+    if (!this.destroyed && this.refreshPipelinePaths()) this.flushPaths();
   };
   private webglLost = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -3297,10 +3295,21 @@ export class GlobeMap {
         }
         // Route files are fetched only once pipelines are shown; cables alone never need them.
         if (!this.destroyed && this.layers.pipelines) {
+          // Paths built while pipelines were off can predate routes another map already loaded;
+          // ensurePipelineRoutes() does not notify once every file is in, so rebuild them here.
+          this.refreshPipelinePaths();
+          this.unsubscribePipelineRoutes?.();
           this.unsubscribePipelineRoutes = ensurePipelineRoutes(this.onPipelineRoutesLoaded);
         }
         break;
     }
+  }
+
+  /** Rebuild the pipeline entries of globePaths if they predate the cached route set. Returns whether they changed. */
+  private refreshPipelinePaths(): boolean {
+    if (!this.globePaths.length || getCachedPipelineRoutes() === this.globePathsRouteSet) return false;
+    this.globePaths = [...this.globePaths.filter(p => p.pathType === 'cable'), ...this.buildPipelinePaths()];
+    return true;
   }
 
   /** Catalog pipelines, on their GEM routes where the route files have one. */

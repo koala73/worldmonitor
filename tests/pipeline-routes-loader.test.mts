@@ -233,6 +233,23 @@ describe('createPipelineRoutesLoader', () => {
       assert.match(destroy.slice(0, 400), /this\.unsubscribePipelineRoutes\?\.\(\)/, 'destroy() must unsubscribe');
     });
   }
+
+  // ensurePipelineRoutes() returns without notifying once both files are loaded, so a globe
+  // whose paths were built before the cache filled (cables on, pipelines off) must rebuild
+  // the stale pipeline paths itself when pipelines are switched on.
+  test('GlobeMap rebuilds pipeline paths drawn from an older route set when the layer is enabled', () => {
+    const src = readFileSync(resolve(import.meta.dirname, '../src/components/GlobeMap.ts'), 'utf8');
+    const refresh = src.match(/private refreshPipelinePaths\(\): boolean \{([\s\S]*?)\n {2}\}/);
+    assert.ok(refresh, 'refreshPipelinePaths() not found');
+    assert.match(refresh[1], /getCachedPipelineRoutes\(\) === this\.globePathsRouteSet/, 'must compare against the cache');
+    assert.match(refresh[1], /this\.buildPipelinePaths\(\)/);
+    const caseStart = src.lastIndexOf("case 'pipelines':", src.indexOf('ensurePipelineRoutes(this.onPipelineRoutesLoaded)'));
+    const block = src.slice(caseStart, src.indexOf('break;', caseStart));
+    const rebuild = block.indexOf('this.refreshPipelinePaths()');
+    assert.ok(rebuild > 0, 'the pipelines case must refresh stale paths');
+    assert.ok(rebuild < block.indexOf('ensurePipelineRoutes(this.onPipelineRoutesLoaded)'), 'refresh before subscribing');
+    assert.match(block, /this\.unsubscribePipelineRoutes\?\.\(\);\s*this\.unsubscribePipelineRoutes = ensurePipelineRoutes/, 'replace, not leak, an earlier subscription');
+  });
 });
 
 describe('isApproximateRoute', () => {
