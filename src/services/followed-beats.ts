@@ -17,7 +17,8 @@ import {
 import {
   safeStorageGet,
   safeStorageRemove,
-  safeStorageSet,
+  safeStorageRemoveChecked,
+  safeStorageSetChecked,
 } from '../utils/safe-storage';
 import { getCurrentClerkUser } from './clerk';
 import {
@@ -62,12 +63,11 @@ function parseStoredBeats(raw: string | null): BeatId[] {
   }
 }
 
-function writeAnonymousBeats(beats: BeatId[]): void {
+function writeAnonymousBeats(beats: BeatId[]): boolean {
   if (beats.length === 0) {
-    safeStorageRemove(FOLLOWED_BEATS_STORAGE_KEY);
-    return;
+    return safeStorageRemoveChecked(FOLLOWED_BEATS_STORAGE_KEY);
   }
-  safeStorageSet(FOLLOWED_BEATS_STORAGE_KEY, JSON.stringify({ beats }));
+  return safeStorageSetChecked(FOLLOWED_BEATS_STORAGE_KEY, JSON.stringify({ beats }));
 }
 
 function dispatchBeatsChanged(beats: BeatId[]): void {
@@ -107,19 +107,20 @@ async function boundConvexClient(userId: string) {
   return { client, api };
 }
 
-export async function loadFollowedBeats(): Promise<BeatId[]> {
+/** Returns the user's followed beats, or `null` when the signed-in read fails/is unavailable. */
+export async function loadFollowedBeats(): Promise<BeatId[] | null> {
   const user = getCurrentClerkUser();
   if (!user?.id) {
     return getAnonymousFollowedBeats();
   }
   try {
     const bound = await boundConvexClient(user.id);
-    if (!bound) return [];
+    if (!bound) return null;
     const beats = await bound.client.query(bound.api.followedCountries.listBeats, {});
-    return Array.isArray(beats) ? beats : [];
+    return Array.isArray(beats) ? beats : null;
   } catch (err) {
     console.warn('[followed-beats] failed to load followed beats', err);
-    return [];
+    return null;
   }
 }
 
@@ -138,7 +139,9 @@ export async function addBeat(rawBeat: string): Promise<FollowBeatResult> {
       return { ok: false, reason: 'FREE_CAP', currentCount: current.length, limit };
     }
     const next = [...current, beatId];
-    writeAnonymousBeats(next);
+    if (!writeAnonymousBeats(next)) {
+      return { ok: false, reason: 'UNAVAILABLE' };
+    }
     dispatchBeatsChanged(next);
     return { ok: true, beats: next, count: next.length };
   }
@@ -175,7 +178,9 @@ export async function removeBeat(rawBeat: string): Promise<FollowBeatResult> {
   if (!user?.id) {
     const current = getAnonymousFollowedBeats();
     const next = current.filter((b) => b !== beatId);
-    writeAnonymousBeats(next);
+    if (!writeAnonymousBeats(next)) {
+      return { ok: false, reason: 'UNAVAILABLE' };
+    }
     dispatchBeatsChanged(next);
     return { ok: true, beats: next, count: next.length };
   }

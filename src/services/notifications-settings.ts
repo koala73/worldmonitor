@@ -1128,7 +1128,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             ? 'Save any of the 6 global intelligence beats you monitor (beat-scoped briefs and alerts roll out next).'
             : `Save ${FREE_TIER_BEAT_LIMIT} global intelligence beat free alongside up to ${caps.maxCountries} countries. Pro unlocks all ${FLAGSHIP_BEATS.length} beats.`}</div>
           <div class="us-notif-beats-chips" id="usNotifBeatChips">
-            ${FLAGSHIP_BEATS.map((beat) => `<button type="button" class="us-notif-beat-chip" data-notif-beat="${escapeHtml(beat.id)}" aria-pressed="false" title="${escapeHtml(beat.tagline)}">${escapeHtml(beat.label)}</button>`).join('')}
+            ${FLAGSHIP_BEATS.map((beat) => `<button type="button" class="us-notif-beat-chip" data-notif-beat="${escapeHtml(beat.id)}" aria-pressed="false" title="${escapeHtml(beat.tagline)}" disabled>${escapeHtml(beat.label)}</button>`).join('')}
           </div>
           <div id="usNotifBeatStatus" class="ai-flow-toggle-desc us-notif-beat-status" aria-live="polite"></div>
           <div class="ai-flow-section-label" style="margin-top:8px">Country scope</div>
@@ -1552,9 +1552,12 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           if (beatChipsRoot && beatStatusEl && renderedUserId) {
             void import('@/services/followed-beats')
               .then(async (beatsSvc) => {
-                const followed = await beatsSvc.loadFollowedBeats();
-                if (signal.aborted || generation !== notifReloadGeneration) return;
-                const activeSet = new Set<BeatId>(followed);
+                const activeSet = new Set<BeatId>();
+                const setChipsDisabled = (disabled: boolean): void => {
+                  for (const btn of beatChipsRoot.querySelectorAll<HTMLButtonElement>('[data-notif-beat]')) {
+                    btn.disabled = disabled;
+                  }
+                };
                 const syncBeatChips = (): void => {
                   for (const btn of beatChipsRoot.querySelectorAll<HTMLButtonElement>('[data-notif-beat]')) {
                     const id = btn.dataset.notifBeat as BeatId;
@@ -1563,11 +1566,35 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
                   }
                 };
-                syncBeatChips();
+                const hydrateBeats = async (): Promise<void> => {
+                  setChipsDisabled(true);
+                  beatStatusEl.textContent = '';
+                  const followed = await beatsSvc.loadFollowedBeats();
+                  if (signal.aborted || generation !== notifReloadGeneration) return;
+                  if (followed === null) {
+                    beatStatusEl.textContent = '';
+                    beatStatusEl.append(document.createTextNode('Could not load your saved beats. '));
+                    const retryBtn = document.createElement('button');
+                    retryBtn.type = 'button';
+                    retryBtn.className = 'us-notif-ch-btn';
+                    retryBtn.textContent = 'Retry';
+                    retryBtn.addEventListener('click', () => {
+                      void hydrateBeats();
+                    }, { signal });
+                    beatStatusEl.append(retryBtn);
+                    return;
+                  }
+                  activeSet.clear();
+                  for (const b of followed) activeSet.add(b);
+                  syncBeatChips();
+                  setChipsDisabled(false);
+                };
+                await hydrateBeats();
+                if (signal.aborted || generation !== notifReloadGeneration) return;
                 let beatMutating = false;
                 beatChipsRoot.addEventListener('click', async (ev) => {
                   const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-notif-beat]');
-                  if (!btn || beatMutating || signal.aborted) return;
+                  if (!btn || btn.disabled || beatMutating || signal.aborted) return;
                   if (getCurrentClerkUser()?.id !== renderedUserId) return;
                   const id = btn.dataset.notifBeat as BeatId;
                   const removing = activeSet.has(id);
@@ -1602,7 +1629,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                 }, { signal });
               })
               .catch(() => {
-                // Keep chips rendered; beat hydration failure never blocks Notification Settings.
+                // Keep chips disabled; beat hydration failure never blocks Notification Settings.
               });
           }
         }).catch((err) => {

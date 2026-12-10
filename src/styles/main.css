@@ -31337,10 +31337,14 @@ body.map-width-resizing {
   cursor: pointer;
 }
 
-.us-notif-beat-chip:hover:not(:disabled),
+.us-notif-beat-chip:hover:not(:disabled) {
+  border-color: var(--green-text, var(--green));
+}
+
 .us-notif-beat-chip:focus-visible {
   border-color: var(--green-text, var(--green));
-  outline: none;
+  outline: 2px solid var(--green-text, var(--green));
+  outline-offset: 2px;
 }
 
 .us-notif-beat-chip--active {

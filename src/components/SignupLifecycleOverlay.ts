@@ -661,6 +661,7 @@ export function mountSignupLifecycleOverlay(
       const followedBeatsSet = new Set<BeatId>();
       const inFlightBeats = new Map<BeatId, Promise<void>>();
       const beatChipMap = new Map<BeatId, HTMLButtonElement>();
+      let confirmedBeatId: BeatId = selectedBeatId;
       let beatSeq = 0;
 
       const updateSelectedBeat = (id: BeatId): void => {
@@ -679,12 +680,12 @@ export function mountSignupLifecycleOverlay(
 
       const handleFollowBeat = (id: BeatId): Promise<void> => {
         if (closed || followedBeatsSet.has(id)) {
+          confirmedBeatId = id;
           updateSelectedBeat(id);
           return Promise.resolve();
         }
         const existing = inFlightBeats.get(id);
         if (existing) return existing;
-        const prevBeatId = selectedBeatId;
         updateSelectedBeat(id);
         const seq = ++beatSeq;
         const beatLabel = getBeat(id)?.label ?? id;
@@ -704,6 +705,7 @@ export function mountSignupLifecycleOverlay(
           if (closed) return;
           if (res.ok) {
             followedBeatsSet.add(id);
+            confirmedBeatId = id;
             if (chipBtn) {
               chipBtn.classList.add('wm-lifecycle-chip--active');
               chipBtn.textContent = `✓ ${beatLabel}`;
@@ -717,7 +719,7 @@ export function mountSignupLifecycleOverlay(
           } else {
             if (chipBtn && !followedBeatsSet.has(id)) chipBtn.disabled = false;
             if (selectedBeatId === id) {
-              updateSelectedBeat(prevBeatId);
+              updateSelectedBeat(confirmedBeatId);
             }
             if (seq !== beatSeq) return;
             if (res.reason === 'FREE_CAP') {
