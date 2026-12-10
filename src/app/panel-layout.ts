@@ -2139,7 +2139,7 @@ export class PanelLayoutManager implements AppModule {
     let state = loadTabsState();
     // Tab sync tells this page's tabs from another account's work by the
     // account they were loaded under; a first-run tab is no account's.
-    if (state) notePageTabsLoaded();
+    const loadedFromStorage = state !== null;
     if (!state) {
       // First run — wrap the user's current layout in an initial tab so
       // nothing changes visually until they create a second tab.
@@ -2152,6 +2152,7 @@ export class PanelLayoutManager implements AppModule {
       saveTabsState(state);
     }
     this.tabsState = state;
+    if (loadedFromStorage) notePageTabsLoaded(this.captureTabsForSync());
     // A settings export reads storage, where the active tab's snapshot is only
     // refreshed on switch-away. Write the live layout into it first so the
     // backup carries the tab as it is now, not as it was at the last switch.

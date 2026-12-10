@@ -385,29 +385,31 @@ async function storeNewTokens(
   kind?: 'user_key',
   successor?: RefreshSuccessorWrite,
 ): Promise<boolean> {
-  const results = await pipeline([
-    ['SET', `oauth:token:${accessUuid}`, JSON.stringify(kind === 'user_key' ? { kind, api_key_hash: apiKeyHash, scope } : apiKeyHash), 'EX', TOKEN_TTL_SECONDS],
-    ['SET', accessTokenFamilyKey(accessUuid), JSON.stringify(familyId), 'EX', TOKEN_TTL_SECONDS],
+  return storeTokenSetWithSuccessor(
+    pipeline,
     [
-      'SET',
-      `oauth:refresh:${refreshUuid}`,
-      JSON.stringify({ kind, client_id: clientId, api_key_hash: apiKeyHash, scope, family_id: familyId }),
-      'EX',
-      REFRESH_TTL_SECONDS,
+      ['SET', `oauth:token:${accessUuid}`, JSON.stringify(kind === 'user_key' ? { kind, api_key_hash: apiKeyHash, scope } : apiKeyHash), 'EX', TOKEN_TTL_SECONDS],
+      ['SET', accessTokenFamilyKey(accessUuid), JSON.stringify(familyId), 'EX', TOKEN_TTL_SECONDS],
+      [
+        'SET',
+        `oauth:refresh:${refreshUuid}`,
+        JSON.stringify({ kind, client_id: clientId, api_key_hash: apiKeyHash, scope, family_id: familyId }),
+        'EX',
+        REFRESH_TTL_SECONDS,
+      ],
+      // Persistent family pointer (GHSA-f6gj): survives the GETDEL of the refresh
+      // record so a later replay of this token can be traced to its family and
+      // trigger family revocation. Same TTL as the refresh token.
+      ['SET', refreshFamilyPointerKey(refreshUuid), JSON.stringify(familyId), 'EX', REFRESH_TTL_SECONDS],
     ],
-    // Persistent family pointer (GHSA-f6gj): survives the GETDEL of the refresh
-    // record so a later replay of this token can be traced to its family and
-    // trigger family revocation. Same TTL as the refresh token.
-    ['SET', refreshFamilyPointerKey(refreshUuid), JSON.stringify(familyId), 'EX', REFRESH_TTL_SECONDS],
-    ...successorWriteCommands(successor),
-  ]);
-  return Array.isArray(results) && results.every((r) => r?.result === 'OK');
+    successor,
+  );
 }
 
 /**
- * Replay grace record for a rotation (SM-092): written with the rotated
- * tokens so "the rotation committed" and "the successor pair is on file" are
- * the same fact. Absent on the code exchange, which replaces no token.
+ * Replay grace record for a rotation (SM-092): written right after the rotated
+ * token records succeed so commit markers are never published if a token record
+ * write failed. Absent on the code exchange, which replaces no token.
  */
 interface RefreshSuccessorWrite {
   /** `oauth:famsucc:<sha256 of the token being rotated away>` */
@@ -424,6 +426,27 @@ function successorWriteCommands(successor: RefreshSuccessorWrite | undefined): P
     ['SET', successor.key, successor.value, 'EX', REFRESH_REPLAY_GRACE_SECONDS],
     ['SET', successor.committedKey, '1', 'EX', REFRESH_ATTEMPT_MARKER_TTL_SECONDS],
   ];
+}
+
+/**
+ * Write all token records first and publish the successor grace + commit
+ * markers only after every token record returns `OK`. Otherwise an entry-level
+ * Redis failure on `oauth:refresh:` could still publish `oauth:famsucc:` /
+ * `oauth:famrot:`, causing rollback to finalize instead of restoring and a
+ * subsequent retry to trip reuse detection and revoke the family.
+ */
+async function storeTokenSetWithSuccessor(
+  pipeline: (commands: PipelineCommand[]) => Promise<PipelineResult[] | null>,
+  tokenCommands: PipelineCommand[],
+  successor?: RefreshSuccessorWrite,
+): Promise<boolean> {
+  const tokenResults = await pipeline(tokenCommands);
+  if (!Array.isArray(tokenResults) || !tokenResults.every((r) => r?.result === 'OK')) {
+    return false;
+  }
+  if (!successor) return true;
+  const markerResults = await pipeline(successorWriteCommands(successor));
+  return Array.isArray(markerResults) && markerResults.every((r) => r?.result === 'OK');
 }
 
 /**
@@ -452,27 +475,29 @@ async function storeProTokens(
   familyId: string,
   successor?: RefreshSuccessorWrite,
 ): Promise<boolean> {
-  const results = await pipeline([
+  return storeTokenSetWithSuccessor(
+    pipeline,
     [
-      'SET',
-      `oauth:token:${accessUuid}`,
-      JSON.stringify({ kind: 'pro', userId, mcpTokenId, scope }),
-      'EX',
-      TOKEN_TTL_SECONDS,
+      [
+        'SET',
+        `oauth:token:${accessUuid}`,
+        JSON.stringify({ kind: 'pro', userId, mcpTokenId, scope }),
+        'EX',
+        TOKEN_TTL_SECONDS,
+      ],
+      ['SET', accessTokenFamilyKey(accessUuid), JSON.stringify(familyId), 'EX', TOKEN_TTL_SECONDS],
+      [
+        'SET',
+        `oauth:refresh:${refreshUuid}`,
+        JSON.stringify({ kind: 'pro', client_id: clientId, userId, mcpTokenId, scope, family_id: familyId }),
+        'EX',
+        REFRESH_TTL_SECONDS,
+      ],
+      // Persistent family pointer (GHSA-f6gj) — see storeNewTokens.
+      ['SET', refreshFamilyPointerKey(refreshUuid), JSON.stringify(familyId), 'EX', REFRESH_TTL_SECONDS],
     ],
-    ['SET', accessTokenFamilyKey(accessUuid), JSON.stringify(familyId), 'EX', TOKEN_TTL_SECONDS],
-    [
-      'SET',
-      `oauth:refresh:${refreshUuid}`,
-      JSON.stringify({ kind: 'pro', client_id: clientId, userId, mcpTokenId, scope, family_id: familyId }),
-      'EX',
-      REFRESH_TTL_SECONDS,
-    ],
-    // Persistent family pointer (GHSA-f6gj) — see storeNewTokens.
-    ['SET', refreshFamilyPointerKey(refreshUuid), JSON.stringify(familyId), 'EX', REFRESH_TTL_SECONDS],
-    ...successorWriteCommands(successor),
-  ]);
-  return Array.isArray(results) && results.every((r) => r?.result === 'OK');
+    successor,
+  );
 }
 
 function accessTokenFamilyKey(accessToken: string): string {

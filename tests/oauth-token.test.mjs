@@ -2031,12 +2031,11 @@ describe('SM-092 tokenHandler — same-client retries inside the replay grace wi
     await ensureFixtures();
     const redis = makeRedis();
     const originalPipeline = redis.redisPipeline;
-    let failBeforeSucc = true;
+    let failMarkerPipeline = true;
     redis.redisPipeline = async (commands) => {
-      if (failBeforeSucc && commands.some((cmd) => String(cmd[1]).startsWith('oauth:famsucc:'))) {
-        failBeforeSucc = false;
-        // Execute only the first 4 SETs (token + refresh + pointers), failing before famsucc/famrot.
-        await originalPipeline(commands.slice(0, 4));
+      if (failMarkerPipeline && commands.some((cmd) => String(cmd[1]).startsWith('oauth:famsucc:'))) {
+        failMarkerPipeline = false;
+        // Token records succeeded in the first pipeline, but publishing famsucc/famrot failed.
         return null;
       }
       return originalPipeline(commands);
@@ -2050,6 +2049,47 @@ describe('SM-092 tokenHandler — same-client retries inside the replay grace wi
     assert.ok(redis.store.has('oauth:refresh:rt-partial'), 'A is restored when famsucc never committed');
     const liveRefreshKeys = [...redis.store.keys()].filter((k) => k.startsWith('oauth:refresh:'));
     assert.deepEqual(liveRefreshKeys, ['oauth:refresh:rt-partial'], 'partial orphan refresh token was deleted');
+  });
+
+  it('an entry-level oauth:refresh SET failure never publishes commit markers and lets a retry rotate cleanly', async () => {
+    await ensureFixtures();
+    const redis = makeRedis();
+    const originalPipeline = redis.redisPipeline;
+    let failRefreshSetOnce = true;
+    let sawMarkerAttempt = false;
+    redis.redisPipeline = async (commands) => {
+      if (failRefreshSetOnce && commands.some((cmd) => String(cmd[1]).startsWith('oauth:famsucc:'))) {
+        sawMarkerAttempt = true;
+      }
+      if (failRefreshSetOnce && commands.some((cmd) => String(cmd[1]).startsWith('oauth:refresh:'))) {
+        failRefreshSetOnce = false;
+        const results = [];
+        for (const cmd of commands) {
+          if (String(cmd[1]).startsWith('oauth:refresh:')) {
+            results.push({ error: 'ERR simulated refresh SET failure' });
+          } else {
+            const [res] = await originalPipeline([cmd]);
+            results.push(res);
+          }
+        }
+        return results;
+      }
+      return originalPipeline(commands);
+    };
+    const { deps } = makeDeps({ redis });
+    const FAMILY = 'fam_refresh_set_entry_fail';
+    seedProRefresh(redis, 'rt-entry-fail', FAMILY);
+
+    const first = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-entry-fail', client_id: CLIENT_ID }), deps);
+    assert.equal(first.status, 503);
+    assert.equal(sawMarkerAttempt, false, 'commit markers must not be published after a token SET error');
+    assert.equal(redis.store.has(await successorKeyFor('rt-entry-fail')), false);
+    assert.equal(redis.store.has(await committedKeyFor('rt-entry-fail')), false);
+    assert.ok(redis.store.has('oauth:refresh:rt-entry-fail'), 'original refresh token restored');
+
+    const retry = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-entry-fail', client_id: CLIENT_ID }), deps);
+    assert.equal(retry.status, 200, 'retry rotates normally without revoking family');
+    assert.equal(redis.store.has(`oauth:famrev:${FAMILY}`), false);
   });
 
   it('cross-client replay after a failed finalize revokes the family both during and after the grace window', async () => {

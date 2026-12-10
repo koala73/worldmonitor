@@ -27,6 +27,7 @@ const UNKNOWN_ACCOUNT = '\u0000unknown';
 let loadPromise: Promise<TabCloudSyncRuntime> | null = null;
 let pageTabsOwnerCaptured = false;
 let capturedPageTabsOwner: string | null = null;
+let capturedPageTabsSnapshot: TabsState | null = null;
 let authGeneration = 0;
 let pendingSignInGen: number | null = null;
 let pendingSignInUserId: string | null = null;
@@ -75,6 +76,31 @@ function clearPendingSignInMutations(): void {
   pendingLocalChangeGen = null;
 }
 
+function metaNeedsActiveTabHash(activeTabId: string): boolean {
+  const stored = safeStorageGetChecked(META_KEY);
+  if (!stored.ok || !stored.value) return false;
+  try {
+    const parsed: unknown = JSON.parse(stored.value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    const rec = parsed as {
+      signedOut?: unknown;
+      heldBack?: unknown;
+      heldBackHashes?: Record<string, unknown>;
+      foreign?: Record<string, unknown>;
+      foreignHashes?: Record<string, unknown>;
+    };
+    const needsHeld = rec.signedOut === true
+      && Array.isArray(rec.heldBack)
+      && rec.heldBack.includes(activeTabId)
+      && typeof rec.heldBackHashes?.[activeTabId] !== 'string';
+    const needsForeign = typeof rec.foreign?.[activeTabId] === 'string'
+      && typeof rec.foreignHashes?.[activeTabId] !== 'string';
+    return needsHeld || needsForeign;
+  } catch {
+    return false;
+  }
+}
+
 function loadTabCloudSync(): Promise<TabCloudSyncRuntime> {
   const loaded = getLoadedTabCloudSyncRuntime();
   if (loaded) return Promise.resolve(loaded);
@@ -82,7 +108,7 @@ function loadTabCloudSync(): Promise<TabCloudSyncRuntime> {
     loadPromise = import('./tab-cloud-sync')
       .then((mod) => {
         registerTabCloudSyncRuntime(mod);
-        if (pageTabsOwnerCaptured) mod.notePageTabsLoaded(capturedPageTabsOwner);
+        if (pageTabsOwnerCaptured) mod.notePageTabsLoaded(capturedPageTabsOwner, capturedPageTabsSnapshot);
         return mod;
       })
       .catch((err) => {
@@ -93,14 +119,18 @@ function loadTabCloudSync(): Promise<TabCloudSyncRuntime> {
   return loadPromise;
 }
 
-export function notePageTabsLoaded(): void {
+export function notePageTabsLoaded(liveTabs?: TabsState | null): void {
   const loaded = getLoadedTabCloudSyncRuntime();
   if (loaded) {
-    loaded.notePageTabsLoaded();
+    loaded.notePageTabsLoaded(undefined, liveTabs);
     return;
   }
   pageTabsOwnerCaptured = true;
   capturedPageTabsOwner = readCurrentPageTabsOwner();
+  capturedPageTabsSnapshot = liveTabs ? cloneTabsState(liveTabs) : null;
+  if (capturedPageTabsSnapshot && metaNeedsActiveTabHash(capturedPageTabsSnapshot.activeTabId)) {
+    void loadTabCloudSync().catch(() => {});
+  }
 }
 
 export function notifyTabsChangedLocally(): void {

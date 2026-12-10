@@ -433,6 +433,7 @@ export function mergeTabs(input: MergeInput): MergeResult {
   const foreign = input.meta.foreign ?? {};
   const foreignHashes = input.meta.foreignHashes;
   const ownForeign = new Set<string>();
+  const editedForeign = new Set<string>();
   if (Object.keys(foreign).length > 0) {
     tabs = tabs.filter((t) => {
       const owner = foreign[t.id];
@@ -442,6 +443,7 @@ export function mergeTabs(input: MergeInput): MergeResult {
         recordedHash !== undefined
         && recordedHash !== hashTabRecord(captureTabRecord(t, meta.carried[t.id]))
       ) {
+        editedForeign.add(t.id);
         return true;
       }
       if (owner === input.userId) {
@@ -467,9 +469,12 @@ export function mergeTabs(input: MergeInput): MergeResult {
     const hold: PanelTab[] = [];
     if (input.previousSyncKnown === false) {
       // The previous account signed in before tab sync: nothing says which
-      // tabs it synced, so all of them are kept for it.
+      // tabs it synced, so all of them are kept for it — unless a departure
+      // hash proves the tab was edited after that account left.
       const before = input.previousTabIds ? new Set(input.previousTabIds) : null;
-      for (const t of tabs) (ownForeign.has(t.id) || (before && !before.has(t.id)) ? kept : hold).push(t);
+      for (const t of tabs) {
+        (ownForeign.has(t.id) || editedForeign.has(t.id) || (before && !before.has(t.id)) ? kept : hold).push(t);
+      }
     } else {
       for (const t of tabs) {
         if (ownForeign.has(t.id)) {

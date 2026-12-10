@@ -436,11 +436,71 @@ let departed: string[] = [];
  * when the owner could not be read: such a page does not sync.
  */
 let pageTabsAccount: string | null = null;
+/** Boot-time live tabs snapshot captured when the layout mounts (before any user edit). */
+let bootTabsSnapshot: TabsState | null = null;
 /** Never an account id: the page's tabs belong to an account it could not read. */
 const UNKNOWN_ACCOUNT = '\u0000unknown';
 
+/**
+ * Stamp the live boot-time hash of the active tab onto any departure mark
+ * (`heldBack` or `foreign`) that was recorded from the lagging stored blob
+ * before the layout mounted. Only fills missing hashes, never overwrites an
+ * earlier baseline.
+ */
+function stampLoadedActiveTabHash(liveTabs: TabsState): void {
+  const activeTab = liveTabs.tabs.find((t) => t.id === liveTabs.activeTabId);
+  if (!activeTab) return;
+  const read = safeStorageGetChecked(META_KEY);
+  if (!read.ok || !read.value) return;
+  const meta = parseTabSyncMeta(read.value);
+  if (!meta) return;
+
+  const liveHash = hashTabRecord(captureTabRecord(activeTab, meta.carried[activeTab.id]));
+  let dirty = false;
+  let stampedHeldBack = false;
+  let stampedForeign = false;
+  if (meta.signedOut && meta.heldBack?.includes(activeTab.id) && !meta.heldBackHashes?.[activeTab.id]) {
+    meta.heldBackHashes = { ...(meta.heldBackHashes ?? {}), [activeTab.id]: liveHash };
+    dirty = true;
+    stampedHeldBack = true;
+  }
+  if (meta.foreign?.[activeTab.id] && !meta.foreignHashes?.[activeTab.id]) {
+    meta.foreignHashes = { ...(meta.foreignHashes ?? {}), [activeTab.id]: liveHash };
+    dirty = true;
+    stampedForeign = true;
+  }
+  if (!dirty || !saveTabSyncMeta(meta)) return;
+
+  const patchPending = (pending: Pending | null | undefined): void => {
+    if (!pending) return;
+    const prev = { ...pending.previousMeta };
+    let changed = false;
+    if (
+      stampedHeldBack
+      && prev.userId === meta.userId
+      && prev.signedOut
+      && prev.heldBack?.includes(activeTab.id)
+      && !prev.heldBackHashes?.[activeTab.id]
+    ) {
+      prev.heldBackHashes = { ...(prev.heldBackHashes ?? {}), [activeTab.id]: liveHash };
+      changed = true;
+    }
+    if (stampedForeign && prev.foreign?.[activeTab.id] && !prev.foreignHashes?.[activeTab.id]) {
+      prev.foreignHashes = { ...(prev.foreignHashes ?? {}), [activeTab.id]: liveHash };
+      changed = true;
+    }
+    if (changed) pending.previousMeta = prev;
+  };
+  patchPending(prepared);
+  patchPending(session?.pending);
+}
+
 /** The layout has loaded its tabs from storage: they are the stored state's account's. */
-export function notePageTabsLoaded(capturedOwner?: string | null): void {
+export function notePageTabsLoaded(capturedOwner?: string | null, liveTabs?: TabsState | null): void {
+  if (liveTabs) {
+    bootTabsSnapshot = JSON.parse(JSON.stringify(liveTabs)) as TabsState;
+    stampLoadedActiveTabHash(bootTabsSnapshot);
+  }
   if (capturedOwner !== undefined) {
     pageTabsAccount = capturedOwner;
     return;
@@ -787,11 +847,14 @@ function unpushedOf(
   if (!stored) return { ids: [], hashes: {} };
   const snapshot = unpushedIn(stored, meta);
   const active = stored.activeTabId;
-  const activeTab = leaverOwnsState ? stored.tabs.find((t) => t.id === active) : undefined;
-  if (activeTab && !snapshot.ids.includes(active)) {
+  if (leaverOwnsState && stored.tabs.some((t) => t.id === active) && !snapshot.ids.includes(active)) {
     snapshot.ids.push(active);
-    snapshot.hashes[active] = hashTabRecord(captureTabRecord(activeTab, meta.carried[active]));
   }
+  // The stored active tab can lag live panel state (panelSettings, panelOrder,
+  // bottomSet). Never baseline it from the lagging stored blob: let
+  // `notePageTabsLoaded` stamp its exact live boot hash once the layout mounts,
+  // or fall back to ID-only hold if the layout never mounts.
+  delete snapshot.hashes[active];
   return snapshot;
 }
 
@@ -875,7 +938,9 @@ function recordDeparture(
     if (Object.keys(foreignHashes).length > 0) meta.foreignHashes = foreignHashes;
     else delete meta.foreignHashes;
     meta.signedOut = true;
-    return saveTabSyncMeta(meta);
+    if (!saveTabSyncMeta(meta)) return false;
+    if (bootTabsSnapshot) stampLoadedActiveTabHash(bootTabsSnapshot);
+    return true;
   }
   const theirs = new Set(meta.heldBack ?? []);
   const theirHashes = meta.heldBackHashes ? { ...meta.heldBackHashes } : undefined;
@@ -905,7 +970,9 @@ function recordDeparture(
   else delete meta.foreign;
   if (Object.keys(foreignHashes).length > 0) meta.foreignHashes = foreignHashes;
   else delete meta.foreignHashes;
-  return saveTabSyncMeta(meta);
+  if (!saveTabSyncMeta(meta)) return false;
+  if (bootTabsSnapshot) stampLoadedActiveTabHash(bootTabsSnapshot);
+  return true;
 }
 
 export interface LazyDepartureSnapshot {
@@ -981,6 +1048,7 @@ export function __resetTabSyncForTests(): void {
   departed = [];
   settledAccount = undefined;
   pageTabsAccount = null;
+  bootTabsSnapshot = null;
   pendingTombstonesByAccount.clear();
 }
 
@@ -1198,6 +1266,7 @@ async function passOnce(s: Session, mayRetry: boolean): Promise<void> {
     if (result.activeChanged) rebaseAppliedActiveTab(s, meta, result.changes);
   }
   pageTabsAccount = s.userId;
+  bootTabsSnapshot = null;
   s.pending = null;
   s.meta = meta;
   const restoredCopies = new Map((pending?.restore?.records ?? []).map((r) => [r.id, hashTabRecord(r.record)]));
