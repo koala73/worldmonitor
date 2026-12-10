@@ -111,9 +111,14 @@ function readCurrentDepartedMarkers(): string[] {
   const markers = new Set<string>(pendingDepartureMarkers);
   const queued = safeStorageGetChecked(DEPARTED_KEY);
   if (queued.ok && queued.value) {
-    for (const m of queued.value.split('\n')) {
-      if (m.length > 0) markers.add(m);
-    }
+    try {
+      const parsed: unknown = JSON.parse(queued.value);
+      if (Array.isArray(parsed)) {
+        for (const m of parsed) {
+          if (typeof m === 'string' && m.length > 0) markers.add(m);
+        }
+      }
+    } catch { /* unparseable queue leaves only pending/meta departures */ }
   }
   const stored = safeStorageGetChecked(META_KEY);
   if (stored.ok && stored.value) {
