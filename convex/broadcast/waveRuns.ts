@@ -1143,6 +1143,17 @@ async function deleteContactOfErasedAddress(ctx: MutationCtx, normalizedEmail: s
   );
 }
 
+/** A rejected mark cannot tell which table the address came from, so it checks both. */
+async function deleteContactIfAddressUnknown(ctx: MutationCtx, normalizedEmail: string): Promise<void> {
+  const registration = await ctx.db.query("registrations")
+    .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", normalizedEmail)).first();
+  if (registration) return;
+  const user = await ctx.db.query("users")
+    .withIndex("by_normalizedEmail", (q) => q.eq("normalizedEmail", normalizedEmail)).first();
+  if (user) return;
+  await deleteContactOfErasedAddress(ctx, normalizedEmail);
+}
+
 export const _markContactPushed = internalMutation({
   args: {
     contactId: v.id("wavePickedContacts"),
@@ -1159,6 +1170,9 @@ export const _markContactPushed = internalMutation({
       contact.normalizedEmail !== normalizedEmail
     ) {
       // CAS: no-op if already-pushed/failed/suppressed, runId mismatch, or row deleted.
+      // The caller's push still happened: an overlapping worker can re-create
+      // a contact erased after the first worker marked it.
+      await deleteContactIfAddressUnknown(ctx, normalizedEmail);
       return { ok: false as const, reason: "not-pending" as const };
     }
     const run = await ctx.db
@@ -1166,6 +1180,7 @@ export const _markContactPushed = internalMutation({
       .withIndex("by_runId", (q) => q.eq("runId", runId))
       .unique();
     if (!run || (run.status !== "pushing" && run.status !== "segment-created")) {
+      await deleteContactIfAddressUnknown(ctx, normalizedEmail);
       return { ok: false as const, reason: "run-not-pushing" as const };
     }
     const now = Date.now();

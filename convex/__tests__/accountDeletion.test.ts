@@ -1611,6 +1611,29 @@ describe("account deletion — Resend contact (#12311)", () => {
     expect(resendContacts.has(email)).toBe(false);
   });
 
+  test("an overlapping worker whose push lost the mark race still deletes the contact of an erased address", async () => {
+    const t = await makeT();
+    const email = "erased.overlap@example.com";
+    const now = Date.now();
+    const contactId = await t.run(async (ctx) => {
+      await ctx.db.insert("waveRuns", {
+        runId: "run-overlap", waveLabel: "wave-overlap", segmentId: "seg_1", status: "pushing",
+        requestedCount: 1, totalCount: 1, underfilled: false, pushedCount: 1, failedCount: 0,
+        suppressedCount: 0, batchSize: 10, createdAt: now, updatedAt: now,
+      });
+      // Worker A marked it before the erasure; worker B's push re-created the contact after.
+      return await ctx.db.insert("wavePickedContacts", {
+        runId: "run-overlap", normalizedEmail: email, status: "pushed", pushedAt: now,
+      });
+    });
+    resendContacts.add(email);
+    expect(await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId, runId: "run-overlap", normalizedEmail: email, waveLabel: "wave-overlap",
+    })).toMatchObject({ ok: false, reason: "not-pending" });
+    await drainErase(t);
+    expect(resendContacts.has(email)).toBe(false);
+  });
+
   test("a broadcast push for an address still on file keeps its contact", async () => {
     const t = await makeT();
     const email = "still.here@example.com";
