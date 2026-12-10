@@ -439,13 +439,38 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     expect(toast).not.toBeNull();
     expect(toast.textContent).toContain('Following Taiwan');
     toast.querySelector<HTMLButtonElement>('[data-action="start-trial"]')!.click();
-    expect(openDigestTrialConfirm).toHaveBeenCalledWith('user-a', 'TW');
+    expect(openDigestTrialConfirm).toHaveBeenCalledWith('user-a', 'TW', 'soft_wall');
 
     // Account switch dismisses any active toast and cleans up recovery state
     currentUser = { id: 'user-b', name: 'B', email: 'b@example.com', role: 'free' as const };
     controller.handleAuthState({ user: currentUser, isPending: false });
     expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).toBeNull();
     controller.destroy();
+  });
+
+  it('attributes soft-wall-confirm trials to soft_wall instead of s0', async () => {
+    const startTrial = vi.fn().mockResolvedValue({
+      ok: true,
+      startedAt: 1_700_000_000_000,
+      endsAt: 1_700_604_800_000,
+      pausedRealtimeAlerts: false,
+    });
+    const followCountry = vi.fn().mockResolvedValue({ ok: true, count: 1 });
+    const handle = mountSignupLifecycleOverlay({
+      mode: 'soft-wall-confirm',
+      emailVerified: true,
+      recentCountryCode: 'TW',
+      deps: { startTrial, followCountry },
+    });
+
+    const startBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+    expect(startBtn.getAttribute('data-umami-event')).toBe('lifecycle-soft-wall-confirm-trial');
+    startBtn.click();
+    await vi.waitFor(() => {
+      expect(followCountry).toHaveBeenCalledWith('TW');
+      expect(startTrial).toHaveBeenCalledWith('soft_wall');
+    });
+    handle.close();
   });
 
   it('informs the user in s0-confirm when pre-follow fails due to FREE_CAP', async () => {

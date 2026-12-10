@@ -1034,6 +1034,7 @@ const DIGEST_TRIALS_WINDOW_CAP = 5_000;
 export interface DigestTrialsSourceCounts {
   d0: number;
   s0: number;
+  soft_wall: number;
   settings: number;
 }
 
@@ -1055,7 +1056,7 @@ export interface DigestTrialsWindowSummary {
 /**
  * Bounded zero-PII daily count of new digest trials started in `[startMs, endMs)`
  * using `digestTrials.by_startedAt`, broken down by UTC day and activation source
- * (`d0` Day-0 signup modal, `s0` onboarding email, `settings`).
+ * (`d0` Day-0 signup modal, `s0` onboarding email, `soft_wall` post-follow toast, `settings`).
  */
 export const collectDigestTrialsDailyWindow = internalQuery({
   args: {
@@ -1072,18 +1073,23 @@ export const collectDigestTrialsDailyWindow = internalQuery({
     const truncated = rows.length > DIGEST_TRIALS_WINDOW_CAP;
     const bounded = rows.slice(0, DIGEST_TRIALS_WINDOW_CAP);
 
-    const bySource: DigestTrialsSourceCounts = { d0: 0, s0: 0, settings: 0 };
+    const bySource: DigestTrialsSourceCounts = { d0: 0, s0: 0, soft_wall: 0, settings: 0 };
     const byDay = new Map<string, DigestTrialsDailyRow>();
 
     for (const row of bounded) {
       const day = new Date(row.startedAt).toISOString().slice(0, 10);
       let entry = byDay.get(day);
       if (!entry) {
-        entry = { day, total: 0, bySource: { d0: 0, s0: 0, settings: 0 } };
+        entry = { day, total: 0, bySource: { d0: 0, s0: 0, soft_wall: 0, settings: 0 } };
         byDay.set(day, entry);
       }
       entry.total += 1;
-      if (row.source === "d0" || row.source === "s0" || row.source === "settings") {
+      if (
+        row.source === "d0" ||
+        row.source === "s0" ||
+        row.source === "soft_wall" ||
+        row.source === "settings"
+      ) {
         entry.bySource[row.source] += 1;
         bySource[row.source] += 1;
       }

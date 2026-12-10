@@ -106,6 +106,7 @@ import {
   trackGateHit,
   trackLayoutCustomized,
 } from '@/services/analytics';
+import { scheduleD0ModalCloseRetry } from '@/services/signup-lifecycle';
 import { getLastViewedCountry } from '@/services/soft-wall';
 import { followCountryWithRetry, SoftWallController } from './soft-wall-controller';
 import {
@@ -374,7 +375,7 @@ export interface EventHandlerCallbacks {
   promptForFocus?: () => void;
   showFocusGate?: () => void;
   openCountryBrief?: (code: string, name?: string) => void;
-  openDigestTrialConfirm?: (userId: string, countryCode?: string) => void;
+  openDigestTrialConfirm?: (userId: string, countryCode?: string, source?: 's0' | 'soft_wall') => void;
 }
 
 export class EventHandlerManager implements AppModule {
@@ -434,6 +435,7 @@ export class EventHandlerManager implements AppModule {
   private d0EvaluatedUserIds = new Set<string>();
   private readonly softWallController: SoftWallController;
   private d0InFlightUserIds = new Set<string>();
+  private cancelD0ModalDeferRetry: (() => void) | null = null;
   private authSessionGen = 0;
   private lastAuthUserId: string | null = null;
   private proGateUnsubscribers: Array<() => void> = [];
@@ -468,8 +470,8 @@ export class EventHandlerManager implements AppModule {
     this.softWallController = new SoftWallController({
       isDestroyed: () => this.ctx.isDestroyed,
       isDesktopApp: this.ctx.isDesktopApp,
-      openDigestTrialConfirm: (userId, countryCode) => {
-        this.callbacks.openDigestTrialConfirm?.(userId, countryCode);
+      openDigestTrialConfirm: (userId, countryCode, source) => {
+        this.callbacks.openDigestTrialConfirm?.(userId, countryCode, source);
       },
     });
     this.mobilePrimaryNav = new MobilePrimaryNav(ctx, {
@@ -781,6 +783,7 @@ export class EventHandlerManager implements AppModule {
     }
     for (const unsub of this.authStateUnsubscribers) unsub();
     this.authStateUnsubscribers = [];
+    this.clearD0ModalDeferTimer();
     this.d0EvaluatedUserIds.clear();
     this.softWallController.destroy();
     this.d0InFlightUserIds.clear();
@@ -1357,6 +1360,33 @@ export class EventHandlerManager implements AppModule {
     }
   }
 
+  private clearD0ModalDeferTimer(): void {
+    this.cancelD0ModalDeferRetry?.();
+    this.cancelD0ModalDeferRetry = null;
+  }
+
+  private scheduleD0RetryAfterModalClose(userId: string): void {
+    this.clearD0ModalDeferTimer();
+    this.cancelD0ModalDeferRetry = scheduleD0ModalCloseRetry({
+      shouldAbort: () =>
+        this.ctx.isDestroyed ||
+        getAuthState().user?.id !== userId ||
+        isEntitled() ||
+        getD0PromptDecision() === 'will-open' ||
+        this.d0EvaluatedUserIds.has(userId),
+      isBlocked: () =>
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document),
+      onReady: () => {
+        this.cancelD0ModalDeferRetry = null;
+        void this.maybeOpenD0LifecycleOverlay().catch((err) => {
+          console.warn('[signup-lifecycle] deferred D0 prompt evaluation failed', err);
+        });
+      },
+    });
+  }
+
   private async maybeOpenD0LifecycleOverlay(): Promise<void> {
     if (
       this.ctx.isDesktopApp ||
@@ -1395,14 +1425,16 @@ export class EventHandlerManager implements AppModule {
         waitForActivationPromptDecision(ABOUT_YOU_WAIT_MS),
       ]);
       const stillCurrent = (): boolean => !this.ctx.isDestroyed && getAuthState().user?.id === userId;
+      const blockedByOverlay =
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document);
       if (
         !stillCurrent() ||
         activation !== 'not-due' ||
         !state?.eligible ||
         isEntitled() ||
-        isModalOpen(document) ||
-        isPasskeyOfferPresent(document) ||
-        isSignupLifecycleOverlayPresent(document)
+        blockedByOverlay
       ) {
         // Keep the account retryable when `state === null` (failed/unavailable load)
         // or when activation timed out (`'unknown'`) rather than definitively opening.
@@ -1411,6 +1443,16 @@ export class EventHandlerManager implements AppModule {
           ((state !== null && !state.eligible) || isEntitled() || activation === 'will-open')
         ) {
           this.d0EvaluatedUserIds.add(userId);
+        } else if (
+          stillCurrent() &&
+          activation === 'not-due' &&
+          state?.eligible &&
+          !isEntitled() &&
+          blockedByOverlay
+        ) {
+          // E.g. user signed up inside a Country Brief soft-wall while the modal is open:
+          // retry once the blocking modal closes instead of silently dropping D0.
+          this.scheduleD0RetryAfterModalClose(userId);
         }
         reportD0PromptDecision('not-due');
         return;
@@ -1438,6 +1480,9 @@ export class EventHandlerManager implements AppModule {
         isSignupLifecycleOverlayPresent(document)
       ) {
         reservation.release();
+        if (stillCurrent() && !isEntitled()) {
+          this.scheduleD0RetryAfterModalClose(userId);
+        }
         return;
       }
       this.d0EvaluatedUserIds.add(userId);

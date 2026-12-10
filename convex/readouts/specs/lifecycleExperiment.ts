@@ -298,7 +298,7 @@ export function evaluateLifecycleReadout(
       },
       {
         label: "Trial sources",
-        value: `D0 ${treatment.trialSourceD0} · S0 ${treatment.trialSourceS0} · Settings ${treatment.trialSourceSettings}`,
+        value: `D0 ${treatment.trialSourceD0} · S0 ${treatment.trialSourceS0} · Soft-wall ${treatment.trialSourceSoftWall} · Settings ${treatment.trialSourceSettings}`,
       },
       {
         label: "Email engagement",

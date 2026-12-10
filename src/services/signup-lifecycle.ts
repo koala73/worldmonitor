@@ -172,9 +172,11 @@ function parseConvexError(
   return { code: 'UNKNOWN', message: defaultMessageForCode('UNKNOWN') };
 }
 
+export type DigestTrialSource = 'd0' | 's0' | 'settings' | 'soft_wall';
+
 export async function startDigestTrialForUser(
   userId: string,
-  source: 'd0' | 's0' | 'settings',
+  source: DigestTrialSource,
 ): Promise<StartDigestTrialResult> {
   try {
     const bound = await boundClient(userId);
@@ -276,6 +278,91 @@ export async function loadDigestTrialNotice(userId: string): Promise<DigestTrial
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
+}
+
+/**
+ * Whether Notification Settings may offer the 7-day Pro digest trial CTA.
+ * Fail-closed (returns false on error/timeout) and excludes the lifecycle
+ * experiment's `holdout` cohort so Settings never contaminates the control arm.
+ */
+export async function canOfferSettingsDigestTrial(userId: string): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let expired = false;
+  const load = async () => {
+    const [, bound] = await Promise.all([
+      waitForUserRecordEnsured(userId, TRIAL_STATUS_TIMEOUT_MS),
+      boundClient(userId),
+    ]);
+    if (!bound || expired) return null;
+    return bound.client.query(bound.api.digestTrials.getMyDigestTrialStatus, {});
+  };
+  try {
+    const status = await Promise.race([
+      load(),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => {
+          expired = true;
+          resolve(null);
+        }, TRIAL_STATUS_TIMEOUT_MS);
+      }),
+    ]);
+    if (!status || status.state !== 'eligible') return false;
+    if (status.cohort === 'holdout') return false;
+    if (status.lifecycleActive === true && status.cohort !== 'treatment') return false;
+    return true;
+  } catch (error) {
+    console.warn('[signup-lifecycle] failed to check settings digest trial eligibility', error);
+    return false;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+export interface D0ModalDeferRetryOptions {
+  shouldAbort: () => boolean;
+  isBlocked: () => boolean;
+  onReady: () => void;
+  pollMs?: number;
+  deadlineMs?: number;
+  now?: () => number;
+}
+
+/**
+ * Polls until blocking modals/overlays close (up to `deadlineMs`), then invokes
+ * `onReady` once. Cancels cleanly if `shouldAbort()` becomes true (account switch,
+ * entitlement change, D0 prompt reserved from toast, or teardown) or when the
+ * returned cleanup function is called.
+ */
+export function scheduleD0ModalCloseRetry(options: D0ModalDeferRetryOptions): () => void {
+  const pollMs = options.pollMs ?? 300;
+  const deadlineMs = options.deadlineMs ?? 60_000;
+  const now = options.now ?? Date.now;
+  const deadline = now() + deadlineMs;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let stopped = false;
+
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+
+  timer = setInterval(() => {
+    if (stopped) return;
+    if (now() > deadline || options.shouldAbort()) {
+      stop();
+      return;
+    }
+    if (!options.isBlocked()) {
+      stop();
+      options.onReady();
+    }
+  }, pollMs);
+
+  return stop;
 }
 
 export function isCheckoutOrProFlow(

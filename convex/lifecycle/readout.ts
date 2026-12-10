@@ -54,6 +54,7 @@ export interface CohortMetrics {
   trialStarted: number;
   trialSourceD0: number;
   trialSourceS0: number;
+  trialSourceSoftWall: number;
   trialSourceSettings: number;
   paid: number;
   unsubscribed: number;
@@ -123,6 +124,7 @@ export function emptyCohortMetrics(): CohortMetrics {
     trialStarted: 0,
     trialSourceD0: 0,
     trialSourceS0: 0,
+    trialSourceSoftWall: 0,
     trialSourceSettings: 0,
     paid: 0,
     unsubscribed: 0,
@@ -158,6 +160,7 @@ function mergeCohortMetrics(target: CohortMetrics, delta: CohortMetrics): void {
   target.trialStarted += delta.trialStarted;
   target.trialSourceD0 += delta.trialSourceD0;
   target.trialSourceS0 += delta.trialSourceS0;
+  target.trialSourceSoftWall += delta.trialSourceSoftWall;
   target.trialSourceSettings += delta.trialSourceSettings;
   target.paid += delta.paid;
   target.unsubscribed += delta.unsubscribed;
@@ -334,6 +337,7 @@ export const readLifecycleReadoutPage = internalQuery({
         metrics.trialStarted += 1;
         if (trial.source === "d0") metrics.trialSourceD0 += 1;
         else if (trial.source === "s0") metrics.trialSourceS0 += 1;
+        else if (trial.source === "soft_wall") metrics.trialSourceSoftWall += 1;
         else if (trial.source === "settings") metrics.trialSourceSettings += 1;
       }
 

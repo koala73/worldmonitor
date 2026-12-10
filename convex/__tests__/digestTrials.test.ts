@@ -828,4 +828,66 @@ describe("7-day Pro digest trial (#11548)", () => {
       endsAt: first.endsAt,
     });
   });
+
+  test("getMyDigestTrialStatus includes lifecycle cohort when enrolled and startDigestTrial accepts soft_wall", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", {
+        userId: "user-holdout",
+        email: "holdout@example.org",
+        normalizedEmail: "holdout@example.org",
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: "user-holdout",
+        cohort: "holdout",
+        enrolledAt: POST_LAUNCH_NOW - 60_000,
+      });
+      await ctx.db.insert("users", {
+        userId: "user-treatment",
+        email: "treatment@example.org",
+        normalizedEmail: "treatment@example.org",
+        firstSeenAt: POST_LAUNCH_NOW - 60_000,
+        lastSeenAt: POST_LAUNCH_NOW,
+      });
+      await ctx.db.insert("lifecycleEnrollments", {
+        userId: "user-treatment",
+        cohort: "treatment",
+        enrolledAt: POST_LAUNCH_NOW - 60_000,
+      });
+    });
+
+    const holdout = t.withIdentity({
+      subject: "user-holdout",
+      email: "holdout@example.org",
+      emailVerified: true,
+    });
+    expect(await holdout.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
+      state: "eligible",
+      cohort: "holdout",
+    });
+
+    const treatment = t.withIdentity({
+      subject: "user-treatment",
+      email: "treatment@example.org",
+      emailVerified: true,
+    });
+    expect(await treatment.query(api.digestTrials.getMyDigestTrialStatus, {})).toEqual({
+      state: "eligible",
+      cohort: "treatment",
+    });
+
+    const started = await treatment.mutation(api.digestTrials.startDigestTrial, {
+      source: "soft_wall",
+    });
+    expect(started.endsAt).toBeGreaterThan(started.startedAt);
+    const trialRow = await t.run(async (ctx) =>
+      ctx.db
+        .query("digestTrials")
+        .withIndex("by_userId", (q) => q.eq("userId", "user-treatment"))
+        .first(),
+    );
+    expect(trialRow?.source).toBe("soft_wall");
+  });
 });
