@@ -1238,7 +1238,7 @@ export const reconcileBusinessProGrants = internalMutation({
             await ctx.scheduler.runAfter(
               0,
               internal.payments.businessSeats.sendTeamAccessEndedEmail,
-              { inviteeEmail: grant.inviteeEmail },
+              { inviteeEmail: grant.inviteeEmail, grantId: String(grant._id) },
             );
           }
         }
@@ -2061,6 +2061,8 @@ export async function handleSubscriptionActive(
           userId,
           userEmail: recipientEmail,
           planKey,
+          subscriptionId: data.subscription_id,
+          eventAt: eventTimestamp,
           checkoutEmail: checkoutEmailDiffers ? email.trim() : undefined,
         },
       );
@@ -2446,7 +2448,7 @@ export async function revokeBusinessProGrantsForSubscription(
           await ctx.scheduler.runAfter(
             0,
             internal.payments.businessSeats.sendTeamAccessEndedEmail,
-            { inviteeEmail: grant.inviteeEmail },
+            { inviteeEmail: grant.inviteeEmail, grantId: String(grant._id) },
           );
         }
       }

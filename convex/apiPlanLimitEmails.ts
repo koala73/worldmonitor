@@ -131,6 +131,7 @@ async function sendEmail(
   to: string,
   subject: string,
   html: string,
+  idempotencyKey: string,
 ): Promise<boolean> {
   try {
     const result = await sendResendEmail(ctx, {
@@ -141,6 +142,7 @@ async function sendEmail(
       html,
       replyTo: SUPPORT_EMAIL,
       purpose: "transactional",
+      idempotencyKey,
     });
     return result.sent;
   } catch (err) {
@@ -238,7 +240,14 @@ export const sendDuePlanLimitEmails = internalAction({
         continue;
       }
       try {
-        const sent = await sendEmail(ctx, apiKey, recipient.email, noticeSubject(notice), noticeHtml(notice));
+        const sent = await sendEmail(
+          ctx,
+          apiKey,
+          recipient.email,
+          noticeSubject(notice),
+          noticeHtml(notice),
+          `api-plan-limit/${String(notice._id)}`,
+        );
         await ctx.runMutation(
           (internal as any).apiPlanLimitNotices.markEmailStatus,
           { noticeId: notice._id, emailStatus: sent ? "sent" : "suppressed", emailedAt: now },

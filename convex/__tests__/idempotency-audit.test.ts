@@ -1,0 +1,449 @@
+import { convexTest } from "convex-test";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { internal } from "../_generated/api";
+import schema from "../schema";
+
+const modules = import.meta.glob("../**/*.ts");
+const originalFetch = globalThis.fetch;
+const originalEnv = {
+  RESEND_API_KEY: process.env.RESEND_API_KEY,
+  TELEGRAM_WEBHOOK_SECRET: process.env.TELEGRAM_WEBHOOK_SECRET,
+  TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN,
+};
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  for (const [key, val] of Object.entries(originalEnv)) {
+    if (val === undefined) delete process.env[key];
+    else process.env[key] = val;
+  }
+  vi.restoreAllMocks();
+});
+
+/**
+ * Simulates Resend's `POST /emails` endpoint with RFC/Resend `Idempotency-Key`
+ * semantics: requests sharing a non-empty `Idempotency-Key` deliver once and
+ * replay the cached response; requests without one deliver every time.
+ */
+function installIdempotentResendFetch() {
+  const delivered: Array<{
+    to: string[];
+    subject: string;
+    idempotencyKey: string | null;
+  }> = [];
+  const byKey = new Map<string, string>();
+  let totalHttpCalls = 0;
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (!url.includes("api.resend.com/emails")) {
+      throw new Error(`Unexpected fetch in idempotency test: ${url}`);
+    }
+    totalHttpCalls += 1;
+    const headers = new Headers(init?.headers);
+    const idempotencyKey = headers.get("Idempotency-Key");
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      to?: string[];
+      subject?: string;
+    };
+
+    if (idempotencyKey && byKey.has(idempotencyKey)) {
+      return new Response(JSON.stringify({ id: byKey.get(idempotencyKey) }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const emailId = `re_test_${delivered.length + 1}`;
+    if (idempotencyKey) byKey.set(idempotencyKey, emailId);
+    delivered.push({
+      to: body.to ?? [],
+      subject: body.subject ?? "",
+      idempotencyKey,
+    });
+    return new Response(JSON.stringify({ id: emailId }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  return {
+    delivered,
+    getTotalHttpCalls: () => totalHttpCalls,
+  };
+}
+
+describe("idempotency audit: sending the same event twice matches sending it once", () => {
+  test("checkoutSessionLog: recording the same sessionId twice writes one row", async () => {
+    const t = convexTest(schema, modules);
+    const event = {
+      userId: "user_idem_checkout",
+      productId: "pdt_pro_monthly",
+      sessionId: "cks_duplicate_123",
+      anonymous: false,
+      occurredAt: 1_800_000_000_000,
+    };
+
+    await t.mutation(internal.payments.checkoutSessionLog.recordCheckoutSessionCreated, event);
+    const afterOnce = await t.run((ctx) => ctx.db.query("checkoutSessionEvents").collect());
+
+    await t.mutation(internal.payments.checkoutSessionLog.recordCheckoutSessionCreated, event);
+    const afterTwice = await t.run((ctx) => ctx.db.query("checkoutSessionEvents").collect());
+
+    expect(afterOnce).toHaveLength(1);
+    expect(afterTwice).toEqual(afterOnce);
+  });
+
+  test("telegram-pair-callback: delivering the same /start update twice sends one confirmation message", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const token = "a".repeat(44);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("entitlements", {
+        userId: "user_tg_idem",
+        planKey: "pro_monthly",
+        features: {
+          tier: 1,
+          maxDashboards: 10,
+          apiAccess: true,
+          apiRateLimit: 1000,
+          prioritySupport: true,
+          exportFormats: ["json", "csv"],
+        },
+        validUntil: now + 30 * 86_400_000,
+        updatedAt: now,
+      });
+      await ctx.db.insert("telegramPairingTokens", {
+        token,
+        userId: "user_tg_idem",
+        expiresAt: now + 600_000,
+        used: false,
+      });
+    });
+
+    process.env.TELEGRAM_WEBHOOK_SECRET = "tg-secret-idem";
+    process.env.TELEGRAM_BOT_TOKEN = "12345:bot-token";
+    const tgCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      tgCalls.push({ url, body: JSON.parse(String(init?.body ?? "{}")) });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+
+    const makeReq = () =>
+      new Request("https://example.convex.site/api/telegram-pair-callback", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Telegram-Bot-Api-Secret-Token": "tg-secret-idem",
+        },
+        body: JSON.stringify({
+          update_id: 99001,
+          message: {
+            chat: { type: "private", id: 555123 },
+            text: `/start ${token}`,
+            date: Math.floor(now / 1000),
+          },
+        }),
+      });
+
+    const first = await t.fetch("/api/telegram-pair-callback", makeReq());
+    expect(first.status).toBe(200);
+    const stateAfterOnce = await t.run((ctx) => ctx.db.query("telegramPairingTokens").collect());
+    const callsAfterOnce = tgCalls.length;
+
+    const second = await t.fetch("/api/telegram-pair-callback", makeReq());
+    expect(second.status).toBe(200);
+    const stateAfterTwice = await t.run((ctx) => ctx.db.query("telegramPairingTokens").collect());
+
+    expect(callsAfterOnce).toBe(1);
+    expect(tgCalls).toHaveLength(1);
+    expect(stateAfterTwice).toEqual(stateAfterOnce);
+  });
+
+  test("sendDuePlanLimitEmails: running twice for the same notice delivers one email", async () => {
+    const t = convexTest(schema, modules);
+    const now = 1_800_000_000_000;
+    await t.run(async (ctx) => {
+      await ctx.db.insert("customers", {
+        userId: "user_limit_idem",
+        email: "limit@example.com",
+        normalizedEmail: "limit@example.com",
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+    const evalResult = await t.mutation((internal as any).apiPlanLimitNotices.recordUsageEvaluation, {
+      rollup: {
+        userId: "user_limit_idem",
+        planKey: "api_starter",
+        dimension: "api_daily_requests",
+        windowKey: "2026-12-10",
+        windowStart: now,
+        windowEnd: now + 86_400_000,
+        limit: 1_000,
+        usage: 1_200,
+        source: "test",
+        sourceFreshAt: now,
+        computedAt: now,
+      },
+      notice: {
+        state: "over_limit",
+        upgradeTargetPlanKey: "api_business",
+        ctaKind: "contact_support",
+        blockedReason: "api_business_not_self_serve",
+      },
+    });
+
+    process.env.RESEND_API_KEY = "resend-test";
+    const resend = installIdempotentResendFetch();
+
+    // First run sends and marks sent
+    await t.action((internal as any).apiPlanLimitEmails.sendDuePlanLimitEmails, { now, live: true });
+    expect(resend.delivered).toHaveLength(1);
+    expect(resend.delivered[0]?.idempotencyKey).toBe(`api-plan-limit/${String(evalResult.noticeId)}`);
+
+    // Simulate a crash between send and markEmailStatus (notice still pending) and run again
+    await t.run(async (ctx) => {
+      await ctx.db.patch(evalResult.noticeId, { emailStatus: "pending" });
+    });
+    await t.action((internal as any).apiPlanLimitEmails.sendDuePlanLimitEmails, { now, live: true });
+
+    // Resend deduplicated the retry via Idempotency-Key: still 1 email delivered
+    expect(resend.delivered).toHaveLength(1);
+  });
+
+  test("sendDunningEmail: running twice for the same (sub, step, episode) delivers one email", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const episodeAt = now - 3 * 86_400_000;
+    await t.run(async (ctx) => {
+      await ctx.db.insert("subscriptions", {
+        userId: "user_dunning_idem",
+        dodoSubscriptionId: "sub_dunning_idem",
+        dodoCustomerId: "cus_dunning_idem",
+        dodoProductId: "pdt_pro_monthly",
+        planKey: "pro_monthly",
+        status: "on_hold",
+        currentPeriodStart: episodeAt - 30 * 86_400_000,
+        currentPeriodEnd: now + 86_400_000,
+        onHoldAt: episodeAt,
+        rawPayload: {},
+        updatedAt: episodeAt,
+      });
+      await ctx.db.insert("customers", {
+        userId: "user_dunning_idem",
+        dodoCustomerId: "cus_dunning_idem",
+        email: "dunning@example.com",
+        normalizedEmail: "dunning@example.com",
+        createdAt: episodeAt - 30 * 86_400_000,
+        updatedAt: episodeAt,
+      });
+    });
+
+    process.env.RESEND_API_KEY = "resend-test";
+    const resend = installIdempotentResendFetch();
+
+    const args = {
+      dodoSubscriptionId: "sub_dunning_idem",
+      step: "dunning_day0" as const,
+      episodeAt,
+    };
+
+    const first = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, args);
+    expect(first).toEqual({ sent: true });
+    expect(resend.delivered).toHaveLength(1);
+    expect(resend.delivered[0]?.idempotencyKey).toBe(`dunning/sub_dunning_idem/dunning_day0/${episodeAt}`);
+
+    // Calling recordDunningStepSent twice for the same (sub, step, episode) writes one row
+    await t.mutation(internal.payments.subscriptionEmails.recordDunningStepSent, {
+      ...args,
+      email: "dunning@example.com",
+    });
+    expect(await t.run((ctx) => ctx.db.query("dunningEmails").collect())).toHaveLength(1);
+
+    // Simulate overlapping scan before ledger write committed by clearing the ledger row
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("dunningEmails").collect();
+      for (const row of rows) await ctx.db.delete(row._id);
+    });
+    const second = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, args);
+    expect(second).toEqual({ sent: true });
+
+    // Provider deduplicated via Idempotency-Key: still 1 email delivered and 1 ledger row
+    expect(resend.delivered).toHaveLength(1);
+    expect(await t.run((ctx) => ctx.db.query("dunningEmails").collect())).toHaveLength(1);
+  });
+
+  test("sendSubscriptionEmails & sendPlanUpgradeAdminEmail & sendReactivationEmail: running twice delivers once each", async () => {
+    const t = convexTest(schema, modules);
+    process.env.RESEND_API_KEY = "resend-test";
+    const resend = installIdempotentResendFetch();
+
+    const subArgs = {
+      userId: "user_sub_idem",
+      userEmail: "login@example.com",
+      checkoutEmail: "billing@example.com",
+      planKey: "pro_monthly",
+      subscriptionId: "sub_welcome_idem",
+      eventAt: 1_800_000_000_000,
+      charge: { amount: 2900, currency: "USD" },
+    };
+
+    await t.action(internal.payments.subscriptionEmails.sendSubscriptionEmails, subArgs);
+    const deliveredAfterOnce = [...resend.delivered];
+    expect(deliveredAfterOnce).toHaveLength(3); // welcome + sign-in pointer + admin alert
+    expect(deliveredAfterOnce.every((m) => Boolean(m.idempotencyKey))).toBe(true);
+
+    await t.action(internal.payments.subscriptionEmails.sendSubscriptionEmails, subArgs);
+    expect(resend.delivered).toEqual(deliveredAfterOnce);
+
+    // Plan upgrade admin alert (initial + retry)
+    const upgradeArgs = {
+      userId: "user_sub_idem",
+      userEmail: "login@example.com",
+      fromPlanKey: "pro_monthly",
+      toPlanKey: "pro_business_monthly",
+      subscriptionId: "sub_welcome_idem",
+      eventAt: 1_800_000_100_000,
+      charge: { amount: 5000, currency: "USD" },
+    };
+    const countBeforeUpgrade = resend.delivered.length;
+    await t.action(internal.payments.subscriptionEmails.sendPlanUpgradeAdminEmail, upgradeArgs);
+    await t.action(internal.payments.subscriptionEmails.sendPlanUpgradeAdminEmail, {
+      ...upgradeArgs,
+      chargeRetried: true,
+    });
+    expect(resend.delivered).toHaveLength(countBeforeUpgrade + 1);
+
+    // Reactivation email
+    const reactivateArgs = {
+      userId: "user_sub_idem",
+      userEmail: "login@example.com",
+      checkoutEmail: "billing@example.com",
+      planKey: "pro_monthly",
+      subscriptionId: "sub_welcome_idem",
+      eventAt: 1_800_000_200_000,
+    };
+    const countBeforeReactivate = resend.delivered.length;
+    await t.action(internal.payments.subscriptionEmails.sendReactivationEmail, reactivateArgs);
+    await t.action(internal.payments.subscriptionEmails.sendReactivationEmail, reactivateArgs);
+    expect(resend.delivered).toHaveLength(countBeforeReactivate + 2); // reactivation + sign-in pointer
+  });
+
+  test("notifyUnattributedPayment: running twice for the same row delivers one alert", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const rowId = await t.run((ctx) =>
+      ctx.db.insert("unattributedPaymentEvents", {
+        webhookId: "wh_unattr_idem",
+        eventType: "payment.succeeded",
+        charged: true,
+        dodoCustomerId: "cus_unattr",
+        dodoPaymentId: "pay_unattr",
+        customerEmail: "buyer@example.com",
+        amount: 2900,
+        currency: "USD",
+        rawPayload: {},
+        eventTimestamp: now,
+        receivedAt: now,
+        lastSeenAt: now,
+        occurrences: 1,
+        resolved: false,
+      }),
+    );
+
+    process.env.RESEND_API_KEY = "resend-test";
+    const resend = installIdempotentResendFetch();
+
+    await t.action(internal.payments.unattributedPayments.notifyUnattributedPayment, { rowId });
+    await t.action(internal.payments.unattributedPayments.notifyUnattributedPayment, { rowId });
+
+    expect(resend.delivered).toHaveLength(1);
+    expect(resend.delivered[0]?.idempotencyKey).toBe(`unattributed-payment/${rowId}`);
+  });
+
+  test("businessSeats & enterpriseSeats: running invite and revocation emails twice delivers once", async () => {
+    const t = convexTest(schema, modules);
+    process.env.RESEND_API_KEY = "resend-test";
+    const resend = installIdempotentResendFetch();
+
+    const bizInvite = {
+      inviteeEmail: "teammate@acme.com",
+      ownerEmail: "owner@acme.com",
+      grantId: "grant_idem_1",
+      token: "tok_idem_1",
+    };
+    await t.action(internal.payments.businessSeats.sendBusinessInviteEmail, bizInvite);
+    await t.action(internal.payments.businessSeats.sendBusinessInviteEmail, bizInvite);
+    expect(resend.delivered).toHaveLength(1);
+    expect(resend.delivered[0]?.idempotencyKey).toBe("business-seat-invite/grant_idem_1/initial");
+
+    const bizRevoke = { inviteeEmail: "teammate@acme.com", grantId: "grant_idem_1" };
+    await t.action(internal.payments.businessSeats.sendTeamAccessEndedEmail, bizRevoke);
+    await t.action(internal.payments.businessSeats.sendTeamAccessEndedEmail, bizRevoke);
+    expect(resend.delivered).toHaveLength(2);
+    expect(resend.delivered[1]?.idempotencyKey).toBe("business-seat-revoked/grant_idem_1");
+
+    const entInvite = {
+      inviteeEmail: "exec@corp.com",
+      adminEmail: "admin@corp.com",
+      accountName: "Corp",
+      memberId: "mem_idem_1",
+      token: "ent_tok_1",
+    };
+    await t.action(internal.enterpriseSeats.sendEnterpriseInviteEmail, entInvite);
+    await t.action(internal.enterpriseSeats.sendEnterpriseInviteEmail, entInvite);
+    expect(resend.delivered).toHaveLength(3);
+    expect(resend.delivered[2]?.idempotencyKey).toBe("enterprise-seat-invite/mem_idem_1");
+  });
+
+  test("agentFeedback: notifySecurityReport and sendSecurityDigest deliver once when re-run", async () => {
+    const t = convexTest(schema, modules);
+    const now = 1_800_000_000_000;
+    const reportId = await t.run((ctx) =>
+      ctx.db.insert("agentFeedback", {
+        kind: "security",
+        status: "private",
+        surfaceType: "rpc",
+        surfaceName: "/api/test",
+        summary: "Test security report",
+        redacted: false,
+        fingerprint: "fp_idem",
+        retryKey: "retry_idem",
+        authKind: "keyed",
+        ipHash: "ip_1",
+        uaHash: "ua_1",
+        reporterKey: "rep_1",
+        receivedAt: now,
+        updatedAt: now,
+      }),
+    );
+
+    process.env.RESEND_API_KEY = "resend-test";
+    const resend = installIdempotentResendFetch();
+
+    await t.action(internal.agentFeedback.notifySecurityReport, { reportId });
+    expect(resend.delivered).toHaveLength(1);
+    expect(resend.delivered[0]?.idempotencyKey).toBe(`agent-feedback-security/${reportId}`);
+
+    // Simulate crash before markNotified committed and re-run
+    await t.run(async (ctx) => {
+      await ctx.db.patch(reportId, { notifiedAt: undefined });
+    });
+    await t.action(internal.agentFeedback.notifySecurityReport, { reportId });
+    expect(resend.delivered).toHaveLength(1);
+
+    // Now test sendSecurityDigest replay
+    await t.run(async (ctx) => {
+      await ctx.db.patch(reportId, { notifiedAt: undefined });
+    });
+    await t.action(internal.agentFeedback.sendSecurityDigest, { now });
+    expect(resend.delivered).toHaveLength(2);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(reportId, { notifiedAt: undefined });
+    });
+    await t.action(internal.agentFeedback.sendSecurityDigest, { now });
+    expect(resend.delivered).toHaveLength(2);
+  });
+});

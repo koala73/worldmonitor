@@ -1804,7 +1804,8 @@ export default defineSchema({
     occurredAt: v.number(),
   })
     .index("by_occurredAt", ["occurredAt"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_sessionId", ["sessionId"]),
 
   // Checkout recovery send ledger (#4815): one row per recovery email for one
   // unfinished-checkout episode. `episodeAt` is the first checkout session of

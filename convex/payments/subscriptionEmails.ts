@@ -265,6 +265,7 @@ async function sendSignInPointer(
   checkoutEmail: string,
   loginEmail: string,
   planName: string,
+  idempotencyKey?: string,
 ): Promise<void> {
   try {
     const sent = await sendEmail(
@@ -284,7 +285,7 @@ async function sendSignInPointer(
           <p style="font-size: 11px; color: #666; text-align: center; margin: 24px 0 0;">Questions? Reply to this email or contact ${ADMIN_EMAIL}.</p>
         </div>
       </div>`,
-      { replyTo: ADMIN_EMAIL },
+      { replyTo: ADMIN_EMAIL, ...(idempotencyKey ? { idempotencyKey } : {}) },
     );
     if (sent) console.log(`[subscriptionEmails] Sign-in pointer sent to checkout address`);
   } catch (err) {
@@ -728,6 +729,8 @@ export const sendSubscriptionEmails = internalAction({
     // pointer (customer's checkout inbox), and the admin alert (the only ops
     // signal that a paid conversion happened) each matter on their own.
 
+    const eventKey = `${args.subscriptionId ?? args.userId}/${args.eventAt ?? args.planKey}`;
+
     // 1. Welcome email to user. reply_to routes "Reply to this email" (in the
     // Pro support line) to ADMIN_EMAIL — FROM is noreply@ and Gmail honours
     // Reply-To over From when both are present.
@@ -738,7 +741,7 @@ export const sendSubscriptionEmails = internalAction({
         args.userEmail,
         `Welcome to World Monitor ${planName}`,
         userWelcomeHtml(planName, args.planKey, args.checkoutEmail ? args.userEmail : undefined),
-        { replyTo: ADMIN_EMAIL },
+        { replyTo: ADMIN_EMAIL, idempotencyKey: `sub-welcome/${eventKey}` },
       );
       if (sent) console.log(`[subscriptionEmails] Welcome email sent to ${args.userEmail}`);
     } catch (err) {
@@ -750,7 +753,14 @@ export const sendSubscriptionEmails = internalAction({
     // 1b. Sign-in pointer to the checkout inbox (#6330) — see sendSignInPointer.
     if (!await canSend()) return;
     if (args.checkoutEmail) {
-      await sendSignInPointer(ctx, apiKey, args.checkoutEmail, args.userEmail, planName);
+      await sendSignInPointer(
+        ctx,
+        apiKey,
+        args.checkoutEmail,
+        args.userEmail,
+        planName,
+        `sub-signin-pointer/${eventKey}`,
+      );
     }
 
     // 2. Admin notification — leads with what the user actually paid (and how
@@ -1020,7 +1030,10 @@ async function sendAdminCorporateExpansionAlerts(
           },
           existingPeers: [...peersByUserId.values()],
         }),
-        { replyTo: null },
+        {
+          replyTo: null,
+          idempotencyKey: `sub-corp-expansion/${args.subscriptionId ?? args.userId}/${safeDomain}`,
+        },
       );
       console.log(
         `[subscriptionEmails] Corporate expansion alert sent for ${safeDomain} (${countLabel} paid users)`,
@@ -1063,7 +1076,10 @@ async function sendAdminNewSubscriptionAlert(
       ADMIN_EMAIL,
       `[WM] New User Subscribed to ${planName}${typeof args.returningAfter === "number" ? " — returning customer" : ""}`,
       adminNewSubscriptionHtml({ ...args, charge: charge ?? undefined }),
-      { replyTo: null },
+      {
+        replyTo: null,
+        idempotencyKey: `sub-admin-new/${args.subscriptionId ?? args.userId}/${args.eventAt ?? args.planKey}`,
+      },
     );
     console.log(`[subscriptionEmails] Admin notification sent for ${args.userEmail}`);
   } catch (err) {
@@ -1232,7 +1248,10 @@ export const sendPlanUpgradeAdminEmail = internalAction({
       ADMIN_EMAIL,
       planUpgradeSubject(args),
       adminPlanUpgradeHtml({ ...args, charge: charge ?? undefined }),
-      { replyTo: null },
+      {
+        replyTo: null,
+        idempotencyKey: `sub-plan-upgrade/${args.subscriptionId ?? args.userId}/${args.toPlanKey}/${args.eventAt ?? "once"}`,
+      },
     );
     console.log(`[subscriptionEmails] Plan upgrade notification sent for ${args.userId}`);
   },
@@ -1364,6 +1383,8 @@ export const sendReactivationEmail = internalAction({
     userId: v.optional(v.string()),
     userEmail: v.string(),
     planKey: v.string(),
+    subscriptionId: v.optional(v.string()),
+    eventAt: v.optional(v.number()),
     // #6330: same contract as sendSubscriptionEmails — set only when the Dodo
     // checkout email differs from the login email in `userEmail`. A returning
     // checkout is exactly as capable of alias divergence as a first one.
@@ -1381,6 +1402,7 @@ export const sendReactivationEmail = internalAction({
     }
 
     const planName = PLAN_DISPLAY[args.planKey] ?? args.planKey;
+    const eventKey = `${args.subscriptionId ?? userId}/${args.eventAt ?? args.planKey}`;
     const signInLine = args.checkoutEmail
       ? `<p style="font-size: 13px; color: #999; line-height: 1.5; margin: 0 0 24px;">Sign in with <strong style="color: #fff;">${escapeHtml(args.userEmail)}</strong> — the address you entered at checkout is kept as your billing contact.</p>`
       : "";
@@ -1402,7 +1424,7 @@ export const sendReactivationEmail = internalAction({
           <p style="font-size: 11px; color: #666; text-align: center; margin: 24px 0 0;">Questions? Reply to this email or contact ${ADMIN_EMAIL}.</p>
         </div>
       </div>`,
-        { replyTo: ADMIN_EMAIL },
+        { replyTo: ADMIN_EMAIL, idempotencyKey: `sub-reactivation/${eventKey}` },
       );
       if (sent) console.log(`[subscriptionEmails] Reactivation email sent to ${args.userEmail}`);
     } catch (err) {
@@ -1415,7 +1437,14 @@ export const sendReactivationEmail = internalAction({
     // path (#6330); best-effort by construction.
     if (!await canSend()) return;
     if (args.checkoutEmail) {
-      await sendSignInPointer(ctx, apiKey, args.checkoutEmail, args.userEmail, planName);
+      await sendSignInPointer(
+        ctx,
+        apiKey,
+        args.checkoutEmail,
+        args.userEmail,
+        planName,
+        `sub-reactivation-pointer/${eventKey}`,
+      );
     }
   },
 });
@@ -1715,6 +1744,16 @@ export const recordDunningStepSent = internalMutation({
     // email as retained billing evidence (owner decision 2026-09-21), but a
     // tombstoned subscription must never trigger or fund another send.
     if (deletion) return;
+    const existing = await ctx.db
+      .query("dunningEmails")
+      .withIndex("by_sub_step_episode", (q) =>
+        q
+          .eq("dodoSubscriptionId", args.dodoSubscriptionId)
+          .eq("step", args.step)
+          .eq("episodeAt", args.episodeAt),
+      )
+      .first();
+    if (existing) return;
     await ctx.db.insert("dunningEmails", {
       dodoSubscriptionId: args.dodoSubscriptionId,
       step: args.step,
@@ -2328,6 +2367,7 @@ export const sendDunningEmail = internalAction({
     const sendResult = await sendEmailWithDetails(ctx, apiKey, fresh.recipientEmail, subject, html, {
       replyTo: ADMIN_EMAIL,
       purpose,
+      idempotencyKey: `dunning/${args.dodoSubscriptionId}/${args.step}/${args.episodeAt}`,
       ...(ccEmails.length > 0 ? { cc: ccEmails } : {}),
       ...(isWinback ? { from: MARKETING_FROM, headers: listUnsubscribeHeaders(unsubscribeUrl) } : {}),
     });

@@ -382,6 +382,7 @@ export const sendEnterpriseInviteEmail = internalAction({
         purpose: "transactional",
         userAgent: USER_AGENT,
         timeoutMs: RESEND_FETCH_TIMEOUT_MS,
+        idempotencyKey: `enterprise-seat-invite/${args.memberId}`,
       });
     } catch (err) {
       await ctx.runMutation(internal.enterpriseSeats.markInviteEmailFailed, { memberId: args.memberId });

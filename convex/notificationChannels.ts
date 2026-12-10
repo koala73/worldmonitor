@@ -838,8 +838,11 @@ export const stagePairingToken = internalMutation({
     if (!(await hasChannelCapability(ctx, record.userId, "telegram"))) {
       return { ok: false, reason: "PRO_REQUIRED" as const, userId: null };
     }
+    if (record.pendingChatId === args.chatId) {
+      return { ok: true, reason: null, userId: record.userId, alreadyStaged: true as const };
+    }
     await ctx.db.patch(record._id, { pendingChatId: args.chatId });
-    return { ok: true, reason: null, userId: record.userId };
+    return { ok: true, reason: null, userId: record.userId, alreadyStaged: false as const };
   },
 });
 

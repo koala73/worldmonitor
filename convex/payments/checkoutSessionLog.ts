@@ -37,6 +37,13 @@ export const recordCheckoutSessionCreated = internalMutation({
   handler: async (ctx, args) => {
     // A deletion that began after admission must not get a row back.
     if (await isAccountDeleting(ctx, args.userId)) return;
+    if (args.sessionId) {
+      const existing = await ctx.db
+        .query("checkoutSessionEvents")
+        .withIndex("by_sessionId", (q) => q.eq("sessionId", args.sessionId))
+        .first();
+      if (existing) return;
+    }
     await ctx.db.insert("checkoutSessionEvents", args);
     const expired = await ctx.db
       .query("checkoutSessionEvents")

@@ -1026,7 +1026,7 @@ http.route({
       chatId,
     });
 
-    if (staged.ok && staged.userId && botToken) {
+    if (staged.ok && staged.userId && !staged.alreadyStaged && botToken) {
       let accountEmail: string | undefined;
       try {
         accountEmail = await lookupVerifiedAccountEmail(staged.userId, { allowMissingUser: true });
