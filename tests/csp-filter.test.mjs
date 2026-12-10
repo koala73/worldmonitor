@@ -654,6 +654,30 @@ describe('CSP violation filter (shouldSuppressCspViolation)', () => {
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://kit.fontawesome.com/releases/v6/css/all.css', '', false));
     });
 
+    it('suppresses Font Awesome Kit asset-host stylesheet injection (WORLDMONITOR-J0 round 9)', () => {
+      // Production shape, 2026-12-10 on build c1cbe129: the Kit service's
+      // asset host serves `/assets/<hex account>/<numeric kit>/kit.css`.
+      // Synthetic IDs here; the real ones are someone else's account keys.
+      assert.ok(suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(suppress('enforce', 'style-src', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+    });
+
+    it('does NOT suppress a Kit asset-host lookalike, its scripts, or another path on it', () => {
+      // One negative per conjunct of the guard.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com.evil.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'http://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'script-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/all.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/releases/v6/css/kit.css', '', false));
+      // Path grammar: lowercase hex account, numeric kit.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0A1B2C3D4E/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/kit-v6/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0g1b2c3d4e/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e//kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/kitv6/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets//12345678/kit.css', '', false));
+    });
+
     it('does NOT suppress arbitrary third-party style-src hosts', () => {
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://styles.evil.example/inject.css', '', false));
     });
