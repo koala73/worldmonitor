@@ -81,6 +81,7 @@ import { corroborationLabelHtml } from '@/utils/corroboration-flag';
 import { renderLayerTruncationBadges, type LayerFeedCap } from '@/utils/layer-truncation-badge';
 import {
   derivePipelinePublicBadge,
+  pipelineBadgeExpiryMs,
   type PipelineEvidenceInput,
   type PipelinePublicBadge,
 } from '@/shared/pipeline-evidence';
@@ -1070,6 +1071,7 @@ export class DeckGLMap {
   private cachedEnergyPipelineGas: unknown = null;
   private cachedEnergyPipelineOil: unknown = null;
   private cachedEnergyPipelineRouteSet: PipelineRouteSet | null = null;
+  private cachedEnergyPipelineBadgeExpiryMs = Infinity;
   private cachedEnergyPipelineData: Array<{
     id: string;
     name: string;
@@ -2974,12 +2976,15 @@ export class DeckGLMap {
     };
     const routeSet = getCachedPipelineRoutes();
 
-    // Reuse memoized EnergyPipeline[] data whenever the registry snapshots and routeSet
-    // references are unchanged, avoiding ~1,886-polyline flatMap, sorting, string-keyed
-    // sharedPathCoverCounts, and deck.gl GPU path re-tessellation on every buildLayers().
+    // Reuse memoized EnergyPipeline[] data whenever the registry snapshots, routeSet
+    // references, and badge-expiry window are unchanged, avoiding ~1,886-polyline
+    // flatMap, sorting, string-keyed sharedPathCoverCounts, and deck.gl GPU path
+    // re-tessellation on every buildLayers().
+    const nowMs = Date.now();
     let data = this.cachedEnergyPipelineData;
     const inputsUnchanged =
       data !== null &&
+      nowMs <= this.cachedEnergyPipelineBadgeExpiryMs &&
       gas === this.cachedEnergyPipelineGas &&
       oil === this.cachedEnergyPipelineOil &&
       routeSet === this.cachedEnergyPipelineRouteSet;
@@ -3005,6 +3010,7 @@ export class DeckGLMap {
         this.cachedEnergyPipelineGas = null;
         this.cachedEnergyPipelineOil = null;
         this.cachedEnergyPipelineRouteSet = null;
+        this.cachedEnergyPipelineBadgeExpiryMs = Infinity;
         this.layerCache.delete(energyCacheKey);
         return this.createPipelinesLayer();
       }
@@ -3013,6 +3019,7 @@ export class DeckGLMap {
         this.unsubscribePipelineRoutes = ensurePipelineRoutes(this.onPipelineRoutesLoaded);
       }
 
+      let nextBadgeExpiryMs = Infinity;
       const pipelines = rawEntries
         .map(raw => {
           const id = typeof raw.id === 'string' ? raw.id : '';
@@ -3030,13 +3037,16 @@ export class DeckGLMap {
             }
           }
           points.push([end.lon, end.lat]);
+          const badge = derivePipelinePublicBadge(raw.evidence, nowMs);
+          const expiryMs = pipelineBadgeExpiryMs(raw.evidence, badge);
+          if (expiryMs < nextBadgeExpiryMs) nextBadgeExpiryMs = expiryMs;
           return {
             id,
             name: raw.name || id,
             operator: raw.operator || '',
             commodityType: raw.commodityType || 'gas',
             points,
-            badge: derivePipelinePublicBadge(raw.evidence),
+            badge,
           };
         })
         .filter((p) => p != null);
@@ -3053,6 +3063,7 @@ export class DeckGLMap {
       this.cachedEnergyPipelineGas = gas;
       this.cachedEnergyPipelineOil = oil;
       this.cachedEnergyPipelineRouteSet = routeSet;
+      this.cachedEnergyPipelineBadgeExpiryMs = nextBadgeExpiryMs;
       this.cachedEnergyPipelineData = data;
     }
 
@@ -9805,6 +9816,7 @@ export class DeckGLMap {
     this.cachedEnergyPipelineGas = null;
     this.cachedEnergyPipelineOil = null;
     this.cachedEnergyPipelineRouteSet = null;
+    this.cachedEnergyPipelineBadgeExpiryMs = Infinity;
     window.removeEventListener('theme-changed', this.handleThemeChange);
     window.removeEventListener('map-theme-changed', this.handleMapThemeChange);
     this.tradeReducedMotionMedia?.removeEventListener('change', this.handleTradeMotionPreferenceChange);

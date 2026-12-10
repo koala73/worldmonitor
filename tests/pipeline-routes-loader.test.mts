@@ -139,6 +139,16 @@ describe('createPipelineRoutesLoader', () => {
     assert.match(cb[1], /!this\.destroyed/);
     assert.doesNotMatch(cb[1], /updateLayers/);
     assert.match(src, /this\.unsubscribePipelineRoutes\?\.\(\)/, 'destroy() must unsubscribe pending route listener');
+    assert.match(
+      src,
+      /nowMs <= this\.cachedEnergyPipelineBadgeExpiryMs/,
+      'createEnergyPipelinesLayer() must invalidate cached badges at the next 14-day expiry boundary',
+    );
+    assert.match(
+      src,
+      /pipelineBadgeExpiryMs\(raw\.evidence,\s*badge\)/,
+      'createEnergyPipelinesLayer() must compute badge expiry via pipelineBadgeExpiryMs',
+    );
   });
 });
 
