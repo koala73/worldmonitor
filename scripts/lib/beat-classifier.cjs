@@ -52,6 +52,7 @@ const CATEGORY_TO_BEATS = {
   infrastructure: ['cyber'],
   telecom: ['cyber'],
   economy: ['macro'],
+  economic: ['macro'],
   markets: ['macro'],
   macro: ['macro'],
   finance: ['macro'],
