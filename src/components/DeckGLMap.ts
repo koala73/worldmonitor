@@ -1086,7 +1086,6 @@ export class DeckGLMap {
   // render(), not updateLayers(): while rendering is paused (hidden window) render() records
   // the redraw as pending, where updateLayers() would drop it.
   private readonly onPipelineRoutesLoaded = (): void => {
-    this.unsubscribePipelineRoutes = null;
     if (!this.destroyed) this.render();
   };
   // Static facility catalogs filtered once per map instance (#7777). The
@@ -2990,7 +2989,7 @@ export class DeckGLMap {
       routeSet === this.cachedEnergyPipelineRouteSet;
 
     if (inputsUnchanged) {
-      if (!routeSet && !this.destroyed) {
+      if (!this.destroyed) {
         this.unsubscribePipelineRoutes = ensurePipelineRoutes(this.onPipelineRoutesLoaded);
       }
       const cachedLayer = this.layerCache.get(energyCacheKey) as PathLayer | undefined;
@@ -3015,7 +3014,7 @@ export class DeckGLMap {
         return this.createPipelinesLayer();
       }
 
-      if (!routeSet && !this.destroyed) {
+      if (!this.destroyed) {
         this.unsubscribePipelineRoutes = ensurePipelineRoutes(this.onPipelineRoutesLoaded);
       }
 

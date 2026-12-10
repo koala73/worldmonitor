@@ -29,6 +29,14 @@ export const LENGTH_AGREEMENT = 0.03;
 export const MAX_REVIEWED_TOLERANCE_KM = 250;
 export const SIMPLIFY_TOLERANCE_DEG = 0.01; // ~1.1 km; invisible below street zoom at 1-4 px line width
 export const COORD_DECIMALS = 3;
+/** Dense national networks (e.g. NGTL, Tennessee Gas) carry hundreds of tiny gathering stubs; peel leaf stubs shorter than this. */
+export const DEAD_END_PRUNE_KM = 5;
+export const DEAD_END_PRUNE_MIN_LINES = 30;
+export const DEAD_END_PRUNE_MIN_TOTAL_KM = 200;
+/** Endpoints within this distance of another polyline are treated as a junction or shapefile gap, not a dead-end tip. */
+export const DEAD_END_GAP_GUARD_KM = 0.5;
+/** Minimum cosine similarity (~60° max deflection) to continue a trunk chain straight through a junction. */
+const JUNCTION_CONTINUE_MIN_DOT = 0.5;
 
 /** Ordered worst to best; a merged route takes the worst grade among its pieces. */
 export const ACCURACY_ORDER = [
@@ -57,27 +65,87 @@ export function haversineKm(a, b) {
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
+/** Shortest signed longitude delta in [-180, 180]. @param {number} d */
+function wrapLonDelta(d) {
+  return ((((d + 180) % 360) + 360) % 360) - 180;
+}
+
+/**
+ * Splits a polyline wherever consecutive vertices cross the 180° meridian
+ * (|lon2 - lon1| > 180), inserting exact boundary vertices at ±180 so every
+ * output piece stays inside [-180, 180] with |Δlon| <= 180.
+ * @param {Array<[number, number]>} line
+ * @returns {Array<Array<[number, number]>>}
+ */
+export function splitAntimeridian(line) {
+  if (line.length < 2) return line.length ? [line] : [];
+  /** @type {Array<Array<[number, number]>>} */
+  const out = [];
+  /** @type {Array<[number, number]>} */
+  let cur = [line[0]];
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1];
+    const b = line[i];
+    const rawDiff = b[0] - a[0];
+    if (Math.abs(rawDiff) <= 180) {
+      cur.push(b);
+      continue;
+    }
+    const exitLon = rawDiff < 0 ? 180 : -180;
+    const enterLon = -exitLon;
+    const dLon = wrapLonDelta(rawDiff);
+    const t = dLon === 0 ? 0.5 : (exitLon - a[0]) / dLon;
+    const crossLat = a[1] + t * (b[1] - a[1]);
+    const prev = cur[cur.length - 1];
+    if (prev[0] !== exitLon || prev[1] !== crossLat) cur.push([exitLon, crossLat]);
+    if (cur.length >= 2) out.push(cur);
+    cur = b[0] === enterLon && b[1] === crossLat ? [b] : [[enterLon, crossLat], b];
+  }
+  if (cur.length >= 2) out.push(cur);
+  return out;
+}
+
 /** @param {any} g @returns {Array<Array<[number, number]>>} */
 export function linesOf(g) {
   if (!g) return [];
-  if (g.type === 'LineString') return [g.coordinates];
-  if (g.type === 'MultiLineString') return g.coordinates;
+  if (g.type === 'LineString') return splitAntimeridian(g.coordinates);
+  if (g.type === 'MultiLineString') return g.coordinates.flatMap(splitAntimeridian);
   if (g.type === 'GeometryCollection') return g.geometries.flatMap(linesOf);
   return [];
 }
 
 /**
  * Douglas-Peucker in degrees. Iterative so a 10,000-vertex line cannot overflow the stack.
- * @param {Array<[number, number]>} pts @param {number} tol
+ * When `pinnedIndices` is supplied, every listed index is preserved (splitting simplification
+ * into independent spans between pinned junctions so shared branch vertices never drift off a trunk).
+ * @param {Array<[number, number]>} pts
+ * @param {number} tol
+ * @param {ReadonlySet<number>} [pinnedIndices]
  */
-export function simplifyLine(pts, tol) {
+export function simplifyLine(pts, tol, pinnedIndices) {
   if (pts.length < 3) return pts;
   const keep = new Uint8Array(pts.length);
   keep[0] = 1;
   keep[pts.length - 1] = 1;
-  const stack = [[0, pts.length - 1]];
+  /** @type {Array<[number, number]>} */
+  const stack = [];
+  if (pinnedIndices && pinnedIndices.size > 0) {
+    const anchors = [0];
+    for (let i = 1; i < pts.length - 1; i++) {
+      if (pinnedIndices.has(i)) {
+        keep[i] = 1;
+        anchors.push(i);
+      }
+    }
+    anchors.push(pts.length - 1);
+    for (let k = 0; k < anchors.length - 1; k++) {
+      if (anchors[k + 1] - anchors[k] > 1) stack.push([anchors[k], anchors[k + 1]]);
+    }
+  } else {
+    stack.push([0, pts.length - 1]);
+  }
   while (stack.length) {
-    const [a, b] = /** @type {number[]} */ (stack.pop());
+    const [a, b] = /** @type {[number, number]} */ (stack.pop());
     const [x1, y1] = pts[a];
     const [x2, y2] = pts[b];
     const dx = x2 - x1;
@@ -123,47 +191,394 @@ export function endpointErrorKm(lines, start, end) {
 }
 
 /**
+ * Shortest distance (km) from point `p` ([lon, lat]) to segment `a -> b`,
+ * wrapping longitude differences across the 180° meridian.
+ * @param {[number, number]} p
+ * @param {[number, number]} a
+ * @param {[number, number]} b
+ */
+function pointToSegmentKm(p, a, b) {
+  const cosLat = Math.cos((p[1] * Math.PI) / 180);
+  const dLonAB = wrapLonDelta(b[0] - a[0]);
+  const dLonAP = wrapLonDelta(p[0] - a[0]);
+  const dx = dLonAB * cosLat;
+  const dy = b[1] - a[1];
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return haversineKm(p, a);
+  const t = Math.max(0, Math.min(1, (dLonAP * cosLat * dx + (p[1] - a[1]) * dy) / len2));
+  const projLon = wrapLonDelta(a[0] + t * dLonAB);
+  return haversineKm(p, [projLon, a[1] + t * dy]);
+}
+
+/**
  * How far the registry end points sit from the route itself: the distance from each registry
- * end point to the nearest route vertex, worse of the two. Unlike endpointErrorKm this does not
- * depend on which line of a multi-line route an end point falls on.
+ * end point to the nearest point on any route segment, worse of the two. Measuring against
+ * segments (not only vertices) ensures a simplified straight stretch passing through a
+ * registry end point still reports zero reach error.
  * @param {Array<Array<[number, number]>>} lines
  * @param {{lat:number,lon:number}} start @param {{lat:number,lon:number}} end
  */
 export function routeReachKm(lines, start, end) {
-  const pts = lines.flat();
-  if (!pts.length) return Infinity;
+  let hasPoint = false;
+  for (const l of lines) { if (l.length) { hasPoint = true; break; } }
+  if (!hasPoint) return Infinity;
   const near = (/** @type {{lat:number,lon:number}} */ p) => {
+    /** @type {[number, number]} */
+    const pt = [p.lon, p.lat];
     let best = Infinity;
-    for (const q of pts) best = Math.min(best, haversineKm([p.lon, p.lat], q));
+    for (const l of lines) {
+      if (l.length === 1) {
+        best = Math.min(best, haversineKm(pt, l[0]));
+      } else {
+        for (let i = 1; i < l.length; i++) {
+          const d = pointToSegmentKm(pt, l[i - 1], l[i]);
+          if (d < best) best = d;
+        }
+      }
+    }
     return best;
   };
   return Math.max(near(start), near(end));
 }
 
+/** @param {Array<[number, number]>} line */
+function lineLengthKm(line) {
+  let km = 0;
+  for (let i = 1; i < line.length; i++) km += haversineKm(line[i - 1], line[i]);
+  return km;
+}
+
+/**
+ * Grid key of a point: its coordinates at `decimals` precision, or exactly when omitted.
+ * @param {[number, number]} p
+ * @param {number} [decimals]
+ */
+function pointKey(p, decimals) {
+  return decimals === undefined ? `${p[0]},${p[1]}` : `${p[0].toFixed(decimals)},${p[1].toFixed(decimals)}`;
+}
+
+/**
+ * How many distinct polylines visit each grid cell (`pointKey` at `decimals`), counting
+ * interior vertices too, so a cell shared with any other polyline reads >= 2.
+ * @param {Array<Array<[number, number]>>} lines
+ * @param {number} decimals
+ */
+function countPolylineHits(lines, decimals) {
+  /** @type {Map<string, number>} */
+  const hits = new Map();
+  for (const l of lines) {
+    /** @type {Set<string>} */
+    const inLine = new Set();
+    for (const p of l) inLine.add(pointKey(p, decimals));
+    for (const k of inLine) hits.set(k, (hits.get(k) ?? 0) + 1);
+  }
+  return hits;
+}
+
+/**
+ * Stitches connected polylines whose endpoints match at `decimals` precision so
+ * shapefile-exploded 2-vertex segments become long chains before Douglas-Peucker
+ * simplification. At degree-2 vertices (not touched by the interior of another polyline)
+ * stitching is exact; when `throughJunctions` is true, the longest trunk also claims
+ * the straightest continuation (deflection <= 60°) through higher-degree junctions while
+ * side branches remain separate polylines starting at the junction.
+ * @param {Array<Array<[number, number]>>} rawLines
+ * @param {number} [decimals]
+ * @param {boolean} [throughJunctions]
+ */
+export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = true) {
+  const segs = dropRepeatedSegments(rawLines, decimals);
+  if (segs.length <= 1) return segs;
+
+  /** @type {Map<string, Array<{idx: number, end: 0 | 1}>>} */
+  const adj = new Map();
+  /** Keys that appear as an interior vertex of any segment (so endpoints meeting there are junctions, not degree-2 bends). @type {Set<string>} */
+  const interiorKeys = new Set();
+  const addAdj = (/** @type {string} */ k, /** @type {number} */ idx, /** @type {0 | 1} */ end) => {
+    let arr = adj.get(k);
+    if (!arr) { arr = []; adj.set(k, arr); }
+    arr.push({ idx, end });
+  };
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    addAdj(pointKey(s[0], decimals), i, 0);
+    addAdj(pointKey(s[s.length - 1], decimals), i, 1);
+    for (let j = 1; j < s.length - 1; j++) interiorKeys.add(pointKey(s[j], decimals));
+  }
+
+  const dirOut = (/** @type {Array<[number, number]>} */ seg, /** @type {0 | 1} */ end) => {
+    const a = end === 0 ? seg[0] : seg[seg.length - 1];
+    const b = end === 0 ? seg[1] : seg[seg.length - 2];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    return [dx / len, dy / len];
+  };
+
+  // Start from longer segments first so main trunks claim straight continuations through junctions.
+  const degLens = segs.map((s) => {
+    let total = 0;
+    for (let i = 1; i < s.length; i++) total += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]);
+    return total;
+  });
+  const order = segs.map((_, i) => i).sort((a, b) => degLens[b] - degLens[a]);
+
+  const used = new Uint8Array(segs.length);
+  /** @type {Array<Array<[number, number]>>} */
+  const merged = [];
+
+  /** Extends `chain` strictly at its tail (O(1) amortized push; reverse around it to extend the head). */
+  const extendTail = (/** @type {Array<[number, number]>} */ chain) => {
+    while (true) {
+      const pt = chain[chain.length - 1];
+      const prev = chain[chain.length - 2];
+      const k = pointKey(pt, decimals);
+      const allInc = adj.get(k) ?? [];
+      const inc = allInc.filter((e) => !used[e.idx]);
+      if (!inc.length) break;
+
+      const isPureDegree2 = allInc.length === 2 && inc.length === 1 && !interiorKeys.has(k);
+      let pick = null;
+      if (isPureDegree2) {
+        pick = inc[0];
+      } else if (throughJunctions) {
+        const dx = pt[0] - prev[0];
+        const dy = pt[1] - prev[1];
+        const len = Math.hypot(dx, dy) || 1;
+        const inX = dx / len;
+        const inY = dy / len;
+        let bestDot = JUNCTION_CONTINUE_MIN_DOT;
+        for (const cand of inc) {
+          const [outX, outY] = dirOut(segs[cand.idx], cand.end);
+          const dot = inX * outX + inY * outY;
+          if (dot > bestDot) { bestDot = dot; pick = cand; }
+        }
+      }
+      if (!pick) break;
+      used[pick.idx] = 1;
+      const s = segs[pick.idx];
+      if (pick.end === 0) {
+        for (let j = 1; j < s.length; j++) chain.push(s[j]);
+      } else {
+        for (let j = s.length - 2; j >= 0; j--) chain.push(s[j]);
+      }
+    }
+  };
+
+  for (const i of order) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const chain = segs[i].slice();
+    extendTail(chain);
+    chain.reverse();
+    extendTail(chain);
+    chain.reverse();
+    merged.push(chain);
+  }
+  return merged;
+}
+
+/**
+ * Peels tiny single-ended dead-end gathering/meter stubs (< `minKm`) from dense national
+ * networks while keeping every trunk, loop, interior bridge, gap-bounded section, and
+ * isolated corridor segment intact. Connectivity is measured by point-to-segment distance
+ * in a wrapped spatial grid rather than a single quantized cell, so grid-boundary splits,
+ * mid-segment T-junctions, antimeridian cuts, and minor shapefile/station gaps (<= `gapGuardKm`)
+ * are never misclassified as dead-end tips. Re-merges strictly degree-2 chains exposed by pruning.
+ * @param {Array<Array<[number, number]>>} lines
+ * @param {number} [minKm]
+ * @param {number} [mergeDecimals]
+ * @param {number} [gapGuardKm]
+ */
+export function pruneDeadEndStubs(
+  lines,
+  minKm = DEAD_END_PRUNE_KM,
+  mergeDecimals = 5,
+  gapGuardKm = DEAD_END_GAP_GUARD_KM,
+) {
+  if (lines.length <= DEAD_END_PRUNE_MIN_LINES) return lines;
+  const totalKm = lines.reduce((sum, l) => sum + lineLengthKm(l), 0);
+  if (totalKm < DEAD_END_PRUNE_MIN_TOTAL_KM) return lines;
+
+  const CELL_DEG = 0.02; // ~2.2 km latitude
+  const NUM_LON_CELLS = Math.round(360 / CELL_DEG);
+  const lonCell = (/** @type {number} */ lon) => {
+    const raw = Math.floor((lon + 180) / CELL_DEG);
+    return ((raw % NUM_LON_CELLS) + NUM_LON_CELLS) % NUM_LON_CELLS;
+  };
+  const latCell = (/** @type {number} */ lat) => Math.floor((lat + 90) / CELL_DEG);
+
+  let cur = lines;
+  for (let pass = 0; pass < 3; pass++) {
+    /** @type {Map<string, Array<{li: number, a: [number, number], b: [number, number]}>>} */
+    const grid = new Map();
+    const addCell = (/** @type {number} */ cx, /** @type {number} */ cy, /** @type {{li: number, a: [number, number], b: [number, number]}} */ item) => {
+      const k = `${cx},${cy}`;
+      let arr = grid.get(k);
+      if (!arr) { arr = []; grid.set(k, arr); }
+      arr.push(item);
+    };
+    for (let li = 0; li < cur.length; li++) {
+      const l = cur[li];
+      for (let i = 1; i < l.length; i++) {
+        const a = l[i - 1];
+        const b = l[i];
+        const dLon = wrapLonDelta(b[0] - a[0]);
+        const dLat = b[1] - a[1];
+        const steps = Math.max(1, Math.ceil(Math.hypot(dLon, dLat) / (CELL_DEG * 0.5)));
+        const item = { li, a, b };
+        /** @type {Set<string>} */
+        const added = new Set();
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const cx = lonCell(wrapLonDelta(a[0] + t * dLon));
+          const cy = latCell(a[1] + t * dLat);
+          const ck = `${cx},${cy}`;
+          if (!added.has(ck)) {
+            added.add(ck);
+            addCell(cx, cy, item);
+          }
+        }
+      }
+    }
+
+    const nearLines = (/** @type {[number, number]} */ pt, /** @type {number} */ selfIdx) => {
+      const cx0 = lonCell(pt[0]);
+      const cy0 = latCell(pt[1]);
+      const cosLat = Math.max(0.05, Math.cos((pt[1] * Math.PI) / 180));
+      const dxR = Math.max(1, Math.ceil(gapGuardKm / (111.2 * CELL_DEG * cosLat)));
+      const dyR = Math.max(1, Math.ceil(gapGuardKm / (111.2 * CELL_DEG)));
+      /** @type {Map<number, number>} */
+      const found = new Map();
+      for (let dx = -dxR; dx <= dxR; dx++) {
+        const cx = ((cx0 + dx) % NUM_LON_CELLS + NUM_LON_CELLS) % NUM_LON_CELLS;
+        for (let dy = -dyR; dy <= dyR; dy++) {
+          const bucket = grid.get(`${cx},${cy0 + dy}`);
+          if (!bucket) continue;
+          for (const { li, a, b } of bucket) {
+            if (li === selfIdx) continue;
+            const d = pointToSegmentKm(pt, a, b);
+            if (d <= gapGuardKm && d < (found.get(li) ?? Infinity)) {
+              found.set(li, d);
+            }
+          }
+        }
+      }
+      return found;
+    };
+
+    const next = cur.filter((l, li) => {
+      const len = lineLengthKm(l);
+      if (len >= minKm) return true;
+      const start = l[0];
+      const end = l[l.length - 1];
+      // A closed or near-closed ring is never a dead-end leaf.
+      if (haversineKm(start, end) <= 0.05) return true;
+
+      const nearS = nearLines(start, li);
+      const nearE = nearLines(end, li);
+      const tightS = new Set([...nearS.entries()].filter(([, d]) => d <= 0.1).map(([id]) => id));
+      const tightE = new Set([...nearE.entries()].filter(([, d]) => d <= 0.1).map(([id]) => id));
+
+      // An endpoint is anchored (junction or gap continuation) if it lies within a small
+      // fraction of the segment's length from any other polyline, OR within `gapGuardKm`
+      // of a different polyline that is closer here than at the opposite end.
+      const isAnchored = (/** @type {Map<number, number>} */ nearMap, /** @type {Map<number, number>} */ oppNear, /** @type {Set<number>} */ oppTight) => {
+        const selfThresh = Math.min(gapGuardKm, len * 0.25);
+        for (const [otherId, d] of nearMap) {
+          if (d <= selfThresh) return true;
+          if (!oppTight.has(otherId) && d <= gapGuardKm && d < (oppNear.get(otherId) ?? Infinity)) return true;
+        }
+        return false;
+      };
+      const anchoredS = isAnchored(nearS, nearE, tightE);
+      const anchoredE = isAnchored(nearE, nearS, tightS);
+      // Prune only true single-ended dead-end stubs (attached at one end, free at the other).
+      // Keep interior bridges/gap-bounded pieces (both anchored) and isolated corridor pieces (neither anchored).
+      return anchoredS === anchoredE;
+    });
+    if (next.length === cur.length || next.length === 0) break;
+    cur = mergeConnectedLines(next, mergeDecimals, false);
+  }
+  return cur;
+}
+
+/**
+ * Simplifies every polyline while pinning interior vertices shared with any other polyline
+ * at `decimals` precision, so side branches never detach from a simplified trunk.
+ * @param {Array<Array<[number, number]>>} lines
+ * @param {number} decimals
+ */
+function simplifyPreservingJunctions(lines, decimals) {
+  const polylineHits = countPolylineHits(lines, decimals);
+  return lines.map((l) => {
+    /** @type {Set<number>} */
+    const pinned = new Set();
+    for (let i = 1; i < l.length - 1; i++) {
+      if ((polylineHits.get(pointKey(l[i], decimals)) ?? 0) >= 2) pinned.add(i);
+    }
+    return simplifyLine(l, SIMPLIFY_TOLERANCE_DEG, pinned).map(round);
+  });
+}
+
+/**
+ * Compacts raw GEM polylines into clean, simplified, deduplicated chains:
+ * 1) Split any segments crossing the 180° meridian into [-180, 180] pieces.
+ * 2) Strictly degree-2 stitch at 5 decimals (~1 m) to undo shapefile-exploded 2-vertex segments
+ *    without simplifying or merging across junctions, keeping every bridge and trunk junction intact.
+ * 3) On dense national networks (>30 lines, >=200 km), prune single-ended dead-end stubs shorter
+ *    than 5 km while preserving closed loops, interior bridges, antimeridian cuts, and gap-bounded pieces.
+ * 4) Stitch straight continuations through remaining junctions, simplify while pinning shared
+ *    junction vertices, round, and deduplicate, then run a final 3-decimal (~111 m) merge pass
+ *    to bridge minor station gaps.
+ * @param {Array<Array<[number, number]>>} rawLines
+ */
+export function compactRouteLines(rawLines) {
+  const split = rawLines.flatMap(splitAntimeridian);
+  const deg2 = mergeConnectedLines(split, 5, false);
+  if (!deg2.length) return [];
+  const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, 5, DEAD_END_GAP_GUARD_KM);
+  const stitched = mergeConnectedLines(pruned, 5, true);
+  const pass1 = dropRepeatedSegments(simplifyPreservingJunctions(stitched, 5));
+  if (!pass1.length) return [];
+  return dropRepeatedSegments(
+    simplifyPreservingJunctions(mergeConnectedLines(pass1, COORD_DECIMALS, true), COORD_DECIMALS),
+  );
+}
+
 /**
  * Drops every segment a route has already drawn (GEM records repeat sections of some
- * pipelines), splitting a line where a repeat is removed. Zero-length segments go too.
+ * pipelines), splitting a line where a repeat is removed. Segments compare undirected, by
+ * exact coordinates or at `decimals` precision. A zero-length step (two consecutive points
+ * in the same cell) is skipped without splitting the line.
  * @param {Array<Array<[number, number]>>} lines
+ * @param {number} [decimals]
  */
-export function dropRepeatedSegments(lines) {
+export function dropRepeatedSegments(lines, decimals) {
   const seen = new Set();
   /** @type {Array<Array<[number, number]>>} */
   const out = [];
   for (const line of lines) {
+    if (!line.length) continue;
     /** @type {Array<[number, number]>} */
     let run = [];
+    let prevPt = line[0];
+    let prevKey = pointKey(prevPt, decimals);
     for (let i = 1; i < line.length; i++) {
-      const a = line[i - 1].join(',');
-      const b = line[i].join(',');
-      const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-      if (a === b || seen.has(key)) {
+      const pt = line[i];
+      const keyPt = pointKey(pt, decimals);
+      if (keyPt === prevKey) continue;
+      const key = prevKey < keyPt ? `${prevKey}|${keyPt}` : `${keyPt}|${prevKey}`;
+      if (seen.has(key)) {
         if (run.length >= 2) out.push(run);
         run = [];
-        continue;
+      } else {
+        seen.add(key);
+        if (!run.length) run.push(prevPt);
+        run.push(pt);
       }
-      seen.add(key);
-      if (!run.length) run.push(line[i - 1]);
-      run.push(line[i]);
+      prevPt = pt;
+      prevKey = keyPt;
     }
     if (run.length >= 2) out.push(run);
   }
@@ -279,16 +694,29 @@ export function matchRoutes(features, registry, overrides = {}) {
     if (!override || !override.length) {
       nameMatchedProject.set(entry.id, String(pool[0].properties?.ProjectID ?? ''));
     }
-    if (spec) {
-      // Curated mappings skip the name gate, so the route must still reach the registry end points.
-      const reach = routeReachKm(rawLines, entry.startPoint, entry.endPoint);
-      if (reach > spec.toleranceKm) { stats.overrideTooFar++; overridesTooFar[entry.id] = Math.round(reach); continue; }
-    }
-    const lines = dropRepeatedSegments(rawLines.map((l) => simplifyLine(l, SIMPLIFY_TOLERANCE_DEG).map(round)));
+    const lines = compactRouteLines(rawLines);
     if (!lines.length) { stats.straightOnly++; continue; }
     // Only a single two-vertex line is a straight line the map would draw anyway. Several short
     // pieces can still turn where they meet.
     if (lines.length === 1 && lines[0].length <= 2) { stats.straightOnly++; continue; }
+
+    // Validate reach against the compacted geometry that will actually be published, not just
+    // rawLines, so dense-network stub pruning cannot silently strip an endpoint-critical segment.
+    const publishedReach = routeReachKm(lines, entry.startPoint, entry.endPoint);
+    if (spec) {
+      if (publishedReach > spec.toleranceKm) {
+        stats.overrideTooFar++;
+        overridesTooFar[entry.id] = Math.round(publishedReach);
+        continue;
+      }
+    } else {
+      const maxAllowedKm = (lengthAgrees(pool[0], entry) ? LOOSE_ENDPOINT_TOLERANCE_KM : ENDPOINT_TOLERANCE_KM) + 2;
+      if (publishedReach > maxAllowedKm) {
+        stats.rejectedByEndpoints++;
+        rejected.push(entry.id);
+        continue;
+      }
+    }
 
     const grades = pool.map((f) => ACCURACY_ORDER.indexOf(String(f.properties?.RouteAccuracy ?? '')));
     const known = grades.filter((g) => g >= 0);
@@ -301,7 +729,7 @@ export function matchRoutes(features, registry, overrides = {}) {
       // A ratio well below 1 means GEM covers only part of the registry pipeline.
       const routeKm = pool.reduce((sum, f) => sum + (Number(f.properties?.LengthMergedKm) || 0), 0);
       overrideChecks[entry.id] = {
-        endErrKm: Math.round(routeReachKm(rawLines, entry.startPoint, entry.endPoint)),
+        endErrKm: Math.round(publishedReach),
         lengthRatio: entry.lengthKm ? +(routeKm / entry.lengthKm).toFixed(2) : null,
       };
     }

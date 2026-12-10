@@ -132,8 +132,8 @@
       "lengthKm": 4107,
       "inService": 1999,
       "startPoint": {
-        "lat": 66.52,
-        "lon": 66.6
+        "lat": 68.0158,
+        "lon": 65.1348
       },
       "endPoint": {
         "lat": 52.27,
@@ -209,12 +209,12 @@
       "lengthKm": 3000,
       "inService": 2019,
       "startPoint": {
-        "lat": 62.45,
-        "lon": 129.73
+        "lat": 55.365,
+        "lon": 106.1441
       },
       "endPoint": {
-        "lat": 49.58,
-        "lon": 127.52
+        "lat": 50.3116,
+        "lon": 127.3921
       },
       "evidence": {
         "physicalState": "flowing",
@@ -371,8 +371,8 @@
         "lon": 62.5
       },
       "endPoint": {
-        "lat": 42.88,
-        "lon": 80.2
+        "lat": 44.0688,
+        "lon": 80.4413
       },
       "evidence": {
         "physicalState": "flowing",
@@ -397,8 +397,8 @@
       "lengthKm": 1166,
       "inService": 2006,
       "startPoint": {
-        "lat": 64.82,
-        "lon": 6.7
+        "lat": 62.8516,
+        "lon": 6.9458
       },
       "endPoint": {
         "lat": 53.71,
@@ -457,8 +457,8 @@
       "lengthKm": 658,
       "inService": 1999,
       "startPoint": {
-        "lat": 58.85,
-        "lon": 2.07
+        "lat": 59.2734,
+        "lon": 5.5214
       },
       "endPoint": {
         "lat": 53.5,
@@ -517,8 +517,8 @@
       "lengthKm": 814,
       "inService": 1993,
       "startPoint": {
-        "lat": 60.62,
-        "lon": 3.33
+        "lat": 58.3645,
+        "lon": 1.9144
       },
       "endPoint": {
         "lat": 51.33,
@@ -609,8 +609,8 @@
       "lengthKm": 2475,
       "inService": 1983,
       "startPoint": {
-        "lat": 31.67,
-        "lon": 5.02
+        "lat": 32.9453,
+        "lon": 3.2394
       },
       "endPoint": {
         "lat": 37.63,
@@ -675,8 +675,8 @@
       "lengthKm": 1620,
       "inService": 1996,
       "startPoint": {
-        "lat": 32.13,
-        "lon": -0.67
+        "lat": 32.9313,
+        "lon": 3.2477
       },
       "endPoint": {
         "lat": 36.15,
@@ -742,8 +742,8 @@
       "lengthKm": 1200,
       "inService": 2003,
       "startPoint": {
-        "lat": 31.33,
-        "lon": 32.28
+        "lat": 31.1435,
+        "lon": 33.8887
       },
       "endPoint": {
         "lat": 34.27,
@@ -813,8 +813,8 @@
       "lengthKm": 7378,
       "inService": 2014,
       "startPoint": {
-        "lat": 42.95,
-        "lon": 80.35
+        "lat": 44.2114,
+        "lon": 80.4098
       },
       "endPoint": {
         "lat": 26.08,
@@ -1158,8 +1158,8 @@
         "lon": 50.25
       },
       "endPoint": {
-        "lat": 39.9,
-        "lon": 41.27
+        "lat": 41.5837,
+        "lon": 42.8108
       },
       "evidence": {
         "physicalState": "flowing",
@@ -1184,8 +1184,8 @@
       "lengthKm": 4200,
       "inService": 2004,
       "startPoint": {
-        "lat": 39.47,
-        "lon": 84.98
+        "lat": 41.4754,
+        "lon": 84.2161
       },
       "endPoint": {
         "lat": 31.23,
@@ -1214,8 +1214,8 @@
       "lengthKm": 8700,
       "inService": 2011,
       "startPoint": {
-        "lat": 45.13,
-        "lon": 82.57
+        "lat": 44.2117,
+        "lon": 80.39
       },
       "endPoint": {
         "lat": 22.95,
@@ -1907,12 +1907,12 @@
       "lengthKm": 865,
       "inService": 2004,
       "startPoint": {
-        "lat": -22.93,
-        "lon": 31.33
+        "lat": -21.802,
+        "lon": 34.9111
       },
       "endPoint": {
-        "lat": -26.2,
-        "lon": 28.02
+        "lat": -26.5625,
+        "lon": 29.1446
       },
       "evidence": {
         "physicalState": "flowing",
@@ -2031,8 +2031,8 @@
       "lengthKm": 656,
       "inService": 2001,
       "startPoint": {
-        "lat": 3.67,
-        "lon": 108.32
+        "lat": 5.2275,
+        "lon": 105.5915
       },
       "endPoint": {
         "lat": 1.31,
@@ -2415,12 +2415,12 @@
       "lengthKm": 340,
       "inService": 1999,
       "startPoint": {
-        "lat": 53.87,
-        "lon": 14.27
+        "lat": 52.5277,
+        "lon": 13.8605
       },
       "endPoint": {
-        "lat": 51.87,
-        "lon": 10.57
+        "lat": 50.9036,
+        "lon": 12.1468
       },
       "evidence": {
         "physicalState": "flowing",
@@ -2445,12 +2445,12 @@
       "lengthKm": 216,
       "inService": 2021,
       "startPoint": {
-        "lat": 51.33,
-        "lon": 3.2
+        "lat": 50.7255,
+        "lon": 6.1148
       },
       "endPoint": {
-        "lat": 50.33,
-        "lon": 7.57
+        "lat": 52.0434,
+        "lon": 7.1195
       },
       "evidence": {
         "physicalState": "flowing",

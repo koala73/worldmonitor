@@ -70,6 +70,7 @@ import {
 import { getCachedCountryScoreValue } from '@/services/cached-risk-scores';
 import { getLoadedAlertsNearLocation } from '@/services/geo-convergence-lazy';
 import { getCountryAtCoordinates, getCountryMapBbox } from '@/services/country-geometry';
+import { ensurePipelineRoutes, getCachedPipelineRoutes, resolveStaticPipelineRoutes } from '@/services/pipeline-routes';
 import { installLongPressContextMenu, isMapControlTarget } from '@/utils/long-press';
 import { TIME_RANGE_MS, intervalOverlapsTimeRange, outageTimeRangeCutoff, type TimeRange } from '@/utils/time-range';
 
@@ -346,6 +347,11 @@ export class MapComponent {
   // Set in destroy(); guards render() (incl. the deferred first-paint callback and the
   // resize/visibility rAF callbacks) from running on a torn-down instance.
   private destroyed = false;
+  private unsubscribePipelineRoutes: (() => void) | null = null;
+  // Redraw when a route file arrives (oil and gas load separately); render(), as for military bases.
+  private readonly onPipelineRoutesLoaded = (): void => {
+    if (!this.destroyed) this.render();
+  };
   // Mobile loads the lighter 110m country topology (U6); passed in from MapContainer.
   private readonly isMobile: boolean;
   // Low-memory device (src/utils/device-tier.ts): static markers, smaller budget.
@@ -608,6 +614,8 @@ export class MapComponent {
   }
 
   public destroy(): void {
+    this.unsubscribePipelineRoutes?.();
+    this.unsubscribePipelineRoutes = null;
     this.controlDisclosureCleanups.forEach(cleanup => cleanup());
     this.controlDisclosureCleanups = [];
     this.destroyed = true;
@@ -2075,8 +2083,14 @@ export class MapComponent {
   private renderPipelines(projection: d3.GeoProjection): void {
     if (!this.dynamicLayerGroup) return;
     const pipelineGroup = this.dynamicLayerGroup.append('g').attr('class', 'pipelines');
+    if (!this.destroyed) {
+      this.unsubscribePipelineRoutes?.();
+      this.unsubscribePipelineRoutes = ensurePipelineRoutes(this.onPipelineRoutesLoaded);
+    }
 
-    PIPELINES.forEach((pipeline) => {
+    // Catalog pipelines follow their GEM route where the route files have one; a multi-line
+    // route draws one path per line.
+    resolveStaticPipelineRoutes(PIPELINES, getCachedPipelineRoutes()).forEach((pipeline) => {
       const lineGenerator = d3
         .line<[number, number]>()
         .x((d) => projection(d)?.[0] ?? 0)
@@ -2084,7 +2098,7 @@ export class MapComponent {
         .curve(d3.curveCardinal.tension(0.5));
 
       const color = PIPELINE_COLORS[pipeline.type] || getCSSColor('--text-dim');
-      const opacity = 0.85;
+      const opacity = pipeline.approximate ? 0.45 : 0.85;
       const dashArray = pipeline.status === 'construction' ? '4,2' : 'none';
 
       const isHighlighted = this.highlightedAssets.pipeline.has(pipeline.id);
