@@ -227,6 +227,7 @@
 *Could not find public function for 'entitlements:getAiRoutingPolicyByUserId'*
 *Could not find public function for 'entitlements:getEntitlementsByUserId'*
 *Could not find public function for 'entitlements:setAiRoutingPolicy'*
+*Could not find public function for 'followedBeats:getFollowedBeatsForUser'*
 *Could not find public function for 'followedCountries:_dedupeCountryLocks'*
 *Could not find public function for 'followedCountries:_dedupeShards'*
 *Could not find public function for 'followedCountries:_seedCountryLocks'*

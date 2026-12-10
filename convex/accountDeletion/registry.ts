@@ -46,6 +46,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "Watchlist rows; decrement country aggregates when locks are seeded",
   },
   {
+    target: "followedBeats",
+    action: "delete",
+    notes: "Per-user followed horizontal intelligence beats",
+  },
+  {
     target: "followedCountriesUserMeta",
     action: "delete",
     notes: "Per-user follow meta",

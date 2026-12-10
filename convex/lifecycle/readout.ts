@@ -49,6 +49,7 @@ export interface CohortMetrics {
   d0Shown: number;
   d0TrialStarted: number;
   d0CountryFollowed: number;
+  d0BeatFollowed: number;
   d0Dismissed: number;
   followedCountry: number;
   trialStarted: number;
@@ -119,6 +120,7 @@ export function emptyCohortMetrics(): CohortMetrics {
     d0Shown: 0,
     d0TrialStarted: 0,
     d0CountryFollowed: 0,
+    d0BeatFollowed: 0,
     d0Dismissed: 0,
     followedCountry: 0,
     trialStarted: 0,
@@ -155,6 +157,7 @@ function mergeCohortMetrics(target: CohortMetrics, delta: CohortMetrics): void {
   target.d0Shown += delta.d0Shown;
   target.d0TrialStarted += delta.d0TrialStarted;
   target.d0CountryFollowed += delta.d0CountryFollowed;
+  target.d0BeatFollowed += delta.d0BeatFollowed;
   target.d0Dismissed += delta.d0Dismissed;
   target.followedCountry += delta.followedCountry;
   target.trialStarted += delta.trialStarted;
@@ -290,6 +293,7 @@ export const readLifecycleReadoutPage = internalQuery({
       if (enrollment.d0ShownAt !== undefined) metrics.d0Shown += 1;
       if (enrollment.d0Action === "trial_started") metrics.d0TrialStarted += 1;
       else if (enrollment.d0Action === "country_followed") metrics.d0CountryFollowed += 1;
+      else if (enrollment.d0Action === "beat_followed") metrics.d0BeatFollowed += 1;
       else if (enrollment.d0Action === "dismissed") metrics.d0Dismissed += 1;
 
       const [user, trial, followed, entitlement, subscriptions, emails, lifecycleClick] =

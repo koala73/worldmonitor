@@ -11,7 +11,7 @@ const PENDING_DIGEST_TRIAL_KEY = 'wm-pending-digest-trial-intent';
 export const PENDING_DIGEST_TRIAL_TTL_MS = 15 * 60 * 1000;
 const AUTH_WAIT_MS = 8_000;
 
-export type LifecycleD0Action = 'trial_started' | 'country_followed' | 'dismissed';
+export type LifecycleD0Action = 'trial_started' | 'country_followed' | 'beat_followed' | 'dismissed';
 
 export interface D0LifecycleState {
   eligible: boolean;

@@ -129,6 +129,34 @@ describe("signup lifecycle enrollment, holdout, and D0 state (#11549)", () => {
     expect(afterActions?.d0DismissedAt).toBe(POST_LAUNCH_NOW + 30_000);
   });
 
+  test("beat_followed is recorded as its own D0 action and trial_started still wins", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await findUserIdForCohort("treatment", "user_beat_d0");
+    const authed = t.withIdentity({
+      subject: userId,
+      tokenIdentifier: `clerk|${userId}`,
+      email: "beat@worldmonitor.test",
+      emailVerified: true,
+    });
+    await authed.mutation(api.users.ensureRecord, { localeTag: "en-US", localePrimary: "en" });
+    await authed.mutation(api.lifecycle.enrollment.markD0Shown, {});
+
+    const readAction = async () =>
+      (await t.run((ctx) =>
+        ctx.db
+          .query("lifecycleEnrollments")
+          .withIndex("by_userId", (q) => q.eq("userId", userId))
+          .first(),
+      ))?.d0Action;
+
+    await authed.mutation(api.lifecycle.enrollment.markD0Action, { action: "beat_followed" });
+    expect(await readAction()).toBe("beat_followed");
+    await authed.mutation(api.lifecycle.enrollment.markD0Action, { action: "dismissed" });
+    expect(await readAction()).toBe("beat_followed");
+    await authed.mutation(api.lifecycle.enrollment.markD0Action, { action: "trial_started" });
+    expect(await readAction()).toBe("trial_started");
+  });
+
   test("holdout accounts are persisted as holdout and never eligible for D0", async () => {
     const t = convexTest(schema, modules);
     const holdoutUserId = await findUserIdForCohort("holdout", "user_hold");

@@ -274,6 +274,7 @@ const SITE_MAP = [
   [/gates\/export/,                           { cap: 'export.data' , preds: ['dataExport'] }],
   [/analysis-framework-store\.ts/,            { cap: 'analysis.frameworks' , preds: ['hasPremiumAccess'] }],
   [/correlation-engine\/engine\.ts/,          { cap: 'correlation.llm' , preds: ['hasPremiumAccess'] }],
+  [/convex\/followedBeats\.ts/, { cap: 'limits.followed_beats', note: 'free 1 beat, Pro all 6 (shared/beats.ts)' , preds: ['tier'] }],
   [/followedCountries/,    { cap: 'limits.followed_countries' , preds: ['tier'] }],
   [/search-manager\.ts/,                      { cap: 'aviation.data', note: 'callsign search' }], // NOTE: matches no current gate
   [/ChatAnalystPanel|chat-analyst/,           { cap: 'analyst.chat', preds: ['resolvePremiumCallerIdentity'] }],
@@ -362,6 +363,7 @@ const SITE_BASELINE = {
   "convex/companyMonitoring/_shared.ts::tier": 1,
   "convex/companyMonitoring/accounts.ts::tier": 1,
   "convex/embedKeys.ts::embedAccess": 1,
+  "convex/followedBeats.ts::tier": 2,
   "convex/followedCountries.ts::tier": 2,
   "convex/http.ts::apiAccess": 1,
   "convex/http.ts::mcpAccess": 1,

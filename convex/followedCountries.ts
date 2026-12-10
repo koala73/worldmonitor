@@ -34,7 +34,7 @@ import { userIdToShard } from "./lib/shards";
  * countries; only over-cap inserts throw FREE_CAP. So we return the tier
  * for the caller to decide.
  */
-async function readEntitlementTier(
+export async function readEntitlementTier(
   ctx: MutationCtx,
   userId: string,
 ): Promise<number> {
@@ -102,7 +102,7 @@ async function readShardOrThrow(
  * other writes; on any throw, Convex aborts the entire transaction and
  * the patch is rolled back along with everything else.
  */
-async function touchShard(
+export async function touchShard(
   ctx: MutationCtx,
   shard: Doc<"followedCountriesShards">,
 ): Promise<void> {

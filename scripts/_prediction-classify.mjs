@@ -314,11 +314,10 @@ export function formatIntegrityViolations(violations, limit = 10) {
 // CONTENT, a legitimate run can empty any single pool: a cycle whose Kalshi
 // records are all geopolitical by title and whose Polymarket finance tags all
 // 429'd yields real, publishable geo+tech data that the old floor would have
-// thrown away, freezing the feed. Any payload at or above MIN_PUBLISHED_MARKETS
-// is therefore publishable; a genuinely empty fetch is already caught upstream by runSeed's
-// contract mode (declareRecords === 0 -> RETRY, which preserves last-good
-// without ever reaching validateFn). Detecting a partial-volume collapse is a
-// coverage-floor job (api/health.js minRecordCount), not this gate's.
+// thrown away, freezing the feed. The seeder checks for a complete Polymarket
+// fetch failure before this validator. A genuinely empty fetch is also caught
+// by runSeed's contract mode (declareRecords === 0 -> RETRY, which preserves
+// last-good). Health checks for partial-volume collapse (api/health.js minRecordCount).
 export function validateBootstrapPayload(data, { log = console.error } = {}) {
   const total = CATEGORIES.reduce(
     (sum, category) => sum + (Array.isArray(data?.[category]) ? data[category].length : 0),
