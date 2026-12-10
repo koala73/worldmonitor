@@ -879,13 +879,10 @@ export class DataLoaderManager implements AppModule {
       const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== requestLanguage);
       const data = await resp.json() as ListFeedDigestResponse;
       const catCount = countDigestCategories(data);
-      // A 200 carrying no categories is an outage wearing a success status: every
-      // preset category renders empty behind it, because there is no outage fallback
-      // on web. Throwing routes it into the catch below, which is the whole point
-      // — the breaker counts it, `lastGoodDigest` keeps the real digest it had, and
-      // `digest:last-good` is left alone instead of being poisoned for 6 hours with
-      // the empty body the fallback exists to survive (#5877).
-      if (catCount === 0) throw new Error('digest returned 0 categories');
+      // A 200 with no categories leaves every preset panel without news. Use the
+      // browser fallback and protect the saved digest (#5877). An explicit
+      // unavailable state makes the request eligible for the existing retry.
+      if (catCount === 0) throw new EmptyDigestError(data?.coverage?.state === 'unavailable');
       markLcpDebug('wm:data:feed-digest-ready', { categories: catCount });
       console.info(`[News] Digest fetched: ${catCount} categories`);
       // #7084: do NOT reset the client's own six-hour clock with content the
@@ -957,7 +954,7 @@ export class DataLoaderManager implements AppModule {
         && !fallback
         && currentKey === requestKey
         && this.digestBreaker.state === 'closed'
-        && isRetryableDigestFailure(classifyDigestFetchFailure(e, deadlineExpired))
+        && isRetryableDigestFailure(e, deadlineExpired)
         && !(typeof navigator !== 'undefined' && navigator.onLine === false)
         && !isPageUnloading()
       ) {
@@ -999,7 +996,7 @@ export class DataLoaderManager implements AppModule {
     // incident. Every other outcome had news on screen, so it is a rate to
     // watch, not an issue to triage: counted in analytics instead. Hosts the
     // analytics tracker is disabled on (tech, commodity, energy, self-host)
-    // keep reporting to Sentry, because the count would be dropped there.
+    // keep reporting those outcomes to Sentry, except for recovered empty digests.
     const outcome = digestFailureOutcome(fallback, retry);
     if (outcome !== 'empty' && isAnalyticsHost()) {
       if (this.countedDigestDegradations.has(kind)) return;
@@ -1007,6 +1004,7 @@ export class DataLoaderManager implements AppModule {
       track('news-digest-degraded', { outcome, failure: kind, variant: SITE_VARIANT });
       return;
     }
+    if (kind === 'empty-body' && retry === 'recovered') return;
     if (this.reportedDigestFailures.has(kind)) return;
     this.reportedDigestFailures.add(kind);
     enqueueSentryCall((s) => s.captureMessage('News digest fetch failed', {
@@ -6029,13 +6027,17 @@ export function digestFailureOutcome(
   return retry === 'recovered' ? 'recovered' : 'empty';
 }
 
-/**
- * Failures a second request can clear: a stalled or dropped connection, or a
- * 5xx from the CDN or origin. A 4xx, a malformed body or an empty digest would
- * come back the same.
- */
-function isRetryableDigestFailure(kind: DigestFetchFailureKind): boolean {
+/** An unavailable digest may recover once the origin has content to serve. */
+function isRetryableDigestFailure(error: unknown, deadlineExpired: boolean): boolean {
+  if (error instanceof EmptyDigestError) return error.unavailable;
+  const kind = classifyDigestFetchFailure(error, deadlineExpired);
   return kind === 'timeout' || kind === 'network' || kind === 'http-5xx';
+}
+
+class EmptyDigestError extends Error {
+  constructor(readonly unavailable: boolean) {
+    super('digest returned 0 categories');
+  }
 }
 
 /**
