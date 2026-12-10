@@ -202,6 +202,7 @@ async function fetchAllPredictions() {
   const seen = new Set();
   const markets = [];
   const countryCandidates = [];
+  let polymarketTagsFetched = 0;
   let countryProjectionComplete = true;
 
   // Start Kalshi fetch early so it overlaps with Polymarket tag iterations
@@ -214,6 +215,7 @@ async function fetchAllPredictions() {
         userAgent: CHROME_UA,
         timeoutMs: FETCH_TIMEOUT,
       });
+      polymarketTagsFetched += 1;
       console.log(`  [${tag}] ${events.length} events`);
 
       for (const event of events) {
@@ -273,7 +275,8 @@ async function fetchAllPredictions() {
       }
     } catch (err) {
       countryProjectionComplete = false;
-      console.warn(`  [${tag}] error: ${err.message}`);
+      const cause = err.cause ? ` (cause: ${err.cause.message || err.cause.code || err.cause})` : '';
+      console.warn(`  [${tag}] error: ${err.message}${cause}`);
     }
     await sleep(TAG_DELAY_MS);
   }
@@ -330,7 +333,7 @@ async function fetchAllPredictions() {
   }
   console.log(
     `  classified: geopolitical ${classified.geopolitical}, tech ${classified.tech}, finance ${classified.finance}`
-    + ` → published: ${pools.geopolitical.length}/${pools.tech.length}/${pools.finance.length}`,
+    + ` → selected: ${pools.geopolitical.length}/${pools.tech.length}/${pools.finance.length}`,
   );
   if (countryProjectionComplete) {
     console.log(`  country index: ${Object.keys(countryMarkets).length} countries`);
@@ -338,10 +341,17 @@ async function fetchAllPredictions() {
     console.warn('  country index: incomplete source fetch; skipping publish to retain last-good');
   }
 
+  const polymarketTotalTags = allTags.length;
+  const polymarketFailedTags = polymarketTotalTags - polymarketTagsFetched;
   return {
     ...pools,
     countryMarkets,
     fetchedAt: Date.now(),
+    polymarketFailedTags,
+    polymarketTotalTags,
+    publishBlocked: polymarketTotalTags > 0 && polymarketFailedTags === polymarketTotalTags
+      ? `prediction bootstrap: incomplete source fetch; ${polymarketFailedTags}/${polymarketTotalTags} Polymarket tags failed`
+      : undefined,
   };
 }
 
@@ -369,7 +379,14 @@ await runSeed('prediction', 'markets', CANONICAL_KEY, fetchAllPredictions, {
   validateFn: validateBootstrapPayload,
 
   declareRecords,
-  publishTransform: ({ countryMarkets: _countryMarkets, ...bootstrap }) => bootstrap,
+  // A blocked source fetch yields no publishable records, so runSeed retains
+  // last-good and reports the raw publishBlocked reason without updating freshness.
+  publishTransform: ({ countryMarkets: _countryMarkets,
+    polymarketFailedTags: _polymarketFailedTags,
+    polymarketTotalTags: _polymarketTotalTags,
+    publishBlocked,
+    ...bootstrap
+  }) => (publishBlocked ? null : bootstrap),
   extraKeys: [{
     key: COUNTRY_INDEX_KEY,
     transform: (data) => ({ countries: data.countryMarkets, fetchedAt: data.fetchedAt }),
