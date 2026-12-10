@@ -84,10 +84,66 @@ test('a transport failure has unknown spend and an observer failure preserves em
   const deps = embedDeps();
   deps.fetch = async () => { throw new Error('disconnected'); };
   await assert.rejects(embedBatch(['one'], deps), /fetch failed/);
-  assert.equal(deps.observed[0]?.unknownCostRequests, 1);
+  // Initial attempt plus the one transient retry, each of unknown spend.
+  assert.equal(deps.observed[0]?.unknownCostRequests, 2);
+  assert.equal(deps.observed[0]?.providerRequests, 2);
   const throwing = embedDeps();
   throwing.onUsage = () => { throw new Error('telemetry unavailable'); };
   assert.deepEqual(await embedBatch(['one'], throwing), [vector]);
+});
+
+test('one transient provider 5xx is retried once inside the same wall-clock budget', async () => {
+  const deps = embedDeps();
+  let calls = 0;
+  deps.fetch = async () => {
+    calls += 1;
+    if (calls === 1) return new Response('bad gateway', { status: 502 });
+    return Response.json({ usage: { prompt_tokens: 7, cost: 0.00000014 }, data: [{ index: 0, embedding: vector }] });
+  };
+  assert.deepEqual(await embedBatch(['one'], deps), [vector]);
+  assert.equal(calls, 2);
+  assert.equal(deps.observed[0]?.providerRequests, 2);
+});
+
+test('a transient transport failure is retried once', async () => {
+  const deps = embedDeps();
+  let calls = 0;
+  deps.fetch = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('socket hang up');
+    return Response.json({ usage: { prompt_tokens: 7, cost: 0.00000014 }, data: [{ index: 0, embedding: vector }] });
+  };
+  assert.deepEqual(await embedBatch(['one'], deps), [vector]);
+  assert.equal(calls, 2);
+});
+
+test('two consecutive 5xx still fail, and 4xx or timeouts are never retried', async () => {
+  for (const status of [502, 400, 401, 429]) {
+    const deps = embedDeps();
+    let calls = 0;
+    deps.fetch = async () => { calls += 1; return new Response('nope', { status }); };
+    await assert.rejects(embedBatch(['one'], deps), new RegExp(`HTTP ${status}`));
+    assert.equal(calls, status >= 500 ? 2 : 1, `status ${status}`);
+  }
+  const timedOut = embedDeps();
+  let timeoutCalls = 0;
+  timedOut.fetch = async () => {
+    timeoutCalls += 1;
+    throw Object.assign(new Error('aborted'), { name: 'TimeoutError' });
+  };
+  await assert.rejects(embedBatch(['one'], timedOut), { name: 'EmbeddingTimeoutError' });
+  assert.equal(timeoutCalls, 1);
+});
+
+test('no retry once the wall-clock budget is spent', async () => {
+  const deps = embedDeps();
+  let now = 0;
+  deps.now = () => now;
+  deps.wallClockMs = 4_000;
+  let calls = 0;
+  deps.fetch = async () => { calls += 1; now += 4_001; return new Response('bad gateway', { status: 502 }); };
+  await assert.rejects(embedBatch(['one'], deps), /HTTP 502/);
+  assert.equal(calls, 1);
 });
 
 test('history preserves paid embedding usage when every relay chunk fails', async () => {
