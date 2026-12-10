@@ -56,7 +56,7 @@ Curation bias is toward pipelines with active geopolitical exposure, not theoret
 
 ## Data sources
 
-- **[Global Energy Monitor](https://globalenergymonitor.org) — Oil & Gas Pipeline Tracker** (CC-BY 4.0). Primary source for geometry, capacity, operator, country list.
+- **[Global Energy Monitor](https://globalenergymonitor.org) — Oil & Gas Pipeline Tracker** (CC-BY 4.0). Primary source for capacity, operator, country list, and — via its GIS route files — the drawn route of each pipeline where one is mapped. A pipeline without a verified route is drawn as a straight line between its end points.
 - **ENTSOG Transparency Platform** (public API) — EU gas pipeline nominations and sendout.
 - **Operator technical documentation** — route schematics, capacity plates, force-majeure notices.
 - **Regulator filings** — per-jurisdiction filings where applicable.
@@ -107,7 +107,7 @@ No human review queue gates the transition — quality comes from the tiered evi
 
 ## Attribution
 
-Pipeline-registry data derived from [Global Energy Monitor](https://globalenergymonitor.org) (CC-BY 4.0), with additional operator and regulator material incorporated under fair-use for news reporting.
+Pipeline-registry data and pipeline route geometry derived from [Global Energy Monitor](https://globalenergymonitor.org) (CC-BY 4.0; Global Oil Infrastructure Tracker and Global Gas Infrastructure Tracker), with additional operator and regulator material incorporated under fair-use for news reporting. Route geometry currently comes from the oil tracker only; its release is recorded in `src/data/pipeline-routes-oil.json`. It is simplified to about 1 km with rounded coordinates, so it is not survey-grade. Each route carries GEM's own accuracy grade, and routes graded low are drawn fainter. Where the registry lists a pipeline twice (a hand-curated entry and a GEM-imported one), the map draws only the curated entry.
 
 The hand-curated subset (operator/regulator/sanctions-bearing rows with classifier confidence ≥ 0.7) ships with full evidence bundles: operator statements, sanction references, last-evidence-update timestamps, and named source authorities. The GEM-imported subset (long-tail coverage rows) ships with minimum-viable evidence — `physicalStateSource: gem`, `classifierConfidence ≤ 0.5`, no operator statement, no sanction references. Both subsets pass the same registry validator and feed the same public-badge derivation.
 
@@ -143,6 +143,17 @@ GOIT Oil (2025-03):  https://globalenergymonitor.org/wp-content/uploads/2025/03/
 ```
 
 URL pattern is stable: `globalenergymonitor.org/wp-content/uploads/YYYY/MM/GEM-{GGIT,GOIT}-{tracker-name}-YYYY-MM.zip`. If the landing-page download flow changes, this pattern is the fallback for figuring out the new URL given the release date GEM publishes.
+
+### Route geometry refresh
+
+The GIS download from the same request also carries the routes. Unzip the GeoJSON, then:
+
+```bash
+node scripts/import-gem-pipeline-routes.mjs --fuel oil --geojson /path/to/GEM-GOIT-*.geojson --release "GOIT YYYY-MM-DD"          # report only
+node scripts/import-gem-pipeline-routes.mjs --fuel oil --geojson /path/to/GEM-GOIT-*.geojson --release "GOIT YYYY-MM-DD" --write  # write src/data/pipeline-routes-oil.json
+```
+
+A route is accepted only when its end points sit within 30 km of the registry's own start and end points (100 km if the lengths also agree within 3%). Hand-curated pipelines whose names differ from GEM's list their GEM ProjectIDs in `scripts/data/pipeline-route-map.json`. A mapped route must pass within 100 km of both registry end points or it is not published. When a correct route fails because the registry end point itself is wrong, fix the end point in the registry; a reviewed tolerance (at most 250 km, with a written reason) is the fallback when it cannot be fixed. The report prints each mapping's end-point distance and its route-to-registry length ratio. Repeated segments in GEM's records are drawn once. A ratio well below 1 means GEM covers only part of the pipeline: leave it out of the mapping rather than draw a partial route. Do not commit the downloaded GIS files.
 
 ### Refresh steps
 
