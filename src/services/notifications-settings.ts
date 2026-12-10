@@ -2026,8 +2026,22 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           digestFlushNow = null;
           void flushFn(true);
         }
-        while (inFlightSaves.size > 0) {
-          await Promise.allSettled([...inFlightSaves]);
+        if (inFlightSaves.size === 0) return;
+        const deadline = Date.now() + 3_000;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            (async () => {
+              while (inFlightSaves.size > 0 && Date.now() < deadline) {
+                await Promise.allSettled([...inFlightSaves]);
+              }
+            })(),
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, 3_000);
+            }),
+          ]);
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
         }
       };
 
