@@ -12,6 +12,7 @@ import {
 import { findPasses, parseOrbitElements } from '../shared/orbital/pass-geometry.js';
 import type { OmmRecord } from '../shared/orbital/pass-geometry.js';
 import { decidePassTier } from '../shared/orbital/tiers.js';
+import { EXCLUDED_FAMILIES, excludedFamilyOf, inventoryCoverage } from '../scripts/orbital-inventory-coverage.mjs';
 
 const readFixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/orbital/${name}`, import.meta.url), 'utf8'));
 const { records } = readFixture('celestrak-gp-2026-11-13.json') as { records: OmmRecord[] };
@@ -68,11 +69,11 @@ describe('sensor profile inventory', () => {
     }
   });
 
-  it('profiles ICESat-2 as a lidar altimeter and VIIRS on both NOAA archive satellites', () => {
+  it('profiles ICESat-2 as a lidar altimeter and VIIRS on Suomi NPP, NOAA-20 and NOAA-21', () => {
     const icesat = SENSOR_PROFILES.find((profile) => profile.id === 'icesat-2');
     assert.equal(icesat?.category, 'open-lidar');
     assert.deepEqual(icesat?.noradIds, [43613]);
-    assert.deepEqual(SENSOR_PROFILES.find((profile) => profile.id === 'viirs')?.noradIds, [37849, 43013]);
+    assert.deepEqual(SENSOR_PROFILES.find((profile) => profile.id === 'viirs')?.noradIds, [37849, 43013, 54234]);
   });
 
   it('waits at least the measured 95th-percentile publication lag of the quickest archive', () => {
@@ -97,14 +98,28 @@ describe('recorded CelesTrak names', () => {
       if (profile) counts[profile.id] = (counts[profile.id] ?? 0) + 1;
     }
     assert.deepEqual(counts, {
-      'sentinel-2': 3, 'sentinel-1': 3, landsat: 2, modis: 2, viirs: 2, 'icesat-2': 1,
-      capella: 11, iceye: 60, umbra: 7, 'terrasar-x': 2,
+      'sentinel-2': 3, 'sentinel-1': 3, landsat: 2, nisar: 1, 'sentinel-3': 3,
+      modis: 2, viirs: 3, metop: 2, 'fengyun-3': 5, 'icesat-2': 1,
+      capella: 11, iceye: 60, umbra: 7, 'terrasar-x': 2, 'radarsat-2': 1, 'qps-sar': 12, strix: 11,
       worldview: 9, pleiades: 4, skysat: 14, blacksky: 16, superview: 7, 'jilin-1': 34,
+      satellogic: 21, pelican: 10, spot: 1, 'geoeye-1': 1, tanager: 2,
       gaofen: 10, 'gaofen-3': 3, kompsat: 4, 'kompsat-5': 1, rasat: 1,
+      cbers: 2, resourcesat: 2, 'resurs-p': 2, rcm: 3, alos: 2, saocom: 2,
       yaogan: 36, 'gaofen-military': 20, 'russian-reconnaissance': 22, 'sar-lupe': 1,
       'cosmo-skymed': 7, paz: 1, gokturk: 2, cartosat: 7,
       iss: 1, goes: 2, himawari: 1, 'meteosat-third-generation': 1,
     });
+  });
+
+  it('leaves each excluded family unprofiled and counts it in the coverage report', () => {
+    const report = inventoryCoverage(names.active);
+    assert.equal(report.matched, 381);
+    for (const entry of EXCLUDED_FAMILIES) {
+      const members = names.active.filter(([, name]) => excludedFamilyOf(name) === entry);
+      assert.ok(members.length > 0, `${entry.family} names an active satellite`);
+      for (const [noradId, name] of members) assert.equal(matchSensorProfile(noradId, name), null, name);
+      assert.equal(report.excluded[entry.family], members.length, entry.family);
+    }
   });
 
   it('lists only satellites that are active today by NORAD id', () => {
@@ -176,6 +191,39 @@ describe('matchSensorProfile', () => {
     assert.equal(matchSensorProfile(999_999, 'YAOGAN-60 02')?.id, 'yaogan');
     assert.equal(matchSensorProfile(999_999, 'ICEYE-X99')?.id, 'iceye');
     assert.equal(matchSensorProfile(999_999, 'LEGION 7')?.id, 'worldview');
+  });
+
+  const recordedNames: Record<string, string[]> = {
+    nisar: ['NISAR'],
+    'sentinel-3': ['SENTINEL-3A', 'SENTINEL-3C'],
+    viirs: ['NOAA 21 (JPSS-2)'],
+    metop: ['METOP-B', 'METOP-C'],
+    'fengyun-3': ['FENGYUN 3D', 'FENGYUN 3H'],
+    'radarsat-2': ['RADARSAT-2'],
+    'qps-sar': ['QPS-SAR-5 (TSUKUYOMI-I)', 'QPS-SAR-20 (WADATSUMI-II)'],
+    strix: ['STRIX-1', 'STRIX-12'],
+    satellogic: ['NUSAT-26 (M SOMERVILLE)', 'NUSAT-64 (GLADYS WEST)'],
+    pelican: ['PELICAN-1', 'PELICAN-12'],
+    spot: ['SPOT 6'],
+    'geoeye-1': ['GEOEYE 1'],
+    tanager: ['TANAGER-1', 'TANAGER-2'],
+    cbers: ['CBERS 4', 'CBERS 4A'],
+    resourcesat: ['RESOURCESAT-2', 'RESOURCESAT-2A'],
+    'resurs-p': ['RESURS-P 4', 'RESURS-P 5'],
+    rcm: ['RCM-1', 'RCM-3'],
+    alos: ['ALOS-2', 'ALOS-4 (DAICHI-4)'],
+    saocom: ['SAOCOM 1A', 'SAOCOM 1B'],
+  };
+  for (const [id, recorded] of Object.entries(recordedNames)) {
+    it(`matches recorded ${id} names without a NORAD id`, () => {
+      for (const name of recorded) assert.equal(matchSensorProfile(999_999, name)?.id, id, name);
+    });
+  }
+
+  it('leaves look-alike names of other satellites unprofiled', () => {
+    for (const name of ['SNUSAT-2', 'SPOT 7', 'METOP-SGA1', 'FENGYUN 3C', 'FENGYUN 4B', 'NOAA 19', 'IRS-P5 (CARTOSAT-1)']) {
+      assert.equal(matchSensorProfile(999_999, name), null, name);
+    }
   });
 
   it('returns null for an unprofiled satellite', () => {
