@@ -391,6 +391,49 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(memStore.size).toBe(1);
   });
 
+  it('does not auto-call openSignIn when Clerk failed to hydrate, avoiding false auth-unavailable alerts from email scanners', () => {
+    let authState: { isPending: boolean; userId: string | null } = {
+      isPending: true,
+      userId: null,
+    };
+    let signInReady = false;
+    const openSignIn = vi.fn();
+    const openTrialConfirm = vi.fn();
+
+    const intent = createDigestTrialIntent({
+      getAuth: () => authState,
+      isSignInReady: () => signInReady,
+      openSignIn,
+      openTrialConfirm,
+      storage: null,
+    });
+
+    expect(
+      intent.capture(
+        {
+          href: 'https://www.worldmonitor.app/dashboard?action=start-digest-trial&utm_source=email&utm_content=s0',
+        },
+        () => undefined,
+      ),
+    ).toBe(true);
+    expect(intent.resume()).toBe('waiting');
+
+    // Background scheduleClerkLoad() timed out: auth flips isPending=false, userId=null, Clerk not ready.
+    authState = { isPending: false, userId: null };
+    expect(intent.resume()).toBe('waiting');
+    expect(openSignIn).not.toHaveBeenCalled();
+    expect(openTrialConfirm).not.toHaveBeenCalled();
+    expect(intent.isPending()).toBe(true);
+
+    // If a real user later signs in manually, the preserved intent still opens trial confirmation.
+    signInReady = true;
+    authState = { isPending: false, userId: 'user_manual_retry' };
+    expect(intent.resume()).toBe('opened');
+    expect(openTrialConfirm).toHaveBeenCalledWith('user_manual_retry');
+    expect(openSignIn).not.toHaveBeenCalled();
+    expect(intent.isPending()).toBe(false);
+  });
+
   it('suppresses D0 during /pro and checkout flows (including wm_checkout and payment_id)', () => {
     expect(isCheckoutOrProFlow({ pathname: '/pro', search: '' })).toBe(true);
     expect(
