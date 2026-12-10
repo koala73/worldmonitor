@@ -9,7 +9,7 @@ import {
   ECONOMIC_CALENDAR_SOURCE_VERSION,
   hasBeaGdpReleaseTime,
   isConfirmedGdpRelease,
-} from '../shared/economic-calendar-seed.js';
+} from './shared/economic-calendar-seed.mjs';
 
 loadEnvFile(import.meta.url);
 

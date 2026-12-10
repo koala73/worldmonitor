@@ -1,6 +1,6 @@
 import { countryBriefDirectViewSchema, countryPickerViewSchema, countryRiskDirectViewSchema, normalizeCountryDirectRead } from '../../shared/country-brief-host';
 import { buildAttributionRider, mergeAttributionRider } from '../../shared/attribution-rider';
-import { ECONOMIC_CALENDAR_KEY } from '../../shared/economic-calendar-seed.js';
+import { ECONOMIC_CALENDAR_KEY } from '../../scripts/shared/economic-calendar-seed.mjs';
 import { projectEconomicCalendarSeed } from '../../server/worldmonitor/economic/v1/get-economic-calendar';
 import { readExistsFlags, readJsonFromUpstash, readRawJsonFromUpstash, redisPipeline } from '../_upstash-json.js';
 // @ts-expect-error — Edge-safe JS envelope mirror.

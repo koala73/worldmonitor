@@ -3,7 +3,7 @@ import type {
   GetEconomicCalendarRequest,
   GetEconomicCalendarResponse,
 } from '../../../../src/generated/server/worldmonitor/economic/v1/service_server';
-import { ECONOMIC_CALENDAR_KEY, isConfirmedGdpRelease } from '../../../../shared/economic-calendar-seed.js';
+import { ECONOMIC_CALENDAR_KEY, isConfirmedGdpRelease } from '../../../../scripts/shared/economic-calendar-seed.mjs';
 import { filterCalendarRange, resolveCalendarRange } from '../../../_shared/calendar-range';
 import { getCachedEnvelopeJson } from '../../../_shared/redis';
 import { unwrapEnvelope } from '../../../_shared/seed-envelope';
