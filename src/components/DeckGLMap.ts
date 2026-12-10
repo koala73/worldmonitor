@@ -85,6 +85,7 @@ import {
   type PipelinePublicBadge,
 } from '@/shared/pipeline-evidence';
 import { getCachedPipelineRegistries } from '@/shared/pipeline-registry-store';
+import { getCachedPipelineRoutes, isApproximateRoute, loadPipelineRoutes } from '@/services/pipeline-routes';
 import {
   deriveStoragePublicBadge,
   type StorageEvidenceInput,
@@ -1058,6 +1059,7 @@ export class DeckGLMap {
   private lastCableHighlightSignature = '';
   private lastCableHealthSignature = '';
   private lastPipelineHighlightSignature = '';
+  private pipelineRoutesRequested = false;
   // Static facility catalogs filtered once per map instance (#7777). The
   // nuclear and data-center builders run on every render; a fresh .filter()
   // per render hands deck.gl a new data container each time, so the
@@ -2929,6 +2931,8 @@ export class DeckGLMap {
       points: Array<[number, number]>;
       badge: PipelinePublicBadge;
       coveredBy: number;
+      /** Route is graded low accuracy by its source; drawn fainter. */
+      approximate?: boolean;
     }
 
     // Read through the shared store instead of getHydratedData directly —
@@ -2975,9 +2979,27 @@ export class DeckGLMap {
         };
       })
       .filter((p) => p != null);
-    pipelines.sort((a, b) => BADGE_DRAW_ORDER[a.badge] - BADGE_DRAW_ORDER[b.badge]);
-    const coverCounts = sharedPathCoverCounts(pipelines.map(p => p.points));
-    const data: EnergyPipeline[] = pipelines.map((p, i) => ({ ...p, coveredBy: coverCounts[i] ?? 0 }));
+
+    // Replace the straight start-to-end line with the pipeline's real route where one is
+    // known. A route can be several polylines, drawn as one entry each under the same id so
+    // click, highlight and colour behave as before. Routes load on demand; until they land
+    // every pipeline keeps its straight line, then the layer redraws once.
+    const routes = getCachedPipelineRoutes();
+    if (!routes && !this.pipelineRoutesRequested) {
+      this.pipelineRoutesRequested = true;
+      void loadPipelineRoutes().then((loaded) => {
+        if (Object.keys(loaded).length > 0 && !this.destroyed) this.updateLayers();
+      });
+    }
+    const routed: Array<(typeof pipelines)[number] & { approximate: boolean }> = pipelines.flatMap((p) => {
+      const route = routes?.[p.id];
+      if (!route) return [{ ...p, approximate: false }];
+      const approximate = isApproximateRoute(route.accuracy);
+      return route.lines.map((line) => ({ ...p, points: line, approximate }));
+    });
+    routed.sort((a, b) => BADGE_DRAW_ORDER[a.badge] - BADGE_DRAW_ORDER[b.badge]);
+    const coverCounts = sharedPathCoverCounts(routed.map(p => p.points));
+    const data: EnergyPipeline[] = routed.map((p, i) => ({ ...p, coveredBy: coverCounts[i] ?? 0 }));
     // Casings draw before every thin line so a widened path never covers a nearby separate pipeline.
     data.sort((a, b) => b.coveredBy - a.coveredBy);
 
@@ -2997,7 +3019,11 @@ export class DeckGLMap {
       id: cacheKey,
       data,
       getPath: d => d.points,
-      getColor: d => highlightedPipelines.has(d.id) ? HIGHLIGHT_COLOR : badgeColor(d.badge),
+      getColor: d => {
+        if (highlightedPipelines.has(d.id)) return HIGHLIGHT_COLOR;
+        const c = badgeColor(d.badge);
+        return d.approximate ? [c[0], c[1], c[2], Math.round(c[3] * 0.55)] : c;
+      },
       getWidth: d => {
         const base = highlightedPipelines.has(d.id) ? 4 : (d.badge === 'offline' || d.badge === 'disputed') ? 3 : 2;
         return base + d.coveredBy * SHARED_PATH_CASING_PX;

@@ -1,0 +1,247 @@
+// @ts-check
+//
+// Operator-run import: GEM pipeline tracker route geometry (CC BY 4.0) ->
+// src/data/pipeline-routes-{oil,gas}.json, keyed by registry pipeline id.
+//
+// Like import-gem-pipelines.mjs this is local-file-only. The GIS download sits
+// behind GEM's registration form, so the operator downloads the GeoJSON and runs:
+//
+//   node scripts/import-gem-pipeline-routes.mjs --fuel oil --geojson /path/to/GEM-GOIT-*.geojson            (report only)
+//   node scripts/import-gem-pipeline-routes.mjs --fuel oil --geojson /path/to/GEM-GOIT-*.geojson --write    (write the routes file)
+//
+// Matching: a registry pipeline takes the route record whose name equals its
+// name (or "<PipelineName> - <SegmentName>") AND whose end points sit within
+// ENDPOINT_TOLERANCE_KM of the registry's own start and end points. Hand-curated
+// registry entries whose names differ from GEM list their GEM ProjectIDs in
+// scripts/data/pipeline-route-map.json. A pipeline with no verified route keeps
+// its straight line; a wrong route is worse than none.
+
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve as resolvePath } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ENDPOINT_TOLERANCE_KM = 30;
+// Registry end points are often a terminal's town centre while the route runs to the
+// terminal gate, so a looser end tolerance is accepted when the lengths agree too.
+export const LOOSE_ENDPOINT_TOLERANCE_KM = 100;
+export const LENGTH_AGREEMENT = 0.03;
+export const SIMPLIFY_TOLERANCE_DEG = 0.01; // ~1.1 km; invisible below street zoom at 1-4 px line width
+export const COORD_DECIMALS = 3;
+
+/** Ordered worst to best; a merged route takes the worst grade among its pieces. */
+export const ACCURACY_ORDER = [
+  'very low (straight line/schematic)',
+  'low',
+  'medium',
+  'high',
+  'very high (within meters)',
+];
+
+/** @param {string} v */
+export function normalizeName(v) {
+  return String(v ?? '')
+    .toLowerCase()
+    .replace(/ł/g, 'l').replace(/ø/g, 'o').replace(/đ/g, 'd')
+    .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** @param {[number, number]} a @param {[number, number]} b */
+export function haversineKm(a, b) {
+  const r = Math.PI / 180;
+  const dLat = (b[1] - a[1]) * r;
+  const dLon = (b[0] - a[0]) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
+/** @param {any} g @returns {Array<Array<[number, number]>>} */
+export function linesOf(g) {
+  if (!g) return [];
+  if (g.type === 'LineString') return [g.coordinates];
+  if (g.type === 'MultiLineString') return g.coordinates;
+  if (g.type === 'GeometryCollection') return g.geometries.flatMap(linesOf);
+  return [];
+}
+
+/**
+ * Douglas-Peucker in degrees. Iterative so a 10,000-vertex line cannot overflow the stack.
+ * @param {Array<[number, number]>} pts @param {number} tol
+ */
+export function simplifyLine(pts, tol) {
+  if (pts.length < 3) return pts;
+  const keep = new Uint8Array(pts.length);
+  keep[0] = 1;
+  keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = /** @type {number[]} */ (stack.pop());
+    const [x1, y1] = pts[a];
+    const [x2, y2] = pts[b];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len2 = dx * dx + dy * dy;
+    let maxD = 0;
+    let maxI = -1;
+    for (let i = a + 1; i < b; i++) {
+      const [x, y] = pts[i];
+      const t = len2 ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / len2)) : 0;
+      const d = Math.hypot(x - (x1 + t * dx), y - (y1 + t * dy));
+      if (d > maxD) { maxD = d; maxI = i; }
+    }
+    if (maxD > tol && maxI > 0) {
+      keep[maxI] = 1;
+      stack.push([a, maxI], [maxI, b]);
+    }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+
+/** @param {[number, number]} p */
+const round = (p) => /** @type {[number, number]} */ ([+p[0].toFixed(COORD_DECIMALS), +p[1].toFixed(COORD_DECIMALS)]);
+
+/**
+ * Distance between the registry end points and the nearest route ends, trying both
+ * directions. Returns the worse of the two ends so one bad end fails the match.
+ * @param {Array<Array<[number, number]>>} lines
+ * @param {{lat:number,lon:number}} start @param {{lat:number,lon:number}} end
+ */
+export function endpointErrorKm(lines, start, end) {
+  const ends = lines.flatMap((l) => (l.length ? [l[0], l[l.length - 1]] : []));
+  if (!ends.length) return Infinity;
+  const near = (/** @type {{lat:number,lon:number}} */ p) =>
+    Math.min(...ends.map((e) => haversineKm([p.lon, p.lat], /** @type {[number, number]} */ (e))));
+  return Math.max(near(start), near(end));
+}
+
+/** @param {any} feature @param {{lengthKm?: number}} entry */
+export function lengthAgrees(feature, entry) {
+  const routeKm = Number(feature.properties?.LengthMergedKm);
+  const regKm = Number(entry.lengthKm);
+  if (!Number.isFinite(routeKm) || !Number.isFinite(regKm) || routeKm <= 0 || regKm <= 0) return false;
+  return Math.abs(routeKm / regKm - 1) <= LENGTH_AGREEMENT;
+}
+
+/**
+ * @param {any[]} features GeoJSON features
+ * @param {Array<any>} registry registry entries (need id, name, startPoint, endPoint)
+ * @param {Record<string, string[]>} [overrides] registry id -> GEM ProjectIDs
+ */
+export function matchRoutes(features, registry, overrides = {}) {
+  /** @type {Map<string, any[]>} */
+  const byName = new Map();
+  /** @type {Map<string, any[]>} */
+  const byProject = new Map();
+  const push = (/** @type {Map<string, any[]>} */ m, /** @type {string} */ k, /** @type {any} */ f) => {
+    if (!k) return;
+    const arr = m.get(k);
+    if (arr) arr.push(f); else m.set(k, [f]);
+  };
+  for (const f of features) {
+    const p = f.properties ?? {};
+    push(byName, normalizeName(p.PipelineName), f);
+    if (p.SegmentName) push(byName, normalizeName(`${p.PipelineName} - ${p.SegmentName}`), f);
+    push(byProject, String(p.ProjectID ?? ''), f);
+  }
+
+  /** @type {Record<string, {accuracy: string, lines: Array<Array<[number, number]>>}>} */
+  const routes = {};
+  const stats = { matched: 0, viaOverride: 0, rejectedByEndpoints: 0, noNameMatch: 0, multiplePass: 0, straightOnly: 0 };
+  /** @type {string[]} */
+  const rejected = [];
+  /** @type {string[]} */
+  const unmatched = [];
+  /** @type {Record<string, {endErrKm: number, lengthRatio: number | null}>} */
+  const overrideChecks = {};
+
+  for (const entry of registry) {
+    const key = normalizeName(entry.name);
+    const override = overrides[entry.id];
+    /** @type {any[]} */
+    let candidates;
+    if (override && override.length) {
+      candidates = override.flatMap((pid) => byProject.get(pid) ?? []);
+    } else {
+      candidates = byName.get(key) ?? [];
+    }
+    if (!candidates.length) { stats.noNameMatch++; unmatched.push(entry.id); continue; }
+
+    let pool;
+    if (override && override.length) {
+      // Curated mapping: several GEM segments make up one registry pipeline, so keep all of them.
+      pool = candidates;
+    } else {
+      const scored = candidates
+        .map((f) => ({ f, err: endpointErrorKm(linesOf(f.geometry), entry.startPoint, entry.endPoint) }))
+        .filter((c) => c.err <= ENDPOINT_TOLERANCE_KM || (c.err <= LOOSE_ENDPOINT_TOLERANCE_KM && lengthAgrees(c.f, entry)))
+        .sort((a, b) => a.err - b.err);
+      if (!scored.length) { stats.rejectedByEndpoints++; rejected.push(entry.id); continue; }
+      if (scored.length > 1) stats.multiplePass++;
+      pool = [scored[0].f];
+    }
+
+    const rawLines = pool.flatMap((f) => linesOf(f.geometry)).filter((l) => l.length >= 2);
+    if (!rawLines.length) { stats.noNameMatch++; unmatched.push(entry.id); continue; }
+    const lines = rawLines.map((l) => simplifyLine(l, SIMPLIFY_TOLERANCE_DEG).map(round));
+    if (lines.every((l) => l.length <= 2)) { stats.straightOnly++; continue; }
+
+    const grades = pool.map((f) => ACCURACY_ORDER.indexOf(String(f.properties?.RouteAccuracy ?? '')));
+    const known = grades.filter((g) => g >= 0);
+    const accuracy = known.length ? ACCURACY_ORDER[Math.min(...known)] : 'unknown';
+    routes[entry.id] = { accuracy, lines };
+    stats.matched++;
+    if (override && override.length) {
+      stats.viaOverride++;
+      // Overrides skip the match gate, so surface end error and length ratio for the operator to read.
+      // A ratio well below 1 means GEM covers only part of the registry pipeline.
+      const routeKm = pool.reduce((sum, f) => sum + (Number(f.properties?.LengthMergedKm) || 0), 0);
+      overrideChecks[entry.id] = {
+        endErrKm: Math.round(endpointErrorKm(rawLines, entry.startPoint, entry.endPoint)),
+        lengthRatio: entry.lengthKm ? +(routeKm / entry.lengthKm).toFixed(2) : null,
+      };
+    }
+  }
+  return { routes, stats, rejected, unmatched, overrideChecks };
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const arg = (/** @type {string} */ name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+  const fuel = arg('--fuel');
+  const geojsonPath = arg('--geojson');
+  if ((fuel !== 'oil' && fuel !== 'gas') || !geojsonPath) {
+    console.error('Usage: node scripts/import-gem-pipeline-routes.mjs --fuel oil|gas --geojson <file> [--write]');
+    process.exit(1);
+  }
+  const here = dirname(fileURLToPath(import.meta.url));
+  const registry = Object.values(JSON.parse(readFileSync(resolvePath(here, `data/pipelines-${fuel}.json`), 'utf8')).pipelines);
+  /** @type {Record<string, string[]>} */
+  let overrides = {};
+  try {
+    overrides = JSON.parse(readFileSync(resolvePath(here, 'data/pipeline-route-map.json'), 'utf8'))[fuel] ?? {};
+  } catch { /* no mapping file yet */ }
+  const geo = JSON.parse(readFileSync(geojsonPath, 'utf8'));
+  const { routes, stats, rejected, unmatched, overrideChecks } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
+  console.error(`Override checks (end error km, route/registry length): ${JSON.stringify(overrideChecks)}`);
+
+  const byGrade = {};
+  for (const r of Object.values(routes)) byGrade[r.accuracy] = (byGrade[r.accuracy] ?? 0) + 1;
+  console.error(JSON.stringify({ registry: registry.length, routed: Object.keys(routes).length, byGrade, ...stats }, null, 2));
+  if (rejected.length) console.error(`Rejected on endpoints (${rejected.length}): ${rejected.join(', ')}`);
+  console.error(`No route record (${unmatched.length}): ${unmatched.join(', ')}`);
+
+  if (args.includes('--write')) {
+    const out = {
+      source: fuel === 'oil'
+        ? 'Global Energy Monitor, Global Oil Infrastructure Tracker (CC BY 4.0)'
+        : 'Global Energy Monitor, Global Gas Infrastructure Tracker (CC BY 4.0)',
+      release: arg('--release') ?? 'unspecified',
+      routes,
+    };
+    const path = resolvePath(here, `../src/data/pipeline-routes-${fuel}.json`);
+    writeFileSync(path, JSON.stringify(out) + '\n');
+    console.error(`Wrote ${path} (${Buffer.byteLength(JSON.stringify(out))} bytes)`);
+  }
+}
+
+if (process.argv[1] && process.argv[1].endsWith('import-gem-pipeline-routes.mjs')) main();

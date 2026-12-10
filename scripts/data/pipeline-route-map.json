@@ -1,0 +1,65 @@
+{
+  "_comment": "Hand-curated registry pipelines whose names differ from GEM's. Maps registry id -> GEM ProjectIDs whose route records make up that pipeline. Only operating records; each mapping is checked against the registry end points by scripts/import-gem-pipeline-routes.mjs. Pipelines not listed here and not name-matched keep their straight line.",
+  "oil": {
+    "cpc": [
+      "P0646"
+    ],
+    "btc": [
+      "P0644"
+    ],
+    "baku-supsa": [
+      "P0643"
+    ],
+    "taps": [
+      "P0135"
+    ],
+    "habshan-fujairah": [
+      "P0553"
+    ],
+    "kirkuk-ceyhan": [
+      "P0547"
+    ],
+    "trans-mountain": [
+      "P0032"
+    ],
+    "sumed": [
+      "P0530"
+    ],
+    "tal-trieste-ingolstadt": [
+      "P0679"
+    ],
+    "chad-cameroon-cotco": [
+      "P0528"
+    ],
+    "east-west-saudi": [
+      "P0551"
+    ],
+    "espo": [
+      "P0654",
+      "P2023"
+    ],
+    "eastern-siberia-china-oil": [
+      "P6349",
+      "P5241"
+    ],
+    "keystone": [
+      "P0024",
+      "P5136",
+      "P5156",
+      "P5157"
+    ],
+    "druzhba-north": [
+      "P0653",
+      "P5188",
+      "P5324",
+      "P5325"
+    ],
+    "druzhba-south": [
+      "P0653",
+      "P5134",
+      "P5133",
+      "P5146"
+    ]
+  },
+  "gas": {}
+}
