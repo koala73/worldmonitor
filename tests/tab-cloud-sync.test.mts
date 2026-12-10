@@ -1907,4 +1907,32 @@ describe('tab sync driver', () => {
     assert.equal(prepareTabSyncSignIn('user_a', false).willSync, false);
     assert.equal(localStorage.getItem(META_KEY), null);
   });
+
+  it("post-sign-out edit to an account's unpushed tab does not leak into the departed account's cloud", async () => {
+    const serverA = server;
+    const serverB = new FakeServer();
+    const host = new FakeHost({ activeTabId: 'tab-1', tabs: [tab('tab-1', 'A synced')] });
+    signIn('user_a', host);
+    await settle();
+
+    // User A edits locally without pushing, then signs out.
+    host.state.tabs[0]!.name = 'A unsynced';
+    signOutTabSync(host);
+
+    // While signed out (or before user_b syncs), the tab is edited to user_b's content.
+    host.state.tabs[0]!.name = 'B private edit';
+
+    // User B signs in and syncs: B keeps B's edit and it is NOT held for user_a.
+    useServer(serverB);
+    signIn('user_b', host);
+    await settle();
+    assert.equal(serverB.rows.get('tab-1')?.record?.name, 'B private edit');
+
+    // User B signs out and User A returns: A's cloud must NOT receive B's private edit.
+    signOutTabSync(host);
+    useServer(serverA);
+    signIn('user_a', host);
+    await settle();
+    assert.equal(serverA.rows.get('tab-1')?.record?.name, 'A synced');
+  });
 });

@@ -130,10 +130,22 @@ function parseTabSyncMeta(raw: string | null): TabSyncMeta | null {
     const heldBack = Array.isArray(parsed.heldBack)
       ? parsed.heldBack.filter((id): id is string => typeof id === 'string')
       : [];
+    const heldBackHashes: Record<string, string> = {};
+    if (isRecord(parsed.heldBackHashes)) {
+      for (const [id, hash] of Object.entries(parsed.heldBackHashes)) {
+        if (typeof hash === 'string' && hash.length > 0) heldBackHashes[id] = hash;
+      }
+    }
     const sent = parseSent(parsed.sent);
     const foreign: Record<string, string> = {};
     if (isRecord(parsed.foreign)) {
       for (const [id, owner] of Object.entries(parsed.foreign)) if (typeof owner === 'string') foreign[id] = owner;
+    }
+    const foreignHashes: Record<string, string> = {};
+    if (isRecord(parsed.foreignHashes)) {
+      for (const [id, hash] of Object.entries(parsed.foreignHashes)) {
+        if (typeof hash === 'string' && hash.length > 0) foreignHashes[id] = hash;
+      }
     }
     const departed = Array.isArray(parsed.departed)
       ? parsed.departed.filter((id): id is string => typeof id === 'string' && id.length > 0)
@@ -141,9 +153,11 @@ function parseTabSyncMeta(raw: string | null): TabSyncMeta | null {
     return {
       userId, base, tombstones, carried,
       ...(heldBack.length > 0 ? { heldBack } : {}),
+      ...(Object.keys(heldBackHashes).length > 0 ? { heldBackHashes } : {}),
       ...(parsed.signedOut === true ? { signedOut: true } : {}),
       ...(Object.keys(sent).length > 0 ? { sent } : {}),
       ...(Object.keys(foreign).length > 0 ? { foreign } : {}),
+      ...(Object.keys(foreignHashes).length > 0 ? { foreignHashes } : {}),
       ...(departed.length > 0 ? { departed } : {}),
     };
   } catch {
@@ -526,7 +540,7 @@ export function prepareTabSyncSignIn(userId: string, enabled: boolean, host?: Ta
   if ((gone.left === 0 || gone.saved) && fresh && !safeStorageSetChecked(SIGNED_IN_KEY, newMarker(userId))) {
     return { willSync: false };
   }
-  const own = meta?.userId === userId && (meta.signedOut || meta.heldBack);
+  const own = meta?.userId === userId && (meta.signedOut || meta.heldBack || meta.heldBackHashes);
   const departedLeft = (meta?.departed ?? []).filter((m) => markerAccount(m) !== userId);
   if (meta && (own || departedLeft.length !== (meta.departed ?? []).length)) {
     // This account is back: the marks from its last departure no longer
@@ -535,6 +549,7 @@ export function prepareTabSyncSignIn(userId: string, enabled: boolean, host?: Ta
     if (own) {
       delete meta.signedOut;
       delete meta.heldBack;
+      delete meta.heldBackHashes;
     }
     if (departedLeft.length > 0) meta.departed = departedLeft;
     else delete meta.departed;
@@ -719,11 +734,17 @@ export function stopTabSync(): void {
   // one's recorded departure) is newer than this page's copy.
   const signedIn = safeStorageGetChecked(SIGNED_IN_KEY);
   if (!signedIn.ok || markerAccount(signedIn.value) !== s.userId) return;
-  const heldBack = unpushedOf(s.host, s.meta);
+  const found = unpushedOf(s.host, s.meta);
   const meta = { ...s.meta };
   // Unreadable tabs: no list, so a later switch holds every unpushed tab.
-  if (heldBack) meta.heldBack = heldBack;
-  else delete meta.heldBack;
+  if (found) {
+    meta.heldBack = found.ids;
+    if (Object.keys(found.hashes).length > 0) meta.heldBackHashes = found.hashes;
+    else delete meta.heldBackHashes;
+  } else {
+    delete meta.heldBack;
+    delete meta.heldBackHashes;
+  }
   saveTabSyncMeta(meta);
 }
 
@@ -733,12 +754,17 @@ export function stopTabSync(): void {
  * switch leaves them out of the next account, where tabs made later
  * (while signed out) still go.
  */
+interface UnpushedSnapshot {
+  ids: string[];
+  hashes: Record<string, string>;
+}
+
 function unpushedOf(
   host: TabSyncHost | undefined,
   meta: TabSyncMeta,
   leaverOwnsState = true,
   storedOverride?: StoredTabsSnapshot,
-): string[] | null {
+): UnpushedSnapshot | null {
   let local: TabsState | null;
   try {
     local = host?.captureTabs() ?? null;
@@ -758,11 +784,13 @@ function unpushedOf(
   const stored = read.state;
   // No tabs stored, or none the layout can load: it starts with fresh tabs,
   // made after the departure, so none are the leaver's work.
-  if (!stored) return [];
-  const ids = unpushedIn(stored, meta);
+  if (!stored) return { ids: [], hashes: {} };
+  const snapshot = unpushedIn(stored, meta);
   const active = stored.activeTabId;
-  if (leaverOwnsState && stored.tabs.some((t) => t.id === active) && !ids.includes(active)) ids.push(active);
-  return ids;
+  if (leaverOwnsState && stored.tabs.some((t) => t.id === active) && !snapshot.ids.includes(active)) {
+    snapshot.ids.push(active);
+  }
+  return snapshot;
 }
 
 /** The tab ids on the device: the layout's, else the stored ones; null when neither reads. */
@@ -777,13 +805,18 @@ function tabIdsNow(host: TabSyncHost | undefined): string[] | null {
   return state ? state.tabs.map((t) => t.id) : null;
 }
 
-function unpushedIn(local: TabsState, meta: TabSyncMeta): string[] {
-  return local.tabs
-    .filter((t) => {
-      const base = meta.base[t.id];
-      return !base || base.hash !== hashTabRecord(captureTabRecord(t, meta.carried[t.id]));
-    })
-    .map((t) => t.id);
+function unpushedIn(local: TabsState, meta: TabSyncMeta): UnpushedSnapshot {
+  const ids: string[] = [];
+  const hashes: Record<string, string> = {};
+  for (const t of local.tabs) {
+    const base = meta.base[t.id];
+    const hash = hashTabRecord(captureTabRecord(t, meta.carried[t.id]));
+    if (!base || base.hash !== hash) {
+      ids.push(t.id);
+      hashes[t.id] = hash;
+    }
+  }
+  return { ids, hashes };
 }
 
 /**
@@ -808,21 +841,68 @@ function recordDeparture(
   const found = unpushedOf(host, meta, meta.userId === leaver, storedOverride);
   if (!found) return false;
   const foreign = { ...(meta.foreign ?? {}) };
-  const unpushed = found.filter((id) => !foreign[id]);
+  const foreignHashes = { ...(meta.foreignHashes ?? {}) };
+  // If a previously foreign tab was edited after its foreign owner departed,
+  // it is now the current leaver's work rather than the old owner's.
+  for (const id of found.ids) {
+    if (
+      foreign[id]
+      && foreignHashes[id] !== undefined
+      && found.hashes[id] !== undefined
+      && foreignHashes[id] !== found.hashes[id]
+    ) {
+      delete foreign[id];
+      delete foreignHashes[id];
+    }
+  }
+  const unpushed = found.ids.filter((id) => !foreign[id]);
   // Recorded once per sign-in: a second recording (a signed-in marker that
   // did not move) would take work done since under the next account as the leaver's.
   if (meta.departed?.includes(marker)) return true;
   meta.departed = [...(meta.departed ?? []).filter((m) => markerAccount(m) !== leaver), marker];
   if (meta.userId === leaver) {
     meta.heldBack = unpushed;
+    const heldBackHashes: Record<string, string> = {};
+    for (const id of unpushed) {
+      if (found.hashes[id]) heldBackHashes[id] = found.hashes[id]!;
+    }
+    if (Object.keys(heldBackHashes).length > 0) meta.heldBackHashes = heldBackHashes;
+    else delete meta.heldBackHashes;
+    if (Object.keys(foreign).length > 0) meta.foreign = foreign;
+    else delete meta.foreign;
+    if (Object.keys(foreignHashes).length > 0) meta.foreignHashes = foreignHashes;
+    else delete meta.foreignHashes;
     meta.signedOut = true;
     return saveTabSyncMeta(meta);
   }
   const theirs = new Set(meta.heldBack ?? []);
+  const theirHashes = meta.heldBackHashes ? { ...meta.heldBackHashes } : undefined;
+  let heldBackChanged = false;
   for (const id of unpushed) {
-    if (!theirs.has(id)) foreign[id] = leaver;
+    const editedAfterTheirs = theirs.has(id)
+      && theirHashes?.[id] !== undefined
+      && found.hashes[id] !== undefined
+      && theirHashes[id] !== found.hashes[id];
+    if (!theirs.has(id) || editedAfterTheirs) {
+      foreign[id] = leaver;
+      if (found.hashes[id]) foreignHashes[id] = found.hashes[id]!;
+      if (editedAfterTheirs) {
+        theirs.delete(id);
+        delete theirHashes![id];
+        heldBackChanged = true;
+      }
+    }
+  }
+  if (heldBackChanged) {
+    if (theirs.size > 0) meta.heldBack = [...theirs];
+    else delete meta.heldBack;
+    if (theirHashes && Object.keys(theirHashes).length > 0) meta.heldBackHashes = theirHashes;
+    else delete meta.heldBackHashes;
   }
   if (Object.keys(foreign).length > 0) meta.foreign = foreign;
+  else delete meta.foreign;
+  if (Object.keys(foreignHashes).length > 0) meta.foreignHashes = foreignHashes;
+  else delete meta.foreignHashes;
   return saveTabSyncMeta(meta);
 }
 
@@ -1017,9 +1097,14 @@ async function passOnce(s: Session, mayRetry: boolean): Promise<void> {
     // The switch was prepared before the marks existed.
     if (s.pending) {
       const marked = loadTabSyncMeta();
-      const previous = { ...s.pending.previousMeta, ...(marked?.foreign ? { foreign: marked.foreign } : {}) };
+      const previous = {
+        ...s.pending.previousMeta,
+        ...(marked?.foreign ? { foreign: marked.foreign } : {}),
+        ...(marked?.foreignHashes ? { foreignHashes: marked.foreignHashes } : {}),
+      };
       if (previous.userId === marked?.userId) {
         if (marked?.heldBack) previous.heldBack = marked.heldBack;
+        if (marked?.heldBackHashes) previous.heldBackHashes = marked.heldBackHashes;
         if (marked?.signedOut) previous.signedOut = true;
       }
       s.pending.previousMeta = previous;

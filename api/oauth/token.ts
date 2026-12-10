@@ -61,6 +61,7 @@ import { captureSilentError } from '../_sentry-edge.js';
 // @ts-expect-error — JS module, no declaration file
 import { emitOAuthTokenUsage } from '../_usage-telemetry.js';
 import {
+  REFRESH_ATTEMPT_MARKER_TTL_SECONDS,
   REFRESH_REPLAY_GRACE_SECONDS,
   REFRESH_TTL_SECONDS,
   finalizeRefreshAttempt,
@@ -71,6 +72,7 @@ import {
   rawRedisFinalizeRefreshAttempt,
   rawRedisProtectFailedRefreshAttempt,
   rawRedisRestoreRefreshAttempt,
+  refreshCommittedKey,
   refreshFamilyPointerKey,
   refreshFamilyRevocationKey,
   refreshSuccessorKey,
@@ -410,13 +412,18 @@ async function storeNewTokens(
 interface RefreshSuccessorWrite {
   /** `oauth:famsucc:<sha256 of the token being rotated away>` */
   key: string;
+  /** `oauth:famrot:<sha256 of the token being rotated away>` */
+  committedKey: string;
   value: string;
 }
 
-/** Pipeline command for the grace record, or nothing when no token is being replaced. */
+/** Pipeline commands for the grace record + token-free commit marker, or nothing when no token is being replaced. */
 function successorWriteCommands(successor: RefreshSuccessorWrite | undefined): PipelineCommand[] {
   if (!successor) return [];
-  return [['SET', successor.key, successor.value, 'EX', REFRESH_REPLAY_GRACE_SECONDS]];
+  return [
+    ['SET', successor.key, successor.value, 'EX', REFRESH_REPLAY_GRACE_SECONDS],
+    ['SET', successor.committedKey, '1', 'EX', REFRESH_ATTEMPT_MARKER_TTL_SECONDS],
+  ];
 }
 
 /**
@@ -816,7 +823,15 @@ async function handleRefreshToken(
 
   const accessUuid = deps.randomUuid();
   const newRefreshUuid = deps.randomUuid();
-  const successorKey = refreshSuccessorKey(await sha256Hex(refreshToken));
+  const refreshTokenHash = await sha256Hex(refreshToken);
+  const successorKey = refreshSuccessorKey(refreshTokenHash);
+  const committedKey = refreshCommittedKey(refreshTokenHash);
+  const orphanKeys = [
+    `oauth:token:${accessUuid}`,
+    accessTokenFamilyKey(accessUuid),
+    `oauth:refresh:${newRefreshUuid}`,
+    refreshFamilyPointerKey(newRefreshUuid),
+  ];
 
   if (refreshData.kind === 'pro') {
     // F3 (U7+U8 review pass): branch on the discriminated-union result so
@@ -874,7 +889,7 @@ async function handleRefreshToken(
       clientId,
       scope,
       refreshData.family_id,
-      refreshSuccessorWrite(successorKey, clientId, accessUuid, newRefreshUuid, scope),
+      refreshSuccessorWrite(successorKey, committedKey, clientId, accessUuid, newRefreshUuid, scope),
     );
     if (!stored) {
       await restoreRefreshAttempt(
@@ -885,6 +900,7 @@ async function handleRefreshToken(
         refreshData.family_id,
         'store-rotated-token',
         expiresAtMs,
+        orphanKeys,
       );
       return temporaryAuthFailure();
     }
@@ -909,7 +925,7 @@ async function handleRefreshToken(
     scope,
     refreshData.family_id,
     refreshData.kind,
-    refreshSuccessorWrite(successorKey, clientId, accessUuid, newRefreshUuid, scope),
+    refreshSuccessorWrite(successorKey, committedKey, clientId, accessUuid, newRefreshUuid, scope),
   );
   if (!stored) {
     await restoreRefreshAttempt(
@@ -920,6 +936,7 @@ async function handleRefreshToken(
       refreshData.family_id,
       'store-rotated-token',
       expiresAtMs,
+      orphanKeys,
     );
     return temporaryAuthFailure();
   }
@@ -957,16 +974,23 @@ async function answerRefreshMiss(
   clientId: string,
   deps: TokenHandlerDeps,
 ): Promise<Response> {
-  let successor: Response | null;
+  let successor: RefreshSuccessorLookup;
   try {
-    successor = await replayRefreshSuccessor(refreshToken, clientId, deps);
+    successor = await replayRefreshSuccessor(consume, refreshToken, clientId, deps);
   } catch {
     return temporaryAuthFailure();
   }
-  if (successor) return successor;
+  if (successor.kind === 'replay') return successor.response;
 
-  if (consume.recoveryPending) return temporaryAuthFailure();
-  if (consume.attemptMarkerPresent) return invalidRefreshGrant();
+  // Only treat an in-flight/orphaned claim as non-reuse when no rotation
+  // committed. Once a rotation committed (`successor.kind === 'reuse'`),
+  // presenting the old token from another client, past grace, or after the
+  // successor moved is proven reuse and must revoke the family even if the
+  // original request's finalize failed and left the attempt marker behind.
+  if (successor.kind === 'none') {
+    if (consume.recoveryPending) return temporaryAuthFailure();
+    if (consume.attemptMarkerPresent) return invalidRefreshGrant();
+  }
 
   try {
     if (consume.familyId && !(await markRefreshFamilyRevoked(deps, consume.familyId))) {
@@ -978,20 +1002,39 @@ async function answerRefreshMiss(
   return invalidRefreshGrant();
 }
 
+type RefreshSuccessorLookup =
+  | { kind: 'replay'; response: Response }
+  | { kind: 'reuse' }
+  | { kind: 'none' };
+
 /**
- * The successor pair for a token rotated inside the grace window, or null when
- * there is no honourable grace evidence. Throws on transport failure so the
- * caller can stay retryable rather than guess at replay.
+ * Resolve replay grace or proven post-commit reuse for a consumed refresh
+ * token. Throws on transport failure so the caller stays retryable rather than
+ * guessing at replay.
  */
 async function replayRefreshSuccessor(
+  consume: RefreshConsumeMiss,
   refreshToken: string,
   clientId: string,
   deps: TokenHandlerDeps,
-): Promise<Response | null> {
+): Promise<RefreshSuccessorLookup> {
+  const tokenHash = await sha256Hex(refreshToken);
   const record = parseRefreshSuccessor(
-    await deps.redisGet(refreshSuccessorKey(await sha256Hex(refreshToken))),
+    await deps.redisGet(refreshSuccessorKey(tokenHash)),
   );
-  if (!record || record.client_id !== clientId) return null;
+  if (!record) {
+    if (
+      (consume.recoveryPending || consume.attemptMarkerPresent)
+      && (await deps.redisGet(refreshCommittedKey(tokenHash))) != null
+    ) {
+      return { kind: 'reuse' };
+    }
+    return { kind: 'none' };
+  }
+  if (record.client_id !== clientId) return { kind: 'reuse' };
+  if (Date.now() - record.issued_at >= REFRESH_REPLAY_GRACE_SECONDS * 1000) {
+    return { kind: 'reuse' };
+  }
 
   // Only an unused successor is handed back. Once it has been consumed (a
   // live record is replaced by the in-flight marker, then deleted), the old
@@ -1000,7 +1043,7 @@ async function replayRefreshSuccessor(
     | { kind?: string; family_id?: string }
     | null;
   if (!successorRefresh || typeof successorRefresh !== 'object' || successorRefresh.kind === 'refresh_attempt') {
-    return null;
+    return { kind: 'reuse' };
   }
   // A family revoked meanwhile stays contained: the bearer resolver would
   // already reject the pair, so do not hand it out in the first place.
@@ -1008,22 +1051,26 @@ async function replayRefreshSuccessor(
     successorRefresh.family_id
     && (await deps.redisGet(refreshFamilyRevocationKey(successorRefresh.family_id))) != null
   ) {
-    return null;
+    return { kind: 'reuse' };
   }
 
   const elapsedSeconds = Math.max(0, Math.floor((Date.now() - record.issued_at) / 1000));
-  return jsonResp({
-    access_token: record.access_token,
-    token_type: 'Bearer',
-    expires_in: Math.max(1, TOKEN_TTL_SECONDS - elapsedSeconds),
-    refresh_token: record.refresh_token,
-    scope: record.scope,
-  });
+  return {
+    kind: 'replay',
+    response: jsonResp({
+      access_token: record.access_token,
+      token_type: 'Bearer',
+      expires_in: Math.max(1, TOKEN_TTL_SECONDS - elapsedSeconds),
+      refresh_token: record.refresh_token,
+      scope: record.scope,
+    }),
+  };
 }
 
-/** Grace record for the pair that replaces the token at `key`, stamped with the rotation time. */
+/** Grace record + commit marker for the pair that replaces the token at `key`, stamped with the rotation time. */
 function refreshSuccessorWrite(
   key: string,
+  committedKey: string,
   clientId: string,
   accessToken: string,
   refreshToken: string,
@@ -1031,6 +1078,7 @@ function refreshSuccessorWrite(
 ): RefreshSuccessorWrite {
   return {
     key,
+    committedKey,
     value: serializeRefreshSuccessor({
       client_id: clientId,
       access_token: accessToken,
