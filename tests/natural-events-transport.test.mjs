@@ -352,7 +352,7 @@ test('IPv4 fallback is limited to EONET and the exact connect failure signature'
       if (current === source) throw failure;
     });
     await run(transport);
-    assert.equal(transport.calls.get(source), source === 'eonet' ? 2 : 1);
+    assert.equal(transport.calls.get(source), 2);
   }
 });
 
@@ -394,17 +394,18 @@ test('a body-stage failure does not select the EONET connect fallback', async ()
   assert.equal(transport.calls.get('eonet'), 2);
 });
 
-test('transient EONET requests retry while GDACS body failures stay isolated', async () => {
+test('transient EONET request and GDACS body failure recover without replaying companions', async () => {
   const transport = fixture((source, attempt) => {
     if (attempt !== 1) return;
     if (source === 'eonet') throw new TypeError('fetch failed', { cause: Object.assign(new Error('socket reset'), { code: 'ECONNRESET' }) });
     if (source === 'gdacs:TC') return { ok: true, json: async () => { throw new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } }); } };
   });
   const result = await run(transport);
-  assert.deepEqual(naturalEventsAfterPublish(result).freshnessMetaPatch.failedSources, ['gdacs:TC']);
+  assert.deepEqual(naturalEventsAfterPublish(result).freshnessMetaPatch.failedSources, []);
   assert.equal(transport.calls.get('eonet'), 2);
+  assert.equal(transport.calls.get('gdacs:TC'), 2);
   for (const [source, count] of transport.calls) {
-    if (source !== 'eonet') assert.equal(count, 1, source);
+    if (!['eonet', 'gdacs:TC'].includes(source)) assert.equal(count, 1, source);
   }
   assert.deepEqual(result.events.map(item => item.id), ['gdacs-FL-1', 'eonet-recovered']);
   assert.equal(result._sourceSnapshots.eonet.fetchedAt, NOW);
@@ -530,11 +531,13 @@ test('native fetch covers header and body stalls and exhausts within the source 
   const result = await run(transport);
   const elapsed = performance.now() - started;
   assert.equal(eonetRequests, 2);
-  assert.equal(tcRequests, 1);
+  assert.equal(tcRequests, 2);
   assert.equal(transport.calls.get('gdacs:FL'), 1);
   assert.ok(result.events.some(item => item.id === event.id));
   assert.deepEqual(naturalEventsAfterPublish(result).freshnessMetaPatch.failedSources, ['gdacs:TC']);
-  assert.ok(elapsed >= 99_000, `elapsed ${elapsed}ms`);
+  // The stalled first attempt spends its 100 s; the retry gets only what is
+  // left of the 110 s budget, so the type stays bounded.
+  assert.ok(elapsed >= 99_000 && elapsed < 115_000, `elapsed ${elapsed}ms`);
 });
 
 // GDACS's DR (2.9 MB) and TC (0.8 MB) feeds routinely take 17-32 s end to
