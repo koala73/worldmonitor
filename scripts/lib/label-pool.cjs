@@ -21,11 +21,17 @@ const LABEL_POOL_LANGUAGES = [...new Set(
 // A pool is rewritten on every build and kept 30 minutes.
 const LABEL_POOL_MAX_AGE_MS = 30 * 60 * 1000;
 const LABEL_POOL_WINDOW_MS = 12 * 60 * 60 * 1000;
-// Two model calls per edition per pass, shared by its languages.
-const LABEL_POOL_MAX_TITLES_PER_PASS = 100;
-// Pools list only titles their edition has no label for yet, so a pass reads
-// the head of each in turn; the next pass reaches the rest.
-const LABEL_POOL_SCAN_MAX = 4 * LABEL_POOL_MAX_TITLES_PER_PASS;
+// The catalog's local-language feeds published about 2,000 headlines an hour
+// on 2026-12-10; a pass runs every 15 minutes.
+const LABEL_POOL_MAX_TITLES_PER_PASS = 600;
+const LABEL_POOL_CONCURRENCY = 4;
+// A model call can take this long; none starts closer than this to the deadline.
+const LABEL_POOL_CALL_RESERVE_MS = 35_000;
+// A labelled title leaves its pool on the edition's next build, within the
+// 17-minute digest warm cycle. Until then the relay remembers it.
+const LABEL_POOL_RECENT_MS = 60 * 60 * 1000;
+// A title the model skipped is asked again after this.
+const LABEL_POOL_SKIP_MS = 30 * 60 * 1000;
 
 function labelPoolKey(variant, lang) {
   return `news:label-pool:v1:${variant}:${lang}`;
@@ -73,55 +79,66 @@ function selectLabelPoolTitles(pools, now) {
 }
 
 /**
- * One edition's pass. Reads every language's pool in one MGET, skips titles
- * that already have a shared or scoped label (or a recent skip marker), and
- * asks the model for at most LABEL_POOL_MAX_TITLES_PER_PASS of the rest.
+ * One edition's pass: one MGET for every language's pool, then up to
+ * LABEL_POOL_MAX_TITLES_PER_PASS titles to the model, LABEL_POOL_CONCURRENCY
+ * calls at a time, none started after `deadlineAt` less a call's reserve.
+ * `recent` (scoped key -> expiry ms) belongs to the caller and outlives passes.
  */
 async function labelLanguagePools(variant, deps) {
-  const { mget, classify, isValidLabel, set, setNx, classifyKey, batchSize, cacheTtl, skipTtl, now = Date.now() } = deps;
-  const stats = { pooled: 0, asked: 0, labelled: 0, skipped: 0 };
-  const rows = await mget(LABEL_POOL_LANGUAGES.map(lang => labelPoolKey(variant, lang)));
-  if (!Array.isArray(rows)) return stats;
-  const picks = selectLabelPoolTitles(LABEL_POOL_LANGUAGES.map((lang, i) => ({ lang, pool: parsePool(rows[i]) })), now)
-    .slice(0, LABEL_POOL_SCAN_MAX);
+  const {
+    pipeline, classify, isValidLabel, classifyKey, batchSize, cacheTtl, recent,
+    clock = Date.now, deadlineAt = Infinity,
+  } = deps;
+  const stats = { pooled: 0, asked: 0, labelled: 0, skipped: 0, deferred: 0 };
+  const now = clock();
+  for (const [key, expiresAt] of recent) if (expiresAt <= now) recent.delete(key);
+
+  const rows = await pipeline([['MGET', ...LABEL_POOL_LANGUAGES.map(lang => labelPoolKey(variant, lang))]]);
+  const values = Array.isArray(rows?.[0]?.result) ? rows[0].result : null;
+  if (!values) return stats;
+  const picks = selectLabelPoolTitles(LABEL_POOL_LANGUAGES.map((lang, i) => ({ lang, pool: parsePool(values[i]) })), now)
+    .map(pick => ({ ...pick, key: labelPoolClassifyKey(classifyKey(pick.title), pick.lang) }))
+    .filter(pick => !recent.has(pick.key));
   stats.pooled = picks.length;
-  if (!picks.length) return stats;
-
-  const keyed = picks.map(pick => {
-    const shared = classifyKey(pick.title);
-    return { ...pick, shared, scoped: labelPoolClassifyKey(shared, pick.lang) };
-  });
-  const existing = await mget(keyed.flatMap(pick => [pick.shared, pick.scoped]));
-  if (!Array.isArray(existing)) return stats;
-  const ask = keyed
-    .filter((_, i) => existing[2 * i] == null && existing[2 * i + 1] == null)
-    .slice(0, LABEL_POOL_MAX_TITLES_PER_PASS);
-  stats.asked = ask.length;
-
-  for (let b = 0; b < ask.length; b += batchSize) {
-    const chunk = ask.slice(b, b + batchSize);
-    const result = await classify(chunk.map(pick => pick.title));
-    const labelled = new Set();
-    for (const entry of Array.isArray(result) ? result : []) {
-      const pick = typeof entry?.i === 'number' ? chunk[entry.i] : undefined;
-      if (!pick || labelled.has(entry.i) || !isValidLabel(entry.l, entry.c)) continue;
-      labelled.add(entry.i);
-      await set(pick.scoped, { level: entry.l, category: entry.c, timestamp: now }, cacheTtl);
-      stats.labelled++;
-    }
-    for (let i = 0; i < chunk.length; i++) {
-      if (labelled.has(i)) continue;
-      // NX: a skip marker never replaces a label another writer stored.
-      await setNx(chunk[i].scoped, { level: '_skip', timestamp: now }, skipTtl);
-      stats.skipped++;
-    }
+  const batches = [];
+  for (let b = 0; b < Math.min(picks.length, LABEL_POOL_MAX_TITLES_PER_PASS); b += batchSize) {
+    batches.push(picks.slice(b, Math.min(b + batchSize, LABEL_POOL_MAX_TITLES_PER_PASS)));
   }
+
+  const worker = async () => {
+    for (let chunk = batches.shift(); chunk; chunk = batches.shift()) {
+      if (clock() > deadlineAt - LABEL_POOL_CALL_RESERVE_MS) {
+        stats.deferred += chunk.length;
+        continue;
+      }
+      stats.asked += chunk.length;
+      const result = await classify(chunk.map(pick => pick.title));
+      const labels = new Map();
+      for (const entry of Array.isArray(result) ? result : []) {
+        if (typeof entry?.i !== 'number' || !chunk[entry.i] || labels.has(entry.i) || !isValidLabel(entry.l, entry.c)) continue;
+        labels.set(entry.i, { level: entry.l, category: entry.c, timestamp: clock() });
+      }
+      const order = [...labels.keys()];
+      const written = order.length
+        ? await pipeline(order.map(i => ['SET', chunk[i].key, JSON.stringify(labels.get(i)), 'EX', cacheTtl]))
+        : [];
+      const stored = new Set(order.filter((_, n) => Array.isArray(written) && written[n] && !written[n].error));
+      const settledAt = clock();
+      chunk.forEach((pick, i) => {
+        if (stored.has(i)) stats.labelled++;
+        else stats.skipped++;
+        recent.set(pick.key, settledAt + (stored.has(i) ? LABEL_POOL_RECENT_MS : LABEL_POOL_SKIP_MS));
+      });
+    }
+  };
+  await Promise.all(Array.from({ length: LABEL_POOL_CONCURRENCY }, worker));
   return stats;
 }
 
 module.exports = {
   LABEL_POOL_LANGUAGES,
   LABEL_POOL_MAX_TITLES_PER_PASS,
+  LABEL_POOL_CALL_RESERVE_MS,
   labelPoolKey,
   labelPoolClassifyKey,
   selectLabelPoolTitles,

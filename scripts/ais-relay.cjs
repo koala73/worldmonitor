@@ -6331,6 +6331,33 @@ async function writeCrossWordingHealth() {
   }
 }
 
+// #12282: an edition's local-language headlines, labelled for that edition
+// only. Off the exclusive queue: its keys never meet the alert pass's, so a
+// fresh English build is not kept waiting. Never alerts, and stays out of the
+// threat summary and seed-meta:classify.
+const labelPoolRecent = new Map();
+// The last edition has no wait after it; this much is added to the cycle.
+const LABEL_POOL_TAIL_BUDGET_MS = 60_000;
+async function labelEditionPools(variant, deadlineAt) {
+  try {
+    const stats = await labelPool.labelLanguagePools(variant, {
+      pipeline: (commands) => upstashPipeline(commands),
+      classify: (titles) => classifyFetchLlm(titles),
+      isValidLabel: (level, category) => CLASSIFY_VALID_LEVELS.includes(level) && CLASSIFY_VALID_CATEGORIES.includes(category),
+      classifyKey: classifyCacheKey,
+      batchSize: CLASSIFY_BATCH_SIZE,
+      cacheTtl: CLASSIFY_CACHE_TTL,
+      recent: labelPoolRecent,
+      deadlineAt,
+    });
+    if (stats.pooled > 0) {
+      console.log(`[Classify] ${variant} label pools: ${stats.pooled} pooled, ${stats.asked} asked, ${stats.labelled} labelled, ${stats.skipped} skipped, ${stats.deferred} deferred`);
+    }
+  } catch (e) {
+    console.warn(`[Classify] ${variant} label pools error:`, e?.message || e);
+  }
+}
+
 async function seedClassify() {
   if (classifyInFlight) return;
   classifyInFlight = true;
@@ -6375,7 +6402,14 @@ async function seedClassify() {
     const mergedByCountry = {};
     const seenTitles = new Set();
     for (let v = 0; v < CLASSIFY_VARIANTS.length; v++) {
-      if (v > 0) await new Promise((r) => setTimeout(r, CLASSIFY_VARIANT_STAGGER_MS));
+      // The previous edition's label pools use the wait before the next one.
+      if (v > 0) {
+        const waitEndsAt = Date.now() + CLASSIFY_VARIANT_STAGGER_MS;
+        await Promise.all([
+          new Promise((r) => setTimeout(r, CLASSIFY_VARIANT_STAGGER_MS)),
+          labelEditionPools(CLASSIFY_VARIANTS[v - 1], waitEndsAt),
+        ]);
+      }
       try {
         const stats = await runClassifyExclusive(() => seedClassifyForVariant(CLASSIFY_VARIANTS[v], seenTitles));
         noteClassifiedDigestBuild(CLASSIFY_VARIANTS[v], stats.digestBuildAt);
@@ -6398,28 +6432,9 @@ async function seedClassify() {
         variantErrors += 1;
         console.warn(`[Classify] ${CLASSIFY_VARIANTS[v]} error:`, e?.message || e);
       }
-      // #12282: local-language headlines for that edition only. Never alerts,
-      // never counted in the threat summary or seed-meta.
-      try {
-        const labelStats = await runClassifyExclusive(() => labelPool.labelLanguagePools(CLASSIFY_VARIANTS[v], {
-          mget: upstashMGet,
-          classify: (titles) => classifyFetchLlm(titles),
-          isValidLabel: (level, category) => CLASSIFY_VALID_LEVELS.includes(level) && CLASSIFY_VALID_CATEGORIES.includes(category),
-          set: upstashSet,
-          setNx: upstashSetNx,
-          classifyKey: classifyCacheKey,
-          batchSize: CLASSIFY_BATCH_SIZE,
-          cacheTtl: CLASSIFY_CACHE_TTL,
-          skipTtl: CLASSIFY_SKIP_TTL,
-        }));
-        if (labelStats.pooled > 0) {
-          console.log(`[Classify] ${CLASSIFY_VARIANTS[v]} label pools: ${labelStats.pooled} pooled, ${labelStats.asked} asked, ${labelStats.labelled} labelled, ${labelStats.skipped} skipped`);
-        }
-      } catch (e) {
-        console.warn(`[Classify] ${CLASSIFY_VARIANTS[v]} label pools error:`, e?.message || e);
-      }
     }
 
+    await labelEditionPools(CLASSIFY_VARIANTS[CLASSIFY_VARIANTS.length - 1], Date.now() + LABEL_POOL_TAIL_BUDGET_MS);
     await writeCrossWordingHealth();
 
     if (!shouldWriteClassifySeedMeta({ fetchOk, fetchFailed })) {

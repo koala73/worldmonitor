@@ -3,6 +3,7 @@
 // category cap. A non-English build lists those headlines in a label pool; the
 // relay labels them under a key only that edition reads.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
@@ -144,45 +145,74 @@ describe('label pool (relay side)', () => {
     ]);
   });
 
-  async function pass(rows: Record<string, unknown>, answer: (titles: string[]) => unknown) {
-    const writes: Array<[string, unknown, number]> = [];
-    const skips: string[] = [];
+  async function pass(
+    pools: Record<string, string>,
+    answer: (titles: string[]) => unknown,
+    { recent = new Map<string, number>(), deadlineAt = Infinity, clock = () => now, failWrites = false } = {},
+  ) {
+    const writes: Array<[string, string, number]> = [];
     const asked: string[][] = [];
     const stats = await relay.labelLanguagePools('full', {
-      mget: async (keys: string[]) => keys.map((k) => rows[k] ?? null),
-      classify: async (titles: string[]) => { asked.push(titles); return answer(titles); },
+      pipeline: async (commands: string[][]) => {
+        if (commands[0][0] === 'MGET') return [{ result: commands[0].slice(1).map((k) => pools[k] ?? null) }];
+        for (const [, key, value, , ttl] of commands) writes.push([key, JSON.parse(value).level, Number(ttl)]);
+        return commands.map(() => (failWrites ? { error: 'ERR' } : { result: 'OK' }));
+      },
+      classify: async (titles: string[]) => { asked.push(titles); await null; return answer(titles); },
       isValidLabel: (l: string, c: string) => ['critical', 'high', 'medium', 'low', 'info'].includes(l) && c === 'infrastructure',
-      set: async (k: string, v: unknown, ttl: number) => { writes.push([k, v, ttl]); },
-      setNx: async (k: string) => { skips.push(k); },
       classifyKey: (t: string) => `classify:sebuf:v6:${t}`,
-      batchSize: 2, cacheTtl: 86400, skipTtl: 1800, now,
+      batchSize: 2, cacheTtl: 86400, recent, deadlineAt, clock,
     });
-    return { stats, writes, skips, asked };
+    return { stats, writes, asked, recent };
   }
+  const nl = (items: unknown[]) => ({ [relay.labelPoolKey('full', 'nl')]: JSON.stringify(pool(items)) });
 
-  it('labels unlabelled titles under the scoped key, and marks the ones the model skipped', async () => {
-    const { stats, writes, skips, asked } = await pass({
-      [relay.labelPoolKey('full', 'nl')]: JSON.stringify(pool([nos('a'), nos('b'), nos('c'), nos('d'), nos('e')])),
-      'classify:sebuf:v6:a': { level: 'low', category: 'general' },
-      'classify:sebuf:v6:b:lang:nl': { level: '_skip' },
-    }, (titles) => titles.map((_, i) => ({ i, l: i === 0 ? 'medium' : 'bogus', c: 'infrastructure' })));
-    assert.deepEqual(asked, [['c', 'd'], ['e']]);
-    assert.deepEqual(writes.map(([k, v, ttl]) => [k, (v as { level: string }).level, ttl]), [
-      ['classify:sebuf:v6:c:lang:nl', 'medium', 86400], ['classify:sebuf:v6:e:lang:nl', 'medium', 86400],
-    ]);
-    assert.deepEqual(skips, ['classify:sebuf:v6:d:lang:nl']);
-    assert.deepEqual(stats, { pooled: 5, asked: 3, labelled: 2, skipped: 1 });
+  it('labels pooled titles under the scoped key and remembers every title it asked about', async () => {
+    const { stats, writes, asked, recent } = await pass(
+      nl([nos('a'), nos('b'), nos('c')]),
+      (titles) => titles.map((_, i) => ({ i, l: i === 0 ? 'medium' : 'bogus', c: 'infrastructure' })),
+    );
+    assert.deepEqual(asked.flat().sort(), ['a', 'b', 'c']);
+    assert.deepEqual(writes.sort(), [['classify:sebuf:v6:a:lang:nl', 'medium', 86400], ['classify:sebuf:v6:c:lang:nl', 'medium', 86400]]);
+    assert.deepEqual(stats, { pooled: 3, asked: 3, labelled: 2, skipped: 1, deferred: 0 });
+    // The skipped title is asked again sooner than a labelled one.
+    assert.ok(recent.get('classify:sebuf:v6:b:lang:nl')! < recent.get('classify:sebuf:v6:a:lang:nl')!);
+  });
+
+  it('does not ask again about a title it just labelled, until that memory expires', async () => {
+    const recent = new Map([['classify:sebuf:v6:a:lang:nl', now + 1], ['classify:sebuf:v6:b:lang:nl', now]]);
+    const { asked } = await pass(nl([nos('a'), nos('b')]), () => [], { recent });
+    assert.deepEqual(asked, [['b']]);
+    assert.equal(recent.has('classify:sebuf:v6:a:lang:nl'), true);
+  });
+
+  it('counts a label Redis did not store as skipped', async () => {
+    const { stats } = await pass(nl([nos('a')]), () => [{ i: 0, l: 'high', c: 'infrastructure' }], { failWrites: true });
+    assert.deepEqual(stats, { pooled: 1, asked: 1, labelled: 0, skipped: 1, deferred: 0 });
   });
 
   it('spends at most its per-pass budget on the model', async () => {
-    const many = Array.from({ length: 500 }, (_, i) => nos(`kop ${i}`));
-    const { stats } = await pass({ [relay.labelPoolKey('full', 'nl')]: JSON.stringify(pool(many)) }, () => []);
+    const many = Array.from({ length: relay.LABEL_POOL_MAX_TITLES_PER_PASS + 100 }, (_, i) => nos(`kop ${i}`));
+    const { stats } = await pass(nl(many), () => []);
     assert.equal(stats.asked, relay.LABEL_POOL_MAX_TITLES_PER_PASS);
   });
 
-  it('marks a whole batch skipped when the model fails', async () => {
-    const { stats } = await pass({ [relay.labelPoolKey('full', 'nl')]: JSON.stringify(pool([nos('a')])) }, () => null);
-    assert.deepEqual(stats, { pooled: 1, asked: 1, labelled: 0, skipped: 1 });
+  it('starts no model call too close to its deadline', async () => {
+    let t = now;
+    const { stats } = await pass(nl([nos('a'), nos('b'), nos('c'), nos('d'), nos('e'), nos('f'), nos('g'), nos('h'), nos('i'), nos('j')]), (titles) => {
+      t += 20_000;
+      return titles.map((_, i) => ({ i, l: 'low', c: 'infrastructure' }));
+    }, { clock: () => t, deadlineAt: now + relay.LABEL_POOL_CALL_RESERVE_MS + 10_000 });
+    // Four calls start at once; after they return the deadline is too close.
+    assert.deepEqual([stats.asked, stats.deferred], [8, 2]);
+  });
+
+  it('reads nothing more when the pools cannot be read', async () => {
+    const stats = await relay.labelLanguagePools('full', {
+      pipeline: async () => null, classify: async () => { throw new Error('asked'); },
+      isValidLabel: () => true, classifyKey: (t: string) => t, batchSize: 2, cacheTtl: 1, recent: new Map(),
+    });
+    assert.deepEqual(stats, { pooled: 0, asked: 0, labelled: 0, skipped: 0, deferred: 0 });
   });
 });
 
@@ -190,6 +220,16 @@ describe('the digest and the relay agree', () => {
   it('on the pool and label keys', () => {
     assert.equal(relay.labelPoolKey('full', 'nl'), labelPoolKey('full', 'nl'));
     assert.equal(relay.labelPoolClassifyKey('classify:sebuf:v6:abc', 'nl'), labelPoolClassifyKey('classify:sebuf:v6:abc', 'nl'));
+  });
+
+  it('on the classify key, for headlines in any script', async () => {
+    const { classifyCacheIdentity } = createRequire(import.meta.url)('../scripts/lib/news-story-key.cjs');
+    const relayKey = (t: string) => `classify:sebuf:v6:${createHash('sha256').update(classifyCacheIdentity(t)).digest('hex').slice(0, 16)}`;
+    const titles = [FIRE, 'Brand in waterstofleiding Maasvlakte is uit', 'حريق في ميناء روتردام', 'انفجار في بيروت',
+      'Пожар в порту Роттердама', 'Взрыв в Москве', '鹿特丹港口发生火灾', '北京发生地震', 'ロッテルダム港で火災'];
+    const keys = await Promise.all(titles.map((t) => buildClassifyCacheKey(t)));
+    assert.deepEqual(titles.map(relayKey), keys);
+    assert.equal(new Set(keys).size, titles.length);
   });
 
   it('on the languages that can have a pool', () => {
@@ -201,6 +241,9 @@ describe('the digest and the relay agree', () => {
 
   it('the relay runs the pass in its classify cycle', () => {
     const src = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
-    assert.match(src, /labelPool\.labelLanguagePools\(CLASSIFY_VARIANTS\[v\]/);
+    assert.match(src, /labelEditionPools\(CLASSIFY_VARIANTS\[v - 1\], waitEndsAt\)/);
+    assert.match(src, /labelEditionPools\(CLASSIFY_VARIANTS\[CLASSIFY_VARIANTS\.length - 1\]/);
+    // Off the exclusive queue, so a fresh English build's alert pass never waits on it.
+    assert.doesNotMatch(src, /runClassifyExclusive\(\(\) => labelPool\./);
   });
 });
