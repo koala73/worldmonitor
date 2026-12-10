@@ -221,6 +221,33 @@ describe('curated route reach', () => {
     assert.ok(endpointErrorKm(lines, { lat: 10, lon: 20 }, { lat: 11.5, lon: 22 }) > 100);
   });
 
+  test('rejects a route when compaction prunes the short segment reaching a registry end point', () => {
+    /** @type {Array<Array<[number, number]>>} */
+    const coords = Array.from({ length: 31 }, (_, i) => [[i + 1, 0], [i + 1, 1]]);
+    coords.push([[100, 0], [100.02, 0.01]]); // ~2.5 km isolated end fragment pruned by dense-network pruning
+    const f = {
+      type: 'Feature',
+      properties: { ProjectID: 'PDENSE', PipelineName: 'Dense Net', SegmentName: '', RouteAccuracy: 'high', LengthMergedKm: '3500' },
+      geometry: { type: 'MultiLineString', coordinates: coords },
+    };
+    const regEntry = entry({
+      id: 'dense-net',
+      name: 'Dense Net',
+      lengthKm: 3500,
+      startPoint: { lat: 0, lon: 1 },
+      endPoint: { lat: 0.01, lon: 100.02 },
+    });
+
+    const curated = matchRoutes([f], [regEntry], { 'dense-net': ['PDENSE'] });
+    assert.deepEqual(curated.routes, {}, 'curated route must be rejected after compaction drops the endpoint segment');
+    assert.equal(curated.stats.overrideTooFar, 1);
+    assert.ok(curated.overridesTooFar['dense-net'] > LOOSE_ENDPOINT_TOLERANCE_KM);
+
+    const named = matchRoutes([f], [regEntry]);
+    assert.deepEqual(named.routes, {}, 'name-matched route must also be rejected when compaction breaks reach');
+    assert.equal(named.stats.rejectedByEndpoints, 1);
+  });
+
   test('overrideSpec requires a reason to raise the tolerance and caps it', () => {
     assert.deepEqual(overrideSpec(['PA'], 'x'), { projects: ['PA'], toleranceKm: LOOSE_ENDPOINT_TOLERANCE_KM });
     assert.throws(() => overrideSpec({ projects: ['PA'], endpointToleranceKm: 150 }, 'x'), /without a reason/);

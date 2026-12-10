@@ -548,16 +548,29 @@ export function matchRoutes(features, registry, overrides = {}) {
     if (!override || !override.length) {
       nameMatchedProject.set(entry.id, String(pool[0].properties?.ProjectID ?? ''));
     }
-    if (spec) {
-      // Curated mappings skip the name gate, so the route must still reach the registry end points.
-      const reach = routeReachKm(rawLines, entry.startPoint, entry.endPoint);
-      if (reach > spec.toleranceKm) { stats.overrideTooFar++; overridesTooFar[entry.id] = Math.round(reach); continue; }
-    }
     const lines = compactRouteLines(rawLines);
     if (!lines.length) { stats.straightOnly++; continue; }
     // Only a single two-vertex line is a straight line the map would draw anyway. Several short
     // pieces can still turn where they meet.
     if (lines.length === 1 && lines[0].length <= 2) { stats.straightOnly++; continue; }
+
+    // Validate reach against the compacted geometry that will actually be published, not just
+    // rawLines, so dense-network stub pruning cannot silently strip an endpoint-critical segment.
+    const publishedReach = routeReachKm(lines, entry.startPoint, entry.endPoint);
+    if (spec) {
+      if (publishedReach > spec.toleranceKm) {
+        stats.overrideTooFar++;
+        overridesTooFar[entry.id] = Math.round(publishedReach);
+        continue;
+      }
+    } else {
+      const maxAllowedKm = (lengthAgrees(pool[0], entry) ? LOOSE_ENDPOINT_TOLERANCE_KM : ENDPOINT_TOLERANCE_KM) + 2;
+      if (publishedReach > maxAllowedKm) {
+        stats.rejectedByEndpoints++;
+        rejected.push(entry.id);
+        continue;
+      }
+    }
 
     const grades = pool.map((f) => ACCURACY_ORDER.indexOf(String(f.properties?.RouteAccuracy ?? '')));
     const known = grades.filter((g) => g >= 0);
@@ -570,7 +583,7 @@ export function matchRoutes(features, registry, overrides = {}) {
       // A ratio well below 1 means GEM covers only part of the registry pipeline.
       const routeKm = pool.reduce((sum, f) => sum + (Number(f.properties?.LengthMergedKm) || 0), 0);
       overrideChecks[entry.id] = {
-        endErrKm: Math.round(routeReachKm(rawLines, entry.startPoint, entry.endPoint)),
+        endErrKm: Math.round(publishedReach),
         lengthRatio: entry.lengthKm ? +(routeKm / entry.lengthKm).toFixed(2) : null,
       };
     }
