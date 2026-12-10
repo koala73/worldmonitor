@@ -4422,6 +4422,11 @@ function projectSourceFailure(meta, policy, now, maxStaleMin) {
     pending = pending && parseFiniteRecordCount(meta.count ?? meta.recordCount) > 0
       && Number.isFinite(deadline) && now < deadline;
     if (pending) pendingUntil = new Date(deadline).toISOString();
+  } else if (policy.sources) {
+    // An untimed hold still ends when the failed source's retained data expires.
+    const retentionBound = retainedUntil - (policy.minRemainingRetentionMin ?? 0) * 60_000;
+    pending = pending && Number.isFinite(retentionBound) && now < retentionBound;
+    if (pending) pendingUntil = new Date(retentionBound).toISOString();
   }
   return {
     errorCode,

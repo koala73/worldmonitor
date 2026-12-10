@@ -1089,6 +1089,15 @@ describe('sanctions health across retained source misses', () => {
     }
   });
 
+  it('ends a held miss when the retained source data expires', async () => {
+    const good = await cycle({ clock: now });
+    const first = await cycle({ successes: without('SDN'), clock: now + RETAIN_MS - HOUR, previous: good });
+    for (const name of NAMES) {
+      assert.equal(verdict(name, first.meta[name], now + RETAIN_MS - HOUR + 60_000).bucket, 'ok', `${name} is held while retained`);
+      assert.equal(verdict(name, first.meta[name], now + RETAIN_MS + 60_000).bucket, 'warn', `${name} after retention`);
+    }
+  });
+
   it('does not hold a retained miss that coincides with degraded country attribution', async () => {
     const good = await cycle({ clock: now, ofacCountryCodes: [] });
     const first = await cycle({ successes: without('SDN'), clock: now + 6 * HOUR, previous: good, ofacCountryCodes: [] });
