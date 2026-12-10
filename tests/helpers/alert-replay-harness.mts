@@ -477,19 +477,31 @@ function reachOf(event: Record<string, any>): { reaches: Reach; dropReason: stri
 async function checkRepeat(
   event: Record<string, any>,
   now: number,
+  reach: Reach,
   { pipeline, embed, judge, deadlineMs }: { pipeline: SortedSets['pipeline']; embed: Embed; judge: Judge; deadlineMs?: number },
 ): Promise<{ repeatOf: string | null; repeatCheckError: string | null }> {
   if (!rewrite.rewriteCheckApplies(event)) return { repeatOf: null, repeatCheckError: null };
-  const subscriber = `replay-subscriber:${event.variant}`;
+  const country = event.payload?.primaryCountryCode;
+  const globalSub = `replay-subscriber:${event.variant}`;
+  const localSub = country ? `replay-local-subscriber:${event.variant}:${country}` : null;
+  // A realtime alert reaches both the global subscriber and any country-scoped
+  // subscriber for its primary country; a local-only alert reaches only the
+  // country-scoped subscriber.
+  const subscribers = reach === 'realtime'
+    ? (localSub ? [globalSub, localSub] : [globalSub])
+    : (localSub ? [localSub] : []);
+  if (!subscribers.length) return { repeatOf: null, repeatCheckError: null };
   const decision = await rewrite.findRewriteAnchor(event, { now, pipeline, embed, judge, ...(deadlineMs ? { deadlineMs } : {}) });
   const matched = decision.anchor && decision.anchorIds?.length === 1 ? decision.anchor.id : null;
   const alreadyAlerted = decision.anchor
-    ? await rewrite.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, [subscriber], { now, pipeline })
+    ? await rewrite.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, subscribers, { now, pipeline })
     : new Set<string>();
   if (matched) await rewrite.mergeStoryCoverage(event, matched, pipeline);
   const repeatCheckError = decision.error ?? null;
-  if (alreadyAlerted.has(subscriber)) return { repeatOf: decision.anchor!.title, repeatCheckError };
-  await rewrite.recordAlertAnchor(event, [subscriber], { now, pipeline, matchedAnchorId: matched });
+  const reached = subscribers.filter((sub) => !alreadyAlerted.has(sub));
+  if (reached.length) await rewrite.recordAlertAnchor(event, reached, { now, pipeline, matchedAnchorId: matched });
+  const primarySub = reach === 'realtime' ? globalSub : localSub!;
+  if (alreadyAlerted.has(primarySub)) return { repeatOf: decision.anchor!.title, repeatCheckError };
   return { repeatOf: null, repeatCheckError };
 }
 
@@ -541,12 +553,9 @@ export async function replayIncident(
       });
       const event = relay.published[0];
       const reach = event ? reachOf(event) : { reaches: 'none' as const, dropReason: 'unpublished' };
-      // Production also checks a copy that reaches only country-scoped rules,
-      // and that check adds anchors and merges coverage. The replay has no such
-      // subscriber, so a local copy fails here until one is modelled.
-      const repeat = reach.reaches === 'realtime'
-        ? await checkRepeat(event!, at, rewriteOpts)
-        : { repeatOf: null, repeatCheckError: reach.reaches === 'local' ? 'local reach: the replay does not model the repeat check for country-scoped rules' : null };
+      const repeat = reach.reaches === 'realtime' || reach.reaches === 'local'
+        ? await checkRepeat(event!, at, reach.reaches, rewriteOpts)
+        : { repeatOf: null, repeatCheckError: null };
       results.push({
         wording,
         loggedInputsScore,

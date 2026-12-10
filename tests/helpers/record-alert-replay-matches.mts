@@ -13,22 +13,15 @@
 // to production. Re-run it when an incident's wordings change or the replay
 // test reports a pair with no record.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 
 import { embedQueryCount, parseRewritePrompt, replayIncident, sameTitle, type Incident, type Match, type RewriteVerdict } from './alert-replay-harness.mts';
 import { cosineSimilarity, embedBatch } from '../../scripts/lib/brief-embedding.mjs';
 import { EMBED_MODEL } from '../../scripts/lib/brief-dedup-consts.mjs';
-import { parseJudgeVerdict } from '../../scripts/lib/news-corroboration.mjs';
+import { JUDGE_MODEL, defaultJudge, parseJudgeVerdict } from '../../scripts/lib/news-corroboration.mjs';
 import {
   REWRITE_COMPOUND_JUDGE_SYSTEM_PROMPT, REWRITE_JUDGE_MODEL, REWRITE_JUDGE_SYSTEM_PROMPT,
   defaultRewriteJudge, judgedHeadline, parseCompoundRewriteVerdict, parseRewriteVerdict,
 } from '../../scripts/lib/news-alert-coverage.mjs';
-
-const { callLLM } = createRequire(import.meta.url)('../../scripts/lib/llm-chain.cjs');
-// The matcher's default judge on its OpenRouter route (scripts/lib/news-corroboration.mjs).
-// Its Anthropic fallback is left out, so every recorded reply comes from the production model.
-const JUDGE_OPTIONS = { maxTokens: 20, temperature: 0, timeoutMs: 6_000, allowedProviders: ['openrouter'], stage: 'news-cross-wording' };
-const JUDGE_MODEL = 'google/gemini-2.5-flash';
 
 if (!process.env.OPENROUTER_API_KEY) throw new Error('OPENROUTER_API_KEY is not set');
 
@@ -103,8 +96,8 @@ for (const incident of fixture.incidents) {
     }
     const pair = /^Headline A: (.*)\nHeadline B, seen \d+h earlier: (.*)$/.exec(userPrompt);
     if (!pair) throw new Error(`unexpected judge prompt: ${userPrompt}`);
-    const reply = await callLLM(systemPrompt, userPrompt, JUDGE_OPTIONS);
-    const text = typeof reply === 'string' ? reply : reply?.content;
+    // OpenRouter only, so every recorded reply comes from the production route.
+    const text = await defaultJudge(systemPrompt, userPrompt, { allowedProviders: ['openrouter'] });
     const same = parseJudgeVerdict(text);
     if (same === null) throw new Error(`unparseable verdict ${JSON.stringify(text)}`);
     entry(titleOf(pair[1]!), titleOf(pair[2]!)).same = same;

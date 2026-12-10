@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { EmbeddingProviderError, EmbeddingTimeoutError } from '../scripts/lib/brief-embedding.mjs';
 import {
   JUDGE_DIRECT_MODEL,
+  JUDGE_MODEL,
   MATCHER_ACTIVATION_KEY,
   MATCHER_HEALTH_KEY,
   MATCHER_HEALTH_META_KEY,
@@ -20,7 +21,7 @@ import {
   matcherHealth,
   recordSightings,
 } from '../scripts/lib/news-corroboration.mjs';
-import { REWRITE_JUDGE_DIRECT_MODEL } from '../scripts/lib/news-alert-coverage.mjs';
+import { REWRITE_JUDGE_DIRECT_MODEL, REWRITE_JUDGE_MODEL } from '../scripts/lib/news-alert-coverage.mjs';
 import { __testing__ } from '../api/health.js';
 
 const llmChain = createRequire(import.meta.url)('../scripts/lib/llm-chain.cjs');
@@ -117,7 +118,7 @@ describe('cross-wording judge falls back to the Anthropic API (#11426)', () => {
     originalAnthropic = process.env.ANTHROPIC_API_KEY;
     process.env.OPENROUTER_API_KEY = 'stub-openrouter';
     process.env.ANTHROPIC_API_KEY = 'stub-anthropic';
-    calls = { openrouter: 0, anthropic: [] };
+    calls = { openrouter: [], anthropic: [] };
   });
   afterEach(() => {
     globalThis.fetch = originalFetch;
@@ -127,12 +128,17 @@ describe('cross-wording judge falls back to the Anthropic API (#11426)', () => {
     else process.env.ANTHROPIC_API_KEY = originalAnthropic;
   });
 
-  const stubFetch = ({ anthropicStatus = 200, text = '{"same": true}' } = {}) => {
+  const stubFetch = ({ openrouterStatus = 402, anthropicStatus = 200, text = '{"same": true}' } = {}) => {
     globalThis.fetch = async (url, opts = {}) => {
       const { hostname, pathname } = new URL(String(url));
       if (hostname === 'openrouter.ai' && pathname.endsWith('/chat/completions')) {
-        calls.openrouter += 1;
-        return { ok: false, status: 402, json: async () => ({}) };
+        const body = JSON.parse(String(opts.body));
+        calls.openrouter.push(body);
+        if (openrouterStatus !== 200) return { ok: false, status: openrouterStatus, json: async () => ({}) };
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: text }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 40, completion_tokens: 6, total_tokens: 46 },
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
       }
       if (hostname === 'api.anthropic.com') {
         const body = JSON.parse(String(opts.body));
@@ -149,8 +155,24 @@ describe('cross-wording judge falls back to the Anthropic API (#11426)', () => {
     };
   };
 
-  it('asks the rewrite judge\'s direct model', () => {
+  it('asks the rewrite judge\'s OpenRouter and direct models', () => {
+    assert.equal(JUDGE_MODEL, REWRITE_JUDGE_MODEL);
     assert.equal(JUDGE_DIRECT_MODEL, REWRITE_JUDGE_DIRECT_MODEL);
+  });
+
+  it('pins the OpenRouter request to Sonnet with low reasoning and strict JSON schema', async () => {
+    stubFetch({ openrouterStatus: 200 });
+    const outcomes = [];
+    const found = await crossWordingFamilies([candidate], { now: NOW, pipeline: await seeded(), embed, outcomes, log: () => {} });
+    assert.ok(found.get(candidate.title));
+    assert.equal(calls.openrouter.length, 1);
+    assert.equal(calls.anthropic.length, 0);
+    assert.equal(calls.openrouter[0].model, REWRITE_JUDGE_MODEL);
+    assert.equal(calls.openrouter[0].max_tokens, 1_000);
+    assert.deepEqual(calls.openrouter[0].reasoning, { effort: 'low' });
+    assert.equal(calls.openrouter[0].response_format?.type, 'json_schema');
+    assert.equal(calls.openrouter[0].response_format?.json_schema?.strict, true);
+    assert.deepEqual(outcomes, [{ result: 'matched' }]);
   });
 
   it('matches through the Anthropic API when OpenRouter answers 402', async () => {
@@ -158,7 +180,7 @@ describe('cross-wording judge falls back to the Anthropic API (#11426)', () => {
     const outcomes = [];
     const found = await crossWordingFamilies([candidate], { now: NOW, pipeline: await seeded(), embed, outcomes, log: () => {} });
     assert.ok(found.get(candidate.title), 'the direct reply counts');
-    assert.equal(calls.openrouter, 1);
+    assert.equal(calls.openrouter.length, 1);
     assert.equal(calls.anthropic.length, 1);
     assert.equal(calls.anthropic[0].model, REWRITE_JUDGE_DIRECT_MODEL);
     assert.equal(calls.anthropic[0].output_config.format.type, 'json_schema', 'the reply is held to bare JSON');
