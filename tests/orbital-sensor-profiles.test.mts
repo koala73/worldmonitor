@@ -13,6 +13,7 @@ import { findPasses, parseOrbitElements } from '../shared/orbital/pass-geometry.
 import type { OmmRecord } from '../shared/orbital/pass-geometry.js';
 import { decidePassTier } from '../shared/orbital/tiers.js';
 import { EXCLUDED_FAMILIES, excludedFamilyOf, inventoryCoverage } from '../scripts/orbital-inventory-coverage.mjs';
+import { GIBS_DAILY_MOSAICS } from '../src/services/orbital/archive-gibs.ts';
 
 const readFixture = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/orbital/${name}`, import.meta.url), 'utf8'));
 const { records } = readFixture('celestrak-gp-2026-11-13.json') as { records: OmmRecord[] };
@@ -45,11 +46,20 @@ describe('sensor profile inventory', () => {
     assert.equal(new Set(norad).size, norad.length);
   });
 
-  it('gives open missions a publication delay and weather sensors a daily mosaic', () => {
+  it('gives open missions a publication delay', () => {
     for (const profile of SENSOR_PROFILES) {
       if (profile.category === 'open-optical' || profile.category === 'open-radar') assert.ok((profile.archiveWaitHours ?? 0) > 0, `${profile.id} archive wait`);
-      if (profile.category === 'weather-polar') assert.equal(profile.dailyMosaic, true, `${profile.id} daily mosaic`);
     }
+  });
+
+  it('marks a daily mosaic exactly on the weather satellites whose GIBS mosaic Orbital Watch shows', () => {
+    const shown = new Set(GIBS_DAILY_MOSAICS.map((layer) => layer.noradId));
+    const marked = SENSOR_PROFILES.filter((profile) => profile.dailyMosaic === true);
+    for (const profile of marked) {
+      assert.equal(profile.category, 'weather-polar', profile.id);
+      for (const noradId of profile.noradIds) assert.ok(shown.has(noradId), `${profile.id} ${noradId} has a mosaic`);
+    }
+    assert.deepEqual(new Set(marked.flatMap((profile) => profile.noradIds)), shown);
   });
 
   it('states resolution, daylight need and archive collection on every row', () => {
@@ -73,7 +83,8 @@ describe('sensor profile inventory', () => {
     const icesat = SENSOR_PROFILES.find((profile) => profile.id === 'icesat-2');
     assert.equal(icesat?.category, 'open-lidar');
     assert.deepEqual(icesat?.noradIds, [43613]);
-    assert.deepEqual(SENSOR_PROFILES.find((profile) => profile.id === 'viirs')?.noradIds, [37849, 43013, 54234]);
+    assert.deepEqual(SENSOR_PROFILES.find((profile) => profile.id === 'viirs')?.noradIds, [37849, 43013]);
+    assert.deepEqual(SENSOR_PROFILES.find((profile) => profile.id === 'noaa-21')?.noradIds, [54234]);
   });
 
   it('waits at least the measured 95th-percentile publication lag of the quickest archive', () => {
@@ -99,7 +110,7 @@ describe('recorded CelesTrak names', () => {
     }
     assert.deepEqual(counts, {
       'sentinel-2': 3, 'sentinel-1': 3, landsat: 2, nisar: 1, 'sentinel-3': 3,
-      modis: 2, viirs: 3, metop: 2, 'fengyun-3': 5, 'icesat-2': 1,
+      modis: 2, viirs: 2, 'noaa-21': 1, metop: 2, 'fengyun-3': 5, 'icesat-2': 1,
       capella: 11, iceye: 60, umbra: 7, 'terrasar-x': 2, 'radarsat-2': 1, 'qps-sar': 12, strix: 11,
       worldview: 9, pleiades: 4, skysat: 14, blacksky: 16, superview: 7, 'jilin-1': 34,
       satellogic: 21, pelican: 10, spot: 1, 'geoeye-1': 1, tanager: 2,
@@ -196,7 +207,7 @@ describe('matchSensorProfile', () => {
   const recordedNames: Record<string, string[]> = {
     nisar: ['NISAR'],
     'sentinel-3': ['SENTINEL-3A', 'SENTINEL-3C'],
-    viirs: ['NOAA 21 (JPSS-2)'],
+    'noaa-21': ['NOAA 21 (JPSS-2)'],
     metop: ['METOP-B', 'METOP-C'],
     'fengyun-3': ['FENGYUN 3D', 'FENGYUN 3H'],
     'radarsat-2': ['RADARSAT-2'],

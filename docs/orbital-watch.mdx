@@ -29,11 +29,11 @@ Each satellite maps to a sensor profile that says what it can see and what to ex
 | Archive collection | The public archive that holds the sensor's products, or none |
 | Coverage | Where the mission acquires: for Sentinel-2 and Sentinel-1, a grid built from the archive's own scene footprints (Sentinel-1 separately for northbound and southbound passes); land and coast for Landsat and NISAR; global for every other sensor |
 | Archive wait | How long the open archive usually takes to publish a scene: 24 hours for Sentinel-2 and Sentinel-1, 235 hours for Landsat, set from the measured publication lag of the quicker archive. Sentinel-3 uses its 3-hour near-real-time delivery and NISAR uses 24 hours; Orbital Watch searches no archive for either, so their passes stop at likely imaged |
-| Daily mosaic | Whether a daily global mosaic exists for the sensor |
+| Daily mosaic | Whether Orbital Watch shows the satellite's daily global mosaic from NASA GIBS. Only MODIS on Terra and Aqua and VIIRS on Suomi NPP and NOAA-20 have one, so a NOAA-21, Metop or Fengyun-3 pass implies no image |
 
 Sensors whose profile needs daylight reach an imaging tier only when the sun is at least 5 degrees above the horizon at the point. A pass in darkness still appears in the list, as `passed-overhead`.
 
-The inventory covers 51 profiles. A satellite matches by NORAD catalog number first, then by a family name pattern. Military families such as Yaogan list their imaging satellites by NORAD number, because their names do not separate imaging satellites from signals satellites, and the name patterns never match debris. Where an operator publishes no figure, the profile marks its footprint as assumed and leaves resolution empty.
+The inventory covers 52 profiles. A satellite matches by NORAD catalog number first, then by a family name pattern. Military families such as Yaogan list their imaging satellites by NORAD number, because their names do not separate imaging satellites from signals satellites, and the name patterns never match debris. Where an operator publishes no figure, the profile marks its footprint as assumed and leaves resolution empty.
 
 `node scripts/orbital-inventory-coverage.mjs [active.json]` counts how many satellites in a CelesTrak active list each profile matches, using the recorded 2026-11-14 list when given no file. It also counts the imaging families left out on purpose and prints why: PlanetScope's roughly 110 Doves would fill every next-pass list, and other families are retired, still commissioning, spares, or geostationary imagers whose frames Orbital Watch does not read.
 
