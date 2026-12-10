@@ -84,7 +84,12 @@ describe('forecast integrity and provenance surfaces', () => {
     assert.match(docs, /deterministic, rule-based signal detectors/);
     assert.match(docs, /LLM calls do not set the numeric probability/);
     assert.match(docs, /OpenRouter `deepseek\/deepseek-v4-flash`/);
-    assert.match(docs, /OpenRouter `google\/gemini-2\.5-flash`/);
+    // The pinned critical-signals model is read from the seeder, so a model
+    // change fails here until the panel doc names the new one.
+    const criticalModel = seeder.match(/FORECAST_LLM_CRITICAL_MODEL_OPENROUTER \|\| '([^']+)'/)?.[1];
+    assert.ok(criticalModel, 'seed-forecasts.mjs must pin a default critical-signals OpenRouter model');
+    const documentedCriticalModel = docs.match(/critical-signals extraction stage[^.]*?pinned to OpenRouter `([^`]+)`/)?.[1];
+    assert.equal(documentedCriticalModel, criticalModel, 'forecast panel doc must name the pinned critical-signals model in its critical-signals sentence');
     assert.doesNotMatch(docs, /Groq/);
     assert.match(docs, /market-calibrated only when/);
     assert.match(docs, /calibration: null/);
