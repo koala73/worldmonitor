@@ -1320,7 +1320,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         for (const run of onRenderedQueue.splice(0)) run();
       }
 
-      let watchlistRule: Pick<AlertRule, 'variant' | 'enabled' | 'eventTypes' | 'tickers'> | null = null;
+      let watchlistRule: Pick<AlertRule, 'variant' | 'enabled' | 'eventTypes' | 'tickers' | 'countries'> | null = null;
       // Set by an opt-in until a scope save succeeds, so a failed save is
       // retried by the next rule save.
       let watchlistScopeNeedsInitialization = false;
@@ -1560,12 +1560,14 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                   }
                 };
                 const syncBeatChips = (): void => {
+                  beatChipsRoot.dataset.beatsLoaded = 'true';
                   for (const btn of beatChipsRoot.querySelectorAll<HTMLButtonElement>('[data-notif-beat]')) {
                     const id = btn.dataset.notifBeat as BeatId;
                     const on = activeSet.has(id);
                     btn.classList.toggle('us-notif-beat-chip--active', on);
                     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
                   }
+                  refreshScopeWarn();
                 };
                 let beatMutating = false;
                 // Bumped whenever a merge event or a saved change sets activeSet,
@@ -1757,10 +1759,15 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const currentDigestModeEl = container.querySelector<HTMLSelectElement>('#usDigestMode');
         const unscopedDigestAllowed = caps.allowUnscopedDigest
           && (currentDigestModeEl?.value ?? 'realtime') !== 'realtime';
-        const hasFollowedBeat = container.querySelector('.us-notif-beat-chip[aria-pressed="true"]') !== null;
+        const beatsRoot = container.querySelector<HTMLElement>('#usNotifBeatChips');
+        const beatsLoaded = beatsRoot?.dataset.beatsLoaded === 'true';
+        const hasFollowedBeat = beatsRoot?.querySelector('.us-notif-beat-chip[aria-pressed="true"]') !== null;
+        const existingBeatOnlyEnabled = watchlistRule?.enabled === true
+          && (!Array.isArray(watchlistRule.countries) || watchlistRule.countries.length === 0);
+        const beatsMayCoverScope = hasFollowedBeat || (!beatsLoaded && existingBeatOnlyEnabled);
         const scopeEmptyOnFreePlan = caps.requireCountryScope
           && !unscopedDigestAllowed
-          && !hasFollowedBeat
+          && !beatsMayCoverScope
           && alertRuleCountries !== undefined
           && alertRuleCountries.length === 0;
         // #10976: an off toggle the user has not set in this render is not a
