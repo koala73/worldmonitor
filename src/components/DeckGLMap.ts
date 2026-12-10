@@ -85,7 +85,7 @@ import {
   type PipelinePublicBadge,
 } from '@/shared/pipeline-evidence';
 import { getCachedPipelineRegistries } from '@/shared/pipeline-registry-store';
-import { getCachedPipelineRoutes, isApproximateRoute, loadPipelineRoutes } from '@/services/pipeline-routes';
+import { ensurePipelineRoutes, getCachedPipelineRoutes, isApproximateRoute } from '@/services/pipeline-routes';
 import {
   deriveStoragePublicBadge,
   type StorageEvidenceInput,
@@ -1059,7 +1059,6 @@ export class DeckGLMap {
   private lastCableHighlightSignature = '';
   private lastCableHealthSignature = '';
   private lastPipelineHighlightSignature = '';
-  private pipelineRoutesRequested = false;
   // Static facility catalogs filtered once per map instance (#7777). The
   // nuclear and data-center builders run on every render; a fresh .filter()
   // per render hands deck.gl a new data container each time, so the
@@ -2985,12 +2984,7 @@ export class DeckGLMap {
     // click, highlight and colour behave as before. Routes load on demand; until they land
     // every pipeline keeps its straight line, then the layer redraws once.
     const routes = getCachedPipelineRoutes();
-    if (!routes && !this.pipelineRoutesRequested) {
-      this.pipelineRoutesRequested = true;
-      void loadPipelineRoutes().then((loaded) => {
-        if (Object.keys(loaded).length > 0 && !this.destroyed) this.updateLayers();
-      });
-    }
+    if (!routes) ensurePipelineRoutes(() => { if (!this.destroyed) this.updateLayers(); });
     const routed: Array<(typeof pipelines)[number] & { approximate: boolean }> = pipelines.flatMap((p) => {
       const route = routes?.[p.id];
       if (!route) return [{ ...p, approximate: false }];

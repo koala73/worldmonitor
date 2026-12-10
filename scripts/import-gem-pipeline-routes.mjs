@@ -146,13 +146,15 @@ export function matchRoutes(features, registry, overrides = {}) {
 
   /** @type {Record<string, {accuracy: string, lines: Array<Array<[number, number]>>}>} */
   const routes = {};
-  const stats = { matched: 0, viaOverride: 0, rejectedByEndpoints: 0, noNameMatch: 0, multiplePass: 0, straightOnly: 0 };
+  const stats = { matched: 0, viaOverride: 0, incompleteOverride: 0, rejectedByEndpoints: 0, noNameMatch: 0, multiplePass: 0, straightOnly: 0 };
   /** @type {string[]} */
   const rejected = [];
   /** @type {string[]} */
   const unmatched = [];
   /** @type {Record<string, {endErrKm: number, lengthRatio: number | null}>} */
   const overrideChecks = {};
+  /** @type {Record<string, string[]>} */
+  const incompleteOverrides = {};
 
   for (const entry of registry) {
     const key = normalizeName(entry.name);
@@ -160,6 +162,10 @@ export function matchRoutes(features, registry, overrides = {}) {
     /** @type {any[]} */
     let candidates;
     if (override && override.length) {
+      // Every mapped ProjectID must still exist in this release and carry geometry. Publishing
+      // the segments that remain would draw part of the pipeline as if it were all of it.
+      const missing = override.filter((pid) => !(byProject.get(pid) ?? []).some((f) => linesOf(f.geometry).some((l) => l.length >= 2)));
+      if (missing.length) { stats.incompleteOverride++; incompleteOverrides[entry.id] = missing; continue; }
       candidates = override.flatMap((pid) => byProject.get(pid) ?? []);
     } else {
       candidates = byName.get(key) ?? [];
@@ -183,7 +189,9 @@ export function matchRoutes(features, registry, overrides = {}) {
     const rawLines = pool.flatMap((f) => linesOf(f.geometry)).filter((l) => l.length >= 2);
     if (!rawLines.length) { stats.noNameMatch++; unmatched.push(entry.id); continue; }
     const lines = rawLines.map((l) => simplifyLine(l, SIMPLIFY_TOLERANCE_DEG).map(round));
-    if (lines.every((l) => l.length <= 2)) { stats.straightOnly++; continue; }
+    // Only a single two-vertex line is a straight line the map would draw anyway. Several short
+    // pieces can still turn where they meet.
+    if (lines.length === 1 && lines[0].length <= 2) { stats.straightOnly++; continue; }
 
     const grades = pool.map((f) => ACCURACY_ORDER.indexOf(String(f.properties?.RouteAccuracy ?? '')));
     const known = grades.filter((g) => g >= 0);
@@ -201,7 +209,7 @@ export function matchRoutes(features, registry, overrides = {}) {
       };
     }
   }
-  return { routes, stats, rejected, unmatched, overrideChecks };
+  return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides };
 }
 
 function main() {
@@ -221,12 +229,13 @@ function main() {
     overrides = JSON.parse(readFileSync(resolvePath(here, 'data/pipeline-route-map.json'), 'utf8'))[fuel] ?? {};
   } catch { /* no mapping file yet */ }
   const geo = JSON.parse(readFileSync(geojsonPath, 'utf8'));
-  const { routes, stats, rejected, unmatched, overrideChecks } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
+  const { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
   console.error(`Override checks (end error km, route/registry length): ${JSON.stringify(overrideChecks)}`);
 
   const byGrade = {};
   for (const r of Object.values(routes)) byGrade[r.accuracy] = (byGrade[r.accuracy] ?? 0) + 1;
   console.error(JSON.stringify({ registry: registry.length, routed: Object.keys(routes).length, byGrade, ...stats }, null, 2));
+  if (Object.keys(incompleteOverrides).length) console.error(`Mapped ProjectIDs missing from this release (pipeline left on its straight line): ${JSON.stringify(incompleteOverrides)}`);
   if (rejected.length) console.error(`Rejected on endpoints (${rejected.length}): ${rejected.join(', ')}`);
   console.error(`No route record (${unmatched.length}): ${unmatched.join(', ')}`);
 

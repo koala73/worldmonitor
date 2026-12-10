@@ -131,10 +131,37 @@ describe('matchRoutes', () => {
     assert.equal(overrideChecks['alpha-oil-pipeline-xx'].lengthRatio, 1.5);
   });
 
+  test('an override with only some of its ProjectIDs present is left on the straight line and reported', () => {
+    const a = feature({ ProjectID: 'PA', PipelineName: 'Other A' }, bentLine(20, 10, 20.5, 10.5));
+    const { routes, stats, incompleteOverrides } = matchRoutes([a], [entry({ name: 'Curated Name' })], { 'alpha-oil-pipeline-xx': ['PA', 'PB'] });
+    assert.deepEqual(routes, {}, 'a partial route must not be published as the whole pipeline');
+    assert.equal(stats.incompleteOverride, 1);
+    assert.deepEqual(incompleteOverrides, { 'alpha-oil-pipeline-xx': ['PB'] });
+  });
+
+  test('an override whose ProjectID exists but has no geometry counts as missing', () => {
+    const a = feature({ ProjectID: 'PA', PipelineName: 'Other A' }, bentLine(20, 10, 20.5, 10.5));
+    const b = feature({ ProjectID: 'PB', PipelineName: 'Other B', RouteAccuracy: 'no route' }, null);
+    const { routes, incompleteOverrides } = matchRoutes([a, b], [entry({ name: 'Curated Name' })], { 'alpha-oil-pipeline-xx': ['PA', 'PB'] });
+    assert.deepEqual(routes, {});
+    assert.deepEqual(incompleteOverrides, { 'alpha-oil-pipeline-xx': ['PB'] });
+  });
+
+  test('keeps a route split into two-vertex pieces that bend where they meet', () => {
+    const f = {
+      type: 'Feature',
+      properties: { ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline', SegmentName: '', RouteAccuracy: 'high', LengthMergedKm: '100' },
+      geometry: { type: 'MultiLineString', coordinates: [[[20, 10], [20.5, 11]], [[20.5, 11], [21, 11]]] },
+    };
+    const { routes, stats } = matchRoutes([f], [entry()]);
+    assert.equal(stats.straightOnly, 0);
+    assert.equal(routes['alpha-oil-pipeline-xx'].lines.length, 2);
+  });
+
   test('an override naming an unknown ProjectID leaves the pipeline on its straight line', () => {
     const { routes, stats } = matchRoutes([], [entry()], { 'alpha-oil-pipeline-xx': ['P9999'] });
     assert.deepEqual(routes, {});
-    assert.equal(stats.noNameMatch, 1);
+    assert.equal(stats.incompleteOverride, 1);
   });
 });
 
@@ -172,7 +199,7 @@ describe('shipped routes file', () => {
   test('every route has valid [lon, lat] vertices and at least one real bend', () => {
     for (const [id, r] of Object.entries(routesFile.routes)) {
       assert.ok(r.lines.length >= 1, id);
-      assert.ok(r.lines.some((l) => l.length > 2), `${id} has no bend`);
+      assert.ok(r.lines.length > 1 || r.lines.some((l) => l.length > 2), `${id} has no bend`);
       for (const l of r.lines) for (const [lon, lat] of l) {
         assert.ok(lon >= -180 && lon <= 180 && lat >= -90 && lat <= 90, `${id} vertex out of range`);
       }

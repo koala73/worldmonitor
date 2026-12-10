@@ -16,33 +16,52 @@ interface RouteFile {
   routes: Record<string, PipelineRoute>;
 }
 
-let cached: Record<string, PipelineRoute> | null = null;
-let pending: Promise<Record<string, PipelineRoute>> | null = null;
+type RouteModule = { default: unknown };
 
-/** Routes already loaded, or null before the first load completes. */
-export function getCachedPipelineRoutes(): Record<string, PipelineRoute> | null {
-  return cached;
-}
+const MAX_LOAD_ATTEMPTS = 3;
 
 /**
- * Load the route files once. A failed load resolves to an empty set so the map keeps its
- * straight lines; the next call retries.
+ * A loader that fetches the route files once and tells the caller when they arrive. A failed
+ * download is retried by a later `ensure` call (a later render or layer toggle), up to
+ * `maxAttempts`, so one dropped request does not leave the map on straight lines for good
+ * while a persistent failure cannot retry on every render.
  */
-export function loadPipelineRoutes(): Promise<Record<string, PipelineRoute>> {
-  if (cached) return Promise.resolve(cached);
-  if (!pending) {
-    pending = Promise.all([import('@/data/pipeline-routes-oil.json')])
-      .then((files) => {
-        const merged: Record<string, PipelineRoute> = {};
-        for (const f of files) Object.assign(merged, (f.default as unknown as RouteFile).routes);
-        cached = merged;
-        return merged;
-      })
-      .catch(() => ({}) as Record<string, PipelineRoute>)
-      .finally(() => { pending = null; });
-  }
-  return pending;
+export function createPipelineRoutesLoader(
+  importFiles: () => Promise<RouteModule[]>,
+  maxAttempts: number = MAX_LOAD_ATTEMPTS,
+) {
+  let cached: Record<string, PipelineRoute> | null = null;
+  let pending: Promise<void> | null = null;
+  let attempts = 0;
+
+  return {
+    /** Routes already loaded, or null before a load has succeeded. */
+    getCached: (): Record<string, PipelineRoute> | null => cached,
+
+    /** Start a load if none is running or done; `onLoaded` runs once if this call's load succeeds. */
+    ensure(onLoaded: () => void): void {
+      if (cached || pending || attempts >= maxAttempts) return;
+      attempts++;
+      pending = importFiles()
+        .then((files) => {
+          const merged: Record<string, PipelineRoute> = {};
+          for (const f of files) Object.assign(merged, (f.default as RouteFile).routes);
+          cached = merged;
+          onLoaded();
+        })
+        .catch(() => { /* leave the cache empty; a later ensure() may retry */ })
+        .finally(() => { pending = null; });
+    },
+
+    /** Resolves when the load in flight, if any, has finished. */
+    settled: (): Promise<void> => pending ?? Promise.resolve(),
+  };
 }
+
+const loader = createPipelineRoutesLoader(() => Promise.all([import('@/data/pipeline-routes-oil.json')]));
+
+export const getCachedPipelineRoutes = loader.getCached;
+export const ensurePipelineRoutes = loader.ensure;
 
 /** Accuracy grades GEM marks as approximate. The map draws these fainter. */
 export function isApproximateRoute(accuracy: string): boolean {
