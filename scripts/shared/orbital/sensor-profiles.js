@@ -623,7 +623,9 @@ export const SENSOR_PROFILES = Object.freeze([
     category: 'government-radar',
     noradIds: [39766, 60182],
     namePatterns: ['^ALOS-[24]( \\(DAICHI-[24]\\))?$'],
-    footprint: { kind: 'steerable', lookAngleDeg: [8, 70] },
+    // PALSAR-2 and -3 look left or right at 8 to 70 degrees incidence, which is
+    // 7.3 to 58.8 degrees off nadir from 628 km.
+    footprint: { kind: 'steerable', lookAngleDeg: [7.3, 58.8] },
     resolutionM: 1,
     daylight: false,
     archive: null,
