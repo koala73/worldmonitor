@@ -267,6 +267,7 @@ function loadRelay(store: SortedSets, bound: { recordSightings: unknown; crossWo
   return {
     published,
     relayComputeImportanceScore: vm.runInContext('relayComputeImportanceScore', context),
+    primaryCountryCodeFor: (title: string) => vm.runInContext('notifyPolicy.primaryNewsCountryCode(countriesNamedInHeadline(title))', Object.assign(context, { title })) as string | null,
     readObservedPublishers: vm.runInContext('readObservedPublishers', context),
     crossWordingFamilies: vm.runInContext('crossWordingFamilies', context),
     newClassifyCycle: () => vm.runInContext('crossWordingChecksLeft = CROSS_WORDING_MAX_CHECKS', context),
@@ -468,28 +469,44 @@ function reachOf(event: Record<string, any>): { reaches: Reach; dropReason: stri
   return { reaches: 'none', dropReason };
 }
 
+interface ModeledSubscriber {
+  id: string;
+  rule: { variant: string; sensitivity: string; digestMode: string; eventTypes: string[]; countries?: string[] };
+}
+
 /**
  * The notification relay's repeat check (checkAlertRewrite, then
- * finishAlertRewrite) for the edition's one realtime subscriber. Returns the
- * earlier alert it already had, or null when the alert is delivered, in which
- * case the alert becomes an anchor for it.
+ * finishAlertRewrite) for every modeled subscriber whose rule accepts the
+ * event (the edition's global subscriber plus any country-scoped subscribers
+ * modeled for the incident). Returns the earlier alert the primary subscriber
+ * for `reach` already had, or null when delivered.
  */
 async function checkRepeat(
   event: Record<string, any>,
   now: number,
+  reach: Reach,
+  modeledSubscribers: ModeledSubscriber[],
   { pipeline, embed, judge, deadlineMs }: { pipeline: SortedSets['pipeline']; embed: Embed; judge: Judge; deadlineMs?: number },
 ): Promise<{ repeatOf: string | null; repeatCheckError: string | null }> {
   if (!rewrite.rewriteCheckApplies(event)) return { repeatOf: null, repeatCheckError: null };
-  const subscriber = `replay-subscriber:${event.variant}`;
+  const matchingIds = modeledSubscribers
+    .filter((sub) => ruleDropReason(sub.rule, event) === null)
+    .map((sub) => sub.id);
+  if (!matchingIds.length) return { repeatOf: null, repeatCheckError: null };
   const decision = await rewrite.findRewriteAnchor(event, { now, pipeline, embed, judge, ...(deadlineMs ? { deadlineMs } : {}) });
   const matched = decision.anchor && decision.anchorIds?.length === 1 ? decision.anchor.id : null;
   const alreadyAlerted = decision.anchor
-    ? await rewrite.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, [subscriber], { now, pipeline })
+    ? await rewrite.usersAlertedFor(decision.anchorIds ?? decision.anchor.id, matchingIds, { now, pipeline })
     : new Set<string>();
   if (matched) await rewrite.mergeStoryCoverage(event, matched, pipeline);
   const repeatCheckError = decision.error ?? null;
-  if (alreadyAlerted.has(subscriber)) return { repeatOf: decision.anchor!.title, repeatCheckError };
-  await rewrite.recordAlertAnchor(event, [subscriber], { now, pipeline, matchedAnchorId: matched });
+  const reached = matchingIds.filter((id) => !alreadyAlerted.has(id));
+  if (reached.length) await rewrite.recordAlertAnchor(event, reached, { now, pipeline, matchedAnchorId: matched });
+  const country = event.payload?.primaryCountryCode;
+  const primarySub = reach === 'realtime'
+    ? `replay-subscriber:${event.variant}`
+    : `replay-local-subscriber:${event.variant}:${country}`;
+  if (alreadyAlerted.has(primarySub)) return { repeatOf: decision.anchor!.title, repeatCheckError };
   return { repeatOf: null, repeatCheckError };
 }
 
@@ -511,6 +528,27 @@ export async function replayIncident(
   const relay = loadRelay(store, bound);
   const rewriteOpts = { pipeline: store.pipeline, embed, judge, ...(deadlineMs ? { deadlineMs } : {}) };
   const ordered = [...incident.wordings].sort((a, b) => Date.parse(a.seenAt) - Date.parse(b.seenAt));
+  // Register each edition's global subscriber plus one country-scoped
+  // subscriber for every primary country that appears in that edition's
+  // wordings, so global alerts record receipts for country-scoped rules too
+  // (matching scripts/notification-relay.cjs eventMatchesDeliveryScope).
+  const subscribersByVariant = new Map<string, ModeledSubscriber[]>();
+  const countriesByVariant = new Map<string, Set<string>>();
+  for (const w of ordered) {
+    if (!countriesByVariant.has(w.variant)) countriesByVariant.set(w.variant, new Set());
+    const cc = relay.primaryCountryCodeFor(w.title);
+    if (cc) countriesByVariant.get(w.variant)!.add(cc);
+  }
+  for (const [variant, countries] of countriesByVariant) {
+    const baseRule = { variant, sensitivity: 'critical', digestMode: 'realtime', eventTypes: [] };
+    subscribersByVariant.set(variant, [
+      { id: `replay-subscriber:${variant}`, rule: baseRule },
+      ...[...countries].map((country) => ({
+        id: `replay-local-subscriber:${variant}:${country}`,
+        rule: { ...baseRule, countries: [country] },
+      })),
+    ]);
+  }
   const built: ReturnType<typeof parsedItem>[] = [];
   const results: Replayed[] = [];
   for (const wording of ordered) {
@@ -541,12 +579,9 @@ export async function replayIncident(
       });
       const event = relay.published[0];
       const reach = event ? reachOf(event) : { reaches: 'none' as const, dropReason: 'unpublished' };
-      // Production also checks a copy that reaches only country-scoped rules,
-      // and that check adds anchors and merges coverage. The replay has no such
-      // subscriber, so a local copy fails here until one is modelled.
-      const repeat = reach.reaches === 'realtime'
-        ? await checkRepeat(event!, at, rewriteOpts)
-        : { repeatOf: null, repeatCheckError: reach.reaches === 'local' ? 'local reach: the replay does not model the repeat check for country-scoped rules' : null };
+      const repeat = reach.reaches === 'realtime' || reach.reaches === 'local'
+        ? await checkRepeat(event!, at, reach.reaches, subscribersByVariant.get(event!.variant) ?? [], rewriteOpts)
+        : { repeatOf: null, repeatCheckError: null };
       results.push({
         wording,
         loggedInputsScore,
