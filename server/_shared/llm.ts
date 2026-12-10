@@ -611,7 +611,13 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
         activeController = new AbortController();
         const timeoutId = setTimeout(() => activeController?.abort(), timeoutMs);
         if (clientSignal?.aborted) { clearTimeout(timeoutId); break; }
-        clientSignal?.addEventListener('abort', () => activeController?.abort(), { once: true });
+        const onClientAbort = () => activeController?.abort();
+        clientSignal?.addEventListener('abort', onClientAbort, { once: true });
+        const cleanupAttempt = () => {
+          clearTimeout(timeoutId);
+          clientSignal?.removeEventListener('abort', onClientAbort);
+        };
+        const isClientAborted = () => streamClosed || Boolean(clientSignal?.aborted);
 
         const t0 = Date.now();
         const fallbackIndex = attemptIndex;
@@ -646,14 +652,13 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
                 onProviderAccepted?.();
               },
             })) {
-              if (streamClosed) break;
+              if (isClientAborted()) break;
               hasContent = true;
               emit({ delta });
             }
-            clearTimeout(timeoutId);
-            if (streamClosed) {
-              if (hasContent) record(false, 'truncated');
-              await flushLlmEvents(events);
+            cleanupAttempt();
+            if (isClientAborted()) {
+              await closeAndFlush();
               return;
             }
             if (hasContent) {
@@ -690,7 +695,7 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
 
           if (!resp.ok || !resp.body) {
             const errBody = await readBoundedErrorBody(resp, 300).catch(() => '');
-            clearTimeout(timeoutId);
+            cleanupAttempt();
             console.warn(`[llm-stream:${providerName}] HTTP ${resp.status} model=${creds.model} body=${errBody}`);
             // The body already told us whether the MODEL was rejected; feeding
             // it back is what stops the next request re-sending the prompt.
@@ -726,7 +731,7 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
             return {};
           };
 
-          while (!streamClosed && !providerDone) {
+          while (!isClientAborted() && !providerDone) {
             const { done, value } = await reader.read();
             if (done) break;
             buf += decoder.decode(value, { stream: true });
@@ -742,17 +747,16 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
             }
           }
           let eofDelta: string | undefined;
-          // A terminal frame can arrive while the provider still holds the connection open.
-          if (providerDone) void reader.cancel().catch(() => {});
-          if (!streamClosed && !providerDone) {
+          // A terminal frame or client disconnect can arrive while the provider still holds the connection open.
+          if (providerDone || isClientAborted()) void reader.cancel().catch(() => {});
+          if (!isClientAborted() && !providerDone) {
             buf += decoder.decode();
             if (buf) eofDelta = parseLine(buf).delta;
           }
-          clearTimeout(timeoutId);
+          cleanupAttempt();
 
-          if (streamClosed) {
-            if (hasContent) record(false, 'truncated');
-            await flushLlmEvents(events);
+          if (isClientAborted()) {
+            await closeAndFlush();
             return;
           }
 
@@ -775,7 +779,11 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
         } catch (err) {
           // sentry-coverage-ok: provider failures are expected fallback signals;
           // record() emits the bounded per-attempt telemetry before the chain continues.
-          clearTimeout(timeoutId);
+          cleanupAttempt();
+          if (isClientAborted()) {
+            await closeAndFlush();
+            return;
+          }
           if (hasContent) {
             const isLength = err instanceof AnthropicIncompleteError
               || (finishReason !== null && TOKEN_LIMIT_FINISH_REASONS.has(finishReason));
@@ -783,7 +791,6 @@ export function callLlmReasoningStream(opts: LlmStreamOptions): ReadableStream<U
             await closeAndFlush();
             return;
           }
-          if (streamClosed) { await flushLlmEvents(events); return; }
           console.warn(`[llm-stream:${providerName}] ${(err as Error).message}`);
           const name = (err as Error).name;
           const apiError = providerName === 'anthropic' ? getAnthropicErrorStatus(err) : null;
