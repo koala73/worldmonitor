@@ -1,7 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import Module, { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+const __dirname = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 process.env.UPSTASH_REDIS_REST_URL ??= 'https://stub.upstash.io';
 process.env.UPSTASH_REDIS_REST_TOKEN ??= 'stub-token';
@@ -14,6 +18,7 @@ Module._load = function patchedLoad(request, parent, ...rest) {
   return originalLoad.call(this, request, parent, ...rest);
 };
 const {
+  BEAT_ID_SET,
   classifyStoryBeats,
   classifyEventBeats,
   eventMatchesBeatScope,
@@ -26,7 +31,11 @@ const {
   reorderForFollowedBias,
   composeBriefFromDigestStories,
 } = await import('../scripts/lib/brief-compose.mjs');
-const { eventMatchesDeliveryScope } = require('../scripts/notification-relay.cjs');
+const {
+  eventMatchesDeliveryScope,
+  shouldNotify,
+} = require('../scripts/notification-relay.cjs');
+const { BEAT_IDS, FREE_TIER_BEAT_LIMIT } = await import('../shared/beats.ts');
 
 describe('Horizontal beats delivery — beat classifier', () => {
   it('classifies digest stories across all 6 flagship beats via category and keywords', () => {
@@ -63,9 +72,13 @@ describe('Horizontal beats delivery — beat classifier', () => {
       classifyStoryBeats({ category: 'economic', primaryTitle: 'Quarterly outlook revised' }),
       ['macro'],
     );
-    // Avoids false positives and ignores inherited Object.prototype keys
+    // Avoids false positives (including non-cyber infrastructure) and ignores inherited Object.prototype keys
     assert.deepEqual(
       classifyStoryBeats({ category: 'general', primaryTitle: 'Local museum opens renaissance exhibition' }),
+      [],
+    );
+    assert.deepEqual(
+      classifyStoryBeats({ category: 'infrastructure', primaryTitle: 'Train derailment in Ohio' }),
       [],
     );
     assert.deepEqual(
@@ -74,6 +87,16 @@ describe('Horizontal beats delivery — beat classifier', () => {
     );
     assert.deepEqual(
       classifyEventBeats({ eventType: 'toString', payload: { category: '__proto__' } }),
+      [],
+    );
+    // Unknown event types never fall through to keyword matching
+    assert.deepEqual(
+      classifyEventBeats({ eventType: 'weather_alert', payload: { title: 'Ransomware warning issued' } }),
+      [],
+    );
+    // Single-stock market_alert without macro keywords does not classify as macro
+    assert.deepEqual(
+      classifyEventBeats({ eventType: 'market_alert', payload: { title: 'ACME Corp drops 5% after earnings' } }),
       [],
     );
   });
@@ -85,9 +108,9 @@ describe('Horizontal beats delivery — beat classifier', () => {
     assert.deepEqual(
       classifyEventBeats({
         eventType: 'market_alert',
-        payload: { title: 'Brent crude oil spikes 7% on refinery fire' },
+        payload: { title: 'Brent crude oil spikes 7% on refinery fire and inflation fears' },
       }),
-      ['macro', 'energy'],
+      ['energy', 'macro'],
     );
     assert.deepEqual(
       classifyEventBeats({
@@ -186,6 +209,47 @@ describe('Horizontal beats delivery — digest brief composer bias', () => {
     assert.match(envelope.data.stories[0].headline, /earthquake/i);
     assert.match(envelope.data.stories[1].headline, /Brent crude/i);
     assert.match(envelope.data.stories[2].headline, /Parliament debates/i);
+
+    // Followed-country tiebreak also lifts lower-scored followed country in same lane (#7).
+    const countryEnvelope = composeBriefFromDigestStories(
+      { userId: 'user_country_e2e', sensitivity: 'high', digestTimezone: 'UTC' },
+      digestStories,
+      { clusters: 3, multiSource: 3, critical: 1, high: 2, sources: 3, regions: 3 },
+      { nowMs: Date.parse('2026-12-10T08:00:00Z'), followedCountries: ['SA'] },
+    );
+    assert.match(countryEnvelope.data.stories[0].headline, /earthquake/i);
+    assert.match(countryEnvelope.data.stories[1].headline, /Brent crude/i);
+
+    // When synthesis.rankedStoryHashes is supplied, LLM editorial ranking still wins (#7).
+    const llmEnvelope = composeBriefFromDigestStories(
+      { userId: 'user_llm_e2e', sensitivity: 'high', digestTimezone: 'UTC' },
+      digestStories,
+      { clusters: 3, multiSource: 3, critical: 1, high: 2, sources: 3, regions: 3 },
+      {
+        nowMs: Date.parse('2026-12-10T08:00:00Z'),
+        followedBeats: ['energy'],
+        synthesis: {
+          rankedStoryHashes: ['hash_crit', 'hash_unfollowed_80', 'hash_energy_79'],
+        },
+      },
+    );
+    assert.match(llmEnvelope.data.stories[0].headline, /earthquake/i);
+    assert.match(llmEnvelope.data.stories[1].headline, /Parliament debates/i);
+    assert.match(llmEnvelope.data.stories[2].headline, /Brent crude/i);
+  });
+});
+
+describe('Horizontal beats delivery — shared/beats.ts parity (#3)', () => {
+  it('keeps CJS/MJS beat lists and free limits in exact sync with shared/beats.ts', () => {
+    assert.deepEqual([...BEAT_ID_SET].sort(), [...BEAT_IDS].sort());
+    assert.equal(FREE_DELIVERY_MAX_BEATS, FREE_TIER_BEAT_LIMIT);
+    const seederSrc = readFileSync(
+      resolve(__dirname, '..', 'scripts', 'seed-digest-notifications.mjs'),
+      'utf8',
+    );
+    const match = seederSrc.match(/const FREE_TIER_BEAT_LIMIT\s*=\s*(\d+)/);
+    assert.ok(match, 'seed-digest-notifications.mjs must declare FREE_TIER_BEAT_LIMIT');
+    assert.equal(Number(match[1]), FREE_TIER_BEAT_LIMIT);
   });
 });
 
@@ -204,7 +268,7 @@ describe('Horizontal beats delivery — realtime relay scope & free-tier clamp',
     });
   });
 
-  it('admits TIER_LOCAL events in eventMatchesDeliveryScope when rule.followedBeats matches even with no countries', () => {
+  it('admits TIER_LOCAL events via followedBeats only when rule.countries is empty (fail-closed Country Scope)', () => {
     const cyberEvent = {
       eventType: 'cyber_threat',
       severity: 'critical',
@@ -216,10 +280,49 @@ describe('Horizontal beats delivery — realtime relay scope & free-tier clamp',
       eventMatchesDeliveryScope(cyberEvent, { countries: [], followedBeats: ['cyber'] }),
       true,
     );
+    // Populated country scope is opt-in narrowing: followedBeats must NOT override it.
+    assert.equal(
+      eventMatchesDeliveryScope(cyberEvent, { countries: ['US'], followedBeats: ['cyber'] }),
+      false,
+    );
     assert.equal(
       eventMatchesDeliveryScope(cyberEvent, { countries: ['US'], followedBeats: ['shipping'] }),
       false,
     );
+  });
+
+  it('does not grant the 78 local-news bar to a beat-only rule for an unchosen country (#5)', () => {
+    const prev = process.env.IMPORTANCE_SCORE_LIVE;
+    process.env.IMPORTANCE_SCORE_LIVE = '1';
+    try {
+      const sudanConflictNews = {
+        eventType: 'rss_alert',
+        severity: 'critical',
+        payload: {
+          primaryCountryCode: 'SD',
+          importanceScore: 79,
+          title: 'Heavy artillery shelling reported in Khartoum',
+        },
+      };
+      const beatOnlyRule = {
+        countries: [],
+        followedBeats: ['conflict'],
+        eventTypes: [],
+        sensitivity: 'critical',
+        digestMode: 'realtime',
+      };
+      const countryScopedRule = {
+        countries: ['SD'],
+        eventTypes: [],
+        sensitivity: 'critical',
+        digestMode: 'realtime',
+      };
+      assert.equal(shouldNotify(beatOnlyRule, sudanConflictNews), false);
+      assert.equal(shouldNotify(countryScopedRule, sudanConflictNews), true);
+    } finally {
+      if (prev === undefined) delete process.env.IMPORTANCE_SCORE_LIVE;
+      else process.env.IMPORTANCE_SCORE_LIVE = prev;
+    }
   });
 });
 

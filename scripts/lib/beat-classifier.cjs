@@ -49,7 +49,6 @@ const CATEGORY_TO_BEATS = Object.assign(Object.create(null), {
   sanctions: ['conflict'],
   cyber: ['cyber'],
   cybersecurity: ['cyber'],
-  infrastructure: ['cyber'],
   telecom: ['cyber'],
   economy: ['macro'],
   economic: ['macro'],
@@ -62,12 +61,12 @@ const CATEGORY_TO_BEATS = Object.assign(Object.create(null), {
 });
 
 const BEAT_KEYWORD_PATTERNS = {
-  energy: /\b(crude oil|oil price|oil supply|oil export|oil production|brent|wti|opec\+?|lng|natural gas|gas pipeline|oil pipeline|pipeline outage|refinery|power grid|grid outage|blackout|strategic petroleum reserve|\bspr\b|uranium|nuclear plant|energy disruption)\b/i,
+  energy: /\b(crude oil|oil price|oil supply|oil export|oil production|brent|wti|opec\+?|lng|natural gas|gas pipeline|oil pipeline|pipeline outage|refinery|power grid|grid outage|blackout|strategic petroleum reserve|uranium|nuclear plant|energy disruption)\b/i,
   shipping: /\b(strait of hormuz|bab el-mandeb|suez canal|panama canal|strait of malacca|red sea|oil tanker|lng tanker|tanker|container ship|cargo ship|maritime|chokepoint|port congestion|port disruption|ukmto|shipping lane|freight rate|merchant vessel|vessel attack)\b/i,
-  commodities: /\b(copper|lithium|cobalt|rare earth|critical mineral|wheat export|grain corridor|fertilizer|supply chain|export ban|tariff|iron ore|aluminum|aluminium|nickel|potash|food price|commodity price|physical premium|semiconductor shortage)\b/i,
-  conflict: /\b(airstrike|air strike|missile|drone strike|artillery|ceasefire|incursion|notam|airspace closed|airspace closure|military surge|troop deployment|sanctions|ballistic|warship|frontline|shelling|armed clash|escalat\w* conflict)\b/i,
+  commodities: /\b(copper|lithium|cobalt|rare earth|critical mineral|wheat export|grain corridor|fertilizer|supply chain|export ban|trade tariff|import tariff|tariffs on|iron ore|aluminum|aluminium|nickel|potash|food price|commodity price|physical premium|semiconductor shortage)\b/i,
+  conflict: /\b(airstrike|air strike|ballistic missile|cruise missile|missile strike|missile attack|missile launch|drone strike|artillery|ceasefire|incursion|notam|airspace closed|airspace closure|military surge|troop deployment|sanctions package|new sanctions|sanctions imposed|warship|frontline|shelling|armed clash|escalat\w* conflict)\b/i,
   cyber: /\b(ransomware|cyberattack|cyber attack|zero-day|0-day|cve-\d{4}-\d+|subsea cable|undersea cable|bgp hijack|bgp outage|internet outage|ddos|data breach|critical infrastructure hack|cloud outage|state-sponsored hack|apt\d+)\b/i,
-  macro: /\b(federal reserve|\bfed\b rate|\becb\b|bank of japan|interest rate|rate hike|rate cut|inflation|\bcpi\b|sovereign debt|bond yield|treasury yield|currency crisis|devaluation|\bimf\b|recession|\bgdp\b|central bank|capital flight|fx reserves)\b/i,
+  macro: /\b(federal reserve|fed rate|european central bank|ecb rate|bank of japan|interest rate|rate hike|rate cut|inflation|cpi inflation|core cpi|sovereign debt|bond yield|treasury yield|currency crisis|devaluation|imf bailout|imf loan|recession|gdp contraction|gdp growth|central bank|capital flight|fx reserves)\b/i,
 };
 
 const EVENT_TYPE_TO_BEATS = Object.assign(Object.create(null), {
@@ -80,8 +79,15 @@ const EVENT_TYPE_TO_BEATS = Object.assign(Object.create(null), {
   notam_closure: ['conflict'],
   aviation_closure: ['conflict'],
   aviation_traffic_collapse: ['conflict'],
-  market_alert: ['macro'],
 });
+
+const KEYWORD_CLASSIFIED_EVENT_TYPES = new Set([
+  'rss_alert',
+  'keyword_spike',
+  'hotspot_escalation',
+  'intelligence_finding',
+  'market_alert',
+]);
 
 function normalizeBeatId(value) {
   if (typeof value !== 'string') return null;
@@ -152,16 +158,9 @@ function classifyEventBeats(event) {
       if (id) matched.add(id);
     }
 
-    // For news, findings, market alerts (e.g. crude oil / copper), and regional/china signals,
-    // also match via category + headline/body keywords.
-    if (
-      !mapped ||
-      eventType === 'market_alert' ||
-      eventType === 'rss_alert' ||
-      eventType === 'keyword_spike' ||
-      eventType === 'hotspot_escalation' ||
-      eventType === 'intelligence_finding'
-    ) {
+    // Only run keyword/category classification on explicit news, finding, and
+    // market_alert event types (never fall through on unknown event types).
+    if (KEYWORD_CLASSIFIED_EVENT_TYPES.has(eventType)) {
       const textBeats = classifyStoryBeats({
         category: payload.category,
         title: payload.title,

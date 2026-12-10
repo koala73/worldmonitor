@@ -1636,8 +1636,12 @@ function eventMatchesDeliveryScope(event, rule) {
   if (event?.userId) return eventMatchesCountryScope(event, rule);
   const { tier, country } = resolveDeliveryTier(event);
   if (tier === TIER_GLOBAL || tier === TIER_OPT_IN) return true;
-  if (eventMatchesBeatScope(event, rule?.followedBeats)) return true;
-  if (!Array.isArray(rule.countries) || rule.countries.length === 0) return false;
+  // Country scope is opt-in narrowing (CONCEPTS.md — fail closed): when the
+  // rule explicitly lists countries, a followed beat never overrides them.
+  // Beat matching applies only when the rule has no country restriction.
+  if (!Array.isArray(rule.countries) || rule.countries.length === 0) {
+    return eventMatchesBeatScope(event, rule?.followedBeats);
+  }
   if (typeof event?.eventType === 'string' && event.eventType.startsWith('regional_')) {
     return regionalEventMatchesCountryScope(event, rule);
   }
@@ -1764,11 +1768,14 @@ function webPushTagFor(event, userId) {
     : `${event.eventType}:${userId}`;
 }
 
-// A local news story reaches only rules scoped to its country
-// (eventMatchesDeliveryScope), and those rules get their own bar.
+// A local news story gets the lower 78 importance bar ONLY for rules that
+// explicitly listed its country (never via a beat-only scope).
 function isLocalNewsForRule(rule, event) {
   const { tier, country } = resolveDeliveryTier(event);
-  return tier === TIER_LOCAL && country != null && !event.userId && eventMatchesDeliveryScope(event, rule);
+  if (tier !== TIER_LOCAL || country == null || event.userId) return false;
+  if (!Array.isArray(rule?.countries) || rule.countries.length === 0) return false;
+  const normalized = normalizeEventCountryCode(country);
+  return normalized !== null && rule.countries.includes(normalized);
 }
 
 function shouldNotify(rule, event) {
