@@ -9,8 +9,8 @@ import {
   matchSensorProfile,
 } from '../shared/orbital/sensor-profiles.js';
 
-import { findPasses, parseOrbitElements } from '../shared/orbital/pass-geometry.js';
-import type { OmmRecord } from '../shared/orbital/pass-geometry.js';
+import { findPasses, footprintBand, parseOrbitElements } from '../shared/orbital/pass-geometry.js';
+import type { OmmRecord, Pass } from '../shared/orbital/pass-geometry.js';
 import { decidePassTier } from '../shared/orbital/tiers.js';
 import { EXCLUDED_FAMILIES, excludedFamilyOf, inventoryCoverage } from '../scripts/orbital-inventory-coverage.mjs';
 import { GIBS_DAILY_MOSAICS } from '../src/services/orbital/archive-gibs.ts';
@@ -98,6 +98,71 @@ describe('sensor profile inventory', () => {
       assert.ok(profile.archiveWaitHours! >= measured, `${id} waits ${profile.archiveWaitHours} h, measured ${measured} h`);
     }
     assert.equal(SENSOR_PROFILES.find((p) => p.id === 'landsat')!.archiveWaitHours, publicationLag.landsat!.waitHours, 'Landsat is set from the measurement');
+  });
+
+  it('assigns the expected past-pass tier to every new sensor family', () => {
+    const expectedTiers: Record<string, string> = {
+      nisar: 'likely-imaged',
+      'sentinel-3': 'likely-imaged',
+      'noaa-21': 'passed-overhead',
+      metop: 'passed-overhead',
+      'fengyun-3': 'passed-overhead',
+      'radarsat-2': 'within-reach',
+      'qps-sar': 'within-reach',
+      strix: 'within-reach',
+      satellogic: 'within-reach',
+      pelican: 'within-reach',
+      spot: 'within-reach',
+      'geoeye-1': 'within-reach',
+      tanager: 'within-reach',
+      cbers: 'within-reach',
+      resourcesat: 'within-reach',
+      'resurs-p': 'within-reach',
+      rcm: 'within-reach',
+      alos: 'within-reach',
+      saocom: 'within-reach',
+      // ICESat-2 is open-lidar (not in OPEN), so past passes report passed-overhead rather than likely-imaged.
+      'icesat-2': 'passed-overhead',
+    };
+    const nowMs = Date.parse('2026-11-14T12:00:00Z');
+    const daylightPass = {
+      timeMs: nowMs - 3_600_000,
+      inFootprint: true,
+      sunElevationDeg: 35,
+      coverage: true,
+    } as Pass;
+
+    for (const [id, expectedKind] of Object.entries(expectedTiers)) {
+      const profile = SENSOR_PROFILES.find((p) => p.id === id);
+      assert.ok(profile, `profile ${id} exists`);
+      assert.equal(
+        decidePassTier(daylightPass, profile, { status: 'unanswered' }, nowMs).kind,
+        expectedKind,
+        `${id} past pass tier`,
+      );
+    }
+  });
+
+  it('keeps converted SAR incidence bands and Sentinel-3 tilted swath inside their real ground reach', () => {
+    const alos = SENSOR_PROFILES.find((p) => p.id === 'alos')!;
+    const alosBand = footprintBand(alos.footprint, 628);
+    assert.ok(Math.abs(alosBand.nearKm - 80.5) < 2, `ALOS near edge ${alosBand.nearKm.toFixed(1)} km`);
+    assert.ok(Math.abs(alosBand.farKm - 1245) < 5, `ALOS far edge ${alosBand.farKm.toFixed(1)} km (not ~2743 km horizon)`);
+
+    const s3 = SENSOR_PROFILES.find((p) => p.id === 'sentinel-3')!;
+    const s3Band = footprintBand(s3.footprint, 815);
+    assert.equal(s3Band.nearKm, 0);
+    assert.equal(s3Band.farKm, 335, 'Sentinel-3 east-half symmetric reach stays 335 km (not 635 km)');
+
+    const r2 = SENSOR_PROFILES.find((p) => p.id === 'radarsat-2')!;
+    const r2Band = footprintBand(r2.footprint, 798);
+    assert.ok(Math.abs(r2Band.nearKm - 256) < 3, `RADARSAT-2 near edge ${r2Band.nearKm.toFixed(1)} km`);
+    assert.ok(Math.abs(r2Band.farKm - 764) < 5, `RADARSAT-2 far edge ${r2Band.farKm.toFixed(1)} km (not ~1015 km)`);
+
+    const rcm = SENSOR_PROFILES.find((p) => p.id === 'rcm')!;
+    const rcmBand = footprintBand(rcm.footprint, 600);
+    assert.ok(Math.abs(rcmBand.nearKm - 198) < 3, `RCM near edge ${rcmBand.nearKm.toFixed(1)} km`);
+    assert.ok(Math.abs(rcmBand.farKm - 599) < 5, `RCM far edge ${rcmBand.farKm.toFixed(1)} km (not ~742 km)`);
   });
 });
 

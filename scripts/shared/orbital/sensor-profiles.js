@@ -285,7 +285,8 @@ export const SENSOR_PROFILES = Object.freeze([
     category: 'commercial-radar',
     noradIds: [32382],
     namePatterns: ['^RADARSAT-2$'],
-    footprint: { kind: 'steerable', lookAngleDeg: [20, 49] },
+    // Published nominal 20 to 49 degrees incidence, which is 17.7 to 42.1 degrees off nadir from 798 km.
+    footprint: { kind: 'steerable', lookAngleDeg: [17.7, 42.1] },
     resolutionM: 3,
     daylight: false,
     archive: null,
@@ -299,6 +300,7 @@ export const SENSOR_PROFILES = Object.freeze([
     category: 'commercial-radar',
     noradIds: [],
     namePatterns: ['^QPS-SAR-\\d+'],
+    // Published off-nadir angle range (left or right).
     footprint: { kind: 'steerable', lookAngleDeg: [15, 50] },
     resolutionM: 0.46,
     daylight: false,
@@ -313,6 +315,7 @@ export const SENSOR_PROFILES = Object.freeze([
     category: 'commercial-radar',
     noradIds: [],
     namePatterns: ['^STRIX-\\d+$'],
+    // Published off-nadir angle range (left or right).
     footprint: { kind: 'steerable', lookAngleDeg: [15, 45] },
     resolutionM: 0.46,
     daylight: false,
@@ -565,7 +568,7 @@ export const SENSOR_PROFILES = Object.freeze([
     category: 'government-optical',
     noradIds: [40336, 44883],
     namePatterns: ['^CBERS 4A?$'],
-    // CBERS-4A's 2 m WPM swath; CBERS-4's 20 m MUXCam is wider at 120 km.
+    // CBERS-4A's 2 m WPM swath (finest in the family); CBERS-4 carries 5 m PAN (60 km) and 20 m MUXCam (120 km).
     footprint: { kind: 'nadir-swath', swathKm: 92 },
     resolutionM: 2,
     daylight: true,
@@ -612,7 +615,8 @@ export const SENSOR_PROFILES = Object.freeze([
     category: 'government-radar',
     noradIds: [44322, 44323, 44324],
     namePatterns: ['^RCM-\\d+$'],
-    footprint: { kind: 'steerable', lookAngleDeg: [20, 49] },
+    // Published nominal 20 to 49 degrees incidence, which is 18.2 to 43.6 degrees off nadir from 600 km.
+    footprint: { kind: 'steerable', lookAngleDeg: [18.2, 43.6] },
     resolutionM: 3,
     daylight: false,
     archive: null,
