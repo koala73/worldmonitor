@@ -1,5 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test, describe } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createPipelineRoutesLoader } from '../src/services/pipeline-routes.ts';
 
 const file = (routes: Record<string, unknown>) => ({ default: { source: 's', release: 'r', routes } });
@@ -89,5 +91,13 @@ describe('createPipelineRoutesLoader', () => {
     loader.ensure(() => {});
     await loader.settled();
     assert.deepEqual(loader.getCached()?.duplicates, { 'gem-copy': 'curated' });
+  });
+
+  test('DeckGLMap redraws loaded routes through render(), which survives a paused map', () => {
+    const src = readFileSync(resolve(import.meta.dirname, '../src/components/DeckGLMap.ts'), 'utf8');
+    const cb = src.match(/onPipelineRoutesLoaded = \(\): void => \{([\s\S]*?)\};/);
+    assert.ok(cb, 'callback not found');
+    assert.match(cb[1], /this\.render\(\)/);
+    assert.doesNotMatch(cb[1], /updateLayers/);
   });
 });

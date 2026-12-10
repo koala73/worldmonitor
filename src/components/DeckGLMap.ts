@@ -1060,8 +1060,10 @@ export class DeckGLMap {
   private lastCableHealthSignature = '';
   private lastPipelineHighlightSignature = '';
   // Stable reference so the route loader registers this instance once, however often it renders.
+  // render(), not updateLayers(): while rendering is paused (hidden window) render() records
+  // the redraw as pending, where updateLayers() would drop it.
   private readonly onPipelineRoutesLoaded = (): void => {
-    if (!this.destroyed) this.updateLayers();
+    if (!this.destroyed) this.render();
   };
   // Static facility catalogs filtered once per map instance (#7777). The
   // nuclear and data-center builders run on every render; a fresh .filter()

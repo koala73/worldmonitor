@@ -1,5 +1,5 @@
 {
-  "_comment": "Hand-curated registry pipelines whose names differ from GEM's. Maps registry id -> GEM ProjectIDs whose route records make up that pipeline. Only operating records; each mapping is checked against the registry end points by scripts/import-gem-pipeline-routes.mjs. Pipelines not listed here and not name-matched keep their straight line.",
+  "_comment": "Hand-curated registry pipelines whose names differ from GEM's. Maps registry id -> GEM ProjectIDs whose route records make up that pipeline. Only operating records. The importer rejects a mapping whose route passes further than 100 km from either registry end point; where the registry end point itself is off, the object form records the reviewed tolerance and why. Pipelines not listed here and not name-matched keep their straight line.",
   "oil": {
     "cpc": [
       "P0646"
@@ -28,26 +28,42 @@
     "tal-trieste-ingolstadt": [
       "P0679"
     ],
-    "chad-cameroon-cotco": [
-      "P0528"
-    ],
-    "east-west-saudi": [
-      "P0551"
-    ],
+    "chad-cameroon-cotco": {
+      "projects": [
+        "P0528"
+      ],
+      "endpointToleranceKm": 120,
+      "reason": "Registry start is about 110 km from the Doba fields; the route passes 13 km from Komé and ends 2 km from Kribi."
+    },
+    "east-west-saudi": {
+      "projects": [
+        "P0551"
+      ],
+      "endpointToleranceKm": 190,
+      "reason": "Registry end sits near Rabigh, about 190 km south of the Yanbu terminal; the route starts 3 km from Abqaiq and ends 34 km from Yanbu."
+    },
     "espo": [
       "P0654",
       "P2023"
     ],
-    "eastern-siberia-china-oil": [
-      "P6349",
-      "P5241"
-    ],
-    "keystone": [
-      "P0024",
-      "P5136",
-      "P5156",
-      "P5157"
-    ],
+    "eastern-siberia-china-oil": {
+      "projects": [
+        "P6349",
+        "P5241"
+      ],
+      "endpointToleranceKm": 110,
+      "reason": "Registry start is about 100 km from Skovorodino; the route passes 21 km from Skovorodino and ends 5 km from Daqing."
+    },
+    "keystone": {
+      "projects": [
+        "P0024",
+        "P5136",
+        "P5156",
+        "P5157"
+      ],
+      "endpointToleranceKm": 200,
+      "reason": "Registry start is Edmonton; the system starts at Hardisty, 4 km from the route. Route also passes 2 km from Cushing, 4 km from Patoka and ends 14 km from the Port Arthur/Houston terminals."
+    },
     "druzhba-north": [
       "P0653",
       "P5188",

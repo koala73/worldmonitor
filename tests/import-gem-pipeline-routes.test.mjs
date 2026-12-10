@@ -13,7 +13,11 @@ import {
   normalizeName,
   endpointErrorKm,
   lengthAgrees,
+  routeReachKm,
+  dropRepeatedSegments,
+  overrideSpec,
   ENDPOINT_TOLERANCE_KM,
+  LOOSE_ENDPOINT_TOLERANCE_KM,
 } from '../scripts/import-gem-pipeline-routes.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -165,6 +169,75 @@ describe('matchRoutes', () => {
   });
 });
 
+describe('curated route reach', () => {
+  // Route runs from (20,10) to (21,11); the registry start is moved about 150 km away.
+  const far = entry({ name: 'Curated Name', startPoint: { lat: 10, lon: 18.63 } });
+  const route = () => [feature({ ProjectID: 'PA', PipelineName: 'Other A' }, bentLine(20, 10, 21, 11))];
+
+  test('a curated route that misses a registry end point by more than 100 km is not published', () => {
+    const { routes, stats, overridesTooFar } = matchRoutes(route(), [far], { 'alpha-oil-pipeline-xx': ['PA'] });
+    assert.deepEqual(routes, {});
+    assert.equal(stats.overrideTooFar, 1);
+    assert.ok(overridesTooFar['alpha-oil-pipeline-xx'] > LOOSE_ENDPOINT_TOLERANCE_KM);
+  });
+
+  test('a reviewed tolerance with a reason lets it through', () => {
+    const map = { 'alpha-oil-pipeline-xx': { projects: ['PA'], endpointToleranceKm: 160, reason: 'registry start is off' } };
+    const { routes } = matchRoutes(route(), [far], map);
+    assert.ok(routes['alpha-oil-pipeline-xx']);
+  });
+
+  test('the GEM copy of a curated pipeline that failed the reach check keeps its own route', () => {
+    const gemCopy = entry();
+    const { routes, duplicates } = matchRoutes(
+      [feature({ ProjectID: 'P1' }, bentLine(20, 10, 21, 11))],
+      [gemCopy, { ...far, id: 'alpha' }],
+      { alpha: ['P1'] },
+    );
+    assert.equal(routes.alpha, undefined);
+    assert.ok(routes['alpha-oil-pipeline-xx']);
+    assert.deepEqual(duplicates, {});
+  });
+
+  test('reach is measured to the nearest route point, not to a line end', () => {
+    // Registry end point in the middle of the second of two lines: close to the route, far from any line end.
+    const lines = [bentLine(20, 10, 21, 11), bentLine(21, 11, 23, 11)];
+    assert.ok(routeReachKm(lines, { lat: 10, lon: 20 }, { lat: 11.5, lon: 22 }) < 20);
+    assert.ok(endpointErrorKm(lines, { lat: 10, lon: 20 }, { lat: 11.5, lon: 22 }) > 100);
+  });
+
+  test('overrideSpec requires a reason to raise the tolerance and caps it', () => {
+    assert.deepEqual(overrideSpec(['PA'], 'x'), { projects: ['PA'], toleranceKm: LOOSE_ENDPOINT_TOLERANCE_KM });
+    assert.throws(() => overrideSpec({ projects: ['PA'], endpointToleranceKm: 150 }, 'x'), /without a reason/);
+    assert.throws(() => overrideSpec({ projects: ['PA'], endpointToleranceKm: 900, reason: 'r' }, 'x'), /above/);
+    assert.throws(() => overrideSpec({ projects: [] }, 'x'), /no projects/);
+  });
+});
+
+describe('dropRepeatedSegments', () => {
+  test('removes a line repeated by a second record', () => {
+    const l = [[0, 0], [1, 1], [2, 0]];
+    assert.deepEqual(dropRepeatedSegments([l, [...l]]), [l]);
+  });
+  test('treats a segment drawn backwards as the same segment', () => {
+    assert.deepEqual(dropRepeatedSegments([[[0, 0], [1, 1]], [[1, 1], [0, 0]]]), [[[0, 0], [1, 1]]]);
+  });
+  test('splits a line where a repeated stretch is removed and keeps the rest', () => {
+    const out = dropRepeatedSegments([[[0, 0], [1, 0]], [[3, 0], [2, 0], [1, 0], [0, 0], [0, 1], [0, 2]]]);
+    assert.deepEqual(out, [[[0, 0], [1, 0]], [[3, 0], [2, 0], [1, 0]], [[0, 0], [0, 1], [0, 2]]]);
+  });
+  test('drops zero-length segments left by rounding', () => {
+    assert.deepEqual(dropRepeatedSegments([[[0, 0], [0, 0], [1, 1]]]), [[[0, 0], [1, 1]]]);
+  });
+  test('a route whose records repeat each other ships each stretch once', () => {
+    const l = bentLine(20, 10, 21, 11);
+    const f = { type: 'Feature', properties: { ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline', SegmentName: '', RouteAccuracy: 'high', LengthMergedKm: '100' },
+      geometry: { type: 'MultiLineString', coordinates: [l, l, l] } };
+    const { routes } = matchRoutes([f], [entry()]);
+    assert.equal(routes['alpha-oil-pipeline-xx'].lines.length, 1);
+  });
+});
+
 describe('duplicates of curated entries', () => {
   const line = bentLine(20, 10, 21, 11);
   const gemCopy = entry({ id: 'alpha-oil-pipeline-xx' });
@@ -229,8 +302,33 @@ describe('shipped routes file', () => {
     }
   });
 
-  test('every curated mapping id exists in the registry', () => {
-    for (const id of Object.keys(routeMap.oil)) assert.ok(registry[id], `mapping for unknown registry id ${id}`);
+  test('every curated mapping id exists in the registry and parses', () => {
+    for (const [id, v] of Object.entries(routeMap.oil)) {
+      assert.ok(registry[id], `mapping for unknown registry id ${id}`);
+      assert.doesNotThrow(() => overrideSpec(v, id));
+    }
+  });
+
+  test('every curated route reaches its registry end points within its tolerance', () => {
+    for (const [id, v] of Object.entries(routeMap.oil)) {
+      const r = routesFile.routes[id];
+      if (!r) continue;
+      const reach = routeReachKm(r.lines, registry[id].startPoint, registry[id].endPoint);
+      // Shipped lines are simplified to ~1 km, so allow that on top of the tolerance.
+      assert.ok(reach <= /** @type {any} */ (overrideSpec(v, id)).toleranceKm + 2, `${id} is ${Math.round(reach)} km from a registry end point`);
+    }
+  });
+
+  test('no route draws the same segment twice', () => {
+    for (const [id, r] of Object.entries(routesFile.routes)) {
+      const seen = new Set();
+      for (const l of r.lines) for (let i = 1; i < l.length; i++) {
+        const a = l[i - 1].join(','), b = l[i].join(',');
+        const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+        assert.ok(!seen.has(key), `${id} repeats segment ${key}`);
+        seen.add(key);
+      }
+    }
   });
 
   test('every route has valid [lon, lat] vertices and at least one real bend', () => {

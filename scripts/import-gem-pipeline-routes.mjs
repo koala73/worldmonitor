@@ -25,6 +25,8 @@ export const ENDPOINT_TOLERANCE_KM = 30;
 // terminal gate, so a looser end tolerance is accepted when the lengths agree too.
 export const LOOSE_ENDPOINT_TOLERANCE_KM = 100;
 export const LENGTH_AGREEMENT = 0.03;
+/** Ceiling for a reviewed per-mapping tolerance; anything further is a wrong mapping, not a loose end point. */
+export const MAX_REVIEWED_TOLERANCE_KM = 250;
 export const SIMPLIFY_TOLERANCE_DEG = 0.01; // ~1.1 km; invisible below street zoom at 1-4 px line width
 export const COORD_DECIMALS = 3;
 
@@ -114,6 +116,76 @@ export function endpointErrorKm(lines, start, end) {
   return Math.max(near(start), near(end));
 }
 
+/**
+ * How far the registry end points sit from the route itself: the distance from each registry
+ * end point to the nearest route vertex, worse of the two. Unlike endpointErrorKm this does not
+ * depend on which line of a multi-line route an end point falls on.
+ * @param {Array<Array<[number, number]>>} lines
+ * @param {{lat:number,lon:number}} start @param {{lat:number,lon:number}} end
+ */
+export function routeReachKm(lines, start, end) {
+  const pts = lines.flat();
+  if (!pts.length) return Infinity;
+  const near = (/** @type {{lat:number,lon:number}} */ p) => {
+    let best = Infinity;
+    for (const q of pts) best = Math.min(best, haversineKm([p.lon, p.lat], q));
+    return best;
+  };
+  return Math.max(near(start), near(end));
+}
+
+/**
+ * Drops every segment a route has already drawn (GEM records repeat sections of some
+ * pipelines), splitting a line where a repeat is removed. Zero-length segments go too.
+ * @param {Array<Array<[number, number]>>} lines
+ */
+export function dropRepeatedSegments(lines) {
+  const seen = new Set();
+  /** @type {Array<Array<[number, number]>>} */
+  const out = [];
+  for (const line of lines) {
+    /** @type {Array<[number, number]>} */
+    let run = [];
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1].join(',');
+      const b = line[i].join(',');
+      const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+      if (a === b || seen.has(key)) {
+        if (run.length >= 2) out.push(run);
+        run = [];
+        continue;
+      }
+      seen.add(key);
+      if (!run.length) run.push(line[i - 1]);
+      run.push(line[i]);
+    }
+    if (run.length >= 2) out.push(run);
+  }
+  return out;
+}
+
+/**
+ * A curated mapping is either a list of GEM ProjectIDs or, when the registry's own end points
+ * are known to sit further from the route than LOOSE_ENDPOINT_TOLERANCE_KM, an object naming
+ * the reviewed tolerance and the reason.
+ * @param {string[] | {projects: string[], endpointToleranceKm?: number, reason?: string} | undefined} v
+ * @param {string} id
+ * @returns {{projects: string[], toleranceKm: number} | null}
+ */
+export function overrideSpec(v, id) {
+  if (!v) return null;
+  if (Array.isArray(v)) return v.length ? { projects: v, toleranceKm: LOOSE_ENDPOINT_TOLERANCE_KM } : null;
+  if (!Array.isArray(v.projects) || !v.projects.length) throw new Error(`pipeline-route-map: ${id} has no projects`);
+  const toleranceKm = v.endpointToleranceKm ?? LOOSE_ENDPOINT_TOLERANCE_KM;
+  if (toleranceKm > LOOSE_ENDPOINT_TOLERANCE_KM && !String(v.reason ?? '').trim()) {
+    throw new Error(`pipeline-route-map: ${id} raises endpointToleranceKm without a reason`);
+  }
+  if (toleranceKm > MAX_REVIEWED_TOLERANCE_KM) {
+    throw new Error(`pipeline-route-map: ${id} endpointToleranceKm is above ${MAX_REVIEWED_TOLERANCE_KM}`);
+  }
+  return { projects: v.projects, toleranceKm };
+}
+
 /** @param {any} feature @param {{lengthKm?: number}} entry */
 export function lengthAgrees(feature, entry) {
   const routeKm = Number(feature.properties?.LengthMergedKm);
@@ -125,7 +197,7 @@ export function lengthAgrees(feature, entry) {
 /**
  * @param {any[]} features GeoJSON features
  * @param {Array<any>} registry registry entries (need id, name, startPoint, endPoint)
- * @param {Record<string, string[]>} [overrides] registry id -> GEM ProjectIDs
+ * @param {Record<string, any>} [overrides] registry id -> GEM ProjectIDs, or {projects, endpointToleranceKm, reason}
  */
 export function matchRoutes(features, registry, overrides = {}) {
   /** @type {Map<string, any[]>} */
@@ -146,7 +218,7 @@ export function matchRoutes(features, registry, overrides = {}) {
 
   /** @type {Record<string, {accuracy: string, lines: Array<Array<[number, number]>>}>} */
   const routes = {};
-  const stats = { matched: 0, viaOverride: 0, incompleteOverride: 0, duplicateOfCurated: 0, rejectedByEndpoints: 0, noNameMatch: 0, multiplePass: 0, straightOnly: 0 };
+  const stats = { matched: 0, viaOverride: 0, incompleteOverride: 0, overrideTooFar: 0, duplicateOfCurated: 0, rejectedByEndpoints: 0, noNameMatch: 0, multiplePass: 0, straightOnly: 0 };
   /** @type {string[]} */
   const rejected = [];
   /** @type {string[]} */
@@ -155,12 +227,15 @@ export function matchRoutes(features, registry, overrides = {}) {
   const overrideChecks = {};
   /** @type {Record<string, string[]>} */
   const incompleteOverrides = {};
+  /** Curated routes whose registry end points sit too far from the route, km. @type {Record<string, number>} */
+  const overridesTooFar = {};
   /** ProjectID a name-matched entry took its route from. @type {Map<string, string>} */
   const nameMatchedProject = new Map();
 
   for (const entry of registry) {
     const key = normalizeName(entry.name);
-    const override = overrides[entry.id];
+    const spec = overrideSpec(overrides[entry.id], entry.id);
+    const override = spec?.projects;
     /** @type {any[]} */
     let candidates;
     if (override && override.length) {
@@ -193,7 +268,13 @@ export function matchRoutes(features, registry, overrides = {}) {
 
     const rawLines = pool.flatMap((f) => linesOf(f.geometry)).filter((l) => l.length >= 2);
     if (!rawLines.length) { stats.noNameMatch++; unmatched.push(entry.id); continue; }
-    const lines = rawLines.map((l) => simplifyLine(l, SIMPLIFY_TOLERANCE_DEG).map(round));
+    if (spec) {
+      // Curated mappings skip the name gate, so the route must still reach the registry end points.
+      const reach = routeReachKm(rawLines, entry.startPoint, entry.endPoint);
+      if (reach > spec.toleranceKm) { stats.overrideTooFar++; overridesTooFar[entry.id] = Math.round(reach); continue; }
+    }
+    const lines = dropRepeatedSegments(rawLines.map((l) => simplifyLine(l, SIMPLIFY_TOLERANCE_DEG).map(round)));
+    if (!lines.length) { stats.straightOnly++; continue; }
     // Only a single two-vertex line is a straight line the map would draw anyway. Several short
     // pieces can still turn where they meet.
     if (lines.length === 1 && lines[0].length <= 2) { stats.straightOnly++; continue; }
@@ -205,11 +286,11 @@ export function matchRoutes(features, registry, overrides = {}) {
     stats.matched++;
     if (override && override.length) {
       stats.viaOverride++;
-      // Overrides skip the match gate, so surface end error and length ratio for the operator to read.
+      // Surface end distance and length ratio for the operator to read.
       // A ratio well below 1 means GEM covers only part of the registry pipeline.
       const routeKm = pool.reduce((sum, f) => sum + (Number(f.properties?.LengthMergedKm) || 0), 0);
       overrideChecks[entry.id] = {
-        endErrKm: Math.round(endpointErrorKm(rawLines, entry.startPoint, entry.endPoint)),
+        endErrKm: Math.round(routeReachKm(rawLines, entry.startPoint, entry.endPoint)),
         lengthRatio: entry.lengthKm ? +(routeKm / entry.lengthKm).toFixed(2) : null,
       };
     }
@@ -223,8 +304,8 @@ export function matchRoutes(features, registry, overrides = {}) {
   /** @type {Map<string, string>} */
   const curatedOwner = new Map();
   for (const entry of registry) {
-    const ids = overrides[entry.id];
-    if (!ids?.length || !routes[entry.id]) continue;
+    const ids = overrideSpec(overrides[entry.id], entry.id)?.projects;
+    if (!ids || !routes[entry.id]) continue;
     for (const pid of ids) if (!curatedOwner.has(pid)) curatedOwner.set(pid, entry.id);
   }
   /** @type {Record<string, string>} */
@@ -237,7 +318,7 @@ export function matchRoutes(features, registry, overrides = {}) {
     stats.matched--;
     stats.duplicateOfCurated++;
   }
-  return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, duplicates };
+  return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates };
 }
 
 function main() {
@@ -251,19 +332,20 @@ function main() {
   }
   const here = dirname(fileURLToPath(import.meta.url));
   const registry = Object.values(JSON.parse(readFileSync(resolvePath(here, `data/pipelines-${fuel}.json`), 'utf8')).pipelines);
-  /** @type {Record<string, string[]>} */
+  /** @type {Record<string, any>} */
   let overrides = {};
   try {
     overrides = JSON.parse(readFileSync(resolvePath(here, 'data/pipeline-route-map.json'), 'utf8'))[fuel] ?? {};
   } catch { /* no mapping file yet */ }
   const geo = JSON.parse(readFileSync(geojsonPath, 'utf8'));
-  const { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, duplicates } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
+  const { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
   console.error(`Override checks (end error km, route/registry length): ${JSON.stringify(overrideChecks)}`);
 
   const byGrade = {};
   for (const r of Object.values(routes)) byGrade[r.accuracy] = (byGrade[r.accuracy] ?? 0) + 1;
   console.error(JSON.stringify({ registry: registry.length, routed: Object.keys(routes).length, byGrade, ...stats }, null, 2));
   if (Object.keys(incompleteOverrides).length) console.error(`Mapped ProjectIDs missing from this release (pipeline left on its straight line): ${JSON.stringify(incompleteOverrides)}`);
+  if (Object.keys(overridesTooFar).length) console.error(`Curated routes too far from the registry end points (km; pipeline left on its straight line): ${JSON.stringify(overridesTooFar)}`);
   if (Object.keys(duplicates).length) console.error(`Duplicates of curated entries, not drawn (${Object.keys(duplicates).length}): ${JSON.stringify(duplicates)}`);
   if (rejected.length) console.error(`Rejected on endpoints (${rejected.length}): ${rejected.join(', ')}`);
   console.error(`No route record (${unmatched.length}): ${unmatched.join(', ')}`);
