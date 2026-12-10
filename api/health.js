@@ -919,6 +919,24 @@ const STANDALONE_KEYS = {
 
 const FIVE_FACTOR_SCORECARD_READ_MODEL_KEY = 'scorecard:five-factor:v1:read-model';
 
+// Source keys written by scripts/seed-sanctions-pressure.mjs: OFAC and SEMA feed
+// pressure; the CSL and US restricted-party lists feed screening and changes.
+const SANCTIONS_PRESSURE_SOURCES = ['SDN', 'CONSOLIDATED', 'sema-ca'];
+const SANCTIONS_ALL_SOURCES = [
+  ...SANCTIONS_PRESSURE_SOURCES,
+  'CSL-EL', 'CSL-DPL', 'CSL-UVL', 'CSL-MEU', 'CSL-DTC', 'CSL-ACN',
+  'US-1260H', 'US-889', 'US-FCC', 'US-UFLPA',
+];
+// The seeder serves a missed source's last-good rows through its retention
+// window, so one miss is held for a run and a second consecutive miss warns.
+// 420 min is the 6h cron plus run time: a held miss with no next run also warns.
+const SANCTIONS_SOURCE_FAILURE = {
+  warnAfterConsecutive: 2,
+  maxPendingMin: 420,
+  minRemainingRetentionMin: 0,
+  successAtField: 'lastSourceSuccessAt',
+};
+
 const SEED_META = {
   investigationsIndex: {
     key: 'seed-meta:investigations:index',
@@ -2015,13 +2033,34 @@ const SEED_META = {
     },
   },
   blsSeries:           { key: 'seed-meta:economic:bls-series',                maxStaleMin: 2880 }, // daily seed; 2880min = 48h = 2x interval
-  sanctionsPressure:   { key: 'seed-meta:sanctions:pressure',                 maxStaleMin: 720 }, // 6h cron; 12h = 2× interval, before the 18h data TTL
+  sanctionsPressure: { // 6h cron; 12h = 2× interval, before the 18h data TTL
+    key: 'seed-meta:sanctions:pressure', maxStaleMin: 720,
+    sourceFailure: {
+      ...SANCTIONS_SOURCE_FAILURE,
+      sources: SANCTIONS_PRESSURE_SOURCES,
+      failureCodePattern: /^(OFAC|SEMA)_INGEST_FAILED$/,
+    },
+  },
   crossSourceSignals:  { key: 'seed-meta:intelligence:cross-source-signals',  maxStaleMin: 30 }, // 15min cron; 30min = 2x interval
   regionalSnapshots:   { key: 'seed-meta:intelligence:regional-snapshots',    maxStaleMin: 720 }, // 6h cron via seed-bundle-derived-signals; 720min = 12h = 2x interval
   regionalBriefs:      { key: 'seed-meta:intelligence:regional-briefs',      maxStaleMin: 20160 }, // weekly cron; 20160min = 14 days = 2x interval
-  sanctionsEntities:   { key: 'seed-meta:sanctions:entities',                 maxStaleMin: 720 }, // same 6h producer; co-pinned with pressure so both alarm before the 18h TTL
+  sanctionsEntities: { // same 6h producer; co-pinned with pressure so both alarm before the 18h TTL
+    key: 'seed-meta:sanctions:entities', maxStaleMin: 720,
+    sourceFailure: {
+      ...SANCTIONS_SOURCE_FAILURE,
+      sources: SANCTIONS_ALL_SOURCES,
+      failureCodePattern: /^(OFAC|SEMA|CSL|URP)_INGEST_FAILED$/,
+    },
+  },
   sanctionsChanges: {
     key: 'seed-meta:sanctions:changes', maxStaleMin: 720,
+    // No maxPendingMin: a quiet change log has zero records, and a timed hold
+    // requires a positive count. maxStaleMin still bounds a stalled producer.
+    sourceFailure: {
+      warnAfterConsecutive: 2,
+      sources: SANCTIONS_ALL_SOURCES,
+      failureCodePattern: /^SANCTIONS_CHANGES_SOURCE_FAILED$/,
+    },
     activationKey: 'seed-activated:sanctions:changes',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 9352, activationKey: 'seed-activated:sanctions:changes' },
   },
@@ -4383,6 +4422,11 @@ function projectSourceFailure(meta, policy, now, maxStaleMin) {
     pending = pending && parseFiniteRecordCount(meta.count ?? meta.recordCount) > 0
       && Number.isFinite(deadline) && now < deadline;
     if (pending) pendingUntil = new Date(deadline).toISOString();
+  } else if (policy.sources) {
+    // An untimed hold still ends when the failed source's retained data expires.
+    const retentionBound = retainedUntil - (policy.minRemainingRetentionMin ?? 0) * 60_000;
+    pending = pending && Number.isFinite(retentionBound) && now < retentionBound;
+    if (pending) pendingUntil = new Date(retentionBound).toISOString();
   }
   return {
     errorCode,
