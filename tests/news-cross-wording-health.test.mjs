@@ -234,6 +234,19 @@ describe('cross-wording matcher window (#11426)', () => {
     assert.deepEqual(payload.errors, { EMBED_HTTP_402: 1 });
   });
 
+  it('stays healthy when successful checks age out during an idle cycle', () => {
+    const failed502 = { result: 'failed', error: 'EMBED_HTTP_502' };
+    const beforeIdle = cycles([[matched, matched], [], [failed502], [failed502]]);
+    assert.equal(beforeIdle.meta.sourceState, 'ok');
+    assert.equal(beforeIdle.payload.checked, 4);
+
+    const { payload, meta } = matcherHealth(beforeIdle.payload, [], { now: NOW + 15 * MIN });
+    assert.equal(payload.checked, 2);
+    assert.equal(payload.failed, 2);
+    assert.equal(payload.degraded, false);
+    assert.equal(meta.sourceState, 'ok');
+  });
+
   it('is degraded when most checks in the last hour failed, naming the commonest failure', () => {
     const { payload, meta } = cycles([[matched], [failed402, failed402], [{ result: 'failed', error: 'JUDGE_HTTP_402' }], [failed402]]);
     assert.equal(meta.sourceState, 'degraded');
@@ -266,8 +279,12 @@ describe('cross-wording matcher window (#11426)', () => {
     assert.equal(cycles([[failed402], [], [], [failed402]]).meta.sourceState, 'degraded');
   });
 
-  it('drops cycles older than an hour', () => {
-    const { payload, meta } = cycles([[failed402, failed402, failed402], [], [], [], [], [matched]]);
+  it('keeps an idle degraded verdict until new checks arrive, even after its failures age out', () => {
+    const idle = cycles([[failed402, failed402, failed402], [], [], [], []]);
+    assert.equal(idle.payload.checked, 0);
+    assert.equal(idle.meta.sourceState, 'degraded');
+
+    const { payload, meta } = matcherHealth(idle.payload, [matched], { now: NOW + 30 * MIN });
     assert.equal(meta.sourceState, 'ok');
     assert.equal(payload.cycles.length, 4);
     assert.ok(payload.cycles.every(c => c.at > NOW + 30 * MIN - 60 * MIN));

@@ -291,10 +291,10 @@ const isCycle = c => !!c && Number.isFinite(c.at) && [c.checked, c.matched, c.fa
   && isCounts(c.errors) && (c.readErrors === undefined || isCounts(c.readErrors));
 
 /**
- * The matcher's health after one classify cycle, over the last hour of cycles
- * with this one included. Degraded when at least two checks in the hour failed
- * and they are more than half of the checks made. An hour without candidates
- * is healthy.
+ * The matcher's health after one classify cycle, with counts from the last hour.
+ * A cycle with new checks marks it degraded when at least two checks in the
+ * hour failed and they are more than half of the checks made. An idle cycle
+ * keeps the previous verdict, which defaults to healthy.
  */
 export function matcherHealth(previous, outcomes, { now = Date.now(), configured = true } = {}) {
   const cycle = { at: now, checked: 0, matched: 0, failed: 0, errors: {}, readErrors: {} };
@@ -312,7 +312,9 @@ export function matcherHealth(previous, outcomes, { now = Date.now(), configured
   const earlier = Array.isArray(previous?.cycles) ? previous.cycles.filter(isCycle) : [];
   const cycles = [...earlier.filter(c => c.at > now - MATCHER_WINDOW_MS && c.at < now), cycle];
   const sum = tally(cycles);
-  const degraded = sum.failed >= MATCHER_MIN_FAILURES && sum.failed * 2 > sum.checked;
+  const degraded = cycle.checked === 0
+    ? previous?.degraded === true
+    : sum.failed >= MATCHER_MIN_FAILURES && sum.failed * 2 > sum.checked;
   const errorCode = Object.entries(sum.errors).sort((a, b) => b[1] - a[1])[0]?.[0];
   const sourceState = !configured ? 'unavailable' : degraded ? 'degraded' : 'ok';
   return {
