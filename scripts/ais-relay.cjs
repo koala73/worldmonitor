@@ -6303,34 +6303,6 @@ async function seedClassifyForVariant(variant, seenTitles) {
   return { total: titleArr.length, classified, skipped, byCountry, staleReplay, unlabelled, digestBuildAt };
 }
 
-// One classify cycle of matcher outcomes, build passes included, joined to the
-// last hour (#11426). A failed read skips the write rather than restart the
-// hour, and seed-meta advances only after the payload lands. Outcomes leave the
-// queue only once the payload holds them, so a failed write carries them to the
-// next cycle; a build pass that adds some meanwhile keeps its own.
-async function writeCrossWordingHealth() {
-  crossWordingOutcomes.splice(0, Math.max(0, crossWordingOutcomes.length - CROSS_WORDING_OUTCOMES_MAX));
-  const outcomes = crossWordingOutcomes.slice();
-  const corroboration = await newsCorroborationPromise;
-  if (!corroboration) return;
-  let readFailed = false;
-  const previous = await upstashGet(corroboration.MATCHER_HEALTH_KEY, () => { readFailed = true; });
-  if (readFailed) return;
-  const { payload, meta } = corroboration.matcherHealth(previous, outcomes, {
-    now: Date.now(), configured: !!process.env.OPENROUTER_API_KEY,
-  });
-  if (!(await upstashSet(corroboration.MATCHER_HEALTH_KEY, payload, corroboration.MATCHER_HEALTH_TTL_SECONDS))) {
-    console.warn('[news-corroboration] health write failed');
-    return;
-  }
-  crossWordingOutcomes.splice(0, outcomes.length);
-  await upstashSet(corroboration.MATCHER_HEALTH_META_KEY, meta, 604800);
-  await upstashPipeline([['SET', corroboration.MATCHER_ACTIVATION_KEY, '1']]).catch(() => {});
-  if (meta.sourceState === 'degraded') {
-    console.warn(`[news-corroboration] ${JSON.stringify({ degraded: true, checked: payload.checked, failed: payload.failed, errors: payload.errors })}`);
-  }
-}
-
 // #12282: an edition's local-language headlines, labelled for that edition
 // only. Off the exclusive queue: its keys never meet the alert pass's, so a
 // fresh English build is not kept waiting. Never alerts, and stays out of the
@@ -6359,6 +6331,34 @@ async function runLabelEditionPools(variant, deadlineAt) {
 }
 
 const labelEditionPools = labelPool.createLabelPoolRunner(runLabelEditionPools);
+
+// One classify cycle of matcher outcomes, build passes included, joined to the
+// last hour (#11426). A failed read skips the write rather than restart the
+// hour, and seed-meta advances only after the payload lands. Outcomes leave the
+// queue only once the payload holds them, so a failed write carries them to the
+// next cycle; a build pass that adds some meanwhile keeps its own.
+async function writeCrossWordingHealth() {
+  crossWordingOutcomes.splice(0, Math.max(0, crossWordingOutcomes.length - CROSS_WORDING_OUTCOMES_MAX));
+  const outcomes = crossWordingOutcomes.slice();
+  const corroboration = await newsCorroborationPromise;
+  if (!corroboration) return;
+  let readFailed = false;
+  const previous = await upstashGet(corroboration.MATCHER_HEALTH_KEY, () => { readFailed = true; });
+  if (readFailed) return;
+  const { payload, meta } = corroboration.matcherHealth(previous, outcomes, {
+    now: Date.now(), configured: !!process.env.OPENROUTER_API_KEY,
+  });
+  if (!(await upstashSet(corroboration.MATCHER_HEALTH_KEY, payload, corroboration.MATCHER_HEALTH_TTL_SECONDS))) {
+    console.warn('[news-corroboration] health write failed');
+    return;
+  }
+  crossWordingOutcomes.splice(0, outcomes.length);
+  await upstashSet(corroboration.MATCHER_HEALTH_META_KEY, meta, 604800);
+  await upstashPipeline([['SET', corroboration.MATCHER_ACTIVATION_KEY, '1']]).catch(() => {});
+  if (meta.sourceState === 'degraded') {
+    console.warn(`[news-corroboration] ${JSON.stringify({ degraded: true, checked: payload.checked, failed: payload.failed, errors: payload.errors })}`);
+  }
+}
 
 async function seedClassify() {
   if (classifyInFlight) return;
