@@ -4227,7 +4227,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     name: 'get_radiation_data',
     title: 'Radiation monitoring readings',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded radiation monitoring snapshot: gamma dose-rate readings from public monitoring stations worldwide with station, country, value, unit, time and a severity flag (normal, elevated, spike) that marks anomalous readings. Flagged stale after 30 minutes. Station observations only; an elevated reading is a flag for review, not a confirmed nuclear incident. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
+    description: 'Return the seeded radiation monitoring snapshot: gamma dose-rate readings from public monitoring stations worldwide with station, country, value, unit, time and a severity flag (normal, elevated, spike) that marks anomalous readings. Flagged stale after 45 minutes. Station observations only; an elevated reading is a flag for review, not a confirmed nuclear incident. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -4265,7 +4265,7 @@ export const CACHE_TOOLS: ToolDef[] = [
       return data;
     },
     _cacheKeys: ['radiation:observations:v1'],
-    _freshnessChecks: [{ key: 'seed-meta:radiation:observations', maxStaleMin: 30 }],
+    _freshnessChecks: [{ key: 'seed-meta:radiation:observations', maxStaleMin: 45 }],
     _apiPaths: [
       "GET /api/radiation/v1/list-radiation-observations",
     ],

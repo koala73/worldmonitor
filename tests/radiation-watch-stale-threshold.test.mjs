@@ -1,7 +1,8 @@
 // radiationWatch runs every 15 minutes and Railway starts a cron tick up to a
 // few minutes late. With maxStaleMin at 2x the interval, one skipped tick
-// paged (2026-12-07). Health and the seeder's own seed-meta must agree, and
-// the threshold must tolerate at least two missed ticks before alarming.
+// paged (2026-12-07). Health, the seeder's seed-meta, /api/seed-health and the
+// MCP tool must agree, and the threshold must tolerate at least two missed
+// ticks before alarming.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,6 +31,16 @@ test('radiationWatch stale threshold: health and seeder agree and allow two miss
 
   const healthMin = Number(health[1]);
   assert.equal(Number(seeder[1]), healthMin, 'seeder maxStaleMin must match api/health.js');
+
+  // Every other reader of the same seed-meta key reports the same budget.
+  const seedHealth = /'radiation:observations':\s*\{[^}]*intervalMin:\s*([\d.]+)/.exec(read('api/seed-health.js'));
+  assert.ok(seedHealth, 'radiation entry not found in api/seed-health.js');
+  assert.equal(Number(seedHealth[1]) * 2, healthMin, 'api/seed-health.js stales at intervalMin*2, which must match');
+  const mcp = read('api/mcp/registry/cache-tools.ts');
+  const mcpCheck = /'seed-meta:radiation:observations',\s*maxStaleMin:\s*(\d+)/.exec(mcp);
+  assert.ok(mcpCheck, 'radiation freshness check not found in api/mcp/registry/cache-tools.ts');
+  assert.equal(Number(mcpCheck[1]), healthMin, 'MCP radiation freshness check must match');
+  assert.match(mcp, new RegExp(`Flagged stale after ${healthMin} minutes`), 'MCP tool description must state the same budget');
   assert.ok(
     healthMin >= 3 * cronIntervalMin(),
     `maxStaleMin ${healthMin} must be at least 3x the ${cronIntervalMin()}-minute cron interval`,
