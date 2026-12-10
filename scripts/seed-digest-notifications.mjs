@@ -48,6 +48,7 @@ const { createAiRoutingPolicyResolver, withAiRoutingPolicy } = require('./lib/ai
 const { flushPendingLlmEvents } = require('./lib/llm-telemetry.cjs');
 const { fetchUserPreferences, extractUserContext, formatUserProfile } = require('./lib/user-context.cjs');
 const { fetchFollowedCountries } = require('./lib/followed-countries-fetch.cjs');
+const { fetchFollowedBeats } = require('./lib/followed-beats-fetch.cjs');
 const { Resend } = require('resend');
 const { normalizeResendSender } = require('./lib/resend-from.cjs');
 const {
@@ -299,6 +300,7 @@ const BRIEF_ONLY_COMPOSE_BUDGET_MS = (() => {
 // must still bias only the first 3 in addedAt order so the soft uplift
 // matches what's gated.
 const FREE_TIER_FOLLOW_LIMIT = 3;
+const FREE_TIER_BEAT_LIMIT = 1;
 
 // Phase 3c — analyst-backed whyMatters enrichment via an internal Vercel
 // edge endpoint. When the endpoint is reachable + returns a string, it
@@ -1979,9 +1981,13 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
   // uplift, so missing data degrades to today's behavior, not to a
   // wrong brief.
   let followedCountriesUsed = [];
+  let followedBeatsUsed = [];
   try {
-    const followed = await fetchFollowedCountries(userId);
-    if (followed.length > 0) {
+    const [followed, followedBeats] = await Promise.all([
+      fetchFollowedCountries(userId),
+      fetchFollowedBeats(userId),
+    ]);
+    if (followed.length > 0 || followedBeats.length > 0) {
       const tier = await getUserTier(userId);
       // tier === null (relay unreachable) → fail-open: skip the clamp,
       // honor the user's full followed list. Same polarity as
@@ -1989,9 +1995,10 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
       // not silently demote a paying user's bias.
       const isFree = tier !== null && tier < 1;
       followedCountriesUsed = isFree ? followed.slice(0, FREE_TIER_FOLLOW_LIMIT) : followed;
+      followedBeatsUsed = isFree ? followedBeats.slice(0, FREE_TIER_BEAT_LIMIT) : followedBeats;
     }
   } catch (err) {
-    console.warn(`[digest] brief: followed-countries fetch threw for ${userId}:`, err?.message);
+    console.warn(`[digest] brief: followed-countries/beats fetch threw for ${userId}:`, err?.message);
   }
 
   // Compose envelope with synthesis pre-baked. The composer applies
@@ -2029,10 +2036,11 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
           }
         : undefined,
       followedCountries: followedCountriesUsed,
+      followedBeats: followedBeatsUsed,
     },
   );
 
-  // Operator-visible signal that the followed-country bias did
+  // Operator-visible signal that the followed-country / followed-beat bias did
   // (or did not) participate in this user's compose. Distinct log
   // line so the brief-filter-drops grep stays clean. Captures the
   // clamped list (post free-tier truncation) so an operator
@@ -2043,6 +2051,13 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
       `[digest] brief followed-bias user=${userId} ` +
         `count=${followedCountriesUsed.length} ` +
         `countries=${followedCountriesUsed.join(',')}`,
+    );
+  }
+  if (followedBeatsUsed.length > 0) {
+    console.log(
+      `[digest] brief followed-beats-bias user=${userId} ` +
+        `count=${followedBeatsUsed.length} ` +
+        `beats=${followedBeatsUsed.join(',')}`,
     );
   }
 

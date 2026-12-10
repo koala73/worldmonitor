@@ -300,4 +300,60 @@ describe('Notification Settings beat picker', () => {
     q<HTMLButtonElement>(status, '[data-ladder-upgrade]').click();
     await vi.waitFor(() => expect(upgradeMocks.openUpgradePlans).toHaveBeenCalled());
   });
+
+  it('treats a followed beat as valid free-plan scope: hides scope warning, saves enabled=true, and auto-saves when a beat restores/empties scope (#9, #13)', async () => {
+    beatMocks.loadFollowedBeats.mockResolvedValue(['energy']);
+    beatMocks.removeBeat.mockResolvedValue({ ok: true, beats: [], count: 0 });
+    beatMocks.addBeat.mockResolvedValue({ ok: true, beats: ['energy'], count: 1 });
+    channelMocks.saveAlertRules.mockResolvedValue({ ok: true, enabled: true });
+
+    const container = await mount(data({
+      alertRules: [{
+        variant: 'full', enabled: true, eventTypes: [], sensitivity: 'critical',
+        channels: ['email'], digestMode: 'realtime', countries: [],
+      }],
+    }));
+    await vi.waitFor(() => expect(beatChip(container, 'energy').getAttribute('aria-pressed')).toBe('true'));
+
+    // With countries=[] and 1 followed beat, the scope warning is hidden.
+    const warn = q(container, '#usCountryScopeWarn');
+    expect(warn.hidden).toBe(true);
+
+    // Removing the only beat empties scope on free plan -> shows warning and auto-saves enabled=false.
+    beatChip(container, 'energy').click();
+    await vi.waitFor(() => expect(channelMocks.saveAlertRules).toHaveBeenCalled());
+    const pausedPayload = channelMocks.saveAlertRules.mock.lastCall?.[0] as { enabled?: boolean; countries?: string[] };
+    expect(pausedPayload.countries).toEqual([]);
+    expect(pausedPayload.enabled).toBe(false);
+    expect(warn.hidden).toBe(false);
+
+    // Adding a beat back restores scope -> hides warning and auto-saves enabled=true.
+    beatChip(container, 'energy').click();
+    await vi.waitFor(() => expect(channelMocks.saveAlertRules.mock.calls.length).toBeGreaterThanOrEqual(2));
+    const resumedPayload = channelMocks.saveAlertRules.mock.lastCall?.[0] as { enabled?: boolean; countries?: string[] };
+    expect(resumedPayload.countries).toEqual([]);
+    expect(resumedPayload.enabled).toBe(true);
+    expect(warn.hidden).toBe(true);
+  });
+
+  it('preserves enabled=true on save for an already-enabled beat-only free rule when beat loading fails', async () => {
+    beatMocks.loadFollowedBeats.mockResolvedValue(null);
+    channelMocks.saveAlertRules.mockResolvedValue({ ok: true, enabled: true });
+    const container = await mount(data({
+      alertRules: [{
+        variant: 'full', enabled: true, eventTypes: [], sensitivity: 'critical',
+        channels: ['email'], digestMode: 'realtime', countries: [],
+      }],
+    }));
+    await vi.waitFor(() => expect(q(container, '#usNotifBeatStatus').textContent).toContain('Could not load your saved beats.'));
+    // Trigger an unrelated save (toggling chokepoint alerts) and flush on close -> must NOT pause the beat-only rule.
+    const chokepointToggle = q<HTMLInputElement>(container, '#usChokepointAlerts');
+    chokepointToggle.checked = true;
+    chokepointToggle.dispatchEvent(new Event('change', { bubbles: true }));
+    cleanups.pop()?.();
+    await vi.waitFor(() => expect(channelMocks.saveAlertRules).toHaveBeenCalled());
+    const payload = channelMocks.saveAlertRules.mock.lastCall?.[0] as { enabled?: boolean; countries?: string[] };
+    expect(payload.enabled).toBe(true);
+    expect(payload.countries).toEqual([]);
+  });
 });

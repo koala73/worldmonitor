@@ -137,6 +137,21 @@ async function assertAlertCapabilitiesFor(
       ),
     };
   }
+  if (
+    caps.requireCountryScope &&
+    state.enabled !== false &&
+    state.effectiveCountriesCount === 0 &&
+    state.effectiveBeatsCount === undefined
+  ) {
+    const beatRows = await ctx.db
+      .query("followedBeats")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .collect();
+    const hasBeat = beatRows.some((row) => Array.isArray(row.beats) && row.beats.length > 0);
+    if (hasBeat) {
+      state = { ...state, effectiveBeatsCount: 1 };
+    }
+  }
   assertAlertCapabilities(caps, state);
 }
 

@@ -157,6 +157,8 @@ export interface AlertRuleCapabilityState {
    */
   enabled?: boolean;
   effectiveCountriesCount?: number;
+  /** Number of followed horizontal beats for the account (satisfies free-tier scope alongside countries). */
+  effectiveBeatsCount?: number;
   /**
    * The rule's EFFECTIVE digestMode (incoming or stored) for the trial
    * unscoped-digest scope exemption, without re-judging untouched digestMode
@@ -217,7 +219,8 @@ export function firstAlertCapabilityViolation(
     caps.requireCountryScope &&
     !unscopedDigestAllowed &&
     state.enabled !== false &&
-    state.effectiveCountriesCount === 0
+    state.effectiveCountriesCount === 0 &&
+    (state.effectiveBeatsCount ?? 0) === 0
   ) {
     return {
       code: "ALERT_COUNTRY_SCOPE_REQUIRED",

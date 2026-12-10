@@ -1817,9 +1817,32 @@ http.route({
     const unauthorized = await authorizeTenantRelay(request, ["delivery"]);
     if (unauthorized) return unauthorized;
     const enabled = new URL(request.url).searchParams.get("enabled") !== "false";
-    const rules = await collectPages((cursor) =>
-      ctx.runQuery((internal as any).alertRules.getByEnabled, { enabled, cursor }));
-    return new Response(JSON.stringify(rules), {
+    const [rules, beatRows] = await Promise.all([
+      collectPages((cursor) =>
+        ctx.runQuery((internal as any).alertRules.getByEnabled, { enabled, cursor })),
+      collectPages((cursor) =>
+        ctx.runQuery((internal as any).followedBeats.listAllFollowedBeats, { cursor })),
+    ]);
+    const beatsByUser = new Map<string, string[]>();
+    for (const row of beatRows as Array<{ userId: string; beats: string[] }>) {
+      if (!row.userId || !Array.isArray(row.beats) || row.beats.length === 0) continue;
+      const existing = beatsByUser.get(row.userId);
+      if (existing) {
+        for (const b of row.beats) {
+          if (!existing.includes(b)) existing.push(b);
+        }
+      } else {
+        beatsByUser.set(row.userId, [...row.beats]);
+      }
+    }
+    const enriched = (rules as Array<Record<string, unknown>>).map((rule) => {
+      const uid = typeof rule.userId === "string" ? rule.userId : "";
+      const userBeats = uid ? beatsByUser.get(uid) : undefined;
+      return userBeats && userBeats.length > 0
+        ? { ...rule, followedBeats: userBeats }
+        : rule;
+    });
+    return new Response(JSON.stringify(enriched), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -1909,6 +1932,40 @@ http.route({
       { userId: body.userId },
     );
     return new Response(JSON.stringify({ countries }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }),
+});
+
+http.route({
+  path: "/relay/followed-beats",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const unauthorized = await authorizeTenantRelay(request, ["gateway", "delivery"]);
+    if (unauthorized) return unauthorized;
+    const body = await parseJsonObjectBody<{ userId?: unknown }>(request);
+    if (!body) {
+      return new Response(JSON.stringify({ error: "INVALID_JSON" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (
+      typeof body.userId !== "string" ||
+      body.userId.length === 0 ||
+      body.userId.length > 256
+    ) {
+      return new Response(JSON.stringify({ error: "userId required" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    const beats = await ctx.runQuery(
+      internal.followedBeats.getFollowedBeatsForUser,
+      { userId: body.userId },
+    );
+    return new Response(JSON.stringify({ beats }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
