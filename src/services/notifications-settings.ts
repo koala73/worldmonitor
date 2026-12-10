@@ -1626,6 +1626,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                   if (getCurrentClerkUser()?.id !== renderedUserId) return;
                   const id = btn.dataset.notifBeat as BeatId;
                   const removing = activeSet.has(id);
+                  const prevHadBeats = activeSet.size > 0;
                   beatMutating = true;
                   btn.disabled = true;
                   beatStatusEl.textContent = '';
@@ -1633,7 +1634,6 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                     const res = removing ? await beatsSvc.removeBeat(id) : await beatsSvc.addBeat(id);
                     if (signal.aborted || generation !== notifReloadGeneration) return;
                     if (res.ok) {
-                      const prevHadBeats = activeSet.size > 0;
                       beatStateVersion += 1;
                       activeSet.clear();
                       for (const b of res.beats) activeSet.add(b);
