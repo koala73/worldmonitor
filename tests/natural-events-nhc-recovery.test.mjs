@@ -936,7 +936,7 @@ test('real seeder retains failed EONET/GDACS sources and writes their honest suc
   assert.equal(meta.sourceHealth.eonet.lastSuccessAt, NOW);
   assert.equal(meta.sourceHealth.eonet.status, 'retained');
   assert.equal(meta.sourceHealth['gdacs:FL'].lastSuccessAt, NOW);
-  assert.deepEqual(second.calls, { eonet: 2, gdacs: 7, nhc: 15, hko: 1 });
+  assert.deepEqual(second.calls, { eonet: 2, gdacs: 6, nhc: 15, hko: 1 });
 
   const recovered = runSeedFixture(second.store, NOW + 120 * MIN, { nhcHealthy: true, eonetTransient: true });
   assert.equal(recovered.status, 0, recovered.output);
