@@ -357,6 +357,24 @@ describe("self-serve account export", () => {
     expect(resendCalls).toBe(0);
   });
 
+  test("does not attribute a user row's wave stamps to an address other than the verified one", async () => {
+    const t = makeT();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      // The stamps were set while the row held an older address.
+      await ctx.db.insert("users", {
+        userId: USER_A.subject, email: "new.address@example.com", normalizedEmail: "new.address@example.com",
+        firstSeenAt: now, lastSeenAt: now,
+        blackFridayLaunchWave: "bf-launch-1", blackFridayLaunchWaveAssignedAt: now - 2_000,
+      });
+      await ctx.db.insert("emailSuppressions", { normalizedEmail: "new.address@example.com", reason: "unsubscribe", suppressedAt: now });
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+
+    expect(result.tables.resendContacts).toBeUndefined();
+  });
+
   test("lists no Resend contact for an address no broadcast wave reached", async () => {
     const t = makeT();
     await seed(t, USER_A);

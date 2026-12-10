@@ -1129,9 +1129,13 @@ export const completeEmailKeyedErasure = internalMutation({
     // keeps it; markExternalComplete clears it when that row completes.
     if (done && withProof.status === "complete") {
       await ctx.db.patch(row._id, { verifiedEmail: undefined });
-      // The external step already ran without this address, so the Resend
-      // contact the broadcast waves created is still there (#12311). A row
-      // still in progress needs nothing: its external step now reads the proof.
+    }
+    // Delete the Resend contact the broadcast waves created (#12311) unless
+    // the external step already did. A row still in progress is not enough:
+    // an external action already running read its snapshot before this proof
+    // existed, skips Resend, and markExternalComplete then clears the proof.
+    // A second DELETE when the external step also runs is harmless (404).
+    if (done && withProof.resendContactDeletedAt === undefined) {
       await ctx.scheduler.runAfter(0,
         internal.accountDeletion.sideEffects.deleteResendContactForErasure,
         { email, attempt: 0 },

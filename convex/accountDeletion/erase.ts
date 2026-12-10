@@ -626,7 +626,11 @@ export const collectAccountExport = internalQuery({
         };
         const user = await ctx.db.query("users")
           .withIndex("by_userId", (q) => q.eq("userId", userId)).first();
-        if (user) collect(user.normalizedEmail, user);
+        // A wave stamp belongs to the address the user row had when the wave
+        // ran, and an email change moves normalizedEmail but not the stamps.
+        // Attribute them only while the row's address is still the verified
+        // one; the users table section lists the stamps either way.
+        if (user && email && user.normalizedEmail === email) collect(email, user);
         if (email) {
           for (const row of await ctx.db.query("registrations")
             .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit)) {

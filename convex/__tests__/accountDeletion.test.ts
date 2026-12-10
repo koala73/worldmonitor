@@ -1550,6 +1550,26 @@ describe("account deletion — Resend contact (#12311)", () => {
     expect(resendContacts.has(USER_A.email)).toBe(false);
   });
 
+  test("the repair command deletes the Resend contact when an external step already running finishes without the proof", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    resendContacts.add(USER_A.email);
+    await t.mutation(internal.accountDeletion.erase.ingestClerkUserDeleted, {
+      userId: USER_A.subject, webhookId: "resend-repair-race",
+    });
+    const deletionId = await t.run(async (ctx) => (await ctx.db.query("accountDeletions")
+      .withIndex("by_userId", (q) => q.eq("userId", USER_A.subject)).unique())!._id);
+    // The operator stores the proof while the row is still in progress...
+    await t.mutation(internal.accountDeletion.batches.completeEmailKeyedErasure, {
+      userId: USER_A.subject, verifiedEmail: USER_A.email,
+    });
+    // ...and an external action that read its snapshot before the proof
+    // existed completes the row, clearing the proof without a Resend call.
+    await t.mutation(internal.accountDeletion.erase.markExternalComplete, { deletionId });
+    await drainErase(t);
+    expect(resendContacts.has(USER_A.email)).toBe(false);
+  });
+
   test("waitlist-only erasure removes the address's rows and its Resend contact", async () => {
     const t = await makeT();
     const email = "waitlist.only@example.com";
