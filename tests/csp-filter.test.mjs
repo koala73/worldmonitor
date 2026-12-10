@@ -674,6 +674,7 @@ describe('CSP violation filter (shouldSuppressCspViolation)', () => {
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/kit-v6/kit.css', '', false));
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0g1b2c3d4e/12345678/kit.css', '', false));
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e//kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/kitv6/kit.css', '', false));
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets//12345678/kit.css', '', false));
     });
 
