@@ -6336,9 +6336,9 @@ async function writeCrossWordingHealth() {
 // fresh English build is not kept waiting. Never alerts, and stays out of the
 // threat summary and seed-meta:classify.
 const labelPoolRecent = new Map();
-// The last edition has no wait after it; this much is added to the cycle.
+// The last edition has no wait after it; its pass gets this long to start calls.
 const LABEL_POOL_TAIL_BUDGET_MS = 60_000;
-async function labelEditionPools(variant, deadlineAt) {
+async function runLabelEditionPools(variant, deadlineAt) {
   try {
     const stats = await labelPool.labelLanguagePools(variant, {
       pipeline: (commands) => upstashPipeline(commands),
@@ -6357,6 +6357,8 @@ async function labelEditionPools(variant, deadlineAt) {
     console.warn(`[Classify] ${variant} label pools error:`, e?.message || e);
   }
 }
+
+const labelEditionPools = labelPool.createLabelPoolRunner(runLabelEditionPools);
 
 async function seedClassify() {
   if (classifyInFlight) return;
@@ -6404,11 +6406,8 @@ async function seedClassify() {
     for (let v = 0; v < CLASSIFY_VARIANTS.length; v++) {
       // The previous edition's label pools use the wait before the next one.
       if (v > 0) {
-        const waitEndsAt = Date.now() + CLASSIFY_VARIANT_STAGGER_MS;
-        await Promise.all([
-          new Promise((r) => setTimeout(r, CLASSIFY_VARIANT_STAGGER_MS)),
-          labelEditionPools(CLASSIFY_VARIANTS[v - 1], waitEndsAt),
-        ]);
+        labelEditionPools(CLASSIFY_VARIANTS[v - 1], Date.now() + CLASSIFY_VARIANT_STAGGER_MS);
+        await new Promise((r) => setTimeout(r, CLASSIFY_VARIANT_STAGGER_MS));
       }
       try {
         const stats = await runClassifyExclusive(() => seedClassifyForVariant(CLASSIFY_VARIANTS[v], seenTitles));
@@ -6434,7 +6433,7 @@ async function seedClassify() {
       }
     }
 
-    await labelEditionPools(CLASSIFY_VARIANTS[CLASSIFY_VARIANTS.length - 1], Date.now() + LABEL_POOL_TAIL_BUDGET_MS);
+    labelEditionPools(CLASSIFY_VARIANTS[CLASSIFY_VARIANTS.length - 1], Date.now() + LABEL_POOL_TAIL_BUDGET_MS);
     await writeCrossWordingHealth();
 
     if (!shouldWriteClassifySeedMeta({ fetchOk, fetchFailed })) {

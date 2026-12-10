@@ -135,7 +135,27 @@ async function labelLanguagePools(variant, deps) {
   return stats;
 }
 
+// Starts `pass(variant, deadlineAt)` without waiting for it, unless that
+// edition's previous pass is still running. A model call can outlast its
+// deadline through the provider fallbacks, so the classify cycle never waits
+// on a pass: the next edition's alert pass would wait with it.
+function createLabelPoolRunner(pass) {
+  const running = new Set();
+  return (variant, deadlineAt) => {
+    if (running.has(variant)) return;
+    running.add(variant);
+    let started;
+    try {
+      started = Promise.resolve(pass(variant, deadlineAt));
+    } catch {
+      started = Promise.resolve();
+    }
+    started.catch(() => {}).finally(() => running.delete(variant));
+  };
+}
+
 module.exports = {
+  createLabelPoolRunner,
   LABEL_POOL_LANGUAGES,
   LABEL_POOL_MAX_TITLES_PER_PASS,
   LABEL_POOL_CALL_RESERVE_MS,

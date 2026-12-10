@@ -207,6 +207,23 @@ describe('label pool (relay side)', () => {
     assert.deepEqual([stats.asked, stats.deferred], [8, 2]);
   });
 
+  it('runs one pass per edition at a time, and never makes its caller wait', async () => {
+    let release!: () => void;
+    const runs: string[] = [];
+    const run = relay.createLabelPoolRunner((variant: string) => {
+      runs.push(variant);
+      return new Promise<void>((r) => { release = r; });
+    });
+    assert.equal(run('full', 0), undefined);
+    run('full', 0);
+    run('tech', 0);
+    assert.deepEqual(runs, ['full', 'tech']);
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    run('tech', 0);
+    assert.deepEqual(runs, ['full', 'tech', 'tech']);
+  });
+
   it('reads nothing more when the pools cannot be read', async () => {
     const stats = await relay.labelLanguagePools('full', {
       pipeline: async () => null, classify: async () => { throw new Error('asked'); },
@@ -241,8 +258,10 @@ describe('the digest and the relay agree', () => {
 
   it('the relay runs the pass in its classify cycle', () => {
     const src = readFileSync(new URL('../scripts/ais-relay.cjs', import.meta.url), 'utf8');
-    assert.match(src, /labelEditionPools\(CLASSIFY_VARIANTS\[v - 1\], waitEndsAt\)/);
+    assert.match(src, /labelEditionPools\(CLASSIFY_VARIANTS\[v - 1\], Date\.now\(\) \+ CLASSIFY_VARIANT_STAGGER_MS\)/);
     assert.match(src, /labelEditionPools\(CLASSIFY_VARIANTS\[CLASSIFY_VARIANTS\.length - 1\]/);
+    // Never awaited: a slow model call cannot hold the next edition or the cycle.
+    assert.doesNotMatch(src, /await[^;\n]*labelEditionPools\(|Promise\.all\(\[[^\]]*labelEditionPools/);
     // Off the exclusive queue, so a fresh English build's alert pass never waits on it.
     assert.doesNotMatch(src, /runClassifyExclusive\(\(\) => labelPool\./);
   });
