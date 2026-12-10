@@ -368,26 +368,28 @@ describe('mergeConnectedLines and pruneDeadEndStubs', () => {
     assert.ok(compacted[0].length < 50, `expected <50 simplified vertices, got ${compacted[0].length}`);
   });
 
-  test('pruneDeadEndStubs peels short dead-end twigs on dense networks without breaking interior bridges', () => {
-    // Build a dense synthetic network (>30 lines, >=200 km): a long horizontal trunk with 32 tiny 1 km
-    // dead-end spurs and one 2 km interior bridge connecting two 100 km parallel trunks.
+  test('compactRouteLines peels short dead-end twigs on dense networks without breaking interior bridges', () => {
+    // Build a dense synthetic network (>30 lines, >=200 km): two straight parallel trunks,
+    // a 2.2 km interior bridge between straight sections, and 32 tiny 1 km dead-end spurs
+    // (including dense multi-vertex tips inside one rounded grid cell).
     /** @type {Array<Array<[number, number]>>} */
     const lines = [
-      [[0, 0], [1, 0], [2, 0], [3, 0]], // ~333 km trunk
-      [[0, 0.02], [1, 0.02], [2, 0.02], [3, 0.02]], // parallel ~333 km trunk
-      [[1, 0], [1, 0.02]], // ~2.2 km interior bridge (deg >= 2 at both ends)
+      [[0, 0], [1, 0], [2, 0], [3, 0]], // ~333 km straight trunk
+      [[0, 0.02], [1, 0.02], [2, 0.02], [3, 0.02]], // parallel ~333 km straight trunk
+      [[1, 0], [1, 0.02]], // ~2.2 km interior bridge connecting straight trunk interiors
     ];
     for (let i = 1; i <= 32; i++) {
       const x = +(0.05 * i).toFixed(3);
-      lines.push([[x, 0], [x, -0.01]]); // ~1.1 km dead-end twig
+      lines.push([[x, 0], [x, -0.0091], [x, -0.0094]]); // ~1.0 km dead-end twig with clustered tip vertices
     }
-    const pruned = pruneDeadEndStubs(lines, 5, 3);
-    assert.ok(pruned.length < 10, `expected dead-end twigs pruned, got ${pruned.length} lines`);
-    // The 2.2 km interior bridge (1,0)->(1,0.02) connects two junctions so it must survive.
-    const hasBridge = pruned.some((l) =>
+    const compacted = compactRouteLines(lines);
+    assert.ok(compacted.length < 10, `expected dead-end twigs pruned, got ${compacted.length} lines`);
+    // The 2.2 km interior bridge (1,0)->(1,0.02) connects two straight trunks so it must survive
+    // the full compactRouteLines() pipeline, not just pruneDeadEndStubs() in isolation.
+    const hasBridge = compacted.some((l) =>
       l.some((p) => p[0] === 1 && p[1] === 0) && l.some((p) => p[0] === 1 && p[1] === 0.02),
     );
-    assert.ok(hasBridge, 'interior bridge between junctions must not be pruned');
+    assert.ok(hasBridge, 'interior bridge between straight trunks must survive compactRouteLines()');
   });
 
   test('pruneDeadEndStubs leaves small networks untouched', () => {
