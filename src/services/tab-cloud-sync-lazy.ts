@@ -21,6 +21,7 @@ export type { TabSyncHost };
 
 const META_KEY = `worldmonitor-tabs-sync-v1:${SITE_VARIANT}`;
 const SIGNED_IN_KEY = `worldmonitor-tabs-signed-in-v1:${SITE_VARIANT}`;
+const DEPARTED_KEY = `worldmonitor-tabs-departed-v1:${SITE_VARIANT}`;
 /** Must match `UNKNOWN_ACCOUNT` in `tab-cloud-sync.ts`. */
 const UNKNOWN_ACCOUNT = '\u0000unknown';
 
@@ -108,6 +109,12 @@ function metaNeedsDepartureHashes(liveTabs: TabsState): boolean {
 
 function readCurrentDepartedMarkers(): string[] {
   const markers = new Set<string>(pendingDepartureMarkers);
+  const queued = safeStorageGetChecked(DEPARTED_KEY);
+  if (queued.ok && queued.value) {
+    for (const m of queued.value.split('\n')) {
+      if (m.length > 0) markers.add(m);
+    }
+  }
   const stored = safeStorageGetChecked(META_KEY);
   if (stored.ok && stored.value) {
     try {
@@ -120,7 +127,7 @@ function readCurrentDepartedMarkers(): string[] {
           }
         }
       }
-    } catch { /* unparseable meta leaves only pending in-flight departures */ }
+    } catch { /* unparseable meta leaves only pending/queued departures */ }
   }
   return [...markers];
 }

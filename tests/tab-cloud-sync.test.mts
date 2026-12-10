@@ -2176,6 +2176,94 @@ describe('tab sync driver', () => {
     assert.deepEqual(held.user_d?.records.map((r: { id: string }) => r.id), ['tab-2'], 'tab-2 held for authoritative owner user_d');
   });
 
+  it("includes queued DEPARTED_KEY markers in boot snapshot so a later drain still stamps the active tab hash", async () => {
+    const serverA = server;
+    const serverB = new FakeServer();
+    const host = new FakeHost({ activeTabId: 'tab-1', tabs: [tab('tab-1', 'A synced')] });
+    signIn('user_a', host);
+    await settle();
+
+    // META_KEY write fails during unready sign-out, so departure is queued in DEPARTED_KEY instead.
+    __resetTabSyncForTests();
+    localStorage.setItem(TABS_KEY, JSON.stringify(host.state));
+    const restoreMetaWrites = failWrites(META_KEY);
+    signOutTabSync(new UnreadyHost(host.state));
+    assert.match(localStorage.getItem(DEPARTED_KEY) ?? '', /user_a#/);
+
+    // Boot mounts while departure is still only in DEPARTED_KEY.
+    notePageTabsLoaded(undefined, host.state);
+    restoreMetaWrites();
+
+    // Another unready drain records the queued departure without active-tab hash, and the boot snapshot stamps it.
+    signOutTabSync(new UnreadyHost(host.state), 'user_c');
+    assert.ok(loadTabSyncMeta()!.heldBackHashes?.['tab-1'], 'queued departure must be stamped from boot snapshot');
+
+    // Signed-out edit goes to user_b and never leaks to user_a.
+    host.state.tabs[0]!.name = 'B edit after queued drain';
+    useServer(serverB);
+    signIn('user_b', host);
+    await settle();
+    assert.equal(serverB.rows.get('tab-1')?.record?.name, 'B edit after queued drain');
+
+    signOutTabSync(host);
+    useServer(serverA);
+    signIn('user_a', host);
+    await settle();
+    assert.equal(serverA.rows.get('tab-1')?.record?.name, 'A synced');
+  });
+
+  it("does not clear prepared heldBack marks when a stale window overwrites META_KEY with pre-departure state", async () => {
+    const serverB = new FakeServer();
+    const host = new FakeHost({ activeTabId: 'tab-1', tabs: [tab('tab-1', 'A synced')] });
+    signIn('user_a', host);
+    await settle();
+    const preDepartureMeta = localStorage.getItem(META_KEY)!;
+
+    // A makes an unsynced edit and signs out; B prepares the switch.
+    host.state.tabs[0]!.name = 'A unsynced draft';
+    signOutTabSync(host);
+    useServer(serverB);
+    assert.equal(prepareTabSyncSignIn('user_b', true, host).willSync, true);
+
+    // A stale window's late settle() overwrites META_KEY with A's pre-departure state (signedOut unset, no heldBack).
+    localStorage.setItem(META_KEY, preDepartureMeta);
+
+    startTabSync('user_b', host);
+    await settle();
+    assert.equal(serverB.rows.get('tab-1'), undefined, "A's unsynced draft must not be uploaded to user_b");
+    const held = JSON.parse(localStorage.getItem(HELD_KEY) ?? '{}');
+    assert.ok((held.user_a?.records ?? []).some((r: { id: string; record: { name: string } }) => r.id === 'tab-1' && r.record.name === 'A unsynced draft'));
+  });
+
+  it("keeps a stale window's pre-departure draft held for the departed account when another window signed out with a newer draft", async () => {
+    const serverB = new FakeServer();
+    const hostW1 = new FakeHost({ activeTabId: 'tab-1', tabs: [tab('tab-1', 'A synced')] });
+    signIn('user_a', hostW1);
+    await settle();
+    const marker = localStorage.getItem(SIGNED_IN_KEY)!;
+
+    // W1 holds A's unsynced draft v1 in memory (pageTabsAccount === 'user_a').
+    hostW1.state.tabs[0]!.name = 'A draft v1';
+
+    // W2 edits to v2 and signs A out, storing v2's hash in META_KEY without W1 observing the departure.
+    const v2Tab = { ...tab('tab-1', 'A draft v2') };
+    const meta = loadTabSyncMeta()!;
+    meta.signedOut = true;
+    meta.heldBack = ['tab-1'];
+    meta.heldBackHashes = { 'tab-1': hashTabRecord(captureTabRecord(v2Tab)) };
+    meta.departed = [marker];
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+    localStorage.setItem(SIGNED_IN_KEY, '');
+
+    // B signs in on W1 while W1 still holds v1: v1 must stay held for A, not upload to B.
+    useServer(serverB);
+    signIn('user_b', hostW1);
+    await settle();
+    assert.equal(serverB.rows.get('tab-1'), undefined, "W1's stale pre-departure draft v1 must not leak to user_b");
+    const held = JSON.parse(localStorage.getItem(HELD_KEY) ?? '{}');
+    assert.ok((held.user_a?.records ?? []).some((r: { id: string; record: { name: string } }) => r.id === 'tab-1' && r.record.name === 'A draft v1'));
+  });
+
   it("post-departure edit to a foreign-marked tab when stored meta has no userId does not leak to the departed account", async () => {
     const serverA = server;
     const serverB = new FakeServer();

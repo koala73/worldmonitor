@@ -444,6 +444,8 @@ interface BootTabsSnapshot {
 let pageTabsAccount: string | null = null;
 /** Boot-time live tabs snapshot captured when the layout mounts, bound to departures already present at capture time. */
 let bootTabsSnapshot: BootTabsSnapshot | null = null;
+/** Departure markers (`<account>#<signIn>`) recorded in this window or already departed when this window loaded its tabs. */
+const observedDepartureMarkers = new Set<string>();
 /** Never an account id: the page's tabs belong to an account it could not read. */
 const UNKNOWN_ACCOUNT = '\u0000unknown';
 
@@ -460,19 +462,73 @@ function coversAccountDeparture(
 /**
  * Reconcile an in-memory pending switch's `previousMeta` from the authoritative
  * stored `meta`, adopting `(foreign, foreignHashes)` and `(heldBack, heldBackHashes)`
- * together so a stored hash is never paired with a stale owner.
+ * together so a stored hash is never paired with a stale owner, while refusing
+ * to let a stale pre-departure `settle()` overwrite clear captured departure marks.
  */
 function reconcilePendingFromMeta(pending: Pending | null | undefined, meta: TabSyncMeta | null | undefined): void {
   if (!pending || !meta || meta.userId === pending.userId) return;
-  const previous = carryForeignMarks(pending.previousMeta, meta);
-  if (previous.userId === meta.userId) {
+  const prev = pending.previousMeta;
+  if (prev.signedOut && !meta.signedOut) return;
+  const prevDeparted = prev.departed ?? [];
+  const metaDeparted = meta.departed ?? [];
+  if (
+    prevDeparted.length > 0
+    && !prevDeparted.every((m) => metaDeparted.includes(m) || metaDeparted.some((n) => markerAccount(n) === markerAccount(m)))
+  ) {
+    return;
+  }
+  const previous = carryForeignMarks(prev, meta);
+  if (metaDeparted.length > 0) previous.departed = metaDeparted;
+  if (previous.userId === meta.userId && meta.signedOut) {
     if (meta.heldBack) previous.heldBack = meta.heldBack;
     else delete previous.heldBack;
     if (meta.heldBackHashes) previous.heldBackHashes = meta.heldBackHashes;
     else delete previous.heldBackHashes;
-    if (meta.signedOut) previous.signedOut = true;
+    previous.signedOut = true;
   }
   pending.previousMeta = previous;
+}
+
+/**
+ * If this window's in-memory tabs were loaded under an account whose departure
+ * was recorded in a different window (never observed or reloaded here), a hash
+ * mismatch can reflect this window's older pre-departure draft rather than a
+ * post-departure edit. Fall back to ID-only hold for that account so its older
+ * draft is never released to the next account.
+ */
+function stripUnobservedDepartureHashes(meta: TabSyncMeta): TabSyncMeta {
+  if (!pageTabsAccount) return meta;
+  const matchesPageTabs = (owner: string | null | undefined): boolean =>
+    pageTabsAccount === UNKNOWN_ACCOUNT || (Boolean(owner) && pageTabsAccount === owner);
+  let next = meta;
+  if (
+    next.signedOut
+    && next.heldBackHashes
+    && matchesPageTabs(next.userId)
+    && !coversAccountDeparture(next, next.userId, observedDepartureMarkers)
+  ) {
+    next = { ...next };
+    delete next.heldBackHashes;
+  }
+  if (next.foreign && next.foreignHashes) {
+    let strippedForeign: Record<string, string> | null = null;
+    for (const [id, owner] of Object.entries(next.foreign)) {
+      if (
+        matchesPageTabs(owner)
+        && next.foreignHashes[id]
+        && !coversAccountDeparture(next, owner, observedDepartureMarkers)
+      ) {
+        strippedForeign ??= { ...next.foreignHashes };
+        delete strippedForeign[id];
+      }
+    }
+    if (strippedForeign) {
+      next = { ...next };
+      if (Object.keys(strippedForeign).length > 0) next.foreignHashes = strippedForeign;
+      else delete next.foreignHashes;
+    }
+  }
+  return next;
 }
 
 /**
@@ -524,8 +580,13 @@ export function notePageTabsLoaded(
 ): void {
   const stored = safeStorageGetChecked(META_KEY);
   const storedMeta = stored.ok ? parseTabSyncMeta(stored.value) : null;
+  const queuedDeparted = readDeparted() ?? [];
+  const departedSet = new Set<string>([
+    ...(capturedDeparted ?? storedMeta?.departed ?? []),
+    ...queuedDeparted,
+  ]);
+  for (const m of departedSet) observedDepartureMarkers.add(m);
   if (liveTabs) {
-    const departedSet = new Set<string>(capturedDeparted ?? storedMeta?.departed ?? []);
     if (departedSet.size > 0) {
       bootTabsSnapshot = {
         tabs: JSON.parse(JSON.stringify(liveTabs)) as TabsState,
@@ -978,6 +1039,7 @@ function recordDeparture(
     else delete meta.foreignHashes;
     meta.signedOut = true;
     if (!saveTabSyncMeta(meta)) return false;
+    observedDepartureMarkers.add(marker);
     if (bootTabsSnapshot) stampLoadedDepartureHashes(bootTabsSnapshot);
     return true;
   }
@@ -1010,6 +1072,7 @@ function recordDeparture(
   if (Object.keys(foreignHashes).length > 0) meta.foreignHashes = foreignHashes;
   else delete meta.foreignHashes;
   if (!saveTabSyncMeta(meta)) return false;
+  observedDepartureMarkers.add(marker);
   if (bootTabsSnapshot) stampLoadedDepartureHashes(bootTabsSnapshot);
   return true;
 }
@@ -1088,6 +1151,7 @@ export function __resetTabSyncForTests(): void {
   settledAccount = undefined;
   pageTabsAccount = null;
   bootTabsSnapshot = null;
+  observedDepartureMarkers.clear();
   pendingTombstonesByAccount.clear();
 }
 
@@ -1147,12 +1211,12 @@ function carryForeignMarks(base: TabSyncMeta, source: TabSyncMeta | null | undef
 }
 
 function metaForPass(s: Session): TabSyncMeta {
-  if (s.pending?.mode === 'account-switch') return s.pending.previousMeta;
+  if (s.pending?.mode === 'account-switch') return stripUnobservedDepartureHashes(s.pending.previousMeta);
   if (s.meta) return s.meta;
   const stored = loadTabSyncMeta();
   if (stored && stored.userId === s.userId) return stored;
   // Another account's state (or none): only its marks of whose tabs are whose carry over.
-  return carryForeignMarks(emptyTabSyncMeta(s.userId), stored);
+  return stripUnobservedDepartureHashes(carryForeignMarks(emptyTabSyncMeta(s.userId), stored));
 }
 
 /** The subscription's rows with this session's newer writes laid over. */
