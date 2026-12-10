@@ -718,10 +718,7 @@ export function matchRoutes(features, registry, overrides = {}) {
       }
     }
 
-    const grades = pool.map((f) => ACCURACY_ORDER.indexOf(String(f.properties?.RouteAccuracy ?? '')));
-    const known = grades.filter((g) => g >= 0);
-    const accuracy = known.length ? ACCURACY_ORDER[Math.min(...known)] : 'unknown';
-    routes[entry.id] = { accuracy, lines };
+    routes[entry.id] = { accuracy: worstAccuracy(pool), lines };
     stats.matched++;
     if (override && override.length) {
       stats.viaOverride++;
@@ -759,7 +756,55 @@ export function matchRoutes(features, registry, overrides = {}) {
     }
     stats.duplicateOfCurated++;
   }
+
+  // A section of a curated multi-segment route can be in a different state from the whole (one
+  // Druzhba section still flowing while the route is offline). The map compares the two from live
+  // registry evidence, so the route records which of its lines each section's own project draws.
+  // Such a route is compacted per section, keeping every segment once across the pieces.
+  /** @type {Map<string, Map<string, string>>} owner -> section registry id -> ProjectID */
+  const sectionsByOwner = new Map();
+  /** @type {Map<string, number>} */
+  const claims = new Map();
+  for (const id of Object.keys(duplicates)) {
+    const pid = /** @type {string} */ (nameMatchedProject.get(id));
+    claims.set(pid, (claims.get(pid) ?? 0) + 1);
+  }
+  for (const [id, owner] of Object.entries(duplicates)) {
+    const pid = /** @type {string} */ (nameMatchedProject.get(id));
+    const projects = overrideSpec(overrides[owner], owner)?.projects ?? [];
+    // A copy of a whole single-project route is the same pipeline listed twice, not a section.
+    if (projects.length < 2 || claims.get(pid) !== 1) continue;
+    const sections = sectionsByOwner.get(owner) ?? new Map();
+    sections.set(id, pid);
+    sectionsByOwner.set(owner, sections);
+  }
+  for (const [owner, sections] of sectionsByOwner) {
+    const spec = /** @type {{projects: string[], toleranceKm: number}} */ (overrideSpec(overrides[owner], owner));
+    const featuresOf = (/** @type {string[]} */ pids) => pids.flatMap((pid) => byProject.get(pid) ?? []);
+    const rawLinesOf = (/** @type {any[]} */ fs) => fs.flatMap((f) => linesOf(f.geometry)).filter((l) => l.length >= 2);
+    const sectionPids = new Set(sections.values());
+    let lines = compactRouteLines(rawLinesOf(featuresOf(spec.projects.filter((pid) => !sectionPids.has(pid)))));
+    /** @type {Record<string, {start: number, end: number, accuracy: string}>} */
+    const ranges = {};
+    for (const [id, pid] of sections) {
+      const features = featuresOf([pid]);
+      const merged = dropRepeatedSegments([...lines, ...compactRouteLines(rawLinesOf(features))]);
+      if (merged.length === lines.length) continue;
+      ranges[id] = { start: lines.length, end: merged.length, accuracy: worstAccuracy(features) };
+      lines = merged;
+    }
+    const entry = registry.find((e) => e.id === owner);
+    // Keep the route whole if drawing it in pieces no longer reaches the registry end points.
+    if (!Object.keys(ranges).length || routeReachKm(lines, entry.startPoint, entry.endPoint) > spec.toleranceKm) continue;
+    routes[owner] = { ...routes[owner], lines, sections: ranges };
+  }
   return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates };
+}
+
+/** The worst GEM route accuracy grade among `features`. @param {any[]} features */
+function worstAccuracy(features) {
+  const known = features.map((f) => ACCURACY_ORDER.indexOf(String(f.properties?.RouteAccuracy ?? ''))).filter((g) => g >= 0);
+  return known.length ? ACCURACY_ORDER[Math.min(...known)] : 'unknown';
 }
 
 /**

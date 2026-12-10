@@ -10,6 +10,17 @@ export interface PipelineRoute {
   accuracy: string;
   /** One or more polylines of [lon, lat]. */
   lines: Array<Array<[number, number]>>;
+  /**
+   * For a curated multi-segment route: registry id of a GEM-imported section -> the slice of
+   * `lines` (start inclusive, end exclusive) that section's own project draws, and its grade.
+   */
+  sections?: Record<string, PipelineRouteSection>;
+}
+
+export interface PipelineRouteSection {
+  start: number;
+  end: number;
+  accuracy: string;
 }
 
 export interface PipelineRouteSet {
@@ -174,20 +185,42 @@ export function isApproximateRoute(accuracy: string): boolean {
 /**
  * Replaces straight endpoint-to-endpoint lines with real multi-polyline routes where known,
  * and omits GEM-imported duplicate copies of curated pipelines when the curated entry is
- * present in the same registry snapshot.
+ * present in the same registry snapshot. A duplicate that is one section of a curated
+ * multi-segment route and carries a different badge from it is drawn on that section's lines
+ * under its own id and badge, and the curated route skips those lines.
  */
-export function resolvePipelineRoutes<T extends { id: string; points: Array<[number, number]> }>(
+export function resolvePipelineRoutes<T extends { id: string; points: Array<[number, number]>; badge?: string }>(
   pipelines: readonly T[],
   routeSet: PipelineRouteSet | null,
 ): Array<T & { approximate: boolean }> {
   if (!routeSet) {
     return pipelines.map((p) => ({ ...p, approximate: false }));
   }
-  const drawnIds = new Set(pipelines.map((p) => p.id));
+  const byId = new Map(pipelines.map((p) => [p.id, p]));
+  // Curated route id -> its sections drawn on their own because their badge differs.
+  const splitOff = new Map<string, PipelineRouteSection[]>();
+  for (const p of pipelines) {
+    const curatedId = routeSet.duplicates[p.id];
+    const curated = curatedId ? byId.get(curatedId) : undefined;
+    const section = curatedId ? routeSet.routes[curatedId]?.sections?.[p.id] : undefined;
+    if (!curated || !section || p.badge === curated.badge) continue;
+    splitOff.set(curatedId!, [...(splitOff.get(curatedId!) ?? []), section]);
+  }
   return pipelines.flatMap((p) => {
     const curatedId = routeSet.duplicates[p.id];
-    if (curatedId && drawnIds.has(curatedId)) return [];
-    return withRoute(p, routeSet.routes[p.id]);
+    if (curatedId && byId.has(curatedId)) {
+      const curatedRoute = routeSet.routes[curatedId];
+      const section = curatedRoute?.sections?.[p.id];
+      if (!section || !splitOff.get(curatedId)?.includes(section)) return [];
+      return withRoute(p, { accuracy: section.accuracy, lines: curatedRoute!.lines.slice(section.start, section.end) });
+    }
+    const route = routeSet.routes[p.id];
+    const split = splitOff.get(p.id);
+    if (!route || !split) return withRoute(p, route);
+    const lines = route.lines.filter((_, i) => !split.some((s) => i >= s.start && i < s.end));
+    // Every line belongs to a section drawn on its own; drawing a straight line instead would be wrong.
+    if (!lines.length) return [];
+    return withRoute(p, { ...route, lines });
   });
 }
 

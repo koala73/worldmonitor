@@ -347,6 +347,28 @@ describe('duplicates of curated entries', () => {
     assert.deepEqual(duplicates, { 'alpha-oil-pipeline-xx': 'alpha' });
     assert.equal(stats.duplicateOfCurated, 1);
   });
+
+  test('marks the lines of a GEM section inside its curated multi-segment route', () => {
+    const ownSegment = feature({ ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline', RouteAccuracy: 'low' }, bentLine(20, 10, 20.5, 10.5));
+    const otherSegment = feature({ ProjectID: 'P2', PipelineName: 'Other Segment' }, bentLine(20.5, 10.5, 21, 11));
+    const section = entry({ id: 'alpha-oil-pipeline-xx', lengthKm: 50, endPoint: { lat: 10.5, lon: 20.5 } });
+    const { routes, duplicates } = matchRoutes([ownSegment, otherSegment], [section, curated], { alpha: ['P1', 'P2'] });
+    assert.deepEqual(duplicates, { 'alpha-oil-pipeline-xx': 'alpha' });
+    const route = routes.alpha;
+    const range = route.sections?.['alpha-oil-pipeline-xx'];
+    assert.ok(range, 'the section is recorded on the curated route');
+    assert.equal(range.accuracy, 'low', 'the section carries its own project grade');
+    const inside = route.lines.slice(range.start, range.end);
+    const outside = [...route.lines.slice(0, range.start), ...route.lines.slice(range.end)];
+    assert.ok(inside.length > 0 && outside.length > 0);
+    assert.ok(inside.flat().every(([lon]) => lon <= 20.5 + 1e-9), 'section lines come from its own project only');
+    assert.ok(outside.flat().every(([lon]) => lon >= 20.5 - 1e-9), 'the rest of the route excludes the section');
+  });
+
+  test('a single-project curated route records no sections', () => {
+    const { routes } = matchRoutes([feature({ ProjectID: 'P1' }, line)], [gemCopy, curated], { alpha: ['P1'] });
+    assert.equal(routes.alpha.sections, undefined);
+  });
 });
 
 describe('helpers', () => {
@@ -600,6 +622,16 @@ for (const { fuel, maxBytes } of [
         assert.ok(registry[curated], `curated ${curated} not in registry`);
         assert.ok(routesFile.routes[curated], `curated ${curated} has no route`);
         assert.equal(routesFile.routes[id], undefined, `duplicate ${id} still has a route`);
+      }
+    });
+
+    test('every route section names a duplicate of that route and a valid line range', () => {
+      for (const [id, r] of Object.entries(routesFile.routes)) {
+        for (const [sectionId, s] of Object.entries(r.sections ?? {})) {
+          assert.equal(routesFile.duplicates?.[sectionId], id, `${sectionId} is a section of ${id} but not its duplicate`);
+          assert.ok(Number.isInteger(s.start) && Number.isInteger(s.end) && s.start >= 0 && s.start < s.end && s.end <= r.lines.length, `${id} section ${sectionId} has a bad range`);
+          assert.ok(typeof s.accuracy === 'string' && s.accuracy, `${id} section ${sectionId} has no accuracy`);
+        }
       }
     });
 
