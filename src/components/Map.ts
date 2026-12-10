@@ -2083,7 +2083,10 @@ export class MapComponent {
   private renderPipelines(projection: d3.GeoProjection): void {
     if (!this.dynamicLayerGroup) return;
     const pipelineGroup = this.dynamicLayerGroup.append('g').attr('class', 'pipelines');
-    if (!this.destroyed) this.unsubscribePipelineRoutes = ensurePipelineRoutes(this.onPipelineRoutesLoaded);
+    if (!this.destroyed) {
+      this.unsubscribePipelineRoutes?.();
+      this.unsubscribePipelineRoutes = ensurePipelineRoutes(this.onPipelineRoutesLoaded);
+    }
 
     // Catalog pipelines follow their GEM route where the route files have one; a multi-line
     // route draws one path per line.

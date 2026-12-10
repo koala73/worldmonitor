@@ -33,6 +33,8 @@ export const COORD_DECIMALS = 3;
 export const DEAD_END_PRUNE_KM = 5;
 export const DEAD_END_PRUNE_MIN_LINES = 30;
 export const DEAD_END_PRUNE_MIN_TOTAL_KM = 200;
+/** Endpoints within this distance of another polyline are treated as a junction or shapefile gap, not a dead-end tip. */
+export const DEAD_END_GAP_GUARD_KM = 0.5;
 /** Minimum cosine similarity (~60° max deflection) to continue a trunk chain straight through a junction. */
 const JUNCTION_CONTINUE_MIN_DOT = 0.5;
 
@@ -63,11 +65,51 @@ export function haversineKm(a, b) {
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
+/** Shortest signed longitude delta in [-180, 180]. @param {number} d */
+function wrapLonDelta(d) {
+  return ((((d + 180) % 360) + 360) % 360) - 180;
+}
+
+/**
+ * Splits a polyline wherever consecutive vertices cross the 180° meridian
+ * (|lon2 - lon1| > 180), inserting exact boundary vertices at ±180 so every
+ * output piece stays inside [-180, 180] with |Δlon| <= 180.
+ * @param {Array<[number, number]>} line
+ * @returns {Array<Array<[number, number]>>}
+ */
+export function splitAntimeridian(line) {
+  if (line.length < 2) return line.length ? [line] : [];
+  /** @type {Array<Array<[number, number]>>} */
+  const out = [];
+  /** @type {Array<[number, number]>} */
+  let cur = [line[0]];
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1];
+    const b = line[i];
+    const rawDiff = b[0] - a[0];
+    if (Math.abs(rawDiff) <= 180) {
+      cur.push(b);
+      continue;
+    }
+    const exitLon = rawDiff < 0 ? 180 : -180;
+    const enterLon = -exitLon;
+    const dLon = wrapLonDelta(rawDiff);
+    const t = dLon === 0 ? 0.5 : (exitLon - a[0]) / dLon;
+    const crossLat = a[1] + t * (b[1] - a[1]);
+    const prev = cur[cur.length - 1];
+    if (prev[0] !== exitLon || prev[1] !== crossLat) cur.push([exitLon, crossLat]);
+    if (cur.length >= 2) out.push(cur);
+    cur = b[0] === enterLon && b[1] === crossLat ? [b] : [[enterLon, crossLat], b];
+  }
+  if (cur.length >= 2) out.push(cur);
+  return out;
+}
+
 /** @param {any} g @returns {Array<Array<[number, number]>>} */
 export function linesOf(g) {
   if (!g) return [];
-  if (g.type === 'LineString') return [g.coordinates];
-  if (g.type === 'MultiLineString') return g.coordinates;
+  if (g.type === 'LineString') return splitAntimeridian(g.coordinates);
+  if (g.type === 'MultiLineString') return g.coordinates.flatMap(splitAntimeridian);
   if (g.type === 'GeometryCollection') return g.geometries.flatMap(linesOf);
   return [];
 }
@@ -149,19 +191,23 @@ export function endpointErrorKm(lines, start, end) {
 }
 
 /**
- * Shortest distance (km) from point `p` ([lon, lat]) to segment `a -> b`.
+ * Shortest distance (km) from point `p` ([lon, lat]) to segment `a -> b`,
+ * wrapping longitude differences across the 180° meridian.
  * @param {[number, number]} p
  * @param {[number, number]} a
  * @param {[number, number]} b
  */
 function pointToSegmentKm(p, a, b) {
   const cosLat = Math.cos((p[1] * Math.PI) / 180);
-  const dx = (b[0] - a[0]) * cosLat;
+  const dLonAB = wrapLonDelta(b[0] - a[0]);
+  const dLonAP = wrapLonDelta(p[0] - a[0]);
+  const dx = dLonAB * cosLat;
   const dy = b[1] - a[1];
   const len2 = dx * dx + dy * dy;
   if (len2 === 0) return haversineKm(p, a);
-  const t = Math.max(0, Math.min(1, (((p[0] - a[0]) * cosLat) * dx + (p[1] - a[1]) * dy) / len2));
-  return haversineKm(p, [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+  const t = Math.max(0, Math.min(1, (dLonAP * cosLat * dx + (p[1] - a[1]) * dy) / len2));
+  const projLon = wrapLonDelta(a[0] + t * dLonAB);
+  return haversineKm(p, [projLon, a[1] + t * dy]);
 }
 
 /**
@@ -333,37 +379,123 @@ export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = t
 }
 
 /**
- * Peels tiny dead-end gathering/meter stubs (< `minKm`) from dense national gas networks
- * while keeping every trunk, loop, and interior bridge intact (only polylines with at least
- * one degree-1 endpoint are eligible). Re-merges strictly degree-2 chains exposed by pruning.
+ * Peels tiny single-ended dead-end gathering/meter stubs (< `minKm`) from dense national
+ * networks while keeping every trunk, loop, interior bridge, gap-bounded section, and
+ * isolated corridor segment intact. Connectivity is measured by point-to-segment distance
+ * in a wrapped spatial grid rather than a single quantized cell, so grid-boundary splits,
+ * mid-segment T-junctions, antimeridian cuts, and minor shapefile/station gaps (<= `gapGuardKm`)
+ * are never misclassified as dead-end tips. Re-merges strictly degree-2 chains exposed by pruning.
  * @param {Array<Array<[number, number]>>} lines
  * @param {number} [minKm]
- * @param {number} [decimals]
  * @param {number} [mergeDecimals]
+ * @param {number} [gapGuardKm]
  */
 export function pruneDeadEndStubs(
   lines,
   minKm = DEAD_END_PRUNE_KM,
-  decimals = COORD_DECIMALS,
-  mergeDecimals = decimals,
+  mergeDecimals = 5,
+  gapGuardKm = DEAD_END_GAP_GUARD_KM,
 ) {
   if (lines.length <= DEAD_END_PRUNE_MIN_LINES) return lines;
   const totalKm = lines.reduce((sum, l) => sum + lineLengthKm(l), 0);
   if (totalKm < DEAD_END_PRUNE_MIN_TOTAL_KM) return lines;
 
+  const CELL_DEG = 0.02; // ~2.2 km latitude
+  const NUM_LON_CELLS = Math.round(360 / CELL_DEG);
+  const lonCell = (/** @type {number} */ lon) => {
+    const raw = Math.floor((lon + 180) / CELL_DEG);
+    return ((raw % NUM_LON_CELLS) + NUM_LON_CELLS) % NUM_LON_CELLS;
+  };
+  const latCell = (/** @type {number} */ lat) => Math.floor((lat + 90) / CELL_DEG);
+
   let cur = lines;
   for (let pass = 0; pass < 3; pass++) {
-    // Count how many distinct polylines visit each quantized cell (including interior trunk
-    // vertices), so a short bridge meeting straight trunks has count >= 2 at both ends while
-    // a dead-end tip visited only by its own polyline always has count === 1.
-    const polylineHits = countPolylineHits(cur, decimals);
-    const next = cur.filter((l) => {
-      const startKey = pointKey(l[0], decimals);
-      const endKey = pointKey(l[l.length - 1], decimals);
-      // A closed ring has degree >= 2 at its closure vertex and is never a dead-end leaf.
-      if (startKey === endKey) return true;
-      const isLeaf = polylineHits.get(startKey) === 1 || polylineHits.get(endKey) === 1;
-      return !isLeaf || lineLengthKm(l) >= minKm;
+    /** @type {Map<string, Array<{li: number, a: [number, number], b: [number, number]}>>} */
+    const grid = new Map();
+    const addCell = (/** @type {number} */ cx, /** @type {number} */ cy, /** @type {{li: number, a: [number, number], b: [number, number]}} */ item) => {
+      const k = `${cx},${cy}`;
+      let arr = grid.get(k);
+      if (!arr) { arr = []; grid.set(k, arr); }
+      arr.push(item);
+    };
+    for (let li = 0; li < cur.length; li++) {
+      const l = cur[li];
+      for (let i = 1; i < l.length; i++) {
+        const a = l[i - 1];
+        const b = l[i];
+        const dLon = wrapLonDelta(b[0] - a[0]);
+        const dLat = b[1] - a[1];
+        const steps = Math.max(1, Math.ceil(Math.hypot(dLon, dLat) / (CELL_DEG * 0.5)));
+        const item = { li, a, b };
+        /** @type {Set<string>} */
+        const added = new Set();
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const cx = lonCell(wrapLonDelta(a[0] + t * dLon));
+          const cy = latCell(a[1] + t * dLat);
+          const ck = `${cx},${cy}`;
+          if (!added.has(ck)) {
+            added.add(ck);
+            addCell(cx, cy, item);
+          }
+        }
+      }
+    }
+
+    const nearLines = (/** @type {[number, number]} */ pt, /** @type {number} */ selfIdx) => {
+      const cx0 = lonCell(pt[0]);
+      const cy0 = latCell(pt[1]);
+      const cosLat = Math.max(0.05, Math.cos((pt[1] * Math.PI) / 180));
+      const dxR = Math.max(1, Math.ceil(gapGuardKm / (111.2 * CELL_DEG * cosLat)));
+      const dyR = Math.max(1, Math.ceil(gapGuardKm / (111.2 * CELL_DEG)));
+      /** @type {Map<number, number>} */
+      const found = new Map();
+      for (let dx = -dxR; dx <= dxR; dx++) {
+        const cx = ((cx0 + dx) % NUM_LON_CELLS + NUM_LON_CELLS) % NUM_LON_CELLS;
+        for (let dy = -dyR; dy <= dyR; dy++) {
+          const bucket = grid.get(`${cx},${cy0 + dy}`);
+          if (!bucket) continue;
+          for (const { li, a, b } of bucket) {
+            if (li === selfIdx) continue;
+            const d = pointToSegmentKm(pt, a, b);
+            if (d <= gapGuardKm && d < (found.get(li) ?? Infinity)) {
+              found.set(li, d);
+            }
+          }
+        }
+      }
+      return found;
+    };
+
+    const next = cur.filter((l, li) => {
+      const len = lineLengthKm(l);
+      if (len >= minKm) return true;
+      const start = l[0];
+      const end = l[l.length - 1];
+      // A closed or near-closed ring is never a dead-end leaf.
+      if (haversineKm(start, end) <= 0.05) return true;
+
+      const nearS = nearLines(start, li);
+      const nearE = nearLines(end, li);
+      const tightS = new Set([...nearS.entries()].filter(([, d]) => d <= 0.1).map(([id]) => id));
+      const tightE = new Set([...nearE.entries()].filter(([, d]) => d <= 0.1).map(([id]) => id));
+
+      // An endpoint is anchored (junction or gap continuation) if it lies within a small
+      // fraction of the segment's length from any other polyline, OR within `gapGuardKm`
+      // of a different polyline that is closer here than at the opposite end.
+      const isAnchored = (/** @type {Map<number, number>} */ nearMap, /** @type {Map<number, number>} */ oppNear, /** @type {Set<number>} */ oppTight) => {
+        const selfThresh = Math.min(gapGuardKm, len * 0.25);
+        for (const [otherId, d] of nearMap) {
+          if (d <= selfThresh) return true;
+          if (!oppTight.has(otherId) && d <= gapGuardKm && d < (oppNear.get(otherId) ?? Infinity)) return true;
+        }
+        return false;
+      };
+      const anchoredS = isAnchored(nearS, nearE, tightE);
+      const anchoredE = isAnchored(nearE, nearS, tightS);
+      // Prune only true single-ended dead-end stubs (attached at one end, free at the other).
+      // Keep interior bridges/gap-bounded pieces (both anchored) and isolated corridor pieces (neither anchored).
+      return anchoredS === anchoredE;
     });
     if (next.length === cur.length || next.length === 0) break;
     cur = mergeConnectedLines(next, mergeDecimals, false);
@@ -391,19 +523,21 @@ function simplifyPreservingJunctions(lines, decimals) {
 
 /**
  * Compacts raw GEM polylines into clean, simplified, deduplicated chains:
- * 1) Strictly degree-2 stitch at 5 decimals (~1 m) to undo shapefile-exploded 2-vertex segments
+ * 1) Split any segments crossing the 180° meridian into [-180, 180] pieces.
+ * 2) Strictly degree-2 stitch at 5 decimals (~1 m) to undo shapefile-exploded 2-vertex segments
  *    without simplifying or merging across junctions, keeping every bridge and trunk junction intact.
- * 2) On dense national networks (>30 lines, >=200 km), prune open dead-end stubs shorter than 5 km
- *    while every raw junction vertex and closed loop is preserved.
- * 3) Stitch straight continuations through remaining junctions, simplify while pinning shared
+ * 3) On dense national networks (>30 lines, >=200 km), prune single-ended dead-end stubs shorter
+ *    than 5 km while preserving closed loops, interior bridges, antimeridian cuts, and gap-bounded pieces.
+ * 4) Stitch straight continuations through remaining junctions, simplify while pinning shared
  *    junction vertices, round, and deduplicate, then run a final 3-decimal (~111 m) merge pass
  *    to bridge minor station gaps.
  * @param {Array<Array<[number, number]>>} rawLines
  */
 export function compactRouteLines(rawLines) {
-  const deg2 = mergeConnectedLines(rawLines, 5, false);
+  const split = rawLines.flatMap(splitAntimeridian);
+  const deg2 = mergeConnectedLines(split, 5, false);
   if (!deg2.length) return [];
-  const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, COORD_DECIMALS, 5);
+  const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, 5, DEAD_END_GAP_GUARD_KM);
   const stitched = mergeConnectedLines(pruned, 5, true);
   const pass1 = dropRepeatedSegments(simplifyPreservingJunctions(stitched, 5));
   if (!pass1.length) return [];

@@ -3,6 +3,8 @@
 // the route geometry stays out of the initial bundle; a pipeline without an entry keeps
 // its straight line between the registry end points.
 
+import { claimPrefetchFailure } from '@/bootstrap/chunk-reload';
+
 export interface PipelineRoute {
   /** GEM's route accuracy grade; the worst grade among the pieces of a merged route. */
   accuracy: string;
@@ -33,28 +35,47 @@ interface RouteSourceState {
   files: RouteFile[] | null;
   pending: Promise<void> | null;
   attempts: number;
+  nextRetryAt: number;
+}
+
+export interface PipelineRoutesLoaderOptions {
+  /** Base delay in ms before retrying a failed fuel import (doubles per attempt). */
+  retryDelayMs?: number;
+  /** Clock for retry backoff (injectable for deterministic tests). */
+  now?: () => number;
+  /** Called with a failed import's error so optional route chunks do not trigger a page reload. */
+  onImportError?: (error: unknown) => void;
 }
 
 const MAX_LOAD_ATTEMPTS = 3;
+const BASE_RETRY_DELAY_MS = 2_000;
 const NOOP = () => {};
 
 /**
  * A loader that fetches each fuel's route file independently and notifies registered
  * listeners whenever any route set arrives. Retaining per-fuel results means a failed gas
  * import cannot discard already-loaded oil routes (or vice versa), and a failed fuel retries
- * independently on subsequent renders up to `maxAttempts`. Listeners are kept in a set so
- * rebuilt maps (globe/flat switch) are notified too, and cleared automatically once every
- * fuel has either loaded or exhausted `maxAttempts`.
+ * independently on subsequent renders with exponential backoff up to `maxAttempts`. Failed
+ * optional route-chunk imports are claimed from the chunk-reload guard so transient network
+ * blips neither force a full-page reload nor spend the build's one-shot reload budget.
+ * Listeners are kept in a set so rebuilt maps (globe/flat switch) are notified too, and
+ * cleared automatically once every fuel has either loaded or exhausted `maxAttempts`.
  */
 export function createPipelineRoutesLoader(
   importSources: ReadonlyArray<() => Promise<RouteModule>>,
   maxAttempts: number = MAX_LOAD_ATTEMPTS,
+  options: PipelineRoutesLoaderOptions = {},
 ) {
+  const retryDelayMs = options.retryDelayMs ?? BASE_RETRY_DELAY_MS;
+  const now = options.now ?? Date.now;
+  const onImportError = options.onImportError ?? claimPrefetchFailure;
+
   const sources: RouteSourceState[] = importSources.map((loadOne) => ({
     load: async () => [(await loadOne()).default as RouteFile],
     files: null,
     pending: null,
     attempts: 0,
+    nextRetryAt: 0,
   }));
 
   let cached: PipelineRouteSet | null = null;
@@ -89,28 +110,37 @@ export function createPipelineRoutesLoader(
     getCached: (): PipelineRouteSet | null => cached,
 
     /**
-     * Register `onLoaded` and start or retry any unloaded fuel below `maxAttempts`.
-     * Returns an unsubscribe function that removes `onLoaded` if the caller tears down
-     * before remaining routes arrive.
+     * Register `onLoaded` and start or retry any unloaded fuel below `maxAttempts` whose
+     * backoff window has elapsed. Returns an unsubscribe function that removes `onLoaded`
+     * if the caller tears down before remaining routes arrive.
      */
     ensure(onLoaded: () => void): () => void {
       if (allLoaded() || !canStillLoad()) return NOOP;
       listeners.add(onLoaded);
       const unsubscribe = () => { listeners.delete(onLoaded); };
+      const currentTime = now();
 
       for (const s of sources) {
         if (s.files !== null || s.pending !== null || s.attempts >= maxAttempts) continue;
+        if (currentTime < s.nextRetryAt) continue;
         s.attempts++;
         s.pending = s
           .load()
           .then((files) => {
             s.files = files;
             s.pending = null;
+            s.nextRetryAt = 0;
             rebuildCache();
             notifyListeners();
           })
-          .catch(() => {
+          .catch((error) => {
+            // Optional route geometry degrades to straight/catalog lines; claim the preload
+            // failure so chunk-reload.ts does not reload the dashboard or burn its budget.
+            onImportError(error);
             s.pending = null;
+            if (retryDelayMs > 0) {
+              s.nextRetryAt = now() + retryDelayMs * (2 ** (s.attempts - 1));
+            }
             // Once every fuel is either loaded or out of retries, drop listeners to avoid
             // retaining closed-over map instances for the rest of the page lifetime.
             if (!canStillLoad()) listeners.clear();

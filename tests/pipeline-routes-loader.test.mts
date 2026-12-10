@@ -11,6 +11,7 @@ import {
   STATIC_PIPELINE_ROUTE_IDS,
   type PipelineRouteSet,
 } from '../src/services/pipeline-routes.ts';
+import { CHUNK_RELOAD_STORAGE_KEY, installChunkReloadGuard } from '../src/bootstrap/chunk-reload.ts';
 import { PIPELINES } from '../shared/pipelines-data.ts';
 
 const file = (routes: Record<string, unknown>) => ({ default: { source: 's', release: 'r', routes } });
@@ -30,7 +31,7 @@ describe('createPipelineRoutesLoader', () => {
 
   test('a failed load can be retried by a later render, up to a bound', async () => {
     let calls = 0;
-    const loader = createPipelineRoutesLoader([async () => { calls++; throw new Error('offline'); }], 3);
+    const loader = createPipelineRoutesLoader([async () => { calls++; throw new Error('offline'); }], 3, { retryDelayMs: 0 });
     let notified = 0;
     for (let i = 0; i < 6; i++) { loader.ensure(() => { notified++; }); await loader.settled(); }
     assert.equal(calls, 3, 'stops after the bound instead of retrying on every render');
@@ -44,7 +45,7 @@ describe('createPipelineRoutesLoader', () => {
       calls++;
       if (calls === 1) throw new Error('offline');
       return file({ a: { accuracy: 'high', lines: [[[0, 0], [1, 1], [2, 0]]] } });
-    }]);
+    }], 3, { retryDelayMs: 0 });
     let notified = 0;
     loader.ensure(() => { notified++; });
     await loader.settled();
@@ -52,6 +53,87 @@ describe('createPipelineRoutesLoader', () => {
     await loader.settled();
     assert.equal(notified, 2, 'the map that asked during the failed load is told too');
     assert.ok(loader.getCached()?.routes.a);
+  });
+
+  test('backs off exponentially between retries so rapid renders do not exhaust maxAttempts', async () => {
+    let nowMs = 1_000;
+    let calls = 0;
+    const loader = createPipelineRoutesLoader(
+      [async () => {
+        calls++;
+        if (calls < 3) throw new Error('transient');
+        return file({ a: { accuracy: 'high', lines: [[[0, 0], [1, 1], [2, 0]]] } });
+      }],
+      3,
+      { retryDelayMs: 2_000, now: () => nowMs },
+    );
+    let notified = 0;
+    const onLoaded = () => { notified++; };
+
+    // Attempt 1 fails at t=1000 -> next retry allowed at t=3000 (2s).
+    loader.ensure(onLoaded);
+    await loader.settled();
+    assert.equal(calls, 1);
+
+    // Rapid renders before t=3000 must not burn attempt 2.
+    nowMs = 2_999;
+    let duringBackoffNotified = 0;
+    loader.ensure(() => { duringBackoffNotified++; });
+    await loader.settled();
+    assert.equal(calls, 1, 'still inside first 2s backoff window');
+
+    // At t=3000 attempt 2 runs and fails -> next retry allowed at t=7000 (4s).
+    nowMs = 3_000;
+    loader.ensure(onLoaded);
+    await loader.settled();
+    assert.equal(calls, 2);
+
+    nowMs = 6_999;
+    loader.ensure(onLoaded);
+    await loader.settled();
+    assert.equal(calls, 2, 'still inside doubled 4s backoff window');
+
+    // At t=7000 attempt 3 runs and succeeds; listeners registered during backoff are told too.
+    nowMs = 7_000;
+    loader.ensure(onLoaded);
+    await loader.settled();
+    assert.equal(calls, 3);
+    assert.equal(notified, 1);
+    assert.equal(duringBackoffNotified, 1, 'listener added during backoff receives routes when retry succeeds');
+    assert.ok(loader.getCached()?.routes.a);
+  });
+
+  test('claims optional route-chunk failures from the chunk-reload guard so a blip does not reload the page', async () => {
+    const target = new EventTarget();
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+    };
+    let reloads = 0;
+    installChunkReloadGuard('test-build-hash', {
+      eventTarget: target,
+      storages: [storage],
+      reload: () => { reloads++; },
+    });
+
+    const loader = createPipelineRoutesLoader(
+      [() => {
+        const err = new TypeError('Failed to fetch dynamically imported module: pipeline-routes-gas.json');
+        const event = Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload: err });
+        target.dispatchEvent(event);
+        return Promise.reject(err);
+      }],
+      2,
+      { retryDelayMs: 0 },
+    );
+
+    loader.ensure(() => {});
+    await loader.settled();
+    // Wait for installChunkReloadGuard's setTimeout(..., 0) macrotask to run.
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(reloads, 0, 'failed optional route chunk must not trigger a page reload');
+    assert.equal(store.get(CHUNK_RELOAD_STORAGE_KEY), undefined, 'must not spend the one-shot reload budget');
   });
 
   test('a concurrent ensure does not start a second load', async () => {
@@ -120,7 +202,7 @@ describe('createPipelineRoutesLoader', () => {
         if (gasCalls === 1) throw new Error('gas chunk failed');
         return { default: { source: 'gas', release: 'r2', routes: { turkstream: { accuracy: 'high', lines: [[[3, 3], [4, 5], [5, 4]]] } } } };
       },
-    ], 2);
+    ], 2, { retryDelayMs: 0 });
 
     let notifications = 0;
     const onLoaded = () => { notifications++; };
@@ -150,7 +232,7 @@ describe('createPipelineRoutesLoader', () => {
     const loader = createPipelineRoutesLoader([
       async () => ({ default: { source: 'oil', release: 'r1', routes: { cpc: { accuracy: 'high', lines: [[[0, 0], [1, 1], [2, 0]]] } } } }),
       async () => { throw new Error('permanent gas failure'); },
-    ], 2);
+    ], 2, { retryDelayMs: 0 });
     const onLoaded = () => {};
     loader.ensure(onLoaded);
     await loader.settled();
@@ -177,7 +259,7 @@ describe('createPipelineRoutesLoader', () => {
   });
 
   test('clears all listeners when retries exhaust maxAttempts so failed loads do not leak closures', async () => {
-    const loader = createPipelineRoutesLoader([async () => { throw new Error('offline'); }], 3);
+    const loader = createPipelineRoutesLoader([async () => { throw new Error('offline'); }], 3, { retryDelayMs: 0 });
     const cb1 = () => {};
     const cb2 = () => {};
     loader.ensure(cb1);
@@ -249,6 +331,17 @@ describe('createPipelineRoutesLoader', () => {
     assert.ok(rebuild > 0, 'the pipelines case must refresh stale paths');
     assert.ok(rebuild < block.indexOf('ensurePipelineRoutes(this.onPipelineRoutesLoaded)'), 'refresh before subscribing');
     assert.match(block, /this\.unsubscribePipelineRoutes\?\.\(\);\s*this\.unsubscribePipelineRoutes = ensurePipelineRoutes/, 'replace, not leak, an earlier subscription');
+  });
+
+  test('GlobeMap layer-toggle checkbox loads static data and pipeline routes when checked', () => {
+    const src = readFileSync(resolve(import.meta.dirname, '../src/components/GlobeMap.ts'), 'utf8');
+    const toggleBlock = src.match(/el\.querySelectorAll\('\.layer-toggle input'\)\.forEach\([\s\S]*?this\.flushLayerChannels\(layer\);/);
+    assert.ok(toggleBlock, 'checkbox toggle listener not found');
+    assert.match(
+      toggleBlock[0],
+      /if \(checked\) this\.ensureStaticDataForLayer\(layer\);\s*this\.flushLayerChannels\(layer\);/,
+      'checking a layer toggle in GlobeMap must call ensureStaticDataForLayer before flushing',
+    );
   });
 });
 

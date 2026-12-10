@@ -19,6 +19,7 @@ import {
   mergeConnectedLines,
   pruneDeadEndStubs,
   compactRouteLines,
+  splitAntimeridian,
   overrideSpec,
   loadRouteOverrides,
   ENDPOINT_TOLERANCE_KM,
@@ -242,8 +243,11 @@ describe('curated route reach', () => {
 
   test('rejects a route when compaction prunes the short segment reaching a registry end point', () => {
     /** @type {Array<Array<[number, number]>>} */
-    const coords = Array.from({ length: 31 }, (_, i) => [[i + 1, 0], [i + 1, 1]]);
-    coords.push([[100, 0], [100.02, 0.01]]); // ~2.5 km isolated end fragment pruned by dense-network pruning
+    const coords = Array.from({ length: 31 }, (_, i) => [[i + 1, 0], [i + 1, 0.5], [i + 1, 1]]);
+    // Attached ~4 km dead-end stub branching from the T-junction [31, 0.5] to [31.036, 0.5].
+    // Before pruning, endPoint [31.93, 0.5] sits ~99.4 km from the stub tip (inside 100 km);
+    // once pruning removes the stub, reach grows to ~103.4 km (past both 100 km and 102 km gates).
+    coords.push([[31, 0.5], [31.036, 0.5]]);
     const f = {
       type: 'Feature',
       properties: { ProjectID: 'PDENSE', PipelineName: 'Dense Net', SegmentName: '', RouteAccuracy: 'high', LengthMergedKm: '3500' },
@@ -254,7 +258,7 @@ describe('curated route reach', () => {
       name: 'Dense Net',
       lengthKm: 3500,
       startPoint: { lat: 0, lon: 1 },
-      endPoint: { lat: 0.01, lon: 100.02 },
+      endPoint: { lat: 0.5, lon: 31.93 },
     });
 
     const curated = matchRoutes([f], [regEntry], { 'dense-net': ['PDENSE'] });
@@ -476,17 +480,98 @@ describe('mergeConnectedLines and pruneDeadEndStubs', () => {
 
   test('pruneDeadEndStubs leaves small networks untouched', () => {
     const small = [[[0, 0], [1, 0]], [[1, 0], [1, 0.01]]];
-    assert.deepEqual(pruneDeadEndStubs(small, 5, 3), small);
+    assert.deepEqual(pruneDeadEndStubs(small, 5), small);
   });
 
   test('pruneDeadEndStubs leaves a many-line network under the total-length floor untouched', () => {
-    // 31 separate ~1 km stubs pass the line-count gate; only the total length decides.
-    const stubs = Array.from({ length: 31 }, (_, i) => [[10 + i, 40], [10 + i, 40.009]]);
+    // 31 ~1 km stubs attached along a trunk pass the line-count gate; only total length decides.
+    const stubs = Array.from({ length: 31 }, (_, i) => {
+      const x = +(0.04 * (i + 1)).toFixed(3);
+      return [[x, 0], [x, 0.009]];
+    });
     const trunk = (km) => [[0, 0], [km / 111.2, 0]];
     const short = [trunk(150), ...stubs];
-    assert.deepEqual(pruneDeadEndStubs(short, 5, 3), short, 'about 185 km in all: under the 200 km floor');
+    assert.deepEqual(pruneDeadEndStubs(short, 5), short, 'about 181 km in all: under the 200 km floor');
     const long = [trunk(250), ...stubs];
-    assert.deepEqual(pruneDeadEndStubs(long, 5, 3), [trunk(250)], 'about 285 km in all: stubs are pruned');
+    assert.deepEqual(pruneDeadEndStubs(long, 5), [trunk(250)], 'about 281 km in all: stubs are pruned');
+  });
+
+  test('pruneDeadEndStubs preserves short bridges and interior pieces across grid boundaries and minor gaps', () => {
+    /** @type {Array<Array<[number, number]>>} */
+    const lines = [
+      [[0, 0], [2, 0]], // ~222 km trunk A
+      // 8 m grid-boundary split across .0005 and 150 m gap at the far end of a ~3 km interior piece:
+      [[2.00007, 0], [2.027, 0]],
+      [[2.0283, 0], [4, 0]], // ~219 km trunk B
+      // Isolated ~2 km corridor segment disconnected at both ends (>2 km from everything):
+      [[10, 10], [10.018, 10]],
+      // Genuine short (<0.5 km) perpendicular dead-end twig attached to trunk A:
+      [[1, 0], [1, 0.0025]],
+    ];
+    for (let i = 1; i <= 30; i++) {
+      const x = +(0.05 * i).toFixed(3);
+      lines.push([[x, 0], [x, -0.01]]); // genuine ~1.1 km dead-end twigs
+    }
+    const out = compactRouteLines(lines);
+    assert.ok(
+      out.some((l) => l.some((p) => p[0] > 2.005 && p[0] < 2.028)),
+      'interior piece bounded by tiny grid/station gaps must not be pruned',
+    );
+    assert.ok(
+      out.some((l) => l.some((p) => p[0] >= 10 && p[1] === 10)),
+      'isolated corridor segment disconnected at both ends must not be pruned',
+    );
+    assert.ok(
+      !out.some((l) => l.some((p) => p[0] === 1 && p[1] > 0.001)),
+      'short (<0.5 km) perpendicular dead-end twig should still be pruned',
+    );
+  });
+});
+
+describe('antimeridian (180° meridian) handling', () => {
+  test('splitAntimeridian splits eastbound and westbound crossings cleanly at ±180°', () => {
+    assert.deepEqual(splitAntimeridian([[179, 60], [-179, 62]]), [
+      [[179, 60], [180, 61]],
+      [[-180, 61], [-179, 62]],
+    ]);
+    assert.deepEqual(splitAntimeridian([[-179, 62], [179, 60]]), [
+      [[-179, 62], [-180, 61]],
+      [[180, 61], [179, 60]],
+    ]);
+    // Already-present ±180 boundary points are not duplicated.
+    assert.deepEqual(splitAntimeridian([[179, 60], [180, 61], [-180, 61], [-179, 62]]), [
+      [[179, 60], [180, 61]],
+      [[-180, 61], [-179, 62]],
+    ]);
+  });
+
+  test('routeReachKm wraps across ±180° instead of projecting the long way around the globe', () => {
+    const reach = routeReachKm([[[179, 60], [-179, 60]]], { lon: 180, lat: 60 }, { lon: -179.5, lat: 60 });
+    assert.ok(reach < 0.1, `expected ~0 km across antimeridian, got ${reach}`);
+  });
+
+  test('compactRouteLines keeps short pieces split at ±180° on dense networks without antimeridian wrap', () => {
+    /** @type {Array<Array<[number, number]>>} */
+    const lines = [
+      // Crosses 180° with a short ~1 km stub on the west side before continuing east:
+      [[178, 60], [179.98, 60.2], [-179.99, 60.2], [-178, 60]],
+    ];
+    for (let i = 1; i <= 32; i++) {
+      const x = +(178 + 0.05 * i).toFixed(3);
+      lines.push([[x, 60], [x, 59.99]]);
+    }
+    const compacted = compactRouteLines(lines);
+    for (const l of compacted) {
+      for (let i = 1; i < l.length; i++) {
+        assert.ok(Math.abs(l[i][0] - l[i - 1][0]) <= 180, 'compacted piece must never wrap across ±180°');
+      }
+    }
+    assert.ok(compacted.some((l) => l.some((p) => p[0] === 180)), 'east side reaches +180°');
+    assert.ok(compacted.some((l) => l.some((p) => p[0] === -180)), 'west side resumes at -180°');
+    assert.ok(
+      routeReachKm(compacted, { lon: 178, lat: 60 }, { lon: -178, lat: 60 }) < 2,
+      'both endpoints across the antimeridian remain reachable after compaction',
+    );
   });
 });
 
