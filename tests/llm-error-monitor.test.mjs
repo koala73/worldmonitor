@@ -78,6 +78,32 @@ describe('evaluateLlmErrors', () => {
     assert.equal(report.noTelemetry, true);
     assert.equal(report.totalCalls, 0);
   });
+
+  it('includes length, truncated, timeout, and 5xx breakdown counts in summaries and Telegram alerts', () => {
+    const report = evaluateLlmErrors({
+      rows: [{
+        provider: 'openrouter',
+        model: 'deepseek/deepseek-v4-flash',
+        stage: 'chat-analyst',
+        total: 10,
+        errors: 8,
+        http404: 0,
+        http402: 0,
+        http429: 0,
+        http5xx: 1,
+        timeout: 1,
+        length: 5,
+        truncated: 1,
+      }],
+    });
+    assert.equal(report.alerts.length, 2);
+    assert.match(
+      report.alerts[0]?.summary ?? '',
+      /\[5xx:1, timeout:1, length:5, truncated:1\]/,
+    );
+    const tg = formatTelegramAlertText({ kind: 'threshold-exceeded', report });
+    assert.match(tg, /\[5xx:1, timeout:1, length:5, truncated:1\]/);
+  });
 });
 
 describe('parseMonitorOptionsFromEnv & buildLlmErrorApl', () => {

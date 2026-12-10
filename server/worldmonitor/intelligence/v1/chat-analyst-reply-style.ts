@@ -366,15 +366,19 @@ function asksForDocument(query: string): boolean {
 }
 
 /**
- * Output cap for one answer. A word costs more tokens outside English, so the
- * English cap cut German answers mid-sentence in 3 of 6 runs and Turkish ones
- * in 3 of 4 (2026-12-06). The larger cap goes with the smaller word budget the
- * prompt gives those answers. Counted lists of 5 or more items also get the
- * larger cap so a 5-to-10-item list does not end mid-sentence, and so does a
- * document the question describes.
+ * Output token budget passed to the LLM stream for one answer. The prompt's
+ * 350-word (250-word non-English) budget governs normal length; on the
+ * OpenRouter path this value acts as the output ceiling. A 600-token cap
+ * sheared off ~60% of English answers mid-sentence once markdown headers,
+ * figures, and inline citations were counted (Axiom 2026-12-09..10), and a
+ * 900-token cap left little headroom for non-English scripts, 5-to-10-item
+ * lists, or requested documents. Hidden reasoning stays off for OpenRouter in
+ * api/chat-analyst.ts, so the larger ceiling adds headroom there without
+ * spending reasoning tokens (Anthropic fallback adds its own thinking headroom
+ * in server/_shared/llm-anthropic.ts).
  */
 export function analystMaxTokens(query: string): number {
-  return isNonEnglishQuestion(query) || requestedListCount(query) >= 5 || asksForDocument(query) ? 900 : 600;
+  return isNonEnglishQuestion(query) || requestedListCount(query) >= 5 || asksForDocument(query) ? 1400 : 1000;
 }
 
 /** What the question itself asks of the reply: a shape by name, a language other than English. */
