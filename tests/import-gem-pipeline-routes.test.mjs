@@ -579,6 +579,19 @@ describe('mergeConnectedLines and pruneDeadEndStubs', () => {
       'short (<0.5 km) perpendicular dead-end twig should still be pruned',
     );
   });
+
+  test('a section compacted apart prunes only when its whole route would', () => {
+    // The rest of the route is 31 contiguous edges of one line; compacted with the section it
+    // is three lines, below the density floor, so a section's short branch must survive too.
+    /** @type {Array<Array<[number, number]>>} */
+    const rest = Array.from({ length: 31 }, (_, i) => [[i / 10, 0], [(i + 1) / 10, 0]]);
+    /** @type {Array<Array<[number, number]>>} */
+    const section = [[[0.15, 0], [0.15, 0.02]], [[10, 10], [10.1, 10]]];
+    const keepsBranch = (/** @type {Array<Array<[number, number]>>} */ out) =>
+      out.some((l) => l.some((p) => p[0] === 0.15 && p[1] === 0.02));
+    assert.ok(keepsBranch(compactRouteLines([...rest, ...section])), 'the whole route keeps the branch');
+    assert.ok(keepsBranch(compactRouteLines(section, rest)), 'the section compacted apart keeps the branch');
+  });
 });
 
 describe('antimeridian (180° meridian) handling', () => {

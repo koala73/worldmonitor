@@ -399,7 +399,11 @@ export function pruneDeadEndStubs(
   gapGuardKm = DEAD_END_GAP_GUARD_KM,
   anchorLines = [],
 ) {
-  if (lines.length + anchorLines.length <= DEAD_END_PRUNE_MIN_LINES) return lines;
+  // Count the network as one compaction would see it: raw anchor pieces coalesced with `lines`.
+  const lineCount = anchorLines.length
+    ? mergeConnectedLines([...lines, ...anchorLines], mergeDecimals, false).length
+    : lines.length;
+  if (lineCount <= DEAD_END_PRUNE_MIN_LINES) return lines;
   const totalKm = [...lines, ...anchorLines].reduce((sum, l) => sum + lineLengthKm(l), 0);
   if (totalKm < DEAD_END_PRUNE_MIN_TOTAL_KM) return lines;
 
