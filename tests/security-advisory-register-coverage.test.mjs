@@ -26,12 +26,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { __testing__ as health } from '../api/health.js';
-import { normalizeAdvisoryRegisterLevels } from '../shared/intelligence-snapshots.js';
+import { ADVISORY_REGISTER_RETENTION_MS, normalizeAdvisoryRegisterLevels } from '../shared/intelligence-snapshots.js';
 
 import {
   MAX_ADVISORY_FEED_BYTES,
   MIN_ADVISORY_COUNTRY_COVERAGE,
   MIN_UK_DESTINATIONS,
+  REGISTER_RETENTION_MS,
   advisoryAfterPublish,
   advisoryBootstrapTransform,
   advisoryPublishTransform,
@@ -311,7 +312,8 @@ describe('hourly travel register retention', () => {
     const published = JSON.parse(JSON.stringify(advisoryPublishTransform(report)));
     assert.ok(validateAdvisoryReport(published), 'the surviving register clears the publication floor');
     const { freshnessMetaPatch } = await advisoryAfterPublish(report);
-    const meta = { fetchedAt: Date.now(), recordCount: published.advisories.length, ...freshnessMetaPatch };
+    // runSeed stamps seed-meta after both Redis writes, so its fetchedAt trails the report.
+    const meta = { fetchedAt: Date.now() + 5_000, recordCount: published.advisories.length, ...freshnessMetaPatch };
     return { published, meta };
   }
 
@@ -351,6 +353,24 @@ describe('hourly travel register retention', () => {
       assert.equal(expired.meta.consecutiveSourceFailures, 3);
     });
   }
+
+  it('reads AU and UK rows with the same window the seeder retains them for', () => {
+    assert.equal(ADVISORY_REGISTER_RETENTION_MS, REGISTER_RETENTION_MS);
+  });
+
+  it('expires AU and UK rows of a healthy snapshot that skipped publications kept alive', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: START });
+    const good = await run();
+    assert.equal(good.published.registerRetention, undefined);
+    const read = () => normalizeAdvisoryRegisterLevels(good.published);
+
+    t.mock.timers.setTime(START + 3 * HOUR - 60_000);
+    for (const source of ['AU', 'UK']) assert.ok(rowsFor({ registerLevels: read() }, source).length > 0, source);
+
+    t.mock.timers.setTime(START + 3 * HOUR);
+    for (const source of ['AU', 'UK']) assert.deepEqual(rowsFor({ registerLevels: read() }, source), [], source);
+    assert.ok(rowsFor({ registerLevels: read() }, 'US').length > 0, 'registers without retention are unaffected');
+  });
 
   it('holds the first health alarm and counts consecutive misses per register', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: START });

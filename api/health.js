@@ -1943,6 +1943,7 @@ const SEED_META = {
       // Hold one miss only while every failed register still has retained rows.
       maxPendingMin: 180,
       minRemainingRetentionMin: 0,
+      successAtField: 'lastSourceSuccessAt',
       sources: ['AU', 'UK', 'US'],
       failureCodePattern: /^ADVISORY_REGISTER_MISSING_(AU|UK|AU_UK)$/,
     },

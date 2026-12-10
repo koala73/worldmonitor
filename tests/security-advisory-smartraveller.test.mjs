@@ -152,6 +152,8 @@ describe('advisory source health', () => {
       },
       consecutiveSourceFailures: 1,
       lastSourceAttemptAt: Date.parse(report.fetchedAt),
+      // No prior AU publication, so there is no last success to hold the alarm on.
+      lastSourceSuccessAt: undefined,
     });
   });
 

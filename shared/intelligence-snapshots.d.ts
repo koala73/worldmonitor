@@ -60,6 +60,7 @@ export interface AdvisoryRegisterLevelRecord {
   country: string;
 }
 export function isAdvisoryRegisterLevel(item: unknown): item is AdvisoryRegisterLevelRecord;
+export const ADVISORY_REGISTER_RETENTION_MS: number;
 export function normalizeAdvisoryRegisterLevels(value: unknown): AdvisoryRegisterLevelRecord[];
 export function isGdeltArticle(value: unknown): value is GdeltSnapshotArticle;
 export function normalizeGdeltSearchResponse<T extends { articles: unknown[] }>(

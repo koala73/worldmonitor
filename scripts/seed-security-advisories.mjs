@@ -8,7 +8,7 @@ loadEnvFile(import.meta.url);
 const CANONICAL_KEY = 'intelligence:advisories:v1';
 const BOOTSTRAP_KEY = 'intelligence:advisories-bootstrap:v1';
 const TTL = 10800; // 180min — 2h buffer over 1h cron cadence (was 120min = exactly 1h buffer)
-const REGISTER_RETENTION_MS = TTL * 1000;
+export const REGISTER_RETENTION_MS = TTL * 1000;
 const RETAINED_REGISTER_COUNTRIES = ['AU', 'UK'];
 // How many advisories per source are STORED in the news list. This is a
 // payload bound, never a coverage bound: buildByCountryMap indexes the full
@@ -596,9 +596,18 @@ export async function advisoryAfterPublish(data) {
       emptyFeeds,
       sourceHealth: failures.length ? sourceHealth : undefined,
       consecutiveSourceFailures: failures.length ? Math.max(...failures) : undefined,
+      // The oldest last success among the missed registers. Seed-meta fetchedAt
+      // is stamped after publication, so health cannot measure the episode from it.
+      lastSourceSuccessAt: lastSourceSuccessAt(sourceHealth),
       lastSourceAttemptAt,
     },
   };
+}
+
+function lastSourceSuccessAt(sourceHealth) {
+  const times = Object.values(sourceHealth).map((state) => state.lastSuccessAt)
+    .filter((value) => Number.isSafeInteger(value) && value > 0);
+  return times.length ? Math.min(...times) : undefined;
 }
 
 function retainMissingRegisters(missingRegisters, previous, previousMeta, now) {
