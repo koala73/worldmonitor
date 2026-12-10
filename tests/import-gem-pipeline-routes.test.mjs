@@ -365,6 +365,22 @@ describe('duplicates of curated entries', () => {
     assert.ok(outside.flat().every(([lon]) => lon >= 20.5 - 1e-9), 'the rest of the route excludes the section');
   });
 
+  test('a section that joins the rest of its route mid-line stays attached to it', () => {
+    // The trunk's junction vertex bends less than the simplify tolerance, so compacting the
+    // trunk on its own would drop it and leave the section ~1 km off the trunk.
+    const trunk = feature({ ProjectID: 'P2', PipelineName: 'Trunk' }, [[-1, 0], [0, 0.009], [1, 0]]);
+    const branch = feature({ ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline' }, [[0, 0.009], [0, 0.5]]);
+    const section = entry({ id: 'alpha-oil-pipeline-xx', startPoint: { lat: 0.009, lon: 0 }, endPoint: { lat: 0.5, lon: 0 } });
+    const owner = entry({ id: 'alpha', name: 'Alpha (curated name)', startPoint: { lat: 0, lon: -1 }, endPoint: { lat: 0, lon: 1 } });
+    const { routes } = matchRoutes([trunk, branch], [section, owner], { alpha: ['P1', 'P2'] });
+    const route = routes.alpha;
+    const range = route.sections?.['alpha-oil-pipeline-xx'];
+    assert.ok(range, 'the branch is recorded as a section');
+    const restKeys = new Set([...route.lines.slice(0, range.start), ...route.lines.slice(range.end)].flat().map((p) => p.join(',')));
+    const sectionEnds = route.lines.slice(range.start, range.end).flatMap((l) => [l[0], l.at(-1)]);
+    assert.ok(sectionEnds.some((p) => restKeys.has(p.join(','))), 'the section shares its junction vertex with the rest of the route');
+  });
+
   test('a single-project curated route records no sections', () => {
     const { routes } = matchRoutes([feature({ ProjectID: 'P1' }, line)], [gemCopy, curated], { alpha: ['P1'] });
     assert.equal(routes.alpha.sections, undefined);

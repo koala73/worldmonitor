@@ -505,17 +505,21 @@ export function pruneDeadEndStubs(
 
 /**
  * Simplifies every polyline while pinning interior vertices shared with any other polyline
- * at `decimals` precision, so side branches never detach from a simplified trunk.
+ * at `decimals` precision, so side branches never detach from a simplified trunk. Vertices
+ * shared with `otherLines` (drawn alongside but compacted apart) are pinned too.
  * @param {Array<Array<[number, number]>>} lines
  * @param {number} decimals
+ * @param {Array<Array<[number, number]>>} [otherLines]
  */
-function simplifyPreservingJunctions(lines, decimals) {
+function simplifyPreservingJunctions(lines, decimals, otherLines = []) {
   const polylineHits = countPolylineHits(lines, decimals);
+  const otherKeys = new Set(otherLines.flat().map((p) => pointKey(p, decimals)));
   return lines.map((l) => {
     /** @type {Set<number>} */
     const pinned = new Set();
     for (let i = 1; i < l.length - 1; i++) {
-      if ((polylineHits.get(pointKey(l[i], decimals)) ?? 0) >= 2) pinned.add(i);
+      const key = pointKey(l[i], decimals);
+      if ((polylineHits.get(key) ?? 0) >= 2 || otherKeys.has(key)) pinned.add(i);
     }
     return simplifyLine(l, SIMPLIFY_TOLERANCE_DEG, pinned).map(round);
   });
@@ -531,18 +535,21 @@ function simplifyPreservingJunctions(lines, decimals) {
  * 4) Stitch straight continuations through remaining junctions, simplify while pinning shared
  *    junction vertices, round, and deduplicate, then run a final 3-decimal (~111 m) merge pass
  *    to bridge minor station gaps.
+ * A route compacted in pieces passes the other pieces' raw lines as `otherLines`, so a vertex
+ * where a piece meets them survives simplification and the pieces stay joined.
  * @param {Array<Array<[number, number]>>} rawLines
+ * @param {Array<Array<[number, number]>>} [otherLines]
  */
-export function compactRouteLines(rawLines) {
+export function compactRouteLines(rawLines, otherLines = []) {
   const split = rawLines.flatMap(splitAntimeridian);
   const deg2 = mergeConnectedLines(split, 5, false);
   if (!deg2.length) return [];
   const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, 5, DEAD_END_GAP_GUARD_KM);
   const stitched = mergeConnectedLines(pruned, 5, true);
-  const pass1 = dropRepeatedSegments(simplifyPreservingJunctions(stitched, 5));
+  const pass1 = dropRepeatedSegments(simplifyPreservingJunctions(stitched, 5, otherLines));
   if (!pass1.length) return [];
   return dropRepeatedSegments(
-    simplifyPreservingJunctions(mergeConnectedLines(pass1, COORD_DECIMALS, true), COORD_DECIMALS),
+    simplifyPreservingJunctions(mergeConnectedLines(pass1, COORD_DECIMALS, true), COORD_DECIMALS, otherLines),
   );
 }
 
@@ -777,12 +784,15 @@ export function matchRoutes(features, registry, overrides = {}) {
   for (const [owner, sections] of sectionsByOwner) {
     const spec = /** @type {{projects: string[], toleranceKm: number}} */ (overrideSpec(overrides[owner], owner));
     const sectionPids = new Set(sections.values());
-    let lines = compactRouteLines(usableLines(featuresOf(spec.projects.filter((pid) => !sectionPids.has(pid)))));
+    const rawOf = (/** @type {string} */ pid) => usableLines(featuresOf([pid]));
+    const linesOutside = (/** @type {string[]} */ pids) => spec.projects.filter((pid) => !pids.includes(pid)).flatMap(rawOf);
+    const restPids = spec.projects.filter((pid) => !sectionPids.has(pid));
+    let lines = compactRouteLines(restPids.flatMap(rawOf), linesOutside(restPids));
     /** @type {Record<string, {start: number, end: number, accuracy: string}>} */
     const ranges = {};
     for (const [id, pid] of sections) {
       const features = featuresOf([pid]);
-      const merged = dropRepeatedSegments([...lines, ...compactRouteLines(usableLines(features))]);
+      const merged = dropRepeatedSegments([...lines, ...compactRouteLines(usableLines(features), linesOutside([pid]))]);
       if (merged.length === lines.length) continue;
       ranges[id] = { start: lines.length, end: merged.length, accuracy: worstAccuracy(features) };
       lines = merged;
