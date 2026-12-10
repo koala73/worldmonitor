@@ -164,6 +164,7 @@ describe('projectHistoryIngestHealth', () => {
       'ok',
       'one failed tick is not yet the prolonged failure worth alarming on',
     );
+    assert.equal(first.meta.errorCode, undefined);
 
     const second = project(first.record, {
       result: null,
@@ -174,6 +175,7 @@ describe('projectHistoryIngestHealth', () => {
     assert.equal(second.meta.fetchedAt, AT);
     assert.equal(second.meta.sourceState, 'degraded');
     assert.equal(second.meta.lastErrorCode, 'http_401');
+    assert.equal(second.meta.errorCode, 'HTTP_401');
     assert.equal(second.record.lastErrorReason, 'intel-history relay returned HTTP 401: unauthorized');
 
     assert.equal(
@@ -215,6 +217,7 @@ describe('projectHistoryIngestHealth', () => {
     assert.equal(recovered.meta.fetchedAt, AT + 2 * MINUTE);
     assert.equal(recovered.record.lastErrorCode, 'http_401');
     assert.equal(recovered.record.lastErrorAt, AT + MINUTE);
+    assert.equal(recovered.meta.errorCode, undefined);
   });
 
   it('ignores a corrupt or non-object previous record instead of throwing', () => {
@@ -273,13 +276,10 @@ describe('projectHistoryIngestHealth', () => {
     assert.equal(meta.sourceState, 'ok');
   });
 
-  it('escalates a collector that loses chunks on every run', () => {
+  it('escalates repeated chunk losses without reporting an earlier failure code', () => {
     const lossy = { inserted: 4, skipped: 0, chunks: 1, abandoned: 0, failedChunks: 2 };
-
-    // Never a hard failure — every run reaches the relay and delivers
-    // something, so the total-failure counter alone would sit at zero forever
-    // while records are dropped on every tick.
-    let state = project(null, { result: SUCCESS }).record;
+    const previousFailure = project(null, { error: relayRejection(502), at: AT - MINUTE }).record;
+    let state = project(previousFailure, { result: SUCCESS }).record;
     let projected;
     for (let tick = 1; tick <= 2; tick++) {
       projected = project(state, { result: lossy, at: AT + tick * MINUTE });
@@ -294,6 +294,8 @@ describe('projectHistoryIngestHealth', () => {
       'the relay is reachable, so this is not staleness',
     );
     assert.equal(projected.meta.sourceState, 'degraded', 'but the loss must surface');
+    assert.equal(projected.meta.lastErrorCode, 'http_502');
+    assert.equal(projected.meta.errorCode, undefined);
   });
 
   it('records pre-upload drops without changing the scheduled health policy', () => {
@@ -350,6 +352,7 @@ describe('projectHistoryIngestHealth', () => {
       'degraded',
       'no threshold: a variable is either configured or it is not',
     );
+    assert.equal(meta.errorCode, 'CONFIG_REMOVED');
   });
 
   it('keeps a never-provisioned deployment silent', () => {
@@ -1076,6 +1079,7 @@ describe('a prolonged relay rejection is visible in /api/health', () => {
       });
 
       assert.equal(ingest.status, 'SEED_ERROR', 'the store is silently receiving nothing');
+      assert.equal(ingest.errorCode, 'HTTP_401');
       assert.equal(
         canonical.status,
         'OK',
