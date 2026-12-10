@@ -10,10 +10,20 @@ export interface PipelineRoute {
   lines: Array<Array<[number, number]>>;
 }
 
+export interface PipelineRouteSet {
+  routes: Record<string, PipelineRoute>;
+  /**
+   * Registry id -> the curated registry id it duplicates. The registry lists some pipelines
+   * twice (a hand-curated entry and a GEM-imported one); the map draws only the curated one.
+   */
+  duplicates: Record<string, string>;
+}
+
 interface RouteFile {
   source: string;
   release: string;
   routes: Record<string, PipelineRoute>;
+  duplicates?: Record<string, string>;
 }
 
 type RouteModule = { default: unknown };
@@ -21,33 +31,48 @@ type RouteModule = { default: unknown };
 const MAX_LOAD_ATTEMPTS = 3;
 
 /**
- * A loader that fetches the route files once and tells the caller when they arrive. A failed
- * download is retried by a later `ensure` call (a later render or layer toggle), up to
- * `maxAttempts`, so one dropped request does not leave the map on straight lines for good
- * while a persistent failure cannot retry on every render.
+ * A loader that fetches the route files once and notifies every registered listener when
+ * they arrive. Listeners are kept in a set, so a map instance created while a load is in
+ * flight (the desktop map is rebuilt on a globe/flat switch) is told too, and passing the
+ * same function on every render registers it once. A failed load leaves the cache empty and
+ * a later `ensure` may start another attempt, up to `maxAttempts`, so a persistent failure
+ * cannot retry on every render. A browser may cache a failed module import, in which case
+ * the retries fail the same way and the map keeps its straight lines.
  */
 export function createPipelineRoutesLoader(
   importFiles: () => Promise<RouteModule[]>,
   maxAttempts: number = MAX_LOAD_ATTEMPTS,
 ) {
-  let cached: Record<string, PipelineRoute> | null = null;
+  let cached: PipelineRouteSet | null = null;
   let pending: Promise<void> | null = null;
   let attempts = 0;
+  const listeners = new Set<() => void>();
 
   return {
     /** Routes already loaded, or null before a load has succeeded. */
-    getCached: (): Record<string, PipelineRoute> | null => cached,
+    getCached: (): PipelineRouteSet | null => cached,
 
-    /** Start a load if none is running or done; `onLoaded` runs once if this call's load succeeds. */
+    /** Register `onLoaded` and start a load if none is running or done. */
     ensure(onLoaded: () => void): void {
-      if (cached || pending || attempts >= maxAttempts) return;
+      if (cached) return;
+      if (!pending && attempts >= maxAttempts) return;
+      listeners.add(onLoaded);
+      if (pending) return;
       attempts++;
       pending = importFiles()
         .then((files) => {
-          const merged: Record<string, PipelineRoute> = {};
-          for (const f of files) Object.assign(merged, (f.default as RouteFile).routes);
+          const merged: PipelineRouteSet = { routes: {}, duplicates: {} };
+          for (const f of files) {
+            const file = f.default as RouteFile;
+            Object.assign(merged.routes, file.routes);
+            Object.assign(merged.duplicates, file.duplicates ?? {});
+          }
           cached = merged;
-          onLoaded();
+          const toNotify = [...listeners];
+          listeners.clear();
+          for (const listener of toNotify) {
+            try { listener(); } catch { /* one failing listener must not stop the others */ }
+          }
         })
         .catch(() => { /* leave the cache empty; a later ensure() may retry */ })
         .finally(() => { pending = null; });

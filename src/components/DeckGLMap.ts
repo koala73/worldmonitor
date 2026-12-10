@@ -1059,6 +1059,10 @@ export class DeckGLMap {
   private lastCableHighlightSignature = '';
   private lastCableHealthSignature = '';
   private lastPipelineHighlightSignature = '';
+  // Stable reference so the route loader registers this instance once, however often it renders.
+  private readonly onPipelineRoutesLoaded = (): void => {
+    if (!this.destroyed) this.updateLayers();
+  };
   // Static facility catalogs filtered once per map instance (#7777). The
   // nuclear and data-center builders run on every render; a fresh .filter()
   // per render hands deck.gl a new data container each time, so the
@@ -2983,10 +2987,15 @@ export class DeckGLMap {
     // known. A route can be several polylines, drawn as one entry each under the same id so
     // click, highlight and colour behave as before. Routes load on demand; until they land
     // every pipeline keeps its straight line, then the layer redraws once.
-    const routes = getCachedPipelineRoutes();
-    if (!routes) ensurePipelineRoutes(() => { if (!this.destroyed) this.updateLayers(); });
+    const routeSet = getCachedPipelineRoutes();
+    if (!routeSet) ensurePipelineRoutes(this.onPipelineRoutesLoaded);
+    // A GEM-imported copy of a curated pipeline would draw on the curated entry's exact route.
+    // Draw only the curated one, unless it is missing from this registry snapshot.
+    const drawnIds = new Set(pipelines.map((p) => p.id));
     const routed: Array<(typeof pipelines)[number] & { approximate: boolean }> = pipelines.flatMap((p) => {
-      const route = routes?.[p.id];
+      const curatedId = routeSet?.duplicates[p.id];
+      if (curatedId && drawnIds.has(curatedId)) return [];
+      const route = routeSet?.routes[p.id];
       if (!route) return [{ ...p, approximate: false }];
       const approximate = isApproximateRoute(route.accuracy);
       return route.lines.map((line) => ({ ...p, points: line, approximate }));

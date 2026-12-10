@@ -165,6 +165,34 @@ describe('matchRoutes', () => {
   });
 });
 
+describe('duplicates of curated entries', () => {
+  const line = bentLine(20, 10, 21, 11);
+  const gemCopy = entry({ id: 'alpha-oil-pipeline-xx' });
+  const curated = entry({ id: 'alpha', name: 'Alpha (curated name)' });
+
+  test('a GEM copy of a curated pipeline gets no route and is recorded as its duplicate', () => {
+    const { routes, duplicates, stats } = matchRoutes([feature({ ProjectID: 'P1' }, line)], [gemCopy, curated], { alpha: ['P1'] });
+    assert.ok(routes.alpha, 'curated entry keeps the route');
+    assert.equal(routes['alpha-oil-pipeline-xx'], undefined);
+    assert.deepEqual(duplicates, { 'alpha-oil-pipeline-xx': 'alpha' });
+    assert.equal(stats.duplicateOfCurated, 1);
+  });
+
+  test('is not a duplicate when the curated mapping was incomplete and drew nothing', () => {
+    const { routes, duplicates } = matchRoutes([feature({ ProjectID: 'P1' }, line)], [gemCopy, curated], { alpha: ['P1', 'P-missing'] });
+    assert.ok(routes['alpha-oil-pipeline-xx'], 'GEM copy keeps its own route');
+    assert.deepEqual(duplicates, {});
+  });
+
+  test('prefers the same-name record whose length agrees over a closer expansion line', () => {
+    const main = feature({ ProjectID: 'PMAIN', LengthMergedKm: '100' }, bentLine(20, 10, 21, 11.05));
+    const expansion = feature({ ProjectID: 'PEXP', SegmentName: '', LengthMergedKm: '70' }, line);
+    const { routes } = matchRoutes([expansion, main], [gemCopy]);
+    const last = routes['alpha-oil-pipeline-xx'].lines[0].at(-1);
+    assert.equal(last[1], 11.05, 'took the main line, not the expansion');
+  });
+});
+
 describe('helpers', () => {
   test('endpointErrorKm tries both directions and returns the worse end', () => {
     const lines = [bentLine(21, 11, 20, 10)]; // drawn end-to-start
@@ -190,6 +218,15 @@ describe('shipped routes file', () => {
 
   test('every route id exists in the registry', () => {
     for (const id of Object.keys(routesFile.routes)) assert.ok(registry[id], `route for unknown registry id ${id}`);
+  });
+
+  test('every duplicate points at a curated entry that has a route and is in the registry', () => {
+    for (const [id, curated] of Object.entries(routesFile.duplicates ?? {})) {
+      assert.ok(registry[id], `duplicate ${id} not in registry`);
+      assert.ok(registry[curated], `curated ${curated} not in registry`);
+      assert.ok(routesFile.routes[curated], `curated ${curated} has no route`);
+      assert.equal(routesFile.routes[id], undefined, `duplicate ${id} still has a route`);
+    }
   });
 
   test('every curated mapping id exists in the registry', () => {

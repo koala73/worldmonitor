@@ -146,7 +146,7 @@ export function matchRoutes(features, registry, overrides = {}) {
 
   /** @type {Record<string, {accuracy: string, lines: Array<Array<[number, number]>>}>} */
   const routes = {};
-  const stats = { matched: 0, viaOverride: 0, incompleteOverride: 0, rejectedByEndpoints: 0, noNameMatch: 0, multiplePass: 0, straightOnly: 0 };
+  const stats = { matched: 0, viaOverride: 0, incompleteOverride: 0, duplicateOfCurated: 0, rejectedByEndpoints: 0, noNameMatch: 0, multiplePass: 0, straightOnly: 0 };
   /** @type {string[]} */
   const rejected = [];
   /** @type {string[]} */
@@ -155,6 +155,8 @@ export function matchRoutes(features, registry, overrides = {}) {
   const overrideChecks = {};
   /** @type {Record<string, string[]>} */
   const incompleteOverrides = {};
+  /** ProjectID a name-matched entry took its route from. @type {Map<string, string>} */
+  const nameMatchedProject = new Map();
 
   for (const entry of registry) {
     const key = normalizeName(entry.name);
@@ -180,10 +182,13 @@ export function matchRoutes(features, registry, overrides = {}) {
       const scored = candidates
         .map((f) => ({ f, err: endpointErrorKm(linesOf(f.geometry), entry.startPoint, entry.endPoint) }))
         .filter((c) => c.err <= ENDPOINT_TOLERANCE_KM || (c.err <= LOOSE_ENDPOINT_TOLERANCE_KM && lengthAgrees(c.f, entry)))
-        .sort((a, b) => a.err - b.err);
+        // Records that share a start point (a main line and its expansion) can both pass; the
+        // one whose length agrees with the registry is the record the entry was imported from.
+        .sort((a, b) => Number(lengthAgrees(b.f, entry)) - Number(lengthAgrees(a.f, entry)) || a.err - b.err);
       if (!scored.length) { stats.rejectedByEndpoints++; rejected.push(entry.id); continue; }
       if (scored.length > 1) stats.multiplePass++;
       pool = [scored[0].f];
+      nameMatchedProject.set(entry.id, String(scored[0].f.properties?.ProjectID ?? ''));
     }
 
     const rawLines = pool.flatMap((f) => linesOf(f.geometry)).filter((l) => l.length >= 2);
@@ -209,7 +214,30 @@ export function matchRoutes(features, registry, overrides = {}) {
       };
     }
   }
-  return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides };
+
+  // The registry holds some pipelines twice: a hand-curated entry and a GEM-imported one for
+  // the same project. With routes both would draw on identical geometry, so the GEM copy is
+  // recorded as a duplicate of the curated entry (whose route was published) and the map draws
+  // only the curated one. A GEM segment that is part of a curated multi-segment route (one
+  // Druzhba section, say) is treated the same way: the curated route already draws it.
+  /** @type {Map<string, string>} */
+  const curatedOwner = new Map();
+  for (const entry of registry) {
+    const ids = overrides[entry.id];
+    if (!ids?.length || !routes[entry.id]) continue;
+    for (const pid of ids) if (!curatedOwner.has(pid)) curatedOwner.set(pid, entry.id);
+  }
+  /** @type {Record<string, string>} */
+  const duplicates = {};
+  for (const [id, pid] of nameMatchedProject) {
+    const owner = curatedOwner.get(pid);
+    if (!owner || owner === id || !routes[id]) continue;
+    duplicates[id] = owner;
+    delete routes[id];
+    stats.matched--;
+    stats.duplicateOfCurated++;
+  }
+  return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, duplicates };
 }
 
 function main() {
@@ -229,13 +257,14 @@ function main() {
     overrides = JSON.parse(readFileSync(resolvePath(here, 'data/pipeline-route-map.json'), 'utf8'))[fuel] ?? {};
   } catch { /* no mapping file yet */ }
   const geo = JSON.parse(readFileSync(geojsonPath, 'utf8'));
-  const { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
+  const { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, duplicates } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
   console.error(`Override checks (end error km, route/registry length): ${JSON.stringify(overrideChecks)}`);
 
   const byGrade = {};
   for (const r of Object.values(routes)) byGrade[r.accuracy] = (byGrade[r.accuracy] ?? 0) + 1;
   console.error(JSON.stringify({ registry: registry.length, routed: Object.keys(routes).length, byGrade, ...stats }, null, 2));
   if (Object.keys(incompleteOverrides).length) console.error(`Mapped ProjectIDs missing from this release (pipeline left on its straight line): ${JSON.stringify(incompleteOverrides)}`);
+  if (Object.keys(duplicates).length) console.error(`Duplicates of curated entries, not drawn (${Object.keys(duplicates).length}): ${JSON.stringify(duplicates)}`);
   if (rejected.length) console.error(`Rejected on endpoints (${rejected.length}): ${rejected.join(', ')}`);
   console.error(`No route record (${unmatched.length}): ${unmatched.join(', ')}`);
 
@@ -246,6 +275,8 @@ function main() {
         : 'Global Energy Monitor, Global Gas Infrastructure Tracker (CC BY 4.0)',
       release: arg('--release') ?? 'unspecified',
       routes,
+      // Registry id -> curated registry id it duplicates. The map does not draw these.
+      duplicates,
     };
     const path = resolvePath(here, `../src/data/pipeline-routes-${fuel}.json`);
     writeFileSync(path, JSON.stringify(out) + '\n');
