@@ -200,12 +200,33 @@ describe('marketing ignoreErrors', () => {
     assert.equal(isIgnored('Error', 'Checkout failed: window.ethereum unavailable'), false);
   });
 
-  it('pins the marketing surface as ethereum.selectedAddress-free, which is what licenses the rule', () => {
+  it('drops the WebKit error from the injected wallet shim calling window.ethereum.emit', () => {
+    // Synthetic equivalent of the TypeError reported on /pro by the injected script.
+    const value = "undefined is not an object (evaluating 'window.ethereum.emit')";
+    assert.equal(isIgnored('TypeError', value), true);
+  });
+
+  it('keeps a WebKit property access error from the first-party marketing bundle', () => {
+    const value = "undefined is not an object (evaluating 'x.y')";
+    const kept: PolicyEvent = {
+      exception: {
+        values: [{
+          type: 'TypeError',
+          value,
+          stacktrace: { frames: [{ filename: 'https://www.worldmonitor.app/pro/assets/index-a1b2c3.js' }] },
+        }],
+      },
+    };
+    assert.equal(isIgnored('TypeError', value), false);
+    assert.equal(marketingBeforeSend(kept), kept);
+  });
+
+  it('pins the marketing surface as free of the injected wallet shim expressions', () => {
     const hits = marketingFirstPartySources()
       .filter((f) => !f.rel.includes('sentry-filter-policy'))
-      .filter((f) => /\bethereum\.selectedAddress\b/.test(f.code))
+      .filter((f) => /\bethereum\.(?:selectedAddress|emit)\b/.test(f.code))
       .map((f) => f.rel);
-    assert.deepEqual(hits, [], 'the marketing surface now touches ethereum.selectedAddress — re-derive the WORLDMONITOR-16Z rule');
+    assert.deepEqual(hits, [], 'the marketing surface now touches ethereum.selectedAddress or ethereum.emit — re-derive the WORLDMONITOR-16Z rules');
   });
 
   it('drops Brave iOS injected __firefox__ script errors (WORLDMONITOR-16Z, WORLDMONITOR-1K0)', () => {
@@ -1125,11 +1146,11 @@ describe('policy wiring', () => {
     // (WORLDMONITOR-127 took it from 19 to 20, WORLDMONITOR-11B from 20 to 21,
     // WORLDMONITOR-185 from 21 to 22, WORLDMONITOR-10B from 22 to 23,
     // WORLDMONITOR-1G0 from 26 to 27, the #11671 Clerk UMD load failure from
-    // 27 to 28).
+    // 27 to 28, and the injected wallet shim's emit error from 28 to 29).
     // Raising it by more than one per entry, or ahead of an entry, defeats
     // the deliberation this red is here to force.
     assert.ok(
-      MARKETING_IGNORE_ERRORS.length < 28,
+      MARKETING_IGNORE_ERRORS.length < 29,
       `marketing array must stay a vetted subset, got ${MARKETING_IGNORE_ERRORS.length}`,
     );
   });
