@@ -5826,6 +5826,35 @@ function recordAlertLatency(latency, { severity, importanceScore, variant, sourc
   ]).catch(() => {});
 }
 
+// #12282: an edition's local-language headlines, labelled for that edition
+// only. Off the exclusive queue: its keys never meet the alert pass's, so a
+// fresh English build is not kept waiting. Never alerts, and stays out of the
+// threat summary and seed-meta:classify.
+const labelPoolRecent = new Map();
+// The last edition has no wait after it; its pass gets this long to start calls.
+const LABEL_POOL_TAIL_BUDGET_MS = 60_000;
+async function runLabelEditionPools(variant, deadlineAt) {
+  try {
+    const stats = await labelPool.labelLanguagePools(variant, {
+      pipeline: (commands) => upstashPipeline(commands),
+      classify: (titles) => classifyFetchLlm(titles),
+      isValidLabel: (level, category) => CLASSIFY_VALID_LEVELS.includes(level) && CLASSIFY_VALID_CATEGORIES.includes(category),
+      classifyKey: classifyCacheKey,
+      batchSize: CLASSIFY_BATCH_SIZE,
+      cacheTtl: CLASSIFY_CACHE_TTL,
+      recent: labelPoolRecent,
+      deadlineAt,
+    });
+    if (stats.pooled > 0) {
+      console.log(`[Classify] ${variant} label pools: ${stats.pooled} pooled, ${stats.asked} asked, ${stats.labelled} labelled, ${stats.skipped} skipped, ${stats.deferred} deferred`);
+    }
+  } catch (e) {
+    console.warn(`[Classify] ${variant} label pools error:`, e?.message || e);
+  }
+}
+
+const labelEditionPools = labelPool.createLabelPoolRunner(runLabelEditionPools);
+
 // Embedding and model checks per classify cycle, so a story that floods every
 // feed cannot add minutes. A copy left unchecked gets no boost.
 const CROSS_WORDING_MAX_CHECKS = 8;
@@ -6302,35 +6331,6 @@ async function seedClassifyForVariant(variant, seenTitles) {
   }
   return { total: titleArr.length, classified, skipped, byCountry, staleReplay, unlabelled, digestBuildAt };
 }
-
-// #12282: an edition's local-language headlines, labelled for that edition
-// only. Off the exclusive queue: its keys never meet the alert pass's, so a
-// fresh English build is not kept waiting. Never alerts, and stays out of the
-// threat summary and seed-meta:classify.
-const labelPoolRecent = new Map();
-// The last edition has no wait after it; its pass gets this long to start calls.
-const LABEL_POOL_TAIL_BUDGET_MS = 60_000;
-async function runLabelEditionPools(variant, deadlineAt) {
-  try {
-    const stats = await labelPool.labelLanguagePools(variant, {
-      pipeline: (commands) => upstashPipeline(commands),
-      classify: (titles) => classifyFetchLlm(titles),
-      isValidLabel: (level, category) => CLASSIFY_VALID_LEVELS.includes(level) && CLASSIFY_VALID_CATEGORIES.includes(category),
-      classifyKey: classifyCacheKey,
-      batchSize: CLASSIFY_BATCH_SIZE,
-      cacheTtl: CLASSIFY_CACHE_TTL,
-      recent: labelPoolRecent,
-      deadlineAt,
-    });
-    if (stats.pooled > 0) {
-      console.log(`[Classify] ${variant} label pools: ${stats.pooled} pooled, ${stats.asked} asked, ${stats.labelled} labelled, ${stats.skipped} skipped, ${stats.deferred} deferred`);
-    }
-  } catch (e) {
-    console.warn(`[Classify] ${variant} label pools error:`, e?.message || e);
-  }
-}
-
-const labelEditionPools = labelPool.createLabelPoolRunner(runLabelEditionPools);
 
 // One classify cycle of matcher outcomes, build passes included, joined to the
 // last hour (#11426). A failed read skips the write rather than restart the
