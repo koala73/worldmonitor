@@ -70,6 +70,10 @@ const INVITEE = {
 const fetchCalls: string[] = [];
 // When set, a pipeline that deletes a brief envelope answers that DEL with an error.
 let failBriefEnvelopeDelete = false;
+// Resend contacts by address. DELETE answers 200 for a held address, 404 otherwise.
+const resendContacts = new Set<string>();
+// Statuses the next Resend contact DELETEs answer with, in order, before the store applies.
+const resendDeleteFailures: number[] = [];
 
 function hostnameOf(urlLike: string): string | null {
   try {
@@ -96,6 +100,7 @@ async function makeT() {
   process.env.DODO_API_KEY = "ddp_test_account_deletion";
   process.env.UPSTASH_REDIS_REST_URL = "https://upstash.test";
   process.env.UPSTASH_REDIS_REST_TOKEN = "upstash-token";
+  process.env.RESEND_API_KEY = "re_test_account_deletion";
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = decodeURIComponent(String(input));
     const body = typeof init?.body === "string" ? init.body : "";
@@ -109,6 +114,13 @@ async function makeT() {
         ] });
       }
       return new Response("gone", { status: 404 });
+    }
+    if (hostnameOf(url) === "api.resend.com" && url.includes("/contacts/") && init?.method === "DELETE") {
+      const failure = resendDeleteFailures.shift();
+      if (failure !== undefined) return new Response("resend unavailable", { status: failure });
+      const email = url.split("/contacts/")[1]!;
+      if (!resendContacts.delete(email)) return Response.json({ name: "not_found" }, { status: 404 });
+      return Response.json({ object: "contact", contact: email, deleted: true });
     }
     if (url.includes("upstash.test")) {
       if (body.startsWith('["SCAN",')) return Response.json({ result: ["0", []] });
@@ -142,6 +154,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   fetchCalls.length = 0;
   failBriefEnvelopeDelete = false;
+  resendContacts.clear();
+  resendDeleteFailures.length = 0;
+  delete process.env.RESEND_API_KEY;
   delete process.env.CLERK_SECRET_KEY;
   delete process.env.DODO_API_KEY;
   delete process.env.UPSTASH_REDIS_REST_URL;
@@ -1235,6 +1250,7 @@ describe("account deletion — external side effects", () => {
         }
         return Response.json(url.includes("/pipeline") ? Array.from({ length: 5 }, () => ({ result: 1 })) : { result: "OK" });
       }
+      if (hostnameOf(url) === "api.resend.com") return new Response("not found", { status: 404 });
       return new Response("unexpected", { status: 500 });
     });
     await seedUser(t, USER_A);
@@ -1438,6 +1454,133 @@ describe("webhook deletions record and can repair the email-keyed gap", () => {
   });
 });
 
+describe("account deletion — Resend contact (#12311)", () => {
+  const resendDeletes = () => fetchCalls.filter((call) => call.startsWith("DELETE https://api.resend.com/contacts/"));
+
+  test("a completed erasure leaves no Resend contact for the verified address", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    resendContacts.add(USER_A.email);
+    resendContacts.add(USER_B.email);
+    await t.withIdentity(USER_A).action(api.accountDeletion.erase.requestAccountDeletion, {});
+    await drainErase(t);
+    expect(resendContacts.has(USER_A.email)).toBe(false);
+    expect(resendContacts.has(USER_B.email)).toBe(true);
+    const row = await t.query(internal.accountDeletion.erase.getDeletionStatusForOperator, { userId: USER_A.subject });
+    expect(row?.status).toBe("complete");
+    expect(row?.resendContactDeletedAt).toEqual(expect.any(Number));
+    // Runs after the Clerk delete, so a Resend fault never leaves a live login.
+    const clerkDelete = fetchCalls.findIndex((call) => call.startsWith("DELETE https://api.clerk.com/"));
+    const resendDelete = fetchCalls.findIndex((call) => call.startsWith("DELETE https://api.resend.com/"));
+    expect(clerkDelete).toBeGreaterThanOrEqual(0);
+    expect(resendDelete).toBeGreaterThan(clerkDelete);
+  });
+
+  test("a contact Resend does not hold (404) counts as done", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    await t.action(internal.accountDeletion.erase.eraseConfirmedUser, { userId: USER_A.subject, source: "support" });
+    await drainErase(t);
+    expect(resendDeletes()).toHaveLength(1);
+    expect((await deletionRow(t, USER_A.subject))?.status).toBe("complete");
+  });
+
+  test("a Resend 5xx is retried with backoff and the deletion still completes", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    resendContacts.add(USER_A.email);
+    resendDeleteFailures.push(503);
+    await t.withIdentity(USER_A).action(api.accountDeletion.erase.requestAccountDeletion, {});
+    await drainErase(t);
+    expect(resendDeletes()).toHaveLength(2);
+    expect(resendContacts.has(USER_A.email)).toBe(false);
+    const row = await deletionRow(t, USER_A.subject);
+    expect(row?.status).toBe("complete");
+    expect(row?.verifiedEmail).toBeUndefined();
+  });
+
+  test("a permanent Resend refusal fails the deletion with RESEND_CONTACT_DELETE", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    resendDeleteFailures.push(401);
+    await t.withIdentity(USER_A).action(api.accountDeletion.erase.requestAccountDeletion, {});
+    await drainErase(t);
+    const row = await t.query(internal.accountDeletion.erase.getDeletionStatusForOperator, { userId: USER_A.subject });
+    expect(row?.status).toBe("failed");
+    expect(row?.lastError).toMatch(/^RESEND_CONTACT_DELETE:/);
+  });
+
+  test("a missing Resend key fails the deletion instead of skipping the contact", async () => {
+    const t = await makeT();
+    delete process.env.RESEND_API_KEY;
+    await seedUser(t, USER_A);
+    await t.withIdentity(USER_A).action(api.accountDeletion.erase.requestAccountDeletion, {});
+    await drainErase(t);
+    const row = await t.query(internal.accountDeletion.erase.getDeletionStatusForOperator, { userId: USER_A.subject });
+    expect(row?.status).toBe("failed");
+    expect(row?.lastError).toBe("RESEND_CONTACT_DELETE:RESEND_API_KEY_MISSING");
+  });
+
+  test("a webhook deletion with no verified address makes no Resend call", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    resendContacts.add(USER_A.email);
+    await t.mutation(internal.accountDeletion.erase.ingestClerkUserDeleted, {
+      userId: USER_A.subject, webhookId: "resend-no-proof",
+    });
+    await drainErase(t);
+    expect(resendDeletes()).toHaveLength(0);
+    expect(resendContacts.has(USER_A.email)).toBe(true);
+  });
+
+  test("the email-keyed repair command deletes the Resend contact for the confirmed address", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    resendContacts.add(USER_A.email);
+    await t.mutation(internal.accountDeletion.erase.ingestClerkUserDeleted, {
+      userId: USER_A.subject, webhookId: "resend-repair",
+    });
+    await drainErase(t);
+    resendDeleteFailures.push(500);
+    await t.mutation(internal.accountDeletion.batches.completeEmailKeyedErasure, {
+      userId: USER_A.subject, verifiedEmail: ` ${USER_A.email.toUpperCase()} `,
+    });
+    await drainErase(t);
+    expect(resendDeletes()).toHaveLength(2);
+    expect(resendContacts.has(USER_A.email)).toBe(false);
+  });
+
+  test("waitlist-only erasure removes the address's rows and its Resend contact", async () => {
+    const t = await makeT();
+    const email = "waitlist.only@example.com";
+    await t.run(async (ctx) => {
+      await ctx.db.insert("registrations", { email: "Waitlist.Only@example.com", normalizedEmail: email, registeredAt: Date.now() });
+      await ctx.db.insert("contactMessages", { name: "W", email, normalizedEmail: email, source: "contact", receivedAt: Date.now() });
+      await ctx.db.insert("registrations", { email: USER_B.email, normalizedEmail: USER_B.email, registeredAt: Date.now() });
+    });
+    resendContacts.add(email);
+    expect(await t.mutation(internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: "WAITLIST.ONLY@example.com" }))
+      .toMatchObject({ status: "done" });
+    await drainErase(t);
+    const registrations = await t.run((ctx) => ctx.db.query("registrations").collect());
+    expect(registrations.map((row) => row.normalizedEmail)).toEqual([USER_B.email]);
+    expect(await t.run((ctx) => ctx.db.query("contactMessages").collect())).toHaveLength(0);
+    expect(resendContacts.has(email)).toBe(false);
+  });
+
+  test("waitlist-only erasure refuses an address that belongs to an account", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    await t.run((ctx) => ctx.db.insert("registrations", { email: USER_A.email, normalizedEmail: USER_A.email, registeredAt: Date.now() }));
+    resendContacts.add(USER_A.email);
+    expect(await t.mutation(internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: USER_A.email }))
+      .toMatchObject({ status: "has_account" });
+    await drainErase(t);
+    expect(await t.run((ctx) => ctx.db.query("registrations").collect())).toHaveLength(1);
+    expect(resendContacts.has(USER_A.email)).toBe(true);
+  });
+});
+
 describe("operator visibility into a failed deletion", () => {
   // The runbook tells support to "inspect lastError, then re-run". That step
   // had no command behind it: eraseConfirmedUser can only answer
@@ -1486,7 +1629,7 @@ describe("operator visibility into a failed deletion", () => {
  */
 describe("account deletion registry is enforced, not documentation", () => {
   // Registry targets that name an external system rather than a Convex table.
-  const EXTERNAL_TARGET_PREFIXES = ["redis:", "clerk.", "dodo.", "workos."];
+  const EXTERNAL_TARGET_PREFIXES = ["redis:", "clerk.", "dodo.", "workos.", "resend."];
 
   // `delete` targets erased by a dedicated stepper instead of the generic
   // personal-table walk. Adding one here is a deliberate, reviewable act.

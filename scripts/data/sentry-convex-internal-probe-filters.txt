@@ -8,6 +8,7 @@
 *Could not find public function for 'accountDeletion/batches:advanceErase'*
 *Could not find public function for 'accountDeletion/batches:advanceEraseSafely'*
 *Could not find public function for 'accountDeletion/batches:completeEmailKeyedErasure'*
+*Could not find public function for 'accountDeletion/batches:eraseWaitlistEmail'*
 *Could not find public function for 'accountDeletion/batches:getBatchSnapshot'*
 *Could not find public function for 'accountDeletion/batches:markBatchFailed'*
 *Could not find public function for 'accountDeletion/batches:reapStalledDeletions'*
@@ -22,6 +23,7 @@
 *Could not find public function for 'accountDeletion/erase:markExternalComplete'*
 *Could not find public function for 'accountDeletion/erase:recordExternalProgress'*
 *Could not find public function for 'accountDeletion/sideEffects:beginExternalAttempt'*
+*Could not find public function for 'accountDeletion/sideEffects:deleteResendContactForErasure'*
 *Could not find public function for 'accountDeletion/sideEffects:recordExternalFailure'*
 *Could not find public function for 'accountDeletion/sideEffects:runExternalErase'*
 *Could not find public function for 'accountDeletion/sideEffects:sweepBriefEnvelopes'*

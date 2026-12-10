@@ -218,3 +218,42 @@ export async function createSegment(
   }
   return json.id;
 }
+
+/** A failed Resend contact call; `status` lets callers classify it as retryable. */
+export class ResendContactError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+  }
+}
+
+/**
+ * Delete the global Resend contact for an address, which also removes it from
+ * every segment. Account erasure uses this (convex/accountDeletion), so it
+ * makes one attempt and throws: the caller owns retry and backoff. A contact
+ * Resend does not hold (404) is already gone.
+ *
+ * Every broadcast pipeline creates contacts from `normalizedEmail` (trimmed,
+ * lowercased), so the caller passes the same spelling.
+ */
+export async function deleteResendContact(
+  apiKey: string,
+  email: string,
+): Promise<"deleted" | "missing"> {
+  const res = await fetch(
+    `${RESEND_API_BASE}/contacts/${encodeURIComponent(email)}`,
+    {
+      signal: AbortSignal.timeout(10_000),
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "User-Agent": USER_AGENT,
+      },
+    },
+  );
+  await res.body?.cancel().catch(() => undefined);
+  if (res.status === 404) return "missing";
+  if (!res.ok) {
+    throw new ResendContactError(`RESEND_CONTACT_DELETE_FAILED:${res.status}`, res.status);
+  }
+  return "deleted";
+}

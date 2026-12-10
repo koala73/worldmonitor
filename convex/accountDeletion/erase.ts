@@ -229,6 +229,7 @@ export const getDeletionStatusForOperator = internalQuery({
       userIdHash: v.string(),
       lastError: v.optional(v.string()),
       emailKeyedSkipped: v.optional(v.boolean()),
+      resendContactDeletedAt: v.optional(v.number()),
       externalAttempts: v.optional(v.number()),
       batchAttempts: v.optional(v.number()),
       startedAt: v.number(),
@@ -248,6 +249,7 @@ export const getDeletionStatusForOperator = internalQuery({
       userIdHash: row.userIdHash,
       lastError: row.lastError,
       emailKeyedSkipped: row.emailKeyedSkipped,
+      resendContactDeletedAt: row.resendContactDeletedAt,
       externalAttempts: row.externalAttempts,
       batchAttempts: row.batchAttempts,
       startedAt: row.startedAt,
@@ -489,7 +491,28 @@ export const collectAccountExportPage = internalQuery({
  * Subscriptions come in as ids (from the paged subscriptions table), so these
  * queries never read subscription documents and their provider payloads.
  */
-const ACCOUNT_EXPORT_SECTIONS = ["subscriptionLinked", "businessProGrants", "companyMonitoring", "emailKeyed"] as const;
+const ACCOUNT_EXPORT_SECTIONS = ["subscriptionLinked", "businessProGrants", "companyMonitoring", "emailKeyed", "resendContact"] as const;
+
+/** Broadcast stamps a wave writes when it adds an address to a Resend segment (convex/broadcast). */
+const BROADCAST_STAMPS = [
+  { campaign: "proLaunch", wave: "proLaunchWave", at: "proLaunchWaveAssignedAt" },
+  { campaign: "blackFridayLaunch", wave: "blackFridayLaunchWave", at: "blackFridayLaunchWaveAssignedAt" },
+  { campaign: "blackFridayLastDay", wave: "blackFridayLastDayWave", at: "blackFridayLastDayWaveAssignedAt" },
+] as const;
+
+type BroadcastStamp = { campaign: string; wave: string; addedAt: number };
+
+function broadcastStampsOf(row: Record<string, unknown>): BroadcastStamp[] {
+  const stamps: BroadcastStamp[] = [];
+  for (const { campaign, wave, at } of BROADCAST_STAMPS) {
+    const label = row[wave];
+    const addedAt = row[at];
+    if (typeof label === "string" && label && typeof addedAt === "number") {
+      stamps.push({ campaign, wave: label, addedAt });
+    }
+  }
+  return stamps;
+}
 
 export const collectAccountExport = internalQuery({
   args: {
@@ -588,6 +611,47 @@ export const collectAccountExport = internalQuery({
           .take(limit))
           .filter((row) => !row.userId || row.userId === userId));
         break;
+      case "resendContact": {
+        // A broadcast wave makes the address a Resend contact. Described from
+        // our own stamps, not a Resend read: this action is public and
+        // unthrottled, and a provider call per download would spend the
+        // quota the transactional sends share. Resend reports an unsubscribe
+        // to us (resendWebhookHandler), which lands in emailSuppressions.
+        const byAddress = new Map<string, BroadcastStamp[]>();
+        const collect = (address: string | undefined, row: Record<string, unknown>) => {
+          const stamps = broadcastStampsOf(row);
+          if (!address || stamps.length === 0) return;
+          byAddress.set(address, [...(byAddress.get(address) ?? []), ...stamps]);
+        };
+        const user = await ctx.db.query("users")
+          .withIndex("by_userId", (q) => q.eq("userId", userId)).first();
+        if (user) collect(user.normalizedEmail, user);
+        if (email) {
+          for (const row of await ctx.db.query("registrations")
+            .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit)) {
+            collect(row.normalizedEmail, row);
+          }
+        }
+        const contacts: Array<Record<string, unknown>> = [];
+        for (const [address, stamps] of byAddress) {
+          const unique = [...new Map(stamps.map((stamp) => [`${stamp.campaign}:${stamp.wave}`, stamp])).values()]
+            .sort((a, b) => a.addedAt - b.addedAt);
+          const unsubscribed = (await ctx.db.query("emailSuppressions")
+            .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", address)).take(16))
+            .some((row) => row.reason === "unsubscribe");
+          contacts.push({
+            provider: "Resend",
+            email: address,
+            firstAddedAt: new Date(unique[0]!.addedAt).toISOString(),
+            unsubscribed,
+            broadcasts: unique.map((stamp) => ({
+              campaign: stamp.campaign, wave: stamp.wave, addedAt: new Date(stamp.addedAt).toISOString(),
+            })),
+          });
+        }
+        add("resendContacts", contacts);
+        break;
+      }
     }
     return { tables, truncatedTables };
   },
@@ -694,6 +758,9 @@ export const exportOwnAccountData = action({
       "Server logs, error reports and product analytics are kept by the subprocessors listed in the World Monitor Privacy Policy for limited periods and are not included. Write to support@worldmonitor.app from your account email to request them.",
       "Company monitoring research results (claims, evidence and scans about the companies you follow) and payment-provider webhook processing records are not included. Write to support@worldmonitor.app from your account email to request them.",
     ];
+    if (data.tables.resendContacts) {
+      notes.push("resendContacts lists the addresses that World Monitor's email provider, Resend, holds as contacts because a broadcast email was sent to them, taken from World Monitor's own send records. Deleting your account deletes the contact for your verified address.");
+    }
     if (!verifiedEmail) {
       notes.push("This account has no verified email, so records kept by email address (waitlist sign-ups, contact messages, email suppressions, team invitations sent to an address) are not included. Verify your email in your account settings and download again.");
     }
@@ -763,6 +830,8 @@ const externalSnapshotValidator = v.union(
     mcpTokenIds: v.array(v.string()),
     redisClearedAt: v.optional(v.number()),
     clerkDeletedAt: v.optional(v.number()),
+    verifiedEmail: v.optional(v.string()),
+    resendContactDeletedAt: v.optional(v.number()),
   }),
 );
 
@@ -784,6 +853,8 @@ export const getExternalEraseSnapshot = internalQuery({
       mcpTokenIds: row.mcpTokenIds ?? [],
       redisClearedAt: row.redisClearedAt,
       clerkDeletedAt: row.clerkDeletedAt,
+      verifiedEmail: row.verifiedEmail,
+      resendContactDeletedAt: row.resendContactDeletedAt,
     };
   },
 });
@@ -794,6 +865,7 @@ export const recordExternalProgress = internalMutation({
     cancelledDodoSubscriptionIds: v.optional(v.array(v.string())),
     redisClearedAt: v.optional(v.number()),
     clerkDeletedAt: v.optional(v.number()),
+    resendContactDeletedAt: v.optional(v.number()),
     lastError: v.optional(v.union(v.string(), v.null())),
   },
   returns: v.null(),
@@ -809,6 +881,9 @@ export const recordExternalProgress = internalMutation({
         : {}),
       ...(args.clerkDeletedAt !== undefined
         ? { clerkDeletedAt: args.clerkDeletedAt }
+        : {}),
+      ...(args.resendContactDeletedAt !== undefined
+        ? { resendContactDeletedAt: args.resendContactDeletedAt }
         : {}),
       lastError: args.lastError === null ? undefined : args.lastError,
       updatedAt: Date.now(),

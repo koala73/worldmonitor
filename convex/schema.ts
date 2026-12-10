@@ -1565,6 +1565,9 @@ export default defineSchema({
     mcpTokenIds: v.optional(v.array(v.string())),
     redisClearedAt: v.optional(v.number()),
     clerkDeletedAt: v.optional(v.number()),
+    // Resend contact for the verified account email deleted (#12311). Absent
+    // when the deletion had no verified address (webhook path).
+    resendContactDeletedAt: v.optional(v.number()),
     fenceAppliedAt: v.optional(v.number()),
     // Set when the email-keyed step ran with no verified proof of the account
     // email — the webhook path never has one, because Clerk deleted the user

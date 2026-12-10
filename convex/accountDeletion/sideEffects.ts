@@ -1,6 +1,7 @@
 /**
  * External account-deletion side effects: Dodo cancel, Redis invalidation,
- * MCP negative-cache sentinels, and Clerk user delete.
+ * MCP negative-cache sentinels, Clerk user delete, and the Resend contact
+ * delete for the verified account email.
  *
  * Convex actions in this codebase use fetch (no `"use node"`). Tests mock
  * network; this module must not call live providers from unit tests.
@@ -11,6 +12,7 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { internalAction, internalMutation, type ActionCtx } from "../_generated/server";
+import { deleteResendContact } from "../broadcast/_resendContacts";
 import { mergeUniqueStrings } from "./registry";
 
 const REDIS_FETCH_TIMEOUT_MS = 5_000;
@@ -489,6 +491,54 @@ async function deleteClerkUser(userId: string): Promise<"deleted" | "missing"> {
   return "deleted";
 }
 
+/**
+ * Delete the Resend contact the broadcast waves created for this address
+ * (convex/broadcast). Callers pass only verified proof of the address, never a
+ * cached profile email. A missing key is a configuration fault, not a skip:
+ * the deletion fails visibly instead of completing with the contact still
+ * subscribed.
+ */
+async function deleteErasedResendContact(email: string): Promise<"deleted" | "missing"> {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) throw new Error("RESEND_API_KEY_MISSING");
+  return deleteResendContact(apiKey, email);
+}
+
+/**
+ * Resend contact delete for an erasure that finished without the main external
+ * step seeing the address: the email-keyed repair on a completed deletion, and
+ * the waitlist-only erasure. The address is an argument because neither has a
+ * deletion row that keeps it. Retries on its own backoff ladder.
+ */
+export const deleteResendContactForErasure = internalAction({
+  args: { email: v.string(), attempt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args): Promise<null> => {
+    try {
+      await deleteErasedResendContact(args.email);
+    } catch (err) {
+      if (isRetryable(err) && args.attempt + 1 < MAX_EXTERNAL_ATTEMPTS) {
+        await ctx.scheduler.runAfter(
+          Math.min(RETRY_MAX_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** args.attempt),
+          internal.accountDeletion.sideEffects.deleteResendContactForErasure,
+          { email: args.email, attempt: args.attempt + 1 },
+        );
+        return null;
+      }
+      // sentry-coverage-ok: structured console.error is forwarded by Convex,
+      // and this IS the alert: nothing else retries this action. The address
+      // is not logged; the operator re-runs the command they started with.
+      console.error(JSON.stringify({
+        breadcrumb: "account_deletion_resend_contact_failed",
+        attempt: args.attempt,
+        error: errorMessage(err),
+      }));
+      throw err;
+    }
+    return null;
+  },
+});
+
 const runResultValidator = v.object({
   status: v.union(
     v.literal("pending"),
@@ -624,6 +674,25 @@ export const runExternalErase = internalAction({
         ctx, args.deletionId, `CLERK_DELETE:${errorMessage(err)}`, isRetryable(err),
       );
       return { status };
+    }
+
+    // After Clerk, so a Resend fault can never leave a live login. Only the
+    // verified proof captured at the start counts; a webhook deletion has none
+    // and its repair command (batches:completeEmailKeyedErasure) does this.
+    if (snapshot.verifiedEmail && snapshot.resendContactDeletedAt === undefined) {
+      try {
+        await deleteErasedResendContact(snapshot.verifiedEmail);
+        await ctx.runMutation(internal.accountDeletion.erase.recordExternalProgress, {
+          deletionId: args.deletionId,
+          resendContactDeletedAt: Date.now(),
+          lastError: null,
+        });
+      } catch (err) {
+        const status = await recordFailureSafely(
+          ctx, args.deletionId, `RESEND_CONTACT_DELETE:${errorMessage(err)}`, isRetryable(err),
+        );
+        return { status };
+      }
     }
 
     const result = await ctx.runMutation(internal.accountDeletion.erase.markExternalComplete, {

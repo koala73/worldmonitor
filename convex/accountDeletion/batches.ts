@@ -18,6 +18,7 @@ import {
   mergeUniqueStrings,
   normalizeVerifiedEmail,
   redactBillingPayload,
+  sha256Hex,
   tombstoneUserId,
 } from "./registry";
 
@@ -736,7 +737,26 @@ async function eraseEmailKeyed(
   if (deletion.emailKeyedSkipped) {
     await ctx.db.patch(deletion._id, { emailKeyedSkipped: undefined });
   }
+  return eraseEmailKeyedRows(ctx, {
+    email,
+    userId: deletion.userId,
+    refereeTombstone: tombstoneUserId(deletion.userIdHash),
+  }, budget);
+}
 
+/**
+ * Rows keyed only by a verified address: waitlist sign-ups, contact messages,
+ * pending Enterprise invites, and the referral credits naming the address.
+ * `userId` is the account erasing them, or undefined for a waitlist-only
+ * person, in which case only invites no account has accepted go.
+ */
+async function eraseEmailKeyedRows(
+  ctx: MutationCtx,
+  subject: { email: string; userId: string | undefined; refereeTombstone: string },
+  budget: number,
+): Promise<{ writes: number; done: boolean }> {
+  const { email } = subject;
+  const ownsInvite = (row: Doc<"enterpriseMembers">) => !row.userId || row.userId === subject.userId;
   let writes = 0;
   const referralCredits = await ctx.db
     .query("userReferralCredits")
@@ -744,7 +764,7 @@ async function eraseEmailKeyed(
     .take(budget - writes);
   for (const row of referralCredits) {
     await ctx.db.patch(row._id, {
-      refereeEmail: tombstoneUserId(deletion.userIdHash),
+      refereeEmail: subject.refereeTombstone,
     });
     writes += 1;
     if (writes >= budget) return { writes, done: false };
@@ -781,7 +801,7 @@ async function eraseEmailKeyed(
     .query("enterpriseMembers")
     .withIndex("by_email", (q) => q.eq("email", email))
     .collect())
-    .filter((row) => !row.userId || row.userId === deletion.userId);
+    .filter(ownsInvite);
   for (const row of invites) {
     await ctx.db.delete(row._id);
     writes += 1;
@@ -802,7 +822,7 @@ async function eraseEmailKeyed(
     .query("enterpriseMembers")
     .withIndex("by_email", (q) => q.eq("email", email))
     .collect())
-    .filter((row) => !row.userId || row.userId === deletion.userId);
+    .filter(ownsInvite);
   return {
     writes,
     done: leftoverReg.length === 0 && leftoverContact.length === 0 && leftoverInvite.length === 0,
@@ -1109,6 +1129,13 @@ export const completeEmailKeyedErasure = internalMutation({
     // keeps it; markExternalComplete clears it when that row completes.
     if (done && withProof.status === "complete") {
       await ctx.db.patch(row._id, { verifiedEmail: undefined });
+      // The external step already ran without this address, so the Resend
+      // contact the broadcast waves created is still there (#12311). A row
+      // still in progress needs nothing: its external step now reads the proof.
+      await ctx.scheduler.runAfter(0,
+        internal.accountDeletion.sideEffects.deleteResendContactForErasure,
+        { email, attempt: 0 },
+      );
     }
     if (!done) {
       await ctx.scheduler.runAfter(
@@ -1118,6 +1145,52 @@ export const completeEmailKeyedErasure = internalMutation({
       );
     }
     return { status: done ? "done" as const : "continuing" as const, writes };
+  },
+});
+
+/**
+ * Erase a waitlist-only person: someone who signed up for the waitlist or wrote
+ * to us but has no account. Deletes their waitlist, contact-form, pending
+ * invite and referral rows by address, then their Resend contact (#12311).
+ *
+ * Same proof rule as `completeEmailKeyedErasure`: a human confirms out of band
+ * that the requester controls the address. An address that belongs to an
+ * account is refused; erase the account with `erase:eraseConfirmedUser`.
+ * Idempotent; reschedules itself until the rows are gone.
+ */
+export const eraseWaitlistEmail = internalMutation({
+  args: { verifiedEmail: v.string() },
+  returns: v.object({
+    status: v.union(v.literal("done"), v.literal("continuing"), v.literal("has_account")),
+    writes: v.number(),
+  }),
+  handler: async (ctx, args): Promise<{
+    status: "done" | "continuing" | "has_account";
+    writes: number;
+  }> => {
+    const email = normalizeVerifiedEmail(args.verifiedEmail);
+    if (!email) throw new ConvexError("VERIFIED_EMAIL_REQUIRED");
+    const account = await ctx.db
+      .query("users")
+      .withIndex("by_normalizedEmail", (q) => q.eq("normalizedEmail", email))
+      .first();
+    if (account) return { status: "has_account" as const, writes: 0 };
+
+    const { writes, done } = await eraseEmailKeyedRows(ctx, {
+      email,
+      userId: undefined,
+      refereeTombstone: tombstoneUserId(await sha256Hex(email)),
+    }, ERASE_WRITE_BUDGET);
+    if (!done) {
+      await ctx.scheduler.runAfter(0,
+        internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: email });
+      return { status: "continuing" as const, writes };
+    }
+    await ctx.scheduler.runAfter(0,
+      internal.accountDeletion.sideEffects.deleteResendContactForErasure,
+      { email, attempt: 0 },
+    );
+    return { status: "done" as const, writes };
   },
 });
 

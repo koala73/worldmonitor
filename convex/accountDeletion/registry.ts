@@ -285,6 +285,13 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "Backend Users API; 404 is success",
   },
   {
+    target: "resend.contacts",
+    action: "delete",
+    notes: "Contact a broadcast wave created for the verified account email (#12311); 404 is success. "
+      + "Webhook deletions have no verified address: batches:completeEmailKeyedErasure does it. "
+      + "Waitlist-only people: batches:eraseWaitlistEmail",
+  },
+  {
     target: "dodo.subscriptions",
     action: "anonymize",
     notes: "Cancel covering subscriptions; keep merchant customer and invoices",
