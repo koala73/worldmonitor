@@ -1567,11 +1567,19 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                   }
                 };
                 let beatMutating = false;
+                // Bumped whenever a merge event or a saved change sets activeSet,
+                // so a load that started earlier cannot overwrite newer state.
+                let beatStateVersion = 0;
                 const hydrateBeats = async (): Promise<void> => {
                   setChipsDisabled(true);
                   beatStatusEl.textContent = '';
+                  const startVersion = beatStateVersion;
                   const followed = await beatsSvc.loadFollowedBeats();
                   if (signal.aborted || generation !== notifReloadGeneration) return;
+                  if (beatStateVersion !== startVersion) {
+                    if (!beatMutating) setChipsDisabled(false);
+                    return;
+                  }
                   if (followed === null) {
                     beatStatusEl.textContent = '';
                     beatStatusEl.append(document.createTextNode('Could not load your saved beats. '));
@@ -1597,6 +1605,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                   if (getCurrentClerkUser()?.id !== renderedUserId) return;
                   const beats = (ev as CustomEvent<{ beats?: unknown }>).detail?.beats;
                   if (!Array.isArray(beats)) return;
+                  beatStateVersion += 1;
                   const known = new Set<string>(FLAGSHIP_BEATS.map((beat) => beat.id));
                   activeSet.clear();
                   for (const b of beats) {
@@ -1608,11 +1617,9 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                     setChipsDisabled(false);
                   }
                 }, { signal });
-                await hydrateBeats();
-                if (signal.aborted || generation !== notifReloadGeneration) return;
                 beatChipsRoot.addEventListener('click', async (ev) => {
                   const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-notif-beat]');
-                  if (!btn || btn.disabled || beatMutating || signal.aborted) return;
+                  if (!btn || btn.disabled || beatMutating || signal.aborted || generation !== notifReloadGeneration) return;
                   if (getCurrentClerkUser()?.id !== renderedUserId) return;
                   const id = btn.dataset.notifBeat as BeatId;
                   const removing = activeSet.has(id);
@@ -1623,6 +1630,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                     const res = removing ? await beatsSvc.removeBeat(id) : await beatsSvc.addBeat(id);
                     if (signal.aborted || generation !== notifReloadGeneration) return;
                     if (res.ok) {
+                      beatStateVersion += 1;
                       activeSet.clear();
                       for (const b of res.beats) activeSet.add(b);
                       syncBeatChips();
@@ -1645,6 +1653,9 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                     beatMutating = false;
                   }
                 }, { signal });
+                // The click handler is attached first: a merge event can enable the
+                // chips while this load is still pending.
+                await hydrateBeats();
               })
               .catch(() => {
                 // Keep chips disabled; beat hydration failure never blocks Notification Settings.

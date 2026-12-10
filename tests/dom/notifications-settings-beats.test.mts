@@ -265,6 +265,26 @@ describe('Notification Settings beat picker', () => {
     expect(status.textContent).toBe('');
   });
 
+  it('a merge during the first load enables working chips and is not overwritten by the older load', async () => {
+    let resolveLoad!: (beats: string[]) => void;
+    beatMocks.loadFollowedBeats.mockReturnValue(new Promise((r) => { resolveLoad = r; }));
+    beatMocks.removeBeat.mockResolvedValue({ ok: true, beats: [], count: 0 });
+    const container = await mount(data());
+    await vi.waitFor(() => expect(beatMocks.loadFollowedBeats).toHaveBeenCalled());
+
+    window.dispatchEvent(new CustomEvent('wm-followed-beats-changed', { detail: { beats: ['macro'] } }));
+    expect(beatChip(container, 'macro').disabled).toBe(false);
+    beatChip(container, 'macro').click();
+    await vi.waitFor(() => expect(beatMocks.removeBeat).toHaveBeenCalledWith('macro'));
+    await vi.waitFor(() => expect(beatChip(container, 'macro').getAttribute('aria-pressed')).toBe('false'));
+
+    // The load began before the merge and the removal, so its result is older.
+    resolveLoad(['energy']);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(beatChip(container, 'energy').getAttribute('aria-pressed')).toBe('false');
+    expect(beatChip(container, 'macro').getAttribute('aria-pressed')).toBe('false');
+  });
+
   it('names the free cap and offers the upgrade when a second beat is refused', async () => {
     beatMocks.loadFollowedBeats.mockResolvedValue(['energy']);
     beatMocks.addBeat.mockResolvedValue({ ok: false, reason: 'FREE_CAP', currentCount: 1, limit: 1 });
