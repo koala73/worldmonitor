@@ -1224,7 +1224,7 @@ runSeed('sanctions', 'pressure', CANONICAL_KEY, fetchSanctionsPressure, {
         : indexFailed.some(source => !SCREENING_SOURCES.includes(source)) ? 'OFAC_INGEST_FAILED'
           : indexFailed.some(source => CSL_SOURCES.includes(source)) ? 'CSL_INGEST_FAILED'
             : indexFailed.length ? 'URP_INGEST_FAILED' : null;
-      await writeExtraKeyWithMeta(
+      const indexMetaSaved = await writeExtraKeyWithMeta(
         ENTITY_INDEX_KEY,
         data._entityIndex,
         CACHE_TTL,
@@ -1241,6 +1241,10 @@ runSeed('sanctions', 'pressure', CANONICAL_KEY, fetchSanctionsPressure, {
           lastSourceAttemptAt: Number(data.fetchedAt),
         },
       );
+      // This record carries the per-source miss counts the next run reads. If it
+      // was not saved, the next miss would restart at 1 and be held quietly again,
+      // so fail the run before pressure claims completed freshness.
+      if (indexMetaSaved === false) throw new Error(`${ENTITY_INDEX_META_KEY} was not saved`);
     }
     // Write full ISO2→count map for per-country sanctions lookup (no top-12 truncation).
     if (data._countryCounts) {

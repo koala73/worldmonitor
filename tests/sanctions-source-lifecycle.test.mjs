@@ -680,6 +680,25 @@ it('persists a held retained miss through real runSeed seed-meta', async (t) => 
   });
 });
 
+it('fails the run when the entity-index seed-meta carrying the miss counts is not saved', async () => {
+  // writeSeedMeta reports a non-2xx metadata write as `false`, not a throw. If
+  // the run finished anyway, the next run would read stale counts and restart
+  // at 1, so a second consecutive miss would be held quietly again.
+  await withLocalRedis(async ({ store }) => {
+    const oldMeta = JSON.stringify({ fetchedAt: now, sourceState: 'ok', recordCount: 82 });
+    store.set('seed-meta:sanctions:pressure', oldMeta);
+    const { data, options } = await publish({ successes: ['CONSOLIDATED', SEMA_SOURCE, 'CSL', 'URP'], io: {
+      writeExtraKeyWithMeta: async (...args) => {
+        if (args[0] === 'sanctions:entities:v1') return false;
+        return writeExtraKeyWithMeta(...args);
+      },
+    } });
+    await assert.rejects(runSeed('sanctions', 'pressure', 'sanctions:pressure:v1', async () => data, options),
+      /seed-meta:sanctions:entities was not saved/);
+    assert.equal(store.get('seed-meta:sanctions:pressure'), oldMeta, 'a failed count write must not claim completed freshness');
+  });
+});
+
 it('fails without claiming completed freshness if a companion write fails after canonical publication', async () => {
   await withLocalRedis(async ({ store, logs }) => {
     const oldMeta = JSON.stringify({ fetchedAt: now, sourceState: 'error', recordCount: 82 });
