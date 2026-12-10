@@ -1778,15 +1778,17 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       // Read all current alert-rule fields off the DOM and POST through the
       // existing saveAlertRules pipeline. Sources its full payload from
       // getCurrentAlertRuleFormState so `countries` flows through every time.
-      function saveCurrentAlertRule(opts?: { flush?: boolean }): void {
+      function saveCurrentAlertRule(opts?: { flush?: boolean }): Promise<unknown> {
         const state = getCurrentAlertRuleFormState();
         noteRuleSave(state);
         // flush: the panel is closing and `signal` is already aborted —
         // passing it would cancel the very request the flush exists to send.
-        fireForgetSave(afterRuleSave(saveAlertRules({
+        const p = afterRuleSave(saveAlertRules({
           variant: SITE_VARIANT,
           ...state,
-        }, opts?.flush ? undefined : signal), opts?.flush ?? false).then((result) => showRuleSaveResult(result, state)), 'save alert rules');
+        }, opts?.flush ? undefined : signal), opts?.flush ?? false).then((result) => showRuleSaveResult(result, state));
+        fireForgetSave(p, 'save alert rules');
+        return p;
       }
 
       function rememberWatchlistRule(result: Partial<RuleSaveResult>, state: Pick<AlertRule, 'eventTypes' | 'tickers'>): void {
@@ -2008,17 +2010,21 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       };
 
       flushPendingDigestSaveBeforeTrial = async () => {
-        if (digestDebounceTimer === null) return;
-        clearTimeout(digestDebounceTimer);
-        digestDebounceTimer = null;
-        const flushFn = digestFlushNow ?? sendDigestSettingsNow;
-        digestFlushNow = null;
-        try {
-          await flushFn(true);
-        } catch {
-          // Already logged by fireForgetSave; still proceed with trial start
-          // now that the stale timer cannot fire after the trial commits.
+        const flushes: Promise<unknown>[] = [];
+        if (alertRuleDebounceTimer !== null) {
+          clearTimeout(alertRuleDebounceTimer);
+          alertRuleDebounceTimer = null;
+          flushes.push(saveCurrentAlertRule({ flush: true }));
         }
+        if (digestDebounceTimer !== null) {
+          clearTimeout(digestDebounceTimer);
+          digestDebounceTimer = null;
+          const flushFn = digestFlushNow ?? sendDigestSettingsNow;
+          digestFlushNow = null;
+          flushes.push(Promise.resolve(flushFn(true)));
+        }
+        if (flushes.length === 0) return;
+        await Promise.allSettled(flushes);
       };
 
       // A pending debounced autosave is the user's last edit: dropping it on
