@@ -111,8 +111,14 @@ const round = (p) => /** @type {[number, number]} */ ([+p[0].toFixed(COORD_DECIM
 export function endpointErrorKm(lines, start, end) {
   const ends = lines.flatMap((l) => (l.length ? [l[0], l[l.length - 1]] : []));
   if (!ends.length) return Infinity;
-  const near = (/** @type {{lat:number,lon:number}} */ p) =>
-    Math.min(...ends.map((e) => haversineKm([p.lon, p.lat], /** @type {[number, number]} */ (e))));
+  const near = (/** @type {{lat:number,lon:number}} */ p) => {
+    let best = Infinity;
+    for (const e of ends) {
+      const d = haversineKm([p.lon, p.lat], /** @type {[number, number]} */ (e));
+      if (d < best) best = d;
+    }
+    return best;
+  };
   return Math.max(near(start), near(end));
 }
 
@@ -177,6 +183,9 @@ export function overrideSpec(v, id) {
   if (Array.isArray(v)) return v.length ? { projects: v, toleranceKm: LOOSE_ENDPOINT_TOLERANCE_KM } : null;
   if (!Array.isArray(v.projects) || !v.projects.length) throw new Error(`pipeline-route-map: ${id} has no projects`);
   const toleranceKm = v.endpointToleranceKm ?? LOOSE_ENDPOINT_TOLERANCE_KM;
+  if (typeof toleranceKm !== 'number' || !Number.isFinite(toleranceKm) || toleranceKm <= 0) {
+    throw new Error(`pipeline-route-map: ${id} has invalid endpointToleranceKm`);
+  }
   if (toleranceKm > LOOSE_ENDPOINT_TOLERANCE_KM && !String(v.reason ?? '').trim()) {
     throw new Error(`pipeline-route-map: ${id} raises endpointToleranceKm without a reason`);
   }
@@ -263,11 +272,13 @@ export function matchRoutes(features, registry, overrides = {}) {
       if (!scored.length) { stats.rejectedByEndpoints++; rejected.push(entry.id); continue; }
       if (scored.length > 1) stats.multiplePass++;
       pool = [scored[0].f];
-      nameMatchedProject.set(entry.id, String(scored[0].f.properties?.ProjectID ?? ''));
     }
 
     const rawLines = pool.flatMap((f) => linesOf(f.geometry)).filter((l) => l.length >= 2);
     if (!rawLines.length) { stats.noNameMatch++; unmatched.push(entry.id); continue; }
+    if (!override || !override.length) {
+      nameMatchedProject.set(entry.id, String(pool[0].properties?.ProjectID ?? ''));
+    }
     if (spec) {
       // Curated mappings skip the name gate, so the route must still reach the registry end points.
       const reach = routeReachKm(rawLines, entry.startPoint, entry.endPoint);
@@ -312,13 +323,32 @@ export function matchRoutes(features, registry, overrides = {}) {
   const duplicates = {};
   for (const [id, pid] of nameMatchedProject) {
     const owner = curatedOwner.get(pid);
-    if (!owner || owner === id || !routes[id]) continue;
+    if (!owner || owner === id) continue;
     duplicates[id] = owner;
-    delete routes[id];
-    stats.matched--;
+    if (routes[id]) {
+      delete routes[id];
+      stats.matched--;
+    }
     stats.duplicateOfCurated++;
   }
   return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates };
+}
+
+/**
+ * Loads curated route overrides for `fuel`. Returns `{}` only when the mapping file does
+ * not exist (`ENOENT`); JSON syntax errors and other I/O errors rethrow so `--write` cannot
+ * silently overwrite routes with empty overrides.
+ * @param {string} filePath
+ * @param {'oil' | 'gas'} fuel
+ * @returns {Record<string, any>}
+ */
+export function loadRouteOverrides(filePath, fuel) {
+  try {
+    return JSON.parse(readFileSync(filePath, 'utf8'))[fuel] ?? {};
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') return {};
+    throw err;
+  }
 }
 
 function main() {
@@ -332,11 +362,7 @@ function main() {
   }
   const here = dirname(fileURLToPath(import.meta.url));
   const registry = Object.values(JSON.parse(readFileSync(resolvePath(here, `data/pipelines-${fuel}.json`), 'utf8')).pipelines);
-  /** @type {Record<string, any>} */
-  let overrides = {};
-  try {
-    overrides = JSON.parse(readFileSync(resolvePath(here, 'data/pipeline-route-map.json'), 'utf8'))[fuel] ?? {};
-  } catch { /* no mapping file yet */ }
+  const overrides = loadRouteOverrides(resolvePath(here, 'data/pipeline-route-map.json'), fuel);
   const geo = JSON.parse(readFileSync(geojsonPath, 'utf8'));
   const { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
   console.error(`Override checks (end error km, route/registry length): ${JSON.stringify(overrideChecks)}`);

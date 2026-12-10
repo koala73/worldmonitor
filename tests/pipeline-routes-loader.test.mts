@@ -2,7 +2,13 @@ import { strict as assert } from 'node:assert';
 import { test, describe } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { createPipelineRoutesLoader } from '../src/services/pipeline-routes.ts';
+import {
+  createPipelineRoutesLoader,
+  isApproximateRoute,
+  resolvePipelineRoutes,
+  resolvePipelineSegmentColor,
+  type PipelineRouteSet,
+} from '../src/services/pipeline-routes.ts';
 
 const file = (routes: Record<string, unknown>) => ({ default: { source: 's', release: 'r', routes } });
 
@@ -93,11 +99,125 @@ describe('createPipelineRoutesLoader', () => {
     assert.deepEqual(loader.getCached()?.duplicates, { 'gem-copy': 'curated' });
   });
 
-  test('DeckGLMap redraws loaded routes through render(), which survives a paused map', () => {
+  test('unsubscribe removes a listener before the load resolves so destroyed maps are not retained or called', async () => {
+    let release!: () => void;
+    const loader = createPipelineRoutesLoader(() => new Promise((resolve) => { release = () => resolve([file({})]); }));
+    const told: string[] = [];
+    const unsubscribeDead = loader.ensure(() => told.push('destroyed map'));
+    loader.ensure(() => told.push('live map'));
+    assert.equal(loader.listenerCount(), 2);
+    unsubscribeDead();
+    assert.equal(loader.listenerCount(), 1);
+    release();
+    await loader.settled();
+    assert.deepEqual(told, ['live map']);
+    assert.equal(loader.listenerCount(), 0);
+  });
+
+  test('clears all listeners when retries exhaust maxAttempts so failed loads do not leak closures', async () => {
+    const loader = createPipelineRoutesLoader(async () => { throw new Error('offline'); }, 3);
+    const cb1 = () => {};
+    const cb2 = () => {};
+    loader.ensure(cb1);
+    await loader.settled();
+    assert.equal(loader.listenerCount(), 1, 'retained while retries remain');
+    loader.ensure(cb2);
+    await loader.settled();
+    assert.equal(loader.listenerCount(), 2);
+    loader.ensure(cb2);
+    await loader.settled();
+    assert.equal(loader.listenerCount(), 0, 'cleared once maxAttempts is exhausted');
+    loader.ensure(() => {});
+    assert.equal(loader.listenerCount(), 0, 'does not retain new listeners after exhaustion');
+  });
+
+  test('DeckGLMap redraws loaded routes through render() and cleans up on destroy()', () => {
     const src = readFileSync(resolve(import.meta.dirname, '../src/components/DeckGLMap.ts'), 'utf8');
     const cb = src.match(/onPipelineRoutesLoaded = \(\): void => \{([\s\S]*?)\};/);
     assert.ok(cb, 'callback not found');
     assert.match(cb[1], /this\.render\(\)/);
+    assert.match(cb[1], /!this\.destroyed/);
     assert.doesNotMatch(cb[1], /updateLayers/);
+    assert.match(src, /this\.unsubscribePipelineRoutes\?\.\(\)/, 'destroy() must unsubscribe pending route listener');
+  });
+});
+
+describe('isApproximateRoute', () => {
+  test('flags low and very-low grades as approximate and treats higher grades as accurate', () => {
+    assert.equal(isApproximateRoute('low'), true);
+    assert.equal(isApproximateRoute('very low'), true);
+    assert.equal(isApproximateRoute('very low (straight line/schematic)'), true);
+    assert.equal(isApproximateRoute('medium'), false);
+    assert.equal(isApproximateRoute('high'), false);
+    assert.equal(isApproximateRoute('very high (within meters)'), false);
+    assert.equal(isApproximateRoute(''), false);
+  });
+});
+
+describe('resolvePipelineRoutes', () => {
+  const straightA: Array<[number, number]> = [[0, 0], [10, 10]];
+  const straightB: Array<[number, number]> = [[1, 1], [2, 2]];
+  const routeSet: PipelineRouteSet = {
+    routes: {
+      curated: {
+        accuracy: 'high',
+        lines: [[[0, 0], [5, 6], [10, 10]], [[10, 10], [12, 11]]],
+      },
+      approx: {
+        accuracy: 'low',
+        lines: [[[1, 1], [1.5, 2], [2, 2]]],
+      },
+      empty: {
+        accuracy: 'high',
+        lines: [],
+      },
+    },
+    duplicates: {
+      'gem-copy': 'curated',
+    },
+  };
+
+  test('keeps straight lines with approximate=false before routes finish loading', () => {
+    const out = resolvePipelineRoutes([{ id: 'curated', points: straightA }], null);
+    assert.deepEqual(out, [{ id: 'curated', points: straightA, approximate: false }]);
+  });
+
+  test('expands multi-polyline routes, marks approximate grades, and skips GEM duplicates when curated entry is present', () => {
+    const out = resolvePipelineRoutes(
+      [
+        { id: 'curated', points: straightA },
+        { id: 'gem-copy', points: straightA },
+        { id: 'approx', points: straightB },
+        { id: 'unrouted', points: straightB },
+        { id: 'empty', points: straightB },
+      ],
+      routeSet,
+    );
+    assert.deepEqual(
+      out.map((p) => ({ id: p.id, verts: p.points.length, approximate: p.approximate })),
+      [
+        { id: 'curated', verts: 3, approximate: false },
+        { id: 'curated', verts: 2, approximate: false },
+        { id: 'approx', verts: 3, approximate: true },
+        { id: 'unrouted', verts: 2, approximate: false },
+        { id: 'empty', verts: 2, approximate: false },
+      ],
+    );
+  });
+
+  test('keeps a GEM duplicate when its curated counterpart is absent from the registry snapshot', () => {
+    const out = resolvePipelineRoutes([{ id: 'gem-copy', points: straightA }], routeSet);
+    assert.deepEqual(out, [{ id: 'gem-copy', points: straightA, approximate: false }]);
+  });
+});
+
+describe('resolvePipelineSegmentColor', () => {
+  const BASE: [number, number, number, number] = [46, 204, 113, 200];
+  const HIGHLIGHT: [number, number, number, number] = [255, 100, 100, 240];
+
+  test('dims approximate routes to 55% alpha unless highlighted', () => {
+    assert.deepEqual(resolvePipelineSegmentColor('p1', new Set(), BASE, false, HIGHLIGHT), BASE);
+    assert.deepEqual(resolvePipelineSegmentColor('p1', new Set(), BASE, true, HIGHLIGHT), [46, 204, 113, 110]);
+    assert.deepEqual(resolvePipelineSegmentColor('p1', new Set(['p1']), BASE, true, HIGHLIGHT), HIGHLIGHT);
   });
 });

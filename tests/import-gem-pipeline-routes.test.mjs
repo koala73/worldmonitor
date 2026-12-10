@@ -4,7 +4,8 @@
 
 import { strict as assert } from 'node:assert';
 import { test, describe } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -16,6 +17,7 @@ import {
   routeReachKm,
   dropRepeatedSegments,
   overrideSpec,
+  loadRouteOverrides,
   ENDPOINT_TOLERANCE_KM,
   LOOSE_ENDPOINT_TOLERANCE_KM,
 } from '../scripts/import-gem-pipeline-routes.mjs';
@@ -264,6 +266,17 @@ describe('duplicates of curated entries', () => {
     const last = routes['alpha-oil-pipeline-xx'].lines[0].at(-1);
     assert.equal(last[1], 11.05, 'took the main line, not the expansion');
   });
+
+  test('records a straight-line GEM copy as a duplicate of its curated multi-segment pipeline', () => {
+    const straightSegment = feature({ ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline' }, [[20, 10], [20.5, 10.5]]);
+    const bentSegment = feature({ ProjectID: 'P2', PipelineName: 'Other Segment' }, bentLine(20.5, 10.5, 21, 11));
+    const straightGemCopy = entry({ id: 'alpha-oil-pipeline-xx', endPoint: { lat: 10.5, lon: 20.5 } });
+    const { routes, duplicates, stats } = matchRoutes([straightSegment, bentSegment], [straightGemCopy, curated], { alpha: ['P1', 'P2'] });
+    assert.ok(routes.alpha, 'curated multi-segment route is published');
+    assert.equal(routes['alpha-oil-pipeline-xx'], undefined);
+    assert.deepEqual(duplicates, { 'alpha-oil-pipeline-xx': 'alpha' });
+    assert.equal(stats.duplicateOfCurated, 1);
+  });
 });
 
 describe('helpers', () => {
@@ -272,9 +285,34 @@ describe('helpers', () => {
     const err = endpointErrorKm(lines, { lat: 10, lon: 20 }, { lat: 11, lon: 21 });
     assert.ok(err < 1);
   });
+
+  test('endpointErrorKm handles large MultiLineStrings without overflowing the call stack', () => {
+    /** @type {Array<Array<[number, number]>>} */
+    const many = Array.from({ length: 70_000 }, (_, i) => [[20 + i * 0.00001, 10], [21, 11]]);
+    const err = endpointErrorKm(many, { lat: 10, lon: 20 }, { lat: 11, lon: 21 });
+    assert.ok(err < 1);
+  });
+
   test('lengthAgrees is false when either length is missing', () => {
     assert.equal(lengthAgrees({ properties: {} }, { lengthKm: 100 }), false);
     assert.equal(lengthAgrees({ properties: { LengthMergedKm: '100' } }, {}), false);
+  });
+
+  test('overrideSpec rejects non-finite or non-positive endpointToleranceKm', () => {
+    assert.throws(() => overrideSpec({ projects: ['PA'], endpointToleranceKm: Number.NaN, reason: 'r' }, 'x'), /invalid endpointToleranceKm/);
+    assert.throws(() => overrideSpec({ projects: ['PA'], endpointToleranceKm: 0, reason: 'r' }, 'x'), /invalid endpointToleranceKm/);
+  });
+
+  test('loadRouteOverrides returns {} on ENOENT but throws on malformed JSON', () => {
+    const dir = mkdtempSync(resolve(tmpdir(), 'wm-route-map-'));
+    try {
+      assert.deepEqual(loadRouteOverrides(resolve(dir, 'missing.json'), 'oil'), {});
+      const badFile = resolve(dir, 'bad.json');
+      writeFileSync(badFile, '{ "oil": { "cpc": ["P0646",] } }');
+      assert.throws(() => loadRouteOverrides(badFile, 'oil'), SyntaxError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

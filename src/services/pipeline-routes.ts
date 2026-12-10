@@ -52,12 +52,17 @@ export function createPipelineRoutesLoader(
     /** Routes already loaded, or null before a load has succeeded. */
     getCached: (): PipelineRouteSet | null => cached,
 
-    /** Register `onLoaded` and start a load if none is running or done. */
-    ensure(onLoaded: () => void): void {
-      if (cached) return;
-      if (!pending && attempts >= maxAttempts) return;
+    /**
+     * Register `onLoaded` and start a load if none is running or done.
+     * Returns an unsubscribe function that removes `onLoaded` if the caller tears down
+     * before routes arrive.
+     */
+    ensure(onLoaded: () => void): () => void {
+      if (cached) return () => {};
+      if (!pending && attempts >= maxAttempts) return () => {};
       listeners.add(onLoaded);
-      if (pending) return;
+      const unsubscribe = () => { listeners.delete(onLoaded); };
+      if (pending) return unsubscribe;
       attempts++;
       pending = importFiles()
         .then((files) => {
@@ -74,12 +79,20 @@ export function createPipelineRoutesLoader(
             try { listener(); } catch { /* one failing listener must not stop the others */ }
           }
         })
-        .catch(() => { /* leave the cache empty; a later ensure() may retry */ })
+        .catch(() => {
+          // Once retries are exhausted `.then()` can never run, so drop listeners to avoid retaining
+          // closed-over map instances for the rest of the page lifetime.
+          if (attempts >= maxAttempts) listeners.clear();
+        })
         .finally(() => { pending = null; });
+      return unsubscribe;
     },
 
     /** Resolves when the load in flight, if any, has finished. */
     settled: (): Promise<void> => pending ?? Promise.resolve(),
+
+    /** Number of currently registered listeners (exposed for lifecycle/leak verification). */
+    listenerCount: (): number => listeners.size,
   };
 }
 
@@ -91,4 +104,46 @@ export const ensurePipelineRoutes = loader.ensure;
 /** Accuracy grades GEM marks as approximate. The map draws these fainter. */
 export function isApproximateRoute(accuracy: string): boolean {
   return accuracy === 'low' || accuracy.startsWith('very low');
+}
+
+/**
+ * Replaces straight endpoint-to-endpoint lines with real multi-polyline routes where known,
+ * and omits GEM-imported duplicate copies of curated pipelines when the curated entry is
+ * present in the same registry snapshot.
+ */
+export function resolvePipelineRoutes<T extends { id: string; points: Array<[number, number]> }>(
+  pipelines: readonly T[],
+  routeSet: PipelineRouteSet | null,
+): Array<T & { approximate: boolean }> {
+  if (!routeSet) {
+    return pipelines.map((p) => ({ ...p, approximate: false }));
+  }
+  const drawnIds = new Set(pipelines.map((p) => p.id));
+  return pipelines.flatMap((p) => {
+    const curatedId = routeSet.duplicates[p.id];
+    if (curatedId && drawnIds.has(curatedId)) return [];
+    const route = routeSet.routes[p.id];
+    if (!route || route.lines.length === 0) return [{ ...p, approximate: false }];
+    const approximate = isApproximateRoute(route.accuracy);
+    return route.lines.map((line) => ({ ...p, points: line, approximate }));
+  });
+}
+
+/**
+ * Resolves the RGBA color for a pipeline segment: highlighted pipelines always use
+ * `highlightColor`, otherwise low-accuracy routes are dimmed to 55% alpha.
+ */
+export function resolvePipelineSegmentColor(
+  id: string,
+  highlighted: ReadonlySet<string>,
+  baseColor: readonly [number, number, number, number],
+  approximate: boolean,
+  highlightColor: readonly [number, number, number, number],
+): [number, number, number, number] {
+  if (highlighted.has(id)) {
+    return [highlightColor[0], highlightColor[1], highlightColor[2], highlightColor[3]];
+  }
+  return approximate
+    ? [baseColor[0], baseColor[1], baseColor[2], Math.round(baseColor[3] * 0.55)]
+    : [baseColor[0], baseColor[1], baseColor[2], baseColor[3]];
 }
