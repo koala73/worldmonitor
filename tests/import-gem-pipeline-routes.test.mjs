@@ -592,6 +592,22 @@ describe('mergeConnectedLines and pruneDeadEndStubs', () => {
     assert.ok(keepsBranch(compactRouteLines([...rest, ...section])), 'the whole route keeps the branch');
     assert.ok(keepsBranch(compactRouteLines(section, rest)), 'the section compacted apart keeps the branch');
   });
+
+  test('a section compacted apart prunes a stub its whole route would prune', () => {
+    // The section's trunk edges meet the rest of the route at a junction, so the whole route
+    // counts them separately: 31 lines, above the density floor, and the short twig goes.
+    /** @type {Array<Array<[number, number]>>} */
+    const section = [
+      [[-1, 0], [0, 0]], [[0, 0], [1, 0]], [[0.5, 0], [0.5, 0.02]],
+      ...Array.from({ length: 27 }, (_, i) => /** @type {Array<[number, number]>} */ ([[10 + 2 * i, 10], [11 + 2 * i, 10]])),
+    ];
+    /** @type {Array<Array<[number, number]>>} */
+    const rest = [[[0, 0], [0, 0.5]], [[0, 0.5], [0, 1]]];
+    const keepsTwig = (/** @type {Array<Array<[number, number]>>} */ out) =>
+      out.some((l) => l.some((p) => p[0] === 0.5 && p[1] === 0.02));
+    assert.ok(!keepsTwig(compactRouteLines([...section, ...rest])), 'the whole route prunes the twig');
+    assert.ok(!keepsTwig(compactRouteLines(section, rest)), 'the section compacted apart prunes the twig');
+  });
 });
 
 describe('antimeridian (180° meridian) handling', () => {

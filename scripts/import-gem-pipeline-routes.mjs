@@ -390,7 +390,9 @@ export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = t
  * @param {number} [mergeDecimals]
  * @param {number} [gapGuardKm]
  * @param {Array<Array<[number, number]>>} [anchorLines] lines of the same network compacted
- *   apart: they anchor endpoints and count toward the density floor but are never pruned
+ *   apart: they anchor endpoints but are never pruned
+ * @param {number} [networkLineCount] line count of the whole network before any piece was
+ *   merged apart, checked against the density floor
  */
 export function pruneDeadEndStubs(
   lines,
@@ -398,12 +400,9 @@ export function pruneDeadEndStubs(
   mergeDecimals = 5,
   gapGuardKm = DEAD_END_GAP_GUARD_KM,
   anchorLines = [],
+  networkLineCount = lines.length,
 ) {
-  // Count the network as one compaction would see it: raw anchor pieces coalesced with `lines`.
-  const lineCount = anchorLines.length
-    ? mergeConnectedLines([...lines, ...anchorLines], mergeDecimals, false).length
-    : lines.length;
-  if (lineCount <= DEAD_END_PRUNE_MIN_LINES) return lines;
+  if (networkLineCount <= DEAD_END_PRUNE_MIN_LINES) return lines;
   const totalKm = [...lines, ...anchorLines].reduce((sum, l) => sum + lineLengthKm(l), 0);
   if (totalKm < DEAD_END_PRUNE_MIN_TOTAL_KM) return lines;
 
@@ -553,7 +552,10 @@ export function compactRouteLines(rawLines, otherLines = []) {
   const split = rawLines.flatMap(splitAntimeridian);
   const deg2 = mergeConnectedLines(split, 5, false);
   if (!deg2.length) return [];
-  const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, 5, DEAD_END_GAP_GUARD_KM, otherLines.flatMap(splitAntimeridian));
+  const anchors = otherLines.flatMap(splitAntimeridian);
+  // The density floor sees the whole route as one compaction of it would.
+  const networkLineCount = anchors.length ? mergeConnectedLines([...split, ...anchors], 5, false).length : deg2.length;
+  const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, 5, DEAD_END_GAP_GUARD_KM, anchors, networkLineCount);
   const stitched = mergeConnectedLines(pruned, 5, true);
   const pass1 = dropRepeatedSegments(simplifyPreservingJunctions(stitched, 5, otherLines));
   if (!pass1.length) return [];
