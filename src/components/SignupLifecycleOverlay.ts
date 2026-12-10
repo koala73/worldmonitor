@@ -1,6 +1,7 @@
 import { CURATED_COUNTRIES } from '@/config/countries';
 import {
   FLAGSHIP_BEATS,
+  FREE_TIER_BEAT_LIMIT,
   getBeat,
   normalizeBeatId,
   type BeatId,
@@ -715,7 +716,7 @@ export function mountSignupLifecycleOverlay(
               followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
               followStatus.textContent = `${beatLabel} saved to your beats.`;
             }
-            void options.deps.markAction?.('country_followed');
+            void options.deps.markAction?.('beat_followed');
           } else {
             if (chipBtn && !followedBeatsSet.has(id)) chipBtn.disabled = false;
             if (selectedBeatId === id) {
@@ -724,7 +725,7 @@ export function mountSignupLifecycleOverlay(
             if (seq !== beatSeq) return;
             if (res.reason === 'FREE_CAP') {
               followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--warn';
-              followStatus.textContent = 'Free accounts can follow 1 global beat (Pro unlocks all 6).';
+              followStatus.textContent = `Free accounts can follow ${FREE_TIER_BEAT_LIMIT} global beat (Pro unlocks all ${FLAGSHIP_BEATS.length}).`;
             } else {
               followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--error';
               followStatus.textContent = 'Could not follow that beat right now. Try again in a moment.';
@@ -766,7 +767,7 @@ export function mountSignupLifecycleOverlay(
         beatsPane.hidden = !onBeats;
         countriesPane.hidden = onBeats;
         followLabel.textContent = onBeats
-          ? 'Brief focus beat (free — 1 global beat, Pro unlocks all 6)'
+          ? `Brief focus beat (free — ${FREE_TIER_BEAT_LIMIT} global beat, Pro unlocks all ${FLAGSHIP_BEATS.length})`
           : 'Brief focus country (free — up to 3 followed)';
         if (!trialStarted && !trialInFlight) {
           startBtn.textContent = getPrimaryCtaLabel();

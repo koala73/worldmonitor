@@ -294,7 +294,7 @@ export function evaluateLifecycleReadout(
     rows: [
       {
         label: "D0 actions",
-        value: `Trial ${treatment.d0TrialStarted} · Follow ${treatment.d0CountryFollowed} · Dismiss ${treatment.d0Dismissed}`,
+        value: `Trial ${treatment.d0TrialStarted} · Follow country ${treatment.d0CountryFollowed} · Follow beat ${treatment.d0BeatFollowed} · Dismiss ${treatment.d0Dismissed}`,
       },
       {
         label: "Trial sources",

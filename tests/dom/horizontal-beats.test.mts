@@ -47,6 +47,9 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
       expect(startBtn.getAttribute('data-lifecycle-selected-beat')).toBe('shipping');
     });
 
+    expect(markAction).toHaveBeenCalledWith('beat_followed');
+    expect(markAction).not.toHaveBeenCalledWith('country_followed');
+
     // Click primary CTA -> starts D0 trial without calling followCountry
     startBtn.click();
     await vi.waitFor(() => {
@@ -59,6 +62,32 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     countriesTab.click();
     expect(handle.element.querySelector<HTMLElement>('[data-lifecycle-pane="countries"]')?.hidden).toBe(false);
     expect(handle.element.querySelector<HTMLElement>('[data-lifecycle-pane="beats"]')?.hidden).toBe(true);
+    handle.close();
+  });
+
+  it('1-click trial start on the Beats tab follows the default beat before starting the trial', async () => {
+    const order: string[] = [];
+    const startTrial = vi.fn().mockImplementation(async () => {
+      order.push('startTrial');
+      return { ok: true, startedAt: 1_796_860_800_000, endsAt: 1_797_465_600_000, pausedRealtimeAlerts: false };
+    });
+    const followCountry = vi.fn().mockResolvedValue({ ok: true });
+    const followBeat = vi.fn().mockImplementation(async (id: string) => {
+      order.push(`followBeat:${id}`);
+      return { ok: true, beats: [id], count: 1 };
+    });
+
+    const handle = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      emailVerified: true,
+      deps: { startTrial, followCountry, followBeat },
+    });
+
+    // No chip click: the CTA alone must save the pre-selected beat.
+    handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!.click();
+    await vi.waitFor(() => expect(startTrial).toHaveBeenCalledWith('d0'));
+    expect(order).toEqual(['followBeat:energy', 'startTrial']);
+    expect(followCountry).not.toHaveBeenCalled();
     handle.close();
   });
 

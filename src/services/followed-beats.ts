@@ -4,7 +4,7 @@
  * Operating modes:
  *  - Anonymous (no signed-in Clerk user): localStorage at `wm-followed-beats-v1`
  *    via `safe-storage`, enforcing `FREE_TIER_BEAT_LIMIT` (1 beat).
- *  - Signed-in: Convex authoritative (`api.followedCountries.listBeats`,
+ *  - Signed-in: Convex authoritative (`api.followedBeats.listBeats`,
  *    `addBeat`, `removeBeat`, `mergeAnonymousBeats`).
  */
 
@@ -116,7 +116,7 @@ export async function loadFollowedBeats(): Promise<BeatId[] | null> {
   try {
     const bound = await boundConvexClient(user.id);
     if (!bound) return null;
-    const beats = await bound.client.query(bound.api.followedCountries.listBeats, {});
+    const beats = await bound.client.query(bound.api.followedBeats.listBeats, {});
     return Array.isArray(beats) ? beats : null;
   } catch (err) {
     console.warn('[followed-beats] failed to load followed beats', err);
@@ -149,11 +149,17 @@ export async function addBeat(rawBeat: string): Promise<FollowBeatResult> {
   try {
     const bound = await boundConvexClient(user.id);
     if (!bound) return { ok: false, reason: 'UNAVAILABLE' };
-    const res = await bound.client.mutation(bound.api.followedCountries.addBeat, { beat: beatId });
+    const res = await bound.client.mutation(bound.api.followedBeats.addBeat, { beat: beatId });
+    // The server returns FREE_CAP instead of throwing it (Convex auto-Sentry
+    // forwards intentional throws as noise).
+    if (!res.ok) {
+      return { ok: false, reason: 'FREE_CAP', currentCount: res.currentCount, limit: res.limit };
+    }
     dispatchBeatsChanged(res.beats);
     return { ok: true, beats: res.beats, count: res.count };
   } catch (err) {
     const parsed = extractConvexErrorKind(err);
+    // A Convex deployment older than this client still throws FREE_CAP.
     if (parsed.kind === 'FREE_CAP') {
       return {
         ok: false,
@@ -188,7 +194,7 @@ export async function removeBeat(rawBeat: string): Promise<FollowBeatResult> {
   try {
     const bound = await boundConvexClient(user.id);
     if (!bound) return { ok: false, reason: 'UNAVAILABLE' };
-    const res = await bound.client.mutation(bound.api.followedCountries.removeBeat, { beat: beatId });
+    const res = await bound.client.mutation(bound.api.followedBeats.removeBeat, { beat: beatId });
     dispatchBeatsChanged(res.beats);
     return { ok: true, beats: res.beats, count: res.count };
   } catch (err) {
@@ -204,7 +210,7 @@ export async function mergeAnonymousBeatsOnSignIn(userId: string): Promise<BeatI
     const bound = await boundConvexClient(userId);
     if (!bound) return null;
     if (getCurrentClerkUser()?.id !== userId) return null;
-    const res = await bound.client.mutation(bound.api.followedCountries.mergeAnonymousBeats, {
+    const res = await bound.client.mutation(bound.api.followedBeats.mergeAnonymousBeats, {
       beats: local,
     });
     if (getCurrentClerkUser()?.id === userId) {

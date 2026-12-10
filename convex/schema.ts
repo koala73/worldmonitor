@@ -1411,6 +1411,7 @@ export default defineSchema({
       v.union(
         v.literal("trial_started"),
         v.literal("country_followed"),
+        v.literal("beat_followed"),
         v.literal("dismissed"),
       ),
     ),

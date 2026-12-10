@@ -301,6 +301,7 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       d0Shown: 3,
       d0TrialStarted: 1,
       d0CountryFollowed: 1,
+      d0BeatFollowed: 0,
       d0Dismissed: 1,
       followedCountry: 2,
       trialStarted: 2,
