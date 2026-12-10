@@ -18,7 +18,8 @@ const LABEL_POOL_LANGUAGES = [...new Set(
   NEWS_CATALOG.feeds.map(feed => feed.headlineLang || feed.lang).filter(lang => lang && lang !== 'en'),
 )].sort();
 
-// A pool is rewritten on every build and kept 30 minutes.
+// A pool is rewritten on every build and kept 30 minutes. Both values match
+// the digest's (LABEL_POOL_TTL_SECONDS, LABEL_POOL_WINDOW_MS); a test pins it.
 const LABEL_POOL_MAX_AGE_MS = 30 * 60 * 1000;
 const LABEL_POOL_WINDOW_MS = 12 * 60 * 60 * 1000;
 // The catalog's local-language feeds published about 2,000 headlines an hour
@@ -90,30 +91,56 @@ async function labelLanguagePools(variant, deps) {
     pipeline, classify, isValidLabel, classifyKey, batchSize, cacheTtl, recent,
     clock = Date.now, deadlineAt = Infinity,
   } = deps;
-  const stats = { pooled: 0, asked: 0, labelled: 0, skipped: 0, deferred: 0 };
+  const stats = { pooled: 0, asked: 0, labelled: 0, skipped: 0, deferred: 0, failed: 0 };
   const now = clock();
   for (const [key, expiresAt] of recent) if (expiresAt <= now) recent.delete(key);
 
   const rows = await pipeline([['MGET', ...LABEL_POOL_LANGUAGES.map(lang => labelPoolKey(variant, lang))]]);
   const values = Array.isArray(rows?.[0]?.result) ? rows[0].result : null;
-  if (!values) return stats;
+  if (!values) {
+    console.warn(`[Classify] ${variant} label pools unreadable`);
+    return stats;
+  }
   const picks = selectLabelPoolTitles(LABEL_POOL_LANGUAGES.map((lang, i) => ({ lang, pool: parsePool(values[i]) })), now)
     .map(pick => ({ ...pick, key: labelPoolClassifyKey(classifyKey(pick.title), pick.lang) }))
-    .filter(pick => !recent.has(pick.key));
+    .filter(pick => !recent.has(pick.key))
+    .slice(0, LABEL_POOL_MAX_TITLES_PER_PASS);
+  // `recent` dies with the process: after a restart, skip titles a pass
+  // already labelled rather than paying for them again.
+  if (picks.length) {
+    const labelled = await pipeline([['MGET', ...picks.map(pick => pick.key)]]);
+    const existing = Array.isArray(labelled?.[0]?.result) ? labelled[0].result : [];
+    for (let i = picks.length - 1; i >= 0; i--) {
+      if (existing[i] == null) continue;
+      recent.set(picks[i].key, now + LABEL_POOL_RECENT_MS);
+      picks.splice(i, 1);
+    }
+  }
   stats.pooled = picks.length;
   const batches = [];
-  for (let b = 0; b < Math.min(picks.length, LABEL_POOL_MAX_TITLES_PER_PASS); b += batchSize) {
-    batches.push(picks.slice(b, Math.min(b + batchSize, LABEL_POOL_MAX_TITLES_PER_PASS)));
-  }
+  for (let b = 0; b < picks.length; b += batchSize) batches.push(picks.slice(b, b + batchSize));
 
+  // A failed call has already walked the whole provider chain. Calls in
+  // flight settle; none starts after it, so an outage cannot hold the free
+  // fallback the alert pass relies on for the rest of the pass.
+  let modelDown = false;
   const worker = async () => {
     for (let chunk = batches.shift(); chunk; chunk = batches.shift()) {
-      if (clock() > deadlineAt - LABEL_POOL_CALL_RESERVE_MS) {
+      if (modelDown || clock() > deadlineAt - LABEL_POOL_CALL_RESERVE_MS) {
         stats.deferred += chunk.length;
         continue;
       }
       stats.asked += chunk.length;
-      const result = await classify(chunk.map(pick => pick.title));
+      let result = null;
+      try {
+        result = await classify(chunk.map(pick => pick.title));
+      } catch {
+        result = null;
+      }
+      if (!Array.isArray(result)) {
+        modelDown = true;
+        stats.failed++;
+      }
       const labels = new Map();
       for (const entry of Array.isArray(result) ? result : []) {
         if (typeof entry?.i !== 'number' || !chunk[entry.i] || labels.has(entry.i) || !isValidLabel(entry.l, entry.c)) continue;
@@ -160,6 +187,8 @@ module.exports = {
   LABEL_POOL_LANGUAGES,
   LABEL_POOL_MAX_TITLES_PER_PASS,
   LABEL_POOL_CALL_RESERVE_MS,
+  LABEL_POOL_MAX_AGE_MS,
+  LABEL_POOL_WINDOW_MS,
   labelPoolKey,
   labelPoolClassifyKey,
   selectLabelPoolTitles,

@@ -12,12 +12,15 @@ import {
   __testing__,
   labelPoolClassifyKey,
   labelPoolItems,
+  LABEL_POOL_TTL_SECONDS,
+  LABEL_POOL_WINDOW_MS,
   labelPoolKey,
 } from '../server/worldmonitor/news/v1/list-feed-digest';
+import { createRedisFetch } from './helpers/fake-upstash-redis.mts';
 import { buildClassifyCacheKey } from '../server/worldmonitor/intelligence/v1/_shared';
 
 const relay = createRequire(import.meta.url)('../scripts/lib/label-pool.cjs');
-const { enrichWithAiCache, computeImportanceScore } = __testing__;
+const { enrichWithAiCache, computeImportanceScore, recordLabelPool } = __testing__;
 type DigestItem = Parameters<typeof enrichWithAiCache>[0][number];
 
 const now = Date.now();
@@ -70,6 +73,7 @@ describe('label pool (digest side)', () => {
       item('NOS newer'),
       item('NOS newer', { source: 'RTL Nieuws' }),
       item('Already labelled', { classSource: 'llm' }),
+      item('Keyword sure', { level: 'critical', confidence: 0.9 }),
       item('Too old', { publishedAt: now - 13 * 3_600_000 }),
       item('Reuters in English', { source: 'Reuters World', lang: 'en' }),
     ];
@@ -118,6 +122,19 @@ describe('enrichWithAiCache reads the edition-scoped label', () => {
       [labelPoolClassifyKey(shared, 'nl')]: { level: 'high', category: 'conflict' },
     });
     assert.deepEqual([fire.level, fire.category], ['low', 'infrastructure']);
+  });
+
+  it('never raises an alert from an edition-scoped label', async () => {
+    const fire = item(FIRE, { level: 'low', category: 'infrastructure' });
+    const scoped = labelPoolClassifyKey(await buildClassifyCacheKey(FIRE), 'nl');
+    await enrich([fire], 'nl', { [scoped]: { level: 'high', category: 'infrastructure' } });
+    assert.deepEqual([fire.level, fire.classSource, fire.isAlert], ['high', 'llm', false]);
+  });
+
+  it('still alerts from the shared label, as before', async () => {
+    const fire = item(FIRE, { level: 'low', category: 'infrastructure' });
+    await enrich([fire], 'nl', { [await buildClassifyCacheKey(FIRE)]: { level: 'high', category: 'infrastructure' } });
+    assert.deepEqual([fire.level, fire.isAlert], ['high', true]);
   });
 
   it('does not read a scoped label for a headline in another language', async () => {
@@ -174,7 +191,7 @@ describe('label pool (relay side)', () => {
     );
     assert.deepEqual(asked.flat().sort(), ['a', 'b', 'c']);
     assert.deepEqual(writes.sort(), [['classify:sebuf:v6:a:lang:nl', 'medium', 86400], ['classify:sebuf:v6:c:lang:nl', 'medium', 86400]]);
-    assert.deepEqual(stats, { pooled: 3, asked: 3, labelled: 2, skipped: 1, deferred: 0 });
+    assert.deepEqual(stats, { pooled: 3, asked: 3, labelled: 2, skipped: 1, deferred: 0, failed: 0 });
     // The skipped title is asked again sooner than a labelled one.
     assert.ok(recent.get('classify:sebuf:v6:b:lang:nl')! < recent.get('classify:sebuf:v6:a:lang:nl')!);
   });
@@ -196,9 +213,19 @@ describe('label pool (relay side)', () => {
     assert.equal(recent.has('classify:sebuf:v6:a:lang:nl'), true);
   });
 
+  it('does not pay again for a title already labelled, as after a relay restart', async () => {
+    const { stats, asked, recent } = await pass(
+      { ...nl([nos('a'), nos('b')]), 'classify:sebuf:v6:a:lang:nl': JSON.stringify({ level: 'low', category: 'infrastructure' }) },
+      (titles) => titles.map((_, i) => ({ i, l: 'low', c: 'infrastructure' })),
+    );
+    assert.deepEqual(asked, [['b']]);
+    assert.equal(stats.pooled, 1);
+    assert.equal(recent.has('classify:sebuf:v6:a:lang:nl'), true);
+  });
+
   it('counts a label Redis did not store as skipped', async () => {
     const { stats } = await pass(nl([nos('a')]), () => [{ i: 0, l: 'high', c: 'infrastructure' }], { failWrites: true });
-    assert.deepEqual(stats, { pooled: 1, asked: 1, labelled: 0, skipped: 1, deferred: 0 });
+    assert.deepEqual(stats, { pooled: 1, asked: 1, labelled: 0, skipped: 1, deferred: 0, failed: 0 });
   });
 
   it('spends at most its per-pass budget on the model', async () => {
@@ -234,12 +261,21 @@ describe('label pool (relay side)', () => {
     assert.deepEqual(runs, ['full', 'tech', 'tech']);
   });
 
+  it('stops asking the model for the rest of the pass once a call fails', async () => {
+    for (const failure of [() => null, () => { throw new Error('provider chain down'); }]) {
+      const { stats, asked } = await pass(nl([nos('a'), nos('b'), nos('c'), nos('d'), nos('e'), nos('f'), nos('g'), nos('h'), nos('i'), nos('j'), nos('k'), nos('l')]), failure);
+      // The four calls already started settle; no new call starts.
+      assert.equal(asked.length, 4);
+      assert.deepEqual(stats, { pooled: 12, asked: 8, labelled: 0, skipped: 8, deferred: 4, failed: 4 });
+    }
+  });
+
   it('reads nothing more when the pools cannot be read', async () => {
     const stats = await relay.labelLanguagePools('full', {
       pipeline: async () => null, classify: async () => { throw new Error('asked'); },
       isValidLabel: () => true, classifyKey: (t: string) => t, batchSize: 2, cacheTtl: 1, recent: new Map(),
     });
-    assert.deepEqual(stats, { pooled: 0, asked: 0, labelled: 0, skipped: 0, deferred: 0 });
+    assert.deepEqual(stats, { pooled: 0, asked: 0, labelled: 0, skipped: 0, deferred: 0, failed: 0 });
   });
 });
 
@@ -257,6 +293,34 @@ describe('the digest and the relay agree', () => {
     const keys = await Promise.all(titles.map((t) => buildClassifyCacheKey(t)));
     assert.deepEqual(titles.map(relayKey), keys);
     assert.equal(new Set(keys).size, titles.length);
+  });
+
+  it('on how long a pool lives and how far back it reaches', () => {
+    assert.equal(relay.LABEL_POOL_MAX_AGE_MS, LABEL_POOL_TTL_SECONDS * 1000);
+    assert.equal(relay.LABEL_POOL_WINDOW_MS, LABEL_POOL_WINDOW_MS);
+  });
+
+  it('on the pool payload: what a Dutch build writes, the relay picks up', async () => {
+    const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+    const originalFetch = globalThis.fetch;
+    const fake = createRedisFetch({});
+    delete process.env.LOCAL_API_MODE;
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'token';
+    globalThis.fetch = fake.fetchImpl;
+    try {
+      await recordLabelPool([item(FIRE), item('Reuters in English', { source: 'Reuters World', lang: 'en' })], 'full', 'nl', now, Date.now() + 10_000);
+    } finally {
+      globalThis.fetch = originalFetch;
+      for (const k of ENV_KEYS) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    }
+    const written = fake.redis.get(relay.labelPoolKey('full', 'nl'));
+    assert.ok(written, 'the build wrote its pool');
+    assert.equal(fake.expires.get(relay.labelPoolKey('full', 'nl')), LABEL_POOL_TTL_SECONDS);
+    assert.deepEqual(relay.selectLabelPoolTitles([{ lang: 'nl', pool: JSON.parse(written) }], now), [{ lang: 'nl', title: FIRE }]);
   });
 
   it('on the languages that can have a pool', () => {

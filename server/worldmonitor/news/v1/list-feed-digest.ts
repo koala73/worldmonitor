@@ -2314,6 +2314,9 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
     // dashboard renders as a badge.
     if (!isValidClassifyHit(hit)) continue;
 
+    // An edition-scoped label ranks the headline in its own edition but never
+    // raises an alert: only the English pass's shared label can.
+    const fromPool = scopedKeyMap.has(key);
     for (const item of relatedItems) {
       // Labelled from the shared key above; its scoped label is not read.
       if (item.classSource === 'llm') continue;
@@ -2392,7 +2395,8 @@ async function enrichWithAiCache(items: ParsedItem[], lang = 'en'): Promise<void
       item.category = hit.category;
       item.confidence = 0.9;
       item.classSource = 'llm';
-      item.isAlert = cappedLevel === 'critical' || cappedLevel === 'high';
+      const alertLevel = cappedLevel === 'critical' || cappedLevel === 'high';
+      item.isAlert = fromPool ? item.isAlert && alertLevel : alertLevel;
     }
   }
 }
@@ -3415,7 +3419,9 @@ function isHeadlineInLanguage(item: Pick<ParsedItem, 'source' | 'lang'>, lang: s
  */
 export const LABEL_POOL_MAX_ITEMS = 200;
 // A medium label on a tier-2 outlet stops clearing a typical cap about 11 h after publication.
-const LABEL_POOL_WINDOW_MS = 12 * 60 * 60 * 1000;
+export const LABEL_POOL_WINDOW_MS = 12 * 60 * 60 * 1000;
+// A pool is rewritten on every build; the relay ignores one older than this.
+export const LABEL_POOL_TTL_SECONDS = 1800;
 
 export function labelPoolKey(variant: string, lang: string): string {
   return `news:label-pool:v1:${variant}:${lang}`;
@@ -3429,7 +3435,9 @@ export function labelPoolItems(servable: readonly ParsedItem[], now: number, lan
   if (lang === 'en') return [];
   const seen = new Set<string>();
   return servable
-    .filter(item => item.classSource !== 'llm' && item.publishedAt >= now - LABEL_POOL_WINDOW_MS && isHeadlineInLanguage(item, lang))
+    // enrichWithAiCache keeps the keyword verdict at confidence 0.9 and above,
+    // so a label for one would never be read.
+    .filter(item => item.classSource !== 'llm' && item.confidence < 0.9 && item.publishedAt >= now - LABEL_POOL_WINDOW_MS && isHeadlineInLanguage(item, lang))
     .sort((a, b) => getSourceTier(a.source) - getSourceTier(b.source) || b.publishedAt - a.publishedAt)
     .filter(item => !seen.has(item.title) && seen.add(item.title))
     .slice(0, LABEL_POOL_MAX_ITEMS)
@@ -3440,7 +3448,7 @@ async function recordLabelPool(servable: readonly ParsedItem[], variant: string,
   const timeout = redisTimeoutForDeadline(deadlineAt);
   if (!timeout) return;
   const items = labelPoolItems(servable, now, lang);
-  await runRedisTransaction([['SET', labelPoolKey(variant, lang), JSON.stringify({ generatedAt: now, items }), 'EX', 1800]], false, timeout);
+  await runRedisTransaction([['SET', labelPoolKey(variant, lang), JSON.stringify({ generatedAt: now, items }), 'EX', LABEL_POOL_TTL_SECONDS]], false, timeout);
 }
 
 const ALERT_POOL_WINDOW_MS = 6 * 60 * 60 * 1000;
@@ -4790,7 +4798,7 @@ async function buildDigest(
     const servableOverflow = revokedUrls.size === 0
       ? allAlertOverflow
       : allAlertOverflow.filter((item) => typeof item.link !== 'string' || !revokedUrls.has(item.link));
-    const alertPoolWrite = (lang === 'en'
+    const poolWrite = (lang === 'en'
       ? recordAlertPool(servableItems, allSliced, variant, lang, now, storyTrackingDeadlineAt, servableOverflow)
       : recordLabelPool(servableItems, variant, lang, now, storyTrackingDeadlineAt))
       .catch((err: unknown) => console.warn('[digest] alert or label pool unavailable:', err));
@@ -4877,7 +4885,7 @@ async function buildDigest(
       };
     }
 
-    await Promise.all([headlineHistoryWrite, publisherCoverageWrite, alertPoolWrite]);
+    await Promise.all([headlineHistoryWrite, publisherCoverageWrite, poolWrite]);
 
     // #4920: publish the coverage ledger — every gate's drop count plus
     // what survived — as a side key. Best-effort: ledger failures never
@@ -4984,6 +4992,7 @@ export const __testing__ = {
   },
   topFeedCapDrops,
   recordPublisherCoverage,
+  recordLabelPool,
   writeCoverageLedger,
   storyCorroborationByHash,
   // #7084 serving path. Exported so the wiring can be EXECUTED in tests rather

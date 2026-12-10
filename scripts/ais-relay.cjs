@@ -5846,7 +5846,7 @@ async function runLabelEditionPools(variant, deadlineAt) {
       deadlineAt,
     });
     if (stats.pooled > 0) {
-      console.log(`[Classify] ${variant} label pools: ${stats.pooled} pooled, ${stats.asked} asked, ${stats.labelled} labelled, ${stats.skipped} skipped, ${stats.deferred} deferred`);
+      console.log(`[Classify] ${variant} label pools: ${stats.pooled} pooled, ${stats.asked} asked, ${stats.labelled} labelled, ${stats.skipped} skipped, ${stats.deferred} deferred, ${stats.failed} failed calls`);
     }
   } catch (e) {
     console.warn(`[Classify] ${variant} label pools error:`, e?.message || e);
