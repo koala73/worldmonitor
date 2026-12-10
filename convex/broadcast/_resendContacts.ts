@@ -219,7 +219,6 @@ export async function createSegment(
   return json.id;
 }
 
-/** A failed Resend contact call; `status` lets callers classify it as retryable. */
 export class ResendContactError extends Error {
   constructor(message: string, readonly status?: number) {
     super(message);

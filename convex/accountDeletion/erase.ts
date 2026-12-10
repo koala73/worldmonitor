@@ -13,6 +13,7 @@ import {
 } from "../_generated/server";
 import type { PaginationOptions, PaginationResult } from "convex/server";
 import { applyOwnerDeletedFence } from "../companyMonitoring/accounts";
+import { findEmailSuppression } from "../emailSuppressions";
 import { requireUserId, resolveUserId } from "../lib/auth";
 import {
   PERSONAL_DELETE_TABLES,
@@ -636,9 +637,7 @@ export const collectAccountExport = internalQuery({
         for (const [address, stamps] of byAddress) {
           const unique = [...new Map(stamps.map((stamp) => [`${stamp.campaign}:${stamp.wave}`, stamp])).values()]
             .sort((a, b) => a.addedAt - b.addedAt);
-          const unsubscribed = (await ctx.db.query("emailSuppressions")
-            .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", address)).take(16))
-            .some((row) => row.reason === "unsubscribe");
+          const unsubscribed = (await findEmailSuppression(ctx, address))?.reason === "unsubscribe";
           contacts.push({
             provider: "Resend",
             email: address,
