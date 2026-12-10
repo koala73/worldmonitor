@@ -762,7 +762,7 @@ export const exportOwnAccountData = action({
       "Company monitoring research results (claims, evidence and scans about the companies you follow) and payment-provider webhook processing records are not included. Write to support@worldmonitor.app from your account email to request them.",
     ];
     if (data.tables.resendContacts) {
-      notes.push("resendContacts lists the addresses that World Monitor's email provider, Resend, holds as contacts because a broadcast email was sent to them, taken from World Monitor's own send records. Deleting your account deletes the contact for your verified address.");
+      notes.push("resendContacts lists the addresses that World Monitor's email provider, Resend, holds as contacts because a broadcast email was sent to them, taken from World Monitor's own send records. Waves recorded on your account rather than on a waitlist sign-up are listed under your current address; if you changed your email after such a wave ran, it went to your previous address. Deleting your account deletes the contact for your verified address.");
     }
     if (!verifiedEmail) {
       notes.push("This account has no verified email, so records kept by email address (waitlist sign-ups, contact messages, email suppressions, team invitations sent to an address) are not included. Verify your email in your account settings and download again.");

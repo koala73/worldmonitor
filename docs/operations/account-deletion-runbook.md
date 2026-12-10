@@ -81,11 +81,19 @@ of band that the requester controls the address (they wrote from it), then:
 npx convex run accountDeletion/batches:eraseWaitlistEmail '{"verifiedEmail":"person@example.com"}'
 ```
 
-It deletes waitlist sign-ups, contact-form messages, and invites no account
-accepted, replaces the address on referral credits with a tombstone, then deletes
-the Resend contact. Email suppressions are kept, so the address is never emailed
-again. It answers `has_account` and changes nothing when an account uses the
-address: erase that account instead.
+It deletes waitlist sign-ups, contact-form messages, and Enterprise and Business
+invitations no account accepted, replaces the address on referral credits with a
+tombstone, then deletes the Resend contact. It keeps any email suppression the
+address already has but does not add one: an address with no suppression is not
+blocked from future sends, and an unsubscribe suppression still allows
+transactional email. It answers `has_account` and changes nothing when an account
+uses the address: erase that account instead.
+
+`done` means the Resend delete is scheduled, not that Resend accepted it. If the
+delete fails permanently or runs out of retries, the action logs
+`account_deletion_resend_contact_failed` and the contact stays. Check the logs for
+that entry, fix the cause, then re-run `eraseWaitlistEmail` with the same address
+to schedule the delete again.
 
 If the row is `failed`, inspect `lastError` **with that command first**, correct the
 provider configuration or failure, then re-run `eraseConfirmedUser` to resume from

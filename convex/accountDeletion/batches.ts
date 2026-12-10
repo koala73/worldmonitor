@@ -1180,11 +1180,24 @@ export const eraseWaitlistEmail = internalMutation({
       .first();
     if (account) return { status: "has_account" as const, writes: 0 };
 
-    const { writes, done } = await eraseEmailKeyedRows(ctx, {
-      email,
-      userId: undefined,
-      refereeTombstone: tombstoneUserId(await sha256Hex(email)),
-    }, ERASE_WRITE_BUDGET);
+    // A Business owner can invite an address that never signs up. A grant
+    // another account accepted is that account's seat (same rule as eraseGrants).
+    const invites = await ctx.db
+      .query("businessProGrants")
+      .withIndex("by_inviteeEmail", (q) => q.eq("inviteeEmail", email))
+      .filter((q) => q.eq(q.field("inviteeUserId"), undefined))
+      .take(ERASE_WRITE_BUDGET);
+    for (const invite of invites) await ctx.db.delete(invite._id);
+    const remaining = ERASE_WRITE_BUDGET - invites.length;
+    const keyed = remaining > 0
+      ? await eraseEmailKeyedRows(ctx, {
+        email,
+        userId: undefined,
+        refereeTombstone: tombstoneUserId(await sha256Hex(email)),
+      }, remaining)
+      : { writes: 0, done: false };
+    const writes = invites.length + keyed.writes;
+    const done = invites.length < ERASE_WRITE_BUDGET && keyed.done;
     if (!done) {
       await ctx.scheduler.runAfter(0,
         internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: email });

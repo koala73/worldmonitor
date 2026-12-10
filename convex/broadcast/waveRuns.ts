@@ -56,6 +56,7 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
+  type MutationCtx,
 } from "../_generated/server";
 import { internal } from "../_generated/api";
 import {
@@ -1128,6 +1129,20 @@ export const _markPushingStarted = internalMutation({
  * full Docs), so a direct `ctx.db.get(contactId)` is O(1) / 1 read AND
  * provides the same CAS guard via the post-load status check.
  */
+/**
+ * The row an address was picked from is gone by the time its push is
+ * recorded: the person was erased (or changed address) while this worker held
+ * the address, so the contact the push just created must not stay (#12311).
+ * Erasure deletes the contact itself, but a push can land after that delete.
+ */
+async function deleteContactOfErasedAddress(ctx: MutationCtx, normalizedEmail: string): Promise<void> {
+  console.warn(`[_markContactPushed] ${maskEmail(normalizedEmail)} has no source row; deleting its Resend contact`);
+  await ctx.scheduler.runAfter(0,
+    internal.accountDeletion.sideEffects.deleteResendContactForErasure,
+    { email: normalizedEmail, attempt: 0 },
+  );
+}
+
 export const _markContactPushed = internalMutation({
   args: {
     contactId: v.id("wavePickedContacts"),
@@ -1182,6 +1197,7 @@ export const _markContactPushed = internalMutation({
         lastBatchAt: now,
         updatedAt: now,
       });
+      if (campaignStamp === "notFound") await deleteContactOfErasedAddress(ctx, normalizedEmail);
       return { ok: true as const, stampResult: campaignStamp };
     }
 
@@ -1213,6 +1229,7 @@ export const _markContactPushed = internalMutation({
       lastBatchAt: now,
       updatedAt: now,
     });
+    if (stampResult === "notFound") await deleteContactOfErasedAddress(ctx, normalizedEmail);
     return { ok: true as const, stampResult };
   },
 });

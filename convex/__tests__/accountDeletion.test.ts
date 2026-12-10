@@ -1570,6 +1570,69 @@ describe("account deletion — Resend contact (#12311)", () => {
     expect(resendContacts.has(USER_A.email)).toBe(false);
   });
 
+  test("waitlist-only erasure removes pending Business invitations to the address, not seats another account accepted", async () => {
+    const t = await makeT();
+    const email = "invited.only@example.com";
+    const now = Date.now();
+    const grant = (status: "pending" | "accepted", inviteeUserId?: string) => ({
+      businessSubscriptionId: "sub_inviter", ownerUserId: "user_inviter", inviteeEmail: email,
+      domain: "example.com", status, ...(inviteeUserId ? { inviteeUserId, acceptedAt: now } : {}),
+      createdAt: now, expiresAt: now + 86_400_000,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("businessProGrants", grant("pending"));
+      await ctx.db.insert("businessProGrants", grant("accepted", "user_other_holder"));
+    });
+    expect(await t.mutation(internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: email }))
+      .toMatchObject({ status: "done" });
+    await drainErase(t);
+    const left = await t.run((ctx) => ctx.db.query("businessProGrants").collect());
+    expect(left.map((row) => row.inviteeUserId)).toEqual(["user_other_holder"]);
+  });
+
+  test("a broadcast push that lands after the address was erased deletes the contact it created", async () => {
+    const t = await makeT();
+    const email = "erased.midwave@example.com";
+    const now = Date.now();
+    const contactId = await t.run(async (ctx) => {
+      await ctx.db.insert("waveRuns", {
+        runId: "run-midwave", waveLabel: "wave-mid", segmentId: "seg_1", status: "pushing",
+        requestedCount: 1, totalCount: 1, underfilled: false, pushedCount: 0, failedCount: 0,
+        suppressedCount: 0, batchSize: 10, createdAt: now, updatedAt: now,
+      });
+      // Picked while the registration existed; erased before the push was recorded.
+      return await ctx.db.insert("wavePickedContacts", { runId: "run-midwave", normalizedEmail: email, status: "pending" });
+    });
+    resendContacts.add(email);
+    await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId, runId: "run-midwave", normalizedEmail: email, waveLabel: "wave-mid",
+    });
+    await drainErase(t);
+    expect(resendContacts.has(email)).toBe(false);
+  });
+
+  test("a broadcast push for an address still on file keeps its contact", async () => {
+    const t = await makeT();
+    const email = "still.here@example.com";
+    const now = Date.now();
+    const contactId = await t.run(async (ctx) => {
+      await ctx.db.insert("registrations", { email, normalizedEmail: email, registeredAt: now });
+      await ctx.db.insert("waveRuns", {
+        runId: "run-kept", waveLabel: "wave-kept", segmentId: "seg_1", status: "pushing",
+        requestedCount: 1, totalCount: 1, underfilled: false, pushedCount: 0, failedCount: 0,
+        suppressedCount: 0, batchSize: 10, createdAt: now, updatedAt: now,
+      });
+      return await ctx.db.insert("wavePickedContacts", { runId: "run-kept", normalizedEmail: email, status: "pending" });
+    });
+    resendContacts.add(email);
+    await t.mutation(internal.broadcast.waveRuns._markContactPushed, {
+      contactId, runId: "run-kept", normalizedEmail: email, waveLabel: "wave-kept",
+    });
+    await drainErase(t);
+    expect(resendContacts.has(email)).toBe(true);
+    expect(resendDeletes()).toHaveLength(0);
+  });
+
   test("waitlist-only erasure removes the address's rows and its Resend contact", async () => {
     const t = await makeT();
     const email = "waitlist.only@example.com";
