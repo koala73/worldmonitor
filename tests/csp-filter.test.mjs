@@ -669,6 +669,9 @@ describe('CSP violation filter (shouldSuppressCspViolation)', () => {
       assert.ok(!suppress('enforce', 'script-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/kit.css', '', false));
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/12345678/all.css', '', false));
       assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/releases/v6/css/kit.css', '', false));
+      // Path grammar: lowercase hex account, numeric kit.
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0A1B2C3D4E/12345678/kit.css', '', false));
+      assert.ok(!suppress('enforce', 'style-src-elem', 'https://ka-p.fontawesome.com/assets/0a1b2c3d4e/kit-v6/kit.css', '', false));
     });
 
     it('does NOT suppress arbitrary third-party style-src hosts', () => {
