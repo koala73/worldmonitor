@@ -580,7 +580,7 @@ export function prepareTabSyncSignIn(userId: string, enabled: boolean, host?: Ta
     mode,
     previousSyncKnown,
     previousTabIds: previousSyncKnown ? null : tabIdsNow(host),
-    previousMeta: meta?.userId ? meta : { ...emptyTabSyncMeta(previous), ...(meta?.foreign ? { foreign: meta.foreign } : {}) },
+    previousMeta: meta?.userId ? meta : carryForeignMarks(emptyTabSyncMeta(previous), meta),
     restore: loadHeld()?.[userId] ?? null,
   };
   return { willSync: true };
@@ -787,8 +787,10 @@ function unpushedOf(
   if (!stored) return { ids: [], hashes: {} };
   const snapshot = unpushedIn(stored, meta);
   const active = stored.activeTabId;
-  if (leaverOwnsState && stored.tabs.some((t) => t.id === active) && !snapshot.ids.includes(active)) {
+  const activeTab = leaverOwnsState ? stored.tabs.find((t) => t.id === active) : undefined;
+  if (activeTab && !snapshot.ids.includes(active)) {
     snapshot.ids.push(active);
+    snapshot.hashes[active] = hashTabRecord(captureTabRecord(activeTab, meta.carried[active]));
   }
   return snapshot;
 }
@@ -1024,13 +1026,26 @@ export function recordTabDeleted(tabId: string): void {
   notifyTabsChangedLocally();
 }
 
+function carryForeignMarks(base: TabSyncMeta, source: TabSyncMeta | null | undefined): TabSyncMeta {
+  if (!source) return base;
+  const next: TabSyncMeta = { ...base };
+  if (Object.keys(source.carried).length > 0) {
+    next.carried = { ...base.carried, ...source.carried };
+  }
+  if (source.foreign && Object.keys(source.foreign).length > 0) next.foreign = source.foreign;
+  else delete next.foreign;
+  if (source.foreignHashes && Object.keys(source.foreignHashes).length > 0) next.foreignHashes = source.foreignHashes;
+  else delete next.foreignHashes;
+  return next;
+}
+
 function metaForPass(s: Session): TabSyncMeta {
   if (s.pending?.mode === 'account-switch') return s.pending.previousMeta;
   if (s.meta) return s.meta;
   const stored = loadTabSyncMeta();
   if (stored && stored.userId === s.userId) return stored;
   // Another account's state (or none): only its marks of whose tabs are whose carry over.
-  return { ...emptyTabSyncMeta(s.userId), ...(stored?.foreign ? { foreign: stored.foreign } : {}) };
+  return carryForeignMarks(emptyTabSyncMeta(s.userId), stored);
 }
 
 /** The subscription's rows with this session's newer writes laid over. */
@@ -1097,15 +1112,13 @@ async function passOnce(s: Session, mayRetry: boolean): Promise<void> {
     // The switch was prepared before the marks existed.
     if (s.pending) {
       const marked = loadTabSyncMeta();
-      const previous = {
-        ...s.pending.previousMeta,
-        ...(marked?.foreign ? { foreign: marked.foreign } : {}),
-        ...(marked?.foreignHashes ? { foreignHashes: marked.foreignHashes } : {}),
-      };
-      if (previous.userId === marked?.userId) {
-        if (marked?.heldBack) previous.heldBack = marked.heldBack;
-        if (marked?.heldBackHashes) previous.heldBackHashes = marked.heldBackHashes;
-        if (marked?.signedOut) previous.signedOut = true;
+      const previous = carryForeignMarks(s.pending.previousMeta, marked);
+      if (marked && previous.userId === marked.userId) {
+        if (marked.heldBack) previous.heldBack = marked.heldBack;
+        else delete previous.heldBack;
+        if (marked.heldBackHashes) previous.heldBackHashes = marked.heldBackHashes;
+        else delete previous.heldBackHashes;
+        if (marked.signedOut) previous.signedOut = true;
       }
       s.pending.previousMeta = previous;
     }
@@ -1157,12 +1170,23 @@ async function passOnce(s: Session, mayRetry: boolean): Promise<void> {
     // holding them for the previous one.
     const held = new Set(Object.values(result.held ?? {}).flatMap((h) => h.tabs.map((t) => t.id)));
     const foreign = { ...(pending.previousMeta.foreign ?? {}) };
-    for (const t of result.state.tabs) if (!held.has(t.id)) foreign[t.id] = s.userId;
-    if (!saveTabSyncMeta({ ...pending.previousMeta, foreign })) {
+    const foreignHashes = { ...(pending.previousMeta.foreignHashes ?? {}) };
+    for (const t of result.state.tabs) {
+      if (!held.has(t.id)) {
+        foreign[t.id] = s.userId;
+        foreignHashes[t.id] = hashTabRecord(captureTabRecord(t, pending.previousMeta.carried[t.id]));
+      }
+    }
+    const updatedPrevious: TabSyncMeta = {
+      ...pending.previousMeta,
+      foreign,
+      ...(Object.keys(foreignHashes).length > 0 ? { foreignHashes } : {}),
+    };
+    if (!saveTabSyncMeta(updatedPrevious)) {
       throw new Error("could not mark the new account's tabs on this device");
     }
     // A retry of this switch on the same page reads the marks from here.
-    pending.previousMeta = { ...pending.previousMeta, foreign };
+    pending.previousMeta = updatedPrevious;
   }
   if (result.changed) {
     // Not stored: the device still has its old tabs. This pass's state

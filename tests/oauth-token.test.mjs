@@ -323,6 +323,10 @@ async function successorKeyFor(refreshToken) {
   return `oauth:famsucc:${await sha256Hex(refreshToken)}`;
 }
 
+async function committedKeyFor(refreshToken) {
+  return `oauth:famrot:${await sha256Hex(refreshToken)}`;
+}
+
 /**
  * Simulate REFRESH_REPLAY_GRACE_SECONDS passing after a rotation (SM-092). A
  * rotated token presented again inside the window by the same client gets the
@@ -2064,6 +2068,69 @@ describe('SM-092 tokenHandler — same-client retries inside the replay grace wi
     const replay = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-cross-unfin', client_id: 'client_other' }), deps);
     assert.equal(replay.status, 400);
     assert.ok(redis.store.has(`oauth:famrev:${FAMILY}`), 'cross-client replay of committed rotation revokes family');
+  });
+
+  it('same-client concurrent refresh that reads famsucc before commit and famrot after commit converges without revoking family', async () => {
+    await ensureFixtures();
+    const redis = makeRedis();
+    const FAMILY = 'fam_concurrent_commit_race';
+    seedProRefresh(redis, 'rt-commit-race', FAMILY);
+
+    // Pause the primary request right before writing the successor pipeline so a
+    // concurrent retry can miss the initial oauth:famsucc: read, then let the
+    // primary commit both oauth:famsucc: and oauth:famrot: before the retry reads
+    // oauth:famrot:.
+    let releasePrimaryStore;
+    const primaryPaused = new Promise((resolve) => {
+      const origPipeline = redis.redisPipeline;
+      redis.redisPipeline = async (commands) => {
+        if (commands.some((cmd) => cmd[0] === 'SET' && String(cmd[1]).startsWith('oauth:famsucc:'))) {
+          resolve();
+          await new Promise((r) => { releasePrimaryStore = r; });
+        }
+        return origPipeline(commands);
+      };
+    });
+
+    const { deps } = makeDeps({ redis });
+    const origGet = deps.redisGet;
+    const succKey = await successorKeyFor('rt-commit-race');
+    const committedKey = await committedKeyFor('rt-commit-race');
+    let firstSuccReadMissed = false;
+    deps.redisGet = async (key) => {
+      if (key === succKey && !firstSuccReadMissed) {
+        const res = await origGet(key);
+        if (res === null) firstSuccReadMissed = true;
+        return res;
+      }
+      if (key === committedKey && firstSuccReadMissed && releasePrimaryStore) {
+        const release = releasePrimaryStore;
+        releasePrimaryStore = null;
+        release();
+        await primaryDone;
+      }
+      return origGet(key);
+    };
+
+    const primaryDone = tokenHandler(
+      makeReq('refresh_token', { refresh_token: 'rt-commit-race', client_id: CLIENT_ID }),
+      deps,
+    );
+    await primaryPaused;
+
+    const retryRes = await tokenHandler(
+      makeReq('refresh_token', { refresh_token: 'rt-commit-race', client_id: CLIENT_ID }),
+      deps,
+    );
+    const primaryRes = await primaryDone;
+
+    assert.equal(primaryRes.status, 200);
+    assert.equal(retryRes.status, 200, 'concurrent retry must converge on committed successor instead of revoking family');
+    const primaryBody = await primaryRes.json();
+    const retryBody = await retryRes.json();
+    assert.equal(retryBody.access_token, primaryBody.access_token);
+    assert.equal(retryBody.refresh_token, primaryBody.refresh_token);
+    assert.equal(redis.store.has(`oauth:famrev:${FAMILY}`), false, 'family must not be revoked on same-client race');
   });
 
   it('a successor in a family revoked meanwhile is not handed back', async () => {

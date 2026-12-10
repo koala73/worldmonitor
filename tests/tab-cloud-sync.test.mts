@@ -1935,4 +1935,65 @@ describe('tab sync driver', () => {
     await settle();
     assert.equal(serverA.rows.get('tab-1')?.record?.name, 'A synced');
   });
+
+  it("post-sign-out edit to a synced active tab after unready-layout sign-out does not leak to the departed account", async () => {
+    const serverA = server;
+    const serverB = new FakeServer();
+    const host = new FakeHost({ activeTabId: 'tab-1', tabs: [tab('tab-1', 'A synced')] });
+    signIn('user_a', host);
+    await settle();
+
+    // Next load: user_a signs out before the layout is ready; stored tabs match meta.base.
+    __resetTabSyncForTests();
+    localStorage.setItem(TABS_KEY, JSON.stringify(host.state));
+    signOutTabSync(new UnreadyHost(host.state));
+    const meta = loadTabSyncMeta()!;
+    assert.ok(meta.heldBackHashes?.['tab-1'], 'active tab stored-fallback departure must record its hash');
+
+    // Signed-out user edits the active tab, then signs in as user_b.
+    host.state.tabs[0]!.name = 'B private edit';
+    useServer(serverB);
+    signIn('user_b', host);
+    await settle();
+    assert.equal(serverB.rows.get('tab-1')?.record?.name, 'B private edit');
+
+    // When user_a returns, B's private edit must NOT have been held for or pushed to user_a.
+    signOutTabSync(host);
+    useServer(serverA);
+    signIn('user_a', host);
+    await settle();
+    assert.equal(serverA.rows.get('tab-1')?.record?.name, 'A synced');
+  });
+
+  it("post-departure edit to a foreign-marked tab when stored meta has no userId does not leak to the departed account", async () => {
+    const serverA = server;
+    const serverB = new FakeServer();
+    const host = new FakeHost({ activeTabId: 'tab-1', tabs: [tab('tab-1', 'A unsynced draft')] });
+
+    // User A signs in, but its sync never completes a pass (no stored meta.userId).
+    __setTabSyncTransportForTests(async () => null);
+    signIn('user_a', host);
+    await settle();
+    signOutTabSync(host);
+
+    const afterDeparture = loadTabSyncMeta()!;
+    assert.equal(afterDeparture.userId, null);
+    assert.equal(afterDeparture.foreign?.['tab-1'], 'user_a');
+    assert.ok(afterDeparture.foreignHashes?.['tab-1']);
+
+    // While signed out, someone edits the tab, then signs in as user_b on the next load.
+    __resetTabSyncForTests();
+    host.state.tabs[0]!.name = 'B private edit';
+    useServer(serverB);
+    signIn('user_b', host);
+    await settle();
+    assert.equal(serverB.rows.get('tab-1')?.record?.name, 'B private edit');
+
+    // When user_a later signs in and syncs, A's cloud must NOT receive B's private edit.
+    signOutTabSync(host);
+    useServer(serverA);
+    signIn('user_a', host);
+    await settle();
+    assert.notEqual(serverA.rows.get('tab-1')?.record?.name, 'B private edit');
+  });
 });

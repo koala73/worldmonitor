@@ -1019,7 +1019,7 @@ async function replayRefreshSuccessor(
   deps: TokenHandlerDeps,
 ): Promise<RefreshSuccessorLookup> {
   const tokenHash = await sha256Hex(refreshToken);
-  const record = parseRefreshSuccessor(
+  let record = parseRefreshSuccessor(
     await deps.redisGet(refreshSuccessorKey(tokenHash)),
   );
   if (!record) {
@@ -1027,9 +1027,18 @@ async function replayRefreshSuccessor(
       (consume.recoveryPending || consume.attemptMarkerPresent)
       && (await deps.redisGet(refreshCommittedKey(tokenHash))) != null
     ) {
-      return { kind: 'reuse' };
+      // A concurrent store pipeline writes oauth:famsucc: before oauth:famrot:.
+      // If it committed between our two reads, re-reading oauth:famsucc: now
+      // observes the live successor so a normal same-client retry converges on
+      // it instead of falsely revoking its own family; only if oauth:famsucc:
+      // is still absent did its grace window already expire.
+      record = parseRefreshSuccessor(
+        await deps.redisGet(refreshSuccessorKey(tokenHash)),
+      );
+      if (!record) return { kind: 'reuse' };
+    } else {
+      return { kind: 'none' };
     }
-    return { kind: 'none' };
   }
   if (record.client_id !== clientId) return { kind: 'reuse' };
   if (Date.now() - record.issued_at >= REFRESH_REPLAY_GRACE_SECONDS * 1000) {
