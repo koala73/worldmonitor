@@ -76,7 +76,7 @@ function clearPendingSignInMutations(): void {
   pendingLocalChangeGen = null;
 }
 
-function metaNeedsActiveTabHash(activeTabId: string): boolean {
+function metaNeedsDepartureHashes(liveTabs: TabsState): boolean {
   const stored = safeStorageGetChecked(META_KEY);
   if (!stored.ok || !stored.value) return false;
   try {
@@ -89,13 +89,16 @@ function metaNeedsActiveTabHash(activeTabId: string): boolean {
       foreign?: Record<string, unknown>;
       foreignHashes?: Record<string, unknown>;
     };
-    const needsHeld = rec.signedOut === true
-      && Array.isArray(rec.heldBack)
-      && rec.heldBack.includes(activeTabId)
-      && typeof rec.heldBackHashes?.[activeTabId] !== 'string';
-    const needsForeign = typeof rec.foreign?.[activeTabId] === 'string'
-      && typeof rec.foreignHashes?.[activeTabId] !== 'string';
-    return needsHeld || needsForeign;
+    const heldBack = rec.signedOut === true && Array.isArray(rec.heldBack) ? rec.heldBack : null;
+    for (const tab of liveTabs.tabs) {
+      const needsHeld = heldBack !== null
+        && heldBack.includes(tab.id)
+        && typeof rec.heldBackHashes?.[tab.id] !== 'string';
+      const needsForeign = typeof rec.foreign?.[tab.id] === 'string'
+        && typeof rec.foreignHashes?.[tab.id] !== 'string';
+      if (needsHeld || needsForeign) return true;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -128,7 +131,7 @@ export function notePageTabsLoaded(liveTabs?: TabsState | null): void {
   pageTabsOwnerCaptured = true;
   capturedPageTabsOwner = readCurrentPageTabsOwner();
   capturedPageTabsSnapshot = liveTabs ? cloneTabsState(liveTabs) : null;
-  if (capturedPageTabsSnapshot && metaNeedsActiveTabHash(capturedPageTabsSnapshot.activeTabId)) {
+  if (capturedPageTabsSnapshot && metaNeedsDepartureHashes(capturedPageTabsSnapshot)) {
     void loadTabCloudSync().catch(() => {});
   }
 }

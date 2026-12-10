@@ -419,21 +419,15 @@ interface RefreshSuccessorWrite {
   value: string;
 }
 
-/** Pipeline commands for the grace record + token-free commit marker, or nothing when no token is being replaced. */
-function successorWriteCommands(successor: RefreshSuccessorWrite | undefined): PipelineCommand[] {
-  if (!successor) return [];
-  return [
-    ['SET', successor.key, successor.value, 'EX', REFRESH_REPLAY_GRACE_SECONDS],
-    ['SET', successor.committedKey, '1', 'EX', REFRESH_ATTEMPT_MARKER_TTL_SECONDS],
-  ];
-}
-
 /**
- * Write all token records first and publish the successor grace + commit
- * markers only after every token record returns `OK`. Otherwise an entry-level
- * Redis failure on `oauth:refresh:` could still publish `oauth:famsucc:` /
- * `oauth:famrot:`, causing rollback to finalize instead of restoring and a
- * subsequent retry to trip reuse detection and revoke the family.
+ * Write all token records first, then publish `oauth:famsucc:` (replay grace),
+ * and only after that succeeds publish `oauth:famrot:` (commit marker).
+ *
+ * Upstash pipelines execute each command independently without transaction
+ * rollback: sequencing the three steps ensures neither an entry-level
+ * `oauth:refresh:` error nor an entry-level `oauth:famsucc:` error can leave
+ * `oauth:famrot:` published without a readable grace record (which would block
+ * rollback and cause a normal same-client retry to revoke its own family).
  */
 async function storeTokenSetWithSuccessor(
   pipeline: (commands: PipelineCommand[]) => Promise<PipelineResult[] | null>,
@@ -445,8 +439,16 @@ async function storeTokenSetWithSuccessor(
     return false;
   }
   if (!successor) return true;
-  const markerResults = await pipeline(successorWriteCommands(successor));
-  return Array.isArray(markerResults) && markerResults.every((r) => r?.result === 'OK');
+  const graceResults = await pipeline([
+    ['SET', successor.key, successor.value, 'EX', REFRESH_REPLAY_GRACE_SECONDS],
+  ]);
+  if (!Array.isArray(graceResults) || !graceResults.every((r) => r?.result === 'OK')) {
+    return false;
+  }
+  const committedResults = await pipeline([
+    ['SET', successor.committedKey, '1', 'EX', REFRESH_ATTEMPT_MARKER_TTL_SECONDS],
+  ]);
+  return Array.isArray(committedResults) && committedResults.every((r) => r?.result === 'OK');
 }
 
 /**

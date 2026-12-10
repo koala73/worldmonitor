@@ -2092,6 +2092,38 @@ describe('SM-092 tokenHandler — same-client retries inside the replay grace wi
     assert.equal(redis.store.has(`oauth:famrev:${FAMILY}`), false);
   });
 
+  it('an entry-level oauth:famsucc SET failure never publishes famrot and lets a retry rotate cleanly', async () => {
+    await ensureFixtures();
+    const redis = makeRedis();
+    const originalPipeline = redis.redisPipeline;
+    let failGraceOnce = true;
+    let sawFamrotAttempt = false;
+    redis.redisPipeline = async (commands) => {
+      if (failGraceOnce && commands.some((cmd) => String(cmd[1]).startsWith('oauth:famrot:'))) {
+        sawFamrotAttempt = true;
+      }
+      if (failGraceOnce && commands.some((cmd) => String(cmd[1]).startsWith('oauth:famsucc:'))) {
+        failGraceOnce = false;
+        return commands.map(() => ({ error: 'ERR simulated famsucc SET failure' }));
+      }
+      return originalPipeline(commands);
+    };
+    const { deps } = makeDeps({ redis });
+    const FAMILY = 'fam_grace_set_entry_fail';
+    seedProRefresh(redis, 'rt-grace-fail', FAMILY);
+
+    const first = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-grace-fail', client_id: CLIENT_ID }), deps);
+    assert.equal(first.status, 503);
+    assert.equal(sawFamrotAttempt, false, 'famrot must not be published after famsucc SET error');
+    assert.equal(redis.store.has(await successorKeyFor('rt-grace-fail')), false);
+    assert.equal(redis.store.has(await committedKeyFor('rt-grace-fail')), false);
+    assert.ok(redis.store.has('oauth:refresh:rt-grace-fail'), 'original refresh token restored');
+
+    const retry = await tokenHandler(makeReq('refresh_token', { refresh_token: 'rt-grace-fail', client_id: CLIENT_ID }), deps);
+    assert.equal(retry.status, 200, 'retry rotates normally without revoking family');
+    assert.equal(redis.store.has(`oauth:famrev:${FAMILY}`), false);
+  });
+
   it('cross-client replay after a failed finalize revokes the family both during and after the grace window', async () => {
     await ensureFixtures();
     const redis = makeRedis();
