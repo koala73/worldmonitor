@@ -1499,7 +1499,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           // #10873: a paid rule with no countries receives global critical
           // events only, so the empty state says how to get local alerts.
           const refreshScopeWarn = (): void => {
-            const empty = (countryPicker?.getValue().length ?? 0) === 0;
+            const hasFollowedBeat = contentEl.querySelector('.us-notif-beat-chip[aria-pressed="true"]') !== null;
+            const empty = (countryPicker?.getValue().length ?? 0) === 0 && !hasFollowedBeat;
             const currentMode = contentEl.querySelector<HTMLSelectElement>('#usDigestMode')?.value ?? 'realtime';
             const unscopedDigestAllowed = caps.allowUnscopedDigest && currentMode !== 'realtime';
             const warn = contentEl.querySelector<HTMLElement>(caps.requireCountryScope ? '#usCountryScopeWarn' : '#usCountryScopeHint');
@@ -1756,8 +1757,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const currentDigestModeEl = container.querySelector<HTMLSelectElement>('#usDigestMode');
         const unscopedDigestAllowed = caps.allowUnscopedDigest
           && (currentDigestModeEl?.value ?? 'realtime') !== 'realtime';
+        const hasFollowedBeat = container.querySelector('.us-notif-beat-chip[aria-pressed="true"]') !== null;
         const scopeEmptyOnFreePlan = caps.requireCountryScope
           && !unscopedDigestAllowed
+          && !hasFollowedBeat
           && alertRuleCountries !== undefined
           && alertRuleCountries.length === 0;
         // #10976: an off toggle the user has not set in this render is not a
@@ -2257,7 +2260,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           // realtime (country scope required) and daily digest (unscoped trial allowed).
           const scopeWarnEl = container.querySelector<HTMLElement>('#usCountryScopeWarn');
           if (scopeWarnEl && caps.requireCountryScope) {
-            const emptyScope = (countryPicker?.getValue().length ?? 0) === 0;
+            const hasFollowedBeat = container.querySelector('.us-notif-beat-chip[aria-pressed="true"]') !== null;
+            const emptyScope = (countryPicker?.getValue().length ?? 0) === 0 && !hasFollowedBeat;
             scopeWarnEl.hidden = !emptyScope || (caps.allowUnscopedDigest && !isRt);
           }
           // The sensitivity hint only applies in realtime mode (where non-critical

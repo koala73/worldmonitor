@@ -385,7 +385,7 @@ export function reorderForFollowedBias(stories, followedSet, followedBeatsSet = 
     if (a.followed !== b.followed) return b.followed - a.followed; // followed first
     return a.originalIndex - b.originalIndex;             // stable on ties
   });
-  return annotated.map((a) => a.story);
+  return annotated.map((a) => (a.followed === 1 ? { ...a.story, followedBoost: true } : a.story));
 }
 
 // ── Compose from digest-accumulator stories (the live path) ─────────────────

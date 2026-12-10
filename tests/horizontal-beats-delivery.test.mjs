@@ -22,7 +22,10 @@ const {
   freeTierBeatScope,
   FREE_DELIVERY_MAX_BEATS,
 } = require('../scripts/lib/free-tier-delivery.cjs');
-const { reorderForFollowedBias } = await import('../scripts/lib/brief-compose.mjs');
+const {
+  reorderForFollowedBias,
+  composeBriefFromDigestStories,
+} = await import('../scripts/lib/brief-compose.mjs');
 const { eventMatchesDeliveryScope } = require('../scripts/notification-relay.cjs');
 
 describe('Horizontal beats delivery — beat classifier', () => {
@@ -122,6 +125,55 @@ describe('Horizontal beats delivery — digest brief composer bias', () => {
     ];
     const reordered = reorderForFollowedBias(stories, null, new Set(['shipping']));
     assert.equal(reordered, stories);
+  });
+
+  it('preserves beat preference end-to-end through composeBriefFromDigestStories even when unfollowed story scores higher in the same lane', () => {
+    const digestStories = [
+      {
+        title: 'Major earthquake strikes Honshu coast',
+        description: 'Seismic alert issued after offshore quake.',
+        link: 'https://example.com/quake',
+        sources: ['Reuters'],
+        severity: 'critical',
+        currentScore: 90,
+        category: 'disaster',
+        countryCode: 'JP',
+        storyHash: 'hash_crit',
+      },
+      {
+        title: 'Parliament debates annual budget reforms in Paris',
+        description: 'Lawmakers vote on fiscal measures.',
+        link: 'https://example.com/budget',
+        sources: ['AP News'],
+        severity: 'high',
+        currentScore: 80,
+        category: 'politics',
+        countryCode: 'FR',
+        storyHash: 'hash_unfollowed_80',
+      },
+      {
+        title: 'Brent crude surges after OPEC+ output cut and refinery fire',
+        description: 'Energy markets tighten on supply disruption.',
+        link: 'https://example.com/oil',
+        sources: ['Bloomberg'],
+        severity: 'high',
+        currentScore: 79,
+        category: 'energy',
+        countryCode: 'SA',
+        storyHash: 'hash_energy_79',
+      },
+    ];
+    const envelope = composeBriefFromDigestStories(
+      { userId: 'user_beat_e2e', sensitivity: 'high', digestTimezone: 'UTC' },
+      digestStories,
+      { clusters: 3, multiSource: 3, critical: 1, high: 2, sources: 3, regions: 3 },
+      { nowMs: Date.parse('2026-12-10T08:00:00Z'), followedBeats: ['energy'] },
+    );
+    assert.ok(envelope?.data?.stories?.length === 3);
+    // Critical stays #1 (R10); followed Energy story (score 79) beats unfollowed high story (score 80).
+    assert.match(envelope.data.stories[0].headline, /earthquake/i);
+    assert.match(envelope.data.stories[1].headline, /Brent crude/i);
+    assert.match(envelope.data.stories[2].headline, /Parliament debates/i);
   });
 });
 

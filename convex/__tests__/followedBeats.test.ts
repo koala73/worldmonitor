@@ -106,4 +106,38 @@ describe("followedBeats (Convex)", () => {
       ]),
     );
   });
+
+  test("a free user with a followed beat and zero countries can enable an alert rule without ALERT_COUNTRY_SCOPE_REQUIRED", async () => {
+    const t = convexTest(schema, modules);
+    const freeUser = t.withIdentity({ subject: "user_beat_only_rule" });
+
+    // Without any country or beat, enabling a free realtime rule is refused.
+    await expect(
+      t.mutation(internal.alertRules.setNotificationConfigForUser, {
+        userId: "user_beat_only_rule",
+        variant: "full",
+        enabled: true,
+        eventTypes: [],
+        sensitivity: "critical",
+        channels: ["email"],
+        digestMode: "realtime",
+        countries: [],
+      }),
+    ).rejects.toThrow(/ALERT_COUNTRY_SCOPE_REQUIRED/);
+
+    // Following 1 global beat satisfies the free scope requirement.
+    await freeUser.mutation(api.followedBeats.addBeat, { beat: "energy" });
+    await expect(
+      t.mutation(internal.alertRules.setNotificationConfigForUser, {
+        userId: "user_beat_only_rule",
+        variant: "full",
+        enabled: true,
+        eventTypes: [],
+        sensitivity: "critical",
+        channels: ["email"],
+        digestMode: "realtime",
+        countries: [],
+      }),
+    ).resolves.toMatchObject({ enabled: true });
+  });
 });
