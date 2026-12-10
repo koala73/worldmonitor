@@ -16,6 +16,9 @@ import {
   lengthAgrees,
   routeReachKm,
   dropRepeatedSegments,
+  mergeConnectedLines,
+  pruneDeadEndStubs,
+  compactRouteLines,
   overrideSpec,
   loadRouteOverrides,
   ENDPOINT_TOLERANCE_KM,
@@ -131,7 +134,8 @@ describe('matchRoutes', () => {
     const b = feature({ ProjectID: 'PB', PipelineName: 'Other B', RouteAccuracy: 'low', LengthMergedKm: '50' }, bentLine(20.5, 10.5, 21, 11));
     const { routes, stats, overrideChecks } = matchRoutes([a, b], [entry({ name: 'Curated Name' })], { 'alpha-oil-pipeline-xx': ['PA', 'PB'] });
     assert.equal(stats.viaOverride, 1);
-    assert.equal(routes['alpha-oil-pipeline-xx'].lines.length, 2);
+    assert.equal(routes['alpha-oil-pipeline-xx'].lines.length, 1, 'contiguous override segments stitch into one continuous polyline');
+    assert.ok(routes['alpha-oil-pipeline-xx'].lines[0].length >= 4);
     assert.equal(routes['alpha-oil-pipeline-xx'].accuracy, 'low', 'merged route takes the worst grade');
     assert.ok(overrideChecks['alpha-oil-pipeline-xx'].endErrKm <= ENDPOINT_TOLERANCE_KM);
     assert.equal(overrideChecks['alpha-oil-pipeline-xx'].lengthRatio, 1.5);
@@ -154,14 +158,23 @@ describe('matchRoutes', () => {
   });
 
   test('keeps a route split into two-vertex pieces that bend where they meet', () => {
-    const f = {
+    const connected = {
       type: 'Feature',
       properties: { ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline', SegmentName: '', RouteAccuracy: 'high', LengthMergedKm: '100' },
       geometry: { type: 'MultiLineString', coordinates: [[[20, 10], [20.5, 11]], [[20.5, 11], [21, 11]]] },
     };
-    const { routes, stats } = matchRoutes([f], [entry()]);
-    assert.equal(stats.straightOnly, 0);
-    assert.equal(routes['alpha-oil-pipeline-xx'].lines.length, 2);
+    const res1 = matchRoutes([connected], [entry()]);
+    assert.equal(res1.stats.straightOnly, 0);
+    assert.equal(res1.routes['alpha-oil-pipeline-xx'].lines.length, 1);
+    assert.deepEqual(res1.routes['alpha-oil-pipeline-xx'].lines[0], [[20, 10], [20.5, 11], [21, 11]]);
+
+    const disconnected = {
+      ...connected,
+      geometry: { type: 'MultiLineString', coordinates: [[[20, 10], [20.5, 11]], [[20.6, 11], [21, 11]]] },
+    };
+    const res2 = matchRoutes([disconnected], [entry()]);
+    assert.equal(res2.stats.straightOnly, 0);
+    assert.equal(res2.routes['alpha-oil-pipeline-xx'].lines.length, 2);
   });
 
   test('an override naming an unknown ProjectID leaves the pipeline on its straight line', () => {
@@ -316,71 +329,155 @@ describe('helpers', () => {
   });
 });
 
-describe('shipped routes file', () => {
-  const routesFile = JSON.parse(readFileSync(resolve(__dirname, '../src/data/pipeline-routes-oil.json'), 'utf8'));
-  const registry = JSON.parse(readFileSync(resolve(__dirname, '../scripts/data/pipelines-oil.json'), 'utf8')).pipelines;
-  const routeMap = JSON.parse(readFileSync(resolve(__dirname, '../scripts/data/pipeline-route-map.json'), 'utf8'));
-
-  test('names its source and release', () => {
-    assert.match(routesFile.source, /Global Energy Monitor/);
-    assert.match(routesFile.source, /CC BY 4\.0/);
-    assert.notEqual(routesFile.release, 'unspecified');
+describe('mergeConnectedLines and pruneDeadEndStubs', () => {
+  test('stitches shapefile-exploded 2-vertex segments regardless of orientation', () => {
+    const segs = [
+      [[1, 0], [2, 0]],
+      [[3, 0], [2, 0]], // reversed
+      [[0, 0], [1, 0]],
+    ];
+    const merged = mergeConnectedLines(segs, 5);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].length, 4);
+    assert.deepEqual(merged[0][0], [0, 0]);
+    assert.deepEqual(merged[0].at(-1), [3, 0]);
   });
 
-  test('every route id exists in the registry', () => {
-    for (const id of Object.keys(routesFile.routes)) assert.ok(registry[id], `route for unknown registry id ${id}`);
+  test('continues straight trunk through a T-junction and keeps the perpendicular branch separate', () => {
+    const segs = [
+      [[0, 0], [1, 0]],
+      [[1, 0], [2, 0]],
+      [[1, 0], [1, 0.5]], // 90-degree branch
+    ];
+    const merged = mergeConnectedLines(segs, 5);
+    assert.equal(merged.length, 2);
+    const trunk = merged.find((l) => l.length === 3);
+    const branch = merged.find((l) => l.length === 2);
+    assert.ok(trunk, 'trunk continues straight through T-junction');
+    assert.ok(branch, 'perpendicular side branch stays separate');
   });
 
-  test('every duplicate points at a curated entry that has a route and is in the registry', () => {
-    for (const [id, curated] of Object.entries(routesFile.duplicates ?? {})) {
-      assert.ok(registry[id], `duplicate ${id} not in registry`);
-      assert.ok(registry[curated], `curated ${curated} not in registry`);
-      assert.ok(routesFile.routes[curated], `curated ${curated} has no route`);
-      assert.equal(routesFile.routes[id], undefined, `duplicate ${id} still has a route`);
+  test('handles a 10,000-segment exploded chain quickly and simplifies it cleanly', () => {
+    /** @type {Array<Array<[number, number]>>} */
+    const segs = Array.from({ length: 10_000 }, (_, i) => [
+      [20 + i * 0.0001, 10 + Math.sin((i / 10_000) * Math.PI) * 0.5],
+      [20 + (i + 1) * 0.0001, 10 + Math.sin(((i + 1) / 10_000) * Math.PI) * 0.5],
+    ]);
+    const compacted = compactRouteLines(segs);
+    assert.equal(compacted.length, 1);
+    assert.ok(compacted[0].length < 50, `expected <50 simplified vertices, got ${compacted[0].length}`);
+  });
+
+  test('pruneDeadEndStubs peels short dead-end twigs on dense networks without breaking interior bridges', () => {
+    // Build a dense synthetic network (>30 lines, >=200 km): a long horizontal trunk with 32 tiny 1 km
+    // dead-end spurs and one 2 km interior bridge connecting two 100 km parallel trunks.
+    /** @type {Array<Array<[number, number]>>} */
+    const lines = [
+      [[0, 0], [1, 0], [2, 0], [3, 0]], // ~333 km trunk
+      [[0, 0.02], [1, 0.02], [2, 0.02], [3, 0.02]], // parallel ~333 km trunk
+      [[1, 0], [1, 0.02]], // ~2.2 km interior bridge (deg >= 2 at both ends)
+    ];
+    for (let i = 1; i <= 32; i++) {
+      const x = +(0.05 * i).toFixed(3);
+      lines.push([[x, 0], [x, -0.01]]); // ~1.1 km dead-end twig
     }
+    const pruned = pruneDeadEndStubs(lines, 5, 3);
+    assert.ok(pruned.length < 10, `expected dead-end twigs pruned, got ${pruned.length} lines`);
+    // The 2.2 km interior bridge (1,0)->(1,0.02) connects two junctions so it must survive.
+    const hasBridge = pruned.some((l) =>
+      l.some((p) => p[0] === 1 && p[1] === 0) && l.some((p) => p[0] === 1 && p[1] === 0.02),
+    );
+    assert.ok(hasBridge, 'interior bridge between junctions must not be pruned');
   });
 
-  test('every curated mapping id exists in the registry and parses', () => {
-    for (const [id, v] of Object.entries(routeMap.oil)) {
-      assert.ok(registry[id], `mapping for unknown registry id ${id}`);
-      assert.doesNotThrow(() => overrideSpec(v, id));
-    }
+  test('pruneDeadEndStubs leaves small networks untouched', () => {
+    const small = [[[0, 0], [1, 0]], [[1, 0], [1, 0.01]]];
+    assert.deepEqual(pruneDeadEndStubs(small, 5, 3), small);
   });
+});
 
-  test('every curated route reaches its registry end points within its tolerance', () => {
-    for (const [id, v] of Object.entries(routeMap.oil)) {
-      const r = routesFile.routes[id];
-      if (!r) continue;
-      const reach = routeReachKm(r.lines, registry[id].startPoint, registry[id].endPoint);
-      // Shipped lines are simplified to ~1 km, so allow that on top of the tolerance.
-      assert.ok(reach <= /** @type {any} */ (overrideSpec(v, id)).toleranceKm + 2, `${id} is ${Math.round(reach)} km from a registry end point`);
-    }
-  });
+for (const { fuel, maxBytes } of [
+  { fuel: 'oil', maxBytes: 300_000 },
+  { fuel: 'gas', maxBytes: 600_000 },
+]) {
+  describe(`shipped ${fuel} routes file`, () => {
+    const routesFile = JSON.parse(readFileSync(resolve(__dirname, `../src/data/pipeline-routes-${fuel}.json`), 'utf8'));
+    const registry = JSON.parse(readFileSync(resolve(__dirname, `../scripts/data/pipelines-${fuel}.json`), 'utf8')).pipelines;
+    const routeMap = JSON.parse(readFileSync(resolve(__dirname, '../scripts/data/pipeline-route-map.json'), 'utf8'));
 
-  test('no route draws the same segment twice', () => {
-    for (const [id, r] of Object.entries(routesFile.routes)) {
-      const seen = new Set();
-      for (const l of r.lines) for (let i = 1; i < l.length; i++) {
-        const a = l[i - 1].join(','), b = l[i].join(',');
-        const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-        assert.ok(!seen.has(key), `${id} repeats segment ${key}`);
-        seen.add(key);
+    test('names its source and release', () => {
+      assert.match(routesFile.source, /Global Energy Monitor/);
+      assert.match(routesFile.source, /CC BY 4\.0/);
+      assert.notEqual(routesFile.release, 'unspecified');
+    });
+
+    test('every route id exists in the registry', () => {
+      for (const id of Object.keys(routesFile.routes)) assert.ok(registry[id], `route for unknown registry id ${id}`);
+    });
+
+    test('every duplicate points at a curated entry that has a route and is in the registry', () => {
+      for (const [id, curated] of Object.entries(routesFile.duplicates ?? {})) {
+        assert.ok(registry[id], `duplicate ${id} not in registry`);
+        assert.ok(registry[curated], `curated ${curated} not in registry`);
+        assert.ok(routesFile.routes[curated], `curated ${curated} has no route`);
+        assert.equal(routesFile.routes[id], undefined, `duplicate ${id} still has a route`);
       }
-    }
-  });
+    });
 
-  test('every route has valid [lon, lat] vertices and at least one real bend', () => {
-    for (const [id, r] of Object.entries(routesFile.routes)) {
-      assert.ok(r.lines.length >= 1, id);
-      assert.ok(r.lines.length > 1 || r.lines.some((l) => l.length > 2), `${id} has no bend`);
-      for (const l of r.lines) for (const [lon, lat] of l) {
-        assert.ok(lon >= -180 && lon <= 180 && lat >= -90 && lat <= 90, `${id} vertex out of range`);
+    test('every curated mapping id exists in the registry and parses', () => {
+      for (const [id, v] of Object.entries(routeMap[fuel])) {
+        assert.ok(registry[id], `mapping for unknown registry id ${id}`);
+        assert.doesNotThrow(() => overrideSpec(v, id));
       }
-    }
-  });
+    });
 
-  test('stays inside the size budget for an on-demand file', () => {
-    const bytes = readFileSync(resolve(__dirname, '../src/data/pipeline-routes-oil.json')).length;
-    assert.ok(bytes < 400_000, `routes file is ${bytes} bytes`);
+    test('every curated route reaches its registry end points within its tolerance', () => {
+      for (const [id, v] of Object.entries(routeMap[fuel])) {
+        const r = routesFile.routes[id];
+        if (!r) continue;
+        const reach = routeReachKm(r.lines, registry[id].startPoint, registry[id].endPoint);
+        // Shipped lines are simplified to ~1 km, so allow that on top of the tolerance.
+        assert.ok(reach <= /** @type {any} */ (overrideSpec(v, id)).toleranceKm + 2, `${id} is ${Math.round(reach)} km from a registry end point`);
+      }
+    });
+
+    test('no route draws the same segment twice', () => {
+      for (const [id, r] of Object.entries(routesFile.routes)) {
+        const seen = new Set();
+        for (const l of r.lines) for (let i = 1; i < l.length; i++) {
+          const a = l[i - 1].join(','), b = l[i].join(',');
+          const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+          assert.ok(!seen.has(key), `${id} repeats segment ${key}`);
+          seen.add(key);
+        }
+      }
+    });
+
+    test('every route has valid [lon, lat] vertices, no antimeridian wrap, and at least one real bend', () => {
+      for (const [id, r] of Object.entries(routesFile.routes)) {
+        assert.ok(r.lines.length >= 1, id);
+        assert.ok(r.lines.length > 1 || r.lines.some((l) => l.length > 2), `${id} has no bend`);
+        for (const l of r.lines) {
+          for (let i = 0; i < l.length; i++) {
+            const [lon, lat] = l[i];
+            assert.ok(lon >= -180 && lon <= 180 && lat >= -90 && lat <= 90, `${id} vertex out of range`);
+            if (i > 0) assert.ok(Math.abs(lon - l[i - 1][0]) <= 180, `${id} crosses antimeridian`);
+          }
+        }
+      }
+    });
+
+    test('stays inside the size budget for an on-demand file', () => {
+      const bytes = readFileSync(resolve(__dirname, `../src/data/pipeline-routes-${fuel}.json`)).length;
+      assert.ok(bytes < maxBytes, `${fuel} routes file is ${bytes} bytes (budget ${maxBytes})`);
+    });
   });
+}
+
+test('shipped oil and gas route ids are disjoint so merged loader has no key collisions', () => {
+  const oil = JSON.parse(readFileSync(resolve(__dirname, '../src/data/pipeline-routes-oil.json'), 'utf8'));
+  const gas = JSON.parse(readFileSync(resolve(__dirname, '../src/data/pipeline-routes-gas.json'), 'utf8'));
+  const oilKeys = new Set([...Object.keys(oil.routes), ...Object.keys(oil.duplicates ?? {})]);
+  const overlap = [...Object.keys(gas.routes), ...Object.keys(gas.duplicates ?? {})].filter((id) => oilKeys.has(id));
+  assert.deepEqual(overlap, []);
 });

@@ -92,11 +92,15 @@ describe('createPipelineRoutesLoader', () => {
     assert.ok(loader.getCached());
   });
 
-  test('carries the duplicates map from the route file', async () => {
-    const loader = createPipelineRoutesLoader(async () => [{ default: { source: 's', release: 'r', routes: {}, duplicates: { 'gem-copy': 'curated' } } }]);
+  test('carries and merges routes and duplicates across oil and gas route files', async () => {
+    const loader = createPipelineRoutesLoader(async () => [
+      { default: { source: 'oil', release: 'r1', routes: { cpc: { accuracy: 'high', lines: [[[0, 0], [1, 1], [2, 0]]] } }, duplicates: { 'oil-copy': 'cpc' } } },
+      { default: { source: 'gas', release: 'r2', routes: { turkstream: { accuracy: 'high', lines: [[[3, 3], [4, 5], [5, 4]]] } }, duplicates: { 'gas-copy': 'turkstream' } } },
+    ]);
     loader.ensure(() => {});
     await loader.settled();
-    assert.deepEqual(loader.getCached()?.duplicates, { 'gem-copy': 'curated' });
+    assert.deepEqual(Object.keys(loader.getCached()?.routes ?? {}).sort(), ['cpc', 'turkstream']);
+    assert.deepEqual(loader.getCached()?.duplicates, { 'oil-copy': 'cpc', 'gas-copy': 'turkstream' });
   });
 
   test('unsubscribe removes a listener before the load resolves so destroyed maps are not retained or called', async () => {

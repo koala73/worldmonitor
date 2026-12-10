@@ -29,6 +29,12 @@ export const LENGTH_AGREEMENT = 0.03;
 export const MAX_REVIEWED_TOLERANCE_KM = 250;
 export const SIMPLIFY_TOLERANCE_DEG = 0.01; // ~1.1 km; invisible below street zoom at 1-4 px line width
 export const COORD_DECIMALS = 3;
+/** Dense national networks (e.g. NGTL, Tennessee Gas) carry hundreds of tiny gathering stubs; peel leaf stubs shorter than this. */
+export const DEAD_END_PRUNE_KM = 5;
+export const DEAD_END_PRUNE_MIN_LINES = 30;
+export const DEAD_END_PRUNE_MIN_TOTAL_KM = 200;
+/** Minimum cosine similarity (~60° max deflection) to continue a trunk chain straight through a junction. */
+const JUNCTION_CONTINUE_MIN_DOT = 0.5;
 
 /** Ordered worst to best; a merged route takes the worst grade among its pieces. */
 export const ACCURACY_ORDER = [
@@ -138,6 +144,206 @@ export function routeReachKm(lines, start, end) {
     return best;
   };
   return Math.max(near(start), near(end));
+}
+
+/** @param {Array<[number, number]>} line */
+function lineLengthKm(line) {
+  let km = 0;
+  for (let i = 1; i < line.length; i++) km += haversineKm(line[i - 1], line[i]);
+  return km;
+}
+
+/**
+ * Deduplicates undirected 2-vertex segments at `decimals` precision, splitting a line
+ * wherever a repeated or zero-length segment occurs.
+ * @param {Array<Array<[number, number]>>} lines
+ * @param {number} decimals
+ */
+function dedupeSegmentsAt(lines, decimals) {
+  const seen = new Set();
+  /** @type {Array<Array<[number, number]>>} */
+  const out = [];
+  for (const line of lines) {
+    /** @type {Array<[number, number]>} */
+    let run = [];
+    for (let i = 1; i < line.length; i++) {
+      const a = `${line[i - 1][0].toFixed(decimals)},${line[i - 1][1].toFixed(decimals)}`;
+      const b = `${line[i][0].toFixed(decimals)},${line[i][1].toFixed(decimals)}`;
+      const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+      if (a === b || seen.has(key)) {
+        if (run.length >= 2) out.push(run);
+        run = [];
+        continue;
+      }
+      seen.add(key);
+      if (!run.length) run.push(line[i - 1]);
+      run.push(line[i]);
+    }
+    if (run.length >= 2) out.push(run);
+  }
+  return out;
+}
+
+/**
+ * Stitches connected polylines whose endpoints match at `decimals` precision so
+ * shapefile-exploded 2-vertex segments become long chains before Douglas-Peucker
+ * simplification. At degree-2 vertices stitching is exact; at higher-degree junctions
+ * the longest trunk claims the straightest continuation (deflection <= 60°) while side
+ * branches remain separate polylines starting at the junction.
+ * @param {Array<Array<[number, number]>>} rawLines
+ * @param {number} [decimals]
+ */
+export function mergeConnectedLines(rawLines, decimals = 5) {
+  const segs = dedupeSegmentsAt(rawLines, decimals);
+  if (segs.length <= 1) return segs;
+
+  const keyOf = (/** @type {[number, number]} */ p) => `${p[0].toFixed(decimals)},${p[1].toFixed(decimals)}`;
+  /** @type {Map<string, Array<{idx: number, end: 0 | 1}>>} */
+  const adj = new Map();
+  const addAdj = (/** @type {string} */ k, /** @type {number} */ idx, /** @type {0 | 1} */ end) => {
+    let arr = adj.get(k);
+    if (!arr) { arr = []; adj.set(k, arr); }
+    arr.push({ idx, end });
+  };
+  for (let i = 0; i < segs.length; i++) {
+    addAdj(keyOf(segs[i][0]), i, 0);
+    addAdj(keyOf(segs[i][segs[i].length - 1]), i, 1);
+  }
+
+  const dirOut = (/** @type {Array<[number, number]>} */ seg, /** @type {0 | 1} */ end) => {
+    const a = end === 0 ? seg[0] : seg[seg.length - 1];
+    const b = end === 0 ? seg[1] : seg[seg.length - 2];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    return [dx / len, dy / len];
+  };
+
+  // Start from longer segments first so main trunks claim straight continuations through junctions.
+  const degLens = segs.map((s) => {
+    let total = 0;
+    for (let i = 1; i < s.length; i++) total += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]);
+    return total;
+  });
+  const order = segs.map((_, i) => i).sort((a, b) => degLens[b] - degLens[a]);
+
+  const used = new Uint8Array(segs.length);
+  /** @type {Array<Array<[number, number]>>} */
+  const merged = [];
+
+  /** Extends `chain` strictly at its tail (O(1) amortized push; reverse around it to extend the head). */
+  const extendTail = (/** @type {Array<[number, number]>} */ chain) => {
+    while (true) {
+      const pt = chain[chain.length - 1];
+      const prev = chain[chain.length - 2];
+      const allInc = adj.get(keyOf(pt)) ?? [];
+      const inc = allInc.filter((e) => !used[e.idx]);
+      if (!inc.length) break;
+
+      let pick = null;
+      if (allInc.length === 2 && inc.length === 1) {
+        pick = inc[0];
+      } else {
+        const dx = pt[0] - prev[0];
+        const dy = pt[1] - prev[1];
+        const len = Math.hypot(dx, dy) || 1;
+        const inX = dx / len;
+        const inY = dy / len;
+        let bestDot = JUNCTION_CONTINUE_MIN_DOT;
+        for (const cand of inc) {
+          const [outX, outY] = dirOut(segs[cand.idx], cand.end);
+          const dot = inX * outX + inY * outY;
+          if (dot > bestDot) { bestDot = dot; pick = cand; }
+        }
+      }
+      if (!pick) break;
+      used[pick.idx] = 1;
+      const s = segs[pick.idx];
+      if (pick.end === 0) {
+        for (let j = 1; j < s.length; j++) chain.push(s[j]);
+      } else {
+        for (let j = s.length - 2; j >= 0; j--) chain.push(s[j]);
+      }
+    }
+  };
+
+  for (const i of order) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const chain = segs[i].slice();
+    extendTail(chain);
+    chain.reverse();
+    extendTail(chain);
+    chain.reverse();
+    merged.push(chain);
+  }
+  return merged;
+}
+
+/**
+ * Peels tiny dead-end gathering/meter stubs (< `minKm`) from dense national gas networks
+ * while keeping every trunk, loop, and interior bridge intact (only polylines with at least
+ * one degree-1 endpoint are eligible). Re-merges any degree-2 chains exposed by pruning.
+ * @param {Array<Array<[number, number]>>} lines
+ * @param {number} [minKm]
+ * @param {number} [decimals]
+ */
+export function pruneDeadEndStubs(
+  lines,
+  minKm = DEAD_END_PRUNE_KM,
+  decimals = COORD_DECIMALS,
+) {
+  if (lines.length <= DEAD_END_PRUNE_MIN_LINES) return lines;
+  const totalKm = lines.reduce((sum, l) => sum + lineLengthKm(l), 0);
+  if (totalKm < DEAD_END_PRUNE_MIN_TOTAL_KM) return lines;
+
+  const keyOf = (/** @type {[number, number]} */ p) => `${p[0].toFixed(decimals)},${p[1].toFixed(decimals)}`;
+  let cur = lines;
+  let prunedAny = false;
+  for (let pass = 0; pass < 3; pass++) {
+    // Count every vertex across all polylines (not just endpoints) so a bridge or branch
+    // meeting an interior T-junction vertex of a merged trunk has count >= 2 at that end.
+    // Re-merge without simplifying inside the loop so collinear junction vertices stay
+    // intact across passes; simplify once after pruning finishes.
+    /** @type {Map<string, number>} */
+    const vertexHits = new Map();
+    for (const l of cur) {
+      for (const p of l) {
+        const k = keyOf(p);
+        vertexHits.set(k, (vertexHits.get(k) ?? 0) + 1);
+      }
+    }
+    const next = cur.filter((l) => {
+      const isLeaf = vertexHits.get(keyOf(l[0])) === 1 || vertexHits.get(keyOf(l[l.length - 1])) === 1;
+      return !isLeaf || lineLengthKm(l) >= minKm;
+    });
+    if (next.length === cur.length || next.length === 0) break;
+    prunedAny = true;
+    cur = mergeConnectedLines(next, decimals);
+  }
+  return prunedAny
+    ? dropRepeatedSegments(cur.map((l) => simplifyLine(l, SIMPLIFY_TOLERANCE_DEG).map(round)))
+    : cur;
+}
+
+/**
+ * Compacts raw GEM polylines into clean, simplified, deduplicated chains:
+ * 1) Stitch at 5 decimals (~1 m) to undo shapefile-exploded 2-vertex segments, then simplify & round.
+ * 2) Stitch again at 3 decimals (~111 m) to bridge minor station gaps.
+ * 3) On dense national networks (>30 lines, >=200 km), prune dead-end stubs shorter than 5 km,
+ *    then run the final simplification & segment deduplication pass.
+ * @param {Array<Array<[number, number]>>} rawLines
+ */
+export function compactRouteLines(rawLines) {
+  const pass1 = dropRepeatedSegments(
+    mergeConnectedLines(rawLines, 5).map((l) => simplifyLine(l, SIMPLIFY_TOLERANCE_DEG).map(round)),
+  );
+  if (!pass1.length) return [];
+  const merged = mergeConnectedLines(pass1, COORD_DECIMALS);
+  const pruned = pruneDeadEndStubs(merged, DEAD_END_PRUNE_KM, COORD_DECIMALS);
+  return dropRepeatedSegments(
+    pruned.map((l) => simplifyLine(l, SIMPLIFY_TOLERANCE_DEG).map(round)),
+  );
 }
 
 /**
@@ -284,7 +490,7 @@ export function matchRoutes(features, registry, overrides = {}) {
       const reach = routeReachKm(rawLines, entry.startPoint, entry.endPoint);
       if (reach > spec.toleranceKm) { stats.overrideTooFar++; overridesTooFar[entry.id] = Math.round(reach); continue; }
     }
-    const lines = dropRepeatedSegments(rawLines.map((l) => simplifyLine(l, SIMPLIFY_TOLERANCE_DEG).map(round)));
+    const lines = compactRouteLines(rawLines);
     if (!lines.length) { stats.straightOnly++; continue; }
     // Only a single two-vertex line is a straight line the map would draw anyway. Several short
     // pieces can still turn where they meet.

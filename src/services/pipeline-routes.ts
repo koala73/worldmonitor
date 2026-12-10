@@ -96,7 +96,12 @@ export function createPipelineRoutesLoader(
   };
 }
 
-const loader = createPipelineRoutesLoader(() => Promise.all([import('@/data/pipeline-routes-oil.json')]));
+const loader = createPipelineRoutesLoader(() =>
+  Promise.all([
+    import('@/data/pipeline-routes-oil.json'),
+    import('@/data/pipeline-routes-gas.json'),
+  ]),
+);
 
 export const getCachedPipelineRoutes = loader.getCached;
 export const ensurePipelineRoutes = loader.ensure;
