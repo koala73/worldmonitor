@@ -340,7 +340,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "geographic-convergence": {"datePublished":"2026-03-12","dateModified":"2026-06-07"},
   "getting-started": {"datePublished":"2026-03-12","dateModified":"2026-11-16"},
   "global-procurement-intelligence": {"datePublished":"2026-07-13","dateModified":"2026-11-30"},
-  "health-endpoints": {"datePublished":"2026-03-11","dateModified":"2026-12-08"},
+  "health-endpoints": {"datePublished":"2026-03-11","dateModified":"2026-12-10"},
   "hotspots": {"datePublished":"2026-03-12","dateModified":"2026-06-09"},
   "incident-feed": {"datePublished":"2026-10-17","dateModified":"2026-12-01"},
   "infrastructure-cascade": {"datePublished":"2026-03-12","dateModified":"2026-11-25"},
