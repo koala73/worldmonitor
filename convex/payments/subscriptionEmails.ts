@@ -2291,11 +2291,14 @@ export const sendDunningEmail = internalAction({
     }
 
     // Direct Dodo session links expire in ~24h, which is shorter than the
-    // day-3 / day-7 reminders.
+    // day-3 / day-7 reminders. Quantize the signing timestamp to the UTC day
+    // so retries or overlapping runs within the same day produce the exact
+    // same portal link and HTML under the same Resend Idempotency-Key.
+    const portalDay = Math.floor(Date.now() / DAY_MS);
     let ctaUrl = isWinback ? PRICING_URL : DASHBOARD_URL;
     if (!isWinback && args.step !== "cancellation_confirm") {
       try {
-        const token = await signDunningPortalToken(first.sub.userId, Date.now());
+        const token = await signDunningPortalToken(first.sub.userId, portalDay * DAY_MS);
         ctaUrl = `${APP_ORIGIN}${DUNNING_PORTAL_PATH}?t=${encodeURIComponent(token)}`;
       } catch (err) {
         // Degrade, never drop the send: the tokenless route 302s to
@@ -2367,7 +2370,7 @@ export const sendDunningEmail = internalAction({
     const sendResult = await sendEmailWithDetails(ctx, apiKey, fresh.recipientEmail, subject, html, {
       replyTo: ADMIN_EMAIL,
       purpose,
-      idempotencyKey: `dunning/${args.dodoSubscriptionId}/${args.step}/${args.episodeAt}`,
+      idempotencyKey: `dunning/${args.dodoSubscriptionId}/${args.step}/${args.episodeAt}/${portalDay}`,
       ...(ccEmails.length > 0 ? { cc: ccEmails } : {}),
       ...(isWinback ? { from: MARKETING_FROM, headers: listUnsubscribeHeaders(unsubscribeUrl) } : {}),
     });

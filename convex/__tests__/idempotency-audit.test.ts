@@ -9,6 +9,7 @@ const originalEnv = {
   RESEND_API_KEY: process.env.RESEND_API_KEY,
   TELEGRAM_WEBHOOK_SECRET: process.env.TELEGRAM_WEBHOOK_SECRET,
   TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN,
+  DODO_IDENTITY_SIGNING_SECRET: process.env.DODO_IDENTITY_SIGNING_SECRET,
 };
 
 afterEach(() => {
@@ -21,9 +22,10 @@ afterEach(() => {
 });
 
 /**
- * Simulates Resend's `POST /emails` endpoint with RFC/Resend `Idempotency-Key`
- * semantics: requests sharing a non-empty `Idempotency-Key` deliver once and
- * replay the cached response; requests without one deliver every time.
+ * Simulates Resend's `POST /emails` endpoint with strict `Idempotency-Key`
+ * semantics: requests sharing a non-empty `Idempotency-Key` and identical
+ * serialized body deliver once and replay the cached response; reusing a key
+ * with a changed body returns HTTP 409 (matching real Resend).
  */
 function installIdempotentResendFetch() {
   const delivered: Array<{
@@ -31,7 +33,7 @@ function installIdempotentResendFetch() {
     subject: string;
     idempotencyKey: string | null;
   }> = [];
-  const byKey = new Map<string, string>();
+  const byKey = new Map<string, { id: string; rawBody: string }>();
   let totalHttpCalls = 0;
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -42,20 +44,28 @@ function installIdempotentResendFetch() {
     totalHttpCalls += 1;
     const headers = new Headers(init?.headers);
     const idempotencyKey = headers.get("Idempotency-Key");
-    const body = JSON.parse(String(init?.body ?? "{}")) as {
+    const rawBody = String(init?.body ?? "{}");
+    const body = JSON.parse(rawBody) as {
       to?: string[];
       subject?: string;
     };
 
     if (idempotencyKey && byKey.has(idempotencyKey)) {
-      return new Response(JSON.stringify({ id: byKey.get(idempotencyKey) }), {
+      const prior = byKey.get(idempotencyKey)!;
+      if (prior.rawBody !== rawBody) {
+        return new Response(
+          JSON.stringify({ name: "invalid_idempotency_key", message: "Idempotency key reused with different payload" }),
+          { status: 409, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ id: prior.id }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
     }
 
     const emailId = `re_test_${delivered.length + 1}`;
-    if (idempotencyKey) byKey.set(idempotencyKey, emailId);
+    if (idempotencyKey) byKey.set(idempotencyKey, { id: emailId, rawBody });
     delivered.push({
       to: body.to ?? [],
       subject: body.subject ?? "",
@@ -123,11 +133,14 @@ describe("idempotency audit: sending the same event twice matches sending it onc
 
     process.env.TELEGRAM_WEBHOOK_SECRET = "tg-secret-idem";
     process.env.TELEGRAM_BOT_TOKEN = "12345:bot-token";
-    const tgCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const tgCalls: Array<{ url: string; body: Record<string, unknown>; status: number }> = [];
+    let failFirstSend = true;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      tgCalls.push({ url, body: JSON.parse(String(init?.body ?? "{}")) });
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      const status = failFirstSend ? 500 : 200;
+      failFirstSend = false;
+      tgCalls.push({ url, body: JSON.parse(String(init?.body ?? "{}")), status });
+      return new Response(JSON.stringify({ ok: status === 200 }), { status });
     }) as typeof fetch;
 
     const makeReq = () =>
@@ -147,18 +160,26 @@ describe("idempotency audit: sending the same event twice matches sending it onc
         }),
       });
 
-    const first = await t.fetch("/api/telegram-pair-callback", makeReq());
-    expect(first.status).toBe(200);
-    const stateAfterOnce = await t.run((ctx) => ctx.db.query("telegramPairingTokens").collect());
-    const callsAfterOnce = tgCalls.length;
-
-    const second = await t.fetch("/api/telegram-pair-callback", makeReq());
-    expect(second.status).toBe(200);
-    const stateAfterTwice = await t.run((ctx) => ctx.db.query("telegramPairingTokens").collect());
-
-    expect(callsAfterOnce).toBe(1);
+    // First attempt: Telegram API returns 500, so promptSentChatId is NOT recorded.
+    const failedFirst = await t.fetch("/api/telegram-pair-callback", makeReq());
+    expect(failedFirst.status).toBe(200);
     expect(tgCalls).toHaveLength(1);
-    expect(stateAfterTwice).toEqual(stateAfterOnce);
+    expect(tgCalls[0]?.status).toBe(500);
+
+    // Retry after transient failure: sends the prompt and marks promptSentChatId.
+    const succeededRetry = await t.fetch("/api/telegram-pair-callback", makeReq());
+    expect(succeededRetry.status).toBe(200);
+    const stateAfterSuccess = await t.run((ctx) => ctx.db.query("telegramPairingTokens").collect());
+    expect(tgCalls).toHaveLength(2);
+    expect(tgCalls[1]?.status).toBe(200);
+
+    // Duplicate delivery after success: skips sending a second prompt.
+    const duplicateAfterSuccess = await t.fetch("/api/telegram-pair-callback", makeReq());
+    expect(duplicateAfterSuccess.status).toBe(200);
+    const stateAfterDuplicate = await t.run((ctx) => ctx.db.query("telegramPairingTokens").collect());
+
+    expect(tgCalls).toHaveLength(2);
+    expect(stateAfterDuplicate).toEqual(stateAfterSuccess);
   });
 
   test("sendDuePlanLimitEmails: running twice for the same notice delivers one email", async () => {
@@ -201,7 +222,9 @@ describe("idempotency audit: sending the same event twice matches sending it onc
     // First run sends and marks sent
     await t.action((internal as any).apiPlanLimitEmails.sendDuePlanLimitEmails, { now, live: true });
     expect(resend.delivered).toHaveLength(1);
-    expect(resend.delivered[0]?.idempotencyKey).toBe(`api-plan-limit/${String(evalResult.noticeId)}`);
+    expect(resend.delivered[0]?.idempotencyKey).toBe(
+      `api-plan-limit/${String(evalResult.noticeId)}/over_limit/1200`,
+    );
 
     // Simulate a crash between send and markEmailStatus (notice still pending) and run again
     await t.run(async (ctx) => {
@@ -215,8 +238,13 @@ describe("idempotency audit: sending the same event twice matches sending it onc
 
   test("sendDunningEmail: running twice for the same (sub, step, episode) delivers one email", async () => {
     const t = convexTest(schema, modules);
-    const now = Date.now();
-    const episodeAt = now - 3 * 86_400_000;
+    // Mid-day UTC so advancing by 5 minutes stays in the same UTC day bucket.
+    const baseNow = Date.UTC(2026, 11, 10, 12, 0, 0);
+    let fakeNow = baseNow;
+    vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+
+    const episodeAt = baseNow - 3 * 86_400_000;
+    const portalDay = Math.floor(baseNow / 86_400_000);
     await t.run(async (ctx) => {
       await ctx.db.insert("subscriptions", {
         userId: "user_dunning_idem",
@@ -226,7 +254,7 @@ describe("idempotency audit: sending the same event twice matches sending it onc
         planKey: "pro_monthly",
         status: "on_hold",
         currentPeriodStart: episodeAt - 30 * 86_400_000,
-        currentPeriodEnd: now + 86_400_000,
+        currentPeriodEnd: baseNow + 86_400_000,
         onHoldAt: episodeAt,
         rawPayload: {},
         updatedAt: episodeAt,
@@ -242,6 +270,7 @@ describe("idempotency audit: sending the same event twice matches sending it onc
     });
 
     process.env.RESEND_API_KEY = "resend-test";
+    process.env.DODO_IDENTITY_SIGNING_SECRET = "dunning-portal-test-secret";
     const resend = installIdempotentResendFetch();
 
     const args = {
@@ -253,7 +282,9 @@ describe("idempotency audit: sending the same event twice matches sending it onc
     const first = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, args);
     expect(first).toEqual({ sent: true });
     expect(resend.delivered).toHaveLength(1);
-    expect(resend.delivered[0]?.idempotencyKey).toBe(`dunning/sub_dunning_idem/dunning_day0/${episodeAt}`);
+    expect(resend.delivered[0]?.idempotencyKey).toBe(
+      `dunning/sub_dunning_idem/dunning_day0/${episodeAt}/${portalDay}`,
+    );
 
     // Calling recordDunningStepSent twice for the same (sub, step, episode) writes one row
     await t.mutation(internal.payments.subscriptionEmails.recordDunningStepSent, {
@@ -262,7 +293,10 @@ describe("idempotency audit: sending the same event twice matches sending it onc
     });
     expect(await t.run((ctx) => ctx.db.query("dunningEmails").collect())).toHaveLength(1);
 
-    // Simulate overlapping scan before ledger write committed by clearing the ledger row
+    // Advance time by 5 minutes and clear the ledger row to simulate a retry
+    // after a crash before commit — strict Resend mock verifies the signed
+    // portal link and HTML body are byte-identical (no 409 payload mismatch).
+    fakeNow = baseNow + 5 * 60_000;
     await t.run(async (ctx) => {
       const rows = await ctx.db.query("dunningEmails").collect();
       for (const row of rows) await ctx.db.delete(row._id);

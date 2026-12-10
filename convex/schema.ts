@@ -452,6 +452,10 @@ export default defineSchema({
     // Chat that sent `/start <token>` and was asked to confirm. The token
     // binds only when that same chat presses Confirm.
     pendingChatId: v.optional(v.string()),
+    // Chat to which the confirmation prompt was confirmed delivered, so
+    // duplicate `/start` webhooks skip re-prompting while failed Telegram
+    // sends can still retry.
+    promptSentChatId: v.optional(v.string()),
   })
     .index("by_token", ["token"])
     .index("by_expiresAt", ["expiresAt"])

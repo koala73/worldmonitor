@@ -298,6 +298,7 @@
 *Could not find public function for 'notificationChannels:deleteChannel'*
 *Could not find public function for 'notificationChannels:deleteChannelForUser'*
 *Could not find public function for 'notificationChannels:getChannelsByUserId'*
+*Could not find public function for 'notificationChannels:markPairingPromptSent'*
 *Could not find public function for 'notificationChannels:queueChannelWelcome'*
 *Could not find public function for 'notificationChannels:recordDeliveryResult'*
 *Could not find public function for 'notificationChannels:sendDisabledChannelNotice'*

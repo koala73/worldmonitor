@@ -838,11 +838,28 @@ export const stagePairingToken = internalMutation({
     if (!(await hasChannelCapability(ctx, record.userId, "telegram"))) {
       return { ok: false, reason: "PRO_REQUIRED" as const, userId: null };
     }
-    if (record.pendingChatId === args.chatId) {
-      return { ok: true, reason: null, userId: record.userId, alreadyStaged: true as const };
+    const alreadyPrompted =
+      record.pendingChatId === args.chatId && record.promptSentChatId === args.chatId;
+    if (record.pendingChatId !== args.chatId) {
+      await ctx.db.patch(record._id, {
+        pendingChatId: args.chatId,
+        promptSentChatId: undefined,
+      });
     }
-    await ctx.db.patch(record._id, { pendingChatId: args.chatId });
-    return { ok: true, reason: null, userId: record.userId, alreadyStaged: false as const };
+    return { ok: true, reason: null, userId: record.userId, alreadyPrompted };
+  },
+});
+
+export const markPairingPromptSent = internalMutation({
+  args: { token: v.string(), chatId: v.string() },
+  handler: async (ctx, args) => {
+    const record = await ctx.db
+      .query("telegramPairingTokens")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .unique();
+    if (!record || record.used || record.pendingChatId !== args.chatId) return;
+    if (record.promptSentChatId === args.chatId) return;
+    await ctx.db.patch(record._id, { promptSentChatId: args.chatId });
   },
 });
 
