@@ -2109,6 +2109,73 @@ describe('tab sync driver', () => {
     assert.equal(serverA.rows.get('tab-1')?.record?.name, 'A synced');
   });
 
+  it("does not stamp a boot snapshot captured before a later departure onto that departure's held-back tab", async () => {
+    const serverA = server;
+    const serverB = new FakeServer();
+    const host = new FakeHost({ activeTabId: 'tab-1', tabs: [tab('tab-1', 'A tab 1'), tab('tab-2', 'A v0')] });
+    signIn('user_a', host);
+    await settle();
+
+    // W1 boots while user_a is still signed in (no departure yet): captures boot state with tab-2 = 'A v0'.
+    __resetTabSyncForTests();
+    notePageTabsLoaded(undefined, host.state);
+
+    // User A edits tab-2 to 'A v1' and makes it active.
+    host.state.tabs[1]!.name = 'A v1';
+    host.state.activeTabId = 'tab-2';
+    localStorage.setItem(TABS_KEY, JSON.stringify(host.state));
+
+    // W2 signs user_a out before layout mount: stored fallback adds tab-2 to heldBack without a hash.
+    signOutTabSync(new UnreadyHost(host.state));
+    assert.equal(loadTabSyncMeta()!.heldBackHashes?.['tab-2'], undefined);
+
+    // W1 prepares and syncs user_b: W1 must NOT stamp its older pre-departure boot hash ('A v0'),
+    // so 'A v1' stays held for user_a and never leaks into user_b's cloud.
+    useServer(serverB);
+    signIn('user_b', host);
+    await settle();
+    assert.equal(serverB.rows.get('tab-2'), undefined, "A's post-boot edit must not leak to user_b");
+    const held = JSON.parse(localStorage.getItem(HELD_KEY) ?? '{}');
+    assert.ok((held.user_a?.records ?? []).some((r: { id: string; record: { name: string } }) => r.id === 'tab-2' && r.record.name === 'A v1'));
+
+    // User A returns and receives 'A v1'.
+    signOutTabSync(host);
+    useServer(serverA);
+    signIn('user_a', host);
+    await settle();
+    assert.equal(serverA.rows.get('tab-2')?.record?.name, 'A v1');
+  });
+
+  it("reconciles foreign owner and hash together in passOnce when another window updated foreign marks", async () => {
+    const serverB = new FakeServer();
+    const host = new FakeHost({ activeTabId: 'tab-1', tabs: [tab('tab-1', 'A synced'), tab('tab-2', 'D draft')] });
+    signIn('user_a', host);
+    await settle();
+
+    // Seed stored state with tab-2 initially marked foreign to user_c without a hash.
+    const meta = loadTabSyncMeta()!;
+    meta.foreign = { 'tab-2': 'user_c' };
+    meta.signedOut = true;
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+
+    // W1 prepares user_b (capturing previousMeta.foreign['tab-2'] = 'user_c').
+    __resetTabSyncForTests();
+    useServer(serverB);
+    assert.equal(prepareTabSyncSignIn('user_b', true, host).willSync, true);
+
+    // Before W1's first pass, another window updates foreign['tab-2'] to user_d with its hash (no queued departure left).
+    const updated = loadTabSyncMeta()!;
+    updated.foreign = { 'tab-2': 'user_d' };
+    updated.foreignHashes = { 'tab-2': hashTabRecord(captureTabRecord(host.state.tabs[1]!)) };
+    localStorage.setItem(META_KEY, JSON.stringify(updated));
+
+    startTabSync('user_b', host);
+    await settle();
+    const held = JSON.parse(localStorage.getItem(HELD_KEY) ?? '{}');
+    assert.equal(held.user_c, undefined, 'tab-2 must not be held for stale owner user_c');
+    assert.deepEqual(held.user_d?.records.map((r: { id: string }) => r.id), ['tab-2'], 'tab-2 held for authoritative owner user_d');
+  });
+
   it("post-departure edit to a foreign-marked tab when stored meta has no userId does not leak to the departed account", async () => {
     const serverA = server;
     const serverB = new FakeServer();

@@ -435,30 +435,69 @@ let departed: string[] = [];
  * layout loads (whatever it loads then is current), and UNKNOWN_ACCOUNT
  * when the owner could not be read: such a page does not sync.
  */
+interface BootTabsSnapshot {
+  tabs: TabsState;
+  /** Departure markers (`<account>#<signIn>`) that already existed when `tabs` was captured. */
+  departed: ReadonlySet<string>;
+}
+
 let pageTabsAccount: string | null = null;
-/** Boot-time live tabs snapshot captured when the layout mounts (before any user edit). */
-let bootTabsSnapshot: TabsState | null = null;
+/** Boot-time live tabs snapshot captured when the layout mounts, bound to departures already present at capture time. */
+let bootTabsSnapshot: BootTabsSnapshot | null = null;
 /** Never an account id: the page's tabs belong to an account it could not read. */
 const UNKNOWN_ACCOUNT = '\u0000unknown';
 
+function coversAccountDeparture(
+  meta: TabSyncMeta,
+  account: string | null | undefined,
+  departedAtBoot: ReadonlySet<string>,
+): boolean {
+  if (!account) return false;
+  const marker = meta.departed?.find((m) => markerAccount(m) === account);
+  return marker !== undefined && departedAtBoot.has(marker);
+}
+
 /**
- * Stamp boot-time live hashes onto any departure marks (`heldBack` or `foreign`)
- * whose hashes were omitted during an unready-layout departure, and reconcile
+ * Reconcile an in-memory pending switch's `previousMeta` from the authoritative
+ * stored `meta`, adopting `(foreign, foreignHashes)` and `(heldBack, heldBackHashes)`
+ * together so a stored hash is never paired with a stale owner.
+ */
+function reconcilePendingFromMeta(pending: Pending | null | undefined, meta: TabSyncMeta | null | undefined): void {
+  if (!pending || !meta || meta.userId === pending.userId) return;
+  const previous = carryForeignMarks(pending.previousMeta, meta);
+  if (previous.userId === meta.userId) {
+    if (meta.heldBack) previous.heldBack = meta.heldBack;
+    else delete previous.heldBack;
+    if (meta.heldBackHashes) previous.heldBackHashes = meta.heldBackHashes;
+    else delete previous.heldBackHashes;
+    if (meta.signedOut) previous.signedOut = true;
+  }
+  pending.previousMeta = previous;
+}
+
+/**
+ * Stamp boot-time live hashes onto departure marks (`heldBack` or `foreign`)
+ * whose departure already existed when `snapshot` was captured, and reconcile
  * any in-memory pending switch metadata from the authoritative stored baseline.
- * Only fills missing hashes, never overwrites an existing baseline.
+ * Only fills missing hashes, never overwrites an existing baseline, and never
+ * populates marks from a departure that happened after `snapshot` was captured.
  * Returns false if reading or persisting required baseline hashes failed.
  */
-function stampLoadedDepartureHashes(liveTabs: TabsState): boolean {
+function stampLoadedDepartureHashes(snapshot: BootTabsSnapshot): boolean {
   const read = safeStorageGetChecked(META_KEY);
   if (!read.ok) return false;
   if (!read.value) return true;
   const meta = parseTabSyncMeta(read.value);
   if (!meta) return true;
 
+  const heldCovered = coversAccountDeparture(meta, meta.userId, snapshot.departed);
   let dirty = false;
-  for (const t of liveTabs.tabs) {
-    const needsHeld = meta.signedOut && meta.heldBack?.includes(t.id) && !meta.heldBackHashes?.[t.id];
-    const needsForeign = Boolean(meta.foreign?.[t.id]) && !meta.foreignHashes?.[t.id];
+  for (const t of snapshot.tabs.tabs) {
+    const needsHeld = heldCovered && meta.signedOut && meta.heldBack?.includes(t.id) && !meta.heldBackHashes?.[t.id];
+    const foreignOwner = meta.foreign?.[t.id];
+    const needsForeign = Boolean(foreignOwner)
+      && !meta.foreignHashes?.[t.id]
+      && coversAccountDeparture(meta, foreignOwner, snapshot.departed);
     if (!needsHeld && !needsForeign) continue;
     const liveHash = hashTabRecord(captureTabRecord(t, meta.carried[t.id]));
     if (needsHeld) {
@@ -472,57 +511,40 @@ function stampLoadedDepartureHashes(liveTabs: TabsState): boolean {
   }
   if (dirty && !saveTabSyncMeta(meta)) return false;
 
-  const patchPending = (pending: Pending | null | undefined): void => {
-    if (!pending) return;
-    const prev = { ...pending.previousMeta };
-    let changed = false;
-    if (prev.userId === meta.userId && prev.signedOut && prev.heldBack && meta.heldBackHashes) {
-      const held = { ...(prev.heldBackHashes ?? {}) };
-      let heldChanged = false;
-      for (const id of prev.heldBack) {
-        if (!held[id] && meta.heldBackHashes[id]) {
-          held[id] = meta.heldBackHashes[id]!;
-          heldChanged = true;
-        }
-      }
-      if (heldChanged) {
-        prev.heldBackHashes = held;
-        changed = true;
-      }
-    }
-    if (prev.foreign && meta.foreignHashes) {
-      const foreign = { ...(prev.foreignHashes ?? {}) };
-      let foreignChanged = false;
-      for (const id of Object.keys(prev.foreign)) {
-        if (!foreign[id] && meta.foreignHashes[id]) {
-          foreign[id] = meta.foreignHashes[id]!;
-          foreignChanged = true;
-        }
-      }
-      if (foreignChanged) {
-        prev.foreignHashes = foreign;
-        changed = true;
-      }
-    }
-    if (changed) pending.previousMeta = prev;
-  };
-  patchPending(prepared);
-  patchPending(session?.pending);
+  reconcilePendingFromMeta(prepared, meta);
+  reconcilePendingFromMeta(session?.pending, meta);
   return true;
 }
 
 /** The layout has loaded its tabs from storage: they are the stored state's account's. */
-export function notePageTabsLoaded(capturedOwner?: string | null, liveTabs?: TabsState | null): void {
+export function notePageTabsLoaded(
+  capturedOwner?: string | null,
+  liveTabs?: TabsState | null,
+  capturedDeparted?: readonly string[] | null,
+): void {
+  const stored = safeStorageGetChecked(META_KEY);
+  const storedMeta = stored.ok ? parseTabSyncMeta(stored.value) : null;
   if (liveTabs) {
-    bootTabsSnapshot = JSON.parse(JSON.stringify(liveTabs)) as TabsState;
-    stampLoadedDepartureHashes(bootTabsSnapshot);
+    const departedSet = new Set<string>(capturedDeparted ?? storedMeta?.departed ?? []);
+    if (departedSet.size > 0) {
+      bootTabsSnapshot = {
+        tabs: JSON.parse(JSON.stringify(liveTabs)) as TabsState,
+        departed: departedSet,
+      };
+      stampLoadedDepartureHashes(bootTabsSnapshot);
+    } else {
+      bootTabsSnapshot = null;
+      if (storedMeta) {
+        reconcilePendingFromMeta(prepared, storedMeta);
+        reconcilePendingFromMeta(session?.pending, storedMeta);
+      }
+    }
   }
   if (capturedOwner !== undefined) {
     pageTabsAccount = capturedOwner;
     return;
   }
-  const stored = safeStorageGetChecked(META_KEY);
-  const owner = stored.ok ? parseTabSyncMeta(stored.value)?.userId : undefined;
+  const owner = stored.ok ? storedMeta?.userId : undefined;
   if (owner || !stored.ok) {
     pageTabsAccount = owner || UNKNOWN_ACCOUNT;
     return;
@@ -1194,25 +1216,19 @@ async function passOnce(s: Session, mayRetry: boolean): Promise<void> {
     const signedInAs = markerAccount(signedIn.value);
     if (signedInAs !== s.userId && !waiting.some((m) => markerAccount(m) === signedInAs && signedInAs !== '')) return;
     if (recordDepartures([], s.host).left > 0) return;
-    // The switch was prepared before the marks existed.
-    if (s.pending) {
-      const marked = loadTabSyncMeta();
-      const previous = carryForeignMarks(s.pending.previousMeta, marked);
-      if (marked && previous.userId === marked.userId) {
-        if (marked.heldBack) previous.heldBack = marked.heldBack;
-        else delete previous.heldBack;
-        if (marked.heldBackHashes) previous.heldBackHashes = marked.heldBackHashes;
-        else delete previous.heldBackHashes;
-        if (marked.signedOut) previous.signedOut = true;
-      }
-      s.pending.previousMeta = previous;
-    }
   } else if (markerAccount(signedIn.value) !== s.userId) {
     // Another account signed in on this browser since: this page's account
     // no longer owns the tabs.
     return;
   }
   if (bootTabsSnapshot && !stampLoadedDepartureHashes(bootTabsSnapshot)) return;
+  if (s.pending) {
+    // Reconcile pending switch metadata from the authoritative stored state on
+    // both paths (whether or not queued departures ran here), adopting foreign
+    // owners and hashes together so a stale owner is never paired with a newer
+    // baseline.
+    reconcilePendingFromMeta(s.pending, loadTabSyncMeta());
+  }
   // Until the marker names this account, a later load would record the
   // previous one's departure again, over this account's work.
   if (markerAccount(signedIn.value) !== s.userId && !safeStorageSetChecked(SIGNED_IN_KEY, newMarker(s.userId))) return;
