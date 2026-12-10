@@ -100,7 +100,10 @@ export const SENSOR_PROFILES = Object.freeze([
     category: 'open-optical',
     noradIds: [41335, 43437, 100690],
     namePatterns: ['^SENTINEL-3[A-Z]$'],
-    footprint: { kind: 'nadir-swath', swathKm: 1270 },
+    // OLCI's 1270 km swath is tilted 12.2 degrees west, reaching about 340 km
+    // east of the track and 930 km west. The band is the east half mirrored, so
+    // it never claims a point the camera cannot see.
+    footprint: { kind: 'nadir-swath', swathKm: 670 },
     resolutionM: 300,
     daylight: true,
     archive: 'sentinel-3-olci',
