@@ -390,6 +390,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       let secretCopyGeneration = 0;
       let legacyDigestPending = false;
       let legacyDigestConversionInFlight = false;
+      let flushPendingDigestSaveBeforeTrial: (() => Promise<void>) | null = null;
       // Channels whose connect save has not been stored yet (#10976).
       const pendingConnects = new Set<ChannelType>();
 
@@ -531,6 +532,11 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
               trialStatusEl.className = 'us-notif-trial-status';
               trialStatusEl.textContent = '';
               try {
+                // Flush any debounced digest/timezone edit before starting the trial so
+                // an abort-time flush from the entitlement re-render cannot overwrite
+                // the trial's daily mode with stale realtime form state.
+                await flushPendingDigestSaveBeforeTrial?.();
+                if (signal.aborted || getCurrentClerkUser()?.id !== renderedUserId) return;
                 const res = await lifecycle.startDigestTrialForUser(renderedUserId, 'settings');
                 if (signal.aborted || getCurrentClerkUser()?.id !== renderedUserId) return;
                 if (res.ok) {
@@ -1999,6 +2005,20 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           sendDigestSettingsNow();
         }, 800);
         digestFlushNow = sendDigestSettingsNow;
+      };
+
+      flushPendingDigestSaveBeforeTrial = async () => {
+        if (digestDebounceTimer === null) return;
+        clearTimeout(digestDebounceTimer);
+        digestDebounceTimer = null;
+        const flushFn = digestFlushNow ?? sendDigestSettingsNow;
+        digestFlushNow = null;
+        try {
+          await flushFn(true);
+        } catch {
+          // Already logged by fireForgetSave; still proceed with trial start
+          // now that the stale timer cannot fire after the trial commits.
+        }
       };
 
       // A pending debounced autosave is the user's last edit: dropping it on

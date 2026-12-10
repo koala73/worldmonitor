@@ -31303,7 +31303,7 @@ body.map-width-resizing {
   padding: 6px 12px;
   border: none;
   border-radius: var(--radius-sm);
-  background: var(--green);
+  background: var(--green-text, var(--green));
   color: var(--bg);
   font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);

@@ -175,7 +175,7 @@ export type MyDigestTrialStatus =
   | { state: "signed_out" }
   // No users row yet (a new account mid-signup): the client keeps the offer.
   | { state: "unknown" }
-  | { state: "eligible"; cohort?: "treatment" | "holdout" }
+  | { state: "eligible"; cohort?: "treatment" | "holdout"; lifecycleActive?: boolean }
   | { state: "active" | "ended"; endsAt: number }
   | { state: "ineligible"; reason: Exclude<DigestTrialIneligibleReason, "TRIAL_ALREADY_USED"> };
 
@@ -183,9 +183,9 @@ export type MyDigestTrialStatus =
  * What the S0 email's start-trial link (and Settings trial CTA) should show.
  * An account that already has a trial sees its dates instead of a second offer
  * that the mutation would refuse. Email verification is left to
- * `startDigestTrial` and the overlay. When eligible, `cohort` is included if
- * the account is enrolled in the signup lifecycle experiment so Settings can
- * keep the holdout arm clean while the experiment is running.
+ * `startDigestTrial` and the overlay. When eligible, `cohort` and
+ * `lifecycleActive` are included so Settings keeps both `holdout` and
+ * not-yet-enrolled accounts out of the CTA while the experiment is live.
  */
 export const getMyDigestTrialStatus = query({
   args: {},
@@ -200,9 +200,14 @@ export const getMyDigestTrialStatus = query({
         .query("lifecycleEnrollments")
         .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
         .first();
-      return enrollment
-        ? { state: "eligible", cohort: enrollment.cohort }
-        : { state: "eligible" };
+      const lifecycleActive =
+        process.env.LIFECYCLE_EMAILS_ENABLED === "true" &&
+        now >= Math.max(DEFAULT_LIFECYCLE_LAUNCH_CUTOFF_MS, getLifecycleLaunchCutoffMs());
+      return {
+        state: "eligible",
+        ...(enrollment ? { cohort: enrollment.cohort } : {}),
+        ...(lifecycleActive ? { lifecycleActive: true } : {}),
+      };
     }
     if (eligibility.reason === "ACCOUNT_PRE_LAUNCH") {
       // isDigestTrialEligible also says pre-launch when the users row is

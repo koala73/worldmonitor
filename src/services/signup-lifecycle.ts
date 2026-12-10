@@ -307,7 +307,9 @@ export async function canOfferSettingsDigestTrial(userId: string): Promise<boole
       }),
     ]);
     if (!status || status.state !== 'eligible') return false;
-    return status.cohort !== 'holdout';
+    if (status.cohort === 'holdout') return false;
+    if (status.lifecycleActive === true && status.cohort !== 'treatment') return false;
+    return true;
   } catch (error) {
     console.warn('[signup-lifecycle] failed to check settings digest trial eligibility', error);
     return false;
