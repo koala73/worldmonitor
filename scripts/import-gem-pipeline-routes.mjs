@@ -149,18 +149,47 @@ export function endpointErrorKm(lines, start, end) {
 }
 
 /**
+ * Shortest distance (km) from point `p` ([lon, lat]) to segment `a -> b`.
+ * @param {[number, number]} p
+ * @param {[number, number]} a
+ * @param {[number, number]} b
+ */
+function pointToSegmentKm(p, a, b) {
+  const cosLat = Math.cos((p[1] * Math.PI) / 180);
+  const dx = (b[0] - a[0]) * cosLat;
+  const dy = b[1] - a[1];
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return haversineKm(p, a);
+  const t = Math.max(0, Math.min(1, (((p[0] - a[0]) * cosLat) * dx + (p[1] - a[1]) * dy) / len2));
+  return haversineKm(p, [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+}
+
+/**
  * How far the registry end points sit from the route itself: the distance from each registry
- * end point to the nearest route vertex, worse of the two. Unlike endpointErrorKm this does not
- * depend on which line of a multi-line route an end point falls on.
+ * end point to the nearest point on any route segment, worse of the two. Measuring against
+ * segments (not only vertices) ensures a simplified straight stretch passing through a
+ * registry end point still reports zero reach error.
  * @param {Array<Array<[number, number]>>} lines
  * @param {{lat:number,lon:number}} start @param {{lat:number,lon:number}} end
  */
 export function routeReachKm(lines, start, end) {
-  const pts = lines.flat();
-  if (!pts.length) return Infinity;
+  let hasPoint = false;
+  for (const l of lines) { if (l.length) { hasPoint = true; break; } }
+  if (!hasPoint) return Infinity;
   const near = (/** @type {{lat:number,lon:number}} */ p) => {
+    /** @type {[number, number]} */
+    const pt = [p.lon, p.lat];
     let best = Infinity;
-    for (const q of pts) best = Math.min(best, haversineKm([p.lon, p.lat], q));
+    for (const l of lines) {
+      if (l.length === 1) {
+        best = Math.min(best, haversineKm(pt, l[0]));
+      } else {
+        for (let i = 1; i < l.length; i++) {
+          const d = pointToSegmentKm(pt, l[i - 1], l[i]);
+          if (d < best) best = d;
+        }
+      }
+    }
     return best;
   };
   return Math.max(near(start), near(end));

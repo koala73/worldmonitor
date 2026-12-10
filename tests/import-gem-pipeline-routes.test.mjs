@@ -221,6 +221,25 @@ describe('curated route reach', () => {
     assert.ok(endpointErrorKm(lines, { lat: 10, lon: 20 }, { lat: 11.5, lon: 22 }) > 100);
   });
 
+  test('reach is measured to published segments so a simplified straight stretch through an endpoint still passes', () => {
+    const f = {
+      type: 'Feature',
+      properties: { ProjectID: 'PSEG', PipelineName: 'Long Straight', SegmentName: '', RouteAccuracy: 'high', LengthMergedKm: '660' },
+      geometry: { type: 'LineString', coordinates: [[0, 0], [2, 0], [4, 0], [4, 2]] },
+    };
+    const regEntry = entry({
+      id: 'long-straight',
+      name: 'Long Straight',
+      lengthKm: 660,
+      startPoint: { lat: 0, lon: 2 },
+      endPoint: { lat: 2, lon: 4 },
+    });
+    const { routes, stats, overrideChecks } = matchRoutes([f], [regEntry], { 'long-straight': ['PSEG'] });
+    assert.equal(stats.overrideTooFar, 0);
+    assert.ok(routes['long-straight'], 'route retained even after collinear vertex (2,0) is simplified away');
+    assert.equal(overrideChecks['long-straight'].endErrKm, 0);
+  });
+
   test('rejects a route when compaction prunes the short segment reaching a registry end point', () => {
     /** @type {Array<Array<[number, number]>>} */
     const coords = Array.from({ length: 31 }, (_, i) => [[i + 1, 0], [i + 1, 1]]);
