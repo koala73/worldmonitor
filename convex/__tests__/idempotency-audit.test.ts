@@ -226,8 +226,8 @@ describe("idempotency audit: sending the same event twice matches sending it onc
     // First run sends and marks sent
     await t.action((internal as any).apiPlanLimitEmails.sendDuePlanLimitEmails, { now, live: true });
     expect(resend.delivered).toHaveLength(1);
-    expect(resend.delivered[0]?.idempotencyKey).toBe(
-      `api-plan-limit/${String(evalResult.noticeId)}/0/over_limit/1200`,
+    expect(resend.delivered[0]?.idempotencyKey).toMatch(
+      new RegExp(`^api-plan-limit/${String(evalResult.noticeId).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/0/[0-9a-f]{24}$`),
     );
 
     // Simulate a crash between send and markEmailStatus (notice still pending, lastEmailedAt unset) and run again

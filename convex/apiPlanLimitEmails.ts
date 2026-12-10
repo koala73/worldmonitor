@@ -124,6 +124,12 @@ function noticeHtml(notice: NoticeEmailRow): string {
 </div>`;
 }
 
+async function deliveryPayloadHash(to: string, subject: string, html: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`${to}\0${subject}\0${html}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 // Shared helper re-checks suppression at send time (getNoticeRecipient
 // already filters, so this only closes the read-to-send race).
 async function sendEmail(
@@ -241,13 +247,16 @@ export const sendDuePlanLimitEmails = internalAction({
         continue;
       }
       try {
+        const subject = noticeSubject(notice);
+        const html = noticeHtml(notice);
+        const payloadHash = await deliveryPayloadHash(recipient.email, subject, html);
         const sent = await sendEmail(
           ctx,
           apiKey,
           recipient.email,
-          noticeSubject(notice),
-          noticeHtml(notice),
-          `api-plan-limit/${String(notice._id)}/${notice.lastEmailedAt ?? 0}/${notice.state}/${notice.usage}`,
+          subject,
+          html,
+          `api-plan-limit/${String(notice._id)}/${notice.lastEmailedAt ?? 0}/${payloadHash}`,
         );
         await ctx.runMutation(
           (internal as any).apiPlanLimitNotices.markEmailStatus,
