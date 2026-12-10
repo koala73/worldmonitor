@@ -47,6 +47,8 @@ Each case has a convex-test regression in `convex/__tests__/accountDeletion.test
 
 Erasure cannot stop a producer that already holds the address. It can only delete what exists when it runs. The producer is the one party that knows a write happened after that point, so it has to check, when it records the write, that the subject still exists, and undo the write if not. The delete is idempotent, so compensating on every path costs at most a redundant 404.
 
+Scheduling the delete is not the same as deleting the contact. `deleteResendContactForErasure` retries transient failures, but after a permanent failure or its last retry it logs `account_deletion_resend_contact_failed` and stops, and the contact stays. That log line is the only signal; the runbook's recovery is to fix the cause and re-run the command that scheduled the delete.
+
 ## Prevention
 
 - Any new code that creates a Resend contact, or another provider record keyed by a person's address, must answer: what happens if erasure runs between loading the address and the provider call landing? Add the same source-row check at the write's commit point, on its success and rejection paths.
