@@ -2025,7 +2025,7 @@ const SEED_META = {
     activationKey: 'seed-activated:sanctions:changes',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 9352, activationKey: 'seed-activated:sanctions:changes' },
   },
-  radiationWatch:      { key: 'seed-meta:radiation:observations',             maxStaleMin: 30 },
+  radiationWatch:      { key: 'seed-meta:radiation:observations',             maxStaleMin: 45 }, // 3x the 15-min cron: one late tick must not page
   groceryBasket:       { key: 'seed-meta:economic:grocery-basket',            maxStaleMin: 10080 }, // weekly seed; 10080 = 7 days
   bigmac:              { key: 'seed-meta:economic:bigmac',                    maxStaleMin: 10080 }, // weekly seed; 10080 = 7 days
   fuelPrices:          { key: 'seed-meta:economic:fuel-prices',               maxStaleMin: 11520 }, // weekly cron (Tue 06:00 UTC); 8d = one run plus a day of grace, still under the 10d CACHE_TTL. Exactly 7d expired as each run started (WORLDMONITOR-1DG)
