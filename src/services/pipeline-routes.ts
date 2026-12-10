@@ -197,28 +197,28 @@ export function resolvePipelineRoutes<T extends { id: string; points: Array<[num
     return pipelines.map((p) => ({ ...p, approximate: false }));
   }
   const byId = new Map(pipelines.map((p) => [p.id, p]));
-  // Curated route id -> its sections drawn on their own because their badge differs.
-  const splitOff = new Map<string, PipelineRouteSection[]>();
+  const ownSectionRoutes = new Map<string, PipelineRoute>();
+  const sectionsDrawnSeparately = new Map<string, PipelineRouteSection[]>();
   for (const p of pipelines) {
     const curatedId = routeSet.duplicates[p.id];
-    const curated = curatedId ? byId.get(curatedId) : undefined;
-    const section = curatedId ? routeSet.routes[curatedId]?.sections?.[p.id] : undefined;
-    if (!curated || !section || p.badge === curated.badge) continue;
-    splitOff.set(curatedId!, [...(splitOff.get(curatedId!) ?? []), section]);
+    if (!curatedId) continue;
+    const curated = byId.get(curatedId);
+    const curatedRoute = routeSet.routes[curatedId];
+    const section = curatedRoute?.sections?.[p.id];
+    if (!curated || !curatedRoute || !section || p.badge === curated.badge) continue;
+    ownSectionRoutes.set(p.id, { accuracy: section.accuracy, lines: curatedRoute.lines.slice(section.start, section.end) });
+    sectionsDrawnSeparately.set(curatedId, [...(sectionsDrawnSeparately.get(curatedId) ?? []), section]);
   }
   return pipelines.flatMap((p) => {
     const curatedId = routeSet.duplicates[p.id];
     if (curatedId && byId.has(curatedId)) {
-      const curatedRoute = routeSet.routes[curatedId];
-      const section = curatedRoute?.sections?.[p.id];
-      if (!section || !splitOff.get(curatedId)?.includes(section)) return [];
-      return withRoute(p, { accuracy: section.accuracy, lines: curatedRoute!.lines.slice(section.start, section.end) });
+      const own = ownSectionRoutes.get(p.id);
+      return own ? withRoute(p, own) : [];
     }
     const route = routeSet.routes[p.id];
-    const split = splitOff.get(p.id);
+    const split = sectionsDrawnSeparately.get(p.id);
     if (!route || !split) return withRoute(p, route);
     const lines = route.lines.filter((_, i) => !split.some((s) => i >= s.start && i < s.end));
-    // Every line belongs to a section drawn on its own; drawing a straight line instead would be wrong.
     if (!lines.length) return [];
     return withRoute(p, { ...route, lines });
   });
