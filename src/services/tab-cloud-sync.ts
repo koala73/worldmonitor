@@ -983,7 +983,8 @@ async function runPass(s: Session): Promise<void> {
   s.running = true;
   try {
     await passOnce(s, true);
-    if (isCurrent(s)) s.reconnects = 0;
+    // A pass can schedule a reconnect and return after disconnecting.
+    if (isCurrent(s) && s.transport) s.reconnects = 0;
   } catch (err) {
     fail(s, 'error', err);
   } finally {
@@ -1128,6 +1129,7 @@ async function passOnce(s: Session, mayRetry: boolean): Promise<void> {
     if (!isCurrent(s)) return;
     if (!outcome.ok) {
       if (outcome.reason === 'WRONG_ACCOUNT') fail(s, 'wrong-account');
+      else if (outcome.reason === 'UNAUTHENTICATED') fail(s, 'error');
       // RATE_LIMITED: the edits are still unsynced by hash; the next tick resends them.
       return;
     }

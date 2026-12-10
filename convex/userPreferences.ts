@@ -496,7 +496,7 @@ export const syncDashboardTabs = mutation({
   },
   handler: async (ctx, args): Promise<SyncDashboardTabsResult> => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new ConvexError({ kind: "UNAUTHENTICATED" });
+    if (!identity) return { ok: false, reason: "UNAUTHENTICATED" };
     const userId = identity.subject;
     if (args.expectedUserId !== userId) return { ok: false, reason: "WRONG_ACCOUNT" };
     await assertAccountWritable(ctx, userId);

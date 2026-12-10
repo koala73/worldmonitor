@@ -69,5 +69,6 @@ export type DashboardTabChangeResult =
 
 export type SyncDashboardTabsResult =
   | { ok: true; results: DashboardTabChangeResult[] }
+  | { ok: false; reason: 'UNAUTHENTICATED' }
   | { ok: false; reason: 'WRONG_ACCOUNT' }
   | { ok: false; reason: 'RATE_LIMITED'; limit: number; reset: number };

@@ -493,6 +493,39 @@ describe('tab sync driver', () => {
     assert.deepEqual(stopped, ['error'], 'three failures in a row');
   });
 
+  it('backs off and stops after repeated unauthenticated sync results', async () => {
+    mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    __setTabSyncTransportForTests(async (userId) => {
+      server.nextResult = { ok: false, reason: 'UNAUTHENTICATED' };
+      return server.transport(userId);
+    });
+    const stopped: string[] = [];
+    const host = new FakeHost({ activeTabId: 'tab-a-1', tabs: [tab('tab-a-1')] });
+    signIn('user_a', host, (reason) => stopped.push(reason));
+    await settle();
+    assert.equal(server.calls.length, 1);
+    assert.equal(server.listeners.size, 0, 'drops the subscription on auth loss');
+
+    mock.timers.tick(15_000);
+    await settle();
+    assert.equal(server.calls.length, 2);
+
+    mock.timers.tick(59_999);
+    await settle();
+    assert.equal(server.calls.length, 2, 'the second reconnect waits a full minute');
+    assert.deepEqual(stopped, []);
+
+    mock.timers.tick(1);
+    await settle();
+    assert.equal(server.calls.length, 3);
+    assert.deepEqual(stopped, ['error']);
+
+    mock.timers.tick(120_000);
+    await settle();
+    assert.equal(server.calls.length, 3, 'no periodic pushes after stopping');
+    assert.equal(server.rows.size, 0);
+  });
+
   it('an auth handshake that is not ready is retried, not latched off', async () => {
     mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
     let attempts = 0;
