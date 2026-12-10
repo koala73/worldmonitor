@@ -316,6 +316,53 @@ export async function canOfferSettingsDigestTrial(userId: string): Promise<boole
   }
 }
 
+export interface D0ModalDeferRetryOptions {
+  shouldAbort: () => boolean;
+  isBlocked: () => boolean;
+  onReady: () => void;
+  pollMs?: number;
+  deadlineMs?: number;
+  now?: () => number;
+}
+
+/**
+ * Polls until blocking modals/overlays close (up to `deadlineMs`), then invokes
+ * `onReady` once. Cancels cleanly if `shouldAbort()` becomes true (account switch,
+ * entitlement change, D0 prompt reserved from toast, or teardown) or when the
+ * returned cleanup function is called.
+ */
+export function scheduleD0ModalCloseRetry(options: D0ModalDeferRetryOptions): () => void {
+  const pollMs = options.pollMs ?? 300;
+  const deadlineMs = options.deadlineMs ?? 60_000;
+  const now = options.now ?? Date.now;
+  const deadline = now() + deadlineMs;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let stopped = false;
+
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+
+  timer = setInterval(() => {
+    if (stopped) return;
+    if (now() > deadline || options.shouldAbort()) {
+      stop();
+      return;
+    }
+    if (!options.isBlocked()) {
+      stop();
+      options.onReady();
+    }
+  }, pollMs);
+
+  return stop;
+}
+
 export function isCheckoutOrProFlow(
   loc: Pick<Location, 'pathname' | 'search'> = typeof window !== 'undefined'
     ? window.location

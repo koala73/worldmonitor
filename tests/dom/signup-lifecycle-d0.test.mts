@@ -20,6 +20,7 @@ import {
   loadDigestTrialNotice,
   markD0Action,
   markD0Shown,
+  scheduleD0ModalCloseRetry,
   startDigestTrialForUser,
   type StartDigestTrialResult,
 } from '@/services/signup-lifecycle';
@@ -718,5 +719,95 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
       email: 'verified@worldmonitor-qa.io',
       emailVerified: true,
     });
+  });
+
+  it('defers D0 retry until blocking modal closes, and aborts on prompt reservation, account/eligibility change, deadline, or teardown', () => {
+    vi.useFakeTimers();
+
+    // 1. Retries once when the blocking modal closes.
+    let modalOpen = true;
+    const onReady1 = vi.fn();
+    const cancel1 = scheduleD0ModalCloseRetry({
+      shouldAbort: () => false,
+      isBlocked: () => modalOpen,
+      onReady: onReady1,
+      pollMs: 300,
+      deadlineMs: 60_000,
+    });
+    vi.advanceTimersByTime(900);
+    expect(onReady1).not.toHaveBeenCalled();
+    modalOpen = false;
+    vi.advanceTimersByTime(300);
+    expect(onReady1).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1_000);
+    expect(onReady1).toHaveBeenCalledTimes(1);
+    cancel1();
+
+    // 2. Cancels when D0 prompt is reserved from FollowConfirmToast.
+    _resetD0PromptDecisionForTests();
+    let blocked2 = true;
+    const onReady2 = vi.fn();
+    scheduleD0ModalCloseRetry({
+      shouldAbort: () => getD0PromptDecision() === 'will-open',
+      isBlocked: () => blocked2,
+      onReady: onReady2,
+      pollMs: 300,
+      deadlineMs: 60_000,
+    });
+    const reservation = reserveD0Prompt();
+    expect(reservation).not.toBeNull();
+    vi.advanceTimersByTime(300);
+    blocked2 = false;
+    vi.advanceTimersByTime(600);
+    expect(onReady2).not.toHaveBeenCalled();
+    _resetD0PromptDecisionForTests();
+
+    // 3. Cancels when account changes or eligibility is lost while waiting.
+    let activeUser = 'user-a';
+    let blocked3 = true;
+    const onReady3 = vi.fn();
+    scheduleD0ModalCloseRetry({
+      shouldAbort: () => activeUser !== 'user-a',
+      isBlocked: () => blocked3,
+      onReady: onReady3,
+      pollMs: 300,
+      deadlineMs: 60_000,
+    });
+    activeUser = 'user-b';
+    vi.advanceTimersByTime(300);
+    blocked3 = false;
+    activeUser = 'user-a';
+    vi.advanceTimersByTime(600);
+    expect(onReady3).not.toHaveBeenCalled();
+
+    // 4. Cancels cleanly on teardown before modal closes.
+    let blocked4 = true;
+    const onReady4 = vi.fn();
+    const cancel4 = scheduleD0ModalCloseRetry({
+      shouldAbort: () => false,
+      isBlocked: () => blocked4,
+      onReady: onReady4,
+      pollMs: 300,
+      deadlineMs: 60_000,
+    });
+    cancel4();
+    blocked4 = false;
+    vi.advanceTimersByTime(900);
+    expect(onReady4).not.toHaveBeenCalled();
+
+    // 5. Stops polling after deadline elapses.
+    let blocked5 = true;
+    const onReady5 = vi.fn();
+    scheduleD0ModalCloseRetry({
+      shouldAbort: () => false,
+      isBlocked: () => blocked5,
+      onReady: onReady5,
+      pollMs: 300,
+      deadlineMs: 1_000,
+    });
+    vi.advanceTimersByTime(1_500);
+    blocked5 = false;
+    vi.advanceTimersByTime(600);
+    expect(onReady5).not.toHaveBeenCalled();
   });
 });

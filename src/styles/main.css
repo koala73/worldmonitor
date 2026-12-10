@@ -31291,11 +31291,11 @@ body.map-width-resizing {
 }
 
 .us-notif-trial-status--ok {
-  color: var(--green);
+  color: var(--green-text, var(--green));
 }
 
 .us-notif-trial-status--error {
-  color: var(--red);
+  color: var(--red-text, var(--red));
 }
 
 .us-notif-trial-cta {

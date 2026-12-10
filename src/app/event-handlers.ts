@@ -106,6 +106,7 @@ import {
   trackGateHit,
   trackLayoutCustomized,
 } from '@/services/analytics';
+import { scheduleD0ModalCloseRetry } from '@/services/signup-lifecycle';
 import { getLastViewedCountry } from '@/services/soft-wall';
 import { followCountryWithRetry, SoftWallController } from './soft-wall-controller';
 import {
@@ -434,7 +435,7 @@ export class EventHandlerManager implements AppModule {
   private d0EvaluatedUserIds = new Set<string>();
   private readonly softWallController: SoftWallController;
   private d0InFlightUserIds = new Set<string>();
-  private d0ModalDeferTimer: number | null = null;
+  private cancelD0ModalDeferRetry: (() => void) | null = null;
   private authSessionGen = 0;
   private lastAuthUserId: string | null = null;
   private proGateUnsubscribers: Array<() => void> = [];
@@ -1360,38 +1361,30 @@ export class EventHandlerManager implements AppModule {
   }
 
   private clearD0ModalDeferTimer(): void {
-    if (this.d0ModalDeferTimer !== null) {
-      window.clearInterval(this.d0ModalDeferTimer);
-      this.d0ModalDeferTimer = null;
-    }
+    this.cancelD0ModalDeferRetry?.();
+    this.cancelD0ModalDeferRetry = null;
   }
 
   private scheduleD0RetryAfterModalClose(userId: string): void {
     this.clearD0ModalDeferTimer();
-    const deadline = Date.now() + 60_000;
-    this.d0ModalDeferTimer = window.setInterval(() => {
-      if (
+    this.cancelD0ModalDeferRetry = scheduleD0ModalCloseRetry({
+      shouldAbort: () =>
         this.ctx.isDestroyed ||
-        Date.now() > deadline ||
         getAuthState().user?.id !== userId ||
         isEntitled() ||
         getD0PromptDecision() === 'will-open' ||
-        this.d0EvaluatedUserIds.has(userId)
-      ) {
-        this.clearD0ModalDeferTimer();
-        return;
-      }
-      if (
-        !isModalOpen(document) &&
-        !isPasskeyOfferPresent(document) &&
-        !isSignupLifecycleOverlayPresent(document)
-      ) {
-        this.clearD0ModalDeferTimer();
+        this.d0EvaluatedUserIds.has(userId),
+      isBlocked: () =>
+        isModalOpen(document) ||
+        isPasskeyOfferPresent(document) ||
+        isSignupLifecycleOverlayPresent(document),
+      onReady: () => {
+        this.cancelD0ModalDeferRetry = null;
         void this.maybeOpenD0LifecycleOverlay().catch((err) => {
           console.warn('[signup-lifecycle] deferred D0 prompt evaluation failed', err);
         });
-      }
-    }, 300);
+      },
+    });
   }
 
   private async maybeOpenD0LifecycleOverlay(): Promise<void> {
