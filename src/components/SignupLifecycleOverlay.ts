@@ -365,11 +365,10 @@ export function mountSignupLifecycleOverlay(
   const getCountryLabel = (code: string): string =>
     CURATED_COUNTRIES[code]?.name ?? iso2ToCountryName(code);
   const getSelectedCountryName = (): string => getCountryLabel(selectedCountryCode);
-  const getSelectedBeatLabel = (): string => getBeat(selectedBeatId)?.label ?? selectedBeatId;
   const hasCountryFollow = typeof options.deps.followCountry === 'function';
   const getPrimaryCtaLabel = (): string => {
     if (activeFocusTab === 'beats' && hasBeatFollow) {
-      return `Start 7-day ${getSelectedBeatLabel()} Pro Daily Brief (Free, auto-stops, no card)`;
+      return 'Start 7-day Pro Daily Brief (Free, auto-stops, no card)';
     }
     return hasCountryFollow
       ? `Start 7-day Pro Daily Brief for ${getSelectedCountryName()} (Free, auto-stops, no card)`
@@ -679,10 +678,14 @@ export function mountSignupLifecycleOverlay(
       };
 
       const handleFollowBeat = (id: BeatId): Promise<void> => {
-        updateSelectedBeat(id);
-        if (closed || followedBeatsSet.has(id)) return Promise.resolve();
+        if (closed || followedBeatsSet.has(id)) {
+          updateSelectedBeat(id);
+          return Promise.resolve();
+        }
         const existing = inFlightBeats.get(id);
         if (existing) return existing;
+        const prevBeatId = selectedBeatId;
+        updateSelectedBeat(id);
         const seq = ++beatSeq;
         const beatLabel = getBeat(id)?.label ?? id;
         const chipBtn = beatChipMap.get(id);
@@ -708,11 +711,14 @@ export function mountSignupLifecycleOverlay(
             }
             if (seq === beatSeq) {
               followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
-              followStatus.textContent = `${beatLabel} added to your beats.`;
+              followStatus.textContent = `${beatLabel} saved to your beats.`;
             }
             void options.deps.markAction?.('country_followed');
           } else {
             if (chipBtn && !followedBeatsSet.has(id)) chipBtn.disabled = false;
+            if (selectedBeatId === id) {
+              updateSelectedBeat(prevBeatId);
+            }
             if (seq !== beatSeq) return;
             if (res.reason === 'FREE_CAP') {
               followStatus.className = 'wm-lifecycle-status wm-lifecycle-status--warn';

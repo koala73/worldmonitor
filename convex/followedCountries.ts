@@ -1032,6 +1032,12 @@ export const addBeat = mutation({
 
     const tier = await readEntitlementTier(ctx, userId);
     const limit = tier >= 1 ? PAID_BEAT_LIMIT : FREE_TIER_BEAT_LIMIT;
+    // Serialize concurrent first-time beat writes for this user against the
+    // pre-seeded shard row (same OCC pattern as followCountry).
+    const shard = await ctx.db
+      .query("followedCountriesShards")
+      .withIndex("by_shard", (q) => q.eq("shardId", userIdToShard(userId)))
+      .first();
     const { rows, beats } = await readUserBeatRows(ctx, userId);
 
     if (beats.includes(beatId)) {
@@ -1051,6 +1057,7 @@ export const addBeat = mutation({
 
     const next = [...beats, beatId];
     await persistUserBeats(ctx, userId, rows, next);
+    if (shard) await touchShard(ctx, shard);
     return { ok: true, beats: next, count: next.length };
   },
 });
@@ -1101,6 +1108,10 @@ export const mergeAnonymousBeats = mutation({
 
     const tier = await readEntitlementTier(ctx, userId);
     const limit = tier >= 1 ? PAID_BEAT_LIMIT : FREE_TIER_BEAT_LIMIT;
+    const shard = await ctx.db
+      .query("followedCountriesShards")
+      .withIndex("by_shard", (q) => q.eq("shardId", userIdToShard(userId)))
+      .first();
     const { rows, beats: existing } = await readUserBeatRows(ctx, userId);
 
     const merged = [...existing];
@@ -1118,6 +1129,7 @@ export const mergeAnonymousBeats = mutation({
 
     if (kept > 0 || rows.length > 1) {
       await persistUserBeats(ctx, userId, rows, merged);
+      if (shard) await touchShard(ctx, shard);
     }
     return { kept, dropped, beats: merged };
   },

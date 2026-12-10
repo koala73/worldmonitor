@@ -1125,8 +1125,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           </div>
           <div class="ai-flow-section-label" style="margin-top:8px">Global beats</div>
           <div class="ai-flow-toggle-desc" style="margin-bottom:6px">${isPro
-            ? 'Follow any of the 6 global intelligence beats for your daily briefs and alerts.'
-            : `Follow ${FREE_TIER_BEAT_LIMIT} global intelligence beat free alongside up to ${caps.maxCountries} countries. Pro unlocks all ${FLAGSHIP_BEATS.length} beats.`}</div>
+            ? 'Save any of the 6 global intelligence beats you monitor (beat-scoped briefs and alerts roll out next).'
+            : `Save ${FREE_TIER_BEAT_LIMIT} global intelligence beat free alongside up to ${caps.maxCountries} countries. Pro unlocks all ${FLAGSHIP_BEATS.length} beats.`}</div>
           <div class="us-notif-beats-chips" id="usNotifBeatChips">
             ${FLAGSHIP_BEATS.map((beat) => `<button type="button" class="us-notif-beat-chip" data-notif-beat="${escapeHtml(beat.id)}" aria-pressed="false" title="${escapeHtml(beat.tagline)}">${escapeHtml(beat.label)}</button>`).join('')}
           </div>

@@ -37,14 +37,14 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     });
 
     const startBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
-    expect(startBtn.textContent).toContain('Energy & Oil/Gas');
+    expect(startBtn.textContent).toContain('Start 7-day Pro Daily Brief');
 
     // Click Shipping & Chokepoints chip
     const shippingChip = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-beat="shipping"]')!;
     shippingChip.click();
     await vi.waitFor(() => {
       expect(followBeat).toHaveBeenCalledWith('shipping');
-      expect(startBtn.textContent).toContain('Shipping & Chokepoints');
+      expect(startBtn.getAttribute('data-lifecycle-selected-beat')).toBe('shipping');
     });
 
     // Click primary CTA -> starts D0 trial without calling followCountry
@@ -83,11 +83,12 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     expect(startBtn.textContent).toContain('Iran');
     expect(handle.element.querySelector<HTMLElement>('[data-lifecycle-pane="countries"]')?.hidden).toBe(false);
 
-    // Switch to Beats tab and click a beat that returns FREE_CAP
+    // Switch to Beats tab and click a beat that returns FREE_CAP — selection rolls back to 'energy'
     handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-focus-tab="beats"]')!.click();
     handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-beat="cyber"]')!.click();
     await vi.waitFor(() => {
       expect(handle.element.textContent).toContain('Free accounts can follow 1 global beat');
+      expect(startBtn.getAttribute('data-lifecycle-selected-beat')).toBe('energy');
     });
     handle.close();
   });
