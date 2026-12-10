@@ -390,6 +390,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       let secretCopyGeneration = 0;
       let legacyDigestPending = false;
       let legacyDigestConversionInFlight = false;
+      const inFlightSaves = new Set<Promise<unknown>>();
       let flushPendingDigestSaveBeforeTrial: (() => Promise<void>) | null = null;
       // Channels whose connect save has not been stored yet (#10976).
       const pendingConnects = new Set<ChannelType>();
@@ -1283,7 +1284,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       }
 
       function fireForgetSave(p: Promise<unknown>, label: string): void {
-        void p.catch((err) => {
+        const tracked = p.catch((err) => {
           if (signal.aborted) return;
           // Legacy set-alert-rules can still hit INCOMPATIBLE_DELIVERY (e.g.
           // sensitivity save against an existing realtime row). Surface the
@@ -1297,7 +1298,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             return;
           }
           console.warn(`[notifications] ${label} failed (not saved):`, err);
+        }).finally(() => {
+          inFlightSaves.delete(tracked);
         });
+        inFlightSaves.add(tracked);
       }
 
       // Run once the section shows current content: a superseded reload hands
@@ -2010,21 +2014,21 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       };
 
       flushPendingDigestSaveBeforeTrial = async () => {
-        const flushes: Promise<unknown>[] = [];
         if (alertRuleDebounceTimer !== null) {
           clearTimeout(alertRuleDebounceTimer);
           alertRuleDebounceTimer = null;
-          flushes.push(saveCurrentAlertRule({ flush: true }));
+          void saveCurrentAlertRule({ flush: true });
         }
         if (digestDebounceTimer !== null) {
           clearTimeout(digestDebounceTimer);
           digestDebounceTimer = null;
           const flushFn = digestFlushNow ?? sendDigestSettingsNow;
           digestFlushNow = null;
-          flushes.push(Promise.resolve(flushFn(true)));
+          void flushFn(true);
         }
-        if (flushes.length === 0) return;
-        await Promise.allSettled(flushes);
+        while (inFlightSaves.size > 0) {
+          await Promise.allSettled([...inFlightSaves]);
+        }
       };
 
       // A pending debounced autosave is the user's last edit: dropping it on
