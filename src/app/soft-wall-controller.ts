@@ -37,7 +37,7 @@ export interface CloudPrefsSyncModule {
 export interface SoftWallControllerDeps {
   isDestroyed: () => boolean;
   isDesktopApp: boolean;
-  openDigestTrialConfirm?: (userId: string, countryCode?: string) => void;
+  openDigestTrialConfirm?: (userId: string, countryCode?: string, source?: 's0' | 'soft_wall') => void;
   getAuthState?: () => AuthSession;
   onEntitlementChange?: typeof onEntitlementChange;
   loadFollowedCountries?: () => Promise<{
@@ -374,7 +374,7 @@ export class SoftWallController {
         showFollowConfirmToast({
           countryName: intent.countryName,
           onStartTrial: () => {
-            this.deps.openDigestTrialConfirm?.(userId, intent.countryCode);
+            this.deps.openDigestTrialConfirm?.(userId, intent.countryCode, 'soft_wall');
           },
         });
       } else if (res.reason !== 'HANDOFF_PENDING' && res.reason !== 'ENTITLEMENT_LOADING') {

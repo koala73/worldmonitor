@@ -16,10 +16,10 @@ export const SIGNUP_LIFECYCLE_OVERLAY_ID = 'wm-signup-lifecycle-overlay';
 const STYLE_ID = 'wm-signup-lifecycle-style';
 const FEATURED_COUNTRIES = ['US', 'UA', 'IR', 'IL', 'CN', 'TW'] as const;
 
-export type SignupLifecycleOverlayMode = 'd0' | 's0-confirm';
+export type SignupLifecycleOverlayMode = 'd0' | 's0-confirm' | 'soft-wall-confirm';
 
 export interface SignupLifecycleOverlayDeps {
-  startTrial: (source: 'd0' | 's0') => Promise<StartDigestTrialResult>;
+  startTrial: (source: 'd0' | 's0' | 'soft_wall') => Promise<StartDigestTrialResult>;
   followCountry?: (code: string) => Promise<FollowMutationResult>;
   markAction?: (action: LifecycleD0Action) => Promise<boolean>;
   openNotificationsSettings?: () => void;
@@ -320,7 +320,16 @@ export function mountSignupLifecycleOverlay(
   ensureStyles(doc);
 
   const isD0 = options.mode === 'd0';
-  const umamiPrefix = isD0 ? 'lifecycle-d0' : 'lifecycle-s0';
+  const trialSource: 'd0' | 's0' | 'soft_wall' = isD0
+    ? 'd0'
+    : options.mode === 'soft-wall-confirm'
+      ? 'soft_wall'
+      : 's0';
+  const umamiPrefix = isD0
+    ? 'lifecycle-d0'
+    : options.mode === 'soft-wall-confirm'
+      ? 'lifecycle-soft-wall'
+      : 'lifecycle-s0';
   let trialStarted = false;
 
   const normalizedRecent = toIso2(options.recentCountryCode);
@@ -402,7 +411,7 @@ export function mountSignupLifecycleOverlay(
   startBtn.setAttribute('data-lifecycle-selected-country', selectedCountryCode);
   startBtn.setAttribute(
     'data-umami-event',
-    isD0 ? 'lifecycle-d0-start-trial' : 'lifecycle-s0-confirm-trial',
+    isD0 ? 'lifecycle-d0-start-trial' : `${umamiPrefix}-confirm-trial`,
   );
   startBtn.textContent = getPrimaryCtaLabel();
 
@@ -645,7 +654,7 @@ export function mountSignupLifecycleOverlay(
         }
       }
       if (closed) return;
-      result = await options.deps.startTrial(isD0 ? 'd0' : 's0');
+      result = await options.deps.startTrial(trialSource);
     } catch {
       result = {
         ok: false,

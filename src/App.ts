@@ -385,7 +385,13 @@ export class App {
   private disposeDigestTrialOverlay: (() => void) | null = null;
   private digestTrialD0Reservation: D0PromptReservation | null = null;
 
-  private async openDigestTrialConfirm(userId: string, countryCode?: string): Promise<void> {
+  private async openDigestTrialConfirm(
+    userId: string,
+    countryCode?: string,
+    source: 's0' | 'soft_wall' = 's0',
+  ): Promise<void> {
+    const reservation = this.digestTrialD0Reservation ?? reserveD0Prompt();
+    this.digestTrialD0Reservation = reservation;
     if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
       this.digestTrialD0Reservation?.release();
       this.digestTrialD0Reservation = null;
@@ -396,7 +402,7 @@ export class App {
       ({ mountSignupLifecycleOverlay } = await import('@/components/SignupLifecycleOverlay'));
     } catch (err) {
       console.warn('[signup-lifecycle] failed to load trial confirmation overlay', err);
-      this.digestTrialIntent.restore();
+      if (source === 's0') this.digestTrialIntent.restore();
       this.digestTrialD0Reservation?.release();
       this.digestTrialD0Reservation = null;
       return;
@@ -410,12 +416,12 @@ export class App {
     }
     const emailVerified = getAuthState().user?.emailVerified === true;
     const overlay = mountSignupLifecycleOverlay({
-      mode: 's0-confirm',
+      mode: source === 'soft_wall' ? 'soft-wall-confirm' : 's0-confirm',
       emailVerified,
       recentCountryCode: countryCode ?? getLastViewedCountry()?.code ?? null,
       notice,
       deps: {
-        startTrial: (source) => startDigestTrialForUser(userId, source),
+        startTrial: (trialSource) => startDigestTrialForUser(userId, trialSource),
         followCountry: (code) => followCountryWithRetry(userId, code, {
           isStillActive: () => !this.state.isDestroyed && getAuthState().user?.id === userId,
         }),
@@ -1952,8 +1958,8 @@ export class App {
           console.error('[CountryBrief] Failed to open country brief:', err);
         });
       },
-      openDigestTrialConfirm: (userId, countryCode) => {
-        void this.openDigestTrialConfirm(userId, countryCode);
+      openDigestTrialConfirm: (userId, countryCode, source) => {
+        void this.openDigestTrialConfirm(userId, countryCode, source);
       },
       updateFlightSource: (adsb, military) => this.updateFlightSourceIfReady(adsb, military),
       isFreeTierFallbackActive: () => this.freeTierGate.authSettleDeadlineExceeded,
