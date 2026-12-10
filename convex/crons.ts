@@ -257,6 +257,19 @@ crons.daily(
   {},
 );
 
+// Pro Monthly → Pro Yearly switch nudges (#12150): once a day, mails active
+// $39.99 Pro Monthly subscribers at ~day 14 and ~day 25 of their first paid
+// period, at most once per (subscription, stage). Gated OFF unless
+// MONTHLY_SWITCH_NUDGE_ENABLED is "true" (after #12146's Pro Annual repricing
+// is live); with it off the scan writes nothing. 15:00 UTC gives the dunning
+// scan half an hour to finish; both take the shared Resend slot counter.
+crons.daily(
+  "monthly-switch-nudge-scan",
+  { hourUTC: 15, minuteUTC: 0 },
+  internal.payments.monthlySwitchNudges.runMonthlySwitchNudgeScan,
+  {},
+);
+
 // Checkout recovery (#4815): mails a buyer who started a Dodo checkout and
 // left before paying, 45 minutes after their last session (D1) and once more
 // 24 hours after that email (D2). Every 15 minutes so D1 lands 45 to 60 minutes after the

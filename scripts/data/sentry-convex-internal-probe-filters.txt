@@ -383,6 +383,13 @@
 *Could not find public function for 'payments/checkoutRecoveryEmails:storeCheckoutRecoveryPayload'*
 *Could not find public function for 'payments/checkoutSessionLog:countCheckoutSessions'*
 *Could not find public function for 'payments/checkoutSessionLog:recordCheckoutSessionCreated'*
+*Could not find public function for 'payments/monthlySwitchNudges:_activeSubscriptionsPage'*
+*Could not find public function for 'payments/monthlySwitchNudges:_claimMonthlySwitchNudges'*
+*Could not find public function for 'payments/monthlySwitchNudges:abandonMonthlySwitchNudgeClaim'*
+*Could not find public function for 'payments/monthlySwitchNudges:getMonthlySwitchNudgeContext'*
+*Could not find public function for 'payments/monthlySwitchNudges:markMonthlySwitchNudgeSent'*
+*Could not find public function for 'payments/monthlySwitchNudges:runMonthlySwitchNudgeScan'*
+*Could not find public function for 'payments/monthlySwitchNudges:sendMonthlySwitchNudge'*
 *Could not find public function for 'payments/passEmails:canSendPassEmail'*
 *Could not find public function for 'payments/passEmails:passReminderState'*
 *Could not find public function for 'payments/passEmails:recordPassReminderSent'*

@@ -588,6 +588,15 @@ const PERSONAL_ROW_SEEDERS: Record<
       unsubscribeUrl: null,
     },
   }),
+  monthlySwitchNudgeEmails: (ctx, userId, email, now) => ctx.db.insert("monthlySwitchNudgeEmails", {
+    dodoSubscriptionId: `sub_coverage_${userId}`,
+    userId,
+    stage: "day14",
+    status: "claimed",
+    claimedAt: now,
+    attemptAt: now,
+    email,
+  }),
 };
 
 const SEEDED_PERSONAL_TABLES = PERSONAL_DELETE_TABLES.filter((table) => table !== "users");

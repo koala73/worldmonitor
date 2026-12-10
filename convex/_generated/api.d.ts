@@ -107,6 +107,8 @@ import type * as payments_checkoutRateLimitAlarm from "../payments/checkoutRateL
 import type * as payments_checkoutRecoveryEmailCopy from "../payments/checkoutRecoveryEmailCopy.js";
 import type * as payments_checkoutRecoveryEmails from "../payments/checkoutRecoveryEmails.js";
 import type * as payments_checkoutSessionLog from "../payments/checkoutSessionLog.js";
+import type * as payments_monthlySwitchNudgeCopy from "../payments/monthlySwitchNudgeCopy.js";
+import type * as payments_monthlySwitchNudges from "../payments/monthlySwitchNudges.js";
 import type * as payments_passEmails from "../payments/passEmails.js";
 import type * as payments_repairStaleOnHoldDerivedState from "../payments/repairStaleOnHoldDerivedState.js";
 import type * as payments_returnUrlOrigin from "../payments/returnUrlOrigin.js";
@@ -233,8 +235,10 @@ declare const fullApi: ApiFromModules<{
   "payments/checkoutRateLimitAlarm": typeof payments_checkoutRateLimitAlarm;
   "payments/checkoutRecoveryEmailCopy": typeof payments_checkoutRecoveryEmailCopy;
   "payments/checkoutRecoveryEmails": typeof payments_checkoutRecoveryEmails;
-  "payments/checkoutSessionLog": typeof payments_checkoutSessionLog;
-  "payments/passEmails": typeof payments_passEmails;
+"payments/checkoutSessionLog": typeof payments_checkoutSessionLog;
+"payments/monthlySwitchNudgeCopy": typeof payments_monthlySwitchNudgeCopy;
+"payments/monthlySwitchNudges": typeof payments_monthlySwitchNudges;
+"payments/passEmails": typeof payments_passEmails;
   "payments/repairStaleOnHoldDerivedState": typeof payments_repairStaleOnHoldDerivedState;
   "payments/returnUrlOrigin": typeof payments_returnUrlOrigin;
   "payments/seedProductPlans": typeof payments_seedProductPlans;
