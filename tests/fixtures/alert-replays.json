@@ -9,9 +9,9 @@
       "expected": "alert",
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
-        "judgeModel": "google/gemini-2.5-flash",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-11-29"
+        "on": "2026-12-10"
       },
       "wordings": [
         {
@@ -181,9 +181,9 @@
       "expected": "alert",
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
-        "judgeModel": "google/gemini-2.5-flash",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-11-29"
+        "on": "2026-12-10"
       },
       "wordings": [
         {
@@ -351,9 +351,9 @@
       "expected": "alert",
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
-        "judgeModel": "google/gemini-2.5-flash",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-11-29"
+        "on": "2026-12-10"
       },
       "wordings": [
         {
@@ -381,8 +381,12 @@
           "seenAt": "2026-11-18T00:31:15.981Z",
           "corroboration": 1,
           "observedScore": 81,
-          "scoreNow": 83,
+          "scoreNow": 86,
           "reaches": "realtime",
+          "corroboratedBy": [
+            "bbc",
+            "kyiv-independent"
+          ],
           "repeatOf": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine"
         },
         {
@@ -423,7 +427,7 @@
           "candidate": "Ukraine war latest: Entire section of Crimean Bridge collapses after 'seven-phase operation,' Zelensky reveals - The Kyiv Independent",
           "earlier": "Putin's Crimean Bridge partly collapses as Zelensky hails 'unprecedented' attack by Ukraine",
           "similarity": 0.7511142902010762,
-          "same": false
+          "same": true
         },
         {
           "candidate": "Ukraine strikes Russia’s Crimean bridge with drones and missiles as aerial attacks escalate",
@@ -499,9 +503,9 @@
       "expected": "alert",
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
-        "judgeModel": "google/gemini-2.5-flash",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-11-29"
+        "on": "2026-12-10"
       },
       "wordings": [
         {
@@ -654,9 +658,9 @@
       ],
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
-        "judgeModel": "google/gemini-2.5-flash",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-11-29"
+        "on": "2026-12-10"
       },
       "matches": [
         {
@@ -733,9 +737,9 @@
       ],
       "matchesRecorded": {
         "embedModel": "openai/text-embedding-3-small",
-        "judgeModel": "google/gemini-2.5-flash",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
         "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
-        "on": "2026-12-05"
+        "on": "2026-12-10"
       },
       "matches": [
         {
@@ -746,7 +750,7 @@
         {
           "candidate": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
           "earlier": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
-          "similarity": 0.7185829350154528
+          "similarity": 0.7185716645267749
         },
         {
           "candidate": "Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran",
@@ -756,22 +760,181 @@
         {
           "candidate": "middle east war: riyadh targeted for third straight night",
           "earlier": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
-          "similarity": 0.8230771465606852
+          "similarity": 0.8230267597414671
         },
         {
           "candidate": "middle east war: riyadh targeted for third straight night",
           "earlier": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
-          "similarity": 0.3535080219024202
+          "similarity": 0.35348163166970614
         },
         {
           "candidate": "us fighter jet crashes near iran",
           "earlier": "Iran war live: Yemen’s Houthis target Riyadh for third consecutive night",
-          "similarity": 0.34041448026857474
+          "similarity": 0.3404044517167927
         },
         {
           "candidate": "us fighter jet crashes near iran",
           "earlier": "Pilot rescued after US fighter jet downed in Strait of Hormuz",
-          "similarity": 0.6935253064689079
+          "similarity": 0.6934571514125254
+        }
+      ]
+    },
+    {
+      "id": "colombia-pasto-el-tarra-roundup",
+      "date": "2026-12-10",
+      "summary": "NDTV alerted all realtime subscribers at 21:45Z on 2026-12-09 that Colombia's president said he was targeted in a drone attack that killed one (Pasto). Over the next seven hours, the repeat check suppressed single-incident rewrites including DW.com at 04:30Z. At 04:59Z on 2026-12-10, local opt-in outlet Antigua.news published a two-attack roundup ('Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted') combining Pasto with a separate drone attack in El Tarra. Previously, the unpinned flash-lite corroboration judge matched Antigua.news to Pasto-only sightings (Al Jazeera, CBS News), inflating its score from 78 to 89 ('3 independent publishers') while the Sonnet repeat judge called the added El Tarra attack new, re-alerting all 36 subscribers. Pinning the corroboration judge to Sonnet 5.5 with explicit multi-event rejection keeps Antigua.news uncorroborated at 78 (local reach only) while still corroborating single-incident rewrites like DW.com.",
+      "evidence": "shadow:score-log:v5 rows at 2026-12-09T21:45:57Z, 23:03:31Z, 2026-12-10T02:39:31Z, 04:30:55Z, 04:59:01Z; ais-relay [news-corroboration] and notification-relay [news-alert-rewrite] records at 2026-12-10T04:59Z",
+      "expected": "none",
+      "wordings": [
+        {
+          "source": "Latin America",
+          "originPublisher": "NDTV",
+          "originPublisherFrom": "score-log",
+          "title": "Colombia President Says He Was Targeted In Drone Attack That Killed 1",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 2,
+          "publishedAt": "2026-12-09T21:14:23.000Z",
+          "seenAt": "2026-12-09T21:45:57.639Z",
+          "observedScore": 86,
+          "loggedInputsScoreNow": 76,
+          "loggedInputsScoreNowBecause": "shadow:score-log:v5 logs sourceLabel 'NDTV'; digest resolves its originPublisher tier key to 'NDTV India' (tier 2, score 86) while the topic feed 'Latin America' alone scores 76.",
+          "scoreNow": 86,
+          "reaches": "realtime",
+          "context": "Initial alert queued at 21:45Z for the Pasto drone attack targeting Colombia's president."
+        },
+        {
+          "source": "Al Jazeera",
+          "title": "One killed in drone attack that Colombian president says targeted him",
+          "label": "high",
+          "variant": "full",
+          "corroboration": 4,
+          "publishedAt": "2026-12-09T22:26:58.000Z",
+          "seenAt": "2026-12-09T23:03:31.189Z",
+          "observedScore": 78,
+          "scoreNow": 78,
+          "reaches": "none"
+        },
+        {
+          "source": "CBS News",
+          "title": "Colombian president says his chopper was targeted by drone strike",
+          "label": "high",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-10T02:32:27.000Z",
+          "seenAt": "2026-12-10T02:39:31.827Z",
+          "observedScore": 69,
+          "scoreNow": 69,
+          "reaches": "none"
+        },
+        {
+          "source": "Latin America",
+          "originPublisher": "DW.com",
+          "originPublisherFrom": "title-suffix",
+          "title": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-10T04:18:45.000Z",
+          "seenAt": "2026-12-10T04:30:55.109Z",
+          "observedScore": 85,
+          "loggedInputsScoreNow": 73,
+          "loggedInputsScoreNowBecause": "shadow:score-log:v5 logged importanceScore 85 from corroborationCount=1 plus cross-wording corroboration; on the logged count of 1 alone, Latin America scores 73.",
+          "scoreNow": 82,
+          "reaches": "realtime",
+          "corroboratedBy": [
+            "aljazeera",
+            "label:cbs news",
+            "label:dw.com",
+            "ndtv"
+          ],
+          "repeatOf": "Colombia President Says He Was Targeted In Drone Attack That Killed 1"
+        },
+        {
+          "source": "Antigua.news",
+          "title": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-10T04:44:30.000Z",
+          "seenAt": "2026-12-10T04:59:01.587Z",
+          "observedScore": 89,
+          "loggedInputsScoreNow": 78,
+          "loggedInputsScoreNowBecause": "shadow:score-log:v5 logged importanceScore 89 from corroborationCount=1 plus erroneous cross-wording matches to Pasto-only Al Jazeera and CBS News sightings; uncorroborated, Antigua.news is capped at 78.",
+          "scoreNow": 78,
+          "reaches": "local"
+        }
+      ],
+      "rewrites": [
+        {
+          "candidate": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
+          "earlier": [
+            "Colombia President Says He Was Targeted In Drone Attack That Killed 1"
+          ],
+          "votes": [
+            1,
+            1
+          ]
+        },
+        {
+          "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
+          "earlier": [
+            "Colombia President Says He Was Targeted In Drone Attack That Killed 1"
+          ],
+          "votes": [
+            0,
+            0
+          ]
+        }
+      ],
+      "matchesRecorded": {
+        "embedModel": "openai/text-embedding-3-small",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
+        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2026-12-10"
+      },
+      "matches": [
+        {
+          "candidate": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
+          "earlier": "Colombia President Says He Was Targeted In Drone Attack That Killed 1",
+          "similarity": 0.82366315512086,
+          "same": true
+        },
+        {
+          "candidate": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
+          "earlier": "One killed in drone attack that Colombian president says targeted him",
+          "similarity": 0.8143175390985121,
+          "same": true
+        },
+        {
+          "candidate": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
+          "earlier": "Colombian president says his chopper was targeted by drone strike",
+          "similarity": 0.828416656712385,
+          "same": true
+        },
+        {
+          "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
+          "earlier": "Colombia President Says He Was Targeted In Drone Attack That Killed 1",
+          "similarity": 0.7972204826561033,
+          "same": false
+        },
+        {
+          "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
+          "earlier": "One killed in drone attack that Colombian president says targeted him",
+          "similarity": 0.8299048832204097,
+          "same": false
+        },
+        {
+          "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
+          "earlier": "Colombian president says his chopper was targeted by drone strike",
+          "similarity": 0.8127185079184301,
+          "same": false
+        },
+        {
+          "candidate": "Deadly drone attacks hit Pasto and El Tarra as Colombian president says he was targeted",
+          "earlier": "Colombian President Abelardo De La Espriella says he was target in deadly drone strike - DW.com",
+          "similarity": 0.8000973703841074,
+          "same": false
         }
       ]
     }
