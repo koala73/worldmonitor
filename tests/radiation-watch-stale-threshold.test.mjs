@@ -36,11 +36,16 @@ test('radiationWatch stale threshold: health and seeder agree and allow two miss
   const seedHealth = /'radiation:observations':\s*\{[^}]*intervalMin:\s*([\d.]+)/.exec(read('api/seed-health.js'));
   assert.ok(seedHealth, 'radiation entry not found in api/seed-health.js');
   assert.equal(Number(seedHealth[1]) * 2, healthMin, 'api/seed-health.js stales at intervalMin*2, which must match');
-  const mcp = read('api/mcp/registry/cache-tools.ts');
+  // Scope to the get_radiation_data entry: other tools share the wording.
+  const mcpAll = read('api/mcp/registry/cache-tools.ts');
+  const start = mcpAll.indexOf("name: 'get_radiation_data'");
+  assert.ok(start >= 0, 'get_radiation_data not found in api/mcp/registry/cache-tools.ts');
+  const end = mcpAll.indexOf('_freshnessChecks', start);
+  const mcp = mcpAll.slice(start, mcpAll.indexOf('\n', end));
   const mcpCheck = /'seed-meta:radiation:observations',\s*maxStaleMin:\s*(\d+)/.exec(mcp);
-  assert.ok(mcpCheck, 'radiation freshness check not found in api/mcp/registry/cache-tools.ts');
+  assert.ok(mcpCheck, 'radiation freshness check not found in the get_radiation_data entry');
   assert.equal(Number(mcpCheck[1]), healthMin, 'MCP radiation freshness check must match');
-  assert.match(mcp, new RegExp(`Flagged stale after ${healthMin} minutes`), 'MCP tool description must state the same budget');
+  assert.match(mcp, new RegExp(`Flagged stale after ${healthMin} minutes`), 'get_radiation_data description must state the same budget');
   assert.ok(
     healthMin >= 3 * cronIntervalMin(),
     `maxStaleMin ${healthMin} must be at least 3x the ${cronIntervalMin()}-minute cron interval`,
