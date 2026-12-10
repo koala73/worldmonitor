@@ -153,7 +153,7 @@ async function makeLoader() {
   internal.persistDigest = vi.fn();
   internal.loadPersistedDigest = vi.fn().mockResolvedValue(null);
   const panels = ctx.panels as unknown as Record<'politics' | 'intel', { setRefreshDegraded: ReturnType<typeof vi.fn> }>;
-  return { loader, internal, updateDigestCoverage, panels };
+  return { loader, internal, updateDigestCoverage, panels, ctx };
 }
 
 describe('digest coverage follows the selected browser response', () => {
@@ -457,6 +457,65 @@ describe('digest coverage follows the selected browser response', () => {
         return { message, ctx };
       });
     }
+
+    describe('an empty digest response', () => {
+      function emptyResponse(state: string): Response {
+        return Response.json({ categories: {}, coverage: { state } });
+      }
+
+      it.each([true, false])('renders a successful retry without a Sentry event (analytics host: %s)', async (analyticsHost) => {
+        mocks.isAnalyticsHost.mockReturnValue(analyticsHost);
+        const { loader, internal, ctx } = await makeLoader();
+        const renderNews = vi.fn();
+        ctx.newsPanels = { politics: { renderNews, setDeviation: vi.fn() } } as unknown as AppContext['newsPanels'];
+        ctx.monitors = [];
+        internal.resolveEnabledNewsCategories = () => [{
+          key: 'politics',
+          feeds: [{ name: 'source-0', url: 'https://fixture.test/rss' }],
+          isCustom: false,
+        }];
+        internal.loadIntelNews = async () => [];
+        internal.clusterNewsForGeneration = async () => ({ clusters: [] });
+        vi.mocked(globalThis.fetch)
+          .mockResolvedValueOnce(emptyResponse('unavailable'))
+          .mockResolvedValueOnce(Response.json(digest('complete', 1)));
+
+        await loader.loadNews();
+
+        expect(renderNews).toHaveBeenLastCalledWith([expect.objectContaining({ title: 'item-0' })]);
+        expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+        expect(captured()).toHaveLength(0);
+      });
+
+      it('reports one failure after the retry also returns an unavailable digest', async () => {
+        const { internal } = await makeLoader();
+        vi.mocked(globalThis.fetch)
+          .mockResolvedValueOnce(emptyResponse('unavailable'))
+          .mockResolvedValueOnce(emptyResponse('unavailable'));
+
+        expect(await internal.tryFetchDigest()).toBeNull();
+
+        const events = captured();
+        expect(events).toHaveLength(1);
+        expect(events[0]!.ctx.tags).toMatchObject({
+          'digest.failure': 'empty-body',
+          'digest.fallback': 'none',
+          'digest.retry': 'failed',
+          'digest.retry.failure': 'empty-body',
+        });
+        expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+      });
+
+      it.each(['complete', 'partial', 'stale'])('does not retry an empty digest with %s coverage', async (state) => {
+        const { internal } = await makeLoader();
+        vi.mocked(globalThis.fetch).mockResolvedValueOnce(emptyResponse(state));
+
+        await internal.tryFetchDigest();
+
+        expect(globalThis.fetch).toHaveBeenCalledOnce();
+        expect(captured()[0]!.ctx.tags).toMatchObject({ 'digest.failure': 'empty-body', 'digest.retry': 'none' });
+      });
+    });
 
     it('reports a failure that left the panels empty with its kind, fallback and fingerprint', async () => {
       const { internal } = await makeLoader();
