@@ -3,6 +3,8 @@
 // the route geometry stays out of the initial bundle; a pipeline without an entry keeps
 // its straight line between the registry end points.
 
+import { claimPrefetchFailure } from '@/bootstrap/chunk-reload';
+
 export interface PipelineRoute {
   /** GEM's route accuracy grade; the worst grade among the pieces of a merged route. */
   accuracy: string;
@@ -28,75 +30,138 @@ interface RouteFile {
 
 type RouteModule = { default: unknown };
 
+interface RouteSourceState {
+  load: () => Promise<RouteFile[]>;
+  files: RouteFile[] | null;
+  pending: Promise<void> | null;
+  attempts: number;
+  nextRetryAt: number;
+}
+
+export interface PipelineRoutesLoaderOptions {
+  /** Base delay in ms before retrying a failed fuel import (doubles per attempt). */
+  retryDelayMs?: number;
+  /** Clock for retry backoff (injectable for deterministic tests). */
+  now?: () => number;
+  /** Called with a failed import's error so optional route chunks do not trigger a page reload. */
+  onImportError?: (error: unknown) => void;
+}
+
 const MAX_LOAD_ATTEMPTS = 3;
+const BASE_RETRY_DELAY_MS = 2_000;
+const NOOP = () => {};
 
 /**
- * A loader that fetches the route files once and notifies every registered listener when
- * they arrive. Listeners are kept in a set, so a map instance created while a load is in
- * flight (the desktop map is rebuilt on a globe/flat switch) is told too, and passing the
- * same function on every render registers it once. A failed load leaves the cache empty and
- * a later `ensure` may start another attempt, up to `maxAttempts`, so a persistent failure
- * cannot retry on every render. A browser may cache a failed module import, in which case
- * the retries fail the same way and the map keeps its straight lines.
+ * A loader that fetches each fuel's route file independently and notifies registered
+ * listeners whenever any route set arrives. Retaining per-fuel results means a failed gas
+ * import cannot discard already-loaded oil routes (or vice versa), and a failed fuel retries
+ * independently on subsequent renders with exponential backoff up to `maxAttempts`. Failed
+ * optional route-chunk imports are claimed from the chunk-reload guard so transient network
+ * blips neither force a full-page reload nor spend the build's one-shot reload budget.
+ * Listeners are kept in a set so rebuilt maps (globe/flat switch) are notified too, and
+ * cleared automatically once every fuel has either loaded or exhausted `maxAttempts`.
  */
 export function createPipelineRoutesLoader(
-  importFiles: () => Promise<RouteModule[]>,
+  importSources: ReadonlyArray<() => Promise<RouteModule>>,
   maxAttempts: number = MAX_LOAD_ATTEMPTS,
+  options: PipelineRoutesLoaderOptions = {},
 ) {
+  const retryDelayMs = options.retryDelayMs ?? BASE_RETRY_DELAY_MS;
+  const now = options.now ?? Date.now;
+  const onImportError = options.onImportError ?? claimPrefetchFailure;
+
+  const sources: RouteSourceState[] = importSources.map((loadOne) => ({
+    load: async () => [(await loadOne()).default as RouteFile],
+    files: null,
+    pending: null,
+    attempts: 0,
+    nextRetryAt: 0,
+  }));
+
   let cached: PipelineRouteSet | null = null;
-  let pending: Promise<void> | null = null;
-  let attempts = 0;
   const listeners = new Set<() => void>();
 
+  const allLoaded = (): boolean => sources.every((s) => s.files !== null);
+  const canStillLoad = (): boolean =>
+    sources.some((s) => s.files === null && (s.pending !== null || s.attempts < maxAttempts));
+
+  const rebuildCache = (): void => {
+    const merged: PipelineRouteSet = { routes: {}, duplicates: {} };
+    for (const s of sources) {
+      if (!s.files) continue;
+      for (const file of s.files) {
+        Object.assign(merged.routes, file.routes);
+        Object.assign(merged.duplicates, file.duplicates ?? {});
+      }
+    }
+    cached = merged;
+  };
+
+  const notifyListeners = (): void => {
+    const toNotify = [...listeners];
+    if (!canStillLoad()) listeners.clear();
+    for (const listener of toNotify) {
+      try { listener(); } catch { /* one failing listener must not stop the others */ }
+    }
+  };
+
   return {
-    /** Routes already loaded, or null before a load has succeeded. */
+    /** Routes already loaded (possibly partial if one fuel succeeded while another is pending/failed), or null before any fuel succeeds. */
     getCached: (): PipelineRouteSet | null => cached,
 
     /**
-     * Register `onLoaded` and start a load if none is running or done.
-     * Returns an unsubscribe function that removes `onLoaded` if the caller tears down
-     * before routes arrive.
+     * Register `onLoaded` and start or retry any unloaded fuel below `maxAttempts` whose
+     * backoff window has elapsed. Returns an unsubscribe function that removes `onLoaded`
+     * if the caller tears down before remaining routes arrive.
      */
     ensure(onLoaded: () => void): () => void {
-      if (cached) return () => {};
-      if (!pending && attempts >= maxAttempts) return () => {};
+      if (allLoaded() || !canStillLoad()) return NOOP;
       listeners.add(onLoaded);
       const unsubscribe = () => { listeners.delete(onLoaded); };
-      if (pending) return unsubscribe;
-      attempts++;
-      pending = importFiles()
-        .then((files) => {
-          const merged: PipelineRouteSet = { routes: {}, duplicates: {} };
-          for (const f of files) {
-            const file = f.default as RouteFile;
-            Object.assign(merged.routes, file.routes);
-            Object.assign(merged.duplicates, file.duplicates ?? {});
-          }
-          cached = merged;
-          const toNotify = [...listeners];
-          listeners.clear();
-          for (const listener of toNotify) {
-            try { listener(); } catch { /* one failing listener must not stop the others */ }
-          }
-        })
-        .catch(() => {
-          // Once retries are exhausted `.then()` can never run, so drop listeners to avoid retaining
-          // closed-over map instances for the rest of the page lifetime.
-          if (attempts >= maxAttempts) listeners.clear();
-        })
-        .finally(() => { pending = null; });
+      const currentTime = now();
+
+      for (const s of sources) {
+        if (s.files !== null || s.pending !== null || s.attempts >= maxAttempts) continue;
+        if (currentTime < s.nextRetryAt) continue;
+        s.attempts++;
+        s.pending = s
+          .load()
+          .then((files) => {
+            s.files = files;
+            s.pending = null;
+            s.nextRetryAt = 0;
+            rebuildCache();
+            notifyListeners();
+          })
+          .catch((error) => {
+            // Optional route geometry degrades to straight/catalog lines; claim the preload
+            // failure so chunk-reload.ts does not reload the dashboard or burn its budget.
+            onImportError(error);
+            s.pending = null;
+            if (retryDelayMs > 0) {
+              s.nextRetryAt = now() + retryDelayMs * (2 ** (s.attempts - 1));
+            }
+            // Once every fuel is either loaded or out of retries, drop listeners to avoid
+            // retaining closed-over map instances for the rest of the page lifetime.
+            if (!canStillLoad()) listeners.clear();
+          });
+      }
       return unsubscribe;
     },
 
-    /** Resolves when the load in flight, if any, has finished. */
-    settled: (): Promise<void> => pending ?? Promise.resolve(),
+    /** Resolves when all loads currently in flight have finished. */
+    settled: (): Promise<void> =>
+      Promise.all(sources.map((s) => s.pending ?? Promise.resolve())).then(() => undefined),
 
     /** Number of currently registered listeners (exposed for lifecycle/leak verification). */
     listenerCount: (): number => listeners.size,
   };
 }
 
-const loader = createPipelineRoutesLoader(() => Promise.all([import('@/data/pipeline-routes-oil.json')]));
+const loader = createPipelineRoutesLoader([
+  () => import('@/data/pipeline-routes-oil.json'),
+  () => import('@/data/pipeline-routes-gas.json'),
+]);
 
 export const getCachedPipelineRoutes = loader.getCached;
 export const ensurePipelineRoutes = loader.ensure;
@@ -122,11 +187,70 @@ export function resolvePipelineRoutes<T extends { id: string; points: Array<[num
   return pipelines.flatMap((p) => {
     const curatedId = routeSet.duplicates[p.id];
     if (curatedId && drawnIds.has(curatedId)) return [];
-    const route = routeSet.routes[p.id];
-    if (!route || route.lines.length === 0) return [{ ...p, approximate: false }];
-    const approximate = isApproximateRoute(route.accuracy);
-    return route.lines.map((line) => ({ ...p, points: line, approximate }));
+    return withRoute(p, routeSet.routes[p.id]);
   });
+}
+
+function withRoute<T extends { points: Array<[number, number]> }>(
+  p: T,
+  route: PipelineRoute | undefined,
+): Array<T & { approximate: boolean }> {
+  if (!route || route.lines.length === 0) return [{ ...p, approximate: false }];
+  const approximate = isApproximateRoute(route.accuracy);
+  return route.lines.map((line) => ({ ...p, points: line, approximate }));
+}
+
+/**
+ * Registry route ids for entries of the static pipeline catalog (`shared/pipelines-data.ts`,
+ * drawn by the globe and the SVG map) whose ids differ from the registry. Each pair is the
+ * same named pipeline carrying the same commodity; tests/pipeline-routes-loader.test.mts
+ * checks every target exists in the route files and that no two catalog entries share one.
+ * Catalog entries left out (Colonial, IGAT-1, Basra Gas, ...) have no GEM route the importer
+ * verified, or only a branch or phase of the catalog pipeline, and keep their drawn line.
+ */
+export const STATIC_PIPELINE_ROUTE_IDS: Readonly<Record<string, string>> = {
+  'arab-gas': 'arab-gas-pipeline',
+  'bbl-pipeline': 'bbl',
+  'bolivia-brazil': 'gasbol',
+  'bps-2': 'baltic-pipeline-system-2-ru',
+  'brotherhood': 'brotherhood-soyuz',
+  'capline': 'capline-oil-pipeline-us',
+  'chad-cameroon': 'chad-cameroon-cotco',
+  'dahej-uran': 'dahej-uran-panvel-dhabhol-gas-pipeline-in',
+  'dakota-access': 'dakota-access-oil-pipeline-dapl-us',
+  'east-west': 'east-west-saudi',
+  'eastern-gas-pipeline': 'eastern-gas-pipeline-au',
+  'europipe-i': 'europipe-1',
+  'europipe-ii': 'europipe-2',
+  'flanagan-south': 'flanagan-south-oil-pipeline-us',
+  'interconnector': 'interconnector-uk-be',
+  'iran-turkey': 'iran-turkey-gas',
+  'lanzhou-chengdu': 'lanzhou-chengdu-oil-pipeline-cn',
+  'mid-valley': 'mid-valley-oil-pipeline-us',
+  'mohe-daqing': 'eastern-siberia-china-oil',
+  'nel': 'nel-pipeline-germany',
+  'norandino': 'norandino-gas-pipeline-ar',
+  'northern-lights': 'surgut-gorky-polotsk-oil-pipeline-ru',
+  'ocensa': 'ocensa-oil-pipeline-co',
+  'opal': 'opal-pipeline-germany',
+  'seaway': 'seaway-oil-pipeline-system-us',
+  'south-west-qld-pipeline': 'south-west-queensland-pipeline-au',
+  'spearhead': 'spearhead-oil-pipeline-us',
+  'sudan-port': 'greater-nile-oil-pipeline-ss',
+  'trans-adriatic': 'tap',
+  'west-african-gas': 'wagp',
+};
+
+/**
+ * Same as resolvePipelineRoutes for the static pipeline catalog: an entry draws its registry
+ * route (by its own id, or through STATIC_PIPELINE_ROUTE_IDS) and otherwise keeps its line.
+ */
+export function resolveStaticPipelineRoutes<T extends { id: string; points: Array<[number, number]> }>(
+  pipelines: readonly T[],
+  routeSet: PipelineRouteSet | null,
+): Array<T & { approximate: boolean }> {
+  if (!routeSet) return pipelines.map((p) => ({ ...p, approximate: false }));
+  return pipelines.flatMap((p) => withRoute(p, routeSet.routes[STATIC_PIPELINE_ROUTE_IDS[p.id] ?? p.id]));
 }
 
 /**

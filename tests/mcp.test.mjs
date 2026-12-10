@@ -5026,7 +5026,13 @@ describe('get_sanctions_data screening contract', () => {
     const partialEnvelope = JSON.parse(partialBody.result.content[0].text);
     assert.equal(partialEnvelope.stale, true);
     assert.equal(partialEnvelope.data.entities[0].matched_on, 'alias');
-    const invalid = await mcpHandler(proReq('POST', callBody('get_sanctions_data', { screen: 'x' }, 101)), deps);
+    // A miss served from retained rows is degraded, not an error, and still stale here.
+    cache['seed-meta:sanctions:entities'].sourceState = 'degraded';
+    const retained = await mcpHandler(proReq('POST', callBody('get_sanctions_data', {
+      screen: 'Northern Star', min_score: 100,
+    }, 102)), deps);
+    assert.equal(JSON.parse((await retained.json()).result.content[0].text).stale, true);
+    const invalid =await mcpHandler(proReq('POST', callBody('get_sanctions_data', { screen: 'x' }, 101)), deps);
     assert.equal((await invalid.json()).error.code, -32602);
   });
   it('screens US Consolidated Screening List rows and filters them by the unspecified type', () => {

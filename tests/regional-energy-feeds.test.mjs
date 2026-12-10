@@ -334,7 +334,11 @@ describe('source discovery and publication boundary', () => {
 // shapes are untrusted input to the seeder.
 const ANP_TRADE_PAGE = 'https://www.gov.br/anp/pt-br/centrais-de-conteudo/dados-abertos/importacoes-e-exportacoes';
 const ANP_TRADE_CSV = 'https://www.gov.br/anp/ie/derivados/importacoes-exportacoes-derivados-2026.csv';
-const ANP_PRICE_PAGE = 'https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia/arquivos-precos/levantamento-de-precos-de-combustiveis-ultimas-semanas-pesquisadas';
+// ANP has moved the weekly price page between /precos/ and /arquivos-precos/
+// and back, so the seeder tries both and takes the first that links a workbook.
+const ANP_PRICE_DIR = 'https://www.gov.br/anp/pt-br/assuntos/precos-e-defesa-da-concorrencia';
+const ANP_PRICE_PAGES = ['precos', 'arquivos-precos'].map(dir => `${ANP_PRICE_DIR}/${dir}/levantamento-de-precos-de-combustiveis-ultimas-semanas-pesquisadas`);
+const ANP_PRICE_PAGE = ANP_PRICE_PAGES[0];
 const ANP_WORKBOOK = 'https://www.gov.br/anp/arquivos/resumo_semanal_lpc_2026-10-19_2026-10-25.xlsx';
 const anpFetch = workbook => async url => new Response({
   [ANP_TRADE_PAGE]: `<a href="${ANP_TRADE_CSV}">csv</a>`,
@@ -359,6 +363,72 @@ function understatedZip(name, inflatedBytes) {
   end.writeUInt32LE(46 + file.length, 12); end.writeUInt32LE(dirAt, 16);
   return Buffer.concat([local, file, data, central, file, end]);
 }
+
+async function anpPriceWorkbook() {
+  const XLSX = await import('@e965/xlsx');
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ['DATA INICIAL', 'DATA FINAL', 'BRASIL', 'PRODUTO', 'NÚMERO DE POSTOS PESQUISADOS', 'UNIDADE DE MEDIDA', 'PREÇO MÉDIO REVENDA'],
+    [new Date('2026-11-29T00:00:00Z'), new Date('2026-12-05T00:00:00Z'), 'BRASIL', 'GASOLINA COMUM', 4600, 'R$/l', 6.49],
+  ], { cellDates: true }), 'BRASIL');
+  return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
+}
+// Serves the given routes and answers 404 for any other URL, as gov.br does.
+const routedFetch = routes => async url => (url in routes ? new Response(routes[url]) : new Response('Not found', { status: 404 }));
+const anpRoutes = (pricePage, workbook) => ({
+  [ANP_TRADE_PAGE]: `<a href="${ANP_TRADE_CSV}">csv</a>`,
+  [ANP_TRADE_CSV]: fixture('anpTradeCsv.csv'),
+  [pricePage]: `<a href="${ANP_WORKBOOK}">xlsx</a>`,
+  [ANP_WORKBOOK]: workbook,
+});
+
+describe('ANP weekly price page discovery', () => {
+  for (const [label, live] of [['/precos/', ANP_PRICE_PAGES[0]], ['/arquivos-precos/', ANP_PRICE_PAGES[1]]]) {
+    it(`publishes prices when only the ${label} page is served`, async () => {
+      const data = await fetchRegionalEnergyFeed('anp', { fetchFn: routedFetch(anpRoutes(live, await anpPriceWorkbook())), nowMs: Date.parse('2026-12-10T00:00:00Z') });
+      const price = data.observations.find(p => p.metric === 'fuel.retail_price');
+      assert.deepEqual(price, { metric: 'fuel.retail_price', period: '2026-12-05', value: 6.49, unit: 'BRL/l', area: 'GASOLINA COMUM' });
+      assert.ok(data.observations.some(p => p.metric === 'fuel.imports'));
+    });
+  }
+
+  it('skips a served page that links no workbook', async () => {
+    const routes = anpRoutes(ANP_PRICE_PAGES[1], await anpPriceWorkbook());
+    routes[ANP_PRICE_PAGES[0]] = '<p>Página em manutenção</p>';
+    const data = await fetchRegionalEnergyFeed('anp', { fetchFn: routedFetch(routes), nowMs: Date.parse('2026-12-10T00:00:00Z') });
+    assert.ok(data.observations.some(p => p.metric === 'fuel.retail_price'));
+  });
+
+  it('fails with a clear error when every known price page is missing', async () => {
+    const routes = anpRoutes(`${ANP_PRICE_DIR}/elsewhere`, await anpPriceWorkbook());
+    await assert.rejects(
+      fetchRegionalEnergyFeed('anp', { fetchFn: routedFetch(routes) }),
+      err => err.code === 'ANP_PRICE_PAGE_NOT_FOUND' && /^ANP_PRICE_PAGE_NOT_FOUND: /.test(err.message),
+    );
+  });
+
+  it('moves past a page that errors to one that serves the workbook', async () => {
+    const routes = anpRoutes(ANP_PRICE_PAGES[1], await anpPriceWorkbook());
+    const fetchFn = async url => (url === ANP_PRICE_PAGES[0] ? new Response('busy', { status: 503 }) : routedFetch(routes)(url));
+    const data = await fetchRegionalEnergyFeed('anp', { fetchFn, nowMs: Date.parse('2026-12-10T00:00:00Z') });
+    assert.ok(data.observations.some(p => p.metric === 'fuel.retail_price'));
+  });
+
+  it('reports an outage rather than a missing page when no path serves the workbook', async () => {
+    const routes = anpRoutes(`${ANP_PRICE_DIR}/elsewhere`, await anpPriceWorkbook());
+    const fetchFn = async url => (url === ANP_PRICE_PAGES[0] ? new Response('busy', { status: 503 }) : routedFetch(routes)(url));
+    await assert.rejects(fetchRegionalEnergyFeed('anp', { fetchFn }), /anp provider HTTP 503/);
+  });
+
+  it('fails on a network error instead of trying the next path', async () => {
+    const routes = anpRoutes(ANP_PRICE_PAGES[1], await anpPriceWorkbook());
+    const fetchFn = async url => {
+      if (url === ANP_PRICE_PAGES[0]) throw new TypeError('fetch failed');
+      return routedFetch(routes)(url);
+    };
+    await assert.rejects(fetchRegionalEnergyFeed('anp', { fetchFn }), /fetch failed/);
+  });
+});
 
 describe('ANP workbook bounds', () => {
   it('measures real inflation instead of the sizes a workbook declares', async () => {

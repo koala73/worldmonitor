@@ -95,6 +95,7 @@ const {
   poolClassifiedDayKey,
   poolClassifiedField,
 } = require('./lib/digest-stale-gate.cjs');
+const labelPool = require('./lib/label-pool.cjs');
 const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
@@ -5825,6 +5826,35 @@ function recordAlertLatency(latency, { severity, importanceScore, variant, sourc
   ]).catch(() => {});
 }
 
+// #12282: an edition's local-language headlines, labelled for that edition
+// only. Off the exclusive queue: its keys never meet the alert pass's, so a
+// fresh English build is not kept waiting. Never alerts, and stays out of the
+// threat summary and seed-meta:classify.
+const labelPoolRecent = new Map();
+// The last edition has no wait after it; its pass gets this long to start calls.
+const LABEL_POOL_TAIL_BUDGET_MS = 60_000;
+async function runLabelEditionPools(variant, deadlineAt) {
+  try {
+    const stats = await labelPool.labelLanguagePools(variant, {
+      pipeline: (commands) => upstashPipeline(commands),
+      classify: (titles) => classifyFetchLlm(titles),
+      isValidLabel: (level, category) => CLASSIFY_VALID_LEVELS.includes(level) && CLASSIFY_VALID_CATEGORIES.includes(category),
+      classifyKey: classifyCacheKey,
+      batchSize: CLASSIFY_BATCH_SIZE,
+      cacheTtl: CLASSIFY_CACHE_TTL,
+      recent: labelPoolRecent,
+      deadlineAt,
+    });
+    if (stats.pooled > 0) {
+      console.log(`[Classify] ${variant} label pools: ${stats.pooled} pooled, ${stats.asked} asked, ${stats.labelled} labelled, ${stats.skipped} skipped, ${stats.deferred} deferred, ${stats.failed} failed calls`);
+    }
+  } catch (e) {
+    console.warn(`[Classify] ${variant} label pools error:`, e?.message || e);
+  }
+}
+
+const labelEditionPools = labelPool.createLabelPoolRunner(runLabelEditionPools);
+
 // Embedding and model checks per classify cycle, so a story that floods every
 // feed cannot add minutes. A copy left unchecked gets no boost.
 const CROSS_WORDING_MAX_CHECKS = 8;
@@ -6374,7 +6404,11 @@ async function seedClassify() {
     const mergedByCountry = {};
     const seenTitles = new Set();
     for (let v = 0; v < CLASSIFY_VARIANTS.length; v++) {
-      if (v > 0) await new Promise((r) => setTimeout(r, CLASSIFY_VARIANT_STAGGER_MS));
+      // The previous edition's label pools use the wait before the next one.
+      if (v > 0) {
+        labelEditionPools(CLASSIFY_VARIANTS[v - 1], Date.now() + CLASSIFY_VARIANT_STAGGER_MS);
+        await new Promise((r) => setTimeout(r, CLASSIFY_VARIANT_STAGGER_MS));
+      }
       try {
         const stats = await runClassifyExclusive(() => seedClassifyForVariant(CLASSIFY_VARIANTS[v], seenTitles));
         noteClassifiedDigestBuild(CLASSIFY_VARIANTS[v], stats.digestBuildAt);
@@ -6399,6 +6433,7 @@ async function seedClassify() {
       }
     }
 
+    labelEditionPools(CLASSIFY_VARIANTS[CLASSIFY_VARIANTS.length - 1], Date.now() + LABEL_POOL_TAIL_BUDGET_MS);
     await writeCrossWordingHealth();
 
     if (!shouldWriteClassifySeedMeta({ fetchOk, fetchFailed })) {

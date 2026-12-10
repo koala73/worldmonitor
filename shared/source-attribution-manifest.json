@@ -18750,6 +18750,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/_regional-energy-source.mjs"
+        },
+        {
           "path": "scripts/seed-fuel-prices.mjs"
         },
         {

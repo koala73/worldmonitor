@@ -21,6 +21,7 @@ import type { GlobeInstance, ConfigOptions } from 'globe.gl';
 import { INTEL_HOTSPOTS, CONFLICT_ZONES, STRATEGIC_WATERWAYS } from '@/config/geo';
 import { getCachedMilitaryBases, preloadMilitaryBases } from '@/services/military-base-config';
 import { pickClusterAnchor } from '@/services/military-cluster-anchor';
+import { ensurePipelineRoutes, getCachedPipelineRoutes, resolveStaticPipelineRoutes, type PipelineRouteSet } from '@/services/pipeline-routes';
 import { NUCLEAR_FACILITIES, SPACEPORTS, ECONOMIC_CENTERS, CRITICAL_MINERALS, UNDERSEA_CABLES, getCableSegments } from '@/config/geo-map';
 import { PIPELINES } from '@/config/pipelines';
 import { getCurrentLanguageTag, getLocale, I18N_RESOURCES_LOADED_EVENT, initI18n, t } from '@/services/i18n';
@@ -503,6 +504,8 @@ interface GlobePath {
   status: string;
   country?: string;
   windKt?: number;
+  /** Pipeline route graded low accuracy by its source; drawn fainter. */
+  approximate?: boolean;
   /** Event time in ms, for the time range filter. Unset paths always show. */
   _time?: number | null;
 }
@@ -594,6 +597,13 @@ export class GlobeMap {
 
   private initialized = false;
   private destroyed = false;
+  /** Route set the pipeline entries of globePaths were built from (null: drawn lines only). */
+  private globePathsRouteSet: PipelineRouteSet | null = null;
+  private unsubscribePipelineRoutes: (() => void) | null = null;
+  // A route file arriving (oil and gas load separately) rebuilds only the pipeline paths.
+  private readonly onPipelineRoutesLoaded = (): void => {
+    if (!this.destroyed && this.refreshPipelinePaths()) this.flushPaths();
+  };
   private webglLost = false;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private flushMaxTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1034,8 +1044,8 @@ export class GlobeMap {
           if (this.cableDegradedIds.has(d.id)) return '#ff8800';
           return 'rgba(0,200,255,0.65)';
         }
-        if (d.pathType === 'oil')   return 'rgba(255,140,0,0.6)';
-        if (d.pathType === 'gas')   return 'rgba(80,220,120,0.6)';
+        if (d.pathType === 'oil')   return d.approximate ? 'rgba(255,140,0,0.33)' : 'rgba(255,140,0,0.6)';
+        if (d.pathType === 'gas')   return d.approximate ? 'rgba(80,220,120,0.33)' : 'rgba(80,220,120,0.6)';
         if (d.pathType === 'stormTrack') return 'rgba(255,100,100,0.8)';
         if (d.pathType === 'orbitalTrack') return orbitalColor('--text-dim', 0.9);
         if (d.pathType === 'orbitalEdge') return orbitalColor('--green', 1);
@@ -2479,6 +2489,7 @@ export class GlobeMap {
         if (layer) {
           const checked = (input as HTMLInputElement).checked;
           this.layers[layer] = checked;
+          if (checked) this.ensureStaticDataForLayer(layer);
           this.flushLayerChannels(layer);
           this.onLayerChangeCb?.(layer, checked, 'user');
           this.enforceLayerLimit();
@@ -3280,17 +3291,40 @@ export class GlobeMap {
                 status: 'ok',
               }))
             ),
-            ...(PIPELINES as Pipeline[]).map(p => ({
-              id: p.id,
-              name: p.name,
-              points: p.points,
-              pathType: p.type,
-              status: p.status,
-            })),
+            ...this.buildPipelinePaths(),
           ];
+        }
+        // Route files are fetched only once pipelines are shown; cables alone never need them.
+        if (!this.destroyed && this.layers.pipelines) {
+          // Paths built while pipelines were off can predate routes another map already loaded;
+          // ensurePipelineRoutes() does not notify once every file is in, so rebuild them here.
+          this.refreshPipelinePaths();
+          this.unsubscribePipelineRoutes?.();
+          this.unsubscribePipelineRoutes = ensurePipelineRoutes(this.onPipelineRoutesLoaded);
         }
         break;
     }
+  }
+
+  /** Rebuild the pipeline entries of globePaths if they predate the cached route set. Returns whether they changed. */
+  private refreshPipelinePaths(): boolean {
+    if (!this.globePaths.length || getCachedPipelineRoutes() === this.globePathsRouteSet) return false;
+    this.globePaths = [...this.globePaths.filter(p => p.pathType === 'cable'), ...this.buildPipelinePaths()];
+    return true;
+  }
+
+  /** Catalog pipelines, on their GEM routes where the route files have one. */
+  private buildPipelinePaths(): GlobePath[] {
+    const routeSet = getCachedPipelineRoutes();
+    this.globePathsRouteSet = routeSet;
+    return resolveStaticPipelineRoutes(PIPELINES as Pipeline[], routeSet).map(p => ({
+      id: p.id,
+      name: p.name,
+      points: p.points,
+      pathType: p.type,
+      status: p.status,
+      approximate: p.approximate,
+    }));
   }
 
   private setMilitaryBaseMarkers(bases: MilitaryBase[]): void {
@@ -4878,6 +4912,8 @@ export class GlobeMap {
   // ─── Destroy ──────────────────────────────────────────────────────────────
 
   public destroy(): void {
+    this.unsubscribePipelineRoutes?.();
+    this.unsubscribePipelineRoutes = null;
     this.pendingMarkerGestureCleanup?.();
     this.controlDisclosureCleanups.forEach(cleanup => cleanup());
     this.controlDisclosureCleanups = [];

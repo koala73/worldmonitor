@@ -41,6 +41,7 @@
       "scripts/lib/headline-language.cjs",
       "scripts/lib/geo-coord.mjs",
       "scripts/lib/jev-classify-relay.cjs",
+      "scripts/lib/label-pool.cjs",
       "scripts/lib/llm-model-policy.cjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/lib/news-corroboration.mjs",

@@ -37,6 +37,7 @@ async function produce({ previousState = { entryIds: ['SDN:1', 'CONSOLIDATED:1',
     mergeSanctionEntries, semaTargetCountry, sanctionsListContentMeta, buildSanctionsChanges,
     verifySeedKey: async () => previousState,
     readSeedSnapshot: async key => key === 'sanctions:source-snapshots:v1' ? stored : null,
+    readExistingSeedMetaStrict: async () => null,
     fetchSource: async ({ label }) => {
       if (failures.includes(label)) throw new Error('Fixture unavailable');
       return { entries: rows[label], datasetDate: publications[label] };
