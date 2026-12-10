@@ -300,6 +300,13 @@ type IntentStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export interface DigestTrialIntentDeps {
   getAuth: () => { isPending: boolean; userId: string | null };
+  /**
+   * True when the auth SDK actually hydrated and can open a sign-in modal.
+   * When omitted, assumes ready. Returning false prevents URL-intent auto-resume
+   * from calling openSignIn() into a failed background Clerk load (e.g. email
+   * link scanners blocking clerk.worldmonitor.app).
+   */
+  isSignInReady?: () => boolean;
   openSignIn: () => void;
   openTrialConfirm: (userId: string) => void;
   now?: () => number;
@@ -412,6 +419,9 @@ export function createDigestTrialIntent(deps: DigestTrialIntentDeps): DigestTria
         clear();
         deps.openTrialConfirm(auth.userId);
         return 'opened';
+      }
+      if (deps.isSignInReady && !deps.isSignInReady()) {
+        return 'waiting';
       }
       if (!promptedSignIn) {
         promptedSignIn = true;

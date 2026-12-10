@@ -292,7 +292,7 @@ import {
   reserveD0Prompt,
   type D0PromptReservation,
 } from '@/services/onboarding-prompt';
-import { getClerkToken, isClerkAuthEnabled } from '@/services/clerk';
+import { getClerkToken, isClerkAuthEnabled, isClerkReady } from '@/services/clerk';
 import { getLastViewedCountry } from '@/services/soft-wall';
 import { followCountryWithRetry } from '@/app/soft-wall-controller';
 
@@ -363,6 +363,7 @@ export class App {
       return { isPending: session.isPending, userId: session.user?.id ?? null };
     },
     canSignIn: () => isClerkAuthEnabled(),
+    isSignInReady: () => isClerkReady(),
     openAccount: () => this.state.unifiedSettings?.open('account'),
     openSettings: () => this.state.unifiedSettings?.open(),
     openSignIn: () => this.state.authModal?.open(),
@@ -374,6 +375,7 @@ export class App {
       const session = getAuthState();
       return { isPending: session.isPending, userId: session.user?.id ?? null };
     },
+    isSignInReady: () => isClerkReady(),
     openSignIn: () => this.state.authModal?.open(),
     openTrialConfirm: (userId) => {
       void this.openDigestTrialConfirm(userId);
