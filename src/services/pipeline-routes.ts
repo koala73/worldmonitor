@@ -27,81 +27,121 @@ interface RouteFile {
 }
 
 type RouteModule = { default: unknown };
+type RouteSourceInput = (() => Promise<RouteModule[]>) | ReadonlyArray<() => Promise<RouteModule>>;
+
+interface RouteSourceState {
+  load: () => Promise<RouteFile[]>;
+  files: RouteFile[] | null;
+  pending: Promise<void> | null;
+  attempts: number;
+}
 
 const MAX_LOAD_ATTEMPTS = 3;
+const NOOP = () => {};
 
 /**
- * A loader that fetches the route files once and notifies every registered listener when
- * they arrive. Listeners are kept in a set, so a map instance created while a load is in
- * flight (the desktop map is rebuilt on a globe/flat switch) is told too, and passing the
- * same function on every render registers it once. A failed load leaves the cache empty and
- * a later `ensure` may start another attempt, up to `maxAttempts`, so a persistent failure
- * cannot retry on every render. A browser may cache a failed module import, in which case
- * the retries fail the same way and the map keeps its straight lines.
+ * A loader that fetches each fuel's route file independently and notifies registered
+ * listeners whenever any route set arrives. Retaining per-fuel results means a failed gas
+ * import cannot discard already-loaded oil routes (or vice versa), and a failed fuel retries
+ * independently on subsequent renders up to `maxAttempts`. Listeners are kept in a set so
+ * rebuilt maps (globe/flat switch) are notified too, and cleared automatically once every
+ * fuel has either loaded or exhausted `maxAttempts`.
  */
 export function createPipelineRoutesLoader(
-  importFiles: () => Promise<RouteModule[]>,
+  importSources: RouteSourceInput,
   maxAttempts: number = MAX_LOAD_ATTEMPTS,
 ) {
+  const sources: RouteSourceState[] = typeof importSources === 'function'
+    ? [
+        {
+          load: async () => (await importSources()).map((m) => m.default as RouteFile),
+          files: null,
+          pending: null,
+          attempts: 0,
+        },
+      ]
+    : importSources.map((loadOne) => ({
+        load: async () => [(await loadOne()).default as RouteFile],
+        files: null,
+        pending: null,
+        attempts: 0,
+      }));
+
   let cached: PipelineRouteSet | null = null;
-  let pending: Promise<void> | null = null;
-  let attempts = 0;
   const listeners = new Set<() => void>();
 
+  const allLoaded = (): boolean => sources.every((s) => s.files !== null);
+  const canStillLoad = (): boolean =>
+    sources.some((s) => s.files === null && (s.pending !== null || s.attempts < maxAttempts));
+
+  const rebuildCache = (): void => {
+    const merged: PipelineRouteSet = { routes: {}, duplicates: {} };
+    for (const s of sources) {
+      if (!s.files) continue;
+      for (const file of s.files) {
+        Object.assign(merged.routes, file.routes);
+        Object.assign(merged.duplicates, file.duplicates ?? {});
+      }
+    }
+    cached = merged;
+  };
+
+  const notifyListeners = (): void => {
+    const toNotify = [...listeners];
+    if (!canStillLoad()) listeners.clear();
+    for (const listener of toNotify) {
+      try { listener(); } catch { /* one failing listener must not stop the others */ }
+    }
+  };
+
   return {
-    /** Routes already loaded, or null before a load has succeeded. */
+    /** Routes already loaded (possibly partial if one fuel succeeded while another is pending/failed), or null before any fuel succeeds. */
     getCached: (): PipelineRouteSet | null => cached,
 
     /**
-     * Register `onLoaded` and start a load if none is running or done.
+     * Register `onLoaded` and start or retry any unloaded fuel below `maxAttempts`.
      * Returns an unsubscribe function that removes `onLoaded` if the caller tears down
-     * before routes arrive.
+     * before remaining routes arrive.
      */
     ensure(onLoaded: () => void): () => void {
-      if (cached) return () => {};
-      if (!pending && attempts >= maxAttempts) return () => {};
+      if (allLoaded() || !canStillLoad()) return NOOP;
       listeners.add(onLoaded);
       const unsubscribe = () => { listeners.delete(onLoaded); };
-      if (pending) return unsubscribe;
-      attempts++;
-      pending = importFiles()
-        .then((files) => {
-          const merged: PipelineRouteSet = { routes: {}, duplicates: {} };
-          for (const f of files) {
-            const file = f.default as RouteFile;
-            Object.assign(merged.routes, file.routes);
-            Object.assign(merged.duplicates, file.duplicates ?? {});
-          }
-          cached = merged;
-          const toNotify = [...listeners];
-          listeners.clear();
-          for (const listener of toNotify) {
-            try { listener(); } catch { /* one failing listener must not stop the others */ }
-          }
-        })
-        .catch(() => {
-          // Once retries are exhausted `.then()` can never run, so drop listeners to avoid retaining
-          // closed-over map instances for the rest of the page lifetime.
-          if (attempts >= maxAttempts) listeners.clear();
-        })
-        .finally(() => { pending = null; });
+
+      for (const s of sources) {
+        if (s.files !== null || s.pending !== null || s.attempts >= maxAttempts) continue;
+        s.attempts++;
+        s.pending = s
+          .load()
+          .then((files) => {
+            s.files = files;
+            s.pending = null;
+            rebuildCache();
+            notifyListeners();
+          })
+          .catch(() => {
+            s.pending = null;
+            // Once every fuel is either loaded or out of retries, drop listeners to avoid
+            // retaining closed-over map instances for the rest of the page lifetime.
+            if (!canStillLoad()) listeners.clear();
+          });
+      }
       return unsubscribe;
     },
 
-    /** Resolves when the load in flight, if any, has finished. */
-    settled: (): Promise<void> => pending ?? Promise.resolve(),
+    /** Resolves when all loads currently in flight have finished. */
+    settled: (): Promise<void> =>
+      Promise.all(sources.map((s) => s.pending ?? Promise.resolve())).then(() => undefined),
 
     /** Number of currently registered listeners (exposed for lifecycle/leak verification). */
     listenerCount: (): number => listeners.size,
   };
 }
 
-const loader = createPipelineRoutesLoader(() =>
-  Promise.all([
-    import('@/data/pipeline-routes-oil.json'),
-    import('@/data/pipeline-routes-gas.json'),
-  ]),
-);
+const loader = createPipelineRoutesLoader([
+  () => import('@/data/pipeline-routes-oil.json'),
+  () => import('@/data/pipeline-routes-gas.json'),
+]);
 
 export const getCachedPipelineRoutes = loader.getCached;
 export const ensurePipelineRoutes = loader.ensure;

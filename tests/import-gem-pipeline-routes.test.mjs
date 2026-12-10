@@ -392,6 +392,35 @@ describe('mergeConnectedLines and pruneDeadEndStubs', () => {
     assert.ok(hasBridge, 'interior bridge between straight trunks must survive compactRouteLines()');
   });
 
+  test('pruneDeadEndStubs preserves short closed loops on dense networks', () => {
+    /** @type {Array<Array<[number, number]>>} */
+    const loop = [[0, 80], [0.04, 80], [0.04, 80.012], [0, 80.012], [0, 80]]; // ~4.2 km closed ring
+    /** @type {Array<Array<[number, number]>>} */
+    const lines = [loop];
+    for (let i = 1; i <= 31; i++) {
+      lines.push([[i, 0], [i, 1]]); // 31 disjoint ~111 km lines
+    }
+    const compacted = compactRouteLines(lines);
+    const hasLoop = compacted.some((l) => l.length >= 4 && l[0][1] === 80 && l.at(-1)?.[1] === 80);
+    assert.ok(hasLoop, 'closed loop must not be classified as a dead-end leaf');
+  });
+
+  test('compactRouteLines pins shared junction vertices during simplification so branches stay attached', () => {
+    /** @type {Array<Array<[number, number]>>} */
+    const lines = [
+      [[-1, 0], [0, 0.009]],
+      [[0, 0.009], [1, 0]],
+      [[0, 0.009], [0, 0.1]],
+    ];
+    const compacted = compactRouteLines(lines);
+    const trunk = compacted.find((l) => l.some((p) => p[0] === -1) && l.some((p) => p[0] === 1));
+    assert.ok(trunk, 'trunk stitched across junction');
+    assert.ok(
+      trunk.some((p) => p[0] === 0 && p[1] === 0.009),
+      'shared junction vertex [0, 0.009] must stay pinned on the simplified trunk',
+    );
+  });
+
   test('pruneDeadEndStubs leaves small networks untouched', () => {
     const small = [[[0, 0], [1, 0]], [[1, 0], [1, 0.01]]];
     assert.deepEqual(pruneDeadEndStubs(small, 5, 3), small);
@@ -433,10 +462,10 @@ for (const { fuel, maxBytes } of [
       }
     });
 
-    test('every curated route reaches its registry end points within its tolerance', () => {
+    test('every curated route is shipped and reaches its registry end points within its tolerance', () => {
       for (const [id, v] of Object.entries(routeMap[fuel])) {
         const r = routesFile.routes[id];
-        if (!r) continue;
+        assert.ok(r, `mapped route ${id} is missing from shipped ${fuel} routes file`);
         const reach = routeReachKm(r.lines, registry[id].startPoint, registry[id].endPoint);
         // Shipped lines are simplified to ~1 km, so allow that on top of the tolerance.
         assert.ok(reach <= /** @type {any} */ (overrideSpec(v, id)).toleranceKm + 2, `${id} is ${Math.round(reach)} km from a registry end point`);

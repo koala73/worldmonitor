@@ -74,16 +74,36 @@ export function linesOf(g) {
 
 /**
  * Douglas-Peucker in degrees. Iterative so a 10,000-vertex line cannot overflow the stack.
- * @param {Array<[number, number]>} pts @param {number} tol
+ * When `pinnedIndices` is supplied, every listed index is preserved (splitting simplification
+ * into independent spans between pinned junctions so shared branch vertices never drift off a trunk).
+ * @param {Array<[number, number]>} pts
+ * @param {number} tol
+ * @param {ReadonlySet<number>} [pinnedIndices]
  */
-export function simplifyLine(pts, tol) {
+export function simplifyLine(pts, tol, pinnedIndices) {
   if (pts.length < 3) return pts;
   const keep = new Uint8Array(pts.length);
   keep[0] = 1;
   keep[pts.length - 1] = 1;
-  const stack = [[0, pts.length - 1]];
+  /** @type {Array<[number, number]>} */
+  const stack = [];
+  if (pinnedIndices && pinnedIndices.size > 0) {
+    const anchors = [0];
+    for (let i = 1; i < pts.length - 1; i++) {
+      if (pinnedIndices.has(i)) {
+        keep[i] = 1;
+        anchors.push(i);
+      }
+    }
+    anchors.push(pts.length - 1);
+    for (let k = 0; k < anchors.length - 1; k++) {
+      if (anchors[k + 1] - anchors[k] > 1) stack.push([anchors[k], anchors[k + 1]]);
+    }
+  } else {
+    stack.push([0, pts.length - 1]);
+  }
   while (stack.length) {
-    const [a, b] = /** @type {number[]} */ (stack.pop());
+    const [a, b] = /** @type {[number, number]} */ (stack.pop());
     const [x1, y1] = pts[a];
     const [x2, y2] = pts[b];
     const dx = x2 - x1;
@@ -327,7 +347,11 @@ export function pruneDeadEndStubs(
       for (const k of inLine) polylineHits.set(k, (polylineHits.get(k) ?? 0) + 1);
     }
     const next = cur.filter((l) => {
-      const isLeaf = polylineHits.get(keyOf(l[0])) === 1 || polylineHits.get(keyOf(l[l.length - 1])) === 1;
+      const startKey = keyOf(l[0]);
+      const endKey = keyOf(l[l.length - 1]);
+      // A closed ring has degree >= 2 at its closure vertex and is never a dead-end leaf.
+      if (startKey === endKey) return true;
+      const isLeaf = polylineHits.get(startKey) === 1 || polylineHits.get(endKey) === 1;
       return !isLeaf || lineLengthKm(l) >= minKm;
     });
     if (next.length === cur.length || next.length === 0) break;
@@ -337,13 +361,40 @@ export function pruneDeadEndStubs(
 }
 
 /**
+ * Simplifies every polyline while pinning interior vertices shared with any other polyline
+ * at `decimals` precision, so side branches never detach from a simplified trunk.
+ * @param {Array<Array<[number, number]>>} lines
+ * @param {number} decimals
+ */
+function simplifyPreservingJunctions(lines, decimals) {
+  const keyOf = (/** @type {[number, number]} */ p) => `${p[0].toFixed(decimals)},${p[1].toFixed(decimals)}`;
+  /** @type {Map<string, number>} */
+  const polylineHits = new Map();
+  for (const l of lines) {
+    /** @type {Set<string>} */
+    const inLine = new Set();
+    for (const p of l) inLine.add(keyOf(p));
+    for (const k of inLine) polylineHits.set(k, (polylineHits.get(k) ?? 0) + 1);
+  }
+  return lines.map((l) => {
+    /** @type {Set<number>} */
+    const pinned = new Set();
+    for (let i = 1; i < l.length - 1; i++) {
+      if ((polylineHits.get(keyOf(l[i])) ?? 0) >= 2) pinned.add(i);
+    }
+    return simplifyLine(l, SIMPLIFY_TOLERANCE_DEG, pinned).map(round);
+  });
+}
+
+/**
  * Compacts raw GEM polylines into clean, simplified, deduplicated chains:
  * 1) Strictly degree-2 stitch at 5 decimals (~1 m) to undo shapefile-exploded 2-vertex segments
  *    without simplifying or merging across junctions, keeping every bridge and trunk junction intact.
- * 2) On dense national networks (>30 lines, >=200 km), prune dead-end stubs shorter than 5 km
- *    while every raw junction vertex is still present.
- * 3) Stitch straight continuations through remaining junctions, simplify, round, and deduplicate,
- *    then run a final 3-decimal (~111 m) merge pass to bridge minor station gaps.
+ * 2) On dense national networks (>30 lines, >=200 km), prune open dead-end stubs shorter than 5 km
+ *    while every raw junction vertex and closed loop is preserved.
+ * 3) Stitch straight continuations through remaining junctions, simplify while pinning shared
+ *    junction vertices, round, and deduplicate, then run a final 3-decimal (~111 m) merge pass
+ *    to bridge minor station gaps.
  * @param {Array<Array<[number, number]>>} rawLines
  */
 export function compactRouteLines(rawLines) {
@@ -351,12 +402,10 @@ export function compactRouteLines(rawLines) {
   if (!deg2.length) return [];
   const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, COORD_DECIMALS, 5);
   const stitched = mergeConnectedLines(pruned, 5, true);
-  const pass1 = dropRepeatedSegments(
-    stitched.map((l) => simplifyLine(l, SIMPLIFY_TOLERANCE_DEG).map(round)),
-  );
+  const pass1 = dropRepeatedSegments(simplifyPreservingJunctions(stitched, 5));
   if (!pass1.length) return [];
   return dropRepeatedSegments(
-    mergeConnectedLines(pass1, COORD_DECIMALS, true).map((l) => simplifyLine(l, SIMPLIFY_TOLERANCE_DEG).map(round)),
+    simplifyPreservingJunctions(mergeConnectedLines(pass1, COORD_DECIMALS, true), COORD_DECIMALS),
   );
 }
 

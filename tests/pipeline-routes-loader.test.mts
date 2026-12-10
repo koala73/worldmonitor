@@ -93,14 +93,69 @@ describe('createPipelineRoutesLoader', () => {
   });
 
   test('carries and merges routes and duplicates across oil and gas route files', async () => {
-    const loader = createPipelineRoutesLoader(async () => [
-      { default: { source: 'oil', release: 'r1', routes: { cpc: { accuracy: 'high', lines: [[[0, 0], [1, 1], [2, 0]]] } }, duplicates: { 'oil-copy': 'cpc' } } },
-      { default: { source: 'gas', release: 'r2', routes: { turkstream: { accuracy: 'high', lines: [[[3, 3], [4, 5], [5, 4]]] } }, duplicates: { 'gas-copy': 'turkstream' } } },
+    const loader = createPipelineRoutesLoader([
+      async () => ({ default: { source: 'oil', release: 'r1', routes: { cpc: { accuracy: 'high', lines: [[[0, 0], [1, 1], [2, 0]]] } }, duplicates: { 'oil-copy': 'cpc' } } }),
+      async () => ({ default: { source: 'gas', release: 'r2', routes: { turkstream: { accuracy: 'high', lines: [[[3, 3], [4, 5], [5, 4]]] } }, duplicates: { 'gas-copy': 'turkstream' } } }),
     ]);
     loader.ensure(() => {});
     await loader.settled();
     assert.deepEqual(Object.keys(loader.getCached()?.routes ?? {}).sort(), ['cpc', 'turkstream']);
     assert.deepEqual(loader.getCached()?.duplicates, { 'oil-copy': 'cpc', 'gas-copy': 'turkstream' });
+    assert.equal(loader.listenerCount(), 0, 'clears listeners once all fuel files have loaded');
+  });
+
+  test('retains successful fuel routes when another fuel fails and retries the failed fuel independently', async () => {
+    let oilCalls = 0;
+    let gasCalls = 0;
+    const loader = createPipelineRoutesLoader([
+      async () => {
+        oilCalls++;
+        return { default: { source: 'oil', release: 'r1', routes: { cpc: { accuracy: 'high', lines: [[[0, 0], [1, 1], [2, 0]]] } } } };
+      },
+      async () => {
+        gasCalls++;
+        if (gasCalls === 1) throw new Error('gas chunk failed');
+        return { default: { source: 'gas', release: 'r2', routes: { turkstream: { accuracy: 'high', lines: [[[3, 3], [4, 5], [5, 4]]] } } } };
+      },
+    ], 2);
+
+    let notifications = 0;
+    const onLoaded = () => { notifications++; };
+    loader.ensure(onLoaded);
+    await loader.settled();
+
+    const firstCache = loader.getCached();
+    assert.equal(oilCalls, 1);
+    assert.equal(gasCalls, 1);
+    assert.equal(notifications, 1, 'notified immediately when oil succeeds');
+    assert.deepEqual(Object.keys(firstCache?.routes ?? {}), ['cpc'], 'oil routes are preserved despite gas failure');
+    assert.equal(loader.listenerCount(), 1, 'keeps listener for remaining retryable fuel');
+
+    // Subsequent render retries ONLY gas
+    loader.ensure(onLoaded);
+    await loader.settled();
+    const secondCache = loader.getCached();
+    assert.equal(oilCalls, 1, 'already-loaded oil file is not re-imported');
+    assert.equal(gasCalls, 2, 'failed gas file is retried');
+    assert.equal(notifications, 2, 'notified again when gas succeeds');
+    assert.notEqual(secondCache, firstCache, 'produces a new cache reference so memoized map layers invalidate');
+    assert.deepEqual(Object.keys(secondCache?.routes ?? {}).sort(), ['cpc', 'turkstream']);
+    assert.equal(loader.listenerCount(), 0, 'clears listeners once all fuels settle');
+  });
+
+  test('clears listeners when one fuel succeeds and the other exhausts maxAttempts', async () => {
+    const loader = createPipelineRoutesLoader([
+      async () => ({ default: { source: 'oil', release: 'r1', routes: { cpc: { accuracy: 'high', lines: [[[0, 0], [1, 1], [2, 0]]] } } } }),
+      async () => { throw new Error('permanent gas failure'); },
+    ], 2);
+    const onLoaded = () => {};
+    loader.ensure(onLoaded);
+    await loader.settled();
+    assert.equal(loader.listenerCount(), 1);
+    loader.ensure(onLoaded);
+    await loader.settled();
+    assert.equal(loader.listenerCount(), 0, 'listeners dropped once failed fuel exhausts retries');
+    assert.deepEqual(Object.keys(loader.getCached()?.routes ?? {}), ['cpc'], 'oil remains cached');
   });
 
   test('unsubscribe removes a listener before the load resolves so destroyed maps are not retained or called', async () => {
