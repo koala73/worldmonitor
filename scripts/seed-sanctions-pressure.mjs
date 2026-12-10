@@ -10,7 +10,7 @@ import { projectCountrySanctions } from './shared/country-sanctions-signals.mjs'
 import { aircraftRegistrationCountry } from './shared/aircraft-registration-country.mjs';
 import { countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken } from './shared/country-name-to-iso2.cjs';
 
-import { loadEnvFile, runSeed, verifySeedKey, readSeedSnapshot, writeExtraKeyWithMeta } from './_seed-utils.mjs';
+import { loadEnvFile, runSeed, verifySeedKey, readSeedSnapshot, readExistingSeedMetaStrict, writeExtraKeyWithMeta } from './_seed-utils.mjs';
 import { fetchOfacSourceResponse } from './_sanctions-source.mjs';
 import { buildSanctionsChanges } from './_sanctions-changes.mjs';
 import { CSL_ROW_ID, CSL_SOURCES, CSL_TIMEOUT_MS, ingestCslEntries } from './_csl-sanctions.mjs';
@@ -133,7 +133,25 @@ function encodeSourceSnapshots(snapshots) {
   return { version: 1, encoding: 'gzip-base64', data };
 }
 
-function selectSanctionsSourceSnapshot(source, result, previous, now) {
+// `prior` is the source's health from the previous run's index seed-meta. A miss
+// continues its episode only while that record names the same last success, so
+// a recovery whose seed-meta write was lost still restarts the count.
+function sourceFailureEpisode(prior, lastSuccessAt, now) {
+  const continues = prior?.status !== undefined && prior.status !== 'ok' && prior.lastSuccessAt === lastSuccessAt
+    && Number.isSafeInteger(prior.consecutiveFailures) && prior.consecutiveFailures >= 1
+    && Number.isSafeInteger(prior.firstFailureAt) && prior.firstFailureAt > (lastSuccessAt ?? 0) && prior.firstFailureAt < now;
+  return continues
+    ? { consecutiveFailures: prior.consecutiveFailures + 1, firstFailureAt: prior.firstFailureAt }
+    : { consecutiveFailures: 1, firstFailureAt: now };
+}
+
+// A miss with last-good rows still retained is degraded, which health holds for
+// one run. A miss with nothing retained is an error from the first run.
+function failedSourceState(failed, sourceHealth) {
+  return failed.every(source => sourceHealth[source]?.status === 'retained') ? 'degraded' : 'error';
+}
+
+function selectSanctionsSourceSnapshot(source, result, previous, now, prior) {
   const retainMs = source === 'US-1260H' || source === 'US-UFLPA'
     ? EXTENDED_SCREENING_RETAIN_MS : SOURCE_RETAIN_MS;
   const valid = !result.error && validSourceRecords(source, result.records)
@@ -152,12 +170,14 @@ function selectSanctionsSourceSnapshot(source, result, previous, now) {
     ? { version: 1, fetchedAt: now, retainedUntil: now + retainMs, publishedAt: result.publishedAt,
       quarantinedCount: result.quarantinedCount, records: result.records }
     : retained ? { ...previous, retainedUntil: previous.fetchedAt + retainMs } : null;
+  const lastSuccessAt = snapshot?.fetchedAt ?? null;
   return {
     snapshot,
     health: {
       status: valid ? 'ok' : snapshot ? 'retained' : 'unavailable',
       lastAttemptAt: now,
-      lastSuccessAt: snapshot?.fetchedAt ?? null,
+      lastSuccessAt,
+      ...(valid ? { consecutiveFailures: 0, firstFailureAt: null } : sourceFailureEpisode(prior, lastSuccessAt, now)),
       retainedUntil: snapshot?.retainedUntil ?? null,
       publishedAt: snapshot?.publishedAt ?? null,
       recordCount: snapshot?.records.length ?? 0,
@@ -902,6 +922,8 @@ async function fetchSanctionsPressure() {
   console.log(`  Previous state: ${hasPrevious ? `${previousIds.size} known IDs` : 'none (first run or expired)'}`);
 
   const previousSnapshots = decodeSourceSnapshots(await readSeedSnapshot(SOURCE_SNAPSHOTS_KEY, { strict: true }));
+  // The index seed-meta covers every source, so it carries each miss count to the next run.
+  const previousSourceHealth = (await readExistingSeedMetaStrict('sanctions', 'entities'))?.sourceHealth;
   let previousChanges;
   let changesReadable = true;
   try {
@@ -956,7 +978,7 @@ async function fetchSanctionsPressure() {
   const _sourceSnapshots = {};
   const _sourceHealth = {};
   for (const [source, result] of Object.entries(outcomes)) {
-    const selected = selectSanctionsSourceSnapshot(source, result, previousSnapshots[source], now);
+    const selected = selectSanctionsSourceSnapshot(source, result, previousSnapshots[source], now, previousSourceHealth?.[source]);
     _sourceSnapshots[source] = selected.snapshot;
     _sourceHealth[source] = selected.health;
   }
@@ -1149,12 +1171,16 @@ runSeed('sanctions', 'pressure', CANONICAL_KEY, fetchSanctionsPressure, {
       const encodedSnapshots = encodeSourceSnapshots(data._sourceSnapshots);
       const currentGaps = data._changes.gaps.filter(gap => gap.to === data._changes.fetchedAt
         && gap.reason !== 'baseline-unavailable');
+      const gapSources = [...new Set(currentGaps.map(gap => gap.list))];
+      // A held list is healthy at its source, so failedSourceState keeps it an error.
       await writeExtraKeyWithMeta(CHANGES_KEY, data._changes, CHANGES_TTL, data._changes.events.length,
         CHANGES_META_KEY, CHANGES_TTL, undefined, {
-          sourceState: currentGaps.length ? 'error' : 'ok',
+          sourceState: gapSources.length ? failedSourceState(gapSources, data._sourceHealth) : 'ok',
           errorCode: currentGaps.some(gap => gap.reason === 'held') ? 'SANCTIONS_CHANGES_HELD'
             : currentGaps.length ? 'SANCTIONS_CHANGES_SOURCE_FAILED' : null,
-          failedSources: [...new Set(currentGaps.map(gap => gap.list))],
+          failedSources: gapSources,
+          sourceHealth: Object.fromEntries(gapSources.map(source => [source, data._sourceHealth[source]])),
+          lastSourceAttemptAt: data._changes.fetchedAt,
         });
       const count = Object.values(data._sourceSnapshots).reduce((sum, snapshot) => sum + (snapshot?.records.length ?? 0), 0);
       await writeExtraKeyWithMeta(SOURCE_SNAPSHOTS_KEY, encodedSnapshots, SOURCE_SNAPSHOTS_TTL, count, SOURCE_SNAPSHOTS_META_KEY);
@@ -1206,7 +1232,14 @@ runSeed('sanctions', 'pressure', CANONICAL_KEY, fetchSanctionsPressure, {
         ENTITY_INDEX_META_KEY,
         undefined,
         undefined,
-        { sourceState: indexFailed.length ? 'error' : 'ok', errorCode: indexErrorCode, failedSources: indexFailed },
+        {
+          sourceState: indexFailed.length ? failedSourceState(indexFailed, sourceHealth) : 'ok',
+          errorCode: indexErrorCode,
+          failedSources: indexFailed,
+          // The next run reads these records to count consecutive misses per source.
+          sourceHealth: Object.fromEntries(indexFailed.map(source => [source, sourceHealth[source]])),
+          lastSourceAttemptAt: Number(data.fetchedAt),
+        },
       );
     }
     // Write full ISO2→count map for per-country sanctions lookup (no top-12 truncation).
@@ -1228,11 +1261,16 @@ runSeed('sanctions', 'pressure', CANONICAL_KEY, fetchSanctionsPressure, {
     const attributionDegraded = attribution.degraded || semaAttribution.degraded;
     return {
       freshnessMetaPatch: {
-        sourceState: failedSources.length ? 'error' : attributionDegraded ? 'degraded' : 'ok',
+        // A retained miss alongside degraded attribution stays an error, so health
+        // cannot hold the attribution fault behind the source miss.
+        sourceState: failedSources.length
+          ? (attributionDegraded ? 'error' : failedSourceState(failedSources, sourceHealth))
+          : attributionDegraded ? 'degraded' : 'ok',
         errorCode: failedSources.includes(SEMA_SOURCE) ? 'SEMA_INGEST_FAILED' : failedSources.length ? 'OFAC_INGEST_FAILED'
           : attributionDegraded ? ATTRIBUTION_DEGRADED_ERROR_CODE : null,
         failedSources,
         sourceHealth: Object.fromEntries(PRESSURE_SOURCES.map(source => [source, sourceHealth[source]])),
+        lastSourceAttemptAt: Number(data.fetchedAt),
         attribution,
         semaAttribution,
       },
