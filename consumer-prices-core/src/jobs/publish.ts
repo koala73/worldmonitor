@@ -14,6 +14,7 @@ import {
 } from '../snapshots/worldmonitor.js';
 import { type BasketRow, getBasketRows } from '../basket-observations.js';
 import { buildCoverageSnapshot } from '../snapshots/coverage.js';
+import { type MarketCoverageSnapshot } from '../ops/coverage.js';
 import { loadAllBasketConfigs, loadAllRetailerConfigs } from '../config/loader.js';
 import { closePool } from '../db/client.js';
 
@@ -78,6 +79,20 @@ function buildEnvelope(data: unknown, count: number): { _seed: Record<string, un
   };
 }
 
+const SNAPSHOT_WRITE_COVERAGE = { completedPages: 1, failedPages: 0, completionRatio: 1, rejectedCount: 0 };
+
+function buildCoverageMeta(coverage: MarketCoverageSnapshot) {
+  return {
+    status: coverage.status,
+    completedPages: coverage.completedPages,
+    failedPages: coverage.failedPages,
+    completionRatio: coverage.completionRatio ?? 0,
+    rejectedCount: coverage.rejectedCount,
+    failureReasons: coverage.failureReasons,
+    retailers: coverage.retailers,
+  };
+}
+
 // Keep data and its count together. A retained-clock write compares the raw
 // metadata read below so it cannot overwrite a concurrent publisher's result.
 // JSON is encoded in JS, not Lua cjson, which changes nested empty arrays to {}.
@@ -103,15 +118,7 @@ async function writeSnapshot(
   data: unknown,
   ttlSeconds: number,
   advanceSeedMeta = true,
-  coverage?: {
-    status?: string;
-    pagesOk: number;
-    pagesFailed: number;
-    rejectedCount: number;
-    completionRatio?: number | null;
-    failureReasons?: Record<string, number>;
-    retailers?: unknown[];
-  },
+  coverage?: MarketCoverageSnapshot,
 ): Promise<void> {
   const count = recordCount(data);
   // Envelope the canonical payload. Legacy seed-meta:<key> is still written
@@ -119,25 +126,15 @@ async function writeSnapshot(
   const envelope = buildEnvelope(data, count);
   const json = JSON.stringify(envelope);
   const metaKey = makeKey(['seed-meta', key]);
+  const coverageMeta = coverage ? buildCoverageMeta(coverage) : undefined;
   let metaJson = '';
   let retainedJson = '';
   if (advanceSeedMeta) {
-    const meta: Record<string, unknown> = { fetchedAt: Date.now(), recordCount: count };
-    if (coverage) {
-      const completionRatio = coverage.completionRatio ?? (coverage.pagesOk + coverage.pagesFailed > 0
-        ? Number((coverage.pagesOk / (coverage.pagesOk + coverage.pagesFailed)).toFixed(4))
-        : 0);
-      meta.coverage = {
-        ...(coverage.status ? { status: coverage.status } : {}),
-        completedPages: coverage.pagesOk,
-        failedPages: coverage.pagesFailed,
-        completionRatio,
-        rejectedCount: coverage.rejectedCount,
-        ...(coverage.failureReasons ? { failureReasons: coverage.failureReasons } : {}),
-        ...(coverage.retailers ? { retailers: coverage.retailers } : {}),
-      };
-    }
-    metaJson = JSON.stringify(meta);
+    metaJson = JSON.stringify({
+      fetchedAt: Date.now(),
+      recordCount: count,
+      coverage: coverageMeta ?? SNAPSHOT_WRITE_COVERAGE,
+    });
   } else {
     const retained = await upstashCommand(url, token, ['GET', metaKey]);
     retainedJson = typeof retained === 'string' ? retained : '';
@@ -147,9 +144,9 @@ async function writeSnapshot(
         meta && !Array.isArray(meta)
         && typeof meta.fetchedAt === 'number' && Number.isFinite(meta.fetchedAt) && meta.fetchedAt > 0
       ) {
-        // Count describes the replacement payload; fetchedAt and TTL still
-        // describe the last publication that passed the scraper freshness gate.
-        metaJson = JSON.stringify({ ...meta, recordCount: count });
+        // Count and market coverage describe the replacement payload. The
+        // timestamp and TTL still come from the last fresh publication.
+        metaJson = JSON.stringify({ ...meta, recordCount: count, ...(coverageMeta && { coverage: coverageMeta }) });
       }
     } catch { /* Preserve missing/unreadable metadata without inventing freshness. */ }
   }
@@ -223,15 +220,7 @@ export async function publishAll() {
         coverage,
         TTL,
         advanceSeedMeta,
-        {
-          pagesOk: coverage.completedPages,
-          pagesFailed: coverage.failedPages,
-          rejectedCount: coverage.rejectedCount,
-          completionRatio: coverage.completionRatio,
-          status: coverage.status,
-          failureReasons: coverage.failureReasons,
-          retailers: coverage.retailers,
-        },
+        coverage,
       );
       pagesOk++;
     } catch (err) {
@@ -241,7 +230,7 @@ export async function publishAll() {
 
     try {
       const overview = await buildOverviewSnapshot(marketCode, loadBasketRows);
-      await writeSnapshot(url, token, makeKey(['consumer-prices', 'overview', marketCode]), overview, TTL, advanceSeedMeta, { pagesOk: 1, pagesFailed: 0, rejectedCount: 0 });
+      await writeSnapshot(url, token, makeKey(['consumer-prices', 'overview', marketCode]), overview, TTL, advanceSeedMeta);
       pagesOk++;
     } catch (err) {
       pagesFailed++;
@@ -259,7 +248,7 @@ export async function publishAll() {
           pagesSkipped++;
           logger.warn(`movers:${marketCode}:${days}d skipped: all candidates gated as implausible`);
         } else {
-          await writeSnapshot(url, token, makeKey(['consumer-prices', 'movers', marketCode, `${days}d`]), movers, TTL, advanceSeedMeta, { pagesOk: 1, pagesFailed: 0, rejectedCount: 0 });
+          await writeSnapshot(url, token, makeKey(['consumer-prices', 'movers', marketCode, `${days}d`]), movers, TTL, advanceSeedMeta);
           pagesOk++;
         }
       } catch (err) {
@@ -271,7 +260,7 @@ export async function publishAll() {
     try {
       // Reuse already-built freshness snapshot — no second DB query
       if (freshnessSnapshot != null) {
-        await writeSnapshot(url, token, makeKey(['consumer-prices', 'freshness', marketCode]), freshnessSnapshot, TTL, advanceSeedMeta, { pagesOk: 1, pagesFailed: 0, rejectedCount: 0 });
+        await writeSnapshot(url, token, makeKey(['consumer-prices', 'freshness', marketCode]), freshnessSnapshot, TTL, advanceSeedMeta);
         pagesOk++;
       }
     } catch (err) {
@@ -282,7 +271,7 @@ export async function publishAll() {
     for (const range of ['7d', '30d', '90d']) {
       try {
         const categories = await buildCategoriesSnapshot(marketCode, range);
-        await writeSnapshot(url, token, makeKey(['consumer-prices', 'categories', marketCode, range]), categories, TTL, advanceSeedMeta, { pagesOk: 1, pagesFailed: 0, rejectedCount: 0 });
+        await writeSnapshot(url, token, makeKey(['consumer-prices', 'categories', marketCode, range]), categories, TTL, advanceSeedMeta);
         pagesOk++;
       } catch (err) {
         pagesFailed++;
@@ -299,7 +288,6 @@ export async function publishAll() {
           spread,
           TTL,
           advanceSeedMeta,
-          { pagesOk: 1, pagesFailed: 0, rejectedCount: 0 },
         );
         pagesOk++;
       } catch (err) {
@@ -316,7 +304,6 @@ export async function publishAll() {
             series,
             TTL,
             advanceSeedMeta,
-            { pagesOk: 1, pagesFailed: 0, rejectedCount: 0 },
           );
           pagesOk++;
         } catch (err) {

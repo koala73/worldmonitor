@@ -92,6 +92,51 @@ describe('consumer-price coverage publication', () => {
     expect(JSON.parse(coverageMeta[2]).coverage.retailers).toEqual(coverage.retailers);
   });
 
+  it('replaces stale retailer diagnostics while retaining the last fresh seed timestamp', async () => {
+    const metaKey = 'seed-meta:consumer-prices:coverage:ae';
+    const fetchedAt = Date.UTC(2026, 11, 9, 3, 34);
+    const retained = {
+      fetchedAt,
+      recordCount: 2,
+      coverage: { status: 'partial', retailers: [{ slug: 'retired-retailer' }, { slug: 'retailer-a' }] },
+    };
+    const currentRetailers = [{ slug: 'retailer-a', pagesSucceeded: 0, failedPages: 12 }];
+    mockBuildFreshnessSnapshot.mockResolvedValue({ retailers: [{ freshnessMin: 1740 }] });
+    mockBuildCoverageSnapshot.mockResolvedValue({
+      ...coverage,
+      completedPages: 0,
+      failedPages: 12,
+      completionRatio: 0,
+      rejectedCount: 0,
+      status: 'degraded',
+      failureReasons: { 'provider-error': 12 },
+      retailers: currentRetailers,
+    });
+    mockFetch.mockImplementation(async (_url, init) => {
+      const [operation, key] = JSON.parse(init.body);
+      if (operation === 'GET') return Response.json({ result: key === metaKey ? JSON.stringify(retained) : null });
+      return Response.json({ result: 1 });
+    });
+
+    await publishAll();
+
+    const meta = commands().find((command) => command[1] === metaKey);
+    expect(meta).toBeDefined();
+    expect(JSON.parse(meta[2])).toEqual({
+      fetchedAt,
+      recordCount: 1,
+      coverage: {
+        status: 'degraded',
+        completedPages: 0,
+        failedPages: 12,
+        completionRatio: 0,
+        rejectedCount: 0,
+        failureReasons: { 'provider-error': 12 },
+        retailers: currentRetailers,
+      },
+    });
+  });
+
   it('pairs a recovered category count with retained metadata when scraper freshness is over budget', async () => {
     const retained = { fetchedAt: 1793244912466, recordCount: 0, coverage: { status: 'partial', retailers: [] } };
     mockBuildFreshnessSnapshot.mockResolvedValue({ retailers: [{ freshnessMin: 200 }] });
