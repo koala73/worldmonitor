@@ -88,7 +88,8 @@ describe('forecast integrity and provenance surfaces', () => {
     // change fails here until the panel doc names the new one.
     const criticalModel = seeder.match(/FORECAST_LLM_CRITICAL_MODEL_OPENROUTER \|\| '([^']+)'/)?.[1];
     assert.ok(criticalModel, 'seed-forecasts.mjs must pin a default critical-signals OpenRouter model');
-    assert.ok(docs.includes(`OpenRouter \`${criticalModel}\``), `forecast panel doc must name the pinned critical-signals model ${criticalModel}`);
+    const documentedCriticalModel = docs.match(/critical-signals extraction stage[^.]*?pinned to OpenRouter `([^`]+)`/)?.[1];
+    assert.equal(documentedCriticalModel, criticalModel, 'forecast panel doc must name the pinned critical-signals model in its critical-signals sentence');
     assert.doesNotMatch(docs, /Groq/);
     assert.match(docs, /market-calibrated only when/);
     assert.match(docs, /calibration: null/);
