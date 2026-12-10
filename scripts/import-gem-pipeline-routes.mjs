@@ -389,15 +389,18 @@ export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = t
  * @param {number} [minKm]
  * @param {number} [mergeDecimals]
  * @param {number} [gapGuardKm]
+ * @param {Array<Array<[number, number]>>} [anchorLines] lines of the same network compacted
+ *   apart: they anchor endpoints and count toward the density floor but are never pruned
  */
 export function pruneDeadEndStubs(
   lines,
   minKm = DEAD_END_PRUNE_KM,
   mergeDecimals = 5,
   gapGuardKm = DEAD_END_GAP_GUARD_KM,
+  anchorLines = [],
 ) {
-  if (lines.length <= DEAD_END_PRUNE_MIN_LINES) return lines;
-  const totalKm = lines.reduce((sum, l) => sum + lineLengthKm(l), 0);
+  if (lines.length + anchorLines.length <= DEAD_END_PRUNE_MIN_LINES) return lines;
+  const totalKm = [...lines, ...anchorLines].reduce((sum, l) => sum + lineLengthKm(l), 0);
   if (totalKm < DEAD_END_PRUNE_MIN_TOTAL_KM) return lines;
 
   const CELL_DEG = 0.02; // ~2.2 km latitude
@@ -418,8 +421,9 @@ export function pruneDeadEndStubs(
       if (!arr) { arr = []; grid.set(k, arr); }
       arr.push(item);
     };
-    for (let li = 0; li < cur.length; li++) {
-      const l = cur[li];
+    const indexed = [...cur, ...anchorLines];
+    for (let li = 0; li < indexed.length; li++) {
+      const l = indexed[li];
       for (let i = 1; i < l.length; i++) {
         const a = l[i - 1];
         const b = l[i];
@@ -535,8 +539,9 @@ function simplifyPreservingJunctions(lines, decimals, otherLines = []) {
  * 4) Stitch straight continuations through remaining junctions, simplify while pinning shared
  *    junction vertices, round, and deduplicate, then run a final 3-decimal (~111 m) merge pass
  *    to bridge minor station gaps.
- * A route compacted in pieces passes the other pieces' raw lines as `otherLines`, so a vertex
- * where a piece meets them survives simplification and the pieces stay joined.
+ * A route compacted in pieces passes the other pieces' raw lines as `otherLines`, so a stub that
+ * bridges to another piece is not pruned as a dead end and a vertex where a piece meets them
+ * survives simplification: the pieces stay joined.
  * @param {Array<Array<[number, number]>>} rawLines
  * @param {Array<Array<[number, number]>>} [otherLines]
  */
@@ -544,7 +549,7 @@ export function compactRouteLines(rawLines, otherLines = []) {
   const split = rawLines.flatMap(splitAntimeridian);
   const deg2 = mergeConnectedLines(split, 5, false);
   if (!deg2.length) return [];
-  const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, 5, DEAD_END_GAP_GUARD_KM);
+  const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, 5, DEAD_END_GAP_GUARD_KM, otherLines.flatMap(splitAntimeridian));
   const stitched = mergeConnectedLines(pruned, 5, true);
   const pass1 = dropRepeatedSegments(simplifyPreservingJunctions(stitched, 5, otherLines));
   if (!pass1.length) return [];

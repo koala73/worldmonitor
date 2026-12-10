@@ -381,6 +381,21 @@ describe('duplicates of curated entries', () => {
     assert.ok(sectionEnds.some((p) => restKeys.has(p.join(','))), 'the section shares its junction vertex with the rest of the route');
   });
 
+  test('a short bridge to a section is not pruned as a dead-end stub', () => {
+    // Dense network: the trunk, a ~2 km bridge to the section, and 31 separate one-degree lines.
+    // Compacting the trunk's project alone would see the bridge free at the section's end.
+    const isolated = Array.from({ length: 31 }, (_, i) => [[10 + i * 2, 10], [11 + i * 2, 10]]);
+    const rest = { type: 'Feature', properties: { ProjectID: 'P2', PipelineName: 'Trunk', RouteAccuracy: 'high', LengthMergedKm: '3000' },
+      geometry: { type: 'MultiLineString', coordinates: [[[-1, 0], [0, 0], [1, 0]], [[0, 0], [0, 0.02]], ...isolated] } };
+    const branch = feature({ ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline' }, [[-1, 0.02], [0, 0.02], [1, 0.02]]);
+    const section = entry({ id: 'alpha-oil-pipeline-xx', startPoint: { lat: 0.02, lon: -1 }, endPoint: { lat: 0.02, lon: 1 } });
+    const owner = entry({ id: 'alpha', name: 'Alpha (curated name)', startPoint: { lat: 0, lon: -1 }, endPoint: { lat: 0, lon: 1 } });
+    const { routes } = matchRoutes([rest, branch], [section, owner], { alpha: ['P1', 'P2'] });
+    assert.ok(routes.alpha.sections?.['alpha-oil-pipeline-xx'], 'the branch is recorded as a section');
+    const hasBridge = routes.alpha.lines.some((l) => l.some((p, i) => i > 0 && [p, l[i - 1]].every(([lon]) => lon === 0) && new Set([p[1], l[i - 1][1]]).has(0.02)));
+    assert.ok(hasBridge, 'the bridge between the trunk and the section is kept');
+  });
+
   test('a single-project curated route records no sections', () => {
     const { routes } = matchRoutes([feature({ ProjectID: 'P1' }, line)], [gemCopy, curated], { alpha: ['P1'] });
     assert.equal(routes.alpha.sections, undefined);
