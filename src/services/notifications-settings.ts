@@ -1138,7 +1138,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           <div id="usNotifCountryPicker"></div>
           ${scopeRequired
             ? '<div id="usCountryScopeWarn" class="us-notif-ch-sub-warn us-notif-scope-warn" role="status" hidden>Alerts are paused until you pick at least one country or global beat.</div>'
-            : '<div id="usCountryScopeHint" class="ai-flow-toggle-desc" role="status" hidden>No countries picked: real-time alerts cover global critical events, your followed beats, plus any opt-in alerts you turned on (chokepoints, watchlist, sites, reservoirs). Add countries to get local alerts for them.</div>'}
+            : '<div id="usCountryScopeHint" class="ai-flow-toggle-desc" role="status" hidden>No countries picked: real-time alerts cover global critical events, plus any opt-in alerts you turned on (chokepoints, watchlist, sites, reservoirs) and your followed beats. Add countries to get local alerts for them.</div>'}
           <div class="ai-flow-section-label" style="margin-top:8px">Timezone</div>
           <select class="unified-settings-select" id="usSharedTimezone" aria-label="Timezone" style="width:100%">${makeTzOptions(sharedTz)}</select>`;
         return html;
