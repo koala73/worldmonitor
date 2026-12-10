@@ -74,6 +74,7 @@ const beatMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/services/followed-beats', () => ({
+  WM_FOLLOWED_BEATS_CHANGED: 'wm-followed-beats-changed',
   loadFollowedBeats: beatMocks.loadFollowedBeats,
   addBeat: beatMocks.addBeat,
   removeBeat: beatMocks.removeBeat,
@@ -239,6 +240,29 @@ describe('Notification Settings beat picker', () => {
     beatChip(container, 'macro').click();
     await vi.waitFor(() => expect(beatMocks.addBeat).toHaveBeenCalledWith('macro'));
     await vi.waitFor(() => expect(beatChip(container, 'macro').getAttribute('aria-pressed')).toBe('true'));
+  });
+
+  it('picks up beats merged from the signed-out picker after the first load', async () => {
+    beatMocks.loadFollowedBeats.mockResolvedValue([]);
+    const container = await mount(data());
+    await vi.waitFor(() => expect(beatChip(container, 'energy').disabled).toBe(false));
+    expect(beatChip(container, 'macro').getAttribute('aria-pressed')).toBe('false');
+
+    window.dispatchEvent(new CustomEvent('wm-followed-beats-changed', { detail: { beats: ['macro', 'bogus'] } }));
+    expect(beatChip(container, 'macro').getAttribute('aria-pressed')).toBe('true');
+    expect(beatChip(container, 'energy').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('enables the picker when a merge lands after the first load failed', async () => {
+    beatMocks.loadFollowedBeats.mockResolvedValue(null);
+    const container = await mount(data());
+    const status = q(container, '#usNotifBeatStatus');
+    await vi.waitFor(() => expect(status.textContent).toContain('Could not load your saved beats.'));
+
+    window.dispatchEvent(new CustomEvent('wm-followed-beats-changed', { detail: { beats: ['cyber'] } }));
+    expect(beatChip(container, 'cyber').getAttribute('aria-pressed')).toBe('true');
+    expect(beatChip(container, 'cyber').disabled).toBe(false);
+    expect(status.textContent).toBe('');
   });
 
   it('names the free cap and offers the upgrade when a second beat is refused', async () => {

@@ -1566,6 +1566,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
                   }
                 };
+                let beatMutating = false;
                 const hydrateBeats = async (): Promise<void> => {
                   setChipsDisabled(true);
                   beatStatusEl.textContent = '';
@@ -1589,9 +1590,26 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                   syncBeatChips();
                   setChipsDisabled(false);
                 };
+                // The sign-in merge of signed-out picks can commit after the first
+                // load, so follow the service's change event for this user.
+                window.addEventListener(beatsSvc.WM_FOLLOWED_BEATS_CHANGED, (ev) => {
+                  if (signal.aborted || generation !== notifReloadGeneration) return;
+                  if (getCurrentClerkUser()?.id !== renderedUserId) return;
+                  const beats = (ev as CustomEvent<{ beats?: unknown }>).detail?.beats;
+                  if (!Array.isArray(beats)) return;
+                  const known = new Set<string>(FLAGSHIP_BEATS.map((beat) => beat.id));
+                  activeSet.clear();
+                  for (const b of beats) {
+                    if (typeof b === 'string' && known.has(b)) activeSet.add(b as BeatId);
+                  }
+                  syncBeatChips();
+                  if (!beatMutating) {
+                    beatStatusEl.textContent = '';
+                    setChipsDisabled(false);
+                  }
+                }, { signal });
                 await hydrateBeats();
                 if (signal.aborted || generation !== notifReloadGeneration) return;
-                let beatMutating = false;
                 beatChipsRoot.addEventListener('click', async (ev) => {
                   const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-notif-beat]');
                   if (!btn || btn.disabled || beatMutating || signal.aborted) return;

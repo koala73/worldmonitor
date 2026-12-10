@@ -331,6 +331,7 @@ function noticeCopy(notice: DigestTrialNotice): { title: string; body: string } 
 }
 
 let activeOverlayHandle: SignupLifecycleOverlayHandle | null = null;
+let focusTabsInstance = 0;
 
 export function mountSignupLifecycleOverlay(
   options: SignupLifecycleOverlayOptions,
@@ -653,6 +654,9 @@ export function mountSignupLifecycleOverlay(
 
       const beatsPane = doc.createElement('div');
       beatsPane.setAttribute('data-lifecycle-pane', 'beats');
+      const tabIdBase = `wm-lifecycle-focus-${++focusTabsInstance}`;
+      beatsTabBtn.id = `${tabIdBase}-beats-tab`;
+      countriesTabBtn.id = `${tabIdBase}-countries-tab`;
       const beatChips = doc.createElement('div');
       beatChips.className = 'wm-lifecycle-chips';
       const beatTagline = doc.createElement('p');
@@ -757,13 +761,25 @@ export function mountSignupLifecycleOverlay(
       countriesPane.setAttribute('data-lifecycle-pane', 'countries');
       countriesPane.append(chips, select);
 
+      for (const [tabBtn, pane, name] of [
+        [beatsTabBtn, beatsPane, 'beats'],
+        [countriesTabBtn, countriesPane, 'countries'],
+      ] as const) {
+        pane.id = `${tabIdBase}-${name}-panel`;
+        pane.setAttribute('role', 'tabpanel');
+        pane.setAttribute('aria-labelledby', tabBtn.id);
+        tabBtn.setAttribute('aria-controls', pane.id);
+      }
+
       const applyFocusTab = (tab: 'beats' | 'countries'): void => {
         activeFocusTab = tab;
         const onBeats = tab === 'beats';
         beatsTabBtn.classList.toggle('wm-lifecycle-chip--active', onBeats);
         beatsTabBtn.setAttribute('aria-selected', onBeats ? 'true' : 'false');
+        beatsTabBtn.tabIndex = onBeats ? 0 : -1;
         countriesTabBtn.classList.toggle('wm-lifecycle-chip--active', !onBeats);
         countriesTabBtn.setAttribute('aria-selected', !onBeats ? 'true' : 'false');
+        countriesTabBtn.tabIndex = onBeats ? -1 : 0;
         beatsPane.hidden = !onBeats;
         countriesPane.hidden = onBeats;
         followLabel.textContent = onBeats
@@ -776,6 +792,21 @@ export function mountSignupLifecycleOverlay(
 
       beatsTabBtn.addEventListener('click', () => applyFocusTab('beats'));
       countriesTabBtn.addEventListener('click', () => applyFocusTab('countries'));
+      // Two tabs, so every arrow key moves to the other one; Home/End pick the ends.
+      tabsWrap.addEventListener('keydown', (event) => {
+        let next: 'beats' | 'countries' | null = null;
+        if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+          next = activeFocusTab === 'beats' ? 'countries' : 'beats';
+        } else if (event.key === 'Home') {
+          next = 'beats';
+        } else if (event.key === 'End') {
+          next = 'countries';
+        }
+        if (!next) return;
+        event.preventDefault();
+        applyFocusTab(next);
+        (next === 'beats' ? beatsTabBtn : countriesTabBtn).focus();
+      });
       applyFocusTab(activeFocusTab);
 
       ensureSelectedCountryFollowed = async () => {

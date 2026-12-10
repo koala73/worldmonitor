@@ -91,6 +91,38 @@ describe('Horizontal beats (D0 overlay + anonymous storage)', () => {
     handle.close();
   });
 
+  it('wires the Beats/Countries tabs to their panels and moves between them with arrow keys', () => {
+    const handle = mountSignupLifecycleOverlay({
+      mode: 'd0',
+      emailVerified: true,
+      deps: { startTrial: vi.fn(), followCountry: vi.fn(), followBeat: vi.fn() },
+    });
+    const tab = (name: string) => handle.element.querySelector<HTMLButtonElement>(`[data-lifecycle-focus-tab="${name}"]`)!;
+    const pane = (name: string) => handle.element.querySelector<HTMLElement>(`[data-lifecycle-pane="${name}"]`)!;
+    for (const name of ['beats', 'countries']) {
+      expect(pane(name).getAttribute('role')).toBe('tabpanel');
+      expect(tab(name).getAttribute('aria-controls')).toBe(pane(name).id);
+      expect(pane(name).getAttribute('aria-labelledby')).toBe(tab(name).id);
+    }
+    expect(tab('beats').tabIndex).toBe(0);
+    expect(tab('countries').tabIndex).toBe(-1);
+
+    tab('beats').focus();
+    tab('beats').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(tab('countries').getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tab('countries'));
+    expect(pane('countries').hidden).toBe(false);
+    expect(tab('countries').tabIndex).toBe(0);
+    expect(tab('beats').tabIndex).toBe(-1);
+
+    tab('countries').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(document.activeElement).toBe(tab('beats'));
+    expect(pane('beats').hidden).toBe(false);
+    tab('beats').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    expect(document.activeElement).toBe(tab('countries'));
+    handle.close();
+  });
+
   it('defaults D0 to Countries when arriving from a Country Brief (recentCountryCode set) and surfaces FREE_CAP on 2nd beat', async () => {
     const startTrial = vi.fn().mockResolvedValue({
       ok: true,
