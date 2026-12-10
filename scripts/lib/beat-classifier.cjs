@@ -20,7 +20,7 @@ const BEAT_ID_SET = new Set([
   'macro',
 ]);
 
-const CATEGORY_TO_BEATS = {
+const CATEGORY_TO_BEATS = Object.assign(Object.create(null), {
   energy: ['energy'],
   oil: ['energy'],
   gas: ['energy'],
@@ -59,7 +59,7 @@ const CATEGORY_TO_BEATS = {
   central_bank: ['macro'],
   fx: ['macro'],
   rates: ['macro'],
-};
+});
 
 const BEAT_KEYWORD_PATTERNS = {
   energy: /\b(crude oil|oil price|oil supply|oil export|oil production|brent|wti|opec\+?|lng|natural gas|gas pipeline|oil pipeline|pipeline outage|refinery|power grid|grid outage|blackout|strategic petroleum reserve|\bspr\b|uranium|nuclear plant|energy disruption)\b/i,
@@ -70,7 +70,7 @@ const BEAT_KEYWORD_PATTERNS = {
   macro: /\b(federal reserve|\bfed\b rate|\becb\b|bank of japan|interest rate|rate hike|rate cut|inflation|\bcpi\b|sovereign debt|bond yield|treasury yield|currency crisis|devaluation|\bimf\b|recession|\bgdp\b|central bank|capital flight|fx reserves)\b/i,
 };
 
-const EVENT_TYPE_TO_BEATS = {
+const EVENT_TYPE_TO_BEATS = Object.assign(Object.create(null), {
   shipping_stress: ['shipping'],
   chokepoint_disruption: ['shipping'],
   cyber_threat: ['cyber'],
@@ -81,7 +81,7 @@ const EVENT_TYPE_TO_BEATS = {
   aviation_closure: ['conflict'],
   aviation_traffic_collapse: ['conflict'],
   market_alert: ['macro'],
-};
+});
 
 function normalizeBeatId(value) {
   if (typeof value !== 'string') return null;

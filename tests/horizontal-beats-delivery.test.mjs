@@ -63,9 +63,17 @@ describe('Horizontal beats delivery — beat classifier', () => {
       classifyStoryBeats({ category: 'economic', primaryTitle: 'Quarterly outlook revised' }),
       ['macro'],
     );
-    // Avoids false positives on unrelated stories
+    // Avoids false positives and ignores inherited Object.prototype keys
     assert.deepEqual(
       classifyStoryBeats({ category: 'general', primaryTitle: 'Local museum opens renaissance exhibition' }),
+      [],
+    );
+    assert.deepEqual(
+      classifyStoryBeats({ category: 'constructor', primaryTitle: 'Routine update' }),
+      [],
+    );
+    assert.deepEqual(
+      classifyEventBeats({ eventType: 'toString', payload: { category: '__proto__' } }),
       [],
     );
   });
