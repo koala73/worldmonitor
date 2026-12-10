@@ -203,39 +203,30 @@ function lineLengthKm(line) {
 }
 
 /**
- * Deduplicates undirected 2-vertex segments at `decimals` precision, splitting a line
- * wherever a repeated or zero-length segment occurs.
+ * Grid key of a point: its coordinates at `decimals` precision, or exactly when omitted.
+ * @param {[number, number]} p
+ * @param {number} [decimals]
+ */
+function pointKey(p, decimals) {
+  return decimals === undefined ? `${p[0]},${p[1]}` : `${p[0].toFixed(decimals)},${p[1].toFixed(decimals)}`;
+}
+
+/**
+ * How many distinct polylines visit each grid cell (`pointKey` at `decimals`), counting
+ * interior vertices too, so a cell shared with any other polyline reads >= 2.
  * @param {Array<Array<[number, number]>>} lines
  * @param {number} decimals
  */
-function dedupeSegmentsAt(lines, decimals) {
-  const seen = new Set();
-  /** @type {Array<Array<[number, number]>>} */
-  const out = [];
-  for (const line of lines) {
-    /** @type {Array<[number, number]>} */
-    let run = [];
-    let prevPt = line[0];
-    let prevKey = prevPt ? `${prevPt[0].toFixed(decimals)},${prevPt[1].toFixed(decimals)}` : '';
-    for (let i = 1; i < line.length; i++) {
-      const pt = line[i];
-      const keyPt = `${pt[0].toFixed(decimals)},${pt[1].toFixed(decimals)}`;
-      if (keyPt === prevKey) continue; // zero-length step at this precision; keep the current run intact
-      const key = prevKey < keyPt ? `${prevKey}|${keyPt}` : `${keyPt}|${prevKey}`;
-      if (seen.has(key)) {
-        if (run.length >= 2) out.push(run);
-        run = [];
-      } else {
-        seen.add(key);
-        if (!run.length) run.push(prevPt);
-        run.push(pt);
-      }
-      prevPt = pt;
-      prevKey = keyPt;
-    }
-    if (run.length >= 2) out.push(run);
+function countPolylineHits(lines, decimals) {
+  /** @type {Map<string, number>} */
+  const hits = new Map();
+  for (const l of lines) {
+    /** @type {Set<string>} */
+    const inLine = new Set();
+    for (const p of l) inLine.add(pointKey(p, decimals));
+    for (const k of inLine) hits.set(k, (hits.get(k) ?? 0) + 1);
   }
-  return out;
+  return hits;
 }
 
 /**
@@ -250,10 +241,9 @@ function dedupeSegmentsAt(lines, decimals) {
  * @param {boolean} [throughJunctions]
  */
 export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = true) {
-  const segs = dedupeSegmentsAt(rawLines, decimals);
+  const segs = dropRepeatedSegments(rawLines, decimals);
   if (segs.length <= 1) return segs;
 
-  const keyOf = (/** @type {[number, number]} */ p) => `${p[0].toFixed(decimals)},${p[1].toFixed(decimals)}`;
   /** @type {Map<string, Array<{idx: number, end: 0 | 1}>>} */
   const adj = new Map();
   /** Keys that appear as an interior vertex of any segment (so endpoints meeting there are junctions, not degree-2 bends). @type {Set<string>} */
@@ -265,9 +255,9 @@ export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = t
   };
   for (let i = 0; i < segs.length; i++) {
     const s = segs[i];
-    addAdj(keyOf(s[0]), i, 0);
-    addAdj(keyOf(s[s.length - 1]), i, 1);
-    for (let j = 1; j < s.length - 1; j++) interiorKeys.add(keyOf(s[j]));
+    addAdj(pointKey(s[0], decimals), i, 0);
+    addAdj(pointKey(s[s.length - 1], decimals), i, 1);
+    for (let j = 1; j < s.length - 1; j++) interiorKeys.add(pointKey(s[j], decimals));
   }
 
   const dirOut = (/** @type {Array<[number, number]>} */ seg, /** @type {0 | 1} */ end) => {
@@ -296,7 +286,7 @@ export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = t
     while (true) {
       const pt = chain[chain.length - 1];
       const prev = chain[chain.length - 2];
-      const k = keyOf(pt);
+      const k = pointKey(pt, decimals);
       const allInc = adj.get(k) ?? [];
       const inc = allInc.filter((e) => !used[e.idx]);
       if (!inc.length) break;
@@ -361,23 +351,15 @@ export function pruneDeadEndStubs(
   const totalKm = lines.reduce((sum, l) => sum + lineLengthKm(l), 0);
   if (totalKm < DEAD_END_PRUNE_MIN_TOTAL_KM) return lines;
 
-  const keyOf = (/** @type {[number, number]} */ p) => `${p[0].toFixed(decimals)},${p[1].toFixed(decimals)}`;
   let cur = lines;
   for (let pass = 0; pass < 3; pass++) {
     // Count how many distinct polylines visit each quantized cell (including interior trunk
     // vertices), so a short bridge meeting straight trunks has count >= 2 at both ends while
     // a dead-end tip visited only by its own polyline always has count === 1.
-    /** @type {Map<string, number>} */
-    const polylineHits = new Map();
-    for (const l of cur) {
-      /** @type {Set<string>} */
-      const inLine = new Set();
-      for (const p of l) inLine.add(keyOf(p));
-      for (const k of inLine) polylineHits.set(k, (polylineHits.get(k) ?? 0) + 1);
-    }
+    const polylineHits = countPolylineHits(cur, decimals);
     const next = cur.filter((l) => {
-      const startKey = keyOf(l[0]);
-      const endKey = keyOf(l[l.length - 1]);
+      const startKey = pointKey(l[0], decimals);
+      const endKey = pointKey(l[l.length - 1], decimals);
       // A closed ring has degree >= 2 at its closure vertex and is never a dead-end leaf.
       if (startKey === endKey) return true;
       const isLeaf = polylineHits.get(startKey) === 1 || polylineHits.get(endKey) === 1;
@@ -396,20 +378,12 @@ export function pruneDeadEndStubs(
  * @param {number} decimals
  */
 function simplifyPreservingJunctions(lines, decimals) {
-  const keyOf = (/** @type {[number, number]} */ p) => `${p[0].toFixed(decimals)},${p[1].toFixed(decimals)}`;
-  /** @type {Map<string, number>} */
-  const polylineHits = new Map();
-  for (const l of lines) {
-    /** @type {Set<string>} */
-    const inLine = new Set();
-    for (const p of l) inLine.add(keyOf(p));
-    for (const k of inLine) polylineHits.set(k, (polylineHits.get(k) ?? 0) + 1);
-  }
+  const polylineHits = countPolylineHits(lines, decimals);
   return lines.map((l) => {
     /** @type {Set<number>} */
     const pinned = new Set();
     for (let i = 1; i < l.length - 1; i++) {
-      if ((polylineHits.get(keyOf(l[i])) ?? 0) >= 2) pinned.add(i);
+      if ((polylineHits.get(pointKey(l[i], decimals)) ?? 0) >= 2) pinned.add(i);
     }
     return simplifyLine(l, SIMPLIFY_TOLERANCE_DEG, pinned).map(round);
   });
@@ -440,28 +414,37 @@ export function compactRouteLines(rawLines) {
 
 /**
  * Drops every segment a route has already drawn (GEM records repeat sections of some
- * pipelines), splitting a line where a repeat is removed. Zero-length segments go too.
+ * pipelines), splitting a line where a repeat is removed. Segments compare undirected, by
+ * exact coordinates or at `decimals` precision. A zero-length step (two consecutive points
+ * in the same cell) is skipped without splitting the line.
  * @param {Array<Array<[number, number]>>} lines
+ * @param {number} [decimals]
  */
-export function dropRepeatedSegments(lines) {
+export function dropRepeatedSegments(lines, decimals) {
   const seen = new Set();
   /** @type {Array<Array<[number, number]>>} */
   const out = [];
   for (const line of lines) {
+    if (!line.length) continue;
     /** @type {Array<[number, number]>} */
     let run = [];
+    let prevPt = line[0];
+    let prevKey = pointKey(prevPt, decimals);
     for (let i = 1; i < line.length; i++) {
-      const a = line[i - 1].join(',');
-      const b = line[i].join(',');
-      const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-      if (a === b || seen.has(key)) {
+      const pt = line[i];
+      const keyPt = pointKey(pt, decimals);
+      if (keyPt === prevKey) continue;
+      const key = prevKey < keyPt ? `${prevKey}|${keyPt}` : `${keyPt}|${prevKey}`;
+      if (seen.has(key)) {
         if (run.length >= 2) out.push(run);
         run = [];
-        continue;
+      } else {
+        seen.add(key);
+        if (!run.length) run.push(prevPt);
+        run.push(pt);
       }
-      seen.add(key);
-      if (!run.length) run.push(line[i - 1]);
-      run.push(line[i]);
+      prevPt = pt;
+      prevKey = keyPt;
     }
     if (run.length >= 2) out.push(run);
   }

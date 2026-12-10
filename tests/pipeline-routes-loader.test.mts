@@ -7,15 +7,18 @@ import {
   isApproximateRoute,
   resolvePipelineRoutes,
   resolvePipelineSegmentColor,
+  resolveStaticPipelineRoutes,
+  STATIC_PIPELINE_ROUTE_IDS,
   type PipelineRouteSet,
 } from '../src/services/pipeline-routes.ts';
+import { PIPELINES } from '../shared/pipelines-data.ts';
 
 const file = (routes: Record<string, unknown>) => ({ default: { source: 's', release: 'r', routes } });
 
 describe('createPipelineRoutesLoader', () => {
   test('loads once and serves later calls from the cache', async () => {
     let calls = 0;
-    const loader = createPipelineRoutesLoader(async () => { calls++; return [file({ a: { accuracy: 'high', lines: [[[0, 0], [1, 1], [2, 0]]] } })]; });
+    const loader = createPipelineRoutesLoader([async () => { calls++; return file({ a: { accuracy: 'high', lines: [[[0, 0], [1, 1], [2, 0]]] } }); }]);
     let notified = 0;
     loader.ensure(() => { notified++; });
     await loader.settled();
@@ -27,7 +30,7 @@ describe('createPipelineRoutesLoader', () => {
 
   test('a failed load can be retried by a later render, up to a bound', async () => {
     let calls = 0;
-    const loader = createPipelineRoutesLoader(async () => { calls++; throw new Error('offline'); }, 3);
+    const loader = createPipelineRoutesLoader([async () => { calls++; throw new Error('offline'); }], 3);
     let notified = 0;
     for (let i = 0; i < 6; i++) { loader.ensure(() => { notified++; }); await loader.settled(); }
     assert.equal(calls, 3, 'stops after the bound instead of retrying on every render');
@@ -37,11 +40,11 @@ describe('createPipelineRoutesLoader', () => {
 
   test('recovers when a retry succeeds', async () => {
     let calls = 0;
-    const loader = createPipelineRoutesLoader(async () => {
+    const loader = createPipelineRoutesLoader([async () => {
       calls++;
       if (calls === 1) throw new Error('offline');
-      return [file({ a: { accuracy: 'high', lines: [[[0, 0], [1, 1], [2, 0]]] } })];
-    });
+      return file({ a: { accuracy: 'high', lines: [[[0, 0], [1, 1], [2, 0]]] } });
+    }]);
     let notified = 0;
     loader.ensure(() => { notified++; });
     await loader.settled();
@@ -53,7 +56,7 @@ describe('createPipelineRoutesLoader', () => {
 
   test('a concurrent ensure does not start a second load', async () => {
     let calls = 0;
-    const loader = createPipelineRoutesLoader(async () => { calls++; return [file({})]; });
+    const loader = createPipelineRoutesLoader([async () => { calls++; return file({}); }]);
     loader.ensure(() => {});
     loader.ensure(() => {});
     await loader.settled();
@@ -62,7 +65,7 @@ describe('createPipelineRoutesLoader', () => {
 
   test('every instance registered during a load is told, so a rebuilt map gets the routes', async () => {
     let release!: () => void;
-    const loader = createPipelineRoutesLoader(() => new Promise((resolve) => { release = () => resolve([file({})]); }));
+    const loader = createPipelineRoutesLoader([() => new Promise((resolve) => { release = () => resolve(file({})); })]);
     const told: string[] = [];
     loader.ensure(() => told.push('destroyed map'));
     loader.ensure(() => told.push('rebuilt map'));
@@ -73,7 +76,7 @@ describe('createPipelineRoutesLoader', () => {
 
   test('the same listener passed on every render is told once', async () => {
     let release!: () => void;
-    const loader = createPipelineRoutesLoader(() => new Promise((resolve) => { release = () => resolve([file({})]); }));
+    const loader = createPipelineRoutesLoader([() => new Promise((resolve) => { release = () => resolve(file({})); })]);
     let told = 0;
     const onLoaded = () => { told++; };
     for (let i = 0; i < 5; i++) loader.ensure(onLoaded);
@@ -83,7 +86,7 @@ describe('createPipelineRoutesLoader', () => {
   });
 
   test('a throwing listener does not stop the others', async () => {
-    const loader = createPipelineRoutesLoader(async () => [file({})]);
+    const loader = createPipelineRoutesLoader([async () => file({})]);
     let told = 0;
     loader.ensure(() => { throw new Error('boom'); });
     loader.ensure(() => { told++; });
@@ -160,7 +163,7 @@ describe('createPipelineRoutesLoader', () => {
 
   test('unsubscribe removes a listener before the load resolves so destroyed maps are not retained or called', async () => {
     let release!: () => void;
-    const loader = createPipelineRoutesLoader(() => new Promise((resolve) => { release = () => resolve([file({})]); }));
+    const loader = createPipelineRoutesLoader([() => new Promise((resolve) => { release = () => resolve(file({})); })]);
     const told: string[] = [];
     const unsubscribeDead = loader.ensure(() => told.push('destroyed map'));
     loader.ensure(() => told.push('live map'));
@@ -174,7 +177,7 @@ describe('createPipelineRoutesLoader', () => {
   });
 
   test('clears all listeners when retries exhaust maxAttempts so failed loads do not leak closures', async () => {
-    const loader = createPipelineRoutesLoader(async () => { throw new Error('offline'); }, 3);
+    const loader = createPipelineRoutesLoader([async () => { throw new Error('offline'); }], 3);
     const cb1 = () => {};
     const cb2 = () => {};
     loader.ensure(cb1);
@@ -209,6 +212,27 @@ describe('createPipelineRoutesLoader', () => {
       'createEnergyPipelinesLayer() must compute badge expiry via pipelineBadgeExpiryMs',
     );
   });
+
+  test('DeckGLMap keeps calling ensure while routes are partial, so a failed gas file is retried after oil loads', () => {
+    const src = readFileSync(resolve(import.meta.dirname, '../src/components/DeckGLMap.ts'), 'utf8');
+    const guards = [...src.matchAll(/if \(([^)]*)\) \{\s*this\.unsubscribePipelineRoutes = ensurePipelineRoutes\(this\.onPipelineRoutesLoaded\);/g)];
+    assert.equal(guards.length, 2, 'both energy-layer paths subscribe');
+    for (const g of guards) assert.equal(g[1].trim(), '!this.destroyed', 'a cached route set must not stop the subscription');
+  });
+
+  for (const [file, redraw] of [['GlobeMap.ts', /this\.flushPaths\(\)/], ['Map.ts', /this\.render\(\)/]] as const) {
+    test(`${file} draws catalog pipelines on their routes, redraws when a route file arrives, and unsubscribes on destroy`, () => {
+      const src = readFileSync(resolve(import.meta.dirname, `../src/components/${file}`), 'utf8');
+      assert.match(src, /resolveStaticPipelineRoutes\(PIPELINES/, 'catalog pipelines go through the route set');
+      assert.match(src, /ensurePipelineRoutes\(this\.onPipelineRoutesLoaded\)/);
+      const cb = src.match(/onPipelineRoutesLoaded = \(\): void => \{([\s\S]*?)\n {2}\};/);
+      assert.ok(cb, 'callback not found');
+      assert.match(cb[1], /this\.destroyed/);
+      assert.match(cb[1], redraw);
+      const destroy = src.slice(src.indexOf('public destroy(): void {'));
+      assert.match(destroy.slice(0, 400), /this\.unsubscribePipelineRoutes\?\.\(\)/, 'destroy() must unsubscribe');
+    });
+  }
 });
 
 describe('isApproximateRoute', () => {
@@ -288,5 +312,66 @@ describe('resolvePipelineSegmentColor', () => {
     assert.deepEqual(resolvePipelineSegmentColor('p1', new Set(), BASE, false, HIGHLIGHT), BASE);
     assert.deepEqual(resolvePipelineSegmentColor('p1', new Set(), BASE, true, HIGHLIGHT), [46, 204, 113, 110]);
     assert.deepEqual(resolvePipelineSegmentColor('p1', new Set(['p1']), BASE, true, HIGHLIGHT), HIGHLIGHT);
+  });
+});
+
+describe('resolveStaticPipelineRoutes', () => {
+  const routeSet: PipelineRouteSet = {
+    routes: {
+      'tap': { accuracy: 'very high (within meters)', lines: [[[20, 40], [21, 41], [22, 41]]] },
+      'keystone': { accuracy: 'low', lines: [[[0, 0], [1, 1], [2, 1]], [[2, 1], [3, 3]]] },
+    },
+    duplicates: {},
+  };
+  const straight: Array<[number, number]> = [[0, 0], [9, 9]];
+
+  test('draws a catalog entry on its own-id route or its aliased registry route, else keeps its line', () => {
+    const out = resolveStaticPipelineRoutes(
+      [{ id: 'keystone', points: straight }, { id: 'trans-adriatic', points: straight }, { id: 'colonial', points: straight }],
+      routeSet,
+    );
+    assert.deepEqual(
+      out.map((p) => ({ id: p.id, verts: p.points.length, approximate: p.approximate })),
+      [
+        { id: 'keystone', verts: 3, approximate: true },
+        { id: 'keystone', verts: 2, approximate: true },
+        { id: 'trans-adriatic', verts: 3, approximate: false },
+        { id: 'colonial', verts: 2, approximate: false },
+      ],
+    );
+  });
+
+  test('keeps drawn lines before routes load', () => {
+    assert.deepEqual(resolveStaticPipelineRoutes([{ id: 'keystone', points: straight }], null), [{ id: 'keystone', points: straight, approximate: false }]);
+  });
+});
+
+describe('STATIC_PIPELINE_ROUTE_IDS', () => {
+  const load = (fuel: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../src/data/pipeline-routes-${fuel}.json`), 'utf8'));
+  const routes = { ...load('oil').routes, ...load('gas').routes };
+  const registry = {
+    ...JSON.parse(readFileSync(resolve(import.meta.dirname, '../scripts/data/pipelines-oil.json'), 'utf8')).pipelines,
+    ...JSON.parse(readFileSync(resolve(import.meta.dirname, '../scripts/data/pipelines-gas.json'), 'utf8')).pipelines,
+  };
+  const catalog = new Map(PIPELINES.map((p) => [p.id, p]));
+
+  test('every alias maps a catalog entry to a shipped route of the same commodity', () => {
+    for (const [catalogId, routeId] of Object.entries(STATIC_PIPELINE_ROUTE_IDS)) {
+      const entry = catalog.get(catalogId);
+      assert.ok(entry, `alias source ${catalogId} is not in shared/pipelines-data.ts`);
+      assert.ok(routes[routeId], `alias target ${routeId} has no shipped route`);
+      assert.equal(registry[routeId]?.commodityType, entry.type, `${catalogId} (${entry.type}) -> ${routeId} (${registry[routeId]?.commodityType})`);
+      assert.ok(!routes[catalogId], `${catalogId} already has a route under its own id; the alias would hide it`);
+    }
+  });
+
+  test('no two catalog entries draw the same route', () => {
+    const seen = new Map<string, string>();
+    for (const p of PIPELINES) {
+      const routeId = STATIC_PIPELINE_ROUTE_IDS[p.id] ?? p.id;
+      if (!routes[routeId]) continue;
+      assert.ok(!seen.has(routeId), `${p.id} and ${seen.get(routeId)} both draw ${routeId}`);
+      seen.set(routeId, p.id);
+    }
   });
 });

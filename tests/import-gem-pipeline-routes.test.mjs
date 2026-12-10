@@ -290,6 +290,13 @@ describe('dropRepeatedSegments', () => {
   test('drops zero-length segments left by rounding', () => {
     assert.deepEqual(dropRepeatedSegments([[[0, 0], [0, 0], [1, 1]]]), [[[0, 0], [1, 1]]]);
   });
+  test('a zero-length step mid-line is skipped without splitting the line', () => {
+    assert.deepEqual(dropRepeatedSegments([[[0, 0], [1, 0], [1, 0], [2, 1]]]), [[[0, 0], [1, 0], [2, 1]]]);
+  });
+  test('with decimals, compares segments at that precision', () => {
+    const out = dropRepeatedSegments([[[0, 0], [1, 1]], [[0.000001, 0], [1, 1.000001]], [[1, 1], [2, 0]]], 5);
+    assert.deepEqual(out, [[[0, 0], [1, 1]], [[1, 1], [2, 0]]]);
+  });
   test('a route whose records repeat each other ships each stretch once', () => {
     const l = bentLine(20, 10, 21, 11);
     const f = { type: 'Feature', properties: { ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline', SegmentName: '', RouteAccuracy: 'high', LengthMergedKm: '100' },
@@ -471,6 +478,16 @@ describe('mergeConnectedLines and pruneDeadEndStubs', () => {
     const small = [[[0, 0], [1, 0]], [[1, 0], [1, 0.01]]];
     assert.deepEqual(pruneDeadEndStubs(small, 5, 3), small);
   });
+
+  test('pruneDeadEndStubs leaves a many-line network under the total-length floor untouched', () => {
+    // 31 separate ~1 km stubs pass the line-count gate; only the total length decides.
+    const stubs = Array.from({ length: 31 }, (_, i) => [[10 + i, 40], [10 + i, 40.009]]);
+    const trunk = (km) => [[0, 0], [km / 111.2, 0]];
+    const short = [trunk(150), ...stubs];
+    assert.deepEqual(pruneDeadEndStubs(short, 5, 3), short, 'about 185 km in all: under the 200 km floor');
+    const long = [trunk(250), ...stubs];
+    assert.deepEqual(pruneDeadEndStubs(long, 5, 3), [trunk(250)], 'about 285 km in all: stubs are pruned');
+  });
 });
 
 for (const { fuel, maxBytes } of [
@@ -515,6 +532,14 @@ for (const { fuel, maxBytes } of [
         const reach = routeReachKm(r.lines, registry[id].startPoint, registry[id].endPoint);
         // Shipped lines are simplified to ~1 km, so allow that on top of the tolerance.
         assert.ok(reach <= /** @type {any} */ (overrideSpec(v, id)).toleranceKm + 2, `${id} is ${Math.round(reach)} km from a registry end point`);
+      }
+    });
+
+    test('every name-matched route reaches its registry end points within the loose tolerance', () => {
+      for (const [id, r] of Object.entries(routesFile.routes)) {
+        if (routeMap[fuel][id]) continue; // curated mappings carry their own tolerance, checked above
+        const reach = routeReachKm(r.lines, registry[id].startPoint, registry[id].endPoint);
+        assert.ok(reach <= LOOSE_ENDPOINT_TOLERANCE_KM + 2, `${id} is ${Math.round(reach)} km from a registry end point`);
       }
     });
 

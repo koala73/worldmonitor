@@ -27,7 +27,6 @@ interface RouteFile {
 }
 
 type RouteModule = { default: unknown };
-type RouteSourceInput = (() => Promise<RouteModule[]>) | ReadonlyArray<() => Promise<RouteModule>>;
 
 interface RouteSourceState {
   load: () => Promise<RouteFile[]>;
@@ -48,24 +47,15 @@ const NOOP = () => {};
  * fuel has either loaded or exhausted `maxAttempts`.
  */
 export function createPipelineRoutesLoader(
-  importSources: RouteSourceInput,
+  importSources: ReadonlyArray<() => Promise<RouteModule>>,
   maxAttempts: number = MAX_LOAD_ATTEMPTS,
 ) {
-  const sources: RouteSourceState[] = typeof importSources === 'function'
-    ? [
-        {
-          load: async () => (await importSources()).map((m) => m.default as RouteFile),
-          files: null,
-          pending: null,
-          attempts: 0,
-        },
-      ]
-    : importSources.map((loadOne) => ({
-        load: async () => [(await loadOne()).default as RouteFile],
-        files: null,
-        pending: null,
-        attempts: 0,
-      }));
+  const sources: RouteSourceState[] = importSources.map((loadOne) => ({
+    load: async () => [(await loadOne()).default as RouteFile],
+    files: null,
+    pending: null,
+    attempts: 0,
+  }));
 
   let cached: PipelineRouteSet | null = null;
   const listeners = new Set<() => void>();
@@ -167,11 +157,70 @@ export function resolvePipelineRoutes<T extends { id: string; points: Array<[num
   return pipelines.flatMap((p) => {
     const curatedId = routeSet.duplicates[p.id];
     if (curatedId && drawnIds.has(curatedId)) return [];
-    const route = routeSet.routes[p.id];
-    if (!route || route.lines.length === 0) return [{ ...p, approximate: false }];
-    const approximate = isApproximateRoute(route.accuracy);
-    return route.lines.map((line) => ({ ...p, points: line, approximate }));
+    return withRoute(p, routeSet.routes[p.id]);
   });
+}
+
+function withRoute<T extends { points: Array<[number, number]> }>(
+  p: T,
+  route: PipelineRoute | undefined,
+): Array<T & { approximate: boolean }> {
+  if (!route || route.lines.length === 0) return [{ ...p, approximate: false }];
+  const approximate = isApproximateRoute(route.accuracy);
+  return route.lines.map((line) => ({ ...p, points: line, approximate }));
+}
+
+/**
+ * Registry route ids for entries of the static pipeline catalog (`shared/pipelines-data.ts`,
+ * drawn by the globe and the SVG map) whose ids differ from the registry. Each pair is the
+ * same named pipeline carrying the same commodity; tests/pipeline-routes-loader.test.mts
+ * checks every target exists in the route files and that no two catalog entries share one.
+ * Catalog entries left out (Colonial, IGAT-1, Basra Gas, ...) have no GEM route the importer
+ * verified, or only a branch or phase of the catalog pipeline, and keep their drawn line.
+ */
+export const STATIC_PIPELINE_ROUTE_IDS: Readonly<Record<string, string>> = {
+  'arab-gas': 'arab-gas-pipeline',
+  'bbl-pipeline': 'bbl',
+  'bolivia-brazil': 'gasbol',
+  'bps-2': 'baltic-pipeline-system-2-ru',
+  'brotherhood': 'brotherhood-soyuz',
+  'capline': 'capline-oil-pipeline-us',
+  'chad-cameroon': 'chad-cameroon-cotco',
+  'dahej-uran': 'dahej-uran-panvel-dhabhol-gas-pipeline-in',
+  'dakota-access': 'dakota-access-oil-pipeline-dapl-us',
+  'east-west': 'east-west-saudi',
+  'eastern-gas-pipeline': 'eastern-gas-pipeline-au',
+  'europipe-i': 'europipe-1',
+  'europipe-ii': 'europipe-2',
+  'flanagan-south': 'flanagan-south-oil-pipeline-us',
+  'interconnector': 'interconnector-uk-be',
+  'iran-turkey': 'iran-turkey-gas',
+  'lanzhou-chengdu': 'lanzhou-chengdu-oil-pipeline-cn',
+  'mid-valley': 'mid-valley-oil-pipeline-us',
+  'mohe-daqing': 'eastern-siberia-china-oil',
+  'nel': 'nel-pipeline-germany',
+  'norandino': 'norandino-gas-pipeline-ar',
+  'northern-lights': 'surgut-gorky-polotsk-oil-pipeline-ru',
+  'ocensa': 'ocensa-oil-pipeline-co',
+  'opal': 'opal-pipeline-germany',
+  'seaway': 'seaway-oil-pipeline-system-us',
+  'south-west-qld-pipeline': 'south-west-queensland-pipeline-au',
+  'spearhead': 'spearhead-oil-pipeline-us',
+  'sudan-port': 'greater-nile-oil-pipeline-ss',
+  'trans-adriatic': 'tap',
+  'west-african-gas': 'wagp',
+};
+
+/**
+ * Same as resolvePipelineRoutes for the static pipeline catalog: an entry draws its registry
+ * route (by its own id, or through STATIC_PIPELINE_ROUTE_IDS) and otherwise keeps its line.
+ */
+export function resolveStaticPipelineRoutes<T extends { id: string; points: Array<[number, number]> }>(
+  pipelines: readonly T[],
+  routeSet: PipelineRouteSet | null,
+): Array<T & { approximate: boolean }> {
+  if (!routeSet) return pipelines.map((p) => ({ ...p, approximate: false }));
+  return pipelines.flatMap((p) => withRoute(p, routeSet.routes[STATIC_PIPELINE_ROUTE_IDS[p.id] ?? p.id]));
 }
 
 /**
