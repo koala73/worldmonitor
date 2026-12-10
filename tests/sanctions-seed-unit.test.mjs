@@ -10,6 +10,7 @@ import { CSL_ROW_ID, CSL_SOURCES, CSL_TIMEOUT_MS } from '../scripts/_csl-sanctio
 import { URP_ROW_ID, URP_SOURCES } from '../scripts/_us-restricted-sanctions.mjs';
 import { aircraftRegistrationCountry } from '../scripts/shared/aircraft-registration-country.mjs';
 import { countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken } from '../scripts/shared/country-name-to-iso2.cjs';
+import { fetchOfacSourceResponse } from '../scripts/_sanctions-source.mjs';
 
 // Normalize values produced inside a vm context to host-realm equivalents.
 // Needed because deepStrictEqual checks prototypes — vm Arrays ≠ host Arrays.
@@ -48,6 +49,91 @@ const fetchPressureSrc = seedSrc.slice(
   seedSrc.indexOf('async function fetchSanctionsPressure()'),
   seedSrc.indexOf('\nfunction validate('),
 );
+
+const fetchOfacFixture = xml => async (_url, { consumeResponse }) => consumeResponse(new Response(xml));
+
+describe('SDN download recovery', () => {
+  const source = { label: 'SDN', url: 'https://ofac.test/sdn_advanced.xml' };
+  const xml = (id) => `<Sanctions><DistinctParties><DistinctParty><Profile ID="1" PartySubTypeID="3"/>
+    </DistinctParty></DistinctParties><SanctionsEntries><SanctionsEntry ID="${id}" ProfileID="1"/>
+    </SanctionsEntries></Sanctions>`;
+
+  function stalledDownload(signal) {
+    return new Response(new ReadableStream({
+      start(controller) {
+        // Let SAX accumulate a row before the timeout. The retry must discard it.
+        controller.enqueue(new TextEncoder().encode(xml(1).replace('</Sanctions>', '')));
+        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+      },
+    }));
+  }
+
+  function fetchSdn(t, fetchFn, deadlineAt, headerTimeoutMs = 50) {
+    const warnings = t.mock.method(console, 'warn', () => {});
+    const context = vm.createContext({
+      console: { log() {}, warn() {} }, sax, TextDecoder, ofacRegistrationToIdentifier,
+      aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken,
+      SEMA_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
+      fetchOfacSourceResponse: (url, options) => fetchOfacSourceResponse(url, {
+        ...options, fetchFn, proxyUrl: '', sleepFn: async () => {}, headerTimeoutMs, bodyTimeoutMs: 50,
+      }),
+    });
+    const fetchSourceSrc = seedSrc.slice(seedSrc.indexOf('async function fetchSource('), seedSrc.indexOf(fetchPressureSrc));
+    vm.runInContext(`${pureSrc}\n${fetchSourceSrc}`, context);
+    return { result: context.fetchSource(source, { deadlineAt }), warnings };
+  }
+
+  it('retries a timed-out body and ingests only fresh SDN rows', async (t) => {
+    let attempts = 0;
+    const { result, warnings } = fetchSdn(t, async (_url, { signal }) => {
+      attempts += 1;
+      return attempts === 1 ? stalledDownload(signal) : new Response(xml(2));
+    }, Date.now() + 5_000);
+
+    const { entries } = await result;
+    assert.deepEqual(normalize(entries.map(entry => entry.id)), ['SDN:2']);
+    assert.equal(attempts, 2);
+    assert.equal(warnings.mock.callCount(), 1);
+    assert.match(warnings.mock.calls[0].arguments[0], /SDN.*retrying/i);
+  });
+
+  it('does not retry a timed-out body without enough time before the OFAC deadline', async (t) => {
+    let attempts = 0;
+    const { result, warnings } = fetchSdn(t, async (_url, { signal }) => {
+      attempts += 1;
+      return stalledDownload(signal);
+    }, Date.now() + 1_500, 2_000);
+
+    await assert.rejects(result, { name: 'TimeoutError' });
+    assert.equal(attempts, 1);
+    assert.equal(warnings.mock.callCount(), 0);
+  });
+
+  it('stops after one retry if both SDN body streams fail with a transport error', async (t) => {
+    let attempts = 0;
+    const { result, warnings } = fetchSdn(t, async () => {
+      attempts += 1;
+      return new Response(new ReadableStream({
+        pull(controller) { controller.error(new TypeError('terminated')); },
+      }));
+    }, Date.now() + 5_000);
+
+    await assert.rejects(result, { message: 'terminated' });
+    assert.equal(attempts, 2);
+    assert.equal(warnings.mock.callCount(), 1);
+  });
+
+  it('stops when a new request after a body timeout receives HTTP 429', async (t) => {
+    let attempts = 0;
+    const { result } = fetchSdn(t, async (_url, { signal }) => {
+      attempts += 1;
+      return attempts === 1 ? stalledDownload(signal) : new Response('Rate limited', { status: 429 });
+    }, Date.now() + 5_000);
+
+    await assert.rejects(result, { status: 429 });
+    assert.equal(attempts, 2);
+  });
+});
 
 it('attributes OFAC vessels by flag and aircraft by registry, leaving unknown, false and former ones unattributed', async () => {
   const party = (subType) => (id, type, ...details) => `
@@ -104,7 +190,7 @@ it('attributes OFAC vessels by flag and aircraft by registry, leaving unknown, f
   const context = vm.createContext({
     console: { log() {}, warn() {} }, sax, TextDecoder, ofacRegistrationToIdentifier,
     aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, SEMA_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
-    fetchOfacSourceResponse: async () => new Response(xml),
+    fetchOfacSourceResponse: fetchOfacFixture(xml),
   });
   const fetchSourceSrc = seedSrc.slice(seedSrc.indexOf('async function fetchSource('), seedSrc.indexOf(fetchPressureSrc));
   vm.runInContext(`${pureSrc}\n${fetchSourceSrc}`, context);
@@ -140,7 +226,7 @@ it('names an OFAC party by its Primary Latin form and keeps other scripts as ali
   </Sanctions>`;
   const context = vm.createContext({ console: { log() {}, warn() {} }, sax, TextDecoder,
     ofacRegistrationToIdentifier, aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, SEMA_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
-    fetchOfacSourceResponse: async () => new Response(xml) });
+    fetchOfacSourceResponse: fetchOfacFixture(xml) });
   vm.runInContext(`${pureSrc}\n${seedSrc.slice(seedSrc.indexOf('async function fetchSource('), seedSrc.indexOf(fetchPressureSrc))}`, context);
   const { entries } = await context.fetchSource({ label: 'SDN' });
   assert.deepEqual(normalize(entries.map(entry => [entry.name, entry._aliases])), [
@@ -166,7 +252,7 @@ it('keeps linked-parent attribution separate and uses only current directional p
   </Sanctions>`;
   const context = vm.createContext({ console: { log() {}, warn() {} }, sax, TextDecoder,
     ofacRegistrationToIdentifier, aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, SEMA_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
-    fetchOfacSourceResponse: async () => new Response(xml) });
+    fetchOfacSourceResponse: fetchOfacFixture(xml) });
   vm.runInContext(`${pureSrc}\n${seedSrc.slice(seedSrc.indexOf('async function fetchSource('), seedSrc.indexOf(fetchPressureSrc))}`, context);
   const { entries } = await context.fetchSource({ label: 'SDN' });
   assert.deepEqual(normalize(entries[1].parentCountryCodes), ['RU']);
@@ -216,7 +302,7 @@ it('keeps vessel flags out of the country counts that drive risk scores and brie
   const context = vm.createContext({
     console: { log() {}, warn() {} }, sax, TextDecoder, ofacRegistrationToIdentifier,
     aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, SEMA_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
-    fetchOfacSourceResponse: async () => new Response(xml),
+    fetchOfacSourceResponse: fetchOfacFixture(xml),
   });
   const fetchSourceSrc = seedSrc.slice(seedSrc.indexOf('async function fetchSource('), seedSrc.indexOf(fetchPressureSrc));
   vm.runInContext(`${pureSrc}\n${fetchSourceSrc}`, context);

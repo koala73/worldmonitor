@@ -369,8 +369,12 @@ function ofacDateEpoch(y, m, d) {
 async function fetchSource(source, { deadlineAt } = {}) {
   console.log(`  Fetching OFAC ${source.label}...`);
   const t0 = Date.now();
-  const response = await fetchOfacSourceResponse(source.url, { deadlineAt });
+  const consumeResponse = response => parseOfacResponse(response, source, t0);
+  if (source.label === 'SDN') return fetchOfacSourceResponse(source.url, { deadlineAt, consumeResponse });
+  return consumeResponse(await fetchOfacSourceResponse(source.url, { deadlineAt }));
+}
 
+function parseOfacResponse(response, source, t0) {
   return new Promise((resolve, reject) => {
     // strict=true: case-sensitive tag names. xmlns=false: we strip prefixes manually.
     const parser = sax.parser(true, { trim: false, normalize: false });
