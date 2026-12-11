@@ -1751,7 +1751,8 @@ describe('one unreachable GDELT tick rides on last-good data', () => {
 
   it('keeps a manifest tail with no readable descriptor alarming', async () => {
     await assert.rejects(fetchGdeltBulkFiles({
-      fetchImpl: fakeBulkFetch(caughtUpFixture.manifest.split('\n')[0], caughtUpFixture.files, 206, 123),
+      // The first line is the discarded range prefix; the retained text has no descriptor.
+      fetchImpl: fakeBulkFetch('partial line\nnot a descriptor\n', caughtUpFixture.files, 206, 123),
     }), (error) => error.preservableFetchFailure !== true && /no newer GKG or export snapshot/.test(error.message));
   });
 
