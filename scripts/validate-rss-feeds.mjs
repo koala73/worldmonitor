@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
@@ -14,6 +15,14 @@ const CATALOG_PATH = join(__dirname, '..', 'scripts', 'shared', 'news-catalog.js
 
 // Same seeder-convention browser UA the live RSS proxy sends (#6624).
 const CHROME_UA = RSS_BROWSER_UA;
+// Hosts whose edge refuses the default headers get the relay's extra ones, so
+// a feed production fetches is not reported dead here (#12339).
+const { rssHostExtraHeaders } = createRequire(import.meta.url)('./shared/rss-host-headers.cjs');
+const requestHeaders = (url) => ({
+  'User-Agent': CHROME_UA,
+  'Accept': RSS_ACCEPT,
+  ...rssHostExtraHeaders(new URL(url).hostname),
+});
 const FETCH_TIMEOUT = 15_000;
 const CONCURRENCY = 10;
 const STALE_DAYS = 30;
@@ -115,7 +124,7 @@ export async function fetchFeed(url, { ci = CI_MODE } = {}) {
       try {
         resp = await fetch(currentUrl, {
           signal: controller.signal,
-          headers: { 'User-Agent': CHROME_UA, 'Accept': RSS_ACCEPT },
+          headers: requestHeaders(currentUrl),
           redirect: 'manual',
         });
       } finally {
@@ -157,7 +166,7 @@ export async function fetchFeed(url, { ci = CI_MODE } = {}) {
   try {
     const resp = await fetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': CHROME_UA, 'Accept': RSS_ACCEPT },
+      headers: requestHeaders(url),
       redirect: 'follow',
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

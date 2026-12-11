@@ -149,6 +149,7 @@
       "shared/product-catalog.generated.json",
       "shared/rss-allowed-domains.cjs",
       "scripts/shared/rss-allowed-domains.json",
+      "scripts/shared/rss-host-headers.cjs",
       "shared/source-tier-policy.cjs",
       "shared/telegram-source-tiers.json",
       "shared/x-account-source-tiers.json",
