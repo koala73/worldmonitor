@@ -10,6 +10,7 @@ export class UkraineSirensPanel extends Panel {
   private source = '';
   private feedTimestampMs = 0;
   private totalMonitoredOblasts = 24;
+  private onDestroyCallback: (() => void) | null = null;
 
   constructor() {
     super({
@@ -33,11 +34,23 @@ export class UkraineSirensPanel extends Panel {
 
     this.setCount(this.available ? this.alerts.length : 0);
 
-    if (this.available && prevCount === 0 && this.alerts.length > 0) {
+    if (!this.available) {
+      this.clearNewBadge();
+    } else if (prevCount === 0 && this.alerts.length > 0) {
       this.setNewBadge(this.alerts.length);
     }
 
     this.render();
+  }
+
+  public setOnDestroyHandler(cb: () => void): void {
+    this.onDestroyCallback = cb;
+  }
+
+  public override destroy(): void {
+    this.onDestroyCallback?.();
+    this.onDestroyCallback = null;
+    super.destroy();
   }
 
   private formatAlertDuration(changedAtMs: number): string {

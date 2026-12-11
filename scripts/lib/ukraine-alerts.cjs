@@ -137,7 +137,7 @@ function isStandingAlertRegion(name) {
 
 function resolveUkraineRegion(nameUk) {
   const trimmed = typeof nameUk === 'string' ? nameUk.trim() : '';
-  const entry = UKRAINE_OBLAST_DIRECTORY[trimmed];
+  const entry = Object.hasOwn(UKRAINE_OBLAST_DIRECTORY, trimmed) ? UKRAINE_OBLAST_DIRECTORY[trimmed] : null;
   if (entry) return entry;
   const fallbackId = `UA-${trimmed.toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'unknown'}`;
   return { id: fallbackId, name: trimmed };

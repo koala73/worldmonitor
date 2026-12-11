@@ -9,6 +9,7 @@ vi.mock('@/components/Panel', () => ({
     showLoading(msg: string) { this.content.textContent = msg; }
     setCount(n: number) { this.count = n; }
     setNewBadge(n: number) { this.newBadge = n; }
+    clearNewBadge() { this.newBadge = 0; }
     setSafeContent(value: unknown) { this.content.innerHTML = String(value); }
     destroy() { this.element.remove(); }
   },

@@ -4075,6 +4075,12 @@ export class DataLoaderManager implements AppModule {
   /** Set once loadUkraineAlerts has imported it, so destroy() can stop its polling. */
   private ukraineAlerts: typeof import('@/services/ukraine-alerts') | null = null;
 
+  public stopUkraineAlerts(): void {
+    this.ukraineUnsubscribe?.();
+    this.ukraineUnsubscribe = null;
+    this.ukraineAlerts?.stopUkraineAlertsPolling();
+  }
+
   async loadUkraineAlerts(): Promise<void> {
     if (this.ukraineDisposed) return;
     try {

@@ -3254,7 +3254,7 @@ async function startOrefPollLoop() {
 // Ukraine Air-Raid Alerts — Ubilling keyless JSON aggregator
 // ─────────────────────────────────────────────────────────────
 const UKRAINE_ALERTS_URL = 'https://ubilling.net.ua/aerialalerts/';
-const UKRAINE_ALERTS_REDIS_KEY = `${RELAY_ENV_PREFIX}alerts:ukraine:v1`;
+const UKRAINE_ALERTS_REDIS_KEY = 'alerts:ukraine:v1';
 const UKRAINE_ALERTS_META_KEY = 'seed-meta:alerts:ukraine';
 const UKRAINE_ALERTS_POLL_INTERVAL_MS = 15_000;
 const UKRAINE_ALERTS_HEARTBEAT_MS = 60_000;
@@ -3314,6 +3314,8 @@ async function pollUkraineAlerts() {
       feedTimestampMs: next.feedTimestampMs,
       fetchedAtMs: next.fetchedAtMs,
       totalMonitoredOblasts: next.totalMonitoredOblasts || MONITORED_OBLAST_COUNT,
+      lastActiveAlertMs: next.lastActiveAlertMs || 0,
+      quietSinceMs: next.quietSinceMs || 0,
     };
     const ok = await envelopeWrite(UKRAINE_ALERTS_REDIS_KEY, payload, UKRAINE_ALERTS_TTL_SECONDS, {
       recordCount: next.alerts.length,
@@ -3340,7 +3342,31 @@ async function pollUkraineAlerts() {
   }
 }
 
-function startUkraineAlertsPollLoop() {
+async function bootstrapUkraineAlertsFromRedis() {
+  if (!UPSTASH_ENABLED) return;
+  try {
+    const cached = await envelopeRead(UKRAINE_ALERTS_REDIS_KEY);
+    if (cached && typeof cached === 'object') {
+      ukraineAlertsState.reconciled = {
+        available: Boolean(cached.available),
+        unavailableReason: cached.unavailableReason || '',
+        alerts: Array.isArray(cached.alerts) ? cached.alerts : [],
+        source: cached.source || '',
+        feedTimestampMs: Number(cached.feedTimestampMs) || 0,
+        fetchedAtMs: Number(cached.fetchedAtMs) || 0,
+        totalMonitoredOblasts: Number(cached.totalMonitoredOblasts) || MONITORED_OBLAST_COUNT,
+        lastActiveAlertMs: Number(cached.lastActiveAlertMs) || 0,
+        quietSinceMs: Number(cached.quietSinceMs) || 0,
+        activeMap: {},
+      };
+    }
+  } catch (err) {
+    console.warn('[Relay] Ukraine alerts Redis bootstrap failed:', err?.message || err);
+  }
+}
+
+async function startUkraineAlertsPollLoop() {
+  await bootstrapUkraineAlertsFromRedis();
   pollUkraineAlerts().catch((e) => console.warn('[Relay] Ukraine alerts initial poll error:', e?.message || e));
   setInterval(() => {
     pollUkraineAlerts().catch((e) => console.warn('[Relay] Ukraine alerts poll error:', e?.message || e));

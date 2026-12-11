@@ -75,6 +75,8 @@ describe('standing alert exclusion and English name mapping', () => {
     assert.equal(translateUkraineRegionName('Запорізька область'), 'Zaporizhzhia oblast');
     assert.equal(translateUkraineRegionName('Одеська область'), 'Odesa oblast');
     assert.equal(translateUkraineRegionName('Івано-Франківська область'), 'Ivano-Frankivsk oblast');
+    assert.equal(translateUkraineRegionName('constructor'), 'constructor');
+    assert.equal(translateUkraineRegionName('toString'), 'toString');
     assert.equal(MONITORED_OBLAST_COUNT, 24);
   });
 });
