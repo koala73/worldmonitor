@@ -503,7 +503,7 @@ export function mountSignupLifecycleOverlay(
   };
 
   let ensureSelectedCountryFollowed: (() => Promise<FollowMutationResult | null>) | null = null;
-  let retryD0BeatFollowAfterTrial: (() => Promise<boolean>) | null = null;
+  let retryD0BeatFollowAfterTrial: (() => Promise<BeatId | null>) | null = null;
 
   if (isD0 && options.deps.followCountry) {
     const followCountry = options.deps.followCountry;
@@ -834,11 +834,11 @@ export function mountSignupLifecycleOverlay(
         return null;
       };
       retryD0BeatFollowAfterTrial = async () => {
-        if (!pendingPostTrialBeatId || closed) return true;
+        if (!pendingPostTrialBeatId || closed) return null;
         const requestedBeat = pendingPostTrialBeatId;
         pendingPostTrialBeatId = null;
         await handleFollowBeat(requestedBeat);
-        return followedBeatsSet.has(requestedBeat);
+        return followedBeatsSet.has(requestedBeat) ? null : requestedBeat;
       };
 
       followSection.append(followLabel, tabsWrap, beatsPane, countriesPane, followStatus);
@@ -916,20 +916,19 @@ export function mountSignupLifecycleOverlay(
     if (result.ok) {
       trialStarted = true;
       void options.deps.markAction?.('trial_started');
-      let postBeatFollowFailed = false;
+      let failedBeatId: BeatId | null = null;
       if (isBeatSoftWallConfirm && options.deps.followBeat) {
         try {
           const beatRes = await options.deps.followBeat(selectedBeatId);
-          if (!beatRes.ok) postBeatFollowFailed = true;
+          if (!beatRes.ok) failedBeatId = selectedBeatId;
         } catch {
-          postBeatFollowFailed = true;
+          failedBeatId = selectedBeatId;
         }
       } else if (retryD0BeatFollowAfterTrial) {
         try {
-          const ok = await retryD0BeatFollowAfterTrial();
-          if (!ok) postBeatFollowFailed = true;
+          failedBeatId = await retryD0BeatFollowAfterTrial();
         } catch {
-          postBeatFollowFailed = true;
+          failedBeatId = selectedBeatId;
         }
       }
       if (closed) return;
@@ -939,8 +938,8 @@ export function mountSignupLifecycleOverlay(
       const baseText = result.pausedRealtimeAlerts
         ? `Trial active through ${expiry}. Daily digests are enabled and your existing real-time alerts are paused until the trial ends.`
         : `Trial active through ${expiry}. Your first daily Pro brief will arrive to your verified account email.`;
-      if (postBeatFollowFailed) {
-        const beatLabel = getBeat(selectedBeatId)?.label ?? getSelectedBeatShortLabel();
+      if (failedBeatId !== null) {
+        const beatLabel = getBeat(failedBeatId)?.label ?? getBeat(failedBeatId)?.shortLabel ?? failedBeatId;
         trialStatus.textContent = `${baseText} ${beatLabel} could not be added right now — you can follow it in Notification Settings.`;
       } else if (preFollowFailureReason !== null) {
         const countryName = getSelectedCountryName();
