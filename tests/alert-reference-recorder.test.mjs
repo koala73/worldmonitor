@@ -170,6 +170,20 @@ describe('fetchFeeds', () => {
       assert.equal(peak, 1);
     });
 
+    it('a search held off by a parallel worker\'s backoff keeps the resume point at itself', async () => {
+      let sleeps = 0;
+      const { results, googleBackoff, nextGoogleOffset } = await fetchFeeds(GOOGLE, {
+        now: NOW, fetchGoogle: true, googleProxy: PROXY,
+        // Workers 1 and 2 sleep before searches 1 and 2; the third sleep, before search 3, is long while search 4 is throttled.
+        sleepImpl: async () => { if (sleeps++ === 2) await new Promise((resolve) => setTimeout(resolve, 20)); },
+        fetchImpl: async () => assert.fail('no direct request'),
+        proxyFetchImpl: async (url) => response(url.endsWith('reuters4') ? 429 : 200),
+      });
+      assert.equal(googleBackoff, true);
+      assert.equal(results.get(GOOGLE[3].url)?.error, 'google backoff');
+      assert.equal(nextGoogleOffset, 3, 'resumes at the held-off search 3, not past it');
+    });
+
     it('the resume point is the earliest unfinished search when parallel workers stop on the budget', async () => {
       let clock = NOW;
       const { results, googleBudgetExceeded, nextGoogleOffset } = await fetchFeeds(GOOGLE, {

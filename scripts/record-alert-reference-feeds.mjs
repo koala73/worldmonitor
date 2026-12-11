@@ -333,7 +333,10 @@ export async function fetchFeeds(feeds, {
   const directGoogle = (url, init, queueIndex) => {
     const turn = directGoogleQueue.then(async () => {
       if (directGoogleCount++ > 0 && googleDelayMs > 0 && !googleStopped()) await sleepImpl(googleDelayMs);
-      if (googleBackoff) return { heldOff: GOOGLE_HELD_OFF };
+      if (googleBackoff) {
+        stopAt(queueIndex);
+        return { heldOff: GOOGLE_HELD_OFF };
+      }
       if (googleBudgetExceeded || nowImpl() >= googleDeadline) {
         googleBudgetExceeded = true;
         stopAt(queueIndex);
@@ -377,7 +380,11 @@ export async function fetchFeeds(feeds, {
   async function fetchOne(feed, queueIndex, worker = 0) {
     const google = isGoogleNews(feed.url);
     if (google) {
-      if (googleBackoff) return { error: GOOGLE_HELD_OFF };
+      if (googleBackoff) {
+        // A worker that was pacing when another hit the backoff resumes here next run.
+        stopAt(queueIndex);
+        return { error: GOOGLE_HELD_OFF };
+      }
       if (googleBudgetExceeded || nowImpl() >= googleDeadline) {
         googleBudgetExceeded = true;
         stopAt(queueIndex);
