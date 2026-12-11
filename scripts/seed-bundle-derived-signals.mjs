@@ -25,7 +25,7 @@ await runBundle('derived-signals', [
   { label: 'Tension-Evidence', script: 'seed-tension-evidence.mjs', seedMetaKey: 'intelligence:tension-evidence', canonicalKey: 'intelligence:tension-evidence:v1', completionMetaKey: 'seed-completion:intelligence:tension-evidence', intervalMs: 15 * MIN, timeoutMs: 60_000 },
   // The fetch phase gets timeoutMs minus the 40s publish reserve; the seeder ends
   // LLM extraction 10s before that.
-  { label: 'Cyber-Incidents', script: 'seed-cyber-incidents.mjs', seedMetaKey: 'cyber:incidents', canonicalKey: 'cyber:incidents:v1', intervalMs: 30 * MIN, timeoutMs: 150_000, requiredEnv: ['OPENROUTER_API_KEY'] },
+  { label: 'Cyber-Incidents', script: 'seed-cyber-incidents.mjs', seedMetaKey: 'cyber:incidents', canonicalKey: 'cyber:incidents:v1', completionMetaKey: 'seed-completion:cyber:incidents', intervalMs: 30 * MIN, timeoutMs: 150_000, requiredEnv: ['OPENROUTER_API_KEY'] },
 ], {
   // Limit section admission to the configured budget. Defer sections whose full
   // timeout plus SIGTERM/SIGKILL grace cannot fit, preserving completed work.

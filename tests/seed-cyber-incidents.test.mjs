@@ -13,6 +13,7 @@ import {
   EXTRACTION_MODELS,
   EXTRACTION_PROVIDERS,
   ITEMS_PER_CALL,
+  buildCyberIncidentsFetch,
   buildCyberIncidentsSeedOptions,
   groundMentions,
   isVictimGrounded,
@@ -472,7 +473,7 @@ describe('prepareCyberIncidents failure handling', () => {
 
 describe('buildCyberIncidentsSeedOptions', () => {
   it('accepts an empty snapshot and outlives three missed 30-minute runs', () => {
-    const { options } = buildCyberIncidentsSeedOptions({ url: 'u', token: 't', command: fakeRedis().command });
+    const options = buildCyberIncidentsSeedOptions({ url: 'u', token: 't', command: fakeRedis().command });
     assert.equal(options.zeroIsValid, true);
     assert.equal(options.validateFn({ incidents: [] }), true);
     assert.equal(options.validateFn({}), false);
@@ -489,19 +490,27 @@ describe('buildCyberIncidentsSeedOptions', () => {
     assert.ok(section.includes(`canonicalKey: '${CYBER_INCIDENTS_KEY}'`));
     assert.ok(section.includes('intervalMs: 30 * MIN'));
     assert.ok(section.includes("requiredEnv: ['OPENROUTER_API_KEY']"));
+    assert.ok(section.includes("completionMetaKey: 'seed-completion:cyber:incidents'"));
   });
 
   it('marks the seed activated after a publish', async () => {
     const redis = fakeRedis();
-    const { options } = buildCyberIncidentsSeedOptions({ url: 'u', token: 't', command: redis.command });
+    const options = buildCyberIncidentsSeedOptions({ url: 'u', token: 't', command: redis.command });
     await options.afterPublish();
     assert.equal(redis.store.get(CYBER_INCIDENTS_ACTIVATION_KEY), '1');
+  });
+
+  it('fails the run when the activation marker cannot be written, so the bundle runs the section again', async () => {
+    const options = buildCyberIncidentsSeedOptions({
+      url: 'u', token: 't', command: async () => { throw new Error('redis down'); },
+    });
+    await assert.rejects(options.afterPublish(), /redis down/);
   });
 
   it('ends extraction before the fetch deadline', async () => {
     const redis = fakeRedis({ [DIGEST_KEYS[0]]: digestOf([item('Acme breached')]) });
     let seenDeadline;
-    const { fetchFn } = buildCyberIncidentsSeedOptions({
+    const fetchFn = buildCyberIncidentsFetch({
       url: 'u', token: 't', command: redis.command, now: () => NOW,
       llm: async (_system, _user, opts) => {
         seenDeadline = opts.deadlineAt;

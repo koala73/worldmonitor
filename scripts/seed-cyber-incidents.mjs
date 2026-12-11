@@ -522,32 +522,31 @@ export async function prepareCyberIncidents({
   };
 }
 
-export function buildCyberIncidentsSeedOptions({ url, token, command = redisCommand, llm = callLLM, now = () => Date.now() }) {
+export function buildCyberIncidentsFetch({ url, token, command = redisCommand, llm = callLLM, now = () => Date.now() }) {
+  return async ({ fetchDeadlineAtMs } = {}) => {
+    const currentNow = now();
+    const budgetEnd = currentNow + RUN_BUDGET_MS;
+    const deadlineAt = Number.isFinite(fetchDeadlineAtMs) ? Math.min(budgetEnd, fetchDeadlineAtMs - PUBLISH_HEADROOM_MS) : budgetEnd;
+    const { snapshot, stats } = await prepareCyberIncidents({ url, token, command, llm, now: currentNow, deadlineAt });
+    console.log(`  [cyber-incidents] ${JSON.stringify(stats)} -> ${snapshot.incidents.length} incidents`);
+    return snapshot;
+  };
+}
+
+// Returns an object literal so tests/bundle-completion-attestation.test.mjs can
+// read afterPublish from the runSeed call without running the seeder.
+export function buildCyberIncidentsSeedOptions({ url, token, command = redisCommand }) {
   return {
-    fetchFn: async ({ fetchDeadlineAtMs } = {}) => {
-      const currentNow = now();
-      const budgetEnd = currentNow + RUN_BUDGET_MS;
-      const deadlineAt = Number.isFinite(fetchDeadlineAtMs) ? Math.min(budgetEnd, fetchDeadlineAtMs - PUBLISH_HEADROOM_MS) : budgetEnd;
-      const { snapshot, stats } = await prepareCyberIncidents({ url, token, command, llm, now: currentNow, deadlineAt });
-      console.log(`  [cyber-incidents] ${JSON.stringify(stats)} -> ${snapshot.incidents.length} incidents`);
-      return snapshot;
-    },
-    options: {
-      ttlSeconds: CYBER_INCIDENTS_TTL_SECONDS,
-      validateFn: data => Array.isArray(data?.incidents),
-      declareRecords: data => data.incidents.length,
-      // A week with no reported attack is a valid snapshot.
-      zeroIsValid: true,
-      sourceVersion: 'news-digest-llm-v1',
-      schemaVersion: 1,
-      maxStaleMin: 90,
-      afterPublish: async () => {
-        try {
-          await command(url, token, ['SET', CYBER_INCIDENTS_ACTIVATION_KEY, '1']);
-        } catch (error) {
-          console.warn(`  [cyber-incidents] activation marker write failed: ${error.message}`);
-        }
-      },
+    ttlSeconds: CYBER_INCIDENTS_TTL_SECONDS,
+    validateFn: data => Array.isArray(data?.incidents),
+    declareRecords: data => data.incidents.length,
+    // A week with no reported attack is a valid snapshot.
+    zeroIsValid: true,
+    sourceVersion: 'news-digest-llm-v1',
+    schemaVersion: 1,
+    maxStaleMin: 90,
+    afterPublish: async () => {
+      await command(url, token, ['SET', CYBER_INCIDENTS_ACTIVATION_KEY, '1']);
     },
   };
 }
@@ -576,8 +575,7 @@ async function main() {
     printIncidentTable(snapshot, stats);
     return;
   }
-  const { fetchFn, options } = buildCyberIncidentsSeedOptions({ url, token });
-  await runSeed('cyber', 'incidents', CYBER_INCIDENTS_KEY, fetchFn, options);
+  await runSeed('cyber', 'incidents', CYBER_INCIDENTS_KEY, buildCyberIncidentsFetch({ url, token }), buildCyberIncidentsSeedOptions({ url, token }));
 }
 
 if (isMainModule(import.meta.url, process.argv[1])) {
