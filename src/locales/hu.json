@@ -3874,7 +3874,10 @@
         "sourceDate": "A forrás közzétételének dátuma",
         "metadataReviewedAt": "Metaadatok ellenőrzése",
         "firstOperationalDate": "Első üzembe helyezés dátuma (adatkészlet)",
-        "freshness": "Az adatkészlet mentett pillanatképe. A jelenlegi állapot és a műszaki adatok megváltozhattak."
+        "freshness": "Az adatkészlet mentett pillanatképe. A jelenlegi állapot és a műszaki adatok megváltozhattak.",
+        "leadSponsor": "Vezető szponzor (Sovereign AI Index)",
+        "budget": "Bejelentett projektköltségvetés",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "MŰKÖDIK",
@@ -3901,7 +3904,9 @@
         "private": "Magán",
         "public": "Állami",
         "publicPrivate": "Állami/magán"
-      }
+      },
+      "attributionSovereign": "Adatok: CNAS Sovereign AI Index",
+      "attributionBoth": "Adatok: Epoch AI GPU fürtök, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

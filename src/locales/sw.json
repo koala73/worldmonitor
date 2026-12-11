@@ -3874,7 +3874,10 @@
         "sourceDate": "Tarehe ya kuchapishwa kwa chanzo",
         "metadataReviewedAt": "Tarehe ya ukaguzi wa metadata",
         "firstOperationalDate": "Tarehe ya kuanza kufanya kazi (mkusanyiko wa data)",
-        "freshness": "Nakala iliyohifadhiwa ya mkusanyiko wa data. Hali na vipimo vya sasa huenda vimebadilika."
+        "freshness": "Nakala iliyohifadhiwa ya mkusanyiko wa data. Hali na vipimo vya sasa huenda vimebadilika.",
+        "leadSponsor": "Mfadhili mkuu (Sovereign AI Index)",
+        "budget": "Bajeti ya mradi inayoripotiwa",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "UENDESHAJI",
@@ -3901,7 +3904,9 @@
         "private": "Binafsi",
         "public": "Umma",
         "publicPrivate": "Umma/Binafsi"
-      }
+      },
+      "attributionSovereign": "Data: CNAS Sovereign AI Index",
+      "attributionBoth": "Data: Makundi ya Epoch AI GPU, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

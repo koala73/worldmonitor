@@ -1958,7 +1958,7 @@ export class DeckGLMap {
       properties: {
         index: i,
         country: dc.country,
-        chipCount: dc.chipCount,
+        chipCount: dc.chipCount ?? 0,
         powerMW: dc.powerMW ?? 0,
         status: dc.status,
       },
@@ -2171,7 +2171,7 @@ export class DeckGLMap {
         return {
           id: `dp-${f.properties.index}`, _kind: 'leaf' as const, lat: item.lat, lon: item.lon,
           count: 1, items: [item], region: item.country, country: item.country,
-          totalChips: item.chipCount, totalPowerMW: item.powerMW ?? 0,
+          totalChips: item.chipCount ?? 0, totalPowerMW: item.powerMW ?? 0,
           majorityExisting: item.status === 'existing',
           existingCount: item.status === 'existing' ? 1 : 0,
           plannedCount: item.status === 'planned' ? 1 : 0,

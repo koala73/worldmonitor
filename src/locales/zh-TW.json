@@ -3776,7 +3776,10 @@
         "sourceDate": "來源釋出日期",
         "metadataReviewedAt": "後設資料核查日期",
         "firstOperationalDate": "首次運營日期（資料集）",
-        "freshness": "已儲存的資料集快照。當前狀態和規格可能已發生變化。"
+        "freshness": "已儲存的資料集快照。當前狀態和規格可能已發生變化。",
+        "leadSponsor": "主要贊助方（主權AI指數）",
+        "budget": "報告的專案預算",
+        "sovereignIndex": "CNAS主權AI指數"
       },
       "status": {
         "existing": "運營中",
@@ -3803,7 +3806,9 @@
         "private": "私營",
         "public": "公共",
         "publicPrivate": "公私合營"
-      }
+      },
+      "attributionSovereign": "資料來源：CNAS主權AI指數",
+      "attributionBoth": "資料：Epoch AI GPU叢集、CNAS主權AI指數"
     },
     "startupHub": {
       "tiers": {

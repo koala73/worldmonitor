@@ -484,6 +484,7 @@ const HOST_ORIGINS = Object.freeze({
   'yemenonline.info': 'YE',
   'zerkalo.io': 'BY',
   'acleddata.com': 'US',
+  'interactives.cnas.org': 'US',
   'adsb.lol': 'NL',
   // Republishes UK Maritime Trade Operations reports; the catalog origin is the reporting authority.
   'hormuz.data-tracking.net': 'GB',

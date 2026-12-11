@@ -3378,7 +3378,10 @@
         "sourceDate": "Källans publiceringsdatum",
         "metadataReviewedAt": "Metadata kontrollerade",
         "firstOperationalDate": "Datum för första drift (dataset)",
-        "freshness": "Sparad ögonblicksbild av datasetet. Aktuell status och specifikationer kan ha ändrats."
+        "freshness": "Sparad ögonblicksbild av datasetet. Aktuell status och specifikationer kan ha ändrats.",
+        "leadSponsor": "Huvudsaklig sponsor (Sovereign AI Index)",
+        "budget": "Rapporterad projektbudget",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "OPERATIV",
@@ -3405,7 +3408,9 @@
         "private": "Privat",
         "public": "Offentlig",
         "publicPrivate": "Offentlig/privat"
-      }
+      },
+      "attributionSovereign": "Data: CNAS Sovereign AI Index",
+      "attributionBoth": "Data: Epoch AI GPU-kluster, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

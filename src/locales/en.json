@@ -3925,6 +3925,9 @@
         "sourceDate": "Source publication date",
         "metadataReviewedAt": "Metadata checked",
         "firstOperationalDate": "First operational date (dataset)",
+        "leadSponsor": "Lead sponsor (Sovereign AI Index)",
+        "budget": "Reported project budget",
+        "sovereignIndex": "CNAS Sovereign AI Index",
         "freshness": "Stored dataset snapshot. Current status and specifications may have changed."
       },
       "status": {
@@ -3938,6 +3941,8 @@
       "power": "POWER",
       "sector": "SECTOR",
       "attribution": "Data: Epoch AI GPU Clusters",
+      "attributionSovereign": "Data: CNAS Sovereign AI Index",
+      "attributionBoth": "Data: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
       "chips": "chips",
       "cluster": {
         "title": "{{count}} Data Centers",

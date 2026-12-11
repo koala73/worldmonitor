@@ -3776,7 +3776,10 @@
         "sourceDate": "来源发布日期",
         "metadataReviewedAt": "元数据核查日期",
         "firstOperationalDate": "首次运营日期（数据集）",
-        "freshness": "已保存的数据集快照。当前状态和规格可能已发生变化。"
+        "freshness": "已保存的数据集快照。当前状态和规格可能已发生变化。",
+        "leadSponsor": "主要赞助方（主权AI指数）",
+        "budget": "报告的项目预算",
+        "sovereignIndex": "CNAS主权AI指数"
       },
       "status": {
         "existing": "运营中",
@@ -3803,7 +3806,9 @@
         "private": "私营",
         "public": "公共",
         "publicPrivate": "公私合营"
-      }
+      },
+      "attributionSovereign": "数据来源：CNAS主权AI指数",
+      "attributionBoth": "数据：Epoch AI GPU集群、CNAS主权AI指数"
     },
     "startupHub": {
       "tiers": {

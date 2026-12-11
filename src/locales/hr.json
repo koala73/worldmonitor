@@ -3909,7 +3909,10 @@
         "sourceDate": "Datum objave izvora",
         "metadataReviewedAt": "Metapodaci provjereni",
         "firstOperationalDate": "Datum početka rada (skup podataka)",
-        "freshness": "Spremljena snimka skupa podataka. Trenutačni status i specifikacije možda su se promijenili."
+        "freshness": "Spremljena snimka skupa podataka. Trenutačni status i specifikacije možda su se promijenili.",
+        "leadSponsor": "Vodeći sponzor (Sovereign AI Index)",
+        "budget": "Prijavljeni proračun projekta",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "OPERATIVAN",
@@ -3936,7 +3939,9 @@
         "private": "Privatno",
         "public": "Javno",
         "publicPrivate": "Javno/privatno"
-      }
+      },
+      "attributionSovereign": "Podaci: CNAS Sovereign AI Index",
+      "attributionBoth": "Podaci: Epoch AI GPU klasteri, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

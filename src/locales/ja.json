@@ -3776,7 +3776,10 @@
         "sourceDate": "情報源の公開日",
         "metadataReviewedAt": "メタデータ確認日",
         "firstOperationalDate": "初稼働日（データセット）",
-        "freshness": "保存されたデータセットのスナップショットです。現在の状態や仕様は変更されている可能性があります。"
+        "freshness": "保存されたデータセットのスナップショットです。現在の状態や仕様は変更されている可能性があります。",
+        "leadSponsor": "主要スポンサー（Sovereign AI Index）",
+        "budget": "報告されたプロジェクト予算",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "稼働中",
@@ -3803,7 +3806,9 @@
         "private": "民間",
         "public": "公的",
         "publicPrivate": "官民"
-      }
+      },
+      "attributionSovereign": "データ: CNAS Sovereign AI Index",
+      "attributionBoth": "データ: Epoch AI GPU Clusters、CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

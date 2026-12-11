@@ -3874,7 +3874,10 @@
         "sourceDate": "स्रोत के प्रकाशन की तारीख",
         "metadataReviewedAt": "मेटाडेटा की जाँच की तारीख",
         "firstOperationalDate": "पहली बार संचालन की तारीख (डेटासेट)",
-        "freshness": "डेटासेट का सहेजा गया स्नैपशॉट। वर्तमान स्थिति और विनिर्देश बदल सकते हैं।"
+        "freshness": "डेटासेट का सहेजा गया स्नैपशॉट। वर्तमान स्थिति और विनिर्देश बदल सकते हैं।",
+        "leadSponsor": "प्रमुख प्रायोजक (Sovereign AI Index)",
+        "budget": "रिपोर्ट किया गया प्रोजेक्ट बजट",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "चालू",
@@ -3901,7 +3904,9 @@
         "private": "निजी",
         "public": "सार्वजनिक",
         "publicPrivate": "सार्वजनिक/निजी"
-      }
+      },
+      "attributionSovereign": "डेटा: CNAS Sovereign AI Index",
+      "attributionBoth": "डेटा: Epoch AI GPU क्लस्टर्स, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

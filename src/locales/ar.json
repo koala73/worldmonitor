@@ -3913,7 +3913,10 @@
         "sourceDate": "تاريخ نشر المصدر",
         "metadataReviewedAt": "تاريخ التحقق من البيانات الوصفية",
         "firstOperationalDate": "تاريخ بدء التشغيل (مجموعة البيانات)",
-        "freshness": "نسخة محفوظة من مجموعة البيانات. قد تكون الحالة والمواصفات الحالية قد تغيّرت."
+        "freshness": "نسخة محفوظة من مجموعة البيانات. قد تكون الحالة والمواصفات الحالية قد تغيّرت.",
+        "leadSponsor": "الراعي الرئيسي (Sovereign AI Index)",
+        "budget": "ميزانية المشروع المُبلّغ عنها",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "تشغيلي",
@@ -3940,7 +3943,9 @@
         "private": "خاص",
         "public": "عام",
         "publicPrivate": "عام/خاص"
-      }
+      },
+      "attributionSovereign": "البيانات: CNAS Sovereign AI Index",
+      "attributionBoth": "البيانات: Epoch AI GPU Clusters، CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

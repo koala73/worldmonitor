@@ -3874,7 +3874,10 @@
         "sourceDate": "تاریخ انتشار منبع",
         "metadataReviewedAt": "تاریخ بررسی فراداده",
         "firstOperationalDate": "تاریخ آغاز بهره‌برداری (مجموعه داده)",
-        "freshness": "نسخه ذخیره‌شده مجموعه داده. وضعیت و مشخصات فعلی ممکن است تغییر کرده باشند."
+        "freshness": "نسخه ذخیره‌شده مجموعه داده. وضعیت و مشخصات فعلی ممکن است تغییر کرده باشند.",
+        "leadSponsor": "حامی اصلی (Sovereign AI Index)",
+        "budget": "بودجه پروژه اعلام‌شده",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "عملیاتی",
@@ -3901,7 +3904,9 @@
         "private": "خصوصی",
         "public": "دولتی",
         "publicPrivate": "دولتی/خصوصی"
-      }
+      },
+      "attributionSovereign": "داده‌ها: CNAS Sovereign AI Index",
+      "attributionBoth": "داده: Epoch AI GPU Clusters، CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

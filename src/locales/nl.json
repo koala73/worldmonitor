@@ -3378,7 +3378,10 @@
         "sourceDate": "Publicatiedatum van de bron",
         "metadataReviewedAt": "Metagegevens gecontroleerd",
         "firstOperationalDate": "Datum eerste ingebruikname (dataset)",
-        "freshness": "Opgeslagen momentopname van de dataset. De huidige status en specificaties kunnen gewijzigd zijn."
+        "freshness": "Opgeslagen momentopname van de dataset. De huidige status en specificaties kunnen gewijzigd zijn.",
+        "leadSponsor": "Leidende sponsor (Sovereign AI Index)",
+        "budget": "Gerapporteerd projectbudget",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "OPERATIONEEL",
@@ -3405,7 +3408,9 @@
         "private": "Privaat",
         "public": "Publiek",
         "publicPrivate": "Publiek/privaat"
-      }
+      },
+      "attributionSovereign": "Gegevens: CNAS Sovereign AI Index",
+      "attributionBoth": "Gegevens: Epoch AI GPU-clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

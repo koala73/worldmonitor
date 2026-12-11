@@ -3776,7 +3776,10 @@
         "sourceDate": "วันที่เผยแพร่แหล่งข้อมูล",
         "metadataReviewedAt": "วันที่ตรวจสอบเมทาดาทา",
         "firstOperationalDate": "วันที่เริ่มดำเนินงาน (ชุดข้อมูล)",
-        "freshness": "ภาพรวมชุดข้อมูลที่บันทึกไว้ สถานะและข้อมูลจำเพาะปัจจุบันอาจเปลี่ยนแปลงไปแล้ว"
+        "freshness": "ภาพรวมชุดข้อมูลที่บันทึกไว้ สถานะและข้อมูลจำเพาะปัจจุบันอาจเปลี่ยนแปลงไปแล้ว",
+        "leadSponsor": "ผู้สนับสนุนหลัก (Sovereign AI Index)",
+        "budget": "งบประมาณโครงการที่รายงาน",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "ดำเนินการอยู่",
@@ -3803,7 +3806,9 @@
         "private": "เอกชน",
         "public": "รัฐ",
         "publicPrivate": "รัฐร่วมเอกชน"
-      }
+      },
+      "attributionSovereign": "ข้อมูล: CNAS Sovereign AI Index",
+      "attributionBoth": "ข้อมูล: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

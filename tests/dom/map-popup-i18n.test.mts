@@ -219,6 +219,53 @@ describe('datacenter details', () => {
     expect(details.textContent).toContain('2024-04-19');
   });
 
+  // Sovereign AI Index rows: no chip count is a real state, bounds keep their qualifier,
+  // research systems read in kW, and the popup credits the source the row came from.
+  const sovereign: AIDataCenter = {
+    id: 'sai-test', name: 'Test AI Factory', owner: 'EuroHPC JU', country: 'Spain', lat: 42.88, lon: -8.55,
+    status: 'planned', chipType: '', sovereignAiIndex: true, leadSponsor: 'Ministry of Science; EuroHPC JU',
+    budgetUsd: 97_100_000, sourceUrl: 'https://www.eurohpc-ju.europa.eu/', locationPrecision: 'site',
+  };
+
+  it('renders an index-only site without a chip count and credits CNAS, not Epoch', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: sovereign, x: 10, y: 10 });
+    const body = document.querySelector('.popup-body')!;
+    const details = body.querySelector('.datacenter-details')!;
+    expect(body.querySelector('.popup-stat .stat-value')?.textContent).toBe(en.popups.unknown);
+    expect(details.textContent).not.toMatch(/NaN|undefined/);
+    expect(details.textContent).toContain('Ministry of Science; EuroHPC JU');
+    expect(details.textContent).toContain('$97.1M');
+    const links = [...details.querySelectorAll('a')].map((a) => a.href);
+    expect(links).toContain('https://interactives.cnas.org/reports/sovereign-ai-index/');
+    expect(links).not.toContain('https://epoch.ai/data/gpu-clusters');
+    expect(body.querySelector('.popup-attribution')?.textContent).toBe(en.popups.datacenter.attributionSovereign);
+  });
+
+  it('credits both datasets on an Epoch row the index also lists', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...dc, sovereignAiIndex: true }, x: 10, y: 10 });
+    const links = [...document.querySelectorAll('.datacenter-details a')].map((a) => (a as HTMLAnchorElement).href);
+    expect(links).toEqual(expect.arrayContaining(['https://epoch.ai/data/gpu-clusters', 'https://interactives.cnas.org/reports/sovereign-ai-index/']));
+    expect(document.querySelector('.popup-attribution')?.textContent).toBe(en.popups.datacenter.attributionBoth);
+  });
+
+  it.each([
+    ['minimum', '≥4,000'], ['maximum', '≤4,000'], ['estimated', '~4,000'], [undefined, '4,000'],
+  ] as const)('marks a %s chip count', async (chipCountBasis, shown) => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...sovereign, chipCount: 4000, chipCountBasis }, x: 10, y: 10 });
+    expect(document.querySelector('.datacenter-details')?.textContent).toContain(shown);
+  });
+
+  it('shows sub-megawatt research systems in kW instead of rounding to 0 MW', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...sovereign, chipCount: 112, powerMW: 0.0366 }, x: 10, y: 10 });
+    const text = document.querySelector('.popup-body')!.textContent!;
+    expect(text).toContain('37 kW');
+    expect(text).not.toContain('0 MW');
+  });
+
   it('shows missing power as unknown and preserves a zero value', async () => {
     await useLanguage('en');
     for (const powerMW of [undefined, 0]) {
