@@ -60,7 +60,7 @@
 
 import { createSign } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -198,6 +198,27 @@ export const reviewedQueryExpression = (text) => text.trim().replace(/\s+/g, ' '
  * for an anonymized one under its privacy threshold. Neither is a zero.
  */
 export const NOT_REPORTED_REASON = 'Not reported by Search Console: below its privacy threshold or no impressions in this window.';
+/**
+ * Google's generative AI features in Search (AI Overviews and AI Mode) and in
+ * Discover, requested with `scope: "generativeAi"` (API added 2026-12-09).
+ *
+ * - Data starts on 2026-05-18; a window reaching further back is clamped and
+ *   says so, because the days before it were never measured.
+ * - Google returns no position and no query breakdown for this scope, so there
+ *   is no brand split and no position to average.
+ * - Discover cannot aggregate by property, so its totals are page-row sums.
+ * - A view with only `dimensions` sends exactly the request it sent before
+ *   this scope existed: `type` and `scope` are added only where set.
+ */
+export const GENERATIVE_AI_START_DATE = '2026-05-18';
+const GENERATIVE_AI_SCOPE = 'generativeAi';
+const GENERATIVE_AI_VIEWS = Object.freeze({
+  aiWebSite: { dimensions: [], filter: null, type: 'web', scope: GENERATIVE_AI_SCOPE },
+  aiWebPage: { dimensions: ['page'], filter: null, type: 'web', scope: GENERATIVE_AI_SCOPE },
+  aiWebDaily: { dimensions: ['date'], filter: null, type: 'web', scope: GENERATIVE_AI_SCOPE },
+  aiDiscoverPage: { dimensions: ['page'], filter: null, type: 'discover', scope: GENERATIVE_AI_SCOPE },
+  aiDiscoverDaily: { dimensions: ['date'], filter: null, type: 'discover', scope: GENERATIVE_AI_SCOPE },
+});
 const VIEW_REQUESTS = Object.freeze({
   page: { dimensions: ['page'], filter: null },
   query: { dimensions: ['query'], filter: null },
@@ -205,6 +226,7 @@ const VIEW_REQUESTS = Object.freeze({
   [QUERY_DEVICE_VIEW]: { dimensions: ['query', 'device'], filter: 'excludingRegex' },
   [QUERY_PAGE_VIEW]: { dimensions: ['query', 'page'], filter: 'excludingRegex' },
   ...SITE_VIEWS,
+  ...GENERATIVE_AI_VIEWS,
 });
 
 /**
@@ -574,6 +596,8 @@ export function createLiveTransport({ accessToken, property, fetchImpl = fetch, 
         startDate,
         endDate,
         dimensions: request.dimensions,
+        ...(request.type ? { type: request.type } : {}),
+        ...(request.scope ? { scope: request.scope } : {}),
         ...(request.filter ? { dimensionFilterGroups: [queryFilter(request.filter)] } : {}),
         rowLimit: SEARCH_ANALYTICS_ROW_LIMIT,
         startRow: page * SEARCH_ANALYTICS_ROW_LIMIT,
@@ -1049,6 +1073,69 @@ async function collectDaily(transport, windows) {
     all: await collectSiteView(transport, widest, 'daily'),
     nonBrand: await collectSiteView(transport, widest, 'dailyNonBrand'),
   };
+}
+
+/**
+ * Runs one generative AI request and turns any failure into an unavailable
+ * view. These views are new and collected after every existing one, so a
+ * rejected request (an unsupported field, a property without the report)
+ * costs only this section and never the weekly snapshot.
+ */
+async function collectOptionalView(label, collect) {
+  try {
+    return await collect();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { status: 'unavailable', reason: `the ${label} request failed: ${message}`, rows: null, failed: true };
+  }
+}
+
+/** Clamp a window to the first date Google measured generative AI. */
+export function clampToGenerativeAi(window) {
+  if (window.endDate < GENERATIVE_AI_START_DATE) {
+    return { ...window, measurable: false, clamped: false };
+  }
+  const clamped = window.startDate < GENERATIVE_AI_START_DATE;
+  return {
+    ...window,
+    startDate: clamped ? GENERATIVE_AI_START_DATE : window.startDate,
+    requestedStartDate: window.startDate,
+    measurable: true,
+    clamped,
+  };
+}
+
+async function collectGenerativeAiPages(transport, window, view) {
+  const collected = await collectOptionalView(view, () => collectPagedRows(transport, window, view));
+  if (collected.failed) return { rows: [], truncationReason: null, recorded: false, reason: collected.reason };
+  return { ...collected, reason: collected.recorded ? null : `the ${view} view was not collected` };
+}
+
+/**
+ * Generative AI performance for every window, plus the daily web series over
+ * the widest one. Collected last, after the existing views.
+ */
+async function collectGenerativeAi(transport, windows) {
+  const results = [];
+  for (const original of windows) {
+    const window = clampToGenerativeAi(original);
+    if (!window.measurable) {
+      results.push({ window, site: null, webPages: null, discoverPages: null });
+      continue;
+    }
+    results.push({
+      window,
+      site: await collectOptionalView('aiWebSite', () => collectSiteView(transport, window, 'aiWebSite')),
+      webPages: await collectGenerativeAiPages(transport, window, 'aiWebPage'),
+      discoverPages: await collectGenerativeAiPages(transport, window, 'aiDiscoverPage'),
+    });
+  }
+  const widest = widestWindow(windows);
+  const dailyWindow = widest ? clampToGenerativeAi(widest) : null;
+  const daily = dailyWindow?.measurable
+    ? await collectOptionalView('aiWebDaily', () => collectSiteView(transport, dailyWindow, 'aiWebDaily'))
+    : null;
+  return { windows: results, daily: daily ? { window: dailyWindow, view: daily } : null };
 }
 
 function siteMetrics(view) {
@@ -1669,6 +1756,155 @@ function buildPerformance(performance, inventory, indexedByFamily, daily, nonBra
   };
 }
 
+const MAX_GENERATIVE_AI_PAGES = 20;
+const GENERATIVE_AI_NOTES = Object.freeze([
+  'Search covers AI Overviews and AI Mode together; Google does not split them.',
+  'Google reports no position and no query for this scope, so there is no brand split.',
+  `Measured from ${GENERATIVE_AI_START_DATE}, the first date Google reports; earlier days are not measured, not zero.`,
+  'These clicks and impressions are a subset of the web totals, not an addition to them.',
+]);
+
+const ratio = (clicks, impressions) => (impressions > 0 ? roundTo(clicks / impressions, 4) : null);
+
+function familyOf(url, routeFamily) {
+  const declared = routeFamily.get(url);
+  if (declared) return declared.family;
+  try {
+    return classifyUrl(url).family;
+  } catch {
+    return null;
+  }
+}
+
+/** Page rows of one generative AI view, summed and grouped by family. */
+function buildGenerativeAiPages(collected, routeFamily, { limit }) {
+  if (!collected || !collected.recorded) {
+    return { status: 'unavailable', reason: collected?.reason ?? 'not collected', basis: 'sum-of-page-rows', clicks: null, impressions: null, ctr: null, rowCount: null, byFamily: {}, topPages: [] };
+  }
+  let clicks = 0;
+  let impressions = 0;
+  const byFamily = {};
+  const rows = collected.rows.map((row) => ({ ...row, family: familyOf(row.key, routeFamily) }));
+  for (const row of rows) {
+    clicks += row.clicks;
+    impressions += row.impressions;
+    const family = row.family ?? 'unmapped';
+    byFamily[family] ??= { clicks: 0, impressions: 0, urls: 0 };
+    byFamily[family].clicks += row.clicks;
+    byFamily[family].impressions += row.impressions;
+    byFamily[family].urls += 1;
+  }
+  for (const entry of Object.values(byFamily)) entry.ctr = ratio(entry.clicks, entry.impressions);
+  return {
+    status: collected.truncationReason ? 'partial' : 'available',
+    reason: collected.truncationReason,
+    // One search showing two of our URLs counts twice here; the web total
+    // below is by property and counts it once.
+    basis: 'sum-of-page-rows',
+    clicks,
+    impressions,
+    ctr: ratio(clicks, impressions),
+    rowCount: rows.length,
+    byFamily: Object.fromEntries(Object.entries(byFamily).sort(([left], [right]) => left.localeCompare(right))),
+    topPages: rows
+      .sort((left, right) => right.impressions - left.impressions || right.clicks - left.clicks
+        || left.key.localeCompare(right.key))
+      .slice(0, limit)
+      .map((row) => ({
+        url: row.key,
+        family: row.family,
+        clicks: row.clicks,
+        impressions: row.impressions,
+        ctr: ratio(row.clicks, row.impressions),
+      })),
+  };
+}
+
+function buildGenerativeAiDaily(daily) {
+  if (!daily) return { status: 'unavailable', reason: 'no window reaches the generative AI start date', rows: [] };
+  const { window, view } = daily;
+  if (view.status !== 'available') {
+    return { status: 'unavailable', reason: view.reason, startDate: window.startDate, endDate: window.endDate, rows: [] };
+  }
+  return {
+    status: 'available',
+    reason: null,
+    basis: 'by-property',
+    startDate: window.startDate,
+    endDate: window.endDate,
+    rows: view.rows
+      .filter((row) => typeof row.key === 'string')
+      .sort((left, right) => left.key.localeCompare(right.key))
+      .map((row) => ({ date: row.key, clicks: row.clicks, impressions: row.impressions })),
+  };
+}
+
+/**
+ * Generative AI totals per window. The web total is by property, so it shares
+ * a basis with `siteTotals.all` and its share of the web total is meaningful;
+ * the share is withheld when the window was clamped, because the two totals
+ * would then cover different days.
+ */
+export function buildGenerativeAi(raw, performanceWindows, inventory) {
+  const routeFamily = new Map(inventory.urls.map((entry) => [entry.url, entry]));
+  const windows = raw.windows.map(({ window, site, webPages, discoverPages }) => {
+    const base = {
+      label: window.label,
+      startDate: window.startDate,
+      endDate: window.endDate,
+      requestedStartDate: window.requestedStartDate ?? window.startDate,
+      clamped: window.clamped,
+    };
+    if (!window.measurable) {
+      const reason = `the window ends before ${GENERATIVE_AI_START_DATE}, when Google's generative AI data starts`;
+      return { ...base, status: 'unavailable', reason, web: null, webPages: null, discover: null };
+    }
+    const metrics = site ? siteMetrics(site) : null;
+    const webTotal = site?.status === 'available' && metrics
+      ? { status: 'available', reason: null, basis: 'by-property', clicks: metrics.clicks, impressions: metrics.impressions, ctr: metrics.ctr }
+      : { status: 'unavailable', reason: site?.reason ?? 'not collected', basis: 'by-property', clicks: null, impressions: null, ctr: null };
+    const overall = performanceWindows.find((entry) => entry.label === window.label)?.siteTotals?.all ?? null;
+    const shareOf = (field) => {
+      if (window.clamped) {
+        return { ...share(null, null, `by-property-web-${field}`), reason: `the generative AI window starts on ${GENERATIVE_AI_START_DATE} and the web total does not` };
+      }
+      if (webTotal.status !== 'available') {
+        return { ...share(null, overall?.[field] ?? null, `by-property-web-${field}`), reason: 'the generative AI total was not measured' };
+      }
+      return share(webTotal[field], overall?.[field] ?? null, `by-property-web-${field}`);
+    };
+    const pages = buildGenerativeAiPages(webPages, routeFamily, { limit: MAX_GENERATIVE_AI_PAGES });
+    const discover = buildGenerativeAiPages(discoverPages, routeFamily, { limit: MAX_URLS_PER_LIST });
+    const reasons = [webTotal, pages, discover]
+      .filter((part) => part.status !== 'available')
+      .map((part) => part.reason)
+      .filter(Boolean);
+    return {
+      ...base,
+      status: reasons.length === 0 ? 'available' : (webTotal.status === 'available' ? 'partial' : 'unavailable'),
+      reason: reasons.length === 0 ? null : reasons.join('; '),
+      web: {
+        ...webTotal,
+        shareOfWebImpressions: shareOf('impressions'),
+        shareOfWebClicks: shareOf('clicks'),
+      },
+      webPages: pages,
+      discover,
+    };
+  });
+  const statuses = windows.map((window) => window.status);
+  return {
+    status: statuses.length === 0 ? 'unavailable'
+      : (statuses.every((status) => status === 'available') ? 'available'
+        : (statuses.some((status) => status !== 'unavailable') ? 'partial' : 'unavailable')),
+    scope: GENERATIVE_AI_SCOPE,
+    firstMeasuredDate: GENERATIVE_AI_START_DATE,
+    notes: [...GENERATIVE_AI_NOTES],
+    windows,
+    daily: buildGenerativeAiDaily(raw.daily),
+  };
+}
+
 const pageRowSummary = (row) => ({
   url: row.key,
   clicks: row.clicks,
@@ -1782,6 +2018,8 @@ export async function collectGscSnapshot({
   const reviewedQueries = await collectReviewedQueries(transport, windows, querySet);
   const nonBrandQueriesRaw = await collectNonBrandQueries(transport, windows);
   const queryPagesRaw = await collectQueryPages(transport, windows);
+  // Last of the Search Analytics calls: new, optional, and isolated.
+  const generativeAiRaw = await collectGenerativeAi(transport, windows);
   const { sample, records, quotaReason } = await collectIndexation(
     transport,
     inventory,
@@ -1846,6 +2084,10 @@ export async function collectGscSnapshot({
   }
 
   const performance = buildPerformance(performanceRaw, inventory, byFamily, dailyRaw, nonBrandQueriesRaw, queryPagesRaw);
+  performance.generativeAi = buildGenerativeAi(generativeAiRaw, performance.windows, inventory);
+  for (const window of performance.generativeAi.windows) {
+    if (window.status !== 'available') samplingNotes.push(`Generative AI ${window.label}: ${window.reason}`);
+  }
   for (const window of performance.windows) {
     if (window.status !== 'available') samplingNotes.push(`${window.label}: ${window.reason}`);
     if (window.unmapped.urls > 0) {
@@ -1987,6 +2229,303 @@ export async function collectGscSnapshot({
       'Property identifiers and credentials stay in operator configuration and never reach this file.',
     ],
   };
+}
+
+// ---------------------------------------------------------------------------
+// History
+// ---------------------------------------------------------------------------
+
+/**
+ * The daily record kept past Google's retention.
+ *
+ * Search Analytics keeps about 16 months, and each weekly snapshot stores only
+ * its own 90 days, so older days are lost unless something keeps them. Every
+ * run asks for the whole retained range of each series in one request and
+ * overwrites the stored days it returns; days it does not return stay
+ * as they were. Rows are upserted by date and never deleted. The first run
+ * is therefore the backfill, and a series that failed one week fills in the
+ * next. Only final data is requested, so a day
+ * that is still being counted is absent until it is final, never stored low.
+ *
+ * Monthly generative AI page rows answer which pages AI features show. A month
+ * is fetched once it is complete and kept from then on.
+ */
+export const HISTORY_SCHEMA_VERSION = 1;
+const HISTORY_RETENTION_MONTHS = 16;
+const MAX_HISTORY_MONTH_PAGES = 50;
+const MONTH_SETTLE_DAYS = 5;
+export const HISTORY_SERIES = Object.freeze({
+  web: { view: 'daily', firstDate: null, fields: ['clicks', 'impressions', 'position'] },
+  webNonBrand: { view: 'dailyNonBrand', firstDate: null, fields: ['clicks', 'impressions'] },
+  webGenerativeAi: { view: 'aiWebDaily', firstDate: GENERATIVE_AI_START_DATE, fields: ['clicks', 'impressions'] },
+  discoverGenerativeAi: { view: 'aiDiscoverDaily', firstDate: GENERATIVE_AI_START_DATE, fields: ['clicks', 'impressions'] },
+});
+export const HISTORY_LABEL = 'history';
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/** The oldest date Search Analytics still serves for a range ending on `endDate`. */
+export function retentionStartDate(endDate) {
+  const end = new Date(`${endDate}T00:00:00Z`);
+  const start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - HISTORY_RETENTION_MONTHS, end.getUTCDate() + 1));
+  return isoDay(start.getTime());
+}
+
+/** Complete, settled calendar months from the generative AI start up to `endDate`. */
+export function completeMonths(endDate) {
+  const months = [];
+  // Final data for the last days of a month can arrive a few days late, and a
+  // month is stored once, so it waits until those days are safely final.
+  const settled = isoDay(Date.parse(`${endDate}T00:00:00Z`) - MONTH_SETTLE_DAYS * 86_400_000);
+  const first = new Date(`${GENERATIVE_AI_START_DATE.slice(0, 7)}-01T00:00:00Z`);
+  for (let cursor = first; ; cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1))) {
+    const last = isoDay(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0));
+    if (last > settled) break;
+    const startDate = isoDay(cursor.getTime());
+    months.push({
+      month: startDate.slice(0, 7),
+      startDate: startDate < GENERATIVE_AI_START_DATE ? GENERATIVE_AI_START_DATE : startDate,
+      endDate: last,
+    });
+  }
+  return months;
+}
+
+export async function collectGscHistory(transport, { endDate, existing = null }) {
+  const retained = retentionStartDate(endDate);
+  const series = {};
+  for (const [name, spec] of Object.entries(HISTORY_SERIES)) {
+    const startDate = spec.firstDate && spec.firstDate > retained ? spec.firstDate : retained;
+    const window = { label: HISTORY_LABEL, startDate, endDate };
+    const view = await collectOptionalView(spec.view, () => collectSiteView(transport, window, spec.view));
+    series[name] = view.status === 'available'
+      ? {
+        status: 'available',
+        reason: null,
+        startDate,
+        endDate,
+        rows: view.rows
+          .filter((row) => typeof row.key === 'string')
+          .map((row) => {
+            const entry = { date: row.key };
+            for (const field of spec.fields) {
+              entry[field] = field === 'position'
+                ? (row.position === null ? null : roundTo(row.position, 2))
+                : row[field];
+            }
+            return entry;
+          }),
+      }
+      : { status: 'unavailable', reason: view.reason, startDate, endDate, rows: [] };
+  }
+  const stored = new Set((existing?.generativeAiPagesByMonth ?? []).map((entry) => entry.month));
+  const months = [];
+  for (const month of completeMonths(endDate)) {
+    if (stored.has(month.month)) continue;
+    const window = { label: `${HISTORY_LABEL}:${month.month}`, startDate: month.startDate, endDate: month.endDate };
+    const collected = await collectGenerativeAiPages(transport, window, 'aiWebPage');
+    months.push({ ...month, collected });
+  }
+  return { endDate, retainedFrom: retained, series, months };
+}
+
+/**
+ * Upsert by date and never delete. A stored day Google no longer returns, at
+ * the retention edge or in an empty answer, is exactly what this file keeps.
+ */
+function mergeRows(previous, fetched) {
+  if (fetched.status !== 'available') return previous;
+  const byDate = new Map(previous.map((row) => [row.date, row]));
+  for (const row of fetched.rows) byDate.set(row.date, row);
+  return [...byDate.values()].sort((left, right) => left.date.localeCompare(right.date));
+}
+
+/**
+ * Fold one collection into the stored history. A series that failed keeps its
+ * stored rows and records why it was not refreshed.
+ */
+export function mergeGscHistory(existing, collected, { inventory = null, updatedAt }) {
+  const routeFamily = new Map((inventory?.urls ?? []).map((entry) => [entry.url, entry]));
+  const series = {};
+  for (const [name, spec] of Object.entries(HISTORY_SERIES)) {
+    const previous = existing?.series?.[name] ?? null;
+    const fetched = collected.series[name];
+    const rows = mergeRows(previous?.rows ?? [], fetched);
+    // The span successful refreshes measured: from the first date one asked
+    // for to the last final date one returned. A requested day Google did not
+    // return may only be not final yet, so it does not count as measured.
+    // Weekly refreshes each reach back 16 months, so successive spans overlap.
+    const before = previous?.coverage ?? null;
+    const returnedThrough = fetched.status === 'available' && fetched.rows.length > 0
+      ? fetched.rows.reduce((last, row) => (row.date > last ? row.date : last), fetched.rows[0].date)
+      : null;
+    const endDate = [before?.endDate ?? null, returnedThrough]
+      .filter(Boolean)
+      .reduce((left, right) => (left > right ? left : right), null);
+    const coverage = fetched.status === 'available' && endDate
+      ? {
+        startDate: before && before.startDate < fetched.startDate ? before.startDate : fetched.startDate,
+        endDate,
+      }
+      : before;
+    series[name] = {
+      view: spec.view,
+      basis: name === 'discoverGenerativeAi' ? 'by-page-aggregation' : 'by-property',
+      fields: spec.fields,
+      firstMeasurableDate: spec.firstDate,
+      firstDate: rows[0]?.date ?? null,
+      lastDate: rows.at(-1)?.date ?? null,
+      coverage,
+      lastRefresh: fetched.status === 'available'
+        ? { status: 'available', reason: null, startDate: fetched.startDate, endDate: fetched.endDate, rowsReturned: fetched.rows.length }
+        : { status: 'unavailable', reason: fetched.reason, startDate: fetched.startDate, endDate: fetched.endDate, rowsReturned: null },
+      rows,
+    };
+  }
+  const months = new Map((existing?.generativeAiPagesByMonth ?? []).map((entry) => [entry.month, entry]));
+  for (const { month, startDate, endDate, collected: pages } of collected.months) {
+    if (!pages.recorded) continue;
+    const built = buildGenerativeAiPages(pages, routeFamily, { limit: MAX_HISTORY_MONTH_PAGES });
+    if (built.status === 'partial') continue;
+    months.set(month, {
+      month,
+      startDate,
+      endDate,
+      basis: built.basis,
+      clicks: built.clicks,
+      impressions: built.impressions,
+      ctr: built.ctr,
+      rowCount: built.rowCount,
+      byFamily: built.byFamily,
+      topPages: built.topPages,
+    });
+  }
+  const pending = collected.months.filter((entry) => !months.has(entry.month))
+    .map((entry) => ({ month: entry.month, reason: entry.collected.reason ?? entry.collected.truncationReason ?? 'not collected' }));
+  return {
+    schemaVersion: HISTORY_SCHEMA_VERSION,
+    updatedAt,
+    source: 'Search Console Search Analytics, dataState final, by date',
+    notes: [
+      'Dates are Pacific Time, as Search Console reports them.',
+      'A date with no row was not reported: no data, or not yet final. It is not a zero.',
+      ...GENERATIVE_AI_NOTES,
+      'Discover cannot be totalled by property, so its daily rows count a search once per page shown.',
+    ],
+    series,
+    generativeAiPagesByMonth: [...months.values()].sort((left, right) => left.month.localeCompare(right.month)),
+    pendingMonths: pending,
+  };
+}
+
+/**
+ * Sums per month. A month inside a range the series last answered for counts
+ * a missing date as zero: an unfiltered by-property total has no privacy
+ * threshold, so no row there means no impressions. Outside that range the
+ * month is not measured.
+ */
+function monthlyRollup(series, { from = null, to = null } = {}) {
+  const months = new Map();
+  const refresh = series.lastRefresh;
+  if (refresh.status === 'available') {
+    const first = series.firstDate && series.firstDate < refresh.startDate ? series.firstDate : refresh.startDate;
+    for (let cursor = Date.parse(`${first.slice(0, 7)}-01T00:00:00Z`); isoDay(cursor) <= refresh.endDate;) {
+      const date = new Date(cursor);
+      months.set(isoDay(cursor).slice(0, 7), { days: 0, clicks: 0, impressions: 0 });
+      cursor = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+    }
+  }
+  for (const row of series.rows) {
+    if (from && row.date < from) continue;
+    if (to && row.date > to) continue;
+    const month = row.date.slice(0, 7);
+    if (!months.has(month)) months.set(month, { days: 0, clicks: 0, impressions: 0 });
+    const entry = months.get(month);
+    entry.days += 1;
+    entry.clicks += row.clicks ?? 0;
+    entry.impressions += row.impressions ?? 0;
+  }
+  return months;
+}
+
+export function renderGscHistoryMarkdown(history) {
+  const lines = ['# Search Console daily history', ''];
+  lines.push(`Updated ${history.updatedAt.slice(0, 10)} by \`scripts/seo-gsc-collect.mjs\`. The rows live in \`search.json\`; this file is generated from it.`);
+  lines.push('');
+  for (const note of history.notes) lines.push(`- ${note}`);
+  lines.push('');
+  lines.push('## Series');
+  lines.push('');
+  lines.push('| Series | First date | Last date | Days stored | Last refresh |');
+  lines.push('|---|---|---|---:|---|');
+  for (const [name, series] of Object.entries(history.series)) {
+    const refresh = series.lastRefresh.status === 'available'
+      ? `${series.lastRefresh.startDate} to ${series.lastRefresh.endDate}, ${series.lastRefresh.rowsReturned} rows`
+      : `failed: ${markdownCell(series.lastRefresh.reason)}`;
+    lines.push(`| ${name} | ${series.firstDate ?? 'n/a'} | ${series.lastDate ?? 'n/a'} | ${series.rows.length} | ${refresh} |`);
+  }
+  lines.push('');
+  lines.push('## By month');
+  lines.push('');
+  lines.push('Sums of the stored days; Days is how many dates Google reported, so a month in progress or at the edge of retention is partial.');
+  lines.push('');
+  lines.push('| Month | Days | Web impressions | Web clicks | Non-brand impressions | Non-brand clicks | AI impressions | AI clicks | AI share of web impressions | Discover AI impressions |');
+  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+  const web = monthlyRollup(history.series.web);
+  // The AI share compares the same days: those inside both series' measured
+  // coverage, from the AI start date on. Older stored rows stay in history.
+  const webCoverage = history.series.web.coverage ?? null;
+  const aiCoverage = history.series.webGenerativeAi.coverage ?? null;
+  const latest = (...dates) => dates.reduce((left, right) => (left > right ? left : right));
+  const earliest = (...dates) => dates.reduce((left, right) => (left < right ? left : right));
+  const commonStart = webCoverage && aiCoverage
+    ? latest(GENERATIVE_AI_START_DATE, webCoverage.startDate, aiCoverage.startDate)
+    : null;
+  const commonEnd = webCoverage && aiCoverage ? earliest(webCoverage.endDate, aiCoverage.endDate) : null;
+  const shareWindow = commonStart && commonEnd && commonStart <= commonEnd
+    ? { from: commonStart, to: commonEnd }
+    : { from: '9999-12-31', to: '0000-00-00' };
+  const webForShare = monthlyRollup(history.series.web, shareWindow);
+  const aiForShare = monthlyRollup(history.series.webGenerativeAi, shareWindow);
+  const nonBrand = monthlyRollup(history.series.webNonBrand);
+  const ai = monthlyRollup(history.series.webGenerativeAi);
+  const discover = monthlyRollup(history.series.discoverGenerativeAi);
+  const monthNames = [...new Set([...history.series.web.rows, ...history.series.webGenerativeAi.rows]
+    .map((row) => row.date.slice(0, 7)))].sort();
+  const aiMonth = GENERATIVE_AI_START_DATE.slice(0, 7);
+  for (const month of monthNames) {
+    const w = web.get(month) ?? null;
+    const nb = nonBrand.get(month) ?? null;
+    const a = month >= aiMonth ? (ai.get(month) ?? null) : null;
+    const d = month >= aiMonth ? (discover.get(month) ?? null) : null;
+    const base = webForShare.get(month) ?? null;
+    const shared = month >= aiMonth ? (aiForShare.get(month) ?? null) : null;
+    const aiShare = shared && base && base.impressions > 0 ? shared.impressions / base.impressions : null;
+    lines.push(`| ${month} | ${w?.days ?? 0} | ${number(w?.impressions ?? null)} | ${number(w?.clicks ?? null)} | ${number(nb?.impressions ?? null)} | ${number(nb?.clicks ?? null)} | ${number(a?.impressions ?? null)} | ${number(a?.clicks ?? null)} | ${percent(aiShare)} | ${number(d?.impressions ?? null)} |`);
+  }
+  lines.push('');
+  lines.push(`AI columns before ${aiMonth} read n/a because Google did not measure them, not because they were zero. The AI share divides AI by web impressions over the same days: ${shareWindow.from <= shareWindow.to ? `${shareWindow.from} through ${shareWindow.to}, the days both series have final data for` : 'none yet, because the two series share no measured days'}.`);
+  lines.push('');
+  lines.push('## Pages shown in AI features, by month');
+  lines.push('');
+  if (history.generativeAiPagesByMonth.length === 0) {
+    lines.push('No complete month has been collected yet.');
+    lines.push('');
+  }
+  for (const month of history.generativeAiPagesByMonth) {
+    lines.push(`### ${month.month} (${month.startDate} to ${month.endDate})`);
+    lines.push('');
+    lines.push(`${month.rowCount} pages, ${month.impressions} impressions and ${month.clicks} clicks summed over page rows.`);
+    lines.push('');
+    lines.push('| Page | Family | AI impressions | AI clicks |');
+    lines.push('|---|---|---:|---:|');
+    for (const page of month.topPages.slice(0, 10)) {
+      lines.push(`| ${markdownCell(page.url)} | ${page.family ?? 'unmapped'} | ${page.impressions} | ${page.clicks} |`);
+    }
+    lines.push('');
+  }
+  for (const entry of history.pendingMonths) lines.push(`- ${entry.month} not collected yet: ${entry.reason}`);
+  if (history.pendingMonths.length > 0) lines.push('');
+  return lines.join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -2237,6 +2776,75 @@ const urlList = (entries) => (
     : entries.map((entry) => `${entry.url} (${entry.impressions})`).join('<br>')
 );
 
+function renderGenerativeAi(section) {
+  const lines = ['## Google AI features (AI Overviews and AI Mode)', ''];
+  if (!section) {
+    lines.push('Not collected: this snapshot predates the generative AI scope.', '');
+    return lines;
+  }
+  for (const note of section.notes) lines.push(`- ${note}`);
+  lines.push('');
+  lines.push('| Window | AI impressions | AI clicks | AI CTR | Share of web impressions | Share of web clicks | Discover AI impressions | Discover AI clicks |');
+  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|');
+  for (const window of section.windows) {
+    const range = `${window.label} (${window.startDate} to ${window.endDate})${window.clamped ? ', clamped' : ''}`;
+    lines.push([
+      `| ${range}`,
+      number(window.web?.impressions ?? null),
+      number(window.web?.clicks ?? null),
+      percent(window.web?.ctr ?? null),
+      percent(window.web?.shareOfWebImpressions.value ?? null),
+      percent(window.web?.shareOfWebClicks.value ?? null),
+      number(window.discover?.impressions ?? null),
+      `${number(window.discover?.clicks ?? null)} |`,
+    ].join(' | '));
+  }
+  lines.push('');
+  for (const window of section.windows.filter((entry) => entry.status !== 'available')) {
+    lines.push(`- ${window.label}: ${window.reason}`);
+  }
+  if (section.windows.some((entry) => entry.status !== 'available')) lines.push('');
+  lines.push('Discover totals are page-row sums: Google cannot total Discover by property.');
+  lines.push('');
+
+  const { daily } = section;
+  lines.push('### AI seven-day trend');
+  lines.push('');
+  if (daily.status !== 'available' || daily.rows.length === 0) {
+    lines.push(`Not measured: ${daily.reason ?? 'the daily series returned no rows'}.`);
+  } else {
+    lines.push(`By property, ${daily.startDate} to ${daily.endDate}, final data only. Each row is a seven-day period ending on the latest date Google returned for this series.`);
+    lines.push('');
+    lines.push('| Period | Days | AI impressions | AI clicks | AI CTR |');
+    lines.push('|---|---:|---:|---:|---:|');
+    const weeks = weeklyTotals(daily.rows.map((row) => ({ ...row, nonBrandImpressions: null, nonBrandClicks: null })));
+    for (const week of weeks) {
+      const ctr = week.impressions > 0 ? week.clicks / week.impressions : null;
+      lines.push(`| ${week.startDate} to ${week.endDate} | ${week.days} | ${number(week.impressions)} | ${number(week.clicks)} | ${percent(ctr)} |`);
+    }
+  }
+  lines.push('');
+
+  const primary = section.windows.find((window) => window.webPages?.status !== 'unavailable' && window.webPages) ?? null;
+  if (primary && primary.webPages.topPages.length > 0) {
+    lines.push(`### Pages shown in AI features (${primary.label})`);
+    lines.push('');
+    lines.push('| Page | Family | AI impressions | AI clicks | AI CTR |');
+    lines.push('|---|---|---:|---:|---:|');
+    for (const page of primary.webPages.topPages) {
+      lines.push(`| ${markdownCell(page.url)} | ${page.family ?? 'unmapped'} | ${page.impressions} | ${page.clicks} | ${percent(page.ctr)} |`);
+    }
+    lines.push('');
+    lines.push('| Family | Pages | AI impressions | AI clicks | AI CTR |');
+    lines.push('|---|---:|---:|---:|---:|');
+    for (const [family, entry] of Object.entries(primary.webPages.byFamily)) {
+      lines.push(`| ${family} | ${entry.urls} | ${entry.impressions} | ${entry.clicks} | ${percent(entry.ctr)} |`);
+    }
+    lines.push('');
+  }
+  return lines;
+}
+
 export function renderGscMarkdown(snapshot, { previousSnapshot = null } = {}) {
   const primary = snapshot.performance.windows[0] ?? null;
   const lines = [];
@@ -2269,6 +2877,7 @@ export function renderGscMarkdown(snapshot, { previousSnapshot = null } = {}) {
   lines.push('');
 
   lines.push(...renderSearchTotals(snapshot.performance, { previousSnapshot }));
+  lines.push(...renderGenerativeAi(snapshot.performance.generativeAi ?? null));
   lines.push(...renderReviewedQueries(snapshot.reviewedQueries));
 
   lines.push('## By page family');
@@ -2556,6 +3165,7 @@ export function parseArgs(argv) {
     sampleCap: DEFAULT_SAMPLE_CAP,
     concurrency: DEFAULT_CONCURRENCY,
     stdout: false,
+    outDirGiven: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
@@ -2568,7 +3178,7 @@ export function parseArgs(argv) {
     switch (flag) {
       case '--fixtures': options.fixtures = next(); break;
       case '--live': options.live = true; break;
-      case '--out-dir': options.outDir = next(); break;
+      case '--out-dir': options.outDir = next(); options.outDirGiven = true; break;
       case '--date': options.date = next(); break;
       case '--previous': options.previous = next(); break;
       case '--search-export': options.searchExport = next(); break;
@@ -2622,6 +3232,58 @@ function findPreviousGscSnapshot(outDir, date) {
     }
   }
   return null;
+}
+
+/**
+ * The committed history is live data. A fixture run updates a history only in
+ * a directory it was given, so the documented fixture command never merges
+ * recorded rows into the real file.
+ */
+export const shouldUpdateHistory = (options) => options.live || options.outDirGiven;
+
+export const HISTORY_DIR = 'history';
+export const HISTORY_FILE = 'search.json';
+
+/**
+ * Refresh the stored daily history. It is a second output of the same run,
+ * not a gate on it: a failure is logged and the weekly snapshot still ships.
+ */
+async function updateHistory({ transport, outDir, endDate, inventory, updatedAt, property, log }) {
+  try {
+    const directory = join(outDir, HISTORY_DIR);
+    const jsonPath = join(directory, HISTORY_FILE);
+    const existing = existsSync(jsonPath) ? readJson(jsonPath) : null;
+    const collected = await collectGscHistory(transport, { endDate, existing });
+    const answered = Object.values(collected.series).some((series) => series.status === 'available')
+      || collected.months.some((month) => month.collected.recorded);
+    if (!existing && !answered) {
+      log('[seo-gsc] history not written: no series answered and none is stored yet');
+      return [];
+    }
+    const history = mergeGscHistory(existing, collected, { inventory, updatedAt });
+    const json = assertNoSecrets(`${JSON.stringify(history, null, 2)}\n`, { property });
+    const markdown = assertNoSecrets(`${renderGscHistoryMarkdown(history)}\n`, { property });
+    mkdirSync(directory, { recursive: true });
+    const markdownPath = join(directory, HISTORY_FILE.replace(/\.json$/, '.md'));
+    // Both files are written in full beside their targets before either is
+    // renamed over, so a failed write leaves the stored history as it was.
+    writeFileSync(`${jsonPath}.tmp`, json);
+    writeFileSync(`${markdownPath}.tmp`, markdown);
+    renameSync(`${jsonPath}.tmp`, jsonPath);
+    renameSync(`${markdownPath}.tmp`, markdownPath);
+    return [jsonPath, markdownPath];
+  } catch (error) {
+    // The workflow stages the whole directory, so no temporary file may stay.
+    for (const name of [HISTORY_FILE, HISTORY_FILE.replace(/\.json$/, '.md')]) {
+      try {
+        rmSync(join(outDir, HISTORY_DIR, `${name}.tmp`), { recursive: true, force: true });
+      } catch {
+        // Nothing to remove.
+      }
+    }
+    log(`[seo-gsc] history not updated: ${error instanceof Error ? error.message : String(error)}`);
+    return [];
+  }
 }
 
 export async function runCli(argv, { env = process.env, log = console.log, now = Date.now } = {}) {
@@ -2712,6 +3374,8 @@ export async function runCli(argv, { env = process.env, log = console.log, now =
     writeFileSync(exportPath, exportJson);
     written.push(exportPath);
   }
+
+  if (shouldUpdateHistory(options)) written.push(...await updateHistory({ transport, outDir, endDate: windows[0].endDate, inventory: buildInventory(documents), updatedAt: observedAt, property, log }));
 
   log(`[seo-gsc] wrote ${written.map((path) => path.replace(`${REPO_ROOT}/`, '')).join(', ')}`);
   return { snapshot, markdown, written };

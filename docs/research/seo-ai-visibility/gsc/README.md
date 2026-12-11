@@ -10,6 +10,10 @@ impressions per indexed page.
   inspected sample and its index states; performance per window and family;
   flagged disagreements; sampling notes.
 - `<date>.md` — the deterministic human summary generated from that snapshot.
+- `history/search.json` — the daily record kept past Google's 16-month
+  retention: web totals, non-brand, Google AI features in Search and Discover,
+  and the pages AI features showed per complete month. Each run tops it up.
+- `history/search.md` — the monthly summary generated from it.
 
 The first snapshot is `2026-09-25`. Later ones arrive through the weekly
 workflow's review PR.
@@ -148,6 +152,33 @@ top-20 list that used to feed them.
 over the widest window, all queries and non-brand. The summary sums it into
 seven-day periods ending on the latest date (rolling, not Monday-to-Sunday
 weeks). Google omits a date with no data rather than returning zero.
+
+**Google AI features are reported on their own.** Since 2026-12-09 the API
+takes `scope: "generativeAi"`, which returns clicks and impressions from AI
+Overviews and AI Mode together (`type: "web"`) and from Discover's AI features
+(`type: "discover"`). `performance.generativeAi` holds, per window, the
+by-property web total and its share of `siteTotals.all`, the pages AI features
+showed grouped by family, and the Discover page-row sum, plus a daily web
+series. Four limits come from Google. Data starts on 2026-05-18, so a window
+reaching further back is clamped, marked `clamped`, and given no share of web.
+There is no position and no query, so there is no brand split. Discover cannot
+be totalled by property, so its numbers are page-row sums. The AI numbers are
+part of the web totals, not added to them. These views are requested after
+every other one, and a failure in any of them marks that view unavailable
+without failing the snapshot. A read through the OpenSEO connector on
+2026-12-11, not through this collector, showed web AI data from 2026-05-18 on
+and zero Discover AI impressions on every date.
+
+**The history file is the backfill.** Each run asks for the whole retained
+range of each daily series in one request: 16 months for web, and AI from
+2026-05-18. It overwrites the days Google returns and never deletes a stored
+day, so days are kept after Google drops them. A series that fails keeps its stored
+rows and records the failure under `lastRefresh`. Only final data is requested,
+so a day still being counted is absent until it is final rather than stored
+low. Per-month AI page rows are fetched once a month has been over for five
+days, then kept. The first live run with this code backfills everything
+Google still holds. A fixture run touches a history only in a directory given
+with `--out-dir`, so it never writes recorded rows into this one.
 
 **Search Analytics URLs outside every family are listed, not dropped.** A
 sitemap URL with no family stops the run, because the sitemaps are ours to fix.
