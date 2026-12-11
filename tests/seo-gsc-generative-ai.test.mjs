@@ -14,8 +14,10 @@ import {
   createLiveTransport,
   mergeGscHistory,
   renderGscHistoryMarkdown,
+  parseArgs,
   retentionStartDate,
   runCli,
+  shouldUpdateHistory,
 } from '../scripts/seo-gsc-collect.mjs';
 
 const FIXTURES = 'tests/fixtures/gsc/';
@@ -177,6 +179,28 @@ describe('Search Console history', () => {
       ['2026-12-01', 100],
     ]);
     assert.equal(merged.series.web.firstDate, '2025-01-05');
+  });
+
+  it('never deletes a stored day, even inside the refreshed range or on an empty answer', () => {
+    const existing = mergeGscHistory(null, collected({
+      web: series([
+        { date: '2025-08-10', clicks: 1, impressions: 9, position: 30 },
+        { date: '2026-12-01', clicks: 4, impressions: 90, position: 9 },
+      ]),
+    }), { updatedAt: '2026-12-01T00:00:00Z' });
+    // Google stopped returning 2025-08-10 (its retention edge moved) and the
+    // AI series came back empty.
+    const merged = mergeGscHistory(existing, collected({
+      webGenerativeAi: series([], '2026-05-18'),
+    }), { updatedAt: '2026-12-10T00:00:00Z' });
+    assert.deepEqual(merged.series.web.rows.map((row) => row.date), ['2025-08-10', '2026-12-01']);
+    assert.deepEqual(merged.series.webGenerativeAi.rows, existing.series.webGenerativeAi.rows);
+  });
+
+  it('updates the committed history only from a live run or a directory it was given', () => {
+    assert.equal(shouldUpdateHistory(parseArgs(['--fixtures', 'tests/fixtures/gsc/'])), false);
+    assert.equal(shouldUpdateHistory(parseArgs(['--fixtures', 'tests/fixtures/gsc/', '--out-dir', '/tmp/x'])), true);
+    assert.equal(shouldUpdateHistory(parseArgs(['--live'])), true);
   });
 
   it('keeps stored rows when a series fails and says why it was not refreshed', () => {

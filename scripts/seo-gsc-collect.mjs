@@ -2241,9 +2241,10 @@ export async function collectGscSnapshot({
  * Search Analytics keeps about 16 months, and each weekly snapshot stores only
  * its own 90 days, so older days are lost unless something keeps them. Every
  * run asks for the whole retained range of each series in one request and
- * replaces the stored days inside that range; days older than the range stay
- * as they were. The first run is therefore the backfill, and a series that
- * failed one week fills in the next. Only final data is requested, so a day
+ * overwrites the stored days it returns; days it does not return stay
+ * as they were. Rows are upserted by date and never deleted. The first run
+ * is therefore the backfill, and a series that failed one week fills in the
+ * next. Only final data is requested, so a day
  * that is still being counted is absent until it is final, never stored low.
  *
  * Monthly generative AI page rows answer which pages AI features show. A month
@@ -2327,10 +2328,15 @@ export async function collectGscHistory(transport, { endDate, existing = null })
   return { endDate, retainedFrom: retained, series, months };
 }
 
+/**
+ * Upsert by date and never delete. A stored day Google no longer returns, at
+ * the retention edge or in an empty answer, is exactly what this file keeps.
+ */
 function mergeRows(previous, fetched) {
   if (fetched.status !== 'available') return previous;
-  const kept = previous.filter((row) => row.date < fetched.startDate || row.date > fetched.endDate);
-  return [...kept, ...fetched.rows].sort((left, right) => left.date.localeCompare(right.date));
+  const byDate = new Map(previous.map((row) => [row.date, row]));
+  for (const row of fetched.rows) byDate.set(row.date, row);
+  return [...byDate.values()].sort((left, right) => left.date.localeCompare(right.date));
 }
 
 /**
@@ -2774,7 +2780,7 @@ function renderGenerativeAi(section) {
   if (daily.status !== 'available' || daily.rows.length === 0) {
     lines.push(`Not measured: ${daily.reason ?? 'the daily series returned no rows'}.`);
   } else {
-    lines.push(`By property, ${daily.startDate} to ${daily.endDate}, final data only, in the same seven-day periods as the trend above.`);
+    lines.push(`By property, ${daily.startDate} to ${daily.endDate}, final data only. Each row is a seven-day period ending on the latest date Google returned for this series.`);
     lines.push('');
     lines.push('| Period | Days | AI impressions | AI clicks | AI CTR |');
     lines.push('|---|---:|---:|---:|---:|');
@@ -3126,6 +3132,7 @@ export function parseArgs(argv) {
     sampleCap: DEFAULT_SAMPLE_CAP,
     concurrency: DEFAULT_CONCURRENCY,
     stdout: false,
+    outDirGiven: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
@@ -3138,7 +3145,7 @@ export function parseArgs(argv) {
     switch (flag) {
       case '--fixtures': options.fixtures = next(); break;
       case '--live': options.live = true; break;
-      case '--out-dir': options.outDir = next(); break;
+      case '--out-dir': options.outDir = next(); options.outDirGiven = true; break;
       case '--date': options.date = next(); break;
       case '--previous': options.previous = next(); break;
       case '--search-export': options.searchExport = next(); break;
@@ -3193,6 +3200,13 @@ function findPreviousGscSnapshot(outDir, date) {
   }
   return null;
 }
+
+/**
+ * The committed history is live data. A fixture run updates a history only in
+ * a directory it was given, so the documented fixture command never merges
+ * recorded rows into the real file.
+ */
+export const shouldUpdateHistory = (options) => options.live || options.outDirGiven;
 
 export const HISTORY_DIR = 'history';
 export const HISTORY_FILE = 'search.json';
@@ -3315,7 +3329,7 @@ export async function runCli(argv, { env = process.env, log = console.log, now =
     written.push(exportPath);
   }
 
-  written.push(...await updateHistory({ transport, outDir, endDate: windows[0].endDate, inventory: buildInventory(documents), updatedAt: observedAt, property, log }));
+  if (shouldUpdateHistory(options)) written.push(...await updateHistory({ transport, outDir, endDate: windows[0].endDate, inventory: buildInventory(documents), updatedAt: observedAt, property, log }));
 
   log(`[seo-gsc] wrote ${written.map((path) => path.replace(`${REPO_ROOT}/`, '')).join(', ')}`);
   return { snapshot, markdown, written };

@@ -165,18 +165,20 @@ There is no position and no query, so there is no brand split. Discover cannot
 be totalled by property, so its numbers are page-row sums. The AI numbers are
 part of the web totals, not added to them. These views are requested after
 every other one, and a failure in any of them marks that view unavailable
-without failing the snapshot. On 2026-12-11 the property reported web AI data
-from 2026-05-18 on and zero Discover AI impressions on every date.
+without failing the snapshot. A read through the OpenSEO connector on
+2026-12-11, not through this collector, showed web AI data from 2026-05-18 on
+and zero Discover AI impressions on every date.
 
 **The history file is the backfill.** Each run asks for the whole retained
 range of each daily series in one request: 16 months for web, and AI from
-2026-05-18. It replaces the stored days inside that range and keeps older ones,
-so days are kept after Google drops them. A series that fails keeps its stored
+2026-05-18. It overwrites the days Google returns and never deletes a stored
+day, so days are kept after Google drops them. A series that fails keeps its stored
 rows and records the failure under `lastRefresh`. Only final data is requested,
 so a day still being counted is absent until it is final rather than stored
 low. Per-month AI page rows are fetched once a month has been over for five
-days, then kept. The first run after this was added filled in everything
-Google still had.
+days, then kept. The first live run with this code backfills everything
+Google still holds. A fixture run touches a history only in a directory given
+with `--out-dir`, so it never writes recorded rows into this one.
 
 **Search Analytics URLs outside every family are listed, not dropped.** A
 sitemap URL with no family stops the run, because the sitemaps are ours to fix.
