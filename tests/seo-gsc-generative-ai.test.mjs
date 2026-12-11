@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, it } from 'node:test';
@@ -266,6 +266,64 @@ describe('Search Console history', () => {
     }
   });
 
+  const fixturesWith = (edit) => {
+    const fixtures = mkdtempSync(join(tmpdir(), 'wm-gsc-fixtures-'));
+    cpSync(repoPath(FIXTURES), fixtures, { recursive: true });
+    const manifestPath = join(fixtures, 'manifest.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    edit(manifest);
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    return fixtures;
+  };
+
+  it('writes history on a first run when only a monthly page collection answers', async () => {
+    const fixtures = fixturesWith((manifest) => { delete manifest.searchAnalytics.history; });
+    const outDir = mkdtempSync(join(tmpdir(), 'wm-gsc-out-'));
+    try {
+      await runCli(['--fixtures', fixtures, '--out-dir', outDir, '--query-set', QUERY_SET], { log: silent });
+      const history = JSON.parse(readFileSync(join(outDir, 'history', 'search.json'), 'utf8'));
+      assert.deepEqual(history.generativeAiPagesByMonth.map((entry) => entry.month), ['2026-08']);
+      assert.equal(history.series.web.rows.length, 0);
+      assert.match(readFileSync(join(outDir, 'history', 'search.md'), 'utf8'), /\| web \| n\/a \| n\/a \| 0 \| failed:/);
+    } finally {
+      rmSync(fixtures, { recursive: true, force: true });
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves the stored history intact when a write fails', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'wm-gsc-out-'));
+    try {
+      const directory = join(outDir, 'history');
+      mkdirSync(directory, { recursive: true });
+      const stored = `${JSON.stringify({ schemaVersion: 1, series: {}, generativeAiPagesByMonth: [] })}\n`;
+      writeFileSync(join(directory, 'search.json'), stored);
+      // A directory where the new contents would be written makes the write fail.
+      mkdirSync(join(directory, 'search.json.tmp'));
+      const logs = [];
+      await runCli(['--fixtures', FIXTURES, '--out-dir', outDir, '--query-set', QUERY_SET], { log: (line) => logs.push(line) });
+      assert.equal(readFileSync(join(directory, 'search.json'), 'utf8'), stored);
+      assert.ok(logs.some((line) => /history not updated/.test(line)));
+      assert.deepEqual(readdirSync(directory), ['search.json'], 'no temporary file is left to be committed');
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it('computes the monthly AI share only from the first day both series cover', () => {
+    // AI answered first from 2026-09-03 while web failed; web later answered only from 2026-09-11.
+    const first = mergeGscHistory(null, collected({
+      web: { status: 'unavailable', reason: 'HTTP 500', startDate: '2026-09-03', endDate: '2026-12-09', rows: [] },
+      webGenerativeAi: series([{ date: '2026-09-05', clicks: 1, impressions: 10 }], '2026-09-03', '2026-12-09'),
+    }), { updatedAt: '2026-12-10T00:00:00Z' });
+    const merged = mergeGscHistory(first, collected({
+      web: series([{ date: '2026-09-20', clicks: 5, impressions: 100, position: 8 }], '2026-09-11', '2026-12-17'),
+      webGenerativeAi: series([{ date: '2026-09-20', clicks: 2, impressions: 20 }], '2026-09-11', '2026-12-17'),
+    }), { updatedAt: '2026-12-18T00:00:00Z' });
+    assert.equal(merged.series.webGenerativeAi.rows.length, 2, 'the older AI row stays in history');
+    assert.match(renderGscHistoryMarkdown(merged), /\| 2026-09 \| 1 \| 100 \| 5 \| [^|]+\| [^|]+\| 30 \| 3 \| 20\.0% \|/);
+  });
+
   it('writes no history when nothing answers and none is stored', async () => {
     const fixtures = mkdtempSync(join(tmpdir(), 'wm-gsc-fixtures-'));
     const outDir = mkdtempSync(join(tmpdir(), 'wm-gsc-out-'));
@@ -273,7 +331,9 @@ describe('Search Console history', () => {
       cpSync(repoPath(FIXTURES), fixtures, { recursive: true });
       const manifestPath = join(fixtures, 'manifest.json');
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-      delete manifest.searchAnalytics.history;
+      for (const label of Object.keys(manifest.searchAnalytics)) {
+        if (label.startsWith('history')) delete manifest.searchAnalytics[label];
+      }
       writeFileSync(manifestPath, JSON.stringify(manifest));
       const logs = [];
       const { written } = await runCli(['--fixtures', fixtures, '--out-dir', outDir, '--query-set', QUERY_SET], { log: (line) => logs.push(line) });

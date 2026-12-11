@@ -60,7 +60,7 @@
 
 import { createSign } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -2350,6 +2350,15 @@ export function mergeGscHistory(existing, collected, { inventory = null, updated
     const previous = existing?.series?.[name] ?? null;
     const fetched = collected.series[name];
     const rows = mergeRows(previous?.rows ?? [], fetched);
+    // The span of dates some successful refresh asked for. Weekly refreshes
+    // each reach back 16 months, so successive spans overlap.
+    const before = previous?.coverage ?? null;
+    const coverage = fetched.status === 'available'
+      ? {
+        startDate: before && before.startDate < fetched.startDate ? before.startDate : fetched.startDate,
+        endDate: before && before.endDate > fetched.endDate ? before.endDate : fetched.endDate,
+      }
+      : before;
     series[name] = {
       view: spec.view,
       basis: name === 'discoverGenerativeAi' ? 'by-page-aggregation' : 'by-property',
@@ -2357,6 +2366,7 @@ export function mergeGscHistory(existing, collected, { inventory = null, updated
       firstMeasurableDate: spec.firstDate,
       firstDate: rows[0]?.date ?? null,
       lastDate: rows.at(-1)?.date ?? null,
+      coverage,
       lastRefresh: fetched.status === 'available'
         ? { status: 'available', reason: null, startDate: fetched.startDate, endDate: fetched.endDate, rowsReturned: fetched.rows.length }
         : { status: 'unavailable', reason: fetched.reason, startDate: fetched.startDate, endDate: fetched.endDate, rowsReturned: null },
@@ -2453,16 +2463,19 @@ export function renderGscHistoryMarkdown(history) {
   lines.push('| Month | Days | Web impressions | Web clicks | Non-brand impressions | Non-brand clicks | AI impressions | AI clicks | AI share of web impressions | Discover AI impressions |');
   lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
   const web = monthlyRollup(history.series.web);
-  // The AI share compares the same days: from the AI start date to the last
-  // date both series were measured through. A series whose last refresh
-  // failed counts as measured only through its last stored day.
-  const coveredThrough = (series) => (series.lastRefresh.status === 'available'
-    ? series.lastRefresh.endDate
-    : series.lastDate);
-  const webCovered = coveredThrough(history.series.web);
-  const aiCovered = coveredThrough(history.series.webGenerativeAi);
-  const commonEnd = webCovered && aiCovered ? (webCovered < aiCovered ? webCovered : aiCovered) : null;
-  const shareWindow = { from: GENERATIVE_AI_START_DATE, to: commonEnd ?? '0000-00-00' };
+  // The AI share compares the same days: those inside both series' measured
+  // coverage, from the AI start date on. Older stored rows stay in history.
+  const webCoverage = history.series.web.coverage ?? null;
+  const aiCoverage = history.series.webGenerativeAi.coverage ?? null;
+  const latest = (...dates) => dates.reduce((left, right) => (left > right ? left : right));
+  const earliest = (...dates) => dates.reduce((left, right) => (left < right ? left : right));
+  const commonStart = webCoverage && aiCoverage
+    ? latest(GENERATIVE_AI_START_DATE, webCoverage.startDate, aiCoverage.startDate)
+    : null;
+  const commonEnd = webCoverage && aiCoverage ? earliest(webCoverage.endDate, aiCoverage.endDate) : null;
+  const shareWindow = commonStart && commonEnd && commonStart <= commonEnd
+    ? { from: commonStart, to: commonEnd }
+    : { from: '9999-12-31', to: '0000-00-00' };
   const webForShare = monthlyRollup(history.series.web, shareWindow);
   const aiForShare = monthlyRollup(history.series.webGenerativeAi, shareWindow);
   const nonBrand = monthlyRollup(history.series.webNonBrand);
@@ -2482,7 +2495,7 @@ export function renderGscHistoryMarkdown(history) {
     lines.push(`| ${month} | ${w?.days ?? 0} | ${number(w?.impressions ?? null)} | ${number(w?.clicks ?? null)} | ${number(nb?.impressions ?? null)} | ${number(nb?.clicks ?? null)} | ${number(a?.impressions ?? null)} | ${number(a?.clicks ?? null)} | ${percent(aiShare)} | ${number(d?.impressions ?? null)} |`);
   }
   lines.push('');
-  lines.push(`AI columns before ${aiMonth} read n/a because Google did not measure them, not because they were zero. The AI share divides AI by web impressions over the same days: from ${GENERATIVE_AI_START_DATE} through ${commonEnd ?? 'n/a'}, the last date both series were measured through.`);
+  lines.push(`AI columns before ${aiMonth} read n/a because Google did not measure them, not because they were zero. The AI share divides AI by web impressions over the same days: ${shareWindow.from <= shareWindow.to ? `${shareWindow.from} through ${shareWindow.to}, the days both series were measured over` : 'none yet, because the two series share no measured days'}.`);
   lines.push('');
   lines.push('## Pages shown in AI features, by month');
   lines.push('');
@@ -3233,7 +3246,8 @@ async function updateHistory({ transport, outDir, endDate, inventory, updatedAt,
     const jsonPath = join(directory, HISTORY_FILE);
     const existing = existsSync(jsonPath) ? readJson(jsonPath) : null;
     const collected = await collectGscHistory(transport, { endDate, existing });
-    const answered = Object.values(collected.series).some((series) => series.status === 'available');
+    const answered = Object.values(collected.series).some((series) => series.status === 'available')
+      || collected.months.some((month) => month.collected.recorded);
     if (!existing && !answered) {
       log('[seo-gsc] history not written: no series answered and none is stored yet');
       return [];
@@ -3243,10 +3257,22 @@ async function updateHistory({ transport, outDir, endDate, inventory, updatedAt,
     const markdown = assertNoSecrets(`${renderGscHistoryMarkdown(history)}\n`, { property });
     mkdirSync(directory, { recursive: true });
     const markdownPath = join(directory, HISTORY_FILE.replace(/\.json$/, '.md'));
-    writeFileSync(jsonPath, json);
-    writeFileSync(markdownPath, markdown);
+    // Both files are written in full beside their targets before either is
+    // renamed over, so a failed write leaves the stored history as it was.
+    writeFileSync(`${jsonPath}.tmp`, json);
+    writeFileSync(`${markdownPath}.tmp`, markdown);
+    renameSync(`${jsonPath}.tmp`, jsonPath);
+    renameSync(`${markdownPath}.tmp`, markdownPath);
     return [jsonPath, markdownPath];
   } catch (error) {
+    // The workflow stages the whole directory, so no temporary file may stay.
+    for (const name of [HISTORY_FILE, HISTORY_FILE.replace(/\.json$/, '.md')]) {
+      try {
+        rmSync(join(outDir, HISTORY_DIR, `${name}.tmp`), { recursive: true, force: true });
+      } catch {
+        // Nothing to remove.
+      }
+    }
     log(`[seo-gsc] history not updated: ${error instanceof Error ? error.message : String(error)}`);
     return [];
   }
