@@ -212,7 +212,8 @@ export async function collectFoodSource(id, {
         dispatcher, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs),
       };
       let response;
-      if (adapter?.proxy && proxyAuth) {
+      // `proxy` on the source entry covers the publishers collected inline here (CBSL), which have no adapter module.
+      if ((adapter?.proxy || source.proxy) && proxyAuth) {
         // Proxy-first for publishers that refuse Railway egress on every run (FRED and fuel-prices precedent);
         // direct only when no exit reached the publisher at all.
         try {

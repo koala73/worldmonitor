@@ -118,3 +118,18 @@ test('each food bundle section leaves its fetch phase the snapshot read and marg
       sectionTimeoutMs: Number(stripNumericUnderscores(section.timeoutMsExpr)) }), wanted, source.id);
   }
 });
+
+test('CBSL goes through the proxy: its CloudFront edge refuses Railway egress', async () => {
+  // Every Railway run since 2026-12-09 08:04 UTC got HTTP 403 from cbsl.gov.lk; the proxy and other networks get 200.
+  const calls = [];
+  const proxyFetchFn = async (url, _config, options) => {
+    calls.push({ url, options });
+    return { ok: true, status: 200, buffer: Buffer.from('<html>no report links</html>'), contentType: 'text/html', headers: {} };
+  };
+  await assert.rejects(collectFoodSource('cbsl', {
+    now: new Date('2026-12-11T08:00:00Z'), pause: async () => {},
+    proxyAuth: 'user:secret@gate.decodo.com:10001', proxyFetchFn, firstProxyExit: 0,
+    fetchFn: async url => { throw new Error(`direct fetch must not run for ${url}`); },
+  }), /cbsl has no report links/);
+  assert.deepEqual(calls.map(call => call.url), ['https://www.cbsl.gov.lk/en/statistics/economic-indicators/price-report']);
+});
