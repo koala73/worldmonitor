@@ -2024,7 +2024,10 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
     // Late-import so non-energy variants can tree-shake these modules at
     // build time if the Atlas panels aren't bundled. Static imports are
     // safe here because all four stores are pure client caches.
-    import('@/shared/pipeline-registry-store').then(async ({ ensurePipelineRegistriesHydrated }) => {
+    Promise.all([
+      import('@/shared/pipeline-registry-store'),
+      import('@/shared/pipeline-duplicates'),
+    ]).then(async ([{ ensurePipelineRegistriesHydrated }, { excludeWholePipelineDuplicates }]) => {
       if (signal.aborted || this.signal !== signal || this.currentCode !== iso2 || this.atlasRevision !== revision) return;
       const { gas, oil } = await ensurePipelineRegistriesHydrated() as {
         gas: { pipelines?: Record<string, { fromCountry?: string; toCountry?: string; transitCountries?: string[]; name?: string; id?: string }> } | undefined;
@@ -2035,8 +2038,8 @@ export class CountryDeepDivePanel implements CountryBriefPanel {
         p.fromCountry === iso2 || p.toCountry === iso2 ||
         (Array.isArray(p.transitCountries) && p.transitCountries.includes(iso2));
       const pipes = [
-        ...Object.values(gas?.pipelines ?? {}).filter(touches),
-        ...Object.values(oil?.pipelines ?? {}).filter(touches),
+        ...excludeWholePipelineDuplicates(Object.values(gas?.pipelines ?? {})).filter(touches),
+        ...excludeWholePipelineDuplicates(Object.values(oil?.pipelines ?? {})).filter(touches),
       ];
       if (pipes.length > 0) {
         this.appendAtlasRow(

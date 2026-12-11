@@ -86,6 +86,7 @@ import {
   type PipelinePublicBadge,
 } from '@/shared/pipeline-evidence';
 import { getCachedPipelineRegistries } from '@/shared/pipeline-registry-store';
+import { excludeWholePipelineDuplicates } from '@/shared/pipeline-duplicates';
 import {
   ensurePipelineRoutes,
   getCachedPipelineRoutes,
@@ -2998,8 +2999,8 @@ export class DeckGLMap {
       }
     } else {
       const rawEntries: RawEntry[] = [
-        ...Object.values(gas?.pipelines ?? {}),
-        ...Object.values(oil?.pipelines ?? {}),
+        ...excludeWholePipelineDuplicates(Object.values(gas?.pipelines ?? {})),
+        ...excludeWholePipelineDuplicates(Object.values(oil?.pipelines ?? {})),
       ];
 
       // Bootstrap not hydrated yet → fall back to the static layer so the

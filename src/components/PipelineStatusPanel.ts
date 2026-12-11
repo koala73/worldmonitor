@@ -22,6 +22,7 @@ import {
   pickNewerClassifierVersion,
   pickNewerIsoTimestamp,
 } from '@/shared/pipeline-evidence';
+import { excludeWholePipelineDuplicates } from '@/shared/pipeline-duplicates';
 import {
   ensurePipelineRegistriesHydrated,
   getCachedPipelineRegistries,
@@ -163,10 +164,12 @@ function buildBootstrapResponse(
   const pipelines: PipelineEntry[] = [];
   for (const reg of [gas, oil]) {
     if (!reg?.pipelines) continue;
+    const projected: PipelineEntry[] = [];
     for (const raw of Object.values(reg.pipelines)) {
-      const projected = projectRawPipeline(raw);
-      if (projected) pipelines.push(projected);
+      const p = projectRawPipeline(raw);
+      if (p) projected.push(p);
     }
+    pipelines.push(...excludeWholePipelineDuplicates(projected));
   }
   if (pipelines.length === 0) return null;
   // Gas + oil seeders cron independently now — mixed-version / mixed-
