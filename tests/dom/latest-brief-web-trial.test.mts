@@ -213,18 +213,36 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
     });
     panel.destroy();
 
-    // Post-auth attribution opens soft-wall-confirm
+    // Post-auth attribution opens soft-wall-confirm for eligible users only (not holdout)
     recordSoftWallAttribution('latest-brief-trial');
     const openDigestTrialConfirm = vi.fn();
-    const controller = new SoftWallController({
+    const eligibleController = new SoftWallController({
       isDestroyed: () => false,
       isDesktopApp: false,
       getAuthState: () => mockState.auth,
       onEntitlementChange: () => () => {},
+      canOfferDigestTrial: vi.fn().mockResolvedValue(true),
       openDigestTrialConfirm,
     });
-    controller.handleAuthState(mockState.auth);
-    expect(openDigestTrialConfirm).toHaveBeenCalledWith('user-live-start', undefined, 'soft_wall');
-    controller.destroy();
+    eligibleController.handleAuthState(mockState.auth);
+    await vi.waitFor(() => {
+      expect(openDigestTrialConfirm).toHaveBeenCalledWith('user-live-start', undefined, 'soft_wall');
+    });
+    eligibleController.destroy();
+
+    recordSoftWallAttribution('latest-brief-trial');
+    const openHoldoutConfirm = vi.fn();
+    const holdoutController = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => mockState.auth,
+      onEntitlementChange: () => () => {},
+      canOfferDigestTrial: vi.fn().mockResolvedValue(false),
+      openDigestTrialConfirm: openHoldoutConfirm,
+    });
+    holdoutController.handleAuthState(mockState.auth);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(openHoldoutConfirm).not.toHaveBeenCalled();
+    holdoutController.destroy();
   });
 });

@@ -196,6 +196,7 @@ export async function checkActiveDigestTrial(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'User-Agent': 'WorldMonitor-LatestBrief/1.0',
         'x-convex-shared-secret': sharedSecret,
       },
       body: JSON.stringify({ userId }),

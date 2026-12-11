@@ -131,6 +131,7 @@ export class LatestBriefPanel extends Panel {
   private onTrialStarted: EventListener | null = null;
   private trialEndsAt: number | null = null;
   private gateEvalSeq = 0;
+  private lastFreeGateAction: (() => void) | null = null;
   private panelDestroyed = false;
   /** Last Clerk user-id seen. Used to detect sign-in / sign-out transitions. */
   private lastUserId: string | null = null;
@@ -184,6 +185,7 @@ export class LatestBriefPanel extends Panel {
       }
       this.lastUserId = nextId;
       this.trialEndsAt = null;
+      this.lastFreeGateAction = null;
       this.gateEvalSeq += 1;
       this.awaitingAccessSignal = false;
       this.inflightAbort?.abort();
@@ -219,7 +221,12 @@ export class LatestBriefPanel extends Panel {
     // the tab. Addresses the "composing → stays composing forever"
     // case where the composer completed while the tab was hidden.
     this.onVisibility = () => {
-      if (document.visibilityState === 'visible') void this.refresh();
+      if (document.visibilityState !== 'visible') return;
+      if (this.isLocked && this.lastFreeGateAction && !isDesktopRuntime()) {
+        this.evaluateFreeTierTrialGate(this.lastFreeGateAction);
+        return;
+      }
+      void this.refresh();
     };
     document.addEventListener('visibilitychange', this.onVisibility);
     this.onTrialStarted = (event: Event) => {
@@ -277,6 +284,15 @@ export class LatestBriefPanel extends Panel {
     this.clearComposingPoll();
     // Check #1: gate before starting.
     const authState = getAuthState();
+    if (this.trialEndsAt !== null && this.trialEndsAt <= Date.now() && !hasPremiumAccess(authState)) {
+      this.trialEndsAt = null;
+      if (this.lastFreeGateAction) {
+        super.showGatedCta(PanelGateReason.FREE_TIER, this.lastFreeGateAction);
+      } else {
+        this.renderUpgradeRequired();
+      }
+      return;
+    }
     if (this.isLocked || !this.hasBriefAccess(authState)) return;
     // Per-user endpoint needs a Clerk userId. Desktop API key +
     // browser tester keys satisfy hasPremiumAccess but don't bind
@@ -421,6 +437,7 @@ export class LatestBriefPanel extends Panel {
     // If this signed-in free user already has an active 7-day Pro Daily Brief
     // trial, keep LatestBriefPanel unlocked so they can read their brief on web.
     if (reason === PanelGateReason.FREE_TIER && this.hasActiveDigestTrial()) {
+      this.lastFreeGateAction = onAction;
       if (this.isLocked) {
         super.unlockPanel();
         this.renderLoading();
@@ -432,6 +449,7 @@ export class LatestBriefPanel extends Panel {
     this.inflightAbort?.abort();
     this.inflightAbort = null;
     this.clearComposingPoll();
+    this.lastFreeGateAction = reason === PanelGateReason.FREE_TIER ? onAction : null;
     super.showGatedCta(reason, onAction);
 
     if (isDesktopRuntime()) return;
@@ -455,50 +473,54 @@ export class LatestBriefPanel extends Panel {
     }
 
     if (reason === PanelGateReason.FREE_TIER) {
-      const userId = getAuthState().user?.id ?? null;
-      if (!userId) return;
-      void import('@/services/signup-lifecycle')
-        .then(async ({ loadDigestTrialNotice, canOfferSettingsDigestTrial }) => {
-          const [notice, canOffer] = await Promise.all([
-            loadDigestTrialNotice(userId).catch(() => null),
-            canOfferSettingsDigestTrial(userId).catch(() => false),
-          ]);
-          if (
-            this.panelDestroyed ||
-            seq !== this.gateEvalSeq ||
-            (getAuthState().user?.id ?? null) !== userId
-          ) {
-            return;
-          }
-          if (notice?.state === 'active' && notice.endsAt > Date.now()) {
-            this.trialEndsAt = notice.endsAt;
-            super.unlockPanel();
-            this.renderLoading();
-            void this.refresh();
-            return;
-          }
-          if (!canOffer || !this.isLocked) return;
-          this.applyTrialGatedCopy({
-            mode: 'free',
-            desc: 'Start a free 7-day Pro Daily Brief trial tailored to your followed beats & countries. No card required — stops cleanly after day 7.',
-            primaryLabel: 'Start 7-day Pro Daily Brief (Free)',
-            secondaryLabel: 'Or upgrade to full Pro',
-            onPrimary: () => {
-              trackSoftWallCta('latest-brief-trial');
-              if (typeof window !== 'undefined') {
-                const detail: LatestBriefOpenTrialDetail = { userId };
-                window.dispatchEvent(
-                  new CustomEvent<LatestBriefOpenTrialDetail>(WM_LATEST_BRIEF_OPEN_TRIAL, { detail }),
-                );
-              }
-            },
-            onSecondary: onAction,
-          });
-        })
-        .catch(() => {
-          // Fail closed: keep default locked upgrade CTA.
-        });
+      this.evaluateFreeTierTrialGate(onAction, seq);
     }
+  }
+
+  private evaluateFreeTierTrialGate(onAction: () => void, seq = ++this.gateEvalSeq): void {
+    const userId = getAuthState().user?.id ?? null;
+    if (!userId) return;
+    void import('@/services/signup-lifecycle')
+      .then(async ({ loadDigestTrialNotice, canOfferSettingsDigestTrial }) => {
+        const [notice, canOffer] = await Promise.all([
+          loadDigestTrialNotice(userId).catch(() => null),
+          canOfferSettingsDigestTrial(userId).catch(() => false),
+        ]);
+        if (
+          this.panelDestroyed ||
+          seq !== this.gateEvalSeq ||
+          (getAuthState().user?.id ?? null) !== userId
+        ) {
+          return;
+        }
+        if (notice?.state === 'active' && notice.endsAt > Date.now()) {
+          this.trialEndsAt = notice.endsAt;
+          super.unlockPanel();
+          this.renderLoading();
+          void this.refresh();
+          return;
+        }
+        if (!canOffer || !this.isLocked) return;
+        this.applyTrialGatedCopy({
+          mode: 'free',
+          desc: 'Start a free 7-day Pro Daily Brief trial tailored to your followed beats & countries. No card required — stops cleanly after day 7.',
+          primaryLabel: 'Start 7-day Pro Daily Brief (Free)',
+          secondaryLabel: 'Or upgrade to full Pro',
+          onPrimary: () => {
+            trackSoftWallCta('latest-brief-trial');
+            if (typeof window !== 'undefined') {
+              const detail: LatestBriefOpenTrialDetail = { userId };
+              window.dispatchEvent(
+                new CustomEvent<LatestBriefOpenTrialDetail>(WM_LATEST_BRIEF_OPEN_TRIAL, { detail }),
+              );
+            }
+          },
+          onSecondary: onAction,
+        });
+      })
+      .catch(() => {
+        // Fail closed: keep default locked upgrade CTA; visibilitychange retries.
+      });
   }
 
   private applyTrialGatedCopy(options: {

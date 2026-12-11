@@ -467,7 +467,7 @@ export class SoftWallController {
       if (attribution === 'workspace-save') {
         void this.confirmWorkspaceSaveSync(userId, gen);
       } else if (attribution === 'latest-brief-trial') {
-        this.deps.openDigestTrialConfirm?.(userId, undefined, 'soft_wall');
+        void this.resumeLatestBriefTrialPrompt(userId, gen);
       }
     }
 
@@ -479,6 +479,22 @@ export class SoftWallController {
     const pendingBeatFollow = peekPendingBeatFollow();
     if (pendingBeatFollow && !this.softWallBeatFollowInFlight) {
       void this.resumePendingBeatFollow(userId, pendingBeatFollow, gen);
+    }
+  }
+
+  private async resumeLatestBriefTrialPrompt(userId: string, gen: number): Promise<void> {
+    try {
+      const checkEligible =
+        this.deps.canOfferDigestTrial ??
+        (async (id: string) => {
+          const { canOfferSettingsDigestTrial } = await import('@/services/signup-lifecycle');
+          return canOfferSettingsDigestTrial(id);
+        });
+      const eligible = await checkEligible(userId);
+      if (!eligible || !this.isCurrentSession(userId, gen)) return;
+      this.deps.openDigestTrialConfirm?.(userId, undefined, 'soft_wall');
+    } catch {
+      // Fail closed: never offer trial to holdout or unverified accounts on error.
     }
   }
 
