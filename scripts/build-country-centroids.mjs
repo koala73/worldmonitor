@@ -166,7 +166,8 @@ export function buildClearances(geojson, fiftyM) {
   for (const [code, polygon] of countryPolygons(geojson, fiftyM)) {
     if (!polygon) continue;
     const [lat, lon] = centroids[code];
-    out[code] = Math.floor(edgeDistance([lon, lat], polygon) * 1000) / 1000;
+    // Micro-states such as Vatican City clear their border by under 0.001°.
+    out[code] = Math.floor(edgeDistance([lon, lat], polygon) * 1e6) / 1e6;
   }
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b, 'en-US')));
 }

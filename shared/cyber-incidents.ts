@@ -10,6 +10,8 @@ export interface CyberIncidentSource {
   link: string;
   publisher: string;
   publishedAt: number;
+  /** The attack type this report gave; lets a revoked report's type be dropped. */
+  kind?: CyberIncidentKind;
 }
 
 export interface CyberIncident {

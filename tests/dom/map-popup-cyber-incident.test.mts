@@ -48,7 +48,7 @@ describe('cyber incident popup', () => {
     expect(link.rel).toBe('noopener noreferrer');
     expect(link.textContent).toBe('Woolworths confirms customer data breach');
     expect(doc.querySelector('.news-source')?.textContent).toBe(`Example Wire · ${day(NOW, false)}`);
-    expect(doc.body.textContent).not.toContain('name no single organization');
+    expect(doc.body.textContent).not.toContain('No single organization is assigned to this marker.');
   });
 
   it('titles a country-level report by its country and says no organization is named', () => {

@@ -375,6 +375,17 @@ describe('placeIncident', () => {
     assert.deepEqual(outside, []);
   });
 
+  it('separates named victims in every country, however small', () => {
+    const centroids = JSON.parse(readFileSync(new URL('../scripts/data/country-centroids.json', import.meta.url), 'utf8'));
+    const stacked = [];
+    for (const code of Object.keys(centroids)) {
+      const a = placeIncident(`${code}:first-victim`, code, true);
+      const b = placeIncident(`${code}:second-victim`, code, true);
+      if (a.lat === b.lat && a.lon === b.lon) stacked.push(code);
+    }
+    assert.deepEqual(stacked, []);
+  });
+
   it('stays on a small state and returns nothing for an unknown country', () => {
     const centroid = countryCentroid('SG');
     const point = placeIncident('SG:changi-airport', 'SG', true);
@@ -387,8 +398,9 @@ describe('prepareCyberIncidents on the 2026-12-11 live capture', () => {
   it('places Woolworths, the Attorney-General\'s Department and the reported wave on Australia', async () => {
     const digest = fixture('digest-2026-12-11');
     const redis = fakeRedis(digest.digests);
-    const { llm, calls } = recordedLlm('llm-replies-2026-12-11');
+    const { llm, calls, assertAllMatched } = recordedLlm('llm-replies-2026-12-11');
     const { snapshot, stats } = await prepareCyberIncidents({ url: 'u', token: 't', command: redis.command, llm, now: Date.parse(digest.capturedAt) });
+    assertAllMatched();
 
     assert.equal(shared.isCyberIncidentsSnapshot(snapshot), true);
     const australia = snapshot.incidents.filter(incident => incident.country === 'AU');
@@ -413,7 +425,9 @@ describe('prepareCyberIncidents on the 2026-12-11 live capture', () => {
     const digest = fixture('digest-2026-12-11');
     const redis = fakeRedis(digest.digests);
     const now = Date.parse(digest.capturedAt);
-    const first = await prepareCyberIncidents({ url: 'u', token: 't', command: redis.command, llm: recordedLlm('llm-replies-2026-12-11').llm, now });
+    const replies = recordedLlm('llm-replies-2026-12-11');
+    const first = await prepareCyberIncidents({ url: 'u', token: 't', command: redis.command, llm: replies.llm, now });
+    replies.assertAllMatched();
     const cacheWrites = redis.writes();
     assert.equal(cacheWrites.length, first.stats.candidates);
     assert.ok(cacheWrites.every(cmd => cmd[1].startsWith(EXTRACT_CACHE_PREFIX) && cmd[3] === 'EX' && Number(cmd[4]) >= 14 * 86_400));
@@ -430,9 +444,11 @@ describe('prepareCyberIncidents on the 2026-12-11 live capture', () => {
   it('groups the FBI reports and leaves out the settlement, on the victim-side feeds', async () => {
     const feeds = fixture('victim-feeds-2026-12-11');
     const redis = fakeRedis(feeds.digests);
+    const replies = recordedLlm('llm-replies-victim-feeds-2026-12-11');
     const { snapshot } = await prepareCyberIncidents({
-      url: 'u', token: 't', command: redis.command, llm: recordedLlm('llm-replies-victim-feeds-2026-12-11').llm, now: Date.parse(feeds.capturedAt),
+      url: 'u', token: 't', command: redis.command, llm: replies.llm, now: Date.parse(feeds.capturedAt),
     });
+    replies.assertAllMatched();
     assert.equal(shared.isCyberIncidentsSnapshot(snapshot), true);
     const fbi = snapshot.incidents.filter(incident => /fbi|federal-bureau/.test(incident.id));
     assert.equal(fbi.length, 1);
@@ -559,6 +575,29 @@ describe('prepareCyberIncidents failure handling', () => {
     ]);
   });
 
+  it('forgets the attack type and report time of a revoked report', async () => {
+    const previous = {
+      incidents: mergeIncidents([], [
+        mention('US', 'Acme', 'intrusion', NOW - 6 * DAY, 'https://news.example.org/acme-old'),
+        mention('US', 'Acme', 'ransomware', NOW - DAY, 'https://news.example.org/acme-new'),
+      ], NOW),
+      windowDays: 7,
+      generatedAt: NOW - 30 * 60_000,
+    };
+    assert.equal(previous.incidents[0].kind, 'ransomware');
+    const redis = fakeRedis({
+      ...digests([item('Election result', { threat: { category: 'political' } })]),
+      [CYBER_INCIDENTS_KEY]: previous,
+      [REVOKED_URLS_KEY]: ['https://news.example.org/acme-new'],
+    });
+    const { snapshot } = await prepareCyberIncidents({ url: 'u', token: 't', command: redis.command, now: NOW, llm: async () => assert.fail('no candidate') });
+    assert.deepEqual(snapshot.incidents.map(incident => [incident.kind, incident.firstReportedAt, incident.lastReportedAt]), [
+      ['intrusion', NOW - 6 * DAY, NOW - 6 * DAY],
+    ]);
+    const later = mergeIncidents(snapshot.incidents, [], NOW + 2 * DAY);
+    assert.deepEqual(later, [], 'the revoked report no longer keeps the marker inside the window');
+  });
+
   it('fails, retryably, when the revocation set cannot be read', async () => {
     const redis = fakeRedis({ ...digests([item('Acme breached')]), [CYBER_INCIDENTS_KEY]: previousSnapshot() });
     const command = async (url, token, cmd) => {
@@ -569,6 +608,35 @@ describe('prepareCyberIncidents failure handling', () => {
       prepareCyberIncidents({ url: 'u', token: 't', command, llm: async () => assert.fail('no call before revocations'), now: NOW }),
       /Redis SMEMBERS 503/,
     );
+    assert.deepEqual(redis.writes(), []);
+  });
+
+  it('publishes without waiting for a cache write that outlasts the fetch deadline', async () => {
+    const redis = fakeRedis(digests([item('Acme breached')]));
+    const timeouts = [];
+    const command = (url, token, cmd, options) => {
+      if (cmd[0] !== 'SET') return redis.command(url, token, cmd);
+      timeouts.push(options?.timeoutMs);
+      return new Promise(() => {});
+    };
+    const started = Date.now();
+    const { snapshot } = await prepareCyberIncidents({
+      url: 'u', token: 't', command, now: NOW, deadlineAt: started + 200,
+      llm: async () => reply([[{ victim: 'Acme', country: 'US', kind: 'breach' }]]),
+    });
+    assert.ok(Date.now() - started < 2_000, 'returned at the deadline, not after the write');
+    assert.deepEqual(snapshot.incidents.map(incident => incident.id), ['US:acme']);
+    assert.equal(timeouts.length, 1);
+    assert.ok(timeouts[0] > 0 && timeouts[0] <= 200, 'each write times out by the deadline');
+  });
+
+  it('starts no cache write once the fetch deadline has passed', async () => {
+    const redis = fakeRedis(digests([item('Acme breached')]));
+    const { snapshot } = await prepareCyberIncidents({
+      url: 'u', token: 't', command: redis.command, now: NOW, deadlineAt: Date.now() - 1,
+      llm: async () => reply([[{ victim: 'Acme', country: 'US', kind: 'breach' }]]),
+    });
+    assert.deepEqual(snapshot.incidents.map(incident => incident.id), ['US:acme']);
     assert.deepEqual(redis.writes(), []);
   });
 

@@ -50,7 +50,7 @@ const PUBLISH_HEADROOM_MS = 10_000;
 const SNIPPET_CHARS = 400;
 const MAX_INCIDENTS_PER_ITEM = 8;
 const MAX_ALIASES = 8;
-const KIND_PRECEDENCE = ['ransomware', 'breach', 'ddos', 'intrusion', 'other'];
+export const KIND_PRECEDENCE = ['ransomware', 'breach', 'ddos', 'intrusion', 'other'];
 const STOPWORDS = new Set(['the', 'of', 'and', 'for']);
 const LEGAL_SUFFIXES = new Set(['inc', 'ltd', 'llc', 'plc', 'corp', 'corporation', 'co', 'company', 'group', 'holdings', 'limited', 'gmbh', 'pty']);
 
@@ -332,17 +332,26 @@ function sanitizeSource(source) {
   const title = cleanText(source.title, 300);
   const publishedAt = Number(source.publishedAt);
   if (!title || !isHttpUrl(source.link) || !Number.isFinite(publishedAt) || publishedAt <= 0) return null;
-  return { title, link: source.link, publisher: cleanText(source.publisher, 120), publishedAt };
+  const kind = CYBER_INCIDENT_KINDS.includes(source.kind) ? { kind: source.kind } : {};
+  return { title, link: source.link, publisher: cleanText(source.publisher, 120), publishedAt, ...kind };
 }
 
 function previousEntry(incident, revoked) {
   if (!incident || typeof incident !== 'object') return null;
   const country = typeof incident.country === 'string' ? incident.country.toUpperCase() : '';
   if (!/^[A-Z]{2}$/.test(country) || !countryCentroid(country)) return null;
-  const sources = (Array.isArray(incident.sources) ? incident.sources : []).map(sanitizeSource)
-    .filter(source => source && !revoked.has(source.link));
-  const first = Number(incident.firstReportedAt);
-  const last = Number(incident.lastReportedAt);
+  const valid = (Array.isArray(incident.sources) ? incident.sources : []).map(sanitizeSource).filter(Boolean);
+  const sources = valid.filter(source => !revoked.has(source.link));
+  let first = Number(incident.firstReportedAt);
+  let last = Number(incident.lastReportedAt);
+  let kind = CYBER_INCIDENT_KINDS.includes(incident.kind) ? incident.kind : 'other';
+  if (sources.length < valid.length && sources.length > 0) {
+    // A revoked report must not keep its attack type or its report time: rebuild
+    // both from the reports that remain.
+    first = Math.min(...sources.map(source => source.publishedAt));
+    last = Math.max(...sources.map(source => source.publishedAt));
+    kind = sources.map(source => source.kind ?? 'other').reduce(betterKind);
+  }
   if (sources.length === 0 || !Number.isFinite(first) || !Number.isFinite(last) || first <= 0 || last < first) return null;
   const victim = cleanText(incident.victim, 120) || null;
   const slug = victim ? victimSlug(victim) : null;
@@ -354,12 +363,15 @@ function previousEntry(incident, revoked) {
     slug,
     aliases,
     victim: slug ? victim : null,
-    kind: CYBER_INCIDENT_KINDS.includes(incident.kind) ? incident.kind : 'other',
+    kind,
     first,
     last,
     sources,
   };
 }
+
+// Largest distance 5-decimal rounding moves a point: half a unit on each axis.
+const COORD_ROUNDING_DEG = Math.SQRT2 * 0.000005;
 
 const latSpan = bbox => bbox[2] - bbox[0];
 const lonSpan = bbox => (bbox[3] - bbox[1] < 0 ? bbox[3] - bbox[1] + 360 : bbox[3] - bbox[1]);
@@ -372,7 +384,8 @@ function offsetRadiusDeg(country) {
     : 0.03;
   // Never farther from the centroid than its nearest border, so the marker stays in the country.
   const clearance = centroidClearance[country];
-  return typeof clearance === 'number' ? Math.min(spread, 0.9 * clearance) : spread;
+  // Leaves room for the 5-decimal rounding of the final coordinates.
+  return typeof clearance === 'number' ? Math.min(spread, 0.9 * clearance - COORD_ROUNDING_DEG) : spread;
 }
 
 /**
@@ -389,7 +402,7 @@ export function placeIncident(id, country, named) {
   const radius = offsetRadiusDeg(country) * (0.6 + 0.4 * (digest[2] / 255));
   const lat = Math.max(-85, Math.min(85, centroid.lat + radius * Math.sin(angle)));
   const lon = ((centroid.lng + radius * Math.cos(angle) + 540) % 360) - 180;
-  return { lat: Number(lat.toFixed(4)), lon: Number(lon.toFixed(4)) };
+  return { lat: Number(lat.toFixed(5)), lon: Number(lon.toFixed(5)) };
 }
 
 /**
@@ -413,7 +426,7 @@ export function mergeIncidents(previous, mentions, now, revoked = new Set()) {
       kind: mention.kind,
       first: mention.source.publishedAt,
       last: mention.source.publishedAt,
-      sources: [mention.source],
+      sources: [{ ...mention.source, kind: mention.kind }],
     })),
   ];
   const byCountry = new Map();
@@ -511,9 +524,28 @@ async function readExtractionCache(url, token, command, candidates) {
   return cached;
 }
 
-async function writeExtractionCache(url, token, command, fresh) {
-  const settled = await allSettledWithConcurrency([...fresh], 8, ([hash, incidents]) =>
-    command(url, token, ['SET', `${EXTRACT_CACHE_PREFIX}${hash}`, JSON.stringify({ incidents }), 'EX', String(EXTRACT_CACHE_TTL_SECONDS)]));
+/**
+ * With a deadline, no write starts after it, each write times out at it, and
+ * the run stops waiting at it: a cache miss next run costs less than losing
+ * this run's snapshot to the fetch deadline.
+ */
+async function writeExtractionCache(url, token, command, fresh, deadlineAt) {
+  const left = () => (deadlineAt === undefined ? Infinity : deadlineAt - Date.now());
+  const writes = allSettledWithConcurrency([...fresh], 8, ([hash, incidents]) => {
+    const ms = left();
+    if (ms <= 0) return Promise.reject(new Error('fetch budget spent'));
+    const set = ['SET', `${EXTRACT_CACHE_PREFIX}${hash}`, JSON.stringify({ incidents }), 'EX', String(EXTRACT_CACHE_TTL_SECONDS)];
+    return Number.isFinite(ms) ? command(url, token, set, { timeoutMs: ms }) : command(url, token, set);
+  });
+  let timer;
+  const settled = await (Number.isFinite(left())
+    ? Promise.race([writes, new Promise(resolve => { timer = setTimeout(resolve, Math.max(0, left()), null); })])
+    : writes);
+  clearTimeout(timer);
+  if (!settled) {
+    console.warn(`  [cyber-incidents] extraction cache writes still pending at the fetch deadline; publishing without waiting for them`);
+    return;
+  }
   const failed = settled.filter(outcome => outcome.status === 'rejected').length;
   if (failed > 0) console.warn(`  [cyber-incidents] ${failed} of ${fresh.size} extraction cache writes failed; those items are asked again next run`);
 }
@@ -529,7 +561,7 @@ export async function prepareCyberIncidents({
   command = redisCommand,
   llm = callLLM,
   now = Date.now(),
-  deadlineAt = now + RUN_BUDGET_MS,
+  deadlineAt,
   writeCache = true,
 }) {
   const digests = (await Promise.all(DIGEST_KEYS.map(key => readJsonKey(url, token, command, key)))).filter(isAcceptableDigest);
@@ -541,13 +573,13 @@ export async function prepareCyberIncidents({
   const revoked = new Set(revokedReply.result);
   const candidates = selectCandidates(digests, now, revoked);
   const cached = await readExtractionCache(url, token, command, candidates);
-  const run = await resolveExtractions({ candidates, cached, llm, deadlineAt });
+  const run = await resolveExtractions({ candidates, cached, llm, deadlineAt: deadlineAt ?? now + RUN_BUDGET_MS });
   if (run.calls > 0 && run.failedCalls === run.calls) {
     const error = new Error(`every one of ${run.calls} extraction calls failed; previous incidents kept`);
     error.nonRetryable = true;
     throw error;
   }
-  if (writeCache && run.fresh.size > 0) await writeExtractionCache(url, token, command, run.fresh);
+  if (writeCache && run.fresh.size > 0) await writeExtractionCache(url, token, command, run.fresh, deadlineAt);
   const mentions = candidates.flatMap(candidate => groundMentions(candidate, run.verdicts.get(candidate.hash)));
   const incidents = mergeIncidents(previous?.incidents, mentions, now, revoked);
   return {

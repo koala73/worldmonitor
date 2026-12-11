@@ -23,18 +23,28 @@ export function fakeRedis(initial = {}) {
   return { store, commands, command, writes: () => commands.filter(cmd => cmd[0] === 'SET') };
 }
 
-/** Answers each prompt with the reply the live provider chain gave when the fixture was recorded. */
+/**
+ * Answers each prompt with the reply the live provider chain gave when the
+ * fixture was recorded. A prompt with no recorded reply fails that call, which
+ * the seeder absorbs as a partial failure, so every replay must end with
+ * `assertAllMatched()`.
+ */
 export function recordedLlm(name) {
   const { replies } = cyberIncidentsFixture(name);
   const calls = [];
+  const unmatched = [];
   const llm = async (system, user, opts) => {
     calls.push(opts);
     const sha = createHash('sha256').update(`${system}\n${user}`).digest('hex');
     const hit = replies.find(entry => entry.promptSha256 === sha);
-    assert.ok(hit, 'the prompt or the fixture changed: record the live replies again');
+    if (!hit) {
+      unmatched.push(sha);
+      throw new Error(`no recorded reply for prompt ${sha}`);
+    }
     return hit.reply;
   };
-  return { llm, calls };
+  const assertAllMatched = () => assert.deepEqual(unmatched, [], 'the prompt or the fixture changed: record the live replies again');
+  return { llm, calls, assertAllMatched };
 }
 
 /**
@@ -47,13 +57,17 @@ export async function recordedCyberIncidentsSnapshot(now = Date.now()) {
   const digest = cyberIncidentsFixture('digest-2026-12-11');
   const feeds = cyberIncidentsFixture('victim-feeds-2026-12-11');
   const capturedAt = Date.parse(feeds.capturedAt);
+  const digestReplies = recordedLlm('llm-replies-2026-12-11');
   const first = await prepareCyberIncidents({
-    url: 'u', token: 't', command: fakeRedis(digest.digests).command, llm: recordedLlm('llm-replies-2026-12-11').llm, now: Date.parse(digest.capturedAt),
+    url: 'u', token: 't', command: fakeRedis(digest.digests).command, llm: digestReplies.llm, now: Date.parse(digest.capturedAt),
   });
+  digestReplies.assertAllMatched();
+  const feedReplies = recordedLlm('llm-replies-victim-feeds-2026-12-11');
   const { snapshot } = await prepareCyberIncidents({
-    url: 'u', token: 't', now: capturedAt, llm: recordedLlm('llm-replies-victim-feeds-2026-12-11').llm,
+    url: 'u', token: 't', now: capturedAt, llm: feedReplies.llm,
     command: fakeRedis({ ...feeds.digests, [CYBER_INCIDENTS_KEY]: { _seed: { fetchedAt: capturedAt }, data: first.snapshot } }).command,
   });
+  feedReplies.assertAllMatched();
   const shift = now - capturedAt;
   return {
     ...snapshot,
