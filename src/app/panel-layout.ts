@@ -4756,6 +4756,14 @@ export class PanelLayoutManager implements AppModule {
     );
 
     this.lazyDefaultPanel(
+      'ukraine-sirens',
+      () => import('@/components/UkraineSirensPanel'),
+      'UkraineSirensPanel',
+      undefined,
+      _lockPanels ? [t('premium.features.ukraineSirens1'), t('premium.features.ukraineSirens2')] : undefined,
+    );
+
+    this.lazyDefaultPanel(
       'telegram-intel',
       () => import('@/components/TelegramIntelPanel'),
       'TelegramIntelPanel',

@@ -1722,6 +1722,7 @@ export interface CountryBriefSignals {
   conflictEvents: number;
   activeStrikes: number;
   orefSirens: number;
+  ukraineSirens?: number;
   orefHistory24h: number;
   aviationDisruptions: number;
   travelAdvisories: number;

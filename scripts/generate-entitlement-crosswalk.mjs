@@ -207,7 +207,7 @@ const MAP = [
   [/^panel:\w+\.(regional-intelligence|deduction)$/, { exclude: 'ships enabled:false — gate guards nothing' }],
   // isPanelEntitled(): a 'locked' panel outside apiKeyPanels returns isDesktopRuntime(),
   // so desktop-only markers grant access on desktop and are absent on web. Not a paid gate.
-  [/^panel:\w+\.(forecast|oref-sirens|x-intel)$/, { exclude: "desktop-only 'locked' — isPanelEntitled returns isDesktopRuntime(); free users are entitled on both surfaces" }],
+  [/^panel:\w+\.(forecast|oref-sirens|ukraine-sirens|x-intel)$/, { exclude: "desktop-only 'locked' — isPanelEntitled returns isDesktopRuntime(); free users are entitled on both surfaces" }],
   [/^panel:\w+\.(cii|strategic-risk|gdelt-intel|supply-chain)$/, { exclude: "desktop-only 'enhanced' — badge only, never blocks a free user" }],
   [/^panel:\w+\.stock-analysis$/,             { cap: 'markets.stock_analysis' }],
   [/^panel:\w+\.stock-backtest$/,             { cap: 'markets.backtest' }],
@@ -222,7 +222,7 @@ const MAP = [
   [/^panel:\w+\.(cii|strategic-risk)$/,       { cap: 'risk.scores' }],
   [/^panel:\w+\.gdelt-intel$/,                { cap: 'intel.live' }],
   [/^panel:\w+\.supply-chain$/,               { cap: 'supplychain.chokepoints', note: 'panel' }],
-  [/^panel:\w+\.oref-sirens$/,                { cap: 'alerts.sirens' }],
+  [/^panel:\w+\.(oref-sirens|ukraine-sirens)$/, { cap: 'alerts.sirens' }],
   [/^panel:\w+\.telegram-intel$/,             { cap: 'intel.telegram' }],
   [/^panel:\w+\.x-intel$/,                   { cap: 'intel.x_accounts' }],
 ];

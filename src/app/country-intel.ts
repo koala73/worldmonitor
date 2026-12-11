@@ -1521,6 +1521,11 @@ export class CountryIntelManager implements AppModule {
       orefHistory24h = this.ctx.intelligenceCache.orefAlerts.historyCount24h;
     }
 
+    let ukraineSirens = 0;
+    if (code === 'UA' && this.ctx.intelligenceCache.ukraineAlerts?.available) {
+      ukraineSirens = this.ctx.intelligenceCache.ukraineAlerts.alertCount;
+    }
+
     let travelAdvisories = 0;
     let travelAdvisoryMaxLevel: string | null = null;
     const advisoryLevelRank: Record<string, number> = { 'do-not-travel': 4, 'reconsider': 3, 'caution': 2, 'normal': 1, 'info': 0 };
@@ -1572,6 +1577,7 @@ export class CountryIntelManager implements AppModule {
       conflictEvents: ciiData?.conflicts?.length ?? 0,
       activeStrikes,
       orefSirens,
+      ukraineSirens,
       orefHistory24h,
       aviationDisruptions,
       travelAdvisories,

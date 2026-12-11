@@ -111,7 +111,8 @@
     "fx": "Wisselkoersen",
     "ukmtoIncidents": "UKMTO-incidenten",
     "reservoirLevels": "Strategische waterstanden",
-    "gridDisruptionClock": "Klok voor stroomstoringen in Amerikaanse staten"
+    "gridDisruptionClock": "Klok voor stroomstoringen in Amerikaanse staten",
+    "ukraineSirens": "Ukraine Sirens"
   },
   "commands": {
     "prefixes": {
@@ -3073,6 +3074,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "De Widgetbouwer kon niet worden geopend. Laad de pagina opnieuw en probeer het nog eens."
+    },
+    "ukraineSirens": {
+      "checking": "Checking Ukraine air-raid alerts...",
+      "noAlerts": "No active alerts across {{total}} monitored regions",
+      "unavailable": "Siren feed unavailable",
+      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
+      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
+      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
+      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
+      "clearing": "clearing",
+      "justNow": "just now",
+      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
     }
   },
   "popups": {
@@ -4876,7 +4889,9 @@
       "orefSirens1": "Waarschuwingen voor Israëlische raketaanvallen in realtime",
       "orefSirens2": "Sirènezone-mapping met dreiging classificatie",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
+      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
     }
   },
   "auth": {

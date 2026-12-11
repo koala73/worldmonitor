@@ -196,6 +196,7 @@ export const PANEL_SCOPE_BEHAVIOUR: Readonly<Record<string, PanelScopeBehaviour>
   'radiation-watch': 'filters', // Radiation Watch
   'thermal-escalation': 'unsupported', // Thermal Escalation
   'oref-sirens': 'unsupported', // Israel Sirens
+  'ukraine-sirens': 'unsupported', // Ukraine Sirens
   'telegram-intel': 'unsupported', // Telegram Intel
   'x-intel': 'unsupported', // X News Accounts
   'national-debt': 'unsupported', // National Debt Clock
@@ -221,6 +222,7 @@ export const PANEL_SCOPE_REASONS: Readonly<Record<string, string>> = Object.free
   'threat-timeline': 'Server top stories are cut before the panel; items carry a headline and coordinates, not a country.',
   'satellite-fires': 'Covers 9 fixed countries only: for any other focus an empty list would read as "no fires" when the feed does not look there.',
   'oref-sirens': 'Covers Israel only: filtering by country adds nothing, and an empty list for another focus would read as quiet.',
+  'ukraine-sirens': 'Covers Ukraine only: filtering by country adds nothing, and an empty list for another focus would read as quiet.',
   'ukmto-incidents': 'Incidents sit in sea areas (Red Sea, Gulf of Aden) that belong to no single country; needs a sea-area to countries table.',
   'trade-policy': 'Six data sets of mixed shape; tariffs and customs revenue are US-only.',
   'regional-intelligence': 'Boards are macro regions, not countries: needs a region chosen from the focus, not a filter.',

@@ -532,7 +532,8 @@
     "fx": "Tipos de cambio",
     "ukmtoIncidents": "Incidentes de UKMTO",
     "reservoirLevels": "Niveles de agua estratégicos",
-    "gridDisruptionClock": "Reloj de cortes de electricidad en los estados de EE. UU."
+    "gridDisruptionClock": "Reloj de cortes de electricidad en los estados de EE. UU.",
+    "ukraineSirens": "Ukraine Sirens"
   },
   "commands": {
     "prefixes": {
@@ -3521,6 +3522,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "No se pudo abrir el Constructor de Widgets. Recarga la página e inténtalo de nuevo."
+    },
+    "ukraineSirens": {
+      "checking": "Checking Ukraine air-raid alerts...",
+      "noAlerts": "No active alerts across {{total}} monitored regions",
+      "unavailable": "Siren feed unavailable",
+      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
+      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
+      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
+      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
+      "clearing": "clearing",
+      "justNow": "just now",
+      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
     }
   },
   "popups": {
@@ -4906,7 +4919,9 @@
       "orefSirens1": "Alertas en tiempo real de misiles y cohetes de Israel",
       "orefSirens2": "Mapeo de zona de sirena con clasificación de amenazas",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
+      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
     }
   },
   "auth": {

@@ -603,7 +603,8 @@
     "fx": "Курси іноземних валют",
     "ukmtoIncidents": "Інциденти UKMTO",
     "reservoirLevels": "Стратегічні рівні води",
-    "gridDisruptionClock": "Хроніка відключень електроенергії у штатах США"
+    "gridDisruptionClock": "Хроніка відключень електроенергії у штатах США",
+    "ukraineSirens": "Ukraine Sirens"
   },
   "commands": {
     "prefixes": {
@@ -3619,6 +3620,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Не вдалося відкрити Конструктор віджетів. Перезавантажте сторінку та спробуйте ще раз."
+    },
+    "ukraineSirens": {
+      "checking": "Checking Ukraine air-raid alerts...",
+      "noAlerts": "No active alerts across {{total}} monitored regions",
+      "unavailable": "Siren feed unavailable",
+      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
+      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
+      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
+      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
+      "clearing": "clearing",
+      "justNow": "just now",
+      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
     }
   },
   "popups": {
@@ -4930,7 +4943,9 @@
       "orefSirens1": "Сповіщення про ракетні та повітряні удари Ізраїлю у реальному часі",
       "orefSirens2": "Картування зон сирен із класифікацією загроз",
       "xIntel1": "Добірні новинні акаунти в X",
-      "xIntel2": "Свіжі дописи з API та постійні посилання"
+      "xIntel2": "Свіжі дописи з API та постійні посилання",
+      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
+      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
     }
   },
   "contextMenu": {

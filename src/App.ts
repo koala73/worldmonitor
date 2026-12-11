@@ -955,6 +955,9 @@ export class App {
     if (shouldPrime('x-intel')) {
       primeTask('x-intel', () => this.dataLoader.loadXIntel());
     }
+    if (shouldPrime('ukraine-sirens')) {
+      primeTask('ukraine-sirens', () => this.dataLoader.loadUkraineAlerts());
+    }
     if (shouldPrime('gulf-economies')) {
       const panel = this.state.panels['gulf-economies'] as GulfEconomiesPanel | undefined;
       if (panel) primeTask('gulf-economies', () => panel.fetchData());
