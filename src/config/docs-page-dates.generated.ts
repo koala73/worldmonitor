@@ -326,7 +326,7 @@ export const DOCS_PAGE_DATES: Record<string, { datePublished: string; dateModifi
   "country-instability-index": {"datePublished":"2026-03-12","dateModified":"2026-12-05"},
   "data-sources": {"datePublished":"2026-03-11","dateModified":"2026-12-11"},
   "data-sources/energy-and-aviation-pipelines": {"datePublished":"2026-11-29","dateModified":"2026-12-01"},
-  "data-sources/news-and-feed-aggregation": {"datePublished":"2026-11-29","dateModified":"2026-12-04"},
+  "data-sources/news-and-feed-aggregation": {"datePublished":"2026-11-29","dateModified":"2026-12-11"},
   "decision-signal-provenance": {"datePublished":"2026-07-25","dateModified":"2026-07-26"},
   "desktop-app": {"datePublished":"2026-03-11","dateModified":"2026-12-09"},
   "documentation": {"datePublished":"2026-03-11","dateModified":"2026-10-25"},
