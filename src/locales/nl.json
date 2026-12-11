@@ -1821,7 +1821,7 @@
       "noCountry": "Geen land op uw locatie. Gebruik Zoeken om een plaats te vinden."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Internetverstoringen</strong> Real-time internetuitval, DDoS-aanvallen en verkeersafwijkingen van wereldwijde netwerkbewaking:<ul><li><strong>Uitval</strong>: Cloudflare Radar uitvalrapporten per land, vergeleken met IODA bereikbaarheidsmetingen</li><li><strong>DDoS</strong>: Volumetrische aanvalsrapporten per protocol en vector</li><li><strong>Afwijkingen</strong>: Ongebruikelijke verkeerspatronen van Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Internetverstoringen</strong> Realtime internetuitval, DDoS-aanvallen en verkeersafwijkingen van wereldwijd netwerktoezicht:<ul><li><strong>Uitval</strong>: Cloudflare Radar-uitvalrapporten per land, vergeleken met IODA-bereikbaarheidsmetingen indien beschikbaar</li><li><strong>DDoS</strong>: Rapporten van volumetrische aanvallen per protocol en vector</li><li><strong>Afwijkingen</strong>: Ongebruikelijke verkeerspatronen van Cloudflare Radar</li></ul>",
       "noOutages": "Geen actieve storingen gedetecteerd",
       "noDdos": "Geen DDoS-gegevens beschikbaar",
       "noAnomalies": "Geen verkeersafwijkingen gedetecteerd",
@@ -1846,12 +1846,12 @@
           "partial": "IODA ziet alleen een kleine daling",
           "regional": "Regionale uitval; IODA meet het gehele land",
           "iodaOnly": "IODA ziet een daling die Cloudflare Radar niet rapporteert",
-          "unmeasured": "IODA meet dit land niet"
+          "unmeasured": "IODA heeft geen actuele meting voor dit land"
         },
         "ratio": "Bereikbaarheid {{pct}}% van de 28-daagse mediaan",
         "allNormal": "IODA leest alle {{count}} gemeten landen als bereikbaar",
         "noneInFocus": "Geen IODA of Radar verstoring in de gefocuste landen",
-        "caveat": "IODA vergelijkt de laatste 90 minuten van elk land met zijn 28-daagse mediaan. Een uitval die weken duurt, wordt de norm en leest als normaal.",
+        "caveat": "IODA vergelijkt de huidige metingen van elk land met de mediaan van 28 dagen. Een uitval die weken duurt, wordt de basis en wordt als normaal gelezen.",
         "attribution": "Bron: IODA, Georgia Tech · bijgewerkt {{time}}"
       }
     },

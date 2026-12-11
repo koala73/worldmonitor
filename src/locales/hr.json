@@ -2527,7 +2527,7 @@
       "byProtocol": "Protokol napada",
       "byVector": "Vektor napada",
       "topTargets": "Zemlje s najviše ciljeva",
-      "infoTooltip": "<strong>Prekidi interneta</strong> Ispadi interneta u realnom vremenu, DDoS napadi i anomalije prometa iz globalne nadzore mreže:<ul><li><strong>Ispadi</strong>: Izvještaji o ispadima Cloudflare Radar po zemlji, uspoređeni s IODA mjerenjima dostižnosti</li><li><strong>DDoS</strong>: Izvještaji o volumetrijskim napadima po protokolu i vektoru</li><li><strong>Anomalije</strong>: Neobični obrasci prometa iz Cloudflare Radara</li></ul>",
+      "infoTooltip": "<strong>Prekidi interneta</strong> Prekidi interneta u stvarnom vremenu, DDoS napadi i anomalije prometa iz globalnog nadzora mreže:<ul><li><strong>Prekidi</strong>: Izvještaji o prekidima iz Cloudflare Radara po zemlji, uspoređeni s mjerenjima dostupnosti iz IODA-e kada su dostupni podaci</li><li><strong>DDoS</strong>: Izvještaji o volumetrijskim napadima po protokolu i vektoru</li><li><strong>Anomalije</strong>: Neobični uzorci prometa iz Cloudflare Radara</li></ul>",
       "ioda": {
         "title": "Cloudflare Radar vs IODA",
         "radarNationwide": "Radar: cijela zemlja",
@@ -2546,12 +2546,12 @@
           "partial": "IODA vidi samo mali pad",
           "regional": "Regionalni ispad; IODA mjeri cijelu zemlju",
           "iodaOnly": "IODA vidi pad koji Cloudflare Radar ne prijavljuje",
-          "unmeasured": "IODA ne mjeri ovu zemlju"
+          "unmeasured": "IODA nema trenutnog očitanja za ovu zemlju"
         },
         "ratio": "Dostižnost {{pct}}% od medijana od 28 dana",
         "allNormal": "IODA čita sve {{count}} izmjerene zemlje kao dostižne",
         "noneInFocus": "Nema IODA ili Radar prekida u fokusirane zemlje",
-        "caveat": "IODA uspoređuje zadnjih 90 minuta svake zemlje s njezinim medijanom od 28 dana. Gašenje koje traje tjednima postaje bazna linija i čita se kao normalno.",
+        "caveat": "IODA uspoređuje najnovija očitanja svake zemlje s njezinim 28-dnevnim medijanom. Gašenje koje traje tjednima postaje osnovna vrijednost i čita se kao normalno.",
         "attribution": "Izvor: IODA, Georgia Tech · ažurirano {{time}}"
       }
     },

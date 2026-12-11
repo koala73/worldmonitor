@@ -165,9 +165,13 @@ export function rawSignalsUrl(countryCode, datasource, nowMs) {
   return `${IODA_API_BASE}/signals/raw/country/${encodeURIComponent(countryCode)}?${params}`;
 }
 
-/** Round a ratio for publishing. Bands were already decided on the raw value. */
+/**
+ * Truncate a ratio for publishing. Bands were already decided on the raw value;
+ * rounding could carry 0.94996 up to 0.95, which reads as normal beside a
+ * degraded badge, and truncating never crosses a threshold.
+ */
 function publishRatio(ratio) {
-  return Number.isFinite(ratio) ? Math.round(ratio * 10_000) / 10_000 : 0;
+  return Number.isFinite(ratio) ? Math.floor(ratio * 10_000) / 10_000 : 0;
 }
 
 /**

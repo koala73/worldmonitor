@@ -16,7 +16,9 @@ import {
 import {
   MIN_MEASURED_SHARE,
   declareRecords,
+  IODA_ACTIVATION_KEY,
   fetchIodaConnectivity,
+  markIodaActivated,
   validate,
 } from '../scripts/seed-ioda-connectivity.mjs';
 
@@ -137,6 +139,20 @@ describe('IODA worse-of-two rule', () => {
     assert.equal(record.bgp.ratio, 0);
     assert.equal(record.bgp.reason, 'stale');
   });
+
+  it('never publishes a ratio that rounds up across its band threshold', () => {
+    for (const [raw, threshold] of [[0.94996, 0.95], [0.79996, 0.8], [0.49996, 0.5]]) {
+      const record = buildCountryRecord('TD', 'Chad', {
+        'ping-slash24': { band: bandForRatio(raw), ratio: raw, latestAt: 5, points: 40, reason: '' },
+      });
+      assert.ok(record.activeProbing.ratio < threshold, `${raw} published as ${record.activeProbing.ratio}`);
+      assert.equal(bandForRatio(record.activeProbing.ratio), record.activeProbing.band);
+    }
+    const exact = buildCountryRecord('TD', 'Chad', {
+      'ping-slash24': { band: 'normal', ratio: 0.95, latestAt: 5, points: 40, reason: '' },
+    });
+    assert.equal(exact.activeProbing.ratio, 0.95);
+  });
 });
 
 describe('IODA Afghanistan shutdown fixture (2025-09-30)', () => {
@@ -234,6 +250,23 @@ describe('IODA seeder fetch', () => {
     assert.equal(error.preservableFetchFailure, true);
     const source = readFileSync(new URL('../scripts/seed-ioda-connectivity.mjs', import.meta.url), 'utf8');
     assert.match(source, /allowPreservedFetchFailure: true/);
+  });
+
+  it('retries the activation marker and fails the run if it never lands', async () => {
+    const calls = [];
+    let failures = 1;
+    const flaky = async (_url, _token, command) => {
+      calls.push(command);
+      if (failures-- > 0) throw new Error('redis blip');
+      return 'OK';
+    };
+    await markIodaActivated('u', 't', { command: flaky, delayMs: 0 });
+    assert.deepEqual(calls.at(-1), ['SET', IODA_ACTIVATION_KEY, '1']);
+    assert.equal(calls.length, 2);
+
+    const down = async () => { throw new Error('redis down'); };
+    await assert.rejects(markIodaActivated('u', 't', { command: down, delayMs: 0 }), /redis down/,
+      'a swallowed failure would leave health soft after the payload expires');
   });
 
   it('treats an IODA error body as a failed request', async () => {

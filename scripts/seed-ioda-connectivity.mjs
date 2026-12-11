@@ -23,6 +23,7 @@ import {
   redisCommand,
   allSettledWithConcurrency,
   markPreservableFetchFailure,
+  withRetry,
 } from './_seed-utils.mjs';
 import {
   IODA_DATASOURCES,
@@ -103,6 +104,16 @@ export function declareRecords(data) {
   return Number.isFinite(data?.measuredCount) ? data.measuredCount : 0;
 }
 
+/**
+ * Set the permanent marker that turns health from EMPTY_ON_DEMAND into a real
+ * alarm. A failure fails the run rather than being swallowed: if the producer
+ * then stopped, the payload would expire with no marker and health would stay
+ * quiet about the outage. The next run repairs it.
+ */
+export async function markIodaActivated(url, token, { command = redisCommand, delayMs = 1000 } = {}) {
+  await withRetry(() => command(url, token, ['SET', IODA_ACTIVATION_KEY, '1']), 2, delayMs);
+}
+
 async function main() {
   loadEnvFile(import.meta.url);
   const { url, token } = getRedisCredentials();
@@ -118,13 +129,7 @@ async function main() {
     allowPreservedFetchFailure: true,
     // The reader ships before the Railway service exists. Health stays soft
     // until this marker is set by the first real publish.
-    afterPublish: async () => {
-      try {
-        await redisCommand(url, token, ['SET', IODA_ACTIVATION_KEY, '1']);
-      } catch (error) {
-        console.warn(`  IODA activation marker write failed: ${error.message}`);
-      }
-    },
+    afterPublish: () => markIodaActivated(url, token),
   });
 }
 

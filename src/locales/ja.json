@@ -2227,7 +2227,7 @@
       "noCountry": "現在地に国がありません。検索で場所を探してください。"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>インターネット遮断</strong> グローバルネットワーク監視による、リアルタイムのインターネット障害、DDoS攻撃、トラフィック異常：<ul><li><strong>障害</strong>: Cloudflare Radarの国別障害レポート、IODA到達可能性測定との比較</li><li><strong>DDoS</strong>: プロトコルとベクトル別の容積型攻撃レポート</li><li><strong>異常</strong>: Cloudflare Radarによる異常なトラフィックパターン</li></ul>",
+      "infoTooltip": "<strong>インターネット障害</strong> グローバルネットワーク監視からのリアルタイムインターネット停止、DDoS攻撃、トラフィック異常:<ul><li><strong>停止</strong>: Cloudflare Radarによる国別停止報告、IODAデータが利用可能な場合はIODA到達可能性測定との比較</li><li><strong>DDoS</strong>: プロトコルおよびベクトル別の容量型攻撃報告</li><li><strong>異常</strong>: Cloudflare Radarからの異常なトラフィックパターン</li></ul>",
       "noOutages": "アクティブな障害は検出されていません",
       "noDdos": "DDoSデータは利用不可",
       "noAnomalies": "トラフィック異常は検出されていません",
@@ -2252,12 +2252,12 @@
           "partial": "IODAは小さな低下のみを検知",
           "regional": "地域規模の障害、IODAは全国を測定",
           "iodaOnly": "IODAは低下を検知したが、Cloudflare Radarは報告していない",
-          "unmeasured": "IODAはこの国を測定していない"
+          "unmeasured": "IODAはこの国の現在の測定値を持っていません"
         },
         "ratio": "到達可能性 {{pct}}% (28日中央値比)",
         "allNormal": "IODAは測定対象の{{count}}カ国すべてを到達可能と判定",
         "noneInFocus": "フォーカス対象国にIODAまたはRadarの遮断記録なし",
-        "caveat": "IODAは各国の直近90分間を28日中央値と比較します。数週間続く遮断は基準値になり、正常と判定されます。",
+        "caveat": "IODAは各国の最新読み値を28日間の中央値と比較します。数週間続く停止はベースラインになり、正常と表示されます。",
         "attribution": "出典: IODA, Georgia Tech · 更新 {{time}}"
       }
     },

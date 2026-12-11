@@ -1821,7 +1821,7 @@
       "noCountry": "Inget land på din plats. Använd Sök för att hitta en plats."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Internetavbrott</strong> Realtidsövervakning av internetavbrott, DDoS-attacker och trafikanomalier från globala nätverksövervakning:<ul><li><strong>Avbrott</strong>: Cloudflare Radar-rapporter om avbrott per land, jämfört med IODAs mätningsmöjligheter</li><li><strong>DDoS</strong>: Rapporter om volumetriska attacker efter protokoll och vektor</li><li><strong>Anomalier</strong>: Ovanliga trafikmönster från Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Internetavbrott</strong> Internetavbrott i realtid, DDoS-attacker och trafikanomalier från global nätövervakning:<ul><li><strong>Avbrott</strong>: Cloudflare Radar-rapporter om avbrott per land, jämfört med IODA-mätningar av nåbarhet när IODA-data är tillgängliga</li><li><strong>DDoS</strong>: Rapporter om volymattacker per protokoll och angreppsvektor</li><li><strong>Anomalier</strong>: Ovanliga trafikmönster från Cloudflare Radar</li></ul>",
       "noOutages": "Inga aktiva driftavbrott upptäckta",
       "noDdos": "Ingen DDoS-data tillgänglig",
       "noAnomalies": "Ingen trafikavvikelse upptäckt",
@@ -1846,12 +1846,12 @@
           "partial": "IODA registrerar endast en liten nedgång",
           "regional": "Regionalt avbrott; IODA mäter hela landet",
           "iodaOnly": "IODA registrerar en nedgång som Cloudflare Radar inte rapporterar",
-          "unmeasured": "IODA mäter inte detta land"
+          "unmeasured": "IODA har ingen aktuell mätning för detta land"
         },
         "ratio": "Tillgänglighet {{pct}}% av medianen för 28 dagar",
         "allNormal": "IODA registrerar alla {{count}} mätta länder som tillgängliga",
         "noneInFocus": "Inget IODA- eller Radar-avbrott i de fokuserade länderna",
-        "caveat": "IODA jämför varje lands senaste 90 minuter med dess 28-dagars median. Ett avbrott som varar i veckor blir baslinjen och registreras som normalt.",
+        "caveat": "IODA jämför varje lands senaste mätningar med dess 28-dagars median. Ett avbrott som varar i veckor blir baslinje och läses som normalt.",
         "attribution": "Källa: IODA, Georgia Tech · uppdaterad {{time}}"
       }
     },

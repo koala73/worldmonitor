@@ -2227,7 +2227,7 @@
       "noCountry": "Không có quốc gia tại vị trí của bạn. Dùng Tìm kiếm để tìm địa điểm."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Gián đoạn Internet</strong> Các sự cố mất kết nối, tấn công DDoS và bất thường lưu lượng theo thời gian thực từ giám sát mạng toàn cầu:<ul><li><strong>Mất kết nối</strong>: Báo cáo mất kết nối của Cloudflare Radar theo quốc gia, so sánh với phép đo khả năng tiếp cận của IODA</li><li><strong>DDoS</strong>: Báo cáo tấn công khối lượng lớn theo giao thức và phương thức</li><li><strong>Bất thường</strong>: Các mẫu lưu lượng bất thường từ Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Gián đoạn Internet</strong> Các sự cố mất kết nối internet, tấn công DDoS và bất thường lưu lượng theo thời gian thực từ giám sát mạng toàn cầu:<ul><li><strong>Sự cố</strong>: Báo cáo mất kết nối từ Cloudflare Radar theo quốc gia, được so sánh với các phép đo khả năng tiếp cận của IODA khi có dữ liệu IODA</li><li><strong>DDoS</strong>: Báo cáo tấn công khối lượng lớn theo giao thức và vector</li><li><strong>Bất thường</strong>: Các mô hình lưu lượng bất thường từ Cloudflare Radar</li></ul>",
       "noOutages": "Không phát hiện sự cố hoạt động",
       "noDdos": "Không có dữ liệu DDoS",
       "noAnomalies": "Không phát hiện bất thường lưu lượng",
@@ -2252,12 +2252,12 @@
           "partial": "IODA chỉ thấy một sự suy giảm nhỏ",
           "regional": "Mất kết nối khu vực; IODA đo toàn bộ quốc gia",
           "iodaOnly": "IODA phát hiện sự suy giảm mà Cloudflare Radar không báo cáo",
-          "unmeasured": "IODA không đo quốc gia này"
+          "unmeasured": "IODA hiện không có số đo cho quốc gia này"
         },
         "ratio": "Khả năng tiếp cận {{pct}}% so với trung vị 28 ngày",
         "allNormal": "IODA cho thấy tất cả {{count}} quốc gia được đo đều có thể tiếp cận",
         "noneInFocus": "Không có gián đoạn IODA hoặc Radar ở các quốc gia được chọn",
-        "caveat": "IODA so sánh 90 phút gần nhất của mỗi quốc gia với trung vị 28 ngày của quốc gia đó. Một đợt cắt mạng kéo dài nhiều tuần sẽ trở thành đường cơ sở và được hiển thị là bình thường.",
+        "caveat": "IODA so sánh các số đo mới nhất của mỗi quốc gia với trung vị 28 ngày của nó. Một vụ ngừng hoạt động kéo dài nhiều tuần trở thành đường cơ sở và được đọc là bình thường.",
         "attribution": "Nguồn: IODA, Georgia Tech · cập nhật {{time}}"
       }
     },

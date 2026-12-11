@@ -2240,7 +2240,7 @@
       "noCountry": "Konumunuzda ülke yok. Bir yer bulmak için Ara'yı kullanın."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>İnternet Kesintileri</strong> Küresel ağ izlemesinden gerçek zamanlı internet kesintileri, DDoS saldırıları ve trafik anomalileri:<ul><li><strong>Kesintiler</strong>: Ülkeye göre Cloudflare Radar kesinti raporları, IODA ulaşılabilirlik ölçümleriyle karşılaştırılmış</li><li><strong>DDoS</strong>: Protokol ve vektöre göre hacimsel saldırı raporları</li><li><strong>Anomaliler</strong>: Cloudflare Radar'dan alışılmadık trafik desenleri</li></ul>",
+      "infoTooltip": "<strong>İnternet Kesintileri</strong> Küresel ağ izlemesinden gerçek zamanlı internet kesintileri, DDoS saldırıları ve trafik anomalileri:<ul><li><strong>Kesintiler</strong>: Ülkeye göre Cloudflare Radar kesinti raporları, IODA verisi mevcut olduğunda IODA erişilebilirlik ölçümleriyle karşılaştırılmıştır</li><li><strong>DDoS</strong>: Protokol ve vektöre göre hacimsel saldırı raporları</li><li><strong>Anomaliler</strong>: Cloudflare Radar'dan alışılmadık trafik desenleri</li></ul>",
       "noOutages": "Aktif kesinti tespit edilmedi",
       "noDdos": "DDoS verisi mevcut değil",
       "noAnomalies": "Trafik anomalisi tespit edilmedi",
@@ -2265,12 +2265,12 @@
           "partial": "IODA sadece küçük bir düşüş görüyor",
           "regional": "Bölgesel kesinti; IODA tüm ülkeyi ölçüyor",
           "iodaOnly": "IODA bir düşüş görüyor ama Cloudflare Radar bunu raporlamıyor",
-          "unmeasured": "IODA bu ülkeyi ölçmüyor"
+          "unmeasured": "IODA'nın bu ülke için güncel bir ölçümü yok"
         },
-        "ratio": "Ulaşılabilirlik 28 günlük ortalamanın %{{pct}}'i",
+        "ratio": "Ulaşılabilirlik 28 günlük medyanın %{{pct}}'i",
         "allNormal": "IODA {{count}} ölçülen ülkenin tümünü ulaşılabilir olarak okuyor",
         "noneInFocus": "Odak ülkelerde IODA veya Radar kesintisi yok",
-        "caveat": "IODA her ülkenin son 90 dakikasını 28 günlük ortalamasıyla karşılaştırır. Haftalar süren bir kesinti temel seviyeye dönüşür ve normal olarak görünür.",
+        "caveat": "IODA her ülkenin son ölçümlerini 28 günlük medyan değeriyle karşılaştırır. Haftalar süren bir kapanma taban çizgisi haline gelir ve normal olarak görünür.",
         "attribution": "Kaynak: IODA, Georgia Tech · güncelleme {{time}}"
       }
     },

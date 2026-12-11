@@ -2266,7 +2266,7 @@
       "reloadNow": "Načíst znovu"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Přerušení internetu</strong> Výpadky internetu v reálném čase, DDoS útoky a anomálie v provozu ze globálního monitorování sítě:<ul><li><strong>Výpadky</strong>: Zprávy o výpadcích Cloudflare Radar podle zemí, porovnané s měřeními dosažitelnosti IODA</li><li><strong>DDoS</strong>: Zprávy o objemových útocích podle protokolu a vektoru</li><li><strong>Anomálie</strong>: Neobvyklé vzorce provozu z Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Přerušení internetu</strong> Výpadky internetu v reálném čase, DDoS útoky a anomálie v přenosech z globálního monitorování sítě:<ul><li><strong>Výpadky</strong>: Hlášení výpadků Cloudflare Radar podle zemí, porovnána s měřeními dosažitelnosti IODA, pokud jsou dostupná data IODA</li><li><strong>DDoS</strong>: Hlášení objemových útoků podle protokolu a vektoru</li><li><strong>Anomálie</strong>: Neobvyklé vzory přenosů z Cloudflare Radar</li></ul>",
       "noOutages": "Nejsou zjištěny aktivní výpadky",
       "noDdos": "Nejsou k dispozici údaje o DDoS",
       "noAnomalies": "Nejsou zjištěny anomálie v provozu",
@@ -2291,12 +2291,12 @@
           "partial": "IODA vidí pouze malý pokles",
           "regional": "Regionální výpadek; IODA měří celou zemi",
           "iodaOnly": "IODA vidí pokles, který Cloudflare Radar nehlásí",
-          "unmeasured": "IODA tuto zemi neměří"
+          "unmeasured": "IODA nemá aktuální měření pro tuto zemi"
         },
         "ratio": "Dosažitelnost {{pct}}% z mediánu za 28 dní",
         "allNormal": "IODA vidí všech {{count}} měřených zemí jako dostupných",
         "noneInFocus": "Žádné přerušení IODA ani Radar v zaměřených zemích",
-        "caveat": "IODA porovnává posledních 90 minut každé země s jejím mediánem za 28 dní. Výpadek trvající týdny se stane základní linií a čte se jako normální.",
+        "caveat": "IODA porovnává nejnovější měření každé země s jejím mediánem za 28 dní. Výpadek trvající týdny se stane základní linií a zobrazí se jako normální.",
         "attribution": "Zdroj: IODA, Georgia Tech · aktualizováno {{time}}"
       }
     },

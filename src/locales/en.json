@@ -2632,7 +2632,7 @@
       "byProtocol": "Attack Protocol",
       "byVector": "Attack Vector",
       "topTargets": "Top Target Countries",
-      "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: Cloudflare Radar outage reports by country, compared with IODA reachability measurements</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: Cloudflare Radar outage reports by country, compared with IODA reachability measurements when IODA data is available</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>",
       "ioda": {
         "title": "Cloudflare Radar vs IODA",
         "radarNationwide": "Radar: nationwide",
@@ -2651,12 +2651,12 @@
           "partial": "IODA sees only a small drop",
           "regional": "Regional outage; IODA measures the whole country",
           "iodaOnly": "IODA sees a drop that Cloudflare Radar does not report",
-          "unmeasured": "IODA does not measure this country"
+          "unmeasured": "IODA has no current reading for this country"
         },
         "ratio": "Reachability {{pct}}% of the 28-day median",
         "allNormal": "IODA reads all {{count}} measured countries as reachable",
         "noneInFocus": "No IODA or Radar disruption in the focused countries",
-        "caveat": "IODA compares each country's last 90 minutes with its 28-day median. A shutdown that lasts for weeks becomes the baseline and reads as normal.",
+        "caveat": "IODA compares each country's latest readings with its 28-day median. A shutdown that lasts for weeks becomes the baseline and reads as normal.",
         "attribution": "Source: IODA, Georgia Tech · updated {{time}}"
       }
     },

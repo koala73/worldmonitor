@@ -2253,7 +2253,7 @@
       "noCountry": "Aucun pays à votre position. Utilisez Recherche pour trouver un lieu."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Perturbations Internet</strong> Pannes internet en temps réel, attaques DDoS et anomalies de trafic provenant de la surveillance mondiale du réseau :<ul><li><strong>Pannes</strong> : rapports de pannes Cloudflare Radar par pays, comparés avec les mesures de joignabilité IODA</li><li><strong>DDoS</strong> : rapports d'attaques volumétriques par protocole et vecteur</li><li><strong>Anomalies</strong> : modèles de trafic inhabituels détectés par Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Perturbations Internet</strong> Pannes internet en temps réel, attaques DDoS et anomalies de trafic provenant de la surveillance du réseau mondial :<ul><li><strong>Pannes</strong> : Rapports de pannes Cloudflare Radar par pays, comparés aux mesures de disponibilité IODA si les données IODA sont disponibles</li><li><strong>DDoS</strong> : Rapports d'attaques volumétriques par protocole et vecteur</li><li><strong>Anomalies</strong> : Modèles de trafic inhabituels provenant de Cloudflare Radar</li></ul>",
       "noOutages": "Aucune panne active détectée",
       "noDdos": "Aucune donnée DDoS disponible",
       "noAnomalies": "Aucune anomalie de trafic détectée",
@@ -2278,12 +2278,12 @@
           "partial": "IODA détecte une légère baisse",
           "regional": "Panne régionale ; IODA mesure l'ensemble du pays",
           "iodaOnly": "IODA détecte une baisse que Cloudflare Radar ne signale pas",
-          "unmeasured": "IODA ne mesure pas ce pays"
+          "unmeasured": "IODA n'a pas de lecture actuelle pour ce pays"
         },
         "ratio": "Joignabilité {{pct}}% de la médiane sur 28 jours",
         "allNormal": "IODA considère les {{count}} pays mesurés comme joignables",
         "noneInFocus": "Aucune perturbation IODA ou Radar dans les pays sélectionnés",
-        "caveat": "IODA compare les 90 dernières minutes de chaque pays avec sa médiane sur 28 jours. Une coupure qui dure plusieurs semaines devient la ligne de base et s'affiche comme normale.",
+        "caveat": "IODA compare les dernières lectures de chaque pays avec sa médiane sur 28 jours. Une panne qui dure pendant des semaines devient la ligne de base et s'affiche comme normale.",
         "attribution": "Source : IODA, Georgia Tech · mise à jour {{time}}"
       }
     },

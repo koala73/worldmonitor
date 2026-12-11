@@ -2253,7 +2253,7 @@
       "noCountry": "Nessun paese nella tua posizione. Usa Cerca per trovare un luogo."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Interruzioni Internet</strong> Interruzioni internet in tempo reale, attacchi DDoS e anomalie del traffico dal monitoraggio della rete globale:<ul><li><strong>Interruzioni</strong>: rapporti di interruzione di Cloudflare Radar per paese, confrontati con le misurazioni di raggiungibilità di IODA</li><li><strong>DDoS</strong>: rapporti di attacchi volumetrici per protocollo e vettore</li><li><strong>Anomalie</strong>: modelli di traffico insoliti da Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Interruzioni Internet</strong> Interruzioni internet in tempo reale, attacchi DDoS e anomalie del traffico dal monitoraggio della rete globale:<ul><li><strong>Interruzioni</strong>: rapporti di interruzione di Cloudflare Radar per paese, confrontati con le misurazioni di raggiungibilità IODA quando i dati IODA sono disponibili</li><li><strong>DDoS</strong>: rapporti di attacchi volumetrici per protocollo e vettore</li><li><strong>Anomalie</strong>: pattern di traffico insoliti da Cloudflare Radar</li></ul>",
       "noOutages": "Nessuna interruzione attiva rilevata",
       "noDdos": "Nessun dato DDoS disponibile",
       "noAnomalies": "Nessuna anomalia di traffico rilevata",
@@ -2278,12 +2278,12 @@
           "partial": "IODA registra solo un calo minore",
           "regional": "Interruzione regionale; IODA misura l'intero paese",
           "iodaOnly": "IODA registra un calo che Cloudflare Radar non segnala",
-          "unmeasured": "IODA non misura questo paese"
+          "unmeasured": "IODA non ha una lettura attuale per questo paese"
         },
         "ratio": "Raggiungibilità {{pct}}% della mediana di 28 giorni",
         "allNormal": "IODA registra tutti i {{count}} paesi misurati come raggiungibili",
         "noneInFocus": "Nessuna interruzione IODA o Radar nei paesi focalizzati",
-        "caveat": "IODA confronta gli ultimi 90 minuti di ogni paese con la sua mediana di 28 giorni. Un'interruzione che dura settimane diventa il baseline e si legge come normale.",
+        "caveat": "IODA confronta le letture più recenti di ciascun paese con la sua mediana dei 28 giorni. Un'interruzione che dura per settimane diventa la base di riferimento e viene letta come normale.",
         "attribution": "Fonte: IODA, Georgia Tech · aggiornato {{time}}"
       }
     },

@@ -3,8 +3,8 @@
  * All IODA API calls happen in scripts/seed-ioda-connectivity.mjs on Railway.
  *
  * An absent key answers with no countries and fetchedAt 0, which the panel
- * reads as "no IODA data", not "every country normal". A Redis read error is a
- * 503 so the client keeps its last good copy.
+ * reads as "no IODA data", not "every country normal". A Redis read error on
+ * either key is a 503 so the client keeps its last good copy.
  */
 
 import {
@@ -16,7 +16,7 @@ import {
   type ListInternetConnectivityResponse,
 } from '../../../../src/generated/server/worldmonitor/infrastructure/v1/service_server';
 
-import { getCachedJson, logCacheReadError, readCachedJson } from '../../../_shared/redis';
+import { logCacheReadError, readCachedJson } from '../../../_shared/redis';
 
 const SEED_CACHE_KEY = 'infra:ioda-connectivity:v1';
 // runSeed advances this clock only after a publish, so it is the list's real age.
@@ -56,18 +56,21 @@ export async function listInternetConnectivity(
 ): Promise<ListInternetConnectivityResponse> {
   const [cached, seedMeta] = await Promise.all([
     readCachedJson(SEED_CACHE_KEY, true),
-    getCachedJson(SEED_META_KEY, true) as Promise<{ fetchedAt?: number } | null>,
+    readCachedJson(SEED_META_KEY, true),
   ]);
-  if (cached.status === 'error') {
-    logCacheReadError(SEED_CACHE_KEY, cached.error);
-    throw new ApiError(503, 'Internet connectivity cache unavailable', '');
+  for (const [key, read] of [[SEED_CACHE_KEY, cached], [SEED_META_KEY, seedMeta]] as const) {
+    if (read.status === 'error') {
+      logCacheReadError(key, read.error);
+      throw new ApiError(503, 'Internet connectivity cache unavailable', '');
+    }
   }
   const data = cached.status === 'hit' ? cached.value as { countries?: unknown } | null : null;
   if (!data || !Array.isArray(data.countries)) return { countries: [], fetchedAt: 0 };
 
   const countries = data.countries.map(toCountry).filter((c): c is CountryConnectivity => c !== null);
   const target = req.country?.toUpperCase();
-  const fetchedAt = Number.isFinite(seedMeta?.fetchedAt) ? Number(seedMeta?.fetchedAt) : 0;
+  const meta = seedMeta.status === 'hit' ? seedMeta.value as { fetchedAt?: unknown } | null : null;
+  const fetchedAt = Number.isFinite(meta?.fetchedAt) ? Number(meta?.fetchedAt) : 0;
   return {
     countries: target ? countries.filter((c) => c.countryCode === target) : countries,
     fetchedAt,

@@ -8,6 +8,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { initTestI18n } from './helpers/i18n.mts';
 import { InternetDisruptionsPanel } from '@/components/InternetDisruptionsPanel';
 import type { InternetOutage } from '@/types';
+import type { ResolvedScope } from '@/services/tab-focus';
+import { resolveScope } from '../../shared/tab-scope-resolve';
 import type {
   CountryConnectivity,
   ListInternetDdosAttacksResponse,
@@ -154,7 +156,7 @@ describe('InternetDisruptionsPanel Radar vs IODA (#12367)', () => {
     id: `${country}-${severity}`, title: `Internet disruption in ${country}`, link: '', description: '',
     pubDate: new Date(Date.parse('2026-12-10T08:00:00Z')), country, lat: 0, lon: 0, severity, categories: [],
   });
-  const signal = (band: string, ratio: number) => ({ band, ratio, latestAt: 1, reason: '' });
+  const signal = (band: string, ratio: number) => ({ band, ratio, latestAt: Date.now(), reason: '' });
   const country = (countryCode: string, countryName: string, band: string, probing: number, bgp: number): CountryConnectivity => ({
     countryCode, countryName, band,
     activeProbing: signal(probing < 0.95 ? band : 'normal', probing),
@@ -189,6 +191,18 @@ describe('InternetDisruptionsPanel Radar vs IODA (#12367)', () => {
     // The Radar rows themselves are unchanged.
     expect(badges(rowFor('Iran'))).toEqual(['NATIONWIDE', '⚡ LIVE']);
     expect(el().textContent).toContain('A shutdown that lasts for weeks becomes the baseline');
+  });
+
+  it('keeps IODA rows hidden by focus revealable when Radar has no outages', () => {
+    const scope = { countries: ['IR'], neighbours: false };
+    panel.applyScope({ scope, ...resolveScope(scope) } as ResolvedScope);
+    panel.setOutages([]);
+    panel.setConnectivity({ fetchedAt: Date.now(), countries: [country('YE', 'Yemen', 'outage', 1, 0.7)] });
+    expect(sourceRow('YE')).toBeNull();
+    const showAll = el().querySelector<HTMLButtonElement>('[data-scope-strip] button[data-scope-action="show-all"]');
+    expect(showAll, 'a hidden IODA-only row needs a Show all control').not.toBeNull();
+    showAll!.click();
+    expect(sourceRow('YE')).not.toBeNull();
   });
 
   it('never shows 95% beside a degraded band', () => {

@@ -2510,7 +2510,7 @@
       "byProtocol": "Támadási Protokoll",
       "byVector": "Támadási Vektor",
       "topTargets": "Fő Célország",
-      "infoTooltip": "<strong>Internetkimaradások</strong> Valós idejű internetkimaradások, DDoS-támadások és forgalmi anomáliák a globális hálózatmonitorozásból:<ul><li><strong>Kimaradások</strong>: Cloudflare Radar kimaradásjelentések országonként, összehasonlítva az IODA elérhetőségi mérésével</li><li><strong>DDoS</strong>: Volumetrikus támadásjelentések protokoll és vektor szerint</li><li><strong>Anomáliák</strong>: Szokatlan forgalomminták a Cloudflare Radarból</li></ul>",
+      "infoTooltip": "<strong>Internetkimaradások</strong> Valós idejű internetkimaradások, DDoS-támadások és forgalmi anomáliák a globális hálózatmonitorozásból:<ul><li><strong>Kimaradások</strong>: Cloudflare Radar kimaradási jelentések országonként, összehasonlítva az IODA elérhető mérésekkel, ha IODA adatok elérhetők</li><li><strong>DDoS</strong>: Volumetrikus támadási jelentések protokoll és vektor szerint</li><li><strong>Anomáliák</strong>: Szokatlan forgalmi minták a Cloudflare Radarból</li></ul>",
       "ioda": {
         "title": "Cloudflare Radar vs IODA",
         "radarNationwide": "Radar: országszerte",
@@ -2529,12 +2529,12 @@
           "partial": "Az IODA csak egy kis esést lát",
           "regional": "Regionális kimaradás; az IODA az egész országot méri",
           "iodaOnly": "Az IODA egy esést lát, amelyet a Cloudflare Radar nem jelez",
-          "unmeasured": "Az IODA nem méri ezt az országot"
+          "unmeasured": "Az IODA-nak nincs aktuális leolvasása ehhez az országhoz"
         },
         "ratio": "Elérhetőség {{pct}}% a 28 napos mediánhoz képest",
         "allNormal": "Az IODA az összes {{count}} mért országot elérhetőnek észleli",
         "noneInFocus": "Nincs IODA vagy Radar kimaradás a kijelölt országokban",
-        "caveat": "Az IODA az egyes országok utolsó 90 percét hasonlítja össze azok 28 napos mediánjával. Egy több hetes leállás az alaptartománnyá válik és normálisnak mutatkozik.",
+        "caveat": "Az IODA az egyes országok legújabb leolvasásait összehasonlítja a 28 napos mediánjával. Ha egy leállás hetekig tart, az alaptervvé válik és normálisnak mutatkozik.",
         "attribution": "Forrás: IODA, Georgia Tech · frissítve: {{time}}"
       }
     },

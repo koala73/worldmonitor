@@ -20,10 +20,10 @@ const payload = {
   watchlistSize: 3,
 };
 
-function useRedis(fixtures: Record<string, unknown>, fail = false) {
+function useRedis(fixtures: Record<string, unknown>, fail: boolean | ((url: string) => boolean) = false) {
   const fake = createRedisFetch(fixtures);
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (fail) throw new Error('redis down');
+    if (typeof fail === 'function' ? fail(String(input)) : fail) throw new Error('redis down');
     return fake.fetchImpl(input, init);
   }) as typeof fetch;
 }
@@ -69,6 +69,13 @@ describe('ListInternetConnectivity', () => {
     t.mock.method(console, 'warn', () => {});
     t.mock.method(console, 'error', () => {});
     useRedis({}, true);
+    await assert.rejects(listInternetConnectivity(ctx, { country: '' }), (err: { statusCode?: number }) => err.statusCode === 503);
+  });
+
+  it('fails with 503 when only the publish-time read errors, rather than serving fetchedAt 0', async (t) => {
+    t.mock.method(console, 'warn', () => {});
+    t.mock.method(console, 'error', () => {});
+    useRedis({ 'infra:ioda-connectivity:v1': payload }, (url) => url.includes('seed-meta'));
     await assert.rejects(listInternetConnectivity(ctx, { country: '' }), (err: { statusCode?: number }) => err.statusCode === 503);
   });
 });

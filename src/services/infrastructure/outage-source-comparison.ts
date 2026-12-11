@@ -12,7 +12,7 @@ import type { CountryConnectivity } from '@/generated/client/worldmonitor/infras
 import type { InternetOutage } from '@/types';
 
 export type IodaBand = 'normal' | 'degraded' | 'outage' | 'blackout';
-/** `unmeasured`: off the IODA watchlist, or IODA could not read it. */
+/** `unmeasured`: off the IODA watchlist, IODA could not read it, or the reading has expired. */
 export type IodaReading = IodaBand | 'unmeasured';
 /** The strongest live Radar outage in the country. */
 export type RadarReading = 'nationwide' | 'regional' | 'none';
@@ -44,11 +44,21 @@ export interface SourceComparisonRow {
 // Unmeasured sorts below normal; a positive rank means IODA sees a disruption.
 const IODA_RANK: Record<IodaReading, number> = { unmeasured: -1, normal: 0, degraded: 1, outage: 2, blackout: 3 };
 const isDisrupted = (reading: IodaReading): boolean => IODA_RANK[reading] > 0;
+/**
+ * The scorer's own staleness limit (scripts/lib/ioda-connectivity.mjs
+ * MAX_READING_AGE_MS). A reading older than this, kept by the cache while
+ * refreshes fail, describes the past and must not contradict a live outage.
+ */
+export const IODA_MAX_READING_AGE_MS = 6 * 60 * 60 * 1000;
 const VERDICT_ORDER: Record<SourceVerdict, number> = {
   disagree: 0, agree: 1, partial: 2, 'ioda-only': 3, unmeasured: 4, regional: 5,
 };
 
-function iodaReading(country: CountryConnectivity | undefined): IodaReading {
+function iodaReading(country: CountryConnectivity | undefined, nowMs: number): IodaReading {
+  const newest = Math.max(0, ...[country?.activeProbing, country?.bgp]
+    .filter((s) => s && s.band !== 'unknown' && Number.isFinite(s.latestAt))
+    .map((s) => s!.latestAt));
+  if (nowMs - newest > IODA_MAX_READING_AGE_MS) return 'unmeasured';
   const band = country?.band;
   return band === 'normal' || band === 'degraded' || band === 'outage' || band === 'blackout' ? band : 'unmeasured';
 }
@@ -76,12 +86,14 @@ function verdictFor(radar: RadarReading, ioda: IodaReading): SourceVerdict | nul
 /**
  * One row per country that either source flags. Radar contributes only live
  * outages (no end date); IODA contributes degraded, outage and blackout.
- * `codeForName` resolves Radar's country names to ISO codes.
+ * `codeForName` resolves Radar's country names to ISO codes; IODA readings
+ * are judged against `nowMs`.
  */
 export function compareOutageSources(
   outages: InternetOutage[],
   connectivity: CountryConnectivity[],
   codeForName: (name: string) => string | null,
+  nowMs: number,
 ): SourceComparisonRow[] {
   const radarByCode = new Map<string, { name: string; reading: RadarReading }>();
   for (const outage of outages) {
@@ -98,7 +110,7 @@ export function compareOutageSources(
 
   const codes = new Set<string>([...radarByCode.keys()]);
   for (const c of connectivity) {
-    const reading = iodaReading(c);
+    const reading = iodaReading(c, nowMs);
     if (isDisrupted(reading)) codes.add(c.countryCode);
   }
 
@@ -106,7 +118,7 @@ export function compareOutageSources(
   for (const code of codes) {
     const radar = radarByCode.get(code)?.reading ?? 'none';
     const country = iodaByCode.get(code);
-    const ioda = iodaReading(country);
+    const ioda = iodaReading(country, nowMs);
     const verdict = verdictFor(radar, ioda);
     if (!verdict) continue;
     rows.push({

@@ -2227,7 +2227,7 @@
       "noCountry": "您所在位置没有国家。请使用搜索查找地点。"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>互联网中断</strong>来自全球网络监测的实时互联网中断、DDoS攻击和流量异常：<ul><li><strong>中断</strong>：Cloudflare Radar按国家/地区的中断报告，与IODA可达性测量对比</li><li><strong>DDoS</strong>：按协议和攻击方式分类的容量攻击报告</li><li><strong>异常</strong>：Cloudflare Radar检测到的异常流量模式</li></ul>",
+      "infoTooltip": "<strong>互联网中断</strong> 来自全球网络监测的实时互联网停运、DDoS 攻击和流量异常：<ul><li><strong>停运</strong>：Cloudflare Radar 按国家/地区的停运报告，与 IODA 可达性测量进行对比（IODA 数据可用时）</li><li><strong>DDoS</strong>：按协议和向量分类的容量攻击报告</li><li><strong>异常</strong>：来自 Cloudflare Radar 的异常流量模式</li></ul>",
       "noOutages": "未检测到活跃中断",
       "noDdos": "无DDoS数据可用",
       "noAnomalies": "未检测到流量异常",
@@ -2252,12 +2252,12 @@
           "partial": "IODA仅检测到小幅下降",
           "regional": "地区中断；IODA测量的是整个国家/地区",
           "iodaOnly": "IODA检测到下降，但Cloudflare Radar未报告",
-          "unmeasured": "IODA不测量此国家/地区"
+          "unmeasured": "IODA 目前没有该国家/地区的读数"
         },
         "ratio": "可达性为28天中位数的{{pct}}%",
         "allNormal": "IODA显示全部{{count}}个测量国家/地区均可达",
         "noneInFocus": "关注的国家/地区中无IODA或Radar中断",
-        "caveat": "IODA将每个国家/地区的过去90分钟数据与其28天中位数进行对比。持续数周的断网会成为基准线，显示为正常。",
+        "caveat": "IODA 将每个国家/地区的最新读数与其 28 天中位数进行对比。持续数周的断网会成为基线，显示为正常。",
         "attribution": "来源：IODA, Georgia Tech · 更新于{{time}}"
       }
     },

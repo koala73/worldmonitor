@@ -115,14 +115,21 @@ export class InternetDisruptionsPanel extends Panel {
 
   protected render(): void {
     const view = this.scopeFilter.view(this.outages, (o) => countryCodeFromName(o.country));
+    const comparison = this.sourceComparisonRows();
     // The panel and Outages tab counts follow the focus; anomalies are global.
     this.setCount(view.rows.length + this.anomalies.length);
+    // The strip counts both sources: an IODA-only row hidden by focus must stay
+    // revealable when Radar has nothing to hide.
+    const stripCountries = [
+      ...this.outages.map((o) => countryCodeFromName(o.country)),
+      ...(comparison ?? []).filter((row) => row.radar === 'none').map((row) => row.countryCode),
+    ];
     if (this.tab !== 'outages') this.scopeFilter.renderStrip(null, t('focus.filter.tabNotFiltered'));
-    else if (this.outages.length === 0) this.scopeFilter.hideStrip();
-    else this.scopeFilter.renderStrip(view);
+    else if (stripCountries.length === 0) this.scopeFilter.hideStrip();
+    else this.scopeFilter.renderStrip(this.scopeFilter.view(stripCountries, (code) => code));
     const tabs = this.buildTabs(view.rows.length);
     const body = this.tab === 'outages'
-      ? this.buildOutages(view)
+      ? this.buildOutages(view, comparison)
       : this.tab === 'ddos'
         ? this.buildDdos()
         : this.buildAnomalies();
@@ -165,9 +172,9 @@ export class InternetDisruptionsPanel extends Panel {
 
   // ── Tab: Outages ──────────────────────────────────────────────────────────
 
-  private buildOutages(view: ScopeView<InternetOutage>): HTMLElement {
+  private buildOutages(view: ScopeView<InternetOutage>, comparisonRows: SourceComparisonRow[] | null): HTMLElement {
     const radar = this.buildRadarOutages(view);
-    const comparison = this.buildSourceComparison();
+    const comparison = comparisonRows ? this.buildSourceComparison(comparisonRows) : null;
     return comparison ? h('div', { className: 'id-outages' }, radar, comparison) : radar;
   }
 
@@ -209,10 +216,14 @@ export class InternetDisruptionsPanel extends Panel {
   // ── Outages tab: Cloudflare Radar vs IODA ─────────────────────────────────
 
   /** Null until IODA data has been published at least once. */
-  private buildSourceComparison(): HTMLElement | null {
+  private sourceComparisonRows(): SourceComparisonRow[] | null {
     const data = this.connectivity;
     if (!data || !data.fetchedAt || !data.countries.length) return null;
-    const rows = compareOutageSources(this.outages, data.countries, countryCodeFromName);
+    return compareOutageSources(this.outages, data.countries, countryCodeFromName, Date.now());
+  }
+
+  private buildSourceComparison(rows: SourceComparisonRow[]): HTMLElement {
+    const data = this.connectivity!;
     const view = this.scopeFilter.view(rows, (row) => row.countryCode);
     const measured = data.countries.filter((c) => c.band !== 'unknown').length;
     const p = IODA_I18N;
