@@ -23174,9 +23174,6 @@
           "path": "api/story.js"
         },
         {
-          "path": "scripts/ais-relay.cjs"
-        },
-        {
           "path": "scripts/backfill-clerk-users.mjs"
         },
         {
@@ -23295,6 +23292,9 @@
         },
         {
           "path": "scripts/seo-indexnow-submit.mjs"
+        },
+        {
+          "path": "scripts/shared/rss-host-headers.cjs"
         },
         {
           "path": "scripts/syndication-candidates.mjs"

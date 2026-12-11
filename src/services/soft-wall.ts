@@ -1,5 +1,6 @@
 import { toIso2 } from '@/utils/country-codes';
 import { normalizeSoftWallTrigger, type SoftWallTrigger } from '@/services/analytics';
+import { getBeat, normalizeBeatId, type BeatId } from '../../shared/beats';
 
 export type { SoftWallTrigger };
 
@@ -8,16 +9,87 @@ export const SOFT_WALL_INTENT_TTL_MS = 15 * 60 * 1000;
 export const COUNTRY_BRIEF_SOFT_WALL_THRESHOLD = 3;
 export const WORKSPACE_SAVE_TOGGLE_THRESHOLD = 2;
 
+export const WM_BEAT_SOFT_WALL_OPEN_TRIAL = 'wm-beat-soft-wall-open-trial';
+export const WM_BEAT_SOFT_WALL_DISMISSED = 'wm-beat-soft-wall-dismissed';
+
+export interface BeatSoftWallOpenTrialDetail {
+  userId: string;
+  beatId: BeatId;
+}
+
+/**
+ * Canonical mapping from horizontal intelligence dashboard panels to their
+ * flagship beat. Used to attach earned beat soft-walls and record the most
+ * recently engaged beat for Day-0 onboarding pre-selection.
+ */
+export const HORIZONTAL_PANEL_BEATS: Readonly<Record<string, BeatId>> = {
+  // Energy & Oil/Gas
+  'energy-complex': 'energy',
+  energy: 'energy',
+  'oil-inventories': 'energy',
+  'energy-crisis': 'energy',
+  'energy-disruptions': 'energy',
+  'energy-risk-overview': 'energy',
+  'pipeline-status': 'energy',
+  'storage-facility-map': 'energy',
+  'fuel-shortages': 'energy',
+  'grid-disruption-clock': 'energy',
+  // Shipping & Chokepoints
+  'supply-chain': 'shipping',
+  'chokepoint-strip': 'shipping',
+  'hormuz-tracker': 'shipping',
+  'ukmto-incidents': 'shipping',
+  'china-corridors': 'shipping',
+  // Commodities & Supply Chains
+  commodities: 'commodities',
+  'commodities-news': 'commodities',
+  'gold-intelligence': 'commodities',
+  'fao-food-price-index': 'commodities',
+  'fuel-prices': 'commodities',
+  'trade-policy': 'commodities',
+  // Conflict, Military & Airspace
+  'military-correlation': 'conflict',
+  'escalation-correlation': 'conflict',
+  'ucdp-events': 'conflict',
+  'satellite-fires': 'conflict',
+  'strategic-posture': 'conflict',
+  // Cyber & Critical Infrastructure
+  cascade: 'cyber',
+  security: 'cyber',
+  'service-status': 'cyber',
+  // Macro, Rates & Geopolitical Markets
+  economic: 'macro',
+  'macro-signals': 'macro',
+  'macro-tiles': 'macro',
+  'economic-calendar': 'macro',
+  'economic-correlation': 'macro',
+  fsi: 'macro',
+  'yield-curve': 'macro',
+  fx: 'macro',
+  'economic-news': 'macro',
+};
+
+export function getBeatForPanel(panelId: string): BeatId | null {
+  return Object.prototype.hasOwnProperty.call(HORIZONTAL_PANEL_BEATS, panelId)
+    ? (HORIZONTAL_PANEL_BEATS[panelId] ?? null)
+    : null;
+}
+
 const LAST_VIEWED_COUNTRY_KEY = 'wm-soft-wall-last-country-v1';
+const LAST_VIEWED_BEAT_KEY = 'wm-soft-wall-last-beat-v1';
 const BRIEF_OPENS_SESSION_KEY = 'wm-soft-wall-brief-opens-v1';
 const FOLLOW_BAR_DISMISSED_SESSION_KEY = 'wm-soft-wall-follow-bar-dismissed-v1';
 const PENDING_FOLLOW_KEY = 'wm-soft-wall-pending-follow-v1';
+const PENDING_BEAT_FOLLOW_KEY = 'wm-soft-wall-pending-beat-follow-v1';
 const PENDING_ATTRIBUTION_KEY = 'wm-soft-wall-attribution-v1';
 const WORKSPACE_TOGGLES_SESSION_KEY = 'wm-soft-wall-workspace-toggles-v1';
 
-const COOLDOWN_KEYS: Record<'country-brief-3rd' | 'workspace-save', string> = {
+export type CooldownTrigger = 'country-brief-3rd' | 'workspace-save' | 'beat-panel-follow';
+
+const COOLDOWN_KEYS: Record<CooldownTrigger, string> = {
   'country-brief-3rd': 'wm-soft-wall-cooldown-country-brief-3rd-v1',
   'workspace-save': 'wm-soft-wall-cooldown-workspace-save-v1',
+  'beat-panel-follow': 'wm-soft-wall-cooldown-beat-panel-follow-v1',
 };
 
 export interface SoftWallStorage {
@@ -34,6 +106,12 @@ export interface ViewedCountry {
 export interface PendingCountryFollowIntent {
   countryCode: string;
   countryName: string;
+  savedAt: number;
+}
+
+export interface PendingBeatFollowIntent {
+  beatId: BeatId;
+  beatLabel: string;
   savedAt: number;
 }
 
@@ -132,10 +210,24 @@ export function getLastViewedCountry(stores?: SoftWallStores): ViewedCountry | n
   }
 }
 
-const memoryCooldowns = new Map<'country-brief-3rd' | 'workspace-save', number>();
+export function recordBeatPanelViewed(
+  beatId: BeatId,
+  stores?: SoftWallStores,
+): void {
+  const normalized = normalizeBeatId(beatId);
+  if (!normalized) return;
+  safeSet(getSession(stores), LAST_VIEWED_BEAT_KEY, normalized);
+}
+
+export function getLastViewedBeat(stores?: SoftWallStores): BeatId | null {
+  const raw = safeGet(getSession(stores), LAST_VIEWED_BEAT_KEY);
+  return normalizeBeatId(raw);
+}
+
+const memoryCooldowns = new Map<CooldownTrigger, number>();
 
 export function isSoftWallOnCooldown(
-  trigger: 'country-brief-3rd' | 'workspace-save',
+  trigger: CooldownTrigger,
   stores?: SoftWallStores,
 ): boolean {
   const now = getNow(stores);
@@ -152,7 +244,7 @@ export function isSoftWallOnCooldown(
 }
 
 export function markSoftWallCooldown(
-  trigger: 'country-brief-3rd' | 'workspace-save',
+  trigger: CooldownTrigger,
   stores?: SoftWallStores,
 ): void {
   const now = getNow(stores);
@@ -256,6 +348,68 @@ export function consumePendingCountryFollow(
   const intent = readFreshPendingFollow(stores);
   if (!intent) return null;
   safeRemove(getSession(stores), PENDING_FOLLOW_KEY);
+  return intent;
+}
+
+export function capturePendingBeatFollow(
+  beatId: BeatId,
+  stores?: SoftWallStores,
+): boolean {
+  const normalized = normalizeBeatId(beatId);
+  if (!normalized) return false;
+  const beat = getBeat(normalized);
+  const intent: PendingBeatFollowIntent = {
+    beatId: normalized,
+    beatLabel: beat?.label ?? normalized,
+    savedAt: getNow(stores),
+  };
+  safeSet(getSession(stores), PENDING_BEAT_FOLLOW_KEY, JSON.stringify(intent));
+  return true;
+}
+
+function readFreshPendingBeatFollow(stores?: SoftWallStores): PendingBeatFollowIntent | null {
+  const session = getSession(stores);
+  const raw = safeGet(session, PENDING_BEAT_FOLLOW_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PendingBeatFollowIntent>;
+    const normalized = normalizeBeatId(parsed.beatId);
+    const savedAt = typeof parsed.savedAt === 'number' ? parsed.savedAt : NaN;
+    if (!normalized || !Number.isFinite(savedAt)) {
+      safeRemove(session, PENDING_BEAT_FOLLOW_KEY);
+      return null;
+    }
+    if (getNow(stores) - savedAt > SOFT_WALL_INTENT_TTL_MS) {
+      safeRemove(session, PENDING_BEAT_FOLLOW_KEY);
+      return null;
+    }
+    const beat = getBeat(normalized);
+    return {
+      beatId: normalized,
+      beatLabel:
+        typeof parsed.beatLabel === 'string' && parsed.beatLabel.trim()
+          ? parsed.beatLabel.trim()
+          : (beat?.label ?? normalized),
+      savedAt,
+    };
+  } catch {
+    safeRemove(session, PENDING_BEAT_FOLLOW_KEY);
+    return null;
+  }
+}
+
+export function peekPendingBeatFollow(
+  stores?: SoftWallStores,
+): PendingBeatFollowIntent | null {
+  return readFreshPendingBeatFollow(stores);
+}
+
+export function consumePendingBeatFollow(
+  stores?: SoftWallStores,
+): PendingBeatFollowIntent | null {
+  const intent = readFreshPendingBeatFollow(stores);
+  if (!intent) return null;
+  safeRemove(getSession(stores), PENDING_BEAT_FOLLOW_KEY);
   return intent;
 }
 

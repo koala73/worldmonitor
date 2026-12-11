@@ -3,18 +3,24 @@ import assert from 'node:assert/strict';
 import {
   SOFT_WALL_COOLDOWN_MS,
   SOFT_WALL_INTENT_TTL_MS,
+  capturePendingBeatFollow,
   capturePendingCountryFollow,
+  consumePendingBeatFollow,
   consumePendingCountryFollow,
   consumeSoftWallAttribution,
   dismissFollowBarForSession,
+  getBeatForPanel,
+  getLastViewedBeat,
   getLastViewedCountry,
   isFollowBarDismissedForSession,
   isSoftWallOnCooldown,
   markSoftWallCooldown,
   markWorkspaceSavePromptShown,
+  peekPendingBeatFollow,
   peekPendingCountryFollow,
   recordAnonymousCountryBriefOpen,
   recordAnonymousWorkspaceCustomization,
+  recordBeatPanelViewed,
   recordCountryBriefViewed,
   recordSoftWallAttribution,
   type SoftWallStorage,
@@ -223,5 +229,46 @@ describe('earned soft-wall state machine (#12148)', () => {
         delete (globalThis as { localStorage?: unknown }).localStorage;
       }
     }
+  });
+
+  it('maps horizontal panels to flagship beats and ignores unknown or inherited keys', () => {
+    assert.equal(getBeatForPanel('supply-chain'), 'shipping');
+    assert.equal(getBeatForPanel('energy-complex'), 'energy');
+    assert.equal(getBeatForPanel('commodities'), 'commodities');
+    assert.equal(getBeatForPanel('military-correlation'), 'conflict');
+    assert.equal(getBeatForPanel('cascade'), 'cyber');
+    assert.equal(getBeatForPanel('security'), 'cyber');
+    assert.equal(getBeatForPanel('economic'), 'macro');
+    assert.equal(getBeatForPanel('macro-signals'), 'macro');
+    assert.equal(getBeatForPanel('politics'), null);
+    assert.equal(getBeatForPanel('toString'), null);
+    assert.equal(getBeatForPanel('constructor'), null);
+  });
+
+  it('records last viewed beat, pending beat follow TTL, and 7-day beat-panel-follow cooldown', () => {
+    const session = createMemoryStorage();
+    const local = createMemoryStorage();
+    let now = 5_000_000;
+    const stores = { session, local, now: () => now };
+
+    recordBeatPanelViewed('shipping', stores);
+    assert.equal(getLastViewedBeat(stores), 'shipping');
+
+    assert.equal(capturePendingBeatFollow('shipping', stores), true);
+    assert.equal(peekPendingBeatFollow(stores)?.beatId, 'shipping');
+    assert.equal(consumePendingBeatFollow(stores)?.beatId, 'shipping');
+    assert.equal(peekPendingBeatFollow(stores), null);
+
+    // TTL expiry
+    capturePendingBeatFollow('energy', stores);
+    now += SOFT_WALL_INTENT_TTL_MS + 1;
+    assert.equal(peekPendingBeatFollow(stores), null);
+
+    // 7-day cooldown
+    assert.equal(isSoftWallOnCooldown('beat-panel-follow', stores), false);
+    markSoftWallCooldown('beat-panel-follow', stores);
+    assert.equal(isSoftWallOnCooldown('beat-panel-follow', stores), true);
+    now += SOFT_WALL_COOLDOWN_MS + 1;
+    assert.equal(isSoftWallOnCooldown('beat-panel-follow', stores), false);
   });
 });

@@ -81,6 +81,39 @@ describe("followedBeats (Convex)", () => {
     expect(await user.query(api.followedBeats.listBeats, {})).toEqual(["cyber"]);
   });
 
+  test("mergeAnonymousBeats keeps every merged beat during an active digest trial and clamps to 1 once it expires", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("digestTrials", {
+        userId: "user_merge_trial_active",
+        startedAt: now,
+        endsAt: now + 7 * 24 * 60 * 60 * 1000,
+        source: "soft_wall",
+      });
+      await ctx.db.insert("digestTrials", {
+        userId: "user_merge_trial_expired",
+        startedAt: now - 8 * 24 * 60 * 60 * 1000,
+        endsAt: now - 1000,
+        source: "soft_wall",
+      });
+    });
+
+    const active = t.withIdentity({ subject: "user_merge_trial_active" });
+    expect(
+      await active.mutation(api.followedBeats.mergeAnonymousBeats, {
+        beats: ["cyber", "macro", "energy"],
+      }),
+    ).toEqual({ kept: 3, dropped: 0, beats: ["cyber", "macro", "energy"] });
+
+    const expired = t.withIdentity({ subject: "user_merge_trial_expired" });
+    expect(
+      await expired.mutation(api.followedBeats.mergeAnonymousBeats, {
+        beats: ["cyber", "macro", "energy"],
+      }),
+    ).toEqual({ kept: 1, dropped: 2, beats: ["cyber"] });
+  });
+
   test("returns empty list when signed out", async () => {
     const t = convexTest(schema, modules);
     expect(await t.query(api.followedBeats.listBeats, {})).toEqual([]);
@@ -139,5 +172,58 @@ describe("followedBeats (Convex)", () => {
         countries: [],
       }),
     ).resolves.toMatchObject({ enabled: true });
+  });
+
+  test("an active 7-day digest trial lifts the beat cap to all 6 beats, while an expired trial enforces the free 1-beat cap", async () => {
+    const t = convexTest(schema, modules);
+    const trialUser = t.withIdentity({ subject: "user_digest_trial_beats" });
+
+    // Free user follows 1 beat; second beat hits FREE_CAP before trial starts.
+    expect(await trialUser.mutation(api.followedBeats.addBeat, { beat: "energy" })).toEqual({
+      ok: true,
+      beats: ["energy"],
+      count: 1,
+    });
+    expect(await trialUser.mutation(api.followedBeats.addBeat, { beat: "shipping" })).toEqual({
+      ok: false,
+      reason: "FREE_CAP",
+      currentCount: 1,
+      limit: 1,
+    });
+
+    // Active digest trial lifts beat cap to PAID_BEAT_LIMIT (6).
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("digestTrials", {
+        userId: "user_digest_trial_beats",
+        startedAt: now,
+        endsAt: now + 7 * 24 * 60 * 60 * 1000,
+        source: "soft_wall",
+      });
+    });
+
+    expect(await trialUser.mutation(api.followedBeats.addBeat, { beat: "shipping" })).toEqual({
+      ok: true,
+      beats: ["energy", "shipping"],
+      count: 2,
+    });
+
+    // Expired digest trial restores the free 1-beat cap for new additions.
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("digestTrials")
+        .withIndex("by_userId", (q) => q.eq("userId", "user_digest_trial_beats"))
+        .first();
+      if (row) {
+        await ctx.db.patch(row._id, { endsAt: now - 1000 });
+      }
+    });
+
+    expect(await trialUser.mutation(api.followedBeats.addBeat, { beat: "cyber" })).toEqual({
+      ok: false,
+      reason: "FREE_CAP",
+      currentCount: 2,
+      limit: 1,
+    });
   });
 });

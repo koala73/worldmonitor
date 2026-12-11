@@ -366,7 +366,11 @@ export function parseSemaJson(text) {
       const value = row[key];
       const numericIdentifier = (field === 'Item' || field === 'ShipIMONumber')
         && Number.isSafeInteger(value) && value > 0;
-      if (typeof value !== 'string' && !numericIdentifier) throw new Error('SEMA_INVALID_RECORD');
+      // Since 2026-12-10 the export also writes some schedules as numbers
+      // (`1.1`, `2`); String() gives back the published schedule text.
+      const numericSchedule = field === 'Schedule' && typeof value === 'number'
+        && value > 0 && /^\d+(?:\.\d+)?$/.test(String(value));
+      if (typeof value !== 'string' && !numericIdentifier && !numericSchedule) throw new Error('SEMA_INVALID_RECORD');
       fields[field] = String(value).replace(/\s+/g, ' ').trim();
     }
     // The date and duplicate-ID contracts hold for every row, held back or not:

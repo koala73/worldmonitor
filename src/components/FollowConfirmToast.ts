@@ -130,6 +130,22 @@ export function showFollowConfirmToast(options: {
   });
 }
 
+export function showBeatFollowConfirmToast(options: {
+  beatLabel: string;
+  onStartTrial: () => void;
+}): ActionToastHandle {
+  return mountActionToast({
+    className: FOLLOW_CONFIRM_TOAST_CLASS,
+    title: `Following ${options.beatLabel}`,
+    detail: 'Added to your global beats. Want daily Pro briefs & alerts for this beat?',
+    actionLabel: 'Start 7-day Pro Daily Brief',
+    actionName: 'start-trial',
+    dismissAriaLabel: 'Dismiss',
+    autoDismissMs: 12_000,
+    onAction: options.onStartTrial,
+  });
+}
+
 export function dismissFollowConfirmToast(): void {
   activeToasts.get(FOLLOW_CONFIRM_TOAST_CLASS)?.dismiss();
   if (typeof document !== 'undefined') {
