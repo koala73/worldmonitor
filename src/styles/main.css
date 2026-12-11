@@ -19888,6 +19888,8 @@ button.popup-link {
   gap: 3px;
 }
 .id-source-row:hover { background: var(--overlay-light); }
+/* Two badges: keep the country name whole and wrap the badges instead. */
+.id-source-row .id-row-title { flex: 1 0 auto; max-width: 100%; }
 .id-source-verdict {
   font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   color: var(--text-dim);
