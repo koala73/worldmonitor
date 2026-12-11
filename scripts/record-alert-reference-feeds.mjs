@@ -314,6 +314,9 @@ export async function fetchFeeds(feeds, {
   let googleBudgetExceeded = false;
   let googleStoppedAt = null;
   const googleStopped = () => googleBackoff || googleBudgetExceeded;
+  // Parallel proxy workers can stop out of order, so the resume point is the
+  // earliest search any of them left unfinished.
+  const stopAt = (index) => { googleStoppedAt = googleStoppedAt === null ? index : Math.min(googleStoppedAt, index); };
   const googleDeadline = nowImpl() + googleBudgetMs;
   const googleFeeds = feeds.filter((f) => isGoogleNews(f.url));
   const startOffset = googleFeeds.length > 0
@@ -321,6 +324,18 @@ export async function fetchFeeds(feeds, {
     : 0;
   const results = new Map();
   const googleTimeout = () => Math.max(1, Math.min(FETCH_TIMEOUT_MS, googleDeadline - nowImpl()));
+  // Direct fallbacks share the runner IP, so they go one at a time with the
+  // polite gap even while the proxy workers run in parallel.
+  let directGoogleQueue = Promise.resolve();
+  let directGoogleCount = 0;
+  const directGoogle = (url, init) => {
+    const turn = directGoogleQueue.then(async () => {
+      if (directGoogleCount++ > 0 && googleDelayMs > 0) await sleepImpl(googleDelayMs);
+      return fetchImpl(url, { ...init, signal: AbortSignal.timeout(googleTimeout()) });
+    });
+    directGoogleQueue = turn.catch(() => {});
+    return turn;
+  };
   async function googleRequest(url, init, worker) {
     for (let retry = 0; !proxyDown; retry++) {
       let res;
@@ -342,7 +357,8 @@ export async function fetchFeeds(feeds, {
       if (res.ok) googleProxied++;
       return res;
     }
-    return fetchImpl(url, { ...init, signal: AbortSignal.timeout(googleTimeout()) });
+    // Without a proxy the single paced worker already spaces direct requests.
+    return googleProxy ? directGoogle(url, init) : fetchImpl(url, { ...init, signal: AbortSignal.timeout(googleTimeout()) });
   }
   async function fetchOne(feed, queueIndex, worker = 0) {
     const google = isGoogleNews(feed.url);
@@ -350,7 +366,7 @@ export async function fetchFeeds(feeds, {
       if (googleBackoff) return { error: GOOGLE_HELD_OFF };
       if (googleBudgetExceeded || nowImpl() >= googleDeadline) {
         googleBudgetExceeded = true;
-        if (googleStoppedAt === null) googleStoppedAt = queueIndex;
+        stopAt(queueIndex);
         return { error: GOOGLE_BUDGET_HELD_OFF };
       }
     }
@@ -368,7 +384,7 @@ export async function fetchFeeds(feeds, {
         googleBackoff = true;
         // Advance past the attempted search so one persistently failing query
         // cannot wedge the cursor and starve healthy searches.
-        if (googleStoppedAt === null) googleStoppedAt = queueIndex + 1;
+        stopAt(queueIndex + 1);
       }
       if (!res.ok) return { error: `HTTP ${res.status}` };
       const items = parseFeedItems(await readBoundedText(res), now);
@@ -379,7 +395,7 @@ export async function fetchFeeds(feeds, {
       if (google && nowImpl() >= googleDeadline) {
         googleBudgetExceeded = true;
         // Retry the interrupted search with a full timeout on the next batch.
-        if (googleStoppedAt === null) googleStoppedAt = queueIndex;
+        stopAt(queueIndex);
       }
       return { error: err?.name === 'TimeoutError' ? 'timeout' : String(err?.message || err) };
     }
@@ -393,7 +409,7 @@ export async function fetchFeeds(feeds, {
         if (delayMs > 0 && idx > 0 && !(google && googleStopped())) {
           if (google && nowImpl() + delayMs >= googleDeadline) {
             googleBudgetExceeded = true;
-            if (googleStoppedAt === null) googleStoppedAt = idx;
+            stopAt(idx);
           } else {
             await sleepImpl(delayMs);
           }

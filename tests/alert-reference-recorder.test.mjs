@@ -119,6 +119,46 @@ describe('fetchFeeds', () => {
       assert.equal(loop.status, 302, 'a redirect loop stops after a few hops');
     });
 
+    it('direct fallbacks after tunnel failures go one at a time, paced', async () => {
+      let inFlight = 0;
+      let peak = 0;
+      const sleeps = [];
+      await quiet(() => fetchFeeds(GOOGLE, {
+        now: NOW, fetchGoogle: true, googleProxy: PROXY,
+        sleepImpl: async (ms) => { sleeps.push(ms); },
+        fetchImpl: async () => {
+          peak = Math.max(peak, ++inFlight);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          inFlight--;
+          return response(200);
+        },
+        proxyFetchImpl: async () => { throw new Error('tunnel down'); },
+      }));
+      assert.equal(peak, 1, 'the runner IP never gets parallel direct requests');
+      assert.ok(sleeps.filter((ms) => ms === GOOGLE_REQUEST_DELAY_MS).length >= GOOGLE.length - 1, 'direct requests keep the polite gap');
+    });
+
+    it('the resume point is the earliest unfinished search when parallel workers stop on the budget', async () => {
+      let clock = NOW;
+      const { results, googleBudgetExceeded, nextGoogleOffset } = await fetchFeeds(GOOGLE, {
+        now: NOW, fetchGoogle: true, googleProxy: PROXY, googleBudgetMs: 1_000, googleDelayMs: 0,
+        nowImpl: () => clock,
+        proxyFetchImpl: async (url) => {
+          // Search 1 hangs until the batch deadline; search 2 finishes and then finds no budget for search 3.
+          if (url.endsWith('reuters1')) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            clock = NOW + 1_000;
+            throw Object.assign(new Error('timed out'), { name: 'TimeoutError' });
+          }
+          if (url.endsWith('reuters2')) clock = NOW + 1_000;
+          return response(200);
+        },
+      });
+      assert.equal(googleBudgetExceeded, true);
+      assert.equal(results.get(GOOGLE[1].url)?.error, 'timeout');
+      assert.equal(nextGoogleOffset, 1, 'the interrupted search 1 is retried first, not skipped');
+    });
+
     it('without a proxy, Google searches stay direct and sequential', async () => {
       const { googleProxied, googleProxyFailures } = await fetchFeeds(GOOGLE, {
         now: NOW, fetchGoogle: true, sleepImpl: async () => {},
