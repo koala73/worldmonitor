@@ -940,6 +940,8 @@ const HOST_ORIGINS = Object.freeze({
 // Provider-level overrides win when the host is a CDN, cloud, or shared
 // platform that would otherwise point at the wrong country.
 const PROVIDER_ORIGINS = Object.freeze({
+  'OpenStreetMap (via QLever)': null,
+  'PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)': 'US',
   'US Restricted Parties feed (Tensorust LLC)': 'US',
   "BioBioChile": "CL",
   "The Sofia Globe": "BG",

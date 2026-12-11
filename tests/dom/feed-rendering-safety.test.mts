@@ -17,6 +17,7 @@ describe('feed values at the map HTML boundary', () => {
     ['tech-hq-clusters-layer', { count: hostile, city: hostile }],
     ['tech-event-clusters-layer', { count: hostile, location: hostile }],
     ['datacenters-layer', { name: hostile, owner: hostile, status: 'existing' }],
+    ['datacenters-layer', { source: '451', name: hostile, operator: hostile, country: hostile }],
     ['storm-centers-layer', { stormName: hostile, windKt: hostile, windAveragingPeriodMinutes: hostile }],
     ['storm-past-track-layer', { stormName: hostile, windKt: hostile }],
     ['renewable-installations-layer', { name: hostile, type: hostile, capacityMW: hostile, year: hostile }],

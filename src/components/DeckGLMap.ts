@@ -73,6 +73,7 @@ import type { CanadaRoadRecord } from '@/services/canada-roads';
 import { isReportableCanadaRoad } from '@/services/canada-road-report';
 import type { CanadaAlert } from '@/services/canada-alerts';
 import { escapeHtml } from '@/utils/sanitize';
+import { loadAllDataCenters, type DataCenterPoint } from '@/services/all-data-centers';
 import { hasPlottableCoords } from '@/utils/plottable-coords';
 import { installLongPressContextMenu } from '@/utils/long-press';
 import { sharedPathCoverCounts } from '@/utils/shared-path-cover';
@@ -183,7 +184,7 @@ import {
   projectChinaCorridorOverlay,
   type ChinaCorridorOverlayProjection,
 } from './map/china-corridor-overlay';
-import { aiDataCenterDotRadius, aiDataCenterSizingMW, dataCenterZoomBand, orderForDrawing } from './map/data-center-dot-style';
+import { aiDataCenterDotRadius, aiDataCenterSizingMW, dataCenterDotRadius, dataCenterZoomBand, orderForDrawing } from './map/data-center-dot-style';
 import {
   updateHotspotEscalation,
   getHotspotEscalation,
@@ -561,10 +562,11 @@ function getCyberIncidentAtlas(): CyberIncidentAtlas {
 
 const BASES_ICON_MAPPING = { triangleUp: { x: 0, y: 0, width: 32, height: 32, mask: true } };
 const NUCLEAR_ICON_MAPPING = { hexagon: { x: 0, y: 0, width: 32, height: 32, mask: true } };
-/** Data Centers marks: a rimmed disc for AI campuses, tinted per mark. */
+/** Data Centers marks: a plain disc for mapped sites and a rimmed disc for AI campuses, both tinted per mark. */
 const DATA_CENTER_MARK_PX = 64;
 const DATA_CENTER_MARK_MAPPING = {
-  ai: { x: 0, y: 0, width: DATA_CENTER_MARK_PX, height: DATA_CENTER_MARK_PX, mask: true },
+  site: { x: 0, y: 0, width: DATA_CENTER_MARK_PX, height: DATA_CENTER_MARK_PX, mask: true },
+  ai: { x: DATA_CENTER_MARK_PX, y: 0, width: DATA_CENTER_MARK_PX, height: DATA_CENTER_MARK_PX, mask: true },
 };
 let dataCenterMarkCanvas: HTMLCanvasElement | null = null;
 function dataCenterMarkAtlas(): IconLayerProps['iconAtlas'] {
@@ -572,25 +574,34 @@ function dataCenterMarkAtlas(): IconLayerProps['iconAtlas'] {
     const size = DATA_CENTER_MARK_PX;
     const r = size / 2;
     dataCenterMarkCanvas = document.createElement('canvas');
-    dataCenterMarkCanvas.width = size;
+    dataCenterMarkCanvas.width = size * 2;
     dataCenterMarkCanvas.height = size;
     const ctx = dataCenterMarkCanvas.getContext('2d');
     if (ctx) {
-      // AI campus: a translucent fill inside an opaque rim, so overlapping campuses stay readable.
       ctx.fillStyle = 'white';
-      ctx.globalAlpha = 0.5;
       ctx.beginPath();
       ctx.arc(r, r, r - 1, 0, Math.PI * 2);
+      ctx.fill();
+      // AI campus: a translucent fill inside an opaque rim, so overlapping campuses stay readable.
+      ctx.globalAlpha = 0.5;
+      ctx.beginPath();
+      ctx.arc(size + r, r, r - 1, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
       ctx.strokeStyle = 'white';
       ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.arc(r, r, r - 3.5, 0, Math.PI * 2);
+      ctx.arc(size + r, r, r - 3.5, 0, Math.PI * 2);
       ctx.stroke();
     }
   }
   return canvasAtlas(dataCenterMarkCanvas);
+}
+
+type DataCenterMark = AIDataCenter | DataCenterPoint;
+/** AI campus rows carry a build status; the OpenStreetMap and 451 Research rows carry a source instead. */
+function isAiDataCenterMark(d: DataCenterMark): d is AIDataCenter {
+  return 'status' in d;
 }
 const AIRCRAFT_ICON_MAPPING = { plane: { x: 0, y: 0, width: 32, height: 32, mask: true } };
 
@@ -1194,8 +1205,11 @@ export class DeckGLMap {
   // object) drives updateTriggers.getSize/getColor.
   private activeNuclearFacilities: NuclearFacility[] | null = null;
   private activeDatacenters: AIDataCenter[] | null = null;
-  // AI campuses in draw order (largest first); a stable array so deck.gl skips attribute rebuilds.
-  private dataCenterMarks: AIDataCenter[] | null = null;
+  // OpenStreetMap + PNNL/451 sites: fetched at idle once the Data Centers layer is on.
+  private dataCenterSites: DataCenterPoint[] = [];
+  private dataCenterSitesState: 'idle' | 'loading' | 'ready' | 'failed' = 'idle';
+  // AI campuses and those sites in draw order; a stable array so deck.gl skips attribute rebuilds.
+  private dataCenterMarks: DataCenterMark[] | null = null;
   private datacenterStackOffsets: Map<string, [number, number]> | null = null;
   private debouncedRebuildLayers: (() => void) & { cancel(): void };
   private debouncedFetchBases: (() => void) & { cancel(): void };
@@ -2386,9 +2400,9 @@ export class DeckGLMap {
       layers.push(...this.createHotspotsLayers());
     }
 
-    // Data Centers: AI campuses as circles sized by power at every zoom
+    // Data Centers: AI campuses and every mapped site, circles sized by power at every zoom
     const currentZoom = this.maplibreMap?.getZoom() || 2;
-    if (mapLayers.datacenters) layers.push(this.createDatacentersLayer(currentZoom));
+    layers.push(...this.dataCentersLayers(mapLayers.datacenters === true, currentZoom));
 
     // Earthquakes layer
     if (mapLayers.natural && filteredEarthquakes.length > 0) {
@@ -3904,12 +3918,59 @@ export class DeckGLMap {
   }
 
 
-  private getDataCenterMarks(): AIDataCenter[] {
-    this.dataCenterMarks ??= orderForDrawing(this.getActiveDatacenters(), aiDataCenterSizingMW);
+  /**
+   * The Data Centers layer for this frame. AI campuses draw at once; the OpenStreetMap and 451 Research
+   * sites join when their file arrives. Turning the layer off after a failed load lets the next enable retry.
+   */
+  private dataCentersLayers(enabled: boolean, zoom: number): IconLayer<DataCenterMark>[] {
+    if (!enabled) {
+      this.resetFailedDataCenterLoadIfOff();
+      return [];
+    }
+    this.ensureAllDataCenters();
+    return [this.createDatacentersLayer(zoom)];
+  }
+
+  /**
+   * A failed load of the mapped sites retries on the next enable. The layer-setting paths call this,
+   * because an off/on pair can land before the next frame and render() would never see the layer off.
+   * A load in flight or a finished one is kept.
+   */
+  private resetFailedDataCenterLoadIfOff(): void {
+    if (!this.state.layers.datacenters && this.dataCenterSitesState === 'failed') this.dataCenterSitesState = 'idle';
+  }
+
+  private ensureAllDataCenters(): void {
+    if (this.dataCenterSitesState !== 'idle') return;
+    this.dataCenterSitesState = 'loading';
+    // About 200 KB gzipped: wait for an idle moment so the file never competes with the boot requests.
+    const start = () => {
+      loadAllDataCenters().then((dataset) => {
+        this.dataCenterSites = dataset.features;
+        this.dataCenterMarks = null;
+        this.dataCenterSitesState = 'ready';
+        this.render();
+      }).catch((err: unknown) => {
+        // Failed while still on: stay 'failed' so frames do not refetch in a loop. Failed after the user
+        // turned the layer off: go back to 'idle' so the next enable retries. The AI campuses keep drawing.
+        this.dataCenterSitesState = this.state.layers.datacenters === true ? 'failed' : 'idle';
+        console.warn('[DeckGLMap] Data center sites failed to load:', err);
+      });
+    };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(start, { timeout: 3000 });
+    else setTimeout(start, 0);
+  }
+
+  private getDataCenterMarks(): DataCenterMark[] {
+    // General sites first so an AI campus of equal power draws on top of the site it may duplicate.
+    this.dataCenterMarks ??= orderForDrawing<DataCenterMark>(
+      [...this.dataCenterSites, ...this.getActiveDatacenters()],
+      (d) => isAiDataCenterMark(d) ? aiDataCenterSizingMW(d) : d.itPowerMW,
+    );
     return this.dataCenterMarks;
   }
 
-  private createDatacentersLayer(zoom: number): IconLayer<AIDataCenter> {
+  private createDatacentersLayer(zoom: number): IconLayer<DataCenterMark> {
     const highlightedDC = this.highlightedAssets.datacenter;
     // Stable mark array (#7777): same reference across unchanged renders so deck.gl skips
     // instance-attribute rebuilds; the sorted-content signature below (never the in-place-mutated
@@ -3917,26 +3978,32 @@ export class DeckGLMap {
     const data = this.getDataCenterMarks();
     const highlightSignature = this.getSetSignature(highlightedDC);
     const stackOffsets = this.getDatacenterStackOffsets();
+    // Mapped sites are muted blue-grey and translucent at world zoom, so a metro's dozens of sites read
+    // as a hub rather than one solid blanket; AI campuses are purple with a rim.
     const zoomBand = dataCenterZoomBand(zoom);
-    return new IconLayer<AIDataCenter>({
+    const siteAlpha = zoomBand === 0 ? 110 : zoomBand === 1 ? 140 : 170;
+    return new IconLayer<DataCenterMark>({
       id: 'datacenters-layer',
       data,
       getPosition: (d) => [d.lon, d.lat],
-      getPixelOffset: (d) => stackOffsets.get(d.id) ?? [0, 0],
-      getIcon: () => 'ai',
+      getPixelOffset: (d) => (isAiDataCenterMark(d) ? stackOffsets.get(d.id) : undefined) ?? [0, 0],
+      getIcon: (d) => isAiDataCenterMark(d) ? 'ai' : 'site',
       iconAtlas: dataCenterMarkAtlas(),
       iconMapping: DATA_CENTER_MARK_MAPPING,
       // IconLayer sizes are diameters in pixels.
-      getSize: (d) => 2 * aiDataCenterDotRadius(d, zoom) * (highlightedDC.has(d.id) ? 1.3 : 1),
+      getSize: (d) => 2 * (isAiDataCenterMark(d)
+        ? aiDataCenterDotRadius(d, zoom) * (highlightedDC.has(d.id) ? 1.3 : 1)
+        : dataCenterDotRadius(d.itPowerMW, zoom)),
       sizeUnits: 'pixels',
       getColor: (d) => {
+        if (!isAiDataCenterMark(d)) return [96, 160, 190, siteAlpha];
         if (highlightedDC.has(d.id)) return [255, 100, 100, 240];
         return d.status === 'planned' ? [136, 68, 255, 150] : [136, 68, 255, 235];
       },
       pickable: true,
       updateTriggers: {
         getSize: `${zoomBand}:${highlightSignature}`,
-        getColor: highlightSignature,
+        getColor: `${siteAlpha}:${highlightSignature}`,
       },
     });
   }
@@ -5755,7 +5822,13 @@ export class DeckGLMap {
       case 'nuclear-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(lookupLabel('popups.nuclear.types', obj.type) ?? obj.type)}</div>` };
       case 'datacenters-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(obj.owner)}</div>` };
+      {
+        if (isAiDataCenterMark(obj)) return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${text(obj.owner)}</div>` };
+        const is451 = obj.source === '451';
+        const second = is451 ? text(obj.country) : (obj.operator && obj.operator !== obj.name ? text(obj.operator) : '');
+        const title = obj.name || t(is451 ? 'popups.allDataCenter.title' : 'popups.allDataCenter.unnamed');
+        return { html: `<div class="deckgl-tooltip"><strong>${text(title)}</strong>${second ? `<br/>${second}` : ''}${is451 ? `<br/>${text(t('popups.allDataCenter.powerSource'))}` : ''}</div>` };
+      }
       case 'cables-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.name)}</strong><br/>${t('components.deckgl.tooltip.underseaCable')}</div>` };
       case 'pipelines-layer': {
@@ -6346,6 +6419,7 @@ export class DeckGLMap {
 
     let popupType = layerToPopupType[layerId];
     if (!popupType) return;
+    if (layerId === 'datacenters-layer' && !isAiDataCenterMark(info.object)) popupType = 'allDataCenter';
     // Only a satellite detection opens a fire popup, and only with Orbital Watch on (#10713).
     if (popupType === 'fireDetection' && !fireDetectionPopupData(info.object)) return;
 
@@ -6729,6 +6803,7 @@ export class DeckGLMap {
             }
           }
           this.state.layers[layer] = enabled;
+          this.resetFailedDataCenterLoadIfOff();
           if (layer === 'military' && !enabled) this.clearFlightTrails();
           if (layer === 'flights') this.manageAircraftTimer(enabled);
           if (layer === 'bases' && enabled) this.debouncedFetchBases();
@@ -6861,7 +6936,7 @@ export class DeckGLMap {
     ])}
         ${helpSection('infrastructure', [
       helpItem(label('underseaCables'), 'infraCables'),
-      helpItem(label('aiDataCenters'), 'infraDatacenters'),
+      helpItem(label('aiDataCenters'), 'dataCenters'),
       helpItem(label('internetOutages'), 'infraOutages'),
       helpItem(label('cyberThreats'), 'techCyberThreats'),
       helpItem(label('cyberIncidents'), 'cyberIncidents'),
@@ -6932,7 +7007,7 @@ export class DeckGLMap {
       helpItem(label('underseaCables'), 'infraCablesFull'),
       helpItem(label('pipelines'), 'infraPipelinesFull'),
       helpItem(label('internetOutages'), 'infraOutages'),
-      helpItem(label('aiDataCenters'), 'infraDatacenters'),
+      helpItem(label('aiDataCenters'), 'dataCenters'),
       helpItem(label('cyberThreats'), 'infraCyberThreats'),
       helpItem(label('cyberIncidents'), 'cyberIncidents'),
     ])}
@@ -7419,6 +7494,7 @@ export class DeckGLMap {
     const prevCyber = this.state.layers.cyberThreats;
     const prevBases = this.state.layers.bases;
     this.state.layers = normalizeExclusiveChoropleths(next, this.state.layers);
+    this.resetFailedDataCenterLoadIfOff();
     if (!this.state.layers.military) this.clearFlightTrails();
     this.manageAircraftTimer(this.state.layers.flights);
     if (this.state.layers.bases && !prevBases) this.debouncedFetchBases();
@@ -9135,6 +9211,7 @@ export class DeckGLMap {
       this.onLayerChange?.('resilienceScore', false, 'programmatic');
     }
     this.state.layers[layer] = !this.state.layers[layer];
+    this.resetFailedDataCenterLoadIfOff();
     if (layer === 'military' && !this.state.layers[layer]) this.clearFlightTrails();
     const toggle = this.container.querySelector(`.layer-toggle[data-layer="${layer}"] input`) as HTMLInputElement;
     if (toggle) toggle.checked = this.state.layers[layer];
