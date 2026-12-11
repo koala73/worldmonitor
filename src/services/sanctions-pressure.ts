@@ -195,6 +195,27 @@ function isCacheableSanctionsPressureResult(result: SanctionsPressureResult): bo
   return result.totalCount > 0 && result.semaError === null;
 }
 
+// Partial data (semaError) never enters the breaker cache, so every later load
+// in the session refetches it; boot alone runs two load passes. When such a
+// retry throws, keep the result this session already showed: replacing it with
+// emptyResult would blank the panel, the map layer and the signal aggregator
+// over a refetch of the same seed. With nothing shown yet, the breaker logs
+// the failure and falls back to emptyResult as before.
+async function executeKeepingShownResult(
+  fn: () => Promise<SanctionsPressureResult>,
+): Promise<SanctionsPressureResult> {
+  const shown = latestSanctionsPressureResult;
+  try {
+    return await breaker.execute(fn, emptyResult, {
+      shouldCache: isCacheableSanctionsPressureResult,
+      ignoreError: () => shown !== null && shown.totalCount > 0,
+    });
+  } catch (error) {
+    console.warn('[Sanctions Pressure] Retry failed; keeping the result already shown:', String(error));
+    return shown as SanctionsPressureResult;
+  }
+}
+
 export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult> {
   const hydrated = getHydratedData('sanctionsPressure') as ListSanctionsPressureResponse | undefined;
   if (hydrated?.entries?.length || hydrated?.countries?.length || hydrated?.programs?.length) {
@@ -219,7 +240,7 @@ export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult>
       return cached;
     }
 
-    const result = await breaker.execute(async () => {
+    const result = await executeKeepingShownResult(async () => {
       const resp = await fetch(toApiUrl('/api/bootstrap?keys=sanctionsPressure'), {
         signal: AbortSignal.timeout(5_000),
       });
@@ -235,14 +256,12 @@ export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult>
       }
       latestSanctionsPressureResult = emptyResult;
       return emptyResult;
-    }, emptyResult, {
-      shouldCache: isCacheableSanctionsPressureResult,
     });
     latestSanctionsPressureResult = result;
     return result;
   }
 
-  const result = await breaker.execute(async () => {
+  const result = await executeKeepingShownResult(async () => {
     const response = await client.listSanctionsPressure({
       maxItems: 30,
     }, {
@@ -257,8 +276,6 @@ export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult>
     }
     latestSanctionsPressureResult = liveResult;
     return liveResult;
-  }, emptyResult, {
-    shouldCache: isCacheableSanctionsPressureResult,
   });
   latestSanctionsPressureResult = result;
   return result;
