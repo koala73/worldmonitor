@@ -46,4 +46,8 @@ jobs:
         env:
           UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          # Google News throttles runner IPs, so the searches go through the
+          # Decodo residential login the live-video audit already holds (one
+          # secret to rotate). Unset, the recorder fetches them directly.
+          PROXY_URL: ${{ secrets.LIVE_VIDEO_AUDIT_PROXY_URL }}
         run: node --import tsx scripts/record-alert-reference-feeds.mjs
