@@ -1222,7 +1222,6 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
     let criticUserPrompt = '';
     const upserts = [];
     const sensorSyncs = [];
-    const curSpec = CURATED_DOMAIN_SENSOR_CATALOG[0].spec;
     const origFetch = globalThis.fetch;
     const transitions = [];
     globalThis.fetch = async (url, init) => {
@@ -1248,14 +1247,14 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
     try {
       const multiCorrPayload = {
         computedAt: NOW_MS,
-        disaster: [
+        economic: [
           {
-            id: 'disaster:fj',
-            domain: 'disaster',
-            title: 'Seismic cluster',
+            id: 'economic:btc-stress',
+            domain: 'economic',
+            title: 'Crypto market stress',
             score: 40,
             countries: [],
-            signals: [{ source: 'usgs', severity: 55, timestamp: NOW_MS - 10_000, label: 'M5.1 seismic' }],
+            signals: [{ source: 'markets', severity: 55, timestamp: NOW_MS - 10_000, label: 'BTC volatility spike' }],
           },
         ],
         escalation: [
@@ -1274,16 +1273,17 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
         ],
       };
 
-      // When the first existing curated sensor fails its poll, fallback skips it and discovers the next healthy curated sensor.
-      const failingUsgsExisting = {
-        sensorId: curSpec.sensorId,
+      // When the first existing same-domain curated sensor fails its poll, fallback skips it and discovers the next healthy same-domain curated sensor.
+      const failingEconSpec = CURATED_DOMAIN_SENSOR_CATALOG.find((e) => e.spec.sensorId === 'coingecko-btc-usd-48h').spec;
+      const nextHealthySpec = CURATED_DOMAIN_SENSOR_CATALOG.find((e) => e.spec.sensorId === 'mempool-btc-hashrate-3d').spec;
+      const failingEconExisting = {
+        sensorId: failingEconSpec.sensorId,
         status: 'shadow_running',
         cleanShadowCount: 1,
         consecutiveFailures: 0,
         lastRunAt: NOW_MS - 40 * 60_000,
-        spec: curSpec,
+        spec: failingEconSpec,
       };
-      const nextHealthySpec = CURATED_DOMAIN_SENSOR_CATALOG[1].spec;
       const selectiveCuratedReqImpl = (_opts, onResponse) => {
         const req = new EventEmitter();
         req.destroyed = false;
@@ -1291,7 +1291,7 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
         req.setTimeout = () => {};
         req.end = () => {
           const res = new EventEmitter();
-          res.statusCode = _opts.hostname === 'earthquake.usgs.gov' ? 503 : 200;
+          res.statusCode = _opts.hostname === 'api.coingecko.com' ? 503 : 200;
           res.headers = {};
           queueMicrotask(() => {
             onResponse(res);
@@ -1302,7 +1302,10 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
                     [NOW_MS - 90_000, 49800],
                   ],
                   data: [{ record_date: new Date(NOW_MS - 30_000).toISOString().slice(0, 10), tot_pub_debt_out_amt: 100 }],
-                  hashrates: [{ timestamp: Math.floor((NOW_MS - 30_000) / 1000), avgHashrate: 100 }],
+                  hashrates: [
+                    { timestamp: Math.floor((NOW_MS - 30_000) / 1000), avgHashrate: 100 },
+                    { timestamp: Math.floor((NOW_MS - 90_000) / 1000), avgHashrate: 99 },
+                  ],
                   rows: [],
                 })
               : 'Service Unavailable'));
@@ -1354,11 +1357,11 @@ describe('Brier tripwire evaluator and outcome SLA health', () => {
           criticUserPrompt = usr;
           return JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.3, reasonCode: 'FALSIFIABLE' });
         },
-        convexState: { investigations: [], sensors: [failingUsgsExisting], tripwires: [], recentBrierRecords: [] },
+        convexState: { investigations: [], sensors: [failingEconExisting], tripwires: [], recentBrierRecords: [] },
       });
 
       assert.match(criticSysPrompt, /<= 0\.5/);
-      assert.match(criticUserPrompt, /Tripwire condition: corr_escalation_ua_[0-9a-f]{8} stays above 29/);
+      assert.match(criticUserPrompt, /Tripwire condition: corr_escalation_ua_[0-9a-f]{8} stays above 29 for 24 hours/);
       assert.ok(sensorSyncs.some((s) => s.spec?.sensorId === nextHealthySpec.sensorId));
       assert.equal(snapshot.sensors.some((s) => s.sensorId === nextHealthySpec.sensorId && s.status === 'shadow_running'), true);
       assert.equal(upserts.length, 1);
@@ -1945,5 +1948,276 @@ describe('investigation candidate Convex write', () => {
       console.log = origLog;
       console.warn = origWarn;
     }
+  });
+});
+
+describe('seed-investigations discovery hygiene, Gate 1 scrubbing, and calibration regressions', () => {
+  it('restricts curated fallback strictly to matching domains and never maps military/escalation to NOAA Kp index', async () => {
+    const { selectCuratedSensorSpecs } = await import('../scripts/lib/zero-day-sensor-discovery.mjs');
+    assert.deepEqual(selectCuratedSensorSpecs({ domain: 'military' }), []);
+    assert.deepEqual(selectCuratedSensorSpecs({ domain: 'escalation' }), []);
+    assert.deepEqual(
+      selectCuratedSensorSpecs({ domain: 'disaster' }).map((s) => s.sensorId),
+      ['usgs-earthquakes-25-day'],
+    );
+    assert.equal(
+      selectCuratedSensorSpecs({ domain: 'infra' }).some((s) => s.sensorId === 'noaa-swpc-kp-index'),
+      true,
+    );
+  });
+
+  it('dedupes discovered sensors by canonical sourceUrl even under a new sensorId and lets corroborated synthesis run when discovery rejects', async () => {
+    const { EventEmitter } = await import('node:events');
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+    const origFetch = globalThis.fetch;
+    const origLog = console.log;
+    const origWarn = console.warn;
+    const logs = [];
+    const sensorSyncs = [];
+    const upserts = [];
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target.includes('/relay/investigations/sensor')) {
+        sensorSyncs.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/upsert')) {
+        upserts.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch(url, init);
+    };
+    console.log = (...args) => { logs.push(args.join(' ')); };
+    console.warn = (...args) => { logs.push(args.join(' ')); };
+    try {
+      const existingUsgsUrl = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_hour.geojson';
+      const pubDate = new Date(NOW_MS - 3600_000).toISOString();
+      const mockRequestImpl = (_opts, onResponse) => {
+        const req = new EventEmitter();
+        req.destroyed = false;
+        req.destroy = () => { req.destroyed = true; };
+        req.setTimeout = () => {};
+        req.end = () => {
+          const res = new EventEmitter();
+          res.statusCode = 200;
+          res.headers = {};
+          queueMicrotask(() => {
+            onResponse(res);
+            res.emit('data', Buffer.from(JSON.stringify({
+              items: [
+                { country: 'GB', ts: new Date(NOW_MS - 30_000).toISOString(), m: 'sig', v: 200, u: 'idx' },
+                { country: 'GB', ts: new Date(NOW_MS - 90_000).toISOString(), m: 'sig', v: 100, u: 'idx' },
+              ],
+            })));
+            res.emit('end');
+          });
+        };
+        return req;
+      };
+
+      let llmCounter = 0;
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: null,
+        correlationCards: {
+          computedAt: NOW_MS - 60_000,
+          escalation: [
+            {
+              id: 'escalation:GB',
+              countries: ['GB'],
+              score: 39,
+              title: 'conflict + news escalation — United Kingdom',
+              signals: [
+                { source: 'gdelt', label: 'Maritime alerts in Channel', timestamp: NOW_MS - 1800_000 },
+                { source: 'analysis-core', label: 'Defense readiness bulletin', timestamp: NOW_MS - 1200_000 },
+              ],
+            },
+            {
+              id: 'escalation:JP',
+              countries: ['JP'],
+              score: 39,
+              title: 'conflict + news escalation — Japan',
+              signals: [
+                { source: 'gdelt', label: 'Airspace intercept reported', timestamp: NOW_MS - 1800_000 },
+                { source: 'analysis-core', label: 'Naval patrol elevated', timestamp: NOW_MS - 1200_000 },
+              ],
+            },
+          ],
+          military: [
+            {
+              id: 'military:47.7,5.0',
+              countries: ['FR'],
+              score: 35,
+              title: 'Strike packaging detected',
+              signals: [{ source: 'adsb', label: 'Tanker cluster', timestamp: NOW_MS - 1200_000 }],
+            },
+          ],
+        },
+        newsPool: {
+          stories: [
+            {
+              countryCodes: ['GB'],
+              primaryTitle: 'Two naval vessels intercept three drones near Dover on Dec 11, 2026 ($50M cost)',
+              primarySource: 'Reuters',
+              pubDate,
+              primaryLink: 'https://www.reuters.com/world/uk-dover-1',
+            },
+            {
+              countryCodes: ['GB'],
+              primaryTitle: 'UK deploys 1,200 personnel as energy tariffs rise 50% over ten days',
+              primarySource: 'BBC',
+              pubDate,
+              primaryLink: 'https://www.bbc.com/news/uk-dover-2',
+            },
+          ],
+        },
+        domainInputsHealthy: { escalation: true, military: true },
+        enableCuratedFallback: true,
+        sensorSandboxOptions: {
+          requestImpl: mockRequestImpl,
+          resolveHostnameRecords: async () => [{ address: '93.184.216.34', family: 4 }],
+        },
+        sensorLlmCall: async () => {
+          llmCounter += 1;
+          if (llmCounter === 1) {
+            // Different sensorId, same canonical USGS URL (with fragment & uppercase host) -> must be skipped
+            return JSON.stringify({
+              sensorId: 'usa-germany-military-strike-packaging-dup',
+              sourceUrl: 'https://EARTHQUAKE.USGS.GOV/earthquakes/feed/v1.0/summary/all_hour.geojson#dup',
+              format: 'json',
+              pollIntervalMin: 30,
+              timeoutMs: 4000,
+              maxBytes: 65536,
+              attribution: { countryIso2Field: null, regionFallback: 'FR' },
+              extractor: {
+                rowsPath: 'features',
+                fields: { observedAt: 'properties.time', metricName: 'literal:q', metricValue: 'properties.mag', unit: 'literal:mag', recordUrl: null },
+              },
+              freshness: { maxContentAgeMin: 180 },
+            });
+          }
+          // Unpromoted shadow sensor triggers candidate -> fails Gate 1 (unpromoted), must NOT starve corroborated synthesis
+          return JSON.stringify({
+            sensorId: `unpromoted-probe-${llmCounter}`,
+            sourceUrl: `https://feeds.example.org/probe-${llmCounter}.json`,
+            format: 'json',
+            pollIntervalMin: 30,
+            timeoutMs: 4000,
+            maxBytes: 65536,
+            attribution: { countryIso2Field: 'country', regionFallback: 'GB' },
+            extractor: {
+              rowsPath: 'items',
+              fields: { observedAt: 'ts', metricName: 'm', metricValue: 'v', unit: 'u', recordUrl: null },
+            },
+            freshness: { maxContentAgeMin: 180 },
+          });
+        },
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.25, reasonCode: 'FALSIFIABLE' }),
+        convexState: {
+          investigations: [],
+          sensors: [
+            {
+              sensorId: 'usgs-earthquake-feed',
+              status: 'active',
+              cleanShadowCount: 5,
+              consecutiveFailures: 0,
+              lastRunAt: NOW_MS - 5 * 60_000,
+              spec: {
+                sensorId: 'usgs-earthquake-feed',
+                sourceUrl: existingUsgsUrl,
+                format: 'json',
+                pollIntervalMin: 30,
+                timeoutMs: 4000,
+                maxBytes: 65536,
+                attribution: { countryIso2Field: null, regionFallback: null },
+                extractor: {
+                  rowsPath: 'features',
+                  fields: { observedAt: 'properties.time', metricName: 'literal:q', metricValue: 'properties.mag', unit: 'literal:mag', recordUrl: null },
+                },
+                freshness: { maxContentAgeMin: 180 },
+              },
+            },
+          ],
+          tripwires: [],
+          recentBrierRecords: [],
+        },
+      });
+
+      assert.equal(
+        sensorSyncs.some((s) => s.spec?.sensorId === 'usa-germany-military-strike-packaging-dup'),
+        false,
+        'must not persist a second sensor pointing to an existing canonical sourceUrl',
+      );
+      const summary = logs.find((line) => line.includes('[investigations] tick summary'));
+      assert.ok(summary, 'tick summary logged');
+      assert.match(summary, /duplicate_source_url/);
+      // Corroborated GB candidate (with number words, currency, %, commas, and dates in headlines) still synthesized & passed Gate 1!
+      const gbUpsert = upserts.find((u) => u.investigationId.startsWith('inv-corr-escalation-gb-'));
+      assert.ok(gbUpsert, 'corroborated GB candidate must not be starved and must pass Gate 1 numeral grounding');
+      assertMatchesUpsertCandidateArgs(gbUpsert);
+      assert.match(gbUpsert.tripwireCondition, /stays above 29 for 24 hours$/);
+    } finally {
+      globalThis.fetch = origFetch;
+      console.log = origLog;
+      console.warn = origWarn;
+    }
+  });
+
+  it('stripProseNumerals eliminates every numeric and date token flagged by extractNumericFacts', async () => {
+    const { stripProseNumerals } = await import('../scripts/seed-investigations.mjs');
+    const { extractNumericFacts } = await import('../scripts/shared/brief-llm-core.js');
+    const trickyHeadlines = [
+      'Two naval vessels intercept three drones near Dover on Dec 11, 2026 ($50M cost)',
+      'UK deploys 1,200 personnel as energy tariffs rise 50% over ten days',
+      'One minister resigns after twenty-five million dollar shortfall on 2026-12-11',
+      'F-35 patrol resumes after 24/7 readiness alert across a dozen sites',
+    ];
+    for (const headline of trickyHeadlines) {
+      const cleaned = stripProseNumerals(headline);
+      assert.equal(
+        extractNumericFacts(cleaned).size,
+        0,
+        `expected zero residual numeric/date facts in "${cleaned}" (from "${headline}")`,
+      );
+    }
+  });
+
+  it('anchors correlation forecastProbability to domain baseRate and resolves 24h sustain within a 48h window after an early dip', async () => {
+    const { estimateCorrelationForecastProbability } = await import('../scripts/seed-investigations.mjs');
+    const weakP = estimateCorrelationForecastProbability({ rawScore: 27, signalCount: 2, pipelineCount: 2, baseRate: 0.2 });
+    const deepP = estimateCorrelationForecastProbability({ rawScore: 39, signalCount: 12, pipelineCount: 2, baseRate: 0.2 });
+    const highBaseP = estimateCorrelationForecastProbability({ rawScore: 39, signalCount: 12, pipelineCount: 2, baseRate: 0.5 });
+
+    assert.ok(weakP < 0.2, `weak 2-signal spike (${weakP}) should sit below 0.20 prior`);
+    assert.ok(deepP > 0.2 && deepP < 0.45, `deep 12-signal cluster (${deepP}) should lift moderately above 0.20 prior`);
+    assert.ok(highBaseP > deepP, `higher empirical domain baseRate must lift forecastProbability (${highBaseP} > ${deepP})`);
+
+    // A 24h-in-48h tripwire that dipped at hour 5 and sustained continuously from hour 6 to hour 30 resolves TRUE before deadline.
+    const createdAt = NOW_MS - 30 * 3_600_000;
+    const res = evaluateTripwireOutcome(
+      {
+        investigationId: 'inv-corr-24h-in-48h',
+        domain: 'escalation',
+        status: 'shadow_only',
+        shadowOnly: true,
+        forecastProbability: deepP,
+        baseRateBaseline: 0.2,
+        createdAt,
+        tripwireDeadline: createdAt + 48 * 3_600_000,
+        tripwireCondition: 'corr_escalation_ir_12345678 stays above 29 for 24 hours',
+      },
+      {
+        nowMs: NOW_MS,
+        upstreamUnavailable: false,
+        triggered: true,
+        signalTriggeredSince: createdAt + 6 * 3_600_000,
+      },
+    );
+    assert.equal(res.nextStatus, 'resolved_true');
+    assert.deepEqual(res.steps, ['tripwire_triggered', 'resolved_true']);
   });
 });
