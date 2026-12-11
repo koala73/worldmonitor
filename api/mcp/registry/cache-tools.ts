@@ -3,7 +3,13 @@ import { ECONOMIC_CALENDAR_KEY } from '../../../scripts/shared/economic-calendar
 import { spokenChokepointStatus, spokenForecastPredictions, spokenPredictionMarkets } from '../spoken-narrators';
 import { CROSS_BORDER_SOURCES, projectCrossBorderSnapshots } from '../../../server/worldmonitor/displacement/v1/cross-border-data';
 import { screenSanctions } from '../../../server/_shared/sanctions-screen';
-import { normalizeFlagRegistries, splitSanctionsAttribution } from '../../../shared/sanctions-attribution';
+import {
+  authoritiesForSourceLists,
+  normalizeFlagRegistries,
+  normalizeSanctionsAuthority,
+  sourceListToAuthority,
+  splitSanctionsAttribution,
+} from '../../../shared/sanctions-attribution';
 import type { ListSanctionsPressureResponse } from '../../../src/generated/server/worldmonitor/sanctions/v1/service_server';
 import { COUNTRY_HISTORY_TOOL } from './country-history-tool';
 import { projectSupplyChainData } from './_shipping-freight';
@@ -100,6 +106,14 @@ import {
   PREDICTION_MARKETS_UI_URI,
 } from '../ui/registry';
 
+const T_STR = { type: 'string' };
+const T_NUM = { type: 'number' };
+const T_INT = { type: 'integer' };
+const T_BOOL = { type: 'boolean' };
+const T_NULL_STR = { type: ['string', 'null'] };
+const T_NULL_NUM = { type: ['number', 'null'] };
+const T_STR_ARR = { type: 'array', items: T_STR };
+
 function sanctionsChangesCursor(value: unknown): { fetchedAt?: number; offset: number } {
   if (value === undefined) return { offset: 0 };
   const match = typeof value === 'string' && value.length <= 64 && /^([1-9]\d{0,15}):(0|[1-9]\d{0,4})$/.exec(value);
@@ -130,7 +144,14 @@ function sanctionsArguments(params: Record<string, unknown>) {
   if (days !== undefined && (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 90)) {
     throw new RpcValidationError('get_sanctions_data', [{ field: 'changes_since_days', description: 'Expected an integer from 1 to 90.' }]);
   }
-  return { countries, days, cursor };
+  const rawAuth = params.authority;
+  const authority = rawAuth === undefined ? null
+    : typeof rawAuth === 'string' && !rawAuth.trim() ? null
+      : typeof rawAuth === 'string' ? normalizeSanctionsAuthority(rawAuth) : undefined;
+  if (rawAuth !== undefined && (typeof rawAuth !== 'string' || (rawAuth.trim() && !authority))) {
+    throw new RpcValidationError('get_sanctions_data', [{ field: 'authority', description: 'Expected US, EU, UK, UN, or CA.' }]);
+  }
+  return { countries, days, cursor, authority: authority ?? null };
 }
 
 // Eurostat uses EL for Greece and also publishes these two non-country geos.
@@ -157,8 +178,8 @@ const FUEL_PRICE_SCHEMA = {
   properties: {
     usdPrice: { type: 'number', description: 'US dollars per litre.' },
     localPrice: { type: 'number', description: 'Price per litre in the row currency (EUR for EU Weekly Oil Bulletin rows, even outside the euro area).' },
-    grade: { type: 'string' },
-    observedAt: { type: 'string' },
+    grade: T_STR,
+    observedAt: T_STR,
     wowPct: { type: 'number', description: 'Percent change in usdPrice versus the stored comparison snapshot, which is at least six days old and not necessarily the latest seed.' },
   },
 };
@@ -970,7 +991,7 @@ export const CACHE_TOOLS: ToolDef[] = [
       properties: {
         symbols: {
           type: 'array',
-          items: { type: 'string' },
+          items: T_STR,
           description: 'Tickers to keep, e.g. ["AAPL","GC=F","BTC"]. Case-insensitive; matches equity/commodity/crypto/gulf quotes, physical-premium and divergence aliases (gold/XAU/GC=F, silver/XAG/SI=F), sector ETFs, and ETF-flow tickers. Omit for the full snapshot.',
         },
         asset_class: {
@@ -996,17 +1017,17 @@ export const CACHE_TOOLS: ToolDef[] = [
       'stocks-bootstrap': {
         type: ['object', 'null'],
         properties: {
-          quotes: { type: 'array', items: { type: 'object', properties: { symbol: { type: 'string' }, price: { type: 'number' }, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
-          finnhubSkipped: { type: 'boolean' },
-          skipReason: { type: 'string' },
-          rateLimited: { type: 'boolean' },
+          quotes: { type: 'array', items: { type: 'object', properties: { symbol: T_STR, price: T_NUM, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
+          finnhubSkipped: T_BOOL,
+          skipReason: T_STR,
+          rateLimited: T_BOOL,
         },
       },
       'commodities-bootstrap': {
         type: ['object', 'null'],
         properties: {
           quotes: { type: 'array', items: { type: 'object', properties: {
-            symbol: { type: 'string' }, price: { type: 'number' }, change: { type: 'number', description: 'Percent change vs prior observation.' },
+            symbol: T_STR, price: T_NUM, change: { type: 'number', description: 'Percent change vs prior observation.' },
             priceSource: { type: 'string', description: 'Price provider for Brent, WTI and natural gas, when known.' },
             priceBasis: { type: 'string', enum: ['futures', 'spot'], description: 'Futures quote or daily spot observation for Brent, WTI and natural gas.' },
             priceAt: { type: 'number', description: 'Provider observation time in epoch milliseconds. Daily spot dates use midnight UTC.' },
@@ -1022,35 +1043,35 @@ export const CACHE_TOOLS: ToolDef[] = [
           // Crypto trades continuously, so there is no prior close to compare
           // against: scripts/seed-crypto-quotes.mjs carries the provider's
           // rolling percent_change_24h straight into `change`.
-          quotes: { type: 'array', items: { type: 'object', properties: { symbol: { type: 'string' }, price: { type: 'number' }, change: { type: 'number', description: 'Percent change over the trailing 24 hours (crypto trades continuously; this is not a prior-close comparison).' } } } },
+          quotes: { type: 'array', items: { type: 'object', properties: { symbol: T_STR, price: T_NUM, change: { type: 'number', description: 'Percent change over the trailing 24 hours (crypto trades continuously; this is not a prior-close comparison).' } } } },
         },
       },
       sectors: {
         type: ['object', 'null'],
         properties: {
-          sectors: { type: 'array', items: { type: 'object', properties: { symbol: { type: 'string' }, name: { type: 'string' }, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
+          sectors: { type: 'array', items: { type: 'object', properties: { symbol: T_STR, name: T_STR, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
           valuations: { type: ['object', 'array', 'null'] },
           valuationCoverage: {
             type: ['object', 'null'],
             properties: {
-              valuationCount: { type: 'number' },
-              expectedValuationCount: { type: 'number' },
+              valuationCount: T_NUM,
+              expectedValuationCount: T_NUM,
               currentValuationCount: {
                 type: 'number',
                 description: 'Valuations fetched live this cycle. Omitted when it equals valuationCount (nothing stale). When present it is lower than valuationCount, and the difference is the records replayed from the last-good snapshot -- valuationCount alone does NOT mean that many symbols are current.',
               },
               sourceStatus: { type: 'string', enum: ['ok', 'partial', 'degraded'] },
-              source: { type: 'string' },
-              fetchedAt: { type: 'number' },
-              stale: { type: 'boolean' },
+              source: T_STR,
+              fetchedAt: T_NUM,
+              stale: T_BOOL,
               staleValuationSymbols: {
                 type: 'array',
-                items: { type: 'string' },
+                items: T_STR,
                 description: 'Symbols whose valuation record was replayed from the last-good snapshot rather than fetched this cycle. These symbols DO have values in `valuations`; read lastGood.fetchedAt for their age (bounded by a 7-day snapshot TTL). Disjoint from unavailableSymbols.',
               },
               unavailableSymbols: {
                 type: 'array',
-                items: { type: 'string' },
+                items: T_STR,
                 description: 'Symbols with no valuation published at all -- absent from `valuations`. Disjoint from staleValuationSymbols.',
               },
               valuationDiagnostics: {
@@ -1059,7 +1080,7 @@ export const CACHE_TOOLS: ToolDef[] = [
                 items: {
                   type: 'object',
                   properties: {
-                    symbol: { type: 'string' },
+                    symbol: T_STR,
                     outcomes: {
                       type: 'array',
                       items: {
@@ -1067,11 +1088,11 @@ export const CACHE_TOOLS: ToolDef[] = [
                         properties: {
                           route: { type: 'string', enum: ['v7Quote', 'v7QuoteBatch', 'quoteSummary'] },
                           transport: { type: 'string', enum: ['direct', 'proxy'] },
-                          attempts: { type: 'number' },
-                          status: { type: 'number' },
-                          responseClass: { type: 'string' },
-                          missingFields: { type: 'array', items: { type: 'string' } },
-                          failure: { type: 'string' },
+                          attempts: T_NUM,
+                          status: T_NUM,
+                          responseClass: T_STR,
+                          missingFields: T_STR_ARR,
+                          failure: T_STR,
                         },
                       },
                     },
@@ -1081,9 +1102,9 @@ export const CACHE_TOOLS: ToolDef[] = [
               lastGood: {
                 type: ['object', 'null'],
                 properties: {
-                  fetchedAt: { type: 'number' },
-                  stale: { type: 'boolean' },
-                  symbols: { type: 'array', items: { type: 'string' } },
+                  fetchedAt: T_NUM,
+                  stale: T_BOOL,
+                  symbols: T_STR_ARR,
                 },
               },
             },
@@ -1095,15 +1116,15 @@ export const CACHE_TOOLS: ToolDef[] = [
         properties: {
           timestamp: { type: ['string', 'number', 'null'] },
           summary: { type: ['object', 'null'] },
-          etfs: { type: 'array', items: { type: 'object', properties: { ticker: { type: 'string' }, estFlow: { type: 'number', description: 'Estimated net USD flow (volume x price heuristic).' } } } },
-          rateLimited: { type: 'boolean' },
+          etfs: { type: 'array', items: { type: 'object', properties: { ticker: T_STR, estFlow: { type: 'number', description: 'Estimated net USD flow (volume x price heuristic).' } } } },
+          rateLimited: T_BOOL,
         },
       },
       'gulf-quotes': {
         type: ['object', 'null'],
         properties: {
-          quotes: { type: 'array', items: { type: 'object', properties: { symbol: { type: 'string' }, price: { type: 'number' }, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
-          rateLimited: { type: 'boolean' },
+          quotes: { type: 'array', items: { type: 'object', properties: { symbol: T_STR, price: T_NUM, change: { type: 'number', description: 'Percent change vs prior close.' } } } },
+          rateLimited: T_BOOL,
         },
       },
       'fear-greed': {
@@ -1111,12 +1132,12 @@ export const CACHE_TOOLS: ToolDef[] = [
         properties: {
           timestamp: { type: ['string', 'number', 'null'] },
           composite: { type: ['object', 'number', 'null'], properties: {
-            score: { type: 'number' }, label: { type: 'string' }, previous: { type: ['number', 'null'] },
+            score: T_NUM, label: T_STR, previous: T_NULL_NUM,
           } },
           categories: { type: ['object', 'array', 'null'] },
           headerMetrics: { type: ['object', 'array', 'null'] },
           sectorPerformance: { type: ['object', 'array', 'null'] },
-          unavailable: { type: 'boolean' },
+          unavailable: T_BOOL,
         },
       },
       }) as { properties: Record<string, unknown> };
@@ -1393,29 +1414,29 @@ export const CACHE_TOOLS: ToolDef[] = [
           type: ['object', 'null'],
           properties: {
             events: { type: 'array', items: { type: 'object', properties: {
-              id: { type: 'string' }, dateStart: { type: ['number', 'string'] }, dateEnd: { type: ['number', 'string'] },
-              location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
-              country: { type: 'string' }, sideA: { type: 'string' }, sideB: { type: 'string' },
-              deathsBest: { type: 'number' }, deathsLow: { type: 'number' }, deathsHigh: { type: 'number' },
-              violenceType: { type: 'string' }, sourceOriginal: { type: 'string' },
+              id: T_STR, dateStart: { type: ['number', 'string'] }, dateEnd: { type: ['number', 'string'] },
+              location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
+              country: T_STR, sideA: T_STR, sideB: T_STR,
+              deathsBest: T_NUM, deathsLow: T_NUM, deathsHigh: T_NUM,
+              violenceType: T_STR, sourceOriginal: T_STR,
             } } },
             fetchedAt: { type: ['number', 'string'] },
             version: { type: ['string', 'number'] },
             // Newest merged GED Candidate release, or null when the annual base is
             // serving alone. A `+partial` suffix means the candidate was fetched
             // incompletely.
-            candidateVersion: { type: ['string', 'null'] },
-            candidateComplete: { type: 'boolean' },
-            totalRaw: { type: 'number' },
-            filteredCount: { type: 'number' },
+            candidateVersion: T_NULL_STR,
+            candidateComplete: T_BOOL,
+            totalRaw: T_NUM,
+            filteredCount: T_NUM,
           },
         },
         'iran-events': {
           type: ['object', 'null'],
           properties: {
             events: { type: 'array', items: { type: 'object', properties: {
-              id: { type: 'string' }, country: { type: 'string' },
-              location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+              id: T_STR, country: T_STR,
+              location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
             } } },
             scrapedAt: { type: ['number', 'string'] },
           },
@@ -1424,8 +1445,8 @@ export const CACHE_TOOLS: ToolDef[] = [
           type: ['object', 'null'],
           properties: {
             events: { type: 'array', items: { type: 'object', properties: {
-              country: { type: 'string' }, fatalities: { type: 'number' },
-              location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+              country: T_STR, fatalities: T_NUM,
+              location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
             } } },
             clusters: { type: ['array', 'object', 'null'] },
           },
@@ -1433,7 +1454,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         scores: {
           type: ['object', 'null'],
           properties: {
-            ciiScores: { type: 'array', items: { type: 'object', properties: { region: { type: 'string' }, score: { type: 'number' } } } },
+            ciiScores: { type: 'array', items: { type: 'object', properties: { region: T_STR, score: T_NUM } } },
             strategicRisks: { type: ['array', 'object', 'null'] },
           },
         },
@@ -1441,9 +1462,9 @@ export const CACHE_TOOLS: ToolDef[] = [
         truncation: {
           type: 'object',
           properties: {
-            reason: { type: 'string' },
-            original_event_count: { type: 'number' },
-            returned_event_count: { type: 'number' },
+            reason: T_STR,
+            original_event_count: T_NUM,
+            returned_event_count: T_NUM,
           },
         },
         geo_filter: GEO_FILTER_OUTPUT_SCHEMA,
@@ -1456,9 +1477,9 @@ export const CACHE_TOOLS: ToolDef[] = [
             type: 'object',
             description: 'Actual fields copied from the already-read UCDP seed metadata. Missing fields remain absent. This observation is not an atomic dataset snapshot or proof of all upstream provider coverage.',
             properties: { ucdp: { type: 'object', properties: {
-              fetchedAt: { type: 'number' }, candidateVersion: { type: ['string', 'null'] },
-              candidateComplete: { type: 'boolean' }, annualFailedPages: { type: 'integer', minimum: 0 },
-              newestItemAt: { type: ['number', 'null'] }, maxContentAgeMin: { type: 'number' },
+              fetchedAt: T_NUM, candidateVersion: T_NULL_STR,
+              candidateComplete: T_BOOL, annualFailedPages: { type: 'integer', minimum: 0 },
+              newestItemAt: T_NULL_NUM, maxContentAgeMin: T_NUM,
             } } },
           },
         },
@@ -1516,13 +1537,13 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           alerts: { type: 'array', description: 'One row per monitored airport, disrupted or not.', items: { type: 'object', properties: {
-            iata: { type: 'string' }, icao: { type: 'string' }, name: { type: 'string' }, city: { type: 'string' },
+            iata: T_STR, icao: T_STR, name: T_STR, city: T_STR,
             country: { type: 'string', description: 'Country name as the airport registry writes it, e.g. "USA".' },
             severity: { type: 'string', description: 'FLIGHT_DELAY_SEVERITY_NORMAL, _MINOR, _MODERATE, _MAJOR or _SEVERE; _UNKNOWN when no source covers the airport.' },
             delayType: { type: 'string', description: 'FLIGHT_DELAY_TYPE_* value such as _GENERAL, _GROUND_DELAY, _GROUND_STOP or _CLOSURE.' },
             avgDelayMinutes: { type: 'number', description: 'Average delay in minutes.' },
             delayedFlightsPct: { type: 'number', description: 'Share of flights delayed, percent.' },
-            cancelledFlights: { type: 'number' }, totalFlights: { type: 'number' },
+            cancelledFlights: T_NUM, totalFlights: T_NUM,
             reason: { type: 'string', description: 'Plain-text cause, e.g. "Normal operations" or "Airport closure (NOTAM)".' },
             source: { type: 'string', description: 'FLIGHT_DELAY_SOURCE_* feed behind the row.' },
             updatedAt: { type: 'number', description: 'Row update time, epoch milliseconds.' },
@@ -1582,10 +1603,10 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           topStories: { type: 'array', items: { type: 'object', properties: {
-            primaryTitle: { type: 'string' }, primarySource: { type: 'string' }, primaryLink: { type: 'string' },
+            primaryTitle: T_STR, primarySource: T_STR, primaryLink: T_STR,
             // Epoch milliseconds from the digest pipeline, or an ISO string when a
             // feed item carried only a text date (scripts/seed-insights.mjs).
-            pubDate: { type: ['string', 'number'] }, sourceCount: { type: 'number' }, importanceScore: { type: 'number' },
+            pubDate: { type: ['string', 'number'] }, sourceCount: T_NUM, importanceScore: T_NUM,
             credibilityScore: { type: 'number', description: '0-100 source-reliability score, distinct from importanceScore. Built from source tier, propaganda risk, and independent corroboration. State-controlled media is capped at 40.' },
             // Corroboration and clustering fields the seeder already writes
             // into every news:insights:v1 topStories entry (see the object
@@ -1595,8 +1616,8 @@ export const CACHE_TOOLS: ToolDef[] = [
             // closes a schema that was silently under-describing its own
             // payload, and left an agent unable to weigh corroboration. (#4925)
             uniqueSourceCount: { type: 'number', description: 'Distinct outlets that carried the story — the corroboration breadth signal.' },
-            sources: { type: 'array', items: { type: 'string' }, description: 'Outlet names in the cluster, tier-sorted and deduped.' },
-            memberTitles: { type: 'array', items: { type: 'string' }, description: 'Headline of every article in the cluster, primary first.' },
+            sources: { type: 'array', items: T_STR, description: 'Outlet names in the cluster, tier-sorted and deduped.' },
+            memberTitles: { type: 'array', items: T_STR, description: 'Headline of every article in the cluster, primary first.' },
             lastUpdated: { type: 'string', description: 'Timestamp of the newest article in the cluster.' },
             sourceTier: { type: 'number', description: 'Best (lowest) source tier in the cluster; 1 is a wire or primary outlet.' },
             entityCorroboration: { type: 'boolean', description: 'True when named entities were corroborated across outlets.' },
@@ -1604,27 +1625,27 @@ export const CACHE_TOOLS: ToolDef[] = [
             upstreamImportanceScore: { type: 'number', description: 'Highest per-article importance score in the cluster, before seeder re-ranking.' },
             effectiveImportanceScore: { type: 'number', description: 'Post-ranking importance score used to order topStories.' },
             velocity: { type: 'object', properties: {
-              level: { type: 'string' }, sourcesPerHour: { type: 'number' },
+              level: T_STR, sourcesPerHour: T_NUM,
             } },
-            category: { type: 'string' }, threatLevel: { type: 'string' },
-            countryCode: { type: ['string', 'null'] }, isAlert: { type: 'boolean' },
-            countryCodes: { type: 'array', items: { type: 'string' }, description: 'Every country named in the headline, primary (countryCode) first. The country filter matches any of them.' },
+            category: T_STR, threatLevel: T_STR,
+            countryCode: T_NULL_STR, isAlert: T_BOOL,
+            countryCodes: { type: 'array', items: T_STR, description: 'Every country named in the headline, primary (countryCode) first. The country filter matches any of them.' },
             sourceProvenance: {
               type: 'object',
               properties: {
                 risk: { type: 'string', enum: ['low', 'medium', 'high', 'unknown'] },
                 type: { type: 'string', enum: ['wire', 'gov', 'intel', 'mainstream', 'market', 'tech', 'other', 'unknown'] },
-                riskDeclared: { type: 'boolean' },
-                typeDeclared: { type: 'boolean' },
-                riskReviewed: { type: 'boolean' },
-                typeReviewed: { type: 'boolean' },
-                stateAffiliated: { type: 'string' },
+                riskDeclared: T_BOOL,
+                typeDeclared: T_BOOL,
+                riskReviewed: T_BOOL,
+                typeReviewed: T_BOOL,
+                stateAffiliated: T_STR,
                 knownBiases: {
                   type: 'array',
-                  items: { type: 'string' },
+                  items: T_STR,
                   description: 'Curated perspective labels. Recorded for few sources: empty means not assessed, not neutral.',
                 },
-                note: { type: 'string' },
+                note: T_STR,
                 summary: { type: 'string', description: 'Every provenance fact as short fixed-order clauses in one string; includes "Perspective: none recorded." when no label exists.' },
                 ...OUTLET_PROFILE_OUTPUT_PROPERTIES,
               },
@@ -1638,10 +1659,10 @@ export const CACHE_TOOLS: ToolDef[] = [
             description: 'Present when a story filter is set. source story-pool: topStories was searched across every scored story of the run (poolStories, from poolClusters clusters; droppedForSize lowest-ranked clusters did not fit the stored pool). source top-stories: the pool was unavailable or stale (reason), so only the global top stories were searched.',
             properties: {
               source: { type: 'string', enum: ['story-pool', 'top-stories'] },
-              poolStories: { type: 'number' },
-              poolClusters: { type: ['number', 'null'] },
-              droppedForSize: { type: ['number', 'null'] },
-              generatedAt: { type: 'string' },
+              poolStories: T_NUM,
+              poolClusters: T_NULL_NUM,
+              droppedForSize: T_NULL_NUM,
+              generatedAt: T_STR,
               matchingStories: { type: 'number', description: 'story-pool only: stories matching the filters, before paging.' },
               nextCursor: { type: 'string', description: 'story-pool only: pass as stories_cursor with the same filters for the next page; empty when complete.' },
               reason: { type: 'string', enum: ['story-pool-unavailable', 'story-pool-stale'] },
@@ -1653,27 +1674,27 @@ export const CACHE_TOOLS: ToolDef[] = [
       'gdelt-intel': {
         type: ['object', 'null'],
         properties: {
-          topics: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, signals: { type: ['array', 'object'] } } } },
+          topics: { type: 'array', items: { type: 'object', properties: { id: T_STR, signals: { type: ['array', 'object'] } } } },
         },
       },
       'cross-source-signals': {
         type: ['object', 'null'],
         properties: { signals: { type: 'array', items: { type: 'object', properties: {
-          id: { type: 'string' },
+          id: T_STR,
           type: { type: 'string', enum: [...CROSS_SOURCE_SIGNAL_TYPES] },
-          theater: { type: 'string' },
-          summary: { type: 'string' },
-          severity: { type: 'string' },
-          severityScore: { type: 'number' },
-          detectedAt: { type: 'number' },
-          contributingTypes: { type: 'array', items: { type: 'string' } },
-          signalCount: { type: 'number' },
+          theater: T_STR,
+          summary: T_STR,
+          severity: T_STR,
+          severityScore: T_NUM,
+          detectedAt: T_NUM,
+          contributingTypes: T_STR_ARR,
+          signalCount: T_NUM,
         } } } },
       },
       'advisories-bootstrap': {
         type: ['object', 'null'],
         properties: {
-          advisories: { type: 'array', items: { type: 'object', properties: { country: { type: 'string' }, level: { type: ['string', 'number'] } } } },
+          advisories: { type: 'array', items: { type: 'object', properties: { country: T_STR, level: { type: ['string', 'number'] } } } },
         },
       },
     }),
@@ -1784,13 +1805,13 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           earthquakes: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' }, place: { type: 'string' }, magnitude: { type: 'number' },
-            depthKm: { type: 'number' }, occurredAt: { type: 'number' }, sourceUrl: { type: 'string' }, source: { type: 'string' }, category: { type: 'string' },
+            id: T_STR, place: T_STR, magnitude: T_NUM,
+            depthKm: T_NUM, occurredAt: T_NUM, sourceUrl: T_STR, source: T_STR, category: T_STR,
             location: { type: 'object', properties: {
-              latitude: { type: 'number' }, longitude: { type: 'number' },
+              latitude: T_NUM, longitude: T_NUM,
             } },
-            nearTestSite: { type: 'boolean' }, testSiteName: { type: 'string' },
-            concernScore: { type: 'number' }, concernLevel: { type: 'string' },
+            nearTestSite: T_BOOL, testSiteName: T_STR,
+            concernScore: T_NUM, concernLevel: T_STR,
           } } },
         },
       },
@@ -1798,17 +1819,17 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           fireDetections: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' },
+            id: T_STR,
             location: { type: 'object', properties: {
-              latitude: { type: 'number' }, longitude: { type: 'number' },
+              latitude: T_NUM, longitude: T_NUM,
             } },
-            brightness: { type: 'number' }, frp: { type: 'number' },
+            brightness: T_NUM, frp: T_NUM,
             confidence: { type: 'string', enum: [
               'FIRE_CONFIDENCE_HIGH', 'FIRE_CONFIDENCE_NOMINAL',
               'FIRE_CONFIDENCE_LOW', 'FIRE_CONFIDENCE_UNSPECIFIED',
             ] },
-            satellite: { type: 'string' }, detectedAt: { type: 'number' }, region: { type: 'string' },
-            dayNight: { type: 'string' }, possibleExplosion: { type: 'boolean' },
+            satellite: T_STR, detectedAt: T_NUM, region: T_STR,
+            dayNight: T_STR, possibleExplosion: T_BOOL,
           } } },
         },
       },
@@ -1816,8 +1837,8 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           events: { type: 'array', items: { type: 'object', properties: {
-            magnitude: { type: ['number', 'null'] }, closed: { type: 'boolean' },
-            country: { type: 'string' }, type: { type: 'string' }, title: { type: 'string' },
+            magnitude: T_NULL_NUM, closed: T_BOOL,
+            country: T_STR, type: T_STR, title: T_STR,
           } } },
         },
       },
@@ -1830,12 +1851,12 @@ export const CACHE_TOOLS: ToolDef[] = [
             'dataset', 'collection', 'event_id', 'event_index', 'field', 'state', 'original_count',
             'returned_count', 'omitted_count', 'omission_reason', 'geometry_simplified',
           ], properties: {
-            dataset: { const: 'events' }, collection: { type: 'string' },
-            event_id: { type: ['string', 'null'] }, event_index: { type: ['integer', 'null'], minimum: 0 },
-            field: { type: 'string' }, state: { const: 'available' },
+            dataset: { const: 'events' }, collection: T_STR,
+            event_id: T_NULL_STR, event_index: { type: ['integer', 'null'], minimum: 0 },
+            field: T_STR, state: { const: 'available' },
             original_count: { type: 'integer', minimum: 0 }, returned_count: { type: 'integer', minimum: 0 },
             omitted_count: { type: 'integer', minimum: 0 },
-            omission_reason: { enum: ['geometry_simplified', 'output_budget'] }, geometry_simplified: { type: 'boolean' },
+            omission_reason: { enum: ['geometry_simplified', 'output_budget'] }, geometry_simplified: T_BOOL,
             original_ring_count: { type: 'integer', minimum: 0 }, returned_ring_count: { type: 'integer', minimum: 0 },
           } } },
         },
@@ -1900,7 +1921,7 @@ export const CACHE_TOOLS: ToolDef[] = [
             postureLevel: { type: 'string', description: 'normal, elevated or critical.' },
             activeFlights: { type: 'number', description: 'Military flights currently inside the theater bounds.' },
             trackedVessels: { type: 'number', description: 'Military vessels inside the theater bounds; 0 when the producer has no vessel feed.' },
-            activeOperations: { type: 'array', items: { type: 'string' }, description: 'Operation flags such as strike_capable, aerial_refueling, airborne_early_warning and naval_presence.' },
+            activeOperations: { type: 'array', items: T_STR, description: 'Operation flags such as strike_capable, aerial_refueling, airborne_early_warning and naval_presence.' },
             assessedAt: { type: 'number', description: 'Assessment time, epoch milliseconds.' },
           } } },
         },
@@ -1957,16 +1978,16 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           threats: { type: 'array', description: 'Indicators, highest severity first.', items: { type: 'object', properties: {
-            id: { type: 'string' },
+            id: T_STR,
             type: { type: 'string', description: 'CYBER_THREAT_TYPE_C2_SERVER, _MALWARE_HOST, _PHISHING, _MALICIOUS_URL or _UNSPECIFIED.' },
             source: { type: 'string', description: 'Feed that reported it, e.g. CYBER_THREAT_SOURCE_FEODO.' },
             indicator: { type: 'string', description: 'The IP address, domain or URL.' },
             indicatorType: { type: 'string', description: 'CYBER_THREAT_INDICATOR_TYPE_IP, _DOMAIN or _URL.' },
             severity: { type: 'string', description: 'CRITICALITY_LEVEL_LOW through _CRITICAL, or _UNSPECIFIED.' },
             country: { type: 'string', description: 'ISO 3166-1 alpha-2 country of the indicator; empty when unknown.' },
-            location: { type: 'object', description: 'Geolocated coordinates; absent when not resolved.', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+            location: { type: 'object', description: 'Geolocated coordinates; absent when not resolved.', properties: { latitude: T_NUM, longitude: T_NUM } },
             malwareFamily: { type: 'string', description: 'Associated malware family; empty when unknown.' },
-            tags: { type: 'array', items: { type: 'string' } },
+            tags: T_STR_ARR,
             firstSeenAt: { type: 'number', description: 'First seen, epoch milliseconds (upstream date, else when WorldMonitor first observed it).' },
             lastSeenAt: { type: 'number', description: 'Last seen, epoch milliseconds; 0 when the feed gives no date.' },
           } } },
@@ -2031,35 +2052,35 @@ export const CACHE_TOOLS: ToolDef[] = [
       'econ-calendar': {
         type: ['object', 'null'],
         properties: { events: { type: 'array', items: { type: 'object', properties: {
-          country: { type: 'string' }, event: { type: 'string' }, time: { type: ['string', 'number'] },
+          country: T_STR, event: T_STR, time: { type: ['string', 'number'] },
         } } } },
       },
       'china-macro': {
         type: ['object', 'null'],
         properties: {
-          countryCode: { type: 'string' }, launchReady: { type: 'boolean' }, status: { type: 'string' },
+          countryCode: T_STR, launchReady: T_BOOL, status: T_STR,
           indicators: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' }, label: { type: 'string' }, category: { type: 'string' },
-            value: { type: ['number', 'null'] }, priorValue: { type: ['number', 'null'] },
-            comparisonValue: { type: ['number', 'null'] }, comparisonBasis: { type: 'string' },
-            unit: { type: 'string' },
-            observationDate: { type: 'string' }, source: { type: 'string' },
-            stale: { type: 'boolean' }, unavailableReason: { type: 'string' },
-            transportStatus: { type: 'string' }, transportFailureReason: { type: 'string' },
+            id: T_STR, label: T_STR, category: T_STR,
+            value: T_NULL_NUM, priorValue: T_NULL_NUM,
+            comparisonValue: T_NULL_NUM, comparisonBasis: T_STR,
+            unit: T_STR,
+            observationDate: T_STR, source: T_STR,
+            stale: T_BOOL, unavailableReason: T_STR,
+            transportStatus: T_STR, transportFailureReason: T_STR,
           } } },
         },
       },
       'china-release-calendar': {
         type: ['object', 'null'],
         properties: { events: { type: 'array', items: { type: 'object', properties: {
-          event: { type: 'string' }, countryCode: { type: 'string' }, releaseDate: { type: 'string' }, status: { type: 'string' }, source: { type: 'string' },
+          event: T_STR, countryCode: T_STR, releaseDate: T_STR, status: T_STR, source: T_STR,
         } } } },
       },
       // Per litre: usdPrice in USD, localPrice in `currency` (#11877).
       'fuel-prices': {
         type: ['object', 'null'],
         properties: { countries: { type: 'array', items: { type: 'object', properties: {
-          code: { type: 'string' }, name: { type: 'string' }, currency: { type: 'string', description: 'ISO 4217 code of localPrice.' },
+          code: T_STR, name: T_STR, currency: { type: 'string', description: 'ISO 4217 code of localPrice.' },
           gasoline: FUEL_PRICE_SCHEMA, diesel: FUEL_PRICE_SCHEMA,
         } } } },
       },
@@ -2088,7 +2109,7 @@ export const CACHE_TOOLS: ToolDef[] = [
                 valuePerNominal: { type: 'number', description: 'RUB per `nominal` units, as published. NOT the unit rate.' },
                 nominal: { type: 'number', description: 'Units the published price covers (1, 100, or 10000).' },
                 name: { type: 'string', description: 'Official CBR currency name, in Russian.' },
-                numCode: { type: 'string' },
+                numCode: T_STR,
                 change1d: { type: ['number', 'null'], description: 'Change in `rate` vs the previous day, or null when that baseline was unavailable — never 0 for unknown.' },
               },
             },
@@ -2099,9 +2120,9 @@ export const CACHE_TOOLS: ToolDef[] = [
             properties: {
               rate: { type: 'number', description: 'Current key rate, percent.' },
               observedAt: { type: 'string', description: 'Newest observation date, not the date the rate last moved.' },
-              previousRate: { type: ['number', 'null'] },
+              previousRate: T_NULL_NUM,
               changedAt: { type: ['string', 'null'], description: 'First date at the current rate, or null when the window shows no move.' },
-              change: { type: ['number', 'null'] },
+              change: T_NULL_NUM,
               windowStart: { type: 'object', description: 'Oldest observation in the queried window. Its date is the lookback boundary, NOT a rate decision.' },
               changes: { type: 'array', description: 'Observed transitions, oldest first. Empty when the rate held for the whole window.', items: { type: 'object' } },
             },
@@ -2115,20 +2136,20 @@ export const CACHE_TOOLS: ToolDef[] = [
       },
       'earnings-calendar': {
         type: ['object', 'null'],
-        properties: { earnings: { type: 'array', items: { type: 'object', properties: { symbol: { type: 'string' }, date: { type: 'string' } } } } },
+        properties: { earnings: { type: 'array', items: { type: 'object', properties: { symbol: T_STR, date: T_STR } } } },
       },
       cot: { type: ['object', 'null'] },
       dsr: {
         type: ['object', 'null'],
-        properties: { entries: { type: 'array', items: { type: 'object', properties: { countryCode: { type: 'string' }, value: { type: 'number' } } } } },
+        properties: { entries: { type: 'array', items: { type: 'object', properties: { countryCode: T_STR, value: T_NUM } } } },
       },
       'property-residential': {
         type: ['object', 'null'],
-        properties: { entries: { type: 'array', items: { type: 'object', properties: { countryCode: { type: 'string' }, value: { type: 'number' } } } } },
+        properties: { entries: { type: 'array', items: { type: 'object', properties: { countryCode: T_STR, value: T_NUM } } } },
       },
       'property-commercial': {
         type: ['object', 'null'],
-        properties: { entries: { type: 'array', items: { type: 'object', properties: { countryCode: { type: 'string' }, value: { type: 'number' } } } } },
+        properties: { entries: { type: 'array', items: { type: 'object', properties: { countryCode: T_STR, value: T_NUM } } } },
       },
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -2218,7 +2239,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         },
         countries: {
           type: 'array',
-          items: { type: 'string' },
+          items: T_STR,
           description: 'ISO 3166-1 alpha-2 country codes to keep in every dataset (e.g. ["US","DE","GR"]); Greece is keyed EL in the Eurostat datasets. EA20 and EU27_2020 select the Eurostat aggregates. Omit for all. Country names and alpha-3 codes are accepted; unresolved inputs return Invalid params.',
         },
         limit: { type: 'integer', minimum: 0, description: 'Cap each dataset country map to at most this many entries when no countries filter is supplied (default 30, pass 0 for no cap).' },
@@ -2235,24 +2256,24 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: { countries: { type: 'object', description: 'Keyed by Eurostat geo code (ISO alpha-2, EL for Greece, plus EA20 and EU27_2020).', additionalProperties: { type: 'object', properties: {
           value: { type: 'number', description: 'Latest observation, index 2015=100.' }, priorValue: { type: ['number', 'null'], description: 'Previous observation; null when only one exists.' },
-          hasPrior: { type: 'boolean' }, date: { type: 'string', description: 'Period of value, YYYY.' }, unit: { type: 'string' },
-          series: { type: 'array', description: 'Recent observations, oldest first.', items: { type: 'object', properties: { date: { type: 'string' }, value: { type: 'number' } } } },
+          hasPrior: T_BOOL, date: { type: 'string', description: 'Period of value, YYYY.' }, unit: T_STR,
+          series: { type: 'array', description: 'Recent observations, oldest first.', items: { type: 'object', properties: { date: T_STR, value: T_NUM } } },
         } } } },
       },
       'gov-debt-q': {
         type: ['object', 'null'],
         properties: { countries: { type: 'object', description: 'Keyed by Eurostat geo code (ISO alpha-2, EL for Greece, plus EA20 and EU27_2020).', additionalProperties: { type: 'object', properties: {
           value: { type: 'number', description: 'Latest observation, % of GDP.' }, priorValue: { type: ['number', 'null'], description: 'Previous observation; null when only one exists.' },
-          hasPrior: { type: 'boolean' }, date: { type: 'string', description: 'Period of value, YYYY-QN.' }, unit: { type: 'string' },
-          series: { type: 'array', description: 'Recent observations, oldest first.', items: { type: 'object', properties: { date: { type: 'string' }, value: { type: 'number' } } } },
+          hasPrior: T_BOOL, date: { type: 'string', description: 'Period of value, YYYY-QN.' }, unit: T_STR,
+          series: { type: 'array', description: 'Recent observations, oldest first.', items: { type: 'object', properties: { date: T_STR, value: T_NUM } } },
         } } } },
       },
       'industrial-production': {
         type: ['object', 'null'],
         properties: { countries: { type: 'object', description: 'Keyed by Eurostat geo code (ISO alpha-2, EL for Greece, plus EA20 and EU27_2020).', additionalProperties: { type: 'object', properties: {
           value: { type: 'number', description: 'Latest observation, index 2021=100.' }, priorValue: { type: ['number', 'null'], description: 'Previous observation; null when only one exists.' },
-          hasPrior: { type: 'boolean' }, date: { type: 'string', description: 'Period of value, YYYY-MM.' }, unit: { type: 'string' },
-          series: { type: 'array', description: 'Recent observations, oldest first.', items: { type: 'object', properties: { date: { type: 'string' }, value: { type: 'number' } } } },
+          hasPrior: T_BOOL, date: { type: 'string', description: 'Period of value, YYYY-MM.' }, unit: T_STR,
+          series: { type: 'array', description: 'Recent observations, oldest first.', items: { type: 'object', properties: { date: T_STR, value: T_NUM } } },
         } } } },
       },
     }),
@@ -2323,25 +2344,25 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           geopolitical: { type: 'array', items: { type: 'object', properties: {
-            title: { type: 'string' }, yesPrice: { type: 'number', minimum: 0, maximum: 100 },
+            title: T_STR, yesPrice: { type: 'number', minimum: 0, maximum: 100 },
             change24h: { type: 'number', minimum: -100, maximum: 100 },
             change7d: { type: 'number', minimum: -100, maximum: 100 },
-            source: { type: 'string' }, volume: { type: 'number' }, liquidity: { type: 'number' }, url: { type: 'string' },
-            endDate: { type: 'string' }, regions: { type: 'array', items: { type: 'string' } },
+            source: T_STR, volume: T_NUM, liquidity: T_NUM, url: T_STR,
+            endDate: T_STR, regions: T_STR_ARR,
           } } },
           tech: { type: 'array', items: { type: 'object', properties: {
-            title: { type: 'string' }, yesPrice: { type: 'number', minimum: 0, maximum: 100 },
+            title: T_STR, yesPrice: { type: 'number', minimum: 0, maximum: 100 },
             change24h: { type: 'number', minimum: -100, maximum: 100 },
             change7d: { type: 'number', minimum: -100, maximum: 100 },
-            source: { type: 'string' }, volume: { type: 'number' }, liquidity: { type: 'number' }, url: { type: 'string' },
-            endDate: { type: 'string' }, regions: { type: 'array', items: { type: 'string' } },
+            source: T_STR, volume: T_NUM, liquidity: T_NUM, url: T_STR,
+            endDate: T_STR, regions: T_STR_ARR,
           } } },
           finance: { type: 'array', items: { type: 'object', properties: {
-            title: { type: 'string' }, yesPrice: { type: 'number', minimum: 0, maximum: 100 },
+            title: T_STR, yesPrice: { type: 'number', minimum: 0, maximum: 100 },
             change24h: { type: 'number', minimum: -100, maximum: 100 },
             change7d: { type: 'number', minimum: -100, maximum: 100 },
-            source: { type: 'string' }, volume: { type: 'number' }, liquidity: { type: 'number' }, url: { type: 'string' },
-            endDate: { type: 'string' }, regions: { type: 'array', items: { type: 'string' } },
+            source: T_STR, volume: T_NUM, liquidity: T_NUM, url: T_STR,
+            endDate: T_STR, regions: T_STR_ARR,
           } } },
         },
       },
@@ -2398,11 +2419,12 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Sanctions lists and pressure scores',
     _subscriptionOnly: true,
     _outputBudgetBytes: 131072,
-    description: 'Screen OFAC SDN, OFAC Consolidated, Canada SEMA and six US Consolidated Screening List export-control lists (BIS Entity, Denied Persons, Unverified, Military End User; State ITAR debarred, nonproliferation) plus four US lists the CSL lacks (DoD 1260H, Section 889, FCC Covered List, UFLPA), or read country pressure and designation changes. Pressure counts OFAC and SEMA only; CSL rows have et unspecified, and their events carry notice (Federal Register citation) and url. screen matches names, up to 20 aliases and exact IMO IDs, returning score/matched_on/matched_text; query filters primary names. changes_since_days selects history only, paged by changes_cursor, max 100 events/page. Gaps include held diffs above 5% removals; history keeps 90 days/10,000 events (truncatedBefore marks cap loss). Seeded every 6 hours, stale after 12 hours; no live fetch. Subscription required, weight 1. Matches are leads to confirm with the issuing agency, not legal advice.',
+    description: 'Screen OFAC, EU FSF, UK FCDO, UN SC, Canada SEMA, 6 US CSL export-control lists and 4 US restricted-party lists (1260H, 889, FCC, UFLPA), or read country pressure and designation history. Pressure counts OFAC, EU, UK, UN, SEMA; CSL rows use et unspecified. Filter by country, authority (US/EU/UK/UN/CA), entity_type, query, screen (names/aliases/IMO), or changes_since_days (1-90d, paged via changes_cursor). Seeded 6h, stale 12h; no live fetch. Subscription required, weight 1. Leads only, not legal advice.',
     inputSchema: {
       type: 'object',
       properties: {
         country: { type: 'string', description: 'Country to filter sanctioned entities and pressure scores to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. Unresolved inputs return Invalid params. Omit this filter to allow entries without a country code to match, including entries from the four US restricted-party lists.' },
+        authority: { type: 'string', enum: ['US', 'EU', 'UK', 'UN', 'CA'], description: 'Filter by issuing authority (US, EU, UK, UN, CA).' },
         entity_type: { type: 'string', description: 'Entity type to keep, matched as a case-insensitive substring: "vessel", "aircraft", "individual" or "entity". Consolidated Screening List rows are typed "unspecified".' },
         query: { type: 'string', description: 'Keep only sanctioned entities whose name contains this text (case-insensitive).' },
         screen: { type: 'string', minLength: 2, maxLength: 200, description: 'Name, alias or IMO number to screen against the seeded lists. Names are fuzzy-matched by tokens; an IMO number must match exactly. Cannot be combined with changes_since_days.' },
@@ -2421,54 +2443,57 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['array', 'object', 'null'],
         items: { type: 'object', properties: {
           // Up to three ISO country codes per entity (scripts/seed-sanctions-pressure.mjs).
-          name: { type: 'string' }, cc: { type: 'array', items: { type: 'string' } }, et: { type: 'string' },
-          id: { type: 'string' }, pr: { type: 'array', items: { type: 'string' } },
-          al: { type: 'array', maxItems: 20, items: { type: 'string' } },
-          ids: { type: 'array', items: { type: 'string' } }, sl: { type: 'array', items: { type: 'string' } },
+          name: T_STR, cc: T_STR_ARR, et: T_STR,
+          id: T_STR, pr: T_STR_ARR,
+          al: { type: 'array', maxItems: 20, items: T_STR },
+          ids: T_STR_ARR, sl: T_STR_ARR,
+          authorities: T_STR_ARR,
           score: { type: 'number', minimum: 0, maximum: 100 },
-          matched_on: { enum: ['name', 'alias', 'identifier'] }, matched_text: { type: 'string' },
+          matched_on: { enum: ['name', 'alias', 'identifier'] }, matched_text: T_STR,
         } },
       },
       pressure: {
         type: ['object', 'null'],
         properties: {
           entries: { type: 'array', items: { type: 'object', properties: {
-            countryCodes: { type: ['array', 'string'] }, entityType: { type: 'string' },
-            parentCountryCodes: { type: 'array', items: { type: 'string' }, description: 'Linked-parent countries for addressless entities, separate from direct country evidence and excluded from country risk counts.' },
-            parentCountryNames: { type: 'array', items: { type: 'string' } },
+            countryCodes: { type: ['array', 'string'] }, entityType: T_STR,
+            sourceLists: T_STR_ARR,
+            authorities: T_STR_ARR,
+            parentCountryCodes: { type: 'array', items: T_STR, description: 'Linked-parent countries for addressless entities, separate from direct country evidence and excluded from country risk counts.' },
+            parentCountryNames: T_STR_ARR,
           } } },
           countries: { type: 'array', description: 'Direct country associations. Asset counts here exclude flags and aircraft registries; zero does not imply no sanctioned assets in a registry. Use flagRegistries for registry counts.', items: { type: 'object', properties: {
-            countryCode: { type: 'string' }, pressureScore: { type: 'number' },
+            countryCode: T_STR, pressureScore: T_NUM,
           } } },
           unattributed: { type: 'object', description: 'Counts across the full pressure snapshot before country or entity filters.', properties: {
-            entryCount: { type: 'integer' }, vesselCount: { type: 'integer' }, aircraftCount: { type: 'integer' },
+            entryCount: T_INT, vesselCount: T_INT, aircraftCount: T_INT,
           } },
           flagRegistries: { type: 'array', description: 'Top vessel flag and aircraft registries. A flag or registry is often one of convenience and is not counted in countries.', items: { type: 'object', properties: {
-            countryCode: { type: 'string' }, countryName: { type: 'string' }, vesselCount: { type: 'integer' }, newVesselCount: { type: 'integer' },
-            aircraftCount: { type: 'integer' }, newAircraftCount: { type: 'integer' },
+            countryCode: T_STR, countryName: T_STR, vesselCount: T_INT, newVesselCount: T_INT,
+            aircraftCount: T_INT, newAircraftCount: T_INT,
           } } },
           regulationTargets: { type: 'array', description: 'Top SEMA regulation target states for people and entities; excluded from country risk and brief counts.', items: { type: 'object', properties: {
-            countryCode: { type: 'string' }, countryName: { type: 'string' }, entryCount: { type: 'integer' }, newEntryCount: { type: 'integer' },
-            vesselCount: { type: 'integer' }, aircraftCount: { type: 'integer' },
+            countryCode: T_STR, countryName: T_STR, entryCount: T_INT, newEntryCount: T_INT,
+            vesselCount: T_INT, aircraftCount: T_INT,
           } } },
         },
       },
       changes: {
         type: ['object', 'null'],
         properties: {
-          version: { type: 'number' }, fetchedAt: { type: 'number' }, truncatedBefore: { type: 'number' },
-          matchingEvents: { type: 'integer' }, nextCursor: { type: 'string', description: 'Continue with changes_cursor; empty when complete. Keep the same filters.' },
+          version: T_NUM, fetchedAt: T_NUM, truncatedBefore: T_NUM,
+          matchingEvents: T_INT, nextCursor: { type: 'string', description: 'Continue with changes_cursor; empty when complete. Keep the same filters.' },
           events: { type: 'array', items: { type: 'object', properties: {
-            at: { type: 'number' }, effectiveAt: { type: 'string' },
+            at: T_NUM, effectiveAt: T_STR,
             op: { type: 'string', enum: ['added', 'removed', 'amended'] },
-            list: { type: 'string' }, id: { type: 'string' }, name: { type: 'string' }, et: { type: 'string' },
-            cc: { type: 'array', items: { type: 'string' } }, pr: { type: 'array', items: { type: 'string' } },
-            prevPr: { type: 'array', items: { type: 'string' } },
+            list: T_STR, authority: T_NULL_STR, id: T_STR, name: T_STR, et: T_STR,
+            cc: T_STR_ARR, pr: T_STR_ARR,
+            prevPr: T_STR_ARR,
             notice: { type: 'string', description: 'Federal Register citation (CSL lists only).' },
             url: { type: 'string', description: 'Issuing list page (CSL lists only).' },
           } } },
           gaps: { type: 'array', items: { type: 'object', properties: {
-            list: { type: 'string' }, from: { type: 'number' }, to: { type: 'number' },
+            list: T_STR, from: T_NUM, to: T_NUM,
             reason: { type: 'string', enum: ['retained', 'unavailable', 'held', 'baseline-unavailable'] },
           } } },
         },
@@ -2476,15 +2501,30 @@ export const CACHE_TOOLS: ToolDef[] = [
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _postFilter: (data, params) => {
-      const { countries, days, cursor } = sanctionsArguments(params);
+      const { countries, days, cursor, authority } = sanctionsArguments(params);
       const pressure = data.pressure as ListSanctionsPressureResponse | null | undefined;
       if (pressure) {
+        const entries = Array.isArray(pressure.entries)
+          ? pressure.entries.map((entry) => ({
+            ...entry,
+            authorities: entry.authorities?.length ? entry.authorities : authoritiesForSourceLists(entry.sourceLists),
+          }))
+          : pressure.entries;
         data.pressure = {
           ...pressure,
+          entries,
           regulationTargets: pressure.regulationTargets ?? [],
           ...(Array.isArray(pressure.countries) ? splitSanctionsAttribution(pressure.countries, pressure.unattributed) : {}),
           ...(Array.isArray(pressure.flagRegistries) ? { flagRegistries: normalizeFlagRegistries(pressure.flagRegistries) } : {}),
         };
+      }
+      if (Array.isArray(data.entities)) {
+        data.entities = data.entities.map((entry) => {
+          if (!entry || typeof entry !== 'object') return entry;
+          const row = entry as Record<string, unknown>;
+          const sl = Array.isArray(row.sl) ? (row.sl as string[]) : (typeof row.id === 'string' ? [row.id.split(':')[0] ?? ''].filter(Boolean) : []);
+          return { ...row, authorities: authoritiesForSourceLists(sl) };
+        });
       }
       const etype = argStr(params.entity_type);
       const query = argStr(params.query);
@@ -2495,6 +2535,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         const since = (snapshotAt ?? Date.now()) - (days as number) * 86400000;
         narrowNested(data, 'changes', 'events', e => typeof e.at === 'number' && e.at >= since
           && (!countries.length || matchesCode(e.cc, countries))
+          && (!authority || sourceListToAuthority(String(e.list ?? '')) === authority)
           && (!etype || ciIncludes(e.et, etype)) && (!query || ciIncludes(e.name, query)));
         narrowNested(data, 'changes', 'gaps', gap => typeof gap.to === 'number' && gap.to >= since);
         const changes = data.changes;
@@ -2512,12 +2553,19 @@ export const CACHE_TOOLS: ToolDef[] = [
               throw new RpcValidationError('get_sanctions_data', [{ field: 'changes_cursor', description: 'Cursor is outside the filtered history.' }]);
             }
             const size = limit === 0 ? 100 : Math.max(1, Math.min(100, Math.trunc(limit)));
-            const page = log.events.slice(cursor.offset, cursor.offset + size);
+            const page = log.events.slice(cursor.offset, cursor.offset + size).map((event) => ({
+              ...(event as Record<string, unknown>),
+              authority: sourceListToAuthority(String((event as Record<string, unknown>).list ?? '')),
+            }));
             log.events = page;
             log.matchingEvents = total;
             log.nextCursor = cursor.offset + page.length < total ? `${log.fetchedAt}:${cursor.offset + page.length}` : '';
           }
         }
+      }
+      if (authority) {
+        narrowArray(data, 'entities', (e) => Array.isArray(e.authorities) && e.authorities.includes(authority));
+        narrowNested(data, 'pressure', 'entries', (e) => Array.isArray(e.authorities) && e.authorities.includes(authority));
       }
       if (countries.length > 0) {
         narrowArray(data, 'entities', (e) => matchesCode(e.cc, countries));
@@ -2571,44 +2619,44 @@ export const CACHE_TOOLS: ToolDef[] = [
       crossBorderArrivals: {
         type: ['object', 'null'],
         properties: {
-          source: { type: 'string' },
+          source: T_STR,
           situationCount: { type: 'integer', description: 'Full situation count in summary mode, before the three-situation sample.' },
-          unavailable: { type: 'array', items: { type: 'string' }, description: 'Situation IDs that failed during publication. Partial failure, not zero displacement.' },
+          unavailable: { type: 'array', items: T_STR, description: 'Situation IDs that failed during publication. Partial failure, not zero displacement.' },
           situations: {
             type: 'array',
             description: 'One entry per UNHCR situation. Situations overlap; never sum them.',
             items: {
               type: 'object',
               properties: {
-                id: { type: 'string', description: 'UNHCR portal situation ID.' }, name: { type: 'string' },
-                origin: { type: ['string', 'null'], description: 'Origin country of the displaced people, when the situation has one.' }, sourceUrl: { type: 'string' },
+                id: { type: 'string', description: 'UNHCR portal situation ID.' }, name: T_STR,
+                origin: { type: ['string', 'null'], description: 'Origin country of the displaced people, when the situation has one.' }, sourceUrl: T_STR,
                 asOf: { type: 'string', description: 'Upstream report date; distinct from cached_at.' },
                 accelerating: { type: 'boolean', description: 'True when the trend or any flow shows the latest period well above its recent median.' },
                 flows: {
                   type: 'array', description: 'Reported movements in this situation, each a stock or a monthly count.', items: {
                     type: 'object', properties: {
                       kind: { type: 'string', enum: ['outflow', 'return', 'arrival', 'death'] },
-                      label: { type: 'string' }, measure: { type: 'string', enum: ['stock', 'monthly'], description: 'stock is a cumulative total of people; monthly is people counted in each month.' },
-                      origin: { type: ['string', 'null'] }, total: { type: 'number', description: 'Individuals: the latest stock, or for monthly flows the year-to-date count.' }, asOf: { type: 'string' },
-                      months: { type: 'array', items: { type: 'object', properties: { month: { type: 'string' }, individuals: { type: 'number' } } } },
+                      label: T_STR, measure: { type: 'string', enum: ['stock', 'monthly'], description: 'stock is a cumulative total of people; monthly is people counted in each month.' },
+                      origin: T_NULL_STR, total: { type: 'number', description: 'Individuals: the latest stock, or for monthly flows the year-to-date count.' }, asOf: T_STR,
+                      months: { type: 'array', items: { type: 'object', properties: { month: T_STR, individuals: T_NUM } } },
                       countries: { type: 'array', items: { type: 'object', properties: {
-                        country: { type: 'string' }, iso2: { type: ['string', 'null'] }, individuals: { type: 'number' }, date: { type: 'string' },
-                        change: { type: 'object', properties: { since: { type: 'string' }, delta: { type: 'number' } } },
+                        country: T_STR, iso2: T_NULL_STR, individuals: T_NUM, date: T_STR,
+                        change: { type: 'object', properties: { since: T_STR, delta: T_NUM } },
                       } } },
                     },
                   },
                 },
                 trend: { type: 'object', description: 'Recent [date, individuals] points and the latest change.', properties: {
                   measure: { type: 'string', enum: ['stock', 'monthly'] },
-                  points: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 2, prefixItems: [{ type: 'string' }, { type: 'number' }], items: { not: {} } } },
-                  latestDelta: { type: ['number', 'null'] }, latestDays: { type: ['number', 'null'] }, accelerating: { type: 'boolean' },
+                  points: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 2, prefixItems: [T_STR, T_NUM], items: { not: {} } } },
+                  latestDelta: T_NULL_NUM, latestDays: T_NULL_NUM, accelerating: T_BOOL,
                 } },
               },
             },
           },
           attribution: { type: 'object', properties: {
-            source: { type: 'string' }, sourceUrl: { type: 'string' }, license: { type: 'string' },
-            licenseUrl: { type: 'string' }, termsUrl: { type: 'string' }, changes: { type: 'string' }, notice: { type: 'string' },
+            source: T_STR, sourceUrl: T_STR, license: T_STR,
+            licenseUrl: T_STR, termsUrl: T_STR, changes: T_STR, notice: T_STR,
           } },
         },
       },
@@ -2662,7 +2710,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         route: { type: 'string', maxLength: 120, description: 'Filter movement reports by the route value returned in a movements row. Matches the exact case after trimming surrounding whitespace; ignored for other views.' },
         countries: {
           type: 'array',
-          items: { type: 'string' },
+          items: T_STR,
           description: 'Countries to keep, as ISO 3166-1 alpha-2 or alpha-3 codes or country names (e.g. ["Syria","UA","AFG"]). Matches per-country totals, flows by origin or asylum country, movement reports, IDMC rows and DTM operations. Omit for all. Names and alpha-3 codes that do not resolve return Invalid params; any two-letter code is used as given and may match nothing.',
         },
         limit: { type: 'number', description: 'Cap the per-country, top-flow, IDMC and DTM operation lists to at most this many items (default 30, pass 0 for no cap; IDMC events stay capped at 100).' },
@@ -2675,28 +2723,28 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         description: 'Present with view "events".',
         properties: {
-          source: { type: 'string' },
+          source: T_STR,
           windowFrom: { type: 'string', description: 'First displacement date (YYYY-MM-DD) in events.' },
-          missingCountries: { type: 'array', items: { type: 'string' }, description: 'ISO3 codes whose file failed at seed time. Partial failure, not zero displacement.' },
+          missingCountries: { type: 'array', items: T_STR, description: 'ISO3 codes whose file failed at seed time. Partial failure, not zero displacement.' },
           countries: { type: 'array', items: { type: 'object', properties: {
-            countryCode: { type: 'string' }, countryName: { type: 'string' },
-            displaced30d: { type: 'number' }, conflict30d: { type: 'number' }, disaster30d: { type: 'number' }, events30d: { type: 'number' },
+            countryCode: T_STR, countryName: T_STR,
+            displaced30d: T_NUM, conflict30d: T_NUM, disaster30d: T_NUM, events30d: T_NUM,
             newlyReported7d: { type: 'number', description: 'Figures published in the last 7 days, whatever the displacement date.' },
-            latestDisplacementDate: { type: 'string' },
+            latestDisplacementDate: T_STR,
             baselineMonthly: { type: 'number', description: 'Monthly mean of the 150 days before the 30-day window.' },
             surge: { type: 'boolean', description: 'displaced30d is at least 5,000 and 3x baselineMonthly.' },
           } } },
           events: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' }, countryCode: { type: 'string' }, countryName: { type: 'string' },
-            displacementType: { type: 'string', enum: ['Conflict', 'Disaster'] }, figure: { type: 'number' }, qualifier: { type: 'string' },
-            displacementDate: { type: 'string' }, startDate: { type: 'string' }, endDate: { type: 'string' },
-            eventId: { type: 'string' }, eventName: { type: 'string' }, category: { type: 'string' }, hazardType: { type: 'string' },
-            locationName: { type: 'string' }, locationAccuracy: { type: 'string' }, sources: { type: 'string' },
+            id: T_STR, countryCode: T_STR, countryName: T_STR,
+            displacementType: { type: 'string', enum: ['Conflict', 'Disaster'] }, figure: T_NUM, qualifier: T_STR,
+            displacementDate: T_STR, startDate: T_STR, endDate: T_STR,
+            eventId: T_STR, eventName: T_STR, category: T_STR, hazardType: T_STR,
+            locationName: T_STR, locationAccuracy: T_STR, sources: T_STR,
             createdAt: { type: 'string', description: 'Date IDMC published the figure.' },
-            location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+            location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
           } } },
           attribution: { type: 'object', properties: {
-            source: { type: 'string' }, sourceUrl: { type: 'string' }, hdxUrl: { type: 'string' }, license: { type: 'string' }, licenseUrl: { type: 'string' },
+            source: T_STR, sourceUrl: T_STR, hdxUrl: T_STR, license: T_STR, licenseUrl: T_STR,
           } },
         },
       },
@@ -2704,23 +2752,23 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         description: 'Present with view "regions".',
         properties: {
-          source: { type: 'string' },
+          source: T_STR,
           lookbackFrom: { type: 'string', description: 'Oldest reporting date (YYYY-MM-DD) an operation may have.' },
           operations: { type: 'array', description: 'Latest survey round per IOM DTM operation, largest first. Operations in one country can overlap; do not add them.', items: { type: 'object', properties: {
-            countryCode: { type: 'string' }, countryName: { type: 'string' }, operation: { type: 'string' },
-            reportingDate: { type: 'string' }, roundNumber: { type: 'number' }, totalIdps: { type: 'number' },
-            reasons: { type: 'array', items: { type: 'object', properties: { reason: { type: 'string' }, idps: { type: 'number' } } } },
+            countryCode: T_STR, countryName: T_STR, operation: T_STR,
+            reportingDate: T_STR, roundNumber: T_NUM, totalIdps: T_NUM,
+            reasons: { type: 'array', items: { type: 'object', properties: { reason: T_STR, idps: T_NUM } } },
             regions: { type: 'array', items: { type: 'object', properties: {
-              pcode: { type: 'string', description: 'OCHA P-code; empty when DTM gave none.' }, name: { type: 'string' }, idps: { type: 'number' },
-              location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+              pcode: { type: 'string', description: 'OCHA P-code; empty when DTM gave none.' }, name: T_STR, idps: T_NUM,
+              location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
             } } },
             flows: { type: 'array', description: 'Largest region-to-region routes, up to 30: IDPs in the destination who fled the origin.', items: { type: 'object', properties: {
-              originPcode: { type: 'string' }, originName: { type: 'string' }, destinationPcode: { type: 'string' }, destinationName: { type: 'string' }, idps: { type: 'number' },
-              originLocation: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
-              destinationLocation: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+              originPcode: T_STR, originName: T_STR, destinationPcode: T_STR, destinationName: T_STR, idps: T_NUM,
+              originLocation: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
+              destinationLocation: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
             } } },
           } } },
-          attribution: { type: 'object', properties: { source: { type: 'string' }, sourceUrl: { type: 'string' }, notice: { type: 'string' } } },
+          attribution: { type: 'object', properties: { source: T_STR, sourceUrl: T_STR, notice: T_STR } },
         },
       },
       crossBorderMovements: {
@@ -2728,21 +2776,21 @@ export const CACHE_TOOLS: ToolDef[] = [
         description: 'Present with view "movements": source-dated movement reports from each feed. Encounters count events, not people. Sources can overlap; do not add their counts.',
         properties: {
           movements: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' }, route: { type: 'string' }, name: { type: 'string' },
-            kind: { type: 'string' }, measure: { type: 'string' },
-            countryCode: { type: 'string' }, originCode: { type: 'string' },
+            id: T_STR, route: T_STR, name: T_STR,
+            kind: T_STR, measure: T_STR,
+            countryCode: T_STR, originCode: T_STR,
             asOf: { type: 'string', description: 'Source report date.' },
             period: { type: 'string', description: 'Observation period: a stock date or completed month for ODP, or the period supplied by the border feed.' },
             count: { type: 'number', description: 'Reported stock or movement count for the observation period; interpret with kind and measure.' },
-            last7Days: { type: 'number' }, last30Days: { type: 'number' }, changePct: { type: 'number' },
-            stockChange: { type: 'number' }, stockChangeSince: { type: 'string' },
-            surge: { type: 'boolean' }, stale: { type: 'boolean' },
-            source: { type: 'string' }, sourceUrl: { type: 'string' },
-            license: { type: 'string' }, licenseUrl: { type: 'string' }, notice: { type: 'string' },
-            location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+            last7Days: T_NUM, last30Days: T_NUM, changePct: T_NUM,
+            stockChange: T_NUM, stockChangeSince: T_STR,
+            surge: T_BOOL, stale: T_BOOL,
+            source: T_STR, sourceUrl: T_STR,
+            license: T_STR, licenseUrl: T_STR, notice: T_STR,
+            location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
           } } },
           sources: { type: 'array', description: 'Health of each source before country, route and limit filters; missing data does not mean zero movements.', items: { type: 'object', properties: {
-            id: { type: 'string' }, name: { type: 'string' },
+            id: T_STR, name: T_STR,
             status: { type: 'string', description: 'Source health: ok, partial, stale or unavailable.' },
             fetchedAt: { type: 'number', description: 'Seed fetch time in Unix milliseconds, or zero when absent.' },
             contentAt: { type: 'number', description: 'Newest accepted report date in Unix milliseconds, or zero when none was accepted.' },
@@ -2757,21 +2805,21 @@ export const CACHE_TOOLS: ToolDef[] = [
         properties: {
           year: { type: 'number', description: 'Statistical year of the counts; may be a prior year.' },
           globalTotals: { type: 'object', properties: {
-            refugees: { type: 'number' }, asylumSeekers: { type: 'number' }, idps: { type: 'number' },
-            stateless: { type: 'number' }, total: { type: 'number' },
+            refugees: T_NUM, asylumSeekers: T_NUM, idps: T_NUM,
+            stateless: T_NUM, total: T_NUM,
           } },
           countries: { type: 'array', description: 'Per-country stocks: refugees, asylumSeekers, idps and stateless by origin; host* fields count people hosted.', items: { type: 'object', properties: {
-            code: { type: 'string' }, name: { type: 'string' },
-            refugees: { type: 'number' }, asylumSeekers: { type: 'number' }, idps: { type: 'number' },
-            stateless: { type: 'number' }, totalDisplaced: { type: 'number' },
-            hostRefugees: { type: 'number' }, hostAsylumSeekers: { type: 'number' }, hostTotal: { type: 'number' },
-            location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+            code: T_STR, name: T_STR,
+            refugees: T_NUM, asylumSeekers: T_NUM, idps: T_NUM,
+            stateless: T_NUM, totalDisplaced: T_NUM,
+            hostRefugees: T_NUM, hostAsylumSeekers: T_NUM, hostTotal: T_NUM,
+            location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
           } } },
           topFlows: { type: 'array', description: 'Largest origin-to-asylum refugee populations.', items: { type: 'object', properties: {
-            originCode: { type: 'string' }, originName: { type: 'string' },
-            asylumCode: { type: 'string' }, asylumName: { type: 'string' }, refugees: { type: 'number' },
-            originLocation: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
-            asylumLocation: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+            originCode: T_STR, originName: T_STR,
+            asylumCode: T_STR, asylumName: T_STR, refugees: T_NUM,
+            originLocation: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
+            asylumLocation: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
           } } },
         },
       },
@@ -2875,11 +2923,11 @@ export const CACHE_TOOLS: ToolDef[] = [
         properties: {
           outbreaks: { type: 'array', items: { type: 'object', properties: {
             id: { type: 'string', description: 'Source-derived report identifier; multiple sources may report one event.' },
-            disease: { type: 'string' }, location: { type: 'string' }, countryCode: { type: 'string' },
+            disease: T_STR, location: T_STR, countryCode: T_STR,
             alertLevel: { type: 'string', description: 'Editorial watch, warning or alert classification, not a case-count measurement.' },
-            summary: { type: 'string' }, sourceName: { type: 'string' }, sourceUrl: { type: 'string' },
+            summary: T_STR, sourceName: T_STR, sourceUrl: T_STR,
             publishedAt: { type: 'number', description: 'Source report publication time in Unix epoch milliseconds, or fetch time when the source date is missing or invalid; this field alone does not confirm publication time.' },
-            lat: { type: 'number' }, lng: { type: 'number', description: 'Latitude/longitude are source locations or inferred points; both zero means unknown.' },
+            lat: T_NUM, lng: { type: 'number', description: 'Latitude/longitude are source locations or inferred points; both zero means unknown.' },
             cases: { type: ['number', 'null'], description: 'Reported case count; zero, null or absence means unknown, not no cases.' },
             country: { type: 'string', description: 'Optional legacy country field; current reports use location and countryCode.' },
             deaths: { type: ['number', 'null'], description: 'Optional legacy count; absence is not zero.' },
@@ -2893,8 +2941,8 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           stations: { type: 'array', items: { type: 'object', properties: {
-            country_code: { type: 'string' }, city: { type: 'string' }, aqi: { type: ['number', 'null'] },
-            pm25: { type: ['number', 'null'] }, latitude: { type: 'number' }, longitude: { type: 'number' },
+            country_code: T_STR, city: T_STR, aqi: T_NULL_NUM,
+            pm25: T_NULL_NUM, latitude: T_NUM, longitude: T_NUM,
           } } },
         },
       },
@@ -2973,7 +3021,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     outputSchema: cacheEnvelope({
       'eia-petroleum': { type: ['object', 'null'], additionalProperties: {
         type: 'object', properties: {
-          current: { type: 'number' }, previous: { type: ['number', 'null'] },
+          current: T_NUM, previous: T_NULL_NUM,
           date: { type: 'string', description: 'EIA observation date. For spot prices, the week ending date.' },
           unit: { type: 'string', description: 'Source unit. Stocks and production use thousand barrels and thousand barrels per day; prices use USD per barrel.' },
           priceSource: { const: 'EIA' }, priceBasis: { const: 'spot' }, frequency: { const: 'weekly' },
@@ -2985,12 +3033,12 @@ export const CACHE_TOOLS: ToolDef[] = [
       _countries: { type: ['array', 'object', 'null'] },
       'gas-storage': { type: ['object', 'null'], additionalProperties: {
         type: 'object', properties: {
-          iso2: { type: 'string' }, countryName: { type: 'string' },
+          iso2: T_STR, countryName: T_STR,
           fillPct: { type: 'number', description: 'National natural-gas storage fill percentage.' },
           fillPctChange1d: { type: ['number', 'null'], description: 'Change in percentage points from the previous gas day; null when no consecutive reading exists.' },
           gasTwh: { type: 'number', description: 'Stored natural gas in terawatt-hours.' },
-          trend: { type: 'string' }, date: { type: 'string', description: 'Observation date.' },
-          seededAt: { type: 'string' },
+          trend: T_STR, date: { type: 'string', description: 'Observation date.' },
+          seededAt: T_STR,
         },
       } },
       'fuel-shortages': { type: ['object', 'null'], properties: { shortages: { type: ['object', 'array', 'null'] } } },
@@ -3007,14 +3055,14 @@ export const CACHE_TOOLS: ToolDef[] = [
           fillPct: { type: 'number', description: 'EU storage fill percentage.' },
           fillPctChange1d: { type: ['number', 'null'], description: 'Daily change in percentage points.' },
           gasDaysConsumption: { type: ['number', 'null'], description: 'Approximate days of consumption, a source heuristic.' },
-          trend: { type: 'string' },
+          trend: T_STR,
           updatedAt: { type: 'string', description: 'Observation date, distinct from the cache fetch timestamp.' },
           seededAt: { type: ['string', 'number'] },
-          unavailable: { type: 'boolean' },
+          unavailable: T_BOOL,
           history: {
             type: 'array',
             items: { type: 'object', properties: {
-              date: { type: 'string' }, fillPct: { type: 'number' },
+              date: T_STR, fillPct: T_NUM,
               gasTwh: { type: 'number', description: 'Stored gas in terawatt-hours.' },
             } },
           },
@@ -3023,9 +3071,9 @@ export const CACHE_TOOLS: ToolDef[] = [
       'nat-gas-storage': {
         type: ['object', 'null'],
         properties: {
-          latestPeriod: { type: 'string' },
+          latestPeriod: T_STR,
           weeks: { type: 'array', items: { type: 'object', properties: {
-            period: { type: 'string' },
+            period: T_STR,
             storBcf: { type: 'number', description: 'US working gas in billion cubic feet.' },
             weeklyChangeBcf: { type: ['number', 'null'], description: 'Weekly change in billion cubic feet; null if the prior observation is unavailable.' },
           } } },
@@ -3034,9 +3082,9 @@ export const CACHE_TOOLS: ToolDef[] = [
       'crude-inventories': {
         type: ['object', 'null'],
         properties: {
-          latestPeriod: { type: 'string' },
+          latestPeriod: T_STR,
           weeks: { type: 'array', items: { type: 'object', properties: {
-            period: { type: 'string' },
+            period: T_STR,
             stocksMb: { type: 'number', description: 'US commercial crude inventories in million barrels.' },
             weeklyChangeMb: { type: ['number', 'null'], description: 'Weekly change in million barrels; null if the prior observation is unavailable.' },
           } } },
@@ -3153,7 +3201,7 @@ export const CACHE_TOOLS: ToolDef[] = [
       properties: {
         country: {
           type: 'array',
-          items: { type: 'string' },
+          items: T_STR,
           description: 'Countries as ISO alpha-2, alpha-3 or English names (e.g. ["AE"], ["Saudi Arabia"]). Selected countries include their monthly rows. Omit for every covered country, comparison only. Unresolved inputs return Invalid params; a resolvable country outside the 24 covered returns no row.',
         },
         window_months: {
@@ -3169,22 +3217,22 @@ export const CACHE_TOOLS: ToolDef[] = [
         properties: {
           generatedAt: { type: 'string', description: 'Seed time.' },
           throughMonth: { type: 'string', description: 'Last complete month at seed time.' },
-          windowMonths: { type: 'integer' },
-          conversion: { type: 'object', properties: { crudeBblPerTonne: { type: 'number' }, productsBblPerTonne: { type: 'number' } } },
+          windowMonths: T_INT,
+          conversion: { type: 'object', properties: { crudeBblPerTonne: T_NUM, productsBblPerTonne: T_NUM } },
           unavailable: { type: 'object', description: 'Countries whose mirror or ais fetch failed at seed time. Unavailable, not zero.', properties: {
-            mirror: { type: 'array', items: { type: 'string' } }, ais: { type: 'array', items: { type: 'string' } },
+            mirror: T_STR_ARR, ais: T_STR_ARR,
           } },
           countries: {
             type: 'array',
             items: {
               type: 'object',
               properties: {
-                iso2: { type: 'string' }, iso3: { type: 'string' }, name: { type: 'string' },
+                iso2: T_STR, iso3: T_STR, name: T_STR,
                 sources: { type: 'object', description: 'Per source: name, url, measure, status (ok, stale, not_reported, unavailable), lastObserved month. carriedForward marks an unavailable source still showing its previous publish\'s months.' },
                 comparison: {
                   type: 'object',
                   properties: {
-                    windowMonths: { type: 'integer' },
+                    windowMonths: T_INT,
                     windows: { type: 'object', description: 'current, prior and yearAgo as {from, to} months.' },
                     metrics: {
                       type: 'object',
@@ -3196,11 +3244,11 @@ export const CACHE_TOOLS: ToolDef[] = [
                   type: 'array',
                   description: 'Present only for selected countries. One row per month; a source block is null for a month it does not cover.',
                   items: { type: 'object', properties: {
-                    month: { type: 'string' },
-                    production: { type: ['object', 'null'], properties: { kbd: { type: 'number' }, provisional: { type: 'boolean' } } },
-                    jodi: { type: ['object', 'null'], properties: { crudeExportsKbd: { type: ['number', 'null'] }, productExportsKbd: { type: ['number', 'null'] }, crudeProductionKbd: { type: ['number', 'null'] } } },
-                    mirror: { type: ['object', 'null'], properties: { crudeKbd: { type: ['number', 'null'] }, productsKbd: { type: ['number', 'null'] }, reporters: { type: 'object' }, otherKbd: { type: ['object', 'null'] } } },
-                    ais: { type: ['object', 'null'], properties: { complete: { type: 'boolean' }, loadingsKbd: { type: ['number', 'null'] }, exportTankerKt: { type: ['number', 'null'] }, tankerCalls: { type: ['number', 'null'] } } },
+                    month: T_STR,
+                    production: { type: ['object', 'null'], properties: { kbd: T_NUM, provisional: T_BOOL } },
+                    jodi: { type: ['object', 'null'], properties: { crudeExportsKbd: T_NULL_NUM, productExportsKbd: T_NULL_NUM, crudeProductionKbd: T_NULL_NUM } },
+                    mirror: { type: ['object', 'null'], properties: { crudeKbd: T_NULL_NUM, productsKbd: T_NULL_NUM, reporters: { type: 'object' }, otherKbd: { type: ['object', 'null'] } } },
+                    ais: { type: ['object', 'null'], properties: { complete: T_BOOL, loadingsKbd: T_NULL_NUM, exportTankerKt: T_NULL_NUM, tankerCalls: T_NULL_NUM } },
                   } },
                 },
               },
@@ -3270,16 +3318,16 @@ export const CACHE_TOOLS: ToolDef[] = [
     },
     outputSchema: cacheEnvelope({
       anomalies: { type: ['object', 'null'], properties: { anomalies: { type: 'array', description: 'Per-zone anomalies against 30-year WMO normals.', items: { type: 'object', properties: {
-        zone: { type: 'string' }, tempDelta: { type: 'number', description: 'Temperature deviation, degrees Celsius.' },
-        precipDelta: { type: 'number', description: 'Precipitation deviation, millimetres.' }, severity: { type: 'string' }, type: { type: 'string' },
+        zone: T_STR, tempDelta: { type: 'number', description: 'Temperature deviation, degrees Celsius.' },
+        precipDelta: { type: 'number', description: 'Precipitation deviation, millimetres.' }, severity: T_STR, type: T_STR,
         period: { type: 'string', description: 'Period covered, e.g. "2024-W03" or "2024-01".' },
       } } } } },
       disasters: { type: ['object', 'null'], properties: { disasters: { type: 'array', description: 'Climate-relevant disaster alerts from ReliefWeb, GDACS and FIRMS.', items: { type: 'object', properties: {
-        countryCode: { type: 'string', description: 'ISO 3166-1 alpha-2 country code.' }, type: { type: 'string' }, severity: { type: 'string' },
+        countryCode: { type: 'string', description: 'ISO 3166-1 alpha-2 country code.' }, type: T_STR, severity: T_STR,
       } } } } },
       'co2-monitoring': { type: ['object', 'null'], description: 'NOAA Mauna Loa greenhouse-gas readings under monitoring: currentPpm, yearAgoPpm, annualGrowthRate, trend12m, methanePpb and nitrousOxidePpb.' },
       'air-quality': { type: ['object', 'null'], properties: { stations: { type: 'array', description: 'PM2.5 station readings.', items: { type: 'object', properties: {
-        country_code: { type: 'string' }, city: { type: 'string' }, aqi: { type: ['number', 'null'], description: 'US EPA Air Quality Index from PM2.5.' },
+        country_code: T_STR, city: T_STR, aqi: { type: ['number', 'null'], description: 'US EPA Air Quality Index from PM2.5.' },
       } } } } },
       'ocean-ice': { type: ['object', 'null'], description: 'Ocean and ice indicators: arctic_extent_mkm2 and its anomaly (million km2), sea_level_mm_above_1993, ohc_0_700m_zj (ocean heat, zettajoules) and sst_anomaly_c (degrees Celsius). A missing field is unavailable, not zero.' },
       'news-intelligence': { type: ['object', 'null'], properties: { items: { type: 'array', description: 'Climate news items with title, url, source and publish time.', items: { type: 'object' } } } },
@@ -3396,13 +3444,13 @@ export const CACHE_TOOLS: ToolDef[] = [
           skipReason: { type: ['string', 'null'], description: 'Failed product IDs or an error code when coverageState is not ok.' },
           generatedAt: { type: 'number', description: 'Seed time, epoch milliseconds.' },
           products: { type: 'object', description: 'Per-product health keyed by product ID.', additionalProperties: { type: 'object', properties: {
-            status: { type: 'string' },
-            reason: { type: ['string', 'null'] },
-            recordCount: { type: 'number' },
-            warningCount: { type: 'number' },
-            carried: { type: 'boolean' },
+            status: T_STR,
+            reason: T_NULL_STR,
+            recordCount: T_NUM,
+            warningCount: T_NUM,
+            carried: T_BOOL,
           } } },
-          failedProducts: { type: 'array', items: { type: 'string' } },
+          failedProducts: T_STR_ARR,
           cycloneEvents: { type: 'array', items: { type: 'object' } },
           portAlerts: { type: 'array', items: { type: 'object' } },
           marineBulletins: { type: 'array', description: 'The sea and coastal bulletins restated as alert rows (event, severity, headline, description, onset, expires).', items: { type: 'object' } },
@@ -3411,28 +3459,28 @@ export const CACHE_TOOLS: ToolDef[] = [
           cones: { type: 'array', items: { type: 'object' } },
           portWarnings: { type: 'array', items: { type: 'object' } },
           seaBulletins: { type: 'array', description: 'Sea-area bulletin rows, one per area.', items: { type: 'object', properties: {
-            id: { type: 'string' }, area: { type: 'string', description: 'Sea area or coastal stretch.' },
+            id: T_STR, area: { type: 'string', description: 'Sea area or coastal stretch.' },
             issuedAt: { type: 'number', description: 'Issue time, epoch milliseconds.' },
             validFrom: { type: 'number', description: 'Validity start, epoch milliseconds.' },
             expiresAt: { type: 'number', description: 'Validity end, epoch milliseconds.' },
-            wind: { type: ['string', 'null'] }, visibility: { type: ['string', 'null'] }, seaCondition: { type: ['string', 'null'] }, weather: { type: ['string', 'null'] },
+            wind: T_NULL_STR, visibility: T_NULL_STR, seaCondition: T_NULL_STR, weather: T_NULL_STR,
             tttWarning: { type: ['string', 'null'], description: 'Storm warning text for the bulletin; check hasTttWarning.' },
-            portSignal: { type: ['string', 'null'] }, stormSurgeWarning: { type: ['string', 'null'] },
-            lat: { type: ['number', 'null'] }, lon: { type: ['number', 'null'], description: 'Area centroid; null when the area is not mapped.' },
+            portSignal: T_NULL_STR, stormSurgeWarning: T_NULL_STR,
+            lat: T_NULL_NUM, lon: { type: ['number', 'null'], description: 'Area centroid; null when the area is not mapped.' },
           } } },
           coastalBulletins: { type: 'array', description: 'Coastal bulletin rows, one per coastal stretch.', items: { type: 'object', properties: {
-            id: { type: 'string' }, area: { type: 'string', description: 'Sea area or coastal stretch.' },
+            id: T_STR, area: { type: 'string', description: 'Sea area or coastal stretch.' },
             issuedAt: { type: 'number', description: 'Issue time, epoch milliseconds.' },
             validFrom: { type: 'number', description: 'Validity start, epoch milliseconds.' },
             expiresAt: { type: 'number', description: 'Validity end, epoch milliseconds.' },
-            wind: { type: ['string', 'null'] }, visibility: { type: ['string', 'null'] }, seaCondition: { type: ['string', 'null'] }, weather: { type: ['string', 'null'] },
+            wind: T_NULL_STR, visibility: T_NULL_STR, seaCondition: T_NULL_STR, weather: T_NULL_STR,
             tttWarning: { type: ['string', 'null'], description: 'Storm warning text for the bulletin; check hasTttWarning.' },
-            portSignal: { type: ['string', 'null'] }, stormSurgeWarning: { type: ['string', 'null'] },
-            lat: { type: ['number', 'null'] }, lon: { type: ['number', 'null'], description: 'Area centroid; null when the area is not mapped.' },
+            portSignal: T_NULL_STR, stormSurgeWarning: T_NULL_STR,
+            lat: T_NULL_NUM, lon: { type: ['number', 'null'], description: 'Area centroid; null when the area is not mapped.' },
           } } },
-          sourceName: { type: 'string' },
-          sourceUrl: { type: 'string' },
-          attribution: { type: 'string' },
+          sourceName: T_STR,
+          sourceUrl: T_STR,
+          attribution: T_STR,
         },
         required: ['coverageState'],
       },
@@ -3524,23 +3572,23 @@ export const CACHE_TOOLS: ToolDef[] = [
       outages: {
         type: ['object', 'null'],
         properties: { outages: { type: 'array', description: 'Cloudflare Radar outage reports.', items: { type: 'object', properties: {
-          id: { type: 'string' }, title: { type: 'string' }, link: { type: 'string' }, description: { type: 'string' },
+          id: T_STR, title: T_STR, link: T_STR, description: T_STR,
           country: { type: 'string', description: 'Country name.' },
           severity: { type: 'string', description: 'OUTAGE_SEVERITY_TOTAL (nationwide), _MAJOR (regional) or _PARTIAL.' },
-          outageType: { type: 'string' }, cause: { type: 'string' }, categories: { type: 'array', items: { type: 'string' } },
+          outageType: T_STR, cause: T_STR, categories: T_STR_ARR,
           detectedAt: { type: 'number', description: 'Start time, epoch milliseconds; 0 when unknown.' },
           endedAt: { type: 'number', description: 'End time, epoch milliseconds; 0 means ongoing or unknown.' },
-          location: { type: 'object', properties: { latitude: { type: 'number' }, longitude: { type: 'number' } } },
+          location: { type: 'object', properties: { latitude: T_NUM, longitude: T_NUM } },
         } } } },
       },
       'traffic-anomalies': {
         type: ['object', 'null'],
         properties: {
           anomalies: { type: 'array', items: { type: 'object', properties: {
-            uuid: { type: 'string' }, type: { type: 'string' }, status: { type: 'string' },
-            startDate: { type: 'number' }, endDate: { type: 'number', description: '0 means ongoing.' },
-            asn: { type: 'string' }, asnName: { type: 'string' }, locationCode: { type: 'string' }, locationName: { type: 'string' },
-            latitude: { type: 'number' }, longitude: { type: 'number' },
+            uuid: T_STR, type: T_STR, status: T_STR,
+            startDate: T_NUM, endDate: { type: 'number', description: '0 means ongoing.' },
+            asn: T_STR, asnName: T_STR, locationCode: T_STR, locationName: T_STR,
+            latitude: T_NUM, longitude: T_NUM,
           } } },
           totalCount: { type: 'integer', description: 'Global anomaly count before the country filter and limit.' },
         },
@@ -3548,16 +3596,16 @@ export const CACHE_TOOLS: ToolDef[] = [
       ddos: {
         type: ['object', 'null'],
         properties: {
-          protocol: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, percentage: { type: 'number' } } } },
-          vector: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, percentage: { type: 'number' } } } },
-          dateRangeStart: { type: 'string' }, dateRangeEnd: { type: 'string' },
+          protocol: { type: 'array', items: { type: 'object', properties: { label: T_STR, percentage: T_NUM } } },
+          vector: { type: 'array', items: { type: 'object', properties: { label: T_STR, percentage: T_NUM } } },
+          dateRangeStart: T_STR, dateRangeEnd: T_STR,
           topTargetLocations: { type: 'array', description: 'Most-targeted countries for network-layer (L3/L4) DDoS attacks over the past 7 days, up to 20, highest share first. Empty when no rows were recorded or the L3/L4 ranking was unavailable on the last run; it is not proof of no attacks.', items: { type: 'object', properties: {
-            countryCode: { type: 'string' }, countryName: { type: 'string' }, percentage: { type: 'number', description: 'Share of L3/L4 attack traffic aimed at this country, percent.' },
-            latitude: { type: 'number' }, longitude: { type: 'number' },
+            countryCode: T_STR, countryName: T_STR, percentage: { type: 'number', description: 'Share of L3/L4 attack traffic aimed at this country, percent.' },
+            latitude: T_NUM, longitude: T_NUM,
           } } },
           topLayer7TargetLocations: { type: 'array', description: 'Most-targeted countries for application-layer (L7, HTTP) DDoS attacks over the past 7 days, up to 20, highest share first. Ranked separately from topTargetLocations, so shares are not comparable across the two lists. Empty when no rows were recorded or the L7 ranking was unavailable on the last run; it is not proof of no attacks.', items: { type: 'object', properties: {
-            countryCode: { type: 'string' }, countryName: { type: 'string' }, percentage: { type: 'number', description: 'Share of L7 DDoS attack traffic aimed at this country, percent.' },
-            latitude: { type: 'number' }, longitude: { type: 'number' },
+            countryCode: T_STR, countryName: T_STR, percentage: { type: 'number', description: 'Share of L7 DDoS attack traffic aimed at this country, percent.' },
+            latitude: T_NUM, longitude: T_NUM,
           } } },
         },
       },
@@ -3636,41 +3684,41 @@ export const CACHE_TOOLS: ToolDef[] = [
       shipping_stress: {
         type: ['object', 'null'],
         properties: { carriers: { type: 'array', items: { type: 'object', properties: {
-          name: { type: 'string' }, stressScore: { type: ['number', 'null'] },
+          name: T_STR, stressScore: T_NULL_NUM,
         } } } },
       },
       'customs-revenue': {
         type: ['object', 'null'],
         properties: { months: { type: 'array', items: { type: 'object', properties: {
-          month: { type: 'string' }, revenueUsd: { type: ['number', 'null'] },
+          month: T_STR, revenueUsd: T_NULL_NUM,
         } } } },
       },
       flows: {
         type: ['object', 'null'],
         properties: { flows: { type: 'array', items: { type: 'object', properties: {
-          cmdCode: { type: 'string' }, cmdDesc: { type: 'string' }, reporter: { type: 'string' },
-          partner: { type: 'string' }, value: { type: ['number', 'null'] },
+          cmdCode: T_STR, cmdDesc: T_STR, reporter: T_STR,
+          partner: T_STR, value: T_NULL_NUM,
         } } } },
       },
       'freight-rates': {
         type: ['object', 'null'],
         properties: {
-          fetchedAt: { type: ['string', 'null'] },
+          fetchedAt: T_NULL_STR,
           indices: { type: 'array', items: {
             type: 'object',
             properties: {
               indexId: { type: 'string', enum: ['PCU483111483111', 'TSIFRGHT', 'SCFI', 'CCFI'] },
-              name: { type: 'string' }, source: { type: 'string' }, unit: { type: 'string' },
+              name: T_STR, source: T_STR, unit: T_STR,
               frequency: { type: 'string', enum: ['monthly', 'weekly'] },
-              observationDate: { type: ['string', 'null'] },
-              periodChangePct: { type: ['number', 'null'] },
-              periodChangeBasis: { type: ['string', 'null'] }, priorPeriodDate: { type: ['string', 'null'] },
+              observationDate: T_NULL_STR,
+              periodChangePct: T_NULL_NUM,
+              periodChangeBasis: T_NULL_STR, priorPeriodDate: T_NULL_STR,
               zScore: { type: ['number', 'null'], description: 'Population z-score against stored observations excluding the latest. Null with fewer than 12 baseline points or zero variance.' },
-              baselinePoints: { type: 'integer' }, baselineStart: { type: ['string', 'null'] },
+              baselinePoints: T_INT, baselineStart: T_NULL_STR,
               direction: { type: ['string', 'null'], enum: ['up', 'down', 'flat', null] },
               currentValue: { type: ['number', 'null'], description: 'FRED series only.' },
               history: { type: 'array', description: 'FRED series only.', items: { type: 'object', properties: {
-                date: { type: 'string' }, value: { type: 'number' },
+                date: T_STR, value: T_NUM,
               } } },
             },
             required: ['indexId', 'source', 'frequency', 'observationDate', 'periodChangePct', 'zScore', 'baselinePoints', 'baselineStart', 'direction'],
@@ -3682,11 +3730,11 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         description: 'Federal Reserve Bank of New York Global Supply Chain Pressure Index. Monthly values are subject to revision.',
         properties: {
-          source: { type: 'string' }, sourceUrl: { type: 'string' },
+          source: T_STR, sourceUrl: T_STR,
           series: { type: 'object', properties: {
-            series_id: { type: 'string' }, title: { type: 'string' }, units: { type: 'string' }, frequency: { type: 'string' },
+            series_id: T_STR, title: T_STR, units: T_STR, frequency: T_STR,
             observations: { type: 'array', items: { type: 'object', properties: {
-              date: { type: 'string' }, value: { type: 'number' },
+              date: T_STR, value: T_NUM,
             } } },
           } },
         },
@@ -3776,14 +3824,14 @@ export const CACHE_TOOLS: ToolDef[] = [
       bigmac: {
         type: ['object', 'null'],
         properties: { countries: { type: 'array', items: { type: 'object', properties: {
-          code: { type: 'string' }, priceLocal: { type: ['number', 'null'] }, priceUsd: { type: ['number', 'null'] },
+          code: T_STR, priceLocal: T_NULL_NUM, priceUsd: T_NULL_NUM,
         } } } },
       },
       'fao-ffpi': { type: ['object', 'null'] },
       'national-debt': {
         type: ['object', 'null'],
         properties: { entries: { type: 'array', items: { type: 'object', properties: {
-          iso3: { type: 'string' }, value: { type: ['number', 'null'] }, year: { type: ['number', 'string'] },
+          iso3: T_STR, value: T_NULL_NUM, year: { type: ['number', 'string'] },
         } } } },
       },
     }),
@@ -3841,7 +3889,7 @@ export const CACHE_TOOLS: ToolDef[] = [
       properties: {
         country: {
           type: 'array',
-          items: { type: 'string' },
+          items: T_STR,
           maxItems: CAPITAL_FLOWS_MAX_COUNTRIES,
           description: 'Countries to return in full: ISO 3166-1 alpha-2 (e.g. "GB"), alpha-3 ("ARE") or English names. Omit to get the cross-country ranking.',
         },
@@ -3865,18 +3913,18 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           latest: { type: ['object', 'null'], properties: {
-            bopQuarter: { type: ['string', 'null'] }, bopNewestQuarter: { type: ['string', 'null'] }, bopYear: { type: ['string', 'null'] },
-            bisQuarter: { type: ['string', 'null'] }, pipYear: { type: ['number', 'null'] }, fdiYear: { type: ['number', 'null'] },
+            bopQuarter: T_NULL_STR, bopNewestQuarter: T_NULL_STR, bopYear: T_NULL_STR,
+            bisQuarter: T_NULL_STR, pipYear: T_NULL_NUM, fdiYear: T_NULL_NUM,
           } },
           coverage: { type: ['object', 'null'] },
-          units: { type: 'string' },
+          units: T_STR,
           method: { type: ['object', 'null'], description: 'Method notes per view, including the caveat that wealth migration is not a BOP flow.' },
-          seededAt: { type: ['string', 'null'] },
+          seededAt: T_NULL_STR,
           countries: {
             type: 'object',
             description: 'Present when country is given. Keyed by alpha-2; null when the country has no data.',
             additionalProperties: { type: ['object', 'null'], properties: {
-              iso2: { type: 'string' }, iso3: { type: ['string', 'null'] }, gdpUsdBn: { type: ['number', 'null'] },
+              iso2: T_STR, iso3: T_NULL_STR, gdpUsdBn: T_NULL_NUM,
               bop: { type: ['object', 'null'], description: 'frequency quarterly carries state, episodes and trailing4q; annual carries latestYear and no episodes.' },
               bank: { type: ['object', 'null'] },
               portfolio: { type: ['object', 'null'] },
@@ -3889,13 +3937,13 @@ export const CACHE_TOOLS: ToolDef[] = [
             items: {
               type: ['object', 'null'],
               properties: {
-                country: { type: 'string' }, counterpart: { type: 'string' },
-                bankPeriod: { type: 'string' }, portfolioYear: { type: 'integer' },
+                country: T_STR, counterpart: T_STR,
+                bankPeriod: T_STR, portfolioYear: T_INT,
                 aDepositsInB: CAPITAL_FLOW_PAIR_LEG_SCHEMA, bDepositsInA: CAPITAL_FLOW_PAIR_LEG_SCHEMA,
                 aBorrowingFromB: CAPITAL_FLOW_PAIR_LEG_SCHEMA, bBorrowingFromA: CAPITAL_FLOW_PAIR_LEG_SCHEMA,
                 aHoldingsOfB: CAPITAL_FLOW_PAIR_LEG_SCHEMA, bHoldingsOfA: CAPITAL_FLOW_PAIR_LEG_SCHEMA,
                 aFdiInB: CAPITAL_FLOW_PAIR_LEG_SCHEMA, bFdiInA: CAPITAL_FLOW_PAIR_LEG_SCHEMA,
-                fdiYear: { type: 'integer' },
+                fdiYear: T_INT,
               },
               required: ['country', 'counterpart', 'aDepositsInB', 'bDepositsInA', 'aBorrowingFromB', 'bBorrowingFromA', 'aHoldingsOfB', 'bHoldingsOfA', 'aFdiInB', 'bFdiInA'],
             },
@@ -4001,17 +4049,17 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: {
           summaries: { type: 'object', additionalProperties: { type: 'object', properties: {
-            todayTotal: { type: ['number', 'null'] }, todayTanker: { type: ['number', 'null'] },
-            todayCargo: { type: ['number', 'null'] }, todayOther: { type: ['number', 'null'] },
-            wowChangePct: { type: ['number', 'null'] }, riskLevel: { type: 'string' },
-            incidentCount7d: { type: ['number', 'null'] }, disruptionPct: { type: ['number', 'null'] },
+            todayTotal: T_NULL_NUM, todayTanker: T_NULL_NUM,
+            todayCargo: T_NULL_NUM, todayOther: T_NULL_NUM,
+            wowChangePct: T_NULL_NUM, riskLevel: T_STR,
+            incidentCount7d: T_NULL_NUM, disruptionPct: T_NULL_NUM,
             riskSummary: { type: 'string', description: 'Generated prose is withheld as an empty string. This does not indicate low risk.' },
             riskReportAction: { type: 'string', description: 'Operational advice is withheld as an empty string because it has no verified routing basis.' },
-            anomaly: { type: 'object' }, dataAvailable: { type: 'boolean' },
+            anomaly: { type: 'object' }, dataAvailable: T_BOOL,
             // null todayTotal means the relay's 24h AIS window was empty --
             // unsupplied, not a measured zero (#7457). dataAvailable is
             // PortWatch history presence and says nothing about today's count.
-            todayCountsAvailable: { type: 'boolean' },
+            todayCountsAvailable: T_BOOL,
           } } },
           fetchedAt: { type: ['number', 'string'] },
         },
@@ -4023,24 +4071,24 @@ export const CACHE_TOOLS: ToolDef[] = [
           // applies: `available: false` means the window was empty and the
           // numeric counts are a zero fill, not a measurement.
           transits: { type: 'object', additionalProperties: { type: 'object', properties: {
-            tanker: { type: 'number' }, cargo: { type: 'number' },
-            other: { type: 'number' }, total: { type: 'number' },
-            available: { type: 'boolean' },
+            tanker: T_NUM, cargo: T_NUM,
+            other: T_NUM, total: T_NUM,
+            available: T_BOOL,
           } } },
           fetchedAt: { type: ['number', 'string'] },
         },
       },
       _countries: {
         type: ['array', 'object', 'null'],
-        items: { type: 'string' },
+        items: T_STR,
       },
       'chokepoint-baselines': {
         type: ['object', 'null'],
         properties: {
-          source: { type: 'string' }, referenceYear: { type: ['number', 'string'] },
-          updatedAt: { type: 'string' },
+          source: T_STR, referenceYear: { type: ['number', 'string'] },
+          updatedAt: T_STR,
           chokepoints: { type: 'array', items: { type: 'object', properties: {
-            id: { type: 'string' }, relayId: { type: 'string' }, name: { type: 'string' },
+            id: T_STR, relayId: T_STR, name: T_STR,
           } } },
         },
       },
@@ -4051,10 +4099,10 @@ export const CACHE_TOOLS: ToolDef[] = [
       'chokepoint-flows': {
         type: ['object', 'null'],
         additionalProperties: { type: 'object', properties: {
-          currentMbd: { type: ['number', 'null'] },
-          baselineMbd: { type: ['number', 'null'] },
-          flowRatio: { type: ['number', 'null'] },
-          disrupted: { type: 'boolean' },
+          currentMbd: T_NULL_NUM,
+          baselineMbd: T_NULL_NUM,
+          flowRatio: T_NULL_NUM,
+          disrupted: T_BOOL,
           // The closed taxonomy #6101 promoted on the REST path; served
           // values are narrowed onto it in _postFilter below, so this enum
           // is enforced, not aspirational (#6113).
@@ -4072,8 +4120,8 @@ export const CACHE_TOOLS: ToolDef[] = [
           // schema does not have. Serving `null` keeps "no hazard nearby"
           // distinguishable from "hazard with an empty name", which is the more
           // useful answer for an agent. Declared as it is actually served.
-          hazardAlertLevel: { type: ['string', 'null'] },
-          hazardAlertName: { type: ['string', 'null'] },
+          hazardAlertLevel: T_NULL_STR,
+          hazardAlertName: T_NULL_STR,
           latestDate: { type: 'string', description: 'Last IMF PortWatch day in the 7-day window behind flowRatio, YYYY-MM-DD. Absent on an estimate cached before the field existed.' },
         } },
       },
@@ -4213,7 +4261,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         type: ['object', 'null'],
         properties: { events: { type: 'array', description: 'One row per place mentioned by at least 3 positive-toned reports; no titles or URLs.', items: { type: 'object', properties: {
           name: { type: 'string', description: 'Place name as GDELT geocodes it.' },
-          latitude: { type: 'number' }, longitude: { type: 'number' },
+          latitude: T_NUM, longitude: T_NUM,
           category: { type: 'string', description: 'Keyword-classified positive theme.' },
           count: { type: 'number', description: 'Positive-toned reports mentioning the place.' },
           timestamp: { type: 'number', description: 'Latest report time, epoch milliseconds.' },
@@ -4254,8 +4302,8 @@ export const CACHE_TOOLS: ToolDef[] = [
       observations: {
         type: ['object', 'null'],
         properties: { observations: { type: 'array', description: 'One synthesized reading per station.', items: { type: 'object', properties: {
-          locationName: { type: 'string', description: 'Station location label.' }, country: { type: 'string' },
-          value: { type: ['number', 'null'], description: 'Gamma dose-equivalent rate in unit (nSv/h).' }, unit: { type: 'string' },
+          locationName: { type: 'string', description: 'Station location label.' }, country: T_STR,
+          value: { type: ['number', 'null'], description: 'Gamma dose-equivalent rate in unit (nSv/h).' }, unit: T_STR,
           observedAt: { type: 'number', description: 'Reading time, epoch milliseconds.' },
           baselineValue: { type: 'number', description: 'Rolling station baseline, nSv/h.' },
           delta: { type: 'number', description: 'value minus baselineValue, nSv/h.' },
@@ -4302,11 +4350,11 @@ export const CACHE_TOOLS: ToolDef[] = [
       'tech-events-bootstrap': {
         type: ['object', 'null'],
         properties: { events: { type: 'array', description: 'Upcoming and recent tech events.', items: { type: 'object', properties: {
-          id: { type: 'string' }, title: { type: 'string' },
+          id: T_STR, title: T_STR,
           type: { type: 'string', description: 'conference, earnings, ipo or other.' }, source: { type: 'string', description: 'techmeme, dev.events or curated.' },
           location: { type: 'string', description: 'Location text; empty when virtual or unknown.' },
           startDate: { type: 'string', description: 'Start date, YYYY-MM-DD.' }, endDate: { type: 'string', description: 'End date, YYYY-MM-DD.' },
-          url: { type: 'string' },
+          url: T_STR,
         } } } },
       },
     }),
@@ -4347,12 +4395,12 @@ export const CACHE_TOOLS: ToolDef[] = [
     outputSchema: (() => {
       const schema = cacheEnvelope({
       familyOutcomes: { type: 'array', maxItems: 150, items: { type: 'object', additionalProperties: false,
-        properties: { forecastId: { type: 'string' }, outcome: { type: 'string', enum: ['YES', 'NO', 'VOID'] }, voidReason: { type: 'string', enum: [...FORECAST_VOID_REASONS] } },
+        properties: { forecastId: T_STR, outcome: { type: 'string', enum: ['YES', 'NO', 'VOID'] }, voidReason: { type: 'string', enum: [...FORECAST_VOID_REASONS] } },
         required: ['forecastId', 'outcome'],
       } },
       reliability: { type: 'object', properties: {
         status: { type: 'string', enum: ['ready', 'unavailable'] },
-        underAudit: { type: 'object', description: 'Present while forecast accuracy is under audit; domain scores are withheld.', properties: { since: { type: 'string' }, issue: { type: 'number' }, reason: { type: 'string' } } },
+        underAudit: { type: 'object', description: 'Present while forecast accuracy is under audit; domain scores are withheld.', properties: { since: T_STR, issue: T_NUM, reason: T_STR } },
         byDomain: { type: 'array', maxItems: 30, items: { type: 'object' } },
       } },
       predictions: {
@@ -4362,15 +4410,15 @@ export const CACHE_TOOLS: ToolDef[] = [
           detailStripped: { type: 'number', description: 'Paid panel openings only: how many case files were stripped.' },
           predictions: { type: 'array', items: { type: 'object', properties: {
           id: { type: 'string', description: 'Forecast ID within this generation.' },
-          domain: { type: 'string' }, region: { type: 'string' },
-          probability: { type: ['number', 'null'], description: 'AI-assessed probability, 0-1.' }, title: { type: 'string' },
+          domain: T_STR, region: T_STR,
+          probability: { type: ['number', 'null'], description: 'AI-assessed probability, 0-1.' }, title: T_STR,
           scenario: { type: 'string', description: 'Scenario text.' },
           caseFile: { type: 'object', description: 'Evidence, triggers and base, escalatory and contrarian cases; API readers only.' },
           hasCaseFile: { type: 'boolean', description: 'Paid panel openings: true when a case file was stripped from this row.' },
-          firstSeenAt: { type: ['string', 'null'] }, firstSeenProbability: { type: ['number', 'null'] },
+          firstSeenAt: T_NULL_STR, firstSeenProbability: T_NULL_NUM,
           change24h: { type: ['number', 'null'], description: 'Probability change over 24 hours on the 0-1 scale; null without history.' },
           change7d: { type: ['number', 'null'], description: 'Probability change over 7 days on the 0-1 scale; null without history.' },
-          history: { type: 'array', maxItems: 120, description: 'With include_history: [ISO time, probability 0-1] points, oldest first.', items: { type: 'array', prefixItems: [{ type: 'string' }, { type: 'number' }], minItems: 2, maxItems: 2 } },
+          history: { type: 'array', maxItems: 120, description: 'With include_history: [ISO time, probability 0-1] points, oldest first.', items: { type: 'array', prefixItems: [T_STR, T_NUM], minItems: 2, maxItems: 2 } },
           } } },
         },
       },
@@ -4488,14 +4536,14 @@ export const CACHE_TOOLS: ToolDef[] = [
     },
     outputSchema: cacheEnvelope({
       archive: { type: ['object', 'null'], properties: {
-        generatedAt: { type: 'number' }, rollingWindowDays: { type: 'number' },
+        generatedAt: T_NUM, rollingWindowDays: T_NUM,
         stale: { type: 'boolean', description: 'True when the archive seed is older than 36 hours or failed.' },
         rows: { type: 'array', maxItems: 50, description: 'Resolved forecasts, newest resolvedAt first.', items: { type: 'object', properties: {
-          forecastId: { type: ['string', 'null'] }, question: { type: ['string', 'null'] }, domain: { type: ['string', 'null'] }, region: { type: ['string', 'null'] },
+          forecastId: T_NULL_STR, question: T_NULL_STR, domain: T_NULL_STR, region: T_NULL_STR,
           probability: { type: ['number', 'null'], description: 'Forecast probability at forecastAt, 0-1.' },
           forecastAt: { type: ['number', 'string', 'null'] }, resolvedAt: { type: 'number', description: 'Resolution time, epoch milliseconds.' },
-          outcome: { type: 'string', enum: ['YES', 'NO', 'VOID'] }, voidReason: { type: ['string', 'null'] },
-          citationTitle: { type: ['string', 'null'] }, citationUrl: { type: ['string', 'null'], description: 'Source that settled the outcome.' },
+          outcome: { type: 'string', enum: ['YES', 'NO', 'VOID'] }, voidReason: T_NULL_STR,
+          citationTitle: T_NULL_STR, citationUrl: { type: ['string', 'null'], description: 'Source that settled the outcome.' },
           trajectory: { type: 'array', description: 'With forecast_id: [ISO time, probability] points.', items: { type: 'array' } },
         } } },
         nextBefore: { type: ['string', 'null'], description: 'Pass as before for the next page; null on the last page.' },
@@ -4503,15 +4551,15 @@ export const CACHE_TOOLS: ToolDef[] = [
       underAudit: {
         type: ['object', 'null'],
         description: 'Set while the accuracy record is under audit: the scores below are unreliable and must not be quoted as a verdict. Without a manual override, it clears once the headline is measurable and the scorecard is fresh.',
-        properties: { since: { type: 'string' }, issue: { type: 'number' }, reason: { type: 'string' } },
+        properties: { since: T_STR, issue: T_NUM, reason: T_STR },
       },
       scorecard: {
         type: ['object', 'null'],
         properties: {
-          schemaVersion: { type: ['number', 'null'] },
-          generatedAt: { type: ['number', 'null'] },
-          rollingWindowDays: { type: ['number', 'null'] },
-          methodology: { type: ['string', 'null'] },
+          schemaVersion: T_NULL_NUM,
+          generatedAt: T_NULL_NUM,
+          rollingWindowDays: T_NULL_NUM,
+          methodology: T_NULL_STR,
           totals: { type: ['object', 'null'] },
           overall: { type: ['object', 'null'] },
           skill: { type: ['object', 'null'] },
@@ -4533,13 +4581,13 @@ export const CACHE_TOOLS: ToolDef[] = [
       marketAlerts: {
         type: ['object', 'null'],
         properties: {
-          generatedAt: { type: 'number' },
-          windowHours: { type: 'number' },
-          rollingWindowDays: { type: 'number' },
-          methodology: { type: 'string' },
+          generatedAt: T_NUM,
+          windowHours: T_NUM,
+          rollingWindowDays: T_NUM,
+          methodology: T_STR,
           byType: { type: 'array', items: { type: 'object', properties: {
-            type: { type: 'string' }, scored: { type: 'number' }, hitRate: { type: 'number' }, baseN: { type: 'number' },
-            baseHitRate: { type: 'number' }, pairedHitRate: { type: 'number' },
+            type: T_STR, scored: T_NUM, hitRate: T_NUM, baseN: T_NUM,
+            baseHitRate: T_NUM, pairedHitRate: T_NUM,
             medianLeadTimeMs: { type: 'number', description: 'Median over hits; omitted below 30 hits.' },
           } } },
         },
@@ -4577,10 +4625,10 @@ export const CACHE_TOOLS: ToolDef[] = [
       reddit: {
         type: ['object', 'null'],
         properties: { posts: { type: 'array', description: 'Posts ranked by velocityScore; unverified user submissions.', items: { type: 'object', properties: {
-          id: { type: 'string' }, subreddit: { type: 'string' }, title: { type: 'string' },
+          id: T_STR, subreddit: T_STR, title: T_STR,
           score: { type: ['number', 'null'], description: 'Reddit net upvotes.' }, url: { type: 'string', description: 'Reddit permalink of the post.' },
           createdAt: { type: ['string', 'number'], description: 'Post time, epoch milliseconds.' },
-          upvoteRatio: { type: 'number', description: 'Share of votes that are upvotes, 0-1.' }, numComments: { type: 'number' },
+          upvoteRatio: { type: 'number', description: 'Share of votes that are upvotes, 0-1.' }, numComments: T_NUM,
           velocityScore: { type: 'number', description: 'log of score x upvoteRatio x a 6-hour recency decay; higher means faster-rising attention.' },
         } } }, fetchedAt: { type: 'number', description: 'Snapshot fetch time, epoch milliseconds; 0 when unknown.' } },
       },
@@ -4650,7 +4698,7 @@ export const CACHE_TOOLS: ToolDef[] = [
               },
             },
           },
-          trackedTypes: { type: 'array', items: { type: 'string' }, description: 'Every stream type this monitor tracks; valid values for type.' },
+          trackedTypes: { type: 'array', items: T_STR, description: 'Every stream type this monitor tracks; valid values for type.' },
           computedAt: { type: 'string', description: 'ISO-8601 computation time; empty when no snapshot exists.' },
         },
       },
@@ -4712,15 +4760,15 @@ export const CACHE_TOOLS: ToolDef[] = [
             items: {
               type: 'object',
               properties: {
-                id: { type: 'string' }, place: { type: 'string' },
-                magnitude: { type: 'number' }, depthKm: { type: 'number' },
+                id: T_STR, place: T_STR,
+                magnitude: T_NUM, depthKm: T_NUM,
                 location: {
                   type: 'object',
-                  properties: { latitude: { type: 'number' }, longitude: { type: 'number' } },
+                  properties: { latitude: T_NUM, longitude: T_NUM },
                 },
-                occurredAt: { type: 'number' },
-                nearTestSite: { type: 'boolean' }, testSiteName: { type: 'string' },
-                concernScore: { type: 'number' }, concernLevel: { type: 'string' },
+                occurredAt: T_NUM,
+                nearTestSite: T_BOOL, testSiteName: T_STR,
+                concernScore: T_NUM, concernLevel: T_STR,
               },
             },
           },
@@ -4729,9 +4777,9 @@ export const CACHE_TOOLS: ToolDef[] = [
             items: {
               type: 'object',
               properties: {
-                site: { type: 'string' }, eventCount: { type: 'number' },
-                maxConcernScore: { type: 'number' }, maxConcernLevel: { type: 'string' },
-                maxMagnitude: { type: 'number' },
+                site: T_STR, eventCount: T_NUM,
+                maxConcernScore: T_NUM, maxConcernLevel: T_STR,
+                maxMagnitude: T_NUM,
               },
             },
           },
@@ -4812,9 +4860,9 @@ export const RETIRED_CACHE_TOOLS: ToolDef[] = [
         properties: {
           semantic: { type: 'string', enum: ['reported_occurrence'] },
           source: { type: 'string', enum: ['tps-mci'] },
-          attribution: { type: 'string' },
-          fetchedAt: { type: 'string' },
-          newestContentAt: { type: ['number', 'null'] },
+          attribution: T_STR,
+          fetchedAt: T_STR,
+          newestContentAt: T_NULL_NUM,
           records: { type: 'array', maxItems: 100, items: { type: 'object' } },
         },
       },
@@ -4863,9 +4911,9 @@ export const RETIRED_CACHE_TOOLS: ToolDef[] = [
         properties: {
           semantic: { type: 'string', enum: ['annual_aggregate'] },
           source: { type: 'string', enum: ['tps-calls-attended'] },
-          attribution: { type: 'string' },
-          fetchedAt: { type: 'string' },
-          newestContentYear: { type: ['number', 'null'] },
+          attribution: T_STR,
+          fetchedAt: T_STR,
+          newestContentYear: T_NULL_NUM,
           records: { type: 'array', maxItems: 100, items: { type: 'object' } },
         },
       },

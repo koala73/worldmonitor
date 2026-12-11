@@ -2939,6 +2939,10 @@ export const GENERATED_MESSAGE_RULES = {
       "q": {
         "kind": "string",
         "stringMaxBytes": 65536
+      },
+      "authority": {
+        "kind": "string",
+        "stringMaxBytes": 65536
       }
     }
   },

@@ -2944,7 +2944,7 @@
       "footer": {
         "updated": "به‌روزشده {{time}}",
         "dataset": "مجموعه داده {{date}}",
-        "source": "منبع: Office of Foreign Assets Control · GAC SEMA"
+        "source": "منبع: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} جدید",

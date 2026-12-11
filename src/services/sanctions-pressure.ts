@@ -6,9 +6,16 @@ import { hasPremiumAccess } from '@/services/panel-gating';
 import { toApiUrl } from '@/services/runtime';
 import type { SanctionsEntry as ProtoSanctionsEntry, SanctionsEntityType as ProtoSanctionsEntityType, CountrySanctionsPressure as ProtoCountryPressure, ProgramSanctionsPressure as ProtoProgramPressure, ListSanctionsPressureResponse, UnattributedSanctionsPressure, FlagRegistrySanctionsPressure } from '@/generated/client/worldmonitor/sanctions/v1/service_client';
 import { SanctionsServiceClient } from '@/services/generated-rpc-clients';
-import { normalizeFlagRegistries, splitSanctionsAttribution } from '../../shared/sanctions-attribution';
+import {
+  SANCTIONS_AUTHORITIES,
+  authoritiesForSourceLists,
+  normalizeFlagRegistries,
+  splitSanctionsAttribution,
+  type SanctionsAuthority,
+} from '../../shared/sanctions-attribution';
 
-export type { FlagRegistrySanctionsPressure };
+export { SANCTIONS_AUTHORITIES, authoritiesForSourceLists };
+export type { FlagRegistrySanctionsPressure, SanctionsAuthority };
 
 export type SanctionsEntityType = 'entity' | 'individual' | 'vessel' | 'aircraft';
 
@@ -20,6 +27,7 @@ export interface SanctionsEntry {
   countryNames: string[];
   programs: string[];
   sourceLists: string[];
+  authorities: SanctionsAuthority[];
   effectiveAt: Date | null;
   isNew: boolean;
   note: string;
@@ -110,6 +118,7 @@ function reviveSanctionsPressureResult(result: SanctionsPressureResult): Sanctio
     datasetDate: reviveNullableDate(result.datasetDate),
     entries: result.entries.map((entry) => ({
       ...entry,
+      authorities: entry.authorities?.length ? entry.authorities : authoritiesForSourceLists(entry.sourceLists),
       effectiveAt: reviveNullableDate(entry.effectiveAt),
     })),
   };
@@ -136,6 +145,9 @@ function parseEpoch(value: string | number | null | undefined): Date | null {
 }
 
 function toEntry(raw: ProtoSanctionsEntry): SanctionsEntry {
+  const sourceLists = raw.sourceLists ?? [];
+  const rawAuthorities = (raw.authorities ?? []).filter((a): a is SanctionsAuthority =>
+    a === 'US' || a === 'EU' || a === 'UK' || a === 'UN' || a === 'CA');
   return {
     id: raw.id,
     name: raw.name,
@@ -143,7 +155,8 @@ function toEntry(raw: ProtoSanctionsEntry): SanctionsEntry {
     countryCodes: raw.countryCodes ?? [],
     countryNames: raw.countryNames ?? [],
     programs: raw.programs ?? [],
-    sourceLists: raw.sourceLists ?? [],
+    sourceLists,
+    authorities: rawAuthorities.length ? rawAuthorities : authoritiesForSourceLists(sourceLists),
     effectiveAt: parseEpoch(raw.effectiveAt as string | number | undefined),
     isNew: raw.isNew ?? false,
     note: raw.note ?? '',
@@ -263,7 +276,7 @@ export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult>
 
   const result = await executeKeepingShownResult(async () => {
     const response = await client.listSanctionsPressure({
-      maxItems: 30,
+      maxItems: 60,
     }, {
       signal: AbortSignal.timeout(25_000),
     });

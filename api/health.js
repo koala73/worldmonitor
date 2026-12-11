@@ -920,9 +920,9 @@ const STANDALONE_KEYS = {
 
 const FIVE_FACTOR_SCORECARD_READ_MODEL_KEY = 'scorecard:five-factor:v1:read-model';
 
-// Source keys written by scripts/seed-sanctions-pressure.mjs: OFAC and SEMA feed
-// pressure; the CSL and US restricted-party lists feed screening and changes.
-const SANCTIONS_PRESSURE_SOURCES = ['SDN', 'CONSOLIDATED', 'sema-ca'];
+// Source keys written by scripts/seed-sanctions-pressure.mjs: OFAC, EU, UK, UN
+// and SEMA feed pressure; the CSL and US restricted-party lists feed screening and changes.
+const SANCTIONS_PRESSURE_SOURCES = ['SDN', 'CONSOLIDATED', 'eu-fsf', 'uk-fcdo', 'un-sc', 'sema-ca'];
 const SANCTIONS_ALL_SOURCES = [
   ...SANCTIONS_PRESSURE_SOURCES,
   'CSL-EL', 'CSL-DPL', 'CSL-UVL', 'CSL-MEU', 'CSL-DTC', 'CSL-ACN',
@@ -2039,7 +2039,7 @@ const SEED_META = {
     sourceFailure: {
       ...SANCTIONS_SOURCE_FAILURE,
       sources: SANCTIONS_PRESSURE_SOURCES,
-      failureCodePattern: /^(OFAC|SEMA)_INGEST_FAILED$/,
+      failureCodePattern: /^(OFAC|EU|UK|UN|SEMA)_INGEST_FAILED$/,
     },
   },
   crossSourceSignals:  { key: 'seed-meta:intelligence:cross-source-signals',  maxStaleMin: 30 }, // 15min cron; 30min = 2x interval
@@ -2050,7 +2050,7 @@ const SEED_META = {
     sourceFailure: {
       ...SANCTIONS_SOURCE_FAILURE,
       sources: SANCTIONS_ALL_SOURCES,
-      failureCodePattern: /^(OFAC|SEMA|CSL|URP)_INGEST_FAILED$/,
+      failureCodePattern: /^(OFAC|EU|UK|UN|SEMA|CSL|URP)_INGEST_FAILED$/,
     },
   },
   sanctionsChanges: {
