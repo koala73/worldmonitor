@@ -15,7 +15,7 @@ import { countPhrase, countryLabel, lookupLabel } from './map-popup-i18n';
 import { getCSSColor } from '@/utils';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import type { Feature, Geometry } from 'geojson';
-import type { MapLayers, Hotspot, NewsItem, NewsLocationMarker, InternetOutage, RelatedAsset, AssetType, AisDisruptionEvent, AisDensityZone, CableAdvisory, RepairShip, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, CyberThreat, CableHealthRecord, MilitaryBase, AIResearchLabSite } from '@/types';
+import type { MapLayers, Hotspot, NewsItem, NewsLocationMarker, InternetOutage, RelatedAsset, AssetType, AisDisruptionEvent, AisDensityZone, CableAdvisory, RepairShip, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, CyberThreat, CableHealthRecord, MilitaryBase, AIResearchLabSite, AIDataCenter } from '@/types';
 import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import type { Earthquake } from '@/services/earthquakes';
 import { type IranEvent, getIranEventCssColor, getIranEventSize } from '@/services/conflict';
@@ -2624,6 +2624,35 @@ export class MapComponent {
     return dot;
   }
 
+  private createDatacenterMarker(dc: AIDataCenter, pos: [number, number]): HTMLElement {
+    const div = document.createElement('div');
+    const isHighlighted = this.highlightedAssets.datacenter.has(dc.id);
+    div.className = `datacenter-marker ${dc.status}${isHighlighted ? ' asset-highlight asset-highlight-datacenter' : ''}`;
+    div.style.left = `${pos[0]}px`;
+    div.style.top = `${pos[1]}px`;
+    // Overlays sit inside the zoom-scaled wrapper, so the fan-out offset is counter-scaled
+    // like the marker's size and stays the same number of screen pixels at every zoom.
+    const offset = AI_DATA_CENTER_STACK_OFFSETS.get(dc.id);
+    if (offset) div.style.translate = offset.map((px) => `calc(${px}px * var(--marker-scale, 1))`).join(' ');
+
+    const icon = document.createElement('div');
+    icon.className = 'datacenter-icon';
+    icon.textContent = '🖥️';
+    div.appendChild(icon);
+
+    div.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rect = this.container.getBoundingClientRect();
+      this.popup.show({
+        type: 'datacenter',
+        data: dc,
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+      });
+    });
+    return div;
+  }
+
   private createAILabMarker(site: AIResearchLabSite, pos: [number, number]): HTMLElement {
     const names = site.labs.map(lab => lab.name);
     const marker = document.createElement('button');
@@ -3393,31 +3422,7 @@ export class MapComponent {
         if (this.isOverlayMarkerCut(dc)) return;
         const pos = projection([dc.lon, dc.lat]);
         if (!pos) return;
-
-        const div = document.createElement('div');
-        const isHighlighted = this.highlightedAssets.datacenter.has(dc.id);
-        div.className = `datacenter-marker ${dc.status}${isHighlighted ? ' asset-highlight asset-highlight-datacenter' : ''}`;
-        const [dx, dy] = AI_DATA_CENTER_STACK_OFFSETS.get(dc.id) ?? [0, 0];
-        div.style.left = `${pos[0] + dx}px`;
-        div.style.top = `${pos[1] + dy}px`;
-
-        const icon = document.createElement('div');
-        icon.className = 'datacenter-icon';
-        icon.textContent = '🖥️';
-        div.appendChild(icon);
-
-        div.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const rect = this.container.getBoundingClientRect();
-          this.popup.show({
-            type: 'datacenter',
-            data: dc,
-            x: e.clientX - rect.left,
-            y: e.clientY - rect.top,
-          });
-        });
-
-        this.appendOverlay(div);
+        this.appendOverlay(this.createDatacenterMarker(dc, pos));
       });
     }
 

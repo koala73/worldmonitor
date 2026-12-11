@@ -2823,6 +2823,11 @@ export class DeckGLMap {
     const triggers = base.props.updateTriggers ?? {};
     const beforeId = (base.props as { beforeId?: string }).beforeId;
     const glyphCategory = glyphCategoryForDeckLayerId(base.id) ?? category;
+    // A marker layer that fans out shared points (datacenters, #12331) moves each badge with its marker.
+    const baseOffset = (base.props as { getPixelOffset?: unknown }).getPixelOffset;
+    const markerOffset: GlyphAccessor<[number, number]> = typeof baseOffset === 'function'
+      ? baseOffset as GlyphAccessor<[number, number]>
+      : () => (Array.isArray(baseOffset) ? baseOffset as [number, number] : [0, 0]);
     return new IconLayer({
       id: `${base.id}-category-glyph`,
       ...(beforeId ? { beforeId } : {}),
@@ -2833,11 +2838,14 @@ export class DeckGLMap {
       iconMapping: atlas.mapping,
       getSize: size,
       sizeUnits: 'pixels',
-      getPixelOffset: (d: unknown, info: unknown) => [Math.round(radiusOf(d, info) + gap), 0],
+      getPixelOffset: (d: unknown, info: unknown) => {
+        const [dx, dy] = markerOffset(d, info);
+        return [Math.round(radiusOf(d, info) + gap) + dx, dy];
+      },
       pickable: false,
       updateTriggers: {
         getPosition: triggers.getPosition,
-        getPixelOffset: [Math.round(zoom * 10), size, triggers.getRadius ?? triggers.getSize ?? null],
+        getPixelOffset: [Math.round(zoom * 10), size, triggers.getRadius ?? triggers.getSize ?? null, triggers.getPixelOffset ?? null],
       },
     });
   }

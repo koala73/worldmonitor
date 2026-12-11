@@ -191,6 +191,21 @@ describe('category glyph layers', () => {
     expect(offsetFor(4, icons)).toBe(8 + 8 + 2);
   });
 
+  it('moves each badge with its marker when the marker layer offsets it', () => {
+    // Datacenter rows that share a site are fanned out with getPixelOffset (#12331);
+    // the badge must follow its own square, not stay on the shared point.
+    const fanned = new IconLayer<{ p: [number, number]; o: [number, number] }>({
+      id: 'datacenters-layer', data: [{ p: [0, 0], o: [0, -12] }, { p: [0, 0], o: [11, 4] }],
+      getPosition: (d) => d.p, getPixelOffset: (d) => d.o,
+      getIcon: () => 'x', getSize: 16, sizeMaxPixels: 16,
+    });
+    const glyph = withGlyphs(4, [fanned])[1]!;
+    const accessor = glyph.props.getPixelOffset as (d: unknown, info: unknown) => [number, number];
+    const data = glyph.props.data as unknown[];
+    expect(accessor(data[0], { index: 0, data, target: [] })).toEqual([8 + 8 + 2, -12]);
+    expect(accessor(data[1], { index: 1, data, target: [] })).toEqual([8 + 8 + 2 + 11, 4]);
+  });
+
   it('draws nothing for hidden, empty or ghost layers', () => {
     expect(glyphIds(4, [marker('fires-layer', 5, false), marker('outages-layer', 0), marker('outages-layer-ghost', 3)])).toEqual([]);
   });
