@@ -15,7 +15,7 @@ import { countPhrase, countryLabel, lookupLabel } from './map-popup-i18n';
 import { getCSSColor } from '@/utils';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import type { Feature, Geometry } from 'geojson';
-import type { MapLayers, Hotspot, NewsItem, NewsLocationMarker, InternetOutage, RelatedAsset, AssetType, AisDisruptionEvent, AisDensityZone, CableAdvisory, RepairShip, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, CyberThreat, CableHealthRecord, MilitaryBase, AIResearchLabSite } from '@/types';
+import type { MapLayers, Hotspot, NewsItem, NewsLocationMarker, InternetOutage, RelatedAsset, AssetType, AisDisruptionEvent, AisDensityZone, CableAdvisory, RepairShip, SocialUnrestEvent, MilitaryFlight, MilitaryVessel, MilitaryFlightCluster, MilitaryVesselCluster, NaturalEvent, CyberThreat, CableHealthRecord, MilitaryBase, AIResearchLabSite, AIDataCenter } from '@/types';
 import type { AirportDelayAlert, PositionSample } from '@/services/aviation';
 import type { Earthquake } from '@/services/earthquakes';
 import { type IranEvent, getIranEventCssColor, getIranEventSize } from '@/services/conflict';
@@ -48,6 +48,7 @@ import {
 // off the eager @/config barrel and load only with this lazy renderer (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
+import { markerStackOffsets } from './marker-stack-offsets';
 import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
@@ -166,6 +167,7 @@ const MIN_AI_DATA_CENTER_GPU_COUNT = 10000;
 const RENDERABLE_AI_DATA_CENTERS = AI_DATA_CENTERS.filter(
   (dc) => (dc.chipCount || 0) >= MIN_AI_DATA_CENTER_GPU_COUNT,
 );
+const AI_DATA_CENTER_STACK_OFFSETS = markerStackOffsets(RENDERABLE_AI_DATA_CENTERS, 18);
 
 /**
  * Highest SVG zoom (a linear scale factor) a dashboard focus fit may reach,
@@ -2622,6 +2624,35 @@ export class MapComponent {
     return dot;
   }
 
+  private createDatacenterMarker(dc: AIDataCenter, pos: [number, number]): HTMLElement {
+    const div = document.createElement('div');
+    const isHighlighted = this.highlightedAssets.datacenter.has(dc.id);
+    div.className = `datacenter-marker ${dc.status}${isHighlighted ? ' asset-highlight asset-highlight-datacenter' : ''}`;
+    div.style.left = `${pos[0]}px`;
+    div.style.top = `${pos[1]}px`;
+    // Overlays sit inside the zoom-scaled wrapper, so the fan-out offset is counter-scaled
+    // like the marker's size and stays the same number of screen pixels at every zoom.
+    const offset = AI_DATA_CENTER_STACK_OFFSETS.get(dc.id);
+    if (offset) div.style.translate = offset.map((px) => `calc(${px}px * var(--marker-scale, 1))`).join(' ');
+
+    const icon = document.createElement('div');
+    icon.className = 'datacenter-icon';
+    icon.textContent = '🖥️';
+    div.appendChild(icon);
+
+    div.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const rect = this.container.getBoundingClientRect();
+      this.popup.show({
+        type: 'datacenter',
+        data: dc,
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+      });
+    });
+    return div;
+  }
+
   private createAILabMarker(site: AIResearchLabSite, pos: [number, number]): HTMLElement {
     const names = site.labs.map(lab => lab.name);
     const marker = document.createElement('button');
@@ -3391,30 +3422,7 @@ export class MapComponent {
         if (this.isOverlayMarkerCut(dc)) return;
         const pos = projection([dc.lon, dc.lat]);
         if (!pos) return;
-
-        const div = document.createElement('div');
-        const isHighlighted = this.highlightedAssets.datacenter.has(dc.id);
-        div.className = `datacenter-marker ${dc.status}${isHighlighted ? ' asset-highlight asset-highlight-datacenter' : ''}`;
-        div.style.left = `${pos[0]}px`;
-        div.style.top = `${pos[1]}px`;
-
-        const icon = document.createElement('div');
-        icon.className = 'datacenter-icon';
-        icon.textContent = '🖥️';
-        div.appendChild(icon);
-
-        div.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const rect = this.container.getBoundingClientRect();
-          this.popup.show({
-            type: 'datacenter',
-            data: dc,
-            x: e.clientX - rect.left,
-            y: e.clientY - rect.top,
-          });
-        });
-
-        this.appendOverlay(div);
+        this.appendOverlay(this.createDatacenterMarker(dc, pos));
       });
     }
 

@@ -146,6 +146,7 @@ import {
 // off the eager @/config barrel and load only with this lazy renderer (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
+import { markerStackOffsets } from './marker-stack-offsets';
 import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS, SANCTIONED_COUNTRIES_ALPHA2 } from '@/config/geo-map';
 import type { GulfInvestment } from '@/types';
@@ -1098,6 +1099,7 @@ export class DeckGLMap {
   // object) drives updateTriggers.getSize/getColor.
   private activeNuclearFacilities: NuclearFacility[] | null = null;
   private activeDatacenters: AIDataCenter[] | null = null;
+  private datacenterStackOffsets: Map<string, [number, number]> | null = null;
   private debouncedRebuildLayers: (() => void) & { cancel(): void };
   private debouncedFetchBases: (() => void) & { cancel(): void };
   private debouncedFetchAircraft: (() => void) & { cancel(): void };
@@ -1732,6 +1734,11 @@ export class DeckGLMap {
   private getActiveDatacenters(): AIDataCenter[] {
     this.activeDatacenters ??= AI_DATA_CENTERS.filter(dc => dc.status !== 'decommissioned');
     return this.activeDatacenters;
+  }
+
+  private getDatacenterStackOffsets(): Map<string, [number, number]> {
+    this.datacenterStackOffsets ??= markerStackOffsets(this.getActiveDatacenters());
+    return this.datacenterStackOffsets;
   }
 
   private hasRecentNews(now = Date.now()): boolean {
@@ -2816,6 +2823,11 @@ export class DeckGLMap {
     const triggers = base.props.updateTriggers ?? {};
     const beforeId = (base.props as { beforeId?: string }).beforeId;
     const glyphCategory = glyphCategoryForDeckLayerId(base.id) ?? category;
+    // A marker layer that fans out shared points (datacenters, #12331) moves each badge with its marker.
+    const baseOffset = (base.props as { getPixelOffset?: unknown }).getPixelOffset;
+    const markerOffset: GlyphAccessor<[number, number]> = typeof baseOffset === 'function'
+      ? baseOffset as GlyphAccessor<[number, number]>
+      : () => (Array.isArray(baseOffset) ? baseOffset as [number, number] : [0, 0]);
     return new IconLayer({
       id: `${base.id}-category-glyph`,
       ...(beforeId ? { beforeId } : {}),
@@ -2826,11 +2838,14 @@ export class DeckGLMap {
       iconMapping: atlas.mapping,
       getSize: size,
       sizeUnits: 'pixels',
-      getPixelOffset: (d: unknown, info: unknown) => [Math.round(radiusOf(d, info) + gap), 0],
+      getPixelOffset: (d: unknown, info: unknown) => {
+        const [dx, dy] = markerOffset(d, info);
+        return [Math.round(radiusOf(d, info) + gap) + dx, dy];
+      },
       pickable: false,
       updateTriggers: {
         getPosition: triggers.getPosition,
-        getPixelOffset: [Math.round(zoom * 10), size, triggers.getRadius ?? triggers.getSize ?? null],
+        getPixelOffset: [Math.round(zoom * 10), size, triggers.getRadius ?? triggers.getSize ?? null, triggers.getPixelOffset ?? null],
       },
     });
   }
@@ -3882,12 +3897,14 @@ export class DeckGLMap {
     // highlight-dependent attributes.
     const data = this.getActiveDatacenters();
     const highlightSignature = this.getSetSignature(highlightedDC);
+    const stackOffsets = this.getDatacenterStackOffsets();
 
     // Datacenters: SQUARE icons - purple color, semi-transparent for layering
     return new IconLayer({
       id: 'datacenters-layer',
       data,
       getPosition: (d) => [d.lon, d.lat],
+      getPixelOffset: (d) => stackOffsets.get(d.id) ?? [0, 0],
       getIcon: () => 'square',
       iconAtlas: markerIcon('square'),
       iconMapping: DATACENTER_ICON_MAPPING,
@@ -9880,6 +9897,7 @@ export class DeckGLMap {
     this.layerCache.clear();
     this.activeNuclearFacilities = null;
     this.activeDatacenters = null;
+    this.datacenterStackOffsets = null;
 
     this.distanceControl?.destroy();
     this.distanceControl = null;
