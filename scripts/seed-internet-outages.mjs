@@ -216,10 +216,10 @@ async function fetchDdosData(token) {
   // payload is the exact conflation this issue is about: without the marker, a
   // permanently 4xx target endpoint would blank the DDoS map's target countries
   // forever while recordCount (protocol+vector) never moves and health stays OK.
-  const fetchOptionalTargetLocations = async (layer, label) => {
+  const fetchOptionalTargetLocations = async (layer, label, extraParams = '') => {
     try {
       const resp = await fetch(
-        `${CF_RADAR_BASE}/radar/attacks/${layer}/top/locations/target?dateRange=7d&limit=${DDOS_TARGET_LIMIT}`,
+        `${CF_RADAR_BASE}/radar/attacks/${layer}/top/locations/target?dateRange=7d&limit=${DDOS_TARGET_LIMIT}${extraParams}`,
         { headers, signal: AbortSignal.timeout(15_000) },
       );
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -239,7 +239,7 @@ async function fetchDdosData(token) {
     fetch(`${CF_RADAR_BASE}/radar/attacks/layer3/summary/protocol?dateRange=7d`, { headers, signal: AbortSignal.timeout(15_000) }),
     fetch(`${CF_RADAR_BASE}/radar/attacks/layer3/summary/vector?dateRange=7d`, { headers, signal: AbortSignal.timeout(15_000) }),
     fetchOptionalTargetLocations('layer3', 'DDoS L3 target locations'),
-    fetchOptionalTargetLocations('layer7', 'DDoS L7 target locations'),
+    fetchOptionalTargetLocations('layer7', 'DDoS L7 target locations', '&mitigationProduct=DDOS'),
   ]);
 
   if (!protocolResp.ok || !vectorResp.ok) {

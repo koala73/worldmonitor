@@ -4428,8 +4428,8 @@ export class DataLoaderManager implements AppModule {
       const l7 = r.topLayer7TargetLocations ?? [];
       this.ddosMapTargetCount = l3.length + l7.length;
       this.ctx.map?.setDdosLocations(l3, l7);
-      if (CYBER_LAYER_ENABLED && this.ctx.mapLayers.cyberThreats && this.ddosMapTargetCount > 0) {
-        this.ctx.map?.setLayerReady('cyberThreats', true);
+      if (CYBER_LAYER_ENABLED && this.ctx.mapLayers.cyberThreats) {
+        this.ctx.map?.setLayerReady('cyberThreats', (this.ctx.cyberThreatsCache?.length ?? 0) > 0 || this.ddosMapTargetCount > 0);
       }
       if (deliverPanel) this.callPanel('internet-disruptions', 'setDdos', r);
     }).catch(() => {}).finally(() => {

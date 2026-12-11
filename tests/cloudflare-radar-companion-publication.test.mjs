@@ -806,8 +806,8 @@ test('DDoS companion fetches both layer3 and layer7 target locations with limit=
     `expected layer3 target call with limit=20, got: ${JSON.stringify(healthy.radarUrls)}`,
   );
   assert.ok(
-    healthy.radarUrls.includes('/client/v4/radar/attacks/layer7/top/locations/target?dateRange=7d&limit=20'),
-    `expected layer7 target call with limit=20, got: ${JSON.stringify(healthy.radarUrls)}`,
+    healthy.radarUrls.includes('/client/v4/radar/attacks/layer7/top/locations/target?dateRange=7d&limit=20&mitigationProduct=DDOS'),
+    `expected layer7 target call with limit=20 and mitigationProduct=DDOS, got: ${JSON.stringify(healthy.radarUrls)}`,
   );
   const healthyDdos = JSON.parse(healthy.store.get(DDOS_KEY));
   assert.equal(healthyDdos.topTargetLocations[0].countryCode, 'US');
