@@ -13466,6 +13466,38 @@ button.popup-link {
   text-transform: uppercase;
 }
 
+.sanctions-pill-authority {
+  font-weight: var(--fw-strong);
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--semantic-info, #3b82f6) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-info, #3b82f6) var(--tint-weak), transparent);
+}
+
+.sanctions-authority-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.sanctions-authority-btn {
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--overlay-subtle);
+  color: var(--text-secondary);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.sanctions-authority-btn.active {
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--semantic-info, #3b82f6) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-info, #3b82f6) var(--tint-weak), transparent);
+  font-weight: var(--fw-strong);
+}
+
 .radiation-confidence-low {
   color: var(--semantic-low-text, color-mix(in srgb, var(--semantic-low) 70%, white));
   border-color: color-mix(in srgb, var(--semantic-info) var(--tint-line), transparent);

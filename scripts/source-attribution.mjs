@@ -1020,6 +1020,24 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Global Affairs Canada, Consolidated Canadian Autonomous Sanctions List; link to https://www.international.gc.ca/world-monde/international_relations-relations_internationales/sanctions/consolidated-consolide.aspx?lang=eng',
     status: 'terms-review',
   },
+  'webgate.ec.europa.eu': {
+    provider: 'European Commission (EU Consolidated Financial Sanctions List)',
+    license: 'European Commission reuse notice (Decision 2011/833/EU); public EU Financial Sanctions Files XML feed.',
+    attribution: 'European Commission, Consolidated List of Persons, Groups and Entities Subject to EU Financial Sanctions; link to https://webgate.ec.europa.eu/fsd/fsf',
+    status: 'terms-review',
+  },
+  'sanctionslist.fcdo.gov.uk': {
+    provider: 'UK Foreign, Commonwealth & Development Office (UK Sanctions List)',
+    license: 'UK Crown copyright / Open Government Licence v3.0 terms; verify before commercial redistribution.',
+    attribution: 'UK Foreign, Commonwealth & Development Office, The UK Sanctions List; link to https://www.gov.uk/government/publications/the-uk-sanctions-list',
+    status: 'terms-review',
+  },
+  'scsanctions.un.org': {
+    provider: 'United Nations Security Council (Consolidated Sanctions List)',
+    license: 'United Nations website terms of use; public Security Council consolidated sanctions XML.',
+    attribution: 'United Nations Security Council Consolidated List; link to https://main.un.org/securitycouncil/en/content/un-sc-consolidated-list',
+    status: 'terms-review',
+  },
   'data.trade.gov': {
     provider: 'International Trade Administration (US Consolidated Screening List)',
     license: 'US government work. The ITA Data API terms of service (developer.trade.gov/terms-of-service) require the notice: This product uses the International Trade Administration\'s Data API but is not endorsed or certified by the International Trade Administration.',
@@ -1388,7 +1406,9 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // review unchanged).
   // PR #12165: add NOAA Space Weather Prediction Center (SWPC) for curated planetary K-index investigation discovery sensor.
   // PR #10998: identify the restricted-party feed on its release asset host.
-  sha256: 'd0cb245d3334329d4eb7fd031dc5440132ac5c5fcff99404ce3459acdb2b81b3',
+  // 2026-12-11 (#12352): add EU FSF (webgate.ec.europa.eu), UK FCDO (sanctionslist.fcdo.gov.uk),
+  // and UN Security Council (scsanctions.un.org) consolidated sanctions list hosts under terms-review.
+  sha256: '61ce14b04cf29582b1cf4376c8cd54b21d2397113803c46323115c84220380dc',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as

@@ -32481,13 +32481,14 @@ paths:
                                       "newEntryCount": 1
                                 "datasetDate": "1717200000000"
                                 "entries":
-                                    - "countryCodes":
-                                        - "US"
+                                    - "authorities":
+                                        - "example"
+                                      "countryCodes":
+                                          - "US"
                                       "countryNames":
                                           - "US"
                                       "effectiveAt": "1717200000000"
                                       "entityType": "SANCTIONS_ENTITY_TYPE_ENTITY"
-                                      "id": "example-id"
                             schema:
                                 $ref: '#/components/schemas/worldmonitor_sanctions_v1_ListSanctionsPressureResponse'
                 "400":
@@ -32599,6 +32600,13 @@ paths:
                   schema:
                     type: integer
                     format: int32
+                - name: authority
+                  in: query
+                  description: Optional issuing authority filter (US, EU, UK, UN, CA).
+                  required: false
+                  example: "example"
+                  schema:
+                    type: string
                 - name: jmespath
                   in: query
                   description: |-
@@ -32614,13 +32622,13 @@ paths:
                         application/json:
                             example:
                                 "results":
-                                    - "countryCodes":
-                                        - "US"
+                                    - "authorities":
+                                        - "example"
+                                      "countryCodes":
+                                          - "US"
                                       "entityType": "all"
                                       "id": "example-id"
                                       "name": "WorldMonitor Analyst"
-                                      "programs":
-                                          - "example"
                                 "source": "example"
                                 "total": 1
                             schema:
@@ -63926,6 +63934,11 @@ components:
                     type: array
                     items:
                         type: string
+                authorities:
+                    type: array
+                    items:
+                        type: string
+                        description: Issuing authorities derived from source_lists (US, EU, UK, UN, CA).
             description: SanctionsEntry is a normalized OFAC sanctions designation.
         worldmonitor_sanctions_v1_CountrySanctionsPressure:
             type: object
@@ -64012,7 +64025,10 @@ components:
                     type: integer
                     format: int32
                     description: Maximum number of matching sanctioned entities to return.
-            description: LookupSanctionEntityRequest screens the seeded OFAC SDN, OFAC Consolidated, Canada SEMA and US CSL index.
+                authority:
+                    type: string
+                    description: Optional issuing authority filter (US, EU, UK, UN, CA).
+            description: LookupSanctionEntityRequest screens the seeded OFAC, EU FSF, UK FCDO, UN SC, Canada SEMA and US CSL/restricted-party index.
         worldmonitor_sanctions_v1_LookupSanctionEntityResponse:
             type: object
             properties:
@@ -64045,6 +64061,14 @@ components:
                     items:
                         type: string
                 programs:
+                    type: array
+                    items:
+                        type: string
+                sourceLists:
+                    type: array
+                    items:
+                        type: string
+                authorities:
                     type: array
                     items:
                         type: string

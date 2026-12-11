@@ -27,4 +27,6 @@ message SanctionsEntry {
   // address/nationality evidence and do not feed country risk counts.
   repeated string parent_country_codes = 11;
   repeated string parent_country_names = 12;
+  // Issuing authorities derived from source_lists (US, EU, UK, UN, CA).
+  repeated string authorities = 13;
 }

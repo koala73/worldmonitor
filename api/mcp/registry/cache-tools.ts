@@ -3,7 +3,14 @@ import { ECONOMIC_CALENDAR_KEY } from '../../../scripts/shared/economic-calendar
 import { spokenChokepointStatus, spokenForecastPredictions, spokenPredictionMarkets } from '../spoken-narrators';
 import { CROSS_BORDER_SOURCES, projectCrossBorderSnapshots } from '../../../server/worldmonitor/displacement/v1/cross-border-data';
 import { screenSanctions } from '../../../server/_shared/sanctions-screen';
-import { normalizeFlagRegistries, splitSanctionsAttribution } from '../../../shared/sanctions-attribution';
+import {
+  authoritiesForSourceLists,
+  normalizeFlagRegistries,
+  normalizeSanctionsAuthority,
+  sourceListToAuthority,
+  splitSanctionsAttribution,
+  type SanctionsAuthority,
+} from '../../../shared/sanctions-attribution';
 import type { ListSanctionsPressureResponse } from '../../../src/generated/server/worldmonitor/sanctions/v1/service_server';
 import { COUNTRY_HISTORY_TOOL } from './country-history-tool';
 import { projectSupplyChainData } from './_shipping-freight';
@@ -130,7 +137,20 @@ function sanctionsArguments(params: Record<string, unknown>) {
   if (days !== undefined && (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 90)) {
     throw new RpcValidationError('get_sanctions_data', [{ field: 'changes_since_days', description: 'Expected an integer from 1 to 90.' }]);
   }
-  return { countries, days, cursor };
+  let authority: SanctionsAuthority | null = null;
+  if (params.authority !== undefined) {
+    if (typeof params.authority !== 'string') {
+      throw new RpcValidationError('get_sanctions_data', [{ field: 'authority', description: 'Expected one of US, EU, UK, UN, CA.' }]);
+    }
+    const trimmed = params.authority.trim();
+    if (trimmed) {
+      authority = normalizeSanctionsAuthority(trimmed);
+      if (!authority) {
+        throw new RpcValidationError('get_sanctions_data', [{ field: 'authority', description: 'Expected one of US, EU, UK, UN, CA.' }]);
+      }
+    }
+  }
+  return { countries, days, cursor, authority };
 }
 
 // Eurostat uses EL for Greece and also publishes these two non-country geos.
@@ -2398,11 +2418,12 @@ export const CACHE_TOOLS: ToolDef[] = [
     title: 'Sanctions lists and pressure scores',
     _subscriptionOnly: true,
     _outputBudgetBytes: 131072,
-    description: 'Screen OFAC SDN, OFAC Consolidated, Canada SEMA and six US Consolidated Screening List export-control lists (BIS Entity, Denied Persons, Unverified, Military End User; State ITAR debarred, nonproliferation) plus four US lists the CSL lacks (DoD 1260H, Section 889, FCC Covered List, UFLPA), or read country pressure and designation changes. Pressure counts OFAC and SEMA only; CSL rows have et unspecified, and their events carry notice (Federal Register citation) and url. screen matches names, up to 20 aliases and exact IMO IDs, returning score/matched_on/matched_text; query filters primary names. changes_since_days selects history only, paged by changes_cursor, max 100 events/page. Gaps include held diffs above 5% removals; history keeps 90 days/10,000 events (truncatedBefore marks cap loss). Seeded every 6 hours, stale after 12 hours; no live fetch. Subscription required, weight 1. Matches are leads to confirm with the issuing agency, not legal advice.',
+    description: 'Screen OFAC SDN/Consolidated, EU FSF, UK FCDO, UN SC, Canada SEMA, 6 US CSL export-control lists (BIS Entity/Denied/Unverified/MEU, State ITAR/nonproliferation) and 4 US restricted-party lists (1260H, 889, FCC, UFLPA), or read country pressure and designation changes. Pressure counts OFAC, EU, UK, UN and SEMA; CSL rows have et unspecified with notice and url on events. Every entity carries authorities (US/EU/UK/UN/CA) and supports authority filtering. screen matches names, up to 20 aliases and exact IMO IDs; query filters primary names. changes_since_days returns paged history (max 100 events/page, 90d/10k cap, gaps visible). Seeded every 6h, stale after 12h; no live fetch. Subscription required, weight 1. Leads only, not legal advice.',
     inputSchema: {
       type: 'object',
       properties: {
         country: { type: 'string', description: 'Country to filter sanctioned entities and pressure scores to, as an ISO 3166-1 alpha-2 or alpha-3 code or a country name. Unresolved inputs return Invalid params. Omit this filter to allow entries without a country code to match, including entries from the four US restricted-party lists.' },
+        authority: { type: 'string', enum: ['US', 'EU', 'UK', 'UN', 'CA'], description: 'Issuing sanctions authority to filter entities, pressure entries, and change events to: "US", "EU", "UK", "UN", or "CA".' },
         entity_type: { type: 'string', description: 'Entity type to keep, matched as a case-insensitive substring: "vessel", "aircraft", "individual" or "entity". Consolidated Screening List rows are typed "unspecified".' },
         query: { type: 'string', description: 'Keep only sanctioned entities whose name contains this text (case-insensitive).' },
         screen: { type: 'string', minLength: 2, maxLength: 200, description: 'Name, alias or IMO number to screen against the seeded lists. Names are fuzzy-matched by tokens; an IMO number must match exactly. Cannot be combined with changes_since_days.' },
@@ -2425,6 +2446,7 @@ export const CACHE_TOOLS: ToolDef[] = [
           id: { type: 'string' }, pr: { type: 'array', items: { type: 'string' } },
           al: { type: 'array', maxItems: 20, items: { type: 'string' } },
           ids: { type: 'array', items: { type: 'string' } }, sl: { type: 'array', items: { type: 'string' } },
+          authorities: { type: 'array', items: { type: 'string' } },
           score: { type: 'number', minimum: 0, maximum: 100 },
           matched_on: { enum: ['name', 'alias', 'identifier'] }, matched_text: { type: 'string' },
         } },
@@ -2434,6 +2456,8 @@ export const CACHE_TOOLS: ToolDef[] = [
         properties: {
           entries: { type: 'array', items: { type: 'object', properties: {
             countryCodes: { type: ['array', 'string'] }, entityType: { type: 'string' },
+            sourceLists: { type: 'array', items: { type: 'string' } },
+            authorities: { type: 'array', items: { type: 'string' } },
             parentCountryCodes: { type: 'array', items: { type: 'string' }, description: 'Linked-parent countries for addressless entities, separate from direct country evidence and excluded from country risk counts.' },
             parentCountryNames: { type: 'array', items: { type: 'string' } },
           } } },
@@ -2461,7 +2485,7 @@ export const CACHE_TOOLS: ToolDef[] = [
           events: { type: 'array', items: { type: 'object', properties: {
             at: { type: 'number' }, effectiveAt: { type: 'string' },
             op: { type: 'string', enum: ['added', 'removed', 'amended'] },
-            list: { type: 'string' }, id: { type: 'string' }, name: { type: 'string' }, et: { type: 'string' },
+            list: { type: 'string' }, authority: { type: ['string', 'null'] }, id: { type: 'string' }, name: { type: 'string' }, et: { type: 'string' },
             cc: { type: 'array', items: { type: 'string' } }, pr: { type: 'array', items: { type: 'string' } },
             prevPr: { type: 'array', items: { type: 'string' } },
             notice: { type: 'string', description: 'Federal Register citation (CSL lists only).' },
@@ -2476,15 +2500,30 @@ export const CACHE_TOOLS: ToolDef[] = [
     }),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _postFilter: (data, params) => {
-      const { countries, days, cursor } = sanctionsArguments(params);
+      const { countries, days, cursor, authority } = sanctionsArguments(params);
       const pressure = data.pressure as ListSanctionsPressureResponse | null | undefined;
       if (pressure) {
+        const entries = Array.isArray(pressure.entries)
+          ? pressure.entries.map((entry) => ({
+            ...entry,
+            authorities: entry.authorities?.length ? entry.authorities : authoritiesForSourceLists(entry.sourceLists),
+          }))
+          : pressure.entries;
         data.pressure = {
           ...pressure,
+          entries,
           regulationTargets: pressure.regulationTargets ?? [],
           ...(Array.isArray(pressure.countries) ? splitSanctionsAttribution(pressure.countries, pressure.unattributed) : {}),
           ...(Array.isArray(pressure.flagRegistries) ? { flagRegistries: normalizeFlagRegistries(pressure.flagRegistries) } : {}),
         };
+      }
+      if (Array.isArray(data.entities)) {
+        data.entities = data.entities.map((entry) => {
+          if (!entry || typeof entry !== 'object') return entry;
+          const row = entry as Record<string, unknown>;
+          const sl = Array.isArray(row.sl) ? (row.sl as string[]) : (typeof row.id === 'string' ? [row.id.split(':')[0] ?? ''].filter(Boolean) : []);
+          return { ...row, authorities: authoritiesForSourceLists(sl) };
+        });
       }
       const etype = argStr(params.entity_type);
       const query = argStr(params.query);
@@ -2495,6 +2534,7 @@ export const CACHE_TOOLS: ToolDef[] = [
         const since = (snapshotAt ?? Date.now()) - (days as number) * 86400000;
         narrowNested(data, 'changes', 'events', e => typeof e.at === 'number' && e.at >= since
           && (!countries.length || matchesCode(e.cc, countries))
+          && (!authority || sourceListToAuthority(String(e.list ?? '')) === authority)
           && (!etype || ciIncludes(e.et, etype)) && (!query || ciIncludes(e.name, query)));
         narrowNested(data, 'changes', 'gaps', gap => typeof gap.to === 'number' && gap.to >= since);
         const changes = data.changes;
@@ -2512,12 +2552,19 @@ export const CACHE_TOOLS: ToolDef[] = [
               throw new RpcValidationError('get_sanctions_data', [{ field: 'changes_cursor', description: 'Cursor is outside the filtered history.' }]);
             }
             const size = limit === 0 ? 100 : Math.max(1, Math.min(100, Math.trunc(limit)));
-            const page = log.events.slice(cursor.offset, cursor.offset + size);
+            const page = log.events.slice(cursor.offset, cursor.offset + size).map((event) => ({
+              ...(event as Record<string, unknown>),
+              authority: sourceListToAuthority(String((event as Record<string, unknown>).list ?? '')),
+            }));
             log.events = page;
             log.matchingEvents = total;
             log.nextCursor = cursor.offset + page.length < total ? `${log.fetchedAt}:${cursor.offset + page.length}` : '';
           }
         }
+      }
+      if (authority) {
+        narrowArray(data, 'entities', (e) => Array.isArray(e.authorities) && e.authorities.includes(authority));
+        narrowNested(data, 'pressure', 'entries', (e) => Array.isArray(e.authorities) && e.authorities.includes(authority));
       }
       if (countries.length > 0) {
         narrowArray(data, 'entities', (e) => matchesCode(e.cc, countries));

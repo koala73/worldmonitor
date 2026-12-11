@@ -6,6 +6,9 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { mergeSanctionEntries, semaTargetCountry, SEMA_SOURCE, SEMA_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION, sanctionsListContentMeta } from '../scripts/_sema-sanctions.mjs';
+import { EU_SOURCE, EU_TIMEOUT_MS } from '../scripts/_eu-sanctions.mjs';
+import { UK_SOURCE, UK_TIMEOUT_MS } from '../scripts/_uk-sanctions.mjs';
+import { UN_SOURCE, UN_TIMEOUT_MS } from '../scripts/_un-sanctions.mjs';
 import { CSL_ROW_ID, CSL_SOURCES, CSL_TIMEOUT_MS } from '../scripts/_csl-sanctions.mjs';
 import { URP_ROW_ID, URP_SOURCES } from '../scripts/_us-restricted-sanctions.mjs';
 import { projectCountrySanctions } from '../shared/country-sanctions-signals.mjs';
@@ -45,13 +48,14 @@ const urpRow = (source, i) => ({
 });
 const urpLists = Object.fromEntries(URP_SOURCES.map(source => [source, Array.from({ length: 20 }, (_, i) => urpRow(source, i + 1))]));
 
-async function publish({ ofacCountryCodes = ['RU'], successes = ['SDN', 'CONSOLIDATED', SEMA_SOURCE, 'CSL', 'URP'], cslRecords = cslLists, urpRecords = urpLists, stored = null, preview = [], previousState = null, history = null, activated = false, clock = now, writeError = false, readError = false, semaRecords = canadian, semaQuarantined = [], previousMeta = null, io = {} } = {}) {
+async function publish({ ofacCountryCodes = ['RU'], successes = ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE, 'CSL', 'URP'], cslRecords = cslLists, urpRecords = urpLists, stored = null, preview = [], previousState = null, history = null, activated = false, clock = now, writeError = false, readError = false, semaRecords = canadian, semaQuarantined = [], previousMeta = null, io = {} } = {}) {
   const writes = [];
   let options;
   const context = vm.createContext({
     console: { log() {}, warn() {} }, Buffer, gzipSync, gunzipSync, COUNTRY_NAME_TO_ISO2, normalizeCountryToken,
     Date: class extends Date { static now() { return clock; } },
-    SEMA_SOURCE, SEMA_TIMEOUT_MS, CSL_TIMEOUT_MS, mergeSanctionEntries, semaTargetCountry, sanctionsListContentMeta, projectCountrySanctions, buildSanctionsChanges,
+    SEMA_SOURCE, SEMA_TIMEOUT_MS, EU_SOURCE, EU_TIMEOUT_MS, UK_SOURCE, UK_TIMEOUT_MS, UN_SOURCE, UN_TIMEOUT_MS,
+    CSL_TIMEOUT_MS, mergeSanctionEntries, semaTargetCountry, sanctionsListContentMeta, projectCountrySanctions, buildSanctionsChanges,
     SANCTIONS_SOURCE_VERSION, SANCTIONS_MAX_CONTENT_AGE_MIN: 43200,
     readSeedSnapshot: async key => {
       if (readError) throw new Error('synthetic cache read failure');
@@ -64,6 +68,15 @@ async function publish({ ofacCountryCodes = ['RU'], successes = ['SDN', 'CONSOLI
       if (!successes.includes(label)) throw new Error('synthetic source timeout');
       return { entries: [row(label, 1, ofacCountryCodes)], datasetDate: now - 86400000 };
     },
+    ingestEuEntries: async () => successes.includes(EU_SOURCE)
+      ? { records: [row(EU_SOURCE, 1, [])], publishedAtMs: now - 86400000, error: null }
+      : { records: [], publishedAtMs: 0, error: 'EU_INGEST_FAILED' },
+    ingestUkEntries: async () => successes.includes(UK_SOURCE)
+      ? { records: [row(UK_SOURCE, 1, [])], publishedAtMs: now - 86400000, error: null }
+      : { records: [], publishedAtMs: 0, error: 'UK_INGEST_FAILED' },
+    ingestUnEntries: async () => successes.includes(UN_SOURCE)
+      ? { records: [row(UN_SOURCE, 1, [])], publishedAtMs: now - 86400000, error: null }
+      : { records: [], publishedAtMs: 0, error: 'UN_INGEST_FAILED' },
     ingestSemaEntries: async () => successes.includes(SEMA_SOURCE)
       ? { records: semaRecords, quarantined: semaQuarantined, publishedAtMs: now - 2 * 86400000, error: null }
       : { records: [], publishedAtMs: 0, error: 'SEMA_INVALID_RECORD' },
@@ -131,7 +144,7 @@ describe('sanctions source lifecycle', () => {
     const failed = await publish({ stored, history: normalize(first.data._changes), successes: [], clock: now + 6 * 3600000 });
     await save(failed);
     assert.equal(failed.data._changes.events.length, 0);
-    assert.equal(failed.data._changes.gaps.filter(g => g.reason === 'retained').length, 3 + CSL_SOURCES.length + URP_SOURCES.length);
+    assert.equal(failed.data._changes.gaps.filter(g => g.reason === 'retained').length, 6 + CSL_SOURCES.length + URP_SOURCES.length);
     assert.equal(failed.writes[0][7].sourceState, 'degraded', 'every gap list still has retained rows');
     const invalid = await publish({ stored, history: {} });
     assert.equal(invalid.data._changes, null);
@@ -207,7 +220,7 @@ describe('sanctions source lifecycle', () => {
   });
 
   it('reports each failed OFAC source while Canada succeeds', async () => {
-    for (const successes of [[SEMA_SOURCE], ['SDN', SEMA_SOURCE], ['CONSOLIDATED', SEMA_SOURCE]]) {
+    for (const successes of [[EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE], ['SDN', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE], ['CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE]]) {
       const { data, options } = await publish({ successes });
       const result = await options.afterPublish(data, {});
       assert.equal(result.freshnessMetaPatch.sourceState, 'error');
@@ -325,7 +338,7 @@ describe('sanctions source lifecycle', () => {
     const fresh = await publish();
     const stored = await save(fresh);
     const failed = await publish({ successes: [], stored, clock: now + 6 * 3600000 });
-    assert.equal(failed.data.totalCount, 82);
+    assert.equal(failed.data.totalCount, 85);
     assert.equal(failed.data.semaCount, 80);
     assert.equal(failed.data.sdnCount, 1);
     assert.equal(failed.data.consolidatedCount, 1);
@@ -335,7 +348,7 @@ describe('sanctions source lifecycle', () => {
     assert.equal(snapshot.retainedUntil, now + RETAIN_MS);
     assert.equal(failed.data.datasetDate, fresh.data.datasetDate);
     const retried = await publish({ successes: [], stored: await save(failed), clock: now + 12 * 3600000 });
-    assert.equal(retried.data.totalCount, 82, 'two missed 6h runs keep every retained source');
+    assert.equal(retried.data.totalCount, 85, 'two missed 6h runs keep every retained source');
     assert.equal(retried.data._sourceSnapshots[SEMA_SOURCE].retainedUntil, snapshot.retainedUntil);
     assert.equal(retried.data._sourceSnapshots[SEMA_SOURCE].publishedAt, snapshot.publishedAt);
   });
@@ -429,7 +442,7 @@ describe('sanctions source lifecycle', () => {
     const stored = { version: 1, encoding: 'gzip-base64', data: gzipSync(JSON.stringify(legacy)).toString('base64') };
     for (const clock of [now + 6 * 3600000, now + 30 * 3600000]) {
       const { data } = await publish({ successes: [], stored, clock });
-      assert.equal(data.totalCount, 82, `retained at +${(clock - now) / 3600000}h`);
+      assert.equal(data.totalCount, 85, `retained at +${(clock - now) / 3600000}h`);
       for (const [source, snapshot] of Object.entries(data._sourceSnapshots)) {
         assert.equal(snapshot.fetchedAt, now);
         assert.equal(snapshot.retainedUntil, now + (EXTENDED_SOURCES.includes(source) ? EXTENDED_RETAIN_MS : RETAIN_MS));
@@ -463,7 +476,7 @@ describe('sanctions source lifecycle', () => {
     const stored = await save(await publish());
     for (const clock of [now + 3600000, now + RETAIN_MS, now + EXTENDED_RETAIN_MS]) {
       const { data, options, writes } = await publish({ successes: [], stored, clock });
-      const count = clock < now + RETAIN_MS ? 82 : 0;
+      const count = clock < now + RETAIN_MS ? 85 : 0;
       // Retained CSL and US restricted-party rows are screened but never counted as sanctions pressure.
       const screened = clock < now + RETAIN_MS ? count + CSL_SOURCES.length * 40 + URP_SOURCES.length * 20
         : clock < now + EXTENDED_RETAIN_MS ? EXTENDED_SOURCES.length * 20 : 0;
@@ -479,7 +492,7 @@ describe('sanctions source lifecycle', () => {
       // once any source has no retained rows left.
       assert.equal(index[7].sourceState, clock < now + RETAIN_MS ? 'degraded' : 'error');
       assert.equal(index[7].errorCode, 'SEMA_INGEST_FAILED');
-      assert.deepEqual([...index[7].failedSources].sort(), ['CONSOLIDATED', 'SDN', SEMA_SOURCE, ...CSL_SOURCES, ...URP_SOURCES].sort());
+      assert.deepEqual([...index[7].failedSources].sort(), ['CONSOLIDATED', 'SDN', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE, ...CSL_SOURCES, ...URP_SOURCES].sort());
       assert.deepEqual(writes.find(([key]) => key === 'sanctions:country-counts:v1')[1], count ? { RU: 2 } : {});
     }
   });
@@ -493,17 +506,17 @@ describe('US Consolidated Screening List in the sanctions seed (#9352)', () => {
     assert.deepEqual(index[0].sl, ['CSL-EL']);
     assert.equal(index[0].et, 'unspecified');
     assert.deepEqual(index[0].cc, ['CN']);
-    assert.equal(data.totalCount, 82, 'pressure counts OFAC and SEMA only');
+    assert.equal(data.totalCount, 85, 'pressure counts OFAC, EU, UK, UN and SEMA only');
     assert.ok(!data.countries.some(country => country.countryCode === 'CN'));
     assert.equal(data._countryCounts.CN, undefined);
-    assert.deepEqual(Object.keys(data.pressureMetadata.sourceHealth).sort(), ['CONSOLIDATED', 'SDN', SEMA_SOURCE].sort());
+    assert.deepEqual(Object.keys(data.pressureMetadata.sourceHealth).sort(), ['CONSOLIDATED', 'SDN', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE].sort());
     const result = await options.afterPublish(data, {});
-    assert.deepEqual(Object.keys(result.freshnessMetaPatch.sourceHealth).sort(), ['CONSOLIDATED', 'SDN', SEMA_SOURCE].sort());
+    assert.deepEqual(Object.keys(result.freshnessMetaPatch.sourceHealth).sort(), ['CONSOLIDATED', 'SDN', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE].sort());
     assert.equal(writes.find(([key]) => key === 'sanctions:entities:v1')[7].sourceState, 'ok');
   });
 
   it('a CSL outage degrades screening only, never the pressure publication', async () => {
-    const { data, options } = await publish({ successes: ['SDN', 'CONSOLIDATED', SEMA_SOURCE] });
+    const { data, options } = await publish({ successes: ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE] });
     const result = await options.afterPublish(data, {});
     assert.equal(result.freshnessMetaPatch.sourceState, 'ok');
     assert.equal(result.freshnessMetaPatch.failedSources.length, 0);
@@ -512,13 +525,13 @@ describe('US Consolidated Screening List in the sanctions seed (#9352)', () => {
 
   it('reports every source missing from the screening index, not only the CSL lists', async () => {
     const entityMeta = writes => writes.find(([key]) => key === 'sanctions:entities:v1')[7];
-    const ofacDown = await publish({ successes: ['CONSOLIDATED', SEMA_SOURCE, 'CSL', 'URP'] });
+    const ofacDown = await publish({ successes: ['CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE, 'CSL', 'URP'] });
     await ofacDown.options.afterPublish(ofacDown.data, {});
     const meta = entityMeta(ofacDown.writes);
     assert.equal(meta.sourceState, 'error');
     assert.equal(meta.errorCode, 'OFAC_INGEST_FAILED');
     assert.deepEqual([...meta.failedSources], ['SDN']);
-    const cslDown = await publish({ successes: ['SDN', 'CONSOLIDATED', SEMA_SOURCE, 'URP'] });
+    const cslDown = await publish({ successes: ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE, 'URP'] });
     await cslDown.options.afterPublish(cslDown.data, {});
     assert.equal(entityMeta(cslDown.writes).errorCode, 'CSL_INGEST_FAILED');
     assert.equal(entityMeta(cslDown.writes).failedSources.length, CSL_SOURCES.length);
@@ -614,7 +627,7 @@ async function withLocalRedis(run) {
 it('uses the real strict Redis reader to distinguish missing snapshots from HTTP errors', async () => {
   await withLocalRedis(async () => {
     const firstRun = await publish({ io: { readSeedSnapshot } });
-    assert.equal(firstRun.data.totalCount, 82);
+    assert.equal(firstRun.data.totalCount, 85);
     for (const status of [401, 503]) {
       globalThis.fetch = async () => new Response('fixture read failure', { status });
       assert.equal(await verifySeedKey('sanctions:source-snapshots:v1'), null, 'legacy helper degrades HTTP failures');
@@ -644,7 +657,7 @@ it('publishes all-source expiry through real runSeed with empty companions and p
     const meta = JSON.parse(store.get('seed-meta:sanctions:pressure'));
     assert.equal(meta.sourceState, 'error');
     assert.equal(meta.errorCode, 'SEMA_INGEST_FAILED');
-    assert.deepEqual(meta.failedSources, ['SDN', 'CONSOLIDATED', SEMA_SOURCE]);
+    assert.deepEqual(meta.failedSources, ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE]);
     assert.equal(meta.recordCount, 0);
     assert.ok(logs.some(line => line.includes('DEGRADED')));
     const key = health.BOOTSTRAP_KEYS.sanctionsPressure;
@@ -869,14 +882,14 @@ describe('US restricted-party lists (1260H, Section 889, FCC Covered List, UFLPA
     assert.equal(index.length, URP_SOURCES.length * 20);
     assert.deepEqual(index[0].sl, [URP_SOURCES[0]]);
     assert.equal(index[0].et, 'entity');
-    assert.equal(data.totalCount, 82, 'pressure counts OFAC and SEMA only');
-    assert.deepEqual(Object.keys(data.pressureMetadata.sourceHealth).sort(), ['CONSOLIDATED', 'SDN', SEMA_SOURCE].sort());
+    assert.equal(data.totalCount, 85, 'pressure counts OFAC, EU, UK, UN and SEMA only');
+    assert.deepEqual(Object.keys(data.pressureMetadata.sourceHealth).sort(), ['CONSOLIDATED', 'SDN', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE].sort());
     await options.afterPublish(data, {});
     assert.equal(writes.find(([key]) => key === 'sanctions:entities:v1')[7].sourceState, 'ok');
   });
 
   it('an outage degrades the screening index only and names its own error code', async () => {
-    const down = await publish({ successes: ['SDN', 'CONSOLIDATED', SEMA_SOURCE, 'CSL'] });
+    const down = await publish({ successes: ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE, 'CSL'] });
     const result = await down.options.afterPublish(down.data, {});
     assert.equal(result.completionState, 'OK');
     const meta = down.writes.find(([key]) => key === 'sanctions:entities:v1')[7];
@@ -967,7 +980,7 @@ describe('US restricted-party lists (1260H, Section 889, FCC Covered List, UFLPA
 // a second consecutive miss, or a miss with nothing retained, still alarms.
 describe('sanctions health across retained source misses', () => {
   const HOUR = 3600000;
-  const ALL = ['SDN', 'CONSOLIDATED', SEMA_SOURCE, 'CSL', 'URP'];
+  const ALL = ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE, 'CSL', 'URP'];
   const NAMES = ['sanctionsPressure', 'sanctionsEntities', 'sanctionsChanges'];
   const KEYS = {
     sanctionsPressure: health.BOOTSTRAP_KEYS.sanctionsPressure,
@@ -1115,7 +1128,7 @@ describe('sanctions health across retained source misses', () => {
   });
 
   it('lists the same sources in each health policy as the seeder publishes', () => {
-    const pressure = ['SDN', 'CONSOLIDATED', SEMA_SOURCE];
+    const pressure = ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE];
     assert.deepEqual(health.SEED_META.sanctionsPressure.sourceFailure.sources, pressure);
     for (const name of ['sanctionsEntities', 'sanctionsChanges']) {
       assert.deepEqual(health.SEED_META[name].sourceFailure.sources, [...pressure, ...CSL_SOURCES, ...URP_SOURCES], name);

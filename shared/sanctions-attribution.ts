@@ -1,3 +1,41 @@
+export const SANCTIONS_AUTHORITIES = ['US', 'EU', 'UK', 'UN', 'CA'] as const;
+export type SanctionsAuthority = typeof SANCTIONS_AUTHORITIES[number];
+
+export function sourceListToAuthority(source: string): SanctionsAuthority | null {
+  const value = String(source || '').trim();
+  if (!value) return null;
+  const lower = value.toLowerCase();
+  if (lower === 'eu-fsf' || lower === 'eu') return 'EU';
+  if (lower === 'uk-fcdo' || lower === 'uk') return 'UK';
+  if (lower === 'un-sc' || lower === 'un') return 'UN';
+  if (lower === 'sema-ca' || lower === 'sema' || lower === 'ca') return 'CA';
+  if (
+    value === 'SDN'
+    || value === 'CONSOLIDATED'
+    || value.startsWith('CSL-')
+    || value.startsWith('US-')
+    || lower === 'us'
+    || lower === 'ofac'
+  ) return 'US';
+  return null;
+}
+
+export function authoritiesForSourceLists(sourceLists?: readonly string[]): SanctionsAuthority[] {
+  const found = new Set<SanctionsAuthority>();
+  for (const source of sourceLists ?? []) {
+    const authority = sourceListToAuthority(source);
+    if (authority) found.add(authority);
+  }
+  return SANCTIONS_AUTHORITIES.filter((authority) => found.has(authority));
+}
+
+export function normalizeSanctionsAuthority(raw: string | undefined | null): SanctionsAuthority | null {
+  const upper = String(raw ?? '').trim().toUpperCase();
+  return (SANCTIONS_AUTHORITIES as readonly string[]).includes(upper)
+    ? (upper as SanctionsAuthority)
+    : null;
+}
+
 interface FlagRegistryCounts {
   countryCode: string;
   countryName: string;

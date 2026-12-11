@@ -12439,6 +12439,20 @@
       ]
     },
     {
+      "host": "sanctionslist.fcdo.gov.uk",
+      "provider": "UK Foreign, Commonwealth & Development Office (UK Sanctions List)",
+      "kind": "structured",
+      "observed": true,
+      "license": "UK Crown copyright / Open Government Licence v3.0 terms; verify before commercial redistribution.",
+      "attribution": "UK Foreign, Commonwealth & Development Office, The UK Sanctions List; link to https://www.gov.uk/government/publications/the-uk-sanctions-list",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_uk-sanctions.mjs"
+        }
+      ]
+    },
+    {
       "host": "sanctionslistservice.ofac.treas.gov",
       "provider": "sanctionslistservice.ofac.treas.gov",
       "kind": "structured",
@@ -12557,6 +12571,20 @@
       "references": [
         {
           "path": "scripts/build-agent-skills-index.mjs"
+        }
+      ]
+    },
+    {
+      "host": "scsanctions.un.org",
+      "provider": "United Nations Security Council (Consolidated Sanctions List)",
+      "kind": "structured",
+      "observed": true,
+      "license": "United Nations website terms of use; public Security Council consolidated sanctions XML.",
+      "attribution": "United Nations Security Council Consolidated List; link to https://main.un.org/securitycouncil/en/content/un-sc-consolidated-list",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_un-sanctions.mjs"
         }
       ]
     },
@@ -15733,6 +15761,23 @@
       "references": [
         {
           "path": "shared/pinned-webcams.ts"
+        }
+      ]
+    },
+    {
+      "host": "webgate.ec.europa.eu",
+      "provider": "European Commission (EU Consolidated Financial Sanctions List)",
+      "kind": "structured",
+      "observed": true,
+      "license": "European Commission reuse notice (Decision 2011/833/EU); public EU Financial Sanctions Files XML feed.",
+      "attribution": "European Commission, Consolidated List of Persons, Groups and Entities Subject to EU Financial Sanctions; link to https://webgate.ec.europa.eu/fsd/fsf",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_eu-sanctions.mjs"
+        },
+        {
+          "path": "scripts/source-attribution.mjs"
         }
       ]
     },
