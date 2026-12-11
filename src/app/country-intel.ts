@@ -1546,9 +1546,10 @@ export class CountryIntelManager implements AppModule {
           alertCount: alertList.length,
           available: Boolean(liveUkraineAlerts.available),
         };
+        ukraineSirens = liveUkraineAlerts.available ? alertList.length : null;
+      } else {
+        ukraineSirens = null;
       }
-      const uaCache = this.ctx.intelligenceCache.ukraineAlerts;
-      ukraineSirens = uaCache?.available ? uaCache.alertCount : null;
     }
 
     let travelAdvisories = 0;
