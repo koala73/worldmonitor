@@ -12,6 +12,8 @@ import { defaultRedisEval, defaultRedisPipeline } from './lib/_upstash-pipeline.
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 import {
+  RECALIBRATED_TRIPWIRE_SUSTAIN_PHRASE,
+  filterShadowCohortBrierRecords,
   isPublicInvestigationRecord,
   projectSensorSummary,
 } from './shared/investigation-domain-core.js';
@@ -789,7 +791,7 @@ function synthesizeCorroboratedCorrelationCandidates({
       forecastProbability,
       baseRateBaseline: baseRate,
       tripwireDeadline: nowMs + 48 * 3_600_000,
-      tripwireCondition: `${metricName} stays above ${holdThreshold} for 24 hours`,
+      tripwireCondition: `${metricName} stays above ${holdThreshold} ${RECALIBRATED_TRIPWIRE_SUSTAIN_PHRASE}`,
     });
   }
 
@@ -827,7 +829,7 @@ function synthesizeCandidateFromBlindSpot(spot, discoveryResult, nowMs, baseRate
     forecastProbability: clampForecastProbability(Math.round((clampForecastProbability(baseRateBaseline) + 0.08) * 100) / 100),
     baseRateBaseline,
     tripwireDeadline: nowMs + 72 * 3_600_000,
-    tripwireCondition: `${obs.metricName} sustains abnormal deviation for 24 hours`,
+    tripwireCondition: `${obs.metricName} sustains abnormal deviation ${RECALIBRATED_TRIPWIRE_SUSTAIN_PHRASE}`,
   };
 }
 
@@ -1146,6 +1148,9 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     noScoredOverride = custom.noScoredWithinSla;
   } else {
     const hasExplicitProposals = Array.isArray(deps.candidateProposals) && deps.candidateProposals.length > 0;
+    // Base rates come only from the recalibrated #11556 cohort; Brier records
+    // from forecasts made before it would anchor new forecasts to the old regime.
+    const cohortBrierRecords = filterShadowCohortBrierRecords(brierRecords, investigations);
     const proposals = hasExplicitProposals ? [...deps.candidateProposals] : [];
     const enableLiveDiscovery = deps.enableLiveDiscovery !== undefined
       ? deps.enableLiveDiscovery === true
@@ -1291,7 +1296,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
           if (disc.pollResult?.signalTriggered !== true) {
             return null;
           }
-          const { baseRate } = computeDomainBaseRate(spot.domain, brierRecords, nowMs);
+          const { baseRate } = computeDomainBaseRate(spot.domain, cohortBrierRecords, nowMs);
           return synthesizeCandidateFromBlindSpot(spot, disc, nowMs, baseRate);
         },
       );
@@ -1314,7 +1319,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
         const normalizedCandidate = candidate && candidate.baseRateBaseline === undefined
           ? {
               ...candidate,
-              baseRateBaseline: computeDomainBaseRate(candidate.domain, brierRecords, nowMs).baseRate,
+              baseRateBaseline: computeDomainBaseRate(candidate.domain, cohortBrierRecords, nowMs).baseRate,
             }
           : candidate;
         const verdict = await evaluateFourGateGauntlet(normalizedCandidate, {
@@ -1342,7 +1347,7 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
         newsPool,
         newsInsights,
         existingInvestigations: [...investigations, ...addedInvestigations],
-        brierRecords,
+        brierRecords: cohortBrierRecords,
         nowMs,
         maxCandidates: Math.min(2, 3 - addedInvestigations.length),
       });

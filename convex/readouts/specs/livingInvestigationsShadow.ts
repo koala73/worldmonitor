@@ -282,7 +282,10 @@ export function evaluateLivingInvestigationsShadow(
         },
         {
           label: "Cohort duration",
-          value: `${convex.shadowDaysElapsed}d elapsed (need >= ${SHADOW_MIN_DAYS}d)`,
+          value:
+            brier.cohortStartedAt !== null
+              ? `${convex.shadowDaysElapsed}d since recalibrated cohort start ${new Date(brier.cohortStartedAt).toISOString().slice(0, 10)} (need >= ${SHADOW_MIN_DAYS}d)`
+              : "waiting for the first recalibrated investigation",
         },
         {
           label: "Redis shadow & SLA",

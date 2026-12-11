@@ -2448,3 +2448,138 @@ describe('seed-investigations discovery hygiene, Gate 1 scrubbing, and calibrati
     }
   });
 });
+
+describe('#11556 shadow cohort reset after the forecast recalibration', () => {
+  const DAY_MS = 86_400_000;
+  const OLD_CONDITION = 'corr_escalation_fr_12345678 stays above 30 through next 48 hours';
+  const NEW_CONDITION = 'corr_escalation_gb_12345678 stays above 30 for 24 hours';
+
+  it('starts the cohort at the first recalibrated investigation and drops Brier records whose forecast predates it, even when they resolve later', async () => {
+    const { findShadowCohortStart, filterShadowCohortBrierRecords } = await import('../scripts/shared/investigation-domain-core.js');
+    const cohortStart = NOW_MS - 2 * DAY_MS;
+    const investigations = [
+      { investigationId: 'inv-old-resolved', tripwireCondition: OLD_CONDITION, createdAt: NOW_MS - 5 * DAY_MS },
+      { investigationId: 'inv-old-resolved-late', tripwireCondition: OLD_CONDITION, createdAt: NOW_MS - 3 * DAY_MS },
+      { investigationId: 'inv-new-corr', tripwireCondition: NEW_CONDITION, createdAt: cohortStart },
+      { investigationId: 'inv-new-blind', tripwireCondition: 'usgs_mag sustains abnormal deviation for 24 hours', createdAt: NOW_MS - DAY_MS },
+    ];
+    assert.equal(findShadowCohortStart(investigations), cohortStart);
+    const briers = [
+      { investigationId: 'inv-old-resolved', resolvedAt: NOW_MS - 3 * DAY_MS },
+      // Forecast made under the old regime, resolved after the cohort started: still excluded.
+      { investigationId: 'inv-old-resolved-late', resolvedAt: NOW_MS - DAY_MS },
+      { investigationId: 'inv-new-corr', resolvedAt: NOW_MS - 1000 },
+      { investigationId: 'inv-new-blind', resolvedAt: NOW_MS },
+      { investigationId: 'inv-unknown', resolvedAt: NOW_MS },
+    ];
+    assert.deepEqual(
+      filterShadowCohortBrierRecords(briers, investigations).map((r) => r.investigationId),
+      ['inv-new-corr', 'inv-new-blind'],
+    );
+    assert.equal(findShadowCohortStart([investigations[0], investigations[1]]), null);
+    assert.deepEqual(filterShadowCohortBrierRecords(briers, [investigations[0], investigations[1]]), []);
+  });
+
+  it('anchors new correlation forecasts to the reset cohort base rate, not the pre-recalibration Brier history', async () => {
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+    const { isRecalibratedTripwireCondition } = await import('../scripts/shared/investigation-domain-core.js');
+    const origFetch = globalThis.fetch;
+    const upserts = [];
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target.includes('/relay/investigations/upsert')) {
+        upserts.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch(url, init);
+    };
+    // 20 resolved_false escalation records from the old regime: on their own they
+    // pin the empirical escalation base rate to the 0.05 floor.
+    const oldInvestigations = [];
+    const oldBriers = [];
+    for (let i = 0; i < 20; i += 1) {
+      const investigationId = `inv-corr-escalation-fr-old-${i}`;
+      oldInvestigations.push({
+        investigationId,
+        domain: 'escalation',
+        countryIso2: 'FR',
+        status: 'resolved_false',
+        shadowOnly: true,
+        forecastProbability: 0.6,
+        baseRateBaseline: 0.2,
+        tripwireCondition: OLD_CONDITION,
+        tripwireDeadline: NOW_MS - 3 * DAY_MS,
+        createdAt: NOW_MS - 5 * DAY_MS,
+        updatedAt: NOW_MS - 3 * DAY_MS,
+        resolvedAt: NOW_MS - 3 * DAY_MS,
+      });
+      oldBriers.push({
+        investigationId,
+        domain: 'escalation',
+        forecastProbability: 0.6,
+        baseRateBaseline: 0.2,
+        outcome: 0,
+        resolvedAt: NOW_MS - 3 * DAY_MS,
+        isShadow: true,
+      });
+    }
+    try {
+      const pubDate = new Date(NOW_MS - 3600_000).toISOString();
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: null,
+        correlationCards: {
+          computedAt: NOW_MS - 60_000,
+          escalation: [
+            {
+              id: 'escalation:GB',
+              countries: ['GB'],
+              score: 39,
+              title: 'conflict + news escalation — United Kingdom',
+              signals: [
+                { source: 'gdelt', label: 'Maritime alerts in Channel', timestamp: NOW_MS - 1800_000 },
+                { source: 'analysis-core', label: 'Defense readiness bulletin', timestamp: NOW_MS - 1200_000 },
+              ],
+            },
+          ],
+        },
+        newsPool: {
+          stories: [
+            {
+              countryCodes: ['GB'],
+              primaryTitle: 'Naval vessels intercept drones near Dover',
+              primarySource: 'Reuters',
+              pubDate,
+              primaryLink: 'https://www.reuters.com/world/uk-cohort-1',
+            },
+            {
+              countryCodes: ['GB'],
+              primaryTitle: 'UK raises coastal air defense readiness',
+              primarySource: 'BBC',
+              pubDate,
+              primaryLink: 'https://www.bbc.com/news/uk-cohort-2',
+            },
+          ],
+        },
+        domainInputsHealthy: { escalation: true },
+        enableLiveDiscovery: false,
+        enableCuratedFallback: false,
+        enableCorroboratedSynthesis: true,
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.25, reasonCode: 'FALSIFIABLE' }),
+        convexState: { investigations: oldInvestigations, sensors: [], tripwires: [], recentBrierRecords: oldBriers },
+      });
+
+      const gbUpsert = upserts.find((u) => u.investigationId.startsWith('inv-corr-escalation-gb-'));
+      assert.ok(gbUpsert, 'corroborated GB candidate must be persisted');
+      assert.equal(gbUpsert.baseRateBaseline, BRIER_PRIOR_DEFAULT, 'pre-recalibration records must not set the cohort base rate');
+      assert.ok(isRecalibratedTripwireCondition(gbUpsert.tripwireCondition), `new tripwire must carry the cohort marker: ${gbUpsert.tripwireCondition}`);
+      assertMatchesUpsertCandidateArgs(gbUpsert);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
