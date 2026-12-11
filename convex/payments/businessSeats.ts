@@ -192,9 +192,20 @@ export const inviteSeats = mutation({
         q.eq("businessSubscriptionId", businessSub.dodoSubscriptionId),
       )
       .collect();
-    const existingByEmail = new Map(
-      existingGrants.map((g) => [g.inviteeEmail, g]),
-    );
+    // Only index live grants (accepted or unexpired pending) by email. An older
+    // grant revived by extendBusinessInvite can precede a newer revoked/expired
+    // row for the same address, and a naive Map would let the inactive row
+    // shadow the live one and issue a second simultaneous seat.
+    const existingByEmail = new Map<string, (typeof existingGrants)[number]>();
+    for (const g of existingGrants) {
+      const holds = g.status === "accepted" || (g.status === "pending" && g.expiresAt > now);
+      if (!holds) continue;
+      const emailKey = g.inviteeEmail.trim().toLowerCase();
+      const prev = existingByEmail.get(emailKey);
+      if (!prev || (prev.status !== "accepted" && g.status === "accepted")) {
+        existingByEmail.set(emailKey, g);
+      }
+    }
 
     // Separate new invites from duplicates before the cap check so a duplicate
     // re-invite is idempotent even when the cap is full.

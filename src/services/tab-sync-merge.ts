@@ -52,6 +52,13 @@ export interface TabSyncMeta {
    */
   heldBack?: string[];
   /**
+   * Record hashes of `heldBack` tabs at the moment this account departed. If a
+   * held-back tab is later edited while signed out or under another account,
+   * its hash changes and an account switch must NOT hold the post-departure
+   * edit for the departed account (which would leak it into their cloud).
+   */
+  heldBackHashes?: Record<string, string>;
+  /**
    * Set when this account's departure is recorded (sign-out or a switch).
    * Tabs edited after it are the device user's and go to the next account;
    * only `heldBack` stays this account's. Without it every unpushed tab is
@@ -71,6 +78,12 @@ export interface TabSyncMeta {
    * finished a sync pass, by that account. They are its work, not `userId`'s.
    */
   foreign?: Record<string, string>;
+  /**
+   * Record hashes of `foreign` tabs at the moment that account departed. If a
+   * foreign tab is later edited under another account or while signed out, its
+   * hash changes and it must not be held for or attributed to the old owner.
+   */
+  foreignHashes?: Record<string, string>;
   /**
    * Sign-ins (signed-in markers, `<account>#<sign-in>`) whose departure is
    * recorded on this state. Recording one again would mark work done since
@@ -418,11 +431,21 @@ export function mergeTabs(input: MergeInput): MergeResult {
   // Work done under an account whose sync never ran is that account's. Its
   // bases (if any) are another account's versions, so none go with it.
   const foreign = input.meta.foreign ?? {};
+  const foreignHashes = input.meta.foreignHashes;
   const ownForeign = new Set<string>();
+  const editedForeign = new Set<string>();
   if (Object.keys(foreign).length > 0) {
     tabs = tabs.filter((t) => {
       const owner = foreign[t.id];
       if (!owner) return true;
+      const recordedHash = foreignHashes?.[t.id];
+      if (
+        recordedHash !== undefined
+        && recordedHash !== hashTabRecord(captureTabRecord(t, meta.carried[t.id]))
+      ) {
+        editedForeign.add(t.id);
+        return true;
+      }
       if (owner === input.userId) {
         ownForeign.add(t.id);
         return true;
@@ -441,23 +464,30 @@ export function mergeTabs(input: MergeInput): MergeResult {
     // team links, which belong to the previous account's team.
     const prev = meta;
     const heldBack = input.meta.signedOut ? new Set(input.meta.heldBack ?? []) : null;
+    const heldBackHashes = input.meta.signedOut ? input.meta.heldBackHashes : undefined;
     const kept: PanelTab[] = [];
     const hold: PanelTab[] = [];
     if (input.previousSyncKnown === false) {
       // The previous account signed in before tab sync: nothing says which
-      // tabs it synced, so all of them are kept for it.
+      // tabs it synced, so all of them are kept for it — unless a departure
+      // hash proves the tab was edited after that account left.
       const before = input.previousTabIds ? new Set(input.previousTabIds) : null;
-      for (const t of tabs) (ownForeign.has(t.id) || (before && !before.has(t.id)) ? kept : hold).push(t);
+      for (const t of tabs) {
+        (ownForeign.has(t.id) || editedForeign.has(t.id) || (before && !before.has(t.id)) ? kept : hold).push(t);
+      }
     } else {
       for (const t of tabs) {
         if (ownForeign.has(t.id)) {
           kept.push(t);
           continue;
         }
+        const currentHash = hashTabRecord(captureTabRecord(t, prev.carried[t.id]));
         const base = prev.base[t.id];
-        const synced = !!base && base.hash === hashTabRecord(captureTabRecord(t, prev.carried[t.id]));
+        const synced = !!base && base.hash === currentHash;
         if (synced) continue;
-        if (!heldBack || heldBack.has(t.id)) hold.push(t);
+        const heldHash = heldBackHashes?.[t.id];
+        const editedAfterDeparture = heldHash !== undefined && heldHash !== currentHash;
+        if ((!heldBack || heldBack.has(t.id)) && !editedAfterDeparture) hold.push(t);
         else kept.push(t);
       }
     }

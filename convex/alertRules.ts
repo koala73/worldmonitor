@@ -640,18 +640,17 @@ export const setDigestSettingsForUser = internalMutation({
       : undefined;
     if (enforceEntitlement) {
       // `digestMode` is a required arg here, so it is always judged;
-      // countries only when sent — see setNotificationConfigForUser. A
-      // countries write also carries the effective enabled state so the
-      // worldwide-scope rung fires for `[]` on an enabled row, exactly as the
-      // sibling mutations judge it (CodeRabbit review, 2026-11-14).
+      // countries only when sent — see setNotificationConfigForUser. Always
+      // pass the effective enabled state, country count, and digest mode so
+      // switching an enabled unscoped trial digest rule back to `realtime`
+      // without resending `countries` still trips ALERT_COUNTRY_SCOPE_REQUIRED.
       await assertAlertCapabilitiesFor(ctx, userId, {
         digestMode: pair.digestMode,
+        enabled: ruleEnabled,
+        effectiveCountriesCount: (normalizedCountries ?? existing?.countries ?? []).length,
+        effectiveDigestMode: pair.digestMode,
         ...(normalizedCountries !== undefined
-          ? {
-              countriesCount: normalizedCountries.length,
-              enabled: ruleEnabled,
-              effectiveCountriesCount: normalizedCountries.length,
-            }
+          ? { countriesCount: normalizedCountries.length }
           : {}),
       }, normalizedCountries !== undefined
         ? { variant, countries: normalizedCountries }
