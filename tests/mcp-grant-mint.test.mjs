@@ -1230,74 +1230,80 @@ describe('Enterprise Managed Auth setup grant', () => {
   });
 });
 
-describe('grantContextHandler MCP upgrade eligibility persistence', () => {
-  it('marks free non-ChatGPT users eligible in Redis and skips paid, ChatGPT, and payment_failed grants', async () => {
-    const FREE_ENT = {
-      planKey: 'free',
-      features: { tier: 0, mcpAccess: false },
-      validUntil: FIXED_NOW + 60_000,
-    };
+describe('MCP upgrade eligibility marker is written on approval, not on consent view', () => {
+  const FREE_PAYMENT_FAILED_ENT = { ...FREE_ENT, billingStatus: 'payment_failed' };
+  const chatGptRedisEntries = [
+    ['oauth:nonce:nonce_chatgpt', { ...BASE_NONCE_DATA, client_id: 'client_cgpt', redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect' }],
+    ['oauth:client:client_cgpt', { client_name: 'ChatGPT', redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'] }],
+  ];
 
-    // 1. Free non-ChatGPT grant -> marks eligible
-    const markedFree = [];
-    const freeRes = await grantContextHandler(
-      makeGetReq('nonce_xyz'),
-      makeContextDeps({
-        getEntitlements: async () => FREE_ENT,
-        markMcpEligibleUser: async (uid) => { markedFree.push(uid); },
-      }).deps,
-    );
-    assert.equal(freeRes.status, 200);
-    const freeBody = await freeRes.json();
-    assert.equal(freeBody.mcp_offer_eligible, true);
-    assert.deepEqual(markedFree, ['user_pro_123']);
+  it('viewing the consent card never writes the 30-day marker, even for an offer-eligible free user', async () => {
+    const marked = [];
+    const { deps } = makeContextDeps({ getEntitlements: async () => FREE_ENT });
+    deps.markMcpEligibleUser = async (uid) => { marked.push(uid); };
+    const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).mcp_offer_eligible, true);
+    assert.deepEqual(marked, []);
+  });
 
-    // 2. Paid grant -> does NOT mark eligible
+  it('approving a free non-ChatGPT connection writes the marker', async () => {
+    const marked = [];
+    const { deps } = makeMintDeps({
+      getEntitlements: async () => FREE_ENT,
+      markMcpEligibleUser: async (uid) => { marked.push(uid); },
+    });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz' }), deps);
+    assert.equal(res.status, 200);
+    assert.deepEqual(marked, ['user_pro_123']);
+  });
+
+  it('a marker write failure never fails the approval', async () => {
+    const { deps } = makeMintDeps({
+      getEntitlements: async () => FREE_ENT,
+      markMcpEligibleUser: async () => { throw new Error('redis down'); },
+    });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz' }), deps);
+    assert.equal(res.status, 200);
+  });
+
+  it('does not write the marker for paid, payment-failed, or ChatGPT approvals', async () => {
     const markedPaid = [];
-    const paidRes = await grantContextHandler(
-      makeGetReq('nonce_xyz'),
-      makeContextDeps({
-        markMcpEligibleUser: async (uid) => { markedPaid.push(uid); },
-      }).deps,
-    );
-    assert.equal(paidRes.status, 200);
-    assert.equal((await paidRes.json()).mcp_offer_eligible, false);
+    const paid = makeMintDeps({ markMcpEligibleUser: async (uid) => { markedPaid.push(uid); } });
+    assert.equal((await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz' }), paid.deps)).status, 200);
     assert.deepEqual(markedPaid, []);
 
-    // 3. Free ChatGPT grant -> does NOT mark eligible
-    const chatGptRedis = new Map([
-      ['oauth:nonce:nonce_chatgpt', { ...BASE_NONCE_DATA, client_id: 'client_cgpt', redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect' }],
-      ['oauth:client:client_cgpt', { client_name: 'ChatGPT', redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'] }],
-    ]);
-    const markedChatGpt = [];
-    const chatGptRes = await grantContextHandler(
-      makeGetReq('nonce_chatgpt'),
-      makeContextDeps({
-        redisGet: async (k) => chatGptRedis.get(k) ?? null,
-        getEntitlements: async () => FREE_ENT,
-        markMcpEligibleUser: async (uid) => { markedChatGpt.push(uid); },
-      }).deps,
-    );
-    assert.equal(chatGptRes.status, 200);
-    const chatGptBody = await chatGptRes.json();
-    assert.equal(chatGptBody.is_chatgpt_surface, true);
-    assert.equal(chatGptBody.mcp_offer_eligible, false);
-    assert.deepEqual(markedChatGpt, []);
-
-    // 4. Free payment_failed grant -> does NOT mark eligible
     const markedFailed = [];
-    const failedRes = await grantContextHandler(
-      makeGetReq('nonce_xyz'),
-      makeContextDeps({
-        getEntitlements: async () => ({
-          ...FREE_ENT,
-          billingStatus: 'payment_failed',
-        }),
-        markMcpEligibleUser: async (uid) => { markedFailed.push(uid); },
-      }).deps,
-    );
-    assert.equal(failedRes.status, 200);
-    assert.equal((await failedRes.json()).mcp_offer_eligible, false);
+    const failed = makeMintDeps({
+      getEntitlements: async () => FREE_PAYMENT_FAILED_ENT,
+      markMcpEligibleUser: async (uid) => { markedFailed.push(uid); },
+    });
+    assert.equal((await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz' }), failed.deps)).status, 200);
     assert.deepEqual(markedFailed, []);
+
+    const markedChatGpt = [];
+    const chatGpt = makeMintDeps({
+      getEntitlements: async () => FREE_ENT,
+      markMcpEligibleUser: async (uid) => { markedChatGpt.push(uid); },
+    });
+    for (const [k, v] of chatGptRedisEntries) chatGpt.redis.set(k, v);
+    assert.equal((await mintGrantHandler(makePostReq({ nonce: 'nonce_chatgpt' }), chatGpt.deps)).status, 200);
+    assert.deepEqual(markedChatGpt, []);
+  });
+
+  it('a refused approval (browser mismatch) writes no marker', async () => {
+    const marked = [];
+    const { deps } = makeMintDeps({
+      getEntitlements: async () => FREE_ENT,
+      markMcpEligibleUser: async (uid) => { marked.push(uid); },
+    });
+    const req = new Request('https://worldmonitor.app/api/internal/mcp-grant-mint', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer fake-jwt', cookie: `${OAUTH_BIND_COOKIE}=${'c'.repeat(43)}` },
+      body: JSON.stringify({ nonce: 'nonce_xyz' }),
+    });
+    const res = await mintGrantHandler(req, deps);
+    assert.equal(res.status, 403);
+    assert.deepEqual(marked, []);
   });
 });

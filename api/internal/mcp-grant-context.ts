@@ -65,7 +65,6 @@ import {
   emitInternalMcpFunnelEvent,
   getMcpProOfferPlan,
   isChatGptOAuthGrant,
-  markMcpEligibleUser,
   readBoundOAuthClient,
   type BoundOAuthClientDisplay,
   type OAuthNonceData,
@@ -109,8 +108,6 @@ export interface ContextDeps {
   fetchClientMetadata?: typeof fetch;
   /** Enterprise Managed Auth setup: the account this user administers; defaults to Convex. */
   getEmaSetupContext?: typeof getEmaSetupContext;
-  /** Best-effort Redis persistence of non-ChatGPT free MCP eligibility for `/mcp-upgrade`. */
-  markMcpEligibleUser?: (userId: string) => Promise<void>;
 }
 
 export async function grantContextHandler(
@@ -233,9 +230,6 @@ export async function grantContextHandler(
     && !emaSetup
     && offerPlan,
   );
-  if (mcpOfferEligible && deps.markMcpEligibleUser) {
-    await deps.markMcpEligibleUser(userId).catch(() => undefined);
-  }
   const entTier = typeof ent?.features?.tier === 'number' && Number.isFinite(ent.features.tier)
     ? ent.features.tier
     : 0;
@@ -349,7 +343,6 @@ export default async function handler(req: Request, ctx?: WaitUntilCtx): Promise
     rateLimit: (request, userId) => checkRateLimit(request, NO_STORE_JSON, contextRateLimitOptions(userId)),
     redisGet: rawRedisGet,
     getEntitlements: (userId) => getEntitlements(userId),
-    markMcpEligibleUser,
     now: () => Date.now(),
   }, ctx);
 }

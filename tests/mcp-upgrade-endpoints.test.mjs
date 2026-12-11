@@ -48,13 +48,11 @@ function makeContextDeps(overrides = {}) {
   const redis = new Map(overrides.redisEntries ?? []);
   const evicted = [];
   const funnelEvents = [];
-  const markedEligible = [];
   const deps = {
     resolveSession: async () => ({ userId: USER_ID, orgId: null, role: 'free', sessionId: 'sess_1' }),
     rateLimit: async () => null,
     getEntitlements: async () => FREE_ENT,
     evictEntitlementCache: async (uid) => { evicted.push(uid); },
-    markMcpEligibleUser: async (uid) => { markedEligible.push(uid); },
     redisGet: async (key) => redis.get(key) ?? null,
     queryMcpGrantStatus: async () => ({ ok: true, hasNonChatGptMcpGrant: false }),
     now: () => Date.now(),
@@ -62,7 +60,7 @@ function makeContextDeps(overrides = {}) {
     emitFunnelEvent: (ev) => { funnelEvents.push(ev); },
     ...overrides,
   };
-  return { deps, evicted, funnelEvents, markedEligible };
+  return { deps, evicted, funnelEvents };
 }
 
 function makeCheckoutDeps(overrides = {}) {
@@ -312,22 +310,21 @@ describe('GET /api/internal/mcp-upgrade-context', () => {
     assert.equal(verifying.headers.get('X-Billing-Verification'), 'renewal_verification_pending');
   });
 
-  it('persists durable mcp:eligible-user marker on oauth_nonce proof so cross-browser reloads stay eligible', async () => {
+  it('oauth_nonce proof never writes the durable marker; a marker from an approved grant carries eligibility to another browser', async () => {
     const nonce = 'nonce_cross_browser_12345';
     const redis = new Map([
       [`oauth:nonce:${nonce}`, { client_id: 'client_claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', bind_hash: BIND_HASH }],
       ['oauth:client:client_claude', { client_name: 'Claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] }],
     ]);
-    const marked = [];
+    const writes = [];
     const deps = makeContextDeps({
       redisGet: async (k) => redis.get(k) ?? null,
-      markMcpEligibleUser: async (uid) => {
-        marked.push(uid);
-        redis.set(mcpEligibleUserKey(uid), '1');
-      },
+      // Any marker write from this handler would be a regression: viewing
+      // /mcp-upgrade with a nonce is not an approved connection.
+      markMcpEligibleUser: async (uid) => { writes.push(uid); },
     }).deps;
 
-    // Browser 1 (with OAuth binding cookie) proves eligibility via oauth_nonce and persists marker.
+    // Browser 1 (with the OAuth binding cookie) proves eligibility via the nonce only.
     const res1 = await mcpUpgradeContextHandler(
       new Request(`https://www.worldmonitor.app/api/internal/mcp-upgrade-context?nonce=${nonce}&utm_content=mcp-grant`, {
         headers: { Cookie: `${OAUTH_BIND_COOKIE}=${BIND_SECRET}` },
@@ -338,34 +335,26 @@ describe('GET /api/internal/mcp-upgrade-context', () => {
     const body1 = await res1.json();
     assert.equal(body1.status, 'eligible');
     assert.equal(body1.proof, 'oauth_nonce');
-    assert.deepEqual(marked, [USER_ID]);
+    assert.deepEqual(writes, []);
+    assert.equal(redis.has(mcpEligibleUserKey(USER_ID)), false);
 
-    // Browser 2 (no OAuth binding cookie) still passes via persisted redis_marker instead of ineligible_no_mcp_connection.
+    // Browser 2 before any approval: no cookie, no marker -> not eligible.
     const res2 = await mcpUpgradeContextHandler(
       new Request(`https://www.worldmonitor.app/api/internal/mcp-upgrade-context?nonce=${nonce}&utm_content=mcp-grant`),
       deps,
     );
-    assert.equal(res2.status, 200);
-    const body2 = await res2.json();
-    assert.equal(body2.status, 'eligible');
-    assert.equal(body2.proof, 'redis_marker');
+    assert.equal((await res2.json()).status, 'ineligible_no_mcp_connection');
 
-    // ChatGPT OAuth nonce MUST NOT persist the eligible marker.
-    const chatGptNonce = 'nonce_chatgpt_never_mark_123';
-    const rChatGpt = makeContextDeps({
-      redisEntries: [
-        [`oauth:nonce:${chatGptNonce}`, { client_id: 'client_chatgpt', redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect', bind_hash: BIND_HASH }],
-        ['oauth:client:client_chatgpt', { client_name: 'ChatGPT', redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'] }],
-      ],
-    });
-    const resChatGpt = await mcpUpgradeContextHandler(
-      new Request(`https://www.worldmonitor.app/api/internal/mcp-upgrade-context?nonce=${chatGptNonce}`, {
-        headers: { Cookie: `${OAUTH_BIND_COOKIE}=${BIND_SECRET}` },
-      }),
-      rChatGpt.deps,
+    // The grant mint writes the marker on approval; browser 2 then passes via redis_marker.
+    redis.set(mcpEligibleUserKey(USER_ID), '1');
+    const res3 = await mcpUpgradeContextHandler(
+      new Request(`https://www.worldmonitor.app/api/internal/mcp-upgrade-context?nonce=${nonce}&utm_content=mcp-grant`),
+      deps,
     );
-    assert.equal((await resChatGpt.json()).status, 'ineligible_chatgpt');
-    assert.deepEqual(rChatGpt.markedEligible, []);
+    assert.equal(res3.status, 200);
+    const body3 = await res3.json();
+    assert.equal(body3.status, 'eligible');
+    assert.equal(body3.proof, 'redis_marker');
   });
 });
 

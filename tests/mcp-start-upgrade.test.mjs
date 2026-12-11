@@ -209,15 +209,17 @@ describe('start_upgrade tool', () => {
     for (const planKey of ['free', 'pro_monthly']) {
       it(`returns a personal checkout link for a ${planKey} ${kind} caller without touching any meter`, async () => {
         const { deps, pipe, checkouts } = fixture({ planKey, kind });
-        const called = await invoke(deps, upgrade({ plan: 'pro_business_monthly' }));
+        // A wm_ key works only on an API plan; Pro Business would lock it out.
+        const plan = kind === 'user_key' ? 'api_business' : 'pro_business_monthly';
+        const called = await invoke(deps, upgrade({ plan }));
         assert.equal(called.body.error, undefined, JSON.stringify(called.body.error));
         assert.deepEqual(called.body.result.structuredContent, {
           checkoutUrl: 'https://checkout.dodopayments.com/session/cks_test',
-          plan: 'pro_business_monthly',
+          plan,
           nextStep: called.body.result.structuredContent.nextStep,
         });
         assert.match(called.body.result.structuredContent.nextStep, /get_mcp_allowance/);
-        assert.deepEqual(checkouts, [{ userId: PRO_USER_ID, productId: PRODUCT_CATALOG.pro_business_monthly.dodoProductId }]);
+        assert.deepEqual(checkouts, [{ userId: PRO_USER_ID, productId: PRODUCT_CATALOG[plan].dodoProductId }]);
         assert.deepEqual(pipe.ops, [], 'neither the free allowance nor the daily quota is read or charged');
         assert.match(called.response.headers.get('Cache-Control'), /no-store/);
       });
@@ -279,12 +281,31 @@ describe('start_upgrade tool', () => {
     assert.equal(keyDefault.body.result.structuredContent.plan, 'api_starter');
     assert.deepEqual(freeKey.checkouts, [{ userId: PRO_USER_ID, productId: PRODUCT_CATALOG.api_starter.dodoProductId }]);
 
-    const freeKeyMcp = fixture({ planKey: 'free', kind: 'user_key' });
-    const keyMcpRefused = await invoke(freeKeyMcp.deps, upgrade({ plan: 'pro_monthly_mcp' }));
-    assert.equal(keyMcpRefused.body.error?.code, -32602);
-    assert.equal(keyMcpRefused.body.error.data.plans.includes('pro_monthly_mcp'), false);
-    assert.equal(keyMcpRefused.body.error.data.plans.includes('api_starter'), true);
-    assert.equal(freeKeyMcp.checkouts.length, 0);
+    // Every Pro plan (MCP price included) has apiAccess: false and would lock
+    // the wm_ key out after payment, so a key caller may name only API plans.
+    for (const proPlan of ['pro_monthly_mcp', 'pro_monthly', 'pro_annual', 'pro_business_monthly', 'pro_business_annual']) {
+      const freeKeyPro = fixture({ planKey: 'free', kind: 'user_key' });
+      const keyProRefused = await invoke(freeKeyPro.deps, upgrade({ plan: proPlan }));
+      assert.equal(keyProRefused.body.error?.code, -32602, proPlan);
+      assert.match(keyProRefused.body.error.message, /does not include wm_ API key access/, proPlan);
+      assert.deepEqual(
+        [...keyProRefused.body.error.data.plans].sort(),
+        ['api_business', 'api_business_annual', 'api_starter', 'api_starter_annual'],
+        proPlan,
+      );
+      assert.equal(freeKeyPro.checkouts.length, 0, `${proPlan} must not create a checkout for a wm_ key`);
+    }
+
+    const freeKeyApi = fixture({ planKey: 'free', kind: 'user_key' });
+    const keyApi = await invoke(freeKeyApi.deps, upgrade({ plan: 'api_business' }));
+    assert.equal(keyApi.body.error, undefined, JSON.stringify(keyApi.body.error));
+    assert.deepEqual(freeKeyApi.checkouts, [{ userId: PRO_USER_ID, productId: PRODUCT_CATALOG.api_business.dodoProductId }]);
+
+    const freeKeyUnknown = fixture({ planKey: 'free', kind: 'user_key' });
+    const keyUnknown = await invoke(freeKeyUnknown.deps, upgrade({ plan: 'nope' }));
+    assert.equal(keyUnknown.body.error?.code, -32602);
+    assert.match(keyUnknown.body.error.message, /Unknown plan/);
+    assert.equal(keyUnknown.body.error.data.plans.includes('pro_monthly'), false);
 
     for (const planKey of ['pro_monthly', 'api_starter', 'pro_business_monthly']) {
       const paid = fixture({ planKey });

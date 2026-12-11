@@ -17,7 +17,8 @@ import { secondsUntilUtcMidnight } from '../../server/_shared/pro-mcp-token';
 import { OPERATOR_KEY_DAILY_CEILINGS, reportHighUsageIfCrossed } from '../../server/_shared/high-usage-alarm';
 import { hashKeySync } from '../../server/_shared/usage-identity';
 import { readAccountAllowance } from './_account-allowance';
-import { applyPerMinuteLimit, getMcpBillingVerificationDenial, markMcpEligibleUserInRedis, runContextPreChecks, wwwAuthHeader } from './auth';
+import { applyPerMinuteLimit, getMcpBillingVerificationDenial, runContextPreChecks, wwwAuthHeader } from './auth';
+import { markMcpEligibleUserInRedis } from '../_mcp-eligible-user';
 import { getClientIp } from '../../server/_shared/client-ip';
 import { FeedbackRejectedError, REPORT_ISSUE_TOOL } from './registry/feedback-tools';
 import { BillingDenialError, RpcValidationError, ToolBackoffError, UpstreamHttpError } from './billing-denial';
@@ -43,9 +44,9 @@ import { pointerOnlyNewsResult } from './chatgpt-news';
 import { BILLING_PORTAL_URL } from '../../server/_shared/entitlement-coverage';
 import { MCP_UPGRADE_URL, mcpFreeUpgradeUrl } from '../../shared/mcp-attribution';
 import {
+  API_KEY_CHECKOUT_PLANS,
   checkoutProductIdForPlan,
   MCP_CHECKOUT_PLANS,
-  mcpOfferPlan,
   paidAccountOmittedPlanRefusal,
   recommendedPlanFor,
   START_UPGRADE_TOOL,
@@ -778,12 +779,12 @@ export async function dispatchToolsCall(
     } else {
       plan = typeof upgradeArgs.plan === 'string' ? upgradeArgs.plan : '';
     }
-    const allowedPlans = context.kind === 'user_key'
-      ? MCP_CHECKOUT_PLANS.filter((candidate) => !mcpOfferPlan(candidate))
-      : MCP_CHECKOUT_PLANS;
-    if (context.kind === 'user_key' && mcpOfferPlan(plan)) {
+    // A `wm_` key works only on an API-tier plan; every Pro plan (MCP price
+    // included) has apiAccess: false and would lock the key out after payment.
+    const allowedPlans = context.kind === 'user_key' ? API_KEY_CHECKOUT_PLANS : MCP_CHECKOUT_PLANS;
+    if (context.kind === 'user_key' && MCP_CHECKOUT_PLANS.includes(plan) && !API_KEY_CHECKOUT_PLANS.includes(plan)) {
       return invalidArguments(
-        `Plan "${plan}" does not include wm_ API key access. Pass an API plan such as api_starter (listed in ${inputErrorsAsToolResults ? 'plans' : 'data.plans'}), or connect via OAuth to use the MCP Pro rate.`,
+        `Plan "${plan}" does not include wm_ API key access. Pass an API plan such as api_starter (listed in ${inputErrorsAsToolResults ? 'plans' : 'data.plans'}), or connect via OAuth to use Pro or the MCP Pro rate.`,
         { plans: allowedPlans },
       );
     }

@@ -27,7 +27,6 @@ import {
 import { type WaitUntilCtx } from '../../server/_shared/usage';
 import {
   emitInternalMcpFunnelEvent,
-  markMcpEligibleUser,
   NO_STORE_JSON,
   queryConvexMcpGrantStatus,
   rawRedisGet,
@@ -60,7 +59,6 @@ export interface UpgradeContextDeps extends McpUpgradeEligibilityDeps {
     userId: string | null,
     fresh: boolean,
   ) => Promise<Response | null>;
-  markMcpEligibleUser?: (userId: string) => Promise<void>;
   emitFunnelEvent?: (event: {
     userId: string;
     verdict: McpUpgradeEligibilityVerdict['status'];
@@ -147,13 +145,6 @@ export async function mcpUpgradeContextHandler(
   if (ipLimited) return ipLimited;
 
   const verdict = await resolveMcpUpgradeEligibility(req, session.userId, { nonce, fresh }, deps);
-
-  // Persist durable non-ChatGPT eligibility whenever verified via a short-lived
-  // browser-bound OAuth nonce so switching browsers or exceeding the 10m nonce
-  // TTL still passes eligibility on reload/checkout.
-  if (verdict.status === 'eligible' && verdict.proof === 'oauth_nonce' && deps.markMcpEligibleUser) {
-    await deps.markMcpEligibleUser(session.userId).catch(() => undefined);
-  }
 
   let status = 200;
   let extraHeaders: Record<string, string> = {};
@@ -280,7 +271,6 @@ export default async function handler(req: Request, ctx?: WaitUntilCtx): Promise
     evictEntitlementCache,
     redisGet: rawRedisGet,
     queryMcpGrantStatus: (userId) => queryConvexMcpGrantStatus(userId),
-    markMcpEligibleUser,
     now: () => Date.now(),
   }, ctx);
 }

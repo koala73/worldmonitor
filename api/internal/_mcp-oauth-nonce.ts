@@ -8,7 +8,7 @@
 
 import mcpOffers from '../../shared/mcp-offer-plans.generated.json';
 import productCatalog from '../../shared/product-catalog.generated.json';
-import { MCP_ELIGIBLE_USER_TTL_SECONDS, mcpEligibleUserKey } from '../../shared/mcp-attribution';
+import { mcpEligibleUserKey } from '../../shared/mcp-attribution';
 import { CHATGPT_OAUTH_CLIENT_ID, isChatGptRedirectHost, mcpGrantClientSource } from '../../shared/agent-client-source.js';
 import {
   BILLING_PORTAL_URL,
@@ -50,7 +50,6 @@ export const NO_STORE_JSON: Record<string, string> = {
 export const MCP_GRANT_APEX_URL = 'https://worldmonitor.app/mcp-grant';
 const UPGRADE_RELAY_USER_AGENT = 'worldmonitor-mcp-upgrade-edge/1.0';
 const NONCE_PATTERN = /^[A-Za-z0-9._~-]{8,256}$/;
-const MCP_ELIGIBLE_WRITE_TIMEOUT_MS = 400;
 
 const KNOWN_UTM_SURFACES: ReadonlySet<string> = new Set([
   'refusal',
@@ -66,34 +65,6 @@ export function sanitizeUpgradeSurface(raw: string | null | undefined): string {
   if (!raw) return 'direct';
   const normalized = raw.trim().toLowerCase();
   return KNOWN_UTM_SURFACES.has(normalized) ? normalized : 'other';
-}
-
-/**
- * Best-effort unprefixed Redis write (`mcp:eligible-user:<userId>`, 30d TTL)
- * with a bounded 400ms timeout. Called whenever a free non-ChatGPT MCP user is
- * verified via `/mcp-grant` or an `oauth_nonce` on `/mcp-upgrade` so switching
- * browsers (e.g. Chrome -> Firefox) or exceeding the 10m OAuth nonce TTL never
- * falsely rejects them with `ineligible_no_mcp_connection`.
- */
-export async function markMcpEligibleUser(userId: string): Promise<void> {
-  if (!userId) return;
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return;
-  try {
-    await fetch(`${url}/pipeline`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        'User-Agent': UPGRADE_RELAY_USER_AGENT,
-      },
-      body: JSON.stringify([['SET', mcpEligibleUserKey(userId), '1', 'EX', String(MCP_ELIGIBLE_USER_TTL_SECONDS)]]),
-      signal: AbortSignal.timeout(MCP_ELIGIBLE_WRITE_TIMEOUT_MS),
-    });
-  } catch {
-    // Best-effort eligibility persistence only; never fail the user request.
-  }
 }
 
 export function emitInternalMcpFunnelEvent(
