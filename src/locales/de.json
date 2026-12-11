@@ -1115,7 +1115,7 @@
         "techHQs": "Tech-Zentralen",
         "accelerators": "Accelerators",
         "cloudRegions": "Cloud-Regionen",
-        "aiDataCenters": "KI-Rechenzentren",
+        "aiDataCenters": "Rechenzentren",
         "underseaCables": "Unterseekabel",
         "internetOutages": "Internet-Störungen",
         "cyberThreats": "Cyber-Bedrohungen",
@@ -1327,7 +1327,7 @@
           "techHQs": "Hauptsitze großer Technologieunternehmen",
           "techAccelerators": "Y Combinator, Techstars, 500 Startup-Standorte",
           "infraCables": "Wichtige Unterwasser-Glasfaserkabel (Internet-Backbone)",
-          "infraDatacenters": "KI-Rechenzentren und Campus als violette Kreise, dimensioniert nach der Leistung der Einrichtung; ein Campus ohne gemeldete Leistung wird nach seiner GPU-Anzahl dimensioniert. Die SVG-Karte zeigt nur diejenigen mit mindestens 10.000 GPUs",
+          "infraDatacenters": "AI-Campus mit mindestens 10.000 GPUs als violette Kreise, skaliert nach Leistung. Die WebGL-Karte zeigt auch alle anderen Rechenzentren, für die wir Standortdaten haben",
           "infraOutages": "Internetausfälle und Dienstunterbrechungen",
           "naturalEventsTech": "Erdbeben, Stürme, Brände (kann Rechenzentren beeinträchtigen)",
           "weatherAlerts": "Offizielle Unwetterwarnungen nationaler Wetterdienste (NWS, ECCC, WMO SWIC)",
@@ -1381,7 +1381,8 @@
           "no2Activity": "NO2-Aktivitätsrichtung aus Sentinel-5P für 167 Länder und 32 Industriecluster: das jüngste 56-Tage-Fenster gegenüber denselben Daten der Vorjahre, nach einem Totband von 10 %. Enthält modifizierte Copernicus-Sentinel-Daten.",
           "reservoirLevels": "Wasserspiegel strategischer Stauseen und Seen aus dem NASA-Satellitenlidar ICESat-2, verglichen mit dem üblichen Stand für den Monat. Die NASA veröffentlicht jeden Überflug etwa zwei Monate nach der Messung.",
           "techAILabs": "Unternehmens-, Universitäts-, Regierungs- und gemeinnützige AI-Forschungslabore",
-          "cyberIncidents": "Organisationen und Länder, bei denen in den letzten 7 Tagen Angriffe gemeldet wurden, positioniert im Land des Opfers. Ein Sprachmodell extrahiert das Opfer aus Nachrichten-Schlagzeilen und deren Zusammenfassungen; jeder Marker verlinkt auf seine Quellen."
+          "cyberIncidents": "Organisationen und Länder, bei denen in den letzten 7 Tagen Angriffe gemeldet wurden, positioniert im Land des Opfers. Ein Sprachmodell extrahiert das Opfer aus Nachrichten-Schlagzeilen und deren Zusammenfassungen; jeder Marker verlinkt auf seine Quellen.",
+          "dataCenters": "Alle Rechenzentren, für die wir einen Standort haben. Lila Kreise sind KI-Campus von Epoch AI und CNAS; blaue Punkte stammen von OpenStreetMap-Freiwilligen und dem PNNL 2026-Datensatz (Standorte und IT-Leistung von 451 Research by S&P Global). Größere Kreise bedeuten mehr Leistung (IT-Leistung für kartierte Standorte, Anlagenleistung für KI-Campus); ein KI-Campus ohne gemeldete Leistung wird nach seiner GPU-Anzahl dimensioniert. Die Abdeckung ist nach Land ungleichmäßig."
         },
         "notes": {
           "timeAffects": "Betrifft: Erdbeben, Wetter, Proteste, Ausfälle"
@@ -4543,6 +4544,18 @@
       "sources": "Quellen-Schlagzeilen",
       "countryLevel": "Diesem Marker ist keine einzelne Organisation zugeordnet.",
       "method": "Ein Sprachmodell hat das Opfer und die Angriffsart aus diesen Schlagzeilen und deren Zusammenfassungen extrahiert. Der Marker wird im Land des Opfers positioniert, nicht unter einer Adresse."
+    },
+    "allDataCenter": {
+      "title": "Rechenzentrum",
+      "unnamed": "Namenloses Rechenzentrum",
+      "operator": "BETREIBER",
+      "country": "LAND",
+      "itPower": "IT-LEISTUNG",
+      "powerSource": "451 Research",
+      "noteOsm": "Kartografiert von OpenStreetMap-Freiwilligen. Die Abdeckung ist nach Land ungleichmäßig, und ein Eintrag hier sagt nichts über den Inhalt aus.",
+      "note451": "Standort aus einem Forschungsdatensatz; hat keinen Namen. Die Abdeckung ist nach Land ungleichmäßig.",
+      "viewOnOsm": "Auf OpenStreetMap anzeigen",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {

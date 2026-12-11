@@ -1206,7 +1206,7 @@
         "techHQs": "Sièges tech",
         "accelerators": "Accélérateurs",
         "cloudRegions": "Régions cloud",
-        "aiDataCenters": "Centres de données IA",
+        "aiDataCenters": "Centres de données",
         "underseaCables": "Câbles sous-marins",
         "internetOutages": "Pannes Internet",
         "cyberThreats": "Menaces cyber",
@@ -1417,7 +1417,7 @@
           "techHQs": "Sièges de grandes entreprises technologiques",
           "techAccelerators": "Y Combinator, Techstars, 500 emplacements de startups",
           "infraCables": "Principaux câbles à fibres optiques sous-marins (backbone Internet)",
-          "infraDatacenters": "Grappes de calcul IA et campus affichés en cercles violets, dimensionnés selon la puissance électrique de l'installation ; un campus sans puissance déclarée est dimensionné selon son nombre de GPU. La carte SVG n'affiche que ceux disposant d'au moins 10 000 GPU",
+          "infraDatacenters": "Campuses IA avec au moins 10 000 GPU, affichés en cercles violets dimensionnés par puissance. La carte WebGL affiche également tous les autres centres de données dont nous avons une localisation",
           "infraOutages": "Pannes d'Internet et interruptions de service",
           "naturalEventsTech": "Tremblements de terre, tempêtes, incendies (peuvent affecter les centres de données)",
           "weatherAlerts": "Alertes officielles de temps violent émises par les services météorologiques nationaux (NWS, ECCC, WMO SWIC)",
@@ -1471,7 +1471,8 @@
           "no2Activity": "Direction de l’activité NO2 de Sentinel-5P pour 167 pays et 32 pôles industriels : la dernière fenêtre de 56 jours comparée aux mêmes dates des années précédentes, après une bande morte de 10 %. Contient des données Copernicus Sentinel modifiées.",
           "reservoirLevels": "Niveau de la surface de l’eau des réservoirs et lacs stratégiques mesuré par le lidar satellite ICESat-2 de la NASA, comparé au niveau habituel du mois. La NASA publie chaque passage environ deux mois après la mesure.",
           "techAILabs": "Laboratoires de recherche en IA des secteurs privé, universitaire, gouvernemental et à but non lucratif",
-          "cyberIncidents": "Organisations et pays signalés comme victimes d'attaques au cours des 7 derniers jours, placés sur le pays de la victime. Un modèle de langage extrait la victime des titres de presse et leurs résumés ; chaque marqueur renvoie à ses sources."
+          "cyberIncidents": "Organisations et pays signalés comme victimes d'attaques au cours des 7 derniers jours, placés sur le pays de la victime. Un modèle de langage extrait la victime des titres de presse et leurs résumés ; chaque marqueur renvoie à ses sources.",
+          "dataCenters": "Tous les centres de données localisés. Les cercles violets sont des campus IA d'Epoch AI et CNAS ; les points bleus proviennent de la carte des bénévoles d'OpenStreetMap et du dataset PNNL 2026 (emplacements et puissance informatique de 451 Research par S&P Global). Les cercles plus grands indiquent une plus grande puissance (puissance informatique pour les sites cartographiés, puissance des installations pour les campus IA) ; un campus IA sans puissance déclarée est dimensionné selon son nombre de GPU. La couverture est inégale selon les pays"
         },
         "notes": {
           "timeAffects": "Affecte : tremblements de terre, conditions météorologiques, manifestations, pannes"
@@ -4573,6 +4574,18 @@
       "sources": "Titres des sources",
       "countryLevel": "Aucune organisation spécifique n'est assignée à ce marqueur.",
       "method": "Un modèle de langage a extrait la victime et le type d'attaque de ces titres et leurs résumés. Le marqueur est placé sur le pays de la victime, non à une adresse."
+    },
+    "allDataCenter": {
+      "title": "Centre de données",
+      "unnamed": "Centre de données sans nom",
+      "operator": "OPÉRATEUR",
+      "country": "PAYS",
+      "itPower": "PUISSANCE IT",
+      "powerSource": "451 Research",
+      "noteOsm": "Cartographié par les bénévoles OpenStreetMap. La couverture varie selon les pays, et une inscription ici ne dit pas ce qui s'y exécute.",
+      "note451": "Localisation issue d'un dataset de recherche ; elle n'a pas de nom. La couverture varie selon les pays.",
+      "viewOnOsm": "Voir sur OpenStreetMap",
+      "dataset": "Dataset PNNL Global Data Center Environmental Footprint (CC BY 4.0)"
     }
   },
   "signals": {

@@ -505,7 +505,7 @@
         "techHQs": "Technische hoofdkantoren",
         "accelerators": "Versnellers",
         "cloudRegions": "Cloudregio's",
-        "aiDataCenters": "AI-datacenters",
+        "aiDataCenters": "Datacenters",
         "underseaCables": "Onderzeese kabels",
         "internetOutages": "Internetstoringen",
         "cyberThreats": "Cyberbedreigingen",
@@ -717,7 +717,7 @@
           "techHQs": "Hoofdkwartier van grote technologiebedrijven",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups-locaties",
           "infraCables": "Grote onderzeese glasvezelkabels (internetbackbone)",
-          "infraDatacenters": "AI-rekencluster's en campussen, weergegeven als paarse cirkels naar vermogen van de faciliteit; een campus zonder vermogenspecificatie krijgt zijn grootte van het GPU-aantal. De SVG-kaart toont alleen faciliteiten met minstens 10.000 GPU's",
+          "infraDatacenters": "AI-campussen met minstens 10.000 GPU's, weergegeven als paarse cirkels naar vermogen. De WebGL-kaart toont ook elk ander datacentrum waarvoor wij een locatie hebben",
           "infraOutages": "Internetstoringen en serviceonderbrekingen",
           "naturalEventsTech": "Aardbevingen, stormen, branden (kan datacenters treffen)",
           "weatherAlerts": "Officiële waarschuwingen voor zwaar weer van nationale weerdiensten (NWS, ECCC, WMO SWIC)",
@@ -771,7 +771,8 @@
           "no2Activity": "Richting van de NO2-activiteit uit Sentinel-5P voor 167 landen en 32 industriële clusters: het laatste venster van 56 dagen tegenover dezelfde data in voorgaande jaren, na een dode band van 10%. Bevat gewijzigde Copernicus Sentinel-gegevens.",
           "reservoirLevels": "Waterniveau van strategische stuwmeren en meren volgens de satellietlidar ICESat-2 van NASA, vergeleken met het gebruikelijke niveau voor de maand. NASA publiceert elke overkomst ongeveer twee maanden na de meting.",
           "techAILabs": "AI-onderzoekslaboratoria van bedrijven, universiteiten, overheid en non-profitorganisaties",
-          "cyberIncidents": "Organisaties en landen die in de afgelopen 7 dagen als aangevallen zijn gerapporteerd, geplaatst op het land van het slachtoffer. Een taalmodel leest het slachtoffer uit nieuwskoppen en samenvattingen; elke markering linkt naar zijn bronnen."
+          "cyberIncidents": "Organisaties en landen die in de afgelopen 7 dagen als aangevallen zijn gerapporteerd, geplaatst op het land van het slachtoffer. Een taalmodel leest het slachtoffer uit nieuwskoppen en samenvattingen; elke markering linkt naar zijn bronnen.",
+          "dataCenters": "Elk datacentrum waarvoor we een locatie hebben. Paarse cirkels zijn AI-campussen van Epoch AI en CNAS; blauwe punten komen van OpenStreetMap-vrijwilligers en de PNNL 2026-dataset (locaties en IT-vermogen van 451 Research by S&P Global). Grotere cirkels duiden op meer vermogen (IT-vermogen voor in kaart gebrachte locaties, vermogen van de faciliteit voor AI-campussen); een AI-campus zonder gerapporteerd vermogen wordt bepaald op basis van het aantal GPU's. De dekking verschilt per land."
         },
         "notes": {
           "timeAffects": "Beïnvloedt: aardbevingen, weer, protesten, stroomstoringen"
@@ -4124,6 +4125,18 @@
       "sources": "Bronkoppen",
       "countryLevel": "Geen enkele organisatie is aan deze markering toegewezen.",
       "method": "Een taalmodel heeft het slachtoffer en aanvalstype uit deze nieuwskoppen en samenvattingen gelezen. De markering is op het land van het slachtoffer geplaatst, niet op een adres."
+    },
+    "allDataCenter": {
+      "title": "Datacenter",
+      "unnamed": "Naamloos datacenter",
+      "operator": "EXPLOITANT",
+      "country": "LAND",
+      "itPower": "IT-VERMOGEN",
+      "powerSource": "451 Research",
+      "noteOsm": "In kaart gebracht door OpenStreetMap-vrijwilligers. De dekking verschilt per land, en een vermelding hier zegt niets over wat erin draait.",
+      "note451": "Locatie uit een onderzoeksdataset; deze heeft geen naam. De dekking verschilt per land.",
+      "viewOnOsm": "Bekijken op OpenStreetMap",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {

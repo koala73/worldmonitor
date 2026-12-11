@@ -1266,7 +1266,7 @@
         "techHQs": "기술 본사",
         "accelerators": "액셀러레이터",
         "cloudRegions": "클라우드 리전",
-        "aiDataCenters": "AI 데이터 센터",
+        "aiDataCenters": "데이터 센터",
         "underseaCables": "해저 케이블",
         "internetOutages": "인터넷 장애",
         "cyberThreats": "사이버 위협",
@@ -1465,7 +1465,7 @@
           "techHQs": "주요 기술 기업 본사",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups 위치",
           "infraCables": "주요 해저 광케이블 (인터넷 백본)",
-          "infraDatacenters": "AI 컴퓨팅 클러스터 및 캠퍼스(시설 전력량으로 크기가 조정된 보라색 원); 보고된 전력량이 없는 캠퍼스는 GPU 수로 크기가 조정됨. SVG 맵에는 최소 10,000개 이상의 GPU가 있는 시설만 표시됨",
+          "infraDatacenters": "GPU 10,000개 이상의 AI 캠퍼스(보라색 원형으로 전력량 기준 크기 표시). WebGL 지도에는 위치 정보가 있는 다른 모든 데이터센터도 표시됩니다",
           "infraOutages": "인터넷 차단 및 서비스 중단",
           "naturalEventsTech": "지진, 폭풍, 화재 (데이터 센터 영향 가능)",
           "weatherAlerts": "국가 기상 기관의 공식 악천후 경보(NWS, ECCC, WMO SWIC)",
@@ -1519,7 +1519,8 @@
           "no2Activity": "167개국과 32개 산업 클러스터에 대한 Sentinel-5P NO2 활동 방향: 최근 56일 창을 이전 연도의 같은 날짜와 비교하고 10% 데드밴드를 적용합니다. 수정된 Copernicus Sentinel 데이터를 포함합니다.",
           "reservoirLevels": "NASA ICESat-2 위성 라이다로 측정한 전략 저수지와 호수의 수면 수위를 해당 월의 평년 수위와 비교합니다. NASA는 각 관측 패스를 측정 후 약 두 달 뒤에 공개합니다.",
           "techAILabs": "기업, 대학, 정부 및 비영리 AI 연구 랩",
-          "cyberIncidents": "지난 7일 동안 공격을 당한 것으로 보도된 조직과 국가이며, 피해국에 표시됩니다. 언어 모델이 뉴스 헤드라인과 요약에서 피해자를 읽고, 각 마커는 출처에 연결됩니다."
+          "cyberIncidents": "지난 7일 동안 공격을 당한 것으로 보도된 조직과 국가이며, 피해국에 표시됩니다. 언어 모델이 뉴스 헤드라인과 요약에서 피해자를 읽고, 각 마커는 출처에 연결됩니다.",
+          "dataCenters": "위치 정보가 있는 모든 데이터 센터입니다. 보라색 원은 Epoch AI와 CNAS의 AI 캠퍼스이고, 파란 점은 OpenStreetMap 자원봉사자 지도와 PNNL 2026 데이터셋에서 나온 것입니다(위치와 IT 전력은 S&P Global의 451 Research). 더 큰 원은 더 많은 전력을 의미합니다(매핑된 사이트는 IT 전력, AI 캠퍼스는 시설 전력). 보고된 전력이 없는 AI 캠퍼스는 GPU 수로 크기가 결정됩니다. 국가별 범위가 불균등합니다"
         },
         "notes": {
           "timeAffects": "영향 대상: 지진, 기상, 시위, 장애"
@@ -4513,6 +4514,18 @@
       "sources": "출처 헤드라인",
       "countryLevel": "이 마커에 할당된 단일 조직은 없습니다.",
       "method": "언어 모델이 이 헤드라인과 요약에서 피해자와 공격 유형을 읽었습니다. 마커는 피해국에 표시되며, 주소가 아닙니다."
+    },
+    "allDataCenter": {
+      "title": "데이터센터",
+      "unnamed": "이름 없는 데이터센터",
+      "operator": "운영사",
+      "country": "국가",
+      "itPower": "IT 전력",
+      "powerSource": "451 Research",
+      "noteOsm": "OpenStreetMap 자원봉사자가 매핑함. 국가별 커버리지는 불균등하며, 여기 등재된 것이 내부에서 무엇을 운영 중인지는 나타내지 않음.",
+      "note451": "연구 데이터셋에서의 위치 정보이며 이름이 없습니다. 국가별 커버리지는 불균등함.",
+      "viewOnOsm": "OpenStreetMap에서 보기",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {

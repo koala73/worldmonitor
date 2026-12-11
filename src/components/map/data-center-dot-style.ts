@@ -2,8 +2,9 @@ import type { AIDataCenter } from '@/types';
 
 /**
  * One size scale for every mark on the Data Centers layer, whichever map draws it. Radius grows with the
- * square root of power, so a mark's area tracks megawatts and the gigawatt Frontier campuses (up to
- * ~2.8 GW) draw largest. Marks without a power figure draw at the zoom's base size.
+ * square root of power (IT power for the mapped sites, facility power for AI campuses), so a mark's area tracks megawatts: the ~11,600 OpenStreetMap and 451 Research
+ * sites (0.1 to ~600 MW; median ~2 MW) and the AI campuses (up to ~2.8 GW) share it, so the gigawatt
+ * Frontier campuses draw largest. Sites without a power figure draw at the zoom's base size.
  */
 
 /** Power at which a mark reaches twice the base radius. */

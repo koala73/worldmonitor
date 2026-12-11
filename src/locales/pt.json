@@ -506,7 +506,7 @@
         "techHQs": "Sedes tecnológicas",
         "accelerators": "Aceleradores",
         "cloudRegions": "Regiões de nuvem",
-        "aiDataCenters": "Centros de dados de IA",
+        "aiDataCenters": "Centros de Dados",
         "underseaCables": "Cabos Submarinos",
         "internetOutages": "Interrupções na Internet",
         "cyberThreats": "Ameaças cibernéticas",
@@ -724,7 +724,7 @@
           "techHQs": "Sedes de grandes empresas de tecnologia",
           "techAccelerators": "Y Combinator, Techstars, 500 locais de startups",
           "infraCables": "Principais cabos submarinos de fibra óptica (backbone de internet)",
-          "infraDatacenters": "Clusters e campi de computação em IA, mostrados como círculos roxos dimensionados pela potência da instalação; um campus sem potência reportada é dimensionado pela contagem de GPUs. O mapa SVG mostra apenas aqueles com pelo menos 10.000 GPUs",
+          "infraDatacenters": "Campuses de IA com pelo menos 10.000 GPUs, mostrados como círculos roxos dimensionados pela potência. O mapa WebGL também mostra todos os outros data centers para os quais temos localização",
           "infraOutages": "Apagões de Internet e interrupções de serviço",
           "naturalEventsTech": "Terremotos, tempestades, incêndios (podem afetar data centers)",
           "weatherAlerts": "Alertas oficiais de tempo severo dos serviços meteorológicos nacionais (NWS, ECCC, WMO SWIC)",
@@ -778,7 +778,8 @@
           "no2Activity": "Direção da atividade de NO2 do Sentinel-5P para 167 países e 32 polos industriais: a janela mais recente de 56 dias comparada com as mesmas datas de anos anteriores, após uma banda morta de 10%. Contém dados Copernicus Sentinel modificados.",
           "reservoirLevels": "Nível da superfície da água de reservatórios e lagos estratégicos pelo lidar de satélite ICESat-2 da NASA, comparado com o nível habitual do mês. A NASA publica cada passagem cerca de dois meses após a medição.",
           "techAILabs": "Laboratórios de pesquisa em IA corporativos, universitários, governamentais e sem fins lucrativos",
-          "cyberIncidents": "Organizações e países reportados como atacados nos últimos 7 dias, posicionados no país da vítima. Um modelo de linguagem extrai a vítima das manchetes e resumos de notícias; cada marcador vincula suas fontes."
+          "cyberIncidents": "Organizações e países reportados como atacados nos últimos 7 dias, posicionados no país da vítima. Um modelo de linguagem extrai a vítima das manchetes e resumos de notícias; cada marcador vincula suas fontes.",
+          "dataCenters": "Cada data center que temos localização. Círculos roxos são campuses de IA da Epoch AI e CNAS; pontos azuis vêm do mapa de voluntários do OpenStreetMap e do dataset PNNL 2026 (localizações e poder de TI da 451 Research por S&P Global). Círculos maiores significam mais poder (poder de TI para sites mapeados, poder das instalações para campuses de IA); um campus de IA sem poder reportado é dimensionado pela contagem de GPUs. A cobertura é desigual por país"
         },
         "notes": {
           "timeAffects": "Afeta: terremotos, clima, protestos, interrupções"
@@ -4152,6 +4153,18 @@
       "sources": "Títulos de fontes",
       "countryLevel": "Nenhuma organização individual é atribuída a este marcador.",
       "method": "Um modelo de linguagem extraiu a vítima e o tipo de ataque dessas manchetes e seus resumos. O marcador é posicionado no país da vítima, não em um endereço."
+    },
+    "allDataCenter": {
+      "title": "Data center",
+      "unnamed": "Data center sem nome",
+      "operator": "OPERADOR",
+      "country": "PAÍS",
+      "itPower": "POTÊNCIA DE TI",
+      "powerSource": "451 Research",
+      "noteOsm": "Mapeado por voluntários do OpenStreetMap. A cobertura é desigual por país, e uma listagem aqui não diz o que funciona dentro.",
+      "note451": "Localização de um dataset de pesquisa; não tem nome. A cobertura é desigual por país.",
+      "viewOnOsm": "Ver no OpenStreetMap",
+      "dataset": "Dataset PNNL Global Data Center Environmental Footprint (CC BY 4.0)"
     }
   },
   "signals": {

@@ -1266,7 +1266,7 @@
         "techHQs": "科技总部",
         "accelerators": "加速器",
         "cloudRegions": "云计算区域",
-        "aiDataCenters": "AI数据中心",
+        "aiDataCenters": "数据中心",
         "underseaCables": "海底电缆",
         "internetOutages": "互联网中断",
         "cyberThreats": "网络威胁",
@@ -1465,7 +1465,7 @@
           "techHQs": "大型科技公司总部",
           "techAccelerators": "Y Combinator、Techstars、500 Startups所在地",
           "infraCables": "主要海底光纤电缆（互联网骨干）",
-          "infraDatacenters": "AI计算集群和园区，显示为紫色圆圈，大小按设施电力输出调整；未报告电力的园区按GPU数量调整大小。SVG地图仅显示至少拥有10,000个GPU的设施",
+          "infraDatacenters": "至少拥有10,000个GPU的AI园区，以紫色圆圈显示，大小按电力输出。WebGL地图还显示我们掌握位置信息的其他所有数据中心",
           "infraOutages": "互联网中断和服务故障",
           "naturalEventsTech": "地震、风暴、火灾（可能影响数据中心）",
           "weatherAlerts": "各国气象部门发布的官方恶劣天气预警（NWS、ECCC、WMO SWIC）",
@@ -1519,7 +1519,8 @@
           "no2Activity": "Sentinel-5P NO2 活动方向，覆盖 167 个国家和 32 个工业集群：最新 56 天窗口与往年同期日期对比，经 10% 死区处理。包含经修改的 Copernicus Sentinel 数据。",
           "reservoirLevels": "来自 NASA ICESat-2 卫星激光雷达的战略水库和湖泊水面水位，与该月的常年水位对比。NASA 在每次过境测量后约两个月发布数据。",
           "techAILabs": "企业、大学、政府和非营利 AI 研究实验室",
-          "cyberIncidents": "过去7天内报告遭攻击的组织和国家，标记位置为受害方所在国。语言模型从新闻标题及其摘要中识别受害方；每个标记都链接到相关信源。"
+          "cyberIncidents": "过去7天内报告遭攻击的组织和国家，标记位置为受害方所在国。语言模型从新闻标题及其摘要中识别受害方；每个标记都链接到相关信源。",
+          "dataCenters": "我们掌握位置信息的所有数据中心。紫色圆圈来自Epoch AI和CNAS的AI园区；蓝色点来自OpenStreetMap志愿者地图和PNNL 2026数据集（位置和IT功率数据来自S&P Global旗下的451 Research）。圆圈越大表示功率越大（已绘制地点的IT功率，AI园区的设施功率）；未报告功率的AI园区按GPU数量调整大小。各国覆盖程度不均"
         },
         "notes": {
           "timeAffects": "影响范围：地震、天气、抗议、中断"
@@ -4513,6 +4514,18 @@
       "sources": "来源标题",
       "countryLevel": "此标记未分配给任何单一组织。",
       "method": "语言模型从这些新闻标题及其摘要中识别出受害方和攻击类型。标记位置为受害方所在国，而非具体地址。"
+    },
+    "allDataCenter": {
+      "title": "数据中心",
+      "unnamed": "未命名数据中心",
+      "operator": "运营商",
+      "country": "国家/地区",
+      "itPower": "IT功率",
+      "powerSource": "451 Research",
+      "noteOsm": "由OpenStreetMap志愿者绘制。各国覆盖范围不均，此处的列表不表示内部运行的内容。",
+      "note451": "来自研究数据集的位置；无名称。各国覆盖范围不均。",
+      "viewOnOsm": "在OpenStreetMap上查看",
+      "dataset": "PNNL全球数据中心环境足迹数据集（CC BY 4.0）"
     }
   },
   "signals": {

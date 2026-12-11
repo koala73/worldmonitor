@@ -486,7 +486,7 @@
         "elevated": "Förhöjd",
         "monitoring": "Övervakning",
         "pipeline": "Ledning",
-        "conflict": "Konfliktzон",
+        "conflict": "Konfliktzon",
         "diseaseAlert": "Sjukdomsvarning",
         "diseaseWarning": "Sjukdomsuppmaning",
         "diseaseWatch": "Sjukdomsövervakning",
@@ -505,7 +505,7 @@
         "techHQs": "Tekniska huvudkontor",
         "accelerators": "Acceleratorer",
         "cloudRegions": "Molnregioner",
-        "aiDataCenters": "AI-datacenter",
+        "aiDataCenters": "Datacenter",
         "underseaCables": "Undervattenskablar",
         "internetOutages": "Internetavbrott",
         "cyberThreats": "Cyberhot",
@@ -717,7 +717,7 @@
           "techHQs": "Huvudkontor för stora teknikföretag",
           "techAccelerators": "Y Combinator, Techstars, 500 startups-platser",
           "infraCables": "Större undervattens fiberoptiska kablar (internetstomme)",
-          "infraDatacenters": "AI-beräkningskluster och campusanläggningar visas som lila cirklar med storlek enligt anläggningens eleffekt; en campus utan rapporterad effekt är storleksbestämd efter sitt GPU-antal. SVG-kartan visar endast anläggningar med minst 10 000 GPU:er",
+          "infraDatacenters": "AI-campus med minst 10 000 GPU:er, visade som lila cirklar skalerade efter strömförsörjning. WebGL-kartan visar även alla andra datacenter som vi har platsdata för",
           "infraOutages": "Internetavbrott och serviceavbrott",
           "naturalEventsTech": "Jordbävningar, stormar, bränder (kan påverka datacenter)",
           "weatherAlerts": "Officiella varningar för svåra väderförhållanden från nationella vädertjänster (NWS, ECCC, WMO SWIC)",
@@ -771,7 +771,8 @@
           "no2Activity": "Riktning för NO2-aktivitet från Sentinel-5P för 167 länder och 32 industrikluster: det senaste 56-dagarsfönstret mot samma datum tidigare år, efter ett dödband på 10 %. Innehåller modifierade Copernicus Sentinel-data.",
           "reservoirLevels": "Vattenytans nivå i strategiska magasin och sjöar från NASA:s satellitlidar ICESat-2, jämfört med den vanliga nivån för månaden. NASA publicerar varje passage ungefär två månader efter mätningen.",
           "techAILabs": "AI-forskningslaboratorier inom näringslivet, universitet, regering och ideella organisationer",
-          "cyberIncidents": "Organisationer och länder som rapporterades vara attackerade under de senaste 7 dagarna, placerade i offrets land. En språkmodell läser offret från nyhetsrubriker och sammanfattningar; varje markör länkar till sina källor."
+          "cyberIncidents": "Organisationer och länder som rapporterades vara attackerade under de senaste 7 dagarna, placerade i offrets land. En språkmodell läser offret från nyhetsrubriker och sammanfattningar; varje markör länkar till sina källor.",
+          "dataCenters": "Alla datacenter som vi har platser för. Lila cirklar är AI-campus från Epoch AI och CNAS; blå prickar kommer från OpenStreetMap-frivilligar och PNNL 2026-datasetet (platser och IT-effekt från 451 Research av S&P Global). Större cirklar betyder högre effekt (IT-effekt för kartlagda platser, anläggningseffekt för AI-campus); ett AI-campus utan rapporterad effekt är storleksskalat enligt sitt GPU-antal. Täckningen varierar mellan länder."
         },
         "notes": {
           "timeAffects": "Påverkar: Jordbävningar, väder, protester, avbrott"
@@ -4124,6 +4125,18 @@
       "sources": "Källrubriker",
       "countryLevel": "Ingen enskild organisation är tilldelad denna markör.",
       "method": "En språkmodell läste offret och attacktypen från dessa rubriker och sammanfattningar. Markören är placerad i offrets land, inte på en adress."
+    },
+    "allDataCenter": {
+      "title": "Datacenter",
+      "unnamed": "Namnlöst datacenter",
+      "operator": "OPERATÖR",
+      "country": "LAND",
+      "itPower": "IT-EFFEKT",
+      "powerSource": "451 Research",
+      "noteOsm": "Kartlagt av OpenStreetMap-frivilliga. Täckningen är ojämn per land, och en uppteckning här säger ingenting om vad som körs inuti.",
+      "note451": "Plats från en forskningsdatauppsättning; den har inget namn. Täckningen är ojämn per land.",
+      "viewOnOsm": "Visa på OpenStreetMap",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {

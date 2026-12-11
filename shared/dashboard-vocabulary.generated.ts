@@ -197,7 +197,7 @@ export const DASHBOARD_LAYER_LABELS: Readonly<Record<string, readonly string[]>>
   "conflicts": ["Conflict Zones"],
   "cyberIncidents": ["Cyber Incidents"],
   "cyberThreats": ["Cyber Threats"],
-  "datacenters": ["AI Data Centers"],
+  "datacenters": ["Data Centers"],
   "dayNight": ["Day/Night"],
   "diseaseOutbreaks": ["Disease Outbreaks"],
   "displacement": ["Displacement Flows"],

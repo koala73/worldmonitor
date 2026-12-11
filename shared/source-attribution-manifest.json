@@ -4808,6 +4808,26 @@
       ]
     },
     {
+      "host": "doi.org",
+      "provider": "doi.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "Excluded: first-party, control-plane, UI, or rendering transport",
+      "attribution": "Excluded from the external-provider count: not an ingested upstream dataset.",
+      "status": "excluded",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
+        },
+        {
+          "path": "scripts/source-attribution.mjs"
+        },
+        {
+          "path": "src/services/all-data-centers.ts"
+        }
+      ]
+    },
+    {
       "host": "dominicanewsonline.com",
       "provider": "dominicanewsonline.com",
       "kind": "feed",
@@ -11594,6 +11614,20 @@
       "references": [
         {
           "path": "scripts/fetch-pizzint-bases.mjs"
+        }
+      ]
+    },
+    {
+      "host": "qlever.dev",
+      "provider": "OpenStreetMap (via QLever)",
+      "kind": "structured",
+      "observed": true,
+      "license": "ODbL 1.0; credit \"© OpenStreetMap contributors\" and link https://www.openstreetmap.org/copyright",
+      "attribution": "© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). Data centre extract queried through the QLever OpenStreetMap planet endpoint.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
         }
       ]
     },
@@ -20893,10 +20927,19 @@
       "status": "excluded",
       "references": [
         {
+          "path": "scripts/build-data-centers.mjs"
+        },
+        {
+          "path": "scripts/source-attribution.mjs"
+        },
+        {
           "path": "src/components/PipelineStatusPanel.ts"
         },
         {
           "path": "src/components/StorageFacilityMapPanel.ts"
+        },
+        {
+          "path": "src/services/all-data-centers.ts"
         }
       ]
     },
@@ -23892,6 +23935,20 @@
       "references": [
         {
           "path": "src/config/live-video-sources.ts"
+        }
+      ]
+    },
+    {
+      "host": "zenodo.org",
+      "provider": "PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)",
+      "kind": "structured",
+      "observed": true,
+      "license": "CC BY 4.0 (https://doi.org/10.5281/zenodo.23955405). Locations and IT power reprinted with permission of S&P Global on condition that they stay on the free tier",
+      "attribution": "Locations and IT power: 451 Research by S&P Global. Copyright © 2026 S&P Global and/or its Affiliates. All Rights Reserved. Reprinted with permission of S&P Global. Dataset: Chakraborty, PNNL, 2026.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/build-data-centers.mjs"
         }
       ]
     },
