@@ -39,6 +39,17 @@ export function datacenterClusterAttributionKey(items: AIDataCenter[]): string {
   );
 }
 
+/** The SVG map draws only large sites, so its overlay stays within the marker budget (#7112). */
+const MIN_SVG_DATACENTER_ACCELERATORS = 10_000;
+
+/**
+ * Whether the SVG map draws this row: a reported chip count decides; a row without one (an Epoch
+ * Frontier campus) uses its H100-equivalent figure. Rows with neither stay off the SVG map.
+ */
+export function drawsOnSvgMap(dc: AIDataCenter): boolean {
+  return (dc.chipCount ?? dc.h100Equivalent ?? 0) >= MIN_SVG_DATACENTER_ACCELERATORS;
+}
+
 /** "≥" for a stated lower bound, "≤" for an upper bound, "~" for a derived estimate. */
 export function chipCountPrefix(dc: AIDataCenter): string {
   if (dc.chipCountBasis === 'minimum') return '≥';

@@ -257,6 +257,16 @@ describe('datacenter details', () => {
     description: 'Epoch AI estimates 173 MW of IT power in use as of November 2026.',
   };
 
+  it('draws campus rows without a chip count on the SVG map when their H100 equivalent clears the threshold', async () => {
+    const { drawsOnSvgMap } = await import('@/components/datacenter-popup-format');
+    expect(drawsOnSvgMap({ ...frontier, h100Equivalent: 234_462 })).toBe(true);
+    expect(drawsOnSvgMap({ ...frontier, h100Equivalent: 9_000 })).toBe(false);
+    expect(drawsOnSvgMap({ ...dc, chipCount: 12_000 })).toBe(true);
+    // A reported chip count decides, even when an H100 figure would clear the bar.
+    expect(drawsOnSvgMap({ ...dc, chipCount: 4_000, h100Equivalent: 20_000 })).toBe(false);
+    expect(drawsOnSvgMap(sovereign)).toBe(false);
+  });
+
   it('credits and links the Frontier Data Centers dataset on a campus row', async () => {
     await useLanguage('en');
     popup.show({ type: 'datacenter', data: frontier, x: 10, y: 10 });
