@@ -1538,7 +1538,7 @@
           "no2Activity": "Směr aktivity NO2 ze Sentinel-5P pro 167 zemí a 32 průmyslových klastrů: poslední 56denní okno oproti stejným datům v předchozích letech, po 10% mrtvém pásmu. Obsahuje upravená data Copernicus Sentinel.",
           "reservoirLevels": "Výška vodní hladiny strategických nádrží a jezer ze satelitního lidaru NASA ICESat-2 ve srovnání s obvyklou hladinou pro daný měsíc. NASA zveřejňuje každý přelet asi dva měsíce po měření.",
           "techAILabs": "Podniková, univerzitní, státní a nezisková AI výzkumná centra",
-          "cyberIncidents": "Organizace a státy hlášené jako napadené během posledních 7 dnů, umístěné na zemi oběti. Jazykový model určuje oběť z titulků zpráv; každá značka odkazuje na své zdroje."
+          "cyberIncidents": "Organizace a státy, o kterých bylo hlášeno, že byly napadeny v poslední den, umístěné v zemi oběti. Jazykový model čte oběť z titulků zpráv a jejich shrnutí; každý značka propojuje své zdroje."
         },
         "notes": {
           "timeAffects": "Ovlivňuje: Zemětřesení, Počasí, Protesty, Výpadky"
@@ -4595,8 +4595,8 @@
       "firstReported": "Poprvé hlášeno",
       "lastReported": "Naposledy hlášeno",
       "sources": "Titulky zdrojů",
-      "countryLevel": "Tyto zprávy nezmiňují žádnou jednotlivou organizaci.",
-      "method": "Jazykový model určil oběť a typ útoku z výše uvedených titulků. Značka je umístěna na zemi oběti, ne na adrese."
+      "countryLevel": "K tomuto značce není přiřazena žádná jediná organizace.",
+      "method": "Jazykový model přečetl oběť a typ útoku z těchto titulků a jejich shrnutí. Značka je umístěna v zemi oběti, nikoli na adrese."
     }
   },
   "signals": {

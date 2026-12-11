@@ -1678,7 +1678,7 @@
           "no2Activity": "Mwelekeo wa shughuli za NO2 kutoka Sentinel-5P kwa nchi 167 na makundi 32 ya viwanda: dirisha la hivi karibuni la siku 56 ikilinganishwa na tarehe zile zile za miaka iliyopita, baada ya ukanda usiohesabiwa wa 10%. Ina data iliyorekebishwa ya Copernicus Sentinel.",
           "reservoirLevels": "Kiwango cha uso wa maji katika mabwawa na maziwa ya kimkakati kutoka lidar ya setilaiti ya NASA ICESat-2, ikilinganishwa na kiwango cha kawaida cha mwezi. NASA huchapisha kila upitaji takriban miezi miwili baada ya kupimwa.",
           "techAILabs": "Vituo vya utafiti wa AI vya korporeti, chuo kikuu, serikali na mashirika yasiyo ya faida",
-          "cyberIncidents": "Mashirika na nchi zilizoripotiwa kushambuliwa katika siku 7 zilizopita, zikiwekwa kwenye nchi ya mwathiriwa. Modeli ya lugha husoma mwathiriwa kutoka vichwa vya habari; kila alama inaunganisha vyanzo vyake."
+          "cyberIncidents": "Shirikisho na nchi zilizoshuhudiwa kukamatia kwa sababu ya shambulio katika siku 7 zilizopita, zilizowekwa katika nchi ya kihalifu. Muundo wa lugha unasoma kihalifu kutoka kwa manukuu ya habari na muhtasari wake; kila alama ina uhusiano na vyanzo vyake."
         },
         "notes": {
           "timeAffects": "Athari: Matetemeko ya Ardhi, Hali ya Hewa, Maandamano, Kukatika"
@@ -4604,8 +4604,8 @@
       "firstReported": "Iliripotiwa kwanza",
       "lastReported": "Iliripotiwa mwisho",
       "sources": "Vichwa vya habari vya vyanzo",
-      "countryLevel": "Ripoti hizi hazitaji shirika lolote mahususi.",
-      "method": "Modeli ya lugha ilisoma mwathiriwa na aina ya shambulio kutoka vichwa vya habari vilivyo hapo juu. Alama imewekwa kwenye nchi ya mwathiriwa, si kwenye anwani."
+      "countryLevel": "Hakuna shirikisho moja linalotengana na alama hii.",
+      "method": "Muundo wa lugha ulisoma kihalifu na aina ya shambulio kutoka kwa manukuu haya na muhtasari wake. Alama iko katika nchi ya kihalifu, si mahali fulani."
     }
   },
   "signals": {

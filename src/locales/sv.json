@@ -772,7 +772,7 @@
           "no2Activity": "Riktning för NO2-aktivitet från Sentinel-5P för 167 länder och 32 industrikluster: det senaste 56-dagarsfönstret mot samma datum tidigare år, efter ett dödband på 10 %. Innehåller modifierade Copernicus Sentinel-data.",
           "reservoirLevels": "Vattenytans nivå i strategiska magasin och sjöar från NASA:s satellitlidar ICESat-2, jämfört med den vanliga nivån för månaden. NASA publicerar varje passage ungefär två månader efter mätningen.",
           "techAILabs": "AI-forskningslaboratorier inom näringslivet, universitet, regering och ideella organisationer",
-          "cyberIncidents": "Organisationer och länder som rapporterats attackerade under de senaste 7 dagarna, placerade på offrets land. En språkmodell läser ut offret ur nyhetsrubriker; varje markör länkar till sina källor."
+          "cyberIncidents": "Organisationer och länder som rapporterades vara attackerade under de senaste 7 dagarna, placerade i offrets land. En språkmodell läser offret från nyhetsrubriker och sammanfattningar; varje markör länkar till sina källor."
         },
         "notes": {
           "timeAffects": "Påverkar: Jordbävningar, väder, protester, avbrott"
@@ -4116,8 +4116,8 @@
       "firstReported": "Först rapporterad",
       "lastReported": "Senast rapporterad",
       "sources": "Källrubriker",
-      "countryLevel": "Dessa rapporter namnger ingen enskild organisation.",
-      "method": "En språkmodell läste offret och attacktypen från rubrikerna ovan. Markören är placerad på offrets land, inte på en adress."
+      "countryLevel": "Ingen enskild organisation är tilldelad denna markör.",
+      "method": "En språkmodell läste offret och attacktypen från dessa rubriker och sammanfattningar. Markören är placerad i offrets land, inte på en adress."
     }
   },
   "signals": {

@@ -3,6 +3,7 @@ export type CyberIncidentKind = (typeof CYBER_INCIDENT_KINDS)[number];
 
 export const CYBER_INCIDENTS_WINDOW_DAYS = 7;
 export const CYBER_INCIDENT_MAX_SOURCES = 5;
+export const CYBER_INCIDENTS_MAX_INCIDENTS = 2000;
 
 export interface CyberIncidentSource {
   title: string;
@@ -16,6 +17,8 @@ export interface CyberIncident {
   id: string;
   /** null marks a report of attacks on a country that names no single organisation. */
   victim: string | null;
+  /** Other spellings already merged into this incident, kept so the next run joins them again. */
+  aliases?: string[];
   /** ISO 3166-1 alpha-2 code of the victim, never of the attacker. */
   country: string;
   kind: CyberIncidentKind;
@@ -78,6 +81,6 @@ export function isCyberIncidentsSnapshot(value: unknown): value is CyberIncident
   return isRecord(value)
     && value.windowDays === CYBER_INCIDENTS_WINDOW_DAYS
     && isTimestamp(value.generatedAt)
-    && Array.isArray(value.incidents) && value.incidents.length <= 2000
+    && Array.isArray(value.incidents) && value.incidents.length <= CYBER_INCIDENTS_MAX_INCIDENTS
     && value.incidents.every(isIncident);
 }

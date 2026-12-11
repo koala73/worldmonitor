@@ -1520,7 +1520,7 @@
           "no2Activity": "Hướng hoạt động NO2 từ Sentinel-5P cho 167 quốc gia và 32 cụm công nghiệp: cửa sổ 56 ngày gần nhất so với cùng các ngày trong những năm trước, sau dải chết 10%. Chứa dữ liệu Copernicus Sentinel đã sửa đổi.",
           "reservoirLevels": "Mực mặt nước của các hồ chứa và hồ chiến lược từ lidar vệ tinh ICESat-2 của NASA, so với mực nước thường lệ của tháng. NASA công bố mỗi lượt quét khoảng hai tháng sau khi đo.",
           "techAILabs": "Phòng lab AI của công ty, đại học, chính phủ và tổ chức phi lợi nhuận",
-          "cyberIncidents": "Các tổ chức và quốc gia được báo cáo là bị tấn công trong 7 ngày qua, được đặt tại quốc gia của nạn nhân. Mô hình ngôn ngữ đọc tên nạn nhân từ tiêu đề tin tức; mỗi điểm đánh dấu liên kết đến các nguồn của nó."
+          "cyberIncidents": "Các tổ chức và quốc gia báo cáo bị tấn công trong 7 ngày qua, được đặt tại quốc gia của nạn nhân. Một mô hình ngôn ngữ đọc nạn nhân từ các tiêu đề tin tức và tóm tắt của chúng; mỗi điểm đánh dấu liên kết đến các nguồn của nó."
         },
         "notes": {
           "timeAffects": "Ảnh hưởng: Động đất, Thời tiết, Biểu tình, Gián đoạn"
@@ -4505,8 +4505,8 @@
       "firstReported": "Báo cáo lần đầu",
       "lastReported": "Báo cáo lần cuối",
       "sources": "Tiêu đề từ các nguồn",
-      "countryLevel": "Các báo cáo này không nêu tên bất kỳ tổ chức nào.",
-      "method": "Mô hình ngôn ngữ đọc nạn nhân và loại tấn công từ các tiêu đề trên. Điểm đánh dấu được đặt tại quốc gia của nạn nhân, không phải tại một địa chỉ cụ thể."
+      "countryLevel": "Không có tổ chức riêng lẻ nào được gán cho điểm đánh dấu này.",
+      "method": "Một mô hình ngôn ngữ đã đọc nạn nhân và loại tấn công từ các tiêu đề và tóm tắt này. Điểm đánh dấu được đặt tại quốc gia của nạn nhân, không phải tại một địa chỉ cụ thể."
     }
   },
   "signals": {

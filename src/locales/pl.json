@@ -1331,7 +1331,7 @@
           "no2Activity": "Kierunek aktywności NO2 z Sentinel-5P dla 167 krajów i 32 klastrów przemysłowych: ostatnie 56-dniowe okno względem tych samych dat w poprzednich latach, po 10% strefie martwej. Zawiera zmodyfikowane dane Copernicus Sentinel.",
           "reservoirLevels": "Poziom lustra wody w strategicznych zbiornikach i jeziorach z satelitarnego lidaru NASA ICESat-2 w porównaniu ze zwykłym poziomem dla danego miesiąca. NASA publikuje każdy przelot około dwóch miesięcy po pomiarze.",
           "techAILabs": "Korporacyjne, uniwersyteckie, rządowe i pozarządowe laboratoria badań AI",
-          "cyberIncidents": "Organizacje i kraje zgłoszone jako zaatakowane w ciągu ostatnich 7 dni, umieszczone na kraju ofiary. Model językowy odczytuje ofiarę z nagłówków wiadomości; każdy znacznik prowadzi do swoich źródeł."
+          "cyberIncidents": "Organizacje i kraje zgłoszone jako zaatakowane w ciągu ostatnich 7 dni, umieszczone w kraju ofiary. Model języka odczytuje ofiarę z nagłówków wiadomości i ich streszczeń; każdy znacznik łączy się z jego źródłami."
         },
         "notes": {
           "timeAffects": "Wpływ na: Trzęsienia ziemi, Pogoda, Protesty, Przestoje"
@@ -4595,8 +4595,8 @@
       "firstReported": "Pierwsze zgłoszenie",
       "lastReported": "Ostatnie zgłoszenie",
       "sources": "Nagłówki źródłowe",
-      "countryLevel": "Te zgłoszenia nie wskazują żadnej konkretnej organizacji.",
-      "method": "Model językowy odczytał ofiarę i typ ataku z powyższych nagłówków. Znacznik jest umieszczony na kraju ofiary, a nie pod adresem."
+      "countryLevel": "Do tego znacznika nie przypisano żadnej konkretnej organizacji.",
+      "method": "Model języka odczytał ofiarę i typ ataku z tych nagłówków i ich streszczeń. Znacznik jest umieszczony w kraju ofiary, a nie pod konkretnym adresem."
     }
   },
   "signals": {

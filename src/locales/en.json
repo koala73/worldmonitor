@@ -1775,7 +1775,7 @@
           "geoDisplacement": "Refugee and displacement flow patterns",
           "militarySpaceports": "Rocket launch sites and space facilities",
           "infraCyberThreats": "Cyber attacks and security events",
-          "cyberIncidents": "Organizations and countries reported attacked in the last 7 days, placed on the victim's country. A language model reads the victim from news headlines; each marker links its sources.",
+          "cyberIncidents": "Organizations and countries reported attacked in the last 7 days, placed on the victim's country. A language model reads the victim from news headlines and their summaries; each marker links its sources.",
           "mineralsFull": "Strategic mineral deposits and mining sites",
           "techCyberThreats": "Cyber attacks and security events",
           "techEvents": "Major tech conferences and events",
@@ -3748,8 +3748,8 @@
       "firstReported": "First reported",
       "lastReported": "Last reported",
       "sources": "Source headlines",
-      "countryLevel": "These reports name no single organization.",
-      "method": "A language model read the victim and attack type from the headlines above. The marker is placed on the victim's country, not at an address."
+      "countryLevel": "No single organization is assigned to this marker.",
+      "method": "A language model read the victim and attack type from these headlines and their summaries. The marker is placed on the victim's country, not at an address."
     },
     "nuclear": {
       "types": {

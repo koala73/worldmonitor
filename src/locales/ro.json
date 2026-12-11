@@ -1540,7 +1540,7 @@
           "no2Activity": "Direcția activității NO2 din Sentinel-5P pentru 167 de țări și 32 de clustere industriale: cea mai recentă fereastră de 56 de zile față de aceleași date din anii anteriori, după o bandă moartă de 10%. Conține date Copernicus Sentinel modificate.",
           "reservoirLevels": "Nivelul suprafeței apei în lacuri de acumulare și lacuri strategice, din lidarul satelitar NASA ICESat-2, față de nivelul obișnuit al lunii. NASA publică fiecare trecere la aproximativ două luni după măsurare.",
           "techAILabs": "Laboratoare de cercetare AI din sector corporativ, universități, guvern și organizații non-profit",
-          "cyberIncidents": "Organizații și țări raportate ca fiind atacate în ultimele 7 zile, plasate pe țara victimei. Un model lingvistic citește victima din titlurile știrilor; fiecare marcator trimite la sursele sale."
+          "cyberIncidents": "Organizații și țări raportate ca fiind atacate în ultimele 7 zile, plasate în țara victimei. Un model de limbaj citește victima din titlurile știrilor și rezumatele acestora; fiecare marcaj are legări către sursele sale."
         },
         "notes": {
           "timeAffects": "Afectează: cutremure, vreme, proteste, întreruperi"
@@ -4565,8 +4565,8 @@
       "firstReported": "Raportare inițială",
       "lastReported": "Ultimă raportare",
       "sources": "Titluri din surse",
-      "countryLevel": "Aceste rapoarte nu numesc nicio organizație anume.",
-      "method": "Un model lingvistic a citit victima și tipul de atac din titlurile de mai sus. Marcatorul este plasat pe țara victimei, nu la o adresă."
+      "countryLevel": "Nicio organizație unică nu este asignată acestui marcaj.",
+      "method": "Un model de limbaj a citit victima și tipul atacului din aceste titluri și rezumatele lor. Marcajul este plasat în țara victimei, nu la o adresă."
     }
   },
   "signals": {

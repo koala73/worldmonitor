@@ -1530,7 +1530,7 @@
           "no2Activity": "167 ülke ve 32 sanayi kümesi için Sentinel-5P NO2 faaliyet yönü: son 56 günlük pencerenin önceki yılların aynı tarihleriyle karşılaştırması, %10 ölü bant sonrası. Değiştirilmiş Copernicus Sentinel verileri içerir.",
           "reservoirLevels": "Stratejik baraj gölleri ve göllerin su yüzeyi seviyesi, NASA ICESat-2 uydu lidarından, ayın olağan seviyesiyle karşılaştırmalı. NASA her geçişi ölçümden yaklaşık iki ay sonra yayımlar.",
           "techAILabs": "Kurumsal, üniversite, devlet ve kar amacı gütmeyen AI araştırma laboratuvarları",
-          "cyberIncidents": "Son 7 gün içinde saldırıya uğradığı bildirilen kuruluşlar ve ülkeler, mağdurun ülkesine yerleştirilmiş. Bir dil modeli haber başlıklarından mağduru okur; her işaretçi kaynağına bağlantı verir."
+          "cyberIncidents": "Son 7 gün içinde saldırıya uğradığı bildirilen kuruluşlar ve ülkeler, mağdurun ülkesine yerleştirilmiş. Bir dil modeli haber başlıklarından ve özetlerinden mağduru okur; her işaretçi kaynaklarına bağlantı verir."
         },
         "notes": {
           "timeAffects": "Etkiler: Depremler, Hava Durumu, Protestolar, Kesintiler"
@@ -4535,8 +4535,8 @@
       "firstReported": "İlk bildirim",
       "lastReported": "Son bildirim",
       "sources": "Kaynak başlıkları",
-      "countryLevel": "Bu haberler belirli bir kuruluşun adını vermiyor.",
-      "method": "Bir dil modeli yukarıdaki başlıklardan mağduru ve saldırı türünü okumuştur. İşaretçi mağdurun ülkesine yerleştirilmiş, bir adrese değil."
+      "countryLevel": "Bu işaretçiye hiçbir kuruluş atanmamıştır.",
+      "method": "Bir dil modeli bu haber başlıklarından ve özetlerinden mağduru ve saldırı türünü okumuştur. İşaretçi mağdurun ülkesine yerleştirilir, bir adrese değil."
     }
   },
   "signals": {

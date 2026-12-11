@@ -3662,6 +3662,7 @@ export class GlobeMap {
     const toggle = this.layerTogglesEl?.querySelector(`.layer-toggle[data-layer="${layer}"] input`) as HTMLInputElement | null;
     if (toggle) toggle.checked = true;
     this.flushLayerChannels(layer);
+    this.onLayerChangeCb?.(layer, true, 'programmatic');
     this.enforceLayerLimit();
   }
 

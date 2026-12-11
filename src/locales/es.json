@@ -1378,7 +1378,7 @@
           "no2Activity": "Dirección de la actividad de NO2 de Sentinel-5P para 167 países y 32 clústeres industriales: la última ventana de 56 días frente a las mismas fechas de años anteriores, tras una banda muerta del 10 %. Contiene datos modificados de Copernicus Sentinel.",
           "reservoirLevels": "Nivel de la superficie del agua en embalses y lagos estratégicos según el lidar satelital ICESat-2 de la NASA, frente al nivel habitual del mes. La NASA publica cada pasada unos dos meses después de medirla.",
           "techAILabs": "Laboratorios de investigación en IA de empresas, universidades, gobiernos y organizaciones sin fines de lucro",
-          "cyberIncidents": "Organizaciones y países reportados como atacados en los últimos 7 días, ubicados en el país de la víctima. Un modelo de lenguaje extrae la víctima de titulares de noticias; cada marcador vincula sus fuentes."
+          "cyberIncidents": "Organizaciones y países reportados como atacados en los últimos 7 días, ubicados en el país de la víctima. Un modelo de lenguaje lee la víctima de los titulares de noticias y sus resúmenes; cada marcador vincula sus fuentes."
         },
         "notes": {
           "timeAffects": "Afecta: terremotos, clima, protestas, apagones"
@@ -4565,8 +4565,8 @@
       "firstReported": "Reportado por primera vez",
       "lastReported": "Reportado por última vez",
       "sources": "Titulares de fuentes",
-      "countryLevel": "Estos reportes no nombran una organización específica.",
-      "method": "Un modelo de lenguaje extrajo la víctima y el tipo de ataque de los titulares anteriores. El marcador está ubicado en el país de la víctima, no en una dirección."
+      "countryLevel": "Ninguna organización individual está asignada a este marcador.",
+      "method": "Un modelo de lenguaje leyó la víctima y el tipo de ataque de estos titulares y sus resúmenes. El marcador está ubicado en el país de la víctima, no en una dirección específica."
     }
   },
   "signals": {

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   CYBER_INCIDENTS_ACTIVATION_KEY,
   CYBER_INCIDENTS_KEY,
+  CYBER_INCIDENTS_MAX_INCIDENTS,
   CYBER_INCIDENTS_TTL_SECONDS,
   CYBER_INCIDENT_KINDS,
   CYBER_INCIDENT_MAX_SOURCES,
@@ -27,6 +28,7 @@ import {
   victimSlug,
 } from '../scripts/seed-cyber-incidents.mjs';
 import { countryCentroid } from '../scripts/lib/country-centroid.mjs';
+import { inPolygon, mainPolygonFor } from '../scripts/build-country-centroids.mjs';
 import * as shared from '../shared/cyber-incidents.ts';
 import { cyberIncidentsFixture as fixture, fakeRedis, recordedCyberIncidentsSnapshot, recordedLlm } from './helpers/cyber-incidents-fixture.mjs';
 
@@ -66,6 +68,7 @@ describe('shared cyber incidents contract', () => {
     assert.deepEqual([...shared.CYBER_INCIDENT_KINDS], CYBER_INCIDENT_KINDS);
     assert.equal(shared.CYBER_INCIDENTS_WINDOW_DAYS, CYBER_INCIDENTS_WINDOW_DAYS);
     assert.equal(shared.CYBER_INCIDENT_MAX_SOURCES, CYBER_INCIDENT_MAX_SOURCES);
+    assert.equal(shared.CYBER_INCIDENTS_MAX_INCIDENTS, CYBER_INCIDENTS_MAX_INCIDENTS);
   });
 
   it('accepts an empty week and a well-formed incident', () => {
@@ -189,6 +192,14 @@ describe('groundMentions', () => {
   });
 });
 
+describe('victimSlug', () => {
+  it('keeps non-Latin names distinct', () => {
+    assert.equal(victimSlug('トヨタ'), 'トヨタ');
+    assert.notEqual(victimSlug('ダイハツ'), victimSlug('タイハツ'));
+    assert.equal(victimSlug('Ørsted'), 'ørsted');
+  });
+});
+
 describe('isVictimGrounded', () => {
   const cases = [
     ['FBI', 'At Least 100,000 Were Compromised in Recent Hack of F.B.I., Lawmaker Says', true],
@@ -202,6 +213,10 @@ describe('isVictimGrounded', () => {
     ['FBI', 'Federal banks investigated after hack', false],
     ['CAP', 'Consumer apps pwned in hack', false],
     ['NAB', 'Not another bank is down after hack', false],
+    ['トヨタ', 'トヨタ confirms ransomware attack on suppliers', true],
+    ['ダイハツ', 'ダイハツ systems down after cyber-attack', true],
+    ['रिलायंस', 'रिलायंस reports data breach', true],
+    ['トヨタ', 'ダイハツ systems down after cyber-attack', false],
     ['HAM', 'Hackers hit a major bank last week and customers lost access', false],
     ['National Australia Bank', 'Woolworths remains offline', false],
     ['The', 'The attack on the bank', false],
@@ -235,6 +250,26 @@ describe('mergeIncidents', () => {
     assert.equal(day2[0].id, day1[0].id);
     assert.deepEqual([day2[0].lat, day2[0].lon], [day1[0].lat, day1[0].lon]);
     assert.equal(day2[0].sources.length, 2);
+  });
+
+  it('never publishes more incidents than a reader accepts, keeping the most recent', () => {
+    const mentions = Array.from({ length: CYBER_INCIDENTS_MAX_INCIDENTS + 1 }, (_, index) => mention('US', `Victim ${index}`, 'breach', NOW - index * 1_000));
+    const incidents = mergeIncidents([], mentions, NOW);
+    assert.equal(incidents.length, CYBER_INCIDENTS_MAX_INCIDENTS);
+    assert.equal(byId(incidents, `US:victim-${CYBER_INCIDENTS_MAX_INCIDENTS}`), undefined);
+    assert.equal(shared.isCyberIncidentsSnapshot({ incidents, windowDays: 7, generatedAt: NOW }), true);
+  });
+
+  it('remembers an acronym across runs, so a later spelling still joins the incident', () => {
+    const first = mergeIncidents([], [
+      mention('US', 'Federal Bureau of Investigation', 'breach', NOW - 2 * DAY),
+      mention('US', 'FBI', 'breach', NOW - DAY),
+    ], NOW - DAY);
+    assert.equal(first.length, 1);
+    const later = mergeIncidents(first, [mention('US', 'Federal Bureau of Investigations', 'breach', NOW)], NOW);
+    assert.equal(later.length, 1);
+    assert.equal(later[0].id, first[0].id);
+    assert.equal(later[0].sources.length, 3);
   });
 
   it('keeps the same acronym in two countries apart', () => {
@@ -319,6 +354,25 @@ describe('placeIncident', () => {
       const distance = Math.hypot(point.lat - centroid.lat, point.lon - centroid.lng);
       assert.ok(distance > 2 && distance <= 4, `offset ${distance}`);
     }
+  });
+
+  it('keeps a named marker inside the victim country, not across a border', async () => {
+    const point = placeIncident('ID:wayne-payments', 'ID', true);
+    assert.ok(inPolygon([point.lon, point.lat], await mainPolygonFor('ID')), JSON.stringify(point));
+  });
+
+  it('keeps every named marker of every country inside that country', async () => {
+    const centroids = JSON.parse(readFileSync(new URL('../scripts/data/country-centroids.json', import.meta.url), 'utf8'));
+    const outside = [];
+    for (const code of Object.keys(centroids)) {
+      const polygon = await mainPolygonFor(code);
+      if (!polygon) continue;
+      for (let index = 0; index < 40; index++) {
+        const point = placeIncident(`${code}:victim-${index}`, code, true);
+        if (!inPolygon([point.lon, point.lat], polygon)) outside.push(`${code}:victim-${index}`);
+      }
+    }
+    assert.deepEqual(outside, []);
   });
 
   it('stays on a small state and returns nothing for an unknown country', () => {
@@ -556,10 +610,11 @@ describe('buildCyberIncidentsSeedOptions', () => {
     assert.ok(section.includes("completionMetaKey: 'seed-completion:cyber:incidents'"));
   });
 
-  it('marks the seed activated after a publish', async () => {
+  it('marks the seed activated only after its freshness metadata is written', async () => {
     const redis = fakeRedis();
     const options = buildCyberIncidentsSeedOptions({ url: 'u', token: 't', command: redis.command });
-    await options.afterPublish();
+    assert.equal(options.afterPublish, undefined);
+    await options.afterFreshness();
     assert.equal(redis.store.get(CYBER_INCIDENTS_ACTIVATION_KEY), '1');
   });
 
@@ -567,7 +622,7 @@ describe('buildCyberIncidentsSeedOptions', () => {
     const options = buildCyberIncidentsSeedOptions({
       url: 'u', token: 't', command: async () => { throw new Error('redis down'); },
     });
-    await assert.rejects(options.afterPublish(), /redis down/);
+    await assert.rejects(options.afterFreshness(), /redis down/);
   });
 
   it('ends extraction before the fetch deadline', async () => {

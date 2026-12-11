@@ -1678,7 +1678,7 @@
           "no2Activity": "Sentinel-5P NO2-aktivitás iránya 167 országra és 32 ipari klaszterre: a legutóbbi 56 napos ablak az előző évek azonos dátumaihoz képest, 10%-os holtsáv után. Módosított Copernicus Sentinel adatokat tartalmaz.",
           "reservoirLevels": "Stratégiai víztározók és tavak vízfelszínének szintje a NASA ICESat-2 műholdas lidarja alapján, a hónapra jellemző szinthez viszonyítva. A NASA minden áthaladást nagyjából két hónappal a mérés után tesz közzé.",
           "techAILabs": "Vállalati, egyetemi, kormányzati és nonprofit AI kutatólaboratóriumok",
-          "cyberIncidents": "Az elmúlt 7 napban megtámadottként jelentett szervezetek és országok, az áldozat országán elhelyezve. Egy nyelvi modell olvassa ki az áldozatot a hírcímekből; minden jelölő a forrásaira hivatkozik."
+          "cyberIncidents": "Az elmúlt 7 napban támadás áldozataiként jelentett szervezetek és országok, az áldozat országa szerint elhelyezve. Egy nyelvi modell olvassa ki az áldozatot a hírcikkek és összefoglalóik címeiből; mindegyik jelölő a forrásaira hivatkozik."
         },
         "notes": {
           "timeAffects": "Érintett: Földrengések, Időjárás, Tüntetések, Leállások"
@@ -4604,8 +4604,8 @@
       "firstReported": "Első jelentés",
       "lastReported": "Utolsó jelentés",
       "sources": "Forráscímek",
-      "countryLevel": "Ezek a jelentések nem neveznek meg konkrét szervezetet.",
-      "method": "Egy nyelvi modell olvasta ki az áldozatot és a támadás típusát a fenti hírcímekből. A jelölő az áldozat országán áll, nem egy címen."
+      "countryLevel": "Ehhez a jelölőhöz nincs egyetlen szervezet sem hozzárendelve.",
+      "method": "Egy nyelvi modell ezekből a hírcikkekből és összefoglalóikból olvasta ki az áldozatot és a támadás típusát. A jelölő az áldozat országa szerint helyezkedik el, nem egy címen."
     }
   },
   "signals": {

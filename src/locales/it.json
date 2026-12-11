@@ -1378,7 +1378,7 @@
           "no2Activity": "Direzione dell’attività NO2 da Sentinel-5P per 167 paesi e 32 distretti industriali: l’ultima finestra di 56 giorni rispetto alle stesse date degli anni precedenti, dopo una banda morta del 10%. Contiene dati Copernicus Sentinel modificati.",
           "reservoirLevels": "Livello della superficie dell’acqua di bacini e laghi strategici dal lidar satellitare ICESat-2 della NASA, rispetto al livello abituale del mese. La NASA pubblica ogni passaggio circa due mesi dopo la misurazione.",
           "techAILabs": "Laboratori di ricerca AI aziendali, universitari, governativi e no-profit",
-          "cyberIncidents": "Organizzazioni e paesi segnalati come vittime di attacchi negli ultimi 7 giorni, posizionati nel paese della vittima. Un modello linguistico legge la vittima dai titoli delle notizie; ogni marcatore rimanda alle sue fonti."
+          "cyberIncidents": "Organizzazioni e paesi segnalati come vittime di attacchi negli ultimi 7 giorni, posizionati nel paese della vittima. Un modello linguistico legge la vittima dai titoli delle notizie e dai loro riassunti; ogni marcatore collegato alle sue fonti."
         },
         "notes": {
           "timeAffects": "Effetti: terremoti, condizioni meteorologiche, proteste, interruzioni"
@@ -4565,8 +4565,8 @@
       "firstReported": "Prima segnalazione",
       "lastReported": "Ultima segnalazione",
       "sources": "Titoli delle fonti",
-      "countryLevel": "Queste segnalazioni non nominano alcuna organizzazione specifica.",
-      "method": "Un modello linguistico ha letto la vittima e il tipo di attacco dai titoli sopra. Il marcatore è posizionato nel paese della vittima, non a un indirizzo specifico."
+      "countryLevel": "Nessuna organizzazione singola è assegnata a questo marcatore.",
+      "method": "Un modello linguistico ha letto la vittima e il tipo di attacco da questi titoli e dai loro riassunti. Il marcatore è posizionato nel paese della vittima, non a un indirizzo specifico."
     }
   },
   "signals": {

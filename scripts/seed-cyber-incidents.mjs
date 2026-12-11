@@ -12,6 +12,7 @@ import { countryCentroid } from './lib/country-centroid.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 import { isAcceptableDigest } from './shared/digest-acceptance.mjs';
 import countryBboxes from './shared/country-bboxes.json' with { type: 'json' };
+import centroidClearance from './data/country-centroid-clearance.json' with { type: 'json' };
 
 const require = createRequire(import.meta.url);
 const { callLLM } = require('./lib/llm-chain.cjs');
@@ -26,6 +27,7 @@ export const CYBER_INCIDENTS_TTL_SECONDS = 24 * 60 * 60;
 export const CYBER_INCIDENTS_WINDOW_DAYS = 7;
 export const CYBER_INCIDENT_KINDS = ['breach', 'ransomware', 'ddos', 'intrusion', 'other'];
 export const CYBER_INCIDENT_MAX_SOURCES = 5;
+export const CYBER_INCIDENTS_MAX_INCIDENTS = 2000;
 export const DIGEST_KEYS = ['news:digest:v1:full:en', 'news:digest:v1:tech:en'];
 export const REVOKED_URLS_KEY = 'news:digest:revoked-urls:v1';
 // A verdict is cached per item text. Raise the version when the prompt or the paid model changes.
@@ -47,6 +49,7 @@ const RUN_BUDGET_MS = 100_000;
 const PUBLISH_HEADROOM_MS = 10_000;
 const SNIPPET_CHARS = 400;
 const MAX_INCIDENTS_PER_ITEM = 8;
+const MAX_ALIASES = 8;
 const KIND_PRECEDENCE = ['ransomware', 'breach', 'ddos', 'intrusion', 'other'];
 const STOPWORDS = new Set(['the', 'of', 'and', 'for']);
 const LEGAL_SUFFIXES = new Set(['inc', 'ltd', 'llc', 'plc', 'corp', 'corporation', 'co', 'company', 'group', 'holdings', 'limited', 'gmbh', 'pty']);
@@ -80,9 +83,10 @@ function casedTokensOf(text) {
   return String(text ?? '')
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
+    .normalize('NFC')
     .replace(/\b(?:[a-z]\.){2,}/gi, match => match.replace(/\./g, ''))
     .replace(/['’]s\b/gi, '')
-    .replace(/[^a-z0-9]+/gi, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim()
     .split(' ')
     .filter(Boolean);
@@ -342,9 +346,13 @@ function previousEntry(incident, revoked) {
   if (sources.length === 0 || !Number.isFinite(first) || !Number.isFinite(last) || first <= 0 || last < first) return null;
   const victim = cleanText(incident.victim, 120) || null;
   const slug = victim ? victimSlug(victim) : null;
+  const aliases = slug && Array.isArray(incident.aliases)
+    ? incident.aliases.filter(alias => typeof alias === 'string' && alias !== slug && victimSlug(alias) === alias).slice(0, MAX_ALIASES)
+    : [];
   return {
     country,
     slug,
+    aliases,
     victim: slug ? victim : null,
     kind: CYBER_INCIDENT_KINDS.includes(incident.kind) ? incident.kind : 'other',
     first,
@@ -353,13 +361,18 @@ function previousEntry(incident, revoked) {
   };
 }
 
+const latSpan = bbox => bbox[2] - bbox[0];
+const lonSpan = bbox => (bbox[3] - bbox[1] < 0 ? bbox[3] - bbox[1] + 360 : bbox[3] - bbox[1]);
+
 function offsetRadiusDeg(country) {
   const bbox = countryBboxes[country];
   // Countries without a bounding box are small states: stay on the centroid.
-  if (!Array.isArray(bbox)) return 0.03;
-  const latSpan = bbox[2] - bbox[0];
-  const lonSpan = bbox[3] - bbox[1] < 0 ? bbox[3] - bbox[1] + 360 : bbox[3] - bbox[1];
-  return Math.min(4, Math.max(0.15, 0.12 * Math.min(latSpan, lonSpan)));
+  const spread = Array.isArray(bbox)
+    ? Math.min(4, Math.max(0.15, 0.12 * Math.min(latSpan(bbox), lonSpan(bbox))))
+    : 0.03;
+  // Never farther from the centroid than its nearest border, so the marker stays in the country.
+  const clearance = centroidClearance[country];
+  return typeof clearance === 'number' ? Math.min(spread, 0.9 * clearance) : spread;
 }
 
 /**
@@ -395,6 +408,7 @@ export function mergeIncidents(previous, mentions, now, revoked = new Set()) {
     ...mentions.map(mention => ({
       country: mention.country,
       slug: mention.slug,
+      aliases: [],
       victim: mention.victim,
       kind: mention.kind,
       first: mention.source.publishedAt,
@@ -409,11 +423,23 @@ export function mergeIncidents(previous, mentions, now, revoked = new Set()) {
   }
   const incidents = [];
   for (const [country, rows] of byCountry) {
-    const slugs = [...new Set(rows.map(row => row.slug).filter(Boolean))];
-    const groupOf = new Map(slugs.map(slug => [slug, slugs.find(short => isAcronymOf(short, slug)) ?? slug]));
+    // Spellings join when one is the acronym of the other, or when a kept
+    // incident already merged them under its aliases.
+    const slugs = [...new Set(rows.flatMap(row => (row.slug ? [row.slug, ...row.aliases] : [])))];
+    const parent = new Map(slugs.map(slug => [slug, slug]));
+    const find = slug => (parent.get(slug) === slug ? slug : find(parent.get(slug)));
+    const join = (a, b) => {
+      const [ra, rb] = [find(a), find(b)].sort(compareText);
+      if (ra !== rb) parent.set(rb, ra);
+    };
+    for (const slug of slugs) {
+      const short = slugs.find(candidate => isAcronymOf(candidate, slug));
+      if (short) join(short, slug);
+    }
+    for (const row of rows) for (const alias of row.slug ? row.aliases : []) join(row.slug, alias);
     const groups = new Map();
     for (const row of rows) {
-      const key = row.slug ? groupOf.get(row.slug) : '_country';
+      const key = row.slug ? find(row.slug) : '_country';
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(row);
     }
@@ -440,9 +466,12 @@ export function mergeIncidents(previous, mentions, now, revoked = new Set()) {
         .slice(0, CYBER_INCIDENT_MAX_SOURCES);
       const names = members.filter(member => member.slug === key).map(member => member.victim)
         .sort((a, b) => a.length - b.length || compareText(a, b));
+      const aliases = [...new Set(members.flatMap(member => [member.slug, ...member.aliases]))]
+        .filter(alias => alias && alias !== key).sort(compareText).slice(0, MAX_ALIASES);
       incidents.push({
         id,
         victim: named ? names[0] : null,
+        ...(named && aliases.length > 0 ? { aliases } : {}),
         country,
         kind: members.map(member => member.kind).reduce(betterKind),
         lat: position.lat,
@@ -453,7 +482,8 @@ export function mergeIncidents(previous, mentions, now, revoked = new Set()) {
       });
     }
   }
-  return incidents.sort((a, b) => b.lastReportedAt - a.lastReportedAt || compareText(a.id, b.id));
+  return incidents.sort((a, b) => b.lastReportedAt - a.lastReportedAt || compareText(a.id, b.id))
+    .slice(0, CYBER_INCIDENTS_MAX_INCIDENTS);
 }
 
 async function readJsonKey(url, token, command, key) {
@@ -555,7 +585,7 @@ export function buildCyberIncidentsSeedOptions({ url, token, command = redisComm
     sourceVersion: 'news-digest-llm-v1',
     schemaVersion: 1,
     maxStaleMin: 90,
-    afterPublish: async () => {
+    afterFreshness: async () => {
       await command(url, token, ['SET', CYBER_INCIDENTS_ACTIVATION_KEY, '1']);
     },
   };

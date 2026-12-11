@@ -55,7 +55,7 @@ describe('cyber incident popup', () => {
     const doc = parse(renderCyberIncidentPopup(incident({ id: 'AU:_country', victim: null, kind: 'other' })));
     expect(doc.querySelector('.popup-title')?.textContent).toBe('Reported cyberattacks in Australia');
     expect(doc.querySelector('.popup-badge')?.textContent).toBe('Cyberattack');
-    expect(doc.body.textContent).toContain('These reports name no single organization.');
+    expect(doc.body.textContent).toContain('No single organization is assigned to this marker.');
   });
 
   it('renders hostile feed text as text and drops a link that is not http(s)', () => {

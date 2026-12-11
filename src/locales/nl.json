@@ -772,7 +772,7 @@
           "no2Activity": "Richting van de NO2-activiteit uit Sentinel-5P voor 167 landen en 32 industriële clusters: het laatste venster van 56 dagen tegenover dezelfde data in voorgaande jaren, na een dode band van 10%. Bevat gewijzigde Copernicus Sentinel-gegevens.",
           "reservoirLevels": "Waterniveau van strategische stuwmeren en meren volgens de satellietlidar ICESat-2 van NASA, vergeleken met het gebruikelijke niveau voor de maand. NASA publiceert elke overkomst ongeveer twee maanden na de meting.",
           "techAILabs": "AI-onderzoekslaboratoria van bedrijven, universiteiten, overheid en non-profitorganisaties",
-          "cyberIncidents": "Organisaties en landen die in de afgelopen 7 dagen als aangevallen zijn gemeld, geplaatst in het land van het slachtoffer. Een taalmodel leest het slachtoffer uit nieuwskoppen; elke marker linkt naar de bronnen ervan."
+          "cyberIncidents": "Organisaties en landen die in de afgelopen 7 dagen als aangevallen zijn gerapporteerd, geplaatst op het land van het slachtoffer. Een taalmodel leest het slachtoffer uit nieuwskoppen en samenvattingen; elke markering linkt naar zijn bronnen."
         },
         "notes": {
           "timeAffects": "Beïnvloedt: aardbevingen, weer, protesten, stroomstoringen"
@@ -4116,8 +4116,8 @@
       "firstReported": "Eerste melding",
       "lastReported": "Laatste melding",
       "sources": "Bronkoppen",
-      "countryLevel": "Deze meldingen noemen geen enkele organisatie.",
-      "method": "Een taalmodel las het slachtoffer en aanvaltype uit de bovenstaande koppen. De marker wordt op het land van het slachtoffer geplaatst, niet op een adres."
+      "countryLevel": "Geen enkele organisatie is aan deze markering toegewezen.",
+      "method": "Een taalmodel heeft het slachtoffer en aanvalstype uit deze nieuwskoppen en samenvattingen gelezen. De markering is op het land van het slachtoffer geplaatst, niet op een adres."
     }
   },
   "signals": {
