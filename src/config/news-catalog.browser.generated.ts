@@ -5982,6 +5982,26 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         {
           "name": "Schneier",
           "url": "https://www.schneier.com/feed/"
+        },
+        {
+          "name": "DataBreaches.net",
+          "url": "https://databreaches.net/feed/"
+        },
+        {
+          "name": "The Record",
+          "url": "https://therecord.media/feed"
+        },
+        {
+          "name": "BleepingComputer",
+          "url": "https://www.bleepingcomputer.com/feed/"
+        },
+        {
+          "name": "ACSC Alerts",
+          "url": "https://www.cyber.gov.au/rss/alerts"
+        },
+        {
+          "name": "ACSC Advisories",
+          "url": "https://www.cyber.gov.au/rss/advisories"
         }
       ],
       "policy": [
