@@ -15,13 +15,16 @@
 *Could not find public function for 'accountDeletion/erase:beginConfirmedErase'*
 *Could not find public function for 'accountDeletion/erase:collectAccountExport'*
 *Could not find public function for 'accountDeletion/erase:collectAccountExportPage'*
+*Could not find public function for 'accountDeletion/erase:completePendingResendContactDelete'*
 *Could not find public function for 'accountDeletion/erase:eraseConfirmedUser'*
 *Could not find public function for 'accountDeletion/erase:getDeletionStatusForOperator'*
 *Could not find public function for 'accountDeletion/erase:getExternalEraseSnapshot'*
+*Could not find public function for 'accountDeletion/erase:getPendingResendContactDelete'*
 *Could not find public function for 'accountDeletion/erase:hasDeletionRecord'*
 *Could not find public function for 'accountDeletion/erase:ingestClerkUserDeleted'*
 *Could not find public function for 'accountDeletion/erase:markExternalComplete'*
 *Could not find public function for 'accountDeletion/erase:recordExternalProgress'*
+*Could not find public function for 'accountDeletion/erase:recordResendContactDeleted'*
 *Could not find public function for 'accountDeletion/sideEffects:beginExternalAttempt'*
 *Could not find public function for 'accountDeletion/sideEffects:deleteResendContactForErasure'*
 *Could not find public function for 'accountDeletion/sideEffects:recordExternalFailure'*
@@ -77,6 +80,7 @@
 *Could not find public function for 'apiPlanLimitNotices:recordUsageEvaluation'*
 *Could not find public function for 'apiPlanLimitUsage:listActivePaidEntitlements'*
 *Could not find public function for 'apiPlanLimitUsage:scanApiPlanLimitUsageInternal'*
+*Could not find public function for 'broadcast/audienceExport:_compensateIfErased'*
 *Could not find public function for 'broadcast/audienceExport:exportProLaunchAudience'*
 *Could not find public function for 'broadcast/audienceExport:getPaidEmails'*
 *Could not find public function for 'broadcast/audienceExport:getRegistrationsPage'*

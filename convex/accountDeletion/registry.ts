@@ -238,6 +238,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "No userId index; broadcast pick rows are not the account record",
   },
   {
+    target: "pendingResendContactDeletes",
+    action: "skip",
+    notes: "Ephemeral queue of normalized emails awaiting Resend contact deletion (waitlist erasure and broadcast-race compensation); each row is deleted as soon as deleteResendContactForErasure succeeds so plaintext addresses do not linger in _scheduled_functions",
+  },
+  {
     target: "redis:entitlements",
     action: "delete",
     notes: "entitlements:{env}:{userId}",

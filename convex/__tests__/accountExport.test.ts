@@ -1,6 +1,6 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import {
   installCompanyMonitoringTestEnvironment,
   modules,
@@ -373,6 +373,59 @@ describe("self-serve account export", () => {
     const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
 
     expect(result.tables.resendContacts).toBeUndefined();
+  });
+
+  test("keeps unsubscribed=true in resendContacts even after a later bounce or complaint upgrades the suppression", async () => {
+    const t = makeT();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("registrations", {
+        email: USER_A.email, normalizedEmail: USER_A.email, registeredAt: now - 9_000,
+        proLaunchWave: "wave-2", proLaunchWaveAssignedAt: now - 5_000,
+      });
+    });
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: USER_A.email, reason: "unsubscribe", source: "resend-webhook:contact_unsubscribed",
+    });
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: USER_A.email, reason: "bounce", source: "resend-webhook:email_bounced",
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+    expect(result.tables.resendContacts).toEqual([{
+      provider: "Resend",
+      email: USER_A.email,
+      firstAddedAt: new Date(now - 5_000).toISOString(),
+      unsubscribed: true,
+      broadcasts: [
+        { campaign: "proLaunch", wave: "wave-2", addedAt: new Date(now - 5_000).toISOString() },
+      ],
+    }]);
+  });
+
+  test("reports unsubscribed=false when the address only bounced and never unsubscribed", async () => {
+    const t = makeT();
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("registrations", {
+        email: USER_A.email, normalizedEmail: USER_A.email, registeredAt: now - 9_000,
+        proLaunchWave: "wave-2", proLaunchWaveAssignedAt: now - 5_000,
+      });
+    });
+    await t.mutation(internal.emailSuppressions.suppress, {
+      email: USER_A.email, reason: "bounce", source: "resend-webhook:email_bounced",
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+    expect(result.tables.resendContacts).toEqual([{
+      provider: "Resend",
+      email: USER_A.email,
+      firstAddedAt: new Date(now - 5_000).toISOString(),
+      unsubscribed: false,
+      broadcasts: [
+        { campaign: "proLaunch", wave: "wave-2", addedAt: new Date(now - 5_000).toISOString() },
+      ],
+    }]);
   });
 
   test("lists no Resend contact for an address no broadcast wave reached", async () => {

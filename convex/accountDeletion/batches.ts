@@ -18,9 +18,14 @@ import {
   mergeUniqueStrings,
   normalizeVerifiedEmail,
   redactBillingPayload,
-  sha256Hex,
   tombstoneUserId,
 } from "./registry";
+
+function randomTombstoneHex(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 /**
  * Tables the generic personal-delete stepper walks.
@@ -1123,23 +1128,19 @@ export const completeEmailKeyedErasure = internalMutation({
 
     const writes = grants.writes + keyed.writes;
     const done = grants.done && keyed.done;
-    // markExternalComplete clears verifiedEmail, but on this repair path it
-    // already ran. Drop the proof once the sweep finishes so a completed
-    // erasure does not keep the subject's address. A row still in progress
-    // keeps it; markExternalComplete clears it when that row completes.
-    if (done && withProof.status === "complete") {
-      await ctx.db.patch(row._id, { verifiedEmail: undefined });
-    }
     // Delete the Resend contact the broadcast waves created (#12311) unless
-    // the external step already did. A row still in progress is not enough:
-    // an external action already running read its snapshot before this proof
-    // existed, skips Resend, and markExternalComplete then clears the proof.
-    // A second DELETE when the external step also runs is harmless (404).
+    // the external step already recorded a receipt. Keep verifiedEmail on the
+    // deletion row until deleteResendContactForErasure succeeds so the action
+    // reads it by deletionId without putting plaintext email into
+    // _scheduled_functions args; recordResendContactDeleted scrubs it on
+    // complete rows (and markExternalComplete scrubs it on pending rows).
     if (done && withProof.resendContactDeletedAt === undefined) {
       await ctx.scheduler.runAfter(0,
         internal.accountDeletion.sideEffects.deleteResendContactForErasure,
-        { email, attempt: 0 },
+        { deletionId: row._id, attempt: 0 },
       );
+    } else if (done && withProof.status === "complete") {
+      await ctx.db.patch(row._id, { verifiedEmail: undefined });
     }
     if (!done) {
       await ctx.scheduler.runAfter(
@@ -1193,7 +1194,9 @@ export const eraseWaitlistEmail = internalMutation({
       ? await eraseEmailKeyedRows(ctx, {
         email,
         userId: undefined,
-        refereeTombstone: tombstoneUserId(await sha256Hex(email)),
+        // Random per-erasure tombstone rather than unsalted sha256(email) so
+        // referral credits cannot be reversed against a leaked email list.
+        refereeTombstone: tombstoneUserId(randomTombstoneHex()),
       }, remaining)
       : { writes: 0, done: false };
     const writes = invites.length + keyed.writes;
@@ -1203,9 +1206,14 @@ export const eraseWaitlistEmail = internalMutation({
         internal.accountDeletion.batches.eraseWaitlistEmail, { verifiedEmail: email });
       return { status: "continuing" as const, writes };
     }
+    const queueId = await ctx.db.insert("pendingResendContactDeletes", {
+      normalizedEmail: email,
+      source: "waitlist_erasure",
+      createdAt: Date.now(),
+    });
     await ctx.scheduler.runAfter(0,
       internal.accountDeletion.sideEffects.deleteResendContactForErasure,
-      { email, attempt: 0 },
+      { queueId, attempt: 0 },
     );
     return { status: "done" as const, writes };
   },

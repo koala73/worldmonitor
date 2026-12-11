@@ -618,41 +618,43 @@ export const collectAccountExport = internalQuery({
         // unthrottled, and a provider call per download would spend the
         // quota the transactional sends share. Resend reports an unsubscribe
         // to us (resendWebhookHandler), which lands in emailSuppressions.
-        const byAddress = new Map<string, BroadcastStamp[]>();
-        const collect = (address: string | undefined, row: Record<string, unknown>) => {
-          const stamps = broadcastStampsOf(row);
-          if (!address || stamps.length === 0) return;
-          byAddress.set(address, [...(byAddress.get(address) ?? []), ...stamps]);
-        };
+        if (!email) break;
+        const stamps: BroadcastStamp[] = [];
         const user = await ctx.db.query("users")
           .withIndex("by_userId", (q) => q.eq("userId", userId)).first();
         // A wave stamp belongs to the address the user row had when the wave
         // ran, and an email change moves normalizedEmail but not the stamps.
         // Attribute them only while the row's address is still the verified
         // one; the users table section lists the stamps either way.
-        if (user && email && user.normalizedEmail === email) collect(email, user);
-        if (email) {
-          for (const row of await ctx.db.query("registrations")
-            .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit)) {
-            collect(row.normalizedEmail, row);
+        if (user && user.normalizedEmail === email) {
+          stamps.push(...broadcastStampsOf(user));
+        }
+        for (const row of await ctx.db.query("registrations")
+          .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", email)).take(limit)) {
+          stamps.push(...broadcastStampsOf(row));
+        }
+        if (stamps.length === 0) break;
+        const uniqueByKey = new Map<string, BroadcastStamp>();
+        for (const stamp of stamps) {
+          const key = `${stamp.campaign}:${stamp.wave}`;
+          const existing = uniqueByKey.get(key);
+          if (!existing || stamp.addedAt < existing.addedAt) {
+            uniqueByKey.set(key, stamp);
           }
         }
-        const contacts: Array<Record<string, unknown>> = [];
-        for (const [address, stamps] of byAddress) {
-          const unique = [...new Map(stamps.map((stamp) => [`${stamp.campaign}:${stamp.wave}`, stamp])).values()]
-            .sort((a, b) => a.addedAt - b.addedAt);
-          const unsubscribed = (await findEmailSuppression(ctx, address))?.reason === "unsubscribe";
-          contacts.push({
-            provider: "Resend",
-            email: address,
-            firstAddedAt: new Date(unique[0]!.addedAt).toISOString(),
-            unsubscribed,
-            broadcasts: unique.map((stamp) => ({
-              campaign: stamp.campaign, wave: stamp.wave, addedAt: new Date(stamp.addedAt).toISOString(),
-            })),
-          });
-        }
-        add("resendContacts", contacts);
+        const unique = [...uniqueByKey.values()].sort((a, b) => a.addedAt - b.addedAt);
+        const suppression = await findEmailSuppression(ctx, email);
+        const unsubscribed =
+          suppression?.reason === "unsubscribe" || suppression?.unsubscribedAt !== undefined;
+        add("resendContacts", [{
+          provider: "Resend",
+          email,
+          firstAddedAt: new Date(unique[0]!.addedAt).toISOString(),
+          unsubscribed,
+          broadcasts: unique.map((stamp) => ({
+            campaign: stamp.campaign, wave: stamp.wave, addedAt: new Date(stamp.addedAt).toISOString(),
+          })),
+        }]);
         break;
       }
     }
@@ -895,6 +897,53 @@ export const recordExternalProgress = internalMutation({
   },
 });
 
+export const recordResendContactDeleted = internalMutation({
+  args: {
+    deletionId: v.id("accountDeletions"),
+    deletedAt: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.deletionId);
+    if (!row) return null;
+    // Works on already-complete rows too (the email-keyed repair path runs
+    // after markExternalComplete). Scrub verifiedEmail on complete rows once
+    // the Resend delete has succeeded so no completed erasure retains the email.
+    await ctx.db.patch(args.deletionId, {
+      resendContactDeletedAt: row.resendContactDeletedAt ?? args.deletedAt,
+      ...(row.status === "complete" ? { verifiedEmail: undefined } : {}),
+      updatedAt: Date.now(),
+    });
+    return null;
+  },
+});
+
+export const getPendingResendContactDelete = internalQuery({
+  args: { queueId: v.id("pendingResendContactDeletes") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      normalizedEmail: v.string(),
+      source: v.string(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.queueId);
+    if (!row) return null;
+    return { normalizedEmail: row.normalizedEmail, source: row.source };
+  },
+});
+
+export const completePendingResendContactDelete = internalMutation({
+  args: { queueId: v.id("pendingResendContactDeletes") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.queueId);
+    if (row) await ctx.db.delete(row._id);
+    return null;
+  },
+});
+
 export const markExternalComplete = internalMutation({
   args: { deletionId: v.id("accountDeletions") },
   returns: eraseResultValidator,
@@ -909,6 +958,13 @@ export const markExternalComplete = internalMutation({
     // A late paid checkout can add a subscription while this action runs.
     // Complete only when every subscription in the current row is cancelled.
     if ((row.dodoSubscriptionIds ?? []).some(id => !row.cancelledDodoSubscriptionIds?.includes(id))) {
+      await scheduleAdvance(ctx, row._id);
+      return { status: "pending", userIdHash: row.userIdHash };
+    }
+    // An operator repair can attach verifiedEmail while runExternalErase is in
+    // flight (having read an earlier snapshot without it). Do not complete and
+    // clear verifiedEmail until the Resend contact delete records its receipt.
+    if (row.verifiedEmail && row.resendContactDeletedAt === undefined) {
       await scheduleAdvance(ctx, row._id);
       return { status: "pending", userIdHash: row.userIdHash };
     }

@@ -1,6 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { internal } from "../_generated/api";
+import { runExternalErase } from "../accountDeletion/sideEffects";
 import { modules, schema } from "./companyMonitoring.helpers";
 
 const { dodoUpdate } = vi.hoisted(() => ({
@@ -236,5 +237,55 @@ describe("external account deletion retry policy", () => {
     expect((await row())?.redisClearedAt).toBeUndefined();
     expect(fetchMock.mock.calls.some(([input]) => isClerkApiUrl(String(input)))).toBe(false);
     expect(await pendingJobs(t)).toHaveLength(0);
+  });
+
+  test("a Convex mutation failure while recording resendContactDeletedAt is retryable, not terminal", async () => {
+    vi.stubEnv("RESEND_API_KEY", "test-resend");
+    fetchMock.mockImplementation((input, init) => {
+      if (hostnameOf(String(input)) === "api.resend.com") {
+        return Promise.resolve(Response.json({ deleted: true }));
+      }
+      return success(input, init);
+    });
+    const recordedFailures: Array<{ lastError: string; retryable: boolean }> = [];
+    const fakeCtx = {
+      runQuery: vi.fn(async () => ({
+        deletionId: "del_1",
+        userId: "user_retry",
+        status: "pending",
+        step: "external",
+        dodoSubscriptionIds: [],
+        cancelledDodoSubscriptionIds: [],
+        keyHashes: [],
+        embedKeyHashes: [],
+        mcpTokenIds: [],
+        redisClearedAt: 1,
+        clerkDeletedAt: 1,
+        verifiedEmail: "alice@example.com",
+        resendContactDeletedAt: undefined,
+      })),
+      runMutation: vi.fn(async (_ref: unknown, args: Record<string, unknown>) => {
+        if ("resendContactDeletedAt" in args) {
+          throw new Error("Documents read from or written to the accountDeletions table changed while this mutation was being run");
+        }
+        if ("retryable" in args) {
+          recordedFailures.push({
+            lastError: String(args.lastError),
+            retryable: Boolean(args.retryable),
+          });
+          return "pending";
+        }
+        return true;
+      }),
+    };
+    const handler = (runExternalErase as unknown as {
+      _handler: (ctx: unknown, args: { deletionId: string }) => Promise<{ status: string }>;
+    })._handler;
+
+    const result = await handler(fakeCtx, { deletionId: "del_1" });
+    expect(result).toEqual({ status: "pending" });
+    expect(recordedFailures).toHaveLength(1);
+    expect(recordedFailures[0]?.retryable).toBe(true);
+    expect(recordedFailures[0]?.lastError).toContain("RESEND_CONTACT_PROGRESS:");
   });
 });

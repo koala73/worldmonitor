@@ -1130,28 +1130,34 @@ export const _markPushingStarted = internalMutation({
  * provides the same CAS guard via the post-load status check.
  */
 /**
- * The row an address was picked from is gone by the time its push is
- * recorded: the person was erased (or changed address) while this worker held
- * the address, so the contact the push just created must not stay (#12311).
- * Erasure deletes the contact itself, but a push can land after that delete.
+ * Compensate for an erasure that landed while a broadcast worker held this
+ * address (#12311). Checks both `registrations` and `users` so an email change
+ * or waitlist removal while the other table still holds the address does not
+ * delete an active contact. When neither table holds the address, enqueues a
+ * `pendingResendContactDeletes` row and schedules `deleteResendContactForErasure`
+ * by `queueId` (avoiding plaintext email in `_scheduled_functions`).
  */
-async function deleteContactOfErasedAddress(ctx: MutationCtx, normalizedEmail: string): Promise<void> {
-  console.warn(`[_markContactPushed] ${maskEmail(normalizedEmail)} has no source row; deleting its Resend contact`);
-  await ctx.scheduler.runAfter(0,
-    internal.accountDeletion.sideEffects.deleteResendContactForErasure,
-    { email: normalizedEmail, attempt: 0 },
-  );
-}
-
-/** A rejected mark cannot tell which table the address came from, so it checks both. */
-async function deleteContactIfAddressUnknown(ctx: MutationCtx, normalizedEmail: string): Promise<void> {
+export async function deleteContactIfAddressUnknown(
+  ctx: MutationCtx,
+  normalizedEmail: string,
+  source: string,
+): Promise<void> {
   const registration = await ctx.db.query("registrations")
     .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", normalizedEmail)).first();
   if (registration) return;
   const user = await ctx.db.query("users")
     .withIndex("by_normalizedEmail", (q) => q.eq("normalizedEmail", normalizedEmail)).first();
   if (user) return;
-  await deleteContactOfErasedAddress(ctx, normalizedEmail);
+  console.warn(`[${source}] ${maskEmail(normalizedEmail)} has no source row; deleting its Resend contact`);
+  const queueId = await ctx.db.insert("pendingResendContactDeletes", {
+    normalizedEmail,
+    source,
+    createdAt: Date.now(),
+  });
+  await ctx.scheduler.runAfter(0,
+    internal.accountDeletion.sideEffects.deleteResendContactForErasure,
+    { queueId, attempt: 0 },
+  );
 }
 
 export const _markContactPushed = internalMutation({
@@ -1162,6 +1168,7 @@ export const _markContactPushed = internalMutation({
     waveLabel: v.string(),
   },
   handler: async (ctx, { contactId, runId, normalizedEmail, waveLabel }) => {
+    const source = `wave-run:${runId}`;
     const contact = await ctx.db.get(contactId);
     if (
       !contact ||
@@ -1172,7 +1179,7 @@ export const _markContactPushed = internalMutation({
       // CAS: no-op if already-pushed/failed/suppressed, runId mismatch, or row deleted.
       // The caller's push still happened: an overlapping worker can re-create
       // a contact erased after the first worker marked it.
-      await deleteContactIfAddressUnknown(ctx, normalizedEmail);
+      await deleteContactIfAddressUnknown(ctx, normalizedEmail, source);
       return { ok: false as const, reason: "not-pending" as const };
     }
     const run = await ctx.db
@@ -1180,7 +1187,7 @@ export const _markContactPushed = internalMutation({
       .withIndex("by_runId", (q) => q.eq("runId", runId))
       .unique();
     if (!run || (run.status !== "pushing" && run.status !== "segment-created")) {
-      await deleteContactIfAddressUnknown(ctx, normalizedEmail);
+      await deleteContactIfAddressUnknown(ctx, normalizedEmail, source);
       return { ok: false as const, reason: "run-not-pushing" as const };
     }
     const now = Date.now();
@@ -1212,7 +1219,9 @@ export const _markContactPushed = internalMutation({
         lastBatchAt: now,
         updatedAt: now,
       });
-      if (campaignStamp === "notFound") await deleteContactOfErasedAddress(ctx, normalizedEmail);
+      if (campaignStamp === "notFound") {
+        await deleteContactIfAddressUnknown(ctx, normalizedEmail, source);
+      }
       return { ok: true as const, stampResult: campaignStamp };
     }
 
@@ -1244,7 +1253,9 @@ export const _markContactPushed = internalMutation({
       lastBatchAt: now,
       updatedAt: now,
     });
-    if (stampResult === "notFound") await deleteContactOfErasedAddress(ctx, normalizedEmail);
+    if (stampResult === "notFound") {
+      await deleteContactIfAddressUnknown(ctx, normalizedEmail, source);
+    }
     return { ok: true as const, stampResult };
   },
 });

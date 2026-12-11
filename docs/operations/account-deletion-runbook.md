@@ -91,9 +91,11 @@ uses the address: erase that account instead.
 
 `done` means the Resend delete is scheduled, not that Resend accepted it. If the
 delete fails permanently or runs out of retries, the action logs
-`account_deletion_resend_contact_failed` and the contact stays. Check the logs for
-that entry, fix the cause, then re-run `eraseWaitlistEmail` with the same address
-to schedule the delete again.
+`account_deletion_resend_contact_failed` (with `queueId`, never the address) and
+the contact stays. Check the logs for that entry, fix the cause, then either
+re-run `accountDeletion/sideEffects:deleteResendContactForErasure` with
+`{"queueId":"<id>","attempt":0}` (which deletes the queue row on success) or
+re-run `eraseWaitlistEmail` with the verified address.
 
 If the row is `failed`, inspect `lastError` **with that command first**, correct the
 provider configuration or failure, then re-run `eraseConfirmedUser` to resume from
