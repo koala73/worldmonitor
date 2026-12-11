@@ -70,6 +70,8 @@ describe('Epoch datacenter locations', () => {
       ['dc-208', { lat: 36.6863, lon: -78.377 }, 2], // Microsoft Boydton, VA, not off Yucatán
       ['dc-69', { lat: 33.0152, lon: -96.7648 }, 0.5], // 1000 Coit Rd, Plano, not West Texas
       ['dc-27', { lat: 35.0601, lon: -90.1564 }, 0.5], // xAI Colossus, 3231 Paul R Lowry Rd, Memphis
+      // Nebius ISEG2: Verne Global campus, Ásbrú (Keflavík). Epoch's "Netherlands" is TOP500's registered country.
+      ['dc-98', { lat: 63.977, lon: -22.5759 }, 0.5],
     ];
     for (const [id, site, maxKm] of cases) {
       const km = haversineKm(byId[id], site);
