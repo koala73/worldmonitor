@@ -470,6 +470,47 @@ describe('resolvePipelineRoutes with sections of a multi-segment route', () => {
   });
 });
 
+describe('resolvePipelineRoutes with a section shared by two curated routes', () => {
+  // Druzhba north and south both start on the Kuibyshev-Unecha-Mozyr trunk (#12322).
+  const straight: Array<[number, number]> = [[0, 0], [9, 9]];
+  const TRUNK: Array<[number, number]> = [[0, 0], [1, 2], [2, 2]];
+  const NORTH: Array<[number, number]> = [[2, 2], [3, 4], [4, 4]];
+  const SOUTH: Array<[number, number]> = [[2, 2], [3, 0], [4, 0]];
+  const routeSet: PipelineRouteSet = {
+    routes: {
+      north: { accuracy: 'high', lines: [NORTH, TRUNK], sections: { trunk: { start: 1, end: 2, accuracy: 'high' } } },
+      south: { accuracy: 'high', lines: [SOUTH, TRUNK], sections: { trunk: { start: 1, end: 2, accuracy: 'high' } } },
+    },
+    duplicates: { trunk: 'north' },
+  };
+  const draw = (badges: Record<string, string>) =>
+    resolvePipelineRoutes(Object.entries(badges).map(([id, badge]) => ({ id, badge, points: straight })), routeSet)
+      .map((p) => [p.id, p.badge, p.points]);
+
+  test('a section in the state of both routes stays part of each', () => {
+    assert.deepEqual(draw({ north: 'flowing', south: 'flowing', trunk: 'flowing' }), [
+      ['north', 'flowing', NORTH], ['north', 'flowing', TRUNK],
+      ['south', 'flowing', SOUTH], ['south', 'flowing', TRUNK],
+    ]);
+  });
+
+  test('a section split from the route it duplicates is skipped by the other route too', () => {
+    assert.deepEqual(draw({ north: 'offline', south: 'flowing', trunk: 'flowing' }), [
+      ['north', 'offline', NORTH],
+      ['south', 'flowing', SOUTH],
+      ['trunk', 'flowing', TRUNK],
+    ]);
+  });
+
+  test('a section split from the other route only is drawn on its own as well', () => {
+    assert.deepEqual(draw({ north: 'flowing', south: 'offline', trunk: 'flowing' }), [
+      ['north', 'flowing', NORTH],
+      ['south', 'offline', SOUTH],
+      ['trunk', 'flowing', TRUNK],
+    ]);
+  });
+});
+
 describe('shipped multi-segment routes with sections in their own state', () => {
   const load = (path: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, path), 'utf8'));
   const routeSet: PipelineRouteSet = { routes: {}, duplicates: {} };
@@ -505,6 +546,16 @@ describe('shipped multi-segment routes with sections in their own state', () => 
       const ownerKeys = segmentKeys(drawn.filter((p) => p.id === ownerId).map((p) => p.points));
       assert.ok(ownerKeys.size > 0, `${ownerId} still draws its other sections`);
       for (const key of segmentKeys(own.map((p) => p.points))) assert.ok(!ownerKeys.has(key), `${ownerId} still draws ${sectionId} segment ${key}`);
+    }
+  });
+
+  test('no route that marks a section draws its segments once the section is drawn under its own id', () => {
+    const drawnIds = new Set(drawn.map((p) => p.id));
+    const marked = Object.entries(routeSet.routes).flatMap(([routeId, r]) => Object.keys(r.sections ?? {}).filter((id) => drawnIds.has(id)).map((id) => [id, routeId] as const));
+    assert.ok(marked.some(([id, routeId]) => id === 'druzhba-oil-pipeline-kuibyshev-unecha-mozyr-1-ru' && routeId === 'druzhba-south'), 'druzhba-south marks the trunk it shares with druzhba-north');
+    for (const [sectionId, routeId] of marked) {
+      const own = segmentKeys(drawn.filter((p) => p.id === sectionId).map((p) => p.points));
+      for (const key of segmentKeys(drawn.filter((p) => p.id === routeId).map((p) => p.points))) assert.ok(!own.has(key), `${routeId} also draws ${sectionId} segment ${key}`);
     }
   });
 

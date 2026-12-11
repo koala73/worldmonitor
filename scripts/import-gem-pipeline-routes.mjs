@@ -773,18 +773,20 @@ export function matchRoutes(features, registry, overrides = {}) {
   // the same project. With routes both would draw on identical geometry, so the GEM copy is
   // recorded as a duplicate of the curated entry (whose route was published) and the map draws
   // only the curated one. A GEM segment that is part of a curated multi-segment route (one
-  // Druzhba section, say) is treated the same way: the curated route already draws it.
-  /** @type {Map<string, string>} */
-  const curatedOwner = new Map();
+  // Druzhba section, say) is treated the same way: the curated route already draws it. A
+  // project several curated routes list (the trunk Druzhba north and south share) is recorded
+  // as a duplicate of the first of them.
+  /** @type {Map<string, string[]>} ProjectID -> curated routes that list it, in registry order */
+  const curatedOwners = new Map();
   for (const entry of registry) {
     const ids = overrideSpec(overrides[entry.id], entry.id)?.projects;
     if (!ids || !routes[entry.id]) continue;
-    for (const pid of ids) if (!curatedOwner.has(pid)) curatedOwner.set(pid, entry.id);
+    for (const pid of ids) curatedOwners.set(pid, [...(curatedOwners.get(pid) ?? []), entry.id]);
   }
   /** @type {Record<string, string>} */
   const duplicates = {};
   for (const [id, pid] of nameMatchedProject) {
-    const owner = curatedOwner.get(pid);
+    const owner = curatedOwners.get(pid)?.[0];
     if (!owner || owner === id) continue;
     duplicates[id] = owner;
     if (routes[id]) {
@@ -802,13 +804,18 @@ export function matchRoutes(features, registry, overrides = {}) {
     const pid = /** @type {string} */ (nameMatchedProject.get(id));
     duplicatesPerProject.set(pid, (duplicatesPerProject.get(pid) ?? 0) + 1);
   }
-  for (const [id, owner] of Object.entries(duplicates)) {
+  // A section is marked on every curated route that lists its project, so each of them can
+  // skip its lines when the map draws the section on its own.
+  for (const id of Object.keys(duplicates)) {
     const pid = /** @type {string} */ (nameMatchedProject.get(id));
-    const projects = overrideSpec(overrides[owner], owner)?.projects ?? [];
-    if (projects.length < 2 || duplicatesPerProject.get(pid) !== 1) continue;
-    const sections = sectionsByOwner.get(owner) ?? new Map();
-    sections.set(id, pid);
-    sectionsByOwner.set(owner, sections);
+    if (duplicatesPerProject.get(pid) !== 1) continue;
+    for (const owner of curatedOwners.get(pid) ?? []) {
+      const projects = overrideSpec(overrides[owner], owner)?.projects ?? [];
+      if (projects.length < 2) continue;
+      const sections = sectionsByOwner.get(owner) ?? new Map();
+      sections.set(id, pid);
+      sectionsByOwner.set(owner, sections);
+    }
   }
   const featuresOf = (/** @type {string[]} */ pids) => pids.flatMap((pid) => byProject.get(pid) ?? []);
   for (const [owner, sections] of sectionsByOwner) {
