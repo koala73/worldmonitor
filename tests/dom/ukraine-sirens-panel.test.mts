@@ -42,10 +42,10 @@ describe('UkraineSirensPanel', () => {
       totalMonitoredOblasts: 24,
     });
 
-    expect(panel.content.querySelector('.oref-unavailable')).not.toBeNull();
-    expect(panel.content.querySelector('.oref-ok')).toBeNull();
-    expect(panel.content.textContent).toContain('components.ukraineSirens.unavailable');
-    expect(panel.content.textContent).toContain('components.ukraineSirens.reasonFrozen');
+    expect(document.body.querySelector('.oref-unavailable')).not.toBeNull();
+    expect(document.body.querySelector('.oref-ok')).toBeNull();
+    expect(document.body.textContent).toContain('components.ukraineSirens.unavailable');
+    expect(document.body.textContent).toContain('components.ukraineSirens.reasonFrozen');
     panel.destroy();
   });
 
@@ -66,10 +66,10 @@ describe('UkraineSirensPanel', () => {
       totalMonitoredOblasts: 24,
     });
 
-    expect(panel.content.querySelector('.oref-danger')).not.toBeNull();
-    expect(panel.content.textContent).toContain('Dnipropetrovsk oblast');
-    expect(panel.content.textContent).toContain('Kyiv');
-    expect(panel.content.querySelector('.ukraine-held-badge')?.textContent).toBe('components.ukraineSirens.clearing');
+    expect(document.body.querySelector('.oref-danger')).not.toBeNull();
+    expect(document.body.textContent).toContain('Dnipropetrovsk oblast');
+    expect(document.body.textContent).toContain('Kyiv');
+    expect(document.body.querySelector('.ukraine-held-badge')?.textContent).toBe('components.ukraineSirens.clearing');
     panel.destroy();
   });
 
@@ -87,8 +87,8 @@ describe('UkraineSirensPanel', () => {
       totalMonitoredOblasts: 24,
     });
 
-    expect(panel.content.querySelector('.oref-ok')).not.toBeNull();
-    expect(panel.content.querySelector('.oref-unavailable')).toBeNull();
+    expect(document.body.querySelector('.oref-ok')).not.toBeNull();
+    expect(document.body.querySelector('.oref-unavailable')).toBeNull();
     panel.destroy();
   });
 });
