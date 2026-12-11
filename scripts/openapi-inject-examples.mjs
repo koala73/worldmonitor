@@ -223,6 +223,11 @@ function isCuratedOmission(key, context = {}) {
 function overrideStringExample(key, context = {}) {
   const where = `${context.operationId ?? ''} ${context.path ?? ''}`.toLowerCase();
   if (key === 'jmespath') return 'keys(@)';
+  // LookupSanctionEntity: authority is validated against US/EU/UK/UN/CA; the
+  // generic "example" placeholder returns zero matches.
+  if (key === 'authority' && (where.includes('lookupsanctionentity') || where.includes('lookup-sanction-entity'))) {
+    return 'US';
+  }
   // Shipping v2 webhooks: eventType is a registry key (shared/event-triggers.json)
   // and countries holds monitored ISO2 codes; the heuristic's "all" / "example"
   // are rejected by registerWebhook.

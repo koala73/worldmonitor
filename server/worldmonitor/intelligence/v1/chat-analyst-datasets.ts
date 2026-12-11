@@ -712,6 +712,9 @@ export function buildInternetOutages(outages: unknown, anomalies: unknown, ddos:
 const SANCTIONS_LISTS: Readonly<Record<string, string>> = {
   SDN: 'US OFAC SDN list',
   CONSOLIDATED: 'US OFAC consolidated list',
+  'eu-fsf': 'EU financial sanctions list',
+  'uk-fcdo': 'UK FCDO sanctions list',
+  'un-sc': 'UN Security Council sanctions list',
   'sema-ca': 'Canada sanctions list',
   'CSL-EL': 'US Entity List',
   'CSL-DPL': 'US Denied Persons List',

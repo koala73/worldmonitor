@@ -2910,7 +2910,7 @@
       "footer": {
         "updated": "Aktualizováno {{time}}",
         "dataset": "datová sada {{date}}",
-        "source": "Zdroj: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Zdroj: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} nových",

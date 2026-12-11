@@ -2910,7 +2910,7 @@
       "footer": {
         "updated": "Обновлено {{time}}",
         "dataset": "набор данных {{date}}",
-        "source": "Источник: Управление иностранных активов · GAC SEMA"
+        "source": "Источник: Управление иностранных активов · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} новое",

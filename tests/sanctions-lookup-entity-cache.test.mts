@@ -31,8 +31,8 @@ function installIndex(t: test.TestContext, raw: unknown = index, fail = false) {
   return requests;
 }
 
-async function lookup(q: string, maxResults = 10) {
-  return lookupSanctionEntity({} as never, { q, maxResults });
+async function lookup(q: string, maxResults = 10, authority = '') {
+  return lookupSanctionEntity({} as never, { q, maxResults, authority });
 }
 
 test('REST screens aliases and IMO against the index and never calls OpenSanctions', async t => {
@@ -86,4 +86,25 @@ test('REST Redis failure never makes a provider request', async t => {
 test('REST empty index reports unavailable source coverage', async t => {
   installIndex(t, []);
   assert.equal((await lookup('Test Person')).source, 'unavailable');
+});
+
+test('REST returns authorities and filters by issuing authority', async t => {
+  const multi = [
+    { id: 'SDN:10', name: 'Ivan Petrov', et: 'individual', cc: ['RU'], pr: ['RUSSIA-EO14024', 'EU-RUS', 'UN-TALIBAN'], sl: ['SDN', 'eu-fsf', 'un-sc'] },
+    { id: 'uk-fcdo:RUS9', name: 'Ivan Petrov Shipping', et: 'entity', cc: ['RU'], pr: ['UK-RUSSIA'], sl: ['uk-fcdo'] },
+  ];
+  installIndex(t, multi);
+  const all = await lookup('Ivan Petrov');
+  assert.equal(all.total, 2);
+  assert.deepEqual(all.results[0]?.authorities, ['US', 'EU', 'UN']);
+  assert.deepEqual(all.results[0]?.sourceLists, ['SDN', 'eu-fsf', 'un-sc']);
+
+  const euOnly = await lookup('Ivan Petrov', 10, 'EU');
+  assert.equal(euOnly.total, 1);
+  assert.equal(euOnly.results[0]?.id, 'SDN:10');
+
+  const ukOnly = await lookup('Ivan Petrov', 10, 'uk');
+  assert.equal(ukOnly.total, 1);
+  assert.equal(ukOnly.results[0]?.id, 'uk-fcdo:RUS9');
+  assert.deepEqual(ukOnly.results[0]?.authorities, ['UK']);
 });

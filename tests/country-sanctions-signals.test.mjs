@@ -6,6 +6,9 @@ import vm from 'node:vm';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { projectCountrySanctions, MAX_COUNTRY_SANCTIONS_BYTES } from '../shared/country-sanctions-signals.mjs';
 import { mergeSanctionEntries, semaTargetCountry, parseSemaXml, SEMA_SOURCE, SEMA_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION, sanctionsListContentMeta } from '../scripts/_sema-sanctions.mjs';
+import { EU_SOURCE, EU_TIMEOUT_MS } from '../scripts/_eu-sanctions.mjs';
+import { UK_SOURCE, UK_TIMEOUT_MS } from '../scripts/_uk-sanctions.mjs';
+import { UN_SOURCE, UN_TIMEOUT_MS } from '../scripts/_un-sanctions.mjs';
 import { CSL_ROW_ID, CSL_SOURCES, CSL_TIMEOUT_MS } from '../scripts/_csl-sanctions.mjs';
 import { URP_ROW_ID, URP_SOURCES } from '../scripts/_us-restricted-sanctions.mjs';
 import { buildSanctionsChanges } from '../scripts/_sanctions-changes.mjs';
@@ -24,27 +27,50 @@ const record = (source, id, codes, effectiveAt = now - 100 * 86400000) => ({
   isNew: false, _aliases: [], _identifiers: [],
 });
 
-async function produce({ previousState = { entryIds: ['SDN:1', 'CONSOLIDATED:1', 'sema-ca:iran:1-part-2:1'], observedAt: String(previousAt) },
+async function produce({ previousState = { entryIds: ['SDN:1', 'CONSOLIDATED:1', `${EU_SOURCE}:1`, `${UK_SOURCE}:1`, `${UN_SOURCE}:1`, 'sema-ca:iran:1-part-2:1'], observedAt: String(previousAt) },
   rows = { SDN: [record('SDN', 1, ['IR'], now), record('SDN', 2, ['IR', 'US'])],
     CONSOLIDATED: [record('CONSOLIDATED', 1, ['US'])], [SEMA_SOURCE]: [record(SEMA_SOURCE, 1, ['CA'])] },
   failures = [], stored = null, at = now, quarantined = [],
-  publications = { SDN: now - 86400000, CONSOLIDATED: now - 86400000, [SEMA_SOURCE]: now - 2 * 86400000 } } = {}) {
+  publications = { SDN: now - 86400000, CONSOLIDATED: now - 86400000, [EU_SOURCE]: now - 86400000, [UK_SOURCE]: now - 86400000, [UN_SOURCE]: now - 86400000, [SEMA_SOURCE]: now - 2 * 86400000 } } = {}) {
+  const fullRows = {
+    [EU_SOURCE]: [record(EU_SOURCE, 1, [])],
+    [UK_SOURCE]: [record(UK_SOURCE, 1, [])],
+    [UN_SOURCE]: [record(UN_SOURCE, 1, [])],
+    ...rows,
+  };
+  const defaultPub = Object.values(publications).every(v => v === 0) ? 0 : now - 86400000;
+  const fullPublications = {
+    [EU_SOURCE]: defaultPub,
+    [UK_SOURCE]: defaultPub,
+    [UN_SOURCE]: defaultPub,
+    ...publications,
+  };
   let options;
   const context = vm.createContext({
     console: { log() {}, warn() {} }, Buffer, gzipSync, gunzipSync, COUNTRY_NAME_TO_ISO2, normalizeCountryToken,
     Date: class extends Date { static now() { return at; } },
-    SEMA_SOURCE, SEMA_TIMEOUT_MS, CSL_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION, SANCTIONS_MAX_CONTENT_AGE_MIN: 43200, projectCountrySanctions,
+    SEMA_SOURCE, SEMA_TIMEOUT_MS, EU_SOURCE, EU_TIMEOUT_MS, UK_SOURCE, UK_TIMEOUT_MS, UN_SOURCE, UN_TIMEOUT_MS,
+    CSL_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION, SANCTIONS_MAX_CONTENT_AGE_MIN: 43200, projectCountrySanctions,
     mergeSanctionEntries, semaTargetCountry, sanctionsListContentMeta, buildSanctionsChanges,
     verifySeedKey: async () => previousState,
     readSeedSnapshot: async key => key === 'sanctions:source-snapshots:v1' ? stored : null,
     readExistingSeedMetaStrict: async () => null,
     fetchSource: async ({ label }) => {
       if (failures.includes(label)) throw new Error('Fixture unavailable');
-      return { entries: rows[label], datasetDate: publications[label] };
+      return { entries: fullRows[label], datasetDate: fullPublications[label] };
     },
+    ingestEuEntries: async () => failures.includes(EU_SOURCE)
+      ? { records: [], publishedAtMs: 0, error: 'EU_INGEST_FAILED' }
+      : { records: fullRows[EU_SOURCE], publishedAtMs: fullPublications[EU_SOURCE], error: null },
+    ingestUkEntries: async () => failures.includes(UK_SOURCE)
+      ? { records: [], publishedAtMs: 0, error: 'UK_INGEST_FAILED' }
+      : { records: fullRows[UK_SOURCE], publishedAtMs: fullPublications[UK_SOURCE], error: null },
+    ingestUnEntries: async () => failures.includes(UN_SOURCE)
+      ? { records: [], publishedAtMs: 0, error: 'UN_INGEST_FAILED' }
+      : { records: fullRows[UN_SOURCE], publishedAtMs: fullPublications[UN_SOURCE], error: null },
     ingestSemaEntries: async () => failures.includes(SEMA_SOURCE)
       ? { records: [], error: 'SEMA_INGEST_FAILED' }
-      : { records: rows[SEMA_SOURCE], quarantined, publishedAtMs: publications[SEMA_SOURCE], error: null },
+      : { records: fullRows[SEMA_SOURCE], quarantined, publishedAtMs: fullPublications[SEMA_SOURCE], error: null },
     CSL_SOURCES, CSL_ROW_ID, ingestCslEntries: async () => ({ lists: {}, error: 'CSL_FIXTURE_OFF' }),
     URP_SOURCES, URP_ROW_ID, ingestUsRestrictedEntries: async () => ({ lists: {}, error: 'URP_FIXTURE_OFF' }),
     runSeed: (_d, _r, _k, _f, value) => { options = value; },
@@ -114,7 +140,7 @@ describe('country sanctions producer projection', () => {
     assert.equal(project(data, 'IR').sanctionsDesignations, 0);
     assert.deepEqual(data.regulationTargets, [{ countryCode: 'IR', countryName: 'Iran', entryCount: 1,
       newEntryCount: 1, vesselCount: 0, aircraftCount: 0 }]);
-    assert.equal(data.unattributed.entryCount, 1, 'a target alone does not establish country attribution');
+    assert.equal(data.unattributed.entryCount, 4, 'a target alone does not establish country attribution');
     assert.equal(JSON.stringify(data).includes('_targetCountry'), false);
   });
 
@@ -321,6 +347,7 @@ describe('country sanctions producer projection', () => {
     ofac._identifiers = ['IMO:1234567'];
     sema._identifiers = ['IMO:1234567'];
     const { data } = await produce({
+      failures: [EU_SOURCE, UK_SOURCE, UN_SOURCE],
       rows: { SDN: [ofac, record('SDN', 2, ['IR', 'US'])],
         CONSOLIDATED: [record('CONSOLIDATED', 1, ['IR', 'US'])], [SEMA_SOURCE]: [sema] },
     });
@@ -342,11 +369,11 @@ describe('country sanctions producer projection', () => {
     const maximum = Number.MAX_SAFE_INTEGER;
     data.totalCount = maximum;
     data._state.cohort.totalCount = maximum;
-    for (const counts of [[maximum - 2, 1, 1], [maximum, maximum, maximum]]) {
+    for (const counts of [[maximum - 5, 1, 1, 1, 1, 1], [maximum, maximum, maximum, maximum, maximum, maximum]]) {
       for (const [index, health] of Object.values(data._state.sourceHealth).entries()) health.recordCount = counts[index];
       assert.equal(project(data, 'IR').state, 'observed');
     }
-    const counts = [maximum - 3, 1, 1];
+    const counts = [maximum - 6, 1, 1, 1, 1, 1];
     for (const [index, health] of Object.values(data._state.sourceHealth).entries()) health.recordCount = counts[index];
     assert.equal(project(data, 'IR').state, 'unavailable');
   });
@@ -369,7 +396,7 @@ describe('country sanctions producer projection', () => {
   it('does not promote expired or absent sources to zero', async () => {
     const fresh = await produce();
     const stored = { version: 1, encoding: 'gzip-base64', data: gzipSync(JSON.stringify(fresh.producerData._sourceSnapshots)).toString('base64') };
-    const { data } = await produce({ failures: ['SDN', 'CONSOLIDATED', SEMA_SOURCE], stored, at: now + 48 * 3600000 });
+    const { data } = await produce({ failures: ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE], stored, at: now + 48 * 3600000 });
     const result = project(data, 'IR');
     assert.equal(result.state, 'unavailable');
     assert.equal(result.sanctionsDesignations, null);
@@ -476,7 +503,7 @@ describe('country sanctions producer projection', () => {
     // CSL is switched off in this harness, so its snapshots are null.
     for (const snapshot of Object.values(snapshots).filter(Boolean)) delete snapshot.quarantinedCount;
     const stored = { version: 1, encoding: 'gzip-base64', data: gzipSync(JSON.stringify(snapshots)).toString('base64') };
-    const retained = await produce({ failures: ['SDN', 'CONSOLIDATED', SEMA_SOURCE], stored,
+    const retained = await produce({ failures: ['SDN', 'CONSOLIDATED', EU_SOURCE, UK_SOURCE, UN_SOURCE, SEMA_SOURCE], stored,
       at: now + 6 * 3600000, previousState: fresh.producerData._state });
     const result = project(retained.data, 'IR');
     assert.equal(result.state, 'observed');

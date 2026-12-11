@@ -2963,7 +2963,7 @@
       "footer": {
         "updated": "Ažurirano {{time}}",
         "dataset": "skup podataka {{date}}",
-        "source": "Izvor: Ured za nadzor inozemne imovine · GAC SEMA"
+        "source": "Izvor: Ured za nadzor inozemne imovine · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} novo",
