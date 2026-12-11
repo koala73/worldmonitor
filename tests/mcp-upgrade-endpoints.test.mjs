@@ -659,6 +659,22 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
     assert.equal(limited.checkoutEvents[0].reason, 'mcp_upgrade_checkout_rate_limited');
     assert.equal(limited.checkoutEvents[0].surface, 'refusal');
 
+    // 4b. Fail-closed rate limiter outage (503) maps to unavailable, not rate-limited
+    const limiterOutage = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      checkRateLimit: async () => Response.json({ error: 'SERVICE_UNAVAILABLE' }, { status: 503 }),
+    });
+    const rLimiterOutage = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout?utm_content=refusal', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt' },
+      }),
+      limiterOutage.deps,
+    );
+    assert.equal(rLimiterOutage.status, 503);
+    assert.equal(limiterOutage.checkoutEvents[0].reason, 'mcp_upgrade_checkout_unavailable');
+    assert.equal(limiterOutage.checkoutEvents[0].surface, 'refusal');
+
     // 5. Upstream unavailable (503)
     const unavail = makeCheckoutDeps({
       redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],

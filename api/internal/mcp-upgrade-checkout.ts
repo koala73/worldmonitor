@@ -69,6 +69,10 @@ function idempotencyReason(kind: string): RequestReason {
   }
 }
 
+function rateLimitReason(status: number): RequestReason {
+  return status === 429 ? 'mcp_upgrade_checkout_rate_limited' : 'mcp_upgrade_checkout_unavailable';
+}
+
 export interface UpgradeCheckoutDeps extends McpUpgradeEligibilityDeps {
   validateBearerToken: (token: string) => Promise<SessionResult>;
   verifySessionActive: (sessionId: string, userId: string) => Promise<ClerkSessionCheck>;
@@ -190,7 +194,7 @@ export async function mcpUpgradeCheckoutHandler(
     ctx,
   });
   if (userLimited) {
-    recordCheckoutEvent(userLimited.status, 'mcp_upgrade_checkout_rate_limited', { userId: session.userId });
+    recordCheckoutEvent(userLimited.status, rateLimitReason(userLimited.status), { userId: session.userId });
     return userLimited;
   }
 
@@ -202,7 +206,7 @@ export async function mcpUpgradeCheckoutHandler(
     ctx,
   });
   if (ipLimited) {
-    recordCheckoutEvent(ipLimited.status, 'mcp_upgrade_checkout_rate_limited', { userId: session.userId });
+    recordCheckoutEvent(ipLimited.status, rateLimitReason(ipLimited.status), { userId: session.userId });
     return ipLimited;
   }
 
