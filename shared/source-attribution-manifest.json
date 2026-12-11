@@ -1383,7 +1383,8 @@
         {
           "path": "scripts/lib/ioda-connectivity.mjs"
         }
-      ]
+      ],
+      "catalogActive": false
     },
     {
       "host": "api.mercadopublico.cl",

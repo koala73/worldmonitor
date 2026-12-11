@@ -696,6 +696,7 @@ const PROVIDER_OVERRIDES = {
     license: 'Unconfirmed, reviewed 2026-12-11. No data-use terms found on ioda.inetintel.cc.gatech.edu or the API. API responses state "Copyright (c) 2021-2025 Georgia Tech Research Corporation. All Rights Reserved." The API software license (github.com/InetIntel/ioda-api) permits academic research and education use only and names Georgia Tech Office of Technology Licensing for other uses. Commercial display needs written permission (#12367).',
     attribution: 'IODA, Internet Intelligence Lab, Georgia Tech. https://ioda.inetintel.cc.gatech.edu/',
     status: 'terms-review',
+    catalogActive: false,
   },
   '511.alberta.ca': {
     provider: 'Alberta 511',
@@ -1423,6 +1424,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // #12060: identify Insee as the publisher of the French monthly retail food prices.
   // 2026-12-11 (#12367): add IODA (api.ioda.inetintel.cc.gatech.edu) as the
   // country-reachability publisher; data-use terms unconfirmed, terms-review.
+  // Its seeder is planned, not provisioned, so the row stays catalogActive: false.
   sha256: '114456d159e8c04778bf2c7658e95b63b4c73646b359b2472300505ff0e98291',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
