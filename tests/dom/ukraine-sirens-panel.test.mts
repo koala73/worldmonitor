@@ -11,6 +11,8 @@ vi.mock('@/components/Panel', () => ({
     setNewBadge(n: number) { this.newBadge = n; }
     clearNewBadge() { this.newBadge = 0; }
     setSafeContent(value: unknown) { this.content.innerHTML = String(value); }
+    show() { /* no-op */ }
+    hide() { /* no-op */ }
     destroy() { this.element.remove(); }
   },
 }));
@@ -90,5 +92,26 @@ describe('UkraineSirensPanel', () => {
     expect(document.body.querySelector('.oref-ok')).not.toBeNull();
     expect(document.body.querySelector('.oref-unavailable')).toBeNull();
     panel.destroy();
+  });
+
+  it('invokes lifecycle handlers on fetchData, hide, show, and destroy', async () => {
+    const panel = new UkraineSirensPanel();
+    const onFetch = vi.fn().mockResolvedValue(undefined);
+    const onHide = vi.fn();
+    const onShow = vi.fn();
+    const onDestroy = vi.fn();
+    panel.setLifecycleHandlers({ onFetch, onHide, onShow, onDestroy });
+
+    await panel.fetchData();
+    expect(onFetch).toHaveBeenCalledTimes(1);
+
+    panel.hide();
+    expect(onHide).toHaveBeenCalledTimes(1);
+
+    panel.show();
+    expect(onShow).toHaveBeenCalledTimes(1);
+
+    panel.destroy();
+    expect(onDestroy).toHaveBeenCalledTimes(1);
   });
 });

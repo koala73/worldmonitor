@@ -4762,7 +4762,12 @@ export class PanelLayoutManager implements AppModule {
       () => import('@/components/UkraineSirensPanel'),
       'UkraineSirensPanel',
       (panel) => {
-        panel.setOnDestroyHandler(() => { this.callbacks.stopUkraineAlerts?.(); });
+        panel.setLifecycleHandlers({
+          onFetch: () => this.callbacks.loadUkraineAlerts?.() ?? Promise.resolve(),
+          onShow: () => { void this.callbacks.loadUkraineAlerts?.(); },
+          onHide: () => { this.callbacks.stopUkraineAlerts?.(); },
+          onDestroy: () => { this.callbacks.stopUkraineAlerts?.(); },
+        });
         void this.callbacks.loadUkraineAlerts?.();
       },
       _lockPanels ? [t('premium.features.ukraineSirens1'), t('premium.features.ukraineSirens2')] : undefined,

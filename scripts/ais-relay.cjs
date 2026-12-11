@@ -3255,10 +3255,12 @@ async function startOrefPollLoop() {
 // ─────────────────────────────────────────────────────────────
 const UKRAINE_ALERTS_URL = 'https://ubilling.net.ua/aerialalerts/';
 const UKRAINE_ALERTS_REDIS_KEY = 'alerts:ukraine:v1';
+const UKRAINE_ALERTS_STATE_KEY = 'relay:ukraine-alerts:state:v1';
 const UKRAINE_ALERTS_META_KEY = 'seed-meta:alerts:ukraine';
 const UKRAINE_ALERTS_POLL_INTERVAL_MS = 15_000;
 const UKRAINE_ALERTS_HEARTBEAT_MS = 60_000;
 const UKRAINE_ALERTS_TTL_SECONDS = 600;
+const UKRAINE_ALERTS_STATE_TTL_SECONDS = 604800;
 
 const ukraineAlertsState = {
   reconciled: null,
@@ -3325,6 +3327,13 @@ async function pollUkraineAlerts() {
     if (ok) {
       ukraineAlertsState.lastPersistedSig = sig;
       ukraineAlertsState.lastPersistedAt = nowMs;
+      // Persist 24h freeze clocks and 90s clearing holds in 7-day relay state
+      // so outages >10m or restarts never erase freeze history or active holds.
+      await upstashSet(UKRAINE_ALERTS_STATE_KEY, {
+        lastActiveAlertMs: next.lastActiveAlertMs || 0,
+        quietSinceMs: next.quietSinceMs || 0,
+        activeMap: next.activeMap || {},
+      }, UKRAINE_ALERTS_STATE_TTL_SECONDS);
       // Only refresh seed-meta when the upstream feed itself is healthy and fresh;
       // a stale or frozen upstream lets /api/health age out to STALE_SEED.
       if (next.available) {
@@ -3346,19 +3355,27 @@ async function pollUkraineAlerts() {
 async function bootstrapUkraineAlertsFromRedis() {
   if (!UPSTASH_ENABLED) return;
   try {
-    const cached = await envelopeRead(UKRAINE_ALERTS_REDIS_KEY);
-    if (cached && typeof cached === 'object') {
+    const [persistedState, cached] = await Promise.all([
+      upstashGet(UKRAINE_ALERTS_STATE_KEY).catch(() => null),
+      envelopeRead(UKRAINE_ALERTS_REDIS_KEY).catch(() => null),
+    ]);
+    const stateObj = persistedState && typeof persistedState === 'object' ? persistedState : null;
+    const cachedObj = cached && typeof cached === 'object' ? cached : null;
+    if (stateObj || cachedObj) {
+      const activeMap = stateObj?.activeMap && typeof stateObj.activeMap === 'object' && !Array.isArray(stateObj.activeMap)
+        ? stateObj.activeMap
+        : {};
       ukraineAlertsState.reconciled = {
-        available: Boolean(cached.available),
-        unavailableReason: cached.unavailableReason || '',
-        alerts: Array.isArray(cached.alerts) ? cached.alerts : [],
-        source: cached.source || '',
-        feedTimestampMs: Number(cached.feedTimestampMs) || 0,
-        fetchedAtMs: Number(cached.fetchedAtMs) || 0,
-        totalMonitoredOblasts: Number(cached.totalMonitoredOblasts) || MONITORED_OBLAST_COUNT,
-        lastActiveAlertMs: Number(cached.lastActiveAlertMs) || 0,
-        quietSinceMs: Number(cached.quietSinceMs) || 0,
-        activeMap: {},
+        available: Boolean(cachedObj?.available),
+        unavailableReason: cachedObj?.unavailableReason || '',
+        alerts: Array.isArray(cachedObj?.alerts) ? cachedObj.alerts : [],
+        source: cachedObj?.source || '',
+        feedTimestampMs: Number(cachedObj?.feedTimestampMs) || 0,
+        fetchedAtMs: Number(cachedObj?.fetchedAtMs) || 0,
+        totalMonitoredOblasts: Number(cachedObj?.totalMonitoredOblasts) || MONITORED_OBLAST_COUNT,
+        lastActiveAlertMs: Number(stateObj?.lastActiveAlertMs ?? cachedObj?.lastActiveAlertMs) || 0,
+        quietSinceMs: Number(stateObj?.quietSinceMs ?? cachedObj?.quietSinceMs) || 0,
+        activeMap,
       };
     }
   } catch (err) {

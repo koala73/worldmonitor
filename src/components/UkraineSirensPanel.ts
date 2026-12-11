@@ -11,6 +11,10 @@ export class UkraineSirensPanel extends Panel {
   private feedTimestampMs = 0;
   private totalMonitoredOblasts = 24;
   private onDestroyCallback: (() => void) | null = null;
+  private onShowCallback: (() => void) | null = null;
+  private onHideCallback: (() => void) | null = null;
+  private onFetchCallback: (() => Promise<void>) | null = null;
+  private isVisible = true;
 
   constructor() {
     super({
@@ -43,13 +47,48 @@ export class UkraineSirensPanel extends Panel {
     this.render();
   }
 
-  public setOnDestroyHandler(cb: () => void): void {
-    this.onDestroyCallback = cb;
+  public setLifecycleHandlers(handlers: {
+    onFetch?: () => Promise<void>;
+    onShow?: () => void;
+    onHide?: () => void;
+    onDestroy?: () => void;
+  }): void {
+    this.onFetchCallback = handlers.onFetch ?? null;
+    this.onShowCallback = handlers.onShow ?? null;
+    this.onHideCallback = handlers.onHide ?? null;
+    this.onDestroyCallback = handlers.onDestroy ?? null;
+  }
+
+  public async fetchData(): Promise<boolean> {
+    if (this.onFetchCallback) {
+      await this.onFetchCallback();
+      return this.available;
+    }
+    return this.available;
+  }
+
+  public override show(): void {
+    super.show();
+    if (!this.isVisible) {
+      this.isVisible = true;
+      this.onShowCallback?.();
+    }
+  }
+
+  public override hide(): void {
+    super.hide();
+    if (this.isVisible) {
+      this.isVisible = false;
+      this.onHideCallback?.();
+    }
   }
 
   public override destroy(): void {
     this.onDestroyCallback?.();
     this.onDestroyCallback = null;
+    this.onShowCallback = null;
+    this.onHideCallback = null;
+    this.onFetchCallback = null;
     super.destroy();
   }
 

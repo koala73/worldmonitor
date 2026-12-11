@@ -10,7 +10,21 @@ import {
   UPSTREAM_FROZEN_AGE_MS,
   CLEAR_HOLD_MS,
   MONITORED_OBLAST_COUNT,
+  UKRAINE_OBLAST_DIRECTORY,
 } from '../scripts/lib/ukraine-alerts.cjs';
+
+function makeAllClearStates(cachedat = '2026-12-11 19:59:00', overrides = {}) {
+  const states = {
+    'Севастополь': { alertnow: true, changed: '2022-12-11 00:22:00' },
+    'Луганська область': { alertnow: true, changed: '2022-04-04 19:45:39' },
+    'Автономна Республіка Крим': { alertnow: true, changed: '2022-12-11 00:22:00' },
+  };
+  for (const nameUk of Object.keys(UKRAINE_OBLAST_DIRECTORY)) {
+    if (nameUk === 'Київ' || nameUk === 'Луганська область') continue;
+    states[nameUk] = { alertnow: false, changed: cachedat };
+  }
+  return { ...states, ...overrides };
+}
 
 describe('parseKyivTimestampMs', () => {
   it('converts winter EET (UTC+2) timestamps accurately', () => {
@@ -85,17 +99,13 @@ describe('evaluateUkraineAlertsPayload — stale & frozen checks', () => {
   const baseNow = Date.UTC(2026, 11, 11, 18, 0, 0); // 20:00:00 Kyiv (EET)
 
   function makePayload(overrides = {}) {
+    const cachedat = overrides.cachedat || '2026-12-11 19:59:00';
     return {
       source: 'Vadym Klymenko API (default)',
-      cachedat: '2026-12-11 19:59:00',
-      states: {
-        'Севастополь': { alertnow: true, changed: '2022-12-11 00:22:00' },
-        'Луганська область': { alertnow: true, changed: '2022-04-04 19:45:39' },
-        'Автономна Республіка Крим': { alertnow: true, changed: '2022-12-11 00:22:00' },
-        'Київська область': { alertnow: false, changed: '2026-12-11 19:59:00' },
-        'м. Київ': { alertnow: false, changed: '2026-12-11 19:59:00' },
+      cachedat,
+      states: makeAllClearStates(cachedat, {
         'Дніпропетровська область': { alertnow: true, changed: '2026-12-11 19:15:00' },
-      },
+      }),
       ...overrides,
     };
   }
@@ -121,12 +131,9 @@ describe('evaluateUkraineAlertsPayload — stale & frozen checks', () => {
   it('marks feed unavailable when upstream is frozen (newest active alert > 24h old despite fresh cachedat)', () => {
     const payload = makePayload({
       cachedat: '2026-12-11 19:59:30',
-      states: {
-        'Севастополь': { alertnow: true, changed: '2022-12-11 00:22:00' },
-        'Луганська область': { alertnow: true, changed: '2022-04-04 19:45:39' },
+      states: makeAllClearStates('2026-12-11 19:59:30', {
         'Дніпропетровська область': { alertnow: true, changed: '2026-12-10 19:00:00' }, // >24h before 20:00
-        'Київська область': { alertnow: false, changed: '2026-12-11 19:59:30' },
-      },
+      }),
     });
     const res = evaluateUkraineAlertsPayload(payload, baseNow);
     assert.equal(res.available, false);
@@ -136,12 +143,7 @@ describe('evaluateUkraineAlertsPayload — stale & frozen checks', () => {
 
   it('does not treat standing alerts (2022) as frozen when no non-standing alerts are active', () => {
     const payload = makePayload({
-      states: {
-        'Севастополь': { alertnow: true, changed: '2022-12-11 00:22:00' },
-        'Луганська область': { alertnow: true, changed: '2022-04-04 19:45:39' },
-        'Київська область': { alertnow: false, changed: '2026-12-11 19:59:00' },
-        'м. Київ': { alertnow: false, changed: '2026-12-11 19:59:00' },
-      },
+      states: makeAllClearStates('2026-12-11 19:59:00'),
     });
     const res = evaluateUkraineAlertsPayload(payload, baseNow);
     assert.equal(res.available, true);
@@ -150,9 +152,7 @@ describe('evaluateUkraineAlertsPayload — stale & frozen checks', () => {
 
   it('marks feed unavailable when 0 active alerts persist for over 24h', () => {
     const payload = makePayload({
-      states: {
-        'Київська область': { alertnow: false, changed: '2026-12-11 19:59:00' },
-      },
+      states: makeAllClearStates('2026-12-11 19:59:00'),
     });
     const res = evaluateUkraineAlertsPayload(payload, baseNow, {
       lastActiveAlertMs: baseNow - UPSTREAM_FROZEN_AGE_MS - 60_000,
@@ -160,6 +160,32 @@ describe('evaluateUkraineAlertsPayload — stale & frozen checks', () => {
     assert.equal(res.available, false);
     assert.equal(res.unavailableReason, 'upstream_frozen');
     assert.deepEqual(res.alerts, []);
+  });
+
+  it('marks empty or incomplete states payloads unavailable (never all-clear)', () => {
+    const emptyRes = evaluateUkraineAlertsPayload({
+      source: 'Vadym Klymenko API',
+      cachedat: '2026-12-11 19:59:00',
+      states: {},
+    }, baseNow);
+    assert.equal(emptyRes.available, false);
+    assert.equal(emptyRes.unavailableReason, 'incomplete_payload');
+
+    const partialRes = evaluateUkraineAlertsPayload({
+      source: 'Vadym Klymenko API',
+      cachedat: '2026-12-11 19:59:00',
+      states: { 'Київська область': { alertnow: false, changed: '2026-12-11 19:59:00' } },
+    }, baseNow);
+    assert.equal(partialRes.available, false);
+    assert.equal(partialRes.unavailableReason, 'incomplete_payload');
+
+    const badBoolRes = evaluateUkraineAlertsPayload(makePayload({
+      states: makeAllClearStates('2026-12-11 19:59:00', {
+        'Київська область': { alertnow: 'false', changed: '2026-12-11 19:59:00' },
+      }),
+    }), baseNow);
+    assert.equal(badBoolRes.available, false);
+    assert.equal(badBoolRes.unavailableReason, 'incomplete_payload');
   });
 });
 
@@ -169,17 +195,15 @@ describe('reconcileUkraineAlertsState — 90s hold on cleared alerts', () => {
   const activePayload = {
     source: 'Vadym Klymenko API',
     cachedat: '2026-12-11 20:00:00',
-    states: {
+    states: makeAllClearStates('2026-12-11 20:00:00', {
       'Київська область': { alertnow: true, changed: '2026-12-11 19:50:00' },
-    },
+    }),
   };
 
   const clearedPayloadAt = (kyivTime) => ({
     source: 'Vadym Klymenko API',
     cachedat: kyivTime,
-    states: {
-      'Київська область': { alertnow: false, changed: kyivTime },
-    },
+    states: makeAllClearStates(kyivTime),
   });
 
   it('holds a cleared alert for 90s, drops it after 90s, and cancels hold if it re-triggers', () => {
@@ -213,7 +237,9 @@ describe('reconcileUkraineAlertsState — 90s hold on cleared alerts', () => {
     const sRe = reconcileUkraineAlertsState(s2, {
       source: 'Vadym Klymenko API',
       cachedat: '2026-12-11 20:00:30',
-      states: { 'Київська область': { alertnow: true, changed: '2026-12-11 20:00:30' } },
+      states: makeAllClearStates('2026-12-11 20:00:30', {
+        'Київська область': { alertnow: true, changed: '2026-12-11 20:00:30' },
+      }),
     }, t0 + 30_000);
     assert.equal(sRe.alerts.length, 1);
     assert.equal(sRe.alerts[0].held, false);

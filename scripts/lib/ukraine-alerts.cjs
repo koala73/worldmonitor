@@ -188,23 +188,48 @@ function evaluateUkraineAlertsPayload(raw, nowMs = Date.now(), prevMeta = {}) {
   }
 
   const activeAlerts = [];
+  const seenMonitoredIds = new Set();
   let newestActiveChangedMs = null;
 
   for (const [regionKey, state] of Object.entries(raw.states)) {
     if (isStandingAlertRegion(regionKey)) continue;
-    if (!state || typeof state !== 'object' || state.alertnow !== true) continue;
+    if (!state || typeof state !== 'object' || typeof state.alertnow !== 'boolean') {
+      return unavailableSnapshot('incomplete_payload', {
+        source,
+        feedTimestampMs,
+        fetchedAtMs: nowMs,
+        lastActiveAlertMs: prevMeta.lastActiveAlertMs || 0,
+        quietSinceMs: prevMeta.quietSinceMs || 0,
+      });
+    }
+
+    const { id, name } = resolveUkraineRegion(regionKey);
+    if (Object.hasOwn(UKRAINE_OBLAST_DIRECTORY, regionKey.trim())) {
+      seenMonitoredIds.add(id);
+    }
+
+    if (state.alertnow !== true) continue;
 
     const changedAtMs = parseKyivTimestampMs(state.changed) || 0;
     if (changedAtMs > 0 && (newestActiveChangedMs === null || changedAtMs > newestActiveChangedMs)) {
       newestActiveChangedMs = changedAtMs;
     }
-    const { id, name } = resolveUkraineRegion(regionKey);
     activeAlerts.push({
       id,
       name,
       nameUk: regionKey.trim(),
       changedAtMs,
       held: false,
+    });
+  }
+
+  if (seenMonitoredIds.size < MONITORED_OBLAST_COUNT) {
+    return unavailableSnapshot('incomplete_payload', {
+      source,
+      feedTimestampMs,
+      fetchedAtMs: nowMs,
+      lastActiveAlertMs: prevMeta.lastActiveAlertMs || 0,
+      quietSinceMs: prevMeta.quietSinceMs || 0,
     });
   }
 
