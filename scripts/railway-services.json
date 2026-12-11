@@ -43,6 +43,7 @@
       "scripts/lib/jev-classify-relay.cjs",
       "scripts/lib/label-pool.cjs",
       "scripts/lib/llm-model-policy.cjs",
+      "scripts/lib/ukraine-alerts.cjs",
       "scripts/lib/llm-telemetry.cjs",
       "scripts/lib/news-corroboration.mjs",
       "scripts/lib/news-story-key.cjs",

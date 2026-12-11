@@ -15220,6 +15220,20 @@
       ]
     },
     {
+      "host": "ubilling.net.ua",
+      "provider": "ubilling.net.ua",
+      "kind": "structured",
+      "observed": true,
+      "license": "Free public JSON aggregator (up to 2 req/s); commercial-use terms confirmed under #12363.",
+      "attribution": "Credit Ubilling Aerial Alerts (https://ubilling.net.ua/aerialalerts/).",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/ais-relay.cjs"
+        }
+      ]
+    },
+    {
       "host": "ubpost.mn",
       "provider": "ubpost.mn",
       "kind": "feed",
@@ -23231,6 +23245,9 @@
         },
         {
           "path": "api/story.js"
+        },
+        {
+          "path": "scripts/ais-relay.cjs"
         },
         {
           "path": "scripts/backfill-clerk-users.mjs"

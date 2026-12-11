@@ -51,6 +51,7 @@ const {
 } = require('./lib/llm-model-policy.cjs');
 const xNewsAccounts = require('./lib/x-news-accounts.cjs');
 const { SAUDI_CIVIL_DEFENSE, MAX_POST_CHARS, publishSaudiCivilDefenseAlerts } = require('./lib/saudi-civil-defense-alerts.cjs');
+const { reconcileUkraineAlertsState, MONITORED_OBLAST_COUNT } = require('./lib/ukraine-alerts.cjs');
 const { publishChokepointDisruptionAlerts } = require('./lib/chokepoint-disruption-alerts.cjs');
 const notifyPolicy = require('./lib/notification-publish-policy.cjs');
 const { SHIPPING_CARRIERS, buildShippingStress } = require('./lib/shipping-stress.cjs');
@@ -3247,6 +3248,104 @@ async function startOrefPollLoop() {
     orefFetchAlerts().catch(e => console.warn('[Relay] OREF poll error:', e?.message || e));
   }, OREF_POLL_INTERVAL_MS).unref?.();
   console.log(`[Relay] OREF poll loop started (interval ${OREF_POLL_INTERVAL_MS}ms)`);
+}
+
+// ─────────────────────────────────────────────────────────────
+// Ukraine Air-Raid Alerts — Ubilling keyless JSON aggregator
+// ─────────────────────────────────────────────────────────────
+const UKRAINE_ALERTS_URL = 'https://ubilling.net.ua/aerialalerts/';
+const UKRAINE_ALERTS_REDIS_KEY = `${RELAY_ENV_PREFIX}alerts:ukraine:v1`;
+const UKRAINE_ALERTS_META_KEY = 'seed-meta:alerts:ukraine';
+const UKRAINE_ALERTS_POLL_INTERVAL_MS = 15_000;
+const UKRAINE_ALERTS_HEARTBEAT_MS = 60_000;
+const UKRAINE_ALERTS_TTL_SECONDS = 600;
+
+const ukraineAlertsState = {
+  reconciled: null,
+  lastPollAt: 0,
+  lastPersistedAt: 0,
+  lastPersistedSig: '',
+  lastError: null,
+  inFlight: false,
+};
+
+function ukraineAlertsSignature(state) {
+  if (!state) return '';
+  return JSON.stringify({
+    available: state.available,
+    unavailableReason: state.unavailableReason,
+    source: state.source,
+    alerts: state.alerts.map((a) => [a.id, a.changedAtMs, a.held]),
+  });
+}
+
+async function pollUkraineAlerts() {
+  if (ukraineAlertsState.inFlight) return;
+  ukraineAlertsState.inFlight = true;
+  try {
+    const resp = await fetch(UKRAINE_ALERTS_URL, {
+      headers: {
+        'User-Agent': 'WorldMonitor/1.0 (+https://www.worldmonitor.app)',
+        'Accept': 'application/json',
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const raw = await resp.json();
+    const nowMs = Date.now();
+    const next = reconcileUkraineAlertsState(ukraineAlertsState.reconciled, raw, nowMs);
+    ukraineAlertsState.reconciled = next;
+    ukraineAlertsState.lastPollAt = nowMs;
+    ukraineAlertsState.lastError = next.available ? null : next.unavailableReason;
+
+    if (!UPSTASH_ENABLED) return;
+
+    const sig = ukraineAlertsSignature(next);
+    const heartbeatDue = (nowMs - ukraineAlertsState.lastPersistedAt) >= UKRAINE_ALERTS_HEARTBEAT_MS;
+    if (sig === ukraineAlertsState.lastPersistedSig && !heartbeatDue) return;
+
+    const payload = {
+      available: next.available,
+      unavailableReason: next.unavailableReason,
+      alerts: next.alerts,
+      source: next.source,
+      feedTimestampMs: next.feedTimestampMs,
+      fetchedAtMs: next.fetchedAtMs,
+      totalMonitoredOblasts: next.totalMonitoredOblasts || MONITORED_OBLAST_COUNT,
+    };
+    const ok = await envelopeWrite(UKRAINE_ALERTS_REDIS_KEY, payload, UKRAINE_ALERTS_TTL_SECONDS, {
+      recordCount: next.alerts.length,
+      sourceVersion: 'ubilling',
+      zeroOk: true,
+    });
+    if (ok) {
+      ukraineAlertsState.lastPersistedSig = sig;
+      ukraineAlertsState.lastPersistedAt = nowMs;
+      // Only refresh seed-meta when the upstream feed itself is healthy and fresh;
+      // a stale or frozen upstream lets /api/health age out to STALE_SEED.
+      if (next.available) {
+        await upstashSet(UKRAINE_ALERTS_META_KEY, {
+          fetchedAt: nowMs,
+          recordCount: next.alerts.length,
+        }, 604800);
+      }
+    }
+  } catch (err) {
+    ukraineAlertsState.lastPollAt = Date.now();
+    ukraineAlertsState.lastError = err?.message || String(err);
+  } finally {
+    ukraineAlertsState.inFlight = false;
+  }
+}
+
+function startUkraineAlertsPollLoop() {
+  pollUkraineAlerts().catch((e) => console.warn('[Relay] Ukraine alerts initial poll error:', e?.message || e));
+  setInterval(() => {
+    pollUkraineAlerts().catch((e) => console.warn('[Relay] Ukraine alerts poll error:', e?.message || e));
+  }, UKRAINE_ALERTS_POLL_INTERVAL_MS).unref?.();
+  console.log(`[Relay] Ukraine alerts poll loop started (interval ${UKRAINE_ALERTS_POLL_INTERVAL_MS}ms)`);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -14335,6 +14434,13 @@ async function handleRelayRequest(req, res) {
         redisEnabled: UPSTASH_ENABLED,
         bootstrapSource: orefState.bootstrapSource,
       },
+      ukraineAlerts: {
+        available: !!ukraineAlertsState.reconciled?.available,
+        alertCount: ukraineAlertsState.reconciled?.alerts?.length || 0,
+        unavailableReason: ukraineAlertsState.reconciled?.unavailableReason || null,
+        lastPollAt: ukraineAlertsState.lastPollAt ? new Date(ukraineAlertsState.lastPollAt).toISOString() : null,
+        hasError: !!ukraineAlertsState.lastError,
+      },
       memory: {
         rss: `${(mem.rss / 1024 / 1024).toFixed(0)}MB`,
         heapUsed: `${(mem.heapUsed / 1024 / 1024).toFixed(0)}MB`,
@@ -17126,6 +17232,7 @@ server.listen(PORT, RELAY_BIND_HOST, () => {
       console.warn('[Relay] X poll startup failed:', error?.message || error);
     });
   startOrefPollLoop();
+  startUkraineAlertsPollLoop();
   startUcdpSeedLoop();
   startMarketDataSeedLoop();
   // Aviation + NOTAM seeds — standalone Railway cron — scripts/seed-aviation.mjs
