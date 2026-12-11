@@ -385,15 +385,22 @@ const EXPORT_REDACTED_FIELDS = new Set([
  * Left out entirely. Raw payment-provider payloads duplicate the summary
  * fields beside them. `refereeEmail` is the address of the person who used the
  * account's referral link, a third party's data, not the downloader's.
- * `payload` is a queued email's rendered copy, kept for a send retry; it holds
- * a signed one-click unsubscribe link that works for anyone who has the file.
+ * `payload` and `html` are queued email rendered copies kept for send retries;
+ * they can hold signed billing-portal (`?t=`) or one-click unsubscribe links
+ * that work for anyone who has the file.
  */
-const EXPORT_OMITTED_FIELDS = new Set(["rawPayload", "refereeEmail", "payload"]);
+const EXPORT_OMITTED_FIELDS = new Set(["rawPayload", "refereeEmail", "payload", "html"]);
 
-export function redactExportRow(row: Record<string, unknown>): Record<string, unknown> {
+/** Table-specific fields omitted from self-serve exports (e.g. signed List-Unsubscribe headers). */
+const EXPORT_TABLE_OMITTED_FIELDS: Record<string, ReadonlySet<string>> = {
+  dunningEmailPayloads: new Set(["html", "headers"]),
+};
+
+export function redactExportRow(row: Record<string, unknown>, table?: string): Record<string, unknown> {
+  const tableOmitted = table ? EXPORT_TABLE_OMITTED_FIELDS[table] : undefined;
   const out: Record<string, unknown> = {};
   for (const [field, value] of Object.entries(row)) {
-    if (EXPORT_OMITTED_FIELDS.has(field)) continue;
+    if (EXPORT_OMITTED_FIELDS.has(field) || tableOmitted?.has(field)) continue;
     out[field] = EXPORT_REDACTED_FIELDS.has(field) && value != null ? "[redacted credential]" : value;
   }
   return out;
@@ -480,7 +487,7 @@ export const collectAccountExportPage = internalQuery({
       maximumBytesRead: ACCOUNT_EXPORT_PAGE_BYTES,
     });
     return {
-      rows: result.page.map(redactExportRow),
+      rows: result.page.map((row) => redactExportRow(row, args.table)),
       continueCursor: result.continueCursor,
       isDone: result.isDone,
     };
@@ -530,7 +537,7 @@ export const collectAccountExport = internalQuery({
     const truncatedTables: string[] = [];
     const add = (table: string, rows: Array<Record<string, unknown>>) => {
       if (rows.length === 0) return;
-      tables[table] = rows.map(redactExportRow);
+      tables[table] = rows.map((row) => redactExportRow(row, table));
       if (rows.length >= limit) truncatedTables.push(table);
     };
     // Email-keyed rows only on a verified address, the same rule erasure uses:
