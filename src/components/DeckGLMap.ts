@@ -739,6 +739,16 @@ function reportDeckLoopStop(error: Error, recovery: 'restart' | 'svg-fallback'):
   });
 }
 
+/** Normalizes a Deck.gl [lon, lat] click coordinate into [-180, 180] longitude and valid latitude. */
+function extractClickPoint(coord: unknown): { lat: number; lon: number } | undefined {
+  if (!Array.isArray(coord) || !Number.isFinite(coord[0]) || !Number.isFinite(coord[1])) return undefined;
+  const lat = coord[1] as number;
+  if (lat < -90 || lat > 90) return undefined;
+  const rawLon = coord[0] as number;
+  const lon = ((((rawLon + 180) % 360) + 360) % 360) - 180;
+  return { lat, lon };
+}
+
 export class DeckGLMap {
   private static readonly MAX_CLUSTER_LEAVES = 200;
 
@@ -3151,9 +3161,10 @@ export class DeckGLMap {
         // Emit an event; PipelineStatusPanel listens and opens its drawer.
         // Cross-component coupling stays loose — no direct reference to the
         // panel class, and if the panel isn't mounted the event is a no-op.
+        const clickPoint = extractClickPoint(info?.coordinate);
         try {
           window.dispatchEvent(new CustomEvent('energy:open-pipeline-detail', {
-            detail: { pipelineId: obj.id },
+            detail: clickPoint ? { pipelineId: obj.id, clickPoint } : { pipelineId: obj.id },
           }));
         } catch {
           // Non-browser / tauri edge cases — silent no-op.
@@ -6445,6 +6456,13 @@ export class DeckGLMap {
         lastPoll: this.hormuzBypassLastPoll,
         stale: this.hormuzBypassStale,
       };
+    }
+
+    if (popupType === 'pipeline') {
+      const clickPoint = extractClickPoint(info.coordinate);
+      if (clickPoint) {
+        data = { ...data, clickPoint };
+      }
     }
 
     // Get click coordinates relative to container
