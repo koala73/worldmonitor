@@ -353,7 +353,7 @@ function offsetRadiusDeg(country) {
   if (!Array.isArray(bbox)) return 0.03;
   const latSpan = bbox[2] - bbox[0];
   const lonSpan = bbox[3] - bbox[1] < 0 ? bbox[3] - bbox[1] + 360 : bbox[3] - bbox[1];
-  return Math.min(1.5, Math.max(0.15, 0.12 * Math.min(latSpan, lonSpan)));
+  return Math.min(4, Math.max(0.15, 0.12 * Math.min(latSpan, lonSpan)));
 }
 
 /**

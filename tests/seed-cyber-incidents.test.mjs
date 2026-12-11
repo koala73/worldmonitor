@@ -1,7 +1,5 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import {
   CYBER_INCIDENTS_ACTIVATION_KEY,
   CYBER_INCIDENTS_KEY,
@@ -27,41 +25,10 @@ import {
 } from '../scripts/seed-cyber-incidents.mjs';
 import { countryCentroid } from '../scripts/lib/country-centroid.mjs';
 import * as shared from '../shared/cyber-incidents.ts';
+import { cyberIncidentsFixture as fixture, fakeRedis, recordedCyberIncidentsSnapshot, recordedLlm } from './helpers/cyber-incidents-fixture.mjs';
 
 const DAY = 24 * 60 * 60_000;
 const NOW = Date.parse('2026-12-11T07:36:00Z');
-const fixture = name => JSON.parse(readFileSync(new URL(`./fixtures/cyber-incidents/${name}.json`, import.meta.url), 'utf8'));
-
-/** In-memory stand-in for the Upstash REST command endpoint. */
-function fakeRedis(initial = {}) {
-  const store = new Map(Object.entries(initial).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]));
-  const commands = [];
-  const command = async (_url, _token, cmd) => {
-    commands.push(cmd);
-    if (cmd[0] === 'GET') return { result: store.get(cmd[1]) ?? null };
-    if (cmd[0] === 'MGET') return { result: cmd.slice(1).map(key => store.get(key) ?? null) };
-    if (cmd[0] === 'SET') {
-      store.set(cmd[1], cmd[2]);
-      return { result: 'OK' };
-    }
-    throw new Error(`unexpected command ${cmd[0]}`);
-  };
-  return { store, commands, command, writes: () => commands.filter(cmd => cmd[0] === 'SET') };
-}
-
-/** Answers each prompt with the reply the live provider chain gave when the fixture was recorded. */
-function recordedLlm(name) {
-  const { replies } = fixture(name);
-  const calls = [];
-  const llm = async (system, user, opts) => {
-    calls.push(opts);
-    const sha = createHash('sha256').update(`${system}\n${user}`).digest('hex');
-    const hit = replies.find(entry => entry.promptSha256 === sha);
-    assert.ok(hit, 'the prompt or the fixture changed: record the live replies again');
-    return hit.reply;
-  };
-  return { llm, calls };
-}
 
 function digestOf(items) {
   return { categories: { security: { items } } };
@@ -334,7 +301,7 @@ describe('placeIncident', () => {
     assert.notDeepEqual(woolworths, post);
     for (const point of [woolworths, post]) {
       const distance = Math.hypot(point.lat - centroid.lat, point.lon - centroid.lng);
-      assert.ok(distance > 0.5 && distance <= 1.5, `offset ${distance}`);
+      assert.ok(distance > 2 && distance <= 4, `offset ${distance}`);
     }
   });
 
@@ -405,6 +372,18 @@ describe('prepareCyberIncidents on the 2026-12-11 live capture', () => {
     assert.ok(!victims.includes('Baker University'), 'a lawsuit settlement is aftermath');
     assert.ok(!victims.includes('OpenAI'), 'an outage with no attack reported is not an incident');
     assert.ok(byId(snapshot.incidents, 'AU:_country'), 'an unnamed Australian grocery chain is a country-level report');
+  });
+
+  it('merges both captures into one snapshot the browser accepts at any later clock', async () => {
+    const later = NOW + 400 * DAY;
+    const snapshot = await recordedCyberIncidentsSnapshot(later);
+    assert.equal(shared.isCyberIncidentsSnapshot(snapshot), true);
+    assert.equal(snapshot.generatedAt, later);
+    assert.ok(snapshot.incidents.every(incident => later - incident.lastReportedAt < CYBER_INCIDENTS_WINDOW_DAYS * DAY));
+    const ids = snapshot.incidents.map(incident => incident.id);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const id of ['AU:_country', 'AU:woolworths', 'AU:attorney-general-department', 'US:fbi']) assert.ok(ids.includes(id), id);
+    assert.ok(byId(snapshot.incidents, 'AU:_country').sources.length >= 2, 'both captures report attacks on Australia');
   });
 });
 
