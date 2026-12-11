@@ -14093,8 +14093,28 @@ function getCorsOrigin(req) {
 // handler) would otherwise be an unhandled rejection, which exits the relay on
 // Node 24 and takes every route and the AIS stream down with it. Route handlers
 // are dispatched with `return` so this one catch covers them.
-const server = http.createServer((req, res) => handleRelayRequest(req, res)
-  .catch((err) => handleRelayRequestFailure(res, err)));
+const server = http.createServer((req, res) => {
+  defaultErrorsToNoStore(res);
+  return handleRelayRequest(req, res).catch((err) => handleRelayRequestFailure(res, err));
+});
+
+// Cloudflare stamps its zone browser TTL on a response with no Cache-Control,
+// so a bare 401/403/429 sat in the caller's browser for 30 minutes. Error
+// responses are written from dozens of places, so the default lives here: an
+// error is uncacheable unless the route sets its own policy.
+function defaultErrorsToNoStore(res) {
+  const writeHead = res.writeHead;
+  res.writeHead = function writeHeadWithErrorDefault(statusCode, ...rest) {
+    const headers = rest[rest.length - 1];
+    const declared = this.hasHeader('cache-control')
+      || (Array.isArray(headers)
+        ? headers.some((entry, idx) => idx % 2 === 0 && String(entry).toLowerCase() === 'cache-control')
+        : Boolean(headers && typeof headers === 'object'
+          && Object.keys(headers).some((name) => name.toLowerCase() === 'cache-control')));
+    if (statusCode >= 400 && !declared) this.setHeader('Cache-Control', 'no-store');
+    return writeHead.call(this, statusCode, ...rest);
+  };
+}
 
 function handleRelayRequestFailure(res, err) {
   console.error('[Relay] request handler failed:', err?.name || 'Error', err?.message || '');

@@ -109,9 +109,9 @@ jobs:
         # INSIDE the skipped describe.
         #
         # So assert that all mandatory work actually happened. The suite has one
-        # self-check plus ten mandatory production-probe groups; the authenticated
-        # canary is an eleventh probe group but remains an explicit skip until
-        # WM_LIVE_TEST_KEY is provisioned. Requiring eleven passes means the
+        # self-check plus eleven mandatory production-probe groups; the authenticated
+        # canary is a twelfth probe group but remains an explicit skip until
+        # WM_LIVE_TEST_KEY is provisioned. Requiring twelve passes means the
         # documentation-only self-check cannot keep this workflow green if any
         # mandatory production group stops registering or starts skipping. Both
         # numbers below are load-bearing and must be raised together whenever a
@@ -119,8 +119,8 @@ jobs:
         # NEW probe vanish silently while the total still clears the bar, which is
         # the very vacuous-pass this step exists to prevent (#7659 added
         # corpus-edge-cache and had to move both; #7747 added document-edge-cache;
-        # #7804 added entry-document-edge-cache). Each
-        # group also emits a named completion marker so an unrelated new test or
+        # #7804 added entry-document-edge-cache; #12324 added premium-rpc-cookie).
+        # Each group also emits a named completion marker so an unrelated new test or
         # the optional canary cannot compensate for a missing mandatory probe.
         # `--test-reporter=tap` is pinned
         # explicitly rather than relying on the default, because Node picks the
@@ -131,11 +131,11 @@ jobs:
           set -o pipefail
           node --test --test-reporter=tap tests/live-api-cache-auth-regression.test.mjs 2>&1 | tee /tmp/sweep.log
           pass_count=$(awk '/^# pass [0-9]+$/ { value = $3 } END { print value + 0 }' /tmp/sweep.log)
-          if [ "$pass_count" -lt 11 ]; then
-            echo "::error::Live sweep completed only $pass_count/11 mandatory checks — one or more production probe groups did not run."
+          if [ "$pass_count" -lt 12 ]; then
+            echo "::error::Live sweep completed only $pass_count/12 mandatory checks — one or more production probe groups did not run."
             exit 1
           fi
-          for probe in bootstrap-auth warm-cache generated-rpc premium-rpc mcp-protocol oauth-metadata corpus-edge-cache document-edge-cache entry-document-edge-cache agent-api-errors; do
+          for probe in bootstrap-auth warm-cache generated-rpc premium-rpc premium-rpc-cookie mcp-protocol oauth-metadata corpus-edge-cache document-edge-cache entry-document-edge-cache agent-api-errors; do
             if ! grep -qE "^[[:space:]]*# LIVE_SWEEP_PROBE_COMPLETED ${probe}$" /tmp/sweep.log; then
               echo "::error::Live sweep did not complete mandatory production probe group: ${probe}"
               exit 1
