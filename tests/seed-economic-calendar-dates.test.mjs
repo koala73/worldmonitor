@@ -97,8 +97,8 @@ describe('economic calendar release times', () => {
 const GDP_DATE = '2026-12-23';
 const GDP_RELEASE_AT = Date.parse(`${GDP_DATE}T13:30:00Z`);
 
-function gdpVintageWorkbook(headline) {
-  const header = [null, null, 'GDP', 'GDI', 'Real GDP', 'Real GDI', 'Release Date'];
+function gdpVintageWorkbook(headline, { sheet = 'Vintage History', dateColumn = 'Release Date', priorRevisionDate = 'Dec 23, 2026' } = {}) {
+  const header = [null, null, 'GDP', 'GDI', 'Real GDP', 'Real GDI', dateColumn];
   const estimate = (stage, rate, releaseDate) => [null, stage, null, null, rate, null, releaseDate];
   const rows = [
     ['2026Q3'],
@@ -108,11 +108,11 @@ function gdpVintageWorkbook(headline) {
     estimate('Advance', '3.4', 'Oct 29, 2026 GDI not published'),
     ['2026Q2'],
     header,
-    estimate('Revised', '2.4', 'Dec 23, 2026'),
+    estimate('Revised', '2.4', priorRevisionDate),
     estimate('Third', '2.2', 'Sep 30, 2026'),
   ];
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), 'Vintage History');
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), sheet);
   return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 }
 
@@ -157,7 +157,7 @@ function gdpSeedFixture(t) {
     if (url.pathname.endsWith('/gdp-gdi-vintage-history.xlsx')) {
       vintageRequests++;
       if (scenario.workbookStatus !== 200) return new Response(null, { status: scenario.workbookStatus });
-      return new Response(gdpVintageWorkbook(scenario.headline));
+      return new Response(gdpVintageWorkbook(scenario.headline, scenario.workbookLayout));
     }
     switch (url.hostname) {
       case 'www.federalreserve.gov': return new Response(FED_PAGE);
@@ -415,9 +415,12 @@ describe('economic calendar GDP actuals', () => {
     rescheduled.events.find(({ event }) => event === 'GDP').releaseAt -= 60_000;
     const earlySnapshot = cachedCalendar(confirmed.seed);
     earlySnapshot._seed.fetchedAt = GDP_RELEASE_AT - 1;
+    const failedSnapshot = cachedCalendar(confirmed.seed);
+    failedSnapshot._seed.state = 'ERROR';
     for (const snapshot of [
       cachedCalendar(rescheduled),
       earlySnapshot,
+      failedSnapshot,
       cachedCalendar(confirmed.seed, 'fred-v1'),
       confirmed.seed,
     ]) {
@@ -428,6 +431,27 @@ describe('economic calendar GDP actuals', () => {
     for (const snapshot of [cachedCalendar(oldRelease), earlySnapshot, cachedCalendar(confirmed.seed, 'fred-v1')]) {
       const { gdp } = await run({ snapshot, fredGdpStatus: 503, releaseTimeKnown: false });
       assert.equal(gdp, undefined);
+    }
+  });
+
+  it('skips a vintage whose publication date does not exist instead of rolling it over', async (t) => {
+    // Unchecked, "Nov 31, 2026" parses as Dec 1 and becomes the prior quarter's latest vintage.
+    const { gdp } = await gdpSeedFixture(t)({ headline: '4.6', workbookLayout: { priorRevisionDate: 'Nov 31, 2026' } });
+    assert.equal(gdp.actual, '4.6');
+    assert.equal(gdp.previous, '2.2');
+  });
+
+  it('leaves GDP unconfirmed when BEA changes the workbook layout, and keeps a confirmed actual', async (t) => {
+    const run = gdpSeedFixture(t);
+    const confirmed = await run({ headline: '4.6' });
+    for (const workbookLayout of [{ sheet: 'Vintages' }, { dateColumn: 'Publication Date' }]) {
+      const fresh = await run({ headline: '4.6', workbookLayout });
+      assert.equal(fresh.gdp.actual, '', JSON.stringify(workbookLayout));
+      assert.equal(fresh.snapshotRequests, 1);
+
+      const kept = await run({ headline: '4.6', workbookLayout, snapshot: cachedCalendar(confirmed.seed) });
+      assert.equal(kept.gdp.actual, '4.6', JSON.stringify(workbookLayout));
+      assert.equal(kept.gdp.previous, '2.4');
     }
   });
 

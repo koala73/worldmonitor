@@ -1554,21 +1554,23 @@ describe('api/mcp.ts — PRO MCP Server', () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://calendar-redis.invalid';
     process.env.UPSTASH_REDIS_REST_TOKEN = 'calendar-fixture';
 
-    for (const [sourceVersion, now, confirmed] of [
+    for (const [sourceVersion, now, confirmed, state = 'OK'] of [
       ['fred-v1', releaseAt - 1, false],
       ['fred-v1', releaseAt, false],
       ['fred-bea-gdp-v1', releaseAt - 1, false],
       ['fred-bea-gdp-v1', releaseAt, true],
+      // A failed tick's envelope cannot confirm the release it was written after.
+      ['fred-bea-gdp-v1', releaseAt, false, 'ERROR'],
     ]) {
       const seed = buildEnvelope({
-        sourceVersion, data: calendar, fetchedAt: releaseAt, state: 'OK', schemaVersion: 1, recordCount: 2,
+        sourceVersion, data: calendar, fetchedAt: releaseAt, state, schemaVersion: 1, recordCount: 2,
       });
       mockCacheKeys({ 'economic:econ-calendar:v1': seed });
       const result = await executeTool(tool, { dataset: ['econ-calendar'] }, now);
       assert.deepEqual(result.data['econ-calendar'], {
         events: [confirmed ? gdp : { ...gdp, actual: '', previous: '' }, cpi],
         recentPrints,
-      }, sourceVersion + ' at ' + now);
+      }, sourceVersion + ' ' + state + ' at ' + now);
     }
   });
 

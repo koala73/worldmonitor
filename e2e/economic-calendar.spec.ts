@@ -54,3 +54,51 @@ test('keeps the GDP release on its local day and shows a delayed actual after mi
   panel = await openCalendar(page);
   await expect(panel.getByRole('row').filter({ hasText: 'GDP' })).toHaveCount(0);
 });
+
+test('re-dates timed releases to the local day and drops one that falls past the local window', async ({ page }) => {
+  const at = (iso: string) => Date.parse(iso);
+  const timed = (event: string, date: string, releaseAt: number, actual = '') => (
+    { event, country: 'US', date, releaseAt, actual, estimate: '', previous: '', unit: '%', impact: 'high' }
+  );
+  const events = [
+    // 8:30 a.m. ET on Dec 23 is 00:30 on Dec 24 in Sydney.
+    timed('CPI', '2026-12-23', at('2026-12-23T13:30:00Z')),
+    // Its local day is Jan 23, the last day of the 30-day window.
+    timed('Retail Sales', '2027-01-22', at('2027-01-22T13:30:00Z')),
+    // Its local day is Jan 24, one day past the window the extra query day fetched.
+    timed('Nonfarm Payrolls', '2027-01-23', at('2027-01-23T13:30:00Z')),
+  ];
+  await page.route('**/api/**', (route) => route.fulfill({ json: {} }));
+  await page.route('**/api/economic/v1/get-economic-calendar?*', (route) => {
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: buildEconomicCalendarResponse({
+      events, fromDate: '2026-12-22', toDate: '2027-01-24', total: events.length, unavailable: false, asOf: '',
+    }, { fromDate: url.searchParams.get('fromDate') ?? '', toDate: url.searchParams.get('toDate') ?? '' }) });
+  });
+
+  // 00:00 on Dec 24 in Sydney.
+  await page.clock.setFixedTime(new Date('2026-12-23T13:00:00Z'));
+  const panel = await openCalendar(page);
+  await expect(panel.locator('.ec-date-row')).toHaveText(['Thu, Dec 24', 'Sat, Jan 23']);
+  await expect(panel.getByRole('row').filter({ hasText: 'CPI' }).locator('.ec-value')).toHaveText('today');
+  await expect(panel.getByRole('row').filter({ hasText: 'Retail Sales' })).toHaveCount(1);
+  await expect(panel.getByRole('row').filter({ hasText: 'Nonfarm Payrolls' })).toHaveCount(0);
+});
+
+test('keeps a pending GDP release from the previous local day for 24 hours', async ({ page }) => {
+  const releaseAt = Date.parse('2026-12-23T13:30:00Z');
+  const events = [{ event: 'GDP', country: 'US', date: '2026-12-23', releaseAt, actual: '', estimate: '', previous: '', unit: '%', impact: 'high' }];
+  await page.route('**/api/**', (route) => route.fulfill({ json: {} }));
+  await page.route('**/api/economic/v1/get-economic-calendar?*', (route) => {
+    const url = new URL(route.request().url());
+    return route.fulfill({ json: buildEconomicCalendarResponse({
+      events, fromDate: '2026-12-22', toDate: '2027-01-24', total: events.length, unavailable: false, asOf: '',
+    }, { fromDate: url.searchParams.get('fromDate') ?? '', toDate: url.searchParams.get('toDate') ?? '' }) });
+  });
+
+  // 00:00 on Dec 25 in Sydney, 23.5 hours after the release.
+  await page.clock.setFixedTime(new Date('2026-12-24T13:00:00Z'));
+  const panel = await openCalendar(page);
+  await expect(panel.locator('.ec-date-row')).toHaveText('Thu, Dec 24');
+  await expect(panel.getByRole('row').filter({ hasText: 'GDP' }).locator('.ec-value')).toHaveText('1d ago');
+});

@@ -11,7 +11,9 @@
  * SERIES ids — they are different namespaces):
  *   - CPI / PCE / Retail Sales: index levels → month-over-month % change
  *   - Nonfarm Payrolls: level in thousands → monthly change in K
- *   - GDP: A191RL1Q225SBEA is already the headline annualized % change
+ *   - GDP: A191RL1Q225SBEA is already the headline annualized % change. It
+ *     feeds recentPrints only; event actuals come from the BEA vintage
+ *     published on the release date (fillBeaGdpActuals).
  */
 
 export const EVENT_SERIES = {

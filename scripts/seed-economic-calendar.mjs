@@ -144,6 +144,10 @@ async function fetchBeaGdpVintages() {
   }
 }
 
+// Fills each due GDP row from the BEA vintage published on its release date.
+// When that leaves a gap, it restores GDP rows from the last BEA-matched
+// snapshot: confirmed actuals, and the scheduled row or time while BEA's
+// schedule or FRED's date list is unavailable.
 async function fillBeaGdpActuals(events, { nowMs, fromDate, toDate, today, gdpScheduleIncomplete, beaGdpScheduleMissing }) {
   const due = events.filter(({ event, date, releaseAt }) => (
     event === 'GDP' && date <= today && Number.isFinite(releaseAt) && releaseAt > 0 && releaseAt <= nowMs
