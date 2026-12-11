@@ -124,4 +124,9 @@ test('relay: auth rejections are never cacheable', async (t) => {
     assert.match(String(res.headers['cache-control'] ?? ''), /\bno-store\b/,
       `${path}: a 401 must be no-store, got ${JSON.stringify(res.headers['cache-control'])}`);
   }
+
+  // Not every error goes through one helper: this 404 is written directly.
+  const junk = await get(port, '/widget-agent/not-a-route', { auth: false });
+  assert.equal(junk.status, 404);
+  assert.match(String(junk.headers['cache-control'] ?? ''), /\bno-store\b/, 'a directly written 404 must be no-store');
 });
