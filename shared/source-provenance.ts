@@ -640,6 +640,7 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
   'FEMA': 'gov', 'Federal Reserve': 'gov', 'SEC': 'gov',
   'U.S. Trade Representative': 'gov',
   'UN News': 'gov', 'CISA': 'gov',
+  'ACSC Alerts': 'gov', 'ACSC Advisories': 'gov',
   // Direct official military publishers. Their claims remain publisher claims,
   // not independent ADS-B/AIS observations.
   'Taiwan Ministry of National Defense': 'gov', 'Japan Joint Staff': 'gov',
@@ -655,6 +656,7 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
   'Defense News': 'intel', 'Janes': 'intel', 'Military Times': 'intel', 'Task & Purpose': 'intel',
   'USNI News': 'intel', 'gCaptain': 'intel', 'Oryx OSINT': 'intel', 'UK MOD': 'gov',
   'Bellingcat': 'intel', 'Krebs Security': 'intel',
+  'The Record': 'intel', 'DataBreaches.net': 'intel',
   'Foreign Policy': 'intel', 'The Diplomat': 'intel',
   'Atlantic Council': 'intel', 'Foreign Affairs': 'intel',
   'CrisisWatch': 'intel',
@@ -771,6 +773,7 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
 
   // Tech
   'Hacker News': 'tech', 'Ars Technica': 'tech', 'The Verge': 'tech',
+  'BleepingComputer': 'tech',
   'The Verge AI': 'tech', 'MIT Tech Review': 'tech', 'TechCrunch Layoffs': 'tech',
   'AI News': 'tech', 'ArXiv AI': 'tech', 'VentureBeat AI': 'tech', 'Wired': 'tech',
   'Layoffs.fyi': 'tech', 'Layoffs News': 'tech',
@@ -1561,6 +1564,16 @@ export const SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> = {
     risk: 'high',
     stateAffiliated: 'Japan',
     note: 'Direct government activity reports; only manually reviewed documents are admitted as regional augmentation',
+  },
+  'ACSC Alerts': {
+    risk: 'high',
+    stateAffiliated: 'Australia',
+    note: 'Official Australian Signals Directorate cybersecurity agency publisher; treat statements as government claims',
+  },
+  'ACSC Advisories': {
+    risk: 'high',
+    stateAffiliated: 'Australia',
+    note: 'Official Australian Signals Directorate cybersecurity agency publisher; treat statements as government claims',
   },
   'CAC (China)': {
     risk: 'high',

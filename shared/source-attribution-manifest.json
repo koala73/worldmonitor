@@ -4318,6 +4318,20 @@
       ]
     },
     {
+      "host": "databreaches.net",
+      "provider": "databreaches.net",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit databreaches.net and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "datacatalogfiles.worldbank.org",
       "provider": "World Bank Open Data",
       "kind": "structured",
@@ -14608,6 +14622,20 @@
       ]
     },
     {
+      "host": "therecord.media",
+      "provider": "therecord.media",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit therecord.media and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "thescoop.co",
       "provider": "thescoop.co",
       "kind": "feed",
@@ -16819,6 +16847,20 @@
       ]
     },
     {
+      "host": "www.bleepingcomputer.com",
+      "provider": "www.bleepingcomputer.com",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.bleepingcomputer.com and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
       "host": "www.bloomberg.com",
       "provider": "Bloomberg",
       "kind": "feed",
@@ -17473,6 +17515,20 @@
       "observed": true,
       "license": "Provider terms for this feed publisher; verify before redistribution",
       "attribution": "Credit www.cumhuriyet.com.tr and link to the original feed publisher.",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/shared/news-catalog.json"
+        }
+      ]
+    },
+    {
+      "host": "www.cyber.gov.au",
+      "provider": "www.cyber.gov.au",
+      "kind": "feed",
+      "observed": true,
+      "license": "Provider terms for this feed publisher; verify before redistribution",
+      "attribution": "Credit www.cyber.gov.au and link to the original feed publisher.",
       "status": "terms-review",
       "references": [
         {
@@ -23116,6 +23172,9 @@
         },
         {
           "path": "api/story.js"
+        },
+        {
+          "path": "scripts/ais-relay.cjs"
         },
         {
           "path": "scripts/backfill-clerk-users.mjs"
