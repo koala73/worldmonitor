@@ -131,5 +131,13 @@ describe('markerStackOffsets', async () => {
     const llnl = ['dc-38', 'dc-180', 'dc-100', 'dc-255', 'dc-259'].map((id) => offsets.get(id));
     assert.ok(llnl.every(Boolean), 'all five LLNL systems are offset');
     assert.equal(new Set(llnl.map((p) => p.join(','))).size, 5);
+
+    const groups = Map.groupBy(AI_DATA_CENTERS, (dc) => `${dc.lat},${dc.lon}`);
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      const spots = group.map((dc) => offsets.get(dc.id)?.join(','));
+      assert.ok(spots.every(Boolean), `${group[0].id}: every row on the shared point is offset`);
+      assert.equal(new Set(spots).size, group.length, `${group[0].id}: rows on one point get distinct offsets`);
+    }
   });
 });
