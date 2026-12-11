@@ -125,7 +125,7 @@ function toNum(value) {
 }
 
 function validCoords(lat, lon) {
-  return lat !== null && lon !== null && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+  return lat !== null && lon !== null && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 && (lat !== 0 || lon !== 0);
 }
 
 function isIPv4(v) {

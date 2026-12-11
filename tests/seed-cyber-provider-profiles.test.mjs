@@ -668,6 +668,22 @@ test('GeoIP cache read failure does not overwrite persisted cache with partial r
   assert.equal(values.get('cache:cyber:geoip:v1'), prior);
 });
 
+test('GeoIP (0,0) null-island coordinates are neither cached nor counted as located', async testContext => {
+  const ip = '192.0.2.106';
+  const { seed, values } = await producerHarness(testContext, {
+    rows: [],
+    csv: `${ip},Possible CobaltStrike C2 IP`,
+    geo: { loc: '0,0', country: '' },
+  });
+
+  const snapshot = await seed.fetchAllThreats();
+  assert.equal(snapshot.threats[0]?.location, undefined);
+  assert.equal(values.get('cache:cyber:geoip:v1'), undefined);
+  assert.deepEqual(seed.cyberThreatsAfterPublish(snapshot), {
+    freshnessMetaPatch: { locatedCount: 0, unlocatedCount: 1 },
+  });
+});
+
 test('URLhaus domain indicators resolve coordinates via provided host IP without leaking hostIp', async testContext => {
   const { seed, calls } = await producerHarness(testContext, {
     keys: ['URLHAUS_AUTH_KEY'],
