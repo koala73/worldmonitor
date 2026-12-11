@@ -1,5 +1,5 @@
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
 
@@ -110,4 +110,48 @@ describe("living investigations SC2 cohort reset (#11556)", () => {
     expect(snapshot.brier.avgBrierScore).toBeNull();
     expect(snapshot.shadowDaysElapsed).toBe(0);
   });
+
+  test("worker-state returns cohort anchors for Brier records whose investigations left the recent window", async () => {
+    vi.stubEnv("RELAY_SHARED_SECRET", "ingest-secret-123456");
+    const t = convexTest(schema, modules);
+    const cohortStart = NOW - 10 * DAY_MS;
+    await t.run(async (ctx) => {
+      const old = shadowInvestigation("inv-cohort-first", cohortStart, NEW_CONDITION, "resolved_false");
+      await ctx.db.insert("investigations", { ...old, updatedAt: cohortStart, resolvedAt: cohortStart + DAY_MS });
+      await ctx.db.insert("brierCalibrations", brierRow("inv-cohort-first", 0.1, 0.2, 0, cohortStart + DAY_MS));
+      // 120 newer resolved rows push the first cohort row out of every recent window.
+      for (let i = 0; i < 120; i += 1) {
+        const createdAt = NOW - 5 * DAY_MS + i * 60_000;
+        await ctx.db.insert("investigations", shadowInvestigation(`inv-newer-${i}`, createdAt, NEW_CONDITION, "resolved_false"));
+      }
+    });
+
+    const resp = await t.fetch("/relay/investigations/worker-state", {
+      method: "POST",
+      headers: { Authorization: "Bearer ingest-secret-123456", "Content-Type": "application/json" },
+      body: JSON.stringify({ limit: 100, brierSinceMs: NOW - 180 * DAY_MS }),
+    });
+    expect(resp.status).toBe(200);
+    const payload = (await resp.json()) as {
+      investigations: Array<{ investigationId: string }>;
+      recentBrierRecords: Array<{ investigationId: string }>;
+      brierInvestigations?: Array<Record<string, unknown>>;
+    };
+    expect(payload.recentBrierRecords.map((r) => r.investigationId)).toContain("inv-cohort-first");
+    expect(payload.investigations.map((r) => r.investigationId)).not.toContain("inv-cohort-first");
+    expect(payload.brierInvestigations).toEqual([
+      {
+        investigationId: "inv-cohort-first",
+        status: "resolved_false",
+        shadowOnly: true,
+        shadowEnteredAt: cohortStart,
+        createdAt: cohortStart,
+        tripwireCondition: NEW_CONDITION,
+      },
+    ]);
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });

@@ -3866,9 +3866,23 @@ http.route({
         tripwires.push(...hydrated.tripwires);
       }
 
+      const brierOnlyIds = Array.from(new Set(
+        recentSnapshot.recentBrierRecords
+          .map((record: { investigationId: string }) => record.investigationId)
+          .filter((investigationId: string) => !byInvestigationId.has(investigationId)),
+      ));
+      const brierInvestigations: any[] = [];
+      for (let offset = 0; offset < brierOnlyIds.length; offset += HYDRATE_BATCH_SIZE) {
+        const anchors = await ctx.runQuery(internal.investigations.getInvestigationCohortAnchors, {
+          investigationIds: brierOnlyIds.slice(offset, offset + HYDRATE_BATCH_SIZE),
+        });
+        brierInvestigations.push(...anchors);
+      }
+
       return intelJson(
         {
           investigations: Array.from(byInvestigationId.values()),
+          brierInvestigations,
           sensors,
           tripwires,
           recentBrierRecords: recentSnapshot.recentBrierRecords,

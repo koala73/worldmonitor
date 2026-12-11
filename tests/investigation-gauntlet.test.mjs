@@ -2458,10 +2458,10 @@ describe('#11556 shadow cohort reset after the forecast recalibration', () => {
     const { findShadowCohortStart, filterShadowCohortBrierRecords } = await import('../scripts/shared/investigation-domain-core.js');
     const cohortStart = NOW_MS - 2 * DAY_MS;
     const investigations = [
-      { investigationId: 'inv-old-resolved', tripwireCondition: OLD_CONDITION, createdAt: NOW_MS - 5 * DAY_MS },
-      { investigationId: 'inv-old-resolved-late', tripwireCondition: OLD_CONDITION, createdAt: NOW_MS - 3 * DAY_MS },
-      { investigationId: 'inv-new-corr', tripwireCondition: NEW_CONDITION, createdAt: cohortStart },
-      { investigationId: 'inv-new-blind', tripwireCondition: 'usgs_mag sustains abnormal deviation for 24 hours', createdAt: NOW_MS - DAY_MS },
+      { investigationId: 'inv-old-resolved', shadowOnly: true, tripwireCondition: OLD_CONDITION, createdAt: NOW_MS - 5 * DAY_MS },
+      { investigationId: 'inv-old-resolved-late', shadowOnly: true, tripwireCondition: OLD_CONDITION, createdAt: NOW_MS - 3 * DAY_MS },
+      { investigationId: 'inv-new-corr', shadowOnly: true, tripwireCondition: NEW_CONDITION, createdAt: cohortStart },
+      { investigationId: 'inv-new-blind', shadowOnly: true, tripwireCondition: 'usgs_mag sustains abnormal deviation for 24 hours', createdAt: NOW_MS - DAY_MS },
     ];
     assert.equal(findShadowCohortStart(investigations), cohortStart);
     const briers = [
@@ -2478,6 +2478,106 @@ describe('#11556 shadow cohort reset after the forecast recalibration', () => {
     );
     assert.equal(findShadowCohortStart([investigations[0], investigations[1]]), null);
     assert.deepEqual(filterShadowCohortBrierRecords(briers, [investigations[0], investigations[1]]), []);
+  });
+
+  it('ignores recalibrated rows that never entered shadow when choosing the cohort start', async () => {
+    const { findShadowCohortStart } = await import('../scripts/shared/investigation-domain-core.js');
+    const shadowStart = NOW_MS - 2 * DAY_MS;
+    assert.equal(findShadowCohortStart([
+      // SHADOW_ENABLED=false production row: no shadowEnteredAt, not shadowOnly.
+      { investigationId: 'inv-live', status: 'active', tripwireCondition: NEW_CONDITION, createdAt: NOW_MS - 9 * DAY_MS },
+      { investigationId: 'inv-shadow', status: 'shadow_only', shadowOnly: true, shadowEnteredAt: shadowStart, tripwireCondition: NEW_CONDITION, createdAt: shadowStart },
+    ]), shadowStart);
+    assert.equal(findShadowCohortStart([
+      { investigationId: 'inv-live', status: 'active', tripwireCondition: NEW_CONDITION, createdAt: NOW_MS - 9 * DAY_MS },
+    ]), null);
+    // Legacy shadow rows without shadowEnteredAt still anchor on createdAt.
+    assert.equal(findShadowCohortStart([
+      { investigationId: 'inv-legacy', status: 'resolved_false', shadowOnly: true, tripwireCondition: NEW_CONDITION, createdAt: shadowStart },
+    ]), shadowStart);
+  });
+
+  it('keeps cohort Brier outcomes whose investigations only arrive as brierInvestigations anchors', async () => {
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+    const { BRIER_PROBABILITY_MIN } = await import('../scripts/shared/investigation-domain-core.js');
+    const origFetch = globalThis.fetch;
+    const upserts = [];
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target.includes('/relay/investigations/upsert')) {
+        upserts.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch(url, init);
+    };
+    // 20 recalibrated escalation failures that fell out of the worker's recent
+    // investigation window: only their anchors come back.
+    const brierInvestigations = [];
+    const briers = [];
+    for (let i = 0; i < 20; i += 1) {
+      const investigationId = `inv-corr-escalation-fr-cohort-${i}`;
+      const createdAt = NOW_MS - 4 * DAY_MS + i * 60_000;
+      brierInvestigations.push({
+        investigationId,
+        status: 'resolved_false',
+        shadowOnly: true,
+        shadowEnteredAt: createdAt,
+        createdAt,
+        tripwireCondition: NEW_CONDITION,
+      });
+      briers.push({
+        investigationId,
+        domain: 'escalation',
+        forecastProbability: 0.1,
+        baseRateBaseline: 0.2,
+        outcome: 0,
+        resolvedAt: NOW_MS - 2 * DAY_MS,
+        isShadow: true,
+      });
+    }
+    try {
+      const pubDate = new Date(NOW_MS - 3600_000).toISOString();
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: null,
+        correlationCards: {
+          computedAt: NOW_MS - 60_000,
+          escalation: [
+            {
+              id: 'escalation:GB',
+              countries: ['GB'],
+              score: 39,
+              title: 'conflict + news escalation — United Kingdom',
+              signals: [
+                { source: 'gdelt', label: 'Maritime alerts in Channel', timestamp: NOW_MS - 1800_000 },
+                { source: 'analysis-core', label: 'Defense readiness bulletin', timestamp: NOW_MS - 1200_000 },
+              ],
+            },
+          ],
+        },
+        newsPool: {
+          stories: [
+            { countryCodes: ['GB'], primaryTitle: 'Naval vessels intercept drones near Dover', primarySource: 'Reuters', pubDate, primaryLink: 'https://www.reuters.com/world/uk-anchor-1' },
+            { countryCodes: ['GB'], primaryTitle: 'UK raises coastal air defense readiness', primarySource: 'BBC', pubDate, primaryLink: 'https://www.bbc.com/news/uk-anchor-2' },
+          ],
+        },
+        domainInputsHealthy: { escalation: true },
+        enableLiveDiscovery: false,
+        enableCuratedFallback: false,
+        enableCorroboratedSynthesis: true,
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.25, reasonCode: 'FALSIFIABLE' }),
+        convexState: { investigations: [], brierInvestigations, sensors: [], tripwires: [], recentBrierRecords: briers },
+      });
+      const gbUpsert = upserts.find((u) => u.investigationId.startsWith('inv-corr-escalation-gb-'));
+      assert.ok(gbUpsert, 'corroborated GB candidate must be persisted');
+      assert.equal(gbUpsert.baseRateBaseline, BRIER_PROBABILITY_MIN, 'cohort outcomes outside the recent window must still set the base rate');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 
   it('anchors new correlation forecasts to the reset cohort base rate, not the pre-recalibration Brier history', async () => {

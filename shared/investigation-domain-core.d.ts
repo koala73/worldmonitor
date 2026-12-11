@@ -142,7 +142,7 @@ export declare function projectSensorSummary(raw: unknown): ProjectedZeroDaySens
 export declare const RECALIBRATED_TRIPWIRE_SUSTAIN_PHRASE: string;
 export declare function isRecalibratedTripwireCondition(condition: unknown): boolean;
 export declare function findShadowCohortStart(
-  investigations: ReadonlyArray<{ tripwireCondition?: unknown; shadowEnteredAt?: unknown; createdAt?: unknown } | null | undefined>,
+  investigations: ReadonlyArray<{ tripwireCondition?: unknown; shadowEnteredAt?: unknown; createdAt?: unknown; shadowOnly?: unknown; status?: unknown } | null | undefined>,
 ): number | null;
 export declare function filterShadowCohortBrierRecords<T extends { investigationId?: unknown }>(
   brierRecords: ReadonlyArray<T>,

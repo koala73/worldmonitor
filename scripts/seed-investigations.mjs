@@ -210,6 +210,7 @@ async function fetchConvexWorkerState(nowMs, env = process.env) {
   const json = await resp.json();
   return {
     investigations: Array.isArray(json?.investigations) ? json.investigations : [],
+    brierInvestigations: Array.isArray(json?.brierInvestigations) ? json.brierInvestigations : [],
     sensors: Array.isArray(json?.sensors) ? json.sensors : [],
     tripwires: Array.isArray(json?.tripwires) ? json.tripwires : [],
     recentBrierRecords: Array.isArray(json?.recentBrierRecords) ? json.recentBrierRecords : [],
@@ -1150,7 +1151,12 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
     const hasExplicitProposals = Array.isArray(deps.candidateProposals) && deps.candidateProposals.length > 0;
     // Base rates come only from the recalibrated #11556 cohort; Brier records
     // from forecasts made before it would anchor new forecasts to the old regime.
-    const cohortBrierRecords = filterShadowCohortBrierRecords(brierRecords, investigations);
+    // brierInvestigations carries the cohort anchors of Brier records whose
+    // investigations fell outside the worker's recent window.
+    const cohortBrierRecords = filterShadowCohortBrierRecords(
+      brierRecords,
+      [...investigations, ...(convexState.brierInvestigations ?? [])],
+    );
     const proposals = hasExplicitProposals ? [...deps.candidateProposals] : [];
     const enableLiveDiscovery = deps.enableLiveDiscovery !== undefined
       ? deps.enableLiveDiscovery === true

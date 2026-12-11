@@ -396,10 +396,18 @@ function shadowCohortAnchor(row) {
   return typeof anchor === 'number' && Number.isFinite(anchor) ? anchor : null;
 }
 
+function enteredShadow(row) {
+  return (typeof row?.shadowEnteredAt === 'number' && Number.isFinite(row.shadowEnteredAt))
+    || row?.shadowOnly === true
+    || row?.status === 'shadow_only';
+}
+
 export function findShadowCohortStart(investigations) {
   let start = null;
   for (const row of investigations ?? []) {
-    if (!row || !isRecalibratedTripwireCondition(row.tripwireCondition)) continue;
+    // A row created live (SHADOW_ENABLED=false) never entered shadow and must
+    // not start the shadow cohort clock.
+    if (!row || !enteredShadow(row) || !isRecalibratedTripwireCondition(row.tripwireCondition)) continue;
     const anchor = shadowCohortAnchor(row);
     if (anchor !== null && (start === null || anchor < start)) start = anchor;
   }

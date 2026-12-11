@@ -891,6 +891,36 @@ export const getTripwiresForInvestigations = internalQuery({
   },
 });
 
+/**
+ * Minimal #11556 shadow-cohort fields for investigations named by Brier
+ * records. The worker relay returns only recent investigations, so without
+ * these anchors a cohort Brier record whose investigation aged out of that
+ * window would drop out of the seeder's base-rate history.
+ */
+export const getInvestigationCohortAnchors = internalQuery({
+  args: { investigationIds: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    const rows = await Promise.all(
+      args.investigationIds.map((investigationId) =>
+        ctx.db
+          .query("investigations")
+          .withIndex("by_investigationId", (q) => q.eq("investigationId", investigationId))
+          .first(),
+      ),
+    );
+    return rows
+      .filter((row): row is NonNullable<typeof row> => row !== null)
+      .map((row) => ({
+        investigationId: row.investigationId,
+        status: row.status,
+        shadowOnly: row.shadowOnly,
+        shadowEnteredAt: row.shadowEnteredAt,
+        createdAt: row.createdAt,
+        tripwireCondition: row.tripwireCondition,
+      }));
+  },
+});
+
 export const getDomainBaseRate = internalQuery({
   args: {
     domain: v.string(),
