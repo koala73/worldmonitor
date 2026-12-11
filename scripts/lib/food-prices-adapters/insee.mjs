@@ -31,24 +31,34 @@ export async function collect({ get, now }) {
       throw new Error(`INSEE price or unit metadata changed for ${item}`);
     }
     const obs = Obs[0]?.attrs;
-    if (obs?.OBS_STATUS !== 'A') continue;
+    const missing = obs?.OBS_STATUS === 'O';
+    if (!missing && obs?.OBS_STATUS !== 'A') continue;
     const date = monthDate(obs.TIME_PERIOD);
     if (!date || date > today) throw new Error(`INSEE invalid or future month for ${item}`);
     if (date < oldest) continue;
-    if (!/^\d+(?:\.\d+)?$/.test(obs.OBS_VALUE) || !positive(obs.OBS_VALUE)) throw new Error(`INSEE invalid price for ${item}`);
+    if (missing) {
+      if (obs.OBS_VALUE && obs.OBS_VALUE !== 'NaN') throw new Error(`INSEE missing price has a value for ${item}`);
+    } else if (!/^\d+(?:\.\d+)?$/.test(obs.OBS_VALUE) || !positive(obs.OBS_VALUE)) throw new Error(`INSEE invalid price for ${item}`);
     const updated = attrs.LAST_UPDATE;
     if (updated && (isoDate(...updated.split('-')) !== updated || updated < date || updated > today)) throw new Error('INSEE invalid last-update date');
-    quotes.push({ item, date, price: Number(obs.OBS_VALUE), updated });
+    quotes.push({ item, date, price: missing ? null : Number(obs.OBS_VALUE), updated });
   }
-  const latest = quotes.map(quote => quote.date).sort().at(-1);
-  const current = quotes.filter(quote => quote.date === latest);
-  const report = priceReport(current.map(({ item, date, price }) => ({
-    item, date, price, market: 'Metropolitan France', marketType: 'retail', unit: '1 kg', currency: 'EUR', origin: '',
-  })), DATA_URL, now);
+  // Only one explicit missing observation per basket item for the same month can replace all prices.
+  const basketMissing = quotes.length === BASKET.size && quotes.every(quote => quote.price === null && quote.date === quotes[0].date);
+  const reported = basketMissing ? quotes : quotes.filter(quote => quote.price !== null);
+  const latest = reported.map(quote => quote.date).sort().at(-1);
+  const current = reported.filter(quote => quote.date === latest);
+  const report = basketMissing
+    ? { observations: [], contexts: [], reportUrl: DATA_URL, refreshedReports: [{ date: latest, allPricesMissing: true }] }
+    : priceReport(current.map(({ item, date, price }) => ({
+      item, date, price, market: 'Metropolitan France', marketType: 'retail', unit: '1 kg', currency: 'EUR', origin: '',
+    })), DATA_URL, now);
   // Keep the release date in the credit. The report date still describes the month the prices measure.
   const updated = current.map(quote => quote.updated).filter(Boolean).sort().at(-1);
-  if (updated) {
-    report.contexts.push({ country: 'France', countryCode: 'FR', referenceDate: latest, url: DATA_URL, title: `Source: Insee (last updated ${updated})` });
+  if (updated || basketMissing) {
+    const credit = updated ? `Source: Insee (last updated ${updated})` : 'Source: Insee';
+    const title = basketMissing ? `No prices reported for baguettes, tomatoes or apples. ${credit}` : credit;
+    report.contexts.push({ country: 'France', countryCode: 'FR', referenceDate: latest, url: DATA_URL, title });
   }
   return report;
 }

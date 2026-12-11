@@ -9,6 +9,8 @@ import { buildFoodPriceSource, FOOD_PRICE_SOURCES } from '../server/worldmonitor
 const xml = readFileSync(new URL('./fixtures/food-prices/insee.xml', import.meta.url), 'utf8');
 const url = 'https://bdm.insee.fr/series/sdmx/data/IPC-PM-2015?lastNObservations=1';
 const now = new Date('2026-12-11T10:21:00Z');
+const france = FOOD_PRICE_SOURCES.find(source => source.id === 'insee');
+const missingBasket = xml.replace(/OBS_VALUE="(?:4\.13|4\.24|3\.14)" OBS_STATUS="A"/g, 'OBS_VALUE="NaN" OBS_STATUS="O"');
 const collect = (body = xml, at = now) => collectFoodSource('insee', {
   now: at,
   fetchFn: async target => {
@@ -18,10 +20,9 @@ const collect = (body = xml, at = now) => collectFoodSource('insee', {
 });
 
 test('the food-price card receives three metropolitan French retail prices with their month and publisher update', async () => {
-  const definition = FOOD_PRICE_SOURCES.find(source => source.id === 'insee');
-  assert.ok(definition, 'France must be registered with GetFoodPrices');
+  assert.ok(france, 'France must be registered with GetFoodPrices');
   const snapshot = mergeFoodSnapshot(undefined, await collect());
-  const source = buildFoodPriceSource(definition, snapshot, now.getTime());
+  const source = buildFoodPriceSource(france, snapshot, now.getTime());
   assert.equal(source.countryCode, 'FR');
   assert.equal(source.cadence, 'monthly');
   assert.equal(source.contextOnly, true);
@@ -53,6 +54,58 @@ test('a monthly report can lag by three calendar months across New Year, but old
   assert.equal((await collect(xml, at)).observations.length, 3);
   await assert.rejects(collect(xml, new Date('2027-03-01T00:00:00Z')), /no .*prices/i);
   await assert.rejects(collect(xml.replaceAll('TIME_PERIOD="2026-11"', 'TIME_PERIOD="2027-01"')), /future/i);
+});
+
+test('three explicit missing prices replace the cached basket with a dated notice until prices return', async () => {
+  const previous = await collect();
+  const nextRun = new Date('2026-12-12T10:21:00Z');
+  const missing = await collect(missingBasket, nextRun);
+  const stored = mergeFoodSnapshot(previous, missing, france);
+  const card = buildFoodPriceSource(france, stored, nextRun.getTime());
+  assert.deepEqual(card.prices, []);
+  assert.equal(card.fetchedAt, nextRun.toISOString());
+  assert.equal(card.latestReportDate, '2026-11-01');
+  assert.match(card.contexts[0].title, /no prices reported/i);
+  assert.match(card.contexts[0].title, /Insee.*2026-12-11/i);
+  assert.deepEqual(mergeFoodSnapshot(stored, missing, france), stored);
+  assert.throws(() => mergeFoodSnapshot(previous, missing), /retain last-good prices/);
+  assert.throws(() => mergeFoodSnapshot(previous, { ...missing, refreshedReports: [{ date: card.latestReportDate }] }, france), /retain last-good prices/);
+
+  const october = await collect(xml.replaceAll('TIME_PERIOD="2026-11"', 'TIME_PERIOD="2026-10"'));
+  assert.throws(() => mergeFoodSnapshot(stored, october, france), /regressed/);
+  const olderMissing = await collect(missingBasket.replaceAll('TIME_PERIOD="2026-11"', 'TIME_PERIOD="2026-10"'));
+  assert.throws(() => mergeFoodSnapshot({ observations: previous.observations }, olderMissing, france), /regressed/);
+  const correctionTime = new Date('2026-12-13T10:21:00Z');
+  const correction = await collect(xml.replaceAll('LAST_UPDATE="2026-12-11"', 'LAST_UPDATE="2026-12-13"'), correctionTime);
+  const restored = mergeFoodSnapshot(stored, correction, france);
+  assert.equal(buildFoodPriceSource(france, restored, correctionTime.getTime()).prices.length, 3);
+  const undatedRelease = await collect(missingBasket.replaceAll(' LAST_UPDATE="2026-12-11"', ''));
+  assert.equal(undatedRelease.contexts[0].referenceDate, '2026-11-01');
+  assert.doesNotMatch(undatedRelease.contexts[0].title, /last updated/i);
+});
+
+test('an incomplete, ambiguous or failed refresh cannot erase the last successful basket', async () => {
+  let stored = await collect();
+  const nextRun = new Date('2026-12-12T10:21:00Z');
+  const refresh = async report => { stored = mergeFoodSnapshot(stored, await report, france); };
+  const missingObs = 'TIME_PERIOD="2026-11" OBS_VALUE="NaN" OBS_STATUS="O"';
+  for (const unconfirmed of [
+    missingBasket.replace('IDBANK="000442423"', 'IDBANK="other"'),
+    missingBasket.replace(missingObs, 'TIME_PERIOD="2026-10" OBS_STATUS="O"'),
+    missingBasket.replace(missingObs, 'TIME_PERIOD="2026-11" OBS_VALUE="4.13" OBS_STATUS="P"'),
+    missingBasket.replace(missingObs, 'TIME_PERIOD="2026-11" OBS_VALUE="4.13" OBS_STATUS="O"'),
+  ]) {
+    await assert.rejects(refresh(collect(unconfirmed, nextRun)), /INSEE|no .*prices/i);
+  }
+  await assert.rejects(refresh(collectFoodSource('insee', {
+    now: nextRun, pause: async () => {}, fetchFn: async () => new Response(null, { status: 503 }),
+  })), /503/);
+  assert.throws(() => mergeFoodSnapshot(stored, { observations: [], contexts: [] }, france), /retain last-good prices/);
+  const pricedOctober = xml.replaceAll('TIME_PERIOD="2026-11"', 'TIME_PERIOD="2026-10"')
+    .replace('TIME_PERIOD="2026-10" OBS_VALUE="3.14" OBS_STATUS="A"', 'TIME_PERIOD="2026-11" OBS_STATUS="O"');
+  assert.equal((await collect(pricedOctober)).observations.length, 2);
+  assert.equal(stored.fetchedAt, now.toISOString());
+  assert.equal(buildFoodPriceSource(france, stored, nextRun.getTime()).prices.length, 3);
 });
 
 test('a changed unit, ambiguous observations or a truncated feed cannot publish a price', async () => {

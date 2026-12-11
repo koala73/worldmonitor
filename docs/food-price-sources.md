@@ -51,6 +51,9 @@ Report discovery follows publisher links. The PBS archive's annex date is author
 
 ## Storage and failure behavior
 
+When Insee marks all three French basket prices as missing (`OBS_STATUS="O"`) for the same month, the card replaces the prices with a dated notice.
+A failed request or an incomplete set of missing observations cannot clear the basket.
+
 Run `node scripts/seed-food-prices-<suffix>.mjs`. Each script uses `loadEnvFile()` and `runSeed()` and writes its own `economic:food-prices:<suffix>:v1`, `seed-meta:economic:food-prices-<suffix>` and activation marker. The macro bundle schedules each source as an independent job. Railway watch patterns include the entrypoints, shared registry and parser/fetch/seed helpers. No new credential is required.
 
 A successful run merges at most 14 calendar days of history with the new observations. A strict prior-cache read prevents an unavailable Redis read from erasing a baseline. `runSeed()` retains last-good data on collection or validation failure; it does not advance the successful fetch clock. Individual GIEWS failures retain that country's prior dated brief and fetch clock, with an explicit failed-fetch flag. An undated brief has unavailable status. Each source has separate fetch-age and report-age limits in `shared/food-price-sources.json`. Health probes seed metadata rather than downloading history, and becomes strict after the first successful publish.
