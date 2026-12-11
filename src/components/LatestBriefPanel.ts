@@ -284,16 +284,17 @@ export class LatestBriefPanel extends Panel {
     this.clearComposingPoll();
     // Check #1: gate before starting.
     const authState = getAuthState();
-    if (this.trialEndsAt !== null && this.trialEndsAt <= Date.now() && !hasPremiumAccess(authState)) {
+    const trialJustExpired =
+      this.trialEndsAt !== null && this.trialEndsAt <= Date.now() && !hasPremiumAccess(authState);
+    if (trialJustExpired) {
       this.trialEndsAt = null;
       if (this.lastFreeGateAction) {
         super.showGatedCta(PanelGateReason.FREE_TIER, this.lastFreeGateAction);
-      } else {
-        this.renderUpgradeRequired();
+        return;
       }
-      return;
+      // Fall through to the canonical pre-fetch affirmative-denial / server denial path.
     }
-    if (this.isLocked || !this.hasBriefAccess(authState)) return;
+    if (this.isLocked || (!trialJustExpired && !this.hasBriefAccess(authState))) return;
     // Per-user endpoint needs a Clerk userId. Desktop API key +
     // browser tester keys satisfy hasPremiumAccess but don't bind
     // to a Clerk user, so there's nothing to fetch.
