@@ -34,7 +34,6 @@ export function cyberIncidentCountryName(code: string, languageTag: string): str
   }
 }
 
-/** The victim, or a country-level title for a report that names no organization. */
 export function cyberIncidentTitle(incident: Pick<CyberIncident, 'victim' | 'country'>, languageTag: string, translate?: MapLabelTranslate): string {
   return incident.victim ?? labelOr(translate, 'popups.cyberIncident.countryTitle', 'Reported cyberattacks in {{country}}', {
     country: cyberIncidentCountryName(incident.country, languageTag),

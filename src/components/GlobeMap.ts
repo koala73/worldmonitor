@@ -1377,17 +1377,7 @@ export class GlobeMap {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${intensity};text-shadow:0 0 4px ${intensity}88;">🔥</div>`), "legacy direct innerHTML migration"));
       el.title = `${t('components.deckgl.tooltip.fire')} — ${d.region}`;
       // A satellite detection opens the fire popup, so it is a button the keyboard can reach too.
-      if (fireDetectionPopupData(d.detection)) {
-        el.setAttribute('role', 'button');
-        el.tabIndex = 0;
-        el.setAttribute('aria-label', el.title);
-        el.addEventListener('keydown', (event) => {
-          if (event.key !== 'Enter' && event.key !== ' ') return;
-          event.preventDefault();
-          event.stopPropagation();
-          this.handleMarkerClick(d, el);
-        });
-      }
+      if (fireDetectionPopupData(d.detection)) this.makeMarkerKeyboardButton(el, d);
     } else if (d._kind === 'protest') {
       const typeColors: Record<string, string> = {
         riot: '#ff3030', protest: '#ffaa00', strike: '#44aaff',
@@ -1533,15 +1523,7 @@ export class GlobeMap {
       hit.appendChild(diamond);
       el.appendChild(hit);
       el.title = `${cyberIncidentTitle(d.incident, getCurrentLanguageTag(), t)} · ${cyberIncidentKindLabel(d.incident.kind, t)}`;
-      el.setAttribute('role', 'button');
-      el.tabIndex = 0;
-      el.setAttribute('aria-label', el.title);
-      el.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        event.stopPropagation();
-        this.handleMarkerClick(d, el);
-      });
+      this.makeMarkerKeyboardButton(el, d);
     } else if (d._kind === 'ukmtoIncident') {
       el.textContent = '⚓';
       el.title = ukmtoIncidentLabel(d.incident);
@@ -1634,6 +1616,18 @@ export class GlobeMap {
     });
 
     return el;
+  }
+
+  private makeMarkerKeyboardButton(el: HTMLElement, d: GlobeMarker): void {
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
+    el.setAttribute('aria-label', el.title);
+    el.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.handleMarkerClick(d, el);
+    });
   }
 
   private handleMarkerClick(d: GlobeMarker, anchor: HTMLElement): void {

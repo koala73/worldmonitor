@@ -33,9 +33,6 @@ export const EXTRACT_CACHE_TTL_SECONDS = 14 * 24 * 60 * 60;
 export const ITEMS_PER_CALL = 25;
 export const MAX_CALLS_PER_RUN = 4;
 
-// The headline classification model first, as seed-media-framing does. On the
-// 2026-12-11 capture it gave the same verdict in 4 of 4 runs for the items the
-// default chain's model answered differently from run to run.
 export const EXTRACTION_PROVIDERS = ['openrouter', 'openrouter-free', 'openrouter-free-backup'];
 export const EXTRACTION_MODELS = {
   openrouter: 'deepseek/deepseek-v4.1-flash',
@@ -49,7 +46,6 @@ const RUN_BUDGET_MS = 100_000;
 const PUBLISH_HEADROOM_MS = 10_000;
 const SNIPPET_CHARS = 400;
 const MAX_INCIDENTS_PER_ITEM = 8;
-// When two reports of one victim disagree, the more specific claim wins.
 const KIND_PRECEDENCE = ['ransomware', 'breach', 'ddos', 'intrusion', 'other'];
 const STOPWORDS = new Set(['the', 'of', 'and', 'for']);
 const LEGAL_SUFFIXES = new Set(['inc', 'ltd', 'llc', 'plc', 'corp', 'corporation', 'co', 'company', 'group', 'holdings', 'limited', 'gmbh', 'pty']);
@@ -84,7 +80,6 @@ function tokensOf(text) {
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
-    // "F.B.I." and "U.S." read as one token.
     .replace(/\b(?:[a-z]\.){2,}/g, match => match.replace(/\./g, ''))
     .replace(/['’]s\b/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
@@ -99,7 +94,6 @@ function significantTokens(tokens) {
   return kept;
 }
 
-/** Grouping key for a victim name, or null when the name has no usable word. */
 export function victimSlug(name) {
   const tokens = significantTokens(tokensOf(name));
   return tokens.length > 0 ? tokens.join('-').slice(0, 80) : null;
@@ -146,10 +140,6 @@ function cleanText(value, max) {
   return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 }
 
-/**
- * Digest items labelled `cyber` and published inside the window, newest first,
- * one per link and per headline.
- */
 export function selectCandidates(digests, now) {
   const seenLinks = new Set();
   const seenTitles = new Set();
@@ -177,9 +167,7 @@ export function selectCandidates(digests, now) {
       snippet,
       link: item.link,
       publisher: cleanText(item.publisherName, 120) || cleanText(item.originPublisher, 120) || cleanText(item.source, 120),
-      // A feed's future date must not keep an incident inside the window.
       publishedAt: Math.min(publishedAt, now),
-      // The verdict belongs to the exact text the model read.
       hash: sha256(`${title}\n${snippet}`),
     });
   }
@@ -194,7 +182,6 @@ export function buildExtractionPrompt(items) {
   ].join('\n')).join('\n\n');
 }
 
-/** Field types only. Country, kind and victim are judged in `groundMentions`. */
 function sanitizeRawIncidents(list) {
   if (!Array.isArray(list)) return null;
   const incidents = [];
@@ -325,7 +312,6 @@ function sanitizeSource(source) {
   return { title, link: source.link, publisher: cleanText(source.publisher, 120), publishedAt };
 }
 
-/** A stored incident as a group of mentions, or null when it cannot be trusted. */
 function previousEntry(incident) {
   if (!incident || typeof incident !== 'object') return null;
   const country = typeof incident.country === 'string' ? incident.country.toUpperCase() : '';
@@ -427,7 +413,6 @@ export function mergeIncidents(previous, mentions, now) {
       const sources = [...byLink.values()]
         .sort((a, b) => b.publishedAt - a.publishedAt || compareText(a.link, b.link))
         .slice(0, CYBER_INCIDENT_MAX_SOURCES);
-      // The group's own slug carries the display name; among spellings of it the shortest wins.
       const names = members.filter(member => member.slug === key).map(member => member.victim)
         .sort((a, b) => a.length - b.length || compareText(a, b));
       incidents.push({
@@ -499,7 +484,6 @@ export async function prepareCyberIncidents({
   const cached = await readExtractionCache(url, token, command, candidates);
   const run = await resolveExtractions({ candidates, cached, llm, deadlineAt });
   if (run.calls > 0 && run.failedCalls === run.calls) {
-    // Publishing here would refresh seed-meta over an extraction that is down.
     const error = new Error(`every one of ${run.calls} extraction calls failed; previous incidents kept`);
     error.nonRetryable = true;
     throw error;
@@ -533,14 +517,11 @@ export function buildCyberIncidentsFetch({ url, token, command = redisCommand, l
   };
 }
 
-// Returns an object literal so tests/bundle-completion-attestation.test.mjs can
-// read afterPublish from the runSeed call without running the seeder.
 export function buildCyberIncidentsSeedOptions({ url, token, command = redisCommand }) {
   return {
     ttlSeconds: CYBER_INCIDENTS_TTL_SECONDS,
     validateFn: data => Array.isArray(data?.incidents),
     declareRecords: data => data.incidents.length,
-    // A week with no reported attack is a valid snapshot.
     zeroIsValid: true,
     sourceVersion: 'news-digest-llm-v1',
     schemaVersion: 1,
