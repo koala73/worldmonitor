@@ -27,7 +27,7 @@ describe('wave-2a analysis tools registry contract', () => {
     },
     get_focal_points: {
       budget: 65536,
-      coverage: ['news:insights:v1', 'intelligence:cross-source-signals:v1', 'risk:scores:sebuf:v14'],
+      coverage: ['news:insights:v1', 'intelligence:cross-source-signals:v1', 'risk:scores:sebuf:v15'],
     },
     simulate_infrastructure_cascade: {
       budget: 131072,

@@ -21,7 +21,10 @@
 //      public-facing section so downstream users of the proto API see why score
 //      values or movement semantics may shift between deploys.
 //
-// Last reviewed: 2026-10-21 (v14 drops the cyber boost, whose feeds place attacker
+// Last reviewed: 2026-12-11 (v15 classifies UCDP conflict intensity from the
+// full-window `countryDays` rows both UCDP writers publish, not from the capped
+// 2,000-row `events` slice, so a heavily fought country is no longer capped down
+// to `minor` (#12131); v14 dropped the cyber boost, whose feeds place attacker
 // infrastructure rather than victims, and scores only foreign military flights and
 // vessels in Security; v13 adds a bounded fresh arrival surge boost;
 // v12 — strike pressure: strikes on a country, from the
@@ -42,7 +45,7 @@
  * Bump on coefficient or scoring-contract changes so API clients can detect
  * score or movement-semantics drift.
  */
-export const CII_FORMULA_VERSION = 'v14';
+export const CII_FORMULA_VERSION = 'v15';
 
 /** Editorial component weights inside CII `eventScore` (sum to 1.0). */
 export const CII_COMPONENT_WEIGHTS = {

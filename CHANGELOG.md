@@ -6,6 +6,7 @@ All notable changes to World Monitor are documented here.
 
 ### Changed
 
+- **CII formula `v15`: UCDP conflict intensity comes from the full window, not the capped event list** (2026-12-11, #12131). The `conflict:ucdp-events:v1` payload carries at most 2,000 events, and the scorer classified a country from the rows that survived that cap. On 2026-12-08, Myanmar had 561 events and 1,846 deaths in the full window but only 58 rows in the capped list, so it read as a minor conflict. The CII now reads the per-country day rows (`countryDays`) both UCDP writers already publish, with the same rule as before (war above 1,000 deaths or above 100 events in two years, minor above 10 events). No coefficient changes. `combinedScore` values rise for countries the cap under-represented; the risk-score cache key family moves to `risk:scores:sebuf:v15` and emitted `methodology_version` is now `v15`.
 - **The energy shock scenario is now a PRO feature**: `GET /api/intelligence/v1/compute-energy-shock` and the Shock Scenario widget in the country Energy section require a PRO plan. The scenario is the model the PRO country cost shock reports from, and it was readable without a plan. Calls without PRO access return `401` or `403`.
 
 ### Security

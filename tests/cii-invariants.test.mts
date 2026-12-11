@@ -35,6 +35,14 @@ const KNOWN_GAPS: Record<string, ReadonlySet<string>> = {
     'P1', 'P2', 'P3a', 'P3b', 'P3c', 'P4', 'P5a', 'P5c', 'P7a', 'P7b', 'P8', 'P9', 'P10',
     'P11a', 'P12a', 'P12b', 'P14', 'P15b', 'P15e',
   ]),
+  // v15 changes the UCDP input only (countryDays instead of the capped events),
+  // so it inherits every v14 gap; the measured values differ, the set does not.
+  // P12a now holds: UCDP noise is jittered on the day rows instead of on the
+  // capped list, so the property is a real assertion under v15.
+  v15: new Set([
+    'P1', 'P2', 'P3a', 'P3b', 'P3c', 'P4', 'P5a', 'P5c', 'P7a', 'P7b', 'P8', 'P9', 'P10',
+    'P11a', 'P12b', 'P14', 'P15b', 'P15e',
+  ]),
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -79,12 +87,15 @@ function addStrikes(aux: AuxiliarySources, codes: string[], nowMs: number, units
   }
 }
 function addUcdpEvents(aux: AuxiliarySources, codes: string[], nowMs: number, count: number, deaths: number, spanDays: number): void {
-  aux.ucdpEvents = [...aux.ucdpEvents];
+  const rows: Record<string, number[][]> = { ...((aux.ucdpCountryDays as Record<string, number[][]> | null | undefined) ?? {}) };
   for (const code of codes) {
+    const name = TIER1_COUNTRIES[code as keyof typeof TIER1_COUNTRIES];
+    const days = (rows[name] ??= []);
     for (let i = 0; i < count; i++) {
-      aux.ucdpEvents.push({ country: TIER1_COUNTRIES[code as keyof typeof TIER1_COUNTRIES], deathsBest: deaths, dateStart: nowMs - DAY_MS - (i / count) * spanDays * DAY_MS });
+      days.push([Math.floor((nowMs - DAY_MS - (i / count) * spanDays * DAY_MS) / DAY_MS), 1, deaths]);
     }
   }
+  aux.ucdpCountryDays = rows;
 }
 function addHeadlines(aux: AuxiliarySources, codes: string[], counts: Partial<Record<'critical' | 'high' | 'medium', number>>): void {
   const summary = { ...(aux.threatSummaryByCountry ?? {}) };
@@ -326,7 +337,7 @@ function measureP7b(): Measurement {
 }
 
 const FAILED_INPUT: Record<string, Partial<AuxiliarySources>> = {
-  ucdp: { ucdpEvents: [] }, outages: { outages: [] }, climate: { climate: [] }, fires: { fires: null },
+  ucdp: { ucdpCountryDays: null }, outages: { outages: [] }, climate: { climate: [] }, fires: { fires: null },
   gpsjam: { gpsHexes: [] }, iranEvents: { iranEvents: [] }, oref: { orefData: null }, advisories: { advisories: null },
   displacement: { displacedByIso3: {} }, crossBorder: { crossBorderSurgeCountries: [] }, newsInsights: { newsTopStories: [] },
   threatSummary: { threatSummaryByCountry: null }, aviation: { aviationAlerts: [] }, earthquakes: { earthquakes: [] },
@@ -353,7 +364,9 @@ function measureP8(): Measurement {
 function measureP9(): Measurement {
   const WINDOW_DAYS = 730;
   const cases = FIXTURES.map((f) => {
-    const dates = parse(f).ucdpEvents.map((e: any) => Number(e.dateStart)).filter((d) => Number.isFinite(d) && d <= f.nowMs && f.nowMs - d < WINDOW_DAYS * DAY_MS);
+    const dates = Object.values((parse(f).ucdpCountryDays as Record<string, number[][]> | null | undefined) ?? {})
+      .flat().map((row) => Number(row[0]) * DAY_MS)
+      .filter((d) => Number.isFinite(d) && d <= f.nowMs && f.nowMs - d < WINDOW_DAYS * DAY_MS);
     const spanDays = dates.length ? (f.nowMs - Math.min(...dates)) / DAY_MS : 0;
     const recent = dates.filter((d) => f.nowMs - d < 60 * DAY_MS).length / Math.max(1, dates.length);
     return { label: f.label, spanDays, recent, newestDays: dates.length ? (f.nowMs - Math.max(...dates)) / DAY_MS : NaN };
@@ -432,10 +445,11 @@ function perturb(aux: AuxiliarySources, rand: () => number): AuxiliarySources {
     return out;
   };
   const next = clone(aux);
-  for (const field of ['ucdpEvents', 'outages', 'climate', 'gpsHexes', 'iranEvents', 'aviationAlerts', 'earthquakes', 'newsTopStories'] as const) {
+  for (const field of ['outages', 'climate', 'gpsHexes', 'iranEvents', 'aviationAlerts', 'earthquakes', 'newsTopStories'] as const) {
     (next as any)[field] = resample((next as any)[field] ?? []);
   }
-  next.ucdpEvents = next.ucdpEvents.map((e) => jitterFields(e, ['deathsBest']));
+  // UCDP day rows: drop or duplicate each row, and jitter the deaths it counts.
+  next.ucdpCountryDays = mapValues(next.ucdpCountryDays as Record<string, number[][]> | null, (rows) => resample(rows).map(([day, events, deaths]) => [day, events, jitter(deaths)]));
   next.earthquakes = next.earthquakes.map((e) => jitterFields(e, ['magnitude']));
   next.climate = next.climate.map((a) => jitterFields(a, ['severity', 'score']));
   next.fires = mapValues(next.fires, (rows) => resample(rows).map((f) => jitterFields(f, ['brightness', 'frp'])));

@@ -73,8 +73,10 @@ function stubRedis(stored: Record<string, string> = {}): void {
  */
 function liveFeedsWithoutRealtimeConflict(): Record<string, string> {
   const events = Array.from({ length: 120 }, (_, i) => ({ country: 'Ukraine', dateStart: NOW - (i + 1) * 86_400_000, deathsBest: 3 }));
+  // The CII scores the full-window per-country day rows, not the capped event list.
+  const countryDays = { Ukraine: [[Math.floor((NOW - 86_400_000) / 86_400_000), 120, 360]] };
   return {
-    'conflict:ucdp-events:v1': JSON.stringify({ events }),
+    'conflict:ucdp-events:v1': JSON.stringify({ events, countryDays }),
     'news:insights:v1': JSON.stringify({ topStories: [{ countryCode: 'UA', threatLevel: 'critical', primaryTitle: 'Strikes on Kyiv' }] }),
     'intelligence:military-cii:v1': JSON.stringify({ byCountry: { UA: { ownFlights: 4, foreignFlights: 2 } } }),
   };

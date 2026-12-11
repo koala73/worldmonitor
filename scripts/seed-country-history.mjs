@@ -20,7 +20,7 @@ const QUALIFIED_HEADLINE_NAMES = {
   TR: ['republic of turkey'],
   GN: ['guinea conakry'],
 };
-const RISK_KEY = 'risk:scores:sebuf:stale:v14';
+const RISK_KEY = 'risk:scores:sebuf:stale:v15';
 export const RANKING_KEY = 'resilience:ranking:v30';
 const DIGEST_KEY = 'news:digest:v1:full:en';
 // The per-feed caches the digest builder writes (server/worldmonitor/news/v1/_rss-cache.ts).
