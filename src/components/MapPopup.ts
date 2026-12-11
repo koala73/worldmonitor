@@ -15,7 +15,7 @@ import { parseLocalDate } from '@/utils/calendar-date';
 import { assessCorroboration, corroborationLabelHtml, evidenceFromItem } from '@/utils/corroboration-flag';
 import { isMobileDevice, getCSSColor } from '@/utils';
 import { TransitChart } from '@/utils/transit-chart';
-import { eventAnchorFor, evidenceDetailFor, hasImageryRow, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
+import { eventAnchorFor, evidenceDetailFor, hasImageryRow, imagerySubtitleFor, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
 import { mountFireMosaic, renderFireDetectionPopup, type FireDetectionPopupData } from './map-popup-fire';
 import { renderHormuzBypassPopup, type HormuzBypassPopupData } from './map-popup-hormuz';
 import { ORBITAL_EVENT_COMPARE_EVENT, ORBITAL_EVIDENCE_EVENT, type OrbitalEventCompareDetail } from '@/services/orbital/evidence-event';
@@ -372,9 +372,10 @@ export class MapPopup {
     const popup = this.popup;
     if (!target || !popup) return;
     const host = popup.querySelector<HTMLElement>('.popup-body') ?? popup;
+    const subtitle = imagerySubtitleFor(data.type, data.data);
     const mountRow = (): void => {
       const holder = document.createElement('div');
-      setTrustedHtml(holder, trustedHtml(renderImageryRow(), 'static locale strings'));
+      setTrustedHtml(holder, trustedHtml(renderImageryRow(subtitle), 'imagery row markup escapes every value'));
       const row = holder.firstElementChild as HTMLElement | null;
       if (!row) return;
       host.appendChild(row);
