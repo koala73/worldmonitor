@@ -16,12 +16,15 @@ import { isFirmsDetection, type FireDetectionPopupData } from '@/services/orbita
 import { naturalEventImageryPolicy } from '@/services/orbital/natural-event-imagery';
 import type { ImageryTarget, ObjectImagery } from '@/services/orbital/object-imagery';
 import { isSceneStillProcessing } from '@/services/orbital/scene-processing';
-import type { ConflictZone, MilitaryBase, NaturalEvent, NewsLocationMarker, NuclearFacility, Port, StrategicWaterway } from '@/types';
+import type { AIDataCenter, ConflictZone, MilitaryBase, NaturalEvent, NewsLocationMarker, NuclearFacility, Port, StrategicWaterway } from '@/types';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { escapeHtml } from '@/utils/sanitize';
 
 /** An image older than this is shown in the staleness colour. */
 export const IMAGE_STALE_MS = 14 * 86_400_000;
+
+/** Optical sensors for a datacenter's latest image, best resolution first; each prefers its clear scenes. */
+const DATACENTER_PROFILES = ['sentinel-2', 'landsat'] as const;
 
 interface PointData { lat: number; lon: number }
 interface EventPointData { latitude: number; longitude: number; timestamp?: string | number }
@@ -90,6 +93,15 @@ export function imageryTargetFor(type: string, data: unknown): ImageryTarget | n
     case 'news': {
       const n = data as PointData;
       return Number.isFinite(n.lat) && Number.isFinite(n.lon) ? { kind: 'point', point: { lat: n.lat, lon: n.lon } } : null;
+    }
+    case 'datacenter': {
+      // Only a point geocoded to the facility itself: city, region and unpinned rows (most Epoch rows are
+      // jittered by kilometres) would show a crop that may not contain the datacenter at all. A building
+      // does not change week to week, so the newest clear optical scene beats the newest cloudy one.
+      const d = data as AIDataCenter;
+      return d.locationPrecision === 'site' && Number.isFinite(d.lat) && Number.isFinite(d.lon)
+        ? { kind: 'point', point: { lat: d.lat, lon: d.lon }, optical: true, preferredProfiles: DATACENTER_PROFILES }
+        : null;
     }
     case 'storageFacility':
       return storageFacilityImageryTarget(data as StorageFacilityImageryInput);
