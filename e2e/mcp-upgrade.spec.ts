@@ -101,9 +101,11 @@ test.describe('/mcp-upgrade page', () => {
 
     let capturedCheckoutHeaders: Record<string, string> = {};
     let capturedCheckoutBody: Record<string, unknown> = {};
-    await page.route('**/api/internal/mcp-upgrade-checkout', async (route) => {
+    let capturedCheckoutUrl = '';
+    await page.route('**/api/internal/mcp-upgrade-checkout*', async (route) => {
       capturedCheckoutHeaders = route.request().headers();
       capturedCheckoutBody = route.request().postDataJSON() as Record<string, unknown>;
+      capturedCheckoutUrl = route.request().url();
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -140,6 +142,7 @@ test.describe('/mcp-upgrade page', () => {
     expect(capturedCheckoutHeaders['authorization']).toBe('Bearer stub-clerk-jwt');
     expect(capturedCheckoutBody.nonce).toBe('test-nonce-upgrade');
     expect(capturedCheckoutBody.surface).toBe('refusal');
+    expect(new URL(capturedCheckoutUrl).searchParams.get('utm_content')).toBe('refusal');
   });
 
   test('renders ineligible non-MCP visitor state with zero $14.99 copy', async ({ page }) => {
@@ -256,7 +259,7 @@ test.describe('/mcp-upgrade page', () => {
         }),
       });
     });
-    await page.route('**/api/internal/mcp-upgrade-checkout', async (route) => {
+    await page.route('**/api/internal/mcp-upgrade-checkout*', async (route) => {
       await route.fulfill({
         status: 409,
         contentType: 'application/json',
@@ -344,7 +347,7 @@ test.describe('/mcp-upgrade page', () => {
     const keys: string[] = [];
     const nonces: Array<string | undefined> = [];
     let attempt = 0;
-    await page.route('**/api/internal/mcp-upgrade-checkout', async (route) => {
+    await page.route('**/api/internal/mcp-upgrade-checkout*', async (route) => {
       attempt += 1;
       keys.push(route.request().headers()['idempotency-key'] ?? '');
       const body = route.request().postDataJSON() as { nonce?: string };

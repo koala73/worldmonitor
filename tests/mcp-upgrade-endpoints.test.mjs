@@ -536,6 +536,9 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
     assert.equal((await rReplay.json()).checkout_url, 'https://checkout.dodopayments.com/session/replayed');
     assert.equal(rateLimitCalled, 0);
     assert.equal(replayed.relayCalls.length, 0);
+    assert.equal(replayed.checkoutEvents.length, 1);
+    assert.equal(replayed.checkoutEvents[0].reason, 'idempotent_replay');
+    assert.equal(replayed.checkoutEvents[0].status, 200);
 
     // 2. In-flight conflict returns 409 without calling Convex relay
     const conflicted = makeCheckoutDeps({
@@ -547,7 +550,7 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
       }),
     });
     const rConflict = await mcpUpgradeCheckoutHandler(
-      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout?utm_content=mcp-grant', {
         method: 'POST',
         headers: { Authorization: 'Bearer jwt', 'Idempotency-Key': 'idem-conflict-1' },
       }),
@@ -556,6 +559,9 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
     assert.equal(rConflict.status, 409);
     assert.equal((await rConflict.json()).error, 'idempotency_conflict');
     assert.equal(conflicted.relayCalls.length, 0);
+    assert.equal(conflicted.checkoutEvents.length, 1);
+    assert.equal(conflicted.checkoutEvents[0].reason, 'idempotency_conflict');
+    assert.equal(conflicted.checkoutEvents[0].surface, 'mcp-grant');
 
     // 3. Normal idempotent creation calls completeIdempotency with the handle and response
     const completed = [];
@@ -637,13 +643,13 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
     assert.equal(blocked.checkoutEvents[0].reason, 'mcp_upgrade_checkout_blocked');
     assert.equal(blocked.checkoutEvents[0].surface, 'refusal');
 
-    // 4. Rate-limited (429)
+    // 4. Rate-limited (429) preserves utm_content query surface before body parse
     const limited = makeCheckoutDeps({
       redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
       checkRateLimit: async () => Response.json({ error: 'RATE_LIMITED' }, { status: 429 }),
     });
     const rLimited = await mcpUpgradeCheckoutHandler(
-      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout?utm_content=refusal', {
         method: 'POST',
         headers: { Authorization: 'Bearer jwt' },
       }),
@@ -651,6 +657,7 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
     );
     assert.equal(rLimited.status, 429);
     assert.equal(limited.checkoutEvents[0].reason, 'mcp_upgrade_checkout_rate_limited');
+    assert.equal(limited.checkoutEvents[0].surface, 'refusal');
 
     // 5. Upstream unavailable (503)
     const unavail = makeCheckoutDeps({

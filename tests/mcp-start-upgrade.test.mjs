@@ -271,6 +271,21 @@ describe('start_upgrade tool', () => {
     assert.equal(created.body.result.structuredContent.plan, 'pro_monthly_mcp');
     assert.deepEqual(free.checkouts, [{ userId: PRO_USER_ID, productId: PRODUCT_CATALOG.pro_monthly_mcp.dodoProductId }]);
 
+    // Free wm_ API-key caller omitting plan defaults to api_starter, and
+    // passing pro_monthly_mcp explicitly is refused without creating a checkout.
+    const freeKey = fixture({ planKey: 'free', kind: 'user_key' });
+    const keyDefault = await invoke(freeKey.deps, upgrade({}));
+    assert.equal(keyDefault.body.error, undefined, JSON.stringify(keyDefault.body.error));
+    assert.equal(keyDefault.body.result.structuredContent.plan, 'api_starter');
+    assert.deepEqual(freeKey.checkouts, [{ userId: PRO_USER_ID, productId: PRODUCT_CATALOG.api_starter.dodoProductId }]);
+
+    const freeKeyMcp = fixture({ planKey: 'free', kind: 'user_key' });
+    const keyMcpRefused = await invoke(freeKeyMcp.deps, upgrade({ plan: 'pro_monthly_mcp' }));
+    assert.equal(keyMcpRefused.body.error?.code, -32602);
+    assert.equal(keyMcpRefused.body.error.data.plans.includes('pro_monthly_mcp'), false);
+    assert.equal(keyMcpRefused.body.error.data.plans.includes('api_starter'), true);
+    assert.equal(freeKeyMcp.checkouts.length, 0);
+
     for (const planKey of ['pro_monthly', 'api_starter', 'pro_business_monthly']) {
       const paid = fixture({ planKey });
       const refused = await invoke(paid.deps, upgrade({}));

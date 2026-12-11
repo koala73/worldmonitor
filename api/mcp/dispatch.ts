@@ -45,6 +45,7 @@ import { MCP_UPGRADE_URL, mcpFreeUpgradeUrl } from '../../shared/mcp-attribution
 import {
   checkoutProductIdForPlan,
   MCP_CHECKOUT_PLANS,
+  mcpOfferPlan,
   paidAccountOmittedPlanRefusal,
   recommendedPlanFor,
   START_UPGRADE_TOOL,
@@ -769,16 +770,29 @@ export async function dispatchToolsCall(
         setUsageRefusal(usage, { denialReason: 'already-subscribed', offerPlan: null, phase: 'refusal' });
         return paidAccountOmittedPlanRefusal(planKey, id, corsHeaders);
       }
-      plan = recommendedPlanFor(upgradeFrom) ?? '';
+      // Free `wm_` API-key callers need an API-access plan (pro_monthly_mcp has
+      // apiAccess: false and would lock their key out on the next request).
+      plan = context.kind === 'user_key'
+        ? 'api_starter'
+        : (recommendedPlanFor(upgradeFrom) ?? '');
     } else {
       plan = typeof upgradeArgs.plan === 'string' ? upgradeArgs.plan : '';
+    }
+    const allowedPlans = context.kind === 'user_key'
+      ? MCP_CHECKOUT_PLANS.filter((candidate) => !mcpOfferPlan(candidate))
+      : MCP_CHECKOUT_PLANS;
+    if (context.kind === 'user_key' && mcpOfferPlan(plan)) {
+      return invalidArguments(
+        `Plan "${plan}" does not include wm_ API key access. Pass an API plan such as api_starter (listed in ${inputErrorsAsToolResults ? 'plans' : 'data.plans'}), or connect via OAuth to use the MCP Pro rate.`,
+        { plans: allowedPlans },
+      );
     }
     const productId = checkoutProductIdForPlan(plan);
     if (!productId) {
       return invalidArguments(
         // The tool-result payload is flat; the -32602 error nests it under data.
         `Unknown plan. Pass one of the self-serve plans listed in ${inputErrorsAsToolResults ? 'plans' : 'data.plans'}.`,
-        { plans: MCP_CHECKOUT_PLANS },
+        { plans: allowedPlans },
       );
     }
     await markEligibleIfFreeNonChatGpt();

@@ -59,6 +59,16 @@ function jsonResponse(body: unknown, status: number, extraHeaders: Record<string
   });
 }
 
+function idempotencyReason(kind: string): RequestReason {
+  switch (kind) {
+    case 'replay': return 'idempotent_replay';
+    case 'conflict': return 'idempotency_conflict';
+    case 'mismatch': return 'idempotency_mismatch';
+    case 'invalid': return 'idempotency_invalid';
+    default: return 'mcp_upgrade_checkout_unavailable';
+  }
+}
+
 export interface UpgradeCheckoutDeps extends McpUpgradeEligibilityDeps {
   validateBearerToken: (token: string) => Promise<SessionResult>;
   verifySessionActive: (sessionId: string, userId: string) => Promise<ClerkSessionCheck>;
@@ -165,7 +175,10 @@ export async function mcpUpgradeCheckoutHandler(
 
   if (idempotencyOptions) {
     const existing = await peekIdem(idempotencyOptions);
-    if (existing.kind !== 'miss' && existing.kind !== 'disabled') return existing.response;
+    if (existing.kind !== 'miss' && existing.kind !== 'disabled') {
+      recordCheckoutEvent(existing.response.status, idempotencyReason(existing.kind), { userId: session.userId });
+      return existing.response;
+    }
   }
 
   const userLimited = await deps.checkRateLimit(req, NO_STORE_JSON, {
@@ -233,6 +246,7 @@ export async function mcpUpgradeCheckoutHandler(
 
   const idempotency = idempotencyOptions ? await beginIdem(idempotencyOptions) : null;
   if (idempotency && idempotency.kind !== 'proceed' && idempotency.kind !== 'disabled') {
+    recordCheckoutEvent(idempotency.response.status, idempotencyReason(idempotency.kind), { userId: session.userId });
     return idempotency.response;
   }
 

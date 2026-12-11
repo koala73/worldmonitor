@@ -695,7 +695,10 @@ async function startCheckout(): Promise<void> {
     const bodyPayload: { nonce?: string; surface?: string } = {};
     if (nonce) bodyPayload.nonce = nonce;
     if (surface) bodyPayload.surface = surface;
-    const fetched = await fetchWithSessionToken('/api/internal/mcp-upgrade-checkout', {
+    const checkoutPath = surface
+      ? `/api/internal/mcp-upgrade-checkout?utm_content=${encodeURIComponent(surface)}`
+      : '/api/internal/mcp-upgrade-checkout';
+    const fetched = await fetchWithSessionToken(checkoutPath, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
