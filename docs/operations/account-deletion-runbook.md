@@ -40,7 +40,7 @@ that a deletion failed or why:
 npx convex run accountDeletion/erase:getDeletionStatusForOperator '{"userId":"user_..."}'
 ```
 
-It returns `status`, `step`, `lastError`, `emailKeyedSkipped`, `externalAttempts`,
+It returns `status`, `step`, `lastError`, `emailKeyedSkipped`, `resendContactDeletedAt`, `externalAttempts`,
 `batchAttempts`, and timestamps, or `null` when no deletion was ever requested for
 that subject.
 
@@ -66,7 +66,36 @@ third party's records. The command is idempotent and reschedules itself until bo
 the grant sweep and the email-keyed sweep report done; re-run
 `getDeletionStatusForOperator` afterwards to confirm `emailKeyedSkipped` is gone.
 On a completed deletion it then drops the supplied address from the deletion
-record, so the row does not keep the subject's email.
+record, so the row does not keep the subject's email, and schedules the delete of
+that address's Resend contact (the external step skipped it for lack of proof).
+A Resend failure there retries with backoff; after the last attempt it logs
+`account_deletion_resend_contact_failed`, and re-running the command retries it.
+
+## Waitlist-only requests
+
+A person who joined the waitlist or used the contact form but never created an
+account has no Clerk subject, so `eraseConfirmedUser` does not apply. Confirm out
+of band that the requester controls the address (they wrote from it), then:
+
+```bash
+npx convex run accountDeletion/batches:eraseWaitlistEmail '{"verifiedEmail":"person@example.com"}'
+```
+
+It deletes waitlist sign-ups, contact-form messages, and Enterprise and Business
+invitations no account accepted, replaces the address on referral credits with a
+tombstone, then deletes the Resend contact. It keeps any email suppression the
+address already has but does not add one: an address with no suppression is not
+blocked from future sends, and an unsubscribe suppression still allows
+transactional email. It answers `has_account` and changes nothing when an account
+uses the address: erase that account instead.
+
+`done` means the Resend delete is scheduled, not that Resend accepted it. If the
+delete fails permanently or runs out of retries, the action logs
+`account_deletion_resend_contact_failed` (with `queueId`, never the address) and
+the contact stays. Check the logs for that entry, fix the cause, then either
+re-run `accountDeletion/sideEffects:deleteResendContactForErasure` with
+`{"queueId":"<id>","attempt":0}` (which deletes the queue row on success) or
+re-run `eraseWaitlistEmail` with the verified address.
 
 If the row is `failed`, inspect `lastError` **with that command first**, correct the
 provider configuration or failure, then re-run `eraseConfirmedUser` to resume from
@@ -89,6 +118,11 @@ Do **not** pass an email argument. Extra fields are rejected.
   Cached profile emails and email-only token claims are never ownership proof.
 - Delegates Company Monitoring to `markOwnerDeleted`.
 - Deletes the Clerk user if it is still present (404 is success).
+- Then deletes the Resend contact for the verified account email (404 is
+  success). Broadcast waves add account holders and waitlist entries to Resend
+  segments as contacts; deleting the contact removes it from every segment. A
+  missing `RESEND_API_KEY` fails the deletion with
+  `RESEND_CONTACT_DELETE:RESEND_API_KEY_MISSING` instead of skipping.
 - Billing evidence is retained for accounting, disputes, and lawful requests:
   customer contact data (email, name, phone, billing address) stays in the
   customers, subscriptions, paymentEvents, webhookEvents, and dunningEmails

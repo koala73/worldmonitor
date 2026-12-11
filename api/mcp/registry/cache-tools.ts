@@ -1,4 +1,5 @@
 import { torontoSafetySourceById } from '../../../shared/toronto-safety.js';
+import { ECONOMIC_CALENDAR_KEY } from '../../../scripts/shared/economic-calendar-seed.mjs';
 import { spokenChokepointStatus, spokenForecastPredictions, spokenPredictionMarkets } from '../spoken-narrators';
 import { CROSS_BORDER_SOURCES, projectCrossBorderSnapshots } from '../../../server/worldmonitor/displacement/v1/cross-border-data';
 import { screenSanctions } from '../../../server/_shared/sanctions-screen';
@@ -2152,7 +2153,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     },
     _cacheKeys: [
       'economic:fred:v1:FEDFUNDS:0',
-      'economic:econ-calendar:v1',
+      ECONOMIC_CALENDAR_KEY,
       BOOTSTRAP_CACHE_KEYS.chinaMacro,
       BOOTSTRAP_CACHE_KEYS.chinaReleaseCalendar,
       'economic:fuel-prices:v1',

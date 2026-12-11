@@ -1,5 +1,7 @@
 import { countryBriefDirectViewSchema, countryPickerViewSchema, countryRiskDirectViewSchema, normalizeCountryDirectRead } from '../../shared/country-brief-host';
 import { buildAttributionRider, mergeAttributionRider } from '../../shared/attribution-rider';
+import { ECONOMIC_CALENDAR_KEY } from '../../scripts/shared/economic-calendar-seed.mjs';
+import { projectEconomicCalendarSeed } from '../../server/worldmonitor/economic/v1/get-economic-calendar';
 import { readExistsFlags, readJsonFromUpstash, readRawJsonFromUpstash, redisPipeline } from '../_upstash-json.js';
 // @ts-expect-error — Edge-safe JS envelope mirror.
 import { unwrapEnvelope } from '../_seed-envelope.js';
@@ -165,7 +167,11 @@ async function executeCacheTool(
     ? tool._cacheKeys.filter(key => (key === 'sanctions:changes:v1') === historyMode) : selectedKeys)
     .filter(datasetScoped)
     .filter(key => !lockedKeys.includes(key));
-  const reads = cacheKeys.map((k) => settleRead((panel !== undefined || movementMode ? readRawJsonFromUpstash : readJsonFromUpstash)(k, 3_000, !isAppOwnedRedisKey(k))));
+  const reads = cacheKeys.map((key) => {
+    const needsEnvelope = panel !== undefined || movementMode || key === ECONOMIC_CALENDAR_KEY;
+    const read = needsEnvelope ? readRawJsonFromUpstash : readJsonFromUpstash;
+    return settleRead(read(key, 3_000, !isAppOwnedRedisKey(key)));
+  });
   const selectedChecks = displacementView ? tool._freshnessChecks.filter(check => viewOfKey(check.key) === selectedView) : tool._freshnessChecks;
   const freshnessChecks = (tool.name === 'get_sanctions_data'
     ? tool._freshnessChecks.filter(check => (check.key === 'seed-meta:sanctions:changes') === historyMode) : selectedChecks)
@@ -197,7 +203,6 @@ async function executeCacheTool(
     activationRead,
   ]);
   const unwrapped: Array<{ _seed: unknown; data: unknown }> = dataReads.map(r => unwrapEnvelope(r.ok ? r.value : null));
-  const results = dataReads.map((r, index) => (r.ok ? panel !== undefined ? unwrapped[index]!.data : r.value : null));
   // An unreadable seed-meta enters evaluateFreshness as null, so `stale` fails
   // closed exactly as for an unreadable activation marker; `freshnessUnknown`
   // is what tells the caller the verdict rests on a read that failed.
@@ -233,6 +238,11 @@ async function executeCacheTool(
   // still live, or MCP briefly disagrees with the health surfaces at the exact
   // instant the deadline passes. `now` stays injectable as a test seam.
   const evaluatedAt = now ?? Date.now();
+  const results = dataReads.map((read, index) => {
+    if (!read.ok) return null;
+    if (cacheKeys[index] === ECONOMIC_CALENDAR_KEY) return projectEconomicCalendarSeed(read.value, evaluatedAt);
+    return panel !== undefined ? unwrapped[index]!.data : read.value;
+  });
   const freshnessIndices = freshnessChecks.flatMap((check, index) =>
     movementMode && check.contentFreshnessActivationKey
       && activationStates.get(check.contentFreshnessActivationKey) === false

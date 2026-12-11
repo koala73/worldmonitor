@@ -1,6 +1,7 @@
 import { Panel } from './Panel';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
 import { EconomicServiceClient } from '@/services/generated-rpc-clients';
+import type { EconomicEvent } from '@/generated/client/worldmonitor/economic/v1/service_client';
 import { addLocalDays, localYmd } from '@/utils/local-date';
 import { t } from '@/services/i18n';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
@@ -32,16 +33,7 @@ const IMPACT_COLORS: Record<string, string> = {
   low: 'var(--overlay-heavy)',
 };
 
-interface EconomicEvent {
-  event: string;
-  country: string;
-  date: string;
-  impact: string;
-  actual: string;
-  estimate: string;
-  previous: string;
-  unit: string;
-}
+const PENDING_GDP_LOOKBACK_MS = 24 * 60 * 60_000;
 
 function groupByDate(events: EconomicEvent[]): Map<string, EconomicEvent[]> {
   const map = new Map<string, EconomicEvent[]>();
@@ -100,19 +92,33 @@ export class EconomicCalendarPanel extends Panel {
     this.showLoading('Loading economic calendar...');
     try {
       const client = getEconomicClient();
-      const today = new Date();
-      // Local-time day keys: toISOString() is UTC-based and shifted the
-      // window a day for users far from UTC, dropping their local "today".
-      const fromDate = localYmd(today);
-      const toDate = localYmd(addLocalDays(today, 30));
-      const resp = await client.getEconomicCalendar({ fromDate, toDate });
+      const now = new Date();
+      const nowMs = now.getTime();
+      const windowEnd = addLocalDays(now, 30);
+      const today = localYmd(now);
+      const lastDay = localYmd(windowEnd);
+      // Query the source-date overlap for the local window and the prior day’s GDP release.
+      const resp = await client.getEconomicCalendar({
+        fromDate: localYmd(addLocalDays(now, -2)),
+        toDate: localYmd(addLocalDays(windowEnd, 1)),
+      });
 
       if (resp.unavailable || !resp.events || resp.events.length === 0) {
         if (!this._hasData) this.showError('Economic calendar data unavailable.', () => void this.fetchData());
         return false;
       }
 
-      this._events = resp.events as EconomicEvent[];
+      this._events = resp.events.flatMap((event) => {
+        const release = new Date(event.releaseAt ?? 0);
+        const releaseAt = release.getTime();
+        const date = releaseAt > 0 ? localYmd(release) : event.date;
+        // Keep a confirmed release while the source still includes it. Pending rows age out after a day.
+        const showPastGdp = event.event === 'GDP' && event.country === 'US'
+          && releaseAt > 0 && releaseAt <= nowMs
+          && (event.actual || nowMs - releaseAt < PENDING_GDP_LOOKBACK_MS);
+        if (date > lastDay || (date < today && !showPastGdp)) return [];
+        return [{ ...event, date }];
+      }).sort((a, b) => a.date.localeCompare(b.date));
       this._hasData = true;
       this._render();
       return true;

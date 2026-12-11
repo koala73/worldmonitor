@@ -1604,6 +1604,9 @@ export default defineSchema({
     mcpTokenIds: v.optional(v.array(v.string())),
     redisClearedAt: v.optional(v.number()),
     clerkDeletedAt: v.optional(v.number()),
+    // Resend contact for the verified account email deleted (#12311). Absent
+    // when the deletion had no verified address (webhook path).
+    resendContactDeletedAt: v.optional(v.number()),
     fenceAppliedAt: v.optional(v.number()),
     // Set when the email-keyed step ran with no verified proof of the account
     // email — the webhook path never has one, because Clerk deleted the user
@@ -1626,6 +1629,16 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_userIdHash", ["userIdHash"])
     .index("by_status_updatedAt", ["status", "updatedAt"]),
+
+  // Ephemeral queue holding normalized emails for scheduled Resend contact
+  // deletes (waitlist erasure and broadcast-race compensation) so plaintext
+  // addresses do not sit in Convex's 7-day `_scheduled_functions` log (#12311).
+  // Each row is deleted immediately once `deleteResendContactForErasure` succeeds.
+  pendingResendContactDeletes: defineTable({
+    normalizedEmail: v.string(),
+    source: v.string(),
+    createdAt: v.number(),
+  }),
 
   webhookEvents: defineTable({
     webhookId: v.string(),
@@ -2517,6 +2530,9 @@ export default defineSchema({
       v.literal("unsubscribe"),
     ),
     suppressedAt: v.number(),
+    // Preserved across upgrades to stronger delivery blocks (bounce/complaint/manual)
+    // so GDPR account exports still accurately report broadcast opt-out (#12311).
+    unsubscribedAt: v.optional(v.number()),
     source: v.optional(v.string()),
   }).index("by_normalized_email", ["normalizedEmail"]),
 

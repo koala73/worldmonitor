@@ -1,13 +1,18 @@
 #!/usr/bin/env node
 
-import { loadEnvFile, CHROME_UA, runSeed, resolveProxyForConnect, fredFetchJson } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, runSeed, resolveProxyForConnect, fredFetchJson, readSeedSnapshot } from './_seed-utils.mjs';
 import { EVENT_SERIES, computePrintValues, fillEventActuals } from './_econ-actuals.mjs';
+import { readBoundedResponseBytes } from './_china-exchange-transport.mjs';
+import { readXlsxWorkbook, xlsxSheetRows } from './_xlsx-utils.mjs';
+import {
+  ECONOMIC_CALENDAR_KEY,
+  ECONOMIC_CALENDAR_SOURCE_VERSION,
+  hasBeaGdpReleaseTime,
+  isConfirmedGdpRelease,
+} from './shared/economic-calendar-seed.mjs';
 
 loadEnvFile(import.meta.url);
 
-const _proxyAuth = resolveProxyForConnect();
-
-const CANONICAL_KEY = 'economic:econ-calendar:v1';
 const CACHE_TTL = 129600; // 36h — 3× a 12h cron interval
 
 // FRED release IDs for major US macro events
@@ -28,6 +33,7 @@ const FRED_RELEASES = [
 const FOMC_STATEMENT_ET = '14:00';
 
 const BEA_RELEASE_DATES_URL = 'https://apps.bea.gov/API/signup/release_dates.json';
+const BEA_GDP_VINTAGES_URL = 'https://apps.bea.gov/national/xls/gdp-gdi-vintage-history.xlsx';
 const US_EASTERN = 'America/New_York';
 
 const ET_PARTS_FMT = new Intl.DateTimeFormat('en-US', {
@@ -60,7 +66,10 @@ export function easternInstant(date, hhmm) {
 /** Map of Eastern release date (YYYY-MM-DD) to epoch milliseconds for one BEA release. */
 export function parseBeaReleaseTimes(json, releaseName) {
   const byDate = new Map();
-  for (const raw of json?.[releaseName]?.release_dates ?? []) {
+  const dates = json?.[releaseName]?.release_dates;
+  if (!Array.isArray(dates)) return byDate;
+  for (const raw of dates) {
+    if (typeof raw !== 'string') continue;
     const ms = Date.parse(raw);
     if (!Number.isFinite(ms)) continue;
     const p = etParts(ms);
@@ -87,6 +96,111 @@ export function fredReleaseAt(release, date, beaSchedule) {
   if (release.etTime) return easternInstant(date, release.etTime);
   if (release.beaRelease && beaSchedule) return parseBeaReleaseTimes(beaSchedule, release.beaRelease).get(date) ?? 0;
   return 0;
+}
+
+// The workbook lists each quarterly estimate by publication date and puts the
+// newest vintage first within each quarter. Revised rows can supply context.
+function parseBeaGdpVintages(bytes) {
+  const workbook = readXlsxWorkbook(bytes, { maxExpandedBytes: 8 * 1024 * 1024 });
+  const rows = xlsxSheetRows(workbook.Sheets['Vintage History'], { maxRows: 5_000, maxCols: 16, expandMerges: false });
+  if (!rows.some((row) => row[4] === 'Real GDP' && row[6] === 'Release Date')) {
+    throw new Error('GDP vintage table is missing its expected columns');
+  }
+
+  const vintages = [];
+  let quarter = 0;
+  for (const [period, stage, , , rate, , publication] of rows) {
+    const periodMatch = /^(\d{4})Q([1-4])$/.exec(period);
+    if (periodMatch) {
+      quarter = Number(periodMatch[1]) * 4 + Number(periodMatch[2]);
+      continue;
+    }
+
+    const headline = /^(Advance|Second|Third|Initial|Updated|Preliminary|Final)$/.test(stage);
+    const value = Number(rate);
+    if (!quarter || (!headline && stage !== 'Revised') || !Number.isFinite(value) || !/^-?\d+(\.\d+)?$/.test(rate)) continue;
+    // BEA appends notes about other series after the publication date.
+    const publicationMatch = /^([A-Z][a-z]{2} (\d{1,2}), \d{4})(?:\s|$)/.exec(publication);
+    if (!publicationMatch) continue;
+    const date = new Date(publicationMatch[1] + ' UTC');
+    if (date.getUTCDate() !== Number(publicationMatch[2])) continue;
+    vintages.push({ quarter, date: date.toISOString().slice(0, 10), actual: value.toFixed(1), headline });
+  }
+  return vintages;
+}
+
+async function fetchBeaGdpVintages() {
+  try {
+    const resp = await fetch(BEA_GDP_VINTAGES_URL, {
+      headers: { 'User-Agent': CHROME_UA },
+      signal: AbortSignal.timeout(15_000),
+      redirect: 'error',
+    });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    return parseBeaGdpVintages(await readBoundedResponseBytes(resp, 1024 * 1024));
+  } catch (err) {
+    console.warn('  BEA GDP vintage history fetch failed (' + err.message + ')');
+    return [];
+  }
+}
+
+// Fills each due GDP row from the BEA vintage published on its release date.
+// When that leaves a gap, it restores GDP rows from the last BEA-matched
+// snapshot: confirmed actuals, and the scheduled row or time while BEA's
+// schedule or FRED's date list is unavailable.
+async function fillBeaGdpActuals(events, { nowMs, fromDate, toDate, today, gdpScheduleIncomplete, beaGdpScheduleMissing }) {
+  const isDue = ({ event, date, releaseAt, actual }) => (
+    event === 'GDP' && !actual && date <= today && Number.isFinite(releaseAt) && releaseAt > 0 && releaseAt <= nowMs
+  );
+  let vintages;
+  const fillFromVintages = async (due) => {
+    if (due.length === 0) return 0;
+    vintages ??= await fetchBeaGdpVintages();
+    let count = 0;
+    for (const event of due) {
+      const print = vintages.find((vintage) => vintage.headline && vintage.date === event.date);
+      if (!print) continue;
+      const previous = vintages.find((vintage) => vintage.quarter === print.quarter - 1 && vintage.date <= event.date);
+      event.actual = print.actual;
+      if (previous) event.previous = previous.actual;
+      count++;
+    }
+    return count;
+  };
+
+  const due = events.filter(isDue);
+  let filled = await fillFromVintages(due);
+
+  const needsReleaseTime = events.some(({ event, releaseAt }) => event === 'GDP' && releaseAt === 0);
+  if (filled === due.length && !needsReleaseTime && !gdpScheduleIncomplete) return filled;
+
+  const snapshot = await readSeedSnapshot(ECONOMIC_CALENDAR_KEY, { strict: true, includeEnvelopeMeta: true });
+  if (!Array.isArray(snapshot?.data?.events)) return filled;
+  for (const saved of snapshot.data.events) {
+    if (saved?.event !== 'GDP' || saved.country !== 'US' || !(saved.date >= fromDate && saved.date <= toDate)
+      || !hasBeaGdpReleaseTime(snapshot.meta, saved.releaseAt)) continue;
+
+    const event = events.find(({ event, country, date }) => event === 'GDP' && country === 'US' && date === saved.date);
+    const confirmed = saved.date <= today && typeof saved.actual === 'string' && saved.actual !== ''
+      && isConfirmedGdpRelease(snapshot.meta, saved.releaseAt, nowMs);
+    // A pending time is only a fallback while BEA's current schedule is unavailable.
+    if (event?.releaseAt === 0 && (confirmed || beaGdpScheduleMissing)) event.releaseAt = saved.releaseAt;
+    const previous = confirmed && typeof saved.previous === 'string' ? saved.previous : '';
+    if (event) {
+      if (!confirmed || event.actual || event.releaseAt !== saved.releaseAt) continue;
+      event.actual = saved.actual;
+      event.previous = previous;
+    } else if (gdpScheduleIncomplete && (confirmed || (beaGdpScheduleMissing && saved.actual === ''))) {
+      events.push({ ...saved, previous });
+    } else {
+      continue;
+    }
+    if (confirmed) filled++;
+  }
+
+  // A release time restored during a BEA schedule outage can already have passed.
+  filled += await fillFromVintages(events.filter((event) => isDue(event) && !due.includes(event)));
+  return filled;
 }
 
 // Fallback FOMC rate decision dates (day 2 of each 2-day meeting = decision day)
@@ -251,29 +365,55 @@ async function fetchEurostatRelease(datasetId, today, toDate) {
   return dates;
 }
 
-async function fetchFredReleaseDates(releaseId, apiKey, today, toDate) {
+async function fetchFredReleaseDates(releaseId, apiKey, fromDate, toDate, proxyAuth) {
   // FRED returns release dates oldest-first under sort_order=asc, so
   // asc + limit=1000 captures only the OLDEST 1000 dates (decades of
   // history) and the upcoming-30d filter below sees nothing for
   // long-history releases. desc puts scheduled future releases (included
   // via include_release_dates_with_no_data=true) at the front of the page.
+  const requestedLimit = 1000;
   const url =
     `https://api.stlouisfed.org/fred/release/dates` +
     `?release_id=${releaseId}` +
     `&sort_order=desc` +
-    `&limit=1000` +
+    `&limit=${requestedLimit}` +
     `&include_release_dates_with_no_data=true` +
     `&api_key=${apiKey}` +
     `&file_type=json`;
 
-  const data = await fredFetchJson(url, _proxyAuth);
-  return (data.release_dates ?? [])
-    .map((e) => e.date)
-    .filter((d) => d >= today && d <= toDate);
+  const data = await fredFetchJson(url, proxyAuth);
+  if (!Array.isArray(data?.release_dates)) throw new Error('FRED response is missing its release dates');
+
+  const pageLimit = Number.isSafeInteger(data.limit) && data.limit > 0
+    ? Math.min(data.limit, requestedLimit)
+    : requestedLimit;
+  const hasMoreDates = Number.isSafeInteger(data.count) && data.count > data.release_dates.length;
+  let incomplete = Number.isSafeInteger(data.offset) && data.offset > 0;
+  let descending = data.sort_order === undefined || data.sort_order === 'desc';
+  let lastDate = null;
+  const dates = [];
+  for (const entry of data.release_dates) {
+    const date = entry?.date;
+    const day = typeof date === 'string' ? new Date(date) : null;
+    if (!day || !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date) {
+      incomplete = true;
+      continue;
+    }
+    if (lastDate !== null && date > lastDate) descending = false;
+    lastDate = date;
+    if (date >= fromDate && date <= toDate) dates.push(date);
+  }
+  // Only a descending page that reaches older than the window can rule out missing dates.
+  if (hasMoreDates && (!descending || data.release_dates.length < pageLimit || (lastDate !== null && lastDate >= fromDate))) {
+    incomplete = true;
+  }
+  if (incomplete) console.warn('  FRED release ' + releaseId + ' returned an incomplete date list');
+  return { dates, incomplete };
 }
 
-async function fetchEconomicCalendar() {
+export async function fetchEconomicCalendar() {
   const apiKey = process.env.FRED_API_KEY;
+  const proxyAuth = resolveProxyForConnect();
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   const from = new Date(now);
@@ -331,40 +471,50 @@ async function fetchEconomicCalendar() {
 
   console.log(`  Fetching FRED economic release calendar ${fromDate} → ${toDate}`);
   const beaSchedule = await fetchBeaReleaseDates();
+  let gdpScheduleIncomplete = false;
+  let beaGdpScheduleMissing = false;
 
   await Promise.all(
     FRED_RELEASES.map(async (release) => {
       const { id, event, unit } = release;
+      let schedule;
       try {
-        const dates = await fetchFredReleaseDates(id, apiKey, fromDate, toDate);
-        console.log(`  ${event} (release_id=${id}): ${dates.length} upcoming date(s)`);
-        for (const date of dates) {
-          const releaseAt = fredReleaseAt(release, date, beaSchedule);
-          events.push({ event, country: 'US', date, impact: 'high', actual: '', estimate: '', previous: '', unit, releaseAt });
-        }
+        schedule = await fetchFredReleaseDates(id, apiKey, fromDate, toDate, proxyAuth);
       } catch (err) {
-        console.warn(`  FRED release ${id} (${event}) failed: ${err.message} — skipping`);
+        console.warn('  FRED release ' + id + ' (' + event + ') failed: ' + err.message);
+      }
+      const dates = schedule?.dates ?? [];
+      if (event === 'GDP') {
+        const beaTimes = parseBeaReleaseTimes(beaSchedule, release.beaRelease);
+        beaGdpScheduleMissing = beaTimes.size === 0;
+        gdpScheduleIncomplete = !schedule || schedule.incomplete;
+        if (gdpScheduleIncomplete) {
+          for (const date of beaTimes.keys()) {
+            if (date >= fromDate && date <= toDate && !dates.includes(date)) dates.push(date);
+          }
+        }
+      }
+      console.log(`  ${event} (release_id=${id}): ${dates.length} upcoming date(s)`);
+      for (const date of dates) {
+        const releaseAt = fredReleaseAt(release, date, beaSchedule);
+        events.push({ event, country: 'US', date, impact: 'high', actual: '', estimate: '', previous: '', unit, releaseAt });
       }
     }),
   );
 
-  // #4922 (b): capture the PRINTS. Release calendars carry dates only;
-  // NOTE consumer scope: the RPC (get-economic-calendar.ts) reconstructs
-  // its proto response and does NOT forward recentPrints — it is a
-  // Redis-side block for seeders/ops until the proto gains a field
-  // (tracked in #4922). The user-visible win flows through the EVENT
-  // actual/previous fields, which the proto already carries.
-  // the values live in series observations and land same-day. Publish a
-  // recentPrints block (always useful to market-brief consumers) and fill
-  // actual/previous on any in-window event whose print is out.
+  // Each GDP event needs the BEA vintage published for that release date.
+  // Keep the latest FRED readings in recentPrints for cache consumers.
   const recentPrints = [];
   const printsByEvent = {};
-  await Promise.all(
-    Object.entries(EVENT_SERIES).map(async ([eventName, { series, transform }]) => {
+  const [gdpFilled] = await Promise.all([
+    fillBeaGdpActuals(events, {
+      nowMs: now.getTime(), fromDate, toDate, today, gdpScheduleIncomplete, beaGdpScheduleMissing,
+    }),
+    ...Object.entries(EVENT_SERIES).map(async ([eventName, { series, transform }]) => {
       try {
         const url = `https://api.stlouisfed.org/fred/series/observations?series_id=${series}` +
           `&api_key=${apiKey}&file_type=json&sort_order=desc&limit=4`;
-        const json = await fredFetchJson(url, _proxyAuth);
+        const json = await fredFetchJson(url, proxyAuth);
         const print = computePrintValues(json?.observations, transform);
         if (print.actual) {
           const unit = FRED_RELEASES.find((release) => release.event === eventName)?.unit ?? '';
@@ -375,8 +525,8 @@ async function fetchEconomicCalendar() {
         console.warn(`  FRED observations ${series} (${eventName}) failed: ${err.message} — skipping print`);
       }
     }),
-  );
-  const filled = fillEventActuals(events, printsByEvent, today);
+  ]);
+  const filled = fillEventActuals(events, printsByEvent, today) + gdpFilled;
   console.log(`  Prints: ${recentPrints.length} series captured, ${filled} event(s) filled with actuals`);
 
   events.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -395,11 +545,10 @@ export function declareRecords(data) {
 }
 
 if (process.argv[1]?.endsWith('seed-economic-calendar.mjs')) {
-  runSeed('economic', 'econ-calendar', CANONICAL_KEY, fetchEconomicCalendar, {
+  runSeed('economic', 'econ-calendar', ECONOMIC_CALENDAR_KEY, fetchEconomicCalendar, {
     validateFn: validate,
     ttlSeconds: CACHE_TTL,
-    sourceVersion: 'fred-v1',
-  
+    sourceVersion: ECONOMIC_CALENDAR_SOURCE_VERSION,
     declareRecords,
     schemaVersion: 1,
     maxStaleMin: 1440,

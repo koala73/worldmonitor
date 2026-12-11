@@ -7,6 +7,7 @@ import type {
 } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 import { ValidationError } from '../../../../src/generated/server/worldmonitor/supply_chain/v1/service_server';
 import { derivePublicBadge } from './_pipeline-evidence';
+import { excludeWholePipelineDuplicates } from '../../../../src/shared/pipeline-duplicates';
 import { pickNewerClassifierVersion, pickNewerIsoTimestamp } from '../../../../src/shared/pipeline-evidence';
 
 /**
@@ -106,9 +107,10 @@ export function projectPipeline(raw: unknown): PipelineEntry | null {
 
 function collect(raw: RawRegistry | null): PipelineEntry[] {
   if (!raw?.pipelines) return [];
-  return Object.values(raw.pipelines)
+  const projected = Object.values(raw.pipelines)
     .map(projectPipeline)
     .filter((p): p is PipelineEntry => p != null);
+  return excludeWholePipelineDuplicates(projected);
 }
 
 export async function listPipelines(
