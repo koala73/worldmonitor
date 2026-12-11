@@ -612,7 +612,8 @@
         "outages": "Internetausfälle umschalten",
         "tradeRoutes": "Handelsrouten umschalten",
         "canadaRoads": "Overlay für kanadische Straßen umschalten",
-        "canadaAlerts": "Overlay für kanadische Provinznotwarnungen umschalten"
+        "canadaAlerts": "Overlay für kanadische Provinznotwarnungen umschalten",
+        "cyberIncidents": "Cyber-Vorfälle umschalten"
       },
       "view": {
         "dark": "Zum Dunkelmodus wechseln",
@@ -1174,7 +1175,8 @@
         "fuelShortages": "Treibstoffmangel",
         "liveTankers": "Live-Tankerpositionen",
         "hormuzBypass": "Hormus-Umgehung STS",
-        "aiLabs": "AI-Forschungslabore"
+        "aiLabs": "AI-Forschungslabore",
+        "cyberIncidents": "Cyber-Vorfälle"
       },
       "layersTitle": "Ebenen",
       "layerSearch": "Ebenen suchen...",
@@ -1379,7 +1381,8 @@
           "notamAirspace": "Temporäre Flugbeschränkungen und beschränkter, Gefahren- und verbotener Luftraum aus FAA-NOTAMs, derzeit gültig oder innerhalb von 24 Stunden beginnend",
           "no2Activity": "NO2-Aktivitätsrichtung aus Sentinel-5P für 167 Länder und 32 Industriecluster: das jüngste 56-Tage-Fenster gegenüber denselben Daten der Vorjahre, nach einem Totband von 10 %. Enthält modifizierte Copernicus-Sentinel-Daten.",
           "reservoirLevels": "Wasserspiegel strategischer Stauseen und Seen aus dem NASA-Satellitenlidar ICESat-2, verglichen mit dem üblichen Stand für den Monat. Die NASA veröffentlicht jeden Überflug etwa zwei Monate nach der Messung.",
-          "techAILabs": "Unternehmens-, Universitäts-, Regierungs- und gemeinnützige AI-Forschungslabore"
+          "techAILabs": "Unternehmens-, Universitäts-, Regierungs- und gemeinnützige AI-Forschungslabore",
+          "cyberIncidents": "Organisationen und Länder, bei denen in den letzten 7 Tagen Angriffe gemeldet wurden, positioniert im Land des Opfers. Ein Sprachmodell extrahiert das Opfer aus Nachrichten-Schlagzeilen und deren Zusammenfassungen; jeder Marker verlinkt auf seine Quellen."
         },
         "notes": {
           "timeAffects": "Betrifft: Erdbeben, Wetter, Proteste, Ausfälle"
@@ -4519,6 +4522,21 @@
       "parent": "ÜBERGEORDNET",
       "focusAreas": "SCHWERPUNKTBEREICHE",
       "labsCount": "{{count}} LABORE"
+    },
+    "cyberIncident": {
+      "countryTitle": "Gemeldete Cyber-Angriffe in {{country}}",
+      "kinds": {
+        "breach": "Datenleck",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS-Angriff",
+        "intrusion": "Systemeinbruch",
+        "other": "Cyber-Angriff"
+      },
+      "firstReported": "Erstmals gemeldet",
+      "lastReported": "Zuletzt gemeldet",
+      "sources": "Quellen-Schlagzeilen",
+      "countryLevel": "Diesem Marker ist keine einzelne Organisation zugeordnet.",
+      "method": "Ein Sprachmodell hat das Opfer und die Angriffsart aus diesen Schlagzeilen und deren Zusammenfassungen extrahiert. Der Marker wird im Land des Opfers positioniert, nicht unter einer Adresse."
     }
   },
   "signals": {
@@ -5264,6 +5282,22 @@
           "0": "Ebene Naturereignisse",
           "1": "Ebene Wetterwarnungen",
           "2": "Ebene Klimaanomalien"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cyberlage",
+        "purpose": "Markiert jedes Land, in dem eine Organisation in den letzten 7 Tagen als Angriffsopfer gemeldet wurde: Datenlecks, Ransomware, DDoS-Angriffe und Systemeinbrüche. Eine Markierung kennzeichnet das Opfer, niemals den Angreifer.",
+        "source": "Schlagzeilen aus der World Monitor-Nachrichtenübersicht, klassifiziert als Cyber. Ein Sprachmodell identifiziert das Opfer, sein Land und die Angriffsart; jede Markierung verlinkt die Schlagzeilen, aus denen sie stammt.",
+        "freshness": "Alle 30 Minuten aus der aktuellen Nachrichtenübersicht extrahiert. Ein Vorfall bleibt 7 Tage nach seiner letzten Meldung bestehen.",
+        "confidence": "Gut geeignet, um zu sehen, welche Organisationen und Länder in den Nachrichten als Opfer vorkommen. Ein Bericht wird nur behalten, wenn das benannte Opfer in der Schlagzeile oder ihrer Zusammenfassung erscheint.",
+        "limitations": {
+          "0": "Eine Markierung sitzt im Land des Opfers, versetzt, damit mehrere passen. Ihre Position im Land hat keine Bedeutung.",
+          "1": "Die Abdeckung folgt den Nachrichten-Feeds: Ein Angriff ohne Schlagzeile in der Übersicht wird nicht angezeigt, und eine unbestätigte Behauptung bleibt bis zum Ende ihres Zeitfensters.",
+          "2": "Ein Bericht, der keine Organisation nennt, wird als eine Markierung auf Länderebene angezeigt."
+        },
+        "related": {
+          "0": "Cyber-Bedrohungen-Ebene",
+          "1": "Nachrichten-Panel Cybersicherheit"
         }
       }
     },

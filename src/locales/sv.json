@@ -193,7 +193,8 @@
         "outages": "Växla internetavbrott",
         "tradeRoutes": "Växla handelsrutter",
         "canadaRoads": "Växla lager för kanadensiska vägar",
-        "canadaAlerts": "Växla lager för kanadensiska provinsiella nödvarningar"
+        "canadaAlerts": "Växla lager för kanadensiska provinsiella nödvarningar",
+        "cyberIncidents": "Växla cyberincidenter"
       },
       "view": {
         "dark": "Byt till mörkt läge",
@@ -564,7 +565,8 @@
         "fuelShortages": "Bränslebrister",
         "liveTankers": "Livepositioner för tankfartyg",
         "hormuzBypass": "Hormuz-omledning STS",
-        "aiLabs": "AI-forskningslaboratorier"
+        "aiLabs": "AI-forskningslaboratorier",
+        "cyberIncidents": "Cyberincidenter"
       },
       "layersTitle": "Lager",
       "layerSearch": "Sök lager...",
@@ -769,7 +771,8 @@
           "notamAirspace": "Tillfälliga flygbegränsningar och begränsat, farligt och förbjudet luftrum från FAA NOTAMs, gäller nu eller börjar inom 24 timmar",
           "no2Activity": "Riktning för NO2-aktivitet från Sentinel-5P för 167 länder och 32 industrikluster: det senaste 56-dagarsfönstret mot samma datum tidigare år, efter ett dödband på 10 %. Innehåller modifierade Copernicus Sentinel-data.",
           "reservoirLevels": "Vattenytans nivå i strategiska magasin och sjöar från NASA:s satellitlidar ICESat-2, jämfört med den vanliga nivån för månaden. NASA publicerar varje passage ungefär två månader efter mätningen.",
-          "techAILabs": "AI-forskningslaboratorier inom näringslivet, universitet, regering och ideella organisationer"
+          "techAILabs": "AI-forskningslaboratorier inom näringslivet, universitet, regering och ideella organisationer",
+          "cyberIncidents": "Organisationer och länder som rapporterades vara attackerade under de senaste 7 dagarna, placerade i offrets land. En språkmodell läser offret från nyhetsrubriker och sammanfattningar; varje markör länkar till sina källor."
         },
         "notes": {
           "timeAffects": "Påverkar: Jordbävningar, väder, protester, avbrott"
@@ -4100,6 +4103,21 @@
       "parent": "MODERORGANISATION",
       "focusAreas": "FOKUSOMRÅDEN",
       "labsCount": "{{count}} LABB"
+    },
+    "cyberIncident": {
+      "countryTitle": "Rapporterade cyberattacker i {{country}}",
+      "kinds": {
+        "breach": "Dataläcka",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS-attack",
+        "intrusion": "Intrång",
+        "other": "Cyberattack"
+      },
+      "firstReported": "Först rapporterad",
+      "lastReported": "Senast rapporterad",
+      "sources": "Källrubriker",
+      "countryLevel": "Ingen enskild organisation är tilldelad denna markör.",
+      "method": "En språkmodell läste offret och attacktypen från dessa rubriker och sammanfattningar. Markören är placerad i offrets land, inte på en adress."
     }
   },
   "signals": {
@@ -5264,6 +5282,22 @@
           "0": "Lagret Naturhändelser",
           "1": "Lagret Vädervarningar",
           "2": "Lagret Klimatanomalier"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cyber",
+        "purpose": "Markerar varje land där en organisation rapporterats attackerad under de senaste 7 dagarna: dataläckor, ransomware, DDoS-attacker och intrång. En markör representerar offret, aldrig angriparen.",
+        "source": "Rubriker i World Monitors nyhetssammanfattning som klassats som cyber. En språkmodell identifierar offret, dess land och attacktypen, och varje markör länkar till rubrikerna den kommer från.",
+        "freshness": "Extraheras var 30:e minut ur den aktuella nyhetssammanfattningen. En incident ligger kvar i 7 dagar efter den senaste rapporten.",
+        "confidence": "Bra för att se vilka organisationer och länder som är i nyheterna som offer. En rapport behålls bara när det namngivna offret förekommer i rubriken eller dess sammanfattning.",
+        "limitations": {
+          "0": "En markör sitter på offrets land, förskjuten så att flera får plats. Dess position inom landet har ingen betydelse.",
+          "1": "Täckningen följer nyhetsflödena: en attack utan rubrik i sammanfattningen visas inte, och ett obekräftat påstående ligger kvar tills dess tidsfönster tar slut.",
+          "2": "En rapport som inte namnger någon organisation visas som en markör på landsnivå."
+        },
+        "related": {
+          "0": "lager Cyberhot",
+          "1": "Nyhetspanelen Cybersäkerhet"
         }
       }
     },

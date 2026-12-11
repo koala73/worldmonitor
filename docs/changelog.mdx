@@ -8,6 +8,10 @@ All notable changes to World Monitor are documented here. Subscribe via [RSS](ht
 
 <Update label="Unreleased" description="Unreleased">
 
+### Added
+
+- **Cyber Incidents map layer** (#12333): marks each country where an organization was reported attacked in the last 7 days, with the victim, the attack type (data breach, ransomware, DDoS, intrusion), the dates and links to the source headlines. A seeder reads the victim from cyber headlines in the news digest every 30 minutes. A report that names no organization appears as one country-level marker. The layer is off by default and is drawn on the 2D WebGL map and the 3D globe. [Method](https://www.worldmonitor.app/docs/data-sources#cyber-incidents-layer).
+
 ### Security
 
 - **The Linux desktop app runs web content in WebKit's bubblewrap sandbox** (#12229). The AppImage and other Linux builds never enabled it, so a WebKit exploit ran with the user's full access. The app now turns it on when bubblewrap can create the namespaces it needs, and otherwise runs as before and records why in `desktop.log`. Setting `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` keeps it off.

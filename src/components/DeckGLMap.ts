@@ -115,6 +115,8 @@ import { createIdleAwareFrameProvider } from '@/utils/idle-aware-frame-provider'
 import { isInputPending, scheduleYield } from '@/utils/after-paint';
 import { showLayerWarning } from '@/utils/layer-warning';
 import { ukmtoIncidentLabel, type UkmtoMapIncident } from '../../shared/ukmto-incidents';
+import { CYBER_INCIDENT_KINDS, type CyberIncident, type CyberIncidentKind } from '../../shared/cyber-incidents';
+import { CYBER_INCIDENT_COLORS, cyberIncidentCountryName, cyberIncidentCssColor, cyberIncidentKindLabel, cyberIncidentTitle, orderCyberIncidentsForDrawing } from './map/cyber-incident-style';
 import { localizeMapLabels } from '@/utils/map-locale';
 import { findFirstPlaceLabelLayerId, improveBasemapLabels } from '@/config/basemap-labels';
 import {
@@ -504,6 +506,61 @@ function markerIcon(shape: keyof typeof MARKER_SHAPES): IconLayerProps['iconAtla
   return canvasAtlas(canvas);
 }
 
+const CYBER_INCIDENT_ICON_PX = 64;
+type CyberIncidentAtlas = { image: HTMLCanvasElement; mapping: Record<string, { x: number; y: number; width: number; height: number }> };
+let cyberIncidentAtlas: CyberIncidentAtlas | undefined;
+
+function cyberIncidentIcon(kind: CyberIncidentKind, named: boolean): string {
+  return named ? kind : `${kind}-country`;
+}
+
+/**
+ * One diamond per kind, in two forms: filled for a named victim, a ring for a
+ * country-level report. Pre-coloured rather than a tinted mask because each
+ * carries a dark outline that keeps it readable on any basemap.
+ */
+function getCyberIncidentAtlas(): CyberIncidentAtlas {
+  if (cyberIncidentAtlas) return cyberIncidentAtlas;
+  const cell = CYBER_INCIDENT_ICON_PX;
+  const image = document.createElement('canvas');
+  image.width = cell * CYBER_INCIDENT_KINDS.length;
+  image.height = cell * 2;
+  const ctx = image.getContext('2d');
+  const mapping: CyberIncidentAtlas['mapping'] = {};
+  const diamond = (path: CanvasRenderingContext2D, x: number, y: number, inset: number): void => {
+    const half = cell / 2;
+    path.beginPath();
+    path.moveTo(x + half, y + inset);
+    path.lineTo(x + cell - inset, y + half);
+    path.lineTo(x + half, y + cell - inset);
+    path.lineTo(x + inset, y + half);
+    path.closePath();
+  };
+  CYBER_INCIDENT_KINDS.forEach((kind, column) => {
+    const [r, g, b] = CYBER_INCIDENT_COLORS[kind];
+    for (const named of [true, false]) {
+      const x = column * cell;
+      const y = named ? 0 : cell;
+      mapping[cyberIncidentIcon(kind, named)] = { x, y, width: cell, height: cell };
+      if (!ctx) continue;
+      ctx.lineJoin = 'round';
+      diamond(ctx, x, y, 5);
+      ctx.fillStyle = named ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},0.3)`;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(8,12,18,0.9)';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      if (named) continue;
+      diamond(ctx, x, y, 12);
+      ctx.strokeStyle = `rgb(${r},${g},${b})`;
+      ctx.lineWidth = 9;
+      ctx.stroke();
+    }
+  });
+  cyberIncidentAtlas = { image, mapping };
+  return cyberIncidentAtlas;
+}
+
 const BASES_ICON_MAPPING = { triangleUp: { x: 0, y: 0, width: 32, height: 32, mask: true } };
 const NUCLEAR_ICON_MAPPING = { hexagon: { x: 0, y: 0, width: 32, height: 32, mask: true } };
 const DATACENTER_ICON_MAPPING = { square: { x: 0, y: 0, width: 32, height: 32, mask: true } };
@@ -779,6 +836,7 @@ export class DeckGLMap {
   private trafficAnomalies: ProtoTrafficAnomaly[] = [];
   private ddosLocations: DdosMapLocation[] = [];
   private cyberThreats: CyberThreat[] = [];
+  private cyberIncidents: CyberIncident[] = [];
   private aptGroups: import('@/types').APTGroup[] = [];
   private aptGroupsLoaded = false;
   private _unsubscribeAuthState: (() => void) | null = null;
@@ -2269,6 +2327,7 @@ export class DeckGLMap {
     const filteredCableAdvisories = mapLayers.cables ? this.filterByTimeCached(this.cableAdvisories, (advisory) => advisory.reported) : [];
     const filteredFlightDelays = mapLayers.flights ? this.filterByTimeCached(this.flightDelays, (delay) => delay.updatedAt) : [];
     const filteredCyberThreats = mapLayers.cyberThreats ? this.filterByTimeCached(this.cyberThreats, (threat) => threat.lastSeen ?? threat.firstSeen) : [];
+    const filteredCyberIncidents = mapLayers.cyberIncidents ? this.filterByTimeCached(this.cyberIncidents, (incident) => incident.lastReportedAt) : [];
     const filteredMilitaryFlights = mapLayers.military ? this.filterByTimeCached(this.militaryFlights, (flight) => flight.lastSeen) : [];
     const filteredMilitaryVessels = mapLayers.military ? this.filterByTimeCached(this.militaryVessels, (vessel) => vessel.lastAisUpdate) : [];
     const filteredMilitaryFlightClusters = mapLayers.military ? this.filterMilitaryFlightClustersByTimeCached(this.militaryFlightClusters) : [];
@@ -2482,6 +2541,11 @@ export class DeckGLMap {
       layers.push(this.createCyberThreatsLayer(filteredCyberThreats));
     }
     layers.push(this.createEmptyGhost('cyber-threats-layer'));
+
+    if (mapLayers.cyberIncidents && filteredCyberIncidents.length > 0) {
+      layers.push(this.createCyberIncidentsLayer(filteredCyberIncidents));
+    }
+    layers.push(this.createEmptyGhost('cyber-incidents-layer'));
 
     // AIS density layer
     if (mapLayers.ais && this.aisDensity.length > 0) {
@@ -4291,6 +4355,21 @@ export class DeckGLMap {
     });
   }
 
+  private createCyberIncidentsLayer(incidents: CyberIncident[]): IconLayer<CyberIncident> {
+    const atlas = getCyberIncidentAtlas();
+    return new IconLayer<CyberIncident>({
+      id: 'cyber-incidents-layer',
+      data: incidents,
+      getPosition: (d) => [d.lon, d.lat],
+      getIcon: (d) => cyberIncidentIcon(d.kind, d.victim !== null),
+      iconAtlas: canvasAtlas(atlas.image),
+      iconMapping: atlas.mapping,
+      getSize: (d) => (d.victim === null ? 24 : 18),
+      sizeUnits: 'pixels',
+      pickable: true,
+    });
+  }
+
   private createRadiationLayer(items: RadiationObservation[]): ScatterplotLayer<RadiationObservation> {
     return new ScatterplotLayer<RadiationObservation>({
       id: 'radiation-watch-layer',
@@ -6037,6 +6116,12 @@ export class DeckGLMap {
       }
       case 'cyber-threats-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${t('popups.cyberThreat.title')}</strong><br/>${text(popupSeverityLabel(obj.severity || 'medium', { upper: false }))} · ${obj.country ? country(obj.country) : t('popups.unknown')}</div>` };
+      case 'cyber-incidents-layer': {
+        const incident = obj as CyberIncident;
+        const lang = getCurrentLanguageTag();
+        const place = incident.victim === null ? '' : ` · ${text(cyberIncidentCountryName(incident.country, lang))}`;
+        return { html: `<div class="deckgl-tooltip"><strong>${text(cyberIncidentTitle(incident, lang, t))}</strong><br/>${text(cyberIncidentKindLabel(incident.kind, t))}${place} · ${countLabel('components.deckgl.tooltip.sourcesReporting', incident.sources.length)}</div>` };
+      }
       case 'iran-events-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${t('components.deckgl.layers.iranAttacks')}: ${text(obj.category || '')}</strong><br/>${text((obj.title || '').slice(0, 80))}</div>` };
       case 'news-locations-layer': {
@@ -6382,6 +6467,7 @@ export class DeckGLMap {
       'weather-layer': 'weather',
       'outages-layer': 'outage',
       'cyber-threats-layer': 'cyberThreat',
+      'cyber-incidents-layer': 'cyberIncident',
       'iran-events-layer': 'iranEvent',
       'protests-layer': 'protest',
       'military-flights-layer': 'militaryFlight',
@@ -6942,6 +7028,7 @@ export class DeckGLMap {
       helpItem(label('aiDataCenters'), 'infraDatacenters'),
       helpItem(label('internetOutages'), 'infraOutages'),
       helpItem(label('cyberThreats'), 'techCyberThreats'),
+      helpItem(label('cyberIncidents'), 'cyberIncidents'),
     ])}
         ${helpSection('naturalEconomic', [
       helpItem(label('naturalEvents'), 'naturalEventsTech'),
@@ -6967,6 +7054,7 @@ export class DeckGLMap {
       helpItem(label('pipelines'), 'financePipelines'),
       helpItem(label('internetOutages'), 'financeOutages'),
       helpItem(label('cyberThreats'), 'financeCyberThreats'),
+      helpItem(label('cyberIncidents'), 'cyberIncidents'),
       helpItem(label('tradeRoutes'), 'tradeRoutes'),
     ])}
         ${helpSection('macroContext', [
@@ -7010,6 +7098,7 @@ export class DeckGLMap {
       helpItem(label('internetOutages'), 'infraOutages'),
       helpItem(label('aiDataCenters'), 'infraDatacentersFull'),
       helpItem(label('cyberThreats'), 'infraCyberThreats'),
+      helpItem(label('cyberIncidents'), 'cyberIncidents'),
     ])}
         ${helpSection('transport', [
       helpItem(label('shipTraffic'), 'transportShipping'),
@@ -7081,6 +7170,7 @@ export class DeckGLMap {
       triangle: (color: string) => `<svg width="12" height="12" viewBox="0 0 12 12"><polygon points="6,1 11,10 1,10" fill="${color}"/></svg>`,
       square: (color: string) => `<svg width="12" height="12" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="1" fill="${color}"/></svg>`,
       hexagon: (color: string) => `<svg width="12" height="12" viewBox="0 0 12 12"><polygon points="6,1 10.5,3.5 10.5,8.5 6,11 1.5,8.5 1.5,3.5" fill="${color}"/></svg>`,
+      diamond: (color: string) => `<svg width="12" height="12" viewBox="0 0 12 12"><polygon points="6,1 11,6 6,11 1,6" fill="${color}"/></svg>`,
     };
 
     const isLight = getCurrentTheme() === 'light';
@@ -7169,6 +7259,16 @@ export class DeckGLMap {
     `, "legacy direct innerHTML migration"));
     legend.appendChild(no2Legend);
 
+    const cyberIncidentsLegend = document.createElement('div');
+    cyberIncidentsLegend.className = 'cyber-incidents-legend';
+    cyberIncidentsLegend.id = 'cyberIncidentsLegend';
+    cyberIncidentsLegend.style.display = this.state.layers.cyberIncidents ? '' : 'none';
+    setTrustedHtml(cyberIncidentsLegend, trustedHtml(`
+      <span class="legend-label-title">${escapeHtml(t('components.deckgl.layers.cyberIncidents'))}</span>
+      ${CYBER_INCIDENT_KINDS.map((kind) => `<span class="legend-item">${shapes.diamond(cyberIncidentCssColor(kind))}<span class="legend-label">${escapeHtml(cyberIncidentKindLabel(kind, t))}</span></span>`).join('')}
+    `, "kind labels escaped; colours are module constants"));
+    legend.appendChild(cyberIncidentsLegend);
+
     this.container.appendChild(legend);
     this.controlDisclosureCleanups.push(bindMapControlDisclosure(this.container, legend, 'legend', t('components.deckgl.legend.title')));
     this.updateLegend();
@@ -7193,8 +7293,11 @@ export class DeckGLMap {
       const credit = no2Legend.querySelector<HTMLElement>('.no2-activity-credit');
       if (credit && this.no2Activity?.attribution) credit.textContent = this.no2Activity.attribution;
     }
+    const cyberIncidentsLegend = this.container.querySelector<HTMLElement>('#cyberIncidentsLegend');
+    if (cyberIncidentsLegend) cyberIncidentsLegend.style.display = this.state.layers.cyberIncidents ? '' : 'none';
     if (this.state.layers.ciiChoropleth) visibleEntries++;
     if (this.state.layers.no2Activity) visibleEntries++;
+    if (this.state.layers.cyberIncidents) visibleEntries++;
     // A bare "Legend" title over nothing reads as a broken, partial list.
     const legend = this.container.querySelector<HTMLElement>('.deckgl-legend');
     if (legend) legend.hidden = visibleEntries === 0;
@@ -8159,6 +8262,11 @@ export class DeckGLMap {
 
   public setCyberThreats(threats: CyberThreat[]): void {
     this.cyberThreats = threats;
+    this.render();
+  }
+
+  public setCyberIncidents(incidents: CyberIncident[]): void {
+    this.cyberIncidents = orderCyberIncidentsForDrawing(incidents);
     this.render();
   }
 

@@ -206,6 +206,7 @@ const RPCS = [
 const EXCLUDED_BOOTSTRAP_KEYS = {
   gridDisruptionClock: 'Regional outage reports require source times and coverage for comparison. See the Grid disruption clock.',
   ukmtoIncidents: 'Publisher claims requiring source attribution and freshness; use the UKMTO panel',
+  cyberIncidents: 'Reported attacks extracted from headlines; each needs its source link. Use the Cyber Incidents map layer',
   iranEvents: "Disabled in production (IRAN_EVENTS_ENABLED off); returns nothing",
   liveVideoResolved: "Internal: live-video channel to video-ID map",
   sharedFxRates: "Internal FX conversion table used by other panels",

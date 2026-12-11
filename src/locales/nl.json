@@ -193,7 +193,8 @@
         "outages": "Internetstoringen in-/uitschakelen",
         "tradeRoutes": "Handelsroutes in-/uitschakelen",
         "canadaRoads": "Laag met Canadese wegen aan/uit",
-        "canadaAlerts": "Laag met Canadese provinciale noodwaarschuwingen aan/uit"
+        "canadaAlerts": "Laag met Canadese provinciale noodwaarschuwingen aan/uit",
+        "cyberIncidents": "Cyberincidenten in-/uitschakelen"
       },
       "view": {
         "dark": "Naar donkere modus",
@@ -564,7 +565,8 @@
         "fuelShortages": "Brandstoftekort",
         "liveTankers": "Live tankerposities",
         "hormuzBypass": "Hormuz-omleiding STS",
-        "aiLabs": "AI-onderzoekslaboratoria"
+        "aiLabs": "AI-onderzoekslaboratoria",
+        "cyberIncidents": "Cyberincidenten"
       },
       "layersTitle": "Lagen",
       "layerSearch": "Lagen zoeken...",
@@ -769,7 +771,8 @@
           "notamAirspace": "Tijdelijke vliegbeperkingen en beperkt, gevaar- en verboden luchtruim van FAA NOTAMs, nu van kracht of binnen 24 uur van start",
           "no2Activity": "Richting van de NO2-activiteit uit Sentinel-5P voor 167 landen en 32 industriële clusters: het laatste venster van 56 dagen tegenover dezelfde data in voorgaande jaren, na een dode band van 10%. Bevat gewijzigde Copernicus Sentinel-gegevens.",
           "reservoirLevels": "Waterniveau van strategische stuwmeren en meren volgens de satellietlidar ICESat-2 van NASA, vergeleken met het gebruikelijke niveau voor de maand. NASA publiceert elke overkomst ongeveer twee maanden na de meting.",
-          "techAILabs": "AI-onderzoekslaboratoria van bedrijven, universiteiten, overheid en non-profitorganisaties"
+          "techAILabs": "AI-onderzoekslaboratoria van bedrijven, universiteiten, overheid en non-profitorganisaties",
+          "cyberIncidents": "Organisaties en landen die in de afgelopen 7 dagen als aangevallen zijn gerapporteerd, geplaatst op het land van het slachtoffer. Een taalmodel leest het slachtoffer uit nieuwskoppen en samenvattingen; elke markering linkt naar zijn bronnen."
         },
         "notes": {
           "timeAffects": "Beïnvloedt: aardbevingen, weer, protesten, stroomstoringen"
@@ -4100,6 +4103,21 @@
       "parent": "MOEDERORGANISATIE",
       "focusAreas": "ONDERZOEKSGEBIEDEN",
       "labsCount": "{{count}} LABORATORIA"
+    },
+    "cyberIncident": {
+      "countryTitle": "Gemelde cyberaanvallen in {{country}}",
+      "kinds": {
+        "breach": "Datalek",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS-aanval",
+        "intrusion": "Inbraak",
+        "other": "Cyberaanval"
+      },
+      "firstReported": "Eerste melding",
+      "lastReported": "Laatste melding",
+      "sources": "Bronkoppen",
+      "countryLevel": "Geen enkele organisatie is aan deze markering toegewezen.",
+      "method": "Een taalmodel heeft het slachtoffer en aanvalstype uit deze nieuwskoppen en samenvattingen gelezen. De markering is op het land van het slachtoffer geplaatst, niet op een adres."
     }
   },
   "signals": {
@@ -5264,6 +5282,22 @@
           "0": "Natuurlijke gebeurtenissen",
           "1": "Weerwaarschuwingen",
           "2": "Klimaatafwijkingen"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cyberbedreigingen",
+        "purpose": "Markeert elk land waar een organisatie in de afgelopen 7 dagen als aangevallen is gemeld: datalekken, ransomware, DDoS-aanvallen en inbraken. Een marker is het slachtoffer, nooit de aanvaller.",
+        "source": "Koppen uit de nieuwsdigest van World Monitor die als cyber zijn geclassificeerd. Een taalmodel bepaalt het slachtoffer, zijn land en het aanvaltype, en elke marker linkt naar de koppen waaruit deze voortkomt.",
+        "freshness": "Elke 30 minuten uit de huidige nieuwsdigest gehaald. Een incident blijft 7 dagen na de laatste melding staan.",
+        "confidence": "Geschikt om te zien welke organisaties en landen als slachtoffers in het nieuws staan. Een melding blijft alleen behouden wanneer het genoemde slachtoffer in de kop of de samenvatting ervan voorkomt.",
+        "limitations": {
+          "0": "Een marker staat in het land van het slachtoffer, verschoven zodat meerdere passen. De positie ervan binnen het land heeft geen betekenis.",
+          "1": "De dekking volgt de nieuwsfeeds: een aanval zonder kop in de digest wordt niet getoond, en een onbevestigde bewering blijft tot het einde van haar periode.",
+          "2": "Een melding die geen organisatie noemt, wordt weergegeven als één marker op landniveau."
+        },
+        "related": {
+          "0": "Laag Cyberbedreigingen",
+          "1": "Nieuwspaneel Cyberbeveiliging"
         }
       }
     },

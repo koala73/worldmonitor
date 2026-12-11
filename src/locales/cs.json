@@ -616,7 +616,8 @@
         "outages": "Přepnout výpadky internetu",
         "tradeRoutes": "Přepnout obchodní trasy",
         "canadaRoads": "Přepnout vrstvu silnic Kanady",
-        "canadaAlerts": "Přepnout vrstvu provinčních nouzových výstrah Kanady"
+        "canadaAlerts": "Přepnout vrstvu provinčních nouzových výstrah Kanady",
+        "cyberIncidents": "Přepnout kybernetické incidenty"
       },
       "view": {
         "dark": "Přepnout na tmavý režim",
@@ -1325,7 +1326,8 @@
         "fuelShortages": "Nedostatek paliva",
         "liveTankers": "Pozice tankerů v reálném čase",
         "hormuzBypass": "Obchvat Hormuzu (STS)",
-        "aiLabs": "AI výzkumná centra"
+        "aiLabs": "AI výzkumná centra",
+        "cyberIncidents": "Kybernetické incidenty"
       },
       "tooltip": {
         "earthquake": "Zemětřesení",
@@ -1535,7 +1537,8 @@
           "notamAirspace": "Dočasná omezení letů a omezený, nebezpečný a zakázaný vzdušný prostor z NOTAMů FAA, která jsou právě v platnosti nebo začínají do 24 hodin",
           "no2Activity": "Směr aktivity NO2 ze Sentinel-5P pro 167 zemí a 32 průmyslových klastrů: poslední 56denní okno oproti stejným datům v předchozích letech, po 10% mrtvém pásmu. Obsahuje upravená data Copernicus Sentinel.",
           "reservoirLevels": "Výška vodní hladiny strategických nádrží a jezer ze satelitního lidaru NASA ICESat-2 ve srovnání s obvyklou hladinou pro daný měsíc. NASA zveřejňuje každý přelet asi dva měsíce po měření.",
-          "techAILabs": "Podniková, univerzitní, státní a nezisková AI výzkumná centra"
+          "techAILabs": "Podniková, univerzitní, státní a nezisková AI výzkumná centra",
+          "cyberIncidents": "Organizace a státy, o kterých bylo hlášeno, že byly napadeny v poslední den, umístěné v zemi oběti. Jazykový model čte oběť z titulků zpráv a jejich shrnutí; každý značka propojuje své zdroje."
         },
         "notes": {
           "timeAffects": "Ovlivňuje: Zemětřesení, Počasí, Protesty, Výpadky"
@@ -4579,6 +4582,21 @@
       "parent": "MATEŘSKÁ ORGANIZACE",
       "focusAreas": "OBLASTI ZAMĚŘENÍ",
       "labsCount": "{{count}} LABORATOŘE"
+    },
+    "cyberIncident": {
+      "countryTitle": "Hlášené kybernetické útoky v {{country}}",
+      "kinds": {
+        "breach": "Únik dat",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS útok",
+        "intrusion": "Průnik",
+        "other": "Kybernetický útok"
+      },
+      "firstReported": "Poprvé hlášeno",
+      "lastReported": "Naposledy hlášeno",
+      "sources": "Titulky zdrojů",
+      "countryLevel": "K tomuto značce není přiřazena žádná jediná organizace.",
+      "method": "Jazykový model přečetl oběť a typ útoku z těchto titulků a jejich shrnutí. Značka je umístěna v zemi oběti, nikoli na adrese."
     }
   },
   "signals": {
@@ -5324,6 +5342,22 @@
           "0": "Vrstva Přírodní události",
           "1": "Vrstva Meteorologická varování",
           "2": "Vrstva Klimatické anomálie"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Kyber",
+        "purpose": "Označí každou zemi, kde byla organizace hlášena jako napadená během posledních 7 dnů: úniky dat, ransomware, DDoS útoky a průniky. Značka označuje oběť, nikdy útočníka.",
+        "source": "Titulky z přehledu zpráv World Monitor klasifikované jako kybernetické. Jazykový model určí oběť, její zemi a typ útoku a každá značka odkazuje na titulky, ze kterých pochází.",
+        "freshness": "Extrahováno každých 30 minut z aktuálního přehledu zpráv. Incident zůstává 7 dní po poslední zprávě o něm.",
+        "confidence": "Vhodné pro zjištění, které organizace a státy jsou ve zprávách jako oběti. Zpráva se uchová, jen když se jmenovaná oběť objeví v titulku nebo jeho shrnutí.",
+        "limitations": {
+          "0": "Značka je umístěna v zemi oběti, posunuta tak, aby se tam vešlo více značek. Její poloha v rámci země nemá žádný význam.",
+          "1": "Pokrytí se řídí zpravodajskými kanály: útok bez titulku v přehledu se nezobrazí a nepotvrzené tvrzení zůstává do konce svého období.",
+          "2": "Zpráva, která neuvádí žádnou organizaci, je zobrazena jako jedna značka na úrovni státu."
+        },
+        "related": {
+          "0": "vrstva Kybernetické hrozby",
+          "1": "Panel zpráv Kybernetická bezpečnost"
         }
       }
     },

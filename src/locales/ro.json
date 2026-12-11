@@ -614,7 +614,8 @@
         "outages": "Comutați întreruperile de internet",
         "tradeRoutes": "Comutați rutele comerciale",
         "canadaRoads": "Comută stratul de drumuri din Canada",
-        "canadaAlerts": "Comută stratul de alerte de urgență provinciale din Canada"
+        "canadaAlerts": "Comută stratul de alerte de urgență provinciale din Canada",
+        "cyberIncidents": "Comutare incidente cibernetice"
       },
       "view": {
         "dark": "Comutați în mod întunecat",
@@ -1333,7 +1334,8 @@
         "fuelShortages": "Lipsuri de combustibil",
         "liveTankers": "Poziții live ale navelor-cisternă",
         "hormuzBypass": "Ocolire Ormuz STS",
-        "aiLabs": "Laboratoare de Cercetare AI"
+        "aiLabs": "Laboratoare de Cercetare AI",
+        "cyberIncidents": "Incidente cibernetice"
       },
       "tooltip": {
         "earthquake": "Cutremur",
@@ -1537,7 +1539,8 @@
           "notamAirspace": "Restricții temporare de zbor și spațiu aerian restricționat, de pericol și interzis din NOTAM-urile FAA, în vigoare acum sau începând în următoarele 24 de ore",
           "no2Activity": "Direcția activității NO2 din Sentinel-5P pentru 167 de țări și 32 de clustere industriale: cea mai recentă fereastră de 56 de zile față de aceleași date din anii anteriori, după o bandă moartă de 10%. Conține date Copernicus Sentinel modificate.",
           "reservoirLevels": "Nivelul suprafeței apei în lacuri de acumulare și lacuri strategice, din lidarul satelitar NASA ICESat-2, față de nivelul obișnuit al lunii. NASA publică fiecare trecere la aproximativ două luni după măsurare.",
-          "techAILabs": "Laboratoare de cercetare AI din sector corporativ, universități, guvern și organizații non-profit"
+          "techAILabs": "Laboratoare de cercetare AI din sector corporativ, universități, guvern și organizații non-profit",
+          "cyberIncidents": "Organizații și țări raportate ca fiind atacate în ultimele 7 zile, plasate în țara victimei. Un model de limbaj citește victima din titlurile știrilor și rezumatele acestora; fiecare marcaj are legări către sursele sale."
         },
         "notes": {
           "timeAffects": "Afectează: cutremure, vreme, proteste, întreruperi"
@@ -4549,6 +4552,21 @@
       "parent": "ENTITATE MAMĂ",
       "focusAreas": "DOMENII DE FOCALIZARE",
       "labsCount": "{{count}} LABORATOARE"
+    },
+    "cyberIncident": {
+      "countryTitle": "Atacuri cibernetice raportate în {{country}}",
+      "kinds": {
+        "breach": "Scurgere de date",
+        "ransomware": "Ransomware",
+        "ddos": "Atac DDoS",
+        "intrusion": "Intruziune",
+        "other": "Atac cibernetic"
+      },
+      "firstReported": "Raportare inițială",
+      "lastReported": "Ultimă raportare",
+      "sources": "Titluri din surse",
+      "countryLevel": "Nicio organizație unică nu este asignată acestui marcaj.",
+      "method": "Un model de limbaj a citit victima și tipul atacului din aceste titluri și rezumatele lor. Marcajul este plasat în țara victimei, nu la o adresă."
     }
   },
   "signals": {
@@ -5294,6 +5312,22 @@
           "0": "Stratul Evenimente naturale",
           "1": "Stratul Alerte meteo",
           "2": "Stratul Anomalii climatice"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cibernetic",
+        "purpose": "Marchează fiecare țară în care o organizație a fost raportată ca fiind atacată în ultimele 7 zile: scurgeri de date, ransomware, atacuri DDoS și intruziuni. Un marcator reprezintă victima, niciodată atacatorul.",
+        "source": "Titluri din rezumatul de știri World Monitor clasificate ca cibernetice. Un model lingvistic identifică victima, țara acesteia și tipul de atac, iar fiecare marcator trimite la titlurile din care provine.",
+        "freshness": "Extrase la fiecare 30 de minute din rezumatul actual de știri. Un incident rămâne afișat 7 zile după ultima raportare.",
+        "confidence": "Bun pentru a identifica care organizații și țări apar în știri ca victime. Un raport este păstrat doar dacă victima numită apare în titlu sau în rezumatul acestuia.",
+        "limitations": {
+          "0": "Un marcator se află pe țara victimei, deplasat pentru ca mai mulți să încapă. Poziția sa în interiorul țării nu are nicio semnificație.",
+          "1": "Acoperirea urmează fluxurile de știri: un atac fără titlu în rezumat nu este afișat, iar o afirmație neconfirmată rămâne până la expirarea ferestrei sale.",
+          "2": "Un raport care nu numește nicio organizație este afișat ca un marcator la nivel de țară."
+        },
+        "related": {
+          "0": "strat Amenințări cibernetice",
+          "1": "Panou știri de securitate cibernetică"
         }
       }
     },

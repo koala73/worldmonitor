@@ -610,7 +610,8 @@
         "outages": "切换互联网中断",
         "tradeRoutes": "切换贸易路线",
         "canadaRoads": "切换加拿大道路覆盖层",
-        "canadaAlerts": "切换加拿大省级紧急警报覆盖层"
+        "canadaAlerts": "切换加拿大省级紧急警报覆盖层",
+        "cyberIncidents": "切换网络事件"
       },
       "view": {
         "dark": "切换到暗色模式",
@@ -1325,7 +1326,8 @@
         "fuelShortages": "燃料短缺",
         "liveTankers": "油轮实时位置",
         "hormuzBypass": "霍尔木兹绕行与过驳",
-        "aiLabs": "AI 研究实验室"
+        "aiLabs": "AI 研究实验室",
+        "cyberIncidents": "网络事件"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1517,7 +1519,8 @@
           "notamAirspace": "FAA NOTAM 中的临时飞行限制和受限、危险及禁飞空域，当前生效或将在 24 小时内生效",
           "no2Activity": "Sentinel-5P NO2 活动方向，覆盖 167 个国家和 32 个工业集群：最新 56 天窗口与往年同期日期对比，经 10% 死区处理。包含经修改的 Copernicus Sentinel 数据。",
           "reservoirLevels": "来自 NASA ICESat-2 卫星激光雷达的战略水库和湖泊水面水位，与该月的常年水位对比。NASA 在每次过境测量后约两个月发布数据。",
-          "techAILabs": "企业、大学、政府和非营利 AI 研究实验室"
+          "techAILabs": "企业、大学、政府和非营利 AI 研究实验室",
+          "cyberIncidents": "过去7天内报告遭攻击的组织和国家，标记位置为受害方所在国。语言模型从新闻标题及其摘要中识别受害方；每个标记都链接到相关信源。"
         },
         "notes": {
           "timeAffects": "影响范围：地震、天气、抗议、中断"
@@ -4489,6 +4492,21 @@
       "parent": "所属机构",
       "focusAreas": "关注领域",
       "labsCount": "{{count}} 个实验室"
+    },
+    "cyberIncident": {
+      "countryTitle": "{{country}}被报道的网络攻击",
+      "kinds": {
+        "breach": "数据泄露",
+        "ransomware": "勒索软件",
+        "ddos": "DDoS攻击",
+        "intrusion": "入侵",
+        "other": "网络攻击"
+      },
+      "firstReported": "首次报道",
+      "lastReported": "最近报道",
+      "sources": "来源标题",
+      "countryLevel": "此标记未分配给任何单一组织。",
+      "method": "语言模型从这些新闻标题及其摘要中识别出受害方和攻击类型。标记位置为受害方所在国，而非具体地址。"
     }
   },
   "signals": {
@@ -5234,6 +5252,22 @@
           "0": "自然事件图层",
           "1": "天气预警图层",
           "2": "气候异常图层"
+        }
+      },
+      "cyberIncidents": {
+        "category": "网络",
+        "purpose": "标记过去7天内有组织被报道遭受攻击的每个国家：数据泄露、勒索软件、DDoS攻击和入侵。标记代表受害者，而非攻击者。",
+        "source": "World Monitor新闻摘要中分类为网络的标题。语言模型识别受害者、其所在国家和攻击类型，每个标记链接其来源标题。",
+        "freshness": "每30分钟从当前新闻摘要中提取。事件在最后一次报道后保留7天。",
+        "confidence": "适合了解哪些组织和国家作为受害者登上新闻。报道仅在被点名的受害者出现在标题或其摘要中时保留。",
+        "limitations": {
+          "0": "标记位于受害者所在国家，并做了偏移以便容纳多个标记。标记在国家内的位置没有含义。",
+          "1": "报道覆盖范围取决于新闻源：摘要中没有标题的攻击不会显示，未经证实的说法会保留到其时间窗口结束。",
+          "2": "未点名组织的报道显示为一个国家级标记。"
+        },
+        "related": {
+          "0": "网络威胁图层",
+          "1": "网络安全新闻面板"
         }
       }
     },

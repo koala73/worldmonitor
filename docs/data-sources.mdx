@@ -373,6 +373,7 @@ The physical and digital backbone: cables, pipelines, ports, datacenters, intern
 - Critical mineral deposits
 - 19 global trade routes (container, energy, bulk) with multi-segment arcs through strategic chokepoints
 - Cyber threat IOCs (C2 servers, malware hosts, phishing, malicious URLs) geo-located on the globe
+- Reported cyberattacks (data breaches, ransomware, DDoS, intrusions) placed on the victim's country
 - Cloud and SaaS operational-status monitoring across major providers
 
 **Key providers**
@@ -404,6 +405,21 @@ Each IP-based IOC is geo-enriched using ipinfo.io with freeipapi.com as fallback
 The standalone CVE seeder can maintain a reference store for the CISA Known Exploited Vulnerabilities subset of the NVD corpus (`cyber:cve-reference:v1`): per CVE ID, the primary CVSS score and vector, CWE IDs, affected `vendor:product` pairs, the KEV added and due dates, and the SSVC exploitation verdict. Scheduling and reader integration remain pending. Sync is incremental on NVD's last-modified window and keyless by default; a free `NVD_API_KEY` raises the request ceiling. This product uses the NVD API but is not endorsed or certified by the NVD.
 
 IOCs are classified into four types (`c2_server`, `malware_host`, `phishing`, `malicious_url`) with four severity levels, rendered as color-coded scatter dots on the globe. The layer uses a 10-minute cache, a 14-day rolling window, and caps display at 500 IOCs to maintain rendering performance.
+
+### Cyber Incidents Layer
+
+The Cyber Incidents layer answers a different question from the threat feeds above: who was attacked. It marks each country where an organization was reported attacked in the last 7 days, and each marker links the headlines it came from.
+
+- **Source**: news digest items (`news:digest:v1:full:en` and `news:digest:v1:tech:en`) that the threat classifier labels as cyber. No separate feed is fetched.
+- **Extraction**: `seed-cyber-incidents`, a section of the `seed-bundle-derived-signals` Railway cron, asks a language model for each item's victim, the victim's country and the attack type (`breach`, `ransomware`, `ddos`, `intrusion` or `other`). Advisories, vulnerability disclosures, arrests, lawsuits, settlements and outages with no reported attack are not incidents. Each verdict is cached for 14 days, so an item is read once.
+- **Guards**: a named victim is kept only when its name appears in the item's headline or summary, the country must be an ISO 3166-1 code, the attack type must be one of the five, and each source link must be http(s). A report of attacks on a country that names no organization becomes one country-level incident.
+- **Merge**: reports of the same victim in the same country fold into one incident with up to 5 source headlines, newest first. An acronym and the name it abbreviates count as one victim. An incident leaves 7 days after its last report.
+- **Placement**: a country-level incident sits on the country centroid. A named victim sits at a fixed offset from it so that several fit. The position inside the country carries no meaning.
+- **Freshness**: runs every 30 minutes and writes `cyber:incidents:v1` with a 24-hour TTL. `/api/health` reports the key stale after 90 minutes. A week with no reported attack is a valid empty result. When every model call fails, the run publishes nothing and the previous incidents stay.
+
+The map reads the key through `/api/bootstrap?keys=cyberIncidents&public=1` only while the layer is on. Markers are diamonds colored by attack type: filled for a named victim, a ring for a country-level report. The layer is drawn on the 2D WebGL map and the 3D globe and is off by default.
+
+Coverage follows the news feeds: an attack with no headline in the digest is not shown, and an unconfirmed claim stays until its window ends.
 
 ### Strategic Port Infrastructure
 
