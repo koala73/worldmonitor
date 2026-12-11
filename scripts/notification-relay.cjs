@@ -10,7 +10,8 @@ const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, l
 const { buildAlertEmailHtml, buildHeldAlertsEmailHtml, buildWelcomeEmailHtml } = require('./lib/notification-email-html.cjs');
 const { sendResendEmail } = require('./lib/resend-send.cjs');
 const { decrypt } = require('./lib/crypto.cjs');
-const { freeTierAllowsEvent, freeTierAllowsEventType, freeTierAllowsChannel, freeTierCountryScope } = require('./lib/free-tier-delivery.cjs');
+const { freeTierAllowsEvent, freeTierAllowsEventType, freeTierAllowsChannel, freeTierCountryScope, freeTierBeatScope } = require('./lib/free-tier-delivery.cjs');
+const { eventMatchesBeatScope } = require('./lib/beat-classifier.cjs');
 const {
   assertNotificationWebhookDeliveryUrlSafe,
   postJsonWithPinnedAddress,
@@ -723,7 +724,7 @@ async function removeHeldItems(key, rawItems) {
 // Used by both drainBatchOnWake (wake-up) and processFlushQuietHeld (settings change).
 // allowedChannelTypes: which channels to attempt delivery on; null = use rule's channels.
 // ruleCountries: the holding rule's country scope, re-clamped at drain time for free tiers.
-async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountries) {
+async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountries, ruleFollowedBeats = null) {
   const key = `digest:quiet-held:${userId}:${variant}`;
   const len = await upstashRest('LLEN', key);
   if (!len || len === 0) return;
@@ -747,6 +748,7 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
   // Paid tiers pass through unchanged.
   const drainTier = (await getUserTier(userId)) ?? 0;
   const drainScope = freeTierCountryScope(drainTier, ruleCountries);
+  const drainBeatScope = freeTierBeatScope(drainTier, ruleFollowedBeats);
   // Re-check the operator set: a link blocked while the event sat in the
   // queue must not go out in the batch (#8401).
   const events = [];
@@ -758,9 +760,10 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
   // them. Suppressed-link and unreadable entries are still removed below.
   const clampHeld = new Set();
   for (const ev of parsedEvents) {
+    const drainScopeOk = drainScope.ok || drainBeatScope.ok;
     const pastLadder = !freeTierAllowsEvent(drainTier, ev.severity ?? 'high')
       || !freeTierAllowsEventType(drainTier, ev.eventType)
-      || (drainTier < 1 && (!drainScope.ok || !eventMatchesDeliveryScope(ev, { countries: drainScope.countries })));
+      || (drainTier < 1 && (!drainScopeOk || !eventMatchesDeliveryScope(ev, { countries: drainScope.countries, followedBeats: drainBeatScope.beats })));
     if (pastLadder) { clampHeld.add(items[itemIndex.get(ev)]); continue; }
     if ((await suppressedLinksFor(ev, 1, 'stage=quiet-hours-drain')).length === 0) events.push(ev);
   }
@@ -944,7 +947,7 @@ async function drainBatchOnWakeDelivery() {
     r.quietHoursEnabled && r.quietHoursOverride === 'batch_on_wake' && !isInQuietHours(r),
   );
   for (const rule of batchRules) {
-    await drainHeldForUser(rule.userId, rule.variant ?? 'full', rule.channels ?? null, rule.countries ?? null);
+    await drainHeldForUser(rule.userId, rule.variant ?? 'full', rule.channels ?? null, rule.countries ?? null, rule.followedBeats ?? null);
   }
 }
 
@@ -959,6 +962,7 @@ async function processFlushQuietHeld(event) {
   // ConvexHttpClient.
   let allowedChannels = null;
   let ruleCountries = null;
+  let ruleFollowedBeats = null;
   try {
     const allRules = await fetchEnabledRules(true);
     const rule = Array.isArray(allRules)
@@ -967,6 +971,7 @@ async function processFlushQuietHeld(event) {
     if (rule && Array.isArray(rule.channels) && rule.channels.length > 0) {
       allowedChannels = rule.channels;
       ruleCountries = Array.isArray(rule.countries) ? rule.countries : null;
+      ruleFollowedBeats = Array.isArray(rule.followedBeats) ? rule.followedBeats : null;
     }
   } catch (err) {
     // If the lookup fails, deliver nothing rather than fan out to wrong channels.
@@ -978,7 +983,7 @@ async function processFlushQuietHeld(event) {
     console.log(`[relay] flush_quiet_held: no active rule with channels for ${userId} (${variant}) — held alerts preserved`);
     return;
   }
-  await drainHeldForUser(userId, variant, allowedChannels, ruleCountries);
+  await drainHeldForUser(userId, variant, allowedChannels, ruleCountries, ruleFollowedBeats);
 }
 
 // ── Delivery: Telegram ────────────────────────────────────────────────────────
@@ -1631,7 +1636,12 @@ function eventMatchesDeliveryScope(event, rule) {
   if (event?.userId) return eventMatchesCountryScope(event, rule);
   const { tier, country } = resolveDeliveryTier(event);
   if (tier === TIER_GLOBAL || tier === TIER_OPT_IN) return true;
-  if (!Array.isArray(rule.countries) || rule.countries.length === 0) return false;
+  // Country scope is opt-in narrowing (CONCEPTS.md — fail closed): when the
+  // rule explicitly lists countries, a followed beat never overrides them.
+  // Beat matching applies only when the rule has no country restriction.
+  if (!Array.isArray(rule.countries) || rule.countries.length === 0) {
+    return eventMatchesBeatScope(event, rule?.followedBeats);
+  }
   if (typeof event?.eventType === 'string' && event.eventType.startsWith('regional_')) {
     return regionalEventMatchesCountryScope(event, rule);
   }
@@ -1758,11 +1768,14 @@ function webPushTagFor(event, userId) {
     : `${event.eventType}:${userId}`;
 }
 
-// A local news story reaches only rules scoped to its country
-// (eventMatchesDeliveryScope), and those rules get their own bar.
+// A local news story gets the lower 78 importance bar ONLY for rules that
+// explicitly listed its country (never via a beat-only scope).
 function isLocalNewsForRule(rule, event) {
   const { tier, country } = resolveDeliveryTier(event);
-  return tier === TIER_LOCAL && country != null && !event.userId && eventMatchesDeliveryScope(event, rule);
+  if (tier !== TIER_LOCAL || country == null || event.userId) return false;
+  if (!Array.isArray(rule?.countries) || rule.countries.length === 0) return false;
+  const normalized = normalizeEventCountryCode(country);
+  return normalized !== null && rule.countries.includes(normalized);
 }
 
 function shouldNotify(rule, event) {
@@ -2898,7 +2911,9 @@ async function deliverToRules(event, outcome) {
     // its first entries — mirroring the write-path ladder. Runs before the
     // quiet-hours hold so held batches are scope-clamped at hold time too.
     const scope = freeTierCountryScope(userTier, rule.countries);
-    if (!scope.ok || (userTier < 1 && !eventMatchesDeliveryScope(event, { ...rule, countries: scope.countries }))) {
+    const beatScope = freeTierBeatScope(userTier, rule.followedBeats);
+    const scopeOk = scope.ok || beatScope.ok;
+    if (!scopeOk || (userTier < 1 && !eventMatchesDeliveryScope(event, { ...rule, countries: scope.countries, followedBeats: beatScope.beats }))) {
       bump('freeScope');
       continue;
     }

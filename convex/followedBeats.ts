@@ -101,6 +101,30 @@ export const getFollowedBeatsForUser = internalQuery({
   },
 });
 
+const BEATS_PAGE_MAX_ITEMS = 500;
+
+/** Paginated scan of all followedBeats rows for `/relay/enabled-rules` enrichment. */
+export const listAllFollowedBeats = internalQuery({
+  args: {
+    cursor: v.union(v.string(), v.null()),
+    numItems: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const numItems = Math.max(1, Math.min(BEATS_PAGE_MAX_ITEMS, Math.floor(args.numItems ?? BEATS_PAGE_MAX_ITEMS)));
+    const result = await ctx.db
+      .query("followedBeats")
+      .paginate({ cursor: args.cursor, numItems });
+    return {
+      page: result.page.map((row) => ({
+        userId: row.userId,
+        beats: normalizeUniqueBeats(row.beats),
+      })),
+      continueCursor: result.continueCursor,
+      isDone: result.isDone,
+    };
+  },
+});
+
 /**
  * Return shape for `addBeat`. A free-tier caller at the cap gets
  * `{ok:false, reason:'FREE_CAP'}` returned rather than thrown, for the same

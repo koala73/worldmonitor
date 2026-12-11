@@ -426,6 +426,11 @@ function shouldSuppressCspViolation(
       // JS loader under script-src still surfaces.
       if (url.protocol === 'https:' && url.hostname === 'kit.fontawesome.com'
           && /^\/[0-9a-f]+\.css$/.test(url.pathname)) return true;
+      // The Kit's asset host, `ka-p.fontawesome.com/assets/<hex>/<kit>/kit.css`:
+      // same vendor, same per-account kit (WORLDMONITOR-J0 round 9). Exact
+      // host + kit.css path; other files on that host still surface.
+      if (url.protocol === 'https:' && url.hostname === 'ka-p.fontawesome.com'
+          && /^\/assets\/[0-9a-f]+\/\d+\/kit\.css$/.test(url.pathname)) return true;
       // Adobe Typekit / Adobe Fonts kit CSS, from both hosts it serves:
       // `use.typekit.net/<kit>.css` and the `p.typekit.net/p.css?...` tracking
       // sheet — together 17% of this issue's current volume. We self-host every

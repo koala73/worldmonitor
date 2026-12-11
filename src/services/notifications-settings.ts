@@ -1125,20 +1125,20 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           </div>
           <div class="ai-flow-section-label" style="margin-top:8px">Global beats</div>
           <div class="ai-flow-toggle-desc" style="margin-bottom:6px">${isPro
-            ? 'Save any of the 6 global intelligence beats you monitor (beat-scoped briefs and alerts roll out next).'
-            : `Save ${FREE_TIER_BEAT_LIMIT} global intelligence beat free alongside up to ${caps.maxCountries} countries. Pro unlocks all ${FLAGSHIP_BEATS.length} beats.`}</div>
+            ? 'Prioritize daily intelligence briefs and real-time alerts across any of the 6 global beats you monitor.'
+            : `Follow ${FREE_TIER_BEAT_LIMIT} global intelligence beat free alongside up to ${caps.maxCountries} countries to prioritize your daily briefs and critical alerts. Pro unlocks all ${FLAGSHIP_BEATS.length} beats.`}</div>
           <div class="us-notif-beats-chips" id="usNotifBeatChips">
             ${FLAGSHIP_BEATS.map((beat) => `<button type="button" class="us-notif-beat-chip" data-notif-beat="${escapeHtml(beat.id)}" aria-pressed="false" title="${escapeHtml(beat.tagline)}" disabled>${escapeHtml(beat.label)}</button>`).join('')}
           </div>
           <div id="usNotifBeatStatus" class="ai-flow-toggle-desc us-notif-beat-status" aria-live="polite"></div>
           <div class="ai-flow-section-label" style="margin-top:8px">Country scope</div>
           <div class="ai-flow-toggle-desc" style="margin-bottom:6px">${scopeRequired
-            ? `Pick 1–${caps.maxCountries} countries (ISO-3166 alpha-2) to follow for alerts — the free plan needs an explicit country scope. Worldwide alerts are available on Pro.`
-            : 'Real-time alerts: local events (severe weather, airport disruption, sirens, conflict) reach you only for the countries you pick. Global critical events (a market crash, a shipping shock, a national airspace shutdown) reach you either way.'}</div>
+            ? `Pick 1–${caps.maxCountries} countries (ISO-3166 alpha-2) or follow a global beat above — the free plan needs a country or beat scope. Worldwide alerts are available on Pro.`
+            : 'Real-time alerts: local events (severe weather, airport disruption, sirens, conflict) reach you only for the countries you pick. Leave countries empty to receive beat-matched alerts for your followed beats, plus global critical events.'}</div>
           <div id="usNotifCountryPicker"></div>
           ${scopeRequired
-            ? '<div id="usCountryScopeWarn" class="us-notif-ch-sub-warn us-notif-scope-warn" role="status" hidden>Alerts are paused until you pick at least one country.</div>'
-            : '<div id="usCountryScopeHint" class="ai-flow-toggle-desc" role="status" hidden>No countries picked: real-time alerts cover global critical events, plus any opt-in alerts you turned on (chokepoints, watchlist, sites, reservoirs). Add countries to get local alerts for them.</div>'}
+            ? '<div id="usCountryScopeWarn" class="us-notif-ch-sub-warn us-notif-scope-warn" role="status" hidden>Alerts are paused until you pick at least one country or global beat.</div>'
+            : '<div id="usCountryScopeHint" class="ai-flow-toggle-desc" role="status" hidden>No countries picked: real-time alerts cover global critical events, plus any opt-in alerts you turned on (chokepoints, watchlist, sites, reservoirs) and your followed beats. Add countries to get local alerts for them.</div>'}
           <div class="ai-flow-section-label" style="margin-top:8px">Timezone</div>
           <select class="unified-settings-select" id="usSharedTimezone" aria-label="Timezone" style="width:100%">${makeTzOptions(sharedTz)}</select>`;
         return html;
@@ -1320,7 +1320,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         for (const run of onRenderedQueue.splice(0)) run();
       }
 
-      let watchlistRule: Pick<AlertRule, 'variant' | 'enabled' | 'eventTypes' | 'tickers'> | null = null;
+      let watchlistRule: Pick<AlertRule, 'variant' | 'enabled' | 'eventTypes' | 'tickers' | 'countries'> | null = null;
       // Set by an opt-in until a scope save succeeds, so a failed save is
       // retried by the next rule save.
       let watchlistScopeNeedsInitialization = false;
@@ -1499,7 +1499,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           // #10873: a paid rule with no countries receives global critical
           // events only, so the empty state says how to get local alerts.
           const refreshScopeWarn = (): void => {
-            const empty = (countryPicker?.getValue().length ?? 0) === 0;
+            const hasFollowedBeat = contentEl.querySelector('.us-notif-beat-chip[aria-pressed="true"]') !== null;
+            const empty = (countryPicker?.getValue().length ?? 0) === 0 && !hasFollowedBeat;
             const currentMode = contentEl.querySelector<HTMLSelectElement>('#usDigestMode')?.value ?? 'realtime';
             const unscopedDigestAllowed = caps.allowUnscopedDigest && currentMode !== 'realtime';
             const warn = contentEl.querySelector<HTMLElement>(caps.requireCountryScope ? '#usCountryScopeWarn' : '#usCountryScopeHint');
@@ -1559,12 +1560,14 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                   }
                 };
                 const syncBeatChips = (): void => {
+                  beatChipsRoot.dataset.beatsLoaded = 'true';
                   for (const btn of beatChipsRoot.querySelectorAll<HTMLButtonElement>('[data-notif-beat]')) {
                     const id = btn.dataset.notifBeat as BeatId;
                     const on = activeSet.has(id);
                     btn.classList.toggle('us-notif-beat-chip--active', on);
                     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
                   }
+                  refreshScopeWarn();
                 };
                 let beatMutating = false;
                 // Bumped whenever a merge event or a saved change sets activeSet,
@@ -1623,6 +1626,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                   if (getCurrentClerkUser()?.id !== renderedUserId) return;
                   const id = btn.dataset.notifBeat as BeatId;
                   const removing = activeSet.has(id);
+                  const prevHadBeats = activeSet.size > 0;
                   beatMutating = true;
                   btn.disabled = true;
                   beatStatusEl.textContent = '';
@@ -1634,6 +1638,15 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
                       activeSet.clear();
                       for (const b of res.beats) activeSet.add(b);
                       syncBeatChips();
+                      const nowHasBeats = activeSet.size > 0;
+                      if (
+                        caps.requireCountryScope &&
+                        (countryPicker?.getValue().length ?? 0) === 0 &&
+                        prevHadBeats !== nowHasBeats &&
+                        contentEl.querySelector<HTMLInputElement>('#usNotifEnabled')?.checked
+                      ) {
+                        void saveCurrentAlertRule();
+                      }
                     } else if (res.reason === 'FREE_CAP') {
                       beatStatusEl.textContent = '';
                       beatStatusEl.append(
@@ -1756,8 +1769,15 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const currentDigestModeEl = container.querySelector<HTMLSelectElement>('#usDigestMode');
         const unscopedDigestAllowed = caps.allowUnscopedDigest
           && (currentDigestModeEl?.value ?? 'realtime') !== 'realtime';
+        const beatsRoot = container.querySelector<HTMLElement>('#usNotifBeatChips');
+        const beatsLoaded = beatsRoot?.dataset.beatsLoaded === 'true';
+        const hasFollowedBeat = beatsRoot?.querySelector('.us-notif-beat-chip[aria-pressed="true"]') !== null;
+        const existingBeatOnlyEnabled = watchlistRule?.enabled === true
+          && (!Array.isArray(watchlistRule.countries) || watchlistRule.countries.length === 0);
+        const beatsMayCoverScope = hasFollowedBeat || (!beatsLoaded && existingBeatOnlyEnabled);
         const scopeEmptyOnFreePlan = caps.requireCountryScope
           && !unscopedDigestAllowed
+          && !beatsMayCoverScope
           && alertRuleCountries !== undefined
           && alertRuleCountries.length === 0;
         // #10976: an off toggle the user has not set in this render is not a
@@ -1919,7 +1939,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         return p;
       }
 
-      function rememberWatchlistRule(result: Partial<RuleSaveResult>, state: Pick<AlertRule, 'eventTypes' | 'tickers'>): void {
+      function rememberWatchlistRule(result: Partial<RuleSaveResult>, state: Pick<AlertRule, 'eventTypes' | 'tickers' | 'countries'>): void {
         if (result.enabled === undefined) return;
         if (state.tickers !== undefined) watchlistRuleTickersRevision += 1;
         const order = ruleSaveOrder.get(state) ?? 0;
@@ -1936,6 +1956,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           enabled: result.enabled,
           eventTypes: state.eventTypes,
           tickers: state.tickers ?? (cleared ? [] : watchlistRule?.tickers),
+          countries: state.countries ?? watchlistRule?.countries,
         };
         const activated = isActive && (!wasActive || cleared);
         if (activated) {
@@ -2257,7 +2278,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           // realtime (country scope required) and daily digest (unscoped trial allowed).
           const scopeWarnEl = container.querySelector<HTMLElement>('#usCountryScopeWarn');
           if (scopeWarnEl && caps.requireCountryScope) {
-            const emptyScope = (countryPicker?.getValue().length ?? 0) === 0;
+            const hasFollowedBeat = container.querySelector('.us-notif-beat-chip[aria-pressed="true"]') !== null;
+            const emptyScope = (countryPicker?.getValue().length ?? 0) === 0 && !hasFollowedBeat;
             scopeWarnEl.hidden = !emptyScope || (caps.allowUnscopedDigest && !isRt);
           }
           // The sensitivity hint only applies in realtime mode (where non-critical

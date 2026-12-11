@@ -355,7 +355,7 @@
     "serialize-javascript": "^7.0.4",
     "node-forge": "^1.4.0",
     "srvx": "^0.11.13",
-    "protobufjs": "^7.6.2",
+    "protobufjs": "^7.6.6",
     "ws": "$ws",
     "shell-quote": "^1.8.4",
     "ip-address": "^10.3.1",

@@ -328,6 +328,7 @@ async function partialPublication({ sources = ['CONSOLIDATED'], cached = [], sna
     mergeSanctionEntries, buildSanctionsChanges,
     verifySeedKey: async (key) => key === 'sanctions:pressure:v1' ? { entries: cached } : null,
     readSeedSnapshot: async key => key === 'sanctions:source-snapshots:v1' ? snapshots : null,
+    readExistingSeedMetaStrict: async () => null,
     ingestSemaEntries: semaJson === undefined
       ? async () => ({ records: [], publishedAtMs: 0, error: 'SEMA_INVALID_RECORD' })
       : () => ingestSemaEntries({ fetchFn: async () => new Response(JSON.stringify(semaJson)) }),
