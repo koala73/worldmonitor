@@ -765,8 +765,8 @@ const PROVIDER_OVERRIDES = {
   },
   'apps.bea.gov': {
     provider: 'U.S. Bureau of Economic Analysis (BEA)',
-    license: 'U.S. government public-domain release schedule',
-    attribution: 'U.S. Bureau of Economic Analysis news release schedule.',
+    license: 'U.S. government public-domain data',
+    attribution: 'U.S. Bureau of Economic Analysis news release schedule and GDP vintage history.',
     status: 'reviewed',
   },
   'apps.fas.usda.gov': {
