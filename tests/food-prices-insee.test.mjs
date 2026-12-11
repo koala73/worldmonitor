@@ -32,9 +32,9 @@ test('the food-price card receives three metropolitan French retail prices with 
   assert.match(source.attribution, /Insee/i);
   assert.deepEqual(source.prices.map(p => [p.item, p.price]), [['Apples', 3.14], ['Baguette', 4.13], ['Tomatoes', 4.24]]);
   assert.ok(source.prices.every(p => p.date === '2026-11-01' && p.market === 'Metropolitan France' && p.marketType === 'retail'
-    && p.currency === 'EUR' && p.unit === '1 kg' && !p.wowAvailable));
+    && p.currency === 'EUR' && p.unit === 'kg' && !p.wowAvailable));
   assert.equal(source.contexts.length, 1);
-  assert.match(source.contexts[0].title, /Insee.*2026-12-11/i);
+  assert.equal(source.contexts[0].title, 'Insee average retail prices: 2026-12-11 release');
   assert.equal(source.contexts[0].referenceDate, '2026-11-01');
   const card = JSON.parse(readFileSync(new URL('./fixtures/food-prices/insee-card.json', import.meta.url), 'utf8'));
   assert.deepEqual(card.sources, [source], 'the browser fixture must match the public reader');
@@ -65,7 +65,7 @@ test('three explicit missing prices replace the cached basket with a dated notic
   assert.deepEqual(card.prices, []);
   assert.equal(card.fetchedAt, nextRun.toISOString());
   assert.equal(card.latestReportDate, '2026-11-01');
-  assert.match(card.contexts[0].title, /no prices reported/i);
+  assert.match(card.contexts[0].title, /no prices for baguettes, tomatoes or apples/i);
   assert.match(card.contexts[0].title, /Insee.*2026-12-11/i);
   assert.deepEqual(mergeFoodSnapshot(stored, missing, france), stored);
   assert.throws(() => mergeFoodSnapshot(previous, missing), /retain last-good prices/);
@@ -81,7 +81,7 @@ test('three explicit missing prices replace the cached basket with a dated notic
   assert.equal(buildFoodPriceSource(france, restored, correctionTime.getTime()).prices.length, 3);
   const undatedRelease = await collect(missingBasket.replaceAll(' LAST_UPDATE="2026-12-11"', ''));
   assert.equal(undatedRelease.contexts[0].referenceDate, '2026-11-01');
-  assert.doesNotMatch(undatedRelease.contexts[0].title, /last updated/i);
+  assert.equal(undatedRelease.contexts[0].title, 'Insee average retail prices: no prices for baguettes, tomatoes or apples');
 });
 
 test('an incomplete, ambiguous or failed refresh cannot erase the last successful basket', async () => {

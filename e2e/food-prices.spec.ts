@@ -224,10 +224,10 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await frenchPrices.evaluate(element => element.scrollIntoView({ block: 'center' }));
     await expect(frenchPrices.locator('tbody tr')).toHaveCount(3);
     for (const [item, amount] of [['Apples', '3.14'], ['Baguette', '4.13'], ['Tomatoes', '4.24']] as const) {
-      await expect(frenchPrices.getByRole('row', { name: new RegExp(item) })).toContainText(`${amount} EUR/ 1 kg`);
+      await expect(frenchPrices.getByRole('row', { name: new RegExp(item) })).toContainText(`${amount} EUR/ kg`);
     }
     await expect(franceHeading.locator('+ p')).toContainText('2026-11-01');
-    const credit = panel.getByRole('link', { name: 'Source: Insee (last updated 2026-12-11)', exact: true });
+    const credit = panel.getByRole('link', { name: 'Insee average retail prices: 2026-12-11 release', exact: true });
     await expect(credit).toBeVisible();
     if (process.env.WM_E2E_EVIDENCE === '1') {
       const heading = (await franceHeading.boundingBox())!;

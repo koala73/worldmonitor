@@ -51,13 +51,16 @@ export async function collect({ get, now }) {
   const report = basketMissing
     ? { observations: [], contexts: [], reportUrl: DATA_URL, refreshedReports: [{ date: latest, allPricesMissing: true }] }
     : priceReport(current.map(({ item, date, price }) => ({
-      item, date, price, market: 'Metropolitan France', marketType: 'retail', unit: '1 kg', currency: 'EUR', origin: '',
+      item, date, price, market: 'Metropolitan France', marketType: 'retail', unit: 'kg', currency: 'EUR', origin: '',
     })), DATA_URL, now);
   // Keep the release date in the credit. The report date still describes the month the prices measure.
   const updated = current.map(quote => quote.updated).filter(Boolean).sort().at(-1);
   if (updated || basketMissing) {
-    const credit = updated ? `Source: Insee (last updated ${updated})` : 'Source: Insee';
-    const title = basketMissing ? `No prices reported for baguettes, tomatoes or apples. ${credit}` : credit;
+    // Name the linked release like the other monthly contexts; the publisher credit stays in `attribution`.
+    const release = updated ? `${updated} release` : '';
+    const title = basketMissing
+      ? `Insee average retail prices: no prices for baguettes, tomatoes or apples${release ? ` (${release})` : ''}`
+      : `Insee average retail prices: ${release}`;
     report.contexts.push({ country: 'France', countryCode: 'FR', referenceDate: latest, url: DATA_URL, title });
   }
   return report;
