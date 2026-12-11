@@ -75,17 +75,39 @@ function sha256(text) {
   return createHash('sha256').update(text).digest('hex');
 }
 
-function tokensOf(text) {
+function casedTokensOf(text) {
   return String(text ?? '')
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/\b(?:[a-z]\.){2,}/g, match => match.replace(/\./g, ''))
-    .replace(/['’]s\b/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(?:[a-z]\.){2,}/gi, match => match.replace(/\./g, ''))
+    .replace(/['’]s\b/gi, '')
+    .replace(/[^a-z0-9]+/gi, ' ')
     .trim()
     .split(' ')
     .filter(Boolean);
+}
+
+function tokensOf(text) {
+  return casedTokensOf(text).map(token => token.toLowerCase());
+}
+
+// True when consecutive capitalised words of the text spell the acronym,
+// skipping stopwords between them: "Federal Bureau of Investigation" spells FBI,
+// "federal banks investigated" does not.
+function spellsAcronym(acronym, text) {
+  const tokens = casedTokensOf(text);
+  for (let start = 0; start < tokens.length; start++) {
+    let letters = 0;
+    for (let index = start; index < tokens.length && letters < acronym.length; index++) {
+      const token = tokens[index];
+      const lower = token.toLowerCase();
+      if (letters > 0 && STOPWORDS.has(lower)) continue;
+      if (!/^[A-Z]/.test(token) || lower[0] !== acronym[letters]) break;
+      letters++;
+    }
+    if (letters === acronym.length) return true;
+  }
+  return false;
 }
 
 function significantTokens(tokens) {
@@ -119,11 +141,7 @@ export function isVictimGrounded(victim, text) {
   const present = new Set(words);
   if (significant.every(token => present.has(token))) return true;
   if (significant.length >= 3 && present.has(significant.map(token => token[0]).join(''))) return true;
-  if (name.length === 1 && name[0].length >= 3 && name[0].length <= 6) {
-    const initials = words.filter(word => !STOPWORDS.has(word)).map(word => word[0]).join('');
-    return initials.includes(name[0]);
-  }
-  return false;
+  return name.length === 1 && name[0].length >= 3 && name[0].length <= 6 && spellsAcronym(name[0], text);
 }
 
 function isHttpUrl(value) {
@@ -397,10 +415,15 @@ export function mergeIncidents(previous, mentions, now) {
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(row);
     }
-    for (const [key, members] of groups) {
+    for (const [group, members] of groups) {
       const last = Math.max(...members.map(member => member.last));
       if (last < now - WINDOW_MS) continue;
-      const named = key !== '_country';
+      const named = group !== '_country';
+      // The earliest-reported spelling names the group, so a later report in the
+      // other form keeps the incident's id and marker.
+      const key = named
+        ? members.reduce((a, b) => (b.first < a.first || (b.first === a.first && compareText(b.slug, a.slug) < 0) ? b : a)).slug
+        : group;
       const id = `${country}:${key}`;
       const position = placeIncident(id, country, named);
       if (!position) continue;

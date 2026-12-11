@@ -198,6 +198,10 @@ describe('isVictimGrounded', () => {
     ['Changi Airport Group', 'Changi Airport hack exposes passport data', true],
     ['Nestle', 'Nestlé confirms data breach', true],
     ['Coles', 'Woolworths cyber-attack was far greater than reported', false],
+    ['FBI', 'Federal banks investigated after hack', false],
+    ['CAP', 'Consumer apps pwned in hack', false],
+    ['NAB', 'Not another bank is down after hack', false],
+    ['HAM', 'Hackers hit a major bank last week and customers lost access', false],
     ['National Australia Bank', 'Woolworths remains offline', false],
     ['The', 'The attack on the bank', false],
     ['', 'anything', false],
@@ -217,10 +221,19 @@ describe('mergeIncidents', () => {
       mention('US', 'FBI', 'other', NOW - 1_000),
     ], NOW);
     assert.equal(incidents.length, 1);
-    assert.equal(incidents[0].id, 'US:fbi');
-    assert.equal(incidents[0].victim, 'FBI');
+    assert.equal(incidents[0].id, 'US:federal-bureau-investigation');
+    assert.equal(incidents[0].victim, 'Federal Bureau of Investigation');
     assert.equal(incidents[0].kind, 'breach');
     assert.equal(incidents[0].sources.length, 3);
+  });
+
+  it('keeps an incident\'s id and marker when a later report uses the acronym', () => {
+    const day1 = mergeIncidents([], [mention('US', 'Federal Bureau of Investigation', 'breach', NOW - DAY)], NOW - DAY);
+    const day2 = mergeIncidents(day1, [mention('US', 'FBI', 'breach', NOW)], NOW);
+    assert.equal(day2.length, 1);
+    assert.equal(day2[0].id, day1[0].id);
+    assert.deepEqual([day2[0].lat, day2[0].lon], [day1[0].lat, day1[0].lon]);
+    assert.equal(day2[0].sources.length, 2);
   });
 
   it('keeps the same acronym in two countries apart', () => {
