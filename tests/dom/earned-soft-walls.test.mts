@@ -127,6 +127,22 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     handle.close();
   });
 
+  it.each([
+    ['a started trial', { ok: true as const, startedAt: 0, endsAt: Date.parse('2026-12-17T12:00:00Z'), pausedRealtimeAlerts: false }, true],
+    ['a terminal refusal', { ok: false as const, code: 'UNAUTHENTICATED' as const, message: 'Sign in again.', terminal: true }, true],
+    ['a retryable failure', { ok: false as const, code: 'UNKNOWN' as const, message: 'Try again.', terminal: false }, false],
+  ])('hides the trial price note after %s only when the offer is over', async (_label, result, hidden) => {
+    const deps = makeOverlayDeps({ startTrial: vi.fn(async () => result) });
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', emailVerified: true, recentCountryCode: 'JP', deps });
+    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    const note = el.querySelector<HTMLElement>('.wm-lifecycle-cta-note')!;
+    expect(note.hidden).toBe(false);
+    el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!.click();
+    await flush();
+    expect(note.hidden).toBe(hidden);
+    handle.close();
+  });
+
   it('mounts WorkspaceSavePill, emits Umami telemetry, records attribution on CTA, and enforces cooldown on dismiss', () => {
     const events: Array<{ event: string; data?: Record<string, unknown> }> = [];
     (window as { umami?: { track: (e: string, d?: Record<string, unknown>) => void } }).umami = {
