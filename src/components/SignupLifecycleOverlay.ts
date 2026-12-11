@@ -179,6 +179,31 @@ a.wm-lifecycle-primary {
   opacity: 0.6;
   cursor: not-allowed;
 }
+.wm-lifecycle-cta-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.45;
+  color: #9ba7b4;
+}
+.wm-lifecycle-cta-note[hidden] {
+  display: none;
+}
+.wm-lifecycle-cta-tag {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid rgba(74, 222, 128, 0.4);
+  border-radius: var(--radius-sm);
+  background: rgba(74, 222, 128, 0.12);
+  color: #4ade80;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.34;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
 .wm-lifecycle-status {
   margin: 10px 0 0;
   font-size: 12px;
@@ -374,10 +399,10 @@ export function mountSignupLifecycleOverlay(
   const hasCountryFollow = typeof options.deps.followCountry === 'function';
   const getPrimaryCtaLabel = (): string => {
     if ((activeFocusTab === 'beats' && hasBeatFollow) || isBeatSoftWallConfirm) {
-      return `Start 7-day Pro Daily Brief for ${getSelectedBeatShortLabel()} (Free, auto-stops, no card)`;
+      return `Start 7-day Pro Daily Brief for ${getSelectedBeatShortLabel()}`;
     }
     return hasCountryFollow
-      ? `Start 7-day Pro Daily Brief for ${getSelectedCountryName()} (Free, auto-stops, no card)`
+      ? `Start 7-day Pro Daily Brief for ${getSelectedCountryName()}`
       : 'Start 7-day Pro digest trial';
   };
 
@@ -458,6 +483,18 @@ export function mountSignupLifecycleOverlay(
   );
   startBtn.textContent = getPrimaryCtaLabel();
 
+  // The price terms sit under the button as their own line instead of a
+  // parenthetical at the end of the label; aria-describedby keeps them in
+  // what a screen reader announces for the button.
+  const ctaNote = doc.createElement('p');
+  ctaNote.id = 'wm-lifecycle-cta-note';
+  ctaNote.className = 'wm-lifecycle-cta-note';
+  const ctaNoteTag = doc.createElement('span');
+  ctaNoteTag.className = 'wm-lifecycle-cta-tag';
+  ctaNoteTag.textContent = 'Free';
+  ctaNote.append(ctaNoteTag, doc.createTextNode('No card · stops by itself after 7 days'));
+  startBtn.setAttribute('aria-describedby', ctaNote.id);
+
   const trialStatus = doc.createElement('p');
   trialStatus.className = 'wm-lifecycle-status';
   trialStatus.setAttribute('aria-live', 'polite');
@@ -468,7 +505,7 @@ export function mountSignupLifecycleOverlay(
     trialStatus.textContent = 'Verify your account email address first to start the 7-day digest trial.';
   }
 
-  trialSection.append(trialLabel, facts, startBtn, trialStatus);
+  trialSection.append(trialLabel, facts, startBtn, ctaNote, trialStatus);
   card.append(header, subtitle, trialSection);
 
   // Replaces the offer with the account's trial state. Used when the account
@@ -933,6 +970,7 @@ export function mountSignupLifecycleOverlay(
       }
       if (closed) return;
       startBtn.textContent = '7-day Pro digest trial active';
+      ctaNote.hidden = true;
       trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
       const expiry = formatExpiryDate(result.endsAt);
       const baseText = result.pausedRealtimeAlerts
@@ -965,6 +1003,7 @@ export function mountSignupLifecycleOverlay(
     if (result.terminal) {
       startBtn.disabled = true;
       startBtn.textContent = 'Trial unavailable';
+      ctaNote.hidden = true;
     } else {
       startBtn.disabled = false;
       startBtn.textContent = getPrimaryCtaLabel();
