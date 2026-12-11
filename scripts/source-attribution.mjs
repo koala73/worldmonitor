@@ -353,6 +353,11 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Credit Osinergmin SCOP daily retail-distributor price register (CL-Registro-precios-DMIN.csv); medians across distributors and USD/L conversions are derived values.',
     status: 'reviewed',
   },
+  'epoch.ai': {
+    license: 'CC-BY-4.0 (Epoch AI GPU Clusters and AI Data Centers downloads, README read 2026-12-11)',
+    attribution: 'Credit Epoch AI and link to https://epoch.ai/data/gpu-clusters (dc- rows) or https://epoch.ai/data/ai-data-centers (edc- rows); coordinates are geocoded from Epoch addresses with OpenStreetMap Nominatim.',
+    status: 'reviewed',
+  },
   'interactives.cnas.org': {
     license: 'All rights reserved (CNAS site footer and Sovereign AI Index methodology memo v2.0, read 2026-12-11; no open data licence); the AI datacenter layer stores only facts (project names, sites, accelerator counts, power, sponsors, budgets), cites the primary source CNAS lists for each row, and copies no CNAS prose',
     attribution: 'Credit the CNAS Sovereign AI Index and link to https://interactives.cnas.org/reports/sovereign-ai-index/; coordinates are geocoded from its location text.',

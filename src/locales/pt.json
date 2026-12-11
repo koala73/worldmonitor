@@ -587,7 +587,6 @@
         "protestsCount": "{{count}} protestos",
         "techHQsCount": "{{count}} sedes técnicas",
         "techEventsCount": "{{count}} eventos de tecnologia",
-        "dataCentersCount": "Centros de dados {{count}}",
         "underseaCable": "Cabo Submarino",
         "pipeline": "Gasoduto",
         "conflictZone": "Zona de Conflito",
@@ -724,7 +723,7 @@
           "techHQs": "Sedes de grandes empresas de tecnologia",
           "techAccelerators": "Y Combinator, Techstars, 500 locais de startups",
           "infraCables": "Principais cabos submarinos de fibra óptica (backbone de internet)",
-          "infraDatacenters": "Clusters de computação de IA >=10.000 GPUs",
+          "infraDatacenters": "Clusters e campi de computação em IA, mostrados como círculos roxos dimensionados pela potência da instalação; um campus sem potência reportada é dimensionado pela contagem de GPUs. O mapa SVG mostra apenas aqueles com pelo menos 10.000 GPUs",
           "infraOutages": "Apagões de Internet e interrupções de serviço",
           "naturalEventsTech": "Terremotos, tempestades, incêndios (podem afetar data centers)",
           "weatherAlerts": "Alertas oficiais de tempo severo dos serviços meteorológicos nacionais (NWS, ECCC, WMO SWIC)",
@@ -753,7 +752,6 @@
           "militaryActivity": "Rastreamento de aeronaves militares e embarcações ao vivo",
           "infraCablesFull": "Principais cabos submarinos de fibra óptica (20 rotas de backbone)",
           "infraPipelinesFull": "Oleodutos/gasodutos (Nord Stream, TAPI, etc.)",
-          "infraDatacentersFull": "Clusters de computação de IA >=10.000 GPUs apenas",
           "transportShipping": "Posições de navio ao vivo de transpondedores de navio",
           "transportDelays": "Atrasos em aeroportos e paradas em terra (FAA)",
           "naturalEventsFull": "Terremotos (USGS) + tempestades, incêndios, vulcões, inundações (NASA EONET)",
@@ -3411,7 +3409,8 @@
         "freshness": "Instantâneo guardado do conjunto de dados. O estado e as especificações atuais podem ter mudado.",
         "leadSponsor": "Patrocinador principal (Índice de IA Soberana)",
         "budget": "Orçamento do projeto informado",
-        "sovereignIndex": "Índice de IA Soberana CNAS"
+        "sovereignIndex": "Índice de IA Soberana CNAS",
+        "datasetFrontier": "Conjunto de dados Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "OPERACIONAL",
@@ -3425,22 +3424,16 @@
       "sector": "SETOR",
       "attribution": "Dados: clusters de GPU Epoch AI",
       "chips": "fichas",
-      "cluster": {
-        "title": "{{count}} Centros de dados",
-        "totalChips": "TOTAL DE FICHAS",
-        "totalPower": "POTÊNCIA TOTAL",
-        "operational": "OPERACIONAL",
-        "planned": "PLANEJADO",
-        "moreDataCenters": "+ {{count}} mais data centers",
-        "sampledSites": "Mostrando uma lista de amostra de sites {{count}}."
-      },
       "sectors": {
         "private": "Privado",
         "public": "Público",
         "publicPrivate": "Público/Privado"
       },
       "attributionSovereign": "Dados: Índice de IA Soberana CNAS",
-      "attributionBoth": "Dados: clusters de GPU Epoch AI, Índice de IA Soberana CNAS"
+      "attributionBoth": "Dados: clusters de GPU Epoch AI, Índice de IA Soberana CNAS",
+      "attributionFrontier": "Dados: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Dados: Epoch AI Frontier Data Centers, Índice de IA Soberana CNAS",
+      "h100Equivalent": "EQUIVALENTES H100 (EST.)"
     },
     "startupHub": {
       "tiers": {

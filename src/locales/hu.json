@@ -1492,7 +1492,6 @@
         "protestsCount": "{{count}} tüntetés",
         "techHQsCount": "{{count}} technológiai központ",
         "techEventsCount": "{{count}} technológiai esemény",
-        "dataCentersCount": "{{count}} adatközpont",
         "underseaCable": "Tengerfenéki kábel",
         "pipeline": "Csővezeték",
         "conflictZone": "Konfliktuszóna",
@@ -1623,7 +1622,7 @@
           "techHQs": "Nagyobb technológiai cégek központjai",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups helyszínek",
           "infraCables": "Nagyobb tengerfenéki optikai kábelek (internetes gerinc)",
-          "infraDatacenters": "AI számítási fürtök >=10 000 GPU-val",
+          "infraDatacenters": "AI számítási fürtök és campusok, lila körök formájában a létesítmény teljesítménye szerint méretezve; az olyan campus, amelynek nincs jelentett teljesítménye, a GPU-száma alapján van méretezve. Az SVG-térkép csak a legalább 10 000 GPU-val rendelkezőket jeleníti meg",
           "infraOutages": "Internet leállások és szolgáltatáskiesések",
           "naturalEventsTech": "Földrengések, viharok, tüzek (adatközpontokat érinthetnek)",
           "weatherAlerts": "Nemzeti meteorológiai szolgálatok hivatalos súlyos időjárási riasztásai (NWS, ECCC, WMO SWIC)",
@@ -1652,7 +1651,6 @@
           "militaryActivity": "Élő katonai repülőgép és hajó követés",
           "infraCablesFull": "Nagyobb tengeralatti száloptikai kábelek (20 gerincútvonal)",
           "infraPipelinesFull": "Olaj-/gázvezetékek (Nord Stream, TAPI stb.)",
-          "infraDatacentersFull": "AI számítási fürtök >=10 000 GPU-val csak",
           "transportShipping": "Élő hajópozíciók a hajó-transzponderekből",
           "transportDelays": "Repülőtéri késések, földi leállások és NOTAM lezárások",
           "naturalEventsFull": "Földrengések (USGS) + viharok, tüzek, vulkánok, árvizek (NASA EONET)",
@@ -3880,7 +3878,8 @@
         "freshness": "Az adatkészlet mentett pillanatképe. A jelenlegi állapot és a műszaki adatok megváltozhattak.",
         "leadSponsor": "Vezető szponzor (Sovereign AI Index)",
         "budget": "Bejelentett projektköltségvetés",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers adatkészlet"
       },
       "status": {
         "existing": "MŰKÖDIK",
@@ -3894,22 +3893,16 @@
       "sector": "SZEKTOR",
       "attribution": "Adatok: Epoch AI GPU fürtök",
       "chips": "chipek",
-      "cluster": {
-        "title": "{{count}} adatközpont",
-        "totalChips": "ÖSSZES CHIP",
-        "totalPower": "ÖSSZES TELJESÍTMÉNY",
-        "operational": "MŰKÖDŐ",
-        "planned": "TERVEZETT",
-        "moreDataCenters": "+ {{count}} további adatközpont",
-        "sampledSites": "{{count}} hely mintavételes listáját mutatjuk."
-      },
       "sectors": {
         "private": "Magán",
         "public": "Állami",
         "publicPrivate": "Állami/magán"
       },
       "attributionSovereign": "Adatok: CNAS Sovereign AI Index",
-      "attributionBoth": "Adatok: Epoch AI GPU fürtök, CNAS Sovereign AI Index"
+      "attributionBoth": "Adatok: Epoch AI GPU fürtök, CNAS Sovereign AI Index",
+      "attributionFrontier": "Adatok: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Adatok: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EGYENÉRTÉKESEK (BECSÜLT)"
     },
     "startupHub": {
       "tiers": {

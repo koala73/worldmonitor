@@ -111,6 +111,7 @@ const SOURCE_DOMAIN_MATCHERS = [
 // fails the build instead of silently becoming "geopolitics".
 const SOURCE_DOMAIN_OVERRIDES = new Map([
   ['interactives.cnas.org', 'technology'],
+  ['epoch.ai', 'technology'],
   ['fawazahmed0 currency-api', 'finance'],
   ['ammancity.gov.jo', 'finance'],
   ['data.1212.mn', 'finance'],
@@ -240,6 +241,7 @@ const SOURCE_DOMAIN_OVERRIDES = new Map([
 // as the visible provider title.
 const SOURCE_NAME_OVERRIDES = new Map([
   ['interactives.cnas.org', 'CNAS Sovereign AI Index'],
+  ['epoch.ai', 'Epoch AI'],
   ['hormuz.data-tracking.net', 'UK Maritime Trade Operations (UKMTO) via hormuz.data-tracking.net'],
   ['acleddata.com', 'ACLED'],
   ['factchecktools.googleapis.com', 'Google Fact Check Tools API'],

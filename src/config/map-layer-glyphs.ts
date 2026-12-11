@@ -40,7 +40,6 @@ export const DECK_POINT_LAYER_CATEGORY: Readonly<Record<string, keyof MapLayers>
   'storage-facilities-layer': 'storageFacilities',
   'fuel-shortages-layer': 'fuelShortages',
   'datacenters-layer': 'datacenters',
-  'datacenter-clusters-layer': 'datacenters',
   'military-flights-layer': 'military',
   'military-flight-clusters-layer': 'military',
   'military-vessels-layer': 'military',
@@ -84,6 +83,13 @@ export const DECK_POINT_LAYER_CATEGORY: Readonly<Record<string, keyof MapLayers>
   'processing-plants-layer': 'processingPlants',
   'commodity-ports-layer': 'commodityPorts',
 };
+
+/**
+ * Layers named in hover tooltips (via DECK_POINT_LAYER_CATEGORY) that never draw a badge on
+ * the map: a Data Centers circle's size already carries its meaning, and a glyph on each
+ * would cover the small campuses that overlap the large ones.
+ */
+export const CATEGORY_GLYPH_SUPPRESSED_LAYER_IDS: ReadonlySet<string> = new Set(['datacenters-layer']);
 
 /**
  * Point-marker layers DeckGLMap builds that deliberately get no glyph, with

@@ -5566,6 +5566,20 @@
       ]
     },
     {
+      "host": "epoch.ai",
+      "provider": "epoch.ai",
+      "kind": "structured",
+      "observed": true,
+      "license": "CC-BY-4.0 (Epoch AI GPU Clusters and AI Data Centers downloads, README read 2026-12-11)",
+      "attribution": "Credit Epoch AI and link to https://epoch.ai/data/gpu-clusters (dc- rows) or https://epoch.ai/data/ai-data-centers (edc- rows); coordinates are geocoded from Epoch addresses with OpenStreetMap Nominatim.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "src/components/datacenter-popup-format.ts"
+        }
+      ]
+    },
+    {
       "host": "erp.powergrid.gov.bd",
       "provider": "erp.powergrid.gov.bd",
       "kind": "structured",

@@ -1340,7 +1340,6 @@
         "protestsCount": "시위 {{count}}건",
         "techHQsCount": "기술 본사 {{count}}곳",
         "techEventsCount": "기술 이벤트 {{count}}건",
-        "dataCentersCount": "데이터 센터 {{count}}곳",
         "underseaCable": "해저 케이블",
         "pipeline": "파이프라인",
         "conflictZone": "분쟁 지역",
@@ -1465,7 +1464,7 @@
           "techHQs": "주요 기술 기업 본사",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups 위치",
           "infraCables": "주요 해저 광케이블 (인터넷 백본)",
-          "infraDatacenters": "GPU 10,000대 이상 AI 컴퓨팅 클러스터",
+          "infraDatacenters": "AI 컴퓨팅 클러스터 및 캠퍼스(시설 전력량으로 크기가 조정된 보라색 원); 보고된 전력량이 없는 캠퍼스는 GPU 수로 크기가 조정됨. SVG 맵에는 최소 10,000개 이상의 GPU가 있는 시설만 표시됨",
           "infraOutages": "인터넷 차단 및 서비스 중단",
           "naturalEventsTech": "지진, 폭풍, 화재 (데이터 센터 영향 가능)",
           "weatherAlerts": "국가 기상 기관의 공식 악천후 경보(NWS, ECCC, WMO SWIC)",
@@ -1494,7 +1493,6 @@
           "militaryActivity": "실시간 군용 항공기 및 함정 추적",
           "infraCablesFull": "주요 해저 광케이블 (백본 20개 경로)",
           "infraPipelinesFull": "석유/가스 파이프라인 (노르드 스트림, TAPI 등)",
-          "infraDatacentersFull": "GPU 10,000대 이상 AI 컴퓨팅 클러스터만 표시",
           "transportShipping": "선박 트랜스폰더의 실시간 선박 위치",
           "transportDelays": "공항 지연 및 지상 정지 (FAA)",
           "naturalEventsFull": "지진 (USGS) + 폭풍, 화재, 화산, 홍수 (NASA EONET)",
@@ -3782,7 +3780,8 @@
         "freshness": "저장된 데이터셋 스냅샷입니다. 현재 상태와 사양은 변경되었을 수 있습니다.",
         "leadSponsor": "주요 스폰서 (Sovereign AI Index)",
         "budget": "보고된 프로젝트 예산",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers 데이터셋"
       },
       "status": {
         "existing": "운영 중",
@@ -3796,22 +3795,16 @@
       "sector": "부문",
       "attribution": "데이터: Epoch AI GPU Clusters",
       "chips": "칩",
-      "cluster": {
-        "title": "데이터 센터 {{count}}곳",
-        "totalChips": "총 칩 수",
-        "totalPower": "총 전력",
-        "operational": "운영 중",
-        "planned": "계획됨",
-        "moreDataCenters": "+ {{count}}곳의 추가 데이터 센터",
-        "sampledSites": "{{count}}곳의 사이트 중 샘플 목록을 표시합니다."
-      },
       "sectors": {
         "private": "민간",
         "public": "공공",
         "publicPrivate": "민관"
       },
       "attributionSovereign": "데이터: CNAS Sovereign AI Index",
-      "attributionBoth": "데이터: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "데이터: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "데이터: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "데이터: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 등가 (추정)"
     },
     "startupHub": {
       "tiers": {

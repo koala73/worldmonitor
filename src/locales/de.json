@@ -1196,7 +1196,6 @@
         "protestsCount": "{{count}} Proteste",
         "techHQsCount": "{{count}} Tech-Zentralen",
         "techEventsCount": "{{count}} Tech-Events",
-        "dataCentersCount": "{{count}} Rechenzentren",
         "underseaCable": "Unterseekabel",
         "pipeline": "Pipeline",
         "conflictZone": "Konfliktzone",
@@ -1327,7 +1326,7 @@
           "techHQs": "Hauptsitze großer Technologieunternehmen",
           "techAccelerators": "Y Combinator, Techstars, 500 Startup-Standorte",
           "infraCables": "Wichtige Unterwasser-Glasfaserkabel (Internet-Backbone)",
-          "infraDatacenters": "KI-Rechencluster >=10.000 GPUs",
+          "infraDatacenters": "KI-Rechenzentren und Campus als violette Kreise, dimensioniert nach der Leistung der Einrichtung; ein Campus ohne gemeldete Leistung wird nach seiner GPU-Anzahl dimensioniert. Die SVG-Karte zeigt nur diejenigen mit mindestens 10.000 GPUs",
           "infraOutages": "Internetausfälle und Dienstunterbrechungen",
           "naturalEventsTech": "Erdbeben, Stürme, Brände (kann Rechenzentren beeinträchtigen)",
           "weatherAlerts": "Offizielle Unwetterwarnungen nationaler Wetterdienste (NWS, ECCC, WMO SWIC)",
@@ -1356,7 +1355,6 @@
           "militaryActivity": "Live-Verfolgung von Militärflugzeugen und Schiffen",
           "infraCablesFull": "Wichtige Unterwasser-Glasfaserkabel (20 Backbone-Strecken)",
           "infraPipelinesFull": "Öl-/Gaspipelines (Nord Stream, TAPI usw.)",
-          "infraDatacentersFull": "Nur KI-Rechencluster >=10.000 GPUs",
           "transportShipping": "Live-Schiffspositionen von Schiffstranspondern",
           "transportDelays": "Verspätungen am Flughafen und Bodenstopps (FAA)",
           "naturalEventsFull": "Erdbeben (USGS) + Stürme, Brände, Vulkane, Überschwemmungen (NASA EONET)",
@@ -3803,7 +3801,8 @@
         "freshness": "Gespeicherter Datensatzstand. Aktueller Status und technische Daten können abweichen.",
         "leadSponsor": "Leitender Sponsor (Sovereign AI Index)",
         "budget": "Gemeldetes Projektbudget",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers-Datensatz"
       },
       "status": {
         "existing": "BETRIEBSFÄHIG",
@@ -3817,22 +3816,16 @@
       "sector": "SEKTOR",
       "attribution": "Daten: Epoch AI GPU-Cluster",
       "chips": "Chips",
-      "cluster": {
-        "title": "{{count}} Rechenzentren",
-        "totalChips": "GESAMT-CHIPS",
-        "totalPower": "GESAMTLEISTUNG",
-        "operational": "BETRIEBSFÄHIG",
-        "planned": "GEPLANT",
-        "moreDataCenters": "+ {{count}} weitere Rechenzentren",
-        "sampledSites": "Stichprobenartige Anzeige von {{count}} Standorten."
-      },
       "sectors": {
         "private": "Privat",
         "public": "Öffentlich",
         "publicPrivate": "Öffentlich/Privat"
       },
       "attributionSovereign": "Daten: CNAS Sovereign AI Index",
-      "attributionBoth": "Daten: Epoch AI GPU-Cluster, CNAS Sovereign AI Index"
+      "attributionBoth": "Daten: Epoch AI GPU-Cluster, CNAS Sovereign AI Index",
+      "attributionFrontier": "Daten: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Daten: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100-ÄQUIVALENTE (GESCHÄTZT)"
     },
     "startupHub": {
       "tiers": {

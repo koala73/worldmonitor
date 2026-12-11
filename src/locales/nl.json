@@ -586,7 +586,6 @@
         "protestsCount": "{{count}} protesten",
         "techHQsCount": "{{count}} technische hoofdkantoren",
         "techEventsCount": "{{count}} technische evenementen",
-        "dataCentersCount": "{{count}} datacenters",
         "underseaCable": "Onderzeese kabel",
         "pipeline": "Pijpleiding",
         "conflictZone": "Conflictzone",
@@ -717,7 +716,7 @@
           "techHQs": "Hoofdkwartier van grote technologiebedrijven",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups-locaties",
           "infraCables": "Grote onderzeese glasvezelkabels (internetbackbone)",
-          "infraDatacenters": "AI-rekenclusters >=10.000 GPU's",
+          "infraDatacenters": "AI-rekencluster's en campussen, weergegeven als paarse cirkels naar vermogen van de faciliteit; een campus zonder vermogenspecificatie krijgt zijn grootte van het GPU-aantal. De SVG-kaart toont alleen faciliteiten met minstens 10.000 GPU's",
           "infraOutages": "Internetstoringen en serviceonderbrekingen",
           "naturalEventsTech": "Aardbevingen, stormen, branden (kan datacenters treffen)",
           "weatherAlerts": "Officiële waarschuwingen voor zwaar weer van nationale weerdiensten (NWS, ECCC, WMO SWIC)",
@@ -746,7 +745,6 @@
           "militaryActivity": "Live volgen van militaire vliegtuigen en schepen",
           "infraCablesFull": "Grote onderzeese glasvezelkabels (20 backbone-routes)",
           "infraPipelinesFull": "Olie-/gaspijpleidingen (Nord Stream, TAPI, enz.)",
-          "infraDatacentersFull": "Alleen AI-rekenclusters >=10.000 GPU's",
           "transportShipping": "Live scheepsposities van scheepstransponders",
           "transportDelays": "Luchthavenvertragingen en grondstops (FAA)",
           "naturalEventsFull": "Aardbevingen (USGS) + stormen, branden, vulkanen, overstromingen (NASA EONET)",
@@ -3384,7 +3382,8 @@
         "freshness": "Opgeslagen momentopname van de dataset. De huidige status en specificaties kunnen gewijzigd zijn.",
         "leadSponsor": "Leidende sponsor (Sovereign AI Index)",
         "budget": "Gerapporteerd projectbudget",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers dataset"
       },
       "status": {
         "existing": "OPERATIONEEL",
@@ -3398,22 +3397,16 @@
       "sector": "SECTOR",
       "attribution": "Gegevens: Epoch AI GPU-clusters",
       "chips": "chips",
-      "cluster": {
-        "title": "{{count}} Datacenters",
-        "totalChips": "TOTAAL CHIPS",
-        "totalPower": "TOTALE VERMOGEN",
-        "operational": "OPERATIONEEL",
-        "planned": "GEPLAND",
-        "moreDataCenters": "+ {{count}} meer datacenters",
-        "sampledSites": "Er wordt een voorbeeldlijst met {{count}} sites weergegeven."
-      },
       "sectors": {
         "private": "Privaat",
         "public": "Publiek",
         "publicPrivate": "Publiek/privaat"
       },
       "attributionSovereign": "Gegevens: CNAS Sovereign AI Index",
-      "attributionBoth": "Gegevens: Epoch AI GPU-clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "Gegevens: Epoch AI GPU-clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Gegevens: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Gegevens: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100-EQUIVALENTEN (GESCHAT)"
     },
     "startupHub": {
       "tiers": {

@@ -3,21 +3,36 @@ import { getCurrentLanguageTag } from '@/services/i18n';
 
 export const SOVEREIGN_AI_INDEX_URL = 'https://interactives.cnas.org/reports/sovereign-ai-index/';
 
+export const EPOCH_GPU_CLUSTERS_URL = 'https://epoch.ai/data/gpu-clusters';
+export const EPOCH_FRONTIER_DATA_CENTERS_URL = 'https://epoch.ai/data/ai-data-centers';
+
 /** Epoch AI GPU Clusters rows keep their original `dc-N` ids; Sovereign AI Index additions use `sai-`. */
 export function isEpochDatacenter(dc: AIDataCenter): boolean {
   return dc.id.startsWith('dc-');
 }
 
-export function datacenterAttributionKey(dc: AIDataCenter): string {
-  if (!dc.sovereignAiIndex) return 'popups.datacenter.attribution';
-  return isEpochDatacenter(dc) ? 'popups.datacenter.attributionBoth' : 'popups.datacenter.attributionSovereign';
+/** Campuses from Epoch AI's Frontier Data Centers dataset use `edc-` ids. */
+export function isEpochFrontierDatacenter(dc: AIDataCenter): boolean {
+  return dc.id.startsWith('edc-');
 }
 
-export function datacenterClusterAttributionKey(items: AIDataCenter[]): string {
-  const epoch = items.some(isEpochDatacenter);
-  const sovereign = items.some((dc) => dc.sovereignAiIndex === true);
-  if (epoch && sovereign) return 'popups.datacenter.attributionBoth';
+/** A row comes from one Epoch dataset at most (its id prefix says which); the CNAS index may list it too. */
+export function datacenterAttributionKey(dc: AIDataCenter): string {
+  const sovereign = dc.sovereignAiIndex === true;
+  if (isEpochFrontierDatacenter(dc)) return sovereign ? 'popups.datacenter.attributionFrontierSovereign' : 'popups.datacenter.attributionFrontier';
+  if (isEpochDatacenter(dc) && sovereign) return 'popups.datacenter.attributionBoth';
   return sovereign ? 'popups.datacenter.attributionSovereign' : 'popups.datacenter.attribution';
+}
+
+/** The SVG map draws only large sites, so its overlay stays within the marker budget (#7112). */
+const MIN_SVG_DATACENTER_ACCELERATORS = 10_000;
+
+/**
+ * Whether the SVG map draws this row: a reported chip count decides; a row without one (an Epoch
+ * Frontier campus) uses its H100-equivalent figure. Rows with neither stay off the SVG map.
+ */
+export function drawsOnSvgMap(dc: AIDataCenter): boolean {
+  return (dc.chipCount ?? dc.h100Equivalent ?? 0) >= MIN_SVG_DATACENTER_ACCELERATORS;
 }
 
 /** "≥" for a stated lower bound, "≤" for an upper bound, "~" for a derived estimate. */
@@ -26,33 +41,6 @@ export function chipCountPrefix(dc: AIDataCenter): string {
   if (dc.chipCountBasis === 'maximum') return '≤';
   if (dc.chipCountBasis === 'estimated') return '~';
   return '';
-}
-
-/** How a group's chip total is bounded: members with no count, with a lower bound, and with an upper bound or estimate. */
-export interface ChipTotalBasis {
-  unknown: number;
-  lowerBound: number;
-  approximate: number;
-}
-
-export function chipTotalBasis(items: AIDataCenter[]): ChipTotalBasis {
-  const basis = { unknown: 0, lowerBound: 0, approximate: 0 };
-  for (const dc of items) {
-    if (dc.chipCount == null) basis.unknown++;
-    else if (dc.chipCountBasis === 'minimum') basis.lowerBound++;
-    else if (dc.chipCountBasis === 'maximum' || dc.chipCountBasis === 'estimated') basis.approximate++;
-  }
-  return basis;
-}
-
-/**
- * The qualifier of a summed chip total, or null when no member reports a count. A sum of exact counts,
- * lower bounds and unreported counts is a lower bound; an upper bound or an estimate makes it approximate.
- */
-export function chipTotalPrefix(memberCount: number, basis: ChipTotalBasis): string | null {
-  if (memberCount > 0 && basis.unknown >= memberCount) return null;
-  if (basis.approximate > 0) return '~';
-  return basis.unknown > 0 || basis.lowerBound > 0 ? '≥' : '';
 }
 
 /**

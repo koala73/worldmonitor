@@ -1344,7 +1344,6 @@
         "protestsCount": "{{count}} протеста",
         "techHQsCount": "{{count}} технологични централи",
         "techEventsCount": "{{count}} технологични събития",
-        "dataCentersCount": "{{count}} центъра за данни",
         "underseaCable": "Подводен кабел",
         "pipeline": "Тръбопровод",
         "conflictZone": "Конфликтна зона",
@@ -1475,7 +1474,7 @@
           "techHQs": "Централи на водещи технологични компании",
           "techAccelerators": "Локации на Y Combinator, Techstars, 500 Startups",
           "infraCables": "Основни подводни оптични кабели (гръбнак на интернет)",
-          "infraDatacenters": "Клъстери за AI изчисления >=10 000 GPU",
+          "infraDatacenters": "AI изчислителни кластери и кампуси, показани като лилави кръгове, размерирани по електрическата мощност на съоръжението; кампус без отчетена мощност е размериран по брой GPU. SVG картата показва само тези със поне 10 000 GPU",
           "infraOutages": "Прекъсвания на интернет и сривове на услуги",
           "naturalEventsTech": "Земетресения, бури, пожари (могат да засегнат центрове за данни)",
           "weatherAlerts": "Официални предупреждения за опасно време от националните метеорологични служби (NWS, ECCC, WMO SWIC)",
@@ -1504,7 +1503,6 @@
           "militaryActivity": "Проследяване на военни самолети и кораби в реално време",
           "infraCablesFull": "Основни подводни оптични кабели (20 магистрални маршрута)",
           "infraPipelinesFull": "Нефто/газопроводи (Северен поток, TAPI и др.)",
-          "infraDatacentersFull": "Клъстери за AI изчисления само >=10 000 GPU",
           "transportShipping": "Живи позиции на кораби от морски трансподери",
           "transportDelays": "Забавяния и спирания на полети (FAA)",
           "naturalEventsFull": "Земетресения (USGS) + бури, пожари, вулкани, наводнения (NASA EONET)",
@@ -3811,7 +3809,8 @@
         "freshness": "Запазено състояние на набора от данни. Текущият статус и спецификациите може да са променени.",
         "leadSponsor": "Водещ спонсор (Sovereign AI Index)",
         "budget": "Докладван бюджет на проекта",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Набор от данни Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "ОПЕРАТИВЕН",
@@ -3825,22 +3824,16 @@
       "sector": "СЕКТОР",
       "attribution": "Данни: Epoch AI GPU клъстери",
       "chips": "чипове",
-      "cluster": {
-        "title": "{{count}} центрове за данни",
-        "totalChips": "ОБЩО ЧИПОВЕ",
-        "totalPower": "ОБЩА МОЩНОСТ",
-        "operational": "ОПЕРАТИВЕН",
-        "planned": "ПЛАНИРАНО",
-        "moreDataCenters": "+ {{count}} повече центрове за данни",
-        "sampledSites": "Показване на вземана проба списък на {{count}} сайтове."
-      },
       "sectors": {
         "private": "Частен",
         "public": "Публичен",
         "publicPrivate": "Публично-частен"
       },
       "attributionSovereign": "Данни: CNAS Sovereign AI Index",
-      "attributionBoth": "Данни: Epoch AI GPU клъстери, CNAS Sovereign AI Index"
+      "attributionBoth": "Данни: Epoch AI GPU клъстери, CNAS Sovereign AI Index",
+      "attributionFrontier": "Данни: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Данни: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 ЕКВИВАЛЕНТИ (ОСТ.)"
     },
     "startupHub": {
       "tiers": {

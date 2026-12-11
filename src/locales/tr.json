@@ -1344,7 +1344,6 @@
         "protestsCount": "{{count}} protesto",
         "techHQsCount": "{{count}} teknoloji merkezi",
         "techEventsCount": "{{count}} teknoloji etkinliği",
-        "dataCentersCount": "{{count}} veri merkezi",
         "underseaCable": "Denizaltı Kablosu",
         "pipeline": "Boru Hattı",
         "conflictZone": "Çatışma Bölgesi",
@@ -1475,7 +1474,7 @@
           "techHQs": "Büyük teknoloji şirketlerinin genel merkezi",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups konumları",
           "infraCables": "Büyük denizaltı fiber optik kablolar (internet omurgası)",
-          "infraDatacenters": "10.000+ GPU'lu yapay zeka işlem kümeleri",
+          "infraDatacenters": "AI bilişim kümeleri ve kampüsleri, tesis gücüne göre boylandırılmış mor daireler olarak gösterilen; rapor edilen güce sahip olmayan bir kampüs GPU sayısından boylandırılır. SVG haritası yalnızca en az 10.000 GPU'ya sahip olanları gösterir",
           "infraOutages": "İnternet kesintileri ve hizmet aksamaları",
           "naturalEventsTech": "Depremler, fırtınalar, yangınlar (veri merkezlerini etkileyebilir)",
           "weatherAlerts": "Ulusal meteoroloji hizmetlerinden resmî şiddetli hava uyarıları (NWS, ECCC, WMO SWIC)",
@@ -1504,7 +1503,6 @@
           "militaryActivity": "Canlı askeri uçak ve gemi takibi",
           "infraCablesFull": "Büyük denizaltı fiber optik kablolar (20 omurga hattı)",
           "infraPipelinesFull": "Petrol/gaz boru hatları (Kuzey Akımı, TAPI vb.)",
-          "infraDatacentersFull": "Yalnızca 10.000+ GPU'lu yapay zeka işlem kümeleri",
           "transportShipping": "Gemi transponderlerinden canlı gemi konumları",
           "transportDelays": "Havaalanı gecikmeleri ve yer durdurmaları (FAA)",
           "naturalEventsFull": "Depremler (USGS) + fırtınalar, yangınlar, yanardağlar, seller (NASA EONET)",
@@ -3811,7 +3809,8 @@
         "freshness": "Veri kümesinin kaydedilmiş anlık görüntüsü. Mevcut durum ve teknik özellikler değişmiş olabilir.",
         "leadSponsor": "Ana sponsor (Sovereign AI Index)",
         "budget": "Rapor edilen proje bütçesi",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Veri Merkezleri veri seti"
       },
       "status": {
         "existing": "FAAL",
@@ -3825,22 +3824,16 @@
       "sector": "SEKTÖR",
       "attribution": "Veri: Epoch AI GPU Kümeleri",
       "chips": "çip",
-      "cluster": {
-        "title": "{{count}} Veri Merkezi",
-        "totalChips": "TOPLAM ÇİP",
-        "totalPower": "TOPLAM GÜÇ",
-        "operational": "FAAL",
-        "planned": "PLANLANMIŞ",
-        "moreDataCenters": "+ {{count}} daha fazla veri merkezi",
-        "sampledSites": "{{count}} tesisin örneklendirilmiş listesi gösteriliyor."
-      },
       "sectors": {
         "private": "Özel",
         "public": "Kamu",
         "publicPrivate": "Kamu/Özel"
       },
       "attributionSovereign": "Veri: CNAS Sovereign AI Index",
-      "attributionBoth": "Veri: Epoch AI GPU Kümeleri, CNAS Sovereign AI Index"
+      "attributionBoth": "Veri: Epoch AI GPU Kümeleri, CNAS Sovereign AI Index",
+      "attributionFrontier": "Veri: Epoch AI Frontier Veri Merkezleri",
+      "attributionFrontierSovereign": "Veri: Epoch AI Frontier Veri Merkezleri, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EŞDEĞERLERİ (TAH.)"
     },
     "startupHub": {
       "tiers": {

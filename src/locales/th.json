@@ -1340,7 +1340,6 @@
         "protestsCount": "การประท้วง {{count}} รายการ",
         "techHQsCount": "สำนักงานใหญ่เทคโนโลยี {{count}} แห่ง",
         "techEventsCount": "งานเทคโนโลยี {{count}} งาน",
-        "dataCentersCount": "ศูนย์ข้อมูล {{count}} แห่ง",
         "underseaCable": "สายเคเบิลใต้ทะเล",
         "pipeline": "ท่อส่ง",
         "conflictZone": "เขตความขัดแย้ง",
@@ -1465,7 +1464,7 @@
           "techHQs": "สำนักงานใหญ่ของบริษัทเทคโนโลยีรายใหญ่",
           "techAccelerators": "สาขา Y Combinator, Techstars, 500 Startups",
           "infraCables": "สายเคเบิลไฟเบอร์ออปติกใต้ทะเลหลัก (โครงข่ายหลักอินเทอร์เน็ต)",
-          "infraDatacenters": "คลัสเตอร์คำนวณ AI >=10,000 GPU",
+          "infraDatacenters": "คลัสเตอร์คอมพิวเตอร์ AI และแคมปัสแสดงเป็นวงกลมสีม่วงขนาดตามกำลังไฟฟ้าของสิ่งอำนวยความสะดวก แคมปัสที่ไม่มีรายงานกำลังไฟฟ้าขนาดจะคำนวณจากจำนวน GPU แผนที่ SVG แสดงเฉพาะสิ่งอำนวยความสะดวกที่มี GPU อย่างน้อย 10,000 ตัว",
           "infraOutages": "การดับอินเทอร์เน็ตและการหยุดชะงักของบริการ",
           "naturalEventsTech": "แผ่นดินไหว, พายุ, ไฟ (อาจส่งผลต่อศูนย์ข้อมูล)",
           "weatherAlerts": "การแจ้งเตือนสภาพอากาศรุนแรงอย่างเป็นทางการจากหน่วยงานอุตุนิยมวิทยาแห่งชาติ (NWS, ECCC, WMO SWIC)",
@@ -1494,7 +1493,6 @@
           "militaryActivity": "การติดตามอากาศยานทหารและเรือรบสด",
           "infraCablesFull": "สายเคเบิลไฟเบอร์ออปติกใต้ทะเลหลัก (20 เส้นทางโครงข่ายหลัก)",
           "infraPipelinesFull": "ท่อน้ำมัน/ก๊าซ (Nord Stream, TAPI ฯลฯ)",
-          "infraDatacentersFull": "คลัสเตอร์คำนวณ AI >=10,000 GPU เท่านั้น",
           "transportShipping": "ตำแหน่งเรือสด จากเครื่องส่งสัญญาณเรือ",
           "transportDelays": "ความล่าช้าของสนามบินและการหยุดบินภาคพื้น (FAA)",
           "naturalEventsFull": "แผ่นดินไหว (USGS) + พายุ ไฟ ภูเขาไฟ น้ำท่วม (NASA EONET)",
@@ -3782,7 +3780,8 @@
         "freshness": "ภาพรวมชุดข้อมูลที่บันทึกไว้ สถานะและข้อมูลจำเพาะปัจจุบันอาจเปลี่ยนแปลงไปแล้ว",
         "leadSponsor": "ผู้สนับสนุนหลัก (Sovereign AI Index)",
         "budget": "งบประมาณโครงการที่รายงาน",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "ชุดข้อมูล Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "ดำเนินการอยู่",
@@ -3796,22 +3795,16 @@
       "sector": "ภาคส่วน",
       "attribution": "ข้อมูล: Epoch AI GPU Clusters",
       "chips": "ชิป",
-      "cluster": {
-        "title": "ศูนย์ข้อมูล {{count}} แห่ง",
-        "totalChips": "ชิปทั้งหมด",
-        "totalPower": "กำลังไฟฟ้าทั้งหมด",
-        "operational": "ดำเนินการอยู่",
-        "planned": "วางแผนแล้ว",
-        "moreDataCenters": "+ ศูนย์ข้อมูลอีก {{count}} แห่ง",
-        "sampledSites": "แสดงรายการตัวอย่าง {{count}} แห่ง"
-      },
       "sectors": {
         "private": "เอกชน",
         "public": "รัฐ",
         "publicPrivate": "รัฐร่วมเอกชน"
       },
       "attributionSovereign": "ข้อมูล: CNAS Sovereign AI Index",
-      "attributionBoth": "ข้อมูล: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "ข้อมูล: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "ข้อมูล: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "ข้อมูล: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "เทียบเท่า H100 (ประมาณการ)"
     },
     "startupHub": {
       "tiers": {
