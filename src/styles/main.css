@@ -29705,6 +29705,94 @@ body.map-width-resizing {
   display: none;
 }
 
+/* Earned horizontal-beat soft-wall footer inside beat-mapped panels */
+.panel-beat-soft-wall-host {
+  flex: none;
+  border-top: 1px solid color-mix(in srgb, var(--green) 32%, var(--border));
+  background: color-mix(in srgb, var(--green) 8%, var(--panel-bg));
+  padding: 6px 10px;
+}
+
+.panel-beat-soft-wall-host:empty {
+  display: none;
+}
+
+.panel-beat-soft-wall-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.panel-beat-soft-wall-cta {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.35;
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.panel-beat-soft-wall-cta:hover {
+  color: var(--green-text, var(--green));
+}
+
+.panel-beat-soft-wall-cta:focus-visible {
+  color: var(--green-text, var(--green));
+  outline: 2px solid var(--green-text, var(--green));
+  outline-offset: 2px;
+}
+
+.panel-beat-soft-wall-dismiss {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  width: 22px;
+  height: 22px;
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.panel-beat-soft-wall-dismiss:hover {
+  color: var(--text);
+  border-color: var(--text-dim);
+}
+
+.panel-beat-soft-wall-dismiss:focus-visible {
+  color: var(--text);
+  border-color: var(--text-dim);
+  outline: 2px solid var(--green-text, var(--green));
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .panel-beat-soft-wall-cta {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .panel-beat-soft-wall-dismiss {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .wm-follow-confirm-toast,
 .wm-workspace-save-pill,
 .wm-workspace-save-retry-toast {

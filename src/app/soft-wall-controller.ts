@@ -2,15 +2,30 @@ import { getAuthState, type AuthSession } from '@/services/auth-state';
 import { onEntitlementChange } from '@/services/entitlements';
 import { trackSoftWallSignup } from '@/services/analytics';
 import type { FollowMutationResult } from '@/services/followed-countries';
+import type { FollowBeatResult } from '@/services/followed-beats';
+import { normalizeBeatId, type BeatId } from '../../shared/beats';
 import {
+  consumePendingBeatFollow,
   consumePendingCountryFollow,
   consumeSoftWallAttribution,
+  getBeatForPanel,
   isSoftWallOnCooldown,
   markWorkspaceSavePromptShown,
+  peekPendingBeatFollow,
   peekPendingCountryFollow,
   recordAnonymousWorkspaceCustomization,
+  recordBeatPanelViewed,
+  WM_BEAT_SOFT_WALL_OPEN_TRIAL,
+  type BeatSoftWallOpenTrialDetail,
+  type PendingBeatFollowIntent,
   type PendingCountryFollowIntent,
 } from '@/services/soft-wall';
+import {
+  registerPanelBeatSoftWallFactory,
+  unregisterPanelBeatSoftWallFactory,
+  type PanelBeatSoftWallFactory,
+  type PanelBeatSoftWallHandle,
+} from '@/components/panel-beat-soft-wall-registry';
 import {
   dismissWorkspaceSavePill,
   isWorkspaceSavePillPresent,
@@ -19,6 +34,7 @@ import {
 import {
   dismissFollowConfirmToast,
   dismissWorkspaceSaveRetryToast,
+  showBeatFollowConfirmToast,
   showFollowConfirmToast,
   showWorkspaceSaveRetryToast,
 } from '@/components/FollowConfirmToast';
@@ -37,14 +53,24 @@ export interface CloudPrefsSyncModule {
 export interface SoftWallControllerDeps {
   isDestroyed: () => boolean;
   isDesktopApp: boolean;
-  openDigestTrialConfirm?: (userId: string, countryCode?: string, source?: 's0' | 'soft_wall') => void;
+  openDigestTrialConfirm?: (
+    userId: string,
+    countryCode?: string,
+    source?: 's0' | 'soft_wall',
+    beatId?: BeatId,
+  ) => void;
   getAuthState?: () => AuthSession;
   onEntitlementChange?: typeof onEntitlementChange;
   loadFollowedCountries?: () => Promise<{
     addCountry: (code: string) => Promise<FollowMutationResult>;
     WM_FOLLOWED_COUNTRIES_CHANGED: string;
   }>;
+  loadFollowedBeats?: () => Promise<{
+    addBeat: (beatId: BeatId) => Promise<FollowBeatResult>;
+    WM_FOLLOWED_BEATS_CHANGED: string;
+  }>;
   loadCloudPrefsSync?: () => Promise<CloudPrefsSyncModule>;
+  loadBeatPanelSoftWall?: () => Promise<Pick<typeof import('@/components/BeatPanelSoftWall'), 'createBeatPanelSoftWall'>>;
   openSignUp?: () => void;
   showToast?: (message: string) => void;
   isModalOpen?: (doc: Document) => boolean;
@@ -123,17 +149,177 @@ export async function followCountryWithRetry(
   return res;
 }
 
+export async function followBeatWithRetry(
+  userId: string,
+  beatId: BeatId,
+  options?: {
+    isStillActive?: () => boolean;
+    loadFollowedBeats?: SoftWallControllerDeps['loadFollowedBeats'];
+    onEntitlementChange?: typeof onEntitlementChange;
+    retryBudgetMs?: number;
+    attemptWaitMs?: number;
+  },
+): Promise<FollowBeatResult> {
+  const isStillActive = options?.isStillActive ?? (() => getAuthState().user?.id === userId);
+  const loadFollowed = options?.loadFollowedBeats ?? (() => import('@/services/followed-beats'));
+  const subEntitlement = options?.onEntitlementChange ?? onEntitlementChange;
+  const retryBudgetMs = options?.retryBudgetMs ?? DEFAULT_FOLLOW_RETRY_BUDGET_MS;
+  const attemptWaitMs = options?.attemptWaitMs ?? DEFAULT_FOLLOW_ATTEMPT_WAIT_MS;
+
+  const { addBeat, WM_FOLLOWED_BEATS_CHANGED } = await loadFollowed();
+  if (!isStillActive()) return { ok: false, reason: 'UNAVAILABLE' };
+
+  const deadline = Date.now() + retryBudgetMs;
+  let res = await addBeat(beatId);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    if (res.ok || res.reason !== 'UNAVAILABLE') {
+      break;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0 || !isStillActive()) break;
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      let unsubEnt: (() => void) | null = null;
+      let timer = 0;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        window.removeEventListener(WM_FOLLOWED_BEATS_CHANGED, finish);
+        unsubEnt?.();
+        resolve();
+      };
+      timer = window.setTimeout(finish, Math.min(remaining, attemptWaitMs));
+      window.addEventListener(WM_FOLLOWED_BEATS_CHANGED, finish, { once: true });
+      let syncEmit = true;
+      const unsub = subEntitlement(() => {
+        if (!syncEmit) finish();
+      });
+      syncEmit = false;
+      unsubEnt = unsub;
+      if (settled) unsub();
+    });
+
+    if (!isStillActive()) break;
+    res = await addBeat(beatId);
+  }
+
+  return res;
+}
+
 export class SoftWallController {
   private readonly deps: SoftWallControllerDeps;
   private lastAuthUserId: string | null = null;
   private followSessionGen = 0;
   private softWallFollowInFlight = false;
+  private softWallBeatFollowInFlight = false;
   private softWallFollowRecoveryCleanup: (() => void) | null = null;
+  private softWallBeatFollowRecoveryCleanup: (() => void) | null = null;
   private workspaceSaveSyncCleanup: (() => void) | null = null;
   private workspaceSaveDeferTimer: number | null = null;
+  private readonly onBeatOpenTrial: EventListener;
+  private readonly panelBeatSoftWallFactory: PanelBeatSoftWallFactory | null = null;
 
   constructor(deps: SoftWallControllerDeps) {
     this.deps = deps;
+    if (!this.deps.isDesktopApp) {
+      this.panelBeatSoftWallFactory = ({ panelId, contentEl, isPanelSuppressed, onRestoreFocus }) => {
+        const beatId = getBeatForPanel(panelId);
+        if (!beatId) return null;
+        const placeholder = document.createElement('div');
+        placeholder.className = 'panel-beat-soft-wall-host';
+        placeholder.dataset.beatSoftWallPanel = panelId;
+
+        let inner: PanelBeatSoftWallHandle | null = null;
+        let loading = false;
+        let destroyed = false;
+
+        const loadSoftWall =
+          this.deps.loadBeatPanelSoftWall ?? (() => import('@/components/BeatPanelSoftWall'));
+
+        const attachPreload = (): void => {
+          contentEl.addEventListener('click', onFirstClick);
+          contentEl.addEventListener('scroll', onFirstScroll, { passive: true });
+        };
+
+        const detachPreload = (): void => {
+          contentEl.removeEventListener('click', onFirstClick);
+          contentEl.removeEventListener('scroll', onFirstScroll);
+        };
+
+        const engage = (): void => {
+          if (destroyed || loading || inner) return;
+          recordBeatPanelViewed(beatId);
+          loading = true;
+          detachPreload();
+          void loadSoftWall()
+            .then(({ createBeatPanelSoftWall }) => {
+              if (destroyed) return;
+              const created = createBeatPanelSoftWall({
+                panelId,
+                beatId,
+                contentEl,
+                initiallyEngaged: true,
+                isPanelSuppressed,
+                onRestoreFocus,
+                isDesktop: false,
+              });
+              inner = created;
+              if (placeholder.isConnected) {
+                placeholder.replaceWith(created.element);
+              }
+            })
+            .catch(() => {
+              // A failed chunk load must not strand the panel: re-arm the
+              // engagement listeners so the next interaction retries.
+              loading = false;
+              if (!destroyed) attachPreload();
+            });
+        };
+
+        const onFirstClick = (event: Event): void => {
+          const target = event.target as HTMLElement | null;
+          if (target?.closest('[data-panel-retry]')) return;
+          engage();
+        };
+
+        const onFirstScroll = (): void => {
+          engage();
+        };
+
+        attachPreload();
+
+        return {
+          element: placeholder,
+          refresh(): void {
+            inner?.refresh();
+          },
+          destroy(): void {
+            if (destroyed) return;
+            destroyed = true;
+            detachPreload();
+            inner?.destroy();
+            inner = null;
+            placeholder.remove();
+          },
+        };
+      };
+      registerPanelBeatSoftWallFactory(this.panelBeatSoftWallFactory);
+    }
+    this.onBeatOpenTrial = (event: Event): void => {
+      if (this.deps.isDestroyed() || this.deps.isDesktopApp) return;
+      const detail = (event as CustomEvent<BeatSoftWallOpenTrialDetail>).detail;
+      const beatId = normalizeBeatId(detail?.beatId);
+      const userId = typeof detail?.userId === 'string' ? detail.userId : null;
+      if (!beatId || !userId) return;
+      const auth = this.getAuth();
+      if (auth.isPending || auth.user?.id !== userId) return;
+      this.deps.openDigestTrialConfirm?.(userId, undefined, 'soft_wall', beatId);
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener(WM_BEAT_SOFT_WALL_OPEN_TRIAL, this.onBeatOpenTrial);
+    }
   }
 
   private getAuth(): AuthSession {
@@ -159,6 +345,8 @@ export class SoftWallController {
   private clearRecoveryAndSyncListeners(): void {
     this.softWallFollowRecoveryCleanup?.();
     this.softWallFollowRecoveryCleanup = null;
+    this.softWallBeatFollowRecoveryCleanup?.();
+    this.softWallBeatFollowRecoveryCleanup = null;
     this.workspaceSaveSyncCleanup?.();
     this.workspaceSaveSyncCleanup = null;
   }
@@ -169,6 +357,7 @@ export class SoftWallController {
       this.lastAuthUserId = nextUserId;
       this.followSessionGen += 1;
       this.softWallFollowInFlight = false;
+      this.softWallBeatFollowInFlight = false;
       this.clearRecoveryAndSyncListeners();
       dismissFollowConfirmToast();
       dismissWorkspaceSaveRetryToast();
@@ -231,6 +420,13 @@ export class SoftWallController {
   public destroy(): void {
     this.followSessionGen += 1;
     this.softWallFollowInFlight = false;
+    this.softWallBeatFollowInFlight = false;
+    if (this.panelBeatSoftWallFactory) {
+      unregisterPanelBeatSoftWallFactory(this.panelBeatSoftWallFactory);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener(WM_BEAT_SOFT_WALL_OPEN_TRIAL, this.onBeatOpenTrial);
+    }
     if (this.workspaceSaveDeferTimer !== null) {
       window.clearInterval(this.workspaceSaveDeferTimer);
       this.workspaceSaveDeferTimer = null;
@@ -253,6 +449,11 @@ export class SoftWallController {
     const pendingFollow = peekPendingCountryFollow();
     if (pendingFollow && !this.softWallFollowInFlight) {
       void this.resumePendingCountryFollow(userId, pendingFollow, gen);
+    }
+
+    const pendingBeatFollow = peekPendingBeatFollow();
+    if (pendingBeatFollow && !this.softWallBeatFollowInFlight) {
+      void this.resumePendingBeatFollow(userId, pendingBeatFollow, gen);
     }
   }
 
@@ -421,6 +622,80 @@ export class SoftWallController {
     } finally {
       if (this.followSessionGen === gen) {
         this.softWallFollowInFlight = false;
+      }
+    }
+  }
+
+  private async resumePendingBeatFollow(
+    userId: string,
+    intent: PendingBeatFollowIntent,
+    gen: number,
+  ): Promise<void> {
+    this.softWallBeatFollowInFlight = true;
+    try {
+      const res = await followBeatWithRetry(userId, intent.beatId, {
+        isStillActive: () => this.isCurrentSession(userId, gen),
+        loadFollowedBeats: this.deps.loadFollowedBeats,
+        onEntitlementChange: this.deps.onEntitlementChange,
+        retryBudgetMs: this.deps.followRetryBudgetMs,
+        attemptWaitMs: this.deps.followAttemptWaitMs,
+      });
+
+      if (!this.isCurrentSession(userId, gen)) return;
+
+      if (res.ok) {
+        this.softWallBeatFollowRecoveryCleanup?.();
+        this.softWallBeatFollowRecoveryCleanup = null;
+        consumePendingBeatFollow();
+        showBeatFollowConfirmToast({
+          beatLabel: intent.beatLabel,
+          onStartTrial: () => {
+            this.deps.openDigestTrialConfirm?.(userId, undefined, 'soft_wall', intent.beatId);
+          },
+        });
+      } else if (res.reason !== 'UNAVAILABLE') {
+        this.softWallBeatFollowRecoveryCleanup?.();
+        this.softWallBeatFollowRecoveryCleanup = null;
+        consumePendingBeatFollow();
+        if (res.reason === 'FREE_CAP') {
+          this.toast('Your free watchlist already has 1 global beat. Manage beats in Settings or upgrade to Pro.');
+        }
+      } else {
+        const loadFollowed = this.deps.loadFollowedBeats ?? (() => import('@/services/followed-beats'));
+        const { WM_FOLLOWED_BEATS_CHANGED } = await loadFollowed();
+        if (!this.isCurrentSession(userId, gen)) return;
+
+        this.softWallBeatFollowRecoveryCleanup?.();
+        this.softWallBeatFollowRecoveryCleanup = null;
+
+        let syncEmit = true;
+        let unsubEnt: (() => void) | null = null;
+        const subEntitlement = this.deps.onEntitlementChange ?? onEntitlementChange;
+        const onReady = (): void => {
+          this.softWallBeatFollowRecoveryCleanup?.();
+          this.softWallBeatFollowRecoveryCleanup = null;
+          if (!this.isCurrentSession(userId, gen)) return;
+          const stillPending = peekPendingBeatFollow();
+          if (stillPending && !this.softWallBeatFollowInFlight) {
+            void this.resumePendingBeatFollow(userId, stillPending, gen);
+          }
+        };
+        window.addEventListener(WM_FOLLOWED_BEATS_CHANGED, onReady, { once: true });
+        unsubEnt = subEntitlement(() => {
+          if (!syncEmit) onReady();
+        });
+        syncEmit = false;
+        this.softWallBeatFollowRecoveryCleanup = () => {
+          window.removeEventListener(WM_FOLLOWED_BEATS_CHANGED, onReady);
+          unsubEnt?.();
+          unsubEnt = null;
+        };
+      }
+    } catch (err) {
+      console.warn('[soft-wall] failed to resume pending beat follow', err);
+    } finally {
+      if (this.followSessionGen === gen) {
+        this.softWallBeatFollowInFlight = false;
       }
     }
   }

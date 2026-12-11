@@ -135,6 +135,17 @@ export type AddBeatResult =
   | { ok: true; beats: BeatId[]; count: number }
   | { ok: false; reason: "FREE_CAP"; currentCount: number; limit: number };
 
+async function hasActiveDigestTrial(
+  ctx: MutationCtx,
+  userId: string,
+): Promise<boolean> {
+  const trial = await ctx.db
+    .query("digestTrials")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .first();
+  return trial !== null && trial.endsAt > Date.now();
+}
+
 export const addBeat = mutation({
   args: { beat: v.string() },
   handler: async (ctx, args): Promise<AddBeatResult> => {
@@ -151,7 +162,10 @@ export const addBeat = mutation({
     }
 
     const tier = await readEntitlementTier(ctx, userId);
-    const limit = tier >= 1 ? PAID_BEAT_LIMIT : FREE_TIER_BEAT_LIMIT;
+    const limit =
+      tier >= 1 || (await hasActiveDigestTrial(ctx, userId))
+        ? PAID_BEAT_LIMIT
+        : FREE_TIER_BEAT_LIMIT;
     // Serialize concurrent first-time beat writes for this user against the
     // pre-seeded shard row (same OCC pattern as followCountry).
     const shard = await ctx.db
@@ -223,7 +237,10 @@ export const mergeAnonymousBeats = mutation({
     }
 
     const tier = await readEntitlementTier(ctx, userId);
-    const limit = tier >= 1 ? PAID_BEAT_LIMIT : FREE_TIER_BEAT_LIMIT;
+    const limit =
+      tier >= 1 || (await hasActiveDigestTrial(ctx, userId))
+        ? PAID_BEAT_LIMIT
+        : FREE_TIER_BEAT_LIMIT;
     const shard = await ctx.db
       .query("followedCountriesShards")
       .withIndex("by_shard", (q) => q.eq("shardId", userIdToShard(userId)))

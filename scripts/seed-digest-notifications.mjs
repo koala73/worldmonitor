@@ -99,6 +99,7 @@ import {
   DIGEST_EMAIL_MAX_HTML_BYTES,
   DIGEST_HIGH_LIMIT,
   DIGEST_MEDIUM_LIMIT,
+  briefFollowedBeatsScope,
   evaluateDigestDeliveryAccess,
   formatTrialDayBannerText,
   renderDigestEmailHtml,
@@ -1568,11 +1569,6 @@ async function getUserDigestAccessRecord(userId) {
   return record;
 }
 
-async function getUserTier(userId) {
-  const record = await getUserDigestAccessRecord(userId);
-  return record ? record.tier : null;
-}
-
 async function getDigestDeliveryAccess(userId, nowMs = Date.now()) {
   const record = await getUserDigestAccessRecord(userId);
   return evaluateDigestDeliveryAccess(record, nowMs);
@@ -1988,14 +1984,17 @@ async function composeAndStoreBriefForUser(userId, annotated, insightsNumbers, d
       fetchFollowedBeats(userId),
     ]);
     if (followed.length > 0 || followedBeats.length > 0) {
-      const tier = await getUserTier(userId);
+      const access = await getUserDigestAccessRecord(userId);
+      const tier = access ? access.tier : null;
       // tier === null (relay unreachable) → fail-open: skip the clamp,
       // honor the user's full followed list. Same polarity as
       // brief composition on an unknown tier. A transient outage must
       // not silently demote a paying user's bias.
       const isFree = tier !== null && tier < 1;
       followedCountriesUsed = isFree ? followed.slice(0, FREE_TIER_FOLLOW_LIMIT) : followed;
-      followedBeatsUsed = isFree ? followedBeats.slice(0, FREE_TIER_BEAT_LIMIT) : followedBeats;
+      // An active 7-day digest trial lifts the Convex beat cap, so the brief
+      // keeps every followed beat for trial accounts (briefFollowedBeatsScope).
+      followedBeatsUsed = briefFollowedBeatsScope(access, followedBeats, Date.now(), FREE_TIER_BEAT_LIMIT);
     }
   } catch (err) {
     console.warn(`[digest] brief: followed-countries/beats fetch threw for ${userId}:`, err?.message);

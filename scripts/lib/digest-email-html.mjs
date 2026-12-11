@@ -89,6 +89,23 @@ export function evaluateDigestDeliveryAccess(access, nowMs) {
   return { eligible: false, isPro: false, trialDay: null };
 }
 
+/**
+ * The followed beats the morning brief may bias toward. Pro accounts and
+ * accounts inside an active 7-day digest trial keep every followed beat: the
+ * trial lifts the Convex beat cap (convex/followedBeats.ts), so the beat a
+ * user picked at the soft-wall must reach the brief they were promised.
+ * Other free accounts clamp to `freeLimit` beats (post-downgrade safety net).
+ * Unknown entitlement (`access` null, relay outage) fails open, matching the
+ * brief's existing unknown-tier polarity. Real-time relay delivery is not
+ * covered by the digest trial and keeps its tier-only clamp.
+ */
+export function briefFollowedBeatsScope(access, beats, nowMs, freeLimit) {
+  const list = Array.isArray(beats) ? beats : [];
+  const evaluated = evaluateDigestDeliveryAccess(access, nowMs);
+  if (evaluated.unknown || evaluated.isPro || evaluated.trialDay !== null) return list;
+  return list.slice(0, freeLimit);
+}
+
 export function formatTrialDayBannerText(trialDay) {
   if (typeof trialDay !== 'number' || trialDay < 1 || trialDay > 7) return '';
   return `Pro Digest — Trial day ${trialDay} of 7`;

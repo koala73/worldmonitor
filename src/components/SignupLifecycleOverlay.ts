@@ -358,8 +358,11 @@ export function mountSignupLifecycleOverlay(
 
   const normalizedRecent = toIso2(options.recentCountryCode);
   let selectedCountryCode: string = normalizedRecent ?? FEATURED_COUNTRIES[0];
+  const normalizedRecentBeat = normalizeBeatId(options.recentBeatId);
   const hasBeatFollow = isD0 && typeof options.deps.followBeat === 'function';
-  let selectedBeatId: BeatId = normalizeBeatId(options.recentBeatId) ?? 'energy';
+  const isBeatSoftWallConfirm =
+    !isD0 && options.mode === 'soft-wall-confirm' && Boolean(normalizedRecentBeat) && !normalizedRecent;
+  let selectedBeatId: BeatId = normalizedRecentBeat ?? 'energy';
   // Default to Countries when the user just arrived from a Country Brief;
   // otherwise lead with Horizontal Beats when beat follow is wired.
   let activeFocusTab: 'beats' | 'countries' =
@@ -367,11 +370,11 @@ export function mountSignupLifecycleOverlay(
   const getCountryLabel = (code: string): string =>
     CURATED_COUNTRIES[code]?.name ?? iso2ToCountryName(code);
   const getSelectedCountryName = (): string => getCountryLabel(selectedCountryCode);
+  const getSelectedBeatShortLabel = (): string => getBeat(selectedBeatId)?.shortLabel ?? 'your beat';
   const hasCountryFollow = typeof options.deps.followCountry === 'function';
   const getPrimaryCtaLabel = (): string => {
-    if (activeFocusTab === 'beats' && hasBeatFollow) {
-      const beatLabel = getBeat(selectedBeatId)?.shortLabel ?? 'your beat';
-      return `Start 7-day Pro Daily Brief for ${beatLabel} (Free, auto-stops, no card)`;
+    if ((activeFocusTab === 'beats' && hasBeatFollow) || isBeatSoftWallConfirm) {
+      return `Start 7-day Pro Daily Brief for ${getSelectedBeatShortLabel()} (Free, auto-stops, no card)`;
     }
     return hasCountryFollow
       ? `Start 7-day Pro Daily Brief for ${getSelectedCountryName()} (Free, auto-stops, no card)`
@@ -430,7 +433,9 @@ export function mountSignupLifecycleOverlay(
   const facts = doc.createElement('ul');
   facts.className = 'wm-lifecycle-facts';
   for (const item of [
-    'Morning AI brief synthesized across global events and your followed countries',
+    hasBeatFollow || isBeatSoftWallConfirm
+      ? 'Morning AI brief synthesized across global events and your followed beats & countries'
+      : 'Morning AI brief synthesized across global events and your followed countries',
     'Sent to your verified account email automatically — no extra setup',
     'Locks back to the free plan after 7 days unless you choose Pro',
   ]) {
@@ -444,6 +449,9 @@ export function mountSignupLifecycleOverlay(
   startBtn.className = 'wm-lifecycle-primary';
   startBtn.setAttribute('data-lifecycle-start-trial', '');
   startBtn.setAttribute('data-lifecycle-selected-country', selectedCountryCode);
+  if (isBeatSoftWallConfirm) {
+    startBtn.setAttribute('data-lifecycle-selected-beat', selectedBeatId);
+  }
   startBtn.setAttribute(
     'data-umami-event',
     isD0 ? 'lifecycle-d0-start-trial' : `${umamiPrefix}-confirm-trial`,
@@ -495,6 +503,7 @@ export function mountSignupLifecycleOverlay(
   };
 
   let ensureSelectedCountryFollowed: (() => Promise<FollowMutationResult | null>) | null = null;
+  let retryD0BeatFollowAfterTrial: (() => Promise<BeatId | null>) | null = null;
 
   if (isD0 && options.deps.followCountry) {
     const followCountry = options.deps.followCountry;
@@ -810,13 +819,26 @@ export function mountSignupLifecycleOverlay(
       });
       applyFocusTab(activeFocusTab);
 
+      let pendingPostTrialBeatId: BeatId | null = null;
       ensureSelectedCountryFollowed = async () => {
+        pendingPostTrialBeatId = null;
         if (activeFocusTab === 'beats') {
-          await handleFollowBeat(selectedBeatId);
+          const requestedBeat = selectedBeatId;
+          await handleFollowBeat(requestedBeat);
+          if (!followedBeatsSet.has(requestedBeat)) {
+            pendingPostTrialBeatId = requestedBeat;
+          }
           return null;
         }
         await handleFollow(selectedCountryCode, getSelectedCountryName());
         return null;
+      };
+      retryD0BeatFollowAfterTrial = async () => {
+        if (!pendingPostTrialBeatId || closed) return null;
+        const requestedBeat = pendingPostTrialBeatId;
+        pendingPostTrialBeatId = null;
+        await handleFollowBeat(requestedBeat);
+        return followedBeatsSet.has(requestedBeat) ? null : requestedBeat;
       };
 
       followSection.append(followLabel, tabsWrap, beatsPane, countriesPane, followStatus);
@@ -824,7 +846,7 @@ export function mountSignupLifecycleOverlay(
       followSection.append(followLabel, chips, select, followStatus);
     }
     card.appendChild(followSection);
-  } else if (options.deps.followCountry) {
+  } else if (!isBeatSoftWallConfirm && options.deps.followCountry) {
     const followCountry = options.deps.followCountry;
     ensureSelectedCountryFollowed = async () => {
       if (closed) return null;
@@ -894,6 +916,21 @@ export function mountSignupLifecycleOverlay(
     if (result.ok) {
       trialStarted = true;
       void options.deps.markAction?.('trial_started');
+      let failedBeatId: BeatId | null = null;
+      if (isBeatSoftWallConfirm && options.deps.followBeat) {
+        try {
+          const beatRes = await options.deps.followBeat(selectedBeatId);
+          if (!beatRes.ok) failedBeatId = selectedBeatId;
+        } catch {
+          failedBeatId = selectedBeatId;
+        }
+      } else if (retryD0BeatFollowAfterTrial) {
+        try {
+          failedBeatId = await retryD0BeatFollowAfterTrial();
+        } catch {
+          failedBeatId = selectedBeatId;
+        }
+      }
       if (closed) return;
       startBtn.textContent = '7-day Pro digest trial active';
       trialStatus.className = 'wm-lifecycle-status wm-lifecycle-status--ok';
@@ -901,7 +938,10 @@ export function mountSignupLifecycleOverlay(
       const baseText = result.pausedRealtimeAlerts
         ? `Trial active through ${expiry}. Daily digests are enabled and your existing real-time alerts are paused until the trial ends.`
         : `Trial active through ${expiry}. Your first daily Pro brief will arrive to your verified account email.`;
-      if (preFollowFailureReason !== null) {
+      if (failedBeatId !== null) {
+        const beatLabel = getBeat(failedBeatId)?.label ?? getBeat(failedBeatId)?.shortLabel ?? failedBeatId;
+        trialStatus.textContent = `${baseText} ${beatLabel} could not be added right now — you can follow it in Notification Settings.`;
+      } else if (preFollowFailureReason !== null) {
         const countryName = getSelectedCountryName();
         const followNote =
           preFollowFailureReason === 'FREE_CAP'
