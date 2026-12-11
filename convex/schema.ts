@@ -1074,6 +1074,7 @@ export default defineSchema({
   // same body and recipients under the same Resend Idempotency-Key. Cleared
   // atomically when `recordDunningStepSent` commits.
   dunningEmailPayloads: defineTable({
+    userId: v.string(),
     dodoSubscriptionId: v.string(),
     step: v.union(
       v.literal("dunning_day0"),
@@ -1099,7 +1100,10 @@ export default defineSchema({
     headers: v.optional(v.record(v.string(), v.string())),
     purpose: v.union(v.literal("transactional"), v.literal("marketing")),
     createdAt: v.number(),
-  }).index("by_sub_step_episode", ["dodoSubscriptionId", "step", "episodeAt"]),
+  })
+    .index("by_sub_step_episode", ["dodoSubscriptionId", "step", "episodeAt"])
+    .index("by_userId", ["userId"])
+    .index("by_createdAt", ["createdAt"]),
 
   entitlements: defineTable({
     userId: v.string(),

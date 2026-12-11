@@ -1756,12 +1756,25 @@ type StoredDunningPayload = {
 };
 
 /**
+ * Resend's Idempotency-Key window is 24h; pending payloads older than 48h can
+ * never replay against Resend and are pruned in bounded batches on write and
+ * during the daily dunning scan.
+ */
+const DUNNING_PAYLOAD_TTL_MS = 48 * 60 * 60 * 1000;
+const DUNNING_PAYLOAD_PRUNE_BATCH = 50;
+
+/**
  * Persists the rendered dunning payload before sending, or returns the
  * previously stored payload on retry so Resend always sees the exact same
  * body, recipients, and Idempotency-Key across UTC midnight or Clerk blips.
+ * When `resolveSend` transitions to a different recipient (e.g. login-email
+ * fallback after the stored billing address bounced), the stored payload is
+ * replaced under a distinct `/fallback` key so the fallback sends in the same
+ * invocation instead of failing on the suppressed address.
  */
 export const storeOrLoadDunningPayload = internalMutation({
   args: {
+    userId: v.string(),
     dodoSubscriptionId: v.string(),
     step: dunningStepValidator,
     episodeAt: v.number(),
@@ -1773,6 +1786,13 @@ export const storeOrLoadDunningPayload = internalMutation({
   ): Promise<{ alreadySent: true } | { alreadySent: false; payload: StoredDunningPayload }> => {
     const deletion = await billingDeletionForEvent(ctx, { subscription_id: args.dodoSubscriptionId });
     if (deletion) return { alreadySent: true };
+
+    const now = Date.now();
+    const expired = await ctx.db
+      .query("dunningEmailPayloads")
+      .withIndex("by_createdAt", (q) => q.lt("createdAt", now - DUNNING_PAYLOAD_TTL_MS))
+      .take(DUNNING_PAYLOAD_PRUNE_BATCH);
+    for (const row of expired) await ctx.db.delete(row._id);
 
     const sentRow = await ctx.db
       .query("dunningEmails")
@@ -1795,6 +1815,18 @@ export const storeOrLoadDunningPayload = internalMutation({
       )
       .first();
     if (existing) {
+      if (existing.to.toLowerCase() !== args.payload.to.toLowerCase()) {
+        const replacement: StoredDunningPayload = {
+          ...args.payload,
+          idempotencyKey: `${args.payload.idempotencyKey}/fallback`,
+        };
+        await ctx.db.patch(existing._id, {
+          ...replacement,
+          userId: args.userId,
+          createdAt: now,
+        });
+        return { alreadySent: false, payload: replacement };
+      }
       return {
         alreadySent: false,
         payload: {
@@ -1812,11 +1844,12 @@ export const storeOrLoadDunningPayload = internalMutation({
     }
 
     await ctx.db.insert("dunningEmailPayloads", {
+      userId: args.userId,
       dodoSubscriptionId: args.dodoSubscriptionId,
       step: args.step,
       episodeAt: args.episodeAt,
       ...args.payload,
-      createdAt: Date.now(),
+      createdAt: now,
     });
     return { alreadySent: false, payload: args.payload };
   },
@@ -2505,6 +2538,7 @@ export const sendDunningEmail = internalAction({
     const stored = await ctx.runMutation(
       internal.payments.subscriptionEmails.storeOrLoadDunningPayload,
       {
+        userId: fresh.sub.userId,
         ...args,
         payload: candidatePayload,
       },
@@ -2557,6 +2591,12 @@ export const runDunningScan = internalMutation({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();
+    const expiredPayloads = await ctx.db
+      .query("dunningEmailPayloads")
+      .withIndex("by_createdAt", (q) => q.lt("createdAt", now - DUNNING_PAYLOAD_TTL_MS))
+      .take(DUNNING_PAYLOAD_PRUNE_BATCH);
+    for (const row of expiredPayloads) await ctx.db.delete(row._id);
+
     const due: Array<{ dodoSubscriptionId: string; step: DunningStep; episodeAt: number }> = [];
 
     const onHold = await ctx.db

@@ -71,6 +71,7 @@ export const PERSONAL_DELETE_TABLES = [
   "lifecycleEnrollments",
   "lifecycleEmails",
   "followedBeats",
+  "dunningEmailPayloads",
 ] as const;
 
 export type PersonalDeleteTable = (typeof PERSONAL_DELETE_TABLES)[number];
@@ -270,6 +271,11 @@ export function personalRowsQuery(
     case "followedBeats":
       return ctx.db
         .query("followedBeats")
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        ;
+    case "dunningEmailPayloads":
+      return ctx.db
+        .query("dunningEmailPayloads")
         .withIndex("by_userId", (q) => q.eq("userId", userId))
         ;
     default: {
@@ -676,21 +682,6 @@ async function anonymizeBilling(
     }
   }
 
-  const dodoSubscriptionIds = deletion.dodoSubscriptionIds ?? [];
-  for (const dodoSubscriptionId of dodoSubscriptionIds) {
-    const payloads = await ctx.db
-      .query("dunningEmailPayloads")
-      .withIndex("by_sub_step_episode", (q) =>
-        q.eq("dodoSubscriptionId", dodoSubscriptionId),
-      )
-      .take(budget - writes);
-    for (const row of payloads) {
-      await ctx.db.delete(row._id);
-      writes += 1;
-      if (writes >= budget) return { writes, done: false };
-    }
-  }
-
   const stillLiveCustomers = await ctx.db
     .query("customers")
     .withIndex("by_userId", (q) => q.eq("userId", deletion.userId))
@@ -722,20 +713,6 @@ async function anonymizeBilling(
     }
   }
 
-  let leftoverDunningPayloads = false;
-  for (const dodoSubscriptionId of dodoSubscriptionIds) {
-    const rows = await ctx.db
-      .query("dunningEmailPayloads")
-      .withIndex("by_sub_step_episode", (q) =>
-        q.eq("dodoSubscriptionId", dodoSubscriptionId),
-      )
-      .take(1);
-    if (rows.length > 0) {
-      leftoverDunningPayloads = true;
-      break;
-    }
-  }
-
   return {
     writes,
     done:
@@ -743,8 +720,7 @@ async function anonymizeBilling(
       stillLiveSubs.length === 0 &&
       stillLivePayments.length === 0 &&
       stillLiveDeletedCustomers.length === 0 &&
-      !leftoverPresentations &&
-      !leftoverDunningPayloads,
+      !leftoverPresentations,
   };
 }
 

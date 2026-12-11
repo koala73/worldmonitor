@@ -274,23 +274,73 @@ describe("idempotency audit: sending the same event twice matches sending it onc
 
     process.env.RESEND_API_KEY = "resend-test";
     process.env.DODO_IDENTITY_SIGNING_SECRET = "dunning-portal-test-secret";
-    const resend = installIdempotentResendFetch();
+
+    // Strict Resend mock that preserves provider history across attempts AND
+    // simulates a lost response after Resend accepted attempt 1.
+    const seenBodies: string[] = [];
+    const delivered: Array<{ idempotencyKey: string | null }> = [];
+    const byKey = new Map<string, { id: string; rawBody: string }>();
+    let dropFirstResponse = true;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (!url.includes("api.resend.com/emails")) {
+        throw new Error(`Unexpected fetch in dunning replay test: ${url}`);
+      }
+      const key = new Headers(init?.headers).get("Idempotency-Key");
+      const rawBody = String(init?.body ?? "{}");
+      seenBodies.push(rawBody);
+      if (key && byKey.has(key)) {
+        const prior = byKey.get(key)!;
+        if (prior.rawBody !== rawBody) {
+          return new Response(
+            JSON.stringify({ name: "invalid_idempotency_key", message: "Idempotency key reused with different payload" }),
+            { status: 409, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ id: prior.id }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      const id = `re_dunning_${delivered.length + 1}`;
+      if (key) byKey.set(key, { id, rawBody });
+      delivered.push({ idempotencyKey: key });
+      if (dropFirstResponse) {
+        dropFirstResponse = false;
+        throw new Error("Simulated network drop after Resend accepted");
+      }
+      return new Response(JSON.stringify({ id }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
 
     const args = {
       dodoSubscriptionId: "sub_dunning_idem",
       step: "dunning_day0" as const,
       episodeAt,
     };
+    const expectedKey = `dunning/sub_dunning_idem/dunning_day0/${episodeAt}`;
 
-    // Simulate a crash after Resend accepted attempt 1 by storing the payload
-    // and failing the first Resend response after acceptance, then retrying
-    // across UTC midnight when the portal day has rolled over.
-    const first = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, args);
-    expect(first).toEqual({ sent: true });
-    expect(resend.delivered).toHaveLength(1);
-    expect(resend.delivered[0]?.idempotencyKey).toBe(
-      `dunning/sub_dunning_idem/dunning_day0/${episodeAt}`,
-    );
+    // Attempt 1 at 23:59:30 UTC: Resend accepts and delivers, then response drops
+    // before recordDunningStepSent commits, leaving dunningEmailPayloads populated.
+    await expect(
+      t.action(internal.payments.subscriptionEmails.sendDunningEmail, args),
+    ).rejects.toThrow(/Simulated network drop/);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]?.idempotencyKey).toBe(expectedKey);
+    expect(await t.run((ctx) => ctx.db.query("dunningEmails").collect())).toHaveLength(0);
+    expect(await t.run((ctx) => ctx.db.query("dunningEmailPayloads").collect())).toHaveLength(1);
+
+    // Retry after UTC midnight (00:05:00 UTC next day): must replay the exact
+    // stored payload against the SAME provider history -> 200 OK (no 409) and 1 delivery.
+    fakeNow = Date.UTC(2026, 11, 11, 0, 5, 0);
+    const second = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, args);
+    expect(second).toEqual({ sent: true });
+    expect(seenBodies).toHaveLength(2);
+    expect(seenBodies[1]).toBe(seenBodies[0]);
+    expect(delivered).toHaveLength(1);
+    expect(await t.run((ctx) => ctx.db.query("dunningEmails").collect())).toHaveLength(1);
     expect(await t.run((ctx) => ctx.db.query("dunningEmailPayloads").collect())).toHaveLength(0);
 
     // Calling recordDunningStepSent twice for the same (sub, step, episode) writes one row
@@ -299,40 +349,6 @@ describe("idempotency audit: sending the same event twice matches sending it onc
       email: "dunning@example.com",
     });
     expect(await t.run((ctx) => ctx.db.query("dunningEmails").collect())).toHaveLength(1);
-
-    // Simulate a pending payload left behind from a crash before recordDunningStepSent
-    // (at 23:59:30 UTC), then retry after UTC midnight (00:05:00 UTC next day).
-    const firstKey = `dunning/sub_dunning_idem/dunning_day0/${episodeAt}`;
-    await t.run(async (ctx) => {
-      const rows = await ctx.db.query("dunningEmails").collect();
-      for (const row of rows) await ctx.db.delete(row._id);
-    });
-    const storedBeforeMidnight = await t.mutation(
-      internal.payments.subscriptionEmails.storeOrLoadDunningPayload,
-      {
-        ...args,
-        payload: {
-          idempotencyKey: firstKey,
-          to: "dunning@example.com",
-          replyTo: "support@worldmonitor.app",
-          subject: "Action needed: payment failed for your World Monitor subscription",
-          html: "<p>stored-payload-before-midnight</p>",
-          purpose: "transactional",
-        },
-      },
-    );
-    expect(storedBeforeMidnight.alreadySent).toBe(false);
-
-    // Cross UTC midnight and run sendDunningEmail again; it must replay the
-    // exact stored payload instead of rebuilding a new portal link.
-    fakeNow = Date.UTC(2026, 11, 11, 0, 5, 0);
-    const resend2 = installIdempotentResendFetch();
-    const second = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, args);
-    expect(second).toEqual({ sent: true });
-    expect(resend2.delivered).toHaveLength(1);
-    expect(resend2.delivered[0]?.idempotencyKey).toBe(firstKey);
-    expect(await t.run((ctx) => ctx.db.query("dunningEmails").collect())).toHaveLength(1);
-    expect(await t.run((ctx) => ctx.db.query("dunningEmailPayloads").collect())).toHaveLength(0);
   });
 
   test("sendSubscriptionEmails & sendPlanUpgradeAdminEmail & sendReactivationEmail: running twice delivers once each", async () => {

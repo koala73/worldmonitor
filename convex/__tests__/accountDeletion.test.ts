@@ -608,6 +608,18 @@ const PERSONAL_ROW_SEEDERS: Record<
     beats: ["energy"],
     updatedAt: now,
   }),
+  dunningEmailPayloads: (ctx, userId, email, now) => ctx.db.insert("dunningEmailPayloads", {
+    userId,
+    dodoSubscriptionId: `sub_dunning_${userId}`,
+    step: "dunning_day0",
+    episodeAt: now,
+    idempotencyKey: `dunning/sub_dunning_${userId}/dunning_day0/${now}`,
+    to: email,
+    subject: "Payment failed",
+    html: "<p>Update your payment method</p>",
+    purpose: "transactional",
+    createdAt: now,
+  }),
 };
 
 const SEEDED_PERSONAL_TABLES = PERSONAL_DELETE_TABLES.filter((table) => table !== "users");
@@ -1957,7 +1969,6 @@ describe("account deletion registry is enforced, not documentation", () => {
     "businessProGrants",          // eraseGrants: owner vs invitee, recomputes seats
     "teamDashboards",             // eraseOwnedTeamDashboards: the owner's business teams only
     "proActivationPresentations", // anonymizeBilling: swept alongside billing rows
-    "dunningEmailPayloads",       // anonymizeBilling: swept alongside billing rows
     "registrations",              // eraseEmailKeyed: verified-email keyed
     "contactMessages",            // eraseEmailKeyed: verified-email keyed
   ]);
