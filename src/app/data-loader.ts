@@ -400,8 +400,9 @@ export class DataLoaderManager implements AppModule {
   private mapFlashCache: Map<string, number> = new Map();
   private readonly MAP_FLASH_COOLDOWN_MS = 10 * 60 * 1000;
   private outageAuxGeneration = 0;
-  private ddosGeneration = 0;
+  private ddosInFlight: Promise<void> | null = null;
   private ddosPanelDeliveryPending = false;
+  private ddosMapTargetCount = 0;
   private geoEarthquakeGeneration = 0;
   private geoProtestGeneration = 0;
   private geoMilitaryGeneration = 0;
@@ -4416,15 +4417,25 @@ export class DataLoaderManager implements AppModule {
    * `ctx.panels[key]?.set...()` is silently dropped there.
    */
   private deliverDdosAttacks(includePanel: boolean): void {
+    if (this.ctx.isDestroyed) return;
     if (includePanel) this.ddosPanelDeliveryPending = true;
-    const generation = ++this.ddosGeneration;
-    fetchDdosAttacks().then(r => {
-      if (this.ctx.isDestroyed || generation !== this.ddosGeneration) return;
+    if (this.ddosInFlight) return;
+    const req = fetchDdosAttacks().then(r => {
+      if (this.ctx.isDestroyed) return;
       const deliverPanel = this.ddosPanelDeliveryPending;
       this.ddosPanelDeliveryPending = false;
-      this.ctx.map?.setDdosLocations(r.topTargetLocations ?? [], r.topLayer7TargetLocations ?? []);
+      const l3 = r.topTargetLocations ?? [];
+      const l7 = r.topLayer7TargetLocations ?? [];
+      this.ddosMapTargetCount = l3.length + l7.length;
+      this.ctx.map?.setDdosLocations(l3, l7);
+      if (CYBER_LAYER_ENABLED && this.ctx.mapLayers.cyberThreats && this.ddosMapTargetCount > 0) {
+        this.ctx.map?.setLayerReady('cyberThreats', true);
+      }
       if (deliverPanel) this.callPanel('internet-disruptions', 'setDdos', r);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+      if (this.ddosInFlight === req) this.ddosInFlight = null;
+    });
+    this.ddosInFlight = req;
   }
 
   private deliverOutagesToPanel(outages: InternetOutage[]): void {
@@ -4482,7 +4493,7 @@ export class DataLoaderManager implements AppModule {
 
     if (this.ctx.cyberThreatsCache) {
       this.ctx.map?.setCyberThreats(this.ctx.cyberThreatsCache);
-      this.ctx.map?.setLayerReady('cyberThreats', this.ctx.cyberThreatsCache.length > 0);
+      this.ctx.map?.setLayerReady('cyberThreats', this.ctx.cyberThreatsCache.length > 0 || this.ddosMapTargetCount > 0);
       this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'ok', itemCount: this.ctx.cyberThreatsCache.length });
       return;
     }
@@ -4492,12 +4503,12 @@ export class DataLoaderManager implements AppModule {
       const threats = await fetchCyberThreats({ limit: 500, days: 14 });
       this.ctx.cyberThreatsCache = threats;
       this.ctx.map?.setCyberThreats(threats);
-      this.ctx.map?.setLayerReady('cyberThreats', threats.length > 0);
+      this.ctx.map?.setLayerReady('cyberThreats', threats.length > 0 || this.ddosMapTargetCount > 0);
       this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'ok', itemCount: threats.length });
       this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'ok' });
       dataFreshness.recordUpdate('cyber_threats', threats.length);
     } catch (error) {
-      this.ctx.map?.setLayerReady('cyberThreats', false);
+      this.ctx.map?.setLayerReady('cyberThreats', this.ddosMapTargetCount > 0);
       this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'error', errorMessage: String(error) });
       this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'error' });
       dataFreshness.recordError('cyber_threats', String(error));
