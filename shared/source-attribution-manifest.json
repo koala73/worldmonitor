@@ -20809,6 +20809,9 @@
       "status": "excluded",
       "references": [
         {
+          "path": "src/components/PipelineStatusPanel.ts"
+        },
+        {
           "path": "src/components/StorageFacilityMapPanel.ts"
         }
       ]

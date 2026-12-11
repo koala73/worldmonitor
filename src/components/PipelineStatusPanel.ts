@@ -1,7 +1,7 @@
 import { CountrySectionError } from '@/services/country-brief-error';
 import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { t } from '@/services/i18n';
-import { pipelineEndpointImageryTargets } from '@/services/orbital/energy-imagery';
+import { pipelineEndpointImageryTargets, pipelineStationImageryTargets } from '@/services/orbital/energy-imagery';
 import { Panel } from './Panel';
 import { syncDrawerImageryRows, type DrawerImageryMount } from './map-popup-imagery';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
@@ -186,6 +186,8 @@ function buildBootstrapResponse(
 export class PipelineStatusPanel extends Panel {
   private data: ListPipelinesResponse | null = null;
   private selectedId: string | null = null;
+  private selectedClickPoint: { lat: number; lon: number } | null = null;
+  private detailRequestSeq = 0;
   private detail: GetPipelineDetailResponse | null = null;
   private detailLoading = false;
   private detailError: string | null = null;
@@ -196,9 +198,13 @@ export class PipelineStatusPanel extends Panel {
   private imageryMount: DrawerImageryMount | null = null;
   private usedHydrationPaint = false;
   private openDetailHandler = (ev: Event): void => {
-    const id = (ev as CustomEvent<{ pipelineId?: string }>).detail?.pipelineId;
+    const detail = (ev as CustomEvent<{ pipelineId?: string; clickPoint?: { lat: number; lon: number } }>).detail;
+    const id = detail?.pipelineId;
     if (!id || !this.element?.isConnected) return;
-    void this.loadDetail(id);
+    const pt = detail?.clickPoint;
+    const clickPoint = pt && Number.isFinite(pt.lat) && Number.isFinite(pt.lon) ? { lat: pt.lat, lon: pt.lon } : null;
+    if (clickPoint) void this.loadDetail(id, clickPoint);
+    else void this.loadDetail(id);
   };
 
   constructor(private readonly detailSource?: Pick<ReturnType<typeof getSupplyChainClient>, 'getPipelineDetail' | 'listEnergyDisruptions'>) {
@@ -340,8 +346,10 @@ export class PipelineStatusPanel extends Panel {
     await this.presentDetail({ ...data, pipelines }, id);
   }
 
-  private async loadDetail(pipelineId: string): Promise<void> {
+  private async loadDetail(pipelineId: string, clickPoint: { lat: number; lon: number } | null = null): Promise<void> {
+    const seq = ++this.detailRequestSeq;
     this.selectedId = pipelineId;
+    this.selectedClickPoint = clickPoint;
     this.detailLoading = true;
     this.detailError = null;
     this.detailEvents = undefined;
@@ -350,23 +358,22 @@ export class PipelineStatusPanel extends Panel {
     try {
       const timeline = (this.detailSource ?? getSupplyChainClient()).listEnergyDisruptions({ assetId: pipelineId, assetType: 'pipeline', ongoingOnly: false }).catch(() => undefined);
       const d = await (this.detailSource ?? getSupplyChainClient()).getPipelineDetail({ pipelineId });
-      if (this.signal.aborted || !this.element?.isConnected || this.selectedId !== pipelineId) return;
+      if (this.signal.aborted || !this.element?.isConnected || this.detailRequestSeq !== seq) return;
       this.detail = d;
       this.detailLoading = false;
       this.render();
       void timeline.then(events => {
-        if (this.signal.aborted || !this.element?.isConnected || this.selectedId !== pipelineId) return;
+        if (this.signal.aborted || !this.element?.isConnected || this.detailRequestSeq !== seq) return;
         this.detailEvents = events && !events.upstreamUnavailable ? events.events : null;
         this.render();
       });
     } catch (error) {
       if (this.signal.aborted || !this.element?.isConnected) return;
       // Mirror the same stale-response guard the success path uses: if the
-      // user has already clicked a different pipeline while this one was
-      // in flight, the newer request owns detailLoading / detail state.
-      // Without this guard, a failed A + in-flight B briefly shows
-      // "unavailable" for B's drawer even though B is still loading.
-      if (this.selectedId !== pipelineId) return;
+      // user has already clicked a different pipeline (or another point on
+      // the same pipeline) while this request was in flight, the newer
+      // request owns detailLoading / detail state.
+      if (this.detailRequestSeq !== seq) return;
       this.detailLoading = false;
       this.detail = null;
       this.detailError = error instanceof CountrySectionError ? error.message : null;
@@ -375,9 +382,11 @@ export class PipelineStatusPanel extends Panel {
   }
 
   private closeDetail(): void {
+    this.detailRequestSeq++;
     this.imageryMount?.dispose();
     this.imageryMount = null;
     this.selectedId = null;
+    this.selectedClickPoint = null;
     this.detail = null;
     this.detailEvents = undefined;
     this.render();
@@ -391,16 +400,26 @@ export class PipelineStatusPanel extends Panel {
     }
     const p = !this.detailLoading ? this.detail?.pipeline : null;
     const endpoints = ORBITAL_WATCH_ENABLED && p ? pipelineEndpointImageryTargets(p) : [];
+    const stations = ORBITAL_WATCH_ENABLED && p ? pipelineStationImageryTargets(p.id, this.selectedClickPoint) : [];
     const slot = this.content.querySelector<HTMLElement>('[data-orbital-endpoints-slot]');
-    const key = p && endpoints.length > 0
-      ? `${p.id}:${endpoints.map((e) => `${e.role}@${e.target.point.lat},${e.target.point.lon}`).join('|')}`
-      : null;
-    const items = endpoints.map((endpoint) => {
-      const roleLabel = t(endpoint.role === 'start' ? 'orbitalWatch.popup.startTerminal' : 'orbitalWatch.popup.endTerminal');
-      const place = endpoint.country ? iso2ToCountryName(endpoint.country) : '';
-      const subtitle = [roleLabel, place].filter(Boolean).join(' · ');
-      return { target: endpoint.target, subtitle };
-    });
+    const keyParts = [
+      ...endpoints.map((e) => `${e.role}@${e.target.point.lat},${e.target.point.lon}`),
+      ...stations.map((s) => `station:${s.id}@${s.target.point.lat},${s.target.point.lon}`),
+    ];
+    const key = p && keyParts.length > 0 ? `${p.id}:${keyParts.join('|')}` : null;
+    const items = [
+      ...endpoints.map((endpoint) => {
+        const roleLabel = t(endpoint.role === 'start' ? 'orbitalWatch.popup.startTerminal' : 'orbitalWatch.popup.endTerminal');
+        const place = endpoint.country ? iso2ToCountryName(endpoint.country) : '';
+        const subtitle = [roleLabel, place].filter(Boolean).join(' · ');
+        return { target: endpoint.target, subtitle };
+      }),
+      ...stations.map((station) => {
+        const place = station.country ? iso2ToCountryName(station.country) : '';
+        const subtitle = [station.name, place].filter(Boolean).join(' · ');
+        return { target: station.target, subtitle };
+      }),
+    ];
     this.imageryMount = syncDrawerImageryRows(this.imageryMount, slot, key, items);
   }
 
@@ -456,6 +475,7 @@ export class PipelineStatusPanel extends Panel {
       classifierVersion: this.data.classifierVersion,
       creditName: 'Global Energy Monitor (CC-BY 4.0)',
       creditUrl: 'https://globalenergymonitor.org/',
+      extraCredits: [{ name: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' }],
     });
 
     const drawer = this.selectedId ? this.renderDrawer() : '';
@@ -576,8 +596,15 @@ export class PipelineStatusPanel extends Panel {
     const transit = p.transitCountries.length > 0
       ? ` via ${p.transitCountries.map(c => escapeHtml(iso2ToCountryName(c))).join(', ')}`
       : '';
-    const imagerySlot = ORBITAL_WATCH_ENABLED && pipelineEndpointImageryTargets(p).length > 0
-      ? '<div data-orbital-endpoints-slot></div>'
+    const stationTargets = ORBITAL_WATCH_ENABLED ? pipelineStationImageryTargets(p.id) : [];
+    const hasImagery = ORBITAL_WATCH_ENABLED
+      && (pipelineEndpointImageryTargets(p).length > 0 || stationTargets.length > 0);
+    const hasOsmStations = stationTargets.some((s) => s.locationSource === 'openstreetmap');
+    const stationAttribution = hasOsmStations
+      ? '<div class="pp-ev-item pp-sub" data-station-osm-credit>Station coordinates © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL 1.0)</div>'
+      : '';
+    const imagerySlot = hasImagery
+      ? `<div data-orbital-endpoints-slot></div>${stationAttribution}`
       : '';
 
     return `
