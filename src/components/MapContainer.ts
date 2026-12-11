@@ -339,6 +339,7 @@ export class MapContainer {
   private cachedWebcams: Array<WebcamEntry | WebcamCluster> | null = null;
   private cachedTrafficAnomalies: ProtoTrafficAnomaly[] | null = null;
   private cachedDdosLocations: DdosLocationHit[] | null = null;
+  private cachedDdosLayer7Locations: DdosLocationHit[] | null = null;
   private cachedChokepointData: GetChokepointStatusResponse | null | undefined;
   private cachedChinaCorridorSelection: ChinaCorridorControlTower | null = null;
   private emergencyLayer: AircraftEmergencyLayer;
@@ -996,7 +997,9 @@ export class MapContainer {
     if (this.cachedEscalationFlights && this.cachedEscalationVessels) this.updateMilitaryForEscalation(this.cachedEscalationFlights, this.cachedEscalationVessels);
     if (this.cachedImageryScenes) this.setImageryScenes(this.cachedImageryScenes);
     if (this.cachedTrafficAnomalies) this.setTrafficAnomalies(this.cachedTrafficAnomalies);
-    if (this.cachedDdosLocations) this.setDdosLocations(this.cachedDdosLocations);
+    if (this.cachedDdosLocations || this.cachedDdosLayer7Locations) {
+      this.setDdosLocations(this.cachedDdosLocations ?? [], this.cachedDdosLayer7Locations ?? []);
+    }
     if (this.cachedChokepointData !== undefined) this.setChokepointData(this.cachedChokepointData);
     if (this.cachedChinaCorridorSelection) {
       const supported = this.applyChinaCorridorSelection(this.cachedChinaCorridorSelection);
@@ -1355,10 +1358,11 @@ export class MapContainer {
     if (this.useDeckGL) { this.deckGLMap?.setTrafficAnomalies(anomalies); }
   }
 
-  public setDdosLocations(hits: DdosLocationHit[]): void {
+  public setDdosLocations(hits: DdosLocationHit[], layer7Hits: DdosLocationHit[] = []): void {
     this.cachedDdosLocations = hits;
-    if (this.useGlobe) { this.globeMap?.setDdosLocations(hits); return; }
-    if (this.useDeckGL) { this.deckGLMap?.setDdosLocations(hits); }
+    this.cachedDdosLayer7Locations = layer7Hits;
+    if (this.useGlobe) { this.globeMap?.setDdosLocations(hits, layer7Hits); return; }
+    if (this.useDeckGL) { this.deckGLMap?.setDdosLocations(hits, layer7Hits); }
   }
 
   public setAisData(disruptions: AisDisruptionEvent[], density: AisDensityZone[]): void {
@@ -2371,6 +2375,7 @@ export class MapContainer {
     this.cachedImageryScenes = null;
     this.cachedTrafficAnomalies = null;
     this.cachedDdosLocations = null;
+    this.cachedDdosLayer7Locations = null;
     this.cachedChokepointData = undefined;
     this.cachedChinaCorridorSelection = null;
     this.pendingCenter = null;

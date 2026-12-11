@@ -63,6 +63,7 @@ import { fetchImageryScenes } from '@/services/imagery';
 import { holdsViewportRequests, onViewportRequestsResumed } from '@/services/orbital/lookup-host';
 import type { ImageryScene } from '@/generated/server/worldmonitor/imagery/v1/service_server';
 import type { TrafficAnomaly as ProtoTrafficAnomaly, DdosLocationHit } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
+import { ddosLayerShares, ddosMarkerLayer, isLayer7OnlyDdos, mergeDdosTargetLocations, type DdosMapLocation } from './ddos-map-locations';
 import type { CrossBorderData, CrossBorderPoint, DisplacementEventPoint, DisplacementEventsData, DisplacementFlow, InternalDisplacementData, InternalDisplacementRegion, InternalDisplacementRoute } from '@/services/displacement';
 import type { Earthquake } from '@/services/earthquakes';
 import type { ClimateAnomaly } from '@/services/climate';
@@ -429,6 +430,7 @@ function getOverlayColors() {
     outage: [255, 50, 50, 180] as [number, number, number, number],
     trafficAnomaly: [255, 160, 0, 200] as [number, number, number, number],
     ddosHit: [180, 0, 255, 200] as [number, number, number, number],
+    ddosHitLayer7: [236, 72, 153, 210] as [number, number, number, number],
     weather: [100, 150, 255, 180] as [number, number, number, number],
     canadaRoads: [255, 140, 0, 190] as [number, number, number, number],
     canadaRoadsClosure: [220, 40, 40, 210] as [number, number, number, number],
@@ -765,7 +767,7 @@ export class DeckGLMap {
   private canadaAlerts: CanadaAlert[] = [];
   private outages: InternetOutage[] = [];
   private trafficAnomalies: ProtoTrafficAnomaly[] = [];
-  private ddosLocations: DdosLocationHit[] = [];
+  private ddosLocations: DdosMapLocation[] = [];
   private cyberThreats: CyberThreat[] = [];
   private aptGroups: import('@/types').APTGroup[] = [];
   private aptGroupsLoaded = false;
@@ -2460,7 +2462,7 @@ export class DeckGLMap {
     }
     layers.push(this.createEmptyGhost('traffic-anomalies-layer'));
 
-    if (mapLayers.outages && this.ddosLocations.length > 0) {
+    if (ddosMarkerLayer(mapLayers) && this.ddosLocations.length > 0) {
       layers.push(this.createDdosLocationsLayer(this.ddosLocations));
     }
     layers.push(this.createEmptyGhost('ddos-locations-layer'));
@@ -2808,9 +2810,24 @@ export class DeckGLMap {
     return out;
   }
 
+  /**
+   * Map-layer key that owns a deck layer id right now. DDoS markers belong to
+   * whichever toggle drew them: Internet Disruptions when it is on, otherwise
+   * Cyber Threats (#12330).
+   */
+  private deckLayerOwner(layerId: string): { category: keyof MapLayers; glyph: keyof MapLayers } | null {
+    const category = categoryForDeckLayerId(layerId);
+    if (!category) return null;
+    if (layerId.replace(/-ghost$/, '') === 'ddos-locations-layer') {
+      const owner = ddosMarkerLayer(this.state?.layers ?? {}) ?? category;
+      return { category: owner, glyph: owner };
+    }
+    return { category, glyph: glyphCategoryForDeckLayerId(layerId) ?? category };
+  }
+
   private createCategoryGlyphLayer(base: Layer, zoom: number, atlas: CategoryGlyphAtlas): Layer | null {
-    const category = DECK_POINT_LAYER_CATEGORY[base.id];
-    if (!category || base.props.visible === false) return null;
+    const owner = DECK_POINT_LAYER_CATEGORY[base.id] ? this.deckLayerOwner(base.id) : null;
+    if (!owner || base.props.visible === false) return null;
     const { data, getPosition } = base.props as { data?: unknown; getPosition?: unknown };
     if (!Array.isArray(data) || typeof getPosition !== 'function') return null;
     const size = categoryGlyphSizePx(zoom, data.length);
@@ -2822,7 +2839,7 @@ export class DeckGLMap {
     const gap = Math.round(size / 2) + 2;
     const triggers = base.props.updateTriggers ?? {};
     const beforeId = (base.props as { beforeId?: string }).beforeId;
-    const glyphCategory = glyphCategoryForDeckLayerId(base.id) ?? category;
+    const glyphCategory = owner.glyph;
     // A marker layer that fans out shared points (datacenters, #12331) moves each badge with its marker.
     const baseOffset = (base.props as { getPixelOffset?: unknown }).getPixelOffset;
     const markerOffset: GlyphAccessor<[number, number]> = typeof baseOffset === 'function'
@@ -2845,6 +2862,7 @@ export class DeckGLMap {
       pickable: false,
       updateTriggers: {
         getPosition: triggers.getPosition,
+        getIcon: glyphCategory,
         getPixelOffset: [Math.round(zoom * 10), size, triggers.getRadius ?? triggers.getSize ?? null, triggers.getPixelOffset ?? null],
       },
     });
@@ -4219,13 +4237,13 @@ export class DeckGLMap {
     });
   }
 
-  private createDdosLocationsLayer(hits: DdosLocationHit[]): ScatterplotLayer {
-    return new ScatterplotLayer({
+  private createDdosLocationsLayer(hits: DdosMapLocation[]): ScatterplotLayer<DdosMapLocation> {
+    return new ScatterplotLayer<DdosMapLocation>({
       id: 'ddos-locations-layer',
       data: hits.filter(h => hasPlottableCoords(h.latitude, h.longitude)),
       getPosition: (d) => [d.longitude, d.latitude],
       getRadius: (d) => 20000 + (d.percentage || 0) * 800,
-      getFillColor: COLORS.ddosHit,
+      getFillColor: (d) => (isLayer7OnlyDdos(d) ? COLORS.ddosHitLayer7 : COLORS.ddosHit),
       radiusMinPixels: 5,
       radiusMaxPixels: 16,
       pickable: true,
@@ -5700,12 +5718,11 @@ export class DeckGLMap {
 
   private getCategorizedTooltip(info: PickingInfo): { html: string } | null {
     const tooltip = this.getTooltip(info);
-    const category = categoryForDeckLayerId(info.layer?.id || '');
-    if (!tooltip || !category) return tooltip;
+    const owner = this.deckLayerOwner(info.layer?.id || '');
+    if (!tooltip || !owner) return tooltip;
     // Name the layer as well as the object, so overlapping markers from
     // different layers stay identifiable (#10139).
-    const glyphCategory = glyphCategoryForDeckLayerId(info.layer?.id || '') ?? category;
-    const label = `<div class="deckgl-tooltip-category">${categoryGlyphForLayer(glyphCategory)} ${escapeHtml(resolveLayerLabel(LAYER_REGISTRY[category], t))}</div>`;
+    const label = `<div class="deckgl-tooltip-category">${categoryGlyphForLayer(owner.glyph)} ${escapeHtml(resolveLayerLabel(LAYER_REGISTRY[owner.category], t))}</div>`;
     // Replacer function: a `$` in a translated label must not act as a pattern.
     const html = tooltip.html.replace(/^\s*<div class="deckgl-tooltip[^"]*"[^>]*>/, (open) => `${open}${label}`);
     return { html: html === tooltip.html ? `${label}${tooltip.html}` : html };
@@ -6002,8 +6019,11 @@ export class DeckGLMap {
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.title || t('components.deckgl.tooltip.internetOutage'))}</strong><br/>${country(obj.country)}</div>` };
       case 'traffic-anomalies-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.type || t('components.deckgl.tooltip.trafficAnomaly'))}</strong><br/>${text(obj.locationName || obj.asnName || '')}</div>` };
-      case 'ddos-locations-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>DDoS: ${country(obj.countryName)}</strong><br/>${text(obj.percentage ? numericLabel(obj.percentage, 1) + '%' : '')}</div>` };
+      case 'ddos-locations-layer': {
+        const parts = ddosLayerShares(obj).map(share => `${share.label}: ${numericLabel(share.percentage, 1)}%`);
+        const detail = parts.length > 0 ? parts.join(' · ') : (obj.percentage ? `${numericLabel(obj.percentage, 1)}%` : '');
+        return { html: `<div class="deckgl-tooltip"><strong>DDoS: ${country(obj.countryName)}</strong>${detail ? `<br/>${text(detail)}` : ''}</div>` };
+      }
       case 'cyber-threats-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${t('popups.cyberThreat.title')}</strong><br/>${text(popupSeverityLabel(obj.severity || 'medium', { upper: false }))} · ${obj.country ? country(obj.country) : t('popups.unknown')}</div>` };
       case 'iran-events-layer':
@@ -8114,8 +8134,8 @@ export class DeckGLMap {
     this.render();
   }
 
-  public setDdosLocations(hits: DdosLocationHit[]): void {
-    this.ddosLocations = hits;
+  public setDdosLocations(hits: DdosLocationHit[], layer7Hits: DdosLocationHit[] = []): void {
+    this.ddosLocations = mergeDdosTargetLocations(hits, layer7Hits);
     this.render();
   }
 

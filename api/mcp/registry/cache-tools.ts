@@ -3505,7 +3505,7 @@ export const CACHE_TOOLS: ToolDef[] = [
     name: 'get_infrastructure_status',
     title: 'Internet outages, traffic and DDoS',
     _outputBudgetBytes: 131072,
-    description: 'Return the seeded Cloudflare Radar Internet snapshot: outages (national and regional, with start time, severity and cause), traffic anomalies (epoch ms, end 0 means ongoing, totalCount is global before filtering) and the global DDoS protocol, vector and target-country summary. Outages are stale after 30 minutes, traffic and DDoS after 60. Empty lists mean no recorded rows. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
+    description: 'Return the seeded Cloudflare Radar Internet snapshot: outages (national and regional, with start time, severity and cause), traffic anomalies (epoch ms, end 0 means ongoing, totalCount is global before filtering) and the global DDoS protocol, vector and target-country summary. Outages are stale after 30 minutes, traffic and DDoS after 60. Empty lists mean no recorded rows, except the DDoS target lists, which are also empty when Cloudflare did not return the ranking for that layer on the last run. Seeded-cache read with no live fetch: weight 1 on API plans, included in the signed-in free allowance.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -3551,8 +3551,12 @@ export const CACHE_TOOLS: ToolDef[] = [
           protocol: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, percentage: { type: 'number' } } } },
           vector: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, percentage: { type: 'number' } } } },
           dateRangeStart: { type: 'string' }, dateRangeEnd: { type: 'string' },
-          topTargetLocations: { type: 'array', items: { type: 'object', properties: {
-            countryCode: { type: 'string' }, countryName: { type: 'string' }, percentage: { type: 'number' },
+          topTargetLocations: { type: 'array', description: 'Most-targeted countries for network-layer (L3/L4) DDoS attacks over the past 7 days, up to 20, highest share first. Empty when no rows were recorded or the L3/L4 ranking was unavailable on the last run; it is not proof of no attacks.', items: { type: 'object', properties: {
+            countryCode: { type: 'string' }, countryName: { type: 'string' }, percentage: { type: 'number', description: 'Share of L3/L4 attack traffic aimed at this country, percent.' },
+            latitude: { type: 'number' }, longitude: { type: 'number' },
+          } } },
+          topLayer7TargetLocations: { type: 'array', description: 'Most-targeted countries for application-layer (L7, HTTP) DDoS attacks over the past 7 days, up to 20, highest share first. Ranked separately from topTargetLocations, so shares are not comparable across the two lists. Empty when no rows were recorded or the L7 ranking was unavailable on the last run; it is not proof of no attacks.', items: { type: 'object', properties: {
+            countryCode: { type: 'string' }, countryName: { type: 'string' }, percentage: { type: 'number', description: 'Share of L7 DDoS attack traffic aimed at this country, percent.' },
             latitude: { type: 'number' }, longitude: { type: 'number' },
           } } },
         },
@@ -3580,8 +3584,13 @@ export const CACHE_TOOLS: ToolDef[] = [
       if (severity) narrowNested(data, 'outages', 'outages', (o) => ciIncludes(o.severity, severity));
       capNested(data, 'outages', 'outages', limit);
       capNested(data, 'traffic-anomalies', 'anomalies', limit);
-      for (const list of ['protocol', 'vector', 'topTargetLocations']) capNested(data, 'ddos', list, limit);
-      if (data.ddos && typeof data.ddos === 'object') delete (data.ddos as Record<string, unknown>)._targetLocationsDegraded;
+      if (data.ddos && typeof data.ddos === 'object' && !Array.isArray(data.ddos)) {
+        const ddos = data.ddos as Record<string, unknown>;
+        if (!Array.isArray(ddos.topTargetLocations)) ddos.topTargetLocations = [];
+        if (!Array.isArray(ddos.topLayer7TargetLocations)) ddos.topLayer7TargetLocations = [];
+        delete ddos._targetLocationsDegraded;
+      }
+      for (const list of ['protocol', 'vector', 'topTargetLocations', 'topLayer7TargetLocations']) capNested(data, 'ddos', list, limit);
       const selected = argStrList(params.dataset).map((dataset) => dataset === 'traffic' ? 'traffic-anomalies' : dataset);
       return selected.length > 0 ? selectDatasets(data, selected) : data;
     },

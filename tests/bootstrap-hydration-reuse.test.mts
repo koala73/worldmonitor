@@ -603,7 +603,14 @@ describe('bootstrap hydration reuse (#7048)', () => {
       harness.fetchTrafficAnomalies(),
     ]);
 
-    assert.deepEqual(firstDdos, { protocol: [], vector: [], dateRangeStart: '', dateRangeEnd: '', topTargetLocations: [] });
+    assert.deepEqual(firstDdos, {
+      protocol: [],
+      vector: [],
+      dateRangeStart: '',
+      dateRangeEnd: '',
+      topTargetLocations: [],
+      topLayer7TargetLocations: [],
+    });
     assert.deepEqual(firstTraffic, { anomalies: [], totalCount: 0 });
     assert.equal(rpcUrlCount(requests), 2, 'each malformed live response must reach its runtime guard');
   });
@@ -638,7 +645,14 @@ describe('bootstrap hydration reuse (#7048)', () => {
     const first = await harness.fetchDdosAttacks();
     const second = await harness.fetchDdosAttacks();
 
-    assert.deepEqual(first, { protocol: [], vector: [], dateRangeStart: '', dateRangeEnd: '', topTargetLocations: [] });
+    assert.deepEqual(first, {
+      protocol: [],
+      vector: [],
+      dateRangeStart: '',
+      dateRangeEnd: '',
+      topTargetLocations: [],
+      topLayer7TargetLocations: [],
+    });
     assert.deepEqual(second, first, 'the empty global DDoS snapshot replaces the previous cached response');
     assert.equal(rpcUrlCount(requests), 0, 'valid empty DDoS hydration must stay in the breaker cache');
   });

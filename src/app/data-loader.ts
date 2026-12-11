@@ -400,6 +400,10 @@ export class DataLoaderManager implements AppModule {
   private mapFlashCache: Map<string, number> = new Map();
   private readonly MAP_FLASH_COOLDOWN_MS = 10 * 60 * 1000;
   private outageAuxGeneration = 0;
+  private ddosInFlight: Promise<void> | null = null;
+  private ddosPanelDeliveryPending = false;
+  private ddosMapTargetCount = 0;
+  private cyberThreatsInFlight: Promise<void> | null = null;
   private geoEarthquakeGeneration = 0;
   private geoProtestGeneration = 0;
   private geoMilitaryGeneration = 0;
@@ -4426,11 +4430,52 @@ export class DataLoaderManager implements AppModule {
       this.ctx.map?.setTrafficAnomalies(r.anomalies);
       this.callPanel('internet-disruptions', 'setAnomalies', r.anomalies);
     }).catch(() => {});
-    fetchDdosAttacks().then(r => {
-      if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
-      this.ctx.map?.setDdosLocations(r.topTargetLocations ?? []);
-      this.callPanel('internet-disruptions', 'setDdos', r);
-    }).catch(() => {});
+    this.deliverDdosAttacks(true);
+  }
+
+  /**
+   * Fetch the Cloudflare Radar DDoS summary for the map and, when asked, the
+   * Internet Disruptions panel. Overlapping callers (the outages and
+   * cyberThreats layers) share one request; a caller that wants the panel while
+   * a map-only request is in flight still gets it, because the pending flag is
+   * read after the await.
+   */
+  private deliverDdosAttacks(includePanel: boolean): void {
+    if (this.ctx.isDestroyed) return;
+    if (includePanel) this.ddosPanelDeliveryPending = true;
+    if (this.ddosInFlight) return;
+    let req: Promise<void> | null = null;
+    req = (async () => {
+      try {
+        const r = await fetchDdosAttacks();
+        if (this.ctx.isDestroyed) return;
+        const deliverPanel = this.ddosPanelDeliveryPending;
+        this.ddosPanelDeliveryPending = false;
+        this.ddosInFlight = null;
+        const l3 = r.topTargetLocations ?? [];
+        const l7 = r.topLayer7TargetLocations ?? [];
+        this.ddosMapTargetCount = l3.length + l7.length;
+        this.ctx.map?.setDdosLocations(l3, l7);
+        if (this.ctx.mapLayers.cyberThreats) this.syncCyberLayerReady();
+        if (deliverPanel) this.callPanel('internet-disruptions', 'setDdos', r);
+      } catch {
+        // Ignore; breaker handles fallback and logging.
+      } finally {
+        if (this.ddosInFlight === req) this.ddosInFlight = null;
+      }
+    })();
+    this.ddosInFlight = req;
+  }
+
+  /**
+   * The cyberThreats layer has data when either the IOC feed or the DDoS
+   * target list has rows. While the IOC request is in flight this does
+   * nothing, so the layer keeps its loading state until that request settles.
+   */
+  private syncCyberLayerReady(): void {
+    if (!CYBER_LAYER_ENABLED || this.cyberThreatsInFlight) return;
+    const hasData = (this.ctx.cyberThreatsCache?.length ?? 0) > 0 || this.ddosMapTargetCount > 0;
+    this.ctx.map?.setLayerReady('cyberThreats', hasData);
   }
 
   async loadOutages(): Promise<void> {
@@ -4461,34 +4506,51 @@ export class DataLoaderManager implements AppModule {
   }
 
   async loadCyberThreats(): Promise<void> {
+    if (this.ctx.isDestroyed) return;
     if (!CYBER_LAYER_ENABLED) {
       this.ctx.mapLayers.cyberThreats = false;
       this.ctx.map?.setLayerReady('cyberThreats', false);
       return;
     }
 
+    // DDoS targets come from Cloudflare Radar independently of the cyber IOC feed.
+    this.deliverDdosAttacks(false);
+
     if (this.ctx.cyberThreatsCache) {
       this.ctx.map?.setCyberThreats(this.ctx.cyberThreatsCache);
-      this.ctx.map?.setLayerReady('cyberThreats', this.ctx.cyberThreatsCache.length > 0);
+      this.syncCyberLayerReady();
       this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'ok', itemCount: this.ctx.cyberThreatsCache.length });
       return;
     }
 
-    try {
-      const { fetchCyberThreats } = await import('@/services/cyber');
-      const threats = await fetchCyberThreats({ limit: 500, days: 14 });
-      this.ctx.cyberThreatsCache = threats;
-      this.ctx.map?.setCyberThreats(threats);
-      this.ctx.map?.setLayerReady('cyberThreats', threats.length > 0);
-      this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'ok', itemCount: threats.length });
-      this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'ok' });
-      dataFreshness.recordUpdate('cyber_threats', threats.length);
-    } catch (error) {
-      this.ctx.map?.setLayerReady('cyberThreats', false);
-      this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'error', errorMessage: String(error) });
-      this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'error' });
-      dataFreshness.recordError('cyber_threats', String(error));
-    }
+    if (this.cyberThreatsInFlight) return this.cyberThreatsInFlight;
+
+    let req: Promise<void> | null = null;
+    req = (async () => {
+      try {
+        const { fetchCyberThreats } = await import('@/services/cyber');
+        const threats = await fetchCyberThreats({ limit: 500, days: 14 });
+        if (this.ctx.isDestroyed) return;
+        this.ctx.cyberThreatsCache = threats;
+        this.ctx.map?.setCyberThreats(threats);
+        if (this.cyberThreatsInFlight === req) this.cyberThreatsInFlight = null;
+        this.syncCyberLayerReady();
+        this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'ok', itemCount: threats.length });
+        this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'ok' });
+        dataFreshness.recordUpdate('cyber_threats', threats.length);
+      } catch (error) {
+        if (this.ctx.isDestroyed) return;
+        if (this.cyberThreatsInFlight === req) this.cyberThreatsInFlight = null;
+        this.syncCyberLayerReady();
+        this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'error', errorMessage: String(error) });
+        this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'error' });
+        dataFreshness.recordError('cyber_threats', String(error));
+      } finally {
+        if (this.cyberThreatsInFlight === req) this.cyberThreatsInFlight = null;
+      }
+    })();
+    this.cyberThreatsInFlight = req;
+    return req;
   }
 
   async loadIranEvents(): Promise<void> {

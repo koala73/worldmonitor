@@ -1381,14 +1381,17 @@ paths:
                                 "protocol":
                                     - "label": "example"
                                       "percentage": 42.5
-                                "topTargetLocations":
+                                "topLayer7TargetLocations":
                                     - "countryCode": "US"
                                       "countryName": "US"
                                       "latitude": 40.7128
                                       "longitude": -74.006
                                       "percentage": 42.5
-                                "vector":
-                                    - "label": "example"
+                                "topTargetLocations":
+                                    - "countryCode": "US"
+                                      "countryName": "US"
+                                      "latitude": 40.7128
+                                      "longitude": -74.006
                                       "percentage": 42.5
                             schema:
                                 $ref: '#/components/schemas/ListInternetDdosAttacksResponse'
@@ -2280,6 +2283,10 @@ components:
                     type: string
                     description: ISO 8601 end of the data window.
                 topTargetLocations:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/DdosLocationHit'
+                topLayer7TargetLocations:
                     type: array
                     items:
                         $ref: '#/components/schemas/DdosLocationHit'

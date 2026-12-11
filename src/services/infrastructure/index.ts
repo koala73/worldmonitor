@@ -26,7 +26,14 @@ const trafficAnomaliesBreaker = createCircuitBreaker<ListInternetTrafficAnomalie
 
 const emptyOutageFallback: ListInternetOutagesResponse = { outages: [], pagination: undefined, fetchedAt: 0 };
 const emptyStatusFallback: ListServiceStatusesResponse = { statuses: [] };
-const emptyDdosFallback: ListInternetDdosAttacksResponse = { protocol: [], vector: [], dateRangeStart: '', dateRangeEnd: '', topTargetLocations: [] };
+const emptyDdosFallback: ListInternetDdosAttacksResponse = {
+  protocol: [],
+  vector: [],
+  dateRangeStart: '',
+  dateRangeEnd: '',
+  topTargetLocations: [],
+  topLayer7TargetLocations: [],
+};
 const emptyAnomaliesFallback: ListInternetTrafficAnomaliesResponse = { anomalies: [], totalCount: 0 };
 
 function isDdosResponse(value: unknown): value is ListInternetDdosAttacksResponse {
@@ -36,7 +43,14 @@ function isDdosResponse(value: unknown): value is ListInternetDdosAttacksRespons
     && Array.isArray(response.vector)
     && typeof response.dateRangeStart === 'string'
     && typeof response.dateRangeEnd === 'string'
-    && Array.isArray(response.topTargetLocations);
+    && Array.isArray(response.topTargetLocations)
+    && (response.topLayer7TargetLocations === undefined || Array.isArray(response.topLayer7TargetLocations));
+}
+
+function normalizeDdosResponse(response: ListInternetDdosAttacksResponse): ListInternetDdosAttacksResponse {
+  return Array.isArray(response.topLayer7TargetLocations)
+    ? response
+    : { ...response, topLayer7TargetLocations: [] };
 }
 
 function isTrafficAnomaliesResponse(value: unknown): value is ListInternetTrafficAnomaliesResponse {
@@ -148,15 +162,16 @@ export function getOutagesDataState(): BreakerDataState {
 export async function fetchDdosAttacks(): Promise<ListInternetDdosAttacksResponse> {
   const hydrated = getHydratedData('ddosAttacks') as ListInternetDdosAttacksResponse | undefined;
   if (isDdosResponse(hydrated)) {
-    ddosBreaker.recordSuccess(hydrated);
-    return hydrated;
+    const normalized = normalizeDdosResponse(hydrated);
+    ddosBreaker.recordSuccess(normalized);
+    return normalized;
   }
 
   return ddosBreaker.execute(async () => {
-    const response = await client.listInternetDdosAttacks({});
+    const response = await client.listInternetDdosAttacks({}, { signal: createTimeoutSignal(15_000) });
     if (!isDdosResponse(response)) throw new Error('Invalid DDoS attacks response');
-    return response;
-  }, emptyDdosFallback, { shouldCache: isDdosResponse });
+    return normalizeDdosResponse(response);
+  }, emptyDdosFallback, { shouldCache: isDdosResponse }).then(normalizeDdosResponse);
 }
 
 // ========================================================================

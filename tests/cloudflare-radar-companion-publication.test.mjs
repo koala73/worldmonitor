@@ -57,6 +57,7 @@ async function seedFixture(entries, plan, now, redisOrigin) {
   Date.now = () => now;
   const store = new Map(entries);
   const radarCalls = [];
+  const radarUrls = [];
   const redisCommands = [];
   let rejectedWrites = 0;
 
@@ -116,6 +117,7 @@ async function seedFixture(entries, plan, now, redisOrigin) {
     protocol: { success: true, result: { summary_0: {}, meta: { dateRange: [] } } },
     vector: { success: true, result: { summary_0: {}, meta: { dateRange: [] } } },
     target: { success: true, result: { top_0: [] } },
+    targetL7: { success: true, result: { top_0: [] } },
     traffic: { success: true, result: { trafficAnomalies: [] } },
   };
   const FULL = {
@@ -135,6 +137,7 @@ async function seedFixture(entries, plan, now, redisOrigin) {
     protocol: { success: true, result: { summary_0: { TCP: '70', UDP: '30' }, meta: { dateRange: [{ startTime: 'S', endTime: 'E' }] } } },
     vector: { success: true, result: { summary_0: { SYN: '100' }, meta: { dateRange: [] } } },
     target: { success: true, result: { top_0: [{ targetCountryAlpha2: 'US', targetCountryName: 'United States', value: '55' }] } },
+    targetL7: { success: true, result: { top_0: [{ targetCountryAlpha2: 'AU', targetCountryName: 'Australia', value: '1.17' }] } },
     traffic: {
       success: true,
       result: {
@@ -183,16 +186,18 @@ async function seedFixture(entries, plan, now, redisOrigin) {
 
     if (url.hostname !== 'api.cloudflare.com') throw new Error(`unexpected host ${url.hostname}`);
     radarCalls.push(url.pathname);
+    radarUrls.push(`${url.pathname}${url.search}`);
     if (url.pathname.endsWith('/annotations/outages')) return radar(plan.annotations, bodyFor('annotations'));
     if (url.pathname.endsWith('/summary/protocol')) return radar(plan.protocol, bodyFor('protocol'));
     if (url.pathname.endsWith('/summary/vector')) return radar(plan.vector, bodyFor('vector'));
-    if (url.pathname.endsWith('/top/locations/target')) return radar(plan.target, bodyFor('target'));
+    if (url.pathname.endsWith('/layer3/top/locations/target')) return radar(plan.target, bodyFor('target'));
+    if (url.pathname.endsWith('/layer7/top/locations/target')) return radar(plan.targetL7 ?? plan.target, bodyFor('targetL7'));
     if (url.pathname.endsWith('/traffic_anomalies')) return radar(plan.traffic, bodyFor('traffic'));
     throw new Error(`unexpected Radar path ${url.pathname}`);
   };
 
   process.on('exit', () => {
-    console.log(`FIXTURE_RESULT=${JSON.stringify({ store: [...store], radarCalls, redisCommands })}`);
+    console.log(`FIXTURE_RESULT=${JSON.stringify({ store: [...store], radarCalls, radarUrls, redisCommands })}`);
   });
   await import(process.env.TEST_SEED_URL);
 }
@@ -330,6 +335,7 @@ test('a confirmed empty Radar result publishes empty companion payloads', () => 
     dateRangeStart: '',
     dateRangeEnd: '',
     topTargetLocations: [],
+    topLayer7TargetLocations: [],
   }, 'a valid empty DDoS result must replace the old summary');
   assert.deepEqual(JSON.parse(run.store.get(TRAFFIC_KEY)), {
     anomalies: [],
@@ -354,6 +360,7 @@ test('the real RPC readers stop serving the prior event and summary', async () =
   assert.deepEqual(served.ddos.protocol, []);
   assert.deepEqual(served.ddos.vector, []);
   assert.deepEqual(served.ddos.topTargetLocations, []);
+  assert.deepEqual(served.ddos.topLayer7TargetLocations, []);
   assert.deepEqual(served.traffic.anomalies, []);
   assert.equal(served.traffic.totalCount, 0);
 });
@@ -412,7 +419,7 @@ test('successful companions publish even when the annotations fetch fails', () =
   assert.deepEqual(JSON.parse(run.store.get(TRAFFIC_KEY)), { anomalies: [], totalCount: 0 });
   assert.equal(run.store.get(OUTAGES_KEY), before.get(OUTAGES_KEY), 'the canonical outages payload is retained');
   assert.equal(
-    radarPaths(run.radarCalls).filter((path) => path !== 'annotations/outages').length, 4,
+    radarPaths(run.radarCalls).filter((path) => path !== 'annotations/outages').length, 5,
     'already-successful companion work is never replayed by the annotations retry',
   );
 });
@@ -618,12 +625,12 @@ test('a total Radar failure retains every companion payload and clock', () => {
     assert.equal(run.store.get(key), before.get(key), `${key} must survive a total source failure`);
   }
   assert.equal(
-    radarPaths(run.radarCalls).filter((path) => path !== 'annotations/outages').length, 4,
+    radarPaths(run.radarCalls).filter((path) => path !== 'annotations/outages').length, 5,
     'a failed companion pass is bounded to one attempt per run',
   );
 });
 
-const ALL_LEGS = ['annotations', 'protocol', 'vector', 'target', 'traffic'];
+const ALL_LEGS = ['annotations', 'protocol', 'vector', 'target', 'targetL7', 'traffic'];
 const allLegs = (spec) => Object.fromEntries(ALL_LEGS.map((leg) => [leg, spec]));
 const OUTAGES_META_KEY = 'seed-meta:infra:outages';
 
@@ -789,4 +796,46 @@ test('places territories like PF at their centroid and records unmapped drops in
   const trafficMeta = JSON.parse(run.store.get(TRAFFIC_META_KEY));
   assert.equal(trafficMeta.unmappedAnomaliesCount, 1);
   assert.deepEqual(trafficMeta.unmappedAnomalyCodes, ['ZZ']);
+});
+
+test('DDoS companion fetches both layer3 and layer7 target locations with limit=20 and degrades each independently', () => {
+  const healthy = runSeeder({ entries: lastGoodEntries(), plan: { payload: 'full' } });
+  assert.equal(healthy.exitCode, 0, healthy.output);
+  assert.ok(
+    healthy.radarUrls.includes('/client/v4/radar/attacks/layer3/top/locations/target?dateRange=7d&limit=20'),
+    `expected layer3 target call with limit=20, got: ${JSON.stringify(healthy.radarUrls)}`,
+  );
+  assert.ok(
+    healthy.radarUrls.includes('/client/v4/radar/attacks/layer7/top/locations/target?dateRange=7d&limit=20&mitigationProduct=DDOS'),
+    `expected layer7 target call with limit=20 and mitigationProduct=DDOS, got: ${JSON.stringify(healthy.radarUrls)}`,
+  );
+  const healthyDdos = JSON.parse(healthy.store.get(DDOS_KEY));
+  assert.equal(healthyDdos.topTargetLocations[0].countryCode, 'US');
+  assert.equal(healthyDdos.topLayer7TargetLocations[0].countryCode, 'AU');
+  assert.equal(healthyDdos.topLayer7TargetLocations[0].percentage, 1.17);
+
+  // Failing only L7 preserves L3 targets and still marks seed-meta degraded.
+  const l7Failed = runSeeder({ entries: lastGoodEntries(), plan: { payload: 'full', targetL7: 'http-503' } });
+  const l7FailedDdos = JSON.parse(l7Failed.store.get(DDOS_KEY));
+  assert.equal(l7FailedDdos.topTargetLocations.length, 1);
+  assert.equal(l7FailedDdos.topTargetLocations[0].countryCode, 'US');
+  assert.deepEqual(l7FailedDdos.topLayer7TargetLocations, []);
+  assert.equal(JSON.parse(l7Failed.store.get(DDOS_META_KEY)).targetLocationsDegraded, true);
+
+  // Failing only L3 preserves L7 targets and still marks seed-meta degraded.
+  const l3Failed = runSeeder({ entries: lastGoodEntries(), plan: { payload: 'full', target: 'http-503', targetL7: 'ok' } });
+  const l3FailedDdos = JSON.parse(l3Failed.store.get(DDOS_KEY));
+  assert.deepEqual(l3FailedDdos.topTargetLocations, []);
+  assert.equal(l3FailedDdos.topLayer7TargetLocations.length, 1);
+  assert.equal(l3FailedDdos.topLayer7TargetLocations[0].countryCode, 'AU');
+  assert.equal(JSON.parse(l3Failed.store.get(DDOS_META_KEY)).targetLocationsDegraded, true);
+
+  // Failing both target slices still publishes the required protocol/vector summary.
+  const bothFailed = runSeeder({ entries: lastGoodEntries(), plan: { payload: 'full', target: 'http-503', targetL7: 'http-503' } });
+  assert.equal(bothFailed.exitCode, 0, bothFailed.output);
+  const bothFailedDdos = JSON.parse(bothFailed.store.get(DDOS_KEY));
+  assert.ok(bothFailedDdos.protocol.length > 0, 'the required summary is still published');
+  assert.deepEqual(bothFailedDdos.topTargetLocations, []);
+  assert.deepEqual(bothFailedDdos.topLayer7TargetLocations, []);
+  assert.equal(JSON.parse(bothFailed.store.get(DDOS_META_KEY)).targetLocationsDegraded, true);
 });

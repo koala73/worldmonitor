@@ -94,6 +94,7 @@ describe('InternetDisruptionsPanel DDoS', () => {
       dateRangeStart: '2026-11-18T00:00:00Z',
       dateRangeEnd: '2026-11-25T00:00:00Z',
       topTargetLocations: [],
+      topLayer7TargetLocations: [],
     };
     panel.setDdos(ddos);
     tab('ddos').click();
@@ -101,5 +102,48 @@ describe('InternetDisruptionsPanel DDoS', () => {
     const rendered = el().querySelectorAll('.id-ddos .id-bar-row').length;
     expect(tab('ddos').querySelector('.id-tab-count')?.textContent).toBe(String(rendered));
     expect(rendered).toBe(14);
+  });
+
+  it('renders L3/L4 and L7 target countries in separate distinguishable sections', () => {
+    const ddos: ListInternetDdosAttacksResponse = {
+      protocol: [{ label: 'TCP', percentage: 70 }],
+      vector: [{ label: 'SYN', percentage: 100 }],
+      dateRangeStart: '2026-12-04T00:00:00Z',
+      dateRangeEnd: '2026-12-11T00:00:00Z',
+      topTargetLocations: [
+        { countryCode: 'US', countryName: 'United States', percentage: 41.2, latitude: 37.09, longitude: -95.71 },
+      ],
+      topLayer7TargetLocations: [
+        { countryCode: 'AU', countryName: 'Australia', percentage: 1.17, latitude: -25.27, longitude: 133.78 },
+      ],
+    };
+    panel.setDdos(ddos);
+    tab('ddos').click();
+
+    const l3Section = el().querySelector('.id-section[data-ddos-layer="l3"]');
+    const l7Section = el().querySelector('.id-section[data-ddos-layer="l7"]');
+    expect(l3Section?.querySelector('.id-section-title')?.textContent).toContain('(L3/L4)');
+    expect(l3Section?.textContent).toContain('United States');
+    expect(l3Section?.textContent).toContain('41.2%');
+    expect(l7Section?.querySelector('.id-section-title')?.textContent).toContain('(L7)');
+    expect(l7Section?.textContent).toContain('Australia');
+    expect(l7Section?.textContent).toContain('1.2%');
+  });
+
+  it('shows L7 targets instead of the empty state when the protocol and vector summaries are empty', () => {
+    panel.setDdos({
+      protocol: [],
+      vector: [],
+      dateRangeStart: '2026-12-04T00:00:00Z',
+      dateRangeEnd: '2026-12-11T00:00:00Z',
+      topTargetLocations: [],
+      topLayer7TargetLocations: [
+        { countryCode: 'AU', countryName: 'Australia', percentage: 1.17, latitude: -25.27, longitude: 133.78 },
+      ],
+    });
+    tab('ddos').click();
+
+    expect(el().querySelector('.id-ddos .id-empty')).toBeNull();
+    expect(el().querySelector('.id-section[data-ddos-layer="l7"]')?.textContent).toContain('Australia');
   });
 });

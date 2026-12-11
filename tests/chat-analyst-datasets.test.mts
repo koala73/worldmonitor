@@ -396,10 +396,18 @@ describe('analyst dataset blocks from a production snapshot', () => {
     const build = (question: string) => buildInternetOutages(
       snapshot.keys['infra:outages:v1'], snapshot.keys['cf:radar:traffic-anomalies:v1'], snapshot.keys['cf:radar:ddos:v1'], input(question),
     )!;
-    assert.match(build('DDoS attacks targeting India'), /DDoS attacks over the past 7 days, share aimed at India: India 8\.5% \(rank 3\)\./);
-    assert.match(build('DDoS attacks targeting France'), /DDoS attacks over the past 7 days: France is not among the 5 most-targeted countries\./);
+    assert.match(build('DDoS attacks targeting India'), /DDoS attacks over the past 7 days, share aimed at India: India L3\/L4 8\.5% \(rank 3\)\./);
+    assert.match(build('DDoS attacks targeting France'), /DDoS attacks over the past 7 days: France is not among the top 5 L3\/L4 most-targeted countries\./);
     // No place named: the worldwide ranking, as before.
-    assert.match(build('DDoS attacks this week'), /most-targeted countries: United States 45%, Hong Kong 35%, India 8%\./);
+    assert.match(build('DDoS attacks this week'), /most-targeted countries \(L3\/L4\): United States 45%, Hong Kong 35%, India 8%\./);
+
+    // Application-layer (L7) targets surface independently when present.
+    const withL7 = {
+      ...(snapshot.keys['cf:radar:ddos:v1'] as Record<string, unknown>),
+      topLayer7TargetLocations: [{ countryCode: 'AU', countryName: 'Australia', percentage: 1.17, latitude: -25.27, longitude: 133.78 }],
+    };
+    const auText = buildInternetOutages(snapshot.keys['infra:outages:v1'], snapshot.keys['cf:radar:traffic-anomalies:v1'], withL7, input('DDoS attacks targeting Australia'))!;
+    assert.match(auText, /DDoS attacks over the past 7 days, share aimed at Australia: Australia L7 1\.2% \(rank 1\)\./);
   });
 
   it('sanctions: the 7-day window ends at the log snapshot and leads with the newest effective dates', () => {

@@ -166,7 +166,9 @@ export class InternetDisruptionsPanel extends Panel {
   // ── Tab: DDoS ─────────────────────────────────────────────────────────────
 
   private buildDdos(): HTMLElement {
-    if (!this.ddos || (!this.ddos.protocol.length && !this.ddos.vector.length)) {
+    const l3Targets = this.ddos?.topTargetLocations ?? [];
+    const l7Targets = this.ddos?.topLayer7TargetLocations ?? [];
+    if (!this.ddos || (!this.ddos.protocol.length && !this.ddos.vector.length && !l3Targets.length && !l7Targets.length)) {
       return h('div', { className: 'id-empty' }, t('components.internetDisruptions.noDdos'));
     }
     const d = this.ddos;
@@ -191,11 +193,20 @@ export class InternetDisruptionsPanel extends Panel {
           )
         : false,
 
-      d.topTargetLocations.length > 0
-        ? h('div', { className: 'id-section' },
-            h('div', { className: 'id-section-title' }, t('components.internetDisruptions.topTargets')),
-            ...d.topTargetLocations.slice(0, 8).map(loc =>
+      l3Targets.length > 0
+        ? h('div', { className: 'id-section', dataset: { ddosLayer: 'l3' } },
+            h('div', { className: 'id-section-title' }, `${t('components.internetDisruptions.topTargets')} (L3/L4)`),
+            ...l3Targets.slice(0, 8).map(loc =>
               this.buildBar(loc.countryName || loc.countryCode, loc.percentage, 'var(--semantic-critical)'),
+            ),
+          )
+        : false,
+
+      l7Targets.length > 0
+        ? h('div', { className: 'id-section', dataset: { ddosLayer: 'l7' } },
+            h('div', { className: 'id-section-title' }, `${t('components.internetDisruptions.topTargets')} (L7)`),
+            ...l7Targets.slice(0, 8).map(loc =>
+              this.buildBar(loc.countryName || loc.countryCode, loc.percentage, 'var(--semantic-elevated)'),
             ),
           )
         : false,

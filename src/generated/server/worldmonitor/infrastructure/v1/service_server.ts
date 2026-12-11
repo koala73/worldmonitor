@@ -199,6 +199,7 @@ export interface ListInternetDdosAttacksResponse {
   dateRangeStart: string;
   dateRangeEnd: string;
   topTargetLocations: DdosLocationHit[];
+  topLayer7TargetLocations: DdosLocationHit[];
 }
 
 export interface DdosAttackSummaryEntry {
