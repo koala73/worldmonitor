@@ -20,6 +20,8 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import { signGrant, verifyGrant, readGrantSecret, GrantConfigError } from '../api/_mcp-grant-hmac.ts';
 import { mintGrantHandler } from '../api/internal/mcp-grant-mint.ts';
 import { grantContextHandler } from '../api/internal/mcp-grant-context.ts';
+import { markMcpEligibleUserInRedis } from '../api/_mcp-eligible-user.ts';
+import { mcpEligibleUserKey } from '../shared/mcp-attribution.ts';
 import { isAllowedRedirectUri } from '../api/oauth/_redirect-uri.js';
 import { OAUTH_BIND_COOKIE, hashOAuthBindValue } from '../api/oauth/_browser-binding.js';
 
@@ -1227,5 +1229,119 @@ describe('Enterprise Managed Auth setup grant', () => {
     );
     assert.equal(denied.status, 403);
     assert.equal((await denied.json()).error, 'NOT_WORKSPACE_ADMIN');
+  });
+});
+
+describe('MCP upgrade eligibility marker is written on approval, not on consent view', () => {
+  const FREE_PAYMENT_FAILED_ENT = { ...FREE_ENT, billingStatus: 'payment_failed' };
+  const chatGptRedisEntries = [
+    ['oauth:nonce:nonce_chatgpt', { ...BASE_NONCE_DATA, client_id: 'client_cgpt', redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect' }],
+    ['oauth:client:client_cgpt', { client_name: 'ChatGPT', redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'] }],
+  ];
+
+  // Observe the production writer at the wire: any Upstash pipeline call that
+  // carries the marker key, whichever code path issues it.
+  async function withMarkerWriteObserver(fn) {
+    const writes = [];
+    const realFetch = globalThis.fetch;
+    const savedUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const savedToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      const body = typeof init?.body === 'string' ? init.body : '';
+      if (url.startsWith('https://redis.test') && body.includes('mcp:eligible-user:')) {
+        writes.push(JSON.parse(body));
+        return new Response(JSON.stringify([{ result: 'OK' }]), { status: 200 });
+      }
+      return realFetch(input, init);
+    };
+    try {
+      await fn();
+    } finally {
+      globalThis.fetch = realFetch;
+      if (savedUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = savedUrl;
+      if (savedToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = savedToken;
+    }
+    return writes;
+  }
+
+  it('the marker-write observer sees the production writer (positive control)', async () => {
+    const writes = await withMarkerWriteObserver(() => markMcpEligibleUserInRedis('user_pro_123'));
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0][0][1], mcpEligibleUserKey('user_pro_123'));
+  });
+
+  it('viewing the consent card never writes the 30-day marker, even for an offer-eligible free user', async () => {
+    const { deps } = makeContextDeps({ getEntitlements: async () => FREE_ENT });
+    let body;
+    const writes = await withMarkerWriteObserver(async () => {
+      const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
+      assert.equal(res.status, 200);
+      body = await res.json();
+    });
+    assert.equal(body.mcp_offer_eligible, true);
+    assert.deepEqual(writes, []);
+  });
+
+  it('approving a free non-ChatGPT connection writes the marker', async () => {
+    const marked = [];
+    const { deps } = makeMintDeps({
+      getEntitlements: async () => FREE_ENT,
+      markMcpEligibleUser: async (uid) => { marked.push(uid); },
+    });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz' }), deps);
+    assert.equal(res.status, 200);
+    assert.deepEqual(marked, ['user_pro_123']);
+  });
+
+  it('a marker write failure never fails the approval', async () => {
+    const { deps } = makeMintDeps({
+      getEntitlements: async () => FREE_ENT,
+      markMcpEligibleUser: async () => { throw new Error('redis down'); },
+    });
+    const res = await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz' }), deps);
+    assert.equal(res.status, 200);
+  });
+
+  it('does not write the marker for paid, payment-failed, or ChatGPT approvals', async () => {
+    const markedPaid = [];
+    const paid = makeMintDeps({ markMcpEligibleUser: async (uid) => { markedPaid.push(uid); } });
+    assert.equal((await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz' }), paid.deps)).status, 200);
+    assert.deepEqual(markedPaid, []);
+
+    const markedFailed = [];
+    const failed = makeMintDeps({
+      getEntitlements: async () => FREE_PAYMENT_FAILED_ENT,
+      markMcpEligibleUser: async (uid) => { markedFailed.push(uid); },
+    });
+    assert.equal((await mintGrantHandler(makePostReq({ nonce: 'nonce_xyz' }), failed.deps)).status, 200);
+    assert.deepEqual(markedFailed, []);
+
+    const markedChatGpt = [];
+    const chatGpt = makeMintDeps({
+      getEntitlements: async () => FREE_ENT,
+      markMcpEligibleUser: async (uid) => { markedChatGpt.push(uid); },
+    });
+    for (const [k, v] of chatGptRedisEntries) chatGpt.redis.set(k, v);
+    assert.equal((await mintGrantHandler(makePostReq({ nonce: 'nonce_chatgpt' }), chatGpt.deps)).status, 200);
+    assert.deepEqual(markedChatGpt, []);
+  });
+
+  it('a refused approval (browser mismatch) writes no marker', async () => {
+    const marked = [];
+    const { deps } = makeMintDeps({
+      getEntitlements: async () => FREE_ENT,
+      markMcpEligibleUser: async (uid) => { marked.push(uid); },
+    });
+    const req = new Request('https://worldmonitor.app/api/internal/mcp-grant-mint', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer fake-jwt', cookie: `${OAUTH_BIND_COOKIE}=${'c'.repeat(43)}` },
+      body: JSON.stringify({ nonce: 'nonce_xyz' }),
+    });
+    const res = await mintGrantHandler(req, deps);
+    assert.equal(res.status, 403);
+    assert.deepEqual(marked, []);
   });
 });

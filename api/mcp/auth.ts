@@ -13,6 +13,7 @@ import { getClientRateLimitKey, hasCloudflareTransitProof } from '../_client-ip.
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../_sentry-edge.js';
 import { redisPipeline as rawRedisPipeline } from '../_upstash-json.js';
+import { markMcpEligibleUserInRedis } from '../_mcp-eligible-user';
 import { resolveAccountMcpBudget, resolveMcpBudget, type McpBudget } from './quota';
 import { checkBurst } from '../../server/_shared/api-key-rate-limit';
 import {
@@ -51,12 +52,10 @@ import {
   API_PLAN_REQUIRED_NEXT_STEP,
   API_PLAN_REQUIRED_NO_PRO_NEXT_STEP,
   HANDSHAKE_NO_ACCOUNT_NEXT_STEP,
-  MCP_ELIGIBLE_USER_TTL_SECONDS,
   PAYMENT_FAILED_MCP_MESSAGE,
   START_UPGRADE_NO_ACCOUNT_NEXT_STEP,
   SUBSCRIPTION_LAPSED_MESSAGE,
   buildMcpStructuredDenial,
-  mcpEligibleUserKey,
   type McpStaticDenialReason,
 } from './upgrade';
 import { relayApiStarterSwitchPreview, relayMcpCheckout } from './checkout';
@@ -208,26 +207,6 @@ export async function buildAuthHeaders(
     secret,
   });
   return buildInternalMcpHeaders(signed);
-}
-
-const MCP_ELIGIBLE_USER_WRITE_TIMEOUT_MS = 400;
-
-/**
- * Best-effort unprefixed Redis write (`mcp:eligible-user:<userId>`, 30d TTL)
- * with a bounded 400ms timeout so warm `/mcp-upgrade` clicks never race
- * background `waitUntil` flushes and Redis hiccups never stall refusals.
- */
-export async function markMcpEligibleUserInRedis(userId: string): Promise<void> {
-  if (!userId || !process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return;
-  try {
-    await rawRedisPipeline(
-      [['SET', mcpEligibleUserKey(userId), '1', 'EX', String(MCP_ELIGIBLE_USER_TTL_SECONDS)]],
-      MCP_ELIGIBLE_USER_WRITE_TIMEOUT_MS,
-      true,
-    );
-  } catch {
-    // Best-effort eligibility hint only.
-  }
 }
 
 export const PRODUCTION_DEPS: McpHandlerDeps = {

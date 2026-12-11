@@ -71,6 +71,18 @@ export const MCP_CHECKOUT_PLANS: readonly string[] = PLANS
   .filter((plan) => plan.selfServe && plan.currentForCheckout)
   .map((plan) => plan.planKey);
 
+// Only the API tiers carry `apiAccess` (convex/config/productCatalog.ts);
+// every Pro plan, the MCP-only Pro price included, refuses a `wm_` key.
+const API_ACCESS_TIER_GROUPS: ReadonlySet<string> = new Set(['api_starter', 'api_business']);
+
+/**
+ * The checkout plans a `wm_` API-key caller may buy: an API-tier plan keeps
+ * their key working, any other plan would lock it out on the next call.
+ */
+export const API_KEY_CHECKOUT_PLANS: readonly string[] = PLANS
+  .filter((plan) => plan.selfServe && plan.currentForCheckout && API_ACCESS_TIER_GROUPS.has(plan.tierGroup))
+  .map((plan) => plan.planKey);
+
 /** Dodo product id for a checkout plan, or undefined when it is not sold. */
 export function checkoutProductIdForPlan(plan: string): string | undefined {
   if (!MCP_CHECKOUT_PLANS.includes(plan)) return undefined;
