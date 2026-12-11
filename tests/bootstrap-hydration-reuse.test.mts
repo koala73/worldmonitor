@@ -743,6 +743,49 @@ describe('bootstrap hydration reuse (#7048)', () => {
     );
   });
 
+  it('sanctionsPressure: a failed retry after partial SEMA hydration keeps the shown result', async () => {
+    // Boot runs a full and a viewport load pass. The first consumes the
+    // hydrated copy; partial SEMA data keeps the breaker cold, so the second
+    // refetches. When that refetch throws (DebugBear mobile run 93447160:
+    // "TypeError: Failed to fetch"), the panel, map layer and signal
+    // aggregator must keep what they already show instead of an empty result,
+    // and the absorbed failure must not log a console error.
+    const partial = {
+      entries: [{
+        id: 'sdn-kept', name: 'Kept entry', entityType: 'ENTITY', countryCodes: [],
+        countryNames: [], programs: [], sourceLists: [], effectiveAt: 0, isNew: false, note: '',
+      }],
+      countries: [], programs: [], totalCount: 1, sdnCount: 1, consolidatedCount: 0,
+      semaCount: 5823, semaError: 'SEMA_INVALID_RECORD', newEntryCount: 0, vesselCount: 0,
+      aircraftCount: 0, fetchedAt: 1, datasetDate: 1,
+    };
+    const requests = bootstrapStub({ sanctionsPressure: partial });
+    await harness.fetchBootstrapData();
+    const hydrated = await harness.fetchSanctionsPressure();
+
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      requests.push(String(input));
+      throw new TypeError('Failed to fetch');
+    }) as typeof fetch;
+    const errors: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => { errors.push(args.map(String).join(' ')); };
+    let retried;
+    try {
+      retried = await harness.fetchSanctionsPressure();
+    } finally {
+      console.error = originalError;
+    }
+
+    assert.equal(
+      requests.filter((url) => url.includes('keys=sanctionsPressure')).length,
+      1,
+      'the retry still goes to the network (partial data keeps recovery attempts)',
+    );
+    assert.strictEqual(retried, hydrated, 'a thrown retry must return the result already shown');
+    assert.deepEqual(errors, [], 'an absorbed retry failure must not log a console error');
+  });
+
   it('sanctionsPressure: accepted hydration reaches callers and warms the anonymous path', async () => {
     // hasPremiumAccess() is stubbed false (see the build plugin), so this pins
     // the anonymous branch used by ordinary visitors.
