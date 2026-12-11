@@ -531,7 +531,7 @@
     "ukmtoIncidents": "Инциденти на UKMTO",
     "reservoirLevels": "Стратегически водни нива",
     "gridDisruptionClock": "Часовник на прекъсванията в електрозахранването в щатите на САЩ",
-    "ukraineSirens": "Ukraine Sirens"
+    "ukraineSirens": "Украински сирени"
   },
   "commands": {
     "prefixes": {
@@ -3495,16 +3495,16 @@
       "loadFailed": "Конструкторът на уиджети не можа да бъде отворен. Презаредете страницата и опитайте отново."
     },
     "ukraineSirens": {
-      "checking": "Checking Ukraine air-raid alerts...",
-      "noAlerts": "No active alerts across {{total}} monitored regions",
-      "unavailable": "Siren feed unavailable",
-      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
-      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
-      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
-      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
-      "clearing": "clearing",
-      "justNow": "just now",
-      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+      "checking": "Проверка на украински въздушни тревоги...",
+      "noAlerts": "Няма активни тревоги в {{total}} наблюдавани региона",
+      "unavailable": "Източникът на сирени е недостъпен",
+      "reasonStale": "Времевата мeтка на източника е по-стара от 10 минути — не показва потвърждение за отмяна.",
+      "reasonFrozen": "Източникът на тревоги изглежда замръзнал (няма нови активни тревоги повече от 24 часа).",
+      "reasonOffline": "Не мога да се свържа с源 на украински въздушни тревоги.",
+      "activeSirens": "{{count}} от {{total}} региона под въздушна тревога",
+      "clearing": "отмяна",
+      "justNow": "току що",
+      "infoTooltip": "<strong>Украински сирени</strong><br>Украински въздушни тревоги по област чрез Ubilling Aerial Alerts, проверявани всеки 15 секунди.<br><br>Изключени са постоянни тревоги от 2022 г. (Луганска област, Севастопол, Крим) и задържат отменени тревоги за 90 секунди, за да се предотврати мигане."
     }
   },
   "popups": {
@@ -4890,8 +4890,8 @@
       "orefSirens2": "Карта на зоните на сирените с класификация на заплахите",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks",
-      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
-      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
+      "ukraineSirens1": "Украински въздушни тревоги по област в реално време",
+      "ukraineSirens2": "Киевски източник, съсредоточен върху DST, със защита от остарелост и замръзване на източника"
     }
   },
   "auth": {

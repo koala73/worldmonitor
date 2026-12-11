@@ -529,7 +529,7 @@
     "ukmtoIncidents": "เหตุการณ์ UKMTO",
     "reservoirLevels": "ระดับน้ำเชิงยุทธศาสตร์",
     "gridDisruptionClock": "นาฬิกาติดตามไฟฟ้าดับในรัฐต่าง ๆ ของสหรัฐฯ",
-    "ukraineSirens": "Ukraine Sirens"
+    "ukraineSirens": "เสียงไซเรนยูเครน"
   },
   "commands": {
     "prefixes": {
@@ -3466,16 +3466,16 @@
       "loadFailed": "ไม่สามารถเปิดเครื่องมือสร้างวิดเจ็ตได้ โปรดโหลดหน้านี้ใหม่แล้วลองอีกครั้ง"
     },
     "ukraineSirens": {
-      "checking": "Checking Ukraine air-raid alerts...",
-      "noAlerts": "No active alerts across {{total}} monitored regions",
-      "unavailable": "Siren feed unavailable",
-      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
-      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
-      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
-      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
-      "clearing": "clearing",
-      "justNow": "just now",
-      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+      "checking": "กำลังตรวจสอบการเตือนการโจมตีทางอากาศของยูเครน...",
+      "noAlerts": "ไม่มีการเตือนที่ใช้งานอยู่ในบริเวณที่มีการติดตามจำนวน {{total}} แห่ง",
+      "unavailable": "ฟีดไซเรนไม่พร้อมใช้งาน",
+      "reasonStale": "แสตมป์เวลาของฟีดต้นน้ำมีอายุเกิน 10 นาที — ไม่แสดงการยกเลิกการเตือน",
+      "reasonFrozen": "ฟีดการเตือนต้นน้ำดูเหมือนว่าหยุดชะงัก (ไม่มีการเตือนที่ใช้งานอยู่ใหม่เป็นเวลามากกว่า 24 ชั่วโมง)",
+      "reasonOffline": "ไม่สามารถเข้าถึงฟีดการเตือนการโจมตีทางอากาศของยูเครน",
+      "activeSirens": "{{count}} จาก {{total}} บริเวณอยู่ภายใต้การเตือนการโจมตีทางอากาศ",
+      "clearing": "กำลังยกเลิกการเตือน",
+      "justNow": "เมื่อสักครู่นี้",
+      "infoTooltip": "<strong>เสียงไซเรนยูเครน</strong><br>การเตือนการโจมตีทางอากาศของยูเครนต่อ oblast ผ่าน Ubilling Aerial Alerts โดยตรวจสอบทุก 15 วินาที<br><br>ไม่รวมการเตือนที่ตั้งไว้ตั้งแต่ปี 2022 (จังหวัด Luhansk, Sevastopol, Crimea) และเก็บการเตือนที่ยกเลิกไว้เป็นเวลา 90 วินาทีเพื่อป้องกันการกระพริบ"
     }
   },
   "popups": {
@@ -4860,8 +4860,8 @@
       "orefSirens2": "การแมปโซนไซเรนพร้อมการจำแนกภัยคุกคาม",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks",
-      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
-      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
+      "ukraineSirens1": "การเตือนการโจมตีทางอากาศของยูเครนแบบเรียลไทม์ต่อ oblast",
+      "ukraineSirens2": "ฟีด Kyiv ที่รองรับ DST พร้อมการป้องกันความล้าสมัยและต้นน้ำหยุดชะงัก"
     }
   },
   "auth": {

@@ -539,7 +539,7 @@
     "ukmtoIncidents": "حوادث UKMTO",
     "reservoirLevels": "مستويات المياه الاستراتيجية",
     "gridDisruptionClock": "ساعة انقطاعات الكهرباء في الولايات الأمريكية",
-    "ukraineSirens": "Ukraine Sirens"
+    "ukraineSirens": "صفارات الإنذار الأوكرانية"
   },
   "commands": {
     "prefixes": {
@@ -3611,16 +3611,16 @@
       "loadFailed": "تعذر فتح منشئ الأدوات. أعد تحميل الصفحة وحاول مرة أخرى."
     },
     "ukraineSirens": {
-      "checking": "Checking Ukraine air-raid alerts...",
-      "noAlerts": "No active alerts across {{total}} monitored regions",
-      "unavailable": "Siren feed unavailable",
-      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
-      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
-      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
-      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
-      "clearing": "clearing",
-      "justNow": "just now",
-      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+      "checking": "جاري التحقق من تنبيهات الغارات الجوية الأوكرانية...",
+      "noAlerts": "لا توجد تنبيهات نشطة عبر {{total}} منطقة مراقبة",
+      "unavailable": "خدمة صفارات الإنذار غير متاحة",
+      "reasonStale": "طابع زمني للخدمة المصدر أقدم من 10 دقائق — لا يتم عرض الوضوح.",
+      "reasonFrozen": "خدمة تنبيهات المصدر يبدو أنها متوقفة (لا توجد تنبيهات نشطة جديدة منذ أكثر من 24 ساعة).",
+      "reasonOffline": "تعذر الوصول إلى خدمة تنبيهات الغارات الجوية الأوكرانية.",
+      "activeSirens": "{{count}} من {{total}} منطقة تحت تنبيهات غارات جوية",
+      "clearing": "جاري الإلغاء",
+      "justNow": "منذ قليل",
+      "infoTooltip": "<strong>صفارات الإنذار الأوكرانية</strong><br>تنبيهات غارات جوية أوكرانية حسب الأوبلاست عبر Ubilling Aerial Alerts، تُفحص كل 15 ثانية.<br><br>يستثني التنبيهات الثابتة المستمرة لعام 2022 (أوبلاست لوهانسك وسيفاستوبول وقرم) ويحتفظ بالتنبيهات الملغاة لمدة 90 ثانية لمنع الوميض."
     }
   },
   "popups": {
@@ -5010,8 +5010,8 @@
       "orefSirens2": "خريطة مناطق الإنذار مع تصنيف التهديدات",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks",
-      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
-      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
+      "ukraineSirens1": "تنبيهات غارات جوية أوكرانية فورية حسب الأوبلاست",
+      "ukraineSirens2": "خدمة كييف مع دعم التوقيت الصيفي وحماية الكشف عن عدم التحديث والخدمات المتوقفة"
     }
   },
   "auth": {

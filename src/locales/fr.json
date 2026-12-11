@@ -533,7 +533,7 @@
     "ukmtoIncidents": "Incidents UKMTO",
     "reservoirLevels": "Niveaux d’eau stratégiques",
     "gridDisruptionClock": "Horloge des coupures de courant dans les États américains",
-    "ukraineSirens": "Ukraine Sirens"
+    "ukraineSirens": "Sirènes d'Ukraine"
   },
   "commands": {
     "prefixes": {
@@ -3524,16 +3524,16 @@
       "loadFailed": "Impossible d’ouvrir le Générateur de Widget. Rechargez la page et réessayez."
     },
     "ukraineSirens": {
-      "checking": "Checking Ukraine air-raid alerts...",
-      "noAlerts": "No active alerts across {{total}} monitored regions",
-      "unavailable": "Siren feed unavailable",
-      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
-      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
-      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
-      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
-      "clearing": "clearing",
-      "justNow": "just now",
-      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+      "checking": "Vérification des alertes aériennes ukrainiennes...",
+      "noAlerts": "Aucune alerte active dans {{total}} régions surveillées",
+      "unavailable": "Flux de sirènes indisponible",
+      "reasonStale": "Le flux amont a un horodatage antérieur à 10 minutes — pas d'affichage du tout-clair.",
+      "reasonFrozen": "Le flux d'alertes amont semble figé (aucune nouvelle alerte active depuis plus de 24 heures).",
+      "reasonOffline": "Impossible d'accéder au flux d'alertes aériennes ukrainiennes.",
+      "activeSirens": "{{count}} sur {{total}} régions en alerte aérienne",
+      "clearing": "levée",
+      "justNow": "à l'instant",
+      "infoTooltip": "<strong>Sirènes d'Ukraine</strong><br>Alertes aériennes ukrainiennes par oblast via Ubilling Aerial Alerts, interrogées toutes les 15 secondes.<br><br>Exclut les alertes permanentes de 2022 (oblast de Louhansk, Sébastopol, Crimée) et conserve les alertes levées pendant 90 secondes pour éviter les scintillements."
     }
   },
   "popups": {
@@ -4920,8 +4920,8 @@
       "orefSirens2": "Cartographie des zones de sirène avec classification des menaces",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks",
-      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
-      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
+      "ukraineSirens1": "Alertes aériennes ukrainiennes en temps réel par oblast",
+      "ukraineSirens2": "Flux de Kyiv adapté à l'heure d'été avec garde contre l'obsolescence et les fluxs figés"
     }
   },
   "auth": {

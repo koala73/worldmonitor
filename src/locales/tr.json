@@ -531,7 +531,7 @@
     "ukmtoIncidents": "UKMTO olayları",
     "reservoirLevels": "Stratejik Su Seviyeleri",
     "gridDisruptionClock": "ABD eyaletlerinde elektrik kesintisi saati",
-    "ukraineSirens": "Ukraine Sirens"
+    "ukraineSirens": "Ukrayna Sirenleri"
   },
   "commands": {
     "prefixes": {
@@ -3495,16 +3495,16 @@
       "loadFailed": "Widget Oluşturucu açılamadı. Sayfayı yenileyip tekrar deneyin."
     },
     "ukraineSirens": {
-      "checking": "Checking Ukraine air-raid alerts...",
-      "noAlerts": "No active alerts across {{total}} monitored regions",
-      "unavailable": "Siren feed unavailable",
-      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
-      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
-      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
-      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
-      "clearing": "clearing",
-      "justNow": "just now",
-      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+      "checking": "Ukrayna hava saldırısı uyarıları kontrol ediliyor...",
+      "noAlerts": "{{total}} izlenen bölgede aktif uyarı yok",
+      "unavailable": "Siren beslemesi kullanılamıyor",
+      "reasonStale": "Upstream beslemesinin zaman damgası 10 dakikadan eski — temizlik durumu gösterilmiyor.",
+      "reasonFrozen": "Upstream uyarı beslemesi donmuş görünüyor (24 saatten fazla yeni aktif uyarı yok).",
+      "reasonOffline": "Ukrayna hava saldırısı uyarısı beslemesine ulaşılamıyor.",
+      "activeSirens": "{{total}} bölgeden {{count}} tanesi hava saldırısı uyarısı altında",
+      "clearing": "temizleniyor",
+      "justNow": "az önce",
+      "infoTooltip": "<strong>Ukrayna Sirenleri</strong><br>Ubilling Aerial Alerts aracılığıyla oblast başına Ukrayna hava saldırısı uyarıları, her 15 saniyede bir kontrol edilir.<br><br>2022'nin sürekli durma uyarılarını hariç tutar (Luhansk oblastı, Sevastopol, Kırım) ve temizlenmiş uyarıları titreşimi önlemek için 90 saniye bekletir."
     }
   },
   "popups": {
@@ -4890,8 +4890,8 @@
       "orefSirens2": "Tehdit sınıflandırması ile siren bölgesi haritalaması",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks",
-      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
-      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
+      "ukraineSirens1": "Gerçek zamanlı oblast başına Ukrayna hava saldırısı uyarıları",
+      "ukraineSirens2": "DST'ye duyarlı Kyiv beslemesi eski veri ve donmuş upstream korumaları ile"
     }
   },
   "auth": {

@@ -12,10 +12,27 @@ const active = entries.filter((entry) => entry.observed === true
   && entry.catalogActive !== false
   && (entry.status === 'reviewed' || entry.status === 'terms-review'));
 // Rows are positional arrays in `fields` order: repeating the key names on
-// every row costs about 1 KB gzip in the MCP Edge bundle.
-const providers = active.map((entry) => fields.map((field) => entry[field]));
+// every row costs about 1 KB gzip in the MCP Edge bundle. Omit `provider`
+// when it equals `host` and intern repeated `license` strings to keep the
+// Edge bundle under its 1 MiB ceiling.
+const licenseCounts = new Map();
+for (const entry of active) {
+  licenseCounts.set(entry.license, (licenseCounts.get(entry.license) || 0) + 1);
+}
+const licenses = [...licenseCounts.entries()]
+  .filter(([, count]) => count > 1)
+  .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  .map(([text]) => text);
+const licenseIndex = new Map(licenses.map((text, idx) => [text, idx]));
+const providers = active.map((entry) => [
+  entry.host,
+  entry.provider === entry.host ? '' : entry.provider,
+  entry.kind,
+  entry.status,
+  licenseIndex.has(entry.license) ? licenseIndex.get(entry.license) : entry.license,
+]);
 const excludedProviderCount = entries.filter((entry) => entry.status === 'excluded').length;
-const expected = `${JSON.stringify({ providers, excludedProviderCount })}\n`;
+const expected = `${JSON.stringify({ licenses, providers, excludedProviderCount })}\n`;
 if (process.argv.includes('--check')) {
   let actual;
   try { actual = readFileSync(output, 'utf8'); } catch (error) {

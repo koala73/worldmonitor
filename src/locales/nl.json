@@ -112,7 +112,7 @@
     "ukmtoIncidents": "UKMTO-incidenten",
     "reservoirLevels": "Strategische waterstanden",
     "gridDisruptionClock": "Klok voor stroomstoringen in Amerikaanse staten",
-    "ukraineSirens": "Ukraine Sirens"
+    "ukraineSirens": "Oekraïense sirenes"
   },
   "commands": {
     "prefixes": {
@@ -3076,16 +3076,16 @@
       "loadFailed": "De Widgetbouwer kon niet worden geopend. Laad de pagina opnieuw en probeer het nog eens."
     },
     "ukraineSirens": {
-      "checking": "Checking Ukraine air-raid alerts...",
-      "noAlerts": "No active alerts across {{total}} monitored regions",
-      "unavailable": "Siren feed unavailable",
-      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
-      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
-      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
-      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
-      "clearing": "clearing",
-      "justNow": "just now",
-      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+      "checking": "Oekraïense luchtalarmalarmeringen controleren...",
+      "noAlerts": "Geen actieve alarmeringen in {{total}} gemonitorde regio's",
+      "unavailable": "Sirenefeed niet beschikbaar",
+      "reasonStale": "Upstream feed timestamp is ouder dan 10 minuten — alarmering niet weergegeven.",
+      "reasonFrozen": "Upstream alarmfeed lijkt vastgelopen (geen nieuwe actieve alarmeringen in meer dan 24 uur).",
+      "reasonOffline": "Kan het Oekraïense luchtalarmfeed niet bereiken.",
+      "activeSirens": "{{count}} van {{total}} regio's onder luchtalarm",
+      "clearing": "aan het helderen",
+      "justNow": "zojuist",
+      "infoTooltip": "<strong>Oekraïense sirenes</strong><br>Luchtalarmalarmeringen per oblast in Oekraïne via Ubilling Aerial Alerts, gepeild om de 15 seconden.<br><br>Sluit voortdurende standaardalarmeringen uit 2022 uit (Loehansk oblast, Sebastopol, Krim) en houdt gewiste alarmeringen 90 seconden aan om te voorkomen dat het flikkert."
     }
   },
   "popups": {
@@ -4890,8 +4890,8 @@
       "orefSirens2": "Sirènezone-mapping met dreiging classificatie",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks",
-      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
-      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
+      "ukraineSirens1": "Real-time luchtalarmalarmeringen per oblast in Oekraïne",
+      "ukraineSirens2": "DST-bewuste Kyiv-feed met verouderingsbeveiliging en bevroren upstream-beveiligingen"
     }
   },
   "auth": {

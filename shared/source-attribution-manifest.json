@@ -15224,8 +15224,8 @@
       "provider": "ubilling.net.ua",
       "kind": "structured",
       "observed": true,
-      "license": "Free public JSON aggregator (up to 2 req/s); commercial-use terms confirmed under #12363.",
-      "attribution": "Credit Ubilling Aerial Alerts (https://ubilling.net.ua/aerialalerts/).",
+      "license": "Free public JSON (<=2 req/s); commercial use confirmed (#12363).",
+      "attribution": "Ubilling Aerial Alerts (https://ubilling.net.ua/aerialalerts/)",
       "status": "reviewed",
       "references": [
         {

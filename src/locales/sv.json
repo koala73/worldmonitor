@@ -112,7 +112,7 @@
     "ukmtoIncidents": "UKMTO-incidenter",
     "reservoirLevels": "Strategiska vattennivåer",
     "gridDisruptionClock": "Klocka för elavbrott i USA:s delstater",
-    "ukraineSirens": "Ukraine Sirens"
+    "ukraineSirens": "Ukraine-sirener"
   },
   "commands": {
     "prefixes": {
@@ -3076,16 +3076,16 @@
       "loadFailed": "Det gick inte att öppna Widgetbyggaren. Ladda om sidan och försök igen."
     },
     "ukraineSirens": {
-      "checking": "Checking Ukraine air-raid alerts...",
-      "noAlerts": "No active alerts across {{total}} monitored regions",
-      "unavailable": "Siren feed unavailable",
-      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
-      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
-      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
-      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
-      "clearing": "clearing",
-      "justNow": "just now",
-      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+      "checking": "Kontrollerar Ukrainas luftvarningsalarm...",
+      "noAlerts": "Inga aktiva alarm i {{total}} övervakade regioner",
+      "unavailable": "Sirené matning otillgänglig",
+      "reasonStale": "Uppströmmatningens tidsstämpel är äldre än 10 minuter — visar inte all-clear.",
+      "reasonFrozen": "Uppströms alarmmating verkar frusen (inga nya aktiva alarm på över 24 timmar).",
+      "reasonOffline": "Kan inte nå Ukrainas luftvarningsalarmmatning.",
+      "activeSirens": "{{count}} av {{total}} regioner under luftvarningsalarm",
+      "clearing": "avlysning",
+      "justNow": "just nu",
+      "infoTooltip": "<strong>Ukraine Sirener</strong><br>Ukrainska luftvarningsalarm per oblast via Ubilling Aerial Alerts, kontrollade var 15:e sekund.<br><br>Utesluter kontinuerliga standing alerts från 2022 (Luhansk oblast, Sevastopol, Krim) och behåller avklarade alarm i 90 sekunder för att förhindra flimmer."
     }
   },
   "popups": {
@@ -4890,8 +4890,8 @@
       "orefSirens2": "Sirenzoner med hotklassificering",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks",
-      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
-      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
+      "ukraineSirens1": "Realtidsvarningar för ukrainska luftvarningsalarm per oblast",
+      "ukraineSirens2": "DST-medveten Kyiv-matning med staleness & frozen-upstream-skydd"
     }
   },
   "auth": {

@@ -600,7 +600,7 @@
     "ukmtoIncidents": "Matukio ya UKMTO",
     "reservoirLevels": "Viwango vya Kimkakati vya Maji",
     "gridDisruptionClock": "Saa ya kukatika kwa umeme katika majimbo ya Marekani",
-    "ukraineSirens": "Ukraine Sirens"
+    "ukraineSirens": "Sireni za Ukraine"
   },
   "commands": {
     "prefixes": {
@@ -3564,16 +3564,16 @@
       "loadFailed": "Haikuweza kufungua Mjenzi wa Wijeti. Pakia upya ukurasa na jaribu tena."
     },
     "ukraineSirens": {
-      "checking": "Checking Ukraine air-raid alerts...",
-      "noAlerts": "No active alerts across {{total}} monitored regions",
-      "unavailable": "Siren feed unavailable",
-      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
-      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
-      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
-      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
-      "clearing": "clearing",
-      "justNow": "just now",
-      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+      "checking": "Kugundua onyo za shambulio la hewa huko Ukraine...",
+      "noAlerts": "Hakuna onyo za kazi katika {{total}} mikoa iliyokaguliwa",
+      "unavailable": "Mtiririko wa sireni haupatikani",
+      "reasonStale": "Muhuri wa wakati wa mtiririko wa juu ni zaidi ya dakika 10 iliyopita — hauonyeshi kusafishwa kabisa.",
+      "reasonFrozen": "Mtiririko wa onyo wa juu unakabiliwa kuwa umeganda (hakuna onyo mpya za kazi katika masaa zaidi ya 24).",
+      "reasonOffline": "Haiwezi kufikia mtiririko wa onyo ya shambulio la hewa la Ukraine.",
+      "activeSirens": "{{count}} ya {{total}} mikoa chini ya onyo ya shambulio la hewa",
+      "clearing": "kusafisha",
+      "justNow": "sasa tu",
+      "infoTooltip": "<strong>Sireni za Ukraine</strong><br>Onyo za shambulio la hewa za kila oblast ya Ukraine kupitia Ubilling Aerial Alerts, inayosurvey kila sekunde 15.<br><br>Inajumuisha onyo za kusimama kutoka 2022 (oblast ya Luhansk, Sevastopol, Crimea) na kuandika onyo zilizosafishwa kwa sekunde 90 ili kulingana na kufa kwa haraka."
     }
   },
   "popups": {
@@ -4884,8 +4884,8 @@
       "orefSirens2": "Ramani ya eneo la king'ora na uainishaji wa vitisho",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks",
-      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
-      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
+      "ukraineSirens1": "Onyo za shambulio la hewa za kila oblast za Ukraine wakati halisi",
+      "ukraineSirens2": "Mtiririko wa Kyiv wenye kutambua DST na wanafu wa kuzeeka na juu iliyoganda"
     }
   },
   "contextMenu": {

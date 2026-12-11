@@ -600,7 +600,7 @@
     "ukmtoIncidents": "UKMTO घटनाएँ",
     "reservoirLevels": "रणनीतिक जल स्तर",
     "gridDisruptionClock": "अमेरिकी राज्यों में बिजली कटौती की घड़ी",
-    "ukraineSirens": "Ukraine Sirens"
+    "ukraineSirens": "यूक्रेन सायरन"
   },
   "commands": {
     "prefixes": {
@@ -3564,16 +3564,16 @@
       "loadFailed": "विजेट बिल्डर खोला नहीं जा सका. पृष्ठ को पुनः लोड करें और फिर से प्रयास करें."
     },
     "ukraineSirens": {
-      "checking": "Checking Ukraine air-raid alerts...",
-      "noAlerts": "No active alerts across {{total}} monitored regions",
-      "unavailable": "Siren feed unavailable",
-      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
-      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
-      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
-      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
-      "clearing": "clearing",
-      "justNow": "just now",
-      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+      "checking": "यूक्रेन वायु-हमले की सतर्कता जांच की जा रही है...",
+      "noAlerts": "{{total}} निगरानी क्षेत्रों में कोई सक्रिय सतर्कता नहीं",
+      "unavailable": "सायरन फीड उपलब्ध नहीं है",
+      "reasonStale": "अपस्ट्रीम फीड टाइमस्टैम्प 10 मिनट से पुराना है — सभी-स्पष्ट नहीं दिखा रहे हैं।",
+      "reasonFrozen": "अपस्ट्रीम सतर्कता फीड स्थिर प्रतीत होता है (24 घंटे से अधिक में कोई नई सक्रिय सतर्कता नहीं)।",
+      "reasonOffline": "यूक्रेन वायु-हमले की सतर्कता फीड तक पहुंच में असमर्थ।",
+      "activeSirens": "{{total}} क्षेत्रों में से {{count}} वायु-हमले की सतर्कता के तहत",
+      "clearing": "स्पष्ट हो रहा है",
+      "justNow": "अभी-अभी",
+      "infoTooltip": "<strong>यूक्रेन सायरन</strong><br>Ubilling Aerial Alerts के माध्यम से प्रति-ओब्लास्ट यूक्रेनी वायु-हमले की सतर्कता, हर 15 सेकंड में पोल की जाती है।<br><br>2022 की निरंतर स्टैंडिंग सतर्कताओं (लुहांस्क ओब्लास्ट, सेवास्तोपोल, क्रीमिया) को छोड़ता है और चमकना रोकने के लिए स्पष्ट सतर्कताओं को 90 सेकंड के लिए रखता है।"
     }
   },
   "popups": {
@@ -4884,8 +4884,8 @@
       "orefSirens2": "सायरन क्षेत्र का नक्शा और खतरे की श्रेणीकरण",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks",
-      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
-      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
+      "ukraineSirens1": "रीयल-टाइम प्रति-ओब्लास्ट यूक्रेनी वायु-हमले की सतर्कता",
+      "ukraineSirens2": "DST-जागरूक कीव फीड स्टेलनेस और फ्रोजन-अपस्ट्रीम सुरक्षा के साथ"
     }
   },
   "contextMenu": {

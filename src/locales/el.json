@@ -531,7 +531,7 @@
     "ukmtoIncidents": "Συμβάντα UKMTO",
     "reservoirLevels": "Στρατηγικές στάθμες υδάτων",
     "gridDisruptionClock": "Χρονόμετρο διακοπών ρεύματος στις πολιτείες των ΗΠΑ",
-    "ukraineSirens": "Ukraine Sirens"
+    "ukraineSirens": "Σειρήνες Ουκρανίας"
   },
   "commands": {
     "prefixes": {
@@ -3495,16 +3495,16 @@
       "loadFailed": "Δεν ήταν δυνατή η εκκίνηση του Δημιουργού Widget. Φορτώστε ξανά τη σελίδα και δοκιμάστε ξανά."
     },
     "ukraineSirens": {
-      "checking": "Checking Ukraine air-raid alerts...",
-      "noAlerts": "No active alerts across {{total}} monitored regions",
-      "unavailable": "Siren feed unavailable",
-      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
-      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
-      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
-      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
-      "clearing": "clearing",
-      "justNow": "just now",
-      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+      "checking": "Έλεγχος ειδοποιήσεων αερομαχίας Ουκρανίας...",
+      "noAlerts": "Καμία ενεργή ειδοποίηση σε {{total}} παρακολουθούμενες περιοχές",
+      "unavailable": "Η τροφοδοσία σειρήνων δεν είναι διαθέσιμη",
+      "reasonStale": "Το χρονόσημο της ανάντι τροφοδοσίας είναι παλαιότερο από 10 λεπτά — δεν εμφανίζεται κατάσταση ασφαλείας.",
+      "reasonFrozen": "Η ανάντι τροφοδοσία ειδοποιήσεων φαίνεται να είναι παγωμένη (καμία νέα ενεργή ειδοποίηση για περισσότερες από 24 ώρες).",
+      "reasonOffline": "Δεν είναι δυνατή η πρόσβαση στη τροφοδοσία ειδοποιήσεων αερομαχίας Ουκρανίας.",
+      "activeSirens": "{{count}} από {{total}} περιοχές υπό συναγερμό αερομαχίας",
+      "clearing": "διακοπή",
+      "justNow": "μόλις τώρα",
+      "infoTooltip": "<strong>Σειρήνες Ουκρανίας</strong><br>Ειδοποιήσεις αερομαχίας ανά περιφέρεια Ουκρανίας μέσω Ubilling Aerial Alerts, ελεγχόμενες κάθε 15 δευτερόλεπτα.<br><br>Εξαιρούνται οι συνεχείς στάσιμες ειδοποιήσεις του 2022 (περιφέρεια Λουχάνσκ, Σεβαστούπολη, Κριμαία) και διατηρούνται οι διακοπείσες ειδοποιήσεις για 90 δευτερόλεπτα για την αποφυγή αναβοσβησίματος."
     }
   },
   "popups": {
@@ -4890,8 +4890,8 @@
       "orefSirens2": "Χαρτογραφία ζωνών σειρήνας με ταξινόμηση απειλών",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks",
-      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
-      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
+      "ukraineSirens1": "Ειδοποιήσεις αερομαχίας Ουκρανίας σε πραγματικό χρόνο ανά περιφέρεια",
+      "ukraineSirens2": "Τροφοδοσία Κιέβου με ευαισθησία ώρας θερινής ώρας και προστασία παλαιότητας & παγωμένης ανάντι"
     }
   },
   "auth": {

@@ -600,7 +600,7 @@
     "ukmtoIncidents": "UKMTO-események",
     "reservoirLevels": "Stratégiai vízszintek",
     "gridDisruptionClock": "Áramkimaradások időmérője az USA államaiban",
-    "ukraineSirens": "Ukraine Sirens"
+    "ukraineSirens": "Ukrajna szirénái"
   },
   "commands": {
     "prefixes": {
@@ -3564,16 +3564,16 @@
       "loadFailed": "A Widget szerkesztőt nem sikerült megnyitni. Töltsd újra az oldalt, és próbáld újra."
     },
     "ukraineSirens": {
-      "checking": "Checking Ukraine air-raid alerts...",
-      "noAlerts": "No active alerts across {{total}} monitored regions",
-      "unavailable": "Siren feed unavailable",
-      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
-      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
-      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
-      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
-      "clearing": "clearing",
-      "justNow": "just now",
-      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+      "checking": "Ukrajnai légirtvény-riasztások ellenőrzése...",
+      "noAlerts": "Nincsenek aktív riasztások a {{total}} megfigyelésben lévő régióban",
+      "unavailable": "Szirénafeed nem elérhető",
+      "reasonStale": "A felsőbb szintű feed időbélyege 10 percnél régebbi — az all-clear nem jelenik meg.",
+      "reasonFrozen": "A felsőbb szintű riasztási feed megrekedtnek tűnik (nincs új aktív riasztás több mint 24 órája).",
+      "reasonOffline": "Nem lehet elérni az Ukrajnai légirtvény-riasztási feedet.",
+      "activeSirens": "{{count}} a {{total}} régióból légirtvény-riasztás alatt",
+      "clearing": "tisztítás",
+      "justNow": "éppen most",
+      "infoTooltip": "<strong>Ukrajna szirénái</strong><br>Oblaszszintű ukrajnai légirtvény-riasztások az Ubilling Aerial Alerts szolgáltatáson keresztül, 15 másodpercenként lekérdezve.<br><br>Kizárja a 2022-es állandó riasztásokat (Luhanszk obласzt, Szevasztopol, Krím) és 90 másodpercig megtartja a törölt riasztásokat a villogás megelőzésére."
     }
   },
   "popups": {
@@ -4884,8 +4884,8 @@
       "orefSirens2": "Szirénazóna térképezése veszélyforrás besorolással",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks",
-      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
-      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
+      "ukraineSirens1": "Valós idejű oblaszszintű ukrajnai légirtvény-riasztások",
+      "ukraineSirens2": "DST-kompatibilis Kijev feed elavulás- és befagyott-felsőszint védelmekkel"
     }
   },
   "contextMenu": {

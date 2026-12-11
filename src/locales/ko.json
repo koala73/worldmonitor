@@ -529,7 +529,7 @@
     "ukmtoIncidents": "UKMTO 사건",
     "reservoirLevels": "전략 수위",
     "gridDisruptionClock": "미국 주별 전력망 정전 현황",
-    "ukraineSirens": "Ukraine Sirens"
+    "ukraineSirens": "우크라이나 사이렌"
   },
   "commands": {
     "prefixes": {
@@ -3466,16 +3466,16 @@
       "loadFailed": "위젯 빌더를 열지 못했습니다. 페이지를 새로고침한 후 다시 시도해 주세요."
     },
     "ukraineSirens": {
-      "checking": "Checking Ukraine air-raid alerts...",
-      "noAlerts": "No active alerts across {{total}} monitored regions",
-      "unavailable": "Siren feed unavailable",
-      "reasonStale": "Upstream feed timestamp is older than 10 minutes — not showing all-clear.",
-      "reasonFrozen": "Upstream alert feed appears frozen (no new active alerts in over 24 hours).",
-      "reasonOffline": "Unable to reach the Ukraine air-raid alert feed.",
-      "activeSirens": "{{count}} of {{total}} regions under air-raid alert",
-      "clearing": "clearing",
-      "justNow": "just now",
-      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
+      "checking": "우크라이나 공습 경보 확인 중...",
+      "noAlerts": "{{total}}개 모니터링 지역 중 활성 경보 없음",
+      "unavailable": "사이렌 피드 사용 불가",
+      "reasonStale": "상위 피드 타임스탬프가 10분 이상 경과했습니다 — 해제 상태를 표시하지 않습니다.",
+      "reasonFrozen": "상위 경보 피드가 정지된 상태로 보입니다(24시간 이상 새 활성 경보 없음).",
+      "reasonOffline": "우크라이나 공습 경보 피드에 접속할 수 없습니다.",
+      "activeSirens": "{{total}}개 지역 중 {{count}}개 지역이 공습 경보 발령 중",
+      "clearing": "해제 중",
+      "justNow": "방금",
+      "infoTooltip": "<strong>우크라이나 사이렌</strong><br>Ubilling Aerial Alerts를 통한 우크라이나 주(oblast)별 공습 경보, 15초마다 폴링됨.<br><br>2022년부터의 지속적 발령 경보(루한스크 주, 세바스토폴, 크름) 제외, 깜빡임 방지를 위해 해제된 경보를 90초간 유지."
     }
   },
   "popups": {
@@ -4860,8 +4860,8 @@
       "orefSirens2": "경보 영역 지도 및 위협 분류",
       "xIntel1": "Curated public news accounts on X",
       "xIntel2": "API-fresh posts with official permalinks",
-      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
-      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards"
+      "ukraineSirens1": "실시간 우크라이나 주(oblast)별 공습 경보",
+      "ukraineSirens2": "DST 고려 키이우 피드 (오래된 데이터 및 정지 상태 보호 포함)"
     }
   },
   "auth": {
