@@ -396,7 +396,7 @@ export class LatestBriefPanel extends Panel {
       // await (A→B) would otherwise paint user A's brief into user
       // B's session because getClerkToken caches for up to 50s
       // across account changes.
-      if (this.isLocked || !this.hasBriefAccess(getAuthState())) return;
+      if (this.isLocked || (!resolvingExpiredTrial && !this.hasBriefAccess(getAuthState()))) return;
       if ((getAuthState().user?.id ?? null) !== requestUserId) return;
       this.pendingExpiryResolutionUserId = null;
       if (typeof data.trialEndsAt === 'number' && data.trialEndsAt > Date.now()) {
