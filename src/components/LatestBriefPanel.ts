@@ -403,7 +403,7 @@ export class LatestBriefPanel extends Panel {
     } catch (err) {
       // AbortError comes from showGatedCta's abort() → render nothing.
       if ((err as { name?: string } | null)?.name === 'AbortError') return;
-      if (this.isLocked || !this.hasBriefAccess(getAuthState())) return;
+      if (this.isLocked || (!trialJustExpired && !this.hasBriefAccess(getAuthState()))) return;
       if ((getAuthState().user?.id ?? null) !== requestUserId) return;
       // Terminal access errors render a CTA — retrying can't flip a
       // missing session or a genuinely free plan. Transient ones fall

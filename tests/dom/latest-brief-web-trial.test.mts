@@ -10,6 +10,7 @@ import type { AuthSession } from '@/services/auth-state';
 
 const mockState = vi.hoisted(() => ({
   auth: { isPending: false, user: null } as AuthSession,
+  entitlementState: { features: { tier: 0 }, validUntil: 0 } as { features: { tier: number }; validUntil: number } | null,
   authListeners: new Set<(s: AuthSession) => void>(),
   loadDigestTrialNotice: vi.fn(),
   canOfferSettingsDigestTrial: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock('@/services/auth-state', () => ({
 }));
 
 vi.mock('@/services/entitlements', () => ({
-  getEntitlementState: () => ({ features: { tier: 0 }, validUntil: 0 }),
+  getEntitlementState: () => mockState.entitlementState,
   onEntitlementChange: () => () => {},
   hasTier: () => false,
   isEntitled: () => false,
@@ -69,6 +70,7 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
     localStorage.clear();
     document.body.innerHTML = '';
     mockState.auth = makeAuth(null);
+    mockState.entitlementState = { features: { tier: 0 }, validUntil: 0 };
     mockState.authListeners.clear();
     mockState.loadDigestTrialNotice.mockReset().mockResolvedValue(null);
     mockState.canOfferSettingsDigestTrial.mockReset().mockResolvedValue(false);
@@ -253,5 +255,49 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(openHoldoutConfirm).not.toHaveBeenCalled();
     holdoutController.destroy();
+  });
+
+  it('replaces a stale brief card with the upgrade CTA when a trial expires and the server denies without an entitlement snapshot', async () => {
+    const startNow = Date.now();
+    const endsAt = startNow + 60_000;
+    mockState.auth = makeAuth('user-expiring');
+    mockState.entitlementState = null;
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ status: 'composing', issueDate: '2026-12-11', trialEndsAt: endsAt }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: 'pro_required' }),
+          { status: 403, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+
+    const panel = new LatestBriefPanel();
+    document.body.appendChild(panel.getElement());
+
+    window.dispatchEvent(
+      new CustomEvent(WM_DIGEST_TRIAL_STARTED, { detail: { userId: 'user-expiring', endsAt } }),
+    );
+
+    await vi.waitFor(() => {
+      expect(panel.getElement().querySelector('.latest-brief-trial-badge')).not.toBeNull();
+    });
+
+    const dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(endsAt + 1_000);
+    try {
+      await panel.refresh();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(panel.getElement().querySelector('.latest-brief-trial-badge')).toBeNull();
+      expect(panel.getElement().textContent).not.toContain('Your 7-day Pro Daily Brief trial is active');
+      expect(panel.getElement().querySelector('.latest-brief-cta, .panel-pro-cta, button, a')).not.toBeNull();
+    } finally {
+      dateNowSpy.mockRestore();
+      panel.destroy();
+    }
   });
 });
