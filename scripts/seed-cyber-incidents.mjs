@@ -11,6 +11,7 @@ import { extractFirstJsonObject } from './_llm-json.mjs';
 import { countryCentroid } from './lib/country-centroid.mjs';
 import { isMainModule } from './lib/main-module.mjs';
 import { isAcceptableDigest } from './shared/digest-acceptance.mjs';
+import { countryMentionTerms, mentionsCountry } from './shared/country-mention.js';
 import countryBboxes from './shared/country-bboxes.json' with { type: 'json' };
 import centroidClearance from './data/country-centroid-clearance.json' with { type: 'json' };
 
@@ -137,14 +138,35 @@ function isAcronymOf(short, long) {
  * word, or an acronym of one form for the other (FBI and "Federal Bureau of
  * Investigation"). A model reply names a victim on the map only through this check.
  */
+// The significant words of a name, in order, with at most one other word
+// (a stopword or a legal suffix the name left out) between two of them.
+// Scattered words do not ground a name: "Bank ... the Commonwealth" is not
+// Commonwealth Bank.
+function appearsAsPhrase(significant, words) {
+  for (let start = 0; start < words.length; start++) {
+    if (words[start] !== significant[0]) continue;
+    let at = start;
+    let matched = 1;
+    while (matched < significant.length) {
+      const next = words.indexOf(significant[matched], at + 1);
+      if (next === -1 || next - at > 2) break;
+      if (next - at === 2 && !STOPWORDS.has(words[at + 1]) && !LEGAL_SUFFIXES.has(words[at + 1])) break;
+      at = next;
+      matched += 1;
+    }
+    if (matched === significant.length) return true;
+  }
+  return false;
+}
+
 export function isVictimGrounded(victim, text) {
   const name = tokensOf(victim);
   const words = tokensOf(text);
   const significant = significantTokens(name);
   if (significant.length === 0) return false;
   if (` ${words.join(' ')} `.includes(` ${name.join(' ')} `)) return true;
+  if (appearsAsPhrase(significant, words)) return true;
   const present = new Set(words);
-  if (significant.every(token => present.has(token))) return true;
   if (significant.length >= 3 && present.has(significant.map(token => token[0]).join(''))) return true;
   return name.length === 1 && name[0].length >= 3 && name[0].length <= 6 && spellsAcronym(name[0], text);
 }
@@ -210,9 +232,11 @@ function sanitizeRawIncidents(list) {
   const incidents = [];
   for (const entry of list.slice(0, MAX_INCIDENTS_PER_ITEM)) {
     if (!entry || typeof entry !== 'object') continue;
+    const country = cleanText(entry.country, 8);
+    if (!country) continue;
     incidents.push({
       victim: cleanText(entry.victim, 120) || null,
-      country: cleanText(entry.country, 8),
+      country,
       kind: cleanText(entry.kind, 20),
     });
   }
@@ -242,7 +266,8 @@ export function parseExtractionReply(text, count) {
     }
     seen.add(index);
     const incidents = sanitizeRawIncidents(entry.incidents);
-    if (incidents) verdicts.set(index, incidents);
+    // A list with entries but none readable is a broken reply, not "no attack".
+    if (incidents && (incidents.length > 0 || entry.incidents.length === 0)) verdicts.set(index, incidents);
   }
   return verdicts;
 }
@@ -296,7 +321,9 @@ export async function resolveExtractions({ candidates, cached, llm = callLLM, de
 /**
  * Checked mentions for one candidate. The model's country must be a country
  * with a centroid, an unknown kind becomes `other`, and a victim the item text
- * does not name becomes a country-level mention.
+ * does not name becomes a country-level mention. A country-level mention needs
+ * the item's own text to name the country: the batch reply is matched to items
+ * by index, so a misaligned verdict must not place another article's attack.
  */
 export function groundMentions(candidate, rawIncidents) {
   const text = `${candidate.title}\n${candidate.snippet}`;
@@ -306,6 +333,7 @@ export function groundMentions(candidate, rawIncidents) {
     if (!/^[A-Z]{2}$/.test(country) || !countryCentroid(country)) continue;
     const kind = CYBER_INCIDENT_KINDS.includes(raw.kind.toLowerCase()) ? raw.kind.toLowerCase() : 'other';
     const slug = raw.victim && isVictimGrounded(raw.victim, text) ? victimSlug(raw.victim) : null;
+    if (!slug && !mentionsCountry(text, countryMentionTerms(country))) continue;
     const id = `${country}:${slug ?? '_country'}`;
     const existing = byId.get(id);
     byId.set(id, {
@@ -333,32 +361,51 @@ function sanitizeSource(source) {
   const publishedAt = Number(source.publishedAt);
   if (!title || !isHttpUrl(source.link) || !Number.isFinite(publishedAt) || publishedAt <= 0) return null;
   const kind = CYBER_INCIDENT_KINDS.includes(source.kind) ? { kind: source.kind } : {};
-  return { title, link: source.link, publisher: cleanText(source.publisher, 120), publishedAt, ...kind };
+  const victim = cleanText(source.victim, 120);
+  return { title, link: source.link, publisher: cleanText(source.publisher, 120), publishedAt, ...kind, ...(victim ? { victim } : {}) };
 }
 
-function previousEntry(incident, revoked) {
-  if (!incident || typeof incident !== 'object') return null;
+/**
+ * The rows a stored incident contributes to the next merge. When a revocation
+ * removed any of its reports, the incident is split back into one row per
+ * report left, so its victim, aliases, attack type and times are rebuilt from
+ * those reports alone and regrouped like fresh mentions.
+ */
+function previousEntries(incident, revoked) {
+  if (!incident || typeof incident !== 'object') return [];
   const country = typeof incident.country === 'string' ? incident.country.toUpperCase() : '';
-  if (!/^[A-Z]{2}$/.test(country) || !countryCentroid(country)) return null;
+  if (!/^[A-Z]{2}$/.test(country) || !countryCentroid(country)) return [];
   const valid = (Array.isArray(incident.sources) ? incident.sources : []).map(sanitizeSource).filter(Boolean);
   const sources = valid.filter(source => !revoked.has(source.link));
-  let first = Number(incident.firstReportedAt);
-  let last = Number(incident.lastReportedAt);
-  let kind = CYBER_INCIDENT_KINDS.includes(incident.kind) ? incident.kind : 'other';
-  if (sources.length < valid.length && sources.length > 0) {
-    // A revoked report must not keep its attack type or its report time: rebuild
-    // both from the reports that remain.
-    first = Math.min(...sources.map(source => source.publishedAt));
-    last = Math.max(...sources.map(source => source.publishedAt));
-    kind = sources.map(source => source.kind ?? 'other').reduce(betterKind);
-  }
-  if (sources.length === 0 || !Number.isFinite(first) || !Number.isFinite(last) || first <= 0 || last < first) return null;
+  if (sources.length === 0) return [];
   const victim = cleanText(incident.victim, 120) || null;
+  if (sources.length < valid.length) {
+    // A named incident whose remaining reports do not all say who was hit
+    // cannot be rebuilt; drop it rather than keep a name no report supports.
+    if (victim && sources.some(source => !source.victim || !victimSlug(source.victim))) return [];
+    return sources.map(source => {
+      const reportVictim = victim ? source.victim : null;
+      return {
+        country,
+        slug: reportVictim ? victimSlug(reportVictim) : null,
+        aliases: [],
+        victim: reportVictim,
+        kind: source.kind ?? 'other',
+        first: source.publishedAt,
+        last: source.publishedAt,
+        sources: [source],
+      };
+    });
+  }
+  const first = Number(incident.firstReportedAt);
+  const last = Number(incident.lastReportedAt);
+  const kind = CYBER_INCIDENT_KINDS.includes(incident.kind) ? incident.kind : 'other';
+  if (!Number.isFinite(first) || !Number.isFinite(last) || first <= 0 || last < first) return [];
   const slug = victim ? victimSlug(victim) : null;
   const aliases = slug && Array.isArray(incident.aliases)
     ? incident.aliases.filter(alias => typeof alias === 'string' && alias !== slug && victimSlug(alias) === alias).slice(0, MAX_ALIASES)
     : [];
-  return {
+  return [{
     country,
     slug,
     aliases,
@@ -367,7 +414,7 @@ function previousEntry(incident, revoked) {
     first,
     last,
     sources,
-  };
+  }];
 }
 
 // Largest distance 5-decimal rounding moves a point: half a unit on each axis.
@@ -417,7 +464,10 @@ export function placeIncident(id, country, named) {
  */
 export function mergeIncidents(previous, mentions, now, revoked = new Set()) {
   const entries = [
-    ...(Array.isArray(previous) ? previous : []).map(incident => previousEntry(incident, revoked)).filter(Boolean),
+    // An incident past the window goes before grouping, so a fresh report on
+    // the same victim starts a new incident instead of reviving the old one.
+    ...(Array.isArray(previous) ? previous : []).flatMap(incident => previousEntries(incident, revoked))
+      .filter(entry => entry.last >= now - WINDOW_MS),
     ...mentions.map(mention => ({
       country: mention.country,
       slug: mention.slug,
@@ -426,7 +476,7 @@ export function mergeIncidents(previous, mentions, now, revoked = new Set()) {
       kind: mention.kind,
       first: mention.source.publishedAt,
       last: mention.source.publishedAt,
-      sources: [{ ...mention.source, kind: mention.kind }],
+      sources: [{ ...mention.source, kind: mention.kind, ...(mention.victim ? { victim: mention.victim } : {}) }],
     })),
   ];
   const byCountry = new Map();
@@ -499,12 +549,13 @@ export function mergeIncidents(previous, mentions, now, revoked = new Set()) {
     .slice(0, CYBER_INCIDENTS_MAX_INCIDENTS);
 }
 
-async function readJsonKey(url, token, command, key) {
+async function readJsonKey(url, token, command, key, { strict = false } = {}) {
   const reply = await command(url, token, ['GET', key]);
   if (typeof reply?.result !== 'string') return null;
   try {
     return unwrapEnvelope(JSON.parse(reply.result)).data;
-  } catch {
+  } catch (error) {
+    if (strict) throw new Error(`${key} unreadable: ${error.message}`);
     return null;
   }
 }
@@ -566,7 +617,17 @@ export async function prepareCyberIncidents({
 }) {
   const digests = (await Promise.all(DIGEST_KEYS.map(key => readJsonKey(url, token, command, key)))).filter(isAcceptableDigest);
   if (digests.length === 0) throw new Error('no readable news digest; previous incidents kept');
-  const previous = await readJsonKey(url, token, command, CYBER_INCIDENTS_KEY);
+  // A missing key starts an empty history; a stored snapshot that cannot be read
+  // fails the run, so a quiet digest never overwrites it with an empty one.
+  let previous;
+  try {
+    previous = await readJsonKey(url, token, command, CYBER_INCIDENTS_KEY, { strict: true });
+  } catch (error) {
+    throw new Error(`previous cyber incidents snapshot unreadable; previous incidents kept (${error.message})`);
+  }
+  if (previous != null && !Array.isArray(previous.incidents)) {
+    throw new Error('previous cyber incidents snapshot unreadable; previous incidents kept (no incidents list)');
+  }
   // The digest is stored unfiltered; withdrawn stories are suppressed by readers.
   const revokedReply = await command(url, token, ['SMEMBERS', REVOKED_URLS_KEY]);
   if (!Array.isArray(revokedReply?.result)) throw new Error('revoked-URL set unreadable; previous incidents kept');

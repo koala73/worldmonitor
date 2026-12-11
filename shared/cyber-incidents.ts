@@ -12,6 +12,8 @@ export interface CyberIncidentSource {
   publishedAt: number;
   /** The attack type this report gave; lets a revoked report's type be dropped. */
   kind?: CyberIncidentKind;
+  /** The victim this report named; lets a revocation rebuild the marker's identity. */
+  victim?: string;
 }
 
 export interface CyberIncident {

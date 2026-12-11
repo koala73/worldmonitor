@@ -33,7 +33,8 @@ export const CYBER_KIND_PRECEDENCE = ['ransomware', 'breach', 'ddos', 'intrusion
 /**
  * Cyber Incidents carries news-digest links, so an operator revocation
  * (SADD news:digest:revoked-urls:v1) must reach it at serve time like every
- * other digest reader. Drops revoked sources and any incident left without one.
+ * other digest reader. Drops revoked sources, any incident left without one,
+ * and any named incident whose remaining reports no longer name its victim.
  */
 export function withoutRevokedCyberSources(value, revoked) {
   if (revoked.size === 0 || value == null || !Array.isArray(value.incidents)) return value;
@@ -47,6 +48,9 @@ export function withoutRevokedCyberSources(value, revoked) {
       incidents.push(incident);
       continue;
     }
+    // A named marker stays only while a report left names that victim; the
+    // next seed run rebuilds the identity from the reports left.
+    if (incident.victim && !sources.some(entry => entry?.victim === incident.victim)) continue;
     // A revoked report must not keep its attack type or report time: rebuild
     // both from the reports left, as the seeder does.
     const times = sources.map(entry => entry?.publishedAt).filter(Number.isFinite);

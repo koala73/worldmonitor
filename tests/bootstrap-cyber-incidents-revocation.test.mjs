@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 
 import handler from '../api/bootstrap.js';
-import { CYBER_KIND_PRECEDENCE } from '../api/_bootstrap-public-payload.js';
+import { CYBER_KIND_PRECEDENCE, withoutRevokedCyberSources } from '../api/_bootstrap-public-payload.js';
 import { KIND_PRECEDENCE } from '../scripts/seed-cyber-incidents.mjs';
 
 const CYBER_INCIDENTS_KEY = 'cyber:incidents:v1';
@@ -10,9 +10,9 @@ const originalEnv = { ...process.env };
 const originalFetch = globalThis.fetch;
 
 const source = (link, publishedAt) => ({ title: `Report ${link}`, link, publisher: 'Example Wire', publishedAt });
-const incident = (id, sources) => ({
-  id, victim: id.split(':')[1], country: id.split(':')[0], kind: 'breach', lat: -33, lon: 151,
-  firstReportedAt: 1, lastReportedAt: 2, sources,
+const incident = (id, sources, victim = id.split(':')[1]) => ({
+  id, victim, country: id.split(':')[0], kind: 'breach', lat: -33, lon: 151,
+  firstReportedAt: 1, lastReportedAt: 2, sources: sources.map(entry => ({ victim, ...entry })),
 });
 const snapshot = {
   generatedAt: 3,
@@ -90,6 +90,19 @@ test('bootstrap rebuilds the attack type and report times from the sources left'
   const body = await (await handler(request())).json();
   const [only] = body.data.cyberIncidents.incidents;
   assert.deepEqual([only.kind, only.firstReportedAt, only.lastReportedAt], ['intrusion', 10, 10]);
+});
+
+test('bootstrap withholds a named marker that no report left names', () => {
+  const value = {
+    generatedAt: 3, windowDays: 7,
+    incidents: [incident('US:federal-bureau-investigation', [
+      { ...source('https://example.com/revoked', 20), victim: 'Federal Bureau of Investigation' },
+      { ...source('https://example.com/kept', 10), victim: 'Foo Bar Institute' },
+    ], 'Federal Bureau of Investigation')],
+  };
+  assert.deepEqual(withoutRevokedCyberSources(value, new Set(['https://example.com/revoked'])).incidents, []);
+  const kept = withoutRevokedCyberSources(value, new Set(['https://example.com/kept'])).incidents;
+  assert.deepEqual(kept.map(entry => entry.victim), ['Federal Bureau of Investigation']);
 });
 
 test('bootstrap ranks attack types exactly as the seeder does', () => {

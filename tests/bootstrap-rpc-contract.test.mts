@@ -278,7 +278,7 @@ test('both bootstrap transports drop revoked Cyber Incidents sources, and fail c
   const { request, values, revoked } = await setup(t);
   const source = (link: string) => ({ title: `Report ${link}`, link, publisher: 'Example Wire', publishedAt: 2 });
   const incident = (id: string, links: string[]) => ({
-    id, victim: id.split(':')[1], country: 'AU', kind: 'breach', lat: -33, lon: 151, firstReportedAt: 1, lastReportedAt: 2, sources: links.map(source),
+    id, victim: id.split(':')[1], country: 'AU', kind: 'breach', lat: -33, lon: 151, firstReportedAt: 1, lastReportedAt: 2, sources: links.map(link => ({ ...source(link), victim: id.split(':')[1] })),
   });
   values.set(BOOTSTRAP_CACHE_KEYS.cyberIncidents, {
     generatedAt: 3, windowDays: 7,

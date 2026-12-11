@@ -153,6 +153,16 @@ describe('parseExtractionReply', () => {
     assert.equal(parseExtractionReply('not json', 3).size, 0);
     assert.equal(parseExtractionReply(null, 3).size, 0);
   });
+
+  it('gives no verdict for a list with no readable incident, but keeps an explicit empty list', () => {
+    const verdicts = parseExtractionReply(JSON.stringify({ results: [
+      { i: 0, incidents: [null] },
+      { i: 1, incidents: [{ victim: 'Acme' }] },
+      { i: 2, incidents: [] },
+    ] }), 3);
+    assert.deepEqual([...verdicts.keys()], [2]);
+    assert.deepEqual(verdicts.get(2), []);
+  });
 });
 
 describe('groundMentions', () => {
@@ -175,7 +185,7 @@ describe('groundMentions', () => {
   });
 
   it('keeps a victim the text names and demotes one it does not', () => {
-    const mentions = groundMentions(candidate('Woolworths cyber-attack was far greater than reported'), [
+    const mentions = groundMentions(candidate('Australian retailer Woolworths: cyber-attack was far greater than reported'), [
       { victim: 'Woolworths', country: 'AU', kind: 'breach' },
       { victim: 'Coles', country: 'AU', kind: 'ransomware' },
     ]);
@@ -183,6 +193,17 @@ describe('groundMentions', () => {
       ['Woolworths', 'woolworths', 'breach'],
       [null, null, 'ransomware'],
     ]);
+  });
+
+  it('keeps a country-level report only when its own item names that country', () => {
+    const mentions = groundMentions(candidate('Hospital systems down after cyber-attack', 'Officials in France said patient records were not affected.'), [
+      { victim: null, country: 'FR', kind: 'intrusion' },
+      { victim: null, country: 'DE', kind: 'ransomware' },
+      { victim: 'Coles', country: 'AU', kind: 'breach' },
+    ]);
+    assert.deepEqual(mentions.map(entry => [entry.country, entry.victim, entry.kind]), [['FR', null, 'intrusion']]);
+    const demonym = groundMentions(candidate('Australian firms hit by wave of cyber-attacks'), [{ victim: null, country: 'AU', kind: 'other' }]);
+    assert.deepEqual(demonym.map(entry => entry.country), ['AU']);
   });
 
   it('carries the headline, link and publisher, never model text', () => {
@@ -219,6 +240,12 @@ describe('isVictimGrounded', () => {
     ['トヨタ', 'ダイハツ systems down after cyber-attack', false],
     ['HAM', 'Hackers hit a major bank last week and customers lost access', false],
     ['National Australia Bank', 'Woolworths remains offline', false],
+    ['Commonwealth Bank', 'Bank regulators warn the Commonwealth after a retailer was hacked', false],
+    ['Acme Health', 'Health records stolen in hack; Acme denies any link', false],
+    ['Acme Health', 'Acme denies Health breach', false],
+    ['Acme Health', 'Acme Inc Health confirms breach', true],
+    ['Bank of Queensland', 'Bank of Queensland confirms customer data breach', true],
+    ['Medibank Private', 'Medibank Private hit by ransomware', true],
     ['The', 'The attack on the bank', false],
     ['', 'anything', false],
   ];
@@ -230,6 +257,38 @@ describe('isVictimGrounded', () => {
 });
 
 describe('mergeIncidents', () => {
+  it('lets an expired incident go before a fresh report on the same victim', () => {
+    const [expired] = mergeIncidents([], [mention('US', 'Acme', 'ransomware', NOW - 8 * DAY)], NOW - 2 * DAY);
+    assert.equal(expired.kind, 'ransomware');
+    const incidents = mergeIncidents([expired], [mention('US', 'Acme', 'intrusion', NOW - 1_000, 'https://news.example.org/acme-fresh')], NOW);
+    assert.deepEqual(incidents.map(incident => [incident.kind, incident.firstReportedAt, incident.sources.map(source => source.link)]), [
+      ['intrusion', NOW - 1_000, ['https://news.example.org/acme-fresh']],
+    ]);
+  });
+
+  it('rebuilds the victim from the reports left when a revocation removes the ones that named it', () => {
+    const [merged] = mergeIncidents([], [
+      mention('US', 'Federal Bureau of Investigation', 'breach', NOW - 3_000, 'https://news.example.org/fbi-long'),
+      mention('US', 'FBI', 'breach', NOW - 2_000, 'https://news.example.org/fbi-short'),
+      mention('US', 'Foo Bar Institute', 'intrusion', NOW - 1_000, 'https://news.example.org/foo-bar'),
+    ], NOW);
+    assert.equal(merged.victim, 'Federal Bureau of Investigation');
+    assert.deepEqual(merged.sources.map(source => source.victim).sort(), ['FBI', 'Federal Bureau of Investigation', 'Foo Bar Institute']);
+    const revoked = new Set(['https://news.example.org/fbi-long', 'https://news.example.org/fbi-short']);
+    const incidents = mergeIncidents([merged], [], NOW, revoked);
+    assert.deepEqual(incidents.map(incident => [incident.id, incident.victim, incident.kind, incident.aliases ?? []]), [
+      ['US:foo-bar-institute', 'Foo Bar Institute', 'intrusion', []],
+    ]);
+    const unchanged = mergeIncidents([merged], [], NOW, new Set(['https://news.example.org/foo-bar']));
+    assert.deepEqual(unchanged.map(incident => [incident.id, incident.victim]), [['US:federal-bureau-investigation', 'Federal Bureau of Investigation']]);
+  });
+
+  it('drops a named incident when a revocation leaves a report that names no victim', () => {
+    const [merged] = mergeIncidents([], [mention('US', 'Acme', 'breach', NOW - 2_000, 'https://news.example.org/acme-a')], NOW);
+    const legacy = { ...merged, sources: [...merged.sources, { title: 'Old report', link: 'https://news.example.org/acme-b', publisher: 'Example Wire', publishedAt: NOW - 1_000 }] };
+    assert.deepEqual(mergeIncidents([legacy], [], NOW, new Set(['https://news.example.org/acme-a'])), []);
+  });
+
   it('folds spellings and the acronym of one victim into one incident', () => {
     const incidents = mergeIncidents([], [
       mention('US', 'Federal Bureau of Investigation', 'intrusion', NOW - 3_000),
@@ -598,6 +657,14 @@ describe('prepareCyberIncidents failure handling', () => {
     assert.deepEqual(later, [], 'the revoked report no longer keeps the marker inside the window');
   });
 
+  it('fails, rather than overwrite it, when the stored snapshot is unreadable', async () => {
+    const redis = fakeRedis({ ...digests([item('Election result', { threat: { category: 'political' } })]), [CYBER_INCIDENTS_KEY]: '{not json' });
+    await assert.rejects(
+      prepareCyberIncidents({ url: 'u', token: 't', command: redis.command, now: NOW, llm: async () => assert.fail('no candidate') }),
+      /previous cyber incidents snapshot unreadable/,
+    );
+  });
+
   it('fails, retryably, when the revocation set cannot be read', async () => {
     const redis = fakeRedis({ ...digests([item('Acme breached')]), [CYBER_INCIDENTS_KEY]: previousSnapshot() });
     const command = async (url, token, cmd) => {
@@ -611,23 +678,30 @@ describe('prepareCyberIncidents failure handling', () => {
     assert.deepEqual(redis.writes(), []);
   });
 
-  it('publishes without waiting for a cache write that outlasts the fetch deadline', async () => {
+  it('publishes without waiting for a cache write that outlasts the fetch deadline', async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
     const redis = fakeRedis(digests([item('Acme breached')]));
     const timeouts = [];
+    let writeStarted;
+    const started = new Promise(resolve => { writeStarted = resolve; });
     const command = (url, token, cmd, options) => {
       if (cmd[0] !== 'SET') return redis.command(url, token, cmd);
       timeouts.push(options?.timeoutMs);
+      writeStarted();
       return new Promise(() => {});
     };
-    const started = Date.now();
-    const { snapshot } = await prepareCyberIncidents({
-      url: 'u', token: 't', command, now: NOW, deadlineAt: started + 200,
+    let settled = false;
+    const prepared = prepareCyberIncidents({
+      url: 'u', token: 't', command, now: NOW, deadlineAt: 1_000_200,
       llm: async () => reply([[{ victim: 'Acme', country: 'US', kind: 'breach' }]]),
-    });
-    assert.ok(Date.now() - started < 2_000, 'returned at the deadline, not after the write');
+    }).finally(() => { settled = true; });
+    await started;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false, 'waits for the write until the deadline');
+    assert.deepEqual(timeouts, [200], 'the write times out at the deadline');
+    t.mock.timers.tick(200);
+    const { snapshot } = await prepared;
     assert.deepEqual(snapshot.incidents.map(incident => incident.id), ['US:acme']);
-    assert.equal(timeouts.length, 1);
-    assert.ok(timeouts[0] > 0 && timeouts[0] <= 200, 'each write times out by the deadline');
   });
 
   it('starts no cache write once the fetch deadline has passed', async () => {
