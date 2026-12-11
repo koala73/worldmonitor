@@ -1447,10 +1447,19 @@ export class CountryIntelManager implements AppModule {
     // starts now instead of waiting behind the aggregator chunk.
     const aviationDisruptionsPending = this.countryAviationDisruptions(code, country);
     // Fetch Ukraine sirens on-demand when opening the UA brief so the siren chip
-    // works even when the opt-in Ukraine Sirens panel is disabled.
+    // works even when the opt-in Ukraine Sirens panel is disabled, bounded to a
+    // short deadline so a slow siren endpoint never blocks opening the brief.
     const ukraineAlertsPending = code === 'UA'
       ? import('@/services/ukraine-alerts')
-        .then(({ fetchUkraineAlerts }) => fetchUkraineAlerts())
+        .then(async ({ fetchUkraineAlerts }) => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 2_500);
+          try {
+            return await fetchUkraineAlerts({ signal: controller.signal });
+          } finally {
+            clearTimeout(timer);
+          }
+        })
         .catch(() => null)
       : Promise.resolve(null);
     try {

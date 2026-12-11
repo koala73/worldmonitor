@@ -55,6 +55,15 @@ describe('parseKyivTimestampMs', () => {
     assert.equal(afterFallback, Date.UTC(2026, 9, 25, 2, 30, 0));
     // 2 wall-clock hours across fall-back is 3 real hours
     assert.equal(afterFallback - beforeFallback, 3 * 60 * 60 * 1000);
+    // Repeated hour 03:30 Kyiv: first occurs at 00:30Z (EEST), second at 01:30Z (EET)
+    assert.equal(
+      parseKyivTimestampMs('2026-10-25 03:30:00', Date.UTC(2026, 9, 25, 0, 45, 0)),
+      Date.UTC(2026, 9, 25, 0, 30, 0),
+    );
+    assert.equal(
+      parseKyivTimestampMs('2026-10-25 03:30:00', Date.UTC(2026, 9, 25, 1, 35, 0)),
+      Date.UTC(2026, 9, 25, 1, 30, 0),
+    );
   });
 
   it('returns null for invalid or empty timestamps', () => {

@@ -95,7 +95,7 @@ function kyivWallClockAsUtcMs(epochMs) {
  * Parses a Kyiv local timestamp ("YYYY-MM-DD HH:MM:SS") into UTC epoch ms
  * using the Europe/Kyiv IANA timezone (DST-aware).
  */
-function parseKyivTimestampMs(value) {
+function parseKyivTimestampMs(value, refNowMs) {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   const match = KYIV_TIMESTAMP_RE.exec(trimmed);
@@ -127,7 +127,19 @@ function parseKyivTimestampMs(value) {
   const offset1 = kyivWallClockAsUtcMs(targetAsUtc) - targetAsUtc;
   const candidate1 = targetAsUtc - offset1;
   const offset2 = kyivWallClockAsUtcMs(candidate1) - candidate1;
-  return targetAsUtc - offset2;
+  const candidate2 = targetAsUtc - offset2;
+
+  // Disambiguate the repeated DST fall-back hour (e.g. 03:30 Kyiv occurs at
+  // both 00:30Z in EEST and 01:30Z in EET): if candidate2 is still in the
+  // future relative to refNowMs and 1 hour earlier maps to the same Kyiv wall
+  // clock, select the first (EEST) occurrence.
+  if (typeof refNowMs === 'number' && candidate2 > refNowMs) {
+    const earlierCandidate = candidate2 - 3_600_000;
+    if (kyivWallClockAsUtcMs(earlierCandidate) === targetAsUtc) {
+      return earlierCandidate;
+    }
+  }
+  return candidate2;
 }
 
 function isStandingAlertRegion(name) {
@@ -176,7 +188,7 @@ function evaluateUkraineAlertsPayload(raw, nowMs = Date.now(), prevMeta = {}) {
   }
 
   const source = typeof raw.source === 'string' ? raw.source.trim() : '';
-  const feedTimestampMs = parseKyivTimestampMs(raw.cachedat);
+  const feedTimestampMs = parseKyivTimestampMs(raw.cachedat, nowMs);
   if (feedTimestampMs === null || (nowMs - feedTimestampMs) > FEED_MAX_AGE_MS) {
     return unavailableSnapshot('feed_stale', {
       source,
@@ -210,7 +222,7 @@ function evaluateUkraineAlertsPayload(raw, nowMs = Date.now(), prevMeta = {}) {
 
     if (state.alertnow !== true) continue;
 
-    const changedAtMs = parseKyivTimestampMs(state.changed) || 0;
+    const changedAtMs = parseKyivTimestampMs(state.changed, nowMs) || 0;
     if (changedAtMs > 0 && (newestActiveChangedMs === null || changedAtMs > newestActiveChangedMs)) {
       newestActiveChangedMs = changedAtMs;
     }
