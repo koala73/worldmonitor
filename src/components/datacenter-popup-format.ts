@@ -16,27 +16,12 @@ export function isEpochFrontierDatacenter(dc: AIDataCenter): boolean {
   return dc.id.startsWith('edc-');
 }
 
-function attributionKeyFor(clusters: boolean, frontier: boolean, sovereign: boolean): string {
-  if (frontier) {
-    if (clusters && sovereign) return 'popups.datacenter.attributionAll';
-    if (clusters) return 'popups.datacenter.attributionFrontierClusters';
-    if (sovereign) return 'popups.datacenter.attributionFrontierSovereign';
-    return 'popups.datacenter.attributionFrontier';
-  }
-  if (clusters && sovereign) return 'popups.datacenter.attributionBoth';
-  return sovereign ? 'popups.datacenter.attributionSovereign' : 'popups.datacenter.attribution';
-}
-
+/** A row comes from one Epoch dataset at most (its id prefix says which); the CNAS index may list it too. */
 export function datacenterAttributionKey(dc: AIDataCenter): string {
-  return attributionKeyFor(isEpochDatacenter(dc), isEpochFrontierDatacenter(dc), dc.sovereignAiIndex === true);
-}
-
-export function datacenterClusterAttributionKey(items: AIDataCenter[]): string {
-  return attributionKeyFor(
-    items.some(isEpochDatacenter),
-    items.some(isEpochFrontierDatacenter),
-    items.some((dc) => dc.sovereignAiIndex === true),
-  );
+  const sovereign = dc.sovereignAiIndex === true;
+  if (isEpochFrontierDatacenter(dc)) return sovereign ? 'popups.datacenter.attributionFrontierSovereign' : 'popups.datacenter.attributionFrontier';
+  if (isEpochDatacenter(dc) && sovereign) return 'popups.datacenter.attributionBoth';
+  return sovereign ? 'popups.datacenter.attributionSovereign' : 'popups.datacenter.attribution';
 }
 
 /** The SVG map draws only large sites, so its overlay stays within the marker budget (#7112). */
@@ -56,33 +41,6 @@ export function chipCountPrefix(dc: AIDataCenter): string {
   if (dc.chipCountBasis === 'maximum') return '≤';
   if (dc.chipCountBasis === 'estimated') return '~';
   return '';
-}
-
-/** How a group's chip total is bounded: members with no count, with a lower bound, and with an upper bound or estimate. */
-export interface ChipTotalBasis {
-  unknown: number;
-  lowerBound: number;
-  approximate: number;
-}
-
-export function chipTotalBasis(items: AIDataCenter[]): ChipTotalBasis {
-  const basis = { unknown: 0, lowerBound: 0, approximate: 0 };
-  for (const dc of items) {
-    if (dc.chipCount == null) basis.unknown++;
-    else if (dc.chipCountBasis === 'minimum') basis.lowerBound++;
-    else if (dc.chipCountBasis === 'maximum' || dc.chipCountBasis === 'estimated') basis.approximate++;
-  }
-  return basis;
-}
-
-/**
- * The qualifier of a summed chip total, or null when no member reports a count. A sum of exact counts,
- * lower bounds and unreported counts is a lower bound; an upper bound or an estimate makes it approximate.
- */
-export function chipTotalPrefix(memberCount: number, basis: ChipTotalBasis): string | null {
-  if (memberCount > 0 && basis.unknown >= memberCount) return null;
-  if (basis.approximate > 0) return '~';
-  return basis.unknown > 0 || basis.lowerBound > 0 ? '≥' : '';
 }
 
 /**

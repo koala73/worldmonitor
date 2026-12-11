@@ -282,8 +282,6 @@ describe('datacenter details', () => {
     const stats = [...document.querySelectorAll('.popup-stat')].map((el) => el.textContent?.replace(/\s+/g, ' ').trim());
     expect(stats).toContain(`${en.popups.datacenter.h100Equivalent} ~234K`);
     expect(document.querySelector('.datacenter-details')?.textContent).toContain('~234,462');
-    popup.show({ type: 'datacenterCluster', data: { items: [{ ...frontier, h100Equivalent: 234_462 }, { ...frontier, id: 'edc-2' }], region: 'Indiana', country: 'United States of America' }, x: 10, y: 10 });
-    expect(document.querySelector('.cluster-item-detail')?.textContent).toContain(`~234K ${en.popups.datacenter.h100EquivalentShort}`);
   });
 
   it.each([
@@ -301,8 +299,6 @@ describe('datacenter details', () => {
     await useLanguage('en');
     popup.show({ type: 'datacenter', data: { ...sovereign, chipCount, chipCountBasis }, x: 10, y: 10 });
     expect(document.querySelector('.popup-stat .stat-value')?.textContent).toBe(shown);
-    popup.show({ type: 'datacenterCluster', data: { items: [{ ...sovereign, chipCount, chipCountBasis }, { ...sovereign, id: 'sai-2', chipCount: 10 }], region: 'Spain', country: 'Spain' }, x: 10, y: 10 });
-    expect(document.querySelector('.cluster-item-detail')?.textContent).toContain(`${shown} ${en.popups.datacenter.chips}`);
   });
 
   it('shows sub-megawatt research systems in kW instead of rounding to 0 MW', async () => {
@@ -320,48 +316,17 @@ describe('datacenter details', () => {
     expect(document.querySelector('.datacenter-details')?.textContent).toContain('7.124 MW');
   });
 
-  describe('cluster', () => {
-    const cluster = (items: AIDataCenter[], extra: Record<string, unknown> = {}) => {
-      popup.show({ type: 'datacenterCluster', data: { items, region: 'Poland', country: 'Poland', ...extra }, x: 10, y: 10 });
-      const body = document.querySelector('.popup-body')!;
-      return { total: body.querySelector('.popup-stat .stat-value')!.textContent, attribution: body.querySelector('.popup-attribution')!.textContent };
+  it('credits each source a row comes from', async () => {
+    await useLanguage('en');
+    const attribution = (row: AIDataCenter) => {
+      popup.show({ type: 'datacenter', data: row, x: 10, y: 10 });
+      return document.querySelector('.popup-attribution')?.textContent;
     };
-    const helios: AIDataCenter = { ...sovereign, id: 'sai-helios', chipCount: 464 };
-    const gaia: AIDataCenter = { ...sovereign, id: 'sai-gaia', chipCount: 1000, chipCountBasis: 'minimum' };
-
-    it('credits CNAS when Epoch rows in the group are also in the index', async () => {
-      await useLanguage('en');
-      expect(cluster([{ ...dc, sovereignAiIndex: true }, { ...dc, id: 'dc-56' }]).attribution).toBe(en.popups.datacenter.attributionBoth);
-      expect(cluster([dc, { ...dc, id: 'dc-56' }]).attribution).toBe(en.popups.datacenter.attribution);
-      expect(cluster([helios, gaia]).attribution).toBe(en.popups.datacenter.attributionSovereign);
-      expect(cluster([frontier, { ...frontier, id: 'edc-2' }]).attribution).toBe(en.popups.datacenter.attributionFrontier);
-      expect(cluster([frontier, dc]).attribution).toBe(en.popups.datacenter.attributionFrontierClusters);
-      expect(cluster([frontier, helios]).attribution).toBe(en.popups.datacenter.attributionFrontierSovereign);
-      expect(cluster([frontier, dc, helios]).attribution).toBe(en.popups.datacenter.attributionAll);
-    });
-
-    it('marks a total that includes a lower bound or an unreported count as a lower bound', async () => {
-      await useLanguage('en');
-      expect(cluster([helios, gaia]).total).toBe('≥1K');
-      expect(cluster([helios, { ...sovereign, id: 'sai-none' }]).total).toBe('≥464');
-      expect(cluster([helios, { ...helios, id: 'sai-h2' }]).total).toBe('928');
-      // A lower bound rounds down: 4,728 guaranteed reads ≥4K, never ≥5K.
-      expect(cluster([{ ...helios, chipCount: 4088 }, { ...helios, id: 'sai-h2', chipCount: 640 }, { ...sovereign, id: 'sai-none' }]).total).toBe('≥4K');
-      expect(cluster([], { count: 2, totalChips: 1_990_000, chipUnknownCount: 1, chipLowerBoundCount: 0, chipApproximateCount: 0 }).total).toBe('≥1.9M');
-    });
-
-    it('marks a total that includes an upper bound or an estimate as approximate', async () => {
-      await useLanguage('en');
-      expect(cluster([helios, { ...gaia, chipCountBasis: 'maximum' }]).total).toBe('~1K');
-      expect(cluster([helios, { ...gaia, chipCountBasis: 'estimated' }]).total).toBe('~1K');
-    });
-
-    it('shows an unknown total when no member reports a count, including map clusters that pass their own sums', async () => {
-      await useLanguage('en');
-      expect(cluster([{ ...sovereign, id: 'a' }, { ...sovereign, id: 'b' }]).total).toBe(en.popups.unknown);
-      expect(cluster([], { count: 2, totalChips: 0, chipUnknownCount: 2, chipLowerBoundCount: 0, chipApproximateCount: 0 }).total).toBe(en.popups.unknown);
-      expect(cluster([], { count: 3, totalChips: 1464, chipUnknownCount: 1, chipLowerBoundCount: 1, chipApproximateCount: 0 }).total).toBe('≥1K');
-    });
+    expect(attribution(dc)).toBe(en.popups.datacenter.attribution);
+    expect(attribution({ ...dc, sovereignAiIndex: true })).toBe(en.popups.datacenter.attributionBoth);
+    expect(attribution(sovereign)).toBe(en.popups.datacenter.attributionSovereign);
+    expect(attribution(frontier)).toBe(en.popups.datacenter.attributionFrontier);
+    expect(attribution({ ...frontier, sovereignAiIndex: true })).toBe(en.popups.datacenter.attributionFrontierSovereign);
   });
 
   it('shows missing power as unknown and preserves a zero value', async () => {

@@ -36,6 +36,15 @@ describe('SVG map datacenter marker', () => {
     expect(marker.style.translate).not.toBe('calc(0px * var(--marker-scale, 1)) calc(0px * var(--marker-scale, 1))');
   });
 
+  it('draws a circle sized by power, not an emoji, so a gigawatt campus outsizes a small cluster', () => {
+    const size = (id: string) => parseFloat(map().createDatacenterMarker(row(id), [0, 0]).style.getPropertyValue('--dc-size'));
+    const campus = map().createDatacenterMarker(row('edc-meta-hyperion'), [0, 0]);
+    expect(campus.textContent).toBe('');
+    expect(campus.getAttribute('aria-label')).toBe(row('edc-meta-hyperion').name);
+    expect(size('edc-meta-hyperion')).toBeGreaterThan(20);
+    expect(size('edc-meta-hyperion')).toBeGreaterThan(size('dc-38') * 3);
+  });
+
   it('leaves a marker that has its site to itself unshifted', () => {
     const lone = AI_DATA_CENTERS.find((dc) =>
       drawsOnSvgMap(dc)

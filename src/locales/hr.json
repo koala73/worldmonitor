@@ -1500,7 +1500,6 @@
         "protestsCount": "{{count}} protesta",
         "techHQsCount": "{{count}} tehnoloških sjedišta",
         "techEventsCount": "{{count}} tehnoloških događaja",
-        "dataCentersCount": "{{count}} podatkovnih centara",
         "underseaCable": "Podvodni kabel",
         "pipeline": "Cjevovod",
         "conflictZone": "Konfliktna zona",
@@ -1637,7 +1636,7 @@
           "techHQs": "Sjedišta najvećih tehnoloških tvrtki",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups lokacije",
           "infraCables": "Glavnih podmorskih optičkih kablova (internetska osnovna mreža)",
-          "infraDatacenters": "AI compute klasteri >=10.000 GPU-a",
+          "infraDatacenters": "AI kampusi s najmanje 10 000 GPU-ja, prikazani kao ljubičaste krugove čija veličina ovisi o snazi objekta; kampus bez prijavljene snage je skaliran prema broju GPU-ja",
           "infraOutages": "Internetske crne točke i prekidi usluga",
           "naturalEventsTech": "Zemljotresi, oluje, požari (mogu utjecati na podatkovne centre)",
           "weatherAlerts": "Službena upozorenja za opasne vremenske prilike nacionalnih meteoroloških službi (NWS, ECCC, WMO SWIC)",
@@ -1666,7 +1665,6 @@
           "militaryActivity": "Praćenje vojnih zrakoplova i brodova u stvarnom vremenu",
           "infraCablesFull": "Glavne podvodne svjetlovodne kabeli (20 okosnih ruta)",
           "infraPipelinesFull": "Naftni/plinski plinovodi (Nord Stream, TAPI, itd.)",
-          "infraDatacentersFull": "AI compute klasteri >=10.000 GPU-a samo",
           "transportShipping": "Aktivne pozicije plovila iz brodskih transpondera",
           "transportDelays": "Kašnjenja na aerodromima, zaustavljanja i NOTAM zatvaranja",
           "naturalEventsFull": "Zemljotresi (USGS) + oluje, požari, vulkani, poplave (NASA EONET)",
@@ -3930,15 +3928,6 @@
       "sector": "SEKTOR",
       "attribution": "Podaci: Epoch AI GPU klasteri",
       "chips": "čipovi",
-      "cluster": {
-        "title": "{{count}} podatkovnih centara",
-        "totalChips": "UKUPNO ČIPOVA",
-        "totalPower": "UKUPNA SNAGA",
-        "operational": "OPERATIVNO",
-        "planned": "PLANIRANO",
-        "moreDataCenters": "+ {{count}} dodatnih podatkovnih centara",
-        "sampledSites": "Prikazivanje uzorkovanog popisa od {{count}} mjesta."
-      },
       "sectors": {
         "private": "Privatno",
         "public": "Javno",
@@ -3947,11 +3936,8 @@
       "attributionSovereign": "Podaci: CNAS Sovereign AI Index",
       "attributionBoth": "Podaci: Epoch AI GPU klasteri, CNAS Sovereign AI Index",
       "attributionFrontier": "Podaci: Epoch AI Frontier Data Centers",
-      "attributionFrontierClusters": "Podaci: Epoch AI Frontier Data Centers, Epoch AI GPU klasteri",
       "attributionFrontierSovereign": "Podaci: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
-      "attributionAll": "Podaci: Epoch AI Frontier Data Centers, Epoch AI GPU klasteri, CNAS Sovereign AI Index",
-      "h100Equivalent": "H100 EKVIVALENTI (PROC.)",
-      "h100EquivalentShort": "H100e"
+      "h100Equivalent": "H100 EKVIVALENTI (PROC.)"
     },
     "startupHub": {
       "tiers": {

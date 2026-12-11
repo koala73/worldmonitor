@@ -1340,7 +1340,6 @@
         "protestsCount": "{{count}}起抗议",
         "techHQsCount": "{{count}}个科技总部",
         "techEventsCount": "{{count}}个科技活动",
-        "dataCentersCount": "{{count}}个数据中心",
         "underseaCable": "海底电缆",
         "pipeline": "管道",
         "conflictZone": "冲突区",
@@ -1465,7 +1464,7 @@
           "techHQs": "大型科技公司总部",
           "techAccelerators": "Y Combinator、Techstars、500 Startups所在地",
           "infraCables": "主要海底光纤电缆（互联网骨干）",
-          "infraDatacenters": "AI算力集群 >=10,000 GPU",
+          "infraDatacenters": "至少拥有10,000个GPU的AI园区，以紫色圆圈表示，大小按设施电源功率调整；如未报告功率的园区则按GPU数量调整大小",
           "infraOutages": "互联网中断和服务故障",
           "naturalEventsTech": "地震、风暴、火灾（可能影响数据中心）",
           "weatherAlerts": "各国气象部门发布的官方恶劣天气预警（NWS、ECCC、WMO SWIC）",
@@ -1494,7 +1493,6 @@
           "militaryActivity": "实时军用飞机和舰艇追踪",
           "infraCablesFull": "主要海底光纤电缆（20条骨干线路）",
           "infraPipelinesFull": "油气管道（北溪、TAPI等）",
-          "infraDatacentersFull": "仅显示AI算力集群 >=10,000 GPU",
           "transportShipping": "来自船舶应答机的实时船舶位置",
           "transportDelays": "机场延误和地面停航（FAA）",
           "naturalEventsFull": "地震（USGS）+ 风暴、火灾、火山、洪水（NASA EONET）",
@@ -3797,15 +3795,6 @@
       "sector": "行业",
       "attribution": "数据：Epoch AI GPU集群",
       "chips": "芯片",
-      "cluster": {
-        "title": "{{count}}个数据中心",
-        "totalChips": "芯片总数",
-        "totalPower": "总电力",
-        "operational": "运营中",
-        "planned": "计划中",
-        "moreDataCenters": "还有{{count}}个数据中心",
-        "sampledSites": "显示{{count}}个站点的抽样列表。"
-      },
       "sectors": {
         "private": "私营",
         "public": "公共",
@@ -3814,11 +3803,8 @@
       "attributionSovereign": "数据来源：CNAS主权AI指数",
       "attributionBoth": "数据：Epoch AI GPU集群、CNAS主权AI指数",
       "attributionFrontier": "数据：Epoch AI Frontier 数据中心",
-      "attributionFrontierClusters": "数据：Epoch AI Frontier 数据中心、Epoch AI GPU集群",
       "attributionFrontierSovereign": "数据：Epoch AI Frontier 数据中心、CNAS主权AI指数",
-      "attributionAll": "数据：Epoch AI Frontier 数据中心、Epoch AI GPU集群、CNAS主权AI指数",
-      "h100Equivalent": "H100 等效值（估算）",
-      "h100EquivalentShort": "H100e"
+      "h100Equivalent": "H100 等效值（估算）"
     },
     "startupHub": {
       "tiers": {

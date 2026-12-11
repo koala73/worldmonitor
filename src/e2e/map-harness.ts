@@ -1104,15 +1104,15 @@ const VISUAL_SCENARIOS: VisualScenario[] = [
     expectedSelectors: [],
   },
   {
-    id: 'datacenters-cluster-z3',
+    id: 'datacenters-z3',
     variant: 'both',
     enabledLayers: ['datacenters'],
     camera: toCamera(datacenterLon, datacenterLat, 3.0),
-    expectedDeckLayers: ['datacenter-clusters-layer'],
+    expectedDeckLayers: ['datacenters-layer'],
     expectedSelectors: [],
   },
   {
-    id: 'datacenters-icons-z6',
+    id: 'datacenters-z6',
     variant: 'both',
     enabledLayers: ['datacenters'],
     camera: toCamera(datacenterLon, datacenterLat, 6.0),

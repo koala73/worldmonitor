@@ -1280,7 +1280,6 @@
         "protestsCount": "{{count}} protestations",
         "techHQsCount": "{{count}} QG techniques",
         "techEventsCount": "{{count}} événements techniques",
-        "dataCentersCount": "{{count}} centres de données",
         "underseaCable": "Câble sous-marin",
         "pipeline": "Oléoduc",
         "conflictZone": "Zone de conflit",
@@ -1417,7 +1416,7 @@
           "techHQs": "Sièges de grandes entreprises technologiques",
           "techAccelerators": "Y Combinator, Techstars, 500 emplacements de startups",
           "infraCables": "Principaux câbles à fibres optiques sous-marins (backbone Internet)",
-          "infraDatacenters": "Clusters de calcul IA >=10 000 GPU",
+          "infraDatacenters": "Campuses d'IA avec au moins 10 000 GPU, affichés sous forme de cercles violets dimensionnés selon la puissance de l'installation ; un campus sans puissance signalée est dimensionné en fonction de son nombre de GPU",
           "infraOutages": "Pannes d'Internet et interruptions de service",
           "naturalEventsTech": "Tremblements de terre, tempêtes, incendies (peuvent affecter les centres de données)",
           "weatherAlerts": "Alertes officielles de temps violent émises par les services météorologiques nationaux (NWS, ECCC, WMO SWIC)",
@@ -1446,7 +1445,6 @@
           "militaryActivity": "Suivi en direct d'avions et de navires militaires",
           "infraCablesFull": "Principaux câbles à fibres optiques sous-marins (20 routes dorsales)",
           "infraPipelinesFull": "Oléoducs/gazoducs (Nord Stream, TAPI, etc.)",
-          "infraDatacentersFull": "Clusters de calcul IA >=10 000 GPU uniquement",
           "transportShipping": "Positions en direct des navires à partir de transpondeurs de navires",
           "transportDelays": "Retards à l'aéroport et arrêts au sol (FAA)",
           "naturalEventsFull": "Tremblements de terre (USGS) + tempêtes, incendies, volcans, inondations (NASA EONET)",
@@ -3847,15 +3845,6 @@
       "sector": "SECTEUR",
       "attribution": "Données : clusters GPU Epoch AI",
       "chips": "puces",
-      "cluster": {
-        "title": "{{count}} Centres de données",
-        "totalChips": "TOTAL DES PUCES",
-        "totalPower": "PUISSANCE TOTALE",
-        "operational": "OPÉRATIONNEL",
-        "planned": "PRÉVU",
-        "moreDataCenters": "+ {{count}} centres de données supplémentaires",
-        "sampledSites": "Affichage d'une liste échantillonnée de {{count}} sites."
-      },
       "sectors": {
         "private": "Privé",
         "public": "Public",
@@ -3864,11 +3853,8 @@
       "attributionSovereign": "Données : CNAS Sovereign AI Index",
       "attributionBoth": "Données : clusters GPU Epoch AI, CNAS Sovereign AI Index",
       "attributionFrontier": "Données : Epoch AI Frontier Data Centers",
-      "attributionFrontierClusters": "Données : Epoch AI Frontier Data Centers, clusters GPU Epoch AI",
       "attributionFrontierSovereign": "Données : Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
-      "attributionAll": "Données : Epoch AI Frontier Data Centers, clusters GPU Epoch AI, CNAS Sovereign AI Index",
-      "h100Equivalent": "ÉQUIVALENTS H100 (EST.)",
-      "h100EquivalentShort": "H100e"
+      "h100Equivalent": "ÉQUIVALENTS H100 (EST.)"
     },
     "startupHub": {
       "tiers": {

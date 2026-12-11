@@ -1352,7 +1352,6 @@
         "protestsCount": "{{count}} протестов",
         "techHQsCount": "{{count}} штаб-квартир",
         "techEventsCount": "{{count}} технологических мероприятий",
-        "dataCentersCount": "{{count}} дата-центров",
         "underseaCable": "Подводный кабель",
         "pipeline": "Трубопровод",
         "conflictZone": "Зона конфликта",
@@ -1495,7 +1494,7 @@
           "techHQs": "Штаб-квартиры крупных технологических компаний",
           "techAccelerators": "Площадки Y Combinator, Techstars, 500 Startups",
           "infraCables": "Крупные подводные волоконно-оптические кабели (магистральный интернет)",
-          "infraDatacenters": "Кластеры ИИ-вычислений >=10 000 GPU",
+          "infraDatacenters": "Кампусы ИИ с минимум 10 000 GPU, отображаемые фиолетовыми кружками, размер которых соответствует мощности объекта; кампус без указанной мощности масштабируется по количеству GPU",
           "infraOutages": "Блэкауты интернета и сбои сервисов",
           "naturalEventsTech": "Землетрясения, штормы, пожары (могут затронуть дата-центры)",
           "weatherAlerts": "Официальные предупреждения об опасной погоде национальных метеорологических служб (NWS, ECCC, WMO SWIC)",
@@ -1524,7 +1523,6 @@
           "militaryActivity": "Отслеживание военной авиации и кораблей в реальном времени",
           "infraCablesFull": "Крупные подводные оптические кабели (20 магистральных маршрутов)",
           "infraPipelinesFull": "Нефте-/газопроводы (Северный поток, TAPI и др.)",
-          "infraDatacentersFull": "Только кластеры ИИ-вычислений >=10 000 GPU",
           "transportShipping": "Живые позиции судов из транспондеров судов",
           "transportDelays": "Задержки и остановки аэропортов (FAA)",
           "naturalEventsFull": "Землетрясения (USGS) + штормы, пожары, вулканы, наводнения (NASA EONET)",
@@ -3884,15 +3882,6 @@
       "sector": "СЕКТОР",
       "attribution": "Данные: Epoch AI GPU Clusters",
       "chips": "чипов",
-      "cluster": {
-        "title": "{{count}} дата-центров",
-        "totalChips": "ВСЕГО ЧИПОВ",
-        "totalPower": "СУММАРНАЯ МОЩНОСТЬ",
-        "operational": "В ЭКСПЛУАТАЦИИ",
-        "planned": "ПЛАНИРУЕТСЯ",
-        "moreDataCenters": "+ ещё {{count}} дата-центров",
-        "sampledSites": "Показана выборка из {{count}} площадок."
-      },
       "sectors": {
         "private": "Частный",
         "public": "Государственный",
@@ -3901,11 +3890,8 @@
       "attributionSovereign": "Данные: CNAS Sovereign AI Index",
       "attributionBoth": "Данные: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
       "attributionFrontier": "Данные: Epoch AI Frontier Data Centers",
-      "attributionFrontierClusters": "Данные: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
       "attributionFrontierSovereign": "Данные: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
-      "attributionAll": "Данные: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index",
-      "h100Equivalent": "ЭКВИВАЛЕНТЫ H100 (ПРИБЛ.)",
-      "h100EquivalentShort": "экв. H100"
+      "h100Equivalent": "ЭКВИВАЛЕНТЫ H100 (ПРИБЛ.)"
     },
     "startupHub": {
       "tiers": {

@@ -1289,7 +1289,6 @@
         "protestsCount": "{{count}} احتجاج",
         "techHQsCount": "{{count}} مقر تقني",
         "techEventsCount": "{{count}} فعالية تقنية",
-        "dataCentersCount": "{{count}} مركز بيانات",
         "underseaCable": "كابل بحري",
         "pipeline": "خط أنابيب",
         "conflictZone": "منطقة نزاع",
@@ -1444,7 +1443,7 @@
           "techHQs": "مقرات شركات التقنية الكبرى",
           "techAccelerators": "مواقع Y Combinator و Techstars و 500 Startups",
           "infraCables": "كابلات ألياف ضوئية بحرية رئيسية (العمود الفقري للإنترنت)",
-          "infraDatacenters": "مجموعات حوسبة AI بـ 10,000+ GPU",
+          "infraDatacenters": "حرم جامعي للذكاء الاصطناعي يضم 10,000 معالج رسومات على الأقل، معروض كدوائر بنفسجية بحجم يتناسب مع الإنتاجية الكهربائية للمركز؛ الحرم الجامعي الذي لم يتم الإبلاغ عن إنتاجيته الكهربائية يتم تحديد حجمه على أساس عدد معالجات الرسومات",
           "infraOutages": "انقطاعات الإنترنت وتعطل الخدمات",
           "naturalEventsTech": "زلازل وعواصف وحرائق (قد تؤثر على مراكز البيانات)",
           "weatherAlerts": "تنبيهات رسمية للطقس الشديد من خدمات الأرصاد الجوية الوطنية (NWS, ECCC, WMO SWIC)",
@@ -1473,7 +1472,6 @@
           "militaryActivity": "تتبع مباشر للطائرات والسفن العسكرية",
           "infraCablesFull": "كابلات ألياف ضوئية بحرية رئيسية (20 مساراً أساسياً)",
           "infraPipelinesFull": "أنابيب نفط/غاز (Nord Stream، TAPI، إلخ.)",
-          "infraDatacentersFull": "مجموعات حوسبة AI بـ 10,000+ GPU فقط",
           "transportShipping": "مواقع السفن المباشرة من أجهزة إرسال السفن",
           "transportDelays": "تأخيرات المطارات والتوقفات الأرضية (FAA)",
           "naturalEventsFull": "زلازل (USGS) + عواصف وحرائق وبراكين وفيضانات (NASA EONET)",
@@ -3934,15 +3932,6 @@
       "sector": "القطاع",
       "attribution": "البيانات: Epoch AI GPU Clusters",
       "chips": "شرائح",
-      "cluster": {
-        "title": "{{count}} مركز بيانات",
-        "totalChips": "إجمالي الشرائح",
-        "totalPower": "إجمالي الطاقة",
-        "operational": "تشغيلي",
-        "planned": "مخطط",
-        "moreDataCenters": "+ {{count}} مركز بيانات إضافي",
-        "sampledSites": "عرض قائمة عيّنة من {{count}} موقع."
-      },
       "sectors": {
         "private": "خاص",
         "public": "عام",
@@ -3951,11 +3940,8 @@
       "attributionSovereign": "البيانات: CNAS Sovereign AI Index",
       "attributionBoth": "البيانات: Epoch AI GPU Clusters، CNAS Sovereign AI Index",
       "attributionFrontier": "البيانات: Epoch AI Frontier Data Centers",
-      "attributionFrontierClusters": "البيانات: Epoch AI Frontier Data Centers، Epoch AI GPU Clusters",
       "attributionFrontierSovereign": "البيانات: Epoch AI Frontier Data Centers، CNAS Sovereign AI Index",
-      "attributionAll": "البيانات: Epoch AI Frontier Data Centers، Epoch AI GPU Clusters، CNAS Sovereign AI Index",
-      "h100Equivalent": "معادلات H100 (تقديري)",
-      "h100EquivalentShort": "H100e"
+      "h100Equivalent": "معادلات H100 (تقديري)"
     },
     "startupHub": {
       "tiers": {
