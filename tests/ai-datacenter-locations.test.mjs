@@ -1,0 +1,107 @@
+// Epoch rows (ids `dc-N`) in the AI datacenter layer must sit where they say they are (#12331).
+// Before the re-pin, the median Epoch row was ~430 km from its site and some sat in the sea.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { feature } from 'topojson-client';
+import { AI_DATA_CENTERS } from '../src/config/ai-datacenters.ts';
+
+const epochRows = AI_DATA_CENTERS.filter((dc) => dc.id.startsWith('dc-'));
+const byId = Object.fromEntries(epochRows.map((dc) => [dc.id, dc]));
+
+// The 1:50m map borders, not countries.geojson: at 1:110m Lugano falls 30 km outside Switzerland.
+const topology = JSON.parse(readFileSync(new URL('../public/data/countries-50m.json', import.meta.url), 'utf8'));
+const countries = feature(topology, topology.objects.countries);
+const COUNTRY_ALIASES = {
+  'Korea (Republic of)': 'South Korea',
+  'United Kingdom of Great Britain and Northern Ireland': 'United Kingdom',
+};
+
+function haversineKm(a, b) {
+  const rad = (d) => (d * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2
+    + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
+function polygonsOf(name) {
+  const feature = countries.features.find((f) => f.properties.name === name && f.geometry);
+  if (!feature) return null;
+  return feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates] : feature.geometry.coordinates;
+}
+
+function inRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function insideCountry(dc, polygons) {
+  return polygons.some(([outer, ...holes]) => inRing(dc.lon, dc.lat, outer) && !holes.some((h) => inRing(dc.lon, dc.lat, h)));
+}
+
+/** Distance in km from a point to the nearest edge of the country's polygons (equirectangular, fine at this scale). */
+function edgeKm(dc, polygons) {
+  const k = Math.cos((dc.lat * Math.PI) / 180);
+  let best = Infinity;
+  for (const polygon of polygons) {
+    for (const ring of polygon) {
+      for (let i = 0; i < ring.length - 1; i++) {
+        const ax = ring[i][0] * k; const ay = ring[i][1];
+        const bx = ring[i + 1][0] * k; const by = ring[i + 1][1];
+        const px = dc.lon * k; const py = dc.lat;
+        const dx = bx - ax; const dy = by - ay;
+        const t = dx === 0 && dy === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
+        best = Math.min(best, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)) * 111.2);
+      }
+    }
+  }
+  return best;
+}
+
+describe('Epoch datacenter locations', () => {
+  it('pins the rows the issue found in the wrong place to their facility', () => {
+    const cases = [
+      ['dc-147', { lat: 37.877, lon: -122.2456 }, 1], // Lawrence Berkeley National Laboratory, not the Gulf of Mexico
+      ['dc-208', { lat: 36.6863, lon: -78.377 }, 2], // Microsoft Boydton, VA, not off Yucatán
+      ['dc-69', { lat: 33.0152, lon: -96.7648 }, 0.5], // 1000 Coit Rd, Plano, not West Texas
+      ['dc-27', { lat: 35.0601, lon: -90.1564 }, 0.5], // xAI Colossus, 3231 Paul R Lowry Rd, Memphis
+    ];
+    for (const [id, site, maxKm] of cases) {
+      const km = haversineKm(byId[id], site);
+      assert.ok(km <= maxKm, `${id} ${byId[id].name} is ${km.toFixed(1)} km from its site`);
+      assert.equal(byId[id].locationPrecision, 'site', id);
+    }
+  });
+
+  it('puts every phase of one cluster on the same point', () => {
+    const colossus = ['dc-27', 'dc-20', 'dc-16'].map((id) => byId[id]);
+    for (const phase of colossus) assert.deepEqual([phase.lat, phase.lon], [colossus[0].lat, colossus[0].lon], phase.id);
+  });
+
+  it('states how precise every Epoch row location is', () => {
+    const missing = epochRows.filter((dc) => !['site', 'city', 'region', 'country'].includes(dc.locationPrecision)).map((dc) => dc.id);
+    assert.deepEqual(missing, []);
+  });
+
+  it('keeps every Epoch row inside its own country', () => {
+    const wrong = [];
+    for (const dc of epochRows) {
+      const name = COUNTRY_ALIASES[dc.country] ?? dc.country;
+      const polygons = polygonsOf(name);
+      assert.ok(polygons, `${dc.id}: no polygon for ${name}`);
+      const inside = insideCountry(dc, polygons);
+      if (dc.locationPrecision === 'country') {
+        // A country-only row has no real site, so it must sit inland, never on a coast or border.
+        if (!inside || edgeKm(dc, polygons) < 8) wrong.push(`${dc.id} ${dc.name} (${dc.lat}, ${dc.lon})`);
+      } else if (!inside) {
+        wrong.push(`${dc.id} ${dc.name} (${dc.lat}, ${dc.lon})`);
+      }
+    }
+    assert.deepEqual(wrong, []);
+  });
+});
