@@ -14,9 +14,17 @@ async function openCalendar(page: Page) {
     const calendar = new EconomicCalendarPanel();
     document.getElementById('runtime-harness')?.remove();
     document.body.append(calendar.getElement());
+    (window as unknown as { __calendar: typeof calendar }).__calendar = calendar;
     await calendar.fetchData();
   });
   return page.locator('.panel[data-panel="economic-calendar"]');
+}
+
+// Refetch in the panel that is already open, as the dashboard's refresh does,
+// and wait for the rendered table: the loading state has no rows either.
+async function refreshCalendar(page: Page) {
+  await page.evaluate(() => (window as unknown as { __calendar: { fetchData(): Promise<boolean> } }).__calendar.fetchData());
+  await expect(page.locator('.panel[data-panel="economic-calendar"] button[data-region="all"]')).toBeVisible();
 }
 
 test('keeps the GDP release on its local day and shows a delayed actual after midnight', async ({ page }, testInfo) => {
@@ -47,11 +55,11 @@ test('keeps the GDP release on its local day and shows a delayed actual after mi
   await evidenceScreenshot(panel, { path: testInfo.outputPath('gdp-confirmed-sydney.png') });
 
   await page.clock.setFixedTime(new Date('2026-12-24T13:50:00Z'));
-  panel = await openCalendar(page);
+  await refreshCalendar(page);
   await expect(panel.getByRole('row').filter({ hasText: 'GDP' }).locator('.ec-value')).toHaveText('4.6 %');
 
   row.actual = '';
-  panel = await openCalendar(page);
+  await refreshCalendar(page);
   await expect(panel.getByRole('row').filter({ hasText: 'GDP' })).toHaveCount(0);
 });
 
