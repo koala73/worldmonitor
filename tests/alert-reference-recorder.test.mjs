@@ -6,7 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { RSS_BROWSER_UA, rssFetchHeadersForHost } from '../api/_rss-fetch-headers.js';
-import { GOOGLE_REQUEST_DELAY_MS, MAX_FEED_BYTES, fetchFeeds, fileStore, planWrites } from '../scripts/record-alert-reference-feeds.mjs';
+import {
+  GOOGLE_PROXY_CONCURRENCY, GOOGLE_PROXY_FAILURE_LIMIT, GOOGLE_PROXY_SESSION_RETRIES, GOOGLE_REQUEST_DELAY_MS, MAX_FEED_BYTES,
+  fetchFeeds, fileStore, planWrites, proxiedGoogleFetch,
+} from '../scripts/record-alert-reference-feeds.mjs';
 import { MAX_ITEMS_PER_FEED, lookupDays, parseFeedItems, recordField } from '../scripts/lib/alert-reference-capture.mjs';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
@@ -17,6 +20,116 @@ const GOOGLE = Array.from({ length: 6 }, (_, i) => feed(`Reuters ${i}`, `https:/
 const response = (status, body = RSS) => ({ ok: status >= 200 && status < 300, status, text: async () => body });
 
 describe('fetchFeeds', () => {
+  describe('through the Google proxy (#11492)', () => {
+    const PROXY = 'user:pass@gate.decodo.com:10001';
+    const quiet = async (fn) => {
+      const warn = console.warn;
+      console.warn = () => {};
+      try { return await fn(); } finally { console.warn = warn; }
+    };
+
+    it('sends Google searches through the proxy on parallel sessions and native feeds direct', async () => {
+      const direct = [];
+      const proxied = [];
+      let inFlight = 0;
+      let peak = 0;
+      const { results, googleProxied, googleProxyFailures, googleBackoff } = await fetchFeeds([...NATIVE, ...GOOGLE], {
+        now: NOW, fetchGoogle: true, googleProxy: PROXY, googleSessionBase: 100,
+        sleepImpl: async () => {},
+        fetchImpl: async (url) => { direct.push(url); return response(200); },
+        proxyFetchImpl: async (url, { proxy, attempt }) => {
+          assert.equal(proxy, PROXY);
+          proxied.push({ url, attempt });
+          peak = Math.max(peak, ++inFlight);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          inFlight--;
+          return response(200);
+        },
+      });
+      assert.deepEqual(direct.sort(), NATIVE.map((f) => f.url).sort());
+      assert.deepEqual(proxied.map((p) => p.url).sort(), GOOGLE.map((f) => f.url).sort());
+      assert.equal(peak, GOOGLE_PROXY_CONCURRENCY);
+      assert.deepEqual([...new Set(proxied.map((p) => p.attempt))].sort(), [100, 101, 102], 'one sticky session per worker');
+      assert.equal(googleProxied, GOOGLE.length);
+      assert.equal(googleProxyFailures, 0);
+      assert.equal(googleBackoff, false);
+      assert.ok(GOOGLE.every((f) => results.get(f.url)?.items?.length === 1));
+    });
+
+    it('a proxied 429 moves the worker to a new session and retries the same search', async () => {
+      const attempts = [];
+      const { results, googleBackoff, googleProxied } = await fetchFeeds([GOOGLE[0]], {
+        now: NOW, fetchGoogle: true, googleProxy: PROXY, googleSessionBase: 0,
+        fetchImpl: async () => assert.fail('no direct request'),
+        proxyFetchImpl: async (_url, { attempt }) => {
+          attempts.push(attempt);
+          return response(attempts.length === 1 ? 429 : 200);
+        },
+      });
+      assert.deepEqual(attempts, [0, GOOGLE_PROXY_CONCURRENCY]);
+      assert.equal(googleBackoff, false);
+      assert.equal(googleProxied, 1);
+      assert.equal(results.get(GOOGLE[0].url)?.items?.length, 1);
+    });
+
+    it('backs off only once every session retry was throttled', async () => {
+      const attempts = [];
+      const { results, googleBackoff, googleProxied } = await fetchFeeds(GOOGLE.slice(0, 1), {
+        now: NOW, fetchGoogle: true, googleProxy: PROXY, googleSessionBase: 0,
+        fetchImpl: async () => assert.fail('no direct request'),
+        proxyFetchImpl: async (_url, { attempt }) => { attempts.push(attempt); return response(503); },
+      });
+      assert.equal(attempts.length, 1 + GOOGLE_PROXY_SESSION_RETRIES);
+      assert.equal(new Set(attempts).size, attempts.length, 'each retry is a new session');
+      assert.equal(googleBackoff, true);
+      assert.equal(googleProxied, 0);
+      assert.deepEqual(results.get(GOOGLE[0].url), { error: 'HTTP 503' });
+    });
+
+    it('a failed tunnel falls back to a direct request, and repeated failures end proxy use for the run', async () => {
+      const direct = [];
+      let proxyCalls = 0;
+      const { results, googleProxied, googleProxyFailures, googleBackoff } = await quiet(() => fetchFeeds(GOOGLE, {
+        now: NOW, fetchGoogle: true, googleProxy: PROXY,
+        sleepImpl: async () => {},
+        fetchImpl: async (url) => { direct.push(url); return response(200); },
+        proxyFetchImpl: async () => { proxyCalls++; throw new Error('Proxy CONNECT failed: HTTP/1.1 407'); },
+      }));
+      assert.equal(proxyCalls, GOOGLE_PROXY_FAILURE_LIMIT);
+      assert.equal(googleProxyFailures, GOOGLE_PROXY_FAILURE_LIMIT);
+      assert.deepEqual(direct.sort(), GOOGLE.map((f) => f.url).sort(), 'every search is still requested, directly');
+      assert.equal(googleProxied, 0);
+      assert.equal(googleBackoff, false);
+      assert.ok(GOOGLE.every((f) => results.get(f.url)?.items?.length === 1));
+    });
+
+    it('follows Google\'s same-host canonical redirect through the tunnel, and no other', async () => {
+      const raw = (routes) => async (url) => routes[url] ?? assert.fail(`unexpected ${url}`);
+      const from = 'https://news.google.com/rss/search?q=site%3Areuters.com+Mali';
+      const to = 'https://news.google.com/rss/search?q=site:reuters.com+Mali';
+      const ok = { ok: true, status: 200, location: '', buffer: Buffer.from(RSS), contentType: 'application/rss+xml' };
+      const followed = await proxiedGoogleFetch(from, { proxy: PROXY, attempt: 0, proxyFetchRaw: raw({ [from]: { ...ok, ok: false, status: 302, location: to, buffer: Buffer.alloc(0) }, [to]: ok }) });
+      assert.equal(followed.status, 200);
+      assert.equal(await followed.text(), RSS);
+
+      const offsite = await proxiedGoogleFetch(from, { proxy: PROXY, attempt: 0, proxyFetchRaw: raw({ [from]: { ...ok, ok: false, status: 302, location: 'https://consent.google.com/x', buffer: Buffer.alloc(0) } }) });
+      assert.equal(offsite.status, 302, 'a redirect off news.google.com is not followed');
+
+      const loop = await proxiedGoogleFetch(from, { proxy: PROXY, attempt: 0, proxyFetchRaw: async () => ({ ...ok, ok: false, status: 302, location: from, buffer: Buffer.alloc(0) }) });
+      assert.equal(loop.status, 302, 'a redirect loop stops after a few hops');
+    });
+
+    it('without a proxy, Google searches stay direct and sequential', async () => {
+      const { googleProxied, googleProxyFailures } = await fetchFeeds(GOOGLE, {
+        now: NOW, fetchGoogle: true, sleepImpl: async () => {},
+        fetchImpl: async () => response(200),
+        proxyFetchImpl: async () => assert.fail('proxy not configured'),
+      });
+      assert.equal(googleProxied, 0);
+      assert.equal(googleProxyFailures, 0);
+    });
+  });
+
   it('a 200 that parses to no item is empty, neither fetched nor failed', async () => {
     const { results } = await fetchFeeds([NATIVE[0]], { now: NOW, fetchGoogle: true, fetchImpl: async () => response(200, '<html>maintenance</html>') });
     assert.deepEqual(results.get(NATIVE[0].url), { empty: true });

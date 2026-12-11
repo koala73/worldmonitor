@@ -553,8 +553,13 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     const windowTable = midWindowGap.detailSlots.find((s) => s.kind === "table");
     expect(windowTable?.kind).toBe("table");
     if (windowTable?.kind === "table") {
-      expect(windowTable.rows[1]?.[5]).toBe("settles 12-09 12:00 UTC");
+      expect(windowTable.headers).toEqual(["Day", "Reference", "Lost", "Critical", "Capture gap", "Google gap", "Status"]);
+      // The capture gap alone looks fine; the Google gap is what makes the day incomplete.
+      expect(windowTable.rows[0]?.slice(4)).toEqual(["44 min", "279 min", "incomplete"]);
+      expect(windowTable.rows[1]?.[5]).toBe("—");
+      expect(windowTable.rows[1]?.[6]).toBe("settles 12-09 12:00 UTC");
       expect(windowTable.note).toContain("36h");
+      expect(windowTable.note).toContain("Google gap at most 90 min");
     }
 
     // 7. Same historical capture-gap day once all 7 days have settled -> needsAction=true
