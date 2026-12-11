@@ -503,8 +503,11 @@ function parseOfacResponse(response, source, t0) {
 
     // Date sub-elements (shared by multiple contexts)
     let dateYear = 0, dateMonth = 1, dateDay = 1;
+    let dateHasMonth = false, dateHasDay = false;
     let inEntryEventDate = false;
     let inMeasureDatePeriod = false;
+    let inFeatureDatePeriod = false;
+    let featFrom = '', featTo = '';
 
     // ── Helpers ────────────────────────────────────────────────────────────────
     const epoch = ofacDateEpoch;
@@ -595,6 +598,7 @@ function parseOfacResponse(response, source, t0) {
           ofacRegistrationToIdentifier(featureTypes.get(feat.featureTypeId) || '', feat.detail)
         )),
       ]);
+      const dobs = uniqueSorted((profileFeatures ?? []).flatMap((feat) => feat.dobs || []));
       parties.set(profileId, {
         name,
         entityType,
@@ -605,6 +609,7 @@ function parseOfacResponse(response, source, t0) {
           featureTypes.get(feat.featureTypeId) === 'Aircraft Tail Number' && feat.details.some(detail => detail.trim())),
         aliases: aliasNames,
         identifiers,
+        dobs,
       });
     }
 
@@ -634,6 +639,7 @@ function parseOfacResponse(response, source, t0) {
         ...(party?.entityType === 'SANCTIONS_ENTITY_TYPE_AIRCRAFT' ? { _aircraftHasCurrentTail: party.aircraftHasCurrentTail } : {}),
         _aliases: party?.aliases ?? [],
         _identifiers: party?.identifiers ?? [],
+        ...(party?.dobs?.length ? { _dobs: party.dobs } : {}),
       });
       entryProfiles.push(entryProfileId);
     }
@@ -723,7 +729,7 @@ function parseOfacResponse(response, source, t0) {
           if (curAlias) { namePartsBuf = []; docNamePrimaryLatin = attrs.DocNameStatusID === '1'; }
           break;
         case 'Feature':
-          if (inDistinctParties) curFeature = { featureTypeId: attrs.FeatureTypeID || '', locationIds: [], detail: '', details: [] };
+          if (inDistinctParties) curFeature = { featureTypeId: attrs.FeatureTypeID || '', locationIds: [], detail: '', details: [], dobs: [] };
           break;
         case 'VersionLocation':
           if (curFeature && attrs.LocationID) curFeature.locationIds.push(attrs.LocationID);
@@ -744,10 +750,12 @@ function parseOfacResponse(response, source, t0) {
           break;
         case 'DatePeriod':
           if (entryMeasureDates) inMeasureDatePeriod = true;
+          else if (curFeature) { inFeatureDatePeriod = true; featFrom = ''; featTo = ''; }
           break;
         case 'Date':
         case 'From':
-          dateYear = 0; dateMonth = 1; dateDay = 1;
+        case 'To':
+          dateYear = 0; dateMonth = 1; dateDay = 1; dateHasMonth = false; dateHasDay = false;
           break;
       }
     };
@@ -769,11 +777,11 @@ function parseOfacResponse(response, source, t0) {
           break;
         case 'Month':
           if (inDateOfIssue) doiMonth = Number(t) || 1;
-          else dateMonth = Number(t) || 1;
+          else { dateMonth = Number(t) || 1; dateHasMonth = Boolean(Number(t)); }
           break;
         case 'Day':
           if (inDateOfIssue) doiDay = Number(t) || 1;
-          else dateDay = Number(t) || 1;
+          else { dateDay = Number(t) || 1; dateHasDay = Boolean(Number(t)); }
           break;
 
         // ── Section close ──
@@ -872,6 +880,19 @@ function parseOfacResponse(response, source, t0) {
           if (inMeasureDatePeriod && entryMeasureDates) {
             const e = epoch(dateYear, dateMonth, dateDay);
             if (e > 0) entryMeasureDates.push(e);
+          } else if (inFeatureDatePeriod && dateYear >= 1850 && dateHasMonth && dateHasDay) {
+            const d = new Date(Date.UTC(dateYear, dateMonth - 1, dateDay));
+            if (d.getUTCFullYear() === dateYear && d.getUTCMonth() === dateMonth - 1 && d.getUTCDate() === dateDay) {
+              featFrom = `${String(dateYear).padStart(4, '0')}-${String(dateMonth).padStart(2, '0')}-${String(dateDay).padStart(2, '0')}`;
+            }
+          }
+          break;
+        case 'To':
+          if (inFeatureDatePeriod && dateYear >= 1850 && dateHasMonth && dateHasDay) {
+            const d = new Date(Date.UTC(dateYear, dateMonth - 1, dateDay));
+            if (d.getUTCFullYear() === dateYear && d.getUTCMonth() === dateMonth - 1 && d.getUTCDate() === dateDay) {
+              featTo = `${String(dateYear).padStart(4, '0')}-${String(dateMonth).padStart(2, '0')}-${String(dateDay).padStart(2, '0')}`;
+            }
           }
           break;
         case 'EntryEvent':
@@ -881,7 +902,14 @@ function parseOfacResponse(response, source, t0) {
           inMeasureDatePeriod = false;
           break;
         case 'DatePeriod':
+          if (inFeatureDatePeriod && curFeature && featFrom && (!featTo || featTo === featFrom)
+            && /^birthdate$/i.test(featureTypes.get(curFeature.featureTypeId) || '')) {
+            curFeature.dobs.push(featFrom);
+          }
           inMeasureDatePeriod = false;
+          inFeatureDatePeriod = false;
+          featFrom = '';
+          featTo = '';
           break;
 
         // ── SanctionsEntry leaf data ──

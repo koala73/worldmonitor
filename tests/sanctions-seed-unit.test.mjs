@@ -239,6 +239,37 @@ it('names an OFAC party by its Primary Latin form and keeps other scripts as ali
   ]);
 });
 
+it('extracts OFAC exact Birthdate features into _dobs so homonyms with different DOBs do not merge', async () => {
+  const xml = `<Sanctions>
+    <FeatureTypeValues><FeatureType ID="8">Birthdate</FeatureType></FeatureTypeValues>
+    <DistinctParties>
+      <DistinctParty FixedRef="1"><Profile ID="1" PartySubTypeID="4">
+        <Identity ID="1"><Alias Primary="true" AliasTypeID="1403"><DocumentedName DocNameStatusID="1"><DocumentedNamePart><NamePartValue>Ivan Petrov</NamePartValue></DocumentedNamePart></DocumentedName></Alias></Identity>
+        <Feature FeatureTypeID="8"><FeatureVersion><DatePeriod><Start><From><Year>1970</Year><Month>01</Month><Day>01</Day></From><To><Year>1970</Year><Month>01</Month><Day>01</Day></To></Start></DatePeriod></FeatureVersion></Feature>
+      </Profile></DistinctParty>
+    </DistinctParties>
+    <SanctionsEntries><SanctionsEntry ID="1" ProfileID="1"/></SanctionsEntries>
+  </Sanctions>`;
+  const context = vm.createContext({
+    console: { log() {}, warn() {} }, sax, TextDecoder, ofacRegistrationToIdentifier,
+    aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken,
+    SEMA_SOURCE, EU_SOURCE, UK_SOURCE, UN_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
+    fetchOfacSourceResponse: fetchOfacFixture(xml),
+  });
+  vm.runInContext(`${pureSrc}\n${seedSrc.slice(seedSrc.indexOf('async function fetchSource('), seedSrc.indexOf(fetchPressureSrc))}`, context);
+  const { entries: ofac } = await context.fetchSource({ label: 'SDN' });
+  assert.deepEqual(normalize(ofac[0]._dobs), ['1970-01-01']);
+  const merged = mergeSanctionEntries({
+    ofac: normalize(ofac),
+    eu: [{
+      id: `${EU_SOURCE}:999`, name: 'Ivan Petrov', entityType: 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL',
+      countryCodes: ['RU'], countryNames: ['Russia'], programs: ['EU-RUS'], sourceLists: [EU_SOURCE],
+      effectiveAt: '0', isNew: false, note: '', _aliases: [], _identifiers: ['eu:999'], _dobs: ['1985-06-15'],
+    }],
+  });
+  assert.equal(merged.length, 2, 'OFAC and EU individuals with different parsed DOBs must stay separate');
+});
+
 it('keeps linked-parent attribution separate and uses only current directional parent links', async () => {
   const party = (id, country = false, subType = '3') => `<DistinctParty><Profile ID="${id}" PartySubTypeID="${subType}">
     ${country ? '<Feature FeatureTypeID="1"><FeatureVersion><VersionLocation LocationID="1"/></FeatureVersion></Feature>' : ''}
