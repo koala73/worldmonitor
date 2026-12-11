@@ -829,4 +829,13 @@ test('DDoS companion fetches both layer3 and layer7 target locations with limit=
   assert.equal(l3FailedDdos.topLayer7TargetLocations.length, 1);
   assert.equal(l3FailedDdos.topLayer7TargetLocations[0].countryCode, 'AU');
   assert.equal(JSON.parse(l3Failed.store.get(DDOS_META_KEY)).targetLocationsDegraded, true);
+
+  // Failing both target slices still publishes the required protocol/vector summary.
+  const bothFailed = runSeeder({ entries: lastGoodEntries(), plan: { payload: 'full', target: 'http-503', targetL7: 'http-503' } });
+  assert.equal(bothFailed.exitCode, 0, bothFailed.output);
+  const bothFailedDdos = JSON.parse(bothFailed.store.get(DDOS_KEY));
+  assert.ok(bothFailedDdos.protocol.length > 0, 'the required summary is still published');
+  assert.deepEqual(bothFailedDdos.topTargetLocations, []);
+  assert.deepEqual(bothFailedDdos.topLayer7TargetLocations, []);
+  assert.equal(JSON.parse(bothFailed.store.get(DDOS_META_KEY)).targetLocationsDegraded, true);
 });

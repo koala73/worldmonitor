@@ -91,7 +91,7 @@ import { getCategoryStyle } from '@/services/webcams';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
 import type { TrafficAnomaly as ProtoTrafficAnomaly, DdosLocationHit } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
-import { mergeDdosTargetLocations } from './ddos-map-locations';
+import { ddosLayerShares, ddosMarkerHex, ddosMarkerLayer, mergeDdosTargetLocations } from './ddos-map-locations';
 import type { RadiationObservation } from '@/services/radiation';
 import type { ScenarioVisualState } from '@/config/scenario-templates';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
@@ -1354,11 +1354,9 @@ export class GlobeMap {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#ffa000;text-shadow:0 0 4px #ffa00088;font-weight:bold;">⚡</div>`), "legacy direct innerHTML migration"));
       el.title = `${d.type || t('components.deckgl.tooltip.trafficAnomaly')}: ${d.locationName}`;
     } else if (d._kind === 'ddosHit') {
-      const color = d.layer3Percentage == null && d.layer7Percentage != null ? '#ec4899' : '#b400ff';
+      const color = ddosMarkerHex(d);
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${color};text-shadow:0 0 4px ${color}88;font-weight:bold;">⚔</div>`), "legacy direct innerHTML migration"));
-      const parts: string[] = [];
-      if (d.layer3Percentage != null) parts.push(`L3/L4 ${d.layer3Percentage.toLocaleString(getLocale(), { maximumFractionDigits: 1 })}%`);
-      if (d.layer7Percentage != null) parts.push(`L7 ${d.layer7Percentage.toLocaleString(getLocale(), { maximumFractionDigits: 1 })}%`);
+      const parts = ddosLayerShares(d).map(share => `${share.label} ${share.percentage.toLocaleString(getLocale(), { maximumFractionDigits: 1 })}%`);
       const detail = parts.length > 0 ? parts.join(' · ') : `${d.percentage.toLocaleString(getLocale(), { maximumFractionDigits: 1 })}%`;
       el.title = `${t('components.deckgl.tooltip.ddosTarget', { country: countryLabel(d.countryName) })} (${detail})`;
     } else if (d._kind === 'cyber') {
@@ -1878,14 +1876,9 @@ export class GlobeMap {
       html = `<span style="color:#ffa000;font-weight:bold;">⚡ ${esc(d.type || t('components.deckgl.tooltip.trafficAnomaly'))}</span>` +
              `<br><span style="opacity:.7;">${esc(d.locationName)}</span>`;
     } else if (d._kind === 'ddosHit') {
-      const color = d.layer3Percentage == null && d.layer7Percentage != null ? '#ec4899' : '#b400ff';
-      const lines: string[] = [];
-      if (d.layer3Percentage != null) {
-        lines.push(`L3/L4: ${t('components.deckgl.tooltip.attackTrafficShare', { share: `${fixed(d.layer3Percentage, 1)}%` })}`);
-      }
-      if (d.layer7Percentage != null) {
-        lines.push(`L7: ${t('components.deckgl.tooltip.attackTrafficShare', { share: `${fixed(d.layer7Percentage, 1)}%` })}`);
-      }
+      const color = ddosMarkerHex(d);
+      const lines = ddosLayerShares(d).map(share =>
+        `${share.label}: ${t('components.deckgl.tooltip.attackTrafficShare', { share: `${fixed(share.percentage, 1)}%` })}`);
       if (lines.length === 0) {
         lines.push(t('components.deckgl.tooltip.attackTrafficShare', { share: `${fixed(d.percentage, 1)}%` }));
       }
@@ -2734,9 +2727,8 @@ export class GlobeMap {
         : this.trafficAnomalyMarkers.filter(m => intervalOverlapsTimeRange(m._time, m._endTime, cutoff, now));
       if (anomaliesInRange.length) groups.push({ layer: 'outages', markers: anomaliesInRange });
     }
-    if (this.layers.outages || this.layers.cyberThreats) {
-      add(this.layers.outages ? 'outages' : 'cyberThreats', this.ddosMarkers);
-    }
+    const ddosLayer = ddosMarkerLayer(this.layers);
+    if (ddosLayer) add(ddosLayer, this.ddosMarkers);
     if (this.layers.cyberThreats) add('cyberThreats', this.cyberMarkers);
     if (this.layers.fires) add('fires', this.fireMarkers, { rank: m => (m._kind === 'fire' ? m.brightness : 0) });
     if (this.layers.protests) add('protests', this.protestMarkers);

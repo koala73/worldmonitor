@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { initTestI18n } from './helpers/i18n.mts';
-import { mergeDdosTargetLocations } from '@/components/ddos-map-locations';
+import { ddosMarkerLayer, mergeDdosTargetLocations } from '@/components/ddos-map-locations';
 import { DeckGLMap } from '@/components/DeckGLMap';
 import { GlobeMap } from '@/components/GlobeMap';
 import type { DdosLocationHit } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
@@ -52,6 +52,22 @@ describe('mergeDdosTargetLocations', () => {
         layer7Percentage: 1.17,
       },
     ]);
+  });
+});
+
+describe('ddosMarkerLayer', () => {
+  it('shows DDoS markers under Cyber Threats when Internet Disruptions is off', () => {
+    expect(ddosMarkerLayer({ outages: false, cyberThreats: true })).toBe('cyberThreats');
+  });
+
+  it('keeps them under Internet Disruptions when it is on', () => {
+    expect(ddosMarkerLayer({ outages: true, cyberThreats: true })).toBe('outages');
+    expect(ddosMarkerLayer({ outages: true, cyberThreats: false })).toBe('outages');
+  });
+
+  it('hides them when both layers are off', () => {
+    expect(ddosMarkerLayer({ outages: false, cyberThreats: false })).toBeNull();
+    expect(ddosMarkerLayer({})).toBeNull();
   });
 });
 

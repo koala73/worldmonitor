@@ -17,6 +17,8 @@ const ddos = {
   dateRangeStart: '2026-09-23', dateRangeEnd: '2026-09-30',
   topTargetLocations: [{ countryCode: 'US', countryName: 'United States', percentage: 30, latitude: 1, longitude: 2 },
     { countryCode: 'DE', countryName: 'Germany', percentage: 20, latitude: 1, longitude: 2 }],
+  topLayer7TargetLocations: [{ countryCode: 'AU', countryName: 'Australia', percentage: 1.17, latitude: 1, longitude: 2 },
+    { countryCode: 'US', countryName: 'United States', percentage: 16.1, latitude: 1, longitude: 2 }],
 };
 const outage = (country, severity) => ({ id: `cf-${country}`, title: `Internet disruption in ${country}`, description: '',
   detectedAt: 1, country, region: '', location: { latitude: 1, longitude: 2 }, severity, categories: [], cause: '', outageType: '', endedAt: 0 });
@@ -107,6 +109,7 @@ describe('get_infrastructure_status Radar datasets', () => {
     assert.deepEqual(Object.keys(capped.data), ['ddos']);
     assert.deepEqual(capped.data.ddos.vector, [{ label: 'a', percentage: 5 }]);
     assert.equal(capped.data.ddos.topTargetLocations.length, 1);
+    assert.deepEqual(capped.data.ddos.topLayer7TargetLocations.map(loc => loc.countryCode), ['AU']);
     store.set('cf:radar:traffic-anomalies:v1', { anomalies: [] });
     const empty = (await executeTool(tool(), { dataset: ['traffic'] })).data['traffic-anomalies'];
     assert.deepEqual(empty, { anomalies: [], totalCount: 0 });

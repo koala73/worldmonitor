@@ -63,7 +63,7 @@ import { fetchImageryScenes } from '@/services/imagery';
 import { holdsViewportRequests, onViewportRequestsResumed } from '@/services/orbital/lookup-host';
 import type { ImageryScene } from '@/generated/server/worldmonitor/imagery/v1/service_server';
 import type { TrafficAnomaly as ProtoTrafficAnomaly, DdosLocationHit } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
-import { mergeDdosTargetLocations, type DdosMapLocation } from './ddos-map-locations';
+import { ddosLayerShares, ddosMarkerLayer, isLayer7OnlyDdos, mergeDdosTargetLocations, type DdosMapLocation } from './ddos-map-locations';
 import type { CrossBorderData, CrossBorderPoint, DisplacementEventPoint, DisplacementEventsData, DisplacementFlow, InternalDisplacementData, InternalDisplacementRegion, InternalDisplacementRoute } from '@/services/displacement';
 import type { Earthquake } from '@/services/earthquakes';
 import type { ClimateAnomaly } from '@/services/climate';
@@ -2462,7 +2462,7 @@ export class DeckGLMap {
     }
     layers.push(this.createEmptyGhost('traffic-anomalies-layer'));
 
-    if ((mapLayers.outages || mapLayers.cyberThreats) && this.ddosLocations.length > 0) {
+    if (ddosMarkerLayer(mapLayers) && this.ddosLocations.length > 0) {
       layers.push(this.createDdosLocationsLayer(this.ddosLocations));
     }
     layers.push(this.createEmptyGhost('ddos-locations-layer'));
@@ -4227,7 +4227,7 @@ export class DeckGLMap {
       data: hits.filter(h => hasPlottableCoords(h.latitude, h.longitude)),
       getPosition: (d) => [d.longitude, d.latitude],
       getRadius: (d) => 20000 + (d.percentage || 0) * 800,
-      getFillColor: (d) => (d.layer3Percentage == null && d.layer7Percentage != null ? COLORS.ddosHitLayer7 : COLORS.ddosHit),
+      getFillColor: (d) => (isLayer7OnlyDdos(d) ? COLORS.ddosHitLayer7 : COLORS.ddosHit),
       radiusMinPixels: 5,
       radiusMaxPixels: 16,
       pickable: true,
@@ -6005,9 +6005,7 @@ export class DeckGLMap {
       case 'traffic-anomalies-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.type || t('components.deckgl.tooltip.trafficAnomaly'))}</strong><br/>${text(obj.locationName || obj.asnName || '')}</div>` };
       case 'ddos-locations-layer': {
-        const parts: string[] = [];
-        if (typeof obj.layer3Percentage === 'number') parts.push(`L3/L4: ${numericLabel(obj.layer3Percentage, 1)}%`);
-        if (typeof obj.layer7Percentage === 'number') parts.push(`L7: ${numericLabel(obj.layer7Percentage, 1)}%`);
+        const parts = ddosLayerShares(obj).map(share => `${share.label}: ${numericLabel(share.percentage, 1)}%`);
         const detail = parts.length > 0 ? parts.join(' · ') : (obj.percentage ? `${numericLabel(obj.percentage, 1)}%` : '');
         return { html: `<div class="deckgl-tooltip"><strong>DDoS: ${country(obj.countryName)}</strong>${detail ? `<br/>${text(detail)}` : ''}</div>` };
       }

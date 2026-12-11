@@ -129,4 +129,21 @@ describe('InternetDisruptionsPanel DDoS', () => {
     expect(l7Section?.textContent).toContain('Australia');
     expect(l7Section?.textContent).toContain('1.2%');
   });
+
+  it('shows L7 targets instead of the empty state when the protocol and vector summaries are empty', () => {
+    panel.setDdos({
+      protocol: [],
+      vector: [],
+      dateRangeStart: '2026-12-04T00:00:00Z',
+      dateRangeEnd: '2026-12-11T00:00:00Z',
+      topTargetLocations: [],
+      topLayer7TargetLocations: [
+        { countryCode: 'AU', countryName: 'Australia', percentage: 1.17, latitude: -25.27, longitude: 133.78 },
+      ],
+    });
+    tab('ddos').click();
+
+    expect(el().querySelector('.id-ddos .id-empty')).toBeNull();
+    expect(el().querySelector('.id-section[data-ddos-layer="l7"]')?.textContent).toContain('Australia');
+  });
 });

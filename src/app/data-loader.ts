@@ -4417,6 +4417,29 @@ export class DataLoaderManager implements AppModule {
    * queues for a lazily mounted panel that is still a deferred shell; a direct
    * `ctx.panels[key]?.set...()` is silently dropped there.
    */
+  private deliverOutagesToPanel(outages: InternetOutage[]): void {
+    if (this.ctx.isDestroyed) return;
+    this.callPanel('internet-disruptions', 'setOutages', outages);
+    // Deliveries can overlap (hydration pass, map layer, refresh). Only the
+    // newest one commits, so an older request that fails into the breaker's
+    // empty fallback cannot overwrite a newer success. After teardown nothing
+    // commits: callPanel would queue into the shared pendingCalls map.
+    const generation = ++this.outageAuxGeneration;
+    fetchTrafficAnomalies().then(r => {
+      if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
+      this.ctx.map?.setTrafficAnomalies(r.anomalies);
+      this.callPanel('internet-disruptions', 'setAnomalies', r.anomalies);
+    }).catch(() => {});
+    this.deliverDdosAttacks(true);
+  }
+
+  /**
+   * Fetch the Cloudflare Radar DDoS summary for the map and, when asked, the
+   * Internet Disruptions panel. Overlapping callers (the outages and
+   * cyberThreats layers) share one request; a caller that wants the panel while
+   * a map-only request is in flight still gets it, because the pending flag is
+   * read after the await.
+   */
   private deliverDdosAttacks(includePanel: boolean): void {
     if (this.ctx.isDestroyed) return;
     if (includePanel) this.ddosPanelDeliveryPending = true;
@@ -4433,12 +4456,7 @@ export class DataLoaderManager implements AppModule {
         const l7 = r.topLayer7TargetLocations ?? [];
         this.ddosMapTargetCount = l3.length + l7.length;
         this.ctx.map?.setDdosLocations(l3, l7);
-        if (CYBER_LAYER_ENABLED && this.ctx.mapLayers.cyberThreats) {
-          const hasCyberData = (this.ctx.cyberThreatsCache?.length ?? 0) > 0 || this.ddosMapTargetCount > 0;
-          if (hasCyberData || !this.cyberThreatsLoading) {
-            this.ctx.map?.setLayerReady('cyberThreats', hasCyberData);
-          }
-        }
+        if (this.ctx.mapLayers.cyberThreats) this.syncCyberLayerReady();
         if (deliverPanel) this.callPanel('internet-disruptions', 'setDdos', r);
       } catch {
         // Ignore; breaker handles fallback and logging.
@@ -4449,20 +4467,15 @@ export class DataLoaderManager implements AppModule {
     this.ddosInFlight = req;
   }
 
-  private deliverOutagesToPanel(outages: InternetOutage[]): void {
-    if (this.ctx.isDestroyed) return;
-    this.callPanel('internet-disruptions', 'setOutages', outages);
-    // Deliveries can overlap (hydration pass, map layer, refresh). Only the
-    // newest one commits, so an older request that fails into the breaker's
-    // empty fallback cannot overwrite a newer success. After teardown nothing
-    // commits: callPanel would queue into the shared pendingCalls map.
-    const generation = ++this.outageAuxGeneration;
-    fetchTrafficAnomalies().then(r => {
-      if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
-      this.ctx.map?.setTrafficAnomalies(r.anomalies);
-      this.callPanel('internet-disruptions', 'setAnomalies', r.anomalies);
-    }).catch(() => {});
-    this.deliverDdosAttacks(true);
+  /**
+   * The cyberThreats layer has data when either the IOC feed or the DDoS
+   * target list has rows. While the IOC request is in flight this does
+   * nothing, so the layer keeps its loading state until that request settles.
+   */
+  private syncCyberLayerReady(): void {
+    if (!CYBER_LAYER_ENABLED || this.cyberThreatsLoading) return;
+    const hasData = (this.ctx.cyberThreatsCache?.length ?? 0) > 0 || this.ddosMapTargetCount > 0;
+    this.ctx.map?.setLayerReady('cyberThreats', hasData);
   }
 
   async loadOutages(): Promise<void> {
@@ -4504,7 +4517,7 @@ export class DataLoaderManager implements AppModule {
 
     if (this.ctx.cyberThreatsCache) {
       this.ctx.map?.setCyberThreats(this.ctx.cyberThreatsCache);
-      this.ctx.map?.setLayerReady('cyberThreats', this.ctx.cyberThreatsCache.length > 0 || this.ddosMapTargetCount > 0);
+      this.syncCyberLayerReady();
       this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'ok', itemCount: this.ctx.cyberThreatsCache.length });
       return;
     }
@@ -4515,12 +4528,14 @@ export class DataLoaderManager implements AppModule {
       const threats = await fetchCyberThreats({ limit: 500, days: 14 });
       this.ctx.cyberThreatsCache = threats;
       this.ctx.map?.setCyberThreats(threats);
-      this.ctx.map?.setLayerReady('cyberThreats', threats.length > 0 || this.ddosMapTargetCount > 0);
+      this.cyberThreatsLoading = false;
+      this.syncCyberLayerReady();
       this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'ok', itemCount: threats.length });
       this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'ok' });
       dataFreshness.recordUpdate('cyber_threats', threats.length);
     } catch (error) {
-      this.ctx.map?.setLayerReady('cyberThreats', this.ddosMapTargetCount > 0);
+      this.cyberThreatsLoading = false;
+      this.syncCyberLayerReady();
       this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'error', errorMessage: String(error) });
       this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'error' });
       dataFreshness.recordError('cyber_threats', String(error));
