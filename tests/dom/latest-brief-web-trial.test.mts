@@ -179,6 +179,15 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
       expect(badge?.textContent).toContain('7-day Pro trial');
       expect(panel.getElement().querySelector('.latest-brief-card--ready')).not.toBeNull();
     });
+
+    // Direct account switch (A -> B): even if layout gating runs showGatedCta
+    // BEFORE LatestBriefPanel's own auth listener fires, user A's brief is cleared.
+    mockState.auth = makeAuth('user-other-free');
+    mockState.loadDigestTrialNotice.mockResolvedValue(null);
+    mockState.canOfferSettingsDigestTrial.mockResolvedValue(false);
+    panel.showGatedCta(PanelGateReason.FREE_TIER, vi.fn());
+    expect(panel.getElement().querySelector('.latest-brief-card--ready')).toBeNull();
+    expect(panel.getElement().querySelector('.panel-locked-state')).not.toBeNull();
     panel.destroy();
   });
 

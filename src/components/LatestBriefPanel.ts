@@ -129,7 +129,9 @@ export class LatestBriefPanel extends Panel {
   private unsubscribeEntitlement: (() => void) | null = null;
   private onVisibility: (() => void) | null = null;
   private onTrialStarted: EventListener | null = null;
+  private trialUserId: string | null = null;
   private trialEndsAt: number | null = null;
+  private trialExpiryTimerId: ReturnType<typeof setTimeout> | null = null;
   private gateEvalSeq = 0;
   private lastFreeGateAction: (() => void) | null = null;
   private panelDestroyed = false;
@@ -184,7 +186,7 @@ export class LatestBriefPanel extends Panel {
         return;
       }
       this.lastUserId = nextId;
-      this.trialEndsAt = null;
+      this.clearTrialState();
       this.lastFreeGateAction = null;
       this.gateEvalSeq += 1;
       this.awaitingAccessSignal = false;
@@ -204,6 +206,11 @@ export class LatestBriefPanel extends Panel {
       // subscribes to auth-state at module load and drops its cache on
       // any id transition. No explicit call needed from the panel.
       if (nextId) {
+        // Clear any previous account's rendered brief immediately on direct
+        // account switch (A -> B) before gating or refresh settles.
+        if (!this.isLocked) {
+          this.renderLoading();
+        }
         void this.refresh();
       } else {
         // Sign-out. Don't leave the previous user's content on
@@ -240,7 +247,7 @@ export class LatestBriefPanel extends Panel {
       ) {
         return;
       }
-      this.trialEndsAt = detail.endsAt;
+      this.setActiveTrial(activeUserId, detail.endsAt);
       this.gateEvalSeq += 1;
       if (this.isLocked) {
         super.unlockPanel();
@@ -252,12 +259,43 @@ export class LatestBriefPanel extends Panel {
     void this.refresh();
   }
 
-  private hasActiveDigestTrial(): boolean {
-    return this.trialEndsAt !== null && this.trialEndsAt > Date.now();
+  private clearTrialExpiryTimer(): void {
+    if (this.trialExpiryTimerId !== null) {
+      clearTimeout(this.trialExpiryTimerId);
+      this.trialExpiryTimerId = null;
+    }
+  }
+
+  private clearTrialState(): void {
+    this.trialUserId = null;
+    this.trialEndsAt = null;
+    this.clearTrialExpiryTimer();
+  }
+
+  private setActiveTrial(userId: string, endsAt: number): void {
+    this.trialUserId = userId;
+    this.trialEndsAt = endsAt;
+    this.clearTrialExpiryTimer();
+    const delayMs = Math.min(Math.max(0, endsAt - Date.now()) + 1_000, 2_147_483_647);
+    this.trialExpiryTimerId = setTimeout(() => {
+      this.trialExpiryTimerId = null;
+      if (!this.panelDestroyed) {
+        void this.refresh();
+      }
+    }, delayMs);
+  }
+
+  private hasActiveDigestTrial(userId: string | null = getAuthState().user?.id ?? null): boolean {
+    return (
+      userId !== null &&
+      this.trialUserId === userId &&
+      this.trialEndsAt !== null &&
+      this.trialEndsAt > Date.now()
+    );
   }
 
   private hasBriefAccess(authState: AuthSession): boolean {
-    return hasPremiumAccess(authState) || this.hasActiveDigestTrial();
+    return hasPremiumAccess(authState) || this.hasActiveDigestTrial(authState.user?.id ?? null);
   }
 
   /**
@@ -284,10 +322,14 @@ export class LatestBriefPanel extends Panel {
     this.clearComposingPoll();
     // Check #1: gate before starting.
     const authState = getAuthState();
+    const currentUserId = authState.user?.id ?? null;
     const trialJustExpired =
-      this.trialEndsAt !== null && this.trialEndsAt <= Date.now() && !hasPremiumAccess(authState);
+      this.trialEndsAt !== null &&
+      this.trialUserId === currentUserId &&
+      this.trialEndsAt <= Date.now() &&
+      !hasPremiumAccess(authState);
     if (trialJustExpired) {
-      this.trialEndsAt = null;
+      this.clearTrialState();
       if (this.lastFreeGateAction) {
         super.showGatedCta(PanelGateReason.FREE_TIER, this.lastFreeGateAction);
         return;
@@ -345,7 +387,7 @@ export class LatestBriefPanel extends Panel {
       if (this.isLocked || !this.hasBriefAccess(getAuthState())) return;
       if ((getAuthState().user?.id ?? null) !== requestUserId) return;
       if (typeof data.trialEndsAt === 'number' && data.trialEndsAt > Date.now()) {
-        this.trialEndsAt = data.trialEndsAt;
+        this.setActiveTrial(requestUserId, data.trialEndsAt);
       }
       // We have data — retire any auto-retry countdown a previous transient
       // denial (entitlement_desync / access_denied) left armed, and refund the
@@ -378,7 +420,7 @@ export class LatestBriefPanel extends Panel {
             this.renderSignInRequired();
             return;
           case 'upgrade':
-            this.trialEndsAt = null;
+            this.clearTrialState();
             this.renderUpgradeRequired();
             return;
           case 'give_up':
@@ -450,6 +492,7 @@ export class LatestBriefPanel extends Panel {
     this.inflightAbort?.abort();
     this.inflightAbort = null;
     this.clearComposingPoll();
+    this.clearTrialState();
     this.lastFreeGateAction = reason === PanelGateReason.FREE_TIER ? onAction : null;
     super.showGatedCta(reason, onAction);
 
@@ -495,7 +538,7 @@ export class LatestBriefPanel extends Panel {
           return;
         }
         if (notice?.state === 'active' && notice.endsAt > Date.now()) {
-          this.trialEndsAt = notice.endsAt;
+          this.setActiveTrial(userId, notice.endsAt);
           super.unlockPanel();
           this.renderLoading();
           void this.refresh();
@@ -862,6 +905,7 @@ export class LatestBriefPanel extends Panel {
     this.panelDestroyed = true;
     this.gateEvalSeq += 1;
     this.clearComposingPoll();
+    this.clearTrialState();
     this.inflightAbort?.abort();
     this.inflightAbort = null;
     if (this.onVisibility) {

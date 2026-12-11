@@ -18,7 +18,7 @@ describe('api/latest-brief checkActiveDigestTrial', () => {
           headers: { 'Content-Type': 'application/json' },
         });
       });
-      assert.deepEqual(result, { active: true, endsAt });
+      assert.deepEqual(result, { status: 'active', endsAt });
     } finally {
       if (prevUrl === undefined) delete process.env.CONVEX_SITE_URL;
       else process.env.CONVEX_SITE_URL = prevUrl;
@@ -27,7 +27,7 @@ describe('api/latest-brief checkActiveDigestTrial', () => {
     }
   });
 
-  it('fails closed on expired trial, non-200 status, or missing config', async () => {
+  it('distinguishes confirmed inactive/expired trials from unavailable lookup failures', async () => {
     const prevUrl = process.env.CONVEX_SITE_URL;
     const prevSecret = process.env.CONVEX_SERVER_SHARED_SECRET;
     process.env.CONVEX_SITE_URL = 'https://example.convex.site';
@@ -36,18 +36,18 @@ describe('api/latest-brief checkActiveDigestTrial', () => {
       const expired = await checkActiveDigestTrial('user_expired', async () =>
         new Response(JSON.stringify({ active: true, endsAt: Date.now() - 10_000 }), { status: 200 }),
       );
-      assert.deepEqual(expired, { active: false, endsAt: null });
+      assert.deepEqual(expired, { status: 'inactive' });
 
       const errRes = await checkActiveDigestTrial('user_err', async () =>
         new Response('error', { status: 500 }),
       );
-      assert.deepEqual(errRes, { active: false, endsAt: null });
+      assert.deepEqual(errRes, { status: 'unavailable' });
 
       delete process.env.CONVEX_SERVER_SHARED_SECRET;
       const unconfigured = await checkActiveDigestTrial('user_unconf', async () => {
         throw new Error('should not fetch');
       });
-      assert.deepEqual(unconfigured, { active: false, endsAt: null });
+      assert.deepEqual(unconfigured, { status: 'unavailable' });
     } finally {
       if (prevUrl === undefined) delete process.env.CONVEX_SITE_URL;
       else process.env.CONVEX_SITE_URL = prevUrl;

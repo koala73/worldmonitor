@@ -182,14 +182,19 @@ function publicBaseUrl(req: Request): string {
 
 const DIGEST_TRIAL_CHECK_TIMEOUT_MS = 5_000;
 
+export type DigestTrialCheckResult =
+  | { status: 'active'; endsAt: number }
+  | { status: 'inactive' }
+  | { status: 'unavailable' };
+
 export async function checkActiveDigestTrial(
   userId: string,
   fetchImpl: typeof globalThis.fetch = (...args) => globalThis.fetch(...args),
-): Promise<{ active: boolean; endsAt: number | null }> {
+): Promise<DigestTrialCheckResult> {
   const siteUrl = getConvexSiteUrl();
   const sharedSecret = getConvexSharedSecret();
   if (!siteUrl || !sharedSecret) {
-    return { active: false, endsAt: null };
+    return { status: 'unavailable' };
   }
   try {
     const res = await fetchImpl(`${siteUrl.replace(/\/+$/, '')}/api/internal-digest-trial`, {
@@ -202,13 +207,18 @@ export async function checkActiveDigestTrial(
       body: JSON.stringify({ userId }),
       signal: AbortSignal.timeout(DIGEST_TRIAL_CHECK_TIMEOUT_MS),
     });
-    if (!res.ok) return { active: false, endsAt: null };
+    if (!res.ok) return { status: 'unavailable' };
     const body = (await res.json()) as { active?: unknown; endsAt?: unknown } | null;
-    const endsAt = typeof body?.endsAt === 'number' && Number.isFinite(body.endsAt) ? body.endsAt : null;
-    const active = body?.active === true && endsAt !== null && endsAt > Date.now();
-    return { active, endsAt: active ? endsAt : null };
+    if (!body || typeof body.active !== 'boolean') {
+      return { status: 'unavailable' };
+    }
+    const endsAt = typeof body.endsAt === 'number' && Number.isFinite(body.endsAt) ? body.endsAt : null;
+    if (body.active && endsAt !== null && endsAt > Date.now()) {
+      return { status: 'active', endsAt };
+    }
+    return { status: 'inactive' };
   } catch {
-    return { active: false, endsAt: null };
+    return { status: 'unavailable' };
   }
 }
 
@@ -265,10 +275,14 @@ export default async function handler(
 
     // An active 7-day Pro Daily Brief trial grants read access to the user's
     // own brief preview on the web dashboard (matching the email brief they
-    // already receive) without unlocking other Pro panels.
+    // already receive) without unlocking other Pro panels. Keep lookup
+    // failures retryable (503) so a transient Convex outage never misclassifies
+    // an active trial as 403 pro_required.
     const digestTrial = await checkActiveDigestTrial(session.userId);
-    if (digestTrial.active && digestTrial.endsAt !== null) {
+    if (digestTrial.status === 'active') {
       trialEndsAt = digestTrial.endsAt;
+    } else if (digestTrial.status === 'unavailable') {
+      return jsonResponse({ error: 'service_unavailable' }, 503, cors);
     } else {
       return jsonResponse(
         {
