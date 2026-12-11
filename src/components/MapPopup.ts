@@ -3032,6 +3032,12 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
       if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
       return n.toString();
     };
+    // A lower bound must not round up past what the members guarantee.
+    const formatFloor = (n: number) => {
+      if (n >= 1000000) return `${(Math.floor(n / 100000) / 10).toFixed(1)}M`;
+      if (n >= 1000) return `${Math.floor(n / 1000)}K`;
+      return n.toString();
+    };
 
     const dcListHtml = data.items.slice(0, 8).map(dc => `
       <div class="cluster-item">
@@ -3054,7 +3060,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.cluster.totalChips')}</span>
-            <span class="stat-value">${chipPrefix === null ? t('popups.unknown') : `${chipPrefix}${formatNumber(totalChips)}`}</span>
+            <span class="stat-value">${chipPrefix === null ? t('popups.unknown') : `${chipPrefix}${chipPrefix === '≥' ? formatFloor(totalChips) : formatNumber(totalChips)}`}</span>
           </div>
           ${totalPower > 0 ? `
           <div class="popup-stat">

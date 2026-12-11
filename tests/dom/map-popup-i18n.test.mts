@@ -294,6 +294,9 @@ describe('datacenter details', () => {
       expect(cluster([helios, gaia]).total).toBe('≥1K');
       expect(cluster([helios, { ...sovereign, id: 'sai-none' }]).total).toBe('≥464');
       expect(cluster([helios, { ...helios, id: 'sai-h2' }]).total).toBe('928');
+      // A lower bound rounds down: 4,728 guaranteed reads ≥4K, never ≥5K.
+      expect(cluster([{ ...helios, chipCount: 4088 }, { ...helios, id: 'sai-h2', chipCount: 640 }, { ...sovereign, id: 'sai-none' }]).total).toBe('≥4K');
+      expect(cluster([], { count: 2, totalChips: 1_990_000, chipUnknownCount: 1, chipLowerBoundCount: 0, chipApproximateCount: 0 }).total).toBe('≥1.9M');
     });
 
     it('marks a total that includes an upper bound or an estimate as approximate', async () => {
