@@ -1,4 +1,4 @@
-// IODA country reachability scoring (#12367).
+// IODA country reachability scoring.
 //
 // IODA (Georgia Tech) measures each country from outside, with two signals
 // this module reads:
@@ -11,7 +11,6 @@
 
 export const IODA_API_BASE = 'https://api.ioda.inetintel.cc.gatech.edu/v2';
 
-/** The two datasources the score is built from. */
 export const IODA_DATASOURCES = Object.freeze(['ping-slash24', 'bgp']);
 
 /**
@@ -20,7 +19,7 @@ export const IODA_DATASOURCES = Object.freeze(['ping-slash24', 'bgp']);
  * The UI still states the caveat, since a long enough shutdown does.
  */
 export const BASELINE_DAYS = 28;
-/** Points requested per series. 28 days / 2016 points gives 30-minute steps. */
+/** Points-per-series cap. IODA answers 28 days with its 30-minute step (1,344 points). */
 export const MAX_POINTS = 2016;
 /** The current reading is the median of this many newest known readings. */
 export const RECENT_READINGS = 3;
@@ -29,7 +28,7 @@ export const MIN_KNOWN_POINTS = 12;
 /** A newest known reading older than this reads as unknown, not normal. */
 export const MAX_READING_AGE_MS = 6 * 60 * 60 * 1000;
 
-/** Bands, best to worst. `unknown` sorts after every measured band. */
+/** Bands, best to worst. */
 export const BANDS = Object.freeze(['normal', 'degraded', 'outage', 'blackout']);
 
 /** Lower bounds, compared against the unrounded ratio. */
@@ -173,7 +172,6 @@ function publishRatio(ratio) {
 
 /**
  * Build the published record for one country from its per-datasource scores.
- * `fetchErrors` names datasources whose request failed: they read unknown.
  */
 export function buildCountryRecord(countryCode, countryName, scores) {
   const signal = (score) => ({

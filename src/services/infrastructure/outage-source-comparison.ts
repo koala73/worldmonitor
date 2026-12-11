@@ -1,5 +1,5 @@
 /**
- * Cloudflare Radar vs IODA, per country (#12367).
+ * Cloudflare Radar vs IODA, per country.
  *
  * The two sources answer different questions. Radar outages are curated
  * events, often regional or scoped to one network. IODA here is the whole
@@ -41,7 +41,9 @@ export interface SourceComparisonRow {
   verdict: SourceVerdict;
 }
 
-const IODA_RANK: Record<IodaBand, number> = { normal: 0, degraded: 1, outage: 2, blackout: 3 };
+// Unmeasured sorts below normal; a positive rank means IODA sees a disruption.
+const IODA_RANK: Record<IodaReading, number> = { unmeasured: -1, normal: 0, degraded: 1, outage: 2, blackout: 3 };
+const isDisrupted = (reading: IodaReading): boolean => IODA_RANK[reading] > 0;
 const VERDICT_ORDER: Record<SourceVerdict, number> = {
   disagree: 0, agree: 1, partial: 2, 'ioda-only': 3, unmeasured: 4, regional: 5,
 };
@@ -61,7 +63,7 @@ function iodaRatio(country: CountryConnectivity | undefined): number | null {
 
 function verdictFor(radar: RadarReading, ioda: IodaReading): SourceVerdict | null {
   if (radar === 'none') {
-    return ioda === 'outage' || ioda === 'blackout' || ioda === 'degraded' ? 'ioda-only' : null;
+    return isDisrupted(ioda) ? 'ioda-only' : null;
   }
   if (ioda === 'unmeasured') return 'unmeasured';
   if (radar === 'nationwide') {
@@ -97,7 +99,7 @@ export function compareOutageSources(
   const codes = new Set<string>([...radarByCode.keys()]);
   for (const c of connectivity) {
     const reading = iodaReading(c);
-    if (reading !== 'normal' && reading !== 'unmeasured') codes.add(c.countryCode);
+    if (isDisrupted(reading)) codes.add(c.countryCode);
   }
 
   const rows: SourceComparisonRow[] = [];
@@ -118,6 +120,6 @@ export function compareOutageSources(
   }
   return rows.sort((a, b) =>
     VERDICT_ORDER[a.verdict] - VERDICT_ORDER[b.verdict]
-    || (b.ioda === 'unmeasured' ? -1 : IODA_RANK[b.ioda]) - (a.ioda === 'unmeasured' ? -1 : IODA_RANK[a.ioda])
+    || IODA_RANK[b.ioda] - IODA_RANK[a.ioda]
     || a.countryName.localeCompare(b.countryName, 'en-US'));
 }

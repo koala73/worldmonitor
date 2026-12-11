@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// IODA country reachability (#12367): a second internet-outage source next to
+// IODA country reachability: a second internet-outage source next to
 // Cloudflare Radar. For each watchlist country, fetch 28 days of IODA active
 // probing and BGP readings, score the newest readings against the 28-day
 // median, and publish one band per country (scripts/lib/ioda-connectivity.mjs).
@@ -21,6 +21,7 @@ import {
   runSeed,
   getRedisCredentials,
   redisCommand,
+  allSettledWithConcurrency,
 } from './_seed-utils.mjs';
 import {
   IODA_DATASOURCES,
@@ -67,28 +68,23 @@ export async function fetchIodaConnectivity({
   watchlist = IODA_WATCHLIST,
   concurrency = CONCURRENCY,
 } = {}) {
-  const queue = watchlist.map(([code, name], index) => ({ code, name, index }));
-  const records = new Array(watchlist.length);
   let failedRequests = 0;
-
-  async function worker() {
-    while (queue.length) {
-      const { code, name, index } = queue.shift();
-      const scores = {};
-      for (const datasource of IODA_DATASOURCES) {
-        try {
-          const series = await fetchSeries(fetchImpl, code, datasource, nowMs);
-          scores[datasource] = scoreSeries(series, nowMs);
-        } catch (err) {
-          failedRequests += 1;
-          console.warn(`  ${err?.message || err}`);
-          scores[datasource] = { band: 'unknown', ratio: null, reason: 'fetch-failed' };
-        }
+  const results = await allSettledWithConcurrency(watchlist, concurrency, async ([code, name]) => {
+    const scores = {};
+    for (const datasource of IODA_DATASOURCES) {
+      try {
+        const series = await fetchSeries(fetchImpl, code, datasource, nowMs);
+        scores[datasource] = scoreSeries(series, nowMs);
+      } catch (err) {
+        failedRequests += 1;
+        console.warn(`  ${err?.message || err}`);
+        scores[datasource] = { band: 'unknown', ratio: null, reason: 'fetch-failed' };
       }
-      records[index] = buildCountryRecord(code, name, scores);
     }
-  }
-  await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker));
+    return buildCountryRecord(code, name, scores);
+  });
+  // The mapper catches every request error, so each result is fulfilled.
+  const records = results.map((result) => result.value);
 
   const measured = records.filter((record) => record.band !== 'unknown').length;
   if (measured < Math.ceil(watchlist.length * MIN_MEASURED_SHARE)) {

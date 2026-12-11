@@ -204,7 +204,7 @@ export async function fetchTrafficAnomalies(country?: string): Promise<ListInter
 }
 
 // ========================================================================
-// Internet Connectivity -- IODA country reachability (#12367)
+// Internet Connectivity -- IODA country reachability
 // ========================================================================
 
 /**

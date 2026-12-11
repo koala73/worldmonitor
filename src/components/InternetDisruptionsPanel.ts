@@ -25,6 +25,20 @@ const IODA_BADGE_CLASS: Record<IodaReading, string> = {
   normal: 'historical',
   unmeasured: 'historical',
 };
+const RADAR_BADGE_CLASS: Record<RadarReading, string> = {
+  nationwide: 'severity-total',
+  regional: 'severity-major',
+  none: 'historical',
+};
+const VERDICT_KEY: Record<SourceVerdict, string> = {
+  agree: 'agree',
+  disagree: 'disagree',
+  partial: 'partial',
+  regional: 'regional',
+  'ioda-only': 'iodaOnly',
+  unmeasured: 'unmeasured',
+};
+const IODA_I18N = 'components.internetDisruptions.ioda';
 
 type Tab = 'outages' | 'ddos' | 'anomalies';
 
@@ -33,7 +47,6 @@ export class InternetDisruptionsPanel extends Panel {
   private outages: InternetOutage[] = [];
   private ddos: ListInternetDdosAttacksResponse | null = null;
   private anomalies: TrafficAnomaly[] = [];
-  // IODA reachability (#12367), shown beside Radar outages on the Outages tab.
   private connectivity: ListInternetConnectivityResponse | null = null;
   // Dashboard focus (#10453): only outages name a country (a Cloudflare Radar
   // name). The DDoS and Anomalies tabs are global and say so in the strip.
@@ -202,7 +215,7 @@ export class InternetDisruptionsPanel extends Panel {
     const rows = compareOutageSources(this.outages, data.countries, countryCodeFromName);
     const view = this.scopeFilter.view(rows, (row) => row.countryCode);
     const measured = data.countries.filter((c) => c.band !== 'unknown').length;
-    const p = 'components.internetDisruptions.ioda';
+    const p = IODA_I18N;
     const body = view.rows.length
       ? h('div', { className: 'id-list' }, ...view.rows.map((row) => this.buildSourceRow(row.item, row)))
       : h('div', { className: 'id-source-empty' }, view.emptyByFocus || rows.length
@@ -217,24 +230,20 @@ export class InternetDisruptionsPanel extends Panel {
   }
 
   private buildSourceRow(row: SourceComparisonRow, scope: ScopeRow<SourceComparisonRow>): HTMLElement {
-    const p = 'components.internetDisruptions.ioda';
+    const p = IODA_I18N;
     const radarLabel: Record<RadarReading, string> = {
       nationwide: t(`${p}.radarNationwide`),
       regional: t(`${p}.radarRegional`),
       none: t(`${p}.radarNone`),
     };
-    const radarClass: Record<RadarReading, string> = { nationwide: 'severity-total', regional: 'severity-major', none: 'historical' };
-    const verdictKey: Record<SourceVerdict, string> = {
-      agree: 'agree', disagree: 'disagree', partial: 'partial', regional: 'regional', 'ioda-only': 'iodaOnly', unmeasured: 'unmeasured',
-    };
     return h('div', { className: `id-source-row verdict-${row.verdict}`, dataset: { country: row.countryCode } },
       h('div', { className: 'id-row-header' },
         h('span', { className: 'id-row-title' }, row.countryName),
         scopeTagNode(scope),
-        h('span', { className: `id-badge ${radarClass[row.radar]}` }, radarLabel[row.radar]),
+        h('span', { className: `id-badge ${RADAR_BADGE_CLASS[row.radar]}` }, radarLabel[row.radar]),
         h('span', { className: `id-badge ${IODA_BADGE_CLASS[row.ioda]}` }, t(`${p}.band.${row.ioda}`)),
       ),
-      h('div', { className: 'id-source-verdict' }, t(`${p}.verdict.${verdictKey[row.verdict]}`)),
+      h('div', { className: 'id-source-verdict' }, t(`${p}.verdict.${VERDICT_KEY[row.verdict]}`)),
       row.iodaRatio !== null
         ? h('div', { className: 'id-row-meta' }, t(`${p}.ratio`, { pct: Math.floor(row.iodaRatio * 100) }))
         : false,

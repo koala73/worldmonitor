@@ -19875,7 +19875,7 @@ button.popup-link {
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
 }
-/* Outages tab: Cloudflare Radar vs IODA (#12367) */
+/* Outages tab: Cloudflare Radar vs IODA */
 .id-outages { display: flex; flex-direction: column; gap: 8px; }
 .id-source-comparison { padding-top: 6px; border-top: 1px solid var(--border); }
 .id-source-comparison .id-list { padding: 0; }
