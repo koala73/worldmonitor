@@ -596,10 +596,15 @@ export class PipelineStatusPanel extends Panel {
     const transit = p.transitCountries.length > 0
       ? ` via ${p.transitCountries.map(c => escapeHtml(iso2ToCountryName(c))).join(', ')}`
       : '';
+    const stationTargets = ORBITAL_WATCH_ENABLED ? pipelineStationImageryTargets(p.id) : [];
     const hasImagery = ORBITAL_WATCH_ENABLED
-      && (pipelineEndpointImageryTargets(p).length > 0 || pipelineStationImageryTargets(p.id).length > 0);
+      && (pipelineEndpointImageryTargets(p).length > 0 || stationTargets.length > 0);
+    const hasOsmStations = stationTargets.some((s) => s.locationSource === 'openstreetmap');
+    const stationAttribution = hasOsmStations
+      ? '<div class="pp-ev-item pp-sub" data-station-osm-credit>Station coordinates © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL 1.0)</div>'
+      : '';
     const imagerySlot = hasImagery
-      ? '<div data-orbital-endpoints-slot></div>'
+      ? `<div data-orbital-endpoints-slot></div>${stationAttribution}`
       : '';
 
     return `
