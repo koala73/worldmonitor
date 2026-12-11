@@ -1195,6 +1195,12 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
       if (urlKey) claimedDiscoveryUrls.add(urlKey);
       return { action: 'create' };
     };
+    const releaseDiscoveryClaim = (spec) => {
+      if (!spec) return;
+      if (spec.sensorId) claimedDiscoveryIds.delete(spec.sensorId);
+      const urlKey = normalizeSensorSourceUrl(spec.sourceUrl);
+      if (urlKey) claimedDiscoveryUrls.delete(urlKey);
+    };
     const tryCuratedSensorFallback = async (spot) => {
       for (const spec of selectCuratedSensorSpecs(spot, knownSensorsById, claimedDiscoveryIds)) {
         const res = resolveDiscoverySensor(spec);
@@ -1245,6 +1251,9 @@ export async function fetchInvestigationsSnapshot(_context = {}, deps = {}) {
             ...(deps.sensorSandboxOptions ?? {}),
             resolveExistingSensor: resolveDiscoverySensor,
           });
+          if (!disc.ok && disc.spec && !disc.reusedExisting) {
+            releaseDiscoveryClaim(disc.spec);
+          }
           if ((!disc.ok || !disc.spec) && enableCuratedFallback) {
             const llmErr = disc.errorCode || 'unknown';
             const rescued = await tryCuratedSensorFallback(spot);

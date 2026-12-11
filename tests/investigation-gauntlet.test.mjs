@@ -2220,4 +2220,231 @@ describe('seed-investigations discovery hygiene, Gate 1 scrubbing, and calibrati
     assert.equal(res.nextStatus, 'resolved_true');
     assert.deepEqual(res.steps, ['tripwire_triggered', 'resolved_true']);
   });
+
+  it('runs corroborated synthesis even when all 3 discovery candidates fill the proposal cap and fail the gauntlet', async () => {
+    const { EventEmitter } = await import('node:events');
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+    const origFetch = globalThis.fetch;
+    const upserts = [];
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target.includes('/relay/investigations/upsert')) {
+        upserts.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch(url, init);
+    };
+    try {
+      const pubDate = new Date(NOW_MS - 3600_000).toISOString();
+      const mockRequestImpl = (_opts, onResponse) => {
+        const req = new EventEmitter();
+        req.destroyed = false;
+        req.destroy = () => { req.destroyed = true; };
+        req.setTimeout = () => {};
+        req.end = () => {
+          const res = new EventEmitter();
+          res.statusCode = 200;
+          res.headers = {};
+          queueMicrotask(() => {
+            onResponse(res);
+            res.emit('data', Buffer.from(JSON.stringify({
+              items: [
+                { country: 'GB', ts: new Date(NOW_MS - 30_000).toISOString(), m: 'sig', v: 200, u: 'idx' },
+                { country: 'GB', ts: new Date(NOW_MS - 90_000).toISOString(), m: 'sig', v: 100, u: 'idx' },
+              ],
+            })));
+            res.emit('end');
+          });
+        };
+        return req;
+      };
+      let llmCounter = 0;
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: null,
+        correlationCards: {
+          computedAt: NOW_MS - 60_000,
+          escalation: [
+            {
+              id: 'escalation:GB',
+              countries: ['GB'],
+              score: 39,
+              title: 'conflict + news escalation — United Kingdom',
+              signals: [
+                { source: 'gdelt', label: 'Maritime alerts in Channel', timestamp: NOW_MS - 1800_000 },
+                { source: 'analysis-core', label: 'Defense readiness bulletin', timestamp: NOW_MS - 1200_000 },
+              ],
+            },
+            {
+              id: 'escalation:JP',
+              countries: ['JP'],
+              score: 39,
+              title: 'conflict + news escalation — Japan',
+              signals: [
+                { source: 'gdelt', label: 'Airspace intercept reported', timestamp: NOW_MS - 1800_000 },
+                { source: 'analysis-core', label: 'Naval patrol elevated', timestamp: NOW_MS - 1200_000 },
+              ],
+            },
+            {
+              id: 'escalation:TR',
+              countries: ['TR'],
+              score: 39,
+              title: 'conflict + news escalation — Turkey',
+              signals: [
+                { source: 'gdelt', label: 'Border patrol increase', timestamp: NOW_MS - 1800_000 },
+                { source: 'analysis-core', label: 'Regional alert issued', timestamp: NOW_MS - 1200_000 },
+              ],
+            },
+          ],
+        },
+        newsPool: {
+          stories: [
+            {
+              countryCodes: ['GB'],
+              primaryTitle: 'Naval vessels intercept drones near Dover',
+              primarySource: 'Reuters',
+              pubDate,
+              primaryLink: 'https://www.reuters.com/world/uk-cap-1',
+            },
+            {
+              countryCodes: ['GB'],
+              primaryTitle: 'UK raises coastal air defense readiness',
+              primarySource: 'BBC',
+              pubDate,
+              primaryLink: 'https://www.bbc.com/news/uk-cap-2',
+            },
+          ],
+        },
+        domainInputsHealthy: { escalation: true },
+        enableCuratedFallback: false,
+        sensorSandboxOptions: {
+          requestImpl: mockRequestImpl,
+          resolveHostnameRecords: async () => [{ address: '93.184.216.34', family: 4 }],
+        },
+        sensorLlmCall: async () => {
+          llmCounter += 1;
+          return JSON.stringify({
+            sensorId: `cap-probe-${llmCounter}`,
+            sourceUrl: `https://feeds.example.org/cap-probe-${llmCounter}.json`,
+            format: 'json',
+            pollIntervalMin: 30,
+            timeoutMs: 4000,
+            maxBytes: 65536,
+            attribution: { countryIso2Field: 'country', regionFallback: 'GB' },
+            extractor: {
+              rowsPath: 'items',
+              fields: { observedAt: 'ts', metricName: 'm', metricValue: 'v', unit: 'u', recordUrl: null },
+            },
+            freshness: { maxContentAgeMin: 180 },
+          });
+        },
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.25, reasonCode: 'FALSIFIABLE' }),
+        convexState: { investigations: [], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+
+      assert.equal(llmCounter, 3, 'all 3 blind spots must produce triggering discovery proposals');
+      const gbUpsert = upserts.find((u) => u.investigationId.startsWith('inv-corr-escalation-gb-'));
+      assert.ok(gbUpsert, 'corroborated synthesis must still run when all 3 discovery proposals fail the gauntlet');
+      assertMatchesUpsertCandidateArgs(gbUpsert);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('releases a failed LLM dry-run sourceUrl claim so same-domain curated fallback can rescue the feed', async () => {
+    const { EventEmitter } = await import('node:events');
+    const { CURATED_DOMAIN_SENSOR_CATALOG } = await import('../scripts/lib/zero-day-sensor-discovery.mjs');
+    const { fetchInvestigationsSnapshot } = await import('../scripts/seed-investigations.mjs');
+    const usgsSpec = CURATED_DOMAIN_SENSOR_CATALOG.find((e) => e.spec.sensorId === 'usgs-earthquakes-25-day').spec;
+    const origFetch = globalThis.fetch;
+    const sensorSyncs = [];
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target.includes('/relay/investigations/sensor')) {
+        sensorSyncs.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (target.includes('/relay/investigations/')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return origFetch(url, init);
+    };
+    try {
+      const mockRequestImpl = (_opts, onResponse) => {
+        const req = new EventEmitter();
+        req.destroyed = false;
+        req.destroy = () => { req.destroyed = true; };
+        req.setTimeout = () => {};
+        req.end = () => {
+          const res = new EventEmitter();
+          res.statusCode = 200;
+          res.headers = {};
+          queueMicrotask(() => {
+            onResponse(res);
+            res.emit('data', Buffer.from(JSON.stringify({
+              features: [
+                { properties: { time: NOW_MS - 30_000, mag: 5.4, url: 'https://earthquake.usgs.gov/q1' } },
+                { properties: { time: NOW_MS - 90_000, mag: 5.2, url: 'https://earthquake.usgs.gov/q2' } },
+              ],
+            })));
+            res.emit('end');
+          });
+        };
+        return req;
+      };
+
+      await fetchInvestigationsSnapshot({}, {
+        nowMs: NOW_MS,
+        env: { SHADOW_ENABLED: 'true', CONVEX_SITE_URL: 'https://example.convex.site', RELAY_SHARED_SECRET: 'test-secret-123456' },
+        creds: null,
+        correlationCards: {
+          computedAt: NOW_MS - 60_000,
+          disaster: [
+            {
+              id: 'disaster:jp-quake',
+              countries: ['JP'],
+              score: 42,
+              title: 'Seismic swarm near Honshu',
+              signals: [{ source: 'usgs', label: 'M5.4 quake', timestamp: NOW_MS - 60_000 }],
+            },
+          ],
+        },
+        newsPool: null,
+        newsInsights: null,
+        enableCuratedFallback: true,
+        sensorSandboxOptions: {
+          requestImpl: mockRequestImpl,
+          resolveHostnameRecords: async () => [{ address: '93.184.216.34', family: 4 }],
+        },
+        sensorLlmCall: async () => JSON.stringify({
+          sensorId: 'llm-wrong-usgs-extractor',
+          sourceUrl: usgsSpec.sourceUrl,
+          format: 'json',
+          pollIntervalMin: 30,
+          timeoutMs: 4000,
+          maxBytes: 65536,
+          attribution: { countryIso2Field: null, regionFallback: 'JP' },
+          extractor: {
+            rowsPath: 'items', // wrong path -> schema_drift on dry run
+            fields: { observedAt: 'ts', metricName: 'literal:q', metricValue: 'mag', unit: 'literal:mag', recordUrl: null },
+          },
+          freshness: { maxContentAgeMin: 1440 },
+        }),
+        criticLlm: async () => JSON.stringify({ verdict: 'passed', nullHypothesisStrength: 0.25, reasonCode: 'FALSIFIABLE' }),
+        convexState: { investigations: [], sensors: [], tripwires: [], recentBrierRecords: [] },
+      });
+
+      assert.equal(
+        sensorSyncs.some((s) => s.spec?.sensorId === 'usgs-earthquakes-25-day'),
+        true,
+        'curated fallback must be able to claim and persist usgs-earthquakes-25-day after LLM dry-run schema_drift',
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });
