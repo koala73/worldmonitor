@@ -192,7 +192,13 @@ export function ofacRegistrationToIdentifier(typeName, rawNumber) {
 function identifierNamespace(raw) {
   const str = String(raw || '').trim();
   const idx = str.indexOf(':');
-  return idx > 0 ? str.slice(0, idx).toLowerCase() : '';
+  if (idx <= 0) return '';
+  const type = str.slice(0, idx).toLowerCase();
+  if (type === 'regnum' || type === 'taxid') {
+    const secondIdx = str.indexOf(':', idx + 1);
+    if (secondIdx > idx + 1) return str.slice(0, secondIdx).toLowerCase();
+  }
+  return type;
 }
 
 function hasConflictingIdentifiers(a, b) {
@@ -208,12 +214,17 @@ function hasConflictingIdentifiers(a, b) {
   return false;
 }
 
-function hasConflictingDobs(a, b) {
+function hasMatchingDob(a, b) {
   if (a.dobs.size === 0 || b.dobs.size === 0) return false;
   for (const dob of a.dobs) {
-    if (b.dobs.has(dob)) return false;
+    if (b.dobs.has(dob)) return true;
   }
-  return true;
+  return false;
+}
+
+function hasConflictingDobs(a, b) {
+  if (a.dobs.size === 0 || b.dobs.size === 0) return false;
+  return !hasMatchingDob(a, b);
 }
 
 export function identityOf(entry) {
@@ -503,6 +514,7 @@ export function mergeSanctionEntries(parts = {}) {
         if ((hit.entityType || '') !== (entry.entityType || '')) continue;
         if (
           entry.entityType === 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL'
+          && !hasMatchingDob(ident, hitIdent)
           && hit.countryCodes?.length > 0
           && entry.countryCodes?.length > 0
           && !entry.countryCodes.some((code) => hit.countryCodes.includes(code))

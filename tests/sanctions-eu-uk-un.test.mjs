@@ -504,4 +504,94 @@ describe('cross-list deduplication across OFAC, EU, UK, and UN', () => {
     const sokolovs = merged.filter((e) => e.name === 'Alexey Sokolov');
     assert.equal(sokolovs.length, 2, 'individuals with disjoint countries and no DOB must not merge on name alone');
   });
+
+  it('merges same company with different-issuer regnums and same-DOB individuals across different countries', () => {
+    const merged = mergeSanctionEntries({
+      ofac: [{
+        id: 'SDN:800',
+        name: 'Elena Volkova',
+        entityType: 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL',
+        countryCodes: ['GB'],
+        countryNames: ['United Kingdom'],
+        programs: ['RUSSIA-EO14024'],
+        sourceLists: ['SDN'],
+        effectiveAt: '0',
+        isNew: false,
+        note: '',
+        _aliases: [],
+        _identifiers: [],
+        _dobs: ['1975-05-14'],
+      }],
+      eu: [
+        {
+          id: 'eu-fsf:801',
+          name: 'Elena Volkova',
+          entityType: 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL',
+          countryCodes: ['RU'],
+          countryNames: ['Russia'],
+          programs: ['EU-RUS'],
+          sourceLists: [EU_SOURCE],
+          effectiveAt: '0',
+          isNew: false,
+          note: '',
+          _aliases: [],
+          _identifiers: ['eu:801'],
+          _dobs: ['1975-05-14'],
+        },
+        {
+          id: 'eu-fsf:802',
+          name: 'EuroTrade Maritime GmbH',
+          entityType: 'SANCTIONS_ENTITY_TYPE_ENTITY',
+          countryCodes: ['DE'],
+          countryNames: ['Germany'],
+          programs: ['EU-RUS'],
+          sourceLists: [EU_SOURCE],
+          effectiveAt: '0',
+          isNew: false,
+          note: '',
+          _aliases: [],
+          _identifiers: ['eu:802', 'regnum:DE:111111'],
+        },
+      ],
+      uk: [
+        {
+          id: 'uk-fcdo:803',
+          name: 'EuroTrade Maritime GmbH',
+          entityType: 'SANCTIONS_ENTITY_TYPE_ENTITY',
+          countryCodes: ['GB'],
+          countryNames: ['United Kingdom'],
+          programs: ['UK-RUSSIA'],
+          sourceLists: [UK_SOURCE],
+          effectiveAt: '0',
+          isNew: false,
+          note: '',
+          _aliases: [],
+          _identifiers: ['uk:803', 'regnum:GB:222222'],
+        },
+        {
+          id: 'uk-fcdo:804',
+          name: 'EuroTrade Maritime GmbH',
+          entityType: 'SANCTIONS_ENTITY_TYPE_ENTITY',
+          countryCodes: ['DE'],
+          countryNames: ['Germany'],
+          programs: ['UK-RUSSIA'],
+          sourceLists: [UK_SOURCE],
+          effectiveAt: '0',
+          isNew: false,
+          note: '',
+          _aliases: [],
+          _identifiers: ['uk:804', 'regnum:DE:999999'],
+        },
+      ],
+    });
+    const elena = merged.filter((e) => e.name === 'Elena Volkova');
+    assert.equal(elena.length, 1, 'matching exact DOB must merge even when address and citizenship countries differ');
+    assert.deepEqual(elena[0].countryCodes, ['GB', 'RU']);
+
+    const euroTrades = merged.filter((e) => e.name === 'EuroTrade Maritime GmbH');
+    assert.equal(euroTrades.length, 2, 'different-issuer regnum merges, same-issuer conflicting regnum stays separate');
+    const mergedCompany = euroTrades.find((e) => e.id === 'eu-fsf:802');
+    assert.ok(mergedCompany.sourceLists.includes(UK_SOURCE));
+    assert.ok(mergedCompany._identifiers.includes('regnum:GB:222222'));
+  });
 });

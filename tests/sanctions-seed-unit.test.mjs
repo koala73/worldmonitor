@@ -251,8 +251,12 @@ it('extracts OFAC exact Birthdate features into _dobs so homonyms with different
         <Identity ID="2"><Alias Primary="true" AliasTypeID="1403"><DocumentedName DocNameStatusID="1"><DocumentedNamePart><NamePartValue>Range Person</NamePartValue></DocumentedNamePart></DocumentedName></Alias></Identity>
         <Feature FeatureTypeID="8"><FeatureVersion><DatePeriod><Start><From><Year>1970</Year><Month>01</Month><Day>01</Day></From><To><Year>1972</Year></To></Start></DatePeriod></FeatureVersion></Feature>
       </Profile></DistinctParty>
+      <DistinctParty FixedRef="3"><Profile ID="3" PartySubTypeID="4">
+        <Identity ID="3"><Alias Primary="true" AliasTypeID="1403"><DocumentedName DocNameStatusID="1"><DocumentedNamePart><NamePartValue>Estimated Range Person</NamePartValue></DocumentedNamePart></DocumentedName></Alias></Identity>
+        <Feature FeatureTypeID="8"><FeatureVersion><DatePeriod><Start><From><Year>1955</Year><Month>06</Month><Day>15</Day></From><To><Year>1955</Year><Month>06</Month><Day>15</Day></To></Start><End><From><Year>1965</Year><Month>06</Month><Day>15</Day></From><To><Year>1965</Year><Month>06</Month><Day>15</Day></To></End></DatePeriod></FeatureVersion></Feature>
+      </Profile></DistinctParty>
     </DistinctParties>
-    <SanctionsEntries><SanctionsEntry ID="1" ProfileID="1"/><SanctionsEntry ID="2" ProfileID="2"/></SanctionsEntries>
+    <SanctionsEntries><SanctionsEntry ID="1" ProfileID="1"/><SanctionsEntry ID="2" ProfileID="2"/><SanctionsEntry ID="3" ProfileID="3"/></SanctionsEntries>
   </Sanctions>`;
   const context = vm.createContext({
     console: { log() {}, warn() {} }, sax, TextDecoder, ofacRegistrationToIdentifier,
@@ -264,6 +268,7 @@ it('extracts OFAC exact Birthdate features into _dobs so homonyms with different
   const { entries: ofac } = await context.fetchSource({ label: 'SDN' });
   assert.deepEqual(normalize(ofac[0]._dobs), ['1970-01-01']);
   assert.equal(ofac[1]._dobs, undefined, 'partial <To> range must not record <From> as an exact DOB');
+  assert.equal(ofac[2]._dobs, undefined, 'Start+End range with distinct years must not record End as an exact DOB');
   const merged = mergeSanctionEntries({
     ofac: normalize([ofac[0]]),
     eu: [{

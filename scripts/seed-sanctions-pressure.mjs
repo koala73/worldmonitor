@@ -507,8 +507,8 @@ function parseOfacResponse(response, source, t0) {
     let inEntryEventDate = false;
     let inMeasureDatePeriod = false;
     let inFeatureDatePeriod = false;
-    let featFrom = '', featTo = '';
-    let featHasTo = false;
+    let featDateBounds = null;
+    let featDateInvalid = false;
 
     // ── Helpers ────────────────────────────────────────────────────────────────
     const epoch = ofacDateEpoch;
@@ -751,14 +751,11 @@ function parseOfacResponse(response, source, t0) {
           break;
         case 'DatePeriod':
           if (entryMeasureDates) inMeasureDatePeriod = true;
-          else if (curFeature) { inFeatureDatePeriod = true; featFrom = ''; featTo = ''; featHasTo = false; }
+          else if (curFeature) { inFeatureDatePeriod = true; featDateBounds = new Set(); featDateInvalid = false; }
           break;
         case 'Date':
         case 'From':
-          dateYear = 0; dateMonth = 1; dateDay = 1; dateHasMonth = false; dateHasDay = false;
-          break;
         case 'To':
-          if (inFeatureDatePeriod) featHasTo = true;
           dateYear = 0; dateMonth = 1; dateDay = 1; dateHasMonth = false; dateHasDay = false;
           break;
       }
@@ -884,18 +881,30 @@ function parseOfacResponse(response, source, t0) {
           if (inMeasureDatePeriod && entryMeasureDates) {
             const e = epoch(dateYear, dateMonth, dateDay);
             if (e > 0) entryMeasureDates.push(e);
-          } else if (inFeatureDatePeriod && dateYear >= 1850 && dateHasMonth && dateHasDay) {
-            const d = new Date(Date.UTC(dateYear, dateMonth - 1, dateDay));
-            if (d.getUTCFullYear() === dateYear && d.getUTCMonth() === dateMonth - 1 && d.getUTCDate() === dateDay) {
-              featFrom = `${String(dateYear).padStart(4, '0')}-${String(dateMonth).padStart(2, '0')}-${String(dateDay).padStart(2, '0')}`;
+          } else if (inFeatureDatePeriod) {
+            if (dateYear >= 1850 && dateHasMonth && dateHasDay) {
+              const d = new Date(Date.UTC(dateYear, dateMonth - 1, dateDay));
+              if (d.getUTCFullYear() === dateYear && d.getUTCMonth() === dateMonth - 1 && d.getUTCDate() === dateDay) {
+                featDateBounds.add(`${String(dateYear).padStart(4, '0')}-${String(dateMonth).padStart(2, '0')}-${String(dateDay).padStart(2, '0')}`);
+              } else {
+                featDateInvalid = true;
+              }
+            } else {
+              featDateInvalid = true;
             }
           }
           break;
         case 'To':
-          if (inFeatureDatePeriod && dateYear >= 1850 && dateHasMonth && dateHasDay) {
-            const d = new Date(Date.UTC(dateYear, dateMonth - 1, dateDay));
-            if (d.getUTCFullYear() === dateYear && d.getUTCMonth() === dateMonth - 1 && d.getUTCDate() === dateDay) {
-              featTo = `${String(dateYear).padStart(4, '0')}-${String(dateMonth).padStart(2, '0')}-${String(dateDay).padStart(2, '0')}`;
+          if (inFeatureDatePeriod) {
+            if (dateYear >= 1850 && dateHasMonth && dateHasDay) {
+              const d = new Date(Date.UTC(dateYear, dateMonth - 1, dateDay));
+              if (d.getUTCFullYear() === dateYear && d.getUTCMonth() === dateMonth - 1 && d.getUTCDate() === dateDay) {
+                featDateBounds.add(`${String(dateYear).padStart(4, '0')}-${String(dateMonth).padStart(2, '0')}-${String(dateDay).padStart(2, '0')}`);
+              } else {
+                featDateInvalid = true;
+              }
+            } else {
+              featDateInvalid = true;
             }
           }
           break;
@@ -906,15 +915,14 @@ function parseOfacResponse(response, source, t0) {
           inMeasureDatePeriod = false;
           break;
         case 'DatePeriod':
-          if (inFeatureDatePeriod && curFeature && featFrom && (!featHasTo || featTo === featFrom)
+          if (inFeatureDatePeriod && curFeature && !featDateInvalid && featDateBounds?.size === 1
             && /^birthdate$/i.test(featureTypes.get(curFeature.featureTypeId) || '')) {
-            curFeature.dobs.push(featFrom);
+            curFeature.dobs.push([...featDateBounds][0]);
           }
           inMeasureDatePeriod = false;
           inFeatureDatePeriod = false;
-          featFrom = '';
-          featTo = '';
-          featHasTo = false;
+          featDateBounds = null;
+          featDateInvalid = false;
           break;
 
         // ── SanctionsEntry leaf data ──

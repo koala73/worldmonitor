@@ -13,7 +13,7 @@ paths:
             tags:
                 - SanctionsService
             summary: ListSanctionsPressure
-            description: ListSanctionsPressure returns OFAC SDN and Consolidated designations plus Canada SEMA entries, with country and program pressure and new additions.
+            description: ListSanctionsPressure returns OFAC SDN/Consolidated, EU FSF, UK FCDO, UN Security Council, and Canada SEMA designations with country and program pressure and new additions.
             operationId: ListSanctionsPressure
             parameters:
                 - name: max_items
@@ -147,9 +147,10 @@ paths:
                 - SanctionsService
             summary: LookupSanctionEntity
             description: |-
-                LookupSanctionEntity screens the seeded OFAC SDN, OFAC Consolidated, Canada SEMA and US
-                 Consolidated Screening List export-control lists by name, up to 10 retained aliases per
-                 entity, or an exact IMO identifier.
+                LookupSanctionEntity screens the seeded OFAC SDN, OFAC Consolidated, EU FSF, UK FCDO, UN
+                 Security Council, Canada SEMA, and US Consolidated Screening List export-control lists by
+                 name, up to 10 retained aliases per entity, or an exact IMO identifier, with optional
+                 authority filtering (US, EU, UK, UN, CA).
             operationId: LookupSanctionEntity
             parameters:
                 - name: q
@@ -171,7 +172,7 @@ paths:
                   in: query
                   description: Optional issuing authority filter (US, EU, UK, UN, CA).
                   required: false
-                  example: "example"
+                  example: "US"
                   schema:
                     type: string
                 - name: jmespath
