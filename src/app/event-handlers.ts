@@ -107,8 +107,9 @@ import {
   trackLayoutCustomized,
 } from '@/services/analytics';
 import { scheduleD0ModalCloseRetry } from '@/services/signup-lifecycle';
-import { getLastViewedCountry } from '@/services/soft-wall';
+import { getLastViewedBeat, getLastViewedCountry } from '@/services/soft-wall';
 import { followCountryWithRetry, SoftWallController } from './soft-wall-controller';
+import type { BeatId } from '../../shared/beats';
 import {
   bindPromptToAccount,
   decideAboutYouPrompt,
@@ -375,7 +376,12 @@ export interface EventHandlerCallbacks {
   promptForFocus?: () => void;
   showFocusGate?: () => void;
   openCountryBrief?: (code: string, name?: string) => void;
-  openDigestTrialConfirm?: (userId: string, countryCode?: string, source?: 's0' | 'soft_wall') => void;
+  openDigestTrialConfirm?: (
+    userId: string,
+    countryCode?: string,
+    source?: 's0' | 'soft_wall',
+    beatId?: BeatId,
+  ) => void;
 }
 
 export class EventHandlerManager implements AppModule {
@@ -1498,6 +1504,7 @@ export class EventHandlerManager implements AppModule {
         mode: 'd0',
         emailVerified: state.emailVerified,
         recentCountryCode: getLastViewedCountry()?.code ?? null,
+        recentBeatId: getLastViewedBeat(),
         deps: {
           startTrial: (source) => lifecycle.startDigestTrialForUser(userId, source),
           followCountry: (code) => followCountryWithRetry(userId, code, {

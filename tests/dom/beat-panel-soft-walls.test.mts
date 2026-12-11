@@ -1,0 +1,322 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createBeatPanelSoftWall } from '@/components/BeatPanelSoftWall';
+import {
+  mountSignupLifecycleOverlay,
+  SIGNUP_LIFECYCLE_OVERLAY_ID,
+} from '@/components/SignupLifecycleOverlay';
+import {
+  dismissFollowConfirmToast,
+  FOLLOW_CONFIRM_TOAST_CLASS,
+} from '@/components/FollowConfirmToast';
+import { SoftWallController } from '@/app/soft-wall-controller';
+import {
+  capturePendingBeatFollow,
+  getLastViewedBeat,
+  isSoftWallOnCooldown,
+  peekPendingBeatFollow,
+  recordSoftWallAttribution,
+  WM_BEAT_SOFT_WALL_OPEN_TRIAL,
+} from '@/services/soft-wall';
+import { WM_FOLLOWED_BEATS_CHANGED } from '@/services/followed-beats';
+import type { AuthSession } from '@/services/auth-state';
+
+function makeAuth(userId: string | null, isPending = false): AuthSession {
+  return {
+    isPending,
+    user: userId ? { id: userId, email: 'a@b.com', emailVerified: true } as AuthSession['user'] : null,
+  };
+}
+
+describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    document.body.innerHTML = '';
+  });
+
+  afterEach(() => {
+    document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)?.remove();
+    dismissFollowConfirmToast();
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('stays hidden until user engages with the panel, ignores retry clicks, and records lastViewedBeat', () => {
+    const contentEl = document.createElement('div');
+    const retryBtn = document.createElement('button');
+    retryBtn.setAttribute('data-panel-retry', 'true');
+    const itemBtn = document.createElement('button');
+    contentEl.append(retryBtn, itemBtn);
+    document.body.appendChild(contentEl);
+
+    const openClerkAuth = vi.fn();
+    const handle = createBeatPanelSoftWall({
+      panelId: 'supply-chain',
+      beatId: 'shipping',
+      contentEl,
+      isDesktop: false,
+      subscribeAuth: (cb) => {
+        cb(makeAuth(null));
+        return () => {};
+      },
+      onEntitlementChange: () => () => {},
+      isEntitled: () => false,
+      getAnonymousFollowedBeats: () => [],
+      openClerkAuth,
+    });
+    document.body.appendChild(handle.element);
+
+    // Hidden before engagement
+    expect(handle.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+    expect(getLastViewedBeat()).toBeNull();
+
+    // Retry button clicks do not count as engagement
+    retryBtn.click();
+    expect(handle.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+
+    // Real engagement inside panel content reveals the earned bar and records recent beat
+    itemBtn.click();
+    const bar = handle.element.querySelector<HTMLElement>('[data-soft-wall="beat-panel-follow"]');
+    expect(bar).not.toBeNull();
+    expect(bar?.getAttribute('data-beat-id')).toBe('shipping');
+    expect(getLastViewedBeat()).toBe('shipping');
+
+    const cta = bar!.querySelector<HTMLButtonElement>('[data-soft-wall-action="cta"]')!;
+    expect(cta.textContent).toContain('Follow Shipping');
+    cta.click();
+
+    expect(openClerkAuth).toHaveBeenCalledWith(true);
+    expect(peekPendingBeatFollow()?.beatId).toBe('shipping');
+    expect(isSoftWallOnCooldown('beat-panel-follow')).toBe(true);
+    expect(handle.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+    handle.destroy();
+  });
+
+  it('shows 7-day Pro trial CTA for eligible signed-in free users and hides for holdout, Pro, or already-followed', async () => {
+    const contentEl = document.createElement('div');
+    document.body.appendChild(contentEl);
+
+    const openBeatTrialConfirm = vi.fn();
+    const canOfferTrial = vi.fn().mockResolvedValue(true);
+    const loadFollowedBeats = vi.fn().mockResolvedValue(['commodities']);
+
+    const handle = createBeatPanelSoftWall({
+      panelId: 'energy-complex',
+      beatId: 'energy',
+      contentEl,
+      isDesktop: false,
+      subscribeAuth: (cb) => {
+        cb(makeAuth('user-free-1'));
+        return () => {};
+      },
+      onEntitlementChange: () => () => {},
+      isEntitled: () => false,
+      loadFollowedBeats,
+      canOfferTrial,
+      openBeatTrialConfirm,
+    });
+    document.body.appendChild(handle.element);
+
+    contentEl.dispatchEvent(new Event('scroll'));
+
+    await vi.waitFor(() => {
+      const bar = handle.element.querySelector('[data-soft-wall="beat-panel-follow"]');
+      expect(bar).not.toBeNull();
+    });
+
+    const cta = handle.element.querySelector<HTMLButtonElement>('[data-soft-wall-action="cta"]')!;
+    expect(cta.textContent).toContain('Track Energy');
+    expect(cta.textContent).toContain('7-day Pro Daily Brief');
+    cta.click();
+
+    expect(openBeatTrialConfirm).toHaveBeenCalledWith('user-free-1', 'energy');
+    expect(isSoftWallOnCooldown('beat-panel-follow')).toBe(true);
+    handle.destroy();
+
+    // Holdout / ineligible signed-in user must never see the bar
+    localStorage.clear();
+    const holdoutContent = document.createElement('div');
+    document.body.appendChild(holdoutContent);
+    const holdoutHandle = createBeatPanelSoftWall({
+      panelId: 'energy-complex',
+      beatId: 'energy',
+      contentEl: holdoutContent,
+      isDesktop: false,
+      subscribeAuth: (cb) => {
+        cb(makeAuth('user-holdout'));
+        return () => {};
+      },
+      onEntitlementChange: () => () => {},
+      isEntitled: () => false,
+      loadFollowedBeats: vi.fn().mockResolvedValue([]),
+      canOfferTrial: vi.fn().mockResolvedValue(false),
+    });
+    document.body.appendChild(holdoutHandle.element);
+    holdoutContent.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(holdoutHandle.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+    holdoutHandle.destroy();
+
+    // Pro / entitled user must never see the bar
+    const proContent = document.createElement('div');
+    document.body.appendChild(proContent);
+    const proHandle = createBeatPanelSoftWall({
+      panelId: 'energy-complex',
+      beatId: 'energy',
+      contentEl: proContent,
+      isDesktop: false,
+      subscribeAuth: (cb) => {
+        cb(makeAuth('user-pro'));
+        return () => {};
+      },
+      onEntitlementChange: () => () => {},
+      isEntitled: () => true,
+      loadFollowedBeats: vi.fn().mockResolvedValue([]),
+      canOfferTrial: vi.fn().mockResolvedValue(true),
+    });
+    document.body.appendChild(proHandle.element);
+    proContent.click();
+    await Promise.resolve();
+    expect(proHandle.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+    proHandle.destroy();
+  });
+
+  it('hides immediately when the beat is followed elsewhere, panel is locked/collapsed, or another beat soft-wall is visible', () => {
+    const content1 = document.createElement('div');
+    const content2 = document.createElement('div');
+    document.body.append(content1, content2);
+
+    let suppressed = false;
+    let anonBeats: Array<'shipping' | 'energy'> = [];
+
+    const h1 = createBeatPanelSoftWall({
+      panelId: 'supply-chain',
+      beatId: 'shipping',
+      contentEl: content1,
+      isDesktop: false,
+      isPanelSuppressed: () => suppressed,
+      subscribeAuth: (cb) => {
+        cb(makeAuth(null));
+        return () => {};
+      },
+      onEntitlementChange: () => () => {},
+      isEntitled: () => false,
+      getAnonymousFollowedBeats: () => anonBeats,
+    });
+    const h2 = createBeatPanelSoftWall({
+      panelId: 'energy-complex',
+      beatId: 'energy',
+      contentEl: content2,
+      isDesktop: false,
+      subscribeAuth: (cb) => {
+        cb(makeAuth(null));
+        return () => {};
+      },
+      onEntitlementChange: () => () => {},
+      isEntitled: () => false,
+      getAnonymousFollowedBeats: () => anonBeats,
+    });
+    document.body.append(h1.element, h2.element);
+
+    // Engaging panel 1 shows bar; engaging panel 2 does NOT stack a second bar
+    content1.click();
+    expect(h1.element.querySelector('[data-soft-wall="beat-panel-follow"]')).not.toBeNull();
+    content2.click();
+    expect(h2.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+
+    // Locking/collapsing panel 1 hides its bar
+    suppressed = true;
+    h1.refresh();
+    expect(h1.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+
+    // Unlocking re-shows it
+    suppressed = false;
+    h1.refresh();
+    expect(h1.element.querySelector('[data-soft-wall="beat-panel-follow"]')).not.toBeNull();
+
+    // Following shipping elsewhere clears it immediately
+    anonBeats = ['shipping'];
+    window.dispatchEvent(new CustomEvent(WM_FOLLOWED_BEATS_CHANGED, { detail: { beats: ['shipping'] } }));
+    expect(h1.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+
+    h1.destroy();
+    h2.destroy();
+  });
+
+  it('resumes pending beat follow after sign-up and opens beat soft-wall trial confirm', async () => {
+    capturePendingBeatFollow('shipping');
+    recordSoftWallAttribution('beat-panel-follow');
+
+    const addBeat = vi.fn().mockResolvedValue({ ok: true, beats: ['shipping'], count: 1 });
+    const openDigestTrialConfirm = vi.fn();
+
+    const controller = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => makeAuth('user-new'),
+      onEntitlementChange: () => () => {},
+      loadFollowedBeats: async () => ({ addBeat, WM_FOLLOWED_BEATS_CHANGED }),
+      openDigestTrialConfirm,
+    });
+
+    controller.handleAuthState(makeAuth('user-new'));
+
+    await vi.waitFor(() => {
+      expect(addBeat).toHaveBeenCalledWith('shipping');
+      expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).not.toBeNull();
+    });
+
+    expect(peekPendingBeatFollow()).toBeNull();
+    const toastAction = document.querySelector<HTMLButtonElement>(`.${FOLLOW_CONFIRM_TOAST_CLASS} [data-action="start-trial"]`)!;
+    toastAction.click();
+    expect(openDigestTrialConfirm).toHaveBeenCalledWith('user-new', undefined, 'soft_wall', 'shipping');
+
+    // Also routes WM_BEAT_SOFT_WALL_OPEN_TRIAL for matching user only
+    window.dispatchEvent(new CustomEvent(WM_BEAT_SOFT_WALL_OPEN_TRIAL, { detail: { userId: 'other-user', beatId: 'cyber' } }));
+    expect(openDigestTrialConfirm).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new CustomEvent(WM_BEAT_SOFT_WALL_OPEN_TRIAL, { detail: { userId: 'user-new', beatId: 'cyber' } }));
+    expect(openDigestTrialConfirm).toHaveBeenCalledWith('user-new', undefined, 'soft_wall', 'cyber');
+
+    controller.destroy();
+  });
+
+  it('starts soft_wall trial before following beat in soft-wall-confirm mode so Pro trial lifts the free 1-beat cap', async () => {
+    const order: string[] = [];
+    const startTrial = vi.fn().mockImplementation(async (source: string) => {
+      order.push(`startTrial:${source}`);
+      return {
+        ok: true,
+        startedAt: 1_796_860_800_000,
+        endsAt: 1_797_465_600_000,
+        pausedRealtimeAlerts: false,
+      };
+    });
+    const followBeat = vi.fn().mockImplementation(async (id: string) => {
+      order.push(`followBeat:${id}`);
+      return { ok: true, beats: ['energy', id], count: 2 };
+    });
+    const followCountry = vi.fn();
+
+    const handle = mountSignupLifecycleOverlay({
+      mode: 'soft-wall-confirm',
+      emailVerified: true,
+      recentCountryCode: null,
+      recentBeatId: 'shipping',
+      deps: { startTrial, followBeat, followCountry },
+    });
+
+    const startBtn = handle.element.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
+    expect(startBtn.textContent).toContain('Start 7-day Pro Daily Brief for Shipping');
+    expect(startBtn.getAttribute('data-lifecycle-selected-beat')).toBe('shipping');
+
+    startBtn.click();
+    await vi.waitFor(() => {
+      expect(order).toEqual(['startTrial:soft_wall', 'followBeat:shipping']);
+    });
+    expect(followCountry).not.toHaveBeenCalled();
+    handle.close();
+  });
+});
