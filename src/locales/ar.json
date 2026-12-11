@@ -2292,13 +2292,39 @@
       "noCountry": "لا توجد دولة في موقعك. استخدم البحث للعثور على مكان."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>انقطاعات الإنترنت</strong> انقطاعات الإنترنت وهجمات DDoS وحالات شذوذ حركة المرور في الوقت الفعلي من رصد الشبكات العالمي:<ul><li><strong>الانقطاعات</strong>: أعطال اتصال مرصودة عبر BGP حسب الدولة</li><li><strong>DDoS</strong>: تقارير الهجمات الحجمية حسب البروتوكول والناقل</li><li><strong>حالات الشذوذ</strong>: أنماط حركة غير معتادة من Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>انقطاعات الإنترنت</strong> انقطاعات الإنترنت في الوقت الفعلي والهجمات DDoS والشذوذ في حركة البيانات من المراقبة العالمية للشبكات:<ul><li><strong>الانقطاعات</strong>: تقارير انقطاع Cloudflare Radar حسب الدولة، مقارنة مع قياسات قابلية الوصول في IODA</li><li><strong>DDoS</strong>: تقارير الهجمات الضخمة حسب البروتوكول والمتجه</li><li><strong>الشذوذ</strong>: أنماط غير عادية في حركة البيانات من Cloudflare Radar</li></ul>",
       "noOutages": "لم يتم الكشف عن انقطاعات نشطة",
       "noDdos": "لا توجد بيانات DDoS متاحة",
       "noAnomalies": "لم يتم الكشف عن حالات شذوذ في حركة المرور",
       "byProtocol": "بروتوكول الهجوم",
       "byVector": "متجه الهجوم",
-      "topTargets": "الدول المستهدفة الأعلى"
+      "topTargets": "الدول المستهدفة الأعلى",
+      "ioda": {
+        "title": "Cloudflare Radar مقابل IODA",
+        "radarNationwide": "Radar: في جميع أنحاء الدولة",
+        "radarRegional": "Radar: إقليمي",
+        "radarNone": "غير موجود في Radar",
+        "band": {
+          "normal": "IODA: طبيعي",
+          "degraded": "IODA: متدهور",
+          "outage": "IODA: انقطاع",
+          "blackout": "IODA: انقطاع كامل",
+          "unmeasured": "IODA: غير مقاس"
+        },
+        "verdict": {
+          "agree": "كلا المصدرين يرصدان الانقطاع",
+          "disagree": "اختلاف المصادر: IODA يقرأ الدولة كقابلة للوصول",
+          "partial": "IODA يرى انخفاضاً طفيفاً فقط",
+          "regional": "انقطاع إقليمي؛ IODA يقيس الدولة بأكملها",
+          "iodaOnly": "IODA يرى انخفاضاً لم يبلغ عنه Cloudflare Radar",
+          "unmeasured": "IODA لا يقيس هذه الدولة"
+        },
+        "ratio": "قابلية الوصول {{pct}}% من متوسط 28 يوماً",
+        "allNormal": "IODA يقرأ جميع {{count}} الدول المقاسة كقابلة للوصول",
+        "noneInFocus": "لا توجد انقطاعات IODA أو Radar في الدول المركزة عليها",
+        "caveat": "IODA يقارن آخر 90 دقيقة لكل دولة مع متوسط 28 يوماً لها. الإغلاق الذي يستمر لأسابيع يصبح الخط الأساسي ويُقرأ كطبيعي.",
+        "attribution": "المصدر: IODA، Georgia Tech · تم التحديث {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>السلع</strong> شريط السلع القابلة للتداول من غير الطاقة مع التركيز على المعادن والمواد. أسعار الطاقة في «مجمّع الطاقة»، ومؤشرات الضغط الكلي في «الضغط الكلي».",

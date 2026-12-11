@@ -369,7 +369,7 @@ The physical and digital backbone: cables, pipelines, ports, datacenters, intern
 - Oil & gas pipelines
 - AI datacenters from the Epoch AI dataset
 - Strategic ports grouped by container, oil, LNG, naval, mixed, and bulk roles, with throughput rankings
-- Internet outages (Cloudflare Radar)
+- Internet outages (Cloudflare Radar), checked against IODA country reachability where IODA data is published. The panel shows where Radar and IODA disagree.
 - Critical mineral deposits
 - 19 global trade routes (container, energy, bulk) with multi-segment arcs through strategic chokepoints
 - Cyber threat IOCs (C2 servers, malware hosts, phishing, malicious URLs) geo-located on the globe
@@ -381,6 +381,7 @@ The physical and digital backbone: cables, pipelines, ports, datacenters, intern
 | Provider | Data | Link |
 |----------|------|------|
 | Cloudflare Radar | Internet outages and traffic anomalies | [radar.cloudflare.com](https://radar.cloudflare.com) |
+| IODA (Georgia Tech) | Country reachability from active probing and BGP, scored against each country's 28-day median | [ioda.inetintel.cc.gatech.edu](https://ioda.inetintel.cc.gatech.edu) |
 | Submarine Cable Map | Global submarine cable infrastructure | [submarinecablemap.com](https://www.submarinecablemap.com) |
 | AbuseIPDB | Crowd-sourced malicious IP reports | [abuseipdb.com](https://www.abuseipdb.com) |
 | NVD (NIST) | CVE reference store for the CISA KEV subset: CVSS, CWE, affected products, KEV due dates (public domain) | [nvd.nist.gov](https://nvd.nist.gov/developers/vulnerabilities) |

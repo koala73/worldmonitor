@@ -1607,6 +1607,7 @@ const cloudPreferredExact = new Set([
   '/api/forecast/v1/get-simulation-package',
   '/api/infrastructure/v1/get-bootstrap-data',
   '/api/infrastructure/v1/get-temporal-baseline',
+  '/api/infrastructure/v1/list-internet-connectivity',
   '/api/infrastructure/v1/list-internet-ddos-attacks',
   '/api/infrastructure/v1/list-internet-outages',
   '/api/infrastructure/v1/list-internet-traffic-anomalies',

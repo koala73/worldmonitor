@@ -56,6 +56,7 @@ import { updateBaseline, calculateDeviation } from '@/services/storage';
 import {
   fetchInternetOutages,
   fetchTrafficAnomalies,
+  fetchInternetConnectivity,
   fetchDdosAttacks,
   isOutagesConfigured,
 } from '@/services/infrastructure';
@@ -4433,6 +4434,10 @@ export class DataLoaderManager implements AppModule {
       if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
       this.ctx.map?.setTrafficAnomalies(r.anomalies);
       this.callPanel('internet-disruptions', 'setAnomalies', r.anomalies);
+    }).catch(() => {});
+    fetchInternetConnectivity().then(r => {
+      if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
+      this.callPanel('internet-disruptions', 'setConnectivity', r);
     }).catch(() => {});
     this.deliverDdosAttacks(true);
   }

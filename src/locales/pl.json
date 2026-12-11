@@ -2266,13 +2266,39 @@
       "noCountry": "W Twojej lokalizacji nie ma kraju. Użyj wyszukiwania, aby znaleźć miejsce."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Zakłócenia internetu</strong> Awarie internetu, ataki DDoS i anomalie ruchu w czasie rzeczywistym z globalnego monitoringu sieci:<ul><li><strong>Awarie</strong>: wykryte przez BGP przerwy w łączności według krajów</li><li><strong>DDoS</strong>: raporty o atakach wolumetrycznych według protokołu i wektora</li><li><strong>Anomalie</strong>: nietypowe wzorce ruchu z Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Przerwy w internecie</strong> Przerwy internetowe w czasie rzeczywistym, ataki DDoS i anomalie ruchu z monitorowania sieci globalnej:<ul><li><strong>Przerwy</strong>: Raporty przerw Cloudflare Radar według kraju, porównane z pomiarami dostępności IODA</li><li><strong>DDoS</strong>: Raporty ataków wolumetrycznych według protokołu i wektora</li><li><strong>Anomalie</strong>: Niezwykłe wzorce ruchu z Cloudflare Radar</li></ul>",
       "noOutages": "Nie wykryto aktywnych awarii",
       "noDdos": "Brak dostępnych danych DDoS",
       "noAnomalies": "Nie wykryto anomalii w ruchu",
       "byProtocol": "Protokół ataku",
       "byVector": "Wektor ataku",
-      "topTargets": "Kraje docelowe ataku"
+      "topTargets": "Kraje docelowe ataku",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: ogólnokrajowy",
+        "radarRegional": "Radar: regionalny",
+        "radarNone": "Brak w Radar",
+        "band": {
+          "normal": "IODA: normalnie",
+          "degraded": "IODA: degradacja",
+          "outage": "IODA: przerwa",
+          "blackout": "IODA: całkowita niedostępność",
+          "unmeasured": "IODA: nie zmierzono"
+        },
+        "verdict": {
+          "agree": "Obie źródła wykrywają przerwę",
+          "disagree": "Źródła się nie zgadzają: IODA wskazuje dostępność kraju",
+          "partial": "IODA widzi tylko niewielki spadek",
+          "regional": "Przerwa regionalna; IODA mierzy cały kraj",
+          "iodaOnly": "IODA widzi spadek, którego Cloudflare Radar nie raportuje",
+          "unmeasured": "IODA nie mierzy tego kraju"
+        },
+        "ratio": "Dostępność {{pct}}% mediany z 28 dni",
+        "allNormal": "IODA wskazuje {{count}} zmierzonych krajów jako dostępne",
+        "noneInFocus": "Brak przerwę IODA lub Radar w krajach w fokusie",
+        "caveat": "IODA porównuje ostatnie 90 minut każdego kraju z jego medianą z 28 dni. Shutdown trwający tygodnie staje się bazą odniesienia i wyświetla się jako normalny.",
+        "attribution": "Źródło: IODA, Georgia Tech · zaktualizowano {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Surowce</strong> Notowania surowców nieenergetycznych, głównie metali i materiałów. Ceny energii są w panelu Kompleks energetyczny, a wskaźniki stresu makro w panelu Stres makro.",

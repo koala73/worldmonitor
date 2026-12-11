@@ -1821,13 +1821,39 @@
       "noCountry": "Inget land på din plats. Använd Sök för att hitta en plats."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Internetstörningar</strong> Internetavbrott, DDoS-attacker och trafikavvikelser i realtid från global nätverksövervakning:<ul><li><strong>Avbrott</strong>: BGP-upptäckta anslutningsfel per land</li><li><strong>DDoS</strong>: rapporter om volymetriska attacker per protokoll och vektor</li><li><strong>Avvikelser</strong>: ovanliga trafikmönster från Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Internetavbrott</strong> Realtidsövervakning av internetavbrott, DDoS-attacker och trafikanomalier från globala nätverksövervakning:<ul><li><strong>Avbrott</strong>: Cloudflare Radar-rapporter om avbrott per land, jämfört med IODAs mätningsmöjligheter</li><li><strong>DDoS</strong>: Rapporter om volumetriska attacker efter protokoll och vektor</li><li><strong>Anomalier</strong>: Ovanliga trafikmönster från Cloudflare Radar</li></ul>",
       "noOutages": "Inga aktiva driftavbrott upptäckta",
       "noDdos": "Ingen DDoS-data tillgänglig",
       "noAnomalies": "Ingen trafikavvikelse upptäckt",
       "byProtocol": "Attackprotokoll",
       "byVector": "Attackvektor",
-      "topTargets": "Toppmål efter land"
+      "topTargets": "Toppmål efter land",
+      "ioda": {
+        "title": "Cloudflare Radar kontra IODA",
+        "radarNationwide": "Radar: landsomfattande",
+        "radarRegional": "Radar: regional",
+        "radarNone": "Inte i Radar",
+        "band": {
+          "normal": "IODA: normal",
+          "degraded": "IODA: nedsatt",
+          "outage": "IODA: avbrott",
+          "blackout": "IODA: fullständigt avbrott",
+          "unmeasured": "IODA: inte mätt"
+        },
+        "verdict": {
+          "agree": "Båda källorna registrerar avbrottet",
+          "disagree": "Källorna är oeniga: IODA registrerar landet som tillgängligt",
+          "partial": "IODA registrerar endast en liten nedgång",
+          "regional": "Regionalt avbrott; IODA mäter hela landet",
+          "iodaOnly": "IODA registrerar en nedgång som Cloudflare Radar inte rapporterar",
+          "unmeasured": "IODA mäter inte detta land"
+        },
+        "ratio": "Tillgänglighet {{pct}}% av medianen för 28 dagar",
+        "allNormal": "IODA registrerar alla {{count}} mätta länder som tillgängliga",
+        "noneInFocus": "Inget IODA- eller Radar-avbrott i de fokuserade länderna",
+        "caveat": "IODA jämför varje lands senaste 90 minuter med dess 28-dagars median. Ett avbrott som varar i veckor blir baslinjen och registreras som normalt.",
+        "attribution": "Källa: IODA, Georgia Tech · uppdaterad {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Råvaror</strong> Kurser för handlade råvaror utanför energi, med fokus på metaller och material. Energipriser finns i Energikomplex; makrostressindikatorer i Makrostress.",

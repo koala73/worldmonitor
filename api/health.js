@@ -414,6 +414,9 @@ const BOOTSTRAP_KEYS = {
 // aggregate is cleanly absent. Include both fallback keys in the same health
 // sweep so the canadaAlerts probe grades the data clients actually receive.
 const STANDALONE_KEYS = {
+  // IODA country reachability (scripts/seed-ioda-connectivity.mjs), read by
+  // ListInternetConnectivity for the Internet Disruptions panel (#12367).
+  iodaConnectivity: 'infra:ioda-connectivity:v1',
   // Headline framing labels (scripts/seed-media-framing.mjs), read by ListMediaPerspective.
   mediaFraming: 'news:media-framing:v1:index',
   ukmtoIncidents: 'maritime:ukmto-incidents:v1',
@@ -1190,6 +1193,13 @@ const SEED_META = {
       issue: 7489,
       activationKey: 'seed-activated:prediction:markets-country-index',
     },
+  },
+  // 30-min cron; four missed runs before STALE. The Railway service lands
+  // planned (#12367); health stays soft until the first publish sets the marker.
+  iodaConnectivity: {
+    key: 'seed-meta:infra:ioda-connectivity', maxStaleMin: 120,
+    activationKey: 'seed-activated:infra:ioda-connectivity',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12367, activationKey: 'seed-activated:infra:ioda-connectivity' },
   },
   // 30-min cron; four missed runs before STALE. The Railway service lands
   // planned (#11384); health stays soft until the first publish sets the marker.
@@ -3320,6 +3330,9 @@ const ON_DEMAND_KEYS = new Set([
   // Same bridge: the reader ships before the seed-media-framing Railway service
   // exists. seed-media-framing.mjs SETs the marker after its first publish.
   'mediaFraming',
+  // Same bridge: the reader ships before the seed-ioda-connectivity Railway
+  // service exists. seed-ioda-connectivity.mjs SETs the marker after its first publish.
+  'iodaConnectivity',
   // Same bridge for IOM DTM: the reader ships before seed-bundle-health's next
   // daily tick publishes. seed-dtm-displacement.mjs SETs the marker after its
   // first successful publish.
@@ -3574,6 +3587,7 @@ const ACTIVATION_MARKERS = {
   // afterPublish hook, so it exists only once a real table has been published.
   cbrRates: 'seed-activated:economic:cbr-rates',
   mediaFraming: SEED_META.mediaFraming.activationKey,
+  iodaConnectivity: SEED_META.iodaConnectivity.activationKey,
   // Written by scripts/seed-dtm-displacement.mjs in runSeed's afterPublish hook.
   dtmDisplacement: SEED_META.dtmDisplacement.activationKey,
   // Written by scripts/seed-idmc-idu-displacement.mjs in runSeed's afterPublish hook.

@@ -308,6 +308,7 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/infrastructure/v1/list-service-statuses': 'slow',
   '/api/seismology/v1/list-earthquakes': 'fast',
   '/api/infrastructure/v1/list-internet-outages': 'slow',
+  '/api/infrastructure/v1/list-internet-connectivity': 'slow',
   '/api/infrastructure/v1/list-internet-ddos-attacks': 'slow',
   '/api/infrastructure/v1/list-internet-traffic-anomalies': 'slow',
   '/api/forecast/v1/get-forecast-scorecard': 'fast',

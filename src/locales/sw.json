@@ -2513,7 +2513,33 @@
       "byProtocol": "Itifaki ya Mashambulizi",
       "byVector": "Vector ya kushambulia",
       "topTargets": "Nchi Zinazolengwa",
-      "infoTooltip": "<strong>Usumbufu wa Mtandao</strong> Kukatika kwa mtandao kwa wakati halisi, mashambulizi ya DDoS na hitilafu za trafiki kutoka ufuatiliaji wa mtandao wa kimataifa:<ul><li><strong>Kukatika</strong>: Kushindwa kwa muunganisho kulikotambuliwa na BGP kwa nchi</li><li><strong>DDoS</strong>: Ripoti za mashambulizi ya ujazo kwa itifaki na vekta</li><li><strong>Hitilafu</strong>: Mitindo isiyo ya kawaida ya trafiki kutoka Cloudflare Radar</li></ul>"
+      "infoTooltip": "<strong>Vurugu vya Mtandao</strong> Matangazo ya mtandao wa ulimwengu yanayotokea kwa wakati halisi kuhusu vurugu vya kutofautiana kwa mtandao, shambulio za DDoS, na zisizo za kawaida katika trafiki kutoka kwa ufuatiliaji wa mtandao wa kimataifa:<ul><li><strong>Vurugu</strong>: Ripoti za vurugu kutoka Cloudflare Radar kwa nchi, inayolinganishwa na kipimo cha upatikanaji wa IODA</li><li><strong>DDoS</strong>: Ripoti za shambulio lenye kasi kwa itifaki na njia za shambulio</li><li><strong>Zisizo za kawaida</strong>: Mifumo ya trafiki isiyo ya kawaida kutoka Cloudflare Radar</li></ul>",
+      "ioda": {
+        "title": "Cloudflare Radar dhidi ya IODA",
+        "radarNationwide": "Radar: nchi nzima",
+        "radarRegional": "Radar: kikanda",
+        "radarNone": "Sio katika Radar",
+        "band": {
+          "normal": "IODA: kawaida",
+          "degraded": "IODA: imepungua",
+          "outage": "IODA: kukatika",
+          "blackout": "IODA: kukatika kabisa",
+          "unmeasured": "IODA: haijapimwa"
+        },
+        "verdict": {
+          "agree": "Vyanzo vyote viwili vinaona usumbufu",
+          "disagree": "Vyanzo havikubaliani: IODA inaonyesha nchi inafikika",
+          "partial": "IODA inaona kushuka kidogo tu",
+          "regional": "Kukatika kwa kikanda; IODA inapima nchi nzima",
+          "iodaOnly": "IODA inaona kushuka ambako Cloudflare Radar haijaripoti",
+          "unmeasured": "IODA haipimu nchi hii"
+        },
+        "ratio": "Ufikiaji {{pct}}% ya kiwango cha kati cha siku 28",
+        "allNormal": "IODA inaonyesha nchi zote {{count}} zilizopimwa zinafikika",
+        "noneInFocus": "Hakuna usumbufu wa IODA au Radar katika nchi zilizochaguliwa",
+        "caveat": "IODA inalinganisha dakika 90 za mwisho za kila nchi na kiwango chake cha kati cha siku 28. Kukatika kunakodumu kwa wiki kadhaa huwa msingi na huonekana kama kawaida.",
+        "attribution": "Chanzo: IODA, Georgia Tech · imesasishwa {{time}}"
+      }
     },
     "serviceStatus": {
       "infoTooltip": "<strong>Hali ya Huduma</strong> Hali ya uendeshaji ya moja kwa moja ya majukwaa makuu ya wingu, miundombinu ya kifedha na huduma muhimu za mtandao. Imetolewa kutoka kwa kurasa rasmi za hali (AWS, Azure, GCP, Cloudflare, kubadilishana). Matukio yanaweza kuonyesha matukio makubwa ya usumbufu.",

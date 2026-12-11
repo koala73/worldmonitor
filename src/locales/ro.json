@@ -2253,13 +2253,39 @@
       "noCountry": "Nicio țară la locația dvs. Folosiți Căutare pentru a găsi un loc."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Perturbări ale internetului</strong> Întreruperi, atacuri DDoS și anomalii de trafic în timp real din monitorizarea globală a rețelelor:<ul><li><strong>Întreruperi</strong>: pierderi de conectivitate pe țări detectate prin BGP</li><li><strong>DDoS</strong>: rapoarte de atacuri volumetrice pe protocol și vector</li><li><strong>Anomalii</strong>: tipare de trafic neobișnuite din Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Întreruperi de Internet</strong> Întreruperi de internet în timp real, atacuri DDoS și anomalii de trafic din monitorizarea rețelei globale:<ul><li><strong>Întreruperi</strong>: Rapoarte de întreruperi Cloudflare Radar pe țară, comparate cu măsurători de accesibilitate IODA</li><li><strong>DDoS</strong>: Rapoarte de atacuri volumetrice pe protocol și vector</li><li><strong>Anomalii</strong>: Modele de trafic neobișnuite din Cloudflare Radar</li></ul>",
       "noOutages": "Nu sunt întreruperi active detectate",
       "noDdos": "Nu sunt disponibile date DDoS",
       "noAnomalies": "Nu sunt detectate anomalii de trafic",
       "byProtocol": "Protocol de atac",
       "byVector": "Vector de atac",
-      "topTargets": "Țări țintă principale"
+      "topTargets": "Țări țintă principale",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: pe întreg teritoriul",
+        "radarRegional": "Radar: regional",
+        "radarNone": "Nu e în Radar",
+        "band": {
+          "normal": "IODA: normal",
+          "degraded": "IODA: degradat",
+          "outage": "IODA: întrerupere",
+          "blackout": "IODA: pană totală",
+          "unmeasured": "IODA: nemăsurat"
+        },
+        "verdict": {
+          "agree": "Ambele surse detectează întreruperea",
+          "disagree": "Sursele nu se acordă: IODA indică țara ca accesibilă",
+          "partial": "IODA detectează doar o mică scădere",
+          "regional": "Întrerupere regională; IODA măsoară întreaga țară",
+          "iodaOnly": "IODA detectează o scădere pe care Cloudflare Radar nu o raportează",
+          "unmeasured": "IODA nu măsoară această țară"
+        },
+        "ratio": "Accesibilitate {{pct}}% din mediana celor 28 de zile",
+        "allNormal": "IODA indică toate {{count}} țările măsurate ca accesibile",
+        "noneInFocus": "Nicio întrerupere IODA sau Radar în țările selectate",
+        "caveat": "IODA compară ultimele 90 de minute ale fiecărei țări cu mediana sa din 28 de zile. O deconexiune care durează săptămâni devine linia de bază și se citește ca normală.",
+        "attribution": "Sursă: IODA, Georgia Tech · actualizat {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Mărfuri</strong> Prețurile mărfurilor tranzacționabile non-energetice, cu accent pe metale și materiale. Prețurile energiei sunt în Energie; indicatorii de stres macro în Stres macro.",

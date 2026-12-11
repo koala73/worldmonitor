@@ -6,9 +6,25 @@ import type { ResolvedScope } from '@/services/tab-focus';
 import { countryCodeFromName } from '@/services/scope-attribution';
 import { PanelScopeFilter, focusedEmptyNode, scopeTagNode, type ScopeRow, type ScopeView } from './panel-scope-filter';
 import type {
+  ListInternetConnectivityResponse,
   ListInternetDdosAttacksResponse,
   TrafficAnomaly,
 } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
+import {
+  compareOutageSources,
+  type IodaReading,
+  type RadarReading,
+  type SourceComparisonRow,
+  type SourceVerdict,
+} from '@/services/infrastructure/outage-source-comparison';
+
+const IODA_BADGE_CLASS: Record<IodaReading, string> = {
+  blackout: 'severity-total',
+  outage: 'severity-major',
+  degraded: 'severity-partial',
+  normal: 'historical',
+  unmeasured: 'historical',
+};
 
 type Tab = 'outages' | 'ddos' | 'anomalies';
 
@@ -17,6 +33,8 @@ export class InternetDisruptionsPanel extends Panel {
   private outages: InternetOutage[] = [];
   private ddos: ListInternetDdosAttacksResponse | null = null;
   private anomalies: TrafficAnomaly[] = [];
+  // IODA reachability (#12367), shown beside Radar outages on the Outages tab.
+  private connectivity: ListInternetConnectivityResponse | null = null;
   // Dashboard focus (#10453): only outages name a country (a Cloudflare Radar
   // name). The DDoS and Anomalies tabs are global and say so in the strip.
   private readonly scopeFilter: PanelScopeFilter;
@@ -55,6 +73,12 @@ export class InternetDisruptionsPanel extends Panel {
 
   public setAnomalies(anomalies: TrafficAnomaly[]): void {
     this.anomalies = anomalies;
+    this.hasData = true;
+    this.render();
+  }
+
+  public setConnectivity(data: ListInternetConnectivityResponse): void {
+    this.connectivity = data;
     this.hasData = true;
     this.render();
   }
@@ -129,6 +153,12 @@ export class InternetDisruptionsPanel extends Panel {
   // ── Tab: Outages ──────────────────────────────────────────────────────────
 
   private buildOutages(view: ScopeView<InternetOutage>): HTMLElement {
+    const radar = this.buildRadarOutages(view);
+    const comparison = this.buildSourceComparison();
+    return comparison ? h('div', { className: 'id-outages' }, radar, comparison) : radar;
+  }
+
+  private buildRadarOutages(view: ScopeView<InternetOutage>): HTMLElement {
     if (!this.outages.length) {
       return h('div', { className: 'id-empty' }, t('components.internetDisruptions.noOutages'));
     }
@@ -160,6 +190,54 @@ export class InternetDisruptionsPanel extends Panel {
       h('div', { className: 'id-row-sub' }, o.title),
       h('div', { className: 'id-row-meta' }, this.formatSpan(o.pubDate.getTime(), o.endDate?.getTime())),
       o.cause ? h('div', { className: 'id-row-meta' }, o.cause.replace(/_/g, ' ')) : false,
+    );
+  }
+
+  // ── Outages tab: Cloudflare Radar vs IODA ─────────────────────────────────
+
+  /** Null until IODA data has been published at least once. */
+  private buildSourceComparison(): HTMLElement | null {
+    const data = this.connectivity;
+    if (!data || !data.fetchedAt || !data.countries.length) return null;
+    const rows = compareOutageSources(this.outages, data.countries, countryCodeFromName);
+    const view = this.scopeFilter.view(rows, (row) => row.countryCode);
+    const measured = data.countries.filter((c) => c.band !== 'unknown').length;
+    const p = 'components.internetDisruptions.ioda';
+    const body = view.rows.length
+      ? h('div', { className: 'id-list' }, ...view.rows.map((row) => this.buildSourceRow(row.item, row)))
+      : h('div', { className: 'id-source-empty' }, view.emptyByFocus || rows.length
+        ? t(`${p}.noneInFocus`)
+        : t(`${p}.allNormal`, { count: measured }));
+    return h('div', { className: 'id-section id-source-comparison' },
+      h('div', { className: 'id-section-title' }, t(`${p}.title`)),
+      body,
+      h('div', { className: 'id-source-note' }, t(`${p}.caveat`)),
+      h('div', { className: 'id-source-note' }, t(`${p}.attribution`, { time: this.formatEpoch(data.fetchedAt) })),
+    );
+  }
+
+  private buildSourceRow(row: SourceComparisonRow, scope: ScopeRow<SourceComparisonRow>): HTMLElement {
+    const p = 'components.internetDisruptions.ioda';
+    const radarLabel: Record<RadarReading, string> = {
+      nationwide: t(`${p}.radarNationwide`),
+      regional: t(`${p}.radarRegional`),
+      none: t(`${p}.radarNone`),
+    };
+    const radarClass: Record<RadarReading, string> = { nationwide: 'severity-total', regional: 'severity-major', none: 'historical' };
+    const verdictKey: Record<SourceVerdict, string> = {
+      agree: 'agree', disagree: 'disagree', partial: 'partial', regional: 'regional', 'ioda-only': 'iodaOnly', unmeasured: 'unmeasured',
+    };
+    return h('div', { className: `id-source-row verdict-${row.verdict}`, dataset: { country: row.countryCode } },
+      h('div', { className: 'id-row-header' },
+        h('span', { className: 'id-row-title' }, row.countryName),
+        scopeTagNode(scope),
+        h('span', { className: `id-badge ${radarClass[row.radar]}` }, radarLabel[row.radar]),
+        h('span', { className: `id-badge ${IODA_BADGE_CLASS[row.ioda]}` }, t(`${p}.band.${row.ioda}`)),
+      ),
+      h('div', { className: 'id-source-verdict' }, t(`${p}.verdict.${verdictKey[row.verdict]}`)),
+      row.iodaRatio !== null
+        ? h('div', { className: 'id-row-meta' }, t(`${p}.ratio`, { pct: Math.floor(row.iodaRatio * 100) }))
+        : false,
     );
   }
 

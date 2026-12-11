@@ -691,6 +691,12 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Ontario 511 (Ministry of Transportation). https://511on.ca/',
     status: 'terms-review',
   },
+  'api.ioda.inetintel.cc.gatech.edu': {
+    provider: 'IODA (Georgia Tech)',
+    license: 'Unconfirmed, reviewed 2026-12-11. No data-use terms found on ioda.inetintel.cc.gatech.edu or the API. API responses state "Copyright (c) 2021-2025 Georgia Tech Research Corporation. All Rights Reserved." The API software license (github.com/InetIntel/ioda-api) permits academic research and education use only and names Georgia Tech Office of Technology Licensing for other uses. Commercial display needs written permission (#12367).',
+    attribution: 'IODA, Internet Intelligence Lab, Georgia Tech. https://ioda.inetintel.cc.gatech.edu/',
+    status: 'terms-review',
+  },
   '511.alberta.ca': {
     provider: 'Alberta 511',
     license: 'Alberta 511 terms (https://511.alberta.ca/about/about): non-commercial/educational reproduction allowed; commercial reproduction needs written permission from Alberta Transportation and Economic Corridors. https://511.alberta.ca/help/terms returned 404.',
@@ -1415,7 +1421,9 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // 2026-12-11 (#12352): add EU FSF (webgate.ec.europa.eu), UK FCDO (sanctionslist.fcdo.gov.uk),
   // and UN Security Council (scsanctions.un.org) consolidated sanctions list hosts under terms-review.
   // #12060: identify Insee as the publisher of the French monthly retail food prices.
-  sha256: '051b5e928f7970565013155f540a21b2ea9f537c95a080749595880611097a83',
+  // 2026-12-11 (#12367): add IODA (api.ioda.inetintel.cc.gatech.edu) as the
+  // country-reachability publisher; data-use terms unconfirmed, terms-review.
+  sha256: '114456d159e8c04778bf2c7658e95b63b4c73646b359b2472300505ff0e98291',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as

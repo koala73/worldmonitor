@@ -19875,6 +19875,33 @@ button.popup-link {
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
 }
+/* Outages tab: Cloudflare Radar vs IODA (#12367) */
+.id-outages { display: flex; flex-direction: column; gap: 8px; }
+.id-source-comparison { padding-top: 6px; border-top: 1px solid var(--border); }
+.id-source-comparison .id-list { padding: 0; }
+.id-source-row {
+  background: var(--overlay-subtle);
+  border-radius: var(--radius-sm);
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.id-source-row:hover { background: var(--overlay-light); }
+.id-source-verdict {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+}
+.id-source-row.verdict-disagree .id-source-verdict {
+  color: var(--semantic-high-text, var(--semantic-high));
+  font-weight: var(--fw-strong);
+}
+.id-source-empty,
+.id-source-note {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-muted);
+}
+.id-source-empty { padding: 4px 0; }
 /* DDoS tab */
 .id-ddos {
   padding: 6px 0;

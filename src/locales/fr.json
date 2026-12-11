@@ -2253,13 +2253,39 @@
       "noCountry": "Aucun pays à votre position. Utilisez Recherche pour trouver un lieu."
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Perturbations Internet</strong> Pannes Internet, attaques DDoS et anomalies de trafic en temps réel issues de la surveillance mondiale des réseaux :<ul><li><strong>Pannes</strong> : défaillances de connectivité détectées via BGP, par pays</li><li><strong>DDoS</strong> : rapports d’attaques volumétriques par protocole et vecteur</li><li><strong>Anomalies</strong> : schémas de trafic inhabituels issus de Cloudflare Radar</li></ul>",
+      "infoTooltip": "<strong>Perturbations Internet</strong> Pannes internet en temps réel, attaques DDoS et anomalies de trafic provenant de la surveillance mondiale du réseau :<ul><li><strong>Pannes</strong> : rapports de pannes Cloudflare Radar par pays, comparés avec les mesures de joignabilité IODA</li><li><strong>DDoS</strong> : rapports d'attaques volumétriques par protocole et vecteur</li><li><strong>Anomalies</strong> : modèles de trafic inhabituels détectés par Cloudflare Radar</li></ul>",
       "noOutages": "Aucune panne active détectée",
       "noDdos": "Aucune donnée DDoS disponible",
       "noAnomalies": "Aucune anomalie de trafic détectée",
       "byProtocol": "Protocole d'attaque",
       "byVector": "Vecteur d'attaque",
-      "topTargets": "Pays cibles principaux"
+      "topTargets": "Pays cibles principaux",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar : national",
+        "radarRegional": "Radar : régional",
+        "radarNone": "Absent de Radar",
+        "band": {
+          "normal": "IODA : normal",
+          "degraded": "IODA : dégradé",
+          "outage": "IODA : panne",
+          "blackout": "IODA : coupure totale",
+          "unmeasured": "IODA : non mesuré"
+        },
+        "verdict": {
+          "agree": "Les deux sources détectent la perturbation",
+          "disagree": "Les sources divergent : IODA considère le pays comme joignable",
+          "partial": "IODA détecte une légère baisse",
+          "regional": "Panne régionale ; IODA mesure l'ensemble du pays",
+          "iodaOnly": "IODA détecte une baisse que Cloudflare Radar ne signale pas",
+          "unmeasured": "IODA ne mesure pas ce pays"
+        },
+        "ratio": "Joignabilité {{pct}}% de la médiane sur 28 jours",
+        "allNormal": "IODA considère les {{count}} pays mesurés comme joignables",
+        "noneInFocus": "Aucune perturbation IODA ou Radar dans les pays sélectionnés",
+        "caveat": "IODA compare les 90 dernières minutes de chaque pays avec sa médiane sur 28 jours. Une coupure qui dure plusieurs semaines devient la ligne de base et s'affiche comme normale.",
+        "attribution": "Source : IODA, Georgia Tech · mise à jour {{time}}"
+      }
     },
     "commodities": {
       "infoTooltip": "<strong>Matières premières</strong> Fil des matières premières négociables hors énergie, centré sur les métaux et matériaux. Les prix de l’énergie figurent dans Complexe énergétique ; les indicateurs de stress macro dans Stress macro.",
