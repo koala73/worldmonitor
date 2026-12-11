@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
 import { confirmConfigDrift, extractFeeds, settleRedirectHops, fetchFeed, formatConfigDriftFailure } from '../scripts/validate-rss-feeds.mjs';
 
@@ -118,5 +119,54 @@ describe('redirect-hop allowlist misses', () => {
     const { confirmed } = await confirmConfigDrift([first], async () => { probed = true; return { status: 'OK' }; });
     assert.equal(probed, false);
     assert.deepEqual(confirmed, [first]);
+  });
+});
+
+// Feed Validation reported BleepingComputer (HTTP 403) and both ACSC feeds
+// (15 s timeouts) dead on 2026-12-11 while the relay fetched them: the relay
+// sends those hosts extra headers that the validator did not (#12339).
+describe('per-host request headers shared with the relay', () => {
+  const requireCjs = createRequire(import.meta.url);
+  const { RSS_HOST_EXTRA_HEADERS } = requireCjs('../scripts/shared/rss-host-headers.cjs');
+  const headersOf = (init) => Object.fromEntries(new Headers(init?.headers));
+  const lower = (headers) => Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+
+  for (const [host, extra] of RSS_HOST_EXTRA_HEADERS) {
+    for (const ci of [true, false]) {
+      it(`sends ${host} its extra headers (ci=${ci})`, async (t) => {
+        const sent = [];
+        t.mock.method(globalThis, 'fetch', async (_url, init) => {
+          sent.push(headersOf(init));
+          return new Response('<rss/>');
+        });
+        assert.equal(await fetchFeed(`https://${host}/feed`, { ci }), '<rss/>');
+        for (const [name, value] of Object.entries(lower(extra))) {
+          assert.equal(sent[0][name], value, `${host} must get ${name}: ${value}`);
+        }
+      });
+    }
+  }
+
+  it('applies the headers of each redirect hop host', async (t) => {
+    const sent = [];
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+      sent.push({ url, headers: headersOf(init) });
+      if (sent.length === 1) return new Response(null, { status: 301, headers: { location: 'https://www.bleepingcomputer.com/feed/' } });
+      return new Response('<rss/>');
+    });
+    assert.equal(await fetchFeed('https://bleepingcomputer.com/feed/', { ci: true }), '<rss/>');
+    assert.match(sent[0].headers['user-agent'], /Chrome/);
+    assert.equal(sent[1].headers['user-agent'], 'WorldMonitor/1.0 (+https://www.worldmonitor.app)');
+  });
+
+  it('leaves other hosts on the default browser headers', async (t) => {
+    const sent = [];
+    t.mock.method(globalThis, 'fetch', async (_url, init) => {
+      sent.push(headersOf(init));
+      return new Response('<rss/>');
+    });
+    await fetchFeed('https://feeds.bbci.co.uk/news/rss.xml', { ci: true });
+    assert.match(sent[0]['user-agent'], /Chrome/);
+    assert.equal(sent[0]['sec-fetch-dest'], undefined);
   });
 });
