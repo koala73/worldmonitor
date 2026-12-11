@@ -27,6 +27,7 @@ export const CYBER_INCIDENTS_WINDOW_DAYS = 7;
 export const CYBER_INCIDENT_KINDS = ['breach', 'ransomware', 'ddos', 'intrusion', 'other'];
 export const CYBER_INCIDENT_MAX_SOURCES = 5;
 export const DIGEST_KEYS = ['news:digest:v1:full:en', 'news:digest:v1:tech:en'];
+export const REVOKED_URLS_KEY = 'news:digest:revoked-urls:v1';
 // A verdict is cached per item text. Raise the version when the prompt or the paid model changes.
 export const EXTRACT_CACHE_PREFIX = 'cache:cyber-incidents:extract:v1:';
 export const EXTRACT_CACHE_TTL_SECONDS = 14 * 24 * 60 * 60;
@@ -158,7 +159,7 @@ function cleanText(value, max) {
   return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 }
 
-export function selectCandidates(digests, now) {
+export function selectCandidates(digests, now, revoked = new Set()) {
   const seenLinks = new Set();
   const seenTitles = new Set();
   const candidates = [];
@@ -174,7 +175,7 @@ export function selectCandidates(digests, now) {
     const title = cleanText(item.title, 300);
     const publishedAt = Number(item.publishedAt);
     if (!title || !isHttpUrl(item.link) || !Number.isFinite(publishedAt) || publishedAt <= 0) continue;
-    if (publishedAt < now - WINDOW_MS) continue;
+    if (publishedAt < now - WINDOW_MS || revoked.has(item.link)) continue;
     const titleKey = title.toLowerCase();
     if (seenLinks.has(item.link) || seenTitles.has(titleKey)) continue;
     seenLinks.add(item.link);
@@ -330,11 +331,12 @@ function sanitizeSource(source) {
   return { title, link: source.link, publisher: cleanText(source.publisher, 120), publishedAt };
 }
 
-function previousEntry(incident) {
+function previousEntry(incident, revoked) {
   if (!incident || typeof incident !== 'object') return null;
   const country = typeof incident.country === 'string' ? incident.country.toUpperCase() : '';
   if (!/^[A-Z]{2}$/.test(country) || !countryCentroid(country)) return null;
-  const sources = (Array.isArray(incident.sources) ? incident.sources : []).map(sanitizeSource).filter(Boolean);
+  const sources = (Array.isArray(incident.sources) ? incident.sources : []).map(sanitizeSource)
+    .filter(source => source && !revoked.has(source.link));
   const first = Number(incident.firstReportedAt);
   const last = Number(incident.lastReportedAt);
   if (sources.length === 0 || !Number.isFinite(first) || !Number.isFinite(last) || first <= 0 || last < first) return null;
@@ -387,9 +389,9 @@ export function placeIncident(id, country, named) {
  * share initials in one country and one week would merge; their own headlines
  * stay listed under the marker.
  */
-export function mergeIncidents(previous, mentions, now) {
+export function mergeIncidents(previous, mentions, now, revoked = new Set()) {
   const entries = [
-    ...(Array.isArray(previous) ? previous : []).map(previousEntry).filter(Boolean),
+    ...(Array.isArray(previous) ? previous : []).map(incident => previousEntry(incident, revoked)).filter(Boolean),
     ...mentions.map(mention => ({
       country: mention.country,
       slug: mention.slug,
@@ -503,7 +505,11 @@ export async function prepareCyberIncidents({
   const digests = (await Promise.all(DIGEST_KEYS.map(key => readJsonKey(url, token, command, key)))).filter(isAcceptableDigest);
   if (digests.length === 0) throw new Error('no readable news digest; previous incidents kept');
   const previous = await readJsonKey(url, token, command, CYBER_INCIDENTS_KEY);
-  const candidates = selectCandidates(digests, now);
+  // The digest is stored unfiltered; withdrawn stories are suppressed by readers.
+  const revokedReply = await command(url, token, ['SMEMBERS', REVOKED_URLS_KEY]);
+  if (!Array.isArray(revokedReply?.result)) throw new Error('revoked-URL set unreadable; previous incidents kept');
+  const revoked = new Set(revokedReply.result);
+  const candidates = selectCandidates(digests, now, revoked);
   const cached = await readExtractionCache(url, token, command, candidates);
   const run = await resolveExtractions({ candidates, cached, llm, deadlineAt });
   if (run.calls > 0 && run.failedCalls === run.calls) {
@@ -513,7 +519,7 @@ export async function prepareCyberIncidents({
   }
   if (writeCache && run.fresh.size > 0) await writeExtractionCache(url, token, command, run.fresh);
   const mentions = candidates.flatMap(candidate => groundMentions(candidate, run.verdicts.get(candidate.hash)));
-  const incidents = mergeIncidents(previous?.incidents, mentions, now);
+  const incidents = mergeIncidents(previous?.incidents, mentions, now, revoked);
   return {
     snapshot: { incidents, windowDays: CYBER_INCIDENTS_WINDOW_DAYS, generatedAt: now },
     stats: {

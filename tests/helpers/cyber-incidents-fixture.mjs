@@ -12,6 +12,7 @@ export function fakeRedis(initial = {}) {
   const command = async (_url, _token, cmd) => {
     commands.push(cmd);
     if (cmd[0] === 'GET') return { result: store.get(cmd[1]) ?? null };
+    if (cmd[0] === 'SMEMBERS') return { result: store.has(cmd[1]) ? JSON.parse(store.get(cmd[1])) : [] };
     if (cmd[0] === 'MGET') return { result: cmd.slice(1).map(key => store.get(key) ?? null) };
     if (cmd[0] === 'SET') {
       store.set(cmd[1], cmd[2]);

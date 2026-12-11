@@ -13,6 +13,7 @@ import {
   EXTRACTION_MODELS,
   EXTRACTION_PROVIDERS,
   ITEMS_PER_CALL,
+  REVOKED_URLS_KEY,
   buildCyberIncidentsFetch,
   buildCyberIncidentsSeedOptions,
   groundMentions,
@@ -466,6 +467,55 @@ describe('prepareCyberIncidents failure handling', () => {
       prepareCyberIncidents({ url: 'u', token: 't', command, llm: async () => reply([[]]), now: NOW }),
       /Redis GET 503/,
     );
+  });
+
+  it('never extracts a story an operator revoked', async () => {
+    const revoked = item('Acme breached by hackers');
+    const kept = item('Globex hit by ransomware');
+    const redis = fakeRedis({ ...digests([revoked, kept]), [REVOKED_URLS_KEY]: [revoked.link] });
+    const prompts = [];
+    const llm = async (_system, user) => {
+      prompts.push(user);
+      return reply(user.split('\n\n').map(() => [{ victim: 'Globex', country: 'US', kind: 'ransomware' }]));
+    };
+    const { snapshot, stats } = await prepareCyberIncidents({ url: 'u', token: 't', command: redis.command, llm, now: NOW });
+    assert.equal(stats.candidates, 1);
+    assert.doesNotMatch(prompts.join('\n'), /Acme/);
+    assert.deepEqual(snapshot.incidents.flatMap(incident => incident.sources.map(source => source.link)), [kept.link]);
+  });
+
+  it('removes a revoked source from kept incidents and drops an incident left with none', async () => {
+    const previous = {
+      incidents: mergeIncidents([], [
+        mention('AU', 'Woolworths', 'breach', NOW - DAY, 'https://news.example.org/prev'),
+        mention('US', 'Acme', 'breach', NOW - DAY, 'https://news.example.org/acme-1'),
+        mention('US', 'Acme', 'breach', NOW - DAY, 'https://news.example.org/acme-2'),
+      ], NOW),
+      windowDays: 7,
+      generatedAt: NOW - 30 * 60_000,
+    };
+    const redis = fakeRedis({
+      ...digests([item('Election result', { threat: { category: 'political' } })]),
+      [CYBER_INCIDENTS_KEY]: previous,
+      [REVOKED_URLS_KEY]: ['https://news.example.org/prev', 'https://news.example.org/acme-2'],
+    });
+    const { snapshot } = await prepareCyberIncidents({ url: 'u', token: 't', command: redis.command, now: NOW, llm: async () => assert.fail('no candidate') });
+    assert.deepEqual(snapshot.incidents.map(incident => [incident.id, incident.sources.map(source => source.link)]), [
+      ['US:acme', ['https://news.example.org/acme-1']],
+    ]);
+  });
+
+  it('fails, retryably, when the revocation set cannot be read', async () => {
+    const redis = fakeRedis({ ...digests([item('Acme breached')]), [CYBER_INCIDENTS_KEY]: previousSnapshot() });
+    const command = async (url, token, cmd) => {
+      if (cmd[0] === 'SMEMBERS') throw new Error('Redis SMEMBERS 503');
+      return redis.command(url, token, cmd);
+    };
+    await assert.rejects(
+      prepareCyberIncidents({ url: 'u', token: 't', command, llm: async () => assert.fail('no call before revocations'), now: NOW }),
+      /Redis SMEMBERS 503/,
+    );
+    assert.deepEqual(redis.writes(), []);
   });
 
   it('writes nothing in a dry run', async () => {
