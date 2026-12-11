@@ -8134,7 +8134,7 @@ body.playback-mode .status-dot {
 }
 
 .popup-badge.cyber-incident::before {
-  background: var(--cyber-incident-kind, #94a3b8);
+  background: var(--cyber-incident-kind, var(--text-dim));
   border-radius: 0;
   transform: rotate(45deg);
 }
@@ -8160,15 +8160,15 @@ body.playback-mode .status-dot {
   width: 9px;
   height: 9px;
   border: 1.5px solid var(--bg);
-  background: var(--cyber-incident-kind, #94a3b8);
+  background: var(--cyber-incident-kind, var(--text-dim));
   transform: rotate(45deg);
 }
 
 .cyber-incident-globe-marker.country-level {
   width: 11px;
   height: 11px;
-  border: 2.5px solid var(--cyber-incident-kind, #94a3b8);
-  background: color-mix(in srgb, var(--cyber-incident-kind, #94a3b8) 30%, transparent);
+  border: 2.5px solid var(--cyber-incident-kind, var(--text-dim));
+  background: color-mix(in srgb, var(--cyber-incident-kind, var(--text-dim)) 30%, transparent);
   outline: 1px solid var(--bg);
 }
 
