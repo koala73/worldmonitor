@@ -14,16 +14,17 @@ import {
   peekPendingBeatFollow,
   peekPendingCountryFollow,
   recordAnonymousWorkspaceCustomization,
+  recordBeatPanelViewed,
   WM_BEAT_SOFT_WALL_OPEN_TRIAL,
   type BeatSoftWallOpenTrialDetail,
   type PendingBeatFollowIntent,
   type PendingCountryFollowIntent,
 } from '@/services/soft-wall';
-import { createBeatPanelSoftWall } from '@/components/BeatPanelSoftWall';
 import {
   registerPanelBeatSoftWallFactory,
   unregisterPanelBeatSoftWallFactory,
   type PanelBeatSoftWallFactory,
+  type PanelBeatSoftWallHandle,
 } from '@/components/panel-beat-soft-wall-registry';
 import {
   dismissWorkspaceSavePill,
@@ -225,14 +226,73 @@ export class SoftWallController {
       this.panelBeatSoftWallFactory = ({ panelId, contentEl, isPanelSuppressed, onRestoreFocus }) => {
         const beatId = getBeatForPanel(panelId);
         if (!beatId) return null;
-        return createBeatPanelSoftWall({
-          panelId,
-          beatId,
-          contentEl,
-          isPanelSuppressed,
-          onRestoreFocus,
-          isDesktop: false,
-        });
+        const placeholder = document.createElement('div');
+        placeholder.className = 'panel-beat-soft-wall-host';
+        placeholder.dataset.beatSoftWallPanel = panelId;
+
+        let inner: PanelBeatSoftWallHandle | null = null;
+        let loading = false;
+        let destroyed = false;
+
+        const detachPreload = (): void => {
+          contentEl.removeEventListener('click', onFirstClick);
+          contentEl.removeEventListener('scroll', onFirstScroll);
+        };
+
+        const engage = (): void => {
+          if (destroyed || loading || inner) return;
+          recordBeatPanelViewed(beatId);
+          loading = true;
+          detachPreload();
+          void import('@/components/BeatPanelSoftWall')
+            .then(({ createBeatPanelSoftWall }) => {
+              if (destroyed) return;
+              const created = createBeatPanelSoftWall({
+                panelId,
+                beatId,
+                contentEl,
+                initiallyEngaged: true,
+                isPanelSuppressed,
+                onRestoreFocus,
+                isDesktop: false,
+              });
+              inner = created;
+              if (placeholder.isConnected) {
+                placeholder.replaceWith(created.element);
+              }
+            })
+            .catch(() => {
+              loading = false;
+            });
+        };
+
+        const onFirstClick = (event: Event): void => {
+          const target = event.target as HTMLElement | null;
+          if (target?.closest('[data-panel-retry]')) return;
+          engage();
+        };
+
+        const onFirstScroll = (): void => {
+          engage();
+        };
+
+        contentEl.addEventListener('click', onFirstClick);
+        contentEl.addEventListener('scroll', onFirstScroll, { passive: true });
+
+        return {
+          element: placeholder,
+          refresh(): void {
+            inner?.refresh();
+          },
+          destroy(): void {
+            if (destroyed) return;
+            destroyed = true;
+            detachPreload();
+            inner?.destroy();
+            inner = null;
+            placeholder.remove();
+          },
+        };
       };
       registerPanelBeatSoftWallFactory(this.panelBeatSoftWallFactory);
     }

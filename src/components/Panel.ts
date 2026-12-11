@@ -360,7 +360,11 @@ export class Panel {
     this.beatSoftWall = createRegisteredPanelBeatSoftWall({
       panelId: this.panelId,
       contentEl: this.content,
-      isPanelSuppressed: () => this._locked || this._collapsed,
+      isPanelSuppressed: () =>
+        this._locked ||
+        this._collapsed ||
+        Boolean(this.element.hidden) ||
+        this.element.classList.contains('hidden'),
       onRestoreFocus: () => this.content.focus(),
     });
     if (this.beatSoftWall) {
@@ -1756,10 +1760,12 @@ export class Panel {
 
   public show(): void {
     this.element.classList.remove('hidden');
+    this.beatSoftWall?.refresh();
   }
 
   public hide(): void {
     this.element.classList.add('hidden');
+    this.beatSoftWall?.refresh();
   }
 
   public toggle(visible: boolean): void {

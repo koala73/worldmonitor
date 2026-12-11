@@ -29,6 +29,7 @@ export interface BeatPanelSoftWallOptions {
   panelId: string;
   beatId: BeatId;
   contentEl: HTMLElement;
+  initiallyEngaged?: boolean;
   isPanelSuppressed?: () => boolean;
   onRestoreFocus?: () => void;
   openClerkAuth?: (preferSignUp: boolean) => void;
@@ -39,6 +40,8 @@ export interface BeatPanelSoftWallOptions {
   loadFollowedBeats?: () => Promise<BeatId[] | null>;
   getAnonymousFollowedBeats?: () => BeatId[];
   canOfferTrial?: (userId: string) => Promise<boolean>;
+  trialRetryTtlMs?: number;
+  now?: () => number;
   isDesktop?: boolean;
 }
 
@@ -78,10 +81,23 @@ function defaultOpenBeatTrialConfirm(userId: string, beatId: BeatId): void {
   }
 }
 
+const DEFAULT_TRIAL_RETRY_TTL_MS = 60_000;
+
+function isNodeInHiddenPanel(node: Element): boolean {
+  const panel = node.closest<HTMLElement>('.panel');
+  if (!panel) return false;
+  return Boolean(panel.hidden) || panel.classList.contains('hidden') || panel.style.display === 'none';
+}
+
 function hasOtherVisibleBeatSoftWall(ownHost: HTMLElement): boolean {
   if (typeof document === 'undefined') return false;
-  const existing = document.querySelector('[data-soft-wall="beat-panel-follow"]');
-  return existing !== null && !ownHost.contains(existing);
+  const bars = document.querySelectorAll('[data-soft-wall="beat-panel-follow"]');
+  for (const bar of bars) {
+    if (ownHost.contains(bar)) continue;
+    if (isNodeInHiddenPanel(bar)) continue;
+    return true;
+  }
+  return false;
 }
 
 export function createBeatPanelSoftWall(
@@ -116,14 +132,20 @@ export function createBeatPanelSoftWall(
   const fetchBeats = options.loadFollowedBeats ?? defaultLoadFollowedBeats;
   const readAnonBeats = options.getAnonymousFollowedBeats ?? defaultGetAnonymousFollowedBeats;
   const checkCanOfferTrial = options.canOfferTrial ?? defaultCanOfferTrial;
+  const trialRetryTtlMs = options.trialRetryTtlMs ?? DEFAULT_TRIAL_RETRY_TTL_MS;
+  const nowFn = options.now ?? Date.now;
 
   let destroyed = false;
-  let engaged = false;
+  let engaged = options.initiallyEngaged === true;
+  if (engaged) {
+    recordBeatPanelViewed(beatId);
+  }
   let trackedShown = false;
   let evalSeq = 0;
   let currentAuth: AuthSession = { isPending: true, user: null };
   let cachedTrialUserId: string | null = null;
   let cachedTrialEligible: boolean | null = null;
+  let cachedTrialCheckedAt = 0;
   let cachedSignedInBeatsUserId: string | null = null;
   let cachedSignedInBeats: BeatId[] | null = null;
 
@@ -219,8 +241,13 @@ export function createBeatPanelSoftWall(
 
     // Signed-in Free user: verify beat not already followed AND account is
     // eligible for the 7-day Pro digest trial (excludes holdout cohort & prior trials).
+    // Negative trial checks expire after trialRetryTtlMs so transient network/timeout
+    // failures recover on subsequent engagement/refresh.
     const needBeats = cachedSignedInBeatsUserId !== userId || cachedSignedInBeats === null;
-    const needTrial = cachedTrialUserId !== userId || cachedTrialEligible === null;
+    const negativeExpired =
+      cachedTrialEligible === false && nowFn() - cachedTrialCheckedAt >= trialRetryTtlMs;
+    const needTrial =
+      cachedTrialUserId !== userId || cachedTrialEligible === null || negativeExpired;
 
     if (!needBeats && !needTrial) {
       if (!cachedTrialEligible || cachedSignedInBeats!.includes(beatId)) {
@@ -248,6 +275,7 @@ export function createBeatPanelSoftWall(
       cachedSignedInBeats = Array.isArray(beats) ? beats : null;
       cachedTrialUserId = userId;
       cachedTrialEligible = canOffer === true;
+      cachedTrialCheckedAt = nowFn();
 
       // Fail-closed if followed beats failed to load or user already follows this beat
       // or account is ineligible / in holdout cohort.
@@ -264,6 +292,8 @@ export function createBeatPanelSoftWall(
     recordBeatPanelViewed(beatId);
     if (!engaged) {
       engaged = true;
+      evaluate();
+    } else if (cachedTrialEligible === false && nowFn() - cachedTrialCheckedAt >= trialRetryTtlMs) {
       evaluate();
     }
   };

@@ -319,4 +319,80 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
     expect(followCountry).not.toHaveBeenCalled();
     handle.close();
   });
+
+  it('ignores bars inside hidden panels and retries transient canOfferTrial failures after TTL', async () => {
+    // 1) Hidden panel with an earned bar must not block a visible panel
+    const hiddenPanel = document.createElement('div');
+    hiddenPanel.className = 'panel hidden';
+    const hiddenBar = document.createElement('div');
+    hiddenBar.setAttribute('data-soft-wall', 'beat-panel-follow');
+    hiddenPanel.appendChild(hiddenBar);
+    document.body.appendChild(hiddenPanel);
+
+    const visibleContent = document.createElement('div');
+    document.body.appendChild(visibleContent);
+    const hVisible = createBeatPanelSoftWall({
+      panelId: 'supply-chain',
+      beatId: 'shipping',
+      contentEl: visibleContent,
+      isDesktop: false,
+      subscribeAuth: (cb) => {
+        cb(makeAuth(null));
+        return () => {};
+      },
+      onEntitlementChange: () => () => {},
+      isEntitled: () => false,
+      getAnonymousFollowedBeats: () => [],
+    });
+    document.body.appendChild(hVisible.element);
+
+    visibleContent.click();
+    expect(hVisible.element.querySelector('[data-soft-wall="beat-panel-follow"]')).not.toBeNull();
+    hVisible.destroy();
+
+    // 2) Transient false from canOfferTrial retries after trialRetryTtlMs
+    let now = 10_000;
+    const canOfferTrial = vi.fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const retryContent = document.createElement('div');
+    document.body.appendChild(retryContent);
+    const hRetry = createBeatPanelSoftWall({
+      panelId: 'energy-complex',
+      beatId: 'energy',
+      contentEl: retryContent,
+      isDesktop: false,
+      subscribeAuth: (cb) => {
+        cb(makeAuth('user-flaky'));
+        return () => {};
+      },
+      onEntitlementChange: () => () => {},
+      isEntitled: () => false,
+      loadFollowedBeats: vi.fn().mockResolvedValue([]),
+      canOfferTrial,
+      trialRetryTtlMs: 5_000,
+      now: () => now,
+    });
+    document.body.appendChild(hRetry.element);
+
+    retryContent.click();
+    await vi.waitFor(() => expect(canOfferTrial).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(hRetry.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+
+    // Before TTL: cached negative does not re-query
+    now += 2_000;
+    retryContent.click();
+    expect(canOfferTrial).toHaveBeenCalledTimes(1);
+
+    // After TTL: re-queries and renders on recovery
+    now += 4_000;
+    retryContent.click();
+    await vi.waitFor(() => {
+      expect(canOfferTrial).toHaveBeenCalledTimes(2);
+      expect(hRetry.element.querySelector('[data-soft-wall="beat-panel-follow"]')).not.toBeNull();
+    });
+    hRetry.destroy();
+  });
 });

@@ -476,8 +476,8 @@ export class EventHandlerManager implements AppModule {
     this.softWallController = new SoftWallController({
       isDestroyed: () => this.ctx.isDestroyed,
       isDesktopApp: this.ctx.isDesktopApp,
-      openDigestTrialConfirm: (userId, countryCode, source) => {
-        this.callbacks.openDigestTrialConfirm?.(userId, countryCode, source);
+      openDigestTrialConfirm: (userId, countryCode, source, beatId) => {
+        this.callbacks.openDigestTrialConfirm?.(userId, countryCode, source, beatId);
       },
     });
     this.mobilePrimaryNav = new MobilePrimaryNav(ctx, {
