@@ -88,7 +88,11 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
     expect(getLastViewedBeat()).toBe('shipping');
 
     const cta = bar!.querySelector<HTMLButtonElement>('[data-soft-wall-action="cta"]')!;
-    expect(cta.textContent).toContain('Follow Shipping');
+    expect(cta.textContent).toBe('Follow');
+    expect(cta.getAttribute('aria-label')).toBe('Follow Shipping: daily brief & alerts, free');
+    expect(bar!.querySelector('.wm-follow-prompt-name')?.textContent).toBe('Shipping');
+    expect(bar!.querySelector('.wm-follow-prompt-tag')?.textContent).toBe('Free');
+    expect(bar!.querySelector('.wm-follow-prompt-meta')?.textContent).toBe('Daily brief & alerts');
     cta.click();
 
     expect(openClerkAuth).toHaveBeenCalledWith(true);
@@ -131,8 +135,9 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
     });
 
     const cta = handle.element.querySelector<HTMLButtonElement>('[data-soft-wall-action="cta"]')!;
-    expect(cta.textContent).toContain('Track Energy');
-    expect(cta.textContent).toContain('7-day Pro Daily Brief');
+    expect(cta.textContent).toBe('Start');
+    expect(cta.getAttribute('aria-label')).toBe('Track Energy: start the 7-day Pro Daily Brief, free, no card');
+    expect(cta.classList.contains('wm-follow-prompt-action--solid')).toBe(true);
     cta.click();
 
     expect(openBeatTrialConfirm).toHaveBeenCalledWith('user-free-1', 'energy');

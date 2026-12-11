@@ -468,6 +468,12 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Credit the Oficina de Estudios y Políticas Agrarias (ODEPA), Ministry of Agriculture of Chile, and link the consumer prices dataset on datos.odepa.gob.cl.',
     status: 'reviewed',
   },
+  'bdm.insee.fr': {
+    provider: 'Insee',
+    license: 'French Open Licence 2.0 (Insee reuse terms, reviewed 2026-12-11)',
+    attribution: 'Credit Insee, link the BDM IPC-PM-2015 data and identify the last publisher update when known.',
+    status: 'reviewed',
+  },
   // Food-price publisher (#11558).
   'www.stats.gov.sa': {
     provider: 'www.stats.gov.sa',
@@ -1020,6 +1026,24 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Global Affairs Canada, Consolidated Canadian Autonomous Sanctions List; link to https://www.international.gc.ca/world-monde/international_relations-relations_internationales/sanctions/consolidated-consolide.aspx?lang=eng',
     status: 'terms-review',
   },
+  'webgate.ec.europa.eu': {
+    provider: 'European Commission (EU FSF sanctions)',
+    license: 'EU reuse notice (2011/833/EU); public EU FSF XML.',
+    attribution: 'European Commission EU FSF; https://webgate.ec.europa.eu/fsd/fsf',
+    status: 'terms-review',
+  },
+  'sanctionslist.fcdo.gov.uk': {
+    provider: 'UK FCDO (UK Sanctions List)',
+    license: 'UK Crown copyright / OGL v3.0; verify before redistribution.',
+    attribution: 'UK FCDO Sanctions List; https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml',
+    status: 'terms-review',
+  },
+  'scsanctions.un.org': {
+    provider: 'UN Security Council (Consolidated Sanctions)',
+    license: 'UN website terms of use; public SC consolidated XML.',
+    attribution: 'UN Security Council Consolidated List; https://scsanctions.un.org/resources/xml/en/consolidated.xml',
+    status: 'terms-review',
+  },
   'data.trade.gov': {
     provider: 'International Trade Administration (US Consolidated Screening List)',
     license: 'US government work. The ITA Data API terms of service (developer.trade.gov/terms-of-service) require the notice: This product uses the International Trade Administration\'s Data API but is not endorsed or certified by the International Trade Administration.',
@@ -1388,7 +1412,10 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // review unchanged).
   // PR #12165: add NOAA Space Weather Prediction Center (SWPC) for curated planetary K-index investigation discovery sensor.
   // PR #10998: identify the restricted-party feed on its release asset host.
-  sha256: 'd0cb245d3334329d4eb7fd031dc5440132ac5c5fcff99404ce3459acdb2b81b3',
+  // 2026-12-11 (#12352): add EU FSF (webgate.ec.europa.eu), UK FCDO (sanctionslist.fcdo.gov.uk),
+  // and UN Security Council (scsanctions.un.org) consolidated sanctions list hosts under terms-review.
+  // #12060: identify Insee as the publisher of the French monthly retail food prices.
+  sha256: '051b5e928f7970565013155f540a21b2ea9f537c95a080749595880611097a83',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
@@ -1434,7 +1461,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // SOURCE_ROOTS, so citing a host that is not already a registered source
   // invents a provider row for it. The B.C. catalogue URLs above are safe
   // because that host is itself an observed source; parallel.ai is not.
-  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping; plus Issue #11558 GASTAT food-price publisher review; plus PR #12165 NOAA SWPC curated sensor review.',
+  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping; plus Issue #11558 GASTAT food-price publisher review; plus PR #12165 NOAA SWPC curated sensor review and Issue #12060 Insee food-price publisher review.',
 });
 
 export function providerIdentityDigest(providerOverrides = PROVIDER_OVERRIDES) {

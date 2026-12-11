@@ -5010,7 +5010,13 @@ describe('get_sanctions_data screening contract', () => {
     assert.equal(result.entities[0].matched_text, 'Northern Star');
     assert.equal(tool._postFilter(structuredClone(data), { screen: 'IMO 1234567' }).entities[0].score, 100);
     assert.deepEqual(tool._postFilter(structuredClone(data), { query: 'Northern Star', country: 'RU' }).entities, []);
-    assert.deepEqual(tool._postFilter(structuredClone(data), {}).entities, index);
+    assert.deepEqual(tool._postFilter(structuredClone(data), {}).entities, [
+      { ...index[0], authorities: ['US'] },
+      { ...index[1], authorities: ['CA'] },
+    ]);
+    assert.deepEqual(tool._postFilter(structuredClone(data), { authority: 'CA' }).entities, [
+      { ...index[1], authorities: ['CA'] },
+    ]);
   });
   it('serves scored aliases through the subscribed MCP transport using only seeded reads', async t => {
     const previousEnv = { ...process.env };
@@ -5108,7 +5114,7 @@ describe('get_sanctions_data change feed contract', () => {
   });
   it('filters events before the cap, sorts newest first and preserves coverage gaps', () => {
     const result = tool._postFilter(data(), { changes_since_days: 7, country: 'RU', entity_type: 'vessel', query: 'Northern', limit: 1 });
-    assert.deepEqual(result.changes.events, [event]);
+    assert.deepEqual(result.changes.events, [{ ...event, authority: 'US' }]);
     assert.deepEqual(result.changes.gaps, log.gaps);
     assert.equal(result.changes.truncatedBefore, log.truncatedBefore);
     assert.equal(result.changes.sourceFetchedAt, undefined);
@@ -5145,7 +5151,7 @@ describe('get_sanctions_data change feed contract', () => {
     const csl = { ...event, list: 'CSL-EL', id: 'CSL-EL:ab12', name: 'Acme Electronics', et: 'unspecified', cc: ['CN'], pr: [],
       notice: '90 FR 14032', url: 'https://www.bis.gov/regulations/ear/744' };
     const result = tool._postFilter({ changes: { ...log, events: [...log.events, csl] } }, { changes_since_days: 7, entity_type: 'unspecified' });
-    assert.deepEqual(result.changes.events, [csl]);
+    assert.deepEqual(result.changes.events, [{ ...csl, authority: 'US' }]);
     const props = tool.outputSchema.properties.data.properties.changes.properties.events.items.properties;
     assert.equal(props.notice.type, 'string');
     assert.equal(props.url.type, 'string');
@@ -5154,7 +5160,7 @@ describe('get_sanctions_data change feed contract', () => {
     const cachedAt = now - 6 * 3600000;
     const older = { ...event, at: now - 7 * 86400000 - 3600000 };
     const result = tool._postFilter({ changes: { ...log, fetchedAt: cachedAt, events: [older] } }, { changes_since_days: 7 });
-    assert.deepEqual(result.changes.events, [older]);
+    assert.deepEqual(result.changes.events, [{ ...older, authority: 'US' }]);
   });
   it('serves changes and validates arguments through the subscribed MCP transport', async t => {
     const previousEnv = { ...process.env };

@@ -1032,6 +1032,12 @@ canvas,
   letter-spacing: 0.2px;
 }
 
+.wm-workspace-save-tag {
+  margin-left: 6px;
+  vertical-align: 1px;
+  letter-spacing: var(--tracking-caps);
+}
+
 .update-toast-detail {
   font-size: calc(11px * var(--wm-panel-effective-scale, 1));
   color: #888;
@@ -13509,6 +13515,38 @@ button.popup-link {
 
 .sanctions-pill-type {
   text-transform: uppercase;
+}
+
+.sanctions-pill-authority {
+  font-weight: var(--fw-strong);
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--semantic-info, #3b82f6) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-info, #3b82f6) var(--tint-weak), transparent);
+}
+
+.sanctions-authority-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.sanctions-authority-btn {
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--overlay-subtle);
+  color: var(--text-secondary);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.sanctions-authority-btn.active {
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--semantic-info, #3b82f6) var(--tint-line), transparent);
+  background: color-mix(in srgb, var(--semantic-info, #3b82f6) var(--tint-weak), transparent);
+  font-weight: var(--fw-strong);
 }
 
 .radiation-confidence-low {
@@ -29753,9 +29791,9 @@ body.map-width-resizing {
 /* Earned horizontal-beat soft-wall footer inside beat-mapped panels */
 .panel-beat-soft-wall-host {
   flex: none;
-  border-top: 1px solid color-mix(in srgb, var(--green) 32%, var(--border));
-  background: color-mix(in srgb, var(--green) 8%, var(--panel-bg));
-  padding: 6px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--green) 40%, var(--border));
+  background: var(--panel-bg);
+  padding: 8px 10px;
 }
 
 .panel-beat-soft-wall-host:empty {
@@ -29767,32 +29805,6 @@ body.map-width-resizing {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.panel-beat-soft-wall-cta {
-  appearance: none;
-  -webkit-appearance: none;
-  flex: 1 1 auto;
-  min-width: 0;
-  text-align: left;
-  background: transparent;
-  border: none;
-  color: var(--text);
-  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
-  font-weight: var(--fw-strong);
-  line-height: 1.35;
-  cursor: pointer;
-  padding: 2px 0;
-}
-
-.panel-beat-soft-wall-cta:hover {
-  color: var(--green-text, var(--green));
-}
-
-.panel-beat-soft-wall-cta:focus-visible {
-  color: var(--green-text, var(--green));
-  outline: 2px solid var(--green-text, var(--green));
-  outline-offset: 2px;
 }
 
 .panel-beat-soft-wall-dismiss {
@@ -29826,10 +29838,8 @@ body.map-width-resizing {
 }
 
 @media (pointer: coarse) {
-  .panel-beat-soft-wall-cta {
+  .wm-follow-prompt-action {
     min-height: 44px;
-    display: inline-flex;
-    align-items: center;
   }
 
   .panel-beat-soft-wall-dismiss {
@@ -29849,33 +29859,90 @@ body.map-width-resizing {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 12px;
-  background: color-mix(in srgb, var(--green) 10%, var(--panel-bg));
-  border: 1px solid color-mix(in srgb, var(--green) 38%, var(--border));
+  padding: 8px 10px;
+  background: var(--panel-bg);
+  border: 1px solid color-mix(in srgb, var(--green) 40%, var(--border));
   border-radius: var(--radius-sm);
 }
 
-.cdp-follow-capture-btn {
+/* Shared follow/trial prompt body (src/components/follow-prompt.ts): the name
+   and a FREE or Pro tag on one line, the benefit as meta under it, and a real
+   button. Used by the beat-panel strip and the Country Brief follow bar. */
+.wm-follow-prompt-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wm-follow-prompt-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.wm-follow-prompt-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wm-follow-prompt-tag {
+  flex: none;
+}
+
+.wm-follow-prompt-meta {
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  line-height: 1.3;
+  color: var(--text-dim);
+}
+
+.wm-follow-prompt-action {
   appearance: none;
   -webkit-appearance: none;
-  flex: 1 1 auto;
-  text-align: left;
-  background: transparent;
-  border: none;
-  color: var(--text);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  font: inherit;
   font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
   font-weight: var(--fw-strong);
   line-height: 1.35;
+  white-space: nowrap;
   cursor: pointer;
-  padding: 2px 0;
+  transition: background-color 0.15s ease, filter 0.15s ease;
 }
 
-.cdp-follow-capture-btn:hover {
+.wm-follow-prompt-action--line {
   color: var(--green-text, var(--green));
+  background: color-mix(in srgb, var(--green) var(--tint-weak), transparent);
+  border: 1px solid color-mix(in srgb, var(--green) 55%, transparent);
 }
 
-.cdp-follow-capture-btn:focus-visible {
-  color: var(--green-text, var(--green));
+.wm-follow-prompt-action--line:hover {
+  background: color-mix(in srgb, var(--green) var(--tint), transparent);
+}
+
+.wm-follow-prompt-action--solid {
+  color: var(--bg);
+  background: var(--green-text, var(--green));
+  border: 1px solid transparent;
+}
+
+.wm-follow-prompt-action--solid:hover {
+  filter: brightness(1.08);
+}
+
+.wm-follow-prompt-action:focus-visible {
   outline: 2px solid var(--green-text, var(--green));
   outline-offset: 2px;
 }

@@ -25,6 +25,7 @@ import {
   type BeatSoftWallOpenTrialDetail,
 } from '@/services/soft-wall';
 import { openSoftWallClerkAuth } from './soft-wall-auth';
+import { buildFollowPrompt } from './follow-prompt';
 
 export interface BeatPanelSoftWallOptions {
   panelId: string;
@@ -186,12 +187,23 @@ export function createBeatPanelSoftWall(
     bar.dataset.softWallMode = mode;
     bar.dataset.softWallUserId = expectedUserId;
 
-    const ctaText = mode === 'anonymous'
-      ? `Follow ${beatShortLabel} — daily brief & alerts (Free)`
-      : `Track ${beatShortLabel} — 7-day Pro Daily Brief (Free, no card)`;
-
-    const ctaBtn = createEl('button', 'panel-beat-soft-wall-cta', ctaText);
-    ctaBtn.type = 'button';
+    const { copy, action: ctaBtn } = buildFollowPrompt(mode === 'anonymous'
+      ? {
+          name: beatShortLabel,
+          tag: { label: 'Free', tone: 'free' },
+          meta: 'Daily brief & alerts',
+          actionLabel: 'Follow',
+          actionAriaLabel: `Follow ${beatShortLabel}: daily brief & alerts, free`,
+          actionStyle: 'line',
+        }
+      : {
+          name: beatShortLabel,
+          tag: { label: 'Pro 7 days', tone: 'pro' },
+          meta: 'Free · no card',
+          actionLabel: 'Start',
+          actionAriaLabel: `Track ${beatShortLabel}: start the 7-day Pro Daily Brief, free, no card`,
+          actionStyle: 'solid',
+        });
     ctaBtn.dataset.softWallAction = 'cta';
     ctaBtn.addEventListener('click', () => {
       markSoftWallCooldown('beat-panel-follow');
@@ -222,7 +234,7 @@ export function createBeatPanelSoftWall(
       }
     });
 
-    bar.append(ctaBtn, dismissBtn);
+    bar.append(copy, ctaBtn, dismissBtn);
     host.replaceChildren(bar);
 
     if (!trackedShown) {

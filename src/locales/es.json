@@ -2894,7 +2894,7 @@
       "footer": {
         "updated": "Actualizado {{time}}",
         "dataset": "conjunto de datos {{date}}",
-        "source": "Fuente: Oficina de Control de Activos Extranjeros · GAC SEMA"
+        "source": "Fuente: Oficina de Control de Activos Extranjeros · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} nuevos",

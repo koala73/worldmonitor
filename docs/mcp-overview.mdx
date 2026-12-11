@@ -383,7 +383,7 @@ Free-text substring filters and ISO-only fields retain their existing contracts.
 | `get_country_risk` | CII score 0-100, component breakdown, travel advisory, and sanctions exposure (OFAC + Canada SEMA). Paid reads share the country's panel allocation and replay accepted originals. No LLM. |
 | `get_military_posture` | Theater posture + military risk scores. |
 | `get_cyber_threats` | URLhaus/Feodotracker malware IOCs, CISA KEV catalog, active C2 infra. |
-| `get_sanctions_data` | Screen 13 US and Canadian lists — OFAC SDN, OFAC Consolidated, Canada SEMA/JVCFOA, 6 US Consolidated Screening List export-control lists (BIS Entity, Denied Persons, Unverified, Military End User; State ITAR Debarred, Nonproliferation), and 4 US restricted-party lists (DoD 1260H, Section 889, FCC Covered List, DHS UFLPA) — plus country sanctions pressure and designation history. Does not cover EU, UK, or UN lists. |
+| `get_sanctions_data` | Screen 16 international lists — OFAC SDN, OFAC Consolidated, EU FSF, UK FCDO, UN Security Council, Canada SEMA/JVCFOA, 6 US Consolidated Screening List export-control lists (BIS Entity, Denied Persons, Unverified, Military End User; State ITAR Debarred, Nonproliferation), and 4 US restricted-party lists (DoD 1260H, Section 889, FCC Covered List, DHS UFLPA) — plus country sanctions pressure and designation history, with optional authority filtering (`US`, `EU`, `UK`, `UN`, `CA`). |
 | `get_news_intelligence` | AI-classified threat news, GDELT signals, cross-source intel. |
 | `get_positive_events` | Diplomatic agreements, humanitarian aid, peace initiatives. |
 | `get_social_velocity` | Reddit r/worldnews + r/geopolitics top 30 posts ranked by velocity score. |

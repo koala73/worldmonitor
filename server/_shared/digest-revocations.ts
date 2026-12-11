@@ -85,7 +85,7 @@ export async function readRevokedUrlSet(opts: { fresh?: boolean; raw?: boolean }
   // every deployment alike; each key namespace keeps its own memo.
   const raw = opts.raw === true;
   if (opts.fresh) return readFromRedis(raw);
-  const slot = slots[raw ? 'raw' : 'prefixed'];
+  const slot = raw ? slots[1] : slots[0];
   const { memo, pending } = slot;
   const now = Date.now();
   if (memo && memo.expiresAt > now) return memo.read;
@@ -123,13 +123,12 @@ interface MemoSlot {
   // Concurrent callers on one instance share a single SMEMBERS.
   pending: { read: Promise<RevocationRead>; startedAt: number } | null;
 }
-const emptySlot = (): MemoSlot => ({ memo: null, pending: null });
-const slots: Record<'prefixed' | 'raw', MemoSlot> = { prefixed: emptySlot(), raw: emptySlot() };
+// Index 0 holds prefixed reads, index 1 raw ones.
+const slots: [MemoSlot, MemoSlot] = [{ memo: null, pending: null }, { memo: null, pending: null }];
 let memoGeneration = 0;
 
 export function __resetRevocationMemoForTest(): void {
-  slots.prefixed = emptySlot();
-  slots.raw = emptySlot();
+  for (const slot of slots) slot.memo = slot.pending = null;
   memoGeneration += 1;
 }
 

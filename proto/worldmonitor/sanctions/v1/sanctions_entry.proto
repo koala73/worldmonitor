@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package worldmonitor.sanctions.v1;
 
+import "sebuf/http/annotations.proto";
+
 // SanctionsEntityType classifies the designated party.
 enum SanctionsEntityType {
   SANCTIONS_ENTITY_TYPE_UNSPECIFIED = 0;
@@ -27,4 +29,6 @@ message SanctionsEntry {
   // address/nationality evidence and do not feed country risk counts.
   repeated string parent_country_codes = 11;
   repeated string parent_country_names = 12;
+  // Issuing authorities derived from source_lists (US, EU, UK, UN, CA).
+  repeated string authorities = 13 [(sebuf.http.field_examples) = { values: ["US"] }];
 }

@@ -2894,7 +2894,7 @@
       "footer": {
         "updated": "Mise à jour {{time}}",
         "dataset": "ensemble de données {{date}}",
-        "source": "Source : Office of Foreign Assets Control · GAC SEMA"
+        "source": "Source : Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} nouveau(x)",

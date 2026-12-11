@@ -2856,7 +2856,7 @@
       "footer": {
         "updated": "Cập nhật {{time}}",
         "dataset": "tập dữ liệu {{date}}",
-        "source": "Nguồn: Văn phòng Kiểm soát Tài sản Nước ngoài · GAC SEMA"
+        "source": "Nguồn: Văn phòng Kiểm soát Tài sản Nước ngoài · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} mới",

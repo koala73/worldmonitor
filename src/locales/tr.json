@@ -2875,7 +2875,7 @@
       "footer": {
         "updated": "Güncelleme: {{time}}",
         "dataset": "veri seti {{date}}",
-        "source": "Kaynak: Yabancı Varlıklar Kontrol Ofisi · GAC SEMA"
+        "source": "Kaynak: Yabancı Varlıklar Kontrol Ofisi · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} yeni",

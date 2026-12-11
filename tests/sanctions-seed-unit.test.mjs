@@ -6,6 +6,9 @@ import vm from 'node:vm';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import sax from 'sax';
 import { ingestSemaEntries, mergeSanctionEntries, ofacRegistrationToIdentifier, parseSemaXml, SEMA_SOURCE, SEMA_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION } from '../scripts/_sema-sanctions.mjs';
+import { EU_SOURCE, EU_TIMEOUT_MS } from '../scripts/_eu-sanctions.mjs';
+import { UK_SOURCE, UK_TIMEOUT_MS } from '../scripts/_uk-sanctions.mjs';
+import { UN_SOURCE, UN_TIMEOUT_MS } from '../scripts/_un-sanctions.mjs';
 import { CSL_ROW_ID, CSL_SOURCES, CSL_TIMEOUT_MS } from '../scripts/_csl-sanctions.mjs';
 import { URP_ROW_ID, URP_SOURCES } from '../scripts/_us-restricted-sanctions.mjs';
 import { aircraftRegistrationCountry } from '../scripts/shared/aircraft-registration-country.mjs';
@@ -33,7 +36,7 @@ const pureSrc = seedSrc
   .replace(/loadEnvFile\([^)]+\);/, '')
   .replace(/async function fetchSource[\s\S]*/, ''); // remove network + runSeed tail
 
-const ctx = vm.createContext({ console, Date, Math, Number, Array, Map, Set, String, RegExp, SEMA_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID, COUNTRY_NAME_TO_ISO2, normalizeCountryToken });
+const ctx = vm.createContext({ console, Date, Math, Number, Array, Map, Set, String, RegExp, SEMA_SOURCE, EU_SOURCE, UK_SOURCE, UN_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID, COUNTRY_NAME_TO_ISO2, normalizeCountryToken });
 vm.runInContext(pureSrc, ctx);
 
 const {
@@ -73,7 +76,7 @@ describe('SDN download recovery', () => {
     const context = vm.createContext({
       console: { log() {}, warn() {} }, sax, TextDecoder, ofacRegistrationToIdentifier,
       aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken,
-      SEMA_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
+      SEMA_SOURCE, EU_SOURCE, UK_SOURCE, UN_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
       fetchOfacSourceResponse: (url, options) => fetchOfacSourceResponse(url, {
         ...options, fetchFn, proxyUrl: '', sleepFn: async () => {}, headerTimeoutMs, bodyTimeoutMs: 50,
       }),
@@ -189,7 +192,7 @@ it('attributes OFAC vessels by flag and aircraft by registry, leaving unknown, f
   </Sanctions>`;
   const context = vm.createContext({
     console: { log() {}, warn() {} }, sax, TextDecoder, ofacRegistrationToIdentifier,
-    aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, SEMA_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
+    aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, SEMA_SOURCE, EU_SOURCE, UK_SOURCE, UN_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
     fetchOfacSourceResponse: fetchOfacFixture(xml),
   });
   const fetchSourceSrc = seedSrc.slice(seedSrc.indexOf('async function fetchSource('), seedSrc.indexOf(fetchPressureSrc));
@@ -225,7 +228,7 @@ it('names an OFAC party by its Primary Latin form and keeps other scripts as ali
     <SanctionsEntries>${['59184', '2', '3'].map(id => `<SanctionsEntry ID="${id}" ProfileID="${id}"/>`).join('')}</SanctionsEntries>
   </Sanctions>`;
   const context = vm.createContext({ console: { log() {}, warn() {} }, sax, TextDecoder,
-    ofacRegistrationToIdentifier, aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, SEMA_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
+    ofacRegistrationToIdentifier, aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, SEMA_SOURCE, EU_SOURCE, UK_SOURCE, UN_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
     fetchOfacSourceResponse: fetchOfacFixture(xml) });
   vm.runInContext(`${pureSrc}\n${seedSrc.slice(seedSrc.indexOf('async function fetchSource('), seedSrc.indexOf(fetchPressureSrc))}`, context);
   const { entries } = await context.fetchSource({ label: 'SDN' });
@@ -234,6 +237,47 @@ it('names an OFAC party by its Primary Latin form and keeps other scripts as ali
     ['Sharika Company', ['شركة', '2 Weak Alias']],
     ['Компания', ['3 Weak Alias']],
   ]);
+});
+
+it('extracts OFAC exact Birthdate features into _dobs so homonyms with different DOBs do not merge', async () => {
+  const xml = `<Sanctions>
+    <FeatureTypeValues><FeatureType ID="8">Birthdate</FeatureType></FeatureTypeValues>
+    <DistinctParties>
+      <DistinctParty FixedRef="1"><Profile ID="1" PartySubTypeID="4">
+        <Identity ID="1"><Alias Primary="true" AliasTypeID="1403"><DocumentedName DocNameStatusID="1"><DocumentedNamePart><NamePartValue>Ivan Petrov</NamePartValue></DocumentedNamePart></DocumentedName></Alias></Identity>
+        <Feature FeatureTypeID="8"><FeatureVersion><DatePeriod><Start><From><Year>1970</Year><Month>01</Month><Day>01</Day></From><To><Year>1970</Year><Month>01</Month><Day>01</Day></To></Start></DatePeriod></FeatureVersion></Feature>
+      </Profile></DistinctParty>
+      <DistinctParty FixedRef="2"><Profile ID="2" PartySubTypeID="4">
+        <Identity ID="2"><Alias Primary="true" AliasTypeID="1403"><DocumentedName DocNameStatusID="1"><DocumentedNamePart><NamePartValue>Range Person</NamePartValue></DocumentedNamePart></DocumentedName></Alias></Identity>
+        <Feature FeatureTypeID="8"><FeatureVersion><DatePeriod><Start><From><Year>1970</Year><Month>01</Month><Day>01</Day></From><To><Year>1972</Year></To></Start></DatePeriod></FeatureVersion></Feature>
+      </Profile></DistinctParty>
+      <DistinctParty FixedRef="3"><Profile ID="3" PartySubTypeID="4">
+        <Identity ID="3"><Alias Primary="true" AliasTypeID="1403"><DocumentedName DocNameStatusID="1"><DocumentedNamePart><NamePartValue>Estimated Range Person</NamePartValue></DocumentedNamePart></DocumentedName></Alias></Identity>
+        <Feature FeatureTypeID="8"><FeatureVersion><DatePeriod><Start><From><Year>1955</Year><Month>06</Month><Day>15</Day></From><To><Year>1955</Year><Month>06</Month><Day>15</Day></To></Start><End><From><Year>1965</Year><Month>06</Month><Day>15</Day></From><To><Year>1965</Year><Month>06</Month><Day>15</Day></To></End></DatePeriod></FeatureVersion></Feature>
+      </Profile></DistinctParty>
+    </DistinctParties>
+    <SanctionsEntries><SanctionsEntry ID="1" ProfileID="1"/><SanctionsEntry ID="2" ProfileID="2"/><SanctionsEntry ID="3" ProfileID="3"/></SanctionsEntries>
+  </Sanctions>`;
+  const context = vm.createContext({
+    console: { log() {}, warn() {} }, sax, TextDecoder, ofacRegistrationToIdentifier,
+    aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken,
+    SEMA_SOURCE, EU_SOURCE, UK_SOURCE, UN_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
+    fetchOfacSourceResponse: fetchOfacFixture(xml),
+  });
+  vm.runInContext(`${pureSrc}\n${seedSrc.slice(seedSrc.indexOf('async function fetchSource('), seedSrc.indexOf(fetchPressureSrc))}`, context);
+  const { entries: ofac } = await context.fetchSource({ label: 'SDN' });
+  assert.deepEqual(normalize(ofac[0]._dobs), ['1970-01-01']);
+  assert.equal(ofac[1]._dobs, undefined, 'partial <To> range must not record <From> as an exact DOB');
+  assert.equal(ofac[2]._dobs, undefined, 'Start+End range with distinct years must not record End as an exact DOB');
+  const merged = mergeSanctionEntries({
+    ofac: normalize([ofac[0]]),
+    eu: [{
+      id: `${EU_SOURCE}:999`, name: 'Ivan Petrov', entityType: 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL',
+      countryCodes: ['RU'], countryNames: ['Russia'], programs: ['EU-RUS'], sourceLists: [EU_SOURCE],
+      effectiveAt: '0', isNew: false, note: '', _aliases: [], _identifiers: ['eu:999'], _dobs: ['1985-06-15'],
+    }],
+  });
+  assert.equal(merged.length, 2, 'OFAC and EU individuals with different parsed DOBs must stay separate');
 });
 
 it('keeps linked-parent attribution separate and uses only current directional parent links', async () => {
@@ -251,7 +295,7 @@ it('keeps linked-parent attribution separate and uses only current directional p
     <ProfileRelationships>${link('2', '1')}${link('3', '1', 'owns', 'true')}${link('4', '1')}${link('5', '1')}${link('6', '1', 'associate')}${link('1', '7', 'reverse')}${link('8', 'missing')}${link('9', '10')}${link('10', '9')}${link('11', '1', 'acting')}${link('12', '1', 'property')}${link('13', '1', 'linked')}</ProfileRelationships>
   </Sanctions>`;
   const context = vm.createContext({ console: { log() {}, warn() {} }, sax, TextDecoder,
-    ofacRegistrationToIdentifier, aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, SEMA_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
+    ofacRegistrationToIdentifier, aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, SEMA_SOURCE, EU_SOURCE, UK_SOURCE, UN_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
     fetchOfacSourceResponse: fetchOfacFixture(xml) });
   vm.runInContext(`${pureSrc}\n${seedSrc.slice(seedSrc.indexOf('async function fetchSource('), seedSrc.indexOf(fetchPressureSrc))}`, context);
   const { entries } = await context.fetchSource({ label: 'SDN' });
@@ -301,7 +345,7 @@ it('keeps vessel flags out of the country counts that drive risk scores and brie
   </Sanctions>`;
   const context = vm.createContext({
     console: { log() {}, warn() {} }, sax, TextDecoder, ofacRegistrationToIdentifier,
-    aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, SEMA_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
+    aircraftRegistrationCountry, countryNameToIso2, COUNTRY_NAME_TO_ISO2, normalizeCountryToken, SEMA_SOURCE, EU_SOURCE, UK_SOURCE, UN_SOURCE, CSL_SOURCES, CSL_ROW_ID, URP_SOURCES, URP_ROW_ID,
     fetchOfacSourceResponse: fetchOfacFixture(xml),
   });
   const fetchSourceSrc = seedSrc.slice(seedSrc.indexOf('async function fetchSource('), seedSrc.indexOf(fetchPressureSrc));
@@ -324,11 +368,15 @@ it('keeps vessel flags out of the country counts that drive risk scores and brie
 async function partialPublication({ sources = ['CONSOLIDATED'], cached = [], snapshots = null, semaJson, deadlines = {} } = {}) {
   const context = vm.createContext({
     console: { log() {}, warn() {} }, COUNTRY_NAME_TO_ISO2, normalizeCountryToken,
-    SEMA_SOURCE, SEMA_TIMEOUT_MS, CSL_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION, Buffer, gzipSync, gunzipSync,
+    SEMA_SOURCE, SEMA_TIMEOUT_MS, EU_SOURCE, EU_TIMEOUT_MS, UK_SOURCE, UK_TIMEOUT_MS, UN_SOURCE, UN_TIMEOUT_MS,
+    CSL_TIMEOUT_MS, SANCTIONS_SOURCE_VERSION, Buffer, gzipSync, gunzipSync,
     mergeSanctionEntries, buildSanctionsChanges,
     verifySeedKey: async (key) => key === 'sanctions:pressure:v1' ? { entries: cached } : null,
     readSeedSnapshot: async key => key === 'sanctions:source-snapshots:v1' ? snapshots : null,
     readExistingSeedMetaStrict: async () => null,
+    ingestEuEntries: async () => ({ records: [], publishedAtMs: 0, error: 'EU_FIXTURE_OFF' }),
+    ingestUkEntries: async () => ({ records: [], publishedAtMs: 0, error: 'UK_FIXTURE_OFF' }),
+    ingestUnEntries: async () => ({ records: [], publishedAtMs: 0, error: 'UN_FIXTURE_OFF' }),
     ingestSemaEntries: semaJson === undefined
       ? async () => ({ records: [], publishedAtMs: 0, error: 'SEMA_INVALID_RECORD' })
       : () => ingestSemaEntries({ fetchFn: async () => new Response(JSON.stringify(semaJson)) }),
