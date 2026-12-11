@@ -608,6 +608,36 @@ describe('mergeConnectedLines and pruneDeadEndStubs', () => {
     assert.ok(!keepsTwig(compactRouteLines([...section, ...rest])), 'the whole route prunes the twig');
     assert.ok(!keepsTwig(compactRouteLines(section, rest)), 'the section compacted apart prunes the twig');
   });
+
+  test('a section compacted apart prunes an acute twig on an exploded anchor trunk', () => {
+    // Raw 2-vertex segments in `rest` form one trunk. Without degree-2 merging `anchors`,
+    // an adjacent segment of the same trunk appears as a separate polyline and anchors the twig tip.
+    /** @type {Array<Array<[number, number]>>} */
+    const trunkSegs = Array.from({ length: 20 }, (_, i) => [[i * 0.002, 0], [(i + 1) * 0.002, 0]]);
+    /** @type {Array<Array<[number, number]>>} */
+    const isolated = Array.from({ length: 35 }, (_, i) => [[10 + i * 2, 10], [11 + i * 2, 10]]);
+    const rest = [...trunkSegs, ...isolated];
+    /** @type {Array<Array<[number, number]>>} */
+    const section = [[[0.004, 0], [0.013, 0.0024]], [[-5, -5], [-4, -5]]];
+    const keepsTwig = (/** @type {Array<Array<[number, number]>>} */ out) =>
+      out.some((l) => l.some((p) => p[0] === 0.013 && p[1] === 0.002));
+    assert.ok(!keepsTwig(compactRouteLines([...rest, ...section])), 'the whole route prunes the acute twig');
+    assert.ok(!keepsTwig(compactRouteLines(section, rest)), 'the section compacted apart prunes the acute twig');
+  });
+
+  test('repeated raw anchor segments do not inflate total network length past the pruning floor', () => {
+    // 35 short lines (~38 km) plus a ~100 km trunk sit below the 200 km floor; repeating the
+    // raw anchor segments four times pushes raw length past 200 km but leaves unique length under it.
+    /** @type {Array<Array<[number, number]>>} */
+    const tinySegs = Array.from({ length: 35 }, (_, i) => [[10 + i, 10], [10 + i + 0.01, 10]]);
+    const rest = [...tinySegs, ...tinySegs, ...tinySegs, ...tinySegs];
+    /** @type {Array<Array<[number, number]>>} */
+    const section = [[[0, 0], [0.9, 0]], [[0.45, 0], [0.45, 0.02]]];
+    const keepsTwig = (/** @type {Array<Array<[number, number]>>} */ out) =>
+      out.some((l) => l.some((p) => p[0] === 0.45 && p[1] === 0.02));
+    assert.ok(keepsTwig(compactRouteLines([...rest, ...section])), 'the whole route keeps the twig under 200 km');
+    assert.ok(keepsTwig(compactRouteLines(section, rest)), 'the section compacted apart keeps the twig under 200 km');
+  });
 });
 
 describe('antimeridian (180° meridian) handling', () => {

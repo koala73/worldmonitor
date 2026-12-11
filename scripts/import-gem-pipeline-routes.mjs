@@ -393,6 +393,8 @@ export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = t
  *   apart: they anchor endpoints but are never pruned
  * @param {number} [networkLineCount] line count of the whole network before any piece was
  *   merged apart, checked against the density floor
+ * @param {number} [networkTotalKm] total length of the whole deduplicated network (km),
+ *   checked against the length floor
  */
 export function pruneDeadEndStubs(
   lines,
@@ -401,9 +403,10 @@ export function pruneDeadEndStubs(
   gapGuardKm = DEAD_END_GAP_GUARD_KM,
   anchorLines = [],
   networkLineCount = lines.length,
+  networkTotalKm,
 ) {
   if (networkLineCount <= DEAD_END_PRUNE_MIN_LINES) return lines;
-  const totalKm = [...lines, ...anchorLines].reduce((sum, l) => sum + lineLengthKm(l), 0);
+  const totalKm = networkTotalKm ?? [...lines, ...anchorLines].reduce((sum, l) => sum + lineLengthKm(l), 0);
   if (totalKm < DEAD_END_PRUNE_MIN_TOTAL_KM) return lines;
 
   const CELL_DEG = 0.02; // ~2.2 km latitude
@@ -552,10 +555,17 @@ export function compactRouteLines(rawLines, otherLines = []) {
   const split = rawLines.flatMap(splitAntimeridian);
   const deg2 = mergeConnectedLines(split, 5, false);
   if (!deg2.length) return [];
-  const anchors = otherLines.flatMap(splitAntimeridian);
-  // The density floor sees the whole route as one compaction of it would.
-  const networkLineCount = anchors.length ? mergeConnectedLines([...split, ...anchors], 5, false).length : deg2.length;
-  const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, 5, DEAD_END_GAP_GUARD_KM, anchors, networkLineCount);
+  const splitAnchors = otherLines.flatMap(splitAntimeridian);
+  // The density and length floors see the whole route as one compaction of it would,
+  // and degree-2-merged anchors keep an exploded trunk as one polyline when checking stubs.
+  const whole = splitAnchors.length ? mergeConnectedLines([...split, ...splitAnchors], 5, false) : deg2;
+  const anchors = splitAnchors.length && whole.length > DEAD_END_PRUNE_MIN_LINES
+    ? mergeConnectedLines(splitAnchors, 5, false)
+    : [];
+  const wholeTotalKm = whole.length > DEAD_END_PRUNE_MIN_LINES
+    ? whole.reduce((sum, l) => sum + lineLengthKm(l), 0)
+    : 0;
+  const pruned = pruneDeadEndStubs(deg2, DEAD_END_PRUNE_KM, 5, DEAD_END_GAP_GUARD_KM, anchors, whole.length, wholeTotalKm);
   const stitched = mergeConnectedLines(pruned, 5, true);
   const pass1 = dropRepeatedSegments(simplifyPreservingJunctions(stitched, 5, otherLines));
   if (!pass1.length) return [];
@@ -658,7 +668,7 @@ export function matchRoutes(features, registry, overrides = {}) {
     push(byProject, String(p.ProjectID ?? ''), f);
   }
 
-  /** @type {Record<string, {accuracy: string, lines: Array<Array<[number, number]>>}>} */
+  /** @type {Record<string, {accuracy: string, lines: Array<Array<[number, number]>>, sections?: Record<string, {start: number, end: number, accuracy: string}>}>} */
   const routes = {};
   const stats = { matched: 0, viaOverride: 0, incompleteOverride: 0, overrideTooFar: 0, duplicateOfCurated: 0, rejectedByEndpoints: 0, noNameMatch: 0, multiplePass: 0, straightOnly: 0 };
   /** @type {string[]} */
