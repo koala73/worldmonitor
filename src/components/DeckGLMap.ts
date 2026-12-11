@@ -63,7 +63,7 @@ import { fetchImageryScenes } from '@/services/imagery';
 import { holdsViewportRequests, onViewportRequestsResumed } from '@/services/orbital/lookup-host';
 import type { ImageryScene } from '@/generated/server/worldmonitor/imagery/v1/service_server';
 import type { TrafficAnomaly as ProtoTrafficAnomaly, DdosLocationHit } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
-import { mergeDdosTargetLocations, type DdosMapLocation } from '@/services/infrastructure';
+import { mergeDdosTargetLocations, type DdosMapLocation } from './ddos-map-locations';
 import type { CrossBorderData, CrossBorderPoint, DisplacementEventPoint, DisplacementEventsData, DisplacementFlow, InternalDisplacementData, InternalDisplacementRegion, InternalDisplacementRoute } from '@/services/displacement';
 import type { Earthquake } from '@/services/earthquakes';
 import type { ClimateAnomaly } from '@/services/climate';

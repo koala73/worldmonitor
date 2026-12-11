@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { initTestI18n } from './helpers/i18n.mts';
-import { mergeDdosTargetLocations } from '@/services/infrastructure';
+import { mergeDdosTargetLocations } from '@/components/ddos-map-locations';
 import { DeckGLMap } from '@/components/DeckGLMap';
 import { GlobeMap } from '@/components/GlobeMap';
 import type { DdosLocationHit } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
