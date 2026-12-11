@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { isIP } from 'node:net';
-import { loadEnvFile, CHROME_UA, runSeed, verifySeedKey, writeExtraKey } from './_seed-utils.mjs';
+import { loadEnvFile, CHROME_UA, runSeed, verifySeedKey, readSeedSnapshot, writeExtraKey } from './_seed-utils.mjs';
 import { cyberHistoryAfterPublish, withHistoryAfterPublish } from './_intel-history-collectors.mjs';
 
 loadEnvFile(import.meta.url);
@@ -254,8 +254,9 @@ function geoTargetIp(t) {
 async function hydrateCoordinates(threats, nowMs = Date.now()) {
   const validCache = new Map();
   let prunedCount = 0;
+  let cacheReadFailed = false;
   try {
-    const raw = await verifySeedKey(GEO_CACHE_KEY);
+    const raw = await readSeedSnapshot(GEO_CACHE_KEY, { strict: true });
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
       for (const [ip, entry] of Object.entries(raw)) {
         const normIp = clean(ip, 80).toLowerCase();
@@ -271,6 +272,7 @@ async function hydrateCoordinates(threats, nowMs = Date.now()) {
       }
     }
   } catch (e) {
+    cacheReadFailed = true;
     console.warn(`  GeoIP cache read failed — ${e?.message || e}`);
   }
 
@@ -312,7 +314,7 @@ async function hydrateCoordinates(threats, nowMs = Date.now()) {
   try { await Promise.all(workers); } catch { /* aborted */ }
   clearTimeout(timeout);
 
-  if (resolved.size > 0 || prunedCount > 0) {
+  if (!cacheReadFailed && (resolved.size > 0 || prunedCount > 0)) {
     const mergedEntries = new Map(validCache);
     for (const [ip, geo] of resolved) mergedEntries.set(ip, geo);
     const ordered = Array.from(mergedEntries.entries());

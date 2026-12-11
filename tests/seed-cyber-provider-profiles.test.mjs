@@ -77,7 +77,11 @@ async function producerHarness(context, options = {}) {
     const parsedUrl = new URL(url);
     calls.push(url);
     if (parsedUrl.origin === 'https://redis.fixture') {
-      if (url.includes('/get/')) return Response.json({ result: redis(['GET', decodeURIComponent(url.split('/get/')[1])]) });
+      if (url.includes('/get/')) {
+        const key = decodeURIComponent(url.split('/get/')[1]);
+        if (options.failGetKey === key) return new Response('upstream unavailable', { status: 503 });
+        return Response.json({ result: redis(['GET', key]) });
+      }
       const body = JSON.parse(init.body);
       writes.push(body);
       return Array.isArray(body[0]) ? Response.json(body.map(command => ({ result: redis(command) })))
@@ -638,6 +642,30 @@ test('GeoIP cache persists resolved IPs across runs and spends per-run budget on
   assert.equal(persisted[ip2].country, 'FR');
   assert.equal(persisted[expiredIp].country, 'AU');
   assert.equal(persisted[expiredIp].cachedAt, NOW);
+});
+
+test('GeoIP cache read failure does not overwrite persisted cache with partial results', async testContext => {
+  const ip1 = '192.0.2.104';
+  const ip2 = '192.0.2.105';
+  const prior = JSON.stringify({
+    [ip1]: { lat: 51.5, lon: -0.1, country: 'GB', cachedAt: NOW - DAY },
+  });
+  const { seed, values, commands } = await producerHarness(testContext, {
+    rows: [],
+    csv: `${ip2},Possible Sliver C2 IP`,
+    cached: [['cache:cyber:geoip:v1', prior]],
+    failGetKey: 'cache:cyber:geoip:v1',
+    geo: { loc: '48.85,2.35', country: 'FR' },
+  });
+
+  const snapshot = await seed.fetchAllThreats();
+  assert.deepEqual(snapshot.threats[0]?.location, { latitude: 48.85, longitude: 2.35 });
+  assert.equal(
+    commands.some((cmd) => cmd[0] === 'SET' && cmd[1] === 'cache:cyber:geoip:v1'),
+    false,
+    'must not overwrite cache:cyber:geoip:v1 after a strict read failure',
+  );
+  assert.equal(values.get('cache:cyber:geoip:v1'), prior);
 });
 
 test('URLhaus domain indicators resolve coordinates via provided host IP without leaking hostIp', async testContext => {
