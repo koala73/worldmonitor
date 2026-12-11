@@ -364,7 +364,8 @@ export class Panel {
         this._locked ||
         this._collapsed ||
         Boolean(this.element.hidden) ||
-        this.element.classList.contains('hidden'),
+        this.element.classList.contains('hidden') ||
+        this.element.classList.contains('mobile-cat-hidden'),
       onRestoreFocus: () => this.content.focus(),
     });
     if (this.beatSoftWall) {

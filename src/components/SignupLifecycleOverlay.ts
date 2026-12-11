@@ -503,6 +503,7 @@ export function mountSignupLifecycleOverlay(
   };
 
   let ensureSelectedCountryFollowed: (() => Promise<FollowMutationResult | null>) | null = null;
+  let retryD0BeatFollowAfterTrial: (() => Promise<boolean>) | null = null;
 
   if (isD0 && options.deps.followCountry) {
     const followCountry = options.deps.followCountry;
@@ -818,13 +819,26 @@ export function mountSignupLifecycleOverlay(
       });
       applyFocusTab(activeFocusTab);
 
+      let pendingPostTrialBeatId: BeatId | null = null;
       ensureSelectedCountryFollowed = async () => {
+        pendingPostTrialBeatId = null;
         if (activeFocusTab === 'beats') {
-          await handleFollowBeat(selectedBeatId);
+          const requestedBeat = selectedBeatId;
+          await handleFollowBeat(requestedBeat);
+          if (!followedBeatsSet.has(requestedBeat)) {
+            pendingPostTrialBeatId = requestedBeat;
+          }
           return null;
         }
         await handleFollow(selectedCountryCode, getSelectedCountryName());
         return null;
+      };
+      retryD0BeatFollowAfterTrial = async () => {
+        if (!pendingPostTrialBeatId || closed) return true;
+        const requestedBeat = pendingPostTrialBeatId;
+        pendingPostTrialBeatId = null;
+        await handleFollowBeat(requestedBeat);
+        return followedBeatsSet.has(requestedBeat);
       };
 
       followSection.append(followLabel, tabsWrap, beatsPane, countriesPane, followStatus);
@@ -907,6 +921,13 @@ export function mountSignupLifecycleOverlay(
         try {
           const beatRes = await options.deps.followBeat(selectedBeatId);
           if (!beatRes.ok) postBeatFollowFailed = true;
+        } catch {
+          postBeatFollowFailed = true;
+        }
+      } else if (retryD0BeatFollowAfterTrial) {
+        try {
+          const ok = await retryD0BeatFollowAfterTrial();
+          if (!ok) postBeatFollowFailed = true;
         } catch {
           postBeatFollowFailed = true;
         }

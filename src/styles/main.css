@@ -29780,6 +29780,19 @@ body.map-width-resizing {
   outline-offset: 2px;
 }
 
+@media (pointer: coarse) {
+  .panel-beat-soft-wall-cta {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .panel-beat-soft-wall-dismiss {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .wm-follow-confirm-toast,
 .wm-workspace-save-pill,
 .wm-workspace-save-retry-toast {

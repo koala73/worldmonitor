@@ -86,7 +86,12 @@ const DEFAULT_TRIAL_RETRY_TTL_MS = 60_000;
 function isNodeInHiddenPanel(node: Element): boolean {
   const panel = node.closest<HTMLElement>('.panel');
   if (!panel) return false;
-  return Boolean(panel.hidden) || panel.classList.contains('hidden') || panel.style.display === 'none';
+  return (
+    Boolean(panel.hidden) ||
+    panel.classList.contains('hidden') ||
+    panel.classList.contains('mobile-cat-hidden') ||
+    panel.style.display === 'none'
+  );
 }
 
 function hasOtherVisibleBeatSoftWall(ownHost: HTMLElement): boolean {
