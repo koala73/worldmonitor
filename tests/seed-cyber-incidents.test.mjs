@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   CYBER_INCIDENTS_ACTIVATION_KEY,
   CYBER_INCIDENTS_KEY,
@@ -478,6 +479,16 @@ describe('buildCyberIncidentsSeedOptions', () => {
     assert.equal(options.declareRecords({ incidents: [{}, {}] }), 2);
     assert.ok(CYBER_INCIDENTS_TTL_SECONDS >= 3 * 30 * 60);
     assert.ok(CYBER_INCIDENTS_TTL_SECONDS >= options.maxStaleMin * 60);
+  });
+
+  it('is scheduled every 30 minutes under the key the seeder publishes', () => {
+    const bundle = readFileSync(new URL('../scripts/seed-bundle-derived-signals.mjs', import.meta.url), 'utf8');
+    const section = bundle.split('\n').find(line => line.includes("label: 'Cyber-Incidents'"));
+    assert.ok(section, 'the derived-signals bundle must run the Cyber-Incidents section');
+    assert.ok(section.includes("script: 'seed-cyber-incidents.mjs'"));
+    assert.ok(section.includes(`canonicalKey: '${CYBER_INCIDENTS_KEY}'`));
+    assert.ok(section.includes('intervalMs: 30 * MIN'));
+    assert.ok(section.includes("requiredEnv: ['OPENROUTER_API_KEY']"));
   });
 
   it('marks the seed activated after a publish', async () => {
