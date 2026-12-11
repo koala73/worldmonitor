@@ -1571,7 +1571,13 @@ const SEED_META = {
   ukraineAlerts: {
     key: 'seed-meta:alerts:ukraine',
     maxStaleMin: 10, // ais-relay polls Ubilling every 15s and heartbeats every 60s; >10min means dead or frozen feed
-    cutover: { mode: 'expiring-ack', fromKey: null, issue: 12363, status: 'EMPTY' },
+    activationKey: 'seed-activated:alerts:ukraine',
+    cutover: {
+      mode: 'activation-marker',
+      fromKey: null,
+      issue: 12363,
+      activationKey: 'seed-activated:alerts:ukraine',
+    },
   },
   // seed-meta is `seed-meta:${domain}:${resource}` from runSeed('transit', 'ttc-alerts'),
   // so the key takes a HYPHEN — it is NOT the canonical transit:ttc:alerts:v1 with
@@ -3215,6 +3221,7 @@ const GOVERNMENT_RELEASE_INCIDENT_GRACE_MIN = 30 * 24 * 60;
 // "Loading...". Removed marketImplications below.
 const ON_DEMAND_KEYS = new Set([
   'gridDisruptionClock',
+  'ukraineAlerts',
   'newsCrossWordingMatcher',
   'comtradeBilateralHs4Ext',
   'foodPricesPihps', 'foodPricesPbs', 'foodPricesDa', 'foodPricesCbsl',
@@ -3505,6 +3512,7 @@ const ON_DEMAND_KEYS = new Set([
 // normal EMPTY/STALE_SEED rules apply.
 const ACTIVATION_MARKERS = {
   gridDisruptionClock: SEED_META.gridDisruptionClock.activationKey,
+  ukraineAlerts: SEED_META.ukraineAlerts.activationKey,
   newsCrossWordingMatcher: SEED_META.newsCrossWordingMatcher.activationKey,
   comtradeBilateralHs4Ext: SEED_META.comtradeBilateralHs4Ext.activationKey,
   regionalEnergyPgcb: SEED_META.regionalEnergyPgcb.activationKey,

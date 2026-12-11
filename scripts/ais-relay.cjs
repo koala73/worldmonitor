@@ -3332,6 +3332,7 @@ async function pollUkraineAlerts() {
           fetchedAt: nowMs,
           recordCount: next.alerts.length,
         }, 604800);
+        await upstashSet('seed-activated:alerts:ukraine', { activatedAt: nowMs }, 2592000);
       }
     }
   } catch (err) {
