@@ -54,21 +54,32 @@ const VERDICT_ORDER: Record<SourceVerdict, number> = {
   disagree: 0, agree: 1, partial: 2, 'ioda-only': 3, unmeasured: 4, regional: 5,
 };
 
-function iodaReading(country: CountryConnectivity | undefined, nowMs: number): IodaReading {
-  const newest = Math.max(0, ...[country?.activeProbing, country?.bgp]
-    .filter((s) => s && s.band !== 'unknown' && Number.isFinite(s.latestAt))
-    .map((s) => s!.latestAt));
-  if (nowMs - newest > IODA_MAX_READING_AGE_MS) return 'unmeasured';
-  const band = country?.band;
-  return band === 'normal' || band === 'degraded' || band === 'outage' || band === 'blackout' ? band : 'unmeasured';
-}
+const SIGNAL_BANDS = new Set<string>(['normal', 'degraded', 'outage', 'blackout']);
 
-/** The ratio behind the country's band: the lower of the measured datasources. */
-function iodaRatio(country: CountryConnectivity | undefined): number | null {
-  const ratios = [country?.activeProbing, country?.bgp]
-    .filter((s) => s && s.band !== 'unknown' && Number.isFinite(s.ratio))
-    .map((s) => s!.ratio);
-  return ratios.length ? Math.min(...ratios) : null;
+/**
+ * The country's IODA reading at `nowMs`. A country the seeder could not read
+ * stays unmeasured. Each datasource expires on its own,
+ * so an expired signal cannot keep voting beside a fresh one. When every
+ * measured signal is current the published country band stands; otherwise
+ * the band is the worse of the current signals. The ratio is the lower of the
+ * current signals' ratios, or null when nothing is current.
+ */
+export function currentIodaReading(
+  country: CountryConnectivity | undefined,
+  nowMs: number,
+): { reading: IodaReading; ratio: number | null } {
+  const band = country?.band;
+  if (!band || !SIGNAL_BANDS.has(band)) return { reading: 'unmeasured', ratio: null };
+  const measured = [country?.activeProbing, country?.bgp]
+    .filter((s): s is NonNullable<typeof s> => !!s && SIGNAL_BANDS.has(s.band) && Number.isFinite(s.ratio));
+  const current = measured.filter((s) => Number.isFinite(s.latestAt) && nowMs - s.latestAt <= IODA_MAX_READING_AGE_MS);
+  if (!current.length) return { reading: 'unmeasured', ratio: null };
+  const ratio = Math.min(...current.map((s) => s.ratio));
+  if (current.length === measured.length) {
+    return { reading: band as IodaBand, ratio };
+  }
+  const worst = current.reduce((a, b) => (IODA_RANK[b.band as IodaBand] > IODA_RANK[a.band as IodaBand] ? b : a));
+  return { reading: worst.band as IodaBand, ratio };
 }
 
 function verdictFor(radar: RadarReading, ioda: IodaReading): SourceVerdict | null {
@@ -110,7 +121,7 @@ export function compareOutageSources(
 
   const codes = new Set<string>([...radarByCode.keys()]);
   for (const c of connectivity) {
-    const reading = iodaReading(c, nowMs);
+    const { reading } = currentIodaReading(c, nowMs);
     if (isDisrupted(reading)) codes.add(c.countryCode);
   }
 
@@ -118,7 +129,7 @@ export function compareOutageSources(
   for (const code of codes) {
     const radar = radarByCode.get(code)?.reading ?? 'none';
     const country = iodaByCode.get(code);
-    const ioda = iodaReading(country, nowMs);
+    const { reading: ioda, ratio } = currentIodaReading(country, nowMs);
     const verdict = verdictFor(radar, ioda);
     if (!verdict) continue;
     rows.push({
@@ -126,7 +137,7 @@ export function compareOutageSources(
       countryName: country?.countryName || radarByCode.get(code)?.name || code,
       radar,
       ioda,
-      iodaRatio: ioda === 'unmeasured' ? null : iodaRatio(country),
+      iodaRatio: ratio,
       verdict,
     });
   }

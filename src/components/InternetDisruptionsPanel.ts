@@ -12,6 +12,7 @@ import type {
 } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
 import {
   compareOutageSources,
+  currentIodaReading,
   type IodaReading,
   type RadarReading,
   type SourceComparisonRow,
@@ -39,6 +40,12 @@ const VERDICT_KEY: Record<SourceVerdict, string> = {
   unmeasured: 'unmeasured',
 };
 const IODA_I18N = 'components.internetDisruptions.ioda';
+
+interface SourceComparison {
+  rows: SourceComparisonRow[];
+  /** Countries with a current IODA reading. */
+  measured: number;
+}
 
 type Tab = 'outages' | 'ddos' | 'anomalies';
 
@@ -115,14 +122,14 @@ export class InternetDisruptionsPanel extends Panel {
 
   protected render(): void {
     const view = this.scopeFilter.view(this.outages, (o) => countryCodeFromName(o.country));
-    const comparison = this.sourceComparisonRows();
+    const comparison = this.sourceComparison();
     // The panel and Outages tab counts follow the focus; anomalies are global.
     this.setCount(view.rows.length + this.anomalies.length);
     // The strip counts both sources: an IODA-only row hidden by focus must stay
     // revealable when Radar has nothing to hide.
     const stripCountries = [
       ...this.outages.map((o) => countryCodeFromName(o.country)),
-      ...(comparison ?? []).filter((row) => row.radar === 'none').map((row) => row.countryCode),
+      ...(comparison?.rows ?? []).filter((row) => row.radar === 'none').map((row) => row.countryCode),
     ];
     if (this.tab !== 'outages') this.scopeFilter.renderStrip(null, t('focus.filter.tabNotFiltered'));
     else if (stripCountries.length === 0) this.scopeFilter.hideStrip();
@@ -172,9 +179,9 @@ export class InternetDisruptionsPanel extends Panel {
 
   // ── Tab: Outages ──────────────────────────────────────────────────────────
 
-  private buildOutages(view: ScopeView<InternetOutage>, comparisonRows: SourceComparisonRow[] | null): HTMLElement {
+  private buildOutages(view: ScopeView<InternetOutage>, source: SourceComparison | null): HTMLElement {
     const radar = this.buildRadarOutages(view);
-    const comparison = comparisonRows ? this.buildSourceComparison(comparisonRows) : null;
+    const comparison = source ? this.buildSourceComparison(source) : null;
     return comparison ? h('div', { className: 'id-outages' }, radar, comparison) : radar;
   }
 
@@ -215,17 +222,22 @@ export class InternetDisruptionsPanel extends Panel {
 
   // ── Outages tab: Cloudflare Radar vs IODA ─────────────────────────────────
 
-  /** Null until IODA data has been published at least once. */
-  private sourceComparisonRows(): SourceComparisonRow[] | null {
+  /**
+   * Null until IODA has published, and again once no country has a current
+   * reading: expired readings are no data, never "every country reachable".
+   */
+  private sourceComparison(): SourceComparison | null {
     const data = this.connectivity;
     if (!data || !data.fetchedAt || !data.countries.length) return null;
-    return compareOutageSources(this.outages, data.countries, countryCodeFromName, Date.now());
+    const now = Date.now();
+    const measured = data.countries.filter((c) => currentIodaReading(c, now).reading !== 'unmeasured').length;
+    if (!measured) return null;
+    return { rows: compareOutageSources(this.outages, data.countries, countryCodeFromName, now), measured };
   }
 
-  private buildSourceComparison(rows: SourceComparisonRow[]): HTMLElement {
+  private buildSourceComparison({ rows, measured }: SourceComparison): HTMLElement {
     const data = this.connectivity!;
     const view = this.scopeFilter.view(rows, (row) => row.countryCode);
-    const measured = data.countries.filter((c) => c.band !== 'unknown').length;
     const p = IODA_I18N;
     const body = view.rows.length
       ? h('div', { className: 'id-list' }, ...view.rows.map((row) => this.buildSourceRow(row.item, row)))

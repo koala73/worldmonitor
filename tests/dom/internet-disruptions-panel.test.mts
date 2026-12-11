@@ -205,6 +205,18 @@ describe('InternetDisruptionsPanel Radar vs IODA (#12367)', () => {
     expect(sourceRow('YE')).not.toBeNull();
   });
 
+  it('hides the comparison, not "all reachable", once every IODA reading has expired', () => {
+    const expired = (code: string, name: string): CountryConnectivity => ({
+      countryCode: code, countryName: name, band: 'blackout',
+      activeProbing: { band: 'blackout', ratio: 0.04, latestAt: Date.now() - 7 * 3_600_000, reason: '' },
+      bgp: { band: 'blackout', ratio: 0.1, latestAt: Date.now() - 7 * 3_600_000, reason: '' },
+    });
+    panel.setOutages([]);
+    panel.setConnectivity({ fetchedAt: Date.now() - 7 * 3_600_000, countries: [expired('IR', 'Iran'), expired('YE', 'Yemen')] });
+    expect(el().querySelector('.id-source-comparison')).toBeNull();
+    expect(el().textContent).not.toContain('as reachable');
+  });
+
   it('never shows 95% beside a degraded band', () => {
     panel.setOutages([]);
     panel.setConnectivity({ fetchedAt: 1, countries: [country('TD', 'Chad', 'degraded', 1, 0.9496)] });

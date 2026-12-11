@@ -26,6 +26,18 @@ function ioda(countryCode: string, band: string, probing = 1, bgp = 1, latestAt 
 const byCode = (rows: ReturnType<typeof compareOutageSources>) => Object.fromEntries(rows.map((r) => [r.countryCode, r]));
 
 describe('Cloudflare Radar vs IODA comparison', () => {
+  it('expires each datasource on its own before combining band and ratio', () => {
+    const mixed: CountryConnectivity = {
+      countryCode: 'IR', countryName: 'Iran', band: 'blackout',
+      activeProbing: { band: 'blackout', ratio: 0.04, latestAt: NOW - 7 * HOUR, reason: '' },
+      bgp: { band: 'normal', ratio: 1, latestAt: NOW - HOUR, reason: '' },
+    };
+    const [row] = compareOutageSources([outage('Iran', 'total')], [mixed], codeFor, NOW);
+    assert.equal(row?.ioda, 'normal', 'the expired blackout no longer votes');
+    assert.equal(row?.iodaRatio, 1);
+    assert.equal(row?.verdict, 'disagree');
+  });
+
   it('expires readings at the scorer\'s own staleness limit', () => {
     assert.equal(IODA_MAX_READING_AGE_MS, MAX_READING_AGE_MS);
   });
