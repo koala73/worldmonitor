@@ -3779,7 +3779,8 @@
         "freshness": "保存されたデータセットのスナップショットです。現在の状態や仕様は変更されている可能性があります。",
         "leadSponsor": "主要スポンサー（Sovereign AI Index）",
         "budget": "報告されたプロジェクト予算",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers データセット"
       },
       "status": {
         "existing": "稼働中",
@@ -3808,7 +3809,11 @@
         "publicPrivate": "官民"
       },
       "attributionSovereign": "データ: CNAS Sovereign AI Index",
-      "attributionBoth": "データ: Epoch AI GPU Clusters、CNAS Sovereign AI Index"
+      "attributionBoth": "データ: Epoch AI GPU Clusters、CNAS Sovereign AI Index",
+      "attributionFrontier": "データ: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "データ: Epoch AI Frontier Data Centers、Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "データ: Epoch AI Frontier Data Centers、CNAS Sovereign AI Index",
+      "attributionAll": "データ: Epoch AI Frontier Data Centers、Epoch AI GPU Clusters、CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

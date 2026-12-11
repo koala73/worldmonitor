@@ -190,7 +190,7 @@ export const PUBLIC_PRODUCT_FACTS = {
     "resilienceRanked": 170,
     "submarineCables": 98,
     "pipelinesLng": 159,
-    "aiDatacenters": 386,
+    "aiDatacenters": 469,
     "hotspots": 29,
     "stockExchanges": 29,
     "mcpTools": 108,

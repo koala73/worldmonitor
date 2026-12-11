@@ -23,7 +23,7 @@ import { HS2RingChart } from '@/utils/hs2-ring-chart';
 import type { GetChokepointStatusResponse, TransitDayCount } from '@/services/supply-chain';
 import { fetchChokepointHistory } from '@/services/supply-chain';
 import { t, getCurrentLanguageTag, getLocale } from '@/services/i18n';
-import { chipCountPrefix, chipTotalBasis, chipTotalPrefix, datacenterAttributionKey, formatCompactChips, datacenterClusterAttributionKey, formatDatacenterPower, formatUsdAmount, isEpochDatacenter, SOVEREIGN_AI_INDEX_URL } from './datacenter-popup-format';
+import { chipCountPrefix, chipTotalBasis, chipTotalPrefix, datacenterAttributionKey, formatCompactChips, datacenterClusterAttributionKey, formatDatacenterPower, formatUsdAmount, isEpochDatacenter, isEpochFrontierDatacenter, EPOCH_GPU_CLUSTERS_URL, EPOCH_FRONTIER_DATA_CENTERS_URL, SOVEREIGN_AI_INDEX_URL } from './datacenter-popup-format';
 import type { ReservoirLevel } from '@/services/climate';
 import {
   RESERVOIR_PROCESSING_URL,
@@ -3005,7 +3005,8 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         </dl>
         <p>${label('powerCaveat')}</p>
         <p>${label('freshness')}</p>
-        ${isEpochDatacenter(dc) ? `<a href="https://epoch.ai/data/gpu-clusters" target="_blank" rel="noopener noreferrer">${label('dataset')} ↗</a>` : ''}
+        ${isEpochDatacenter(dc) ? `<a href="${EPOCH_GPU_CLUSTERS_URL}" target="_blank" rel="noopener noreferrer">${label('dataset')} ↗</a>` : ''}
+        ${isEpochFrontierDatacenter(dc) ? `<a href="${EPOCH_FRONTIER_DATA_CENTERS_URL}" target="_blank" rel="noopener noreferrer">${label('datasetFrontier')} ↗</a>` : ''}
         ${dc.sovereignAiIndex ? `<a href="${SOVEREIGN_AI_INDEX_URL}" target="_blank" rel="noopener noreferrer">${label('sovereignIndex')} ↗</a>` : ''}
         ${sourceUrl ? `<a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${label('evidence')} ↗</a>` : ''}
       </details>

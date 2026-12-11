@@ -3808,7 +3808,8 @@
         "freshness": "Veri kümesinin kaydedilmiş anlık görüntüsü. Mevcut durum ve teknik özellikler değişmiş olabilir.",
         "leadSponsor": "Ana sponsor (Sovereign AI Index)",
         "budget": "Rapor edilen proje bütçesi",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Veri Merkezleri veri seti"
       },
       "status": {
         "existing": "FAAL",
@@ -3837,7 +3838,11 @@
         "publicPrivate": "Kamu/Özel"
       },
       "attributionSovereign": "Veri: CNAS Sovereign AI Index",
-      "attributionBoth": "Veri: Epoch AI GPU Kümeleri, CNAS Sovereign AI Index"
+      "attributionBoth": "Veri: Epoch AI GPU Kümeleri, CNAS Sovereign AI Index",
+      "attributionFrontier": "Veri: Epoch AI Frontier Veri Merkezleri",
+      "attributionFrontierClusters": "Veri: Epoch AI Frontier Veri Merkezleri, Epoch AI GPU Kümeleri",
+      "attributionFrontierSovereign": "Veri: Epoch AI Frontier Veri Merkezleri, CNAS Sovereign AI Index",
+      "attributionAll": "Veri: Epoch AI Frontier Veri Merkezleri, Epoch AI GPU Kümeleri, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

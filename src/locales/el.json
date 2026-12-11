@@ -3808,7 +3808,8 @@
         "freshness": "Αποθηκευμένο στιγμιότυπο δεδομένων. Η τρέχουσα κατάσταση και οι προδιαγραφές ενδέχεται να έχουν αλλάξει.",
         "leadSponsor": "Κύριος χορηγός (Sovereign AI Index)",
         "budget": "Αναφερόμενος προϋπολογισμός έργου",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Σύνολο δεδομένων Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "ΛΕΙΤΟΥΡΓΙΚΟ",
@@ -3837,7 +3838,11 @@
         "publicPrivate": "Δημόσιο/Ιδιωτικό"
       },
       "attributionSovereign": "Δεδομένα: CNAS Sovereign AI Index",
-      "attributionBoth": "Δεδομένα: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "Δεδομένα: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Δεδομένα: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "Δεδομένα: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "Δεδομένα: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "attributionAll": "Δεδομένα: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

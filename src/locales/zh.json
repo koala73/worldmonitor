@@ -3779,7 +3779,8 @@
         "freshness": "已保存的数据集快照。当前状态和规格可能已发生变化。",
         "leadSponsor": "主要赞助方（主权AI指数）",
         "budget": "报告的项目预算",
-        "sovereignIndex": "CNAS主权AI指数"
+        "sovereignIndex": "CNAS主权AI指数",
+        "datasetFrontier": "Epoch AI Frontier 数据中心数据集"
       },
       "status": {
         "existing": "运营中",
@@ -3808,7 +3809,11 @@
         "publicPrivate": "公私合营"
       },
       "attributionSovereign": "数据来源：CNAS主权AI指数",
-      "attributionBoth": "数据：Epoch AI GPU集群、CNAS主权AI指数"
+      "attributionBoth": "数据：Epoch AI GPU集群、CNAS主权AI指数",
+      "attributionFrontier": "数据：Epoch AI Frontier 数据中心",
+      "attributionFrontierClusters": "数据：Epoch AI Frontier 数据中心、Epoch AI GPU 集群",
+      "attributionFrontierSovereign": "数据：Epoch AI Frontier 数据中心、CNAS 主权 AI 指数",
+      "attributionAll": "数据：Epoch AI Frontier 数据中心、Epoch AI GPU 集群、CNAS 主权 AI 指数"
     },
     "startupHub": {
       "tiers": {

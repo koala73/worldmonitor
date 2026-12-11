@@ -3877,7 +3877,8 @@
         "freshness": "نسخه ذخیره‌شده مجموعه داده. وضعیت و مشخصات فعلی ممکن است تغییر کرده باشند.",
         "leadSponsor": "حامی اصلی (Sovereign AI Index)",
         "budget": "بودجه پروژه اعلام‌شده",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "مجموعه‌داده مراکز داده Epoch AI Frontier"
       },
       "status": {
         "existing": "عملیاتی",
@@ -3906,7 +3907,11 @@
         "publicPrivate": "دولتی/خصوصی"
       },
       "attributionSovereign": "داده‌ها: CNAS Sovereign AI Index",
-      "attributionBoth": "داده: Epoch AI GPU Clusters، CNAS Sovereign AI Index"
+      "attributionBoth": "داده: Epoch AI GPU Clusters، CNAS Sovereign AI Index",
+      "attributionFrontier": "داده: مراکز داده Epoch AI Frontier",
+      "attributionFrontierClusters": "داده: مراکز داده Epoch AI Frontier، خوشه‌های GPU Epoch AI",
+      "attributionFrontierSovereign": "داده: مراکز داده Epoch AI Frontier، شاخص هوش مصنوعی حاکمیتی CNAS",
+      "attributionAll": "داده: مراکز داده Epoch AI Frontier، خوشه‌های GPU Epoch AI، شاخص هوش مصنوعی حاکمیتی CNAS"
     },
     "startupHub": {
       "tiers": {

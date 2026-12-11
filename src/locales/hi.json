@@ -3877,7 +3877,8 @@
         "freshness": "डेटासेट का सहेजा गया स्नैपशॉट। वर्तमान स्थिति और विनिर्देश बदल सकते हैं।",
         "leadSponsor": "प्रमुख प्रायोजक (Sovereign AI Index)",
         "budget": "रिपोर्ट किया गया प्रोजेक्ट बजट",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers डेटासेट"
       },
       "status": {
         "existing": "चालू",
@@ -3906,7 +3907,11 @@
         "publicPrivate": "सार्वजनिक/निजी"
       },
       "attributionSovereign": "डेटा: CNAS Sovereign AI Index",
-      "attributionBoth": "डेटा: Epoch AI GPU क्लस्टर्स, CNAS Sovereign AI Index"
+      "attributionBoth": "डेटा: Epoch AI GPU क्लस्टर्स, CNAS Sovereign AI Index",
+      "attributionFrontier": "डेटा: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "डेटा: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "डेटा: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "attributionAll": "डेटा: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

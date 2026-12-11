@@ -83,7 +83,7 @@ Coverage reconciled: 2026-12-11. Every World Monitor coverage figure in this lis
 - 13 maritime chokepoints with AIS-based transit intelligence
 - 98 submarine cable routes
 - 159 pipelines and LNG assets
-- 386 AI datacenters mapped
+- 469 AI datacenters mapped
 - 29 scored geopolitical hotspots
 - 29 stock exchanges in the markets registry
 <!-- /generated:ai-search-coverage -->

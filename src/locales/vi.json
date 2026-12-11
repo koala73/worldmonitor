@@ -3779,7 +3779,8 @@
         "freshness": "Ảnh chụp bộ dữ liệu đã lưu. Trạng thái và thông số hiện tại có thể đã thay đổi.",
         "leadSponsor": "Nhà tài trợ chính (Chỉ số AI Chủ quyền)",
         "budget": "Ngân sách dự án được công bố",
-        "sovereignIndex": "Chỉ số AI Chủ quyền CNAS"
+        "sovereignIndex": "Chỉ số AI Chủ quyền CNAS",
+        "datasetFrontier": "Bộ dữ liệu Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "ĐANG VẬN HÀNH",
@@ -3808,7 +3809,11 @@
         "publicPrivate": "Công/Tư"
       },
       "attributionSovereign": "Dữ liệu: Chỉ số AI Chủ quyền CNAS",
-      "attributionBoth": "Dữ liệu: Epoch AI GPU Clusters, Chỉ số AI Chủ quyền CNAS"
+      "attributionBoth": "Dữ liệu: Epoch AI GPU Clusters, Chỉ số AI Chủ quyền CNAS",
+      "attributionFrontier": "Dữ liệu: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "Dữ liệu: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "Dữ liệu: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "attributionAll": "Dữ liệu: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

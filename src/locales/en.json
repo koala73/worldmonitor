@@ -3921,6 +3921,7 @@
         "region": "Region only",
         "country": "Country only",
         "dataset": "Epoch AI GPU Clusters dataset",
+        "datasetFrontier": "Epoch AI Frontier Data Centers dataset",
         "evidence": "Supporting source",
         "sourceDate": "Source publication date",
         "metadataReviewedAt": "Metadata checked",
@@ -3943,6 +3944,10 @@
       "attribution": "Data: Epoch AI GPU Clusters",
       "attributionSovereign": "Data: CNAS Sovereign AI Index",
       "attributionBoth": "Data: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "Data: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "attributionAll": "Data: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index",
       "chips": "chips",
       "cluster": {
         "title": "{{count}} Data Centers",

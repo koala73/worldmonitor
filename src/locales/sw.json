@@ -3877,7 +3877,8 @@
         "freshness": "Nakala iliyohifadhiwa ya mkusanyiko wa data. Hali na vipimo vya sasa huenda vimebadilika.",
         "leadSponsor": "Mfadhili mkuu (Sovereign AI Index)",
         "budget": "Bajeti ya mradi inayoripotiwa",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Seti ya data ya Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "UENDESHAJI",
@@ -3906,7 +3907,11 @@
         "publicPrivate": "Umma/Binafsi"
       },
       "attributionSovereign": "Data: CNAS Sovereign AI Index",
-      "attributionBoth": "Data: Makundi ya Epoch AI GPU, CNAS Sovereign AI Index"
+      "attributionBoth": "Data: Makundi ya Epoch AI GPU, CNAS Sovereign AI Index",
+      "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "Data: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "attributionAll": "Data: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

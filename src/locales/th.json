@@ -3779,7 +3779,8 @@
         "freshness": "ภาพรวมชุดข้อมูลที่บันทึกไว้ สถานะและข้อมูลจำเพาะปัจจุบันอาจเปลี่ยนแปลงไปแล้ว",
         "leadSponsor": "ผู้สนับสนุนหลัก (Sovereign AI Index)",
         "budget": "งบประมาณโครงการที่รายงาน",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "ชุดข้อมูล Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "ดำเนินการอยู่",
@@ -3808,7 +3809,11 @@
         "publicPrivate": "รัฐร่วมเอกชน"
       },
       "attributionSovereign": "ข้อมูล: CNAS Sovereign AI Index",
-      "attributionBoth": "ข้อมูล: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "ข้อมูล: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "ข้อมูล: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "ข้อมูล: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "ข้อมูล: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "attributionAll": "ข้อมูล: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

@@ -3858,7 +3858,8 @@
         "freshness": "Zapisany stan zbioru danych. Obecny status i specyfikacje mogły się zmienić.",
         "leadSponsor": "Sponsor wiodący (Sovereign AI Index)",
         "budget": "Raportowany budżet projektu",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Zbiór danych Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "OPERACYJNY",
@@ -3887,7 +3888,11 @@
         "publicPrivate": "Publiczno-prywatny"
       },
       "attributionSovereign": "Dane: CNAS Sovereign AI Index",
-      "attributionBoth": "Dane: Klastry GPU Epoch AI, CNAS Sovereign AI Index"
+      "attributionBoth": "Dane: Klastry GPU Epoch AI, CNAS Sovereign AI Index",
+      "attributionFrontier": "Dane: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "Dane: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "Dane: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "attributionAll": "Dane: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

@@ -3,21 +3,40 @@ import { getCurrentLanguageTag } from '@/services/i18n';
 
 export const SOVEREIGN_AI_INDEX_URL = 'https://interactives.cnas.org/reports/sovereign-ai-index/';
 
+export const EPOCH_GPU_CLUSTERS_URL = 'https://epoch.ai/data/gpu-clusters';
+export const EPOCH_FRONTIER_DATA_CENTERS_URL = 'https://epoch.ai/data/ai-data-centers';
+
 /** Epoch AI GPU Clusters rows keep their original `dc-N` ids; Sovereign AI Index additions use `sai-`. */
 export function isEpochDatacenter(dc: AIDataCenter): boolean {
   return dc.id.startsWith('dc-');
 }
 
+/** Campuses from Epoch AI's Frontier Data Centers dataset use `edc-` ids. */
+export function isEpochFrontierDatacenter(dc: AIDataCenter): boolean {
+  return dc.id.startsWith('edc-');
+}
+
+function attributionKeyFor(clusters: boolean, frontier: boolean, sovereign: boolean): string {
+  if (frontier) {
+    if (clusters && sovereign) return 'popups.datacenter.attributionAll';
+    if (clusters) return 'popups.datacenter.attributionFrontierClusters';
+    if (sovereign) return 'popups.datacenter.attributionFrontierSovereign';
+    return 'popups.datacenter.attributionFrontier';
+  }
+  if (clusters && sovereign) return 'popups.datacenter.attributionBoth';
+  return sovereign ? 'popups.datacenter.attributionSovereign' : 'popups.datacenter.attribution';
+}
+
 export function datacenterAttributionKey(dc: AIDataCenter): string {
-  if (!dc.sovereignAiIndex) return 'popups.datacenter.attribution';
-  return isEpochDatacenter(dc) ? 'popups.datacenter.attributionBoth' : 'popups.datacenter.attributionSovereign';
+  return attributionKeyFor(isEpochDatacenter(dc), isEpochFrontierDatacenter(dc), dc.sovereignAiIndex === true);
 }
 
 export function datacenterClusterAttributionKey(items: AIDataCenter[]): string {
-  const epoch = items.some(isEpochDatacenter);
-  const sovereign = items.some((dc) => dc.sovereignAiIndex === true);
-  if (epoch && sovereign) return 'popups.datacenter.attributionBoth';
-  return sovereign ? 'popups.datacenter.attributionSovereign' : 'popups.datacenter.attribution';
+  return attributionKeyFor(
+    items.some(isEpochDatacenter),
+    items.some(isEpochFrontierDatacenter),
+    items.some((dc) => dc.sovereignAiIndex === true),
+  );
 }
 
 /** "≥" for a stated lower bound, "≤" for an upper bound, "~" for a derived estimate. */

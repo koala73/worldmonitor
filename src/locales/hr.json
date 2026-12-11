@@ -3912,7 +3912,8 @@
         "freshness": "Spremljena snimka skupa podataka. Trenutačni status i specifikacije možda su se promijenili.",
         "leadSponsor": "Vodeći sponzor (Sovereign AI Index)",
         "budget": "Prijavljeni proračun projekta",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Skup podataka Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "OPERATIVAN",
@@ -3941,7 +3942,11 @@
         "publicPrivate": "Javno/privatno"
       },
       "attributionSovereign": "Podaci: CNAS Sovereign AI Index",
-      "attributionBoth": "Podaci: Epoch AI GPU klasteri, CNAS Sovereign AI Index"
+      "attributionBoth": "Podaci: Epoch AI GPU klasteri, CNAS Sovereign AI Index",
+      "attributionFrontier": "Podaci: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "Podaci: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "Podaci: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "attributionAll": "Podaci: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

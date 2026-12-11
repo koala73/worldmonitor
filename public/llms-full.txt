@@ -458,7 +458,7 @@ World Monitor publishes 1373 named providers across 27 source catalog pages. Eac
 - [Environment & Disasters](https://www.worldmonitor.app/sources/environment/): 54 providers.
 - [Aviation & Airspace](https://www.worldmonitor.app/sources/aviation/): 15 providers.
 - [China Coverage](https://www.worldmonitor.app/sources/china/): 14 providers.
-- [Tech Ecosystem](https://www.worldmonitor.app/sources/technology/): 32 providers.
+- [Tech Ecosystem](https://www.worldmonitor.app/sources/technology/): 33 providers.
 
 <a id="corpus-comparisons"></a>
 ## Comparisons

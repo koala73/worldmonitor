@@ -3916,7 +3916,8 @@
         "freshness": "نسخة محفوظة من مجموعة البيانات. قد تكون الحالة والمواصفات الحالية قد تغيّرت.",
         "leadSponsor": "الراعي الرئيسي (Sovereign AI Index)",
         "budget": "ميزانية المشروع المُبلّغ عنها",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "مجموعة بيانات Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "تشغيلي",
@@ -3945,7 +3946,11 @@
         "publicPrivate": "عام/خاص"
       },
       "attributionSovereign": "البيانات: CNAS Sovereign AI Index",
-      "attributionBoth": "البيانات: Epoch AI GPU Clusters، CNAS Sovereign AI Index"
+      "attributionBoth": "البيانات: Epoch AI GPU Clusters، CNAS Sovereign AI Index",
+      "attributionFrontier": "البيانات: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "البيانات: Epoch AI Frontier Data Centers، Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "البيانات: Epoch AI Frontier Data Centers، CNAS Sovereign AI Index",
+      "attributionAll": "البيانات: Epoch AI Frontier Data Centers، Epoch AI GPU Clusters، CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

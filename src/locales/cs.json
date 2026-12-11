@@ -3858,7 +3858,8 @@
         "freshness": "Uložený snímek datové sady. Aktuální stav a specifikace se mohly změnit.",
         "leadSponsor": "Hlavní sponzor (Sovereign AI Index)",
         "budget": "Hlášený rozpočet projektu",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Datová sada Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "V PROVOZU",
@@ -3887,7 +3888,11 @@
         "publicPrivate": "Veřejný/soukromý"
       },
       "attributionSovereign": "Údaje: CNAS Sovereign AI Index",
-      "attributionBoth": "Data: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "Data: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "Data: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "attributionAll": "Data: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

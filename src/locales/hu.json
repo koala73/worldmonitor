@@ -3877,7 +3877,8 @@
         "freshness": "Az adatkészlet mentett pillanatképe. A jelenlegi állapot és a műszaki adatok megváltozhattak.",
         "leadSponsor": "Vezető szponzor (Sovereign AI Index)",
         "budget": "Bejelentett projektköltségvetés",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers adatkészlet"
       },
       "status": {
         "existing": "MŰKÖDIK",
@@ -3906,7 +3907,11 @@
         "publicPrivate": "Állami/magán"
       },
       "attributionSovereign": "Adatok: CNAS Sovereign AI Index",
-      "attributionBoth": "Adatok: Epoch AI GPU fürtök, CNAS Sovereign AI Index"
+      "attributionBoth": "Adatok: Epoch AI GPU fürtök, CNAS Sovereign AI Index",
+      "attributionFrontier": "Adatok: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "Adatok: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "Adatok: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "attributionAll": "Adatok: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

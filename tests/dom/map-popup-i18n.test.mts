@@ -250,6 +250,22 @@ describe('datacenter details', () => {
     expect(document.querySelector('.popup-attribution')?.textContent).toBe(en.popups.datacenter.attributionBoth);
   });
 
+  // Epoch AI Frontier Data Centers campuses (`edc-*`) link and credit that dataset, not GPU Clusters.
+  const frontier: AIDataCenter = {
+    id: 'edc-test', name: 'Test Campus', owner: 'Google (speculative)', country: 'United States of America', lat: 41.03, lon: -85.05,
+    status: 'existing', chipType: 'TPU v7', powerMW: 233, powerBasis: 'estimated', locationPrecision: 'site',
+    description: 'Epoch AI estimates 173 MW of IT power in use as of November 2026.',
+  };
+
+  it('credits and links the Frontier Data Centers dataset on a campus row', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: frontier, x: 10, y: 10 });
+    const links = [...document.querySelectorAll('.datacenter-details a')].map((a) => (a as HTMLAnchorElement).href);
+    expect(links).toEqual(['https://epoch.ai/data/ai-data-centers']);
+    expect(document.querySelector('.datacenter-details')?.textContent).toContain(en.popups.datacenter.details.datasetFrontier);
+    expect(document.querySelector('.popup-attribution')?.textContent).toBe(en.popups.datacenter.attributionFrontier);
+  });
+
   it.each([
     ['minimum', '≥4,000'], ['maximum', '≤4,000'], ['estimated', '~4,000'], [undefined, '4,000'],
   ] as const)('marks a %s chip count', async (chipCountBasis, shown) => {
@@ -298,6 +314,10 @@ describe('datacenter details', () => {
       expect(cluster([{ ...dc, sovereignAiIndex: true }, { ...dc, id: 'dc-56' }]).attribution).toBe(en.popups.datacenter.attributionBoth);
       expect(cluster([dc, { ...dc, id: 'dc-56' }]).attribution).toBe(en.popups.datacenter.attribution);
       expect(cluster([helios, gaia]).attribution).toBe(en.popups.datacenter.attributionSovereign);
+      expect(cluster([frontier, { ...frontier, id: 'edc-2' }]).attribution).toBe(en.popups.datacenter.attributionFrontier);
+      expect(cluster([frontier, dc]).attribution).toBe(en.popups.datacenter.attributionFrontierClusters);
+      expect(cluster([frontier, helios]).attribution).toBe(en.popups.datacenter.attributionFrontierSovereign);
+      expect(cluster([frontier, dc, helios]).attribution).toBe(en.popups.datacenter.attributionAll);
     });
 
     it('marks a total that includes a lower bound or an unreported count as a lower bound', async () => {

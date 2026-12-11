@@ -3866,7 +3866,8 @@
         "freshness": "Сохранённый снимок набора данных. Текущий статус и характеристики могли измениться.",
         "leadSponsor": "Основной спонсор (Sovereign AI Index)",
         "budget": "Объявленный бюджет проекта",
-        "sovereignIndex": "Индекс суверенного ИИ CNAS"
+        "sovereignIndex": "Индекс суверенного ИИ CNAS",
+        "datasetFrontier": "Набор данных Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "В ЭКСПЛУАТАЦИИ",
@@ -3895,7 +3896,11 @@
         "publicPrivate": "Государственно-частный"
       },
       "attributionSovereign": "Данные: CNAS Sovereign AI Index",
-      "attributionBoth": "Данные: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "Данные: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Данные: Epoch AI Frontier Data Centers",
+      "attributionFrontierClusters": "Данные: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "Данные: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "attributionAll": "Данные: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {
