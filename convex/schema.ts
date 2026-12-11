@@ -1099,11 +1099,13 @@ export default defineSchema({
     html: v.string(),
     headers: v.optional(v.record(v.string(), v.string())),
     purpose: v.union(v.literal("transactional"), v.literal("marketing")),
+    generation: v.number(),
     createdAt: v.number(),
+    lastAttemptAt: v.number(),
   })
     .index("by_sub_step_episode", ["dodoSubscriptionId", "step", "episodeAt"])
     .index("by_userId", ["userId"])
-    .index("by_createdAt", ["createdAt"]),
+    .index("by_lastAttemptAt", ["lastAttemptAt"]),
 
   entitlements: defineTable({
     userId: v.string(),

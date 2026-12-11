@@ -1790,7 +1790,7 @@ export const storeOrLoadDunningPayload = internalMutation({
     const now = Date.now();
     const expired = await ctx.db
       .query("dunningEmailPayloads")
-      .withIndex("by_createdAt", (q) => q.lt("createdAt", now - DUNNING_PAYLOAD_TTL_MS))
+      .withIndex("by_lastAttemptAt", (q) => q.lt("lastAttemptAt", now - DUNNING_PAYLOAD_TTL_MS))
       .take(DUNNING_PAYLOAD_PRUNE_BATCH);
     for (const row of expired) await ctx.db.delete(row._id);
 
@@ -1816,17 +1816,24 @@ export const storeOrLoadDunningPayload = internalMutation({
       .first();
     if (existing) {
       if (existing.to.toLowerCase() !== args.payload.to.toLowerCase()) {
+        const nextGen = existing.generation + 1;
         const replacement: StoredDunningPayload = {
           ...args.payload,
-          idempotencyKey: `${args.payload.idempotencyKey}/fallback`,
+          idempotencyKey: `${args.payload.idempotencyKey}/fallback/${nextGen}`,
         };
-        await ctx.db.patch(existing._id, {
-          ...replacement,
+        await ctx.db.replace(existing._id, {
           userId: args.userId,
-          createdAt: now,
+          dodoSubscriptionId: args.dodoSubscriptionId,
+          step: args.step,
+          episodeAt: args.episodeAt,
+          ...replacement,
+          generation: nextGen,
+          createdAt: existing.createdAt,
+          lastAttemptAt: now,
         });
         return { alreadySent: false, payload: replacement };
       }
+      await ctx.db.patch(existing._id, { lastAttemptAt: now });
       return {
         alreadySent: false,
         payload: {
@@ -1849,7 +1856,9 @@ export const storeOrLoadDunningPayload = internalMutation({
       step: args.step,
       episodeAt: args.episodeAt,
       ...args.payload,
+      generation: 0,
       createdAt: now,
+      lastAttemptAt: now,
     });
     return { alreadySent: false, payload: args.payload };
   },
@@ -2593,7 +2602,7 @@ export const runDunningScan = internalMutation({
     const now = Date.now();
     const expiredPayloads = await ctx.db
       .query("dunningEmailPayloads")
-      .withIndex("by_createdAt", (q) => q.lt("createdAt", now - DUNNING_PAYLOAD_TTL_MS))
+      .withIndex("by_lastAttemptAt", (q) => q.lt("lastAttemptAt", now - DUNNING_PAYLOAD_TTL_MS))
       .take(DUNNING_PAYLOAD_PRUNE_BATCH);
     for (const row of expiredPayloads) await ctx.db.delete(row._id);
 

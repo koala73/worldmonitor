@@ -618,7 +618,9 @@ const PERSONAL_ROW_SEEDERS: Record<
     subject: "Payment failed",
     html: "<p>Update your payment method</p>",
     purpose: "transactional",
+    generation: 0,
     createdAt: now,
+    lastAttemptAt: now,
   }),
 };
 
