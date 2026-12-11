@@ -27,6 +27,14 @@ function okResponse(text = 'answer') {
   }), { status: 200, headers: { 'content-type': 'application/json' } });
 }
 
+function anthropicResponse(text = 'answer') {
+  return new Response(JSON.stringify({
+    id: 'msg_1', type: 'message', role: 'assistant', model: 'claude',
+    content: [{ type: 'text', text }], stop_reason: 'end_turn', stop_sequence: null,
+    usage: { input_tokens: 3, output_tokens: 2 },
+  }), { status: 200, headers: { 'content-type': 'application/json' } });
+}
+
 /** Each fetch call takes the next outcome: an Error is thrown, a Response returned. */
 function stubFetch(outcomes) {
   const calls = [];
@@ -111,6 +119,53 @@ describe('llm-chain network retry', () => {
     const out = await callLLM('sys', 'user', OPTS);
     assert.equal(out, null);
     assert.equal(calls.length, 1);
+  });
+
+  it('does not retry a connection timeout', async () => {
+    // Undici wraps a connect timeout in the same TypeError('fetch failed').
+    const calls = stubFetch([networkError('UND_ERR_CONNECT_TIMEOUT'), () => okResponse()]);
+    const out = await callLLM('sys', 'user', OPTS);
+    assert.equal(out, null);
+    assert.equal(calls.length, 1);
+  });
+
+  it('retries an Anthropic SDK connection error', async () => {
+    // The SDK wraps the fetch failure in APIConnectionError, whose `name` is
+    // plain 'Error', so only class identity recognises it.
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
+    const calls = stubFetch([networkError('ECONNRESET'), () => anthropicResponse('anthropic recovered')]);
+    const out = await callLLM('sys', 'user', { allowedProviders: ['anthropic'], networkRetryDelaysMs: [1] });
+    assert.equal(out, 'anthropic recovered');
+    assert.equal(calls.length, 2);
+  });
+
+  it('does not retry an Anthropic SDK connection timeout', async () => {
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
+    const calls = stubFetch([networkError('UND_ERR_CONNECT_TIMEOUT'), () => anthropicResponse()]);
+    const out = await callLLM('sys', 'user', { allowedProviders: ['anthropic'], networkRetryDelaysMs: [1] });
+    assert.equal(out, null);
+    assert.equal(calls.length, 1);
+  });
+
+  it('records the deadline when a retry wait ends after it', async () => {
+    // A busy event loop can wake the retry timer after deadlineAt.
+    const deadlineAt = Date.now() + 200;
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...rest) => realSetTimeout(fn, ms === 50 ? 260 : ms, ...rest);
+    const calls = stubFetch([networkError('ECONNRESET'), () => okResponse()]);
+    const attempts = [];
+    let out;
+    try {
+      out = await callLLM('sys', 'user', {
+        allowedProviders: ['openrouter', 'openrouter-free'], networkRetryDelaysMs: [50], deadlineAt,
+        onAttempt: (a) => attempts.push(a),
+      });
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+    assert.equal(out, null);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(attempts, [{ provider: 'openrouter', ok: false, reason: 'deadline' }]);
   });
 
   it('does not wait past deadlineAt', async () => {

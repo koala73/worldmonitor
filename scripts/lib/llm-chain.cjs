@@ -56,6 +56,12 @@ async function callAnthropic({ apiKey, model, systemPrompt, userPrompt, maxToken
     // The chain cannot see this cap, so tell it the deadline cut the request.
     // The SDK reports the abort as APIUserAbortError, not as a timeout.
     if (signal.aborted && requestTimeout === left && err && typeof err === 'object') err.cutAtDeadline = true;
+    // The SDK's error classes leave `name` as 'Error', so the chain, which
+    // never loads the SDK, cannot tell a connection failure from the rest.
+    // The timeout class extends the connection class.
+    if (err instanceof Anthropic.APIConnectionError && !(err instanceof Anthropic.APIConnectionTimeoutError)) {
+      err.noResponse = true;
+    }
     throw err;
   }
   const text = response.stop_reason === 'refusal'
@@ -136,12 +142,25 @@ const LLM_PROVIDERS = [
   },
 ];
 
+// The system error codes on an error's `cause` chain.
+function causeCodes(err) {
+  const codes = [];
+  let cause = err?.cause;
+  for (let depth = 0; cause && typeof cause === 'object' && depth < 4; depth++) {
+    if (typeof cause.code === 'string') codes.push(cause.code);
+    cause = cause.cause;
+  }
+  return codes;
+}
+
 // A request that got no HTTP response at all: DNS, refused, reset,
 // unreachable. Undici reports it as TypeError('fetch failed') with the system
-// error on `cause`; the Anthropic SDK wraps that in APIConnectionError.
+// error on `cause`; callAnthropic marks the SDK's APIConnectionError. A
+// connect timeout arrives in the same wrapper, and timeouts are not retried.
 function isNetworkError(err) {
   if (!err || typeof err !== 'object') return false;
-  if (err.name === 'APIConnectionError') return true;
+  if (causeCodes(err).includes('UND_ERR_CONNECT_TIMEOUT')) return false;
+  if (err.noResponse === true) return true;
   return err instanceof TypeError && err.message === 'fetch failed';
 }
 
@@ -178,7 +197,8 @@ function networkErrorDetail(err) {
  *   providers (anthropic) as structured output. OpenAI-compatible attempts take theirs from `extraBody`.
  * @param {number[]} [opts.networkRetryDelaysMs] - Waits before retrying the same provider when an
  *   attempt gets no HTTP response (DNS, refused, reset). One retry per entry; none by default.
- *   HTTP errors, timeouts and bad replies are never retried, and no wait runs past `deadlineAt`.
+ *   HTTP errors, timeouts (connect timeouts included) and bad replies are never retried. A wait
+ *   that ends past `deadlineAt` records the attempt as `deadline`.
  * @param {string} [opts.stage] - llm_call telemetry surface tag (#4944 U5)
  * @param {(attempt: { provider: string, ok: boolean, reason?: string }) => void} [opts.onAttempt] - Called
  *   after each provider attempt; a failed one carries the telemetry reason (`http_402`, `timeout`, ...).
@@ -239,6 +259,8 @@ async function callLLM(systemPrompt, userPrompt, opts = {}) {
           console.warn(`[llm-chain] ${provider.name} network error${networkErrorDetail(err)}, retry ${retry + 1}/${networkRetryDelaysMs.length} in ${delay}ms`);
           await new Promise((resolve) => setTimeout(resolve, delay));
           leftMs = Number.isFinite(deadlineAt) ? deadlineAt - Date.now() : Infinity;
+          // A busy event loop can wake the timer after the deadline.
+          if (leftMs <= 0) throw Object.assign(err, { cutAtDeadline: true });
           timeout = Math.min(timeoutMs ?? provider.timeout, leftMs);
         }
       }
