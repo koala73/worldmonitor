@@ -23,6 +23,7 @@ import { HS2RingChart } from '@/utils/hs2-ring-chart';
 import type { GetChokepointStatusResponse, TransitDayCount } from '@/services/supply-chain';
 import { fetchChokepointHistory } from '@/services/supply-chain';
 import { t, getCurrentLanguageTag, getLocale } from '@/services/i18n';
+import { chipCountPrefix, chipTotalBasis, chipTotalPrefix, datacenterAttributionKey, formatCompactChips, datacenterClusterAttributionKey, formatDatacenterPower, formatUsdAmount, isEpochDatacenter, SOVEREIGN_AI_INDEX_URL } from './datacenter-popup-format';
 import type { ReservoirLevel } from '@/services/climate';
 import {
   RESERVOIR_PROCESSING_URL,
@@ -272,6 +273,10 @@ interface DatacenterClusterData {
   country: string;
   count?: number;
   totalChips?: number;
+  /** With `totalChips` from a map cluster: members with no count, a lower bound, and an upper bound or estimate. */
+  chipUnknownCount?: number;
+  chipLowerBoundCount?: number;
+  chipApproximateCount?: number;
   totalPowerMW?: number;
   existingCount?: number;
   plannedCount?: number;
@@ -326,6 +331,7 @@ function weatherSourceUrl(raw: string | undefined): URL | null {
     return null;
   }
 }
+
 
 export class MapPopup {
   private container: HTMLElement;
@@ -2934,11 +2940,6 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
       'decommissioned': t('popups.datacenter.status.decommissioned'),
     };
 
-    const formatNumber = (n: number) => {
-      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-      if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
-      return n.toString();
-    };
 
     return `
       <div class="popup-header datacenter ${dc.status}">
@@ -2951,7 +2952,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.gpuChipCount')}</span>
-            <span class="stat-value">${formatNumber(dc.chipCount)}</span>
+            <span class="stat-value">${dc.chipCount != null ? formatCompactChips(dc.chipCount, chipCountPrefix(dc)) : t('popups.unknown')}</span>
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.chipType')}</span>
@@ -2960,7 +2961,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
           ${dc.powerMW != null ? `
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.power')}</span>
-            <span class="stat-value">${dc.powerMW.toFixed(0)} MW</span>
+            <span class="stat-value">${formatDatacenterPower(dc.powerMW)}</span>
           </div>
           ` : ''}
           ${dc.sector ? `
@@ -2972,7 +2973,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         </div>
         ${dc.note ? `<p class="popup-description">${escapeHtml(dc.note)}</p>` : ''}
         ${this.renderDatacenterDetails(dc)}
-        <div class="popup-attribution">${t('popups.datacenter.attribution')}</div>
+        <div class="popup-attribution">${t(datacenterAttributionKey(dc))}</div>
       </div>
     `;
   }
@@ -2990,18 +2991,21 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         ${dc.description ? `<p>${escapeHtml(dc.description)}</p>` : ''}
         <dl>
           ${row(label('owner'), dc.owner)}
-          ${row(t('popups.datacenter.gpuChipCount'), number(dc.chipCount))}
+          ${row(t('popups.datacenter.gpuChipCount'), dc.chipCount != null ? `${chipCountPrefix(dc)}${number(dc.chipCount)}` : unknown)}
           ${row(t('popups.datacenter.chipType'), dc.chipType || unknown)}
-          ${row(label('power'), dc.powerMW != null ? `${number(dc.powerMW)} MW` : unknown)}
+          ${row(label('power'), dc.powerMW != null ? formatDatacenterPower(dc.powerMW, { precise: true }) : unknown)}
           ${row(label('powerBasis'), dc.powerBasis ? label(dc.powerBasis) : unknown)}
           ${row(label('location'), dc.locationPrecision ? label(dc.locationPrecision) : label('locationUnknown'))}
           ${row(label('firstOperationalDate'), dc.firstOperationalDate || unknown)}
           ${row(label('sourceDate'), dc.sourceDate || unknown)}
           ${row(label('metadataReviewedAt'), dc.metadataReviewedAt || unknown)}
+          ${dc.leadSponsor ? row(label('leadSponsor'), dc.leadSponsor) : ''}
+          ${dc.budgetUsd != null ? row(label('budget'), formatUsdAmount(dc.budgetUsd)) : ''}
         </dl>
         <p>${label('powerCaveat')}</p>
         <p>${label('freshness')}</p>
-        <a href="https://epoch.ai/data/gpu-clusters" target="_blank" rel="noopener noreferrer">${label('dataset')} ↗</a>
+        ${isEpochDatacenter(dc) ? `<a href="https://epoch.ai/data/gpu-clusters" target="_blank" rel="noopener noreferrer">${label('dataset')} ↗</a>` : ''}
+        ${dc.sovereignAiIndex ? `<a href="${SOVEREIGN_AI_INDEX_URL}" target="_blank" rel="noopener noreferrer">${label('sovereignIndex')} ↗</a>` : ''}
         ${sourceUrl ? `<a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${label('evidence')} ↗</a>` : ''}
       </details>
     `;
@@ -3009,23 +3013,22 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
 
   private renderDatacenterClusterPopup(data: DatacenterClusterData): string {
     const totalCount = data.count ?? data.items.length;
-    const totalChips = data.totalChips ?? data.items.reduce((sum, dc) => sum + dc.chipCount, 0);
+    const totalChips = data.totalChips ?? data.items.reduce((sum, dc) => sum + (dc.chipCount ?? 0), 0);
+    const chipBasis = data.totalChips != null && data.chipUnknownCount != null
+      ? { unknown: data.chipUnknownCount, lowerBound: data.chipLowerBoundCount ?? 0, approximate: data.chipApproximateCount ?? 0 }
+      : chipTotalBasis(data.items);
+    const chipPrefix = chipTotalPrefix(data.totalChips != null && data.chipUnknownCount != null ? totalCount : data.items.length, chipBasis);
     const totalPower = data.totalPowerMW ?? data.items.reduce((sum, dc) => sum + (dc.powerMW || 0), 0);
     const existingCount = data.existingCount ?? data.items.filter(dc => dc.status === 'existing').length;
     const plannedCount = data.plannedCount ?? data.items.filter(dc => dc.status === 'planned').length;
 
-    const formatNumber = (n: number) => {
-      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-      if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
-      return n.toString();
-    };
 
     const dcListHtml = data.items.slice(0, 8).map(dc => `
       <div class="cluster-item">
         <span class="cluster-item-icon">${dc.status === 'planned' ? '🔨' : '🖥️'}</span>
         <div class="cluster-item-info">
           <span class="cluster-item-name">${escapeHtml(dc.name.slice(0, 40))}${dc.name.length > 40 ? '...' : ''}</span>
-          <span class="cluster-item-detail">${escapeHtml(dc.owner)} • ${formatNumber(dc.chipCount)} ${t('popups.datacenter.chips')}</span>
+          <span class="cluster-item-detail">${escapeHtml(dc.owner)}${dc.chipCount != null ? ` • ${formatCompactChips(dc.chipCount, chipCountPrefix(dc))} ${t('popups.datacenter.chips')}` : ''}</span>
         </div>
       </div>
     `).join('');
@@ -3041,12 +3044,12 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.cluster.totalChips')}</span>
-            <span class="stat-value">${formatNumber(totalChips)}</span>
+            <span class="stat-value">${chipPrefix === null ? t('popups.unknown') : formatCompactChips(totalChips, chipPrefix)}</span>
           </div>
           ${totalPower > 0 ? `
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.cluster.totalPower')}</span>
-            <span class="stat-value">${totalPower.toFixed(0)} MW</span>
+            <span class="stat-value">${formatDatacenterPower(totalPower)}</span>
           </div>
           ` : ''}
           <div class="popup-stat">
@@ -3063,7 +3066,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         </div>
         ${totalCount > 8 ? `<p class="popup-more">${t('popups.datacenter.cluster.moreDataCenters', { count: String(Math.max(0, totalCount - 8)) })}</p>` : ''}
         ${data.sampled ? `<p class="popup-more">${t('popups.datacenter.cluster.sampledSites', { count: String(data.items.length) })}</p>` : ''}
-        <div class="popup-attribution">${t('popups.datacenter.attribution')}</div>
+        <div class="popup-attribution">${t(datacenterClusterAttributionKey(data.items))}</div>
       </div>
     `;
   }

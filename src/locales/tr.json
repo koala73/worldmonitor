@@ -3805,7 +3805,10 @@
         "sourceDate": "Kaynağın yayın tarihi",
         "metadataReviewedAt": "Üst verilerin kontrol tarihi",
         "firstOperationalDate": "İlk işletime alınma tarihi (veri kümesi)",
-        "freshness": "Veri kümesinin kaydedilmiş anlık görüntüsü. Mevcut durum ve teknik özellikler değişmiş olabilir."
+        "freshness": "Veri kümesinin kaydedilmiş anlık görüntüsü. Mevcut durum ve teknik özellikler değişmiş olabilir.",
+        "leadSponsor": "Ana sponsor (Sovereign AI Index)",
+        "budget": "Rapor edilen proje bütçesi",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "FAAL",
@@ -3832,7 +3835,9 @@
         "private": "Özel",
         "public": "Kamu",
         "publicPrivate": "Kamu/Özel"
-      }
+      },
+      "attributionSovereign": "Veri: CNAS Sovereign AI Index",
+      "attributionBoth": "Veri: Epoch AI GPU Kümeleri, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

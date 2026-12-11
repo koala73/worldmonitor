@@ -3826,7 +3826,10 @@
         "sourceDate": "Date de publication de la source",
         "metadataReviewedAt": "Métadonnées vérifiées",
         "firstOperationalDate": "Date de première mise en service (jeu de données)",
-        "freshness": "Instantané enregistré du jeu de données. L’état et les caractéristiques actuels peuvent avoir changé."
+        "freshness": "Instantané enregistré du jeu de données. L’état et les caractéristiques actuels peuvent avoir changé.",
+        "leadSponsor": "Sponsor principal (Sovereign AI Index)",
+        "budget": "Budget de projet signalé",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "OPÉRATIONNEL",
@@ -3853,7 +3856,9 @@
         "private": "Privé",
         "public": "Public",
         "publicPrivate": "Public/Privé"
-      }
+      },
+      "attributionSovereign": "Données : CNAS Sovereign AI Index",
+      "attributionBoth": "Données : clusters GPU Epoch AI, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

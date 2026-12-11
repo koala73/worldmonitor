@@ -3834,7 +3834,10 @@
         "sourceDate": "Data publicării sursei",
         "metadataReviewedAt": "Metadate verificate",
         "firstOperationalDate": "Data primei puneri în funcțiune (set de date)",
-        "freshness": "Instantaneu salvat al setului de date. Starea și specificațiile actuale se pot fi schimbat."
+        "freshness": "Instantaneu salvat al setului de date. Starea și specificațiile actuale se pot fi schimbat.",
+        "leadSponsor": "Sponsor principal (Sovereign AI Index)",
+        "budget": "Bugetul raportat al proiectului",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "OPERAȚIONAL",
@@ -3861,7 +3864,9 @@
         "private": "Privat",
         "public": "Public",
         "publicPrivate": "Public/Privat"
-      }
+      },
+      "attributionSovereign": "Date: CNAS Sovereign AI Index",
+      "attributionBoth": "Date: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

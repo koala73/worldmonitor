@@ -3805,7 +3805,10 @@
         "sourceDate": "Ημερομηνία δημοσίευσης πηγής",
         "metadataReviewedAt": "Έλεγχος μεταδεδομένων",
         "firstOperationalDate": "Ημερομηνία πρώτης λειτουργίας (σύνολο δεδομένων)",
-        "freshness": "Αποθηκευμένο στιγμιότυπο δεδομένων. Η τρέχουσα κατάσταση και οι προδιαγραφές ενδέχεται να έχουν αλλάξει."
+        "freshness": "Αποθηκευμένο στιγμιότυπο δεδομένων. Η τρέχουσα κατάσταση και οι προδιαγραφές ενδέχεται να έχουν αλλάξει.",
+        "leadSponsor": "Κύριος χορηγός (Sovereign AI Index)",
+        "budget": "Αναφερόμενος προϋπολογισμός έργου",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "ΛΕΙΤΟΥΡΓΙΚΟ",
@@ -3832,7 +3835,9 @@
         "private": "Ιδιωτικό",
         "public": "Δημόσιο",
         "publicPrivate": "Δημόσιο/Ιδιωτικό"
-      }
+      },
+      "attributionSovereign": "Δεδομένα: CNAS Sovereign AI Index",
+      "attributionBoth": "Δεδομένα: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

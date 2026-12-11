@@ -219,6 +219,111 @@ describe('datacenter details', () => {
     expect(details.textContent).toContain('2024-04-19');
   });
 
+  // Sovereign AI Index rows: no chip count is a real state, bounds keep their qualifier,
+  // research systems read in kW, and the popup credits the source the row came from.
+  const sovereign: AIDataCenter = {
+    id: 'sai-test', name: 'Test AI Factory', owner: 'EuroHPC JU', country: 'Spain', lat: 42.88, lon: -8.55,
+    status: 'planned', chipType: '', sovereignAiIndex: true, leadSponsor: 'Ministry of Science; EuroHPC JU',
+    budgetUsd: 97_100_000, sourceUrl: 'https://www.eurohpc-ju.europa.eu/', locationPrecision: 'site',
+  };
+
+  it('renders an index-only site without a chip count and credits CNAS, not Epoch', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: sovereign, x: 10, y: 10 });
+    const body = document.querySelector('.popup-body')!;
+    const details = body.querySelector('.datacenter-details')!;
+    expect(body.querySelector('.popup-stat .stat-value')?.textContent).toBe(en.popups.unknown);
+    expect(details.textContent).not.toMatch(/NaN|undefined/);
+    expect(details.textContent).toContain('Ministry of Science; EuroHPC JU');
+    expect(details.textContent).toContain('$97.1M');
+    const links = [...details.querySelectorAll('a')].map((a) => a.href);
+    expect(links).toContain('https://interactives.cnas.org/reports/sovereign-ai-index/');
+    expect(links).not.toContain('https://epoch.ai/data/gpu-clusters');
+    expect(body.querySelector('.popup-attribution')?.textContent).toBe(en.popups.datacenter.attributionSovereign);
+  });
+
+  it('credits both datasets on an Epoch row the index also lists', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...dc, sovereignAiIndex: true }, x: 10, y: 10 });
+    const links = [...document.querySelectorAll('.datacenter-details a')].map((a) => (a as HTMLAnchorElement).href);
+    expect(links).toEqual(expect.arrayContaining(['https://epoch.ai/data/gpu-clusters', 'https://interactives.cnas.org/reports/sovereign-ai-index/']));
+    expect(document.querySelector('.popup-attribution')?.textContent).toBe(en.popups.datacenter.attributionBoth);
+  });
+
+  it.each([
+    ['minimum', '≥4,000'], ['maximum', '≤4,000'], ['estimated', '~4,000'], [undefined, '4,000'],
+  ] as const)('marks a %s chip count', async (chipCountBasis, shown) => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...sovereign, chipCount: 4000, chipCountBasis }, x: 10, y: 10 });
+    expect(document.querySelector('.datacenter-details')?.textContent).toContain(shown);
+  });
+
+  it.each([
+    ['minimum', 1500, '≥1K'], ['maximum', 1450, '≤2K'], ['estimated', 1500, '~2K'], [undefined, 1500, '2K'],
+    ['minimum', 1_990_000, '≥1.9M'], ['maximum', 1_910_000, '≤2.0M'],
+  ] as const)('rounds a compact %s count of %d toward its bound (%s)', async (chipCountBasis, chipCount, shown) => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...sovereign, chipCount, chipCountBasis }, x: 10, y: 10 });
+    expect(document.querySelector('.popup-stat .stat-value')?.textContent).toBe(shown);
+    popup.show({ type: 'datacenterCluster', data: { items: [{ ...sovereign, chipCount, chipCountBasis }, { ...sovereign, id: 'sai-2', chipCount: 10 }], region: 'Spain', country: 'Spain' }, x: 10, y: 10 });
+    expect(document.querySelector('.cluster-item-detail')?.textContent).toContain(`${shown} ${en.popups.datacenter.chips}`);
+  });
+
+  it('shows sub-megawatt research systems in kW instead of rounding to 0 MW', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...sovereign, chipCount: 112, powerMW: 0.0366 }, x: 10, y: 10 });
+    const text = document.querySelector('.popup-body')!.textContent!;
+    expect(text).toContain('37 kW');
+    expect(text).not.toContain('0 MW');
+  });
+
+  it('keeps the stored power precision in expanded details and rounds only the summary', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...dc, powerMW: 7.124 }, x: 10, y: 10 });
+    expect(document.querySelector('.popup-stats')?.textContent).toContain('7.1 MW');
+    expect(document.querySelector('.datacenter-details')?.textContent).toContain('7.124 MW');
+  });
+
+  describe('cluster', () => {
+    const cluster = (items: AIDataCenter[], extra: Record<string, unknown> = {}) => {
+      popup.show({ type: 'datacenterCluster', data: { items, region: 'Poland', country: 'Poland', ...extra }, x: 10, y: 10 });
+      const body = document.querySelector('.popup-body')!;
+      return { total: body.querySelector('.popup-stat .stat-value')!.textContent, attribution: body.querySelector('.popup-attribution')!.textContent };
+    };
+    const helios: AIDataCenter = { ...sovereign, id: 'sai-helios', chipCount: 464 };
+    const gaia: AIDataCenter = { ...sovereign, id: 'sai-gaia', chipCount: 1000, chipCountBasis: 'minimum' };
+
+    it('credits CNAS when Epoch rows in the group are also in the index', async () => {
+      await useLanguage('en');
+      expect(cluster([{ ...dc, sovereignAiIndex: true }, { ...dc, id: 'dc-56' }]).attribution).toBe(en.popups.datacenter.attributionBoth);
+      expect(cluster([dc, { ...dc, id: 'dc-56' }]).attribution).toBe(en.popups.datacenter.attribution);
+      expect(cluster([helios, gaia]).attribution).toBe(en.popups.datacenter.attributionSovereign);
+    });
+
+    it('marks a total that includes a lower bound or an unreported count as a lower bound', async () => {
+      await useLanguage('en');
+      expect(cluster([helios, gaia]).total).toBe('≥1K');
+      expect(cluster([helios, { ...sovereign, id: 'sai-none' }]).total).toBe('≥464');
+      expect(cluster([helios, { ...helios, id: 'sai-h2' }]).total).toBe('928');
+      // A lower bound rounds down: 4,728 guaranteed reads ≥4K, never ≥5K.
+      expect(cluster([{ ...helios, chipCount: 4088 }, { ...helios, id: 'sai-h2', chipCount: 640 }, { ...sovereign, id: 'sai-none' }]).total).toBe('≥4K');
+      expect(cluster([], { count: 2, totalChips: 1_990_000, chipUnknownCount: 1, chipLowerBoundCount: 0, chipApproximateCount: 0 }).total).toBe('≥1.9M');
+    });
+
+    it('marks a total that includes an upper bound or an estimate as approximate', async () => {
+      await useLanguage('en');
+      expect(cluster([helios, { ...gaia, chipCountBasis: 'maximum' }]).total).toBe('~1K');
+      expect(cluster([helios, { ...gaia, chipCountBasis: 'estimated' }]).total).toBe('~1K');
+    });
+
+    it('shows an unknown total when no member reports a count, including map clusters that pass their own sums', async () => {
+      await useLanguage('en');
+      expect(cluster([{ ...sovereign, id: 'a' }, { ...sovereign, id: 'b' }]).total).toBe(en.popups.unknown);
+      expect(cluster([], { count: 2, totalChips: 0, chipUnknownCount: 2, chipLowerBoundCount: 0, chipApproximateCount: 0 }).total).toBe(en.popups.unknown);
+      expect(cluster([], { count: 3, totalChips: 1464, chipUnknownCount: 1, chipLowerBoundCount: 1, chipApproximateCount: 0 }).total).toBe('≥1K');
+    });
+  });
+
   it('shows missing power as unknown and preserves a zero value', async () => {
     await useLanguage('en');
     for (const powerMW of [undefined, 0]) {

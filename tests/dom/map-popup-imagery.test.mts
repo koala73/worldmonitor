@@ -196,6 +196,20 @@ describe('next-pass stat', () => {
     expect(labels).toEqual([en.orbitalWatch.popup.latest]);
   });
 
+  it('asks for the latest optical image of a datacenter pinned to its site, and gives none to a city, region or unpinned point', () => {
+    const dc = { id: 'sai-x', name: 'X', lat: 50.9, lon: 6.4 };
+    expect(imageryTargetFor('datacenter', { ...dc, locationPrecision: 'site' })).toEqual({ kind: 'point', point: { lat: 50.9, lon: 6.4 }, optical: true, preferredProfiles: ['sentinel-2', 'landsat'] });
+    for (const locationPrecision of ['city', 'region', 'country', undefined]) {
+      expect(imageryTargetFor('datacenter', { ...dc, locationPrecision })).toBeNull();
+    }
+    expect(imageryTargetFor('datacenter', { ...dc, lat: Number.NaN, locationPrecision: 'site' })).toBeNull();
+  });
+
+  it('shows the next pass on a site-pinned datacenter', async () => {
+    const labels = await statLabels('datacenter', { id: 'sai-x', lat: 50.9, lon: 6.4, locationPrecision: 'site' });
+    expect(labels).toEqual([en.orbitalWatch.popup.latest, en.orbitalWatch.popup.nextPass]);
+  });
+
   it('stays in every other popup', async () => {
     const labels = await statLabels('base', { id: 'b1', lat: 10, lon: 20 });
     expect(labels).toEqual([en.orbitalWatch.popup.latest, en.orbitalWatch.popup.nextPass]);

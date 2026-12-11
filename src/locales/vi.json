@@ -3776,7 +3776,10 @@
         "sourceDate": "Ngày xuất bản nguồn",
         "metadataReviewedAt": "Ngày kiểm tra siêu dữ liệu",
         "firstOperationalDate": "Ngày vận hành đầu tiên (bộ dữ liệu)",
-        "freshness": "Ảnh chụp bộ dữ liệu đã lưu. Trạng thái và thông số hiện tại có thể đã thay đổi."
+        "freshness": "Ảnh chụp bộ dữ liệu đã lưu. Trạng thái và thông số hiện tại có thể đã thay đổi.",
+        "leadSponsor": "Nhà tài trợ chính (Chỉ số AI Chủ quyền)",
+        "budget": "Ngân sách dự án được công bố",
+        "sovereignIndex": "Chỉ số AI Chủ quyền CNAS"
       },
       "status": {
         "existing": "ĐANG VẬN HÀNH",
@@ -3803,7 +3806,9 @@
         "private": "Tư nhân",
         "public": "Công",
         "publicPrivate": "Công/Tư"
-      }
+      },
+      "attributionSovereign": "Dữ liệu: Chỉ số AI Chủ quyền CNAS",
+      "attributionBoth": "Dữ liệu: Epoch AI GPU Clusters, Chỉ số AI Chủ quyền CNAS"
     },
     "startupHub": {
       "tiers": {

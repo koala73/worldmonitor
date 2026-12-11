@@ -1958,7 +1958,11 @@ export class DeckGLMap {
       properties: {
         index: i,
         country: dc.country,
-        chipCount: dc.chipCount,
+        chipCount: dc.chipCount ?? 0,
+        // A cluster's total is a lower bound or an estimate when a member has no count or a bounded one.
+        chipUnknown: dc.chipCount == null ? 1 : 0,
+        chipLowerBound: dc.chipCount != null && dc.chipCountBasis === 'minimum' ? 1 : 0,
+        chipApproximate: dc.chipCount != null && (dc.chipCountBasis === 'maximum' || dc.chipCountBasis === 'estimated') ? 1 : 0,
         powerMW: dc.powerMW ?? 0,
         status: dc.status,
       },
@@ -1970,12 +1974,18 @@ export class DeckGLMap {
         index: Number(props.index ?? 0),
         country: String(props.country ?? ''),
         totalChips: Number(props.chipCount ?? 0) || 0,
+        chipUnknownCount: Number(props.chipUnknown ?? 0),
+        chipLowerBoundCount: Number(props.chipLowerBound ?? 0),
+        chipApproximateCount: Number(props.chipApproximate ?? 0),
         totalPowerMW: Number(props.powerMW ?? 0) || 0,
         existingCount: props.status === 'existing' ? 1 : 0,
         plannedCount: props.status === 'planned' ? 1 : 0,
       }),
       reduce: (acc: Record<string, unknown>, props: Record<string, unknown>) => {
         acc.totalChips = Number(acc.totalChips ?? 0) + Number(props.totalChips ?? 0);
+        acc.chipUnknownCount = Number(acc.chipUnknownCount ?? 0) + Number(props.chipUnknownCount ?? 0);
+        acc.chipLowerBoundCount = Number(acc.chipLowerBoundCount ?? 0) + Number(props.chipLowerBoundCount ?? 0);
+        acc.chipApproximateCount = Number(acc.chipApproximateCount ?? 0) + Number(props.chipApproximateCount ?? 0);
         acc.totalPowerMW = Number(acc.totalPowerMW ?? 0) + Number(props.totalPowerMW ?? 0);
         acc.existingCount = Number(acc.existingCount ?? 0) + Number(props.existingCount ?? 0);
         acc.plannedCount = Number(acc.plannedCount ?? 0) + Number(props.plannedCount ?? 0);
@@ -2160,6 +2170,9 @@ export class DeckGLMap {
             region: String(props.country ?? ''),
             country: String(props.country ?? ''),
             totalChips,
+            chipUnknownCount: Number(props.chipUnknownCount ?? 0),
+            chipLowerBoundCount: Number(props.chipLowerBoundCount ?? 0),
+            chipApproximateCount: Number(props.chipApproximateCount ?? 0),
             totalPowerMW,
             majorityExisting: existingCount >= Math.max(1, clusterCount / 2),
             existingCount,
@@ -2171,7 +2184,10 @@ export class DeckGLMap {
         return {
           id: `dp-${f.properties.index}`, _kind: 'leaf' as const, lat: item.lat, lon: item.lon,
           count: 1, items: [item], region: item.country, country: item.country,
-          totalChips: item.chipCount, totalPowerMW: item.powerMW ?? 0,
+          totalChips: item.chipCount ?? 0, totalPowerMW: item.powerMW ?? 0,
+          chipUnknownCount: item.chipCount == null ? 1 : 0,
+          chipLowerBoundCount: item.chipCount != null && item.chipCountBasis === 'minimum' ? 1 : 0,
+          chipApproximateCount: item.chipCount != null && (item.chipCountBasis === 'maximum' || item.chipCountBasis === 'estimated') ? 1 : 0,
           majorityExisting: item.status === 'existing',
           existingCount: item.status === 'existing' ? 1 : 0,
           plannedCount: item.status === 'planned' ? 1 : 0,
@@ -6272,6 +6288,9 @@ export class DeckGLMap {
             country: cluster.country,
             count: cluster.count,
             totalChips: cluster.totalChips,
+            chipUnknownCount: cluster.chipUnknownCount,
+            chipLowerBoundCount: cluster.chipLowerBoundCount,
+            chipApproximateCount: cluster.chipApproximateCount,
             totalPowerMW: cluster.totalPowerMW,
             existingCount: cluster.existingCount,
             plannedCount: cluster.plannedCount,

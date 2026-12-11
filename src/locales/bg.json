@@ -3805,7 +3805,10 @@
         "sourceDate": "Дата на публикуване на източника",
         "metadataReviewedAt": "Проверка на метаданните",
         "firstOperationalDate": "Дата на първо въвеждане в експлоатация (набор от данни)",
-        "freshness": "Запазено състояние на набора от данни. Текущият статус и спецификациите може да са променени."
+        "freshness": "Запазено състояние на набора от данни. Текущият статус и спецификациите може да са променени.",
+        "leadSponsor": "Водещ спонсор (Sovereign AI Index)",
+        "budget": "Докладван бюджет на проекта",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "ОПЕРАТИВЕН",
@@ -3832,7 +3835,9 @@
         "private": "Частен",
         "public": "Публичен",
         "publicPrivate": "Публично-частен"
-      }
+      },
+      "attributionSovereign": "Данни: CNAS Sovereign AI Index",
+      "attributionBoth": "Данни: Epoch AI GPU клъстери, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

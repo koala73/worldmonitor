@@ -3932,7 +3932,10 @@
         "sourceDate": "Дата публікації джерела",
         "metadataReviewedAt": "Дата перевірки метаданих",
         "firstOperationalDate": "Дата введення в експлуатацію (набір даних)",
-        "freshness": "Збережений знімок набору даних. Поточний стан і характеристики могли змінитися."
+        "freshness": "Збережений знімок набору даних. Поточний стан і характеристики могли змінитися.",
+        "leadSponsor": "Головний спонсор (Sovereign AI Index)",
+        "budget": "Задекларований бюджет проекту",
+        "sovereignIndex": "Індекс суверенного ШІ CNAS"
       },
       "status": {
         "existing": "ОПЕРАЦІЙНІ",
@@ -3959,7 +3962,9 @@
         "private": "Приватний",
         "public": "Державний",
         "publicPrivate": "Державно-приватний"
-      }
+      },
+      "attributionSovereign": "Дані: CNAS Sovereign AI Index",
+      "attributionBoth": "Дані: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

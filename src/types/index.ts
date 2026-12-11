@@ -804,7 +804,10 @@ export interface AIDataCenter {
   lon: number;
   status: 'existing' | 'planned' | 'decommissioned';
   chipType: string;
-  chipCount: number;
+  /** Omitted when no public source states an accelerator count. */
+  chipCount?: number;
+  /** How to read chipCount: a stated lower bound, an upper bound, or a derived estimate. Omitted = reported. */
+  chipCountBasis?: 'minimum' | 'maximum' | 'estimated';
   powerMW?: number;
   h100Equivalent?: number;
   sector?: string;
@@ -817,6 +820,12 @@ export interface AIDataCenter {
   firstOperationalDate?: string;
   locationPrecision?: 'site' | 'city' | 'region' | 'country';
   powerBasis?: 'reported' | 'estimated';
+  /** Listed in the CNAS Sovereign AI Index (government-backed or sovereign compute). */
+  sovereignAiIndex?: boolean;
+  /** Government bodies or state entities CNAS names as lead sponsors. */
+  leadSponsor?: string;
+  /** Project budget in US dollars as reported in the index; omitted when not stated for this project. */
+  budgetUsd?: number;
 }
 
 export interface InternetOutage {
@@ -1678,6 +1687,10 @@ export interface MapDatacenterCluster {
   region: string;
   country: string;
   totalChips: number;
+  /** Members with no chip count, with a lower bound, and with an upper bound or estimate, so the total keeps its qualifier. */
+  chipUnknownCount?: number;
+  chipLowerBoundCount?: number;
+  chipApproximateCount?: number;
   totalPowerMW: number;
   majorityExisting: boolean;
   existingCount?: number;

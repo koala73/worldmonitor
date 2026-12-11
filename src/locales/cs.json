@@ -3855,7 +3855,10 @@
         "sourceDate": "Datum zveřejnění zdroje",
         "metadataReviewedAt": "Kontrola metadat",
         "firstOperationalDate": "Datum prvního uvedení do provozu (datová sada)",
-        "freshness": "Uložený snímek datové sady. Aktuální stav a specifikace se mohly změnit."
+        "freshness": "Uložený snímek datové sady. Aktuální stav a specifikace se mohly změnit.",
+        "leadSponsor": "Hlavní sponzor (Sovereign AI Index)",
+        "budget": "Hlášený rozpočet projektu",
+        "sovereignIndex": "CNAS Sovereign AI Index"
       },
       "status": {
         "existing": "V PROVOZU",
@@ -3882,7 +3885,9 @@
         "private": "Soukromý",
         "public": "Veřejný",
         "publicPrivate": "Veřejný/soukromý"
-      }
+      },
+      "attributionSovereign": "Údaje: CNAS Sovereign AI Index",
+      "attributionBoth": "Data: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
     },
     "startupHub": {
       "tiers": {

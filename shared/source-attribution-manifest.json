@@ -7652,6 +7652,20 @@
       ]
     },
     {
+      "host": "interactives.cnas.org",
+      "provider": "interactives.cnas.org",
+      "kind": "structured",
+      "observed": true,
+      "license": "All rights reserved (CNAS site footer and Sovereign AI Index methodology memo v2.0, read 2026-12-11; no open data licence); the AI datacenter layer stores only facts (project names, sites, accelerator counts, power, sponsors, budgets), cites the primary source CNAS lists for each row, and copies no CNAS prose",
+      "attribution": "Credit the CNAS Sovereign AI Index and link to https://interactives.cnas.org/reports/sovereign-ai-index/; coordinates are geocoded from its location text.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "src/components/datacenter-popup-format.ts"
+        }
+      ]
+    },
+    {
       "host": "interfax.com",
       "provider": "Interfax",
       "kind": "feed",

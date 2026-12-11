@@ -91,8 +91,18 @@ setTrustedHtml(hotspot, trustedHtml('<div class="hotspot-marker high"></div>', "
 hotspot.addEventListener('click', (e) => {
   e.stopPropagation();
   const rect = app.getBoundingClientRect();
-  if (new URLSearchParams(window.location.search).has('datacenter')) {
-    popup.show({ type: 'datacenter', data: AI_DATA_CENTERS.find(dc => dc.id === 'dc-55')!,
+  const datacenterParam = new URLSearchParams(window.location.search).get('datacenter');
+  const clusterParam = new URLSearchParams(window.location.search).get('datacenterCluster');
+  if (clusterParam) {
+    // `?datacenterCluster=<id>,<id>` shows those rows as one cluster popup.
+    const items = clusterParam.split(',').map(id => AI_DATA_CENTERS.find(dc => dc.id === id)!).filter(Boolean);
+    popup.show({ type: 'datacenterCluster', data: { items, region: items[0]?.country ?? '', country: items[0]?.country ?? '' },
+      x: e.clientX - rect.left, y: e.clientY - rect.top });
+    return;
+  }
+  if (datacenterParam !== null) {
+    // `?datacenter` shows dc-55; `?datacenter=<id>` shows that row (e.g. a sai- index site).
+    popup.show({ type: 'datacenter', data: AI_DATA_CENTERS.find(dc => dc.id === (datacenterParam || 'dc-55'))!,
       x: e.clientX - rect.left, y: e.clientY - rect.top });
     return;
   }
