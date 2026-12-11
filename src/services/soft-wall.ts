@@ -107,6 +107,7 @@ export interface PendingCountryFollowIntent {
   countryCode: string;
   countryName: string;
   savedAt: number;
+  accountId?: string;
 }
 
 export interface PendingBeatFollowIntent {
@@ -329,6 +330,7 @@ function readFreshPendingFollow(stores?: SoftWallStores): PendingCountryFollowIn
           ? parsed.countryName.trim()
           : iso,
       savedAt,
+      ...(typeof parsed.accountId === 'string' && parsed.accountId ? { accountId: parsed.accountId } : {}),
     };
   } catch {
     safeRemove(session, PENDING_FOLLOW_KEY);
@@ -340,6 +342,22 @@ export function peekPendingCountryFollow(
   stores?: SoftWallStores,
 ): PendingCountryFollowIntent | null {
   return readFreshPendingFollow(stores);
+}
+
+export function claimPendingCountryFollow(
+  accountId: string,
+  stores?: SoftWallStores,
+): PendingCountryFollowIntent | null {
+  const intent = readFreshPendingFollow(stores);
+  if (!intent || intent.accountId === accountId) return intent;
+  const session = getSession(stores);
+  if (intent.accountId) {
+    safeRemove(session, PENDING_FOLLOW_KEY);
+    return null;
+  }
+  const claimed = { ...intent, accountId };
+  safeSet(session, PENDING_FOLLOW_KEY, JSON.stringify(claimed));
+  return claimed;
 }
 
 export function consumePendingCountryFollow(

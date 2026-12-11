@@ -1,4 +1,13 @@
-import { ConvexError } from "convex/values";
+import { ConvexError, v } from "convex/values";
+
+export const weeklyCountryEmailPayloadValidator = v.object({
+  to: v.string(),
+  from: v.string(),
+  subject: v.string(),
+  html: v.string(),
+  text: v.string(),
+  unsubscribeUrl: v.string(),
+});
 
 /** Only the authenticated identity or the server's Clerk lookup supplies proof. */
 export function requireVerifiedAccountEmail(requested: string | undefined, verifiedEmail: string | undefined): string {

@@ -25,6 +25,7 @@ import {
   consumeSoftWallAttribution,
   isSoftWallOnCooldown,
   peekPendingCountryFollow,
+  SOFT_WALL_INTENT_TTL_MS,
   recordSoftWallAttribution,
 } from '@/services/soft-wall';
 import { __setClerkInstanceForTests } from '@/services/clerk';
@@ -310,7 +311,7 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     const thirdBanner = sw3.element.querySelector('[data-soft-wall="country-brief-3rd"]')!;
     expect(thirdBanner).not.toBeNull();
     expect(followCta.textContent).toBe('Follow');
-    expect(followCta.getAttribute('aria-label')).toBe('Follow Ukraine: weekly shifts by email, free');
+    expect(followCta.getAttribute('aria-label')).toBe('Follow Ukraine: weekly updates by email, free');
     const followBar = sw3.element.querySelector('[data-soft-wall="country-brief-follow"]')!;
     expect(followBar.querySelector('.wm-follow-prompt-name')?.textContent).toBe('Ukraine');
     expect(followBar.querySelector('.wm-follow-prompt-tag')?.textContent).toBe('Free');
@@ -438,13 +439,15 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     controller.destroy();
   });
 
-  it('SoftWallController retries HANDOFF_PENDING follow, shows confirmation toast, and resets recovery on account switch', async () => {
+  it('schedules weekly country email after sign-in, retries handoff, and leaves the trial opt-in', async () => {
     const openDigestTrialConfirm = vi.fn();
     let calls = 0;
-    const addCountry = vi.fn(async () => {
+    const addCountry = vi.fn(async (_country: string, options?: { weeklyEmail?: true }) => {
       calls += 1;
       if (calls === 1) return { ok: false as const, reason: 'HANDOFF_PENDING' as const };
-      return { ok: true as const };
+      return options?.weeklyEmail
+        ? { ok: true as const, weeklyEmailScheduled: true as const }
+        : { ok: true as const };
     });
     let currentUser = { id: 'user-a', name: 'A', email: 'a@example.com', role: 'free' as const };
     const controller = new SoftWallController({
@@ -462,17 +465,20 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
       followAttemptWaitMs: 20,
     });
 
-    capturePendingCountryFollow('TW', 'Taiwan');
+    capturePendingCountryFollow('PT', 'Portugal');
     controller.handleAuthState({ user: currentUser, isPending: false });
-    await new Promise((r) => setTimeout(r, 60));
-    await flush();
-
+    const toast = await vi.waitFor(() => {
+      const element = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`);
+      expect(element).not.toBeNull();
+      return element!;
+    });
     expect(addCountry).toHaveBeenCalledTimes(2);
-    const toast = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)!;
-    expect(toast).not.toBeNull();
-    expect(toast.textContent).toContain('Following Taiwan');
+    expect(toast.textContent).toContain('Following Portugal');
+    expect(addCountry).toHaveBeenLastCalledWith('PT', { weeklyEmail: true });
+    expect(toast.textContent).toContain('Weekly email updates are scheduled');
+    expect(openDigestTrialConfirm).not.toHaveBeenCalled();
     toast.querySelector<HTMLButtonElement>('[data-action="start-trial"]')!.click();
-    expect(openDigestTrialConfirm).toHaveBeenCalledWith('user-a', 'TW', 'soft_wall');
+    expect(openDigestTrialConfirm).toHaveBeenCalledWith('user-a', 'PT', 'soft_wall');
 
     // Account switch dismisses any active toast and cleans up recovery state
     currentUser = { id: 'user-b', name: 'B', email: 'b@example.com', role: 'free' as const };
@@ -631,6 +637,61 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     expect(addCountry).toHaveBeenCalledTimes(1);
     expect(peekPendingCountryFollow()).toBeNull();
     expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).toBeNull();
+
+  it('retries a saved follow only by explicit action, including after the signup window', async () => {
+    const user = { id: 'user-a', name: 'A', email: 'a@example.com', role: 'free' as const };
+    const addCountry = vi.fn()
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: true, weeklyEmailScheduled: true });
+    const controller = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => ({ user, isPending: false }),
+      loadFollowedCountries: async () => ({ addCountry, WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed' }),
+    });
+    capturePendingCountryFollow('PT', 'Portugal');
+    controller.handleAuthState({ user, isPending: false });
+    await flush();
+    const toast = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)!;
+    expect(toast.textContent).toContain('Weekly email is temporarily unavailable');
+
+    controller.handleAuthState({ user, isPending: false });
+    await flush();
+    expect(addCountry).toHaveBeenCalledTimes(1);
+
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + SOFT_WALL_INTENT_TTL_MS + 1);
+    toast.querySelector<HTMLButtonElement>('[data-action="retry-weekly-email"]')!.click();
+    await flush();
+    expect(addCountry).toHaveBeenCalledTimes(2);
+    expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)?.textContent).toContain('Weekly email updates are scheduled');
+    expect(consumePendingCountryFollow()).toBeNull();
+    controller.destroy();
+  });
+
+  it('offers retry after the signup follow handoff runs out of attempts', async () => {
+    const user = { id: 'user-a', name: 'A', email: 'a@example.com', role: 'free' as const };
+    const addCountry = vi.fn()
+      .mockResolvedValueOnce({ ok: false, reason: 'HANDOFF_PENDING' })
+      .mockResolvedValueOnce({ ok: true, weeklyEmailScheduled: true });
+    const controller = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => ({ user, isPending: false }),
+      onEntitlementChange: () => () => {},
+      loadFollowedCountries: async () => ({ addCountry, WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed' }),
+      followRetryBudgetMs: 0,
+    });
+    capturePendingCountryFollow('PT', 'Portugal');
+    controller.handleAuthState({ user, isPending: false });
+    const retry = await vi.waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-action="retry-follow"]');
+      expect(button).not.toBeNull();
+      return button!;
+    });
+    retry.click();
+    await flush();
+    expect(addCountry).toHaveBeenCalledTimes(2);
+    expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)?.textContent).toContain('Weekly email updates are scheduled');
     controller.destroy();
   });
 

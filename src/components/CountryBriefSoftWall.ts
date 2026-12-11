@@ -90,9 +90,9 @@ export function createCountryBriefSoftWall(
       const { copy, action: ctaBtn } = buildFollowPrompt({
         name: country,
         tag: { label: 'Free', tone: 'free' },
-        meta: 'Weekly shifts by email',
+        meta: 'Weekly updates by email',
         actionLabel: 'Follow',
-        actionAriaLabel: `Follow ${country}: weekly shifts by email, free`,
+        actionAriaLabel: `Follow ${country}: weekly updates by email, free`,
         actionStyle: 'line',
       });
       ctaBtn.dataset.softWallAction = 'cta';
@@ -134,7 +134,7 @@ export function createCountryBriefSoftWall(
       const text = createEl(
         'span',
         'cdp-third-brief-text',
-        'Sign in free to save watched countries & get weekly shift alerts.',
+        'Sign in free to save your watched countries.',
       );
 
       const actions = createEl('div', 'cdp-third-brief-actions');

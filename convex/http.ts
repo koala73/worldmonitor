@@ -1153,6 +1153,7 @@ http.route({
 // ---------------------------------------------------------------------------
 
 const UNSUBSCRIBE_LIST_COPY = {
+  country_updates: { ask: "Unsubscribe from weekly country updates?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get weekly country updates by email." },
   brief: { ask: "Unsubscribe from the World Monitor daily brief?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get the daily brief by email." },
   alerts: { ask: "Unsubscribe from World Monitor alert emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get real-time alerts by email." },
   marketing: { ask: "Unsubscribe from World Monitor product emails?", button: "Unsubscribe", doneTitle: "You are unsubscribed", done: "You will no longer get product and win-back emails. Account and billing notices still arrive." },

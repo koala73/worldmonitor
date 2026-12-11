@@ -9,6 +9,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { cancelWeeklyCountryEmailJobs } from "../followedCountries";
 import { subtractVoteTallies } from "../investigations";
 import { userIdToShard } from "../lib/shards";
 import { recomputeEntitlementFromAllSubs } from "../payments/subscriptionHelpers";
@@ -383,6 +384,7 @@ async function eraseFollows(
 
   let writes = 0;
   for (const row of rows) {
+    writes += await cancelWeeklyCountryEmailJobs(ctx, row.weeklyEmail);
     await ctx.db.delete(row._id);
     writes += 1;
     writes += await decrementCountryCountIfSeeded(ctx, row.country);

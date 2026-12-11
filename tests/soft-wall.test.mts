@@ -5,6 +5,7 @@ import {
   SOFT_WALL_INTENT_TTL_MS,
   capturePendingBeatFollow,
   capturePendingCountryFollow,
+  claimPendingCountryFollow,
   consumePendingBeatFollow,
   consumePendingCountryFollow,
   consumeSoftWallAttribution,
@@ -106,6 +107,12 @@ describe('earned soft-wall state machine (#12148)', () => {
     assert.equal(consumed?.countryCode, 'TW');
     assert.equal(consumed?.countryName, 'Taiwan');
     assert.equal(consumePendingCountryFollow(stores), null);
+
+    capturePendingCountryFollow('pt', 'Portugal', stores);
+    assert.equal(claimPendingCountryFollow('account-a', stores)?.countryCode, 'PT');
+    assert.equal(claimPendingCountryFollow('account-a', stores)?.accountId, 'account-a');
+    assert.equal(claimPendingCountryFollow('account-b', stores), null);
+    assert.equal(peekPendingCountryFollow(stores), null);
 
     capturePendingCountryFollow('il', 'Israel', stores);
     now += SOFT_WALL_INTENT_TTL_MS + 1;
