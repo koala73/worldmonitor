@@ -14,6 +14,7 @@ import {
   readoutVerdictValidator,
   storedEmailPayloadValidator,
 } from "./types";
+import { filterShadowCohortBrierRecords, findShadowCohortStart } from "../../shared/investigation-domain";
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -754,6 +755,8 @@ export interface InvestigationsConvexSnapshot {
     avgBrierScore: number | null;
     avgBaselineBrierScore: number | null;
     brierDelta: number | null;
+    /** First recalibrated investigation (#11556 cohort reset); SC2 counts only forecasts made since. */
+    cohortStartedAt: number | null;
     earliestResolvedAt: number | null;
     latestResolvedAt: number | null;
     truncated: boolean;
@@ -838,7 +841,11 @@ export const collectInvestigationsShadowSnapshot = internalQuery({
     let baselineSum = 0;
     let earliestResolvedAt: number | null = null;
     let latestResolvedAt: number | null = null;
-    for (const b of briers) {
+    // SC2 and its day count cover only the recalibrated cohort: a forecast made
+    // before the first recalibrated investigation never counts, even when it
+    // resolves later. SC1 above still covers every promoted shadow row.
+    const cohortStartedAt = findShadowCohortStart(investigations);
+    for (const b of filterShadowCohortBrierRecords(briers, investigations, cohortStartedAt)) {
       if (!b.isShadow) continue;
       shadowCount++;
       brierSum += b.brierScore;
@@ -858,7 +865,7 @@ export const collectInvestigationsShadowSnapshot = internalQuery({
         ? avgBrierScore - avgBaselineBrierScore
         : null;
 
-    const anchorMs = earliestShadowEnteredAt ?? earliestResolvedAt;
+    const anchorMs = cohortStartedAt;
     const shadowDaysElapsed =
       anchorMs !== null && now >= anchorMs ? Math.floor((now - anchorMs) / DAY_MS) : 0;
 
@@ -897,6 +904,7 @@ export const collectInvestigationsShadowSnapshot = internalQuery({
         avgBrierScore,
         avgBaselineBrierScore,
         brierDelta,
+        cohortStartedAt,
         earliestResolvedAt,
         latestResolvedAt,
         truncated: brierTruncated,

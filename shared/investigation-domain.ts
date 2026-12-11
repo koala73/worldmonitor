@@ -40,6 +40,10 @@ export {
   clampForecastProbability,
   extractSafeHostname,
   projectSensorSummary,
+  RECALIBRATED_TRIPWIRE_SUSTAIN_PHRASE,
+  isRecalibratedTripwireCondition,
+  findShadowCohortStart,
+  filterShadowCohortBrierRecords,
 } from './investigation-domain-core.js';
 
 export type {
