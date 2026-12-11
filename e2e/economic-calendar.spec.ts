@@ -55,7 +55,7 @@ test('keeps the GDP release on its local day and shows a delayed actual after mi
   await expect(panel.getByRole('row').filter({ hasText: 'GDP' })).toHaveCount(0);
 });
 
-test('re-dates timed releases to the local day and drops one that falls past the local window', async ({ page }) => {
+test('re-dates timed releases to the local day and drops one that falls past the local window', async ({ page }, testInfo) => {
   const at = (iso: string) => Date.parse(iso);
   const timed = (event: string, date: string, releaseAt: number, actual = '') => (
     { event, country: 'US', date, releaseAt, actual, estimate: '', previous: '', unit: '%', impact: 'high' }
@@ -83,6 +83,7 @@ test('re-dates timed releases to the local day and drops one that falls past the
   await expect(panel.getByRole('row').filter({ hasText: 'CPI' }).locator('.ec-value')).toHaveText('today');
   await expect(panel.getByRole('row').filter({ hasText: 'Retail Sales' })).toHaveCount(1);
   await expect(panel.getByRole('row').filter({ hasText: 'Nonfarm Payrolls' })).toHaveCount(0);
+  await evidenceScreenshot(panel, { path: testInfo.outputPath('local-day-window-sydney.png') });
 });
 
 test('keeps a pending GDP release from the previous local day for 24 hours', async ({ page }) => {
