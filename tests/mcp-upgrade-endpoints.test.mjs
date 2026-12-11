@@ -48,11 +48,13 @@ function makeContextDeps(overrides = {}) {
   const redis = new Map(overrides.redisEntries ?? []);
   const evicted = [];
   const funnelEvents = [];
+  const markedEligible = [];
   const deps = {
     resolveSession: async () => ({ userId: USER_ID, orgId: null, role: 'free', sessionId: 'sess_1' }),
     rateLimit: async () => null,
     getEntitlements: async () => FREE_ENT,
     evictEntitlementCache: async (uid) => { evicted.push(uid); },
+    markMcpEligibleUser: async (uid) => { markedEligible.push(uid); },
     redisGet: async (key) => redis.get(key) ?? null,
     queryMcpGrantStatus: async () => ({ ok: true, hasNonChatGptMcpGrant: false }),
     now: () => Date.now(),
@@ -60,12 +62,13 @@ function makeContextDeps(overrides = {}) {
     emitFunnelEvent: (ev) => { funnelEvents.push(ev); },
     ...overrides,
   };
-  return { deps, evicted, funnelEvents };
+  return { deps, evicted, funnelEvents, markedEligible };
 }
 
 function makeCheckoutDeps(overrides = {}) {
   const redis = new Map(overrides.redisEntries ?? []);
   const relayCalls = [];
+  const checkoutEvents = [];
   const deps = {
     validateBearerToken: async () => ({
       valid: true,
@@ -86,11 +89,12 @@ function makeCheckoutDeps(overrides = {}) {
     peekIdempotency: async () => ({ kind: 'disabled' }),
     beginIdempotency: async () => ({ kind: 'disabled' }),
     completeIdempotency: async (_handle, res) => res,
+    emitCheckoutEvent: (ev) => { checkoutEvents.push(ev); },
     now: () => Date.now(),
     backendConfigured: () => true,
     ...overrides,
   };
-  return { deps, relayCalls };
+  return { deps, relayCalls, checkoutEvents };
 }
 
 describe('isChatGptOAuthGrant', () => {
@@ -307,6 +311,62 @@ describe('GET /api/internal/mcp-upgrade-context', () => {
     assert.equal(verifying.headers.get('Retry-After'), '7');
     assert.equal(verifying.headers.get('X-Billing-Verification'), 'renewal_verification_pending');
   });
+
+  it('persists durable mcp:eligible-user marker on oauth_nonce proof so cross-browser reloads stay eligible', async () => {
+    const nonce = 'nonce_cross_browser_12345';
+    const redis = new Map([
+      [`oauth:nonce:${nonce}`, { client_id: 'client_claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', bind_hash: BIND_HASH }],
+      ['oauth:client:client_claude', { client_name: 'Claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] }],
+    ]);
+    const marked = [];
+    const deps = makeContextDeps({
+      redisGet: async (k) => redis.get(k) ?? null,
+      markMcpEligibleUser: async (uid) => {
+        marked.push(uid);
+        redis.set(mcpEligibleUserKey(uid), '1');
+      },
+    }).deps;
+
+    // Browser 1 (with OAuth binding cookie) proves eligibility via oauth_nonce and persists marker.
+    const res1 = await mcpUpgradeContextHandler(
+      new Request(`https://www.worldmonitor.app/api/internal/mcp-upgrade-context?nonce=${nonce}&utm_content=mcp-grant`, {
+        headers: { Cookie: `${OAUTH_BIND_COOKIE}=${BIND_SECRET}` },
+      }),
+      deps,
+    );
+    assert.equal(res1.status, 200);
+    const body1 = await res1.json();
+    assert.equal(body1.status, 'eligible');
+    assert.equal(body1.proof, 'oauth_nonce');
+    assert.deepEqual(marked, [USER_ID]);
+
+    // Browser 2 (no OAuth binding cookie) still passes via persisted redis_marker instead of ineligible_no_mcp_connection.
+    const res2 = await mcpUpgradeContextHandler(
+      new Request(`https://www.worldmonitor.app/api/internal/mcp-upgrade-context?nonce=${nonce}&utm_content=mcp-grant`),
+      deps,
+    );
+    assert.equal(res2.status, 200);
+    const body2 = await res2.json();
+    assert.equal(body2.status, 'eligible');
+    assert.equal(body2.proof, 'redis_marker');
+
+    // ChatGPT OAuth nonce MUST NOT persist the eligible marker.
+    const chatGptNonce = 'nonce_chatgpt_never_mark_123';
+    const rChatGpt = makeContextDeps({
+      redisEntries: [
+        [`oauth:nonce:${chatGptNonce}`, { client_id: 'client_chatgpt', redirect_uri: 'https://chatgpt.com/connector_platform_oauth_redirect', bind_hash: BIND_HASH }],
+        ['oauth:client:client_chatgpt', { client_name: 'ChatGPT', redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'] }],
+      ],
+    });
+    const resChatGpt = await mcpUpgradeContextHandler(
+      new Request(`https://www.worldmonitor.app/api/internal/mcp-upgrade-context?nonce=${chatGptNonce}`, {
+        headers: { Cookie: `${OAUTH_BIND_COOKIE}=${BIND_SECRET}` },
+      }),
+      rChatGpt.deps,
+    );
+    assert.equal((await resChatGpt.json()).status, 'ineligible_chatgpt');
+    assert.deepEqual(rChatGpt.markedEligible, []);
+  });
 });
 
 describe('POST /api/internal/mcp-upgrade-checkout', () => {
@@ -520,6 +580,92 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
     assert.equal(completed.length, 1);
     assert.equal(completed[0].handle.key, 'idem-create-1');
     assert.equal(completed[0].status, 200);
+  });
+
+  it('emits structured checkout telemetry with sanitized surface across created, ineligible, blocked, rate-limited, and unavailable outcomes', async () => {
+    // 1. Created (200) forwarding body.surface
+    const ok = makeCheckoutDeps({ redisEntries: [[mcpEligibleUserKey(USER_ID), '1']] });
+    const rOk = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ surface: 'mcp-grant' }),
+      }),
+      ok.deps,
+    );
+    assert.equal(rOk.status, 200);
+    assert.deepEqual(ok.checkoutEvents, [{
+      userId: USER_ID,
+      status: 200,
+      reason: 'mcp_upgrade_checkout_created',
+      surface: 'mcp-grant',
+      planKey: 'free',
+      offerPlan: 'pro_monthly_mcp',
+    }]);
+
+    // 2. Ineligible (403) with unknown surface normalized to 'other'
+    const inelig = makeCheckoutDeps();
+    const rInelig = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ surface: 'untrusted-utm' }),
+      }),
+      inelig.deps,
+    );
+    assert.equal(rInelig.status, 403);
+    assert.equal(inelig.checkoutEvents[0].reason, 'mcp_upgrade_checkout_ineligible');
+    assert.equal(inelig.checkoutEvents[0].surface, 'other');
+
+    // 3. Blocked (409) when already active
+    const blocked = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      getEntitlements: async () => ({
+        planKey: 'pro_monthly',
+        features: { tier: 1, mcpAccess: true, apiAccess: false },
+        validUntil: Date.now() + 86_400_000,
+      }),
+    });
+    const rBlocked = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout?utm_content=refusal', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt' },
+      }),
+      blocked.deps,
+    );
+    assert.equal(rBlocked.status, 409);
+    assert.equal(blocked.checkoutEvents[0].reason, 'mcp_upgrade_checkout_blocked');
+    assert.equal(blocked.checkoutEvents[0].surface, 'refusal');
+
+    // 4. Rate-limited (429)
+    const limited = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      checkRateLimit: async () => Response.json({ error: 'RATE_LIMITED' }, { status: 429 }),
+    });
+    const rLimited = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt' },
+      }),
+      limited.deps,
+    );
+    assert.equal(rLimited.status, 429);
+    assert.equal(limited.checkoutEvents[0].reason, 'mcp_upgrade_checkout_rate_limited');
+
+    // 5. Upstream unavailable (503)
+    const unavail = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      fetch: async () => Response.json({ error: 'BOOM' }, { status: 500 }),
+    });
+    const rUnavail = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt' },
+      }),
+      unavail.deps,
+    );
+    assert.equal(rUnavail.status, 503);
+    assert.equal(unavail.checkoutEvents[0].reason, 'mcp_upgrade_checkout_unavailable');
   });
 });
 

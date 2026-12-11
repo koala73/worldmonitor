@@ -100,8 +100,10 @@ test.describe('/mcp-upgrade page', () => {
     });
 
     let capturedCheckoutHeaders: Record<string, string> = {};
+    let capturedCheckoutBody: Record<string, unknown> = {};
     await page.route('**/api/internal/mcp-upgrade-checkout', async (route) => {
       capturedCheckoutHeaders = route.request().headers();
+      capturedCheckoutBody = route.request().postDataJSON() as Record<string, unknown>;
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -136,6 +138,8 @@ test.describe('/mcp-upgrade page', () => {
     await page.waitForURL(DODO_CHECKOUT_URL);
     expect(capturedCheckoutHeaders['idempotency-key']).toBeTruthy();
     expect(capturedCheckoutHeaders['authorization']).toBe('Bearer stub-clerk-jwt');
+    expect(capturedCheckoutBody.nonce).toBe('test-nonce-upgrade');
+    expect(capturedCheckoutBody.surface).toBe('refusal');
   });
 
   test('renders ineligible non-MCP visitor state with zero $14.99 copy', async ({ page }) => {

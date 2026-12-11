@@ -601,13 +601,13 @@ export function buildMcpToolResultRefusal(
             : []),
           `Tell the user they can upgrade to WorldMonitor Pro at the MCP-exclusive ${rateAnchor} rate and share this direct upgrade link: ${upgradeUrl}`,
           `Or call ${START_UPGRADE_TOOL} (plan: "${offer.planKey}") if the user asks to generate a checkout link directly.`,
-          'Do not retry this tool until the allowance resets or the account is upgraded.',
+          'Stop immediately — do not retry this tool or reload the panel until the allowance resets or the account is upgraded. Present the upgrade link above to the user now.',
         ]
       : [
           `${baseMessage} The free allowance covers cached-data tools only (5 calls/day across 3 request windows/day).`,
           `Tell the user they can unlock WorldMonitor Pro at the MCP-exclusive ${rateAnchor} rate and share this direct upgrade link: ${upgradeUrl}`,
           `Or call ${START_UPGRADE_TOOL} (plan: "${offer.planKey}") if the user asks to generate a checkout link directly.`,
-          'Do not retry this tool or re-authenticate until the account is upgraded.',
+          'Stop immediately — do not retry this tool, reload the panel, or re-authenticate until the account is upgraded. Present the upgrade link above to the user now.',
         ];
     return {
       content: [{ type: 'text', text: lines.join('\n') }],

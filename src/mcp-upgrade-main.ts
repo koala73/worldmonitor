@@ -691,13 +691,17 @@ async function startCheckout(): Promise<void> {
 
   try {
     const nonce = getStoredNonce();
+    const surface = getSurfaceFromQuery();
+    const bodyPayload: { nonce?: string; surface?: string } = {};
+    if (nonce) bodyPayload.nonce = nonce;
+    if (surface) bodyPayload.surface = surface;
     const fetched = await fetchWithSessionToken('/api/internal/mcp-upgrade-checkout', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Idempotency-Key': currentIdempotencyKey,
       },
-      body: JSON.stringify(nonce ? { nonce } : {}),
+      body: JSON.stringify(bodyPayload),
     }, isStale);
 
     if (isStale() || fetched.kind === 'stale') return;

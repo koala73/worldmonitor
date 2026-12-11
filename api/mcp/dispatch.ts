@@ -613,14 +613,18 @@ export async function dispatchToolsCall(
     : rpcError(id, -32602, message, corsHeaders, data);
   // Only a user-bound caller can call start_upgrade, so only they get a
   // checkout hint. The free allowance is upgraded as free even when a lapsed
-  // paid row still carries its old plan key. A paused owner gets none:
-  // checkout is blocked until the card is fixed.
+  // paid row still carries its old plan key — EXCEPT for `user_key` (`wm_`)
+  // callers, because `pro_monthly_mcp` has `apiAccess: false` and would lock
+  // their `wm_` key out on the next call (matching `_account-allowance.ts`).
+  // A paused owner gets none: checkout is blocked until the card is fixed.
   const pausedAfterPaymentFailure = freeAccountAllowance === true && paymentFailed === true;
   const upgradeFrom = pausedAfterPaymentFailure
     ? undefined
-    : context.kind === 'pro' || context.kind === 'user_key'
+    : context.kind === 'pro'
       ? (freeAccountAllowance ? 'free' : planKey)
-      : undefined;
+      : context.kind === 'user_key'
+        ? (freeAccountAllowance ? undefined : planKey)
+        : undefined;
   const p = body.params as { name?: string; arguments?: Record<string, unknown> } | null;
   const dedicatedPanel = !freeAccountAllowance && budget?.allowance !== 'api'
     && (context.kind === 'pro' || context.kind === 'user_key');
@@ -648,7 +652,7 @@ export async function dispatchToolsCall(
   const chatGptHost = isChatGptHost(req);
   const markEligibleIfFreeNonChatGpt = async (): Promise<void> => {
     if (chatGptHost || !freeAccountAllowance || pausedAfterPaymentFailure) return;
-    if (context.kind !== 'pro' && context.kind !== 'user_key') return;
+    if (context.kind !== 'pro') return;
     const marker = deps.markMcpEligibleUser ?? markMcpEligibleUserInRedis;
     await markEligibleWithTimeout(marker, context.userId);
   };

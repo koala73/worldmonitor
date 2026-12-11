@@ -150,7 +150,17 @@ export type RequestReason =
   | 'mcp_upgrade_ineligible_chatgpt'
   | 'mcp_upgrade_ineligible_no_mcp'
   | 'mcp_upgrade_ineligible_billing'
-  | 'mcp_upgrade_service_unavailable';
+  | 'mcp_upgrade_service_unavailable'
+  // First-party /mcp-upgrade checkout outcomes (api/internal/mcp-upgrade-checkout.ts).
+  | 'mcp_upgrade_checkout_created'
+  | 'mcp_upgrade_checkout_blocked'
+  | 'mcp_upgrade_checkout_ineligible'
+  | 'mcp_upgrade_checkout_rate_limited'
+  | 'mcp_upgrade_checkout_unavailable'
+  // First-party /mcp-grant consent impressions (api/internal/mcp-grant-context.ts).
+  | 'mcp_grant_free_offer'
+  | 'mcp_grant_free_inform_only'
+  | 'mcp_grant_paid';
 
 export interface RequestEvent {
   _time: string;

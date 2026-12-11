@@ -8,7 +8,7 @@
 
 import mcpOffers from '../../shared/mcp-offer-plans.generated.json';
 import productCatalog from '../../shared/product-catalog.generated.json';
-import { mcpEligibleUserKey } from '../../shared/mcp-attribution';
+import { MCP_ELIGIBLE_USER_TTL_SECONDS, mcpEligibleUserKey } from '../../shared/mcp-attribution';
 import { CHATGPT_OAUTH_CLIENT_ID, isChatGptRedirectHost, mcpGrantClientSource } from '../../shared/agent-client-source.js';
 import {
   BILLING_PORTAL_URL,
@@ -16,6 +16,25 @@ import {
   type CachedEntitlements,
 } from '../../server/_shared/entitlement-check';
 import { checkProMcpAccess, type ProMcpEntitlement } from '../../server/_shared/pro-mcp-gate';
+import {
+  buildRequestEvent,
+  deriveAcceptLanguage,
+  deriveCountry,
+  deriveExecutionRegion,
+  deriveHost,
+  deriveIp,
+  deriveIpCity,
+  deriveIpRegion,
+  deriveReferer,
+  deriveReqBytes,
+  deriveRequestId,
+  deriveSentryTraceId,
+  deriveUserAgent,
+  emitUsageEvents,
+  type RequestReason,
+  type WaitUntilCtx,
+} from '../../server/_shared/usage';
+import type { AuthKind } from '../../server/_shared/usage-identity';
 // @ts-expect-error — JS module, no declaration file
 import { requestMatchesOAuthBinding } from '../oauth/_browser-binding.js';
 // @ts-expect-error — JS module, no declaration file
@@ -31,6 +50,120 @@ export const NO_STORE_JSON: Record<string, string> = {
 export const MCP_GRANT_APEX_URL = 'https://worldmonitor.app/mcp-grant';
 const UPGRADE_RELAY_USER_AGENT = 'worldmonitor-mcp-upgrade-edge/1.0';
 const NONCE_PATTERN = /^[A-Za-z0-9._~-]{8,256}$/;
+const MCP_ELIGIBLE_WRITE_TIMEOUT_MS = 400;
+
+const KNOWN_UTM_SURFACES: ReadonlySet<string> = new Set([
+  'refusal',
+  'allowance',
+  'locked-cache',
+  'widget',
+  'mcp-grant',
+  'instructions',
+  'direct',
+]);
+
+export function sanitizeUpgradeSurface(raw: string | null | undefined): string {
+  if (!raw) return 'direct';
+  const normalized = raw.trim().toLowerCase();
+  return KNOWN_UTM_SURFACES.has(normalized) ? normalized : 'other';
+}
+
+/**
+ * Best-effort unprefixed Redis write (`mcp:eligible-user:<userId>`, 30d TTL)
+ * with a bounded 400ms timeout. Called whenever a free non-ChatGPT MCP user is
+ * verified via `/mcp-grant` or an `oauth_nonce` on `/mcp-upgrade` so switching
+ * browsers (e.g. Chrome -> Firefox) or exceeding the 10m OAuth nonce TTL never
+ * falsely rejects them with `ineligible_no_mcp_connection`.
+ */
+export async function markMcpEligibleUser(userId: string): Promise<void> {
+  if (!userId) return;
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return;
+  try {
+    await fetch(`${url}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'User-Agent': UPGRADE_RELAY_USER_AGENT,
+      },
+      body: JSON.stringify([['SET', mcpEligibleUserKey(userId), '1', 'EX', String(MCP_ELIGIBLE_USER_TTL_SECONDS)]]),
+      signal: AbortSignal.timeout(MCP_ELIGIBLE_WRITE_TIMEOUT_MS),
+    });
+  } catch {
+    // Best-effort eligibility persistence only; never fail the user request.
+  }
+}
+
+export function emitInternalMcpFunnelEvent(
+  ctx: WaitUntilCtx | undefined,
+  req: Request,
+  opts: {
+    route: '/api/internal/mcp-upgrade-context' | '/api/internal/mcp-upgrade-checkout' | '/api/internal/mcp-grant-context';
+    method: 'GET' | 'POST';
+    status: number;
+    durationMs: number;
+    userId: string | null;
+    authKind: AuthKind;
+    tier: number;
+    planKey: string | null;
+    reason: RequestReason;
+    offerPlan?: string | null;
+    upgradeSurface?: string | null;
+    mcpClientName?: string | null;
+  },
+): void {
+  if (!ctx) return;
+  try {
+    const event = buildRequestEvent({
+      requestId: deriveRequestId(req),
+      domain: 'mcp',
+      route: opts.route,
+      method: opts.method,
+      status: opts.status,
+      durationMs: opts.durationMs,
+      reqBytes: deriveReqBytes(req),
+      resBytes: null,
+      customerId: opts.userId,
+      principalId: opts.userId,
+      authKind: opts.authKind,
+      tier: opts.tier,
+      planKey: opts.planKey,
+      country: deriveCountry(req),
+      ipCity: deriveIpCity(req),
+      ipRegion: deriveIpRegion(req),
+      executionRegion: deriveExecutionRegion(req),
+      executionPlane: 'vercel-edge',
+      originKind: 'browser-same-origin',
+      cacheTier: 'no-store',
+      ip: deriveIp(req),
+      userAgent: deriveUserAgent(req),
+      uaHash: null,
+      referer: deriveReferer(req),
+      acceptLanguage: deriveAcceptLanguage(req),
+      host: deriveHost(req),
+      sentryTraceId: deriveSentryTraceId(req),
+      reason: opts.reason,
+      rpcMethod: null,
+      toolName: null,
+      requestedTool: null,
+      toolErrorKind: null,
+      toolResultBytes: null,
+      toolJmespath: null,
+      mcpProtocolVersion: null,
+      mcpEra: null,
+      mcpClientName: opts.mcpClientName ?? null,
+      accountId: null,
+      overage: null,
+      offerPlan: opts.offerPlan ?? null,
+      upgradeSurface: opts.upgradeSurface ?? null,
+    });
+    emitUsageEvents(ctx, [event]);
+  } catch {
+    // Telemetry must never affect response delivery.
+  }
+}
 
 export interface OAuthNonceData {
   client_id: string;

@@ -53,7 +53,7 @@ const entitlement = (planKey, extra = {}) => ({
   ...extra,
 });
 
-function fixture({ planKey = 'pro_monthly', outcome = { kind: 'created', checkoutUrl: 'https://checkout.dodopayments.com/session/cks_test' }, kind = 'pro', pipelineOpts } = {}) {
+function fixture({ planKey = 'pro_monthly', outcome = { kind: 'created', checkoutUrl: 'https://checkout.dodopayments.com/session/cks_test' }, kind = 'pro', pipelineOpts, markMcpEligibleUser } = {}) {
   const checkouts = [];
   const { deps, pipe } = makeProDeps({
     ...(kind === 'user_key' ? { resolveBearerToContext: async () => ({ kind, userId: PRO_USER_ID }) } : {}),
@@ -61,6 +61,7 @@ function fixture({ planKey = 'pro_monthly', outcome = { kind: 'created', checkou
     getEntitlements: async () => entitlement(planKey),
     pipelineOpts,
   });
+  if (markMcpEligibleUser) deps.markMcpEligibleUser = markMcpEligibleUser;
   deps.createCheckout = async (input) => {
     checkouts.push(input);
     if (outcome instanceof Error) throw outcome;
@@ -379,20 +380,56 @@ describe('start_upgrade tool', () => {
 });
 
 describe('denials raised by dispatch carry the hint', () => {
-  it('allowance-exhausted and upgrade-required for a free account', async () => {
-    for (const kind of ['pro', 'user_key']) {
-      const { deps } = fixture({ planKey: 'free', kind, pipelineOpts: { initialCount: 5 } });
-      const exhausted = await invoke(deps, callBody(FREE_ACCOUNT_CACHE_TOOL.name, {}));
-      assert.equal(exhausted.body.error.data.reason, 'allowance-exhausted');
-      assert.ok(exhausted.body.error.message.startsWith('Free-account MCP allowance exhausted for today.'));
-      assert.ok(exhausted.body.error.message.includes(mcpFreeUpgradeUrl('refusal')));
-      assert.equal(exhausted.body.error.data.recommendedPlan, 'pro_monthly_mcp');
-      assert.equal(exhausted.body.error.data.checkoutTool, 'start_upgrade');
+  it('allowance-exhausted and upgrade-required offer pro_monthly_mcp for free OAuth callers but not free wm_ API keys', async () => {
+    const markedPro = [];
+    const { deps: proExhaustedDeps } = fixture({
+      planKey: 'free',
+      kind: 'pro',
+      pipelineOpts: { initialCount: 5 },
+      markMcpEligibleUser: async (uid) => { markedPro.push(uid); },
+    });
+    const exhausted = await invoke(proExhaustedDeps, callBody(FREE_ACCOUNT_CACHE_TOOL.name, {}));
+    assert.equal(exhausted.body.error.data.reason, 'allowance-exhausted');
+    assert.ok(exhausted.body.error.message.startsWith('Free-account MCP allowance exhausted for today.'));
+    assert.ok(exhausted.body.error.message.includes(mcpFreeUpgradeUrl('refusal')));
+    assert.equal(exhausted.body.error.data.recommendedPlan, 'pro_monthly_mcp');
+    assert.equal(exhausted.body.error.data.checkoutTool, 'start_upgrade');
+    assert.deepEqual(markedPro, [PRO_USER_ID]);
 
-      const gated = await invoke(fixture({ planKey: 'free', kind }).deps, callBody(SUBSCRIPTION_TOOL.name, {}));
-      assert.equal(gated.body.error.data.reason, 'upgrade-required');
-      assert.equal(gated.body.error.data.recommendedPlan, 'pro_monthly_mcp');
-    }
+    const gated = await invoke(fixture({ planKey: 'free', kind: 'pro' }).deps, callBody(SUBSCRIPTION_TOOL.name, {}));
+    assert.equal(gated.body.error.data.reason, 'upgrade-required');
+    assert.equal(gated.body.error.data.recommendedPlan, 'pro_monthly_mcp');
+    assert.equal(gated.body.error.data.checkoutTool, 'start_upgrade');
+
+    // Free user_key (wm_) callers must NOT be offered pro_monthly_mcp (apiAccess: false)
+    // because buying it would lock their wm_ API key out on the next call.
+    const markedKey = [];
+    const { deps: keyExhaustedDeps } = fixture({
+      planKey: 'free',
+      kind: 'user_key',
+      pipelineOpts: { initialCount: 5 },
+      markMcpEligibleUser: async (uid) => { markedKey.push(uid); },
+    });
+    const keyExhausted = await invoke(keyExhaustedDeps, callBody(FREE_ACCOUNT_CACHE_TOOL.name, {}));
+    assert.equal(keyExhausted.body.error.data.reason, 'allowance-exhausted');
+    assert.equal(keyExhausted.body.error.data.recommendedPlan, undefined);
+    assert.equal(keyExhausted.body.error.data.checkoutTool, undefined);
+    assert.equal(keyExhausted.body.error.data.upgradeUrl, MCP_UPGRADE_URL);
+    assert.deepEqual(markedKey, []);
+
+    const keyGated = await invoke(
+      fixture({
+        planKey: 'free',
+        kind: 'user_key',
+        markMcpEligibleUser: async (uid) => { markedKey.push(uid); },
+      }).deps,
+      callBody(SUBSCRIPTION_TOOL.name, {}),
+    );
+    assert.equal(keyGated.body.error.data.reason, 'upgrade-required');
+    assert.equal(keyGated.body.error.data.recommendedPlan, undefined);
+    assert.equal(keyGated.body.error.data.checkoutTool, undefined);
+    assert.equal(keyGated.body.error.data.upgradeUrl, MCP_UPGRADE_URL);
+    assert.deepEqual(markedKey, []);
   });
 
   it('a lapsed paid row on the free allowance is still upgraded as free', async () => {
@@ -963,6 +1000,8 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
     assert.match(text, /\$14\.99\/mo/);
     assert.match(text, /63% off the \$39\.99\/mo standard rate/);
     assert.match(text, /https:\/\/www\.worldmonitor\.app\/mcp-upgrade/);
+    assert.match(text, /Stop immediately/i);
+    assert.match(text, /reload the panel/i);
 
     // Allowance summary also includes the standard price anchor for free OAuth callers.
     const allowanceRes = await mcpHandler(
@@ -975,5 +1014,23 @@ describe('2025-11-25+ and 2026-07-28 HTTP 200 isError refusals', () => {
     const allowanceBody = await allowanceRes.json();
     assert.match(allowanceBody.result.structuredContent.upgradeOffer.summary, /\$14\.99\/mo/);
     assert.match(allowanceBody.result.structuredContent.upgradeOffer.summary, /63% off the \$39\.99\/mo standard rate/);
+    assert.doesNotMatch(allowanceBody.result.structuredContent.upgradeOffer.summary, /low or exhausted/i);
+
+    // When remaining <= 2, allowance summary explicitly tells the model to share the upgrade link.
+    const { deps: lowDeps } = fixture({ planKey: 'free' });
+    lowDeps.redisPipeline = async () => [{ result: ['3', '1', 60_000] }];
+    const lowAllowanceRes = await mcpHandler(
+      proReq('POST', callBody('get_mcp_allowance', {}), {
+        'MCP-Protocol-Version': '2025-11-25',
+        'User-Agent': 'Claude-User',
+      }),
+      lowDeps,
+    );
+    assert.equal(lowAllowanceRes.status, 200);
+    const lowAllowanceBody = await lowAllowanceRes.json();
+    assert.equal(lowAllowanceBody.result.structuredContent.remaining, 2);
+    assert.match(lowAllowanceBody.result.structuredContent.upgradeOffer.summary, /Free allowance is low or exhausted/i);
+    assert.match(lowAllowanceBody.result.structuredContent.upgradeOffer.summary, /tell the user/i);
+    assert.match(lowAllowanceBody.result.structuredContent.upgradeOffer.summary, /https:\/\/www\.worldmonitor\.app\/mcp-upgrade/);
   });
 });

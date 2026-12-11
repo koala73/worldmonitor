@@ -60,9 +60,12 @@ import {
 } from '../../server/_shared/pro-mcp-gate';
 import { getEmaSetupContext } from '../../server/_shared/ema-convex';
 import { EMA_SETUP_SCOPE } from '../../shared/ema-issuer.js';
+import { type WaitUntilCtx } from '../../server/_shared/usage';
 import {
+  emitInternalMcpFunnelEvent,
   getMcpProOfferPlan,
   isChatGptOAuthGrant,
+  markMcpEligibleUser,
   readBoundOAuthClient,
   type BoundOAuthClientDisplay,
   type OAuthNonceData,
@@ -106,15 +109,22 @@ export interface ContextDeps {
   fetchClientMetadata?: typeof fetch;
   /** Enterprise Managed Auth setup: the account this user administers; defaults to Convex. */
   getEmaSetupContext?: typeof getEmaSetupContext;
+  /** Best-effort Redis persistence of non-ChatGPT free MCP eligibility for `/mcp-upgrade`. */
+  markMcpEligibleUser?: (userId: string) => Promise<void>;
 }
 
-export async function grantContextHandler(req: Request, deps: ContextDeps): Promise<Response> {
+export async function grantContextHandler(
+  req: Request,
+  deps: ContextDeps,
+  ctx?: WaitUntilCtx,
+): Promise<Response> {
   if (req.method !== 'GET') {
     return new Response(JSON.stringify({ error: 'METHOD_NOT_ALLOWED' }), {
       status: 405, headers: { ...NO_STORE_JSON, Allow: 'GET' },
     });
   }
 
+  const t0 = Date.now();
   const url = new URL(req.url);
   if (url.searchParams.get('preview') === '1') return previewContext(req, url.searchParams.get('nonce') ?? '', deps);
 
@@ -223,6 +233,33 @@ export async function grantContextHandler(req: Request, deps: ContextDeps): Prom
     && !emaSetup
     && offerPlan,
   );
+  if (mcpOfferEligible && deps.markMcpEligibleUser) {
+    await deps.markMcpEligibleUser(userId).catch(() => undefined);
+  }
+  const entTier = typeof ent?.features?.tier === 'number' && Number.isFinite(ent.features.tier)
+    ? ent.features.tier
+    : 0;
+  const rawPlanKey = ent && 'planKey' in ent && typeof ent.planKey === 'string' && ent.planKey
+    ? ent.planKey
+    : null;
+  emitInternalMcpFunnelEvent(ctx, req, {
+    route: '/api/internal/mcp-grant-context',
+    method: 'GET',
+    status: 200,
+    durationMs: Date.now() - t0,
+    userId,
+    authKind: 'clerk_jwt',
+    tier: accountTier === 'free' ? 0 : Math.max(1, entTier),
+    planKey: accountTier === 'free' ? 'free' : (rawPlanKey ?? 'pro'),
+    reason: mcpOfferEligible
+      ? 'mcp_grant_free_offer'
+      : accountTier === 'free'
+        ? 'mcp_grant_free_inform_only'
+        : 'mcp_grant_paid',
+    offerPlan: mcpOfferEligible && offerPlan ? offerPlan.planKey : null,
+    upgradeSurface: 'mcp-grant',
+    mcpClientName: shown.client_name,
+  });
   const body = {
     ...shown,
     account_tier: accountTier,
@@ -306,12 +343,13 @@ export function contextRateLimitOptions(userId: string | null): Record<string, u
     : { scope: 'mcp-grant-context-preview', limit: 30, window: '10 m', failClosed: true };
 }
 
-export default async function handler(req: Request): Promise<Response> {
+export default async function handler(req: Request, ctx?: WaitUntilCtx): Promise<Response> {
   return grantContextHandler(req, {
     resolveUserId: resolveVerifiedSessionUserId,
     rateLimit: (request, userId) => checkRateLimit(request, NO_STORE_JSON, contextRateLimitOptions(userId)),
     redisGet: rawRedisGet,
     getEntitlements: (userId) => getEntitlements(userId),
+    markMcpEligibleUser,
     now: () => Date.now(),
-  });
+  }, ctx);
 }

@@ -24,47 +24,18 @@ import {
   evictEntitlementCache,
   getEntitlements,
 } from '../../server/_shared/entitlement-check';
+import { type WaitUntilCtx } from '../../server/_shared/usage';
 import {
-  buildRequestEvent,
-  deriveAcceptLanguage,
-  deriveCountry,
-  deriveExecutionRegion,
-  deriveHost,
-  deriveIp,
-  deriveIpCity,
-  deriveIpRegion,
-  deriveReferer,
-  deriveReqBytes,
-  deriveRequestId,
-  deriveSentryTraceId,
-  deriveUserAgent,
-  emitUsageEvents,
-  type WaitUntilCtx,
-} from '../../server/_shared/usage';
-import {
+  emitInternalMcpFunnelEvent,
+  markMcpEligibleUser,
   NO_STORE_JSON,
   queryConvexMcpGrantStatus,
   rawRedisGet,
   resolveMcpUpgradeEligibility,
+  sanitizeUpgradeSurface,
   type McpUpgradeEligibilityDeps,
   type McpUpgradeEligibilityVerdict,
 } from './_mcp-oauth-nonce';
-
-const KNOWN_UTM_SURFACES: ReadonlySet<string> = new Set([
-  'refusal',
-  'allowance',
-  'locked-cache',
-  'widget',
-  'mcp-grant',
-  'instructions',
-  'direct',
-]);
-
-function sanitizeSurface(raw: string | null): string {
-  if (!raw) return 'direct';
-  const normalized = raw.trim().toLowerCase();
-  return KNOWN_UTM_SURFACES.has(normalized) ? normalized : 'other';
-}
 
 export function upgradeContextRateLimitOptions(
   kind: 'user' | 'ip',
@@ -89,6 +60,7 @@ export interface UpgradeContextDeps extends McpUpgradeEligibilityDeps {
     userId: string | null,
     fresh: boolean,
   ) => Promise<Response | null>;
+  markMcpEligibleUser?: (userId: string) => Promise<void>;
   emitFunnelEvent?: (event: {
     userId: string;
     verdict: McpUpgradeEligibilityVerdict['status'];
@@ -143,7 +115,7 @@ export async function mcpUpgradeContextHandler(
   const url = new URL(req.url);
   const fresh = url.searchParams.get('fresh') === '1';
   const nonce = url.searchParams.get('nonce');
-  const surface = sanitizeSurface(url.searchParams.get('utm_content') ?? url.searchParams.get('surface'));
+  const surface = sanitizeUpgradeSurface(url.searchParams.get('utm_content') ?? url.searchParams.get('surface'));
 
   const session = await deps.resolveSession(req);
   if (session instanceof Response) {
@@ -154,6 +126,18 @@ export async function mcpUpgradeContextHandler(
     );
   }
   if (!session) {
+    emitInternalMcpFunnelEvent(ctx, req, {
+      route: '/api/internal/mcp-upgrade-context',
+      method: 'GET',
+      status: 401,
+      durationMs: Date.now() - t0,
+      userId: null,
+      authKind: 'anon',
+      tier: 0,
+      planKey: null,
+      reason: 'auth_401',
+      upgradeSurface: surface,
+    });
     return jsonResponse({ error: 'UNAUTHENTICATED', message: 'Sign in with your World Monitor account to continue.' }, 401);
   }
 
@@ -163,6 +147,13 @@ export async function mcpUpgradeContextHandler(
   if (ipLimited) return ipLimited;
 
   const verdict = await resolveMcpUpgradeEligibility(req, session.userId, { nonce, fresh }, deps);
+
+  // Persist durable non-ChatGPT eligibility whenever verified via a short-lived
+  // browser-bound OAuth nonce so switching browsers or exceeding the 10m nonce
+  // TTL still passes eligibility on reload/checkout.
+  if (verdict.status === 'eligible' && verdict.proof === 'oauth_nonce' && deps.markMcpEligibleUser) {
+    await deps.markMcpEligibleUser(session.userId).catch(() => undefined);
+  }
 
   let status = 200;
   let extraHeaders: Record<string, string> = {};
@@ -257,58 +248,22 @@ export async function mcpUpgradeContextHandler(
     tier,
   });
 
-  if (ctx) {
-    try {
-      const event = buildRequestEvent({
-        requestId: deriveRequestId(req),
-        domain: 'mcp',
-        route: '/api/internal/mcp-upgrade-context',
-        method: 'GET',
-        status,
-        durationMs: Date.now() - t0,
-        reqBytes: deriveReqBytes(req),
-        resBytes: null,
-        customerId: session.userId,
-        principalId: session.userId,
-        authKind: 'clerk_jwt',
-        tier,
-        planKey,
-        country: deriveCountry(req),
-        ipCity: deriveIpCity(req),
-        ipRegion: deriveIpRegion(req),
-        executionRegion: deriveExecutionRegion(req),
-        executionPlane: 'vercel-edge',
-        originKind: 'browser-same-origin',
-        cacheTier: 'no-store',
-        ip: deriveIp(req),
-        userAgent: deriveUserAgent(req),
-        uaHash: null,
-        referer: deriveReferer(req),
-        acceptLanguage: deriveAcceptLanguage(req),
-        host: deriveHost(req),
-        sentryTraceId: deriveSentryTraceId(req),
-        reason: upgradeContextReason(verdict.status),
-        rpcMethod: null,
-        toolName: null,
-        requestedTool: null,
-        toolErrorKind: null,
-        toolResultBytes: null,
-        toolJmespath: null,
-        mcpProtocolVersion: null,
-        mcpEra: null,
-        mcpClientName: (verdict.status === 'eligible' || verdict.status === 'already_active')
-          ? (verdict.clientName ?? null)
-          : null,
-        accountId: null,
-        overage: null,
-        offerPlan: verdict.status === 'eligible' ? verdict.offer.planKey : null,
-        upgradeSurface: surface,
-      });
-      emitUsageEvents(ctx, [event]);
-    } catch {
-      // Telemetry must never affect response delivery.
-    }
-  }
+  emitInternalMcpFunnelEvent(ctx, req, {
+    route: '/api/internal/mcp-upgrade-context',
+    method: 'GET',
+    status,
+    durationMs: Date.now() - t0,
+    userId: session.userId,
+    authKind: 'clerk_jwt',
+    tier,
+    planKey,
+    reason: upgradeContextReason(verdict.status),
+    offerPlan: verdict.status === 'eligible' ? verdict.offer.planKey : null,
+    upgradeSurface: surface,
+    mcpClientName: (verdict.status === 'eligible' || verdict.status === 'already_active')
+      ? (verdict.clientName ?? null)
+      : null,
+  });
 
   return jsonResponse(payload, status, extraHeaders);
 }
@@ -325,6 +280,7 @@ export default async function handler(req: Request, ctx?: WaitUntilCtx): Promise
     evictEntitlementCache,
     redisGet: rawRedisGet,
     queryMcpGrantStatus: (userId) => queryConvexMcpGrantStatus(userId),
+    markMcpEligibleUser,
     now: () => Date.now(),
   }, ctx);
 }
