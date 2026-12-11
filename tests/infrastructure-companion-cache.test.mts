@@ -27,7 +27,7 @@ before(async () => {
 
 const ddos = {
   protocol: [{ label: 'TCP', percentage: 80 }], vector: [],
-  dateRangeStart: '2026-09-01', dateRangeEnd: '2026-09-08', topTargetLocations: [],
+  dateRangeStart: '2026-09-01', dateRangeEnd: '2026-09-08', topTargetLocations: [], topLayer7TargetLocations: [],
 };
 const emptyDdos = { ...ddos, protocol: [] };
 const traffic = { anomalies: [{ id: 'traffic-us', locationCode: 'US' }], totalCount: 1 };

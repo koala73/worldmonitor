@@ -63,6 +63,7 @@ import { fetchImageryScenes } from '@/services/imagery';
 import { holdsViewportRequests, onViewportRequestsResumed } from '@/services/orbital/lookup-host';
 import type { ImageryScene } from '@/generated/server/worldmonitor/imagery/v1/service_server';
 import type { TrafficAnomaly as ProtoTrafficAnomaly, DdosLocationHit } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
+import { mergeDdosTargetLocations, type DdosMapLocation } from '@/services/infrastructure';
 import type { CrossBorderData, CrossBorderPoint, DisplacementEventPoint, DisplacementEventsData, DisplacementFlow, InternalDisplacementData, InternalDisplacementRegion, InternalDisplacementRoute } from '@/services/displacement';
 import type { Earthquake } from '@/services/earthquakes';
 import type { ClimateAnomaly } from '@/services/climate';
@@ -428,6 +429,7 @@ function getOverlayColors() {
     outage: [255, 50, 50, 180] as [number, number, number, number],
     trafficAnomaly: [255, 160, 0, 200] as [number, number, number, number],
     ddosHit: [180, 0, 255, 200] as [number, number, number, number],
+    ddosHitLayer7: [236, 72, 153, 210] as [number, number, number, number],
     weather: [100, 150, 255, 180] as [number, number, number, number],
     canadaRoads: [255, 140, 0, 190] as [number, number, number, number],
     canadaRoadsClosure: [220, 40, 40, 210] as [number, number, number, number],
@@ -764,7 +766,7 @@ export class DeckGLMap {
   private canadaAlerts: CanadaAlert[] = [];
   private outages: InternetOutage[] = [];
   private trafficAnomalies: ProtoTrafficAnomaly[] = [];
-  private ddosLocations: DdosLocationHit[] = [];
+  private ddosLocations: DdosMapLocation[] = [];
   private cyberThreats: CyberThreat[] = [];
   private aptGroups: import('@/types').APTGroup[] = [];
   private aptGroupsLoaded = false;
@@ -2453,7 +2455,7 @@ export class DeckGLMap {
     }
     layers.push(this.createEmptyGhost('traffic-anomalies-layer'));
 
-    if (mapLayers.outages && this.ddosLocations.length > 0) {
+    if ((mapLayers.outages || mapLayers.cyberThreats) && this.ddosLocations.length > 0) {
       layers.push(this.createDdosLocationsLayer(this.ddosLocations));
     }
     layers.push(this.createEmptyGhost('ddos-locations-layer'));
@@ -4202,13 +4204,13 @@ export class DeckGLMap {
     });
   }
 
-  private createDdosLocationsLayer(hits: DdosLocationHit[]): ScatterplotLayer {
-    return new ScatterplotLayer({
+  private createDdosLocationsLayer(hits: DdosMapLocation[]): ScatterplotLayer<DdosMapLocation> {
+    return new ScatterplotLayer<DdosMapLocation>({
       id: 'ddos-locations-layer',
       data: hits.filter(h => hasPlottableCoords(h.latitude, h.longitude)),
       getPosition: (d) => [d.longitude, d.latitude],
       getRadius: (d) => 20000 + (d.percentage || 0) * 800,
-      getFillColor: COLORS.ddosHit,
+      getFillColor: (d) => (d.layer3Percentage == null && d.layer7Percentage != null ? COLORS.ddosHitLayer7 : COLORS.ddosHit),
       radiusMinPixels: 5,
       radiusMaxPixels: 16,
       pickable: true,
@@ -5985,8 +5987,13 @@ export class DeckGLMap {
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.title || t('components.deckgl.tooltip.internetOutage'))}</strong><br/>${country(obj.country)}</div>` };
       case 'traffic-anomalies-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${text(obj.type || t('components.deckgl.tooltip.trafficAnomaly'))}</strong><br/>${text(obj.locationName || obj.asnName || '')}</div>` };
-      case 'ddos-locations-layer':
-        return { html: `<div class="deckgl-tooltip"><strong>DDoS: ${country(obj.countryName)}</strong><br/>${text(obj.percentage ? numericLabel(obj.percentage, 1) + '%' : '')}</div>` };
+      case 'ddos-locations-layer': {
+        const parts: string[] = [];
+        if (typeof obj.layer3Percentage === 'number') parts.push(`L3/L4: ${numericLabel(obj.layer3Percentage, 1)}%`);
+        if (typeof obj.layer7Percentage === 'number') parts.push(`L7: ${numericLabel(obj.layer7Percentage, 1)}%`);
+        const detail = parts.length > 0 ? parts.join(' · ') : (obj.percentage ? `${numericLabel(obj.percentage, 1)}%` : '');
+        return { html: `<div class="deckgl-tooltip"><strong>DDoS: ${country(obj.countryName)}</strong>${detail ? `<br/>${text(detail)}` : ''}</div>` };
+      }
       case 'cyber-threats-layer':
         return { html: `<div class="deckgl-tooltip"><strong>${t('popups.cyberThreat.title')}</strong><br/>${text(popupSeverityLabel(obj.severity || 'medium', { upper: false }))} · ${obj.country ? country(obj.country) : t('popups.unknown')}</div>` };
       case 'iran-events-layer':
@@ -8097,8 +8104,8 @@ export class DeckGLMap {
     this.render();
   }
 
-  public setDdosLocations(hits: DdosLocationHit[]): void {
-    this.ddosLocations = hits;
+  public setDdosLocations(hits: DdosLocationHit[], layer7Hits: DdosLocationHit[] = []): void {
+    this.ddosLocations = mergeDdosTargetLocations(hits, layer7Hits);
     this.render();
   }
 

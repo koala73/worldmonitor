@@ -3555,6 +3555,10 @@ export const CACHE_TOOLS: ToolDef[] = [
             countryCode: { type: 'string' }, countryName: { type: 'string' }, percentage: { type: 'number' },
             latitude: { type: 'number' }, longitude: { type: 'number' },
           } } },
+          topLayer7TargetLocations: { type: 'array', items: { type: 'object', properties: {
+            countryCode: { type: 'string' }, countryName: { type: 'string' }, percentage: { type: 'number' },
+            latitude: { type: 'number' }, longitude: { type: 'number' },
+          } } },
         },
       },
     }),
@@ -3580,7 +3584,7 @@ export const CACHE_TOOLS: ToolDef[] = [
       if (severity) narrowNested(data, 'outages', 'outages', (o) => ciIncludes(o.severity, severity));
       capNested(data, 'outages', 'outages', limit);
       capNested(data, 'traffic-anomalies', 'anomalies', limit);
-      for (const list of ['protocol', 'vector', 'topTargetLocations']) capNested(data, 'ddos', list, limit);
+      for (const list of ['protocol', 'vector', 'topTargetLocations', 'topLayer7TargetLocations']) capNested(data, 'ddos', list, limit);
       if (data.ddos && typeof data.ddos === 'object') delete (data.ddos as Record<string, unknown>)._targetLocationsDegraded;
       const selected = argStrList(params.dataset).map((dataset) => dataset === 'traffic' ? 'traffic-anomalies' : dataset);
       return selected.length > 0 ? selectDatasets(data, selected) : data;

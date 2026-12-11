@@ -400,6 +400,8 @@ export class DataLoaderManager implements AppModule {
   private mapFlashCache: Map<string, number> = new Map();
   private readonly MAP_FLASH_COOLDOWN_MS = 10 * 60 * 1000;
   private outageAuxGeneration = 0;
+  private ddosGeneration = 0;
+  private ddosPanelDeliveryPending = false;
   private geoEarthquakeGeneration = 0;
   private geoProtestGeneration = 0;
   private geoMilitaryGeneration = 0;
@@ -4413,6 +4415,18 @@ export class DataLoaderManager implements AppModule {
    * queues for a lazily mounted panel that is still a deferred shell; a direct
    * `ctx.panels[key]?.set...()` is silently dropped there.
    */
+  private deliverDdosAttacks(includePanel: boolean): void {
+    if (includePanel) this.ddosPanelDeliveryPending = true;
+    const generation = ++this.ddosGeneration;
+    fetchDdosAttacks().then(r => {
+      if (this.ctx.isDestroyed || generation !== this.ddosGeneration) return;
+      const deliverPanel = this.ddosPanelDeliveryPending;
+      this.ddosPanelDeliveryPending = false;
+      this.ctx.map?.setDdosLocations(r.topTargetLocations ?? [], r.topLayer7TargetLocations ?? []);
+      if (deliverPanel) this.callPanel('internet-disruptions', 'setDdos', r);
+    }).catch(() => {});
+  }
+
   private deliverOutagesToPanel(outages: InternetOutage[]): void {
     if (this.ctx.isDestroyed) return;
     this.callPanel('internet-disruptions', 'setOutages', outages);
@@ -4426,11 +4440,7 @@ export class DataLoaderManager implements AppModule {
       this.ctx.map?.setTrafficAnomalies(r.anomalies);
       this.callPanel('internet-disruptions', 'setAnomalies', r.anomalies);
     }).catch(() => {});
-    fetchDdosAttacks().then(r => {
-      if (this.ctx.isDestroyed || generation !== this.outageAuxGeneration) return;
-      this.ctx.map?.setDdosLocations(r.topTargetLocations ?? []);
-      this.callPanel('internet-disruptions', 'setDdos', r);
-    }).catch(() => {});
+    this.deliverDdosAttacks(true);
   }
 
   async loadOutages(): Promise<void> {
@@ -4466,6 +4476,9 @@ export class DataLoaderManager implements AppModule {
       this.ctx.map?.setLayerReady('cyberThreats', false);
       return;
     }
+
+    // DDoS targets come from Cloudflare Radar independently of the cyber IOC feed.
+    this.deliverDdosAttacks(false);
 
     if (this.ctx.cyberThreatsCache) {
       this.ctx.map?.setCyberThreats(this.ctx.cyberThreatsCache);

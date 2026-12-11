@@ -644,7 +644,7 @@ export function buildCyberThreats(data: unknown, input: DatasetBuildInput): stri
 export function buildInternetOutages(outages: unknown, anomalies: unknown, ddos: unknown, input: DatasetBuildInput): string | null {
   const hasOutages = isRow(outages) && Array.isArray(outages.outages);
   const hasAnomalies = isRow(anomalies) && Array.isArray(anomalies.anomalies);
-  const hasDdos = isRow(ddos) && (Array.isArray(ddos.vector) || Array.isArray(ddos.topTargetLocations));
+  const hasDdos = isRow(ddos) && (Array.isArray(ddos.vector) || Array.isArray(ddos.topTargetLocations) || Array.isArray(ddos.topLayer7TargetLocations));
   if (!hasOutages && !hasAnomalies && !hasDdos) return null;
 
   const lines: string[] = [];
@@ -675,18 +675,34 @@ export function buildInternetOutages(outages: unknown, anomalies: unknown, ddos:
     const top = (list: unknown, name: string) => rows(list).slice(0, 3)
       .flatMap((r) => (clean(r[name], 40) && num(r.percentage) !== null ? [`${clean(r[name], 40)} ${num(r.percentage)!.toFixed(0)}%`] : []));
     const vectors = top(ddos.vector, 'label');
-    const targets = top(ddos.topTargetLocations, 'countryName');
-    if (vectors.length || targets.length) {
-      lines.push(`DDoS attacks over the past 7 days${vectors.length ? `, top vectors: ${vectors.join(', ')}` : ''}${targets.length ? `; most-targeted countries: ${targets.join(', ')}` : ''}.`);
+    const l3Targets = top(ddos.topTargetLocations, 'countryName');
+    const l7Targets = top(ddos.topLayer7TargetLocations, 'countryName');
+    if (vectors.length || l3Targets.length || l7Targets.length) {
+      lines.push(
+        `DDoS attacks over the past 7 days${vectors.length ? `, top vectors: ${vectors.join(', ')}` : ''}`
+        + `${l3Targets.length ? `; most-targeted countries (L3/L4): ${l3Targets.join(', ')}` : ''}`
+        + `${l7Targets.length ? `; most-targeted countries (L7): ${l7Targets.join(', ')}` : ''}.`,
+      );
     }
   } else if (hasDdos && input.scope) {
     // The ranking is short: a named place either holds a rank in it or is outside it.
-    const ranked = rows(ddos.topTargetLocations);
+    const rankedL3 = rows(ddos.topTargetLocations);
+    const rankedL7 = rows(ddos.topLayer7TargetLocations);
     const codes = scopeCodes(input.scope);
-    const mine = ranked.flatMap((r, i) => (codes.has(clean(r.countryCode, 2).toUpperCase()) && num(r.percentage) !== null
-      ? [`${clean(r.countryName, 40) || countryName(r.countryCode)} ${num(r.percentage)!.toFixed(1)}% (rank ${i + 1})`] : []));
+    const findIn = (ranked: Row[], layer: string) => ranked.flatMap((r, i) => (
+      codes.has(clean(r.countryCode, 2).toUpperCase()) && num(r.percentage) !== null
+        ? [`${clean(r.countryName, 40) || countryName(r.countryCode)} ${layer} ${num(r.percentage)!.toFixed(1)}% (rank ${i + 1})`]
+        : []
+    ));
+    const mine = [...findIn(rankedL3, 'L3/L4'), ...findIn(rankedL7, 'L7')];
     if (mine.length) lines.push(`DDoS attacks over the past 7 days, share aimed at ${scopeLabel(input.scope)}: ${mine.join(', ')}.`);
-    else if (ranked.length) lines.push(`DDoS attacks over the past 7 days: ${scopeLabel(input.scope)} is not among the ${ranked.length} most-targeted countries.`);
+    else if (rankedL3.length || rankedL7.length) {
+      const counts = [
+        rankedL3.length ? `${rankedL3.length} L3/L4` : '',
+        rankedL7.length ? `${rankedL7.length} L7` : '',
+      ].filter(Boolean).join(' or ');
+      lines.push(`DDoS attacks over the past 7 days: ${scopeLabel(input.scope)} is not among the top ${counts} most-targeted countries.`);
+    }
   }
   return lines.length ? lines.join('\n') : null;
 }

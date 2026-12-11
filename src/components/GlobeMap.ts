@@ -90,6 +90,7 @@ import { getCategoryStyle } from '@/services/webcams';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
 import type { WebcamEntry, WebcamCluster } from '@/generated/client/worldmonitor/webcam/v1/service_client';
 import type { TrafficAnomaly as ProtoTrafficAnomaly, DdosLocationHit } from '@/generated/client/worldmonitor/infrastructure/v1/service_client';
+import { mergeDdosTargetLocations } from '@/services/infrastructure';
 import type { RadiationObservation } from '@/services/radiation';
 import type { ScenarioVisualState } from '@/config/scenario-templates';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
@@ -226,6 +227,8 @@ interface DdosHitMarker extends BaseMarker {
   id: string;
   countryName: string;
   percentage: number;
+  layer3Percentage: number | null;
+  layer7Percentage: number | null;
 }
 interface CyberMarker extends BaseMarker {
   _kind: 'cyber';
@@ -1348,8 +1351,13 @@ export class GlobeMap {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#ffa000;text-shadow:0 0 4px #ffa00088;font-weight:bold;">⚡</div>`), "legacy direct innerHTML migration"));
       el.title = `${d.type || t('components.deckgl.tooltip.trafficAnomaly')}: ${d.locationName}`;
     } else if (d._kind === 'ddosHit') {
-      setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#b400ff;text-shadow:0 0 4px #b400ff88;font-weight:bold;">⚔</div>`), "legacy direct innerHTML migration"));
-      el.title = `${t('components.deckgl.tooltip.ddosTarget', { country: countryLabel(d.countryName) })} (${d.percentage.toLocaleString(getLocale(), { maximumFractionDigits: 1 })}%)`;
+      const color = d.layer3Percentage == null && d.layer7Percentage != null ? '#ec4899' : '#b400ff';
+      setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${color};text-shadow:0 0 4px ${color}88;font-weight:bold;">⚔</div>`), "legacy direct innerHTML migration"));
+      const parts: string[] = [];
+      if (d.layer3Percentage != null) parts.push(`L3/L4 ${d.layer3Percentage.toLocaleString(getLocale(), { maximumFractionDigits: 1 })}%`);
+      if (d.layer7Percentage != null) parts.push(`L7 ${d.layer7Percentage.toLocaleString(getLocale(), { maximumFractionDigits: 1 })}%`);
+      const detail = parts.length > 0 ? parts.join(' · ') : `${d.percentage.toLocaleString(getLocale(), { maximumFractionDigits: 1 })}%`;
+      el.title = `${t('components.deckgl.tooltip.ddosTarget', { country: countryLabel(d.countryName) })} (${detail})`;
     } else if (d._kind === 'cyber') {
       const sc = d.severity === 'critical' ? '#ff0044' : d.severity === 'high' ? '#ff4400' : d.severity === 'medium' ? '#ffaa00' : '#44aaff';
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:${sc};text-shadow:0 0 4px ${sc}88;font-weight:bold;">🛡</div>`), "legacy direct innerHTML migration"));
@@ -1866,8 +1874,19 @@ export class GlobeMap {
       html = `<span style="color:#ffa000;font-weight:bold;">⚡ ${esc(d.type || t('components.deckgl.tooltip.trafficAnomaly'))}</span>` +
              `<br><span style="opacity:.7;">${esc(d.locationName)}</span>`;
     } else if (d._kind === 'ddosHit') {
-      html = `<span style="color:#b400ff;font-weight:bold;">⚔ ${esc(t('components.deckgl.tooltip.ddosTarget', { country: countryLabel(d.countryName) }))}</span>` +
-             `<br><span style="opacity:.7;">${esc(t('components.deckgl.tooltip.attackTrafficShare', { share: `${fixed(d.percentage, 1)}%` }))}</span>`;
+      const color = d.layer3Percentage == null && d.layer7Percentage != null ? '#ec4899' : '#b400ff';
+      const lines: string[] = [];
+      if (d.layer3Percentage != null) {
+        lines.push(`L3/L4: ${t('components.deckgl.tooltip.attackTrafficShare', { share: `${fixed(d.layer3Percentage, 1)}%` })}`);
+      }
+      if (d.layer7Percentage != null) {
+        lines.push(`L7: ${t('components.deckgl.tooltip.attackTrafficShare', { share: `${fixed(d.layer7Percentage, 1)}%` })}`);
+      }
+      if (lines.length === 0) {
+        lines.push(t('components.deckgl.tooltip.attackTrafficShare', { share: `${fixed(d.percentage, 1)}%` }));
+      }
+      html = `<span style="color:${color};font-weight:bold;">⚔ ${esc(t('components.deckgl.tooltip.ddosTarget', { country: countryLabel(d.countryName) }))}</span>` +
+             lines.map(line => `<br><span style="opacity:.7;">${esc(line)}</span>`).join('');
     } else if (d._kind === 'cyber') {
       const sc = d.severity === 'critical' ? '#ff0044' : d.severity === 'high' ? '#ff4400' : '#ffaa00';
       html = `<span style="color:${sc};font-weight:bold;">🛡 ${esc(severityLabel(d.severity))}</span>` +
@@ -2710,7 +2729,9 @@ export class GlobeMap {
         ? this.trafficAnomalyMarkers
         : this.trafficAnomalyMarkers.filter(m => intervalOverlapsTimeRange(m._time, m._endTime, cutoff, now));
       if (anomaliesInRange.length) groups.push({ layer: 'outages', markers: anomaliesInRange });
-      add('outages', this.ddosMarkers);
+    }
+    if (this.layers.outages || this.layers.cyberThreats) {
+      add(this.layers.outages ? 'outages' : 'cyberThreats', this.ddosMarkers);
     }
     if (this.layers.cyberThreats) add('cyberThreats', this.cyberMarkers);
     if (this.layers.fires) add('fires', this.fireMarkers, { rank: m => (m._kind === 'fire' ? m.brightness : 0) });
@@ -4257,8 +4278,8 @@ export class GlobeMap {
     this.flushMarkers();
   }
 
-  public setDdosLocations(hits: DdosLocationHit[]): void {
-    this.ddosMarkers = (hits ?? [])
+  public setDdosLocations(hits: DdosLocationHit[], layer7Hits: DdosLocationHit[] = []): void {
+    this.ddosMarkers = mergeDdosTargetLocations(hits, layer7Hits)
       .filter(h => hasPlottableCoords(h.latitude, h.longitude))
       .map(h => ({
         _kind: 'ddosHit' as const,
@@ -4267,6 +4288,8 @@ export class GlobeMap {
         id: `ddos-${h.countryCode}`,
         countryName: h.countryName || '',
         percentage: h.percentage || 0,
+        layer3Percentage: h.layer3Percentage,
+        layer7Percentage: h.layer7Percentage,
       }));
     this.flushMarkers();
   }
