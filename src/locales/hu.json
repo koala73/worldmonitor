@@ -1417,7 +1417,7 @@
         "techHQs": "Tech főhadiszállások",
         "accelerators": "Akcelerátorok",
         "cloudRegions": "Felhő régiók",
-        "aiDataCenters": "AI adatközpontok",
+        "aiDataCenters": "Adatközpontok",
         "underseaCables": "Tengeri kábelek",
         "internetOutages": "Internet zavarok",
         "cyberThreats": "Kiber fenyegetések",
@@ -1622,7 +1622,7 @@
           "techHQs": "Nagyobb technológiai cégek központjai",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups helyszínek",
           "infraCables": "Nagyobb tengerfenéki optikai kábelek (internetes gerinc)",
-          "infraDatacenters": "AI számítási fürtök és campusok, lila körök formájában a létesítmény teljesítménye szerint méretezve; az olyan campus, amelynek nincs jelentett teljesítménye, a GPU-száma alapján van méretezve. Az SVG-térkép csak a legalább 10 000 GPU-val rendelkezőket jeleníti meg",
+          "infraDatacenters": "AI campusok, amelyekben legalább 10 000 GPU működik, lila körökben ábrázolva, a teljesítménnyel arányos mérettel. A WebGL térkép az összes többi adatközpontot is megjeleníti, amelyről rendelkezünk helyadattal",
           "infraOutages": "Internet leállások és szolgáltatáskiesések",
           "naturalEventsTech": "Földrengések, viharok, tüzek (adatközpontokat érinthetnek)",
           "weatherAlerts": "Nemzeti meteorológiai szolgálatok hivatalos súlyos időjárási riasztásai (NWS, ECCC, WMO SWIC)",
@@ -1676,7 +1676,8 @@
           "no2Activity": "Sentinel-5P NO2-aktivitás iránya 167 országra és 32 ipari klaszterre: a legutóbbi 56 napos ablak az előző évek azonos dátumaihoz képest, 10%-os holtsáv után. Módosított Copernicus Sentinel adatokat tartalmaz.",
           "reservoirLevels": "Stratégiai víztározók és tavak vízfelszínének szintje a NASA ICESat-2 műholdas lidarja alapján, a hónapra jellemző szinthez viszonyítva. A NASA minden áthaladást nagyjából két hónappal a mérés után tesz közzé.",
           "techAILabs": "Vállalati, egyetemi, kormányzati és nonprofit AI kutatólaboratóriumok",
-          "cyberIncidents": "Az elmúlt 7 napban támadás áldozataiként jelentett szervezetek és országok, az áldozat országa szerint elhelyezve. Egy nyelvi modell olvassa ki az áldozatot a hírcikkek és összefoglalóik címeiből; mindegyik jelölő a forrásaira hivatkozik."
+          "cyberIncidents": "Az elmúlt 7 napban támadás áldozataiként jelentett szervezetek és országok, az áldozat országa szerint elhelyezve. Egy nyelvi modell olvassa ki az áldozatot a hírcikkek és összefoglalóik címeiből; mindegyik jelölő a forrásaira hivatkozik.",
+          "dataCenters": "Minden olyan adatközpont, amelynek helyét ismerjük. A lila körök az Epoch AI és a CNAS szervezetek AI campusai; a kék pontok az OpenStreetMap önkénteseinek térképéből és a PNNL 2026 adathalmazból származnak (helyek és IT teljesítmény az 451 Research S&P Global forrásból). A nagyobb körök nagyobb teljesítményt jeleznek (IT teljesítmény a térképezett helyekhez, létesítmény teljesítmény az AI campusokhoz); egy adatközponttal nem rendelkező AI campus méretezése a GPU-számából történik. A lefedettség országonként egyenlőtlen"
         },
         "notes": {
           "timeAffects": "Érintett: Földrengések, Időjárás, Tüntetések, Leállások"
@@ -4599,6 +4600,18 @@
       "sources": "Forráscímek",
       "countryLevel": "Ehhez a jelölőhöz nincs egyetlen szervezet sem hozzárendelve.",
       "method": "Egy nyelvi modell ezekből a hírcikkekből és összefoglalóikból olvasta ki az áldozatot és a támadás típusát. A jelölő az áldozat országa szerint helyezkedik el, nem egy címen."
+    },
+    "allDataCenter": {
+      "title": "Adatközpont",
+      "unnamed": "Névtelen adatközpont",
+      "operator": "OPERÁTOR",
+      "country": "ORSZÁG",
+      "itPower": "IT-TELJESÍTMÉNY",
+      "powerSource": "451 Research",
+      "noteOsm": "Az OpenStreetMap önkéntesei által feltérképezve. Az országonkénti lefedettség egyenlőtlen, és egy itt szereplő bejegyzés nem jelzi, hogy mit üzemeltet bent.",
+      "note451": "A hely egy kutatási adatkészletből származik; nincsen neve. Az országonkénti lefedettség egyenlőtlen.",
+      "viewOnOsm": "Megtekintés az OpenStreetMap oldalon",
+      "dataset": "PNNL Global Data Center Environmental Footprint adatkészlet (CC BY 4.0)"
     }
   },
   "signals": {

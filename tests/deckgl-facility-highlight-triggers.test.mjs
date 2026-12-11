@@ -210,7 +210,7 @@ describe('facility layer builders (#7777)', () => {
     assert.doesNotMatch(src, /\.filter\(/, 'createDatacentersLayer must not allocate a fresh filtered array on every render');
     assert.match(src, /const data = this\.getDataCenterMarks\(\);/);
     const marksSrc = methodSource('private getDataCenterMarks');
-    assert.match(marksSrc, /this\.dataCenterMarks \?\?=/, 'getDataCenterMarks must cache the ordered array so the reference stays stable');
+    assert.match(marksSrc, /this\.dataCenterMarks \?\?=/, 'getDataCenterMarks must cache the merged array so the reference stays stable');
     assert.match(marksSrc, /this\.getActiveDatacenters\(\)/);
     const getterSrc = methodSource('private getActiveDatacenters');
     assert.match(getterSrc, /AI_DATA_CENTERS\.filter\([^)]*status !== 'decommissioned'/);
@@ -221,7 +221,7 @@ describe('facility layer builders (#7777)', () => {
     const src = methodSource('private createDatacentersLayer');
     assert.match(src, /const highlightSignature = this\.getSetSignature\(highlightedDC\);/);
     assert.match(src, /getSize: `\$\{zoomBand\}:\$\{highlightSignature\}`/);
-    assert.match(src, /getColor: highlightSignature/);
+    assert.match(src, /getColor: `\$\{siteAlpha\}:\$\{highlightSignature\}`/);
   });
 
   it('highlight mutations (add/remove/clear/expiry) flow through highlightAssets/flashAssets', () => {

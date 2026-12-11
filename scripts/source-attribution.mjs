@@ -824,6 +824,18 @@ const PROVIDER_OVERRIDES = {
     attribution: 'U.S. Commodity Futures Trading Commission (CFTC), Commitments of Traders.',
     status: 'reviewed',
   },
+  'qlever.dev': {
+    provider: 'OpenStreetMap (via QLever)',
+    license: 'ODbL 1.0; credit "© OpenStreetMap contributors" and link https://www.openstreetmap.org/copyright',
+    attribution: '© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). Data centre extract queried through the QLever OpenStreetMap planet endpoint.',
+    status: 'reviewed',
+  },
+  'zenodo.org': {
+    provider: 'PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)',
+    license: 'CC BY 4.0 (https://doi.org/10.5281/zenodo.23955405). Locations and IT power reprinted with permission of S&P Global on condition that they stay on the free tier',
+    attribution: 'Locations and IT power: 451 Research by S&P Global. Copyright © 2026 S&P Global and/or its Affiliates. All Rights Reserved. Reprinted with permission of S&P Global. Dataset: Chakraborty, PNNL, 2026.',
+    status: 'reviewed',
+  },
   'www.sciencebase.gov': {
     provider: 'USGS ScienceBase (Mineral Commodity Summaries)',
     license: 'U.S. government public-domain mineral statistics (USGS MCS data release)',
@@ -1415,12 +1427,13 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // apex Google News host with its direct www. feed host for Arab News, Citi
   // Newsroom, CP24, CTV News, Haaretz, Jakarta Post and Kathimerini (terms
   // review unchanged).
+  // Data Centers layer: identify QLever (OpenStreetMap, ODbL) and the PNNL data-center dataset on Zenodo (451 Research by S&P Global, CC BY 4.0, free tier only).
   // PR #12165: add NOAA Space Weather Prediction Center (SWPC) for curated planetary K-index investigation discovery sensor.
   // PR #10998: identify the restricted-party feed on its release asset host.
   // 2026-12-11 (#12352): add EU FSF (webgate.ec.europa.eu), UK FCDO (sanctionslist.fcdo.gov.uk),
   // and UN Security Council (scsanctions.un.org) consolidated sanctions list hosts under terms-review.
   // #12060: identify Insee as the publisher of the French monthly retail food prices.
-  sha256: '051b5e928f7970565013155f540a21b2ea9f537c95a080749595880611097a83',
+  sha256: '05311dc4f29f25d6e73c76ecc9a36fba0fca3f9c2ba5780537f364b3e0f8d65f',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
@@ -1568,6 +1581,7 @@ const EXCLUDED_HOSTS = new Set([
   'search.yahoo.com',
   'tiles.openfreemap.org',
   'webcams.windy.com',
+  'doi.org',
   'openstreetmap.org',
   'www.openstreetmap.org',
   'protomaps.com',

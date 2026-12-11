@@ -1265,7 +1265,7 @@
         "techHQs": "Trụ sở Công nghệ",
         "accelerators": "Vườn ươm",
         "cloudRegions": "Vùng Đám mây",
-        "aiDataCenters": "Trung tâm Dữ liệu AI",
+        "aiDataCenters": "Các Trung tâm Dữ liệu",
         "underseaCables": "Cáp ngầm",
         "internetOutages": "Gián đoạn Internet",
         "cyberThreats": "Mối đe dọa Mạng",
@@ -1464,7 +1464,7 @@
           "techHQs": "Trụ sở các công ty công nghệ lớn",
           "techAccelerators": "Vị trí Y Combinator, Techstars, 500 Startups",
           "infraCables": "Cáp quang ngầm chính (xương sống internet)",
-          "infraDatacenters": "Các cụm tính toán AI và khuôn viên được hiển thị dưới dạng các vòng tròn màu tím, kích thước tương ứng với công suất điện của cơ sở; khuôn viên không có dữ liệu công suất được định kích thước dựa trên số lượng GPU. Bản đồ SVG chỉ hiển thị những cơ sở có ít nhất 10.000 GPU",
+          "infraDatacenters": "Các khu học tập AI có ít nhất 10.000 GPU, hiển thị dưới dạng các vòng tròn màu tím được xếp theo công suất điện. Bản đồ WebGL cũng hiển thị mọi trung tâm dữ liệu khác mà chúng tôi có vị trí",
           "infraOutages": "Mất kết nối internet và gián đoạn dịch vụ",
           "naturalEventsTech": "Động đất, bão, cháy (có thể ảnh hưởng trung tâm dữ liệu)",
           "weatherAlerts": "Cảnh báo thời tiết nghiêm trọng chính thức từ các cơ quan khí tượng quốc gia (NWS, ECCC, WMO SWIC)",
@@ -1518,7 +1518,8 @@
           "no2Activity": "Hướng hoạt động NO2 từ Sentinel-5P cho 167 quốc gia và 32 cụm công nghiệp: cửa sổ 56 ngày gần nhất so với cùng các ngày trong những năm trước, sau dải chết 10%. Chứa dữ liệu Copernicus Sentinel đã sửa đổi.",
           "reservoirLevels": "Mực mặt nước của các hồ chứa và hồ chiến lược từ lidar vệ tinh ICESat-2 của NASA, so với mực nước thường lệ của tháng. NASA công bố mỗi lượt quét khoảng hai tháng sau khi đo.",
           "techAILabs": "Phòng lab AI của công ty, đại học, chính phủ và tổ chức phi lợi nhuận",
-          "cyberIncidents": "Các tổ chức và quốc gia báo cáo bị tấn công trong 7 ngày qua, được đặt tại quốc gia của nạn nhân. Một mô hình ngôn ngữ đọc nạn nhân từ các tiêu đề tin tức và tóm tắt của chúng; mỗi điểm đánh dấu liên kết đến các nguồn của nó."
+          "cyberIncidents": "Các tổ chức và quốc gia báo cáo bị tấn công trong 7 ngày qua, được đặt tại quốc gia của nạn nhân. Một mô hình ngôn ngữ đọc nạn nhân từ các tiêu đề tin tức và tóm tắt của chúng; mỗi điểm đánh dấu liên kết đến các nguồn của nó.",
+          "dataCenters": "Mọi trung tâm dữ liệu mà chúng tôi có vị trí. Các vòng tròn màu tím là các khuôn viên AI từ Epoch AI và CNAS; các chấm xanh đến từ bản đồ của các tình nguyện viên OpenStreetMap và bộ dữ liệu PNNL 2026 (vị trí và công suất IT từ 451 Research của S&P Global). Các vòng tròn lớn hơn có nghĩa là công suất lớn hơn (công suất IT cho các trang được ánh xạ, công suất cơ sở cho các khuôn viên AI); một khuôn viên AI không có công suất báo cáo được xác định kích thước từ số lượng GPU của nó. Độ phủ không đều theo quốc gia"
         },
         "notes": {
           "timeAffects": "Ảnh hưởng: Động đất, Thời tiết, Biểu tình, Gián đoạn"
@@ -4500,6 +4501,18 @@
       "sources": "Tiêu đề từ các nguồn",
       "countryLevel": "Không có tổ chức riêng lẻ nào được gán cho điểm đánh dấu này.",
       "method": "Một mô hình ngôn ngữ đã đọc nạn nhân và loại tấn công từ các tiêu đề và tóm tắt này. Điểm đánh dấu được đặt tại quốc gia của nạn nhân, không phải tại một địa chỉ cụ thể."
+    },
+    "allDataCenter": {
+      "title": "Trung tâm dữ liệu",
+      "unnamed": "Trung tâm dữ liệu không tên",
+      "operator": "NHÀ ĐIỀU HÀNH",
+      "country": "QUỐC GIA",
+      "itPower": "CÔNG SUẤT IT",
+      "powerSource": "451 Research",
+      "noteOsm": "Được lập bản đồ bởi các tình nguyện viên OpenStreetMap. Độ bao phủ không đều theo quốc gia, và một danh sách ở đây không cho biết những gì chạy bên trong.",
+      "note451": "Vị trí từ bộ dữ liệu nghiên cứu; nó không có tên. Độ bao phủ không đều theo quốc gia.",
+      "viewOnOsm": "Xem trên OpenStreetMap",
+      "dataset": "Bộ dữ liệu Dấu chân Môi trường Trung tâm Dữ liệu Toàn cầu PNNL (CC BY 4.0)"
     }
   },
   "signals": {

@@ -1265,7 +1265,7 @@
         "techHQs": "Tech centrály",
         "accelerators": "Akcelerátory",
         "cloudRegions": "Cloud regiony",
-        "aiDataCenters": "AI datová centra",
+        "aiDataCenters": "Datová centra",
         "underseaCables": "Podmořské kabely",
         "internetOutages": "Výpadky internetu",
         "cyberThreats": "Kybernetické hrozby",
@@ -1482,7 +1482,7 @@
           "techHQs": "Centrály velkých tech společností",
           "techAccelerators": "Lokace Y Combinator, Techstars, 500 Startups",
           "infraCables": "Hlavní podmořské optické kabely (páteř internetu)",
-          "infraDatacenters": "Clustery a kampusy výpočetní techniky s umělou inteligencí, zobrazené jako fialové kruhy, jejichž velikost odpovídá výkonu zařízení; kampus bez hlášeného výkonu je velikostí odpovídající počtu GPU. SVG mapa zobrazuje pouze zařízení s nejméně 10 000 GPU",
+          "infraDatacenters": "AI kampusy s nejméně 10 000 GPU, zobrazeny fialově podle jejich výkonu. Mapa WebGL také ukazuje všechna ostatní datová centra, jejichž polohu máme",
           "infraOutages": "Výpadky internetu a narušení služeb",
           "naturalEventsTech": "Zemětřesení, bouře, požáry (mohou ovlivnit datová centra)",
           "weatherAlerts": "Oficiální varování před nebezpečným počasím od národních meteorologických služeb (NWS, ECCC, WMO SWIC)",
@@ -1536,7 +1536,8 @@
           "no2Activity": "Směr aktivity NO2 ze Sentinel-5P pro 167 zemí a 32 průmyslových klastrů: poslední 56denní okno oproti stejným datům v předchozích letech, po 10% mrtvém pásmu. Obsahuje upravená data Copernicus Sentinel.",
           "reservoirLevels": "Výška vodní hladiny strategických nádrží a jezer ze satelitního lidaru NASA ICESat-2 ve srovnání s obvyklou hladinou pro daný měsíc. NASA zveřejňuje každý přelet asi dva měsíce po měření.",
           "techAILabs": "Podniková, univerzitní, státní a nezisková AI výzkumná centra",
-          "cyberIncidents": "Organizace a státy, o kterých bylo hlášeno, že byly napadeny v poslední den, umístěné v zemi oběti. Jazykový model čte oběť z titulků zpráv a jejich shrnutí; každý značka propojuje své zdroje."
+          "cyberIncidents": "Organizace a státy, o kterých bylo hlášeno, že byly napadeny v poslední den, umístěné v zemi oběti. Jazykový model čte oběť z titulků zpráv a jejich shrnutí; každý značka propojuje své zdroje.",
+          "dataCenters": "Každé datové centrum, jehož polohu máme. Fialové kruhy jsou AI kampusy od Epoch AI a CNAS; modré body pocházejí z map dobrovolníků OpenStreetMap a datové sady PNNL 2026 (polohy a IT výkon z 451 Research od S&P Global). Větší kruhy znamenají vyšší výkon (IT výkon pro mapované lokality, výkon zařízení pro AI kampusy); AI kampus bez hlášeného výkonu je dimenzován podle počtu GPU. Pokrytí se liší podle země"
         },
         "notes": {
           "timeAffects": "Ovlivňuje: Zemětřesení, Počasí, Protesty, Výpadky"
@@ -4590,6 +4591,18 @@
       "sources": "Titulky zdrojů",
       "countryLevel": "K tomuto značce není přiřazena žádná jediná organizace.",
       "method": "Jazykový model přečetl oběť a typ útoku z těchto titulků a jejich shrnutí. Značka je umístěna v zemi oběti, nikoli na adrese."
+    },
+    "allDataCenter": {
+      "title": "Datové centrum",
+      "unnamed": "Nepojmenované datové centrum",
+      "operator": "OPERÁTOR",
+      "country": "ZEMĚ",
+      "itPower": "IT VÝKON",
+      "powerSource": "451 Research",
+      "noteOsm": "Zmapováno dobrovolníky OpenStreetMap. Pokrytí se liší podle zemí a uvedení zde nic neříká o tom, co se v něm provozuje.",
+      "note451": "Lokace z databáze výzkumu; nemá název. Pokrytí se liší podle zemí.",
+      "viewOnOsm": "Zobrazit na OpenStreetMap",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {
