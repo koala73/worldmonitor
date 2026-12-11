@@ -5859,6 +5859,26 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         {
           "name": "The Hacker News",
           "url": "https://feeds.feedburner.com/TheHackersNews"
+        },
+        {
+          "name": "DataBreaches.net",
+          "url": "https://databreaches.net/feed/"
+        },
+        {
+          "name": "The Record",
+          "url": "https://therecord.media/feed"
+        },
+        {
+          "name": "BleepingComputer",
+          "url": "https://www.bleepingcomputer.com/feed/"
+        },
+        {
+          "name": "ACSC Alerts",
+          "url": "https://www.cyber.gov.au/rss/alerts"
+        },
+        {
+          "name": "ACSC Advisories",
+          "url": "https://www.cyber.gov.au/rss/advisories"
         }
       ],
       "policy": [

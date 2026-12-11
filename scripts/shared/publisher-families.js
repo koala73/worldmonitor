@@ -216,6 +216,8 @@ const PUBLISHER_FAMILY_DATA = {
   'ukrinform': { publisher: "Ukrinform", labels: ["Ukrinform"] },
   'venturebeat': { publisher: "VentureBeat", labels: ["VentureBeat", "VentureBeat AI"] },
   'white-house': { publisher: "The White House", labels: ["White House", "White House Actions"] },
+  // The Australian Signals Directorate publishes both ACSC feeds from cyber.gov.au.
+  'acsc': { publisher: "Australian Cyber Security Centre", labels: ["ACSC Alerts", "ACSC Advisories"] },
   // #8398: the feed URL is a Dow Jones delivery host
   // (feeds.content.dowjones.io) but item links point at the publisher apex
   // (wsj.com, per the Dow Jones Investor Select RSS docs). Without this

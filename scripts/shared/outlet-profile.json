@@ -113,6 +113,18 @@
     "language": "en",
     "ownershipClass": "private"
   },
+  "ACSC Advisories": {
+    "country": "AU",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
+  "ACSC Alerts": {
+    "country": "AU",
+    "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "state"
+  },
   "Actualite.cd": {
     "country": "CD",
     "audience": "domestic",
@@ -643,6 +655,12 @@
     "note": "Local southern Lebanon Telegram desk; ownership not verifiable."
   },
   "Bitcoin Magazine": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "BleepingComputer": {
     "country": "US",
     "audience": "international",
     "language": "en",
@@ -1235,6 +1253,12 @@
     "language": "en",
     "ownershipClass": "unreviewed",
     "note": "Individually run monitoring channel; ownership not public."
+  },
+  "DataBreaches.net": {
+    "country": "US",
+    "audience": "international",
+    "language": "en",
+    "ownershipClass": "private"
   },
   "Dawn": {
     "country": "PK",
@@ -4671,6 +4695,12 @@
   "The Province": {
     "country": "CA",
     "audience": "domestic",
+    "language": "en",
+    "ownershipClass": "private"
+  },
+  "The Record": {
+    "country": "US",
+    "audience": "international",
     "language": "en",
     "ownershipClass": "private"
   },

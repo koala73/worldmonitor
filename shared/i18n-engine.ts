@@ -172,6 +172,11 @@ export function createI18nEngine(): I18nEngine {
     deep = true,
     overwrite = true,
   ): void {
+    // Registering a non-object would make hasResourceBundle() true for a
+    // language with no strings, and the loader would never retry it.
+    if (!isPlainObject(resources)) {
+      throw new TypeError(`i18n: resource bundle for "${lng}" is not an object`);
+    }
     const existing = bundles.get(lng);
     if (deep && existing) {
       mergeInto(existing, resources, overwrite);

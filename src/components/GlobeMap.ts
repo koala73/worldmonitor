@@ -45,6 +45,7 @@ import { getAuthState } from '@/services/auth-state';
 import { resolveTradeRouteSegments, type TradeRouteSegment } from '@/config/trade-routes';
 import { GAMMA_IRRADIATORS } from '@/config/irradiators';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
+import { markerStackOffsets } from './marker-stack-offsets';
 import { getCountryMapBbox, getCountriesGeoJson, getCountryAtCoordinates, getCountryNameByCode } from '@/services/country-geometry';
 import { escapeHtml } from '@/utils/sanitize';
 import { hasPlottableCoords } from '@/utils/plottable-coords';
@@ -380,6 +381,8 @@ interface DatacenterMarker extends BaseMarker {
   owner: string;
   country: string;
   chipType: string;
+  /** Screen offset that fans out rows sharing one site. */
+  _offset?: [number, number];
 }
 interface WaterwayMarker extends BaseMarker {
   _kind: 'waterway';
@@ -1464,6 +1467,7 @@ export class GlobeMap {
     } else if (d._kind === 'datacenter') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#88aaff;text-shadow:0 0 3px #88aaff88;">🖥</div>`), "legacy direct innerHTML migration"));
       el.title = `${d.name} (${d.owner})`;
+      if (d._offset) el.style.translate = `${d._offset[0]}px ${d._offset[1]}px`;
     } else if (d._kind === 'waterway') {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#44aadd;text-shadow:0 0 3px #44aadd88;">⚓</div>`), "legacy direct innerHTML migration"));
       el.title = d.name;
@@ -3252,8 +3256,9 @@ export class GlobeMap {
         break;
       case 'datacenters':
         if (!this.datacenterMarkers.length) {
-          this.datacenterMarkers = (AI_DATA_CENTERS as AIDataCenter[])
-            .filter(d => d.status !== 'decommissioned')
+          const active = (AI_DATA_CENTERS as AIDataCenter[]).filter(d => d.status !== 'decommissioned');
+          const offsets = markerStackOffsets(active, 14);
+          this.datacenterMarkers = active
             .map(d => ({
               _kind: 'datacenter' as const,
               _lat: d.lat,
@@ -3263,6 +3268,7 @@ export class GlobeMap {
               owner: d.owner,
               country: d.country,
               chipType: d.chipType,
+              _offset: offsets.get(d.id),
             }));
         }
         break;
