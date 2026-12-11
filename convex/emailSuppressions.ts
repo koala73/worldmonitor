@@ -54,13 +54,21 @@ export const suppress = internalMutation({
       .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", normalizedEmail))
       .first();
 
+    const now = Date.now();
     if (existing) {
       if (shouldUpgradeSuppressionReason(existing.reason, args.reason)) {
         await ctx.db.patch(existing._id, {
           reason: args.reason,
-          suppressedAt: Date.now(),
+          suppressedAt: now,
           source: args.source,
+          ...(existing.reason === "unsubscribe" && existing.unsubscribedAt === undefined
+            ? { unsubscribedAt: existing.suppressedAt }
+            : {}),
         });
+      } else if (args.reason === "unsubscribe" && existing.unsubscribedAt === undefined) {
+        // Record broadcast opt-out even when a stronger delivery block already
+        // suppresses this address, without downgrading `reason`.
+        await ctx.db.patch(existing._id, { unsubscribedAt: now });
       }
       return existing._id;
     }
@@ -68,7 +76,8 @@ export const suppress = internalMutation({
     return await ctx.db.insert("emailSuppressions", {
       normalizedEmail,
       reason: args.reason,
-      suppressedAt: Date.now(),
+      suppressedAt: now,
+      ...(args.reason === "unsubscribe" ? { unsubscribedAt: now } : {}),
       source: args.source,
     });
   },
@@ -124,6 +133,9 @@ export const bulkSuppress = internalMutation({
             reason: entry.reason,
             suppressedAt: Date.now(),
             source: entry.source,
+            ...(existing.reason === "unsubscribe" && existing.unsubscribedAt === undefined
+              ? { unsubscribedAt: existing.suppressedAt }
+              : {}),
           });
           upgraded++;
           continue;
