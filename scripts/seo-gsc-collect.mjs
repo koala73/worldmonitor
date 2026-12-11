@@ -2350,13 +2350,21 @@ export function mergeGscHistory(existing, collected, { inventory = null, updated
     const previous = existing?.series?.[name] ?? null;
     const fetched = collected.series[name];
     const rows = mergeRows(previous?.rows ?? [], fetched);
-    // The span of dates some successful refresh asked for. Weekly refreshes
-    // each reach back 16 months, so successive spans overlap.
+    // The span successful refreshes measured: from the first date one asked
+    // for to the last final date one returned. A requested day Google did not
+    // return may only be not final yet, so it does not count as measured.
+    // Weekly refreshes each reach back 16 months, so successive spans overlap.
     const before = previous?.coverage ?? null;
-    const coverage = fetched.status === 'available'
+    const returnedThrough = fetched.status === 'available' && fetched.rows.length > 0
+      ? fetched.rows.reduce((last, row) => (row.date > last ? row.date : last), fetched.rows[0].date)
+      : null;
+    const endDate = [before?.endDate ?? null, returnedThrough]
+      .filter(Boolean)
+      .reduce((left, right) => (left > right ? left : right), null);
+    const coverage = fetched.status === 'available' && endDate
       ? {
         startDate: before && before.startDate < fetched.startDate ? before.startDate : fetched.startDate,
-        endDate: before && before.endDate > fetched.endDate ? before.endDate : fetched.endDate,
+        endDate,
       }
       : before;
     series[name] = {
@@ -2495,7 +2503,7 @@ export function renderGscHistoryMarkdown(history) {
     lines.push(`| ${month} | ${w?.days ?? 0} | ${number(w?.impressions ?? null)} | ${number(w?.clicks ?? null)} | ${number(nb?.impressions ?? null)} | ${number(nb?.clicks ?? null)} | ${number(a?.impressions ?? null)} | ${number(a?.clicks ?? null)} | ${percent(aiShare)} | ${number(d?.impressions ?? null)} |`);
   }
   lines.push('');
-  lines.push(`AI columns before ${aiMonth} read n/a because Google did not measure them, not because they were zero. The AI share divides AI by web impressions over the same days: ${shareWindow.from <= shareWindow.to ? `${shareWindow.from} through ${shareWindow.to}, the days both series were measured over` : 'none yet, because the two series share no measured days'}.`);
+  lines.push(`AI columns before ${aiMonth} read n/a because Google did not measure them, not because they were zero. The AI share divides AI by web impressions over the same days: ${shareWindow.from <= shareWindow.to ? `${shareWindow.from} through ${shareWindow.to}, the days both series have final data for` : 'none yet, because the two series share no measured days'}.`);
   lines.push('');
   lines.push('## Pages shown in AI features, by month');
   lines.push('');

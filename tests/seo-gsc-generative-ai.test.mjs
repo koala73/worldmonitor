@@ -324,6 +324,25 @@ describe('Search Console history', () => {
     assert.match(renderGscHistoryMarkdown(merged), /\| 2026-09 \| 1 \| 100 \| 5 \| [^|]+\| [^|]+\| 30 \| 3 \| 20\.0% \|/);
   });
 
+  it('ends the AI share at the last final day each series returned, not the day it asked for', () => {
+    // Both asked through 2026-12-09 but final rows reached only 2026-12-07.
+    const first = mergeGscHistory(null, collected({
+      web: series([{ date: '2026-12-07', clicks: 1, impressions: 100, position: 8 }], '2026-05-18', '2026-12-09'),
+      webGenerativeAi: series([{ date: '2026-12-07', clicks: 1, impressions: 20 }], '2026-05-18', '2026-12-09'),
+    }), { updatedAt: '2026-12-10T00:00:00Z' });
+    const failed = { status: 'unavailable', reason: 'HTTP 500', startDate: '2026-05-18', endDate: '2026-12-11', rows: [] };
+    const merged = mergeGscHistory(first, collected({
+      web: series([
+        { date: '2026-12-07', clicks: 1, impressions: 100, position: 8 },
+        { date: '2026-12-08', clicks: 1, impressions: 100, position: 8 },
+        { date: '2026-12-09', clicks: 1, impressions: 100, position: 8 },
+      ], '2026-05-18', '2026-12-11'),
+      webGenerativeAi: failed,
+    }), { updatedAt: '2026-12-12T00:00:00Z' });
+    assert.equal(merged.series.webGenerativeAi.coverage.endDate, '2026-12-07');
+    assert.match(renderGscHistoryMarkdown(merged), /\| 2026-12 \| 3 \| 300 \| 3 \| [^|]+\| [^|]+\| 20 \| 1 \| 20\.0% \|/);
+  });
+
   it('writes no history when nothing answers and none is stored', async () => {
     const fixtures = mkdtempSync(join(tmpdir(), 'wm-gsc-fixtures-'));
     const outDir = mkdtempSync(join(tmpdir(), 'wm-gsc-out-'));
