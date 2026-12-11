@@ -111,3 +111,17 @@ test('relay: credentialed R4 and Pro routes are never storable by a shared cache
     assert.equal((await get(port, path, { auth: false })).status, 401, `${path} without the relay secret`);
   }
 });
+
+// Cloudflare stamps its zone browser TTL (30 minutes) on any response that
+// carries no Cache-Control, so a bare 401 or 403 was held by the caller's browser
+// long after the caller fixed its credentials (observed live on /opensky).
+test('relay: auth rejections are never cacheable', async (t) => {
+  const { port } = await startRelay(t);
+
+  for (const path of ['/opensky', '/telegram/feed?limit=50', '/ais/snapshot', '/status']) {
+    const res = await get(port, path, { auth: false });
+    assert.equal(res.status, 401, `${path}: status`);
+    assert.match(String(res.headers['cache-control'] ?? ''), /\bno-store\b/,
+      `${path}: a 401 must be no-store, got ${JSON.stringify(res.headers['cache-control'])}`);
+  }
+});

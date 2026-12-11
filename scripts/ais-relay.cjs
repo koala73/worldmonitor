@@ -1364,6 +1364,12 @@ function getAisPositionFreshness(nowMs = Date.now()) {
 function safeEnd(res, statusCode, headers, body) {
   if (res.headersSent || res.writableEnded) return false;
   try {
+    // Cloudflare stamps its zone browser TTL on a response with no Cache-Control,
+    // so a bare 401/403/429 sat in the caller's browser for 30 minutes. An error
+    // is uncacheable unless the caller says otherwise.
+    if (statusCode >= 400 && !Object.keys(headers || {}).some((name) => name.toLowerCase() === 'cache-control')) {
+      headers = { ...headers, 'Cache-Control': 'no-store' };
+    }
     res.writeHead(statusCode, headers);
     res.end(body);
     return true;
