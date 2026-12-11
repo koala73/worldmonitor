@@ -104,7 +104,7 @@ describe('Telegram trust registry (#6600)', () => {
   });
   it('matches every enabled channel handle and display label exactly', () => {
     const enabled = enabledTelegramChannels();
-    assert.ok(enabled.length >= 64, `expected 64 enabled channels, got ${enabled.length}`);
+    assert.ok(enabled.length >= 59, `expected 59 enabled channels, got ${enabled.length}`);
     const configuredPairs = enabled
       .map((channel) => `${channel.handle}\0${channel.label}`)
       .sort();
@@ -155,9 +155,8 @@ describe('Telegram trust registry (#6600)', () => {
     }
   });
 
-  it('does not overwrite the existing Bellingcat RSS masthead', () => {
-    const bellingcat = TELEGRAM_CHANNEL_TRUST.find((entry) => entry.handle === 'bellingcat');
-    assert.equal(bellingcat?.reuseExisting, true);
+  it('keeps the Bellingcat RSS masthead after its dead Telegram channel left the overlay', () => {
+    assert.equal(TELEGRAM_CHANNEL_TRUST.find((entry) => entry.name === 'Bellingcat'), undefined);
     assert.equal(sourceTiers.Bellingcat, 3);
     assert.equal(getSourceType('Bellingcat'), 'intel');
     assert.equal(getSourcePropagandaRisk('Bellingcat').risk, 'low');

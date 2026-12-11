@@ -669,7 +669,7 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
   // Ukraine depth pack (#5951) + uk native pack (#5959)
   'Ukrinform': 'wire', 'Suspilne': 'mainstream',
   'Ukrainska Pravda EN': 'mainstream', 'NV EN': 'mainstream', 'Hromadske EN': 'mainstream', 'ISW': 'intel',
-  'Ukrainska Pravda': 'mainstream', 'Hromadske': 'mainstream',
+  'Ukrainska Pravda': 'mainstream', 'Hromadske': 'mainstream', 'UNIAN': 'mainstream',
   'Bihus.Info': 'intel', 'Slidstvo.Info': 'intel', 'ZN.UA': 'mainstream',
 
   // Mainstream outlets
@@ -1668,6 +1668,7 @@ export const SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> = {
   'Hromadske EN': { risk: 'medium', knownBiases: ['Pro-Ukraine'], note: 'Ukrainian independent public broadcaster (English)' },
   // Ukrainian native outlets (#5959) — locale-boosted for uk UI
   'Ukrainska Pravda': { risk: 'medium', knownBiases: ['Pro-Ukraine'], note: 'Independent Ukrainian outlet, Ukrainian-language edition' },
+  'UNIAN': { risk: 'medium', knownBiases: ['Pro-Ukraine'], note: 'Ukrainian news agency, Ukrainian-language feed' },
   'Hromadske': { risk: 'medium', knownBiases: ['Pro-Ukraine'], note: 'Ukrainian independent public broadcaster (Ukrainian)' },
   'Bihus.Info': { risk: 'medium', knownBiases: ['Pro-Ukraine'], note: 'Ukrainian investigative anti-corruption outlet' },
   'Slidstvo.Info': { risk: 'medium', knownBiases: ['Pro-Ukraine'], note: 'Ukrainian investigative journalism project (Radio Free Europe partnership)' },
