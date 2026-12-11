@@ -608,6 +608,20 @@ const PERSONAL_ROW_SEEDERS: Record<
     beats: ["energy"],
     updatedAt: now,
   }),
+  dunningEmailPayloads: (ctx, userId, email, now) => ctx.db.insert("dunningEmailPayloads", {
+    userId,
+    dodoSubscriptionId: `sub_dunning_${userId}`,
+    step: "dunning_day0",
+    episodeAt: now,
+    idempotencyKey: `dunning/sub_dunning_${userId}/dunning_day0/${now}`,
+    to: email,
+    subject: "Payment failed",
+    html: "<p>Update your payment method</p>",
+    purpose: "transactional",
+    generation: 0,
+    createdAt: now,
+    lastAttemptAt: now,
+  }),
 };
 
 const SEEDED_PERSONAL_TABLES = PERSONAL_DELETE_TABLES.filter((table) => table !== "users");

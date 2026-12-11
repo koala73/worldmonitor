@@ -823,6 +823,8 @@ export const createPairingToken = internalMutation({
 // Step 1 of Telegram pairing: `/start <token>` only records which chat asked.
 // The bot then shows the account and a Confirm button, so a pairing link sent
 // to someone else cannot silently bind their chat to the sender's account.
+const PAIRING_PROMPT_CLAIM_TTL_MS = 15_000;
+
 export const stagePairingToken = internalMutation({
   args: { token: v.string(), chatId: v.string() },
   handler: async (ctx, args) => {
@@ -831,15 +833,62 @@ export const stagePairingToken = internalMutation({
       .withIndex("by_token", (q) => q.eq("token", args.token))
       .unique();
 
+    const now = Date.now();
     if (!record) return { ok: false, reason: "NOT_FOUND" as const, userId: null };
     await assertAccountWritable(ctx, record.userId);
     if (record.used) return { ok: false, reason: "ALREADY_USED" as const, userId: null };
-    if (record.expiresAt < Date.now()) return { ok: false, reason: "EXPIRED" as const, userId: null };
+    if (record.expiresAt < now) return { ok: false, reason: "EXPIRED" as const, userId: null };
     if (!(await hasChannelCapability(ctx, record.userId, "telegram"))) {
       return { ok: false, reason: "PRO_REQUIRED" as const, userId: null };
     }
-    await ctx.db.patch(record._id, { pendingChatId: args.chatId });
-    return { ok: true, reason: null, userId: record.userId };
+    const claimActive =
+      record.pendingChatId === args.chatId &&
+      record.promptClaimedAt !== undefined &&
+      now - record.promptClaimedAt < PAIRING_PROMPT_CLAIM_TTL_MS;
+    const alreadyPrompted =
+      record.pendingChatId === args.chatId &&
+      (record.promptSentChatId === args.chatId || claimActive);
+    if (alreadyPrompted) {
+      return { ok: true, reason: null, userId: record.userId, alreadyPrompted: true, claimedAt: null };
+    }
+    await ctx.db.patch(record._id, {
+      pendingChatId: args.chatId,
+      promptSentChatId: undefined,
+      promptClaimedAt: now,
+    });
+    return { ok: true, reason: null, userId: record.userId, alreadyPrompted: false, claimedAt: now };
+  },
+});
+
+export const markPairingPromptSent = internalMutation({
+  args: { token: v.string(), chatId: v.string() },
+  handler: async (ctx, args) => {
+    const record = await ctx.db
+      .query("telegramPairingTokens")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .unique();
+    if (!record || record.used || record.pendingChatId !== args.chatId) return;
+    if (record.promptSentChatId === args.chatId && record.promptClaimedAt === undefined) return;
+    await ctx.db.patch(record._id, { promptSentChatId: args.chatId, promptClaimedAt: undefined });
+  },
+});
+
+export const releasePairingPromptClaim = internalMutation({
+  args: { token: v.string(), chatId: v.string(), claimedAt: v.number() },
+  handler: async (ctx, args) => {
+    const record = await ctx.db
+      .query("telegramPairingTokens")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .unique();
+    if (
+      !record ||
+      record.used ||
+      record.pendingChatId !== args.chatId ||
+      record.promptClaimedAt !== args.claimedAt
+    ) {
+      return;
+    }
+    await ctx.db.patch(record._id, { promptClaimedAt: undefined });
   },
 });
 

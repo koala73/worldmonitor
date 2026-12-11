@@ -435,6 +435,41 @@ describe("self-serve account export", () => {
     expect(result.tables.resendContacts).toBeUndefined();
   });
 
+  test("omits rendered dunning email HTML and signed headers from self-serve export", async () => {
+    const t = makeT();
+    await seed(t, USER_A);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("dunningEmailPayloads", {
+        userId: USER_A.subject,
+        dodoSubscriptionId: "sub_export_secret_1",
+        step: "dunning_day0",
+        episodeAt: now,
+        idempotencyKey: `dunning/sub_export_secret_1/dunning_day0/${now}`,
+        to: USER_A.email,
+        subject: "Action required: payment failed",
+        html: '<a href="https://www.worldmonitor.app/api/customer-portal?t=signed-portal-token-123">Update card</a>',
+        headers: {
+          "List-Unsubscribe": "<https://www.worldmonitor.app/api/unsubscribe?t=signed-unsub-token-456>",
+        },
+        purpose: "transactional",
+        generation: 0,
+        createdAt: now,
+        lastAttemptAt: now,
+      });
+    });
+
+    const result = await t.withIdentity(USER_A).action(api.accountDeletion.erase.exportOwnAccountData, {});
+    expect(result.tables.dunningEmailPayloads).toHaveLength(1);
+    expect(result.tables.dunningEmailPayloads[0]).not.toHaveProperty("html");
+    expect(result.tables.dunningEmailPayloads[0]).not.toHaveProperty("headers");
+
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain("?t=");
+    expect(serialized).not.toContain("signed-portal-token-123");
+    expect(serialized).not.toContain("signed-unsub-token-456");
+  });
+
   test("requires a signed-in caller", async () => {
     const t = makeT();
     await expect(t.action(api.accountDeletion.erase.exportOwnAccountData, {})).rejects.toThrow(/AUTH_REQUIRED/);
@@ -450,9 +485,11 @@ describe("redactExportRow", () => {
       endpoint: "https://push.example/endpoint",
       auth: "push-auth",
       rawPayload: { big: true },
+      html: '<a href="https://www.worldmonitor.app/api/customer-portal?t=secret">Portal</a>',
+      headers: { "List-Unsubscribe": "<https://www.worldmonitor.app/api/unsubscribe?t=secret>" },
       label: "kept",
       token: null,
-    })).toEqual({
+    }, "dunningEmailPayloads")).toEqual({
       channelType: "webhook",
       webhookEnvelope: "[redacted credential]",
       webhookSecret: "[redacted credential]",

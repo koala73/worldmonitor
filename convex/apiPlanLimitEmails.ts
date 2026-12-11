@@ -23,6 +23,7 @@ type NoticeEmailRow = {
   ctaKind: "checkout" | "billing_portal" | "contact_support" | "none";
   blockedReason?: string;
   emailAttempts?: number;
+  lastEmailedAt?: number;
 };
 
 type Recipient = {
@@ -123,6 +124,12 @@ function noticeHtml(notice: NoticeEmailRow): string {
 </div>`;
 }
 
+async function deliveryPayloadHash(to: string, subject: string, html: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`${to}\0${subject}\0${html}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 // Shared helper re-checks suppression at send time (getNoticeRecipient
 // already filters, so this only closes the read-to-send race).
 async function sendEmail(
@@ -131,6 +138,7 @@ async function sendEmail(
   to: string,
   subject: string,
   html: string,
+  idempotencyKey: string,
 ): Promise<boolean> {
   try {
     const result = await sendResendEmail(ctx, {
@@ -141,6 +149,7 @@ async function sendEmail(
       html,
       replyTo: SUPPORT_EMAIL,
       purpose: "transactional",
+      idempotencyKey,
     });
     return result.sent;
   } catch (err) {
@@ -238,7 +247,17 @@ export const sendDuePlanLimitEmails = internalAction({
         continue;
       }
       try {
-        const sent = await sendEmail(ctx, apiKey, recipient.email, noticeSubject(notice), noticeHtml(notice));
+        const subject = noticeSubject(notice);
+        const html = noticeHtml(notice);
+        const payloadHash = await deliveryPayloadHash(recipient.email, subject, html);
+        const sent = await sendEmail(
+          ctx,
+          apiKey,
+          recipient.email,
+          subject,
+          html,
+          `api-plan-limit/${String(notice._id)}/${notice.lastEmailedAt ?? 0}/${payloadHash}`,
+        );
         await ctx.runMutation(
           (internal as any).apiPlanLimitNotices.markEmailStatus,
           { noticeId: notice._id, emailStatus: sent ? "sent" : "suppressed", emailedAt: now },

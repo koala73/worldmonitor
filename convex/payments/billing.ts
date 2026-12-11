@@ -3538,6 +3538,7 @@ async function sendStuckPaymentEmail(
   ctx: Pick<ActionCtx, "runQuery">,
   payment: DodoPaymentLookup,
   planKey: string | undefined,
+  dodoPaymentId: string,
 ): Promise<"customer_notified" | "ops_notified"> {
   const email = readString(payment.customer?.email);
   const checkoutUrl = readString(payment.payment_link);
@@ -3565,6 +3566,7 @@ async function sendStuckPaymentEmail(
       replyTo: STUCK_PAYMENT_SUPPORT_EMAIL,
       purpose: "transactional",
       timeoutMs: STUCK_PAYMENT_RESEND_TIMEOUT_MS,
+      idempotencyKey: `stuck-payment/${dodoPaymentId}`,
     });
   } catch (err) {
     // Network errors propagate (the caller counts them as emailFailed);
@@ -4089,7 +4091,12 @@ export const reconcileStuckPendingPayments = internalAction({
       // Phase — send the customer "continue checkout" email.
       let emailResult: "customer_notified" | "ops_notified";
       try {
-        emailResult = await sendStuckPaymentEmail(ctx, dodoPayment, candidate.planKey);
+        emailResult = await sendStuckPaymentEmail(
+          ctx,
+          dodoPayment,
+          candidate.planKey,
+          candidate.dodoPaymentId,
+        );
       } catch (err) {
         // sentry-coverage-ok: reportFailure schedules a throwing mutation. The
         // claimed ops_notified marker stands, so the next run won't re-email.

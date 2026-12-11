@@ -371,9 +371,8 @@ export const sendEnterpriseInviteEmail = internalAction({
       inviteeEmail: args.inviteeEmail,
       acceptUrl,
     });
-    let result;
-    try {
-      result = await sendResendEmail(ctx, {
+    const sendInvite = () =>
+      sendResendEmail(ctx, {
         apiKey,
         from: "World Monitor <noreply@worldmonitor.app>",
         to: args.inviteeEmail,
@@ -382,7 +381,24 @@ export const sendEnterpriseInviteEmail = internalAction({
         purpose: "transactional",
         userAgent: USER_AGENT,
         timeoutMs: RESEND_FETCH_TIMEOUT_MS,
+        idempotencyKey: `enterprise-seat-invite/${args.memberId}`,
       });
+
+    let result;
+    try {
+      try {
+        result = await sendInvite();
+      } catch (err) {
+        // An overlapping identical send can hit 409 concurrent_idempotent_requests
+        // while the peer request is completing. Retry once with the same key
+        // before recording a failure marker on the invite.
+        if (err instanceof ResendSendError && err.status === 409 && err.body.includes("concurrent_idempotent_requests")) {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          result = await sendInvite();
+        } else {
+          throw err;
+        }
+      }
     } catch (err) {
       await ctx.runMutation(internal.enterpriseSeats.markInviteEmailFailed, { memberId: args.memberId });
       if (err instanceof ResendSendError) {

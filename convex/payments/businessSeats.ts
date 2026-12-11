@@ -282,6 +282,7 @@ async function sendSeatEmail(ctx: Pick<ActionCtx, "runQuery">, opts: {
   to: string;
   subject: string;
   html: string;
+  idempotencyKey: string;
   skipLogContext: string;
   failureLabel: string;
   successLog: string;
@@ -303,6 +304,7 @@ async function sendSeatEmail(ctx: Pick<ActionCtx, "runQuery">, opts: {
       purpose: "transactional",
       userAgent: USER_AGENT,
       timeoutMs: RESEND_FETCH_TIMEOUT_MS,
+      idempotencyKey: opts.idempotencyKey,
     });
   } catch (err) {
     if (err instanceof ResendSendError) {
@@ -347,19 +349,32 @@ export function businessInviteEmailHtml(args: { ownerEmail: string; acceptUrl: s
   });
 }
 
+async function hashEmailForIdempotencyKey(email: string): Promise<string> {
+  const bytes = new TextEncoder().encode(email.trim().toLowerCase());
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /**
  * Notifies a revoked invitee that their team access ended. Scheduled from the
  * revoke-on-lapse path in subscriptionHelpers.
  */
 export const sendTeamAccessEndedEmail = internalAction({
-  args: { inviteeEmail: v.string() },
+  args: {
+    inviteeEmail: v.string(),
+    grantId: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const html = teamAccessEndedEmailHtml();
+    const idempotencyKey = args.grantId
+      ? `business-seat-revoked/${args.grantId}`
+      : `business-seat-revoked/${await hashEmailForIdempotencyKey(args.inviteeEmail)}`;
 
     await sendSeatEmail(ctx, {
       to: args.inviteeEmail,
       subject: "Your WorldMonitor team access has ended",
       html,
+      idempotencyKey,
       skipLogContext: "team-access-ended email",
       failureLabel: "team-access-ended email",
       successLog: `[businessSeats] Team-access-ended email sent to ${args.inviteeEmail.split("@")[0]}@...`,
@@ -391,6 +406,7 @@ export const sendBusinessInviteEmail = internalAction({
       to: args.inviteeEmail,
       subject: "You've been invited to WorldMonitor Pro",
       html,
+      idempotencyKey: `business-seat-invite/${args.grantId}/${args.expiresAt ?? "initial"}`,
       skipLogContext: "invite email",
       failureLabel: "invite email",
       successLog: `[businessSeats] Invite email sent to ${args.inviteeEmail.split("@")[0]}@... (grant ${args.grantId.slice(0, 8)}...)`,
