@@ -1,4 +1,4 @@
-import { getBeat, type BeatId } from '../../shared/beats';
+import { FREE_TIER_BEAT_LIMIT, getBeat, type BeatId } from '../../shared/beats';
 import { subscribeAuthState, type AuthSession } from '@/services/auth-state';
 import { isDesktopRuntime } from '@/services/desktop-runtime';
 import { isEntitled as defaultIsEntitled, onEntitlementChange as defaultOnEntitlementChange } from '@/services/entitlements';
@@ -82,6 +82,8 @@ function defaultOpenBeatTrialConfirm(userId: string, beatId: BeatId): void {
 }
 
 const DEFAULT_TRIAL_RETRY_TTL_MS = 60_000;
+// Scrolling is continuous; once a panel is engaged, re-check at most this often.
+const SCROLL_REEVALUATE_INTERVAL_MS = 1_000;
 
 function isNodeInHiddenPanel(node: Element): boolean {
   const panel = node.closest<HTMLElement>('.panel');
@@ -147,6 +149,9 @@ export function createBeatPanelSoftWall(
   }
   let trackedShown = false;
   let evalSeq = 0;
+  // Seq of the async eligibility check still in flight (0 = none).
+  let inflightSeq = 0;
+  let lastScrollEvalAt = Number.NEGATIVE_INFINITY;
   let currentAuth: AuthSession = { isPending: true, user: null };
   let cachedTrialUserId: string | null = null;
   let cachedTrialEligible: boolean | null = null;
@@ -242,7 +247,10 @@ export function createBeatPanelSoftWall(
 
     const userId = currentAuth.user?.id ?? null;
     if (!userId) {
-      if (readAnonBeats().includes(beatId)) {
+      // A visitor already at the free beat cap cannot take a second free
+      // follow: after sign-up one of the two beats would be dropped.
+      const anonBeats = readAnonBeats();
+      if (anonBeats.includes(beatId) || anonBeats.length >= FREE_TIER_BEAT_LIMIT) {
         clearHost();
         return;
       }
@@ -279,10 +287,12 @@ export function createBeatPanelSoftWall(
       return;
     }
 
+    inflightSeq = seq;
     void Promise.all([
       needBeats ? fetchBeats().catch(() => null) : Promise.resolve(cachedSignedInBeats),
       needTrial ? checkCanOfferTrial(userId).catch(() => false) : Promise.resolve(cachedTrialEligible),
     ]).then(([beats, canOffer]) => {
+      if (inflightSeq === seq) inflightSeq = 0;
       if (destroyed || seq !== evalSeq) return;
       if (currentAuth.isPending || currentAuth.user?.id !== userId || checkEntitled()) {
         clearHost();
@@ -308,25 +318,34 @@ export function createBeatPanelSoftWall(
     });
   };
 
-  const handleEngagement = (): void => {
+  const handleEngagement = (source: 'click' | 'scroll'): void => {
     if (destroyed) return;
-    recordBeatPanelViewed(beatId);
     if (!engaged) {
       engaged = true;
+      recordBeatPanelViewed(beatId);
       evaluate();
-    } else if (!host.querySelector('[data-soft-wall="beat-panel-follow"]')) {
-      evaluate();
+      return;
     }
+    if (source === 'click') recordBeatPanelViewed(beatId);
+    // Let an in-flight eligibility check finish instead of restarting it, and
+    // leave a rendered bar alone.
+    if (inflightSeq !== 0 || host.querySelector('[data-soft-wall="beat-panel-follow"]')) return;
+    if (source === 'scroll') {
+      const now = nowFn();
+      if (now - lastScrollEvalAt < SCROLL_REEVALUATE_INTERVAL_MS) return;
+      lastScrollEvalAt = now;
+    }
+    evaluate();
   };
 
   const onContentClick = (event: Event): void => {
     const target = event.target as HTMLElement | null;
     if (target?.closest('[data-panel-retry]')) return;
-    handleEngagement();
+    handleEngagement('click');
   };
 
   const onContentScroll = (): void => {
-    handleEngagement();
+    handleEngagement('scroll');
   };
 
   const onBeatsChanged = (event: Event): void => {

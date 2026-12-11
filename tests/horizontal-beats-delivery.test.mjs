@@ -36,6 +36,7 @@ const {
   shouldNotify,
 } = require('../scripts/notification-relay.cjs');
 const { BEAT_IDS, FREE_TIER_BEAT_LIMIT } = await import('../shared/beats.ts');
+const { briefFollowedBeatsScope } = await import('../scripts/lib/digest-email-html.mjs');
 
 describe('Horizontal beats delivery — beat classifier', () => {
   it('classifies digest stories across all 6 flagship beats via category and keywords', () => {
@@ -250,6 +251,38 @@ describe('Horizontal beats delivery — shared/beats.ts parity (#3)', () => {
     const match = seederSrc.match(/const FREE_TIER_BEAT_LIMIT\s*=\s*(\d+)/);
     assert.ok(match, 'seed-digest-notifications.mjs must declare FREE_TIER_BEAT_LIMIT');
     assert.equal(Number(match[1]), FREE_TIER_BEAT_LIMIT);
+  });
+});
+
+describe('Horizontal beats delivery — digest brief beat clamp honors the 7-day digest trial', () => {
+  const NOW = Date.parse('2026-12-11T08:00:00Z');
+  const DAY = 24 * 60 * 60 * 1000;
+  const beats = ['energy', 'shipping', 'cyber'];
+
+  it('keeps every followed beat for a free account inside an active digest trial', () => {
+    const access = { tier: 0, digestTrialStartedAt: NOW - DAY, digestTrialEndsAt: NOW + 6 * DAY };
+    assert.deepEqual(briefFollowedBeatsScope(access, beats, NOW, FREE_TIER_BEAT_LIMIT), beats);
+  });
+
+  it('clamps a free account to FREE_TIER_BEAT_LIMIT once the trial has ended or never started', () => {
+    const expired = { tier: 0, digestTrialStartedAt: NOW - 8 * DAY, digestTrialEndsAt: NOW - DAY };
+    const none = { tier: 0, digestTrialStartedAt: null, digestTrialEndsAt: null };
+    assert.deepEqual(briefFollowedBeatsScope(expired, beats, NOW, FREE_TIER_BEAT_LIMIT), beats.slice(0, FREE_TIER_BEAT_LIMIT));
+    assert.deepEqual(briefFollowedBeatsScope(none, beats, NOW, FREE_TIER_BEAT_LIMIT), beats.slice(0, FREE_TIER_BEAT_LIMIT));
+  });
+
+  it('keeps every beat for Pro and fails open when entitlement is unknown', () => {
+    assert.deepEqual(briefFollowedBeatsScope({ tier: 1, digestTrialStartedAt: null, digestTrialEndsAt: null }, beats, NOW, FREE_TIER_BEAT_LIMIT), beats);
+    assert.deepEqual(briefFollowedBeatsScope(null, beats, NOW, FREE_TIER_BEAT_LIMIT), beats);
+  });
+
+  it('is the clamp the digest seeder applies to followed beats', () => {
+    const seederSrc = readFileSync(
+      resolve(__dirname, '..', 'scripts', 'seed-digest-notifications.mjs'),
+      'utf8',
+    );
+    assert.match(seederSrc, /followedBeatsUsed = briefFollowedBeatsScope\(/);
+    assert.doesNotMatch(seederSrc, /followedBeats\.slice\(0, FREE_TIER_BEAT_LIMIT\)/);
   });
 });
 

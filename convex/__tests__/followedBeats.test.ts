@@ -81,6 +81,39 @@ describe("followedBeats (Convex)", () => {
     expect(await user.query(api.followedBeats.listBeats, {})).toEqual(["cyber"]);
   });
 
+  test("mergeAnonymousBeats keeps every merged beat during an active digest trial and clamps to 1 once it expires", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert("digestTrials", {
+        userId: "user_merge_trial_active",
+        startedAt: now,
+        endsAt: now + 7 * 24 * 60 * 60 * 1000,
+        source: "soft_wall",
+      });
+      await ctx.db.insert("digestTrials", {
+        userId: "user_merge_trial_expired",
+        startedAt: now - 8 * 24 * 60 * 60 * 1000,
+        endsAt: now - 1000,
+        source: "soft_wall",
+      });
+    });
+
+    const active = t.withIdentity({ subject: "user_merge_trial_active" });
+    expect(
+      await active.mutation(api.followedBeats.mergeAnonymousBeats, {
+        beats: ["cyber", "macro", "energy"],
+      }),
+    ).toEqual({ kept: 3, dropped: 0, beats: ["cyber", "macro", "energy"] });
+
+    const expired = t.withIdentity({ subject: "user_merge_trial_expired" });
+    expect(
+      await expired.mutation(api.followedBeats.mergeAnonymousBeats, {
+        beats: ["cyber", "macro", "energy"],
+      }),
+    ).toEqual({ kept: 1, dropped: 2, beats: ["cyber"] });
+  });
+
   test("returns empty list when signed out", async () => {
     const t = convexTest(schema, modules);
     expect(await t.query(api.followedBeats.listBeats, {})).toEqual([]);

@@ -70,6 +70,7 @@ export interface SoftWallControllerDeps {
     WM_FOLLOWED_BEATS_CHANGED: string;
   }>;
   loadCloudPrefsSync?: () => Promise<CloudPrefsSyncModule>;
+  loadBeatPanelSoftWall?: () => Promise<Pick<typeof import('@/components/BeatPanelSoftWall'), 'createBeatPanelSoftWall'>>;
   openSignUp?: () => void;
   showToast?: (message: string) => void;
   isModalOpen?: (doc: Document) => boolean;
@@ -234,6 +235,14 @@ export class SoftWallController {
         let loading = false;
         let destroyed = false;
 
+        const loadSoftWall =
+          this.deps.loadBeatPanelSoftWall ?? (() => import('@/components/BeatPanelSoftWall'));
+
+        const attachPreload = (): void => {
+          contentEl.addEventListener('click', onFirstClick);
+          contentEl.addEventListener('scroll', onFirstScroll, { passive: true });
+        };
+
         const detachPreload = (): void => {
           contentEl.removeEventListener('click', onFirstClick);
           contentEl.removeEventListener('scroll', onFirstScroll);
@@ -244,7 +253,7 @@ export class SoftWallController {
           recordBeatPanelViewed(beatId);
           loading = true;
           detachPreload();
-          void import('@/components/BeatPanelSoftWall')
+          void loadSoftWall()
             .then(({ createBeatPanelSoftWall }) => {
               if (destroyed) return;
               const created = createBeatPanelSoftWall({
@@ -262,7 +271,10 @@ export class SoftWallController {
               }
             })
             .catch(() => {
+              // A failed chunk load must not strand the panel: re-arm the
+              // engagement listeners so the next interaction retries.
               loading = false;
+              if (!destroyed) attachPreload();
             });
         };
 
@@ -276,8 +288,7 @@ export class SoftWallController {
           engage();
         };
 
-        contentEl.addEventListener('click', onFirstClick);
-        contentEl.addEventListener('scroll', onFirstScroll, { passive: true });
+        attachPreload();
 
         return {
           element: placeholder,

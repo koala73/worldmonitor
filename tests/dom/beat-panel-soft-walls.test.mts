@@ -19,6 +19,10 @@ import {
 } from '@/services/soft-wall';
 import { WM_FOLLOWED_BEATS_CHANGED } from '@/services/followed-beats';
 import type { AuthSession } from '@/services/auth-state';
+import {
+  createRegisteredPanelBeatSoftWall,
+  registerPanelBeatSoftWallFactory,
+} from '@/components/panel-beat-soft-wall-registry';
 
 function makeAuth(userId: string | null, isPending = false): AuthSession {
   return {
@@ -39,6 +43,7 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
     dismissFollowConfirmToast();
     localStorage.clear();
     sessionStorage.clear();
+    registerPanelBeatSoftWallFactory(null);
     vi.restoreAllMocks();
   });
 
@@ -510,5 +515,255 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
       ]);
     });
     handle.close();
+  });
+
+  it('does not offer an anonymous free follow to a visitor already at the 1-beat free cap', () => {
+    const contentEl = document.createElement('div');
+    document.body.appendChild(contentEl);
+    const handle = createBeatPanelSoftWall({
+      panelId: 'supply-chain',
+      beatId: 'shipping',
+      contentEl,
+      isDesktop: false,
+      subscribeAuth: (cb) => {
+        cb(makeAuth(null));
+        return () => {};
+      },
+      onEntitlementChange: () => () => {},
+      isEntitled: () => false,
+      getAnonymousFollowedBeats: () => ['energy'],
+    });
+    document.body.appendChild(handle.element);
+    contentEl.click();
+    expect(handle.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+    handle.destroy();
+  });
+
+  it('does not restart or cancel in-flight eligibility checks on every scroll event', async () => {
+    const contentEl = document.createElement('div');
+    document.body.appendChild(contentEl);
+    let resolveTrial!: (val: boolean) => void;
+    const canOfferTrial = vi.fn(() => new Promise<boolean>((r) => { resolveTrial = r; }));
+    const loadFollowedBeats = vi.fn().mockResolvedValue([]);
+    const handle = createBeatPanelSoftWall({
+      panelId: 'energy-complex',
+      beatId: 'energy',
+      contentEl,
+      isDesktop: false,
+      subscribeAuth: (cb) => {
+        cb(makeAuth('user-scroller'));
+        return () => {};
+      },
+      onEntitlementChange: () => () => {},
+      isEntitled: () => false,
+      loadFollowedBeats,
+      canOfferTrial,
+    });
+    document.body.appendChild(handle.element);
+
+    for (let i = 0; i < 10; i += 1) contentEl.dispatchEvent(new Event('scroll'));
+    expect(canOfferTrial).toHaveBeenCalledTimes(1);
+    expect(loadFollowedBeats).toHaveBeenCalledTimes(1);
+
+    resolveTrial(true);
+    await vi.waitFor(() => {
+      expect(handle.element.querySelector('[data-soft-wall="beat-panel-follow"]')).not.toBeNull();
+    });
+    handle.destroy();
+  });
+
+  describe('SoftWallController panel factory (lazy engagement)', () => {
+    function makeFakeModule() {
+      const created: HTMLElement[] = [];
+      const inner = { refresh: vi.fn(), destroy: vi.fn() };
+      const createBeatPanelSoftWall = vi.fn(() => {
+        const el = document.createElement('div');
+        el.dataset.fakeBeatSoftWall = 'true';
+        created.push(el);
+        return { element: el, refresh: inner.refresh, destroy: inner.destroy };
+      });
+      return { module: { createBeatPanelSoftWall }, created, inner };
+    }
+
+    function makeController(overrides: Partial<ConstructorParameters<typeof SoftWallController>[0]> = {}) {
+      return new SoftWallController({
+        isDestroyed: () => false,
+        isDesktopApp: false,
+        getAuthState: () => makeAuth(null),
+        onEntitlementChange: () => () => {},
+        ...overrides,
+      });
+    }
+
+    function mountPanel(panelId: string) {
+      const panel = document.createElement('div');
+      panel.className = 'panel';
+      const contentEl = document.createElement('div');
+      const retryBtn = document.createElement('button');
+      retryBtn.setAttribute('data-panel-retry', 'true');
+      contentEl.appendChild(retryBtn);
+      panel.appendChild(contentEl);
+      document.body.appendChild(panel);
+      const handle = createRegisteredPanelBeatSoftWall({
+        panelId,
+        contentEl,
+        isPanelSuppressed: () => false,
+        onRestoreFocus: () => {},
+      });
+      if (handle) panel.appendChild(handle.element);
+      return { panel, contentEl, retryBtn, handle };
+    }
+
+    it('loads the soft-wall only after real engagement, ignores retry clicks, and swaps in the real host', async () => {
+      const fake = makeFakeModule();
+      const loadBeatPanelSoftWall = vi.fn(async () => fake.module);
+      const controller = makeController({ loadBeatPanelSoftWall });
+
+      expect(mountPanel('not-a-beat-panel').handle).toBeNull();
+
+      const { panel, contentEl, retryBtn, handle } = mountPanel('supply-chain');
+      expect(handle).not.toBeNull();
+      expect(panel.querySelector('.panel-beat-soft-wall-host')).not.toBeNull();
+
+      retryBtn.click();
+      expect(loadBeatPanelSoftWall).not.toHaveBeenCalled();
+
+      contentEl.click();
+      expect(getLastViewedBeat()).toBe('shipping');
+      await vi.waitFor(() => {
+        expect(panel.querySelector('[data-fake-beat-soft-wall]')).not.toBeNull();
+      });
+      expect(fake.module.createBeatPanelSoftWall).toHaveBeenCalledWith(
+        expect.objectContaining({ panelId: 'supply-chain', beatId: 'shipping', initiallyEngaged: true, isDesktop: false }),
+      );
+      expect(panel.querySelector('.panel-beat-soft-wall-host')).toBeNull();
+
+      handle!.refresh();
+      expect(fake.inner.refresh).toHaveBeenCalledTimes(1);
+      handle!.destroy();
+      expect(fake.inner.destroy).toHaveBeenCalledTimes(1);
+      controller.destroy();
+      expect(mountPanel('supply-chain').handle).toBeNull();
+    });
+
+    it('does not mount when destroyed before the chunk resolves', async () => {
+      const fake = makeFakeModule();
+      let resolveLoad!: (m: typeof fake.module) => void;
+      const loadBeatPanelSoftWall = vi.fn(() => new Promise<typeof fake.module>((r) => { resolveLoad = r; }));
+      const controller = makeController({ loadBeatPanelSoftWall });
+      const { panel, contentEl, handle } = mountPanel('energy-complex');
+      contentEl.click();
+      handle!.destroy();
+      resolveLoad(fake.module);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(fake.module.createBeatPanelSoftWall).not.toHaveBeenCalled();
+      expect(panel.querySelector('[data-fake-beat-soft-wall]')).toBeNull();
+      controller.destroy();
+    });
+
+    it('re-arms engagement after a failed chunk load so the next interaction retries', async () => {
+      const fake = makeFakeModule();
+      const loadBeatPanelSoftWall = vi
+        .fn<() => Promise<typeof fake.module>>()
+        .mockRejectedValueOnce(new Error('chunk load failed'))
+        .mockResolvedValue(fake.module);
+      const controller = makeController({ loadBeatPanelSoftWall });
+      const { panel, contentEl } = mountPanel('supply-chain');
+
+      contentEl.click();
+      await vi.waitFor(() => expect(loadBeatPanelSoftWall).toHaveBeenCalledTimes(1));
+      await Promise.resolve();
+      await Promise.resolve();
+
+      contentEl.click();
+      await vi.waitFor(() => {
+        expect(loadBeatPanelSoftWall).toHaveBeenCalledTimes(2);
+        expect(panel.querySelector('[data-fake-beat-soft-wall]')).not.toBeNull();
+      });
+      controller.destroy();
+    });
+
+    it('registers no panel soft-wall on the desktop app', () => {
+      const loadBeatPanelSoftWall = vi.fn();
+      const controller = makeController({ isDesktopApp: true, loadBeatPanelSoftWall });
+      const { handle } = mountPanel('supply-chain');
+      expect(handle).toBeNull();
+      controller.destroy();
+    });
+  });
+
+  describe('SoftWallController pending beat follow outcomes', () => {
+    it('shows the free-cap toast and drops the pending intent when addBeat returns FREE_CAP', async () => {
+      capturePendingBeatFollow('shipping');
+      const addBeat = vi.fn().mockResolvedValue({ ok: false, reason: 'FREE_CAP', currentCount: 1, limit: 1 });
+      const showToast = vi.fn();
+      const controller = new SoftWallController({
+        isDestroyed: () => false,
+        isDesktopApp: false,
+        getAuthState: () => makeAuth('user-capped'),
+        onEntitlementChange: () => () => {},
+        loadFollowedBeats: async () => ({ addBeat, WM_FOLLOWED_BEATS_CHANGED }),
+        showToast,
+      });
+      controller.handleAuthState(makeAuth('user-capped'));
+      await vi.waitFor(() => {
+        expect(showToast).toHaveBeenCalledWith(expect.stringContaining('already has 1 global beat'));
+      });
+      expect(peekPendingBeatFollow()).toBeNull();
+      expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).toBeNull();
+      controller.destroy();
+    });
+
+    it('keeps the intent on UNAVAILABLE and resumes once followed beats become available', async () => {
+      capturePendingBeatFollow('cyber');
+      const addBeat = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, reason: 'UNAVAILABLE' })
+        .mockResolvedValue({ ok: true, beats: ['cyber'], count: 1 });
+      const controller = new SoftWallController({
+        isDestroyed: () => false,
+        isDesktopApp: false,
+        getAuthState: () => makeAuth('user-late'),
+        onEntitlementChange: () => () => {},
+        loadFollowedBeats: async () => ({ addBeat, WM_FOLLOWED_BEATS_CHANGED }),
+        followRetryBudgetMs: 0,
+      });
+      controller.handleAuthState(makeAuth('user-late'));
+      await vi.waitFor(() => expect(addBeat).toHaveBeenCalledTimes(1));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(peekPendingBeatFollow()?.beatId).toBe('cyber');
+      expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).toBeNull();
+
+      window.dispatchEvent(new CustomEvent(WM_FOLLOWED_BEATS_CHANGED, { detail: { beats: [] } }));
+      await vi.waitFor(() => {
+        expect(addBeat).toHaveBeenCalledTimes(2);
+        expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).not.toBeNull();
+      });
+      expect(peekPendingBeatFollow()).toBeNull();
+      controller.destroy();
+    });
+
+    it('drops the result when the signed-in account changes mid-follow', async () => {
+      capturePendingBeatFollow('macro');
+      let resolveAdd!: (v: unknown) => void;
+      const addBeat = vi.fn(() => new Promise((r) => { resolveAdd = r; }));
+      let authUser = 'user-a';
+      const controller = new SoftWallController({
+        isDestroyed: () => false,
+        isDesktopApp: false,
+        getAuthState: () => makeAuth(authUser),
+        onEntitlementChange: () => () => {},
+        loadFollowedBeats: async () => ({ addBeat, WM_FOLLOWED_BEATS_CHANGED } as never),
+      });
+      controller.handleAuthState(makeAuth('user-a'));
+      await vi.waitFor(() => expect(addBeat).toHaveBeenCalledTimes(1));
+      authUser = 'user-b';
+      controller.handleAuthState(makeAuth('user-b'));
+      resolveAdd({ ok: true, beats: ['macro'], count: 1 });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).toBeNull();
+      controller.destroy();
+    });
   });
 });
