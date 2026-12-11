@@ -3607,7 +3607,7 @@
       "activeSirens": "{{count}} od {{total}} regija pod upaljivanjem sirena za zračni napad",
       "clearing": "javljanje all-clear statusa",
       "justNow": "upravo sada",
-      "infoTooltip": "<strong>Sirene u Ukrajini</strong><br>Upozorenja na zračne napade po oblasti iz Ubilling Aerial Alerts, provjera svakih 15 sekundi.<br><br>Isključuje trajna upozorenja iz 2022. (Luhanskа oblast, Sevastopolj, Krim) i čuva obrisana upozorenja 90 sekundi da bi se izbjeglo treperenje."
+      "infoTooltip": "<strong>Sirene u Ukrajini</strong><br>Upozorenja na zračne napade po oblasti iz Ubilling Aerial Alerts, provjera svakih 15 sekundi.<br><br>Isključuje trajna upozorenja iz 2022. (Luhanska oblast, Sevastopolj, Krim) i čuva obrisana upozorenja 90 sekundi da bi se izbjeglo treperenje."
     }
   },
   "popups": {

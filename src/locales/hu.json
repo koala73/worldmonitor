@@ -3572,7 +3572,7 @@
       "activeSirens": "{{count}} a {{total}} régióból légirtvény-riasztás alatt",
       "clearing": "tisztítás",
       "justNow": "éppen most",
-      "infoTooltip": "<strong>Ukrajna szirénái</strong><br>Oblaszszintű ukrajnai légirtvény-riasztások az Ubilling Aerial Alerts szolgáltatáson keresztül, 15 másodpercenként lekérdezve.<br><br>Kizárja a 2022-es állandó riasztásokat (Luhanszk obласzt, Szevasztopol, Krím) és 90 másodpercig megtartja a törölt riasztásokat a villogás megelőzésére."
+      "infoTooltip": "<strong>Ukrajna szirénái</strong><br>Oblaszszintű ukrajnai légirtvény-riasztások az Ubilling Aerial Alerts szolgáltatáson keresztül, 15 másodpercenként lekérdezve.<br><br>Kizárja a 2022-es állandó riasztásokat (Luhanszk oblaszt, Szevasztopol, Krím) és 90 másodpercig megtartja a törölt riasztásokat a villogás megelőzésére."
     }
   },
   "popups": {
