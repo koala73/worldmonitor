@@ -296,16 +296,26 @@ describe('economic calendar GDP actuals', () => {
     const run = gdpSeedFixture(t);
     const scheduled = await run({ now: GDP_RELEASE_AT - 60 * 60_000 });
     const outage = { malformedFredDates: true, beaScheduleStatus: 503, headline: '4.6' };
-    for (const now of [GDP_RELEASE_AT - 10 * 60_000, GDP_RELEASE_AT + 1]) {
-      const { gdp, vintageRequests, snapshotRequests } = await run({
-        now, ...outage, snapshot: cachedCalendar(scheduled.seed),
-      });
-      assert.equal(gdp?.releaseAt, GDP_RELEASE_AT);
-      assert.equal(gdp?.actual, '');
-      assert.equal(gdp?.previous, '');
-      assert.equal(vintageRequests, 0);
-      assert.equal(snapshotRequests, 1);
-    }
+    const pending = await run({ now: GDP_RELEASE_AT - 10 * 60_000, ...outage, snapshot: cachedCalendar(scheduled.seed) });
+    assert.equal(pending.gdp?.releaseAt, GDP_RELEASE_AT);
+    assert.equal(pending.gdp?.actual, '');
+    assert.equal(pending.gdp?.previous, '');
+    assert.equal(pending.vintageRequests, 0);
+    assert.equal(pending.snapshotRequests, 1);
+
+    // Once the restored time passes, the vintage BEA published that day fills the row.
+    const released = await run({ now: GDP_RELEASE_AT + 1, ...outage, snapshot: cachedCalendar(scheduled.seed) });
+    assert.equal(released.gdp?.releaseAt, GDP_RELEASE_AT);
+    assert.equal(released.gdp?.actual, '4.6');
+    assert.equal(released.gdp?.previous, '2.4');
+    assert.equal(released.vintageRequests, 1);
+    assert.equal(released.snapshotRequests, 1);
+
+    const unpublished = await run({
+      now: GDP_RELEASE_AT + 1, ...outage, headline: null, snapshot: cachedCalendar(scheduled.seed),
+    });
+    assert.equal(unpublished.gdp?.actual, '');
+    assert.equal(unpublished.vintageRequests, 1);
 
     const { gdp: knownTime } = await run({
       now: GDP_RELEASE_AT - 10 * 60_000, ...outage,

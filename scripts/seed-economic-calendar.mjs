@@ -149,20 +149,27 @@ async function fetchBeaGdpVintages() {
 // snapshot: confirmed actuals, and the scheduled row or time while BEA's
 // schedule or FRED's date list is unavailable.
 async function fillBeaGdpActuals(events, { nowMs, fromDate, toDate, today, gdpScheduleIncomplete, beaGdpScheduleMissing }) {
-  const due = events.filter(({ event, date, releaseAt }) => (
-    event === 'GDP' && date <= today && Number.isFinite(releaseAt) && releaseAt > 0 && releaseAt <= nowMs
-  ));
+  const isDue = ({ event, date, releaseAt, actual }) => (
+    event === 'GDP' && !actual && date <= today && Number.isFinite(releaseAt) && releaseAt > 0 && releaseAt <= nowMs
+  );
+  let vintages;
+  const fillFromVintages = async (due) => {
+    if (due.length === 0) return 0;
+    vintages ??= await fetchBeaGdpVintages();
+    let count = 0;
+    for (const event of due) {
+      const print = vintages.find((vintage) => vintage.headline && vintage.date === event.date);
+      if (!print) continue;
+      const previous = vintages.find((vintage) => vintage.quarter === print.quarter - 1 && vintage.date <= event.date);
+      event.actual = print.actual;
+      if (previous) event.previous = previous.actual;
+      count++;
+    }
+    return count;
+  };
 
-  let filled = 0;
-  const vintages = due.length > 0 ? await fetchBeaGdpVintages() : [];
-  for (const event of due) {
-    const print = vintages.find((vintage) => vintage.headline && vintage.date === event.date);
-    if (!print) continue;
-    const previous = vintages.find((vintage) => vintage.quarter === print.quarter - 1 && vintage.date <= event.date);
-    event.actual = print.actual;
-    if (previous) event.previous = previous.actual;
-    filled++;
-  }
+  const due = events.filter(isDue);
+  let filled = await fillFromVintages(due);
 
   const needsReleaseTime = events.some(({ event, releaseAt }) => event === 'GDP' && releaseAt === 0);
   if (filled === due.length && !needsReleaseTime && !gdpScheduleIncomplete) return filled;
@@ -191,6 +198,8 @@ async function fillBeaGdpActuals(events, { nowMs, fromDate, toDate, today, gdpSc
     if (confirmed) filled++;
   }
 
+  // A release time restored during a BEA schedule outage can already have passed.
+  filled += await fillFromVintages(events.filter((event) => isDue(event) && !due.includes(event)));
   return filled;
 }
 
