@@ -14,11 +14,13 @@ message ListInternetConnectivityRequest {
 message ConnectivitySignal {
   // Band: normal, degraded, outage, blackout or unknown.
   string band = 1;
-  // Median of the newest three readings divided by the 28-day median. Zero when unknown.
+  // Median of the newest three readings divided by the 28-day median. Zero when unknown;
+  // a blackout can also score near zero, so read band first.
   double ratio = 2;
   // Time of the newest reading, as Unix epoch milliseconds. Zero when none.
   int64 latest_at = 3 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
-  // Why the band is unknown (stale, too-few-points, fetch-failed); empty otherwise.
+  // Why the band is unknown: no-series, bad-timebase, too-few-points, stale, zero-baseline
+  // or fetch-failed. Empty otherwise.
   string reason = 4;
 }
 

@@ -219,6 +219,23 @@ describe('IODA seeder fetch', () => {
     );
   });
 
+  // An IODA outage keeps last-good and is not our fault: runSeed may exit 0
+  // while last-good is fresh instead of painting every 30-minute tick CRASHED.
+  it('marks a coverage shortfall as an upstream outage runSeed can ride out', async () => {
+    const error = await fetchIodaConnectivity({
+      nowMs: NOW,
+      watchlist: [['SY', 'Syria'], ['YE', 'Yemen']],
+      fetchImpl: fakeFetch({
+        SY: { 'ping-slash24': 'fail', bgp: 'fail' },
+        YE: { 'ping-slash24': 'fail', bgp: 'fail' },
+      }),
+    }).then(() => null, (err) => err);
+    assert.ok(error, 'the shortfall must reject');
+    assert.equal(error.preservableFetchFailure, true);
+    const source = readFileSync(new URL('../scripts/seed-ioda-connectivity.mjs', import.meta.url), 'utf8');
+    assert.match(source, /allowPreservedFetchFailure: true/);
+  });
+
   it('treats an IODA error body as a failed request', async () => {
     const result = await fetchIodaConnectivity({
       nowMs: NOW,

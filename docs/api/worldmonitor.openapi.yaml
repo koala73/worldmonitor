@@ -52507,14 +52507,18 @@ components:
                 ratio:
                     type: number
                     format: double
-                    description: Median of the newest three readings divided by the 28-day median. Zero when unknown.
+                    description: |-
+                        Median of the newest three readings divided by the 28-day median. Zero when unknown;
+                         a blackout can also score near zero, so read band first.
                 latestAt:
                     type: integer
                     format: int64
                     description: 'Time of the newest reading, as Unix epoch milliseconds. Zero when none.. Warning: Values > 2^53 may lose precision in JavaScript'
                 reason:
                     type: string
-                    description: Why the band is unknown (stale, too-few-points, fetch-failed); empty otherwise.
+                    description: |-
+                        Why the band is unknown: no-series, bad-timebase, too-few-points, stale, zero-baseline
+                         or fetch-failed. Empty otherwise.
             description: ConnectivitySignal is one IODA datasource scored against its 28-day median.
         worldmonitor_intelligence_v1_GetCountrySignalObservationsRequest:
             type: object

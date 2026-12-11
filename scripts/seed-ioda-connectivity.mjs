@@ -22,6 +22,7 @@ import {
   getRedisCredentials,
   redisCommand,
   allSettledWithConcurrency,
+  markPreservableFetchFailure,
 } from './_seed-utils.mjs';
 import {
   IODA_DATASOURCES,
@@ -88,7 +89,7 @@ export async function fetchIodaConnectivity({
 
   const measured = records.filter((record) => record.band !== 'unknown').length;
   if (measured < Math.ceil(watchlist.length * MIN_MEASURED_SHARE)) {
-    throw new Error(`IODA: only ${measured}/${watchlist.length} countries measured (${failedRequests} failed requests); keeping last good`);
+    throw markPreservableFetchFailure(new Error(`IODA: only ${measured}/${watchlist.length} countries measured (${failedRequests} failed requests); keeping last good`));
   }
   console.log(`  IODA: ${measured}/${watchlist.length} countries measured, ${failedRequests} failed requests`);
   return { countries: records, measuredCount: measured, watchlistSize: watchlist.length };
@@ -113,6 +114,8 @@ async function main() {
     declareRecords,
     schemaVersion: 1,
     maxStaleMin: 120,
+    // An IODA outage keeps last-good; exit 0 while it is fresh, and let health alarm after that.
+    allowPreservedFetchFailure: true,
     // The reader ships before the Railway service exists. Health stays soft
     // until this marker is set by the first real publish.
     afterPublish: async () => {
