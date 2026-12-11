@@ -48,6 +48,7 @@ import {
 // off the eager @/config barrel and load only with this lazy renderer (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
+import { markerStackOffsets } from './marker-stack-offsets';
 import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { worldTopologyUrl, UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, SANCTIONED_COUNTRIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS } from '@/config/geo-map';
 import { mountWebcamPinButton } from '@/services/webcams/pinned-store';
@@ -166,6 +167,8 @@ const MIN_AI_DATA_CENTER_GPU_COUNT = 10000;
 const RENDERABLE_AI_DATA_CENTERS = AI_DATA_CENTERS.filter(
   (dc) => (dc.chipCount || 0) >= MIN_AI_DATA_CENTER_GPU_COUNT,
 );
+// Rows that share a site fan out so each marker stays clickable.
+const AI_DATA_CENTER_STACK_OFFSETS = markerStackOffsets(RENDERABLE_AI_DATA_CENTERS, 18);
 
 /**
  * Highest SVG zoom (a linear scale factor) a dashboard focus fit may reach,
@@ -3395,8 +3398,9 @@ export class MapComponent {
         const div = document.createElement('div');
         const isHighlighted = this.highlightedAssets.datacenter.has(dc.id);
         div.className = `datacenter-marker ${dc.status}${isHighlighted ? ' asset-highlight asset-highlight-datacenter' : ''}`;
-        div.style.left = `${pos[0]}px`;
-        div.style.top = `${pos[1]}px`;
+        const [dx, dy] = AI_DATA_CENTER_STACK_OFFSETS.get(dc.id) ?? [0, 0];
+        div.style.left = `${pos[0] + dx}px`;
+        div.style.top = `${pos[1] + dy}px`;
 
         const icon = document.createElement('div');
         icon.className = 'datacenter-icon';

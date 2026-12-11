@@ -105,3 +105,31 @@ describe('Epoch datacenter locations', () => {
     assert.deepEqual(wrong, []);
   });
 });
+
+describe('markerStackOffsets', async () => {
+  const { markerStackOffsets } = await import('../src/components/marker-stack-offsets.ts');
+
+  it('leaves a lone marker where it is', () => {
+    assert.equal(markerStackOffsets([{ id: 'a', lat: 1, lon: 2 }]).size, 0);
+  });
+
+  it('gives every marker in a stack its own spot at least the spacing apart', () => {
+    const stack = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, lat: 37.68, lon: -121.7 }));
+    const offsets = markerStackOffsets([...stack, { id: 'z', lat: 0, lon: 0 }], 12);
+    assert.deepEqual([...offsets.keys()].sort(), ['a', 'b', 'c', 'd', 'e']);
+    const points = [...offsets.values()];
+    for (let i = 0; i < points.length; i++) {
+      for (let j = i + 1; j < points.length; j++) {
+        const d = Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]);
+        assert.ok(d >= 11, `markers ${i} and ${j} are ${d.toFixed(1)} px apart`);
+      }
+    }
+  });
+
+  it('fans out every stack of Epoch rows that share a point', () => {
+    const offsets = markerStackOffsets(AI_DATA_CENTERS);
+    const llnl = ['dc-38', 'dc-180', 'dc-100', 'dc-255', 'dc-259'].map((id) => offsets.get(id));
+    assert.ok(llnl.every(Boolean), 'all five LLNL systems are offset');
+    assert.equal(new Set(llnl.map((p) => p.join(','))).size, 5);
+  });
+});

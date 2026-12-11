@@ -146,6 +146,7 @@ import {
 // off the eager @/config barrel and load only with this lazy renderer (#4404).
 import { STARTUP_HUBS, ACCELERATORS, TECH_HQS, CLOUD_REGIONS } from '@/config/tech-geo';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
+import { markerStackOffsets } from './marker-stack-offsets';
 import { AI_RESEARCH_LAB_SITES } from '@/config/ai-research-labs';
 import { UNDERSEA_CABLES, getCableSegments, NUCLEAR_FACILITIES, ECONOMIC_CENTERS, SPACEPORTS, CRITICAL_MINERALS, SANCTIONED_COUNTRIES_ALPHA2 } from '@/config/geo-map';
 import type { GulfInvestment } from '@/types';
@@ -1098,6 +1099,7 @@ export class DeckGLMap {
   // object) drives updateTriggers.getSize/getColor.
   private activeNuclearFacilities: NuclearFacility[] | null = null;
   private activeDatacenters: AIDataCenter[] | null = null;
+  private datacenterStackOffsets: Map<string, [number, number]> | null = null;
   private debouncedRebuildLayers: (() => void) & { cancel(): void };
   private debouncedFetchBases: (() => void) & { cancel(): void };
   private debouncedFetchAircraft: (() => void) & { cancel(): void };
@@ -3882,12 +3884,15 @@ export class DeckGLMap {
     // highlight-dependent attributes.
     const data = this.getActiveDatacenters();
     const highlightSignature = this.getSetSignature(highlightedDC);
+    // Rows that share a site (phases of one cluster, systems at one lab) fan out so each square stays clickable.
+    const stackOffsets = this.datacenterStackOffsets ??= markerStackOffsets(data);
 
     // Datacenters: SQUARE icons - purple color, semi-transparent for layering
     return new IconLayer({
       id: 'datacenters-layer',
       data,
       getPosition: (d) => [d.lon, d.lat],
+      getPixelOffset: (d) => stackOffsets.get(d.id) ?? [0, 0],
       getIcon: () => 'square',
       iconAtlas: markerIcon('square'),
       iconMapping: DATACENTER_ICON_MAPPING,
