@@ -1687,6 +1687,10 @@ export interface MapDatacenterCluster {
   region: string;
   country: string;
   totalChips: number;
+  /** Members with no chip count, with a lower bound, and with an upper bound or estimate, so the total keeps its qualifier. */
+  chipUnknownCount?: number;
+  chipLowerBoundCount?: number;
+  chipApproximateCount?: number;
   totalPowerMW: number;
   majorityExisting: boolean;
   existingCount?: number;
