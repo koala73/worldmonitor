@@ -20,6 +20,8 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import { signGrant, verifyGrant, readGrantSecret, GrantConfigError } from '../api/_mcp-grant-hmac.ts';
 import { mintGrantHandler } from '../api/internal/mcp-grant-mint.ts';
 import { grantContextHandler } from '../api/internal/mcp-grant-context.ts';
+import { markMcpEligibleUserInRedis } from '../api/_mcp-eligible-user.ts';
+import { mcpEligibleUserKey } from '../shared/mcp-attribution.ts';
 import { isAllowedRedirectUri } from '../api/oauth/_redirect-uri.js';
 import { OAUTH_BIND_COOKIE, hashOAuthBindValue } from '../api/oauth/_browser-binding.js';
 
@@ -1237,14 +1239,50 @@ describe('MCP upgrade eligibility marker is written on approval, not on consent 
     ['oauth:client:client_cgpt', { client_name: 'ChatGPT', redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'] }],
   ];
 
+  // Observe the production writer at the wire: any Upstash pipeline call that
+  // carries the marker key, whichever code path issues it.
+  async function withMarkerWriteObserver(fn) {
+    const writes = [];
+    const realFetch = globalThis.fetch;
+    const savedUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const savedToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      const body = typeof init?.body === 'string' ? init.body : '';
+      if (url.startsWith('https://redis.test') && body.includes('mcp:eligible-user:')) {
+        writes.push(JSON.parse(body));
+        return new Response(JSON.stringify([{ result: 'OK' }]), { status: 200 });
+      }
+      return realFetch(input, init);
+    };
+    try {
+      await fn();
+    } finally {
+      globalThis.fetch = realFetch;
+      if (savedUrl === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = savedUrl;
+      if (savedToken === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = savedToken;
+    }
+    return writes;
+  }
+
+  it('the marker-write observer sees the production writer (positive control)', async () => {
+    const writes = await withMarkerWriteObserver(() => markMcpEligibleUserInRedis('user_pro_123'));
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0][0][1], mcpEligibleUserKey('user_pro_123'));
+  });
+
   it('viewing the consent card never writes the 30-day marker, even for an offer-eligible free user', async () => {
-    const marked = [];
     const { deps } = makeContextDeps({ getEntitlements: async () => FREE_ENT });
-    deps.markMcpEligibleUser = async (uid) => { marked.push(uid); };
-    const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
-    assert.equal(res.status, 200);
-    assert.equal((await res.json()).mcp_offer_eligible, true);
-    assert.deepEqual(marked, []);
+    let body;
+    const writes = await withMarkerWriteObserver(async () => {
+      const res = await grantContextHandler(makeGetReq('nonce_xyz'), deps);
+      assert.equal(res.status, 200);
+      body = await res.json();
+    });
+    assert.equal(body.mcp_offer_eligible, true);
+    assert.deepEqual(writes, []);
   });
 
   it('approving a free non-ChatGPT connection writes the marker', async () => {
