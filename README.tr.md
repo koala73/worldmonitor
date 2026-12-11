@@ -87,7 +87,7 @@ Tüm site varyantları ve masaüstü ikili dosyaları tek bir kod tabanından de
 | Arayüz | Durum | Notlar |
 |---------|--------|-------|
 | `worldmonitor.app`, `tech.`, `finance.`, `commodity.`, `happy.`, `energy.` | Kararlı | Bu depodan derlenen, aktif olarak bakımı yapılan herkese açık dağıtımlar |
-| Masaüstü ikili dosyaları (Windows / macOS Apple Silicon / macOS Intel / Linux AppImage x64 ve ARM64) | Kararlı | Her varyant için tek bir Tauri ikilisi — World Monitor'ü kurun ve uygulama içinden tech, finance, commodity, energy veya happy'ye geçin. Varyant başına ayrı indirme bilinçli olarak yoktur |
+| Masaüstü ikili dosyaları (Windows / macOS Apple Silicon / macOS Intel / Linux AppImage x64 ve ARM64) | Kararlı | Tüm varyantlar için tek bir Tauri ikilisi — World Monitor'ü kurun ve uygulama içinden tech, finance, commodity, energy veya happy'ye geçin. Varyant başına ayrı indirme bilinçli olarak yoktur |
 | `worldmonitor` npm paketi (terminal panosu ve CLI) | Kararlı | Her `cli-v*` etiketinde [`cli/`](cli/) dizininden yayımlanır |
 
 Yukarıdakilerden herhangi biri için açılan sorunlar aynı iş listesinden önceliklendirilir — açık işler için [issues panosuna](https://github.com/koala73/worldmonitor/issues) bakın.
@@ -155,7 +155,7 @@ World Monitor tarayıcıların yanı sıra ajanlar ve betikler için de tasarlan
 - **MCP sunucusu** — `https://worldmonitor.app/mcp` (Streamable HTTP). `tools/list` herkese açıktır; `tools/call` bir `X-WorldMonitor-Key` başlığı veya OAuth ile kimlik doğrular.
   Sunucu ayrıca Agent Skills'lerini taslak `io.modelcontextprotocol/skills` uzantısı üzerinden yayımlar (`skills/list`, `skills/get` ve `skill://…` kaynak okumaları).
 - **Google Antigravity ve Gemini listeleme hazırlığı** — MIT lisanslı Antigravity eklentisini `agy plugin install https://github.com/koala73/worldmonitor-antigravity` ile kurun. Gemini özel uygulamaları ve Bağlı Uygulamalar, Google'ın OAuth geri çağrıları üzerinden oturum açar. Bkz. [Gemini ve Antigravity](https://www.worldmonitor.app/docs/gemini-antigravity).
-- **REST API** — temel adres `https://api.worldmonitor.app`, [OpenAPI belirtimi](https://worldmonitor.app/openapi.yaml) ile tanımlanmıştır.
+- **REST API** — temel adres `https://api.worldmonitor.app`, [OpenAPI belirtimi](https://www.worldmonitor.app/openapi.yaml) ile tanımlanmıştır.
 - **CLI** — resmî [`worldmonitor`](https://www.npmjs.com/package/worldmonitor) npm paketi (kaynak: [`cli/`](cli/)). [Terminal panosu](https://www.worldmonitor.app/docs/cli-dashboard) için terminalde argümansız çalıştırın:
 
   ```sh
