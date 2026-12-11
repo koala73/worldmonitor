@@ -1734,7 +1734,7 @@
           "techAccelerators": "Y Combinator, Techstars, 500 Startups locations",
           "techAILabs": "Corporate, university, government and non-profit AI research labs",
           "infraCables": "Major undersea fiber optic cables (internet backbone)",
-          "infraDatacenters": "AI campuses with at least 10,000 GPUs, as purple circles sized by facility power; a campus with no reported power is sized from its GPU count",
+          "infraDatacenters": "AI compute clusters and campuses, as purple circles sized by facility power; a campus with no reported power is sized from its GPU count. The SVG map shows only those with at least 10,000 GPUs",
           "infraOutages": "Internet blackouts and service disruptions",
           "naturalEventsTech": "Earthquakes, storms, fires (may affect data centers)",
           "weatherAlerts": "Official severe weather alerts from national meteorological services (NWS, ECCC, WMO SWIC)",

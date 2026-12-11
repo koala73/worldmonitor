@@ -1484,7 +1484,7 @@
           "techHQs": "Sedii centrale ale companiilor tech",
           "techAccelerators": "Y Combinator, Techstars, 500 de locații Startup-uri",
           "infraCables": "Cabluri majore submarine de fibră optică (backbone internet)",
-          "infraDatacenters": "Campusuri AI cu cel puțin 10.000 GPU-uri, afișate ca cercuri violet dimensionate după puterea instalației; un campus fără putere raportată este dimensionat după numărul de GPU-uri",
+          "infraDatacenters": "Clustere și campusuri de calcul AI, afișate ca cercuri mov dimensionate după puterea instalației; un campus fără putere raportată este dimensionat după numărul de GPU-uri. Harta SVG afișează doar cele cu cel puțin 10.000 GPU-uri",
           "infraOutages": "Întreruperea internetului și întreruperile serviciului",
           "naturalEventsTech": "Cutremururi, furtuni, incendii (pot afecta centrele de date)",
           "weatherAlerts": "Alerte oficiale de vreme severă de la serviciile meteorologice naționale (NWS, ECCC, WMO SWIC)",

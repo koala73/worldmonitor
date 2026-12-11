@@ -18,5 +18,9 @@ export default async function ({ page, base, shot, log }) {
   });
   log('hyperion globe dot', box);
   await shot('globe');
+  // The intended diameter is the inline width (the shared power scale); Hyperion's is larger than the 20 px target.
+  const intended = parseFloat(/width:\s*([\d.]+)px/.exec(box.style ?? '')?.[1] ?? 'NaN');
+  if (!(intended > 20)) throw new Error(`Hyperion's intended diameter is ${intended}px, expected more than the 20 px hit target`);
+  if (Math.abs(box.w - intended) > 0.5 || Math.abs(box.h - intended) > 0.5) throw new Error(`dot is ${box.w}x${box.h}, expected ${intended}x${intended}`);
   if (Math.abs(box.w - box.h) > 0.5) throw new Error(`dot is ${box.w}x${box.h}, not a circle`);
 }

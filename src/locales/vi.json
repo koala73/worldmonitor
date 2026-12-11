@@ -1464,7 +1464,7 @@
           "techHQs": "Trụ sở các công ty công nghệ lớn",
           "techAccelerators": "Vị trí Y Combinator, Techstars, 500 Startups",
           "infraCables": "Cáp quang ngầm chính (xương sống internet)",
-          "infraDatacenters": "Các khu AI có ít nhất 10.000 GPU, hiển thị dưới dạng các hình tròn tím với kích thước tương ứng công suất điện của cơ sở; khu không có báo cáo công suất được xác định kích thước dựa trên số lượng GPU",
+          "infraDatacenters": "Các cụm tính toán AI và khuôn viên được hiển thị dưới dạng các vòng tròn màu tím, kích thước tương ứng với công suất điện của cơ sở; khuôn viên không có dữ liệu công suất được định kích thước dựa trên số lượng GPU. Bản đồ SVG chỉ hiển thị những cơ sở có ít nhất 10.000 GPU",
           "infraOutages": "Mất kết nối internet và gián đoạn dịch vụ",
           "naturalEventsTech": "Động đất, bão, cháy (có thể ảnh hưởng trung tâm dữ liệu)",
           "weatherAlerts": "Cảnh báo thời tiết nghiêm trọng chính thức từ các cơ quan khí tượng quốc gia (NWS, ECCC, WMO SWIC)",

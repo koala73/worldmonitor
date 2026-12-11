@@ -6,7 +6,7 @@ All notable changes to World Monitor are documented here.
 
 ### Added
 
-- **AI Data Centers map layer: Epoch AI Frontier campuses, every campus a circle sized by power** (free for everyone): the layer adds the AI campuses from Epoch AI's Frontier Data Centers dataset, and every campus now draws as a purple circle whose area follows its facility power on one shared scale, so the gigawatt campuses draw largest at every zoom instead of as same-size squares and count bubbles. A campus with no reported power is sized from its GPU count. The SVG map and 3D globe use the same circles.
+- **AI Data Centers map layer: Epoch AI Frontier campuses, every campus a circle sized by power** (free for everyone): the layer adds the AI campuses from Epoch AI's Frontier Data Centers dataset, and every campus now draws as a purple circle whose area follows its facility power on one shared scale, so the gigawatt campuses draw largest at every zoom instead of as same-size squares and count bubbles. A campus with no reported power is sized from its GPU count. The 3D globe draws the same circles; the SVG map draws them for campuses with at least 10,000 GPUs or H100 equivalents.
 - **Cyber Incidents map layer** (#12333): marks each country where an organization was reported attacked in the last 7 days, with the victim, the attack type (data breach, ransomware, DDoS, intrusion), the dates and links to the source headlines. A seeder reads the victim from cyber headlines in the news digest every 30 minutes. A report that names no organization appears as one country-level marker. The layer is off by default and is drawn on the 2D WebGL map and the 3D globe.
 
 ### Changed

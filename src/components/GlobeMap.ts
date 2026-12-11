@@ -387,7 +387,7 @@ interface DatacenterMarker extends BaseMarker {
   country: string;
   chipType: string;
   planned: boolean;
-  /** Megawatts the circle is sized by (reported, or estimated from GPUs); also ranks the marker budget. */
+  /** Megawatts the circle is sized by (reported, or estimated from GPUs); also sets the draw order. */
   sizingMW: number;
   /** Circle diameter in pixels, from the shared Data Centers power scale. */
   sizePx: number;
@@ -2747,7 +2747,9 @@ export class GlobeMap {
     }
     if (this.layers.radiationWatch) add('radiationWatch', this.radiationMarkers);
     if (this.layers.economic) add('economic', this.economicMarkers);
-    if (this.layers.datacenters) add('datacenters', this.datacenterMarkers, { rank: m => (m._kind === 'datacenter' ? m.sizingMW : 0) });
+    // Nearness decides which campuses survive the cap (a power rank would hide small ones wherever the user looks);
+    // the markers arrive largest first, which the selector keeps, so small circles draw on top.
+    if (this.layers.datacenters) add('datacenters', this.datacenterMarkers);
     if (this.layers.waterways) add('waterways', this.waterwayMarkers);
     if (this.layers.minerals) add('minerals', this.mineralMarkers);
     if (this.layers.flights) {

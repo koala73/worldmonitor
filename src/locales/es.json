@@ -1322,7 +1322,7 @@
           "techHQs": "Sedes de las principales empresas tecnológicas",
           "techAccelerators": "Y Combinator, Techstars, 500 ubicaciones de startups",
           "infraCables": "Principales cables submarinos de fibra óptica (troncal de Internet)",
-          "infraDatacenters": "Campuses de IA con al menos 10,000 GPUs, mostrados como círculos púrpuras dimensionados por potencia de la instalación; un campus sin potencia reportada se dimensiona por su cantidad de GPUs",
+          "infraDatacenters": "Clústeres y campus de computación de IA, mostrados como círculos púrpura dimensionados por potencia de la instalación; un campus sin potencia reportada se dimensiona por su conteo de GPUs. El mapa SVG muestra solo aquellos con al menos 10,000 GPUs",
           "infraOutages": "Apagones de Internet e interrupciones del servicio.",
           "naturalEventsTech": "Terremotos, tormentas, incendios (pueden afectar a los centros de datos)",
           "weatherAlerts": "Alertas oficiales de clima severo de los servicios meteorológicos nacionales (NWS, ECCC, WMO SWIC)",

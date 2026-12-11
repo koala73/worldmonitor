@@ -1464,7 +1464,7 @@
           "techHQs": "大型科技公司總部",
           "techAccelerators": "Y Combinator、Techstars、500 Startups所在地",
           "infraCables": "主要海底光纖電纜（網際網路骨幹）",
-          "infraDatacenters": "至少擁有10,000個GPU的AI園區，以紫色圓圈表示，大小按設施電源功率調整；如未報告功率的園區則按GPU數量調整大小",
+          "infraDatacenters": "AI計算叢集和園區，顯示為紫色圓圈，大小按設施電力輸出調整；未報告電力的園區按GPU數量調整大小。SVG地圖僅顯示至少擁有10,000個GPU的設施",
           "infraOutages": "網際網路中斷和服務故障",
           "naturalEventsTech": "地震、風暴、火災（可能影響資料中心）",
           "weatherAlerts": "各國氣象部門釋出的官方惡劣天氣預警（NWS、ECCC、WMO SWIC）",

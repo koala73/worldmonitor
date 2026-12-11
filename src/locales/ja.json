@@ -1464,7 +1464,7 @@
           "techHQs": "主要テック企業の本社",
           "techAccelerators": "Y Combinator、Techstars、500 Startupsの拠点",
           "infraCables": "主要海底光ファイバーケーブル（インターネットの基幹）",
-          "infraDatacenters": "少なくとも10,000個のGPUを備えたAIキャンパスを紫色の円で表示（施設の電力出力でサイズ調整）。報告された電力出力がないキャンパスはGPU数に基づいてサイズ調整されます",
+          "infraDatacenters": "AI コンピュート クラスタおよびキャンパスを紫色の円で表示。円の大きさは施設の電力量によります。電力量が報告されていないキャンパスはGPU数から算出したサイズで表示されます。SVGマップには10,000個以上のGPUを備えた施設のみが表示されます",
           "infraOutages": "インターネット遮断・サービス障害",
           "naturalEventsTech": "地震、暴風雨、火災（データセンターに影響の可能性）",
           "weatherAlerts": "各国の気象機関による公式の重大気象警報（NWS、ECCC、WMO SWIC）",

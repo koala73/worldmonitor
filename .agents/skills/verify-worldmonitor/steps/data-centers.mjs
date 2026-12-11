@@ -21,7 +21,9 @@ export default async function ({ page, base, shot, log }) {
   });
   await seedProfile(page, { variant: 'full' });
 
-  await page.goto(`${base}/dashboard?layers=hotspots&lat=30&lon=0&zoom=1.6`, { waitUntil: 'domcontentloaded' });
+  // Centred on Hyperion: the SVG map keeps the campuses nearest the view centre when a low-memory device caps
+  // its markers, so the largest-circle check below must not depend on Hyperion surviving that cap far away.
+  await page.goto(`${base}/dashboard?layers=hotspots&lat=${HYPERION.lat}&lon=${HYPERION.lon}&zoom=1.6`, { waitUntil: 'domcontentloaded' });
   await waitForBoot(page);
   const renderer = await waitForMap(page);
   log('renderer', renderer);

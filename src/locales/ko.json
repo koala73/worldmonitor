@@ -1464,7 +1464,7 @@
           "techHQs": "주요 기술 기업 본사",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups 위치",
           "infraCables": "주요 해저 광케이블 (인터넷 백본)",
-          "infraDatacenters": "최소 10,000개 이상의 GPU를 보유한 AI 캠퍼스를 보라색 원으로 표시하며, 시설 전력 용량에 따라 크기 조정됨; 전력이 보고되지 않은 캠퍼스는 GPU 개수를 기준으로 크기 조정됨",
+          "infraDatacenters": "AI 컴퓨팅 클러스터 및 캠퍼스(시설 전력량으로 크기가 조정된 보라색 원); 보고된 전력량이 없는 캠퍼스는 GPU 수로 크기가 조정됨. SVG 맵에는 최소 10,000개 이상의 GPU가 있는 시설만 표시됨",
           "infraOutages": "인터넷 차단 및 서비스 중단",
           "naturalEventsTech": "지진, 폭풍, 화재 (데이터 센터 영향 가능)",
           "weatherAlerts": "국가 기상 기관의 공식 악천후 경보(NWS, ECCC, WMO SWIC)",

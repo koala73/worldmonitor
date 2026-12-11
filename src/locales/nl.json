@@ -716,7 +716,7 @@
           "techHQs": "Hoofdkwartier van grote technologiebedrijven",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups-locaties",
           "infraCables": "Grote onderzeese glasvezelkabels (internetbackbone)",
-          "infraDatacenters": "AI-campussen met minstens 10.000 GPU's, weergegeven als paarse cirkels met grootte volgens faciliteitsenergie; een campus zonder gerapporteerde energie wordt geschaald op basis van GPU-aantal",
+          "infraDatacenters": "AI-rekencluster's en campussen, weergegeven als paarse cirkels naar vermogen van de faciliteit; een campus zonder vermogenspecificatie krijgt zijn grootte van het GPU-aantal. De SVG-kaart toont alleen faciliteiten met minstens 10.000 GPU's",
           "infraOutages": "Internetstoringen en serviceonderbrekingen",
           "naturalEventsTech": "Aardbevingen, stormen, branden (kan datacenters treffen)",
           "weatherAlerts": "Officiële waarschuwingen voor zwaar weer van nationale weerdiensten (NWS, ECCC, WMO SWIC)",

@@ -1464,7 +1464,7 @@
           "techHQs": "大型科技公司总部",
           "techAccelerators": "Y Combinator、Techstars、500 Startups所在地",
           "infraCables": "主要海底光纤电缆（互联网骨干）",
-          "infraDatacenters": "至少拥有10,000个GPU的AI园区，以紫色圆圈表示，大小按设施电源功率调整；如未报告功率的园区则按GPU数量调整大小",
+          "infraDatacenters": "AI计算集群和园区，显示为紫色圆圈，大小按设施电力输出调整；未报告电力的园区按GPU数量调整大小。SVG地图仅显示至少拥有10,000个GPU的设施",
           "infraOutages": "互联网中断和服务故障",
           "naturalEventsTech": "地震、风暴、火灾（可能影响数据中心）",
           "weatherAlerts": "各国气象部门发布的官方恶劣天气预警（NWS、ECCC、WMO SWIC）",

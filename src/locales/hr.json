@@ -1636,7 +1636,7 @@
           "techHQs": "Sjedišta najvećih tehnoloških tvrtki",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups lokacije",
           "infraCables": "Glavnih podmorskih optičkih kablova (internetska osnovna mreža)",
-          "infraDatacenters": "AI kampusi s najmanje 10 000 GPU-ja, prikazani kao ljubičaste krugove čija veličina ovisi o snazi objekta; kampus bez prijavljene snage je skaliran prema broju GPU-ja",
+          "infraDatacenters": "AI compute klasteri i kampusi, prikazani kao ljubičasti krugovi proporcionalni snazi objekta; kampus bez izvještane snage skaliran je prema broju GPU-a. SVG mapa prikazuje samo one s najmanje 10.000 GPU-a",
           "infraOutages": "Internetske crne točke i prekidi usluga",
           "naturalEventsTech": "Zemljotresi, oluje, požari (mogu utjecati na podatkovne centre)",
           "weatherAlerts": "Službena upozorenja za opasne vremenske prilike nacionalnih meteoroloških službi (NWS, ECCC, WMO SWIC)",

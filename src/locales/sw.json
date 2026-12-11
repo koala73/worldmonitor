@@ -1622,7 +1622,7 @@
           "techHQs": "Makao makuu ya makampuni makubwa ya teknolojia",
           "techAccelerators": "Y Combinator, Techstars, maeneo 500 ya Kuanzisha",
           "infraCables": "Kebo kuu za nyuzi za chini ya bahari (mgongo wa mtandao)",
-          "infraDatacenters": "Vituo vya AI vilivyo na angalau GPU 10,000, vikionyeshwa kama duara la zambarau na ukubwa kulingana na nguvu ya kituo; kituo kisicho na nguvu iliyoripotiwa kinasizwa kulingana na idadi ya GPU",
+          "infraDatacenters": "Vituo vya kompyuta AI na vikao, vilivyoonyeshwa kama duara za zambarau vilivyokalibishwa kwa kulingana na nguvu ya kituo; vikao visivyo na nguvu iliyoripotiwa hukalibishwa kulingana na hesabu ya GPU. Ramani ya SVG inaonyesha tu vile vilivyo na angalau GPU 10,000",
           "infraOutages": "Kukatika kwa mtandao na kukatizwa kwa huduma",
           "naturalEventsTech": "Matetemeko ya ardhi, dhoruba, moto (huenda ikaathiri vituo vya data)",
           "weatherAlerts": "Tahadhari rasmi za hali mbaya ya hewa kutoka huduma za kitaifa za hali ya hewa (NWS, ECCC, WMO SWIC)",
