@@ -457,6 +457,7 @@ export interface PanelLayoutManagerCallbacks {
   updateMonitorResults: () => void;
   loadSecurityAdvisories?: () => Promise<void>;
   loadTelegramIntel?: () => Promise<void>;
+  loadUkraineAlerts?: () => Promise<void>;
   applyMapLayerChange?: (layer: keyof MapLayers, enabled: boolean, source: 'programmatic') => void;
   setPanelEnabled?: (
     panelId: string,
@@ -4759,7 +4760,7 @@ export class PanelLayoutManager implements AppModule {
       'ukraine-sirens',
       () => import('@/components/UkraineSirensPanel'),
       'UkraineSirensPanel',
-      undefined,
+      () => { void this.callbacks.loadUkraineAlerts?.(); },
       _lockPanels ? [t('premium.features.ukraineSirens1'), t('premium.features.ukraineSirens2')] : undefined,
     );
 
