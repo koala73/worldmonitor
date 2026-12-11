@@ -58,4 +58,21 @@ describe('Sovereign AI Index rows', () => {
     assert.ok(near(byId['dc-92'], 51.498, -2.476), 'Isambard-AI in Bristol');
     assert.ok(near(byId['dc-146'], 64.225, 27.734), 'LUMI in Kajaani');
   });
+
+  // Satellite imagery shows only on site-pinned rows, so a 'site' claim must sit on the building:
+  // within 1 km (about 0.01 deg) of the facility, well inside the popup's 6 km crop.
+  it('pins site-precision rows to the facility itself', () => {
+    const at = (dc, lat, lon, label) => {
+      assert.equal(dc.locationPrecision, 'site', `${label} is site-precise`);
+      assert.ok(Math.hypot(dc.lat - lat, (dc.lon - lon) * Math.cos((lat * Math.PI) / 180)) < 0.01, `${label} within 1 km of the facility`);
+    };
+    const byId = Object.fromEntries(AI_DATA_CENTERS.map((dc) => [dc.id, dc]));
+    at(byId['dc-104'], 44.518, 11.360, 'Leonardo at Tecnopolo Bologna');
+    at(byId['dc-146'], 64.234, 27.687, 'LUMI at Renforsin Ranta');
+    at(byId['dc-162'], 48.597, 2.199, 'EXA1 at TGCC');
+    at(byId['dc-91'], 35.894, 139.945, 'ABCI at Kashiwa II');
+    at(byId['dc-70'], 46.025, 8.960, 'Alps at CSCS');
+    at(byId['sai-dawn-cambridge'], 52.209, 0.079, 'Dawn at the West Cambridge Data Centre');
+    assert.ok(AI_DATA_CENTERS.filter((dc) => dc.locationPrecision === 'site').length >= 42);
+  });
 });
