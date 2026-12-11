@@ -143,3 +143,54 @@ describe('markerStackOffsets', async () => {
     }
   });
 });
+
+// Epoch AI Frontier Data Centers campuses (ids `edc-*`): only the ones no `dc-`/`sai-` row already covers.
+describe('Epoch Frontier Data Centers rows', () => {
+  const frontier = AI_DATA_CENTERS.filter((dc) => dc.id.startsWith('edc-'));
+  const edc = Object.fromEntries(frontier.map((dc) => [dc.id, dc]));
+
+  it('adds only the campuses the GPU Clusters and Sovereign AI Index rows do not already cover', () => {
+    assert.equal(frontier.length, 83);
+    // Frontier campuses already on the map as GPU Clusters or CNAS rows stay single rows.
+    for (const covered of ['edc-colossus-2', 'edc-openai-stargate-abilene', 'edc-anthropic-amazon-new-carlisle', 'edc-meta-prometheus',
+      'edc-microsoft-fairwater-wisconsin', 'edc-microsoft-fairwater-atlanta', 'edc-openai-stargate-uae', 'edc-mistral-bruyeres-le-chatel']) {
+      assert.equal(edc[covered], undefined, covered);
+    }
+  });
+
+  it('pins campuses to their address, decoding plus codes against the town', () => {
+    const cases = [
+      ['edc-meta-hyperion', { lat: 32.4676, lon: -91.6268 }, 1], // Holly Ridge, LA
+      ['edc-openai-stargate-lordstown', { lat: 41.1499, lon: -80.8864 }, 1], // Hallock Young Rd, Lordstown, not Warren County
+      ['edc-anthropic-river-bend', { lat: 30.7143, lon: -91.3148 }, 0.1], // PM7P+P3, St. Francisville
+      ['edc-dayone-kempas', { lat: 1.5642, lon: 103.7193 }, 0.1], // HP79+MP, Johor Bahru
+    ];
+    for (const [id, site, maxKm] of cases) {
+      const km = haversineKm(edc[id], site);
+      assert.ok(km <= maxKm, `${id} is ${km.toFixed(1)} km from its site`);
+    }
+    // Two tenants of the 7725 Lake Rd campus share one point.
+    assert.deepEqual([edc['edc-anthropic-lake-mariner'].lat, edc['edc-anthropic-lake-mariner'].lon],
+      [edc['edc-core42-lake-mariner'].lat, edc['edc-core42-lake-mariner'].lon]);
+  });
+
+  it('keeps every campus inside its own country with a stated precision', () => {
+    const wrong = [];
+    for (const dc of frontier) {
+      if (!['site', 'city', 'region'].includes(dc.locationPrecision)) wrong.push(`${dc.id}: precision ${dc.locationPrecision}`);
+      const polygons = polygonsOf(COUNTRY_ALIASES[dc.country] ?? dc.country);
+      if (!polygons || !insideCountry(dc, polygons)) wrong.push(`${dc.id} ${dc.name} (${dc.lat}, ${dc.lon})`);
+    }
+    assert.deepEqual(wrong, []);
+  });
+
+  it('marks campuses with nothing running as planned and keeps Epoch confidence tags', () => {
+    assert.equal(edc['edc-meta-hyperion'].status, 'planned');
+    assert.equal(edc['edc-google-fort-wayne'].status, 'existing');
+    assert.equal(edc['edc-goodnight'].owner, 'Google (speculative)');
+    for (const dc of frontier) {
+      assert.equal(dc.powerBasis, dc.powerMW == null ? undefined : 'estimated', dc.id);
+      assert.ok(!/#(confident|likely|speculative)/.test(`${dc.owner} ${dc.description}`), `${dc.id} carries a raw Epoch tag`);
+    }
+  });
+});

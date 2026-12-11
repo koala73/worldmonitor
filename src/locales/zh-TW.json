@@ -1341,7 +1341,6 @@
         "protestsCount": "{{count}}起抗議",
         "techHQsCount": "{{count}}個科技總部",
         "techEventsCount": "{{count}}個科技活動",
-        "dataCentersCount": "{{count}}個資料中心",
         "underseaCable": "海底電纜",
         "pipeline": "管道",
         "conflictZone": "衝突區",
@@ -1466,7 +1465,7 @@
           "techHQs": "大型科技公司總部",
           "techAccelerators": "Y Combinator、Techstars、500 Startups所在地",
           "infraCables": "主要海底光纖電纜（網際網路骨幹）",
-          "infraDatacenters": "AI算力叢集 >=10,000 GPU",
+          "infraDatacenters": "AI計算叢集和園區，顯示為紫色圓圈，大小按設施電力輸出調整；未報告電力的園區按GPU數量調整大小。SVG地圖僅顯示至少擁有10,000個GPU的設施",
           "infraOutages": "網際網路中斷和服務故障",
           "naturalEventsTech": "地震、風暴、火災（可能影響資料中心）",
           "weatherAlerts": "各國氣象部門釋出的官方惡劣天氣預警（NWS、ECCC、WMO SWIC）",
@@ -1495,7 +1494,6 @@
           "militaryActivity": "即時軍用飛機和艦艇追蹤",
           "infraCablesFull": "主要海底光纖電纜（20條骨幹線路）",
           "infraPipelinesFull": "油氣管道（北溪、TAPI等）",
-          "infraDatacentersFull": "僅顯示AI算力叢集 >=10,000 GPU",
           "transportShipping": "來自船舶應答機的即時船舶位置",
           "transportDelays": "機場延誤和地面停航（FAA）",
           "naturalEventsFull": "地震（USGS）+ 風暴、火災、火山、洪水（NASA EONET）",
@@ -3787,7 +3785,7 @@
         "city": "僅城市",
         "region": "僅地區",
         "country": "僅國家",
-        "dataset": "Epoch AI GPU 叢集資料集",
+        "dataset": "Epoch AI GPU叢集資料集",
         "evidence": "佐證來源",
         "sourceDate": "來源釋出日期",
         "metadataReviewedAt": "後設資料核查日期",
@@ -3795,7 +3793,8 @@
         "freshness": "已儲存的資料集快照。當前狀態和規格可能已發生變化。",
         "leadSponsor": "主要贊助方（主權AI指數）",
         "budget": "報告的專案預算",
-        "sovereignIndex": "CNAS主權AI指數"
+        "sovereignIndex": "CNAS主權AI指數",
+        "datasetFrontier": "Epoch AI Frontier 資料中心資料集"
       },
       "status": {
         "existing": "運營中",
@@ -3809,22 +3808,16 @@
       "sector": "行業",
       "attribution": "資料：Epoch AI GPU叢集",
       "chips": "晶片",
-      "cluster": {
-        "title": "{{count}}個資料中心",
-        "totalChips": "晶片總數",
-        "totalPower": "總電力",
-        "operational": "運營中",
-        "planned": "計劃中",
-        "moreDataCenters": "還有{{count}}個資料中心",
-        "sampledSites": "顯示{{count}}個站點的抽樣列表。"
-      },
       "sectors": {
         "private": "私營",
         "public": "公共",
         "publicPrivate": "公私合營"
       },
       "attributionSovereign": "資料來源：CNAS主權AI指數",
-      "attributionBoth": "資料：Epoch AI GPU叢集、CNAS主權AI指數"
+      "attributionBoth": "資料：Epoch AI GPU叢集、CNAS主權AI指數",
+      "attributionFrontier": "資料：Epoch AI Frontier 資料中心",
+      "attributionFrontierSovereign": "資料：Epoch AI Frontier 資料中心、CNAS主權AI指數",
+      "h100Equivalent": "H100 等效值（估算）"
     },
     "startupHub": {
       "tiers": {

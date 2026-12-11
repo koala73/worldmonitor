@@ -1503,7 +1503,6 @@
         "protestsCount": "{{count}} протестів",
         "techHQsCount": "{{count}} технологічних штаб-квартир",
         "techEventsCount": "{{count}} технологічних подій",
-        "dataCentersCount": "{{count}} центрів обробки даних",
         "underseaCable": "Підводний кабель",
         "pipeline": "Трубопровід",
         "conflictZone": "Зона конфлікту",
@@ -1646,7 +1645,7 @@
           "techHQs": "Штаб-квартири великих технологічних компаній",
           "techAccelerators": "Місця розташування Y Combinator, Techstars, 500 Startups",
           "infraCables": "Основні підводні оптоволоконні кабелі (інтернет-магістраль)",
-          "infraDatacenters": "Кластери ШІ обчислень >=10 000 GPU",
+          "infraDatacenters": "Кластери та кампуси обчислень AI, показані фіолетовими кружками розміром за потужністю об'єкта; кампус без повідомленої потужності розраховується за кількістю GPU. На SVG карті показані лише ті, що мають щонайменше 10 000 GPU",
           "infraOutages": "Інтернет-відключення та перебої послуг",
           "naturalEventsTech": "Землетруси, шторми, пожежі (можуть впливати на дата-центри)",
           "weatherAlerts": "Офіційні попередження про небезпечну погоду національних метеорологічних служб (NWS, ECCC, WMO SWIC)",
@@ -1675,7 +1674,6 @@
           "militaryActivity": "Моніторинг військових літаків та суден в реальному часі",
           "infraCablesFull": "Основні підводні оптоволоконні кабелі (20 магістральних маршрутів)",
           "infraPipelinesFull": "Нафтогазопроводи (Nord Stream, TAPI тощо)",
-          "infraDatacentersFull": "Кластери ШІ обчислень >=10 000 GPU тільки",
           "transportShipping": "Живі позиції суден з трансмітерів суден",
           "transportDelays": "Затримки в аеропортах, закриття вилітів та NOTAM",
           "naturalEventsFull": "Землетруси (USGS) + шторми, пожежі, вулкани, повені (NASA EONET)",
@@ -3951,7 +3949,8 @@
         "freshness": "Збережений знімок набору даних. Поточний стан і характеристики могли змінитися.",
         "leadSponsor": "Головний спонсор (Sovereign AI Index)",
         "budget": "Задекларований бюджет проекту",
-        "sovereignIndex": "Індекс суверенного ШІ CNAS"
+        "sovereignIndex": "Індекс суверенного ШІ CNAS",
+        "datasetFrontier": "Набір даних Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "ОПЕРАЦІЙНІ",
@@ -3965,22 +3964,16 @@
       "sector": "СЕКТОР",
       "attribution": "Дані: Epoch AI GPU Clusters",
       "chips": "чіпів",
-      "cluster": {
-        "title": "{{count}} центрів даних",
-        "totalChips": "УСЬОГО ЧІПІВ",
-        "totalPower": "ЗАГАЛЬНА ПОТУЖНІСТЬ",
-        "operational": "ОПЕРАЦІЙНІ",
-        "planned": "ПЛАНОВІ",
-        "moreDataCenters": "+ {{count}} ще центрів даних",
-        "sampledSites": "Показано вибірку з {{count}} майданчиків."
-      },
       "sectors": {
         "private": "Приватний",
         "public": "Державний",
         "publicPrivate": "Державно-приватний"
       },
       "attributionSovereign": "Дані: CNAS Sovereign AI Index",
-      "attributionBoth": "Дані: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "Дані: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Дані: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Дані: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "ЕКВІВАЛЕНТИ H100 (ПРИБЛ.)"
     },
     "startupHub": {
       "tiers": {

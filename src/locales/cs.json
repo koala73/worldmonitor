@@ -1341,7 +1341,6 @@
         "protestsCount": "počet protestů: {{count}}",
         "techHQsCount": "{{count}} tech centrál",
         "techEventsCount": "{{count}} tech událostí",
-        "dataCentersCount": "{{count}} datových center",
         "underseaCable": "Podmořský kabel",
         "pipeline": "Potrubí",
         "conflictZone": "Zóna konfliktu",
@@ -1484,7 +1483,7 @@
           "techHQs": "Centrály velkých tech společností",
           "techAccelerators": "Lokace Y Combinator, Techstars, 500 Startups",
           "infraCables": "Hlavní podmořské optické kabely (páteř internetu)",
-          "infraDatacenters": "Výpočetní clustery AI >=10 000 GPU",
+          "infraDatacenters": "Clustery a kampusy výpočetní techniky s umělou inteligencí, zobrazené jako fialové kruhy, jejichž velikost odpovídá výkonu zařízení; kampus bez hlášeného výkonu je velikostí odpovídající počtu GPU. SVG mapa zobrazuje pouze zařízení s nejméně 10 000 GPU",
           "infraOutages": "Výpadky internetu a narušení služeb",
           "naturalEventsTech": "Zemětřesení, bouře, požáry (mohou ovlivnit datová centra)",
           "weatherAlerts": "Oficiální varování před nebezpečným počasím od národních meteorologických služeb (NWS, ECCC, WMO SWIC)",
@@ -1513,7 +1512,6 @@
           "militaryActivity": "Živé sledování vojenských letadel a plavidel",
           "infraCablesFull": "Hlavní podmořské optické kabely (20 páteřních tras)",
           "infraPipelinesFull": "Ropovody/plynovody (Nord Stream, TAPI atd.)",
-          "infraDatacentersFull": "Pouze výpočetní clustery AI >=10 000 GPU",
           "transportShipping": "Živé polohy plavidel z transpondérů plavidel",
           "transportDelays": "Zpoždění na letištích a pozastavení provozu (FAA)",
           "naturalEventsFull": "Zemětřesení (USGS) + bouře, požáry, sopky, povodně (NASA EONET)",
@@ -3874,7 +3872,8 @@
         "freshness": "Uložený snímek datové sady. Aktuální stav a specifikace se mohly změnit.",
         "leadSponsor": "Hlavní sponzor (Sovereign AI Index)",
         "budget": "Hlášený rozpočet projektu",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Datová sada Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "V PROVOZU",
@@ -3888,22 +3887,16 @@
       "sector": "SEKTOR",
       "attribution": "Data: Epoch AI GPU Clusters",
       "chips": "čipů",
-      "cluster": {
-        "title": "{{count}} Datových center",
-        "totalChips": "CELKEM ČIPŮ",
-        "totalPower": "CELKEM VÝKON",
-        "operational": "V PROVOZU",
-        "planned": "PLÁNOVANÉ",
-        "moreDataCenters": "+ {{count}} dalších datových center",
-        "sampledSites": "Zobrazen vzorkovaný seznam {{count}} lokalit."
-      },
       "sectors": {
         "private": "Soukromý",
         "public": "Veřejný",
         "publicPrivate": "Veřejný/soukromý"
       },
       "attributionSovereign": "Údaje: CNAS Sovereign AI Index",
-      "attributionBoth": "Data: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "Data: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EKVIVALENTY (ODHADNUTO)"
     },
     "startupHub": {
       "tiers": {

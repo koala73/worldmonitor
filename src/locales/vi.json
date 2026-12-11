@@ -1341,7 +1341,6 @@
         "protestsCount": "{{count}} cuộc biểu tình",
         "techHQsCount": "{{count}} trụ sở công nghệ",
         "techEventsCount": "{{count}} sự kiện công nghệ",
-        "dataCentersCount": "{{count}} trung tâm dữ liệu",
         "underseaCable": "Cáp ngầm",
         "pipeline": "Đường ống",
         "conflictZone": "Vùng Xung đột",
@@ -1466,7 +1465,7 @@
           "techHQs": "Trụ sở các công ty công nghệ lớn",
           "techAccelerators": "Vị trí Y Combinator, Techstars, 500 Startups",
           "infraCables": "Cáp quang ngầm chính (xương sống internet)",
-          "infraDatacenters": "Cụm tính toán AI >=10.000 GPU",
+          "infraDatacenters": "Các cụm tính toán AI và khuôn viên được hiển thị dưới dạng các vòng tròn màu tím, kích thước tương ứng với công suất điện của cơ sở; khuôn viên không có dữ liệu công suất được định kích thước dựa trên số lượng GPU. Bản đồ SVG chỉ hiển thị những cơ sở có ít nhất 10.000 GPU",
           "infraOutages": "Mất kết nối internet và gián đoạn dịch vụ",
           "naturalEventsTech": "Động đất, bão, cháy (có thể ảnh hưởng trung tâm dữ liệu)",
           "weatherAlerts": "Cảnh báo thời tiết nghiêm trọng chính thức từ các cơ quan khí tượng quốc gia (NWS, ECCC, WMO SWIC)",
@@ -1495,7 +1494,6 @@
           "militaryActivity": "Theo dõi máy bay và tàu quân sự trực tiếp",
           "infraCablesFull": "Cáp quang ngầm chính (20 tuyến xương sống)",
           "infraPipelinesFull": "Đường ống dầu/khí (Nord Stream, TAPI, v.v.)",
-          "infraDatacentersFull": "Chỉ cụm tính toán AI >=10.000 GPU",
           "transportShipping": "Vị trí tàu trực tiếp từ máy phát sóng tàu",
           "transportDelays": "Chậm trễ sân bay và dừng mặt đất (FAA)",
           "naturalEventsFull": "Động đất (USGS) + bão, cháy, núi lửa, lũ lụt (NASA EONET)",
@@ -3795,7 +3793,8 @@
         "freshness": "Ảnh chụp bộ dữ liệu đã lưu. Trạng thái và thông số hiện tại có thể đã thay đổi.",
         "leadSponsor": "Nhà tài trợ chính (Chỉ số AI Chủ quyền)",
         "budget": "Ngân sách dự án được công bố",
-        "sovereignIndex": "Chỉ số AI Chủ quyền CNAS"
+        "sovereignIndex": "Chỉ số AI Chủ quyền CNAS",
+        "datasetFrontier": "Bộ dữ liệu Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "ĐANG VẬN HÀNH",
@@ -3809,22 +3808,16 @@
       "sector": "NGÀNH",
       "attribution": "Dữ liệu: Epoch AI GPU Clusters",
       "chips": "chip",
-      "cluster": {
-        "title": "{{count}} Trung tâm Dữ liệu",
-        "totalChips": "TỔNG CHIP",
-        "totalPower": "TỔNG CÔNG SUẤT",
-        "operational": "ĐANG VẬN HÀNH",
-        "planned": "KẾ HOẠCH",
-        "moreDataCenters": "+ {{count}} trung tâm dữ liệu khác",
-        "sampledSites": "Hiển thị danh sách mẫu gồm {{count}} cơ sở."
-      },
       "sectors": {
         "private": "Tư nhân",
         "public": "Công",
         "publicPrivate": "Công/Tư"
       },
       "attributionSovereign": "Dữ liệu: Chỉ số AI Chủ quyền CNAS",
-      "attributionBoth": "Dữ liệu: Epoch AI GPU Clusters, Chỉ số AI Chủ quyền CNAS"
+      "attributionBoth": "Dữ liệu: Epoch AI GPU Clusters, Chỉ số AI Chủ quyền CNAS",
+      "attributionFrontier": "Dữ liệu: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Dữ liệu: Epoch AI Frontier Data Centers, Chỉ số AI Chủ quyền CNAS",
+      "h100Equivalent": "TƯƠNG ĐƯƠNG H100 (ƯỚC TÍNH)"
     },
     "startupHub": {
       "tiers": {

@@ -1493,7 +1493,6 @@
         "protestsCount": "{{count}} اعتراض",
         "techHQsCount": "{{count}} دفتر مرکزی فناوری",
         "techEventsCount": "{{count}} رویداد فناوری",
-        "dataCentersCount": "{{count}} مرکز داده",
         "underseaCable": "کابل زیردریایی",
         "pipeline": "خط لوله",
         "conflictZone": "منطقه درگیری",
@@ -1624,7 +1623,7 @@
           "techHQs": "دفاتر مرکزی شرکت‌های بزرگ فناوری",
           "techAccelerators": "مکان‌های Y Combinator، Techstars و 500 Startups",
           "infraCables": "کابل‌های اصلی فیبر نوری زیردریایی (ستون فقرات اینترنت)",
-          "infraDatacenters": "خوشه‌های محاسباتی AI با 10,000 GPU یا بیشتر",
+          "infraDatacenters": "خوشه‌های محاسبات هوش مصنوعی و مجتمع‌های محاسباتی به‌صورت دایره‌های بنفش که اندازه‌شان متناسب با توان الکتریکی تاسیسات است؛ مجتمعی که توان الکتریکی آن گزارش‌نشده است بر اساس تعداد GPU‌های خود اندازه‌گیری می‌شود. نقشه SVG تنها آن‌هایی را نشان می‌دهد که حداقل ۱۰٬۰۰۰ GPU دارند",
           "infraOutages": "خاموشی‌های اینترنت و اختلال خدمات",
           "naturalEventsTech": "زمین‌لرزه‌ها، طوفان‌ها، آتش‌سوزی‌ها (ممکن است بر مراکز داده اثر بگذارند)",
           "weatherAlerts": "هشدارهای رسمی آب‌وهوای شدید از خدمات هواشناسی ملی (NWS, ECCC, WMO SWIC)",
@@ -1653,7 +1652,6 @@
           "militaryActivity": "ردیابی زنده هواپیماها و شناورهای نظامی",
           "infraCablesFull": "کابل‌های اصلی فیبر نوری زیردریایی (۲۰ مسیر اصلی)",
           "infraPipelinesFull": "خطوط لوله نفت/گاز (Nord Stream، TAPI و غیره)",
-          "infraDatacentersFull": "فقط خوشه‌های محاسباتی AI با 10,000 GPU یا بیشتر",
           "transportShipping": "موقعیت‌های زنده کشتی‌ها از ترانسپاندرهای کشتی",
           "transportDelays": "تأخیرهای فرودگاهی، توقف‌های زمینی و بسته شدن‌های NOTAM",
           "naturalEventsFull": "زمین‌لرزه‌ها (USGS) + طوفان‌ها، آتش‌سوزی‌ها، آتشفشان‌ها، سیل‌ها (NASA EONET)",
@@ -3893,7 +3891,8 @@
         "freshness": "نسخه ذخیره‌شده مجموعه داده. وضعیت و مشخصات فعلی ممکن است تغییر کرده باشند.",
         "leadSponsor": "حامی اصلی (Sovereign AI Index)",
         "budget": "بودجه پروژه اعلام‌شده",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "مجموعه‌داده مراکز داده Epoch AI Frontier"
       },
       "status": {
         "existing": "عملیاتی",
@@ -3907,22 +3906,16 @@
       "sector": "بخش",
       "attribution": "داده: Epoch AI GPU Clusters",
       "chips": "تراشه",
-      "cluster": {
-        "title": "{{count}} مرکز داده",
-        "totalChips": "کل تراشه‌ها",
-        "totalPower": "کل توان",
-        "operational": "عملیاتی",
-        "planned": "برنامه‌ریزی‌شده",
-        "moreDataCenters": "+ {{count}} مرکز داده دیگر",
-        "sampledSites": "نمایش فهرستی نمونه از {{count}} سایت."
-      },
       "sectors": {
         "private": "خصوصی",
         "public": "دولتی",
         "publicPrivate": "دولتی/خصوصی"
       },
       "attributionSovereign": "داده‌ها: CNAS Sovereign AI Index",
-      "attributionBoth": "داده: Epoch AI GPU Clusters، CNAS Sovereign AI Index"
+      "attributionBoth": "داده: Epoch AI GPU Clusters، CNAS Sovereign AI Index",
+      "attributionFrontier": "داده: مراکز داده Epoch AI Frontier",
+      "attributionFrontierSovereign": "داده: مراکز داده Epoch AI Frontier، CNAS Sovereign AI Index",
+      "h100Equivalent": "معادل H100 (تخمینی)"
     },
     "startupHub": {
       "tiers": {

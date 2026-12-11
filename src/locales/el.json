@@ -1345,7 +1345,6 @@
         "protestsCount": "{{count}} διαμαρτυρίες",
         "techHQsCount": "{{count}} tech έδρες",
         "techEventsCount": "{{count}} tech εκδηλώσεις",
-        "dataCentersCount": "{{count}} κέντρα δεδομένων",
         "underseaCable": "Υποθαλάσσιο Καλώδιο",
         "pipeline": "Αγωγός",
         "conflictZone": "Ζώνη Σύγκρουσης",
@@ -1476,7 +1475,7 @@
           "techHQs": "Έδρες μεγάλων εταιρειών τεχνολογίας",
           "techAccelerators": "Τοποθεσίες Y Combinator, Techstars, 500 Startups",
           "infraCables": "Σημαντικά υποθαλάσσια καλώδια οπτικών ινών (ραχοκοκαλιά διαδικτύου)",
-          "infraDatacenters": "Συστοιχίες υπολογιστών AI >=10.000 GPUs",
+          "infraDatacenters": "Συστάδες και συγκροτήματα υπολογιστών AI, εμφανιζόμενα ως μωβ κύκλοι με μέγεθος ανάλογα της ισχύος της εγκατάστασης· ένα συγκρότημα χωρίς αναφερόμενη ισχύ διαστασιολογείται από το πλήθος GPU. Ο χάρτης SVG δείχνει μόνο εκείνα με τουλάχιστον 10.000 GPU",
           "infraOutages": "Blackout διαδικτύου και διακοπές υπηρεσιών",
           "naturalEventsTech": "Σεισμοί, καταιγίδες, πυρκαγιές (μπορεί να επηρεάσουν κέντρα δεδομένων)",
           "weatherAlerts": "Επίσημες προειδοποιήσεις έντονων καιρικών φαινομένων από εθνικές μετεωρολογικές υπηρεσίες (NWS, ECCC, WMO SWIC)",
@@ -1505,7 +1504,6 @@
           "militaryActivity": "Ζωντανή παρακολούθηση στρατιωτικών αεροσκαφών και πλοίων",
           "infraCablesFull": "Σημαντικά υποθαλάσσια καλώδια οπτικών ινών (20 κύριες διαδρομές)",
           "infraPipelinesFull": "Αγωγοί πετρελαίου/αερίου (Nord Stream, TAPI, κ.λπ.)",
-          "infraDatacentersFull": "Συστοιχίες υπολογιστών AI μόνο >=10.000 GPUs",
           "transportShipping": "Ζωντανές θέσεις πλοίων από πομπούς πλοίων",
           "transportDelays": "Καθυστερήσεις αεροδρομίων και αναστολές εδάφους (FAA)",
           "naturalEventsFull": "Σεισμοί (USGS) + καταιγίδες, πυρκαγιές, ηφαίστεια, πλημμύρες (NASA EONET)",
@@ -3824,7 +3822,8 @@
         "freshness": "Αποθηκευμένο στιγμιότυπο δεδομένων. Η τρέχουσα κατάσταση και οι προδιαγραφές ενδέχεται να έχουν αλλάξει.",
         "leadSponsor": "Κύριος χορηγός (Sovereign AI Index)",
         "budget": "Αναφερόμενος προϋπολογισμός έργου",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Σύνολο δεδομένων Epoch AI Frontier Data Centers"
       },
       "status": {
         "existing": "ΛΕΙΤΟΥΡΓΙΚΟ",
@@ -3838,22 +3837,16 @@
       "sector": "ΤΟΜΕΑΣ",
       "attribution": "Δεδομένα: Epoch AI GPU Clusters",
       "chips": "τσιπ",
-      "cluster": {
-        "title": "{{count}} Κέντρα Δεδομένων",
-        "totalChips": "ΣΥΝΟΛΟ CHIPS",
-        "totalPower": "ΣΥΝΟΛΙΚΗ ΙΣΧΥΣ",
-        "operational": "ΛΕΙΤΟΥΡΓΙΚΑ",
-        "planned": "ΠΡΟΓΡΑΜΜΑΤΙΣΜΕΝΑ",
-        "moreDataCenters": "+ {{count}} ακόμη κέντρα δεδομένων",
-        "sampledSites": "Εμφάνιση δειγματοληπτικής λίστας {{count}} τοποθεσιών."
-      },
       "sectors": {
         "private": "Ιδιωτικό",
         "public": "Δημόσιο",
         "publicPrivate": "Δημόσιο/Ιδιωτικό"
       },
       "attributionSovereign": "Δεδομένα: CNAS Sovereign AI Index",
-      "attributionBoth": "Δεδομένα: Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionBoth": "Δεδομένα: Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "attributionFrontier": "Δεδομένα: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Δεδομένα: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 ΙΣΟΔΥΝΑΜΑ (ΕΚΤ.)"
     },
     "startupHub": {
       "tiers": {

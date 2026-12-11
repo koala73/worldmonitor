@@ -47,6 +47,7 @@ import { getAuthState } from '@/services/auth-state';
 import { resolveTradeRouteSegments, type TradeRouteSegment } from '@/config/trade-routes';
 import { GAMMA_IRRADIATORS } from '@/config/irradiators';
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
+import { aiDataCenterDotRadius, aiDataCenterSizingMW } from './map/data-center-dot-style';
 import { markerStackOffsets } from './marker-stack-offsets';
 import { getCountryMapBbox, getCountriesGeoJson, getCountryAtCoordinates, getCountryNameByCode } from '@/services/country-geometry';
 import { escapeHtml } from '@/utils/sanitize';
@@ -376,6 +377,8 @@ interface EconomicMarker extends BaseMarker {
   country: string;
   description: string;
 }
+/** The WebGL map zoom whose Data Centers circle sizes the globe reuses. */
+const GLOBE_DATACENTER_SIZE_ZOOM = 2;
 interface DatacenterMarker extends BaseMarker {
   _kind: 'datacenter';
   id: string;
@@ -383,6 +386,11 @@ interface DatacenterMarker extends BaseMarker {
   owner: string;
   country: string;
   chipType: string;
+  planned: boolean;
+  /** Megawatts the circle is sized by (reported, or estimated from GPUs); also sets the draw order. */
+  sizingMW: number;
+  /** Circle diameter in pixels, from the shared Data Centers power scale. */
+  sizePx: number;
   /** Screen offset that fans out rows sharing one site. */
   _offset?: [number, number];
 }
@@ -1462,7 +1470,8 @@ export class GlobeMap {
       setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(11px * var(--wm-panel-effective-scale, 1));color:${ec};text-shadow:0 0 4px ${ec}88;">💰</div>`), "legacy direct innerHTML migration"));
       el.title = `${d.name} · ${countryLabel(d.country)}`;
     } else if (d._kind === 'datacenter') {
-      setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="font-size:calc(10px * var(--wm-panel-effective-scale, 1));color:#88aaff;text-shadow:0 0 3px #88aaff88;">🖥</div>`), "legacy direct innerHTML migration"));
+      const fill = d.planned ? 'rgba(136,68,255,0.15)' : 'rgba(136,68,255,0.45)';
+      setTrustedHtml(el, trustedHtml(GlobeMap.wrapHit(`<div style="width:${d.sizePx}px;height:${d.sizePx}px;flex-shrink:0;box-sizing:border-box;border-radius:50%;background:${fill};border:1.5px ${d.planned ? 'dashed' : 'solid'} #8844ff;"></div>`), "legacy direct innerHTML migration"));
       el.title = `${d.name} (${d.owner})`;
       if (d._offset) el.style.translate = `${d._offset[0]}px ${d._offset[1]}px`;
     } else if (d._kind === 'waterway') {
@@ -1996,7 +2005,7 @@ export class GlobeMap {
              `<br><span style="opacity:.7;">${esc(lookupLabel('popups.economic.types', d.type) ?? d.type)} · ${country(d.country)}</span>` +
              (d.description ? `<br><span style="opacity:.5;white-space:normal;display:block;">${esc(d.description.slice(0, 70))}</span>` : '');
     } else if (d._kind === 'datacenter') {
-      html = `<span style="color:#88aaff;font-weight:bold;">🖥 ${esc(d.name)}</span>` +
+      html = `<span style="color:#a78bfa;font-weight:bold;">● ${esc(d.name)}</span>` +
              `<br><span style="opacity:.7;">${esc(d.owner)} · ${country(d.country)}</span>` +
              `<br><span style="opacity:.5;">${esc(d.chipType)}</span>`;
     } else if (d._kind === 'waterway') {
@@ -2738,6 +2747,8 @@ export class GlobeMap {
     }
     if (this.layers.radiationWatch) add('radiationWatch', this.radiationMarkers);
     if (this.layers.economic) add('economic', this.economicMarkers);
+    // Nearness decides which campuses survive the cap (a power rank would hide small ones wherever the user looks);
+    // the markers arrive largest first, which the selector keeps, so small circles draw on top.
     if (this.layers.datacenters) add('datacenters', this.datacenterMarkers);
     if (this.layers.waterways) add('waterways', this.waterwayMarkers);
     if (this.layers.minerals) add('minerals', this.mineralMarkers);
@@ -3297,8 +3308,13 @@ export class GlobeMap {
               owner: d.owner,
               country: d.country,
               chipType: d.chipType,
+              planned: d.status === 'planned',
+              sizingMW: aiDataCenterSizingMW(d) ?? 0,
+              sizePx: Math.round(2 * aiDataCenterDotRadius(d, GLOBE_DATACENTER_SIZE_ZOOM)),
               _offset: offsets.get(d.id),
-            }));
+            }))
+            // Largest first, so a smaller campus draws on top and stays clickable.
+            .sort((a, b) => b.sizingMW - a.sizingMW);
         }
         break;
       case 'waterways':

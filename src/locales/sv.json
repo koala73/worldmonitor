@@ -587,7 +587,6 @@
         "protestsCount": "{{count}} protester",
         "techHQsCount": "{{count}} tekniska huvudkontor",
         "techEventsCount": "{{count}} tekniska händelser",
-        "dataCentersCount": "{{count}} datacenter",
         "underseaCable": "Undervattenskabel",
         "pipeline": "Rörledning",
         "conflictZone": "Konfliktzon",
@@ -718,7 +717,7 @@
           "techHQs": "Huvudkontor för stora teknikföretag",
           "techAccelerators": "Y Combinator, Techstars, 500 startups-platser",
           "infraCables": "Större undervattens fiberoptiska kablar (internetstomme)",
-          "infraDatacenters": "AI-beräkningskluster >=10 000 GPU:er",
+          "infraDatacenters": "AI-beräkningskluster och campusanläggningar visas som lila cirklar med storlek enligt anläggningens eleffekt; en campus utan rapporterad effekt är storleksbestämd efter sitt GPU-antal. SVG-kartan visar endast anläggningar med minst 10 000 GPU:er",
           "infraOutages": "Internetavbrott och serviceavbrott",
           "naturalEventsTech": "Jordbävningar, stormar, bränder (kan påverka datacenter)",
           "weatherAlerts": "Officiella varningar för svåra väderförhållanden från nationella vädertjänster (NWS, ECCC, WMO SWIC)",
@@ -747,7 +746,6 @@
           "militaryActivity": "Live spårning av militära flygplan och fartyg",
           "infraCablesFull": "Större undervattens fiberoptiska kablar (20 stamnätsvägar)",
           "infraPipelinesFull": "Olje-/gasledningar (Nord Stream, TAPI, etc.)",
-          "infraDatacentersFull": "Endast AI-beräkningskluster >=10 000 GPU:er",
           "transportShipping": "Direkta fartygspositioner från fartygstransponder",
           "transportDelays": "Flygplatsförseningar och markstopp (FAA)",
           "naturalEventsFull": "Jordbävningar (USGS) + stormar, bränder, vulkaner, översvämningar (NASA EONET)",
@@ -3397,7 +3395,8 @@
         "freshness": "Sparad ögonblicksbild av datasetet. Aktuell status och specifikationer kan ha ändrats.",
         "leadSponsor": "Huvudsaklig sponsor (Sovereign AI Index)",
         "budget": "Rapporterad projektbudget",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers-dataset"
       },
       "status": {
         "existing": "OPERATIV",
@@ -3411,22 +3410,16 @@
       "sector": "SEKTOR",
       "attribution": "Data: Epoch AI GPU-kluster",
       "chips": "pommes frites",
-      "cluster": {
-        "title": "{{count}} Datacenter",
-        "totalChips": "TOTALA CHIPS",
-        "totalPower": "TOTAL KRAFT",
-        "operational": "OPERATIV",
-        "planned": "PLANERAD",
-        "moreDataCenters": "+ {{count}} datacenter till",
-        "sampledSites": "Visar ett urval av {{count}} webbplatser."
-      },
       "sectors": {
         "private": "Privat",
         "public": "Offentlig",
         "publicPrivate": "Offentlig/privat"
       },
       "attributionSovereign": "Data: CNAS Sovereign AI Index",
-      "attributionBoth": "Data: Epoch AI GPU-kluster, CNAS Sovereign AI Index"
+      "attributionBoth": "Data: Epoch AI GPU-kluster, CNAS Sovereign AI Index",
+      "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100-MOTSVARIGHETER (UPPSK.)"
     },
     "startupHub": {
       "tiers": {

@@ -253,6 +253,7 @@
 *Could not find public function for 'intelHistory:timeline'*
 *Could not find public function for 'investigations:getByInvestigationId'*
 *Could not find public function for 'investigations:getDomainBaseRate'*
+*Could not find public function for 'investigations:getInvestigationCohortAnchors'*
 *Could not find public function for 'investigations:getSensorById'*
 *Could not find public function for 'investigations:getTripwiresForInvestigations'*
 *Could not find public function for 'investigations:getUserInvestigationState'*

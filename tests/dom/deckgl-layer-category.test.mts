@@ -206,10 +206,10 @@ describe('category glyph layers', () => {
   });
 
   it('moves each badge with its marker when the marker layer offsets it', () => {
-    // Datacenter rows that share a site are fanned out with getPixelOffset (#12331);
-    // the badge must follow its own square, not stay on the shared point.
+    // A marker layer that fans out rows sharing a site with getPixelOffset (as datacenters do, #12331)
+    // must move each badge with its own marker, not leave it on the shared point.
     const fanned = new IconLayer<{ p: [number, number]; o: [number, number] }>({
-      id: 'datacenters-layer', data: [{ p: [0, 0], o: [0, -12] }, { p: [0, 0], o: [11, 4] }],
+      id: 'bases-layer', data: [{ p: [0, 0], o: [0, -12] }, { p: [0, 0], o: [11, 4] }],
       getPosition: (d) => d.p, getPixelOffset: (d) => d.o,
       getIcon: () => 'x', getSize: 16, sizeMaxPixels: 16,
     });
@@ -229,6 +229,12 @@ describe('category glyph layers', () => {
   it('hands deck.gl the glyph atlas canvas, not a URL it would fetch', () => {
     const glyph = withGlyphs(4, [marker('fires-layer', 5)])[1]!;
     expect(glyph.props.iconAtlas).toBeInstanceOf(HTMLCanvasElement);
+  });
+
+  it('never badges the Data Centers circles, at any zoom', () => {
+    expect(glyphIds(6, [marker('datacenters-layer', 200)])).toEqual([]);
+    expect(glyphIds(1.5, [marker('datacenters-layer', 20)])).toEqual([]);
+    expect(glyphIds(6, [marker('bases-layer', 200)])).toEqual(['bases-layer-category-glyph']);
   });
 
   it('drops dense layers at world zoom but keeps sparse ones', () => {
@@ -261,5 +267,39 @@ describe('category glyph layers', () => {
     };
     expect(glyphFor({ cyberThreats: true, outages: false })).toEqual({ icon: 'cyberThreats', trigger: 'cyberThreats' });
     expect(glyphFor({ cyberThreats: true, outages: true })).toEqual({ icon: 'outages', trigger: 'outages' });
+  });
+});
+
+describe('Data Centers layer wiring', () => {
+  type Mark = { id: string; lat: number; lon: number; status?: string };
+  type LayerHost = Omit<Host, 'highlightedAssets'> & {
+    dataCenterMarks: unknown[] | null;
+    highlightedAssets: { datacenter: Set<string> };
+    createDatacentersLayer(zoom: number): { id: string; props: Record<string, unknown> };
+  };
+  const freshMap = (): LayerHost => {
+    const map = Object.create(DeckGLMap.prototype) as LayerHost;
+    map.dataCenterMarks = null;
+    map.highlightedAssets = { datacenter: new Set() };
+    return map;
+  };
+
+  it('draws the AI campuses as one pickable circle layer at every zoom, largest first, sized by power', () => {
+    const map = freshMap();
+    const world = map.createDatacentersLayer(2);
+    const data = world.props.data as Mark[];
+    expect(world.id).toBe('datacenters-layer');
+    expect(world.props.pickable).toBe(true);
+    expect(world.props.sizeUnits).toBe('pixels');
+    expect(map.createDatacentersLayer(2).props.data).toBe(data);
+    expect(data.length).toBeGreaterThan(400);
+    expect(data.some((d) => d.status === 'decommissioned')).toBe(false);
+    // The largest mark, drawn first, is a Frontier gigawatt campus; the smallest draws last, on top.
+    expect(data[0]!.id).toMatch(/^edc-/);
+    const size = (d: Mark) => (world.props.getSize as (d: Mark) => number)(d);
+    expect(size(data[0]!)).toBeGreaterThan(3 * size(data[data.length - 1]!));
+    expect((world.props.getIcon as (d: Mark) => string)(data[0]!)).toBe('ai');
+    // Size follows zoom too: the same campus draws larger at city zoom.
+    expect(size(data[0]!)).toBeLessThan((map.createDatacentersLayer(6).props.getSize as (d: Mark) => number)(data[0]!));
   });
 });

@@ -1341,7 +1341,6 @@
         "protestsCount": "{{count}}起抗议",
         "techHQsCount": "{{count}}个科技总部",
         "techEventsCount": "{{count}}个科技活动",
-        "dataCentersCount": "{{count}}个数据中心",
         "underseaCable": "海底电缆",
         "pipeline": "管道",
         "conflictZone": "冲突区",
@@ -1466,7 +1465,7 @@
           "techHQs": "大型科技公司总部",
           "techAccelerators": "Y Combinator、Techstars、500 Startups所在地",
           "infraCables": "主要海底光纤电缆（互联网骨干）",
-          "infraDatacenters": "AI算力集群 >=10,000 GPU",
+          "infraDatacenters": "AI计算集群和园区，显示为紫色圆圈，大小按设施电力输出调整；未报告电力的园区按GPU数量调整大小。SVG地图仅显示至少拥有10,000个GPU的设施",
           "infraOutages": "互联网中断和服务故障",
           "naturalEventsTech": "地震、风暴、火灾（可能影响数据中心）",
           "weatherAlerts": "各国气象部门发布的官方恶劣天气预警（NWS、ECCC、WMO SWIC）",
@@ -1495,7 +1494,6 @@
           "militaryActivity": "实时军用飞机和舰艇追踪",
           "infraCablesFull": "主要海底光纤电缆（20条骨干线路）",
           "infraPipelinesFull": "油气管道（北溪、TAPI等）",
-          "infraDatacentersFull": "仅显示AI算力集群 >=10,000 GPU",
           "transportShipping": "来自船舶应答机的实时船舶位置",
           "transportDelays": "机场延误和地面停航（FAA）",
           "naturalEventsFull": "地震（USGS）+ 风暴、火灾、火山、洪水（NASA EONET）",
@@ -3787,7 +3785,7 @@
         "city": "仅城市",
         "region": "仅地区",
         "country": "仅国家",
-        "dataset": "Epoch AI GPU 集群数据集",
+        "dataset": "Epoch AI GPU集群数据集",
         "evidence": "佐证来源",
         "sourceDate": "来源发布日期",
         "metadataReviewedAt": "元数据核查日期",
@@ -3795,7 +3793,8 @@
         "freshness": "已保存的数据集快照。当前状态和规格可能已发生变化。",
         "leadSponsor": "主要赞助方（主权AI指数）",
         "budget": "报告的项目预算",
-        "sovereignIndex": "CNAS主权AI指数"
+        "sovereignIndex": "CNAS主权AI指数",
+        "datasetFrontier": "Epoch AI Frontier 数据中心数据集"
       },
       "status": {
         "existing": "运营中",
@@ -3809,22 +3808,16 @@
       "sector": "行业",
       "attribution": "数据：Epoch AI GPU集群",
       "chips": "芯片",
-      "cluster": {
-        "title": "{{count}}个数据中心",
-        "totalChips": "芯片总数",
-        "totalPower": "总电力",
-        "operational": "运营中",
-        "planned": "计划中",
-        "moreDataCenters": "还有{{count}}个数据中心",
-        "sampledSites": "显示{{count}}个站点的抽样列表。"
-      },
       "sectors": {
         "private": "私营",
         "public": "公共",
         "publicPrivate": "公私合营"
       },
       "attributionSovereign": "数据来源：CNAS主权AI指数",
-      "attributionBoth": "数据：Epoch AI GPU集群、CNAS主权AI指数"
+      "attributionBoth": "数据：Epoch AI GPU集群、CNAS主权AI指数",
+      "attributionFrontier": "数据：Epoch AI Frontier 数据中心",
+      "attributionFrontierSovereign": "数据：Epoch AI Frontier 数据中心、CNAS主权AI指数",
+      "h100Equivalent": "H100 等效值（估算）"
     },
     "startupHub": {
       "tiers": {

@@ -11,6 +11,7 @@ vi.mock('globe.gl', () => ({ default: vi.fn() }));
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
 import { MapComponent } from '@/components/Map';
 import type { AIDataCenter } from '@/types';
+import { drawsOnSvgMap } from '@/components/datacenter-popup-format';
 import { initTestI18n } from './helpers/i18n.mts';
 
 beforeAll(initTestI18n);
@@ -35,9 +36,18 @@ describe('SVG map datacenter marker', () => {
     expect(marker.style.translate).not.toBe('calc(0px * var(--marker-scale, 1)) calc(0px * var(--marker-scale, 1))');
   });
 
+  it('draws a circle sized by power, not an emoji, so a gigawatt campus outsizes a small cluster', () => {
+    const size = (id: string) => parseFloat(map().createDatacenterMarker(row(id), [0, 0]).style.getPropertyValue('--dc-size'));
+    const campus = map().createDatacenterMarker(row('edc-meta-hyperion'), [0, 0]);
+    expect(campus.textContent).toBe('');
+    expect(campus.getAttribute('aria-label')).toBe(row('edc-meta-hyperion').name);
+    expect(size('edc-meta-hyperion')).toBeGreaterThan(20);
+    expect(size('edc-meta-hyperion')).toBeGreaterThan(size('dc-38') * 3);
+  });
+
   it('leaves a marker that has its site to itself unshifted', () => {
     const lone = AI_DATA_CENTERS.find((dc) =>
-      (dc.chipCount || 0) >= 10000
+      drawsOnSvgMap(dc)
       && AI_DATA_CENTERS.filter((o) => o.lat === dc.lat && o.lon === dc.lon).length === 1)!;
     const marker = map().createDatacenterMarker(lone, [10, 20]);
     expect(marker.style.left).toBe('10px');
