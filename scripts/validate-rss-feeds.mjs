@@ -126,7 +126,18 @@ export async function fetchFeed(url, { ci = CI_MODE } = {}) {
         if (!loc) throw new Error(`HTTP ${resp.status} without Location header`);
         if (redirectCount === MAX_REDIRECTS) throw new Error(CONFIG_DRIFT_REASONS.TOO_MANY_REDIRECTS);
         const nextUrl = new URL(loc, currentUrl);
-        assertCiAllowed(nextUrl.href);
+        try {
+          assertCiAllowed(nextUrl.href);
+        } catch (err) {
+          // Name the hop (query stripped) so the report shows where the feed
+          // was sent. redirectHop lets main() re-probe before hard-failing:
+          // origins and anti-bot walls send single requests off-host.
+          const hopErr = new Error(
+            `${err.message} (redirect from ${new URL(currentUrl).hostname} to ${nextUrl.origin}${nextUrl.pathname})`,
+          );
+          hopErr.redirectHop = true;
+          throw hopErr;
+        }
         currentUrl = nextUrl.href;
         continue;
       }
@@ -227,7 +238,7 @@ async function validateFeed(feed) {
     return { ...feed, status: 'OK', newest };
   } catch (err) {
     const msg = err.name === 'AbortError' ? 'Timeout (15s)' : err.message;
-    return { ...feed, status: 'DEAD', detail: msg };
+    return { ...feed, status: 'DEAD', detail: msg, ...(err.redirectHop ? { redirectHop: true } : {}) };
   }
 }
 
@@ -249,6 +260,30 @@ async function runBatch(items, fn, concurrency) {
 
 function pad(str, len) {
   return str.length > len ? str.slice(0, len - 1) + '…' : str.padEnd(len);
+}
+
+const isConfigDrift = (r) =>
+  typeof r.detail === 'string' &&
+  Object.values(CONFIG_DRIFT_REASONS).some(prefix => r.detail.startsWith(prefix));
+
+// A redirect hop off the allowlist is drift only when it reproduces: a single
+// request can be bounced to an anti-bot page (Blogger sent one runner request
+// to www.google.com on 2026-12-11) while the feed itself is fine. The guard
+// still never follows the hop. Catalog-URL misses are never re-probed.
+export async function confirmConfigDrift(drift, revalidate = validateFeed) {
+  const confirmed = [];
+  const transient = [];
+  for (const result of drift) {
+    if (!result.redirectHop) {
+      confirmed.push(result);
+      continue;
+    }
+    const { status, detail, redirectHop, newest, ...feed } = result;
+    const retry = await revalidate(feed);
+    if (isConfigDrift(retry)) confirmed.push(retry);
+    else transient.push({ ...retry, firstDetail: detail });
+  }
+  return { confirmed, transient };
 }
 
 // The DEAD table truncates detail to 20 characters, which hides the
@@ -336,11 +371,14 @@ async function main() {
   //     produces 100% CI noise and the prior workflow proved no one acts on it.
   //   Promoting third-party failures to hard-fail requires a registry-cleanup PR
   //   first; revisit once the long tail is groomed.
-  const isConfigDrift = (r) =>
-    typeof r.detail === 'string' &&
-    Object.values(CONFIG_DRIFT_REASONS).some(prefix => r.detail.startsWith(prefix));
-  const configDrift = dead.filter(isConfigDrift);
-  const thirdPartyDead = dead.filter(r => !isConfigDrift(r));
+  const { confirmed: configDrift, transient } = await confirmConfigDrift(dead.filter(isConfigDrift));
+  for (const retry of transient) {
+    // Health publish and the soft-fail summary use the re-probe result.
+    results[results.findIndex((r) => r.url === retry.url)] = retry;
+    console.warn(`WARN: ${retry.name}: redirect-hop allowlist miss did not reproduce on re-probe ` +
+      `(now ${retry.status}${retry.detail ? `: ${retry.detail}` : ''}). First attempt: ${retry.firstDetail}`);
+  }
+  const thirdPartyDead = results.filter(r => r.status === 'DEAD' && !isConfigDrift(r));
 
   if (configDrift.length) {
     console.error(`\n${formatConfigDriftFailure(configDrift)}`);

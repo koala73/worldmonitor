@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { extractFeeds, fetchFeed, formatConfigDriftFailure } from '../scripts/validate-rss-feeds.mjs';
+import { confirmConfigDrift, extractFeeds, fetchFeed, formatConfigDriftFailure } from '../scripts/validate-rss-feeds.mjs';
 
 describe('CI guardrail failure report', () => {
   it('names every failing feed with its URL and the full reason', () => {
@@ -44,5 +44,56 @@ describe('TelQuel mobile redirect', () => {
     });
     assert.equal(await fetchFeed(feedUrl, { ci: true }), '<rss/>');
     assert.deepEqual(calls, [feedUrl, mobile, feedUrl]);
+  });
+});
+
+// L'Express de Madagascar (Blogger) bounced one runner request for /atom.xml
+// to www.google.com on 2026-12-11 while the same URL answered 200 directly
+// before and after. A redirect hop off the allowlist is drift only when it
+// reproduces; a catalog URL off the allowlist never needs a second look.
+describe('redirect-hop allowlist misses', () => {
+  const feed = { name: 'Redirecting Feed', url: 'https://www.lexpress.mg/atom.xml' };
+  const wall = 'https://www.google.com/sorry/index?continue=https://www.lexpress.mg/atom.xml&q=abc';
+
+  it('names the redirect hop, without its query, and marks the error as a hop failure', async (t) => {
+    t.mock.method(globalThis, 'fetch', async () =>
+      new Response(null, { status: 302, headers: { location: wall } }));
+    await assert.rejects(fetchFeed(feed.url, { ci: true }), (err) => {
+      assert.equal(err.message,
+        'Host not in allowlist (--ci): www.google.com (redirect from www.lexpress.mg to https://www.google.com/sorry/index)');
+      assert.equal(err.redirectHop, true);
+      return true;
+    });
+  });
+
+  it('demotes a hop miss that does not reproduce on re-probe', async () => {
+    const first = { ...feed, status: 'DEAD', detail: 'Host not in allowlist (--ci): www.google.com (redirect from www.lexpress.mg to https://www.google.com/sorry/index)', redirectHop: true };
+    const probes = [];
+    const { confirmed, transient } = await confirmConfigDrift([first], async (f) => {
+      probes.push(f.url);
+      return { ...f, status: 'OK' };
+    });
+    assert.deepEqual(probes, [feed.url]);
+    assert.deepEqual(confirmed, []);
+    assert.equal(transient.length, 1);
+    assert.equal(transient[0].status, 'OK');
+  });
+
+  it('keeps a hop miss that reproduces as drift', async () => {
+    const detail = 'Host not in allowlist (--ci): moved.example (redirect from www.lexpress.mg to https://moved.example/feed)';
+    const first = { ...feed, status: 'DEAD', detail, redirectHop: true };
+    const { confirmed, transient } = await confirmConfigDrift([first], async (f) =>
+      ({ ...f, status: 'DEAD', detail, redirectHop: true }));
+    assert.equal(confirmed.length, 1);
+    assert.equal(confirmed[0].detail, detail);
+    assert.deepEqual(transient, []);
+  });
+
+  it('never re-probes a catalog URL that is off the allowlist', async () => {
+    const first = { name: 'Bad Host', url: 'https://not-allowed.example/rss', status: 'DEAD', detail: 'Host not in allowlist (--ci): not-allowed.example' };
+    let probed = false;
+    const { confirmed } = await confirmConfigDrift([first], async () => { probed = true; return { status: 'OK' }; });
+    assert.equal(probed, false);
+    assert.deepEqual(confirmed, [first]);
   });
 });
