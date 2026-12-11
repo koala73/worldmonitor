@@ -45,7 +45,8 @@
     "contextOnly": false,
     "maxFetchAgeDays": 3,
     "maxContentAgeDays": 7,
-    "fetchBudgetMs": 60000
+    "fetchBudgetMs": 60000,
+    "proxy": true
   },
   {
     "id": "sniim",
@@ -201,7 +202,7 @@
     "cadence": "daily",
     "contextOnly": false,
     "maxFetchAgeDays": 3,
-    "maxContentAgeDays": 14,
+    "maxContentAgeDays": 21,
     "fetchBudgetMs": 60000
   },
   {
