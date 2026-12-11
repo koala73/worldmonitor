@@ -351,3 +351,53 @@ test('relay /rss: Smartraveller gets the Sec-Fetch-Mode header its edge requires
   assert.equal(res.status, 200);
   assert.equal(res.body, fixture.toString('utf8'));
 });
+
+// Measured from a Mac on 2026-12-11 with the relay's own header set:
+// cyber.gov.au stalled with no Sec-Fetch headers and with Sec-Fetch-Mode alone,
+// and answered 200 with Mode, Dest and Site; BleepingComputer's Cloudflare edge
+// answered the Chrome UA with a 403 challenge and an honest UA with the feed.
+const EDGE_HEADER_CASES = [
+  {
+    target: 'www.cyber.gov.au',
+    feedPath: '/rss/alerts',
+    required: { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty', 'sec-fetch-site': 'cross-site' },
+    refuse: 'stall',
+  },
+  {
+    target: 'www.bleepingcomputer.com',
+    feedPath: '/feed/',
+    required: { 'user-agent': 'WorldMonitor/1.0 (+https://www.worldmonitor.app)' },
+    refuse: 'challenge',
+  },
+];
+
+for (const { target, feedPath, required, refuse } of EDGE_HEADER_CASES) {
+  test(`relay /rss: ${target} gets the headers its edge requires`, async (t) => {
+    const ctl = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rss-ssrf-')), 'mode');
+    fs.writeFileSync(ctl, 'reroute');
+    const body = '<?xml version="1.0"?><rss version="2.0"><channel><title>feed</title></channel></rss>';
+    const seen = [];
+    const stalled = new Set();
+    const upstream = http.createServer((req, res) => {
+      seen.push(req.headers);
+      const accepted = Object.entries(required).every(([name, value]) => req.headers[name] === value);
+      if (!accepted && refuse === 'stall') { stalled.add(res); return; }
+      if (!accepted) { res.writeHead(403, { 'Content-Type': 'text/html', Connection: 'close' }); res.end('<html>Just a moment...</html>'); return; }
+      res.writeHead(200, { 'Content-Type': 'application/rss+xml', Connection: 'close' });
+      res.end(body);
+    });
+    const upstreamPort = await listen(upstream);
+    t.after(() => new Promise((resolve) => {
+      for (const res of stalled) res.destroy();
+      upstream.close(resolve);
+    }));
+    const { port } = await startRelay(t, upstreamPort, ctl, { RSS_TEST_TARGET: target });
+
+    const res = await get(port, `/rss?url=${encodeURIComponent(`http://${target}${feedPath}`)}`);
+    for (const [name, value] of Object.entries(required)) {
+      assert.equal(seen[0]?.[name], value, `the relay must send ${name}: ${value} to ${target}`);
+    }
+    assert.equal(res.status, 200);
+    assert.equal(res.body, body);
+  });
+}
