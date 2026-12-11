@@ -21,7 +21,7 @@ for (const entry of active) {
 }
 const licenses = [...licenseCounts.entries()]
   .filter(([, count]) => count > 1)
-  .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
   .map(([text]) => text);
 const licenseIndex = new Map(licenses.map((text, idx) => [text, idx]));
 const providers = active.map((entry) => [

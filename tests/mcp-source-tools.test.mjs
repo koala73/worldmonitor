@@ -33,7 +33,15 @@ it('ships exactly the provider fields consumed from the canonical attribution ma
     && ['reviewed', 'terms-review'].includes(entry.status));
   const providers = active.map((entry) => fields.map((field) => entry[field]));
   const generated = read('../api/mcp/registry/_source-providers.generated.json');
-  assert.deepEqual(generated.providers, providers);
+  const licenseTable = generated.licenses ?? [];
+  const decoded = generated.providers.map(([host, provider, kind, status, license]) => [
+    host,
+    provider || host,
+    kind,
+    status,
+    typeof license === 'number' ? licenseTable[license] : license,
+  ]);
+  assert.deepEqual(decoded, providers);
   assert.equal(generated.excludedProviderCount, manifest.entries.filter((entry) => entry.status === 'excluded').length);
 });
 
