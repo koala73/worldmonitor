@@ -104,6 +104,14 @@ describe('get_infrastructure_status Radar datasets', () => {
     assert.deepEqual(data.ddos, ddos);
   });
 
+  it('defaults missing topLayer7TargetLocations to an empty list on legacy cached DDoS payloads', async () => {
+    const { topLayer7TargetLocations: _absent, ...legacyDdos } = ddos;
+    store.set('cf:radar:ddos:v1', legacyDdos);
+    const { data } = await executeTool(tool(), { dataset: ['ddos'] });
+    assert.deepEqual(data.ddos.topLayer7TargetLocations, []);
+    assert.deepEqual(data.ddos.topTargetLocations, ddos.topTargetLocations);
+  });
+
   it('caps every list independently and keeps a valid empty traffic list', async () => {
     const capped = await executeTool(tool(), { dataset: ['ddos'], limit: 1 });
     assert.deepEqual(Object.keys(capped.data), ['ddos']);

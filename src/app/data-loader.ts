@@ -403,7 +403,7 @@ export class DataLoaderManager implements AppModule {
   private ddosInFlight: Promise<void> | null = null;
   private ddosPanelDeliveryPending = false;
   private ddosMapTargetCount = 0;
-  private cyberThreatsLoading = false;
+  private cyberThreatsInFlight: Promise<void> | null = null;
   private geoEarthquakeGeneration = 0;
   private geoProtestGeneration = 0;
   private geoMilitaryGeneration = 0;
@@ -4473,7 +4473,7 @@ export class DataLoaderManager implements AppModule {
    * nothing, so the layer keeps its loading state until that request settles.
    */
   private syncCyberLayerReady(): void {
-    if (!CYBER_LAYER_ENABLED || this.cyberThreatsLoading) return;
+    if (!CYBER_LAYER_ENABLED || this.cyberThreatsInFlight) return;
     const hasData = (this.ctx.cyberThreatsCache?.length ?? 0) > 0 || this.ddosMapTargetCount > 0;
     this.ctx.map?.setLayerReady('cyberThreats', hasData);
   }
@@ -4506,6 +4506,7 @@ export class DataLoaderManager implements AppModule {
   }
 
   async loadCyberThreats(): Promise<void> {
+    if (this.ctx.isDestroyed) return;
     if (!CYBER_LAYER_ENABLED) {
       this.ctx.mapLayers.cyberThreats = false;
       this.ctx.map?.setLayerReady('cyberThreats', false);
@@ -4522,26 +4523,34 @@ export class DataLoaderManager implements AppModule {
       return;
     }
 
-    this.cyberThreatsLoading = true;
-    try {
-      const { fetchCyberThreats } = await import('@/services/cyber');
-      const threats = await fetchCyberThreats({ limit: 500, days: 14 });
-      this.ctx.cyberThreatsCache = threats;
-      this.ctx.map?.setCyberThreats(threats);
-      this.cyberThreatsLoading = false;
-      this.syncCyberLayerReady();
-      this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'ok', itemCount: threats.length });
-      this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'ok' });
-      dataFreshness.recordUpdate('cyber_threats', threats.length);
-    } catch (error) {
-      this.cyberThreatsLoading = false;
-      this.syncCyberLayerReady();
-      this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'error', errorMessage: String(error) });
-      this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'error' });
-      dataFreshness.recordError('cyber_threats', String(error));
-    } finally {
-      this.cyberThreatsLoading = false;
-    }
+    if (this.cyberThreatsInFlight) return this.cyberThreatsInFlight;
+
+    let req: Promise<void> | null = null;
+    req = (async () => {
+      try {
+        const { fetchCyberThreats } = await import('@/services/cyber');
+        const threats = await fetchCyberThreats({ limit: 500, days: 14 });
+        if (this.ctx.isDestroyed) return;
+        this.ctx.cyberThreatsCache = threats;
+        this.ctx.map?.setCyberThreats(threats);
+        if (this.cyberThreatsInFlight === req) this.cyberThreatsInFlight = null;
+        this.syncCyberLayerReady();
+        this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'ok', itemCount: threats.length });
+        this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'ok' });
+        dataFreshness.recordUpdate('cyber_threats', threats.length);
+      } catch (error) {
+        if (this.ctx.isDestroyed) return;
+        if (this.cyberThreatsInFlight === req) this.cyberThreatsInFlight = null;
+        this.syncCyberLayerReady();
+        this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'error', errorMessage: String(error) });
+        this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'error' });
+        dataFreshness.recordError('cyber_threats', String(error));
+      } finally {
+        if (this.cyberThreatsInFlight === req) this.cyberThreatsInFlight = null;
+      }
+    })();
+    this.cyberThreatsInFlight = req;
+    return req;
   }
 
   async loadIranEvents(): Promise<void> {

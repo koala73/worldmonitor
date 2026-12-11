@@ -158,4 +158,22 @@ describe('DDoS delivery shared by the outages and cyberThreats layers', () => {
     await load;
     expect(cyberReadyCalls(map)).toEqual([false]);
   });
+
+  it('coalesces concurrent loadCyberThreats calls so only one IOC fetch runs', async () => {
+    const cyber = deferred<unknown[]>();
+    mocks.fetchCyberThreats.mockReturnValue(cyber.promise);
+    mocks.fetchDdosAttacks.mockResolvedValue(ddosResponse());
+    const { loader, map } = await makeLoader(null);
+
+    const first = loader.loadCyberThreats();
+    const second = loader.loadCyberThreats();
+    await flush();
+
+    expect(mocks.fetchCyberThreats).toHaveBeenCalledTimes(1);
+    expect(cyberReadyCalls(map)).toEqual([]);
+
+    cyber.resolve([]);
+    await Promise.all([first, second]);
+    expect(cyberReadyCalls(map)).toEqual([true]);
+  });
 });
