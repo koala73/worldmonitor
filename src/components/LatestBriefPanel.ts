@@ -43,6 +43,8 @@ import {
 import { h, rawHtml, replaceChildren, clearChildren, trustedHtml, type TrustedHtml } from '@/utils/dom-utils';
 
 const WM_DIGEST_TRIAL_STARTED_EVENT = 'wm-digest-trial-started';
+const TRIAL_GATE_RETRY_MS = 4_000;
+const TRIAL_GATE_MAX_RETRIES = 2;
 
 interface LatestBriefReady {
   status: 'ready';
@@ -136,6 +138,12 @@ export class LatestBriefPanel extends Panel {
   private gateEvalSeq = 0;
   private lastFreeGateAction: (() => void) | null = null;
   private panelDestroyed = false;
+  /**
+   * Bounded re-check of the free-tier trial gate after a transient lookup
+   * failure (timeout / Convex error), so an active-trial user is not left on
+   * the upgrade CTA until they happen to switch tabs.
+   */
+  private trialGateRetryTimerId: ReturnType<typeof setTimeout> | null = null;
   /** Last Clerk user-id seen. Used to detect sign-in / sign-out transitions. */
   private lastUserId: string | null = null;
   /**
@@ -536,14 +544,26 @@ export class LatestBriefPanel extends Panel {
     }
   }
 
-  private evaluateFreeTierTrialGate(onAction: () => void, seq = ++this.gateEvalSeq): void {
+  private clearTrialGateRetry(): void {
+    if (this.trialGateRetryTimerId !== null) {
+      clearTimeout(this.trialGateRetryTimerId);
+      this.trialGateRetryTimerId = null;
+    }
+  }
+
+  private evaluateFreeTierTrialGate(
+    onAction: () => void,
+    seq = ++this.gateEvalSeq,
+    attempt = 0,
+  ): void {
+    this.clearTrialGateRetry();
     const userId = getAuthState().user?.id ?? null;
     if (!userId) return;
     void import('@/services/signup-lifecycle')
-      .then(async ({ loadDigestTrialNotice, canOfferSettingsDigestTrial }) => {
-        const [notice, canOffer] = await Promise.all([
+      .then(async ({ loadDigestTrialNotice, checkDigestTrialOfferState }) => {
+        const [notice, offerState] = await Promise.all([
           loadDigestTrialNotice(userId).catch(() => null),
-          canOfferSettingsDigestTrial(userId).catch(() => false),
+          checkDigestTrialOfferState(userId).catch(() => 'unavailable' as const),
         ]);
         if (
           this.panelDestroyed ||
@@ -559,7 +579,23 @@ export class LatestBriefPanel extends Panel {
           void this.refresh();
           return;
         }
-        if (!canOffer || !this.isLocked) return;
+        // Both lookups read the same Convex trial status. 'unavailable' means
+        // that read timed out or failed, so a null notice says nothing about
+        // whether a trial is active: retry a bounded number of times instead
+        // of leaving an active-trial user on the upgrade CTA.
+        if (
+          offerState === 'unavailable' &&
+          attempt < TRIAL_GATE_MAX_RETRIES &&
+          this.isLocked
+        ) {
+          this.trialGateRetryTimerId = setTimeout(() => {
+            this.trialGateRetryTimerId = null;
+            if (this.panelDestroyed || seq !== this.gateEvalSeq || !this.isLocked) return;
+            this.evaluateFreeTierTrialGate(onAction, seq, attempt + 1);
+          }, TRIAL_GATE_RETRY_MS);
+          return;
+        }
+        if (offerState !== 'eligible' || !this.isLocked) return;
         this.applyTrialGatedCopy({
           mode: 'free',
           desc: 'Start a free 7-day Pro Daily Brief trial tailored to your followed beats & countries. No card required — stops cleanly after day 7.',
@@ -919,6 +955,7 @@ export class LatestBriefPanel extends Panel {
   public override destroy(): void {
     this.panelDestroyed = true;
     this.gateEvalSeq += 1;
+    this.clearTrialGateRetry();
     this.clearComposingPoll();
     this.clearTrialState();
     this.inflightAbort?.abort();

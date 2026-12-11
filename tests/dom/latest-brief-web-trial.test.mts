@@ -13,7 +13,7 @@ const mockState = vi.hoisted(() => ({
   entitlementState: { features: { tier: 0 }, validUntil: 0 } as { features: { tier: number }; validUntil: number } | null,
   authListeners: new Set<(s: AuthSession) => void>(),
   loadDigestTrialNotice: vi.fn(),
-  canOfferSettingsDigestTrial: vi.fn(),
+  checkDigestTrialOfferState: vi.fn(),
   openSoftWallClerkAuth: vi.fn(),
   getClerkToken: vi.fn(),
 }));
@@ -47,7 +47,9 @@ vi.mock('@/services/signup-lifecycle', async (importOriginal) => {
   return {
     ...actual,
     loadDigestTrialNotice: (...args: unknown[]) => mockState.loadDigestTrialNotice(...args),
-    canOfferSettingsDigestTrial: (...args: unknown[]) => mockState.canOfferSettingsDigestTrial(...args),
+    checkDigestTrialOfferState: (...args: unknown[]) => mockState.checkDigestTrialOfferState(...args),
+    canOfferSettingsDigestTrial: async (...args: unknown[]) =>
+      (await mockState.checkDigestTrialOfferState(...args)) === 'eligible',
   };
 });
 
@@ -73,7 +75,7 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
     mockState.entitlementState = { features: { tier: 0 }, validUntil: 0 };
     mockState.authListeners.clear();
     mockState.loadDigestTrialNotice.mockReset().mockResolvedValue(null);
-    mockState.canOfferSettingsDigestTrial.mockReset().mockResolvedValue(false);
+    mockState.checkDigestTrialOfferState.mockReset().mockResolvedValue('ineligible');
     mockState.openSoftWallClerkAuth.mockReset().mockResolvedValue(undefined);
     mockState.getClerkToken.mockReset().mockResolvedValue('mock-jwt');
   });
@@ -111,7 +113,7 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
   it('offers Start 7-day Pro Daily Brief CTA to eligible signed-in free users and keeps default Upgrade CTA for holdout', async () => {
     mockState.auth = makeAuth('user-eligible');
     mockState.loadDigestTrialNotice.mockResolvedValue(null);
-    mockState.canOfferSettingsDigestTrial.mockResolvedValue(true);
+    mockState.checkDigestTrialOfferState.mockResolvedValue('eligible');
 
     const openDigestTrialConfirm = vi.fn();
     const controller = new SoftWallController({
@@ -139,11 +141,11 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
 
     // Holdout / ineligible user must NOT get trial CTA
     mockState.auth = makeAuth('user-holdout');
-    mockState.canOfferSettingsDigestTrial.mockResolvedValue(false);
+    mockState.checkDigestTrialOfferState.mockResolvedValue('ineligible');
     const holdoutPanel = new LatestBriefPanel();
     document.body.appendChild(holdoutPanel.getElement());
     holdoutPanel.showGatedCta(PanelGateReason.FREE_TIER, onUpgrade);
-    await vi.waitFor(() => expect(mockState.canOfferSettingsDigestTrial).toHaveBeenCalledWith('user-holdout'));
+    await vi.waitFor(() => expect(mockState.checkDigestTrialOfferState).toHaveBeenCalledWith('user-holdout'));
     await new Promise((r) => setTimeout(r, 0));
     expect(holdoutPanel.getElement().querySelector('[data-latest-brief-trial-cta="free"]')).toBeNull();
     holdoutPanel.destroy();
@@ -154,7 +156,7 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
     const endsAt = Date.now() + 5 * 24 * 60 * 60 * 1000;
     mockState.auth = makeAuth('user-trial-active');
     mockState.loadDigestTrialNotice.mockResolvedValue({ state: 'active', endsAt });
-    mockState.canOfferSettingsDigestTrial.mockResolvedValue(false);
+    mockState.checkDigestTrialOfferState.mockResolvedValue('ineligible');
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(
@@ -186,7 +188,7 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
     // BEFORE LatestBriefPanel's own auth listener fires, user A's brief is cleared.
     mockState.auth = makeAuth('user-other-free');
     mockState.loadDigestTrialNotice.mockResolvedValue(null);
-    mockState.canOfferSettingsDigestTrial.mockResolvedValue(false);
+    mockState.checkDigestTrialOfferState.mockResolvedValue('ineligible');
     panel.showGatedCta(PanelGateReason.FREE_TIER, vi.fn());
     expect(panel.getElement().querySelector('.latest-brief-card--ready')).toBeNull();
     expect(panel.getElement().querySelector('.panel-locked-state')).not.toBeNull();
@@ -197,7 +199,7 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
     const endsAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
     mockState.auth = makeAuth('user-live-start');
     mockState.loadDigestTrialNotice.mockResolvedValue(null);
-    mockState.canOfferSettingsDigestTrial.mockResolvedValue(true);
+    mockState.checkDigestTrialOfferState.mockResolvedValue('eligible');
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(
@@ -311,6 +313,60 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
     } finally {
       dateNowSpy.mockRestore();
       panel.destroy();
+    }
+  });
+  it('retries the trial lookup after a transient failure so an active-trial user is not left on the upgrade CTA', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const endsAt = Date.now() + 5 * 24 * 60 * 60 * 1000;
+      mockState.auth = makeAuth('user-trial-timeout');
+      // First pass: both lookups time out (notice null, offer state unavailable).
+      mockState.loadDigestTrialNotice.mockResolvedValueOnce(null).mockResolvedValue({ state: 'active', endsAt });
+      mockState.checkDigestTrialOfferState.mockResolvedValueOnce('unavailable').mockResolvedValue('ineligible');
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(
+          JSON.stringify({ status: 'composing', issueDate: '2026-12-11', trialEndsAt: endsAt }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+
+      const panel = new LatestBriefPanel();
+      document.body.appendChild(panel.getElement());
+      panel.showGatedCta(PanelGateReason.FREE_TIER, vi.fn());
+
+      await vi.waitFor(() => expect(mockState.loadDigestTrialNotice).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(panel.getElement().querySelector('.panel-locked-state')).not.toBeNull();
+
+      await vi.advanceTimersByTimeAsync(4_000);
+      await vi.waitFor(() => expect(mockState.loadDigestTrialNotice).toHaveBeenCalledTimes(2));
+      await vi.advanceTimersByTimeAsync(500);
+      await vi.waitFor(() => {
+        expect(panel.getElement().querySelector('.panel-locked-state')).toBeNull();
+        expect(panel.getElement().querySelector('.latest-brief-trial-badge')).not.toBeNull();
+      });
+      panel.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not retry when the trial lookup confirms the user has no active trial', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      mockState.auth = makeAuth('user-no-trial');
+      mockState.loadDigestTrialNotice.mockResolvedValue(null);
+      mockState.checkDigestTrialOfferState.mockResolvedValue('ineligible');
+      const panel = new LatestBriefPanel();
+      document.body.appendChild(panel.getElement());
+      panel.showGatedCta(PanelGateReason.FREE_TIER, vi.fn());
+      await vi.waitFor(() => expect(mockState.loadDigestTrialNotice).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(mockState.loadDigestTrialNotice).toHaveBeenCalledTimes(1);
+      expect(panel.getElement().querySelector('.panel-locked-state')).not.toBeNull();
+      panel.destroy();
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

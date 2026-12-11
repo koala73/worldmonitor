@@ -1,18 +1,21 @@
 /**
  * Latest-brief preview endpoint.
  *
- * GET /api/latest-brief (Clerk JWT required, PRO tier gated)
+ * GET /api/latest-brief (Clerk JWT required, PRO tier gated; a free account
+ * with an active 7-day Pro Daily Brief trial may read its own brief)
  *   -> 200 { status: 'ready', issueDate, issueSlot, dateLong, greeting,
- *      threadCount, magazineUrl } when a composed brief exists for this
- *      user's current/requested slot.
- *   -> 200 { status: 'composing', issueDate, issueSlot? } when the
+ *      threadCount, magazineUrl, trialEndsAt? } when a composed brief exists
+ *      for this user's current/requested slot. trialEndsAt (epoch ms) is
+ *      present only for trial readers.
+ *   -> 200 { status: 'composing', issueDate, issueSlot?, trialEndsAt? } when the
  *      current/requested slot has not been composed yet. `issueSlot` is
  *      present when the caller requested a specific ?slot= value. The
  *      dashboard panel uses this to render an empty state instead of an
  *      error.
  *   -> 401 UNAUTHENTICATED on missing/bad JWT
- *   -> 403 pro_required for non-PRO users
- *   -> 503 if BRIEF_URL_SIGNING_SECRET is not configured
+ *   -> 403 pro_required for confirmed non-PRO users with no active trial
+ *   -> 503 if BRIEF_URL_SIGNING_SECRET is not configured, entitlement
+ *      verification is in doubt, or the trial status lookup failed
  *
  * The returned magazineUrl is freshly signed per request. It is safe
  * to expose to the authenticated client — the HMAC binds {userId,
