@@ -25,10 +25,15 @@ Source: [CONTRIBUTING.md#adding-rss-feeds](../../../CONTRIBUTING.md#adding-rss-f
    - `shared/rss-allowed-domains.cjs` and `scripts/shared/rss-allowed-domains.cjs` re-export the JSON and normally need no edit.
 3. A new outbound host needs a `shared/source-attribution-manifest.json` row: `npm run sources:check`, then `npm run sources:generate`.
 4. If the publisher links articles on a different host than the feed host (delivery hosts such as feedburner), check `tests/news-publisher-delivery-hosts.test.mts` for the publisher-family requirement.
+5. Give each new feed label an outlet profile in `scripts/shared/outlet-profile.json` (`tests/outlet-profile-completeness.test.mts`) and an origin row in `scripts/source-origin.mjs` (`tests/source-catalog-syndication.test.mjs`).
+6. When two or more labels come from one publisher (two feeds from one agency, a wire's regional editions), map them to one family in `scripts/shared/publisher-families.js`. Unmapped labels count as independent sources and inflate corroboration.
+7. Rerun `node scripts/generate-source-provenance-declarations.mjs` after adding labels. `npm run generate` does not run it, and `tests/source-provenance.test.mts` fails on a stale `shared/source-provenance-declarations.ts`.
+8. Add the feed to the inventory table in `docs/data-sources/news-and-feed-aggregation.mdx`.
+9. If the feed's edge refuses the relay's default request (a 403 challenge, a reset, or a hang), add a per-host row to `RSS_HOST_EXTRA_HEADERS` in `scripts/ais-relay.cjs` and a case to `tests/ais-relay-rss-ssrf-e2e.test.mjs`. Akamai government sites such as `www.cyber.gov.au` need browser `Sec-Fetch-*` headers; Cloudflare may challenge the Chrome User-Agent from Node and accept an honest one. The digest fetches directly first and falls back to the relay, so a row there is enough for the digest.
 
 ## Verify
 
 - `node scripts/run-data-tests.mjs tests/feed-catalog-drift.test.mts tests/edge-functions.test.mjs` (allowlist coverage and mirror parity), then `npm run test:related`.
 - `npm run generate` if derived files are stale.
-- To check only a new feed live, call the exported `fetchFeed`: `node -e "import('./scripts/validate-rss-feeds.mjs').then(m => m.fetchFeed('<feed-url>')).then(x => console.log('ok', String(x).length))"`. `npm run test:feeds` fetches the whole catalog. PR CI never runs either on purpose (contributor-controlled URLs would be an SSRF surface).
+- To check only a new feed live, call the exported `fetchFeed`: `node -e "import('./scripts/validate-rss-feeds.mjs').then(m => m.fetchFeed('<feed-url>')).then(x => console.log('ok', String(x).length))"`. `npm run test:feeds` fetches the whole catalog. PR CI never runs either on purpose (contributor-controlled URLs would be an SSRF surface). Neither sends the relay's per-host headers yet (#12339), so a host with an `RSS_HOST_EXTRA_HEADERS` row fails there; prove it through the relay instead.
 - A panel showing "No news available" with HTTP 403 "Domain not allowed" in the console means a missing allowlist entry.
