@@ -15,6 +15,7 @@ import {
 } from '@/services/analytics';
 import {
   capturePendingBeatFollow,
+  getLastViewedBeat,
   isSoftWallOnCooldown,
   markSoftWallCooldown,
   recordBeatPanelViewed,
@@ -318,15 +319,20 @@ export function createBeatPanelSoftWall(
     });
   };
 
+  // Every click or scroll keeps the Day-0 recent beat current, writing only
+  // when it changes so continuous scrolling does not hammer sessionStorage.
+  const noteViewed = (): void => {
+    if (getLastViewedBeat() !== beatId) recordBeatPanelViewed(beatId);
+  };
+
   const handleEngagement = (source: 'click' | 'scroll'): void => {
     if (destroyed) return;
+    noteViewed();
     if (!engaged) {
       engaged = true;
-      recordBeatPanelViewed(beatId);
       evaluate();
       return;
     }
-    if (source === 'click') recordBeatPanelViewed(beatId);
     // Let an in-flight eligibility check finish instead of restarting it, and
     // leave a rendered bar alone.
     if (inflightSeq !== 0 || host.querySelector('[data-soft-wall="beat-panel-follow"]')) return;

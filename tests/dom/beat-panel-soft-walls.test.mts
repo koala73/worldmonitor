@@ -572,6 +572,43 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
     handle.destroy();
   });
 
+  it('keeps lastViewedBeat current when the user scrolls back to an engaged panel', () => {
+    const mk = (panelId: string, beatId: 'energy' | 'shipping') => {
+      const contentEl = document.createElement('div');
+      document.body.appendChild(contentEl);
+      const handle = createBeatPanelSoftWall({
+        panelId,
+        beatId,
+        contentEl,
+        isDesktop: false,
+        subscribeAuth: (cb) => {
+          cb(makeAuth(null));
+          return () => {};
+        },
+        onEntitlementChange: () => () => {},
+        isEntitled: () => false,
+        getAnonymousFollowedBeats: () => [],
+      });
+      return { contentEl, handle };
+    };
+    const energy = mk('energy-complex', 'energy');
+    const shipping = mk('supply-chain', 'shipping');
+
+    energy.contentEl.dispatchEvent(new Event('scroll'));
+    expect(getLastViewedBeat()).toBe('energy');
+    shipping.contentEl.dispatchEvent(new Event('scroll'));
+    expect(getLastViewedBeat()).toBe('shipping');
+    energy.contentEl.dispatchEvent(new Event('scroll'));
+    expect(getLastViewedBeat()).toBe('energy');
+
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    for (let i = 0; i < 5; i += 1) energy.contentEl.dispatchEvent(new Event('scroll'));
+    expect(setItem.mock.calls.filter(([key]) => key === 'wm-soft-wall-last-beat-v1')).toHaveLength(0);
+
+    energy.handle.destroy();
+    shipping.handle.destroy();
+  });
+
   describe('SoftWallController panel factory (lazy engagement)', () => {
     function makeFakeModule() {
       const created: HTMLElement[] = [];
