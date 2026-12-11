@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { confirmConfigDrift, extractFeeds, fetchFeed, formatConfigDriftFailure } from '../scripts/validate-rss-feeds.mjs';
+import { confirmConfigDrift, extractFeeds, settleRedirectHops, fetchFeed, formatConfigDriftFailure } from '../scripts/validate-rss-feeds.mjs';
 
 describe('CI guardrail failure report', () => {
   it('names every failing feed with its URL and the full reason', () => {
@@ -87,6 +87,29 @@ describe('redirect-hop allowlist misses', () => {
     assert.equal(confirmed.length, 1);
     assert.equal(confirmed[0].detail, detail);
     assert.deepEqual(transient, []);
+  });
+
+  it('keeps a plaintext redirect hop fatal without a re-probe marker', async (t) => {
+    t.mock.method(globalThis, 'fetch', async () =>
+      new Response(null, { status: 302, headers: { location: 'http://www.lexpress.mg/atom.xml' } }));
+    await assert.rejects(fetchFeed(feed.url, { ci: true }), (err) => {
+      assert.match(err.message, /^Non-https scheme rejected in --ci mode: http: \(redirect from www\.lexpress\.mg to http:\/\/www\.lexpress\.mg\/atom\.xml\)$/);
+      assert.equal(err.redirectHop, undefined);
+      return true;
+    });
+  });
+
+  // The report lists are built from these results, so a recovered feed must
+  // land in its re-probe status, not stay DEAD.
+  it('settles re-probes into the results before the report is built', async () => {
+    const ok = { name: 'Fine', url: 'https://ok.example/rss', status: 'OK' };
+    const hop = { ...feed, status: 'DEAD', detail: 'Host not in allowlist (--ci): www.google.com (redirect from www.lexpress.mg to https://www.google.com/sorry/index)', redirectHop: true };
+    const { results, configDrift } = await settleRedirectHops([ok, hop], async (f) =>
+      ({ ...f, status: 'STALE', detail: '2026-10-01' }));
+    assert.deepEqual(configDrift, []);
+    assert.equal(results[0], ok);
+    assert.equal(results[1].status, 'STALE');
+    assert.equal(results[1].url, feed.url);
   });
 
   it('never re-probes a catalog URL that is off the allowlist', async () => {
