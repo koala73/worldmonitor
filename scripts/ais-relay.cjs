@@ -14107,8 +14107,10 @@ function defaultErrorsToNoStore(res) {
   res.writeHead = function writeHeadWithErrorDefault(statusCode, ...rest) {
     const headers = rest[rest.length - 1];
     const declared = this.hasHeader('cache-control')
-      || (headers && typeof headers === 'object' && !Array.isArray(headers)
-        && Object.keys(headers).some((name) => name.toLowerCase() === 'cache-control'));
+      || (Array.isArray(headers)
+        ? headers.some((entry, idx) => idx % 2 === 0 && String(entry).toLowerCase() === 'cache-control')
+        : Boolean(headers && typeof headers === 'object'
+          && Object.keys(headers).some((name) => name.toLowerCase() === 'cache-control')));
     if (statusCode >= 400 && !declared) this.setHeader('Cache-Control', 'no-store');
     return writeHead.call(this, statusCode, ...rest);
   };

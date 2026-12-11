@@ -488,6 +488,7 @@ describe(`live API cache/auth regression sweep (${LIVE ? 'ENABLED' : 'SKIPPED - 
     assertNotCached200(fake.resp, 'premium RPC cookie credential');
     assertNoSentinelLeak(fake.bodyText, 'premium RPC cookie credential');
     await assertRepeatedNeverCloudflareHit(url, { expectedStatus: 401, label: 'premium RPC cookie credential, warm URL', init });
+    markProbeCompleted('premium-rpc-cookie');
   });
 
   it('MCP OPTIONS, public discovery, and gated data method are protocol-valid no-store responses', async () => {

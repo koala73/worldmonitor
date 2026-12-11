@@ -7,9 +7,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const relayScript = fileURLToPath(new URL('../scripts/ais-relay.cjs', import.meta.url));
 const preload = fileURLToPath(new URL('./_lib/ais-relay-aviationstack-preload.cjs', import.meta.url));
@@ -129,4 +131,61 @@ test('relay: auth rejections are never cacheable', async (t) => {
   const junk = await get(port, '/widget-agent/not-a-route', { auth: false });
   assert.equal(junk.status, 404);
   assert.match(String(junk.headers['cache-control'] ?? ''), /\bno-store\b/, 'a directly written 404 must be no-store');
+});
+
+test('relay: defaultErrorsToNoStore preserves explicit Cache-Control policies and leaves 2xx untouched', async (t) => {
+  const src = readFileSync(relayScript, 'utf8');
+  const start = src.indexOf('function defaultErrorsToNoStore(res)');
+  assert.notEqual(start, -1, 'defaultErrorsToNoStore must exist in scripts/ais-relay.cjs');
+  const open = src.indexOf('{', start);
+  let depth = 0;
+  let end = -1;
+  for (let i = open; i < src.length; i += 1) {
+    if (src[i] === '{') depth += 1;
+    else if (src[i] === '}') {
+      depth -= 1;
+      if (depth === 0) { end = i + 1; break; }
+    }
+  }
+  assert.notEqual(end, -1, 'defaultErrorsToNoStore block must be balanced');
+  const defaultErrorsToNoStore = vm.runInNewContext(`(${src.slice(start, end)})`);
+
+  const server = http.createServer((req, res) => {
+    defaultErrorsToNoStore(res);
+    if (req.url === '/explicit-header') {
+      res.setHeader('Cache-Control', 'private, max-age=5');
+      res.writeHead(429);
+    } else if (req.url === '/explicit-object') {
+      res.writeHead(429, { 'cache-control': 'private, max-age=10' });
+    } else if (req.url === '/explicit-array') {
+      res.writeHead(429, ['Content-Type', 'application/json', 'Cache-Control', 'private, max-age=15']);
+    } else if (req.url === '/ok') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+    } else {
+      res.writeHead(500);
+    }
+    res.end();
+  });
+  const port = await listen(server);
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const fromSetHeader = await get(port, '/explicit-header', { auth: false });
+  assert.equal(fromSetHeader.status, 429);
+  assert.equal(fromSetHeader.headers['cache-control'], 'private, max-age=5');
+
+  const fromObject = await get(port, '/explicit-object', { auth: false });
+  assert.equal(fromObject.status, 429);
+  assert.equal(fromObject.headers['cache-control'], 'private, max-age=10');
+
+  const fromArray = await get(port, '/explicit-array', { auth: false });
+  assert.equal(fromArray.status, 429);
+  assert.equal(fromArray.headers['cache-control'], 'private, max-age=15');
+
+  const ok = await get(port, '/ok', { auth: false });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers['cache-control'], undefined);
+
+  const bareError = await get(port, '/bare-error', { auth: false });
+  assert.equal(bareError.status, 500);
+  assert.equal(bareError.headers['cache-control'], 'no-store');
 });
