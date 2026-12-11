@@ -556,8 +556,9 @@ in `CURATED_COUNTRIES`.
 > cap no longer truncates. On 2026-12-08 production payloads, Myanmar had 561
 > events and 1,846 deaths in the full window but only 58 of its rows inside the
 > cap, so it classified `minor`; it now classifies `war`. No coefficient moves.
-> `combinedScore` values rise for countries whose conflict is under-represented
-> by the cap; the risk-score cache key family moves to `risk:scores:sebuf:v15`
+> `combinedScore` values may rise for countries whose conflict is under-represented
+> by the cap, and do not move where the cap gave the same classification; the
+> risk-score cache key family moves to `risk:scores:sebuf:v15`
 > and emitted `methodology_version` is now `v15`.
 >
 > **v14 (2026-10-21).** Two inputs that measured hosting and routine activity,

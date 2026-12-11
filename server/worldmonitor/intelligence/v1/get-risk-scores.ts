@@ -1212,7 +1212,7 @@ export function buildCiiAuxiliarySources(
   }
 
   return {
-    ucdpCountryDays: (ucdpRaw as { countryDays?: unknown } | null)?.countryDays ?? null,
+    ucdpCountryDays: (ucdpRaw as { classificationDays?: unknown } | null)?.classificationDays ?? null,
     ucdpPartyMonths: parsePartyMonths((ucdpRaw as { partyMonths?: unknown } | null)?.partyMonths),
     outages: arr(outagesRaw, 'outages'),
     climate: arr(climateRaw, 'anomalies'),

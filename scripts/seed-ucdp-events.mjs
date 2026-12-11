@@ -343,7 +343,7 @@ async function main() {
     candidateVersion,
     totalRaw: allEvents.length,
     filteredCount: mapped.length,
-    countryDays: summary.countryDays, partyMonths: summary.partyMonths,
+    countryDays: summary.countryDays, classificationDays: summary.classificationDays, partyMonths: summary.partyMonths,
     dailyTotals: summary.dailyTotals,
     window: {
       startMs: windowStartMs,

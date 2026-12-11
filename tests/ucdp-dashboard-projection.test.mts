@@ -111,6 +111,11 @@ test('classifies from the full per-country counts, not the capped event rows (#1
   // alone would have left Myanmar unclassified.
   assert.equal(deriveUcdpIntensityByRegion(classificationDays, NOW).get('MM'), 'war');
   assert.equal(deriveUcdpIntensityByRegion({ Myanmar: [] }, NOW).get('MM'), undefined);
+  // ...and it counts reported deaths, not the one-death floor: 1,000 real
+  // deaths across 11 events is minor, while the floored total crosses 1,000.
+  const today = Math.floor(NOW / DAY);
+  assert.equal(deriveUcdpIntensityByRegion({ Ukraine: [[today, 11, 1010]] }, NOW).get('UA'), 'war');
+  assert.equal(deriveUcdpIntensityByRegion({ Ukraine: [[today, 11, 1000]] }, NOW).get('UA'), 'minor');
   assert.deepEqual(compactUcdpDashboardPayload({ events: capped, classificationDays, partyMonths }, NOW).classifications.Myanmar, expected);
 });
 
