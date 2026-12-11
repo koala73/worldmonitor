@@ -167,7 +167,6 @@ const MIN_AI_DATA_CENTER_GPU_COUNT = 10000;
 const RENDERABLE_AI_DATA_CENTERS = AI_DATA_CENTERS.filter(
   (dc) => (dc.chipCount || 0) >= MIN_AI_DATA_CENTER_GPU_COUNT,
 );
-// Rows that share a site fan out so each marker stays clickable.
 const AI_DATA_CENTER_STACK_OFFSETS = markerStackOffsets(RENDERABLE_AI_DATA_CENTERS, 18);
 
 /**

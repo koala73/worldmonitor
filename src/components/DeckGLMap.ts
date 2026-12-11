@@ -1736,6 +1736,11 @@ export class DeckGLMap {
     return this.activeDatacenters;
   }
 
+  private getDatacenterStackOffsets(): Map<string, [number, number]> {
+    this.datacenterStackOffsets ??= markerStackOffsets(this.getActiveDatacenters());
+    return this.datacenterStackOffsets;
+  }
+
   private hasRecentNews(now = Date.now()): boolean {
     for (const ts of this.newsLocationFirstSeen.values()) {
       if (now - ts < 30_000) return true;
@@ -3884,8 +3889,7 @@ export class DeckGLMap {
     // highlight-dependent attributes.
     const data = this.getActiveDatacenters();
     const highlightSignature = this.getSetSignature(highlightedDC);
-    // Rows that share a site (phases of one cluster, systems at one lab) fan out so each square stays clickable.
-    const stackOffsets = this.datacenterStackOffsets ??= markerStackOffsets(data);
+    const stackOffsets = this.getDatacenterStackOffsets();
 
     // Datacenters: SQUARE icons - purple color, semi-transparent for layering
     return new IconLayer({
@@ -9885,6 +9889,7 @@ export class DeckGLMap {
     this.layerCache.clear();
     this.activeNuclearFacilities = null;
     this.activeDatacenters = null;
+    this.datacenterStackOffsets = null;
 
     this.distanceControl?.destroy();
     this.distanceControl = null;

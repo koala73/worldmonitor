@@ -12,7 +12,7 @@ import type { AIDataCenter } from '@/types';
 //    geocoded from the CNAS location text; Epoch rows CNAS also lists moved from region centroids to
 //    the named site. The index updates quarterly.
 //
-// Epoch row coordinates (#12331): each `dc-N` row carries a locationPrecision.
+// Epoch row coordinates: each `dc-N` row carries a locationPrecision.
 // - site: Epoch names a facility or street address (the GPU Clusters `Location`, or the
 //   Data Centers dataset `Address` for planned campuses the clusters file no longer lists),
 //   and an OpenStreetMap object for that facility or address was found. Phases of one
