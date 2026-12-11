@@ -403,6 +403,7 @@ export class DataLoaderManager implements AppModule {
   private ddosInFlight: Promise<void> | null = null;
   private ddosPanelDeliveryPending = false;
   private ddosMapTargetCount = 0;
+  private cyberThreatsLoading = false;
   private geoEarthquakeGeneration = 0;
   private geoProtestGeneration = 0;
   private geoMilitaryGeneration = 0;
@@ -4429,7 +4430,10 @@ export class DataLoaderManager implements AppModule {
       this.ddosMapTargetCount = l3.length + l7.length;
       this.ctx.map?.setDdosLocations(l3, l7);
       if (CYBER_LAYER_ENABLED && this.ctx.mapLayers.cyberThreats) {
-        this.ctx.map?.setLayerReady('cyberThreats', (this.ctx.cyberThreatsCache?.length ?? 0) > 0 || this.ddosMapTargetCount > 0);
+        const hasCyberData = (this.ctx.cyberThreatsCache?.length ?? 0) > 0 || this.ddosMapTargetCount > 0;
+        if (hasCyberData || !this.cyberThreatsLoading) {
+          this.ctx.map?.setLayerReady('cyberThreats', hasCyberData);
+        }
       }
       if (deliverPanel) this.callPanel('internet-disruptions', 'setDdos', r);
     }).catch(() => {}).finally(() => {
@@ -4498,6 +4502,7 @@ export class DataLoaderManager implements AppModule {
       return;
     }
 
+    this.cyberThreatsLoading = true;
     try {
       const { fetchCyberThreats } = await import('@/services/cyber');
       const threats = await fetchCyberThreats({ limit: 500, days: 14 });
@@ -4512,6 +4517,8 @@ export class DataLoaderManager implements AppModule {
       this.ctx.statusPanel?.updateFeed('Cyber Threats', { status: 'error', errorMessage: String(error) });
       this.ctx.statusPanel?.updateApi('Cyber Threats API', { status: 'error' });
       dataFreshness.recordError('cyber_threats', String(error));
+    } finally {
+      this.cyberThreatsLoading = false;
     }
   }
 

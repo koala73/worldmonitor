@@ -168,7 +168,7 @@ export async function fetchDdosAttacks(): Promise<ListInternetDdosAttacksRespons
   }
 
   return ddosBreaker.execute(async () => {
-    const response = await client.listInternetDdosAttacks({});
+    const response = await client.listInternetDdosAttacks({}, { signal: createTimeoutSignal(15_000) });
     if (!isDdosResponse(response)) throw new Error('Invalid DDoS attacks response');
     return normalizeDdosResponse(response);
   }, emptyDdosFallback, { shouldCache: isDdosResponse }).then(normalizeDdosResponse);
