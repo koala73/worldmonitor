@@ -838,7 +838,18 @@ export function matchRoutes(features, registry, overrides = {}) {
     if (!Object.keys(ranges).length || routeReachKm(lines, entry.startPoint, entry.endPoint) > spec.toleranceKm) continue;
     routes[owner] = { ...routes[owner], lines, sections: ranges };
   }
-  return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates };
+  // A section marked on some of its curated routes but not all: when it splits out, the map
+  // skips it only on the routes that mark it, so the others draw it a second time.
+  /** @type {Record<string, string[]>} section registry id -> curated routes without its range */
+  const sectionsNotMarked = {};
+  const sectionIds = new Set([...sectionsByOwner.values()].flatMap((sections) => [...sections.keys()]));
+  for (const id of sectionIds) {
+    const owners = [...sectionsByOwner].filter(([, sections]) => sections.has(id)).map(([owner]) => owner);
+    if (!owners.some((owner) => routes[owner]?.sections?.[id])) continue;
+    const missing = owners.filter((owner) => !routes[owner]?.sections?.[id]);
+    if (missing.length) sectionsNotMarked[id] = missing;
+  }
+  return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates, sectionsNotMarked };
 }
 
 /** @param {any[]} features */
@@ -882,7 +893,7 @@ function main() {
   const registry = Object.values(JSON.parse(readFileSync(resolvePath(here, `data/pipelines-${fuel}.json`), 'utf8')).pipelines);
   const overrides = loadRouteOverrides(resolvePath(here, 'data/pipeline-route-map.json'), fuel);
   const geo = JSON.parse(readFileSync(geojsonPath, 'utf8'));
-  const { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
+  const { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates, sectionsNotMarked } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
   console.error(`Override checks (end error km, route/registry length): ${JSON.stringify(overrideChecks)}`);
 
   const byGrade = {};
@@ -890,6 +901,7 @@ function main() {
   console.error(JSON.stringify({ registry: registry.length, routed: Object.keys(routes).length, byGrade, ...stats }, null, 2));
   if (Object.keys(incompleteOverrides).length) console.error(`Mapped ProjectIDs missing from this release (pipeline left on its straight line): ${JSON.stringify(incompleteOverrides)}`);
   if (Object.keys(overridesTooFar).length) console.error(`Curated routes too far from the registry end points (km; pipeline left on its straight line): ${JSON.stringify(overridesTooFar)}`);
+  if (Object.keys(sectionsNotMarked).length) console.error(`Sections shared by curated routes but not marked on all of them (the map would draw them twice when they split out): ${JSON.stringify(sectionsNotMarked)}`);
   if (Object.keys(duplicates).length) console.error(`Duplicates of curated entries, not drawn (${Object.keys(duplicates).length}): ${JSON.stringify(duplicates)}`);
   if (rejected.length) console.error(`Rejected on endpoints (${rejected.length}): ${rejected.join(', ')}`);
   console.error(`No route record (${unmatched.length}): ${unmatched.join(', ')}`);

@@ -387,6 +387,32 @@ describe('duplicates of curated entries', () => {
     }
   });
 
+  test('reports a shared section that one of its curated routes could not mark', () => {
+    // South's own project already carries the trunk, so the section adds no lines there and
+    // gets no range: the map could not skip it on south when it splits from north.
+    const trunkLine = bentLine(20, 10, 20.5, 10.5);
+    const trunk = feature({ ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline' }, trunkLine);
+    const northLeg = feature({ ProjectID: 'P2', PipelineName: 'North Leg' }, bentLine(20.5, 10.5, 21, 11));
+    const southLeg = { type: 'Feature', properties: { ProjectID: 'P3', PipelineName: 'South Leg', RouteAccuracy: 'high', LengthMergedKm: '200' },
+      geometry: { type: 'MultiLineString', coordinates: [trunkLine, bentLine(20.5, 10.5, 21, 10)] } };
+    const section = entry({ id: 'alpha-oil-pipeline-xx', lengthKm: 50, endPoint: { lat: 10.5, lon: 20.5 } });
+    const south = entry({ id: 'beta', name: 'Beta (curated name)', endPoint: { lat: 10, lon: 21 } });
+    const { routes, sectionsNotMarked } = matchRoutes([trunk, northLeg, southLeg], [section, curated, south], { alpha: ['P1', 'P2'], beta: ['P1', 'P3'] });
+    assert.ok(routes.alpha.sections?.['alpha-oil-pipeline-xx'], 'north marks the section');
+    assert.equal(routes.beta.sections?.['alpha-oil-pipeline-xx'], undefined, 'south has no range for it');
+    assert.deepEqual(sectionsNotMarked, { 'alpha-oil-pipeline-xx': ['beta'] });
+  });
+
+  test('reports no unmarked sections when every curated route marks its shared section', () => {
+    const trunk = feature({ ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline' }, bentLine(20, 10, 20.5, 10.5));
+    const northLeg = feature({ ProjectID: 'P2', PipelineName: 'North Leg' }, bentLine(20.5, 10.5, 21, 11));
+    const southLeg = feature({ ProjectID: 'P3', PipelineName: 'South Leg' }, bentLine(20.5, 10.5, 21, 10));
+    const section = entry({ id: 'alpha-oil-pipeline-xx', lengthKm: 50, endPoint: { lat: 10.5, lon: 20.5 } });
+    const south = entry({ id: 'beta', name: 'Beta (curated name)', endPoint: { lat: 10, lon: 21 } });
+    const { sectionsNotMarked } = matchRoutes([trunk, northLeg, southLeg], [section, curated, south], { alpha: ['P1', 'P2'], beta: ['P1', 'P3'] });
+    assert.deepEqual(sectionsNotMarked, {});
+  });
+
   test('a section that joins the rest of its route mid-line stays attached to it', () => {
     // The trunk's junction vertex bends less than the simplify tolerance, so compacting the
     // trunk on its own would drop it and leave the section ~1 km off the trunk.
