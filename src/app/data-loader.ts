@@ -4421,24 +4421,31 @@ export class DataLoaderManager implements AppModule {
     if (this.ctx.isDestroyed) return;
     if (includePanel) this.ddosPanelDeliveryPending = true;
     if (this.ddosInFlight) return;
-    const req = fetchDdosAttacks().then(r => {
-      if (this.ctx.isDestroyed) return;
-      const deliverPanel = this.ddosPanelDeliveryPending;
-      this.ddosPanelDeliveryPending = false;
-      const l3 = r.topTargetLocations ?? [];
-      const l7 = r.topLayer7TargetLocations ?? [];
-      this.ddosMapTargetCount = l3.length + l7.length;
-      this.ctx.map?.setDdosLocations(l3, l7);
-      if (CYBER_LAYER_ENABLED && this.ctx.mapLayers.cyberThreats) {
-        const hasCyberData = (this.ctx.cyberThreatsCache?.length ?? 0) > 0 || this.ddosMapTargetCount > 0;
-        if (hasCyberData || !this.cyberThreatsLoading) {
-          this.ctx.map?.setLayerReady('cyberThreats', hasCyberData);
+    let req: Promise<void> | null = null;
+    req = (async () => {
+      try {
+        const r = await fetchDdosAttacks();
+        if (this.ctx.isDestroyed) return;
+        const deliverPanel = this.ddosPanelDeliveryPending;
+        this.ddosPanelDeliveryPending = false;
+        this.ddosInFlight = null;
+        const l3 = r.topTargetLocations ?? [];
+        const l7 = r.topLayer7TargetLocations ?? [];
+        this.ddosMapTargetCount = l3.length + l7.length;
+        this.ctx.map?.setDdosLocations(l3, l7);
+        if (CYBER_LAYER_ENABLED && this.ctx.mapLayers.cyberThreats) {
+          const hasCyberData = (this.ctx.cyberThreatsCache?.length ?? 0) > 0 || this.ddosMapTargetCount > 0;
+          if (hasCyberData || !this.cyberThreatsLoading) {
+            this.ctx.map?.setLayerReady('cyberThreats', hasCyberData);
+          }
         }
+        if (deliverPanel) this.callPanel('internet-disruptions', 'setDdos', r);
+      } catch {
+        // Ignore; breaker handles fallback and logging.
+      } finally {
+        if (this.ddosInFlight === req) this.ddosInFlight = null;
       }
-      if (deliverPanel) this.callPanel('internet-disruptions', 'setDdos', r);
-    }).catch(() => {}).finally(() => {
-      if (this.ddosInFlight === req) this.ddosInFlight = null;
-    });
+    })();
     this.ddosInFlight = req;
   }
 
