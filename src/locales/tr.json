@@ -1269,7 +1269,7 @@
         "techHQs": "Teknoloji Merkezleri",
         "accelerators": "Hızlandırıcılar",
         "cloudRegions": "Bulut Bölgeleri",
-        "aiDataCenters": "Yapay Zeka Veri Merkezleri",
+        "aiDataCenters": "Veri Merkezleri",
         "underseaCables": "Denizaltı Kabloları",
         "internetOutages": "İnternet Kesintileri",
         "cyberThreats": "Siber Tehditler",
@@ -1344,7 +1344,6 @@
         "protestsCount": "{{count}} protesto",
         "techHQsCount": "{{count}} teknoloji merkezi",
         "techEventsCount": "{{count}} teknoloji etkinliği",
-        "dataCentersCount": "{{count}} veri merkezi",
         "underseaCable": "Denizaltı Kablosu",
         "pipeline": "Boru Hattı",
         "conflictZone": "Çatışma Bölgesi",
@@ -1475,7 +1474,7 @@
           "techHQs": "Büyük teknoloji şirketlerinin genel merkezi",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups konumları",
           "infraCables": "Büyük denizaltı fiber optik kablolar (internet omurgası)",
-          "infraDatacenters": "10.000+ GPU'lu yapay zeka işlem kümeleri",
+          "infraDatacenters": "En az 10.000 GPU'ya sahip yapay zeka kampüsleri, mor daireler halinde elektrik gücüne göre boyutlandırılmış. WebGL haritası ayrıca konumunu bildiğimiz diğer tüm veri merkezlerini gösterir",
           "infraOutages": "İnternet kesintileri ve hizmet aksamaları",
           "naturalEventsTech": "Depremler, fırtınalar, yangınlar (veri merkezlerini etkileyebilir)",
           "weatherAlerts": "Ulusal meteoroloji hizmetlerinden resmî şiddetli hava uyarıları (NWS, ECCC, WMO SWIC)",
@@ -1504,7 +1503,6 @@
           "militaryActivity": "Canlı askeri uçak ve gemi takibi",
           "infraCablesFull": "Büyük denizaltı fiber optik kablolar (20 omurga hattı)",
           "infraPipelinesFull": "Petrol/gaz boru hatları (Kuzey Akımı, TAPI vb.)",
-          "infraDatacentersFull": "Yalnızca 10.000+ GPU'lu yapay zeka işlem kümeleri",
           "transportShipping": "Gemi transponderlerinden canlı gemi konumları",
           "transportDelays": "Havaalanı gecikmeleri ve yer durdurmaları (FAA)",
           "naturalEventsFull": "Depremler (USGS) + fırtınalar, yangınlar, yanardağlar, seller (NASA EONET)",
@@ -1530,7 +1528,8 @@
           "no2Activity": "167 ülke ve 32 sanayi kümesi için Sentinel-5P NO2 faaliyet yönü: son 56 günlük pencerenin önceki yılların aynı tarihleriyle karşılaştırması, %10 ölü bant sonrası. Değiştirilmiş Copernicus Sentinel verileri içerir.",
           "reservoirLevels": "Stratejik baraj gölleri ve göllerin su yüzeyi seviyesi, NASA ICESat-2 uydu lidarından, ayın olağan seviyesiyle karşılaştırmalı. NASA her geçişi ölçümden yaklaşık iki ay sonra yayımlar.",
           "techAILabs": "Kurumsal, üniversite, devlet ve kar amacı gütmeyen AI araştırma laboratuvarları",
-          "cyberIncidents": "Son 7 gün içinde saldırıya uğradığı bildirilen kuruluşlar ve ülkeler, mağdurun ülkesine yerleştirilmiş. Bir dil modeli haber başlıklarından ve özetlerinden mağduru okur; her işaretçi kaynaklarına bağlantı verir."
+          "cyberIncidents": "Son 7 gün içinde saldırıya uğradığı bildirilen kuruluşlar ve ülkeler, mağdurun ülkesine yerleştirilmiş. Bir dil modeli haber başlıklarından ve özetlerinden mağduru okur; her işaretçi kaynaklarına bağlantı verir.",
+          "dataCenters": "Konumunu bildiğimiz her veri merkezi. Mor daireler Epoch AI ve CNAS'tan AI kampüsleridir; mavi noktalar OpenStreetMap gönüllülerinin haritasından ve PNNL 2026 veri setinden gelir (konumlar ve BT gücü S&P Global'ın 451 Research'ünden). Daha büyük daireler daha fazla güç anlamına gelir (eşlenen siteler için BT gücü, AI kampüsleri için tesis gücü); bildirilen gücü olmayan bir AI kampüsü GPU sayısından boyutlandırılır. Ülkeye göre haber kapsama eşitsizdir"
         },
         "notes": {
           "timeAffects": "Etkiler: Depremler, Hava Durumu, Protestolar, Kesintiler"
@@ -3837,7 +3836,8 @@
         "freshness": "Veri kümesinin kaydedilmiş anlık görüntüsü. Mevcut durum ve teknik özellikler değişmiş olabilir.",
         "leadSponsor": "Ana sponsor (Sovereign AI Index)",
         "budget": "Rapor edilen proje bütçesi",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Veri Merkezleri veri seti"
       },
       "status": {
         "existing": "FAAL",
@@ -3851,22 +3851,16 @@
       "sector": "SEKTÖR",
       "attribution": "Veri: Epoch AI GPU Kümeleri",
       "chips": "çip",
-      "cluster": {
-        "title": "{{count}} Veri Merkezi",
-        "totalChips": "TOPLAM ÇİP",
-        "totalPower": "TOPLAM GÜÇ",
-        "operational": "FAAL",
-        "planned": "PLANLANMIŞ",
-        "moreDataCenters": "+ {{count}} daha fazla veri merkezi",
-        "sampledSites": "{{count}} tesisin örneklendirilmiş listesi gösteriliyor."
-      },
       "sectors": {
         "private": "Özel",
         "public": "Kamu",
         "publicPrivate": "Kamu/Özel"
       },
       "attributionSovereign": "Veri: CNAS Sovereign AI Index",
-      "attributionBoth": "Veri: Epoch AI GPU Kümeleri, CNAS Sovereign AI Index"
+      "attributionBoth": "Veri: Epoch AI GPU Kümeleri, CNAS Sovereign AI Index",
+      "attributionFrontier": "Veri: Epoch AI Frontier Veri Merkezleri",
+      "attributionFrontierSovereign": "Veri: Epoch AI Frontier Veri Merkezleri, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EŞDEĞERLERİ (TAH.)"
     },
     "startupHub": {
       "tiers": {
@@ -4563,6 +4557,18 @@
       "sources": "Kaynak başlıkları",
       "countryLevel": "Bu işaretçiye hiçbir kuruluş atanmamıştır.",
       "method": "Bir dil modeli bu haber başlıklarından ve özetlerinden mağduru ve saldırı türünü okumuştur. İşaretçi mağdurun ülkesine yerleştirilir, bir adrese değil."
+    },
+    "allDataCenter": {
+      "title": "Veri merkezi",
+      "unnamed": "Adı olmayan veri merkezi",
+      "operator": "İŞLETİCİ",
+      "country": "ÜLKE",
+      "itPower": "BT GÜCÜ",
+      "powerSource": "451 Research",
+      "noteOsm": "OpenStreetMap gönüllüleri tarafından haritalanmıştır. Ülkelere göre kapsama eşitsizdir ve buradaki bir listeleme içeride ne çalıştığını söylemez.",
+      "note451": "Araştırma veri setinden konum; adı yoktur. Ülkelere göre kapsama eşitsizdir.",
+      "viewOnOsm": "OpenStreetMap'te görüntüle",
+      "dataset": "PNNL Global Data Center Environmental Footprint veri seti (CC BY 4.0)"
     }
   },
   "signals": {

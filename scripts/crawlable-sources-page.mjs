@@ -112,6 +112,9 @@ const SOURCE_DOMAIN_MATCHERS = [
 const SOURCE_DOMAIN_OVERRIDES = new Map([
   ['IODA (Georgia Tech)', 'infrastructure'],
   ['interactives.cnas.org', 'technology'],
+  ['epoch.ai', 'technology'],
+  ['OpenStreetMap (via QLever)', 'infrastructure'],
+  ['PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)', 'infrastructure'],
   ['fawazahmed0 currency-api', 'finance'],
   ['ammancity.gov.jo', 'finance'],
   ['data.1212.mn', 'finance'],
@@ -241,6 +244,7 @@ const SOURCE_DOMAIN_OVERRIDES = new Map([
 // as the visible provider title.
 const SOURCE_NAME_OVERRIDES = new Map([
   ['interactives.cnas.org', 'CNAS Sovereign AI Index'],
+  ['epoch.ai', 'Epoch AI'],
   ['hormuz.data-tracking.net', 'UK Maritime Trade Operations (UKMTO) via hormuz.data-tracking.net'],
   ['acleddata.com', 'ACLED'],
   ['factchecktools.googleapis.com', 'Google Fact Check Tools API'],
@@ -392,6 +396,8 @@ const SOURCE_NAME_OVERRIDES = new Map([
   ['nominatim.openstreetmap.org', 'OpenStreetMap Nominatim'],
   ['otx.alienvault.com', 'AlienVault Open Threat Exchange'],
   ['overpass-api.de', 'OpenStreetMap Overpass API'],
+  ['qlever.dev', 'OpenStreetMap (QLever)'],
+  ['zenodo.org', 'PNNL Global Data Center Footprint Dataset'],
   ['patents.google.com', 'Google Patents'],
   ['portwatch.imf.org', 'IMF PortWatch'],
   ['pro-api.coingecko.com', 'CoinGecko'],

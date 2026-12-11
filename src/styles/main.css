@@ -7339,36 +7339,6 @@ body.playback-mode .status-dot {
   }
 }
 
-/* Datacenter cluster markers */
-.datacenter-marker {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  transform: translate(-50%, -50%) scale(var(--marker-scale, 1));
-  transform-origin: center;
-  cursor: pointer;
-  z-index: 54;
-  --datacenter-color: var(--semantic-info);
-}
-
-.datacenter-marker.existing {
-  --datacenter-color: var(--semantic-info);
-}
-
-.datacenter-marker.planned {
-  --datacenter-color: var(--semantic-low);
-}
-
-.datacenter-marker:hover {
-  transform: translate(-50%, -50%) scale(calc(var(--marker-scale, 1) * 1.2));
-}
-
-.datacenter-icon {
-  font-size: calc(16px * var(--wm-panel-effective-scale, 1));
-  filter: drop-shadow(0 0 6px var(--datacenter-color));
-}
-
 .datacenter-label {
   font-size: calc(8px * var(--wm-panel-effective-scale, 1));
   text-transform: uppercase;
@@ -7381,29 +7351,6 @@ body.playback-mode .status-dot {
   text-overflow: ellipsis;
 }
 
-.datacenter-marker.cluster .datacenter-icon {
-  font-size: calc(20px * var(--wm-panel-effective-scale, 1));
-}
-
-.datacenter-marker.cluster .cluster-badge {
-  position: absolute;
-  top: -4px;
-  right: -8px;
-  background: var(--datacenter-color);
-  color: var(--bg);
-  font-size: calc(9px * var(--wm-panel-effective-scale, 1));
-  font-weight: bold;
-  padding: 1px 4px;
-  border-radius: 8px;
-  min-width: 14px;
-  text-align: center;
-  box-shadow: 0 1px 3px var(--shadow-color);
-}
-
-/* Popup styles for datacenter clusters */
-.popup-header.datacenter.cluster {
-  background: rgba(153, 102, 255, 0.08);
-}
 
 /* Popup styles for protests */
 .popup-header.protest {
@@ -8301,48 +8248,37 @@ body.playback-mode .status-dot {
   background: rgba(0, 68, 34, 0.08);
 }
 
-/* AI Data Centers */
+/* Data Centers on the SVG map: AI campuses as circles sized by power (see data-center-dot-style). */
 .datacenter-marker {
   position: absolute;
   transform: translate(-50%, -50%) scale(var(--marker-scale, 1));
   transform-origin: center;
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-  background: var(--semantic-info);
-  box-shadow: 0 0 8px #8844ff80, 0 0 16px #8844ff40;
+  width: var(--dc-size, 6px);
+  height: var(--dc-size, 6px);
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: rgba(136, 68, 255, 0.45);
+  border: 1.5px solid #8844ff;
   z-index: 52;
   cursor: pointer;
-  border: 1px solid var(--semantic-info);
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
-.datacenter-marker.existing {
-  background: var(--semantic-info);
-  border-color: var(--semantic-info);
-  box-shadow: 0 0 8px #8844ff80, 0 0 16px #8844ff40;
+/* A small campus still gets a finger-sized target. */
+.datacenter-marker::after {
+  content: '';
+  position: absolute;
+  inset: min(-4px, calc((var(--dc-size, 6px) - 16px) / 2));
+  border-radius: 50%;
 }
 
 .datacenter-marker.planned {
-  background: transparent;
-  border: 1px dashed var(--semantic-info);
-  box-shadow: 0 0 8px #8844ff40;
+  background: rgba(136, 68, 255, 0.15);
+  border-style: dashed;
 }
 
 .datacenter-marker:hover {
-  background: var(--semantic-info);
-  box-shadow: 0 0 12px var(--semantic-info), 0 0 24px #8844ff60;
-}
-
-.datacenter-marker.planned:hover {
-  background: #8844ff40;
-}
-
-.datacenter-icon {
-  font-size: calc(7px * var(--wm-panel-effective-scale, 1));
-  line-height: 1;
+  background: rgba(136, 68, 255, 0.75);
+  box-shadow: 0 0 10px #8844ff99;
 }
 
 .datacenter-label {

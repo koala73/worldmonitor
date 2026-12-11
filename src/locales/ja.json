@@ -1265,7 +1265,7 @@
         "techHQs": "テック本社",
         "accelerators": "アクセラレーター",
         "cloudRegions": "クラウドリージョン",
-        "aiDataCenters": "AIデータセンター",
+        "aiDataCenters": "データセンター",
         "underseaCables": "海底ケーブル",
         "internetOutages": "インターネット障害",
         "cyberThreats": "サイバー脅威",
@@ -1340,7 +1340,6 @@
         "protestsCount": "{{count}}件の抗議活動",
         "techHQsCount": "{{count}}件のテック本社",
         "techEventsCount": "{{count}}件のテックイベント",
-        "dataCentersCount": "{{count}}件のデータセンター",
         "underseaCable": "海底ケーブル",
         "pipeline": "パイプライン",
         "conflictZone": "紛争地帯",
@@ -1465,7 +1464,7 @@
           "techHQs": "主要テック企業の本社",
           "techAccelerators": "Y Combinator、Techstars、500 Startupsの拠点",
           "infraCables": "主要海底光ファイバーケーブル（インターネットの基幹）",
-          "infraDatacenters": "10,000 GPU以上のAIコンピュートクラスター",
+          "infraDatacenters": "GPU数が10,000以上のAIキャンパスを、電力でサイズ分けした紫色の円で表示します。WebGLマップには、当社が位置情報を保有するその他すべてのデータセンターも表示されます",
           "infraOutages": "インターネット遮断・サービス障害",
           "naturalEventsTech": "地震、暴風雨、火災（データセンターに影響の可能性）",
           "weatherAlerts": "各国の気象機関による公式の重大気象警報（NWS、ECCC、WMO SWIC）",
@@ -1494,7 +1493,6 @@
           "militaryActivity": "軍用機・艦艇のリアルタイム追跡",
           "infraCablesFull": "主要海底光ファイバーケーブル（基幹20ルート）",
           "infraPipelinesFull": "石油/ガスパイプライン（Nord Stream、TAPI等）",
-          "infraDatacentersFull": "10,000 GPU以上のAIコンピュートクラスターのみ",
           "transportShipping": "船舶トランスポンダからのライブ船舶位置",
           "transportDelays": "空港の遅延とグラウンドストップ（FAA）",
           "naturalEventsFull": "地震（USGS）+ 暴風雨、火災、火山、洪水（NASA EONET）",
@@ -1520,7 +1518,8 @@
           "no2Activity": "Sentinel-5P の NO2 活動の方向（167 か国と 32 の工業クラスター）: 直近 56 日間のウィンドウを過去数年の同じ日付と比較し、10% のデッドバンドを適用。改変された Copernicus Sentinel データを含みます。",
           "reservoirLevels": "NASAの衛星ライダーICESat-2による戦略的な貯水池と湖の水面水位を、その月の平年水位と比較して表示します。NASAは各観測パスを測定の約2か月後に公開します。",
           "techAILabs": "企業、大学、政府、非営利団体のAI研究ラボ",
-          "cyberIncidents": "過去7日間に報告された組織と国家への攻撃。被害国に配置されています。言語モデルがニュースヘッドラインとその要約から被害者を読み取り、各マーカーはそのソースにリンクしています。"
+          "cyberIncidents": "過去7日間に報告された組織と国家への攻撃。被害国に配置されています。言語モデルがニュースヘッドラインとその要約から被害者を読み取り、各マーカーはそのソースにリンクしています。",
+          "dataCenters": "位置情報を持つデータセンターをすべて表示します。紫色の円はEpoch AIとCNASのAIキャンパス、青色の点はOpenStreetMapボランティアのマップとPNNL 2026データセット由来です（451 Research by S&P Globalから位置情報とIT電力）。円が大きいほど電力が大きい（マップ済みサイトではIT電力、AIキャンパスでは施設電力）。報告電力のないAIキャンパスはGPU数から算出されます。国別のカバレッジは不均等です"
         },
         "notes": {
           "timeAffects": "影響: 地震、気象、抗議活動、障害"
@@ -3808,7 +3807,8 @@
         "freshness": "保存されたデータセットのスナップショットです。現在の状態や仕様は変更されている可能性があります。",
         "leadSponsor": "主要スポンサー（Sovereign AI Index）",
         "budget": "報告されたプロジェクト予算",
-        "sovereignIndex": "CNAS Sovereign AI Index"
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers データセット"
       },
       "status": {
         "existing": "稼働中",
@@ -3822,22 +3822,16 @@
       "sector": "セクター",
       "attribution": "データ: Epoch AI GPU Clusters",
       "chips": "チップ",
-      "cluster": {
-        "title": "{{count}}件のデータセンター",
-        "totalChips": "総チップ数",
-        "totalPower": "総電力",
-        "operational": "稼働中",
-        "planned": "計画中",
-        "moreDataCenters": "+ {{count}}件の追加データセンター",
-        "sampledSites": "{{count}}件のサイトのサンプルリストを表示。"
-      },
       "sectors": {
         "private": "民間",
         "public": "公的",
         "publicPrivate": "官民"
       },
       "attributionSovereign": "データ: CNAS Sovereign AI Index",
-      "attributionBoth": "データ: Epoch AI GPU Clusters、CNAS Sovereign AI Index"
+      "attributionBoth": "データ: Epoch AI GPU Clusters、CNAS Sovereign AI Index",
+      "attributionFrontier": "データ: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "データ: Epoch AI Frontier Data Centers、CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 相当数（推定）"
     },
     "startupHub": {
       "tiers": {
@@ -4533,6 +4527,18 @@
       "sources": "情報源の見出し",
       "countryLevel": "このマーカーに割り当てられた単一の組織はありません。",
       "method": "言語モデルがこれらのヘッドラインとその要約から被害者と攻撃タイプを読み取りました。マーカーは被害国に配置され、住所には配置されていません。"
+    },
+    "allDataCenter": {
+      "title": "データセンター",
+      "unnamed": "名前のないデータセンター",
+      "operator": "運営企業",
+      "country": "国",
+      "itPower": "IT電力",
+      "powerSource": "451 Research",
+      "noteOsm": "OpenStreetMapボランティアにより把握。国別のカバレッジは不均等であり、ここへの掲載は施設内での運用内容を示すものではありません。",
+      "note451": "研究用データセットからの位置情報。名前はありません。国別のカバレッジは不均等です。",
+      "viewOnOsm": "OpenStreetMapで表示",
+      "dataset": "PNNL Global Data Center Environmental Footprint dataset (CC BY 4.0)"
     }
   },
   "signals": {

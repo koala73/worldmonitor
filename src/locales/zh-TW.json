@@ -1265,7 +1265,7 @@
         "techHQs": "科技總部",
         "accelerators": "加速器",
         "cloudRegions": "雲端計算區域",
-        "aiDataCenters": "AI資料中心",
+        "aiDataCenters": "資料中心",
         "underseaCables": "海底電纜",
         "internetOutages": "網際網路中斷",
         "cyberThreats": "網路威脅",
@@ -1340,7 +1340,6 @@
         "protestsCount": "{{count}}起抗議",
         "techHQsCount": "{{count}}個科技總部",
         "techEventsCount": "{{count}}個科技活動",
-        "dataCentersCount": "{{count}}個資料中心",
         "underseaCable": "海底電纜",
         "pipeline": "管道",
         "conflictZone": "衝突區",
@@ -1465,7 +1464,7 @@
           "techHQs": "大型科技公司總部",
           "techAccelerators": "Y Combinator、Techstars、500 Startups所在地",
           "infraCables": "主要海底光纖電纜（網際網路骨幹）",
-          "infraDatacenters": "AI算力叢集 >=10,000 GPU",
+          "infraDatacenters": "至少擁有10,000個GPU的AI園區，以紫色圓圈顯示，大小按電力輸出。WebGL地圖還顯示我們掌握位置資訊的其他所有資料中心",
           "infraOutages": "網際網路中斷和服務故障",
           "naturalEventsTech": "地震、風暴、火災（可能影響資料中心）",
           "weatherAlerts": "各國氣象部門釋出的官方惡劣天氣預警（NWS、ECCC、WMO SWIC）",
@@ -1494,7 +1493,6 @@
           "militaryActivity": "即時軍用飛機和艦艇追蹤",
           "infraCablesFull": "主要海底光纖電纜（20條骨幹線路）",
           "infraPipelinesFull": "油氣管道（北溪、TAPI等）",
-          "infraDatacentersFull": "僅顯示AI算力叢集 >=10,000 GPU",
           "transportShipping": "來自船舶應答機的即時船舶位置",
           "transportDelays": "機場延誤和地面停航（FAA）",
           "naturalEventsFull": "地震（USGS）+ 風暴、火災、火山、洪水（NASA EONET）",
@@ -1520,7 +1518,8 @@
           "no2Activity": "Sentinel-5P NO2 活動方向，覆蓋 167 個國家和 32 個工業叢集：最新 56 天視窗與往年同期日期對比，經 10% 死區處理。包含經修改的 Copernicus Sentinel 資料。",
           "reservoirLevels": "來自 NASA ICESat-2 衛星光達的戰略水庫和湖泊水面水位，與該月的常年水位對比。NASA 在每次過境測量後約兩個月釋出資料。",
           "techAILabs": "企業、大學、政府和非營利 AI 研究實驗室",
-          "cyberIncidents": "過去7天內報告遭攻擊的組織和國家，標記位置為受害方所在國。語言模型從新聞標題及其摘要中識別受害方；每個標記都連結到相關信源。"
+          "cyberIncidents": "過去7天內報告遭攻擊的組織和國家，標記位置為受害方所在國。語言模型從新聞標題及其摘要中識別受害方；每個標記都連結到相關信源。",
+          "dataCenters": "我們掌握位置資訊的所有資料中心。紫色圓圈來自Epoch AI和CNAS的AI園區；藍色點來自OpenStreetMap志願者地圖和PNNL 2026資料集（位置和IT功率資料來自S&P Global旗下的451 Research）。圓圈越大表示功率越大（已繪製地點的IT功率，AI園區的設施功率）；未報告功率的AI園區按GPU數量調整大小。各國覆蓋程度不均"
         },
         "notes": {
           "timeAffects": "影響範圍：地震、天氣、抗議、中斷"
@@ -3800,7 +3799,7 @@
         "city": "僅城市",
         "region": "僅地區",
         "country": "僅國家",
-        "dataset": "Epoch AI GPU 叢集資料集",
+        "dataset": "Epoch AI GPU叢集資料集",
         "evidence": "佐證來源",
         "sourceDate": "來源釋出日期",
         "metadataReviewedAt": "後設資料核查日期",
@@ -3808,7 +3807,8 @@
         "freshness": "已儲存的資料集快照。當前狀態和規格可能已發生變化。",
         "leadSponsor": "主要贊助方（主權AI指數）",
         "budget": "報告的專案預算",
-        "sovereignIndex": "CNAS主權AI指數"
+        "sovereignIndex": "CNAS主權AI指數",
+        "datasetFrontier": "Epoch AI Frontier 資料中心資料集"
       },
       "status": {
         "existing": "運營中",
@@ -3822,22 +3822,16 @@
       "sector": "行業",
       "attribution": "資料：Epoch AI GPU叢集",
       "chips": "晶片",
-      "cluster": {
-        "title": "{{count}}個資料中心",
-        "totalChips": "晶片總數",
-        "totalPower": "總電力",
-        "operational": "運營中",
-        "planned": "計劃中",
-        "moreDataCenters": "還有{{count}}個資料中心",
-        "sampledSites": "顯示{{count}}個站點的抽樣列表。"
-      },
       "sectors": {
         "private": "私營",
         "public": "公共",
         "publicPrivate": "公私合營"
       },
       "attributionSovereign": "資料來源：CNAS主權AI指數",
-      "attributionBoth": "資料：Epoch AI GPU叢集、CNAS主權AI指數"
+      "attributionBoth": "資料：Epoch AI GPU叢集、CNAS主權AI指數",
+      "attributionFrontier": "資料：Epoch AI Frontier 資料中心",
+      "attributionFrontierSovereign": "資料：Epoch AI Frontier 資料中心、CNAS主權AI指數",
+      "h100Equivalent": "H100 等效值（估算）"
     },
     "startupHub": {
       "tiers": {
@@ -4533,6 +4527,18 @@
       "sources": "來源標題",
       "countryLevel": "此標記未分配給任何單一組織。",
       "method": "語言模型從這些新聞標題及其摘要中識別出受害方和攻擊型別。標記位置為受害方所在國，而非具體地址。"
+    },
+    "allDataCenter": {
+      "title": "資料中心",
+      "unnamed": "未命名資料中心",
+      "operator": "運營商",
+      "country": "國家/地區",
+      "itPower": "IT功率",
+      "powerSource": "451 Research",
+      "noteOsm": "由OpenStreetMap志願者繪製。各國覆蓋範圍不均，此處的列表不表示內部執行的內容。",
+      "note451": "來自研究資料集的位置；無名稱。各國覆蓋範圍不均。",
+      "viewOnOsm": "在OpenStreetMap上檢視",
+      "dataset": "PNNL全球資料中心環境足跡資料集（CC BY 4.0）"
     }
   },
   "signals": {

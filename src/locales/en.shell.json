@@ -920,11 +920,6 @@
     "cyberThreat": {
       "title": "CYBER THREAT"
     },
-    "datacenter": {
-      "cluster": {
-        "title": "{{count}} Data Centers"
-      }
-    },
     "gpsJamming": {
       "title": "Satellite navigation interference"
     },

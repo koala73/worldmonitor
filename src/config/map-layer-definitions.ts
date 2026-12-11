@@ -70,7 +70,11 @@ export const LAYER_REGISTRY: Record<keyof MapLayers, LayerDefinition> = {
 
   cables:                   def('cables',                   '&#128268;', 'underseaCables',           'Undersea Cables'),
   pipelines:                def('pipelines',                '&#128738;', 'pipelines',                'Pipelines'),
-  datacenters:              def('datacenters',              '&#128421;', 'aiDataCenters',            'AI Data Centers'),
+  // AI campuses plus ~11,600 OpenStreetMap and 451 Research sites, all circles sized by power. The SVG and
+  // globe renderers paint DOM markers, so to stay within the overlay marker budget (#7112) they draw only the AI
+  // campuses; the WebGL map draws every site. Free tier only: the 451 Research data in it is licensed on that
+  // condition, so never give it a `premium` flag.
+  datacenters:              def('datacenters',              '&#128421;', 'aiDataCenters',            'Data Centers'),
   military:                 def('military',                 '&#9992;',   'militaryActivity',         'Military Activity'),
   aircraftEmergencies:       def('aircraftEmergencies',       '&#9888;',   'aircraftEmergencies',      'Aircraft Emergencies', ['svg', 'deck']),
   ais:                      def('ais',                      '&#128674;', 'shipTraffic',              'Ship Traffic'),
@@ -514,6 +518,11 @@ export const LAYER_SYNONYMS: Record<string, Array<keyof MapLayers>> = {
   bank: ['centralBanks', 'financialCenters'],
   stock: ['stockExchanges'],
   trade: ['tradeRoutes', 'waterways'],
+  osm: ['datacenters'],
+  openstreetmap: ['datacenters'],
+  pnnl: ['datacenters'],
+  datacenter: ['datacenters'],
+  datacentre: ['datacenters'],
   cloud: ['cloudRegions', 'datacenters'],
   ai: ['datacenters', 'aiLabs'],
   startup: ['startupHubs', 'accelerators'],

@@ -353,6 +353,11 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Credit Osinergmin SCOP daily retail-distributor price register (CL-Registro-precios-DMIN.csv); medians across distributors and USD/L conversions are derived values.',
     status: 'reviewed',
   },
+  'epoch.ai': {
+    license: 'CC-BY-4.0 (Epoch AI GPU Clusters and AI Data Centers downloads, README read 2026-12-11)',
+    attribution: 'Credit Epoch AI and link to https://epoch.ai/data/gpu-clusters (dc- rows) or https://epoch.ai/data/ai-data-centers (edc- rows); coordinates are geocoded from Epoch addresses with OpenStreetMap Nominatim.',
+    status: 'reviewed',
+  },
   'interactives.cnas.org': {
     license: 'All rights reserved (CNAS site footer and Sovereign AI Index methodology memo v2.0, read 2026-12-11; no open data licence); the AI datacenter layer stores only facts (project names, sites, accelerator counts, power, sponsors, budgets), cites the primary source CNAS lists for each row, and copies no CNAS prose',
     attribution: 'Credit the CNAS Sovereign AI Index and link to https://interactives.cnas.org/reports/sovereign-ai-index/; coordinates are geocoded from its location text.',
@@ -824,6 +829,18 @@ const PROVIDER_OVERRIDES = {
     provider: 'CFTC Commitments of Traders',
     license: 'U.S. government public data; endpoint terms apply',
     attribution: 'U.S. Commodity Futures Trading Commission (CFTC), Commitments of Traders.',
+    status: 'reviewed',
+  },
+  'qlever.dev': {
+    provider: 'OpenStreetMap (via QLever)',
+    license: 'ODbL 1.0; credit "© OpenStreetMap contributors" and link https://www.openstreetmap.org/copyright',
+    attribution: '© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). Data centre extract queried through the QLever OpenStreetMap planet endpoint.',
+    status: 'reviewed',
+  },
+  'zenodo.org': {
+    provider: 'PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)',
+    license: 'CC BY 4.0 (https://doi.org/10.5281/zenodo.23955405). Locations and IT power reprinted with permission of S&P Global on condition that they stay on the free tier',
+    attribution: 'Locations and IT power: 451 Research by S&P Global. Copyright © 2026 S&P Global and/or its Affiliates. All Rights Reserved. Reprinted with permission of S&P Global. Dataset: Chakraborty, PNNL, 2026.',
     status: 'reviewed',
   },
   'www.sciencebase.gov': {
@@ -1417,6 +1434,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // apex Google News host with its direct www. feed host for Arab News, Citi
   // Newsroom, CP24, CTV News, Haaretz, Jakarta Post and Kathimerini (terms
   // review unchanged).
+  // Data Centers layer: identify QLever (OpenStreetMap, ODbL) and the PNNL data-center dataset on Zenodo (451 Research by S&P Global, CC BY 4.0, free tier only).
   // PR #12165: add NOAA Space Weather Prediction Center (SWPC) for curated planetary K-index investigation discovery sensor.
   // PR #10998: identify the restricted-party feed on its release asset host.
   // 2026-12-11 (#12352): add EU FSF (webgate.ec.europa.eu), UK FCDO (sanctionslist.fcdo.gov.uk),
@@ -1425,7 +1443,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // 2026-12-11 (#12367): add IODA (api.ioda.inetintel.cc.gatech.edu) as the
   // country-reachability publisher; data-use terms unconfirmed, terms-review.
   // Its seeder is planned, not provisioned, so the row stays catalogActive: false.
-  sha256: '114456d159e8c04778bf2c7658e95b63b4c73646b359b2472300505ff0e98291',
+  sha256: '24288566498b59d079c41c5ebb3922885a23d16c01468498d878dbe815c670fc',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
@@ -1573,6 +1591,7 @@ const EXCLUDED_HOSTS = new Set([
   'search.yahoo.com',
   'tiles.openfreemap.org',
   'webcams.windy.com',
+  'doi.org',
   'openstreetmap.org',
   'www.openstreetmap.org',
   'protomaps.com',
