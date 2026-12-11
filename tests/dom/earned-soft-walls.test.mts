@@ -75,8 +75,13 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     const startBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
     expect(startBtn.getAttribute('data-lifecycle-selected-country')).toBe('JP');
     expect(startBtn.textContent).toBe(
-      'Start 7-day Pro Daily Brief for Japan (Free, auto-stops, no card)',
+      'Start 7-day Pro Daily Brief for Japan',
     );
+    // Price terms are a separate line under the button, tied to it for
+    // screen readers, not a parenthetical in the label.
+    const note = el.querySelector<HTMLElement>('.wm-lifecycle-cta-note')!;
+    expect(note.textContent).toBe('FreeNo card · stops by itself after 7 days');
+    expect(startBtn.getAttribute('aria-describedby')).toBe(note.id);
 
     const jpChip = el.querySelector<HTMLButtonElement>('[data-lifecycle-country="JP"]')!;
     expect(jpChip).not.toBeNull();
@@ -107,7 +112,7 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     const startBtn = el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!;
     expect(startBtn.getAttribute('data-lifecycle-selected-country')).toBe('US');
     expect(startBtn.textContent).toBe(
-      'Start 7-day Pro Daily Brief for United States (Free, auto-stops, no card)',
+      'Start 7-day Pro Daily Brief for United States',
     );
 
     const uaChip = el.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
@@ -116,9 +121,25 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
 
     expect(startBtn.getAttribute('data-lifecycle-selected-country')).toBe('UA');
     expect(startBtn.textContent).toBe(
-      'Start 7-day Pro Daily Brief for Ukraine (Free, auto-stops, no card)',
+      'Start 7-day Pro Daily Brief for Ukraine',
     );
     expect(deps.followCountry).toHaveBeenCalledWith('UA');
+    handle.close();
+  });
+
+  it.each([
+    ['a started trial', { ok: true as const, startedAt: 0, endsAt: Date.parse('2026-12-17T12:00:00Z'), pausedRealtimeAlerts: false }, true],
+    ['a terminal refusal', { ok: false as const, code: 'UNAUTHENTICATED' as const, message: 'Sign in again.', terminal: true }, true],
+    ['a retryable failure', { ok: false as const, code: 'UNKNOWN' as const, message: 'Try again.', terminal: false }, false],
+  ])('hides the trial price note after %s only when the offer is over', async (_label, result, hidden) => {
+    const deps = makeOverlayDeps({ startTrial: vi.fn(async () => result) });
+    const handle = mountSignupLifecycleOverlay({ mode: 'd0', emailVerified: true, recentCountryCode: 'JP', deps });
+    const el = document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)!;
+    const note = el.querySelector<HTMLElement>('.wm-lifecycle-cta-note')!;
+    expect(note.hidden).toBe(false);
+    el.querySelector<HTMLButtonElement>('[data-lifecycle-start-trial]')!.click();
+    await flush();
+    expect(note.hidden).toBe(hidden);
     handle.close();
   });
 
@@ -133,7 +154,8 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
 
     expect(isWorkspaceSavePillPresent()).toBe(true);
     const pill = document.getElementById(WORKSPACE_SAVE_PILL_ID)!;
-    expect(pill.textContent).toContain('Save this workspace across devices — Free account');
+    expect(pill.querySelector('.update-toast-title')?.firstChild?.textContent).toBe('Save this workspace across devices');
+    expect(pill.querySelector('.wm-workspace-save-tag')?.textContent).toBe('Free');
     expect(events).toEqual([{ event: 'soft-wall-shown', data: { trigger: 'workspace-save' } }]);
 
     pill.querySelector<HTMLButtonElement>('[data-soft-wall-action="cta"]')!.click();
@@ -282,6 +304,11 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     )!;
     const thirdBanner = sw3.element.querySelector('[data-soft-wall="country-brief-3rd"]')!;
     expect(thirdBanner).not.toBeNull();
+    expect(followCta.textContent).toBe('Follow');
+    expect(followCta.getAttribute('aria-label')).toBe('Follow Ukraine: weekly shifts by email, free');
+    const followBar = sw3.element.querySelector('[data-soft-wall="country-brief-follow"]')!;
+    expect(followBar.querySelector('.wm-follow-prompt-name')?.textContent).toBe('Ukraine');
+    expect(followBar.querySelector('.wm-follow-prompt-tag')?.textContent).toBe('Free');
 
     followCta.click();
     expect(openClerkAuth).toHaveBeenCalledWith(true);
