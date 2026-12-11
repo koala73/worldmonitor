@@ -212,6 +212,24 @@ describe('Search Console history', () => {
     assert.match(renderGscHistoryMarkdown(merged), /failed: the aiWebDaily request failed/);
   });
 
+  it('computes the monthly AI share only over days both series cover', () => {
+    const existing = mergeGscHistory(null, collected({
+      web: series([{ date: '2026-11-10', clicks: 5, impressions: 100, position: 8 }]),
+      webGenerativeAi: series([{ date: '2026-11-10', clicks: 1, impressions: 20 }], '2026-05-18', '2026-11-10'),
+    }), { updatedAt: '2026-11-11T00:00:00Z' });
+    // A week later web refreshes with new November days and the AI request fails.
+    const failed = { status: 'unavailable', reason: 'the aiWebDaily request failed: HTTP 500', startDate: '2026-05-18', endDate: '2026-11-17', rows: [] };
+    const merged = mergeGscHistory(existing, collected({
+      web: series([
+        { date: '2026-11-10', clicks: 5, impressions: 100, position: 8 },
+        { date: '2026-11-17', clicks: 5, impressions: 300, position: 8 },
+      ], '2025-07-18', '2026-11-17'),
+      webGenerativeAi: failed,
+    }), { updatedAt: '2026-11-18T00:00:00Z' });
+    // 20 AI impressions over 100 web impressions on 2026-11-10, not over 400.
+    assert.match(renderGscHistoryMarkdown(merged), /\| 2026-11 \| 2 \| 400 \| 10 \| [^|]+\| [^|]+\| 20 \| 1 \| 20\.0% \|/);
+  });
+
   it('fetches a stored month only once', async () => {
     const requested = [];
     const transport = {

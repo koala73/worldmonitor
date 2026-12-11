@@ -2405,7 +2405,7 @@ export function mergeGscHistory(existing, collected, { inventory = null, updated
  * threshold, so no row there means no impressions. Outside that range the
  * month is not measured.
  */
-function monthlyRollup(series, { from = null } = {}) {
+function monthlyRollup(series, { from = null, to = null } = {}) {
   const months = new Map();
   const refresh = series.lastRefresh;
   if (refresh.status === 'available') {
@@ -2418,6 +2418,7 @@ function monthlyRollup(series, { from = null } = {}) {
   }
   for (const row of series.rows) {
     if (from && row.date < from) continue;
+    if (to && row.date > to) continue;
     const month = row.date.slice(0, 7);
     if (!months.has(month)) months.set(month, { days: 0, clicks: 0, impressions: 0 });
     const entry = months.get(month);
@@ -2452,8 +2453,18 @@ export function renderGscHistoryMarkdown(history) {
   lines.push('| Month | Days | Web impressions | Web clicks | Non-brand impressions | Non-brand clicks | AI impressions | AI clicks | AI share of web impressions | Discover AI impressions |');
   lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
   const web = monthlyRollup(history.series.web);
-  // The AI share compares the same days: web from the AI start date only.
-  const webSinceAi = monthlyRollup(history.series.web, { from: GENERATIVE_AI_START_DATE });
+  // The AI share compares the same days: from the AI start date to the last
+  // date both series were measured through. A series whose last refresh
+  // failed counts as measured only through its last stored day.
+  const coveredThrough = (series) => (series.lastRefresh.status === 'available'
+    ? series.lastRefresh.endDate
+    : series.lastDate);
+  const webCovered = coveredThrough(history.series.web);
+  const aiCovered = coveredThrough(history.series.webGenerativeAi);
+  const commonEnd = webCovered && aiCovered ? (webCovered < aiCovered ? webCovered : aiCovered) : null;
+  const shareWindow = { from: GENERATIVE_AI_START_DATE, to: commonEnd ?? '0000-00-00' };
+  const webForShare = monthlyRollup(history.series.web, shareWindow);
+  const aiForShare = monthlyRollup(history.series.webGenerativeAi, shareWindow);
   const nonBrand = monthlyRollup(history.series.webNonBrand);
   const ai = monthlyRollup(history.series.webGenerativeAi);
   const discover = monthlyRollup(history.series.discoverGenerativeAi);
@@ -2465,12 +2476,13 @@ export function renderGscHistoryMarkdown(history) {
     const nb = nonBrand.get(month) ?? null;
     const a = month >= aiMonth ? (ai.get(month) ?? null) : null;
     const d = month >= aiMonth ? (discover.get(month) ?? null) : null;
-    const base = webSinceAi.get(month) ?? null;
-    const aiShare = a && base && base.impressions > 0 ? a.impressions / base.impressions : null;
+    const base = webForShare.get(month) ?? null;
+    const shared = month >= aiMonth ? (aiForShare.get(month) ?? null) : null;
+    const aiShare = shared && base && base.impressions > 0 ? shared.impressions / base.impressions : null;
     lines.push(`| ${month} | ${w?.days ?? 0} | ${number(w?.impressions ?? null)} | ${number(w?.clicks ?? null)} | ${number(nb?.impressions ?? null)} | ${number(nb?.clicks ?? null)} | ${number(a?.impressions ?? null)} | ${number(a?.clicks ?? null)} | ${percent(aiShare)} | ${number(d?.impressions ?? null)} |`);
   }
   lines.push('');
-  lines.push(`AI columns before ${aiMonth} read n/a because Google did not measure them, not because they were zero. The AI share divides by web impressions from ${GENERATIVE_AI_START_DATE} on, so both sides cover the same days.`);
+  lines.push(`AI columns before ${aiMonth} read n/a because Google did not measure them, not because they were zero. The AI share divides AI by web impressions over the same days: from ${GENERATIVE_AI_START_DATE} through ${commonEnd ?? 'n/a'}, the last date both series were measured through.`);
   lines.push('');
   lines.push('## Pages shown in AI features, by month');
   lines.push('');
