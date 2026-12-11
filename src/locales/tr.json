@@ -3842,7 +3842,9 @@
       "attributionFrontier": "Veri: Epoch AI Frontier Veri Merkezleri",
       "attributionFrontierClusters": "Veri: Epoch AI Frontier Veri Merkezleri, Epoch AI GPU Kümeleri",
       "attributionFrontierSovereign": "Veri: Epoch AI Frontier Veri Merkezleri, CNAS Sovereign AI Index",
-      "attributionAll": "Veri: Epoch AI Frontier Veri Merkezleri, Epoch AI GPU Kümeleri, CNAS Sovereign AI Index"
+      "attributionAll": "Veri: Epoch AI Frontier Veri Merkezleri, Epoch AI GPU Kümeleri, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EŞDEĞERLERİ (TAH.)",
+      "h100EquivalentShort": "H100e"
     },
     "startupHub": {
       "tiers": {

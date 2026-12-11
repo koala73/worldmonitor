@@ -276,6 +276,16 @@ describe('datacenter details', () => {
     expect(document.querySelector('.popup-attribution')?.textContent).toBe(en.popups.datacenter.attributionFrontier);
   });
 
+  it('shows the H100-equivalent estimate a campus is drawn by, since it has no chip count', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...frontier, h100Equivalent: 234_462 }, x: 10, y: 10 });
+    const stats = [...document.querySelectorAll('.popup-stat')].map((el) => el.textContent?.replace(/\s+/g, ' ').trim());
+    expect(stats).toContain(`${en.popups.datacenter.h100Equivalent} ~234K`);
+    expect(document.querySelector('.datacenter-details')?.textContent).toContain('~234,462');
+    popup.show({ type: 'datacenterCluster', data: { items: [{ ...frontier, h100Equivalent: 234_462 }, { ...frontier, id: 'edc-2' }], region: 'Indiana', country: 'United States of America' }, x: 10, y: 10 });
+    expect(document.querySelector('.cluster-item-detail')?.textContent).toContain(`~234K ${en.popups.datacenter.h100EquivalentShort}`);
+  });
+
   it.each([
     ['minimum', '≥4,000'], ['maximum', '≤4,000'], ['estimated', '~4,000'], [undefined, '4,000'],
   ] as const)('marks a %s chip count', async (chipCountBasis, shown) => {

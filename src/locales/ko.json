@@ -3813,7 +3813,9 @@
       "attributionFrontier": "데이터: Epoch AI Frontier Data Centers",
       "attributionFrontierClusters": "데이터: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
       "attributionFrontierSovereign": "데이터: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
-      "attributionAll": "데이터: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionAll": "데이터: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 등가 (추정)",
+      "h100EquivalentShort": "H100e"
     },
     "startupHub": {
       "tiers": {

@@ -11,6 +11,7 @@ vi.mock('globe.gl', () => ({ default: vi.fn() }));
 import { AI_DATA_CENTERS } from '@/config/ai-datacenters';
 import { MapComponent } from '@/components/Map';
 import type { AIDataCenter } from '@/types';
+import { drawsOnSvgMap } from '@/components/datacenter-popup-format';
 import { initTestI18n } from './helpers/i18n.mts';
 
 beforeAll(initTestI18n);
@@ -37,7 +38,7 @@ describe('SVG map datacenter marker', () => {
 
   it('leaves a marker that has its site to itself unshifted', () => {
     const lone = AI_DATA_CENTERS.find((dc) =>
-      (dc.chipCount || 0) >= 10000
+      drawsOnSvgMap(dc)
       && AI_DATA_CENTERS.filter((o) => o.lat === dc.lat && o.lon === dc.lon).length === 1)!;
     const marker = map().createDatacenterMarker(lone, [10, 20]);
     expect(marker.style.left).toBe('10px');

@@ -4,6 +4,13 @@ import type { AIDataCenter } from '@/types';
 // 1. Epoch AI GPU Clusters dataset (ids `dc-N`), https://epoch.ai/data/gpu-clusters,
 //    licensed under Creative Commons Attribution. Filtered for clusters with >1000 GPUs,
 //    Existing/Planned status, Confirmed/Likely certainty.
+// 2. CNAS Sovereign AI Index (ids `sai-*`, and `sovereignAiIndex: true` on Epoch rows it also lists),
+//    https://interactives.cnas.org/reports/sovereign-ai-index/. Government-backed compute of any size,
+//    so these rows can be below the Epoch 1000-GPU cut or have no published chip count. Only facts are
+//    taken (names, sites, counts, power, sponsors, budgets); sourceUrl points at the primary source
+//    CNAS cites. Programmes, funds and projects without a named site are left out. Coordinates were
+//    geocoded from the CNAS location text; Epoch rows CNAS also lists moved from region centroids to
+//    the named site. The index updates quarterly.
 // 3. Epoch AI Frontier Data Centers dataset (ids `edc-*`), https://epoch.ai/data/ai-data-centers,
 //    CC BY 4.0, read 2026-12-11. Whole campuses (mostly ~100 MW and up), not clusters. Only the
 //    campuses no `dc-N` or `sai-*` row already covers are added (83 of 101). powerMW is Epoch's
@@ -12,13 +19,6 @@ import type { AIDataCenter } from '@/types';
 //    Owners and users keep Epoch's likely/speculative tags. Coordinates are geocoded from Epoch's
 //    `Address` (plus codes decoded against the town); campuses with no usable address sit at
 //    their town or county.
-// 2. CNAS Sovereign AI Index (ids `sai-*`, and `sovereignAiIndex: true` on Epoch rows it also lists),
-//    https://interactives.cnas.org/reports/sovereign-ai-index/. Government-backed compute of any size,
-//    so these rows can be below the Epoch 1000-GPU cut or have no published chip count. Only facts are
-//    taken (names, sites, counts, power, sponsors, budgets); sourceUrl points at the primary source
-//    CNAS cites. Programmes, funds and projects without a named site are left out. Coordinates were
-//    geocoded from the CNAS location text; Epoch rows CNAS also lists moved from region centroids to
-//    the named site. The index updates quarterly.
 //
 // Epoch row coordinates: each `dc-N` row carries a locationPrecision.
 // - site: Epoch names a facility or street address (the GPU Clusters `Location`, or the

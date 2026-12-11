@@ -3771,7 +3771,7 @@
         "city": "僅城市",
         "region": "僅地區",
         "country": "僅國家",
-        "dataset": "Epoch AI GPU 叢集資料集",
+        "dataset": "Epoch AI GPU叢集資料集",
         "evidence": "佐證來源",
         "sourceDate": "來源釋出日期",
         "metadataReviewedAt": "後設資料核查日期",
@@ -3811,9 +3811,11 @@
       "attributionSovereign": "資料來源：CNAS主權AI指數",
       "attributionBoth": "資料：Epoch AI GPU叢集、CNAS主權AI指數",
       "attributionFrontier": "資料：Epoch AI Frontier 資料中心",
-      "attributionFrontierClusters": "資料：Epoch AI Frontier 資料中心、Epoch AI GPU 叢集",
-      "attributionFrontierSovereign": "資料：Epoch AI Frontier 資料中心、CNAS 主權 AI 指數",
-      "attributionAll": "資料：Epoch AI Frontier 資料中心、Epoch AI GPU 叢集、CNAS 主權 AI 指數"
+      "attributionFrontierClusters": "資料：Epoch AI Frontier 資料中心、Epoch AI GPU叢集",
+      "attributionFrontierSovereign": "資料：Epoch AI Frontier 資料中心、CNAS主權AI指數",
+      "attributionAll": "資料：Epoch AI Frontier 資料中心、Epoch AI GPU叢集、CNAS主權AI指數",
+      "h100Equivalent": "H100 等效值（估算）",
+      "h100EquivalentShort": "H100e"
     },
     "startupHub": {
       "tiers": {

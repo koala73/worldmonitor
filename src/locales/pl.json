@@ -3890,9 +3890,11 @@
       "attributionSovereign": "Dane: CNAS Sovereign AI Index",
       "attributionBoth": "Dane: Klastry GPU Epoch AI, CNAS Sovereign AI Index",
       "attributionFrontier": "Dane: Epoch AI Frontier Data Centers",
-      "attributionFrontierClusters": "Dane: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierClusters": "Dane: Epoch AI Frontier Data Centers, Klastry GPU Epoch AI",
       "attributionFrontierSovereign": "Dane: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
-      "attributionAll": "Dane: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionAll": "Dane: Epoch AI Frontier Data Centers, Klastry GPU Epoch AI, CNAS Sovereign AI Index",
+      "h100Equivalent": "EKWIWALENTY H100 (SZAC.)",
+      "h100EquivalentShort": "H100e"
     },
     "startupHub": {
       "tiers": {

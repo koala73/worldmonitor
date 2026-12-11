@@ -3850,6 +3850,8 @@
   "popups.datacenter.details.sourceDate": "Source publication date",
   "popups.datacenter.details.sovereignIndex": "CNAS Sovereign AI Index",
   "popups.datacenter.gpuChipCount": "GPU/CHIP COUNT",
+  "popups.datacenter.h100Equivalent": "H100 EQUIVALENTS (EST.)",
+  "popups.datacenter.h100EquivalentShort": "H100e",
   "popups.datacenter.power": "POWER",
   "popups.datacenter.sector": "SECTOR",
   "popups.datacenter.sectors.private": "Private",

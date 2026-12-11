@@ -3909,9 +3909,11 @@
       "attributionSovereign": "داده‌ها: CNAS Sovereign AI Index",
       "attributionBoth": "داده: Epoch AI GPU Clusters، CNAS Sovereign AI Index",
       "attributionFrontier": "داده: مراکز داده Epoch AI Frontier",
-      "attributionFrontierClusters": "داده: مراکز داده Epoch AI Frontier، خوشه‌های GPU Epoch AI",
-      "attributionFrontierSovereign": "داده: مراکز داده Epoch AI Frontier، شاخص هوش مصنوعی حاکمیتی CNAS",
-      "attributionAll": "داده: مراکز داده Epoch AI Frontier، خوشه‌های GPU Epoch AI، شاخص هوش مصنوعی حاکمیتی CNAS"
+      "attributionFrontierClusters": "داده: مراکز داده Epoch AI Frontier، Epoch AI GPU Clusters",
+      "attributionFrontierSovereign": "داده: مراکز داده Epoch AI Frontier، CNAS Sovereign AI Index",
+      "attributionAll": "داده: مراکز داده Epoch AI Frontier، Epoch AI GPU Clusters، CNAS Sovereign AI Index",
+      "h100Equivalent": "معادل H100 (تخمینی)",
+      "h100EquivalentShort": "H100e"
     },
     "startupHub": {
       "tiers": {

@@ -3909,9 +3909,11 @@
       "attributionSovereign": "Data: CNAS Sovereign AI Index",
       "attributionBoth": "Data: Makundi ya Epoch AI GPU, CNAS Sovereign AI Index",
       "attributionFrontier": "Data: Epoch AI Frontier Data Centers",
-      "attributionFrontierClusters": "Data: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierClusters": "Data: Epoch AI Frontier Data Centers, Makundi ya Epoch AI GPU",
       "attributionFrontierSovereign": "Data: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
-      "attributionAll": "Data: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionAll": "Data: Epoch AI Frontier Data Centers, Makundi ya Epoch AI GPU, CNAS Sovereign AI Index",
+      "h100Equivalent": "VIPIMO VYA H100 (TAKRIBAN)",
+      "h100EquivalentShort": "H100e"
     },
     "startupHub": {
       "tiers": {

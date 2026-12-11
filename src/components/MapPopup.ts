@@ -2959,6 +2959,12 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
             <span class="stat-label">${t('popups.datacenter.chipType')}</span>
             <span class="stat-value">${escapeHtml(dc.chipType || t('popups.unknown'))}</span>
           </div>
+          ${dc.chipCount == null && dc.h100Equivalent != null ? `
+          <div class="popup-stat">
+            <span class="stat-label">${t('popups.datacenter.h100Equivalent')}</span>
+            <span class="stat-value">${formatCompactChips(dc.h100Equivalent, '~')}</span>
+          </div>
+          ` : ''}
           ${dc.powerMW != null ? `
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.power')}</span>
@@ -2993,6 +2999,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <dl>
           ${row(label('owner'), dc.owner)}
           ${row(t('popups.datacenter.gpuChipCount'), dc.chipCount != null ? `${chipCountPrefix(dc)}${number(dc.chipCount)}` : unknown)}
+          ${dc.h100Equivalent != null ? row(t('popups.datacenter.h100Equivalent'), `~${number(dc.h100Equivalent)}`) : ''}
           ${row(t('popups.datacenter.chipType'), dc.chipType || unknown)}
           ${row(label('power'), dc.powerMW != null ? formatDatacenterPower(dc.powerMW, { precise: true }) : unknown)}
           ${row(label('powerBasis'), dc.powerBasis ? label(dc.powerBasis) : unknown)}
@@ -3030,7 +3037,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <span class="cluster-item-icon">${dc.status === 'planned' ? '🔨' : '🖥️'}</span>
         <div class="cluster-item-info">
           <span class="cluster-item-name">${escapeHtml(dc.name.slice(0, 40))}${dc.name.length > 40 ? '...' : ''}</span>
-          <span class="cluster-item-detail">${escapeHtml(dc.owner)}${dc.chipCount != null ? ` • ${formatCompactChips(dc.chipCount, chipCountPrefix(dc))} ${t('popups.datacenter.chips')}` : ''}</span>
+          <span class="cluster-item-detail">${escapeHtml(dc.owner)}${dc.chipCount != null ? ` • ${formatCompactChips(dc.chipCount, chipCountPrefix(dc))} ${t('popups.datacenter.chips')}` : dc.h100Equivalent != null ? ` • ${formatCompactChips(dc.h100Equivalent, '~')} ${t('popups.datacenter.h100EquivalentShort')}` : ''}</span>
         </div>
       </div>
     `).join('');

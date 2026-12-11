@@ -3909,9 +3909,11 @@
       "attributionSovereign": "Adatok: CNAS Sovereign AI Index",
       "attributionBoth": "Adatok: Epoch AI GPU fürtök, CNAS Sovereign AI Index",
       "attributionFrontier": "Adatok: Epoch AI Frontier Data Centers",
-      "attributionFrontierClusters": "Adatok: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierClusters": "Adatok: Epoch AI Frontier Data Centers, Epoch AI GPU fürtök",
       "attributionFrontierSovereign": "Adatok: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
-      "attributionAll": "Adatok: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionAll": "Adatok: Epoch AI Frontier Data Centers, Epoch AI GPU fürtök, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EGYENÉRTÉKESEK (BECSÜLT)",
+      "h100EquivalentShort": "H100e"
     },
     "startupHub": {
       "tiers": {

@@ -3861,9 +3861,11 @@
       "attributionSovereign": "Datos: Índice de IA Soberana CNAS",
       "attributionBoth": "Datos: Clústeres de GPU Epoch AI, Índice de IA Soberana CNAS",
       "attributionFrontier": "Datos: Epoch AI Frontier Data Centers",
-      "attributionFrontierClusters": "Datos: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
-      "attributionFrontierSovereign": "Datos: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
-      "attributionAll": "Datos: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionFrontierClusters": "Datos: Epoch AI Frontier Data Centers, Clústeres de GPU Epoch AI",
+      "attributionFrontierSovereign": "Datos: Epoch AI Frontier Data Centers, Índice de IA Soberana CNAS",
+      "attributionAll": "Datos: Epoch AI Frontier Data Centers, Clústeres de GPU Epoch AI, Índice de IA Soberana CNAS",
+      "h100Equivalent": "EQUIVALENTES H100 (EST.)",
+      "h100EquivalentShort": "H100e"
     },
     "startupHub": {
       "tiers": {

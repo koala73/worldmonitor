@@ -3939,6 +3939,8 @@
       },
       "gpuChipCount": "GPU/CHIP COUNT",
       "chipType": "CHIP TYPE",
+      "h100Equivalent": "H100 EQUIVALENTS (EST.)",
+      "h100EquivalentShort": "H100e",
       "power": "POWER",
       "sector": "SECTOR",
       "attribution": "Data: Epoch AI GPU Clusters",

@@ -3813,7 +3813,9 @@
       "attributionFrontier": "ข้อมูล: Epoch AI Frontier Data Centers",
       "attributionFrontierClusters": "ข้อมูล: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
       "attributionFrontierSovereign": "ข้อมูล: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
-      "attributionAll": "ข้อมูล: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionAll": "ข้อมูล: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "h100Equivalent": "เทียบเท่า H100 (ประมาณการ)",
+      "h100EquivalentShort": "H100e"
     },
     "startupHub": {
       "tiers": {

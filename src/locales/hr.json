@@ -3944,9 +3944,11 @@
       "attributionSovereign": "Podaci: CNAS Sovereign AI Index",
       "attributionBoth": "Podaci: Epoch AI GPU klasteri, CNAS Sovereign AI Index",
       "attributionFrontier": "Podaci: Epoch AI Frontier Data Centers",
-      "attributionFrontierClusters": "Podaci: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
+      "attributionFrontierClusters": "Podaci: Epoch AI Frontier Data Centers, Epoch AI GPU klasteri",
       "attributionFrontierSovereign": "Podaci: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
-      "attributionAll": "Podaci: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionAll": "Podaci: Epoch AI Frontier Data Centers, Epoch AI GPU klasteri, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EKVIVALENTI (PROC.)",
+      "h100EquivalentShort": "H100e"
     },
     "startupHub": {
       "tiers": {

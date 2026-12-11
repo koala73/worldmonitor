@@ -3842,7 +3842,9 @@
       "attributionFrontier": "Δεδομένα: Epoch AI Frontier Data Centers",
       "attributionFrontierClusters": "Δεδομένα: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters",
       "attributionFrontierSovereign": "Δεδομένα: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
-      "attributionAll": "Δεδομένα: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index"
+      "attributionAll": "Δεδομένα: Epoch AI Frontier Data Centers, Epoch AI GPU Clusters, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 ΙΣΟΔΥΝΑΜΑ (ΕΚΤ.)",
+      "h100EquivalentShort": "H100e"
     },
     "startupHub": {
       "tiers": {
