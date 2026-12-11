@@ -722,6 +722,7 @@
         "fires": "Toggle satellite fires",
         "weather": "Toggle weather overlay",
         "cyber": "Toggle cyber threats",
+        "cyberIncidents": "Toggle cyber incidents",
         "displacement": "Toggle displacement flows",
         "climate": "Toggle climate anomalies",
         "outages": "Toggle internet outages",
@@ -1532,6 +1533,7 @@
         "underseaCables": "Undersea Cables",
         "internetOutages": "Internet Disruptions",
         "cyberThreats": "Cyber Threats",
+        "cyberIncidents": "Cyber Incidents",
         "techEvents": "Tech Events",
         "naturalEvents": "Natural Events",
         "fires": "Fires",
@@ -1773,6 +1775,7 @@
           "geoDisplacement": "Refugee and displacement flow patterns",
           "militarySpaceports": "Rocket launch sites and space facilities",
           "infraCyberThreats": "Cyber attacks and security events",
+          "cyberIncidents": "Organizations and countries reported attacked in the last 7 days, placed on the victim's country. A language model reads the victim from news headlines and their summaries; each marker links its sources.",
           "mineralsFull": "Strategic mineral deposits and mining sites",
           "techCyberThreats": "Cyber attacks and security events",
           "techEvents": "Major tech conferences and events",
@@ -3732,6 +3735,21 @@
         "copyFailed": "Copy failed. Select the text to copy it."
       },
       "firstSeenNote": "This is the earliest available indicator date across feeds or World Monitor observations; it may differ from the listed source's date."
+    },
+    "cyberIncident": {
+      "countryTitle": "Reported cyberattacks in {{country}}",
+      "kinds": {
+        "breach": "Data breach",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS attack",
+        "intrusion": "Intrusion",
+        "other": "Cyberattack"
+      },
+      "firstReported": "First reported",
+      "lastReported": "Last reported",
+      "sources": "Source headlines",
+      "countryLevel": "No single organization is assigned to this marker.",
+      "method": "A language model read the victim and attack type from these headlines and their summaries. The marker is placed on the victim's country, not at an address."
     },
     "nuclear": {
       "types": {
@@ -5752,6 +5770,22 @@
           "0": "Cyber Threats map popups",
           "1": "country instability cyber contribution",
           "2": "Data freshness status"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cyber",
+        "purpose": "Marks each country where an organization was reported attacked in the last 7 days: data breaches, ransomware, DDoS attacks and intrusions. A marker is the victim, never the attacker.",
+        "source": "World Monitor news digest headlines classified as cyber. A language model names the victim, its country and the attack type, and each marker links the headlines it came from.",
+        "freshness": "Extracted every 30 minutes from the current news digest. An incident stays for 7 days after its last report.",
+        "confidence": "Good for which organizations and countries are in the news as victims. A report is kept only when the named victim appears in the headline or its summary.",
+        "limitations": {
+          "0": "A marker sits on the victim's country, offset so that several fit. Its position inside the country carries no meaning.",
+          "1": "Coverage follows the news feeds: an attack with no headline in the digest is not shown, and an unconfirmed claim stays until its window ends.",
+          "2": "A report that names no organization is shown as one country-level marker."
+        },
+        "related": {
+          "0": "Cyber Threats layer",
+          "1": "Cybersecurity news panel"
         }
       },
       "natural": {

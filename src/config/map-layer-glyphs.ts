@@ -54,6 +54,7 @@ export const DECK_POINT_LAYER_CATEGORY: Readonly<Record<string, keyof MapLayers>
   'canada-alerts-layer': 'canadaAlerts',
   'outages-layer': 'outages',
   'cyber-threats-layer': 'cyberThreats',
+  'cyber-incidents-layer': 'cyberIncidents',
   'natural-events-layer': 'natural',
   'earthquakes-layer': 'natural',
   'fires-layer': 'fires',

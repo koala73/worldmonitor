@@ -7,7 +7,7 @@
   "totalTolerancePct": 0.25,
   "totalToleranceBytes": 16384,
   "total": {
-    "raw": 166874
+    "raw": 166991
   },
   "chunks": {
     "agent-ref": {
@@ -43,7 +43,7 @@
       "files": 1
     },
     "main": {
-      "raw": 105210,
+      "raw": 105327,
       "files": 1
     },
     "safe-storage": {
@@ -73,11 +73,11 @@
   },
   "deferred": {
     "total": {
-      "raw": 1251713
+      "raw": 1268529
     },
     "chunks": {
       "App": {
-        "raw": 769161,
+        "raw": 785020,
         "files": 1
       },
       "ai-flow-settings": {
@@ -89,7 +89,7 @@
         "files": 1
       },
       "analytics": {
-        "raw": 59379,
+        "raw": 59399,
         "files": 1
       },
       "audience-profile": {
@@ -101,7 +101,7 @@
         "files": 1
       },
       "base": {
-        "raw": 2461,
+        "raw": 2484,
         "files": 1
       },
       "bootstrap": {
@@ -141,7 +141,7 @@
         "files": 1
       },
       "feeds-meta": {
-        "raw": 59533,
+        "raw": 59616,
         "files": 1
       },
       "geo-convergence-lazy": {
@@ -153,7 +153,7 @@
         "files": 1
       },
       "i18n": {
-        "raw": 59098,
+        "raw": 59180,
         "files": 1
       },
       "i18n-url": {
@@ -173,7 +173,7 @@
         "files": 1
       },
       "map-layer-definitions": {
-        "raw": 15545,
+        "raw": 16025,
         "files": 1
       },
       "markets": {
@@ -197,7 +197,7 @@
         "files": 1
       },
       "panels": {
-        "raw": 39714,
+        "raw": 39930,
         "files": 1
       },
       "persistent-cache": {
@@ -241,7 +241,7 @@
         "files": 1
       },
       "widget-store": {
-        "raw": 28486,
+        "raw": 28539,
         "files": 1
       }
     }

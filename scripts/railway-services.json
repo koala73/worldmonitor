@@ -768,7 +768,8 @@
       [
         "JAPAN_MOD_PROXY_URL",
         "PROXY_URL"
-      ]
+      ],
+      "OPENROUTER_API_KEY"
     ],
     "watchPatterns": [
       "scripts/_bundle-runner.mjs",
@@ -791,6 +792,11 @@
       "scripts/_tension-evidence.mjs",
       "scripts/_upstash-rest.mjs",
       "scripts/china-decision-alerts.mjs",
+      "scripts/data/country-centroid-clearance.json",
+      "scripts/data/country-centroids.json",
+      "scripts/lib/country-centroid.mjs",
+      "scripts/lib/llm-chain.cjs",
+      "scripts/lib/main-module.mjs",
       "scripts/cross-strait-activity/adapters.mjs",
       "scripts/cross-strait-activity/japan-x.mjs",
       "scripts/lib/x-post-budget.cjs",
@@ -833,6 +839,7 @@
       "scripts/seed-correlation.mjs",
       "scripts/seed-cross-source-signals.mjs",
       "scripts/seed-cross-strait-activity.mjs",
+      "scripts/seed-cyber-incidents.mjs",
       "scripts/seed-grid-disruption-clock.mjs",
       "scripts/seed-intelligence-findings.mjs",
       "scripts/seed-market-alert-ledger.mjs",
@@ -843,8 +850,10 @@
       "scripts/shared/compare-and-delete-script.cjs",
       "scripts/shared/correlation-findings-core.js",
       "scripts/shared/correlation-runtime-mode.js",
+      "scripts/shared/country-bboxes.json",
       "scripts/shared/country-mention.js",
       "scripts/shared/country-names.json",
+      "scripts/shared/digest-acceptance.mjs",
       "scripts/shared/entity-extraction-core.js",
       "scripts/shared/entity-registry.js",
       "scripts/shared/geo-distance.js",

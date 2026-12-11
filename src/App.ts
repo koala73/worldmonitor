@@ -4275,6 +4275,13 @@ export class App {
     );
 
     this.refreshScheduler.scheduleRefresh(
+      'cyberIncidents',
+      (signal) => this.dataLoader.loadCyberIncidents(signal),
+      REFRESH_INTERVALS.cyberIncidents,
+      () => this.state.mapLayers.cyberIncidents === true,
+    );
+
+    this.refreshScheduler.scheduleRefresh(
       'reservoirLevels',
       () => this.dataLoader.loadReservoirLevels(),
       REFRESH_INTERVALS.reservoirLevels,

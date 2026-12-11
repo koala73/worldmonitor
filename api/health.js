@@ -485,6 +485,9 @@ const STANDALONE_KEYS = {
   // panel and map layer through the on-demand bootstrap URL.
   crossBorderArrivals: BOOTSTRAP_CACHE_KEYS.crossBorderArrivals,
   gridDisruptionClock: BOOTSTRAP_CACHE_KEYS.gridDisruptionClock,
+  // Seeded by seed-cyber-incidents (#12333); read by the Cyber Incidents map
+  // layer through the on-demand bootstrap URL.
+  cyberIncidents: BOOTSTRAP_CACHE_KEYS.cyberIncidents,
   canadaAlertsAbSource: 'alerts:canada:alberta-aea:v1',
   canadaAlertsBcSource: 'alerts:canada:bc-evacuation:v1',
   canadaAlertsSkSource: 'alerts:canada:saskalert:v1',
@@ -967,6 +970,14 @@ const SEED_META = {
     key: 'seed-meta:maritime:ukmto-incidents', maxStaleMin: 75,
     activationKey: 'seed-activated:maritime:ukmto-incidents',
     cutover: { mode: 'activation-marker', fromKey: null, issue: 9831, activationKey: 'seed-activated:maritime:ukmto-incidents' },
+  },
+  // scripts/seed-cyber-incidents.mjs runs every 30min in seed-bundle-derived-signals;
+  // 90min = 3x the interval. The seeder publishes nothing when every LLM
+  // extraction call fails, so a dead extraction reads STALE_SEED here.
+  cyberIncidents: {
+    key: 'seed-meta:cyber:incidents', maxStaleMin: 90,
+    activationKey: 'seed-activated:cyber:incidents',
+    cutover: { mode: 'activation-marker', fromKey: null, issue: 12333, activationKey: 'seed-activated:cyber:incidents' },
   },
   // scripts/seed-conflict-intel.mjs cron runs every 15min, while HAPI is gated
   // to one bulk refresh every 2h. Bounded above by
@@ -3276,6 +3287,7 @@ const ON_DEMAND_KEYS = new Set([
   'globalTendersDominicanRepublicDgcp',
   'globalTendersMalaysiaMyprocurement',
   'ukmtoIncidents',
+  'cyberIncidents',
   'hormuzMonitor',
   'openDataChokepoints',
   // Deployment-order bridge: Vercel can ship this reader before Railway's
@@ -3541,6 +3553,7 @@ const ACTIVATION_MARKERS = {
   globalTendersDominicanRepublicDgcp: SEED_META.globalTendersDominicanRepublicDgcp.activationKey,
   globalTendersMalaysiaMyprocurement: SEED_META.globalTendersMalaysiaMyprocurement.activationKey,
   ukmtoIncidents: 'seed-activated:maritime:ukmto-incidents',
+  cyberIncidents: SEED_META.cyberIncidents.activationKey,
   hormuzMonitor: SEED_META.hormuzMonitor.activationKey,
   openDataChokepoints: SEED_META.openDataChokepoints.activationKey,
   chinaCoverage: 'seed-activated:health:china-coverage',
@@ -4060,6 +4073,8 @@ const ZERO_RECORD_DATA_OK_KEYS = new Set([
   'mediaFraming',
   'fuelShortages',
   'ukmtoIncidents',
+  // A week with no reported attack publishes {incidents: []} (zeroIsValid).
+  'cyberIncidents',
   ...EMPTY_DATA_OK_KEYS,
   'sanctionsChanges',
   'forecastArchive',

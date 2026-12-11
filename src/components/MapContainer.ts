@@ -7,6 +7,7 @@
 import { isMobileDevice } from '@/utils';
 import { capEarthquakesForMobile, capIranEventsForMobile } from '@/config/map-density-caps';
 import type { UkmtoMapIncident } from '../../shared/ukmto-incidents';
+import type { CyberIncident } from '../../shared/cyber-incidents';
 import type { ListUkmtoIncidentsResponse } from '@/generated/client/worldmonitor/maritime/v1/service_client';
 import './ukmto-incidents.css';
 import '../styles/reservoir-levels.css';
@@ -320,6 +321,7 @@ export class MapContainer {
   private cachedSatellites: SatellitePosition[] | null = null;
   private cachedDiseaseOutbreaks: DiseaseOutbreakItem[] | null = null;
   private cachedCyberThreats: CyberThreat[] | null = null;
+  private cachedCyberIncidents: CyberIncident[] | null = null;
   private cachedIranEvents: IranEvent[] | null = null;
   private cachedNewsLocations: NewsLocationMarker[] | null = null;
   private cachedPositiveEvents: PositiveGeoEvent[] | null = null;
@@ -982,6 +984,7 @@ export class MapContainer {
     if (this.cachedSatellites) this.setSatellites(this.cachedSatellites);
     if (this.cachedDiseaseOutbreaks) this.setDiseaseOutbreaks(this.cachedDiseaseOutbreaks);
     if (this.cachedCyberThreats) this.setCyberThreats(this.cachedCyberThreats);
+    if (this.cachedCyberIncidents) this.setCyberIncidents(this.cachedCyberIncidents);
     if (this.cachedIranEvents) this.setIranEvents(this.cachedIranEvents);
     if (this.cachedNewsLocations) this.setNewsLocations(this.cachedNewsLocations);
     if (this.cachedPositiveEvents) this.setPositiveEvents(this.cachedPositiveEvents);
@@ -1590,6 +1593,13 @@ export class MapContainer {
     this.cachedDiseaseOutbreaks = outbreaks;
     if (this.useGlobe) return; // TODO: add globe support for disease outbreaks layer
     if (this.useDeckGL) this.deckGLMap?.setDiseaseOutbreaks(outbreaks);
+  }
+
+  /** Drawn by DeckGL and the globe; the SVG fallback has no renderer for this layer. */
+  public setCyberIncidents(incidents: CyberIncident[]): void {
+    this.cachedCyberIncidents = incidents;
+    if (this.useGlobe) this.globeMap?.setCyberIncidents(incidents);
+    else if (this.useDeckGL) this.deckGLMap?.setCyberIncidents(incidents);
   }
 
   public setCyberThreats(threats: CyberThreat[]): void {
@@ -2361,6 +2371,7 @@ export class MapContainer {
     this.cachedSatellites = null;
     this.cachedDiseaseOutbreaks = null;
     this.cachedCyberThreats = null;
+    this.cachedCyberIncidents = null;
     this.cachedIranEvents = null;
     this.cachedNewsLocations = null;
     this.cachedPositiveEvents = null;

@@ -1485,6 +1485,7 @@ export class DataLoaderManager implements AppModule {
     if (SITE_VARIANT !== 'happy' && (shouldLoad('sanctions-pressure') || this.ctx.mapLayers.sanctions)) {
       tasks.push({ name: 'sanctions', task: () => runGuarded('sanctions', () => this.loadSanctionsPressure()) });
     }
+    if (this.ctx.mapLayers.cyberIncidents) tasks.push({ name: 'cyberIncidents', task: () => runGuarded('cyberIncidents', () => this.loadCyberIncidents()) });
     if (this.ctx.mapLayers.no2Activity) tasks.push({ name: 'no2Activity', task: () => runGuarded('no2Activity', () => this.loadNo2Activity()) });
     if (this.ctx.mapLayers.reservoirLevels || (this.ctx.panelSettings['reservoir-levels']?.enabled && shouldLoad('reservoir-levels'))) {
       tasks.push({ name: 'reservoirLevels', task: () => runGuarded('reservoirLevels', () => this.loadReservoirLevels()) });
@@ -1599,6 +1600,9 @@ export class DataLoaderManager implements AppModule {
           break;
         case 'cyberThreats':
           await this.loadCyberThreats();
+          break;
+        case 'cyberIncidents':
+          await this.loadCyberIncidents();
           break;
         case 'ais':
           await Promise.allSettled([this.loadAisSignals(), this.loadUkmtoIncidents()]);
@@ -5859,6 +5863,26 @@ export class DataLoaderManager implements AppModule {
       if (this.ctx.isDestroyed) return;
       this.callPanel('reservoir-levels', 'setResult', { ok: false, snapshot: null });
       this.ctx.map?.setLayerReady('reservoirLevels', false);
+    }
+  }
+
+  /**
+   * Opt-in layer read from its own on-demand bootstrap key. A week with no
+   * reported attack is a valid empty snapshot; null means nothing valid has
+   * been read, and the markers already drawn stay.
+   */
+  async loadCyberIncidents(signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
+    try {
+      const { fetchCyberIncidents } = await import('@/services/cyber-incidents');
+      const incidents = await fetchCyberIncidents(signal);
+      if (this.ctx.isDestroyed || signal?.aborted) return;
+      if (incidents) this.ctx.map?.setCyberIncidents(incidents);
+      this.ctx.map?.setLayerReady('cyberIncidents', (incidents?.length ?? 0) > 0);
+    } catch (error) {
+      console.error('[App] Cyber incidents load failed:', error);
+      if (this.ctx.isDestroyed) return;
+      this.ctx.map?.setLayerReady('cyberIncidents', false);
     }
   }
 

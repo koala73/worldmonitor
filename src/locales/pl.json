@@ -616,7 +616,8 @@
         "outages": "Przełącz awarie internetu",
         "tradeRoutes": "Przełącz szlaki handlowe",
         "canadaRoads": "Przełącz warstwę dróg w Kanadzie",
-        "canadaAlerts": "Przełącz warstwę prowincjonalnych alertów kryzysowych Kanady"
+        "canadaAlerts": "Przełącz warstwę prowincjonalnych alertów kryzysowych Kanady",
+        "cyberIncidents": "Przełącz incydenty cybernetyczne"
       },
       "view": {
         "dark": "Przełącz na tryb ciemny",
@@ -1111,7 +1112,8 @@
         "fuelShortages": "Niedobory paliwa",
         "liveTankers": "Bieżące pozycje tankowców",
         "hormuzBypass": "Obejście Ormuzu STS",
-        "aiLabs": "Laboratoria Badań AI"
+        "aiLabs": "Laboratoria Badań AI",
+        "cyberIncidents": "Incydenty cybernetyczne"
       },
       "layersTitle": "Warstwy",
       "layerSearch": "Szukaj warstw...",
@@ -1328,7 +1330,8 @@
           "notamAirspace": "Tymczasowe ograniczenia lotów oraz strefy ograniczone, niebezpieczne i zakazane z NOTAM-ów FAA, obowiązujące obecnie lub rozpoczynające się w ciągu 24 godzin",
           "no2Activity": "Kierunek aktywności NO2 z Sentinel-5P dla 167 krajów i 32 klastrów przemysłowych: ostatnie 56-dniowe okno względem tych samych dat w poprzednich latach, po 10% strefie martwej. Zawiera zmodyfikowane dane Copernicus Sentinel.",
           "reservoirLevels": "Poziom lustra wody w strategicznych zbiornikach i jeziorach z satelitarnego lidaru NASA ICESat-2 w porównaniu ze zwykłym poziomem dla danego miesiąca. NASA publikuje każdy przelot około dwóch miesięcy po pomiarze.",
-          "techAILabs": "Korporacyjne, uniwersyteckie, rządowe i pozarządowe laboratoria badań AI"
+          "techAILabs": "Korporacyjne, uniwersyteckie, rządowe i pozarządowe laboratoria badań AI",
+          "cyberIncidents": "Organizacje i kraje zgłoszone jako zaatakowane w ciągu ostatnich 7 dni, umieszczone w kraju ofiary. Model języka odczytuje ofiarę z nagłówków wiadomości i ich streszczeń; każdy znacznik łączy się z jego źródłami."
         },
         "notes": {
           "timeAffects": "Wpływ na: Trzęsienia ziemi, Pogoda, Protesty, Przestoje"
@@ -4586,6 +4589,21 @@
       "parent": "PODMIOT NADRZĘDNY",
       "focusAreas": "OBSZARY ZAINTERESOWANIA",
       "labsCount": "{{count}} LABORATORIA"
+    },
+    "cyberIncident": {
+      "countryTitle": "Zgłoszone ataki cybernetyczne w {{country}}",
+      "kinds": {
+        "breach": "Wyciek danych",
+        "ransomware": "Ransomware",
+        "ddos": "Atak DDoS",
+        "intrusion": "Włamanie",
+        "other": "Atak cybernetyczny"
+      },
+      "firstReported": "Pierwsze zgłoszenie",
+      "lastReported": "Ostatnie zgłoszenie",
+      "sources": "Nagłówki źródłowe",
+      "countryLevel": "Do tego znacznika nie przypisano żadnej konkretnej organizacji.",
+      "method": "Model języka odczytał ofiarę i typ ataku z tych nagłówków i ich streszczeń. Znacznik jest umieszczony w kraju ofiary, a nie pod konkretnym adresem."
     }
   },
   "signals": {
@@ -5331,6 +5349,22 @@
           "0": "Zdarzenia naturalne",
           "1": "Ostrzeżenia pogodowe",
           "2": "Anomalie klimatyczne"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cyberzagrożenia",
+        "purpose": "Oznacza każdy kraj, gdzie zgłoszono atak na organizację w ciągu ostatnich 7 dni: wycieki danych, ransomware, ataki DDoS i włamania. Znacznik to ofiara, nigdy atakujący.",
+        "source": "Nagłówki biuletynu wiadomości World Monitor zaklasyfikowane jako cyber. Model językowy identyfikuje ofiarę, jej kraj i typ ataku, a każdy znacznik prowadzi do nagłówków, z których pochodzi.",
+        "freshness": "Wyodrębniane co 30 minut z bieżącego biuletynu wiadomości. Incydent pozostaje przez 7 dni od ostatniego zgłoszenia.",
+        "confidence": "Dobrze nadaje się do identyfikacji organizacji i krajów, które pojawiają się w wiadomościach jako ofiary. Zgłoszenie jest zachowywane tylko wtedy, gdy wskazana ofiara pojawia się w nagłówku lub jego streszczeniu.",
+        "limitations": {
+          "0": "Znacznik znajduje się w kraju ofiary, przesunięty tak, aby zmieściło się ich kilka. Jego pozycja wewnątrz kraju nie ma znaczenia.",
+          "1": "Zakres zależy od źródeł wiadomości: atak bez nagłówka w biuletynie nie jest wyświetlany, a niepotwierdzone twierdzenie pozostaje do końca swojego okresu.",
+          "2": "Zgłoszenie, które nie wskazuje organizacji, jest wyświetlane jako jeden znacznik na poziomie kraju."
+        },
+        "related": {
+          "0": "warstwa Zagrożenia cybernetyczne",
+          "1": "Panel wiadomości Cyberbezpieczeństwo"
         }
       }
     },

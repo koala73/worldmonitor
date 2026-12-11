@@ -8,6 +8,10 @@ World Monitor 的所有重要变更均记录于此。通过 [RSS](https://www.wo
 
 <Update label="Unreleased" description="Unreleased">
 
+### 新增
+
+- **网络事件地图图层**（#12333）：标出过去 7 天内有机构被报道遭受攻击的每个国家，显示受害方、攻击类型（数据泄露、勒索软件、DDoS、入侵）、日期以及来源标题链接。一个 seeder 每 30 分钟从新闻摘要的网络类标题中读取受害方。未点名任何机构的报道显示为一个国家级标记。该图层默认关闭，在 2D WebGL 地图和 3D 地球上绘制。[方法](https://www.worldmonitor.app/docs/zh/data-sources#网络事件图层)。
+
 ### 安全
 
 - **Linux 桌面版现在在 WebKit 的 bubblewrap 沙箱中运行网页内容**（#12229）。此前 AppImage 和其他 Linux 版本从未启用该沙箱，WebKit 漏洞可以获得用户的全部权限。现在只要 bubblewrap 能创建所需的命名空间，应用就会启用沙箱；否则照旧运行，并在 `desktop.log` 中记录原因。设置 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` 可保持关闭。

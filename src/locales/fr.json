@@ -614,7 +614,8 @@
         "outages": "Basculer les pannes internet",
         "tradeRoutes": "Basculer les routes commerciales",
         "canadaRoads": "Afficher/masquer la couche des routes du Canada",
-        "canadaAlerts": "Afficher/masquer la couche des alertes d’urgence provinciales du Canada"
+        "canadaAlerts": "Afficher/masquer la couche des alertes d’urgence provinciales du Canada",
+        "cyberIncidents": "Afficher/masquer les incidents cyber"
       },
       "view": {
         "dark": "Passer en mode sombre",
@@ -1265,7 +1266,8 @@
         "fuelShortages": "Pénuries de carburant",
         "liveTankers": "Positions des pétroliers en direct",
         "hormuzBypass": "Contournement d’Ormuz STS",
-        "aiLabs": "Laboratoires de recherche en IA"
+        "aiLabs": "Laboratoires de recherche en IA",
+        "cyberIncidents": "Incidents cyber"
       },
       "tooltip": {
         "earthquake": "Tremblement de terre",
@@ -1469,7 +1471,8 @@
           "notamAirspace": "Restrictions de vol temporaires et espaces aériens restreints, dangereux et interdits selon les NOTAMs de la FAA, en vigueur maintenant ou à partir des 24 prochaines heures",
           "no2Activity": "Direction de l’activité NO2 de Sentinel-5P pour 167 pays et 32 pôles industriels : la dernière fenêtre de 56 jours comparée aux mêmes dates des années précédentes, après une bande morte de 10 %. Contient des données Copernicus Sentinel modifiées.",
           "reservoirLevels": "Niveau de la surface de l’eau des réservoirs et lacs stratégiques mesuré par le lidar satellite ICESat-2 de la NASA, comparé au niveau habituel du mois. La NASA publie chaque passage environ deux mois après la mesure.",
-          "techAILabs": "Laboratoires de recherche en IA des secteurs privé, universitaire, gouvernemental et à but non lucratif"
+          "techAILabs": "Laboratoires de recherche en IA des secteurs privé, universitaire, gouvernemental et à but non lucratif",
+          "cyberIncidents": "Organisations et pays signalés comme victimes d'attaques au cours des 7 derniers jours, placés sur le pays de la victime. Un modèle de langage extrait la victime des titres de presse et leurs résumés ; chaque marqueur renvoie à ses sources."
         },
         "notes": {
           "timeAffects": "Affecte : tremblements de terre, conditions météorologiques, manifestations, pannes"
@@ -4556,6 +4559,21 @@
       "parent": "PARENT",
       "focusAreas": "DOMAINES DE FOCUS",
       "labsCount": "{{count}} LABORATOIRES"
+    },
+    "cyberIncident": {
+      "countryTitle": "Cyberattaques signalées en {{country}}",
+      "kinds": {
+        "breach": "Fuite de données",
+        "ransomware": "Rançongiciel",
+        "ddos": "Attaque DDoS",
+        "intrusion": "Intrusion",
+        "other": "Cyberattaque"
+      },
+      "firstReported": "Premier signalement",
+      "lastReported": "Dernier signalement",
+      "sources": "Titres des sources",
+      "countryLevel": "Aucune organisation spécifique n'est assignée à ce marqueur.",
+      "method": "Un modèle de langage a extrait la victime et le type d'attaque de ces titres et leurs résumés. Le marqueur est placé sur le pays de la victime, non à une adresse."
     }
   },
   "signals": {
@@ -5301,6 +5319,22 @@
           "0": "Couche Événements naturels",
           "1": "Couche Alertes météo",
           "2": "Couche Anomalies climatiques"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Cybermenaces",
+        "purpose": "Marque chaque pays où une organisation a été signalée comme attaquée au cours des 7 derniers jours : fuites de données, rançongiciels, attaques DDoS et intrusions. Un marqueur représente la victime, jamais l'attaquant.",
+        "source": "Titres du digest d'actualités World Monitor classés cyber. Un modèle de langage identifie la victime, son pays et le type d'attaque, et chaque marqueur renvoie aux titres dont il est issu.",
+        "freshness": "Extrait toutes les 30 minutes du digest d'actualités en cours. Un incident reste affiché pendant 7 jours après son dernier signalement.",
+        "confidence": "Bon pour identifier les organisations et les pays signalés comme victimes dans l'actualité. Un signalement est conservé uniquement quand la victime nommée apparaît dans le titre ou son résumé.",
+        "limitations": {
+          "0": "Un marqueur est placé sur le pays de la victime, décalé pour que plusieurs tiennent ensemble. Sa position à l'intérieur du pays n'a aucune signification.",
+          "1": "La couverture suit les flux d'actualités : une attaque sans titre dans le digest n'est pas affichée, et une allégation non confirmée reste jusqu'à la fin de sa période.",
+          "2": "Un signalement qui ne nomme aucune organisation s'affiche sous la forme d'un marqueur au niveau du pays."
+        },
+        "related": {
+          "0": "Couche Menaces cyber",
+          "1": "Panneau d'actualités Cybersécurité"
         }
       }
     },

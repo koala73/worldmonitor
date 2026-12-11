@@ -193,7 +193,8 @@
         "outages": "Alternar interrupções de internet",
         "tradeRoutes": "Alternar rotas comerciais",
         "canadaRoads": "Alternar camada de estradas do Canadá",
-        "canadaAlerts": "Alternar camada de alertas de emergência provinciais do Canadá"
+        "canadaAlerts": "Alternar camada de alertas de emergência provinciais do Canadá",
+        "cyberIncidents": "Alternar incidentes cibernéticos"
       },
       "view": {
         "dark": "Mudar para modo escuro",
@@ -565,7 +566,8 @@
         "fuelShortages": "Escassez de combustível",
         "liveTankers": "Posições de navios-tanque em tempo real",
         "hormuzBypass": "Desvio de Ormuz STS",
-        "aiLabs": "Laboratórios de Pesquisa em IA"
+        "aiLabs": "Laboratórios de Pesquisa em IA",
+        "cyberIncidents": "Incidentes cibernéticos"
       },
       "layersTitle": "Camadas",
       "layerSearch": "Pesquisar camadas...",
@@ -776,7 +778,8 @@
           "notamAirspace": "Restrições temporárias de voo e espaço aéreo restrito, perigoso e proibido dos NOTAMs da FAA, em vigência agora ou começando nas próximas 24 horas",
           "no2Activity": "Direção da atividade de NO2 do Sentinel-5P para 167 países e 32 polos industriais: a janela mais recente de 56 dias comparada com as mesmas datas de anos anteriores, após uma banda morta de 10%. Contém dados Copernicus Sentinel modificados.",
           "reservoirLevels": "Nível da superfície da água de reservatórios e lagos estratégicos pelo lidar de satélite ICESat-2 da NASA, comparado com o nível habitual do mês. A NASA publica cada passagem cerca de dois meses após a medição.",
-          "techAILabs": "Laboratórios de pesquisa em IA corporativos, universitários, governamentais e sem fins lucrativos"
+          "techAILabs": "Laboratórios de pesquisa em IA corporativos, universitários, governamentais e sem fins lucrativos",
+          "cyberIncidents": "Organizações e países reportados como atacados nos últimos 7 dias, posicionados no país da vítima. Um modelo de linguagem extrai a vítima das manchetes e resumos de notícias; cada marcador vincula suas fontes."
         },
         "notes": {
           "timeAffects": "Afeta: terremotos, clima, protestos, interrupções"
@@ -4135,6 +4138,21 @@
       "parent": "ENTIDADE-MÃE",
       "focusAreas": "ÁREAS DE FOCO",
       "labsCount": "{{count}} LABORATÓRIOS"
+    },
+    "cyberIncident": {
+      "countryTitle": "Ataques cibernéticos reportados em {{country}}",
+      "kinds": {
+        "breach": "Vazamento de dados",
+        "ransomware": "Ransomware",
+        "ddos": "Ataque DDoS",
+        "intrusion": "Intrusão",
+        "other": "Ataque cibernético"
+      },
+      "firstReported": "Primeiro relato",
+      "lastReported": "Último relato",
+      "sources": "Títulos de fontes",
+      "countryLevel": "Nenhuma organização individual é atribuída a este marcador.",
+      "method": "Um modelo de linguagem extraiu a vítima e o tipo de ataque dessas manchetes e seus resumos. O marcador é posicionado no país da vítima, não em um endereço."
     }
   },
   "signals": {
@@ -5301,6 +5319,22 @@
           "0": "Camada Eventos naturais",
           "1": "Camada Alertas meteorológicos",
           "2": "Camada Anomalias climáticas"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Ciberameaças",
+        "purpose": "Marca cada país onde uma organização foi reportada como atacada nos últimos 7 dias: vazamentos de dados, ransomware, ataques DDoS e intrusões. Um marcador é a vítima, nunca o atacante.",
+        "source": "Títulos do resumo de notícias World Monitor classificados como cibernéticos. Um modelo de linguagem identifica a vítima, seu país e o tipo de ataque, e cada marcador leva aos títulos de que proveio.",
+        "freshness": "Extraído a cada 30 minutos do resumo de notícias atual. Um incidente permanece por 7 dias após seu último relato.",
+        "confidence": "Bom para identificar quais organizações e países estão nas notícias como vítimas. Um relato é mantido apenas quando a vítima citada aparece no título ou em seu resumo.",
+        "limitations": {
+          "0": "Um marcador fica no país da vítima, deslocado para que vários caibam. Sua posição dentro do país não tem significado.",
+          "1": "A cobertura segue os feeds de notícias: um ataque sem título no resumo não é exibido, e uma alegação não confirmada permanece até seu período terminar.",
+          "2": "Um relato que não cita uma organização é exibido como um único marcador em nível de país."
+        },
+        "related": {
+          "0": "Camada Ameaças cibernéticas",
+          "1": "Painel de notícias de cibersegurança"
         }
       }
     },

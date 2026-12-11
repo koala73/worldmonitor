@@ -348,6 +348,8 @@ describe('generateWhyMatters', () => {
     assert.ok(llm.calls[0]);
     assert.deepEqual(llm.calls[0].opts.allowedProviders, ['openrouter']);
     assert.deepEqual(llm.calls[0].opts.modelOverrides, { openrouter: 'google/gemini-3.5-flash-lite' });
+    // Rides out a container egress outage (2026-12-11: three 30-70 s bursts).
+    assert.deepEqual(llm.calls[0].opts.networkRetryDelaysMs, [2_000, 8_000, 20_000, 30_000, 30_000]);
   });
 
   it('caches shared story-hash across users (no per-user key)', async () => {
@@ -1468,6 +1470,7 @@ describe('generateDigestProsePublic — public cache shared across users', () =>
     const keys = [...cache.store.keys()];
     assert.deepEqual(llm.calls[0].opts.modelOverrides, { openrouter: 'google/gemini-3.5-flash-lite' });
     assert.ok(keys.some((k) => k.startsWith('brief:llm:digest:v9:')), 'v9 prefix used');
+    assert.deepEqual(llm.calls[0].opts.networkRetryDelaysMs, [2_000, 8_000, 20_000, 30_000, 30_000]);
     assert.ok(!keys.some((k) => k.startsWith('brief:llm:digest:v8:')), 'no v8 writes (bumped for the gemini-3.5-flash-lite move — #4944)');
     assert.ok(!keys.some((k) => k.startsWith('brief:llm:digest:v7:')), 'no v7 writes (bumped for anti-stitching prompt — May 2026)');
     assert.ok(!keys.some((k) => k.startsWith('brief:llm:digest:v6:')), 'no v6 writes (bumped for category persistence — PR #3751)');
@@ -1607,6 +1610,7 @@ describe('generateStoryDescription', () => {
     assert.equal(setCalls[0].value, good);
     assert.match(setCalls[0].key, /^brief:llm:description:v4:/);
     assert.deepEqual(llm.calls[0].opts.modelOverrides, { openrouter: 'google/gemini-3.5-flash-lite' });
+    assert.deepEqual(llm.calls[0].opts.networkRetryDelaysMs, [2_000, 8_000, 20_000, 30_000, 30_000]);
   });
 });
 

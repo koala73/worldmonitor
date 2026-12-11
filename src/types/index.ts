@@ -729,6 +729,8 @@ export interface MapLayers {
   waterways: boolean;
   outages: boolean;
   cyberThreats: boolean;
+  /** Organisations and countries reported attacked in the last 7 days, placed on the victim's country. */
+  cyberIncidents?: boolean;
   datacenters: boolean;
   protests: boolean;
   flights: boolean;

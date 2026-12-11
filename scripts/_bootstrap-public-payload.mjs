@@ -27,7 +27,50 @@ export function restoreWildfireBootstrapMetadata(value, seed) {
   };
 }
 
+/** Same order as KIND_PRECEDENCE in scripts/seed-cyber-incidents.mjs. */
+export const CYBER_KIND_PRECEDENCE = ['ransomware', 'breach', 'ddos', 'intrusion', 'other'];
+
+/**
+ * Cyber Incidents carries news-digest links, so an operator revocation
+ * (SADD news:digest:revoked-urls:v1) must reach it at serve time like every
+ * other digest reader. Drops revoked sources, any incident left without one,
+ * and any named incident whose remaining reports no longer name its victim.
+ */
+export function withoutRevokedCyberSources(value, revoked) {
+  if (revoked.size === 0 || value == null || !Array.isArray(value.incidents)) return value;
+  const incidents = [];
+  for (const incident of value.incidents) {
+    const sources = Array.isArray(incident?.sources)
+      ? incident.sources.filter(entry => typeof entry?.link !== 'string' || !revoked.has(entry.link))
+      : [];
+    if (sources.length === 0) continue;
+    if (sources.length === incident.sources.length) {
+      incidents.push(incident);
+      continue;
+    }
+    // A named marker stays only while a report left names that victim; the
+    // next seed run rebuilds the identity from the reports left.
+    if (incident.victim && !sources.some(entry => entry?.victim === incident.victim)) continue;
+    // A revoked report must not keep its attack type or report time: rebuild
+    // both from the reports left, as the seeder does.
+    const times = sources.map(entry => entry?.publishedAt).filter(Number.isFinite);
+    const rank = kind => {
+      const index = CYBER_KIND_PRECEDENCE.indexOf(kind);
+      return index === -1 ? CYBER_KIND_PRECEDENCE.length - 1 : index;
+    };
+    const kind = CYBER_KIND_PRECEDENCE[Math.min(...sources.map(entry => rank(entry?.kind)))];
+    incidents.push({
+      ...incident,
+      sources,
+      kind,
+      ...(times.length > 0 ? { firstReportedAt: Math.min(...times), lastReportedAt: Math.max(...times) } : {}),
+    });
+  }
+  return { ...value, incidents };
+}
+
 // All bootstrap transports expose the same public payload shape.
+
 export function sanitizeBootstrapValue(name, value) {
   if (name === 'socialVelocity' && value != null) return normalizeSocialVelocity(value);
   if (value == null || typeof value !== 'object' || Array.isArray(value)) return value;
