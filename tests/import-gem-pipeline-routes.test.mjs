@@ -365,6 +365,54 @@ describe('duplicates of curated entries', () => {
     assert.ok(outside.flat().every(([lon]) => lon >= 20.5 - 1e-9), 'the rest of the route excludes the section');
   });
 
+  test('a section shared by two curated routes is recorded on both', () => {
+    // Druzhba north and south both start on the same Kuibyshev-Unecha-Mozyr trunk (#12322).
+    const trunk = feature({ ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline', RouteAccuracy: 'low' }, bentLine(20, 10, 20.5, 10.5));
+    const northLeg = feature({ ProjectID: 'P2', PipelineName: 'North Leg' }, bentLine(20.5, 10.5, 21, 11));
+    const southLeg = feature({ ProjectID: 'P3', PipelineName: 'South Leg' }, bentLine(20.5, 10.5, 21, 10));
+    const section = entry({ id: 'alpha-oil-pipeline-xx', lengthKm: 50, endPoint: { lat: 10.5, lon: 20.5 } });
+    const south = entry({ id: 'beta', name: 'Beta (curated name)', endPoint: { lat: 10, lon: 21 } });
+    const { routes, duplicates } = matchRoutes([trunk, northLeg, southLeg], [section, curated, south], { alpha: ['P1', 'P2'], beta: ['P1', 'P3'] });
+    assert.deepEqual(duplicates, { 'alpha-oil-pipeline-xx': 'alpha' });
+    for (const id of ['alpha', 'beta']) {
+      const route = routes[id];
+      const range = route.sections?.['alpha-oil-pipeline-xx'];
+      assert.ok(range, `the section is recorded on ${id}`);
+      assert.equal(range.accuracy, 'low');
+      const inside = route.lines.slice(range.start, range.end);
+      const outside = [...route.lines.slice(0, range.start), ...route.lines.slice(range.end)];
+      assert.ok(inside.length > 0 && outside.length > 0);
+      assert.ok(inside.flat().every(([lon]) => lon <= 20.5 + 1e-9), `${id} section lines come from the trunk only`);
+      assert.ok(outside.flat().every(([lon]) => lon >= 20.5 - 1e-9), `the rest of ${id} excludes the trunk`);
+    }
+  });
+
+  test('reports a shared section that one of its curated routes could not mark', () => {
+    // South's own project already carries the trunk, so the section adds no lines there and
+    // gets no range: the map could not skip it on south when it splits from north.
+    const trunkLine = bentLine(20, 10, 20.5, 10.5);
+    const trunk = feature({ ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline' }, trunkLine);
+    const northLeg = feature({ ProjectID: 'P2', PipelineName: 'North Leg' }, bentLine(20.5, 10.5, 21, 11));
+    const southLeg = { type: 'Feature', properties: { ProjectID: 'P3', PipelineName: 'South Leg', RouteAccuracy: 'high', LengthMergedKm: '200' },
+      geometry: { type: 'MultiLineString', coordinates: [trunkLine, bentLine(20.5, 10.5, 21, 10)] } };
+    const section = entry({ id: 'alpha-oil-pipeline-xx', lengthKm: 50, endPoint: { lat: 10.5, lon: 20.5 } });
+    const south = entry({ id: 'beta', name: 'Beta (curated name)', endPoint: { lat: 10, lon: 21 } });
+    const { routes, sectionsNotMarked } = matchRoutes([trunk, northLeg, southLeg], [section, curated, south], { alpha: ['P1', 'P2'], beta: ['P1', 'P3'] });
+    assert.ok(routes.alpha.sections?.['alpha-oil-pipeline-xx'], 'north marks the section');
+    assert.equal(routes.beta.sections?.['alpha-oil-pipeline-xx'], undefined, 'south has no range for it');
+    assert.deepEqual(sectionsNotMarked, { 'alpha-oil-pipeline-xx': ['beta'] });
+  });
+
+  test('reports no unmarked sections when every curated route marks its shared section', () => {
+    const trunk = feature({ ProjectID: 'P1', PipelineName: 'Alpha Oil Pipeline' }, bentLine(20, 10, 20.5, 10.5));
+    const northLeg = feature({ ProjectID: 'P2', PipelineName: 'North Leg' }, bentLine(20.5, 10.5, 21, 11));
+    const southLeg = feature({ ProjectID: 'P3', PipelineName: 'South Leg' }, bentLine(20.5, 10.5, 21, 10));
+    const section = entry({ id: 'alpha-oil-pipeline-xx', lengthKm: 50, endPoint: { lat: 10.5, lon: 20.5 } });
+    const south = entry({ id: 'beta', name: 'Beta (curated name)', endPoint: { lat: 10, lon: 21 } });
+    const { sectionsNotMarked } = matchRoutes([trunk, northLeg, southLeg], [section, curated, south], { alpha: ['P1', 'P2'], beta: ['P1', 'P3'] });
+    assert.deepEqual(sectionsNotMarked, {});
+  });
+
   test('a section that joins the rest of its route mid-line stays attached to it', () => {
     // The trunk's junction vertex bends less than the simplify tolerance, so compacting the
     // trunk on its own would drop it and leave the section ~1 km off the trunk.
@@ -741,10 +789,12 @@ for (const { fuel, maxBytes } of [
       }
     });
 
-    test('every route section names a duplicate of that route and a valid line range', () => {
+    test('every route section names a duplicate of a curated route listing its project, and a valid line range', () => {
       for (const [id, r] of Object.entries(routesFile.routes)) {
         for (const [sectionId, s] of Object.entries(r.sections ?? {})) {
-          assert.equal(routesFile.duplicates?.[sectionId], id, `${sectionId} is a section of ${id} but not its duplicate`);
+          const owner = routesFile.duplicates?.[sectionId];
+          assert.ok(owner, `${sectionId} is a section of ${id} but not a duplicate`);
+          assert.ok(routesFile.routes[owner]?.sections?.[sectionId], `${sectionId} is a section of ${id} but not of ${owner}, the route it duplicates`);
           assert.ok(Number.isInteger(s.start) && Number.isInteger(s.end) && s.start >= 0 && s.start < s.end && s.end <= r.lines.length, `${id} section ${sectionId} has a bad range`);
           assert.ok(typeof s.accuracy === 'string' && s.accuracy, `${id} section ${sectionId} has no accuracy`);
         }

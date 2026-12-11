@@ -773,18 +773,20 @@ export function matchRoutes(features, registry, overrides = {}) {
   // the same project. With routes both would draw on identical geometry, so the GEM copy is
   // recorded as a duplicate of the curated entry (whose route was published) and the map draws
   // only the curated one. A GEM segment that is part of a curated multi-segment route (one
-  // Druzhba section, say) is treated the same way: the curated route already draws it.
-  /** @type {Map<string, string>} */
-  const curatedOwner = new Map();
+  // Druzhba section, say) is treated the same way: the curated route already draws it. A
+  // project several curated routes list (the trunk Druzhba north and south share) is recorded
+  // as a duplicate of the first of them.
+  /** @type {Map<string, string[]>} ProjectID -> curated routes that list it, in registry order */
+  const curatedOwners = new Map();
   for (const entry of registry) {
     const ids = overrideSpec(overrides[entry.id], entry.id)?.projects;
     if (!ids || !routes[entry.id]) continue;
-    for (const pid of ids) if (!curatedOwner.has(pid)) curatedOwner.set(pid, entry.id);
+    for (const pid of ids) curatedOwners.set(pid, [...(curatedOwners.get(pid) ?? []), entry.id]);
   }
   /** @type {Record<string, string>} */
   const duplicates = {};
   for (const [id, pid] of nameMatchedProject) {
-    const owner = curatedOwner.get(pid);
+    const owner = curatedOwners.get(pid)?.[0];
     if (!owner || owner === id) continue;
     duplicates[id] = owner;
     if (routes[id]) {
@@ -802,13 +804,18 @@ export function matchRoutes(features, registry, overrides = {}) {
     const pid = /** @type {string} */ (nameMatchedProject.get(id));
     duplicatesPerProject.set(pid, (duplicatesPerProject.get(pid) ?? 0) + 1);
   }
-  for (const [id, owner] of Object.entries(duplicates)) {
+  // A section is marked on every curated route that lists its project, so each of them can
+  // skip its lines when the map draws the section on its own.
+  for (const id of Object.keys(duplicates)) {
     const pid = /** @type {string} */ (nameMatchedProject.get(id));
-    const projects = overrideSpec(overrides[owner], owner)?.projects ?? [];
-    if (projects.length < 2 || duplicatesPerProject.get(pid) !== 1) continue;
-    const sections = sectionsByOwner.get(owner) ?? new Map();
-    sections.set(id, pid);
-    sectionsByOwner.set(owner, sections);
+    if (duplicatesPerProject.get(pid) !== 1) continue;
+    for (const owner of curatedOwners.get(pid) ?? []) {
+      const projects = overrideSpec(overrides[owner], owner)?.projects ?? [];
+      if (projects.length < 2) continue;
+      const sections = sectionsByOwner.get(owner) ?? new Map();
+      sections.set(id, pid);
+      sectionsByOwner.set(owner, sections);
+    }
   }
   const featuresOf = (/** @type {string[]} */ pids) => pids.flatMap((pid) => byProject.get(pid) ?? []);
   for (const [owner, sections] of sectionsByOwner) {
@@ -831,7 +838,18 @@ export function matchRoutes(features, registry, overrides = {}) {
     if (!Object.keys(ranges).length || routeReachKm(lines, entry.startPoint, entry.endPoint) > spec.toleranceKm) continue;
     routes[owner] = { ...routes[owner], lines, sections: ranges };
   }
-  return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates };
+  // A section marked on some of its curated routes but not all: when it splits out, the map
+  // skips it only on the routes that mark it, so the others draw it a second time.
+  /** @type {Record<string, string[]>} section registry id -> curated routes without its range */
+  const sectionsNotMarked = {};
+  const sectionIds = new Set([...sectionsByOwner.values()].flatMap((sections) => [...sections.keys()]));
+  for (const id of sectionIds) {
+    const owners = [...sectionsByOwner].filter(([, sections]) => sections.has(id)).map(([owner]) => owner);
+    if (!owners.some((owner) => routes[owner]?.sections?.[id])) continue;
+    const missing = owners.filter((owner) => !routes[owner]?.sections?.[id]);
+    if (missing.length) sectionsNotMarked[id] = missing;
+  }
+  return { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates, sectionsNotMarked };
 }
 
 /** @param {any[]} features */
@@ -875,7 +893,7 @@ function main() {
   const registry = Object.values(JSON.parse(readFileSync(resolvePath(here, `data/pipelines-${fuel}.json`), 'utf8')).pipelines);
   const overrides = loadRouteOverrides(resolvePath(here, 'data/pipeline-route-map.json'), fuel);
   const geo = JSON.parse(readFileSync(geojsonPath, 'utf8'));
-  const { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
+  const { routes, stats, rejected, unmatched, overrideChecks, incompleteOverrides, overridesTooFar, duplicates, sectionsNotMarked } = matchRoutes(geo.features, /** @type {any[]} */ (registry), overrides);
   console.error(`Override checks (end error km, route/registry length): ${JSON.stringify(overrideChecks)}`);
 
   const byGrade = {};
@@ -883,6 +901,7 @@ function main() {
   console.error(JSON.stringify({ registry: registry.length, routed: Object.keys(routes).length, byGrade, ...stats }, null, 2));
   if (Object.keys(incompleteOverrides).length) console.error(`Mapped ProjectIDs missing from this release (pipeline left on its straight line): ${JSON.stringify(incompleteOverrides)}`);
   if (Object.keys(overridesTooFar).length) console.error(`Curated routes too far from the registry end points (km; pipeline left on its straight line): ${JSON.stringify(overridesTooFar)}`);
+  if (Object.keys(sectionsNotMarked).length) console.error(`Sections shared by curated routes but not marked on all of them (the map would draw them twice when they split out): ${JSON.stringify(sectionsNotMarked)}`);
   if (Object.keys(duplicates).length) console.error(`Duplicates of curated entries, not drawn (${Object.keys(duplicates).length}): ${JSON.stringify(duplicates)}`);
   if (rejected.length) console.error(`Rejected on endpoints (${rejected.length}): ${rejected.join(', ')}`);
   console.error(`No route record (${unmatched.length}): ${unmatched.join(', ')}`);
