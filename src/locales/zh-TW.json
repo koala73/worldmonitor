@@ -3471,7 +3471,7 @@
       "unavailable": "警報源不可用",
       "reasonStale": "上游源時間戳超過 10 分鐘 — 不顯示解除警報。",
       "reasonFrozen": "上游警報源似乎已凍結（超過 24 小時無新警報）。",
-      "reasonOffline": "無法連接烏克蘭防空警報源。",
+      "reasonOffline": "無法連線烏克蘭防空警報源。",
       "activeSirens": "{{total}} 個區域中有 {{count}} 個處於防空警報狀態",
       "clearing": "解除中",
       "justNow": "剛剛",
