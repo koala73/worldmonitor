@@ -12,10 +12,19 @@ const active = entries.filter((entry) => entry.observed === true
   && entry.catalogActive !== false
   && (entry.status === 'reviewed' || entry.status === 'terms-review'));
 // Rows are positional arrays in `fields` order: repeating the key names on
-// every row costs about 1 KB gzip in the MCP Edge bundle.
-const providers = active.map((entry) => fields.map((field) => entry[field]));
+// every row costs about 1 KB gzip in the MCP Edge bundle. Two more savings, decoded
+// in api/mcp/registry/source-tools.ts: the provider is '' when it equals the host
+// (most feed rows), and the license is an index into `licenses`, which holds each
+// distinct terms note once.
+const licenses = [...new Set(active.map((entry) => entry.license))];
+const licenseIndex = new Map(licenses.map((license, index) => [license, index]));
+const providers = active.map((entry) => fields.map((field) => {
+  if (field === 'provider') return entry.provider === entry.host ? '' : entry.provider;
+  if (field === 'license') return licenseIndex.get(entry.license);
+  return entry[field];
+}));
 const excludedProviderCount = entries.filter((entry) => entry.status === 'excluded').length;
-const expected = `${JSON.stringify({ providers, excludedProviderCount })}\n`;
+const expected = `${JSON.stringify({ providers, licenses, excludedProviderCount })}\n`;
 if (process.argv.includes('--check')) {
   let actual;
   try { actual = readFileSync(output, 'utf8'); } catch (error) {
