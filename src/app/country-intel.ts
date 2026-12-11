@@ -1446,6 +1446,13 @@ export class CountryIntelManager implements AppModule {
     // The aviation read never rejects and does not need the aggregator, so it
     // starts now instead of waiting behind the aggregator chunk.
     const aviationDisruptionsPending = this.countryAviationDisruptions(code, country);
+    // Fetch Ukraine sirens on-demand when opening the UA brief so the siren chip
+    // works even when the opt-in Ukraine Sirens panel is disabled.
+    const ukraineAlertsPending = code === 'UA'
+      ? import('@/services/ukraine-alerts')
+        .then(({ fetchUkraineAlerts }) => fetchUkraineAlerts())
+        .catch(() => null)
+      : Promise.resolve(null);
     try {
       clusters = (await getSignalAggregator()).getCountryClusters();
       clustersAvailable = true;
@@ -1521,9 +1528,17 @@ export class CountryIntelManager implements AppModule {
       orefHistory24h = this.ctx.intelligenceCache.orefAlerts.historyCount24h;
     }
 
-    let ukraineSirens = 0;
-    if (code === 'UA' && this.ctx.intelligenceCache.ukraineAlerts?.available) {
-      ukraineSirens = this.ctx.intelligenceCache.ukraineAlerts.alertCount;
+    let ukraineSirens: number | null = 0;
+    if (code === 'UA') {
+      const liveUkraineAlerts = await ukraineAlertsPending;
+      if (liveUkraineAlerts) {
+        this.ctx.intelligenceCache.ukraineAlerts = {
+          alertCount: liveUkraineAlerts.alerts.length,
+          available: liveUkraineAlerts.available,
+        };
+      }
+      const uaCache = this.ctx.intelligenceCache.ukraineAlerts;
+      ukraineSirens = uaCache?.available ? uaCache.alertCount : null;
     }
 
     let travelAdvisories = 0;

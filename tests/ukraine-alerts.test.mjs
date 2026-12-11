@@ -244,4 +244,64 @@ describe('reconcileUkraineAlertsState — 90s hold on cleared alerts', () => {
     assert.equal(sRe.alerts.length, 1);
     assert.equal(sRe.alerts[0].held, false);
   });
+
+  it('preserves the latest historical lastActiveAlertMs when a newer alert clears while an older alert stays active', () => {
+    const oldStart = '2026-12-10 21:00:00'; // 23h before t0
+    const newStart = '2026-12-11 19:00:00'; // 1h before t0
+    const s1 = evaluateUkraineAlertsPayload({
+      source: 'Vadym Klymenko API',
+      cachedat: '2026-12-11 20:00:00',
+      states: makeAllClearStates('2026-12-11 20:00:00', {
+        'Харківська область': { alertnow: true, changed: oldStart },
+        'Київська область': { alertnow: true, changed: newStart },
+      }),
+    }, t0);
+    assert.equal(s1.available, true);
+    const newerMs = s1.lastActiveAlertMs;
+
+    // Newer alert (Kyiv) clears while older alert (Kharkiv, 23h old) stays active.
+    const t1 = t0 + 15_000;
+    const s2 = evaluateUkraineAlertsPayload({
+      source: 'Vadym Klymenko API',
+      cachedat: '2026-12-11 20:00:15',
+      states: makeAllClearStates('2026-12-11 20:00:15', {
+        'Харківська область': { alertnow: true, changed: oldStart },
+      }),
+    }, t1, s1);
+    assert.equal(s2.available, true);
+    assert.equal(s2.lastActiveAlertMs, newerMs, 'historical clock must keep the newer alert start');
+
+    // Two hours later, Kharkiv also clears — feed must NOT be flagged frozen because Kyiv started 3h ago.
+    const t2 = t0 + 2 * 3_600_000;
+    const s3 = evaluateUkraineAlertsPayload({
+      source: 'Vadym Klymenko API',
+      cachedat: '2026-12-11 22:00:00',
+      states: makeAllClearStates('2026-12-11 22:00:00'),
+    }, t2, s2);
+    assert.equal(s3.available, true);
+    assert.equal(s3.lastActiveAlertMs, newerMs);
+  });
+
+  it('preserves activeMap hold history across a brief unavailable poll', () => {
+    const s1 = reconcileUkraineAlertsState(null, activePayload, t0);
+    const s2 = reconcileUkraineAlertsState(s1, clearedPayloadAt('2026-12-11 20:00:15'), t0 + 15_000);
+    assert.equal(s2.alerts.length, 1);
+    assert.equal(s2.alerts[0].held, true);
+
+    // Transient stale poll -> unavailable, but activeMap preserved
+    const sUnavailable = reconcileUkraineAlertsState(s2, {
+      source: 'Vadym Klymenko API',
+      cachedat: '2026-12-11 19:00:00',
+      states: makeAllClearStates('2026-12-11 19:00:00'),
+    }, t0 + 30_000);
+    assert.equal(sUnavailable.available, false);
+    assert.equal(sUnavailable.alerts.length, 0);
+    assert.ok(sUnavailable.activeMap[s1.alerts[0].id]);
+
+    // Next healthy clear poll within 90s still honors the preserved hold
+    const sRecovered = reconcileUkraineAlertsState(sUnavailable, clearedPayloadAt('2026-12-11 20:00:45'), t0 + 45_000);
+    assert.equal(sRecovered.available, true);
+    assert.equal(sRecovered.alerts.length, 1);
+    assert.equal(sRecovered.alerts[0].held, true);
+  });
 });

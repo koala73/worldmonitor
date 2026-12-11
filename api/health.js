@@ -5325,7 +5325,10 @@ function classifyKey(name, redisKey, opts, ctx) {
       // count alone cannot prove that the reader serves a usable index.
       && !seedCfg?.enforceInputFreshUntil
       // These records count the producer's own checks; no reader is served them.
-      && !seedCfg?.recordsAreDiagnostics,
+      && !seedCfg?.recordsAreDiagnostics
+      // Live siren feeds are fail-closed in the RPC once >10m stale or unavailable;
+      // a stale seed cannot be contained as usable.
+      && name !== 'ukraineAlerts',
   });
   return entry;
 }

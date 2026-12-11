@@ -233,13 +233,15 @@ function evaluateUkraineAlertsPayload(raw, nowMs = Date.now(), prevMeta = {}) {
     });
   }
 
+  const prevActiveMs = Number(prevMeta.lastActiveAlertMs) || 0;
   if (activeAlerts.length > 0) {
+    const nextLastActiveAlertMs = Math.max(newestActiveChangedMs || 0, prevActiveMs);
     if (newestActiveChangedMs === null || (nowMs - newestActiveChangedMs) > UPSTREAM_FROZEN_AGE_MS) {
       return unavailableSnapshot('upstream_frozen', {
         source,
         feedTimestampMs,
         fetchedAtMs: nowMs,
-        lastActiveAlertMs: newestActiveChangedMs || prevMeta.lastActiveAlertMs || 0,
+        lastActiveAlertMs: nextLastActiveAlertMs,
         quietSinceMs: 0,
       });
     }
@@ -252,13 +254,12 @@ function evaluateUkraineAlertsPayload(raw, nowMs = Date.now(), prevMeta = {}) {
       feedTimestampMs,
       fetchedAtMs: nowMs,
       totalMonitoredOblasts: MONITORED_OBLAST_COUNT,
-      lastActiveAlertMs: newestActiveChangedMs,
+      lastActiveAlertMs: nextLastActiveAlertMs,
       quietSinceMs: 0,
     };
   }
 
   // Zero active non-standing alerts: check if the upstream has been silent for >24h.
-  const prevActiveMs = Number(prevMeta.lastActiveAlertMs) || 0;
   const prevQuietSinceMs = Number(prevMeta.quietSinceMs) || 0;
   if (prevActiveMs > 0 && (nowMs - prevActiveMs) > UPSTREAM_FROZEN_AGE_MS) {
     return unavailableSnapshot('upstream_frozen', {
@@ -306,7 +307,9 @@ function reconcileUkraineAlertsState(prevState, rawPayload, nowMs = Date.now()) 
   if (!evaluated.available) {
     return {
       ...evaluated,
-      activeMap: {},
+      activeMap: (prevState && prevState.activeMap && typeof prevState.activeMap === 'object')
+        ? prevState.activeMap
+        : {},
     };
   }
 

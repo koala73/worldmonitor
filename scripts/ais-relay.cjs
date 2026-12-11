@@ -3264,6 +3264,7 @@ const UKRAINE_ALERTS_STATE_TTL_SECONDS = 604800;
 
 const ukraineAlertsState = {
   reconciled: null,
+  hydrated: false,
   lastPollAt: 0,
   lastPersistedAt: 0,
   lastPersistedSig: '',
@@ -3285,6 +3286,14 @@ async function pollUkraineAlerts() {
   if (ukraineAlertsState.inFlight) return;
   ukraineAlertsState.inFlight = true;
   try {
+    if (UPSTASH_ENABLED && !ukraineAlertsState.hydrated) {
+      const hydrated = await bootstrapUkraineAlertsFromRedis();
+      if (!hydrated) {
+        ukraineAlertsState.lastPollAt = Date.now();
+        ukraineAlertsState.lastError = 'redis_state_hydration_failed';
+        return;
+      }
+    }
     const resp = await fetch(UKRAINE_ALERTS_URL, {
       headers: {
         'User-Agent': 'WorldMonitor/1.0 (+https://www.worldmonitor.app)',
@@ -3319,30 +3328,33 @@ async function pollUkraineAlerts() {
       lastActiveAlertMs: next.lastActiveAlertMs || 0,
       quietSinceMs: next.quietSinceMs || 0,
     };
+    // Persist 24h freeze clocks and 90s clearing holds in 7-day relay state
+    // alongside the 600s payload. Only mark persistence complete when BOTH
+    // writes succeed, and stamp persistedAtMs so bootstrap always picks the
+    // newer clocks if one write succeeded before a crash.
+    const stateOk = await upstashSet(UKRAINE_ALERTS_STATE_KEY, {
+      lastActiveAlertMs: next.lastActiveAlertMs || 0,
+      quietSinceMs: next.quietSinceMs || 0,
+      activeMap: next.activeMap || {},
+      persistedAtMs: nowMs,
+    }, UKRAINE_ALERTS_STATE_TTL_SECONDS);
     const ok = await envelopeWrite(UKRAINE_ALERTS_REDIS_KEY, payload, UKRAINE_ALERTS_TTL_SECONDS, {
       recordCount: next.alerts.length,
       sourceVersion: 'ubilling',
       zeroOk: true,
     });
-    if (ok) {
+    if (ok && stateOk) {
       ukraineAlertsState.lastPersistedSig = sig;
       ukraineAlertsState.lastPersistedAt = nowMs;
-      // Persist 24h freeze clocks and 90s clearing holds in 7-day relay state
-      // so outages >10m or restarts never erase freeze history or active holds.
-      await upstashSet(UKRAINE_ALERTS_STATE_KEY, {
-        lastActiveAlertMs: next.lastActiveAlertMs || 0,
-        quietSinceMs: next.quietSinceMs || 0,
-        activeMap: next.activeMap || {},
-      }, UKRAINE_ALERTS_STATE_TTL_SECONDS);
+    }
+    if (ok && next.available) {
       // Only refresh seed-meta when the upstream feed itself is healthy and fresh;
       // a stale or frozen upstream lets /api/health age out to STALE_SEED.
-      if (next.available) {
-        await upstashSet(UKRAINE_ALERTS_META_KEY, {
-          fetchedAt: nowMs,
-          recordCount: next.alerts.length,
-        }, 604800);
-        await upstashSet('seed-activated:alerts:ukraine', { activatedAt: nowMs }, 2592000);
-      }
+      await upstashSet(UKRAINE_ALERTS_META_KEY, {
+        fetchedAt: nowMs,
+        recordCount: next.alerts.length,
+      }, 604800);
+      await upstashSet('seed-activated:alerts:ukraine', { activatedAt: nowMs }, 2592000);
     }
   } catch (err) {
     ukraineAlertsState.lastPollAt = Date.now();
@@ -3353,15 +3365,29 @@ async function pollUkraineAlerts() {
 }
 
 async function bootstrapUkraineAlertsFromRedis() {
-  if (!UPSTASH_ENABLED) return;
+  if (!UPSTASH_ENABLED) {
+    ukraineAlertsState.hydrated = true;
+    return true;
+  }
   try {
+    let stateReadFailed = false;
     const [persistedState, cached] = await Promise.all([
-      upstashGet(UKRAINE_ALERTS_STATE_KEY).catch(() => null),
+      upstashGet(UKRAINE_ALERTS_STATE_KEY, (reason) => {
+        stateReadFailed = true;
+        console.warn(`[Relay] Ukraine alerts state read failed: ${reason}`);
+      }),
       envelopeRead(UKRAINE_ALERTS_REDIS_KEY).catch(() => null),
     ]);
+    if (stateReadFailed) {
+      ukraineAlertsState.hydrated = false;
+      return false;
+    }
     const stateObj = persistedState && typeof persistedState === 'object' ? persistedState : null;
     const cachedObj = cached && typeof cached === 'object' ? cached : null;
     if (stateObj || cachedObj) {
+      const stateTs = Number(stateObj?.persistedAtMs) || 0;
+      const cachedTs = Number(cachedObj?.fetchedAtMs) || 0;
+      const preferCachedClocks = Boolean(cachedObj && cachedTs > stateTs);
       const activeMap = stateObj?.activeMap && typeof stateObj.activeMap === 'object' && !Array.isArray(stateObj.activeMap)
         ? stateObj.activeMap
         : {};
@@ -3371,15 +3397,27 @@ async function bootstrapUkraineAlertsFromRedis() {
         alerts: Array.isArray(cachedObj?.alerts) ? cachedObj.alerts : [],
         source: cachedObj?.source || '',
         feedTimestampMs: Number(cachedObj?.feedTimestampMs) || 0,
-        fetchedAtMs: Number(cachedObj?.fetchedAtMs) || 0,
+        fetchedAtMs: cachedTs,
         totalMonitoredOblasts: Number(cachedObj?.totalMonitoredOblasts) || MONITORED_OBLAST_COUNT,
-        lastActiveAlertMs: Number(stateObj?.lastActiveAlertMs ?? cachedObj?.lastActiveAlertMs) || 0,
-        quietSinceMs: Number(stateObj?.quietSinceMs ?? cachedObj?.quietSinceMs) || 0,
+        lastActiveAlertMs: Number(
+          preferCachedClocks
+            ? (cachedObj?.lastActiveAlertMs ?? stateObj?.lastActiveAlertMs)
+            : (stateObj?.lastActiveAlertMs ?? cachedObj?.lastActiveAlertMs),
+        ) || 0,
+        quietSinceMs: Number(
+          preferCachedClocks
+            ? (cachedObj?.quietSinceMs ?? stateObj?.quietSinceMs)
+            : (stateObj?.quietSinceMs ?? cachedObj?.quietSinceMs),
+        ) || 0,
         activeMap,
       };
     }
+    ukraineAlertsState.hydrated = true;
+    return true;
   } catch (err) {
+    ukraineAlertsState.hydrated = false;
     console.warn('[Relay] Ukraine alerts Redis bootstrap failed:', err?.message || err);
+    return false;
   }
 }
 
