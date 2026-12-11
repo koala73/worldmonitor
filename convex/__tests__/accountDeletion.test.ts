@@ -1495,6 +1495,7 @@ describe("account deletion registry is enforced, not documentation", () => {
     "businessProGrants",          // eraseGrants: owner vs invitee, recomputes seats
     "teamDashboards",             // eraseOwnedTeamDashboards: the owner's business teams only
     "proActivationPresentations", // anonymizeBilling: swept alongside billing rows
+    "dunningEmailPayloads",       // anonymizeBilling: swept alongside billing rows
     "registrations",              // eraseEmailKeyed: verified-email keyed
     "contactMessages",            // eraseEmailKeyed: verified-email keyed
   ]);

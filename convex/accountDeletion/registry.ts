@@ -130,6 +130,11 @@ export const ACCOUNT_DELETION_REGISTRY: readonly RegistryEntry[] = [
     notes: "Keep step timestamps and recipient email as billing evidence",
   },
   {
+    target: "dunningEmailPayloads",
+    action: "delete",
+    notes: "Pending dunning email retry payloads; cleared on send or account deletion",
+  },
+  {
     target: "customers",
     action: "anonymize",
     notes: "Keep dodoCustomerId and contact email; tombstone userId",

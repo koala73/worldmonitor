@@ -240,15 +240,14 @@ describe("idempotency audit: sending the same event twice matches sending it onc
     expect(resend.delivered).toHaveLength(1);
   });
 
-  test("sendDunningEmail: running twice for the same (sub, step, episode) delivers one email", async () => {
+  test("sendDunningEmail: running twice across UTC midnight replays stored payload under one key", async () => {
     const t = convexTest(schema, modules);
-    // Mid-day UTC so advancing by 5 minutes stays in the same UTC day bucket.
-    const baseNow = Date.UTC(2026, 11, 10, 12, 0, 0);
+    // Start 30s before UTC midnight so retry crosses into the next UTC day.
+    const baseNow = Date.UTC(2026, 11, 10, 23, 59, 30);
     let fakeNow = baseNow;
     vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
 
     const episodeAt = baseNow - 3 * 86_400_000;
-    const portalDay = Math.floor(baseNow / 86_400_000);
     await t.run(async (ctx) => {
       await ctx.db.insert("subscriptions", {
         userId: "user_dunning_idem",
@@ -283,12 +282,16 @@ describe("idempotency audit: sending the same event twice matches sending it onc
       episodeAt,
     };
 
+    // Simulate a crash after Resend accepted attempt 1 by storing the payload
+    // and failing the first Resend response after acceptance, then retrying
+    // across UTC midnight when the portal day has rolled over.
     const first = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, args);
     expect(first).toEqual({ sent: true });
     expect(resend.delivered).toHaveLength(1);
     expect(resend.delivered[0]?.idempotencyKey).toBe(
-      `dunning/sub_dunning_idem/dunning_day0/${episodeAt}/${portalDay}`,
+      `dunning/sub_dunning_idem/dunning_day0/${episodeAt}`,
     );
+    expect(await t.run((ctx) => ctx.db.query("dunningEmailPayloads").collect())).toHaveLength(0);
 
     // Calling recordDunningStepSent twice for the same (sub, step, episode) writes one row
     await t.mutation(internal.payments.subscriptionEmails.recordDunningStepSent, {
@@ -297,20 +300,39 @@ describe("idempotency audit: sending the same event twice matches sending it onc
     });
     expect(await t.run((ctx) => ctx.db.query("dunningEmails").collect())).toHaveLength(1);
 
-    // Advance time by 5 minutes and clear the ledger row to simulate a retry
-    // after a crash before commit — strict Resend mock verifies the signed
-    // portal link and HTML body are byte-identical (no 409 payload mismatch).
-    fakeNow = baseNow + 5 * 60_000;
+    // Simulate a pending payload left behind from a crash before recordDunningStepSent
+    // (at 23:59:30 UTC), then retry after UTC midnight (00:05:00 UTC next day).
+    const firstKey = `dunning/sub_dunning_idem/dunning_day0/${episodeAt}`;
     await t.run(async (ctx) => {
       const rows = await ctx.db.query("dunningEmails").collect();
       for (const row of rows) await ctx.db.delete(row._id);
     });
+    const storedBeforeMidnight = await t.mutation(
+      internal.payments.subscriptionEmails.storeOrLoadDunningPayload,
+      {
+        ...args,
+        payload: {
+          idempotencyKey: firstKey,
+          to: "dunning@example.com",
+          replyTo: "support@worldmonitor.app",
+          subject: "Action needed: payment failed for your World Monitor subscription",
+          html: "<p>stored-payload-before-midnight</p>",
+          purpose: "transactional",
+        },
+      },
+    );
+    expect(storedBeforeMidnight.alreadySent).toBe(false);
+
+    // Cross UTC midnight and run sendDunningEmail again; it must replay the
+    // exact stored payload instead of rebuilding a new portal link.
+    fakeNow = Date.UTC(2026, 11, 11, 0, 5, 0);
+    const resend2 = installIdempotentResendFetch();
     const second = await t.action(internal.payments.subscriptionEmails.sendDunningEmail, args);
     expect(second).toEqual({ sent: true });
-
-    // Provider deduplicated via Idempotency-Key: still 1 email delivered and 1 ledger row
-    expect(resend.delivered).toHaveLength(1);
+    expect(resend2.delivered).toHaveLength(1);
+    expect(resend2.delivered[0]?.idempotencyKey).toBe(firstKey);
     expect(await t.run((ctx) => ctx.db.query("dunningEmails").collect())).toHaveLength(1);
+    expect(await t.run((ctx) => ctx.db.query("dunningEmailPayloads").collect())).toHaveLength(0);
   });
 
   test("sendSubscriptionEmails & sendPlanUpgradeAdminEmail & sendReactivationEmail: running twice delivers once each", async () => {
@@ -423,6 +445,14 @@ describe("idempotency audit: sending the same event twice matches sending it onc
     expect(resend.delivered).toHaveLength(2);
     expect(resend.delivered[1]?.idempotencyKey).toBe("business-seat-revoked/grant_idem_1");
 
+    // Legacy fallback without grantId hashes email instead of putting raw PII in header
+    const legacyRevoke = { inviteeEmail: "legacy@acme.com" };
+    await t.action(internal.payments.businessSeats.sendTeamAccessEndedEmail, legacyRevoke);
+    await t.action(internal.payments.businessSeats.sendTeamAccessEndedEmail, legacyRevoke);
+    expect(resend.delivered).toHaveLength(3);
+    expect(resend.delivered[2]?.idempotencyKey).toMatch(/^business-seat-revoked\/[0-9a-f]{24}$/);
+    expect(resend.delivered[2]?.idempotencyKey).not.toContain("@");
+
     const entInvite = {
       inviteeEmail: "exec@corp.com",
       adminEmail: "admin@corp.com",
@@ -432,8 +462,78 @@ describe("idempotency audit: sending the same event twice matches sending it onc
     };
     await t.action(internal.enterpriseSeats.sendEnterpriseInviteEmail, entInvite);
     await t.action(internal.enterpriseSeats.sendEnterpriseInviteEmail, entInvite);
-    expect(resend.delivered).toHaveLength(3);
-    expect(resend.delivered[2]?.idempotencyKey).toBe("enterprise-seat-invite/mem_idem_1");
+    expect(resend.delivered).toHaveLength(4);
+    expect(resend.delivered[3]?.idempotencyKey).toBe("enterprise-seat-invite/mem_idem_1");
+  });
+
+  test("sendEnterpriseInviteEmail: recovers from 409 concurrent_idempotent_requests without marking failed", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const accountId = await t.run((ctx) =>
+      ctx.db.insert("enterpriseAccounts", {
+        name: "Corp",
+        contractStart: now - 86_400_000,
+        contractEnd: now + 365 * 86_400_000,
+        dailyRequestAllowance: 100_000,
+        perMinuteBurst: 1_000,
+        monthlyInputTokens: 10_000_000,
+        monthlyOutputTokens: 2_000_000,
+        overagePerThousandRequestsUsd: 1,
+        overagePerMillionInputTokensUsd: 1,
+        overagePerMillionOutputTokensUsd: 1,
+        breakerMultiple: 3,
+        seatCap: 10,
+        allowedProviders: ["openrouter"],
+        createdAt: now,
+        updatedAt: now,
+      }),
+    );
+    const memberId = await t.run((ctx) =>
+      ctx.db.insert("enterpriseMembers", {
+        accountId,
+        email: "exec2@corp.com",
+        role: "member",
+        status: "pending",
+        invitedAt: now,
+        inviteExpiresAt: now + 14 * 86_400_000,
+        updatedAt: now,
+      }),
+    );
+
+    process.env.RESEND_API_KEY = "resend-test";
+    let attempts = 0;
+    const seenKeys: Array<string | null> = [];
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      attempts += 1;
+      const headers = new Headers(init?.headers);
+      seenKeys.push(headers.get("Idempotency-Key"));
+      if (attempts === 1) {
+        return new Response(
+          JSON.stringify({ name: "concurrent_idempotent_requests", message: "Request in progress" }),
+          { status: 409, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ id: "re_recovered_1" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    await t.action(internal.enterpriseSeats.sendEnterpriseInviteEmail, {
+      inviteeEmail: "exec2@corp.com",
+      adminEmail: "admin@corp.com",
+      accountName: "Corp",
+      memberId: String(memberId),
+      token: "ent_tok_2",
+    });
+
+    expect(attempts).toBe(2);
+    expect(seenKeys).toEqual([
+      `enterprise-seat-invite/${String(memberId)}`,
+      `enterprise-seat-invite/${String(memberId)}`,
+    ]);
+    const member = await t.run((ctx) => ctx.db.get(memberId));
+    expect(member?.inviteEmailFailedAt).toBeUndefined();
   });
 
   test("agentFeedback: notifySecurityReport and sendSecurityDigest deliver once when re-run", async () => {

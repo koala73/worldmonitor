@@ -1731,6 +1731,117 @@ export const wasDunningStepSent = internalQuery({
   },
 });
 
+const dunningPayloadValidator = v.object({
+  idempotencyKey: v.string(),
+  to: v.string(),
+  cc: v.optional(v.array(v.string())),
+  from: v.optional(v.string()),
+  replyTo: v.optional(v.string()),
+  subject: v.string(),
+  html: v.string(),
+  headers: v.optional(v.record(v.string(), v.string())),
+  purpose: v.union(v.literal("transactional"), v.literal("marketing")),
+});
+
+type StoredDunningPayload = {
+  idempotencyKey: string;
+  to: string;
+  cc?: string[];
+  from?: string;
+  replyTo?: string;
+  subject: string;
+  html: string;
+  headers?: Record<string, string>;
+  purpose: EmailPurpose;
+};
+
+/**
+ * Persists the rendered dunning payload before sending, or returns the
+ * previously stored payload on retry so Resend always sees the exact same
+ * body, recipients, and Idempotency-Key across UTC midnight or Clerk blips.
+ */
+export const storeOrLoadDunningPayload = internalMutation({
+  args: {
+    dodoSubscriptionId: v.string(),
+    step: dunningStepValidator,
+    episodeAt: v.number(),
+    payload: dunningPayloadValidator,
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ alreadySent: true } | { alreadySent: false; payload: StoredDunningPayload }> => {
+    const deletion = await billingDeletionForEvent(ctx, { subscription_id: args.dodoSubscriptionId });
+    if (deletion) return { alreadySent: true };
+
+    const sentRow = await ctx.db
+      .query("dunningEmails")
+      .withIndex("by_sub_step_episode", (q) =>
+        q
+          .eq("dodoSubscriptionId", args.dodoSubscriptionId)
+          .eq("step", args.step)
+          .eq("episodeAt", args.episodeAt),
+      )
+      .first();
+    if (sentRow) return { alreadySent: true };
+
+    const existing = await ctx.db
+      .query("dunningEmailPayloads")
+      .withIndex("by_sub_step_episode", (q) =>
+        q
+          .eq("dodoSubscriptionId", args.dodoSubscriptionId)
+          .eq("step", args.step)
+          .eq("episodeAt", args.episodeAt),
+      )
+      .first();
+    if (existing) {
+      return {
+        alreadySent: false,
+        payload: {
+          idempotencyKey: existing.idempotencyKey,
+          to: existing.to,
+          ...(existing.cc ? { cc: existing.cc } : {}),
+          ...(existing.from ? { from: existing.from } : {}),
+          ...(existing.replyTo ? { replyTo: existing.replyTo } : {}),
+          subject: existing.subject,
+          html: existing.html,
+          ...(existing.headers ? { headers: existing.headers } : {}),
+          purpose: existing.purpose,
+        },
+      };
+    }
+
+    await ctx.db.insert("dunningEmailPayloads", {
+      dodoSubscriptionId: args.dodoSubscriptionId,
+      step: args.step,
+      episodeAt: args.episodeAt,
+      ...args.payload,
+      createdAt: Date.now(),
+    });
+    return { alreadySent: false, payload: args.payload };
+  },
+});
+
+export const clearDunningPayload = internalMutation({
+  args: {
+    dodoSubscriptionId: v.string(),
+    step: dunningStepValidator,
+    episodeAt: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const existing = await ctx.db
+      .query("dunningEmailPayloads")
+      .withIndex("by_sub_step_episode", (q) =>
+        q
+          .eq("dodoSubscriptionId", args.dodoSubscriptionId)
+          .eq("step", args.step)
+          .eq("episodeAt", args.episodeAt),
+      )
+      .collect();
+    for (const row of existing) await ctx.db.delete(row._id);
+  },
+});
+
 export const recordDunningStepSent = internalMutation({
   args: {
     dodoSubscriptionId: v.string(),
@@ -1744,6 +1855,17 @@ export const recordDunningStepSent = internalMutation({
     // email as retained billing evidence (owner decision 2026-09-21), but a
     // tombstoned subscription must never trigger or fund another send.
     if (deletion) return;
+    const pendingPayloads = await ctx.db
+      .query("dunningEmailPayloads")
+      .withIndex("by_sub_step_episode", (q) =>
+        q
+          .eq("dodoSubscriptionId", args.dodoSubscriptionId)
+          .eq("step", args.step)
+          .eq("episodeAt", args.episodeAt),
+      )
+      .collect();
+    for (const row of pendingPayloads) await ctx.db.delete(row._id);
+
     const existing = await ctx.db
       .query("dunningEmails")
       .withIndex("by_sub_step_episode", (q) =>
@@ -2367,30 +2489,50 @@ export const sendDunningEmail = internalAction({
       }
     }
 
-    const sendResult = await sendEmailWithDetails(ctx, apiKey, fresh.recipientEmail, subject, html, {
-      replyTo: ADMIN_EMAIL,
-      purpose,
-      idempotencyKey: `dunning/${args.dodoSubscriptionId}/${args.step}/${args.episodeAt}/${portalDay}`,
+    const candidateHeaders = isWinback ? listUnsubscribeHeaders(unsubscribeUrl) : undefined;
+    const candidatePayload: StoredDunningPayload = {
+      idempotencyKey: `dunning/${args.dodoSubscriptionId}/${args.step}/${args.episodeAt}`,
+      to: fresh.recipientEmail,
       ...(ccEmails.length > 0 ? { cc: ccEmails } : {}),
-      ...(isWinback ? { from: MARKETING_FROM, headers: listUnsubscribeHeaders(unsubscribeUrl) } : {}),
+      ...(isWinback ? { from: MARKETING_FROM } : {}),
+      replyTo: ADMIN_EMAIL,
+      subject,
+      html,
+      ...(candidateHeaders ? { headers: candidateHeaders } : {}),
+      purpose,
+    };
+
+    const stored = await ctx.runMutation(
+      internal.payments.subscriptionEmails.storeOrLoadDunningPayload,
+      {
+        ...args,
+        payload: candidatePayload,
+      },
+    );
+    if (stored.alreadySent) {
+      logDunningSkip({ ...args, reason: "already_sent" });
+      return { sent: false, reason: "already_sent" as const };
+    }
+    const delivery = stored.payload;
+
+    const sendResult = await sendEmailWithDetails(ctx, apiKey, delivery.to, delivery.subject, delivery.html, {
+      replyTo: delivery.replyTo ?? ADMIN_EMAIL,
+      purpose: delivery.purpose,
+      idempotencyKey: delivery.idempotencyKey,
+      ...(delivery.cc && delivery.cc.length > 0 ? { cc: delivery.cc } : {}),
+      ...(delivery.from ? { from: delivery.from } : {}),
+      ...(delivery.headers ? { headers: delivery.headers } : {}),
     });
     if (!sendResult.sent) {
+      await ctx.runMutation(internal.payments.subscriptionEmails.clearDunningPayload, args);
       // resolveSend already checked suppression; this only fires when a
       // suppression landed in the narrow window after the re-read.
       logDunningSkip({ ...args, reason: "suppressed" });
       return { sent: false, reason: "suppressed" as const };
     }
-    // Ledger write AFTER the send: a Resend failure throws above, leaving no
-    // row, so the next cron tick retries. The narrow crash window between
-    // send and record risks one duplicate email — the right side to err on.
-    // Corollary: dedup is BEST-EFFORT, not exactly-once — two concurrent
-    // invocations for the same (sub, step, episode) (e.g. an operator-run
-    // scan overlapping the cron) can both pass wasDunningStepSent before
-    // either records. Acceptable at a daily cadence; record-then-send would
-    // trade it for silently never sending on a crash, which is worse.
     await ctx.runMutation(internal.payments.subscriptionEmails.recordDunningStepSent, {
       ...args,
-      email: fresh.recipientEmail,
+      email: delivery.to,
     });
     console.log(
       fresh.bouncedBillingEmail

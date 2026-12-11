@@ -396,6 +396,7 @@
 *Could not find public function for 'payments/seedProductPlans:repairSubscriptionsForProduct'*
 *Could not find public function for 'payments/seedProductPlans:seedProductPlans'*
 *Could not find public function for 'payments/subscriptionEmails:canSendBillingEmail'*
+*Could not find public function for 'payments/subscriptionEmails:clearDunningPayload'*
 *Could not find public function for 'payments/subscriptionEmails:findAlertCharge'*
 *Could not find public function for 'payments/subscriptionEmails:getDunningContext'*
 *Could not find public function for 'payments/subscriptionEmails:hasOpenDunningHold'*
@@ -410,6 +411,7 @@
 *Could not find public function for 'payments/subscriptionEmails:sendReactivationEmail'*
 *Could not find public function for 'payments/subscriptionEmails:sendReturningSubscriberAdminAlert'*
 *Could not find public function for 'payments/subscriptionEmails:sendSubscriptionEmails'*
+*Could not find public function for 'payments/subscriptionEmails:storeOrLoadDunningPayload'*
 *Could not find public function for 'payments/subscriptionEmails:wasDunningStepSent'*
 *Could not find public function for 'payments/subscriptionHelpers:backfillAddonPlanEntitlements'*
 *Could not find public function for 'payments/subscriptionHelpers:recomputeEntitlementForUser'*

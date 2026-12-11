@@ -349,6 +349,12 @@ export function businessInviteEmailHtml(args: { ownerEmail: string; acceptUrl: s
   });
 }
 
+async function hashEmailForIdempotencyKey(email: string): Promise<string> {
+  const bytes = new TextEncoder().encode(email.trim().toLowerCase());
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest).slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /**
  * Notifies a revoked invitee that their team access ended. Scheduled from the
  * revoke-on-lapse path in subscriptionHelpers.
@@ -362,7 +368,7 @@ export const sendTeamAccessEndedEmail = internalAction({
     const html = teamAccessEndedEmailHtml();
     const idempotencyKey = args.grantId
       ? `business-seat-revoked/${args.grantId}`
-      : `business-seat-revoked/${args.inviteeEmail.trim().toLowerCase()}`;
+      : `business-seat-revoked/${await hashEmailForIdempotencyKey(args.inviteeEmail)}`;
 
     await sendSeatEmail(ctx, {
       to: args.inviteeEmail,

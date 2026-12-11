@@ -1069,6 +1069,38 @@ export default defineSchema({
     sentAt: v.number(),
   }).index("by_sub_step_episode", ["dodoSubscriptionId", "step", "episodeAt"]),
 
+  // Pending dunning/winback email payloads persisted before sending so retries
+  // (after a crash or across UTC midnight / Clerk lookup blips) replay the exact
+  // same body and recipients under the same Resend Idempotency-Key. Cleared
+  // atomically when `recordDunningStepSent` commits.
+  dunningEmailPayloads: defineTable({
+    dodoSubscriptionId: v.string(),
+    step: v.union(
+      v.literal("dunning_day0"),
+      v.literal("dunning_day3"),
+      v.literal("dunning_day6"),
+      v.literal("dunning_day7"),
+      v.literal("dunning_day10"),
+      v.literal("dunning_day14"),
+      v.literal("dunning_day18"),
+      v.literal("dunning_day21"),
+      v.literal("dunning_day25"),
+      v.literal("winback_day30"),
+      v.literal("cancellation_confirm"),
+    ),
+    episodeAt: v.number(),
+    idempotencyKey: v.string(),
+    to: v.string(),
+    cc: v.optional(v.array(v.string())),
+    from: v.optional(v.string()),
+    replyTo: v.optional(v.string()),
+    subject: v.string(),
+    html: v.string(),
+    headers: v.optional(v.record(v.string(), v.string())),
+    purpose: v.union(v.literal("transactional"), v.literal("marketing")),
+    createdAt: v.number(),
+  }).index("by_sub_step_episode", ["dodoSubscriptionId", "step", "episodeAt"]),
+
   entitlements: defineTable({
     userId: v.string(),
     planKey: v.string(),
