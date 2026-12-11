@@ -395,4 +395,77 @@ describe('Horizontal beat panel earned soft-walls (PR 3)', () => {
     });
     hRetry.destroy();
   });
+
+  it('clears anonymous bar immediately when signing in and allows blocked panel to retry once blocker disappears', async () => {
+    let authCb: ((state: AuthSession) => void) | null = null;
+    let resolveTrial!: (val: boolean) => void;
+    const canOfferTrial = vi.fn(() => new Promise<boolean>((r) => { resolveTrial = r; }));
+
+    const content1 = document.createElement('div');
+    const content2 = document.createElement('div');
+    document.body.append(content1, content2);
+
+    let panel1Suppressed = false;
+    const h1 = createBeatPanelSoftWall({
+      panelId: 'supply-chain',
+      beatId: 'shipping',
+      contentEl: content1,
+      isDesktop: false,
+      isPanelSuppressed: () => panel1Suppressed,
+      subscribeAuth: (cb) => {
+        authCb = cb;
+        cb(makeAuth(null));
+        return () => {};
+      },
+      onEntitlementChange: () => () => {},
+      isEntitled: () => false,
+      getAnonymousFollowedBeats: () => [],
+      loadFollowedBeats: vi.fn().mockResolvedValue([]),
+      canOfferTrial,
+    });
+    const h2 = createBeatPanelSoftWall({
+      panelId: 'energy-complex',
+      beatId: 'energy',
+      contentEl: content2,
+      isDesktop: false,
+      subscribeAuth: (cb) => {
+        cb(makeAuth(null));
+        return () => {};
+      },
+      onEntitlementChange: () => () => {},
+      isEntitled: () => false,
+      getAnonymousFollowedBeats: () => [],
+    });
+    document.body.append(h1.element, h2.element);
+
+    // Panel 1 earns bar; panel 2 is blocked while panel 1 is visible
+    content1.click();
+    expect(h1.element.querySelector('[data-soft-wall="beat-panel-follow"]')).not.toBeNull();
+    content2.click();
+    expect(h2.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+
+    // Panel 1 collapses -> panel 2 retries on next engagement and succeeds
+    panel1Suppressed = true;
+    h1.refresh();
+    expect(h1.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+    content2.click();
+    expect(h2.element.querySelector('[data-soft-wall="beat-panel-follow"]')).not.toBeNull();
+    h2.destroy();
+
+    // Re-show panel 1 anonymous bar, then sign in -> anonymous bar clears immediately while trial check is pending
+    panel1Suppressed = false;
+    h1.refresh();
+    expect(h1.element.querySelector('[data-soft-wall="beat-panel-follow"]')?.getAttribute('data-soft-wall-mode')).toBe('anonymous');
+
+    authCb!(makeAuth('user-signed-in'));
+    expect(h1.element.querySelector('[data-soft-wall="beat-panel-follow"]')).toBeNull();
+
+    resolveTrial(true);
+    await vi.waitFor(() => {
+      const bar = h1.element.querySelector<HTMLElement>('[data-soft-wall="beat-panel-follow"]');
+      expect(bar?.dataset.softWallMode).toBe('signed-in-free');
+      expect(bar?.dataset.softWallUserId).toBe('user-signed-in');
+    });
+    h1.destroy();
+  });
 });

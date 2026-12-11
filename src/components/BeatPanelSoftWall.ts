@@ -158,7 +158,12 @@ export function createBeatPanelSoftWall(
     if (hasOtherVisibleBeatSoftWall(host)) return;
 
     const existingBar = host.querySelector<HTMLElement>('[data-soft-wall="beat-panel-follow"]');
-    if (existingBar && existingBar.dataset.softWallMode === mode) {
+    const expectedUserId = userId ?? '';
+    if (
+      existingBar &&
+      existingBar.dataset.softWallMode === mode &&
+      existingBar.dataset.softWallUserId === expectedUserId
+    ) {
       return;
     }
 
@@ -168,6 +173,7 @@ export function createBeatPanelSoftWall(
     bar.setAttribute('data-soft-wall', 'beat-panel-follow');
     bar.setAttribute('data-beat-id', beatId);
     bar.dataset.softWallMode = mode;
+    bar.dataset.softWallUserId = expectedUserId;
 
     const ctaText = mode === 'anonymous'
       ? `Follow ${beatShortLabel} — daily brief & alerts (Free)`
@@ -239,10 +245,20 @@ export function createBeatPanelSoftWall(
       return;
     }
 
-    // Signed-in Free user: verify beat not already followed AND account is
-    // eligible for the 7-day Pro digest trial (excludes holdout cohort & prior trials).
-    // Negative trial checks expire after trialRetryTtlMs so transient network/timeout
-    // failures recover on subsequent engagement/refresh.
+    // Signed-in Free user: clear any stale anonymous or prior-account bar before
+    // running async checks so an outdated sign-up CTA cannot be clicked in flight.
+    const existingBar = host.querySelector<HTMLElement>('[data-soft-wall="beat-panel-follow"]');
+    if (
+      existingBar &&
+      (existingBar.dataset.softWallMode !== 'signed-in-free' ||
+        existingBar.dataset.softWallUserId !== userId)
+    ) {
+      clearHost();
+    }
+
+    // Verify beat not already followed AND account is eligible for the 7-day Pro
+    // digest trial (excludes holdout cohort & prior trials). Negative trial checks
+    // expire after trialRetryTtlMs so transient network/timeout failures recover.
     const needBeats = cachedSignedInBeatsUserId !== userId || cachedSignedInBeats === null;
     const negativeExpired =
       cachedTrialEligible === false && nowFn() - cachedTrialCheckedAt >= trialRetryTtlMs;
@@ -293,7 +309,7 @@ export function createBeatPanelSoftWall(
     if (!engaged) {
       engaged = true;
       evaluate();
-    } else if (cachedTrialEligible === false && nowFn() - cachedTrialCheckedAt >= trialRetryTtlMs) {
+    } else if (!host.querySelector('[data-soft-wall="beat-panel-follow"]')) {
       evaluate();
     }
   };
