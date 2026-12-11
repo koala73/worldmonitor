@@ -23,7 +23,7 @@ import { HS2RingChart } from '@/utils/hs2-ring-chart';
 import type { GetChokepointStatusResponse, TransitDayCount } from '@/services/supply-chain';
 import { fetchChokepointHistory } from '@/services/supply-chain';
 import { t, getCurrentLanguageTag, getLocale } from '@/services/i18n';
-import { chipCountPrefix, chipTotalBasis, chipTotalPrefix, datacenterAttributionKey, datacenterClusterAttributionKey, formatDatacenterPower, formatUsdAmount, isEpochDatacenter, SOVEREIGN_AI_INDEX_URL } from './datacenter-popup-format';
+import { chipCountPrefix, chipTotalBasis, chipTotalPrefix, datacenterAttributionKey, formatCompactChips, datacenterClusterAttributionKey, formatDatacenterPower, formatUsdAmount, isEpochDatacenter, SOVEREIGN_AI_INDEX_URL } from './datacenter-popup-format';
 import type { ReservoirLevel } from '@/services/climate';
 import {
   RESERVOIR_PROCESSING_URL,
@@ -2940,11 +2940,6 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
       'decommissioned': t('popups.datacenter.status.decommissioned'),
     };
 
-    const formatNumber = (n: number) => {
-      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-      if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
-      return n.toString();
-    };
 
     return `
       <div class="popup-header datacenter ${dc.status}">
@@ -2957,7 +2952,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.gpuChipCount')}</span>
-            <span class="stat-value">${dc.chipCount != null ? `${chipCountPrefix(dc)}${formatNumber(dc.chipCount)}` : t('popups.unknown')}</span>
+            <span class="stat-value">${dc.chipCount != null ? formatCompactChips(dc.chipCount, chipCountPrefix(dc)) : t('popups.unknown')}</span>
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.chipType')}</span>
@@ -3027,24 +3022,13 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
     const existingCount = data.existingCount ?? data.items.filter(dc => dc.status === 'existing').length;
     const plannedCount = data.plannedCount ?? data.items.filter(dc => dc.status === 'planned').length;
 
-    const formatNumber = (n: number) => {
-      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-      if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
-      return n.toString();
-    };
-    // A lower bound must not round up past what the members guarantee.
-    const formatFloor = (n: number) => {
-      if (n >= 1000000) return `${(Math.floor(n / 100000) / 10).toFixed(1)}M`;
-      if (n >= 1000) return `${Math.floor(n / 1000)}K`;
-      return n.toString();
-    };
 
     const dcListHtml = data.items.slice(0, 8).map(dc => `
       <div class="cluster-item">
         <span class="cluster-item-icon">${dc.status === 'planned' ? '🔨' : '🖥️'}</span>
         <div class="cluster-item-info">
           <span class="cluster-item-name">${escapeHtml(dc.name.slice(0, 40))}${dc.name.length > 40 ? '...' : ''}</span>
-          <span class="cluster-item-detail">${escapeHtml(dc.owner)}${dc.chipCount != null ? ` • ${chipCountPrefix(dc)}${formatNumber(dc.chipCount)} ${t('popups.datacenter.chips')}` : ''}</span>
+          <span class="cluster-item-detail">${escapeHtml(dc.owner)}${dc.chipCount != null ? ` • ${formatCompactChips(dc.chipCount, chipCountPrefix(dc))} ${t('popups.datacenter.chips')}` : ''}</span>
         </div>
       </div>
     `).join('');
@@ -3060,7 +3044,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.cluster.totalChips')}</span>
-            <span class="stat-value">${chipPrefix === null ? t('popups.unknown') : `${chipPrefix}${chipPrefix === '≥' ? formatFloor(totalChips) : formatNumber(totalChips)}`}</span>
+            <span class="stat-value">${chipPrefix === null ? t('popups.unknown') : formatCompactChips(totalChips, chipPrefix)}</span>
           </div>
           ${totalPower > 0 ? `
           <div class="popup-stat">

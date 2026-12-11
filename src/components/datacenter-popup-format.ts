@@ -56,6 +56,17 @@ export function chipTotalPrefix(memberCount: number, basis: ChipTotalBasis): str
 }
 
 /**
+ * A compact chip count (12K, 1.9M) whose rounding respects its qualifier: a lower bound rounds down and an
+ * upper bound rounds up, so "≥" and "≤" never claim more than the data says. Exact and estimated counts round.
+ */
+export function formatCompactChips(n: number, prefix = ''): string {
+  const step = prefix === '≥' ? Math.floor : prefix === '≤' ? Math.ceil : Math.round;
+  if (n >= 1_000_000) return `${prefix}${(step(n / 100_000) / 10).toFixed(1)}M`;
+  if (n >= 1000) return `${prefix}${step(n / 1000)}K`;
+  return `${prefix}${n}`;
+}
+
+/**
  * Sub-megawatt research systems read in kW, so 0.0366 MW is "37 kW", not "0 MW". The summary rounds;
  * `precise` keeps the stored figure for the expanded details.
  */

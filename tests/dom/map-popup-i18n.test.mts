@@ -258,6 +258,17 @@ describe('datacenter details', () => {
     expect(document.querySelector('.datacenter-details')?.textContent).toContain(shown);
   });
 
+  it.each([
+    ['minimum', 1500, '≥1K'], ['maximum', 1450, '≤2K'], ['estimated', 1500, '~2K'], [undefined, 1500, '2K'],
+    ['minimum', 1_990_000, '≥1.9M'], ['maximum', 1_910_000, '≤2.0M'],
+  ] as const)('rounds a compact %s count of %d toward its bound (%s)', async (chipCountBasis, chipCount, shown) => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...sovereign, chipCount, chipCountBasis }, x: 10, y: 10 });
+    expect(document.querySelector('.popup-stat .stat-value')?.textContent).toBe(shown);
+    popup.show({ type: 'datacenterCluster', data: { items: [{ ...sovereign, chipCount, chipCountBasis }, { ...sovereign, id: 'sai-2', chipCount: 10 }], region: 'Spain', country: 'Spain' }, x: 10, y: 10 });
+    expect(document.querySelector('.cluster-item-detail')?.textContent).toContain(`${shown} ${en.popups.datacenter.chips}`);
+  });
+
   it('shows sub-megawatt research systems in kW instead of rounding to 0 MW', async () => {
     await useLanguage('en');
     popup.show({ type: 'datacenter', data: { ...sovereign, chipCount: 112, powerMW: 0.0366 }, x: 10, y: 10 });
