@@ -275,10 +275,11 @@ export async function fetchUnEntries({
   if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== UN_HOST) {
     throw new Error('UNTRUSTED_SOURCE_HOST');
   }
+  const signal = AbortSignal.timeout(timeoutMs);
   let response = await fetchFn(parsed.toString(), {
     headers: { Accept: 'application/xml, text/xml, */*', 'User-Agent': userAgent },
     redirect: 'manual',
-    signal: AbortSignal.timeout(timeoutMs),
+    signal,
   });
   if (REDIRECT_STATUSES.has(response.status)) {
     const location = response.headers?.get?.('location');
@@ -291,7 +292,7 @@ export async function fetchUnEntries({
     response = await fetchFn(target.toString(), {
       headers: { Accept: 'application/xml, text/xml, */*', 'User-Agent': userAgent },
       redirect: 'error',
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
     });
   }
   if (!response.ok) throw new Error(`HTTP ${response.status}`);

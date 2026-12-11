@@ -46,7 +46,7 @@ const EU_FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
     <nameAlias wholeName="Tehran Aero Systems LLC" nameLanguage="EN" strong="true"/>
     <nameAlias wholeName="TAS Corp" nameLanguage="" strong="true"/>
     <address city="Tehran" countryIso2Code="IR" countryDescription="IRAN"/>
-    <identification identificationTypeCode="regnumber" number="IR-REG-998877"/>
+    <identification identificationTypeCode="regnumber" countryIso2Code="IR" number="IR-REG-998877"/>
     <identification identificationTypeCode="imo" number="IMO 9562233"/>
   </sanctionEntity>
 </export>`;
@@ -177,7 +177,7 @@ describe('EU FSF sanctions ingest', () => {
     assert.deepEqual(enterprise.countryCodes, ['IR']);
     assert.deepEqual(enterprise.programs, ['EU-IRN']);
     assert.ok(enterprise._identifiers.includes('imo:9562233'));
-    assert.ok(enterprise._identifiers.includes('reg:IRREG998877'));
+    assert.ok(enterprise._identifiers.includes('regnum:IR:IRREG998877'));
   });
 
   it('rejects untrusted hosts and oversized streams', async () => {
@@ -398,5 +398,110 @@ describe('cross-list deduplication across OFAC, EU, UK, and UN', () => {
       ],
     });
     assert.equal(merged.length, 2, 'conflicting IMO numbers must not merge');
+  });
+
+  it('keeps entities with same numeric ID under different identifier types or issuers separate', () => {
+    const merged = mergeSanctionEntries({
+      eu: [{
+        id: 'eu-fsf:1',
+        name: 'Alpha Trade GmbH',
+        entityType: 'SANCTIONS_ENTITY_TYPE_ENTITY',
+        countryCodes: ['DE'],
+        countryNames: ['Germany'],
+        programs: ['EU-RUS'],
+        sourceLists: [EU_SOURCE],
+        effectiveAt: '0',
+        isNew: false,
+        note: '',
+        _aliases: [],
+        _identifiers: ['eu:1', 'taxid:DE:12345678'],
+      }],
+      uk: [{
+        id: 'uk-fcdo:2',
+        name: 'Beta Holdings Ltd',
+        entityType: 'SANCTIONS_ENTITY_TYPE_ENTITY',
+        countryCodes: ['GB'],
+        countryNames: ['United Kingdom'],
+        programs: ['UK-RUSSIA'],
+        sourceLists: [UK_SOURCE],
+        effectiveAt: '0',
+        isNew: false,
+        note: '',
+        _aliases: [],
+        _identifiers: ['uk:2', 'regnum:GB:12345678'],
+      }],
+    });
+    assert.equal(merged.length, 2, 'qualified taxid vs regnum must not collide');
+  });
+
+  it('preserves country evidence from every matched record and blocks disjoint-country individual homonyms', () => {
+    const merged = mergeSanctionEntries({
+      ofac: [{
+        id: 'SDN:700',
+        name: 'Vostok Logistics LLC',
+        entityType: 'SANCTIONS_ENTITY_TYPE_ENTITY',
+        countryCodes: ['RU'],
+        countryNames: ['Russia'],
+        programs: ['RUSSIA-EO14024'],
+        sourceLists: ['SDN'],
+        effectiveAt: '0',
+        isNew: false,
+        note: '',
+        _aliases: [],
+        _identifiers: [],
+      }],
+      eu: [
+        {
+          id: 'eu-fsf:701',
+          name: 'Vostok Logistics LLC',
+          entityType: 'SANCTIONS_ENTITY_TYPE_ENTITY',
+          countryCodes: ['BY'],
+          countryNames: ['Belarus'],
+          programs: ['EU-BLR'],
+          sourceLists: [EU_SOURCE],
+          effectiveAt: '0',
+          isNew: false,
+          note: '',
+          _aliases: [],
+          _identifiers: ['eu:701'],
+        },
+        {
+          id: 'eu-fsf:702',
+          name: 'Alexey Sokolov',
+          entityType: 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL',
+          countryCodes: ['RU'],
+          countryNames: ['Russia'],
+          programs: ['EU-RUS'],
+          sourceLists: [EU_SOURCE],
+          effectiveAt: '0',
+          isNew: false,
+          note: '',
+          _aliases: [],
+          _identifiers: ['eu:702'],
+          _dobs: [],
+        },
+      ],
+      uk: [{
+        id: 'uk-fcdo:703',
+        name: 'Alexey Sokolov',
+        entityType: 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL',
+        countryCodes: ['IR'],
+        countryNames: ['Iran'],
+        programs: ['UK-IRAN'],
+        sourceLists: [UK_SOURCE],
+        effectiveAt: '0',
+        isNew: false,
+        note: '',
+        _aliases: [],
+        _identifiers: ['uk:703'],
+        _dobs: [],
+      }],
+    });
+    const vostok = merged.find((e) => e.id === 'SDN:700');
+    assert.ok(vostok);
+    assert.deepEqual(vostok.countryCodes, ['BY', 'RU']);
+    assert.deepEqual(vostok.countryNames, ['Belarus', 'Russia']);
+    const sokolovs = merged.filter((e) => e.name === 'Alexey Sokolov');
+    assert.equal(sokolovs.length, 2, 'individuals with disjoint countries and no DOB must not merge on name alone');
   });
 });

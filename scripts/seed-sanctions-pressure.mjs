@@ -508,6 +508,7 @@ function parseOfacResponse(response, source, t0) {
     let inMeasureDatePeriod = false;
     let inFeatureDatePeriod = false;
     let featFrom = '', featTo = '';
+    let featHasTo = false;
 
     // ── Helpers ────────────────────────────────────────────────────────────────
     const epoch = ofacDateEpoch;
@@ -750,11 +751,14 @@ function parseOfacResponse(response, source, t0) {
           break;
         case 'DatePeriod':
           if (entryMeasureDates) inMeasureDatePeriod = true;
-          else if (curFeature) { inFeatureDatePeriod = true; featFrom = ''; featTo = ''; }
+          else if (curFeature) { inFeatureDatePeriod = true; featFrom = ''; featTo = ''; featHasTo = false; }
           break;
         case 'Date':
         case 'From':
+          dateYear = 0; dateMonth = 1; dateDay = 1; dateHasMonth = false; dateHasDay = false;
+          break;
         case 'To':
+          if (inFeatureDatePeriod) featHasTo = true;
           dateYear = 0; dateMonth = 1; dateDay = 1; dateHasMonth = false; dateHasDay = false;
           break;
       }
@@ -902,7 +906,7 @@ function parseOfacResponse(response, source, t0) {
           inMeasureDatePeriod = false;
           break;
         case 'DatePeriod':
-          if (inFeatureDatePeriod && curFeature && featFrom && (!featTo || featTo === featFrom)
+          if (inFeatureDatePeriod && curFeature && featFrom && (!featHasTo || featTo === featFrom)
             && /^birthdate$/i.test(featureTypes.get(curFeature.featureTypeId) || '')) {
             curFeature.dobs.push(featFrom);
           }
@@ -910,6 +914,7 @@ function parseOfacResponse(response, source, t0) {
           inFeatureDatePeriod = false;
           featFrom = '';
           featTo = '';
+          featHasTo = false;
           break;
 
         // ── SanctionsEntry leaf data ──
@@ -1013,15 +1018,19 @@ async function fetchSanctionsPressure() {
     }
   }
   // Stream the larger EU (~26 MB) and UK (~22 MB) XML feeds sequentially to keep
-  // peak heap under Railway's container budget; run the smaller UN, SEMA and URP
-  // downloads in parallel.
-  const euTimeoutMs = Math.max(5_000, Math.min(EU_TIMEOUT_MS, deadlineAt - Date.now() - CSL_TIMEOUT_MS));
-  const eu = await ingestEuEntries({ timeoutMs: euTimeoutMs });
+  // peak heap under Railway's container budget while reserving time for SEMA and CSL.
+  const downstreamReserveMs = CSL_TIMEOUT_MS + SEMA_TIMEOUT_MS;
+  const euRemainingMs = deadlineAt - Date.now() - downstreamReserveMs;
+  const eu = euRemainingMs >= 5_000
+    ? await ingestEuEntries({ timeoutMs: Math.min(EU_TIMEOUT_MS, euRemainingMs) })
+    : { records: [], publishedAtMs: 0, error: 'EU_BUDGET_EXHAUSTED' };
   outcomes[EU_SOURCE] = { records: eu.records, publishedAt: eu.publishedAtMs || 0, quarantinedCount: 0, error: eu.error };
   if (eu.error) console.warn(`  EU FSF fetch failed: ${eu.error}`);
 
-  const ukTimeoutMs = Math.max(5_000, Math.min(UK_TIMEOUT_MS, deadlineAt - Date.now() - CSL_TIMEOUT_MS));
-  const uk = await ingestUkEntries({ timeoutMs: ukTimeoutMs });
+  const ukRemainingMs = deadlineAt - Date.now() - downstreamReserveMs;
+  const uk = ukRemainingMs >= 5_000
+    ? await ingestUkEntries({ timeoutMs: Math.min(UK_TIMEOUT_MS, ukRemainingMs) })
+    : { records: [], publishedAtMs: 0, error: 'UK_BUDGET_EXHAUSTED' };
   outcomes[UK_SOURCE] = { records: uk.records, publishedAt: uk.publishedAtMs || 0, quarantinedCount: 0, error: uk.error };
   if (uk.error) console.warn(`  UK FCDO fetch failed: ${uk.error}`);
 

@@ -49,7 +49,7 @@ paths:
                                 "datasetDate": "1717200000000"
                                 "entries":
                                     - "authorities":
-                                        - "example"
+                                        - "US"
                                       "countryCodes":
                                           - "US"
                                       "countryNames":
@@ -190,7 +190,7 @@ paths:
                             example:
                                 "results":
                                     - "authorities":
-                                        - "example"
+                                        - "US"
                                       "countryCodes":
                                           - "US"
                                       "entityType": "all"
@@ -547,7 +547,10 @@ components:
                     type: array
                     items:
                         type: string
+                        examples:
+                            - US
                         description: Issuing authorities derived from source_lists (US, EU, UK, UN, CA).
+                        example: US
             description: SanctionsEntry is a normalized OFAC sanctions designation.
         CountrySanctionsPressure:
             type: object
@@ -636,7 +639,10 @@ components:
                     description: Maximum number of matching sanctioned entities to return.
                 authority:
                     type: string
+                    examples:
+                        - US
                     description: Optional issuing authority filter (US, EU, UK, UN, CA).
+                    example: US
             description: LookupSanctionEntityRequest screens the seeded OFAC, EU FSF, UK FCDO, UN SC, Canada SEMA and US CSL/restricted-party index.
         LookupSanctionEntityResponse:
             type: object
@@ -677,8 +683,14 @@ components:
                     type: array
                     items:
                         type: string
+                        examples:
+                            - SDN
+                        example: SDN
                 authorities:
                     type: array
                     items:
                         type: string
+                        examples:
+                            - US
+                        example: US
             description: SanctionEntityMatch is a compact entity match from the lookup index.

@@ -34,6 +34,7 @@ export class SanctionsPressurePanel extends Panel {
       if (value === 'ALL' || (SANCTIONS_AUTHORITIES as readonly string[]).includes(value ?? '')) {
         this.selectedAuthority = value as SanctionsAuthority | 'ALL';
         this.render();
+        this.content?.querySelector?.<HTMLElement>(`[data-sanctions-authority="${this.selectedAuthority}"]`)?.focus?.();
       }
     });
   }
@@ -103,10 +104,10 @@ export class SanctionsPressurePanel extends Panel {
       });
 
     const authorityFilterHtml = `
-      <div class="sanctions-authority-filters" role="group" aria-label="Filter designations by authority">
+      <div class="sanctions-authority-filters" role="group" aria-label="${escapeHtml(t('components.sanctionsPressure.sections.entries'))}">
         ${(['ALL', ...SANCTIONS_AUTHORITIES] as const).map((auth) => {
           const active = this.selectedAuthority === auth;
-          const label = auth === 'ALL' ? 'All' : auth;
+          const label = auth === 'ALL' ? t('common.all') : auth;
           return `<button type="button" class="sanctions-authority-btn${active ? ' active' : ''}" data-sanctions-authority="${escapeHtml(auth)}" aria-pressed="${active ? 'true' : 'false'}">${escapeHtml(label)}</button>`;
         }).join('')}
       </div>

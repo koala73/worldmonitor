@@ -74,7 +74,7 @@ function normalizeDob(attrs) {
   return '';
 }
 
-function euIdentificationToIdentifier(typeCode, rawNumber) {
+function euIdentificationToIdentifier(typeCode, rawNumber, issuerCountryIso2) {
   const code = String(typeCode || '').trim().toLowerCase();
   const raw = String(rawNumber || '').trim();
   if (!raw) return '';
@@ -83,10 +83,14 @@ function euIdentificationToIdentifier(typeCode, rawNumber) {
     if (digits.length >= 7 && digits.length <= 8) return `imo:${digits}`;
     return '';
   }
-  if (code === 'regnumber' || code === 'taxid' || code === 'swiftbic' || code === 'euvat') {
-    const norm = normalizeIdentifier(raw);
-    if (norm.length >= 5) return `reg:${norm}`;
-  }
+  const norm = normalizeIdentifier(raw);
+  if (norm.length < 5) return '';
+  if (code === 'swiftbic') return `swiftbic:${norm}`;
+  if (code === 'euvat') return `euvat:${norm}`;
+  const cc = String(issuerCountryIso2 || '').trim().toUpperCase();
+  if (!ISO2_RE.test(cc) || cc === 'XX' || cc === '00') return '';
+  if (code === 'regnumber') return `regnum:${cc}:${norm}`;
+  if (code === 'taxid') return `taxid:${cc}:${norm}`;
   return '';
 }
 
@@ -232,7 +236,7 @@ export async function parseEuXmlStream(input, { maxBytes = EU_MAX_BYTES } = {}) 
         break;
       }
       case 'identification': {
-        const mapped = euIdentificationToIdentifier(attrs.identificationTypeCode, attrs.number);
+        const mapped = euIdentificationToIdentifier(attrs.identificationTypeCode, attrs.number, attrs.countryIso2Code);
         if (mapped) cur.identifiers.push(mapped);
         break;
       }

@@ -276,7 +276,7 @@ export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult>
 
   const result = await executeKeepingShownResult(async () => {
     const response = await client.listSanctionsPressure({
-      maxItems: 30,
+      maxItems: 60,
     }, {
       signal: AbortSignal.timeout(25_000),
     });

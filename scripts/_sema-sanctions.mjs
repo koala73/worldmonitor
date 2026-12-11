@@ -501,6 +501,12 @@ export function mergeSanctionEntries(parts = {}) {
         if (hasConflictingIdentifiers(ident, hitIdent)) continue;
         if (hasConflictingDobs(ident, hitIdent)) continue;
         if ((hit.entityType || '') !== (entry.entityType || '')) continue;
+        if (
+          entry.entityType === 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL'
+          && hit.countryCodes?.length > 0
+          && entry.countryCodes?.length > 0
+          && !entry.countryCodes.some((code) => hit.countryCodes.includes(code))
+        ) continue;
         return hit;
       }
     }
@@ -535,9 +541,19 @@ export function mergeSanctionEntries(parts = {}) {
       hit._flagCode = entry._flagCode;
       hit._flagName = entry._flagName;
     }
-    if ((!hit.countryCodes || hit.countryCodes.length === 0) && entry.countryCodes?.length) {
-      hit.countryCodes = [...entry.countryCodes];
-      hit.countryNames = [...(entry.countryNames || [])];
+    if (entry.countryCodes?.length) {
+      const mergedCountries = new Map();
+      (hit.countryCodes || []).forEach((code, index) => {
+        if (code && code !== 'XX') mergedCountries.set(code, hit.countryNames?.[index] || code);
+      });
+      entry.countryCodes.forEach((code, index) => {
+        if (code && code !== 'XX' && !mergedCountries.has(code)) {
+          mergedCountries.set(code, entry.countryNames?.[index] || code);
+        }
+      });
+      const sortedCountries = [...mergedCountries.entries()].sort(([a], [b]) => a.localeCompare(b));
+      hit.countryCodes = sortedCountries.map(([code]) => code);
+      hit.countryNames = sortedCountries.map(([, name]) => name);
     }
     indexEntry(hit);
   }

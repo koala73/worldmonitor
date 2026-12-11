@@ -247,8 +247,12 @@ it('extracts OFAC exact Birthdate features into _dobs so homonyms with different
         <Identity ID="1"><Alias Primary="true" AliasTypeID="1403"><DocumentedName DocNameStatusID="1"><DocumentedNamePart><NamePartValue>Ivan Petrov</NamePartValue></DocumentedNamePart></DocumentedName></Alias></Identity>
         <Feature FeatureTypeID="8"><FeatureVersion><DatePeriod><Start><From><Year>1970</Year><Month>01</Month><Day>01</Day></From><To><Year>1970</Year><Month>01</Month><Day>01</Day></To></Start></DatePeriod></FeatureVersion></Feature>
       </Profile></DistinctParty>
+      <DistinctParty FixedRef="2"><Profile ID="2" PartySubTypeID="4">
+        <Identity ID="2"><Alias Primary="true" AliasTypeID="1403"><DocumentedName DocNameStatusID="1"><DocumentedNamePart><NamePartValue>Range Person</NamePartValue></DocumentedNamePart></DocumentedName></Alias></Identity>
+        <Feature FeatureTypeID="8"><FeatureVersion><DatePeriod><Start><From><Year>1970</Year><Month>01</Month><Day>01</Day></From><To><Year>1972</Year></To></Start></DatePeriod></FeatureVersion></Feature>
+      </Profile></DistinctParty>
     </DistinctParties>
-    <SanctionsEntries><SanctionsEntry ID="1" ProfileID="1"/></SanctionsEntries>
+    <SanctionsEntries><SanctionsEntry ID="1" ProfileID="1"/><SanctionsEntry ID="2" ProfileID="2"/></SanctionsEntries>
   </Sanctions>`;
   const context = vm.createContext({
     console: { log() {}, warn() {} }, sax, TextDecoder, ofacRegistrationToIdentifier,
@@ -259,8 +263,9 @@ it('extracts OFAC exact Birthdate features into _dobs so homonyms with different
   vm.runInContext(`${pureSrc}\n${seedSrc.slice(seedSrc.indexOf('async function fetchSource('), seedSrc.indexOf(fetchPressureSrc))}`, context);
   const { entries: ofac } = await context.fetchSource({ label: 'SDN' });
   assert.deepEqual(normalize(ofac[0]._dobs), ['1970-01-01']);
+  assert.equal(ofac[1]._dobs, undefined, 'partial <To> range must not record <From> as an exact DOB');
   const merged = mergeSanctionEntries({
-    ofac: normalize(ofac),
+    ofac: normalize([ofac[0]]),
     eu: [{
       id: `${EU_SOURCE}:999`, name: 'Ivan Petrov', entityType: 'SANCTIONS_ENTITY_TYPE_INDIVIDUAL',
       countryCodes: ['RU'], countryNames: ['Russia'], programs: ['EU-RUS'], sourceLists: [EU_SOURCE],

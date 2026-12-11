@@ -171,11 +171,12 @@ export async function parseUkXmlStream(input, { maxBytes = UK_MAX_BYTES } = {}) 
       }
     }
 
+    const singleCountry = sortedCountries.length === 1 ? sortedCountries[0][0] : '';
     const identifiers = uniqueSorted([
       `uk:${normalizeIdentifier(cur.uniqueId)}`,
       ...(cur.unRef ? [`un:${normalizeIdentifier(cur.unRef)}`] : []),
       ...cur.imos.map((digits) => `imo:${digits}`),
-      ...cur.regNumbers.map((reg) => `reg:${reg}`),
+      ...(singleCountry ? cur.regNumbers.map((reg) => `regnum:${singleCountry}:${reg}`) : []),
     ]);
 
     const dobs = uniqueSorted(cur.dobs);
