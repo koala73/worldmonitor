@@ -272,6 +272,12 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
       )
       .mockResolvedValueOnce(
         new Response(
+          JSON.stringify({ error: 'Authentication required' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
           JSON.stringify({ error: 'pro_required' }),
           { status: 403, headers: { 'Content-Type': 'application/json' } },
         ),
@@ -290,11 +296,18 @@ describe('LatestBriefPanel web 7-day Pro Daily Brief trial', () => {
 
     const dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(endsAt + 1_000);
     try {
+      // First expired-trial refresh hits a transient 401 session_desync
       await panel.refresh();
       expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(panel.getElement().textContent).toContain('Reconnecting to your account');
+
+      // Follow-up retry still resolves the expired trial and renders the Pro required card
+      await panel.refresh();
+      expect(fetchMock).toHaveBeenCalledTimes(3);
       expect(panel.getElement().querySelector('.latest-brief-trial-badge')).toBeNull();
       expect(panel.getElement().textContent).not.toContain('Your 7-day Pro Daily Brief trial is active');
-      expect(panel.getElement().querySelector('.latest-brief-cta, .panel-pro-cta, button, a')).not.toBeNull();
+      expect(panel.getElement().querySelector('.latest-brief-empty-title')?.textContent).toBe('Pro required.');
+      expect(panel.getElement().querySelector('.latest-brief-empty-body')?.textContent).toContain('Upgrade to unlock');
     } finally {
       dateNowSpy.mockRestore();
       panel.destroy();

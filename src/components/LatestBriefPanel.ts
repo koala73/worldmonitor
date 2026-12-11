@@ -131,6 +131,7 @@ export class LatestBriefPanel extends Panel {
   private onTrialStarted: EventListener | null = null;
   private trialUserId: string | null = null;
   private trialEndsAt: number | null = null;
+  private pendingExpiryResolutionUserId: string | null = null;
   private trialExpiryTimerId: ReturnType<typeof setTimeout> | null = null;
   private gateEvalSeq = 0;
   private lastFreeGateAction: (() => void) | null = null;
@@ -266,15 +267,19 @@ export class LatestBriefPanel extends Panel {
     }
   }
 
-  private clearTrialState(): void {
+  private clearTrialState(clearPendingExpiry = true): void {
     this.trialUserId = null;
     this.trialEndsAt = null;
+    if (clearPendingExpiry) {
+      this.pendingExpiryResolutionUserId = null;
+    }
     this.clearTrialExpiryTimer();
   }
 
   private setActiveTrial(userId: string, endsAt: number): void {
     this.trialUserId = userId;
     this.trialEndsAt = endsAt;
+    this.pendingExpiryResolutionUserId = null;
     this.clearTrialExpiryTimer();
     const delayMs = Math.min(Math.max(0, endsAt - Date.now()) + 1_000, 2_147_483_647);
     this.trialExpiryTimerId = setTimeout(() => {
@@ -329,14 +334,20 @@ export class LatestBriefPanel extends Panel {
       this.trialEndsAt <= Date.now() &&
       !hasPremiumAccess(authState);
     if (trialJustExpired) {
-      this.clearTrialState();
       if (this.lastFreeGateAction) {
+        this.clearTrialState();
         super.showGatedCta(PanelGateReason.FREE_TIER, this.lastFreeGateAction);
         return;
       }
+      this.clearTrialState(false);
+      this.pendingExpiryResolutionUserId = currentUserId;
       // Fall through to the canonical pre-fetch affirmative-denial / server denial path.
     }
-    if (this.isLocked || (!trialJustExpired && !this.hasBriefAccess(authState))) return;
+    const resolvingExpiredTrial =
+      currentUserId !== null &&
+      this.pendingExpiryResolutionUserId === currentUserId &&
+      !hasPremiumAccess(authState);
+    if (this.isLocked || (!resolvingExpiredTrial && !this.hasBriefAccess(authState))) return;
     // Per-user endpoint needs a Clerk userId. Desktop API key +
     // browser tester keys satisfy hasPremiumAccess but don't bind
     // to a Clerk user, so there's nothing to fetch.
@@ -371,6 +382,7 @@ export class LatestBriefPanel extends Panel {
       !this.hasActiveDigestTrial() &&
       shouldSkipDoomedFetch(getEntitlementState() !== null, readClientEntitlementBelief(authState))
     ) {
+      this.pendingExpiryResolutionUserId = null;
       this.renderUpgradeRequired();
       return;
     }
@@ -386,6 +398,7 @@ export class LatestBriefPanel extends Panel {
       // across account changes.
       if (this.isLocked || !this.hasBriefAccess(getAuthState())) return;
       if ((getAuthState().user?.id ?? null) !== requestUserId) return;
+      this.pendingExpiryResolutionUserId = null;
       if (typeof data.trialEndsAt === 'number' && data.trialEndsAt > Date.now()) {
         this.setActiveTrial(requestUserId, data.trialEndsAt);
       }
@@ -403,7 +416,7 @@ export class LatestBriefPanel extends Panel {
     } catch (err) {
       // AbortError comes from showGatedCta's abort() → render nothing.
       if ((err as { name?: string } | null)?.name === 'AbortError') return;
-      if (this.isLocked || (!trialJustExpired && !this.hasBriefAccess(getAuthState()))) return;
+      if (this.isLocked || (!resolvingExpiredTrial && !this.hasBriefAccess(getAuthState()))) return;
       if ((getAuthState().user?.id ?? null) !== requestUserId) return;
       // Terminal access errors render a CTA — retrying can't flip a
       // missing session or a genuinely free plan. Transient ones fall
@@ -417,6 +430,7 @@ export class LatestBriefPanel extends Panel {
         // a source-level regex — this branch is exactly where #5608 lived.
         switch (routeDenial(err.code, this.transientDenials, MAX_TRANSIENT_DENIALS)) {
           case 'sign_in':
+            this.pendingExpiryResolutionUserId = null;
             this.renderSignInRequired();
             return;
           case 'upgrade':
@@ -428,6 +442,7 @@ export class LatestBriefPanel extends Panel {
             // resolve and hasn't. An endless "verifying…" spinner is its own
             // kind of lie, and a permanently-contradicted client belief (a
             // stale Pro role on a free account) would spin here forever.
+            this.pendingExpiryResolutionUserId = null;
             this.renderDesyncExhausted();
             return;
           default:
