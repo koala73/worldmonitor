@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { runBundle, MIN, HOUR } from './_bundle-runner.mjs';
 import { CHINA_DECISION_SIGNALS_KEY } from './seed-china-decision-signals.mjs';
+import { CYBER_INCIDENTS_KEY } from './seed-cyber-incidents.mjs';
 
 await runBundle('derived-signals', [
   { label: 'CII-Economic-Stress', script: 'seed-cii-economic-stress.mjs', seedMetaKey: 'intelligence:cii-economic-stress', canonicalKey: 'intelligence:cii-economic-stress:v1', intervalMs: HOUR, timeoutMs: 30_000 },
@@ -23,6 +24,9 @@ await runBundle('derived-signals', [
   { label: 'China-Decision-Signals', script: 'seed-china-decision-signals.mjs', seedMetaKey: 'intelligence:china-decision-signals', canonicalKey: CHINA_DECISION_SIGNALS_KEY, completionMetaKey: 'seed-completion:intelligence:china-decision-signals', intervalMs: 15 * MIN, timeoutMs: 90_000 },
   { label: 'Regional-Snapshots', script: 'seed-regional-snapshots.mjs', seedMetaKey: 'intelligence:regional-snapshots', intervalMs: 6 * HOUR, timeoutMs: 180_000 },
   { label: 'Tension-Evidence', script: 'seed-tension-evidence.mjs', seedMetaKey: 'intelligence:tension-evidence', canonicalKey: 'intelligence:tension-evidence:v1', completionMetaKey: 'seed-completion:intelligence:tension-evidence', intervalMs: 15 * MIN, timeoutMs: 60_000 },
+  // The fetch phase gets timeoutMs minus the 40s publish reserve; the seeder ends
+  // LLM extraction 10s before that.
+  { label: 'Cyber-Incidents', script: 'seed-cyber-incidents.mjs', seedMetaKey: 'cyber:incidents', canonicalKey: CYBER_INCIDENTS_KEY, intervalMs: 30 * MIN, timeoutMs: 150_000, requiredEnv: ['OPENROUTER_API_KEY'] },
 ], {
   // Limit section admission to the configured budget. Defer sections whose full
   // timeout plus SIGTERM/SIGKILL grace cannot fit, preserving completed work.
