@@ -2616,6 +2616,20 @@
       ]
     },
     {
+      "host": "bdm.insee.fr",
+      "provider": "Insee",
+      "kind": "structured",
+      "observed": true,
+      "license": "French Open Licence 2.0 (Insee reuse terms, reviewed 2026-12-11)",
+      "attribution": "Credit Insee, link the BDM IPC-PM-2015 data and identify the last publisher update when known.",
+      "status": "reviewed",
+      "references": [
+        {
+          "path": "scripts/lib/food-prices-adapters/insee.mjs"
+        }
+      ]
+    },
+    {
       "host": "bdnews24.com",
       "provider": "bdnews24.com",
       "kind": "feed",
