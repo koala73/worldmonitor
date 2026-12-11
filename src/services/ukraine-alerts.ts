@@ -42,9 +42,18 @@ export async function fetchUkraineAlerts(options: { signal?: AbortSignal } = {})
 
   try {
     const data = await getClient().listUkraineAlerts({}, { signal: options.signal });
-    cachedResponse = data;
+    const normalized: UkraineAlertsResponse = {
+      available: Boolean(data?.available),
+      unavailableReason: typeof data?.unavailableReason === 'string' ? data.unavailableReason : '',
+      alerts: Array.isArray(data?.alerts) ? data.alerts : [],
+      source: typeof data?.source === 'string' ? data.source : '',
+      feedTimestampMs: Number(data?.feedTimestampMs) || 0,
+      fetchedAtMs: Number(data?.fetchedAtMs) || now,
+      totalMonitoredOblasts: Number(data?.totalMonitoredOblasts) || DEFAULT_MONITORED_OBLASTS,
+    };
+    cachedResponse = normalized;
     lastFetchAt = now;
-    return data;
+    return normalized;
   } catch (err) {
     if ((err as { name?: string })?.name === 'AbortError') {
       throw err;

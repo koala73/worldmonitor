@@ -1532,9 +1532,10 @@ export class CountryIntelManager implements AppModule {
     if (code === 'UA') {
       const liveUkraineAlerts = await ukraineAlertsPending;
       if (liveUkraineAlerts) {
+        const alertList = Array.isArray(liveUkraineAlerts.alerts) ? liveUkraineAlerts.alerts : [];
         this.ctx.intelligenceCache.ukraineAlerts = {
-          alertCount: liveUkraineAlerts.alerts.length,
-          available: liveUkraineAlerts.available,
+          alertCount: alertList.length,
+          available: Boolean(liveUkraineAlerts.available),
         };
       }
       const uaCache = this.ctx.intelligenceCache.ukraineAlerts;
