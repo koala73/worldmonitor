@@ -86,6 +86,7 @@ const HTTP_METHODS = new Set([
 const EXCLUDED_FROM_MCP_PARITY = new Map([
   ['GET /api/economic/v1/get-food-prices', 'deferred-to-future-tool: source-specific food prices and dated food-security context are served to the dashboard (#9841)'],
   ['GET /api/safety/v1/get-toronto-safety', 'deferred-to-future-tool: city-level Toronto Police data serves the Toronto Safety panel; the MCP tools were removed in 1.54.0 and a country-level safety tool replaces them once more countries are covered'],
+  ['GET /api/infrastructure/v1/list-internet-connectivity', 'deferred-to-future-tool: IODA reachability bands serve the Internet Disruptions panel; get_infrastructure_status takes them once IODA grants commercial redistribution (#12367)'],
   ['GET /api/maritime/v1/list-ukmto-incidents', 'deferred-to-future-tool: UKMTO publisher reports await activation and source-aware MCP composition (#9831)'],
   ['GET /api/supply-chain/v1/get-hormuz-monitor', 'deferred-to-future-tool: map overlay carrier for Fujairah bypass and Gulf of Oman STS; underlying seed exposed via MCP get_supply_chain_data (#11725)'],
 

@@ -2274,7 +2274,7 @@
       "byVector": "Вектор атаки",
       "topTargets": "Страны-мишени",
       "ioda": {
-        "title": "Cloudflare Radar vs IODA",
+        "title": "Cloudflare Radar против IODA",
         "radarNationwide": "Radar: по всей стране",
         "radarRegional": "Radar: региональное",
         "radarNone": "Не в Radar",

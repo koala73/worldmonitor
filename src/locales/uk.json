@@ -2543,7 +2543,7 @@
       "topTargets": "Країни-цілі (ТОП)",
       "infoTooltip": "<strong>Перебої в інтернеті</strong> Відключення інтернету в реальному часі, DDoS атаки та аномалії трафіку з глобального моніторингу мереж:<ul><li><strong>Відключення</strong>: звіти про відключення Cloudflare Radar за країнами, порівняно з вимірюваннями доступності IODA</li><li><strong>DDoS</strong>: звіти про об'ємні атаки за протоколом та векто­ром</li><li><strong>Аномалії</strong>: незвичайні паттерни трафіку з Cloudflare Radar</li></ul>",
       "ioda": {
-        "title": "Cloudflare Radar vs IODA",
+        "title": "Cloudflare Radar проти IODA",
         "radarNationwide": "Radar: в масштабі країни",
         "radarRegional": "Radar: регіональне",
         "radarNone": "Не в Radar",
