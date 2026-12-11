@@ -12467,6 +12467,20 @@
       ]
     },
     {
+      "host": "sanctionslist.fcdo.gov.uk",
+      "provider": "UK FCDO (UK Sanctions List)",
+      "kind": "structured",
+      "observed": true,
+      "license": "UK Crown copyright / OGL v3.0; verify before redistribution.",
+      "attribution": "UK FCDO Sanctions List; https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_uk-sanctions.mjs"
+        }
+      ]
+    },
+    {
       "host": "sanctionslistservice.ofac.treas.gov",
       "provider": "sanctionslistservice.ofac.treas.gov",
       "kind": "structured",
@@ -12585,6 +12599,20 @@
       "references": [
         {
           "path": "scripts/build-agent-skills-index.mjs"
+        }
+      ]
+    },
+    {
+      "host": "scsanctions.un.org",
+      "provider": "UN Security Council (Consolidated Sanctions)",
+      "kind": "structured",
+      "observed": true,
+      "license": "UN website terms of use; public SC consolidated XML.",
+      "attribution": "UN Security Council Consolidated List; https://scsanctions.un.org/resources/xml/en/consolidated.xml",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_un-sanctions.mjs"
         }
       ]
     },
@@ -15761,6 +15789,20 @@
       "references": [
         {
           "path": "shared/pinned-webcams.ts"
+        }
+      ]
+    },
+    {
+      "host": "webgate.ec.europa.eu",
+      "provider": "European Commission (EU FSF sanctions)",
+      "kind": "structured",
+      "observed": true,
+      "license": "EU reuse notice (2011/833/EU); public EU FSF XML.",
+      "attribution": "European Commission EU FSF; https://webgate.ec.europa.eu/fsd/fsf",
+      "status": "terms-review",
+      "references": [
+        {
+          "path": "scripts/_eu-sanctions.mjs"
         }
       ]
     },

@@ -2998,7 +2998,7 @@
       "footer": {
         "updated": "Оновлено {{time}}",
         "dataset": "набір даних {{date}}",
-        "source": "Джерело: Бюро контролю іноземних активів · GAC SEMA"
+        "source": "Джерело: Бюро контролю іноземних активів · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} нових",

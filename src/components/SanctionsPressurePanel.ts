@@ -1,6 +1,14 @@
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
-import type { CountrySanctionsPressure, FlagRegistrySanctionsPressure, ProgramSanctionsPressure, SanctionsEntry, SanctionsPressureResult } from '@/services/sanctions-pressure';
+import type {
+  CountrySanctionsPressure,
+  FlagRegistrySanctionsPressure,
+  ProgramSanctionsPressure,
+  SanctionsAuthority,
+  SanctionsEntry,
+  SanctionsPressureResult,
+} from '@/services/sanctions-pressure';
+import { SANCTIONS_AUTHORITIES, authoritiesForSourceLists } from '../../shared/sanctions-attribution';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 
 /** Summary card tones, as .panel-stat tone modifiers. */
@@ -8,6 +16,7 @@ const SUMMARY_TONES = { highlight: 'caution' } as const;
 
 export class SanctionsPressurePanel extends Panel {
   private data: SanctionsPressureResult | null = null;
+  private selectedAuthority: SanctionsAuthority | 'ALL' = 'ALL';
 
   constructor() {
     super({
@@ -18,6 +27,16 @@ export class SanctionsPressurePanel extends Panel {
       infoTooltip: t('components.sanctionsPressure.infoTooltip'),
     });
     this.showLoading(t('components.sanctionsPressure.loading'));
+    this.content?.addEventListener?.('click', (event) => {
+      const target = (event.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-sanctions-authority]');
+      if (!target) return;
+      const value = target.dataset.sanctionsAuthority;
+      if (value === 'ALL' || (SANCTIONS_AUTHORITIES as readonly string[]).includes(value ?? '')) {
+        this.selectedAuthority = value as SanctionsAuthority | 'ALL';
+        this.render();
+        this.content?.querySelector?.<HTMLElement>(`[data-sanctions-authority="${this.selectedAuthority}"]`)?.focus?.();
+      }
+    });
   }
 
   public setData(data: SanctionsPressureResult): void {
@@ -77,8 +96,25 @@ export class SanctionsPressurePanel extends Panel {
         </div>`
       : '';
 
-    const entriesHtml = data.entries.length > 0
-      ? data.entries.slice(0, 10).map((entry) => this.renderEntryRow(entry)).join('')
+    const filteredEntries = this.selectedAuthority === 'ALL'
+      ? data.entries
+      : data.entries.filter((entry) => {
+        const authorities = entry.authorities?.length ? entry.authorities : authoritiesForSourceLists(entry.sourceLists);
+        return authorities.includes(this.selectedAuthority as SanctionsAuthority);
+      });
+
+    const authorityFilterHtml = `
+      <div class="sanctions-authority-filters" role="group" aria-label="${escapeHtml(t('components.sanctionsPressure.sections.entries'))}">
+        ${(['ALL', ...SANCTIONS_AUTHORITIES] as const).map((auth) => {
+          const active = this.selectedAuthority === auth;
+          const label = auth === 'ALL' ? t('common.all') : auth;
+          return `<button type="button" class="sanctions-authority-btn${active ? ' active' : ''}" data-sanctions-authority="${escapeHtml(auth)}" aria-pressed="${active ? 'true' : 'false'}">${escapeHtml(label)}</button>`;
+        }).join('')}
+      </div>
+    `;
+
+    const entriesHtml = filteredEntries.length > 0
+      ? filteredEntries.slice(0, 10).map((entry) => this.renderEntryRow(entry)).join('')
       : `<div class="economic-empty">${escapeHtml(t('components.sanctionsPressure.empty.entries'))}</div>`;
 
     const programsHtml = data.programs.length > 0
@@ -104,6 +140,7 @@ export class SanctionsPressurePanel extends Panel {
           ${targetsHtml}
           <div class="sanctions-section">
             <div class="sanctions-section-title">${escapeHtml(t('components.sanctionsPressure.sections.entries'))}</div>
+            ${authorityFilterHtml}
             <div class="sanctions-list">${entriesHtml}</div>
           </div>
           <div class="sanctions-section">
@@ -182,6 +219,9 @@ export class SanctionsPressurePanel extends Panel {
     const program = entry.programs[0] || t('components.sanctionsPressure.fallbacks.program');
     const note = entry.note ? `<div class="sanctions-entry-note">${escapeHtml(entry.note)}</div>` : '';
     const effective = entry.effectiveAt ? entry.effectiveAt.toISOString().slice(0, 10) : t('components.sanctionsPressure.fallbacks.undated');
+    const authorities = (entry.authorities?.length ? entry.authorities : authoritiesForSourceLists(entry.sourceLists))
+      .map((auth) => `<span class="sanctions-pill sanctions-pill-authority">${escapeHtml(auth)}</span>`)
+      .join('');
     const sources = (entry.sourceLists || []).map((source) => (
       `<span class="sanctions-pill">${escapeHtml(source)}</span>`
     )).join('');
@@ -192,6 +232,7 @@ export class SanctionsPressurePanel extends Panel {
           <span class="sanctions-entry-name">${escapeHtml(entry.name)}</span>
           <span class="sanctions-pill sanctions-pill-type">${escapeHtml(entry.entityType)}</span>
           ${entry.isNew ? `<span class="sanctions-pill sanctions-pill-new">${escapeHtml(t('components.sanctionsPressure.pills.new'))}</span>` : ''}
+          ${authorities}
           ${sources}
         </div>
         <div class="sanctions-entry-meta">${escapeHtml(jurisdiction)} · ${escapeHtml(program)} · ${escapeHtml(effective)}</div>

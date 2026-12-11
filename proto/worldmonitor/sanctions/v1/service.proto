@@ -6,18 +6,19 @@ import "sebuf/http/annotations.proto";
 import "worldmonitor/sanctions/v1/list_sanctions_pressure.proto";
 import "worldmonitor/sanctions/v1/lookup_entity.proto";
 
-// SanctionsService provides structured OFAC sanctions pressure data.
+// SanctionsService provides structured multi-jurisdiction sanctions pressure and entity screening data.
 service SanctionsService {
   option (sebuf.http.service_config) = {base_path: "/api/sanctions/v1"};
 
-  // ListSanctionsPressure returns OFAC SDN and Consolidated designations plus Canada SEMA entries, with country and program pressure and new additions.
+  // ListSanctionsPressure returns OFAC SDN/Consolidated, EU FSF, UK FCDO, UN Security Council, and Canada SEMA designations with country and program pressure and new additions.
   rpc ListSanctionsPressure(ListSanctionsPressureRequest) returns (ListSanctionsPressureResponse) {
     option (sebuf.http.config) = {path: "/list-sanctions-pressure", method: HTTP_METHOD_GET};
   }
 
-  // LookupSanctionEntity screens the seeded OFAC SDN, OFAC Consolidated, Canada SEMA and US
-  // Consolidated Screening List export-control lists by name, up to 10 retained aliases per
-  // entity, or an exact IMO identifier.
+  // LookupSanctionEntity screens the seeded OFAC SDN, OFAC Consolidated, EU FSF, UK FCDO, UN
+  // Security Council, Canada SEMA, and US Consolidated Screening List export-control lists by
+  // name, up to 10 retained aliases per entity, or an exact IMO identifier, with optional
+  // authority filtering (US, EU, UK, UN, CA).
   rpc LookupSanctionEntity(LookupSanctionEntityRequest) returns (LookupSanctionEntityResponse) {
     option (sebuf.http.config) = {path: "/lookup-sanction-entity", method: HTTP_METHOD_GET};
   }

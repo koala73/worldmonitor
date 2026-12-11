@@ -2453,7 +2453,7 @@
       "footer": {
         "updated": "Uppdaterad {{time}}",
         "dataset": "datamängd {{date}}",
-        "source": "Källa: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Källa: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} nya",

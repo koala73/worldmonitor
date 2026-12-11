@@ -582,7 +582,7 @@ describe('seeder merge, health, railway, no new surface', () => {
     assert.doesNotMatch(seedSrc, /ais-relay/);
     assert.doesNotMatch(seedSrc, /SanctionsPressurePanel/);
     assert.doesNotMatch(parseSrc, /proto\/worldmonitor/);
-    assert.equal(SANCTIONS_SOURCE_VERSION, 'ofac-sls-advanced-xml+sema-ca-json-v4');
+    assert.equal(SANCTIONS_SOURCE_VERSION, 'ofac-sls-advanced-xml+eu-fsf-xml+uk-fcdo-xml+un-sc-xml+sema-ca-json-v5');
     assert.match(seedSrc, /sourceVersion:\s*SANCTIONS_SOURCE_VERSION/);
   });
 
@@ -761,7 +761,7 @@ describe('UI and seed surface SEMA beside OFAC', () => {
     assert.match(panelSrc, /semaError/);
     assert.match(panelSrc, /summary\.sema/);
     assert.match(panelSrc, /sourceLists/);
-    assert.match(localeEn, /Source: Office of Foreign Assets Control · GAC SEMA/);
+    assert.match(localeEn, /Source: Office of Foreign Assets Control.*GAC SEMA/);
     assert.match(localeEn, /"sema": "SEMA"/);
     assert.match(serviceSrc, /semaCount/);
     assert.match(serviceSrc, /semaError/);
