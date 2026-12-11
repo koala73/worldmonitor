@@ -8127,6 +8127,51 @@ body.playback-mode .status-dot {
 .popup-badge.displacement-conflict::before { background: #e65a46; }
 .popup-badge.displacement-disaster::before { background: #4696e6; }
 
+/* Cyber incident popups: the badge diamond repeats the marker colour */
+.popup-badge.cyber-incident {
+  color: var(--text-primary);
+  text-transform: uppercase;
+}
+
+.popup-badge.cyber-incident::before {
+  background: var(--cyber-incident-kind);
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+
+/* A victim's name or the country is the point of the title, so it wraps instead of truncating. */
+.popup-header.cyber-incident .popup-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.cyber-incidents-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.cyber-incidents-legend .legend-label-title {
+  white-space: nowrap;
+}
+
+.cyber-incident-globe-marker {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--bg);
+  background: var(--cyber-incident-kind);
+  transform: rotate(45deg);
+}
+
+.cyber-incident-globe-marker.country-level {
+  width: 11px;
+  height: 11px;
+  border: 2.5px solid var(--cyber-incident-kind);
+  background: color-mix(in srgb, var(--cyber-incident-kind) 30%, transparent);
+  outline: 1px solid var(--bg);
+}
+
 /* Nuclear markers */
 .nuclear-marker {
   position: absolute;

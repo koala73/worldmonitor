@@ -610,7 +610,8 @@
         "outages": "切換網際網路中斷",
         "tradeRoutes": "切換貿易路線",
         "canadaRoads": "切換加拿大道路覆蓋層",
-        "canadaAlerts": "切換加拿大省級緊急警報覆蓋層"
+        "canadaAlerts": "切換加拿大省級緊急警報覆蓋層",
+        "cyberIncidents": "切換網路事件"
       },
       "view": {
         "dark": "切換到暗色模式",
@@ -1325,7 +1326,8 @@
         "fuelShortages": "燃料短缺",
         "liveTankers": "油輪即時位置",
         "hormuzBypass": "霍爾木茲繞行與過駁",
-        "aiLabs": "AI 研究實驗室"
+        "aiLabs": "AI 研究實驗室",
+        "cyberIncidents": "網路事件"
       },
       "tooltip": {
         "earthquake": "地震",
@@ -1517,7 +1519,8 @@
           "notamAirspace": "FAA NOTAM 中的臨時飛行限制和受限、危險及禁飛空域，當前生效或將在 24 小時內生效",
           "no2Activity": "Sentinel-5P NO2 活動方向，覆蓋 167 個國家和 32 個工業叢集：最新 56 天視窗與往年同期日期對比，經 10% 死區處理。包含經修改的 Copernicus Sentinel 資料。",
           "reservoirLevels": "來自 NASA ICESat-2 衛星光達的戰略水庫和湖泊水面水位，與該月的常年水位對比。NASA 在每次過境測量後約兩個月釋出資料。",
-          "techAILabs": "企業、大學、政府和非營利 AI 研究實驗室"
+          "techAILabs": "企業、大學、政府和非營利 AI 研究實驗室",
+          "cyberIncidents": "過去7天內被報道遭受攻擊的組織和國家，標記在受害者所在國家。語言模型從新聞標題中識別受害者；每個標記都連結到其來源。"
         },
         "notes": {
           "timeAffects": "影響範圍：地震、天氣、抗議、中斷"
@@ -4489,6 +4492,21 @@
       "parent": "所屬機構",
       "focusAreas": "關注領域",
       "labsCount": "{{count}} 個實驗室"
+    },
+    "cyberIncident": {
+      "countryTitle": "{{country}}被報道的網路攻擊",
+      "kinds": {
+        "breach": "資料洩露",
+        "ransomware": "勒索軟體",
+        "ddos": "DDoS攻擊",
+        "intrusion": "入侵",
+        "other": "網路攻擊"
+      },
+      "firstReported": "首次報道",
+      "lastReported": "最近報道",
+      "sources": "來源標題",
+      "countryLevel": "這些報道未點名具體組織。",
+      "method": "語言模型從上述標題中識別受害者和攻擊型別。標記放置在受害者所在國家，而非具體地址。"
     }
   },
   "signals": {
@@ -5234,6 +5252,22 @@
           "0": "自然事件圖層",
           "1": "天氣預警圖層",
           "2": "氣候異常圖層"
+        }
+      },
+      "cyberIncidents": {
+        "category": "網路",
+        "purpose": "標記過去7天內有組織被報道遭受攻擊的每個國家：資料洩露、勒索軟體、DDoS攻擊和入侵。標記代表受害者，而非攻擊者。",
+        "source": "World Monitor新聞摘要中分類為網路的標題。語言模型識別受害者、其所在國家和攻擊型別，每個標記連結其來源標題。",
+        "freshness": "每30分鐘從當前新聞摘要中提取。事件在最後一次報道後保留7天。",
+        "confidence": "適合瞭解哪些組織和國家作為受害者登上新聞。報道僅在被點名的受害者出現在標題或其摘要中時保留。",
+        "limitations": {
+          "0": "標記位於受害者所在國家，並做了偏移以便容納多個標記。標記在國家內的位置沒有含義。",
+          "1": "報道覆蓋範圍取決於新聞源：摘要中沒有標題的攻擊不會顯示，未經證實的說法會保留到其時間視窗結束。",
+          "2": "未點名組織的報道顯示為一個國家級標記。"
+        },
+        "related": {
+          "0": "網路威脅圖層",
+          "1": "網路安全新聞面板"
         }
       }
     },

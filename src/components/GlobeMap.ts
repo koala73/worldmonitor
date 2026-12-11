@@ -26,6 +26,8 @@ import { NUCLEAR_FACILITIES, SPACEPORTS, ECONOMIC_CENTERS, CRITICAL_MINERALS, UN
 import { PIPELINES } from '@/config/pipelines';
 import { getCurrentLanguageTag, getLocale, I18N_RESOURCES_LOADED_EVENT, initI18n, t } from '@/services/i18n';
 import type { ReservoirLevel } from '@/services/climate';
+import type { CyberIncident } from '../../shared/cyber-incidents';
+import { cyberIncidentCountryName, cyberIncidentCssColor, cyberIncidentKindLabel, cyberIncidentTitle, orderCyberIncidentsForDrawing } from './map/cyber-incident-style';
 import { sweptSwath, type OrbitalTarget, type PassTrack, type TrackPoint } from '@/services/orbital/track-geometry';
 import { reservoirHeadline, reservoirTone, statusLabel as reservoirStatusLabel } from './reservoir-levels-view';
 import { SITE_VARIANT } from '@/config/variant';
@@ -462,6 +464,11 @@ interface ReservoirMarker extends BaseMarker {
   id: string;
   reservoir: ReservoirLevel;
 }
+interface CyberIncidentMarker extends BaseMarker {
+  _kind: 'cyberIncident';
+  id: string;
+  incident: CyberIncident;
+}
 interface UkmtoMarker extends BaseMarker {
   _kind: 'ukmtoIncident';
   id: string;
@@ -538,6 +545,7 @@ type GlobeMarker =
   | OrbitalTargetMarker
   | UkmtoMarker
   | ReservoirMarker
+  | CyberIncidentMarker
   | ConflictMarker | HotspotMarker | FlightMarker | VesselMarker | ClusterMarker
   | WeatherMarker | NaturalMarker | IranMarker | OutageMarker | TrafficAnomalyMarker | DdosHitMarker
   | CyberMarker | FireMarker | ProtestMarker
@@ -672,6 +680,7 @@ export class GlobeMap {
   private aisMarkers: AisDisruptionMarker[] = [];
   private ukmtoMarkers: UkmtoMarker[] = [];
   private reservoirMarkers: ReservoirMarker[] = [];
+  private cyberIncidentMarkers: CyberIncidentMarker[] = [];
   private satelliteMarkers: SatelliteMarker[] = [];
   private satelliteTrailPaths: GlobePath[] = [];
   private stormTrackPaths: GlobePath[] = [];
@@ -1513,6 +1522,26 @@ export class GlobeMap {
       el.appendChild(hit);
       el.title = `${d.reservoir.name} · ${reservoirStatusLabel(d.reservoir, t)}`;
       el.setAttribute('aria-label', el.title);
+    } else if (d._kind === 'cyberIncident') {
+      const named = d.incident.victim !== null;
+      const color = cyberIncidentCssColor(d.incident.kind);
+      const hit = document.createElement('div');
+      hit.style.cssText = 'width:20px;height:20px;display:flex;align-items:center;justify-content:center';
+      const diamond = document.createElement('div');
+      diamond.className = named ? 'cyber-incident-globe-marker' : 'cyber-incident-globe-marker country-level';
+      diamond.style.setProperty('--cyber-incident-kind', color);
+      hit.appendChild(diamond);
+      el.appendChild(hit);
+      el.title = `${cyberIncidentTitle(d.incident, getCurrentLanguageTag(), t)} · ${cyberIncidentKindLabel(d.incident.kind, t)}`;
+      el.setAttribute('role', 'button');
+      el.tabIndex = 0;
+      el.setAttribute('aria-label', el.title);
+      el.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.handleMarkerClick(d, el);
+      });
     } else if (d._kind === 'ukmtoIncident') {
       el.textContent = '⚓';
       el.title = ukmtoIncidentLabel(d.incident);
@@ -1625,6 +1654,14 @@ export class GlobeMap {
       const containerRect = this.container.getBoundingClientRect();
       this.hideTooltip();
       this.popup.show({ type: 'reservoirLevel', data: d.reservoir,
+        x: rect.left - containerRect.left + rect.width / 2, y: rect.top - containerRect.top });
+      return;
+    }
+    if (d._kind === 'cyberIncident' && this.popup) {
+      const rect = anchor.getBoundingClientRect();
+      const containerRect = this.container.getBoundingClientRect();
+      this.hideTooltip();
+      this.popup.show({ type: 'cyberIncident', data: d.incident,
         x: rect.left - containerRect.left + rect.width / 2, y: rect.top - containerRect.top });
       return;
     }
@@ -2013,6 +2050,11 @@ export class GlobeMap {
     } else if (d._kind === 'reservoirLevel') {
       const headline = reservoirHeadline(d.reservoir, { t, locale: getLocale(), nowMs: Date.now() });
       html = `<strong>${esc(d.reservoir.name)}</strong><br>${esc(reservoirStatusLabel(d.reservoir, t))} · ${esc(headline)}`;
+    } else if (d._kind === 'cyberIncident') {
+      const lang = getCurrentLanguageTag();
+      const place = d.incident.victim === null ? '' : ` · ${esc(cyberIncidentCountryName(d.incident.country, lang))}`;
+      html = `<strong>${esc(cyberIncidentTitle(d.incident, lang, t))}</strong>` +
+             `<br><span style="opacity:.7;">${esc(cyberIncidentKindLabel(d.incident.kind, t))}${place} · ${esc(countPhrase('components.deckgl.tooltip.sourcesReporting', d.incident.sources.length))}</span>`;
     } else if (d._kind === 'ukmtoIncident') {
       html = `<strong>${esc(ukmtoIncidentLabel(d.incident))}</strong><br>${esc(d.incident.description)}`;
     } else if (d._kind === 'newsLocation') {
@@ -2730,6 +2772,7 @@ export class GlobeMap {
     const ddosLayer = ddosMarkerLayer(this.layers);
     if (ddosLayer) add(ddosLayer, this.ddosMarkers);
     if (this.layers.cyberThreats) add('cyberThreats', this.cyberMarkers);
+    if (this.layers.cyberIncidents) add('cyberIncidents', this.cyberIncidentMarkers);
     if (this.layers.fires) add('fires', this.fireMarkers, { rank: m => (m._kind === 'fire' ? m.brightness : 0) });
     if (this.layers.protests) add('protests', this.protestMarkers);
     if (this.layers.ucdpEvents) add('ucdpEvents', this.ucdpMarkers, { rank: m => (m._kind === 'ucdp' ? m.deaths : 0) });
@@ -4457,6 +4500,12 @@ export class GlobeMap {
       indicator: t.indicator ?? '',
       severity: t.severity ?? 'low',
       type: t.type ?? 'malware_host',
+    }));
+    this.flushMarkers();
+  }
+  public setCyberIncidents(incidents: CyberIncident[]): void {
+    this.cyberIncidentMarkers = orderCyberIncidentsForDrawing(incidents).map(incident => ({
+      _kind: 'cyberIncident' as const, _lat: incident.lat, _lng: incident.lon, _time: incident.lastReportedAt, id: incident.id, incident,
     }));
     this.flushMarkers();
   }

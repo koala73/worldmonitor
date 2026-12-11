@@ -683,7 +683,8 @@
         "outages": "Uključi/isključi ispade interneta",
         "tradeRoutes": "Uključi/isključi trgovačke rute",
         "canadaRoads": "Uključi/isključi sloj cesta Kanade",
-        "canadaAlerts": "Uključi/isključi sloj pokrajinskih hitnih upozorenja Kanade"
+        "canadaAlerts": "Uključi/isključi sloj pokrajinskih hitnih upozorenja Kanade",
+        "cyberIncidents": "Prikaži/sakrij kibernetske incidente"
       },
       "view": {
         "dark": "Prebedi na tamni način",
@@ -1485,7 +1486,8 @@
         "fuelShortages": "Nestašice goriva",
         "liveTankers": "Pozicije tankera uživo",
         "hormuzBypass": "Obilazak Hormuza STS",
-        "aiLabs": "AI laboratoriji za istraživanje"
+        "aiLabs": "AI laboratoriji za istraživanje",
+        "cyberIncidents": "Kibernetski incidenti"
       },
       "tooltip": {
         "earthquake": "Zemljotres",
@@ -1689,7 +1691,8 @@
           "notamAirspace": "Privremena ograničenja letenja i ograničeni, opasni i zabranjeni zračni prostor prema FAA NOTAM-ima, koji su trenutno na snazi ili počinju u roku od 24 sata",
           "no2Activity": "Smjer NO2 aktivnosti iz Sentinel-5P za 167 zemalja i 32 industrijska klastera: najnoviji 56-dnevni prozor u odnosu na iste datume prethodnih godina, nakon mrtve zone od 10 %. Sadrži izmijenjene podatke Copernicus Sentinel.",
           "reservoirLevels": "Razina vodene površine strateških akumulacija i jezera iz satelitskog lidara NASA ICESat-2, u usporedbi s uobičajenom razinom za mjesec. NASA objavljuje svaki prelet otprilike dva mjeseca nakon mjerenja.",
-          "techAILabs": "Korporativni, sveučilišni, vladini i neprofitni AI laboratoriji za istraživanje"
+          "techAILabs": "Korporativni, sveučilišni, vladini i neprofitni AI laboratoriji za istraživanje",
+          "cyberIncidents": "Organizacije i zemlje za koje je prijavljeno da su napadnute u posljednjih 7 dana, postavljene na zemlju žrtve. Jezični model iščitava žrtvu iz naslova vijesti; svaka oznaka vodi na svoje izvore."
         },
         "notes": {
           "timeAffects": "Utječe na: Zemljotresi, Vrijeme, Protesti, Prekidi"
@@ -4628,6 +4631,21 @@
       "parent": "MATIČNA ORGANIZACIJA",
       "focusAreas": "PODRUČJA FOKUSA",
       "labsCount": "{{count}} LABORATORIJA"
+    },
+    "cyberIncident": {
+      "countryTitle": "Prijavljeni kibernetski napadi: {{country}}",
+      "kinds": {
+        "breach": "Curenje podataka",
+        "ransomware": "Ransomware",
+        "ddos": "DDoS napad",
+        "intrusion": "Upad",
+        "other": "Kibernetski napad"
+      },
+      "firstReported": "Prva prijava",
+      "lastReported": "Zadnja prijava",
+      "sources": "Naslovi izvora",
+      "countryLevel": "Ove prijave ne navode nijednu određenu organizaciju.",
+      "method": "Jezični model iščitao je žrtvu i vrstu napada iz gornjih naslova. Oznaka je postavljena na zemlju žrtve, a ne na adresu."
     }
   },
   "signals": {
@@ -5304,6 +5322,22 @@
           "0": "Sloj Prirodni događaji",
           "1": "Sloj Vremenska upozorenja",
           "2": "Sloj Klimatske anomalije"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Kiber",
+        "purpose": "Označava svaku zemlju u kojoj je prijavljen napad na organizaciju u posljednjih 7 dana: curenja podataka, ransomware, DDoS napadi i upadi. Oznaka je žrtva, nikada napadač.",
+        "source": "Naslovi iz sažetka vijesti World Monitora klasificirani kao kibernetski. Jezični model utvrđuje žrtvu, njezinu zemlju i vrstu napada, a svaka oznaka vodi na naslove iz kojih je nastala.",
+        "freshness": "Izdvaja se svakih 30 minuta iz trenutačnog sažetka vijesti. Incident ostaje 7 dana nakon zadnje prijave.",
+        "confidence": "Dobro za pregled organizacija i zemalja koje su u vijestima kao žrtve. Prijava se zadržava samo kada se imenovana žrtva pojavljuje u naslovu ili njegovu sažetku.",
+        "limitations": {
+          "0": "Oznaka stoji na zemlji žrtve, pomaknuta tako da ih stane više. Njezin položaj unutar zemlje nema značenje.",
+          "1": "Pokrivenost prati izvore vijesti: napad bez naslova u sažetku ne prikazuje se, a nepotvrđena tvrdnja ostaje do isteka svog razdoblja.",
+          "2": "Prijava koja ne navodi nijednu organizaciju prikazuje se kao jedna oznaka na razini zemlje."
+        },
+        "related": {
+          "0": "sloj Kibernetske Prijetnje",
+          "1": "Ploča vijesti Kibernetska Sigurnost"
         }
       }
     },

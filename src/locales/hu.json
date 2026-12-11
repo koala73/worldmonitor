@@ -681,7 +681,8 @@
         "outages": "Internetkiesések be/ki",
         "tradeRoutes": "Kereskedelmi útvonalak be/ki",
         "canadaRoads": "Kanadai utak rétegének be-/kikapcsolása",
-        "canadaAlerts": "Kanadai tartományi vészhelyzeti riasztások rétegének be-/kikapcsolása"
+        "canadaAlerts": "Kanadai tartományi vészhelyzeti riasztások rétegének be-/kikapcsolása",
+        "cyberIncidents": "Kiberincidensek be/ki"
       },
       "view": {
         "dark": "Váltás sötét módra",
@@ -1477,7 +1478,8 @@
         "fuelShortages": "Üzemanyaghiány",
         "liveTankers": "Tankerek élő pozíciói",
         "hormuzBypass": "Hormuzi elkerülő STS",
-        "aiLabs": "AI kutatólaboratóriumok"
+        "aiLabs": "AI kutatólaboratóriumok",
+        "cyberIncidents": "Kiberincidensek"
       },
       "tooltip": {
         "earthquake": "Földrengés",
@@ -1675,7 +1677,8 @@
           "notamAirspace": "Ideiglenes repüléskorlátozások, valamint korlátozott, veszélyes és tiltott légtér az FAA NOTAM-jaiból, amely jelenleg érvényes vagy 24 órán belül kezdődik",
           "no2Activity": "Sentinel-5P NO2-aktivitás iránya 167 országra és 32 ipari klaszterre: a legutóbbi 56 napos ablak az előző évek azonos dátumaihoz képest, 10%-os holtsáv után. Módosított Copernicus Sentinel adatokat tartalmaz.",
           "reservoirLevels": "Stratégiai víztározók és tavak vízfelszínének szintje a NASA ICESat-2 műholdas lidarja alapján, a hónapra jellemző szinthez viszonyítva. A NASA minden áthaladást nagyjából két hónappal a mérés után tesz közzé.",
-          "techAILabs": "Vállalati, egyetemi, kormányzati és nonprofit AI kutatólaboratóriumok"
+          "techAILabs": "Vállalati, egyetemi, kormányzati és nonprofit AI kutatólaboratóriumok",
+          "cyberIncidents": "Az elmúlt 7 napban megtámadottként jelentett szervezetek és országok, az áldozat országán elhelyezve. Egy nyelvi modell olvassa ki az áldozatot a hírcímekből; minden jelölő a forrásaira hivatkozik."
         },
         "notes": {
           "timeAffects": "Érintett: Földrengések, Időjárás, Tüntetések, Leállások"
@@ -4588,6 +4591,21 @@
       "parent": "ANYASZERVEZET",
       "focusAreas": "FÓKUSZTERÜLETEK",
       "labsCount": "{{count}} LABOR"
+    },
+    "cyberIncident": {
+      "countryTitle": "Jelentett kibertámadások: {{country}}",
+      "kinds": {
+        "breach": "Adatszivárgás",
+        "ransomware": "Zsarolóprogram",
+        "ddos": "DDoS-támadás",
+        "intrusion": "Behatolás",
+        "other": "Kibertámadás"
+      },
+      "firstReported": "Első jelentés",
+      "lastReported": "Utolsó jelentés",
+      "sources": "Forráscímek",
+      "countryLevel": "Ezek a jelentések nem neveznek meg konkrét szervezetet.",
+      "method": "Egy nyelvi modell olvasta ki az áldozatot és a támadás típusát a fenti hírcímekből. A jelölő az áldozat országán áll, nem egy címen."
     }
   },
   "signals": {
@@ -5264,6 +5282,22 @@
           "0": "Természeti események réteg",
           "1": "Időjárási riasztások réteg",
           "2": "Éghajlati anomáliák réteg"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Kiber",
+        "purpose": "Megjelöl minden országot, ahol az elmúlt 7 napban egy szervezet elleni támadásról számoltak be: adatszivárgás, zsarolóprogram, DDoS-támadás és behatolás. A jelölő az áldozatot mutatja, soha nem a támadót.",
+        "source": "A World Monitor hírösszefoglalójának kiberként besorolt hírcímei. Egy nyelvi modell megnevezi az áldozatot, annak országát és a támadás típusát, és minden jelölő azokra a hírcímekre hivatkozik, amelyekből származik.",
+        "freshness": "30 percenként készül az aktuális hírösszefoglalóból. Egy incidens az utolsó jelentés után 7 napig marad.",
+        "confidence": "Jól mutatja, mely szervezetek és országok szerepelnek áldozatként a hírekben. Egy jelentés csak akkor marad meg, ha a megnevezett áldozat szerepel a hírcímben vagy annak összefoglalójában.",
+        "limitations": {
+          "0": "A jelölő az áldozat országán áll, eltolva, hogy több is elférjen. Az országon belüli helyzete nem hordoz jelentést.",
+          "1": "A lefedettség a hírforrásokat követi: az a támadás, amelynek nincs hírcíme az összefoglalóban, nem jelenik meg, a meg nem erősített állítás pedig az időablaka végéig marad.",
+          "2": "A szervezetet meg nem nevező jelentés egyetlen országszintű jelölőként jelenik meg."
+        },
+        "related": {
+          "0": "réteg Kiber fenyegetések",
+          "1": "Kiberbiztonsági hírek panel"
         }
       }
     },

@@ -681,7 +681,8 @@
         "outages": "Geuza kukatika kwa mtandao",
         "tradeRoutes": "Geuza njia za biashara",
         "canadaRoads": "Washa/zima safu ya barabara za Kanada",
-        "canadaAlerts": "Washa/zima safu ya tahadhari za dharura za majimbo ya Kanada"
+        "canadaAlerts": "Washa/zima safu ya tahadhari za dharura za majimbo ya Kanada",
+        "cyberIncidents": "Washa/zima matukio ya mtandao"
       },
       "view": {
         "dark": "Badili hadi hali ya giza",
@@ -1477,7 +1478,8 @@
         "fuelShortages": "Upungufu wa Mafuta",
         "liveTankers": "Mahali Meli za Mafuta Zilipo Sasa",
         "hormuzBypass": "Njia Mbadala ya Hormuz STS",
-        "aiLabs": "Maabara za Utafiti wa AI"
+        "aiLabs": "Maabara za Utafiti wa AI",
+        "cyberIncidents": "Matukio ya Mtandao"
       },
       "tooltip": {
         "earthquake": "Tetemeko la ardhi",
@@ -1675,7 +1677,8 @@
           "notamAirspace": "Vikwazo vya kuruka kwa muda na anga yenye vikwazo, hatari na iliyokatazwa kutoka kwa NOTAMs za FAA, inayotumika sasa au kuanza ndani ya saa 24",
           "no2Activity": "Mwelekeo wa shughuli za NO2 kutoka Sentinel-5P kwa nchi 167 na makundi 32 ya viwanda: dirisha la hivi karibuni la siku 56 ikilinganishwa na tarehe zile zile za miaka iliyopita, baada ya ukanda usiohesabiwa wa 10%. Ina data iliyorekebishwa ya Copernicus Sentinel.",
           "reservoirLevels": "Kiwango cha uso wa maji katika mabwawa na maziwa ya kimkakati kutoka lidar ya setilaiti ya NASA ICESat-2, ikilinganishwa na kiwango cha kawaida cha mwezi. NASA huchapisha kila upitaji takriban miezi miwili baada ya kupimwa.",
-          "techAILabs": "Vituo vya utafiti wa AI vya korporeti, chuo kikuu, serikali na mashirika yasiyo ya faida"
+          "techAILabs": "Vituo vya utafiti wa AI vya korporeti, chuo kikuu, serikali na mashirika yasiyo ya faida",
+          "cyberIncidents": "Mashirika na nchi zilizoripotiwa kushambuliwa katika siku 7 zilizopita, zikiwekwa kwenye nchi ya mwathiriwa. Modeli ya lugha husoma mwathiriwa kutoka vichwa vya habari; kila alama inaunganisha vyanzo vyake."
         },
         "notes": {
           "timeAffects": "Athari: Matetemeko ya Ardhi, Hali ya Hewa, Maandamano, Kukatika"
@@ -4588,6 +4591,21 @@
       "parent": "TAASISI MAMA",
       "focusAreas": "MAENEO YA MTAZAMO",
       "labsCount": "MAABARA {{count}}"
+    },
+    "cyberIncident": {
+      "countryTitle": "Mashambulizi ya mtandao yaliyoripotiwa: {{country}}",
+      "kinds": {
+        "breach": "Uvujaji wa data",
+        "ransomware": "Ransomware",
+        "ddos": "Shambulio la DDoS",
+        "intrusion": "Uvamizi wa mfumo",
+        "other": "Shambulio la mtandao"
+      },
+      "firstReported": "Iliripotiwa kwanza",
+      "lastReported": "Iliripotiwa mwisho",
+      "sources": "Vichwa vya habari vya vyanzo",
+      "countryLevel": "Ripoti hizi hazitaji shirika lolote mahususi.",
+      "method": "Modeli ya lugha ilisoma mwathiriwa na aina ya shambulio kutoka vichwa vya habari vilivyo hapo juu. Alama imewekwa kwenye nchi ya mwathiriwa, si kwenye anwani."
     }
   },
   "signals": {
@@ -5264,6 +5282,22 @@
           "0": "Tabaka la Matukio ya Asili",
           "1": "Tabaka la Tahadhari za Hali ya Hewa",
           "2": "Tabaka la Mabadiliko ya Tabianchi"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Mtandao",
+        "purpose": "Huweka alama kwenye kila nchi ambako shirika liliripotiwa kushambuliwa katika siku 7 zilizopita: uvujaji wa data, ransomware, mashambulizi ya DDoS na uvamizi wa mifumo. Alama ni mwathiriwa, kamwe si mshambuliaji.",
+        "source": "Vichwa vya habari vya muhtasari wa habari wa World Monitor vilivyoainishwa kuwa vya mtandao. Modeli ya lugha hutaja mwathiriwa, nchi yake na aina ya shambulio, na kila alama inaunganisha vichwa vya habari ilikotoka.",
+        "freshness": "Hutolewa kila dakika 30 kutoka muhtasari wa habari wa sasa. Tukio hubaki kwa siku 7 baada ya ripoti yake ya mwisho.",
+        "confidence": "Inafaa kuona ni mashirika na nchi zipi ziko kwenye habari kama waathiriwa. Ripoti huhifadhiwa tu pale mwathiriwa aliyetajwa anapoonekana kwenye kichwa cha habari au muhtasari wake.",
+        "limitations": {
+          "0": "Alama hukaa kwenye nchi ya mwathiriwa, ikisogezwa kidogo ili kadhaa zitoshee. Nafasi yake ndani ya nchi haina maana yoyote.",
+          "1": "Upatikanaji hufuata vyanzo vya habari: shambulio lisilo na kichwa cha habari kwenye muhtasari halionyeshwi, na dai lisilothibitishwa hubaki hadi muda wake uishe.",
+          "2": "Ripoti isiyotaja shirika lolote huonyeshwa kama alama moja ya ngazi ya nchi."
+        },
+        "related": {
+          "0": "Tabaka la Vitisho vya Mtandao",
+          "1": "Paneli ya habari za Usalama wa mtandao"
         }
       }
     },

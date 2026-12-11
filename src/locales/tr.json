@@ -612,7 +612,8 @@
         "outages": "İnternet kesintilerini aç/kapat",
         "tradeRoutes": "Ticaret yollarını aç/kapat",
         "canadaRoads": "Kanada yolları katmanını aç/kapat",
-        "canadaAlerts": "Kanada eyalet acil durum uyarıları katmanını aç/kapat"
+        "canadaAlerts": "Kanada eyalet acil durum uyarıları katmanını aç/kapat",
+        "cyberIncidents": "Siber olayları aç/kapat"
       },
       "view": {
         "dark": "Karanlık moda geç",
@@ -1329,7 +1330,8 @@
         "fuelShortages": "Yakıt Kıtlıkları",
         "liveTankers": "Canlı Tanker Konumları",
         "hormuzBypass": "Hormuç Baypas STS",
-        "aiLabs": "AI Araştırma Laboratuvarları"
+        "aiLabs": "AI Araştırma Laboratuvarları",
+        "cyberIncidents": "Siber Olaylar"
       },
       "tooltip": {
         "earthquake": "Deprem",
@@ -1527,7 +1529,8 @@
           "notamAirspace": "FAA NOTAM'larından geçici uçuş kısıtlamaları ve sınırlı, tehlikeli ve yasaklı hava sahaları; şu anda yürürlükte olan veya 24 saat içinde başlayacak olanlar",
           "no2Activity": "167 ülke ve 32 sanayi kümesi için Sentinel-5P NO2 faaliyet yönü: son 56 günlük pencerenin önceki yılların aynı tarihleriyle karşılaştırması, %10 ölü bant sonrası. Değiştirilmiş Copernicus Sentinel verileri içerir.",
           "reservoirLevels": "Stratejik baraj gölleri ve göllerin su yüzeyi seviyesi, NASA ICESat-2 uydu lidarından, ayın olağan seviyesiyle karşılaştırmalı. NASA her geçişi ölçümden yaklaşık iki ay sonra yayımlar.",
-          "techAILabs": "Kurumsal, üniversite, devlet ve kar amacı gütmeyen AI araştırma laboratuvarları"
+          "techAILabs": "Kurumsal, üniversite, devlet ve kar amacı gütmeyen AI araştırma laboratuvarları",
+          "cyberIncidents": "Son 7 gün içinde saldırıya uğradığı bildirilen kuruluşlar ve ülkeler, mağdurun ülkesine yerleştirilmiş. Bir dil modeli haber başlıklarından mağduru okur; her işaretçi kaynağına bağlantı verir."
         },
         "notes": {
           "timeAffects": "Etkiler: Depremler, Hava Durumu, Protestolar, Kesintiler"
@@ -4519,6 +4522,21 @@
       "parent": "ANA KURULUŞ",
       "focusAreas": "ODAK ALANLARI",
       "labsCount": "{{count}} LABORATUVAR"
+    },
+    "cyberIncident": {
+      "countryTitle": "Bildirilen siber saldırılar: {{country}}",
+      "kinds": {
+        "breach": "Veri ihlali",
+        "ransomware": "Fidye yazılımı",
+        "ddos": "DDoS saldırısı",
+        "intrusion": "İzinsiz giriş",
+        "other": "Siber saldırı"
+      },
+      "firstReported": "İlk bildirim",
+      "lastReported": "Son bildirim",
+      "sources": "Kaynak başlıkları",
+      "countryLevel": "Bu haberler belirli bir kuruluşun adını vermiyor.",
+      "method": "Bir dil modeli yukarıdaki başlıklardan mağduru ve saldırı türünü okumuştur. İşaretçi mağdurun ülkesine yerleştirilmiş, bir adrese değil."
     }
   },
   "signals": {
@@ -5264,6 +5282,22 @@
           "0": "Doğal Olaylar katmanı",
           "1": "Hava Durumu Uyarıları katmanı",
           "2": "İklim Anomalileri katmanı"
+        }
+      },
+      "cyberIncidents": {
+        "category": "Siber",
+        "purpose": "Son 7 gün içinde bir kuruluşun saldırıya uğradığı bildirilen her ülkeyi işaretler: veri ihlalleri, fidye yazılımı, DDoS saldırıları ve izinsiz girişler. İşaretçi mağduru gösterir, asla saldırganı değil.",
+        "source": "Siber olarak sınıflandırılan World Monitor haber özeti başlıkları. Bir dil modeli mağduru, ülkesini ve saldırı türünü belirler; her işaretçi kaynaklandığı başlıklara bağlantı verir.",
+        "freshness": "Güncel haber özetinden 30 dakikada bir çıkarılır. Bir olay son bildiriminden sonra 7 gün kalır.",
+        "confidence": "Hangi kuruluşların ve ülkelerin mağdur olarak haberlerde yer aldığını görmek için iyidir. Bir haber yalnızca adı geçen mağdur başlıkta veya özetinde göründüğünde tutulur.",
+        "limitations": {
+          "0": "İşaretçi mağdurun ülkesine yerleştirilir ve birkaçının sığması için kaydırılır. Ülke içindeki konumu bir anlam taşımaz.",
+          "1": "Kapsam haber beslemelerini takip eder: özetinde başlığı olmayan bir saldırı gösterilmez, onaylanmamış bir iddia penceresinin bitişine kadar kalır.",
+          "2": "Kuruluş adı vermeyen bir haber, ülke düzeyinde tek bir işaretçi olarak gösterilir."
+        },
+        "related": {
+          "0": "«Siber Tehditler» katmanı",
+          "1": "Siber güvenlik haberleri paneli"
         }
       }
     },
