@@ -11,10 +11,15 @@ export const WORKSPACE_SAVE_TOGGLE_THRESHOLD = 2;
 
 export const WM_BEAT_SOFT_WALL_OPEN_TRIAL = 'wm-beat-soft-wall-open-trial';
 export const WM_BEAT_SOFT_WALL_DISMISSED = 'wm-beat-soft-wall-dismissed';
+export const WM_LATEST_BRIEF_OPEN_TRIAL = 'wm-latest-brief-open-trial';
 
 export interface BeatSoftWallOpenTrialDetail {
   userId: string;
   beatId: BeatId;
+}
+
+export interface LatestBriefOpenTrialDetail {
+  userId: string;
 }
 
 /**

@@ -36,6 +36,7 @@ import { validateBearerToken } from '../server/auth-session';
 // @ts-expect-error — JS module, no declaration file
 import { checkRateLimit } from './_rate-limit.js';
 import { checkProEntitlement } from '../server/_shared/pro-entitlement';
+import { getConvexSharedSecret, getConvexSiteUrl } from '../server/_shared/entitlement-check';
 import { signBriefUrl, BriefUrlError } from '../server/_shared/brief-url';
 import { assertBriefEnvelope, selectBriefEnvelope } from '../server/_shared/brief-render.js';
 import { briefLocalizedKey, type BriefEnvelope } from '../shared/brief-envelope.js';
@@ -179,6 +180,37 @@ function publicBaseUrl(req: Request): string {
   return new URL(req.url).origin;
 }
 
+const DIGEST_TRIAL_CHECK_TIMEOUT_MS = 5_000;
+
+export async function checkActiveDigestTrial(
+  userId: string,
+  fetchImpl: typeof globalThis.fetch = (...args) => globalThis.fetch(...args),
+): Promise<{ active: boolean; endsAt: number | null }> {
+  const siteUrl = getConvexSiteUrl();
+  const sharedSecret = getConvexSharedSecret();
+  if (!siteUrl || !sharedSecret) {
+    return { active: false, endsAt: null };
+  }
+  try {
+    const res = await fetchImpl(`${siteUrl.replace(/\/+$/, '')}/api/internal-digest-trial`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-convex-shared-secret': sharedSecret,
+      },
+      body: JSON.stringify({ userId }),
+      signal: AbortSignal.timeout(DIGEST_TRIAL_CHECK_TIMEOUT_MS),
+    });
+    if (!res.ok) return { active: false, endsAt: null };
+    const body = (await res.json()) as { active?: unknown; endsAt?: unknown } | null;
+    const endsAt = typeof body?.endsAt === 'number' && Number.isFinite(body.endsAt) ? body.endsAt : null;
+    const active = body?.active === true && endsAt !== null && endsAt > Date.now();
+    return { active, endsAt: active ? endsAt : null };
+  } catch {
+    return { active: false, endsAt: null };
+  }
+}
+
 export default async function handler(
   req: Request,
   ctx?: { waitUntil: (p: Promise<unknown>) => void },
@@ -217,6 +249,7 @@ export default async function handler(
   }
 
   const proAccess = await checkProEntitlement(session.userId, session.role, cors);
+  let trialEndsAt: number | null = null;
   if (!proAccess.allowed) {
     // #5600: an entitlement the backend could not VERIFY is not a confirmed
     // free user. This is the endpoint the live repro caught rendering "Pro
@@ -228,15 +261,24 @@ export default async function handler(
     // NOT_APPLICABLE_VERIFICATION_TTL_SECONDS instead.
     const { billingDenial } = proAccess;
     if (billingDenial) return billingDenial;
-    return jsonResponse(
-      {
-        error: 'pro_required',
-        message: 'The Brief is available on the Pro plan.',
-        upgradeUrl: 'https://worldmonitor.app/pro',
-      },
-      403,
-      cors,
-    );
+
+    // An active 7-day Pro Daily Brief trial grants read access to the user's
+    // own brief preview on the web dashboard (matching the email brief they
+    // already receive) without unlocking other Pro panels.
+    const digestTrial = await checkActiveDigestTrial(session.userId);
+    if (digestTrial.active && digestTrial.endsAt !== null) {
+      trialEndsAt = digestTrial.endsAt;
+    } else {
+      return jsonResponse(
+        {
+          error: 'pro_required',
+          message: 'The Brief is available on the Pro plan.',
+          upgradeUrl: 'https://worldmonitor.app/pro',
+        },
+        403,
+        cors,
+      );
+    }
   }
 
   const secret = process.env.BRIEF_URL_SIGNING_SECRET ?? '';
@@ -304,13 +346,22 @@ export default async function handler(
     //       to render its empty-state title.
     if (requestedSlot) {
       return jsonResponse(
-        { status: 'composing', issueSlot: requestedSlot, issueDate: requestedSlot.slice(0, 10) },
+        {
+          status: 'composing',
+          issueSlot: requestedSlot,
+          issueDate: requestedSlot.slice(0, 10),
+          ...(trialEndsAt !== null ? { trialEndsAt } : {}),
+        },
         200,
         cors,
       );
     }
     return jsonResponse(
-      { status: 'composing', issueDate: todayInUtc() },
+      {
+        status: 'composing',
+        issueDate: todayInUtc(),
+        ...(trialEndsAt !== null ? { trialEndsAt } : {}),
+      },
       200,
       cors,
     );
@@ -345,6 +396,7 @@ export default async function handler(
       threadCount: preview.threadCount,
       lang: preview.lang,
       magazineUrl,
+      ...(trialEndsAt !== null ? { trialEndsAt } : {}),
     },
     200,
     cors,
