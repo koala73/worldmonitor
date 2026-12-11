@@ -2810,9 +2810,24 @@ export class DeckGLMap {
     return out;
   }
 
+  /**
+   * Map-layer key that owns a deck layer id right now. DDoS markers belong to
+   * whichever toggle drew them: Internet Disruptions when it is on, otherwise
+   * Cyber Threats (#12330).
+   */
+  private deckLayerOwner(layerId: string): { category: keyof MapLayers; glyph: keyof MapLayers } | null {
+    const category = categoryForDeckLayerId(layerId);
+    if (!category) return null;
+    if (layerId.replace(/-ghost$/, '') === 'ddos-locations-layer') {
+      const owner = ddosMarkerLayer(this.state?.layers ?? {}) ?? category;
+      return { category: owner, glyph: owner };
+    }
+    return { category, glyph: glyphCategoryForDeckLayerId(layerId) ?? category };
+  }
+
   private createCategoryGlyphLayer(base: Layer, zoom: number, atlas: CategoryGlyphAtlas): Layer | null {
-    const category = DECK_POINT_LAYER_CATEGORY[base.id];
-    if (!category || base.props.visible === false) return null;
+    const owner = DECK_POINT_LAYER_CATEGORY[base.id] ? this.deckLayerOwner(base.id) : null;
+    if (!owner || base.props.visible === false) return null;
     const { data, getPosition } = base.props as { data?: unknown; getPosition?: unknown };
     if (!Array.isArray(data) || typeof getPosition !== 'function') return null;
     const size = categoryGlyphSizePx(zoom, data.length);
@@ -2824,7 +2839,7 @@ export class DeckGLMap {
     const gap = Math.round(size / 2) + 2;
     const triggers = base.props.updateTriggers ?? {};
     const beforeId = (base.props as { beforeId?: string }).beforeId;
-    const glyphCategory = glyphCategoryForDeckLayerId(base.id) ?? category;
+    const glyphCategory = owner.glyph;
     // A marker layer that fans out shared points (datacenters, #12331) moves each badge with its marker.
     const baseOffset = (base.props as { getPixelOffset?: unknown }).getPixelOffset;
     const markerOffset: GlyphAccessor<[number, number]> = typeof baseOffset === 'function'
@@ -2847,6 +2862,7 @@ export class DeckGLMap {
       pickable: false,
       updateTriggers: {
         getPosition: triggers.getPosition,
+        getIcon: glyphCategory,
         getPixelOffset: [Math.round(zoom * 10), size, triggers.getRadius ?? triggers.getSize ?? null, triggers.getPixelOffset ?? null],
       },
     });
@@ -5702,12 +5718,11 @@ export class DeckGLMap {
 
   private getCategorizedTooltip(info: PickingInfo): { html: string } | null {
     const tooltip = this.getTooltip(info);
-    const category = categoryForDeckLayerId(info.layer?.id || '');
-    if (!tooltip || !category) return tooltip;
+    const owner = this.deckLayerOwner(info.layer?.id || '');
+    if (!tooltip || !owner) return tooltip;
     // Name the layer as well as the object, so overlapping markers from
     // different layers stay identifiable (#10139).
-    const glyphCategory = glyphCategoryForDeckLayerId(info.layer?.id || '') ?? category;
-    const label = `<div class="deckgl-tooltip-category">${categoryGlyphForLayer(glyphCategory)} ${escapeHtml(resolveLayerLabel(LAYER_REGISTRY[category], t))}</div>`;
+    const label = `<div class="deckgl-tooltip-category">${categoryGlyphForLayer(owner.glyph)} ${escapeHtml(resolveLayerLabel(LAYER_REGISTRY[owner.category], t))}</div>`;
     // Replacer function: a `$` in a translated label must not act as a pattern.
     const html = tooltip.html.replace(/^\s*<div class="deckgl-tooltip[^"]*"[^>]*>/, (open) => `${open}${label}`);
     return { html: html === tooltip.html ? `${label}${tooltip.html}` : html };

@@ -81,6 +81,20 @@ describe('categorized tooltip', () => {
     expect(host().getCategorizedTooltip({ layer: { id: 'fires-layer' }, object: null })).toBeNull();
   });
 
+  // #12330: DDoS markers draw under Cyber Threats when Internet Disruptions is off.
+  it('names the layer that drew the DDoS markers', () => {
+    const header = (layers: Partial<MapLayers>, id = 'ddos-locations-layer') => {
+      const map = host();
+      map.state = { layers };
+      const el = document.createElement('div');
+      el.innerHTML = map.getCategorizedTooltip({ layer: { id }, object: { countryName: 'Australia', layer7Percentage: 12 } })!.html;
+      return el.querySelector('.deckgl-tooltip-category')?.textContent ?? '';
+    };
+    expect(header({ cyberThreats: true, outages: false })).toContain('Cyber Threats');
+    expect(header({ cyberThreats: true, outages: false }, 'ddos-locations-layer-ghost')).toContain('Cyber Threats');
+    expect(header({ cyberThreats: true, outages: true })).toContain('Internet Disruptions');
+  });
+
 });
 
 describe('legend', () => {
@@ -232,5 +246,20 @@ describe('category glyph layers', () => {
     expect(iconOf('military-flights-layer-category-glyph')).toBe('military');
     expect(iconOf('military-vessels-layer-category-glyph')).toBe('ais');
     expect(iconOf('military-vessel-clusters-layer-category-glyph')).toBe('ais');
+  });
+
+  it('badges DDoS markers with the glyph of the layer that drew them', () => {
+    const glyphFor = (layers: Partial<MapLayers>) => {
+      const map = host();
+      map.maplibreMap = { getZoom: () => 4 };
+      map.state = { layers };
+      const glyph = map.withCategoryGlyphs([marker('ddos-locations-layer', 2)])[1]!;
+      return {
+        icon: (glyph.props.getIcon as () => string)(),
+        trigger: (glyph.props.updateTriggers as Record<string, unknown>).getIcon,
+      };
+    };
+    expect(glyphFor({ cyberThreats: true, outages: false })).toEqual({ icon: 'cyberThreats', trigger: 'cyberThreats' });
+    expect(glyphFor({ cyberThreats: true, outages: true })).toEqual({ icon: 'outages', trigger: 'outages' });
   });
 });
