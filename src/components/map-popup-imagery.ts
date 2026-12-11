@@ -9,7 +9,11 @@ import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
 import { t, getCurrentLanguageTag } from '@/services/i18n';
 import { loadArchiveImage } from '@/services/orbital/archive-image';
 import { IMAGE_CREDIT, sceneCredit } from '@/services/orbital/credits';
-import { storageFacilityImageryTarget, type StorageFacilityImageryInput } from '@/services/orbital/energy-imagery';
+import {
+  nearestPipelineStationImageryTarget,
+  storageFacilityImageryTarget,
+  type StorageFacilityImageryInput,
+} from '@/services/orbital/energy-imagery';
 import type { EventAnchor, EventAnchorKind, EventPair } from '@/services/orbital/event-imagery';
 import { ORBITAL_EVIDENCE_EVENT, type OrbitalEvidenceDetail } from '@/services/orbital/evidence-event';
 import { isFirmsDetection, type FireDetectionPopupData } from '@/services/orbital/fire-mosaic';
@@ -105,9 +109,22 @@ export function imageryTargetFor(type: string, data: unknown): ImageryTarget | n
     }
     case 'storageFacility':
       return storageFacilityImageryTarget(data as StorageFacilityImageryInput);
+    case 'pipeline': {
+      const p = data as { id?: string; clickPoint?: { lat?: number; lon?: number } | null } | null | undefined;
+      return nearestPipelineStationImageryTarget(p?.id, p?.clickPoint)?.target ?? null;
+    }
     default:
       return null;
   }
+}
+
+/** Optional subtitle for a popup's imagery row (e.g. the nearest station name on a pipeline click). */
+export function imagerySubtitleFor(type: string, data: unknown): string | undefined {
+  if (type === 'pipeline') {
+    const p = data as { id?: string; clickPoint?: { lat?: number; lon?: number } | null } | null | undefined;
+    return nearestPipelineStationImageryTarget(p?.id, p?.clickPoint)?.name;
+  }
+  return undefined;
 }
 
 const validTime = (ms: number): number | null => (Number.isFinite(ms) && ms > 0 ? ms : null);

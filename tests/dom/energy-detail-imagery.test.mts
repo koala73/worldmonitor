@@ -603,4 +603,44 @@ describe('PipelineStatusPanel endpoint satellite imagery rows', () => {
     await flush();
     expect(harness.loads).toHaveLength(2);
   });
+
+  it('renders an imagery row per curated station even when pipeline endpoints are coarse, orders nearest-first on map click, and credits OpenStreetMap', async () => {
+    const keystone = {
+      id: 'keystone',
+      name: 'Keystone Pipeline System (Phase 1-3)',
+      operator: 'South Bow',
+      commodityType: 'oil',
+      fromCountry: 'CA',
+      toCountry: 'US',
+      transitCountries: [],
+      capacityBcmYr: 0,
+      capacityMbd: 0.62,
+      lengthKm: 3456,
+      inService: 2010,
+      startPoint: { lat: 52.67, lon: -111.30 },
+      endPoint: { lat: 35.98, lon: -96.77 },
+      waypoints: [],
+      publicBadge: 'flowing',
+    };
+    const panel = new PipelineStatusPanel({
+      getPipelineDetail: async () => ({ pipeline: keystone }) as never,
+      listEnergyDisruptions: async () => ({ events: [], upstreamUnavailable: false }) as never,
+    });
+    panels.push(panel);
+    document.body.append(panel.getElement());
+    panel.notifyConnected();
+
+    await panel.presentDetail({ pipelines: [keystone], classifierVersion: 'v1', fetchedAt: '', upstreamUnavailable: false } as never, keystone.id);
+    await vi.waitFor(() => expect(harness.loads).toHaveLength(3));
+    expect(panel.getElement().querySelectorAll('[data-orbital-imagery]')).toHaveLength(3);
+    expect(panel.getElement().textContent).toContain('© OpenStreetMap contributors');
+
+    const labels = [...panel.getElement().querySelectorAll('[data-orbital-imagery] .section-label')].map((el) => el.textContent);
+    expect(labels).toEqual([
+      'Satellite imagery · Roswell Pumping Station · United States',
+      'Satellite imagery · Freeman Pumping Station · United States',
+      'Satellite imagery · Hope Pumping Station · United States',
+    ]);
+    expect(harness.loads.every((l) => l.target.kind === 'point' && l.target.cropHalfSizeKm === undefined)).toBe(true);
+  });
 });

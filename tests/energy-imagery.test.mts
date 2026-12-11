@@ -7,7 +7,10 @@ import {
   ABOVE_GROUND_STORAGE_TYPES,
   hasPreciseCoordinate,
   isAboveGroundStorageFacility,
+  nearestPipelineStationImageryTarget,
   pipelineEndpointImageryTargets,
+  pipelineStationImageryTargets,
+  pipelineStationsFor,
   storageFacilityImageryTarget,
 } from '../src/services/orbital/energy-imagery.ts';
 import { normalizeCropHalfSizeKm } from '../src/shared/storage-evidence.ts';
@@ -222,5 +225,29 @@ describe('pipeline endpoint imagery targets', () => {
       pipelineEndpointImageryTargets(p).some((e) => e.role === 'start'),
     );
     assert.equal(withPreciseStart.length, 250);
+  });
+});
+
+describe('pipeline station imagery targets', () => {
+  it('returns curated station targets using the standard 6 km point crop and orders nearest-first on click', () => {
+    const stations = pipelineStationsFor('keystone');
+    assert.ok(stations.length >= 3);
+
+    const targets = pipelineStationImageryTargets('keystone');
+    assert.equal(targets.length, stations.length);
+    for (const st of targets) {
+      assert.equal(st.target.kind, 'point');
+      assert.equal(st.target.cropHalfSizeKm, undefined);
+      assert.equal(hasPreciseCoordinate(st.target.point), true);
+    }
+
+    // Clicking near Hope, KS (38.67, -97.04) puts Hope Pumping Station first.
+    const nearHope = pipelineStationImageryTargets('keystone', { lat: 38.68, lon: -97.05 });
+    assert.equal(nearHope[0]?.id, 'keystone-hope');
+    assert.equal(nearestPipelineStationImageryTarget('keystone', { lat: 38.68, lon: -97.05 })?.id, 'keystone-hope');
+
+    // Pipelines without curated stations return empty / null.
+    assert.deepEqual(pipelineStationImageryTargets('nord-stream-1'), []);
+    assert.equal(nearestPipelineStationImageryTarget('nord-stream-1'), null);
   });
 });
