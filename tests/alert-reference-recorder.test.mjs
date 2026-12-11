@@ -138,6 +138,38 @@ describe('fetchFeeds', () => {
       assert.ok(sleeps.filter((ms) => ms === GOOGLE_REQUEST_DELAY_MS).length >= GOOGLE.length - 1, 'direct requests keep the polite gap');
     });
 
+    it('queued direct fallbacks stop once one of them is throttled', async () => {
+      const direct = [];
+      const { results, googleBackoff } = await quiet(() => fetchFeeds(GOOGLE, {
+        now: NOW, fetchGoogle: true, googleProxy: PROXY,
+        sleepImpl: async () => {},
+        fetchImpl: async (url) => { direct.push(url); return response(503); },
+        proxyFetchImpl: async () => { throw new Error('tunnel down'); },
+      }));
+      assert.equal(googleBackoff, true);
+      assert.equal(direct.length, 1, 'no queued direct request goes out after the 503');
+      assert.equal(GOOGLE.filter((f) => results.get(f.url)?.error === 'google backoff').length, GOOGLE.length - 1);
+    });
+
+    it('a direct fallback holds its queue turn until its body is read', async () => {
+      let open = 0;
+      let peak = 0;
+      await quiet(() => fetchFeeds(GOOGLE.slice(0, 3), {
+        now: NOW, fetchGoogle: true, googleProxy: PROXY, googleDelayMs: 0,
+        fetchImpl: async () => {
+          open++;
+          return { ok: true, status: 200, text: async () => {
+            peak = Math.max(peak, open);
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            open--;
+            return RSS;
+          } };
+        },
+        proxyFetchImpl: async () => { throw new Error('tunnel down'); },
+      }));
+      assert.equal(peak, 1);
+    });
+
     it('the resume point is the earliest unfinished search when parallel workers stop on the budget', async () => {
       let clock = NOW;
       const { results, googleBudgetExceeded, nextGoogleOffset } = await fetchFeeds(GOOGLE, {

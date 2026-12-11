@@ -325,18 +325,32 @@ export async function fetchFeeds(feeds, {
   const results = new Map();
   const googleTimeout = () => Math.max(1, Math.min(FETCH_TIMEOUT_MS, googleDeadline - nowImpl()));
   // Direct fallbacks share the runner IP, so they go one at a time with the
-  // polite gap even while the proxy workers run in parallel.
+  // polite gap even while the proxy workers run in parallel. A turn lasts
+  // until its body is read, and a queued turn rechecks the backoff and the
+  // batch deadline before it sends anything.
   let directGoogleQueue = Promise.resolve();
   let directGoogleCount = 0;
-  const directGoogle = (url, init) => {
+  const directGoogle = (url, init, queueIndex) => {
     const turn = directGoogleQueue.then(async () => {
-      if (directGoogleCount++ > 0 && googleDelayMs > 0) await sleepImpl(googleDelayMs);
-      return fetchImpl(url, { ...init, signal: AbortSignal.timeout(googleTimeout()) });
+      if (directGoogleCount++ > 0 && googleDelayMs > 0 && !googleStopped()) await sleepImpl(googleDelayMs);
+      if (googleBackoff) return { heldOff: GOOGLE_HELD_OFF };
+      if (googleBudgetExceeded || nowImpl() >= googleDeadline) {
+        googleBudgetExceeded = true;
+        stopAt(queueIndex);
+        return { heldOff: GOOGLE_BUDGET_HELD_OFF };
+      }
+      const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(googleTimeout()) });
+      if (GOOGLE_BACKOFF_STATUSES.has(res.status)) {
+        googleBackoff = true;
+        stopAt(queueIndex + 1);
+      }
+      const body = res.ok ? await readBoundedText(res) : (await res.body?.cancel?.().catch(() => {}), null);
+      return new Response([204, 205, 304].includes(res.status) ? null : body, { status: res.status });
     });
     directGoogleQueue = turn.catch(() => {});
     return turn;
   };
-  async function googleRequest(url, init, worker) {
+  async function googleRequest(url, init, worker, queueIndex) {
     for (let retry = 0; !proxyDown; retry++) {
       let res;
       try {
@@ -358,7 +372,7 @@ export async function fetchFeeds(feeds, {
       return res;
     }
     // Without a proxy the single paced worker already spaces direct requests.
-    return googleProxy ? directGoogle(url, init) : fetchImpl(url, { ...init, signal: AbortSignal.timeout(googleTimeout()) });
+    return googleProxy ? directGoogle(url, init, queueIndex) : fetchImpl(url, { ...init, signal: AbortSignal.timeout(googleTimeout()) });
   }
   async function fetchOne(feed, queueIndex, worker = 0) {
     const google = isGoogleNews(feed.url);
@@ -378,8 +392,9 @@ export async function fetchFeeds(feeds, {
         },
       };
       const res = google
-        ? await googleRequest(feed.url, init, worker)
+        ? await googleRequest(feed.url, init, worker, queueIndex)
         : await fetchImpl(feed.url, { ...init, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      if (res.heldOff) return { error: res.heldOff };
       if (GOOGLE_BACKOFF_STATUSES.has(res.status) && google) {
         googleBackoff = true;
         // Advance past the attempted search so one persistently failing query
