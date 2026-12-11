@@ -673,7 +673,7 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
   'Bihus.Info': 'intel', 'Slidstvo.Info': 'intel', 'ZN.UA': 'mainstream',
 
   // Mainstream outlets
-  'BBC World': 'mainstream', 'BBC Middle East': 'mainstream',
+  'BBC World': 'mainstream', 'BBC Middle East': 'mainstream', 'BBC Ukrainian': 'mainstream',
   'Guardian World': 'mainstream', 'Guardian ME': 'mainstream',
   'Guardian Africa': 'mainstream', 'Guardian Caribbean': 'mainstream', 'Guardian Pacific': 'mainstream',
   'France 24 Africa': 'mainstream', 'France 24 Asia Pacific': 'mainstream', 'France 24 LatAm': 'mainstream',
@@ -1785,6 +1785,7 @@ export const SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> = {
   'AP News': { risk: 'low', note: 'Wire service, nonprofit cooperative' },
   'AFP': { risk: 'low', note: 'Wire service, editorially independent' },
   'BBC World': { risk: 'low', note: 'Public broadcaster, editorial independence charter' },
+  'BBC Ukrainian': { risk: 'low', note: 'BBC World Service Ukrainian-language service; public broadcaster, editorial independence charter' },
   'BBC Middle East': { risk: 'low', note: 'Public broadcaster, editorial independence charter' },
   'Guardian World': { risk: 'low', note: 'Scott Trust ownership, no shareholders' },
   'Guardian Africa': { risk: 'low', note: 'Scott Trust ownership, no shareholders' },

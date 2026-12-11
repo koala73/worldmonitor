@@ -188,7 +188,7 @@ export const CONFIGURED_SOURCE_PROVENANCE_DECLARATIONS: Readonly<
   "BBC Science": { risk: 'reviewed', type: 'reviewed' },
   "BBC Turkce": { risk: 'unknown', type: 'unknown' },
   "BBC UK": { risk: 'reviewed', type: 'reviewed' },
-  "BBC Ukrainian": { risk: 'unknown', type: 'unknown' },
+  "BBC Ukrainian": { risk: 'reviewed', type: 'reviewed' },
   "BBC World": { risk: 'reviewed', type: 'reviewed' },
   "bdnews24": { risk: 'reviewed', type: 'reviewed' },
   "Bellingcat": { risk: 'reviewed', type: 'reviewed' },
