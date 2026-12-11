@@ -261,7 +261,24 @@ describe('UN Security Council sanctions ingest', () => {
     assert.equal(entity.entityType, 'SANCTIONS_ENTITY_TYPE_ENTITY');
     assert.deepEqual(entity.countryCodes, ['BY']);
     assert.ok(entity._identifiers.includes('un:IRE099'));
-    assert.ok(entity._identifiers.includes('imo:9562233'));
+    assert.ok(!entity._identifiers.includes('imo:9562233'), 'must not extract vessel IMOs from free-text comments on entities');
+  });
+
+  it('rejects truncated or malformed XML across EU, UK, and UN parsers', async () => {
+    await assert.rejects(() => parseEuXmlStream('<export><sanctionEntity logicalId="1"><nameAlias wholeName="X"/></sanctionEntity>'), /EU_XML_INCOMPLETE/);
+    await assert.rejects(() => parseUkXmlStream('<Designations><Designation><UniqueID>A1</UniqueID></Designation>'), /UK_XML_INCOMPLETE/);
+    await assert.rejects(() => parseUnXmlStream('<CONSOLIDATED_LIST><ENTITIES><ENTITY><REFERENCE_NUMBER>X1</REFERENCE_NUMBER></ENTITY></ENTITIES>'), /UN_XML_INCOMPLETE/);
+  });
+
+  it('maps UK nationality demonyms even when no address is present', async () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?><Designations><DateGenerated>11/12/2026</DateGenerated><Designation>
+      <UniqueID>IRN9999</UniqueID><Names><Name><Name1>Ali</Name1><Name6>Reza</Name6><NameType>Primary Name</NameType></Name></Names>
+      <RegimeName>The Iran (Sanctions) Regulations 2023</RegimeName><IndividualEntityShip>Individual</IndividualEntityShip>
+      <IndividualDetails><Individual><Nationalities><Nationality>Iranian</Nationality></Nationalities></Individual></IndividualDetails>
+    </Designation></Designations>`;
+    const parsed = await parseUkXmlStream(xml);
+    assert.equal(parsed.records.length, 1);
+    assert.deepEqual(parsed.records[0].countryCodes, ['IR']);
   });
 
   it('rejects redirects to untrusted hosts and reports empty feed as error', async () => {

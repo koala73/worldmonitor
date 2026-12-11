@@ -224,6 +224,29 @@ function sortEntries(a, b) {
     || a.name.localeCompare(b.name);
 }
 
+function selectRecentEntries(sortedEntries, limit) {
+  const picked = [];
+  const seen = new Set();
+  const perSourceCap = Math.max(1, Math.floor(limit / PRESSURE_SOURCES.length / 2));
+  for (const source of PRESSURE_SOURCES) {
+    let added = 0;
+    for (const entry of sortedEntries) {
+      if (added >= perSourceCap || picked.length >= limit) break;
+      if (seen.has(entry.id) || !(entry.sourceLists || []).includes(source)) continue;
+      seen.add(entry.id);
+      picked.push(entry);
+      added += 1;
+    }
+  }
+  for (const entry of sortedEntries) {
+    if (picked.length >= limit) break;
+    if (seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    picked.push(entry);
+  }
+  return picked.sort(sortEntries);
+}
+
 function buildCountryPressure(entries) {
   const map = new Map();
   for (const entry of entries) {
@@ -1138,7 +1161,7 @@ async function fetchSanctionsPressure() {
     flagRegistries: buildFlagRegistries(entries),
     regulationTargets: buildRegulationTargets(entries),
     programs: buildProgramPressure(entries),
-    entries: sortedEntries.slice(0, DEFAULT_RECENT_LIMIT),
+    entries: selectRecentEntries(sortedEntries, DEFAULT_RECENT_LIMIT),
     pressureMetadata,
     _entityIndex,
     _sourceSnapshots,

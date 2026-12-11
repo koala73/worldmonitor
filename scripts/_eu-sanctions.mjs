@@ -106,6 +106,8 @@ export async function parseEuXmlStream(input, { maxBytes = EU_MAX_BYTES } = {}) 
   let inEntityRemark = false;
   let depth = 0;
   let text = '';
+  let rootClosed = false;
+  let parseError = null;
 
   function finalizeEntity() {
     if (!cur || !cur.logicalId) return;
@@ -255,13 +257,16 @@ export async function parseEuXmlStream(input, { maxBytes = EU_MAX_BYTES } = {}) 
     } else if (name === 'sanctionEntity') {
       finalizeEntity();
       cur = null;
+    } else if (name === 'export' && depth === 1) {
+      rootClosed = true;
     }
     depth -= 1;
   };
 
   parser.ontext = (chunk) => { text += chunk; };
   parser.oncdata = (chunk) => { text += chunk; };
-  parser.onerror = () => {
+  parser.onerror = (err) => {
+    if (!parseError) parseError = err;
     parser.resume();
   };
 
@@ -280,6 +285,10 @@ export async function parseEuXmlStream(input, { maxBytes = EU_MAX_BYTES } = {}) 
     const tail = decoder.decode();
     if (tail) parser.write(tail);
     parser.close();
+  }
+
+  if (parseError || !rootClosed) {
+    throw new Error(`EU_XML_INCOMPLETE: ${parseError?.message || 'missing closing </export>'}`);
   }
 
   const publishedAtMs = generationDateMs > 0 ? generationDateMs : newest;

@@ -88,6 +88,8 @@ export async function parseUnXmlStream(input, { maxBytes = UN_MAX_BYTES } = {}) 
   let cur = null;
   const stack = [];
   let text = '';
+  let rootClosed = false;
+  let parseError = null;
 
   function finalizeRecord() {
     if (!cur) return;
@@ -114,9 +116,6 @@ export async function parseUnXmlStream(input, { maxBytes = UN_MAX_BYTES } = {}) 
 
     const identifiers = [];
     if (cur.referenceNumber) identifiers.push(`un:${normalizeIdentifier(cur.referenceNumber)}`);
-    for (const match of cur.comments.matchAll(/\bIMO\s*(?:number|no\.?)?[:\s-]*(\d{7,8})\b/gi)) {
-      identifiers.push(`imo:${match[1]}`);
-    }
 
     const dobs = uniqueSorted(cur.dobs);
     const effectiveMs = cur.dates.length ? Math.max(...cur.dates) : 0;
@@ -177,6 +176,10 @@ export async function parseUnXmlStream(input, { maxBytes = UN_MAX_BYTES } = {}) 
     const parent = stack.length >= 2 ? stack[stack.length - 2] : '';
     stack.pop();
 
+    if (name === 'CONSOLIDATED_LIST' && !cur) {
+      rootClosed = true;
+      return;
+    }
     if (!cur) return;
 
     switch (name) {
@@ -223,7 +226,8 @@ export async function parseUnXmlStream(input, { maxBytes = UN_MAX_BYTES } = {}) 
 
   parser.ontext = (chunk) => { text += chunk; };
   parser.oncdata = (chunk) => { text += chunk; };
-  parser.onerror = () => {
+  parser.onerror = (err) => {
+    if (!parseError) parseError = err;
     parser.resume();
   };
 
@@ -242,6 +246,10 @@ export async function parseUnXmlStream(input, { maxBytes = UN_MAX_BYTES } = {}) 
     const tail = decoder.decode();
     if (tail) parser.write(tail);
     parser.close();
+  }
+
+  if (parseError || !rootClosed) {
+    throw new Error(`UN_XML_INCOMPLETE: ${parseError?.message || 'missing closing </CONSOLIDATED_LIST>'}`);
   }
 
   const publishedAtMs = dateGeneratedMs > 0 ? dateGeneratedMs : newest;

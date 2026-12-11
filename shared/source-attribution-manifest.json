@@ -12440,11 +12440,11 @@
     },
     {
       "host": "sanctionslist.fcdo.gov.uk",
-      "provider": "UK Foreign, Commonwealth & Development Office (UK Sanctions List)",
+      "provider": "UK FCDO (UK Sanctions List)",
       "kind": "structured",
       "observed": true,
-      "license": "UK Crown copyright / Open Government Licence v3.0 terms; verify before commercial redistribution.",
-      "attribution": "UK Foreign, Commonwealth & Development Office, The UK Sanctions List; link to https://www.gov.uk/government/publications/the-uk-sanctions-list",
+      "license": "UK Crown copyright / OGL v3.0; verify before redistribution.",
+      "attribution": "UK FCDO Sanctions List; https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml",
       "status": "terms-review",
       "references": [
         {
@@ -12576,11 +12576,11 @@
     },
     {
       "host": "scsanctions.un.org",
-      "provider": "United Nations Security Council (Consolidated Sanctions List)",
+      "provider": "UN Security Council (Consolidated Sanctions)",
       "kind": "structured",
       "observed": true,
-      "license": "United Nations website terms of use; public Security Council consolidated sanctions XML.",
-      "attribution": "United Nations Security Council Consolidated List; link to https://main.un.org/securitycouncil/en/content/un-sc-consolidated-list",
+      "license": "UN website terms of use; public SC consolidated XML.",
+      "attribution": "UN Security Council Consolidated List; https://scsanctions.un.org/resources/xml/en/consolidated.xml",
       "status": "terms-review",
       "references": [
         {
@@ -15766,18 +15766,15 @@
     },
     {
       "host": "webgate.ec.europa.eu",
-      "provider": "European Commission (EU Consolidated Financial Sanctions List)",
+      "provider": "European Commission (EU FSF sanctions)",
       "kind": "structured",
       "observed": true,
-      "license": "European Commission reuse notice (Decision 2011/833/EU); public EU Financial Sanctions Files XML feed.",
-      "attribution": "European Commission, Consolidated List of Persons, Groups and Entities Subject to EU Financial Sanctions; link to https://webgate.ec.europa.eu/fsd/fsf",
+      "license": "EU reuse notice (2011/833/EU); public EU FSF XML.",
+      "attribution": "European Commission EU FSF; https://webgate.ec.europa.eu/fsd/fsf",
       "status": "terms-review",
       "references": [
         {
           "path": "scripts/_eu-sanctions.mjs"
-        },
-        {
-          "path": "scripts/source-attribution.mjs"
         }
       ]
     },

@@ -1,39 +1,28 @@
 export const SANCTIONS_AUTHORITIES = ['US', 'EU', 'UK', 'UN', 'CA'] as const;
 export type SanctionsAuthority = typeof SANCTIONS_AUTHORITIES[number];
 
+const SOURCE_AUTH: Record<string, SanctionsAuthority> = {
+  'eu-fsf': 'EU', eu: 'EU', 'uk-fcdo': 'UK', uk: 'UK', 'un-sc': 'UN', un: 'UN',
+  'sema-ca': 'CA', sema: 'CA', ca: 'CA', sdn: 'US', consolidated: 'US', us: 'US', ofac: 'US',
+};
+
 export function sourceListToAuthority(source: string): SanctionsAuthority | null {
-  const value = String(source || '').trim();
-  if (!value) return null;
-  const lower = value.toLowerCase();
-  if (lower === 'eu-fsf' || lower === 'eu') return 'EU';
-  if (lower === 'uk-fcdo' || lower === 'uk') return 'UK';
-  if (lower === 'un-sc' || lower === 'un') return 'UN';
-  if (lower === 'sema-ca' || lower === 'sema' || lower === 'ca') return 'CA';
-  if (
-    value === 'SDN'
-    || value === 'CONSOLIDATED'
-    || value.startsWith('CSL-')
-    || value.startsWith('US-')
-    || lower === 'us'
-    || lower === 'ofac'
-  ) return 'US';
-  return null;
+  const s = String(source || '').trim();
+  return SOURCE_AUTH[s.toLowerCase()] ?? (s.startsWith('CSL-') || s.startsWith('US-') ? 'US' : null);
 }
 
 export function authoritiesForSourceLists(sourceLists?: readonly string[]): SanctionsAuthority[] {
   const found = new Set<SanctionsAuthority>();
-  for (const source of sourceLists ?? []) {
-    const authority = sourceListToAuthority(source);
-    if (authority) found.add(authority);
+  for (const s of sourceLists ?? []) {
+    const a = sourceListToAuthority(s);
+    if (a) found.add(a);
   }
-  return SANCTIONS_AUTHORITIES.filter((authority) => found.has(authority));
+  return SANCTIONS_AUTHORITIES.filter((a) => found.has(a));
 }
 
 export function normalizeSanctionsAuthority(raw: string | undefined | null): SanctionsAuthority | null {
-  const upper = String(raw ?? '').trim().toUpperCase();
-  return (SANCTIONS_AUTHORITIES as readonly string[]).includes(upper)
-    ? (upper as SanctionsAuthority)
-    : null;
+  const u = String(raw ?? '').trim().toUpperCase();
+  return (SANCTIONS_AUTHORITIES as readonly string[]).includes(u) ? (u as SanctionsAuthority) : null;
 }
 
 interface FlagRegistryCounts {

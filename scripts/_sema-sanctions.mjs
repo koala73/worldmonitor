@@ -488,7 +488,7 @@ export function mergeSanctionEntries(parts = {}) {
     const skip = (hit) => skipSelfMerge && sharesIncomingSource(hit, entry);
     for (const id of ident.ids) {
       const hit = idIndex.get(id);
-      if (hit && !skip(hit)) return hit;
+      if (hit && !skip(hit) && (hit.entityType || '') === (entry.entityType || '')) return hit;
     }
     for (const name of ident.names) {
       // A shared identifier above is strong evidence on its own. A shared NAME

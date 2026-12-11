@@ -19,6 +19,25 @@ export const UK_INGEST_ERROR_CODE = 'UK_INGEST_FAILED';
 
 const REGION_NAMES = new Intl.DisplayNames(['en'], { type: 'region' });
 const UK_ID_RE = /^[A-Za-z0-9._-]+$/;
+const UK_DEMONYM_TO_ISO2 = {
+  afghan: 'AF', american: 'US', armenian: 'AM', azerbaijani: 'AZ',
+  belarusian: 'BY', belarussian: 'BY', bosnian: 'BA', british: 'GB',
+  burmese: 'MM', myanmar: 'MM', cambodian: 'KH', canadian: 'CA',
+  'central african': 'CF', chinese: 'CN', congolese: 'CD', cuban: 'CU',
+  cypriot: 'CY', egyptian: 'EG', emirati: 'AE', eritrean: 'ER',
+  ethiopian: 'ET', french: 'FR', georgian: 'GE', german: 'DE',
+  guinean: 'GN', haitian: 'HT', indian: 'IN', iranian: 'IR',
+  iraqi: 'IQ', israeli: 'IL', italian: 'IT', kazakh: 'KZ',
+  kazakhstani: 'KZ', kenyan: 'KE', kyrgyz: 'KG', lebanese: 'LB',
+  libyan: 'LY', malian: 'ML', moldovan: 'MD', montenegrin: 'ME',
+  nicaraguan: 'NI', nigerian: 'NG', 'north korean': 'KP', pakistani: 'PK',
+  palestinian: 'PS', qatari: 'QA', russian: 'RU', rwandan: 'RW',
+  saudi: 'SA', 'saudi arabian': 'SA', serbian: 'RS', somali: 'SO',
+  'south sudanese': 'SS', sudanese: 'SD', swiss: 'CH', syrian: 'SY',
+  tajik: 'TJ', turkish: 'TR', turkmen: 'TM', ugandan: 'UG',
+  ukrainian: 'UA', uzbek: 'UZ', venezuelan: 'VE', yemeni: 'YE',
+  zimbabwean: 'ZW',
+};
 
 function local(name) {
   const colon = name.indexOf(':');
@@ -88,7 +107,8 @@ function ukProgramCode(regimeName) {
 function resolveCountry(rawName) {
   const trimmed = String(rawName || '').trim();
   if (!trimmed) return null;
-  const code = countryNameToIso2(trimmed);
+  const demonymCode = UK_DEMONYM_TO_ISO2[trimmed.toLowerCase()];
+  const code = demonymCode || countryNameToIso2(trimmed);
   if (!code || code === 'XX') return null;
   let label = trimmed;
   try { label = REGION_NAMES.of(code) || trimmed; } catch { /* keep trimmed */ }
@@ -110,6 +130,8 @@ export async function parseUkXmlStream(input, { maxBytes = UK_MAX_BYTES } = {}) 
   let cur = null;
   let curName = null;
   let text = '';
+  let rootClosed = false;
+  let parseError = null;
 
   function finalizeDesignation() {
     if (!cur || !cur.uniqueId || !UK_ID_RE.test(cur.uniqueId)) return;
@@ -214,6 +236,10 @@ export async function parseUkXmlStream(input, { maxBytes = UK_MAX_BYTES } = {}) 
     const t = text.trim();
     text = '';
 
+    if (name === 'Designations' && !cur) {
+      rootClosed = true;
+      return;
+    }
     if (name === 'DateGenerated' && !cur) {
       dateGeneratedMs = parseUkDateMs(t);
       return;
@@ -280,7 +306,8 @@ export async function parseUkXmlStream(input, { maxBytes = UK_MAX_BYTES } = {}) 
 
   parser.ontext = (chunk) => { text += chunk; };
   parser.oncdata = (chunk) => { text += chunk; };
-  parser.onerror = () => {
+  parser.onerror = (err) => {
+    if (!parseError) parseError = err;
     parser.resume();
   };
 
@@ -299,6 +326,10 @@ export async function parseUkXmlStream(input, { maxBytes = UK_MAX_BYTES } = {}) 
     const tail = decoder.decode();
     if (tail) parser.write(tail);
     parser.close();
+  }
+
+  if (parseError || !rootClosed) {
+    throw new Error(`UK_XML_INCOMPLETE: ${parseError?.message || 'missing closing </Designations>'}`);
   }
 
   const publishedAtMs = dateGeneratedMs > 0 ? dateGeneratedMs : newest;

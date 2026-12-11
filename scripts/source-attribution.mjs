@@ -1021,21 +1021,21 @@ const PROVIDER_OVERRIDES = {
     status: 'terms-review',
   },
   'webgate.ec.europa.eu': {
-    provider: 'European Commission (EU Consolidated Financial Sanctions List)',
-    license: 'European Commission reuse notice (Decision 2011/833/EU); public EU Financial Sanctions Files XML feed.',
-    attribution: 'European Commission, Consolidated List of Persons, Groups and Entities Subject to EU Financial Sanctions; link to https://webgate.ec.europa.eu/fsd/fsf',
+    provider: 'European Commission (EU FSF sanctions)',
+    license: 'EU reuse notice (2011/833/EU); public EU FSF XML.',
+    attribution: 'European Commission EU FSF; https://webgate.ec.europa.eu/fsd/fsf',
     status: 'terms-review',
   },
   'sanctionslist.fcdo.gov.uk': {
-    provider: 'UK Foreign, Commonwealth & Development Office (UK Sanctions List)',
-    license: 'UK Crown copyright / Open Government Licence v3.0 terms; verify before commercial redistribution.',
-    attribution: 'UK Foreign, Commonwealth & Development Office, The UK Sanctions List; link to https://www.gov.uk/government/publications/the-uk-sanctions-list',
+    provider: 'UK FCDO (UK Sanctions List)',
+    license: 'UK Crown copyright / OGL v3.0; verify before redistribution.',
+    attribution: 'UK FCDO Sanctions List; https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml',
     status: 'terms-review',
   },
   'scsanctions.un.org': {
-    provider: 'United Nations Security Council (Consolidated Sanctions List)',
-    license: 'United Nations website terms of use; public Security Council consolidated sanctions XML.',
-    attribution: 'United Nations Security Council Consolidated List; link to https://main.un.org/securitycouncil/en/content/un-sc-consolidated-list',
+    provider: 'UN Security Council (Consolidated Sanctions)',
+    license: 'UN website terms of use; public SC consolidated XML.',
+    attribution: 'UN Security Council Consolidated List; https://scsanctions.un.org/resources/xml/en/consolidated.xml',
     status: 'terms-review',
   },
   'data.trade.gov': {
@@ -1408,7 +1408,7 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // PR #10998: identify the restricted-party feed on its release asset host.
   // 2026-12-11 (#12352): add EU FSF (webgate.ec.europa.eu), UK FCDO (sanctionslist.fcdo.gov.uk),
   // and UN Security Council (scsanctions.un.org) consolidated sanctions list hosts under terms-review.
-  sha256: '61ce14b04cf29582b1cf4376c8cd54b21d2397113803c46323115c84220380dc',
+  sha256: '20fd05b9d36506de962139c565a062d7ba65f3b1aa104b943ab1597511eef4aa',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
