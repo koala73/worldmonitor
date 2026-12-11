@@ -638,6 +638,32 @@ describe('mergeConnectedLines and pruneDeadEndStubs', () => {
     assert.ok(keepsTwig(compactRouteLines([...rest, ...section])), 'the whole route keeps the twig under 200 km');
     assert.ok(keepsTwig(compactRouteLines(section, rest)), 'the section compacted apart keeps the twig under 200 km');
   });
+
+  test('merging anchor lines preserves junctions where the section meets them', () => {
+    // Two anchor segments meet a branch of `section` at [-0.01, 0.008], so whole-route compaction
+    // keeps the upper horizontal line separate and retains the short bridge whose tip sits 0.33 km
+    // from it. Merging anchors without blocking `section` vertices would fold the upper line into
+    // the anchor touching the bridge start and prune the bridge.
+    /** @type {Array<Array<[number, number]>>} */
+    const isolated = Array.from({ length: 35 }, (_, i) => [[10 + i * 2, 10], [11 + i * 2, 10]]);
+    /** @type {Array<Array<[number, number]>>} */
+    const rest = [
+      [[-0.01, 0], [0, 0]],
+      [[0, 0], [-0.01, 0.008]],
+      [[-0.01, 0.008], [0.05, 0.008]],
+      ...isolated,
+    ];
+    /** @type {Array<Array<[number, number]>>} */
+    const section = [
+      [[0, 0], [0.006, 0.005]],
+      [[-0.01, 0.008], [-0.01, 0.1]],
+      [[-5, -5], [-4, -5]],
+    ];
+    const keepsBridge = (/** @type {Array<Array<[number, number]>>} */ out) =>
+      out.some((l) => l.some((p) => p[0] === 0.006 && p[1] === 0.005));
+    assert.ok(keepsBridge(compactRouteLines([...section, ...rest])), 'the whole route keeps the bridge');
+    assert.ok(keepsBridge(compactRouteLines(section, rest)), 'the section compacted apart keeps the bridge');
+  });
 });
 
 describe('antimeridian (180° meridian) handling', () => {

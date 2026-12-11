@@ -285,15 +285,17 @@ function countPolylineHits(lines, decimals) {
  * @param {Array<Array<[number, number]>>} rawLines
  * @param {number} [decimals]
  * @param {boolean} [throughJunctions]
+ * @param {ReadonlySet<string>} [blockedKeys] point keys belonging to another piece of the same
+ *   network; treated as junctions so degree-2 merging never folds across them
  */
-export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = true) {
+export function mergeConnectedLines(rawLines, decimals = 5, throughJunctions = true, blockedKeys) {
   const segs = dropRepeatedSegments(rawLines, decimals);
   if (segs.length <= 1) return segs;
 
   /** @type {Map<string, Array<{idx: number, end: 0 | 1}>>} */
   const adj = new Map();
-  /** Keys that appear as an interior vertex of any segment (so endpoints meeting there are junctions, not degree-2 bends). @type {Set<string>} */
-  const interiorKeys = new Set();
+  /** Keys that appear as an interior vertex of any segment (or external junction), so endpoints meeting there are junctions, not degree-2 bends. @type {Set<string>} */
+  const interiorKeys = new Set(blockedKeys);
   const addAdj = (/** @type {string} */ k, /** @type {number} */ idx, /** @type {0 | 1} */ end) => {
     let arr = adj.get(k);
     if (!arr) { arr = []; adj.set(k, arr); }
@@ -417,6 +419,9 @@ export function pruneDeadEndStubs(
   };
   const latCell = (/** @type {number} */ lat) => Math.floor((lat + 90) / CELL_DEG);
 
+  const anchorKeys = anchorLines.length
+    ? new Set(anchorLines.flat().map((p) => pointKey(p, mergeDecimals)))
+    : undefined;
   let cur = lines;
   for (let pass = 0; pass < 3; pass++) {
     /** @type {Map<string, Array<{li: number, a: [number, number], b: [number, number]}>>} */
@@ -508,7 +513,7 @@ export function pruneDeadEndStubs(
       return anchoredS === anchoredE;
     });
     if (next.length === cur.length || next.length === 0) break;
-    cur = mergeConnectedLines(next, mergeDecimals, false);
+    cur = mergeConnectedLines(next, mergeDecimals, false, anchorKeys);
   }
   return cur;
 }
@@ -553,15 +558,19 @@ function simplifyPreservingJunctions(lines, decimals, otherLines = []) {
  */
 export function compactRouteLines(rawLines, otherLines = []) {
   const split = rawLines.flatMap(splitAntimeridian);
-  const deg2 = mergeConnectedLines(split, 5, false);
-  if (!deg2.length) return [];
+  if (!split.length) return [];
   const splitAnchors = otherLines.flatMap(splitAntimeridian);
+  const anchorKeys = splitAnchors.length ? new Set(splitAnchors.flat().map((p) => pointKey(p, 5))) : undefined;
+  const deg2 = mergeConnectedLines(split, 5, false, anchorKeys);
+  if (!deg2.length) return [];
   // The density and length floors see the whole route as one compaction of it would,
-  // and degree-2-merged anchors keep an exploded trunk as one polyline when checking stubs.
+  // and degree-2-merged anchors keep an exploded trunk as one polyline while preserving
+  // whole-network junctions on both sides.
   const whole = splitAnchors.length ? mergeConnectedLines([...split, ...splitAnchors], 5, false) : deg2;
-  const anchors = splitAnchors.length && whole.length > DEAD_END_PRUNE_MIN_LINES
-    ? mergeConnectedLines(splitAnchors, 5, false)
-    : [];
+  const splitKeys = splitAnchors.length && whole.length > DEAD_END_PRUNE_MIN_LINES
+    ? new Set(split.flat().map((p) => pointKey(p, 5)))
+    : undefined;
+  const anchors = splitKeys ? mergeConnectedLines(splitAnchors, 5, false, splitKeys) : [];
   const wholeTotalKm = whole.length > DEAD_END_PRUNE_MIN_LINES
     ? whole.reduce((sum, l) => sum + lineLengthKm(l), 0)
     : 0;
