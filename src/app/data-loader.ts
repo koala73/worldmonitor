@@ -857,7 +857,7 @@ export class DataLoaderManager implements AppModule {
    * it, so this load's single report names what happened and how the retry went.
    */
   private async tryFetchDigest(
-    firstFailure: { error: unknown; deadlineExpired: boolean } | null = null,
+    firstFailure: DigestFetchFailure | null = null,
   ): Promise<SelectedNewsDigest | null> {
     const now = Date.now();
     // Capture request and persistence scope together. Sampling the language again
@@ -878,6 +878,8 @@ export class DataLoaderManager implements AppModule {
     // Kept so the catch can tell our deadline from other aborts: WebKit rejects
     // a timed-out fetch with AbortError, not TimeoutError (Sentry WORLDMONITOR-1D5).
     let deadline: AbortSignal | null = null;
+    let phase: DigestFetchFailure['phase'] = 'before-headers';
+    let cfRay: string | undefined;
     try {
       markLcpDebug('wm:data:feed-digest-start');
       // App.init may already have started this request (news-digest-prefetch.ts);
@@ -886,10 +888,15 @@ export class DataLoaderManager implements AppModule {
       const url = newsDigestUrl(SITE_VARIANT, requestLanguage);
       deadline = AbortSignal.timeout(Math.max(0, this.digestRequestTimeoutMs - primedNewsDigestBudgetUsedMs(url)));
       const resp = await (adoptPrimedNewsDigest(url, deadline) ?? publicRpcFetch(url, { signal: deadline }));
+      phase = 'response';
+      const ray = resp.headers?.get?.('CF-Ray');
+      if (ray && /^[0-9a-f]{16}(?:-[a-z]{3})?$/i.test(ray)) cfRay = ray;
       if (!resp.ok) throw new DigestHttpError(resp);
       const fallbackLang = resp.headers?.get?.('X-Digest-Fallback-Lang');
       const isCrossLanguageFallback = Boolean(fallbackLang && fallbackLang !== requestLanguage);
+      phase = 'download';
       const data = await resp.json() as ListFeedDigestResponse;
+      phase = 'response';
       const catCount = countDigestCategories(data);
       // A 200 with no categories leaves every preset panel without news. Use the
       // browser fallback and protect the saved digest (#5877). An explicit
@@ -929,24 +936,31 @@ export class DataLoaderManager implements AppModule {
         const retainedLocal = this.getRetainedDigest(currentKey);
         const existingLocal = retainedLocal ?? await this.loadPersistedDigest(currentKey);
         if (existingLocal && digestHasItems(existingLocal)) {
-          if (firstFailure) this.reportDigestFetchFailure(firstFailure.error, retainedLocal ? 'retained' : 'saved', firstFailure.deadlineExpired, 'recovered');
+          if (firstFailure) this.reportDigestFetchFailure(firstFailure, retainedLocal ? 'retained' : 'saved', 'recovered');
           this.reportDigestCoverage(existingLocal, 'stale');
           return { digest: existingLocal, servedStale: true };
         }
-        if (firstFailure) this.reportDigestFetchFailure(firstFailure.error, 'none', firstFailure.deadlineExpired, digestHasItems(data) ? 'recovered' : 'failed');
+        if (firstFailure) this.reportDigestFetchFailure(firstFailure, 'none', digestHasItems(data) ? 'recovered' : 'failed');
         this.reportDigestCoverage(data);
         return { digest: data, servedStale: true };
       }
       this.lastGoodDigest = retainRicherScopedDigest(this.lastGoodDigest, requestKey, data);
       // A retry that answered with no stories left the panels as empty as the
       // failure did, so it is not a recovery.
-      if (firstFailure) this.reportDigestFetchFailure(firstFailure.error, 'none', firstFailure.deadlineExpired, digestHasItems(data) ? 'recovered' : 'failed');
+      if (firstFailure) this.reportDigestFetchFailure(firstFailure, 'none', digestHasItems(data) ? 'recovered' : 'failed');
       this.reportDigestCoverage(data);
       return { digest: data, servedStale: data.coverage?.servedStale === true };
     } catch (e) {
       // Read before any await: a slow fallback read below can outlast the
       // deadline and would turn an unrelated abort into a "timeout".
       const deadlineExpired = deadline?.aborted === true;
+      const failure: DigestFetchFailure = {
+        error: e,
+        deadlineExpired,
+        // Response.json() reads the body before it parses JSON.
+        phase: phase === 'download' && digestErrorName(e) === 'SyntaxError' ? 'decode' : phase,
+        cfRay,
+      };
       markLcpDebug('wm:data:feed-digest-error');
       console.warn('[News] Digest fetch failed, using fallback:', e);
       this.digestBreaker.failures++;
@@ -971,17 +985,15 @@ export class DataLoaderManager implements AppModule {
         && !isPageUnloading()
       ) {
         console.info('[News] Retrying the digest once: no saved copy to show');
-        return this.tryFetchDigest({ error: e, deadlineExpired });
+        return this.tryFetchDigest(failure);
       }
-      const reported = firstFailure ?? { error: e, deadlineExpired };
       // A copy with no items puts nothing on screen, so it is not a fallback.
       const shownFallback = digestHasItems(fallback) ? (retained ? 'retained' : 'saved') : 'none';
       this.reportDigestFetchFailure(
-        reported.error,
+        firstFailure ?? failure,
         shownFallback,
-        reported.deadlineExpired,
         firstFailure ? 'failed' : 'none',
-        firstFailure ? classifyDigestFetchFailure(e, deadlineExpired) : undefined,
+        firstFailure ? failure : undefined,
       );
       this.reportDigestCoverage(fallback, fallback ? 'stale' : 'unavailable');
       return fallback ? { digest: fallback, servedStale: true } : null;
@@ -995,14 +1007,14 @@ export class DataLoaderManager implements AppModule {
    * refresh. Offline browsers and page teardown are not service failures.
    */
   private reportDigestFetchFailure(
-    error: unknown,
+    failure: DigestFetchFailure,
     fallback: 'retained' | 'saved' | 'none',
-    deadlineExpired: boolean,
     retry: 'none' | 'recovered' | 'failed',
-    retryFailure?: DigestFetchFailureKind,
+    retryFailure?: DigestFetchFailure,
   ): void {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     if (isPageUnloading()) return;
+    const { error, deadlineExpired, phase, cfRay } = failure;
     const kind = classifyDigestFetchFailure(error, deadlineExpired);
     // Sentry WORLDMONITOR-1D4: only a failure that left the panels empty is an
     // incident. Every other outcome had news on screen, so it is a rate to
@@ -1024,6 +1036,7 @@ export class DataLoaderManager implements AppModule {
       tags: {
         surface: 'news',
         'digest.failure': kind,
+        'digest.phase': phase,
         'digest.fallback': fallback,
         'digest.variant': SITE_VARIANT,
         // The error's name only: messages can carry URLs. Without it an
@@ -1033,14 +1046,21 @@ export class DataLoaderManager implements AppModule {
         // delay, 'failed' left the panels empty, 'none' was not attempted.
         'digest.retry': retry,
         // How the retry itself failed, which can differ from the first failure.
-        ...(retryFailure ? { 'digest.retry.failure': retryFailure } : {}),
+        ...(retryFailure ? {
+          'digest.retry.failure': classifyDigestFetchFailure(retryFailure.error, retryFailure.deadlineExpired),
+          'digest.retry.phase': retryFailure.phase,
+        } : {}),
         // The exact status, and whether Vercel answered at all: a 4xx with no
         // gateway telemetry came from in front of it (Sentry WORLDMONITOR-1DE).
         ...(error instanceof DigestHttpError
           ? { 'digest.status': String(error.status), 'digest.responder': error.responder }
           : {}),
       },
-      extra: { timeoutMs: this.digestRequestTimeoutMs },
+      extra: {
+        timeoutMs: this.digestRequestTimeoutMs,
+        ...(cfRay ? { cfRay } : {}),
+        ...(retryFailure?.cfRay ? { retryCfRay: retryFailure.cfRay } : {}),
+      },
       // Tags do not split issues; one group per kind keeps timeouts, 5xx and
       // ad-blocked requests readable as separate rates.
       fingerprint: ['news-digest-fetch', kind],
@@ -6134,6 +6154,13 @@ export class DataLoaderManager implements AppModule {
 }
 
 export type DigestFetchFailureKind = 'timeout' | 'http-5xx' | 'http-4xx' | 'empty-body' | 'network' | 'other';
+
+interface DigestFetchFailure {
+  error: unknown;
+  deadlineExpired: boolean;
+  phase: 'before-headers' | 'download' | 'decode' | 'response';
+  cfRay?: string;
+}
 
 /**
  * Bucket a digest fetch failure into a closed, low-cardinality kind.
