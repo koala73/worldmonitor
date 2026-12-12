@@ -86,7 +86,7 @@ const MIN_BASELINE_WINDOWS = 20;
 /** A baseline above this rate is not allowed to veto an outage. */
 const MAX_BASELINE_FAILURE_RATE = 0.7;
 
-const MAX_BODY_BYTES = 1_024;
+const MAX_BODY_BYTES = 2_048;
 // One report covers one tab's 60-second window, and collector writes drain one
 // at a time, so a real tab stays far below this. The cap bounds how far a
 // single anonymous report can move the aggregate that drives outage alerts.
@@ -152,6 +152,28 @@ export function parseCollectorHealthReport(payload) {
   return payload.bucket === undefined
     ? { cohort, writes, manualTimeoutWrites, failures, failureKind }
     : { cohort, writes, manualTimeoutWrites, failures, failureKind, bucket: payload.bucket };
+}
+
+/**
+ * Parse either a single legacy report object or a batched `{ reports: [...] }`
+ * envelope carrying up to one report per allowlisted cohort.
+ */
+export function parseCollectorHealthReports(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  if (Array.isArray(payload.reports)) {
+    if (payload.reports.length === 0 || payload.reports.length > ALLOWED_COHORTS.size) return null;
+    const reports = [];
+    const seenCohorts = new Set();
+    for (const entry of payload.reports) {
+      const parsed = parseCollectorHealthReport(entry);
+      if (!parsed || seenCohorts.has(parsed.cohort)) return null;
+      seenCohorts.add(parsed.cohort);
+      reports.push(parsed);
+    }
+    return reports;
+  }
+  const single = parseCollectorHealthReport(payload);
+  return single ? [single] : null;
 }
 
 /**
@@ -231,11 +253,6 @@ function counterResult(entry) {
   if (!entry || Object.prototype.hasOwnProperty.call(entry, 'error')) return null;
   const value = typeof entry.result === 'string' ? Number(entry.result) : entry.result;
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
-function stringResult(entry) {
-  if (!entry || hasEntryError(entry)) return null;
-  return typeof entry.result === 'string' ? entry.result : null;
 }
 
 export function readBaseline(writesEntry, failuresEntry, windowsEntry = null) {
@@ -339,128 +356,286 @@ async function finalizeBaselineWindow(
     && writesResult.every(hasResult);
 }
 
+function counterValue(raw, defaultWhenNull = null) {
+  if (raw === null || raw === undefined) return defaultWhenNull;
+  const value = typeof raw === 'string' ? Number(raw) : raw;
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+export async function recordCollectorHealthAggregates(
+  entries,
+  ctx,
+  dependencies = { redisPipeline, captureSilentError },
+) {
+  if (!Array.isArray(entries) || entries.length === 0) return false;
+  const { redisPipeline: pipeline, captureSilentError: capture } = dependencies;
+  const commands = [];
+  const mgetKeys = [];
+  const addMgetKey = (key) => {
+    const idx = mgetKeys.length;
+    mgetKeys.push(key);
+    return idx;
+  };
+
+  // Commit all cohort deltas and read their totals in one transaction.
+  // A pipeline alone lets another report see a failure before its write.
+  //   - INCRBY only for non-zero deltas.
+  //   - Always refresh EXPIRE on failures, writes, and manual-timeout-writes
+  //     in lockstep (EXPIRE on a missing key is a no-op returning 0) so a
+  //     delayed zero-delta report cannot extend writes past an existing
+  //     failures key and let an outage window train the baseline as healthy.
+  //   - One shared MGET reading all current-window counters (writes,
+  //     manual-timeout-writes, failures) from the same atomic Redis snapshot
+  //     alongside previous window, previous-day baseline, breach streak, and
+  //     baseline-finalized marker (skipping the follow-up SET NX round trip
+  //     once the previous window is already finalized).
+  const plans = entries.map(({ report, bucket }) => {
+    const writesKey = redisKey(bucket, report.cohort, 'writes');
+    const manualTimeoutWritesKey = redisKey(bucket, report.cohort, 'manual-timeout-writes');
+    const failuresKey = redisKey(bucket, report.cohort, 'failures');
+    const today = dayIndexForBucket(bucket);
+    const hour = hourIndexForBucket(bucket);
+    const streakKey = streakKeyFor(report.cohort);
+    const previousBucket = bucket - 1;
+    const manualTimeoutDelta = report.manualTimeoutWrites ?? 0;
+
+    const cmdStartIdx = commands.length;
+    if (report.failures > 0) {
+      commands.push(['INCRBY', failuresKey, String(report.failures)]);
+    }
+    commands.push(['EXPIRE', failuresKey, String(HEALTH_KEY_TTL_SECONDS)]);
+    commands.push(
+      ['INCRBY', writesKey, String(report.writes)],
+      ['EXPIRE', writesKey, String(HEALTH_KEY_TTL_SECONDS)],
+    );
+    if (manualTimeoutDelta > 0) {
+      commands.push(['INCRBY', manualTimeoutWritesKey, String(manualTimeoutDelta)]);
+    }
+    commands.push(['EXPIRE', manualTimeoutWritesKey, String(HEALTH_KEY_TTL_SECONDS)]);
+    const cmdEndIdx = commands.length;
+
+    const writesMgetIdx = addMgetKey(writesKey);
+    const manualTimeoutMgetIdx = addMgetKey(manualTimeoutWritesKey);
+    const failuresMgetIdx = addMgetKey(failuresKey);
+    const prevWritesIdx = addMgetKey(redisKey(previousBucket, report.cohort, 'writes'));
+    const prevFailuresIdx = addMgetKey(redisKey(previousBucket, report.cohort, 'failures'));
+    const baseWritesIdx = addMgetKey(baselineKey(today - 1, hour, report.cohort, 'writes'));
+    const baseFailuresIdx = addMgetKey(baselineKey(today - 1, hour, report.cohort, 'failures'));
+    const baseWindowsIdx = addMgetKey(baselineKey(today - 1, hour, report.cohort, 'windows'));
+    const streakIdx = addMgetKey(streakKey);
+    const finalizedIdx = addMgetKey(baselineFinalizationKey(previousBucket, report.cohort));
+
+    return {
+      report,
+      bucket,
+      hour,
+      streakKey,
+      previousBucket,
+      cmdStartIdx,
+      cmdEndIdx,
+      writesMgetIdx,
+      manualTimeoutMgetIdx,
+      failuresMgetIdx,
+      prevWritesIdx,
+      prevFailuresIdx,
+      baseWritesIdx,
+      baseFailuresIdx,
+      baseWindowsIdx,
+      streakIdx,
+      finalizedIdx,
+    };
+  });
+
+  const mgetCmdIdx = commands.length;
+  commands.push(['MGET', ...mgetKeys]);
+
+  const excludeFailingBuckets = async (plansToExclude) => {
+    const excludeCmds = plansToExclude
+      .filter((plan) => plan.report.failures > 0)
+      .map((plan) => [
+        'SET',
+        baselineFinalizationKey(plan.bucket, plan.report.cohort),
+        '0',
+        'EX',
+        String(BASELINE_KEY_TTL_SECONDS),
+      ]);
+    if (excludeCmds.length > 0) {
+      await pipeline(excludeCmds, 2_000);
+    }
+  };
+
+  const planHasWriteError = (plan, replyList) => {
+    for (let i = plan.cmdStartIdx; i < plan.cmdEndIdx; i++) {
+      if (i >= replyList.length || hasEntryError(replyList[i])) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const results = await pipeline(commands, 2_500, false, { atomic: true });
+  if (!Array.isArray(results) || results.length < commands.length) {
+    // If a failing report's pipeline was truncated or failed after earlier
+    // INCRBY writes may have executed, mark its bucket ineligible so the next
+    // window cannot treat an absent failures counter as zero and train the
+    // baseline on an outage window.
+    const affectedPlans = Array.isArray(results)
+      ? plans.filter((plan) => planHasWriteError(plan, results))
+      : plans;
+    await excludeFailingBuckets(affectedPlans);
+    return false;
+  }
+
+  const mgetEntry = results[mgetCmdIdx];
+  if (
+    !mgetEntry
+    || hasEntryError(mgetEntry)
+    || !Array.isArray(mgetEntry.result)
+    || mgetEntry.result.length !== mgetKeys.length
+  ) {
+    const erroredPlans = plans.filter((plan) => planHasWriteError(plan, results));
+    await excludeFailingBuckets(erroredPlans);
+    return false;
+  }
+  const mgetValues = mgetEntry.result;
+
+  let allOk = true;
+  for (const plan of plans) {
+    if (planHasWriteError(plan, results)) {
+      allOk = false;
+      // If a failing report suffered a partial pipeline write error (e.g.
+      // writes succeeded while failures errored), mark this bucket ineligible
+      // for baseline finalization so the next window cannot treat an absent
+      // failures counter as zero failures and train the baseline on it.
+      await excludeFailingBuckets([plan]);
+      continue;
+    }
+
+    const { report, bucket, hour, streakKey, previousBucket } = plan;
+    const writes = counterValue(mgetValues[plan.writesMgetIdx], null);
+    const manualTimeoutWrites = counterValue(mgetValues[plan.manualTimeoutMgetIdx], 0);
+    const failures = counterValue(mgetValues[plan.failuresMgetIdx], 0);
+    if (writes === null || manualTimeoutWrites === null || failures === null) {
+      allOk = false;
+      continue;
+    }
+    if (manualTimeoutWrites > writes || failures > writes) {
+      allOk = false;
+      continue;
+    }
+
+    const baseline = readBaseline(
+      { result: mgetValues[plan.baseWritesIdx] },
+      { result: mgetValues[plan.baseFailuresIdx] },
+      { result: mgetValues[plan.baseWindowsIdx] },
+    );
+    const previousWrites = counterValue(mgetValues[plan.prevWritesIdx], null);
+    const previousFailures = previousWrites !== null
+      ? counterValue(mgetValues[plan.prevFailuresIdx], 0)
+      : null;
+    const finalizedMarker = mgetValues[plan.finalizedIdx];
+    const alreadyFinalized = finalizedMarker === '1' || finalizedMarker === '0';
+    if (previousWrites !== null && previousFailures !== null && !alreadyFinalized) {
+      const finalized = await finalizeBaselineWindow(
+        pipeline,
+        previousBucket,
+        report.cohort,
+        previousWrites,
+        previousFailures,
+        baseline,
+      );
+      if (!finalized) {
+        allOk = false;
+        continue;
+      }
+    }
+
+    if (!shouldEmitAggregateAlert(writes, failures, baseline)) continue;
+
+    const rawStreak = mgetValues[plan.streakIdx];
+    const streak = advanceBreachStreak(typeof rawStreak === 'string' ? rawStreak : null, bucket);
+
+    // The Lua transition re-reads and updates the streak atomically, rejects
+    // stragglers from older buckets, and claims the once-per-window latch.
+    const claim = await pipeline([
+      [
+        'EVAL',
+        ATOMIC_BREACH_STREAK_CLAIM_SCRIPT,
+        '2',
+        streakKey,
+        redisKey(bucket, report.cohort, 'reported'),
+        String(streak.count),
+        String(bucket),
+        String(STREAK_KEY_TTL_SECONDS),
+        String(HEALTH_KEY_TTL_SECONDS),
+      ],
+    ], 2_000);
+    const claimEntry = claim?.[0];
+    if (!hasResult(claimEntry)) {
+      allOk = false;
+      continue;
+    }
+    if (claimEntry.result === null) continue;
+    if (typeof claimEntry.result !== 'string') {
+      allOk = false;
+      continue;
+    }
+    const [claimStatus, persistedCountText] = claimEntry.result.split(':');
+    if (claimStatus === 'STALE' || claimStatus === 'DUPLICATE') continue;
+    if (claimStatus !== 'CLAIMED') {
+      allOk = false;
+      continue;
+    }
+    const persistedCount = Number(persistedCountText);
+    if (!Number.isSafeInteger(persistedCount)) {
+      allOk = false;
+      continue;
+    }
+    if (persistedCount < MIN_CONSECUTIVE_BREACHED_WINDOWS) continue;
+
+    const observed = wilsonBounds(failures, writes);
+    const baselineBounds = baseline ? wilsonBounds(baseline.failures, baseline.writes) : null;
+
+    capture(new Error('Umami collector failure rate separated from its observed baseline'), {
+      level: 'warning',
+      tags: {
+        component: 'analytics-collector',
+        healthCohort: report.cohort,
+        failureKind: report.failureKind,
+      },
+      fingerprint: ['analytics-collector', 'environment-noise', report.cohort],
+      extra: {
+        failureCount: failures,
+        writeCount: writes,
+        manualTimeoutWriteCount: manualTimeoutWrites,
+        manualTimeoutRate: manualTimeoutWrites / writes,
+        failureRate: failures / writes,
+        failureRateLowerBound: observed.lower,
+        baselineFailureRate: baseline ? baseline.failures / baseline.writes : null,
+        baselineFailureRateUpperBound: baselineBounds ? baselineBounds.upper : null,
+        baselineWriteCount: baseline ? baseline.writes : null,
+        baselineWindowCount: baseline ? baseline.windows : null,
+        baselineHourOfDay: hour,
+        consecutiveBreachedWindows: persistedCount,
+        healthWindowSeconds: HEALTH_WINDOW_SECONDS,
+        minWrites: MIN_WRITES,
+        minBaselineWindows: MIN_BASELINE_WINDOWS,
+        minFailureRate: MIN_FAILURE_RATE,
+        maxBaselineFailureRate: MAX_BASELINE_FAILURE_RATE,
+      },
+      ctx,
+    });
+  }
+  return allOk;
+}
+
 export async function recordCollectorHealthAggregate(
   report,
   bucket,
   ctx,
   dependencies = { redisPipeline, captureSilentError },
 ) {
-  const { redisPipeline: pipeline, captureSilentError: capture } = dependencies;
-  const writesKey = redisKey(bucket, report.cohort, 'writes');
-  const manualTimeoutWritesKey = redisKey(bucket, report.cohort, 'manual-timeout-writes');
-  const failuresKey = redisKey(bucket, report.cohort, 'failures');
-  const today = dayIndexForBucket(bucket);
-  const hour = hourIndexForBucket(bucket);
-  const streakKey = streakKeyFor(report.cohort);
-  const previousBucket = bucket - 1;
-
-  // One round trip: the current window, the completed previous window, the
-  // previous day's baseline, and the breach streak.
-  const results = await pipeline([
-    ['INCRBY', writesKey, String(report.writes)],
-    ['INCRBY', manualTimeoutWritesKey, String(report.manualTimeoutWrites ?? 0)],
-    ['INCRBY', failuresKey, String(report.failures)],
-    ['EXPIRE', writesKey, String(HEALTH_KEY_TTL_SECONDS)],
-    ['EXPIRE', manualTimeoutWritesKey, String(HEALTH_KEY_TTL_SECONDS)],
-    ['EXPIRE', failuresKey, String(HEALTH_KEY_TTL_SECONDS)],
-    ['GET', writesKey],
-    ['GET', manualTimeoutWritesKey],
-    ['GET', failuresKey],
-    ['GET', redisKey(previousBucket, report.cohort, 'writes')],
-    ['GET', redisKey(previousBucket, report.cohort, 'failures')],
-    ['GET', baselineKey(today - 1, hour, report.cohort, 'writes')],
-    ['GET', baselineKey(today - 1, hour, report.cohort, 'failures')],
-    ['GET', baselineKey(today - 1, hour, report.cohort, 'windows')],
-    ['GET', streakKey],
-  ], 2_500);
-  if (!Array.isArray(results) || results.length < 15) return false;
-
-  if (results.some(hasEntryError)) return false;
-  const writes = counterResult(results[6]);
-  const manualTimeoutWrites = counterResult(results[7]);
-  const failures = counterResult(results[8]);
-  if (writes === null || manualTimeoutWrites === null || failures === null) return false;
-  if (manualTimeoutWrites > writes) return false;
-
-  const baseline = readBaseline(results[11], results[12], results[13]);
-  const previousWrites = counterResult(results[9]);
-  const previousFailures = counterResult(results[10]);
-  if (previousWrites !== null && previousFailures !== null) {
-    const finalized = await finalizeBaselineWindow(
-      pipeline,
-      previousBucket,
-      report.cohort,
-      previousWrites,
-      previousFailures,
-      baseline,
-    );
-    if (!finalized) return false;
-  }
-
-  if (!shouldEmitAggregateAlert(writes, failures, baseline)) return true;
-
-  if (hasEntryError(results[14])) return false;
-  const streak = advanceBreachStreak(stringResult(results[14]), bucket);
-
-  // The Lua transition re-reads and updates the streak atomically, rejects
-  // stragglers from older buckets, and claims the once-per-window latch.
-  const claim = await pipeline([
-    [
-      'EVAL',
-      ATOMIC_BREACH_STREAK_CLAIM_SCRIPT,
-      '2',
-      streakKey,
-      redisKey(bucket, report.cohort, 'reported'),
-      String(streak.count),
-      String(bucket),
-      String(STREAK_KEY_TTL_SECONDS),
-      String(HEALTH_KEY_TTL_SECONDS),
-    ],
-  ], 2_000);
-  const claimEntry = claim?.[0];
-  if (!hasResult(claimEntry)) return false;
-  if (claimEntry.result === null) return true;
-  if (typeof claimEntry.result !== 'string') return false;
-  const [claimStatus, persistedCountText] = claimEntry.result.split(':');
-  if (claimStatus === 'STALE' || claimStatus === 'DUPLICATE') return true;
-  if (claimStatus !== 'CLAIMED') return false;
-  const persistedCount = Number(persistedCountText);
-  if (!Number.isSafeInteger(persistedCount)) return false;
-  if (persistedCount < MIN_CONSECUTIVE_BREACHED_WINDOWS) return true;
-
-  const observed = wilsonBounds(failures, writes);
-  const baselineBounds = baseline ? wilsonBounds(baseline.failures, baseline.writes) : null;
-
-  capture(new Error('Umami collector failure rate separated from its observed baseline'), {
-    level: 'warning',
-    tags: {
-      component: 'analytics-collector',
-      healthCohort: report.cohort,
-      failureKind: report.failureKind,
-    },
-    fingerprint: ['analytics-collector', 'environment-noise', report.cohort],
-    extra: {
-      failureCount: failures,
-      writeCount: writes,
-      manualTimeoutWriteCount: manualTimeoutWrites,
-      manualTimeoutRate: manualTimeoutWrites / writes,
-      failureRate: failures / writes,
-      failureRateLowerBound: observed.lower,
-      baselineFailureRate: baseline ? baseline.failures / baseline.writes : null,
-      baselineFailureRateUpperBound: baselineBounds ? baselineBounds.upper : null,
-      baselineWriteCount: baseline ? baseline.writes : null,
-      baselineWindowCount: baseline ? baseline.windows : null,
-      baselineHourOfDay: hour,
-      consecutiveBreachedWindows: persistedCount,
-      healthWindowSeconds: HEALTH_WINDOW_SECONDS,
-      minWrites: MIN_WRITES,
-      minBaselineWindows: MIN_BASELINE_WINDOWS,
-      minFailureRate: MIN_FAILURE_RATE,
-      maxBaselineFailureRate: MAX_BASELINE_FAILURE_RATE,
-    },
-    ctx,
-  });
-  return true;
+  return recordCollectorHealthAggregates([{ report, bucket }], ctx, dependencies);
 }
 
 export default async function handler(req, ctx) {
@@ -496,15 +671,19 @@ export default async function handler(req, ctx) {
     return jsonResponse({ error: 'Invalid JSON' }, 400, cors);
   }
 
-  const report = parseCollectorHealthReport(body);
-  if (!report) return jsonResponse({ error: 'Invalid collector health report' }, 400, cors);
+  const reports = parseCollectorHealthReports(body);
+  if (!reports) return jsonResponse({ error: 'Invalid collector health report' }, 400, cors);
 
   const currentBucket = Math.floor(Date.now() / (HEALTH_WINDOW_SECONDS * 1_000));
-  const bucket = report.bucket ?? currentBucket;
-  if (bucket < currentBucket - MAX_HEALTH_BUCKET_LAG || bucket > currentBucket) {
-    return jsonResponse({ error: 'Invalid collector health report' }, 400, cors);
+  const entries = [];
+  for (const report of reports) {
+    const bucket = report.bucket ?? currentBucket;
+    if (bucket < currentBucket - MAX_HEALTH_BUCKET_LAG || bucket > currentBucket) {
+      return jsonResponse({ error: 'Invalid collector health report' }, 400, cors);
+    }
+    entries.push({ report, bucket });
   }
-  const recorded = await recordCollectorHealthAggregate(report, bucket, ctx);
+  const recorded = await recordCollectorHealthAggregates(entries, ctx);
   if (!recorded) return jsonResponse({ error: 'Health aggregation unavailable' }, 503, cors);
   return new Response(null, { status: 204, headers: cors });
 }

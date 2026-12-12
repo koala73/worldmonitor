@@ -6138,6 +6138,13 @@ describe('allowlisted Redis transactions', { concurrency: 1 }, () => {
         ['SET', 'preview:abcdef12:generation:data', '{}', 'EX', 600],
         ['DEL', 'preview:abcdef12:generation:old'],
       ]);
+      const mgetResults = await redis.runRedisPipeline([
+        ['MGET', 'alpha:key', 'beta:key'],
+      ]);
+      assert.deepEqual(mgetResults, [{ result: 'OK' }, { result: 0 }]);
+      assert.deepEqual(JSON.parse(String(captured[1].init.body)), [
+        ['MGET', 'preview:abcdef12:alpha:key', 'preview:abcdef12:beta:key'],
+      ]);
       const proxy = readFileSync(resolve(root, 'docker/redis-rest-proxy.mjs'), 'utf8');
       assert.match(proxy, /req\.url === '\/multi-exec'/);
       const allowlist = proxy.match(/const ALLOWED_COMMANDS = new Set\(\[([\s\S]*?)\]\);/)?.[1] ?? '';

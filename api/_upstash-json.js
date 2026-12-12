@@ -81,60 +81,37 @@ export async function readJsonFromUpstashWithStatus(key, timeoutMs = 3_000, raw 
  */
 export async function readJsonBatchFromUpstashWithStatus(keys, timeoutMs = 3_000, raw = false) {
   if (keys.length === 0) return [];
+  const entries = await redisPipeline(keys.map((key) => ['GET', key]), timeoutMs, raw);
+  if (!entries) return keys.map(() => ({ status: 'error', value: null }));
 
-  const creds = getRedisCredentials();
-  if (!creds) return keys.map(() => ({ status: 'error', value: null }));
-
-  try {
-    const resp = await fetch(`${creds.url}/pipeline`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${creds.token}`,
-        'Content-Type': 'application/json',
-        'User-Agent': 'worldmonitor-edge/1.0',
-      },
-      body: JSON.stringify(keys.map((key) => ['GET', raw ? key : applyRedisKeyPrefix(key)])),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!resp.ok) return keys.map(() => ({ status: 'error', value: null }));
-
-    const entries = await resp.json();
-    if (!Array.isArray(entries) || entries.length !== keys.length) {
-      return keys.map(() => ({ status: 'error', value: null }));
+  return entries.map((entry) => {
+    if (
+      !entry
+      || typeof entry !== 'object'
+      || !Object.prototype.hasOwnProperty.call(entry, 'result')
+      || Object.prototype.hasOwnProperty.call(entry, 'error')
+    ) {
+      return { status: 'error', value: null };
     }
-
-    return entries.map((entry) => {
-      if (
-        !entry
-        || typeof entry !== 'object'
-        || !Object.prototype.hasOwnProperty.call(entry, 'result')
-        || Object.prototype.hasOwnProperty.call(entry, 'error')
-      ) {
-        return { status: 'error', value: null };
-      }
-      if (entry.result === null) return { status: 'miss', value: null };
-      try {
-        const parsed = typeof entry.result === 'string' ? JSON.parse(entry.result) : entry.result;
-        const value = unwrapEnvelope(parsed).data;
-        return value === undefined
-          ? { status: 'error', value: null }
-          : { status: 'hit', value };
-      } catch {
-        return { status: 'error', value: null };
-      }
-    });
-  } catch {
-    return keys.map(() => ({ status: 'error', value: null }));
-  }
+    if (entry.result === null) return { status: 'miss', value: null };
+    try {
+      const parsed = typeof entry.result === 'string' ? JSON.parse(entry.result) : entry.result;
+      const value = unwrapEnvelope(parsed).data;
+      return value === undefined
+        ? { status: 'error', value: null }
+        : { status: 'hit', value };
+    } catch {
+      return { status: 'error', value: null };
+    }
+  });
 }
 
 export async function readJsonFromUpstash(key, timeoutMs = 3_000, raw = false) {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
+  const creds = getRedisCredentials();
+  if (!creds) return null;
 
-  const resp = await fetch(`${url}/get/${encodeURIComponent(raw ? key : applyRedisKeyPrefix(key))}`, {
-    headers: { Authorization: `Bearer ${token}` },
+  const resp = await fetch(`${creds.url}/get/${encodeURIComponent(raw ? key : applyRedisKeyPrefix(key))}`, {
+    headers: { Authorization: `Bearer ${creds.token}` },
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!resp.ok) return null;
@@ -269,14 +246,15 @@ function normalizePipelineCommand(command, raw) {
  * @param {boolean} [raw=false] - true sends the commands verbatim (keys are
  *   already final: seeder-owned, or pre-prefixed via applyRedisKeyPrefix for
  *   mixed-ownership pipelines); default prefixes each command's key.
+ * @param {{ atomic?: boolean }} [options] Execute the batch as one Redis transaction.
  * @returns {Promise<Array<{ result?: unknown, error?: unknown }> | null>}
  */
-export async function redisPipeline(commands, timeoutMs = 5_000, raw = false) {
+export async function redisPipeline(commands, timeoutMs = 5_000, raw = false, { atomic = false } = {}) {
   const creds = getRedisCredentials();
   if (!creds) return null;
   if (!Array.isArray(commands)) return null;
   try {
-    const resp = await fetch(`${creds.url}/pipeline`, {
+    const resp = await fetch(`${creds.url}/${atomic ? 'multi-exec' : 'pipeline'}`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${creds.token}`,
