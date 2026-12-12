@@ -354,7 +354,7 @@ export function crossSourceSignalsToSignalSummary(
 }
 
 /**
- * `risk:scores:sebuf:v14` -> a country-code to CII score lookup, used as
+ * `risk:scores:sebuf:v15` -> a country-code to CII score lookup, used as
  * per-focal-point CII context. `region` on a CII row is the ISO-2 country code.
  */
 export function riskScoresToCiiLookup(payload: unknown): (countryCode: string) => number | null {

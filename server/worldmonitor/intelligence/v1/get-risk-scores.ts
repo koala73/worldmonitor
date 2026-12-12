@@ -365,11 +365,13 @@ const ISO3_TO_ISO2: Record<string, string> = iso3ToIso2Json;
 // `{ country, location, violenceType, deathsBest, dateStart, ... }`. There is NO
 // `intensity_level` or `type_of_violence` field — the pre-existing scorer read those two
 // non-existent keys, so `parseInt(...) === 0` for every event and the UCDP floor/coverage
-// were silently dead. The correct classification is the same per-country aggregate the
-// frontend uses: a 2-year trailing window scored by total deaths and event count.
-// The Redis writers currently keep only a capped 1-year trailing slice
-// (newest pages, max 2,000 mapped rows), so the effective cached-event window is
-// seed-bounded until UCDP retention is widened with production volume safeguards.
+// were silently dead.
+//
+// The correct input is the full-window per-country aggregate the writers publish as
+// `countryDays` (`[UTC day index, events, deaths]`, every event counted as at least one
+// death): a 2-year trailing window scored by total deaths and event count, the same rule
+// the frontend applies. `events` is the capped 2,000-row slice the map and the RPC share,
+// so scoring it let the cap decide a country's intensity (#12131: Myanmar read `minor`).
 const UCDP_CLASSIFICATION_WINDOW_MS = 2 * 365 * 24 * 60 * 60 * 1000;
 
 type UcdpIntensity = 'minor' | 'war';
@@ -382,31 +384,37 @@ function isRecentUcdpClassificationDate(dateStart: unknown, nowMs: number): bool
     && nowMs - eventMs < UCDP_CLASSIFICATION_WINDOW_MS;
 }
 
+/** The `countryDays` rows of a cached UCDP payload, or an empty map for anything else. */
+function ucdpDayRows(ucdpCountryDays: unknown): Record<string, unknown> {
+  return ucdpCountryDays && typeof ucdpCountryDays === 'object' && !Array.isArray(ucdpCountryDays)
+    ? ucdpCountryDays as Record<string, unknown>
+    : {};
+}
+
 /**
- * Classify each Tier-1 country's live UCDP conflict intensity from the cached event list,
- * matching the frontend `deriveUcdpClassifications` heuristic. Returns only countries that
- * clear the `minor`/`war` threshold (i.e. those that should receive a UCDP floor).
+ * Classify each Tier-1 country's live UCDP conflict intensity from the cached full-window
+ * per-country day rows, matching the frontend `deriveUcdpClassifications` heuristic.
+ * Returns only countries that clear the `minor`/`war` threshold (i.e. those that should
+ * receive a UCDP floor).
  */
-function deriveUcdpIntensityByRegion(
-  ucdpEvents: any[] | undefined | null,
+export function deriveUcdpIntensityByRegion(
+  ucdpCountryDays: unknown,
   nowMs: number,
 ): Map<string, UcdpIntensity> {
-  // Group by raw country string (frontend groups by `e.country`), then attribute to ISO2.
-  const eventsByCountryName = new Map<string, any[]>();
-  for (const ev of ucdpEvents ?? []) {
-    const name = String(ev?.country || ev?.location || '');
-    if (!name) continue;
-    if (!eventsByCountryName.has(name)) eventsByCountryName.set(name, []);
-    eventsByCountryName.get(name)!.push(ev);
-  }
-
+  // Keyed by raw country string (frontend groups by `e.country`), then attributed to ISO2.
   const byRegion = new Map<string, UcdpIntensity>();
-  for (const [countryName, events] of eventsByCountryName) {
+  for (const [countryName, days] of Object.entries(ucdpDayRows(ucdpCountryDays))) {
     const code = normalizeCountryName(countryName);
-    if (!code || !isTier1CountryCode(code)) continue;
-    const recent = events.filter((e) => isRecentUcdpClassificationDate(e?.dateStart, nowMs));
-    const totalDeaths = recent.reduce((sum, e) => sum + safeNonNegativeNum(e?.deathsBest), 0);
-    const eventCount = recent.length;
+    if (!code || !isTier1CountryCode(code) || !Array.isArray(days)) continue;
+    let totalDeaths = 0;
+    let eventCount = 0;
+    for (const row of days) {
+      if (!Array.isArray(row)) continue;
+      const dayMs = Number(row[0]) * DAY_MS;
+      if (!isRecentUcdpClassificationDate(dayMs, nowMs)) continue;
+      eventCount += safeNonNegativeNum(row[1]);
+      totalDeaths += safeNonNegativeNum(row[2]);
+    }
     let intensity: UcdpIntensity | null = null;
     if (totalDeaths > 1000 || eventCount > 100) intensity = 'war';
     else if (eventCount > 10) intensity = 'minor';
@@ -836,7 +844,7 @@ export function strikePressureBoost(pressure: number): number {
 }
 
 export interface AuxiliarySources {
-  ucdpEvents: any[];
+  ucdpCountryDays: unknown;
   // Full-window facts retained for v15; released v14 does not score this table.
   ucdpPartyMonths?: ReturnType<typeof parsePartyMonths>;
   outages: any[];
@@ -900,7 +908,7 @@ export const CII_REALTIME_REQUIRED_SIGNAL_FAMILY_COUNT = 2;
 
 function emptyAuxiliarySources(): AuxiliarySources {
   return {
-    ucdpEvents: [],
+    ucdpCountryDays: null,
     outages: [],
     climate: [],
     fires: {},
@@ -1204,7 +1212,7 @@ export function buildCiiAuxiliarySources(
   }
 
   return {
-    ucdpEvents: arr(ucdpRaw, 'events'),
+    ucdpCountryDays: (ucdpRaw as { classificationDays?: unknown } | null)?.classificationDays ?? null,
     ucdpPartyMonths: parsePartyMonths((ucdpRaw as { partyMonths?: unknown } | null)?.partyMonths),
     outages: arr(outagesRaw, 'outages'),
     climate: arr(climateRaw, 'anomalies'),
@@ -1258,7 +1266,7 @@ export type CiiInputState = 'live' | 'quiet' | 'missing' | 'unusable' | 'not_con
 export interface CiiInputReport { state: CiiInputState; quietSince?: number }
 
 const CII_INPUT_AUX_FIELD: Record<Exclude<CiiInputId, 'acled'>, keyof AuxiliarySources> = {
-  ucdp: 'ucdpEvents',
+  ucdp: 'ucdpCountryDays',
   gdeltCountryEvents: 'gdeltCountryEvents',
   iranEvents: 'iranEvents',
   strikePressure: 'confirmedStrikes',
@@ -1282,7 +1290,7 @@ const CII_INPUT_AUX_FIELD: Record<Exclude<CiiInputId, 'acled'>, keyof AuxiliaryS
 // Parsers that return null when they reject a present payload: past their own
 // age gate (GDELT 6h, strike tally 72h) or without the field they score.
 const CII_INPUT_REJECTED_AS_NULL = new Set<CiiInputId>([
-  'gdeltCountryEvents', 'strikePressure', 'oref', 'advisories', 'threatSummary', 'militaryCii', 'fires',
+  'ucdp', 'gdeltCountryEvents', 'strikePressure', 'oref', 'advisories', 'threatSummary', 'militaryCii', 'fires',
 ]);
 
 /**
@@ -1450,7 +1458,7 @@ export function computeCIIScores(
   // Per-country aggregate classification (deaths + event count over a 2-year trailing
   // window), matching the frontend `deriveUcdpClassifications`. The cached feed has no
   // `intensity_level`/`type_of_violence` field — see deriveUcdpIntensityByRegion above.
-  for (const [code, intensity] of deriveUcdpIntensityByRegion(aux.ucdpEvents, computedAt)) {
+  for (const [code, intensity] of deriveUcdpIntensityByRegion(aux.ucdpCountryDays, computedAt)) {
     if (!data[code]) continue;
     if (intensity === 'war') data[code].ucdpWar = true;
     else data[code].ucdpMinor = true;
@@ -1939,7 +1947,7 @@ export function countCiiRealtimeSignalDensityCoverage(
   // Requiring ACLED specifically here flipped /api/health.riskScores to COVERAGE_PARTIAL
   // whenever ACLED was thin even though UCDP was fully healthy.
   const acledCoversTier1 = (acled ?? []).some((ev) => isTier1CountryCode(normalizeCountryName(ev.country)));
-  const ucdpCoversTier1 = deriveUcdpIntensityByRegion(aux?.ucdpEvents, nowMs).size > 0;
+  const ucdpCoversTier1 = deriveUcdpIntensityByRegion(aux?.ucdpCountryDays, nowMs).size > 0;
   // GDELT stands in for ACLED only while the ACLED path is empty, as in computeCIIScores.
   // Global summaries also retain article-only rows; those are availability,
   // not conflict signal density. Preserve the pre-expansion signal test.

@@ -1490,7 +1490,7 @@ describe('#5857 — pure formatters cannot be tricked into forging a line', () =
   });
 
   // #11973: the block read `scores`/`countries` rows with `countryName`/`score`
-  // while the live `risk:scores:sebuf:stale:v14` payload (written by
+  // while the live `risk:scores:sebuf:stale:v15` payload (written by
   // get-risk-scores.ts) carries `ciiScores` rows keyed by an ISO2 `region` and
   // scored by `combinedScore`. Every fixture used the invented shape, so the
   // block was empty in production while its tests passed. This payload mirrors
@@ -4150,7 +4150,7 @@ describe('analystBriefFormat — server-side brief format (#11954)', () => {
 // ---------------------------------------------------------------------------
 
 describe('#12009 / #12010 — the country a question names is scored and scoped', { concurrency: 1 }, () => {
-  // Mirrors the live risk:scores:sebuf:stale:v14 rows (2026-12-06 capture).
+  // Mirrors the live risk:scores:sebuf:stale:v15 rows (2026-12-06 capture).
   function ciiRow(region: string, combinedScore: number, extra: Record<string, unknown> = {}) {
     return {
       region,

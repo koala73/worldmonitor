@@ -464,7 +464,7 @@ describe('#12114 blocks from a production snapshot', () => {
   });
 
   it('hotspot escalation: current levels with what drives them, and no claim about speed', () => {
-    const feeds = ['news:insights:v1', 'risk:scores:sebuf:v14', 'military:flights:v1', 'unrest:events:v1', 'seismology:earthquakes:v1'].map(payload);
+    const feeds = ['news:insights:v1', 'risk:scores:sebuf:v15', 'military:flights:v1', 'unrest:events:v1', 'seismology:earthquakes:v1'].map(payload);
     const body = buildHotspotEscalation(feeds, input('Which hotspots are escalating fastest?'))!;
     assert.match(body, /^Escalation level of 29 hotspots World Monitor watches, from 1 \(calm\) to 5 \(most escalated\)/);
     assert.match(body, /Each level is 70% four readings scored 0 to 100 \(.*\) and 30% a fixed baseline for the hotspot on the same 1 to 5 scale\./);
@@ -483,10 +483,10 @@ describe('#12114 blocks from a production snapshot', () => {
 
   it('hotspot escalation: instability scores fall back to the stale row when the live one has expired', async () => {
     const def = blockOf('get_hotspot_escalation');
-    assert.deepEqual(def.keys(NOW, source('hotspots'))[1], ['risk:scores:sebuf:v14', 'risk:scores:sebuf:stale:v14']);
+    assert.deepEqual(def.keys(NOW, source('hotspots'))[1], ['risk:scores:sebuf:v15', 'risk:scores:sebuf:stale:v15']);
     const read = async (key: string): Promise<DatasetRead> => {
-      if (key === 'risk:scores:sebuf:v14') return { status: 'miss', data: null, fetchedAt: null };
-      if (key === 'risk:scores:sebuf:stale:v14') return snapshotRead('risk:scores:sebuf:v14');
+      if (key === 'risk:scores:sebuf:v15') return { status: 'miss', data: null, fetchedAt: null };
+      if (key === 'risk:scores:sebuf:stale:v15') return snapshotRead('risk:scores:sebuf:v15');
       return snapshotRead(key);
     };
     const block = await load(def, 'Which hotspots are escalating fastest?', read);
@@ -496,7 +496,7 @@ describe('#12114 blocks from a production snapshot', () => {
   });
 
   it('hotspot escalation: the block and the MCP tool score from one function', async () => {
-    const feeds = { insights: payload('news:insights:v1'), riskScores: payload('risk:scores:sebuf:v14'), militaryFlights: payload('military:flights:v1'), unrest: payload('unrest:events:v1'), earthquakes: payload('seismology:earthquakes:v1') };
+    const feeds = { insights: payload('news:insights:v1'), riskScores: payload('risk:scores:sebuf:v15'), militaryFlights: payload('military:flights:v1'), unrest: payload('unrest:events:v1'), earthquakes: payload('seismology:earthquakes:v1') };
     const scored = scoreHotspotEscalation(feeds, NOW);
     assert.equal(scored.length, INTEL_HOTSPOTS.length);
     const tool = TOOL_REGISTRY.find((t) => t.name === 'get_hotspot_escalation') as unknown as { _execute: (params: Record<string, unknown>, ctx: never) => Promise<{ data: { hotspots: Array<{ hotspotId: string; combinedScore: number }> } }> };
@@ -508,7 +508,7 @@ describe('#12114 blocks from a production snapshot', () => {
     const realNow = Date.now;
     Date.now = () => NOW;
     const byKey: Record<string, unknown> = {
-      'news:insights:v1': feeds.insights, 'risk:scores:sebuf:v14': feeds.riskScores, 'military:flights:v1': feeds.militaryFlights,
+      'news:insights:v1': feeds.insights, 'risk:scores:sebuf:v15': feeds.riskScores, 'military:flights:v1': feeds.militaryFlights,
       'unrest:events:v1': feeds.unrest, 'seismology:earthquakes:v1': feeds.earthquakes,
     };
     globalThis.fetch = (async (request: RequestInfo | URL, init?: RequestInit) => {

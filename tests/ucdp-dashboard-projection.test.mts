@@ -11,6 +11,7 @@ import {
   compactUcdpDashboardPayload,
 } from '../scripts/_ucdp-dashboard.mjs';
 import { deriveUcdpClassifications } from '../src/services/conflict/ucdp-classify.ts';
+import { deriveUcdpIntensityByRegion } from '../server/worldmonitor/intelligence/v1/get-risk-scores.ts';
 import { enrichEventsWithExposure } from '../src/services/population-exposure.ts';
 import { PRIORITY_COUNTRIES } from '../shared/analysis-population-exposure.ts';
 import ucdpCandidate from '../scripts/shared/ucdp-candidate.cjs';
@@ -93,6 +94,29 @@ test('seeder classifier is identical to the client classifier (drift guard)', ()
       `classification drift for ${country} — scripts/_ucdp-dashboard.mjs and src/services/conflict/index.ts must stay in lockstep`,
     );
   }
+});
+
+test('classifies from the full per-country counts, not the capped event rows (#12131)', () => {
+  // The seeder caps `events`; `classificationDays` keeps every mapped row. A country
+  // with more than 100 events in the day rows and almost none in the capped list is
+  // a war, and the cap must not be able to call it anything less.
+  const events = Array.from({ length: 120 }, (_, i) => ({ country: 'Myanmar', dateStart: NOW - (i % 60) * DAY, deathsBest: 2 }));
+  const { classificationDays, partyMonths } = windowOf(events);
+  const capped = events.slice(0, 5);
+  assert.equal(capped.length, 5);
+  const expected = { location: 'Myanmar', intensity: 'war', year: 2026, sideA: undefined, sideB: undefined };
+  assert.deepEqual(classifyUcdpEvents(classificationDays, partyMonths, NOW).Myanmar, expected);
+  assert.deepEqual(deriveUcdpClassifications(classificationDays, partyMonths, NOW).get('Myanmar'), expected);
+  // The CII scorer reads the same rows from the cached payload, and the cap
+  // alone would have left Myanmar unclassified.
+  assert.equal(deriveUcdpIntensityByRegion(classificationDays, NOW).get('MM'), 'war');
+  assert.equal(deriveUcdpIntensityByRegion({ Myanmar: [] }, NOW).get('MM'), undefined);
+  // ...and it counts reported deaths, not the one-death floor: 1,000 real
+  // deaths across 11 events is minor, while the floored total crosses 1,000.
+  const today = Math.floor(NOW / DAY);
+  assert.equal(deriveUcdpIntensityByRegion({ Ukraine: [[today, 11, 1010]] }, NOW).get('UA'), 'war');
+  assert.equal(deriveUcdpIntensityByRegion({ Ukraine: [[today, 11, 1000]] }, NOW).get('UA'), 'minor');
+  assert.deepEqual(compactUcdpDashboardPayload({ events: capped, classificationDays, partyMonths }, NOW).classifications.Myanmar, expected);
 });
 
 test('classifier honours the trailing-2-year window', () => {

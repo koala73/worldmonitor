@@ -48,6 +48,9 @@ const TWO_YEARS_MS = 2 * 365 * DAY_MS;
 /** Per UCDP country name, [UTC day index, events, deaths] rows over the seeder's whole window. */
 export type UcdpCountryDays = Record<string, Array<[day: number, events: number, deaths: number]>>;
 
+/** Per UCDP country name, [UTC day index, events, reported deaths] rows; see `countryDaysOf`. */
+export type UcdpClassificationDays = Record<string, Array<[day: number, events: number, reportedDeaths: number]>>;
+
 /** One country, dyad and UTC month (`YYYY-MM`) of the seeder's window. */
 export interface UcdpPartyMonth {
   country: string;
@@ -77,7 +80,7 @@ function isIdentifiedUcdpParty(side: string): boolean {
 // happened: `classificationDays` sets the intensity, and `partyMonths` names the sides of
 // the deadliest identified dyad.
 export function deriveUcdpClassifications(
-  classificationDays: UcdpCountryDays | undefined,
+  classificationDays: UcdpClassificationDays | undefined,
   partyMonths: UcdpPartyMonth[] | undefined,
   now = Date.now(),
 ): Map<string, UcdpConflictStatus> {

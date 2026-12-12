@@ -79,7 +79,7 @@ The documentation MCP transport accepts protocol requests at `https://www.worldm
 
 ## AI Search Answer Blocks
 
-World Monitor is a free, open-source (AGPL-3.0) real-time global intelligence dashboard ($0, no signup, 2M+ users) correlating geopolitics, markets, commodities, shipping, aviation, infrastructure, cyber threats, weather, and curated news on one live map. CII v14 scores 31 Tier-1 countries (0–100; 40% baseline + 60% live events) with 24-hour movement.
+World Monitor is a free, open-source (AGPL-3.0) real-time global intelligence dashboard ($0, no signup, 2M+ users) correlating geopolitics, markets, commodities, shipping, aviation, infrastructure, cyber threats, weather, and curated news on one live map. CII v15 scores 31 Tier-1 countries (0–100; 40% baseline + 60% live events) with 24-hour movement.
 
 - [AI search briefing](https://www.worldmonitor.app/ai-search.md): Full citable Q&A blocks, data coverage, and query matches
 - [Coverage catalog](https://www.worldmonitor.app/reference/coverage/): Every dashboard panel, map layer, and MCP tool ([JSON](https://www.worldmonitor.app/reference/coverage/coverage.json))
@@ -116,7 +116,7 @@ A comparison hub plus 21 pages. Each comparison matrix starts with 11 common col
 ## Live Instances
 
 - [World Monitor](https://www.worldmonitor.app): Geopolitics, military, conflicts, infrastructure
-- [Live Country Instability Index rankings](https://www.worldmonitor.app/country-instability-index/): CII v14 scores, bands, and approximate 24-hour movement for 31 Tier-1 countries
+- [Live Country Instability Index rankings](https://www.worldmonitor.app/country-instability-index/): CII v15 scores, bands, and approximate 24-hour movement for 31 Tier-1 countries
 - [Tech Monitor](https://tech.worldmonitor.app/dashboard): Startups, AI/ML, cloud, cybersecurity
 - [Finance Monitor](https://finance.worldmonitor.app/dashboard): Global markets, trading, central banks, Gulf FDI
 - [Commodity Monitor](https://commodity.worldmonitor.app/dashboard): Mining, metals, energy, supply chains, commodity markets
@@ -140,7 +140,7 @@ A comparison hub plus 21 pages. Each comparison matrix starts with 11 common col
 ## Key Features
 
 - 3D WebGL globe with a shared map-layer catalog: conflicts, bases, cables, pipelines, disasters, cyber threats and more
-- Source-attributed AI briefs, CII v14 instability scores for 31 Tier-1 countries, and CRI resilience scores for the 196-country public rankable universe
+- Source-attributed AI briefs, CII v15 instability scores for 31 Tier-1 countries, and CRI resilience scores for the 196-country public rankable universe
 - Curated RSS feeds, live news video, live webcams, and a 7-signal macro market radar
 - Multilingual UI with RTL support, a native desktop app (Tauri), and an offline-capable PWA
 

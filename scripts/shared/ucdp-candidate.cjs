@@ -480,6 +480,8 @@ function summarizeUcdpWindow(mappedEvents, { startMs, endMs }) {
   for (const [name, days] of [...byCountry.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const sorted = [...days.values()].sort((a, b) => a[0] - b[0]);
     countryDays[name] = sorted.map(([day, events, activityDeaths]) => [day, events, activityDeaths]);
+    // The CII classifies on UCDP's reported fatalities, the same deaths the war
+    // threshold is written for. countryDays floors each event at one death.
     classificationDays[name] = sorted.map(([day, events, , reportedDeaths]) => [day, events, reportedDeaths]);
   }
   return {

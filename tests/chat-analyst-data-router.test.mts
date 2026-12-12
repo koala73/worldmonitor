@@ -223,7 +223,7 @@ describe('analyst data tool list', () => {
       'supply-chain:chokepoint-dependencies:v1:slot:1:chokepoint:malacca_strait',
     ],
     // The fallback row the score handler keeps behind its ten minute live row.
-    get_hotspot_escalation: ['risk:scores:sebuf:stale:v14'],
+    get_hotspot_escalation: ['risk:scores:sebuf:stale:v15'],
     // The tool's key has places and counts and no headline. The digest cell has them, and the accepted snapshot outlives it.
     get_positive_events: ['news:digest:v1:happy:en', 'news:digest:lastgood:v1:happy:en'],
   };

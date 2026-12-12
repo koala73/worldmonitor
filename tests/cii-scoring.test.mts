@@ -129,6 +129,9 @@ const CII_PROTOCOL_SNAPSHOT_HASH_BY_VERSION: Record<string, string> = {
   // v14 drops the cyber boost (hosting-location IOC feeds) and scores only foreign
   // military flights and vessels in Security.
   v14: 'dbfde746fb27478461511b21a72c0d5922b40cae005c41b5ab2ed0f20e025675',
+  // v15 reads UCDP from the full-window `countryDays` rows instead of the capped
+  // `events` slice, so the cap no longer decides a country's conflict intensity.
+  v15: '66bea38c279ea8d4e98117ee12b426c15e8bc0d08cfa2f1de962f885e4fb763b',
 };
 
 const GUARDED_TOP_LEVEL_SCORE_CONST_NAMES = ['NEWS_THREAT_WEIGHT', 'UCDP_CLASSIFICATION_WINDOW_MS'];
@@ -580,7 +583,7 @@ function hashJson(value: unknown): string {
 
 function emptyAux() {
   return {
-    ucdpEvents: [] as any[],
+    ucdpCountryDays: null as Record<string, number[][]> | null,
     outages: [] as any[],
     climate: [] as any[],
     fires: {} as Record<string, Array<{ brightness: number; frp: number }>> | null,
@@ -641,13 +644,23 @@ function ucdpEvent(country: string, deathsBest = 1, dateStart = Date.now()) {
   };
 }
 
+// The CII scores the full-window per-country day rows the UCDP writers publish
+// as `countryDays` ([UTC day index, events, deaths]), not the capped event list.
+function ucdpCountryDays(rows: Array<[country: string, deathsBest?: number, dateStart?: number]>) {
+  const byCountry: Record<string, number[][]> = {};
+  for (const [country, deathsBest = 1, dateStart = Date.now()] of rows) {
+    (byCountry[country] ??= []).push([Math.floor(dateStart / CII_TEST_DAY_MS), 1, deathsBest]);
+  }
+  return byCountry;
+}
+
 // `war` = totalDeaths > 1000 OR eventCount > 100. A single high-death event is the
 // simplest war fixture; >10 low-death events is the simplest `minor` fixture.
 function ucdpWarEvents(country: string) {
-  return [ucdpEvent(country, 1500)];
+  return { [country]: [[Math.floor(Date.now() / CII_TEST_DAY_MS), 1, 1500]] };
 }
 function ucdpMinorEvents(country: string) {
-  return Array.from({ length: 11 }, () => ucdpEvent(country, 1));
+  return { [country]: [[Math.floor(Date.now() / CII_TEST_DAY_MS), 11, 11]] };
 }
 
 function acledEvents(country: string, type: string, count: number) {
@@ -1129,7 +1142,7 @@ describe('CII scoring', () => {
   it('UCDP war floor: composite >= 70', () => {
     const aux = emptyAux();
     // Real feed shape: high-death state-based events → war (totalDeaths > 1000).
-    aux.ucdpEvents = ucdpWarEvents('Ukraine');
+    aux.ucdpCountryDays = ucdpWarEvents('Ukraine');
     const scores = computeCIIScores([], aux);
     const ua = scoreFor(scores, 'UA')!;
     assert.ok(ua.combinedScore >= 70, `UA score ${ua.combinedScore} should be >= 70 with UCDP war`);
@@ -1138,7 +1151,7 @@ describe('CII scoring', () => {
   it('UCDP minor conflict floor: composite >= 50', () => {
     const aux = emptyAux();
     // Real feed shape: > 10 low-death events but below the war thresholds → minor.
-    aux.ucdpEvents = ucdpMinorEvents('Pakistan');
+    aux.ucdpCountryDays = ucdpMinorEvents('Pakistan');
     const scores = computeCIIScores([], aux);
     const pk = scoreFor(scores, 'PK')!;
     assert.ok(pk.combinedScore >= 50, `PK score ${pk.combinedScore} should be >= 50 with UCDP minor`);
@@ -1148,16 +1161,14 @@ describe('CII scoring', () => {
     // The cached feed has NO intensity_level/type_of_violence — the old scorer read
     // those non-existent keys and never applied a UCDP floor. Guard the field names.
     const aux = emptyAux();
-    aux.ucdpEvents = [
-      { country: 'Ukraine', violenceType: 'UCDP_VIOLENCE_TYPE_STATE_BASED', deathsBest: 2000, dateStart: Date.now() },
-    ];
+    aux.ucdpCountryDays = ucdpCountryDays([['Ukraine', 2000]]);
     const scores = computeCIIScores([], aux);
     const ua = scoreFor(scores, 'UA')!;
     assert.ok(ua.combinedScore >= 70,
       `UA must reach the war floor from the real UCDP shape (violenceType/deathsBest), got ${ua.combinedScore}`);
     // A handful of low-death events stays below thresholds → no floor beyond baseline/advisory.
     const auxQuiet = emptyAux();
-    auxQuiet.ucdpEvents = [{ country: 'Brazil', violenceType: 'UCDP_VIOLENCE_TYPE_NON_STATE', deathsBest: 1, dateStart: Date.now() }];
+    auxQuiet.ucdpCountryDays = ucdpCountryDays([['Brazil', 1]]);
     const br = scoreFor(computeCIIScores([], auxQuiet), 'BR')!;
     assert.ok(br.combinedScore < 50, `BR with a single quiet UCDP event must not reach the minor floor, got ${br.combinedScore}`);
   });
@@ -1165,11 +1176,11 @@ describe('CII scoring', () => {
   it('UCDP date guard ignores future and non-finite dates for conflict floors', () => {
     const baseline = scoreFor(computeCIIScores([], emptyAux(), { nowMs: TREND_TEST_NOW }), 'UA')!;
     const aux = emptyAux();
-    aux.ucdpEvents = [
-      ucdpEvent('Ukraine', 2000, TREND_TEST_NOW + 365 * CII_TEST_DAY_MS),
-      ucdpEvent('Ukraine', 2000, Number.NaN),
-      { country: 'Ukraine', violenceType: 'UCDP_VIOLENCE_TYPE_STATE_BASED', deathsBest: 2000 },
-    ];
+    aux.ucdpCountryDays = ucdpCountryDays([
+      ['Ukraine', 2000, TREND_TEST_NOW + 365 * CII_TEST_DAY_MS],
+      ['Ukraine', 2000, Number.NaN],
+      ['Ukraine', 2000],
+    ]);
 
     const ua = scoreFor(computeCIIScores([], aux, { nowMs: TREND_TEST_NOW }), 'UA')!;
     assert.equal(
@@ -1186,7 +1197,7 @@ describe('CII scoring', () => {
       TREND_TEST_NOW - UCDP_TEST_WINDOW_MS + CII_TEST_DAY_MS,
     ]) {
       const aux = emptyAux();
-      aux.ucdpEvents = [ucdpEvent('Ukraine', 2000, dateStart)];
+      aux.ucdpCountryDays = ucdpCountryDays([['Ukraine', 2000, dateStart]]);
       const ua = scoreFor(computeCIIScores([], aux, { nowMs: TREND_TEST_NOW }), 'UA')!;
       assert.ok(ua.combinedScore >= 70, `valid UCDP date ${dateStart} must still trigger war floor, got ${ua.combinedScore}`);
     }
@@ -1400,7 +1411,7 @@ describe('CII scoring', () => {
       acledEvent('Mexico', 'Riots', 3),
     ];
     const aux = emptyAux();
-    aux.ucdpEvents = ucdpMinorEvents('Israel');
+    aux.ucdpCountryDays = ucdpMinorEvents('Israel');
     aux.orefData = { activeAlertCount: 3, historyCount24h: 8 };
     const scores = computeCIIScores(acled, aux);
     const il = scoreFor(scores, 'IL')!;
@@ -1412,7 +1423,7 @@ describe('CII scoring', () => {
   it('scores capped at 100', () => {
     const acled = Array.from({ length: 200 }, () => acledEvent('Syria', 'Battles', 50));
     const aux = emptyAux();
-    aux.ucdpEvents = ucdpWarEvents('Syria');
+    aux.ucdpCountryDays = ucdpWarEvents('Syria');
     aux.iranEvents = Array.from({ length: 50 }, () => ({ lat: 35.0, lon: 38.0, severity: 'critical' }));
     const scores = computeCIIScores(acled, aux);
     for (const s of scores) {
@@ -2172,7 +2183,7 @@ describe('CII scoring', () => {
     const aux = emptyAux();
     aux.newsTopStories = [{ countryCode: null, threatLevel: 'high', primaryTitle: 'Andorra security alert' }];
     // Non-Tier-1 UCDP events must not satisfy the conflict family either.
-    aux.ucdpEvents = ucdpWarEvents('Andorra');
+    aux.ucdpCountryDays = ucdpWarEvents('Andorra');
 
     assert.equal(
       countCiiRealtimeSignalDensityCoverage(acled, aux),
@@ -2186,7 +2197,7 @@ describe('CII scoring', () => {
     // returned zero events while the rich UCDP feed (15+ Tier-1 countries) was healthy.
     // The conflict family must count from EITHER source, so health stays green.
     const aux = emptyAux();
-    aux.ucdpEvents = ucdpWarEvents('Ukraine'); // healthy UCDP conflict, no ACLED
+    aux.ucdpCountryDays = ucdpWarEvents('Ukraine'); // healthy UCDP conflict, no ACLED
     aux.newsTopStories = [{ countryCode: 'GB', threatLevel: 'high', primaryTitle: 'UK security alert' }];
 
     assert.equal(
@@ -2198,7 +2209,7 @@ describe('CII scoring', () => {
 
   it('riskScores UCDP health coverage ignores future-dated conflict rows', () => {
     const aux = emptyAux();
-    aux.ucdpEvents = [ucdpEvent('Ukraine', 1500, TREND_TEST_NOW + 365 * CII_TEST_DAY_MS)];
+    aux.ucdpCountryDays = ucdpCountryDays([['Ukraine', 1500, TREND_TEST_NOW + 365 * CII_TEST_DAY_MS]]);
     aux.newsTopStories = [{ countryCode: 'GB', threatLevel: 'high', primaryTitle: 'UK security alert' }];
 
     assert.equal(
@@ -2210,7 +2221,7 @@ describe('CII scoring', () => {
 
   it('riskScores UCDP health coverage uses the supplied clock', () => {
     const aux = emptyAux();
-    aux.ucdpEvents = [ucdpEvent('Ukraine', 1500, TREND_TEST_NOW - CII_TEST_DAY_MS)];
+    aux.ucdpCountryDays = ucdpCountryDays([['Ukraine', 1500, TREND_TEST_NOW - CII_TEST_DAY_MS]]);
     aux.newsTopStories = [{ countryCode: 'GB', threatLevel: 'high', primaryTitle: 'UK security alert' }];
 
     const originalDateNow = Date.now;
