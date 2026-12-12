@@ -112,7 +112,9 @@ const PRODUCTION_FAMILIES: readonly AliasFamily[] = [
   { kind: 'rename', name: 'search_flight_prices_by_date', target: 'search_flights', translate: translateFlightDateSearch },
 ];
 
-const PRODUCTION_OPT_OUTS: readonly AliasOptOut[] = [];
+const PRODUCTION_OPT_OUTS: readonly AliasOptOut[] = [
+  { name: 'get_stock_research', reason: 'Stock ratings and backtests are no longer available through MCP. Market quotes are not a replacement.' },
+];
 
 type Translation =
   | {

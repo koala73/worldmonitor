@@ -22,8 +22,6 @@ const REMOVED_KEYS: Readonly<Record<string, readonly string[]>> = {
   get_news_clusters: ['snippet'],
   // USNI News fleet-tracker body text.
   get_country_brief_section: ['activityDescription'],
-  // LLM summary of recent headlines for the symbol.
-  get_stock_research: ['newsSummary'],
 };
 
 // Keys removed only beneath a named subtree, where the same key elsewhere in

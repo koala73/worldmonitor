@@ -69,7 +69,6 @@ const REQUIRED_ARGS = {
   describe_tool: { tool_name: 'get_market_data' },
   get_macro_history: { dataset: 'us-cpi' },
   get_internet_activity: { dataset: 'traffic' },
-  get_stock_research: { operation: 'analysis', symbols: ['AAPL'] },
   get_supply_chain_cost_shock: { mode: 'energy', country: 'JP', chokepoint_id: 'suez' },
   compute_energy_shock: { country: 'JP', chokepoint_id: 'suez' },
   get_investigation: { investigation_id: 'inv-suez-ais-2026' },
@@ -113,7 +112,6 @@ function minimalShape(schema) {
 const STUB_FIXTURES = {
   get_country_brief_section: assembleRawSignals('US', Object.fromEntries(RAW_SIGNAL_FAMILIES.map(family =>
     [family, failedRawSignal(family, 'unavailable', '2026-10-05T12:00:00Z', 'Controlled failure')])), '2026-10-05T12:00:00Z'),
-  get_stock_research: { operation: 'analysis', data: { available: false, symbol: 'AAPL' } },
   get_point_satellite_passes: {
     point: { lat: 39.74, lon: -104.99 }, windowStartMs: 1, windowEndMs: 2, computedAt: 1, inventoryVersion: 'v', catalogFetchedAt: 0,
     stale: true, passes: [], outOfFootprintPasses: 0, acquisitions: [], archiveStatus: 'complete', failedSources: [], unansweredProfiles: [],

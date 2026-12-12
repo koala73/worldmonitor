@@ -111,7 +111,8 @@ export const SERVER_NAME = 'worldmonitor';
 // get_point_satellite_passes tiers/limit filter that keeps it under budget (#10849);
 // 1.59.0 → 1.60.0 for Living Investigations read/write tools (#11556).
 // 1.61.0 groups seven existing operations under six listed tools.
-export const SERVER_VERSION = '1.61.0';
+// 1.62.0 removes stock research from MCP, including calls by the old name.
+export const SERVER_VERSION = '1.62.0';
 
 // MCP `Implementation` (initialize serverInfo, and the modern-era
 // _meta["io.modelcontextprotocol/serverInfo"]). `title`, `description`,
