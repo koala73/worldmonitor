@@ -62,7 +62,7 @@ export function evaluateLifecycleReadout(
       primaryValue: "n/a",
       primaryNumeric: null,
       vsPassKill: "source error (convex-table)",
-      windowProgress: "weekly A/B",
+      windowProgress: "ongoing A/B",
       guardrails: [
         {
           id: "source_error",
@@ -130,8 +130,11 @@ export function evaluateLifecycleReadout(
 
   const immediateAlerts: ImmediateAlertTrigger[] = [];
   if (holdoutLeak) {
+    // The leak count is cumulative, so key the alert by it: a daily run re-emails
+    // only when another holdout email goes out, not every day after the first.
     immediateAlerts.push({
-      eventKey: "holdout_leak",
+      eventKey: `holdout_leak_${holdout.holdoutLeakSent}`,
+      dedupeScope: "event",
       label: "Holdout leak detected",
       subjectDetail: `Lifecycle experiment: ${holdout.holdoutLeakSent} holdout email(s) sent`,
       summary: `${holdout.holdoutLeakSent} lifecycle email(s) were sent to holdout-cohort accounts, violating 80/20 A/B isolation.`,
@@ -373,7 +376,9 @@ export const lifecycleExperimentSpec: ReadoutSpecDefinition = {
   frozenBaseline: "Live 20% randomized holdout arm",
   minimumSample: ">= 20 mature Day 8+ accounts per arm",
   dataSources: ["convex-table"],
-  cadence: { kind: "weekly", dayOfWeek: "monday" },
+  // Daily, not weekly: it reads live Convex tables, and a weekly Monday run
+  // cached one snapshot that every digest until Sunday repeated.
+  cadence: { kind: "daily" },
   schedule: {
     upstream: "Convex lifecycle-email-scan every 15m + live enrollment tables",
     settlement: "Day 8+ cohort maturity",

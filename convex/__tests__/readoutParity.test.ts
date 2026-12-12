@@ -150,7 +150,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     );
     expect(leak.verdict).toBe("BROKEN");
     expect(leak.immediateAlerts).toHaveLength(1);
-    expect(leak.immediateAlerts[0]?.eventKey).toBe("holdout_leak");
+    expect(leak.immediateAlerts[0]?.eventKey).toBe("holdout_leak_2");
 
     // Active truncated scan must NEVER recommend rollout or retire as final (even with strong lift)
     const truncatedActive = evaluateLifecycleReadout(

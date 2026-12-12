@@ -36,8 +36,8 @@ export const READOUT_PAGE_SIZE = 50;
 export const READOUT_MAX_PAGES_PER_COHORT = 400;
 /**
  * After lifecycle sending is switched off to wind down the experiment, keep
- * evaluating weekly readouts until the last enrolled account finishes a full
- * 30-day evaluation window plus one 7-day weekly cron cadence.
+ * evaluating readouts until the last enrolled account finishes a full 30-day
+ * evaluation window, plus 7 days of slack (sized when the readout ran weekly).
  */
 export const WIND_DOWN_FINAL_READOUT_GRACE_MS = 37 * DAY_MS;
 

@@ -11,6 +11,7 @@ import {
 import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
 import { lifecycleExperimentSpec } from "../readouts/specs/lifecycleExperiment";
 import { signUpEscapeSpec } from "../readouts/specs/signUpEscape";
+import { wmAnalystAdoptionSpec } from "../readouts/specs/wmAnalystAdoption";
 import {
   DIGEST_EXPERIMENT_ID,
   type ReadoutSpecDefinition,
@@ -1827,6 +1828,124 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
       const final = dec15.renderedData.finalReadouts.find((f) => f.experimentId === "sign-up-escape");
       expect(final).toBeDefined();
       expect(final?.verdict).not.toBe("BROKEN");
+    });
+  });
+
+  describe("lifecycle A/B (#11549) and WM Analyst (#11508) switch from a weekly snapshot to daily runs", () => {
+    const liveEnv = {
+      RESEND_API_KEY: "re_test",
+      UMAMI_API_USERNAME: "viewer",
+      UMAMI_API_PASSWORD: "pw",
+    };
+    const emptyUmamiFetch = async (url: string) => {
+      if (url.endsWith("/api/auth/login")) {
+        return new Response(JSON.stringify({ token: "jwt" }), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    };
+    async function runOn(
+      t: ReturnType<typeof convexTest>,
+      date: string,
+      spec: ReadoutSpecDefinition,
+      sendEmail: (ctx: unknown, req: { idempotencyKey?: string }) => Promise<{ sent: boolean; id: string }> =
+        async () => ({ sent: true, id: `re_${date}` }),
+    ) {
+      return runDailyReadoutDispatch(
+        makeTestCtx(t),
+        { date },
+        {
+          now: Date.parse(`${date}T02:00:00Z`),
+          specs: [spec],
+          env: liveEnv,
+          fetchImpl: emptyUmamiFetch,
+          sendEmail,
+        },
+      );
+    }
+    async function enroll(t: ReturnType<typeof convexTest>, userId: string, cohort: "treatment" | "holdout") {
+      await t.run(async (ctx) => {
+        await ctx.db.insert("lifecycleEnrollments", {
+          userId,
+          cohort,
+          enrolledAt: Date.parse("2026-12-05T12:00:00Z"),
+        });
+      });
+    }
+    async function leakEmail(t: ReturnType<typeof convexTest>, userId: string, stage: "s0" | "s1") {
+      await t.run(async (ctx) => {
+        await ctx.db.insert("lifecycleEmails", {
+          userId,
+          stage,
+          status: "sent",
+          claimedAt: Date.parse("2026-12-06T00:00:00Z"),
+          sentAt: Date.parse("2026-12-06T00:00:05Z"),
+        });
+      });
+    }
+
+    for (const { spec, weeklyDay, weeklyDate } of [
+      { spec: lifecycleExperimentSpec, weeklyDay: "monday" as const, weeklyDate: "2026-12-07" },
+      { spec: wmAnalystAdoptionSpec, weeklyDay: "wednesday" as const, weeklyDate: "2026-12-09" },
+    ]) {
+      test(`${spec.id}: the first daily digest after the weekly ${weeklyDay} snapshot shows a fresh evaluation, once`, async () => {
+        const t = convexTest(schema, modules);
+        await enroll(t, "u_treat_1", "treatment");
+        await runOn(t, weeklyDate, { ...spec, cadence: { kind: "weekly", dayOfWeek: weeklyDay } });
+
+        const sat = await runOn(t, "2026-12-12", spec);
+        const sun = await runOn(t, "2026-12-13", spec);
+
+        for (const [run, date] of [
+          [sat, "2026-12-12"],
+          [sun, "2026-12-13"],
+        ] as const) {
+          const rows = run.renderedData.activeRows.filter((r) => r.experimentId === spec.id);
+          expect(rows).toHaveLength(1);
+          expect(rows[0]?.lastEvaluatedAt).toBe(Date.parse(`${date}T02:00:00Z`));
+          expect(rows[0]?.period).toBe(date);
+          const sections = run.renderedData.detailSections.filter((d) => d.experimentId === spec.id);
+          expect(sections).toHaveLength(1);
+          expect(sections[0]?.evaluatedAt).toBe(Date.parse(`${date}T02:00:00Z`));
+        }
+      });
+    }
+
+    test("wm-analyst-adoption: the final verdict lands on 2026-12-14, the first digest after the window closes", async () => {
+      const t = convexTest(schema, modules);
+      await runOn(t, "2026-12-09", { ...wmAnalystAdoptionSpec, cadence: { kind: "weekly", dayOfWeek: "wednesday" } });
+
+      const dec13 = await runOn(t, "2026-12-13", wmAnalystAdoptionSpec);
+      expect(dec13.renderedData.finalReadouts).toHaveLength(0);
+
+      const dec14 = await runOn(t, "2026-12-14", wmAnalystAdoptionSpec);
+      const final = dec14.renderedData.finalReadouts.find((f) => f.experimentId === "wm-analyst-adoption");
+      expect(final).toBeDefined();
+      expect(final?.verdict).not.toBe("BROKEN");
+    });
+
+    test("lifecycle-experiment: a holdout leak emails once per new leak count, not every daily run", async () => {
+      const t = convexTest(schema, modules);
+      await enroll(t, "u_treat_1", "treatment");
+      await enroll(t, "u_hold_1", "holdout");
+      await leakEmail(t, "u_hold_1", "s0");
+
+      const alertKeys: string[] = [];
+      const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+        if (req.idempotencyKey?.startsWith("alert/")) alertKeys.push(req.idempotencyKey);
+        return { sent: true, id: `re_${req.idempotencyKey}` };
+      };
+
+      await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
+      await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toEqual(["alert/lifecycle-experiment/holdout_leak_1"]);
+
+      await leakEmail(t, "u_hold_1", "s1");
+      await runOn(t, "2026-12-14", lifecycleExperimentSpec, sendEmail);
+      await runOn(t, "2026-12-15", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toEqual([
+        "alert/lifecycle-experiment/holdout_leak_1",
+        "alert/lifecycle-experiment/holdout_leak_2",
+      ]);
     });
   });
 });
