@@ -1090,7 +1090,22 @@ const MERGE_TRANSIT_WINDOW_SCRIPT = [
   "",
 ].join('\n');
 
+// Pinned copy of CLAIM_DELIVERY in scripts/lib/digest-redis-batch.mjs.
+const DIGEST_DELIVERY_CLAIM_SCRIPT = [
+  "",
+  "local raw = redis.call('GET', KEYS[1])",
+  "if raw then",
+  "  local sentAt = cjson.decode(raw).sentAt",
+  "  if type(sentAt) ~= 'number' then return redis.error_reply('invalid sentAt') end",
+  "  if ARGV[1] == '' or sentAt > tonumber(ARGV[1]) then return 0 end",
+  "end",
+  "if redis.call('SET', KEYS[2], '1', 'NX', 'EX', 900) then return 1 end",
+  "return 0",
+  "",
+].join('\n');
+
 const ALLOWED_EVAL_SCRIPTS = new Set([
+  DIGEST_DELIVERY_CLAIM_SCRIPT,
   TENDER_RECEIPT_UPSERT_SCRIPT,
   HISTORY_COST_UPDATE_SCRIPT,
   CII_DAILY_HISTORY_WRITE_SCRIPT,

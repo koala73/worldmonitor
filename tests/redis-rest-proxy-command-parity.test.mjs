@@ -37,6 +37,7 @@ import {
   STATUS_LUA,
 } from '../scripts/lib/x-post-budget.cjs';
 import { SOURCE_RETRY_CLAIM_SCRIPT } from '../scripts/_bundle-runner.mjs';
+import { claimDigestDelivery } from '../scripts/lib/digest-redis-batch.mjs';
 import {
   PUBLISH_ACTIVE_AND_META_SCRIPT,
   ARM_LEAKED_KEY_IF_INACTIVE_SCRIPT,
@@ -109,6 +110,16 @@ const accepts = (gate, args) => {
     return false;
   }
 };
+
+it('accepts the emitted digest delivery claim and rejects a modified script', async () => {
+  const gate = buildGate();
+  const claimed = await claimDigestDelivery('digest:last-sent:v1:user:full', null, async ([command]) => {
+    assert.deepEqual(gate.commandForExecution(command), command);
+    assert.equal(accepts(gate, ['EVAL', command[1] + ' ', ...command.slice(2)]), false);
+    return [{ result: 1 }];
+  });
+  assert.equal(claimed, true);
+});
 
 it('accepts the emitted history-cost command and rejects a modified script', async () => {
   const gate = buildGate();
