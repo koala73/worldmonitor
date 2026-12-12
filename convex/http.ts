@@ -1190,13 +1190,15 @@ function invalidUnsubscribeLink(): Response {
 }
 
 async function readUnsubscribeToken(request: Request): Promise<string | null> {
-  const fromQuery = new URL(request.url).searchParams.get("t");
+  const params = new URL(request.url).searchParams;
+  const fromQuery = params.get("t") ?? params.get("token");
   if (fromQuery) return fromQuery;
   // The confirm form posts the token as a field as well as in the URL.
   const contentType = request.headers.get("Content-Type") ?? "";
   if (contentType.includes("application/x-www-form-urlencoded")) {
     const text = await request.text().catch(() => "");
-    return new URLSearchParams(text.slice(0, 4096)).get("t");
+    const formParams = new URLSearchParams(text.slice(0, 4096));
+    return formParams.get("t") ?? formParams.get("token");
   }
   return null;
 }
@@ -1205,7 +1207,8 @@ http.route({
   path: EMAIL_UNSUBSCRIBE_PATH,
   method: "GET",
   handler: httpAction(async (_ctx, request) => {
-    const token = new URL(request.url).searchParams.get("t");
+    const params = new URL(request.url).searchParams;
+    const token = params.get("t") ?? params.get("token");
     const verified = await verifyUnsubscribeToken(token);
     if (!verified || !token) return invalidUnsubscribeLink();
     const copy = UNSUBSCRIBE_LIST_COPY[verified.list];
@@ -1227,7 +1230,11 @@ http.route({
   handler: httpAction(async (ctx, request) => {
     const verified = await verifyUnsubscribeToken(await readUnsubscribeToken(request));
     if (!verified) return invalidUnsubscribeLink();
-    await ctx.runMutation(internal.emailUnsubscribe.applyUnsubscribe, verified);
+    if ("userId" in verified) {
+      await ctx.runMutation(internal.emailUnsubscribe.applyUnsubscribe, verified);
+    } else {
+      await ctx.runMutation(internal.emailUnsubscribe.applyContactUnsubscribe, verified);
+    }
     const copy = UNSUBSCRIBE_LIST_COPY[verified.list];
     console.log(`[email-unsubscribe] one-click unsubscribe applied (list=${verified.list})`);
     return unsubscribePage(

@@ -121,3 +121,42 @@ export const applyUnsubscribe = internalMutation({
     return { changed };
   },
 });
+
+export const applyContactUnsubscribe = internalMutation({
+  args: {
+    targetTable: v.union(v.literal("registration"), v.literal("newsletter")),
+    docId: v.string(),
+    list: v.literal("marketing"),
+  },
+  handler: async (ctx, args): Promise<{ changed: number }> => {
+    if (args.targetTable === "newsletter") {
+      // Reserved for future newsletter table; no-op until that table exists.
+      return { changed: 0 };
+    }
+
+    const registrationId = ctx.db.normalizeId("registrations", args.docId);
+    if (!registrationId) return { changed: 0 };
+
+    const registration = await ctx.db.get(registrationId);
+    if (!registration) return { changed: 0 };
+
+    const rawEmail = registration.normalizedEmail || registration.email;
+    if (typeof rawEmail !== "string" || !rawEmail.includes("@")) return { changed: 0 };
+    const normalizedEmail = rawEmail.trim().toLowerCase();
+
+    const existing = await ctx.db
+      .query("emailSuppressions")
+      .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", normalizedEmail))
+      .first();
+    // Never downgrade a bounce/complaint/manual suppression to unsubscribe.
+    if (existing) return { changed: 0 };
+
+    await ctx.db.insert("emailSuppressions", {
+      normalizedEmail,
+      reason: "unsubscribe",
+      suppressedAt: Date.now(),
+      source: "one-click-unsubscribe:marketing:registration",
+    });
+    return { changed: 1 };
+  },
+});

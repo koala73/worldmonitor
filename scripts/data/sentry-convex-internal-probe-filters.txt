@@ -93,6 +93,21 @@
 *Could not find public function for 'broadcast/audienceWaveExport:assignAndExportWave'*
 *Could not find public function for 'broadcast/backfillCanaryWaveStamps:_stampWaveByNormalizedEmail'*
 *Could not find public function for 'broadcast/backfillCanaryWaveStamps:backfillCanary250'*
+*Could not find public function for 'broadcast/batchRunner:_completeBatchChunk'*
+*Could not find public function for 'broadcast/batchRunner:_createBatchRun'*
+*Could not find public function for 'broadcast/batchRunner:_isRunActive'*
+*Could not find public function for 'broadcast/batchRunner:_markChunkDispatched'*
+*Could not find public function for 'broadcast/batchRunner:_markRunFailed'*
+*Could not find public function for 'broadcast/batchRunner:_markRunKilled'*
+*Could not find public function for 'broadcast/batchRunner:_prepareOrLoadNextChunk'*
+*Could not find public function for 'broadcast/batchRunner:_prepareResumeRun'*
+*Could not find public function for 'broadcast/batchRunner:_recordKillGateChecked'*
+*Could not find public function for 'broadcast/batchRunner:_scanDryRunPage'*
+*Could not find public function for 'broadcast/batchRunner:getBatchBroadcastStatus'*
+*Could not find public function for 'broadcast/batchRunner:processBatchWaveChunks'*
+*Could not find public function for 'broadcast/batchRunner:resumeBatchBroadcast'*
+*Could not find public function for 'broadcast/batchRunner:startBatchBroadcast'*
+*Could not find public function for 'broadcast/batchRunner:stopBatchBroadcastRun'*
 *Could not find public function for 'broadcast/blackFriday:_accountsExist'*
 *Could not find public function for 'broadcast/blackFriday:_campaignState'*
 *Could not find public function for 'broadcast/blackFriday:_ineligibleNow'*
@@ -111,6 +126,7 @@
 *Could not find public function for 'broadcast/blackFriday:stopBlackFriday'*
 *Could not find public function for 'broadcast/metrics:_countBroadcastEventsPage'*
 *Could not find public function for 'broadcast/metrics:getBroadcastStats'*
+*Could not find public function for 'broadcast/metrics:getKillGateStats'*
 *Could not find public function for 'broadcast/metrics:recordBroadcastEvent'*
 *Could not find public function for 'broadcast/rampRunner:_claimTierForRun'*
 *Could not find public function for 'broadcast/rampRunner:_loadConfigForRunner'*
@@ -207,6 +223,7 @@
 *Could not find public function for 'emailSuppressions:recordSoftBounce'*
 *Could not find public function for 'emailSuppressions:remove'*
 *Could not find public function for 'emailSuppressions:suppress'*
+*Could not find public function for 'emailUnsubscribe:applyContactUnsubscribe'*
 *Could not find public function for 'emailUnsubscribe:applyUnsubscribe'*
 *Could not find public function for 'embedKeys:createEmbedKeyForUser'*
 *Could not find public function for 'embedKeys:touchKeyLastUsed'*

@@ -1973,6 +1973,7 @@ describe("account deletion registry is enforced, not documentation", () => {
     "proActivationPresentations", // anonymizeBilling: swept alongside billing rows
     "registrations",              // eraseEmailKeyed: verified-email keyed
     "contactMessages",            // eraseEmailKeyed: verified-email keyed
+    "batchBroadcastStamps",       // eraseEmailKeyed: verified-email keyed
   ]);
 
   const isExternal = (target: string): boolean =>
@@ -2061,5 +2062,202 @@ describe("account deletion registry is enforced, not documentation", () => {
     const entry = ACCOUNT_DELETION_REGISTRY.find((e) => e.target === "webhookEvents");
     expect(entry?.action).toBe("retain");
     expect(entry?.notes).toMatch(/before the request/i);
+  });
+});
+
+describe("account deletion — batch broadcast erasure", () => {
+  test("self-serve deletion erases batchBroadcastStamps and scrubs pending/failed batchBroadcastChunks with dispatched marker", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    await seedUser(t, USER_B);
+    const now = Date.now();
+
+    const { stampA, stampB, undispatchedChunk, dispatchedPendingChunk, failedChunk } = await t.run(
+      async (ctx) => {
+        const stampA = await ctx.db.insert("batchBroadcastStamps", {
+          campaignId: "camp_gdpr",
+          normalizedEmail: USER_A.email,
+          userId: USER_A.subject,
+          waveId: "wave_1",
+          runId: "run_1",
+          sentAt: now,
+        });
+        const stampB = await ctx.db.insert("batchBroadcastStamps", {
+          campaignId: "camp_gdpr",
+          normalizedEmail: USER_B.email,
+          userId: USER_B.subject,
+          waveId: "wave_1",
+          runId: "run_1",
+          sentAt: now,
+        });
+        const undispatchedChunk = await ctx.db.insert("batchBroadcastChunks", {
+          runId: "run_undispatched",
+          chunkIndex: 0,
+          idempotencyKey: "wm-batch:run_undispatched:0",
+          status: "pending",
+          recipients: [
+            { normalizedEmail: USER_A.email, targetType: "registration", targetId: "reg_a" },
+            { normalizedEmail: USER_B.email, targetType: "registration", targetId: "reg_b" },
+          ],
+          sentCount: 0,
+          rejectedCount: 0,
+          createdAt: now,
+        });
+        const dispatchedPendingChunk = await ctx.db.insert("batchBroadcastChunks", {
+          runId: "run_dispatched",
+          chunkIndex: 0,
+          idempotencyKey: "wm-batch:run_dispatched:0",
+          status: "pending",
+          dispatchedAt: now,
+          recipients: [
+            { normalizedEmail: USER_A.email, targetType: "user", targetId: USER_A.subject },
+            { normalizedEmail: USER_B.email, targetType: "user", targetId: USER_B.subject },
+          ],
+          sentCount: 0,
+          rejectedCount: 0,
+          createdAt: now,
+        });
+        const failedChunk = await ctx.db.insert("batchBroadcastChunks", {
+          runId: "run_failed",
+          chunkIndex: 0,
+          idempotencyKey: "wm-batch:run_failed:0",
+          status: "failed",
+          dispatchedAt: now,
+          recipients: [
+            { normalizedEmail: USER_A.email, targetType: "registration", targetId: "reg_a2" },
+            { normalizedEmail: USER_B.email, targetType: "registration", targetId: "reg_b2" },
+          ],
+          sentCount: 0,
+          rejectedCount: 0,
+          createdAt: now,
+        });
+        return { stampA, stampB, undispatchedChunk, dispatchedPendingChunk, failedChunk };
+      },
+    );
+
+    await t
+      .withIdentity(USER_A)
+      .action(api.accountDeletion.erase.requestAccountDeletion, {});
+    await drainErase(t);
+
+    expect((await deletionRow(t, USER_A.subject))?.status).toBe("complete");
+    await t.run(async (ctx) => {
+      expect(await ctx.db.get(stampA)).toBeNull();
+      expect(await ctx.db.get(stampB)).not.toBeNull();
+
+      const c1 = await ctx.db.get(undispatchedChunk);
+      expect(c1?.recipients.map((r) => r.normalizedEmail)).toEqual([USER_B.email]);
+      expect(c1?.scrubbedAfterDispatch).toBeUndefined();
+
+      const c2 = await ctx.db.get(dispatchedPendingChunk);
+      expect(c2?.recipients.map((r) => r.normalizedEmail)).toEqual([USER_B.email]);
+      expect(c2?.scrubbedAfterDispatch).toBe(true);
+
+      const c3 = await ctx.db.get(failedChunk);
+      expect(c3?.recipients.map((r) => r.normalizedEmail)).toEqual([USER_B.email]);
+      expect(c3?.scrubbedAfterDispatch).toBe(true);
+    });
+  });
+
+  test("clerk_webhook deletion without verifiedEmail still erases userId-keyed batchBroadcastStamps and batchBroadcastChunks", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    const now = Date.now();
+
+    const { userStamp, otherStamp, userChunk } = await t.run(async (ctx) => {
+      const userStamp = await ctx.db.insert("batchBroadcastStamps", {
+        campaignId: "camp_webhook",
+        normalizedEmail: USER_A.email,
+        userId: USER_A.subject,
+        waveId: "wave_webhook",
+        runId: "run_webhook",
+        sentAt: now,
+      });
+      const otherStamp = await ctx.db.insert("batchBroadcastStamps", {
+        campaignId: "camp_webhook",
+        normalizedEmail: USER_B.email,
+        userId: USER_B.subject,
+        waveId: "wave_webhook",
+        runId: "run_webhook",
+        sentAt: now,
+      });
+      const userChunk = await ctx.db.insert("batchBroadcastChunks", {
+        runId: "run_webhook_chunk",
+        chunkIndex: 0,
+        idempotencyKey: "wm-batch:run_webhook_chunk:0",
+        status: "pending",
+        dispatchedAt: now,
+        recipients: [
+          { normalizedEmail: USER_A.email, targetType: "user", targetId: USER_A.subject },
+          { normalizedEmail: USER_B.email, targetType: "user", targetId: USER_B.subject },
+        ],
+        sentCount: 0,
+        rejectedCount: 0,
+        createdAt: now,
+      });
+      return { userStamp, otherStamp, userChunk };
+    });
+
+    await t.action(internal.accountDeletion.erase.eraseConfirmedUser, {
+      userId: USER_A.subject,
+      source: "clerk_webhook",
+    });
+    await drainErase(t);
+
+    expect((await deletionRow(t, USER_A.subject))?.status).toBe("complete");
+    await t.run(async (ctx) => {
+      expect(await ctx.db.get(userStamp)).toBeNull();
+      expect(await ctx.db.get(otherStamp)).not.toBeNull();
+      const chunk = await ctx.db.get(userChunk);
+      expect(chunk?.recipients.map((r) => r.targetId)).toEqual([USER_B.subject]);
+      expect(chunk?.scrubbedAfterDispatch).toBe(true);
+    });
+  });
+
+  test("paginates across >200 failed batchBroadcastChunks and scrubs recipients beyond the first page", async () => {
+    const t = await makeT();
+    await seedUser(t, USER_A);
+    const now = Date.now();
+
+    const lateChunkId = await t.run(async (ctx) => {
+      for (let i = 0; i < 205; i++) {
+        await ctx.db.insert("batchBroadcastChunks", {
+          runId: `run_old_failed_${i}`,
+          chunkIndex: 0,
+          idempotencyKey: `wm-batch:run_old_failed_${i}:0`,
+          status: "failed",
+          recipients: [
+            { normalizedEmail: `other-${i}@example.com`, targetType: "registration", targetId: `reg_${i}` },
+          ],
+          sentCount: 0,
+          rejectedCount: 0,
+          createdAt: now + i,
+        });
+      }
+      return await ctx.db.insert("batchBroadcastChunks", {
+        runId: "run_late_failed",
+        chunkIndex: 0,
+        idempotencyKey: "wm-batch:run_late_failed:0",
+        status: "failed",
+        dispatchedAt: now + 300,
+        recipients: [
+          { normalizedEmail: USER_A.email, targetType: "registration", targetId: "reg_late_a" },
+          { normalizedEmail: USER_B.email, targetType: "registration", targetId: "reg_late_b" },
+        ],
+        sentCount: 0,
+        rejectedCount: 0,
+        createdAt: now + 300,
+      });
+    });
+
+    await t
+      .withIdentity(USER_A)
+      .action(api.accountDeletion.erase.requestAccountDeletion, {});
+    await drainErase(t);
+
+    expect((await deletionRow(t, USER_A.subject))?.status).toBe("complete");
+    const lateChunk = await t.run(async (ctx) => ctx.db.get(lateChunkId));
+    expect(lateChunk?.recipients.map((r) => r.normalizedEmail)).toEqual([USER_B.email]);
+    expect(lateChunk?.scrubbedAfterDispatch).toBe(true);
   });
 });

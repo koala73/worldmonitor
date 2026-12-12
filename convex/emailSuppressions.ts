@@ -1,7 +1,7 @@
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 
 /** The suppression row for an address, matched on its trimmed lowercase form. */
 export async function findEmailSuppression(
@@ -35,6 +35,46 @@ function shouldUpgradeSuppressionReason(
   return SUPPRESSION_SEVERITY[incoming] > SUPPRESSION_SEVERITY[existing];
 }
 
+export async function upsertEmailSuppression(
+  ctx: MutationCtx,
+  args: {
+    email: string;
+    reason: Doc<"emailSuppressions">["reason"];
+    source?: string;
+    now?: number;
+  },
+): Promise<Id<"emailSuppressions">> {
+  const normalizedEmail = args.email.trim().toLowerCase();
+  const suppressedAt = args.now ?? Date.now();
+
+  const existing = await findEmailSuppression(ctx, normalizedEmail);
+  if (existing) {
+    if (shouldUpgradeSuppressionReason(existing.reason, args.reason)) {
+      await ctx.db.patch(existing._id, {
+        reason: args.reason,
+        suppressedAt,
+        source: args.source,
+        ...(existing.reason === "unsubscribe" && existing.unsubscribedAt === undefined
+          ? { unsubscribedAt: existing.suppressedAt }
+          : {}),
+      });
+    } else if (args.reason === "unsubscribe" && existing.unsubscribedAt === undefined) {
+      // Record broadcast opt-out even when a stronger delivery block already
+      // suppresses this address, without downgrading `reason`.
+      await ctx.db.patch(existing._id, { unsubscribedAt: suppressedAt });
+    }
+    return existing._id;
+  }
+
+  return await ctx.db.insert("emailSuppressions", {
+    normalizedEmail,
+    reason: args.reason,
+    suppressedAt,
+    ...(args.reason === "unsubscribe" ? { unsubscribedAt: suppressedAt } : {}),
+    source: args.source,
+  });
+}
+
 export const suppress = internalMutation({
   args: {
     email: v.string(),
@@ -47,39 +87,7 @@ export const suppress = internalMutation({
     source: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const normalizedEmail = args.email.trim().toLowerCase();
-
-    const existing = await ctx.db
-      .query("emailSuppressions")
-      .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", normalizedEmail))
-      .first();
-
-    const now = Date.now();
-    if (existing) {
-      if (shouldUpgradeSuppressionReason(existing.reason, args.reason)) {
-        await ctx.db.patch(existing._id, {
-          reason: args.reason,
-          suppressedAt: now,
-          source: args.source,
-          ...(existing.reason === "unsubscribe" && existing.unsubscribedAt === undefined
-            ? { unsubscribedAt: existing.suppressedAt }
-            : {}),
-        });
-      } else if (args.reason === "unsubscribe" && existing.unsubscribedAt === undefined) {
-        // Record broadcast opt-out even when a stronger delivery block already
-        // suppresses this address, without downgrading `reason`.
-        await ctx.db.patch(existing._id, { unsubscribedAt: now });
-      }
-      return existing._id;
-    }
-
-    return await ctx.db.insert("emailSuppressions", {
-      normalizedEmail,
-      reason: args.reason,
-      suppressedAt: now,
-      ...(args.reason === "unsubscribe" ? { unsubscribedAt: now } : {}),
-      source: args.source,
-    });
+    return await upsertEmailSuppression(ctx, args);
   },
 });
 
