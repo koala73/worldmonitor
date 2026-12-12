@@ -43,17 +43,45 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 /**
+ * Drops comments from one line, outside string literals. CSS has only block
+ * comments, so `//` there (an unquoted `url(//cdn...)`) is code.
+ */
+function stripComments(line: string, lang: 'ts' | 'css'): string {
+  let out = '';
+  let quote = '';
+  for (let i = 0; i < line.length; i++) {
+    const ch = line.charAt(i);
+    if (quote) {
+      out += ch;
+      if (ch === '\\') out += line.charAt(++i);
+      else if (ch === quote) quote = '';
+    } else if (ch === '/' && line[i + 1] === '*') {
+      const end = line.indexOf('*/', i + 2);
+      if (end < 0) break;
+      out += ' ';
+      i = end + 1;
+    } else if (lang === 'ts' && ch === '/' && line[i + 1] === '/') {
+      break;
+    } else {
+      if (ch === "'" || ch === '"' || ch === '`') quote = ch;
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/**
  * Every z-index a line of CSS or TS sets, whatever the syntax: a declaration,
  * a style object, cssText, `el.style.zIndex = ...` (every branch of a
  * conditional) or setProperty. Reads each bare integer from the property name
  * to the end of its statement; numbers with a unit (8px, 10s) are not layers.
  */
-function zIndexValues(line: string): number[] {
+function zIndexValues(line: string, lang: 'ts' | 'css' = 'ts'): number[] {
   const values: number[] = [];
   // Comments document layers; they don't set them. A JSDoc continuation line
-  // (` * ...`) is all comment; `//` after `:` is a URL, not a comment.
+  // (` * ...`) is all comment.
   if (/^\s*\*(?!.*\{)/.test(line)) return values;
-  const code = line.replace(/\/\*.*?(\*\/|$)/g, ' ').replace(/(^|[^:])\/\/.*$/, '$1');
+  const code = stripComments(line, lang);
   for (const match of code.matchAll(/z-?index/gi)) {
     const rest = code.slice((match.index ?? 0) + match[0].length);
     const statement = rest.split(/[;}]|z-?index/i)[0] ?? '';
@@ -67,7 +95,7 @@ function appLayers(): Layer[] {
   for (const file of walk(SRC)) {
     const lines = readFileSync(file, 'utf8').split('\n');
     lines.forEach((text, i) => {
-      for (const z of zIndexValues(text)) {
+      for (const z of zIndexValues(text, file.endsWith('.css') ? 'css' : 'ts')) {
         layers.push({ file: relative(ROOT, file), line: i + 1, z });
       }
     });
@@ -112,6 +140,16 @@ describe('z-index scanner', () => {
     assert.deepEqual(zIndexValues('  z-index: 50 /* under the 11000 tooltips */;'), [50], 'block comment');
     assert.deepEqual(zIndexValues('/* z-index 11000 belongs to Clerk */'), [], 'comment-only line');
     assert.deepEqual(zIndexValues('   * z-index 11000 is the Clerk dropdown'), [], 'JSDoc continuation line');
+    assert.deepEqual(
+      zIndexValues("el.style.cssText = 'background:url(//cdn.example/a.png);z-index:20000';"),
+      [20000],
+      'protocol-relative URL inside a string',
+    );
+    assert.deepEqual(
+      zIndexValues('.hero { background: url(//cdn.example/a.png); z-index: 20000; }', 'css'),
+      [20000],
+      'unquoted protocol-relative URL in CSS',
+    );
   });
 });
 
