@@ -1572,6 +1572,14 @@ describe('crawlable corpus generator', () => {
       () => buildCiiRankingEntries(data.countries, livePulse),
       /missing US; unexpected NO/,
     );
+
+    const partialPulse = structuredClone(data.livePulse);
+    partialPulse.countries.US = { partial: true, score: null, band: '', trend: '' };
+    assert.throws(
+      () => buildCiiRankingEntries(data.countries, partialPulse),
+      /missing US; unexpected none/,
+      'a CII country without a published score fails the build, so its page never renders without a CII entry',
+    );
   });
 
   it('rejects a calendar-invalid CII observation timestamp', async () => {
