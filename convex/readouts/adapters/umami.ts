@@ -327,13 +327,19 @@ async function fetchSliceJointFilterCounts(opts: {
       };
     }
     rowsRead += record.data.length;
-    if (rowsRead >= reportedCount) {
+    if (seenEventIds.size >= reportedCount) {
       return { truncated: false };
+    }
+    if (rowsRead >= reportedCount) {
+      return {
+        truncated: true,
+        note: `umami event-data (${opts.day} ${opts.eventName}) saw ${seenEventIds.size} unique events across ${rowsRead} rows before count=${reportedCount} (page overlap or filtered rows)`,
+      };
     }
     if (page >= MAX_EVENT_DATA_PAGES) {
       return {
         truncated: true,
-        note: `umami event-data (${opts.day} ${opts.eventName}) hit ${MAX_EVENT_DATA_PAGES}-page cap (read=${rowsRead}, total=${reportedCount})`,
+        note: `umami event-data (${opts.day} ${opts.eventName}) hit ${MAX_EVENT_DATA_PAGES}-page cap (seen=${seenEventIds.size}, read=${rowsRead}, total=${reportedCount})`,
       };
     }
     page++;

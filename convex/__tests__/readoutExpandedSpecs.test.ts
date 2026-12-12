@@ -1366,6 +1366,89 @@ describe("expanded readout specs (#11556, #11507, #11508, #10455) and extended U
     expect(repeatedPageRes.coverage.truncated).toBe(true);
     expect(repeatedPageRes.coverage.notes.some((n) => n.includes("yielded 0 new events"))).toBe(true);
 
+    // Partly overlapping final page (live insert shifts page offsets so rowsRead >= count while unique seen < count)
+    // MUST mark coverage incomplete/truncated so an unread event cannot produce a false final PASS
+    const overlapDriftRes = await fetchUmamiDailyEvents({
+      windowStartMs: startMs,
+      windowEndMs: day2Ms,
+      eventNames: ["live-video-attempt-failed"],
+      jointPropertyFilters: [
+        {
+          id: "bloomberg_hls_fatal",
+          event: "live-video-attempt-failed",
+          match: { slot: "live-news/bloomberg", outcome: "hls-fatal" },
+        },
+      ],
+      username: "u",
+      password: "p",
+      now: day2Ms,
+      fetchImpl: async (url) => {
+        if (url.endsWith("/api/auth/login")) return new Response(JSON.stringify({ token: "tok" }), { status: 200 });
+        if (url.includes("/metrics?")) {
+          return new Response(JSON.stringify([{ x: "live-video-attempt-failed", y: 3 }]), { status: 200 });
+        }
+        if (url.includes("page=1")) {
+          return new Response(
+            JSON.stringify({
+              count: 3,
+              page: 1,
+              pageSize: 2,
+              data: [
+                {
+                  eventId: "ev-A",
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/sky", numberValue: null, dateValue: null, dataType: 1 },
+                    { dataKey: "outcome", stringValue: "timeout", numberValue: null, dateValue: null, dataType: 1 },
+                  ],
+                },
+                {
+                  eventId: "ev-B",
+                  eventName: "live-video-attempt-failed",
+                  eventProperties: [
+                    { dataKey: "slot", stringValue: "live-news/sky", numberValue: null, dateValue: null, dataType: 1 },
+                    { dataKey: "outcome", stringValue: "timeout", numberValue: null, dateValue: null, dataType: 1 },
+                  ],
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        // New event ev-X arrives at front; page 2 returns [ev-B (dup), ev-C] with count=4 (4 rows read, only 3 unique)
+        return new Response(
+          JSON.stringify({
+            count: 4,
+            page: 2,
+            pageSize: 2,
+            data: [
+              {
+                eventId: "ev-B",
+                eventName: "live-video-attempt-failed",
+                eventProperties: [
+                  { dataKey: "slot", stringValue: "live-news/sky", numberValue: null, dateValue: null, dataType: 1 },
+                  { dataKey: "outcome", stringValue: "timeout", numberValue: null, dateValue: null, dataType: 1 },
+                ],
+              },
+              {
+                eventId: "ev-C",
+                eventName: "live-video-attempt-failed",
+                eventProperties: [
+                  { dataKey: "slot", stringValue: "live-news/sky", numberValue: null, dateValue: null, dataType: 1 },
+                  { dataKey: "outcome", stringValue: "timeout", numberValue: null, dateValue: null, dataType: 1 },
+                ],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      },
+    });
+    expect(overlapDriftRes.error).toBeNull();
+    expect(overlapDriftRes.coverage.complete).toBe(false);
+    expect(overlapDriftRes.coverage.truncated).toBe(true);
+    expect(overlapDriftRes.coverage.notes.some((n) => n.includes("saw 3 unique events across 4 rows"))).toBe(true);
+
     // Invalid jointPropertyFilters (duplicate id or empty match) fails closed with invalid_filter
     const dupFilterRes = await fetchUmamiDailyEvents({
       windowStartMs: startMs,
