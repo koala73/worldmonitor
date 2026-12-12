@@ -82,6 +82,7 @@ const EXPOSED_HEADERS = [
   'X-WorldMonitor-Bbox-Invalid',
   'X-Military-Bbox',
   'X-Digest-Fallback-Lang',
+  'CF-Ray',
   // RFC 9745 / RFC 8594 lifecycle signals. Link rel="deprecation" is present
   // on current responses for policy discovery; Deprecation and Sunset appear
   // only when a surface is actually deprecated.

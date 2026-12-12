@@ -449,7 +449,15 @@ describe('digest coverage follows the selected browser response', () => {
   });
 
   describe('the browser fallback reports to Sentry', () => {
-    function captured(): Array<{ message: string; ctx: { level: string; tags: Record<string, string>; fingerprint: string[] } }> {
+    function captured(): Array<{
+      message: string;
+      ctx: {
+        level: string;
+        tags: Record<string, string>;
+        extra: { timeoutMs: number; cfRay?: string; retryCfRay?: string };
+        fingerprint: string[];
+      };
+    }> {
       return mocks.enqueueSentryCall.mock.calls.map(([fn]) => {
         const captureMessage = vi.fn();
         (fn as (s: unknown) => void)({ captureMessage });
@@ -532,8 +540,47 @@ describe('digest coverage follows the selected browser response', () => {
       expect(events[0]!.message).toBe('News digest fetch failed');
       expect(events[0]!.ctx.level).toBe('warning');
       expect(events[0]!.ctx.tags).toMatchObject({ 'digest.failure': 'timeout', 'digest.fallback': 'none', 'digest.retry': 'failed' });
+      expect(events[0]!.ctx.tags).toMatchObject({
+        'digest.phase': 'before-headers',
+        'digest.retry.phase': 'before-headers',
+      });
+      expect(events[0]!.ctx.extra).not.toHaveProperty('cfRay');
+      expect(events[0]!.ctx.extra).not.toHaveProperty('retryCfRay');
       expect(events[0]!.ctx.fingerprint).toEqual(['news-digest-fetch', 'timeout']);
       expect(mocks.track).not.toHaveBeenCalled();
+    });
+
+    it('keeps the phase and Ray ID of each failed attempt', async () => {
+      const { internal } = await makeLoader();
+      const interruptedBody = new ReadableStream({
+        start(controller) {
+          controller.error(new DOMException('signal timed out', 'TimeoutError'));
+        },
+      });
+      vi.mocked(globalThis.fetch)
+        .mockResolvedValueOnce(new Response(interruptedBody, {
+          headers: { 'CF-Ray': '0123456789abcdef-LHR' },
+        }))
+        .mockResolvedValueOnce(new Response('', {
+          status: 503,
+          headers: { 'CF-Ray': 'fedcba9876543210-IAD' },
+        }));
+
+      expect(await internal.tryFetchDigest()).toBeNull();
+
+      const events = captured();
+      expect(events).toHaveLength(1);
+      expect(events[0]!.ctx.tags).toMatchObject({
+        'digest.phase': 'download',
+        'digest.failure': 'timeout',
+        'digest.retry.phase': 'response',
+        'digest.retry.failure': 'http-5xx',
+      });
+      expect(events[0]!.ctx.extra).toMatchObject({
+        cfRay: '0123456789abcdef-LHR',
+        retryCfRay: 'fedcba9876543210-IAD',
+      });
+      expect(events[0]!.ctx.fingerprint).toEqual(['news-digest-fetch', 'timeout']);
     });
 
     // Sentry WORLDMONITOR-1D4: 94% of its events had news on screen. Those are
@@ -746,11 +793,19 @@ describe('digest coverage follows the selected browser response', () => {
     it('names the error behind an "other" failure so the bucket can be read', async () => {
       const { internal } = await makeLoader();
       internal.digestCacheKey = () => 'digest:current';
-      vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response('{"truncated', { status: 200 }));
+      vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response('{"truncated', {
+        headers: { 'CF-Ray': 'malformed-header-value' },
+      }));
 
       await internal.tryFetchDigest();
 
-      expect(captured()[0]!.ctx.tags).toMatchObject({ 'digest.failure': 'other', 'digest.error': 'SyntaxError' });
+      const { tags, extra } = captured()[0]!.ctx;
+      expect(tags).toMatchObject({
+        'digest.failure': 'other',
+        'digest.error': 'SyntaxError',
+        'digest.phase': 'decode',
+      });
+      expect(extra).not.toHaveProperty('cfRay');
     });
 
     it('classifies an HTTP 5xx and reports when nothing could be shown', async () => {
