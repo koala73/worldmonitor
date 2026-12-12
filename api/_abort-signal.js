@@ -4,7 +4,8 @@
  * A fetch whose signal came from AbortSignal.any kills Vercel's edge worker
  * process after enough calls, and Vercel keeps routing requests to the dead
  * worker (`connect ECONNREFUSED 127.0.0.1:<port>`, 2026-12-12 outage, #12270).
- * tests/no-abortsignal-any.test.mjs keeps AbortSignal.any out of server/ and api/.
+ * tests/no-abortsignal-any.test.mjs keeps AbortSignal.any out of every module
+ * that server/ and api/ import, including the ones under src/ and shared/.
  *
  * The returned signal aborts with the reason of whichever source aborts first.
  * Call release() once the fetch AND its body read have settled; it removes the

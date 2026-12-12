@@ -46,7 +46,7 @@ What `AbortSignal.any` does inside Vercel's sandbox is not known. Filling the JS
 
 `api/_abort-signal.js` exports `linkAbortSignals(signals)`, which returns `{ signal, release }`, and `anyAbortSignal(signals)` for call sites with no settle point. Both use an `AbortController` with `abort` listeners on each source and pass the first source's `reason` through, so a timeout still reads as `TimeoutError`. `server/_shared/redis.ts` carries a local copy because it ships in Railway images whose COPY and watch lists pin every import. The helper lives in `api/` because the desktop app ships that folder whole, while it copies only named files from `shared/`. Each Redis call releases its listeners in `finally`, after the body is read.
 
-`tests/no-abortsignal-any.test.mjs` fails on any `AbortSignal.any(` under `server/` or `api/`.
+`tests/no-abortsignal-any.test.mjs` follows every relative import from `server/` and `api/` and fails on any `AbortSignal.any(` it reaches. A folder scan was not enough: `server/` loads `src/services/orbital/archive-result.ts`, which still had the call.
 
 ## Wrong turns worth knowing
 
