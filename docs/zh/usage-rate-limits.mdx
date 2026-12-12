@@ -111,7 +111,7 @@ Free 与未登录的仪表盘用户在信息流增强上仍可使用常规的关
 |------|------|------|
 | 每个已认证用户 | **200** 次未缓存 Yahoo 历史抓取 | UTC 日 |
 
-200 次上限相当于四次完整的 50 代码 Pro 自选列表灌入。缓存命中与无效代码不消耗该额度。超出时返回 **429**，并给出到下一个 **00:00 UTC** 的 `Retry-After`。若配额存储无法证明预留成功，该路由 **失败关闭** 并返回 **503**，不会放行 Yahoo 抓取。
+200 次上限相当于四次完整的 50 代码 Pro 自选列表灌入。缓存命中不消耗该额度；凡是实际请求了 Yahoo 的调用都会消耗，包括无效代码和 Yahoo 报错。超出时返回 **429**，并给出到下一个 **00:00 UTC** 的 `Retry-After`。若配额存储无法证明预留成功，该路由 **失败关闭** 并返回 **503**，不会放行 Yahoo 抓取。
 
 ## OAuth 端点
 
@@ -138,9 +138,9 @@ Free 与未登录的仪表盘用户在信息流增强上仍可使用常规的关
 | `POST /api/skills/fetch-agentskills` | 30 | 60 秒 | 按 IP |
 | `GET /api/youtube/live` | 30 | 60 秒 | 按 IP |
 | `GET /api/reverse-geocode` | 60 | 60 秒 | 按 IP |
-| `GET /api/infrastructure/v1/reverse-geocode` | 60 | 60 秒 | 按 IP |
+| `GET /api/infrastructure/v1/reverse-geocode` | 60 | 60 秒 | 带有已标记主体的调用方按账户；其他按 IP |
 
-两个边缘处理函数（`/api/skills/fetch-agentskills`、`/api/youtube/live`）通过 `checkScopedRateLimit`/`checkRateLimit` 在处理函数内部执行其额度；`/api/reverse-geocode` 根据 `api/*.js` 约束将按 IP 额度镜像为字面常量；`/api/infrastructure/v1/reverse-geocode` 是网关 RPC，由网关通过 `checkEndpointRateLimit` 执行其按 IP 额度（Redis 故障时默认失败关闭）。共享缓存未命中后，两条 reverse-geocode 路由还会在调用 Nominatim 之前共用一个失败关闭的提供商级 Redis 桶，限速为每秒 1 个请求；缓存命中不会消耗该聚合额度。
+两个边缘处理函数（`/api/skills/fetch-agentskills`、`/api/youtube/live`）通过 `checkScopedRateLimit`/`checkRateLimit` 在处理函数内部执行其额度；`/api/reverse-geocode` 根据 `api/*.js` 约束将按 IP 额度镜像为字面常量；`/api/infrastructure/v1/reverse-geocode` 是网关 RPC，由网关通过 `checkEndpointRateLimit` 执行其额度（Redis 故障时默认失败关闭），带有已标记主体的调用方按账户计，其他按 IP 计。共享缓存未命中后，两条 reverse-geocode 路由还会在调用 Nominatim 之前共用一个失败关闭的提供商级 Redis 桶，限速为每秒 1 个请求；缓存命中不会消耗该聚合额度。在该桶之前，每个调用方每 60 秒最多消耗 10 次缓存未命中，因此单个 IP 或主体无法占满整个提供商额度。网关未解析为账户的调用方（匿名调用方、企业密钥，以及浏览器会话，因为此路由不执行会话检查）按 IP 计：两条路由共用一份额度，共用同一 IP 的调用方共享这 10 次，使用多个 IP 的客户端每个 IP 各有一份额度（IPv6 地址按 /64 分组，同一 /64 内的地址共用一份额度；IPv4 映射地址（如 `::ffff:192.0.2.1`）按其 IPv4 地址计）。通过用户 API 密钥、桌面密钥或 MCP 服务器认证的网关调用方按账户计，其所有 IP 共用一份额度，与边缘路由上的 IP 额度分开。通过 `POST /api/batch/v1/execute` 发送的查询计入发送该批次的调用方。
 
 ## 写入端点
 
@@ -158,7 +158,7 @@ Free 与未登录的仪表盘用户在信息流增强上仍可使用常规的关
 
 这些端点大多使用默认公开 API 限制。缓存头因端点而异：
 
-- `GET /api/bootstrap` — 只有显式标记的 `?...&public=1` URL 可被共享缓存。`?tier=fast&public=1` / `?tier=slow&public=1` 使用浏览器 `max-age=60` / `max-age=300` 和 CDN `s-maxage=600` / `s-maxage=7200`。单键公开 URL：on-demand 键（`?keys=<onDemandName>&public=1`）在未声明自有配置时继承 slow 配置 —— 浏览器 `max-age=300`、CDN `s-maxage=7200`；发布频率高于该缓存时长的键均声明了自有配置：`ukmtoIncidents`（浏览器 `max-age=60`，CDN `s-maxage=60`）、`gridDisruptionClock`（浏览器 `max-age=60`、CDN `s-maxage=300`）、`correlationCards`（浏览器 `max-age=60`、CDN `s-maxage=300`）、`notamAirspace`（浏览器 `max-age=60`、CDN `s-maxage=300`）、`hyperliquidFlow`（浏览器 `max-age=60`、CDN `s-maxage=300`）、`chinaDecisionSignals`（浏览器 `max-age=60`、CDN `s-maxage=900`）、`canadaRoads`（浏览器 `max-age=60`、CDN `s-maxage=900`）、`albertaRoads`（浏览器 `max-age=60`、CDN `s-maxage=900`）、`manitobaRoads`（浏览器 `max-age=60`、CDN `s-maxage=900`）、`marketCorrelationSeries`（浏览器 `max-age=60`、CDN `s-maxage=900`）、`imdCycloneMarine`（浏览器 `max-age=60`、CDN `s-maxage=900`）、`bcOpen511`（浏览器 `max-age=60`、CDN `s-maxage=1800`）、`flightDelays`（浏览器 `max-age=60`、CDN `s-maxage=1800`）、`climateNews`（浏览器 `max-age=60`、CDN `s-maxage=1800`）、`liveVideoResolved`（浏览器 `max-age=300`、CDN `s-maxage=1800`）和 `forecasts`（浏览器 `max-age=300`、CDN `s-maxage=3600`）；`?keys=weatherAlerts&public=1` 使用 `Cache-Control: public, s-maxage=600, stale-while-revalidate=120, stale-if-error=900` 并配合 fast 层 CDN 屏蔽。其余所有形态 —— 密钥认证、会话认证、未标记的 `?tier=...` URL，以及匿名 `?keys=weatherAlerts` 路径 —— 均使用 `Cache-Control: no-store` 且不发出 CDN 缓存头，因此凭据 URL 永远不会由共享缓存应答。用户 API 密钥校验还有一个故障关闭的固定 60 秒按 IP 预校验限制，最多 600 次尝试。
+- `GET /api/bootstrap` — 只有显式标记的 `?...&public=1` URL 可被共享缓存。`?tier=fast&public=1` / `?tier=slow&public=1` 使用浏览器 `max-age=60` / `max-age=300` 和 CDN `s-maxage=600` / `s-maxage=7200`。单键公开 URL：on-demand 键（`?keys=<onDemandName>&public=1`）在未声明自有配置时继承 slow 配置 —— 浏览器 `max-age=300`、CDN `s-maxage=7200`；发布频率高于该缓存时长的键均声明了自有配置：`ukmtoIncidents`（浏览器 `max-age=60`，CDN `s-maxage=60`）、`gridDisruptionClock`（浏览器 `max-age=60`、CDN `s-maxage=300`）、`correlationCards`（浏览器 `max-age=60`、CDN `s-maxage=300`）、`notamAirspace`（浏览器 `max-age=60`、CDN `s-maxage=300`）、`hyperliquidFlow`（浏览器 `max-age=60`、CDN `s-maxage=300`）、`chinaDecisionSignals`（浏览器 `max-age=60`、CDN `s-maxage=900`）、`canadaRoads`（浏览器 `max-age=60`、CDN `s-maxage=900`）、`albertaRoads`（浏览器 `max-age=60`、CDN `s-maxage=900`）、`manitobaRoads`（浏览器 `max-age=60`、CDN `s-maxage=900`）、`marketCorrelationSeries`（浏览器 `max-age=60`、CDN `s-maxage=900`）、`imdCycloneMarine`（浏览器 `max-age=60`、CDN `s-maxage=900`）、`cyberIncidents`（浏览器 `max-age=300`、CDN `s-maxage=1500`）、`bcOpen511`（浏览器 `max-age=60`、CDN `s-maxage=1800`）、`flightDelays`（浏览器 `max-age=60`、CDN `s-maxage=1800`）、`climateNews`（浏览器 `max-age=60`、CDN `s-maxage=1800`）、`liveVideoResolved`（浏览器 `max-age=300`、CDN `s-maxage=1800`）和 `forecasts`（浏览器 `max-age=300`、CDN `s-maxage=3600`）；`?keys=weatherAlerts&public=1` 使用 `Cache-Control: public, s-maxage=600, stale-while-revalidate=120, stale-if-error=900` 并配合 fast 层 CDN 屏蔽。其余所有形态 —— 密钥认证、会话认证、未标记的 `?tier=...` URL，以及匿名 `?keys=weatherAlerts` 路径 —— 均使用 `Cache-Control: no-store` 且不发出 CDN 缓存头，因此凭据 URL 永远不会由共享缓存应答。用户 API 密钥校验还有一个故障关闭的固定 60 秒按 IP 预校验限制，最多 600 次尝试。
 - `GET /api/health` — `private, no-store, max-age=0` 加上 `CDN-Cache-Control: no-store`。
 - `GET /api/version` — `public, s-maxage=300, stale-while-revalidate=60, stale-if-error=3600`。
 

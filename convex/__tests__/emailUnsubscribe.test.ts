@@ -9,8 +9,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import schema from "../schema";
 import { internal } from "../_generated/api";
 import {
+  buildContactUnsubscribeUrl,
   buildUnsubscribeUrl,
   listUnsubscribeHeaders,
+  signContactUnsubscribeToken,
   signUnsubscribeToken,
   verifyUnsubscribeToken,
 } from "../lib/emailUnsubscribe";
@@ -526,5 +528,93 @@ describe("discovery_drop unsubscribe and relay targets", () => {
     expect(afterUnsub.subscribers[0]?.emailOptedOut).toBe(true);
     expect(afterUnsub.subscribers[0]?.channels.map((c) => c.channelType)).toEqual(["webhook"]);
     expect(afterUnsub.subscribers[0]?.channels[0]?.deliveryAttempt?.sequence).toBe(1);
+  });
+});
+
+describe("v2 non-account contact unsubscribe (RFC 8058)", () => {
+  test("v2 token carries doc id and list with zero PII and rejects tampering", async () => {
+    const token = await signContactUnsubscribeToken("registration", "reg_doc_123");
+    expect(token).toMatch(/^v2\.[A-Za-z0-9_-]+\.[0-9a-f]{64}$/);
+    expect(token).not.toContain("@");
+    expect(await verifyUnsubscribeToken(token)).toEqual({
+      targetTable: "registration",
+      docId: "reg_doc_123",
+      list: "marketing",
+    });
+
+    const [version, , sig] = token!.split(".");
+    const forgedPayload = Buffer.from(
+      JSON.stringify({ t: "registration", id: "reg_other", l: "marketing" }),
+    ).toString("base64url");
+    expect(await verifyUnsubscribeToken(`${version}.${forgedPayload}.${sig}`)).toBeNull();
+  });
+
+  test("GET renders confirm page without mutating state, POST suppresses registration email without downgrading bounce", async () => {
+    const t = convexTest(schema, modules);
+    const regId = await t.run(async (ctx) =>
+      ctx.db.insert("registrations", {
+        email: "Waitlist@Acme.io",
+        normalizedEmail: "waitlist@acme.io",
+        registeredAt: 1,
+      }),
+    );
+
+    const url = (await buildContactUnsubscribeUrl("registration", regId))!;
+    expect(url).toContain("/email/unsubscribe?t=v2.");
+    expect(url).not.toContain("waitlist@acme.io");
+
+    const getRes = await t.fetch(pathOf(url), { method: "GET" });
+    expect(getRes.status).toBe(200);
+    expect(await getRes.text()).toContain("Unsubscribe");
+    expect(await t.run((ctx) => ctx.db.query("emailSuppressions").collect())).toEqual([]);
+
+    const postRes = await t.fetch(pathOf(url), {
+      method: "POST",
+      body: "List-Unsubscribe=One-Click",
+    });
+    expect(postRes.status).toBe(200);
+    const suppressions = await t.run((ctx) => ctx.db.query("emailSuppressions").collect());
+    expect(suppressions).toHaveLength(1);
+    expect(suppressions[0]).toMatchObject({
+      normalizedEmail: "waitlist@acme.io",
+      reason: "unsubscribe",
+      source: "one-click-unsubscribe:marketing:registration",
+    });
+    expect(typeof suppressions[0]?.unsubscribedAt).toBe("number");
+
+    const repeat = await t.mutation(internal.emailUnsubscribe.applyContactUnsubscribe, {
+      targetTable: "registration",
+      docId: regId,
+      list: "marketing",
+    });
+    expect(repeat).toEqual({ changed: 0 });
+
+    const bouncedRegId = await t.run(async (ctx) => {
+      await ctx.db.insert("emailSuppressions", {
+        normalizedEmail: "bounced@acme.io",
+        reason: "bounce",
+        suppressedAt: 1,
+        source: "resend-webhook:e1",
+      });
+      return ctx.db.insert("registrations", {
+        email: "bounced@acme.io",
+        normalizedEmail: "bounced@acme.io",
+        registeredAt: 1,
+      });
+    });
+    const bouncedToken = (await signContactUnsubscribeToken("registration", bouncedRegId))!;
+    const aliasPost = await t.fetch(`/email/unsubscribe?token=${encodeURIComponent(bouncedToken)}`, {
+      method: "POST",
+      body: "List-Unsubscribe=One-Click",
+    });
+    expect(aliasPost.status).toBe(200);
+    const bouncedRow = await t.run((ctx) =>
+      ctx.db
+        .query("emailSuppressions")
+        .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", "bounced@acme.io"))
+        .first(),
+    );
+    expect(bouncedRow?.reason).toBe("bounce");
+    expect(typeof bouncedRow?.unsubscribedAt).toBe("number");
   });
 });

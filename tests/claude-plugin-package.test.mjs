@@ -88,6 +88,41 @@ describe('claude-plugin bundle', () => {
     }
   });
 
+  // The directory's automated policy check refused v1.0.1 (2026-12-10) with
+  // "Files include README.md (settings, credentials, hooks, or agents)". It
+  // matches words, not meaning: a sentence saying the plugin has no hooks is
+  // refused like one that adds a hook. Web addresses may appear only in the
+  // manifest's link fields and the connector config's url.
+  const REFUSED_TEXT = [
+    [/https?:\/\/|\bwww\.|\b[a-z0-9-]+\.(?:app|com|org|net|io|ai|dev)\b/i, 'a web address'],
+    [/[\w.+-]+@[\w-]+\.[a-z]{2,}/i, 'an email address'],
+    [/\.mcp\.json|plugin\.json|settings\.json|\.env\b|CLAUDE\.md|AGENTS\.md/, 'a settings, credentials or agent file name'],
+    [/\bhooks?\b|\bcredentials?\b|\bapi[ -]key|\bsettings\b|\bpasswords?\b|\btokens?\b|\bSessionStart\b|\bPreToolUse\b/i, 'a hook, settings or credential word'],
+    [/\b(?:npm|npx|pnpm|yarn|pip|brew|curl|wget)\b|\binstall/i, 'an install step or package manager'],
+    [/(?:^|[\s(`])\/[a-z][a-z-]*\b|(?:^|\s)--[a-z]|\$\{?[A-Za-z_]|&#\d+;/m, 'a command, option, variable or character code'],
+  ];
+  const LINK_FIELDS = new Set(['homepage', 'repository', 'privacyPolicyUrl', 'termsOfServiceUrl', 'supportUrl', 'documentationUrl']);
+
+  it('prose and non-link manifest fields carry no text the directory policy check refuses', () => {
+    const manifest = JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin/plugin.json'), 'utf8'));
+    const texts = walk(PLUGIN)
+      .filter((file) => file.endsWith('.md'))
+      .map((file) => [relative(ROOT, file), readFileSync(file, 'utf8')]);
+    for (const [key, value] of Object.entries(manifest)) {
+      if (LINK_FIELDS.has(key)) continue;
+      const strings = key === 'author' ? [value.name, value.email].filter(Boolean) : [value].flat();
+      texts.push([`plugin.json ${key}`, strings.join('\n')]);
+    }
+    const offenders = [];
+    for (const [where, text] of texts) {
+      for (const [pattern, what] of REFUSED_TEXT) {
+        const hit = pattern.exec(text);
+        if (hit) offenders.push(`${where}: ${what} (${JSON.stringify(hit[0].trim())})`);
+      }
+    }
+    assert.deepEqual(offenders, []);
+  });
+
   it('has skills', () => {
     assert.ok(skillDirs.length > 0);
   });

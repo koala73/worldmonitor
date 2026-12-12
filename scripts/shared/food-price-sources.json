@@ -45,7 +45,8 @@
     "contextOnly": false,
     "maxFetchAgeDays": 3,
     "maxContentAgeDays": 7,
-    "fetchBudgetMs": 60000
+    "fetchBudgetMs": 60000,
+    "proxy": true
   },
   {
     "id": "sniim",
@@ -201,7 +202,7 @@
     "cadence": "daily",
     "contextOnly": false,
     "maxFetchAgeDays": 3,
-    "maxContentAgeDays": 14,
+    "maxContentAgeDays": 21,
     "fetchBudgetMs": 60000
   },
   {
@@ -540,5 +541,18 @@
     "maxContentAgeDays": 100,
     "fetchBudgetMs": 45000,
     "attribution": "General Authority for Statistics (GASTAT), Kingdom of Saudi Arabia, monthly average prices of goods and services, food and beverages. Official source credited under the GASTAT Use Policy; WorldMonitor tidies item labels and units. Kingdom-wide averages in SAR; some items are named brands."
+  },
+  {
+    "id": "insee",
+    "name": "INSEE monthly prices in metropolitan France",
+    "country": "France",
+    "countryCode": "FR",
+    "url": "https://bdm.insee.fr/series/sdmx/data/IPC-PM-2015?lastNObservations=1",
+    "cadence": "monthly",
+    "contextOnly": true,
+    "maxFetchAgeDays": 45,
+    "maxContentAgeDays": 100,
+    "fetchBudgetMs": 30000,
+    "attribution": "Source: Insee, IPC-PM-2015. Monthly average retail prices per kilogram in metropolitan France under the French Open Licence 2.0."
   }
 ]

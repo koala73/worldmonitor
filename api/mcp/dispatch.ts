@@ -1,5 +1,7 @@
 import { countryBriefDirectViewSchema, countryPickerViewSchema, countryRiskDirectViewSchema, normalizeCountryDirectRead } from '../../shared/country-brief-host';
 import { buildAttributionRider, mergeAttributionRider } from '../../shared/attribution-rider';
+import { ECONOMIC_CALENDAR_KEY } from '../../scripts/shared/economic-calendar-seed.mjs';
+import { projectEconomicCalendarSeed } from '../../server/worldmonitor/economic/v1/get-economic-calendar';
 import { readExistsFlags, readJsonFromUpstash, readRawJsonFromUpstash, redisPipeline } from '../_upstash-json.js';
 // @ts-expect-error — Edge-safe JS envelope mirror.
 import { unwrapEnvelope } from '../_seed-envelope.js';
@@ -15,7 +17,8 @@ import { secondsUntilUtcMidnight } from '../../server/_shared/pro-mcp-token';
 import { OPERATOR_KEY_DAILY_CEILINGS, reportHighUsageIfCrossed } from '../../server/_shared/high-usage-alarm';
 import { hashKeySync } from '../../server/_shared/usage-identity';
 import { readAccountAllowance } from './_account-allowance';
-import { applyPerMinuteLimit, getMcpBillingVerificationDenial, markMcpEligibleUserInRedis, runContextPreChecks, wwwAuthHeader } from './auth';
+import { applyPerMinuteLimit, getMcpBillingVerificationDenial, runContextPreChecks, wwwAuthHeader } from './auth';
+import { markMcpEligibleUserInRedis } from '../_mcp-eligible-user';
 import { getClientIp } from '../../server/_shared/client-ip';
 import { FeedbackRejectedError, REPORT_ISSUE_TOOL } from './registry/feedback-tools';
 import { BillingDenialError, RpcValidationError, ToolBackoffError, UpstreamHttpError } from './billing-denial';
@@ -41,6 +44,7 @@ import { pointerOnlyNewsResult } from './chatgpt-news';
 import { BILLING_PORTAL_URL } from '../../server/_shared/entitlement-coverage';
 import { MCP_UPGRADE_URL, mcpFreeUpgradeUrl } from '../../shared/mcp-attribution';
 import {
+  API_KEY_CHECKOUT_PLANS,
   checkoutProductIdForPlan,
   MCP_CHECKOUT_PLANS,
   paidAccountOmittedPlanRefusal,
@@ -165,7 +169,11 @@ async function executeCacheTool(
     ? tool._cacheKeys.filter(key => (key === 'sanctions:changes:v1') === historyMode) : selectedKeys)
     .filter(datasetScoped)
     .filter(key => !lockedKeys.includes(key));
-  const reads = cacheKeys.map((k) => settleRead((panel !== undefined || movementMode ? readRawJsonFromUpstash : readJsonFromUpstash)(k, 3_000, !isAppOwnedRedisKey(k))));
+  const reads = cacheKeys.map((key) => {
+    const needsEnvelope = panel !== undefined || movementMode || key === ECONOMIC_CALENDAR_KEY;
+    const read = needsEnvelope ? readRawJsonFromUpstash : readJsonFromUpstash;
+    return settleRead(read(key, 3_000, !isAppOwnedRedisKey(key)));
+  });
   const selectedChecks = displacementView ? tool._freshnessChecks.filter(check => viewOfKey(check.key) === selectedView) : tool._freshnessChecks;
   const freshnessChecks = (tool.name === 'get_sanctions_data'
     ? tool._freshnessChecks.filter(check => (check.key === 'seed-meta:sanctions:changes') === historyMode) : selectedChecks)
@@ -197,7 +205,6 @@ async function executeCacheTool(
     activationRead,
   ]);
   const unwrapped: Array<{ _seed: unknown; data: unknown }> = dataReads.map(r => unwrapEnvelope(r.ok ? r.value : null));
-  const results = dataReads.map((r, index) => (r.ok ? panel !== undefined ? unwrapped[index]!.data : r.value : null));
   // An unreadable seed-meta enters evaluateFreshness as null, so `stale` fails
   // closed exactly as for an unreadable activation marker; `freshnessUnknown`
   // is what tells the caller the verdict rests on a read that failed.
@@ -233,6 +240,11 @@ async function executeCacheTool(
   // still live, or MCP briefly disagrees with the health surfaces at the exact
   // instant the deadline passes. `now` stays injectable as a test seam.
   const evaluatedAt = now ?? Date.now();
+  const results = dataReads.map((read, index) => {
+    if (!read.ok) return null;
+    if (cacheKeys[index] === ECONOMIC_CALENDAR_KEY) return projectEconomicCalendarSeed(read.value, evaluatedAt);
+    return panel !== undefined ? unwrapped[index]!.data : read.value;
+  });
   const freshnessIndices = freshnessChecks.flatMap((check, index) =>
     movementMode && check.contentFreshnessActivationKey
       && activationStates.get(check.contentFreshnessActivationKey) === false
@@ -603,14 +615,18 @@ export async function dispatchToolsCall(
     : rpcError(id, -32602, message, corsHeaders, data);
   // Only a user-bound caller can call start_upgrade, so only they get a
   // checkout hint. The free allowance is upgraded as free even when a lapsed
-  // paid row still carries its old plan key. A paused owner gets none:
-  // checkout is blocked until the card is fixed.
+  // paid row still carries its old plan key — EXCEPT for `user_key` (`wm_`)
+  // callers, because `pro_monthly_mcp` has `apiAccess: false` and would lock
+  // their `wm_` key out on the next call (matching `_account-allowance.ts`).
+  // A paused owner gets none: checkout is blocked until the card is fixed.
   const pausedAfterPaymentFailure = freeAccountAllowance === true && paymentFailed === true;
   const upgradeFrom = pausedAfterPaymentFailure
     ? undefined
-    : context.kind === 'pro' || context.kind === 'user_key'
+    : context.kind === 'pro'
       ? (freeAccountAllowance ? 'free' : planKey)
-      : undefined;
+      : context.kind === 'user_key'
+        ? (freeAccountAllowance ? undefined : planKey)
+        : undefined;
   const p = body.params as { name?: string; arguments?: Record<string, unknown> } | null;
   const dedicatedPanel = !freeAccountAllowance && budget?.allowance !== 'api'
     && (context.kind === 'pro' || context.kind === 'user_key');
@@ -638,7 +654,7 @@ export async function dispatchToolsCall(
   const chatGptHost = isChatGptHost(req);
   const markEligibleIfFreeNonChatGpt = async (): Promise<void> => {
     if (chatGptHost || !freeAccountAllowance || pausedAfterPaymentFailure) return;
-    if (context.kind !== 'pro' && context.kind !== 'user_key') return;
+    if (context.kind !== 'pro') return;
     const marker = deps.markMcpEligibleUser ?? markMcpEligibleUserInRedis;
     await markEligibleWithTimeout(marker, context.userId);
   };
@@ -755,16 +771,29 @@ export async function dispatchToolsCall(
         setUsageRefusal(usage, { denialReason: 'already-subscribed', offerPlan: null, phase: 'refusal' });
         return paidAccountOmittedPlanRefusal(planKey, id, corsHeaders);
       }
-      plan = recommendedPlanFor(upgradeFrom) ?? '';
+      // Free `wm_` API-key callers need an API-access plan (pro_monthly_mcp has
+      // apiAccess: false and would lock their key out on the next request).
+      plan = context.kind === 'user_key'
+        ? 'api_starter'
+        : (recommendedPlanFor(upgradeFrom) ?? '');
     } else {
       plan = typeof upgradeArgs.plan === 'string' ? upgradeArgs.plan : '';
+    }
+    // A `wm_` key works only on an API-tier plan; every Pro plan (MCP price
+    // included) has apiAccess: false and would lock the key out after payment.
+    const allowedPlans = context.kind === 'user_key' ? API_KEY_CHECKOUT_PLANS : MCP_CHECKOUT_PLANS;
+    if (context.kind === 'user_key' && MCP_CHECKOUT_PLANS.includes(plan) && !API_KEY_CHECKOUT_PLANS.includes(plan)) {
+      return invalidArguments(
+        `Plan "${plan}" does not include wm_ API key access. Pass an API plan such as api_starter (listed in ${inputErrorsAsToolResults ? 'plans' : 'data.plans'}), or connect via OAuth to use Pro or the MCP Pro rate.`,
+        { plans: allowedPlans },
+      );
     }
     const productId = checkoutProductIdForPlan(plan);
     if (!productId) {
       return invalidArguments(
         // The tool-result payload is flat; the -32602 error nests it under data.
         `Unknown plan. Pass one of the self-serve plans listed in ${inputErrorsAsToolResults ? 'plans' : 'data.plans'}.`,
-        { plans: MCP_CHECKOUT_PLANS },
+        { plans: allowedPlans },
       );
     }
     await markEligibleIfFreeNonChatGpt();

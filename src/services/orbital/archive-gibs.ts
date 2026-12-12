@@ -125,10 +125,11 @@ export const GIBS_DAILY_MOSAICS: readonly GibsLayer[] = [
   { source: 'VIIRS NOAA-20', layer: 'VIIRS_NOAA20_CorrectedReflectance_TrueColor', matrixSet: '250m', noradId: 43013 },
 ];
 
-export const GIBS_GEOSTATIONARY: readonly GibsLayer[] = [
-  { source: 'GOES-East', layer: 'GOES-East_ABI_GeoColor', matrixSet: '1km', noradId: 60133 },
-  { source: 'GOES-West', layer: 'GOES-West_ABI_GeoColor', matrixSet: '1km', noradId: 51850 },
-  { source: 'Himawari-9', layer: 'Himawari_AHI_Band3_Red_Visible_1km', matrixSet: '1km', noradId: 41836 },
+/** `subLonDeg`: the satellite's nominal equatorial longitude, which decides what its disk can see. */
+export const GIBS_GEOSTATIONARY: readonly (GibsLayer & { subLonDeg: number })[] = [
+  { source: 'GOES-East', layer: 'GOES-East_ABI_GeoColor', matrixSet: '1km', noradId: 60133, subLonDeg: -75.2 },
+  { source: 'GOES-West', layer: 'GOES-West_ABI_GeoColor', matrixSet: '1km', noradId: 51850, subLonDeg: -137.2 },
+  { source: 'Himawari-9', layer: 'Himawari_AHI_Band3_Red_Visible_1km', matrixSet: '1km', noradId: 41836, subLonDeg: 140.7 },
 ];
 
 function periodMs(period: string): number | null {

@@ -104,6 +104,17 @@ where `<arch>` is `amd64` or `aarch64`). It also writes the matching `.zsync`
 file, and the workflow uploads it with the AppImage. The publish gate keeps a
 release in draft until both `.zsync` files are present.
 
+The repack also installs `scripts/appimage-bwrap-shim.sh` as the AppImage's
+`usr/bin/bwrap` and links `usr/bin/xdg-dbus-proxy` to `/usr/bin/xdg-dbus-proxy`.
+The bundled WebKitGTK has its `/usr` paths rewritten to `././`, so without the
+shim it cannot start a sandboxed web process. At startup the app runs that
+`bwrap` once. When it can create namespaces and `xdg-dbus-proxy` exists, the
+app sets `WEBKIT_FORCE_SANDBOX=1` and WebKit runs web content inside
+bubblewrap. Otherwise web content runs unsandboxed and `desktop.log` records
+why. If a sandboxed launch never loads a page, later launches of that version
+leave the sandbox off. Setting `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`
+turns it off by hand.
+
 Bundler targets are pinned in the Tauri config and enforced by packaging scripts:
 
 - macOS: `app,dmg`

@@ -7,7 +7,9 @@
 // dates can sit unchanged for months. The badge derivers in
 // src/shared/{pipeline,storage}-evidence.ts demote REDUCED / OFFLINE to
 // DISPUTED once evidence is older than 14 days. This module gives
-// /api/health the same clock through the runSeed content-age contract.
+// /api/health the same clock through the runSeed content-age contract. Health
+// shows that age as information only: SEED_META marks these keys
+// contentAgeInformational, because curation age is not seeder health (#12183).
 //
 // The clock is the STALEST evidence date among rows whose badge depends on
 // fresh evidence, reported as newestItemAt because that is the field health
@@ -61,7 +63,7 @@ function stalestDependentEvidence(records, needsFresh, runStartedAtMs) {
     if (!needsFresh(record?.evidence)) continue;
     const ms = Date.parse(record.evidence.lastEvidenceUpdate ?? '');
     // The derivers treat a missing or unparseable date as stale; null makes
-    // health read STALE_CONTENT for the same row.
+    // health report an unknown evidence age for the same row.
     if (Number.isNaN(ms)) return null;
     if (ms < stalest) stalest = ms;
   }

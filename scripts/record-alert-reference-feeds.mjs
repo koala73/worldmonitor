@@ -9,7 +9,8 @@
  *   node --import tsx scripts/record-alert-reference-feeds.mjs --store /tmp/reference.json   # records and runs in a local file
  *
  * Fetches every native reference feed each run and the Google News searches
- * at most once every 55 minutes (15 minutes after a 429 or 503), keeps the items
+ * at most once every 55 minutes (15 minutes after a 429 or 503), through the
+ * residential proxy in PROXY_URL when it is set, keeps the items
  * published in the last 36 hours (or undated), and folds each into shadow:alert-reference:v1:<day>
  * with what the digest's cache entry for that feed showed for it at this
  * moment. A feed's items change through the day, so the reference set can
@@ -18,6 +19,7 @@
  * See scripts/lib/alert-reference-capture.mjs.
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { rssFetchHeadersForHost } from '../api/_rss-fetch-headers.js';
 import { loadEnvFile } from './_env-file.mjs';
 import { isMainModule } from './lib/main-module.mjs';
@@ -93,6 +95,44 @@ const MAX_PIPELINE_BYTES = 800_000;
 // Google News answers a burst with 429 or 503 for every later search; more
 // requests only extend the block.
 const GOOGLE_BACKOFF_STATUSES = new Set([429, 503]);
+// Google News throttles GitHub's runner IPs: direct batches lost 6 to 10 of 24
+// hourly captures a day and left 2-4.5 hour gaps (2026-12-06..08, #11492). With
+// PROXY_URL set, searches go out through residential exits instead. A proxied
+// search takes about 2 s (tunnel plus TLS), so three workers, each on its own
+// sticky session, keep the batch well inside GOOGLE_BATCH_BUDGET_MS. A 429/503
+// moves that worker to a new session and retries; a failed tunnel falls back
+// to a direct request, and repeated tunnel failures end proxy use for the run.
+export const GOOGLE_PROXY_CONCURRENCY = 3;
+export const GOOGLE_PROXY_SESSION_RETRIES = 2;
+export const GOOGLE_PROXY_FAILURE_LIMIT = 3;
+const { parseProxyConfigForAttempt, proxyFetch } = createRequire(import.meta.url)('./_proxy-utils.cjs');
+const redactProxy = (text) => String(text ?? '').replace(/(\w+:\/\/)?[^/\s:@]+:[^/\s@]+@/g, '$1***:***@');
+
+const GOOGLE_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_GOOGLE_REDIRECTS = 3;
+
+/**
+ * One request through the proxy on sticky session `attempt`, as a Response so
+ * the caller reads it like a direct fetch. Throws when the tunnel fails.
+ * Google answers some searches with a 302 to its own canonical spelling of the
+ * query, which a direct fetch follows; the tunnel does not, so redirects that
+ * stay on news.google.com are followed here.
+ */
+export async function proxiedGoogleFetch(url, { proxy, attempt, headers, signal, timeoutMs, proxyFetchRaw = proxyFetch }) {
+  const config = parseProxyConfigForAttempt(proxy, attempt);
+  if (!config) throw new Error('invalid proxy configuration');
+  let target = url;
+  for (let hop = 0; ; hop++) {
+    const res = await proxyFetchRaw(target, config, { headers, accept: headers?.Accept, signal, timeoutMs, maxResponseBytes: MAX_FEED_BYTES });
+    const next = GOOGLE_REDIRECT_STATUSES.has(res.status) && res.location ? new URL(res.location, target) : null;
+    if (next && hop < MAX_GOOGLE_REDIRECTS && next.protocol === 'https:' && isGoogleNews(next.href)) {
+      target = next.href;
+      continue;
+    }
+    const nullBody = [204, 205, 304].includes(res.status);
+    return new Response(nullBody ? null : res.buffer, { status: res.status, headers: { 'content-type': res.contentType || 'application/xml' } });
+  }
+}
 
 const readJson = (relative) => JSON.parse(readFileSync(new URL(relative, import.meta.url), 'utf8'));
 
@@ -245,8 +285,10 @@ export function fileStore(path) {
  * starting from `googleOffset` so omitted tail searches resume on the next run.
  * After a Google 429/503 or once `googleBudgetMs` expires, remaining searches
  * are not requested; only 429/503 sets `googleBackoff`. A feed that answers
- * but yields no item is empty.
- * @returns {Promise<{results: Map<string, {items?: object[], empty?: true, error?: string}>, googleBackoff: boolean, googleBudgetExceeded: boolean, nextGoogleOffset: number}>}
+ * but yields no item is empty. With `googleProxy`, searches go through
+ * `proxyFetchImpl` (see GOOGLE_PROXY_CONCURRENCY); a 429/503 counts only once
+ * every session retry was throttled.
+ * @returns {Promise<{results: Map<string, {items?: object[], empty?: true, error?: string}>, googleBackoff: boolean, googleBudgetExceeded: boolean, nextGoogleOffset: number, googleProxied: number, googleProxyFailures: number}>}
  */
 export async function fetchFeeds(feeds, {
   now,
@@ -257,41 +299,114 @@ export async function fetchFeeds(feeds, {
   googleBudgetMs = GOOGLE_BATCH_BUDGET_MS,
   nowImpl = Date.now,
   sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  googleProxy = null,
+  proxyFetchImpl = proxiedGoogleFetch,
+  // A random first session gives each run fresh exits.
+  googleSessionBase = Math.floor(Math.random() * 10_000),
 }) {
   let googleBackoff = false;
+  let googleProxied = 0;
+  let googleProxyFailures = 0;
+  let proxyDown = !googleProxy;
+  const googleConcurrency = googleProxy ? GOOGLE_PROXY_CONCURRENCY : GOOGLE_FETCH_CONCURRENCY;
+  const sessionRotations = new Array(googleConcurrency).fill(0);
+  const sessionFor = (worker) => googleSessionBase + worker + googleConcurrency * sessionRotations[worker];
   let googleBudgetExceeded = false;
   let googleStoppedAt = null;
   const googleStopped = () => googleBackoff || googleBudgetExceeded;
+  // Parallel proxy workers can stop out of order, so the resume point is the
+  // earliest search any of them left unfinished.
+  const stopAt = (index) => { googleStoppedAt = googleStoppedAt === null ? index : Math.min(googleStoppedAt, index); };
   const googleDeadline = nowImpl() + googleBudgetMs;
   const googleFeeds = feeds.filter((f) => isGoogleNews(f.url));
   const startOffset = googleFeeds.length > 0
     ? ((Number.isInteger(googleOffset) ? googleOffset : 0) % googleFeeds.length + googleFeeds.length) % googleFeeds.length
     : 0;
   const results = new Map();
-  async function fetchOne(feed, queueIndex) {
-    const google = isGoogleNews(feed.url);
-    if (google) {
-      if (googleBackoff) return { error: GOOGLE_HELD_OFF };
+  const googleTimeout = () => Math.max(1, Math.min(FETCH_TIMEOUT_MS, googleDeadline - nowImpl()));
+  // Direct fallbacks share the runner IP, so they go one at a time with the
+  // polite gap even while the proxy workers run in parallel. A turn lasts
+  // until its body is read, and a queued turn rechecks the backoff and the
+  // batch deadline before it sends anything.
+  let directGoogleQueue = Promise.resolve();
+  let directGoogleCount = 0;
+  const directGoogle = (url, init, queueIndex) => {
+    const turn = directGoogleQueue.then(async () => {
+      if (directGoogleCount++ > 0 && googleDelayMs > 0 && !googleStopped()) await sleepImpl(googleDelayMs);
+      if (googleBackoff) {
+        stopAt(queueIndex);
+        return { heldOff: GOOGLE_HELD_OFF };
+      }
       if (googleBudgetExceeded || nowImpl() >= googleDeadline) {
         googleBudgetExceeded = true;
-        if (googleStoppedAt === null) googleStoppedAt = queueIndex;
+        stopAt(queueIndex);
+        return { heldOff: GOOGLE_BUDGET_HELD_OFF };
+      }
+      const res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(googleTimeout()) });
+      if (GOOGLE_BACKOFF_STATUSES.has(res.status)) {
+        googleBackoff = true;
+        stopAt(queueIndex + 1);
+      }
+      const body = res.ok ? await readBoundedText(res) : (await res.body?.cancel?.().catch(() => {}), null);
+      return new Response([204, 205, 304].includes(res.status) ? null : body, { status: res.status });
+    });
+    directGoogleQueue = turn.catch(() => {});
+    return turn;
+  };
+  async function googleRequest(url, init, worker, queueIndex) {
+    for (let retry = 0; !proxyDown; retry++) {
+      let res;
+      try {
+        const timeoutMs = googleTimeout();
+        res = await proxyFetchImpl(url, { proxy: googleProxy, attempt: sessionFor(worker), headers: init.headers, signal: AbortSignal.timeout(timeoutMs), timeoutMs });
+      } catch (err) {
+        if (nowImpl() >= googleDeadline) throw err;
+        googleProxyFailures++;
+        if (googleProxyFailures >= GOOGLE_PROXY_FAILURE_LIMIT) proxyDown = true;
+        console.warn(`  google proxy failed (${googleProxyFailures}${proxyDown ? ', direct for the rest of the run' : ''}): ${redactProxy(err?.message || err)}`);
+        break;
+      }
+      if (GOOGLE_BACKOFF_STATUSES.has(res.status) && retry < GOOGLE_PROXY_SESSION_RETRIES) {
+        await res.body?.cancel?.().catch(() => {});
+        sessionRotations[worker]++;
+        continue;
+      }
+      if (res.ok) googleProxied++;
+      return res;
+    }
+    // Without a proxy the single paced worker already spaces direct requests.
+    return googleProxy ? directGoogle(url, init, queueIndex) : fetchImpl(url, { ...init, signal: AbortSignal.timeout(googleTimeout()) });
+  }
+  async function fetchOne(feed, queueIndex, worker = 0) {
+    const google = isGoogleNews(feed.url);
+    if (google) {
+      if (googleBackoff) {
+        // A worker that was pacing when another hit the backoff resumes here next run.
+        stopAt(queueIndex);
+        return { error: GOOGLE_HELD_OFF };
+      }
+      if (googleBudgetExceeded || nowImpl() >= googleDeadline) {
+        googleBudgetExceeded = true;
+        stopAt(queueIndex);
         return { error: GOOGLE_BUDGET_HELD_OFF };
       }
     }
     try {
-      const timeoutMs = google ? Math.max(1, Math.min(FETCH_TIMEOUT_MS, googleDeadline - nowImpl())) : FETCH_TIMEOUT_MS;
-      const res = await fetchImpl(feed.url, {
+      const init = {
         headers: {
           ...rssFetchHeadersForHost(new URL(feed.url).hostname),
           Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
         },
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      };
+      const res = google
+        ? await googleRequest(feed.url, init, worker, queueIndex)
+        : await fetchImpl(feed.url, { ...init, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      if (res.heldOff) return { error: res.heldOff };
       if (GOOGLE_BACKOFF_STATUSES.has(res.status) && google) {
         googleBackoff = true;
         // Advance past the attempted search so one persistently failing query
         // cannot wedge the cursor and starve healthy searches.
-        if (googleStoppedAt === null) googleStoppedAt = queueIndex + 1;
+        stopAt(queueIndex + 1);
       }
       if (!res.ok) return { error: `HTTP ${res.status}` };
       const items = parseFeedItems(await readBoundedText(res), now);
@@ -302,40 +417,40 @@ export async function fetchFeeds(feeds, {
       if (google && nowImpl() >= googleDeadline) {
         googleBudgetExceeded = true;
         // Retry the interrupted search with a full timeout on the next batch.
-        if (googleStoppedAt === null) googleStoppedAt = queueIndex;
+        stopAt(queueIndex);
       }
       return { error: err?.name === 'TimeoutError' ? 'timeout' : String(err?.message || err) };
     }
   }
   const pool = async (queue, concurrency, delayMs = 0) => {
     let nextIndex = 0;
-    const worker = async () => {
+    const worker = async (workerId) => {
       for (let idx = nextIndex++; idx < queue.length; idx = nextIndex++) {
         const feed = queue[idx];
         const google = isGoogleNews(feed.url);
         if (delayMs > 0 && idx > 0 && !(google && googleStopped())) {
           if (google && nowImpl() + delayMs >= googleDeadline) {
             googleBudgetExceeded = true;
-            if (googleStoppedAt === null) googleStoppedAt = idx;
+            stopAt(idx);
           } else {
             await sleepImpl(delayMs);
           }
         }
-        results.set(feed.url, await fetchOne(feed, idx));
+        results.set(feed.url, await fetchOne(feed, idx, workerId));
       }
     };
-    await Promise.all(Array.from({ length: concurrency }, worker));
+    await Promise.all(Array.from({ length: concurrency }, (_, workerId) => worker(workerId)));
   };
   await Promise.all([
     pool(feeds.filter((f) => !isGoogleNews(f.url)), FETCH_CONCURRENCY),
-    fetchGoogle ? pool(rotateFeeds(googleFeeds, startOffset), GOOGLE_FETCH_CONCURRENCY, googleDelayMs) : null,
+    fetchGoogle ? pool(rotateFeeds(googleFeeds, startOffset), googleConcurrency, googleDelayMs) : null,
   ]);
   const nextGoogleOffset = !fetchGoogle || googleFeeds.length === 0
     ? startOffset
     : googleStoppedAt === null
       ? 0
       : (startOffset + googleStoppedAt) % googleFeeds.length;
-  return { results, googleBackoff, googleBudgetExceeded, nextGoogleOffset };
+  return { results, googleBackoff, googleBudgetExceeded, nextGoogleOffset, googleProxied, googleProxyFailures };
 }
 
 async function readDigestEntries(redis, feeds) {
@@ -411,8 +526,9 @@ async function main() {
 
   const feeds = referenceFeeds(readJson('./shared/news-catalog.json'), readJson('./shared/source-tiers.json'));
   const google = await store.claimGoogle(now);
-  const { results, googleBackoff, googleBudgetExceeded, nextGoogleOffset } = await fetchFeeds(feeds, {
-    now, fetchGoogle: google.fetch, googleOffset: google.offset,
+  const googleProxy = process.env.PROXY_URL?.trim() || null;
+  const { results, googleBackoff, googleBudgetExceeded, nextGoogleOffset, googleProxied, googleProxyFailures } = await fetchFeeds(feeds, {
+    now, fetchGoogle: google.fetch, googleOffset: google.offset, googleProxy,
   });
   // Only 429/503 throttling sets the cross-run backoff hold; budget exhaustion
   // ends only this batch and saves nextGoogleOffset for the next scheduled run.
@@ -439,11 +555,12 @@ async function main() {
     googleFetched: google.fetch, googleSkip: google.skip, googleBackoff, googleBudgetExceeded,
     googleSearches: googleSearches.length,
     googleAnswered: googleSearches.filter((feed) => !results.get(feed.url).error).length,
+    googleProxy: Boolean(googleProxy), googleProxied, googleProxyFailures,
   };
   await store.write(recordsByDay, run, removals, google.fetch ? { googleCursor: nextGoogleOffset } : {});
 
-  console.log(`feeds=${feeds.length} attempted=${attempted.length} heldOff=${results.size - attempted.length} fetched=${fetched.length} empty=${empty.length} failed=${failed.length} google=${google.fetch ? 'fetched' : `skipped:${google.skip}`} googleBackoff=${googleBackoff} googleBudgetExceeded=${googleBudgetExceeded} googleOffset=${google.offset}->${nextGoogleOffset} items=${items.length} ${Object.entries(states).map(([s, n]) => `${s}=${n}`).join(' ')}`);
-  for (const feed of failed) console.log(`  failed: ${feed.name}: ${results.get(feed.url)?.error ?? 'unknown'}`);
+  console.log(`feeds=${feeds.length} attempted=${attempted.length} heldOff=${results.size - attempted.length} fetched=${fetched.length} empty=${empty.length} failed=${failed.length} google=${google.fetch ? 'fetched' : `skipped:${google.skip}`} googleBackoff=${googleBackoff} googleBudgetExceeded=${googleBudgetExceeded} googleOffset=${google.offset}->${nextGoogleOffset} googleProxy=${googleProxy ? `${googleProxied} answered, ${googleProxyFailures} tunnel failures` : 'off'} items=${items.length} ${Object.entries(states).map(([s, n]) => `${s}=${n}`).join(' ')}`);
+  for (const feed of failed) console.log(`  failed: ${feed.name}: ${redactProxy(results.get(feed.url)?.error ?? 'unknown')}`);
 }
 
 if (isMainModule(import.meta.url, process.argv[1])) {

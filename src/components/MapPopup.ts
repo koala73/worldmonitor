@@ -15,15 +15,20 @@ import { parseLocalDate } from '@/utils/calendar-date';
 import { assessCorroboration, corroborationLabelHtml, evidenceFromItem } from '@/utils/corroboration-flag';
 import { isMobileDevice, getCSSColor } from '@/utils';
 import { TransitChart } from '@/utils/transit-chart';
-import { eventTimeFor, hasImageryRow, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
+import { eventAnchorFor, evidenceDetailFor, hasImageryRow, imagerySubtitleFor, imageryTargetFor, mountImageryRow, renderImageryRow, type EventCompareHooks } from './map-popup-imagery';
 import { mountFireMosaic, renderFireDetectionPopup, type FireDetectionPopupData } from './map-popup-fire';
 import { renderHormuzBypassPopup, type HormuzBypassPopupData } from './map-popup-hormuz';
+import { renderAllDataCenterPopup } from './map-popup-all-data-center';
+import type { DataCenterPoint } from '@/services/all-data-centers';
 import { ORBITAL_EVENT_COMPARE_EVENT, ORBITAL_EVIDENCE_EVENT, type OrbitalEventCompareDetail } from '@/services/orbital/evidence-event';
 import { HS2RingChart } from '@/utils/hs2-ring-chart';
 import type { GetChokepointStatusResponse, TransitDayCount } from '@/services/supply-chain';
 import { fetchChokepointHistory } from '@/services/supply-chain';
 import { t, getCurrentLanguageTag, getLocale } from '@/services/i18n';
+import { chipCountPrefix, datacenterAttributionKey, formatCompactChips, formatDatacenterPower, formatUsdAmount, isEpochDatacenter, isEpochFrontierDatacenter, EPOCH_GPU_CLUSTERS_URL, EPOCH_FRONTIER_DATA_CENTERS_URL, SOVEREIGN_AI_INDEX_URL } from './datacenter-popup-format';
 import type { ReservoirLevel } from '@/services/climate';
+import type { CyberIncident } from '../../shared/cyber-incidents';
+import { renderCyberIncidentPopup } from './map-popup-cyber-incident';
 import {
   RESERVOIR_PROCESSING_URL,
   RESERVOIR_ATL06_SOURCE_URL,
@@ -146,7 +151,7 @@ function fmtDelayMin(min: number | undefined): string {
 /** A news marker's popup: its title and, when known, the cluster's corroboration (#9213). */
 type NewsPopupData = Pick<NewsLocationMarker, 'title' | 'corroboration'>;
 
-export type PopupType = 'conflict' | 'hotspot' | 'earthquake' | 'weather' | 'weatherGroup' | 'base' | 'waterway' | 'apt' | 'cyberThreat' | 'nuclear' | 'economic' | 'irradiator' | 'pipeline' | 'cable' | 'cable-advisory' | 'repair-ship' | 'outage' | 'datacenter' | 'datacenterCluster' | 'ais' | 'hormuzBypass' | 'protest' | 'protestCluster' | 'flight' | 'aircraft' | 'militaryFlight' | 'militaryVessel' | 'militaryFlightCluster' | 'militaryVesselCluster' | 'natEvent' | 'port' | 'spaceport' | 'mineral' | 'startupHub' | 'cloudRegion' | 'techHQ' | 'accelerator' | 'aiLab' | 'techEvent' | 'techHQCluster' | 'techEventCluster' | 'stockExchange' | 'financialCenter' | 'centralBank' | 'commodityHub' | 'iranEvent' | 'gpsJamming' | 'radiation' | 'news' | 'crossBorder' | 'displacement' | 'storageFacility' | 'reservoirLevel' | 'fireDetection';
+export type PopupType = 'conflict' | 'hotspot' | 'earthquake' | 'weather' | 'weatherGroup' | 'base' | 'waterway' | 'apt' | 'cyberThreat' | 'cyberIncident' | 'nuclear' | 'economic' | 'irradiator' | 'pipeline' | 'cable' | 'cable-advisory' | 'repair-ship' | 'outage' | 'datacenter' | 'allDataCenter' | 'ais' | 'hormuzBypass' | 'protest' | 'protestCluster' | 'flight' | 'aircraft' | 'militaryFlight' | 'militaryVessel' | 'militaryFlightCluster' | 'militaryVesselCluster' | 'natEvent' | 'port' | 'spaceport' | 'mineral' | 'startupHub' | 'cloudRegion' | 'techHQ' | 'accelerator' | 'aiLab' | 'techEvent' | 'techHQCluster' | 'techEventCluster' | 'stockExchange' | 'financialCenter' | 'centralBank' | 'commodityHub' | 'iranEvent' | 'gpsJamming' | 'radiation' | 'news' | 'crossBorder' | 'displacement' | 'storageFacility' | 'reservoirLevel' | 'fireDetection';
 
 interface TechEventPopupData {
   id: string;
@@ -266,18 +271,6 @@ interface ProtestClusterData {
   sampled?: boolean;
 }
 
-interface DatacenterClusterData {
-  items: AIDataCenter[];
-  region: string;
-  country: string;
-  count?: number;
-  totalChips?: number;
-  totalPowerMW?: number;
-  existingCount?: number;
-  plannedCount?: number;
-  sampled?: boolean;
-}
-
 interface StorageFacilityPopupData {
   id: string;
   name: string;
@@ -286,11 +279,14 @@ interface StorageFacilityPopupData {
   country: string;
   capacityDisplay: string;
   badge: string;
+  lat?: number;
+  lon?: number;
+  cropHalfSizeKm?: number;
 }
 
 interface PopupData {
   type: PopupType;
-  data: ConflictZone | Hotspot | Earthquake | WeatherAlert | WeatherGroupPopupData | MilitaryBase | StrategicWaterway | APTGroup | CyberThreat | NuclearFacility | EconomicCenter | GammaIrradiator | Pipeline | UnderseaCable | CableAdvisory | RepairShip | InternetOutage | AIDataCenter | AisDisruptionEvent | SocialUnrestEvent | AirportDelayAlert | PositionSample | MilitaryFlight | MilitaryVessel | MilitaryFlightCluster | MilitaryVesselCluster | NaturalEvent | Port | Spaceport | CriticalMineralProject | StartupHub | CloudRegion | TechHQ | Accelerator | AIResearchLabSite | TechEventPopupData | TechHQClusterData | TechEventClusterData | ProtestClusterData | DatacenterClusterData | StockExchangePopupData | FinancialCenterPopupData | CentralBankPopupData | CommodityHubPopupData | IranEventPopupData | GpsJammingPopupData | RadiationObservation | NewsPopupData | DisplacementMarker | CrossBorderPoint | StorageFacilityPopupData | ReservoirLevel | FireDetectionPopupData;
+  data: ConflictZone | Hotspot | Earthquake | WeatherAlert | WeatherGroupPopupData | MilitaryBase | StrategicWaterway | APTGroup | CyberThreat | CyberIncident | NuclearFacility | EconomicCenter | GammaIrradiator | Pipeline | UnderseaCable | CableAdvisory | RepairShip | InternetOutage | AIDataCenter | AisDisruptionEvent | SocialUnrestEvent | AirportDelayAlert | PositionSample | MilitaryFlight | MilitaryVessel | MilitaryFlightCluster | MilitaryVesselCluster | NaturalEvent | Port | Spaceport | CriticalMineralProject | StartupHub | CloudRegion | TechHQ | Accelerator | AIResearchLabSite | TechEventPopupData | TechHQClusterData | TechEventClusterData | ProtestClusterData | StockExchangePopupData | FinancialCenterPopupData | CentralBankPopupData | CommodityHubPopupData | IranEventPopupData | GpsJammingPopupData | RadiationObservation | NewsPopupData | DisplacementMarker | CrossBorderPoint | StorageFacilityPopupData | ReservoirLevel | FireDetectionPopupData | DataCenterPoint;
   relatedNews?: NewsItem[];
   x: number;
   y: number;
@@ -323,6 +319,7 @@ function weatherSourceUrl(raw: string | undefined): URL | null {
     return null;
   }
 }
+
 
 export class MapPopup {
   private container: HTMLElement;
@@ -361,24 +358,25 @@ export class MapPopup {
     const popup = this.popup;
     if (!target || !popup) return;
     const host = popup.querySelector<HTMLElement>('.popup-body') ?? popup;
+    const subtitle = imagerySubtitleFor(data.type, data.data);
     const mountRow = (): void => {
       const holder = document.createElement('div');
-      setTrustedHtml(holder, trustedHtml(renderImageryRow(), 'static locale strings'));
+      setTrustedHtml(holder, trustedHtml(renderImageryRow(subtitle), 'imagery row markup escapes every value'));
       const row = holder.firstElementChild as HTMLElement | null;
       if (!row) return;
       host.appendChild(row);
-      const eventMs = eventTimeFor(data.type, data.data);
+      const anchor = eventAnchorFor(data.type, data.data);
       let eventCompare: EventCompareHooks | undefined;
       let unsubscribeAuth: (() => void) | null = null;
-      if (eventMs !== null) {
+      if (anchor !== null) {
         const access = hasPremiumAccess(getAuthState()) ? 'open' : 'locked';
         if (access === 'locked') trackGateHit('orbital-event-compare');
         eventCompare = {
-          eventMs,
+          anchor,
           access,
-          onOpen: (picked, anchorMs, pair) => {
+          onOpen: (picked, pickedAnchor, pair) => {
             this.hide();
-            const detail: OrbitalEventCompareDetail = { point: picked.point, eventMs: anchorMs, pair };
+            const detail: OrbitalEventCompareDetail = { point: picked.point, anchor: pickedAnchor, pair };
             window.dispatchEvent(new CustomEvent(ORBITAL_EVENT_COMPARE_EVENT, { detail }));
           },
         };
@@ -403,7 +401,7 @@ export class MapPopup {
         },
         onOpenEvidence: (picked) => {
           this.hide();
-          window.dispatchEvent(new CustomEvent(ORBITAL_EVIDENCE_EVENT, { detail: picked.point }));
+          window.dispatchEvent(new CustomEvent(ORBITAL_EVIDENCE_EVENT, { detail: evidenceDetailFor(picked) }));
         },
       });
       this.disposeImagery = () => {
@@ -1013,6 +1011,8 @@ export class MapPopup {
         return this.renderAPTPopup(data.data as APTGroup);
       case 'cyberThreat':
         return this.renderCyberThreatPopup(data.data as CyberThreat);
+      case 'cyberIncident':
+        return renderCyberIncidentPopup(data.data as CyberIncident);
       case 'nuclear':
         return this.renderNuclearPopup(data.data as NuclearFacility);
       case 'economic':
@@ -1033,8 +1033,8 @@ export class MapPopup {
         return this.renderOutagePopup(data.data as InternetOutage);
       case 'datacenter':
         return this.renderDatacenterPopup(data.data as AIDataCenter);
-      case 'datacenterCluster':
-        return this.renderDatacenterClusterPopup(data.data as DatacenterClusterData);
+      case 'allDataCenter':
+        return renderAllDataCenterPopup(data.data as DataCenterPoint);
       case 'ais':
         return this.renderAisPopup(data.data as AisDisruptionEvent);
       case 'hormuzBypass':
@@ -2931,11 +2931,6 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
       'decommissioned': t('popups.datacenter.status.decommissioned'),
     };
 
-    const formatNumber = (n: number) => {
-      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-      if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
-      return n.toString();
-    };
 
     return `
       <div class="popup-header datacenter ${dc.status}">
@@ -2948,16 +2943,22 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         <div class="popup-stats">
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.gpuChipCount')}</span>
-            <span class="stat-value">${formatNumber(dc.chipCount)}</span>
+            <span class="stat-value">${dc.chipCount != null ? formatCompactChips(dc.chipCount, chipCountPrefix(dc)) : t('popups.unknown')}</span>
           </div>
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.chipType')}</span>
             <span class="stat-value">${escapeHtml(dc.chipType || t('popups.unknown'))}</span>
           </div>
+          ${dc.chipCount == null && dc.h100Equivalent != null ? `
+          <div class="popup-stat">
+            <span class="stat-label">${t('popups.datacenter.h100Equivalent')}</span>
+            <span class="stat-value">${formatCompactChips(dc.h100Equivalent, '~')}</span>
+          </div>
+          ` : ''}
           ${dc.powerMW != null ? `
           <div class="popup-stat">
             <span class="stat-label">${t('popups.datacenter.power')}</span>
-            <span class="stat-value">${dc.powerMW.toFixed(0)} MW</span>
+            <span class="stat-value">${formatDatacenterPower(dc.powerMW)}</span>
           </div>
           ` : ''}
           ${dc.sector ? `
@@ -2969,7 +2970,7 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         </div>
         ${dc.note ? `<p class="popup-description">${escapeHtml(dc.note)}</p>` : ''}
         ${this.renderDatacenterDetails(dc)}
-        <div class="popup-attribution">${t('popups.datacenter.attribution')}</div>
+        <div class="popup-attribution">${t(datacenterAttributionKey(dc))}</div>
       </div>
     `;
   }
@@ -2987,81 +2988,25 @@ ${isFeatureAvailable('wingbitsEnrichment') ? `<div class="wingbits-live-section"
         ${dc.description ? `<p>${escapeHtml(dc.description)}</p>` : ''}
         <dl>
           ${row(label('owner'), dc.owner)}
-          ${row(t('popups.datacenter.gpuChipCount'), number(dc.chipCount))}
+          ${row(t('popups.datacenter.gpuChipCount'), dc.chipCount != null ? `${chipCountPrefix(dc)}${number(dc.chipCount)}` : unknown)}
+          ${dc.h100Equivalent != null ? row(t('popups.datacenter.h100Equivalent'), `~${number(dc.h100Equivalent)}`) : ''}
           ${row(t('popups.datacenter.chipType'), dc.chipType || unknown)}
-          ${row(label('power'), dc.powerMW != null ? `${number(dc.powerMW)} MW` : unknown)}
+          ${row(label('power'), dc.powerMW != null ? formatDatacenterPower(dc.powerMW, { precise: true }) : unknown)}
           ${row(label('powerBasis'), dc.powerBasis ? label(dc.powerBasis) : unknown)}
           ${row(label('location'), dc.locationPrecision ? label(dc.locationPrecision) : label('locationUnknown'))}
           ${row(label('firstOperationalDate'), dc.firstOperationalDate || unknown)}
           ${row(label('sourceDate'), dc.sourceDate || unknown)}
           ${row(label('metadataReviewedAt'), dc.metadataReviewedAt || unknown)}
+          ${dc.leadSponsor ? row(label('leadSponsor'), dc.leadSponsor) : ''}
+          ${dc.budgetUsd != null ? row(label('budget'), formatUsdAmount(dc.budgetUsd)) : ''}
         </dl>
         <p>${label('powerCaveat')}</p>
         <p>${label('freshness')}</p>
-        <a href="https://epoch.ai/data/gpu-clusters" target="_blank" rel="noopener noreferrer">${label('dataset')} ↗</a>
+        ${isEpochDatacenter(dc) ? `<a href="${EPOCH_GPU_CLUSTERS_URL}" target="_blank" rel="noopener noreferrer">${label('dataset')} ↗</a>` : ''}
+        ${isEpochFrontierDatacenter(dc) ? `<a href="${EPOCH_FRONTIER_DATA_CENTERS_URL}" target="_blank" rel="noopener noreferrer">${label('datasetFrontier')} ↗</a>` : ''}
+        ${dc.sovereignAiIndex ? `<a href="${SOVEREIGN_AI_INDEX_URL}" target="_blank" rel="noopener noreferrer">${label('sovereignIndex')} ↗</a>` : ''}
         ${sourceUrl ? `<a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${label('evidence')} ↗</a>` : ''}
       </details>
-    `;
-  }
-
-  private renderDatacenterClusterPopup(data: DatacenterClusterData): string {
-    const totalCount = data.count ?? data.items.length;
-    const totalChips = data.totalChips ?? data.items.reduce((sum, dc) => sum + dc.chipCount, 0);
-    const totalPower = data.totalPowerMW ?? data.items.reduce((sum, dc) => sum + (dc.powerMW || 0), 0);
-    const existingCount = data.existingCount ?? data.items.filter(dc => dc.status === 'existing').length;
-    const plannedCount = data.plannedCount ?? data.items.filter(dc => dc.status === 'planned').length;
-
-    const formatNumber = (n: number) => {
-      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
-      if (n >= 1000) return `${(n / 1000).toFixed(0)}K`;
-      return n.toString();
-    };
-
-    const dcListHtml = data.items.slice(0, 8).map(dc => `
-      <div class="cluster-item">
-        <span class="cluster-item-icon">${dc.status === 'planned' ? '🔨' : '🖥️'}</span>
-        <div class="cluster-item-info">
-          <span class="cluster-item-name">${escapeHtml(dc.name.slice(0, 40))}${dc.name.length > 40 ? '...' : ''}</span>
-          <span class="cluster-item-detail">${escapeHtml(dc.owner)} • ${formatNumber(dc.chipCount)} ${t('popups.datacenter.chips')}</span>
-        </div>
-      </div>
-    `).join('');
-
-    return `
-      <div class="popup-header datacenter cluster">
-        <span class="popup-title">🖥️ ${t('popups.datacenter.cluster.title', { count: String(totalCount) })}</span>
-        <span class="popup-badge elevated">${escapeHtml(data.region)}</span>
-        <button class="popup-close" aria-label="${t('common.close')}">×</button>
-      </div>
-      <div class="popup-body">
-        <div class="popup-subtitle">${escapeHtml(countryLabel(data.country))}</div>
-        <div class="popup-stats">
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.datacenter.cluster.totalChips')}</span>
-            <span class="stat-value">${formatNumber(totalChips)}</span>
-          </div>
-          ${totalPower > 0 ? `
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.datacenter.cluster.totalPower')}</span>
-            <span class="stat-value">${totalPower.toFixed(0)} MW</span>
-          </div>
-          ` : ''}
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.datacenter.cluster.operational')}</span>
-            <span class="stat-value">${existingCount}</span>
-          </div>
-          <div class="popup-stat">
-            <span class="stat-label">${t('popups.datacenter.cluster.planned')}</span>
-            <span class="stat-value">${plannedCount}</span>
-          </div>
-        </div>
-        <div class="cluster-list">
-          ${dcListHtml}
-        </div>
-        ${totalCount > 8 ? `<p class="popup-more">${t('popups.datacenter.cluster.moreDataCenters', { count: String(Math.max(0, totalCount - 8)) })}</p>` : ''}
-        ${data.sampled ? `<p class="popup-more">${t('popups.datacenter.cluster.sampledSites', { count: String(data.items.length) })}</p>` : ''}
-        <div class="popup-attribution">${t('popups.datacenter.attribution')}</div>
-      </div>
     `;
   }
 

@@ -11,33 +11,31 @@
  * SERIES ids — they are different namespaces):
  *   - CPI / PCE / Retail Sales: index levels → month-over-month % change
  *   - Nonfarm Payrolls: level in thousands → monthly change in K
- *   - GDP: A191RL1Q225SBEA is already the headline annualized % change
+ *   - GDP: A191RL1Q225SBEA is already the headline annualized % change. It
+ *     feeds recentPrints only; event actuals come from the BEA vintage
+ *     published on the release date (fillBeaGdpActuals).
  */
 
 export const EVENT_SERIES = {
-  CPI: { series: 'CPIAUCSL', transform: 'pct_mom', freq: 'm' },
-  'Nonfarm Payrolls': { series: 'PAYEMS', transform: 'diff_k', freq: 'm' },
-  GDP: { series: 'A191RL1Q225SBEA', transform: 'direct', freq: 'q' },
-  PCE: { series: 'PCEPI', transform: 'pct_mom', freq: 'm' },
-  'Retail Sales': { series: 'RSAFS', transform: 'pct_mom', freq: 'm' },
+  CPI: { series: 'CPIAUCSL', transform: 'pct_mom' },
+  'Nonfarm Payrolls': { series: 'PAYEMS', transform: 'diff_k' },
+  GDP: { series: 'A191RL1Q225SBEA', transform: 'direct' },
+  PCE: { series: 'PCEPI', transform: 'pct_mom' },
+  'Retail Sales': { series: 'RSAFS', transform: 'pct_mom' },
 };
 
 /**
  * #4929 external review (P1): on release day BEFORE the print lands,
  * FRED's latest observation is still the PRIOR period — filling the
- * event with it would present a stale number as today's print. The
- * observation must belong to the period the release reports: monthly
- * releases report the previous calendar month (diff == 1); quarterly
- * GDP estimates report the previous quarter (1..5 months back across
- * advance/second/third estimates).
+ * event with it would present a stale number as today's print. Monthly
+ * releases report the previous calendar month (diff == 1).
  */
-export function observationMatchesRelease(eventDateISO, obsDateISO, freq) {
+function observationMatchesRelease(eventDateISO, obsDateISO) {
   const eventDate = new Date(eventDateISO);
   const obsDate = new Date(obsDateISO);
   if (!Number.isFinite(eventDate.getTime()) || !Number.isFinite(obsDate.getTime())) return false;
   const monthDiff = (eventDate.getUTCFullYear() - obsDate.getUTCFullYear()) * 12
     + (eventDate.getUTCMonth() - obsDate.getUTCMonth());
-  if (freq === 'q') return monthDiff >= 1 && monthDiff <= 5;
   return monthDiff === 1;
 }
 
@@ -108,25 +106,22 @@ export function computePrintValues(observations, transform) {
 }
 
 /**
- * Fill actual/previous on calendar events whose print is available:
- * an event matches when its `event` name has a series mapping and its
- * date is today or earlier (the calendar window starts at today, so in
- * practice this fills print-day rows on the runs after the release).
+ * Fill actual/previous for monthly calendar releases with a matching period.
+ * GDP uses a specific BEA publication date because a quarter has multiple estimates.
  *
  * @returns {number} count of events filled.
  */
 export function fillEventActuals(events, printsByEvent, todayISO) {
   let filled = 0;
   for (const event of Array.isArray(events) ? events : []) {
-    if (event.actual) continue;
+    if (event.actual || event.event === 'GDP') continue;
     const print = printsByEvent[event.event];
     if (!print || !print.actual) continue;
     if (typeof event.date !== 'string' || event.date > todayISO) continue;
     // Stale-print guard: the observation must belong to the period THIS
     // release reports — pre-print on release day, the latest obs is the
     // prior period and must not be presented as today's number.
-    const freq = EVENT_SERIES[event.event]?.freq ?? 'm';
-    if (!observationMatchesRelease(event.date, print.obsDate, freq)) continue;
+    if (!observationMatchesRelease(event.date, print.obsDate)) continue;
     event.actual = print.actual;
     if (!event.previous && print.previous) event.previous = print.previous;
     filled++;

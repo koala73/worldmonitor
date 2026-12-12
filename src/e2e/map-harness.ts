@@ -104,6 +104,8 @@ type VisualScenario = {
   expectedDeckLayers: string[];
   expectedSelectors: string[];
   includeNewsLocation?: boolean;
+  /** Minimum data count per layer before the frame is ready, for data that loads after the first draw. */
+  minDeckLayerCounts?: Record<string, number>;
 };
 
 type VisualScenarioSummary = {
@@ -1104,20 +1106,24 @@ const VISUAL_SCENARIOS: VisualScenario[] = [
     expectedSelectors: [],
   },
   {
-    id: 'datacenters-cluster-z3',
+    id: 'datacenters-z3',
     variant: 'both',
     enabledLayers: ['datacenters'],
     camera: toCamera(datacenterLon, datacenterLat, 3.0),
-    expectedDeckLayers: ['datacenter-clusters-layer'],
+    expectedDeckLayers: ['datacenters-layer'],
     expectedSelectors: [],
+    // The general sites load at idle after the AI campuses draw; wait for them so the frame is complete.
+    minDeckLayerCounts: { 'datacenters-layer': AI_DATA_CENTERS.length + 1 },
   },
   {
-    id: 'datacenters-icons-z6',
+    id: 'datacenters-z6',
     variant: 'both',
     enabledLayers: ['datacenters'],
     camera: toCamera(datacenterLon, datacenterLat, 6.0),
     expectedDeckLayers: ['datacenters-layer'],
     expectedSelectors: [],
+    // The general sites load at idle after the AI campuses draw; wait for them so the frame is complete.
+    minDeckLayerCounts: { 'datacenters-layer': AI_DATA_CENTERS.length + 1 },
   },
   {
     id: 'protests-z5',
@@ -1912,6 +1918,12 @@ const isVisualScenarioReady = (scenarioId: string): boolean => {
 
   for (const expectedLayerId of scenario.expectedDeckLayers) {
     if ((layersById.get(expectedLayerId) ?? 0) <= 0) {
+      return false;
+    }
+  }
+
+  for (const [layerId, floor] of Object.entries(scenario.minDeckLayerCounts ?? {})) {
+    if ((layersById.get(layerId) ?? 0) < floor) {
       return false;
     }
   }

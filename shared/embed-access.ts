@@ -61,3 +61,32 @@ export function hasAccountEmbedAccess(
 ): boolean {
   return role === 'pro' || hasEmbedAccess(entitlement, now);
 }
+
+/**
+ * The header the embed frame uses to name the page that embeds it. The value
+ * is the `event.origin` of the parent's credential postMessage, which the
+ * browser sets and the embedding page cannot change.
+ */
+export const EMBED_PARENT_ORIGIN_HEADER = 'X-WorldMonitor-Embed-Origin';
+
+/**
+ * Whether an embed key may be used from `parentOrigin`.
+ *
+ * A key with no declared origins is unrestricted. Keys created before origins
+ * could be declared keep working, and so do frames that are already open and do
+ * not send the header. A key WITH declared origins fails closed when the origin
+ * is missing or is not an exact match. There are no wildcards.
+ *
+ * This stops a browser from reusing a key copied out of a partner's page HTML,
+ * because the frame reports the copier's origin. It cannot stop a custom
+ * client that sends a forged header, so it is a reuse control, not
+ * authentication.
+ */
+export function isEmbedOriginAllowed(
+  allowedOrigins: readonly string[] | undefined,
+  parentOrigin: string | null | undefined,
+): boolean {
+  if (!allowedOrigins || allowedOrigins.length === 0) return true;
+  if (!parentOrigin || parentOrigin === 'null') return false;
+  return allowedOrigins.includes(parentOrigin);
+}

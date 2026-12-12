@@ -1,0 +1,16 @@
+{
+ "recordedAt": "2026-12-11T07:54:53.379Z",
+ "note": "Replies of the live provider chain to the seeder prompt over digest-2026-12-11.json. Record again after any prompt change.",
+ "replies": [
+  {
+   "promptSha256": "b8d8eff9306f76ebdbd4e8235acba4e6f5573f64a94b5c87aa77e0519028e105",
+   "provider": "openrouter",
+   "reply": "{\"results\":[{\"i\":0,\"incidents\":[]},{\"i\":1,\"incidents\":[{\"victim\":\"Waianae Coast Comprehensive Health Center\",\"country\":\"US\",\"kind\":\"intrusion\"}]},{\"i\":2,\"incidents\":[]},{\"i\":3,\"incidents\":[]}]}"
+  },
+  {
+   "promptSha256": "a96851e3946bf4bfd74dfe3f496fbc1cbb71c81d916edd93785c7b334d84151c",
+   "provider": "openrouter",
+   "reply": "{\"results\":[{\"i\":0,\"incidents\":[{\"victim\":\"US Cyber Command\",\"country\":\"US\",\"kind\":\"intrusion\"}]},{\"i\":1,\"incidents\":[{\"victim\":null,\"country\":null,\"kind\":\"ransomware\"}]},{\"i\":2,\"incidents\":[]},{\"i\":3,\"incidents\":[]},{\"i\":4,\"incidents\":[{\"victim\":null,\"country\":\"US\",\"kind\":\"intrusion\"}]},{\"i\":5,\"incidents\":[]},{\"i\":6,\"incidents\":[{\"victim\":\"FBI\",\"country\":\"US\",\"kind\":\"breach\"}]},{\"i\":7,\"incidents\":[]},{\"i\":8,\"incidents\":[]},{\"i\":9,\"incidents\":[]},{\"i\":10,\"incidents\":[]},{\"i\":11,\"incidents\":[{\"victim\":\"Nestlé\",\"country\":\"CH\",\"kind\":\"breach\"}]},{\"i\":12,\"incidents\":[{\"victim\":null,\"country\":\"AU\",\"kind\":\"intrusion\"}]},{\"i\":13,\"incidents\":[]},{\"i\":14,\"incidents\":[{\"victim\":\"Nestlé\",\"country\":\"CH\",\"kind\":\"breach\"}]},{\"i\":15,\"incidents\":[{\"victim\":\"FBI\",\"country\":\"US\",\"kind\":\"breach\"}]},{\"i\":16,\"incidents\":[]},{\"i\":17,\"incidents\":[{\"victim\":\"Pacific Blue Cross\",\"country\":\"CA\",\"kind\":\"intrusion\"}]},{\"i\":18,\"incidents\":[]},{\"i\":19,\"incidents\":[]},{\"i\":20,\"incidents\":[]},{\"i\":21,\"incidents\":[]},{\"i\":22,\"incidents\":[{\"victim\":\"Texas Workforce Commission\",\"country\":\"US\",\"kind\":\"intrusion\"},{\"victim\":null,\"country\":\"US\",\"kind\":\"intrusion\"}]},{\"i\":23,\"incidents\":[{\"victim\":null,\"country\":\"US\",\"kind\":\"intrusion\"}]},{\"i\":24,\"incidents\":[]}]}"
+  }
+ ]
+}

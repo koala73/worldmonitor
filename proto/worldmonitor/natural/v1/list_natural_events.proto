@@ -41,6 +41,8 @@ message NaturalEvent {
   repeated string canonical_aliases = 28;
   optional int32 wind_averaging_period_minutes = 29;
   repeated CycloneAgencyObservation agency_observations = 30;
+  // Earliest geometry timestamp for multi-update events, as Unix epoch milliseconds.
+  optional int64 started_at = 31 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
 }
 
 message CycloneAgencyObservation {

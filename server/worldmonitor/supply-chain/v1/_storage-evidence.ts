@@ -3,4 +3,7 @@
 // src/shared/storage-evidence.ts so the client panel and the server RPC
 // derive identical badges from the same evidence bundles.
 
-export { deriveStoragePublicBadge as deriveStorageBadge } from '../../../../src/shared/storage-evidence';
+export {
+  deriveStoragePublicBadge as deriveStorageBadge,
+  normalizeCropHalfSizeKm,
+} from '../../../../src/shared/storage-evidence';

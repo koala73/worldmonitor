@@ -360,7 +360,10 @@ export const signUpEscapeSpec: ReadoutSpecDefinition = {
   frozenBaseline: "1,438 new accounts / 14 full UTC days (2026-11-15..2026-11-28, range 57–204/d)",
   minimumSample: "14-day window (whole UTC days >= 1 for interim rate)",
   dataSources: ["umami", "clerk"],
-  cadence: { kind: "weekly", dayOfWeek: "monday" },
+  // Daily, not weekly: a weekly Monday 02:00 run caches one snapshot that every
+  // digest until Sunday repeats, and Monday 2026-12-14 02:00 falls before the
+  // window ends at 04:21, which pushed the final verdict to 2026-12-21.
+  cadence: { kind: "daily" },
   schedule: {
     upstream: "Live Umami escape events + Clerk daily signups (fixed 14d window)",
   },

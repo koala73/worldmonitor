@@ -219,6 +219,116 @@ describe('datacenter details', () => {
     expect(details.textContent).toContain('2024-04-19');
   });
 
+  // Sovereign AI Index rows: no chip count is a real state, bounds keep their qualifier,
+  // research systems read in kW, and the popup credits the source the row came from.
+  const sovereign: AIDataCenter = {
+    id: 'sai-test', name: 'Test AI Factory', owner: 'EuroHPC JU', country: 'Spain', lat: 42.88, lon: -8.55,
+    status: 'planned', chipType: '', sovereignAiIndex: true, leadSponsor: 'Ministry of Science; EuroHPC JU',
+    budgetUsd: 97_100_000, sourceUrl: 'https://www.eurohpc-ju.europa.eu/', locationPrecision: 'site',
+  };
+
+  it('renders an index-only site without a chip count and credits CNAS, not Epoch', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: sovereign, x: 10, y: 10 });
+    const body = document.querySelector('.popup-body')!;
+    const details = body.querySelector('.datacenter-details')!;
+    expect(body.querySelector('.popup-stat .stat-value')?.textContent).toBe(en.popups.unknown);
+    expect(details.textContent).not.toMatch(/NaN|undefined/);
+    expect(details.textContent).toContain('Ministry of Science; EuroHPC JU');
+    expect(details.textContent).toContain('$97.1M');
+    const links = [...details.querySelectorAll('a')].map((a) => a.href);
+    expect(links).toContain('https://interactives.cnas.org/reports/sovereign-ai-index/');
+    expect(links).not.toContain('https://epoch.ai/data/gpu-clusters');
+    expect(body.querySelector('.popup-attribution')?.textContent).toBe(en.popups.datacenter.attributionSovereign);
+  });
+
+  it('credits both datasets on an Epoch row the index also lists', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...dc, sovereignAiIndex: true }, x: 10, y: 10 });
+    const links = [...document.querySelectorAll('.datacenter-details a')].map((a) => (a as HTMLAnchorElement).href);
+    expect(links).toEqual(expect.arrayContaining(['https://epoch.ai/data/gpu-clusters', 'https://interactives.cnas.org/reports/sovereign-ai-index/']));
+    expect(document.querySelector('.popup-attribution')?.textContent).toBe(en.popups.datacenter.attributionBoth);
+  });
+
+  // Epoch AI Frontier Data Centers campuses (`edc-*`) link and credit that dataset, not GPU Clusters.
+  const frontier: AIDataCenter = {
+    id: 'edc-test', name: 'Test Campus', owner: 'Google (speculative)', country: 'United States of America', lat: 41.03, lon: -85.05,
+    status: 'existing', chipType: 'TPU v7', powerMW: 233, powerBasis: 'estimated', locationPrecision: 'site',
+    description: 'Epoch AI estimates 173 MW of IT power in use as of November 2026.',
+  };
+
+  it('draws campus rows without a chip count on the SVG map when their H100 equivalent clears the threshold', async () => {
+    const { drawsOnSvgMap } = await import('@/components/datacenter-popup-format');
+    expect(drawsOnSvgMap({ ...frontier, h100Equivalent: 234_462 })).toBe(true);
+    expect(drawsOnSvgMap({ ...frontier, h100Equivalent: 9_000 })).toBe(false);
+    expect(drawsOnSvgMap({ ...dc, chipCount: 12_000 })).toBe(true);
+    // A reported chip count decides, even when an H100 figure would clear the bar.
+    expect(drawsOnSvgMap({ ...dc, chipCount: 4_000, h100Equivalent: 20_000 })).toBe(false);
+    expect(drawsOnSvgMap(sovereign)).toBe(false);
+  });
+
+  it('credits and links the Frontier Data Centers dataset on a campus row', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: frontier, x: 10, y: 10 });
+    const links = [...document.querySelectorAll('.datacenter-details a')].map((a) => (a as HTMLAnchorElement).href);
+    expect(links).toEqual(['https://epoch.ai/data/ai-data-centers']);
+    expect(document.querySelector('.datacenter-details')?.textContent).toContain(en.popups.datacenter.details.datasetFrontier);
+    expect(document.querySelector('.popup-attribution')?.textContent).toBe(en.popups.datacenter.attributionFrontier);
+  });
+
+  it('shows the H100-equivalent estimate a campus is drawn by, since it has no chip count', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...frontier, h100Equivalent: 234_462 }, x: 10, y: 10 });
+    const stats = [...document.querySelectorAll('.popup-stat')].map((el) => el.textContent?.replace(/\s+/g, ' ').trim());
+    expect(stats).toContain(`${en.popups.datacenter.h100Equivalent} ~234K`);
+    expect(document.querySelector('.datacenter-details')?.textContent).toContain('~234,462');
+  });
+
+  it.each([
+    ['minimum', '≥4,000'], ['maximum', '≤4,000'], ['estimated', '~4,000'], [undefined, '4,000'],
+  ] as const)('marks a %s chip count', async (chipCountBasis, shown) => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...sovereign, chipCount: 4000, chipCountBasis }, x: 10, y: 10 });
+    expect(document.querySelector('.datacenter-details')?.textContent).toContain(shown);
+  });
+
+  it.each([
+    ['minimum', 1500, '≥1K'], ['maximum', 1450, '≤2K'], ['estimated', 1500, '~2K'], [undefined, 1500, '2K'],
+    ['minimum', 1_990_000, '≥1.9M'], ['maximum', 1_910_000, '≤2.0M'],
+  ] as const)('rounds a compact %s count of %d toward its bound (%s)', async (chipCountBasis, chipCount, shown) => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...sovereign, chipCount, chipCountBasis }, x: 10, y: 10 });
+    expect(document.querySelector('.popup-stat .stat-value')?.textContent).toBe(shown);
+  });
+
+  it('shows sub-megawatt research systems in kW instead of rounding to 0 MW', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...sovereign, chipCount: 112, powerMW: 0.0366 }, x: 10, y: 10 });
+    const text = document.querySelector('.popup-body')!.textContent!;
+    expect(text).toContain('37 kW');
+    expect(text).not.toContain('0 MW');
+  });
+
+  it('keeps the stored power precision in expanded details and rounds only the summary', async () => {
+    await useLanguage('en');
+    popup.show({ type: 'datacenter', data: { ...dc, powerMW: 7.124 }, x: 10, y: 10 });
+    expect(document.querySelector('.popup-stats')?.textContent).toContain('7.1 MW');
+    expect(document.querySelector('.datacenter-details')?.textContent).toContain('7.124 MW');
+  });
+
+  it('credits each source a row comes from', async () => {
+    await useLanguage('en');
+    const attribution = (row: AIDataCenter) => {
+      popup.show({ type: 'datacenter', data: row, x: 10, y: 10 });
+      return document.querySelector('.popup-attribution')?.textContent;
+    };
+    expect(attribution(dc)).toBe(en.popups.datacenter.attribution);
+    expect(attribution({ ...dc, sovereignAiIndex: true })).toBe(en.popups.datacenter.attributionBoth);
+    expect(attribution(sovereign)).toBe(en.popups.datacenter.attributionSovereign);
+    expect(attribution(frontier)).toBe(en.popups.datacenter.attributionFrontier);
+    expect(attribution({ ...frontier, sovereignAiIndex: true })).toBe(en.popups.datacenter.attributionFrontierSovereign);
+  });
+
   it('shows missing power as unknown and preserves a zero value', async () => {
     await useLanguage('en');
     for (const powerMW of [undefined, 0]) {

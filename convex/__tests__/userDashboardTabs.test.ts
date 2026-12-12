@@ -71,7 +71,7 @@ describe("listDashboardTabs / syncDashboardTabs", () => {
     expect(await t.query(api.userPreferences.listDashboardTabs, { variant: "full" })).toBeNull();
     await expect(t.mutation(api.userPreferences.syncDashboardTabs, {
       variant: "full", expectedUserId: USER_A.subject, changes: [],
-    })).rejects.toThrow(/UNAUTHENTICATED/);
+    })).resolves.toEqual({ ok: false, reason: "UNAUTHENTICATED" });
   });
 
   test("create, compare-and-set update, delete and resurrect", async () => {

@@ -492,6 +492,75 @@ describe('tab-cloud-sync-lazy race guards', () => {
     }
   });
 
+  it('parses DEPARTED_KEY JSON array in lazy boot capture so a queue drained before chunk load still stamps the boot hash', async () => {
+    let releaseImport!: () => void;
+    const importGate = new Promise<void>((resolve) => {
+      releaseImport = resolve;
+    });
+
+    const realDriver = await vi.importActual<typeof import('@/services/tab-cloud-sync')>('@/services/tab-cloud-sync');
+    realDriver.__resetTabSyncForTests();
+    const startTabSyncSpy = vi.spyOn(realDriver, 'startTabSync').mockImplementation(() => {});
+
+    vi.doMock('@/services/tab-cloud-sync', async () => {
+      await importGate;
+      return realDriver;
+    });
+
+    const { SITE_VARIANT } = await import('@/config/variant');
+    const metaKey = `worldmonitor-tabs-sync-v1:${SITE_VARIANT}`;
+    const departedKey = `worldmonitor-tabs-departed-v1:${SITE_VARIANT}`;
+    const liveTabs = { activeTabId: 'tab-1', tabs: [makeTab('tab-1', 'A synced')] };
+
+    // A's departure exists only in DEPARTED_KEY (JSON array) when the layout mounts.
+    localStorage.setItem(departedKey, JSON.stringify(['user-a#1']));
+    localStorage.setItem(metaKey, JSON.stringify({
+      userId: 'user-a',
+      base: {},
+      tombstones: [],
+      carried: {},
+    }));
+
+    const lazy = await import('@/services/tab-cloud-sync-lazy');
+    lazy.notePageTabsLoaded(liveTabs);
+
+    // Another window drains DEPARTED_KEY before this window's driver chunk loads,
+    // recording user-a#1 in META_KEY with heldBack=['tab-1'] and no hash.
+    localStorage.removeItem(departedKey);
+    localStorage.setItem(metaKey, JSON.stringify({
+      userId: 'user-a',
+      base: {},
+      tombstones: [],
+      carried: {},
+      signedOut: true,
+      heldBack: ['tab-1'],
+      departed: ['user-a#1'],
+    }));
+
+    // Signed-out user edits tab-1, then user-b signs in (triggering chunk load).
+    const host = makeHost(() => ({ activeTabId: 'tab-1', tabs: [makeTab('tab-1', 'B edit')] }));
+    try {
+      const startPromise = lazy.startTabSyncForUser({
+        userId: 'user-b',
+        cloudSyncEnabled: true,
+        host,
+        onSyncReady: () => {},
+        onSyncDisabledOrStopped: () => {},
+        isCurrent: () => true,
+      });
+
+      releaseImport();
+      await startPromise;
+
+      const savedMeta = JSON.parse(localStorage.getItem(metaKey) ?? '{}') as {
+        heldBackHashes?: Record<string, string>;
+      };
+      expect(savedMeta.heldBackHashes?.['tab-1']).toBeTruthy();
+    } finally {
+      startTabSyncSpy.mockRestore();
+    }
+  });
+
   it('bounds a hanging tab-cloud-sync chunk load so sign-in handoff does not wait indefinitely', async () => {
     vi.useFakeTimers();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});

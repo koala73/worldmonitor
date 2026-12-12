@@ -132,8 +132,8 @@
       "lengthKm": 4107,
       "inService": 1999,
       "startPoint": {
-        "lat": 66.52,
-        "lon": 66.6
+        "lat": 68.0158,
+        "lon": 65.1348
       },
       "endPoint": {
         "lat": 52.27,
@@ -209,12 +209,12 @@
       "lengthKm": 3000,
       "inService": 2019,
       "startPoint": {
-        "lat": 62.45,
-        "lon": 129.73
+        "lat": 55.365,
+        "lon": 106.1441
       },
       "endPoint": {
-        "lat": 49.58,
-        "lon": 127.52
+        "lat": 50.3116,
+        "lon": 127.3921
       },
       "evidence": {
         "physicalState": "flowing",
@@ -371,8 +371,8 @@
         "lon": 62.5
       },
       "endPoint": {
-        "lat": 42.88,
-        "lon": 80.2
+        "lat": 44.0688,
+        "lon": 80.4413
       },
       "evidence": {
         "physicalState": "flowing",
@@ -397,8 +397,8 @@
       "lengthKm": 1166,
       "inService": 2006,
       "startPoint": {
-        "lat": 64.82,
-        "lon": 6.7
+        "lat": 62.8516,
+        "lon": 6.9458
       },
       "endPoint": {
         "lat": 53.71,
@@ -457,8 +457,8 @@
       "lengthKm": 658,
       "inService": 1999,
       "startPoint": {
-        "lat": 58.85,
-        "lon": 2.07
+        "lat": 59.2734,
+        "lon": 5.5214
       },
       "endPoint": {
         "lat": 53.5,
@@ -517,8 +517,8 @@
       "lengthKm": 814,
       "inService": 1993,
       "startPoint": {
-        "lat": 60.62,
-        "lon": 3.33
+        "lat": 58.3645,
+        "lon": 1.9144
       },
       "endPoint": {
         "lat": 51.33,
@@ -609,8 +609,8 @@
       "lengthKm": 2475,
       "inService": 1983,
       "startPoint": {
-        "lat": 31.67,
-        "lon": 5.02
+        "lat": 32.9453,
+        "lon": 3.2394
       },
       "endPoint": {
         "lat": 37.63,
@@ -675,8 +675,8 @@
       "lengthKm": 1620,
       "inService": 1996,
       "startPoint": {
-        "lat": 32.13,
-        "lon": -0.67
+        "lat": 32.9313,
+        "lon": 3.2477
       },
       "endPoint": {
         "lat": 36.15,
@@ -742,27 +742,24 @@
       "lengthKm": 1200,
       "inService": 2003,
       "startPoint": {
-        "lat": 31.33,
-        "lon": 32.28
+        "lat": 31.1435,
+        "lon": 33.8887
       },
       "endPoint": {
         "lat": 34.27,
         "lon": 35.67
       },
       "evidence": {
-        "physicalState": "offline",
+        "physicalState": "reduced",
         "physicalStateSource": "press",
-        "operatorStatement": null,
-        "commercialState": "suspended",
-        "sanctionRefs": [
-          {
-            "authority": "US",
-            "listId": "Caesar Act (Syria)",
-            "date": "2020-06-17",
-            "url": "https://www.congress.gov/bill/116th-congress/house-bill/31"
-          }
-        ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "operatorStatement": {
+          "text": "Lebanon Gas and Oil reported on 22 November 2026 that actual Jordanian gas deliveries stand at about one million cubic metres per day against the four million in the original agreement, and that starting deliveries to Lebanon in the second quarter of 2027 remains a target.",
+          "url": "https://lebanongasoil.com/two-million-cubic-metres-of-gas-daily-for-lebanon-could-jordan-revive-the-arab-energy-corridor/",
+          "date": "2026-11-22"
+        },
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "lastEvidenceUpdate": "2026-11-22T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.85
       }
@@ -816,8 +813,8 @@
       "lengthKm": 7378,
       "inService": 2014,
       "startPoint": {
-        "lat": 42.95,
-        "lon": 80.35
+        "lat": 44.2114,
+        "lon": 80.4098
       },
       "endPoint": {
         "lat": 26.08,
@@ -887,12 +884,16 @@
         "lon": -1.27
       },
       "evidence": {
-        "physicalState": "reduced",
+        "physicalState": "flowing",
         "physicalStateSource": "press",
-        "operatorStatement": "Chronic feedgas shortages from Nigerian domestic demand + recurring vandalism of Escravos-Lagos feeder have kept WAGP throughput intermittent since 2012 per GhanaWeb / Reuters coverage and operator WAPCo status notices.",
+        "operatorStatement": {
+          "text": "WAPCo Managing Director Abiodun Bodunrin said on 16 June 2026 that 2025 was the pipeline's best year since 2011 (+20% deliveries) and Q1 2026 throughput averaged 257,000 MMBtu/d with peaks near 315,000 MMBtu/d.",
+          "url": "https://www.ghanaweb.com/GhanaHomePage/business/WAPCo-signals-new-phase-for-regional-energy-integration-2039322",
+          "date": "2026-06-16"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-06-16T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.78
       }
@@ -1081,10 +1082,14 @@
         "lon": 47.8
       },
       "evidence": {
-        "physicalState": "reduced",
+        "physicalState": "offline",
         "physicalStateSource": "press",
-        "operatorStatement": null,
-        "commercialState": "under_contract",
+        "operatorStatement": {
+          "text": "Iraqi News reported on 8 December 2026, citing Iraqi Electricity Ministry sources, that Iran abruptly halted gas supplies to Iraq amid winter domestic demand after flows had already fallen to about 10 MMcm/d.",
+          "url": "https://www.iraqinews.com/iraq/iran-abruptly-suspends-gas-supplies-to-iraq/",
+          "date": "2026-12-08"
+        },
+        "commercialState": "suspended",
         "sanctionRefs": [
           {
             "authority": "US",
@@ -1093,7 +1098,7 @@
             "url": "https://home.treasury.gov/policy-issues/financial-sanctions/sanctions-programs-and-country-information/iran-sanctions"
           }
         ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-08T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.78
       }
@@ -1123,10 +1128,14 @@
       "evidence": {
         "physicalState": "reduced",
         "physicalStateSource": "press",
-        "operatorStatement": "Gazprom terminated Turkmen imports in 2016 over price dispute; limited 2019+ reactivation at well below nameplate per Reuters and TASS coverage.",
+        "operatorStatement": {
+          "text": "AK&M reported on 8 December 2026, citing Gazprom, that Russia and Kazakhstan reviewed reverse-mode Russian gas transit to Uzbekistan via the Central Asia-Center system; traditional northbound Turkmen exports ceased in mid-2024, leaving overall utilization far below nameplate.",
+          "url": "https://www.akm.ru/eng/news/russia-and-kazakhstan-discussed-the-development-of-cooperation-in-the-gas-industry/",
+          "date": "2026-12-08"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-08T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.75
       }
@@ -1149,8 +1158,8 @@
         "lon": 50.25
       },
       "endPoint": {
-        "lat": 39.9,
-        "lon": 41.27
+        "lat": 41.5837,
+        "lon": 42.8108
       },
       "evidence": {
         "physicalState": "flowing",
@@ -1175,8 +1184,8 @@
       "lengthKm": 4200,
       "inService": 2004,
       "startPoint": {
-        "lat": 39.47,
-        "lon": 84.98
+        "lat": 41.4754,
+        "lon": 84.2161
       },
       "endPoint": {
         "lat": 31.23,
@@ -1205,8 +1214,8 @@
       "lengthKm": 8700,
       "inService": 2011,
       "startPoint": {
-        "lat": 45.13,
-        "lon": 82.57
+        "lat": 44.2117,
+        "lon": 80.39
       },
       "endPoint": {
         "lat": 22.95,
@@ -1244,11 +1253,15 @@
       },
       "evidence": {
         "physicalState": "reduced",
-        "physicalStateSource": "press",
-        "operatorStatement": "Bolivian upstream output declining since 2018; YPFB-CIESA exports fell from 22 MMcm/d to <14 MMcm/d by 2023 per IEA Gas Market Report + BNamericas coverage.",
+        "physicalStateSource": "operator",
+        "operatorStatement": {
+          "text": "Regular Bolivian gas exports to Argentina ended in September 2024; YPFB reported on 7 December 2026 that nine transit contracts running October 2026 to April 2027 move Argentine gas north through Bolivia to Brazil at a projected 1.3-2.0 MMcm/d, well below historical nameplate capacity.",
+          "url": "https://www.ypfb.gob.bo/pagina-notas-de-prensa",
+          "date": "2026-12-07"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-07T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.78
       }
@@ -1276,9 +1289,9 @@
         "physicalState": "offline",
         "physicalStateSource": "press",
         "operatorStatement": {
-          "text": "Exports halted 2015; both sides have floated restarts but no flows recorded in recent GIE / industry data.",
-          "url": "https://www.tgi.com.co/",
-          "date": "2015-08-01"
+          "text": "Latin Times reported on 8 December 2026 that Ecopetrol and PDVSA completed a joint diagnostic of the Antonio Ricaurte pipeline, which has been out of service since 2015, while no U.S. OFAC license has been granted to resume flows.",
+          "url": "https://www.latintimes.com/ecopetrol-pdvsa-diagnostico-gasoducto-antonio-ricaurte-602392",
+          "date": "2026-12-08"
         },
         "commercialState": "suspended",
         "sanctionRefs": [
@@ -1289,7 +1302,7 @@
             "url": "https://home.treasury.gov/policy-issues/financial-sanctions/sanctions-programs-and-country-information/venezuela-related-sanctions"
           }
         ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-08T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.85
       }
@@ -1894,12 +1907,12 @@
       "lengthKm": 865,
       "inService": 2004,
       "startPoint": {
-        "lat": -22.93,
-        "lon": 31.33
+        "lat": -21.802,
+        "lon": 34.9111
       },
       "endPoint": {
-        "lat": -26.2,
-        "lon": 28.02
+        "lat": -26.5625,
+        "lon": 29.1446
       },
       "evidence": {
         "physicalState": "flowing",
@@ -1932,12 +1945,16 @@
         "lon": 3.37
       },
       "evidence": {
-        "physicalState": "reduced",
+        "physicalState": "flowing",
         "physicalStateSource": "press",
-        "operatorStatement": "Regular pipeline vandalism and NNPC/Chevron force-majeure declarations (2020-2024) per NNPC press releases + Reuters Lagos coverage.",
+        "operatorStatement": {
+          "text": "The Guardian Nigeria reported on 21 January 2026, citing Nigeria's Decade of Gas Office, that the Escravos-Lagos Pipeline System recorded over 90% availability in 2025 following NNPC Ltd's December 2025 restoration to full operations.",
+          "url": "https://guardian.ng/energy/decade-of-gas-gains-traction-with-higher-output-investments/",
+          "date": "2026-01-21"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-01-21T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.75
       }
@@ -2014,8 +2031,8 @@
       "lengthKm": 656,
       "inService": 2001,
       "startPoint": {
-        "lat": 3.67,
-        "lon": 108.32
+        "lat": 5.2275,
+        "lon": 105.5915
       },
       "endPoint": {
         "lat": 1.31,
@@ -2118,10 +2135,14 @@
       "evidence": {
         "physicalState": "reduced",
         "physicalStateSource": "press",
-        "operatorStatement": "Direct Nord Stream 1 continuation; flows reduced to zero post-Sep-2022 sabotage per OPAL operator notice + BBC coverage.",
+        "operatorStatement": {
+          "text": "Berliner Zeitung reported on 25 November 2026 that about 400 km of the OPAL and JAGAL lines have been unavailable for natural-gas transport since December 2025, after GASCADE switched those sections to hydrogen.",
+          "url": "https://www.berliner-zeitung.de/article/400-kilometer-erdgasleitung-weggefallen-reicht-das-netz-in-ostdeutschland-bei-extremkaelte-10631458",
+          "date": "2026-11-25"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-11-25T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.8
       }
@@ -2146,23 +2167,16 @@
         "lon": 14.03
       },
       "evidence": {
-        "physicalState": "offline",
-        "physicalStateSource": "press",
+        "physicalState": "flowing",
+        "physicalStateSource": "operator",
         "operatorStatement": {
-          "text": "Built to carry Nord Stream 2 volumes into Central/Southern Europe; never reached commercial operation after NS2 certification was halted (Feb 2022) and NS2 was damaged (Sep 2022). Pipeline physically complete but dormant.",
-          "url": "https://www.eugal.de/en/",
-          "date": "2022-02-22"
+          "text": "EUGAL has operated commercially since April 2021 and links Mukran LNG via OAL/Lubmin to the German-Czech border; GASCADE reported non-zero physical exit flow at VIP Brandov on every gas day from 24 November to 7 December 2026 (67,609,320 kWh/d on 7 December 2026).",
+          "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=DE-TSO-0001&pointKey=ITP-00537&directionKey=exit&from=2026-11-24&to=2026-12-08&periodType=day&indicator=Physical%20Flow&limit=-1",
+          "date": "2026-12-07"
         },
-        "commercialState": "suspended",
-        "sanctionRefs": [
-          {
-            "authority": "EU",
-            "listId": "2022/1269 (energy sanctions package 8)",
-            "date": "2022-10-06",
-            "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32022R1269"
-          }
-        ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "commercialState": "under_contract",
+        "sanctionRefs": [],
+        "lastEvidenceUpdate": "2026-12-07T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.88
       }
@@ -2218,8 +2232,12 @@
       },
       "evidence": {
         "physicalState": "reduced",
-        "physicalStateSource": "press",
-        "operatorStatement": null,
+        "physicalStateSource": "operator",
+        "operatorStatement": {
+          "text": "TAG GmbH reported Austria-to-Italy physical exit flows at Arnoldstein/Tarvisio ranging from 0.0 to 329.0 GWh/d across gas days 24 November to 8 December 2026 (averaging 126.5 GWh/d, ~11% of its 41 bcm/yr design capacity, with 84.1 GWh/d on 8 December 2026).",
+          "url": "https://transparency.entsog.eu/api/v1/operationaldatas?operatorKey=AT-TSO-0003&pointKey=ITP-00040&directionKey=exit&from=2026-11-24&to=2026-12-08&periodType=day&indicator=Physical%20Flow&limit=-1",
+          "date": "2026-12-08"
+        },
         "commercialState": "under_contract",
         "sanctionRefs": [
           {
@@ -2229,7 +2247,7 @@
             "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32022R1269"
           }
         ],
-        "lastEvidenceUpdate": "2026-04-22T00:00:00Z",
+        "lastEvidenceUpdate": "2026-12-08T00:00:00Z",
         "classifierVersion": "v1",
         "classifierConfidence": 0.82
       }
@@ -2397,12 +2415,12 @@
       "lengthKm": 340,
       "inService": 1999,
       "startPoint": {
-        "lat": 53.87,
-        "lon": 14.27
+        "lat": 52.5277,
+        "lon": 13.8605
       },
       "endPoint": {
-        "lat": 51.87,
-        "lon": 10.57
+        "lat": 50.9036,
+        "lon": 12.1468
       },
       "evidence": {
         "physicalState": "flowing",
@@ -2427,12 +2445,12 @@
       "lengthKm": 216,
       "inService": 2021,
       "startPoint": {
-        "lat": 51.33,
-        "lon": 3.2
+        "lat": 50.7255,
+        "lon": 6.1148
       },
       "endPoint": {
-        "lat": 50.33,
-        "lon": 7.57
+        "lat": 52.0434,
+        "lon": 7.1195
       },
       "evidence": {
         "physicalState": "flowing",

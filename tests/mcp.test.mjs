@@ -13,6 +13,8 @@ import {
 } from './helpers/mcp-pro-deps.mjs';
 import { buildOfficialChinaMacroFixture } from './helpers/china-macro-fixture.mjs';
 import { TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { executeTool } from '../api/mcp/dispatch.ts';
+import { buildEnvelope } from '../scripts/_seed-envelope-source.mjs';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { documentedOutputSchema } from './helpers/mcp-output-schema.mjs';
 
@@ -1536,6 +1538,39 @@ describe('api/mcp.ts — PRO MCP Server', () => {
       const out = await callTool('get_energy_intelligence', { dataset: ['eia-petroleum'] });
       assert.equal(out.data['eia-petroleum'].brent.stale, stale, now);
       t.mock.restoreAll();
+    }
+  });
+
+  it('get_economic_data serves only publication-confirmed GDP actuals', async () => {
+    const tool = TOOL_REGISTRY.find(({ name }) => name === 'get_economic_data');
+    const releaseAt = Date.parse('2026-12-23T13:30:00Z');
+    const gdp = {
+      event: 'GDP', country: 'US', date: '2026-12-23', releaseAt,
+      actual: '4.6', previous: '2.4', estimate: '', unit: '%', impact: 'high',
+    };
+    const cpi = { ...gdp, event: 'CPI' };
+    const recentPrints = [{ event: 'GDP', actual: '4.3' }];
+    const calendar = { events: [gdp, cpi], recentPrints };
+    process.env.UPSTASH_REDIS_REST_URL = 'https://calendar-redis.invalid';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'calendar-fixture';
+
+    for (const [sourceVersion, now, confirmed, state = 'OK'] of [
+      ['fred-v1', releaseAt - 1, false],
+      ['fred-v1', releaseAt, false],
+      ['fred-bea-gdp-v1', releaseAt - 1, false],
+      ['fred-bea-gdp-v1', releaseAt, true],
+      // A failed tick's envelope cannot confirm the release it was written after.
+      ['fred-bea-gdp-v1', releaseAt, false, 'ERROR'],
+    ]) {
+      const seed = buildEnvelope({
+        sourceVersion, data: calendar, fetchedAt: releaseAt, state, schemaVersion: 1, recordCount: 2,
+      });
+      mockCacheKeys({ 'economic:econ-calendar:v1': seed });
+      const result = await executeTool(tool, { dataset: ['econ-calendar'] }, now);
+      assert.deepEqual(result.data['econ-calendar'], {
+        events: [confirmed ? gdp : { ...gdp, actual: '', previous: '' }, cpi],
+        recentPrints,
+      }, sourceVersion + ' ' + state + ' at ' + now);
     }
   });
 
@@ -4975,7 +5010,13 @@ describe('get_sanctions_data screening contract', () => {
     assert.equal(result.entities[0].matched_text, 'Northern Star');
     assert.equal(tool._postFilter(structuredClone(data), { screen: 'IMO 1234567' }).entities[0].score, 100);
     assert.deepEqual(tool._postFilter(structuredClone(data), { query: 'Northern Star', country: 'RU' }).entities, []);
-    assert.deepEqual(tool._postFilter(structuredClone(data), {}).entities, index);
+    assert.deepEqual(tool._postFilter(structuredClone(data), {}).entities, [
+      { ...index[0], authorities: ['US'] },
+      { ...index[1], authorities: ['CA'] },
+    ]);
+    assert.deepEqual(tool._postFilter(structuredClone(data), { authority: 'CA' }).entities, [
+      { ...index[1], authorities: ['CA'] },
+    ]);
   });
   it('serves scored aliases through the subscribed MCP transport using only seeded reads', async t => {
     const previousEnv = { ...process.env };
@@ -5026,7 +5067,13 @@ describe('get_sanctions_data screening contract', () => {
     const partialEnvelope = JSON.parse(partialBody.result.content[0].text);
     assert.equal(partialEnvelope.stale, true);
     assert.equal(partialEnvelope.data.entities[0].matched_on, 'alias');
-    const invalid = await mcpHandler(proReq('POST', callBody('get_sanctions_data', { screen: 'x' }, 101)), deps);
+    // A miss served from retained rows is degraded, not an error, and still stale here.
+    cache['seed-meta:sanctions:entities'].sourceState = 'degraded';
+    const retained = await mcpHandler(proReq('POST', callBody('get_sanctions_data', {
+      screen: 'Northern Star', min_score: 100,
+    }, 102)), deps);
+    assert.equal(JSON.parse((await retained.json()).result.content[0].text).stale, true);
+    const invalid =await mcpHandler(proReq('POST', callBody('get_sanctions_data', { screen: 'x' }, 101)), deps);
     assert.equal((await invalid.json()).error.code, -32602);
   });
   it('screens US Consolidated Screening List rows and filters them by the unspecified type', () => {
@@ -5067,7 +5114,7 @@ describe('get_sanctions_data change feed contract', () => {
   });
   it('filters events before the cap, sorts newest first and preserves coverage gaps', () => {
     const result = tool._postFilter(data(), { changes_since_days: 7, country: 'RU', entity_type: 'vessel', query: 'Northern', limit: 1 });
-    assert.deepEqual(result.changes.events, [event]);
+    assert.deepEqual(result.changes.events, [{ ...event, authority: 'US' }]);
     assert.deepEqual(result.changes.gaps, log.gaps);
     assert.equal(result.changes.truncatedBefore, log.truncatedBefore);
     assert.equal(result.changes.sourceFetchedAt, undefined);
@@ -5104,7 +5151,7 @@ describe('get_sanctions_data change feed contract', () => {
     const csl = { ...event, list: 'CSL-EL', id: 'CSL-EL:ab12', name: 'Acme Electronics', et: 'unspecified', cc: ['CN'], pr: [],
       notice: '90 FR 14032', url: 'https://www.bis.gov/regulations/ear/744' };
     const result = tool._postFilter({ changes: { ...log, events: [...log.events, csl] } }, { changes_since_days: 7, entity_type: 'unspecified' });
-    assert.deepEqual(result.changes.events, [csl]);
+    assert.deepEqual(result.changes.events, [{ ...csl, authority: 'US' }]);
     const props = tool.outputSchema.properties.data.properties.changes.properties.events.items.properties;
     assert.equal(props.notice.type, 'string');
     assert.equal(props.url.type, 'string');
@@ -5113,7 +5160,7 @@ describe('get_sanctions_data change feed contract', () => {
     const cachedAt = now - 6 * 3600000;
     const older = { ...event, at: now - 7 * 86400000 - 3600000 };
     const result = tool._postFilter({ changes: { ...log, fetchedAt: cachedAt, events: [older] } }, { changes_since_days: 7 });
-    assert.deepEqual(result.changes.events, [older]);
+    assert.deepEqual(result.changes.events, [{ ...older, authority: 'US' }]);
   });
   it('serves changes and validates arguments through the subscribed MCP transport', async t => {
     const previousEnv = { ...process.env };

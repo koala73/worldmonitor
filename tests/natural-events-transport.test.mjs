@@ -79,6 +79,38 @@ function mockTransportClock(t) {
   });
 }
 
+test('GDACS tropical cyclones publish as fresh when response headers take 80 seconds', { timeout: 10_000 }, async t => {
+  mockTransportClock(t);
+  const cyclone = {
+    type: 'Feature', geometry: { type: 'Point', coordinates: [10, -20] },
+    properties: { eventtype: 'TC', eventid: 8, alertlevel: 'Orange', name: 'Cyclone', fromdate: new Date(NOW).toISOString() },
+  };
+  const transport = fixture((source, _attempt, { signal }) => {
+    if (source !== 'gdacs:TC') return;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(Response.json({ type: 'FeatureCollection', features: [cyclone] }));
+      }, 80_000);
+      function onAbort() {
+        clearTimeout(timer);
+        reject(signal.reason);
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+  });
+  const pending = run(transport);
+  for (let elapsed = 0; elapsed < 80_000; elapsed += 10_000) {
+    t.mock.timers.tick(10_000);
+    await new Promise(setImmediate);
+  }
+  const result = await pending;
+  const { sourceHealth } = naturalEventsAfterPublish(result).freshnessMetaPatch;
+  assert.equal(sourceHealth['gdacs:TC'].status, 'ok');
+  assert.ok(result.events.some(item => item.id === 'gdacs-TC-8'));
+  assert.equal(transport.calls.get('gdacs:TC'), 1);
+});
+
 test('late EONET headers leave progressing body time within the shared budget', { timeout: 10_000 }, async t => {
   mockTransportClock(t);
   const body = new TextEncoder().encode(JSON.stringify({ events: [event] }));
@@ -472,7 +504,7 @@ test('elapsed request time reduces the next timeout within the shared deadline',
 });
 
 test('native fetch covers header and body stalls and exhausts within the source deadline', { timeout: 10_000 }, async t => {
-  compressTime(t);
+  compressTime(t, 20);
   let eonetRequests = 0;
   let tcRequests = 0;
   const server = createServer((req, res) => {
@@ -503,7 +535,9 @@ test('native fetch covers header and body stalls and exhausts within the source 
   assert.equal(transport.calls.get('gdacs:FL'), 1);
   assert.ok(result.events.some(item => item.id === event.id));
   assert.deepEqual(naturalEventsAfterPublish(result).freshnessMetaPatch.failedSources, ['gdacs:TC']);
-  assert.ok(elapsed >= 29_000, `elapsed ${elapsed}ms`);
+  // The stalled first attempt spends its 100 s; the retry gets only what is
+  // left of the 110 s budget, so the type stays bounded.
+  assert.ok(elapsed >= 99_000 && elapsed < 115_000, `elapsed ${elapsed}ms`);
 });
 
 // GDACS's DR (2.9 MB) and TC (0.8 MB) feeds routinely take 17-32 s end to

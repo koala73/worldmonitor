@@ -509,7 +509,7 @@ const WIRING = [
   ['scripts/seed-energy-intelligence.mjs', 'afterPublish: energyIntelAfterPublish'],
   ['scripts/seed-cross-strait-activity.mjs', 'afterPublish: crossStraitHistoryAfterPublish'],
   ['scripts/seed-unrest-events.mjs', 'afterPublish: unrestHistoryAfterPublish'],
-  ['scripts/seed-cyber-threats.mjs', 'afterPublish: cyberHistoryAfterPublish'],
+  ['scripts/seed-cyber-threats.mjs', 'afterPublish: withHistoryAfterPublish(cyberThreatsAfterPublish, cyberHistoryAfterPublish)'],
   ['scripts/seed-portwatch-disruptions.mjs', 'afterPublish: portwatchHistoryAfterPublish'],
   ['scripts/seed-earthquakes.mjs', 'afterPublish: withHistoryAfterPublish(earthquakesAfterPublish, earthquakeHistoryAfterPublish)'],
   ['scripts/seed-natural-events.mjs', 'afterPublish: withHistoryAfterPublish(naturalEventsAfterPublish, naturalEventHistoryAfterPublish)'],

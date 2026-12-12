@@ -1,5 +1,9 @@
 import { CountrySectionError } from '@/services/country-brief-error';
+import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
+import { t } from '@/services/i18n';
+import { pipelineEndpointImageryTargets, pipelineStationImageryTargets } from '@/services/orbital/energy-imagery';
 import { Panel } from './Panel';
+import { syncDrawerImageryRows, type DrawerImageryMount } from './map-popup-imagery';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import { iso2ToCountryName } from '@/utils/country-codes';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
@@ -18,6 +22,7 @@ import {
   pickNewerClassifierVersion,
   pickNewerIsoTimestamp,
 } from '@/shared/pipeline-evidence';
+import { excludeWholePipelineDuplicates } from '@/shared/pipeline-duplicates';
 import {
   ensurePipelineRegistriesHydrated,
   getCachedPipelineRegistries,
@@ -159,10 +164,12 @@ function buildBootstrapResponse(
   const pipelines: PipelineEntry[] = [];
   for (const reg of [gas, oil]) {
     if (!reg?.pipelines) continue;
+    const projected: PipelineEntry[] = [];
     for (const raw of Object.values(reg.pipelines)) {
-      const projected = projectRawPipeline(raw);
-      if (projected) pipelines.push(projected);
+      const p = projectRawPipeline(raw);
+      if (p) projected.push(p);
     }
+    pipelines.push(...excludeWholePipelineDuplicates(projected));
   }
   if (pipelines.length === 0) return null;
   // Gas + oil seeders cron independently now — mixed-version / mixed-
@@ -179,6 +186,8 @@ function buildBootstrapResponse(
 export class PipelineStatusPanel extends Panel {
   private data: ListPipelinesResponse | null = null;
   private selectedId: string | null = null;
+  private selectedClickPoint: { lat: number; lon: number } | null = null;
+  private detailRequestSeq = 0;
   private detail: GetPipelineDetailResponse | null = null;
   private detailLoading = false;
   private detailError: string | null = null;
@@ -186,11 +195,16 @@ export class PipelineStatusPanel extends Panel {
   // alongside getPipelineDetail. undefined = not yet fetched;
   // empty array = fetched and no events on file.
   private detailEvents: EnergyDisruptionEntry[] | null | undefined = undefined;
+  private imageryMount: DrawerImageryMount | null = null;
   private usedHydrationPaint = false;
   private openDetailHandler = (ev: Event): void => {
-    const id = (ev as CustomEvent<{ pipelineId?: string }>).detail?.pipelineId;
+    const detail = (ev as CustomEvent<{ pipelineId?: string; clickPoint?: { lat: number; lon: number } }>).detail;
+    const id = detail?.pipelineId;
     if (!id || !this.element?.isConnected) return;
-    void this.loadDetail(id);
+    const pt = detail?.clickPoint;
+    const clickPoint = pt && Number.isFinite(pt.lat) && Number.isFinite(pt.lon) ? { lat: pt.lat, lon: pt.lon } : null;
+    if (clickPoint) void this.loadDetail(id, clickPoint);
+    else void this.loadDetail(id);
   };
 
   constructor(private readonly detailSource?: Pick<ReturnType<typeof getSupplyChainClient>, 'getPipelineDetail' | 'listEnergyDisruptions'>) {
@@ -227,6 +241,8 @@ export class PipelineStatusPanel extends Panel {
   };
 
   public destroy(): void {
+    this.imageryMount?.dispose();
+    this.imageryMount = null;
     if (!this.detailSource && typeof window !== 'undefined') {
       window.removeEventListener('energy:open-pipeline-detail', this.openDetailHandler);
     }
@@ -258,6 +274,7 @@ export class PipelineStatusPanel extends Panel {
       const hydrated = gas && oil ? buildBootstrapResponse(gas, oil) : null;
       if (hydrated) {
         const apply = (): void => {
+          if (this.signal.aborted) return;
           this.data = hydrated;
           this.render();
         };
@@ -282,10 +299,13 @@ export class PipelineStatusPanel extends Panel {
         this.usedHydrationPaint = true;
       }
       const applyLive = (): void => {
+        if (this.signal.aborted) return;
         // upstreamUnavailable with rows means partial coverage (one of gas/oil
         // missing). Match ChokepointStripPanel: keep useful data and warn in
         // render(). Still refuse to cache a one-sided response above.
         if (shouldErrorOnPipelineLiveResponse(live)) {
+          this.imageryMount?.dispose();
+          this.imageryMount = null;
           this.showError('Pipeline registry unavailable', () => void this.fetchData());
           return;
         }
@@ -300,6 +320,9 @@ export class PipelineStatusPanel extends Panel {
     } catch (err) {
       if (this.isAbortError(err)) return;
       const applyError = (): void => {
+        if (this.signal.aborted) return;
+        this.imageryMount?.dispose();
+        this.imageryMount = null;
         this.showError('Pipeline registry error', () => void this.fetchData());
       };
       if (!this.element?.isConnected) {
@@ -323,32 +346,34 @@ export class PipelineStatusPanel extends Panel {
     await this.presentDetail({ ...data, pipelines }, id);
   }
 
-  private async loadDetail(pipelineId: string): Promise<void> {
+  private async loadDetail(pipelineId: string, clickPoint: { lat: number; lon: number } | null = null): Promise<void> {
+    const seq = ++this.detailRequestSeq;
     this.selectedId = pipelineId;
+    this.selectedClickPoint = clickPoint;
     this.detailLoading = true;
     this.detailError = null;
     this.detailEvents = undefined;
+    this.content.scrollTop = 0;
     this.render();
     try {
       const timeline = (this.detailSource ?? getSupplyChainClient()).listEnergyDisruptions({ assetId: pipelineId, assetType: 'pipeline', ongoingOnly: false }).catch(() => undefined);
       const d = await (this.detailSource ?? getSupplyChainClient()).getPipelineDetail({ pipelineId });
-      if (!this.element?.isConnected || this.selectedId !== pipelineId) return;
+      if (this.signal.aborted || !this.element?.isConnected || this.detailRequestSeq !== seq) return;
       this.detail = d;
       this.detailLoading = false;
       this.render();
       void timeline.then(events => {
-        if (!this.element?.isConnected || this.selectedId !== pipelineId) return;
+        if (this.signal.aborted || !this.element?.isConnected || this.detailRequestSeq !== seq) return;
         this.detailEvents = events && !events.upstreamUnavailable ? events.events : null;
         this.render();
       });
     } catch (error) {
-      if (!this.element?.isConnected) return;
+      if (this.signal.aborted || !this.element?.isConnected) return;
       // Mirror the same stale-response guard the success path uses: if the
-      // user has already clicked a different pipeline while this one was
-      // in flight, the newer request owns detailLoading / detail state.
-      // Without this guard, a failed A + in-flight B briefly shows
-      // "unavailable" for B's drawer even though B is still loading.
-      if (this.selectedId !== pipelineId) return;
+      // user has already clicked a different pipeline (or another point on
+      // the same pipeline) while this request was in flight, the newer
+      // request owns detailLoading / detail state.
+      if (this.detailRequestSeq !== seq) return;
       this.detailLoading = false;
       this.detail = null;
       this.detailError = error instanceof CountrySectionError ? error.message : null;
@@ -357,10 +382,45 @@ export class PipelineStatusPanel extends Panel {
   }
 
   private closeDetail(): void {
+    this.detailRequestSeq++;
+    this.imageryMount?.dispose();
+    this.imageryMount = null;
     this.selectedId = null;
+    this.selectedClickPoint = null;
     this.detail = null;
     this.detailEvents = undefined;
     this.render();
+  }
+
+  private syncEndpointImagery(): void {
+    if (this.signal.aborted) {
+      this.imageryMount?.dispose();
+      this.imageryMount = null;
+      return;
+    }
+    const p = !this.detailLoading ? this.detail?.pipeline : null;
+    const endpoints = ORBITAL_WATCH_ENABLED && p ? pipelineEndpointImageryTargets(p) : [];
+    const stations = ORBITAL_WATCH_ENABLED && p ? pipelineStationImageryTargets(p.id, this.selectedClickPoint) : [];
+    const slot = this.content.querySelector<HTMLElement>('[data-orbital-endpoints-slot]');
+    const keyParts = [
+      ...endpoints.map((e) => `${e.role}@${e.target.point.lat},${e.target.point.lon}`),
+      ...stations.map((s) => `station:${s.id}@${s.target.point.lat},${s.target.point.lon}`),
+    ];
+    const key = p && keyParts.length > 0 ? `${p.id}:${keyParts.join('|')}` : null;
+    const items = [
+      ...endpoints.map((endpoint) => {
+        const roleLabel = t(endpoint.role === 'start' ? 'orbitalWatch.popup.startTerminal' : 'orbitalWatch.popup.endTerminal');
+        const place = endpoint.country ? iso2ToCountryName(endpoint.country) : '';
+        const subtitle = [roleLabel, place].filter(Boolean).join(' · ');
+        return { target: endpoint.target, subtitle };
+      }),
+      ...stations.map((station) => {
+        const place = station.country ? iso2ToCountryName(station.country) : '';
+        const subtitle = [station.name, place].filter(Boolean).join(' · ');
+        return { target: station.target, subtitle };
+      }),
+    ];
+    this.imageryMount = syncDrawerImageryRows(this.imageryMount, slot, key, items);
   }
 
   private renderDisruptionTimeline(): string {
@@ -415,6 +475,7 @@ export class PipelineStatusPanel extends Panel {
       classifierVersion: this.data.classifierVersion,
       creditName: 'Global Energy Monitor (CC-BY 4.0)',
       creditUrl: 'https://globalenergymonitor.org/',
+      extraCredits: [{ name: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' }],
     });
 
     const drawer = this.selectedId ? this.renderDrawer() : '';
@@ -475,8 +536,9 @@ export class PipelineStatusPanel extends Panel {
         .pp-ev-item a:hover { text-decoration: underline; }
       </style>
     `, 'legacy Panel.setContent() migration');
-    if (this.detailSource) this.setSafeContentImmediate(html);
-    else this.setSafeContent(html);
+    const afterUpdate = () => this.syncEndpointImagery();
+    if (this.detailSource) this.setSafeContentImmediate(html, afterUpdate);
+    else this.setSafeContent(html, afterUpdate);
   }
 
   private renderRow(p: PipelineEntry): string {
@@ -534,6 +596,16 @@ export class PipelineStatusPanel extends Panel {
     const transit = p.transitCountries.length > 0
       ? ` via ${p.transitCountries.map(c => escapeHtml(iso2ToCountryName(c))).join(', ')}`
       : '';
+    const stationTargets = ORBITAL_WATCH_ENABLED ? pipelineStationImageryTargets(p.id) : [];
+    const hasImagery = ORBITAL_WATCH_ENABLED
+      && (pipelineEndpointImageryTargets(p).length > 0 || stationTargets.length > 0);
+    const hasOsmStations = stationTargets.some((s) => s.locationSource === 'openstreetmap');
+    const stationAttribution = hasOsmStations
+      ? '<div class="pp-ev-item pp-sub" data-station-osm-credit>Station coordinates © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL 1.0)</div>'
+      : '';
+    const imagerySlot = hasImagery
+      ? `<div data-orbital-endpoints-slot></div>${stationAttribution}`
+      : '';
 
     return `
       <div class="pp-drawer">
@@ -547,6 +619,7 @@ export class PipelineStatusPanel extends Panel {
           <div class="pp-kv-key">Length</div>     <div>${p.lengthKm > 0 ? `${p.lengthKm.toLocaleString()} km` : '—'}</div>
           <div class="pp-kv-key">In service</div> <div>${p.inService > 0 ? escapeHtml(String(p.inService)) : '—'}</div>
         </div>
+        ${imagerySlot}
         <div class="pp-evidence">
           <div class="pp-sub" style="margin-bottom:6px">Evidence</div>
           <div class="pp-ev-item">

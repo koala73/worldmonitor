@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package worldmonitor.infrastructure.v1;
+
+import "sebuf/http/annotations.proto";
+
+// ListInternetConnectivityRequest specifies filters for IODA country reachability.
+message ListInternetConnectivityRequest {
+  // Optional ISO 3166-1 alpha-2 country code filter.
+  string country = 1 [(sebuf.http.query) = {name: "country"}];
+}
+
+// ConnectivitySignal is one IODA datasource scored against its 28-day median.
+message ConnectivitySignal {
+  // Band: normal, degraded, outage, blackout or unknown.
+  string band = 1;
+  // Median of the newest three readings divided by the 28-day median. Zero when unknown;
+  // a blackout can also score near zero, so read band first.
+  double ratio = 2;
+  // Time of the newest reading, as Unix epoch milliseconds. Zero when none.
+  int64 latest_at = 3 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+  // Why the band is unknown: no-series, bad-timebase, too-few-points, stale, zero-baseline
+  // or fetch-failed. Empty otherwise.
+  string reason = 4;
+}
+
+// CountryConnectivity is one watchlist country's IODA reachability.
+message CountryConnectivity {
+  // ISO 3166-1 alpha-2 country code.
+  string country_code = 1;
+  // Country display name.
+  string country_name = 2;
+  // The worse of the two datasource bands; unknown when neither was measured.
+  string band = 3;
+  // Active probing: share of /24 blocks that answer pings.
+  ConnectivitySignal active_probing = 4;
+  // BGP: share of /24 blocks announced in global routing.
+  ConnectivitySignal bgp = 5;
+}
+
+// ListInternetConnectivityResponse contains IODA reachability for watchlist countries.
+message ListInternetConnectivityResponse {
+  // Watchlist countries, including those IODA could not measure.
+  repeated CountryConnectivity countries = 1;
+  // When the seeder last published, as Unix epoch milliseconds. Zero when IODA data has never been published.
+  int64 fetched_at = 2 [(sebuf.http.int64_encoding) = INT64_ENCODING_NUMBER];
+}

@@ -119,6 +119,27 @@ describe('feed cache background refresh', () => {
     assert.deepEqual(cachedEntry().validators, { etag: '"v1"', lastModified: 'Sat, 17 Oct 2026 10:00:00 GMT' });
   });
 
+  it('a not-modified renewal keeps the parse, not the labels a build wrote on its items (#12282)', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    install(() => new Response(null, { status: 304 }));
+    const fetchedAt = Date.now() - 10 * 60_000;
+    seed(await parsed(['Pożar rurociągu wodorowego'], { parsedAt: fetchedAt, fetchedAt, validators: { etag: '"v1"' } }));
+    const origin = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === FEED.url) await gate;
+      return origin(input, init);
+    }) as typeof fetch;
+
+    const served = await fetchAndParseRss(FEED, VARIANT, new AbortController().signal);
+    // A Polish build lifts the headline from its language-scoped label.
+    Object.assign(served.items[0]!, { level: 'high', category: 'infrastructure', classSource: 'llm' });
+    release();
+    for (let i = 0; i < 50 && cachedEntry().fetchedAt === fetchedAt; i += 1) await new Promise((r) => setTimeout(r, 5));
+    assert.notEqual(cachedEntry().fetchedAt, fetchedAt, 'the 304 renewed the entry');
+    assert.notEqual(cachedEntry().items[0]?.classSource, 'llm', 'an edition label must not reach the feed cache every edition reads');
+  });
+
   it('serves a stale parse without waiting and refreshes it after', async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });

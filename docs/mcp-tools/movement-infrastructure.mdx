@@ -212,23 +212,25 @@ Keep **“Webcams provided by [Windy.com](https://www.windy.com/) — [add a web
 
 ### `get_infrastructure_status`
 
-Seeded Cloudflare Radar Internet snapshot in three datasets: `outages` (national and regional outages with start time, severity and cause), `traffic` (traffic anomalies) and `ddos` (the global DDoS protocol, vector and target-country summary). Physical infrastructure is not covered.
+Seeded Internet snapshot in four datasets: three from Cloudflare Radar, `outages` (national and regional outages with start time, severity and cause), `traffic` (traffic anomalies) and `ddos` (the global DDoS protocol, vector and target-country summary), and `connectivity`, IODA (Georgia Tech) reachability for each watchlist country. Physical infrastructure is not covered.
 
 **Parameters (tool-specific):**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `dataset` | `array<string: outages / traffic / ddos>` | Datasets to return: outages (Cloudflare Radar outage reports), traffic (traffic anomalies) or ddos (global DDoS protocol, vector and target summary). Omit for all three. |
-| `country` | string | Filter outages and traffic anomalies to one country. Pass an ISO 3166-1 alpha-2 code (e.g. "IQ"), an alpha-3 code ("IRQ"), or a country name in any supported dashboard locale (e.g. English "Iraq", Arabic "العراق", German "Deutschland", Chinese "中国"). Unresolved inputs return Invalid params. DDoS summaries are global, so a DDoS-only call with country returns Invalid params. |
+| `dataset` | `array<string: outages / traffic / ddos / connectivity>` | Datasets to return: outages (Cloudflare Radar outage reports), traffic (traffic anomalies), ddos (global DDoS protocol, vector and target summary) or connectivity (IODA reachability by country). Omit for all four. |
+| `country` | string | Filter outages, traffic anomalies and connectivity to one country. Pass an ISO 3166-1 alpha-2 code (e.g. "IQ"), an alpha-3 code ("IRQ"), or a country name in any supported dashboard locale (e.g. English "Iraq", Arabic "العراق", German "Deutschland", Chinese "中国"). Unresolved inputs return Invalid params. DDoS summaries are global, so a DDoS-only call with country returns Invalid params. |
 | `severity` | string | Outage severity to keep, matched as a case-insensitive substring of OUTAGE_SEVERITY_TOTAL (nationwide), _MAJOR (regional) or _PARTIAL (other scopes), e.g. "total". Applies to outages only. |
-| `limit` | integer | Maximum items per list (outages, anomalies, DDoS protocols, vectors and target countries). Omitted keeps 30; 0 keeps every item. |
+| `limit` | integer | Maximum items per list (outages, anomalies, DDoS protocols, vectors and target countries). Omitted keeps 30; 0 keeps every item. Connectivity keeps every watchlist country unless limit is set. |
 
 Traffic anomalies carry epoch-millisecond `startDate` and `endDate`; `endDate: 0` means ongoing. `totalCount` is the global anomaly count before the country filter and the limit, not the number of rows shown. The DDoS summary keeps `dateRangeStart` and `dateRangeEnd`. A valid empty list means no recorded rows; a missing cache surfaces as a null dataset.
 
-- **API endpoints:** `GET /api/infrastructure/v1/list-internet-outages`, `GET /api/infrastructure/v1/list-internet-traffic-anomalies`, `GET /api/infrastructure/v1/list-internet-ddos-attacks`
+Each `connectivity` country has an `activeProbing` and a `bgp` signal: the share of the country's /24 address blocks that answer pings or are announced in global routing, as a `ratio` of the latest readings to the 28-day median. Bands are `normal`, `degraded` (below 0.95), `outage` (below 0.80) and `blackout` (below 0.50). A signal whose newest reading is over 6 hours old reads `unknown` with reason `stale`, and the country `band` is the worse of the signals still current, or `unknown` when none is. Credit IODA, Internet Intelligence Lab, Georgia Tech when redistributing.
+
+- **API endpoints:** `GET /api/infrastructure/v1/list-internet-outages`, `GET /api/infrastructure/v1/list-internet-traffic-anomalies`, `GET /api/infrastructure/v1/list-internet-ddos-attacks`, `GET /api/infrastructure/v1/list-internet-connectivity`
 - **Access:** `free-account` — callable by any signed-in account; free accounts spend the daily free allowance, Pro calls spend the daily quota. Accepts the universal `summary` argument.
 - **Kind:** cache read — sub-second response from Redis bootstrap cache.
-- **Freshness budget:** **30 min** for outages and **60 min** for traffic anomalies and DDoS. The single `stale` flag ORs every check.
+- **Freshness budget:** **30 min** for outages, **60 min** for traffic anomalies and DDoS, and **120 min** for connectivity. A call that names datasets is judged only on theirs. The single `stale` flag ORs every check.
 
 <CodeGroup>
 

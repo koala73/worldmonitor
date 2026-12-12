@@ -562,7 +562,7 @@ describe('before and after anchored on a map event', () => {
     const scenes = [scene(20, 1), after, before, scene(55, 4)];
     const searchHistory = history(scenes);
     const windowEndMs = eventMs + 30 * DAY;
-    openOrbitalImageViewer(subjectForEvent(point, eventMs, { status: 'ok', profileId: 'sentinel-2', windowEndMs, scenes, before, after }, NOW), null,
+    openOrbitalImageViewer(subjectForEvent(point, { kind: 'occurrence', timeMs: eventMs }, { status: 'ok', profileId: 'sentinel-2', windowEndMs, scenes, before, after }, NOW), null,
       { loadImage: loaded, searchHistory }, { compareKey: before.key });
     await settle();
     await settle();
@@ -573,6 +573,23 @@ describe('before and after anchored on a map event', () => {
     expect(viewer()!.querySelector('.oiv-event')!.textContent).toBe('Event 4 OCT 2026');
     const list = [...viewer()!.querySelectorAll('.oiv-dates > li')].map((li) => li.classList.contains('oiv-date-event') ? 'event' : li.textContent!.slice(0, 11));
     expect(list).toEqual(['24 OCT 2026', 'event', '29 SEP 2026', '19 SEP 2026']);
+  });
+
+  it('states that a report-anchored comparison is anchored on the first report date while showing both acquisition dates', async () => {
+    const reportMs = NOW - 40 * DAY;
+    const before = scene(45, 3);
+    const after = scene(35, 2);
+    const scenes = [scene(20, 1), after, before, scene(55, 4)];
+    const searchHistory = history(scenes);
+    const windowEndMs = reportMs + 30 * DAY;
+    openOrbitalImageViewer(subjectForEvent(point, { kind: 'report', timeMs: reportMs }, { status: 'ok', profileId: 'sentinel-2', windowEndMs, scenes, before, after }, NOW), null,
+      { loadImage: loaded, searchHistory }, { compareKey: before.key });
+    await settle();
+    await settle();
+
+    expect(viewer()!.querySelector('.oiv-event')!.textContent).toBe('Anchored on first report · 4 OCT 2026');
+    expect(viewer()!.querySelector('.oiv-date-event')!.textContent).toBe('First report 4 OCT 2026');
+    expect([...viewer()!.querySelectorAll('.oiv-chip')].map((chip) => chip.textContent)).toEqual(['29 SEP 2026', '9 OCT 2026']);
   });
 
 });
@@ -638,7 +655,7 @@ describe('display time-zone consistency with the lookup sheet', () => {
     setOrbitalDisplayZone('Asia/Tokyo', 'UTC+9');
     const subject = subjectForEvent(
       { lat: 51.5, lon: -0.1 },
-      eventMs,
+      { kind: 'occurrence', timeMs: eventMs },
       { status: 'ok', profileId: 'sentinel-2', before, after, scenes: [after, before], windowEndMs: after.startMs + 86_400_000 },
       after.startMs + 3_600_000,
     );
@@ -721,5 +738,44 @@ describe('same-day scenes in compare dates and chips', () => {
       '3 NOV 2026 · 09:54 UTC · SENTINEL-2B',
       '3 NOV 2026 · 09:54 UTC · SENTINEL-2A',
     ]);
+  });
+
+  it('scales the viewer scale bar and forwards cropHalfSizeKm into searchHistory and from OrbitalWatchPage', async () => {
+    const selected = scene(1, 5);
+    const earlier = scene(35, 4);
+    const searchHistory = history([selected, earlier]);
+    openOrbitalImageViewer(
+      { point, nowMs: NOW, selected: sceneFromAcquisition(selected), scenes: [], historyProfile: selected.profileId, cropHalfSizeKm: 10 },
+      null,
+      { loadImage: loaded, searchHistory },
+    );
+    await settle();
+    const scale = viewer()!.querySelector<HTMLElement>('.oiv-scale')!;
+    expect(scale.textContent).toBe('5 KM');
+    expect(scale.style.width).toBe('25%');
+
+    showChange();
+    await settle();
+    expect(searchHistory).toHaveBeenCalledWith(
+      point,
+      selected.profileId,
+      NOW,
+      expect.objectContaining({ cropHalfSizeKm: 10 }),
+    );
+    document.querySelector<HTMLButtonElement>('.oiv-close')!.click();
+
+    const page = new OrbitalWatchPage({ onClose: () => {}, onRetry: () => {} });
+    onTestFinished(() => page.close());
+    page.open(point, null, 10);
+    const pageEvidence: OrbitalEvidence = { passes: [], acquisitions: [selected], mosaics: [], frames: [], bestView: selected, status: 'complete', failures: [], unansweredProfiles: [] };
+    page.render({
+      kind: 'passes',
+      lookup: { point, window: { startMs: NOW - 30 * DAY, endMs: NOW + 2 * DAY }, nowMs: NOW, catalog: { status: 'fresh', fetchedAt: NOW, inventoryVersion: 'test' }, passes: [], satellites: [], daylight: [], computedOn: 'worker' },
+      archives: { kind: 'answered', evidence: pageEvidence },
+    });
+    document.querySelector<HTMLButtonElement>('[data-section="latest"] [data-action="view-image"]')!.click();
+    await vi.waitFor(() => expect(viewer()).not.toBeNull());
+    expect(viewer()!.querySelector<HTMLElement>('.oiv-scale')?.textContent).toBe('5 KM');
+    expect(viewer()!.querySelector<HTMLElement>('.oiv-scale')?.style.width).toBe('25%');
   });
 });

@@ -52,7 +52,8 @@ describe('cross-Strait activity production registration (#5575)', () => {
       // the service just needs one routable exit. Declared flat as
       // ['JAPAN_MOD_PROXY_URL'] the audit failed a production environment
       // carrying only the shared exit, which the seeder runs on undegraded.
-      [['JAPAN_MOD_PROXY_URL', 'PROXY_URL']],
+      // OPENROUTER_API_KEY is the Cyber-Incidents section's own requirement.
+      [['JAPAN_MOD_PROXY_URL', 'PROXY_URL'], 'OPENROUTER_API_KEY'],
     );
     assert.match(
       read('scripts/cross-strait-activity/adapters.mjs'),

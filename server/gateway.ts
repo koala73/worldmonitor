@@ -1,4 +1,4 @@
-import { consumeSubRequestAdmission } from './_shared/sub-request-admission';
+import { bindAdmittedCallerIpKey, consumeSubRequestAdmission } from './_shared/sub-request-admission';
 import { bindCountryHistoryAccess, countryHistoryDays } from './_shared/country-history-access';
 import { hasCurrentEntitlementCoverage } from './_shared/entitlement-coverage';
 /**
@@ -38,6 +38,7 @@ import {
 import {
   drainResponseHeaders,
   drainRetryableResponse,
+  drainLlmProviderAccepted,
   drainSuccessStatusOverride,
   drainUnservedLlmResponse,
 } from './_shared/response-headers';
@@ -64,7 +65,7 @@ import {
   type CachedEntitlements,
 } from './_shared/entitlement-check';
 import { EMBED_KEY_RPC_PATHS } from '../shared/embed-panels';
-import { hasEmbedAccess } from '../shared/embed-access';
+import { EMBED_PARENT_ORIGIN_HEADER, hasEmbedAccess, isEmbedOriginAllowed } from '../shared/embed-access';
 import { checkProMcpAccess } from './_shared/pro-mcp-gate';
 import { resolveClerkSession, sessionVerificationUnavailableResponse } from './_shared/auth-session';
 import {
@@ -307,6 +308,7 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/infrastructure/v1/list-service-statuses': 'slow',
   '/api/seismology/v1/list-earthquakes': 'fast',
   '/api/infrastructure/v1/list-internet-outages': 'slow',
+  '/api/infrastructure/v1/list-internet-connectivity': 'slow',
   '/api/infrastructure/v1/list-internet-ddos-attacks': 'slow',
   '/api/infrastructure/v1/list-internet-traffic-anomalies': 'slow',
   '/api/forecast/v1/get-forecast-scorecard': 'fast',
@@ -480,6 +482,7 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/intelligence/v1/list-gps-interference': 'slow',
   '/api/intelligence/v1/list-cross-source-signals': 'medium',
   '/api/intelligence/v1/list-oref-alerts': 'fast',
+  '/api/intelligence/v1/list-ukraine-alerts': 'no-store',
   '/api/intelligence/v1/list-telegram-feed': 'fast',
   '/api/intelligence/v1/list-x-feed': 'fast',
   '/api/intelligence/v1/get-company-enrichment': 'slow',
@@ -557,7 +560,8 @@ const RPC_CACHE_TIER: Record<string, CacheTier> = {
   '/api/health/v1/list-air-quality-alerts': 'fast',
   '/api/intelligence/v1/get-social-velocity': 'fast',
   '/api/intelligence/v1/get-country-energy-profile': 'slow',
-  '/api/intelligence/v1/compute-energy-shock': 'fast',
+  // Premium-gated; the gateway serves it as 'slow-browser' regardless.
+  '/api/intelligence/v1/compute-energy-shock': 'slow-browser',
   '/api/intelligence/v1/get-country-port-activity': 'slow',
   // NOTE: get-regional-snapshot is premium-gated via PREMIUM_RPC_PATHS; the
   // gateway short-circuits to 'slow-browser' before consulting this map. The
@@ -659,7 +663,8 @@ export const PUBLIC_NO_AUTH_RPC_PATHS = new Set<string>([
   // #9093 "Report an error": readers report without an account by design. The
   // gates are the handler's honeypot and validation, a fail-closed per-IP
   // endpoint limit (server/_shared/rate-limit.ts), and a bounded review queue
-  // that refuses rather than evicts. Reports are never applied automatically.
+  // that refuses rather than evicts, with a per-network share cap so one /48
+  // or /24 cannot fill it. Reports are never applied automatically.
   '/api/news/v1/submit-error-report',
   // #8721 agent feedback: agents without a key are the reporters we most want
   // (threat model Decision 1), so REST callers are always anonymous. Gates:
@@ -1899,6 +1904,21 @@ export function createDomainGateway(
       const { validateEmbedKey } = await import('./_shared/embed-key');
       try {
         const embedKeyResult = await validateEmbedKey(wmKey);
+        if (
+          embedKeyResult &&
+          !isEmbedOriginAllowed(
+            embedKeyResult.allowedOrigins,
+            request.headers.get(EMBED_PARENT_ORIGIN_HEADER)?.trim() || null,
+          )
+        ) {
+          // Terminal, like the session and entitlement endpoints: the key is
+          // real but this embedding site is not one its owner declared.
+          emitRequest(403, 'auth_403', null);
+          return new Response(JSON.stringify({ error: 'origin_not_allowed' }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders },
+          });
+        }
         if (embedKeyResult) {
           const embedEntitlement = await getEntitlements(embedKeyResult.userId);
           const embedCovered = hasEmbedAccess(embedEntitlement, Date.now());
@@ -2383,7 +2403,7 @@ export function createDomainGateway(
     const subRequestAdmission = await consumeSubRequestAdmission(request, rateLimitPrincipalUserId
       ? formatTrustedRateLimitPrincipal(rateLimitPrincipalUserId, isUserApiKey ? 'api_key' : 'session')
       : null);
-    if (subRequestAdmission === 'unavailable') {
+    if (subRequestAdmission.status === 'unavailable') {
       const response = new Response(JSON.stringify({ error: 'Rate-limit service temporarily unavailable' }), {
         status: 503,
         headers: {
@@ -2396,7 +2416,7 @@ export function createDomainGateway(
       emitRequest(503, 'rate_limit_degraded', null);
       return response;
     }
-    const isServerSubRequest = subRequestAdmission === 'admitted';
+    const isServerSubRequest = subRequestAdmission.status === 'admitted';
     // Google searches and Living Investigations write RPCs keep their tighter
     // per-endpoint budget even after verified MCP admission.
     const enforceMcpEndpointLimit = pathname === '/api/aviation/v1/search-google-flights'
@@ -2870,6 +2890,9 @@ export function createDomainGateway(
           isUserApiKey ? 'api_key' : 'session',
         )
       : request;
+    if (subRequestAdmission.status === 'admitted' && subRequestAdmission.callerIpKey) {
+      bindAdmittedCallerIpKey(requestForHandler, subRequestAdmission.callerIpKey);
+    }
     if (isCountryHistoryRpc) {
       const userId = sessionUserId ?? usage.sessionUserId;
       const ent = !isEnterpriseAuth && userId ? (userKeyEntitlement ?? quotaEntitlements ?? await getEntitlements(userId)) : null;
@@ -2944,10 +2967,19 @@ export function createDomainGateway(
     // handler threw (500 above), returned any 4xx/5xx, reported a retryable
     // error inside a 200 envelope, or degraded to an empty LLM result and
     // said so via markUnservedLlmResponse. A delivered answer, cached or
-    // partial, stays charged. Drained unconditionally so a marker set on a
-    // request that carried no reservation cannot leak into a later decision.
+    // partial, stays charged. So does any request whose prompt a provider
+    // accepted (markLlmProviderAccepted): the provider billed it, and
+    // refunding a reply the handler then rejected let a caller replay such
+    // replies past the daily cap. Settling it here also drops the pending
+    // entry, so a body that later fails to stream does not refund it either.
+    // Both markers are drained unconditionally so one set on a request that
+    // carried no reservation cannot leak into a later decision.
     const unservedLlmResponse = drainUnservedLlmResponse(requestForHandler);
-    if (directLlmRollback && (response.status >= 400 || retryableResponse || unservedLlmResponse)) {
+    const llmProviderAccepted = drainLlmProviderAccepted(requestForHandler);
+    if (directLlmRollback && llmProviderAccepted) {
+      directLlmRollback = null;
+      pendingDirectLlmReservations.delete(originalRequest);
+    } else if (directLlmRollback && (response.status >= 400 || retryableResponse || unservedLlmResponse)) {
       await releaseDirectLlmReservation();
     }
     attachRequiredBboxDiagnosticHeaders(mergedHeaders, pathname, requiredBboxDiagnostic);

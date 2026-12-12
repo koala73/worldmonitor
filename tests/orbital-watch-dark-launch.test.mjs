@@ -24,6 +24,8 @@ test('the map-popup imagery row renders only behind the flag', () => {
   assert.match(popup, /const imageryRow = hasImageryRow\(data\.type, data\.data\);/);
   assert.match(popup, /if \(imageryRow\) this\.mountImagery\(data\);/);
   assert.equal(popup.match(/mountImagery\(data\)/g)?.length, 1);
+  assert.match(read('src/components/StorageFacilityMapPanel.ts'), /ORBITAL_WATCH_ENABLED && f \? storageFacilityImageryTarget\(f\) : null/);
+  assert.match(read('src/components/PipelineStatusPanel.ts'), /ORBITAL_WATCH_ENABLED && p \? pipelineEndpointImageryTargets\(p\) : \[\]/);
 });
 
 test('the docs navigation and data-source list do not advertise Orbital Watch while dark', () => {

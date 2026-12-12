@@ -600,6 +600,7 @@ export interface StorageFacilityEntry {
   inService: number;
   evidence?: StorageEvidence;
   publicBadge: string;
+  cropHalfSizeKm?: number;
 }
 
 export interface StorageLatLon {

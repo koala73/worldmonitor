@@ -4,7 +4,15 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { loadEnvFile } from './_seed-utils.mjs';
 import { unwrapEnvelope } from './_seed-envelope-source.mjs';
-import { compactUcdpDashboardPayload, UCDP_BOOTSTRAP_KEY, UCDP_BOOTSTRAP_META_KEY } from './_ucdp-dashboard.mjs';
+import {
+  buildUcdpCountryMonthsPayload,
+  compactUcdpDashboardPayload,
+  UCDP_BOOTSTRAP_KEY,
+  UCDP_BOOTSTRAP_META_KEY,
+  UCDP_COUNTRY_MONTHS_ACTIVATION_KEY,
+  UCDP_COUNTRY_MONTHS_KEY,
+  UCDP_COUNTRY_MONTHS_META_KEY,
+} from './_ucdp-dashboard.mjs';
 import { ucdpHistoryAfterPublish } from './_intel-history-collectors.mjs';
 // GED Candidate discovery/fetch/merge is shared with scripts/ais-relay.cjs so the
 // two UCDP writers cannot drift (they already had, on discovery concurrency and
@@ -139,6 +147,8 @@ async function extendExistingTtl(redisUrl, redisToken) {
     if (!r1.ok) console.warn(`  EXPIRE ${REDIS_KEY} failed: HTTP ${r1.status}`);
     const r2 = await expire('seed-meta:conflict:ucdp-events', 604800);
     if (!r2.ok) console.warn(`  EXPIRE seed-meta failed: HTTP ${r2.status}`);
+    await expire(UCDP_COUNTRY_MONTHS_KEY, 86400).catch(() => {});
+    await expire(UCDP_COUNTRY_MONTHS_META_KEY, 604800).catch(() => {});
     if (r1.ok && r2.ok) console.log(`  Extended TTL on ${REDIS_KEY} and seed-meta`);
   } catch (e) { console.warn(`  TTL extension failed: ${e.message}`); }
 }
@@ -387,7 +397,7 @@ async function main() {
   // must not fail the canonical publish; bootstrap falls back to reporting the key
   // missing and the client re-fetches from the RPC.
   try {
-    const compact = compactUcdpDashboardPayload(payload);
+    const compact = compactUcdpDashboardPayload({ ...payload, classificationDays: summary.classificationDays });
     const compactBody = JSON.stringify(['SET', UCDP_BOOTSTRAP_KEY, JSON.stringify(compact), 'EX', 86400]);
     const compactResp = await fetch(redisUrl, {
       method: 'POST',
@@ -408,6 +418,44 @@ async function main() {
     console.log(`  Wrote ${UCDP_BOOTSTRAP_KEY}: ${compact.events.length} rows, ${Object.keys(compact.classifications).length} classifications (from ${compact.totalEvents} events)`);
   } catch (e) {
     console.error(`  Compact projection write failed: ${e.message} — canonical key is published, dashboard will fall back to the RPC`);
+  }
+
+  // Per-country monthly totals (#12132) derived from `classificationDays` so WM
+  // Analyst can answer country conflict totals without reading the ~1.5 MB
+  // canonical key. Best-effort like the bootstrap projection above.
+  try {
+    const countryMonths = buildUcdpCountryMonthsPayload({ ...payload, classificationDays: summary.classificationDays });
+    const cmResp = await fetch(redisUrl, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${redisToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(['SET', UCDP_COUNTRY_MONTHS_KEY, JSON.stringify(countryMonths), 'EX', 86400]),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!cmResp.ok) throw new Error(`HTTP ${cmResp.status}`);
+
+    const cmMeta = JSON.stringify({
+      fetchedAt: Date.now(),
+      recordCount: countryMonths.countryCount,
+      newestMonth: countryMonths.newestMonth,
+    });
+    const cmMetaResp = await fetch(redisUrl, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${redisToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(['SET', UCDP_COUNTRY_MONTHS_META_KEY, cmMeta, 'EX', 604800]),
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!cmMetaResp.ok) throw new Error(`seed-meta HTTP ${cmMetaResp.status}`);
+
+    const cmActResp = await fetch(redisUrl, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${redisToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(['SET', UCDP_COUNTRY_MONTHS_ACTIVATION_KEY, '1']),
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!cmActResp.ok) throw new Error(`activation marker HTTP ${cmActResp.status}`);
+    console.log(`  Wrote ${UCDP_COUNTRY_MONTHS_KEY}: ${countryMonths.countryCount} countries (newestMonth: ${countryMonths.newestMonth || 'none'})`);
+  } catch (e) {
+    console.error(`  Country-months projection write failed: ${e.message} — canonical key is published`);
   }
 
   // Write seed-meta for health endpoint freshness tracking.

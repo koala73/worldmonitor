@@ -64,6 +64,7 @@ export * from './DefensePatentsPanel';
 export * from './RadiationWatchPanel';
 export * from './ThermalEscalationPanel';
 export * from './OrefSirensPanel';
+export * from './UkraineSirensPanel';
 export * from './TelegramIntelPanel';
 export * from './XIntelPanel';
 export * from './BreakingNewsBanner';

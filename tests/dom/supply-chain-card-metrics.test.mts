@@ -38,11 +38,11 @@ const response = {
   upstreamUnavailable: false,
 } as unknown as GetChokepointStatusResponse;
 
-async function renderCard(name: string): Promise<Element> {
+async function renderCard(id: string): Promise<Element> {
   const panel = new SupplyChainPanel();
   panel.updateChokepointStatus(response);
   await vi.advanceTimersByTimeAsync(151);
-  return panel.getElement().querySelector(`[data-cp-id="${name}"]`)!;
+  return panel.getElement().querySelector(`[data-cp-id="${id}"]`)!;
 }
 
 beforeAll(async () => {
@@ -61,27 +61,27 @@ afterEach(() => {
 
 describe('supply-chain chokepoint card metrics', () => {
   it('uses the singular label for one ship tracking disruption', async () => {
-    const card = await renderCard('Dover Strait');
+    const card = await renderCard('dover_strait');
     expect(card.textContent).toContain('1 ship tracking disruption');
     expect(card.textContent).not.toContain('1 ship tracking disruptions');
   });
 
   it('dates the week-over-week change and the flow estimate with their own observation days', async () => {
-    const card = await renderCard('Suez Canal');
+    const card = await renderCard('suez');
     const rows = [...card.querySelectorAll('.sc-metric-row')].map((row) => row.textContent ?? '');
     expect(rows.find((row) => row.includes('Week-over-week change'))).toContain('as of Nov 22');
     expect(rows.find((row) => row.includes('mb/d'))).toContain('as of Nov 21');
   });
 
   it('omits the observation day when the date does not exist on the calendar', async () => {
-    const card = await renderCard('Panama Canal');
+    const card = await renderCard('panama');
     expect(card.textContent).toContain('Week-over-week change');
     expect(card.textContent).toContain('mb/d');
     expect(card.textContent).not.toContain('as of');
   });
 
   it('includes the year when the observation is from an earlier year', async () => {
-    const card = await renderCard('Strait of Gibraltar');
+    const card = await renderCard('gibraltar');
     const rows = [...card.querySelectorAll('.sc-metric-row')].map((row) => row.textContent ?? '');
     expect(rows.find((row) => row.includes('Week-over-week change'))).toContain('as of Nov 22, 2025');
     expect(rows.find((row) => row.includes('mb/d'))).toContain('as of Nov 21, 2025');

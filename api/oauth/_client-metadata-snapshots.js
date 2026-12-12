@@ -429,6 +429,21 @@ export const CLIENT_METADATA_SNAPSHOTS = {
       'code'
     ]
   },
+  'https://platform.muse.ai/oauth/client-metadata.json': {
+    client_id: 'https://platform.muse.ai/oauth/client-metadata.json',
+    client_name: 'Muse',
+    redirect_uris: [
+      'https://platform.muse.ai/oauth/credential-test/callback'
+    ],
+    token_endpoint_auth_method: 'none',
+    grant_types: [
+      'authorization_code',
+      'refresh_token'
+    ],
+    response_types: [
+      'code'
+    ]
+  },
   'https://zed.dev/oauth/client-metadata.json': {
     client_id: 'https://zed.dev/oauth/client-metadata.json',
     client_name: 'Zed',

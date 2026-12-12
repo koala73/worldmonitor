@@ -680,6 +680,146 @@ describe('village claim on a repeated toll', () => {
   }
 });
 
+// On 2026-12-12 Gulf News joined a new Houthi threat to a Gaza toll that had
+// alerted five hours earlier. A threat is labelled high and never pages alone,
+// but it made both judge votes call the roundup new, so the repeated toll paged
+// all 37 subscribers again (#12376).
+describe('threat clause in a roundup', () => {
+  const THREAT_ROUNDUP = 'Middle East War: Houthis threaten Jeddah port and Riyadh towers; Gaza strikes kill 10';
+  const GAZA = 'Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters';
+  const judged = async (title) => {
+    const { rewriteJudgePrompt } = await import('../scripts/lib/news-alert-coverage.mjs');
+    return rewriteJudgePrompt(title, [{ title: 'Earlier headline' }]).split('\n\nNEW:\n')[1];
+  };
+
+  for (const [title, shown] of [
+    [THREAT_ROUNDUP, 'Gaza strikes kill 10'],
+    ['Iran war live: missile downed over Riyadh; Tehran vows revenge on US bases', 'Iran war live: missile downed over Riyadh'],
+    ['Riyadh targeted for third straight night; Coalition warns of strikes on Hodeidah port; US fighter jet crashes near Iran', 'Riyadh targeted for third straight night; US fighter jet crashes near Iran'],
+    ['Middle East War: IRGC commander threatened to close Hormuz again; Gaza strikes kill 10 - Gulf News', 'Gaza strikes kill 10 - Gulf News'],
+    ['Houthis threaten US and Israeli ships in Red Sea; Gaza strikes kill 10', 'Gaza strikes kill 10'],
+    ['Iran vows to retaliate; Gaza strikes kill 10 in overnight raids', 'Gaza strikes kill 10 in overnight raids'],
+    ['Evening recap: Houthis threaten strikes on Riyadh; Gaza strikes kill 10', 'Gaza strikes kill 10'],
+    ['Iran threatens to close Strait of Hormuz; Gaza strikes kill 10', 'Gaza strikes kill 10'],
+    ['Iran War Live: Tehran vows revenge on US bases; Gaza strikes kill 10', 'Gaza strikes kill 10'],
+    ['Israel-Hamas war latest: Hezbollah vows revenge on US bases; Gaza strikes kill 10', 'Gaza strikes kill 10'],
+  ]) {
+    it(`keeps the threat from the judge: ${title}`, async () => {
+      assert.equal(await judged(title), shown);
+    });
+  }
+
+  for (const title of [
+    // Two events.
+    'Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran',
+    // A sanctions step is an event the classifier can page.
+    'Iran war live: US tightens sanctions; Houthi missile hits tower in Riyadh',
+    // The threat clause also reports an event.
+    'Middle East War: Houthis threaten Jeddah port as tanker burns; Gaza strikes kill 10',
+    'Strike kills five, Iran vows more attacks; Gaza strikes kill 10 overnight',
+    'Houthis strike Jeddah port and threaten Riyadh towers; Gaza strikes kill 10',
+    // "and" joins a second statement, not a second target.
+    'Iran warns of retaliation and closes Strait of Hormuz; Gaza strikes kill 10',
+    'Iran Warns Of Retaliation And Closes Strait Of Hormuz; Gaza Strikes Kill 10',
+    'Iran threatens Israel and Russia withdraws ambassador; Gaza strikes kill 10',
+    'Iran threatens Israel and Hezbollah retaliates; Gaza strikes kill 10',
+    'Iran threatens Israel and expels UN inspectors; Gaza strikes kill 10',
+    'Iran threatens Israel then fires missiles at Haifa; Gaza strikes kill 10',
+    // The event sits before the colon, or is named by a noun.
+    'Riyadh hit by drone attack: Houthis warn of more strikes; Gaza strikes kill 10',
+    'Explosion at Jeddah port threatens oil exports; Gaza strikes kill 10',
+    'Rocket barrage on Haifa: Hezbollah vows more to come; Gaza strikes kill 10',
+    // "and" adds a statement whose verb no list names.
+    'Iran warns Israel and NATO invokes Article 5; Gaza strikes kill 10',
+    // The subject is a development, not an actor.
+    'New US sanctions threaten Iran oil exports; Gaza strikes kill 10',
+    'Ceasefire collapse threatens Gaza aid convoys; Gaza strikes kill 10',
+    'Blockade threatens Jeddah port; Gaza strikes kill 10',
+    // The warning reports something that has happened.
+    'Kremlin warns NATO troops entered Ukraine; Gaza strikes kill 10',
+    'UN warns of famine that has killed thousands; Gaza strikes kill 10',
+    'Iran vows revenge for commander killed in Damascus strike; Gaza strikes kill 10',
+    'Iran threatens to avenge general who was shot in Baghdad; Gaza strikes kill 10',
+    // The rubric makes a claim of its own.
+    'Assad flees Damascus: Iran warns Israel and Lebanon; Gaza strikes kill 10',
+    'Maduro Captured: Venezuela vows retaliation on US; Gaza strikes kill 10',
+    'Kabul Falls: Taliban warns US and British troops; Gaza strikes kill 10',
+    'Iran Declares War: Tehran vows revenge on US bases; Gaza strikes kill 10',
+    'Putin Dead Today: Kremlin vows revenge on US bases; Gaza strikes kill 10',
+    'Israel Won War: Hamas vows revenge on US bases; Gaza strikes kill 10',
+    // The words after the infinitive report something done.
+    'Taliban vows to hold captured Kabul; Gaza strikes kill 10 in Rafah',
+    'Iran threatens to execute detained British sailors; Gaza strikes kill 10',
+    // The object names an event, not a target.
+    'Iran warns 12 Killed in Jeddah Port Attack; Gaza strikes kill 10',
+    'Houthis threaten Riyadh and Jeddah Port Bombed; Gaza strikes kill 10',
+    'Iran vows revenge for Commander Killed in Damascus Strike; Gaza strikes kill 10',
+    'Iran warns of retaliation for Jeddah Port Attack; Gaza strikes kill 10',
+    'Iran vows revenge on Tanker Seized off Hormuz; Gaza strikes kill 10',
+    'Iran vows revenge for Assad Ouster; Gaza strikes kill 10 overnight',
+    // A hazard is a development, not an actor.
+    'Wildfire threatens Athens port; Gaza strikes kill 10 overnight',
+    'Standoff threatens Jeddah port; Gaza strikes kill 10 overnight',
+    // Nothing but threats: the judge still reads the whole headline.
+    'Houthis threaten Jeddah port and Riyadh towers; Iran vows revenge on US bases',
+    // Not a roundup.
+    'Houthis threaten Jeddah port and Riyadh towers',
+  ]) {
+    it(`shows the judge the whole headline: ${title}`, async () => {
+      assert.equal(await judged(title), title);
+    });
+  }
+
+  it('lists only the clauses the judge reads', async () => {
+    const { judgedClauses, compoundClauses } = await import('../scripts/lib/news-alert-coverage.mjs');
+    assert.deepEqual(judgedClauses(THREAT_ROUNDUP), ['Gaza strikes kill 10']);
+    assert.equal(compoundClauses(THREAT_ROUNDUP).length, 2);
+    const two = 'Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran';
+    assert.deepEqual(judgedClauses(two), compoundClauses(two));
+    assert.deepEqual(judgedClauses('Houthis threaten Jeddah port and Riyadh towers'), []);
+  });
+
+  const gazaVector = (text) => {
+    const v = new Array(512).fill(0);
+    v[/gaza/i.test(text) ? 0 : 1] = 1;
+    return v;
+  };
+
+  it('skips a subscriber who already had the event the roundup repeats', async () => {
+    const h = installHarness({ users: ['user-had', 'user-early'], verdict: '{"same": 0}', vector: gazaVector });
+    try {
+      await relay.processEvent(alert(GAZA));
+      h.calls.sends.length = 0;
+      h.calls.judgeBodies.length = 0;
+      h.state.users = ['user-had', 'user-new'];
+      h.state.verdict = '{"same": 1}';
+      await relay.processEvent(alert(THREAT_ROUNDUP));
+
+      assert.deepEqual(h.sentTo(), ['chat-user-new'], 'only the subscriber who never had the Gaza alert is paged');
+      assert.equal(h.calls.judgeBodies.length, 2);
+      const body = h.calls.judgeBodies[0];
+      assert.equal(body.response_format.json_schema.name, 'rewrite_verdict', 'one event left, so the single-anchor judge');
+      assert.match(body.messages[1].content, /\n\nNEW:\nGaza strikes kill 10$/);
+      assert.doesNotMatch(body.messages[1].content, /threaten/);
+      const record = h.record();
+      assert.equal(record.anchor.title, GAZA);
+      assert.equal(record.threatClauses, 1);
+      assert.equal(record.clauses, 1);
+    } finally { h.restore(); }
+  });
+
+  it('still pages everyone when the remaining event is new', async () => {
+    const h = installHarness({ users: ['user-had'], verdict: '{"same": 0}', vector: gazaVector });
+    try {
+      await relay.processEvent(alert(GAZA));
+      h.calls.sends.length = 0;
+      await relay.processEvent(alert(THREAT_ROUNDUP));
+      assert.deepEqual(h.sentTo(), ['chat-user-had']);
+      assert.equal(h.record().anchor, null);
+    } finally { h.restore(); }
+  });
+});
+
 describe('rewrite judge deadline', () => {
   // A reply after the check's deadline cannot change delivery, so the direct
   // route must not start once the check has given up.

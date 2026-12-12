@@ -728,6 +728,18 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
           "digestLang": "uk"
         },
         {
+          "name": "UNIAN",
+          "url": "https://rss.unian.net/site/news_ukr.rss",
+          "lang": "uk",
+          "digestLang": "uk"
+        },
+        {
+          "name": "BBC Ukrainian",
+          "url": "https://feeds.bbci.co.uk/ukrainian/rss.xml",
+          "lang": "uk",
+          "digestLang": "uk"
+        },
+        {
           "name": "Moscow Times",
           "url": "https://www.themoscowtimes.com/rss/news"
         },
@@ -5982,6 +5994,26 @@ export const BROWSER_NEWS_CATALOG: BrowserCatalog = {
         {
           "name": "Schneier",
           "url": "https://www.schneier.com/feed/"
+        },
+        {
+          "name": "DataBreaches.net",
+          "url": "https://databreaches.net/feed/"
+        },
+        {
+          "name": "The Record",
+          "url": "https://therecord.media/feed"
+        },
+        {
+          "name": "BleepingComputer",
+          "url": "https://www.bleepingcomputer.com/feed/"
+        },
+        {
+          "name": "ACSC Alerts",
+          "url": "https://www.cyber.gov.au/rss/alerts"
+        },
+        {
+          "name": "ACSC Advisories",
+          "url": "https://www.cyber.gov.au/rss/advisories"
         }
       ],
       "policy": [

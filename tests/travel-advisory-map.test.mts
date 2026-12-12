@@ -452,6 +452,12 @@ ${travelAdvisoriesPage.renderSection(null, { live: false })}
     assert.match(html, /the US State Department rates 2 countries Level 4: Do Not Travel/);
     assert.match(html, /\.advisory-figure\[data-view="US"\] :is\(\[data-iso2="AF"\],\[data-iso2="RU"\]\)\{fill:var\(--lvl-4\)\}/);
     assert.equal(new URL(calls.find((url) => url.includes(liveTopicRpcPath(travelAdvisoriesPage)))!).search, '?public=1');
+    const liveMeta = (travelAdvisoriesPage as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!(
+      travelAdvisoriesPage.record(payload({ fetchedAt: Date.now() - 30 * 60_000 })),
+    )!;
+    assert.match(liveMeta.title, /^Travel Advisory Map: 2 Do Not Travel \| World Monitor$/);
+    assert.ok(liveMeta.title.length <= 60);
+    assert.ok(liveMeta.description.length <= 160);
   });
 
   it('keeps the built page when the registers are stale or the read fails', async () => {

@@ -478,7 +478,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 
     declareRecords,
     schemaVersion: 1,
-    maxStaleMin: 30,
+    maxStaleMin: 45,
   }).catch((err) => {
     console.error('FATAL:', err.message || err);
     process.exit(1);

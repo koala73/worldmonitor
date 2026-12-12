@@ -4,9 +4,8 @@
 // file's time in the unit-built-output job.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import {
-  cpSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -22,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { computeStats } from '../scripts/docs-stats.mjs';
 import { buildInventoryFacts, generateInventoryFacts, loadStatsForInventoryFacts } from '../scripts/generate-inventory-facts.mjs';
 import { buildSourceAttributionStats, checkSourceAttribution } from '../scripts/source-attribution.mjs';
+import { copyWorkingTree } from './helpers/copy-working-tree.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(resolve(ROOT, path), 'utf8');
@@ -29,11 +29,7 @@ const readJson = (path) => JSON.parse(read(path));
 
 function makeInventoryFixture({ malformed = false } = {}) {
   const fixtureRoot = mkdtempSync(join(tmpdir(), 'wm-inventory-fixture-'));
-  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' });
-  for (const path of tracked.split('\0').filter(Boolean)) {
-    mkdirSync(dirname(join(fixtureRoot, path)), { recursive: true });
-    cpSync(join(ROOT, path), join(fixtureRoot, path), { recursive: true, verbatimSymlinks: true });
-  }
+  copyWorkingTree(ROOT, fixtureRoot);
   const manifest = readJson('shared/source-attribution-manifest.json');
   const entry = manifest.entries.find((row) => row.observed && row.kind === 'structured');
   assert.ok(entry, 'fixture needs an observed structured source');

@@ -302,7 +302,7 @@ export function buildStaticLayers() {
     bases: MILITARY_BASES.map((e) => point(e, { type: e.type, country: e.country, arm: e.arm, status: e.status, description: e.description })),
     ports: PORTS.map((e) => point(e, { country: e.country, type: e.type, rank: e.rank, note: e.note })),
     airports: MONITORED_AIRPORTS.map((e) => compact({ id: e.iata, name: e.name, lat: r2(e.lat), lon: r2(e.lon), iata: e.iata, icao: e.icao, city: e.city, country: e.country, region: e.region })),
-    datacenters: AI_DATA_CENTERS.map((e) => point(e, { owner: e.owner, country: e.country, status: e.status, chipType: e.chipType, chipCount: e.chipCount, powerMW: e.powerMW })),
+    datacenters: AI_DATA_CENTERS.map((e) => point(e, { owner: e.owner, country: e.country, status: e.status, chipType: e.chipType, chipCount: e.chipCount, chipCountBasis: e.chipCountBasis, h100Equivalent: e.h100Equivalent, powerMW: e.powerMW })),
     hotspots: INTEL_HOTSPOTS.map((e) => point(e, { subtext: e.subtext, location: e.location, level: e.level, description: e.description, agencies: e.agencies })),
     conflictZones: CONFLICT_ZONES.map((z) => compact({
       id: z.id,

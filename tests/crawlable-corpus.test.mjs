@@ -579,6 +579,7 @@ describe('sources catalog provider names', () => {
     assert.equal(sourceProviderDisplayName('airlinegeeks.com', ['airlinegeeks.com']), 'AirlineGeeks');
     assert.equal(sourceProviderDisplayName('feeds.arstechnica.com', ['feeds.arstechnica.com']), 'Ars Technica');
     assert.equal(sourceProviderDisplayName('api.gdeltproject.org', ['api.gdeltproject.org']), 'GDELT');
+    assert.equal(sourceProviderDisplayName('rss.unian.net', ['rss.unian.net']), 'UNIAN');
   });
 });
 
@@ -3585,7 +3586,16 @@ describe('crawlable corpus generator', () => {
           searchLinksWordCount - searchLinkItems.reduce((sum, item) => sum + words(item.textContent).length, 0) <= 1,
           `${route} search-links block must be its heading and its links`,
         );
-        const navigationWordCount = relatedLinksWordCount + liveLinksWordCount + searchLinksWordCount;
+        // The product-handoffs links (scripts/lib/corpus-product-handoff.mjs)
+        // are a fourth short navigation strip beside the primary map CTA.
+        const productHandoffsBlock = countryDocument.querySelector('[data-product-handoffs]');
+        const productHandoffsWordCount = words(productHandoffsBlock?.textContent).length;
+        assert.ok(
+          productHandoffsWordCount <= 10,
+          `${route} product-handoffs strip must stay compact, got ${productHandoffsWordCount} words`,
+        );
+        const navigationWordCount =
+          relatedLinksWordCount + liveLinksWordCount + searchLinksWordCount + productHandoffsWordCount;
         const basePageWordCeiling = country.headlineEligible === false ? 950 : 900;
         const pageWordCeiling = basePageWordCeiling + developmentsWordCount + navigationWordCount;
         assert.ok(
@@ -5438,8 +5448,15 @@ describe('crawlable corpus generator', () => {
         assert.match(crisesIndex, /<h1>Current crisis trackers<\/h1>/);
         assert.doesNotMatch(crisesIndex, /data-active-war/);
       } else {
+        const warsCount = crisesIndex.match(/data-how-many-wars-link>[^<]*that is (\d+) armed/)?.[1];
+        assert.ok(warsCount, 'crises hub must render its armed-conflict count');
         assert.match(crisesIndex, /<h1>Wars happening right now<\/h1>/);
-        assert.match(crisesIndex, /<title>Wars Happening Right Now: Global Conflict Tracker<\/title>/);
+        const expectedTitle = `${warsCount} Wars Happening Right Now: Global Conflict Tracker`;
+        assert.match(
+          crisesIndex,
+          new RegExp(`<title>${expectedTitle.length <= 60 ? `${warsCount} ` : ''}Wars Happening Right Now: Global Conflict Tracker</title>`),
+        );
+        assert.match(crisesIndex, /data-active-wars-metrics/);
         assert.match(crisesIndex, /<meta name="description" content="Live global conflict tracker: /);
         assert.match(crisesIndex, /<h2>Current crisis trackers<\/h2>/);
         const warRows = [...crisesIndex.matchAll(/<tr data-active-war="([^"]+)"><td>(\d+)<\/td>(.*?)<\/tr>/g)];

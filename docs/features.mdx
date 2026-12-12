@@ -48,6 +48,7 @@ Layers are organized into logical groups for efficient monitoring:
 | **Armed Conflict Events** | UCDP georeferenced events, coloured by violence type and sized by deaths. Refreshed every 6 hours. Off by default |
 | **Middle East Strikes** | Strike reports from Telegram channels, classified and geocoded, with a GDELT backstop that requires multi-source reporting. State-media claims from a belligerent appear only when an independent source corroborates them within 2 hours. Shown only on deployments built with `VITE_ENABLE_IRAN_ATTACKS=true` and served with `IRAN_EVENTS_ENABLED=true`; Pro-only on desktop |
 | **Cyber Threats** | Threat-intelligence indicators by country, with severity. Shown only on deployments built with `VITE_ENABLE_CYBER_LAYER=true`. Off by default |
+| **Cyber Incidents** | Organizations and countries reported attacked in the last 7 days (data breach, ransomware, DDoS, intrusion), placed on the victim's country with links to the source headlines. Drawn on the 2D WebGL map and the 3D globe. Off by default |
 
 **Military & Strategic**
 | Layer | Description |
@@ -65,7 +66,7 @@ Layers are organized into logical groups for efficient monitoring:
 | **Undersea Cables** | 98 submarine cable routes worldwide |
 | **Pipelines** | 88 operating oil & gas pipelines across all continents |
 | **Internet Outages** | Network disruptions via Cloudflare Radar |
-| **AI Datacenters** | 313 AI compute clusters tracked from Epoch AI dataset |
+| **Data Centers** | AI compute clusters and campuses from Epoch AI (GPU Clusters and Frontier Data Centers datasets) and the CNAS Sovereign AI Index, plus about 11,600 OpenStreetMap and 451 Research sites on the WebGL map, each a circle sized by power (facility power for AI campuses, IT power for the other sites) |
 
 **Transport**
 | Layer | Description |

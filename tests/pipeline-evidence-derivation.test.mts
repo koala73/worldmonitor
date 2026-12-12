@@ -1,7 +1,13 @@
 import { strict as assert } from 'node:assert';
 import { test, describe } from 'node:test';
 import { derivePublicBadge, DERIVER_VERSION } from '../server/worldmonitor/supply-chain/v1/_pipeline-evidence';
-import { pickNewerClassifierVersion, pickNewerIsoTimestamp } from '../src/shared/pipeline-evidence';
+import {
+  derivePipelinePublicBadge,
+  PIPELINE_EVIDENCE_STALENESS_DAYS,
+  pickNewerClassifierVersion,
+  pickNewerIsoTimestamp,
+  pipelineBadgeExpiryMs,
+} from '../src/shared/pipeline-evidence';
 
 const NOW = Date.parse('2026-04-22T12:00:00Z');
 const FRESH = '2026-04-20T00:00:00Z';          // 2 days old — fresh
@@ -219,5 +225,46 @@ describe('pickNewerIsoTimestamp — actual timestamp comparison', () => {
     const gasStale = '2026-04-15T00:00:00Z';
     const oilFresh = '2026-04-22T12:00:00Z';
     assert.equal(pickNewerIsoTimestamp(gasStale, oilFresh), oilFresh);
+  });
+});
+
+describe('pipelineBadgeExpiryMs — exact staleness cache boundary', () => {
+  const MS_PER_DAY = 1000 * 60 * 60 * 24;
+
+  test('returns exact expiry timestamp for reduced/offline badges matching derivePipelinePublicBadge transition', () => {
+    const ev = base({
+      physicalState: 'reduced',
+      lastEvidenceUpdate: '2026-12-05',
+    });
+    const before = Date.parse('2026-12-10T00:00:00Z');
+    const badge = derivePipelinePublicBadge(ev, before);
+    assert.equal(badge, 'reduced');
+
+    const expiry = pipelineBadgeExpiryMs(ev, badge);
+    assert.equal(expiry, Date.parse('2026-12-05') + PIPELINE_EVIDENCE_STALENESS_DAYS * MS_PER_DAY);
+    assert.equal(derivePipelinePublicBadge(ev, expiry), 'reduced');
+    assert.equal(derivePipelinePublicBadge(ev, expiry + 1), 'disputed');
+    assert.equal(pipelineBadgeExpiryMs(ev, derivePipelinePublicBadge(ev, expiry + 1)), Infinity);
+  });
+
+  test('returns exact expiry timestamp for offline badge with sanction evidence', () => {
+    const ev = base({
+      physicalState: 'offline',
+      sanctionRefs: [{ authority: 'EU', listId: '2022/879', date: '2022-06-03', url: 'https://x' }],
+      lastEvidenceUpdate: FRESH,
+    });
+    const badge = derivePipelinePublicBadge(ev, NOW);
+    assert.equal(badge, 'offline');
+    const expiry = pipelineBadgeExpiryMs(ev, badge);
+    assert.equal(derivePipelinePublicBadge(ev, expiry), 'offline');
+    assert.equal(derivePipelinePublicBadge(ev, expiry + 1), 'disputed');
+  });
+
+  test('returns Infinity for non-expiring badges (flowing, disputed, cancelled, closed)', () => {
+    assert.equal(pipelineBadgeExpiryMs(base({ physicalState: 'flowing' }), 'flowing'), Infinity);
+    assert.equal(pipelineBadgeExpiryMs(base({ physicalState: 'reduced', lastEvidenceUpdate: STALE }), 'disputed'), Infinity);
+    assert.equal(pipelineBadgeExpiryMs(base({ lifecycleState: 'cancelled' }), 'cancelled'), Infinity);
+    assert.equal(pipelineBadgeExpiryMs(base({ lifecycleState: 'closed' }), 'closed'), Infinity);
+    assert.equal(pipelineBadgeExpiryMs(undefined, 'disputed'), Infinity);
   });
 });

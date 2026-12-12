@@ -1,4 +1,4 @@
-import { restoreWildfireBootstrapMetadata, sanitizeBootstrapValue } from './_bootstrap-public-payload.js';
+import { restoreWildfireBootstrapMetadata, sanitizeBootstrapValue, withoutRevokedCyberSources } from './_bootstrap-public-payload.js';
 import { validateImfDataset } from './_imf-dataset.js';
 import { stripTrailingSlashes } from './_strip-trailing-slashes.js';
 
@@ -27,7 +27,7 @@ import {
   validateBootstrapUserApiKeyPrincipal,
 } from './_user-api-key.js';
 // @ts-expect-error — JS module, no declaration file
-import { redisPipeline } from './_upstash-json.js';
+import { getRedisCredentials, redisPipeline } from './_upstash-json.js';
 import { unwrapEnvelope } from './_seed-envelope.js';
 import {
   PUBLIC_WEATHER_BOOTSTRAP_KEY,
@@ -99,6 +99,12 @@ const ON_DEMAND_CACHE_PROFILES = {
   ukmtoIncidents: {
     browser: 'max-age=60, stale-while-revalidate=60, stale-if-error=60',
     cdn: 'public, s-maxage=60, stale-while-revalidate=60, stale-if-error=60',
+  },
+  // Published every 30 minutes against a 90-minute health budget. The
+  // conservative complete CDN window is 40m.
+  cyberIncidents: {
+    browser: 'max-age=300, stale-while-revalidate=300, stale-if-error=900',
+    cdn: 'public, s-maxage=1500, stale-while-revalidate=300, stale-if-error=600',
   },
   // Correlation cards publish every 5 minutes and have a 30-minute health
   // budget. The conservative complete CDN window is 11m.
@@ -554,6 +560,17 @@ export default async function handler(req, ctx) {
     }
   }
 
+  if (data.cyberIncidents !== undefined) {
+    const revoked = await readRevokedDigestUrls();
+    if (revoked) {
+      data.cyberIncidents = withoutRevokedCyberSources(data.cyberIncidents, revoked);
+    } else {
+      // A suppression list that cannot be read must not be assumed empty.
+      delete data.cyberIncidents;
+      missing.push('cyberIncidents');
+    }
+  }
+
   // The browser runtime sends API requests with credentials so session and
   // entitlement cookies can ride along. Credentialed requests cannot consume
   // ACAO: * responses, even for public bootstrap data.
@@ -572,6 +589,16 @@ export default async function handler(req, ctx) {
     200,
     cacheHeaders,
   );
+}
+
+const REVOKED_DIGEST_URLS_KEY = 'news:digest:revoked-urls:v1';
+
+/** The operator's revoked digest URLs; null when Redis holds the set but the read failed. */
+async function readRevokedDigestUrls() {
+  if (process.env.LOCAL_API_MODE === 'tauri-sidecar' || !getRedisCredentials()) return new Set();
+  const entries = await redisPipeline([['SMEMBERS', REVOKED_DIGEST_URLS_KEY]], 3000, true);
+  const result = entries?.[0]?.result;
+  return Array.isArray(result) ? new Set(result.filter(url => typeof url === 'string')) : null;
 }
 
 export const __testing__ = {

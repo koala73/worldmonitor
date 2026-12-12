@@ -42,11 +42,13 @@
 import { v } from "convex/values";
 import {
   internalAction,
+  internalMutation,
   internalQuery,
 } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { upsertContactToSegment } from "./_resendContacts";
 import { formatReservedDomainCounts, reservedTestEmailDomain } from "./_reservedTestEmail";
+import { deleteContactIfAddressUnknown } from "./waveRuns";
 
 /**
  * Redact an email for log output: keep the first 2 chars of the local
@@ -258,6 +260,9 @@ export const exportProLaunchAudience = internalAction({
       switch (outcome.kind) {
         case "created":
           stats.upserted++;
+          await ctx.runMutation(internal.broadcast.audienceExport._compensateIfErased, {
+            normalizedEmail: email,
+          });
           break;
         case "linkedExisting":
           // Pre-existing global contact, now linked to our segment.
@@ -265,9 +270,15 @@ export const exportProLaunchAudience = internalAction({
           // call) and tracked separately for diagnostics.
           stats.upserted++;
           stats.linkedExisting++;
+          await ctx.runMutation(internal.broadcast.audienceExport._compensateIfErased, {
+            normalizedEmail: email,
+          });
           break;
         case "alreadyInSegment":
           stats.alreadyExists++;
+          await ctx.runMutation(internal.broadcast.audienceExport._compensateIfErased, {
+            normalizedEmail: email,
+          });
           break;
         case "unsubscribed":
           await ctx.runMutation(internal.emailSuppressions.suppress, {
@@ -300,5 +311,14 @@ export const exportProLaunchAudience = internalAction({
     );
 
     return stats;
+  },
+});
+
+export const _compensateIfErased = internalMutation({
+  args: { normalizedEmail: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { normalizedEmail }) => {
+    await deleteContactIfAddressUnknown(ctx, normalizedEmail, "audience-export");
+    return null;
   },
 });

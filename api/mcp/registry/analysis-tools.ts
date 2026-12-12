@@ -16,11 +16,6 @@ import {
 } from '../../../shared/analysis-composite-adapters';
 import { getEntityIndex as getSharedEntityIndex } from '../../../shared/entity-extraction-core.js';
 import { FocalPointCore, generateAgentSafeAIContext } from '../../../shared/analysis-focal-points';
-import { getHotspotCountryScore } from '../../../shared/hotspot-country-map';
-import {
-  computeEscalationScore,
-  countMilitaryNearHotspot,
-} from '../../../shared/analysis-hotspot-escalation';
 import { GeoConvergenceEngine, getLocationName } from '../../../shared/analysis-geo-convergence';
 import {
   buildDependencyGraph,
@@ -44,6 +39,7 @@ import {
   militaryFlightsToSurgeInputs,
   publishedTheaterPostures,
   riskScoresToCiiLookup,
+  scoreHotspotEscalation,
   submarineCablesToCableInputs,
   surgeHistoryToActivityHistory,
   unrestEventsToGeoEvents,
@@ -1391,56 +1387,13 @@ export const ANALYSIS_TOOLS: ToolDef[] = [
         'No hotspot-escalation input feeds are available',
       );
 
-      const now = Date.now();
-      const clusters = insightsToFocalClusters(insights);
-      const ciiLookup = riskScoresToCiiLookup(riskScores);
-      const flights = militaryFlightsToSurgeInputs(flightsPayload);
-
-      const geoEngine = new GeoConvergenceEngine({ now: () => now });
-      geoEngine.ingestEvents(unrestEventsToGeoEvents(unrest, { now }), 'protest');
-      geoEngine.ingestEvents(militaryFlightsToGeoEvents(flightsPayload, { now }), 'military_flight');
-      geoEngine.ingestEvents(earthquakesToGeoEvents(quakes, { now }), 'earthquake');
-
-      const scored = targets.map((hotspot) => {
-        const keywords = (hotspot.keywords ?? []).map((keyword) => keyword.toLowerCase());
-        const matchesKeyword = (title: string) => {
-          const lower = title.toLowerCase();
-          return keywords.some((keyword) => lower.includes(keyword));
-        };
-        const newsMatches = clusters.filter(
-          (cluster) => matchesKeyword(cluster.primaryTitle) || (cluster.allItems ?? []).some((item) => matchesKeyword(item.title)),
-        ).length;
-        const nearby = geoEngine.alertsNear(hotspot.lat, hotspot.lon, 300);
-        const ciiScore = getHotspotCountryScore(hotspot.id, ciiLookup);
-        const score = computeEscalationScore(
-          hotspot,
-          {
-            newsMatches,
-            hasBreaking: false,
-            newsVelocity: 0,
-            ciiScore,
-            geoAlertScore: nearby?.score ?? 0,
-            geoAlertTypes: nearby?.types ?? 0,
-            flightsNearby: countMilitaryNearHotspot(hotspot, flights, []).flights,
-            vesselsNearby: 0,
-          },
-          { now, previousHistory: [] },
-        );
-        return {
-          hotspotId: score.hotspotId,
-          name: hotspot.name,
-          lat: hotspot.lat,
-          lon: hotspot.lon,
-          staticBaseline: score.staticBaseline,
-          dynamicScore: score.dynamicScore,
-          combinedScore: score.combinedScore,
-          components: score.components,
-          trend: score.trend,
-        };
-      });
+      const scored = scoreHotspotEscalation(
+        { insights, riskScores, militaryFlights: flightsPayload, unrest, earthquakes: quakes },
+        Date.now(),
+        targets,
+      );
 
       const limit = resolveLimit(params.limit, INTEL_HOTSPOTS.length);
-      scored.sort((a, b) => b.combinedScore - a.combinedScore || b.dynamicScore - a.dynamicScore);
       return {
         ...freshness,
         data: {

@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { deliveryAttemptValidator, deliveryFailureValidator } from "./lib/notificationDelivery";
+import { weeklyCountryEmailPayloadValidator } from "./lib/notificationEmail";
 import {
   agentFeedbackKindValidator,
   agentFeedbackStatusValidator,
@@ -356,10 +357,29 @@ export default defineSchema({
     userId: v.string(),
     country: v.string(),
     addedAt: v.number(),
+    weeklyEmail: v.optional(v.object({
+      dueAt: v.number(),
+      timerId: v.id("_scheduled_functions"),
+      delivery: v.optional(v.object({
+        attempt: v.number(),
+        periodEnd: v.number(),
+        retryUntil: v.number(),
+        sendJobId: v.id("_scheduled_functions"),
+        payload: v.optional(weeklyCountryEmailPayloadValidator),
+      })),
+    })),
   })
     .index("by_user", ["userId"])
     .index("by_country", ["country"])
     .index("by_user_country", ["userId", "country"]),
+
+  // Per-user followed horizontal intelligence beats (free = 1, Pro = all 6).
+  // One row per account keeps cap enforcement atomic without extra lock tables.
+  followedBeats: defineTable({
+    userId: v.string(),
+    beats: v.array(v.string()),
+    updatedAt: v.number(),
+  }).index("by_userId", ["userId"]),
 
   // Aggregate-counter table for `countFollowers`. One row per country, kept
   // in lockstep with `followedCountries` row inserts/deletes by the
@@ -444,6 +464,13 @@ export default defineSchema({
     // Chat that sent `/start <token>` and was asked to confirm. The token
     // binds only when that same chat presses Confirm.
     pendingChatId: v.optional(v.string()),
+    // Chat to which the confirmation prompt was confirmed delivered, so
+    // duplicate `/start` webhooks skip re-prompting while failed Telegram
+    // sends can still retry.
+    promptSentChatId: v.optional(v.string()),
+    // In-flight claim timestamp while a Telegram confirmation prompt is being
+    // sent, preventing overlapping `/start` webhooks from sending two prompts.
+    promptClaimedAt: v.optional(v.number()),
   })
     .index("by_token", ["token"])
     .index("by_expiresAt", ["expiresAt"])
@@ -908,6 +935,7 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_userId_status_currentPeriodEnd", ["userId", "status", "currentPeriodEnd"])
     .index("by_dodoSubscriptionId", ["dodoSubscriptionId"])
+    .index("by_dodoProductId", ["dodoProductId"])
     .index("by_dodoCustomerId", ["dodoCustomerId"])
     // Dunning scan (#4932): on_hold is a small TRANSIENT set (tens of rows),
     // safe to collect() daily.
@@ -1053,6 +1081,44 @@ export default defineSchema({
     sentAt: v.number(),
   }).index("by_sub_step_episode", ["dodoSubscriptionId", "step", "episodeAt"]),
 
+  // Pending dunning/winback email payloads persisted before sending so retries
+  // (after a crash or across UTC midnight / Clerk lookup blips) replay the exact
+  // same body and recipients under the same Resend Idempotency-Key. Cleared
+  // atomically when `recordDunningStepSent` commits.
+  dunningEmailPayloads: defineTable({
+    userId: v.string(),
+    dodoSubscriptionId: v.string(),
+    step: v.union(
+      v.literal("dunning_day0"),
+      v.literal("dunning_day3"),
+      v.literal("dunning_day6"),
+      v.literal("dunning_day7"),
+      v.literal("dunning_day10"),
+      v.literal("dunning_day14"),
+      v.literal("dunning_day18"),
+      v.literal("dunning_day21"),
+      v.literal("dunning_day25"),
+      v.literal("winback_day30"),
+      v.literal("cancellation_confirm"),
+    ),
+    episodeAt: v.number(),
+    idempotencyKey: v.string(),
+    to: v.string(),
+    cc: v.optional(v.array(v.string())),
+    from: v.optional(v.string()),
+    replyTo: v.optional(v.string()),
+    subject: v.string(),
+    html: v.string(),
+    headers: v.optional(v.record(v.string(), v.string())),
+    purpose: v.union(v.literal("transactional"), v.literal("marketing")),
+    generation: v.number(),
+    createdAt: v.number(),
+    lastAttemptAt: v.number(),
+  })
+    .index("by_sub_step_episode", ["dodoSubscriptionId", "step", "episodeAt"])
+    .index("by_userId", ["userId"])
+    .index("by_lastAttemptAt", ["lastAttemptAt"]),
+
   entitlements: defineTable({
     userId: v.string(),
     planKey: v.string(),
@@ -1125,11 +1191,15 @@ export default defineSchema({
 
   // Trusted Claude issuer URLs for Enterprise Managed Auth, one row per
   // (account, issuer). `issuer` is the exact canonical URL
-  // (shared/ema-issuer.js); an issuer belongs to at most one account.
+  // (shared/ema-issuer.js). Several accounts may register one issuer;
+  // `aud_tenant` picks between them. `tenantlessSignInAt` records the first
+  // sign-in this row served without `aud_tenant`, which keeps tenant-less
+  // assertions resolving here after another account registers the issuer.
   enterpriseEmaIssuers: defineTable({
     accountId: v.id("enterpriseAccounts"),
     issuer: v.string(),
     createdAt: v.number(),
+    tenantlessSignInAt: v.optional(v.number()),
   })
     .index("by_issuer", ["issuer"])
     .index("by_accountId", ["accountId"]),
@@ -1357,7 +1427,7 @@ export default defineSchema({
     userId: v.string(),
     startedAt: v.number(),
     endsAt: v.number(),
-    source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings")),
+    source: v.union(v.literal("d0"), v.literal("s0"), v.literal("settings"), v.literal("soft_wall")),
     provisionedRuleId: v.optional(v.id("alertRules")),
     // Set when the trial switched an existing "full" rule to the daily digest:
     // the rule's own delivery fields before the switch, written back at
@@ -1398,6 +1468,7 @@ export default defineSchema({
       v.union(
         v.literal("trial_started"),
         v.literal("country_followed"),
+        v.literal("beat_followed"),
         v.literal("dismissed"),
       ),
     ),
@@ -1551,6 +1622,9 @@ export default defineSchema({
     mcpTokenIds: v.optional(v.array(v.string())),
     redisClearedAt: v.optional(v.number()),
     clerkDeletedAt: v.optional(v.number()),
+    // Resend contact for the verified account email deleted (#12311). Absent
+    // when the deletion had no verified address (webhook path).
+    resendContactDeletedAt: v.optional(v.number()),
     fenceAppliedAt: v.optional(v.number()),
     // Set when the email-keyed step ran with no verified proof of the account
     // email — the webhook path never has one, because Clerk deleted the user
@@ -1559,6 +1633,10 @@ export default defineSchema({
     // trust. Recorded so the gap is visible and repairable instead of silent;
     // `accountDeletion/batches:completeEmailKeyedErasure` clears it.
     emailKeyedSkipped: v.optional(v.boolean()),
+    batchBroadcastChunkScrubStatus: v.optional(
+      v.union(v.literal("pending"), v.literal("failed"), v.literal("done")),
+    ),
+    batchBroadcastChunkScrubCursor: v.optional(v.string()),
     externalAttempts: v.optional(v.number()),
     // Consecutive failures of the Convex-side batch stepper. A write conflict
     // on a globally shared aggregate row is routine, so a batch failure is
@@ -1572,7 +1650,18 @@ export default defineSchema({
   })
     .index("by_userId", ["userId"])
     .index("by_userIdHash", ["userIdHash"])
+    .index("by_verifiedEmail", ["verifiedEmail"])
     .index("by_status_updatedAt", ["status", "updatedAt"]),
+
+  // Ephemeral queue holding normalized emails for scheduled Resend contact
+  // deletes (waitlist erasure and broadcast-race compensation) so plaintext
+  // addresses do not sit in Convex's 7-day `_scheduled_functions` log (#12311).
+  // Each row is deleted immediately once `deleteResendContactForErasure` succeeds.
+  pendingResendContactDeletes: defineTable({
+    normalizedEmail: v.string(),
+    source: v.string(),
+    createdAt: v.number(),
+  }),
 
   webhookEvents: defineTable({
     webhookId: v.string(),
@@ -1693,11 +1782,18 @@ export default defineSchema({
     // (#4438). Optional: legacy rows and sessions created before the bridge
     // shipped simply have none (the guard fails open for those — see #4438 plan).
     planKey: v.optional(v.string()),
+    // The Dodo customer the payment was charged to. A pass sale writes no
+    // customers row, so this column is the only indexed record that a
+    // pass-only buyer owns their Dodo customer; the portal's shared-customer
+    // guard reads it. Optional: rows written before the column shipped carry
+    // the id only in rawPayload until backfillPaymentEventDodoCustomerId runs.
+    dodoCustomerId: v.optional(v.string()),
     rawPayload: v.any(),
     occurredAt: v.number(),
   })
     .index("by_userId", ["userId"])
     .index("by_dodoPaymentId", ["dodoPaymentId"])
+    .index("by_dodoCustomerId", ["dodoCustomerId"])
     .index("by_occurredAt", ["occurredAt"])
     // Time-bounded read for the duplicate-payment guard (#4438): it only needs
     // recent rows (within the staleness window), so it queries this index with a
@@ -1783,7 +1879,8 @@ export default defineSchema({
     occurredAt: v.number(),
   })
     .index("by_occurredAt", ["occurredAt"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_sessionId", ["sessionId"]),
 
   // Checkout recovery send ledger (#4815): one row per recovery email for one
   // unfinished-checkout episode. `episodeAt` is the first checkout session of
@@ -2355,13 +2452,12 @@ export default defineSchema({
     // so a partner mid-swap can be told which of two dead keys their page is
     // still serving. Rotation is a later unit; nothing writes this yet.
     supersededAt: v.optional(v.number()),
-    // DECLARED, NOT ENFORCED. The origins a partner says they will embed from,
-    // captured at issuance for attribution and to catch honest misconfiguration.
-    // This is NOT an auth boundary and must never be read as one: the key ships
-    // in the partner's public HTML and `Origin` is attacker-controlled off a
-    // browser entirely. A later unit consumes it; nothing reads it yet. The
-    // column lands now so that unit is additive rather than a schema change on
-    // a table with live rows.
+    // The sites a partner embeds from. When set, the edge refuses the key on
+    // any other embedding site, using the origin the frame reads from the
+    // parent's credential postMessage. That stops a browser from reusing a key
+    // copied out of page HTML. It is not authentication: a custom client off a
+    // browser can send any origin. Set at issuance only; there is no edit path,
+    // so a partner changes origins by creating a new key and revoking the old.
     allowedOrigins: v.optional(v.array(v.string())),
   })
     .index("by_userId", ["userId"])
@@ -2457,6 +2553,9 @@ export default defineSchema({
       v.literal("unsubscribe"),
     ),
     suppressedAt: v.number(),
+    // Preserved across upgrades to stronger delivery blocks (bounce/complaint/manual)
+    // so GDPR account exports still accurately report broadcast opt-out (#12311).
+    unsubscribedAt: v.optional(v.number()),
     source: v.optional(v.string()),
   }).index("by_normalized_email", ["normalizedEmail"]),
 
@@ -2534,6 +2633,109 @@ export default defineSchema({
   })
     .index("by_webhookEventId", ["webhookEventId"])
     .index("by_broadcast_event", ["broadcastId", "eventType"]),
+
+  // Self-managed `/emails/batch` broadcast runner state (#12158).
+  // Replaces Resend Marketing Segments/Broadcasts with bounded Convex paging,
+  // durable per-chunk membership + deterministic Idempotency-Key, <= 3 req/s
+  // pacing, and mid-wave manual stop + bounce/complaint kill gate.
+  batchBroadcastRuns: defineTable({
+    runId: v.string(),
+    campaignId: v.string(),
+    waveId: v.string(),
+    source: v.union(v.literal("registrations"), v.literal("users")),
+    status: v.union(
+      v.literal("queued"),
+      v.literal("sending"),
+      v.literal("paused"),
+      v.literal("stopped"),
+      v.literal("killed"),
+      v.literal("completed"),
+      v.literal("failed"),
+    ),
+    stopRequested: v.boolean(),
+    stopReason: v.optional(v.string()),
+    from: v.string(),
+    replyTo: v.string(),
+    subject: v.string(),
+    htmlTemplate: v.string(),
+    textTemplate: v.string(),
+    physicalAddress: v.string(),
+    chunkSize: v.number(),
+    pacingMs: v.number(),
+    killGateCheckIntervalChunks: v.number(),
+    bounceKillThreshold: v.number(),
+    complaintKillThreshold: v.number(),
+    nextChunkIndex: v.number(),
+    sourceCursor: v.optional(v.string()),
+    sourceExhausted: v.boolean(),
+    maxRecipients: v.optional(v.number()),
+    sentCount: v.number(),
+    skippedInvalidCount: v.number(),
+    skippedSuppressedCount: v.number(),
+    skippedDeletingCount: v.number(),
+    skippedDuplicateCount: v.number(),
+    rejectedCount: v.number(),
+    chunksProcessed: v.number(),
+    lastKillGateCheckedChunk: v.optional(v.number()),
+    killGateReason: v.optional(v.string()),
+    lastError: v.optional(v.string()),
+    needsReconciliation: v.optional(v.boolean()),
+    activeLeaseId: v.optional(v.string()),
+    activeLeaseExpiresAt: v.optional(v.number()),
+    nextAllowedSendAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_runId", ["runId"])
+    .index("by_waveId", ["waveId"])
+    .index("by_campaign_wave", ["campaignId", "waveId"])
+    .index("by_campaign_status", ["campaignId", "status"])
+    .index("by_status", ["status"]),
+
+  batchBroadcastChunks: defineTable({
+    runId: v.string(),
+    chunkIndex: v.number(),
+    idempotencyKey: v.string(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("sent"),
+      v.literal("partial"),
+      v.literal("failed"),
+    ),
+    recipients: v.array(
+      v.object({
+        normalizedEmail: v.string(),
+        targetType: v.union(v.literal("user"), v.literal("registration")),
+        targetId: v.string(),
+      }),
+    ),
+    sentCount: v.number(),
+    rejectedCount: v.number(),
+    recheckSeq: v.optional(v.number()),
+    bisectSliceSize: v.optional(v.number()),
+    dispatchedAt: v.optional(v.number()),
+    payloadHash: v.optional(v.string()),
+    failedIdempotencyKey: v.optional(v.string()),
+    scrubbedAfterDispatch: v.optional(v.boolean()),
+    createdAt: v.number(),
+    completedAt: v.optional(v.number()),
+  })
+    .index("by_runId_chunkIndex", ["runId", "chunkIndex"])
+    .index("by_runId_status", ["runId", "status"])
+    .index("by_status", ["status"]),
+
+  batchBroadcastStamps: defineTable({
+    campaignId: v.string(),
+    normalizedEmail: v.string(),
+    userId: v.optional(v.string()),
+    waveId: v.string(),
+    runId: v.string(),
+    sentAt: v.number(),
+  })
+    .index("by_campaign_email", ["campaignId", "normalizedEmail"])
+    .index("by_normalizedEmail", ["normalizedEmail"])
+    .index("by_userId", ["userId"])
+    .index("by_runId", ["runId"]),
 
   // Pre-seeded, document-backed serialization point for `intelHistory.append`.
   //

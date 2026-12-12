@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CHOKEPOINT_REGISTRY } from '../src/config/chokepoint-registry.ts';
+import { corpusHandoffAttributes, renderCorpusProductHandoff, withCorpusContentAttribution } from './lib/corpus-product-handoff.mjs';
 import { SITUATION_PAGE_PATH, situationSections } from './situation-page/sections.mjs';
 
 const SITUATION_SECTIONS = situationSections(CHOKEPOINT_REGISTRY);
@@ -182,9 +183,23 @@ export function renderSituationPage({ baseUrl, lastmod, tpl, crises, livePulse, 
     section.slug,
     section.renderSection(section.published(livePulse, { hubRows }), { live: false }),
   ]));
+  const dashboardHref = withCorpusContentAttribution(baseUrl, '/dashboard', {
+    source: 'worldmonitor-crises',
+    campaign: 'monitor-the-situation',
+    destination: 'dashboard',
+    placement: 'hub-cta-dashboard',
+  });
   const body = `      <p class="eyebrow">Live board</p>
       <h1>${escapeHtml(H1)}</h1>
-      <p class="lede">World Monitor is a free live board of what is happening in the world now: conflicts, shipping chokepoints, internet outages and breaking headlines, with the time each reading was taken. The <a href="/dashboard">live map</a> shows the same data with event-level detail and needs no account.</p>
+      <p class="lede">World Monitor is a free live board of what is happening in the world now: conflicts, shipping chokepoints, internet outages and breaking headlines, with the time each reading was taken. The <a ${corpusHandoffAttributes({ source: 'worldmonitor-crises', campaign: 'monitor-the-situation', destination: 'dashboard', placement: 'hub-cta-dashboard' }, escapeHtml)} href="${escapeHtml(dashboardHref)}">live map</a> shows the same data with event-level detail and needs no account.</p>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-crises',
+  campaign: 'monitor-the-situation',
+  placementPrefix: 'hub-cta',
+  escapeHtml,
+  proLabel: 'Explore Pro real-time alerts',
+})}
       <p class="coverage">${coverageSentence(crises, (crisis) => `<a href="/crises/${escapeHtml(crisis.slug)}/">${escapeHtml(crisis.shortTitle)}</a>`)}</p>
 ${sections.headlines}
       <h2 id="active-situations">Active situations</h2>

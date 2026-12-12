@@ -136,7 +136,7 @@ const PANEL_CLUSTER: Record<string, PanelChunkName> = {
   StorageFacilityMap: 'panels-energy', RenewableEnergy: 'panels-energy',
   // Defense / military / aviation
   AirlineIntel: 'panels-defense', DefensePatents: 'panels-defense',
-  OrefSirens: 'panels-defense', StrategicPosture: 'panels-defense',
+  OrefSirens: 'panels-defense', UkraineSirens: 'panels-defense', StrategicPosture: 'panels-defense',
   StrategicRisk: 'panels-defense', ThermalEscalation: 'panels-defense',
   UcdpEvents: 'panels-defense', UkmtoIncidents: 'panels-defense',
   // News / feeds / briefs
@@ -285,8 +285,13 @@ function stripStaticUmamiTagsPlugin(): Plugin {
 
 // Pages whose title, description and canonical are their own; the dashboard
 // brand meta below would otherwise mark them duplicates of /dashboard, or title
-// the desktop sign-in tab as the dashboard.
-const PAGES_WITH_OWN_HEAD_META = new Set(['verify.html', 'desktop-sign-in.html']);
+// standalone sign-in/MCP tabs as the live world map dashboard.
+const PAGES_WITH_OWN_HEAD_META = new Set([
+  'verify.html',
+  'desktop-sign-in.html',
+  'mcp-grant.html',
+  'mcp-upgrade.html',
+]);
 
 function htmlVariantPlugin(activeMeta: VariantMeta, activeVariant: string, isDesktopBuild: boolean): Plugin {
   return {

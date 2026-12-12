@@ -13,6 +13,7 @@ const originalLlmApiUrl = process.env.LLM_API_URL;
 const originalLlmApiKey = process.env.LLM_API_KEY;
 const originalLlmModel = process.env.LLM_MODEL;
 const originalLlmToolProvider = process.env.LLM_TOOL_PROVIDER;
+const originalAnthropicApiKey = process.env.ANTHROPIC_API_KEY;
 
 const GENERIC_URL = 'https://llm.example.test/v1/chat/completions';
 const GENERIC_MODEL = 'generic-test-model';
@@ -49,6 +50,9 @@ afterEach(() => {
 
   if (originalLlmApiKey === undefined) delete process.env.LLM_API_KEY;
   else process.env.LLM_API_KEY = originalLlmApiKey;
+
+  if (originalAnthropicApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+  else process.env.ANTHROPIC_API_KEY = originalAnthropicApiKey;
 });
 
 describe('callLlmReasoningStream error bodies', () => {
@@ -461,6 +465,43 @@ describe('callLlm', () => {
     assert.equal('reasoning' in (bodies[0] ?? {}), false, 'the default still lets the model reason');
   });
 
+  // The gateway keeps a direct-LLM quota slot charged once a provider accepts
+  // the prompt, so the reasoning profile (deduct-situation) must forward the
+  // hook to the attempt loop, including for a reply the caller then rejects.
+  for (const [label, status, billed] of [
+    ['reports acceptance for a billed reply that fails validation', 200, true],
+    ['does not report acceptance when the provider refuses the prompt', 503, false],
+  ] as const) {
+    it(`callLlmReasoning ${label}`, async () => {
+      process.env.OPENROUTER_API_KEY = 'or-test-key';
+      process.env.LLM_REASONING_PROVIDER = 'openrouter';
+      delete process.env.LLM_REASONING_MODEL;
+      delete process.env.OLLAMA_API_URL;
+      delete process.env.LLM_API_URL;
+      delete process.env.LLM_API_KEY;
+
+      globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+        if (status !== 200) return new Response('overloaded', { status });
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: 'not the shape the caller wants' }, finish_reason: 'stop' }],
+          usage: { total_tokens: 30 },
+        }), { status: 200 });
+      }) as typeof fetch;
+
+      let accepted = 0;
+      const result = await callLlmReasoning({
+        messages: [{ role: 'user', content: 'Deduce the situation.' }],
+        validate: () => false,
+        onProviderAccepted: () => { accepted += 1; },
+      });
+
+      assert.equal(result, null);
+      // Every provider in the chain that answered 2xx billed its attempt.
+      assert.equal(accepted > 0, billed);
+    });
+  }
+
   it('callLlmReasoning honors enableReasoning:false to disable reasoning on the reasoning-tier model (#4983)', async () => {
     process.env.OPENROUTER_API_KEY = 'or-test-key';
     process.env.LLM_REASONING_PROVIDER = 'openrouter';
@@ -706,6 +747,145 @@ describe('callLlm', () => {
       { model: 'deepseek/deepseek-v4-flash', timeout: 15_000 },
       { model: 'google/gemma-4-26b-a4b-it:free', timeout: 8_000 },
       { model: GENERIC_MODEL, timeout: 14_000 },
+    ]);
+  });
+
+  it('keeps the default reserve for a self-hosted fallback when no Anthropic key is set', async () => {
+    process.env.OPENROUTER_API_KEY = 'or-test-key';
+    process.env.LLM_API_URL = GENERIC_URL;
+    process.env.LLM_API_KEY = 'generic-test-key';
+    process.env.LLM_MODEL = GENERIC_MODEL;
+    delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.LLM_REASONING_PROVIDER;
+    delete process.env.LLM_REASONING_MODEL;
+    delete process.env.OLLAMA_API_URL;
+
+    let now = 1_000;
+    Date.now = () => now;
+    const timeoutBySignal = new Map<AbortSignal, number>();
+    AbortSignal.timeout = ((delay: number) => {
+      const signal = new AbortController().signal;
+      timeoutBySignal.set(signal, delay);
+      return signal;
+    }) as typeof AbortSignal.timeout;
+
+    const attempted: Array<{ model: string; timeout: number }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = JSON.parse(String(init?.body || '{}')) as { model?: string };
+      const timeout = timeoutBySignal.get(init?.signal as AbortSignal) ?? -1;
+      attempted.push({ model: body.model || '', timeout });
+      if (url.includes('llm.example.test')) {
+        return new Response(JSON.stringify({ choices: [{ message: { content: 'generic answer' } }], usage: { total_tokens: 5 } }), { status: 200 });
+      }
+      now += timeout;
+      throw Object.assign(new Error('paid model stalled'), { name: 'TimeoutError' });
+    }) as typeof fetch;
+
+    const result = await callLlmReasoning({
+      messages: [{ role: 'user', content: 'What happens next?' }],
+      enableReasoning: false,
+      timeoutMs: 22_000,
+    });
+
+    assert.equal(result?.provider, 'generic');
+    assert.deepEqual(attempted, [
+      { model: 'deepseek/deepseek-v4-flash', timeout: 15_000 },
+      { model: GENERIC_MODEL, timeout: 7_000 },
+    ]);
+  });
+
+  it('leaves the first provider half of a budget shorter than twice the fallback reserve', async () => {
+    // The analyst's translation and data-routing calls run on 2.5 s. A fixed five-second reserve left OpenRouter 1 ms.
+    process.env.OPENROUTER_API_KEY = 'or-test-key';
+    process.env.LLM_API_URL = GENERIC_URL;
+    process.env.LLM_API_KEY = 'generic-test-key';
+    process.env.LLM_MODEL = GENERIC_MODEL;
+    delete process.env.OLLAMA_API_URL;
+
+    let now = 1_000;
+    Date.now = () => now;
+    const timeoutBySignal = new Map<AbortSignal, number>();
+    AbortSignal.timeout = ((delay: number) => {
+      const signal = new AbortController().signal;
+      timeoutBySignal.set(signal, delay);
+      return signal;
+    }) as typeof AbortSignal.timeout;
+
+    const attempted: Array<{ model: string; timeout: number }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = JSON.parse(String(init?.body || '{}')) as { model?: string };
+      const timeout = timeoutBySignal.get(init?.signal as AbortSignal) ?? -1;
+      attempted.push({ model: body.model || '', timeout });
+      if (url.includes('llm.example.test')) {
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: 'generic answer' } }],
+          usage: { total_tokens: 5 },
+        }), { status: 200 });
+      }
+      now += timeout;
+      throw Object.assign(new Error('paid model timed out'), { name: 'TimeoutError' });
+    }) as typeof fetch;
+
+    const result = await callLlm({
+      messages: [{ role: 'user', content: 'Answer briefly.' }],
+      timeoutMs: 2_500,
+    });
+
+    assert.equal(result?.provider, 'generic');
+    assert.deepEqual(attempted, [
+      { model: 'deepseek/deepseek-v4-flash', timeout: 1_250 },
+      { model: GENERIC_MODEL, timeout: 1_250 },
+    ]);
+  });
+
+  it('skips remaining OpenRouter entries instead of firing a 1 ms fetch once the fallback reserve is reached', async () => {
+    process.env.OPENROUTER_API_KEY = 'or-test-key';
+    process.env.LLM_API_URL = GENERIC_URL;
+    process.env.LLM_API_KEY = 'generic-test-key';
+    process.env.LLM_MODEL = GENERIC_MODEL;
+    delete process.env.OLLAMA_API_URL;
+
+    let now = 1_000;
+    Date.now = () => now;
+    const timeoutBySignal = new Map<AbortSignal, number>();
+    AbortSignal.timeout = ((delay: number) => {
+      const signal = new AbortController().signal;
+      timeoutBySignal.set(signal, delay);
+      return signal;
+    }) as typeof AbortSignal.timeout;
+
+    const attempted: Array<{ model: string; timeout: number }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = JSON.parse(String(init?.body || '{}')) as { model?: string };
+      const timeout = timeoutBySignal.get(init?.signal as AbortSignal) ?? -1;
+      attempted.push({ model: body.model || '', timeout });
+      if (url.includes('llm.example.test')) {
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: 'generic answer' } }],
+          usage: { total_tokens: 5 },
+        }), { status: 200 });
+      }
+      // Non-timeout 503 after spending half the 2.5 s budget: openrouter-free must be skipped
+      // so the independent generic fallback keeps its full 1,250 ms reserve.
+      now += 1_250;
+      return new Response('upstream overloaded', { status: 503 });
+    }) as typeof fetch;
+
+    const result = await callLlm({
+      messages: [{ role: 'user', content: 'Answer briefly.' }],
+      timeoutMs: 2_500,
+    });
+
+    assert.equal(result?.provider, 'generic');
+    assert.deepEqual(attempted, [
+      { model: 'deepseek/deepseek-v4-flash', timeout: 1_250 },
+      { model: GENERIC_MODEL, timeout: 1_250 },
     ]);
   });
 
@@ -1174,5 +1354,374 @@ describe('a stale groq provider setting (#8885)', () => {
   it('a forced groq provider returns null without sending the prompt', async () => {
     assert.equal(await callLlm({ messages: [{ role: 'user', content: 'x' }], provider: 'groq' }), null);
     assert.deepEqual(posts, []);
+  });
+});
+
+describe('callLlmReasoningStream termination (#12121)', () => {
+  const originalUsageTelemetry = process.env.USAGE_TELEMETRY;
+  const originalAxiomToken = process.env.AXIOM_API_TOKEN;
+  let capturedEvents: Array<Record<string, unknown>> = [];
+
+  beforeEach(() => {
+    process.env.OPENROUTER_API_KEY = 'or-test-key';
+    process.env.LLM_REASONING_PROVIDER = 'openrouter';
+    process.env.USAGE_TELEMETRY = '1';
+    process.env.AXIOM_API_TOKEN = 'test-axiom-token';
+    delete process.env.LLM_REASONING_MODEL;
+    delete process.env.OLLAMA_API_URL;
+    delete process.env.LLM_API_URL;
+    delete process.env.LLM_API_KEY;
+    capturedEvents = [];
+  });
+
+  afterEach(() => {
+    if (originalUsageTelemetry === undefined) delete process.env.USAGE_TELEMETRY;
+    else process.env.USAGE_TELEMETRY = originalUsageTelemetry;
+    if (originalAxiomToken === undefined) delete process.env.AXIOM_API_TOKEN;
+    else process.env.AXIOM_API_TOKEN = originalAxiomToken;
+  });
+
+  function stubStreamResponse(sseBody: string | ReadableStream<Uint8Array>): void {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        const parsed = JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>;
+        capturedEvents.push(...parsed);
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      return new Response(sseBody, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }) as typeof fetch;
+  }
+
+  it('closes without done and records truncated when the provider ends early without [DONE] or finish_reason', async () => {
+    stubStreamResponse('data: {"choices":[{"delta":{"content":"Half an answer"}}]}\n\n');
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.match(output, /"delta":"Half an answer"/);
+    assert.doesNotMatch(output, /"done":true/);
+    assert.equal(capturedEvents.length, 1);
+    assert.equal(capturedEvents[0]?.ok, false);
+    assert.equal(capturedEvents[0]?.reason, 'truncated');
+  });
+
+  for (const finishReason of ['length', 'max_tokens', 'max_output_tokens'] as const) {
+    it(`closes without done and records length when finish_reason is "${finishReason}" even if [DONE] follows`, async () => {
+      stubStreamResponse([
+        `data: {"choices":[{"delta":{"content":"Cut off"},"finish_reason":"${finishReason}"}]}`,
+        '',
+        'data: {"choices":[]}',
+        '',
+        'data: [DONE]',
+        '',
+      ].join('\n'));
+
+      const output = await new Response(callLlmReasoningStream({
+        messages: [{ role: 'user', content: 'status' }],
+        stage: 'chat-analyst',
+      })).text();
+
+      assert.match(output, /"delta":"Cut off"/);
+      assert.doesNotMatch(output, /"done":true/);
+      assert.equal(capturedEvents.length, 1);
+      assert.equal(capturedEvents[0]?.ok, false);
+      assert.equal(capturedEvents[0]?.reason, 'length');
+    });
+  }
+
+  it('closes without done and records truncated when finish_reason is "error" even if [DONE] follows', async () => {
+    stubStreamResponse([
+      'data: {"choices":[{"delta":{"content":"Partial"},"finish_reason":"error"}]}',
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\n'));
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.match(output, /"delta":"Partial"/);
+    assert.doesNotMatch(output, /"done":true/);
+    assert.equal(capturedEvents.length, 1);
+    assert.equal(capturedEvents[0]?.ok, false);
+    assert.equal(capturedEvents[0]?.reason, 'truncated');
+  });
+
+  for (const finishReason of ['content_filter', 'safety', 'refusal'] as const) {
+    it(`closes without done and records refusal when finish_reason is "${finishReason}" after partial content`, async () => {
+      stubStreamResponse([
+        `data: {"choices":[{"delta":{"content":"Partial"},"finish_reason":"${finishReason}"}]}`,
+        '',
+        'data: [DONE]',
+        '',
+      ].join('\n'));
+
+      const output = await new Response(callLlmReasoningStream({
+        messages: [{ role: 'user', content: 'status' }],
+        stage: 'chat-analyst',
+      })).text();
+
+      assert.match(output, /"delta":"Partial"/);
+      assert.doesNotMatch(output, /"done":true/);
+      assert.deepEqual(capturedEvents.map(event => [event.ok, event.reason]), [[false, 'refusal']]);
+    });
+  }
+
+  it('falls back to the next provider when a content-free stream ends with finish_reason "content_filter"', async () => {
+    let attempts = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        capturedEvents.push(...(JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>));
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      attempts += 1;
+      const body = attempts === 1
+        ? 'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\ndata: [DONE]\n\n'
+        : 'data: {"choices":[{"delta":{"content":"Fallback complete"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.equal(attempts, 2);
+    assert.match(output, /"delta":"Fallback complete"/);
+    assert.match(output, /"done":true/);
+    assert.deepEqual(capturedEvents.map(event => [event.ok, event.reason]), [[false, 'refusal'], [true, '']]);
+  });
+
+  it('preserves partial text and records truncation after a top-level provider error', async () => {
+    let cancelled = false;
+    const frames = [
+      'data: {"choices":[{"delta":{"content":"Partial"}}]}',
+      'data: {"error":{"message":"Provider disconnected"}}',
+      'data: [DONE]',
+      '',
+    ].join('\n\n');
+    stubStreamResponse(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode(frames)); },
+      cancel() { cancelled = true; },
+    }));
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.match(output, /"delta":"Partial"/);
+    assert.doesNotMatch(output, /"done":true/);
+    assert.deepEqual(capturedEvents.map(event => [event.ok, event.reason]), [[false, 'truncated']]);
+    assert.equal(cancelled, true, 'release the upstream body even when the provider keeps it open');
+  });
+
+  it('emits done when finish_reason is "stop" without [DONE] or trailing newline', async () => {
+    stubStreamResponse('data: {"choices":[{"delta":{"content":"Complete"},"finish_reason":"stop"}]}');
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.match(output, /"delta":"Complete"/);
+    assert.match(output, /"done":true/);
+    assert.equal(capturedEvents.length, 1);
+    assert.equal(capturedEvents[0]?.ok, true);
+  });
+
+  it('emits done when [DONE] arrives on the final line without a trailing newline', async () => {
+    stubStreamResponse('data: {"choices":[{"delta":{"content":"Complete"}}]}\n\ndata: [DONE]');
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.match(output, /"delta":"Complete"/);
+    assert.match(output, /"done":true/);
+    assert.equal(capturedEvents.length, 1);
+    assert.equal(capturedEvents[0]?.ok, true);
+  });
+
+  it('falls back to the next provider when the first chunk ends at EOF without newline or finish marker', async () => {
+    let attempts = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        capturedEvents.push(...(JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>));
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      attempts += 1;
+      const body = attempts === 1
+        ? 'data: {"choices":[{"delta":{"content":"Half"}}]}'
+        : 'data: {"choices":[{"delta":{"content":"Fallback complete"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.equal(attempts, 2);
+    assert.doesNotMatch(output, /"delta":"Half"/);
+    assert.match(output, /"delta":"Fallback complete"/);
+    assert.match(output, /"done":true/);
+    assert.equal(capturedEvents.length, 2);
+    assert.equal(capturedEvents[0]?.ok, false);
+    assert.equal(capturedEvents[0]?.reason, 'truncated');
+    assert.equal(capturedEvents[1]?.ok, true);
+  });
+
+  it('records truncated instead of empty when a content-free stream closes early before any finish marker', async () => {
+    let attempts = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        capturedEvents.push(...(JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>));
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      attempts += 1;
+      const body = attempts === 1
+        ? 'data: {"choices":[{"delta":{"reasoning":"thinking"}}]}\n\n'
+        : 'data: {"choices":[{"delta":{"content":"Recovered"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.equal(attempts, 2);
+    assert.match(output, /"delta":"Recovered"/);
+    assert.match(output, /"done":true/);
+    assert.equal(capturedEvents.length, 2);
+    assert.equal(capturedEvents[0]?.ok, false);
+    assert.equal(capturedEvents[0]?.reason, 'truncated');
+    assert.equal(capturedEvents[1]?.ok, true);
+  });
+
+  it('retains length when a later stream read rejects after finish_reason: "length"', async () => {
+    const encoder = new TextEncoder();
+    let reads = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        capturedEvents.push(...(JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>));
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          reads += 1;
+          if (reads === 1) {
+            controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Cut off"},"finish_reason":"length"}]}\n\n'));
+            return;
+          }
+          controller.error(new Error('socket reset'));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+
+    const output = await new Response(callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    })).text();
+
+    assert.match(output, /"delta":"Cut off"/);
+    assert.doesNotMatch(output, /"done":true/);
+    assert.equal(capturedEvents.length, 1);
+    assert.equal(capturedEvents[0]?.ok, false);
+    assert.equal(capturedEvents[0]?.reason, 'length');
+  });
+
+  it('does not record a truncated LLM error when the client cancels mid-stream after content', async () => {
+    const encoder = new TextEncoder();
+    let upstreamAborted = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        capturedEvents.push(...(JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>));
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Partial"}}]}\n\n'));
+          init?.signal?.addEventListener('abort', () => {
+            upstreamAborted = true;
+            controller.error(new DOMException('Aborted', 'AbortError'));
+          }, { once: true });
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+
+    const stream = callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+    });
+    const reader = stream.getReader();
+    const first = await reader.read();
+    assert.equal(first.done, false);
+    assert.match(new TextDecoder().decode(first.value), /"delta":"Partial"/);
+    await reader.cancel();
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
+
+    assert.equal(upstreamAborted, true, 'client cancel must abort the upstream fetch');
+    assert.equal(capturedEvents.length, 0, 'client cancel must not emit a provider error event');
+  });
+
+  it('does not record a truncated LLM error when clientSignal aborts mid-stream after content', async () => {
+    const encoder = new TextEncoder();
+    const clientAbort = new AbortController();
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('api.axiom.co')) {
+        capturedEvents.push(...(JSON.parse(String(init?.body || '[]')) as Array<Record<string, unknown>>));
+        return new Response('', { status: 200 });
+      }
+      if ((init?.method || 'GET') === 'GET') return new Response('', { status: 200 });
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Partial"}}]}\n\n'));
+          init?.signal?.addEventListener('abort', () => {
+            controller.error(new DOMException('Aborted', 'AbortError'));
+          }, { once: true });
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }) as typeof fetch;
+
+    const stream = callLlmReasoningStream({
+      messages: [{ role: 'user', content: 'status' }],
+      stage: 'chat-analyst',
+      signal: clientAbort.signal,
+    });
+    const reader = stream.getReader();
+    const first = await reader.read();
+    assert.equal(first.done, false);
+    assert.match(new TextDecoder().decode(first.value), /"delta":"Partial"/);
+    clientAbort.abort();
+    const next = await reader.read();
+    assert.equal(next.done, true);
+
+    assert.equal(capturedEvents.length, 0, 'clientSignal abort must not emit a provider error event');
   });
 });

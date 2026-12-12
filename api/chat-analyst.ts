@@ -152,7 +152,10 @@ function prependSseEvents(
   });
 }
 
-export default async function handler(req: Request): Promise<Response> {
+export default async function handler(
+  req: Request,
+  ctx?: { waitUntil: (p: Promise<unknown>) => void },
+): Promise<Response> {
   const corsHeaders = getCorsHeaders(req) as Record<string, string>;
   let rollbackQuota: (() => Promise<void>) | null = null;
   const markQuotaAccepted = () => { rollbackQuota = null; };
@@ -330,6 +333,7 @@ export default async function handler(req: Request): Promise<Response> {
     const stockTechnicalsQuotaUserId = premiumIdentity.kind === 'enterprise'
       ? premiumIdentity.quotaUserId
       : premiumIdentity.userId;
+    const waitUntil = typeof ctx?.waitUntil === 'function' ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
     const routingDecisionPromise = getAiRoutingDecisionForUser(premiumIdentity.userId);
     const [context, routingDecision, entitlements] = await Promise.all([
       assembleAnalystContext(geoContext, domainFocus, retrievalQuery, query, {
@@ -339,6 +343,7 @@ export default async function handler(req: Request): Promise<Response> {
         stockTechnicalsQuotaUserId,
         signal: req.signal,
         onProviderAccepted: markQuotaAccepted,
+        waitUntil,
       }),
       routingDecisionPromise,
       productHelpTopic === 'billing' && premiumIdentity.userId
@@ -366,9 +371,10 @@ export default async function handler(req: Request): Promise<Response> {
       messages,
       routingPolicy,
       maxTokens: analystMaxTokens(query),
-      // 600 tokens cannot carry DeepSeek V4 Flash's hidden reasoning: with it
-      // on, the model returned empty or cut answers (eval 2026-10-26; #9195
-      // measured the same for deduct-situation). Reasoning off answers in ~5s.
+      // Keep DeepSeek V4 Flash's hidden reasoning off: with it on, the model
+      // spends the token budget on hidden thinking and returns empty or cut
+      // answers (eval 2026-10-26; #9195 measured the same for deduct-situation).
+      // Reasoning off answers in ~3-5s.
       enableReasoning: false,
       temperature: 0.35,
       timeoutMs: 25_000,

@@ -83,8 +83,24 @@ describe('a running total or non-event wrapper labelled critical alerts as high'
     expect(await alertLevelFor('Two days of Russian attacks on Kyiv leave 14 dead and 96 injured')).toEqual(['high']);
   });
 
+  it('a periodic monthly casualty rate', async () => {
+    expect(await alertLevelFor('[Nearly 1,000 Civilians Killed Monthly in Sudan')).toEqual(['high']);
+  });
+
+  it('a monthly death toll headline', async () => {
+    expect(await alertLevelFor('Monthly death toll in Sudan nears 1,000')).toEqual(['high']);
+  });
+
   it('a new attack stays critical', async () => {
     expect(await alertLevelFor('Israeli strike on Gaza school shelter kills 14, civil defence says')).toEqual(['critical']);
+  });
+
+  it('a discrete attack at a cattle market held every week stays critical', async () => {
+    expect(await alertLevelFor('Gunmen kill 50 at a cattle market held every week in Nigeria')).toEqual(['critical']);
+  });
+
+  it('a discrete attack at a bus station used every day stays critical', async () => {
+    expect(await alertLevelFor('Gunmen kill 30 at a bus station used every day')).toEqual(['critical']);
   });
 
   it('drops an item dated far in the future', async () => {

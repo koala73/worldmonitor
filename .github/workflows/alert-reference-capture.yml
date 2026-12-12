@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -46,4 +46,8 @@ jobs:
         env:
           UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          # Google News throttles runner IPs, so the searches go through the
+          # Decodo residential login the live-video audit already holds (one
+          # secret to rotate). Unset, the recorder fetches them directly.
+          PROXY_URL: ${{ secrets.LIVE_VIDEO_AUDIT_PROXY_URL }}
         run: node --import tsx scripts/record-alert-reference-feeds.mjs

@@ -146,9 +146,12 @@ const dialog = () => document.querySelector('[role="dialog"]');
 const button = (label: RegExp) => [...document.querySelectorAll('[role="dialog"] button')]
   .find((el) => label.test(el.textContent ?? '')) as HTMLButtonElement | undefined;
 
-// crypto.subtle.digest settles on a macrotask, and setTimeout is mocked here.
+// crypto.subtle.digest settles on the libuv thread pool, and setTimeout is
+// mocked here, so poll with setImmediate under a wall-clock deadline: a busy
+// CI runner can take more event-loop turns than any fixed count allows.
 async function waitFor(condition: () => boolean, label: string): Promise<void> {
-  for (let i = 0; i < 2_000 && !condition(); i++) await new Promise((resolve) => setImmediate(resolve));
+  const deadline = performance.now() + 5_000;
+  while (!condition() && performance.now() < deadline) await new Promise((resolve) => setImmediate(resolve));
   assert.ok(condition(), label);
 }
 
