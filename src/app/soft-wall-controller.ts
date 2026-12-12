@@ -614,7 +614,6 @@ export class SoftWallController {
           this.showCountryFollowRetry(userId, intent, gen, true);
           return;
         }
-        this.softWallFollowRecoveryCleanup?.();
         const consumeIfSame = (): void => {
           if (peekPendingCountryFollow()?.savedAt === intent.savedAt) {
             consumePendingCountryFollow();
