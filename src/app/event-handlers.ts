@@ -458,7 +458,7 @@ export class EventHandlerManager implements AppModule {
   private d0InFlightUserIds = new Set<string>();
   private cancelD0ModalDeferRetry: (() => void) | null = null;
   private d0LateActivationUserId: string | null = null;
-  private d0PendingFollowHoldStartedAt: number | null = null;
+  private d0PendingFollowHold: { key: string; startedAt: number } | null = null;
   private authSessionGen = 0;
   private lastAuthUserId: string | null = null;
   private proGateUnsubscribers: Array<() => void> = [];
@@ -1426,9 +1426,22 @@ export class EventHandlerManager implements AppModule {
    */
   private isD0HeldBySoftWallFollow(): boolean {
     if (document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`) !== null) return true;
-    if (peekPendingCountryFollow() === null && peekPendingBeatFollow() === null) return false;
-    this.d0PendingFollowHoldStartedAt ??= Date.now();
-    return Date.now() - this.d0PendingFollowHoldStartedAt < D0_PENDING_FOLLOW_HOLD_MS;
+    const country = peekPendingCountryFollow();
+    const beat = peekPendingBeatFollow();
+    if (country === null && beat === null) return false;
+    // Each intent, per account, gets its own budget; an unchanged stuck one
+    // keeps its clock.
+    const key = [
+      getAuthState().user?.id ?? '',
+      country?.countryCode ?? '',
+      country?.savedAt ?? '',
+      beat?.beatId ?? '',
+      beat?.savedAt ?? '',
+    ].join('|');
+    if (this.d0PendingFollowHold?.key !== key) {
+      this.d0PendingFollowHold = { key, startedAt: Date.now() };
+    }
+    return Date.now() - this.d0PendingFollowHold.startedAt < D0_PENDING_FOLLOW_HOLD_MS;
   }
 
   /**
@@ -1563,9 +1576,12 @@ export class EventHandlerManager implements AppModule {
         isSignupLifecycleOverlayPresent(document) ||
         this.isD0HeldBySoftWallFollow()
       ) {
-        reservation.release();
         if (stillCurrent() && !isEntitled()) {
+          // D0 retries, so publish nothing (see D0PromptReservation.defer).
+          reservation.defer();
           this.scheduleD0RetryAfterModalClose(userId);
+        } else {
+          reservation.release();
         }
         return;
       }

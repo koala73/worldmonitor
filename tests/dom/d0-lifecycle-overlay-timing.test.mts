@@ -54,10 +54,23 @@ vi.mock('@/services/signup-lifecycle', async (importOriginal) => ({
 type ActivationWait = (timeoutMs: number) => Promise<'will-open' | 'not-due' | 'unknown'>;
 const activationWait = vi.fn<ActivationWait>(async () => 'not-due');
 
-vi.mock('@/services/onboarding-prompt', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/services/onboarding-prompt')>()),
-  waitForActivationPromptDecision: (timeoutMs: number) => activationWait(timeoutMs),
-}));
+// Runs once right after D0 takes its reservation, i.e. during the chunk imports.
+let onReserve: (() => void) | null = null;
+
+vi.mock('@/services/onboarding-prompt', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/services/onboarding-prompt')>();
+  return {
+    ...real,
+    waitForActivationPromptDecision: (timeoutMs: number) => activationWait(timeoutMs),
+    reserveD0Prompt: () => {
+      const reservation = real.reserveD0Prompt();
+      const hook = onReserve;
+      onReserve = null;
+      hook?.();
+      return reservation;
+    },
+  };
+});
 
 const { EventHandlerManager } = await import('@/app/event-handlers');
 const { _resetD0PromptDecisionForTests, waitForD0PromptDecision } = await import('@/services/onboarding-prompt');
@@ -65,7 +78,11 @@ const { capturePendingCountryFollow, consumePendingCountryFollow } = await impor
 const { dismissFollowConfirmToast, showFollowConfirmToast } = await import('@/components/FollowConfirmToast');
 const { SIGNUP_LIFECYCLE_OVERLAY_ID } = await import('@/components/SignupLifecycleOverlay');
 
-type D0Manager = { maybeOpenD0LifecycleOverlay(): Promise<void>; destroy(): void };
+type D0Manager = {
+  maybeOpenD0LifecycleOverlay(): Promise<void>;
+  isD0HeldBySoftWallFollow(): boolean;
+  destroy(): void;
+};
 
 const d0Open = (): boolean => document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID) !== null;
 
@@ -94,6 +111,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  onReserve = null;
+  // Cancels D0's retry and unbinds its prompts before the DOM goes, so nothing
+  // from this test can mount during the next one.
+  manager.destroy();
   dismissFollowConfirmToast();
   document.getElementById(SIGNUP_LIFECYCLE_OVERLAY_ID)?.remove();
   sessionStorage.clear();
@@ -170,6 +191,30 @@ describe('Day-0 overlay waits for the soft-wall Follow toast', () => {
 
     dismissFollowConfirmToast();
     await vi.waitFor(() => expect(d0Open()).toBe(true), { timeout: 2_000 });
+  });
+
+  it('publishes nothing when the toast appears while D0 loads, then opens after it', async () => {
+    onReserve = () => showFollowConfirmToast({ countryName: 'France', onStartTrial: () => {} });
+
+    await manager.maybeOpenD0LifecycleOverlay();
+    expect(d0Open()).toBe(false);
+    expect(await waitForD0PromptDecision(50)).toBe('unknown');
+
+    dismissFollowConfirmToast();
+    await vi.waitFor(() => expect(d0Open()).toBe(true), { timeout: 2_000 });
+  });
+
+  it('gives a new pending follow a fresh hold after an earlier one ran out', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    expect(capturePendingCountryFollow('FR', 'France')).toBe(true);
+    expect(manager.isD0HeldBySoftWallFollow()).toBe(true);
+
+    vi.advanceTimersByTime(31_000);
+    expect(manager.isD0HeldBySoftWallFollow()).toBe(false);
+
+    // E.g. the next account on this page follows from a soft wall.
+    expect(capturePendingCountryFollow('DE', 'Germany')).toBe(true);
+    expect(manager.isD0HeldBySoftWallFollow()).toBe(true);
   });
 
   it('stops holding for a follow that never resolves', async () => {
