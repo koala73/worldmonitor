@@ -1066,7 +1066,7 @@ describe('extractDisplacementSurge is intentionally silent', () => {
       },
     };
     assert.deepEqual(extractDisplacementSurge({
-      [`displacement:summary:v1:${new Date().getFullYear()}`]: asReadByTheSeeder(seedEnvelope(payload)),
+      [`displacement:summary:v1:${new Date().getUTCFullYear()}`]: asReadByTheSeeder(seedEnvelope(payload)),
     }), []);
   });
 });

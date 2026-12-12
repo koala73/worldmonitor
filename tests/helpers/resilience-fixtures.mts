@@ -304,7 +304,7 @@ export const RESILIENCE_FIXTURES: FixtureMap = {
       { country: 'Yemen', deathsBest: 70, violenceType: 'UCDP_VIOLENCE_TYPE_ONE_SIDED' },
     ],
   },
-  [`displacement:summary:v1:${new Date().getFullYear()}`]: {
+  [`displacement:summary:v1:${new Date().getUTCFullYear()}`]: {
     summary: {
       countries: [
         { code: 'NO', totalDisplaced: 5_000, hostTotal: 2_000 },
