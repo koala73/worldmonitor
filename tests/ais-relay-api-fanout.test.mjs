@@ -45,10 +45,14 @@ describe('ais-relay API fan-out tee', () => {
 
   it('the rss_alert publish site carries category and countryCodes (plural) beside the existing fields', () => {
     const site = blockAfter("eventType: 'rss_alert',", 900);
-    for (const field of ['title,', 'source: meta.sourceLabel || meta.source', 'link: meta.link', 'publishedAt: meta.publishedAt', 'importanceScore', 'corroborationCount', 'category,', 'countryCodes: titleCountryCodes']) {
+    for (const field of ['title,', 'source: meta.sourceLabel || meta.source', 'link,', 'publishedAt: meta.publishedAt', 'importanceScore', 'corroborationCount', 'category,', 'countryCodes: titleCountryCodes']) {
       assert.ok(site.includes(field), `rss_alert payload must carry ${field}`);
     }
     assert.ok(!/payload:\s*\{[^}]*\bcountryCode:/s.test(site), 'rss_alert stays permissive-unattributed for relay country scopes: no singular countryCode');
+  });
+
+  it('the rss_alert link is the publisher URL resolved from a Google News redirect (#12377)', () => {
+    assert.match(relaySrc, /alertArticleLink\(meta\.link\)\.then\(\(link\) => publishNotificationEvent\(\{\s*onQueued[\s\S]{0,400}eventType: 'rss_alert',/);
   });
 
   it('all three market_alert publish sites carry the quote fields the market.move payload needs', () => {

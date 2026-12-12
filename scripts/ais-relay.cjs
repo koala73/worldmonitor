@@ -97,6 +97,7 @@ const {
   poolClassifiedField,
 } = require('./lib/digest-stale-gate.cjs');
 const labelPool = require('./lib/label-pool.cjs');
+const { createGoogleNewsTransport, googleNewsSiteHosts, resolveGoogleNewsArticleLink } = require('./lib/google-news-article-link.cjs');
 const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
@@ -387,6 +388,27 @@ const OPENSKY_PROXY_ENABLED = OPENSKY_ROUTE_REQUESTED === 'proxy' && !!OPENSKY_P
 const OPENSKY_ROUTE = OPENSKY_PROXY_ENABLED ? 'proxy' : 'direct';
 
 const PROXY_URL = process.env.PROXY_URL || ''; // generic residential proxy (US exit) — http://user:pass@host:port or host:port:user:pass (Decodo)
+
+// #12377: an alert read through a Google News search links the publisher's
+// article, not a news.google.com redirect, when Google names one on a site the
+// catalog searches. Resolved ids are kept, so a story republished every cycle
+// asks Google once. Any failure keeps the Google link.
+const GOOGLE_NEWS_ALERT_SITE_HOSTS = googleNewsSiteHosts(require('./shared/news-catalog.json'));
+const googleNewsAlertLinks = new Map();
+const googleNewsAlertTransport = createGoogleNewsTransport({
+  fetchImpl: (...args) => globalThis.fetch(...args),
+  proxyFetchImpl: PROXY_URL ? require('./_proxy-utils.cjs').proxyFetch : null,
+  proxy: PROXY_URL ? { ...parseProxyUrl(PROXY_URL), tls: true } : null,
+});
+async function alertArticleLink(link) {
+  const { link: resolved, outcome } = await resolveGoogleNewsArticleLink(link, {
+    transport: googleNewsAlertTransport,
+    allowedHosts: GOOGLE_NEWS_ALERT_SITE_HOSTS,
+    cache: googleNewsAlertLinks,
+  });
+  if (outcome !== 'not-google' && outcome !== 'cached') console.log(`[Notify] Google News alert link: ${outcome}`);
+  return resolved;
+}
 
 // Tzeva Adom (primary) + OREF (fallback) siren alerts
 const TZEVA_ADOM_URL = 'https://api.tzevaadom.co.il/notifications';
@@ -6322,7 +6344,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
     const onlyIfUnclaimed = cached && !deliverable;
     // An X post has no digest build behind it.
     const alertBuildAt = meta.fromX ? undefined : digestBuildAt;
-    publishNotificationEvent({
+    alertArticleLink(meta.link).then((link) => publishNotificationEvent({
       onQueued: (queuedAt) => recordAlertLatency(
         alertLatency({ publishedAt: meta.publishedAt, firstSeen: meta.firstSeen, buildAt: alertBuildAt, queuedAt }),
         { severity: level, importanceScore, variant, source: meta.source },
@@ -6332,7 +6354,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
         title,
         // The publisher's name, not the tier key it was scored on.
         source: meta.sourceLabel || meta.source,
-        link: meta.link,
+        link,
         publishedAt: meta.publishedAt,
         importanceScore,
         // This build's count. A held alert re-reads the history when it is
@@ -6354,7 +6376,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
       variant,
       ...(storyKey ? { storyKey, dedupTtl: NEWS_STORY_DEDUP_TTL_SECONDS } : {}),
       ...(onlyIfUnclaimed ? { onlyIfUnclaimed } : {}),
-    }).catch(e => console.warn('[Notify] Classify publish error:', e?.message));
+    })).catch(e => console.warn('[Notify] Classify publish error:', e?.message));
   };
 
   const parsedRows = cached.map((hit) => {

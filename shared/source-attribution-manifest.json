@@ -10158,6 +10158,9 @@
       "status": "terms-review",
       "references": [
         {
+          "path": "scripts/lib/google-news-article-link.cjs"
+        },
+        {
           "path": "scripts/shared/news-catalog.json"
         },
         {

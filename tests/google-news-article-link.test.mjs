@@ -1,0 +1,203 @@
+// #12377: an alert read through a Google News search feed linked a
+// news.google.com/rss/articles/… redirect and disclosed "(source:
+// news.google.com)". The relay now asks Google for the publisher URL before it
+// queues the alert. Responses below were recorded from news.google.com on
+// 2026-12-12; no test reaches the network.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const {
+  createGoogleNewsTransport,
+  googleNewsArticleId,
+  googleNewsSiteHosts,
+  resolveGoogleNewsArticleLink,
+} = require('../scripts/lib/google-news-article-link.cjs');
+
+const ID = 'CBMikAFBVV95cUxPRVh1ZW9iY3ZXVHl0aVVudlg5SjRpRUlUOElJbXRvdUxZbjhTRGQyeDV0RXhEQjJneGFzUUt1VkNfOE1sWXpMOS1KU25mTWxOdktyd0l6SDBlRVMxS0ZTUkNSZDdVd25QXzFRZGwwdnJMMW9hX1YyLU1WbkJGTnVzWDNxaS01V242Y0tBV1BwWTk';
+const GOOGLE_LINK = `https://news.google.com/rss/articles/${ID}?oc=5`;
+const PUBLISHER_URL = 'https://www.middleeasteye.net/news/why-india-has-snubbed-navi-pillays-nobel-peace-prize';
+const ARTICLE_PAGE = `<html><body><c-wiz><div jscontroller="aLI87" jsaction="rcuQ6b:npT2md" data-n-a-id="${ID}" data-n-a-ts="1797104573" data-n-a-sg="AcrgZTC5DJzML4sK9ffM0rcvGgSn" data-n-dnlg="false"></div></c-wiz></body></html>`;
+const batchResponse = (url) => `)]}'\n\n[["wrb.fr","Fbv4je","[\\"garturlres\\",\\"${url}\\",1]",null,null,null,"generic"],["di",8],["af.httprm",8,"4265990052503384213",17]]`;
+
+const catalog = JSON.parse(readFileSync(new URL('../scripts/shared/news-catalog.json', import.meta.url), 'utf8'));
+const CATALOG_HOSTS = googleNewsSiteHosts(catalog);
+
+/** A transport that answers the article page and batchexecute, and records each request. */
+function googleTransport({ page = ARTICLE_PAGE, batch = batchResponse(PUBLISHER_URL), pageStatus = 200, batchStatus = 200 } = {}) {
+  const calls = [];
+  const transport = async (url, init = {}) => {
+    calls.push({ url, ...init });
+    if (url.startsWith('https://news.google.com/_/DotsSplashUi/data/batchexecute')) return { status: batchStatus, text: batch };
+    return { status: pageStatus, text: page };
+  };
+  return { transport, calls };
+}
+
+describe('googleNewsArticleId', () => {
+  it('reads the article id from a Google News RSS article link', () => {
+    assert.equal(googleNewsArticleId(GOOGLE_LINK), ID);
+    assert.equal(googleNewsArticleId(`https://news.google.com/articles/${ID}`), ID);
+  });
+
+  it('ignores publisher links, other Google paths and non-https links', () => {
+    assert.equal(googleNewsArticleId(PUBLISHER_URL), null);
+    assert.equal(googleNewsArticleId('https://news.google.com/rss/search?q=site%3Amiddleeasteye.net'), null);
+    assert.equal(googleNewsArticleId(`http://news.google.com/rss/articles/${ID}`), null);
+    assert.equal(googleNewsArticleId(`https://news.google.com.evil.example/rss/articles/${ID}`), null);
+    assert.equal(googleNewsArticleId(''), null);
+    assert.equal(googleNewsArticleId(undefined), null);
+  });
+});
+
+describe('googleNewsSiteHosts', () => {
+  it('collects the site: hosts of the catalog Google News searches', () => {
+    for (const host of ['middleeasteye.net', 'reuters.com', 'apnews.com', 'timesofisrael.com', 'english.alarabiya.net']) {
+      assert.ok(CATALOG_HOSTS.has(host), host);
+    }
+    assert.ok(!CATALOG_HOSTS.has('news.google.com'));
+  });
+
+  it('reads encoded, plus-joined and path-scoped site: clauses', () => {
+    const hosts = googleNewsSiteHosts({
+      feeds: [
+        { url: 'https://news.google.com/rss/search?q=site%3Awww.15min.lt+when%3A7d&hl=lt' },
+        { url: 'https://news.google.com/rss/search?q=site:reuters.com%2Fscience%20when%3A7d' },
+        { url: 'https://news.google.com/rss/search?q=(site:a.example OR site:B.example) when:1d' },
+        { url: 'https://news.google.com/rss/search?q=reuters+crypto+when:1d' },
+        { url: 'https://example.org/feed?q=site:not-google.example' },
+      ],
+    });
+    assert.deepEqual([...hosts].sort(), ['15min.lt', 'a.example', 'b.example', 'reuters.com']);
+  });
+});
+
+describe('resolveGoogleNewsArticleLink', () => {
+  it('returns the publisher URL Google names for the article', async () => {
+    const { transport, calls } = googleTransport();
+    const result = await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport, allowedHosts: CATALOG_HOSTS });
+    assert.deepEqual(result, { link: PUBLISHER_URL, outcome: 'resolved' });
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].method, 'POST');
+    const [[[rpc, args]]] = JSON.parse(decodeURIComponent(calls[1].body.replace(/^f\.req=/, '')));
+    const request = JSON.parse(args);
+    assert.equal(rpc, 'Fbv4je');
+    assert.deepEqual([request[0], ...request.slice(2)], ['garturlreq', ID, 1797104573, 'AcrgZTC5DJzML4sK9ffM0rcvGgSn']);
+    for (const call of calls) assert.ok(call.headers['User-Agent']);
+  });
+
+  it('leaves a link that is not a Google News article alone, without a request', async () => {
+    const { transport, calls } = googleTransport();
+    assert.deepEqual(await resolveGoogleNewsArticleLink(PUBLISHER_URL, { transport, allowedHosts: CATALOG_HOSTS }), { link: PUBLISHER_URL, outcome: 'not-google' });
+    assert.deepEqual(await resolveGoogleNewsArticleLink('', { transport, allowedHosts: CATALOG_HOSTS }), { link: '', outcome: 'not-google' });
+    assert.equal(calls.length, 0);
+  });
+
+  it('keeps the Google link when the decoded host is not a catalog site', async () => {
+    const { transport } = googleTransport({ batch: batchResponse('https://evil.example/middleeasteye.net/news') });
+    assert.deepEqual(await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport, allowedHosts: CATALOG_HOSTS }), { link: GOOGLE_LINK, outcome: 'off-catalog' });
+  });
+
+  it('accepts a subdomain of a catalog site but not a look-alike host', async () => {
+    const sub = 'https://news.middleeasteye.net/a';
+    assert.equal((await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport: googleTransport({ batch: batchResponse(sub) }).transport, allowedHosts: CATALOG_HOSTS })).link, sub);
+    const lookAlike = 'https://notmiddleeasteye.net/a';
+    assert.equal((await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport: googleTransport({ batch: batchResponse(lookAlike) }).transport, allowedHosts: CATALOG_HOSTS })).link, GOOGLE_LINK);
+  });
+
+  it('keeps the Google link when the decoded URL is not https or points back at Google', async () => {
+    for (const url of ['http://www.middleeasteye.net/news/x', `https://news.google.com/rss/articles/${ID}`, 'javascript:alert(1)']) {
+      const { transport } = googleTransport({ batch: batchResponse(url) });
+      assert.equal((await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport, allowedHosts: new Set(['middleeasteye.net', 'news.google.com']) })).link, GOOGLE_LINK, url);
+    }
+  });
+
+  it('keeps the Google link when Google throttles, changes its page, or returns junk', async () => {
+    const cases = [
+      [{ pageStatus: 429 }, 'page-http-429'],
+      [{ page: '<html>consent.google.com</html>' }, 'no-signature'],
+      [{ batchStatus: 503 }, 'batch-http-503'],
+      [{ batch: ")]}'\n\nnot json" }, 'no-url'],
+      [{ batch: ")]}'\n\n[[\"wrb.fr\",\"Fbv4je\",null]]" }, 'no-url'],
+    ];
+    for (const [options, outcome] of cases) {
+      const { transport } = googleTransport(options);
+      assert.deepEqual(await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport, allowedHosts: CATALOG_HOSTS }), { link: GOOGLE_LINK, outcome }, outcome);
+    }
+  });
+
+  it('keeps the Google link when the transport throws', async () => {
+    const transport = async () => { throw new Error('socket hang up'); };
+    assert.deepEqual(await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport, allowedHosts: CATALOG_HOSTS }), { link: GOOGLE_LINK, outcome: 'error' });
+  });
+
+  it('reuses a resolved link from the cache without another request', async () => {
+    const cache = new Map();
+    const first = googleTransport();
+    await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport: first.transport, allowedHosts: CATALOG_HOSTS, cache });
+    const second = googleTransport();
+    assert.deepEqual(await resolveGoogleNewsArticleLink(`https://news.google.com/rss/articles/${ID}?oc=5&hl=en-US`, { transport: second.transport, allowedHosts: CATALOG_HOSTS, cache }), { link: PUBLISHER_URL, outcome: 'cached' });
+    assert.equal(second.calls.length, 0);
+  });
+
+  it('does not cache a failure, so the next sighting tries again', async () => {
+    const cache = new Map();
+    await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport: googleTransport({ pageStatus: 429 }).transport, allowedHosts: CATALOG_HOSTS, cache });
+    assert.equal((await resolveGoogleNewsArticleLink(GOOGLE_LINK, { transport: googleTransport().transport, allowedHosts: CATALOG_HOSTS, cache })).link, PUBLISHER_URL);
+  });
+});
+
+describe('createGoogleNewsTransport', () => {
+  const PROXY = { host: 'proxy.example', port: 7000 };
+  const response = (status, text) => ({ status, text: async () => text });
+  const proxied = (status, text) => {
+    const calls = [];
+    const impl = async (url, proxy, options) => {
+      calls.push({ url, proxy, options });
+      return { ok: status === 200, status, buffer: Buffer.from(text) };
+    };
+    return { impl, calls };
+  };
+  const init = { method: 'POST', headers: { 'User-Agent': 'UA', Accept: 'text/html' }, body: 'f.req=1' };
+
+  it('answers from the direct fetch when Google serves it', async () => {
+    const proxy = proxied(200, 'via proxy');
+    const transport = createGoogleNewsTransport({ fetchImpl: async () => response(200, 'direct'), proxyFetchImpl: proxy.impl, proxy: PROXY });
+    assert.deepEqual(await transport('https://news.google.com/x', init), { status: 200, text: 'direct' });
+    assert.equal(proxy.calls.length, 0);
+  });
+
+  it('retries through the proxy when Google throttles the direct request', async () => {
+    for (const status of [403, 429, 503]) {
+      const proxy = proxied(200, 'via proxy');
+      const transport = createGoogleNewsTransport({ fetchImpl: async () => response(status, ''), proxyFetchImpl: proxy.impl, proxy: PROXY });
+      assert.deepEqual(await transport('https://news.google.com/x', init), { status: 200, text: 'via proxy' }, String(status));
+      assert.equal(proxy.calls[0].proxy, PROXY);
+      assert.equal(proxy.calls[0].options.method, 'POST');
+      assert.equal(proxy.calls[0].options.body, 'f.req=1');
+      assert.equal(proxy.calls[0].options.headers['User-Agent'], 'UA');
+    }
+  });
+
+  it('retries through the proxy when the direct request throws', async () => {
+    const proxy = proxied(200, 'via proxy');
+    const transport = createGoogleNewsTransport({ fetchImpl: async () => { throw new Error('ETIMEDOUT'); }, proxyFetchImpl: proxy.impl, proxy: PROXY });
+    assert.deepEqual(await transport('https://news.google.com/x', init), { status: 200, text: 'via proxy' });
+  });
+
+  it('returns the direct answer, or throws, when no proxy is configured', async () => {
+    const throttled = createGoogleNewsTransport({ fetchImpl: async () => response(429, '') });
+    assert.deepEqual(await throttled('https://news.google.com/x', init), { status: 429, text: '' });
+    const failing = createGoogleNewsTransport({ fetchImpl: async () => { throw new Error('ETIMEDOUT'); } });
+    await assert.rejects(failing('https://news.google.com/x', init), /ETIMEDOUT/);
+  });
+
+  it('does not retry an answer that is not a block', async () => {
+    const proxy = proxied(200, 'via proxy');
+    const transport = createGoogleNewsTransport({ fetchImpl: async () => response(404, 'gone'), proxyFetchImpl: proxy.impl, proxy: PROXY });
+    assert.deepEqual(await transport('https://news.google.com/x', init), { status: 404, text: 'gone' });
+    assert.equal(proxy.calls.length, 0);
+  });
+});
