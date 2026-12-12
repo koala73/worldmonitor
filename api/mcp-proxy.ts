@@ -36,7 +36,7 @@ import {
   deriveUserAgent,
   emitUsageEvents,
 } from '../server/_shared/usage.js';
-import { anyAbortSignal } from '../shared/abort-signal.js';
+import { anyAbortSignal } from './_abort-signal.js';
 
 // Node, not Edge (GHSA-887j): only Node lets the upstream socket be pinned to
 // the DoH-vetted address. Two earlier moves were reverted after production

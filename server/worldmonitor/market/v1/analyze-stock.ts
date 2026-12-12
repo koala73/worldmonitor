@@ -17,7 +17,7 @@ import { CHROME_UA, yahooGate } from '../../../_shared/constants';
 import { UPSTREAM_TIMEOUT_MS, sanitizeSymbol } from './_shared';
 import { storeStockAnalysisSnapshot } from './premium-stock-store';
 import { searchRecentStockHeadlines } from './stock-news-search';
-import { anyAbortSignal } from '../../../../shared/abort-signal.js';
+import { anyAbortSignal } from '../../../../api/_abort-signal.js';
 
 export type Candle = {
   timestamp: number;

@@ -5,7 +5,7 @@ import {
   getClientRateLimitKey,
   resolveServerSubRequestCharge,
 } from './rate-limit';
-import { anyAbortSignal } from '../../shared/abort-signal.js';
+import { anyAbortSignal } from '../../api/_abort-signal.js';
 
 export type ServerSubRequestFetch = (input: string, init?: RequestInit) => Promise<Response>;
 

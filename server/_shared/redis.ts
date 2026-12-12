@@ -70,7 +70,7 @@ export interface RedisCallOptions {
 }
 
 // Never AbortSignal.any on a fetch signal: it kills Vercel's edge worker (see
-// shared/abort-signal.js, which this mirrors). Kept local because this file
+// api/_abort-signal.js, which this mirrors). Kept local because this file
 // ships in Railway images whose COPY and watch lists pin every import.
 function linkAbortSignals(
   signals: ReadonlyArray<AbortSignal | null | undefined>,

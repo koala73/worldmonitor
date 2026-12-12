@@ -2,7 +2,7 @@
 // process, and Vercel keeps routing to the dead worker (2026-12-12 outage,
 // #12270). Reproduced on previews: 6,000 fetches with a hand-linked signal left
 // the worker alive, the same fetches with AbortSignal.any killed it. Server and
-// API code links signals with shared/abort-signal.js instead.
+// API code links signals with api/_abort-signal.js instead.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -36,7 +36,7 @@ describe('AbortSignal.any stays out of edge-reachable code', () => {
     assert.deepEqual(
       offenders,
       [],
-      'AbortSignal.any kills the Vercel edge worker. Use linkAbortSignals or anyAbortSignal from shared/abort-signal.js.',
+      'AbortSignal.any kills the Vercel edge worker. Use linkAbortSignals or anyAbortSignal from api/_abort-signal.js.',
     );
   });
 });

@@ -5,7 +5,7 @@ import { CHROME_UA } from '../../../_shared/constants';
 import { sha256Hex } from '../../../_shared/hash';
 import { cachedFetchJson } from '../../../_shared/redis';
 import { UPSTREAM_TIMEOUT_MS } from './_shared';
-import { anyAbortSignal } from '../../../../shared/abort-signal.js';
+import { anyAbortSignal } from '../../../../api/_abort-signal.js';
 
 export type StockNewsSearchProviderId = 'exa' | 'brave' | 'serpapi' | 'google-news-rss';
 

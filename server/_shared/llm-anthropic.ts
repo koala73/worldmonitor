@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { anyAbortSignal } from '../../shared/abort-signal.js';
+import { anyAbortSignal } from '../../api/_abort-signal.js';
 
 // Direct Anthropic Messages API provider for llm.ts. It is never part of the
 // default provider chain: callers reach it through a customer AI routing

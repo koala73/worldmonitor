@@ -12,7 +12,7 @@ import { fetchMcpDownstream } from '../downstream';
 import type { ToolDef } from '../types';
 import { COUNTRY_VIEW_UI_URI } from '../ui/news-dashboard-app';
 import { describedPanelReceipt } from './news-dashboard';
-import { anyAbortSignal } from '../../../shared/abort-signal.js';
+import { anyAbortSignal } from '../../_abort-signal.js';
 
 const COUNTRY_SECTION_BUDGET_BYTES = 524288;
 

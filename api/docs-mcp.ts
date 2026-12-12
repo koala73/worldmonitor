@@ -21,7 +21,7 @@ import { ENDPOINT_RATE_POLICIES, checkScopedRateLimit, checkIpScopedEdgeProof, g
 import { readBoundedRequestBody, RequestBodyTooLargeError } from './mcp/bounded-body';
 import { MAX_JSON_RPC_BODY_BYTES } from './mcp/body-limits';
 import { safeJsonRpcId } from './mcp/utils';
-import { anyAbortSignal } from '../shared/abort-signal.js';
+import { anyAbortSignal } from './_abort-signal.js';
 
 export const config = { runtime: 'edge' };
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { anyAbortSignal, linkAbortSignals } from '../shared/abort-signal.js';
+import { anyAbortSignal, linkAbortSignals } from '../api/_abort-signal.js';
 
 function countingSignal() {
   const controller = new AbortController();

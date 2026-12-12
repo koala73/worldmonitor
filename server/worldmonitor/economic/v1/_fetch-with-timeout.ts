@@ -1,4 +1,4 @@
-import { anyAbortSignal } from '../../../../shared/abort-signal.js';
+import { anyAbortSignal } from '../../../../api/_abort-signal.js';
 /**
  * Fetch with a deadline that also covers the caller's response-body read.
  */

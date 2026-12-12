@@ -1,4 +1,4 @@
-import { anyAbortSignal } from '../../shared/abort-signal.js';
+import { anyAbortSignal } from '../../api/_abort-signal.js';
 export interface NgaBroadcastWarning {
   msgYear: string | number;
   msgNumber: string | number;

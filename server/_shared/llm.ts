@@ -20,7 +20,7 @@ import {
   OPENROUTER_FREE_PRIMARY_MODEL,
   OPENROUTER_PROVIDER_ROUTING,
 } from '../../scripts/_llm-model-timeouts.mjs';
-import { anyAbortSignal } from '../../shared/abort-signal.js';
+import { anyAbortSignal } from '../../api/_abort-signal.js';
 
 export { getLlmAttemptTimeoutMs } from '../../scripts/_llm-model-timeouts.mjs';
 

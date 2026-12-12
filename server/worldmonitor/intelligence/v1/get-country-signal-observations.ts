@@ -14,7 +14,7 @@ import { readMilitaryFlights } from '../../military/v1/list-military-flights';
 import { drainResponseHeaders, setResponseHeader } from '../../../_shared/response-headers';
 import { readCountryWatchedSiteRollup } from './_country-brief-evidence';
 import { listReservoirLevels } from '../../climate/v1/list-reservoir-levels';
-import { anyAbortSignal } from '../../../../shared/abort-signal.js';
+import { anyAbortSignal } from '../../../../api/_abort-signal.js';
 
 export const getCountrySignalObservations: IntelligenceServiceHandler['getCountrySignalObservations'] = async (ctx, req) => {
   setResponseHeader(ctx.request, 'Cache-Control', 'no-store');
