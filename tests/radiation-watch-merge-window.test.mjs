@@ -108,11 +108,11 @@ describe('radiation watch merges only readings taken at about the same time (#12
   });
 
   it('ignores a Safecast measurement dated in the future instead of letting it push out the live EPA reading', () => {
-    const fresh = safecast({ endsAgo: 1 * HOUR });
+    const now = Date.now();
     const measurements = Array.from({ length: 31 }, (_, i) => ({
       id: i + 1,
       locationName: 'Boston',
-      observedAt: Date.now() - 1 * HOUR - (30 - i) * HOUR,
+      observedAt: now - 1 * HOUR - (30 - i) * HOUR,
       lat: BOSTON_SAFECAST.lat,
       lon: BOSTON_SAFECAST.lon,
       value: i % 2 === 0 ? 69 : 71,
@@ -120,9 +120,9 @@ describe('radiation watch merges only readings taken at about the same time (#12
       convertedFromCpm: false,
       directUnit: true,
     }));
-    measurements.push({ ...measurements[30], id: 32, observedAt: Date.now() + 2 * DAY, value: 95 });
+    measurements.push({ ...measurements[30], id: 32, observedAt: now + 2 * DAY, value: 95 });
     const withFuture = toSafecastObservation(BOSTON_SAFECAST, measurements);
-    assert.equal(withFuture.observedAt, fresh.observedAt);
+    assert.equal(withFuture.observedAt, now - 1 * HOUR);
     const row = merged(epa(), withFuture);
     assert.equal(row.source, EPA);
     assert.deepEqual(row.contributingSources, [EPA, SAFECAST]);
