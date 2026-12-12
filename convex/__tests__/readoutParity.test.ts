@@ -74,6 +74,61 @@ function makeCleanPreclassifierDay(day: string, overrides: Partial<Preclassifier
 }
 
 describe("golden parity across all five ported readouts + extensibility", () => {
+  test("#12384 lifecycle-experiment shows treatment Day-0 reach before and after the #12390 deploy", () => {
+    const treatment = emptyCohortMetrics();
+    treatment.enrolled = 1022;
+    treatment.d0Reach = {
+      beforeTimingFix: {
+        enrolled: 975,
+        shown: 723,
+        shownWithin15s: 14,
+        olderThan1Day: 975,
+        notShownOlderThan1Day: 252,
+        trialStarted: 40,
+      },
+      afterTimingFix: {
+        enrolled: 47,
+        shown: 33,
+        shownWithin15s: 7,
+        olderThan1Day: 0,
+        notShownOlderThan1Day: 0,
+        trialStarted: 3,
+      },
+    };
+    const readout: LifecycleExperimentReadout = {
+      generatedAt: Date.parse("2026-12-13T02:00:00Z"),
+      cutoffMs: 0,
+      enabled: true,
+      truncated: false,
+      treatmentTruncated: false,
+      holdoutTruncated: false,
+      treatment,
+      holdout: emptyCohortMetrics(),
+      stages: emptyStages(),
+      topSkipReasons: [],
+      day8ReturnComparison: computeReturnLift({ returned: 0, mature: 0 }, { returned: 0, mature: 0 }),
+      day2ReturnComparison: computeReturnLift({ returned: 0, mature: 0 }, { returned: 0, mature: 0 }),
+    };
+    const ev = evaluateLifecycleReadout(okAdapterResult("convex-table", readout), {
+      period: "2026-12-13",
+      now: Date.parse("2026-12-13T02:00:00Z"),
+    });
+    const table = ev.detailSlots.find(
+      (s) =>
+        s.kind === "table" &&
+        s.title === "Day-0 reach, treatment: before vs after the #12390 deploy (2026-12-12 09:43 UTC)",
+    );
+    expect(table?.kind === "table" ? table.headers : null).toEqual(["Treatment", "Before", "After"]);
+    expect(table?.kind === "table" ? table.rows : null).toEqual([
+      ["Enrolled", "975", "47"],
+      ["D0 shown", "723 (74.2%)", "33 (70.2%)"],
+      ["D0 within 15 s of signup", "14 (1.4%)", "7 (14.9%)"],
+      ["D0 never shown (accounts >= 24 h old)", "252/975 (25.8%)", "0/0 (n/a)"],
+      ["Started trial", "40 (4.1%)", "3 (6.4%)"],
+    ]);
+    expect(table?.kind === "table" ? table.note : "").toContain("old bundle");
+  });
+
   test("#11616 lifecycle-experiment parity: mature lift, early sample, wind-down, and holdout-leak immediate alert", () => {
     const buildReadout = (opts: {
       tMature: number;
@@ -99,6 +154,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
         matureDay2: opts.hMature,
         returnedDay2: opts.hRet,
         holdoutLeakSent: opts.holdoutLeak ?? 0,
+        holdoutLeakLatestAt: opts.holdoutLeak ? Date.parse("2026-12-20T09:00:00Z") : 0,
       };
       return {
         generatedAt: Date.parse("2026-12-21T14:35:00Z"),
@@ -150,7 +206,7 @@ describe("golden parity across all five ported readouts + extensibility", () => 
     );
     expect(leak.verdict).toBe("BROKEN");
     expect(leak.immediateAlerts).toHaveLength(1);
-    expect(leak.immediateAlerts[0]?.eventKey).toBe("holdout_leak");
+    expect(leak.immediateAlerts[0]?.eventKey).toBe(`holdout_leak_${Date.parse("2026-12-20T09:00:00Z")}`);
 
     // Active truncated scan must NEVER recommend rollout or retire as final (even with strong lift)
     const truncatedActive = evaluateLifecycleReadout(

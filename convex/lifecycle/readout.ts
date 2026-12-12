@@ -17,6 +17,8 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import { internalAction, internalQuery } from "../_generated/server";
 import { hasAccessAt } from "../payments/subscriptionHelpers";
+import { READOUT_RETRY_MAX_AGE_MS } from "../readouts/ledger";
+import { alertExperimentId } from "../readouts/types";
 import { LIFECYCLE_STAGES, type LifecycleStage } from "./copy";
 import {
   getEffectiveLifecycleCutoffMs,
@@ -36,12 +38,30 @@ export const READOUT_PAGE_SIZE = 50;
 export const READOUT_MAX_PAGES_PER_COHORT = 400;
 /**
  * After lifecycle sending is switched off to wind down the experiment, keep
- * evaluating weekly readouts until the last enrolled account finishes a full
- * 30-day evaluation window plus one 7-day weekly cron cadence.
+ * evaluating readouts until the last enrolled account finishes a full 30-day
+ * evaluation window, plus 7 days of slack.
  */
 export const WIND_DOWN_FINAL_READOUT_GRACE_MS = 37 * DAY_MS;
 
 export const ADMIN_EMAIL = "elie@worldmonitor.app";
+
+/**
+ * Production deploy of #12390 (Vercel, 2026-12-12 09:43:41 UTC). Before it the
+ * Day-0 screen opened ~46 s after signup; after it, ~3 s. Treatment Day-0 reach
+ * and trial starts are reported on each side of this time.
+ */
+export const LIFECYCLE_D0_TIMING_FIX_MS = Date.parse("2026-12-12T09:43:41Z");
+const D0_FAST_SHOWN_MS = 15_000;
+const D0_NEVER_SHOWN_AGE_MS = DAY_MS;
+
+export interface D0ReachMetrics {
+  enrolled: number;
+  shown: number;
+  shownWithin15s: number;
+  olderThan1Day: number;
+  notShownOlderThan1Day: number;
+  trialStarted: number;
+}
 
 export interface CohortMetrics {
   enrolled: number;
@@ -67,6 +87,9 @@ export interface CohortMetrics {
   uniqueUsersEmailed: number;
   uniqueUsersClicked: number;
   holdoutLeakSent: number;
+  /** `sentAt` (or `_creationTime` fallback) of the newest leaked holdout email (0 when none). */
+  holdoutLeakLatestAt: number;
+  d0Reach: { beforeTimingFix: D0ReachMetrics; afterTimingFix: D0ReachMetrics };
 }
 
 export interface StageMetrics {
@@ -138,7 +161,29 @@ export function emptyCohortMetrics(): CohortMetrics {
     uniqueUsersEmailed: 0,
     uniqueUsersClicked: 0,
     holdoutLeakSent: 0,
+    holdoutLeakLatestAt: 0,
+    d0Reach: { beforeTimingFix: emptyD0Reach(), afterTimingFix: emptyD0Reach() },
   };
+}
+
+function emptyD0Reach(): D0ReachMetrics {
+  return {
+    enrolled: 0,
+    shown: 0,
+    shownWithin15s: 0,
+    olderThan1Day: 0,
+    notShownOlderThan1Day: 0,
+    trialStarted: 0,
+  };
+}
+
+function mergeD0Reach(target: D0ReachMetrics, delta: D0ReachMetrics): void {
+  target.enrolled += delta.enrolled;
+  target.shown += delta.shown;
+  target.shownWithin15s += delta.shownWithin15s;
+  target.olderThan1Day += delta.olderThan1Day;
+  target.notShownOlderThan1Day += delta.notShownOlderThan1Day;
+  target.trialStarted += delta.trialStarted;
 }
 
 export function emptyStages(): Record<LifecycleStage, StageMetrics> {
@@ -175,6 +220,9 @@ function mergeCohortMetrics(target: CohortMetrics, delta: CohortMetrics): void {
   target.uniqueUsersEmailed += delta.uniqueUsersEmailed;
   target.uniqueUsersClicked += delta.uniqueUsersClicked;
   target.holdoutLeakSent += delta.holdoutLeakSent;
+  target.holdoutLeakLatestAt = Math.max(target.holdoutLeakLatestAt, delta.holdoutLeakLatestAt);
+  mergeD0Reach(target.d0Reach.beforeTimingFix, delta.d0Reach.beforeTimingFix);
+  mergeD0Reach(target.d0Reach.afterTimingFix, delta.d0Reach.afterTimingFix);
 }
 
 function mergeStageMetrics(
@@ -337,8 +385,23 @@ export const readLifecycleReadoutPage = internalQuery({
 
       if (followed) metrics.followedCountry += 1;
 
+      const reach =
+        enrollment.enrolledAt < LIFECYCLE_D0_TIMING_FIX_MS
+          ? metrics.d0Reach.beforeTimingFix
+          : metrics.d0Reach.afterTimingFix;
+      reach.enrolled += 1;
+      if (enrollment.d0ShownAt !== undefined) {
+        reach.shown += 1;
+        if (enrollment.d0ShownAt - enrollment.enrolledAt <= D0_FAST_SHOWN_MS) reach.shownWithin15s += 1;
+      }
+      if (args.now - enrollment.enrolledAt >= D0_NEVER_SHOWN_AGE_MS) {
+        reach.olderThan1Day += 1;
+        if (enrollment.d0ShownAt === undefined) reach.notShownOlderThan1Day += 1;
+      }
+
       if (trial) {
         metrics.trialStarted += 1;
+        reach.trialStarted += 1;
         if (trial.source === "d0") metrics.trialSourceD0 += 1;
         else if (trial.source === "s0") metrics.trialSourceS0 += 1;
         else if (trial.source === "soft_wall") metrics.trialSourceSoftWall += 1;
@@ -385,7 +448,13 @@ export const readLifecycleReadoutPage = internalQuery({
       let userHadSentEmail = false;
       for (const row of emails) {
         if (args.cohort === "holdout") {
-          if (row.status === "sent") metrics.holdoutLeakSent += 1;
+          if (row.status === "sent") {
+            metrics.holdoutLeakSent += 1;
+            metrics.holdoutLeakLatestAt = Math.max(
+              metrics.holdoutLeakLatestAt,
+              row.sentAt ?? row._creationTime,
+            );
+          }
           continue;
         }
         const bucket = stages[row.stage];
@@ -416,6 +485,41 @@ export const readLifecycleReadoutPage = internalQuery({
       isDone: page.isDone,
       continueCursor: page.continueCursor,
     };
+  },
+});
+
+const HOLDOUT_LEAK_ALERT_PREFIX = "holdout_leak_";
+
+/**
+ * Newest leaked-email send time whose holdout-leak alert was sent or is still
+ * inside its active retry window (0 when none). Deleting the newest leaked
+ * account lowers `holdoutLeakLatestAt` to an older leak that was never keyed;
+ * the spec alerts only at or above this floor. Abandoned alerts and stale
+ * pending rows past `READOUT_RETRY_MAX_AGE_MS` never reached anyone, so they
+ * do not raise it.
+ */
+export const getAlertedHoldoutLeakAt = internalQuery({
+  args: { now: v.number() },
+  handler: async (ctx, args): Promise<number> => {
+    const rows = ctx.db
+      .query("readoutRuns")
+      .withIndex("by_experiment_period", (q) =>
+        q
+          .eq("experimentId", alertExperimentId("lifecycle-experiment"))
+          .gte("period", HOLDOUT_LEAK_ALERT_PREFIX)
+          .lt("period", "holdout_leak`"),
+      )
+      .order("desc");
+    for await (const row of rows) {
+      const isLiveAlert =
+        row.status === "sent" ||
+        (row.status === "pending" &&
+          args.now - (row.claimedAt ?? row.evaluatedAt) <= READOUT_RETRY_MAX_AGE_MS);
+      if (isLiveAlert) {
+        return Number(row.period.slice(HOLDOUT_LEAK_ALERT_PREFIX.length)) || 0;
+      }
+    }
+    return 0;
   },
 });
 
