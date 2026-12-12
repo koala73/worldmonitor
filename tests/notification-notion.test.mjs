@@ -683,5 +683,80 @@ describe('deliverNotionDocument orchestration', () => {
     });
     assert.equal(lookupFailedRes.ok, false);
     assert.equal(createAttempted, false);
+
+    // 8. Rotated token pair retained via savePendingTokens on Convex outage is recovered on next run without reusing old refresh token.
+    let pendingTokensStore = null;
+    let tokenEndpointHits = 0;
+    const oldTokenCh = withKey(() => ({
+      tokenEnvelope: cryptoMod.encrypt('expired-access-1'),
+      refreshTokenEnvelope: cryptoMod.encrypt('single-use-refresh-1'),
+      notionTargetId: PAGE_ID,
+      notionTargetType: 'page',
+      linkedAt: 500,
+      verified: true,
+    }));
+    const failedTokenPersist = await deliverNotionDocument({
+      userId: 'u1',
+      channel: oldTokenCh,
+      mode: 'create_page',
+      document: { title: 'Alert 1', markdown: '# Alert 1' },
+      clientId: 'cid',
+      clientSecret: 'csec',
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      sleepFn: async () => {},
+      acquireRefreshLock: async () => 'lock-a',
+      releaseRefreshLock: async () => {},
+      reloadChannel: async () => oldTokenCh,
+      persistState: async () => ({ ok: false }),
+      loadPendingTokens: async () => pendingTokensStore,
+      savePendingTokens: async (p) => { pendingTokensStore = p; },
+      clearPendingTokens: async () => { pendingTokensStore = null; },
+      fetchImpl: async (url) => {
+        if (url === `${NOTION_API_BASE}/oauth/token`) {
+          tokenEndpointHits += 1;
+          return Response.json({ access_token: 'rotated-access-2', refresh_token: 'rotated-refresh-2', expires_in: 3600 });
+        }
+        return Response.json({ code: 'unauthorized' }, { status: 401 });
+      },
+    });
+    assert.equal(failedTokenPersist.ok, false);
+    assert.equal(tokenEndpointHits, 1);
+    assert.ok(pendingTokensStore?.tokenEnvelope);
+
+    const recoveredPersisted = [];
+    const recoveredTokenRun = await deliverNotionDocument({
+      userId: 'u1',
+      channel: oldTokenCh,
+      mode: 'create_page',
+      document: { title: 'Alert 2', markdown: '# Alert 2' },
+      clientId: 'cid',
+      clientSecret: 'csec',
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      sleepFn: async () => {},
+      acquireRefreshLock: async () => 'lock-b',
+      releaseRefreshLock: async () => {},
+      reloadChannel: async () => oldTokenCh,
+      persistState: async (state) => { recoveredPersisted.push(state); return { ok: true, updated: true }; },
+      loadPendingTokens: async () => pendingTokensStore,
+      savePendingTokens: async (p) => { pendingTokensStore = p; },
+      clearPendingTokens: async () => { pendingTokensStore = null; },
+      fetchImpl: async (url, init) => {
+        if (url === `${NOTION_API_BASE}/oauth/token`) {
+          tokenEndpointHits += 1;
+          return Response.json({ error: 'invalid_grant' }, { status: 400 });
+        }
+        if (init.headers.Authorization === 'Bearer expired-access-1') {
+          return Response.json({ code: 'unauthorized' }, { status: 401 });
+        }
+        assert.equal(init.headers.Authorization, 'Bearer rotated-access-2');
+        return Response.json({ id: CREATED_PAGE_ID }, { status: 200 });
+      },
+    });
+    assert.equal(recoveredTokenRun.ok, true);
+    assert.equal(tokenEndpointHits, 1);
+    assert.equal(recoveredPersisted.length, 1);
+    assert.equal(pendingTokensStore, null);
   });
 });

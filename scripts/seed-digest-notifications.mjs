@@ -1476,6 +1476,39 @@ async function clearPendingNotionLatestPage(userId, channel) {
   } catch {}
 }
 
+function notionPendingTokensKey(userId, linkedAt) {
+  if (!userId || typeof linkedAt !== 'number') return null;
+  return `wm:notion:pending-tokens:${userId}:${linkedAt}`;
+}
+
+async function loadPendingNotionTokens(userId, linkedAt) {
+  const key = notionPendingTokensKey(userId, linkedAt);
+  if (!key) return null;
+  try {
+    const res = await redisPipeline([['GET', key]], 3000, true);
+    const raw = Array.isArray(res) ? res[0]?.result : null;
+    return typeof raw === 'string' && raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function savePendingNotionTokens(userId, linkedAt, pending) {
+  const key = notionPendingTokensKey(userId, linkedAt);
+  if (!key || !pending) return;
+  try {
+    await redisPipeline([['SET', key, JSON.stringify(pending), 'EX', '86400']], 3000, true);
+  } catch {}
+}
+
+async function clearPendingNotionTokens(userId, linkedAt) {
+  const key = notionPendingTokensKey(userId, linkedAt);
+  if (!key) return;
+  try {
+    await redisPipeline([['DEL', key]], 3000, true);
+  } catch {}
+}
+
 async function sendNotion(userId, document, channel) {
   const mode = channel?.notionWriteMode === 'update_latest_brief' ? 'update_latest_brief' : 'create_page';
   const result = await deliverNotionDocument({
@@ -1492,6 +1525,9 @@ async function sendNotion(userId, document, channel) {
     loadPendingLatestPage: () => loadPendingNotionLatestPage(userId, channel),
     savePendingLatestPage: (pending) => savePendingNotionLatestPage(userId, channel, pending),
     clearPendingLatestPage: () => clearPendingNotionLatestPage(userId, channel),
+    loadPendingTokens: () => loadPendingNotionTokens(userId, channel?.linkedAt),
+    savePendingTokens: (pending) => savePendingNotionTokens(userId, channel?.linkedAt, pending),
+    clearPendingTokens: () => clearPendingNotionTokens(userId, channel?.linkedAt),
     userAgent: 'worldmonitor-digest/1.0',
     deliveryErrorClass,
   });

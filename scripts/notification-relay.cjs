@@ -1252,6 +1252,52 @@ async function persistNotionState(userId, linkedAt, state) {
   return { ok: body?.ok === true, updated: Boolean(body?.updated) };
 }
 
+function notionPendingTokensKey(userId, linkedAt) {
+  if (!userId || typeof linkedAt !== 'number') return null;
+  return `wm:notion:pending-tokens:${userId}:${linkedAt}`;
+}
+
+async function loadPendingNotionTokens(userId, linkedAt) {
+  const key = notionPendingTokensKey(userId, linkedAt);
+  if (!key || !UPSTASH_URL || !UPSTASH_TOKEN) return null;
+  try {
+    const res = await fetch(`${UPSTASH_URL}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'User-Agent': 'worldmonitor-relay/1.0' },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    return typeof data?.result === 'string' && data.result ? JSON.parse(data.result) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function savePendingNotionTokens(userId, linkedAt, pending) {
+  const key = notionPendingTokensKey(userId, linkedAt);
+  if (!key || !pending || !UPSTASH_URL || !UPSTASH_TOKEN) return;
+  try {
+    await fetch(UPSTASH_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-relay/1.0' },
+      body: JSON.stringify(['SET', key, JSON.stringify(pending), 'EX', '86400']),
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch {}
+}
+
+async function clearPendingNotionTokens(userId, linkedAt) {
+  const key = notionPendingTokensKey(userId, linkedAt);
+  if (!key || !UPSTASH_URL || !UPSTASH_TOKEN) return;
+  try {
+    await fetch(`${UPSTASH_URL}/del/${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'User-Agent': 'worldmonitor-relay/1.0' },
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch {}
+}
+
 async function sendNotion(userId, document, channel) {
   const result = await deliverNotionDocument({
     userId,
@@ -1264,6 +1310,9 @@ async function sendNotion(userId, document, channel) {
     reloadChannel: reloadNotionChannel,
     acquireRefreshLock: acquireNotionRefreshLock,
     releaseRefreshLock: releaseNotionRefreshLock,
+    loadPendingTokens: () => loadPendingNotionTokens(userId, channel?.linkedAt),
+    savePendingTokens: (pending) => savePendingNotionTokens(userId, channel?.linkedAt, pending),
+    clearPendingTokens: () => clearPendingNotionTokens(userId, channel?.linkedAt),
     userAgent: 'worldmonitor-relay/1.0',
     deliveryErrorClass,
   });

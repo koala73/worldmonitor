@@ -508,6 +508,9 @@ async function deliverNotionDocument({
   loadPendingLatestPage,
   savePendingLatestPage,
   clearPendingLatestPage,
+  loadPendingTokens,
+  savePendingTokens,
+  clearPendingTokens,
   clientId = process.env.NOTION_CLIENT_ID || '',
   clientSecret = process.env.NOTION_CLIENT_SECRET || '',
   userAgent = 'worldmonitor-relay/1.0',
@@ -636,6 +639,52 @@ async function deliverNotionDocument({
           ...(reloaded.notionLatestBriefPageId ? { notionLatestBriefPageId: reloaded.notionLatestBriefPageId } : {}),
         };
       }
+      // Recover a rotated token pair that an earlier worker received from Notion
+      // but could not persist to Convex yet — avoids reusing an invalidated refresh_token.
+      if (typeof loadPendingTokens === 'function') {
+        const pendingTokens = await Promise.resolve(loadPendingTokens()).catch(() => null);
+        if (pendingTokens
+          && typeof pendingTokens.tokenEnvelope === 'string'
+          && pendingTokens.expectedTokenEnvelope === activeChannel.tokenEnvelope) {
+          const recoveredPayload = {
+            expectedTokenEnvelope: activeChannel.tokenEnvelope,
+            tokenEnvelope: pendingTokens.tokenEnvelope,
+            ...(typeof pendingTokens.refreshTokenEnvelope === 'string'
+              ? { refreshTokenEnvelope: pendingTokens.refreshTokenEnvelope } : {}),
+            ...(typeof pendingTokens.tokenExpiresAt === 'number'
+              ? { tokenExpiresAt: pendingTokens.tokenExpiresAt } : {}),
+          };
+          if (typeof persistState === 'function') {
+            const savedRecovered = await persistWithRetry(recoveredPayload);
+            if (!savedRecovered.ok) {
+              if (savedRecovered.stale) {
+                connectionSuperseded = true;
+              } else {
+                transientRefreshFailure = true;
+              }
+              return null;
+            }
+          }
+          if (typeof clearPendingTokens === 'function') {
+            await Promise.resolve(clearPendingTokens()).catch(() => {});
+          }
+          activeChannel = {
+            ...activeChannel,
+            tokenEnvelope: pendingTokens.tokenEnvelope,
+            ...(typeof pendingTokens.refreshTokenEnvelope === 'string'
+              ? { refreshTokenEnvelope: pendingTokens.refreshTokenEnvelope } : {}),
+            ...(typeof pendingTokens.tokenExpiresAt === 'number'
+              ? { tokenExpiresAt: pendingTokens.tokenExpiresAt } : {}),
+          };
+          try {
+            return decrypt(activeChannel.tokenEnvelope);
+          } catch {
+            transientRefreshFailure = true;
+            return null;
+          }
+        }
+      }
+
       if (!activeChannel.refreshTokenEnvelope) return null;
       let refreshToken;
       try {
@@ -657,12 +706,13 @@ async function deliverNotionDocument({
       if (typeof persistState === 'function' && typeof encrypt === 'function') {
         const nextTokenEnvelope = encrypt(refreshed.accessToken);
         const nextRefreshEnvelope = refreshed.refreshToken ? encrypt(refreshed.refreshToken) : undefined;
-        const saved = await persistWithRetry({
+        const tokenStatePayload = {
           expectedTokenEnvelope: activeChannel.tokenEnvelope,
           tokenEnvelope: nextTokenEnvelope,
           ...(nextRefreshEnvelope ? { refreshTokenEnvelope: nextRefreshEnvelope } : {}),
           ...(refreshed.expiresAt !== undefined ? { tokenExpiresAt: refreshed.expiresAt } : {}),
-        });
+        };
+        const saved = await persistWithRetry(tokenStatePayload);
         if (saved.stale) {
           // A lost HTTP response on attempt 1 followed by a retry with the old
           // expectedTokenEnvelope returns updated:false even though our write
@@ -684,8 +734,16 @@ async function deliverNotionDocument({
             return null;
           }
         } else if (!saved.ok) {
+          // Persist the already-encrypted rotated pair to Redis so the next worker
+          // recovers it instead of submitting Notion's invalidated old refresh token.
+          if (typeof savePendingTokens === 'function') {
+            await Promise.resolve(savePendingTokens(tokenStatePayload)).catch(() => {});
+          }
           transientRefreshFailure = true;
           return null;
+        }
+        if (typeof clearPendingTokens === 'function') {
+          await Promise.resolve(clearPendingTokens()).catch(() => {});
         }
         activeChannel = {
           ...activeChannel,

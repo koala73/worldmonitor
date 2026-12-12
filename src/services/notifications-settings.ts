@@ -1560,7 +1560,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             }
           }
 
-          runOnRendered();
+          // Open the picker BEFORE runOnRendered so any rule-save error / retry
+          // button appended by onRendered callbacks is preserved rather than cleared.
           if (openNotionPickerAfterReload && !pendingNotionFirstRule) {
             openNotionPickerAfterReload = false;
             const notionRow = contentEl.querySelector<HTMLElement>('[data-channel-type="notion"]');
@@ -1568,6 +1569,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
               openNotionConfigPanel(notionRow, latestNotionChannel);
             }
           }
+          runOnRendered();
           const pickerRoot = contentEl.querySelector<HTMLElement>('#usNotifCountryPicker');
           if (!pickerRoot) return;
 
