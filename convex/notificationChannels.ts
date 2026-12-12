@@ -562,6 +562,7 @@ export const updateNotionDeliveryStateForUser = internalMutation({
   args: {
     userId: v.string(),
     expectedLinkedAt: v.number(),
+    expectedTargetId: v.optional(v.string()),
     tokenEnvelope: v.optional(v.string()),
     refreshTokenEnvelope: v.optional(v.string()),
     tokenExpiresAt: v.optional(v.number()),
@@ -581,10 +582,17 @@ export const updateNotionDeliveryStateForUser = internalMutation({
     if (args.tokenEnvelope !== undefined) patch.tokenEnvelope = args.tokenEnvelope;
     if (args.refreshTokenEnvelope !== undefined) patch.refreshTokenEnvelope = args.refreshTokenEnvelope;
     if (args.tokenExpiresAt !== undefined) patch.tokenExpiresAt = args.tokenExpiresAt;
-    if (args.notionLatestBriefPageId !== undefined) patch.notionLatestBriefPageId = args.notionLatestBriefPageId;
-    if (Object.keys(patch).length > 0) {
-      await ctx.db.patch(existing._id, patch);
+    // Guard page-ID updates against a concurrent destination change so a slow
+    // delivery cannot write an old-destination page ID over a newly picked target.
+    if (args.notionLatestBriefPageId !== undefined) {
+      if (args.expectedTargetId && existing.notionTargetId === args.expectedTargetId) {
+        patch.notionLatestBriefPageId = args.notionLatestBriefPageId;
+      }
     }
+    if (Object.keys(patch).length === 0) {
+      return { updated: false };
+    }
+    await ctx.db.patch(existing._id, patch);
     return { updated: true };
   },
 });

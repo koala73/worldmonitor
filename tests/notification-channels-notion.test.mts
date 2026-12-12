@@ -6,6 +6,7 @@ import {
   decryptNotificationSecret,
   encryptNotificationSecret,
   parseNotionTargetFromObject,
+  searchNotionTargets,
 } from '../server/_shared/notion-oauth';
 import { createChannelOAuthState } from '../server/_shared/channel-oauth-state';
 
@@ -75,6 +76,30 @@ describe('server/_shared/notion-oauth helpers', () => {
     });
 
     assert.equal(parseNotionTargetFromObject({ object: 'page', id: PAGE_ID, archived: true }), null);
+  });
+
+  it('paginates searchNotionTargets across next_cursor batches', async () => {
+    const cursors: Array<string | undefined> = [];
+    const res = await searchNotionTargets('tok', (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { start_cursor?: string };
+      cursors.push(body.start_cursor);
+      if (!body.start_cursor) {
+        return Response.json({
+          results: [{ object: 'page', id: PAGE_ID, properties: { title: { type: 'title', title: [{ plain_text: 'Page 1' }] } } }],
+          has_more: true,
+          next_cursor: 'cur-2',
+        });
+      }
+      return Response.json({
+        results: [{ object: 'data_source', id: DS_ID, title: [{ plain_text: 'DB 2' }], properties: { Name: { type: 'title' } } }],
+        has_more: false,
+        next_cursor: null,
+      });
+    }) as typeof fetch);
+    assert.equal(res.ok, true);
+    assert.deepEqual(cursors, [undefined, 'cur-2']);
+    assert.equal(res.targets.length, 2);
+    assert.equal(res.targets[1]?.id, DS_ID);
   });
 });
 

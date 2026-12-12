@@ -2106,12 +2106,24 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
 
         listNotionTargets(signal).then((targets) => {
           if (signal.aborted || !actionsEl.isConnected) return;
-          latestNotionTargets = targets;
+          // If the saved destination fell outside Notion's returned batch, keep
+          // it selectable and pre-selected so changing only write mode never
+          // silently switches the destination.
+          const mergedTargets: NotionTargetOption[] = [...targets];
+          if (channel?.notionTargetId && !mergedTargets.some((t) => t.id === channel.notionTargetId)) {
+            mergedTargets.unshift({
+              id: channel.notionTargetId,
+              type: channel.notionTargetType ?? 'page',
+              title: channel.notionTargetTitle ?? 'Current destination',
+              ...(channel.notionTitleProperty ? { titleProperty: channel.notionTitleProperty } : {}),
+            });
+          }
+          latestNotionTargets = mergedTargets;
           const targetSelect = actionsEl.querySelector<HTMLSelectElement>('#usNotionTarget');
           const saveBtn = actionsEl.querySelector<HTMLButtonElement>('#usNotionConfigSave');
           if (!targetSelect) return;
           targetSelect.replaceChildren();
-          if (targets.length === 0) {
+          if (mergedTargets.length === 0) {
             const emptyOpt = document.createElement('option');
             emptyOpt.value = '';
             emptyOpt.textContent = 'No shared pages or databases found';
@@ -2120,13 +2132,17 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             appendNotificationError(rowEl, 'No shared pages found. Remove and reconnect Notion, then grant access to a page or database.');
             return;
           }
-          for (const target of targets) {
+          for (const target of mergedTargets) {
             const opt = document.createElement('option');
             opt.value = target.id;
-            opt.textContent = `${target.type === 'data_source' ? '[Database] ' : ''}${target.title}`;
+            const prefix = target.type === 'data_source' ? '[Database] ' : '';
+            const suffix = channel?.notionTargetId === target.id && !targets.some((t) => t.id === target.id)
+              ? ' (saved)'
+              : '';
+            opt.textContent = `${prefix}${target.title}${suffix}`;
             targetSelect.appendChild(opt);
           }
-          if (channel?.notionTargetId && targets.some((t) => t.id === channel.notionTargetId)) {
+          if (channel?.notionTargetId && mergedTargets.some((t) => t.id === channel.notionTargetId)) {
             targetSelect.value = channel.notionTargetId;
           }
           targetSelect.disabled = false;

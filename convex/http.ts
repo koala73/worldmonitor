@@ -1115,6 +1115,7 @@ http.route({
     const body = await parseJsonObjectBody<{
       userId?: string;
       expectedLinkedAt?: number;
+      expectedTargetId?: string;
       tokenEnvelope?: string;
       refreshTokenEnvelope?: string;
       tokenExpiresAt?: number;
@@ -1127,6 +1128,7 @@ http.route({
     const result = await ctx.runMutation((internal as any).notificationChannels.updateNotionDeliveryStateForUser, {
       userId: body.userId,
       expectedLinkedAt: body.expectedLinkedAt,
+      ...(typeof body.expectedTargetId === "string" && body.expectedTargetId ? { expectedTargetId: body.expectedTargetId } : {}),
       ...(typeof body.tokenEnvelope === "string" && body.tokenEnvelope ? { tokenEnvelope: body.tokenEnvelope } : {}),
       ...(typeof body.refreshTokenEnvelope === "string" && body.refreshTokenEnvelope ? { refreshTokenEnvelope: body.refreshTokenEnvelope } : {}),
       ...(typeof body.tokenExpiresAt === "number" && Number.isFinite(body.tokenExpiresAt) ? { tokenExpiresAt: body.tokenExpiresAt } : {}),

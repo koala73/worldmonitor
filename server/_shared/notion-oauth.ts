@@ -164,39 +164,69 @@ export function encodeBasicAuth(clientId: string, clientSecret: string): string 
   return `Basic ${btoa(binary)}`;
 }
 
+const MAX_SEARCH_PAGES = 5;
+
 export async function searchNotionTargets(
   accessToken: string,
   fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
   userAgent = 'worldmonitor-edge/1.0',
-): Promise<{ ok: boolean; status: number; targets: NotionTarget[] }> {
-  const res = await fetchImpl(`${NOTION_API_BASE}/search`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Notion-Version': NOTION_API_VERSION,
-      'Content-Type': 'application/json',
-      'User-Agent': userAgent,
-    },
-    body: JSON.stringify({
-      page_size: 50,
-      sort: { direction: 'descending', timestamp: 'last_edited_time' },
-    }),
-    signal: AbortSignal.timeout(8000),
-  }).catch(() => null);
-
-  if (!res) return { ok: false, status: 502, targets: [] };
-  if (!res.ok) return { ok: false, status: res.status, targets: [] };
-  const data = await res.json().catch(() => null) as { results?: unknown } | null;
-  const results = Array.isArray(data?.results) ? data.results : [];
+  maxPages = MAX_SEARCH_PAGES,
+): Promise<{ ok: boolean; status: number; targets: NotionTarget[]; hasMore?: boolean }> {
   const targets: NotionTarget[] = [];
   const seen = new Set<string>();
-  for (const item of results) {
-    const parsed = parseNotionTargetFromObject(item);
-    if (!parsed || seen.has(parsed.id)) continue;
-    seen.add(parsed.id);
-    targets.push(parsed);
+  let cursor: string | undefined;
+  let lastStatus = 200;
+  let hasMore = false;
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const res = await fetchImpl(`${NOTION_API_BASE}/search`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Notion-Version': NOTION_API_VERSION,
+        'Content-Type': 'application/json',
+        'User-Agent': userAgent,
+      },
+      body: JSON.stringify({
+        page_size: 100,
+        sort: { direction: 'descending', timestamp: 'last_edited_time' },
+        ...(cursor ? { start_cursor: cursor } : {}),
+      }),
+      signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+
+    if (!res) {
+      return page === 0
+        ? { ok: false, status: 502, targets: [] }
+        : { ok: true, status: lastStatus, targets, hasMore: true };
+    }
+    lastStatus = res.status;
+    if (!res.ok) {
+      return page === 0
+        ? { ok: false, status: res.status, targets: [] }
+        : { ok: true, status: lastStatus, targets, hasMore: true };
+    }
+    const data = await res.json().catch(() => null) as {
+      results?: unknown;
+      has_more?: unknown;
+      next_cursor?: unknown;
+    } | null;
+    const results = Array.isArray(data?.results) ? data.results : [];
+    for (const item of results) {
+      const parsed = parseNotionTargetFromObject(item);
+      if (!parsed || seen.has(parsed.id)) continue;
+      seen.add(parsed.id);
+      targets.push(parsed);
+    }
+    const nextCursor = data?.has_more === true && typeof data.next_cursor === 'string' && data.next_cursor.length > 0
+      ? data.next_cursor
+      : null;
+    hasMore = nextCursor !== null;
+    if (!nextCursor) break;
+    cursor = nextCursor;
   }
-  return { ok: true, status: res.status, targets };
+
+  return { ok: true, status: lastStatus, targets, hasMore };
 }
 
 export async function resolveNotionTargetById(

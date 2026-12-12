@@ -876,12 +876,6 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           const clientId = process.env.NOTION_CLIENT_ID ?? '';
           const clientSecret = process.env.NOTION_CLIENT_SECRET ?? '';
           if (!ch.refreshTokenEnvelope || !clientId || !clientSecret || typeof ch.linkedAt !== 'number') return null;
-          let refreshToken: string;
-          try {
-            refreshToken = await decryptNotificationSecret(ch.refreshTokenEnvelope);
-          } catch {
-            return null;
-          }
           const lockKey = `wm:notion:refresh-lock:${session.userId}`;
           const lockVal = crypto.randomUUID();
           let acquired = false;
@@ -901,6 +895,31 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
             if (!acquired) return null;
           }
           try {
+            // Re-read credentials after acquiring the lock so we reuse tokens
+            // rotated by a concurrent worker instead of submitting a stale refresh_token.
+            let latest = ch;
+            const reloadResp = await convexRelay({ action: 'get-notion-raw', userId: session.userId });
+            if (reloadResp.ok) {
+              const reloaded = await reloadResp.json().catch(() => null) as { channel?: typeof ch | null } | null;
+              const reloadedChannel = reloaded?.channel;
+              if (reloadedChannel?.tokenEnvelope) {
+                latest = reloadedChannel;
+                if (reloadedChannel.tokenEnvelope !== ch.tokenEnvelope) {
+                  try {
+                    return await decryptNotificationSecret(reloadedChannel.tokenEnvelope);
+                  } catch {
+                    return null;
+                  }
+                }
+              }
+            }
+            if (!latest.refreshTokenEnvelope || typeof latest.linkedAt !== 'number') return null;
+            let refreshToken: string;
+            try {
+              refreshToken = await decryptNotificationSecret(latest.refreshTokenEnvelope);
+            } catch {
+              return null;
+            }
             const refreshed = await refreshNotionOAuthToken({
               refreshToken,
               clientId,
@@ -912,14 +931,18 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
             const nextRefreshEnvelope = refreshed.refreshToken
               ? await encryptNotificationSecret(refreshed.refreshToken)
               : undefined;
-            await convexRelay({
+            const saveResp = await convexRelay({
               action: 'update-notion-tokens',
               userId: session.userId,
-              expectedLinkedAt: ch.linkedAt,
+              expectedLinkedAt: latest.linkedAt,
               tokenEnvelope: nextTokenEnvelope,
               ...(nextRefreshEnvelope ? { refreshTokenEnvelope: nextRefreshEnvelope } : {}),
               ...(refreshed.expiresAt !== undefined ? { tokenExpiresAt: refreshed.expiresAt } : {}),
             });
+            if (!saveResp.ok) {
+              console.error('[notification-channels] failed to persist refreshed Notion tokens:', saveResp.status);
+              return null;
+            }
             return refreshed.accessToken;
           } finally {
             if (acquired) {

@@ -1225,14 +1225,30 @@ async function releaseNotionRefreshLock(userId, token) {
   } catch {}
 }
 
+async function reloadNotionChannel(userId) {
+  if (!CONVEX_SITE_URL || !RELAY_SECRET) return null;
+  const res = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-relay/1.0' },
+    body: JSON.stringify({ userId }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) throw new Error(`reloadNotionChannel HTTP ${res.status}`);
+  const channels = await res.json();
+  return Array.isArray(channels) ? (channels.find((c) => c.channelType === 'notion') ?? null) : null;
+}
+
 async function persistNotionState(userId, linkedAt, state) {
-  if (!CONVEX_SITE_URL || !RELAY_SECRET || typeof linkedAt !== 'number') return;
-  await fetch(`${CONVEX_SITE_URL}/relay/notion-state`, {
+  if (!CONVEX_SITE_URL || !RELAY_SECRET || typeof linkedAt !== 'number') return { ok: false };
+  const res = await fetch(`${CONVEX_SITE_URL}/relay/notion-state`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-relay/1.0' },
     body: JSON.stringify({ userId, expectedLinkedAt: linkedAt, ...state }),
     signal: AbortSignal.timeout(5000),
   });
+  if (!res.ok) return { ok: false };
+  const body = await res.json().catch(() => null);
+  return { ok: body?.ok === true, updated: Boolean(body?.updated) };
 }
 
 async function sendNotion(userId, document, channel) {
@@ -1244,6 +1260,7 @@ async function sendNotion(userId, document, channel) {
     decrypt,
     encrypt,
     persistState: (state) => persistNotionState(userId, channel?.linkedAt, state),
+    reloadChannel: reloadNotionChannel,
     acquireRefreshLock: acquireNotionRefreshLock,
     releaseRefreshLock: releaseNotionRefreshLock,
     userAgent: 'worldmonitor-relay/1.0',

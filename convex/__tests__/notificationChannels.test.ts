@@ -1364,13 +1364,14 @@ describe("notificationChannels — Notion OAuth channel", () => {
     expect(staleStateRes.status).toBe(200);
     expect(await staleStateRes.json()).toEqual({ ok: true, updated: false });
 
-    // Matching expectedLinkedAt updates rotated tokens and latest-brief page ID.
+    // Matching expectedLinkedAt + expectedTargetId updates rotated tokens and latest-brief page ID.
     const stateRes = await t.fetch("/relay/notion-state", {
       method: "POST",
       headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
       body: JSON.stringify({
         userId: USER.subject,
         expectedLinkedAt: linkedAt,
+        expectedTargetId: "11111111-1111-1111-1111-111111111111",
         tokenEnvelope: "v1:rotated-access",
         refreshTokenEnvelope: "v1:rotated-refresh",
         notionLatestBriefPageId: "22222222-2222-2222-2222-222222222222",
@@ -1400,6 +1401,21 @@ describe("notificationChannels — Notion OAuth channel", () => {
       }),
     });
     expect(retargetRes.status).toBe(200);
+
+    // An in-flight delivery for the OLD destination cannot write its page ID over the new destination.
+    const staleTargetWrite = await t.fetch("/relay/notion-state", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: USER.subject,
+        expectedLinkedAt: linkedAt,
+        expectedTargetId: "11111111-1111-1111-1111-111111111111",
+        notionLatestBriefPageId: "44444444-4444-4444-4444-444444444444",
+      }),
+    });
+    expect(staleTargetWrite.status).toBe(200);
+    expect(await staleTargetWrite.json()).toEqual({ ok: true, updated: false });
+
     const afterRetarget = await t.query(notificationChannelFns.getChannelsByUserId, { userId: USER.subject });
     expect(afterRetarget[0]).toMatchObject({
       notionTargetId: "33333333-3333-3333-3333-333333333333",

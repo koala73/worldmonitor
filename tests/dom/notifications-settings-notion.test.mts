@@ -202,4 +202,53 @@ describe('notifications settings — Notion OAuth channel', () => {
       expect(testBtn.textContent).toBe('Test sent');
     });
   });
+
+  it('preserves the saved destination when absent from the returned target batch', async () => {
+    const OTHER_PAGE = '55555555-5555-5555-5555-555555555555';
+    channelMocks.listNotionTargets.mockResolvedValue([
+      { id: OTHER_PAGE, type: 'page', title: 'Recently Edited Page' },
+    ]);
+
+    const container = await mount({
+      channels: [
+        {
+          channelType: 'notion',
+          verified: true,
+          linkedAt: 100,
+          notionWorkspaceName: 'Mosaik Desk',
+          notionTargetId: DS_ID,
+          notionTargetType: 'data_source',
+          notionTargetTitle: 'Older Shared DB',
+          notionTitleProperty: 'Title',
+          notionWriteMode: 'create_page',
+        },
+      ],
+      alertRules: [],
+    });
+
+    container.querySelector<HTMLButtonElement>('#usNotionConfigure')!.click();
+    await vi.waitFor(() => {
+      expect(container.querySelector<HTMLButtonElement>('#usNotionConfigSave')?.disabled).toBe(false);
+    });
+
+    const targetSelect = container.querySelector<HTMLSelectElement>('#usNotionTarget')!;
+    expect(targetSelect.value).toBe(DS_ID);
+    expect(targetSelect.options[0]?.textContent).toContain('Older Shared DB (saved)');
+
+    container.querySelector<HTMLSelectElement>('#usNotionWriteMode')!.value = 'update_latest_brief';
+    container.querySelector<HTMLButtonElement>('#usNotionConfigSave')!.click();
+
+    await vi.waitFor(() => {
+      expect(channelMocks.saveNotionConfig).toHaveBeenCalledWith(
+        {
+          notionTargetId: DS_ID,
+          notionTargetType: 'data_source',
+          notionTargetTitle: 'Older Shared DB',
+          notionTitleProperty: 'Title',
+          notionWriteMode: 'update_latest_brief',
+        },
+        expect.any(AbortSignal),
+      );
+    });
+  });
 });

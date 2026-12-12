@@ -90,6 +90,32 @@ describe('notification-notion document builders', () => {
     assert.ok(doc.markdown.includes('- Alerts will arrive here.'));
     assert.ok(doc.markdown.includes('Open WorldMonitor'));
   });
+
+  it('neutralises escaped-bracket, reference-style, image, autolink, and protocol-relative links in AI impact and summary', () => {
+    const hostile = [
+      '**Assessment:** Key risk.',
+      '- See [a\\]b](https://evil.example)',
+      '- Pixel ![a\\]b](https://evil.example/p.png)',
+      '- Ref [verify][1] and [proto](//evil.example/path)',
+      '- Auto <https://evil.example>',
+      '[1]: https://evil.example',
+    ].join('\n');
+
+    const alertDoc = buildNotionAlertDocument({ title: 'Test', impact: hostile });
+    const digestDoc = buildNotionDigestDocument({ title: 'Daily', summary: hostile, stories: [] });
+
+    for (const md of [alertDoc.markdown, digestDoc.markdown]) {
+      assert.ok(md.includes('**Assessment:** Key risk.'));
+      // Every `[` and `<` in the untrusted AI block must be escaped so no link/image/autolink forms.
+      const block = md.includes('## Impact') ? md.split('## Impact')[1] : md.split('## Executive summary')[1].split('---')[0];
+      assert.ok(!/(?<!\\)\[/.test(block), `unescaped [ remained in:\n${block}`);
+      assert.ok(!/(?<!\\)</.test(block), `unescaped < remained in:\n${block}`);
+      assert.ok(block.includes('\\[a\\\\]b](https://evil.example)'));
+      assert.ok(block.includes('!\\[a\\\\]b](https://evil.example/p.png)'));
+      assert.ok(block.includes('\\[verify]\\[1]'));
+      assert.ok(block.includes('\\<https://evil.example>'));
+    }
+  });
 });
 
 describe('notification-notion API operations', () => {
@@ -230,7 +256,78 @@ describe('deliverNotionDocument orchestration', () => {
     assert.equal(requests.length, 2);
     assert.equal(requests[0].method, 'PATCH');
     assert.equal(requests[1].method, 'POST');
-    assert.deepEqual(persisted, [{ notionLatestBriefPageId: CREATED_PAGE_ID }]);
+    assert.deepEqual(persisted, [{ notionLatestBriefPageId: CREATED_PAGE_ID, expectedTargetId: PAGE_ID }]);
+  });
+
+  it('reuses credentials rotated by another worker after acquiring refresh lock', async () => {
+    const channel = withKey(() => ({
+      tokenEnvelope: cryptoMod.encrypt('stale-access'),
+      refreshTokenEnvelope: cryptoMod.encrypt('stale-refresh'),
+      notionTargetId: PAGE_ID,
+      notionTargetType: 'page',
+      linkedAt: 200,
+    }));
+    const rotatedChannel = withKey(() => ({
+      ...channel,
+      tokenEnvelope: cryptoMod.encrypt('already-rotated-access'),
+      refreshTokenEnvelope: cryptoMod.encrypt('already-rotated-refresh'),
+    }));
+    let tokenEndpointCalls = 0;
+    let pageCalls = 0;
+
+    const res = await deliverNotionDocument({
+      userId: 'u1',
+      channel,
+      mode: 'create_page',
+      document: { title: 'Alert', markdown: '# Alert' },
+      clientId: 'cid',
+      clientSecret: 'csec',
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      acquireRefreshLock: async () => 'lock-reuse',
+      releaseRefreshLock: async () => {},
+      reloadChannel: async () => rotatedChannel,
+      fetchImpl: async (url, init) => {
+        if (url === `${NOTION_API_BASE}/oauth/token`) {
+          tokenEndpointCalls += 1;
+          return Response.json({ error: 'invalid_grant' }, { status: 400 });
+        }
+        pageCalls += 1;
+        if (pageCalls === 1) return Response.json({ code: 'unauthorized' }, { status: 401 });
+        assert.equal(init.headers.Authorization, 'Bearer already-rotated-access');
+        return Response.json({ id: CREATED_PAGE_ID }, { status: 200 });
+      },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(tokenEndpointCalls, 0);
+    assert.equal(pageCalls, 2);
+  });
+
+  it('returns Delivery failed when persisting latestBriefPageId or rotated credentials fails', async () => {
+    const channel = withKey(() => ({
+      tokenEnvelope: cryptoMod.encrypt('access-1'),
+      notionTargetId: PAGE_ID,
+      notionTargetType: 'page',
+      linkedAt: 100,
+    }));
+    let persistAttempts = 0;
+    const res = await deliverNotionDocument({
+      userId: 'u1',
+      channel,
+      mode: 'update_latest_brief',
+      document: { title: 'WorldMonitor — Latest Brief', markdown: '# Brief' },
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      sleepFn: async () => {},
+      persistState: async () => {
+        persistAttempts += 1;
+        return { ok: false };
+      },
+      fetchImpl: async () => Response.json({ id: CREATED_PAGE_ID }, { status: 200 }),
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.errorClass, 'Delivery failed');
+    assert.equal(persistAttempts, 2);
   });
 
   it('refreshes rotated OAuth token under lock on 401 and retries write', async () => {

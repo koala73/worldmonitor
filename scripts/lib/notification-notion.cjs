@@ -45,12 +45,16 @@ function escapeNotionLinkUrl(url) {
   );
 }
 
-// Keep AI executive summary Markdown intact (bold/italic/bullets) while still
-// neutralizing raw link brackets from untrusted text.
+// Escape-based neutralization (mirrors escapeDiscordText in scripts/_digest-markdown.mjs):
+// escape backslashes first, then every `[` and `<`, so no inline/reference/image
+// link or autolink can form in any Markdown dialect while bold, italic, and
+// bullet lists still render normally.
 function sanitizeSummaryMarkdown(md) {
   return String(md ?? '')
     .replace(/\r\n?/g, '\n')
-    .replace(/\[([^\]]*)\]\(([^)]*)\)/g, (_, label) => escapeNotionInline(label))
+    .replace(/\\/g, '\\\\')
+    .replace(/\[/g, '\\[')
+    .replace(/</g, '\\<')
     .trim();
 }
 
@@ -434,6 +438,7 @@ async function deliverNotionDocument({
   decrypt,
   encrypt,
   persistState,
+  reloadChannel,
   acquireRefreshLock,
   releaseRefreshLock,
   clientId = process.env.NOTION_CLIENT_ID || '',
@@ -446,9 +451,10 @@ async function deliverNotionDocument({
   if (!channel?.tokenEnvelope || !channel?.notionTargetId) {
     return { ok: false, skipped: true };
   }
+  let activeChannel = channel;
   let accessToken;
   try {
-    accessToken = decrypt(channel.tokenEnvelope);
+    accessToken = decrypt(activeChannel.tokenEnvelope);
   } catch {
     return { ok: false, errorClass: 'Decrypt failed' };
   }
@@ -456,16 +462,28 @@ async function deliverNotionDocument({
   let refreshAttempted = false;
   let transientRefreshFailure = false;
 
+  const persistWithRetry = async (state) => {
+    if (typeof persistState !== 'function') return { ok: true };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const res = await persistState(state);
+        if (res === false || (res && typeof res === 'object' && res.ok === false)) {
+          if (attempt === 0) { await sleepFn(250); continue; }
+          return { ok: false };
+        }
+        return { ok: true };
+      } catch {
+        if (attempt === 0) { await sleepFn(250); continue; }
+        return { ok: false };
+      }
+    }
+    return { ok: false };
+  };
+
   const tryRefreshToken = async () => {
     if (refreshAttempted) return null;
     refreshAttempted = true;
-    if (!channel.refreshTokenEnvelope || !clientId || !clientSecret) return null;
-    let refreshToken;
-    try {
-      refreshToken = decrypt(channel.refreshTokenEnvelope);
-    } catch {
-      return null;
-    }
+    if (!activeChannel.refreshTokenEnvelope || !clientId || !clientSecret) return null;
 
     let lockToken = null;
     if (typeof acquireRefreshLock === 'function') {
@@ -477,6 +495,35 @@ async function deliverNotionDocument({
       }
     }
     try {
+      // Re-read credentials AFTER acquiring the lock so if another worker
+      // already rotated the token before we acquired the lock, we reuse its
+      // replacement rather than submitting the invalidated refresh_token.
+      if (typeof reloadChannel === 'function') {
+        let reloaded = null;
+        try {
+          reloaded = await reloadChannel(userId);
+        } catch {
+          transientRefreshFailure = true;
+          return null;
+        }
+        if (reloaded?.tokenEnvelope && reloaded.tokenEnvelope !== activeChannel.tokenEnvelope) {
+          activeChannel = reloaded;
+          try {
+            return decrypt(activeChannel.tokenEnvelope);
+          } catch {
+            transientRefreshFailure = true;
+            return null;
+          }
+        }
+        if (reloaded) activeChannel = reloaded;
+      }
+      if (!activeChannel.refreshTokenEnvelope) return null;
+      let refreshToken;
+      try {
+        refreshToken = decrypt(activeChannel.refreshTokenEnvelope);
+      } catch {
+        return null;
+      }
       const refreshed = await refreshNotionAccessToken({
         refreshToken,
         clientId,
@@ -491,11 +538,21 @@ async function deliverNotionDocument({
       if (typeof persistState === 'function' && typeof encrypt === 'function') {
         const nextTokenEnvelope = encrypt(refreshed.accessToken);
         const nextRefreshEnvelope = refreshed.refreshToken ? encrypt(refreshed.refreshToken) : undefined;
-        await persistState({
+        const saved = await persistWithRetry({
           tokenEnvelope: nextTokenEnvelope,
           ...(nextRefreshEnvelope ? { refreshTokenEnvelope: nextRefreshEnvelope } : {}),
           ...(refreshed.expiresAt !== undefined ? { tokenExpiresAt: refreshed.expiresAt } : {}),
-        }).catch(() => {});
+        });
+        if (!saved.ok) {
+          transientRefreshFailure = true;
+          return null;
+        }
+        activeChannel = {
+          ...activeChannel,
+          tokenEnvelope: nextTokenEnvelope,
+          ...(nextRefreshEnvelope ? { refreshTokenEnvelope: nextRefreshEnvelope } : {}),
+          ...(refreshed.expiresAt !== undefined ? { tokenExpiresAt: refreshed.expiresAt } : {}),
+        };
       }
       return refreshed.accessToken;
     } finally {
@@ -505,16 +562,16 @@ async function deliverNotionDocument({
     }
   };
 
-  if (typeof channel.tokenExpiresAt === 'number' && Date.now() >= channel.tokenExpiresAt - 60_000) {
+  if (typeof activeChannel.tokenExpiresAt === 'number' && Date.now() >= activeChannel.tokenExpiresAt - 60_000) {
     const refreshed = await tryRefreshToken();
     if (refreshed) accessToken = refreshed;
   }
 
   const executeWrite = async (token) => {
-    if (mode === 'update_latest_brief' && channel.notionLatestBriefPageId) {
+    if (mode === 'update_latest_brief' && activeChannel.notionLatestBriefPageId) {
       const updated = await replaceNotionPageMarkdown({
         accessToken: token,
-        pageId: channel.notionLatestBriefPageId,
+        pageId: activeChannel.notionLatestBriefPageId,
         markdown: document.markdown,
         userAgent,
         fetchImpl,
@@ -526,9 +583,9 @@ async function deliverNotionDocument({
     }
     const created = await createNotionPage({
       accessToken: token,
-      targetId: channel.notionTargetId,
-      targetType: channel.notionTargetType || 'page',
-      titleProperty: channel.notionTitleProperty,
+      targetId: activeChannel.notionTargetId,
+      targetType: activeChannel.notionTargetType || 'page',
+      titleProperty: activeChannel.notionTitleProperty,
       title: document.title,
       markdown: document.markdown,
       userAgent,
@@ -548,7 +605,13 @@ async function deliverNotionDocument({
 
   if (result.ok) {
     if (result.createdNewLatestPage && result.pageId && typeof persistState === 'function') {
-      await persistState({ notionLatestBriefPageId: result.pageId }).catch(() => {});
+      const saved = await persistWithRetry({
+        notionLatestBriefPageId: result.pageId,
+        expectedTargetId: activeChannel.notionTargetId,
+      });
+      if (!saved.ok) {
+        return { ok: false, status: result.status, pageId: result.pageId, errorClass: 'Delivery failed' };
+      }
     }
     return { ok: true, status: result.status, pageId: result.pageId, errorClass: null };
   }
