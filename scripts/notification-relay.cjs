@@ -2468,10 +2468,12 @@ async function finishAlertRewrite(event, rewrite, reachedUsers, skippedUsers) {
     anchorIds: decision.anchorIds,
     // Titles of every anchor a multi-anchor (compound) skip named, else null.
     anchors: decision.anchors?.map(a => ({ id: a.id, title: String(a.title).slice(0, 300) })) ?? null,
-    // Semicolon clauses found (0 for an ordinary headline); the 1-based clause
+    // Semicolon clauses the judge read (0 for an ordinary headline); the
+    // threat-only clauses it was not shown (#12376); the 1-based clause
     // no earlier alert related to, which sent it to the single-anchor judge;
     // and the clause a compound vote's anchors did not cover, which kept it.
     clauses: decision.clauses ?? 0,
+    threatClauses: decision.threatClauses ?? 0,
     unrelatedClause: decision.unrelatedClause ?? null,
     uncoveredClause: decision.uncoveredClause ?? null,
     error: decision.error,

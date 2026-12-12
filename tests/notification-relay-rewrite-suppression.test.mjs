@@ -680,6 +680,98 @@ describe('village claim on a repeated toll', () => {
   }
 });
 
+// On 2026-12-12 Gulf News joined a new Houthi threat to a Gaza toll that had
+// alerted five hours earlier. A threat is labelled high and never pages alone,
+// but it made both judge votes call the roundup new, so the repeated toll paged
+// all 37 subscribers again (#12376).
+describe('threat clause in a roundup', () => {
+  const THREAT_ROUNDUP = 'Middle East War: Houthis threaten Jeddah port and Riyadh towers; Gaza strikes kill 10';
+  const GAZA = 'Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters';
+  const judged = async (title) => {
+    const { rewriteJudgePrompt } = await import('../scripts/lib/news-alert-coverage.mjs');
+    return rewriteJudgePrompt(title, [{ title: 'Earlier headline' }]).split('\n\nNEW:\n')[1];
+  };
+
+  for (const [title, shown] of [
+    [THREAT_ROUNDUP, 'Gaza strikes kill 10'],
+    ['Iran war live: missile downed over Riyadh; Tehran vows revenge on US bases', 'Iran war live: missile downed over Riyadh'],
+    ['Riyadh targeted for third straight night; Coalition warns of strikes on Hodeidah port; US fighter jet crashes near Iran', 'Riyadh targeted for third straight night; US fighter jet crashes near Iran'],
+    ['Middle East War: IRGC commander threatened to close Hormuz again; Gaza strikes kill 10 - Gulf News', 'Gaza strikes kill 10 - Gulf News'],
+  ]) {
+    it(`keeps the threat from the judge: ${title}`, async () => {
+      assert.equal(await judged(title), shown);
+    });
+  }
+
+  for (const title of [
+    // Two events.
+    'Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran',
+    // A sanctions step is an event the classifier can page.
+    'Iran war live: US tightens sanctions; Houthi missile hits tower in Riyadh',
+    // The threat clause also reports an event.
+    'Middle East War: Houthis threaten Jeddah port as tanker burns; Gaza strikes kill 10',
+    'Strike kills five, Iran vows more attacks; Gaza strikes kill 10 overnight',
+    'Houthis strike Jeddah port and threaten Riyadh towers; Gaza strikes kill 10',
+    // Nothing but threats: the judge still reads the whole headline.
+    'Houthis threaten Jeddah port and Riyadh towers; Iran vows revenge on US bases',
+    // Not a roundup.
+    'Houthis threaten Jeddah port and Riyadh towers',
+  ]) {
+    it(`shows the judge the whole headline: ${title}`, async () => {
+      assert.equal(await judged(title), title);
+    });
+  }
+
+  it('lists only the clauses the judge reads', async () => {
+    const { judgedClauses, compoundClauses } = await import('../scripts/lib/news-alert-coverage.mjs');
+    assert.deepEqual(judgedClauses(THREAT_ROUNDUP), ['Gaza strikes kill 10']);
+    assert.equal(compoundClauses(THREAT_ROUNDUP).length, 2);
+    const two = 'Middle East War: Riyadh targeted for third straight night; US fighter jet crashes near Iran';
+    assert.deepEqual(judgedClauses(two), compoundClauses(two));
+    assert.deepEqual(judgedClauses('Houthis threaten Jeddah port and Riyadh towers'), []);
+  });
+
+  const gazaVector = (text) => {
+    const v = new Array(512).fill(0);
+    v[/gaza/i.test(text) ? 0 : 1] = 1;
+    return v;
+  };
+
+  it('skips a subscriber who already had the event the roundup repeats', async () => {
+    const h = installHarness({ users: ['user-had', 'user-early'], verdict: '{"same": 0}', vector: gazaVector });
+    try {
+      await relay.processEvent(alert(GAZA));
+      h.calls.sends.length = 0;
+      h.calls.judgeBodies.length = 0;
+      h.state.users = ['user-had', 'user-new'];
+      h.state.verdict = '{"same": 1}';
+      await relay.processEvent(alert(THREAT_ROUNDUP));
+
+      assert.deepEqual(h.sentTo(), ['chat-user-new'], 'only the subscriber who never had the Gaza alert is paged');
+      assert.equal(h.calls.judgeBodies.length, 2);
+      const body = h.calls.judgeBodies[0];
+      assert.equal(body.response_format.json_schema.name, 'rewrite_verdict', 'one event left, so the single-anchor judge');
+      assert.match(body.messages[1].content, /\n\nNEW:\nGaza strikes kill 10$/);
+      assert.doesNotMatch(body.messages[1].content, /threaten/);
+      const record = h.record();
+      assert.equal(record.anchor.title, GAZA);
+      assert.equal(record.threatClauses, 1);
+      assert.equal(record.clauses, 1);
+    } finally { h.restore(); }
+  });
+
+  it('still pages everyone when the remaining event is new', async () => {
+    const h = installHarness({ users: ['user-had'], verdict: '{"same": 0}', vector: gazaVector });
+    try {
+      await relay.processEvent(alert(GAZA));
+      h.calls.sends.length = 0;
+      await relay.processEvent(alert(THREAT_ROUNDUP));
+      assert.deepEqual(h.sentTo(), ['chat-user-had']);
+      assert.equal(h.record().anchor, null);
+    } finally { h.restore(); }
+  });
+});
+
 describe('rewrite judge deadline', () => {
   // A reply after the check's deadline cannot change delivery, so the direct
   // route must not start once the check has given up.

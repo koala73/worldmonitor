@@ -3,7 +3,8 @@ import { classifyEphemeralLiveCoverage } from './ephemeral-live-classifier.js';
 /**
  * Headlines that wrap non-breaking formats — recaps, roundups, video clips,
  * raw URL-slug archive pages, opinion/analysis labels, ephemeral live
- * programming, or historical retrospectives — are not new breaking events,
+ * programming, historical retrospectives, or a toll update under ten — are not
+ * new breaking events,
  * so they never page realtime subscribers as critical.
  *
  * Lives in `shared/` because both the AIS relay (`Dockerfile.relay` copies
@@ -103,6 +104,25 @@ const OUTLET_NAME_WORD_RE =
 const EVENT_CLAUSE_VERB_RE =
   /\b(?:attacks?|attacked|attacking|bombs?|bombed|bombing|strikes?|striking|struck|kills?|killed|killing|hits?|hitting|sinks?|sank|sunk|fires?|fired|firing|launches?|launched|launching|seizes?|seized|seizing|closes?|closed|closing|invades?|invaded|invading|destroys?|destroyed|destroying|shells?|shelled|shelling|pounds?|pounded|pounding|storms?|stormed|storming|blasts?|shoots?|shot|downs?|downed|targets?|targeted|raids?|halts?|blocks?|retaliates?|warns?|vows?)\b/i;
 
+// A toll update under ten ("Death toll in Israel strike on tents sheltering
+// Gaza displaced people rises to two") is a follow-up on an earlier strike and
+// below the classifier's mass-casualty bar. The repeat check skips an updated
+// figure only when the first report was alerted, so an update on a strike that
+// never alerted paged everyone (#12375). Only a headline that opens with the
+// toll and ends its claim at the count is matched. Ten or more, a count that
+// starts a larger number ("9,000", "two dozen") and a tail that reports
+// something else ("rises to nine as second wave of drones hits port") are left
+// to the classifier: a missed cap costs one extra alert, a wrong cap silently
+// drops a critical one.
+const SMALL_TOLL_UPDATE_RE =
+  /^\s*["'“‘[(]*(?:[^:;,]{1,40}:\s+)?(?:[\p{L}’'-]+\s+){0,3}toll\b[^;:]{0,140}?\b(?:(?:rises|rose|climbs|climbed|jumps|jumped|increases|increased|grows|grew)\s+to|reaches|reached)\s+(?:[1-9]|one|two|three|four|five|six|seven|eight|nine)\b(?![\d-]|[,.]\d|\s+(?:dozen|hundred|thousand|million)\b)(?=$|\s*[,|(–—-]|\s+(?:as|after|amid|while|following|in|with|and|says?)\b)(.*)$/iu;
+const TOLL_TAIL_NEW_EVENT_RE = /;|\b(?:new|fresh|another|second|third|latest|again)\b/i;
+
+function isSmallTollUpdate(text) {
+  const update = SMALL_TOLL_UPDATE_RE.exec(text);
+  return Boolean(update) && !TOLL_TAIL_NEW_EVENT_RE.test(update[1]) && !EVENT_CLAUSE_VERB_RE.test(update[1]);
+}
+
 function normalizeCredit(value) {
   return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
 }
@@ -172,6 +192,7 @@ export function isNonEventAlertHeadline(title, link, publisher) {
   if (HISTORICAL_ALWAYS_RE.some((re) => re.test(text))) return true;
   if (HISTORICAL_CONTEXTUAL_RE.some((re) => re.test(text)) && !LIVE_EVENT_CONTEXT_RE.test(text)) return true;
   if (hasOpinionUrlSegment(link)) return true;
+  if (isSmallTollUpdate(text)) return true;
 
   return false;
 }

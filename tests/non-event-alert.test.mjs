@@ -39,6 +39,17 @@ const NON_EVENTS = [
   ['20th anniversary of the 2005 London bombings', undefined],
   ['10 years after the Paris attacks', undefined],
   ['Ukraine marks 4th anniversary of Russian invasion', undefined],
+  // A toll update under ten is a follow-up below the mass-casualty bar (#12375).
+  ['Death toll in Israel strike on tents sheltering Gaza displaced people rises to two - Middle East Eye', undefined, 'Middle East Eye'],
+  ['Death toll from Israeli strike on Gaza apartment rises to four - Middle East Eye', undefined, 'Middle East Eye'],
+  ['Death toll from Russian attacks in Rivne region rises to two', undefined],
+  ['Death toll from Russian strike on Izium rises to three, 21 injured', undefined],
+  ['Death toll from Russian strike on outskirts of Vinnytsia rises to three, with 13 injured', undefined],
+  ['Death toll from Russian attack in Dymer rises to four \u2013 Zelensky', undefined],
+  ['Injury toll from strike on central Zaporizhzhia rises to six', undefined],
+  ['Update: Death toll in Kherson shelling climbs to 5', undefined],
+  ['Death toll in Kyiv strike rises to four as rescuers pull bodies from rubble', undefined],
+  ['Death toll from Odesa port strike reaches nine, governor says', undefined],
 ];
 
 const BREAKING_EVENTS = [
@@ -72,6 +83,21 @@ const BREAKING_EVENTS = [
   ['Moment of truth: Russia invades Moldova', 'https://example.com/world/moldova'],
   ['Moments after ceasefire takes effect, rockets hit border', 'https://example.com/world/border-rockets'],
   ['Missile hits Kyiv at moment of diplomatic visit', 'https://example.com/world/kyiv-moment'],
+  // A toll of ten or more, a toll that is not the headline's opening claim,
+  // and a toll joined to a new event stay with the classifier (#12375).
+  ["Death toll from Russian strike on apartment building in Kyiv region's Dymer rises to 11", undefined],
+  ["Death toll in Nigeria's Plateau attacks rises to 80, local official, youth group say - Reuters", undefined, 'Reuters'],
+  ['Death toll from RSF assault on El Fasher rises to 1,500', undefined],
+  ['Death toll after Myanmar earthquake rises to 2,000', undefined],
+  ['Death toll from Kharkiv strike rises to 9,000', undefined],
+  ['Death toll from Odesa strike rises to nine as second wave of drones hits port', undefined],
+  ['Death toll from Kharkiv strike rises to five; Russia launches new missile barrage', undefined],
+  ['Death toll from Kharkiv strike rises to five after fresh shelling overnight', undefined],
+  ['Russia strikes Kyiv again as death toll from Monday attack rises to five', undefined],
+  ['New strike on Gaza school kills two, raising death toll to nine', undefined],
+  ['Civilian death toll hits five-year high in Sudan', undefined],
+  ['Death toll rises to two dozen in Kyiv strike', undefined],
+  ['Israeli strike on Gaza kills two, wounds several others - Middle East Eye', undefined, 'Middle East Eye'],
 ];
 
 describe('isNonEventAlertHeadline', () => {

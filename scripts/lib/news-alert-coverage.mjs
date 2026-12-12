@@ -275,6 +275,36 @@ export function compoundClauses(title) {
   return parts;
 }
 
+// A roundup clause that only reports a threat, vow or warning cannot page by
+// itself: the classifier labels it high (#11438). Joined to an event that had
+// already alerted ("Middle East War: Houthis threaten Jeddah port and Riyadh
+// towers; Gaza strikes kill 10", 2026-12-12), it made both votes call the
+// roundup new, because the judge's prompt lists a new threat as a development,
+// and the repeated toll paged every subscriber again (#12376). The judge is
+// not shown such a clause. Only a clause that opens with its subject and the
+// verb is dropped, and only when it says nothing else: an event before the
+// verb ("Houthis strike Jeddah port and threaten Riyadh") or a second
+// statement after it ("... as tanker burns") keeps the clause.
+const THREAT_CLAUSE = /^(?:[^:]{1,40}:\s+)?((?:[\p{L}\p{N}.'’-]+\s+){1,5}?)(?:threaten(?:s|ed)?|vow(?:s|ed)?|warn(?:s|ed)?)\s+(\S.*)$/iu;
+const CLAUSE_EVENT_WORD = /\b(?:kill(?:s|ed)?|dead|die(?:s|d)?|strikes?|struck|hits?|attack(?:s|ed)?|bomb(?:s|ed)?|shell(?:s|ed)?|fire(?:s|d)?|launch(?:es|ed)?|down(?:s|ed)?|shoot(?:s)?|shot|seize(?:s|d)?|sinks?|sank|sunk|intercept(?:s|ed)?|destroy(?:s|ed)?|close(?:s|d)?|invade(?:s|d)?|crash(?:es|ed)?|explod(?:es|ed)|target(?:s|ed)?|raid(?:s|ed)?)\b/i;
+const SECOND_STATEMENT = /[,:]|\b(?:as|after|while|amid|following|when|but)\b/i;
+
+function isThreatOnlyClause(clause) {
+  const threat = THREAT_CLAUSE.exec(clause);
+  return !!threat && !CLAUSE_EVENT_WORD.test(threat[1]) && !SECOND_STATEMENT.test(threat[2]);
+}
+
+/**
+ * The clauses of a compound roundup headline the repeat judge reads: every
+ * clause but those that only report a threat. A roundup of nothing but threats
+ * keeps them all, and a headline that is not a roundup has none.
+ */
+export function judgedClauses(title) {
+  const clauses = compoundClauses(title);
+  const read = clauses.filter(clause => !isThreatOnlyClause(clause));
+  return read.length ? read : clauses;
+}
+
 const hoursAgo = (at, now) => {
   const h = Math.round((now - at) / 3_600_000);
   return h < 1 ? 'under an hour earlier' : `${h} hour${h === 1 ? '' : 's'} earlier`;
@@ -295,7 +325,9 @@ const STATED_DEATH_TOLL = new RegExp(`\\b(?:kill(?:s|ed|ing)?\\s+(?:(?:at\\s+lea
 
 /** The new headline as the repeat judge is shown it. */
 export function judgedHeadline(title) {
-  const text = promptTitle(title);
+  const whole = promptTitle(title);
+  const read = judgedClauses(whole);
+  const text = read.length < compoundClauses(whole).length ? read.join('; ') : whole;
   const claim = UNNAMED_VILLAGE_CLAIM.exec(text);
   if (!claim) return text;
   const after = text.slice(claim.index + claim[0].length);
@@ -461,7 +493,7 @@ export async function findRewriteAnchor(event, {
   // The check fills its own copy; a late finish past the deadline cannot change
   // what was returned.
   const blank = () => ({
-    id: null, model: EMBED_MODEL, judgeModel: REWRITE_JUDGE_MODEL, candidates: 0, retrieval: null, embedError: null, best: null, judged: false, verdict: null, anchor: null, anchorIds: null, anchors: null, clauses: 0, unrelatedClause: null, uncoveredClause: null, error: null, ms: 0,
+    id: null, model: EMBED_MODEL, judgeModel: REWRITE_JUDGE_MODEL, candidates: 0, retrieval: null, embedError: null, best: null, judged: false, verdict: null, anchor: null, anchorIds: null, anchors: null, clauses: 0, threatClauses: 0, unrelatedClause: null, uncoveredClause: null, error: null, ms: 0,
   });
   const work = blank();
   let timer;
@@ -474,7 +506,7 @@ export async function findRewriteAnchor(event, {
   // Those replies are empty because of the deadline, and the log says so.
   if (finished?.error === 'judge returned nothing' && Date.now() >= deadlineAt) finished.error = 'deadline';
   const decision = finished ?? {
-    ...blank(), id: work.id, candidates: work.candidates, retrieval: work.retrieval, embedError: work.embedError, best: work.best, clauses: work.clauses, unrelatedClause: work.unrelatedClause, judged: work.judged, error: 'deadline',
+    ...blank(), id: work.id, candidates: work.candidates, retrieval: work.retrieval, embedError: work.embedError, best: work.best, clauses: work.clauses, threatClauses: work.threatClauses, unrelatedClause: work.unrelatedClause, judged: work.judged, error: 'deadline',
   };
   decision.ms = Date.now() - startedAt;
   return decision;
@@ -502,10 +534,13 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
     }
     decision.candidates = anchors.length;
     if (!anchors.length || !fitsPrompt(title)) return;
-    const clauses = compoundClauses(title);
+    const clauses = judgedClauses(title);
+    decision.threatClauses = compoundClauses(title).length - clauses.length;
     // A semicolon headline is also searched clause by clause; queries[0] is
-    // always the whole headline.
-    const queries = clauses.length >= 2 ? [title, ...clauses] : [title];
+    // always the whole headline. A roundup left with one clause once its
+    // threats are set aside is searched by that clause too: it is what the
+    // judge reads.
+    const queries = clauses.length >= 2 || decision.threatClauses ? [title, ...clauses] : [title];
     const { perQuery, related } = await rankAnchors(queries, anchors, embed, decision);
     decision.clauses = clauses.length;
     // The multi-anchor judge is asked only when every clause relates to some
@@ -517,7 +552,7 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
     const compound = clauses.length >= 2 && unrelated < 0;
     // Clauses first, then the whole headline, so each clause's top anchor gets
     // a front slot even when one story has many anchors.
-    const shortlist = compound
+    const shortlist = compound || clauses.length === 1
       ? interleaveShortlist([...perQuery.slice(1), perQuery[0]], REWRITE_JUDGE_CANDIDATES)
       : perQuery[0].slice(0, REWRITE_JUDGE_CANDIDATES);
     if (!shortlist.length) return;

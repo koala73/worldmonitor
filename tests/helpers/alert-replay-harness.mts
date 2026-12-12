@@ -320,14 +320,15 @@ export const sameTitle = (a: string, b: string) => normalizeForEmbedding(a) === 
 
 /**
  * Count the leading query texts in an embed batch. `findRewriteAnchor` sends
- * `[title, ...clauses, ...anchors]` for a compound headline, whereas
+ * `[title, ...clauses, ...anchors]` for a compound headline (the clauses the
+ * judge reads, so one clause when the rest were threats), whereas
  * `news-corroboration.mjs` always sends `[title, ...earlierTitles]`, so a
  * batch only has multiple queries when its leading entries actually match the
  * normalized clauses of `texts[0]`.
  */
 export function embedQueryCount(texts: string[]): number {
-  const clauses = rewrite.compoundClauses(texts[0] ?? '').map(normalizeForEmbedding);
-  if (clauses.length >= 2 && texts.length > 1 + clauses.length && clauses.every((c, i) => texts[1 + i] === c)) {
+  const clauses = rewrite.judgedClauses(texts[0] ?? '').map(normalizeForEmbedding);
+  if (clauses.length >= 1 && texts.length > 1 + clauses.length && clauses.every((c, i) => texts[1 + i] === c)) {
     return 1 + clauses.length;
   }
   return 1;
