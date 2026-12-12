@@ -86,6 +86,7 @@ import {
   MCP_CANONICAL_ENDPOINT_ERROR_DATA,
   MCP_CANONICAL_ENDPOINT_ERROR_MESSAGE,
   MCP_CANONICAL_LINK,
+  MCP_CLAUDE_DIRECTORY_PATH,
   mcpCanonicalLocation,
 } from '../../shared/mcp-host-policy';
 import type { McpAuthContext, McpHandlerDeps } from './types';
@@ -1007,12 +1008,23 @@ async function mcpHandlerInner(
 
   const transportSuffix = WELL_KNOWN_MCP_PATHS.has(requestPathname)
     ? ''
+    : requestPathname === MCP_CLAUDE_DIRECTORY_PATH ? MCP_CLAUDE_DIRECTORY_PATH
     : requestPathname.startsWith('/api/mcp') ? '/api/mcp' : '/mcp';
   const resourceMetadataUrl = `${resolveMetadataOrigin(req)}/.well-known/oauth-protected-resource${transportSuffix}`;
 
   if (anonymousAuthProbe) {
     usage.phase = 'auth';
     return mcpAnonymousRefusalResponse(req, resourceMetadataUrl, corsHeaders, null, { handshake: true });
+  }
+
+  // The general setup page and guide advertise checkout on the default server.
+  // Use the same restricted guide as resources/read for directory discovery.
+  if (requestPathname === MCP_CLAUDE_DIRECTORY_PATH && (req.method === 'GET' || req.method === 'HEAD')
+    && !req.headers.get('last-event-id') && !clientAcceptsSse(req)) {
+    usage.skip = true;
+    return new Response(req.method === 'HEAD' ? null : catalog.guide, {
+      headers: { ...corsHeaders, 'Content-Type': 'text/markdown; charset=utf-8', Vary: DISCOVERY_VARY },
+    });
   }
 
   if (req.method === 'HEAD') {

@@ -102,6 +102,7 @@ export function resolveMarkdownTwinPath(req: Request): string | null {
 const API_REWRITE_PAGE_PATHS = new Set([
   '/docs/mcp',
   '/mcp',
+  '/mcp/claude',
   '/a2a',
   '/ask',
   '/agent/auth',

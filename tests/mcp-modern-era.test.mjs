@@ -541,7 +541,7 @@ describe('api/mcp.ts — MCP 2026-07-28 era detection and validation', () => {
     }
 
     it('preserves skills and summaries without checkout on the Claude directory URL', async () => {
-      const res = await discover(modernHeaders('server/discover'), '/mcp?client=claude');
+      const res = await discover(modernHeaders('server/discover'), '/mcp/claude');
       assert.equal(res.status, 200, res.brief);
       assert.match(res.json.result.instructions, /summaries/);
       assert.match(res.json.result.instructions, /skills\/list/);

@@ -21,6 +21,7 @@
  * schemas, and the call-weight metadata (chatgpt-copy.ts).
  */
 
+import { MCP_CLAUDE_DIRECTORY_PATH } from '../../shared/mcp-host-policy';
 import { START_UPGRADE_TOOL } from './checkout';
 import {
   API_PLAN_REQUIRED_INFORM_ONLY_NEXT_STEP,
@@ -236,7 +237,11 @@ export const CLAUDE_DIRECTORY_HIDDEN_TOOLS: ReadonlySet<string> = new Set([START
 // capabilities. A ChatGPT request must retain its additional restrictions.
 export function hiddenToolsForRequest(req: Request): ReadonlySet<string> | undefined {
   if (isChatGptHost(req)) return CHATGPT_HIDDEN_TOOLS;
-  if (new URL(req.url).searchParams.getAll('client').includes('claude')) return CLAUDE_DIRECTORY_HIDDEN_TOOLS;
+  const url = new URL(req.url);
+  // Keep the original query selector restricted for connections created before migration.
+  if (url.pathname === MCP_CLAUDE_DIRECTORY_PATH || url.searchParams.getAll('client').includes('claude')) {
+    return CLAUDE_DIRECTORY_HIDDEN_TOOLS;
+  }
   return undefined;
 }
 

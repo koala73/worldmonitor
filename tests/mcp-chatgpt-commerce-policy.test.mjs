@@ -100,11 +100,20 @@ describe('ChatGPT host detection', () => {
 });
 
 describe('Claude directory connector', () => {
-  async function directory(deps, body, userAgent = 'Claude-User') {
+  async function directory(deps, body, userAgent = 'Claude-User', suffix = '/claude') {
     const { url, headers, method } = proReq('POST', body, { 'User-Agent': userAgent });
-    const request = new Request(url + '?client=claude', { method, headers, body: JSON.stringify(body) });
+    const request = new Request(url + suffix, { method, headers, body: JSON.stringify(body) });
     return (await mcpHandler(request, deps)).json();
   }
+
+  it('keeps existing query-based connections restricted and refuses to opt out by query', async () => {
+    const { deps } = fixture();
+    const list = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
+    const expected = (await directory(deps, list)).result.tools;
+    for (const suffix of ['?client=claude', '/claude?client=other']) {
+      assert.deepEqual((await directory(deps, list, 'Claude-User', suffix)).result.tools, expected);
+    }
+  });
 
   it('excludes checkout for users and probes, keeping news, prompts and skills', async () => {
     const { deps } = fixture();
