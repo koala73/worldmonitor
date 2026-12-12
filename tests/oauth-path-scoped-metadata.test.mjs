@@ -178,6 +178,21 @@ describe('the MCP 401 challenge points at the path-scoped document', () => {
     }), undefined, { skip: false });
   };
 
+  it('challenges Claude Directory clients with their exact resource and serves it after rewriting', async () => {
+    const host = 'worldmonitor.app';
+    const endpoint = 'https://worldmonitor.app/mcp/claude';
+    const path = '/.well-known/oauth-protected-resource/mcp/claude';
+    assert.equal(vercelConfig.rewrites.find(r => r.source === '/mcp/claude')?.destination, '/api/mcp');
+    const res = await call(endpoint, host);
+    assert.equal(res.status, 401);
+    assert.ok(res.headers.get('www-authenticate').includes(`resource_metadata="https://${host}${path}"`));
+    for (const url of [path, '/api/oauth-protected-resource?resource=mcp%2Fclaude']) {
+      const doc = await (await get(prmHandler, host, url)).json();
+      assert.equal(doc.resource, endpoint);
+      assert.deepEqual(doc.authorization_servers, ['https://worldmonitor.app']);
+    }
+  });
+
   it('an unauthenticated data call answers with the path-scoped pointer', async () => {
     const res = await call('https://worldmonitor.app/mcp', 'worldmonitor.app');
     assert.equal(res.status, 401);
@@ -276,6 +291,7 @@ describe('routing', () => {
 
   for (const source of [
     '/.well-known/oauth-authorization-server/mcp',
+    '/.well-known/oauth-authorization-server/mcp/claude',
     '/.well-known/oauth-authorization-server/api/mcp',
   ]) {
     it(`${source} is rewritten to its handler ahead of the SPA catch-all`, () => {

@@ -90,7 +90,7 @@ import { isUsableHydratedXFeed } from '@/services/x-intel-hydration';
 import type { OrefAlertsResponse } from '@/services/oref-alerts';
 import type { UkraineAlertsResponse } from '@/services/ukraine-alerts';
 import { debounce, getCircuitBreakerCooldownInfo } from '@/utils';
-import { addLocalDays, localYmd } from '@/utils/local-date';
+import { addLocalDays, localCalendarDaysUntil, localYmd } from '@/utils/local-date';
 import { isFeatureAvailable, isFeatureEnabled } from '@/services/runtime-config';
 import { hasPremiumAccess } from '@/services/panel-gating';
 import { isDesktopRuntime, toApiUrl } from '@/services/runtime';
@@ -3896,24 +3896,20 @@ export class DataLoaderManager implements AppModule {
         const data = await client.listTechEvents({
           type: 'conference',
           mappable: true,
-          days: 90,
-          limit: 50,
+          days: 91,
+          limit: 200,
         });
         if (!data.success) throw new Error(data.error || 'Unknown error');
         events = data.events;
-      } else {
-        // Filter hydrated data to match map layer needs (conferences, mappable, 90 days)
-        const cutoff = new Date();
-        cutoff.setDate(cutoff.getDate() + 90);
-        events = events.filter(e =>
-          e.type === 'conference' &&
-          e.coords && !e.coords.virtual &&
-          new Date(e.startDate) <= cutoff,
-        ).slice(0, 50);
       }
 
       const now = new Date();
-      const mapEvents = (events || []).map((e: any) => ({
+      const today = localYmd(now);
+      const cutoff = localYmd(addLocalDays(now, 90));
+      const mapEvents = events.filter(e =>
+        e.type === 'conference' && e.coords && !e.coords.virtual &&
+        (e.endDate || e.startDate) >= today && e.startDate <= cutoff,
+      ).slice(0, 50).map(e => ({
         id: e.id,
         title: e.title,
         location: e.location,
@@ -3923,7 +3919,7 @@ export class DataLoaderManager implements AppModule {
         startDate: e.startDate,
         endDate: e.endDate,
         url: e.url,
-        daysUntil: Math.ceil((new Date(e.startDate).getTime() - now.getTime()) / (1000 * 60 * 60 * 24)),
+        daysUntil: Math.max(0, localCalendarDaysUntil(e.startDate, now)),
       }));
 
       this.ctx.latestTechEvents = mapEvents;

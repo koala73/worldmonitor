@@ -821,6 +821,7 @@ async function proxyDocs(request: Request, url: URL, host: string): Promise<Resp
 export const config = {
   matcher: [
     '/mcp',
+    '/mcp/claude',
     '/api/:path*',
     '/docs/:path*',
     '/((?!api(?:/|$)|mcp(?:/|$)|.*\\.[^/]+$).*)',

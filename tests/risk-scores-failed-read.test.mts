@@ -36,7 +36,7 @@ const STALE_KEY = `risk:scores:sebuf:stale:${CII_FORMULA_VERSION}`;
 const REJECTED_KEY = `risk:scores:sebuf:rejected:${CII_FORMULA_VERSION}`;
 const SEED_META_KEY = 'seed-meta:intelligence:risk-scores';
 const NEG_SENTINEL = '__WM_NEG__';
-const currentYear = new Date().getFullYear();
+const currentYear = new Date().getUTCFullYear();
 const DISPLACEMENT_CURRENT_KEY = `displacement:summary:v1:${currentYear}`;
 const DISPLACEMENT_PREVIOUS_KEY = `displacement:summary:v1:${currentYear - 1}`;
 

@@ -10,18 +10,18 @@ Connect Claude, ChatGPT, Codex, or Cursor to World Monitor's hosted MCP server t
 World Monitor plugs into your AI assistant as a connector. You paste one address, sign in with your World Monitor account, and the assistant can answer from live data covering {/* mcp-domains:start */}markets, commodities and macro; energy; conflicts, country risk, sanctions, cyber threats and chokepoints; maritime, aviation and supply chains; climate and natural disasters; health signals; displacement and humanitarian crises; AI briefs, forecasts and intel history; tariffs and trade policy{/* mcp-domains:end */}.
 
 <Info>
-**The address to paste:** `https://worldmonitor.app/mcp`
+**For manual setup**, paste `https://worldmonitor.app/mcp`. In Claude, you can also [choose a directory listing](#claude).
 
 There is no API key to copy and nothing to install. You sign in with the same email you use on worldmonitor.app.
 </Info>
 
 ## Connect in one click
 
-Each button opens the app with World Monitor already filled in. You confirm, then sign in with your World Monitor account.
+Choose your app, confirm the connection and sign in with your World Monitor account.
 
 <CardGroup cols={3}>
-  <Card title="Add to Claude" icon="plug" href="https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=World%20Monitor&connectorUrl=https%3A%2F%2Fworldmonitor.app%2Fmcp">
-    Desktop, web and mobile. Click **Continue**, then **Add**.
+  <Card title="Add to Claude" icon="plug" href="https://claude.ai/directory/world-monitor">
+    Open the World Monitor MCP connector in the Claude Directory.
   </Card>
   <Card title="Add to Cursor" icon="plug" href="https://cursor.com/install-mcp?name=worldmonitor&config=eyJ1cmwiOiJodHRwczovL3dvcmxkbW9uaXRvci5hcHAvbWNwIn0%3D">
     Installs the server. Click **Needs login** to sign in.
@@ -47,15 +47,24 @@ gemini mcp add --scope user --transport http worldmonitor https://worldmonitor.a
 ```
 </CodeGroup>
 
-ChatGPT lists World Monitor in its plugin directory. Grok, Perplexity and other apps take the address `https://worldmonitor.app/mcp` as a custom connector; per-app steps are below.
+Claude and ChatGPT also list World Monitor in their directories. Grok, Perplexity and other apps take `https://worldmonitor.app/mcp` as a custom connector. See the setup steps below.
 
 <Tip>
-Signed in on the [dashboard](https://www.worldmonitor.app/dashboard)? **Settings → AI Agents** has the same buttons and commands, and lists the agents you have connected.
+Signed in on the [dashboard](https://www.worldmonitor.app/dashboard)? **Settings → AI Agents** lists your connected agents and setup options.
 </Tip>
 
 ## Claude
 
-Works in the Claude desktop app, on claude.ai and in the mobile apps. You add the connector once and every Claude app on your account can use it.
+Choose one World Monitor listing in the Claude Directory. You only need to add it once.
+
+- **[MCP connector](https://claude.ai/directory/world-monitor)** — Use this to ask your own questions about live data or start with a prompt like `country-briefing`. It connects to `/mcp/claude` and excludes checkout.
+- **[Plugin](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory)** — Use this for guided workflows. It bundles the standard `/mcp` connector with skills for world news, country briefings, conflicts, shipping chokepoints, natural hazards and markets.
+
+Open the listing, select **Add**, then connect World Monitor and sign in when prompted. In a new chat, ask “Which shipping chokepoints are disrupted today? Include sources and observation times.”
+
+### Optional custom connection
+
+If you prefer to enter the server address yourself, follow these steps instead. Your connection works across Claude desktop, web and mobile.
 
 <Steps>
   <Step title="Open Claude with World Monitor filled in">

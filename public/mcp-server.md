@@ -6,7 +6,7 @@ canonical: "https://www.worldmonitor.app/mcp-server.md"
 
 # World Monitor MCP Server
 
-Last updated: August 19, 2026
+Last updated: December 12, 2026
 
 The World Monitor MCP Server exposes World Monitor's real-time global-intelligence stack over the [Model Context Protocol](https://modelcontextprotocol.io), so any MCP-compatible client — Claude Desktop, Claude web, Cursor, MCP Inspector, or a custom agent — can pull live data directly into a model's context across the domains listed under [Tools](#tools). It is the recommended way for AI agents to consume World Monitor data.
 
@@ -27,7 +27,7 @@ The server ships tools in these domains: <!-- mcp-domains:start -->markets, comm
 
 Call `get_mcp_allowance({})` to read the current verified account allowance when the host cannot read `worldmonitor://account/mcp-allowance`. It requires user-bound OAuth or `wm_…` credentials, accepts only optional `jmespath`, and rejects account selectors and `panel_request`. Status spends no daily allowance, remains available at the daily cap, and uses the shared 192/minute protocol bucket. Unreadable counters return an error rather than a zero snapshot. Check `sharedWithRestApi` before interpreting `used`; account totals may include REST traffic and do not identify individual callers.
 
-The Claude Directory connection (`client=claude`) and ChatGPT cannot start checkout. They omit checkout tools and upgrade links.
+The Claude Directory connection (`/mcp/claude`) and ChatGPT cannot start checkout. They omit checkout tools and upgrade links.
 
 On other connections, when a denial includes `checkoutTool: "start_upgrade"`, calling `start_upgrade({plan})` with the recommended plan creates a personal checkout link and records acceptance of the Terms. The user pays in a browser. The tool itself does not charge or spend daily allowance. After payment, `get_mcp_allowance` reports the paid limit without re-authorization.
 
@@ -74,7 +74,9 @@ Full agent walkthrough: [auth.md](https://www.worldmonitor.app/auth.md). Authori
 npx worldmonitor tools
 ```
 
-Add the server to Claude Desktop / Cursor via their MCP settings using the URL `https://worldmonitor.app/mcp`, or follow the [MCP Quickstart](https://www.worldmonitor.app/docs/mcp-quickstart) for a five-minute path to a real tool call.
+In Claude, choose the [World Monitor MCP connector](https://claude.ai/directory/world-monitor) for live tools and prompts on `/mcp/claude`, or the [World Monitor plugin](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory) for the standard `/mcp` connection with skills for tasks like country briefings and market snapshots. You only need one.
+
+For manual setup in Claude Desktop or Cursor, use `https://worldmonitor.app/mcp`. The [MCP Quickstart](https://www.worldmonitor.app/docs/mcp-quickstart) walks you through sign-in and your first tool call.
 
 ## Learn more
 

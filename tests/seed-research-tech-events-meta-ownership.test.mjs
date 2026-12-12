@@ -36,8 +36,8 @@ const SAMPLE_PAYLOAD = {
   success: true,
   count: 2,
   events: [
-    { id: 'a', title: 'Event A', startDate: '2026-10-01', source: 'techmeme' },
-    { id: 'b', title: 'Event B', startDate: '2026-10-02', source: 'curated' },
+    { id: 'a', title: 'Event A', startDate: '2099-10-01', source: 'techmeme' },
+    { id: 'b', title: 'Event B', startDate: '2099-10-02', source: 'curated' },
   ],
 };
 
@@ -80,8 +80,12 @@ test('the extracted mirror write is what fetchAll calls (source wiring, format-t
   );
 });
 
-test('curated-only and empty payloads preserve the previous mirror and heartbeat', async () => {
-  for (const events of [[{ ...SAMPLE_PAYLOAD.events[0], source: 'curated' }], []]) {
+test('curated-only, past-only and empty payloads preserve the previous mirror and heartbeat', async () => {
+  for (const events of [
+    [{ ...SAMPLE_PAYLOAD.events[0], source: 'curated' }],
+    [{ ...SAMPLE_PAYLOAD.events[0], startDate: '2000-01-01' }],
+    [],
+  ]) {
     const writes = [];
     await writeTechEventsMirror({ ...SAMPLE_PAYLOAD, events }, {
       writeExtraKeyWithMeta: async (...args) => writes.push(args),
@@ -97,16 +101,21 @@ test('the relay preserves data during an outage and publishes after recovery', a
   assert.ok(start >= 0 && end > start);
   const writes = [];
   let feed = null;
+  let nowIso = '2026-10-01T00:00:00Z';
+  let onFetch = null;
   const warnings = [];
   const seed = runInNewContext(`${source.slice(start, end)}
     techEventsFetchUrl = fetchFeed;
     seedTechEvents;
   `, {
     Date: class extends Date {
-      constructor(...args) { super(...(args.length ? args : ['2026-10-01T00:00:00Z'])); }
-      static now() { return Date.parse('2026-10-01T00:00:00Z'); }
+      constructor(...args) { super(...(args.length ? args : [nowIso])); }
+      static now() { return Date.parse(nowIso); }
     },
-    fetchFeed: async (url) => url.includes('techmeme') ? feed : null,
+    fetchFeed: async (url) => {
+      if (onFetch) onFetch(url);
+      return url.includes('techmeme') ? feed : null;
+    },
     console: { log() {}, warn: (...args) => warnings.push(args.join(' ')) },
     envelopeWrite: async (...args) => writes.push(args),
     upstashSet: async (...args) => writes.push(args),
@@ -114,13 +123,31 @@ test('the relay preserves data during an outage and publishes after recovery', a
   await seed();
   assert.equal(writes.length, 0);
   assert.ok(warnings.some(message => message.includes('preserving last good data')));
-  feed = 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:recovery\nSUMMARY:Recovery conference\nDTSTART;VALUE=DATE:20261002\nEND:VEVENT\nEND:VCALENDAR';
+  feed = 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:expired\nSUMMARY:Expired conference\nDTSTART;VALUE=DATE:20260902\nEND:VEVENT\nEND:VCALENDAR';
+  await seed();
+  assert.equal(writes.length, 0);
+  // If UTC midnight passes while feeds are fetched, freshness uses post-fetch time rather than t0.
+  nowIso = '2026-09-30T23:59:59Z';
+  onFetch = () => { nowIso = '2026-10-01T00:00:01Z'; };
+  feed = 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:midnight-expired\nSUMMARY:Yesterday at t0 only\nDTSTART;VALUE=DATE:20260929\nEND:VEVENT\nEND:VCALENDAR';
+  await seed();
+  assert.equal(writes.length, 0);
+  onFetch = null;
+  nowIso = '2026-10-01T00:00:00Z';
+  feed = [
+    'BEGIN:VCALENDAR',
+    ...['20260902', '20261002', '20261002'].flatMap((date, index) => [
+      'BEGIN:VEVENT', `UID:recovery-${index}`, 'SUMMARY:Recovery conference',
+      `DTSTART;VALUE=DATE:${date}`, 'END:VEVENT',
+    ]),
+    'END:VCALENDAR',
+  ].join('\n');
   await seed();
   assert.deepEqual(writes.map(([key]) => key), [
     'research:tech-events:v1',
     'research:tech-events-bootstrap:v1',
     RELAY_META_KEY,
   ]);
-  assert.equal(writes[0][1].events.length, 1);
+  assert.deepEqual(Array.from(writes[0][1].events, event => event.startDate), ['2026-09-02', '2026-10-02']);
   assert.equal(writes[0][1].events[0].source, 'techmeme');
 });

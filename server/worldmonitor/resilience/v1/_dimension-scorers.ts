@@ -450,7 +450,7 @@ const RESILIENCE_ENERGY_MIX_KEY_PREFIX = 'energy:mix:v1:';
 async function readDisplacementSummaryWithFallback(
   reader: ResilienceSeedReader,
 ): Promise<unknown | null> {
-  const currentYear = new Date().getFullYear();
+  const currentYear = new Date().getUTCFullYear();
   const current = await reader(`${RESILIENCE_DISPLACEMENT_PREFIX}:${currentYear}`);
   if (current != null) return current;
   return reader(`${RESILIENCE_DISPLACEMENT_PREFIX}:${currentYear - 1}`);
@@ -3562,7 +3562,7 @@ const IMPORT_HHI_MIN_STALE_CERTAINTY_COVERAGE = 0.3;
 
 export function computeImportHhiCertaintyCoverage(
   sourceYear: number | null | undefined,
-  nowYear = new Date().getFullYear(),
+  nowYear = new Date().getUTCFullYear(),
 ): number {
   if (!Number.isFinite(sourceYear) || !Number.isFinite(nowYear)) {
     return IMPORT_HHI_MIN_STALE_CERTAINTY_COVERAGE;

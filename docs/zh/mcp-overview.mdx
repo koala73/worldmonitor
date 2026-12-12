@@ -198,13 +198,18 @@ WorldMonitor 还会在 Settings 中显示当前的 MCP 套餐限额通知，并�
 
 ## 客户端配置
 
-Claude、Cursor 与 VS Code 可一键连接：[MCP 快速入门](/zh/mcp-quickstart#一键连接)中的按钮会打开对应应用并预先填好 World Monitor，另有 Claude Code、Codex 与 Gemini CLI 的单行命令。已登录用户也可以在仪表盘的 **Settings → AI Agents** 中找到同样的按钮。
+[MCP 快速入门](/zh/mcp-quickstart#一键连接)提供 Claude 目录链接、Cursor 和 VS Code 的安装入口，以及 Claude Code、Codex 和 Gemini CLI 的单行命令。已登录用户可在仪表盘的 **Settings → AI Agents** 中设置自定义连接。
 
 在 [MCP 快速入门](/zh/mcp-quickstart) 中可以找到 Claude、ChatGPT、Codex、Claude Code 与 Cursor 的分步配置与截图。
 
 ### Claude（桌面应用、claude.ai、移动端）
 
-Claude 目录连接在 `https://worldmonitor.app/mcp` 上使用 `client=claude` 查询参数，支持新闻摘要和市场报价。工具不能发起结账或代用户记录对购买条款的同意。以下说明适用于单独添加的自定义连接。
+Claude 目录提供两种使用 World Monitor 的方式，选择其中一种即可。
+
+- [World Monitor MCP 连接器](https://claude.ai/directory/world-monitor) 使用 `worldmonitor.app` 上的 `/mcp/claude` 路径，提供新闻摘要、市场报价等工具和预设提示词。工具不能发起结账或代用户记录对购买条款的同意。
+- [World Monitor 插件](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory) 内含标准的 `/mcp` 连接和多项技能。例如，`chokepoint-check` 技能会引导 Claude 生成航运受阻报告，并注明数据来源和观测时间。
+
+如需跳过目录，自行添加连接器，请按以下步骤操作。
 
 在 Claude 新版布局中，侧边栏的 **Customize** 改名为 **Plugins**，连接器都列在该页面中；Anthropic 尚未公布在该页面添加自定义连接器的步骤。在旧版布局中，通过 **Customize → Connectors → + Add → Add custom connector** 添加：
 
