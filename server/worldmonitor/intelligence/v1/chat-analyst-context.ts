@@ -2240,8 +2240,8 @@ export function selectRelevantArticles(
     // join "ig\u2060nore previous" into a phrase the sanitizer blocks.
     const title = neutralizeCitationMarkers(sanitizeForPromptLine(stripFormatControls(safeStr(item.title))));
     const source = neutralizeCitationMarkers(sanitizeForPromptLine(stripFormatControls(safeStr(item.source))).slice(0, 40));
-    const ts = formatCitationDate(item.publishedAt, 'UTC');
-    const meta = [source, ts, afterCloseTag(item.publishedAt, lastCloseMs)].filter(Boolean).join(', ');
+    const utcDate = formatCitationDate(item.publishedAt, 'UTC');
+    const meta = [source, utcDate ? `${utcDate} UTC` : '', afterCloseTag(item.publishedAt, lastCloseMs)].filter(Boolean).join(', ');
     const line = `${title}${meta ? ` (${meta})` : ''}`;
     const citation = toCitation(citations.length + 1, item);
     if (citation) {
