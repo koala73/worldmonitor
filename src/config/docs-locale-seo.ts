@@ -31,6 +31,35 @@ export const ROUTING_MIDDLEWARE_RESPONSE_DEADLINE_MS = 25_000;
 
 const DOCS_PREFIX = '/docs/';
 const DOCS_ZH_PREFIX = '/docs/zh/';
+const CURATED_API_REFERENCE_ENDPOINTS = new Set([
+  '/docs/api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed',
+  '/docs/zh/api-reference/shippingv2service/chokepoint-disruption-alert-outbound-signed',
+]);
+const GENERATED_API_ENDPOINT_RE = /^\/docs\/(?:zh\/)?api-reference\/[a-z0-9-]+\/[a-z0-9-]+\/?$/i;
+
+/**
+ * Generated OpenAPI endpoint leaves (/docs/api-reference/<service>/<rpc>) are
+ * auto-emitted schema stubs. Curated MDX guides inside /docs/api-reference/*
+ * stay indexable; the ~296 boilerplate stubs stay 200 OK for readers/agents
+ * while serving `noindex, follow` and leaving /docs/sitemap.xml clean.
+ */
+export function isDocsGeneratedApiEndpointPath(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '');
+  if (!GENERATED_API_ENDPOINT_RE.test(normalized)) return false;
+  return !CURATED_API_REFERENCE_ENDPOINTS.has(normalized.toLowerCase());
+}
+
+/** Filters generated OpenAPI endpoint <url> entries out of Mintlify's sitemap.xml. */
+export function filterDocsSitemapXml(xml: string): string {
+  return xml.replace(/<url\b[^>]*>[\s\S]*?<loc>\s*([^<\s]+)\s*<\/loc>[\s\S]*?<\/url>\s*/gi, (entry, loc: string) => {
+    try {
+      if (isDocsGeneratedApiEndpointPath(new URL(loc).pathname)) return '';
+    } catch {
+      return entry;
+    }
+    return entry;
+  });
+}
 
 export type DocsLocalePair = {
   enPath: string;

@@ -117,6 +117,10 @@ describe('blog conversion attribution', () => {
       base,
       /data-domains="[^"]*\bwww\.worldmonitor\.app\b[^"]*"/,
     );
+    assert.match(
+      base,
+      /<script[^>]+abacus\.worldmonitor\.app\/script\.js[^>]+nonce="wm-static-bootstrap"/,
+    );
     assert.match(trackedLink, /BLOG_CONVERSION_EVENT/);
     assert.match(trackedLink, /data-wm-content-link/);
     assert.match(trackedLink, /data-umami-event-source/);

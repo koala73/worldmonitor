@@ -60,6 +60,11 @@ import {
   LIVE_TOPIC_PAGES_INPUT_PATHS,
   writeLiveTopicPages,
 } from './build-live-topic-pages.mjs';
+import {
+  corpusHandoffAttributes,
+  renderCorpusProductHandoff,
+  withCorpusContentAttribution,
+} from './lib/corpus-product-handoff.mjs';
 import { LIVE_TOPIC_PAGES } from './live-pages/index.mjs';
 import {
   CRISIS_REGION_IDS,
@@ -774,13 +779,29 @@ function withToolDashboardAttribution(baseUrl, path, campaign) {
 
 function hubDashboardCta(hub, baseUrl) {
   const view = HUB_DASHBOARD_VIEWS[hub];
-  const url = new URL(absoluteUrl(baseUrl, view.path));
-  url.searchParams.set('wm_content_source', `worldmonitor-${hub}`);
-  url.searchParams.set('wm_content_medium', 'owned-content');
-  url.searchParams.set('wm_content_campaign', `${hub}-hub`);
-  url.searchParams.set('wm_content_destination', 'dashboard');
-  url.searchParams.set('wm_content_placement', 'hub-cta-dashboard');
-  return `<a class="cta" data-dashboard-link href="${escapeHtml(url.toString())}">${escapeHtml(view.label)}</a>`;
+  const meta = {
+    source: `worldmonitor-${hub}`,
+    campaign: `${hub}-hub`,
+    destination: 'dashboard',
+    placement: 'hub-cta-dashboard',
+  };
+  const url = withCorpusContentAttribution(baseUrl, view.path, meta);
+  const proMeta = {
+    source: `worldmonitor-${hub}`,
+    campaign: `${hub}-hub`,
+    destination: 'pro',
+    placement: 'hub-cta-pro',
+  };
+  const proHref = withCorpusContentAttribution(baseUrl, '/pro#pricing', proMeta);
+  const handoff = renderCorpusProductHandoff({
+    baseUrl,
+    source: `worldmonitor-${hub}`,
+    campaign: `${hub}-hub`,
+    placementPrefix: 'hub-cta',
+    escapeHtml,
+    proLabel: 'Explore Pro workspace & alerts',
+  });
+  return `<div class="cta-row"><a class="cta" data-dashboard-link ${corpusHandoffAttributes(meta, escapeHtml)} href="${escapeHtml(url)}">${escapeHtml(view.label)}</a><a class="cta cta-secondary" ${corpusHandoffAttributes(proMeta, escapeHtml)} href="${escapeHtml(proHref)}">Explore Pro alerts →</a></div>\n${handoff}`;
 }
 
 function dataCatalogId(baseUrl) {
@@ -2654,6 +2675,12 @@ function pageDocument({
       .eyebrow { color: var(--accent); text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 700; }
       .cta { display: inline-flex; align-items: center; gap: 8px; margin-top: 22px; padding: 13px 18px; border-radius: 8px; background: var(--accent); color: #04170c; font-weight: 700; font-size: 15px; }
       .cta:hover { text-decoration: none; filter: brightness(1.08); }
+      .cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 22px; }
+      .cta-row .cta { margin-top: 0; }
+      .cta.cta-secondary { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
+      .cta.cta-secondary:hover { border-color: var(--accent); }
+      .product-handoff { margin-top: 14px; }
+      .handoff-note { margin: 0 0 8px; font-size: 14px; color: var(--muted); }
       .live-tool { margin-top: 28px; padding: 20px; border: 1px solid #28543a; border-radius: 12px; background: linear-gradient(145deg, #0e1712, #09100c); }
       .live-tool h2 { margin: 3px 0 0; }
       .live-tool .grid { margin-top: 18px; }
@@ -4305,6 +4332,15 @@ ${liveGrid}
         <noscript><p>Enable JavaScript to load the live reading. ${hasPulse ? 'The published pulse needs no JavaScript.' : 'The resilience snapshot needs no JavaScript.'}</p></noscript>
       </section>
       <a class="cta" href="${escapeHtml(mapUrl)}">Open ${escapeHtml(country.name)} on the live map →</a>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-countries',
+  campaign: country.slug,
+  placementPrefix: 'country-cta',
+  escapeHtml,
+  proLabel: 'Pro',
+  compact: true,
+})}
 ${renderCountryDevelopments({ countryCode: country.code, countryName: country.name, developments, ciiEntry, pulse })}
       <h2>Structural resilience snapshot</h2>
       <section class="grid" aria-label="Country resilience metrics">
@@ -4809,6 +4845,15 @@ function renderChokepointPage({
 ${liveSection}
       <p class="lede">${escapeHtml(blurb)}</p>
       <a class="cta" href="${escapeHtml(mapUrl)}">Open ${escapeHtml(chokepoint.displayName)} on the live map →</a>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-chokepoints',
+  campaign: chokepoint.slug,
+  placementPrefix: 'chokepoint-cta',
+  escapeHtml,
+  proLabel: `Set ${chokepoint.displayName} Pro alerts`,
+  note: `Track ${chokepoint.displayName} transit disruptions via Pro alerts, API, or MCP:`,
+})}
       <section class="grid" aria-label="Chokepoint overview">
 ${tiles}
       </section>
@@ -5400,10 +5445,18 @@ ${reading.theaters.map((theater) => `            <tr data-military-theater><td>$
       <h1>${escapeHtml(MILITARY_FLIGHTS_QUESTION)}</h1>
       <p class="lede answer" data-military-flights-answer>${escapeHtml(lede)}</p>
       <ul data-military-flights-where>
-        <li><a href="${escapeHtml(dashboardHref)}">Open the live map with the Military Activity layer on</a>: aircraft positions from the latest five-minute snapshot.</li>
+        <li><a ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'live-military-flights', destination: 'dashboard', placement: 'tool-cta-dashboard' }, escapeHtml)} href="${escapeHtml(dashboardHref)}">Open the live map with the Military Activity layer on</a>: aircraft positions from the latest five-minute snapshot.</li>
         <li><a href="/tools/airspace-disruption-checker/">Check one country</a>: military flights returned for a country's airspace, beside monitored airport disruption.</li>
         <li>From an AI agent: the <a href="/docs/mcp-quickstart">World Monitor MCP server</a> tool ${airTool} returns the latest count by aircraft type and region, with a <code>coverage</code> field that says whether it covers the whole world.</li>
       </ul>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-tools',
+  campaign: 'live-military-flights',
+  placementPrefix: 'tool-cta',
+  escapeHtml,
+  proLabel: 'Explore Pro military alerts',
+})}
 ${dated}
 ${tables}
       <h2>How World Monitor counts</h2>
@@ -5522,11 +5575,19 @@ ${facts.map((fact) => `        <li data-osint-figure><a href="${escapeHtml(fact.
 ${figures}
       <h2>What is free</h2>
       <ul data-free-osint-free>
-        <li><a href="${escapeHtml(dashboardHref)}">The live dashboard</a>: the map and the news feed, with no account. Some layers, panels and the AI analyst need a free account or a paid plan.</li>
+        <li><a ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'free-osint-tool', destination: 'dashboard', placement: 'tool-cta-dashboard' }, escapeHtml)} href="${escapeHtml(dashboardHref)}">The live dashboard</a>: the map and the news feed, with no account. Some layers, panels and the AI analyst need a free account or a paid plan.</li>
         <li>The public pages: <a href="${HOW_MANY_WARS_PATH}">armed conflicts</a>, <a href="/chokepoints/">shipping chokepoints</a>, <a href="${MILITARY_FLIGHTS_PATH}">military flights</a>, <a href="/country-instability-index/">country instability</a> and the <a href="/crises/">crisis trackers</a>, each dated and sourced.</li>
         <li>From an AI assistant: the <a href="/docs/mcp-quickstart">MCP server</a>, with a free account, up to ${FREE_ACCOUNT_CALLS_PER_DAY} tool calls a day.</li>
         <li>The code: <a href="https://github.com/koala73/worldmonitor">open source under AGPL-3.0</a>, to run on your own server with your own AI keys.</li>
       </ul>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-tools',
+  campaign: 'free-osint-tool',
+  placementPrefix: 'tool-cta',
+  escapeHtml,
+  proLabel: 'Compare Free vs Pro',
+})}
       <h2>What it is not for</h2>
       <p>OSINT also means investigating a person, an account or a website. World Monitor does not do that. ${FREE_OSINT_NOT_FOR} It does not search social media accounts or leaked data either. Use a tool built for investigations for that work. World Monitor answers a different question: what is happening in the world now, and where.</p>
       <h2>Frequently asked questions</h2>
@@ -5839,6 +5900,15 @@ ${countryRows}
         <noscript><p>Enable JavaScript to refresh current monthly summaries. ${hasPulse ? 'The published pulse needs no JavaScript.' : 'The tracker scope and methodology need no JavaScript.'}</p></noscript>
       </section>
       <a class="cta" href="${escapeHtml(dashboardUrl)}">Investigate this crisis in World Monitor →</a>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-crises',
+  campaign: crisis.slug,
+  placementPrefix: 'crisis-cta',
+  escapeHtml,
+  proLabel: `Track ${crisis.shortTitle} Pro alerts`,
+  note: 'Get real-time escalation alerts or integrate this crisis feed:',
+})}
 ${snapshotSection}
 ${renderCrisisEditorial(crisis)}
 ${renderCrisisCountryReadings({ crisis, countryByCode, ciiByCode, rankedCount })}
@@ -5968,7 +6038,19 @@ ${LIVE_TOPIC_PAGES.map((page) => `        <a class="card" href="${escapeHtml(pag
       <h2>How these tools work</h2>
       <p>Each tool asks one narrow operational question — what natural hazards are open right now, is a country's monitored airspace disrupted, where independent streams converge — and answers it from a maintained World Monitor contract. Results are labelled with their source and retrieval time, unavailable data is reported as unavailable rather than zero, and independent signals are never combined into a single opaque threat score unless the tool names that combination explicitly.</p>
       <h2>When to use them</h2>
-      <p>Use these pages for a fast, shareable check before a trip, a shipment, or a market open; use the <a href="/dashboard">live dashboard</a> when you need the full picture — map layers, alerts, news, and country briefs side by side. Hazard coverage is documented in <a href="/docs/natural-disasters">natural disaster tracking</a>; chokepoint scoring in the <a href="/docs/methodology/chokepoints">chokepoint methodology</a>; convergence scoring in <a href="/docs/geographic-convergence">geographic convergence</a>.</p>
+      <p>Use these pages for a fast, shareable check before a trip, a shipment, or a market open; use the live dashboard when you need map layers, alerts, news, and country briefs side by side. Hazard coverage is documented in <a href="/docs/natural-disasters">natural disaster tracking</a>; chokepoint scoring in the <a href="/docs/methodology/chokepoints">chokepoint methodology</a>; convergence scoring in <a href="/docs/geographic-convergence">geographic convergence</a>.</p>
+      <div class="cta-row">
+        <a class="cta" data-dashboard-link ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'tools-hub', destination: 'dashboard', placement: 'hub-cta-dashboard' }, escapeHtml)} href="${escapeHtml(withCorpusContentAttribution(baseUrl, '/dashboard', { source: 'worldmonitor-tools', campaign: 'tools-hub', destination: 'dashboard', placement: 'hub-cta-dashboard' }))}">Open the live dashboard →</a>
+        <a class="cta cta-secondary" ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'tools-hub', destination: 'pro', placement: 'hub-cta-pro' }, escapeHtml)} href="${escapeHtml(withCorpusContentAttribution(baseUrl, '/pro#pricing', { source: 'worldmonitor-tools', campaign: 'tools-hub', destination: 'pro', placement: 'hub-cta-pro' }))}">Explore Pro alerts →</a>
+      </div>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-tools',
+  campaign: 'tools-hub',
+  placementPrefix: 'hub-cta',
+  escapeHtml,
+  proLabel: 'Compare Free vs Pro',
+})}
       <p class="source">Live results load from maintained World Monitor API contracts. Static route descriptions remain available if a current source cannot be reached.</p>`;
   return pageDocument({
     baseUrl,
@@ -6055,7 +6137,15 @@ ${thresholds}
 ${examples}
       </div>
       <h2>Where to go next</h2>
-      <p>Open the <a href="/dashboard">live dashboard</a> for map layers, or read the full methodology in <a href="/docs/geographic-convergence">geographic convergence</a>. Country pages expose related instability scores; this page is the citable correlation definition.</p>
+      <p>Open the <a ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'signal-convergence', destination: 'dashboard', placement: 'tool-cta-dashboard' }, escapeHtml)} href="${escapeHtml(withToolDashboardAttribution(baseUrl, '/dashboard', 'signal-convergence'))}">live dashboard</a> for map layers, or read the full methodology in <a href="/docs/geographic-convergence">geographic convergence</a>. Country pages expose related instability scores; this page is the citable correlation definition.</p>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-tools',
+  campaign: 'signal-convergence',
+  placementPrefix: 'tool-cta',
+  escapeHtml,
+  proLabel: 'Explore Pro convergence alerts',
+})}
       <p class="source" data-snapshot-source="${escapeHtml(snapshotPath)}">Download: <a href="${escapeHtml(downloadHref)}">${CONVERGENCE_DATASET_DOWNLOAD}</a>. Snapshot: World Monitor weekly pulse snapshot. Methodology reference, last reviewed ${escapeHtml(prettyDate(reviewedOn))}. Methodology: <a href="/docs/geographic-convergence">Geographic Convergence Detection</a>.</p>`;
   return pageDocument({
     baseUrl,
@@ -6153,7 +6243,15 @@ ${countrySelectOptions(countryBounds, { includeWorldwide: true })}
         <div class="tool-meta"><time data-live-updated>Requesting the latest available snapshot…</time></div>
         <noscript><p>Enable JavaScript to load and filter the current event snapshot. This page still documents the tool’s coverage and sources.</p></noscript>
       </section>
-      <a class="cta" data-dashboard-link href="${escapeHtml(withToolDashboardAttribution(baseUrl, '/dashboard', 'natural-hazard-pulse'))}">Open the selected area in World Monitor →</a>
+      <a class="cta" data-dashboard-link ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'natural-hazard-pulse', destination: 'dashboard', placement: 'tool-cta-dashboard' }, escapeHtml)} href="${escapeHtml(withToolDashboardAttribution(baseUrl, '/dashboard', 'natural-hazard-pulse'))}">Open the selected area in World Monitor →</a>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-tools',
+  campaign: 'natural-hazard-pulse',
+  placementPrefix: 'tool-cta',
+  escapeHtml,
+  proLabel: 'Explore Pro hazard alerts',
+})}
       <h2>Sources and limits</h2>
       <p>World Monitor reads its seeded natural-event snapshot from maintained <a href="https://eonet.gsfc.nasa.gov/">NASA EONET</a>, <a href="https://www.gdacs.org/">GDACS</a>, <a href="https://www.nhc.noaa.gov/">NHC</a>, and <a href="https://www.hko.gov.hk/">HKO</a> ingestion paths. Source names are retained on individual events. A zero is shown only when a source snapshot is explicitly available; unavailable snapshots fail closed. Coverage and update cadence are documented in <a href="/docs/natural-disasters">natural disaster tracking</a>.</p>
       <p class="source">Geographic filters: ${COUNTRY_BBOXES_PATH}. Live metrics: <code>/api/natural/v1/list-natural-events</code>.</p>`;
@@ -6234,7 +6332,15 @@ ${countrySelectOptions(countryBounds, { defaultCode: 'JP' })}
         <p class="tool-note">Military results are capped at 100 returned observations for the selected box. Countries with oversized or discontinuous envelopes are omitted so the tool never issues a continent-scale observation query. An empty or failed military response is unavailable, not confirmed zero activity.</p>
         <noscript><p>Enable JavaScript to check the selected country. The independent-source methodology and limitations remain available on this page.</p></noscript>
       </section>
-      <a class="cta" data-dashboard-link href="${escapeHtml(withToolDashboardAttribution(baseUrl, '/dashboard?country=JP&expanded=1', 'airspace-disruption-checker'))}">Investigate the selected country in World Monitor →</a>
+      <a class="cta" data-dashboard-link ${corpusHandoffAttributes({ source: 'worldmonitor-tools', campaign: 'airspace-disruption-checker', destination: 'dashboard', placement: 'tool-cta-dashboard' }, escapeHtml)} href="${escapeHtml(withToolDashboardAttribution(baseUrl, '/dashboard?country=JP&expanded=1', 'airspace-disruption-checker'))}">Investigate the selected country in World Monitor →</a>
+${renderCorpusProductHandoff({
+  baseUrl,
+  source: 'worldmonitor-tools',
+  campaign: 'airspace-disruption-checker',
+  placementPrefix: 'tool-cta',
+  escapeHtml,
+  proLabel: 'Explore Pro airspace alerts',
+})}
       <h2>How to read the result</h2>
       <p>“Normal” applies only to monitored airports with current source coverage. “Unknown” means telemetry was not available and is not counted as normal. Military-flight results are bounded observations, not an exhaustive count. They come from World Monitor’s five-minute snapshot of adsb.lol and Wingbits tracks, and from a direct OpenSky query only when that snapshot does not cover the selected box. For the worldwide count and other ways to watch, see <a href="${MILITARY_FLIGHTS_PATH}">live military flights</a>.</p>
       <p class="source">Geographic filters: ${COUNTRY_BBOXES_PATH}. Live metrics: <code>/api/aviation/v1/list-airport-delays</code> and <code>/api/military/v1/list-military-flights</code>.</p>`;
