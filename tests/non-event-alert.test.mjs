@@ -39,6 +39,22 @@ const NON_EVENTS = [
   ['20th anniversary of the 2005 London bombings', undefined],
   ['10 years after the Paris attacks', undefined],
   ['Ukraine marks 4th anniversary of Russian invasion', undefined],
+  // A toll update under ten is a follow-up to a strike already reported (#12375).
+  ['Death toll in Israel strike on tents sheltering Gaza displaced people rises to two - Middle East Eye', undefined, 'Middle East Eye'],
+  ['Death toll from Israeli strike on Gaza apartment rises to four - Middle East Eye', undefined, 'Middle East Eye'],
+  ['Death toll from Russian attacks in Rivne region rises to two', undefined],
+  ['Death toll from Russian strike on Izium rises to three, 21 injured', undefined],
+  ['Death toll from Russian strike on outskirts of Vinnytsia rises to three, with 13 injured', undefined],
+  ['Death toll from Russian attack in Dymer rises to four \u2013 Zelensky', undefined],
+  ['Injury toll from strike on central Zaporizhzhia rises to six', undefined],
+  ['Update: Death toll in Kherson shelling climbs to 5', undefined],
+  ['Breaking: Death toll in Kyiv strike rises to four', undefined],
+  ['Kyiv attack death toll rises to two', undefined],
+  ['Death toll in Kherson shelling rises to four, local official, rescuers say', undefined],
+  ['Death toll rises to two in Kherson', undefined],
+  ['Death toll in Kherson shelling rises to four, Ukrainian emergency service says', undefined],
+  ['Death toll from Gaza strike rises to three, Gaza health ministry says', undefined],
+  ['Death toll from Odesa port strike reaches nine, governor says', undefined],
 ];
 
 const BREAKING_EVENTS = [
@@ -72,6 +88,51 @@ const BREAKING_EVENTS = [
   ['Moment of truth: Russia invades Moldova', 'https://example.com/world/moldova'],
   ['Moments after ceasefire takes effect, rockets hit border', 'https://example.com/world/border-rockets'],
   ['Missile hits Kyiv at moment of diplomatic visit', 'https://example.com/world/kyiv-moment'],
+  // A toll of ten or more, a toll that is not the headline's opening claim,
+  // and a toll joined to a new event stay with the classifier (#12375).
+  ["Death toll from Russian strike on apartment building in Kyiv region's Dymer rises to 11", undefined],
+  ["Death toll in Nigeria's Plateau attacks rises to 80, local official, youth group say - Reuters", undefined, 'Reuters'],
+  ['Death toll from RSF assault on El Fasher rises to 1,500', undefined],
+  ['Death toll after Myanmar earthquake rises to 2,000', undefined],
+  ['Death toll from Kharkiv strike rises to 9,000', undefined],
+  ['Death toll from Odesa strike rises to nine as second wave of drones hits port', undefined],
+  ['Death toll from Kharkiv strike rises to five; Russia launches new missile barrage', undefined],
+  ['Death toll from Kharkiv strike rises to five after fresh shelling overnight', undefined],
+  ['Russia strikes Kyiv again as death toll from Monday attack rises to five', undefined],
+  ['New strike on Gaza school kills two, raising death toll to nine', undefined],
+  ['Civilian death toll hits five-year high in Sudan', undefined],
+  ['Death toll rises to two dozen in Kyiv strike', undefined],
+  // Only an attribution, an injury count, a place or the outlet may follow the
+  // count. Anything else can be a development of its own.
+  ['Death toll in Gaza strike rises to two as ceasefire collapses', undefined],
+  // A claim before the toll, or a new attack named in it, is not a follow-up.
+  ['Russia invades Moldova: Death toll rises to two', undefined],
+  ['Death toll from new strike on Gaza school rises to two', undefined],
+  ['New strike death toll rises to two', undefined],
+  // The count that decides is the opening toll's own.
+  ['Death toll rises to 12, injury toll climbs to nine', undefined],
+  ['Death toll at 12 as injury toll climbs to nine', undefined],
+  // The toll's subject is one incident, not a clause that reports another.
+  ['Death toll in Kyiv strike as Russia invades Moldova rises to two', undefined],
+  ['Death toll from Israeli strike that also destroyed Gaza hospital rises to two', undefined],
+  ['Death toll in Gaza strike amid ceasefire collapse rises to two', undefined],
+  ['Death toll in Kyiv strike during Russian mobilisation rises to two', undefined],
+  ['Death toll in Gaza strike following ceasefire collapse rises to two', undefined],
+  ['Death toll in Gaza strike after truce talks fail rises to two', undefined],
+  ['Death toll in Gaza strike, Hezbollah leader assassination rises to two', undefined],
+  ['Death toll from Kyiv strike and Odesa port explosion rises to two', undefined],
+  ['Death toll in Gaza strike with truce talks suspended rises to two', undefined],
+  // An attribution is a role with known modifiers, not any words before one.
+  ['Death toll rises to two, gunmen kidnap governor', undefined],
+  ['Death toll rises to two, Putin sacks defence minister', undefined],
+  ['Death toll in Kyiv strike rises to four as Russia declares general mobilisation', undefined],
+  ['Death toll in Gaza strike rises to two, truce talks collapse', undefined],
+  ['Death toll in Kyiv strike rises to four, fresh strike kills governor', undefined],
+  ['Death toll in Gaza strike rises to two, ceasefire over, officials say', undefined],
+  ['Death Toll In Gaza Strike Rises To Two - Truce Talks Collapse', undefined, 'Gulf News'],
+  ['Death toll in Beirut blast rises to three with government set to resign', undefined],
+  ['Death toll in Kyiv strike rises to four as rescuers pull bodies from rubble', undefined],
+  ['Israeli strike on Gaza kills two, wounds several others - Middle East Eye', undefined, 'Middle East Eye'],
 ];
 
 describe('isNonEventAlertHeadline', () => {
@@ -91,6 +152,15 @@ describe('isNonEventAlertHeadline', () => {
     assert.equal(isNonEventAlertHeadline(undefined), false);
     assert.equal(isNonEventAlertHeadline(null), false);
     assert.equal(isNonEventAlertHeadline('   '), false);
+  });
+
+  it('does not judge a toll update by a title cut short', () => {
+    const attributions = ', regional governor says'.repeat(9);
+    const fill = 300 - `Death toll from Russian strike on Kiv rises to two, 18 injured${attributions}`.length;
+    const whole = `Death toll from Russian strike on K${'y'.repeat(fill)}iv rises to two, 18 injured${attributions}`;
+    assert.equal(whole.length, 300);
+    assert.equal(isNonEventAlertHeadline(whole), true, 'a toll update that fits is matched');
+    assert.equal(isNonEventAlertHeadline(`${whole}; Russia invades Moldova`), false, 'the part past 300 characters is not read');
   });
 
   it('stays linear on long crafted inputs', () => {

@@ -937,6 +937,104 @@
           "same": false
         }
       ]
+    },
+    {
+      "id": "gaza-toll-with-houthi-threat-roundup",
+      "date": "2026-12-12",
+      "summary": "Reuters alerted at 21:44Z on 2026-12-11 that Israeli strikes killed 10 in Gaza, and the repeat check skipped five other wordings of it overnight. At 02:58Z Gulf News joined that toll to a new Houthi threat ('Middle East War: Houthis threaten Jeddah port and Riyadh towers; Gaza strikes kill 10'). A threat is labelled high and never pages alone, but the judge's prompt lists a new threat as a development, so both compound votes replied [] and all 37 subscribers were paged again (#12376). The judge is no longer shown a roundup clause that only reports a threat, so it reads 'Gaza strikes kill 10' and names the Reuters alert.",
+      "evidence": "shadow:score-log:v5 rows at 2026-12-11T21:44:30Z and 2026-12-12T02:58:29Z; notification-relay [news-alert-rewrite] record at 2026-12-12T02:59:38Z (clauses 2, verdict {\"same\":[]} | {\"same\":[]}, reachedUsers 37)",
+      "expected": "none",
+      "wordings": [
+        {
+          "source": "Reuters",
+          "title": "Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-11T20:32:50.000Z",
+          "seenAt": "2026-12-11T21:44:30.063Z",
+          "observedScore": 88,
+          "scoreNow": 88,
+          "reaches": "realtime",
+          "context": "Earlier Gaza toll alert queued at 21:44Z; Gulf News's roundup repeats it beside a new threat."
+        },
+        {
+          "source": "Gulf News",
+          "title": "Middle East War: Houthis threaten Jeddah port and Riyadh towers; Gaza strikes kill 10",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-12T02:42:30.000Z",
+          "seenAt": "2026-12-12T02:58:29.506Z",
+          "observedScore": 83,
+          "scoreNow": 83,
+          "reaches": "realtime",
+          "repeatOf": "Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters"
+        }
+      ],
+      "rewrites": [
+        {
+          "candidate": "Middle East War: Houthis threaten Jeddah port and Riyadh towers; Gaza strikes kill 10",
+          "earlier": [
+            "Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters"
+          ],
+          "votes": [
+            1,
+            1
+          ]
+        }
+      ],
+      "matchesRecorded": {
+        "embedModel": "openai/text-embedding-3-small",
+        "judgeModel": "anthropic/claude-sonnet-5.5",
+        "repeatJudgeModel": "anthropic/claude-sonnet-5.5",
+        "on": "2026-12-12"
+      },
+      "matches": [
+        {
+          "candidate": "Middle East War: Houthis threaten Jeddah port and Riyadh towers; Gaza strikes kill 10",
+          "earlier": "Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters",
+          "similarity": 0.4570607943126646
+        },
+        {
+          "candidate": "gaza strikes kill 10",
+          "earlier": "Palestinian basketball player among 10 killed in Israeli strikes in Gaza - Reuters",
+          "similarity": 0.6700375414008012
+        }
+      ]
+    },
+    {
+      "id": "gaza-tent-strike-toll-update",
+      "date": "2026-12-12",
+      "summary": "Middle East Eye reported at 03:01Z that an Israeli strike on Gaza killed one Palestinian; the classifier labelled it high and it did not alert. At 04:30Z its update ('Death toll in Israel strike on tents sheltering Gaza displaced people rises to two') was labelled critical and paged all 37 subscribers: the repeat check had no earlier alert of that strike to compare (#12375). A toll update under ten now alerts as high. That the two headlines report the same strike is likely, not confirmed.",
+      "evidence": "shadow:score-log:v5 rows at 2026-12-12T03:29:06Z and 04:30:36Z; notification-relay [news-alert-rewrite] record at 04:31:40Z (best 0.619, verdict {\"same\":0} | {\"same\": 0}, reachedUsers 37)",
+      "expected": "none",
+      "wordings": [
+        {
+          "source": "Middle East Eye",
+          "title": "Palestinian killed, several others injured in Israeli strike on Gaza - Middle East Eye",
+          "label": "high",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-12T03:01:00.000Z",
+          "seenAt": "2026-12-12T03:29:06.529Z",
+          "observedScore": 69,
+          "scoreNow": 69,
+          "reaches": "none"
+        },
+        {
+          "source": "Middle East Eye",
+          "title": "Death toll in Israel strike on tents sheltering Gaza displaced people rises to two - Middle East Eye",
+          "label": "critical",
+          "variant": "full",
+          "corroboration": 1,
+          "publishedAt": "2026-12-12T04:24:00.000Z",
+          "seenAt": "2026-12-12T04:30:36.098Z",
+          "observedScore": 83,
+          "scoreNow": 69,
+          "reaches": "none"
+        }
+      ]
     }
   ]
 }

@@ -320,17 +320,21 @@ export const sameTitle = (a: string, b: string) => normalizeForEmbedding(a) === 
 
 /**
  * Count the leading query texts in an embed batch. `findRewriteAnchor` sends
- * `[title, ...clauses, ...anchors]` for a compound headline, whereas
- * `news-corroboration.mjs` always sends `[title, ...earlierTitles]`, so a
- * batch only has multiple queries when its leading entries actually match the
- * normalized clauses of `texts[0]`.
+ * `[title, ...clauses, ...anchors]` for a compound headline, where the clauses
+ * are the ones the judge reads (one clause when the rest were threats), whereas
+ * `news-corroboration.mjs` always sends `[title, ...earlierTitles]`. The batch
+ * is lowercased and which clauses were threats depends on case, so the count
+ * is the run of leading entries that are clauses of `texts[0]`, in order.
  */
 export function embedQueryCount(texts: string[]): number {
   const clauses = rewrite.compoundClauses(texts[0] ?? '').map(normalizeForEmbedding);
-  if (clauses.length >= 2 && texts.length > 1 + clauses.length && clauses.every((c, i) => texts[1 + i] === c)) {
-    return 1 + clauses.length;
+  let found = 0;
+  for (let next = 0; 1 + found < texts.length; found++) {
+    const at = clauses.indexOf(texts[1 + found], next);
+    if (at < 0) break;
+    next = at + 1;
   }
-  return 1;
+  return found >= 1 && texts.length > 1 + found ? 1 + found : 1;
 }
 
 // Construct unit vectors U (Q x d) and V (A x d) whose pairwise dot products

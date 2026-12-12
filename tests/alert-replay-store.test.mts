@@ -30,6 +30,8 @@ test('embedQueryCount only treats a batch as multi-query when clauses follow the
   const a2 = normalizeForEmbedding('Pilot rescued after US fighter jet downed');
   assert.equal(embedQueryCount([title, a1, a2]), 1, 'cross-wording batch without clauses has 1 query');
   assert.equal(embedQueryCount([title, c1, c2, a1, a2]), 3, 'compound rewrite batch with clauses has 3 queries');
+  // A threat clause the judge is not shown is not searched either (#12376).
+  assert.equal(embedQueryCount([title, c2, a1, a2]), 2, 'a roundup left with one judged clause has 2 queries');
 });
 
 test('recordedMatcher preserves high cosines across multiple correlated anchors on a compound batch', async () => {
