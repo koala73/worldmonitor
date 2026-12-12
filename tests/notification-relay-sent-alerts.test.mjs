@@ -285,6 +285,17 @@ describe('relay sent-alert history', () => {
     assert.equal(h.pipelines.length, 0);
   });
 
+  it('stores the feed link an alert was resolved from, so a later block on it still hides the row (#12377)', async () => {
+    const h = harness({ rules: [rule('user-a'), rule('user-b')] });
+    const google = 'https://news.google.com/rss/articles/CBMiExampleArticleId01?oc=5';
+    await relay.processEvent(rssEvent({ link: 'https://www.reuters.com/world/resolved', url: google }));
+    const [record] = h.sentAlerts('user-a');
+    assert.equal(record.link, 'https://www.reuters.com/world/resolved');
+    assert.equal(record.sourceLink, google);
+    await relay.processEvent(rssEvent());
+    assert.equal(h.sentAlerts('user-b')[0].sourceLink, undefined, 'an alert with one link stores no second one');
+  });
+
   it('stores no link when the event has none, instead of the dashboard fallback', async () => {
     const h = harness({ rules: [rule('user-a')] });
     await relay.processEvent(rssEvent({ link: undefined }));

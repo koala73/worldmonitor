@@ -146,7 +146,13 @@ self.addEventListener('push', (event) => {
     // reader to actually open the magazine, not dismiss it from the
     // lock screen.
     requireInteraction: data.eventType === 'brief_ready',
-    data: { url, eventType: data.eventType ?? 'unknown' },
+    // sourceUrl: the feed link the alert was resolved from (#12377). Never
+    // opened; the click checks it against the operator block list too.
+    data: {
+      url,
+      ...(typeof data.sourceUrl === 'string' && data.sourceUrl ? { sourceUrl: data.sourceUrl } : {}),
+      eventType: data.eventType ?? 'unknown',
+    },
   };
 
   event.waitUntil(self.registration.showNotification(title, opts));
@@ -180,7 +186,9 @@ self.addEventListener('notificationclick', (event) => {
     try {
       const suppression = self.wmLinkSuppression;
       if (suppression && typeof suppression.checkLinkSuppressed === 'function') {
-        const blocked = await suppression.checkLinkSuppressed(target);
+        const sourceUrl = event.notification.data && event.notification.data.sourceUrl;
+        const blocked = await suppression.checkLinkSuppressed(target)
+          || (typeof sourceUrl === 'string' && await suppression.checkLinkSuppressed(sourceUrl));
         if (blocked) {
           if (typeof self.wmShowBlockedNotice === 'function') {
             try {

@@ -290,4 +290,10 @@ describe('a resolved rss_alert in the notification relay', () => {
     assert.equal(webhook.url, PUBLISHER_URL);
     assert.doesNotMatch(relay.formatPushClickUrl(event), /news\.google\.com/);
   });
+
+  it('hands the Google link to the post-delivery block checks, never as a target (#12377)', async () => {
+    assert.equal(relay.formatEventSourceLink(await resolvedEvent()), GOOGLE_LINK);
+    assert.equal(relay.formatEventSourceLink({ eventType: 'rss_alert', payload: { title: 't', link: PUBLISHER_URL } }), '');
+    assert.equal(relay.formatEventSourceLink({ eventType: 'rss_alert', payload: { title: 't', url: GOOGLE_LINK } }), '', 'a lone url is the delivered link');
+  });
 });

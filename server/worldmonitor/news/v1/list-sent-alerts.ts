@@ -12,6 +12,7 @@ import {
   SENT_ALERTS_MAX,
   SENT_ALERTS_RETENTION_DAYS,
   parseSentAlert,
+  sentAlertSourceLink,
   sentAlertsKey,
   type SentAlertRecord,
 } from '../../../_shared/sent-alert-history';
@@ -58,6 +59,8 @@ export async function listSentAlerts(
   // outlive the stated window; the window is applied here.
   const cutoff = Date.now() - RETENTION_MS;
   const alerts = rows
+    // A row resolved from a feed link an operator blocked is blocked too (#12377).
+    .filter(row => !isLinkSuppressed(sentAlertSourceLink(row), suppressed))
     .map(parseSentAlert)
     .filter((alert): alert is SentAlertRecord => (
       alert !== null && alert.sentAt >= cutoff && !isLinkSuppressed(alert.link, suppressed)
