@@ -683,8 +683,10 @@ ${topic.renderSection(null, { live: false })}
     const radRecord = liveTopicReading(rad, {
       fetchedAt: NOW - 15 * 60_000,
       dataAvailable: true,
-      epaCount: 110,
-      safecastCount: 45,
+      // Seeder-realistic totals: 10 EPA anchors, 12 Safecast anchors, shared
+      // anchors counted under both networks.
+      epaCount: 10,
+      safecastCount: 12,
       anomalyCount: 1,
       elevatedCount: 1,
       spikeCount: 0,
@@ -692,8 +694,9 @@ ${topic.renderSection(null, { live: false })}
       observations: [
         {
           locationName: 'Station Alpha',
-          country: 'US',
+          country: 'United States',
           source: 'RADIATION_SOURCE_EPA_RADNET',
+          contributingSources: ['RADIATION_SOURCE_EPA_RADNET'],
           unit: 'nSv/h',
           value: 95.0,
           observedAt: NOW - 20 * 60_000,
@@ -704,8 +707,9 @@ ${topic.renderSection(null, { live: false })}
         },
         {
           locationName: 'Station Normal High',
-          country: 'JP',
+          country: 'Japan',
           source: 'RADIATION_SOURCE_SAFECAST',
+          contributingSources: ['RADIATION_SOURCE_SAFECAST'],
           unit: 'nSv/h',
           value: 142.5,
           observedAt: NOW - 7 * HOUR,
@@ -717,16 +721,18 @@ ${topic.renderSection(null, { live: false })}
       ],
     }, NOW);
     const radHtml = rad.renderSection(radRecord, { live: true });
-    assert.match(radHtml, /110 EPA RadNet and 45 Safecast stations/);
-    assert.match(radHtml, /Highest-priority station: Station Alpha, US at 95\.0 nSv\/h/);
-    assert.match(radHtml, /Highest current dose among 2 returned stations: Station Normal High \(142\.5 nSv\/h\)/);
-    assert.match(radHtml, /Station Alpha, US<\/td><td>95\.0 nSv\/h<\/td><td>Elevated · Live \(&lt;=6h\)/);
-    assert.match(radHtml, /Station Normal High, JP<\/td><td>142\.5 nSv\/h<\/td><td>Normal · Recent \(&lt;=14d\)/);
+    assert.match(radHtml, /2 monitored locations in the United States and Japan from EPA RadNet and Safecast/);
+    assert.match(radHtml, /1 with EPA RadNet · 1 with Safecast/);
+    assert.match(radHtml, /Highest-priority station: Station Alpha, United States at 95\.0 nSv\/h/);
+    assert.match(radHtml, /Highest reading in the last 14 days: Station Normal High \(142\.5 nSv\/h\)/);
+    assert.match(radHtml, /Station Alpha, United States<\/td><td>95\.0 nSv\/h<\/td><td>Elevated · Live \(&lt;=6h\)/);
+    assert.match(radHtml, /Station Normal High, Japan<\/td><td>142\.5 nSv\/h<\/td><td>Normal · Recent \(&lt;=14d\)/);
     assert.match(radHtml, /\+3\.4σ/);
     assert.match((rad as { explainer: string }).explainer, /nanosieverts per hour \(nSv\/h\)/);
     assert.doesNotMatch((rad as { explainer: string }).explainer, /microsieverts/);
     const radMeta = (rad as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!(radRecord)!;
-    assert.match(radMeta.title, /1 Elevated/);
+    assert.equal(radMeta.title, 'Live Radiation Monitor: 1 Elevated (2 Locations)');
+    assert.match(radMeta.description, /^Live: 1 elevated reading in the last 6 hours .*Top alert: Station Alpha \(95\.0 nSv\/h\)\.$/);
     assert.ok(radMeta.title.length <= 60);
     assert.ok(radMeta.description.length <= 160);
 
@@ -768,7 +774,7 @@ ${topic.renderSection(null, { live: false })}
       ],
     }, NOW);
     const eqHtml = eq.renderSection(eqRecord, { live: true });
-    assert.match(eqHtml, /3 recent earthquakes/);
+    assert.match(eqHtml, /3 M4\.5\+ earthquakes in the last 24 hours, strongest M6\.2/);
     assert.match(eqHtml, /M6\.2 — 20 km S of Coastal Trench/);
     assert.match(eqHtml, /Near Punggye-ri Nuclear Test Site \(elevated\)/);
     assert.match(eqHtml, />Earthquakes Canada<\/a>/);
@@ -777,6 +783,120 @@ ${topic.renderSection(null, { live: false })}
     assert.match(eqMeta.title, /Peak M6\.2/);
     assert.ok(eqMeta.title.length <= 60);
     assert.ok(eqMeta.description.length <= 160);
+  });
+
+  it('scopes radiation claims to what the seeder records and never calls 6h-14d readings live (#12381 review)', () => {
+    const rad = page('radiation-monitor');
+    const radLiveMeta = (rad as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
+    const row = (overrides: Record<string, unknown>) => ({
+      country: 'United States',
+      source: 'RADIATION_SOURCE_EPA_RADNET',
+      contributingSources: ['RADIATION_SOURCE_EPA_RADNET', 'RADIATION_SOURCE_SAFECAST'],
+      unit: 'nSv/h',
+      severity: 'RADIATION_SEVERITY_NORMAL',
+      zScoreAvailable: true,
+      ...overrides,
+    });
+    // Producer-realistic shape: one row per anchor (12 anchors), per-network
+    // counts that overlap, and the seeder's own anomaly/corroboration tallies.
+    const base = {
+      fetchedAt: NOW - 10 * 60_000,
+      dataAvailable: true,
+      epaCount: 2,
+      safecastCount: 3,
+      anomalyCount: 0,
+      elevatedCount: 0,
+      spikeCount: 0,
+      corroboratedCount: 2,
+    };
+
+    // Every reading 7h-13d old, no anomalies: no live/now wording anywhere.
+    const recentOnly = liveTopicReading(rad, {
+      ...base,
+      observations: [
+        row({ locationName: 'Chicago', value: 88, observedAt: NOW - 7 * HOUR, zScore: 0.4, corroborated: true }),
+        row({ locationName: 'Boston', value: 91, observedAt: NOW - 3 * 24 * HOUR, zScore: 0.1, corroborated: true }),
+        row({ locationName: 'Tokyo', country: 'Japan', source: 'RADIATION_SOURCE_SAFECAST', contributingSources: ['RADIATION_SOURCE_SAFECAST'], value: 60, observedAt: NOW - 13 * 24 * HOUR, zScore: -0.2 }),
+      ],
+    }, NOW);
+    assert.ok(recentOnly, 'a 14-day reading set still publishes');
+    const recentMeta = radLiveMeta(recentOnly)!;
+    assert.doesNotMatch(`${recentMeta.title} ${recentMeta.description}`, /\b(?:live|now|right now|current)\b/i);
+    assert.ok(recentMeta.title.length <= 60, recentMeta.title);
+    assert.ok(recentMeta.description.length <= 160, recentMeta.description);
+    const recentHtml = rad.renderSection(recentOnly, { live: true });
+    assert.doesNotMatch(recentHtml, /worldwide/i);
+    assert.match(recentHtml, /3 monitored locations in the United States and Japan/);
+    assert.doesNotMatch(recentHtml, /Highest current/);
+
+    // A historical (>14d) row with the strongest severity sorts first in the
+    // payload but must never lead the answer or the meta.
+    const mixed = liveTopicReading(rad, {
+      ...base,
+      anomalyCount: 1,
+      elevatedCount: 1,
+      observations: [
+        row({ locationName: 'Old Fukushima', country: 'Japan', source: 'RADIATION_SOURCE_SAFECAST', value: 300, observedAt: NOW - 20 * 24 * HOUR, severity: 'RADIATION_SEVERITY_SPIKE', zScore: 9 }),
+        row({ locationName: 'Seattle', value: 140, observedAt: NOW - 30 * 60_000, severity: 'RADIATION_SEVERITY_ELEVATED', zScore: 3.1, corroborated: false }),
+        row({ locationName: 'Houston', value: 80, observedAt: NOW - 2 * HOUR, zScore: 0.3, corroborated: true }),
+      ],
+    }, NOW);
+    const mixedHtml = rad.renderSection(mixed, { live: true });
+    assert.match(mixedHtml, /Highest-priority station: Seattle/);
+    assert.doesNotMatch(mixedHtml, /Highest-priority station: Old Fukushima/);
+    const mixedMeta = radLiveMeta(mixed)!;
+    assert.match(mixedMeta.title, /^Live Radiation Monitor: 1 Elevated/);
+    assert.match(mixedMeta.description, /Seattle/);
+    assert.doesNotMatch(mixedMeta.description, /Old Fukushima/);
+    // Corroboration counts only anomalous rows a second network agrees with.
+    assert.match(mixedHtml, /1 anomalous reading in the last 14 days \(1 elevated, 0 spikes, 0 corroborated\)/);
+
+    // An anomaly measured 2 days ago is reported, but not as live.
+    const recentAnomaly = liveTopicReading(rad, {
+      ...base,
+      anomalyCount: 1,
+      elevatedCount: 1,
+      observations: [
+        row({ locationName: 'Denver', value: 150, observedAt: NOW - 2 * 24 * HOUR, severity: 'RADIATION_SEVERITY_ELEVATED', zScore: 3.4 }),
+        row({ locationName: 'Albany', value: 70, observedAt: NOW - 1 * HOUR, zScore: 0 }),
+      ],
+    }, NOW);
+    const recentAnomalyMeta = radLiveMeta(recentAnomaly)!;
+    assert.doesNotMatch(`${recentAnomalyMeta.title} ${recentAnomalyMeta.description}`, /\b(?:live|now)\b/i);
+    assert.match(recentAnomalyMeta.title, /1 Elevated in 14 Days/);
+    assert.match(recentAnomalyMeta.description, /Denver/);
+
+    const explainer = (rad as { explainer: string }).explainer;
+    assert.match(explainer, /agrees with it/);
+    assert.doesNotMatch(explainer, /tracks the same station anchor/);
+    for (const text of [rad.title, rad.description, (rad as { publishedDescription: string }).publishedDescription, rad.question]) {
+      assert.doesNotMatch(text, /worldwide|world map|anywhere in the world/i, text);
+    }
+  });
+
+  it('counts earthquake "today" claims over the last 24 hours, not the 7-day feed (#12381 review)', () => {
+    const eq = page('earthquake-tracker');
+    const eqLiveMeta = (eq as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
+    const record = liveTopicReading(eq, {
+      earthquakes: [
+        { place: 'Recent Ridge', magnitude: 5.1, depthKm: 10, occurredAt: NOW - 1 * HOUR, nearTestSite: false },
+        { place: 'Second Today', magnitude: 4.7, depthKm: 30, occurredAt: NOW - 20 * HOUR, nearTestSite: false },
+        { place: 'Six Days Ago Trench', magnitude: 7.1, depthKm: 25, occurredAt: NOW - 6 * 24 * HOUR, nearTestSite: false },
+        { place: 'Three Days Ago Arc', magnitude: 6.3, depthKm: 40, occurredAt: NOW - 3 * 24 * HOUR, nearTestSite: false },
+      ],
+    }, NOW);
+    const meta = eqLiveMeta(record)!;
+    assert.match(meta.title, /\b2\b/);
+    assert.match(meta.title, /Peak M5\.1/);
+    assert.doesNotMatch(`${meta.title} ${meta.description}`, /M7\.1|Six Days Ago/);
+    assert.match(meta.description, /past 7 days/i);
+    assert.match(meta.description, /4 M4\.5\+/);
+    assert.ok(meta.title.length <= 60, meta.title);
+    assert.ok(meta.description.length <= 160, meta.description);
+    const html = eq.renderSection(record, { live: true });
+    assert.match(html, /2 M4\.5\+ earthquakes in the last 24 hours/);
+    assert.match(html, /Strongest in the past 7 days: M7\.1/);
+    assert.doesNotMatch(html, /Strongest recent/);
   });
 });
 

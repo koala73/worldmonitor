@@ -11,6 +11,9 @@ import {
 
 // USGS M4.5+ worldwide events happen multiple times per day; withhold if newest event > 24h old.
 const MAX_AGE_MS = 24 * 3_600_000;
+// The feed covers 7 days (USGS 4.5_week, NRCan EARTHQUAKES_WINDOW_MS); "today"
+// claims are counted over the last 24 hours only (#12381 review).
+const DAY_MS = 24 * 3_600_000;
 const LISTED_EARTHQUAKES = 15;
 const SAFE_EVENT_URL = /^https:\/\/(?:earthquake\.usgs\.gov|www\.earthquakescanada\.nrcan\.gc\.ca)\//;
 
@@ -43,13 +46,16 @@ export function earthquakeTrackerRecord(payload, now = Date.now()) {
   const newest = events[0];
   const asOf = requireFreshTimestamp(newest.occurredAtMs, { now, maxAgeMs: MAX_AGE_MS, label: 'earthquakes' });
 
-  let strongest = newest;
-  for (const eq of events) {
-    if (eq.magnitude > strongest.magnitude) strongest = eq;
-  }
+  const strongestOf = (list) => list.reduce((best, eq) => (eq.magnitude > best.magnitude ? eq : best), list[0]);
+  const strongest = strongestOf(events);
+  // The freshness gate above guarantees the newest event is in this window.
+  const lastDay = events.filter((eq) => eq.occurredAtMs >= now - DAY_MS);
 
   return {
     asOf,
+    dayCount: lastDay.length,
+    dayM6Count: lastDay.filter((eq) => eq.magnitude >= 6).length,
+    dayStrongest: strongestOf(lastDay),
     total: events.length,
     m6Count: events.filter((eq) => eq.magnitude >= 6).length,
     m5Count: events.filter((eq) => eq.magnitude >= 5).length,
@@ -63,10 +69,12 @@ export function earthquakeTrackerRecord(payload, now = Date.now()) {
 function answerText(record) {
   if (!record) return 'World Monitor has no current earthquake feed reading. Seismic events older than 24 hours without updates are withheld.';
   const top = record.strongest;
+  const day = record.dayStrongest;
   const siteNote = record.nearTestSiteCount > 0
-    ? ` ${record.nearTestSiteCount} tracked ${record.nearTestSiteCount === 1 ? 'event occurred' : 'events occurred'} within 100 km of a known nuclear test site.`
-    : ' None of the tracked events occurred within 100 km of monitored nuclear test sites.';
-  return `Latest M4.5+ event updated ${formatStaticDateTime(record.asOf)}: World Monitor lists ${record.total} recent earthquakes (${record.m5Count} at M5.0+, ${record.m6Count} at M6.0+). Strongest: M${top.magnitude.toFixed(1)} — ${top.place}.${siteNote}`;
+    ? ` ${record.nearTestSiteCount} ${record.nearTestSiteCount === 1 ? 'event' : 'events'} in the past 7 days occurred within 100 km of a known nuclear test site.`
+    : ' None of the past 7 days of events occurred within 100 km of monitored nuclear test sites.';
+  const dayNoun = record.dayCount === 1 ? 'earthquake' : 'earthquakes';
+  return `Latest M4.5+ event ${formatStaticDateTime(record.asOf)}: ${record.dayCount} M4.5+ ${dayNoun} in the last 24 hours, strongest M${day.magnitude.toFixed(1)} — ${day.place}. Over the past 7 days World Monitor lists ${record.total} (${record.m5Count} at M5.0+, ${record.m6Count} at M6.0+). Strongest in the past 7 days: M${top.magnitude.toFixed(1)} — ${top.place}.${siteNote}`;
 }
 
 function bodyHtml(record) {
@@ -85,13 +93,13 @@ function bodyHtml(record) {
     })
     .join('\n');
   return `        <div class="grid">
-${metric('Events tracked', String(record.total), `${record.m5Count} M5.0+ · ${record.m6Count} M6.0+`)}
-${metric('Strongest recent', `M${record.strongest.magnitude.toFixed(1)}`, record.strongest.place)}
-${metric('Near nuclear test sites', String(record.nearTestSiteCount), 'Within 100 km')}
+${metric('Last 24 hours', String(record.dayCount), `Peak M${record.dayStrongest.magnitude.toFixed(1)} · ${record.dayM6Count} M6.0+`)}
+${metric('Past 7 days', String(record.total), `${record.m5Count} M5.0+ · ${record.m6Count} M6.0+ · peak M${record.strongest.magnitude.toFixed(1)}`)}
+${metric('Near nuclear test sites', String(record.nearTestSiteCount), 'Within 100 km, past 7 days')}
         </div>
         <div class="table-scroll">
           <table>
-            <caption>Most recent significant earthquakes (M4.5+ USGS &amp; NRCan feeds)</caption>
+            <caption>Most recent M4.5+ earthquakes, past 7 days (USGS &amp; NRCan feeds)</caption>
             <thead><tr><th scope="col">Mag</th><th scope="col">Location</th><th scope="col">Depth</th><th scope="col">Time (UTC)</th><th scope="col">Screening</th></tr></thead>
             <tbody>
 ${rows}
@@ -113,13 +121,16 @@ export const earthquakeTrackerPage = Object.freeze({
   record: earthquakeTrackerRecord,
   liveMeta(record) {
     if (!record) return null;
-    const topMag = `M${record.strongest.magnitude.toFixed(1)}`;
+    const dayMag = `M${record.dayStrongest.magnitude.toFixed(1)}`;
     const candidates = [
-      `Live Earthquakes Today: ${record.total} Recent (Peak ${topMag})`,
-      `Live Earthquakes Today: Peak ${topMag} | World Monitor`,
+      `Live Earthquakes Today: ${record.dayCount} M4.5+ in 24h (Peak ${dayMag})`,
+      `Live Earthquakes Today: Peak ${dayMag} | World Monitor`,
     ];
     const title = (candidates.find((t) => t.length <= 60) ?? candidates.at(-1)).slice(0, 60);
-    const description = `Right now: ${record.total} recent M4.5+ earthquakes (${record.m6Count} M6.0+). Strongest: ${topMag} ${record.strongest.place}. Live USGS & NRCan feed.`.slice(0, 160);
+    const head = `Last 24 hours: ${record.dayCount} M4.5+ earthquakes (${record.dayM6Count} M6.0+)`;
+    const tail = `Past 7 days: ${record.total} M4.5+, ${record.m6Count} at M6.0+. USGS & NRCan.`;
+    const withPlace = `${head}, strongest ${dayMag} ${record.dayStrongest.place}. ${tail}`;
+    const description = (withPlace.length <= 160 ? withPlace : `${head}, strongest ${dayMag}. ${tail}`).slice(0, 160);
     return { title, description };
   },
   headerCopy(record, { live }) {
