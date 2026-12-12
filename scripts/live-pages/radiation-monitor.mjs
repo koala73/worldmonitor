@@ -105,14 +105,18 @@ export function radiationMonitorRecord(payload, now = Date.now()) {
   // the sentences this page writes about them (#12381 review).
   const anomalies = currentObservations.filter((obs) => obs.severityRank >= SEVERITY_RANK.RADIATION_SEVERITY_ELEVATED);
   const liveAnomalies = anomalies.filter((obs) => obs.isLive);
-  const countries = [...new Set(observations.map((obs) => obs.country).filter(Boolean))];
+  // Coverage claims (countries, networks) come from rows with a reading in
+  // the last 14 days: Safecast's archive is sparse at these anchors, and a
+  // months-old row must not make the page claim a country or network (#12395).
+  const countries = [...new Set(currentObservations.map((obs) => obs.country).filter(Boolean))];
+  const staleObservations = observations.filter((obs) => !obs.isCurrent);
 
   return {
     asOf,
-    locationCount: observations.length,
     countries,
-    epaCount: observations.filter((obs) => obs.fromEpa).length,
-    safecastCount: observations.filter((obs) => obs.fromSafecast).length,
+    epaCount: currentObservations.filter((obs) => obs.fromEpa).length,
+    safecastCount: currentObservations.filter((obs) => obs.fromSafecast).length,
+    staleLocations: staleObservations.map((obs) => (obs.country ? `${obs.locationName}, ${obs.country}` : obs.locationName)),
     currentStationCount: currentObservations.length,
     liveStationCount: currentObservations.filter((obs) => obs.isLive).length,
     anomalyCount: anomalies.length,
@@ -144,21 +148,35 @@ function countryPhrase(countries, { short = false } = {}) {
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
+function networkPhrase(record, joiner) {
+  const networks = [];
+  if (record.epaCount > 0) networks.push('EPA RadNet');
+  if (record.safecastCount > 0) networks.push('Safecast');
+  return networks.join(joiner);
+}
+
+function staleNote(record) {
+  const stale = record.staleLocations;
+  if (stale.length === 0) return '';
+  const names = stale.length <= 3 ? ` (${stale.join('; ')})` : '';
+  return ` ${plural(stale.length, 'more monitored location')}${names} ${stale.length === 1 ? 'has' : 'have'} no reading in the last 14 days.`;
+}
+
 function answerText(record) {
   if (!record) return 'World Monitor has no current radiation monitoring reading. Station snapshots older than two hours or stale sensor measurements are withheld.';
   const top = record.topPriority;
   const max = record.highestDose;
   const where = countryPhrase(record.countries);
   const statusClause = record.anomalyCount > 0
-    ? `with ${plural(record.anomalyCount, 'anomalous reading')} in the last 14 days (${record.elevatedCount} elevated, ${plural(record.spikeCount, 'spike')}, ${record.corroboratedCount} corroborated), ${record.liveAnomalyCount} of them measured in the last 6 hours`
-    : `and no anomalies are flagged across ${plural(record.currentStationCount, 'location')} reporting within 14 days (${record.liveStationCount} within the last 6 hours)`;
+    ? `with ${plural(record.anomalyCount, 'anomalous reading')} (${record.elevatedCount} elevated, ${plural(record.spikeCount, 'spike')}, ${record.corroboratedCount} corroborated), ${record.liveAnomalyCount} of them measured in the last 6 hours`
+    : `and no anomalies are flagged (${record.liveStationCount} measured in the last 6 hours)`;
   // With nothing anomalous, a "highest-priority" station is meaningless; the
   // highest reading is the useful fact.
   const priorityNote = record.anomalyCount === 0 ? '' : ` Highest-priority station: ${top.locationName}${top.country ? `, ${top.country}` : ''} at ${formatDose(top.value, top.unit)} (${top.severity}, measured ${formatStaticDateTime(top.observedAt)}).`;
   const doseNote = record.anomalyCount === 0 || max !== top
     ? ` Highest reading in the last 14 days: ${max.locationName} (${formatDose(max.value, max.unit)}).`
     : '';
-  return `Checked ${formatStaticDateTime(record.asOf)}: World Monitor reads ${plural(record.locationCount, 'monitored location')}${where ? ` in ${where}` : ''} from EPA RadNet and Safecast, ${statusClause}.${priorityNote}${doseNote}`;
+  return `Checked ${formatStaticDateTime(record.asOf)}: World Monitor reads ${plural(record.currentStationCount, 'location')}${where ? ` in ${where}` : ''} from ${networkPhrase(record, ' and ')} within the last 14 days, ${statusClause}.${staleNote(record)}${priorityNote}${doseNote}`;
 }
 
 function bodyHtml(record) {
@@ -172,7 +190,7 @@ function bodyHtml(record) {
     })
     .join('\n');
   return `        <div class="grid">
-${metric('Monitored locations', String(record.locationCount), `${record.epaCount} with EPA RadNet · ${record.safecastCount} with Safecast`)}
+${metric('Reporting locations (14 days)', String(record.currentStationCount), `${record.epaCount} EPA RadNet · ${record.safecastCount} Safecast · ${record.liveStationCount} in last 6h`)}
 ${metric('Anomalies (14 days)', String(record.anomalyCount), `${record.elevatedCount} elevated · ${record.spikeCount} spikes · ${record.liveAnomalyCount} in last 6h`)}
 ${metric('Highest reading (14 days)', formatDose(record.highestDose.value, record.highestDose.unit), record.highestDose.locationName)}
         </div>
@@ -191,11 +209,11 @@ export const radiationMonitorPage = Object.freeze({
   slug: 'radiation-monitor',
   path: '/tools/radiation-monitor/',
   statusPath: '/api/radiation/v1/list-radiation-observations?public=1',
-  title: 'Real-Time Radiation Monitor: US & Japan | World Monitor',
+  title: 'Real-Time Radiation Monitor: US EPA RadNet | World Monitor',
   h1: 'Real-time radiation monitor',
-  question: 'Are radiation levels elevated at monitored US and Japan sites right now?',
-  description: 'Environmental radiation readings from EPA RadNet and Safecast at monitored US and Japan locations, flagging elevated baseline z-scores and spikes.',
-  publishedDescription: 'Environmental radiation readings from EPA RadNet and Safecast at monitored US and Japan locations, from the latest published check.',
+  question: 'Are radiation levels elevated at US monitoring stations right now?',
+  description: 'Environmental radiation readings from US EPA RadNet stations, plus Safecast sensors with a recent reading, flagging elevated baseline z-scores and spikes.',
+  publishedDescription: 'Environmental radiation readings from US EPA RadNet stations, plus Safecast sensors with a recent reading, from the latest published check.',
   dashboardPanel: 'Radiation Watch map layer',
   record: radiationMonitorRecord,
   liveMeta(record) {
@@ -203,34 +221,35 @@ export const radiationMonitorPage = Object.freeze({
     // "Live" is only claimed for readings inside the 6h live window; readings
     // up to 14 days old are reported with their window spelled out.
     const where = countryPhrase(record.countries, { short: true });
+    const reporting = record.currentStationCount;
     const scopes = [
-      `${plural(record.locationCount, 'EPA RadNet & Safecast location')}${where ? ` in ${where}` : ''}`,
-      `${plural(record.locationCount, 'location')}${where ? ` in ${where}` : ''}`,
+      `${plural(reporting, `${networkPhrase(record, ' & ')} location`)}${where ? ` in ${where}` : ''}`,
+      `${plural(reporting, 'location')}${where ? ` in ${where}` : ''}`,
     ];
     const dose = (obs) => `${obs.locationName} (${formatDose(obs.value, obs.unit)})`;
     let candidates;
     let describe;
     if (record.liveAnomalyCount > 0) {
       candidates = [
-        `Live Radiation Monitor: ${record.liveAnomalyCount} Elevated (${record.locationCount} Locations)`,
+        `Live Radiation Monitor: ${record.liveAnomalyCount} Elevated (${reporting} Locations)`,
         `Live Radiation Monitor: ${record.liveAnomalyCount} Elevated | World Monitor`,
       ];
       describe = (scope) => `Live: ${plural(record.liveAnomalyCount, 'elevated reading')} in the last 6 hours across ${scope}. Top alert: ${dose(record.topLiveAnomaly)}.`;
     } else if (record.anomalyCount > 0) {
       candidates = [
-        `Radiation Monitor: ${record.anomalyCount} Elevated in 14 Days (${record.locationCount} Locations)`,
+        `Radiation Monitor: ${record.anomalyCount} Elevated in 14 Days (${reporting} Locations)`,
         `Radiation Monitor: ${record.anomalyCount} Elevated in 14 Days`,
       ];
       describe = (scope) => `${plural(record.anomalyCount, 'elevated reading')} in the last 14 days, none in the last 6 hours, across ${scope}. Top: ${dose(record.topPriority)}.`;
     } else if (record.liveStationCount > 0) {
       candidates = [
-        `Live Radiation Monitor: 0 Anomalies (${record.locationCount} Locations)`,
+        `Live Radiation Monitor: 0 Anomalies (${reporting} Locations)`,
         'Real-Time Radiation Monitor: Normal | World Monitor',
       ];
       describe = (scope) => `Live: no elevated readings across ${scope}; ${record.liveStationCount} reported in the last 6 hours. Highest: ${dose(record.highestDose)}.`;
     } else {
       candidates = [
-        `Radiation Monitor: 0 Anomalies in 14 Days (${record.locationCount} Locations)`,
+        `Radiation Monitor: 0 Anomalies in 14 Days (${reporting} Locations)`,
         'Radiation Monitor: 0 Anomalies in 14 Days',
       ];
       describe = (scope) => `No elevated readings in the last 14 days across ${scope}; none reported in the last 6 hours. Highest: ${dose(record.highestDose)}.`;
