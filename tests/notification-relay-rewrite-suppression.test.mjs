@@ -698,6 +698,8 @@ describe('threat clause in a roundup', () => {
     ['Riyadh targeted for third straight night; Coalition warns of strikes on Hodeidah port; US fighter jet crashes near Iran', 'Riyadh targeted for third straight night; US fighter jet crashes near Iran'],
     ['Middle East War: IRGC commander threatened to close Hormuz again; Gaza strikes kill 10 - Gulf News', 'Gaza strikes kill 10 - Gulf News'],
     ['Houthis threaten US and Israeli ships in Red Sea; Gaza strikes kill 10', 'Gaza strikes kill 10'],
+    ['Iran vows to retaliate; Gaza strikes kill 10 in overnight raids', 'Gaza strikes kill 10 in overnight raids'],
+    ['Evening recap: Houthis threaten strikes on Riyadh; Gaza strikes kill 10', 'Gaza strikes kill 10'],
   ]) {
     it(`keeps the threat from the judge: ${title}`, async () => {
       assert.equal(await judged(title), shown);
@@ -732,6 +734,11 @@ describe('threat clause in a roundup', () => {
     'Blockade threatens Jeddah port; Gaza strikes kill 10',
     // The warning reports something that has happened.
     'Kremlin warns NATO troops entered Ukraine; Gaza strikes kill 10',
+    'UN warns of famine that has killed thousands; Gaza strikes kill 10',
+    'Iran vows revenge for commander killed in Damascus strike; Gaza strikes kill 10',
+    'Iran threatens to avenge general who was shot in Baghdad; Gaza strikes kill 10',
+    // The rubric makes a claim of its own.
+    'Assad flees Damascus: Iran warns Israel and Lebanon; Gaza strikes kill 10',
     // Nothing but threats: the judge still reads the whole headline.
     'Houthis threaten Jeddah port and Riyadh towers; Iran vows revenge on US bases',
     // Not a roundup.

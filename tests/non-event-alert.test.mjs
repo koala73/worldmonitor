@@ -52,6 +52,8 @@ const NON_EVENTS = [
   ['Kyiv attack death toll rises to two', undefined],
   ['Death toll in Kherson shelling rises to four, local official, rescuers say', undefined],
   ['Death toll rises to two in Kherson', undefined],
+  ['Death toll in Kherson shelling rises to four, Ukrainian emergency service says', undefined],
+  ['Death toll from Gaza strike rises to three, Gaza health ministry says', undefined],
   ['Death toll from Odesa port strike reaches nine, governor says', undefined],
 ];
 
@@ -109,6 +111,10 @@ const BREAKING_EVENTS = [
   ['New strike death toll rises to two', undefined],
   // The count that decides is the opening toll's own.
   ['Death toll rises to 12, injury toll climbs to nine', undefined],
+  ['Death toll at 12 as injury toll climbs to nine', undefined],
+  // An attribution is a role with known modifiers, not any words before one.
+  ['Death toll rises to two, gunmen kidnap governor', undefined],
+  ['Death toll rises to two, Putin sacks defence minister', undefined],
   ['Death toll in Kyiv strike rises to four as Russia declares general mobilisation', undefined],
   ['Death toll in Gaza strike rises to two, truce talks collapse', undefined],
   ['Death toll in Kyiv strike rises to four, fresh strike kills governor', undefined],
