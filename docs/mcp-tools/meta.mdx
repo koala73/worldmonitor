@@ -77,14 +77,14 @@ Get the full definition of a tool by its listed name or a [compatible earlier na
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `tool_name` | string | **yes** | Exact tool name from `tools/list` (e.g. `"get_market_data"`). |
+| `tool_name` | string | **yes** | Listed name or a compatible earlier name (e.g. `"get_market_data"`). |
 
 The response includes `name`, `description`, `inputSchema`, `outputSchema`, `annotations` and `_meta`. For grouped tools, each input branch in `oneOf` describes one operation. The output schema includes the possible results in `anyOf`.
 
 **Soft errors** (HTTP 200, returned inside the normal `content[0].text` envelope — NOT JSON-RPC errors):
 
 - `{ "error": "missing_tool_name", "hint": "Pass tool_name as a non-empty string matching a tool from tools/list." }` — `tool_name` was omitted, empty, or non-string.
-- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted list of all tool names...] }` — `tool_name` didn't match any registered tool. The `available` array lets the LLM self-correct in one extra call.
+- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted names from tools/list...] }` — `tool_name` didn't match any registered tool. The `available` array lets the LLM self-correct in one extra call.
 
 - **API endpoints:** none — server-local lookup, no upstream call.
 - **Access:** `free-account` — callable by any signed-in account; exempt from both the free-account allowance and the Pro daily quota (the per-minute rate limit still applies).

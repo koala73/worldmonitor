@@ -69,7 +69,7 @@ MCP 覆盖是有意精选的。某些 OpenAPI 操作仅限 REST，因为它们�
 `describe_tool` 在正常的 `content[0].text` 内返回两种软错误信封：
 
 - `{ "error": "missing_tool_name", "hint": "Pass tool_name as a non-empty string matching a tool from tools/list." }` — `tool_name` 被省略、为空或非字符串。
-- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted list of all tool names...] }` — `tool_name` 不匹配。`available` 数组让 LLM 能在额外一次调用中自我纠正。
+- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted names from tools/list...] }` — `tool_name` 不匹配。`available` 数组让 LLM 能在额外一次调用中自我纠正。
 
 `describe_tool` 的完整逐工具参考（参数、响应形状、配额策略）位于 Meta 部分的 [`describe_tool`](/zh/mcp-tools/meta#describe_tool)。
 

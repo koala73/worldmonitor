@@ -48,14 +48,14 @@ description: "World Monitor MCP 工具参考：来源、额度、升级、工具
 
 | 参数 | 类型 | 必填 | 描述 |
 |-----------|------|----------|-------------|
-| `tool_name` | string | **是** | 来自 `tools/list` 的确切工具名称（例如 `"get_market_data"`）。 |
+| `tool_name` | string | **是** | 列表中的工具名称或兼容的旧名称（例如 `"get_market_data"`）。 |
 
 响应包含 `name`、`description`、`inputSchema`、`outputSchema`、`annotations` 和 `_meta`。组合工具在 `oneOf` 中列出各操作的输入参数，在 `anyOf` 中列出可能的结果。
 
 **软错误**（HTTP 200，在正常的 `content[0].text` 信封内返回 — 非 JSON-RPC 错误）：
 
 - `{ "error": "missing_tool_name", "hint": "Pass tool_name as a non-empty string matching a tool from tools/list." }` — `tool_name` 被省略、为空或非字符串。
-- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted list of all tool names...] }` — `tool_name` 不匹配任何已注册工具。`available` 数组让 LLM 能在额外一次调用中自我纠正。
+- `{ "error": "unknown_tool", "requested": "<the bad name>", "available": [...sorted names from tools/list...] }` — `tool_name` 不匹配任何已注册工具。`available` 数组让 LLM 能在额外一次调用中自我纠正。
 
 - **API 端点：** 无 — 服务器本地查询，无上游调用。
 - **类型：** 元数据查询 — 亚毫秒级，无 Redis、无 LLM。

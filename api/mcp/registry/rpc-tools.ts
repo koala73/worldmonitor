@@ -3864,7 +3864,7 @@ export const RPC_TOOLS: ToolDef[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        tool_name: { type: 'string', description: 'Exact tool name from tools/list.' },
+        tool_name: { type: 'string', description: 'Exact listed name or a compatible earlier operation name.' },
       },
       required: ['tool_name'],
     },
@@ -3884,7 +3884,7 @@ export const RPC_TOOLS: ToolDef[] = [
         hint: { type: 'string', description: 'How to correct the request.' },
         requested: { type: 'string', description: 'Echo of the tool_name that failed.' },
         replacements: { type: 'array', items: { type: 'string' }, description: 'retired_alias only: tools that replace the retired name.' },
-        available: { type: 'array', items: { type: 'string' }, description: 'unknown_tool only: every callable tool name, sorted.' },
+        available: { type: 'array', items: { type: 'string' }, description: 'unknown_tool only: sorted names from tools/list for this host.' },
       },
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
