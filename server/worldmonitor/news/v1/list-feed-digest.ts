@@ -3169,7 +3169,10 @@ async function listWholeFeedDigest(
         async () => {
           leaderSlot = beginDigestAttempt(variant, lang, attemptedAt);
           try {
-            const result = await buildDigest(variant, lang, (await revokedPromise).urls);
+            const result = await withIsolateDigestBuildSlot(
+              requestStart + DIGEST_RESPONSE_TIMEOUT_MS,
+              async () => await buildDigest(variant, lang, (await revokedPromise).urls),
+            );
             const totalItems = Object.values(result.categories).reduce((sum, b) => sum + b.items.length, 0);
             if (totalItems > 0) {
               leaderSlot = finishSuccessfulDigestAttempt(variant, lang, leaderSlot);
@@ -4494,6 +4497,83 @@ function buildDigestFeedBatches(variant: string, lang: string): {
   return { allEntries, batches };
 }
 
+function yieldToIoLoop(): Promise<void> {
+  return typeof globalThis.setImmediate === 'function'
+    ? new Promise<void>((resolve) => globalThis.setImmediate(resolve))
+    : Promise.resolve();
+}
+
+// Under Vercel Fluid Compute, multiple concurrent cache-miss digest builds
+// (for example, relay warm cells overlapping across editions or languages)
+// share one Node worker process. Cap concurrent active builds per isolate so
+// a multi-language cache-miss burst cannot multiply ~1,000-feed working sets
+// without bound, and serialize synchronous CPU stages across active builds
+// with a libuv I/O yield before each slice so loopback HTTP/health sockets
+// never starve.
+const MAX_CONCURRENT_ISOLATE_DIGEST_BUILDS = 4;
+let activeIsolateDigestBuilds = 0;
+const isolateDigestBuildWaiters: Array<() => void> = [];
+let digestCpuQueue: Promise<void> = Promise.resolve();
+
+async function withIsolateDigestBuildSlot<T>(
+  deadlineAt: number,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (activeIsolateDigestBuilds >= MAX_CONCURRENT_ISOLATE_DIGEST_BUILDS) {
+    const remainingMs = deadlineAt - Date.now();
+    if (remainingMs <= 0) {
+      throw new Error('digest isolate build slot deadline exceeded');
+    }
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const waiter = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        const idx = isolateDigestBuildWaiters.indexOf(waiter);
+        if (idx >= 0) isolateDigestBuildWaiters.splice(idx, 1);
+        reject(new Error('digest isolate build slot deadline exceeded'));
+      }, remainingMs);
+      isolateDigestBuildWaiters.push(waiter);
+    });
+  } else {
+    activeIsolateDigestBuilds += 1;
+  }
+  try {
+    if (Date.now() >= deadlineAt) {
+      throw new Error('digest isolate build slot deadline exceeded');
+    }
+    return await work();
+  } finally {
+    const next = isolateDigestBuildWaiters.shift();
+    if (next) {
+      next();
+    } else {
+      activeIsolateDigestBuilds -= 1;
+    }
+  }
+}
+
+async function runDigestCpuStage<T>(work: () => T | Promise<T>): Promise<T> {
+  const prev = digestCpuQueue;
+  let release!: () => void;
+  digestCpuQueue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await prev;
+  await yieldToIoLoop();
+  try {
+    return await work();
+  } finally {
+    release();
+  }
+}
+
 async function buildDigest(
   variant: string,
   lang: string,
@@ -4591,6 +4671,12 @@ async function buildDigest(
     );
 
     await depthWarming;
+    // Release the upfront MGET feed map and per-feed parse promises once every
+    // feed attempt and depth warm has settled so ~1,000 ParseResult entries do
+    // not stay pinned across clustering, adoption, AI enrichment, and tracking.
+    prefetched.values.clear();
+    prefetched.confirmed.clear();
+    inFlightByFeedKey.clear();
 
     const allAlertOverflow: AlertOverflowItem[] = [];
     for (const { value } of attempts.fulfilled) {
@@ -4671,7 +4757,9 @@ async function buildDigest(
     // signal and the BREAKING/DEVELOPING phase tracker. Singleton
     // clusters hash exactly as before, so story:track keys for
     // uncorroborated stories are unchanged.
-    const identityByItem = await assignStoryIdentity(allItems, normalizeTitle, sha256Hex);
+    const identityByItem = await runDigestCpuStage(
+      async () => await assignStoryIdentity(allItems, normalizeTitle, sha256Hex),
+    );
 
     // #4924 review P1: adopt a LIVE canonical before assigning hashes.
     // Alias rows (memberHash -> canonicalHash, story-track TTL) written by
@@ -4787,45 +4875,61 @@ async function buildDigest(
     // discards items based on their true score.
     await enrichWithAiCache(allItems, lang);
 
-    const entityCorroborationSignals = computeEntityCorroborationSignals(allItems);
-    let diplomacySignalCount = 0;
-    let entityCorroborationHitCount = 0;
-    let diplomacySeverityPromotionCount = 0;
-    let llmScoredCount = 0;
-    let keywordFallbackScoredCount = 0;
+    const {
+      diplomacySignalCount,
+      entityCorroborationHitCount,
+      diplomacySeverityPromotionCount,
+      llmScoredCount,
+      keywordFallbackScoredCount,
+    } = await runDigestCpuStage(() => {
+      const entityCorroborationSignals = computeEntityCorroborationSignals(allItems);
+      let diplomacySignals = 0;
+      let entityCorroborationHits = 0;
+      let diplomacySeverityPromotions = 0;
+      let llmScored = 0;
+      let keywordFallbackScored = 0;
 
-    // Compute importance score using final (post-enrichment) threat levels.
-    for (const item of allItems) {
-      const entitySignal = entityCorroborationSignals.get(item.titleHash!);
-      item.entityCorroborationCount = entitySignal?.sourceCount ?? 0;
-      const promotedLevel = promoteDiplomacySeverity(
-        item.level,
-        item.title,
-        entitySignal?.tier12SourceCount ?? 0,
-      );
-      if (promotedLevel !== item.level) {
-        item.level = promotedLevel;
-        item.isAlert = true;
-        diplomacySeverityPromotionCount++;
+      // Compute importance score using final (post-enrichment) threat levels.
+      for (const item of allItems) {
+        const entitySignal = entityCorroborationSignals.get(item.titleHash!);
+        item.entityCorroborationCount = entitySignal?.sourceCount ?? 0;
+        const promotedLevel = promoteDiplomacySeverity(
+          item.level,
+          item.title,
+          entitySignal?.tier12SourceCount ?? 0,
+        );
+        if (promotedLevel !== item.level) {
+          item.level = promotedLevel;
+          item.isAlert = true;
+          diplomacySeverityPromotions++;
+        }
+        const scoringCorroboration = Math.max(item.corroborationCount, item.entityCorroborationCount);
+        item.importanceScore = computeImportanceScore(
+          item.level,
+          item.source,
+          scoringCorroboration,
+          item.publishedAt,
+          {
+            title: item.title,
+            classSource: item.classSource,
+            entityCorroborationCount: item.entityCorroborationCount,
+          },
+        );
+        item.credibilityScore = computeItemCredibilityScore(item, scoringCorroboration);
+        if (hasDiplomacyFlashpointSignal(item.title)) diplomacySignals++;
+        if (item.entityCorroborationCount > 0) entityCorroborationHits++;
+        if (item.classSource === 'llm') llmScored++;
+        else keywordFallbackScored++;
       }
-      const scoringCorroboration = Math.max(item.corroborationCount, item.entityCorroborationCount);
-      item.importanceScore = computeImportanceScore(
-        item.level,
-        item.source,
-        scoringCorroboration,
-        item.publishedAt,
-        {
-          title: item.title,
-          classSource: item.classSource,
-          entityCorroborationCount: item.entityCorroborationCount,
-        },
-      );
-      item.credibilityScore = computeItemCredibilityScore(item, scoringCorroboration);
-      if (hasDiplomacyFlashpointSignal(item.title)) diplomacySignalCount++;
-      if (item.entityCorroborationCount > 0) entityCorroborationHitCount++;
-      if (item.classSource === 'llm') llmScoredCount++;
-      else keywordFallbackScoredCount++;
-    }
+
+      return {
+        diplomacySignalCount: diplomacySignals,
+        entityCorroborationHitCount: entityCorroborationHits,
+        diplomacySeverityPromotionCount: diplomacySeverityPromotions,
+        llmScoredCount: llmScored,
+        keywordFallbackScoredCount: keywordFallbackScored,
+      };
+    });
 
     if (diplomacySignalCount > 0 || entityCorroborationHitCount > 0) {
       console.log(
@@ -5130,6 +5234,9 @@ export const __testing__ = {
   RESPONSE_DEADLINE_MS,
   OVERALL_DEADLINE_MS,
   DIGEST_PREFETCH_TIMEOUT_MS,
+  MAX_CONCURRENT_ISOLATE_DIGEST_BUILDS,
+  withIsolateDigestBuildSlot,
+  runDigestCpuStage,
   ADOPTION_BATCH_SIZE,
   ADOPTION_DEADLINE_MS,
   BATCH_CONCURRENCY,

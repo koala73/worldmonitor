@@ -285,4 +285,86 @@ describe('buildDigest prefetch, coalescing, and depth deduplication', () => {
       'live RSS fallback must still populate digest categories after a stalled MGET prefetch',
     );
   });
+
+  it('caps concurrent per-isolate digest build slots and expires waiters that miss their slot deadline', async () => {
+    const cap = __testing__.MAX_CONCURRENT_ISOLATE_DIGEST_BUILDS;
+    assert.ok(cap >= 1 && cap <= 8, `expected bounded isolate build concurrency cap, got ${cap}`);
+
+    let active = 0;
+    let maxActive = 0;
+    const releases: Array<() => void> = [];
+    const order: number[] = [];
+
+    const tasks = Array.from({ length: cap + 2 }, (_, idx) =>
+      __testing__.withIsolateDigestBuildSlot(Date.now() + 5_000, async () => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        order.push(idx);
+        await new Promise<void>((resolve) => {
+          releases.push(resolve);
+        });
+        active -= 1;
+        return idx;
+      }));
+
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(active, cap, 'only MAX_CONCURRENT_ISOLATE_DIGEST_BUILDS slots may run simultaneously');
+
+    // A waiter whose deadline expires while all slots are occupied rejects without starting work.
+    let expiredRan = false;
+    await assert.rejects(
+      __testing__.withIsolateDigestBuildSlot(Date.now() + 15, async () => {
+        expiredRan = true;
+        return -1;
+      }),
+      /slot deadline exceeded/,
+    );
+    assert.equal(expiredRan, false, 'expired waiter must not start an orphaned build');
+
+    let newcomerAdded = false;
+    while (releases.length > 0) {
+      const releaseOne = releases.shift()!;
+      releaseOne();
+      // Synchronously attempt to barge in before the woken waiter's microtask runs.
+      if (!newcomerAdded) {
+        newcomerAdded = true;
+        const newcomer = __testing__.withIsolateDigestBuildSlot(Date.now() + 5_000, async () => {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          order.push(99);
+          active -= 1;
+          return 99;
+        });
+        tasks.push(newcomer);
+      }
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    const results = await Promise.all(tasks);
+    assert.equal(maxActive, cap, 'synchronous newcomer must not barge past a woken waiter to exceed the cap');
+    assert.deepEqual(results, [...Array.from({ length: cap + 2 }, (_, idx) => idx), 99]);
+    assert.deepEqual(order, [...Array.from({ length: cap + 2 }, (_, idx) => idx), 99]);
+  });
+
+  it('serializes concurrent runDigestCpuStage slices with an I/O-phase turn between them', async () => {
+    const events: string[] = [];
+    let ioTurnFiredBetweenStages = false;
+
+    const stageA = __testing__.runDigestCpuStage(() => {
+      events.push('stageA');
+      setImmediate(() => {
+        events.push('io-between');
+        if (!events.includes('stageB')) ioTurnFiredBetweenStages = true;
+      });
+      return 'A';
+    });
+    const stageB = __testing__.runDigestCpuStage(() => {
+      events.push('stageB');
+      return 'B';
+    });
+
+    const [resA, resB] = await Promise.all([stageA, stageB]);
+    assert.equal(resA, 'A');
+    assert.equal(resB, 'B');
+    assert.equal(ioTurnFiredBetweenStages, true, `expected setImmediate I/O callback between CPU stages, got ${events.join(' -> ')}`);
+  });
 });

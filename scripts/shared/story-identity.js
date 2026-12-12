@@ -161,10 +161,9 @@ export const CANDIDATE_STOPWORDS = new Set([
  * @param {string} text
  * @returns {{ primary: Set<string>; fallback: Set<string> }}
  */
-function candidateTokenSets(text) {
+function candidateTokenSetsFromClamped(clamped) {
   const out = new Set();
   const fallback = new Set();
-  const clamped = stripAttributionSuffix(text).slice(0, MAX_IDENTITY_CHARS);
   for (const tok of normalizeStoryText(clamped).split(' ')) {
     if (!tok) continue;
     if (isNonAscii(tok)) {
@@ -179,6 +178,10 @@ function candidateTokenSets(text) {
     }
   }
   return { primary: out, fallback };
+}
+
+function candidateTokenSets(text) {
+  return candidateTokenSetsFromClamped(stripAttributionSuffix(text).slice(0, MAX_IDENTITY_CHARS));
 }
 
 export function candidateTokens(text) {
@@ -300,9 +303,8 @@ export function stripAttributionSuffix(text, options) {
  * @param {string} text
  * @returns {Array<{ tok: string; boost: number; entity: boolean }>}
  */
-function contentTokens(text) {
+function contentTokensFromClamped(clamped) {
   const kept = [];
-  const clamped = stripAttributionSuffix(text).slice(0, MAX_IDENTITY_CHARS);
   for (const raw of clamped.split(/\s+/)) {
     // Strip everything that is not a Unicode letter/number, keeping the
     // original case so the entity heuristic can read it.
@@ -316,6 +318,10 @@ function contentTokens(text) {
     kept.push({ tok, boost, entity: capitalized && !hasDigit && !CANDIDATE_STOPWORDS.has(tok) });
   }
   return kept;
+}
+
+function contentTokens(text) {
+  return contentTokensFromClamped(stripAttributionSuffix(text).slice(0, MAX_IDENTITY_CHARS));
 }
 
 /** @param {Float64Array | null} vec @param {Map<string, number>} features @param {string} feature @param {number} weight */
@@ -355,6 +361,35 @@ function l2normalize(vec) {
 }
 
 /**
+ * @param {Array<{ tok: string; boost: number }>} tokens
+ * @param {(feature: string, uniformWeight: number, boostedWeight: number) => void} emit
+ */
+function populateLexicalFeatures(tokens, emit) {
+  for (let i = 0; i < tokens.length; i++) {
+    const { tok, boost } = tokens[i];
+    emit(`w:${tok}`, WEIGHT_TOKEN, WEIGHT_TOKEN * boost);
+    if (i + 1 < tokens.length) {
+      const bigram = `b:${tok} ${tokens[i + 1].tok}`;
+      emit(bigram, WEIGHT_BIGRAM, WEIGHT_BIGRAM);
+    }
+    if (isNonAscii(tok)) {
+      // Unsegmented-script fallback: char bigrams of the raw token.
+      for (let j = 0; j + 2 <= tok.length; j++) {
+        const g = `c2:${tok.slice(j, j + 2)}`;
+        emit(g, WEIGHT_CHARGRAM, WEIGHT_CHARGRAM);
+      }
+    }
+    if (tok.length >= 4) {
+      const padded = `<${tok}>`;
+      for (let j = 0; j + 4 <= padded.length; j++) {
+        const g = `c4:${padded.slice(j, j + 4)}`;
+        emit(g, WEIGHT_CHARGRAM, WEIGHT_CHARGRAM);
+      }
+    }
+  }
+}
+
+/**
  * The default lexical vectorizer builds two L2-normalized feature maps
  * and optionally projects each into 512 dimensions.
  *   - `u` (uniform): every token feature at flat weight. Sensitive to
@@ -383,32 +418,10 @@ function lexicalStoryVector(text, includeProjection = true) {
   const fb = new Map();
   const u = includeProjection ? new Float64Array(DIM) : null;
   const b = includeProjection ? new Float64Array(DIM) : null;
-  for (let i = 0; i < tokens.length; i++) {
-    const { tok, boost } = tokens[i];
-    addFeature(u, fu, `w:${tok}`, WEIGHT_TOKEN);
-    addFeature(b, fb, `w:${tok}`, WEIGHT_TOKEN * boost);
-    if (i + 1 < tokens.length) {
-      const bigram = `b:${tok} ${tokens[i + 1].tok}`;
-      addFeature(u, fu, bigram, WEIGHT_BIGRAM);
-      addFeature(b, fb, bigram, WEIGHT_BIGRAM);
-    }
-    if (isNonAscii(tok)) {
-      // Unsegmented-script fallback: char bigrams of the raw token.
-      for (let j = 0; j + 2 <= tok.length; j++) {
-        const g = `c2:${tok.slice(j, j + 2)}`;
-        addFeature(u, fu, g, WEIGHT_CHARGRAM);
-        addFeature(b, fb, g, WEIGHT_CHARGRAM);
-      }
-    }
-    if (tok.length >= 4) {
-      const padded = `<${tok}>`;
-      for (let j = 0; j + 4 <= padded.length; j++) {
-        const g = `c4:${padded.slice(j, j + 4)}`;
-        addFeature(u, fu, g, WEIGHT_CHARGRAM);
-        addFeature(b, fb, g, WEIGHT_CHARGRAM);
-      }
-    }
-  }
+  populateLexicalFeatures(tokens, (feature, uniformWeight, boostedWeight) => {
+    addFeature(u, fu, feature, uniformWeight);
+    addFeature(b, fb, feature, boostedWeight);
+  });
   if (u && b) {
     l2normalize(u);
     l2normalize(b);
@@ -422,6 +435,62 @@ function lexicalStoryVector(text, includeProjection = true) {
   return { u, b, t: new Set(tokens.map((entry) => entry.tok)),
     e: foldEntityVariants(tokens.filter((entry) => entry.entity).map((entry) => entry.tok)),
     f: { u: normalizeFeatures(fu), b: normalizeFeatures(fb) } };
+}
+
+/**
+ * Compact lexical vector for batch clustering: interns feature keys to integer
+ * IDs across the batch and stores parallel numeric arrays instead of two Maps
+ * and two dense Float64Array projections per headline.
+ * @param {string} clamped
+ * @param {Map<string, number>} featureIds
+ * @param {number[]} localPos
+ */
+function lexicalClusterVectorFromClamped(clamped, featureIds, localPos) {
+  const tokens = contentTokensFromClamped(clamped);
+  if (tokens.length === 0) return null;
+  const ids = [];
+  const u = [];
+  const b = [];
+  populateLexicalFeatures(tokens, (feature, uniformWeight, boostedWeight) => {
+    let fid = featureIds.get(feature);
+    if (fid === undefined) {
+      fid = featureIds.size;
+      featureIds.set(feature, fid);
+    }
+    const pos = localPos[fid] || 0;
+    if (pos > 0) {
+      const idx = pos - 1;
+      u[idx] += uniformWeight;
+      b[idx] += boostedWeight;
+    } else {
+      const idx = ids.length;
+      localPos[fid] = idx + 1;
+      ids.push(fid);
+      u.push(uniformWeight);
+      b.push(boostedWeight);
+    }
+  });
+  let uNorm = 0;
+  let bNorm = 0;
+  for (let k = 0; k < ids.length; k++) {
+    localPos[ids[k]] = 0;
+    uNorm += u[k] * u[k];
+    bNorm += b[k] * b[k];
+  }
+  uNorm = Math.sqrt(uNorm);
+  bNorm = Math.sqrt(bNorm);
+  for (let k = 0; k < ids.length; k++) {
+    u[k] /= uNorm;
+    b[k] /= bNorm;
+  }
+  const t = new Set();
+  const entityTokens = [];
+  for (let k = 0; k < tokens.length; k++) {
+    const entry = tokens[k];
+    t.add(entry.tok);
+    if (entry.entity) entityTokens.push(entry.tok);
+  }
+  return { ids, u, b, t, e: foldEntityVariants(entityTokens) };
 }
 
 /** Active vectorizer — swappable for a semantic embedding provider. */
@@ -531,6 +600,17 @@ function sameParties(a, b) {
   return sharedTopicTokens >= SAME_PARTIES_MIN_TOPIC_TOKENS;
 }
 
+/** @param {Set<string>} aT @param {Set<string>} bT */
+function hasContainmentRescue(aT, bT) {
+  const [small, large] = aT.size <= bT.size ? [aT, bT] : [bT, aT];
+  if (small.size < CONTAINMENT_RESCUE_MIN_TOKENS) return false;
+  let shared = 0;
+  for (const tok of small) {
+    if (large.has(tok)) shared++;
+  }
+  return shared / small.size >= CONTAINMENT_RESCUE_RATIO;
+}
+
 export function cosineSimilarity(a, b) {
   if (!a || !b) return 0;
   // Exact lexical features prevent hash collisions and salt changes from
@@ -541,17 +621,8 @@ export function cosineSimilarity(a, b) {
   // Rescue only applies to lexical vectors carrying token sets — a
   // semantic provider's vectors skip it (semantic cosine already
   // handles truncation).
-  if (score < CONTAINMENT_RESCUE_SCORE && a.t && b.t) {
-    const [small, large] = a.t.size <= b.t.size ? [a.t, b.t] : [b.t, a.t];
-    if (small.size >= CONTAINMENT_RESCUE_MIN_TOKENS) {
-      let shared = 0;
-      for (const tok of small) {
-        if (large.has(tok)) shared++;
-      }
-      if (shared / small.size >= CONTAINMENT_RESCUE_RATIO) {
-        return CONTAINMENT_RESCUE_SCORE;
-      }
-    }
+  if (score < CONTAINMENT_RESCUE_SCORE && a.t && b.t && hasContainmentRescue(a.t, b.t)) {
+    return CONTAINMENT_RESCUE_SCORE;
   }
   if (score < STORY_SIMILARITY_THRESHOLD && score >= SAME_PARTIES_SCORE_FLOOR && a.e && b.e && sameParties(a, b)) {
     return STORY_SIMILARITY_THRESHOLD;
@@ -605,14 +676,41 @@ const MAX_CANDIDATE_BUCKET = 250;
  */
 export function clusterTexts(texts, opts = {}) {
   const threshold = typeof opts.threshold === 'number' ? opts.threshold : STORY_SIMILARITY_THRESHOLD;
-  // Lexical pairs use exact feature maps in cosineSimilarity. Skipping both
-  // unused projections saves 8 KiB per headline across a full digest.
-  const vectors = activeVectorizer === lexicalStoryVector
-    ? texts.map((t) => lexicalStoryVector(t, false))
-    : texts.map((t) => storyVector(t));
-  const tokenViews = texts.map((t) => candidateTokenSets(t));
-  const tokenSets = tokenViews.map(({ primary, fallback }) => primary.size ? primary : fallback);
-  const needsFallback = tokenViews.some(({ primary }) => primary.size === 0);
+  const useLexicalFastPath = activeVectorizer === lexicalStoryVector;
+  const featureIds = useLexicalFastPath ? new Map() : null;
+  const localPos = useLexicalFastPath ? [] : null;
+  const vectors = new Array(texts.length);
+  const tokenViews = new Array(texts.length);
+  const tokenSets = new Array(texts.length);
+  let needsFallback = false;
+
+  if (useLexicalFastPath) {
+    activeFeatureHashSalt();
+    for (let i = 0; i < texts.length; i++) {
+      const clamped = stripAttributionSuffix(texts[i]).slice(0, MAX_IDENTITY_CHARS);
+      vectors[i] = lexicalClusterVectorFromClamped(clamped, featureIds, localPos);
+      const view = candidateTokenSetsFromClamped(clamped);
+      tokenViews[i] = view;
+      if (view.primary.size > 0) {
+        tokenSets[i] = view.primary;
+      } else {
+        tokenSets[i] = view.fallback;
+        needsFallback = true;
+      }
+    }
+  } else {
+    for (let i = 0; i < texts.length; i++) {
+      vectors[i] = storyVector(texts[i]);
+      const view = candidateTokenSets(texts[i]);
+      tokenViews[i] = view;
+      if (view.primary.size > 0) {
+        tokenSets[i] = view.primary;
+      } else {
+        tokenSets[i] = view.fallback;
+        needsFallback = true;
+      }
+    }
+  }
 
   // Exact-duplicate pre-union (#4924 external review): identical
   // normalized texts union unconditionally BEFORE the candidate scan.
@@ -669,28 +767,122 @@ export function clusterTexts(texts, opts = {}) {
     else union(first, i);
   }
 
-  for (let i = 0; i < texts.length; i++) {
-    if (!vectors[i]) continue;
-    const candidates = new Set();
+  const seenStamp = new Array(texts.length).fill(0);
+  const candidates = [];
+  const collectCandidates = (i) => {
+    const mark = i + 1;
+    candidates.length = 0;
     for (const token of tokenSets[i]) {
       const bucket = invertedIndex.get(token);
       if (!bucket || bucket.length > MAX_CANDIDATE_BUCKET) continue;
-      for (const idx of bucket) {
-        if (idx > i) candidates.add(idx);
+      for (let bIdx = 0; bIdx < bucket.length; bIdx++) {
+        const idx = bucket[bIdx];
+        if (idx > i && seenStamp[idx] !== mark) {
+          seenStamp[idx] = mark;
+          candidates.push(idx);
+        }
       }
     }
     if (tokenViews[i].primary.size === 0) {
       for (const token of tokenViews[i].fallback) {
         const bucket = fallbackIndex.get(token);
         if (!bucket || bucket.length > MAX_CANDIDATE_BUCKET) continue;
-        for (const idx of bucket) {
-          if (idx !== i) candidates.add(idx);
+        for (let bIdx = 0; bIdx < bucket.length; bIdx++) {
+          const idx = bucket[bIdx];
+          if (idx !== i && seenStamp[idx] !== mark) {
+            seenStamp[idx] = mark;
+            candidates.push(idx);
+          }
         }
       }
     }
-    for (const j of candidates) {
-      if (find(i) === find(j)) continue;
-      if (cosineSimilarity(vectors[i], vectors[j]) >= threshold) union(i, j);
+  };
+
+  if (useLexicalFastPath) {
+    const featureCount = featureIds.size;
+    const scratchU = new Array(featureCount).fill(0);
+    const scratchB = new Array(featureCount).fill(0);
+    const minScoreWithoutContainment = STORY_SIMILARITY_THRESHOLD >= threshold
+      ? Math.min(threshold, SAME_PARTIES_SCORE_FLOOR)
+      : threshold;
+    const canContainmentRescue = CONTAINMENT_RESCUE_SCORE >= threshold;
+
+    for (let i = 0; i < texts.length; i++) {
+      const vi = vectors[i];
+      if (!vi) continue;
+      collectCandidates(i);
+      if (candidates.length === 0) continue;
+
+      const iIds = vi.ids;
+      const iU = vi.u;
+      const iB = vi.b;
+      let uScattered = false;
+      let bScattered = false;
+
+      for (let c = 0; c < candidates.length; c++) {
+        const j = candidates[c];
+        const vj = vectors[j];
+        if (!vj || find(i) === find(j)) continue;
+
+        if (!uScattered) {
+          for (let k = 0; k < iIds.length; k++) scratchU[iIds[k]] = iU[k];
+          uScattered = true;
+        }
+
+        const jIds = vj.ids;
+        const jU = vj.u;
+        let uScore = 0;
+        for (let k = 0; k < jIds.length; k++) {
+          uScore += scratchU[jIds[k]] * jU[k];
+        }
+
+        if (uScore < minScoreWithoutContainment) {
+          if (canContainmentRescue && hasContainmentRescue(vi.t, vj.t)) {
+            union(i, j);
+          }
+          continue;
+        }
+
+        if (!bScattered) {
+          for (let k = 0; k < iIds.length; k++) scratchB[iIds[k]] = iB[k];
+          bScattered = true;
+        }
+
+        const jB = vj.b;
+        let bScore = 0;
+        for (let k = 0; k < jIds.length; k++) {
+          bScore += scratchB[jIds[k]] * jB[k];
+        }
+
+        let score = Math.min(uScore, bScore);
+        if (score < CONTAINMENT_RESCUE_SCORE && hasContainmentRescue(vi.t, vj.t)) {
+          score = CONTAINMENT_RESCUE_SCORE;
+        } else if (
+          score < STORY_SIMILARITY_THRESHOLD
+          && score >= SAME_PARTIES_SCORE_FLOOR
+          && sameParties(vi, vj)
+        ) {
+          score = STORY_SIMILARITY_THRESHOLD;
+        }
+        if (score >= threshold) union(i, j);
+      }
+
+      if (uScattered) {
+        for (let k = 0; k < iIds.length; k++) scratchU[iIds[k]] = 0;
+      }
+      if (bScattered) {
+        for (let k = 0; k < iIds.length; k++) scratchB[iIds[k]] = 0;
+      }
+    }
+  } else {
+    for (let i = 0; i < texts.length; i++) {
+      if (!vectors[i]) continue;
+      collectCandidates(i);
+      for (let c = 0; c < candidates.length; c++) {
+        const j = candidates[c];
+        if (find(i) === find(j)) continue;
+        if (cosineSimilarity(vectors[i], vectors[j]) >= threshold) union(i, j);
+      }
     }
   }
 
