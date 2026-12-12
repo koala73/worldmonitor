@@ -250,7 +250,7 @@ export const COUNTRY_VIEW_TOOLS: ToolDef[] = [{
   },
   _listInputProperties: {
     section: { type: 'string', enum: Object.keys(COUNTRY_READERS), description: 'Dataset to read. countrySignals and signalsRaw need a panel_request for the same country as arguments.country_code.' },
-    arguments: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] }, description: `Arguments for the chosen section; unknown keys are rejected and "?" marks an optional key. country_code, countryCode and iso2 take an ISO 3166-1 alpha-2 code such as "DE"; reporter_code and reporting_country a UN M49 code such as "840"; chokepointId and chokepoint_id a registry id such as "hormuz_strait" or "suez"; hs2 an HS chapter such as "27". monthlyTrade covers Malaysia only. vessels returns a global snapshot. Keys per section: ${listedSectionArguments()}` },
+    arguments: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] }, description: `Arguments for the chosen section; unknown keys are rejected and "?" marks an optional key. country_code, countryCode and iso2 take an ISO 3166-1 alpha-2 code such as "DE"; reporter_code and reporting_country a UN M49 code such as "840"; chokepointId and chokepoint_id a registry id such as "hormuz_strait" or "suez"; hs2 an HS chapter such as "27". For food only, countryCode also accepts "WORLD" for global stocks. monthlyTrade covers Malaysia only. vessels returns a global snapshot. Keys per section: ${listedSectionArguments()}` },
   },
   outputSchema: {
     type: 'object',

@@ -427,12 +427,12 @@ export async function runCanary({
       return error ? { error: truncate(error, 200) } : { tool };
     }
     if (!describedSchemas.has(tool.name)) {
-      let failure = 'not read';
+      let failure;
       for (let attempt = 1; attempt <= 2; attempt += 1) {
-        if (budgetSpent()) return { budgetSpent: true };
+        if (budgetSpent()) break;
         await pace();
         // pace() can wait past the budget; no call starts after it.
-        if (budgetSpent()) return { budgetSpent: true };
+        if (budgetSpent()) break;
         const r = await rpc('tools/call', { name: 'describe_tool', arguments: { tool_name: tool.name } });
         const verdict = evaluateCall(r, null);
         const definition = verdict.structuredContent;
@@ -455,7 +455,10 @@ export async function runCanary({
           await sleep(retryDelayMs);
         }
       }
-      if (!describedSchemas.has(tool.name)) return { error: `could not read the outputSchema: ${failure}` };
+      if (!describedSchemas.has(tool.name)) {
+        if (failure === undefined) return { budgetSpent: true };
+        return { error: `could not read the outputSchema: ${failure}` };
+      }
     }
     return { tool: { ...tool, outputSchema: describedSchemas.get(tool.name) } };
   }

@@ -101,6 +101,16 @@ describe('tools/list still lets an agent call every tool', () => {
     }
   });
 
+  it('advertises the WORLD aggregate only for food and retains country-specific calls', () => {
+    const tool = TOOL_REGISTRY.find(t => t.name === 'get_country_brief_section');
+    const doc = TOOL_LIST_RESPONSE.find(t => t.name === tool.name).inputSchema.properties.arguments.description;
+    assert.match(doc, /food[^.;]*countryCode[^.;]*"WORLD"/);
+    for (const countryCode of ['WORLD', 'DE']) {
+      assert.doesNotThrow(() => tool._validateArgs({ section: 'food', arguments: { countryCode } }));
+    }
+    assert.throws(() => tool._validateArgs({ section: 'demographics', arguments: { countryCode: 'WORLD' } }));
+  });
+
   it('states fixed country coverage and omits unusable vessel and flight filters', () => {
     const listed = TOOL_LIST_RESPONSE.find(t => t.name === 'get_country_brief_section');
     const doc = listed.inputSchema.properties.arguments.description;

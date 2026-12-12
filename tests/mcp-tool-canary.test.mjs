@@ -336,6 +336,31 @@ describe('outputSchema read from describe_tool', () => {
     assert.equal(described, 1);
   });
 
+  for (const wait of ['retry delay', 'pacing']) {
+    it(`keeps the first schema failure if the budget expires during ${wait}`, async (t) => {
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000 });
+      const reads = [];
+      const { fetchImpl } = fakeFetch([listed('get_a'), listed('get_b')], null, (name) => {
+        reads.push(name);
+        return { status: 502, body: '' };
+      });
+      const pending = runCanary({ key: 'wm_test', fetchImpl, ...FAST, retryDelayMs: 10, runBudgetMs: 20, minStartGapMs: 30 });
+      // Let the first 502 schedule its retry. Only the pacing case wakes
+      // before the deadline, then waits for a slot beyond it.
+      await new Promise(resolve => setImmediate(resolve));
+      if (wait === 'pacing') {
+        t.mock.timers.tick(10);
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      t.mock.timers.tick(60);
+      const { results } = await pending;
+      assert.deepEqual(reads, ['get_a']);
+      assert.equal(results[0].kind, 'schema_invalid');
+      assert.match(results[0].detail, /HTTP 502/);
+      assert.equal(results[1].kind, 'budget_exhausted');
+    });
+  }
+
   it('fails a tool whose schema describe_tool cannot supply instead of skipping the check', async () => {
     const tools = [listed('get_a')];
     const { fetchImpl } = fakeFetch(tools, () => ({ body: rpcResult(GOOD) }), () => ({ status: 502, body: '' }));
