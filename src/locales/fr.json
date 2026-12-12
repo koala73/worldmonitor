@@ -532,7 +532,8 @@
     "fx": "Taux de change",
     "ukmtoIncidents": "Incidents UKMTO",
     "reservoirLevels": "Niveaux d’eau stratégiques",
-    "gridDisruptionClock": "Horloge des coupures de courant dans les États américains"
+    "gridDisruptionClock": "Horloge des coupures de courant dans les États américains",
+    "ukraineSirens": "Sirènes d'Ukraine"
   },
   "commands": {
     "prefixes": {
@@ -3520,6 +3521,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Impossible d’ouvrir le Générateur de Widget. Rechargez la page et réessayez."
+    },
+    "ukraineSirens": {
+      "checking": "Vérification des alertes aériennes ukrainiennes...",
+      "noAlerts": "Aucune alerte active dans {{total}} régions surveillées",
+      "unavailable": "Flux de sirènes indisponible",
+      "reasonStale": "Le flux amont a un horodatage antérieur à 10 minutes — pas d'affichage du tout-clair.",
+      "reasonFrozen": "Le flux d'alertes amont semble figé (aucune nouvelle alerte active depuis plus de 24 heures).",
+      "reasonOffline": "Impossible d'accéder au flux d'alertes aériennes ukrainiennes.",
+      "activeSirens": "{{count}} sur {{total}} régions en alerte aérienne",
+      "clearing": "levée",
+      "justNow": "à l'instant",
+      "infoTooltip": "<strong>Sirènes d'Ukraine</strong><br>Alertes aériennes ukrainiennes par oblast via Ubilling Aerial Alerts, interrogées toutes les 15 secondes.<br><br>Exclut les alertes permanentes de 2022 (oblast de Louhansk, Sébastopol, Crimée) et conserve les alertes levées pendant 90 secondes pour éviter les scintillements."
     }
   },
   "popups": {
@@ -4912,7 +4925,9 @@
       "orefSirens1": "Alertes missiles et roquettes Israël en temps réel",
       "orefSirens2": "Cartographie des zones de sirène avec classification des menaces",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Alertes aériennes ukrainiennes en temps réel par oblast",
+      "ukraineSirens2": "Flux de Kyiv adapté à l'heure d'été avec garde contre l'obsolescence et les fluxs figés"
     }
   },
   "auth": {

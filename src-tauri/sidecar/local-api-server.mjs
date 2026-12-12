@@ -1624,6 +1624,7 @@ const cloudPreferredExact = new Set([
   '/api/intelligence/v1/get-social-velocity',
   '/api/intelligence/v1/list-cross-source-signals',
   '/api/intelligence/v1/list-gps-interference',
+  '/api/intelligence/v1/list-ukraine-alerts',
   '/api/intelligence/v1/list-market-implications',
   '/api/intelligence/v1/list-material-events',
   '/api/intelligence/v1/list-satellites',

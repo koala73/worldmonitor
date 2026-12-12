@@ -167,6 +167,7 @@ export const DASHBOARD_PANEL_NAMES: Readonly<Record<string, readonly string[]>> 
   "trade-policy": ["Trade Policy"],
   "ucdp-events": ["Armed Conflict Events","UCDP Conflict Events"],
   "ukmto-incidents": ["UKMTO Incidents"],
+  "ukraine-sirens": ["Ukraine Sirens"],
   "unicorns": ["Unicorn Tracker"],
   "us": ["United States"],
   "vcblogs": ["Venture capital insights & essays","VC Insights & Essays"],

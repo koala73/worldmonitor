@@ -528,7 +528,8 @@
     "fx": "外匯匯率",
     "ukmtoIncidents": "UKMTO事件",
     "reservoirLevels": "戰略水位",
-    "gridDisruptionClock": "美國各州電網停電時鐘"
+    "gridDisruptionClock": "美國各州電網停電時鐘",
+    "ukraineSirens": "烏克蘭警報"
   },
   "commands": {
     "prefixes": {
@@ -3462,6 +3463,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "無法開啟小工具生成器。請重新整理頁面後重試。"
+    },
+    "ukraineSirens": {
+      "checking": "檢查烏克蘭防空警報中...",
+      "noAlerts": "{{total}} 個受監控區域無活躍警報",
+      "unavailable": "警報源不可用",
+      "reasonStale": "上游源時間戳超過 10 分鐘 — 不顯示解除警報。",
+      "reasonFrozen": "上游警報源似乎已凍結（超過 24 小時無新警報）。",
+      "reasonOffline": "無法連線烏克蘭防空警報源。",
+      "activeSirens": "{{total}} 個區域中有 {{count}} 個處於防空警報狀態",
+      "clearing": "解除中",
+      "justNow": "剛剛",
+      "infoTooltip": "<strong>烏克蘭警報</strong><br>來自 Ubilling Aerial Alerts 的按州烏克蘭防空警報，每 15 秒輪詢一次。<br><br>不包括 2022 年持續有效警報（盧甘斯克州、塞瓦斯托波爾、克里米亞）和保留 90 秒已解除警報以防止閃爍。"
     }
   },
   "popups": {
@@ -4852,7 +4865,9 @@
       "orefSirens1": "即時以色列導彈和火箭警報",
       "orefSirens2": "警報區域地圖及威脅分類",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "即時按州烏克蘭防空警報",
+      "ukraineSirens2": "支援 DST 的基輔源，具有過期和上游凍結防護"
     }
   },
   "auth": {

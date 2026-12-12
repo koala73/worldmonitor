@@ -528,7 +528,8 @@
     "fx": "Tỷ giá ngoại hối",
     "ukmtoIncidents": "Sự cố UKMTO",
     "reservoirLevels": "Mực nước chiến lược",
-    "gridDisruptionClock": "Đồng hồ theo dõi mất điện tại các bang Hoa Kỳ"
+    "gridDisruptionClock": "Đồng hồ theo dõi mất điện tại các bang Hoa Kỳ",
+    "ukraineSirens": "Báo Động Không Quân Ukraine"
   },
   "commands": {
     "prefixes": {
@@ -3462,6 +3463,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Không thể mở Trình tạo tiện ích. Tải lại trang và thử lại."
+    },
+    "ukraineSirens": {
+      "checking": "Đang kiểm tra cảnh báo không quân Ukraine...",
+      "noAlerts": "Không có cảnh báo hoạt động trên {{total}} vùng được giám sát",
+      "unavailable": "Nguồn cấp báo động không khả dụng",
+      "reasonStale": "Dấu thời gian nguồn cấp hạ nguồn cũ hơn 10 phút — không hiển thị tình trạng an toàn.",
+      "reasonFrozen": "Nguồn cấp cảnh báo hạ nguồn dường như bị đóng băng (không có cảnh báo hoạt động mới trong hơn 24 giờ).",
+      "reasonOffline": "Không thể kết nối với nguồn cấp cảnh báo không quân Ukraine.",
+      "activeSirens": "{{count}} trong {{total}} vùng dưới cảnh báo không quân",
+      "clearing": "đang xóa",
+      "justNow": "vừa xong",
+      "infoTooltip": "<strong>Báo Động Không Quân Ukraine</strong><br>Cảnh báo không quân Ukraine theo từng vùng của Ubilling Aerial Alerts, kiểm tra mỗi 15 giây.<br><br>Loại trừ các cảnh báo đứng liên tục năm 2022 (vùng Luhansk, Sevastopol, Crimea) và giữ các cảnh báo đã xóa trong 90 giây để ngăn chặn chớp nháy."
     }
   },
   "popups": {
@@ -4852,7 +4865,9 @@
       "orefSirens1": "Cảnh báo tên lửa và rocket Israel theo thời gian thực",
       "orefSirens2": "Lập bản đồ vùng còi với phân loại mối đe dọa",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Cảnh báo không quân Ukraine theo từng vùng theo thời gian thực",
+      "ukraineSirens2": "Nguồn cấp Kyiv có hỗ trợ DST với các bảo vệ dấu thời gian cũ và hạ nguồn đóng băng"
     }
   },
   "auth": {

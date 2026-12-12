@@ -528,7 +528,8 @@
     "fx": "外汇汇率",
     "ukmtoIncidents": "UKMTO事件",
     "reservoirLevels": "战略水位",
-    "gridDisruptionClock": "美国各州电网停电时钟"
+    "gridDisruptionClock": "美国各州电网停电时钟",
+    "ukraineSirens": "乌克兰警报"
   },
   "commands": {
     "prefixes": {
@@ -3462,6 +3463,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "无法打开小组件生成器。请刷新页面后重试。"
+    },
+    "ukraineSirens": {
+      "checking": "检查乌克兰防空警报中...",
+      "noAlerts": "{{total}} 个受监控区域无活跃警报",
+      "unavailable": "警报源不可用",
+      "reasonStale": "上游源时间戳超过 10 分钟 — 不显示解除警报。",
+      "reasonFrozen": "上游警报源似乎已冻结（超过 24 小时无新警报）。",
+      "reasonOffline": "无法连接乌克兰防空警报源。",
+      "activeSirens": "{{total}} 个区域中有 {{count}} 个处于防空警报状态",
+      "clearing": "解除中",
+      "justNow": "刚刚",
+      "infoTooltip": "<strong>乌克兰警报</strong><br>来自 Ubilling Aerial Alerts 的按州乌克兰防空警报，每 15 秒轮询一次。<br><br>不包括 2022 年持续有效警报（卢甘斯克州、塞瓦斯托波尔、克里米亚）和保留 90 秒已解除警报以防止闪烁。"
     }
   },
   "popups": {
@@ -4852,7 +4865,9 @@
       "orefSirens1": "实时以色列导弹和火箭警报",
       "orefSirens2": "警报区域地图及威胁分类",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "实时按州乌克兰防空警报",
+      "ukraineSirens2": "支持 DST 的基辅源，具有过期和上游冻结防护"
     }
   },
   "auth": {

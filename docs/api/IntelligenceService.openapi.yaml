@@ -1868,6 +1868,123 @@ paths:
                                 oneOf:
                                     - $ref: '#/components/schemas/Error'
                                     - $ref: '#/components/schemas/GatewayError'
+    /api/intelligence/v1/list-ukraine-alerts:
+        get:
+            tags:
+                - IntelligenceService
+            summary: ListUkraineAlerts
+            description: ListUkraineAlerts returns active per-oblast Ukrainian air-raid alerts seeded from Ubilling, excluding 2022 standing alerts and flagging stale or frozen feeds as unavailable.
+            operationId: ListUkraineAlerts
+            parameters:
+                - name: jmespath
+                  in: query
+                  description: |-
+                    Optional JMESPath expression applied server-side to project or reduce the JSON response before it is returned (mirrors the MCP jmespath argument). Invalid expressions, expressions larger than 1024 UTF-8 bytes, or projections that exceed the 256 KB output cap return HTTP 400 with a {_jmespath_error, original_keys} envelope. Grammar and worked examples: https://www.worldmonitor.app/docs/mcp-jmespath.
+                  required: false
+                  example: "keys(@)"
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: Successful response
+                    content:
+                        application/json:
+                            example:
+                                "alerts":
+                                    - "changedAtMs": 1
+                                      "held": true
+                                      "id": "US"
+                                      "name": "WorldMonitor Analyst"
+                                      "nameUk": "WorldMonitor Analyst"
+                                "available": true
+                                "feedTimestampMs": 1717200000000
+                                "fetchedAtMs": 1
+                                "source": "example"
+                            schema:
+                                $ref: '#/components/schemas/ListUkraineAlertsResponse'
+                "400":
+                    description: Validation error
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/ValidationError'
+                                    - $ref: '#/components/schemas/JmespathProjectionError'
+                "401":
+                    description: Missing or invalid API key.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/UnauthorizedError'
+                "403":
+                    description: API access requires an active subscription (the API key's subscription is inactive or expired).
+                    headers:
+                        X-Billing-Verification:
+                            description: Present when the 403 is a provider-confirmed billing denial; same value as the body `code`.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/ForbiddenError'
+                "429":
+                    description: Rate limit exceeded.
+                    headers:
+                        X-RateLimit-Limit:
+                            description: Maximum requests allowed in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Remaining:
+                            description: Requests remaining in the active rate-limit window.
+                            schema:
+                                type: string
+                        X-RateLimit-Reset:
+                            description: Unix epoch milliseconds when the active rate-limit window resets.
+                            schema:
+                                type: string
+                        Retry-After:
+                            description: Seconds to wait before retrying the request.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/RateLimitError'
+                "503":
+                    description: Service unavailable. Billing-verification responses include code and X-Billing-Verification; other gateway infrastructure failures use the generic GatewayError shape.
+                    headers:
+                        Retry-After:
+                            description: Seconds to wait before retrying (1-60).
+                            schema:
+                                type: string
+                        X-Billing-Verification:
+                            description: Billing-verification state that produced this response (matches the body `code`).
+                            schema:
+                                type: string
+                        X-Validation-Mode:
+                            description: Present with value degraded when user API-key validation is temporarily unavailable.
+                            schema:
+                                type: string
+                        X-RateLimit-Mode:
+                            description: Present with value degraded when a fail-closed rate-limit dependency is unavailable.
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/BillingVerificationError'
+                                    - $ref: '#/components/schemas/GatewayError'
+                default:
+                    description: Gateway or handler error response.
+                    content:
+                        application/json:
+                            schema:
+                                oneOf:
+                                    - $ref: '#/components/schemas/Error'
+                                    - $ref: '#/components/schemas/GatewayError'
     /api/intelligence/v1/list-telegram-feed:
         get:
             tags:
@@ -8680,6 +8797,60 @@ components:
                     format: int64
                     description: 'Unix timestamp in milliseconds for this wave.. Warning: Values > 2^53 may lose precision in JavaScript'
             description: A wave of alerts occurring at the same time.
+        ListUkraineAlertsRequest:
+            type: object
+            description: Request to fetch current Ukrainian per-oblast air-raid alert status.
+        ListUkraineAlertsResponse:
+            type: object
+            properties:
+                available:
+                    type: boolean
+                    description: |-
+                        Whether the upstream siren feed is healthy and fresh. False must be rendered
+                         as unavailable, never as all-clear.
+                unavailableReason:
+                    type: string
+                    description: Machine-readable reason when available is false (e.g. feed_stale, upstream_frozen, cache_empty).
+                alerts:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/UkraineOblastAlert'
+                source:
+                    type: string
+                    description: Upstream source label reported by the aggregator.
+                feedTimestampMs:
+                    type: integer
+                    format: int64
+                    description: 'Unix timestamp in milliseconds of the upstream feed''s own cachedat timestamp.. Warning: Values > 2^53 may lose precision in JavaScript'
+                fetchedAtMs:
+                    type: integer
+                    format: int64
+                    description: 'Unix timestamp in milliseconds when the relay last polled the upstream feed.. Warning: Values > 2^53 may lose precision in JavaScript'
+                totalMonitoredOblasts:
+                    type: integer
+                    format: int32
+                    description: Number of monitored regions (23 non-standing oblasts + Kyiv city = 24).
+            description: Snapshot of active Ukrainian air-raid alerts by oblast.
+        UkraineOblastAlert:
+            type: object
+            properties:
+                id:
+                    type: string
+                    description: Stable region identifier (ISO 3166-2:UA, e.g. "UA-32").
+                name:
+                    type: string
+                    description: English region name (e.g. "Kyiv oblast", "Kyiv").
+                nameUk:
+                    type: string
+                    description: Original Ukrainian region name from the upstream feed.
+                changedAtMs:
+                    type: integer
+                    format: int64
+                    description: 'Unix timestamp in milliseconds when the alert state last changed.. Warning: Values > 2^53 may lose precision in JavaScript'
+                held:
+                    type: boolean
+                    description: True during the 90-second post-clear hold window to prevent flickering.
+            description: A single Ukrainian oblast or Kyiv city air-raid alert.
         ListTelegramFeedRequest:
             type: object
             properties:

@@ -327,6 +327,8 @@ const EXCLUDED_FROM_MCP_PARITY = new Map([
     "deferred-to-future-tool: pure-read but no MCP tool exposes intelligence:gpsjam:v2 yet — bundle into a future expanded-domain tool"],
   ["GET /api/intelligence/v1/list-oref-alerts",
     "deferred-to-future-tool: pure-read but no MCP tool exposes relay:oref:history:v1 yet — bundle into a future expanded-domain tool"],
+  ["GET /api/intelligence/v1/list-ukraine-alerts",
+    "deferred-to-future-tool: pure-read but no MCP tool exposes alerts:ukraine:v1 yet — bundle into a future expanded-domain tool"],
   ["GET /api/intelligence/v1/list-satellites",
     "deferred-to-future-tool: pure-read but no MCP tool exposes intelligence:satellites:tle:v1 yet — bundle into a future expanded-domain tool"],
   ["GET /api/market/v1/get-hyperliquid-flow",

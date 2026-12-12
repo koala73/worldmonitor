@@ -528,7 +528,8 @@
     "fx": "外国為替レート",
     "ukmtoIncidents": "UKMTO事案",
     "reservoirLevels": "戦略的水位",
-    "gridDisruptionClock": "米国各州の停電時計"
+    "gridDisruptionClock": "米国各州の停電時計",
+    "ukraineSirens": "ウクライナ防空警報"
   },
   "commands": {
     "prefixes": {
@@ -3462,6 +3463,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "ウィジェットビルダーを開けませんでした。ページを再読み込みしてもう一度お試しください。"
+    },
+    "ukraineSirens": {
+      "checking": "ウクライナ防空警報を確認中...",
+      "noAlerts": "監視中の{{total}}地域で有効な警報はありません",
+      "unavailable": "防空警報フィードが利用できません",
+      "reasonStale": "アップストリームフィードのタイムスタンプが10分以上前です — 全解除は表示されません。",
+      "reasonFrozen": "アップストリーム警報フィードが応答していません（24時間以上新規警報がありません）。",
+      "reasonOffline": "ウクライナ防空警報フィードに接続できません。",
+      "activeSirens": "{{total}}地域中{{count}}地域が防空警報下",
+      "clearing": "解除中",
+      "justNow": "たった今",
+      "infoTooltip": "<strong>ウクライナ防空警報</strong><br>Ubilling Aerial Alertsによる州別ウクライナ防空警報（15秒ごとにポーリング）。<br><br>2022年の常時発令警報（ルハンシク州、セバストポリ、クリミア）を除外し、解除された警報を90秒間保持してちらつきを防止します。"
     }
   },
   "popups": {
@@ -4852,7 +4865,9 @@
       "orefSirens1": "イスラエルのミサイル・ロケット警報をリアルタイム配信",
       "orefSirens2": "サイレンゾーンマッピングと脅威分類",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "リアルタイム州別ウクライナ防空警報",
+      "ukraineSirens2": "DST対応キーウ向けフィード（鮮度確認・アップストリーム凍結対策付き）"
     }
   },
   "auth": {

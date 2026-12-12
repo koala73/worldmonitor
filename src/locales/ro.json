@@ -532,7 +532,8 @@
     "fx": "Cursuri de schimb valutar",
     "ukmtoIncidents": "Incidente UKMTO",
     "reservoirLevels": "Niveluri strategice ale apei",
-    "gridDisruptionClock": "Cronometrul întreruperilor de curent în statele SUA"
+    "gridDisruptionClock": "Cronometrul întreruperilor de curent în statele SUA",
+    "ukraineSirens": "Sirene Ucraina"
   },
   "commands": {
     "prefixes": {
@@ -3520,6 +3521,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Constructorul de Widget nu a putut fi deschis. Reîncărcați pagina și încercați din nou."
+    },
+    "ukraineSirens": {
+      "checking": "Se verifică alertele de raid aerian din Ucraina...",
+      "noAlerts": "Nicio alertă activă în {{total}} regiuni monitorizate",
+      "unavailable": "Feed sirene indisponibil",
+      "reasonStale": "Timestamp-ul feed-ului upstream este mai vechi de 10 minute — nu se afișează stare de siguranță.",
+      "reasonFrozen": "Feed-ul de alerte upstream pare înghețat (nicio alertă nouă activă în ultimele 24 de ore).",
+      "reasonOffline": "Imposibil de accesat feed-ul de alerte de raid aerian din Ucraina.",
+      "activeSirens": "{{count}} din {{total}} regiuni sub alertă de raid aerian",
+      "clearing": "se anulează",
+      "justNow": "acum",
+      "infoTooltip": "<strong>Sirene Ucraina</strong><br>Alerte de raid aerian per-județ din Ucraina via Ubilling Aerial Alerts, monitorizate la fiecare 15 secunde.<br><br>Exclud alertele permanente din 2022 (județul Luhansk, Sevastopol, Crimeea) și mențin alertele anulate timp de 90 de secunde pentru a preveni oscilații."
     }
   },
   "popups": {
@@ -4912,7 +4925,9 @@
       "orefSirens1": "Alerte în timp real pentru rachete și rachete Israel",
       "orefSirens2": "Hartă zonelor de sirenă cu clasificare amenințărilor",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Alerte de raid aerian per-județ din Ucraina în timp real",
+      "ukraineSirens2": "Feed Kyiv conștient de DST cu garduri anti-stare-veche și anti-upstream-înghețat"
     }
   },
   "auth": {

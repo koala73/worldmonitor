@@ -68,6 +68,12 @@ The dashboard monitors Israel's Home Front Command (Pikud HaOref) alert system f
 
 **CII integration**: Active OREF alerts boost Israel's CII conflict component by up to 50 points (`25 + min(25, alertCount × 5)`). Rolling 24-hour history adds a secondary boost: 3–9 alerts in the window contribute +5, 10+ contribute +10 to the blended score. This means a sustained multi-wave rocket barrage drives Israel's CII significantly higher than a single isolated alert.
 
+### Ukraine Air-Raid Alerts Integration
+
+The dashboard monitors per-oblast Ukrainian air-raid sirens via the opt-in **Ukraine Sirens** panel (`ukraine-sirens`, disabled by default, mirroring Israel Sirens) and surfaces active oblast counts in Ukraine's Country Brief.
+
+**Data flow**: The Railway relay (`scripts/ais-relay.cjs`) polls the Ubilling Aerial Alerts JSON aggregator (`https://ubilling.net.ua/aerialalerts/`) every 15 seconds and persists normalized state to Redis (`alerts:ukraine:v1`) with companion freshness metadata (`seed-meta:alerts:ukraine`). Kyiv local timestamps (`YYYY-MM-DD HH:MM:SS`) are converted to UTC using the `Europe/Kyiv` IANA timezone (DST-aware). Continuous standing alerts from 2022 (Luhansk oblast, Sevastopol, and Crimea) are excluded by name, leaving 24 monitored regions (23 oblasts plus Kyiv city). Cleared alerts are held for 90 seconds to prevent flickering when an alert flaps. If the feed timestamp is older than 10 minutes or the newest active alert is older than 24 hours (frozen upstream), the feed is marked unavailable rather than all-clear.
+
 ### Protest and Unrest Events
 
 worldmonitor.app holds no ACLED data: it has no ACLED credentials or licence. Its unrest feed is GDELT alone.

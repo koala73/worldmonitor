@@ -1700,6 +1700,8 @@ export interface CountryBriefSignals {
   conflictEvents: number;
   activeStrikes: number;
   orefSirens: number;
+  /** Active Ukrainian oblast sirens for UA; null when UA siren feed is unavailable. */
+  ukraineSirens?: number | null;
   orefHistory24h: number;
   aviationDisruptions: number;
   travelAdvisories: number;

@@ -111,7 +111,8 @@
     "fx": "Taxas de câmbio",
     "ukmtoIncidents": "Incidentes UKMTO",
     "reservoirLevels": "Níveis de água estratégicos",
-    "gridDisruptionClock": "Relógio de interrupções de energia nos estados dos EUA"
+    "gridDisruptionClock": "Relógio de interrupções de energia nos estados dos EUA",
+    "ukraineSirens": "Sirenes da Ucrânia"
   },
   "commands": {
     "prefixes": {
@@ -3099,6 +3100,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Não foi possível abrir o Construtor de Widget. Recarregue a página e tente novamente."
+    },
+    "ukraineSirens": {
+      "checking": "Verificando alertas de ataque aéreo da Ucrânia...",
+      "noAlerts": "Sem alertas ativos em {{total}} regiões monitoradas",
+      "unavailable": "Feed de sirenes indisponível",
+      "reasonStale": "Timestamp do feed upstream é anterior a 10 minutos — não exibindo sinal de tudo seguro.",
+      "reasonFrozen": "Feed de alertas upstream parece congelado (sem novos alertas ativos há mais de 24 horas).",
+      "reasonOffline": "Não foi possível acessar o feed de alertas de ataque aéreo da Ucrânia.",
+      "activeSirens": "{{count}} de {{total}} regiões sob alerta de ataque aéreo",
+      "clearing": "limpando",
+      "justNow": "agora mesmo",
+      "infoTooltip": "<strong>Sirenes da Ucrânia</strong><br>Alertas de ataque aéreo ucraniano por oblast via Ubilling Aerial Alerts, consultados a cada 15 segundos.<br><br>Exclui alertas permanentes contínuos de 2022 (oblast de Luhansk, Sebastópol, Crimeia) e mantém alertas limpados por 90 segundos para evitar oscilações."
     }
   },
   "popups": {
@@ -4912,7 +4925,9 @@
       "orefSirens1": "Alertas em tempo real de mísseis e foguetes de Israel",
       "orefSirens2": "Mapeamento de zona de sirene com classificação de ameaça",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Alertas de ataque aéreo em tempo real por oblast da Ucrânia",
+      "ukraineSirens2": "Feed de Kyiv com suporte a DST e proteção contra staleness e upstream congelado"
     }
   },
   "auth": {

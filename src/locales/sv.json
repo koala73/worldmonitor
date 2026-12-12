@@ -111,7 +111,8 @@
     "fx": "Valutakurser",
     "ukmtoIncidents": "UKMTO-incidenter",
     "reservoirLevels": "Strategiska vattennivåer",
-    "gridDisruptionClock": "Klocka för elavbrott i USA:s delstater"
+    "gridDisruptionClock": "Klocka för elavbrott i USA:s delstater",
+    "ukraineSirens": "Ukraine-sirener"
   },
   "commands": {
     "prefixes": {
@@ -3072,6 +3073,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "Det gick inte att öppna Widgetbyggaren. Ladda om sidan och försök igen."
+    },
+    "ukraineSirens": {
+      "checking": "Kontrollerar Ukrainas luftvarningsalarm...",
+      "noAlerts": "Inga aktiva alarm i {{total}} övervakade regioner",
+      "unavailable": "Sirené matning otillgänglig",
+      "reasonStale": "Uppströmmatningens tidsstämpel är äldre än 10 minuter — visar inte all-clear.",
+      "reasonFrozen": "Uppströms alarmmating verkar frusen (inga nya aktiva alarm på över 24 timmar).",
+      "reasonOffline": "Kan inte nå Ukrainas luftvarningsalarmmatning.",
+      "activeSirens": "{{count}} av {{total}} regioner under luftvarningsalarm",
+      "clearing": "avlysning",
+      "justNow": "just nu",
+      "infoTooltip": "<strong>Ukraine Sirener</strong><br>Ukrainska luftvarningsalarm per oblast via Ubilling Aerial Alerts, kontrollade var 15:e sekund.<br><br>Utesluter kontinuerliga standing alerts från 2022 (Luhansk oblast, Sevastopol, Krim) och behåller avklarade alarm i 90 sekunder för att förhindra flimmer."
     }
   },
   "popups": {
@@ -4882,7 +4895,9 @@
       "orefSirens1": "Varningar om missiler och raketer från Israel i realtid",
       "orefSirens2": "Sirenzoner med hotklassificering",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Realtidsvarningar för ukrainska luftvarningsalarm per oblast",
+      "ukraineSirens2": "DST-medveten Kyiv-matning med staleness & frozen-upstream-skydd"
     }
   },
   "auth": {

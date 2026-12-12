@@ -95,6 +95,7 @@ COPY scripts/lib/publisher-link-relay-gate.cjs ./scripts/lib/publisher-link-rela
 COPY scripts/lib/classify-digest-request.cjs ./scripts/lib/classify-digest-request.cjs
 COPY scripts/lib/news-digest-warm.cjs ./scripts/lib/news-digest-warm.cjs
 COPY scripts/lib/saudi-civil-defense-alerts.cjs ./scripts/lib/saudi-civil-defense-alerts.cjs
+COPY scripts/lib/ukraine-alerts.cjs ./scripts/lib/ukraine-alerts.cjs
 COPY scripts/lib/chokepoint-disruption-alerts.cjs ./scripts/lib/chokepoint-disruption-alerts.cjs
 COPY scripts/lib/notification-publish-policy.cjs ./scripts/lib/notification-publish-policy.cjs
 COPY scripts/lib/shipping-stress.cjs ./scripts/lib/shipping-stress.cjs

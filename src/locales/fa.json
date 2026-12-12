@@ -599,7 +599,8 @@
     "fx": "نرخ تبادل ارز",
     "ukmtoIncidents": "رویدادهای UKMTO",
     "reservoirLevels": "سطح آب راهبردی",
-    "gridDisruptionClock": "زمان‌سنج قطعی برق در ایالت‌های آمریکا"
+    "gridDisruptionClock": "زمان‌سنج قطعی برق در ایالت‌های آمریکا",
+    "ukraineSirens": "آژیر هوای اوکراین"
   },
   "commands": {
     "prefixes": {
@@ -3560,6 +3561,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "باز کردن سازنده ویجت ممکن نشد. صفحه را دوباره بارگذاری کرده و دوباره تلاش کنید."
+    },
+    "ukraineSirens": {
+      "checking": "درحال بررسی هشدارهای هوای اوکراین...",
+      "noAlerts": "هیچ هشدار فعالی در {{total}} منطقه تحت نظارت نیست",
+      "unavailable": "خوراک آژیر در دسترس نیست",
+      "reasonStale": "زمان‌مهر خوراک بالادستی بیش از ۱۰ دقیقه قدیمی است — وضعیت امن نشان داده نمی‌شود.",
+      "reasonFrozen": "خوراک هشدار بالادستی به نظر متوقف شده است (بدون هشدار فعال جدید در بیش از ۲۴ ساعت).",
+      "reasonOffline": "امکان دسترسی به خوراک هشدارهای هوای اوکراین وجود ندارد.",
+      "activeSirens": "{{count}} از {{total}} منطقه تحت هشدار هوای",
+      "clearing": "پاک‌سازی",
+      "justNow": "همین الآن",
+      "infoTooltip": "<strong>آژیر هوای اوکراین</strong><br>هشدارهای هوای اوکراین به تفکیک استان از طریق Ubilling Aerial Alerts، هر ۱۵ ثانیه به‌روزرسانی می‌شود.<br><br>شامل هشدارهای ثابت سال ۲۰۲۲ نمی‌شود (استان لوهانسک، سواستوپل، کریمه) و هشدارهای پاک‌شده را برای ۹۰ ثانیه نگه می‌دارد تا از چشمک‌زنی جلوگیری شود."
     }
   },
   "popups": {
@@ -4876,7 +4889,9 @@
       "orefSirens1": "هشدارهای لحظه‌ای موشک و راکت اسرائیل",
       "orefSirens2": "نقشه‌برداری مناطق آژیر با طبقه‌بندی تهدید",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "هشدارهای هوای بلادرنگ اوکراین به تفکیک استان",
+      "ukraineSirens2": "خوراک Kyiv با آگاهی DST و محافظت‌های قدیمی و متوقف‌شدگی"
     }
   },
   "contextMenu": {
