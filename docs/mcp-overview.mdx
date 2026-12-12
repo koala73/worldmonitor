@@ -248,13 +248,18 @@ Exceeding any limit returns HTTP `429` with a `Retry-After` header.
 
 ## Client setup
 
-Claude, Cursor and VS Code connect in one click: the [MCP Quickstart](/mcp-quickstart#connect-in-one-click) has buttons that open each app with World Monitor filled in, plus one-line commands for Claude Code, Codex and Gemini CLI. Signed-in users find the same buttons in the dashboard under **Settings → AI Agents**.
+The [MCP Quickstart](/mcp-quickstart#connect-in-one-click) links to the Claude Directory and installers for Cursor and VS Code. It also includes one-line commands for Claude Code, Codex and Gemini CLI. Signed-in users can set up a custom connection under **Settings → AI Agents** in the dashboard.
 
 Step-by-step setup with screenshots for Claude, ChatGPT, Codex, Claude Code and Cursor is in the [MCP Quickstart](/mcp-quickstart).
 
 ### Claude (desktop app, claude.ai, mobile)
 
-The Claude Directory connection uses `/mcp/claude` on `worldmonitor.app`. It includes news summaries and market quotes. It cannot start a checkout or record agreement to purchase terms through a tool. The instructions below describe a separate custom connection.
+The Claude Directory offers two ways to use World Monitor. Choose one.
+
+- The [World Monitor MCP connector](https://claude.ai/directory/world-monitor) uses `/mcp/claude` on `worldmonitor.app`. It provides tools and prompts for tasks such as news summaries and market quotes. It cannot start checkout or record agreement to purchase terms through a tool.
+- The [World Monitor plugin](https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory) includes the standard `/mcp` connection and skills for guided workflows. For example, `chokepoint-check` guides Claude through a shipping disruption report with sources and observation times.
+
+For a custom connection without either directory listing, follow the steps below.
 
 On Claude's newer layout, **Customize** is named **Plugins** in the sidebar and connectors are listed on that page; Anthropic has not published its steps for adding a custom connector there. On the older layout, add via **Customize → Connectors → + Add → Add custom connector**:
 

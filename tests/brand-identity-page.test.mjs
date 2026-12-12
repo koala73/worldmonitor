@@ -177,12 +177,14 @@ describe('Organization JSON-LD NAP alignment', () => {
     );
   });
 
-  it('names the product review listings on every SoftwareApplication node', () => {
-    // G2, Capterra, GetApp, Software Advice, AlternativeTo, Product Hunt,
-    // SourceForge and Slashdot list the product, so the #software node claims them on each page that
-    // declares it, and the brand page lists the same URLs. Trustpilot reviews
-    // the company and stays on the Organization node only.
+  it('names the product review and directory listings on every SoftwareApplication node', () => {
+    // Product listings belong to #software. Trustpilot reviews the company.
+    const claudeListings = [
+      'https://claude.ai/directory/world-monitor',
+      'https://claude.ai/plugins/id/5c3272eb-b95f-45f5-ae17-8bfe98582990%40anthropic-plugin-directory',
+    ];
     const listings = [
+      ...claudeListings,
       'https://www.g2.com/products/world-monitor/reviews',
       'https://www.capterra.com/p/10304558/World-Monitor/',
       'https://www.getapp.com/all-software/a/world-monitor/',
@@ -199,7 +201,7 @@ describe('Organization JSON-LD NAP alignment', () => {
         .filter((block) => block['@type'] === 'SoftwareApplication');
       assert.equal(apps.length, 1, `${file} must declare one SoftwareApplication node`);
       for (const listing of listings) {
-        assert.ok(apps[0].sameAs.includes(listing), `${file} SoftwareApplication sameAs must include ${listing}`);
+        assert.equal(apps[0].sameAs.filter(url => url === listing).length, 1, `${file} must list ${listing} exactly once`);
       }
       assert.ok(
         !apps[0].sameAs.includes('https://www.trustpilot.com/review/worldmonitor.app'),
@@ -208,6 +210,12 @@ describe('Organization JSON-LD NAP alignment', () => {
     }
     for (const listing of listings) {
       assert.ok(brand.includes(listing), `world-monitor.md must list ${listing}`);
+    }
+    for (const path of ['docs/mcp-quickstart.mdx', 'docs/zh/mcp-quickstart.mdx', 'docs/mcp-overview.mdx', 'docs/zh/mcp-overview.mdx']) {
+      const doc = read(path);
+      for (const url of claudeListings) {
+        assert.ok(doc.includes(`](${url})`), `${path} must link to ${url}`);
+      }
     }
   });
 
