@@ -5,12 +5,21 @@ import { readFileSync } from 'node:fs';
 import { __testing__ } from '../api/health.js';
 
 const sources = JSON.parse(readFileSync(new URL('../scripts/shared/food-price-sources.json', import.meta.url), 'utf8'));
+const liveSources = sources.filter(source => !source.parkedIssue);
+const parkedSources = sources.filter(source => source.parkedIssue);
 const healthName = id => `foodPrices${id[0].toUpperCase()}${id.slice(1)}`;
 
 test('food-price health probes the cache GetFoodPrices reads, with metadata only for freshness', () => {
   const { classifyKey, SEED_META, STANDALONE_KEYS, ACTIVATION_MARKERS } = __testing__;
   const now = Date.parse('2026-11-01T12:00:00Z');
-  for (const { id } of sources) {
+  assert.deepEqual(parkedSources.map(source => [source.id, source.parkedIssue]), [['tcb', 12290]]);
+  for (const { id } of parkedSources) {
+    const name = healthName(id);
+    assert.equal(STANDALONE_KEYS[name], undefined, `${name} is parked and must not alarm`);
+    assert.equal(SEED_META[name], undefined, `${name} is parked and must not alarm`);
+    assert.equal(ACTIVATION_MARKERS[name], undefined, `${name} is parked and must not alarm`);
+  }
+  for (const { id } of liveSources) {
     const name = healthName(id);
     const key = STANDALONE_KEYS[name];
     assert.equal(key, `economic:food-prices:${id}:v1`, name);

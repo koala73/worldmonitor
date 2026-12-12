@@ -1235,7 +1235,6 @@
       "scripts/seed-food-prices-sniim.mjs",
       "scripts/seed-food-prices-statkz.mjs",
       "scripts/seed-food-prices-statuz.mjs",
-      "scripts/seed-food-prices-tcb.mjs",
       "scripts/seed-food-prices-ucda.mjs",
       "scripts/seed-imf-macro.mjs",
       "scripts/seed-national-debt.mjs",
