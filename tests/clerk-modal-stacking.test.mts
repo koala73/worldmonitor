@@ -50,8 +50,12 @@ function walk(dir: string, out: string[] = []): string[] {
  */
 function zIndexValues(line: string): number[] {
   const values: number[] = [];
-  for (const match of line.matchAll(/z-?index/gi)) {
-    const rest = line.slice((match.index ?? 0) + match[0].length);
+  // Comments document layers; they don't set them. A JSDoc continuation line
+  // (` * ...`) is all comment; `//` after `:` is a URL, not a comment.
+  if (/^\s*\*(?!.*\{)/.test(line)) return values;
+  const code = line.replace(/\/\*.*?(\*\/|$)/g, ' ').replace(/(^|[^:])\/\/.*$/, '$1');
+  for (const match of code.matchAll(/z-?index/gi)) {
+    const rest = code.slice((match.index ?? 0) + match[0].length);
     const statement = rest.split(/[;}]|z-?index/i)[0] ?? '';
     for (const n of statement.matchAll(/(?<![\w.#-])\d+(?![\w.%])/g)) values.push(Number(n[0]));
   }
@@ -100,6 +104,14 @@ describe('z-index scanner', () => {
       'every branch of a conditional assignment',
     );
     assert.deepEqual(zIndexValues("el.style.setProperty('z-index', '20000');"), [20000], 'setProperty');
+    assert.deepEqual(
+      zIndexValues("    zIndex: '9990', // above the dashboard, below modal overlays (9999+)"),
+      [9990],
+      'trailing line comment',
+    );
+    assert.deepEqual(zIndexValues('  z-index: 50 /* under the 11000 tooltips */;'), [50], 'block comment');
+    assert.deepEqual(zIndexValues('/* z-index 11000 belongs to Clerk */'), [], 'comment-only line');
+    assert.deepEqual(zIndexValues('   * z-index 11000 is the Clerk dropdown'), [], 'JSDoc continuation line');
   });
 });
 
