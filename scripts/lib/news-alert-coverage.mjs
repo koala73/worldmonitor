@@ -281,37 +281,41 @@ export function compoundClauses(title) {
 // towers; Gaza strikes kill 10", 2026-12-12), it made both votes call the
 // roundup new, because the judge's prompt lists a new threat as a development,
 // and the repeated toll paged every subscriber again (#12376). The judge is
-// not shown such a clause. Only a clause that opens with its subject and the
-// verb is dropped, and only when it says nothing else. Each of these keeps the
-// clause: an event before the verb, as a verb or a noun and on either side of
-// a rubric's colon ("Houthis strike Jeddah port and threaten Riyadh", "Riyadh
-// hit by drone attack: Houthis warn of more strikes", "Explosion at Jeddah
-// port threatens oil exports"), a second statement after it ("... as tanker burns", "... then
-// fires missiles"), and an "and" that adds anything but another named target
-// ("... and closes Strait of Hormuz", "... and Russia withdraws ambassador").
-// A Title Case headline cannot tell a target from a verb, so there any "and"
-// keeps the clause.
-const THREAT_CLAUSE = /^((?:[^:]{1,40}:\s+)?(?:[\p{L}\p{N}.'’-]+\s+){1,5}?)(threaten(?:s|ed)?|vow(?:s|ed)?|warn(?:s|ed)?)\s+(\S.*)$/iu;
-const CLAUSE_EVENT_WORD = /\b(?:kill(?:s|ed)?|dead|die(?:s|d)?|strikes?|struck|hits?|attack(?:s|ed)?|bomb(?:s|ed)?|shell(?:s|ed)?|fire(?:s|d)?|launch(?:es|ed)?|down(?:s|ed)?|shoot(?:s)?|shot|seize(?:s|d)?|sinks?|sank|sunk|intercept(?:s|ed)?|destroy(?:s|ed)?|close(?:s|d)?|invade(?:s|d)?|crash(?:es|ed)?|explod(?:es|ed)|target(?:s|ed)?|raid(?:s|ed)?|blasts?|explosions?|wound(?:s|ed)|injur(?:es|ed)|deaths?|missiles?|rockets?|drones?|gunfire|barrage|shelling|bombings?|airstrikes?)\b/i;
-const SECOND_STATEMENT = /[,:]|\b(?:as|after|while|amid|following|when|but|then|before)\b/i;
-const CLAUSE_FOLLOW_UP_VERB = /\b(?:retaliat|withdr[ae]w|expel|declar|collaps|resign|mobili[sz]|evacuat|suspend|recall|deploy|impos|announc|order|reject|agree|refus|surrender)\p{L}*/iu;
-const NAME_WORD = /^[\p{Lu}\p{N}]/u;
-const TARGET_CONNECTOR = /^(?:of|the|in|on|at|near|off)$/i;
-
-// "Riyadh towers", "Israeli ships in Red Sea": a name, with at most one common
-// noun and no verb this file knows.
-function namesAnotherTarget(phrase) {
-  const words = phrase.trim().split(/\s+/);
-  if (words.length > 6 || !NAME_WORD.test(words[0])) return false;
-  if (CLAUSE_EVENT_WORD.test(phrase) || CLAUSE_FOLLOW_UP_VERB.test(phrase)) return false;
-  return words.filter(word => !NAME_WORD.test(word) && !TARGET_CONNECTOR.test(word)).length <= 1;
-}
+// not shown such a clause.
+//
+// A wrongly dropped clause can hide news, so the clause must fit a closed
+// grammar and anything else stays in front of the judge: an actor (names and
+// role words, after an optional rubric), the verb in lower case, and one of
+// the THREAT_OBJECT forms. That keeps a clause whose rubric or subject is a
+// development ("Riyadh hit by drone attack: Houthis warn ...", "New US
+// sanctions threaten Iran oil exports"), one that says a second thing ("...
+// as tanker burns", "... and closes Strait of Hormuz", "... and NATO invokes
+// Article 5"), a warning that reports something done ("Kremlin warns NATO
+// troops entered Ukraine"), and every Title Case headline, where a name, a
+// noun and a verb look alike.
+const NAME = String.raw`[\p{Lu}\p{N}][\p{L}\p{N}.'’-]*`;
+const ACTOR_WORD = String.raw`(?:${NAME}|commander|minister|leader|president|chief|spokes(?:man|woman|person)|officials?|general|army|military|forces|government|militia|rebels|group|coalition|ministry|guards?|navy|premier|envoy|ambassador|foreign|defen[cs]e|prime|supreme|deputy|senior|top)`;
+const TARGET_NOUN = String.raw`(?:towers?|ports?|airports?|ships|shipping|vessels|tankers|bases|cities|capital|embass(?:y|ies)|facilities|sites|plants|refineries|fields|forces|troops|interests|allies|targets|infrastructure|territory|border|coast|waters|airspace|pipelines|cables)`;
+const TARGET = String.raw`${NAME}(?:\s+${NAME}){0,3}(?:\s+${TARGET_NOUN})?(?:\s+(?:in|on|at|near|off|of)\s+(?:the\s+)?${NAME}(?:\s+${NAME}){0,2})?`;
+const PLAIN_WORDS = String.raw`(?:\s+[\p{L}\p{N}.'’-]+)`;
+const THREAT_CLAUSE = new RegExp(String.raw`^((?:[^:]{1,40}:\s+)?${ACTOR_WORD}(?:\s+${ACTOR_WORD}){0,3})\s+(?:threaten(?:s|ed)?|vow(?:s|ed)?|warn(?:s|ed)?)\s+(\S.*)$`, 'u');
+const THREAT_OBJECT = [
+  // Who is threatened: "Jeddah port and Riyadh towers", "US and Israeli ships in Red Sea".
+  new RegExp(String.raw`^${TARGET}(?:\s+and\s+${TARGET})*$`, 'u'),
+  // Not yet done, by grammar: "to close Hormuz again", "of strikes on Hodeidah port".
+  new RegExp(String.raw`^(?:to\s+\p{Ll}+${PLAIN_WORDS}{0,6}|of${PLAIN_WORDS}{1,6})$`, 'u'),
+  // "revenge on US bases", "strikes on Riyadh", "more attacks".
+  new RegExp(String.raw`^(?:(?:more|new|further|fresh)\s+)?(?:strikes?|attacks?|retaliation|revenge|retribution|vengeance|reprisals?|response|war|action|force|escalation|consequences)(?:\s+(?:on|against|for|over|to)${PLAIN_WORDS}{1,6})?$`, 'u'),
+];
+// An event or development named in the rubric or the subject.
+const CLAUSE_EVENT_WORD = /\b(?:kill(?:s|ed)?|dead|die(?:s|d)?|strikes?|struck|hits?|attack(?:s|ed)?|bomb(?:s|ed)?|shell(?:s|ed)?|fire(?:s|d)?|launch(?:es|ed)?|down(?:s|ed)?|shoot(?:s)?|shot|seize(?:s|d)?|sinks?|sank|sunk|intercept(?:s|ed)?|destroy(?:s|ed)?|close(?:s|d)?|invade(?:s|d)?|crash(?:es|ed)?|explod(?:es|ed)|target(?:s|ed)?|raid(?:s|ed)?|blasts?|explosions?|wound(?:s|ed)|injur(?:es|ed)|deaths?|missiles?|rockets?|drones?|gunfire|barrage|shelling|bombings?|airstrikes?|sanctions?|blockades?|embargo|ceasefire|truce|collapses?|siege|offensive|coup|crisis|outbreak|shortages?|escalation|closures?|shutdown|flood(?:s|ing)?|storms?|quake|earthquake|eruption|cyclone|hurricane|typhoon|famine|drought|tariffs?)\b/i;
+const SECOND_STATEMENT = /\b(?:and|as|after|while|amid|following|when|but|then|before|until|because)\b/i;
 
 function isThreatOnlyClause(clause) {
   const threat = THREAT_CLAUSE.exec(clause);
-  if (!threat || CLAUSE_EVENT_WORD.test(threat[1]) || SECOND_STATEMENT.test(threat[3])) return false;
-  const added = threat[3].split(/\s+and\s+/i).slice(1);
-  return !added.length || (!NAME_WORD.test(threat[2]) && added.every(namesAnotherTarget));
+  if (!threat || CLAUSE_EVENT_WORD.test(threat[1])) return false;
+  const [targets, ...unrealised] = THREAT_OBJECT;
+  return targets.test(threat[2]) || (!SECOND_STATEMENT.test(threat[2]) && unrealised.some(form => form.test(threat[2])));
 }
 
 /**

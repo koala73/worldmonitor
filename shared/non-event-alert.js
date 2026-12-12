@@ -115,8 +115,10 @@ const EVENT_CLAUSE_VERB_RE =
 // model sometimes answers critical. The repeat check skips an updated figure
 // only when the first report was alerted, so an update on a strike that never
 // alerted paged everyone (#12375). Only a headline that opens with the toll
-// and ends its claim at the count is matched: after the count come only a
-// place, injury counts, an attribution and the outlet. Ten or more, a count
+// and ends its claim at the count is matched: before the toll only a format
+// label ("Update:"), no new attack named in it ("from new strike on ..."),
+// and after the count only a place, injury counts, an attribution and the
+// outlet. Ten or more, a count
 // that starts a larger number ("9,000", "two dozen") and any other tail
 // ("rises to nine as second wave of drones hits port", "rises to two as
 // ceasefire collapses") are left to the classifier: a missed cap costs one
@@ -125,9 +127,14 @@ const EVENT_CLAUSE_VERB_RE =
 // and a toll of 11 can be the alert; this rule takes only the counts under
 // ten. The strike's own report ("Israeli strike kills two in Gaza tents") is
 // not a toll update and is not matched.
-const SMALL_TOLL_UPDATE_RE =
-  /^\s*["'“‘[(]*(?:[^:;,]{1,40}:\s+)?(?:[\p{L}’'-]+\s+){0,3}toll\b[^;:]{0,140}?\b(?:(?:rises|rose|climbs|climbed|jumps|jumped|increases|increased|grows|grew)\s+to|reaches|reached)\s+(?:[1-9]|one|two|three|four|five|six|seven|eight|nine)\b(?![\d-]|[,.]\d|\s+(?:dozen|hundred|thousand|million)\b)(.*)$/iu;
-const TOLL_TAIL_NEW_EVENT_RE = /;|\b(?:new|fresh|another|second|third|latest|again)\b/i;
+const TOLL_HEAD_RE =
+  /^\s*["'“‘[(]*(?:(?:update[sd]?|breaking|latest|developing|just in)\s*:\s+)?((?:[\p{L}’'-]+\s+){0,3})toll\b/iu;
+const TOLL_FIGURE_RE =
+  /\b(?:(?:rises|rose|climbs|climbed|jumps|jumped|increases|increased|grows|grew)\s+to|reaches|reached)\s+/i;
+const TOLL_SMALL_COUNT_RE =
+  /^(?:[1-9]|one|two|three|four|five|six|seven|eight|nine)\b(?![\d-]|[,.]\d|\s+(?:dozen|hundred|thousand|million)\b)/i;
+const TOLL_MAX_SUBJECT_CHARS = 140;
+const TOLL_NEW_EVENT_RE = /;|\b(?:new|fresh|another|second|third|latest|again)\b/i;
 const TOLL_SPEAKER_RE = /^[\p{Lu}][\p{L}.'’]*$/u;
 const TOLL_PLACE_RE = /^\s+(?:in|at|near)\s+[\p{Lu}][\p{L}.'’-]*(?:\s+[\p{Lu}][\p{L}.'’-]*){0,2}(?=\s*(?:,|$))/u;
 const TOLL_INJURY_RE =
@@ -143,7 +150,7 @@ function isTollFollowUpTail(tail, publisher) {
     if (!isConfirmedPublisherCredit(name, publisher) && !TOLL_SPEAKER_RE.test(name)) return false;
     rest = rest.slice(0, credit.index);
   }
-  if (TOLL_TAIL_NEW_EVENT_RE.test(rest) || EVENT_CLAUSE_VERB_RE.test(rest) || LIVE_EVENT_CONTEXT_RE.test(rest)) return false;
+  if (TOLL_NEW_EVENT_RE.test(rest) || EVENT_CLAUSE_VERB_RE.test(rest) || LIVE_EVENT_CONTEXT_RE.test(rest)) return false;
   if (credit && LIVE_EVENT_CONTEXT_RE.test(credit[1])) return false;
   rest = rest.replace(TOLL_PLACE_RE, '');
   if (rest.trim() && !/^\s*,/.test(rest)) return false;
@@ -152,8 +159,18 @@ function isTollFollowUpTail(tail, publisher) {
 }
 
 function isSmallTollUpdate(text, publisher) {
-  const update = SMALL_TOLL_UPDATE_RE.exec(text);
-  return Boolean(update) && isTollFollowUpTail(update[1], publisher);
+  const head = TOLL_HEAD_RE.exec(text);
+  if (!head || TOLL_NEW_EVENT_RE.test(head[1])) return false;
+  const rest = text.slice(head[0].length);
+  // The opening toll's own figure: a later, smaller one ("rises to 12, injury
+  // toll climbs to nine") does not decide.
+  const figure = TOLL_FIGURE_RE.exec(rest);
+  if (!figure || figure.index > TOLL_MAX_SUBJECT_CHARS) return false;
+  const subject = rest.slice(0, figure.index);
+  if (/[;:]/.test(subject) || TOLL_NEW_EVENT_RE.test(subject)) return false;
+  const after = rest.slice(figure.index + figure[0].length);
+  const count = TOLL_SMALL_COUNT_RE.exec(after);
+  return Boolean(count) && isTollFollowUpTail(after.slice(count[0].length), publisher);
 }
 
 function normalizeCredit(value) {

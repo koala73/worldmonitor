@@ -48,6 +48,8 @@ const NON_EVENTS = [
   ['Death toll from Russian attack in Dymer rises to four \u2013 Zelensky', undefined],
   ['Injury toll from strike on central Zaporizhzhia rises to six', undefined],
   ['Update: Death toll in Kherson shelling climbs to 5', undefined],
+  ['Breaking: Death toll in Kyiv strike rises to four', undefined],
+  ['Kyiv attack death toll rises to two', undefined],
   ['Death toll in Kherson shelling rises to four, local official, rescuers say', undefined],
   ['Death toll rises to two in Kherson', undefined],
   ['Death toll from Odesa port strike reaches nine, governor says', undefined],
@@ -101,6 +103,12 @@ const BREAKING_EVENTS = [
   // Only an attribution, an injury count, a place or the outlet may follow the
   // count. Anything else can be a development of its own.
   ['Death toll in Gaza strike rises to two as ceasefire collapses', undefined],
+  // A claim before the toll, or a new attack named in it, is not a follow-up.
+  ['Russia invades Moldova: Death toll rises to two', undefined],
+  ['Death toll from new strike on Gaza school rises to two', undefined],
+  ['New strike death toll rises to two', undefined],
+  // The count that decides is the opening toll's own.
+  ['Death toll rises to 12, injury toll climbs to nine', undefined],
   ['Death toll in Kyiv strike rises to four as Russia declares general mobilisation', undefined],
   ['Death toll in Gaza strike rises to two, truce talks collapse', undefined],
   ['Death toll in Kyiv strike rises to four, fresh strike kills governor', undefined],

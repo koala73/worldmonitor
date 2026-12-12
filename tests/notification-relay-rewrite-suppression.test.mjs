@@ -724,6 +724,14 @@ describe('threat clause in a roundup', () => {
     'Riyadh hit by drone attack: Houthis warn of more strikes; Gaza strikes kill 10',
     'Explosion at Jeddah port threatens oil exports; Gaza strikes kill 10',
     'Rocket barrage on Haifa: Hezbollah vows more to come; Gaza strikes kill 10',
+    // "and" adds a statement whose verb no list names.
+    'Iran warns Israel and NATO invokes Article 5; Gaza strikes kill 10',
+    // The subject is a development, not an actor.
+    'New US sanctions threaten Iran oil exports; Gaza strikes kill 10',
+    'Ceasefire collapse threatens Gaza aid convoys; Gaza strikes kill 10',
+    'Blockade threatens Jeddah port; Gaza strikes kill 10',
+    // The warning reports something that has happened.
+    'Kremlin warns NATO troops entered Ukraine; Gaza strikes kill 10',
     // Nothing but threats: the judge still reads the whole headline.
     'Houthis threaten Jeddah port and Riyadh towers; Iran vows revenge on US bases',
     // Not a roundup.
