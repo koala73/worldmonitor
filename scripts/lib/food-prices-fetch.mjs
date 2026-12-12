@@ -127,11 +127,11 @@ const NULL_BODY_STATUSES = new Set([204, 205, 304]);
  * everywhere. Each exit gets its own timeout and a share of the source budget, so one hung exit cannot spend the
  * time the others need. When every exit fails before the publisher answers, the error carries `proxyUnreachable`.
  */
-async function fetchViaProxy(url, init, { proxyAuth, proxyFetchFn, firstExit, deadline }) {
+async function fetchViaProxy(url, init, { proxyAuth, proxyCountry, proxyFetchFn, firstExit, deadline }) {
   let last;
   let answered = false;
   for (let attempt = 0; attempt < PROXY_EXITS; attempt++) {
-    const proxyConfig = parseProxyConfigForAttempt(proxyAuth, firstExit + attempt);
+    const proxyConfig = parseProxyConfigForAttempt(proxyAuth, firstExit + attempt, { country: proxyCountry });
     if (!proxyConfig) throw new Error('food source proxy: invalid PROXY_URL');
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
@@ -217,7 +217,9 @@ export async function collectFoodSource(id, {
         // Proxy-first for publishers that refuse Railway egress on every run (FRED and fuel-prices precedent);
         // direct only when no exit reached the publisher at all.
         try {
-          response = await fetchViaProxy(target.href, { ...init, timeoutMs }, { proxyAuth, proxyFetchFn, firstExit: firstProxyExit, deadline });
+          response = await fetchViaProxy(target.href, { ...init, timeoutMs }, {
+            proxyAuth, proxyCountry: adapter?.proxyCountry || source.proxyCountry, proxyFetchFn, firstExit: firstProxyExit, deadline,
+          });
         } catch (error) {
           if (!error?.proxyUnreachable || deadline <= Date.now()) throw error;
           console.warn(`${id}: ${error.message}; trying direct`);
