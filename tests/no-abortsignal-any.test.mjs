@@ -33,7 +33,7 @@ function isFile(path) {
   return existsSync(path) && statSync(path).isFile();
 }
 
-export function resolveRelativeImport(fromFile, specifier) {
+function resolveRelativeImport(fromFile, specifier) {
   const base = resolve(dirname(fromFile), specifier);
   const stem = base.replace(/\.(js|mjs|cjs)$/, '');
   const candidates = [
