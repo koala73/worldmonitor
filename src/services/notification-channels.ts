@@ -405,7 +405,7 @@ export async function saveNotionConfig(
   const expectedUserId = typeof expectedUserIdOrSignal === 'string'
     ? expectedUserIdOrSignal
     : clientDeps.getCurrentClerkUser()?.id;
-  const signal = typeof expectedUserIdOrSignal === 'string' ? maybeSignal : expectedUserIdOrSignal;
+  const signal = expectedUserIdOrSignal instanceof AbortSignal ? expectedUserIdOrSignal : maybeSignal;
   await notionConfigSaveQueue.run(async () => {
     if (signal?.aborted) {
       throw signal.reason ?? new Error('Aborted');
@@ -414,6 +414,8 @@ export async function saveNotionConfig(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'set-notion-config', ...config }),
+      // Bound each queued POST so a stalled request cannot wedge the save queue.
+      signal: AbortSignal.timeout(15_000),
     }, expectedUserId, signal);
     if (res.status === 409) {
       throw new NotionConnectionChangedError(

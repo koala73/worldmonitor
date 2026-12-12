@@ -15,6 +15,7 @@ export const config = { runtime: 'edge' };
 // @ts-expect-error — JS module, no declaration file
 import { captureSilentError } from '../../_sentry-edge.js';
 import { callbackMatchesBrowser, parseChannelOAuthState } from '../../../server/_shared/channel-oauth-state';
+import { timingSafeEqual } from '../../../server/_shared/internal-auth';
 import { checkFailClosedScopedIpRateLimit } from '../../../server/_shared/rate-limit';
 import {
   NOTION_API_BASE,
@@ -260,8 +261,8 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
     isNew = stored.isNew === true;
     hasTarget = typeof stored.hasTarget === 'boolean' ? stored.hasTarget : Boolean(autoTarget);
   } else {
-    // Response body was truncated after HTTP 200; reconcile stored target state
-    // rather than assuming no destination was saved.
+    // Response body was truncated after HTTP 200; confirm the new token envelope
+    // was actually stored before reporting success or deriving needsTarget.
     const checkRes = await fetch(`${CONVEX_SITE_URL}/relay/notification-channels`, {
       method: 'POST',
       headers: {
@@ -273,11 +274,15 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
       signal: AbortSignal.timeout(3000),
     }).catch(() => null);
     const checkData = checkRes?.ok ? await checkRes.json().catch(() => null) as {
-      channel?: { notionTargetId?: unknown } | null;
+      channel?: { tokenEnvelope?: unknown; notionTargetId?: unknown } | null;
     } | null : null;
-    if (checkData?.channel) {
-      hasTarget = typeof checkData.channel.notionTargetId === 'string' && checkData.channel.notionTargetId.length > 0;
+    const confirmedEnvelope = typeof checkData?.channel?.tokenEnvelope === 'string'
+      ? checkData.channel.tokenEnvelope
+      : '';
+    if (!confirmedEnvelope || !(await timingSafeEqual(confirmedEnvelope, tokenEnvelope))) {
+      return errorAndClose('storage_failed');
     }
+    hasTarget = typeof checkData?.channel?.notionTargetId === 'string' && checkData.channel.notionTargetId.length > 0;
   }
   if (isNew && hasTarget) {
     ctx.waitUntil(publishWelcome(UPSTASH_URL, UPSTASH_TOKEN, userId, 'notion'));

@@ -556,7 +556,38 @@ async function deliverNotionDocument({
     if (typeof acquireRefreshLock === 'function') {
       lockToken = await acquireRefreshLock(userId);
       if (!lockToken) {
-        // Another worker is refreshing right now; treat as transient, not 401.
+        // Another worker holds the refresh lease; wait briefly and reload so a
+        // realtime alert can reuse the newly rotated credentials instead of dropping.
+        if (typeof reloadChannel === 'function') {
+          for (let waitAttempt = 0; waitAttempt < 2; waitAttempt += 1) {
+            await sleepFn(1500);
+            let reloaded = null;
+            try {
+              reloaded = await reloadChannel(userId);
+            } catch {
+              continue;
+            }
+            if (!isCompatibleReloadedChannel(channel, reloaded)) {
+              connectionSuperseded = true;
+              return null;
+            }
+            if (reloaded.tokenEnvelope !== activeChannel.tokenEnvelope) {
+              activeChannel = {
+                ...activeChannel,
+                tokenEnvelope: reloaded.tokenEnvelope,
+                refreshTokenEnvelope: reloaded.refreshTokenEnvelope,
+                tokenExpiresAt: reloaded.tokenExpiresAt,
+                ...(reloaded.notionLatestBriefPageId ? { notionLatestBriefPageId: reloaded.notionLatestBriefPageId } : {}),
+              };
+              try {
+                return decrypt(activeChannel.tokenEnvelope);
+              } catch {
+                transientRefreshFailure = true;
+                return null;
+              }
+            }
+          }
+        }
         transientRefreshFailure = true;
         return null;
       }
@@ -628,10 +659,26 @@ async function deliverNotionDocument({
           ...(refreshed.expiresAt !== undefined ? { tokenExpiresAt: refreshed.expiresAt } : {}),
         });
         if (saved.stale) {
-          connectionSuperseded = true;
-          return null;
-        }
-        if (!saved.ok) {
+          // A lost HTTP response on attempt 1 followed by a retry with the old
+          // expectedTokenEnvelope returns updated:false even though our write
+          // already committed. Reload once to distinguish replay from replacement.
+          let committedByUs = false;
+          if (typeof reloadChannel === 'function') {
+            try {
+              const reloaded = await reloadChannel(userId);
+              if (isCompatibleReloadedChannel(channel, reloaded) && reloaded.tokenEnvelope === nextTokenEnvelope) {
+                committedByUs = true;
+              }
+            } catch {
+              transientRefreshFailure = true;
+              return null;
+            }
+          }
+          if (!committedByUs) {
+            connectionSuperseded = true;
+            return null;
+          }
+        } else if (!saved.ok) {
           transientRefreshFailure = true;
           return null;
         }
@@ -657,22 +704,46 @@ async function deliverNotionDocument({
   }
 
   let adoptedPendingPageId = null;
-  let pendingChecked = false;
+  let pendingLookupCached = null;
   const loadPendingIdOnce = async (excludePageId) => {
-    if (pendingChecked || typeof loadPendingLatestPage !== 'function') return null;
-    pendingChecked = true;
-    const pending = await Promise.resolve(loadPendingLatestPage()).catch(() => null);
-    if (pending && isValidNotionId(pending.pageId)) {
-      const candidate = String(pending.pageId).trim();
-      if (!excludePageId || normalizeNotionId(candidate) !== normalizeNotionId(excludePageId)) {
-        return candidate;
+    if (typeof loadPendingLatestPage !== 'function') return { ok: true, pageId: null };
+    if (pendingLookupCached === null) {
+      try {
+        const raw = await Promise.resolve(loadPendingLatestPage());
+        if (raw && typeof raw === 'object' && Object.prototype.hasOwnProperty.call(raw, 'ok')) {
+          if (raw.ok !== true) {
+            pendingLookupCached = { ok: false, pageId: null };
+          } else {
+            const p = raw.pending;
+            pendingLookupCached = {
+              ok: true,
+              pageId: p && isValidNotionId(p.pageId) ? String(p.pageId).trim() : null,
+            };
+          }
+        } else {
+          pendingLookupCached = {
+            ok: true,
+            pageId: raw && isValidNotionId(raw.pageId) ? String(raw.pageId).trim() : null,
+          };
+        }
+      } catch {
+        pendingLookupCached = { ok: false, pageId: null };
       }
     }
-    return null;
+    if (!pendingLookupCached.ok) return { ok: false, pageId: null };
+    const candidate = pendingLookupCached.pageId;
+    if (candidate && (!excludePageId || normalizeNotionId(candidate) !== normalizeNotionId(excludePageId))) {
+      return { ok: true, pageId: candidate };
+    }
+    return { ok: true, pageId: null };
   };
 
   if (mode === 'update_latest_brief' && !activeChannel.notionLatestBriefPageId) {
-    adoptedPendingPageId = await loadPendingIdOnce(null);
+    const pendingRes = await loadPendingIdOnce(null);
+    if (!pendingRes.ok) {
+      return { ok: false, status: 0, errorClass: 'Delivery failed' };
+    }
+    adoptedPendingPageId = pendingRes.pageId;
   }
 
   const executeWrite = async (token) => {
@@ -691,25 +762,30 @@ async function deliverNotionDocument({
         if (!updated.missingPage) return { ...updated, createdNewLatestPage: false };
         // If Convex still held an archived page ID P while a previous run already
         // created replacement Q (retained in Redis when Convex save failed), adopt Q
-        // before creating another page.
+        // before creating another page. Defer creation if the pending lookup fails.
         if (activeChannel.notionLatestBriefPageId) {
-          const pendingReplacementId = await loadPendingIdOnce(existingPageId);
-          if (pendingReplacementId) {
+          const pendingRes = await loadPendingIdOnce(existingPageId);
+          if (!pendingRes.ok) {
+            return { ok: false, status: 0, createdNewLatestPage: false };
+          }
+          if (pendingRes.pageId) {
             const replacementUpdate = await replaceNotionPageMarkdown({
               accessToken: token,
-              pageId: pendingReplacementId,
+              pageId: pendingRes.pageId,
               markdown: document.markdown,
               userAgent,
               fetchImpl,
               sleepFn,
             });
             if (replacementUpdate.ok) {
-              adoptedPendingPageId = pendingReplacementId;
+              adoptedPendingPageId = pendingRes.pageId;
               return { ...replacementUpdate, createdNewLatestPage: false };
             }
             if (!replacementUpdate.missingPage) {
               return { ...replacementUpdate, createdNewLatestPage: false };
             }
+            // Notion confirmed the cached replacement Q is also missing; clear cached ID before recreating.
+            pendingLookupCached = { ok: true, pageId: null };
           }
         }
         // Previous latest-brief page (and any pending replacement) was deleted or archived — recreate it.

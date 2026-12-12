@@ -625,5 +625,63 @@ describe('deliverNotionDocument orchestration', () => {
       expectedTargetGeneration: 3,
     }]);
     assert.equal(replacementPending.pageId, null);
+
+    // 6. Contended refresh lock waits briefly and reloads credentials rotated by another worker.
+    const contendedChannel = withKey(() => ({
+      tokenEnvelope: cryptoMod.encrypt('stale-access'),
+      refreshTokenEnvelope: cryptoMod.encrypt('stale-refresh'),
+      notionTargetId: PAGE_ID,
+      notionTargetType: 'page',
+      linkedAt: 200,
+      verified: true,
+    }));
+    const rotatedByPeer = withKey(() => ({
+      ...contendedChannel,
+      tokenEnvelope: cryptoMod.encrypt('peer-rotated-access'),
+    }));
+    let peerReloads = 0;
+    const waitedRes = await deliverNotionDocument({
+      userId: 'u1',
+      channel: contendedChannel,
+      mode: 'create_page',
+      document: { title: 'Realtime Alert', markdown: '# Alert' },
+      clientId: 'cid',
+      clientSecret: 'csec',
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      sleepFn: async () => {},
+      acquireRefreshLock: async () => null,
+      reloadChannel: async () => {
+        peerReloads += 1;
+        return peerReloads === 1 ? contendedChannel : rotatedByPeer;
+      },
+      fetchImpl: async (_url, init) => {
+        if (init.headers.Authorization === 'Bearer stale-access') {
+          return Response.json({ code: 'unauthorized' }, { status: 401 });
+        }
+        assert.equal(init.headers.Authorization, 'Bearer peer-rotated-access');
+        return Response.json({ id: CREATED_PAGE_ID }, { status: 200 });
+      },
+    });
+    assert.equal(waitedRes.ok, true);
+    assert.equal(peerReloads, 2);
+
+    // 7. Failed pending lookup ({ ok: false }) defers creation instead of duplicating.
+    let createAttempted = false;
+    const lookupFailedRes = await deliverNotionDocument({
+      userId: 'u1',
+      channel: { ...channel, notionLatestBriefPageId: LATEST_PAGE_ID },
+      mode: 'update_latest_brief',
+      document: { title: 'WorldMonitor — Latest Brief', markdown: '# Brief 6' },
+      decrypt: (v) => withKey(() => cryptoMod.decrypt(v)),
+      encrypt: (v) => withKey(() => cryptoMod.encrypt(v)),
+      loadPendingLatestPage: async () => ({ ok: false, pending: null }),
+      fetchImpl: async (_url, init) => {
+        if (init.method === 'POST') createAttempted = true;
+        return Response.json({ code: 'object_not_found' }, { status: 404 });
+      },
+    });
+    assert.equal(lookupFailedRes.ok, false);
+    assert.equal(createAttempted, false);
   });
 });

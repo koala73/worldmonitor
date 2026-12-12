@@ -553,6 +553,7 @@ export const updateNotionConfigForUser = internalMutation({
       throw new ConvexError("NOTION_CONNECTION_CHANGED");
     }
     const targetChanged = existing.notionTargetId !== args.notionTargetId;
+    const modeChanged = existing.notionWriteMode !== args.notionWriteMode;
     await ctx.db.patch(existing._id, {
       notionTargetId: args.notionTargetId,
       notionTargetType: args.notionTargetType,
@@ -562,12 +563,14 @@ export const updateNotionConfigForUser = internalMutation({
       ...(targetChanged ? {
         notionLatestBriefPageId: undefined,
         notionTargetGeneration: (existing.notionTargetGeneration ?? 0) + 1,
-        // Supersede any in-flight delivery reservation for the old target without
-        // reusing a sequence number so an old 404 cannot disable the new target.
-        deliveryAttempt: { sequence: (existing.deliveryAttempt?.sequence ?? 0) + 1, pending: false },
       } : {
         ...(existing.notionTargetGeneration === undefined ? { notionTargetGeneration: 1 } : {}),
       }),
+      ...((targetChanged || modeChanged) ? {
+        // Supersede any in-flight delivery reservation when destination or write mode
+        // changes without reusing a sequence number so an old failure cannot disable it.
+        deliveryAttempt: { sequence: (existing.deliveryAttempt?.sequence ?? 0) + 1, pending: false },
+      } : {}),
       verified: true,
       deliveryFailure: undefined,
     });

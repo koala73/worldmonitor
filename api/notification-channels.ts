@@ -853,7 +853,10 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           const rawPayload = await rawResp.json().catch(() => null) as {
             channel?: { verified?: boolean; notionTargetId?: string } | null;
           } | null;
-          const notionCh = rawPayload?.channel;
+          if (!rawPayload || !Object.prototype.hasOwnProperty.call(rawPayload, 'channel')) {
+            return finish(json({ error: 'Could not verify Notion configuration.' }, 502, corsHeaders));
+          }
+          const notionCh = rawPayload.channel;
           if (!notionCh) {
             return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
           }
@@ -868,6 +871,9 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
       }
 
       if (action === 'list-notion-targets') {
+        // One shared Edge deadline (20s) across read, refresh, and search so we always
+        // finish and release any refresh lock before Vercel Edge's 25s response limit.
+        const edgeDeadline = Date.now() + 20_000;
         const startCursor = typeof body.cursor === 'string' && body.cursor.trim()
           ? body.cursor.trim().slice(0, 200)
           : undefined;
@@ -889,7 +895,10 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
             verified?: boolean;
           } | null;
         } | null;
-        const ch = rawPayload?.channel;
+        if (!rawPayload || !Object.prototype.hasOwnProperty.call(rawPayload, 'channel')) {
+          return finish(json({ error: 'Could not load Notion connection.' }, 502, corsHeaders));
+        }
+        const ch = rawPayload.channel;
         if (!ch?.tokenEnvelope) {
           return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
         }
@@ -1040,18 +1049,28 @@ export default async function handler(req: Request, ctx: { waitUntil: (p: Promis
           }
         }
 
-        const searchOpts = {
+        const remainingBudget = (): number => Math.min(12_000, edgeDeadline - Date.now());
+        if (remainingBudget() < 1000) {
+          return finish(json({ error: 'Notion took too long to respond. Please try again.' }, 503, corsHeaders));
+        }
+        const searchOpts = () => ({
           ...(startCursor ? { startCursor } : {}),
           ...(searchQuery ? { query: searchQuery } : {}),
-          totalBudgetMs: 12_000,
-        };
-        let search = await searchNotionTargets(accessToken, notificationChannelsDeps.fetch, undefined, searchOpts);
+          totalBudgetMs: Math.max(1000, remainingBudget()),
+        });
+        let search = await searchNotionTargets(accessToken, notificationChannelsDeps.fetch, undefined, searchOpts());
         if (!search.ok && search.status === 401) {
+          if (edgeDeadline - Date.now() < 2500) {
+            return finish(json({ error: 'Notion authorization is refreshing. Please try again in a moment.' }, 503, corsHeaders));
+          }
           if (!refreshOutcome) {
             refreshOutcome = await tryRefresh();
           }
           if (refreshOutcome.ok && !usedRefreshedToken) {
-            search = await searchNotionTargets(refreshOutcome.token, notificationChannelsDeps.fetch, undefined, searchOpts);
+            if (remainingBudget() < 1000) {
+              return finish(json({ error: 'Notion authorization refreshed. Please try again.' }, 503, corsHeaders));
+            }
+            search = await searchNotionTargets(refreshOutcome.token, notificationChannelsDeps.fetch, undefined, searchOpts());
           } else if (!refreshOutcome.ok && refreshOutcome.disconnected) {
             return finish(json({ error: 'Notion is not connected.' }, 404, corsHeaders));
           } else if (!refreshOutcome.ok && refreshOutcome.transient) {

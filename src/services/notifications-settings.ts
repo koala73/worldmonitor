@@ -6,9 +6,37 @@ import { escapeHtml } from '@/utils/sanitize';
 import { copyText, dismissSecretCopyFallback } from '@/utils/copy-text';
 
 const NOTIFICATION_SECRET_COPY_OWNER = 'notifications';
-// Account-scoped popup handle survives settings remounts so an in-flight Notion
-// OAuth popup still passes the source check and completes first-channel rule setup.
+// Account-scoped popup handle & background completion record survive settings
+// remounts and panel closure so an in-flight Notion OAuth popup still passes
+// source/account checks and completes first-channel rule setup when reopened.
 let activeNotionOAuthPopup: { popup: Window; userId: string | null } | null = null;
+let pendingNotionOAuthCompletion: { userId: string | null; needsTarget: boolean } | null = null;
+let mountedNotifSettingsPanels = 0;
+let bgNotionOAuthListenerAttached = false;
+
+function isTrustedOAuthMessageOrigin(origin: string): boolean {
+  return origin === window.location.origin
+    || /^https:\/\/(?:(?:www|app|api|tech|finance|commodity|happy|energy)\.)?worldmonitor\.app$/.test(origin);
+}
+
+function ensureBgNotionOAuthListener(): void {
+  if (bgNotionOAuthListenerAttached || typeof window === 'undefined') return;
+  bgNotionOAuthListenerAttached = true;
+  window.addEventListener('message', (e: MessageEvent) => {
+    // Only record when no settings panel is currently mounted; mounted panels handle it directly.
+    if (mountedNotifSettingsPanels > 0 || !activeNotionOAuthPopup) return;
+    if (!isTrustedOAuthMessageOrigin(e.origin) || e.source !== activeNotionOAuthPopup.popup) return;
+    if (e.data?.type === 'wm:notion_connected') {
+      const currentUserId = getCurrentClerkUser()?.id ?? null;
+      if (activeNotionOAuthPopup.userId === currentUserId) {
+        pendingNotionOAuthCompletion = { userId: currentUserId, needsTarget: Boolean(e.data.needsTarget) };
+      }
+      activeNotionOAuthPopup = null;
+    } else if (e.data?.type === 'wm:notion_error') {
+      activeNotionOAuthPopup = null;
+    }
+  });
+}
 import { renderSVG } from 'uqr';
 import {
   getChannelsData,
@@ -1515,6 +1543,21 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             countryPicker = null;
           }
 
+          // Reconcile Notion first-channel setup completed while settings was closed.
+          if (pendingNotionOAuthCompletion && pendingNotionOAuthCompletion.userId === renderedUserId) {
+            const pending = pendingNotionOAuthCompletion;
+            pendingNotionOAuthCompletion = null;
+            if (latestNotionChannel?.verified) {
+              if (pending.needsTarget && !latestNotionChannel.notionTargetId) {
+                openNotionPickerAfterReload = true;
+              }
+              if (isPro && !existingRule) {
+                saveRuleWithNewChannel('notion');
+                return;
+              }
+            }
+          }
+
           runOnRendered();
           if (openNotionPickerAfterReload) {
             openNotionPickerAfterReload = false;
@@ -2187,11 +2230,17 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             notionPickerLinkedAt = result.linkedAt;
           }
           notionTargetIdsFromServer = new Set(targets.map((t) => t.id));
-          // If the saved destination fell outside Notion's returned batch, keep
-          // it selectable and pre-selected so changing only write mode never
-          // silently switches the destination.
+          // Only preserve the saved destination when the returned target list
+          // belongs to the SAME Notion connection; after a workspace switch,
+          // merging the old workspace's target would pair it with the new linkedAt.
+          const sameConnectionAsChannel = Boolean(
+            channel?.notionTargetId
+            && (typeof channel.linkedAt !== 'number'
+              || typeof notionPickerLinkedAt !== 'number'
+              || channel.linkedAt === notionPickerLinkedAt),
+          );
           const mergedTargets: NotionTargetOption[] = [...targets];
-          if (channel?.notionTargetId && !mergedTargets.some((t) => t.id === channel.notionTargetId)) {
+          if (sameConnectionAsChannel && channel?.notionTargetId && !mergedTargets.some((t) => t.id === channel.notionTargetId)) {
             mergedTargets.unshift({
               id: channel.notionTargetId,
               type: channel.notionTargetType ?? 'page',
@@ -2897,6 +2946,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             return;
           }
           activeNotionOAuthPopup = { popup, userId: renderedUserId };
+          ensureBgNotionOAuthListener();
           rowEl?.querySelector('.us-notif-error')?.remove();
           if (btn) btn.textContent = 'Connecting…';
           startNotionOAuth(signal).then((launch) => {
@@ -3240,9 +3290,11 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           }
         }
       };
+      mountedNotifSettingsPanels += 1;
       window.addEventListener('message', onMessage, { signal });
 
       return () => {
+        mountedNotifSettingsPanels = Math.max(0, mountedNotifSettingsPanels - 1);
         release();
         if (replacementCleanup) replacementCleanup();
       };

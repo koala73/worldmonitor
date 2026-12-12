@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { afterEach, describe, it, mock } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import {
   decryptNotificationSecret,
@@ -26,6 +26,13 @@ function restoreEnv(): void {
   }
   Object.assign(process.env, originalEnv);
 }
+
+beforeEach(() => {
+  for (const key of Object.keys(process.env)) {
+    if (/^ENCRYPTION_KEY_V\d+$/.test(key)) delete process.env[key];
+  }
+  delete process.env.NOTIFICATION_ENCRYPTION_KEY;
+});
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -278,7 +285,8 @@ describe('api/notion/oauth/callback', () => {
     assert.ok(html.includes('"needsTarget":true'));
     assert.equal(convexPayloads.length, 1);
     assert.equal(convexPayloads[0]!.notionTargetId, undefined);
-    // Both Web Crypto and scripts/lib/crypto.cjs decrypt using ENCRYPTION_KEY_V1 cleanly.
+    // Both Web Crypto and scripts/lib/crypto.cjs decrypt using ENCRYPTION_KEY_V1 cleanly with a v1: envelope.
+    assert.ok(String(convexPayloads[0]!.tokenEnvelope).startsWith('v1:'));
     assert.equal(await decryptNotificationSecret(String(convexPayloads[0]!.tokenEnvelope)), 'ntn_v1_access');
     assert.equal(cryptoCjs.decrypt(String(convexPayloads[0]!.tokenEnvelope)), 'ntn_v1_access');
   });

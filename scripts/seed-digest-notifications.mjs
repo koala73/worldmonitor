@@ -1437,14 +1437,18 @@ function notionPendingLatestKey(userId, channel) {
 
 async function loadPendingNotionLatestPage(userId, channel) {
   const key = notionPendingLatestKey(userId, channel);
-  if (!key) return null;
+  if (!key) return { ok: true, pending: null };
   try {
     const res = await redisPipeline([['GET', key]], 3000, true);
-    const raw = Array.isArray(res) ? res[0]?.result : null;
-    if (typeof raw !== 'string' || !raw) return null;
-    return JSON.parse(raw);
+    if (!Array.isArray(res) || res.length === 0 || res[0]?.error) {
+      return { ok: false, pending: null };
+    }
+    const raw = res[0]?.result;
+    if (raw === null || raw === undefined || raw === '') return { ok: true, pending: null };
+    if (typeof raw !== 'string') return { ok: false, pending: null };
+    return { ok: true, pending: JSON.parse(raw) };
   } catch {
-    return null;
+    return { ok: false, pending: null };
   }
 }
 
