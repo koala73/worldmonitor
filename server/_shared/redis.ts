@@ -352,6 +352,7 @@ export async function setCachedJson(
     }
     return true;
   } catch (err) {
+    // sentry-coverage-ok: a cache write is best effort; callers treat false as not cached.
     console.warn('[redis] setCachedJson failed:', errMsg(err));
     return false;
   } finally {
@@ -910,6 +911,7 @@ export async function runRedisPipeline(
     }
     return (await response.json()) as RedisCommandResult[];
   } catch (err) {
+    // sentry-coverage-ok: callers treat an empty result as an unconfirmed pipeline.
     console.warn('[redis] runRedisPipeline failed:', errMsg(err));
     return [];
   } finally {
