@@ -363,7 +363,12 @@ function filterEvents(
   const { type, mappable } = req;
   const { limit, days } = resolveTechEventsPaging(req, pagingPresence);
 
-  let filtered = [...events];
+  const now = new Date();
+  const earliest = new Date(now);
+  earliest.setUTCDate(earliest.getUTCDate() - 1);
+  const earliestDay = earliest.toISOString().slice(0, 10);
+  // Yesterday in UTC may still be today for a viewer west of UTC.
+  let filtered = events.filter(e => (e.endDate || e.startDate) >= earliestDay);
 
   if (type && type !== 'all') {
     filtered = TECH_EVENT_TYPES.has(type) ? filtered.filter(e => e.type === type) : [];
@@ -372,7 +377,7 @@ function filterEvents(
     filtered = filtered.filter(e => e.coords && !e.coords.virtual);
   }
   if (days > 0) {
-    const cutoff = new Date();
+    const cutoff = new Date(now);
     cutoff.setUTCDate(cutoff.getUTCDate() + days);
     const cutoffDay = cutoff.toISOString().slice(0, 10);
     filtered = filtered.filter(e => e.startDate <= cutoffDay);

@@ -370,7 +370,7 @@ async function anpPriceWorkbook() {
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
     ['DATA INICIAL', 'DATA FINAL', 'BRASIL', 'PRODUTO', 'NÚMERO DE POSTOS PESQUISADOS', 'UNIDADE DE MEDIDA', 'PREÇO MÉDIO REVENDA'],
     [new Date('2026-11-29T00:00:00Z'), new Date('2026-12-05T00:00:00Z'), 'BRASIL', 'GASOLINA COMUM', 4600, 'R$/l', 6.49],
-  ], { cellDates: true }), 'BRASIL');
+  ], { cellDates: true, UTC: true }), 'BRASIL');
   return Buffer.from(XLSX.write(book, { type: 'buffer', bookType: 'xlsx', UTC: true }));
 }
 // Serves the given routes and answers 404 for any other URL, as gov.br does.

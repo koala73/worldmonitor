@@ -145,18 +145,18 @@ describe('listTechEvents cold-start cache write', () => {
   /** `days` offset from today as an ICS `YYYYMMDD` stamp, so the fixture never time-bombs. */
   function icsDate(daysFromNow: number): string {
     const d = new Date();
-    d.setDate(d.getDate() + daysFromNow);
-    return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    d.setUTCDate(d.getUTCDate() + daysFromNow);
+    return d.toISOString().slice(0, 10).replaceAll('-', '');
   }
 
-  function vevent(uid: string, summary: string, daysFromNow: number, location?: string): string {
+  function vevent(uid: string, summary: string, daysFromNow: number, location?: string, endDaysFromNow = daysFromNow + 1): string {
     return [
       'BEGIN:VEVENT',
       `UID:${uid}`,
       `SUMMARY:${summary}`,
       ...(location ? [`LOCATION:${location}`] : []),
       `DTSTART;VALUE=DATE:${icsDate(daysFromNow)}`,
-      `DTEND;VALUE=DATE:${icsDate(daysFromNow + 1)}`,
+      `DTEND;VALUE=DATE:${icsDate(endDaysFromNow)}`,
       `URL:https://example.invalid/${uid}`,
       'END:VEVENT',
     ].join('\n');
@@ -281,6 +281,22 @@ describe('listTechEvents cold-start cache write', () => {
     } finally {
       mock.timers.reset();
     }
+  });
+
+  it('keeps ongoing and potentially current events ahead of the response limit', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-03-09T02:00:00Z') });
+    const redisSets = installFetchMock({ icsBody: [
+      'BEGIN:VCALENDAR',
+      vevent('expired', 'Expired conference', -5),
+      vevent('ongoing', 'Ongoing conference', -4, undefined, 1),
+      vevent('yesterday-utc', 'Potentially current conference', -1),
+      vevent('upcoming', 'Upcoming conference', 2),
+      'END:VCALENDAR',
+    ].join('\n') });
+    const response = await listTechEvents(ctxFor('/api/research/v1/list-tech-events?days=5&limit=3'),
+      { type: '', mappable: false, days: 5, limit: 3 });
+    assert.deepEqual(response.events.map(e => e.id), ['ongoing', 'yesterday-utc', 'upcoming']);
+    assert.ok(cachedPayload(redisSets).events.some(e => e.id === 'expired'));
   });
 
   describe('is not narrowed by the warming request (#5427)', () => {
