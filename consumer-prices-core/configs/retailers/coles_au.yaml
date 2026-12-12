@@ -23,6 +23,7 @@ retailer:
     #                                  prices (eggs $6.70, milk 2L $3.40, bread
     #                                  $3.50, chicken $7.10, sugar $1.80, etc.).
     extractionFallback: exa
+    requireStrictValidator: true
 
   rateLimit:
     requestsPerMinute: 10
