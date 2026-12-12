@@ -431,6 +431,18 @@ function shouldSuppressCspViolation(
       // host + kit.css path; other files on that host still surface.
       if (url.protocol === 'https:' && url.hostname === 'ka-p.fontawesome.com'
           && /^\/assets\/[0-9a-f]+\/\d+\/kit\.css$/.test(url.pathname)) return true;
+      // Public CDN mirrors serving Font Awesome CSS (`cdnjs.cloudflare.com` and
+      // `lib.baomitu.com`, Qihoo 360's China CDN). Same third-party Font Awesome
+      // injection class as the three Font Awesome hosts above (WORLDMONITOR-J0
+      // round 10: the only unfiltered blockedURIs since round 9, both 6.1.2 CSS
+      // sheets injected in the same Mobile Safari session). Because these are
+      // general public CDNs, each rule is pinned to exact host + Font Awesome
+      // versioned `/css/*.css` path; other libraries and script-src blocks on
+      // either host still surface.
+      if (url.protocol === 'https:' && (
+        (url.hostname === 'cdnjs.cloudflare.com' && /^\/ajax\/libs\/font-awesome\/\d+(?:\.\d+)*\/css\/[a-z0-9.-]+\.css$/.test(url.pathname))
+        || (url.hostname === 'lib.baomitu.com' && /^\/font-awesome\/\d+(?:\.\d+)*\/css\/[a-z0-9.-]+\.css$/.test(url.pathname))
+      )) return true;
       // Adobe Typekit / Adobe Fonts kit CSS, from both hosts it serves:
       // `use.typekit.net/<kit>.css` and the `p.typekit.net/p.css?...` tracking
       // sheet — together 17% of this issue's current volume. We self-host every
