@@ -487,14 +487,16 @@ export const readLifecycleReadoutPage = internalQuery({
 const HOLDOUT_LEAK_ALERT_PREFIX = "holdout_leak_";
 
 /**
- * Newest leaked-email time already claimed as a holdout-leak alert (0 when none).
- * Deleting the newest leaked account lowers `holdoutLeakLatestAt` to an older leak
- * that was never keyed; the spec alerts only at or above this floor.
+ * Newest leaked-email time whose holdout-leak alert was sent or is still being
+ * retried (0 when none). Deleting the newest leaked account lowers
+ * `holdoutLeakLatestAt` to an older leak that was never keyed; the spec alerts
+ * only at or above this floor. Abandoned alerts never reached anyone, so they
+ * do not raise it.
  */
 export const getAlertedHoldoutLeakAt = internalQuery({
   args: {},
   handler: async (ctx): Promise<number> => {
-    const row = await ctx.db
+    const rows = ctx.db
       .query("readoutRuns")
       .withIndex("by_experiment_period", (q) =>
         q
@@ -502,9 +504,13 @@ export const getAlertedHoldoutLeakAt = internalQuery({
           .gte("period", HOLDOUT_LEAK_ALERT_PREFIX)
           .lt("period", "holdout_leak`"),
       )
-      .order("desc")
-      .first();
-    return row ? Number(row.period.slice(HOLDOUT_LEAK_ALERT_PREFIX.length)) || 0 : 0;
+      .order("desc");
+    for await (const row of rows) {
+      if (row.status !== "abandoned") {
+        return Number(row.period.slice(HOLDOUT_LEAK_ALERT_PREFIX.length)) || 0;
+      }
+    }
+    return 0;
   },
 });
 

@@ -1999,5 +1999,44 @@ describe("daily readout dispatcher, failure isolation, alerts, retries & retirem
       const row = dec13.renderedData.activeRows.find((r) => r.experimentId === "lifecycle-experiment");
       expect(row?.verdict).toBe("BROKEN");
     });
+
+    test("lifecycle-experiment: an abandoned alert for a deleted leak does not block the older leak's alert", async () => {
+      const t = convexTest(schema, modules);
+      await enroll(t, "u_treat_1", "treatment");
+      await enroll(t, "u_hold_1", "holdout");
+      await enroll(t, "u_hold_2", "holdout");
+      await leakEmail(t, "u_hold_1", "s0");
+      await leakEmail(t, "u_hold_2", "s0");
+
+      const alertKeys: string[] = [];
+      const sendEmail = async (_ctx: unknown, req: { idempotencyKey?: string }) => {
+        if (req.idempotencyKey?.startsWith("alert/")) alertKeys.push(req.idempotencyKey);
+        return { sent: true, id: `re_${req.idempotencyKey}` };
+      };
+
+      await runOn(t, "2026-12-12", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(1);
+
+      // The newest leak's alert never got delivered, then its account was deleted.
+      await t.run(async (ctx) => {
+        const alerts = await ctx.db
+          .query("readoutRuns")
+          .withIndex("by_experiment_period", (q) => q.eq("experimentId", "__alert__/lifecycle-experiment"))
+          .collect();
+        for (const row of alerts) await ctx.db.patch(row._id, { status: "abandoned" });
+        const emails = await ctx.db
+          .query("lifecycleEmails")
+          .withIndex("by_userId_stage", (q) => q.eq("userId", "u_hold_2"))
+          .collect();
+        const enrollments = await ctx.db
+          .query("lifecycleEnrollments")
+          .withIndex("by_userId", (q) => q.eq("userId", "u_hold_2"))
+          .collect();
+        for (const row of [...emails, ...enrollments]) await ctx.db.delete(row._id);
+      });
+      await runOn(t, "2026-12-13", lifecycleExperimentSpec, sendEmail);
+      expect(alertKeys).toHaveLength(2);
+      expect(new Set(alertKeys).size).toBe(2);
+    });
   });
 });
