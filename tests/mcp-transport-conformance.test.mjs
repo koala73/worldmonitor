@@ -637,12 +637,14 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
     );
   });
 
-  it('does not replay the default catalog into the same user’s Claude directory connection', async () => {
-    admitTwoPrincipals();
-    const owner = await openBufferedStream(PRO_BEARER);
-    const replay = await replayAs(PRO_BEARER, owner, server.url + '/claude');
-    assert.equal(replay.status, 404);
-  });
+  for (const suffix of ['/claude', '?client=claude']) {
+    it(`does not replay the default catalog into the same user’s Claude directory connection at /mcp${suffix}`, async () => {
+      admitTwoPrincipals();
+      const owner = await openBufferedStream(PRO_BEARER);
+      const replay = await replayAs(PRO_BEARER, owner, server.url + suffix);
+      assert.equal(replay.status, 404);
+    });
+  }
 
   it('still replays for the principal that stored the stream', async () => {
     admitTwoPrincipals();
