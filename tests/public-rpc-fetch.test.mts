@@ -51,10 +51,26 @@ describe('publicRpcFetch', () => {
     );
   });
 
-  it('accepts only the one serialization of each list-source-items query, so no variant mints its own CDN key', () => {
+  it('accepts edge-normalized list-source-items shapes while rejecting non-canonical values', () => {
     const base = 'https://api.worldmonitor.app/api/news/v1/list-source-items?';
     const canonical = 'editions=full&editions=tech&category=europe&sources=BBC+World&sources=Reuters&lang=en&public=1';
     assert.equal(isPublicSharedRpcRequest(base + canonical), true);
+    // Cloudflare Query String Sort on api.worldmonitor.app sorts keys alphabetically,
+    // and Vercel's [rpc].ts router normalizes `+` spaces to `%20` and echoes `rpc=list-source-items`.
+    assert.equal(
+      isPublicSharedRpcRequest(
+        `${base}category=europe&editions=full&editions=tech&lang=en&public=1&rpc=list-source-items&sources=BBC%20World&sources=Reuters`,
+      ),
+      true,
+      'Cloudflare-sorted keys + Vercel %20 space encoding + router rpc echo must pass',
+    );
+    assert.equal(
+      isPublicSharedRpcRequest(
+        `${base}editions=full&category=europe&sources=BBC%20World&sources=Reuters&lang=en&public=1`,
+      ),
+      true,
+      'percent-encoded spaces from Vercel router normalization must pass',
+    );
     // A 24-source, 120-character request is the largest the server accepts.
     const maxSources = Array.from({ length: 24 }, (_, i) => `S${String(i).padStart(2, '0')}${'x'.repeat(117)}`);
     assert.equal(
@@ -66,10 +82,9 @@ describe('publicRpcFetch', () => {
       // The server trims each source, so a padded name returns the canonical body under a new key.
       ['editions=full&category=europe&sources=Reuters+&lang=en&public=1', 'trailing-space source'],
       ['editions=full&category=europe&sources=+Reuters&lang=en&public=1', 'leading-space source'],
-      ['editions=full&category=europe&sources=BBC%20World&sources=Reuters&lang=en&public=1', 'percent-encoded space'],
-      ['category=europe&editions=full&sources=Reuters&lang=en&public=1', 'reordered keys'],
-      ['editions=full&category=europe&sources=Reuters&public=1&lang=en', 'public before lang'],
+      ['editions=full&category=europe&sources=%20Reuters&lang=en&public=1', 'percent-encoded leading-space source'],
       ['editions=full&category=europe&sources=Reuters&lang=en&public=1&extra=1', 'extra key'],
+      ['editions=full&category=europe&sources=Reuters&lang=en&public=1&rpc=other', 'non-echo rpc key'],
       ['editions=full&category=euro_pe&sources=Reuters&lang=en&public=1', 'bad category'],
       ['editions=full&category=europe&sources=Reuters&lang=EN&public=1', 'uppercase lang'],
       ['editions=full&category=europe&sources=Reuters&lang=xx&public=1', 'unknown lang'],
