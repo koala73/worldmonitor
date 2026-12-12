@@ -1430,8 +1430,8 @@ describe('router-only blocks from a production snapshot', () => {
     data.countries.JO.bop.state = { inflow: null, outflow: 'flight', inflowZ: null, outflowZ: 1.85 };
 
     const algeria = buildCapitalFlows(data, input('Capital flows for Algeria?'))!;
-    assert.match(algeria, /; episode: not assessed \(insufficient quarterly history\)/);
-    assert.doesNotMatch(algeria, /episode: none/);
+    assert.match(algeria, /; episode: not assessed(?:\n|$)/);
+    assert.doesNotMatch(algeria, /episode: none|insufficient quarterly history/);
 
     const morocco = buildCapitalFlows(data, input('Capital flows for Morocco?'))!;
     assert.match(morocco, /; inflow z -2\.40; episode: inflow stop, outflow not assessed/);
@@ -1446,7 +1446,7 @@ describe('router-only blocks from a production snapshot', () => {
 
     // Summary count excludes unassessed quarterly countries and notes one-sided reporters.
     const world = buildCapitalFlows(data, input('Where is foreign capital flowing globally?'))!;
-    assert.match(world, /\nOf 20 countries, 16 are checked on both sides for an episode\. Morocco, Tunisia, Jordan are checked on one side only; Algeria lacks quarterly history and is not\.\n/);
+    assert.match(world, /\nOf 20 countries, 16 are checked on both sides for an episode\. Morocco, Tunisia, Jordan are checked on one side only; Algeria is not assessed\.\n/);
   });
 
   it('policy rates: the bank the question names first, Eurozone members match ECB, and no uncarried rate', () => {

@@ -4735,6 +4735,16 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
       findUnsupportedFigures('| Score | Entity |\n| --- | --- |\n| 72 | Ukraine |', ground).scores,
       ['Ukraine score 72'],
     );
+    // A status "State" column is not treated as an authoritative Country column.
+    assert.deepEqual(
+      findUnsupportedFigures('| Entity | State | Score |\n| --- | --- |\n| Ukraine | Elevated | 72 |', ground).scores,
+      ['Ukraine score 72'],
+    );
+    // Breakdown detection still applies when two non-score cells name the same country.
+    assert.deepEqual(
+      findUnsupportedFigures('| Entity | Notes | Instability Score |\n| --- | --- |\n| Ukraine baseline | Ukraine | 20 |', ground).scores,
+      [],
+    );
   });
 
   // A market-focus question drops the score block, and a failed read leaves

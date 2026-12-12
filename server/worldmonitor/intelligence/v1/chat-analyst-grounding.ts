@@ -255,7 +255,7 @@ const SCORE_BREAKDOWN_PROSE_RE = /\b(?:points?|pts|breakdown|baseline|drivers?|c
 // "Instability score (points)" stay checked while breakdown labels ("Baseline", "Drivers") skip.
 const SCORE_BREAKDOWN_CELL_RE = /\b(?:breakdown|baseline|drivers?|components?|contributions?|boosts?|floors?|unrest|conflict|security|information)\b/i;
 const SCORE_BREAKDOWN_COL_HEADER_RE = /\b(?:component|factor|breakdown|category|metric|driver|part|type|item)s?\b/i;
-const SCORE_COUNTRY_COL_HEADER_RE = /\b(?:country|countries|nation|nations|state|states|territory|territories)\b/i;
+const SCORE_COUNTRY_COL_HEADER_RE = /\b(?:country|countries|nation|nations|territory|territories)\b/i;
 
 function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: GroundFacts): string[] {
   const out: string[] = [];
@@ -312,7 +312,7 @@ function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: 
       if (countryCol < 0) {
         if (ambiguous || seenCodes.size !== 1) continue;
         code = [...seenCodes][0]!;
-        if (countryCells.length === 1 && SCORE_BREAKDOWN_CELL_RE.test(countryCells[0]!)) {
+        if (countryCells.some((cell) => SCORE_BREAKDOWN_CELL_RE.test(cell))) {
           isBreakdownRow = true;
         }
       }

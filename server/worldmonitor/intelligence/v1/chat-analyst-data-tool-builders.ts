@@ -686,7 +686,7 @@ function flowEpisodeLabel(r: FlowRow): string {
   if (r.yearly) return 'not assessed for a country that reports yearly';
   const inflowChecked = hasInflowAssessment(r);
   const outflowChecked = hasOutflowAssessment(r);
-  if (!inflowChecked && !outflowChecked) return 'not assessed (insufficient quarterly history)';
+  if (!inflowChecked && !outflowChecked) return 'not assessed';
   if (inflowChecked && outflowChecked) {
     // Both sides are named once either is flagged: beside "inflow stop" alone, an unflagged outflow z-score was read as an episode.
     return r.inflowState || r.outflowState
@@ -825,7 +825,7 @@ export function buildCapitalFlows(data: unknown, input: DatasetBuildInput): stri
       notes.push(`${nameList(partialQuarterly)} ${partialQuarterly.length === 1 ? 'is' : 'are'} checked on one side only`);
     }
     if (unassessedQuarterly.length) {
-      notes.push(`${nameList(unassessedQuarterly)} ${unassessedQuarterly.length === 1 ? 'lacks quarterly history and is' : 'lack quarterly history and are'} not`);
+      notes.push(`${nameList(unassessedQuarterly)} ${unassessedQuarterly.length === 1 ? 'is' : 'are'} not assessed`);
     }
     if (yearly.length) {
       notes.push(`${nameList(yearly)} ${yearly.length === 1 ? 'reports yearly and is' : 'report yearly and are'} not`);
