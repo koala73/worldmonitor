@@ -2333,7 +2333,6 @@
   {
     "entry": "scripts/seed-ioda-connectivity.mjs",
     "deployMode": "nixpacks-root-scripts",
-    "lifecycle": "planned",
     "service": "seed-ioda-connectivity",
     "startCommand": "node seed-ioda-connectivity.mjs",
     "requiredEnv": [

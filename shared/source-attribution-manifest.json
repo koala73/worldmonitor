@@ -1376,15 +1376,14 @@
       "provider": "IODA (Georgia Tech)",
       "kind": "structured",
       "observed": true,
-      "license": "Unconfirmed, reviewed 2026-12-11. No data-use terms found on ioda.inetintel.cc.gatech.edu or the API. API responses state \"Copyright (c) 2021-2025 Georgia Tech Research Corporation. All Rights Reserved.\" The API software license (github.com/InetIntel/ioda-api) permits academic research and education use only and names Georgia Tech Office of Technology Licensing for other uses. Commercial display needs written permission (#12367).",
+      "license": "Commercial display and API/MCP redistribution permitted in writing by Georgia Tech Research Corporation, 2026-12-12 (#12367).",
       "attribution": "IODA, Internet Intelligence Lab, Georgia Tech. https://ioda.inetintel.cc.gatech.edu/",
-      "status": "terms-review",
+      "status": "reviewed",
       "references": [
         {
           "path": "scripts/lib/ioda-connectivity.mjs"
         }
-      ],
-      "catalogActive": false
+      ]
     },
     {
       "host": "api.mercadopublico.cl",

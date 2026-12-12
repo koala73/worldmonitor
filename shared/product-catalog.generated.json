@@ -175,13 +175,13 @@
     "heroProofStats": {
       "mapLayers": 63,
       "feeds": 980,
-      "providers": 1380,
+      "providers": 1381,
       "alertOrigins": 5
     },
     "depthProofStats": {
       "mapLayers": 63,
       "feeds": 980,
-      "providers": 1380,
+      "providers": 1381,
       "alertOrigins": 5,
       "chokepoints": 13,
       "instabilityCountries": 31,

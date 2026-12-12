@@ -517,6 +517,7 @@ const HOST_ORIGINS = Object.freeze({
   'api.airplanes.live': null,
   'api.cloudflare.com': 'US',
   'radar.cloudflare.com': 'US',
+  'api.ioda.inetintel.cc.gatech.edu': 'US',
   'api.abuseipdb.com': 'US',
   'api.alternative.me': null,
   'api.aviationstack.com': 'GB',

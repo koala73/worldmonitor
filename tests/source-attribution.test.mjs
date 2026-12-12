@@ -409,16 +409,16 @@ test('GTA Update records permission but stays inactive pending activation gates'
   assert.equal(rawManifestActiveEntries(manifest).some((row) => row.host === 'gtaupdate.com'), false);
 });
 
-test('IODA stays out of the live catalog and MCP until its seeder is licensed and provisioned', () => {
+test('IODA is a reviewed, live provider in the catalog and MCP once Georgia Tech granted commercial use', () => {
   const manifest = loadManifest(rootDir);
   const entry = manifest.entries.find((row) => row.host === 'api.ioda.inetintel.cc.gatech.edu');
   assert.ok(entry, 'the IODA seeder must retain its attribution record');
-  assert.equal(entry.status, 'terms-review');
-  assert.equal(entry.catalogActive, false);
-  assert.equal(activeSourceAttributionEntries(manifest).some((row) => row.host === entry.host), false);
-  assert.equal(rawManifestActiveEntries(manifest).some((row) => row.host === entry.host), false);
+  assert.equal(entry.status, 'reviewed');
+  assert.match(entry.license, /permitted in writing by Georgia Tech Research Corporation/);
+  assert.notEqual(entry.catalogActive, false);
+  assert.equal(activeSourceAttributionEntries(manifest).some((row) => row.host === entry.host), true);
   const mcpProviders = JSON.parse(readFileSync(join(rootDir, 'api/mcp/registry/_source-providers.generated.json'), 'utf8'));
-  assert.equal(mcpProviders.providers.some(([host]) => host === entry.host), false);
+  assert.equal(mcpProviders.providers.some(([host]) => host === entry.host), true);
 });
 
 test('NBS saved-response extraction records permission without live catalog activation', () => {
