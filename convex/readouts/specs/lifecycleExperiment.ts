@@ -3,6 +3,8 @@ import { LIFECYCLE_STAGES, type LifecycleStage } from "../../lifecycle/copy";
 import { isLifecycleSendingEnabled } from "../../lifecycle/enrollment";
 import {
   type CohortMetrics,
+  type D0ReachMetrics,
+  LIFECYCLE_D0_TIMING_FIX_MS,
   type LifecycleExperimentReadout,
   MIN_ZTEST_PER_COHORT,
   WIND_DOWN_FINAL_READOUT_GRACE_MS,
@@ -41,6 +43,21 @@ function fmtPValue(p: number | null): string {
 
 function cohortCell(count: number, denom: number): string {
   return `${count.toLocaleString("en-US")} (${fmtPct(count, denom)})`;
+}
+
+function ratioCell(count: number, denom: number): string {
+  return `${count.toLocaleString("en-US")}/${denom.toLocaleString("en-US")} (${fmtPct(count, denom)})`;
+}
+
+function d0ReachRows(before: D0ReachMetrics, after: D0ReachMetrics): string[][] {
+  const row = (label: string, cell: (m: D0ReachMetrics) => string) => [label, cell(before), cell(after)];
+  return [
+    row("Enrolled", (m) => m.enrolled.toLocaleString("en-US")),
+    row("D0 shown", (m) => cohortCell(m.shown, m.enrolled)),
+    row("D0 within 15 s of signup", (m) => cohortCell(m.shownWithin15s, m.enrolled)),
+    row("D0 never shown (accounts >= 24 h old)", (m) => ratioCell(m.notShownOlderThan1Day, m.olderThan1Day)),
+    row("Started trial", (m) => cohortCell(m.trialStarted, m.enrolled)),
+  ];
 }
 
 export function evaluateLifecycleReadout(
@@ -265,7 +282,7 @@ export function evaluateLifecycleReadout(
     ],
   });
 
-  const funnelRows: Array<[string, keyof CohortMetrics]> = [
+  const funnelRows: Array<[string, Exclude<keyof CohortMetrics, "d0Reach">]> = [
     ["Enrolled", "enrolled"],
     ["Verified", "verified"],
     ["D0 shown", "d0Shown"],
@@ -308,6 +325,15 @@ export function evaluateLifecycleReadout(
         value: `${treatment.uniqueUsersEmailed} emailed · ${treatment.uniqueUsersClicked} clicked (${fmtPct(treatment.uniqueUsersClicked, treatment.uniqueUsersEmailed)})`,
       },
     ],
+  });
+
+  // #12390 moved Day-0 from ~46 s to ~3 s after signup; the two sides are not comparable.
+  detailSlots.push({
+    kind: "table",
+    title: `Day-0 reach, treatment: before vs after the #12390 deploy (${new Date(LIFECYCLE_D0_TIMING_FIX_MS).toISOString().slice(0, 16).replace("T", " ")} UTC)`,
+    headers: ["Treatment", "Before", "After"],
+    rows: d0ReachRows(treatment.d0Reach.beforeTimingFix, treatment.d0Reach.afterTimingFix),
+    note: "Split by signup time. A tab opened before the deploy keeps the old bundle, so a few early After accounts can still show the old delay.",
   });
 
   detailSlots.push({
