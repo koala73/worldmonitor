@@ -10,8 +10,10 @@ import {
 } from './common.mjs';
 
 // radiationWatch refreshes every 15m; health flags stale after 45m (api/health.js).
-// Allow 2h for middleware live rendering across brief upstream pauses.
+// Also refuse to publish live claims if every underlying station measurement
+// has aged past the 14-day recent window (#12381 review).
 const MAX_AGE_MS = 2 * 3_600_000;
+const MAX_MEASUREMENT_AGE_MS = 14 * 24 * 3_600_000;
 const LISTED_OBSERVATIONS = 18;
 
 const SEVERITY_RANK = Object.freeze({
@@ -28,11 +30,23 @@ const SEVERITY_LABELS = Object.freeze({
   RADIATION_SEVERITY_UNSPECIFIED: 'Normal',
 });
 
+const FRESHNESS_LABELS = Object.freeze({
+  RADIATION_FRESHNESS_LIVE: 'Live (<=6h)',
+  RADIATION_FRESHNESS_RECENT: 'Recent (<=14d)',
+  RADIATION_FRESHNESS_HISTORICAL: 'Historical (>14d)',
+  RADIATION_FRESHNESS_UNSPECIFIED: 'Timestamped',
+});
+
 const SOURCE_LABELS = Object.freeze({
   RADIATION_SOURCE_EPA_RADNET: 'EPA RadNet',
   RADIATION_SOURCE_SAFECAST: 'Safecast',
   RADIATION_SOURCE_UNSPECIFIED: 'Sensor',
 });
+
+function formatDose(value, unit) {
+  const digits = unit === 'nSv/h' ? 1 : 3;
+  return `${value.toFixed(digits)} ${unit}`;
+}
 
 export function radiationMonitorRecord(payload, now = Date.now()) {
   if (payload?.dataAvailable === false || !Array.isArray(payload?.observations) || payload.observations.length === 0) {
@@ -46,14 +60,19 @@ export function radiationMonitorRecord(payload, now = Date.now()) {
       if (!obs.locationName || value === null || !observedAt) return null;
       const severityKey = String(obs.severity || 'RADIATION_SEVERITY_NORMAL');
       const severityRank = SEVERITY_RANK[severityKey] ?? 0;
+      const freshnessKey = String(obs.freshness || 'RADIATION_FRESHNESS_UNSPECIFIED');
       const zScore = finiteNumber(obs.zScore);
+      const isCurrent = now - observedAt <= MAX_MEASUREMENT_AGE_MS;
       return {
         locationName: String(obs.locationName),
         country: String(obs.country || ''),
         source: SOURCE_LABELS[obs.source] ?? 'Sensor',
         value,
-        unit: String(obs.unit || 'uSv/h'),
+        unit: String(obs.unit || 'nSv/h'),
+        observedAtMs: observedAt,
         observedAt: new Date(observedAt).toISOString(),
+        isCurrent,
+        freshness: FRESHNESS_LABELS[freshnessKey] ?? (isCurrent ? 'Recent (<=14d)' : 'Historical (>14d)'),
         severityRank,
         severity: SEVERITY_LABELS[severityKey] ?? 'Normal',
         zScore: obs.zScoreAvailable && zScore !== null ? Math.round(zScore * 10) / 10 : null,
@@ -63,6 +82,16 @@ export function radiationMonitorRecord(payload, now = Date.now()) {
     .sort((a, b) => b.severityRank - a.severityRank || (b.zScore ?? -99) - (a.zScore ?? -99) || b.value - a.value);
 
   if (observations.length === 0) throw new UnpublishableReading('radiation watch: no valid station rows');
+  const currentObservations = observations.filter((obs) => obs.isCurrent);
+  if (currentObservations.length === 0) {
+    throw new UnpublishableReading('radiation watch: all station measurements are older than 14 days');
+  }
+
+  let highestDose = currentObservations[0];
+  for (const obs of currentObservations) {
+    if (obs.value > highestDose.value) highestDose = obs;
+  }
+  const topPriority = observations[0];
 
   const epaCount = finiteNumber(payload.epaCount) ?? 0;
   const safecastCount = finiteNumber(payload.safecastCount) ?? 0;
@@ -76,22 +105,30 @@ export function radiationMonitorRecord(payload, now = Date.now()) {
     epaCount,
     safecastCount,
     stationTotal: epaCount + safecastCount || observations.length,
+    returnedCount: observations.length,
+    currentStationCount: currentObservations.length,
     anomalyCount,
     elevatedCount,
     spikeCount,
     corroboratedCount,
-    peak: observations[0],
+    topPriority,
+    highestDose,
     observations: observations.slice(0, LISTED_OBSERVATIONS),
   };
 }
 
 function answerText(record) {
-  if (!record) return 'World Monitor has no current radiation monitoring reading. Station snapshots older than two hours are withheld.';
-  const peak = record.peak;
+  if (!record) return 'World Monitor has no current radiation monitoring reading. Station snapshots older than two hours or stale sensor measurements are withheld.';
+  const top = record.topPriority;
+  const max = record.highestDose;
   const statusClause = record.anomalyCount > 0
     ? `${record.anomalyCount} anomalous station readings are active (${record.elevatedCount} elevated, ${record.spikeCount} spikes, ${record.corroboratedCount} corroborated)`
-    : 'zero baseline anomalies or spikes are flagged right now';
-  return `As of ${formatStaticDateTime(record.asOf)}, World Monitor tracks ${record.epaCount} EPA RadNet and ${record.safecastCount} Safecast radiation stations worldwide, and ${statusClause}. Highest tracked reading: ${peak.locationName}${peak.country ? `, ${peak.country}` : ''} at ${peak.value.toFixed(3)} ${peak.unit} (${peak.severity}).`;
+    : `zero anomalies are flagged across ${record.currentStationCount} active stations updated within 14 days`;
+  const priorityNote = ` Highest-priority station: ${top.locationName}${top.country ? `, ${top.country}` : ''} at ${formatDose(top.value, top.unit)} (${top.severity}, measured ${formatStaticDateTime(top.observedAt)}).`;
+  const doseNote = max !== top
+    ? ` Highest current dose among ${record.returnedCount} returned stations: ${max.locationName} (${formatDose(max.value, max.unit)}).`
+    : '';
+  return `Checked ${formatStaticDateTime(record.asOf)}: World Monitor tracks ${record.epaCount} EPA RadNet and ${record.safecastCount} Safecast stations worldwide, and ${statusClause}.${priorityNote}${doseNote}`;
 }
 
 function bodyHtml(record) {
@@ -100,18 +137,19 @@ function bodyHtml(record) {
     .map((obs) => {
       const place = obs.country ? `${obs.locationName}, ${obs.country}` : obs.locationName;
       const zCell = obs.zScore !== null ? `${obs.zScore > 0 ? '+' : ''}${obs.zScore}σ` : '—';
-      return `            <tr><td>${escapeHtml(place)}</td><td>${obs.value.toFixed(3)} ${escapeHtml(obs.unit)}</td><td>${escapeHtml(obs.severity)}</td><td>${escapeHtml(zCell)}</td><td>${escapeHtml(obs.source)}</td></tr>`;
+      const status = `${obs.severity} · ${obs.freshness}`;
+      return `            <tr><td>${escapeHtml(place)}</td><td>${escapeHtml(formatDose(obs.value, obs.unit))}</td><td>${escapeHtml(status)}</td><td>${escapeHtml(zCell)}</td><td>${escapeHtml(formatStaticDateTime(obs.observedAt))}</td><td>${escapeHtml(obs.source)}</td></tr>`;
     })
     .join('\n');
   return `        <div class="grid">
 ${metric('Tracked stations', String(record.stationTotal), `${record.epaCount} EPA RadNet · ${record.safecastCount} Safecast`)}
 ${metric('Anomalies active', String(record.anomalyCount), `${record.elevatedCount} elevated · ${record.spikeCount} spikes`)}
-${metric('Corroborated clusters', String(record.corroboratedCount))}
+${metric('Highest current dose', formatDose(record.highestDose.value, record.highestDose.unit), record.highestDose.locationName)}
         </div>
         <div class="table-scroll">
           <table>
             <caption>Highest-priority radiation stations monitored across EPA RadNet and Safecast</caption>
-            <thead><tr><th scope="col">Station</th><th scope="col">Dose rate</th><th scope="col">Status</th><th scope="col">Baseline delta</th><th scope="col">Network</th></tr></thead>
+            <thead><tr><th scope="col">Station</th><th scope="col">Dose rate</th><th scope="col">Status</th><th scope="col">Baseline delta</th><th scope="col">Measured (UTC)</th><th scope="col">Network</th></tr></thead>
             <tbody>
 ${rows}
             </tbody>
@@ -144,8 +182,11 @@ export const radiationMonitorPage = Object.freeze({
     const title = (candidates.find((t) => t.length <= 60) ?? candidates.at(-1)).slice(0, 60);
     const statusText = record.anomalyCount > 0
       ? `${record.anomalyCount} elevated/spike alerts across ${record.epaCount} EPA RadNet & ${record.safecastCount} Safecast sensors`
-      : `0 radiation spikes across ${record.epaCount} EPA RadNet & ${record.safecastCount} Safecast sensors`;
-    const description = `Live now: ${statusText}. Highest reading: ${record.peak.locationName} (${record.peak.value.toFixed(3)} ${record.peak.unit}).`.slice(0, 160);
+      : `0 radiation spikes across ${record.currentStationCount} current EPA RadNet & Safecast stations`;
+    const highlight = record.anomalyCount > 0
+      ? `Top alert: ${record.topPriority.locationName} (${formatDose(record.topPriority.value, record.topPriority.unit)})`
+      : `Highest current reading: ${record.highestDose.locationName} (${formatDose(record.highestDose.value, record.highestDose.unit)})`;
+    const description = `Live now: ${statusText}. ${highlight}.`.slice(0, 160);
     return { title, description };
   },
   headerCopy(record, { live }) {
@@ -163,11 +204,12 @@ export const radiationMonitorPage = Object.freeze({
       answer: answerText(record),
       bodyHtml: bodyHtml(record),
       asOf: record?.asOf,
+      timePrefix: live ? 'Checked' : 'Published reading',
       sourceHtml: 'Sources: US EPA RadNet &amp; Safecast sensor feeds read through World Monitor (<a href="/blog/posts/real-time-radiation-monitoring-radnet-safecast/">methodology explainer</a>).',
     });
   },
   explainer: `      <h2>How stations are scored against baseline</h2>
-      <p>World Monitor normalizes EPA RadNet gamma readings and Safecast crowdsourced Geiger measurements into microsieverts per hour (&mu;Sv/h) and tracks rolling station baselines. Single-sensor telemetry blips remain low-confidence unless corroborated by nearby sensors or consecutive elevated intervals.</p>
+      <p>World Monitor normalizes EPA RadNet gamma readings and Safecast crowdsourced Geiger measurements into nanosieverts per hour (nSv/h) and tracks rolling station baselines. Historical stations older than 14 days retain their measurement timestamp in the table so they are not confused with live alerts.</p>
       <h2>What corroborated means</h2>
-      <p>An alert is corroborated when multiple independent sensors in a geographic cluster rise concurrently. Uncorroborated single-station spikes are still listed in the table so analysts can distinguish sensor maintenance or weather washout from regional anomalies. See the <a href="/blog/posts/real-time-radiation-monitoring-radnet-safecast/">RadNet &amp; Safecast architecture post</a> for calibration rules.</p>`,
+      <p>An observation is corroborated when more than one network (such as EPA RadNet and Safecast) tracks the same station anchor. Single-network elevated readings remain listed in the table so analysts can distinguish sensor maintenance or weather washout from multi-network readings. See the <a href="/blog/posts/real-time-radiation-monitoring-radnet-safecast/">RadNet &amp; Safecast architecture post</a> for calibration rules.</p>`,
 });

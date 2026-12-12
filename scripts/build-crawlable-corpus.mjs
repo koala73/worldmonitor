@@ -253,7 +253,7 @@ export const COMPARISON_PAGE_LASTMOD_PATHS = Object.freeze([
 // families take the later of this version and their own committed source date,
 // so template changes are reflected without pretending every deploy is fresh.
 export const CORPUS_GENERATOR_CONTENT_VERSION = '2026-09-01';
-export const COUNTRY_PAGE_CONTENT_VERSION = '2026-10-18';
+export const COUNTRY_PAGE_CONTENT_VERSION = '2026-12-12';
 export const CII_COUNTRY_PAGE_CONTENT_VERSION = '2026-09-12';
 // Exported so the #7533 guard test can recompute every family clock without
 // re-implementing the version constants themselves.
@@ -293,7 +293,7 @@ export const DATASET_SCHEMA_CONTENT_VERSION = {
   crisis: '2026-09-03',
   tools: '2026-09-03',
 };
-export const CRISIS_PAGE_CONTENT_VERSION = '2026-11-29';
+export const CRISIS_PAGE_CONTENT_VERSION = '2026-12-12';
 export const ANSWER_PAGE_CONTENT_VERSION = '2026-12-06';
 // The free OSINT page also states FREE_ACCOUNT_CALLS_PER_DAY, so a change to
 // that allowance must move the answer pages' date too.
@@ -304,7 +304,7 @@ export const ANSWER_PAGE_LASTMOD_PATHS = Object.freeze([
 // TOOLS_PAGE_CONTENT_VERSION and RESEARCH_PAGE_CONTENT_VERSION are exported
 // for the same reason as the constants above: the #7533 guard recomputes
 // their families' clocks from the real values.
-export const TOOLS_PAGE_CONTENT_VERSION = '2026-12-06';
+export const TOOLS_PAGE_CONTENT_VERSION = '2026-12-12';
 export const RESEARCH_PAGE_CONTENT_VERSION = '2026-09-10';
 const DATASET_LICENSE = {
   '@type': 'CreativeWork',
@@ -5088,7 +5088,7 @@ function renderActiveWars(activeWars, { countryByCode, crisisByCountryCode, cris
       <p>${hubDashboardCta('crises', baseUrl)}</p>
       <div class="grid" data-active-wars-metrics>
         <div class="metric"><span>Countries (${activeWars.threshold}+ deaths)</span><strong>${escapeHtml(String(activeWars.countryCount))}</strong><small>${escapeHtml(activeWars.monthLabel)} UCDP</small></div>
-        <div class="metric"><span>Armed conflict pairs</span><strong>${escapeHtml(String(conflictCount))}</strong></div>
+        <div class="metric"><span>Armed conflicts</span><strong>${escapeHtml(String(conflictCount))}</strong></div>
         <div class="metric"><span>Curated crisis trackers</span><strong>${escapeHtml(String(crises.length))}</strong></div>
         <div class="metric"><span>Latest event in ledger</span><strong>${timeMarkup(activeWars.latestEventDate)}</strong></div>
       </div>
@@ -5176,7 +5176,8 @@ ${trackers}`;
     // Both phrases rank and fill the length budget, so the brand suffix gives way.
     title: activeWars
       ? (() => {
-        const quantified = `${activeWars.countryCount} Wars Happening Right Now: Global Conflict Tracker`;
+        const conflictCount = activeWarConflicts(activeWars).length;
+        const quantified = `${conflictCount} Wars Happening Right Now: Global Conflict Tracker`;
         return quantified.length <= 60 ? quantified : 'Wars Happening Right Now: Global Conflict Tracker';
       })()
       : 'Global Conflict Tracker: Ukraine, Sudan, Red Sea | World Monitor',

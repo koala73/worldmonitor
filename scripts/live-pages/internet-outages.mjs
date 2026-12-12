@@ -79,11 +79,14 @@ export function internetOutagesRecord(payload, now = Date.now()) {
       latestEnded = outage;
     }
   }
+  const ongoingOutages = outages.filter((outage) => outage.ongoing);
   return {
     asOf,
     total: outages.length,
-    ongoing: outages.filter((outage) => outage.ongoing).length,
+    ongoing: ongoingOutages.length,
     countries: new Set(outages.map((outage) => outage.country)).size,
+    ongoingCountries: new Set(ongoingOutages.map((outage) => outage.country)).size,
+    latestOngoing: ongoingOutages[0] ?? null,
     oldest: outages.at(-1)?.detectedAt ?? null,
     latestEndedAt: latestEnded?.endedAt ?? null,
     latestEnded,
@@ -160,15 +163,16 @@ export const internetOutagesPage = Object.freeze({
         description: `No ongoing internet disruptions confirmed by Cloudflare Radar; ${record.total} recent ${record.total === 1 ? 'event' : 'events'} ended${countrySuffix}${latestEnd}.`.slice(0, 160),
       };
     }
-    const countriesPhrase = `${record.countries} ${record.countries === 1 ? 'Country' : 'Countries'}`;
+    const countriesCount = record.ongoingCountries ?? record.countries;
+    const countriesPhrase = `${countriesCount} ${countriesCount === 1 ? 'Country' : 'Countries'}`;
     const candidates = [
       `Live Internet Outages: ${record.ongoing} Ongoing (${countriesPhrase})`,
       `Live Internet Outages: ${record.ongoing} Active | World Monitor`,
     ];
     const title = (candidates.find((t) => t.length <= 60) ?? candidates.at(-1)).slice(0, 60);
-    const latest = record.outages[0];
+    const latest = record.latestOngoing ?? record.outages.find((o) => o.ongoing);
     const latestPart = latest ? `, led by ${latest.country} (${latest.severity.toLowerCase()})` : '';
-    const description = `Today: ${record.ongoing} ongoing internet ${record.ongoing === 1 ? 'disruption' : 'disruptions'} across ${record.countries} ${record.countries === 1 ? 'country' : 'countries'}${latestPart}. Live Cloudflare Radar status.`.slice(0, 160);
+    const description = `Today: ${record.ongoing} ongoing internet ${record.ongoing === 1 ? 'disruption' : 'disruptions'} across ${countriesCount} ${countriesCount === 1 ? 'country' : 'countries'}${latestPart}. Live Cloudflare Radar status.`.slice(0, 160);
     return { title, description };
   },
   headerCopy(record, { live }) {

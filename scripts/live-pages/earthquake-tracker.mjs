@@ -77,7 +77,10 @@ function bodyHtml(record) {
       const proximity = eq.nearTestSite
         ? `Near ${eq.testSiteName || 'test site'}${eq.concernLevel ? ` (${eq.concernLevel})` : ''}`
         : 'Tectonic';
-      const link = eq.sourceUrl ? ` <a href="${escapeHtml(eq.sourceUrl)}" rel="nofollow">USGS</a>` : '';
+      const sourceLabel = eq.source === 'nrcan' || /earthquakescanada\.nrcan\.gc\.ca/.test(eq.sourceUrl || '')
+        ? 'Earthquakes Canada'
+        : 'USGS';
+      const link = eq.sourceUrl ? ` <a href="${escapeHtml(eq.sourceUrl)}" rel="nofollow">${escapeHtml(sourceLabel)}</a>` : '';
       return `            <tr><td>M${eq.magnitude.toFixed(1)}</td><td>${escapeHtml(eq.place)}${link}</td><td>${escapeHtml(depth)}</td><td>${escapeHtml(formatStaticDateTime(eq.occurredAt))}</td><td>${escapeHtml(proximity)}</td></tr>`;
     })
     .join('\n');

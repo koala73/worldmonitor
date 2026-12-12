@@ -638,7 +638,9 @@ ${topic.renderSection(null, { live: false })}
     const outagesPage = page('internet-outages');
     const outagesLiveMeta = (outagesPage as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
     const activeOutagesMeta = outagesLiveMeta(outagesPage.record(outagesPayload(NOW - 20 * 60_000), NOW))!;
-    assert.match(activeOutagesMeta.title, /^Live Internet Outages: 1 Ongoing \(2 Countries\)$/);
+    assert.match(activeOutagesMeta.title, /^Live Internet Outages: 1 Ongoing \(1 Country\)$/);
+    assert.match(activeOutagesMeta.description, /across 1 country, led by Russian Federation/);
+    assert.doesNotMatch(activeOutagesMeta.description, /Namibia/);
     assert.ok(activeOutagesMeta.title.length <= 60);
     assert.ok(activeOutagesMeta.description.length <= 160);
     const endedOnlyPayload = {
@@ -665,9 +667,18 @@ ${topic.renderSection(null, { live: false })}
       liveTopicReading(rad, {
         fetchedAt: NOW - 3 * HOUR,
         dataAvailable: true,
-        observations: [{ locationName: 'Denver, CO', value: 0.11, observedAt: NOW - 3 * HOUR }],
+        observations: [{ locationName: 'Denver, CO', value: 95, observedAt: NOW - 10 * 60_000 }],
       }, NOW),
       null,
+    );
+    assert.equal(
+      liveTopicReading(rad, {
+        fetchedAt: NOW - 10 * 60_000,
+        dataAvailable: true,
+        observations: [{ locationName: 'Historical Safecast', value: 110, observedAt: NOW - 20 * 24 * HOUR, freshness: 'RADIATION_FRESHNESS_HISTORICAL' }],
+      }, NOW),
+      null,
+      'refuses to claim live status when all underlying sensor readings are historical (>14d)',
     );
     const radRecord = liveTopicReading(rad, {
       fetchedAt: NOW - 15 * 60_000,
@@ -683,19 +694,35 @@ ${topic.renderSection(null, { live: false })}
           locationName: 'Station Alpha',
           country: 'US',
           source: 'RADIATION_SOURCE_EPA_RADNET',
-          value: 0.245,
-          unit: 'uSv/h',
+          unit: 'nSv/h',
+          value: 95.0,
           observedAt: NOW - 20 * 60_000,
+          freshness: 'RADIATION_FRESHNESS_LIVE',
           severity: 'RADIATION_SEVERITY_ELEVATED',
           zScore: 3.4,
+          zScoreAvailable: true,
+        },
+        {
+          locationName: 'Station Normal High',
+          country: 'JP',
+          source: 'RADIATION_SOURCE_SAFECAST',
+          unit: 'nSv/h',
+          value: 142.5,
+          observedAt: NOW - 4 * HOUR,
+          freshness: 'RADIATION_FRESHNESS_LIVE',
+          severity: 'RADIATION_SEVERITY_NORMAL',
+          zScore: 0.2,
           zScoreAvailable: true,
         },
       ],
     }, NOW);
     const radHtml = rad.renderSection(radRecord, { live: true });
-    assert.match(radHtml, /110 EPA RadNet and 45 Safecast radiation stations/);
-    assert.match(radHtml, /Station Alpha, US/);
+    assert.match(radHtml, /110 EPA RadNet and 45 Safecast stations/);
+    assert.match(radHtml, /Highest-priority station: Station Alpha, US at 95\.0 nSv\/h/);
+    assert.match(radHtml, /Highest current dose among 2 returned stations: Station Normal High \(142\.5 nSv\/h\)/);
     assert.match(radHtml, /\+3\.4σ/);
+    assert.match((rad as { explainer: string }).explainer, /nanosieverts per hour \(nSv\/h\)/);
+    assert.doesNotMatch((rad as { explainer: string }).explainer, /microsieverts/);
     const radMeta = (rad as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!(radRecord)!;
     assert.match(radMeta.title, /1 Elevated/);
     assert.ok(radMeta.title.length <= 60);
@@ -727,12 +754,22 @@ ${topic.renderSection(null, { live: false })}
           sourceUrl: 'javascript:alert(1)',
           nearTestSite: false,
         },
+        {
+          place: '15 km W of Tofino, BC',
+          magnitude: 4.8,
+          depthKm: 20,
+          occurredAt: NOW - 5 * HOUR,
+          source: 'nrcan',
+          sourceUrl: 'https://www.earthquakescanada.nrcan.gc.ca/stndon/NEDB-BNDS/bulletin-en.php',
+          nearTestSite: false,
+        },
       ],
     }, NOW);
     const eqHtml = eq.renderSection(eqRecord, { live: true });
-    assert.match(eqHtml, /2 recent earthquakes/);
+    assert.match(eqHtml, /3 recent earthquakes/);
     assert.match(eqHtml, /M6\.2 — 20 km S of Coastal Trench/);
     assert.match(eqHtml, /Near Punggye-ri Nuclear Test Site \(elevated\)/);
+    assert.match(eqHtml, />Earthquakes Canada<\/a>/);
     assert.doesNotMatch(eqHtml, /javascript:alert/);
     const eqMeta = (eq as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!(eqRecord)!;
     assert.match(eqMeta.title, /Peak M6\.2/);
