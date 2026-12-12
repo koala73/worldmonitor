@@ -27,6 +27,7 @@ const EXEMPT = {
   // Own CSP rules in vercel.json.
   'api/slack/oauth/callback.ts': '/api/slack/oauth/callback',
   'api/discord/oauth/callback.ts': '/api/discord/oauth/callback',
+  'api/notion/oauth/callback.ts': '/api/notion/oauth/callback',
   'public/wm-widget-sandbox.html': '/wm-widget-sandbox.html',
   'embed.html': '/embed.html',
   // MCP App resources: the MCP server inlines them and the host renders them

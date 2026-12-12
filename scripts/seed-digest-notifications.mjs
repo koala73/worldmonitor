@@ -11,7 +11,7 @@
  *   6. Formats and dispatches to each configured channel
  *   7. Updates digest:last-sent:v1:${userId}:${variant}
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import {
   markdownToTelegramHtml,
@@ -33,7 +33,7 @@ const DIGEST_DIPLOMACY_DATA = require('./shared/diplomacy-keywords.json');
 // 'json'}` bundler/node trap — see vercel-edge-gotchas).
 const WATCHLIST_STOCKS_DATA = require('../shared/stocks.json');
 const { createDeliveryReporter, deliveryErrorClass } = require('./lib/notification-delivery.cjs');
-const { decrypt } = require('./lib/crypto.cjs');
+const { decrypt, encrypt } = require('./lib/crypto.cjs');
 const {
   assertNotificationWebhookDeliveryUrlSafe,
   postJsonWithPinnedAddress,
@@ -43,6 +43,8 @@ const {
   resolveWebhookSigningSecret,
 } = require('./lib/notification-webhook-signing.cjs');
 const { buildTeamsDigestPayload, sendTeamsPayload } = require('./lib/notification-teams.cjs');
+const { buildNotionDigestDocument, deliverNotionDocument } = require('./lib/notification-notion.cjs');
+const { COMPARE_AND_DELETE_SCRIPT } = require('./shared/compare-and-delete-script.cjs');
 const { callLLM } = require('./lib/llm-chain.cjs');
 const { createAiRoutingPolicyResolver, withAiRoutingPolicy } = require('./lib/ai-routing-policy.cjs');
 const { flushPendingLlmEvents } = require('./lib/llm-telemetry.cjs');
@@ -1380,6 +1382,53 @@ async function sendTeams(userId, webhookEnvelope, payload, channel) {
   const result = await sendTeamsPayload(webhookUrl, payload, { userAgent: 'worldmonitor-digest/1.0' });
   return recordDelivery(userId, 'teams', channel, result.ok ? null
     : result.status ? `HTTP ${result.status}` : deliveryErrorClass(result.error, 'URL rejected'));
+}
+
+async function acquireNotionRefreshLock(userId) {
+  const token = randomUUID();
+  const key = `wm:notion:refresh-lock:${userId}`;
+  try {
+    const res = await redisPipeline([['SET', key, token, 'NX', 'EX', '15']], 3000, true);
+    return Array.isArray(res) && res[0]?.result === 'OK' ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+async function releaseNotionRefreshLock(userId, token) {
+  const key = `wm:notion:refresh-lock:${userId}`;
+  try {
+    await redisPipeline([['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', key, token]], 3000, true);
+  } catch {}
+}
+
+async function persistNotionState(userId, linkedAt, state) {
+  if (!CONVEX_SITE_URL || !RELAY_SECRET || typeof linkedAt !== 'number') return;
+  await fetch(`${CONVEX_SITE_URL}/relay/notion-state`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-digest/1.0' },
+    body: JSON.stringify({ userId, expectedLinkedAt: linkedAt, ...state }),
+    signal: AbortSignal.timeout(5000),
+  });
+}
+
+async function sendNotion(userId, document, channel) {
+  const mode = channel?.notionWriteMode === 'update_latest_brief' ? 'update_latest_brief' : 'create_page';
+  const result = await deliverNotionDocument({
+    userId,
+    channel,
+    mode,
+    document,
+    decrypt,
+    encrypt,
+    persistState: (state) => persistNotionState(userId, channel?.linkedAt, state),
+    acquireRefreshLock: acquireNotionRefreshLock,
+    releaseRefreshLock: releaseNotionRefreshLock,
+    userAgent: 'worldmonitor-digest/1.0',
+    deliveryErrorClass,
+  });
+  if (result.skipped) return false;
+  return recordDelivery(userId, 'notion', channel, result.ok ? null : (result.errorClass || 'Delivery failed'));
 }
 
 async function sendEmail(email, subject, text, html, channel = null, occurrence = '', lang = 'en') {
@@ -2944,6 +2993,16 @@ async function main() {
               summary: channelLead,
               stories: formatterStories.map((story) => ({ ...story, title: stripSourceSuffix(story.title) })),
               briefUrl: magazineUrl,
+              ...(channelLang === 'en' ? {} : { labels: teamsDigestLabels(channelLang) }),
+            }), ch);
+          } else if (ch.channelType === 'notion' && ch.tokenEnvelope && ch.notionTargetId) {
+            const updateMode = ch.notionWriteMode === 'update_latest_brief';
+            ok = await sendNotion(rule.userId, buildNotionDigestDocument({
+              title: storyListPlain.split('\n')[0],
+              summary: channelLead,
+              stories: formatterStories.map((story) => ({ ...story, title: stripSourceSuffix(story.title) })),
+              briefUrl: magazineUrl,
+              updateMode,
               ...(channelLang === 'en' ? {} : { labels: teamsDigestLabels(channelLang) }),
             }), ch);
           } else if (ch.channelType === 'email' && ch.email) {

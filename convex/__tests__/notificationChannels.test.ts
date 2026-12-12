@@ -205,7 +205,7 @@ describe("delivery failure lifecycle", () => {
     await begin();
     const before = await row();
     expect((await request(["webhook"], false)).status).toBe(401);
-    for (const invalid of [null, "webhook", ["unknown"], Array(8).fill("webhook")]) {
+    for (const invalid of [null, "webhook", ["unknown"], Array(9).fill("webhook")]) {
       expect((await request(invalid)).status).toBe(400);
     }
     for (const invalid of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
@@ -1280,5 +1280,131 @@ describe("notificationChannels — relay email ownership", () => {
     });
     expect(response.status).toBe(500);
     expect(await t.query(notificationChannelFns.getChannelsByUserId, { userId: USER.subject })).toEqual([]);
+  });
+});
+
+describe("notificationChannels — Notion OAuth channel", () => {
+  test("set-notion-oauth stores encrypted tokens, redacts them from get, and supports config + delivery state updates", async () => {
+    process.env.CONVEX_TENANT_RELAY_SECRET = "relay-secret";
+    process.env.CONVEX_NOTIFICATION_RELAY_SECRET = "delivery-secret";
+    const t = convexTest(schema, modules);
+    await seedEntitlement(t);
+
+    const connectRes = await t.fetch("/relay/notification-channels", {
+      method: "POST",
+      headers: { Authorization: "Bearer relay-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "set-notion-oauth",
+        userId: USER.subject,
+        tokenEnvelope: "v1:encrypted-access",
+        refreshTokenEnvelope: "v1:encrypted-refresh",
+        tokenExpiresAt: 1_900_000_000_000,
+        notionWorkspaceName: "Intel Desk",
+        notionWorkspaceId: "ws-1",
+        notionBotId: "bot-1",
+      }),
+    });
+    expect(connectRes.status).toBe(200);
+    expect(await connectRes.json()).toEqual({ ok: true, isNew: true, hasTarget: false });
+
+    const getRes = await t.fetch("/relay/notification-channels", {
+      method: "POST",
+      headers: { Authorization: "Bearer relay-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "get", userId: USER.subject }),
+    });
+    expect(getRes.status).toBe(200);
+    const getBody = await getRes.json() as { channels: Array<Record<string, unknown>> };
+    expect(getBody.channels).toHaveLength(1);
+    expect(getBody.channels[0]).toMatchObject({
+      channelType: "notion",
+      verified: true,
+      notionWorkspaceName: "Intel Desk",
+      notionWriteMode: "create_page",
+    });
+    expect(getBody.channels[0]!.tokenEnvelope).toBeUndefined();
+    expect(getBody.channels[0]!.refreshTokenEnvelope).toBeUndefined();
+    expect(getBody.channels[0]!.tokenExpiresAt).toBeUndefined();
+
+    const configRes = await t.fetch("/relay/notification-channels", {
+      method: "POST",
+      headers: { Authorization: "Bearer relay-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "set-notion-config",
+        userId: USER.subject,
+        notionTargetId: "11111111-1111-1111-1111-111111111111",
+        notionTargetType: "data_source",
+        notionTargetTitle: "Daily Briefs",
+        notionTitleProperty: "Brief Title",
+        notionWriteMode: "update_latest_brief",
+      }),
+    });
+    expect(configRes.status).toBe(200);
+
+    const rawChannels = await t.query(notificationChannelFns.getChannelsByUserId, { userId: USER.subject });
+    expect(rawChannels[0]).toMatchObject({
+      channelType: "notion",
+      notionTargetId: "11111111-1111-1111-1111-111111111111",
+      notionTargetType: "data_source",
+      notionTargetTitle: "Daily Briefs",
+      notionTitleProperty: "Brief Title",
+      notionWriteMode: "update_latest_brief",
+    });
+    const linkedAt = rawChannels[0]!.linkedAt;
+
+    // Stale expectedLinkedAt is rejected without modifying stored state.
+    const staleStateRes = await t.fetch("/relay/notion-state", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: USER.subject,
+        expectedLinkedAt: linkedAt - 1,
+        notionLatestBriefPageId: "22222222-2222-2222-2222-222222222222",
+      }),
+    });
+    expect(staleStateRes.status).toBe(200);
+    expect(await staleStateRes.json()).toEqual({ ok: true, updated: false });
+
+    // Matching expectedLinkedAt updates rotated tokens and latest-brief page ID.
+    const stateRes = await t.fetch("/relay/notion-state", {
+      method: "POST",
+      headers: { Authorization: "Bearer delivery-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: USER.subject,
+        expectedLinkedAt: linkedAt,
+        tokenEnvelope: "v1:rotated-access",
+        refreshTokenEnvelope: "v1:rotated-refresh",
+        notionLatestBriefPageId: "22222222-2222-2222-2222-222222222222",
+      }),
+    });
+    expect(stateRes.status).toBe(200);
+    expect(await stateRes.json()).toEqual({ ok: true, updated: true });
+
+    const afterState = await t.query(notificationChannelFns.getChannelsByUserId, { userId: USER.subject });
+    expect(afterState[0]).toMatchObject({
+      tokenEnvelope: "v1:rotated-access",
+      refreshTokenEnvelope: "v1:rotated-refresh",
+      notionLatestBriefPageId: "22222222-2222-2222-2222-222222222222",
+    });
+
+    // Changing destination clears notionLatestBriefPageId so the next brief creates a page in the new target.
+    const retargetRes = await t.fetch("/relay/notification-channels", {
+      method: "POST",
+      headers: { Authorization: "Bearer relay-secret", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "set-notion-config",
+        userId: USER.subject,
+        notionTargetId: "33333333-3333-3333-3333-333333333333",
+        notionTargetType: "page",
+        notionTargetTitle: "Brief Hub",
+        notionWriteMode: "update_latest_brief",
+      }),
+    });
+    expect(retargetRes.status).toBe(200);
+    const afterRetarget = await t.query(notificationChannelFns.getChannelsByUserId, { userId: USER.subject });
+    expect(afterRetarget[0]).toMatchObject({
+      notionTargetId: "33333333-3333-3333-3333-333333333333",
+      notionTargetType: "page",
+    });
+    expect((afterRetarget[0] as Record<string, unknown>).notionLatestBriefPageId).toBeUndefined();
   });
 });

@@ -43,6 +43,7 @@
     'utm_campaign=slack',
     'utm_campaign=discord',
     'utm_campaign=teams',
+    'utm_campaign=notion',
     'utm_campaign=web_push',
   ];
 

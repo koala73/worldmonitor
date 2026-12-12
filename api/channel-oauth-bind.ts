@@ -29,7 +29,7 @@ export default async function handler(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const provider = url.searchParams.get('provider');
   const stateToken = url.searchParams.get('state') ?? '';
-  if ((provider !== 'slack' && provider !== 'discord') || !/^[A-Za-z0-9_-]{27}$/.test(stateToken)) {
+  if ((provider !== 'slack' && provider !== 'discord' && provider !== 'notion') || !/^[A-Za-z0-9_-]{27}$/.test(stateToken)) {
     return errorResponse('Invalid connection.', 400);
   }
   const body = await req.text();
@@ -57,7 +57,11 @@ export default async function handler(req: Request): Promise<Response> {
   let destination: URL;
   try { destination = new URL(typeof oauthUrl === 'string' ? oauthUrl : ''); }
   catch { return errorResponse('Invalid connection.', 400); }
-  const allowedDestination = provider === 'slack' ? 'https://slack.com/oauth/v2/authorize' : 'https://discord.com/oauth2/authorize';
+  const allowedDestination = provider === 'slack'
+    ? 'https://slack.com/oauth/v2/authorize'
+    : provider === 'discord'
+      ? 'https://discord.com/oauth2/authorize'
+      : 'https://api.notion.com/v1/oauth/authorize';
   if (`${destination.origin}${destination.pathname}` !== allowedDestination || destination.searchParams.get('state') !== stateToken) {
     return errorResponse('Invalid connection.', 400);
   }

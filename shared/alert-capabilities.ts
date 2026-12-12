@@ -24,6 +24,7 @@ export const ALL_ALERT_CHANNELS = [
   "email",
   "discord",
   "teams",
+  "notion",
   "webhook",
   "web_push",
 ] as const;

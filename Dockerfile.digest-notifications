@@ -97,8 +97,10 @@ COPY scripts/shared/diplomacy-keywords.json ./scripts/shared/
 COPY shared/ticker-extract.js shared/ticker-extract.d.ts ./shared/
 COPY shared/stocks.json ./shared/
 COPY scripts/shared/notification-dedup.cjs ./scripts/shared/
+# compare-and-delete-script.cjs: atomic lock release for Notion OAuth token refresh.
+COPY scripts/shared/compare-and-delete-script.cjs ./scripts/shared/
 # notify-fields.cjs: link classifier for the Teams digest card
-# (scripts/lib/notification-teams.cjs, #9215).
+# (scripts/lib/notification-teams.cjs, #9215) and Notion pages.
 COPY scripts/shared/notify-fields.cjs ./scripts/shared/
 # #6428: corroboration counts publishers, not feed labels. Imported by
 # seed-digest-notifications.mjs (the corroboration run metric) as

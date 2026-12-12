@@ -13,10 +13,19 @@ import { SITE_VARIANT } from '@/config/variant';
 import { SerializedAsyncQueue } from '@/utils/serialized-async-queue';
 import type { ReservoirAlertSettings, RuleEnabledIntent, RuleSaveResult } from '../../shared/alert-rule-shape';
 
-export type ChannelType = 'telegram' | 'slack' | 'email' | 'discord' | 'teams' | 'webhook' | 'web_push';
+export type ChannelType = 'telegram' | 'slack' | 'email' | 'discord' | 'teams' | 'notion' | 'webhook' | 'web_push';
+export type NotionWriteMode = 'create_page' | 'update_latest_brief';
 export type Sensitivity = 'all' | 'high' | 'critical';
 export type QuietHoursOverride = 'critical_only' | 'silence_all' | 'batch_on_wake';
 export type DigestMode = 'realtime' | 'daily' | 'twice_daily' | 'weekly';
+
+export interface NotionTargetOption {
+  id: string;
+  type: 'page' | 'data_source';
+  title: string;
+  titleProperty?: string;
+  url?: string;
+}
 
 export interface NotificationChannel {
   channelType: ChannelType;
@@ -28,6 +37,12 @@ export interface NotificationChannel {
   slackChannelName?: string;
   slackTeamName?: string;
   slackConfigurationUrl?: string;
+  notionWorkspaceName?: string;
+  notionTargetId?: string;
+  notionTargetType?: 'page' | 'data_source';
+  notionTargetTitle?: string;
+  notionTitleProperty?: string;
+  notionWriteMode?: NotionWriteMode;
   webhookLabel?: string;
   /** True when deliveries carry an X-WM-Signature (channel has a signing secret). */
   webhookSigned?: boolean;
@@ -321,6 +336,43 @@ export async function startDiscordOAuth(signal?: AbortSignal): Promise<ChannelOA
   return data;
 }
 
+export async function startNotionOAuth(signal?: AbortSignal): Promise<ChannelOAuthLaunch> {
+  const res = await authFetch('/api/notion/oauth/start', { method: 'POST', signal });
+  if (!res.ok) throw new Error(`notion oauth start: ${res.status}`);
+  const data = await res.json() as ChannelOAuthLaunch;
+  return data;
+}
+
+export async function listNotionTargets(signal?: AbortSignal): Promise<NotionTargetOption[]> {
+  const res = await authFetch('/api/notification-channels', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'list-notion-targets' }),
+    signal,
+  });
+  if (!res.ok) throw new Error(await responseErrorMessage(res, 'Could not load Notion pages. Please try again.'));
+  const data = await res.json().catch(() => null) as { targets?: unknown } | null;
+  return Array.isArray(data?.targets) ? (data.targets as NotionTargetOption[]) : [];
+}
+
+export async function saveNotionConfig(
+  config: {
+    notionTargetId: string;
+    notionTargetType: 'page' | 'data_source';
+    notionTargetTitle?: string;
+    notionTitleProperty?: string;
+    notionWriteMode: NotionWriteMode;
+  },
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await authFetch('/api/notification-channels', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'set-notion-config', ...config }),
+  }, undefined, signal);
+  if (!res.ok) throw new Error(await responseErrorMessage(res, 'Could not save Notion settings. Please try again.'));
+}
+
 async function responseErrorMessage(res: Response, fallback: string): Promise<string> {
   const failure = await res.json().catch(() => null) as { error?: unknown } | null;
   return res.status === 400 && typeof failure?.error === 'string' && failure.error ? failure.error : fallback;
@@ -339,9 +391,9 @@ export async function setTeamsChannel(
   if (!res.ok) throw new Error(await responseErrorMessage(res, 'Could not connect Teams. Please try again.'));
 }
 
-/** Queue a test card to a connected channel. Only Teams supports it. */
+/** Queue a test notification to a connected channel (Teams or Notion). */
 export async function sendChannelTest(
-  channelType: 'teams',
+  channelType: 'teams' | 'notion',
   signal?: AbortSignal,
 ): Promise<void> {
   const res = await authFetch('/api/notification-channels', {

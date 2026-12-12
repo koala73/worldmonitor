@@ -208,7 +208,7 @@ export const beginChannelDeliveries = internalMutation({
     const selected = new Set(channelTypes);
     for (const channel of channels) {
       if (!channel.verified || !selected.has(channel.channelType)
-        || !["webhook", "slack", "discord", "teams", "web_push"].includes(channel.channelType)) continue;
+        || !["webhook", "slack", "discord", "teams", "notion", "web_push"].includes(channel.channelType)) continue;
       // An unfinished attempt may have succeeded. It cannot extend a known failure streak.
       const deliveryFailure = !channel.deliveryAttempt || channel.deliveryAttempt.pending
         ? undefined : channel.deliveryFailure;
@@ -269,6 +269,8 @@ export const setChannelForUser = internalMutation({
       if (!webhookEnvelope) throw new ConvexError("webhookEnvelope required for teams channel");
       const doc = { userId, channelType: "teams" as const, webhookEnvelope, verified: true, linkedAt: now };
       if (existing) { await ctx.db.replace(existing._id, doc); } else { channelId = String(await ctx.db.insert("notificationChannels", doc)); }
+    } else if (channelType === "notion") {
+      throw new ConvexError("notion channel must be set via set-notion-oauth");
     } else {
       throw new ConvexError("discord channel must be set via set-discord-oauth");
     }
@@ -455,6 +457,138 @@ export const setDiscordOAuthChannelForUser = internalMutation({
   },
 });
 
+const notionTargetTypeValidator = v.union(v.literal("page"), v.literal("data_source"));
+const notionWriteModeValidator = v.union(v.literal("create_page"), v.literal("update_latest_brief"));
+
+export const setNotionOAuthChannelForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    tokenEnvelope: v.string(),
+    refreshTokenEnvelope: v.optional(v.string()),
+    tokenExpiresAt: v.optional(v.number()),
+    notionWorkspaceName: v.optional(v.string()),
+    notionWorkspaceId: v.optional(v.string()),
+    notionBotId: v.optional(v.string()),
+    notionTargetId: v.optional(v.string()),
+    notionTargetType: v.optional(notionTargetTypeValidator),
+    notionTargetTitle: v.optional(v.string()),
+    notionTitleProperty: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await assertAccountWritable(ctx, args.userId);
+    await assertChannelCapability(ctx, args.userId, "notion");
+    const existing = await ctx.db
+      .query("notificationChannels")
+      .withIndex("by_user_channel", (q) =>
+        q.eq("userId", args.userId).eq("channelType", "notion"),
+      )
+      .unique();
+    const isNew = !existing;
+    const prev = existing && existing.channelType === "notion" ? existing : null;
+    const sameWorkspace = Boolean(
+      prev &&
+      args.notionWorkspaceId &&
+      prev.notionWorkspaceId &&
+      prev.notionWorkspaceId === args.notionWorkspaceId,
+    );
+    const keepPrevTarget = sameWorkspace && !args.notionTargetId && Boolean(prev?.notionTargetId);
+    const doc = {
+      userId: args.userId,
+      channelType: "notion" as const,
+      tokenEnvelope: args.tokenEnvelope,
+      refreshTokenEnvelope: args.refreshTokenEnvelope,
+      tokenExpiresAt: args.tokenExpiresAt,
+      verified: true,
+      linkedAt: Date.now(),
+      notionWorkspaceName: args.notionWorkspaceName,
+      notionWorkspaceId: args.notionWorkspaceId,
+      notionBotId: args.notionBotId,
+      notionTargetId: keepPrevTarget ? prev?.notionTargetId : args.notionTargetId,
+      notionTargetType: keepPrevTarget ? prev?.notionTargetType : args.notionTargetType,
+      notionTargetTitle: keepPrevTarget ? prev?.notionTargetTitle : args.notionTargetTitle,
+      notionTitleProperty: keepPrevTarget ? prev?.notionTitleProperty : args.notionTitleProperty,
+      notionWriteMode: prev?.notionWriteMode ?? ("create_page" as const),
+      notionLatestBriefPageId: keepPrevTarget ? prev?.notionLatestBriefPageId : undefined,
+    };
+    if (existing) {
+      await ctx.db.replace(existing._id, doc);
+    } else {
+      await ctx.db.insert("notificationChannels", doc);
+    }
+    return { isNew, hasTarget: Boolean(doc.notionTargetId) };
+  },
+});
+
+export const updateNotionConfigForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    notionTargetId: v.string(),
+    notionTargetType: notionTargetTypeValidator,
+    notionTargetTitle: v.optional(v.string()),
+    notionTitleProperty: v.optional(v.string()),
+    notionWriteMode: notionWriteModeValidator,
+  },
+  handler: async (ctx, args) => {
+    await assertAccountWritable(ctx, args.userId);
+    await assertChannelCapability(ctx, args.userId, "notion");
+    const existing = await ctx.db
+      .query("notificationChannels")
+      .withIndex("by_user_channel", (q) =>
+        q.eq("userId", args.userId).eq("channelType", "notion"),
+      )
+      .unique();
+    if (!existing || existing.channelType !== "notion") {
+      throw new ConvexError("NOTION_NOT_CONNECTED");
+    }
+    const targetChanged = existing.notionTargetId !== args.notionTargetId;
+    await ctx.db.patch(existing._id, {
+      notionTargetId: args.notionTargetId,
+      notionTargetType: args.notionTargetType,
+      notionTargetTitle: args.notionTargetTitle,
+      notionTitleProperty: args.notionTargetType === "data_source" ? args.notionTitleProperty : undefined,
+      notionWriteMode: args.notionWriteMode,
+      ...(targetChanged ? { notionLatestBriefPageId: undefined } : {}),
+      verified: true,
+      deliveryFailure: undefined,
+    });
+    return { ok: true, targetChanged };
+  },
+});
+
+// Called by delivery workers (and target-list token refresh) to persist rotated
+// OAuth tokens or the latest-brief page ID. Ungated on Pro like
+// recordDeliveryResult so an in-flight delivery state update never breaks.
+export const updateNotionDeliveryStateForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    expectedLinkedAt: v.number(),
+    tokenEnvelope: v.optional(v.string()),
+    refreshTokenEnvelope: v.optional(v.string()),
+    tokenExpiresAt: v.optional(v.number()),
+    notionLatestBriefPageId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const existing = await ctx.db
+      .query("notificationChannels")
+      .withIndex("by_user_channel", (q) =>
+        q.eq("userId", args.userId).eq("channelType", "notion"),
+      )
+      .unique();
+    if (!existing || existing.channelType !== "notion" || existing.linkedAt !== args.expectedLinkedAt) {
+      return { updated: false };
+    }
+    const patch: Record<string, unknown> = {};
+    if (args.tokenEnvelope !== undefined) patch.tokenEnvelope = args.tokenEnvelope;
+    if (args.refreshTokenEnvelope !== undefined) patch.refreshTokenEnvelope = args.refreshTokenEnvelope;
+    if (args.tokenExpiresAt !== undefined) patch.tokenExpiresAt = args.tokenExpiresAt;
+    if (args.notionLatestBriefPageId !== undefined) patch.notionLatestBriefPageId = args.notionLatestBriefPageId;
+    if (Object.keys(patch).length > 0) {
+      await ctx.db.patch(existing._id, patch);
+    }
+    return { updated: true };
+  },
+});
+
 // Shared by the relay-facing `*ForUser` mutations and the identity-scoped
 // internal twins below. Deletion/deactivation are de-escalation: never gate
 // on Pro (#8430).
@@ -536,6 +670,15 @@ export function redactChannelForSettings(channel: Doc<"notificationChannels">) {
   if (channel.channelType === "webhook") {
     const { webhookSecret, webhookEnvelope: _webhookEnvelope, ...safeChannel } = channel;
     return { ...safeChannel, webhookSigned: Boolean(webhookSecret) };
+  }
+  if (channel.channelType === "notion") {
+    const {
+      tokenEnvelope: _tokenEnvelope,
+      refreshTokenEnvelope: _refreshTokenEnvelope,
+      tokenExpiresAt: _tokenExpiresAt,
+      ...safeChannel
+    } = channel;
+    return safeChannel;
   }
   if ("webhookEnvelope" in channel) {
     const { webhookEnvelope: _webhookEnvelope, ...safeChannel } = channel;
@@ -619,6 +762,8 @@ export const setChannel = internalMutation({
       } else {
         await ctx.db.insert("notificationChannels", doc);
       }
+    } else if (args.channelType === "notion") {
+      throw new ConvexError("notion channel must be set via set-notion-oauth");
     } else {
       throw new ConvexError("discord channel must be set via set-discord-oauth");
     }
@@ -683,7 +828,7 @@ const NOTIFICATION_SETTINGS_URL = "https://www.worldmonitor.app/dashboard?settin
 
 const CHANNEL_LABELS: Record<ChannelType, string> = {
   telegram: "Telegram", email: "Email", slack: "Slack", discord: "Discord",
-  teams: "Microsoft Teams", webhook: "Webhook", web_push: "Browser Push",
+  teams: "Microsoft Teams", notion: "Notion", webhook: "Webhook", web_push: "Browser Push",
 };
 
 /**

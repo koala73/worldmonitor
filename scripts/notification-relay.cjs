@@ -9,7 +9,7 @@ const { Resend } = require('resend');
 const { appendUnsubscribeText, engagementTagsFor, injectUnsubscribeFooterHtml, listUnsubscribeHeaders, unsubscribeUrlFor } = require('./lib/email-unsubscribe.cjs');
 const { buildAlertEmailHtml, buildHeldAlertsEmailHtml, buildWelcomeEmailHtml } = require('./lib/notification-email-html.cjs');
 const { sendResendEmail } = require('./lib/resend-send.cjs');
-const { decrypt } = require('./lib/crypto.cjs');
+const { decrypt, encrypt } = require('./lib/crypto.cjs');
 const { freeTierAllowsEvent, freeTierAllowsEventType, freeTierAllowsChannel, freeTierCountryScope, freeTierBeatScope } = require('./lib/free-tier-delivery.cjs');
 const { eventMatchesBeatScope } = require('./lib/beat-classifier.cjs');
 const {
@@ -26,6 +26,11 @@ const {
   buildTeamsNoticePayloads,
   sendTeamsPayload,
 } = require('./lib/notification-teams.cjs');
+const {
+  buildNotionAlertDocument,
+  buildNotionNoticeDocument,
+  deliverNotionDocument,
+} = require('./lib/notification-notion.cjs');
 const { callLLM } = require('./lib/llm-chain.cjs');
 const {
   aiRoutingCacheSuffix,
@@ -786,7 +791,7 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
     const chRes = await fetch(`${CONVEX_SITE_URL}/relay/channels`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-relay/1.0' },
-      body: JSON.stringify({ userId, forAlerts: true, deliveryChannels: allowedChannelTypes ?? ['webhook', 'slack', 'discord', 'teams', 'web_push'] }),
+      body: JSON.stringify({ userId, forAlerts: true, deliveryChannels: allowedChannelTypes ?? ['webhook', 'slack', 'discord', 'teams', 'notion', 'web_push'] }),
       signal: AbortSignal.timeout(10000),
     });
     if (chRes.ok) channels = await chRes.json();
@@ -849,6 +854,15 @@ async function drainHeldForUser(userId, variant, allowedChannelTypes, ruleCountr
           delivered += groups[i].length;
         }
         ok = allSent;
+      }
+      else if (ch.channelType === 'notion' && ch.tokenEnvelope && ch.notionTargetId) {
+        ok = await sendNotion(userId, buildNotionNoticeDocument({
+          title: lines[0],
+          lines: heldLines,
+          link: NOTIFY_DASHBOARD_URL,
+          linkTitle: 'Open dashboard',
+        }), ch);
+        if (ok) delivered = events.length;
       }
       else if (ch.channelType === 'email' && ch.email) {
         // Key the exact email Resend receives: a drain that filters out a
@@ -1178,6 +1192,73 @@ async function sendTeamsCards(userId, webhookEnvelope, payloads, channel) {
 /** Adaptive Card for a realtime event, shaped by the same field helpers as the text sinks. */
 function buildTeamsAlertForEvent(event, impact) {
   return buildTeamsAlertPayload(alertFieldsForEvent(event, impact, 'teams'));
+}
+
+// ── Delivery: Notion ──────────────────────────────────────────────────────────
+
+async function acquireNotionRefreshLock(userId) {
+  const token = randomUUID();
+  const key = `wm:notion:refresh-lock:${userId}`;
+  try {
+    const res = await fetch(`${UPSTASH_URL}/${['SET', key, token, 'NX', 'EX', '15'].map(encodeURIComponent).join('/')}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'User-Agent': 'worldmonitor-relay/1.0' },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    return data?.result === 'OK' ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+async function releaseNotionRefreshLock(userId, token) {
+  const key = `wm:notion:refresh-lock:${userId}`;
+  try {
+    await fetch(UPSTASH_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}`, 'Content-Type': 'application/json', 'User-Agent': 'worldmonitor-relay/1.0' },
+      body: JSON.stringify(['EVAL', COMPARE_AND_DELETE_SCRIPT, '1', key, token]),
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch {}
+}
+
+async function persistNotionState(userId, linkedAt, state) {
+  if (!CONVEX_SITE_URL || !RELAY_SECRET || typeof linkedAt !== 'number') return;
+  await fetch(`${CONVEX_SITE_URL}/relay/notion-state`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${RELAY_SECRET}`, 'User-Agent': 'worldmonitor-relay/1.0' },
+    body: JSON.stringify({ userId, expectedLinkedAt: linkedAt, ...state }),
+    signal: AbortSignal.timeout(5000),
+  });
+}
+
+async function sendNotion(userId, document, channel) {
+  const result = await deliverNotionDocument({
+    userId,
+    channel,
+    mode: 'create_page',
+    document,
+    decrypt,
+    encrypt,
+    persistState: (state) => persistNotionState(userId, channel?.linkedAt, state),
+    acquireRefreshLock: acquireNotionRefreshLock,
+    releaseRefreshLock: releaseNotionRefreshLock,
+    userAgent: 'worldmonitor-relay/1.0',
+    deliveryErrorClass,
+  });
+  if (result.skipped) return false;
+  return recordDelivery(userId, 'notion', channel, result.ok ? null : (result.errorClass || 'Delivery failed'));
+}
+
+/** Notion Markdown page for a realtime event, shaped by the same field helpers as Teams/email. */
+function buildNotionAlertForEvent(event, impact) {
+  return buildNotionAlertDocument({
+    ...alertFieldsForEvent(event, impact, 'notion'),
+    publishedAt: event?.publishedAt,
+  });
 }
 
 /** Email body for a realtime event: the same shaped fields as the Teams card. */
@@ -2120,6 +2201,13 @@ async function processWelcomeDelivery(event) {
       link: NOTIFY_DASHBOARD_URL,
       linkTitle: 'Open WorldMonitor',
     }), ch);
+  } else if (channelType === 'notion' && ch.tokenEnvelope && ch.notionTargetId) {
+    await sendNotion(userId, buildNotionNoticeDocument({
+      title: 'WorldMonitor connected',
+      lines: ["You'll receive alerts and briefs here when events match your alert rules."],
+      link: NOTIFY_DASHBOARD_URL,
+      linkTitle: 'Open WorldMonitor',
+    }), ch);
   } else if (channelType === 'email' && ch.email) {
     await sendEmail(ch.email, 'WorldMonitor Notifications Connected', text, undefined, undefined, buildWelcomeEmailHtml());
   } else if (channelType === 'web_push' && ch.endpoint && ch.p256dh && ch.auth) {
@@ -2560,6 +2648,7 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
   const sendSlackFn = deps.sendSlack ?? sendSlack;
   const sendDiscordFn = deps.sendDiscord ?? sendDiscord;
   const sendTeamsFn = deps.sendTeams ?? sendTeams;
+  const sendNotionFn = deps.sendNotion ?? sendNotion;
   const sendWebhookFn = deps.sendWebhook ?? sendWebhook;
   const reserveWebhookSlotFn = deps.tryReserveRelayWebhookSlot
     ?? (deps.sendWebhook ? async () => ({ allowed: true, limit: null, count: null }) : tryReserveRelayWebhookSlot);
@@ -2695,6 +2784,12 @@ async function processTripwireTriggeredEvent(event, deps = {}) {
             userId,
             ch.webhookEnvelope,
             buildTeamsNoticePayload({ title: content.subject, lines: [content.text], link: content.warRoomUrl, linkTitle: 'Open War Room' }),
+            ch,
+          );
+        } else if (ch.channelType === 'notion' && ch.tokenEnvelope && ch.notionTargetId) {
+          ok = await sendNotionFn(
+            userId,
+            buildNotionNoticeDocument({ title: content.subject, lines: [content.text], link: content.warRoomUrl, linkTitle: 'Open War Room' }),
             ch,
           );
         } else if (ch.channelType === 'webhook' && ch.webhookEnvelope) {
@@ -3058,6 +3153,9 @@ async function deliverToRules(event, outcome) {
         } else if (ch.channelType === 'teams' && ch.webhookEnvelope) {
           nonCappedChannelAttempted = true;
           sent = await sendTeams(rule.userId, ch.webhookEnvelope, buildTeamsAlertForEvent(event, impactText), ch);
+        } else if (ch.channelType === 'notion' && ch.tokenEnvelope && ch.notionTargetId) {
+          nonCappedChannelAttempted = true;
+          sent = await sendNotion(rule.userId, buildNotionAlertForEvent(event, impactText), ch);
         } else if (ch.channelType === 'email' && ch.email) {
           nonCappedChannelAttempted = true;
           sent = await sendEmail(ch.email, subject, deliveryTextFor('email'), unsubscribeUrlFor(ch, 'alerts'), undefined, buildAlertEmailForEvent(event, impactText), engagementTagsFor(ch, 'alert'));
