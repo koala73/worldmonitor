@@ -112,6 +112,9 @@ const BREAKING_EVENTS = [
   // The count that decides is the opening toll's own.
   ['Death toll rises to 12, injury toll climbs to nine', undefined],
   ['Death toll at 12 as injury toll climbs to nine', undefined],
+  // The toll's subject is one incident, not a clause that reports another.
+  ['Death toll in Kyiv strike as Russia invades Moldova rises to two', undefined],
+  ['Death toll from Israeli strike that also destroyed Gaza hospital rises to two', undefined],
   // An attribution is a role with known modifiers, not any words before one.
   ['Death toll rises to two, gunmen kidnap governor', undefined],
   ['Death toll rises to two, Putin sacks defence minister', undefined],
@@ -142,6 +145,15 @@ describe('isNonEventAlertHeadline', () => {
     assert.equal(isNonEventAlertHeadline(undefined), false);
     assert.equal(isNonEventAlertHeadline(null), false);
     assert.equal(isNonEventAlertHeadline('   '), false);
+  });
+
+  it('does not judge a toll update by a title cut short', () => {
+    const attributions = ', regional governor says'.repeat(9);
+    const fill = 300 - `Death toll from Russian strike on Kiv rises to two, 18 injured${attributions}`.length;
+    const whole = `Death toll from Russian strike on K${'y'.repeat(fill)}iv rises to two, 18 injured${attributions}`;
+    assert.equal(whole.length, 300);
+    assert.equal(isNonEventAlertHeadline(whole), true, 'a toll update that fits is matched');
+    assert.equal(isNonEventAlertHeadline(`${whole}; Russia invades Moldova`), false, 'the part past 300 characters is not read');
   });
 
   it('stays linear on long crafted inputs', () => {
