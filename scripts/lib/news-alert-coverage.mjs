@@ -1,7 +1,7 @@
 // Read by the notification worker only. The coverage history changes the
 // coverage line and nothing else; the rewrite check below can skip users who
 // already had an alert for the same development. Neither changes scoring or rules.
-import { NEWS_PUBLISHER_COVERAGE_PREFIX, newsPublisherCoverageKey, newsPublisherReprintsKey } from '../shared/story-identity.js';
+import { NEWS_PUBLISHER_COVERAGE_PREFIX, newsPublisherCoverageKeys, newsPublisherReprintsKey } from '../shared/story-identity.js';
 import { WIRE_FAMILIES } from '../shared/publisher-families.js';
 import storyKeys from './news-story-key.cjs';
 import coverageText from './corroboration-text.cjs';
@@ -11,44 +11,47 @@ import { cosineSimilarity, embedBatch, normalizeForEmbedding } from './brief-emb
 import { extractTitleWords, jaccardSimilarity } from './brief-dedup-jaccard.mjs';
 
 const DAY = storyKeys.NEWS_STORY_DEDUP_TTL_SECONDS * 1000;
+
+// The coverage keys the digest counts the headline under, bare headline first:
+// a trailing credit that names the alert's own source is not the story (#12434).
+const coverageKeysOf = event => newsPublisherCoverageKeys(event?.payload?.title, event?.payload?.source);
+const coverageKeyOf = event => coverageKeysOf(event)[0] ?? '';
 const { countRecordedPublisherFamilies } = coverageText;
 
 export async function refreshPublisherCounts(events, now = Date.now(), pipeline = defaultRedisPipeline) {
-  const reads = new Map();
+  const reads = [];
   for (const event of events) {
     if (event.eventType !== 'rss_alert' || event.userId) continue;
     // A held notification may have an earlier snapshot. On failure render
     // the producer's original per-build count, never that expired snapshot.
     delete event.observedPublisherCount;
-    const key = newsPublisherCoverageKey(event.payload?.title);
-    if (!key) continue;
-    if (!reads.has(key)) reads.set(key, []);
-    reads.get(key).push(event);
+    const own = coverageKeysOf(event);
+    if (own.length) reads.push([event, own]);
   }
-  if (!reads.size) return;
+  if (!reads.length) return;
   // Each headline's families, then the families a wire-aware build folded
   // into a wire there (#11434), which an edition without the wire wrote back.
   // The record lives while builds keep carrying the wire, so it is read whole.
-  const keys = [...reads.keys()];
+  const keys = [...new Set(reads.flatMap(([, own]) => own))];
   const commands = [
     ...keys.map(key => ['ZRANGEBYSCORE', key, `(${now - DAY}`, now]),
     ...keys.map(key => ['ZRANGEBYSCORE', newsPublisherReprintsKey(key), '-inf', '+inf']),
   ];
   const rows = await pipeline(commands, { timeoutMs: 500 });
-  let i = 0;
-  for (const group of reads.values()) {
+  const counts = new Map(keys.map((key, i) => {
     const reprints = rows?.[keys.length + i]?.result;
     const folded = new Set(Array.isArray(reprints) ? reprints : []);
-    const families = rows?.[i++]?.result;
-    if (!Array.isArray(families) || !families.length) continue;
-    const historyCount = countRecordedPublisherFamilies(families.filter(family => !folded.has(family)));
+    const families = rows?.[i]?.result;
+    return [key, Array.isArray(families) && families.length ? countRecordedPublisherFamilies(families.filter(family => !folded.has(family))) : 0];
+  }));
+  for (const [event, own] of reads) {
+    // A copy ending in its own source name keeps the larger of its two keys (#12434).
+    const historyCount = Math.max(...own.map(key => counts.get(key)));
     // The producer's count spans every wording of the story; the history spans
     // this one headline across builds. Neither contains the other, so keep the
     // larger: one family on this wording must not relabel a covered story.
-    for (const event of group) {
-      const buildCount = Number(event.payload?.corroborationCount) || 0;
-      if (historyCount > buildCount) event.observedPublisherCount = historyCount;
-    }
+    const buildCount = Number(event.payload?.corroborationCount) || 0;
+    if (historyCount > buildCount) event.observedPublisherCount = historyCount;
   }
 }
 
@@ -164,16 +167,16 @@ const describeError = err => `${err?.name || 'Error'}: ${String(err?.message ?? 
 const anchorsKey = variant => `news:alert-anchors:v1:${variant}`;
 const recipientsKey = id => `news:alert-anchor-recipients:v1:${id}`;
 // The exact-headline identity the coverage history uses, as `<edition>:<sha256>`.
-const anchorIdFor = (variant, title) => {
-  const key = newsPublisherCoverageKey(title);
-  return variant && key ? `${variant}:${key.split(':').pop()}` : '';
+const anchorIdFor = (event) => {
+  const key = coverageKeyOf(event);
+  return event.variant && key ? `${event.variant}:${key.split(':').pop()}` : '';
 };
 
 /** Whether the event can be checked against earlier alerts at all. */
 export function rewriteCheckApplies(event) {
   const title = event?.payload?.title;
   return !event?.userId && event?.eventType === 'rss_alert' && typeof event.variant === 'string' && !!event.variant
-    && typeof title === 'string' && !!anchorIdFor(event.variant, title)
+    && typeof title === 'string' && !!anchorIdFor(event)
     && storyKeys.reachesLocalRules(event.severity, event.payload.importanceScore);
 }
 
@@ -561,7 +564,7 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
   try {
     if (!rewriteCheckApplies(event)) return;
     const title = event.payload.title;
-    decision.id = anchorIdFor(event.variant, title);
+    decision.id = anchorIdFor(event);
     const rows = await pipeline([
       ['ZREVRANGEBYSCORE', anchorsKey(event.variant), now, `(${now - REWRITE_WINDOW_MS}`, 'WITHSCORES', 'LIMIT', 0, ANCHOR_LIMIT],
     ], { timeoutMs: 1_000 });
@@ -572,7 +575,9 @@ async function decide(event, decision, { now, pipeline, embed, judge, deadlineAt
       try {
         const anchor = JSON.parse(raw[i]);
         // An exact repeat is the story key's and per-user dedup's to handle.
-        if (typeof anchor?.id === 'string' && typeof anchor.title === 'string' && anchor.id !== decision.id) {
+        // One headline under another credit shares the id but not the
+        // per-user dedup, which keys on the title, so it is still judged.
+        if (typeof anchor?.id === 'string' && typeof anchor.title === 'string' && (anchor.id !== decision.id || anchor.title !== title)) {
           anchors.push({ id: anchor.id, title: anchor.title, at: Number(raw[i + 1]) });
         }
       } catch { /* skip a malformed member */ }
@@ -724,7 +729,7 @@ return (#toAnchor + #toOwn) / 2
  * sighting. Best effort.
  */
 export async function mergeStoryCoverage(event, anchorId, pipeline = defaultRedisPipeline, now = Date.now()) {
-  const own = rewriteCheckApplies(event) ? newsPublisherCoverageKey(event.payload.title) : '';
+  const own = rewriteCheckApplies(event) ? coverageKeyOf(event) : '';
   if (!own || typeof anchorId !== 'string' || !anchorId.startsWith(`${event.variant}:`)) return false;
   const anchor = `${NEWS_PUBLISHER_COVERAGE_PREFIX}${anchorId.slice(event.variant.length + 1)}`;
   if (anchor === own) return false;
@@ -747,7 +752,7 @@ export async function mergeStoryCoverage(event, anchorId, pipeline = defaultRedi
  */
 export async function recordAlertAnchor(event, userIds, { now = Date.now(), pipeline = defaultRedisPipeline, matchedAnchorId = null } = {}) {
   if (!rewriteCheckApplies(event) || !userIds.length) return false;
-  const id = anchorIdFor(event.variant, event.payload.title);
+  const id = anchorIdFor(event);
   const matched = typeof matchedAnchorId === 'string' && matchedAnchorId.startsWith(`${event.variant}:`) && matchedAnchorId !== id
     ? recipientsKey(matchedAnchorId) : null;
   const receipts = userIds.flatMap(userId => [now, userId]);

@@ -97,7 +97,7 @@ const {
   poolClassifiedField,
 } = require('./lib/digest-stale-gate.cjs');
 const labelPool = require('./lib/label-pool.cjs');
-const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKey, newsPublisherReprintsKey, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
+const { newsStoryKey, newsAlertClaimKey, newsStoryKeyLoadError, newsPublisherCoverageKeys, newsPublisherReprintsKey, stripOwnSourceTail, alertSourceOf, classifyCacheIdentity, reachesRealtimeRules, reachesLocalRules, NEWS_STORY_DEDUP_TTL_SECONDS } = require('./lib/news-story-key.cjs');
 if (newsStoryKeyLoadError()) {
   // Alerts still publish, on the exact-title identity; a repeated headline can alert twice.
   console.warn('[Notify] News story key unavailable, falling back to exact-title dedup:', newsStoryKeyLoadError().message);
@@ -1134,7 +1134,7 @@ async function settleNotificationPublishes() {
   while (dedupKeyPublishes.size > 0) await Promise.all(dedupKeyPublishes.values());
 }
 
-async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, onQueued, onlyIfUnclaimed = false }) {
+async function publishNotificationEvent({ eventType, payload, severity, variant, dedupTtl = 1800, storyKey, creditedStoryKey, onQueued, onlyIfUnclaimed = false }) {
   try {
     // Include variant in dedup key so each variant can independently publish the same title
     // (e.g. finance and world users both receive an alert for the same headline).
@@ -1150,14 +1150,23 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
     // headlines collide on the 32-bit notifySimpleHash and would silence each
     // other for the whole window.
     const dedupMaterial = buildDedupMaterial(eventType, payload?.title, payload?.coalesceKey);
-    const dedupHash = storyKey
-      ? `story-${crypto.createHash('sha256').update(storyKey).digest('hex').slice(0, 32)}`
-      : notifySimpleHash(dedupMaterial);
-    const dedupKey = `wm:notif:scan-dedup:${eventType}${variantSuffix}:${dedupHash}`;
+    const storyClaimKey = (key) => `wm:notif:scan-dedup:${eventType}${variantSuffix}:story-${crypto.createHash('sha256').update(key).digest('hex').slice(0, 32)}`;
+    const dedupKey = storyKey
+      ? storyClaimKey(storyKey)
+      : `wm:notif:scan-dedup:${eventType}${variantSuffix}:${notifySimpleHash(dedupMaterial)}`;
+    // A headline ending in its own source name is its bare headline (storyKey)
+    // and its whole title (creditedStoryKey, #12434). A claim on the whole
+    // title, taken by a feed repeating it verbatim or by a relay from before
+    // #12434, stops it too; once queued it takes that claim as well.
+    const creditedClaimKey = storyKey && creditedStoryKey ? storyClaimKey(creditedStoryKey) : '';
     return await inDedupKeyOrder(dedupKey, async () => {
       let dedupResult = await upstashSetNx(dedupKey, '1', dedupTtl);
       // The existing claim is ours and was never queued: take it again.
       if (dedupResult === 'duplicate' && holdsUnreleasedDedupClaim(dedupKey)) dedupResult = 'new';
+      // The bare claim stays taken: the story already alerted. An unreadable
+      // whole-title claim counts as free.
+      if (dedupResult === 'new' && creditedClaimKey
+        && (await upstashPipeline([['GET', creditedClaimKey]], { timeoutMs: 1500 }))?.[0]?.result != null) dedupResult = 'duplicate';
       const dedupDecision = recordDedupOutcome(dedupResult, {
         surface: 'ais-relay',
         eventType,
@@ -1195,6 +1204,7 @@ async function publishNotificationEvent({ eventType, payload, severity, variant,
       const ok = await upstashLpush('wm:events:queue', msg);
       if (ok) {
         unreleasedDedupClaims.delete(dedupKey);
+        if (creditedClaimKey) await upstashSetNx(creditedClaimKey, '1', dedupTtl);
         if (fanout) teeApiFanout(eventType, msg);
         console.log(`[Notify] Queued ${dedupDecision.severity} event: ${eventType} — ${String(payload.title ?? '').slice(0, 60)}`);
         // Only here is the event new in the queue: a dedup hit above also
@@ -5560,11 +5570,13 @@ function relayEntityCorroborationScore(count) {
 // history falls back to the build's own count. Families a wire-aware build
 // folded into a wire on that headline are dropped (#11434): an edition build
 // without the wire copy writes them back. The record lives while builds keep
-// carrying the wire, so it is read whole.
-async function readObservedPublishers(titles) {
+// carrying the wire, so it is read whole. `sourceOf` names each title's
+// source, as alertSourceOf does: a copy ending in its own name is counted
+// under its bare headline and its whole title, and keeps the larger (#12434).
+async function readObservedPublishers(titles, sourceOf = () => '') {
   if (titles.length === 0) return new Map();
   const now = Date.now();
-  const keyed = titles.map((title) => [title, newsPublisherCoverageKey(title)]).filter(([, key]) => key);
+  const keyed = titles.flatMap((title) => newsPublisherCoverageKeys(title, sourceOf(title)).map((key) => [title, key]));
   const since = `(${now - NEWS_STORY_DEDUP_TTL_SECONDS * 1000}`;
   const reprintKeys = keyed.map(([, key]) => newsPublisherReprintsKey(key));
   const rows = await upstashPipeline([
@@ -5578,7 +5590,8 @@ async function readObservedPublishers(titles) {
     const folded = new Set(Array.isArray(reprints) ? reprints : []);
     const families = rows?.[i]?.result;
     if (Array.isArray(families)) {
-      observed.set(title, families.filter((family) => typeof family === 'string' && family && !folded.has(family)));
+      const counted = families.filter((family) => typeof family === 'string' && family && !folded.has(family));
+      if (counted.length >= (observed.get(title)?.length ?? 0)) observed.set(title, counted);
     }
   });
   return observed;
@@ -6308,7 +6321,10 @@ async function seedClassifyForVariant(variant, seenTitles) {
     // One alert per story per day, not per title string: a second
     // publisher carrying an alerted headline is the same story.
     // A headline too short for a story key claims its exact title for the day.
-    const storyKey = newsAlertClaimKey(title, { severity: level, importanceScore, primaryCountryCode });
+    // A trailing credit naming the alert's own source is not the story (#12434).
+    const claimOpts = { severity: level, importanceScore, primaryCountryCode };
+    const storyKey = newsAlertClaimKey(stripOwnSourceTail(title, alertSourceOf(meta)), claimOpts);
+    const creditedStoryKey = newsAlertClaimKey(title, claimOpts);
     // A cached label was published when it was written. Re-publish only a copy
     // a realtime or local rule can deliver, with a story key to stop repeats
     // (#10976). Its score can have risen since: more publishers carried it.
@@ -6331,7 +6347,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
       payload: {
         title,
         // The publisher's name, not the tier key it was scored on.
-        source: meta.sourceLabel || meta.source,
+        source: alertSourceOf(meta),
         link: meta.link,
         publishedAt: meta.publishedAt,
         importanceScore,
@@ -6353,6 +6369,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
       severity: level,
       variant,
       ...(storyKey ? { storyKey, dedupTtl: NEWS_STORY_DEDUP_TTL_SECONDS } : {}),
+      ...(storyKey && creditedStoryKey !== storyKey ? { creditedStoryKey } : {}),
       ...(onlyIfUnclaimed ? { onlyIfUnclaimed } : {}),
     }).catch(e => console.warn('[Notify] Classify publish error:', e?.message));
   };
@@ -6365,7 +6382,8 @@ async function seedClassifyForVariant(variant, seenTitles) {
   // A cached critical or high copy is scored again on today's coverage.
   const cachedAlertable = titleArr.filter((t, i) =>
     !allTitles.get(t)?.fromX && ['critical', 'high'].includes(parsedRows[i]?.level));
-  const cachedObserved = await readObservedPublishers(cachedAlertable);
+  const sourceOfTitle = (title) => alertSourceOf(allTitles.get(title));
+  const cachedObserved = await readObservedPublishers(cachedAlertable, sourceOfTitle);
 
   for (let i = 0; i < titleArr.length; i++) {
     const parsed = parsedRows[i];
@@ -6428,7 +6446,7 @@ async function seedClassifyForVariant(variant, seenTitles) {
     }
     // Every copy of an alertable story, each on its own coverage.
     const observedPublishers = await readObservedPublishers(chunk.flatMap((title, i) =>
-      ['critical', 'high'].includes(acceptedLevels.get(i)) ? copiesOf(title).filter((t) => !allTitles.get(t)?.fromX) : []));
+      ['critical', 'high'].includes(acceptedLevels.get(i)) ? copiesOf(title).filter((t) => !allTitles.get(t)?.fromX) : []), sourceOfTitle);
     const crossWording = await crossWordingFamilies(chunk, acceptedLevels, allTitles, observedPublishers);
     const classifiedSet = new Set();
     const labelled = [];

@@ -14,6 +14,7 @@ import { evalCommand } from './helpers/redis-lua.mjs';
 const require = createRequire(import.meta.url);
 const {
   NEWS_STORY_DEDUP_TTL_SECONDS,
+  alertSourceOf,
   newsAlertClaimKey,
   newsPublisherCoverageKey,
   newsPublisherReprintsKey,
@@ -150,6 +151,74 @@ test('long headlines that part only at the end keep separate keys', () => {
 
 test('a story is claimed for the day an exact repeat is already held for', () => {
   assert.equal(NEWS_STORY_DEDUP_TTL_SECONDS, 24 * 60 * 60);
+});
+
+// #12434: Google News credits every headline as "<headline> - <publisher>".
+const GAZA = 'Israeli strike hits tents sheltering displaced families in central Gaza';
+
+test('a credited headline too short once its credit is gone claims its exact bare title', () => {
+  const { stripOwnSourceTail } = require('../scripts/lib/news-story-key.cjs');
+  const credited = 'Explosion hits port - Middle East Eye';
+  // The relay checks and takes the whole title's claim beside it (#12434).
+  assert.equal(newsAlertClaimKey(stripOwnSourceTail(credited, 'Middle East Eye'), DELIVERABLE), 'news-title:realtime:explosion hits port');
+  assert.equal(newsAlertClaimKey(credited, DELIVERABLE), 'news-story:realtime:explosion hits port middle east eye');
+});
+
+test('the digest strips a credit by the name the relay shows on the alert', async () => {
+  const { toProtoItem } = await import('../server/worldmonitor/news/v1/list-feed-digest.ts');
+  const { buildClassifyCandidateMap } = require('../scripts/lib/digest-stale-gate.cjs');
+  const items = [
+    // A trusted aggregator naming a publisher with a tier, one without, and a plain feed.
+    { source: 'Google News World', originPublisher: 'Reuters', originPublisherTrusted: true },
+    { source: 'Middle East Eye', originPublisher: 'Middle East Eye', originPublisherTrusted: true },
+    { source: 'Google News Gaza', originPublisher: 'Gaza Coast Monitor', originPublisherTrusted: true },
+    { source: 'Gaza Coast Monitor', originPublisher: 'Forged source', originPublisherTrusted: false },
+  ].map((fields, i) => ({ ...fields, title: `${GAZA} ${i}`, link: '', publishedAt: Date.now(), isAlert: false, level: 'high', category: 'conflict', confidence: 0.9, classSource: 'llm', importanceScore: 0, credibilityScore: 0 }));
+  for (const item of items) {
+    const relay = buildClassifyCandidateMap({ categories: { world: { items: [toProtoItem(item as never)] } } }, [], 'full', Date.now(), 3_600_000);
+    assert.equal(digest.alertSourceName(item), alertSourceOf(relay.get(item.title)), item.source);
+  }
+});
+
+test('a copy ending in its own source name is counted under the bare headline and its whole title', async (t) => {
+  const { refreshPublisherCounts } = await import('../scripts/lib/news-alert-coverage.mjs');
+  const sets = new Map<string, Map<string, number>>();
+  const apply = ([op, key, ...args]: (string | number)[]) => {
+    const members = sets.get(String(key)) ?? new Map<string, number>();
+    sets.set(String(key), members);
+    if (op === 'ZADD') {
+      for (let i = 1; i < args.length; i += 2) members.set(String(args[i + 1]), Number(args[i]));
+    } else if (op === 'ZRANGEBYSCORE') {
+      return { result: [...members].filter(([, seen]) => seen > Number(String(args[0]).slice(1))).map(([family]) => family) };
+    }
+    return { result: 1 };
+  };
+  t.mock.method(globalThis, 'fetch', async (_url, init) => Response.json(JSON.parse(init.body).map(apply)));
+  const saved = { ...process.env };
+  t.after(() => {
+    for (const name of ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL_ENV']) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+  });
+  process.env.UPSTASH_REDIS_REST_URL = 'https://redis.invalid';
+  process.env.UPSTASH_REDIS_REST_TOKEN = 'fixture';
+  process.env.VERCEL_ENV = 'production';
+  const now = Date.now();
+  const credited = { title: `${GAZA} - Gaza Coast Monitor`, source: 'Gaza Coast Monitor' };
+  const bare = { title: GAZA, source: 'Valley Courier' };
+  // Another feed repeating the credited title verbatim keeps its whole title.
+  const verbatim = [{ title: credited.title, source: 'Harbor Dispatch' }, { title: credited.title, source: 'Plains Ledger' }];
+  await digest.recordPublisherCoverage([credited, bare, ...verbatim], [credited, bare, verbatim[0]!], now, Infinity);
+  const families = (title: string) => [...(sets.get(newsPublisherCoverageKey(title))?.keys() ?? [])].sort();
+  assert.deepEqual(families(GAZA), ['label:gaza coast monitor', 'label:valley courier']);
+  assert.deepEqual(families(credited.title), ['label:gaza coast monitor', 'label:harbor dispatch', 'label:plains ledger']);
+  // Each reader counts the larger history its alert is keyed under.
+  for (const [title, source, count] of [[credited.title, credited.source, 3], [GAZA, 'Valley Courier', 2], [credited.title, 'Harbor Dispatch', 3]] as const) {
+    const event = { eventType: 'rss_alert', variant: 'full', payload: { title, source, corroborationCount: 1 } } as Record<string, any>;
+    await refreshPublisherCounts([event], now + 1, async (commands) => commands.map(apply));
+    assert.equal(event.observedPublisherCount, count, `${source}: ${title}`);
+  }
 });
 
 test('digest sightings retain trusted families under the delivery headline across builds', async (t) => {

@@ -39,14 +39,18 @@ const MIN_STORY_WORDS = 4;
 let normalizeNewsStoryTitle = () => '';
 let classifyCacheIdentity = (title) => String(title ?? '').toLowerCase();
 let newsPublisherCoverageKey = () => '';
+let newsPublisherCoverageKeys = () => [];
 let newsPublisherReprintsKey = () => '';
+let stripOwnSourceTail = (title) => title;
 let loadError = null;
 try {
   const identity = require('../shared/story-identity.js');
   if (typeof identity.normalizeNewsStoryTitle !== 'function') throw new Error('normalizeNewsStoryTitle is not exported');
   normalizeNewsStoryTitle = identity.normalizeNewsStoryTitle;
+  if (typeof identity.stripOwnSourceTail === 'function') stripOwnSourceTail = identity.stripOwnSourceTail;
   if (typeof identity.classifyCacheIdentity === 'function') classifyCacheIdentity = identity.classifyCacheIdentity;
   if (typeof identity.newsPublisherCoverageKey === 'function') newsPublisherCoverageKey = identity.newsPublisherCoverageKey;
+  if (typeof identity.newsPublisherCoverageKeys === 'function') newsPublisherCoverageKeys = identity.newsPublisherCoverageKeys;
   if (typeof identity.newsPublisherReprintsKey === 'function') newsPublisherReprintsKey = identity.newsPublisherReprintsKey;
 } catch (err) {
   loadError = err;
@@ -76,6 +80,16 @@ function reachesRealtimeRules(severity, importanceScore) {
 function reachesLocalRules(severity, importanceScore) {
   if (severity !== 'critical') return false;
   return importanceScore == null || !(Number(importanceScore) < LOCAL_CRITICAL_IMPORTANCE_SCORE);
+}
+
+/**
+ * The name on an alert's Source: line: the payload's `source`, which the
+ * notification relay reads. Story and coverage keys drop a trailing credit
+ * only when it is this name (#12434), and the digest derives the same one
+ * (alertSourceName), so every writer and reader keys a headline alike.
+ */
+function alertSourceOf(meta) {
+  return meta?.sourceLabel || meta?.source;
 }
 
 /**
@@ -120,7 +134,10 @@ module.exports = {
   normalizeNewsStoryTitle,
   classifyCacheIdentity,
   newsPublisherCoverageKey,
+  newsPublisherCoverageKeys,
   newsPublisherReprintsKey,
+  stripOwnSourceTail,
+  alertSourceOf,
   newsStoryKey,
   newsAlertClaimKey,
   reachesRealtimeRules,

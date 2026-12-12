@@ -16,7 +16,11 @@ import { once } from 'node:events';
 import http from 'node:http';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { newsPublisherCoverageKey, newsPublisherReprintsKey } from '../scripts/shared/story-identity.js';
+
+const { newsAlertClaimKey } = createRequire(import.meta.url)('../scripts/lib/news-story-key.cjs');
 
 const relayScript = fileURLToPath(new URL('../scripts/ais-relay.cjs', import.meta.url));
 const EVENT_QUEUE = 'wm:events:queue';
@@ -463,6 +467,57 @@ test('publishers last seen over a day ago do not count toward the score', async 
   const [alert] = upstash.alerts();
   assert.ok(alert, output());
   assert.ok(alert.payload.importanceScore < 82, `scored ${alert.payload.importanceScore}`);
+});
+
+// #12434: Google News credits every headline as "<headline> - <publisher>".
+// An outlet's own name in that tail is not part of the story.
+const GAZA_HEADLINE = 'Israeli strike hits tents sheltering displaced families in central Gaza';
+const OWN_TAIL_SOURCE = 'Gaza Coast Monitor';
+const OWN_TAIL_TITLE = `${GAZA_HEADLINE} - ${OWN_TAIL_SOURCE}`;
+
+test('a copy that ends with its own source name takes the story claim of the bare headline', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  // Both outlets are unlisted, so both copies score in one audience.
+  await cycle([{ title: GAZA_HEADLINE, source: 'An Unlisted Aggregator' }]);
+  await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
+  assert.deepEqual(titles(upstash.alerts()), [GAZA_HEADLINE], output());
+});
+
+test('a claim on the whole credited title, taken before #12434, still stops the copy', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  // A relay without #12434 claimed the copy under its whole title. Every
+  // audience is claimed, so the test does not depend on the copy's score.
+  for (const opts of [{ severity: 'critical' }, { severity: 'critical', importanceScore: 79, primaryCountryCode: 'IL' }, { severity: 'high' }]) {
+    const claim = createHash('sha256').update(newsAlertClaimKey(OWN_TAIL_TITLE, opts)).digest('hex').slice(0, 32);
+    upstash.store.set(`wm:notif:scan-dedup:rss_alert:full:story-${claim}`, { value: '1', ttl: 86_400 });
+  }
+  await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
+  assert.deepEqual(titles(upstash.alerts()), [], output());
+});
+
+test('a feed repeating the credited title verbatim does not alert the story again', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
+  await cycle([{ title: OWN_TAIL_TITLE, source: 'An Unlisted Aggregator' }]);
+  assert.deepEqual(titles(upstash.alerts()), [OWN_TAIL_TITLE], output());
+});
+
+test('publishers the coverage history holds under the whole credited title still count', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  upstash.state.coverage.set(newsPublisherCoverageKey(OWN_TAIL_TITLE), ['a', 'b', 'c', 'd', 'e'].map((family) => [family, Date.now() - 60_000]));
+  await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
+  const [alert] = upstash.alerts();
+  assert.ok(alert, output());
+  assert.ok(alert.payload.importanceScore >= 82, `scored ${alert.payload.importanceScore}`);
+});
+
+test('publishers the coverage history holds for the bare headline count for a copy ending in its own source name', async (t) => {
+  const { upstash, cycle, output } = await startRelay(t);
+  upstash.state.coverage.set(newsPublisherCoverageKey(GAZA_HEADLINE), ['a', 'b', 'c', 'd', 'e'].map((family) => [family, Date.now() - 60_000]));
+  await cycle([{ title: OWN_TAIL_TITLE, source: OWN_TAIL_SOURCE }]);
+  const [alert] = upstash.alerts();
+  assert.ok(alert, output());
+  assert.ok(alert.payload.importanceScore >= 82, `scored ${alert.payload.importanceScore}`);
 });
 
 test('the story key stays out of the queued event', async (t) => {
