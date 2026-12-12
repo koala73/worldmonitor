@@ -170,6 +170,8 @@ const MAP = [
   [/:\/api\/supply-chain\/v1\/(get-country-chokepoint-index|get-bypass-options)$/, { cap: 'supplychain.chokepoints' }],
   [/:\/api\/supply-chain\/v1\/(get-route-explorer-lane|get-route-impact)$/,        { cap: 'supplychain.routes' }],
   [/:\/api\/supply-chain\/v1\/(get-country-cost-shock|get-multi-sector-cost-shock|get-sector-dependency|get-country-products)$/, { cap: 'supplychain.costshock' }],
+  // The energy shock scenario is the model get-country-cost-shock reports from.
+  [/:\/api\/intelligence\/v1\/compute-energy-shock$/,                              { cap: 'supplychain.costshock' }],
   // Gated in the #6436-#6449 pass. Four distinct capabilities rather than
   // folding them into their domain neighbours: each is its own seeded dataset
   // with its own methodology page, and collapsing them would hide four newly
@@ -205,7 +207,7 @@ const MAP = [
   [/^panel:\w+\.(regional-intelligence|deduction)$/, { exclude: 'ships enabled:false — gate guards nothing' }],
   // isPanelEntitled(): a 'locked' panel outside apiKeyPanels returns isDesktopRuntime(),
   // so desktop-only markers grant access on desktop and are absent on web. Not a paid gate.
-  [/^panel:\w+\.(forecast|oref-sirens|x-intel)$/, { exclude: "desktop-only 'locked' — isPanelEntitled returns isDesktopRuntime(); free users are entitled on both surfaces" }],
+  [/^panel:\w+\.(forecast|oref-sirens|ukraine-sirens|x-intel)$/, { exclude: "desktop-only 'locked' — isPanelEntitled returns isDesktopRuntime(); free users are entitled on both surfaces" }],
   [/^panel:\w+\.(cii|strategic-risk|gdelt-intel|supply-chain)$/, { exclude: "desktop-only 'enhanced' — badge only, never blocks a free user" }],
   [/^panel:\w+\.stock-analysis$/,             { cap: 'markets.stock_analysis' }],
   [/^panel:\w+\.stock-backtest$/,             { cap: 'markets.backtest' }],
@@ -220,7 +222,7 @@ const MAP = [
   [/^panel:\w+\.(cii|strategic-risk)$/,       { cap: 'risk.scores' }],
   [/^panel:\w+\.gdelt-intel$/,                { cap: 'intel.live' }],
   [/^panel:\w+\.supply-chain$/,               { cap: 'supplychain.chokepoints', note: 'panel' }],
-  [/^panel:\w+\.oref-sirens$/,                { cap: 'alerts.sirens' }],
+  [/^panel:\w+\.(oref-sirens|ukraine-sirens)$/, { cap: 'alerts.sirens' }],
   [/^panel:\w+\.telegram-intel$/,             { cap: 'intel.telegram' }],
   [/^panel:\w+\.x-intel$/,                   { cap: 'intel.x_accounts' }],
 ];
@@ -272,6 +274,7 @@ const SITE_MAP = [
   [/gates\/export/,                           { cap: 'export.data' , preds: ['dataExport'] }],
   [/analysis-framework-store\.ts/,            { cap: 'analysis.frameworks' , preds: ['hasPremiumAccess'] }],
   [/correlation-engine\/engine\.ts/,          { cap: 'correlation.llm' , preds: ['hasPremiumAccess'] }],
+  [/convex\/followedBeats\.ts/, { cap: 'limits.followed_beats', note: 'free 1 beat, Pro all 6 (shared/beats.ts)' , preds: ['tier'] }],
   [/followedCountries/,    { cap: 'limits.followed_countries' , preds: ['tier'] }],
   [/search-manager\.ts/,                      { cap: 'aviation.data', note: 'callsign search' }], // NOTE: matches no current gate
   [/ChatAnalystPanel|chat-analyst/,           { cap: 'analyst.chat', preds: ['resolvePremiumCallerIdentity'] }],
@@ -360,6 +363,7 @@ const SITE_BASELINE = {
   "convex/companyMonitoring/_shared.ts::tier": 1,
   "convex/companyMonitoring/accounts.ts::tier": 1,
   "convex/embedKeys.ts::embedAccess": 1,
+  "convex/followedBeats.ts::tier": 2,
   "convex/followedCountries.ts::tier": 2,
   "convex/http.ts::apiAccess": 1,
   "convex/http.ts::mcpAccess": 1,

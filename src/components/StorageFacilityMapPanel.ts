@@ -1,5 +1,8 @@
 import { CountrySectionError } from '@/services/country-brief-error';
+import { ORBITAL_WATCH_ENABLED } from '@/config/orbital-watch-flag';
+import { storageFacilityImageryTarget } from '@/services/orbital/energy-imagery';
 import { Panel } from './Panel';
+import { syncDrawerImageryRows, type DrawerImageryMount } from './map-popup-imagery';
 import { escapeHtml, sanitizeUrl, unsafeRawHtml } from '@/utils/sanitize';
 import { iso2ToCountryName } from '@/utils/country-codes';
 import { createLazyClient, getRpcBaseUrl, rpcFetch } from '@/services/rpc-client';
@@ -12,7 +15,12 @@ import type {
   EnergyDisruptionEntry,
 } from '@/generated/client/worldmonitor/supply_chain/v1/service_client';
 import { formatEventWindow, formatCapacityOffline } from '@/shared/disruption-timeline';
-import { deriveStoragePublicBadge, isStorageEvidenceStale, STORAGE_EVIDENCE_STALENESS_DAYS } from '@/shared/storage-evidence';
+import {
+  deriveStoragePublicBadge,
+  isStorageEvidenceStale,
+  normalizeCropHalfSizeKm,
+  STORAGE_EVIDENCE_STALENESS_DAYS,
+} from '@/shared/storage-evidence';
 import {
   ensureStorageFacilityRegistryHydrated,
   getCachedStorageFacilityRegistry,
@@ -151,6 +159,7 @@ function projectRawFacility(raw: unknown): StorageFacilityEntry | null {
     : undefined;
 
   const publicBadge = deriveStoragePublicBadge(ev);
+  const cropHalfSizeKm = normalizeCropHalfSizeKm(r.cropHalfSizeKm);
 
   return {
     id,
@@ -166,6 +175,7 @@ function projectRawFacility(raw: unknown): StorageFacilityEntry | null {
     inService: num(r.inService),
     evidence: ev,
     publicBadge,
+    ...(cropHalfSizeKm !== undefined ? { cropHalfSizeKm } : {}),
   };
 }
 
@@ -194,6 +204,7 @@ export class StorageFacilityMapPanel extends Panel {
   private detailLoading = false;
   private detailError: string | null = null;
   private detailEvents: EnergyDisruptionEntry[] | null | undefined = undefined;
+  private imageryMount: DrawerImageryMount | null = null;
   private usedHydrationPaint = false;
   // Claim contract with DeckGLMap: preventDefault() on the cancelable
   // 'energy:open-storage-facility-detail' event means "the atlas owns this
@@ -238,6 +249,8 @@ export class StorageFacilityMapPanel extends Panel {
   };
 
   public destroy(): void {
+    this.imageryMount?.dispose();
+    this.imageryMount = null;
     if (!this.detailSource && typeof window !== 'undefined') {
       window.removeEventListener('energy:open-storage-facility-detail', this.claimStorageClick);
     }
@@ -264,6 +277,7 @@ export class StorageFacilityMapPanel extends Panel {
       const hydrated = buildBootstrapResponse(registry);
       if (hydrated) {
         const apply = (): void => {
+          if (this.signal.aborted) return;
           this.data = hydrated;
           this.render();
         };
@@ -289,7 +303,10 @@ export class StorageFacilityMapPanel extends Panel {
         this.usedHydrationPaint = true;
       }
       const applyLive = (): void => {
+        if (this.signal.aborted) return;
         if (live.upstreamUnavailable || !live.facilities?.length) {
+          this.imageryMount?.dispose();
+          this.imageryMount = null;
           this.showError('Storage registry unavailable', () => void this.fetchData());
           return;
         }
@@ -304,6 +321,9 @@ export class StorageFacilityMapPanel extends Panel {
     } catch (err) {
       if (this.isAbortError(err)) return;
       const applyError = (): void => {
+        if (this.signal.aborted) return;
+        this.imageryMount?.dispose();
+        this.imageryMount = null;
         this.showError('Storage registry error', () => void this.fetchData());
       };
       if (!this.element?.isConnected) {
@@ -332,21 +352,22 @@ export class StorageFacilityMapPanel extends Panel {
     this.detailLoading = true;
     this.detailError = null;
     this.detailEvents = undefined;
+    this.content.scrollTop = 0;
     this.render();
     try {
       const timeline = (this.detailSource ?? getSupplyChainClient()).listEnergyDisruptions({ assetId: facilityId, assetType: 'storage', ongoingOnly: false }).catch(() => undefined);
       const d = await (this.detailSource ?? getSupplyChainClient()).getStorageFacilityDetail({ facilityId });
-      if (!this.element?.isConnected || this.selectedId !== facilityId) return;
+      if (this.signal.aborted || !this.element?.isConnected || this.selectedId !== facilityId) return;
       this.detail = d;
       this.detailLoading = false;
       this.render();
       void timeline.then(events => {
-        if (!this.element?.isConnected || this.selectedId !== facilityId) return;
+        if (this.signal.aborted || !this.element?.isConnected || this.selectedId !== facilityId) return;
         this.detailEvents = events && !events.upstreamUnavailable ? events.events : null;
         this.render();
       });
     } catch (error) {
-      if (!this.element?.isConnected) return;
+      if (this.signal.aborted || !this.element?.isConnected) return;
       // Mirror the stale-response guard on the failure path: if the user
       // has clicked a different facility while this request was in flight,
       // the newer request owns detailLoading / detail state.
@@ -359,10 +380,32 @@ export class StorageFacilityMapPanel extends Panel {
   }
 
   private closeDetail(): void {
+    this.imageryMount?.dispose();
+    this.imageryMount = null;
     this.selectedId = null;
     this.detail = null;
     this.detailEvents = undefined;
     this.render();
+  }
+
+  private syncImageryRow(): void {
+    if (this.signal.aborted) {
+      this.imageryMount?.dispose();
+      this.imageryMount = null;
+      return;
+    }
+    const f = !this.detailLoading ? this.detail?.facility : null;
+    const target = ORBITAL_WATCH_ENABLED && f ? storageFacilityImageryTarget(f) : null;
+    const slot = this.content.querySelector<HTMLElement>('[data-orbital-imagery-slot]');
+    const key = f && target
+      ? `${f.id}:${target.point.lat}:${target.point.lon}:${target.kind === 'point' ? (target.cropHalfSizeKm ?? '') : ''}`
+      : null;
+    this.imageryMount = syncDrawerImageryRows(
+      this.imageryMount,
+      slot,
+      key,
+      target ? [{ target }] : [],
+    );
   }
 
   private renderDisruptionTimeline(): string {
@@ -417,6 +460,7 @@ export class StorageFacilityMapPanel extends Panel {
       classifierVersion: this.data.classifierVersion,
       creditName: 'Global Energy Monitor (CC-BY 4.0) / GIE AGSI+ / EIA',
       creditUrl: 'https://globalenergymonitor.org/',
+      extraCredits: [{ name: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' }],
     });
 
     const drawer = this.selectedId ? this.renderDrawer() : '';
@@ -475,8 +519,9 @@ export class StorageFacilityMapPanel extends Panel {
         .sf-ev-item a:hover { text-decoration: underline; }
       </style>
     `, 'legacy Panel.setContent() migration');
-    if (this.detailSource) this.setSafeContentImmediate(html);
-    else this.setSafeContent(html);
+    const afterUpdate = () => this.syncImageryRow();
+    if (this.detailSource) this.setSafeContentImmediate(html, afterUpdate);
+    else this.setSafeContent(html, afterUpdate);
   }
 
   private renderRow(f: StorageFacilityEntry): string {
@@ -536,6 +581,9 @@ export class StorageFacilityMapPanel extends Panel {
 
     const typeLabel = TYPE_LABEL[f.facilityType] ?? f.facilityType;
     const age = evidenceAge(f);
+    const imagerySlot = ORBITAL_WATCH_ENABLED && storageFacilityImageryTarget(f)
+      ? '<div data-orbital-imagery-slot></div>'
+      : '';
 
     return `
       <div class="sf-drawer">
@@ -549,6 +597,7 @@ export class StorageFacilityMapPanel extends Panel {
           <div class="sf-kv-key">Location</div>   <div>${(f.location?.lat ?? 0).toFixed(3)}°, ${(f.location?.lon ?? 0).toFixed(3)}°</div>
           <div class="sf-kv-key">In service</div> <div>${f.inService > 0 ? escapeHtml(String(f.inService)) : '—'}</div>
         </div>
+        ${imagerySlot}
         <div class="sf-evidence">
           <div class="sf-sub" style="margin-bottom:6px">Evidence</div>
           <div class="sf-ev-item">

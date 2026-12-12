@@ -124,6 +124,26 @@ describe('shared/i18n-engine', () => {
     assert.equal(engine.t('toString'), 'toString');
   });
 
+  it('refuses a bundle that is not an object instead of registering an empty language', () => {
+    // A locale chunk that resolves to undefined (Sentry WORLDMONITOR-1EC) must
+    // fail loudly: registering it would make hasResourceBundle() true, so the
+    // loader treats the language as loaded and never retries.
+    const engine = createI18nEngine();
+    engine.init({ lng: 'en', resources: { en: { greet: 'Hello' } } });
+    for (const bad of [undefined, null, 'oops', ['a']]) {
+      assert.throws(
+        () => engine.addResourceBundle('fr', bad as unknown as Record<string, unknown>, true, true),
+        /resource bundle for "fr" is not an object/,
+      );
+      assert.equal(engine.hasResourceBundle('fr'), false);
+      assert.throws(
+        () => engine.addResourceBundle('en', bad as unknown as Record<string, unknown>, true, true),
+        /resource bundle for "en" is not an object/,
+      );
+    }
+    assert.equal(engine.t('greet'), 'Hello');
+  });
+
   it('does not silently collapse zh-TW into zh on missing keys', () => {
     const engine = createI18nEngine();
     engine.init({

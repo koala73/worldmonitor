@@ -476,6 +476,7 @@ const HOST_ORIGINS = Object.freeze({
   'thenextweb.com': 'NL',
   'tvp.info': 'PL',
   'ukrinform.net': 'UA',
+  'rss.unian.net': 'UA',
   'understandingwar.org': 'US',
   'wilsoncenter.org': 'US',
   'wublockchain.com': 'CN',
@@ -484,6 +485,8 @@ const HOST_ORIGINS = Object.freeze({
   'yemenonline.info': 'YE',
   'zerkalo.io': 'BY',
   'acleddata.com': 'US',
+  'interactives.cnas.org': 'US',
+  'epoch.ai': 'US',
   'adsb.lol': 'NL',
   // Republishes UK Maritime Trade Operations reports; the catalog origin is the reporting authority.
   'hormuz.data-tracking.net': 'GB',
@@ -515,6 +518,7 @@ const HOST_ORIGINS = Object.freeze({
   'api.airplanes.live': null,
   'api.cloudflare.com': 'US',
   'radar.cloudflare.com': 'US',
+  'api.ioda.inetintel.cc.gatech.edu': 'US',
   'api.abuseipdb.com': 'US',
   'api.alternative.me': null,
   'api.aviationstack.com': 'GB',
@@ -571,6 +575,7 @@ const HOST_ORIGINS = Object.freeze({
   'cryptoslate.com': 'US',
   'customer-api.wingbits.com': 'NO',
   'dailytrust.com': 'NG',
+  'databreaches.net': 'US',
   'decrypt.co': 'US',
   'dev.events': 'US',
   'dev.to': 'US',
@@ -731,6 +736,7 @@ const HOST_ORIGINS = Object.freeze({
   'thenewstack.io': 'US',
   'thepointsguy.com': 'US',
   'theprovince.com': 'CA',
+  'therecord.media': 'US',
   'thesentry.org': 'US',
   'thinkglobalhealth.github.io': 'US',
   'timesca.com': null,
@@ -767,6 +773,7 @@ const HOST_ORIGINS = Object.freeze({
   'www.barchart.com': 'US',
   'www.bbc.com': 'GB',
   'www.bis.org': 'CH',
+  'www.bleepingcomputer.com': 'US',
   'www.businessinsider.com': 'US',
   'www.carbonbrief.org': 'GB',
   'www.cbinsights.com': 'US',
@@ -935,6 +942,8 @@ const HOST_ORIGINS = Object.freeze({
 // Provider-level overrides win when the host is a CDN, cloud, or shared
 // platform that would otherwise point at the wrong country.
 const PROVIDER_ORIGINS = Object.freeze({
+  'OpenStreetMap (via QLever)': null,
+  'PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)': 'US',
   'US Restricted Parties feed (Tensorust LLC)': 'US',
   "BioBioChile": "CL",
   "The Sofia Globe": "BG",

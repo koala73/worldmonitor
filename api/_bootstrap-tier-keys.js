@@ -52,6 +52,7 @@ export const BOOTSTRAP_CACHE_KEYS = Object.freeze({
   crossSourceSignals: 'intelligence:cross-source-signals:v1',
   wildfires: 'wildfire:fires-bootstrap:v1',
   cyberThreats: 'cyber:threats-bootstrap:v2',
+  cyberIncidents: 'cyber:incidents:v1',
   techReadiness: 'economic:worldbank-techreadiness:v1',
   progressData: 'economic:worldbank-progress:v1',
   renewableEnergy: 'economic:worldbank-renewable:v1',
@@ -177,6 +178,8 @@ const ON_DEMAND_KEY_NAMES = new Set([
   'gridDisruptionClock',
   'ukmtoIncidents',
   'cyberThreats',
+  // Read only when the Cyber Incidents layer is on; it is off by default everywhere.
+  'cyberIncidents',
   'chinaPolicyEvents', 'chinaDecisionSignals',
   'bisDsr', 'bisPropertyResidential', 'bisPropertyCommercial',
   // One row of this feeds the Central Banks tab's policy-rate list, which BIS

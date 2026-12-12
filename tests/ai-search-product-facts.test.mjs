@@ -10,11 +10,13 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+import { copyFiles, copyWorkingTree } from './helpers/copy-working-tree.mjs';
 
 import {
   AI_SEARCH_PATH,
@@ -93,11 +95,7 @@ describe('#6038 ai-search.md is generated, not hand-maintained', () => {
     };
     const fixtureRead = (path) => readFileSync(join(sandbox, path), 'utf8');
     try {
-      const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: repoRoot, env, encoding: 'utf8' });
-      for (const path of tracked.split('\0').filter(Boolean)) {
-        mkdirSync(dirname(join(sandbox, path)), { recursive: true });
-        cpSync(join(repoRoot, path), join(sandbox, path), { recursive: true, verbatimSymlinks: true });
-      }
+      copyWorkingTree(repoRoot, sandbox, { env });
       symlinkSync(join(repoRoot, 'node_modules'), join(sandbox, 'node_modules'), 'dir');
       const originalLocales = loadStatsForInventoryFacts().locales;
       writeFileSync(join(sandbox, 'src/locales/zz.json'), '{}\n');
@@ -415,5 +413,95 @@ describe('#6038 AI briefing version headers', () => {
 
     assert.throws(() => withVersionHeader('', header), /must exist with its hand-authored brief/);
     assert.throws(() => withVersionHeader('# T\n\nNo blockquote.', header), /summary blockquote/);
+  });
+});
+
+describe('#12124 working-tree sandbox copy', () => {
+  it('mirrors deleted tracked files, untracked captures, and working-tree edits while skipping gitignored files', () => {
+    const source = mkdtempSync(join(tmpdir(), 'wm-worktree-src-'));
+    const target = mkdtempSync(join(tmpdir(), 'wm-worktree-dst-'));
+    const gitLocalEnvVars = execFileSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8' })
+      .trim()
+      .split('\n')
+      .filter(Boolean);
+    const gitEnv = {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_AUTHOR_NAME: 'test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    };
+    for (const name of gitLocalEnvVars) delete gitEnv[name];
+    const git = (...args) => execFileSync('git', args, { cwd: source, env: gitEnv, encoding: 'utf8' });
+    try {
+      git('init', '-q');
+      writeFileSync(join(source, '.gitignore'), 'ignored.log\n');
+      mkdirSync(join(source, 'docs', 'snapshots'), { recursive: true });
+      writeFileSync(join(source, 'docs', 'snapshots', 'old-capture.json'), '{"old":true}\n');
+      writeFileSync(join(source, 'docs', 'snapshots', 'pruned-capture.json'), '{"pruned":true}\n');
+      writeFileSync(join(source, 'tracked.txt'), 'before\n');
+      git('add', '.');
+      git('commit', '-q', '-m', 'init');
+
+      writeFileSync(join(source, 'docs', 'snapshots', 'new-capture.json'), '{"new":true}\n');
+      rmSync(join(source, 'docs', 'snapshots', 'old-capture.json'));
+      git('rm', '-q', 'docs/snapshots/pruned-capture.json');
+      writeFileSync(join(source, 'tracked.txt'), 'after\n');
+      writeFileSync(join(source, 'ignored.log'), 'skip\n');
+      const nestedRepo = join(source, 'nested-repo');
+      mkdirSync(nestedRepo, { recursive: true });
+      execFileSync('git', ['init', '-q'], { cwd: nestedRepo, env: gitEnv, encoding: 'utf8' });
+      writeFileSync(join(nestedRepo, '.env'), 'SECRET=1\n');
+
+      copyWorkingTree(source, target, { env: gitEnv });
+
+      assert.equal(existsSync(join(target, 'docs', 'snapshots', 'old-capture.json')), false);
+      assert.equal(existsSync(join(target, 'docs', 'snapshots', 'pruned-capture.json')), false);
+      assert.equal(readFileSync(join(target, 'docs', 'snapshots', 'new-capture.json'), 'utf8'), '{"new":true}\n');
+      assert.equal(readFileSync(join(target, 'tracked.txt'), 'utf8'), 'after\n');
+      assert.equal(existsSync(join(target, 'ignored.log')), false);
+      assert.equal(existsSync(join(target, 'nested-repo')), false);
+    } finally {
+      rmSync(source, { recursive: true, force: true });
+      rmSync(target, { recursive: true, force: true });
+    }
+  });
+
+  // A concurrent test file (bundle-runner) writes and removes
+  // scripts/fixtures/_bundle-fixture-*.mjs inside the repo. When one is listed
+  // and then removed before the copy reaches it, the sandbox must skip it.
+  it('skips a listed file that another process deleted before the copy reached it', () => {
+    const source = mkdtempSync(join(tmpdir(), 'wm-worktree-src-'));
+    const target = mkdtempSync(join(tmpdir(), 'wm-worktree-dst-'));
+    try {
+      mkdirSync(join(source, 'scripts', 'fixtures'), { recursive: true });
+      writeFileSync(join(source, 'kept.txt'), 'kept\n');
+      const listed = ['scripts/fixtures/_bundle-fixture-gone.mjs', 'kept.txt'];
+
+      copyFiles(source, target, listed);
+
+      assert.equal(existsSync(join(target, 'scripts', 'fixtures', '_bundle-fixture-gone.mjs')), false);
+      assert.equal(readFileSync(join(target, 'kept.txt'), 'utf8'), 'kept\n');
+    } finally {
+      rmSync(source, { recursive: true, force: true });
+      rmSync(target, { recursive: true, force: true });
+    }
+  });
+
+  it('still throws copy errors other than a source that is gone', () => {
+    const source = mkdtempSync(join(tmpdir(), 'wm-worktree-src-'));
+    const target = mkdtempSync(join(tmpdir(), 'wm-worktree-dst-'));
+    try {
+      mkdirSync(join(source, 'dir-in-source'), { recursive: true });
+      writeFileSync(join(source, 'dir-in-source', 'a.txt'), 'a\n');
+      writeFileSync(join(target, 'dir-in-source'), 'a file where the copy needs a directory\n');
+
+      assert.throws(() => copyFiles(source, target, ['dir-in-source']), (error) => error?.code !== 'ENOENT');
+    } finally {
+      rmSync(source, { recursive: true, force: true });
+      rmSync(target, { recursive: true, force: true });
+    }
   });
 });

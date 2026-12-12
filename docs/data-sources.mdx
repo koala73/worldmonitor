@@ -68,6 +68,12 @@ The dashboard monitors Israel's Home Front Command (Pikud HaOref) alert system f
 
 **CII integration**: Active OREF alerts boost Israel's CII conflict component by up to 50 points (`25 + min(25, alertCount × 5)`). Rolling 24-hour history adds a secondary boost: 3–9 alerts in the window contribute +5, 10+ contribute +10 to the blended score. This means a sustained multi-wave rocket barrage drives Israel's CII significantly higher than a single isolated alert.
 
+### Ukraine Air-Raid Alerts Integration
+
+The dashboard monitors per-oblast Ukrainian air-raid sirens via the opt-in **Ukraine Sirens** panel (`ukraine-sirens`, disabled by default, mirroring Israel Sirens) and surfaces active oblast counts in Ukraine's Country Brief.
+
+**Data flow**: The Railway relay (`scripts/ais-relay.cjs`) polls the Ubilling Aerial Alerts JSON aggregator (`https://ubilling.net.ua/aerialalerts/`) every 15 seconds and persists normalized state to Redis (`alerts:ukraine:v1`) with companion freshness metadata (`seed-meta:alerts:ukraine`). Kyiv local timestamps (`YYYY-MM-DD HH:MM:SS`) are converted to UTC using the `Europe/Kyiv` IANA timezone (DST-aware). Continuous standing alerts from 2022 (Luhansk oblast, Sevastopol, and Crimea) are excluded by name, leaving 24 monitored regions (23 oblasts plus Kyiv city). Cleared alerts are held for 90 seconds to prevent flickering when an alert flaps. If the feed timestamp is older than 10 minutes or the newest active alert is older than 24 hours (frozen upstream), the feed is marked unavailable rather than all-clear.
+
 ### Protest and Unrest Events
 
 worldmonitor.app holds no ACLED data: it has no ACLED credentials or licence. Its unrest feed is GDELT alone.
@@ -301,7 +307,9 @@ Macro, markets, and money — official statistics from central banks and statist
 | ECB Data Portal | FX reference rates, yield curve, ESTR/EURIBOR, financial stress index | [data-api.ecb.europa.eu](https://data-api.ecb.europa.eu) |
 | Bank of Russia | Official RUB exchange rates (~54 currencies) and the CBR key policy rate | [cbr.ru](https://www.cbr.ru) |
 | Eurostat | Euro Area CPI, GDP, unemployment, economic indicators | [ec.europa.eu/eurostat](https://ec.europa.eu/eurostat) |
+| Insee | Monthly retail prices for baguettes, tomatoes and apples in metropolitan France, in EUR per kilogram | [BDM IPC-PM-2015](https://bdm.insee.fr/series/sdmx/data/IPC-PM-2015?lastNObservations=1) |
 | FRED — St. Louis Fed | US/global interest rates, macroeconomic series | [fred.stlouisfed.org](https://fred.stlouisfed.org) |
+| U.S. Bureau of Economic Analysis | U.S. GDP and PCE release times, and U.S. GDP actuals matched by publication date | [BEA GDP data](https://www.bea.gov/data/gdp/gross-domestic-product) |
 | World Bank Open Data | Development indicators, renewable energy, technology readiness | [data.worldbank.org](https://data.worldbank.org) |
 | BIS Statistics | Central bank policy rates, REER, credit-to-GDP | [stats.bis.org](https://stats.bis.org) |
 | U.S. BLS | US labor statistics | [bls.gov/developers](https://www.bls.gov/developers) |
@@ -350,6 +358,7 @@ Physical-economy fundamentals for the Energy and Commodity variants: storage, in
 | USGS Mineral Commodity Summaries | Annual mine and refinery production by country (public domain) | [sciencebase.gov MCS 2026](https://doi.org/10.5066/P1WKQ63T) |
 | BGS World Mineral Production | Cross-check / fill where USGS lacks a world table (attribution required) | [bgs.ac.uk world mineral statistics](https://www.bgs.ac.uk/mineralsuk/statistics/world-mineral-statistics/) |
 | Shanghai Gold Exchange | SHAU gold and SHAG silver daily AM/PM benchmarks | [official benchmark data](https://en.sge.com.cn/data_BenchmarkPrice) |
+| OpenStreetMap | Site coordinates for above-ground storage facilities (crude tank farms, LNG terminals) and curated pipeline pump/valve stations, © OpenStreetMap contributors (ODbL 1.0) | [openstreetmap.org/copyright](https://www.openstreetmap.org/copyright) |
 | Hormuz Ship Monitor | 30-minute AIS Strait of Hormuz & Bab el-Mandeb crossings, Fujairah bypass, and Gulf of Oman STS oil flows (CC BY 4.0) | [hormuz.data-tracking.net](https://hormuz.data-tracking.net/) |
 
 Licensing: USGS MCS data is U.S. public domain. BGS World Mineral Production requires attribution to the British Geological Survey; IEA critical-minerals datasets are not ingested because redistribution terms are stricter than USGS/BGS, so USGS-unpublished REE refining shares are omitted.
@@ -364,12 +373,13 @@ The physical and digital backbone: cables, pipelines, ports, datacenters, intern
 
 - Undersea cables with landing points, cable health advisories (NGA navigational warnings), and cable repair ship tracking
 - Oil & gas pipelines
-- AI datacenters from the Epoch AI dataset
+- Data centers, drawn as circles sized by power (facility power for AI campuses, IT power for the other sites): AI campuses from the Epoch AI GPU Clusters and Frontier Data Centers datasets and the CNAS Sovereign AI Index, plus, on the WebGL map, OpenStreetMap data centers (ODbL, © OpenStreetMap contributors) merged with the PNNL Global Data Center Environmental Footprint dataset, whose locations and IT power are from 451 Research by S&P Global (CC BY 4.0, reprinted with permission of S&P Global). Free for everyone; coverage is uneven by country
 - Strategic ports grouped by container, oil, LNG, naval, mixed, and bulk roles, with throughput rankings
-- Internet outages (Cloudflare Radar)
+- Internet outages (Cloudflare Radar), checked against IODA country reachability where IODA data is published. The panel shows where Radar and IODA disagree.
 - Critical mineral deposits
 - 19 global trade routes (container, energy, bulk) with multi-segment arcs through strategic chokepoints
 - Cyber threat IOCs (C2 servers, malware hosts, phishing, malicious URLs) geo-located on the globe
+- Reported cyberattacks (data breaches, ransomware, DDoS, intrusions) placed on the victim's country
 - Cloud and SaaS operational-status monitoring across major providers
 
 **Key providers**
@@ -377,6 +387,7 @@ The physical and digital backbone: cables, pipelines, ports, datacenters, intern
 | Provider | Data | Link |
 |----------|------|------|
 | Cloudflare Radar | Internet outages and traffic anomalies | [radar.cloudflare.com](https://radar.cloudflare.com) |
+| IODA (Georgia Tech) | Country reachability from active probing and BGP, scored against each country's 28-day median | [ioda.inetintel.cc.gatech.edu](https://ioda.inetintel.cc.gatech.edu) |
 | Submarine Cable Map | Global submarine cable infrastructure | [submarinecablemap.com](https://www.submarinecablemap.com) |
 | AbuseIPDB | Crowd-sourced malicious IP reports | [abuseipdb.com](https://www.abuseipdb.com) |
 | NVD (NIST) | CVE reference store for the CISA KEV subset: CVSS, CWE, affected products, KEV due dates (public domain) | [nvd.nist.gov](https://nvd.nist.gov/developers/vulnerabilities) |
@@ -401,6 +412,21 @@ Each IP-based IOC is geo-enriched using ipinfo.io with freeipapi.com as fallback
 The standalone CVE seeder can maintain a reference store for the CISA Known Exploited Vulnerabilities subset of the NVD corpus (`cyber:cve-reference:v1`): per CVE ID, the primary CVSS score and vector, CWE IDs, affected `vendor:product` pairs, the KEV added and due dates, and the SSVC exploitation verdict. Scheduling and reader integration remain pending. Sync is incremental on NVD's last-modified window and keyless by default; a free `NVD_API_KEY` raises the request ceiling. This product uses the NVD API but is not endorsed or certified by the NVD.
 
 IOCs are classified into four types (`c2_server`, `malware_host`, `phishing`, `malicious_url`) with four severity levels, rendered as color-coded scatter dots on the globe. The layer uses a 10-minute cache, a 14-day rolling window, and caps display at 500 IOCs to maintain rendering performance.
+
+### Cyber Incidents Layer
+
+The Cyber Incidents layer answers a different question from the threat feeds above: who was attacked. It marks each country where an organization was reported attacked in the last 7 days, and each marker links the headlines it came from.
+
+- **Source**: news digest items (`news:digest:v1:full:en` and `news:digest:v1:tech:en`) that the threat classifier labels as cyber. No separate feed is fetched.
+- **Extraction**: `seed-cyber-incidents`, a section of the `seed-bundle-derived-signals` Railway cron, asks a language model for each item's victim, the victim's country and the attack type (`breach`, `ransomware`, `ddos`, `intrusion` or `other`). Advisories, vulnerability disclosures, arrests, lawsuits, settlements and outages with no reported attack are not incidents. Each verdict is cached for 14 days, so an item is read once.
+- **Guards**: a named victim is kept only when its name appears in the item's headline or summary, the country must be an ISO 3166-1 code, the attack type must be one of the five, and each source link must be http(s). A report of attacks on a country that names no organization becomes one country-level incident.
+- **Merge**: reports of the same victim in the same country fold into one incident with up to 5 source headlines, newest first. An acronym and the name it abbreviates count as one victim. An incident leaves 7 days after its last report.
+- **Placement**: a country-level incident sits on the country centroid. A named victim sits at a fixed offset from it so that several fit. The position inside the country carries no meaning.
+- **Freshness**: runs every 30 minutes and writes `cyber:incidents:v1` with a 24-hour TTL. `/api/health` reports the key stale after 90 minutes. A week with no reported attack is a valid empty result. When every model call fails, the run publishes nothing and the previous incidents stay.
+
+The map reads the key through `/api/bootstrap?keys=cyberIncidents&public=1` only while the layer is on. Markers are diamonds colored by attack type: filled for a named victim, a ring for a country-level report. The layer is drawn on the 2D WebGL map and the 3D globe and is off by default.
+
+Coverage follows the news feeds: an attack with no headline in the digest is not shown, and an unconfirmed claim stays until its window ends.
 
 ### Strategic Port Infrastructure
 

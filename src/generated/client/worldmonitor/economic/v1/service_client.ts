@@ -331,6 +331,7 @@ export interface BisPolicyRate {
   previousRate: number;
   date: string;
   centralBank: string;
+  previousDate?: string;
 }
 
 export interface GetBisExchangeRatesRequest {

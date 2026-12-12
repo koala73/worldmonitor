@@ -392,6 +392,12 @@ describe('coverage', () => {
     assert.equal(cComplete.googleRuns, 24);
   });
 
+  it('counts Google batches answered through the proxy (#11492)', () => {
+    const runs = hourly({}).map((r, h) => ({ ...r, googleProxy: h !== 5, googleProxied: h === 6 ? 0 : 90 }));
+    assert.equal(audit([], {}, runs).coverage.googleProxyRuns, 22, 'skips the direct batch and the one whose tunnel answered nothing');
+    assert.equal(audit([], {}, hourly({})).coverage.googleProxyRuns, 0, 'runs logged before the proxy carry no proxy fields');
+  });
+
   it('runs logged before the Google schedule count as Google fetches', () => {
     assert.equal(audit([]).coverage.googleRuns, 72);
   });

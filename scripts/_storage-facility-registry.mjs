@@ -37,6 +37,7 @@ const VALID_FACILITY_TYPES = new Set([
   'ugs', 'spr', 'lng_export', 'lng_import', 'crude_tank_farm',
 ]);
 const LNG_FACILITY_TYPES = new Set(['lng_export', 'lng_import']);
+const VALID_LOCATION_SOURCES = new Set(['openstreetmap', 'manual']);
 
 // Capacity unit pairings per facility type.
 // ugs   → capacityTwh (TWh working gas volume)
@@ -82,6 +83,17 @@ export function validateRegistry(data) {
 
     if (!f.location || typeof f.location.lat !== 'number' || typeof f.location.lon !== 'number') return false;
     if (!isValidLatLon(f.location.lat, f.location.lon)) return false;
+
+    if (f.cropHalfSizeKm !== undefined) {
+      if (typeof f.cropHalfSizeKm !== 'number' || !Number.isFinite(f.cropHalfSizeKm) ||
+          f.cropHalfSizeKm <= 0 || f.cropHalfSizeKm > 50) return false;
+    }
+
+    if (f.locationSource !== undefined && !VALID_LOCATION_SOURCES.has(f.locationSource)) return false;
+    if (f.locationRef !== undefined &&
+        (typeof f.locationRef !== 'string' || !f.locationRef.startsWith('https://'))) return false;
+    if (f.locationSource === 'manual' && f.locationRef === undefined) return false;
+    if (f.siteTanksInOsm !== undefined && (f.siteTanksInOsm !== false || f.locationRef === undefined)) return false;
 
     // Capacity must match facility-type pairing.
     const pairing = CAPACITY_FIELD_BY_TYPE[/** @type {keyof typeof CAPACITY_FIELD_BY_TYPE} */ (f.facilityType)];

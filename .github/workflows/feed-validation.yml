@@ -31,6 +31,7 @@ on:
       - 'api/_rss-allowed-domain-match.js'
       - 'api/_rss-allowed-domains.js'
       - 'scripts/shared/rss-allowed-domains.json'
+      - 'scripts/shared/rss-host-headers.cjs'
       - '.github/workflows/feed-validation.yml'
   schedule:
     - cron: '0 0 * * *'
@@ -50,7 +51,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: 'npm'

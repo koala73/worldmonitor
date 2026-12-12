@@ -17,9 +17,23 @@ const ddos = {
   dateRangeStart: '2026-09-23', dateRangeEnd: '2026-09-30',
   topTargetLocations: [{ countryCode: 'US', countryName: 'United States', percentage: 30, latitude: 1, longitude: 2 },
     { countryCode: 'DE', countryName: 'Germany', percentage: 20, latitude: 1, longitude: 2 }],
+  topLayer7TargetLocations: [{ countryCode: 'AU', countryName: 'Australia', percentage: 1.17, latitude: 1, longitude: 2 },
+    { countryCode: 'US', countryName: 'United States', percentage: 16.1, latitude: 1, longitude: 2 }],
 };
 const outage = (country, severity) => ({ id: `cf-${country}`, title: `Internet disruption in ${country}`, description: '',
   detectedAt: 1, country, region: '', location: { latitude: 1, longitude: 2 }, severity, categories: [], cause: '', outageType: '', endedAt: 0 });
+const HOUR = 3_600_000;
+const signal = (band, ratio, ageHours) => ({ band, ratio, latestAt: Date.now() - ageHours * HOUR, points: 2000, reason: '' });
+const iodaCountry = (countryCode, countryName, band, activeProbing, bgp) => ({ countryCode, countryName, band, activeProbing, bgp });
+const iodaCountries = () => [
+  iodaCountry('IR', 'Iran', 'outage', signal('normal', 0.99, 0.5), signal('outage', 0.71, 0.5)),
+  iodaCountry('DE', 'Germany', 'normal', signal('normal', 1, 0.5), signal('normal', 1, 0.5)),
+  // BGP went quiet 8 hours ago: its old outage must not read as current.
+  iodaCountry('SY', 'Syria', 'outage', signal('degraded', 0.9, 0.5), signal('outage', 0.7, 8)),
+  // Every reading expired: the country is unknown, not its last band.
+  iodaCountry('VE', 'Venezuela', 'blackout', signal('blackout', 0.2, 9), signal('blackout', 0.3, 9)),
+  ...Array.from({ length: 36 }, (_, i) => iodaCountry(`${String.fromCharCode(81 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`, `Fixture ${i}`, 'normal', signal('normal', 1, 0.5), signal('normal', 1, 0.5))),
+];
 const tool = () => TOOL_REGISTRY.find(candidate => candidate.name === 'get_infrastructure_status');
 const mcpCall = (name, args, headers = { 'X-WorldMonitor-Key': 'wm_infra_fixture' }) => handler(new Request('https://worldmonitor.app/mcp', {
   method: 'POST',
@@ -40,6 +54,9 @@ beforeEach(() => {
       anomaly('d', 'US', 'United States'), anomaly('e', 'RU', 'Russia'), anomaly('f', 'AU', 'Australia'),
       anomaly('g', 'IN', 'India'), anomaly('h', 'CN', 'China')] }],
     ['cf:radar:ddos:v1', { ...ddos, _targetLocationsDegraded: true }],
+    // The seeder writes a seed envelope, as runSeed does in production.
+    ['infra:ioda-connectivity:v1', { _seed: { fetchedAt: Date.now(), recordCount: 40, sourceVersion: 'ioda-raw-signals-28d-v1', schemaVersion: 1, state: 'OK' },
+      data: { countries: iodaCountries(), measuredCount: 40, watchlistSize: 40 } }],
     ...tool()._freshnessChecks.map(check => [check.key, { fetchedAt: Date.now(), recordCount: 3 }]),
   ]);
   globalThis.fetch = async input => {
@@ -59,7 +76,7 @@ afterEach(() => {
 describe('get_infrastructure_status Radar datasets', () => {
   it('returns outages, traffic anomalies and the DDoS summary accepted by the advertised schema', async () => {
     const result = await executeTool(tool());
-    assert.deepEqual(Object.keys(result.data).sort(), ['ddos', 'outages', 'traffic-anomalies']);
+    assert.deepEqual(Object.keys(result.data).sort(), ['connectivity', 'ddos', 'outages', 'traffic-anomalies']);
     assert.equal(result.data['traffic-anomalies'].totalCount, 8);
     assert.deepEqual(result.data.ddos, ddos);
     assert.equal(result.stale, false);
@@ -102,14 +119,58 @@ describe('get_infrastructure_status Radar datasets', () => {
     assert.deepEqual(data.ddos, ddos);
   });
 
+  it('defaults missing topLayer7TargetLocations to an empty list on legacy cached DDoS payloads', async () => {
+    const { topLayer7TargetLocations: _absent, ...legacyDdos } = ddos;
+    store.set('cf:radar:ddos:v1', legacyDdos);
+    const { data } = await executeTool(tool(), { dataset: ['ddos'] });
+    assert.deepEqual(data.ddos.topLayer7TargetLocations, []);
+    assert.deepEqual(data.ddos.topTargetLocations, ddos.topTargetLocations);
+  });
+
   it('caps every list independently and keeps a valid empty traffic list', async () => {
     const capped = await executeTool(tool(), { dataset: ['ddos'], limit: 1 });
     assert.deepEqual(Object.keys(capped.data), ['ddos']);
     assert.deepEqual(capped.data.ddos.vector, [{ label: 'a', percentage: 5 }]);
     assert.equal(capped.data.ddos.topTargetLocations.length, 1);
+    assert.deepEqual(capped.data.ddos.topLayer7TargetLocations.map(loc => loc.countryCode), ['AU']);
     store.set('cf:radar:traffic-anomalies:v1', { anomalies: [] });
     const empty = (await executeTool(tool(), { dataset: ['traffic'] })).data['traffic-anomalies'];
     assert.deepEqual(empty, { anomalies: [], totalCount: 0 });
+  });
+
+  it('returns IODA connectivity for every watchlist country, expiring each reading on its own', async () => {
+    const { data } = await executeTool(tool(), { dataset: ['connectivity'] });
+    assert.deepEqual(Object.keys(data), ['connectivity']);
+    const byCode = new Map(data.connectivity.countries.map(row => [row.countryCode, row]));
+    assert.equal(byCode.size, 40, 'the default list limit must not cut the watchlist');
+    assert.equal(byCode.get('IR').band, 'outage');
+    assert.equal(byCode.get('DE').band, 'normal');
+    assert.equal(byCode.get('SY').band, 'degraded', 'an 8-hour-old BGP outage no longer votes');
+    assert.equal(byCode.get('SY').bgp.band, 'unknown');
+    assert.equal(byCode.get('SY').bgp.reason, 'stale');
+    assert.equal(byCode.get('SY').bgp.ratio, 0.7, 'the expired reading keeps its ratio and time for context');
+    assert.equal(byCode.get('VE').band, 'unknown');
+  });
+
+  it('filters connectivity by country and caps it only when limit is set', async () => {
+    for (const country of ['IR', 'IRN', 'Iran']) {
+      const { data } = await executeTool(tool(), { dataset: ['connectivity'], country });
+      assert.deepEqual(data.connectivity.countries.map(row => row.countryCode), ['IR'], country);
+    }
+    const capped = await executeTool(tool(), { dataset: ['connectivity'], limit: 2 });
+    assert.equal(capped.data.connectivity.countries.length, 2);
+  });
+
+  it('reads and judges only the selected datasets', async () => {
+    const reads = [];
+    const fetchFixture = globalThis.fetch;
+    globalThis.fetch = async input => { reads.push(decodeURIComponent(new URL(String(input)).pathname)); return fetchFixture(input); };
+    store.delete('seed-meta:infra:ioda-connectivity');
+    const radar = await executeTool(tool(), { dataset: ['outages'] });
+    assert.equal(radar.stale, false, 'an unpublished IODA key must not mark a Radar-only call stale');
+    assert.equal(reads.some(path => path.includes('ioda')), false);
+    const ioda = await executeTool(tool(), { dataset: ['connectivity'] });
+    assert.equal(ioda.stale, true);
   });
 
   it('is a free-account seeded read with standard cache weight', () => {

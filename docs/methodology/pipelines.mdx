@@ -56,7 +56,8 @@ Curation bias is toward pipelines with active geopolitical exposure, not theoret
 
 ## Data sources
 
-- **[Global Energy Monitor](https://globalenergymonitor.org) — Oil & Gas Pipeline Tracker** (CC-BY 4.0). Primary source for geometry, capacity, operator, country list.
+- **[Global Energy Monitor](https://globalenergymonitor.org) — Oil & Gas Pipeline Tracker** (CC-BY 4.0). Primary source for capacity, operator, country list, and — via its GIS route files — the drawn route of each pipeline where one is mapped. A pipeline without a verified route is drawn as a straight line between its end points.
+- **[OpenStreetMap](https://www.openstreetmap.org/copyright)** (© OpenStreetMap contributors, ODbL 1.0) for curated pump and valve station coordinates along flagship oil pipelines (`src/data/pipeline-stations.json`). Each station coordinate is verified against satellite imagery and validated by `scripts/validate-pipeline-stations.mjs` to sit within 2 km of its pipeline's drawn route, with `locationSource`, `locationRef`, and `lastChecked` recorded on every row.
 - **ENTSOG Transparency Platform** (public API) — EU gas pipeline nominations and sendout.
 - **Operator technical documentation** — route schematics, capacity plates, force-majeure notices.
 - **Regulator filings** — per-jurisdiction filings where applicable.
@@ -97,7 +98,7 @@ No human review queue gates the transition — quality comes from the tiered evi
 
 - Pipeline registry fields (geometry, operator, capacity): 35 days
 - Pipeline public badge (derived state): re-derived on every read. `REDUCED` and `OFFLINE` need evidence dated within the last 14 days; older evidence reads `DISPUTED`. `FLOWING` has no age-based expiry.
-- Evidence (`lastEvidenceUpdate` and the bundle behind it): hand-curated. The weekly seed republishes the curated JSON without changing evidence dates, so a successful seed does not refresh evidence. Re-verify a row against a dated source and update its evidence date in the same change. `/api/health` reports `STALE_CONTENT` for `pipelinesGas` or `pipelinesOil` once evidence older than 14 days has demoted a badge: a `REDUCED` row, or an `OFFLINE` row backed by an operator statement, a sanction reference, or an expired or suspended contract. Press-only `OFFLINE` rows read `DISPUTED` at any age, and cancelled or closed lines never decay, so neither affects health.
+- Evidence (`lastEvidenceUpdate` and the bundle behind it): hand-curated. The weekly seed republishes the curated JSON without changing evidence dates, so a successful seed does not refresh evidence. Re-verify a row against a dated source and update its evidence date in the same change. Detailed `/api/health` reports the age of the stalest evidence that can demote a badge (a `REDUCED` row, or an `OFFLINE` row backed by an operator statement, a sanction reference, or an expired or suspended contract) as `contentAgeMin` on `pipelinesGas` and `pipelinesOil`. That age is informational: health grades whether the seed runs, and the `DISPUTED` badge is the signal that evidence needs re-verification. Press-only `OFFLINE` rows read `DISPUTED` at any age, and cancelled or closed lines never decay, so neither counts toward that age.
 
 ## Known limits
 
@@ -107,7 +108,7 @@ No human review queue gates the transition — quality comes from the tiered evi
 
 ## Attribution
 
-Pipeline-registry data derived from [Global Energy Monitor](https://globalenergymonitor.org) (CC-BY 4.0), with additional operator and regulator material incorporated under fair-use for news reporting.
+Pipeline-registry data and pipeline route geometry derived from [Global Energy Monitor](https://globalenergymonitor.org) (CC-BY 4.0; Global Oil Infrastructure Tracker and Global Gas Infrastructure Tracker), with additional operator and regulator material incorporated under fair-use for news reporting. Curated pipeline station coordinates marked `locationSource: "openstreetmap"` in `src/data/pipeline-stations.json` are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License (ODbL 1.0). Route geometry comes from both trackers; each release is recorded in `src/data/pipeline-routes-oil.json` and `src/data/pipeline-routes-gas.json`. Contiguous shapefile segments are topologically stitched and simplified to about 1 km with rounded coordinates (dense national gas networks also prune dead-end gathering stubs under 5 km while keeping all trunks and loops intact), so routes are not survey-grade. Each route carries GEM's own accuracy grade, and routes graded low are drawn fainter. Where the registry lists a pipeline twice (a hand-curated entry and a GEM-imported one), the map draws only the curated entry. The globe and the SVG map draw a smaller fixed pipeline catalog; a catalog pipeline follows the same route when it has one under its own id or a reviewed alias (`STATIC_PIPELINE_ROUTE_IDS` in `src/services/pipeline-routes.ts`), and otherwise keeps its drawn line.
 
 The hand-curated subset (operator/regulator/sanctions-bearing rows with classifier confidence ≥ 0.7) ships with full evidence bundles: operator statements, sanction references, last-evidence-update timestamps, and named source authorities. The GEM-imported subset (long-tail coverage rows) ships with minimum-viable evidence — `physicalStateSource: gem`, `classifierConfidence ≤ 0.5`, no operator statement, no sanction references. Both subsets pass the same registry validator and feed the same public-badge derivation.
 
@@ -143,6 +144,19 @@ GOIT Oil (2025-03):  https://globalenergymonitor.org/wp-content/uploads/2025/03/
 ```
 
 URL pattern is stable: `globalenergymonitor.org/wp-content/uploads/YYYY/MM/GEM-{GGIT,GOIT}-{tracker-name}-YYYY-MM.zip`. If the landing-page download flow changes, this pattern is the fallback for figuring out the new URL given the release date GEM publishes.
+
+### Route geometry refresh
+
+The GIS download from the same request also carries the routes. Unzip the GeoJSON, then:
+
+```bash
+node scripts/import-gem-pipeline-routes.mjs --fuel oil --geojson /path/to/GEM-GOIT-*.geojson --release "GOIT YYYY-MM-DD"          # report only
+node scripts/import-gem-pipeline-routes.mjs --fuel oil --geojson /path/to/GEM-GOIT-*.geojson --release "GOIT YYYY-MM-DD" --write  # write src/data/pipeline-routes-oil.json
+node scripts/import-gem-pipeline-routes.mjs --fuel gas --geojson /path/to/GEM-GGIT-*.geojson --release "GGIT YYYY-MM"             # report only
+node scripts/import-gem-pipeline-routes.mjs --fuel gas --geojson /path/to/GEM-GGIT-*.geojson --release "GGIT YYYY-MM" --write     # write src/data/pipeline-routes-gas.json
+```
+
+A route is accepted only when its end points sit within 30 km of the registry's own start and end points (100 km if the lengths also agree within 3%). Hand-curated pipelines whose names differ from GEM's (and GEM entries whose segment name changed between releases) list their GEM ProjectIDs in `scripts/data/pipeline-route-map.json` (only physically built pipelines — operating, idled, or mothballed; proposed, shelved, and cancelled corridors stay on the straight-line fallback). A mapped route must pass within 100 km of both registry end points or it is not published. When a correct route fails because the registry end point itself is wrong, fix the end point in the registry; a reviewed tolerance (at most 250 km, with a written reason) is the fallback when it cannot be fixed. The report prints each mapping's end-point distance and its route-to-registry length ratio. Contiguous segments are stitched before simplification so exploded multi-segment networks stay compact, repeated segments are drawn once, and dense national networks (>30 lines and ≥200 km) prune dead-end gathering stubs under 5 km without breaking trunks or loops. A ratio well below 1 means GEM covers only part of the pipeline: leave it out of the mapping rather than draw a partial route. Do not commit the downloaded GIS files.
 
 ### Refresh steps
 

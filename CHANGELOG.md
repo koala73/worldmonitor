@@ -4,6 +4,25 @@ All notable changes to World Monitor are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **AI Data Centers map layer: Epoch AI Frontier campuses, every campus a circle sized by power** (free for everyone): the layer adds the AI campuses from Epoch AI's Frontier Data Centers dataset, and every campus now draws as a purple circle whose area follows its facility power on one shared scale, so the gigawatt campuses draw largest at every zoom instead of as same-size squares and count bubbles. A campus with no reported power is sized from its GPU count. The 3D globe draws the same circles; the SVG map draws them for campuses with at least 10,000 GPUs or H100 equivalents.
+- **Cyber Incidents map layer** (#12333): marks each country where an organization was reported attacked in the last 7 days, with the victim, the attack type (data breach, ransomware, DDoS, intrusion), the dates and links to the source headlines. A seeder reads the victim from cyber headlines in the news digest every 30 minutes. A report that names no organization appears as one country-level marker. The layer is off by default and is drawn on the 2D WebGL map and the 3D globe.
+- **Data Centers map layer: about 11,600 more data centers** (free for everyone): the AI Data Centers layer is now Data Centers. On the WebGL map it also draws about 11,600 more data centers, as circles on the same power scale as the AI campuses (IT power for these sites), so the gigawatt AI campuses still draw largest. They come from OpenStreetMap volunteers' map (ODbL, © OpenStreetMap contributors) merged with the PNNL Global Data Center Environmental Footprint dataset, whose locations and IT power are from 451 Research by S&P Global (CC BY 4.0, reprinted with permission of S&P Global). A popup shows the name and operator when mapped, IT power when the dataset has it, a link to the OpenStreetMap object, and the credit for each source. Coverage is uneven by country. The 660 KB data file loads in the background once the layer is on. The SVG map and 3D globe draw the AI campuses only.
+
+### Changed
+
+- **The energy shock scenario is now a PRO feature**: `GET /api/intelligence/v1/compute-energy-shock` and the Shock Scenario widget in the country Energy section require a PRO plan. The scenario is the model the PRO country cost shock reports from, and it was readable without a plan. Calls without PRO access return `401` or `403`.
+
+### Security
+
+- **The Linux desktop app runs web content in WebKit's bubblewrap sandbox** (#12229). The AppImage and other Linux builds never enabled it, so a WebKit exploit ran with the user's full access. The app now turns it on when bubblewrap can create the namespaces it needs, and otherwise runs as before and records why in `desktop.log`. Setting `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` keeps it off.
+- **`worldmonitor web` no longer runs a dev server from a folder it finds by searching the current directory** (npm `worldmonitor` 0.2.3). The installed CLI walked up from the working directory and ran `npm run dev` in any folder whose `package.json` was named `world-monitor` next to a `vite.config.ts`, with the user's full environment, including `WORLDMONITOR_API_KEY`. It now starts a dev server only for the checkout the CLI itself runs from (`node cli/bin/worldmonitor.mjs web`) and opens the hosted dashboard everywhere else.
+
+### Fixed
+
+- Following a country during signup now schedules free weekly updates to your verified email address. You can unsubscribe from the emails and keep your followed countries.
+
 ## [2.11.11] - 2026-12-07
 
 ### Added

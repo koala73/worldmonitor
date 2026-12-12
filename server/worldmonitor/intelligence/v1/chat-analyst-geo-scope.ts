@@ -24,6 +24,8 @@ import {
   type CountryMentionTerms,
 } from '../../../../shared/country-mention.js';
 import { resolveCountryCode } from '../../../../shared/country-code-resolve';
+import OUTBREAK_PLACES from '../../../../scripts/data/outbreak-places.json';
+import OUTBREAK_PLACES_ADMIN1 from '../../../../scripts/data/outbreak-places-admin1.json';
 import NEWS_PLACES from '../../../../scripts/shared/news-places.json';
 import { extractLocalizedCountries } from './chat-analyst-localized-places';
 import {
@@ -458,6 +460,215 @@ export function matchPlaces(scope: GeoScope, title: string, category: string | u
     }
   }
   return { countries, regions, score };
+}
+
+export interface GeoCity {
+  name: string;
+  countryCode: string;
+  lat: number;
+  lng: number;
+}
+
+const MAX_SCOPE_CITIES = 4;
+
+/**
+ * Plain English words that survive in `outbreak-places.json` (for example
+ * Metro, Indonesia or accented Salé, Morocco) and would falsely match
+ * ordinary questions.
+ */
+const CITY_LOOKUP_EXCLUDED = new Set([
+  'acre', 'afar', 'bade', 'bong', 'brent', 'bush', 'chin', 'colon', 'erode',
+  'falcon', 'ganja', 'honcho', 'jingling', 'lira', 'mage', 'mascara', 'meta',
+  'metro', 'mono', 'pare', 'pest', 'ruse', 'saga', 'sale', 'samba', 'shaping',
+  'tamale', 'tanga', 'tartar', 'tyre', 'warder',
+]);
+
+export function normalizeCityKey(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[ıəǝøłđðħ]/g, (letter) => BASE_LETTERS[letter]!)
+    .normalize('NFKD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/['’‘`]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+interface IndexedGeoCity extends GeoCity {
+  /** Row index inside `OUTBREAK_PLACES[countryCode]`, used for index-aligned admin1 lookups. */
+  rowIdx: number;
+}
+
+let cachedCityIndex: Map<string, readonly IndexedGeoCity[]> | null = null;
+
+function cityIndex(): Map<string, readonly IndexedGeoCity[]> {
+  if (cachedCityIndex) return cachedCityIndex;
+  const index = new Map<string, IndexedGeoCity[]>();
+  const seenByKey = new Map<string, Map<string, number>>();
+  for (const [countryCode, entries] of Object.entries(OUTBREAK_PLACES)) {
+    for (let rowIdx = 0; rowIdx < entries.length; rowIdx += 1) {
+      const [name, lat, lng] = entries[rowIdx]!;
+      if (typeof name !== 'string' || typeof lat !== 'number' || typeof lng !== 'number') continue;
+      const key = normalizeCityKey(name);
+      if (key.length < 4 || CITY_LOOKUP_EXCLUDED.has(key)) continue;
+      let seen = seenByKey.get(key);
+      if (!seen) {
+        seen = new Map();
+        seenByKey.set(key, seen);
+      }
+      let bucket = index.get(key);
+      if (!bucket) {
+        bucket = [];
+        index.set(key, bucket);
+      }
+      const dedupeKey = `${countryCode}:${lat}:${lng}`;
+      const place: IndexedGeoCity = { name, countryCode, lat, lng, rowIdx };
+      const existingIdx = seen.get(dedupeKey);
+      if (existingIdx !== undefined) {
+        // When accented and ASCII spellings share coordinates (e.g. canton "Zurich" and
+        // city "Zürich"), keep the city spelling so comparisons do not treat it as a region qualifier.
+        if (isAdmin1Region(bucket[existingIdx]!) && !isAdmin1Region(place)) {
+          bucket[existingIdx] = place;
+        }
+        continue;
+      }
+      seen.set(dedupeKey, bucket.length);
+      bucket.push(place);
+    }
+  }
+  cachedCityIndex = index;
+  return index;
+}
+
+const PLACE_ADMIN1 = OUTBREAK_PLACES_ADMIN1 as Record<string, {
+  c: string[];
+  r: Record<string, string>;
+  cr: number[];
+}>;
+
+/** The first-level region (state, province) a gazetteer row lies in, when the gazetteer records it. */
+function admin1Of(place: IndexedGeoCity): string | undefined {
+  return PLACE_ADMIN1[place.countryCode]?.c[place.rowIdx] || undefined;
+}
+
+/** The admin1 code of a gazetteer row that is a state or province itself, placed at its capital. */
+function regionCodeOf(place: IndexedGeoCity): string | undefined {
+  return PLACE_ADMIN1[place.countryCode]?.r[String(place.rowIdx)];
+}
+
+function isAdmin1Region(place: IndexedGeoCity): boolean {
+  return regionCodeOf(place) !== undefined;
+}
+
+/**
+ * Cities and subnational places a question names, resolved to coordinates from
+ * the GeoNames gazetteer (`scripts/data/outbreak-places.json`). Country and
+ * region phrases are consumed first so multi-word country names ("New Zealand")
+ * and countries that share a city name ("Armenia", "Georgia") are never read as
+ * cities. When `scope` narrows the question to countries, multi-country city
+ * names keep only candidates inside those countries.
+ */
+export function resolveGeoCities(query: string, scope?: GeoScope | null): GeoCity[] {
+  const tokens = normalizeCityKey(query).split(' ').filter(Boolean);
+  if (tokens.length === 0) return [];
+  const scopedCodes = scope && hasGeoScope(scope)
+    ? new Set([
+      ...scope.countries.map((c) => c.code),
+      ...scope.regions.flatMap((r) => r.members.map((m) => m.code)),
+    ])
+    : null;
+  const index = cityIndex();
+  const matches: Array<{ start: number; end: number; candidates: readonly IndexedGeoCity[] }> = [];
+
+  for (let i = 0; i < tokens.length && matches.length < MAX_SCOPE_CITIES * 2;) {
+    let consumed = 0;
+    for (let n = Math.min(MAX_PHRASE_TOKENS, tokens.length - i); n >= 1; n -= 1) {
+      const raw = tokens.slice(i, i + n);
+      const phrase = raw.join(' ');
+      if (REGION_BY_PHRASE.has(phrase) || resolveCountryPhrase(raw, phrase) !== null) {
+        consumed = n;
+        break;
+      }
+      let candidates = index.get(phrase);
+      if (!candidates && phrase.endsWith('s') && phrase.length >= 5) {
+        // `normalizePhrase` strips apostrophes before calling us, turning "Almaty's" into "almatys".
+        const stem = phrase.slice(0, -1);
+        const stemTokens = stem.split(' ');
+        if (REGION_BY_PHRASE.has(stem) || resolveCountryPhrase(stemTokens, stem) !== null) {
+          consumed = n;
+          break;
+        }
+        candidates = index.get(stem);
+      }
+      if (!candidates) continue;
+      const filtered = scopedCodes ? candidates.filter((c) => scopedCodes.has(c.countryCode)) : candidates;
+      // A city with no candidate in scope stays as an empty match, so a state after it
+      // ("Paris, Texas, USA") is still read as its qualifier rather than a place of its own.
+      matches.push({ start: i, end: i + n, candidates: filtered });
+      consumed = n;
+      break;
+    }
+    i += consumed || 1;
+  }
+
+  // A state or province right after a city ("Paris, Texas", "London, Ontario") qualifies it:
+  // only the city's candidates inside that region stay, none at all when the gazetteer has
+  // no such city there, and the region's capital is never kept as a place of its own. With no
+  // candidate inside, a next name that is also a city leaves the pair a list: a state on its
+  // city's row ("Paris, New York"), or a city in a country the first one shares ("London,
+  // Manchester", not Jamaica's Manchester parish).
+  for (let k = 0; k + 1 < matches.length; k += 1) {
+    const cur = matches[k]!;
+    const next = matches[k + 1]!;
+    if (cur.end !== next.start) continue;
+    if (cur.candidates.length > 0 && cur.candidates.every(isAdmin1Region)) continue;
+    const regions = next.candidates.filter(isAdmin1Region);
+    if (regions.length === 0) continue;
+    const inside = cur.candidates.filter((c) => !isAdmin1Region(c)
+      && regions.some((r) => r.countryCode === c.countryCode && admin1Of(c) === regionCodeOf(r)));
+    if (inside.length > 0) {
+      matches.splice(k, 2, { start: cur.start, end: next.end, candidates: inside });
+      continue;
+    }
+    const nextIsCity = next.candidates.some((n) => (isAdmin1Region(n)
+      ? PLACE_ADMIN1[n.countryCode]!.cr.includes(n.rowIdx)
+      : cur.candidates.some((c) => c.countryCode === n.countryCode)));
+    if (nextIsCity) continue;
+    matches.splice(k, 2);
+    k -= 1;
+  }
+
+  // Adjacent places that share a country ("London, Manchester") narrow each other to their
+  // shared countries without dropping either place from a list.
+  for (let k = 0; k + 1 < matches.length; k += 1) {
+    const cur = matches[k]!;
+    const next = matches[k + 1]!;
+    if (cur.end !== next.start) continue;
+    const nextCountries = new Set(next.candidates.map((c) => c.countryCode));
+    const shared = new Set(cur.candidates.map((c) => c.countryCode).filter((cc) => nextCountries.has(cc)));
+    if (shared.size === 0) continue;
+    const narrowedCur = cur.candidates.filter((c) => shared.has(c.countryCode));
+    const narrowedNext = next.candidates.filter((c) => shared.has(c.countryCode));
+    if (narrowedCur.length > 0) matches[k] = { ...cur, candidates: narrowedCur };
+    if (narrowedNext.length > 0) matches[k + 1] = { ...next, candidates: narrowedNext };
+  }
+
+  const named = matches.filter((m) => m.candidates.length > 0);
+  const out: GeoCity[] = [];
+  const seen = new Set<string>();
+  let matchedPhrases = 0;
+  for (let k = 0; k < named.length && matchedPhrases < MAX_SCOPE_CITIES; k += 1) {
+    for (const place of named[k]!.candidates) {
+      const key = `${place.countryCode}:${place.lat}:${place.lng}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ name: place.name, countryCode: place.countryCode, lat: place.lat, lng: place.lng });
+      }
+    }
+    matchedPhrases += 1;
+  }
+  return out;
 }
 
 /**

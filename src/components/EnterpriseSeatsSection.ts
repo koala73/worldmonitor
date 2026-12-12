@@ -37,7 +37,6 @@ const ERROR_COPY: Record<string, string> = {
   TOO_MANY_EMAILS: 'settings.account.enterpriseSeats.errors.tooMany',
   INVITE_RATE_LIMITED: 'settings.account.enterpriseSeats.errors.rateLimited',
   EMA_ISSUER_INVALID: 'settings.account.enterpriseSeats.ema.errors.invalid',
-  EMA_ISSUER_IN_USE: 'settings.account.enterpriseSeats.ema.errors.inUse',
   EMA_ISSUER_LIMIT: 'settings.account.enterpriseSeats.ema.errors.limit',
 };
 

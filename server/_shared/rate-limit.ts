@@ -947,12 +947,21 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // below. Both use the shared `geocode:` cache namespace (604800 s TTL), so
   // a hit on either serves the other. Cache misses also pass through one
   // fail-closed provider-wide bucket, `rl:scope:reverse-geocode:global`, capped
-  // at 1 request/second across both handlers. (#6234, #6432, #7279)
+  // at 1 request/second across both handlers. Each caller may spend at most 10
+  // of those misses per minute (`rl:scope:reverse-geocode-miss:*`) so one
+  // IP or principal cannot hold the whole provider budget. Callers without a
+  // stamped principal (anonymous, enterprise keys, and browser sessions, since
+  // this route runs no session check) are keyed by IP and share that
+  // allowance across both handlers; a gateway-stamped principal has one
+  // allowance across its IPs on the gateway route. Batch sub-requests are
+  // keyed to the batch caller (#12215).
+  // (#6234, #6432, #7279)
   '/api/reverse-geocode': { limit: 60, window: '60 s' },
   // Gateway reverse-geocode RPC (#6432): the second Nominatim caller. Same
   // provider, same shared 0.001-degree grid cache, same egress IPs — must carry
-  // the same 60/min budget as the legacy edge route, and it now does. Both are
-  // per-IP budgets. After a shared-cache miss, each handler also applies the
+  // the same 60/min budget as the legacy edge route, and it now does. The edge
+  // route keys it by IP; the gateway keys it by account for callers with a
+  // stamped principal and by IP otherwise. After a shared-cache miss, each handler also applies the
   // same fail-closed `reverse-geocode:global` scoped bucket at 1 request/second
   // before Nominatim. Redis outage therefore 503s instead of inheriting a
   // fail-open path that could expose the provider to unbounded aggregate load.
@@ -967,9 +976,11 @@ export const ENDPOINT_RATE_POLICIES: Record<string, EndpointRatePolicy> = {
   // way the entitlement lookup does. A frame mints once per 30-minute grant,
   // which leaves this budget almost entirely as headroom for shared egress IPs.
   '/api/embed/session': { limit: 60, window: '60 s' },
-  // Partner map frame. Public traffic uses the client IP; a verified grant uses
-  // its account owner so every display for one partner shares the same budget.
-  // The CDN absorbs most canonical public requests before this policy runs.
+  // Partner map frame, metered per client IP on both tiers. A grant is never
+  // the bucket key: anyone can mint one from the partner's published wme_ key,
+  // so an account-wide bucket would let one source starve that partner's
+  // displays. Keyed frames poll every 10 minutes, so one office IP fits about
+  // 1,200 displays. The CDN absorbs most canonical public requests first.
   '/api/embed/map-frame': { limit: 120, window: '60 s' },
   // Widget agent is a top-level edge proxy (api/widget-agent.ts) that spends a
   // frontier-model call on every POST. It does not flow through the gateway, so

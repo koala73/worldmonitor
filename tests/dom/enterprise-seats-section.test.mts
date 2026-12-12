@@ -260,10 +260,10 @@ describe('EnterpriseSeatsSection — sign in from Claude', () => {
     view = adminView();
     ema = { tenantId: 'acct_123', enabled: true, issuers: [] };
     await section.load();
-    addEnterpriseEmaIssuer.mockRejectedValueOnce(Object.assign(new Error('x'), { data: { kind: 'EMA_ISSUER_IN_USE' } }));
+    addEnterpriseEmaIssuer.mockRejectedValueOnce(Object.assign(new Error('x'), { data: { kind: 'EMA_ISSUER_LIMIT' } }));
     root().querySelector<HTMLInputElement>('.enterprise-ema-issuer-input')!.value = ISSUER;
     await section.handleEmaAdd();
-    expect(emaBlock()!.textContent).toContain('Another World Monitor account already trusts this issuer');
+    expect(emaBlock()!.textContent).toContain('already trusts the maximum of 10 issuers');
     expect(root().querySelector<HTMLInputElement>('.enterprise-ema-issuer-input')!.value).toBe(ISSUER);
   });
 

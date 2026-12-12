@@ -599,7 +599,8 @@
     "fx": "Devizaárfolyamok",
     "ukmtoIncidents": "UKMTO-események",
     "reservoirLevels": "Stratégiai vízszintek",
-    "gridDisruptionClock": "Áramkimaradások időmérője az USA államaiban"
+    "gridDisruptionClock": "Áramkimaradások időmérője az USA államaiban",
+    "ukraineSirens": "Ukrajna szirénái"
   },
   "commands": {
     "prefixes": {
@@ -681,7 +682,8 @@
         "outages": "Internetkiesések be/ki",
         "tradeRoutes": "Kereskedelmi útvonalak be/ki",
         "canadaRoads": "Kanadai utak rétegének be-/kikapcsolása",
-        "canadaAlerts": "Kanadai tartományi vészhelyzeti riasztások rétegének be-/kikapcsolása"
+        "canadaAlerts": "Kanadai tartományi vészhelyzeti riasztások rétegének be-/kikapcsolása",
+        "cyberIncidents": "Kiberincidensek be/ki"
       },
       "view": {
         "dark": "Váltás sötét módra",
@@ -1095,7 +1097,20 @@
       "productionProLocked": "Frissítsen PRO-ra az erőmű- és finomítóország-részesedésekhez koncentrációval (szállítói koncentrációs index) szakaszonként.",
       "partialTransitCoverage": "{{names}} tranzitadatai nem érhetők el",
       "oilPipelinesUnavailable": "Olajvezeték-adatok nem érhetők el",
-      "gasPipelinesUnavailable": "Gázvezeték-adatok nem érhetők el"
+      "gasPipelinesUnavailable": "Gázvezeték-adatok nem érhetők el",
+      "factWarning": "Figyelmeztetés",
+      "factTraffic": "Forgalom vs. normál",
+      "factCoverage": "Használható lefedettség",
+      "warningsUnavailable": "Figyelmeztetések nem érhetők el",
+      "transitCountUnavailable": "Tranzitszám nem érhető el",
+      "coverageTimeUnavailable": "Lefedettség időpontja nem érhető el",
+      "partialCoverage": "részleges lefedettség",
+      "avg7dVsBaseline": "7 napos átlag {{avg}}/nap vs. {{baseline}}/nap alapérték",
+      "baselinePerDay": "alapérték {{baseline}}/nap",
+      "flowVsNormal": "~{{current}} mb/nap (a szokásos {{baseline}} mb/nap {{pct}}%-a)",
+      "coverageTransits": "tranzitok {{date}}",
+      "coverageFlow": "forgalom {{date}}",
+      "coverageStatus": "állapot {{date}}"
     },
     "tradePolicy": {
       "overview": "Áttekintés",
@@ -1403,7 +1418,7 @@
         "techHQs": "Tech főhadiszállások",
         "accelerators": "Akcelerátorok",
         "cloudRegions": "Felhő régiók",
-        "aiDataCenters": "AI adatközpontok",
+        "aiDataCenters": "Adatközpontok",
         "underseaCables": "Tengeri kábelek",
         "internetOutages": "Internet zavarok",
         "cyberThreats": "Kiber fenyegetések",
@@ -1464,7 +1479,8 @@
         "fuelShortages": "Üzemanyaghiány",
         "liveTankers": "Tankerek élő pozíciói",
         "hormuzBypass": "Hormuzi elkerülő STS",
-        "aiLabs": "AI kutatólaboratóriumok"
+        "aiLabs": "AI kutatólaboratóriumok",
+        "cyberIncidents": "Kiberincidensek"
       },
       "tooltip": {
         "earthquake": "Földrengés",
@@ -1477,7 +1493,6 @@
         "protestsCount": "{{count}} tüntetés",
         "techHQsCount": "{{count}} technológiai központ",
         "techEventsCount": "{{count}} technológiai esemény",
-        "dataCentersCount": "{{count}} adatközpont",
         "underseaCable": "Tengerfenéki kábel",
         "pipeline": "Csővezeték",
         "conflictZone": "Konfliktuszóna",
@@ -1608,7 +1623,7 @@
           "techHQs": "Nagyobb technológiai cégek központjai",
           "techAccelerators": "Y Combinator, Techstars, 500 Startups helyszínek",
           "infraCables": "Nagyobb tengerfenéki optikai kábelek (internetes gerinc)",
-          "infraDatacenters": "AI számítási fürtök >=10 000 GPU-val",
+          "infraDatacenters": "AI campusok, amelyekben legalább 10 000 GPU működik, lila körökben ábrázolva, a teljesítménnyel arányos mérettel. A WebGL térkép az összes többi adatközpontot is megjeleníti, amelyről rendelkezünk helyadattal",
           "infraOutages": "Internet leállások és szolgáltatáskiesések",
           "naturalEventsTech": "Földrengések, viharok, tüzek (adatközpontokat érinthetnek)",
           "weatherAlerts": "Nemzeti meteorológiai szolgálatok hivatalos súlyos időjárási riasztásai (NWS, ECCC, WMO SWIC)",
@@ -1637,7 +1652,6 @@
           "militaryActivity": "Élő katonai repülőgép és hajó követés",
           "infraCablesFull": "Nagyobb tengeralatti száloptikai kábelek (20 gerincútvonal)",
           "infraPipelinesFull": "Olaj-/gázvezetékek (Nord Stream, TAPI stb.)",
-          "infraDatacentersFull": "AI számítási fürtök >=10 000 GPU-val csak",
           "transportShipping": "Élő hajópozíciók a hajó-transzponderekből",
           "transportDelays": "Repülőtéri késések, földi leállások és NOTAM lezárások",
           "naturalEventsFull": "Földrengések (USGS) + viharok, tüzek, vulkánok, árvizek (NASA EONET)",
@@ -1662,7 +1676,9 @@
           "notamAirspace": "Ideiglenes repüléskorlátozások, valamint korlátozott, veszélyes és tiltott légtér az FAA NOTAM-jaiból, amely jelenleg érvényes vagy 24 órán belül kezdődik",
           "no2Activity": "Sentinel-5P NO2-aktivitás iránya 167 országra és 32 ipari klaszterre: a legutóbbi 56 napos ablak az előző évek azonos dátumaihoz képest, 10%-os holtsáv után. Módosított Copernicus Sentinel adatokat tartalmaz.",
           "reservoirLevels": "Stratégiai víztározók és tavak vízfelszínének szintje a NASA ICESat-2 műholdas lidarja alapján, a hónapra jellemző szinthez viszonyítva. A NASA minden áthaladást nagyjából két hónappal a mérés után tesz közzé.",
-          "techAILabs": "Vállalati, egyetemi, kormányzati és nonprofit AI kutatólaboratóriumok"
+          "techAILabs": "Vállalati, egyetemi, kormányzati és nonprofit AI kutatólaboratóriumok",
+          "cyberIncidents": "Az elmúlt 7 napban támadás áldozataiként jelentett szervezetek és országok, az áldozat országa szerint elhelyezve. Egy nyelvi modell olvassa ki az áldozatot a hírcikkek és összefoglalóik címeiből; mindegyik jelölő a forrásaira hivatkozik.",
+          "dataCenters": "Minden olyan adatközpont, amelynek helyét ismerjük. A lila körök az Epoch AI és a CNAS szervezetek AI campusai; a kék pontok az OpenStreetMap önkénteseinek térképéből és a PNNL 2026 adathalmazból származnak (helyek és IT teljesítmény az 451 Research S&P Global forrásból). A nagyobb körök nagyobb teljesítményt jeleznek (IT teljesítmény a térképezett helyekhez, létesítmény teljesítmény az AI campusokhoz); egy adatközponttal nem rendelkező AI campus méretezése a GPU-számából történik. A lefedettség országonként egyenlőtlen"
         },
         "notes": {
           "timeAffects": "Érintett: Földrengések, Időjárás, Tüntetések, Leállások"
@@ -2494,7 +2510,33 @@
       "byProtocol": "Támadási Protokoll",
       "byVector": "Támadási Vektor",
       "topTargets": "Fő Célország",
-      "infoTooltip": "<strong>Internet Zavarok</strong> Valós idejű internetes leállások, DDoS-támadások és forgalomrendellenességek a globális hálózatfigyelésből:<ul><li><strong>Leállások</strong>: BGP-által detektált csatlakozási hibák ország szerint</li><li><strong>DDoS</strong>: Volumetrikus támadás jelentések protokoll és vektor szerint</li><li><strong>Rendellenességek</strong>: Szokatlan forgalommintázatok a Cloudflare Radar-ból</li></ul>"
+      "infoTooltip": "<strong>Internetkimaradások</strong> Valós idejű internetkimaradások, DDoS-támadások és forgalmi anomáliák a globális hálózatmonitorozásból:<ul><li><strong>Kimaradások</strong>: Cloudflare Radar kimaradási jelentések országonként, összehasonlítva az IODA elérhető mérésekkel, ha IODA adatok elérhetők</li><li><strong>DDoS</strong>: Volumetrikus támadási jelentések protokoll és vektor szerint</li><li><strong>Anomáliák</strong>: Szokatlan forgalmi minták a Cloudflare Radarból</li></ul>",
+      "ioda": {
+        "title": "Cloudflare Radar vs IODA",
+        "radarNationwide": "Radar: országszerte",
+        "radarRegional": "Radar: regionális",
+        "radarNone": "Nincs a Radarban",
+        "band": {
+          "normal": "IODA: normális",
+          "degraded": "IODA: leromlott",
+          "outage": "IODA: kimaradás",
+          "blackout": "IODA: teljes szünet",
+          "unmeasured": "IODA: nincs mérve"
+        },
+        "verdict": {
+          "agree": "Mindkét forrás látja a kimaradást",
+          "disagree": "A források egyet nem értenek: az IODA az országot elérhetőnek észleli",
+          "partial": "Az IODA csak egy kis esést lát",
+          "regional": "Regionális kimaradás; az IODA az egész országot méri",
+          "iodaOnly": "Az IODA egy esést lát, amelyet a Cloudflare Radar nem jelez",
+          "unmeasured": "Az IODA-nak nincs aktuális leolvasása ehhez az országhoz"
+        },
+        "ratio": "Elérhetőség {{pct}}% a 28 napos mediánhoz képest",
+        "allNormal": "Az IODA az összes {{count}} mért országot elérhetőnek észleli",
+        "noneInFocus": "Nincs IODA vagy Radar kimaradás a kijelölt országokban",
+        "caveat": "Az IODA az egyes országok legújabb leolvasásait összehasonlítja a 28 napos mediánjával. Ha egy leállás hetekig tart, az alaptervvé válik és normálisnak mutatkozik.",
+        "attribution": "Forrás: IODA, Georgia Tech · frissítve: {{time}}"
+      }
     },
     "serviceStatus": {
       "infoTooltip": "<strong>Szolgáltatás Állapot</strong> A fő felhőplatformok, pénzügyi infrastruktúra és kritikus internetes szolgáltatások élő üzemeltetési állapota. Az hivatalos állapotoldalakból származó (AWS, Azure, GCP, Cloudflare, tőzsde). Az incidensek szélesebb körű üzemszünetre utalhatnak.",
@@ -2928,7 +2970,7 @@
       "footer": {
         "updated": "Frissítve: {{time}}",
         "dataset": "adatkészlet {{date}}",
-        "source": "Forrás: Office of Foreign Assets Control · GAC SEMA"
+        "source": "Forrás: Office of Foreign Assets Control · EU FSF · UK FCDO · UN SC · GAC SEMA"
       },
       "pills": {
         "newCount": "+{{count}} új",
@@ -3545,6 +3587,18 @@
     },
     "widgetBuilder": {
       "loadFailed": "A Widget szerkesztőt nem sikerült megnyitni. Töltsd újra az oldalt, és próbáld újra."
+    },
+    "ukraineSirens": {
+      "checking": "Ukrajnai légirtvény-riasztások ellenőrzése...",
+      "noAlerts": "Nincsenek aktív riasztások a {{total}} megfigyelésben lévő régióban",
+      "unavailable": "Szirénafeed nem elérhető",
+      "reasonStale": "A felsőbb szintű feed időbélyege 10 percnél régebbi — az all-clear nem jelenik meg.",
+      "reasonFrozen": "A felsőbb szintű riasztási feed megrekedtnek tűnik (nincs új aktív riasztás több mint 24 órája).",
+      "reasonOffline": "Nem lehet elérni az Ukrajnai légirtvény-riasztási feedet.",
+      "activeSirens": "{{count}} a {{total}} régióból légirtvény-riasztás alatt",
+      "clearing": "tisztítás",
+      "justNow": "éppen most",
+      "infoTooltip": "<strong>Ukrajna szirénái</strong><br>Oblaszszintű ukrajnai légirtvény-riasztások az Ubilling Aerial Alerts szolgáltatáson keresztül, 15 másodpercenként lekérdezve.<br><br>Kizárja a 2022-es állandó riasztásokat (Luhanszk oblaszt, Szevasztopol, Krím) és 90 másodpercig megtartja a törölt riasztásokat a villogás megelőzésére."
     }
   },
   "popups": {
@@ -3861,7 +3915,11 @@
         "sourceDate": "A forrás közzétételének dátuma",
         "metadataReviewedAt": "Metaadatok ellenőrzése",
         "firstOperationalDate": "Első üzembe helyezés dátuma (adatkészlet)",
-        "freshness": "Az adatkészlet mentett pillanatképe. A jelenlegi állapot és a műszaki adatok megváltozhattak."
+        "freshness": "Az adatkészlet mentett pillanatképe. A jelenlegi állapot és a műszaki adatok megváltozhattak.",
+        "leadSponsor": "Vezető szponzor (Sovereign AI Index)",
+        "budget": "Bejelentett projektköltségvetés",
+        "sovereignIndex": "CNAS Sovereign AI Index",
+        "datasetFrontier": "Epoch AI Frontier Data Centers adatkészlet"
       },
       "status": {
         "existing": "MŰKÖDIK",
@@ -3875,20 +3933,16 @@
       "sector": "SZEKTOR",
       "attribution": "Adatok: Epoch AI GPU fürtök",
       "chips": "chipek",
-      "cluster": {
-        "title": "{{count}} adatközpont",
-        "totalChips": "ÖSSZES CHIP",
-        "totalPower": "ÖSSZES TELJESÍTMÉNY",
-        "operational": "MŰKÖDŐ",
-        "planned": "TERVEZETT",
-        "moreDataCenters": "+ {{count}} további adatközpont",
-        "sampledSites": "{{count}} hely mintavételes listáját mutatjuk."
-      },
       "sectors": {
         "private": "Magán",
         "public": "Állami",
         "publicPrivate": "Állami/magán"
-      }
+      },
+      "attributionSovereign": "Adatok: CNAS Sovereign AI Index",
+      "attributionBoth": "Adatok: Epoch AI GPU fürtök, CNAS Sovereign AI Index",
+      "attributionFrontier": "Adatok: Epoch AI Frontier Data Centers",
+      "attributionFrontierSovereign": "Adatok: Epoch AI Frontier Data Centers, CNAS Sovereign AI Index",
+      "h100Equivalent": "H100 EGYENÉRTÉKESEK (BECSÜLT)"
     },
     "startupHub": {
       "tiers": {
@@ -4570,6 +4624,33 @@
       "parent": "ANYASZERVEZET",
       "focusAreas": "FÓKUSZTERÜLETEK",
       "labsCount": "{{count}} LABOR"
+    },
+    "cyberIncident": {
+      "countryTitle": "Jelentett kibertámadások: {{country}}",
+      "kinds": {
+        "breach": "Adatszivárgás",
+        "ransomware": "Zsarolóprogram",
+        "ddos": "DDoS-támadás",
+        "intrusion": "Behatolás",
+        "other": "Kibertámadás"
+      },
+      "firstReported": "Első jelentés",
+      "lastReported": "Utolsó jelentés",
+      "sources": "Forráscímek",
+      "countryLevel": "Ehhez a jelölőhöz nincs egyetlen szervezet sem hozzárendelve.",
+      "method": "Egy nyelvi modell ezekből a hírcikkekből és összefoglalóikból olvasta ki az áldozatot és a támadás típusát. A jelölő az áldozat országa szerint helyezkedik el, nem egy címen."
+    },
+    "allDataCenter": {
+      "title": "Adatközpont",
+      "unnamed": "Névtelen adatközpont",
+      "operator": "OPERÁTOR",
+      "country": "ORSZÁG",
+      "itPower": "IT-TELJESÍTMÉNY",
+      "powerSource": "451 Research",
+      "noteOsm": "Az OpenStreetMap önkéntesei által feltérképezve. Az országonkénti lefedettség egyenlőtlen, és egy itt szereplő bejegyzés nem jelzi, hogy mit üzemeltet bent.",
+      "note451": "A hely egy kutatási adatkészletből származik; nincsen neve. Az országonkénti lefedettség egyenlőtlen.",
+      "viewOnOsm": "Megtekintés az OpenStreetMap oldalon",
+      "dataset": "PNNL Global Data Center Environmental Footprint adatkészlet (CC BY 4.0)"
     }
   },
   "signals": {
@@ -4834,7 +4915,9 @@
       "orefSirens1": "Valós idejű izraeli rakéta- és légicsapás-riasztások",
       "orefSirens2": "Szirénazóna térképezése veszélyforrás besorolással",
       "xIntel1": "Curated public news accounts on X",
-      "xIntel2": "API-fresh posts with official permalinks"
+      "xIntel2": "API-fresh posts with official permalinks",
+      "ukraineSirens1": "Valós idejű oblaszszintű ukrajnai légirtvény-riasztások",
+      "ukraineSirens2": "DST-kompatibilis Kijev feed elavulás- és befagyott-felsőszint védelmekkel"
     }
   },
   "contextMenu": {
@@ -5247,6 +5330,22 @@
           "1": "Időjárási riasztások réteg",
           "2": "Éghajlati anomáliák réteg"
         }
+      },
+      "cyberIncidents": {
+        "category": "Kiber",
+        "purpose": "Megjelöl minden országot, ahol az elmúlt 7 napban egy szervezet elleni támadásról számoltak be: adatszivárgás, zsarolóprogram, DDoS-támadás és behatolás. A jelölő az áldozatot mutatja, soha nem a támadót.",
+        "source": "A World Monitor hírösszefoglalójának kiberként besorolt hírcímei. Egy nyelvi modell megnevezi az áldozatot, annak országát és a támadás típusát, és minden jelölő azokra a hírcímekre hivatkozik, amelyekből származik.",
+        "freshness": "30 percenként készül az aktuális hírösszefoglalóból. Egy incidens az utolsó jelentés után 7 napig marad.",
+        "confidence": "Jól mutatja, mely szervezetek és országok szerepelnek áldozatként a hírekben. Egy jelentés csak akkor marad meg, ha a megnevezett áldozat szerepel a hírcímben vagy annak összefoglalójában.",
+        "limitations": {
+          "0": "A jelölő az áldozat országán áll, eltolva, hogy több is elférjen. Az országon belüli helyzete nem hordoz jelentést.",
+          "1": "A lefedettség a hírforrásokat követi: az a támadás, amelynek nincs hírcíme az összefoglalóban, nem jelenik meg, a meg nem erősített állítás pedig az időablaka végéig marad.",
+          "2": "A szervezetet meg nem nevező jelentés egyetlen országszintű jelölőként jelenik meg."
+        },
+        "related": {
+          "0": "réteg Kiber fenyegetések",
+          "1": "Kiberbiztonsági hírek panel"
+        }
       }
     },
     "fallback": {
@@ -5544,7 +5643,9 @@
       "metaScene": "Jelenet felhőzete",
       "metaSun": "Nap magassági szöge",
       "showCloudy": "Felhős dátumok megjelenítése ({{count}})",
-      "eventMark": "Esemény {{date}}"
+      "eventMark": "Esemény {{date}}",
+      "reportAnchor": "Az első jelentéshez rögzítve · {{date}}",
+      "reportMark": "Első jelentés {{date}}"
     },
     "timelapse": {},
     "passDetail": {
@@ -5784,17 +5885,29 @@
       "latest": "Legutóbbi felvétel",
       "nextPass": "Következő áthaladás",
       "noImage": "Nincs friss felvétel",
+      "noGeostationary": "Nincs geostacionárius kép e riasztás ideje körül",
       "noPass": "72 órán belül nincs áthaladás",
       "openEvidence": "Bizonyítékok megnyitása",
       "compareEvent": "Előtte / utána",
       "compareEventLocked": "Előtte / utána · Pro",
+      "compareReport": "Felvételek a jelentés dátuma körül",
+      "compareReportLocked": "Felvételek a jelentés dátuma körül · Pro",
       "compareSearching": "Felvételek keresése {{date}} előtt és után…",
       "compareNoAfter": "{{date}} óta még nincs tiszta felvétel.",
+      "predatesEvent": "Az esemény kezdete ({{date}}) előtt készült",
       "compareNoAfterWindow": "{{date}} után {{days}} napon belül nincs tiszta felvétel.",
       "compareNoBefore": "{{date}} előtt nincs tiszta felvétel az archív időszakban.",
       "compareFailed": "Az archívumkeresés sikertelen. Próbálja újra.",
       "imageAlt": "Műholdas nézet innen: {{source}}",
       "unavailable": "A műholdképek nem töltődtek be.",
+      "evidenceWildfires": "Optikai és radaros égési kiterjedés",
+      "evidenceFloods": "Radaros vízkiterjedés (átlát a felhőkön)",
+      "evidenceFloodsOptical": "Optikai vízkiterjedés (radar nem elérhető)",
+      "evidenceStorms": "Geostacionárius időjárási kép a riasztás ideje körül",
+      "evidenceVolcanoes": "Optikai hamu-, láva- és égési kiterjedés",
+      "evidenceVolcanoesRadar": "Radaros felszínváltozás (optika takarva)",
+      "evidenceLandslides": "Optikai felszínváltozás",
+      "evidenceLandslidesRadar": "Radaros lejtőváltozás (optika takarva)",
       "fire": {
         "title": "Műhold tűzdetektálás",
         "detected": "Észlelve",
@@ -5815,7 +5928,9 @@
         "mosaicNoLayer": "Ehhez a műholdhoz nincs elérhető napi mozaik.",
         "mosaicUnavailable": "A napi mozaik nem töltődött be.",
         "mosaicAlt": "NASA GIBS {{source}} napi mozaik {{date}} napra"
-      }
+      },
+      "startTerminal": "Kiinduló terminál",
+      "endTerminal": "Végterminál"
     },
     "site": {
       "heading": "Megfigyelt helyszín",
@@ -6013,7 +6128,6 @@
           "confirmTurnOff": "Kikapcsolja a Claude-ból való bejelentkezést? A már bejelentkezett tagok legfeljebb egy óráig megtartják a hozzáférésüket.",
           "errors": {
             "invalid": "Adjon meg egy Claude kibocsátó URL-t az alábbi formában: https://identity.anthropic.com/issuers/<issuer-id>.",
-            "inUse": "Egy másik World Monitor-fiók már megbízik ebben a kibocsátóban. Forduljon az ügyfélszolgálathoz.",
             "limit": "Ez a fiók már a megengedett legfeljebb 10 kibocsátóban bízik meg. Előbb távolítson el egyet.",
             "failed": "Nem sikerült frissíteni a Claude-ból való bejelentkezést. Próbálja újra.",
             "loadFailed": "Nem sikerült betölteni a Claude-ból való bejelentkezés beállításait."

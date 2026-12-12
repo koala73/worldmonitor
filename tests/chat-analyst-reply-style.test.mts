@@ -261,10 +261,28 @@ describe('#12016 — the reply language is pinned beside the question', () => {
       '¿Cuál es la situación en el Líbano hoy?',
       '¿Por qué sube el petróleo?',
       'cual es la situacion en venezuela hoy',
+      '¿Hay terremotos recientes en Chile?',
+      'Hay terremotos recientes en Chile?',
+      '¿Está saliendo capital extranjero de Brasil?',
+      'Está saliendo capital extranjero de Brasil?',
+      '¿Y en Turquía?',
+      '¿Cómo va la economía?',
       'Wie ist die Lage in der Ukraine heute?',
       'Warum steigt der Ölpreis?',
       'Qual é a situação no Brasil hoje?',
+      'O capital estrangeiro está saindo do Brasil?',
+      'O petróleo está subindo?',
+      'Há terremotos recentes no Chile?',
+      'Como vai a economia no Brasil?',
       'Qual è la situazione in Libano oggi?',
+      "Come va l'economia in Italia?",
+      'Come va il petrolio oggi?',
+      'Che succede in Libano?',
+      "Sta salendo l'inflazione in Europa?",
+      'Perché sale il petrolio?',
+      'Dove va il petrolio?',
+      'Dove  va il petrolio?',
+      "C'è rischio di recessione?",
       'Wat is de situatie in Oekraïne vandaag?',
       'Hur är läget i Ukraina idag?',
       'Jaka jest sytuacja na Ukrainie dzisiaj?',
@@ -308,6 +326,25 @@ describe('#12016 — the reply language is pinned beside the question', () => {
       'Pas de Calais migrant crossings',
       'What is the mood in São Paulo and Düsseldorf?',
       'What does 下一步 mean in the Sudan report?',
+      'Do oil prices rise in summer?',
+      'Come in and review the Iran brief',
+      "Coup d'état risks in West Africa",
+      "L'Oréal earnings and stock price",
+      'What does "¿Hay terremotos?" mean?',
+      'do i need esta for us travel',
+      'são paulo stock exchange',
+      'Tierra del Fuego shipping lanes',
+      'Hay exports from Ukraine',
+      'hay prices in contra costa',
+      'no change in oil prices',
+      'l’aquila earthquake risk in italy',
+      'Más Madrid polling',
+      'Milei’s “¡Viva la libertad, carajo!” slogan explained',
+      'Explain "qué"',
+      'DEI AT VA?',
+      'DEI CUTS IN VA',
+      'Rita Dove VA news',
+      'Dove VA news',
       '',
     ]) {
       assert.equal(isNonEnglishQuestion(query), false, query);
@@ -336,9 +373,9 @@ describe('#12016 — the reply language is pinned beside the question', () => {
     assert.match(turn(FRENCH_Q).system, /Keep responses under 250 words/);
     assert.match(turn(ARABIC_Q).system, /Keep responses under 250 words/);
     assert.match(turn('What is the situation in Lebanon today?').system, /Keep responses under 350 words/);
-    assert.equal(analystMaxTokens('Ukrayna’da durum bugün nasıl?'), 900);
-    assert.equal(analystMaxTokens(ARABIC_Q), 900);
-    assert.equal(analystMaxTokens('What is the situation in Lebanon today?'), 600);
+    assert.equal(analystMaxTokens('Ukrayna’da durum bugün nasıl?'), 1400);
+    assert.equal(analystMaxTokens(ARABIC_Q), 1400);
+    assert.equal(analystMaxTokens('What is the situation in Lebanon today?'), 1000);
     const handler = readFileSync(new URL('../api/chat-analyst.ts', import.meta.url), 'utf8');
     assert.match(handler, /maxTokens: analystMaxTokens\(query\),/, 'the handler uses the cap');
   });
@@ -399,7 +436,7 @@ describe('#12016 — the reply language is pinned beside the question', () => {
     const japanese = '日本の不安定性スコアは21.0で、過去24時間に大きな変化はありません。日銀の政策決定会合が今週の注目点です。円相場の動向にも注意が必要です。';
     const chinese = '日本的不稳定指数为21.0，过去24小时内没有明显变化。日本央行本周的政策会议是关注重点，日元汇率走势也值得留意。';
     assert.equal(isNonEnglishQuestion(kanjiOnly), true);
-    assert.equal(analystMaxTokens(kanjiOnly), 900);
+    assert.equal(analystMaxTokens(kanjiOnly), 1400);
     assert.match(analystLanguageNote(kanjiOnly), /^The question is written in Chinese characters\. Write the whole answer in the question's language/);
     assert.equal(findLanguageDrift(kanjiOnly, japanese), null);
     assert.equal(findLanguageDrift(kanjiOnly, chinese), null);
@@ -607,10 +644,11 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
   });
 
   // The block is a selection, and it is empty when a read fails, so a gap is
-  // what is available right now. Told to say "there is no current reporting",
-  // 17 of 36 battery answers stated absence as a fact (2026-12-06).
-  it('words a gap as what is available right now, not as a fact about the world', () => {
-    assert.match(VOICE_REMINDER, /say once that no current reporting on it is available right now/);
+  // what the model cannot confirm. Told to say "there is no current
+  // reporting", 17 of 36 battery answers stated absence as a fact (2026-12-06).
+  it('treats a gap as unconfirmed, never as an absence, and only when the question is not answered', () => {
+    assert.match(VOICE_REMINDER, /nor claim it did not happen/);
+    assert.match(VOICE_REMINDER, /When the question is answered, end with the answer/);
     assert.doesNotMatch(VOICE_REMINDER, /there is no|you have no/i);
   });
 
@@ -667,12 +705,14 @@ describe('#12029 — answers state facts, they do not describe the prompt', () =
   // turn. Re-baselined after #12034/#12046/#12036/#12038 landed on main at
   // aaae01eff7 (~4,080 chars of system prompt; 79 of notes). The notes grew
   // by about 120 characters when the voice reminder named the substitutes
-  // the model used after #12040 (#12029).
+  // the model used after #12040 (#12029). #12105 added ~395 characters: the
+  // rule that explains a score from its score points and drivers.
   it('keeps the standing prompt small', () => {
     const { system, user } = turn('How is Japan doing right now? Give me the risk picture.');
-    assert.ok(system.length < 4080 + 500, `system prompt grew to ${system.length} characters`);
+    assert.ok(system.length < 4080 + 500 + 420, `system prompt grew to ${system.length} characters`);
     const between = notes(user).join('\n');
-    assert.ok(between.length < 79 + 520, `notes beside the question grew to ${between.length} characters`);
+    // +200 for the #12103 gap rule, which describes the behaviour instead of handing over a sentence.
+    assert.ok(between.length < 79 + 720, `notes beside the question grew to ${between.length} characters`);
   });
 });
 
@@ -697,22 +737,22 @@ describe('counted list requests and company-beneficiary guidance', () => {
   });
 
   it('gives a requested document the larger output token cap, and a short answer the smaller', () => {
-    assert.equal(analystMaxTokens('Write a one-page briefing for my CEO on the Strait of Hormuz with sections and a bottom line.'), 900);
-    assert.equal(analystMaxTokens('Draft a memo on Iran sanctions for the board.'), 900);
-    assert.equal(analystMaxTokens('Give me a brief on Sudan with sections for security and humanitarian access.'), 900);
-    assert.equal(analystMaxTokens('Summarize the Iran talks in two sentences.'), 600);
-    assert.equal(analystMaxTokens('Iran talks in under 100 words'), 600);
+    assert.equal(analystMaxTokens('Write a one-page briefing for my CEO on the Strait of Hormuz with sections and a bottom line.'), 1400);
+    assert.equal(analystMaxTokens('Draft a memo on Iran sanctions for the board.'), 1400);
+    assert.equal(analystMaxTokens('Give me a brief on Sudan with sections for security and humanitarian access.'), 1400);
+    assert.equal(analystMaxTokens('Summarize the Iran talks in two sentences.'), 1000);
+    assert.equal(analystMaxTokens('Iran talks in under 100 words'), 1000);
   });
 
   it('gives lists of 5 or more items the larger output token cap', () => {
-    assert.equal(analystMaxTokens('Give me 10 companies that will benefit from what is happening with cyber.'), 900);
-    assert.equal(analystMaxTokens('Give me 5 companies that will benefit from what is happening in cyber security now.'), 900);
-    assert.equal(analystMaxTokens('List 10 companies that will benefit from what is happening with cyber.'), 900);
-    assert.equal(analystMaxTokens('Give me a list of 10 companies that will benefit from what is happening with cyber.'), 900);
-    assert.equal(analystMaxTokens('Give me 5 points on Iran'), 900);
-    assert.equal(analystMaxTokens('List the top 10 countries by instability score with their scores.'), 900);
-    assert.equal(analystMaxTokens('Give me 3 risks to watch in Iran'), 600);
-    assert.equal(analystMaxTokens('List 3 companies exposed to Hormuz'), 600);
+    assert.equal(analystMaxTokens('Give me 10 companies that will benefit from what is happening with cyber.'), 1400);
+    assert.equal(analystMaxTokens('Give me 5 companies that will benefit from what is happening in cyber security now.'), 1400);
+    assert.equal(analystMaxTokens('List 10 companies that will benefit from what is happening with cyber.'), 1400);
+    assert.equal(analystMaxTokens('Give me a list of 10 companies that will benefit from what is happening with cyber.'), 1400);
+    assert.equal(analystMaxTokens('Give me 5 points on Iran'), 1400);
+    assert.equal(analystMaxTokens('List the top 10 countries by instability score with their scores.'), 1400);
+    assert.equal(analystMaxTokens('Give me 3 risks to watch in Iran'), 1000);
+    assert.equal(analystMaxTokens('List 3 companies exposed to Hormuz'), 1000);
   });
 
   it('adds targeted company guidance beside beneficiary and exposure questions only', () => {
@@ -744,6 +784,36 @@ describe('counted list requests and company-beneficiary guidance', () => {
   });
 });
 
+// The model copies a sentence it is handed. Handed "say once that no current
+// reporting on it is available right now", 112 of 150 battery answers carried
+// it, most of them after answering the question (2026-12-07).
+describe('#12103 — the prompt never hands the model the no-current-reporting sentence', () => {
+  const STOCK_GAP = /no (?:current )?reporting\b|reporting available right now/i;
+  const stockCtx: AnalystContext = { ...ctx(), stockTechnicals: '## World Monitor Data: Stock Technicals\n- AAPL close $190.00 (2026-12-04)' } as AnalystContext;
+  const empty: AnalystContext = { ...ctx(), worldBrief: '', riskScores: '', forecasts: '', marketData: '', liveHeadlines: '', activeSources: [] };
+  const history = [{ role: 'user' as const, content: 'Give me 5 cybersecurity companies benefiting from recent attacks.' }, { role: 'assistant' as const, content: '1. CrowdStrike\n2. Palo Alto Networks' }];
+
+  for (const [name, context, query, hist] of [
+    ['a plain question', ctx(), 'Any cyclone warnings in the Bay of Bengal?', []],
+    ['an empty block', empty, 'Is Iran\'s internet down right now?', []],
+    ['a ticker follow-up', ctx(), 'Tickers?', history],
+    ['a stock technicals question', stockCtx, 'What is Apple\'s RSI?', []],
+  ] as const) {
+    it(`for ${name}`, () => {
+      const messages = buildAnalystMessages({ context, domainFocus: 'all', history: [...hist], query });
+      for (const m of [messages[0]!, messages[messages.length - 1]!]) {
+        assert.doesNotMatch(m.content, STOCK_GAP, `${m.role} message`);
+      }
+    });
+  }
+
+  it('keeps the post-close attribution guardrail without a stock reporting sentence', () => {
+    const system = buildAnalystSystemPrompt(ctx(), 'market');
+    assert.match(system, /no news line predates that close, say in your own words that you cannot confirm what drove that session's move/);
+    assert.doesNotMatch(system, STOCK_GAP);
+  });
+});
+
 describe('#12097 — ticker questions are answered as stable reference identifiers, never refused as no current reporting', () => {
   it('places a ticker reference note beside the question for bare and compound ticker requests', () => {
     for (const query of [
@@ -757,7 +827,8 @@ describe('#12097 — ticker questions are answered as stable reference identifie
     ]) {
       const note = analystTickerNote(query);
       assert.match(note, /stable reference identifiers/i, query);
-      assert.match(note, /never reply "no current reporting"/i, query);
+      assert.match(note, /never (?:say|treat) a ticker[^.]*(?:unavailable|gap)/i, query);
+      assert.match(note, /do not know[^.]*say so[^.]*never guess/i, query);
       const userNotes = notes(turn(query, [
         { role: 'user', content: 'Give me 5 cybersecurity companies benefiting from recent attacks.' },
         { role: 'assistant', content: '1. CrowdStrike\n2. Palo Alto Networks\n3. Fortinet' },
@@ -779,7 +850,7 @@ describe('#12097 — ticker questions are answered as stable reference identifie
   it('includes tickers in the system prompt background rule without breaking standing prompt limits', () => {
     const system = buildAnalystSystemPrompt(ctx(), 'all');
     assert.match(system, /Stable background knowledge[^.]*tickers/i);
-    assert.match(system, /except for stable reference identifiers such as stock tickers when asked/i);
+    assert.match(system, /stable reference identifiers such as stock tickers can still be given when asked/i);
   });
 
   it('asks company-beneficiary answers to include tickers in parentheses and skips company-enumeration note on ticker-only follow-ups', () => {

@@ -430,6 +430,16 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
           "lang": "uk"
         },
         {
+          "name": "UNIAN",
+          "url": "https://rss.unian.net/site/news_ukr.rss",
+          "lang": "uk"
+        },
+        {
+          "name": "BBC Ukrainian",
+          "url": "https://feeds.bbci.co.uk/ukrainian/rss.xml",
+          "lang": "uk"
+        },
+        {
           "name": "TVN24",
           "url": "https://tvn24.pl/swiat.xml",
           "headlineLang": "pl"
@@ -5859,6 +5869,26 @@ export const SERVER_NEWS_CATALOG: ServerNewsCatalog = {
         {
           "name": "The Hacker News",
           "url": "https://feeds.feedburner.com/TheHackersNews"
+        },
+        {
+          "name": "DataBreaches.net",
+          "url": "https://databreaches.net/feed/"
+        },
+        {
+          "name": "The Record",
+          "url": "https://therecord.media/feed"
+        },
+        {
+          "name": "BleepingComputer",
+          "url": "https://www.bleepingcomputer.com/feed/"
+        },
+        {
+          "name": "ACSC Alerts",
+          "url": "https://www.cyber.gov.au/rss/alerts"
+        },
+        {
+          "name": "ACSC Advisories",
+          "url": "https://www.cyber.gov.au/rss/advisories"
         }
       ],
       "policy": [

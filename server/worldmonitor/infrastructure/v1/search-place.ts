@@ -9,6 +9,7 @@ import { ApiError, ValidationError } from '../../../../src/generated/server/worl
 import { cachedFetchJsonWithMeta } from '../../../_shared/redis';
 import { checkScopedRateLimit, readTrustedRateLimitPrincipal } from '../../../_shared/rate-limit';
 import { getClientRateLimitKey } from '../../../_shared/client-ip';
+import { getAdmittedCallerIpKey } from '../../../_shared/sub-request-admission';
 import { sha256Hex } from '../../../_shared/hash';
 import { isOrbitalWatchEnabled } from '../../orbital/v1/dark-launch';
 
@@ -77,7 +78,7 @@ function toMatch(place: NominatimPlace): PlaceMatch | null {
 export function placeSearchCallerKey(request: Request): string {
   const principal = readTrustedRateLimitPrincipal(request.headers);
   if (principal.principalUserId) return `principal:${principal.principalScope ?? 'session'}:${principal.principalUserId}`;
-  return `ip:${getClientRateLimitKey(request)}`;
+  return `ip:${getAdmittedCallerIpKey(request) ?? getClientRateLimitKey(request)}`;
 }
 
 export interface FetchNominatimPlacesOptions {

@@ -13,6 +13,7 @@ import {
   selectRelevantArticles,
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-context.ts';
 import type { AiRoutingDecision } from '../server/_shared/ai-routing-policy.ts';
+import { DATA_ROUTE_SYSTEM_PROMPT } from '../server/worldmonitor/intelligence/v1/chat-analyst-data-router.ts';
 import { matchPlaces, resolveGeoScope } from '../server/worldmonitor/intelligence/v1/chat-analyst-geo-scope.ts';
 import { sameStory } from '../server/worldmonitor/intelligence/v1/chat-analyst-retrieval.ts';
 
@@ -383,6 +384,10 @@ function withStubbedRetrievalEnv(
   digestItems: ReturnType<typeof item>[],
   translateResponse: (userMessage: string) => { status?: number; content?: string } | Error,
   extraKeys: Record<string, unknown> = {},
+  /** The data router's reply to a routed question. It picks nothing by default. */
+  routeResponse: (routedQuestion: string) => string = () => '{"tools":[]}',
+  /** Hold the first read of the data router's cache until a routing call reaches the model. */
+  holdFirstRouteCacheRead = false,
 ) {
   const originalFetch = globalThis.fetch;
   const originalEnv = {
@@ -409,8 +414,17 @@ function withStubbedRetrievalEnv(
   }
 
   const llmCalls: string[] = [];
+  const routerCalls: string[] = [];
   const llmModels: string[] = [];
   const writtenKeys: string[] = [];
+  let releaseRouteRead = () => {};
+  let routeReadHeld: Promise<void> | null = holdFirstRouteCacheRead ? new Promise((resolve) => { releaseRouteRead = resolve; }) : null;
+  const routeCacheRead = async (key: string) => {
+    if (!routeReadHeld || !key.includes('chat-analyst:data-route:')) return;
+    const held = routeReadHeld;
+    routeReadHeld = null;
+    await held;
+  };
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
@@ -418,6 +432,15 @@ function withStubbedRetrievalEnv(
     if (url.includes('openrouter.ai') && url.includes('/chat/completions')) {
       const body = JSON.parse(String(init?.body ?? '{}')) as { model?: string; messages?: Array<{ role: string; content: string }> };
       const userMsg = body.messages?.find((m) => m.role === 'user')?.content ?? '';
+      // The data router (#12102) asks the same provider beside the translator. These
+      // tests count translator calls, so its call is answered ("no data tool") and not counted.
+      if (body.messages?.some((m) => m.role === 'system' && m.content === DATA_ROUTE_SYSTEM_PROMPT)) {
+        routerCalls.push(userMsg);
+        releaseRouteRead();
+        return new Response(JSON.stringify({
+          choices: [{ message: { content: routeResponse(userMsg) }, finish_reason: 'stop' }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
       llmCalls.push(userMsg);
       if (typeof body.model === 'string') llmModels.push(body.model);
       const reply = translateResponse(userMsg);
@@ -431,6 +454,7 @@ function withStubbedRetrievalEnv(
 
     if (url.includes('redis.test/pipeline')) {
       const cmds = JSON.parse(String(init?.body ?? '[]')) as unknown[][];
+      for (const cmd of cmds) if (String(cmd[0] ?? '').toUpperCase() === 'GET') await routeCacheRead(String(cmd[1] ?? ''));
       const results = cmds.map((cmd) => {
         const op = String(cmd[0] ?? '').toUpperCase();
         if (op === 'SMEMBERS') return { result: [] };
@@ -461,6 +485,7 @@ function withStubbedRetrievalEnv(
 
     if (url.includes('redis.test/get/')) {
       const key = decodeURIComponent(url.split('/get/')[1] ?? '');
+      await routeCacheRead(key);
       return new Response(JSON.stringify({ result: redisStore.get(key) ?? null }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -472,6 +497,7 @@ function withStubbedRetrievalEnv(
 
   return {
     llmCalls,
+    routerCalls,
     llmModels,
     writtenKeys,
     restore() {
@@ -698,6 +724,98 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
     }
   });
 
+  it('waits for translation on a non-English multi-turn follow-up so the router makes one call on the resolved subject (#12102)', async () => {
+    const frReservoirs = 'Quel est le niveau des barrages en Espagne ?';
+    const frJapan = 'Et au Japon ?';
+    const reservoirPick = '{"tools":[{"name":"get_reservoir_levels","datasets":[]}]}';
+    const env = withStubbedRetrievalEnv(
+      DIGEST,
+      (q) => ({ content: q === frReservoirs ? 'What is the reservoir level in Spain?' : q === frJapan ? 'And in Japan?' : '' }),
+      {},
+      (routed) => (/reservoir/i.test(routed) ? reservoirPick : '{"tools":[]}'),
+    );
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${frJapan} ${frReservoirs}`,
+        frJapan,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frReservoirs] },
+      );
+      assert.deepEqual(env.routerCalls, ['What is the reservoir level in Spain? And in Japan?']);
+      assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
+      assert.ok(ctx.datasetBlocks?.some((b) => b.id === 'reservoirLevels'), `got ${JSON.stringify(ctx.datasetBlocks?.map((b) => b.id))}`);
+    } finally {
+      env.restore();
+    }
+
+    // An English follow-up already carries its subject to the router: one routing call, not two.
+    const enEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: '' }), {}, (routed) => (/reservoir/i.test(routed) ? reservoirPick : '{"tools":[]}'));
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        'And in Japan? What is the reservoir level in Spain?',
+        'And in Japan?',
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: ['What is the reservoir level in Spain?'] },
+      );
+      assert.deepEqual(enEnv.routerCalls, ['What is the reservoir level in Spain? And in Japan?']);
+      assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
+    } finally {
+      enEnv.restore();
+    }
+
+    // A full question in another language with no prior turns is routed once in parallel, as typed.
+    const fullEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'What is the reservoir level in Spain?' }));
+    try {
+      await assembleAnalystContext(undefined, 'all', frReservoirs, frReservoirs, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.deepEqual(fullEnv.routerCalls, [frReservoirs]);
+    } finally {
+      fullEnv.restore();
+    }
+  });
+
+  it('routes an English follow-up after non-English prior turns once on the translated subject (#12102)', async () => {
+    const frReservoirs = 'Quel est le niveau des barrages en Espagne ?';
+    const frJapan = 'Et au Japon ?';
+    const enCanada = 'What about Canada?';
+    const reservoirPick = '{"tools":[{"name":"get_reservoir_levels","datasets":[]}]}';
+    const translate = (q: string) => ({ content: q === frReservoirs ? 'What is the reservoir level in Spain?' : q === frJapan ? 'And in Japan?' : '' });
+    const route = (routed: string) => (/reservoir/i.test(routed) ? reservoirPick : '{"tools":[]}');
+
+    // Prior turns include non-English turns, so routing waits for translation and makes one call with the resolved subject.
+    const env = withStubbedRetrievalEnv(DIGEST, translate, {}, route);
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${enCanada} ${frJapan}`,
+        enCanada,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frReservoirs, frJapan] },
+      );
+      assert.deepEqual(env.routerCalls, [`What is the reservoir level in Spain? ${enCanada}`]);
+      assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
+    } finally {
+      env.restore();
+    }
+
+    // Single non-English prior turn also routes once on the translated subject.
+    const sameEnv = withStubbedRetrievalEnv(DIGEST, translate, {}, route);
+    try {
+      const ctx = await assembleAnalystContext(
+        undefined,
+        'all',
+        `${enCanada} ${frReservoirs}`,
+        enCanada,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [frReservoirs] },
+      );
+      assert.deepEqual(sameEnv.routerCalls, [`What is the reservoir level in Spain? ${enCanada}`]);
+      assert.deepEqual(ctx.dataRoute?.picks.map((pick) => pick.tool), ['get_reservoir_levels']);
+    } finally {
+      sameEnv.restore();
+    }
+  });
+
   it('caps prior-turn translation fan-out to 3 recent turns and declines >500-char inputs instead of truncating', async () => {
     // 1. Forged 10-turn non-English history triggers at most 1 current + 3 prior = 4 LLM calls.
     const longHistory = Array.from({ length: 10 }, (_, i) => `Quelles sont les nouvelles sur le sujet numéro ${i + 1} aujourd'hui ?`);
@@ -763,13 +881,14 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
         routingDecisionPromise: DEFAULT_ROUTING,
         onProviderAccepted: () => { accepted += 1; },
       });
-      assert.equal(accepted, 1);
+      // The translator and the data router (#12102) each reach a provider once.
+      assert.equal(accepted, 2);
 
       await assembleAnalystContext(undefined, 'all', frQuake, frQuake, {
         routingDecisionPromise: DEFAULT_ROUTING,
         onProviderAccepted: () => { accepted += 1; },
       });
-      assert.equal(accepted, 1, 'cache hit must not fire onProviderAccepted');
+      assert.equal(accepted, 2, 'cache hit must not fire onProviderAccepted');
       assert.equal(quotaEnv.llmCalls.length, 1);
     } finally {
       quotaEnv.restore();
@@ -787,6 +906,44 @@ describe('#12012 — non-English topic keywords retrieve English articles via ca
       assert.equal(abortEnv.llmCalls.length, 0);
     } finally {
       abortEnv.restore();
+    }
+  });
+
+  it('translates short Spanish, Portuguese, and Italian questions and place-only follow-ups (#12119)', async () => {
+    const esTurn1 = '¿Está saliendo capital extranjero de Brasil?';
+    const esTurn2 = '¿Y en Turquía?';
+    const esEnv = withStubbedRetrievalEnv(DIGEST, (q) => ({
+      content: q === esTurn1 ? 'Is foreign capital leaving Brazil?' : q === esTurn2 ? 'What about Turkey?' : '',
+    }));
+    try {
+      await assembleAnalystContext(
+        undefined,
+        'all',
+        `${esTurn2} ${esTurn1}`,
+        esTurn2,
+        { routingDecisionPromise: DEFAULT_ROUTING, priorUserTurns: [esTurn1] },
+      );
+      assert.equal(esEnv.llmCalls.length, 2, 'both the short Spanish question and its place-only follow-up must translate');
+    } finally {
+      esEnv.restore();
+    }
+
+    const ptQuestion = 'O capital estrangeiro está saindo do Brasil?';
+    const ptEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'Is foreign capital leaving Brazil?' }));
+    try {
+      await assembleAnalystContext(undefined, 'all', ptQuestion, ptQuestion, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.equal(ptEnv.llmCalls.length, 1, 'short Portuguese question must translate');
+    } finally {
+      ptEnv.restore();
+    }
+
+    const itQuestion = "Come va l'economia in Italia?";
+    const itEnv = withStubbedRetrievalEnv(DIGEST, () => ({ content: 'How is the economy doing in Italy?' }));
+    try {
+      await assembleAnalystContext(undefined, 'all', itQuestion, itQuestion, { routingDecisionPromise: DEFAULT_ROUTING });
+      assert.equal(itEnv.llmCalls.length, 1, 'short Italian question must translate');
+    } finally {
+      itEnv.restore();
     }
   });
 });

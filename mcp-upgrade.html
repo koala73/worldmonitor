@@ -19,10 +19,13 @@
       .sub{font-size:.82rem;color:#b5b5b5;line-height:1.55}
       .badge{display:inline-block;font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:#6ee7b7;border:1px solid #1f5c4a;background:#0e241d;padding:.2rem .5rem;margin-bottom:.85rem}
       .price-box{margin:1.25rem 0;padding:1rem;background:#161616;border:1px solid #2a2a2a}
-      .price-row{display:flex;align-items:baseline;gap:.4rem}
-      .price-amount{font-size:1.65rem;font-weight:700;color:#fff;letter-spacing:-.02em}
+      .price-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem .6rem}
+      .price-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem}
+      .price-amount{font-size:1.65rem;font-weight:700;color:#fff;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
       .price-period{font-size:.82rem;color:#a3a3a3}
-      .price-caption{font-size:.78rem;color:#b5b5b5;margin-top:.35rem;line-height:1.45}
+      .price-standard{font-size:.82rem;color:#8a8a8a;text-decoration:line-through;font-variant-numeric:tabular-nums;margin-left:.2rem}
+      .price-savings{font-size:.68rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#6ee7b7;border:1px solid #1f5c4a;background:#0e241d;padding:.18rem .48rem;white-space:nowrap}
+      .price-caption{font-size:.78rem;color:#b5b5b5;margin-top:.45rem;line-height:1.45}
       hr{border:none;border-top:1px solid #262626;margin:1.25rem 0}
       .feature-label{font-size:.7rem;text-transform:uppercase;letter-spacing:.1em;color:#a3a3a3;margin-bottom:.65rem}
       .feature-list{list-style:none}
@@ -56,7 +59,7 @@
       .footer a:hover{color:#e8e8e8;text-decoration:underline}
       .footer a:focus-visible{outline:2px solid #3fb894;outline-offset:3px}
       @media (pointer:coarse){.primary-btn,.secondary-btn,.link-btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center}}
-      @media (max-width:480px){body{padding:1rem}.card{padding:1.35rem}}
+      @media (max-width:480px){body{padding:1rem}.card{padding:1.35rem}.price-amount{font-size:1.4rem}.price-period,.price-standard{font-size:.76rem}.price-standard{margin-left:.1rem}}
     </style>
   </head>
   <body>
@@ -72,10 +75,18 @@
       </div>
 
       <div id="signInView" hidden>
-        <h1 class="heading">Sign in to check your MCP upgrade</h1>
-        <p class="sub">Sign in with the World Monitor account connected to your MCP client to view your plan options.</p>
+        <div class="badge">MCP Account</div>
+        <h1 class="heading" id="signInTitle">Sign in to view your MCP upgrade</h1>
+        <p class="sub" id="signInSubtitle">Sign in with the World Monitor account connected to your MCP client to view your eligible Pro plan options and activate instant access.</p>
+        <hr />
+        <p class="feature-label">What Pro unlocks for MCP</p>
+        <ul class="feature-list">
+          <li>All live-fetch &amp; AI-synthesized MCP tools (world brief, country brief, airspace, maritime)</li>
+          <li>Interactive MCP App views (News Dashboard, Country Brief, Market Radar)</li>
+          <li>50 MCP requests/day with instant activation — no OAuth reconnect required</li>
+        </ul>
         <p class="notice" id="signInMessage" role="status" hidden></p>
-        <button type="button" class="primary-btn" id="signInBtn">Sign in</button>
+        <button type="button" class="primary-btn" id="signInBtn">Sign in with World Monitor</button>
       </div>
 
       <div id="eligibleView" hidden>
@@ -84,8 +95,12 @@
         <p class="sub" id="offerSubtitle">Unlock all live intelligence tools, interactive panels, and higher daily allowances on your connected MCP account.</p>
         <div class="price-box">
           <div class="price-row">
-            <span class="price-amount" id="offerPrice"></span>
-            <span class="price-period" id="offerPeriod"></span>
+            <div class="price-main">
+              <span class="price-amount" id="offerPrice"></span>
+              <span class="price-period" id="offerPeriod"></span>
+              <span class="price-standard" id="offerStandardPrice" hidden></span>
+            </div>
+            <span class="price-savings" id="offerSavings" hidden></span>
           </div>
           <p class="price-caption" id="offerCaption">Available for accounts connected through a supported MCP client. Cancel anytime.</p>
         </div>

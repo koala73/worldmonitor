@@ -252,13 +252,14 @@ test('a running total labelled critical alerts as high, fresh or cached, and a n
   t.after(() => { server.closeAllConnections(); server.close(); });
   const url = `http://127.0.0.1:${server.address().port}/digest`;
   const tally = 'Israeli strikes kill 16 schoolchildren so far this month, Gaza ministry says';
+  const periodicRate = '[Nearly 1,000 Civilians Killed Monthly in Sudan';
   const multiDayRecap = 'Russian attacks on Kyiv kill 19, injure about 160 over past three days';
   const cachedTally = 'Gaza death toll rises to 74,736 as Israeli aggression continues';
   const attack = 'Israeli strike on Gaza school shelter kills 14, civil defence says';
   const published = new Map();
   const meta = { source: 'Guardian World', publishedAt: Date.now(), corroborationCount: 1, link: '' };
   await bounded(loadVariant(url, [], { upstashPipeline: async commands => commands.map(() => ({ result: 'OK' })), extra: {
-    buildClassifyCandidateMap: () => new Map([[tally, meta], [multiDayRecap, meta], [cachedTally, meta], [attack, meta]]),
+    buildClassifyCandidateMap: () => new Map([[tally, meta], [periodicRate, meta], [multiDayRecap, meta], [cachedTally, meta], [attack, meta]]),
     classifyCacheKey: title => `label:${title}`,
     upstashMGet: async keys => keys.map(key => (key === `label:${cachedTally}` ? JSON.stringify({ level: 'critical', category: 'conflict' }) : null)),
     upstashSet: async () => true,
@@ -271,6 +272,7 @@ test('a running total labelled critical alerts as high, fresh or cached, and a n
     CLASSIFY_BATCH_SIZE: 50, CLASSIFY_SKIP_TTL: 1800, CLASSIFY_CACHE_TTL: 86_400,
   } })('full', new Set()));
   assert.equal(published.get(tally), 'high', 'a fresh running total');
+  assert.equal(published.get(periodicRate), 'high', 'a periodic monthly casualty rate');
   assert.equal(published.get(multiDayRecap), 'high', 'a multi-day cumulative recap');
   assert.equal(published.get(cachedTally), 'high', 'a cached running total');
   assert.equal(published.get(attack), 'critical', 'a new attack');

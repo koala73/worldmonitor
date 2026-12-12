@@ -127,6 +127,13 @@ describe('country-coverage opt-in alert cap', () => {
           same: true,
         },
       ],
+      rewrites: [
+        {
+          candidate: 'Myanmar military airstrike hits Magway school, killing 18 civilians',
+          earlier: ['Myanmar junta airstrike kills at least 18, including schoolchildren, in Magway Region'],
+          votes: [1, 1],
+        },
+      ],
     };
     const matcher = recordedMatcher(incident);
     const rows = await replayIncident(incident, matcher);
@@ -134,8 +141,10 @@ describe('country-coverage opt-in alert cap', () => {
 
     assert.equal(rows[0]!.score, 78);
     assert.equal(rows[0]!.reaches, 'local');
+    assert.equal(rows[0]!.repeatCheckError, null);
     assert.equal(rows[1]!.score, 86);
     assert.equal(rows[1]!.reaches, 'realtime');
+    assert.equal(rows[1]!.repeatOf, null, 'global subscriber never got the local-only alert');
     assert.deepEqual([...rows[1]!.corroboratedBy].sort(), ['label:malay mail', 'label:myanmar now']);
   });
 });

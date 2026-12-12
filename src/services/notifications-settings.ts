@@ -49,6 +49,7 @@ import {
 } from '@/services/market-watchlist';
 import { SITE_VARIANT } from '@/config/variant';
 import { CHOKEPOINT_REGISTRY } from '@/config/chokepoint-registry';
+import { FLAGSHIP_BEATS, FREE_TIER_BEAT_LIMIT, type BeatId } from '../../shared/beats';
 import { mountCountryChipPicker, loadFollowedCountriesSafe, type CountryChipPickerHandle } from '@/utils/country-chip-picker';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { CLOUD_PREFS_READY_EVENT } from '@/utils/cloud-prefs-events';
@@ -349,6 +350,15 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         : `Free plan: critical alerts for up to ${caps.maxCountries} countries over browser push and email. Pro unlocks Slack, Discord, Telegram, Teams and webhooks, all sensitivities, digests and worldwide scope.`}</div>`;
       html += `<button type="button" class="panel-locked-cta us-notif-ladder-cta" data-ladder-upgrade>Upgrade</button>`;
       html += `</div>`;
+      if (!activeDigestTrial && trialEndsAt === null && DIGEST_CRON_ENABLED) {
+        html += `<div class="us-notif-trial-banner" id="usNotifDigestTrialBanner" style="display:none">`;
+        html += `<div class="us-notif-trial-banner-copy">`;
+        html += `<div class="us-notif-trial-banner-text">Try daily Pro AI briefs free for 7 days — emailed every morning, no card required, stops automatically.</div>`;
+        html += `<div class="us-notif-trial-status" id="usNotifDigestTrialStatus" aria-live="polite"></div>`;
+        html += `</div>`;
+        html += `<button type="button" class="us-notif-trial-cta" id="usNotifStartDigestTrialBtn" data-settings-start-trial data-umami-event="settings-start-digest-trial">Start 7-day free trial</button>`;
+        html += `</div>`;
+      }
     }
     html += `<div class="us-notif-loading" id="usNotifLoading">${entitlementsUnavailable
       ? 'Could not confirm your plan. Notification settings will load once it is confirmed.'
@@ -381,6 +391,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       let secretCopyGeneration = 0;
       let legacyDigestPending = false;
       let legacyDigestConversionInFlight = false;
+      const inFlightSaves = new Set<Promise<unknown>>();
+      let flushPendingDigestSaveBeforeTrial: (() => Promise<void>) | null = null;
       // Channels whose connect save has not been stored yet (#10976).
       const pendingConnects = new Set<ChannelType>();
 
@@ -491,6 +503,81 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           void openExternalUrl(`${WEB_APP_ORIGIN}/pro`);
         });
       }, { signal });
+
+      // Free non-trial accounts: offer the 7-day Pro digest trial in Settings
+      // only when eligible and not in the lifecycle holdout cohort.
+      const trialBanner = container.querySelector<HTMLElement>('#usNotifDigestTrialBanner');
+      const trialBtn = container.querySelector<HTMLButtonElement>('#usNotifStartDigestTrialBtn');
+      const trialStatusEl = container.querySelector<HTMLElement>('#usNotifDigestTrialStatus');
+      if (
+        trialBanner &&
+        trialBtn &&
+        trialStatusEl &&
+        renderedUserId &&
+        !isPro &&
+        !activeDigestTrial &&
+        trialEndsAt === null &&
+        DIGEST_CRON_ENABLED
+      ) {
+        void import('@/services/signup-lifecycle')
+          .then(async (lifecycle) => {
+            const eligible = await lifecycle.canOfferSettingsDigestTrial(renderedUserId);
+            if (!eligible || signal.aborted || getCurrentClerkUser()?.id !== renderedUserId) return;
+            trialBanner.style.display = '';
+            let inFlight = false;
+            trialBtn.addEventListener('click', async () => {
+              if (inFlight || trialBtn.disabled || signal.aborted) return;
+              if (getCurrentClerkUser()?.id !== renderedUserId) return;
+              inFlight = true;
+              trialBtn.disabled = true;
+              trialBtn.textContent = 'Starting trial...';
+              trialStatusEl.className = 'us-notif-trial-status';
+              trialStatusEl.textContent = '';
+              try {
+                // Flush any debounced digest/timezone edit before starting the trial so
+                // an abort-time flush from the entitlement re-render cannot overwrite
+                // the trial's daily mode with stale realtime form state.
+                await flushPendingDigestSaveBeforeTrial?.();
+                if (signal.aborted || getCurrentClerkUser()?.id !== renderedUserId) return;
+                const res = await lifecycle.startDigestTrialForUser(renderedUserId, 'settings');
+                if (signal.aborted || getCurrentClerkUser()?.id !== renderedUserId) return;
+                if (res.ok) {
+                  trialBtn.textContent = '7-day trial active';
+                  trialStatusEl.className = 'us-notif-trial-status us-notif-trial-status--ok';
+                  const expiry = new Intl.DateTimeFormat(undefined, {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  }).format(new Date(res.endsAt));
+                  trialStatusEl.textContent = res.pausedRealtimeAlerts
+                    ? `Trial active through ${expiry}. Daily digests are enabled and real-time alerts are paused until it ends.`
+                    : `Trial active through ${expiry}. Your first daily Pro brief will arrive to your verified account email.`;
+                } else {
+                  trialStatusEl.className = 'us-notif-trial-status us-notif-trial-status--error';
+                  trialStatusEl.textContent = res.message;
+                  if (res.terminal) {
+                    trialBtn.textContent = 'Trial unavailable';
+                    trialBtn.disabled = true;
+                  } else {
+                    trialBtn.textContent = 'Start 7-day free trial';
+                    trialBtn.disabled = false;
+                  }
+                }
+              } catch {
+                if (signal.aborted) return;
+                trialStatusEl.className = 'us-notif-trial-status us-notif-trial-status--error';
+                trialStatusEl.textContent = 'Could not start the digest trial right now. Please try again.';
+                trialBtn.textContent = 'Start 7-day free trial';
+                trialBtn.disabled = false;
+              } finally {
+                inFlight = false;
+              }
+            }, { signal });
+          })
+          .catch(() => {
+            // Fail closed: keep banner hidden.
+          });
+      }
 
       let notifPollInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -1036,14 +1123,22 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             </select>
             <div id="usBriefLanguageHint" class="ai-flow-toggle-desc" style="margin-top:4px" hidden></div>
           </div>
+          <div class="ai-flow-section-label" style="margin-top:8px">Global beats</div>
+          <div class="ai-flow-toggle-desc" style="margin-bottom:6px">${isPro
+            ? 'Prioritize daily intelligence briefs and real-time alerts across any of the 6 global beats you monitor.'
+            : `Follow ${FREE_TIER_BEAT_LIMIT} global intelligence beat free alongside up to ${caps.maxCountries} countries to prioritize your daily briefs and critical alerts. Pro unlocks all ${FLAGSHIP_BEATS.length} beats.`}</div>
+          <div class="us-notif-beats-chips" id="usNotifBeatChips">
+            ${FLAGSHIP_BEATS.map((beat) => `<button type="button" class="us-notif-beat-chip" data-notif-beat="${escapeHtml(beat.id)}" aria-pressed="false" title="${escapeHtml(beat.tagline)}" disabled>${escapeHtml(beat.label)}</button>`).join('')}
+          </div>
+          <div id="usNotifBeatStatus" class="ai-flow-toggle-desc us-notif-beat-status" aria-live="polite"></div>
           <div class="ai-flow-section-label" style="margin-top:8px">Country scope</div>
           <div class="ai-flow-toggle-desc" style="margin-bottom:6px">${scopeRequired
-            ? `Pick 1–${caps.maxCountries} countries (ISO-3166 alpha-2) to follow for alerts — the free plan needs an explicit country scope. Worldwide alerts are available on Pro.`
-            : 'Real-time alerts: local events (severe weather, airport disruption, sirens, conflict) reach you only for the countries you pick. Global critical events (a market crash, a shipping shock, a national airspace shutdown) reach you either way.'}</div>
+            ? `Pick 1–${caps.maxCountries} countries (ISO-3166 alpha-2) or follow a global beat above — the free plan needs a country or beat scope. Worldwide alerts are available on Pro.`
+            : 'Real-time alerts: local events (severe weather, airport disruption, sirens, conflict) reach you only for the countries you pick. Leave countries empty to receive beat-matched alerts for your followed beats, plus global critical events.'}</div>
           <div id="usNotifCountryPicker"></div>
           ${scopeRequired
-            ? '<div id="usCountryScopeWarn" class="us-notif-ch-sub-warn us-notif-scope-warn" role="status" hidden>Alerts are paused until you pick at least one country.</div>'
-            : '<div id="usCountryScopeHint" class="ai-flow-toggle-desc" role="status" hidden>No countries picked: real-time alerts cover global critical events, plus any opt-in alerts you turned on (chokepoints, watchlist, sites, reservoirs). Add countries to get local alerts for them.</div>'}
+            ? '<div id="usCountryScopeWarn" class="us-notif-ch-sub-warn us-notif-scope-warn" role="status" hidden>Alerts are paused until you pick at least one country or global beat.</div>'
+            : '<div id="usCountryScopeHint" class="ai-flow-toggle-desc" role="status" hidden>No countries picked: real-time alerts cover global critical events, plus any opt-in alerts you turned on (chokepoints, watchlist, sites, reservoirs) and your followed beats. Add countries to get local alerts for them.</div>'}
           <div class="ai-flow-section-label" style="margin-top:8px">Timezone</div>
           <select class="unified-settings-select" id="usSharedTimezone" aria-label="Timezone" style="width:100%">${makeTzOptions(sharedTz)}</select>`;
         return html;
@@ -1198,7 +1293,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       }
 
       function fireForgetSave(p: Promise<unknown>, label: string): void {
-        void p.catch((err) => {
+        const tracked = p.catch((err) => {
           if (signal.aborted) return;
           // Legacy set-alert-rules can still hit INCOMPATIBLE_DELIVERY (e.g.
           // sensitivity save against an existing realtime row). Surface the
@@ -1212,7 +1307,10 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             return;
           }
           console.warn(`[notifications] ${label} failed (not saved):`, err);
+        }).finally(() => {
+          inFlightSaves.delete(tracked);
         });
+        inFlightSaves.add(tracked);
       }
 
       // Run once the section shows current content: a superseded reload hands
@@ -1222,7 +1320,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         for (const run of onRenderedQueue.splice(0)) run();
       }
 
-      let watchlistRule: Pick<AlertRule, 'variant' | 'enabled' | 'eventTypes' | 'tickers'> | null = null;
+      let watchlistRule: Pick<AlertRule, 'variant' | 'enabled' | 'eventTypes' | 'tickers' | 'countries'> | null = null;
       // Set by an opt-in until a scope save succeeds, so a failed save is
       // retried by the next rule save.
       let watchlistScopeNeedsInitialization = false;
@@ -1401,7 +1499,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           // #10873: a paid rule with no countries receives global critical
           // events only, so the empty state says how to get local alerts.
           const refreshScopeWarn = (): void => {
-            const empty = (countryPicker?.getValue().length ?? 0) === 0;
+            const hasFollowedBeat = contentEl.querySelector('.us-notif-beat-chip[aria-pressed="true"]') !== null;
+            const empty = (countryPicker?.getValue().length ?? 0) === 0 && !hasFollowedBeat;
             const currentMode = contentEl.querySelector<HTMLSelectElement>('#usDigestMode')?.value ?? 'realtime';
             const unscopedDigestAllowed = caps.allowUnscopedDigest && currentMode !== 'realtime';
             const warn = contentEl.querySelector<HTMLElement>(caps.requireCountryScope ? '#usCountryScopeWarn' : '#usCountryScopeHint');
@@ -1447,6 +1546,133 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
             if (connectedNow.some((type) => !storedChannels.has(type))) {
               saveCurrentAlertRule();
             }
+          }
+
+          const beatChipsRoot = contentEl.querySelector<HTMLElement>('#usNotifBeatChips');
+          const beatStatusEl = contentEl.querySelector<HTMLElement>('#usNotifBeatStatus');
+          if (beatChipsRoot && beatStatusEl && renderedUserId) {
+            void import('@/services/followed-beats')
+              .then(async (beatsSvc) => {
+                const activeSet = new Set<BeatId>();
+                const setChipsDisabled = (disabled: boolean): void => {
+                  for (const btn of beatChipsRoot.querySelectorAll<HTMLButtonElement>('[data-notif-beat]')) {
+                    btn.disabled = disabled;
+                  }
+                };
+                const syncBeatChips = (): void => {
+                  beatChipsRoot.dataset.beatsLoaded = 'true';
+                  for (const btn of beatChipsRoot.querySelectorAll<HTMLButtonElement>('[data-notif-beat]')) {
+                    const id = btn.dataset.notifBeat as BeatId;
+                    const on = activeSet.has(id);
+                    btn.classList.toggle('us-notif-beat-chip--active', on);
+                    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+                  }
+                  refreshScopeWarn();
+                };
+                let beatMutating = false;
+                // Bumped whenever a merge event or a saved change sets activeSet,
+                // so a load that started earlier cannot overwrite newer state.
+                let beatStateVersion = 0;
+                const hydrateBeats = async (): Promise<void> => {
+                  setChipsDisabled(true);
+                  beatStatusEl.textContent = '';
+                  const startVersion = beatStateVersion;
+                  const followed = await beatsSvc.loadFollowedBeats();
+                  if (signal.aborted || generation !== notifReloadGeneration) return;
+                  if (beatStateVersion !== startVersion) {
+                    if (!beatMutating) setChipsDisabled(false);
+                    return;
+                  }
+                  if (followed === null) {
+                    beatStatusEl.textContent = '';
+                    beatStatusEl.append(document.createTextNode('Could not load your saved beats. '));
+                    const retryBtn = document.createElement('button');
+                    retryBtn.type = 'button';
+                    retryBtn.className = 'us-notif-ch-btn';
+                    retryBtn.textContent = 'Retry';
+                    retryBtn.addEventListener('click', () => {
+                      void hydrateBeats();
+                    }, { signal });
+                    beatStatusEl.append(retryBtn);
+                    return;
+                  }
+                  activeSet.clear();
+                  for (const b of followed) activeSet.add(b);
+                  syncBeatChips();
+                  setChipsDisabled(false);
+                };
+                // The sign-in merge of signed-out picks can commit after the first
+                // load, so follow the service's change event for this user.
+                window.addEventListener(beatsSvc.WM_FOLLOWED_BEATS_CHANGED, (ev) => {
+                  if (signal.aborted || generation !== notifReloadGeneration) return;
+                  if (getCurrentClerkUser()?.id !== renderedUserId) return;
+                  const beats = (ev as CustomEvent<{ beats?: unknown }>).detail?.beats;
+                  if (!Array.isArray(beats)) return;
+                  beatStateVersion += 1;
+                  const known = new Set<string>(FLAGSHIP_BEATS.map((beat) => beat.id));
+                  activeSet.clear();
+                  for (const b of beats) {
+                    if (typeof b === 'string' && known.has(b)) activeSet.add(b as BeatId);
+                  }
+                  syncBeatChips();
+                  if (!beatMutating) {
+                    beatStatusEl.textContent = '';
+                    setChipsDisabled(false);
+                  }
+                }, { signal });
+                beatChipsRoot.addEventListener('click', async (ev) => {
+                  const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>('[data-notif-beat]');
+                  if (!btn || btn.disabled || beatMutating || signal.aborted || generation !== notifReloadGeneration) return;
+                  if (getCurrentClerkUser()?.id !== renderedUserId) return;
+                  const id = btn.dataset.notifBeat as BeatId;
+                  const removing = activeSet.has(id);
+                  const prevHadBeats = activeSet.size > 0;
+                  beatMutating = true;
+                  btn.disabled = true;
+                  beatStatusEl.textContent = '';
+                  try {
+                    const res = removing ? await beatsSvc.removeBeat(id) : await beatsSvc.addBeat(id);
+                    if (signal.aborted || generation !== notifReloadGeneration) return;
+                    if (res.ok) {
+                      beatStateVersion += 1;
+                      activeSet.clear();
+                      for (const b of res.beats) activeSet.add(b);
+                      syncBeatChips();
+                      const nowHasBeats = activeSet.size > 0;
+                      if (
+                        caps.requireCountryScope &&
+                        (countryPicker?.getValue().length ?? 0) === 0 &&
+                        prevHadBeats !== nowHasBeats &&
+                        contentEl.querySelector<HTMLInputElement>('#usNotifEnabled')?.checked
+                      ) {
+                        void saveCurrentAlertRule();
+                      }
+                    } else if (res.reason === 'FREE_CAP') {
+                      beatStatusEl.textContent = '';
+                      beatStatusEl.append(
+                        document.createTextNode(`Free plan includes ${FREE_TIER_BEAT_LIMIT} global beat — unselect your current beat to switch, or `),
+                      );
+                      const upg = document.createElement('button');
+                      upg.type = 'button';
+                      upg.className = 'us-notif-ch-btn us-notif-ladder-chip';
+                      upg.setAttribute('data-ladder-upgrade', '');
+                      upg.textContent = 'Upgrade';
+                      beatStatusEl.append(upg);
+                    } else {
+                      beatStatusEl.textContent = 'Could not update your beats right now. Try again in a moment.';
+                    }
+                  } finally {
+                    btn.disabled = false;
+                    beatMutating = false;
+                  }
+                }, { signal });
+                // The click handler is attached first: a merge event can enable the
+                // chips while this load is still pending.
+                await hydrateBeats();
+              })
+              .catch(() => {
+                // Keep chips disabled; beat hydration failure never blocks Notification Settings.
+              });
           }
         }).catch((err) => {
           if (signal.aborted || generation !== notifReloadGeneration) return;
@@ -1543,8 +1769,15 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         const currentDigestModeEl = container.querySelector<HTMLSelectElement>('#usDigestMode');
         const unscopedDigestAllowed = caps.allowUnscopedDigest
           && (currentDigestModeEl?.value ?? 'realtime') !== 'realtime';
+        const beatsRoot = container.querySelector<HTMLElement>('#usNotifBeatChips');
+        const beatsLoaded = beatsRoot?.dataset.beatsLoaded === 'true';
+        const hasFollowedBeat = beatsRoot?.querySelector('.us-notif-beat-chip[aria-pressed="true"]') !== null;
+        const existingBeatOnlyEnabled = watchlistRule?.enabled === true
+          && (!Array.isArray(watchlistRule.countries) || watchlistRule.countries.length === 0);
+        const beatsMayCoverScope = hasFollowedBeat || (!beatsLoaded && existingBeatOnlyEnabled);
         const scopeEmptyOnFreePlan = caps.requireCountryScope
           && !unscopedDigestAllowed
+          && !beatsMayCoverScope
           && alertRuleCountries !== undefined
           && alertRuleCountries.length === 0;
         // #10976: an off toggle the user has not set in this render is not a
@@ -1693,18 +1926,20 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
       // Read all current alert-rule fields off the DOM and POST through the
       // existing saveAlertRules pipeline. Sources its full payload from
       // getCurrentAlertRuleFormState so `countries` flows through every time.
-      function saveCurrentAlertRule(opts?: { flush?: boolean }): void {
+      function saveCurrentAlertRule(opts?: { flush?: boolean }): Promise<unknown> {
         const state = getCurrentAlertRuleFormState();
         noteRuleSave(state);
         // flush: the panel is closing and `signal` is already aborted —
         // passing it would cancel the very request the flush exists to send.
-        fireForgetSave(afterRuleSave(saveAlertRules({
+        const p = afterRuleSave(saveAlertRules({
           variant: SITE_VARIANT,
           ...state,
-        }, opts?.flush ? undefined : signal), opts?.flush ?? false).then((result) => showRuleSaveResult(result, state)), 'save alert rules');
+        }, opts?.flush ? undefined : signal), opts?.flush ?? false).then((result) => showRuleSaveResult(result, state));
+        fireForgetSave(p, 'save alert rules');
+        return p;
       }
 
-      function rememberWatchlistRule(result: Partial<RuleSaveResult>, state: Pick<AlertRule, 'eventTypes' | 'tickers'>): void {
+      function rememberWatchlistRule(result: Partial<RuleSaveResult>, state: Pick<AlertRule, 'eventTypes' | 'tickers' | 'countries'>): void {
         if (result.enabled === undefined) return;
         if (state.tickers !== undefined) watchlistRuleTickersRevision += 1;
         const order = ruleSaveOrder.get(state) ?? 0;
@@ -1721,6 +1956,7 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           enabled: result.enabled,
           eventTypes: state.eventTypes,
           tickers: state.tickers ?? (cleared ? [] : watchlistRule?.tickers),
+          countries: state.countries ?? watchlistRule?.countries,
         };
         const activated = isActive && (!wasActive || cleared);
         if (activated) {
@@ -1922,6 +2158,38 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
         digestFlushNow = sendDigestSettingsNow;
       };
 
+      flushPendingDigestSaveBeforeTrial = async () => {
+        if (alertRuleDebounceTimer !== null) {
+          clearTimeout(alertRuleDebounceTimer);
+          alertRuleDebounceTimer = null;
+          void saveCurrentAlertRule({ flush: true });
+        }
+        if (digestDebounceTimer !== null) {
+          clearTimeout(digestDebounceTimer);
+          digestDebounceTimer = null;
+          const flushFn = digestFlushNow ?? sendDigestSettingsNow;
+          digestFlushNow = null;
+          void flushFn(true);
+        }
+        if (inFlightSaves.size === 0) return;
+        const deadline = Date.now() + 3_000;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            (async () => {
+              while (inFlightSaves.size > 0 && Date.now() < deadline) {
+                await Promise.allSettled([...inFlightSaves]);
+              }
+            })(),
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, 3_000);
+            }),
+          ]);
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
+        }
+      };
+
       // A pending debounced autosave is the user's last edit: dropping it on
       // close would un-save a change the panel already shows as applied (the
       // free-ladder pause save among them, #4273). Flush it instead — without
@@ -2010,7 +2278,8 @@ export function renderNotificationsSettings(host: NotificationsSettingsHost): No
           // realtime (country scope required) and daily digest (unscoped trial allowed).
           const scopeWarnEl = container.querySelector<HTMLElement>('#usCountryScopeWarn');
           if (scopeWarnEl && caps.requireCountryScope) {
-            const emptyScope = (countryPicker?.getValue().length ?? 0) === 0;
+            const hasFollowedBeat = container.querySelector('.us-notif-beat-chip[aria-pressed="true"]') !== null;
+            const emptyScope = (countryPicker?.getValue().length ?? 0) === 0 && !hasFollowedBeat;
             scopeWarnEl.hidden = !emptyScope || (caps.allowUnscopedDigest && !isRt);
           }
           // The sensitivity hint only applies in realtime mode (where non-critical

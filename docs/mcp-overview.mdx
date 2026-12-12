@@ -130,7 +130,7 @@ WorldMonitor accepts only the document URLs below, matched exactly, and fetches 
 - the `redirect_uri` is `https:` or http loopback, with no credentials or fragment;
 - the document offers `token_endpoint_auth_method` `none` (public client with PKCE `S256`), has no `client_secret`, and includes the `authorization_code` grant when it lists grants.
 
-The document is fetched over HTTPS with redirects refused, a 3-second timeout, and a 16 KB cap. A valid document is cached for its `Cache-Control` lifetime, at most one hour (`private` and `no-store` are not cached), so a vendor's change reaches WorldMonitor within that time. A failed fetch is never cached. A missing document (`404` or `410`) is an unknown client; any other failure, such as a timeout, a `5xx` or `403`, an HTML page, or a body that is not valid JSON, is retryable, and the token endpoint keeps the authorization code or refresh token for the retry. For an exact listed URL, a retryable failure falls back to a vetted copy of the document captured when it was listed; chatgpt.com answers every fetch from WorldMonitor's servers with a `403` page, so ChatGPT and Codex connect this way. The copy is never cached, so the live document is tried on every request, and a missing or invalid live document still rejects the client. A per-connector document such as Vercel Connect's has no copy. The consent page shows the client name from the document, the host that published it, and the redirect host, and warns when the authorization goes to a localhost callback.
+The document is fetched over HTTPS with redirects refused, a 3-second timeout, and a 16 KB cap. A valid document is cached for its `Cache-Control` lifetime, at most one hour (`private` and `no-store` are not cached), so a vendor's change reaches WorldMonitor within that time. A failed fetch is never cached. A missing document (`404` or `410`) is an unknown client; any other failure, such as a timeout, a `5xx` or `403`, an HTML page, or a body that is not valid JSON, is retryable, and the token endpoint keeps the authorization code or refresh token for the retry. For an exact listed URL, a retryable failure falls back to a vetted copy of the document captured when it was listed; chatgpt.com answers every fetch from WorldMonitor's servers with a `403` page, so ChatGPT and Codex connect this way. The copy is never cached, so the live document is tried on every request, and a missing or invalid live document still rejects the client. A per-connector document such as Vercel Connect's has no copy. The consent page shows the client name from the document, the host that published it, and the redirect host.
 
 | Client | `client_id` (metadata document) |
 |--------|----------------------------------|
@@ -152,7 +152,7 @@ The document is fetched over HTTPS with redirects refused, a 3-second timeout, a
 | Dust | `https://dust.tt/.well-known/oauth-client.json`, `https://eu.dust.tt/.well-known/oauth-client.json` |
 | Postman | `https://www.postman.com/.well-known/oauth/client-metadata.json` |
 | Glama | `https://glama.ai/api/app/mcp/oauth/client-metadata.json`, `https://glama.ai/mcp/inspector/oauth/client-metadata.json` |
-| Meta Muse | `https://muse.ai/oauth/client.json` |
+| Meta Muse | `https://muse.ai/oauth/client.json`, `https://platform.muse.ai/oauth/client-metadata.json` |
 | Notion | `https://www.notion.so/oauth/mcp-client-metadata.json`, `https://app.notion.com/oauth/mcp-client-metadata.json` |
 | Linear | `https://linear.app/.well-known/oauth-client-metadata/mcp.json` |
 | Lovable | `https://api.lovable.dev/.well-known/oauth-client` |
@@ -383,7 +383,7 @@ Free-text substring filters and ISO-only fields retain their existing contracts.
 | `get_country_risk` | CII score 0-100, component breakdown, travel advisory, and sanctions exposure (OFAC + Canada SEMA). Paid reads share the country's panel allocation and replay accepted originals. No LLM. |
 | `get_military_posture` | Theater posture + military risk scores. |
 | `get_cyber_threats` | URLhaus/Feodotracker malware IOCs, CISA KEV catalog, active C2 infra. |
-| `get_sanctions_data` | Screen 13 US and Canadian lists — OFAC SDN, OFAC Consolidated, Canada SEMA/JVCFOA, 6 US Consolidated Screening List export-control lists (BIS Entity, Denied Persons, Unverified, Military End User; State ITAR Debarred, Nonproliferation), and 4 US restricted-party lists (DoD 1260H, Section 889, FCC Covered List, DHS UFLPA) — plus country sanctions pressure and designation history. Does not cover EU, UK, or UN lists. |
+| `get_sanctions_data` | Screen 16 international lists — OFAC SDN, OFAC Consolidated, EU FSF, UK FCDO, UN Security Council, Canada SEMA/JVCFOA, 6 US Consolidated Screening List export-control lists (BIS Entity, Denied Persons, Unverified, Military End User; State ITAR Debarred, Nonproliferation), and 4 US restricted-party lists (DoD 1260H, Section 889, FCC Covered List, DHS UFLPA) — plus country sanctions pressure and designation history, with optional authority filtering (`US`, `EU`, `UK`, `UN`, `CA`). |
 | `get_news_intelligence` | AI-classified threat news, GDELT signals, cross-source intel. |
 | `get_positive_events` | Diplomatic agreements, humanitarian aid, peace initiatives. |
 | `get_social_velocity` | Reddit r/worldnews + r/geopolitics top 30 posts ranked by velocity score. |

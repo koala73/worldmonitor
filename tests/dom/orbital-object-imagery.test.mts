@@ -12,6 +12,8 @@ const harness = vi.hoisted(() => ({
   siteRead: null as unknown as Mock<(request: unknown, options?: WithSignal) => Promise<unknown>>,
   stac: null as unknown as Mock<(archive: string, query?: unknown) => Promise<unknown>>,
   evidence: null as unknown as Mock<(input?: unknown) => unknown>,
+  gibsGeo: null as unknown as Mock<(query?: unknown) => Promise<unknown>>,
+  eumetsatGeo: null as unknown as Mock<(query?: unknown) => Promise<unknown>>,
   catalog: { fetchedAt: 1, inventoryVersion: 'v1' },
 }));
 
@@ -20,6 +22,21 @@ vi.mock('@/services/orbital/pass-client', () => ({
 }));
 vi.mock('@/services/orbital/catalog', () => ({ loadOrbitalCatalog: async () => ({ ...harness.catalog }) }));
 vi.mock('@/services/orbital/archive-stac', () => ({ searchStacArchive: (archive: string, query: unknown) => harness.stac(archive, query) }));
+vi.mock('@/services/orbital/archive-gibs', () => ({
+  GEOSTATIONARY_LOOKBACK_MS: 6 * 3_600_000,
+  GIBS_GEOSTATIONARY: [
+    { source: 'GOES-East', layer: 'GOES-East_ABI_GeoColor', matrixSet: '1km', noradId: 60133, subLonDeg: -75.2 },
+    { source: 'GOES-West', layer: 'GOES-West_ABI_GeoColor', matrixSet: '1km', noradId: 51850, subLonDeg: -137.2 },
+    { source: 'Himawari-9', layer: 'Himawari_AHI_Band3_Red_Visible_1km', matrixSet: '1km', noradId: 41836, subLonDeg: 140.7 },
+  ],
+  searchGibsGeostationary: (query: unknown) => harness.gibsGeo(query),
+}));
+vi.mock('@/services/orbital/archive-eumetsat', () => ({
+  EUMETSAT_GEOSTATIONARY: [
+    { source: 'Meteosat-12', workspace: 'mtg_fd', layer: 'rgb_geocolour', noradId: 54743, subLonDeg: 0 },
+  ],
+  searchEumetsatGeostationary: (query: unknown) => harness.eumetsatGeo(query),
+}));
 vi.mock('@/services/orbital/match', () => ({ assembleEvidence: (input: unknown) => harness.evidence(input) }));
 vi.mock('@/services/rpc-client', () => ({
   getRpcBaseUrl: () => '',
@@ -32,6 +49,7 @@ vi.mock('../../shared/watched-sites', () => ({
   composeWatchedSites: () => [{ id: 'military-base:al_udeid', origins: [{ list: 'military-base', id: 'al_udeid' }] }],
 }));
 
+import { cropBox } from '@/services/orbital/crop-url';
 import { forgetNextPasses, LATEST_IMAGE_DAYS, loadObjectImagery, NEXT_PASS_HOURS, type ImageryTarget, type ObjectImagery } from '@/services/orbital/object-imagery';
 
 const HOUR = 3_600_000;
@@ -64,6 +82,8 @@ beforeEach(() => {
     acquisitions: [{ startMs: Date.parse('2026-11-12T10:00:00Z'), profileId: 'sentinel-2', imageUrl: browserImage }],
     failures: [],
   }));
+  harness.gibsGeo = vi.fn<(query?: unknown) => Promise<unknown>>(async () => ({ status: 'ok', archive: 'nasa-gibs', items: [], failures: [] }));
+  harness.eumetsatGeo = vi.fn<(query?: unknown) => Promise<unknown>>(async () => ({ status: 'ok', archive: 'eumetsat', items: [], failures: [] }));
 });
 
 describe('loadObjectImagery: watched-site record', () => {
@@ -309,5 +329,190 @@ describe('#10758 item 3: the next pass is shared in browser memory', () => {
     answerPasses(passLookup([{ name: 'LANDSAT 9', timeMs: Date.now() + 2 * HOUR }]));
     expect((await second).nextPass?.satellite).toBe('LANDSAT 9');
     expect(harness.lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes a custom CropBox to assembleEvidence when the target carries cropHalfSizeKm', async () => {
+    const hubPoint = { lat: 51.9, lon: 4.0 };
+    await loadObjectImagery({ kind: 'point', point: hubPoint, cropHalfSizeKm: 10 });
+
+    expect(harness.evidence).toHaveBeenCalledWith(expect.objectContaining({
+      box: cropBox(hubPoint, 10),
+    }));
+  });
+
+  it('queues pass lookups for distinct concurrent points so a second endpoint does not cancel the first', async () => {
+    const started: Array<{ point: { lat: number; lon: number }; resolve: (v: unknown) => void }> = [];
+    harness.lookup.mockImplementation((query) => new Promise((resolve) => {
+      started.push({ point: (query as { point: { lat: number; lon: number } }).point, resolve });
+    }));
+    const startPoint = { lat: 52.671234, lon: -111.304567 };
+    const endPoint = { lat: 35.981234, lon: -96.774567 };
+
+    const first = loadObjectImagery({ kind: 'point', point: startPoint });
+    const second = loadObjectImagery({ kind: 'point', point: endPoint });
+    await vi.waitFor(() => expect(started).toHaveLength(1));
+    expect(started[0]!.point).toEqual(startPoint);
+
+    started[0]!.resolve(passLookup([{ name: 'SENTINEL-2A', timeMs: Date.now() + 2 * HOUR }]));
+    await vi.waitFor(() => expect(started).toHaveLength(2));
+    expect(started[1]!.point).toEqual(endPoint);
+
+    started[1]!.resolve(passLookup([{ name: 'LANDSAT 9', timeMs: Date.now() + 4 * HOUR }]));
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+    expect(firstResult.nextPass?.satellite).toBe('SENTINEL-2A');
+    expect(secondResult.nextPass?.satellite).toBe('LANDSAT 9');
+  });
+
+  it('recovers passQueue after a failed lookup and skips queued endpoints aborted while waiting', async () => {
+    const started: Array<{ point: { lat: number; lon: number }; resolve: (v: unknown) => void; reject: (e: unknown) => void }> = [];
+    harness.lookup.mockImplementation((query) => new Promise((resolve, reject) => {
+      started.push({ point: (query as { point: { lat: number; lon: number } }).point, resolve, reject });
+    }));
+    const p1 = { lat: 41.1234, lon: 29.1234 };
+    const p2 = { lat: 42.1234, lon: 30.1234 };
+    const p3 = { lat: 43.1234, lon: 31.1234 };
+    const abortedWhileQueued = new AbortController();
+
+    const first = loadObjectImagery({ kind: 'point', point: p1 });
+    const second = loadObjectImagery({ kind: 'point', point: p2 }, abortedWhileQueued.signal);
+    const third = loadObjectImagery({ kind: 'point', point: p3 });
+
+    await vi.waitFor(() => expect(started).toHaveLength(1));
+    abortedWhileQueued.abort();
+    started[0]!.reject(new Error('worker failed'));
+
+    await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => expect(started).toHaveLength(2));
+    expect(started[1]!.point).toEqual(p3);
+
+    started[1]!.resolve(passLookup([{ name: 'SENTINEL-2B', timeMs: Date.now() + 3 * HOUR }]));
+    const [firstResult, thirdResult] = await Promise.all([first, third]);
+    expect(firstResult.nextPass).toBeNull();
+    expect(thirdResult.nextPass?.satellite).toBe('SENTINEL-2B');
+    expect(started).toHaveLength(2);
+  });
+});
+
+describe('#12257: hazard-matched sensor selection for natural events', () => {
+  const radarImage = 'https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/51.28,25.09,51.34,25.15/512x512.png?collection=sentinel-1-grd&item=S1A_1';
+  const landsatImage = 'https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/51.28,25.09,51.34,25.15/512x512.png?collection=landsat-c2-l2&item=LC09_1';
+
+  it('prefers Sentinel-1 radar over a newer Sentinel-2 scene when preferredProfiles puts radar first (floods)', async () => {
+    harness.evidence.mockImplementation(() => ({
+      acquisitions: [
+        { startMs: Date.parse('2026-11-14T10:00:00Z'), profileId: 'sentinel-2', imageUrl: browserImage },
+        { startMs: Date.parse('2026-11-13T06:00:00Z'), profileId: 'sentinel-1', imageUrl: radarImage },
+      ],
+      failures: [],
+    }));
+    const result = await loadObjectImagery({
+      kind: 'point',
+      point,
+      preferredProfiles: ['sentinel-1', 'sentinel-2', 'landsat'],
+    });
+    expect(result.latest).toMatchObject({
+      profileId: 'sentinel-1',
+      datetime: '2026-11-13T06:00:00.000Z',
+      candidates: [radarImage],
+    });
+  });
+
+  it('falls back down preferredProfiles (Sentinel-2 -> Landsat -> Sentinel-1) for volcanoes', async () => {
+    harness.evidence.mockImplementation(() => ({
+      acquisitions: [
+        { startMs: Date.parse('2026-11-14T10:00:00Z'), profileId: 'sentinel-1', imageUrl: radarImage },
+        { startMs: Date.parse('2026-11-12T10:00:00Z'), profileId: 'landsat', imageUrl: landsatImage },
+      ],
+      failures: [],
+    }));
+    const result = await loadObjectImagery({
+      kind: 'point',
+      point,
+      preferredProfiles: ['sentinel-2', 'landsat', 'sentinel-1'],
+    });
+    expect(result.latest?.profileId).toBe('landsat');
+  });
+
+  it('falls back to Sentinel-1 radar when optical scenes are cloud-covered', async () => {
+    harness.evidence.mockImplementation(() => ({
+      acquisitions: [
+        { startMs: Date.parse('2026-11-14T10:00:00Z'), profileId: 'sentinel-2', condition: 'cloud', cloudCoverPct: 88, imageUrl: browserImage },
+        { startMs: Date.parse('2026-11-13T06:00:00Z'), profileId: 'sentinel-1', condition: 'not-applicable', cloudCoverPct: null, imageUrl: radarImage },
+      ],
+      failures: [],
+    }));
+    const result = await loadObjectImagery({
+      kind: 'point',
+      point,
+      preferredProfiles: ['sentinel-2', 'landsat', 'sentinel-1'],
+    });
+    expect(result.latest?.profileId).toBe('sentinel-1');
+  });
+
+  it('loads a storm-scale geostationary frame around advisoryMs without starting STAC or pass jobs', async () => {
+    const advisoryMs = Date.now() - 2 * HOUR;
+    const stormPoint = { lat: 25, lon: -70 };
+    const mainUrl = 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?LAYERS=GOES-East_ABI_GeoColor&TIME=2026-11-15T10:00:00Z';
+    const fallbackUrl = 'https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?LAYERS=GOES-East_ABI_GeoColor&TIME=2026-11-15T09:50:00Z';
+    harness.gibsGeo.mockImplementation(async () => ({
+      status: 'ok',
+      archive: 'nasa-gibs',
+      items: [{
+        kind: 'geostationary',
+        archive: 'nasa-gibs',
+        source: 'GOES-East',
+        layer: 'GOES-East_ABI_GeoColor',
+        noradId: 60133,
+        cadenceMinutes: 10,
+        latest: { time: '2026-11-15T10:00:00Z', imageUrl: mainUrl, fallbacks: [{ time: '2026-11-15T09:50:00Z', imageUrl: fallbackUrl }] },
+      }],
+      failures: [],
+    }));
+
+    const result = await loadObjectImagery({
+      kind: 'geostationary',
+      point: stormPoint,
+      advisoryMs,
+      cropHalfSizeKm: 600,
+    });
+
+    expect(harness.stac).not.toHaveBeenCalled();
+    expect(harness.lookup).not.toHaveBeenCalled();
+    expect(harness.gibsGeo).toHaveBeenCalledWith(expect.objectContaining({
+      nowMs: advisoryMs,
+      box: expect.objectContaining({ north: expect.any(Number), south: expect.any(Number) }),
+    }));
+    const { box } = harness.gibsGeo.mock.calls[0]![0] as { box: { north: number; south: number } };
+    expect(box.north - box.south).toBeGreaterThan(8);
+    expect(result).toEqual({
+      latest: {
+        datetime: '2026-11-15T10:00:00Z',
+        profileId: 'geostationary',
+        sourceLabel: 'GOES-East',
+        archive: 'nasa-gibs',
+        candidates: [mainUrl, fallbackUrl],
+        candidateDatetimes: ['2026-11-15T10:00:00Z', '2026-11-15T09:50:00Z'],
+      },
+      imageSearchFailed: false,
+      nextPass: null,
+    });
+  });
+
+  it('returns no geostationary frame without network calls for polar coordinates outside full-disk view', async () => {
+    const result = await loadObjectImagery({ kind: 'geostationary', point: { lat: 85, lon: 0 }, cropHalfSizeKm: 600 });
+    expect(harness.gibsGeo).not.toHaveBeenCalled();
+    expect(harness.eumetsatGeo).not.toHaveBeenCalled();
+    expect(result).toEqual({ latest: null, imageSearchFailed: false, nextPass: null });
+  });
+
+  it('marks geostationary lookup failed when the archive errors', async () => {
+    harness.eumetsatGeo.mockImplementation(async () => ({
+      status: 'ok',
+      archive: 'eumetsat',
+      items: [],
+      failures: [{ archive: 'eumetsat', reason: 'timeout', source: 'Meteosat-12' }],
+    }));
+    const result = await loadObjectImagery({ kind: 'geostationary', point: { lat: 35, lon: 15 }, cropHalfSizeKm: 600 });
+    expect(result).toEqual({ latest: null, imageSearchFailed: true, nextPass: null });
   });
 });

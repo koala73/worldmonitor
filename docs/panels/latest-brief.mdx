@@ -13,7 +13,7 @@ Three states are rendered, depending on the reader and the composer's progress:
 
 - **Ready** — a cover-card thumbnail, the brief's greeting, the edition's thread count, and a **Read brief →** button that opens the signed magazine URL in a new tab.
 - **Composing** — a soft empty state when the composer has not yet produced the current slot. The panel auto-refreshes on the next user-visible interaction; no manual retry is needed.
-- **Locked** — a premium-upgrade overlay drawn by the base panel framework when the reader does not meet the PRO gate.
+- **Locked** — a premium-upgrade overlay drawn by the base panel framework when the reader does not meet the PRO gate. On the web, anonymous visitors are offered a free sign-up for the 7-day Pro Daily Brief trial, and eligible free accounts can start the trial from the panel.
 
 Panel id is `latest-brief`; canonical component is `src/components/LatestBriefPanel.ts`.
 
@@ -26,7 +26,7 @@ Clicking **Read brief →** opens the full magazine-style reader in a new tab. S
 
 ## Data sources
 
-The panel calls `GET /api/latest-brief` (Clerk JWT required, PRO gated). The response is either the ready payload (`issueDate`, `dateLong`, `greeting`, `threadCount`, `magazineUrl`) or a `{ status: "composing", issueDate }` stub. The signed `magazineUrl` is generated server-side — the HMAC signing secret never lives in the client bundle.
+The panel calls `GET /api/latest-brief` (Clerk JWT required, PRO gated, or an active 7-day Pro Daily Brief trial). The response is either the ready payload (`issueDate`, `dateLong`, `greeting`, `threadCount`, `magazineUrl`) or a `{ status: "composing", issueDate }` stub; both carry `trialEndsAt` during a trial, which the panel shows as a days-left badge. The signed `magazineUrl` is generated server-side — the HMAC signing secret never lives in the client bundle.
 
 The brief itself is composed by a Railway job from:
 
@@ -69,7 +69,7 @@ summarise durable event-driven intelligence.
 
 ## Tier & gating
 
-Latest Brief is **PRO**. The panel is registered with `premium: 'locked'` in `src/config/panels.ts`, so free-tier readers see the upgrade overlay and never see the brief body. Verification runs server-side in `api/latest-brief.ts` — a valid Clerk JWT and an active PRO entitlement are both required; otherwise the endpoint returns `403 pro_required`. No content is exposed over the wire for non-PRO readers.
+Latest Brief is **PRO**. The panel is registered with `premium: 'locked'` in `src/config/panels.ts`, so free-tier readers see the upgrade overlay and never see the brief body. Verification runs server-side in `api/latest-brief.ts` — a valid Clerk JWT and either an active PRO entitlement or an active 7-day Pro Daily Brief trial are required; otherwise the endpoint returns `403 pro_required` (or a retryable `503` when the trial status lookup fails). A trial unlocks only this panel; other Pro panels stay locked. No content is exposed over the wire for other non-PRO readers.
 
 ## API reference
 

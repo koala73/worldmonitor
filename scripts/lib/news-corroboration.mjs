@@ -23,7 +23,7 @@ const MAX_TITLE_CHARS = 300;
 const promptTitle = title => title.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029{}]+/g, ' ').replace(/\s+/g, ' ').trim();
 // A title too long for the prompt is never judged or recorded, rather than judged on a prefix.
 const fits = title => typeof title === 'string' && title.length > 0 && title.length <= MAX_TITLE_CHARS;
-const JUDGE_TIMEOUT_MS = 6_000;
+const JUDGE_TIMEOUT_MS = 8_000;
 export const CHECK_DEADLINE_MS = 10_000;
 
 /** One family per publisher, so twenty outlets running one wire are one source. */
@@ -62,6 +62,7 @@ export async function recordSightings(sightings, { now = Date.now(), pipeline = 
 
 export const JUDGE_SYSTEM_PROMPT = `You match news headlines that report the same single incident, for a news alerting service that counts how many publishers confirm an incident.
 The same incident means the same event: the same attack, strike, explosion, collapse, seizure or announcement, at the same place, in the same time frame.
+Both headlines must cover the same single incident. If either headline reports multiple attacks, multiple targets or places (such as "attacks hit X and Y" or "strikes X and Y"), or joins two distinct events in one headline (a roundup, comma- or semicolon-separated events, "A as B" where A and B are separate incidents, or a live blog), and the other headline reports only one of them, they are NOT the same incident — a report of one event does not corroborate the additional event.
 A different event is not the same incident, even on the same topic, place, target or actors. A second or later attack, a new strike on the same ship, a different ship or a different number of ships, a reaction, a follow-up, an earlier event, a roundup of several events and a live blog are different incidents.
 Several incidents of the same kind can happen at one place within hours.
 When one headline reports a second, third, new, another or renewed attack, a headline about the earlier attack is a different incident.
@@ -86,10 +87,25 @@ export function parseJudgeVerdict(text) {
   return typeof reply.same === 'boolean' ? reply.same : null;
 }
 
-// REWRITE_JUDGE_DIRECT_MODEL in news-alert-coverage.mjs, which the relay image
-// does not ship; tests/news-cross-wording-health.test.mjs keeps the two equal.
+// Matches REWRITE_JUDGE_MODEL / REWRITE_JUDGE_DIRECT_MODEL in
+// news-alert-coverage.mjs, which the relay image does not ship;
+// tests/news-cross-wording-health.test.mjs keeps both pairs equal. Leaving
+// OpenRouter unpinned silently drifted onto llm-chain's flash-lite default,
+// which matched two-attack roundups ("attacks hit Pasto and El Tarra as
+// Colombian president says he was targeted", 2026-12-10) to single-attack
+// stories and promoted them past the realtime bar while the Sonnet repeat
+// judge called the added attack new.
+export const JUDGE_MODEL = 'anthropic/claude-sonnet-5.5';
 export const JUDGE_DIRECT_MODEL = 'claude-sonnet-5-5';
+const JUDGE_MAX_TOKENS = 1_000;
 const VERDICT_SCHEMA = { type: 'object', properties: { same: { type: 'boolean' } }, required: ['same'], additionalProperties: false };
+const JUDGE_REQUEST = {
+  reasoning: { effort: 'low' },
+  response_format: {
+    type: 'json_schema',
+    json_schema: { name: 'corroboration_verdict', strict: true, schema: VERDICT_SCHEMA },
+  },
+};
 
 // A failed check's code, as /api/health relays it: EMBED_HTTP_402, JUDGE_TIMEOUT.
 const failureCode = (stage, err) => {
@@ -100,14 +116,15 @@ const tagged = (err, code) => Object.assign(err instanceof Error ? err : new Err
 
 // Asked on the Anthropic API when OpenRouter refuses, as the rewrite judge is:
 // on 2026-11-23 the OpenRouter account ran out of credit and its judge calls
-// returned 402. The schema holds the direct reply to bare JSON.
-async function defaultJudge(systemPrompt, userPrompt, { deadlineAt } = {}) {
+// returned 402. Both routes hold the reply to bare JSON with low reasoning.
+export async function defaultJudge(systemPrompt, userPrompt, { deadlineAt, allowedProviders = ['openrouter', 'anthropic'] } = {}) {
   const { default: chain } = await import('./llm-chain.cjs');
   const failures = [];
   const text = await chain.callLLM(systemPrompt, userPrompt, {
-    maxTokens: 20, temperature: 0, timeoutMs: JUDGE_TIMEOUT_MS, deadlineAt,
-    allowedProviders: ['openrouter', 'anthropic'],
-    modelOverrides: { anthropic: JUDGE_DIRECT_MODEL },
+    maxTokens: JUDGE_MAX_TOKENS, temperature: 0, timeoutMs: JUDGE_TIMEOUT_MS, deadlineAt,
+    allowedProviders,
+    modelOverrides: { openrouter: JUDGE_MODEL, anthropic: JUDGE_DIRECT_MODEL },
+    extraBody: JUDGE_REQUEST,
     jsonSchema: VERDICT_SCHEMA, stage: 'news-cross-wording',
     onAttempt: ({ ok, reason }) => { if (!ok) failures.push(reason); },
   });
@@ -274,10 +291,10 @@ const isCycle = c => !!c && Number.isFinite(c.at) && [c.checked, c.matched, c.fa
   && isCounts(c.errors) && (c.readErrors === undefined || isCounts(c.readErrors));
 
 /**
- * The matcher's health after one classify cycle, over the last hour of cycles
- * with this one included. Degraded when at least two checks in the hour failed
- * and they are more than half of the checks made. An hour without candidates
- * is healthy.
+ * The matcher's health after one classify cycle, with counts from the last hour.
+ * A cycle with new checks marks it degraded when at least two checks in the
+ * hour failed and they are more than half of the checks made. An idle cycle
+ * keeps the previous verdict, which defaults to healthy.
  */
 export function matcherHealth(previous, outcomes, { now = Date.now(), configured = true } = {}) {
   const cycle = { at: now, checked: 0, matched: 0, failed: 0, errors: {}, readErrors: {} };
@@ -295,7 +312,9 @@ export function matcherHealth(previous, outcomes, { now = Date.now(), configured
   const earlier = Array.isArray(previous?.cycles) ? previous.cycles.filter(isCycle) : [];
   const cycles = [...earlier.filter(c => c.at > now - MATCHER_WINDOW_MS && c.at < now), cycle];
   const sum = tally(cycles);
-  const degraded = sum.failed >= MATCHER_MIN_FAILURES && sum.failed * 2 > sum.checked;
+  const degraded = cycle.checked === 0
+    ? previous?.degraded === true
+    : sum.failed >= MATCHER_MIN_FAILURES && sum.failed * 2 > sum.checked;
   const errorCode = Object.entries(sum.errors).sort((a, b) => b[1] - a[1])[0]?.[0];
   const sourceState = !configured ? 'unavailable' : degraded ? 'degraded' : 'ok';
   return {

@@ -330,25 +330,28 @@ describe('CIMD — each vendor document completes the API-key flow', () => {
 });
 
 describe('CIMD — consent page', () => {
-  it('warns when the authorization goes to localhost', async () => {
+  it('shows the client host and loopback redirect without a localhost warning', async () => {
     const claudeCode = 'https://claude.ai/oauth/claude-code-client-metadata';
     const flow = await startFlow(claudeCode, 'http://localhost:61234/callback');
     assert.equal(flow.res.status, 200);
-    assert.match(flow.html, /class="client-warn"/);
-    assert.match(flow.html, /only to this computer/);
+    assert.match(flow.html, /via localhost/);
+    assert.match(flow.html, /client ID from claude\.ai/);
+    assert.doesNotMatch(flow.html, /class="client-warn"/);
+    assert.doesNotMatch(flow.html, /only to this computer/);
   });
 
-  it('warns for a loopback redirect even when the document also lists hosted callbacks', async () => {
-    // Any local app can send VS Code's client_id with a loopback redirect.
+  it('does not render a localhost warning for loopback or hosted callbacks on mixed documents', async () => {
     const vscode = 'https://vscode.dev/oauth/client-metadata.json';
     const loopback = await startFlow(vscode, 'http://127.0.0.1:33418/');
-    assert.match(loopback.html, /class="client-warn"/);
+    assert.match(loopback.html, /via 127\.0\.0\.1/);
+    assert.match(loopback.html, /client ID from vscode\.dev/);
+    assert.doesNotMatch(loopback.html, /class="client-warn"/);
     store.clear();
     const hosted = await startFlow(vscode, 'https://vscode.dev/redirect');
     assert.doesNotMatch(hosted.html, /class="client-warn"/);
   });
 
-  it('keeps the client host and warning on the bad-key retry page', async () => {
+  it('keeps the client host on the bad-key retry page', async () => {
     const claudeCode = 'https://claude.ai/oauth/claude-code-client-metadata';
     const flow = await startFlow(claudeCode, 'http://localhost:61234/callback');
     const res = await authorizeHandler(new Request('https://api.worldmonitor.app/oauth/authorize', {
@@ -359,7 +362,7 @@ describe('CIMD — consent page', () => {
     const html = await res.text();
     assert.match(html, /Invalid API key/);
     assert.match(html, /client ID from claude\.ai/);
-    assert.match(html, /class="client-warn"/);
+    assert.doesNotMatch(html, /class="client-warn"/);
   });
 
   it('a vendor outage at consent submit hands back a fresh session instead of ending the flow', async () => {
@@ -438,7 +441,6 @@ describe('CIMD — Pro grant path', () => {
       client_name: 'ChatGPT',
       redirect_host: 'chatgpt.com',
       client_host: 'chatgpt.com',
-      localhost_redirect: false,
       account_tier: 'paid',
       mcp_offer_eligible: false,
       is_chatgpt_surface: true,

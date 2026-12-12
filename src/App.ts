@@ -292,7 +292,10 @@ import {
   reserveD0Prompt,
   type D0PromptReservation,
 } from '@/services/onboarding-prompt';
-import { getClerkToken, isClerkAuthEnabled } from '@/services/clerk';
+import { getClerkToken, isClerkAuthEnabled, isClerkReady } from '@/services/clerk';
+import { getLastViewedCountry } from '@/services/soft-wall';
+import { followBeatWithRetry, followCountryWithRetry } from '@/app/soft-wall-controller';
+import type { BeatId } from '../shared/beats';
 
 // App already statically loads clerk.ts and widget-store.ts; register them with
 // runtime.ts so enrichInitForPremium never needs a dynamic import() once the
@@ -361,6 +364,7 @@ export class App {
       return { isPending: session.isPending, userId: session.user?.id ?? null };
     },
     canSignIn: () => isClerkAuthEnabled(),
+    isSignInReady: () => isClerkReady(),
     openAccount: () => this.state.unifiedSettings?.open('account'),
     openSettings: () => this.state.unifiedSettings?.open(),
     openSignIn: () => this.state.authModal?.open(),
@@ -372,6 +376,7 @@ export class App {
       const session = getAuthState();
       return { isPending: session.isPending, userId: session.user?.id ?? null };
     },
+    isSignInReady: () => isClerkReady(),
     openSignIn: () => this.state.authModal?.open(),
     openTrialConfirm: (userId) => {
       void this.openDigestTrialConfirm(userId);
@@ -381,7 +386,14 @@ export class App {
   private disposeDigestTrialOverlay: (() => void) | null = null;
   private digestTrialD0Reservation: D0PromptReservation | null = null;
 
-  private async openDigestTrialConfirm(userId: string): Promise<void> {
+  private async openDigestTrialConfirm(
+    userId: string,
+    countryCode?: string,
+    source: 's0' | 'soft_wall' = 's0',
+    beatId?: BeatId,
+  ): Promise<void> {
+    const reservation = this.digestTrialD0Reservation ?? reserveD0Prompt();
+    this.digestTrialD0Reservation = reservation;
     if (this.state.isDestroyed || getAuthState().user?.id !== userId) {
       this.digestTrialD0Reservation?.release();
       this.digestTrialD0Reservation = null;
@@ -392,7 +404,7 @@ export class App {
       ({ mountSignupLifecycleOverlay } = await import('@/components/SignupLifecycleOverlay'));
     } catch (err) {
       console.warn('[signup-lifecycle] failed to load trial confirmation overlay', err);
-      this.digestTrialIntent.restore();
+      if (source === 's0') this.digestTrialIntent.restore();
       this.digestTrialD0Reservation?.release();
       this.digestTrialD0Reservation = null;
       return;
@@ -406,11 +418,19 @@ export class App {
     }
     const emailVerified = getAuthState().user?.emailVerified === true;
     const overlay = mountSignupLifecycleOverlay({
-      mode: 's0-confirm',
+      mode: source === 'soft_wall' ? 'soft-wall-confirm' : 's0-confirm',
       emailVerified,
+      recentCountryCode: beatId ? null : (countryCode ?? getLastViewedCountry()?.code ?? null),
+      recentBeatId: beatId ?? null,
       notice,
       deps: {
-        startTrial: (source) => startDigestTrialForUser(userId, source),
+        startTrial: (trialSource) => startDigestTrialForUser(userId, trialSource),
+        followCountry: (code) => followCountryWithRetry(userId, code, {
+          isStillActive: () => !this.state.isDestroyed && getAuthState().user?.id === userId,
+        }),
+        followBeat: (id) => followBeatWithRetry(userId, id, {
+          isStillActive: () => !this.state.isDestroyed && getAuthState().user?.id === userId,
+        }),
         openNotificationsSettings: () => this.state.unifiedSettings?.open('notifications'),
       },
     });
@@ -934,6 +954,9 @@ export class App {
     }
     if (shouldPrime('x-intel')) {
       primeTask('x-intel', () => this.dataLoader.loadXIntel());
+    }
+    if (shouldPrime('ukraine-sirens')) {
+      primeTask('ukraine-sirens', () => this.dataLoader.loadUkraineAlerts());
     }
     if (shouldPrime('gulf-economies')) {
       const panel = this.state.panels['gulf-economies'] as GulfEconomiesPanel | undefined;
@@ -1904,6 +1927,8 @@ export class App {
       updateMonitorResults: () => this.dataLoader.updateMonitorResults(),
       loadSecurityAdvisories: () => this.dataLoader.loadSecurityAdvisories(),
       loadTelegramIntel: () => this.dataLoader.loadTelegramIntel(),
+      loadUkraineAlerts: () => this.dataLoader.loadUkraineAlerts(),
+      stopUkraineAlerts: () => this.dataLoader.stopUkraineAlerts(),
       applyMapLayerChange: (layer, enabled, source) => this.eventHandlers.applyMapLayerChange(layer, enabled, source),
       setPanelEnabled: (panelId, enabled) => this.eventHandlers.setPanelEnabledById(panelId, enabled),
       syncUrlState: () => this.eventHandlers.syncUrlStateIfStarted(),
@@ -1926,6 +1951,7 @@ export class App {
       stopLayerActivity: (layer) => this.dataLoader.stopLayerActivity(layer),
       mountLiveNewsIfReady: () => this.panelLayout.mountLiveNewsIfReady(),
       focusStorageFacility: (facilityId) => this.panelLayout.focusStorageFacility(facilityId),
+      focusSupplyChainChokepoint: (chokepointId) => this.panelLayout.focusSupplyChainChokepoint(chokepointId),
       openInvestigation: (investigationId, options) => this.panelLayout.openInvestigationWarRoom(investigationId, options),
       exitInvestigationOverlay: () => this.panelLayout.exitInvestigationOverlay(),
       promoteInvestigationOverlayToPinned: (pinnedInvestigationId) => this.panelLayout.promoteInvestigationOverlayToPinned(pinnedInvestigationId),
@@ -1942,6 +1968,9 @@ export class App {
         void this.countryIntel.openCountryBriefByCode(code, resolvedName).catch((err) => {
           console.error('[CountryBrief] Failed to open country brief:', err);
         });
+      },
+      openDigestTrialConfirm: (userId, countryCode, source, beatId) => {
+        void this.openDigestTrialConfirm(userId, countryCode, source, beatId);
       },
       updateFlightSource: (adsb, military) => this.updateFlightSourceIfReady(adsb, military),
       isFreeTierFallbackActive: () => this.freeTierGate.authSettleDeadlineExceeded,
@@ -4248,6 +4277,13 @@ export class App {
       (signal) => this.dataLoader.loadUkmtoIncidents(signal),
       60_000,
       () => (SITE_VARIANT === 'full' && this.state.mapLayers.ais) || this.state.panelSettings['ukmto-incidents']?.enabled === true,
+    );
+
+    this.refreshScheduler.scheduleRefresh(
+      'cyberIncidents',
+      (signal) => this.dataLoader.loadCyberIncidents(signal),
+      REFRESH_INTERVALS.cyberIncidents,
+      () => this.state.mapLayers.cyberIncidents === true,
     );
 
     this.refreshScheduler.scheduleRefresh(

@@ -40,15 +40,44 @@ describe('official SEMA table JSON', () => {
       const result = await ingest({ data: [{ ...fixture.data[0], [key]: 1234567 }] });
       assert.equal(result.error, null);
     }
-    for (const key of Object.keys(fieldMap).filter(k => !['Item Number', 'Ship IMO number'].includes(k))) {
+    for (const key of Object.keys(fieldMap).filter(k => !['Item Number', 'Ship IMO number', 'Schedule'].includes(k))) {
       const result = await ingest({ data: [{ ...fixture.data[0], [key]: 1 }] });
       assert.ok(result.error, key);
     }
   });
 
+  it('reads a numeric Schedule as the same schedule string (live export since 2026-12-10)', async () => {
+    // Canada began emitting `"Schedule": 1.1` (733 Russia rows) and `2` / `3`
+    // as JSON numbers. They must yield the records the string form yields, so
+    // record ids such as sema-ca:russia:1-1:731 stay stable across the change.
+    for (const [index, numeric, text] of [[2, 1.1, '1.1'], [8, 1.1, '1.1'], [0, 2, '2'], [1, 3, '3']]) {
+      const asNumber = structuredClone(fixture);
+      const asText = structuredClone(fixture);
+      asNumber.data[index].Schedule = numeric;
+      asText.data[index].Schedule = text;
+      const result = await ingest(asNumber);
+      assert.equal(result.error, null, `${index}: ${numeric}`);
+      assert.deepEqual(result.records, (await ingest(asText)).records);
+    }
+    const live = structuredClone(fixture);
+    live.data[2].Schedule = 1.1;
+    assert.equal((await ingest(live)).records[2].id, 'sema-ca:russia:1-1:731');
+    for (const bad of [0, -1, 1e21]) {
+      const data = structuredClone(fixture);
+      data.data[2].Schedule = bad;
+      const result = await ingest(data);
+      assert.equal(result.error, 'SEMA_INVALID_RECORD', String(bad));
+      assert.deepEqual(result.records, []);
+    }
+  });
+
   it('rejects every missing or non-string named field without partial records', async () => {
     for (const key of Object.keys(fixture.data[0])) {
-      for (const value of [undefined, null, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, [], {}]) {
+      // A positive decimal Schedule is a schedule number, covered above.
+      const values = key === 'Schedule'
+        ? [undefined, null, -1, [], {}]
+        : [undefined, null, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, [], {}];
+      for (const value of values) {
         const data = structuredClone(fixture);
         data.data[1][key] = value;
         const result = await ingest(data);

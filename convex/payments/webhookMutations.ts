@@ -753,7 +753,7 @@ export const attributeUnattributedPayment = internalMutation({
     } else if (requiresAccess) {
       const productId = typeof data?.product_id === "string" ? data.product_id : record.dodoProductId;
       if (subscription && productId && (subscription.dodoProductId !== productId
-        || subscription.planKey !== await resolvePlanKey(ctx, productId))) {
+        || subscription.planKey !== await resolvePlanKey(ctx, productId, subscription.planKey))) {
         throw new Error("[webhook] Subscription does not match the purchased product; repair fulfillment before resolving this incident.");
       }
       const entitlement = await ctx.db.query("entitlements")

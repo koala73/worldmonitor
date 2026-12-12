@@ -57,12 +57,36 @@ function formatFlow(cp: ChokepointInfo): string {
 
 export class ChokepointStripPanel extends Panel {
   private data: GetChokepointStatusResponse | null = null;
+  private focusedChipId: string | null = null;
 
   constructor() {
     super({
       id: 'chokepoint-strip',
       title: t('components.chokepointStrip.title'),
       infoTooltip: t('components.chokepointStrip.infoTooltip'),
+    });
+    // A re-render replaces the chips, which drops a keyboard user's focus to <body>.
+    // Remember the focused chip so render() can put focus back on its replacement.
+    this.content.addEventListener('focusin', (e) => {
+      this.focusedChipId = (e.target as HTMLElement).closest<HTMLButtonElement>('button.cp-chip[data-cp]')?.dataset.cp ?? null;
+    });
+    this.content.addEventListener('focusout', (e) => {
+      const next = e.relatedTarget as Node | null;
+      if (next && this.content.contains(next)) return;
+      const left = e.target as Node;
+      // An engine that fires focusout while removing the chip must not forget it: only a chip
+      // still in the document lost focus because the reader moved on.
+      queueMicrotask(() => {
+        if (left.isConnected) this.focusedChipId = null;
+      });
+    });
+    this.content.addEventListener('click', (e) => {
+      const chip = (e.target as HTMLElement).closest<HTMLButtonElement>('button.cp-chip[data-cp]');
+      const chokepointId = chip?.dataset.cp;
+      if (!chokepointId) return;
+      window.dispatchEvent(new CustomEvent('wm:open-supply-chain-chokepoint', {
+        detail: { chokepointId },
+      }));
     });
   }
 
@@ -108,17 +132,24 @@ export class ChokepointStripPanel extends Panel {
       const color = chokepointStatusColor(cp.status);
       const short = shortName(cp.id) || cp.name;
       const flow = formatFlow(cp);
-      const warnings = cp.navigationalWarningsAvailable === true && cp.activeWarnings > 0
+      const statusLabel = cp.status || t('components.chokepointStrip.unknown');
+      const hasWarnings = cp.navigationalWarningsAvailable === true && cp.activeWarnings > 0;
+      const warnings = hasWarnings
         ? safeHtml`<span class="cp-chip-warn">${cp.activeWarnings}</span>`
         : safeHtml``;
+      const warningsAria = hasWarnings ? `, ${cp.activeWarnings} ${t('components.supplyChain.warnings')}` : '';
+      const labelName = cp.name.toLowerCase().includes(short.toLowerCase())
+        ? cp.name
+        : `${short} (${cp.name})`;
+      const ariaLabel = `${labelName}, ${statusLabel}, ${flow}${warningsAria}`;
       return safeHtml`
-        <div class="cp-chip" data-cp="${cp.id}" title="${cp.name} - ${cp.status || t('components.chokepointStrip.unknown')}">
-          <div class="cp-chip-dot" style="background:${color}"></div>
-          <div class="cp-chip-body">
-            <div class="cp-chip-name">${short}${warnings}</div>
-            <div class="cp-chip-flow">${flow}</div>
-          </div>
-        </div>`;
+        <button type="button" class="cp-chip" data-cp="${cp.id}" data-focus-key="cp-chip:${cp.id}" aria-label="${ariaLabel}" title="${cp.name} - ${statusLabel}">
+          <span class="cp-chip-dot" style="background:${color}" aria-hidden="true"></span>
+          <span class="cp-chip-body">
+            <span class="cp-chip-name">${short}${warnings}</span>
+            <span class="cp-chip-flow">${flow}</span>
+          </span>
+        </button>`;
     }));
     const coverageText = chokepointCoverageWarning(this.data);
     const coverageWarning = coverageText
@@ -156,8 +187,20 @@ export class ChokepointStripPanel extends Panel {
           border: 1px solid var(--overlay-medium);
           border-radius: var(--radius-sm);
           min-width: 120px;
+          font: inherit;
           font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
-          cursor: default;
+          color: inherit;
+          text-align: left;
+          cursor: pointer;
+          transition: background 0.15s, border-color 0.15s;
+        }
+        .cp-chip:hover {
+          background: var(--overlay-medium);
+          border-color: var(--border-strong, var(--text-dim));
+        }
+        .cp-chip:focus-visible {
+          outline: 2px solid var(--accent, var(--semantic-info));
+          outline-offset: 2px;
         }
         .cp-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; }
         .cp-chip-body { display: flex; flex-direction: column; line-height: 1.2; }
@@ -165,6 +208,19 @@ export class ChokepointStripPanel extends Panel {
         .cp-chip-warn { background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);color:var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 80%, white));border:1px solid color-mix(in srgb, var(--semantic-critical) var(--tint-line), transparent);border-radius:var(--radius-sm);padding:0 5px;font-size:calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));font-weight:var(--fw-strong); }
         .cp-chip-flow { color: var(--text-dim); font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1)); }
       </style>
-    `);
+    `, () => this.restoreChipFocus());
+  }
+
+  private restoreChipFocus(): void {
+    const id = this.focusedChipId;
+    if (!id) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    for (const chip of this.content.querySelectorAll<HTMLButtonElement>('button.cp-chip[data-cp]')) {
+      if (chip.dataset.cp === id) {
+        chip.focus({ preventScroll: true });
+        return;
+      }
+    }
   }
 }

@@ -143,6 +143,7 @@
     "populationExposure": "Population Exposure",
     "securityAdvisories": "Security Advisories",
     "orefSirens": "Israel Sirens",
+    "ukraineSirens": "Ukraine Sirens",
     "telegramIntel": "Telegram Intel",
     "xIntel": "X News Accounts",
     "startups": "Startups & venture capital",
@@ -275,6 +276,8 @@
     "features": {
       "orefSirens1": "Real-time Israel missile & rocket alerts",
       "orefSirens2": "Siren zone mapping with threat classification",
+      "ukraineSirens1": "Real-time per-oblast Ukrainian air-raid alerts",
+      "ukraineSirens2": "DST-aware Kyiv feed with staleness & frozen-upstream guards",
       "xIntel1": "Curated X news accounts",
       "xIntel2": "API-fresh posts and permalinks"
     }
@@ -689,7 +692,7 @@
       "title": "Intelligence Findings"
     },
     "internetDisruptions": {
-      "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: BGP-detected connectivity failures by country</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>"
+      "infoTooltip": "<strong>Internet Disruptions</strong> Real-time internet outages, DDoS attacks, and traffic anomalies from global network monitoring:<ul><li><strong>Outages</strong>: Cloudflare Radar outage reports by country, compared with IODA reachability measurements when IODA data is available</li><li><strong>DDoS</strong>: Volumetric attack reports by protocol and vector</li><li><strong>Anomalies</strong>: Unusual traffic patterns from Cloudflare Radar</li></ul>"
     },
     "investments": {
       "infoTooltip": "Database of Saudi Arabia and UAE foreign direct investments in global critical infrastructure. Click a row to fly to the investment on the map."
@@ -729,6 +732,9 @@
     },
     "orefSirens": {
       "infoTooltip": "<strong>Israel Sirens</strong><br>Real-time rocket and missile siren alerts from Israel Home Front Command.<br><br>Data is polled every 10 seconds. A pulsing red indicator means active sirens are sounding."
+    },
+    "ukraineSirens": {
+      "infoTooltip": "<strong>Ukraine Sirens</strong><br>Per-oblast Ukrainian air-raid alerts via Ubilling Aerial Alerts, polled every 15 seconds.<br><br>Excludes continuous 2022 standing alerts (Luhansk oblast, Sevastopol, Crimea) and holds cleared alerts for 90 seconds to prevent flickering."
     },
     "pizzint": {
       "title": "Pentagon Pizza Index"
@@ -919,11 +925,6 @@
   "popups": {
     "cyberThreat": {
       "title": "CYBER THREAT"
-    },
-    "datacenter": {
-      "cluster": {
-        "title": "{{count}} Data Centers"
-      }
     },
     "gpsJamming": {
       "title": "Satellite navigation interference"

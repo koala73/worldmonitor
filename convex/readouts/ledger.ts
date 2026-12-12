@@ -14,6 +14,7 @@ import {
   readoutVerdictValidator,
   storedEmailPayloadValidator,
 } from "./types";
+import { filterShadowCohortBrierRecords, findShadowCohortStart } from "../../shared/investigation-domain";
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -754,6 +755,8 @@ export interface InvestigationsConvexSnapshot {
     avgBrierScore: number | null;
     avgBaselineBrierScore: number | null;
     brierDelta: number | null;
+    /** First recalibrated investigation (#11556 cohort reset); SC2 counts only forecasts made since. */
+    cohortStartedAt: number | null;
     earliestResolvedAt: number | null;
     latestResolvedAt: number | null;
     truncated: boolean;
@@ -838,7 +841,11 @@ export const collectInvestigationsShadowSnapshot = internalQuery({
     let baselineSum = 0;
     let earliestResolvedAt: number | null = null;
     let latestResolvedAt: number | null = null;
-    for (const b of briers) {
+    // SC2 and its day count cover only the recalibrated cohort: a forecast made
+    // before the first recalibrated investigation never counts, even when it
+    // resolves later. SC1 above still covers every promoted shadow row.
+    const cohortStartedAt = findShadowCohortStart(investigations);
+    for (const b of filterShadowCohortBrierRecords(briers, investigations, cohortStartedAt)) {
       if (!b.isShadow) continue;
       shadowCount++;
       brierSum += b.brierScore;
@@ -858,7 +865,7 @@ export const collectInvestigationsShadowSnapshot = internalQuery({
         ? avgBrierScore - avgBaselineBrierScore
         : null;
 
-    const anchorMs = earliestShadowEnteredAt ?? earliestResolvedAt;
+    const anchorMs = cohortStartedAt;
     const shadowDaysElapsed =
       anchorMs !== null && now >= anchorMs ? Math.floor((now - anchorMs) / DAY_MS) : 0;
 
@@ -897,6 +904,7 @@ export const collectInvestigationsShadowSnapshot = internalQuery({
         avgBrierScore,
         avgBaselineBrierScore,
         brierDelta,
+        cohortStartedAt,
         earliestResolvedAt,
         latestResolvedAt,
         truncated: brierTruncated,
@@ -1024,6 +1032,85 @@ export const collectActivePayingSubscribersCount = internalQuery({
       asOfMs: now,
       activePayingCount: bestByUser.size,
       byPlanKey,
+      truncated,
+    };
+  },
+});
+
+const DIGEST_TRIALS_WINDOW_CAP = 5_000;
+
+export interface DigestTrialsSourceCounts {
+  d0: number;
+  s0: number;
+  soft_wall: number;
+  settings: number;
+}
+
+export interface DigestTrialsDailyRow {
+  day: string;
+  total: number;
+  bySource: DigestTrialsSourceCounts;
+}
+
+export interface DigestTrialsWindowSummary {
+  windowStartMs: number;
+  windowEndMs: number;
+  totalTrials: number;
+  bySource: DigestTrialsSourceCounts;
+  days: DigestTrialsDailyRow[];
+  truncated: boolean;
+}
+
+/**
+ * Bounded zero-PII daily count of new digest trials started in `[startMs, endMs)`
+ * using `digestTrials.by_startedAt`, broken down by UTC day and activation source
+ * (`d0` Day-0 signup modal, `s0` onboarding email, `soft_wall` post-follow toast, `settings`).
+ */
+export const collectDigestTrialsDailyWindow = internalQuery({
+  args: {
+    startMs: v.number(),
+    endMs: v.number(),
+  },
+  handler: async (ctx, args): Promise<DigestTrialsWindowSummary> => {
+    const rows = await ctx.db
+      .query("digestTrials")
+      .withIndex("by_startedAt", (q) =>
+        q.gte("startedAt", args.startMs).lt("startedAt", args.endMs),
+      )
+      .take(DIGEST_TRIALS_WINDOW_CAP + 1);
+    const truncated = rows.length > DIGEST_TRIALS_WINDOW_CAP;
+    const bounded = rows.slice(0, DIGEST_TRIALS_WINDOW_CAP);
+
+    const bySource: DigestTrialsSourceCounts = { d0: 0, s0: 0, soft_wall: 0, settings: 0 };
+    const byDay = new Map<string, DigestTrialsDailyRow>();
+
+    for (const row of bounded) {
+      const day = new Date(row.startedAt).toISOString().slice(0, 10);
+      let entry = byDay.get(day);
+      if (!entry) {
+        entry = { day, total: 0, bySource: { d0: 0, s0: 0, soft_wall: 0, settings: 0 } };
+        byDay.set(day, entry);
+      }
+      entry.total += 1;
+      if (
+        row.source === "d0" ||
+        row.source === "s0" ||
+        row.source === "soft_wall" ||
+        row.source === "settings"
+      ) {
+        entry.bySource[row.source] += 1;
+        bySource[row.source] += 1;
+      }
+    }
+
+    const days = [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+
+    return {
+      windowStartMs: args.startMs,
+      windowEndMs: args.endMs,
+      totalTrials: bounded.length,
+      bySource,
+      days,
       truncated,
     };
   },

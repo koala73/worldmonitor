@@ -23,6 +23,7 @@ import { runScenario, getScenarioStatus } from '@/services/scenario';
 import { setTrustedHtml, trustedHtml } from '@/utils/dom-utils';
 import { bindActivationKeys } from '@/utils/activation';
 import { ISO2_TO_ISO3 } from '@/utils/country-codes';
+import { captureQueuedOpenRequest, isQueuedOpenStale, type QueuedOpenRequest } from '@/utils/queued-open';
 import COUNTRY_PORT_CLUSTERS from '../../scripts/shared/country-port-clusters.json';
 import { semanticText } from '@/utils/theme-colors';
 
@@ -64,12 +65,28 @@ function hasPublishedTransitCount(ts?: { todayTotal?: number; todayCountsAvailab
   return ts.todayCountsAvailable ?? ((ts.todayTotal ?? 0) > 0);
 }
 
-function observedAsOf(isoDate: string | null | undefined): string {
+function formatCalendarDate(isoDate: string | null | undefined): string {
   if (!isoDate) return '';
   const observed = new Date(`${isoDate}T00:00:00Z`);
   if (Number.isNaN(observed.getTime()) || observed.toISOString().slice(0, 10) !== isoDate) return '';
   const year = observed.getUTCFullYear() === new Date().getUTCFullYear() ? undefined : 'numeric';
-  const date = observed.toLocaleDateString(getLocale(), { year, month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return observed.toLocaleDateString(getLocale(), { year, month: 'short', day: 'numeric', timeZone: 'UTC' });
+}
+
+function formatSnapshotTimestamp(raw: string | number | null | undefined): string {
+  if (raw == null || raw === '') return '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return '';
+  const year = d.getUTCFullYear() === new Date().getUTCFullYear() ? undefined : 'numeric';
+  const date = d.toLocaleDateString(getLocale(), { year, month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${date}, ${hh}:${mm} UTC`;
+}
+
+function observedAsOf(isoDate: string | null | undefined): string {
+  const date = formatCalendarDate(isoDate);
+  if (!date) return '';
   return ` <span class="sc-observed-date" style="opacity:0.7">${escapeHtml(t('components.supplyChain.asOf', { date }))}</span>`;
 }
 
@@ -83,6 +100,12 @@ export class SupplyChainPanel extends Panel {
   private activeTab: TabId = 'chokepoints';
   private expandedChokepoint: string | null = null;
   private pendingFocusChokepoint: string | null = null;
+  private pendingScrollChokepoint: string | null = null;
+  /**
+   * An open requested before chokepoint cards exist. When data lands, focus and scroll
+   * move to the card only while the reader is still waiting (see isQueuedOpenStale).
+   */
+  private queuedOpen: QueuedOpenRequest | null = null;
   private transitChart = new TransitChart();
   private chartObserver: MutationObserver | null = null;
   private chartMountTimer: ReturnType<typeof setTimeout> | null = null;
@@ -151,6 +174,9 @@ export class SupplyChainPanel extends Panel {
         const tabId = tab.dataset.tab as TabId;
         if (tabId !== this.activeTab) {
           this.clearTransitChart();
+          this.pendingScrollChokepoint = null;
+          this.pendingFocusChokepoint = null;
+          this.queuedOpen = null;
           this.activeTab = tabId;
           this.render();
         }
@@ -169,6 +195,8 @@ export class SupplyChainPanel extends Panel {
         if (!newId) this.clearTransitChart();
         this.expandedChokepoint = newId;
         this.pendingFocusChokepoint = card.dataset.cpId ?? null;
+        this.pendingScrollChokepoint = null;
+        this.queuedOpen = null;
         this.render();
       }
     });
@@ -202,14 +230,73 @@ export class SupplyChainPanel extends Panel {
     this.renderFromUser();
   }
 
-  private restoreChokepointHeaderFocus(): void {
-    const name = this.pendingFocusChokepoint;
-    this.pendingFocusChokepoint = null;
-    if (!name) return;
+  private resolveChokepointId(target: string): string {
+    const cps = this.chokepointData?.chokepoints;
+    if (!cps?.length) return target;
+    const byId = cps.find((cp) => cp.id === target);
+    if (byId) return byId.id;
+    const byName = cps.find((cp) => cp.name === target);
+    return byName ? byName.id : target;
+  }
+
+  /**
+   * Expand a chokepoint card. `request` is the user action that asked for it; pass it
+   * when the open was delivered late (after a deferred mount) so focus and scroll are
+   * judged against the original action, not the moment of delivery.
+   */
+  public openChokepoint(chokepointId: string, request: QueuedOpenRequest = captureQueuedOpenRequest()): void {
+    const target = chokepointId.trim();
+    if (!target) return;
+    const resolved = this.resolveChokepointId(target);
+    this.activeTab = 'chokepoints';
+    this.expandedChokepoint = resolved;
+    this.pendingFocusChokepoint = resolved;
+    this.pendingScrollChokepoint = resolved;
+    this.queuedOpen = request;
+    this.renderFromUser();
+  }
+
+  /**
+   * Settle a queued open once cards are rendered: keep its focus and scroll only while the
+   * reader is still waiting for it, so a late or retried load never moves focus away from
+   * whatever the reader has gone on to do. The card stays expanded either way.
+   */
+  private settleQueuedOpen(): void {
+    const queued = this.queuedOpen;
+    if (!queued) return;
+    if (!this.content.querySelector('.trade-restriction-card')) return;
+    this.queuedOpen = null;
+    if (isQueuedOpenStale(queued, this.element)) {
+      this.pendingFocusChokepoint = null;
+      this.pendingScrollChokepoint = null;
+    }
+  }
+
+  private scrollPendingChokepointIntoView(): void {
+    const id = this.pendingScrollChokepoint;
+    if (!id) return;
     const cards = this.content.querySelectorAll<HTMLElement>('.trade-restriction-card');
+    if (!cards.length) return;
+    // Like the queued focus, a scroll is settled by the first render with cards: a card that
+    // appears in some later refresh must not scroll the panel long after the request.
+    this.pendingScrollChokepoint = null;
     for (const card of cards) {
-      if (card.dataset.cpId === name) {
-        card.querySelector<HTMLElement>('.trade-restriction-header')?.focus();
+      if (card.dataset.cpId === id) {
+        card.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
+    }
+  }
+
+  private restoreChokepointHeaderFocus(): void {
+    const id = this.pendingFocusChokepoint;
+    if (!id) return;
+    const cards = this.content.querySelectorAll<HTMLElement>('.trade-restriction-card');
+    if (!cards.length) return;
+    this.pendingFocusChokepoint = null;
+    for (const card of cards) {
+      if (card.dataset.cpId === id) {
+        card.querySelector<HTMLElement>('.trade-restriction-header')?.focus({ preventScroll: true });
         return;
       }
     }
@@ -238,6 +325,15 @@ export class SupplyChainPanel extends Panel {
 
   public updateChokepointStatus(data: GetChokepointStatusResponse): void {
     this.chokepointData = data;
+    if (this.expandedChokepoint) {
+      this.expandedChokepoint = this.resolveChokepointId(this.expandedChokepoint);
+    }
+    if (this.pendingFocusChokepoint) {
+      this.pendingFocusChokepoint = this.resolveChokepointId(this.pendingFocusChokepoint);
+    }
+    if (this.pendingScrollChokepoint) {
+      this.pendingScrollChokepoint = this.resolveChokepointId(this.pendingScrollChokepoint);
+    }
     this.render();
   }
 
@@ -340,6 +436,8 @@ export class SupplyChainPanel extends Panel {
       <div class="economic-content">${contentHtml}</div>
     `, 'legacy Panel.setContent() migration');
     const afterUpdate = (): void => {
+      this.settleQueuedOpen();
+      this.scrollPendingChokepointIntoView();
       this.restoreChokepointHeaderFocus();
       for (const trigger of this.content.querySelectorAll<HTMLElement>('.sc-scenario-trigger')) {
         const controls = this.scenarioControls.get(trigger.dataset.scenarioId!);
@@ -367,11 +465,13 @@ export class SupplyChainPanel extends Panel {
     }
 
     if (this.activeTab === 'chokepoints' && this.expandedChokepoint) {
-      const expandedCpName = this.expandedChokepoint;
-      const cp = this.chokepointData?.chokepoints?.find(c => c.name === expandedCpName);
+      const expandedCpId = this.expandedChokepoint;
+      const cp = this.chokepointData?.chokepoints?.find(c => c.id === expandedCpId);
+
+      const findChartEl = (targetId: string): HTMLElement | null => this.findByDataset('chartCpId', targetId);
 
       const mountTransitChart = (): boolean => {
-        const el = this.content.querySelector(`[data-chart-cp="${expandedCpName}"]`) as HTMLElement | null;
+        const el = findChartEl(expandedCpId);
         if (!el) return false;
         const cpId = cp?.id ?? '';
         if (!cpId) { el.textContent = t('components.supplyChain.historyUnavailable') || 'History unavailable'; return true; }
@@ -396,7 +496,7 @@ export class SupplyChainPanel extends Panel {
         void fetchChokepointHistory(cpId).then(resp => {
           this.historyInflight.delete(cpId);
           // Still mounted? Re-query — DOM may have re-rendered since fetch started.
-          const liveEl = this.content.querySelector(`[data-chart-cp-id="${cpId}"]`) as HTMLElement | null;
+          const liveEl = findChartEl(cpId);
           if (!liveEl) return;
           if (resp.history.length) {
             this.historyCache.set(cpId, resp.history);
@@ -410,14 +510,14 @@ export class SupplyChainPanel extends Panel {
           }
         }).catch(() => {
           this.historyInflight.delete(cpId);
-          const liveEl = this.content.querySelector(`[data-chart-cp-id="${cpId}"]`) as HTMLElement | null;
+          const liveEl = findChartEl(cpId);
           if (liveEl) liveEl.textContent = t('components.supplyChain.historyUnavailable') || 'History unavailable';
         });
         return true;
       };
 
       const mountBypassOptions = (): boolean => {
-        const bypassEl = this.content.querySelector(`[data-bypass-cp="${cp?.id ?? ''}"]`) as HTMLElement | null;
+        const bypassEl = this.findByDataset('bypassCp', cp?.id ?? '');
         if (!bypassEl) return false;
         this.renderBypassSection(bypassEl, cp?.id ?? '');
         return true;
@@ -522,6 +622,78 @@ export class SupplyChainPanel extends Panel {
     });
   }
 
+  /** First content element whose `data-*` value equals `value`, compared as data, not as a selector. */
+  private findByDataset(key: 'chartCpId' | 'bypassCp', value: string): HTMLElement | null {
+    const attr = key === 'chartCpId' ? 'data-chart-cp-id' : 'data-bypass-cp';
+    for (const candidate of this.content.querySelectorAll<HTMLElement>(`[${attr}]`)) {
+      if (candidate.dataset[key] === value) return candidate;
+    }
+    return null;
+  }
+
+  private renderExpandedFacts(cp: GetChokepointStatusResponse['chokepoints'][number]): string {
+    const ts = cp.transitSummary;
+    const fe = cp.flowEstimate;
+    const snapshotDate = formatSnapshotTimestamp(this.chokepointData?.fetchedAt);
+    const transitDate = ts?.dataAvailable !== false ? formatCalendarDate(ts?.officialLatestDate) : '';
+    const flowDate = fe ? formatCalendarDate(fe.latestDate) : '';
+
+    const hazardName = fe?.hazardAlertLevel && fe?.hazardAlertName ? fe.hazardAlertName : '';
+    const warningParts: string[] = [];
+    if (hazardName) warningParts.push(hazardName);
+    if (cp.navigationalWarningsAvailable === true) {
+      warningParts.push(`${cp.activeWarnings} ${t('components.supplyChain.warnings')}`);
+    } else if (!hazardName) {
+      warningParts.push(t('components.supplyChain.warningsUnavailable'));
+    }
+    const warningValue = snapshotDate
+      ? `${warningParts.join(' · ')} (${t('components.supplyChain.asOf', { date: snapshotDate })})`
+      : warningParts.join(' · ');
+
+    const trafficParts: string[] = [];
+    if (hasPublishedTransitCount(ts)) {
+      trafficParts.push(`${ts!.todayTotal} ${t('components.supplyChain.vessels')}`);
+    } else if (transitDate) {
+      trafficParts.push(`${ts!.officialLatestTotal} ${t('components.supplyChain.vessels')} (${transitDate})`);
+    } else {
+      trafficParts.push(t('components.supplyChain.transitCountUnavailable'));
+    }
+    if (ts && ts.baselineAvgDaily > 0 && ts.baselineFrom) {
+      const baseline = String(Math.round(ts.baselineAvgDaily));
+      if (ts.officialAvg7d != null && Number.isFinite(ts.officialAvg7d)) {
+        trafficParts.push(t('components.supplyChain.avg7dVsBaseline', { avg: String(Math.round(ts.officialAvg7d)), baseline }));
+      } else {
+        trafficParts.push(t('components.supplyChain.baselinePerDay', { baseline }));
+      }
+    }
+    if (fe) {
+      trafficParts.push(t('components.supplyChain.flowVsNormal', {
+        current: String(fe.currentMbd),
+        pct: String(Math.round(fe.flowRatio * 100)),
+        baseline: String(fe.baselineMbd),
+      }));
+    }
+    const trafficValue = trafficParts.join(' · ');
+
+    const coverageParts: string[] = [];
+    if (transitDate) coverageParts.push(t('components.supplyChain.coverageTransits', { date: transitDate }));
+    if (flowDate) coverageParts.push(t('components.supplyChain.coverageFlow', { date: flowDate }));
+    if (snapshotDate) coverageParts.push(t('components.supplyChain.coverageStatus', { date: snapshotDate }));
+    const partial = ts?.dataAvailable === false
+      || cp.navigationalWarningsAvailable === false
+      || cp.aisSnapshotAvailable === false;
+    let coverageValue = coverageParts.length
+      ? coverageParts.join(' · ')
+      : t('components.supplyChain.coverageTimeUnavailable');
+    if (partial) coverageValue += ` (${t('components.supplyChain.partialCoverage')})`;
+
+    return `<dl class="sc-expanded-facts">
+      <div class="sc-expanded-fact" data-sc-fact="warning"><dt>${escapeHtml(t('components.supplyChain.factWarning'))}</dt><dd>${escapeHtml(warningValue)}</dd></div>
+      <div class="sc-expanded-fact" data-sc-fact="traffic"><dt>${escapeHtml(t('components.supplyChain.factTraffic'))}</dt><dd>${escapeHtml(trafficValue)}</dd></div>
+      <div class="sc-expanded-fact" data-sc-fact="coverage"><dt>${escapeHtml(t('components.supplyChain.factCoverage'))}</dt><dd>${escapeHtml(coverageValue)}</dd></div>
+    </dl>`;
+  }
+
   private renderChokepoints(): string {
     if (!this.chokepointData || !this.chokepointData.chokepoints?.length) {
       return `<div class="economic-empty">${t('components.supplyChain.noChokepoints')}</div>`;
@@ -562,13 +734,14 @@ export class SupplyChainPanel extends Panel {
         const riskClass = (ts?.riskLevel === 'critical' || ts?.riskLevel === 'high') ? 'sc-disrupt-red'
           : (ts?.riskLevel === 'elevated' || ts?.riskLevel === 'moderate') ? 'sc-disrupt-yellow' : 'sc-disrupt-green';
 
-        const expanded = this.expandedChokepoint === cp.name;
+        const expanded = this.expandedChokepoint === cp.id;
         // Render the chart placeholder only when expanded AND upstream reported
         // data available for this chokepoint. If dataAvailable === false, the
         // per-id history key would also be zero (we skip the lazy-fetch).
         const chartPlaceholder = expanded && ts?.dataAvailable !== false
-          ? `<div data-chart-cp="${escapeHtml(cp.name)}" data-chart-cp-id="${escapeHtml(cp.id)}" style="margin-top:8px;min-height:200px;display:flex;align-items:center;justify-content:center;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">${t('components.supplyChain.loadingHistory') || 'Loading transit history\u2026'}</div>`
+          ? `<div data-chart-cp-id="${escapeHtml(cp.id)}" style="margin-top:8px;min-height:200px;display:flex;align-items:center;justify-content:center;color:var(--text-dim);font-size:calc(var(--fs-body) * var(--wm-panel-effective-scale, 1))">${t('components.supplyChain.loadingHistory') || 'Loading transit history\u2026'}</div>`
           : '';
+        const expandedFacts = expanded ? this.renderExpandedFacts(cp) : '';
 
         const tier = cp.warRiskTier ?? 'WAR_RISK_TIER_NORMAL';
         const tierLabel: Record<string, string> = {
@@ -667,7 +840,7 @@ export class SupplyChainPanel extends Panel {
           ? `<span class="trade-badge">${cp.disruptionScore}/100</span> <span class="trade-badge trade-badge--projected" style="color:var(--semantic-critical-text, color-mix(in srgb, var(--semantic-critical) 70%, white));background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);margin-left:4px">\u2192 ${projectedScore}/100</span>`
           : `<span class="trade-badge">${cp.disruptionScore}/100</span>`;
 
-        return `<div class="trade-restriction-card${expanded ? ' expanded' : ''}${isAffectedByScenario ? ' scenario-affected' : ''}" data-cp-id="${escapeHtml(cp.name)}" style="cursor:pointer${isAffectedByScenario ? ';border-left:2px solid var(--semantic-critical)' : ''}">
+        return `<div class="trade-restriction-card${expanded ? ' expanded' : ''}${isAffectedByScenario ? ' scenario-affected' : ''}" data-cp-id="${escapeHtml(cp.id)}" style="cursor:pointer${isAffectedByScenario ? ';border-left:2px solid var(--semantic-critical)' : ''}">
           <div class="trade-restriction-header" role="button" tabindex="0" aria-expanded="${expanded ? 'true' : 'false'}">
             <span class="trade-country">${escapeHtml(cp.name)}</span>
             <span class="sc-status-dot ${statusDot}"></span>
@@ -675,6 +848,7 @@ export class SupplyChainPanel extends Panel {
             <span class="trade-status ${statusClass}">${escapeHtml(cp.status)}</span>
           </div>
           <div class="trade-restriction-body">
+            ${expandedFacts}
             ${isAffectedByScenario && scenarioResult?.template ? `<div class="sc-metric-row" style="white-space:normal;background:color-mix(in srgb, var(--semantic-critical) var(--tint), transparent);padding:4px 6px;border-radius:var(--radius-sm);margin-bottom:4px;font-size:calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1))">
               <span style="color:var(--semantic-critical-text, var(--semantic-critical));font-weight:var(--fw-strong)">\u26A0 Projected under scenario: ${scenarioResult.template.disruptionPct}% closure for ${scenarioResult.template.durationDays} days${scenarioResult.template.costShockMultiplier > 1 ? ` (+${Math.round((scenarioResult.template.costShockMultiplier - 1) * 100)}% cost)` : ''}</span>
             </div>` : ''}

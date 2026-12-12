@@ -4976,6 +4976,66 @@
       ]
     },
     {
+      "name": "DataBreaches.net",
+      "url": "https://databreaches.net/feed/",
+      "placements": [
+        {
+          "edition": "tech",
+          "category": "security",
+          "serverOrder": 4,
+          "browserOrder": 4
+        }
+      ]
+    },
+    {
+      "name": "The Record",
+      "url": "https://therecord.media/feed",
+      "placements": [
+        {
+          "edition": "tech",
+          "category": "security",
+          "serverOrder": 5,
+          "browserOrder": 5
+        }
+      ]
+    },
+    {
+      "name": "BleepingComputer",
+      "url": "https://www.bleepingcomputer.com/feed/",
+      "placements": [
+        {
+          "edition": "tech",
+          "category": "security",
+          "serverOrder": 6,
+          "browserOrder": 6
+        }
+      ]
+    },
+    {
+      "name": "ACSC Alerts",
+      "url": "https://www.cyber.gov.au/rss/alerts",
+      "placements": [
+        {
+          "edition": "tech",
+          "category": "security",
+          "serverOrder": 7,
+          "browserOrder": 7
+        }
+      ]
+    },
+    {
+      "name": "ACSC Advisories",
+      "url": "https://www.cyber.gov.au/rss/advisories",
+      "placements": [
+        {
+          "edition": "tech",
+          "category": "security",
+          "serverOrder": 8,
+          "browserOrder": 8
+        }
+      ]
+    },
+    {
       "name": "Politico Tech",
       "url": "https://rss.politico.com/technology.xml",
       "notes": [
@@ -18917,6 +18977,38 @@
           "category": "intel",
           "browserOrder": 11,
           "serverOrder": 25
+        }
+      ]
+    },
+    {
+      "name": "UNIAN",
+      "url": "https://rss.unian.net/site/news_ukr.rss",
+      "lang": "uk",
+      "notes": [
+        "Ukrainian (uk) wire-style news agency; native-language pack, locale-gated like Ukrainska Pravda: not EN default-on."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "europe",
+          "serverOrder": 45.1,
+          "browserOrder": 89.1
+        }
+      ]
+    },
+    {
+      "name": "BBC Ukrainian",
+      "url": "https://feeds.bbci.co.uk/ukrainian/rss.xml",
+      "lang": "uk",
+      "notes": [
+        "BBC World Service Ukrainian (uk); native-language pack, locale-gated: not EN default-on."
+      ],
+      "placements": [
+        {
+          "edition": "full",
+          "category": "europe",
+          "serverOrder": 45.2,
+          "browserOrder": 89.2
         }
       ]
     }

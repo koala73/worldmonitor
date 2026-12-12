@@ -37,8 +37,9 @@ export const STORAGE_RUN_SEED_OPTS = {
   // bundle gate silently locks the seeder out for ~5.5 days after a single
   // validation hiccup. See seed-pipelines-gas.mjs for the canonical incident.
   emptyDataIsFailure: true,
-  // Health reads STALE_CONTENT once any REDUCED / OFFLINE claim's evidence
-  // is older than the 14-day badge window (#11885). See _energy-evidence-age.mjs.
+  // Detailed health shows how old the stalest REDUCED / OFFLINE claim's
+  // evidence is (#11885). The age is informational and never sets a status
+  // (#12183). See _energy-evidence-age.mjs.
   contentMeta: storageEvidenceContentMeta,
   maxContentAgeMin: ENERGY_EVIDENCE_MAX_CONTENT_AGE_MIN,
 };

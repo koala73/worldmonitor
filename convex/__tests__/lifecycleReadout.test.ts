@@ -301,11 +301,13 @@ describe("signup lifecycle weekly experiment readout (#11549)", () => {
       d0Shown: 3,
       d0TrialStarted: 1,
       d0CountryFollowed: 1,
+      d0BeatFollowed: 0,
       d0Dismissed: 1,
       followedCountry: 2,
       trialStarted: 2,
       trialSourceD0: 1,
       trialSourceS0: 1,
+      trialSourceSoftWall: 0,
       trialSourceSettings: 0,
       paid: 1, // t_2 expired subscription excluded, t_3 free entitlement excluded
       unsubscribed: 1,

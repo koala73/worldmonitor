@@ -246,3 +246,13 @@ it('retains observations on failed refresh, replaces lock state, and recovers wi
   expect(atlas.textContent).toBe('Hosted Atlas observations');
   expect(atlas.parentElement?.contains(body)).toBe(true);
 });
+it('omits the daily gas storage change when the country has no consecutive reading', () => {
+  const { panel, body } = fixture();
+  const live = { gasStorageAvailable: true, gasStorageFillPct: 80, gasStorageDate: '2026-12-06' };
+  panel.updateEnergyProfile(energyProfile({ ...live, gasStorageChange1d: 0, gasStorageTrend: 'unknown' }));
+  expect(body.textContent).toContain('EU Gas Storage: 80.0% (unknown) as of 2026-12-06');
+  expect(body.textContent).not.toContain('today');
+  panel.updateEnergyProfile(energyProfile({ ...live, gasStorageChange1d: -0.4, gasStorageTrend: 'withdrawing' }));
+  expect(body.textContent).toContain('EU Gas Storage: 80.0% (-0.4 pp today, withdrawing) as of 2026-12-06');
+  expect(body.textContent).not.toContain('-0.4%');
+});

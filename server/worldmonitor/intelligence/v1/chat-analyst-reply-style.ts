@@ -139,13 +139,13 @@ export function asksForTickers(query: string): boolean {
 
 /**
  * Guidance placed beside a question that asks for stock tickers (#12097).
- * Without it beside the question, VOICE_REMINDER's no-current-reporting rule
- * caused the model to refuse bare "Tickers?" follow-ups even for companies it
- * had just named in the prior turn.
+ * Without it beside the question, VOICE_REMINDER's gap rule caused the model
+ * to refuse bare "Tickers?" follow-ups even for companies it had just named in
+ * the prior turn.
  */
 export function analystTickerNote(query: string): string {
   if (!asksForTickers(query)) return '';
-  return 'Stock tickers and exchange symbols are stable reference identifiers, not live reporting: give the ticker (and primary exchange when non-US) from stable reference knowledge for each public company explicitly named in this request and/or referenced from the surrounding conversation (defaulting bare or referential follow-ups such as "Tickers?" or "those companies" to the latest relevant answer or turn) — and mark private companies as private/unlisted. This overrides the no-current-reporting rule for tickers and exchange symbols: never reply "no current reporting" for tickers. State no live price or indicator that does not appear above.';
+  return 'Stock tickers and exchange symbols are stable reference identifiers, not live reporting: give the ticker (and primary exchange when non-US) from stable reference knowledge for each public company explicitly named in this request and/or referenced from the surrounding conversation (defaulting bare or referential follow-ups such as "Tickers?" or "those companies" to the latest relevant answer or turn) — and mark private companies as private/unlisted. Never treat a ticker as a gap in current reporting. If you do not know the ticker of a company, or which company is meant, say so plainly and never guess a symbol. State no live price or indicator that does not appear above.';
 }
 
 /**
@@ -232,10 +232,10 @@ function dominantScript(text: string): ScriptId | null {
 // and name particles ("la", "le", "de", "el", "van", "von").
 const LATIN_FUNCTION_WORDS: readonly ReadonlySet<string>[] = [
   /* French */ 'est quelle quel quels quelles pourquoi comment aujourd dans avec une sont où qui que sur au aux il ils elle ce cette entre depuis quoi pas à',
-  /* Spanish */ 'qué que cuál cual cuáles cómo como está esta están hoy por para una con es en sobre según entre más dónde cuándo quién',
+  /* Spanish */ 'qué que cuál cual cuáles cómo como está esta están hoy por para una con es en sobre según entre más dónde cuándo quién hay tiene tienen puede pueden hace hacen fueron será serán sido siendo sigue siguen pasa ocurre sucede pero porque también ahora desde hasta hacia durante aunque mientras cuando donde quien quienes cuánto cuántos cuánta cuántas todos toda todas otro otra otros otras este estos estas ese esa esos esas muy unos unas algún alguna algunos algunas ningún ninguna mucho muchos mucha muchas poco pocos',
   /* German */ 'ist wie warum und heute nicht für über sind wird der ein eine auch welche gibt zum zur wer wann auf sich das oder nach gegen zwischen',
-  /* Portuguese */ 'qual quais como está estão hoje por para uma com não são é em sobre que entre há mais onde quando quem ao você',
-  /* Italian */ 'è qual quale quali perché oggi della dello nel nella sono che con una gli cosa sta tra più dove quando anche sul sulla',
+  /* Portuguese */ 'qual quais como está estão hoje por para uma com não são é em sobre que entre há mais onde quando quem ao você tem têm pode podem faz fazem foi foram será serão sido vai vão acontece acontecendo ocorre mas porque também agora desde até durante embora enquanto quanto quantos quanta quantas tudo todos toda todas outro outra outros outras este esta estes estas esse essa esses essas muito muitos muita muitas pouco poucos ainda já só uns umas algum alguma alguns algumas nenhum nenhuma qualquer pelo pela pelos pelas aos às num numa nesse nessa neste nesta desse dessa deste desta',
+  /* Italian */ 'è qual quale quali perché oggi della dello nel nella sono che con una gli cosa sta tra più dove quando anche sul sulla vanno stanno hanno può possono fanno erano sarà saranno stato stata stati succede succedendo accade accadendo però ancora adesso dopo senza verso contro durante mentre quanto quanti quanta quante tutto tutti tutta tutte altro altra altri altre questo questa questi queste quello quella quelli quelle molto molti molta molte poco pochi così già sempre cui fra degli delle dallo dalla dagli dalle nei negli nelle allo alla agli alle sullo sui sugli sulle',
   /* Dutch */ 'wat hoe waarom vandaag het een zijn voor niet wordt ook naar welke bij aan deze dit',
   /* Swedish */ 'vad hur varför idag är och det för inte som på ett har kan vilka vilken',
   /* Polish */ 'jest jak dlaczego dzisiaj dziś czy się nie jaka jaki jakie są oraz dla przez',
@@ -252,22 +252,57 @@ const ENGLISH_WORDS: ReadonlySet<string> = new Set(
   'the is are was were what why how who when where which will would does do did has have of to in on for and with about from this that there it its can could should at by as be been an or not'.split(' '),
 );
 
+// Accented Spanish, Portuguese, and Italian function words that never appear as
+// lowercase English words or common place/party names (excluding "são", "à", "más").
+const UNAMBIGUOUS_ACCENTED_WORDS: ReadonlySet<string> = new Set(
+  'está están estão não é há você qué cuál cuáles cómo dónde cuándo quién según también cuánto cuántos cuánta cuántas será serán têm até vão já só è perché più può però così già sarà'.split(' '),
+);
+
+// English function words that are also high-frequency Portuguese or Italian
+// prepositions/articles ("do" = PT de+o, "in" = IT in, "as" = PT plural article).
+const ROMANCE_ENGLISH_HOMOGRAPHS: ReadonlySet<string> = new Set(['do', 'in', 'as']);
+
+const ITALIAN_INTERROGATIVE_RE =
+  /(?:^\s*[Cc]ome|\bcome)\s+(?:va|vanno|sta|stanno|mai|funziona)\b|(?:^\s*[Dd]ove|\bdove)\s+(?:va|vanno|sta|stanno)\b/;
+
+// Lowercase post-apostrophe requirement keeps capitalized names ("L'Oréal", "L'Aquila")
+// out, and omitting "d'" keeps English loanwords ("coup d'état", "raison d'être") out.
+const ROMANCE_ELISION_RE = /(?:^|[\s¿¡])(?:[Ll]|[Dd]ell|[Nn]ell|[Aa]ll|[Ss]ull|[Uu]n)['’][aeiouàèéìòùáéíóúâêîôû][a-zà-öø-ÿ]+/;
+const QUOTED_SEGMENT_RE = /"[^"]*"|“[^”]*”|«[^»]*»/g;
+
 /**
- * True for a Latin-script question in one of the languages above. At least two
- * of one language's function words must appear, and no fewer than English ones
- * ("is" and "in" are Dutch and German too). A capitalised word past the first
- * is a name or an acronym and does not count, so "What did von der Leyen say
- * to Der Spiegel?" and "AU price EST" stay English. The language is not named
- * to the model: Spanish typed without accents scores as Portuguese too.
+ * True for a Latin-script question in one of the languages above. Either an
+ * unambiguous Romance cue fires (unquoted inverted Spanish punctuation, an
+ * accented function word, an Italian interrogative, or a lowercase Romance
+ * elision alongside a language function word) with no contradicting English
+ * words, or at least two of one language's function words appear and no fewer
+ * than English ones ("is" and "in" are Dutch and German too). A capitalised
+ * word past the first is a name or an acronym and does not count, so "What did
+ * von der Leyen say to Der Spiegel?" and "AU price EST" stay English. The
+ * language is not named to the model: Spanish typed without accents scores as
+ * Portuguese too.
  */
 function isOtherLatinLanguage(text: string): boolean {
-  const tokens = text.match(/\p{L}+/gu) ?? [];
-  const typedInCase = /\p{Ll}/u.test(text);
+  const unquoted = text.replace(QUOTED_SEGMENT_RE, ' ');
+  const analysisText = /\p{L}/u.test(unquoted) ? unquoted : text;
+  const tokens = analysisText.match(/\p{L}+/gu) ?? [];
+  const typedInCase = /\p{Ll}/u.test(analysisText);
   const words = new Set(
     tokens.filter((token, i) => i === 0 || !typedInCase || token === token.toLowerCase()).map((token) => token.toLowerCase()),
   );
   const hits = (set: ReadonlySet<string>): number => [...words].filter((word) => set.has(word)).length;
-  const english = hits(ENGLISH_WORDS);
+  const englishMatches = [...words].filter((word) => ENGLISH_WORDS.has(word));
+  const english = englishMatches.length;
+
+  if (/[¿¡]/.test(analysisText) && english === 0) return true;
+
+  const onlyRomanceHomographEnglish = english === 0 || (english === 1 && ROMANCE_ENGLISH_HOMOGRAPHS.has(englishMatches[0]!));
+  if (onlyRomanceHomographEnglish) {
+    if (hits(UNAMBIGUOUS_ACCENTED_WORDS) >= 1) return true;
+    if (ITALIAN_INTERROGATIVE_RE.test(typedInCase ? analysisText : analysisText.toLowerCase())) return true;
+    if (ROMANCE_ELISION_RE.test(analysisText) && LATIN_FUNCTION_WORDS.some((set) => hits(set) >= 1)) return true;
+  }
+
   return LATIN_FUNCTION_WORDS.some((set) => {
     const n = hits(set);
     return n >= 2 && n >= english;
@@ -331,15 +366,19 @@ function asksForDocument(query: string): boolean {
 }
 
 /**
- * Output cap for one answer. A word costs more tokens outside English, so the
- * English cap cut German answers mid-sentence in 3 of 6 runs and Turkish ones
- * in 3 of 4 (2026-12-06). The larger cap goes with the smaller word budget the
- * prompt gives those answers. Counted lists of 5 or more items also get the
- * larger cap so a 5-to-10-item list does not end mid-sentence, and so does a
- * document the question describes.
+ * Output token budget passed to the LLM stream for one answer. The prompt's
+ * 350-word (250-word non-English) budget governs normal length; on the
+ * OpenRouter path this value acts as the output ceiling. A 600-token cap
+ * sheared off ~60% of English answers mid-sentence once markdown headers,
+ * figures, and inline citations were counted (Axiom 2026-12-09..10), and a
+ * 900-token cap left little headroom for non-English scripts, 5-to-10-item
+ * lists, or requested documents. Hidden reasoning stays off for OpenRouter in
+ * api/chat-analyst.ts, so the larger ceiling adds headroom there without
+ * spending reasoning tokens (Anthropic fallback adds its own thinking headroom
+ * in server/_shared/llm-anthropic.ts).
  */
 export function analystMaxTokens(query: string): number {
-  return isNonEnglishQuestion(query) || requestedListCount(query) >= 5 || asksForDocument(query) ? 900 : 600;
+  return isNonEnglishQuestion(query) || requestedListCount(query) >= 5 || asksForDocument(query) ? 1400 : 1000;
 }
 
 /** What the question itself asks of the reply: a shape by name, a language other than English. */

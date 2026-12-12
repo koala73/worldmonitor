@@ -56,9 +56,9 @@ describe('chokepoint partial coverage', () => {
         const panel = new SupplyChainPanel();
         panel.updateChokepointStatus(data);
         await vi.advanceTimersByTimeAsync(151);
-        panel.getElement().querySelector<HTMLElement>('[data-cp-id="Strait of Hormuz"] .trade-restriction-header')!.click();
+        panel.getElement().querySelector<HTMLElement>('[data-cp-id="hormuz_strait"] .trade-restriction-header')!.click();
         await vi.advanceTimersByTimeAsync(151);
-        const card = panel.getElement().querySelector('[data-cp-id="Strait of Hormuz"]')!;
+        const card = panel.getElement().querySelector('[data-cp-id="hormuz_strait"]')!;
         expect(card.querySelector('.trade-restriction-header')?.getAttribute('aria-expanded')).toBe('true');
         expect(card.textContent).toContain('critical');
         expect(card.textContent).toContain('628');
@@ -105,7 +105,7 @@ describe('chokepoint partial coverage', () => {
     await vi.advanceTimersByTimeAsync(151);
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(data));
     const root = document.createElement('div');
-    await mountEmbedChokepointStrip(root, 'wm_test_key');
+    await mountEmbedChokepointStrip(root, { key: 'wm_test_key', origin: '' });
     const banners = [
       supplyChain.getElement().querySelector('.economic-warning')?.textContent ?? null,
       strip.getElement().querySelector('.cp-strip-warning')?.textContent ?? null,
@@ -168,9 +168,9 @@ describe('chokepoint partial coverage', () => {
     const panel = new SupplyChainPanel();
     panel.updateChokepointStatus(data);
     await vi.advanceTimersByTimeAsync(151);
-    panel.getElement().querySelector<HTMLElement>('[data-cp-id="Suez Canal"] .trade-restriction-header')!.click();
+    panel.getElement().querySelector<HTMLElement>('[data-cp-id="suez"] .trade-restriction-header')!.click();
     await vi.advanceTimersByTimeAsync(151);
-    const row = panel.getElement().querySelector('[data-cp-id="Suez Canal"] .sc-metric-row');
+    const row = panel.getElement().querySelector('[data-cp-id="suez"] .sc-metric-row');
     const text = row?.textContent ?? '';
     panel.destroy();
     return text;
@@ -208,7 +208,7 @@ describe('chokepoint partial coverage', () => {
     const mount = async (data: GetChokepointStatusResponse) => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(data));
       const root = document.createElement('div');
-      await mountEmbedChokepointStrip(root, 'wm_test_key');
+      await mountEmbedChokepointStrip(root, { key: 'wm_test_key', origin: '' });
       return root.querySelector('.wm-embed-cp-warn')?.textContent ?? null;
     };
 

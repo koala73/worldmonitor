@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { parseStacItem } from '../src/services/orbital/archive-stac.ts';
-import { cropBox, eumetsatSnapshotUrl, gibsSnapshotUrl, planetaryComputerCropUrl, sentinel1CoPolarisation, type CropBox } from '../src/services/orbital/crop-url.ts';
+import { cropBox, eumetsatSnapshotUrl, gibsSnapshotUrl, planetaryComputerCropUrl, scaleBarKmForWidth, sentinel1CoPolarisation, type CropBox } from '../src/services/orbital/crop-url.ts';
 import { isAllowedPreviewUrl } from '../src/utils/imagery-preview.ts';
 
 const S2_ITEM = 'S2B_MSIL2A_20261108T065109_R020_T40RCN_20261108T103534';
@@ -31,6 +31,19 @@ describe('point crop URLs', () => {
     const box = cropBox(point);
     assertValid(box, point);
     assert.ok(Math.abs((box.west + box.east) / 2 - point.lon) < 1e-3 && Math.abs((box.south + box.north) / 2 - point.lat) < 1e-3);
+  });
+
+  it('scales cropBox proportionally for wider hub extents and still slides inside antimeridian and poles', () => {
+    const point = { lat: 51.9, lon: 4.0 };
+    const standard = cropBox(point);
+    const hub = cropBox(point, 10);
+    assertValid(hub, point);
+    const latRatio = (hub.north - hub.south) / (standard.north - standard.south);
+    const lonRatio = (hub.east - hub.west) / (standard.east - standard.west);
+    assert.ok(Math.abs(latRatio - 10 / 3) < 0.02, `expected lat span ~3.33x default, got ${latRatio}`);
+    assert.ok(Math.abs(lonRatio - 10 / 3) < 0.02, `expected lon span ~3.33x default, got ${lonRatio}`);
+    assertValid(cropBox({ lat: -16.5, lon: 179.99 }, 10), { lat: -16.5, lon: 179.99 });
+    assertValid(cropBox({ lat: 89.99, lon: 10 }, 10), { lat: 89.99, lon: 10 });
   });
 
   for (const point of [{ lat: -16.5, lon: 179.99 }, { lat: 64.8, lon: -179.995 }]) {
@@ -70,6 +83,15 @@ describe('point crop URLs', () => {
     assert.equal(planetaryComputerCropUrl({ collection: 'sentinel-1-slc', itemId: 'S1' }, box), null, 'no crop without a published rendering');
     const radar = new URL(planetaryComputerCropUrl({ collection: 'sentinel-1-grd', itemId: 'S1A_IW_GRDH' }, box)!);
     assert.deepEqual([radar.searchParams.getAll('assets'), radar.searchParams.get('colormap_name')], [['vv'], 'gray'], 'radar crops are greyscale backscatter, VV when the item says nothing');
+  });
+
+  it('picks a scale bar proportional to wider hub crops while keeping 2 km for the default 6 km square', () => {
+    assert.equal(scaleBarKmForWidth(6), 2);
+    assert.equal(scaleBarKmForWidth(10), 2);
+    assert.equal(scaleBarKmForWidth(12), 5);
+    assert.equal(scaleBarKmForWidth(16), 5);
+    assert.equal(scaleBarKmForWidth(20), 5);
+    assert.equal(scaleBarKmForWidth(24), 10);
   });
 });
 

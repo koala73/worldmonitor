@@ -46,6 +46,7 @@ The registry holds about 200 curated critical storage facilities (Release 1 laun
 ## Data sources
 
 - **[Global Energy Monitor](https://globalenergymonitor.org) — Storage Tracker** (CC-BY 4.0) for facility identity, geometry, capacity.
+- **[OpenStreetMap](https://www.openstreetmap.org/copyright)** (© OpenStreetMap contributors, ODbL 1.0) for the site coordinates of most crude tank farms and LNG terminals. Each point is a mapped storage tank at the centre of the facility's tank cluster, or a named OpenStreetMap feature for the terminal where its tanks are not mapped. The registry marks these facilities with `locationSource: "openstreetmap"`; facilities placed by hand carry `locationSource: "manual"` and the page they were placed from. Floating units and terminals whose own tanks OpenStreetMap does not map carry `siteTanksInOsm: false`, so the coordinate check does not score them against other facilities' tanks.
 - **GIE AGSI+ & ALSI** for [EU gas](/api-reference/economicservice/geteugasstorage) / LNG fill % at facility granularity (where published).
 - **EIA Form EIA-191** for US UGS.
 - **EIA SPR weekly stock report** for US SPR-level inventory.
@@ -74,10 +75,12 @@ The same badge rule applies to the Atlas, map layer, API, and MCP tools.
 When new evidence confirms or changes a facility's state, update the
 curated record and its evidence date. Republishing the registry preserves
 the original evidence date: the weekly seed does not refresh evidence.
-`/api/health` reports `STALE_CONTENT` for `storageFacilities` once evidence
-older than 14 days has demoted a badge: a `REDUCED` facility, or an `OFFLINE`
-facility backed by an operator statement, a sanction reference, or an expired
-or suspended contract.
+Detailed `/api/health` reports the age of the stalest evidence that can demote a
+badge (a `REDUCED` facility, or an `OFFLINE` facility backed by an operator
+statement, a sanction reference, or an expired or suspended contract) as
+`contentAgeMin` on `storageFacilities`. That age is informational: health
+grades whether the seed runs, and the `DISPUTED` badge is the signal that
+evidence needs re-verification.
 
 ## Freshness SLA
 
@@ -95,7 +98,7 @@ or suspended contract.
 
 ## Attribution
 
-Storage-facility registry data derived from [Global Energy Monitor](https://globalenergymonitor.org) (CC-BY 4.0), GIE AGSI+/ALSI (registered API usage), and US EIA open data.
+Storage-facility registry data derived from [Global Energy Monitor](https://globalenergymonitor.org) (CC-BY 4.0), GIE AGSI+/ALSI (registered API usage), and US EIA open data. Above-ground site coordinates marked `openstreetmap` are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License (ODbL 1.0).
 
 ## Corrections
 

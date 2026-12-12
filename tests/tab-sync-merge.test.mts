@@ -575,12 +575,24 @@ describe('mergeTabs account switch', () => {
     assert.deepEqual(direct.held!.user_a!.base, { [a1.id]: meta.base[a1.id] });
     assert.ok(direct.changes.every((c) => c.change.tabId !== edited.id && c.change.tabId !== fresh.id));
     // After a sign-out, only the tabs unpushed at sign-out are held.
+    const editedHash = hashTabRecord(captureTabRecord(edited));
     const after = mergeTabs(input({
       local: { activeTabId: edited.id, tabs: [edited, signedOut] },
-      meta: { ...meta, signedOut: true, heldBack: [edited.id] }, rows: [], mode: 'account-switch', userId: 'user_b',
+      meta: { ...meta, signedOut: true, heldBack: [edited.id], heldBackHashes: { [edited.id]: editedHash } },
+      rows: [], mode: 'account-switch', userId: 'user_b',
     }));
     assert.deepEqual(after.held!.user_a!.tabs.map((t) => t.id), [edited.id]);
     assert.deepEqual(ids(after.state), [signedOut.id]);
+    // If the held-back tab was edited again after sign-out, its hash changed so
+    // the post-sign-out edit must NOT be held for user_a (prevents leaking user_b's edit into user_a).
+    const postSignOutEdit = { ...edited, name: 'Edited after sign-out for user_b' };
+    const afterReEdit = mergeTabs(input({
+      local: { activeTabId: postSignOutEdit.id, tabs: [postSignOutEdit] },
+      meta: { ...meta, signedOut: true, heldBack: [edited.id], heldBackHashes: { [edited.id]: editedHash } },
+      rows: [], mode: 'account-switch', userId: 'user_b',
+    }));
+    assert.equal(afterReEdit.held, null);
+    assert.deepEqual(afterReEdit.state.tabs.map((t) => t.name), ['Edited after sign-out for user_b']);
   });
 
   it("adopts another device's edit made after this device's unanswered write landed", () => {

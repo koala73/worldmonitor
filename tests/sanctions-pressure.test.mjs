@@ -596,3 +596,43 @@ it('renders zero-record sanctions data as unavailable', async () => {
   assert.equal(String(panel.rendered), `<div class="economic-empty">${unavailable}</div>`);
   assert.match(unavailable, /unavailable/i);
 });
+
+it('renders issuing authority badges and filters designations by authority', async () => {
+  const listeners = [];
+  const stubs = new Map([
+    ['./Panel', `export class Panel {
+      constructor() { this.content = { addEventListener: (_type, fn) => globalThis.__sanctionsPanelListeners.push(fn) }; }
+      showLoading() {} setCount() {} setSafeContent(value) { this.rendered = value; }
+    }`],
+    ['@/services/i18n', 'export function t(key) { return key; }'],
+  ]);
+  globalThis.__sanctionsPanelListeners = listeners;
+  const result = await build({
+    entryPoints: [resolve(root, 'src/components/SanctionsPressurePanel.ts')],
+    bundle: true, format: 'esm', platform: 'browser', target: 'es2022', write: false,
+    plugins: [{ name: 'sanctions-panel-auth', setup(api) {
+      api.onResolve({ filter: /.*/ }, args => stubs.has(args.path) ? { path: args.path, namespace: 'stub' } : null);
+      api.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs.get(args.path), loader: 'ts' }));
+    } }],
+  });
+  const { SanctionsPressurePanel } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
+  const panel = new SanctionsPressurePanel();
+  panel.setData({
+    totalCount: 2, newEntryCount: 1, semaCount: 0, semaError: null, vesselCount: 0, aircraftCount: 0,
+    fetchedAt: new Date(0), datasetDate: null, countries: [], flagRegistries: [], regulationTargets: [], programs: [],
+    entries: [
+      { id: 'eu-fsf:1', name: 'EU Target Co', entityType: 'entity', countryCodes: ['RU'], countryNames: ['Russia'], programs: ['EU-RUS'], sourceLists: ['eu-fsf'], authorities: ['EU'], effectiveAt: null, isNew: true, note: '' },
+      { id: 'uk-fcdo:2', name: 'UK Target Co', entityType: 'entity', countryCodes: ['IR'], countryNames: ['Iran'], programs: ['UK-IRAN'], sourceLists: ['uk-fcdo'], authorities: ['UK'], effectiveAt: null, isNew: false, note: '' },
+    ],
+  });
+  const allHtml = String(panel.rendered);
+  assert.match(allHtml, /sanctions-pill-authority">EU<\/span>/);
+  assert.match(allHtml, /sanctions-pill-authority">UK<\/span>/);
+  assert.match(allHtml, /EU Target Co/);
+  assert.match(allHtml, /UK Target Co/);
+
+  listeners[0]({ target: { closest: () => ({ dataset: { sanctionsAuthority: 'EU' } }) } });
+  const euHtml = String(panel.rendered);
+  assert.match(euHtml, /EU Target Co/);
+  assert.doesNotMatch(euHtml, /UK Target Co/);
+});

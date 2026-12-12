@@ -353,6 +353,16 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Credit Osinergmin SCOP daily retail-distributor price register (CL-Registro-precios-DMIN.csv); medians across distributors and USD/L conversions are derived values.',
     status: 'reviewed',
   },
+  'epoch.ai': {
+    license: 'CC-BY-4.0 (Epoch AI GPU Clusters and AI Data Centers downloads, README read 2026-12-11)',
+    attribution: 'Credit Epoch AI and link to https://epoch.ai/data/gpu-clusters (dc- rows) or https://epoch.ai/data/ai-data-centers (edc- rows); coordinates are geocoded from Epoch addresses with OpenStreetMap Nominatim.',
+    status: 'reviewed',
+  },
+  'interactives.cnas.org': {
+    license: 'All rights reserved (CNAS site footer and Sovereign AI Index methodology memo v2.0, read 2026-12-11; no open data licence); the AI datacenter layer stores only facts (project names, sites, accelerator counts, power, sponsors, budgets), cites the primary source CNAS lists for each row, and copies no CNAS prose',
+    attribution: 'Credit the CNAS Sovereign AI Index and link to https://interactives.cnas.org/reports/sovereign-ai-index/; coordinates are geocoded from its location text.',
+    status: 'reviewed',
+  },
   'transparency.ems.rs': {
     license: "All rights reserved (AD Elektromreža Srbije site footer); reuse cleared by the WorldMonitor owner on 2026-11-26",
     attribution: "Credit Elektromreža Srbije (EMS) transparency platform and link to https://transparency.ems.rs/; hour placement in UTC is derived.",
@@ -461,6 +471,12 @@ const PROVIDER_OVERRIDES = {
     provider: 'datos.odepa.gob.cl',
     license: 'Creative Commons Attribution (CKAN dataset license_id cc-by, read 2026-11-23)',
     attribution: 'Credit the Oficina de Estudios y Políticas Agrarias (ODEPA), Ministry of Agriculture of Chile, and link the consumer prices dataset on datos.odepa.gob.cl.',
+    status: 'reviewed',
+  },
+  'bdm.insee.fr': {
+    provider: 'Insee',
+    license: 'French Open Licence 2.0 (Insee reuse terms, reviewed 2026-12-11)',
+    attribution: 'Credit Insee, link the BDM IPC-PM-2015 data and identify the last publisher update when known.',
     status: 'reviewed',
   },
   // Food-price publisher (#11558).
@@ -680,6 +696,12 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Ontario 511 (Ministry of Transportation). https://511on.ca/',
     status: 'terms-review',
   },
+  'api.ioda.inetintel.cc.gatech.edu': {
+    provider: 'IODA (Georgia Tech)',
+    license: 'Commercial display and API/MCP redistribution permitted in writing by Georgia Tech Research Corporation, 2026-12-12 (#12367).',
+    attribution: 'IODA, Internet Intelligence Lab, Georgia Tech. https://ioda.inetintel.cc.gatech.edu/',
+    status: 'reviewed',
+  },
   '511.alberta.ca': {
     provider: 'Alberta 511',
     license: 'Alberta 511 terms (https://511.alberta.ca/about/about): non-commercial/educational reproduction allowed; commercial reproduction needs written permission from Alberta Transportation and Economic Corridors. https://511.alberta.ca/help/terms returned 404.',
@@ -765,8 +787,8 @@ const PROVIDER_OVERRIDES = {
   },
   'apps.bea.gov': {
     provider: 'U.S. Bureau of Economic Analysis (BEA)',
-    license: 'U.S. government public-domain release schedule',
-    attribution: 'U.S. Bureau of Economic Analysis news release schedule.',
+    license: 'U.S. government public-domain data',
+    attribution: 'U.S. Bureau of Economic Analysis news release schedule and GDP vintage history.',
     status: 'reviewed',
   },
   'apps.fas.usda.gov': {
@@ -806,6 +828,18 @@ const PROVIDER_OVERRIDES = {
     provider: 'CFTC Commitments of Traders',
     license: 'U.S. government public data; endpoint terms apply',
     attribution: 'U.S. Commodity Futures Trading Commission (CFTC), Commitments of Traders.',
+    status: 'reviewed',
+  },
+  'qlever.dev': {
+    provider: 'OpenStreetMap (via QLever)',
+    license: 'ODbL 1.0; credit "© OpenStreetMap contributors" and link https://www.openstreetmap.org/copyright',
+    attribution: '© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). Data centre extract queried through the QLever OpenStreetMap planet endpoint.',
+    status: 'reviewed',
+  },
+  'zenodo.org': {
+    provider: 'PNNL Global Data Center Environmental Footprint and Heat Island Dataset (451 Research by S&P Global)',
+    license: 'CC BY 4.0 (https://doi.org/10.5281/zenodo.23955405). Locations and IT power reprinted with permission of S&P Global on condition that they stay on the free tier',
+    attribution: 'Locations and IT power: 451 Research by S&P Global. Copyright © 2026 S&P Global and/or its Affiliates. All Rights Reserved. Reprinted with permission of S&P Global. Dataset: Chakraborty, PNNL, 2026.',
     status: 'reviewed',
   },
   'www.sciencebase.gov': {
@@ -1015,6 +1049,24 @@ const PROVIDER_OVERRIDES = {
     attribution: 'Global Affairs Canada, Consolidated Canadian Autonomous Sanctions List; link to https://www.international.gc.ca/world-monde/international_relations-relations_internationales/sanctions/consolidated-consolide.aspx?lang=eng',
     status: 'terms-review',
   },
+  'webgate.ec.europa.eu': {
+    provider: 'European Commission (EU FSF sanctions)',
+    license: 'EU reuse notice (2011/833/EU); public EU FSF XML.',
+    attribution: 'European Commission EU FSF; https://webgate.ec.europa.eu/fsd/fsf',
+    status: 'terms-review',
+  },
+  'sanctionslist.fcdo.gov.uk': {
+    provider: 'UK FCDO (UK Sanctions List)',
+    license: 'UK Crown copyright / OGL v3.0; verify before redistribution.',
+    attribution: 'UK FCDO Sanctions List; https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml',
+    status: 'terms-review',
+  },
+  'scsanctions.un.org': {
+    provider: 'UN Security Council (Consolidated Sanctions)',
+    license: 'UN website terms of use; public SC consolidated XML.',
+    attribution: 'UN Security Council Consolidated List; https://scsanctions.un.org/resources/xml/en/consolidated.xml',
+    status: 'terms-review',
+  },
   'data.trade.gov': {
     provider: 'International Trade Administration (US Consolidated Screening List)',
     license: 'US government work. The ITA Data API terms of service (developer.trade.gov/terms-of-service) require the notice: This product uses the International Trade Administration\'s Data API but is not endorsed or certified by the International Trade Administration.',
@@ -1158,6 +1210,12 @@ const PROVIDER_OVERRIDES = {
     license: 'mempool.space API terms; underlying Bitcoin data is public but endpoint terms apply',
     attribution: 'mempool.space; link to the mining/hashrate API response.',
     status: 'terms-review',
+  },
+  'services.swpc.noaa.gov': {
+    provider: 'NOAA Space Weather Prediction Center (SWPC)',
+    license: 'U.S. government public domain data (NOAA / NWS)',
+    attribution: 'NOAA Space Weather Prediction Center (SWPC); link to the planetary K-index feed.',
+    status: 'reviewed',
   },
   'api.travelpayouts.com': {
     provider: 'Travelpayouts flight-price data',
@@ -1375,8 +1433,17 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // apex Google News host with its direct www. feed host for Arab News, Citi
   // Newsroom, CP24, CTV News, Haaretz, Jakarta Post and Kathimerini (terms
   // review unchanged).
+  // Data Centers layer: identify QLever (OpenStreetMap, ODbL) and the PNNL data-center dataset on Zenodo (451 Research by S&P Global, CC BY 4.0, free tier only).
+  // PR #12165: add NOAA Space Weather Prediction Center (SWPC) for curated planetary K-index investigation discovery sensor.
   // PR #10998: identify the restricted-party feed on its release asset host.
-  sha256: 'e9487370d77918e4fcb17948ffd5c54afdf7fb0bbf324e4c2a3b47da417f45fd',
+  // 2026-12-11 (#12352): add EU FSF (webgate.ec.europa.eu), UK FCDO (sanctionslist.fcdo.gov.uk),
+  // and UN Security Council (scsanctions.un.org) consolidated sanctions list hosts under terms-review.
+  // #12060: identify Insee as the publisher of the French monthly retail food prices.
+  // 2026-12-11 (#12367): add IODA (api.ioda.inetintel.cc.gatech.edu) as the
+  // country-reachability publisher; data-use terms unconfirmed, terms-review.
+  // 2026-12-12 (#12367): Georgia Tech granted commercial use in writing; IODA is
+  // reviewed and back in the live catalog.
+  sha256: '24288566498b59d079c41c5ebb3922885a23d16c01468498d878dbe815c670fc',
   // 2026-11-30 (#11558): add GASTAT (www.stats.gov.sa) as the Saudi food-price
   // publisher; its Use Policy allows reuse with attribution.
   // 2026-11-26 (#10837): group the IBGE SIDRA table page and its API host as
@@ -1417,12 +1484,12 @@ export const PROVIDER_IDENTITY_REVIEW = Object.freeze({
   // stated terms of stat.uz (CC BY 4.0), SIMA Niger and Amman Central Market.
   // 2026-10-24: added Shanghai Financial Portal as a distinct official M2
   // republisher; PBOC source credit is preserved under /BQSM/index.html section 2.
-  reason: 'Group the NVD documentation and API hosts as one NVD (NIST) provider with its attribution sentence (#9385). Preserve all reviewed provider identities, including Shanghai Financial Portal with PBOC source attribution (2026-10-24 review). Add the Uzbekistan Statistics Agency as one identity across stat.uz and api.siat.stat.uz, with its CC BY 4.0 terms, and record the citation and reserved-rights terms that SIMA Niger and Greater Amman Municipality state on their sites (#9892). Add the Algerian Ministry of Agriculture (madr.gov.dz) and the National Statistics Office of Mongolia data host (data.1212.mn) as food-price publishers in terms review (#10050). Add the ODEPA open-data portal of Chile (datos.odepa.gob.cl) as a reviewed CC BY food-price publisher (#11153). Add the Philippine Department of Energy as one identity across doe.gov.ph and its CloudFront media host, and SONABHY as one identity across www.sonabhy.bf and the Strapi CMS its tariff page reads (#10051). Move Ember electricity data to files.ember-energy.org, where Ember now publishes its monthly release; storage.googleapis.com now serves only GDELT bulk files and joins api.gdeltproject.org as one GDELT identity (2026-11-03). Add NASA Earthdata CMR, SlideRule Earth (API and site hosts as one identity) and nsidc.org under the existing NSIDC identity for the ICESat-2 ATL13 reservoir levels (2026-11-11). Add Microsoft Planetary Computer, NASA GIBS and EUMETSAT EUMETView as the satellite image archives the point lookup calls from the browser (2026-11-13). Group the IBGE SIDRA table page and API host of Brazil as one food-price publisher under terms review (#10837). Add the Saudi General Authority for Statistics (www.stats.gov.sa) as a reviewed food-price publisher under its Use Policy (#11558).',
+  reason: 'Group the NVD documentation and API hosts as one NVD (NIST) provider with its attribution sentence (#9385). Preserve all reviewed provider identities, including Shanghai Financial Portal with PBOC source attribution (2026-10-24 review). Add the Uzbekistan Statistics Agency as one identity across stat.uz and api.siat.stat.uz, with its CC BY 4.0 terms, and record the citation and reserved-rights terms that SIMA Niger and Greater Amman Municipality state on their sites (#9892). Add the Algerian Ministry of Agriculture (madr.gov.dz) and the National Statistics Office of Mongolia data host (data.1212.mn) as food-price publishers in terms review (#10050). Add the ODEPA open-data portal of Chile (datos.odepa.gob.cl) as a reviewed CC BY food-price publisher (#11153). Add the Philippine Department of Energy as one identity across doe.gov.ph and its CloudFront media host, and SONABHY as one identity across www.sonabhy.bf and the Strapi CMS its tariff page reads (#10051). Move Ember electricity data to files.ember-energy.org, where Ember now publishes its monthly release; storage.googleapis.com now serves only GDELT bulk files and joins api.gdeltproject.org as one GDELT identity (2026-11-03). Add NASA Earthdata CMR, SlideRule Earth (API and site hosts as one identity) and nsidc.org under the existing NSIDC identity for the ICESat-2 ATL13 reservoir levels (2026-11-11). Add Microsoft Planetary Computer, NASA GIBS and EUMETSAT EUMETView as the satellite image archives the point lookup calls from the browser (2026-11-13). Group the IBGE SIDRA table page and API host of Brazil as one food-price publisher under terms review (#10837). Add the Saudi General Authority for Statistics (www.stats.gov.sa) as a reviewed food-price publisher under its Use Policy (#11558). Add NOAA Space Weather Prediction Center (services.swpc.noaa.gov) as a reviewed public-domain curated space-weather feed (PR #12165).',
   // A URL cited here is scanned like any other: this file sits inside
   // SOURCE_ROOTS, so citing a host that is not already a registered source
   // invents a provider row for it. The B.C. catalogue URLs above are safe
   // because that host is itself an observed source; parallel.ai is not.
-  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping; plus Issue #11558 GASTAT food-price publisher review.',
+  reviewReference: 'PR #9385 NVD identity review; Issue #6449 BGS provenance review; plus Issue #7371 country corpus identity review; plus Issue #7005 IMD cyclone/marine source-rights probe; plus Issues #7012, #7036, and #6682 Toronto safety sources; plus PR #7576 source migration review; plus Issue #7000 publisher-centric source catalog; plus Issue #7001, Issue #6437, Issue #6622, Issue #6659, PR #6447, the 2026-09-01 FAOSTAT transport identity review, the 2026-09-04 FIRMS partial-coverage incident, and the 2026-09-05 Barchart WAF outage that moved S&P 500 breadth to the TradingView screener scan; plus Issue #7838, which added the read-only Sentry resolve-pin audit; plus PR #8394 JODI publication catalog lineage; plus the 2026-10-17 /verify audit that added the Al Jazeera claim-pool depth search; plus Issue #9352 part C, the US Consolidated Screening List export-control lists; plus Issue #10051 fuel-price batch 3, the DOE media host and SONABHY CMS groups; plus the Strategic Water Levels ICESat-2 ATL13 provider identity review and the direct publisher feeds in issue #10937; plus Issue #11153 ODEPA food-price publisher review; plus Issue #10837 IBGE SIDRA publisher grouping; plus Issue #11558 GASTAT food-price publisher review; plus PR #12165 NOAA SWPC curated sensor review and Issue #12060 Insee food-price publisher review.',
 });
 
 export function providerIdentityDigest(providerOverrides = PROVIDER_OVERRIDES) {
@@ -1524,7 +1591,9 @@ const EXCLUDED_HOSTS = new Set([
   'search.yahoo.com',
   'tiles.openfreemap.org',
   'webcams.windy.com',
+  'doi.org',
   'openstreetmap.org',
+  'www.openstreetmap.org',
   'protomaps.com',
   // Video-page URLs and embeds are presentation transport, not ingested
   // upstream datasets; keep them out of the provider count like native HLS.

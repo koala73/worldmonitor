@@ -31,6 +31,8 @@ import type * as broadcast__resendContacts from "../broadcast/_resendContacts.js
 import type * as broadcast_audienceExport from "../broadcast/audienceExport.js";
 import type * as broadcast_audienceWaveExport from "../broadcast/audienceWaveExport.js";
 import type * as broadcast_backfillCanaryWaveStamps from "../broadcast/backfillCanaryWaveStamps.js";
+import type * as broadcast_batchRunner from "../broadcast/batchRunner.js";
+import type * as broadcast_batchTransport from "../broadcast/batchTransport.js";
 import type * as broadcast_blackFriday from "../broadcast/blackFriday.js";
 import type * as broadcast_blackFridayEmailContent from "../broadcast/blackFridayEmailContent.js";
 import type * as broadcast_metrics from "../broadcast/metrics.js";
@@ -60,6 +62,7 @@ import type * as embedKeys from "../embedKeys.js";
 import type * as enterpriseAccounts from "../enterpriseAccounts.js";
 import type * as enterpriseSeats from "../enterpriseSeats.js";
 import type * as entitlements from "../entitlements.js";
+import type * as followedBeats from "../followedBeats.js";
 import type * as followedCountries from "../followedCountries.js";
 import type * as http from "../http.js";
 import type * as intelHistory from "../intelHistory.js";
@@ -158,6 +161,8 @@ declare const fullApi: ApiFromModules<{
   "broadcast/audienceExport": typeof broadcast_audienceExport;
   "broadcast/audienceWaveExport": typeof broadcast_audienceWaveExport;
   "broadcast/backfillCanaryWaveStamps": typeof broadcast_backfillCanaryWaveStamps;
+  "broadcast/batchRunner": typeof broadcast_batchRunner;
+  "broadcast/batchTransport": typeof broadcast_batchTransport;
   "broadcast/blackFriday": typeof broadcast_blackFriday;
   "broadcast/blackFridayEmailContent": typeof broadcast_blackFridayEmailContent;
   "broadcast/metrics": typeof broadcast_metrics;
@@ -187,6 +192,7 @@ declare const fullApi: ApiFromModules<{
   enterpriseAccounts: typeof enterpriseAccounts;
   enterpriseSeats: typeof enterpriseSeats;
   entitlements: typeof entitlements;
+  followedBeats: typeof followedBeats;
   followedCountries: typeof followedCountries;
   http: typeof http;
   intelHistory: typeof intelHistory;

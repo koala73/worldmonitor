@@ -33,6 +33,7 @@ import {
   buildPredictionMarkets,
   buildRiskScores,
   buildWorldBrief,
+  countryScopeName,
   isMarketQuestion,
   lastUsCloseMs,
   extractKeywords,
@@ -49,6 +50,8 @@ import {
 } from '../server/worldmonitor/intelligence/v1/chat-analyst-grounding.ts';
 import { assembleBriefStoryContext } from '../server/worldmonitor/intelligence/v1/brief-story-context.ts';
 import { displayNameForIso2 } from '../server/_shared/country-normalize.ts';
+import { computeCIIScores, type CiiCountryTerms } from '../server/worldmonitor/intelligence/v1/get-risk-scores.ts';
+import { resolveGeoScope } from '../server/worldmonitor/intelligence/v1/chat-analyst-geo-scope.ts';
 import { getCachedEnvelopeJson, readCachedJson, __resetKeyPrefixCacheForTests } from '../server/_shared/redis.ts';
 import { __resetRevocationMemoForTest } from '../server/_shared/digest-revocations.ts';
 import {
@@ -56,6 +59,7 @@ import {
   ELECTRICITY_INDEX_KEY,
   ENERGY_INTELLIGENCE_KEY,
   ENERGY_SPINE_KEY_PREFIX,
+  EU_GAS_STORAGE_KEY,
   GAS_STORAGE_COUNTRIES_KEY,
   GAS_STORAGE_KEY_PREFIX,
   REFINERY_INPUTS_KEY,
@@ -107,6 +111,28 @@ function fullCtx(): AnalystContext {
 // ---------------------------------------------------------------------------
 // buildAnalystLiveContext — domain filtering
 // ---------------------------------------------------------------------------
+
+// #12104: World Monitor's forecasts were reported as prediction-market odds.
+// Each section now says what its figures are, with no percent of its own:
+// the grounding check reads every percent in these sections as a probability.
+describe('buildAnalystLiveContext — forecasts and prediction markets say what they are (#12104)', () => {
+  it('labels forecasts as World Monitor estimates and market lines as contract prices', () => {
+    const prompt = buildAnalystLiveContext(fullCtx(), 'all');
+    // The model copies the row, not the heading: each figure carries its own label.
+    const forecasts = /## Active Forecasts:\n([^\n]+)\n- \[Geopolitics\] Ukraine ceasefire — World Monitor forecast 22%\n/.exec(prompt);
+    const markets = /## Prediction Markets:\n([^\n]+)\n- "Taiwan invasion" Yes: 12%/.exec(prompt);
+    assert.ok(forecasts && markets, prompt);
+    assert.match(forecasts[1]!, /World Monitor's own forecasts/);
+    assert.match(forecasts[1]!, /not prediction-market prices or betting odds/);
+    assert.match(markets[1]!, /prediction-market contract/i);
+    assert.match(markets[1]!, /exact title only\./);
+    // The section holds a selection of contracts, so a missing title is not a missing market (#12115 review).
+    assert.match(markets[1]!, /a selection of contracts, not every market: when no title here names the event asked about, no price for that event is available here, and no other contract or forecast stands in for one\./);
+    assert.doesNotMatch(markets[1]!, /no market prices|\blisted\b/i);
+    assert.doesNotMatch(`${forecasts[1]}${markets[1]}`, /\d|%/);
+    assert.ok(forecasts[1]!.length + markets[1]!.length < 450, `forecast + market notes grew to ${forecasts[1]!.length + markets[1]!.length} characters`);
+  });
+});
 
 describe('buildAnalystLiveContext — domain filtering', () => {
   it('"all" domain includes all sections that have content', () => {
@@ -166,7 +192,7 @@ describe('buildAnalystLiveContext — domain filtering', () => {
   it('empty context produces no-live-data fallback', () => {
     assert.equal(buildAnalystLiveContext(emptyCtx(), 'all'), NO_LIVE_CONTEXT);
     const system = buildAnalystSystemPrompt(emptyCtx(), 'all');
-    assert.ok(system.includes(NO_LIVE_CONTEXT) && /no current reporting is available right now/i.test(system),
+    assert.ok(system.includes(NO_LIVE_CONTEXT) && /do not present inference or training knowledge as current intelligence/i.test(system),
       'the system prompt must tell the model how to treat the fallback marker');
   });
 
@@ -1668,8 +1694,19 @@ function poisonedPayloads(): Record<string, unknown> {
         },
       },
     },
+    [EU_GAS_STORAGE_KEY]: {
+      fillPct: 54.2,
+      fillPctChange1d: -0.24,
+      trend: `withdrawing${FORGED_SECTION}`,
+      updatedAt: `2026-12-07${FORGED_SECTION}`,
+    },
     [GAS_STORAGE_COUNTRIES_KEY]: ['UA'],
-    [`${GAS_STORAGE_KEY_PREFIX}UA`]: { iso2: `UA${FORGED_SECTION}`, fillPct: 51.2, trend: `falling${FORGED_SECTION}` },
+    [`${GAS_STORAGE_KEY_PREFIX}UA`]: {
+      iso2: `UA${FORGED_SECTION}`,
+      countryName: `Ukraine${FORGED_SECTION}`,
+      fillPct: 51.2,
+      trend: `falling${FORGED_SECTION}`,
+    },
     [ELECTRICITY_INDEX_KEY]: [{ region: `DE${FORGED_SECTION}`, price: 91.4, currency: 'EUR', unit: `MWh${FORGED_SECTION}` }],
     [ENERGY_INTELLIGENCE_KEY]: {
       items: [{ title: `LNG cargo diverted${FORGED_SECTION}`, source: `platts${FORGED_SECTION}` }],
@@ -2006,6 +2043,376 @@ describe('instrument matching reads the whole question, not the eight-term retri
     try {
       const ctx = await assembleAnalystContext(undefined, 'market', LONG_BRENT_QUESTION);
       assert.match(ctx.marketData, /Brent Crude \(BZ=F\) \$110\.89 \(\+1\.35%[^)]*\)/, `got:\n${ctx.marketData}`);
+    } finally {
+      harness.restore();
+    }
+  });
+});
+
+// #12106: bitcoin, European indices and the dollar index never reached the
+// block, which read only the stock and commodity bootstraps.
+const LIVE_CRYPTO = { quotes: [
+  { name: 'Bitcoin', symbol: 'BTC', price: 47645, change: 2.07188, sparkline: [] },
+  { name: 'Ethereum', symbol: 'ETH', price: 1890.5, change: -1.2, sparkline: [] },
+  { name: 'Chainlink', symbol: 'LINK', price: 11.2, change: 0.4, sparkline: [] },
+] };
+const LIVE_GOLD_EXTENDED = { drivers: [
+  { symbol: '^TNX', label: 'US 10Y Yield', value: 5.01, changePct: -0.2, correlation30d: 0.083 },
+  { symbol: 'DX-Y.NYB', label: 'DXY', value: 104.66, changePct: -0.23, correlation30d: 0.005 },
+] };
+function europeanEquitiesFixture() {
+  const rows: Array<[string, string, number, number]> = [
+    ['^GSPC', 'S&P 500', 7206.27, -1.24], ['AAPL', 'Apple', 230, 0.8], ['MSFT', 'Microsoft', 410, 0.3],
+    ['NVDA', 'NVIDIA', 128, 3.4], ['GOOGL', 'Alphabet', 170, -0.2], ['AMZN', 'Amazon', 185, 0.1], ['META', 'Meta', 600, 0.2],
+    ['^FTSE', 'FTSE 100', 9650.1, 0.31], ['^GDAXI', 'DAX', 23950.4, -0.42], ['^FCHI', 'CAC 40', 8010.7, 0.12], ['ASML', 'ASML', 900, 1.1],
+  ];
+  return { quotes: rows.map(([symbol, name, price, change]) => ({ symbol, name, display: symbol, price, change, sparkline: [] })) };
+}
+
+describe('#12106 — crypto, European indices and the dollar index reach the Market Data block', () => {
+  it('a bitcoin question carries the bitcoin quote and its 24h change', () => {
+    const out = buildMarketData(null, null, extractKeywords('Is bitcoin up or down today?'), undefined, { crypto: LIVE_CRYPTO });
+    assert.match(out, /^Crypto: Bitcoin \(BTC\) \$47645\.00 \(\+2\.07%, 24h change\)$/m, `got:\n${out}`);
+    assert.ok(!out.includes('ETH'), `only the named coin; got:\n${out}`);
+  });
+
+  it('"crypto" names every coin, and a coin\'s ambiguous ticker word does not', () => {
+    assert.match(buildMarketData(null, null, extractKeywords('How is crypto doing?'), undefined, { crypto: LIVE_CRYPTO }), /Ethereum \(ETH\)/);
+    assert.equal(buildMarketData(null, null, extractKeywords('Is there a link between oil and inflation?'), undefined, { crypto: LIVE_CRYPTO }), '');
+  });
+
+  // Review on #12108: every coin matched "crypto", and the six-quote cap kept
+  // the first six in seed order, so a named tenth coin was crowded out.
+  it('a coin named alongside "crypto" is listed even when it is last in the seed', () => {
+    const coins = ['Bitcoin:BTC', 'Ethereum:ETH', 'BNB:BNB', 'Solana:SOL', 'XRP:XRP', 'Cardano:ADA', 'Dogecoin:DOGE', 'TRON:TRX', 'Avalanche:AVAX', 'Chainlink:LINK']
+      .map((pair, i) => { const [name, symbol] = pair.split(':'); return { name, symbol, price: 10 + i, change: 1, sparkline: [] }; });
+    const out = buildMarketData(null, null, extractKeywords('How is Chainlink doing in crypto today?'), undefined, { crypto: { quotes: coins } });
+    assert.match(out, /^Crypto: Chainlink \(LINK\) \$19\.00 \(\+1\.00%, 24h change\)$/m, `got:\n${out}`);
+  });
+
+  // Review on #12108: Avalanche's name is also a hazard, so it counts as a coin only beside "crypto" or another named coin; its ticker AVAX always counts.
+  it('Avalanche is a coin only in crypto context, while explicit AVAX ticker and cross-coin comparisons work', () => {
+    const crypto = { quotes: [...LIVE_CRYPTO.quotes, { name: 'Avalanche', symbol: 'AVAX', price: 21.5, change: -0.8, sparkline: [] }] };
+    assert.equal(buildMarketData(null, null, extractKeywords('What is the avalanche risk in the Alps?'), undefined, { crypto }), '');
+    assert.match(buildMarketData(null, null, extractKeywords('How is Avalanche crypto doing?'), undefined, { crypto }), /^Crypto: Avalanche \(AVAX\) \$21\.50 \(-0\.80%, 24h change\)$/m);
+    assert.match(buildMarketData(null, null, extractKeywords('What is AVAX trading at?'), undefined, { crypto }), /^Crypto: Avalanche \(AVAX\) \$21\.50 \(-0\.80%, 24h change\)$/m);
+    const compared = buildMarketData(null, null, extractKeywords('Compare Bitcoin and Avalanche'), undefined, { crypto });
+    assert.match(compared, /Bitcoin \(BTC\)/, `got:\n${compared}`);
+    assert.match(compared, /Avalanche \(AVAX\)/, `got:\n${compared}`);
+    // A prior-turn hazard word ("avalanche risk") must not hijack a follow-up "How is crypto doing?" to AVAX-only.
+    const followUp = buildMarketData(
+      null,
+      null,
+      extractKeywords('How is crypto doing? What is the avalanche risk in the Alps?'),
+      undefined,
+      { crypto, currentTurnTerms: extractKeywords('How is crypto doing?') },
+    );
+    assert.match(followUp, /Bitcoin \(BTC\)/, `got:\n${followUp}`);
+    assert.match(followUp, /Ethereum \(ETH\)/, `got:\n${followUp}`);
+    // Conversely, a prior-turn coin ("How is Bitcoin doing?") must not turn a current-turn hazard ("avalanche risk") into AVAX.
+    const reverseFollowUp = buildMarketData(
+      null,
+      null,
+      extractKeywords('What is the avalanche risk in the Alps? How is Bitcoin doing?'),
+      undefined,
+      { crypto, currentTurnTerms: extractKeywords('What is the avalanche risk in the Alps?') },
+    );
+    assert.doesNotMatch(reverseFollowUp, /Avalanche \(AVAX\)/, `got:\n${reverseFollowUp}`);
+  });
+
+  // Review on #12108: the seed lists a missing coin's neighbours, never a
+  // stand-in, so "bitcoin in crypto" must not fall back to Ethereum's line.
+  it('a named coin the snapshot lacks gets no stand-in coin', () => {
+    const withoutBitcoin = { quotes: LIVE_CRYPTO.quotes.filter((q) => q.symbol !== 'BTC') };
+    assert.equal(buildMarketData(null, null, extractKeywords('How is bitcoin doing in crypto?'), undefined, { crypto: withoutBitcoin }), '');
+  });
+
+  // Review on #12108: only BTC, ETH and AVAX were matched by ticker, so "DOGE
+  // crypto price" listed the seed's first six coins and left Dogecoin out.
+  describe('a ticker names its coin beside a crypto cue', () => {
+    const tenCoins = { quotes: ['Bitcoin:BTC', 'Ethereum:ETH', 'BNB:BNB', 'Solana:SOL', 'XRP:XRP', 'Cardano:ADA', 'Dogecoin:DOGE', 'TRON:TRX', 'Avalanche:AVAX', 'Chainlink:LINK']
+      .map((pair, i) => { const [name, symbol] = pair.split(':'); return { name, symbol, price: 10 + i, change: 1, sparkline: [] }; }) };
+    const cryptoLine = (question: string, extra: { currentTurnTerms?: string[]; currentTurn?: string } = {}) =>
+      buildMarketData(null, null, extractKeywords(question), undefined, { crypto: tenCoins, currentTurn: question, ...extra });
+
+    it('"DOGE crypto price" lists Dogecoin only', () => {
+      assert.equal(cryptoLine('DOGE crypto price'), 'Market Data:\nCrypto: Dogecoin (DOGE) $16.00 (+1.00%, 24h change)');
+    });
+
+    it('"LINK crypto" lists Chainlink only', () => {
+      assert.equal(cryptoLine('LINK crypto'), 'Market Data:\nCrypto: Chainlink (LINK) $19.00 (+1.00%, 24h change)');
+    });
+
+    it('a $TICKER is its own cue', () => {
+      assert.equal(cryptoLine('$SOL'), 'Market Data:\nCrypto: Solana (SOL) $13.00 (+1.00%, 24h change)');
+      assert.equal(cryptoLine('$DOGE price'), 'Market Data:\nCrypto: Dogecoin (DOGE) $16.00 (+1.00%, 24h change)');
+    });
+
+    // "price" is not a crypto cue: a bare SOL or LINK is a word first.
+    it('a bare ticker with no crypto cue lists no coin', () => {
+      assert.equal(cryptoLine('SOL price'), '');
+      assert.equal(cryptoLine('link the two reports'), '');
+    });
+
+    it('an untracked coin beside "crypto" gets no stand-in coins', () => {
+      assert.equal(cryptoLine('PEPE crypto price'), '');
+      assert.equal(cryptoLine('$PEPE crypto price'), '');
+    });
+
+    it('a question that names no coin still lists the leading coins', () => {
+      for (const question of [
+        'crypto prices',
+        'How is crypto doing?',
+        'Trump crypto policy',
+        'How is the SEC crypto crackdown affecting prices?',
+        'ETF crypto inflows today',
+        'USA crypto reserve debate',
+        'HOW IS THE CRYPTO MARKET DOING?',
+      ]) {
+        assert.match(cryptoLine(question), /^Crypto: Bitcoin \(BTC\) .*, Cardano \(ADA\) \$15\.00 \(\+1\.00%, 24h change\)$/m, question);
+      }
+    });
+
+    it('a prior turn\'s ticker does not narrow a current "How is crypto doing?"', () => {
+      const out = buildMarketData(null, null, extractKeywords('How is crypto doing? LINK crypto'), undefined, {
+        crypto: tenCoins, currentTurnTerms: extractKeywords('How is crypto doing?'), currentTurn: 'How is crypto doing?',
+      });
+      assert.match(out, /^Crypto: Bitcoin \(BTC\) /m, `got:\n${out}`);
+      assert.doesNotMatch(out, /Chainlink/, `got:\n${out}`);
+    });
+  });
+
+  // Review on #12108: in the seed the seven European indices come before ASML,
+  // and the six-quote cap dropped the company the question names.
+  it('a company named beside "European stocks" leads the regional indices', () => {
+    const rows: Array<[string, string, number]> = [
+      ['^GSPC', 'S&P 500', 7206.27], ['AAPL', 'Apple', 230], ['MSFT', 'Microsoft', 410], ['NVDA', 'NVIDIA', 128], ['GOOGL', 'Alphabet', 170], ['AMZN', 'Amazon', 185],
+      ['^FTSE', 'FTSE 100', 9650.1], ['^GDAXI', 'DAX', 23950.4], ['^FCHI', 'CAC 40', 8010.7], ['^SSMI', 'Swiss Market', 12100],
+      ['^AEX', 'AEX Amsterdam', 910], ['^IBEX', 'IBEX 35', 14200], ['FTSEMIB.MI', 'FTSE MIB', 39000], ['ASML', 'ASML', 900],
+    ];
+    const stocks = { quotes: rows.map(([symbol, name, price]) => ({ symbol, name, display: symbol, price, change: 0.5, sparkline: [] })) };
+    const out = buildMarketData(stocks, null, extractKeywords('How is ASML doing compared with European stocks?'));
+    assert.match(out, /^Equities: ASML \$900\.00 \(\+0\.50%\), FTSE 100 \(\^FTSE\)/m, `got:\n${out}`);
+  });
+
+  it('"European stocks" selects the European indices', () => {
+    const out = buildMarketData(europeanEquitiesFixture(), null, extractKeywords('How are European stocks doing today?'));
+    for (const index of [/FTSE 100 \(\^FTSE\) 9650\.10 \(\+0\.31%\)/, /DAX \(\^GDAXI\) 23950\.40 \(-0\.42%\)/, /CAC 40 \(\^FCHI\) 8010\.70 \(\+0\.12%\)/]) {
+      assert.match(out, index, `got:\n${out}`);
+    }
+  });
+
+  it('a dollar index question carries DXY, and the 10-year yield beside it does not come along', () => {
+    const out = buildMarketData(null, liveCommoditiesFixture(), extractKeywords('What is the dollar index doing?'), undefined, { goldExtended: LIVE_GOLD_EXTENDED });
+    assert.match(commodityLine(out), /^Commodities: US Dollar Index \(DX-Y\.NYB\) 104\.66 \(-0\.23%\)/, `got:\n${out}`);
+    assert.ok(!out.includes('^TNX'), `got:\n${out}`);
+  });
+
+  it('an unnamed DXY is not in the block', () => {
+    const out = buildMarketData(null, liveCommoditiesFixture(), extractKeywords('Why is Brent up today?'), undefined, { goldExtended: LIVE_GOLD_EXTENDED });
+    assert.ok(!out.includes('DX-Y'), `got:\n${out}`);
+  });
+});
+
+describe('#12106 — assembleAnalystContext reads crypto and the dollar index only when asked', { concurrency: 1 }, () => {
+  const payloads = () => ({
+    'market:commodities-bootstrap:v1': liveCommoditiesFixture(),
+    'market:crypto:v1': LIVE_CRYPTO,
+    'market:gold-extended:v1': LIVE_GOLD_EXTENDED,
+  });
+
+  it('a bitcoin question reads market:crypto:v1 and grounds the quote', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'Is bitcoin up or down today?', 'Is bitcoin up or down today?');
+      assert.match(ctx.marketData, /Bitcoin \(BTC\) \$47645\.00 \(\+2\.07%, 24h change\)/, `got:\n${ctx.marketData}`);
+      assert.ok(!harness.requestedKeys.includes('market:gold-extended:v1'));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('a dollar index question reads market:gold-extended:v1 and grounds DXY', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What is the dollar index doing?', 'What is the dollar index doing?');
+      assert.match(ctx.marketData, /US Dollar Index \(DX-Y\.NYB\) 104\.66 \(-0\.23%/, `got:\n${ctx.marketData}`);
+      assert.ok(!harness.requestedKeys.includes('market:crypto:v1'));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  // Review on #12108: "avalanche" is a hazard before it is a coin.
+  it('an avalanche hazard question does not read crypto', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      await assembleAnalystContext(undefined, 'all', 'What is the avalanche risk in the Alps?', 'What is the avalanche risk in the Alps?');
+      assert.ok(!harness.requestedKeys.includes('market:crypto:v1'), `read ${harness.requestedKeys.join(', ')}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  // Review on #12108: a ticker-only question never read the crypto key.
+  it('a $TICKER question reads market:crypto:v1 and grounds the coin', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What is $LINK at?', 'What is $LINK at?');
+      assert.ok(harness.requestedKeys.includes('market:crypto:v1'), `read ${harness.requestedKeys.join(', ')}`);
+      assert.match(ctx.marketData, /^Crypto: Chainlink \(LINK\) \$11\.20 \(\+0\.40%, 24h change\)$/m, `got:\n${ctx.marketData}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('a bare ticker word with no crypto cue does not read crypto', async () => {
+    for (const question of ['SOL price', 'link the two reports']) {
+      const harness = withStubbedRedis(payloads());
+      try {
+        await assembleAnalystContext(undefined, 'all', question, question);
+        assert.ok(!harness.requestedKeys.includes('market:crypto:v1'), `${question}: read ${harness.requestedKeys.join(', ')}`);
+      } finally {
+        harness.restore();
+      }
+    }
+  });
+
+  it('an unrelated question reads neither key', async () => {
+    const harness = withStubbedRedis(payloads());
+    try {
+      await assembleAnalystContext(undefined, 'all', 'Why is Brent up today?', 'Why is Brent up today?');
+      assert.ok(!harness.requestedKeys.includes('market:crypto:v1'), `read ${harness.requestedKeys.join(', ')}`);
+      assert.ok(!harness.requestedKeys.includes('market:gold-extended:v1'), `read ${harness.requestedKeys.join(', ')}`);
+    } finally {
+      harness.restore();
+    }
+  });
+});
+
+describe('#12163 — error-aware readCachedJson for market, crypto, and DXY bootstrap reads', { concurrency: 1 }, () => {
+  const fullCorePayloads = () => ({
+    ...poisonedPayloads(),
+    'market:commodities-bootstrap:v1': liveCommoditiesFixture(),
+    'market:crypto:v1': LIVE_CRYPTO,
+    'market:gold-extended:v1': LIVE_GOLD_EXTENDED,
+  });
+
+  it('logs and surfaces a Redis timeout on market:crypto:v1 in degraded telemetry', async () => {
+    const harness = withStubbedRedis(fullCorePayloads(), {
+      timeoutKeys: ['market:crypto:v1'],
+    });
+    const logs = captureConsole();
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'Is bitcoin up or down today?', 'Is bitcoin up or down today?');
+      assert.ok(!ctx.marketData.includes('Bitcoin (BTC)'), `timed-out crypto read must not render stale quote; got:\n${ctx.marketData}`);
+      assert.equal(ctx.degraded, true, 'a Redis timeout on a requested crypto read must mark context degraded');
+      assert.deepEqual(ctx.marketReadErrors, ['market:crypto:v1']);
+      assert.ok(
+        logs.lines.some((l) => l.includes('[REDIS-TIMEOUT]') && l.includes('market:crypto:v1')),
+        `timeout must be logged via logCacheReadError with [REDIS-TIMEOUT]; captured: ${JSON.stringify(logs.lines)}`,
+      );
+    } finally {
+      logs.restore();
+      harness.restore();
+    }
+  });
+
+  it('logs and surfaces a Redis HTTP error on market:gold-extended:v1 in degraded telemetry', async () => {
+    const harness = withStubbedRedis(fullCorePayloads(), {
+      failKeys: ['market:gold-extended:v1'],
+    });
+    const logs = captureConsole();
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What is the dollar index doing?', 'What is the dollar index doing?');
+      assert.ok(!ctx.marketData.includes('DX-Y.NYB'), `failed DXY read must not render quote; got:\n${ctx.marketData}`);
+      assert.equal(ctx.degraded, true, 'a Redis error on a requested DXY read must mark context degraded');
+      assert.deepEqual(ctx.marketReadErrors, ['market:gold-extended:v1']);
+      assert.ok(
+        logs.lines.some((l) => l.includes('[redis] getCachedJson failed:') && l.includes('Redis HTTP 500')),
+        `non-timeout error must be logged via logCacheReadError; captured: ${JSON.stringify(logs.lines)}`,
+      );
+    } finally {
+      logs.restore();
+      harness.restore();
+    }
+  });
+
+  it('treats an absent crypto or DXY cache key as a miss without degrading context or logging an error', async () => {
+    const payloads = fullCorePayloads();
+    delete payloads['market:crypto:v1'];
+    delete payloads['market:gold-extended:v1'];
+    const harness = withStubbedRedis(payloads);
+    const logs = captureConsole();
+    try {
+      const cryptoCtx = await assembleAnalystContext(undefined, 'all', 'Is bitcoin up or down today?', 'Is bitcoin up or down today?');
+      assert.equal(cryptoCtx.degraded, false, 'absent crypto key must not flip degraded when core keys are present');
+      assert.equal(cryptoCtx.marketReadErrors, undefined);
+
+      const dxyCtx = await assembleAnalystContext(undefined, 'all', 'What is the dollar index doing?', 'What is the dollar index doing?');
+      assert.equal(dxyCtx.degraded, false, 'absent DXY key must not flip degraded when core keys are present');
+      assert.equal(dxyCtx.marketReadErrors, undefined);
+
+      assert.deepEqual(logs.lines, [], `cache misses must not log Redis read errors; captured: ${JSON.stringify(logs.lines)}`);
+    } finally {
+      logs.restore();
+      harness.restore();
+    }
+  });
+
+  it('distinguishes Redis errors from cache misses on stocks and commodities bootstrap reads', async () => {
+    const missPayloads = fullCorePayloads();
+    delete missPayloads['market:stocks-bootstrap:v1'];
+    const missHarness = withStubbedRedis(missPayloads);
+    const missLogs = captureConsole();
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'How are markets doing?', 'How are markets doing?');
+      assert.equal(ctx.degraded, false, 'single missing stocks bootstrap key must not flip degraded');
+      assert.equal(ctx.marketReadErrors, undefined);
+      assert.deepEqual(missLogs.lines, []);
+    } finally {
+      missLogs.restore();
+      missHarness.restore();
+    }
+
+    const errHarness = withStubbedRedis(fullCorePayloads(), {
+      timeoutKeys: ['market:stocks-bootstrap:v1'],
+      failKeys: ['market:commodities-bootstrap:v1'],
+    });
+    const errLogs = captureConsole();
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'How are markets doing?', 'How are markets doing?');
+      assert.equal(ctx.degraded, true, 'Redis errors on stocks/commodities bootstrap reads must flip degraded');
+      assert.deepEqual(ctx.marketReadErrors, ['market:stocks-bootstrap:v1', 'market:commodities-bootstrap:v1']);
+      assert.ok(
+        errLogs.lines.some((l) => l.includes('[REDIS-TIMEOUT]') && l.includes('market:stocks-bootstrap:v1')),
+        `stocks timeout must log [REDIS-TIMEOUT]; captured: ${JSON.stringify(errLogs.lines)}`,
+      );
+      assert.ok(
+        errLogs.lines.some((l) => l.includes('[redis] getCachedJson failed:') && l.includes('Redis HTTP 500')),
+        `commodities error must log via logCacheReadError; captured: ${JSON.stringify(errLogs.lines)}`,
+      );
+    } finally {
+      errLogs.restore();
+      errHarness.restore();
+    }
+  });
+
+  it('unwraps commodities read hits for spot energy lines as well as Market Data', async () => {
+    const payloads = fullCorePayloads();
+    payloads['market:commodities-bootstrap:v1'] = {
+      quotes: [
+        { symbol: 'MTF=F', name: 'MTF=F', display: 'MTF=F', price: 112.5, change: 1.25 },
+        { symbol: 'TTF=F', name: 'TTF=F', display: 'TTF=F', price: 38.4, change: -0.75 },
+      ],
+    };
+    const harness = withStubbedRedis(payloads);
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', 'What are coal and TTF gas prices?', 'What are coal and TTF gas prices?');
+      assert.match(ctx.coalSpotPrice, /Newcastle coal.*112\.50/);
+      assert.match(ctx.gasSpotTtf, /TTF gas.*38\.40/);
+      assert.equal(ctx.degraded, false);
+      assert.equal(ctx.marketReadErrors, undefined);
     } finally {
       harness.restore();
     }
@@ -3787,17 +4194,146 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     const out = buildRiskScores(livePayload(), ['JP']);
     const top = out.split('\n\n')[0]!;
     assert.ok(!top.includes('Japan'), `Japan is not a top-15 country; got:\n${out}`);
-    assert.match(out, /^- Japan: 23\.0 \(falling, -2 vs 24h ago\); drivers: unrest 0, conflict 0, security 20, information 3$/m,
+    assert.match(out, /^- Japan: 23\.0 \(falling, -2 vs 24h ago\); drivers: unrest 0, conflict 0, security 20, information 3; score points: country baseline 2, drivers 3, boosts and floors such as war, displacement and travel advisories 18$/m,
       `the asked country's live score, movement and drivers must be in the block; got:\n${out}`);
   });
 
-  it('gives every asked country its drivers and live advisory, in the top 15 or not, and no other row', () => {
+  it('gives every asked country and the top-ranked country their drivers and live advisory, and keeps other rows short', () => {
     const payload = livePayload();
     payload.ciiScores[1] = ciiRow('RU', 89, { advisoryLevel: 'do-not-travel', advisoryProvenance: 'live' });
     const out = buildRiskScores(payload, ['RU', 'LB']);
-    assert.match(out, /^- Russia: 89\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1; travel advisory: do-not-travel$/m, `got:\n${out}`);
-    assert.match(out, /^- Lebanon: 68\.0 \(falling, -5 vs 24h ago\); drivers: unrest 49, conflict 25, security 25, information 0; travel advisory: do-not-travel$/m, `got:\n${out}`);
-    assert.match(out, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\)$/m, 'a country the question does not name keeps the short row');
+    assert.match(out, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1; score points: country baseline 12, drivers 1, boosts and floors such as war, displacement and travel advisories 77$/m, `top-ranked row must carry its breakdown; got:\n${out}`);
+    assert.match(out, /^- Russia: 89\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1; score points: country baseline 12, drivers 1, boosts and floors such as war, displacement and travel advisories 76; travel advisory: do-not-travel$/m, `got:\n${out}`);
+    assert.match(out, /^- Lebanon: 68\.0 \(falling, -5 vs 24h ago\); drivers: unrest 49, conflict 25, security 25, information 0; score points: country baseline 16, drivers 15, boosts and floors such as war, displacement and travel advisories 37; travel advisory: do-not-travel$/m, `got:\n${out}`);
+    assert.match(out, /^- Israel: 88\.0 \(stable, 0 vs 24h ago\)$/m, 'a non-top country the question does not name keeps the short row');
+  });
+
+  it('gives the top-ranked row its drivers and live advisory when the question names no country (#12123)', () => {
+    const payload = {
+      ciiScores: [
+        ciiRow('IL', 70, {
+          components: { newsActivity: 5, ciiContribution: 10, geoConvergence: 20, militaryActivity: 15 },
+          advisoryLevel: 'do-not-travel',
+          advisoryProvenance: 'live',
+        }),
+        ciiRow('UA', 75, {
+          components: { newsActivity: 18, ciiContribution: 12, geoConvergence: 45, militaryActivity: 30 },
+          advisoryLevel: 'do-not-travel',
+          advisoryProvenance: 'live',
+        }),
+      ],
+      strategicRisks: [],
+      degraded: false,
+      stale: false,
+    };
+    const out = buildRiskScores(payload);
+    assert.match(out, /^- Ukraine: 75\.0 \(stable, 0 vs 24h ago\); drivers: unrest 12, conflict 45, security 30, information 18; score points: .*; travel advisory: do-not-travel$/m, `got:\n${out}`);
+    assert.match(out, /^- Israel: 70\.0 \(stable, 0 vs 24h ago\)$/m, `runner-up keeps the short row; got:\n${out}`);
+  });
+
+  it('gives every row tied at the top its breakdown, even when only one is in askedIso2 (#12123)', () => {
+    const payload = {
+      ciiScores: [
+        ciiRow('UA', 75, {
+          components: { newsActivity: 18, ciiContribution: 12, geoConvergence: 45, militaryActivity: 30 },
+          advisoryLevel: 'do-not-travel',
+          advisoryProvenance: 'live',
+        }),
+        ciiRow('YE', 75, {
+          components: { newsActivity: 6, ciiContribution: 22, geoConvergence: 38, militaryActivity: 19 },
+          advisoryLevel: 'do-not-travel',
+          advisoryProvenance: 'live',
+        }),
+        ciiRow('IL', 70, {
+          components: { newsActivity: 5, ciiContribution: 10, geoConvergence: 20, militaryActivity: 15 },
+        }),
+      ],
+      strategicRisks: [],
+      degraded: false,
+      stale: false,
+    };
+    for (const asked of [[], ['UA']] as const) {
+      const out = buildRiskScores(payload, asked);
+      assert.match(out, /^- Ukraine: 75\.0 \(stable, 0 vs 24h ago\); drivers: unrest 12, conflict 45, security 30, information 18; score points: .*; travel advisory: do-not-travel$/m, `asked=${JSON.stringify(asked)}:\n${out}`);
+      assert.match(out, /^- Yemen: 75\.0 \(stable, 0 vs 24h ago\); drivers: unrest 22, conflict 38, security 19, information 6; score points: .*; travel advisory: do-not-travel$/m, `asked=${JSON.stringify(asked)}:\n${out}`);
+      assert.match(out, /^- Israel: 70\.0 \(stable, 0 vs 24h ago\)$/m, `asked=${JSON.stringify(asked)}:\n${out}`);
+    }
+  });
+
+  it('gives tied top rows their breakdown when they tie at the displayed 1-decimal score (#12123)', () => {
+    const payload = {
+      ciiScores: [
+        ciiRow('UA', 75.04, { components: { newsActivity: 1, ciiContribution: 2, geoConvergence: 3, militaryActivity: 4 } }),
+        ciiRow('YE', 75.01, { components: { newsActivity: 5, ciiContribution: 6, geoConvergence: 7, militaryActivity: 8 } }),
+        ciiRow('IL', 74.9, { components: { newsActivity: 9, ciiContribution: 10, geoConvergence: 11, militaryActivity: 12 } }),
+      ],
+      strategicRisks: [],
+      degraded: false,
+      stale: false,
+    };
+    const out = buildRiskScores(payload);
+    assert.match(out, /^- Ukraine: 75\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1; score points: .*$/m, `got:\n${out}`);
+    assert.match(out, /^- Yemen: 75\.0 \(stable, 0 vs 24h ago\); drivers: unrest 6, conflict 7, security 8, information 5; score points: .*$/m, `got:\n${out}`);
+    assert.match(out, /^- Israel: 74\.9 \(stable, 0 vs 24h ago\)$/m, `got:\n${out}`);
+  });
+
+  // Review on #12107: the four drivers are weighted unequally and are only part
+  // of the score. Ukraine's 86 on 2026-12-07 drew about 12 points from them.
+  it('splits an asked country\'s score into baseline, driver and boost-or-floor points', () => {
+    const out = buildRiskScores(livePayload(), ['LB']);
+    assert.match(out, /^- Lebanon: 68\.0 \(falling, -5 vs 24h ago\); drivers: unrest 49, conflict 25, security 25, information 0; score points: country baseline 16, drivers 15, boosts and floors such as war, displacement and travel advisories 37; travel advisory: do-not-travel$/m, `got:\n${out}`);
+  });
+
+  it('gives no score points for a row without its baseline (undefined or empty string)', () => {
+    const payload = livePayload();
+    payload.ciiScores.push(
+      ciiRow('NG', 50, { staticBaseline: undefined }),
+      ciiRow('KE', 50, { staticBaseline: '' as unknown as number }),
+    );
+    const out = buildRiskScores(payload, ['NG', 'KE']);
+    assert.match(out, /^- Nigeria: 50\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1$/m, `got:\n${out}`);
+    assert.match(out, /^- Kenya: 50\.0 \(stable, 0 vs 24h ago\); drivers: unrest 2, conflict 3, security 4, information 1$/m, `got:\n${out}`);
+  });
+
+  it('reconciles rounded baseline and driver points so they never exceed the displayed score', () => {
+    const payload = livePayload();
+    // 34 * 0.4 = 13.6 (-> 14) and 21 * 0.6 = 12.6 (-> 13); 13.6 + 12.6 = 26.2 (-> 26), rest = -1.
+    payload.ciiScores.push(ciiRow('CL', 26.2, {
+      staticBaseline: 34,
+      components: { ciiContribution: 21, geoConvergence: 21, militaryActivity: 21, newsActivity: 21 },
+    }));
+    const out = buildRiskScores(payload, ['CL']);
+    assert.match(out, /^- Chile: 26\.2 .*; score points: country baseline 14, drivers 12$/m, `got:\n${out}`);
+  });
+
+  it('splits the score with the CII scorer\'s own weights', () => {
+    const aux = {
+      militaryCii: { DE: { foreignFlights: 10, foreignVessels: 5 } },
+      threatSummaryByCountry: { FR: { critical: 3, high: 2, medium: 0, low: 0, info: 0 } },
+      newsTopStories: Array.from({ length: 8 }, (_, i) => ({ countryCode: 'FR', threatLevel: 'critical' as const, primaryTitle: `France story ${i}` })),
+      advisories: { byCountry: { MX: 'do-not-travel' as const } },
+    };
+    // One driver each, large enough that a changed weight moves the points.
+    const acled = [
+      ...Array.from({ length: 10 }, () => ({ country: 'Turkey', event_type: 'Protests', fatalities: 0 })),
+      ...Array.from({ length: 40 }, () => ({ country: 'Poland', event_type: 'Battles', fatalities: 5 })),
+    ];
+    const terms: Record<string, CiiCountryTerms> = {};
+    const scores = computeCIIScores(acled, aux, { nowMs: 1_796_574_617_375 }, terms);
+    const out = buildRiskScores({ ciiScores: scores }, scores.map((s) => s.region));
+    for (const code of ['TR', 'PL', 'DE', 'FR', 'MX', 'JP']) {
+      const t = terms[code]!;
+      const line = out.split('\n').find((l) => l.startsWith(`- ${displayNameForIso2(code)}: `)) ?? '';
+      const m = /score points: country baseline (\d+), drivers (\d+)(?:, boosts and floors such as war, displacement and travel advisories (\d+))?/.exec(line);
+      assert.ok(m, `${code} has score points; got: ${line}`);
+      const [baseline, drivers, rest] = [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
+      const boosts = Object.values(t.boosts).reduce((a, b) => a + b, 0);
+      assert.ok(Math.abs(baseline + drivers - (t.blended - boosts)) <= 1, `${code}: ${line} vs blended ${t.blended}, boosts ${boosts}`);
+      if (t.eventScore === 0) assert.equal(drivers, 0, `${code} has no events; got: ${line}`);
+      if (m[3]) assert.equal(baseline + drivers + rest, t.combinedScore, `${code}: the points add up to the score; got: ${line}`);
+      else assert.ok(Math.abs(baseline + drivers - t.combinedScore) <= 1, `${code}: with no boost or floor, baseline and drivers make the score; got: ${line}`);
+    }
+    assert.ok(terms.MX!.floor > terms.MX!.blended, 'MX exercises a binding floor');
   });
 
   it('lists no "not scored" line when the risk scores did not load', () => {
@@ -3812,7 +4348,8 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
 
   it('carries each listed score\'s 24h movement, and a missing prior reading is not "stable"', () => {
     const out = buildRiskScores(livePayload(), ['DE', 'BR']);
-    assert.match(out, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${out}`);
+    assert.match(out, /^- Ukraine: 90\.0 \(stable, 0 vs 24h ago\); drivers: /m, `got:\n${out}`);
+    assert.match(out, /^- Russia: 89\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${out}`);
     assert.match(out, /^- Brazil: 30\.0 \(rising, \+4 vs 24h ago\); drivers: /m, `got:\n${out}`);
     assert.match(out, /^- Germany: 20\.0 \(no reading from 24h ago\); drivers: /m, `got:\n${out}`);
   });
@@ -3826,7 +4363,7 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     const payload = livePayload();
     payload.ciiScores.push(ciiRow('NG', 50, { advisoryLevel: 'caution', advisoryProvenance: 'fallback' }));
     const out = buildRiskScores(payload, ['NG']);
-    assert.match(out, /^- Nigeria: 50\.0 .*; drivers: [^;]+$/m, `got:\n${out}`);
+    assert.match(out, /^- Nigeria: 50\.0 .*; drivers: [^;]+; score points: [^;]+$/m, `got:\n${out}`);
     assert.ok(!out.includes('advisory'), `a fallback scoring input is not a current advisory; got:\n${out}`);
   });
 
@@ -3918,11 +4455,165 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     }
   });
 
+  // #12105: "Which country has the highest instability score?" then "Why?".
+  // The country is named only in the answer, so "Why?" had no country scope.
+  const LED_WITH_UKRAINE = 'Ukraine has the highest instability score at 90.0, ahead of Russia at 89.0 and Israel at 88.0.';
+  const PRIOR_QUESTION = 'Which country has the highest instability score right now?';
+
+  for (const followUp of ['Why?', 'How so?', 'How many people have been displaced there?', 'How many displaced people there cannot return home?', 'What about there?', 'Is that country getting worse?', 'Why is that country so high?', 'Why is it so high?', 'Why is it unable to protect its citizens?']) {
+    it(`"${followUp}" after an answer that leads with Ukraine is scoped to Ukraine, not every country the answer names`, async () => {
+      const harness = withStubbedRedis({
+        [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload(),
+        'energy:spine:v1:UA': { electricity: { fossilShare: 51 } },
+      });
+      try {
+        const ctx = await assembleAnalystContext(undefined, 'all', `${followUp} ${PRIOR_QUESTION}`, followUp, {
+          priorUserTurns: [PRIOR_QUESTION],
+          prevAssistantTurn: LED_WITH_UKRAINE,
+        });
+        assert.match(ctx.riskScores, /^- Ukraine: 90\.0 .*; drivers: /m, `got:\n${ctx.riskScores}`);
+        assert.match(ctx.riskScores, /^- Russia: 89\.0 \(stable, 0 vs 24h ago\)$/m, 'a country the answer only mentions stays unscoped');
+        assert.match(ctx.electricityMix ?? '', /fossil 51%/, `Ukraine is the focus country; got:\n${ctx.electricityMix}`);
+      } finally {
+        harness.restore();
+      }
+    });
+  }
+
+  // Review on #12107: "it" and "there" are often no place at all.
+  for (const followUp of [
+    'What about Japan?', 'Are there other countries rising this fast?', 'Why are oil prices rising?',
+    'Which countries have the most active forecasts this week and what drives them?',
+    'Is it safe to invest in oil?', 'What is it like in Europe?', 'Is there a risk of recession?',
+    'Will there be a recession?', 'Has there been any change in oil prices?',
+    "There's a shipping disruption?", "There isn't any rate cut?", 'There could be a recession?',
+    'There might be sanctions soon?', 'There may be supply shocks?',
+    'Do you expect there will be a recession?',
+    'Why is it risky to invest in oil?',
+  ]) {
+    it(`"${followUp}" takes no country from the previous answer`, async () => {
+      const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
+      try {
+        const ctx = await assembleAnalystContext(undefined, 'all', `${followUp} ${PRIOR_QUESTION}`, followUp, {
+          priorUserTurns: [PRIOR_QUESTION],
+          prevAssistantTurn: 'Russia has the second-highest score at 89.0, ahead of Israel at 88.0.',
+        });
+        assert.match(ctx.riskScores, /^- Russia: 89\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${ctx.riskScores}`);
+      } finally {
+        harness.restore();
+      }
+    });
+  }
+
+  // Review on #12107: the geo resolver appends names in another language after
+  // the English ones, so its first country is not the answer's first.
+  for (const [answer, led, expected] of [
+    ['Syrien hat den höchsten Instabilitätswert, vor Iran und Israel.', 'Syria', /^- Syria: 86\.0 .*; drivers: /m],
+    ['La Russie a le score le plus élevé, devant l’Iran.', 'Russia', /^- Russia: 89\.0 .*; drivers: /m],
+  ] as const) {
+    it(`"Why?" after an answer in another language that leads with ${led} is scoped to ${led}`, async () => {
+      const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
+      try {
+        const ctx = await assembleAnalystContext(undefined, 'all', `Why? ${PRIOR_QUESTION}`, 'Why?', {
+          priorUserTurns: [PRIOR_QUESTION],
+          prevAssistantTurn: answer,
+        });
+        assert.match(ctx.riskScores, expected, `got:\n${ctx.riskScores}`);
+        assert.match(ctx.riskScores, /^- Iran: 87\.0 \(stable, 0 vs 24h ago\)$/m, 'Iran is only mentioned');
+      } finally {
+        harness.restore();
+      }
+    });
+  }
+
+  // Review on #12107: a name is read whole ("Guinea Bissau" is not Guinea), and
+  // the first name wins however the answer separates them or writes them.
+  for (const [answer, led, mentioned] of [
+    ['Guinea Bissau has the highest score, ahead of Guinea.', 'GW', 'GN'],
+    ['The Democratic Republic of the Congo leads, ahead of the Republic of the Congo.', 'CD', 'CG'],
+    ['Syrien/Iran/Israel führen die Liste an.', 'SY', 'IR'],
+    ['Syrien, Iran und Israel führen die Liste an.', 'SY', 'IR'],
+    ['Iran, then Syrien and Israel.', 'IR', 'SY'],
+    ['叙利亚的不稳定指数最高，其次是伊朗。', 'SY', 'IR'],
+    // Review on #12107: the display labels "Trinidad & Tobago" and "Macao SAR
+    // China" do not read back as one country.
+    ['Trinidad and Tobago leads, ahead of Russia.', 'TT', 'RU'],
+    ['Macao leads, ahead of Ukraine.', 'MO', 'CN'],
+  ] as const) {
+    it(`"Why?" after "${answer}" is scoped to ${led}, not ${mentioned}`, async () => {
+      const payload = livePayload();
+      payload.ciiScores.push(ciiRow('GW', 40), ciiRow('GN', 39), ciiRow('CD', 38), ciiRow('CG', 37), ciiRow('TT', 36), ciiRow('MO', 35), ciiRow('CN', 34));
+      const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: payload });
+      try {
+        const ctx = await assembleAnalystContext(undefined, 'all', `Why? ${PRIOR_QUESTION}`, 'Why?', {
+          priorUserTurns: [PRIOR_QUESTION],
+          prevAssistantTurn: answer,
+        });
+        const row = (code: string) => ctx.riskScores.split('\n').find((l) => l.startsWith(`- ${displayNameForIso2(code)}: `)) ?? '';
+        assert.match(row(led), /; drivers: /, `got:\n${ctx.riskScores}`);
+        assert.doesNotMatch(row(mentioned), /; drivers: /, `${mentioned} is only mentioned; got:\n${ctx.riskScores}`);
+      } finally {
+        harness.restore();
+      }
+    });
+  }
+
+  it('carries every country with a display name into a follow-up as a name the resolver reads back as that country', () => {
+    const codes = new Set<string>();
+    for (let a = 65; a <= 90; a += 1) {
+      for (let b = 65; b <= 90; b += 1) {
+        const code = String.fromCharCode(a, b);
+        const label = displayNameForIso2(code);
+        if (!label) continue;
+        for (const name of [label, label.replace(/&/g, 'and')]) {
+          for (const c of resolveGeoScope(name).countries) codes.add(c.code);
+        }
+      }
+    }
+    assert.ok(codes.size >= 238, `swept ${codes.size} countries`);
+    const unreadable = [...codes].filter((code) => {
+      const name = countryScopeName(code);
+      return !name || resolveGeoScope(`Why? ${name}`).countries.map((c) => c.code).join() !== code;
+    });
+    assert.deepEqual(unreadable, []);
+  });
+
   it('an explicit geoContext country gets its score row even when the question names no country', async () => {
     const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: livePayload() });
     try {
       const ctx = await assembleAnalystContext('JP', 'all', 'Why did the score move?', 'Why did the score move?');
       assert.match(ctx.riskScores, /^- Japan: 23\.0 \(falling, -2 vs 24h ago\); drivers: /m, `got:\n${ctx.riskScores}`);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('"Which country has the highest instability score right now, and why?" loads the top tied rows\' breakdowns (#12123)', async () => {
+    const payload = {
+      ciiScores: [
+        ciiRow('UA', 75, {
+          components: { newsActivity: 18, ciiContribution: 12, geoConvergence: 45, militaryActivity: 30 },
+          advisoryLevel: 'do-not-travel',
+          advisoryProvenance: 'live',
+        }),
+        ciiRow('YE', 75, {
+          components: { newsActivity: 6, ciiContribution: 22, geoConvergence: 38, militaryActivity: 19 },
+          advisoryLevel: 'do-not-travel',
+          advisoryProvenance: 'live',
+        }),
+        ciiRow('IL', 70),
+      ],
+      strategicRisks: [],
+      degraded: false,
+      stale: false,
+    };
+    const harness = withStubbedRedis({ [CII_RISK_SCORE_CACHE_KEYS.stale]: payload });
+    try {
+      const q = 'Which country has the highest instability score right now, and why?';
+      const ctx = await assembleAnalystContext(undefined, 'all', q, q);
+      assert.match(ctx.riskScores, /^- Ukraine: 75\.0 .*; drivers: unrest 12, conflict 45, security 30, information 18; score points: .*; travel advisory: do-not-travel$/m, `got:\n${ctx.riskScores}`);
+      assert.match(ctx.riskScores, /^- Yemen: 75\.0 .*; drivers: unrest 22, conflict 38, security 19, information 6; score points: .*; travel advisory: do-not-travel$/m, `got:\n${ctx.riskScores}`);
+      assert.match(ctx.riskScores, /^- Israel: 70\.0 \(stable, 0 vs 24h ago\)$/m, `got:\n${ctx.riskScores}`);
     } finally {
       harness.restore();
     }
@@ -3966,6 +4657,98 @@ describe('#12009 / #12010 — the country a question names is scored and scoped'
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
     assert.match(prompt, /Quote an instability score only as listed in context/);
     assert.match(prompt, /Never estimate a score/);
+  });
+
+  // #12105: with the drivers in the block, "Why?" still answered "No current
+  // reporting explains…", applying the quotes' after-close rule to the score.
+  // Review on #12107: the drivers are weighted unequally and floors and boosts
+  // can carry most of a score, so "its largest drivers" named the wrong cause.
+  it('the system prompt explains a score from its score points, and the after-close rule is for quotes', () => {
+    const prompt = buildAnalystSystemPrompt(fullCtx(), 'all');
+    assert.match(prompt, /Asked why a score is high, explain it from its score points/);
+    assert.match(prompt, /never call one driver the main cause/);
+    assert.match(prompt, /points and drivers are current values, not what moved it/);
+    assert.match(prompt, /the four drivers \(unrest, conflict, security, information\)/);
+    assert.match(prompt, /Without points, say in your own words you cannot confirm its breakdown right now\./);
+    assert.match(prompt, /Close-time rules are for quotes\./);
+    assert.doesNotMatch(prompt, /name its largest drivers/);
+    assert.doesNotMatch(prompt, /\blisted score points|score listed without points/i);
+  });
+
+  it('grounding does not flag truthful CII score-breakdown prose or markdown tables as unverified scores', () => {
+    const ground = [
+      LIVE_CONTEXT_OPEN,
+      '## Top Risk Countries:',
+      '- Ukraine: 90.0 (stable, 0 vs 24h ago); drivers: unrest 49, conflict 25, security 25, information 0; score points: country baseline 20, drivers 15, boosts and floors such as war, displacement and travel advisories 55',
+      LIVE_CONTEXT_CLOSE,
+    ].join('\n');
+    const answers = [
+      "Ukraine's instability score is 90.0, with a Baseline of 20 and Drivers of 15.",
+      "Ukraine's risk score: Country Baseline 20, Drivers 15, Boosts and Floors 55.",
+      '| Country | Instability Score | Score Points | Baseline Score |\n| --- | --- | --- | --- |\n| Ukraine | 90.0 | 20 | 20 |',
+      '| Component | Instability Score |\n| --- | --- |\n| Ukraine baseline | 20 |\n| Ukraine drivers | 15 |',
+      '| Country | Component | Instability Score |\n| --- | --- | --- |\n| Ukraine | Baseline | 20 |\n| Ukraine | Drivers | 15 |',
+    ];
+    for (const answer of answers) {
+      assert.deepEqual(findUnsupportedFigures(answer, ground).scores, [], answer);
+    }
+    assert.deepEqual(
+      findUnsupportedFigures("Ukraine's instability score is 72.0.", ground).scores,
+      ['Ukraine score 72.0'],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Country | Instability score (points) |\n| --- | --- |\n| Ukraine | 72 |', ground).scores,
+      ['Ukraine score 72'],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Country | Component | Instability Score |\n| --- | --- | --- |\n| Ukraine | Total | 72 |', ground).scores,
+      ['Ukraine score 72'],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Country | Instability Score | Notes |\n| --- | --- | --- |\n| Ukraine | 72 | Conflict |', ground).scores,
+      ['Ukraine score 72'],
+    );
+  });
+
+  it('grounding uses the Country column when score comes first and skips ambiguous tables without one', () => {
+    const ground = [
+      LIVE_CONTEXT_OPEN,
+      '## Top Risk Countries:',
+      '- Iran: 78.0 (rising, +2 vs 24h ago)',
+      '- Japan: 23.0 (stable, 0 vs 24h ago)',
+      '- Ukraine: 90.0 (stable, 0 vs 24h ago)',
+      LIVE_CONTEXT_CLOSE,
+    ].join('\n');
+    assert.deepEqual(
+      findUnsupportedFigures('| Score | Main risk | Country |\n| --- | --- | --- |\n| 23.0 | Iran tensions | Japan |', ground).scores,
+      [],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Score | Main risk | Country |\n| --- | --- | --- |\n| 60.0 | Iran tensions | Japan |', ground).scores,
+      ['Japan score 60.0'],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Score | Main risk | Notes |\n| --- | --- | --- |\n| 23.0 | Iran tensions | Japan |', ground).scores,
+      [],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Score | Entity |\n| --- | --- |\n| 72 | Ukraine |', ground).scores,
+      ['Ukraine score 72'],
+    );
+    // A status "State" column is not treated as an authoritative Country column.
+    assert.deepEqual(
+      findUnsupportedFigures('| Entity | State | Score |\n| --- | --- |\n| Ukraine | Elevated | 72 |', ground).scores,
+      ['Ukraine score 72'],
+    );
+    // Breakdown detection still applies when two non-score cells name the same country.
+    assert.deepEqual(
+      findUnsupportedFigures('| Entity | Notes | Instability Score |\n| --- | --- |\n| Ukraine baseline | Ukraine | 20 |', ground).scores,
+      [],
+    );
+    assert.deepEqual(
+      findUnsupportedFigures('| Entity | Notes | Instability Score |\n| --- | --- | --- |\n| Ukraine | Ukraine conflict | 72 |', ground).scores,
+      ['Ukraine score 72'],
+    );
   });
 
   // A market-focus question drops the score block, and a failed read leaves
@@ -4153,7 +4936,7 @@ describe('buildMarketData — each change names its session (#12014)', () => {
   it('the prompt says a closed session\'s change is not today\'s and is not explained by later news', () => {
     const prompt = buildAnalystSystemPrompt(fullCtx(), 'market');
     assert.match(prompt, /A news line marked "after the last US close" came after every quote marked with that close date and cannot explain those moves/);
-    assert.match(prompt, /no news line predates that close, say that no reporting available right now explains that session's move/);
+    assert.match(prompt, /no news line predates that close, say in your own words that you cannot confirm what drove that session's move/);
     assert.match(prompt, /A quote's percent change is the move of the session named beside it/);
     assert.match(prompt, /never call it today's move, and never explain it with news published after that session closed/);
   });
@@ -4695,5 +5478,123 @@ describe('chat-analyst-grounding — post-close news given as a cause (#12035)',
     const t0 = performance.now();
     findPostCloseCauses('The Friday decline reflects market caution.', adversarialGround);
     assert.ok(performance.now() - t0 < 200, 'publisher suffix strip should stay linear on 64 KB title');
+  });
+});
+
+describe('#12135 — gas storage section leads with EU-wide aggregate and preserves country names', { concurrency: 1 }, () => {
+  const GAS_QUESTION = 'How full is EU gas storage?';
+
+  it('leads with EU-wide fill level, 1d change in pp, trend, and date, then five lowest countries by name', async () => {
+    const harness = withStubbedRedis({
+      [EU_GAS_STORAGE_KEY]: {
+        fillPct: 54.23,
+        fillPctChange1d: -0.24,
+        trend: 'withdrawing',
+        updatedAt: '2026-12-07',
+      },
+      [GAS_STORAGE_COUNTRIES_KEY]: ['ES', 'DE', 'SK', 'AT', 'FR', 'NL'],
+      [`${GAS_STORAGE_KEY_PREFIX}SK`]: { iso2: 'SK', countryName: 'Slovakia', fillPct: 41.1, trend: 'withdrawing' },
+      // Omit countryName on DE to confirm ISO2 fallback resolves the full country name too.
+      [`${GAS_STORAGE_KEY_PREFIX}DE`]: { iso2: 'DE', fillPct: 48.0, trend: 'stable' },
+      [`${GAS_STORAGE_KEY_PREFIX}NL`]: { iso2: 'NL', countryName: 'Netherlands', fillPct: 51.4, trend: 'withdrawing' },
+      [`${GAS_STORAGE_KEY_PREFIX}FR`]: { iso2: 'FR', countryName: 'France', fillPct: 55.2, trend: 'withdrawing' },
+      [`${GAS_STORAGE_KEY_PREFIX}AT`]: { iso2: 'AT', countryName: 'Austria', fillPct: 60.5, trend: 'stable' },
+      [`${GAS_STORAGE_KEY_PREFIX}ES`]: { iso2: 'ES', countryName: 'Spain', fillPct: 72.1, trend: 'injecting' },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+      assert.equal(
+        ctx.gasStorage,
+        'EU-wide: 54.2% (-0.24 pp 1d, withdrawing, as of 2026-12-07) | Lowest countries: Slovakia: 41.1% (withdrawing), Germany: 48.0% (stable), Netherlands: 51.4% (withdrawing), France: 55.2% (withdrawing), Austria: 60.5% (stable)',
+      );
+      const turn = buildAnalystUserTurn(ctx, 'all', GAS_QUESTION);
+      assert.ok(turn.includes('## Gas Storage\nEU-wide: 54.2% (-0.24 pp 1d, withdrawing, as of 2026-12-07)'));
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('returns the EU-wide aggregate even when per-country keys are absent', async () => {
+    const harness = withStubbedRedis({
+      [EU_GAS_STORAGE_KEY]: {
+        fillPct: 74.31,
+        fillPctChange1d: 0.09,
+        trend: 'injecting',
+        updatedAt: '2026-10-16',
+      },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+      assert.equal(ctx.gasStorage, 'EU-wide: 74.3% (+0.09 pp 1d, injecting, as of 2026-10-16)');
+    } finally {
+      harness.restore();
+    }
+  });
+
+  it('states EU-wide unavailable when the aggregate key is missing or marked unavailable while countries load', async () => {
+    for (const euPayload of [
+      undefined,
+      { unavailable: true, fillPct: 0, fillPctChange1d: 0, trend: '', updatedAt: '' },
+      { fillPct: 0, fillPctChange1d: 0, trend: 'stable', updatedAt: '2026-12-07' },
+    ]) {
+      const payloads: Record<string, unknown> = {
+        [GAS_STORAGE_COUNTRIES_KEY]: ['DE', 'SK'],
+        [`${GAS_STORAGE_KEY_PREFIX}SK`]: { iso2: 'SK', countryName: 'Slovakia', fillPct: 41.1, trend: 'withdrawing' },
+        [`${GAS_STORAGE_KEY_PREFIX}DE`]: { iso2: 'DE', countryName: 'Germany', fillPct: 48.0, trend: 'stable' },
+      };
+      if (euPayload !== undefined) payloads[EU_GAS_STORAGE_KEY] = euPayload;
+      const harness = withStubbedRedis(payloads);
+      try {
+        const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+        assert.equal(
+          ctx.gasStorage,
+          'EU-wide: unavailable | Lowest countries: Slovakia: 41.1% (withdrawing), Germany: 48.0% (stable)',
+        );
+      } finally {
+        harness.restore();
+      }
+    }
+  });
+
+  it('normalizes near-zero negative day change and returns undefined when neither source has data', async () => {
+    const zeroHarness = withStubbedRedis({
+      [EU_GAS_STORAGE_KEY]: {
+        fillPct: 60.0,
+        fillPctChange1d: -0.001,
+        trend: 'stable',
+        updatedAt: '2026-12-07',
+      },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+      assert.equal(ctx.gasStorage, 'EU-wide: 60.0% (0.00 pp 1d, stable, as of 2026-12-07)');
+    } finally {
+      zeroHarness.restore();
+    }
+
+    const emptyHarness = withStubbedRedis({});
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+      assert.equal(ctx.gasStorage, undefined);
+    } finally {
+      emptyHarness.restore();
+    }
+  });
+
+  it('omits the day change and trend when the seeder could not compute a 1-day change', async () => {
+    const harness = withStubbedRedis({
+      [EU_GAS_STORAGE_KEY]: {
+        fillPct: 80.0,
+        fillPctChange1d: null,
+        trend: 'unknown',
+        updatedAt: '2026-12-06',
+      },
+    });
+    try {
+      const ctx = await assembleAnalystContext(undefined, 'all', GAS_QUESTION);
+      assert.equal(ctx.gasStorage, 'EU-wide: 80.0% (as of 2026-12-06)');
+    } finally {
+      harness.restore();
+    }
   });
 });

@@ -1,0 +1,21 @@
+{
+  "rows": [
+    {
+      "keys": [
+        "https://www.worldmonitor.app/"
+      ],
+      "clicks": 20,
+      "impressions": 500,
+      "ctr": 0.04
+    },
+    {
+      "keys": [
+        "https://www.worldmonitor.app/crises/ukraine-war/"
+      ],
+      "clicks": 4,
+      "impressions": 120,
+      "ctr": 0.033333
+    }
+  ],
+  "responseAggregationType": "byPage"
+}

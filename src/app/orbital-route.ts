@@ -2,7 +2,8 @@ import type { GeoPoint } from '../../shared/orbital/pass-geometry.js';
 import type { OrbitalTrackSurface } from '@/app/orbital-watch';
 import { takeOrbitalShareLink } from '@/app/orbital-share-link';
 import { buildOrbitalShareFragment, parseOrbitalShareFragment } from '@/utils/urlState';
-import { ORBITAL_EVENT_COMPARE_EVENT, ORBITAL_EVIDENCE_EVENT, type OrbitalEventCompareDetail } from '@/services/orbital/evidence-event';
+import { ORBITAL_EVENT_COMPARE_EVENT, ORBITAL_EVIDENCE_EVENT, type OrbitalEventCompareDetail, type OrbitalEvidenceDetail } from '@/services/orbital/evidence-event';
+import { normalizeCropHalfSizeKm } from '@/shared/storage-evidence';
 
 export interface OrbitalRoute {
   point: GeoPoint;
@@ -73,10 +74,16 @@ export function watchOrbitalRoute(map: () => OrbitalTrackSurface | null = () => 
 /** Opens the point lookup's sheet when a map popup's "Open evidence" sends its object's point, and Compare on its "Before / after". */
 export function watchOrbitalEvidence(map: () => OrbitalTrackSurface | null = () => null): () => void {
   const onEvidence = (event: Event) => {
-    const point = (event as CustomEvent<GeoPoint>).detail;
-    if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lon)) return;
+    const detail = (event as CustomEvent<OrbitalEvidenceDetail>).detail;
+    if (!detail || !Number.isFinite(detail.lat) || !Number.isFinite(detail.lon)) return;
+    const cropHalfSizeKm = normalizeCropHalfSizeKm(detail.cropHalfSizeKm);
     void import('@/app/orbital-watch').then(({ openOrbitalWatch }) =>
-      openOrbitalWatch({ lat: point.lat, lon: point.lon }, document.getElementById('mapContainer'), map()));
+      openOrbitalWatch(
+        { lat: detail.lat, lon: detail.lon },
+        document.getElementById('mapContainer'),
+        map(),
+        cropHalfSizeKm !== undefined ? { cropHalfSizeKm } : {},
+      ));
   };
   const onEventCompare = (event: Event) => {
     const detail = (event as CustomEvent<OrbitalEventCompareDetail>).detail;

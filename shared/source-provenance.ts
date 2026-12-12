@@ -640,6 +640,7 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
   'FEMA': 'gov', 'Federal Reserve': 'gov', 'SEC': 'gov',
   'U.S. Trade Representative': 'gov',
   'UN News': 'gov', 'CISA': 'gov',
+  'ACSC Alerts': 'gov', 'ACSC Advisories': 'gov',
   // Direct official military publishers. Their claims remain publisher claims,
   // not independent ADS-B/AIS observations.
   'Taiwan Ministry of National Defense': 'gov', 'Japan Joint Staff': 'gov',
@@ -655,6 +656,7 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
   'Defense News': 'intel', 'Janes': 'intel', 'Military Times': 'intel', 'Task & Purpose': 'intel',
   'USNI News': 'intel', 'gCaptain': 'intel', 'Oryx OSINT': 'intel', 'UK MOD': 'gov',
   'Bellingcat': 'intel', 'Krebs Security': 'intel',
+  'The Record': 'intel', 'DataBreaches.net': 'intel',
   'Foreign Policy': 'intel', 'The Diplomat': 'intel',
   'Atlantic Council': 'intel', 'Foreign Affairs': 'intel',
   'CrisisWatch': 'intel',
@@ -667,11 +669,11 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
   // Ukraine depth pack (#5951) + uk native pack (#5959)
   'Ukrinform': 'wire', 'Suspilne': 'mainstream',
   'Ukrainska Pravda EN': 'mainstream', 'NV EN': 'mainstream', 'Hromadske EN': 'mainstream', 'ISW': 'intel',
-  'Ukrainska Pravda': 'mainstream', 'Hromadske': 'mainstream',
+  'Ukrainska Pravda': 'mainstream', 'Hromadske': 'mainstream', 'UNIAN': 'mainstream',
   'Bihus.Info': 'intel', 'Slidstvo.Info': 'intel', 'ZN.UA': 'mainstream',
 
   // Mainstream outlets
-  'BBC World': 'mainstream', 'BBC Middle East': 'mainstream',
+  'BBC World': 'mainstream', 'BBC Middle East': 'mainstream', 'BBC Ukrainian': 'mainstream',
   'Guardian World': 'mainstream', 'Guardian ME': 'mainstream',
   'Guardian Africa': 'mainstream', 'Guardian Caribbean': 'mainstream', 'Guardian Pacific': 'mainstream',
   'France 24 Africa': 'mainstream', 'France 24 Asia Pacific': 'mainstream', 'France 24 LatAm': 'mainstream',
@@ -771,6 +773,7 @@ export const SOURCE_TYPES: Record<string, SourceType> = {
 
   // Tech
   'Hacker News': 'tech', 'Ars Technica': 'tech', 'The Verge': 'tech',
+  'BleepingComputer': 'tech',
   'The Verge AI': 'tech', 'MIT Tech Review': 'tech', 'TechCrunch Layoffs': 'tech',
   'AI News': 'tech', 'ArXiv AI': 'tech', 'VentureBeat AI': 'tech', 'Wired': 'tech',
   'Layoffs.fyi': 'tech', 'Layoffs News': 'tech',
@@ -1562,6 +1565,16 @@ export const SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> = {
     stateAffiliated: 'Japan',
     note: 'Direct government activity reports; only manually reviewed documents are admitted as regional augmentation',
   },
+  'ACSC Alerts': {
+    risk: 'high',
+    stateAffiliated: 'Australia',
+    note: 'Official Australian Signals Directorate cybersecurity agency publisher; treat statements as government claims',
+  },
+  'ACSC Advisories': {
+    risk: 'high',
+    stateAffiliated: 'Australia',
+    note: 'Official Australian Signals Directorate cybersecurity agency publisher; treat statements as government claims',
+  },
   'CAC (China)': {
     risk: 'high',
     stateAffiliated: 'China',
@@ -1655,6 +1668,7 @@ export const SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> = {
   'Hromadske EN': { risk: 'medium', knownBiases: ['Pro-Ukraine'], note: 'Ukrainian independent public broadcaster (English)' },
   // Ukrainian native outlets (#5959) — locale-boosted for uk UI
   'Ukrainska Pravda': { risk: 'medium', knownBiases: ['Pro-Ukraine'], note: 'Independent Ukrainian outlet, Ukrainian-language edition' },
+  'UNIAN': { risk: 'medium', knownBiases: ['Pro-Ukraine'], note: 'Ukrainian news agency, Ukrainian-language feed' },
   'Hromadske': { risk: 'medium', knownBiases: ['Pro-Ukraine'], note: 'Ukrainian independent public broadcaster (Ukrainian)' },
   'Bihus.Info': { risk: 'medium', knownBiases: ['Pro-Ukraine'], note: 'Ukrainian investigative anti-corruption outlet' },
   'Slidstvo.Info': { risk: 'medium', knownBiases: ['Pro-Ukraine'], note: 'Ukrainian investigative journalism project (Radio Free Europe partnership)' },
@@ -1771,6 +1785,7 @@ export const SOURCE_PROPAGANDA_RISK: Record<string, SourceRiskProfile> = {
   'AP News': { risk: 'low', note: 'Wire service, nonprofit cooperative' },
   'AFP': { risk: 'low', note: 'Wire service, editorially independent' },
   'BBC World': { risk: 'low', note: 'Public broadcaster, editorial independence charter' },
+  'BBC Ukrainian': { risk: 'low', note: 'BBC World Service Ukrainian-language service; public broadcaster, editorial independence charter' },
   'BBC Middle East': { risk: 'low', note: 'Public broadcaster, editorial independence charter' },
   'Guardian World': { risk: 'low', note: 'Scott Trust ownership, no shareholders' },
   'Guardian Africa': { risk: 'low', note: 'Scott Trust ownership, no shareholders' },

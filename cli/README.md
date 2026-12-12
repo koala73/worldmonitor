@@ -85,9 +85,11 @@ inside the terminal using the Kitty graphics protocol on Ghostty, Kitty and
 WezTerm, or truecolor cells elsewhere (`Enter`), in an mpv window (`w`), or in
 the browser (`b`). Without mpv the browser is used.
 
-`worldmonitor web` starts the Vite dev server when run inside a repository
-checkout and opens it; anywhere else it opens
-[worldmonitor.app/dashboard](https://www.worldmonitor.app/dashboard). Flags:
+`worldmonitor web` opens
+[worldmonitor.app/dashboard](https://www.worldmonitor.app/dashboard). When the
+CLI itself runs from a repository checkout (`node cli/bin/worldmonitor.mjs web`),
+it starts that checkout's Vite dev server and opens it instead. The installed
+CLI never runs a dev server from the current directory. Flags:
 `--hosted`, `--port <n>`, `--no-open`, `--url <url>`.
 
 ## Quick start
@@ -161,7 +163,8 @@ See the [JMESPath guide](https://worldmonitor.app/docs/mcp-jmespath) for worked 
   pass them to the API as parameters
 - `--hosted`, `--port <n>`, `--no-open`, `--url <url>` — `web` only; other
   commands pass them to the API as parameters
-- `--raw` — print the response body verbatim
+- `--raw` — print the response body verbatim; on a terminal, control
+  characters print as `\uXXXX` escapes
 - `--compact` — print single-line JSON
 - `-h, --help` / `-v, --version`
 

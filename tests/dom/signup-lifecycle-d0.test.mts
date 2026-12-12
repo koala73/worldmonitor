@@ -14,12 +14,15 @@ import {
   waitForUserRecordEnsured,
 } from '@/services/convex-client';
 import {
+  canOfferSettingsDigestTrial,
+  checkDigestTrialOfferState,
   createDigestTrialIntent,
   isCheckoutOrProFlow,
   loadD0LifecycleState,
   loadDigestTrialNotice,
   markD0Action,
   markD0Shown,
+  scheduleD0ModalCloseRetry,
   startDigestTrialForUser,
   type StartDigestTrialResult,
 } from '@/services/signup-lifecycle';
@@ -302,6 +305,53 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it('classifies checkDigestTrialOfferState and canOfferSettingsDigestTrial across holdout, treatment, ineligible, and unavailable states', async () => {
+    expect(await checkDigestTrialOfferState('user_no_convex')).toBe('unavailable');
+    expect(await canOfferSettingsDigestTrial('user_no_convex')).toBe(false);
+
+    __setClerkInstanceForTests({
+      user: { id: 'user_offer_state', primaryEmailAddress: { emailAddress: 'offer@worldmonitor-qa.io' } },
+      session: { getToken: async () => 'jwt_test' },
+    } as unknown as Parameters<typeof __setClerkInstanceForTests>[0]);
+    const query = vi.fn();
+    __setConvexClientForTests({
+      query,
+      mutation: vi.fn(async () => ({ ok: true })),
+      setAuth: (_fetchToken: unknown, onChange?: (authed: boolean) => void) => {
+        onChange?.(true);
+      },
+    } as unknown as Parameters<typeof __setConvexClientForTests>[0]);
+    expect(await waitForUserRecordEnsured('user_offer_state', 1_000)).toBe(true);
+
+    query.mockResolvedValueOnce({ state: 'eligible', cohort: 'treatment', lifecycleActive: true });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('eligible');
+
+    query.mockResolvedValueOnce({ state: 'eligible', cohort: 'treatment', lifecycleActive: true });
+    expect(await canOfferSettingsDigestTrial('user_offer_state')).toBe(true);
+
+    query.mockResolvedValueOnce({ state: 'eligible', cohort: 'holdout', lifecycleActive: true });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    query.mockResolvedValueOnce({ state: 'eligible', lifecycleActive: true });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    query.mockResolvedValueOnce({ state: 'active', endsAt: 5_000 });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    query.mockResolvedValueOnce({ state: 'unknown' });
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('ineligible');
+
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    query.mockRejectedValueOnce(new Error('network error'));
+    expect(await checkDigestTrialOfferState('user_offer_state')).toBe('unavailable');
+
+    vi.useFakeTimers();
+    query.mockReturnValueOnce(new Promise(() => {}));
+    const pending = checkDigestTrialOfferState('user_offer_state');
+    await vi.advanceTimersByTimeAsync(6_100);
+    expect(await pending).toBe('unavailable');
+  });
+
   it('strips ?action=start-digest-trial, handles logged-out sign-in + OAuth redirect + SecurityError storage', () => {
     let authState: { isPending: boolean; userId: string | null } = {
       isPending: false,
@@ -391,6 +441,49 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(memStore.size).toBe(1);
   });
 
+  it('does not auto-call openSignIn when Clerk failed to hydrate, avoiding false auth-unavailable alerts from email scanners', () => {
+    let authState: { isPending: boolean; userId: string | null } = {
+      isPending: true,
+      userId: null,
+    };
+    let signInReady = false;
+    const openSignIn = vi.fn();
+    const openTrialConfirm = vi.fn();
+
+    const intent = createDigestTrialIntent({
+      getAuth: () => authState,
+      isSignInReady: () => signInReady,
+      openSignIn,
+      openTrialConfirm,
+      storage: null,
+    });
+
+    expect(
+      intent.capture(
+        {
+          href: 'https://www.worldmonitor.app/dashboard?action=start-digest-trial&utm_source=email&utm_content=s0',
+        },
+        () => undefined,
+      ),
+    ).toBe(true);
+    expect(intent.resume()).toBe('waiting');
+
+    // Background scheduleClerkLoad() timed out: auth flips isPending=false, userId=null, Clerk not ready.
+    authState = { isPending: false, userId: null };
+    expect(intent.resume()).toBe('waiting');
+    expect(openSignIn).not.toHaveBeenCalled();
+    expect(openTrialConfirm).not.toHaveBeenCalled();
+    expect(intent.isPending()).toBe(true);
+
+    // If a real user later signs in manually, the preserved intent still opens trial confirmation.
+    signInReady = true;
+    authState = { isPending: false, userId: 'user_manual_retry' };
+    expect(intent.resume()).toBe('opened');
+    expect(openTrialConfirm).toHaveBeenCalledWith('user_manual_retry');
+    expect(openSignIn).not.toHaveBeenCalled();
+    expect(intent.isPending()).toBe(false);
+  });
+
   it('suppresses D0 during /pro and checkout flows (including wm_checkout and payment_id)', () => {
     expect(isCheckoutOrProFlow({ pathname: '/pro', search: '' })).toBe(true);
     expect(
@@ -434,6 +527,21 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(getD0PromptDecision()).toBe('not-due');
   });
 
+  it('defers a reservation without publishing a decision, so the slot can be taken again', async () => {
+    const reservation = reserveD0Prompt();
+    expect(getD0PromptDecision()).toBe('will-open');
+
+    reservation!.defer();
+    expect(getD0PromptDecision()).toBeNull();
+    expect(await waitForD0PromptDecision(50)).toBe('unknown');
+
+    const retry = reserveD0Prompt();
+    expect(retry).not.toBeNull();
+    // A stale handle cannot clear the new owner's slot.
+    reservation!.defer();
+    expect(getD0PromptDecision()).toBe('will-open');
+  });
+
   it('handles unverified email, transient trial retry, FREE_CAP follow error, notification settings link, remount focus trap cleanup, and close-mid-flight guards', async () => {
     // 1. Unverified email disables trial CTA with clear warning
     const unvHandle = mountSignupLifecycleOverlay({
@@ -458,11 +566,12 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
 
     const openNotificationsSettings = vi.fn();
     let resolveFollow!: (res: { ok: true } | { ok: false; reason: 'FREE_CAP' }) => void;
-    const followCountry = vi.fn(
-      () => new Promise<{ ok: true } | { ok: false; reason: 'FREE_CAP' }>((r) => {
+    const followCountry = vi.fn((code: string) => {
+      if (code !== 'UA') return Promise.resolve({ ok: true as const });
+      return new Promise<{ ok: true } | { ok: false; reason: 'FREE_CAP' }>((r) => {
         resolveFollow = r;
-      }),
-    );
+      });
+    });
     const markAction = vi.fn(async () => true);
     let trialCalls = 0;
     const startTrial = vi.fn(async (): Promise<StartDigestTrialResult> => {
@@ -500,6 +609,7 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
     expect(el.textContent).toContain('Could not start the digest trial right now');
 
     // Duplicate click on in-flight country chip deduplicates, and FREE_CAP renders warning
+    followCountry.mockClear();
     const uaChip = el.querySelector<HTMLButtonElement>('[data-lifecycle-country="UA"]')!;
     uaChip.click();
     uaChip.click();
@@ -673,5 +783,95 @@ describe('Signup Lifecycle D0 & ?action=start-digest-trial (#11549)', () => {
       email: 'verified@worldmonitor-qa.io',
       emailVerified: true,
     });
+  });
+
+  it('defers D0 retry until blocking modal closes, and aborts on prompt reservation, account/eligibility change, deadline, or teardown', () => {
+    vi.useFakeTimers();
+
+    // 1. Retries once when the blocking modal closes.
+    let modalOpen = true;
+    const onReady1 = vi.fn();
+    const cancel1 = scheduleD0ModalCloseRetry({
+      shouldAbort: () => false,
+      isBlocked: () => modalOpen,
+      onReady: onReady1,
+      pollMs: 300,
+      deadlineMs: 60_000,
+    });
+    vi.advanceTimersByTime(900);
+    expect(onReady1).not.toHaveBeenCalled();
+    modalOpen = false;
+    vi.advanceTimersByTime(300);
+    expect(onReady1).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1_000);
+    expect(onReady1).toHaveBeenCalledTimes(1);
+    cancel1();
+
+    // 2. Cancels when D0 prompt is reserved from FollowConfirmToast.
+    _resetD0PromptDecisionForTests();
+    let blocked2 = true;
+    const onReady2 = vi.fn();
+    scheduleD0ModalCloseRetry({
+      shouldAbort: () => getD0PromptDecision() === 'will-open',
+      isBlocked: () => blocked2,
+      onReady: onReady2,
+      pollMs: 300,
+      deadlineMs: 60_000,
+    });
+    const reservation = reserveD0Prompt();
+    expect(reservation).not.toBeNull();
+    vi.advanceTimersByTime(300);
+    blocked2 = false;
+    vi.advanceTimersByTime(600);
+    expect(onReady2).not.toHaveBeenCalled();
+    _resetD0PromptDecisionForTests();
+
+    // 3. Cancels when account changes or eligibility is lost while waiting.
+    let activeUser = 'user-a';
+    let blocked3 = true;
+    const onReady3 = vi.fn();
+    scheduleD0ModalCloseRetry({
+      shouldAbort: () => activeUser !== 'user-a',
+      isBlocked: () => blocked3,
+      onReady: onReady3,
+      pollMs: 300,
+      deadlineMs: 60_000,
+    });
+    activeUser = 'user-b';
+    vi.advanceTimersByTime(300);
+    blocked3 = false;
+    activeUser = 'user-a';
+    vi.advanceTimersByTime(600);
+    expect(onReady3).not.toHaveBeenCalled();
+
+    // 4. Cancels cleanly on teardown before modal closes.
+    let blocked4 = true;
+    const onReady4 = vi.fn();
+    const cancel4 = scheduleD0ModalCloseRetry({
+      shouldAbort: () => false,
+      isBlocked: () => blocked4,
+      onReady: onReady4,
+      pollMs: 300,
+      deadlineMs: 60_000,
+    });
+    cancel4();
+    blocked4 = false;
+    vi.advanceTimersByTime(900);
+    expect(onReady4).not.toHaveBeenCalled();
+
+    // 5. Stops polling after deadline elapses.
+    let blocked5 = true;
+    const onReady5 = vi.fn();
+    scheduleD0ModalCloseRetry({
+      shouldAbort: () => false,
+      isBlocked: () => blocked5,
+      onReady: onReady5,
+      pollMs: 300,
+      deadlineMs: 1_000,
+    });
+    vi.advanceTimersByTime(1_500);
+    blocked5 = false;
+    vi.advanceTimersByTime(600);
+    expect(onReady5).not.toHaveBeenCalled();
   });
 });

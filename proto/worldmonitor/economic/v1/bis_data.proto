@@ -10,12 +10,16 @@ message BisPolicyRate {
   string country_name = 2;
   // Current policy rate percentage.
   double rate = 3;
-  // Previous period rate percentage.
+  // Previous period rate percentage. Repeats `rate` when previous_date is empty.
   double previous_rate = 4;
   // Date as YYYY-MM.
   string date = 5;
   // Central bank name (e.g. "Federal Reserve").
   string central_bank = 6;
+  // Month of the previous period as YYYY-MM. Empty when the source gave one
+  // reading: previous_rate is then not a comparison. Absent on rows written
+  // before this field existed and on rows from other sources.
+  optional string previous_date = 7;
 }
 
 // BisExchangeRate represents effective exchange rate indices from BIS.

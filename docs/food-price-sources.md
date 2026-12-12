@@ -30,6 +30,7 @@ The Food prices panel adds local weekly comparisons to the existing FAO global m
 | statcan | [Statistics Canada table 18-10-0245-01](https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1810024501) | Monthly average retail prices in CAD for about 106 foods in Canada, the ten provinces, Whitehorse and Yellowknife, per published pack (personal-care and household products excluded). The territorial capitals collect part of the basket. Statistics Canada Open Licence | Monthly context, about two months after the reference month |
 | ibge | [IBGE SIDRA table 7060](https://sidra.ibge.gov.br/tabela/7060) | National IPCA monthly and 12-month changes for food and drink, food at home and food away from home. Index changes, not shelf prices | Monthly context |
 | gastat | [GASTAT average prices of goods and services](https://www.stats.gov.sa/en/w/average-prices-of-goods-and-services) | Kingdom-wide monthly average prices in SAR for about 100 foods and drinks, per published pack. Some items are named brands (Al Mehideb rice, Faqih chicken). The workbook has no fuel rows. GASTAT Use Policy, reuse with attribution | Monthly context, published early in the following month |
+| insee | [Source: Insee, BDM IPC-PM-2015](https://bdm.insee.fr/series/sdmx/data/IPC-PM-2015?lastNObservations=1) | Monthly average retail prices of baguettes, tomatoes and apples in metropolitan France, in EUR per kg. The card shows the latest available reference month and names the publisher's last update when provided. Series more than three calendar months behind the collection month are excluded. [French Open Licence 2.0](https://www.insee.fr/fr/information/2008466) | Monthly context |
 
 Sources added for #9892 run through per-source adapters in `scripts/lib/food-prices-adapters/`. Each adapter keeps the same publisher-host, size, page and budget limits, and may name extra file hosts in its registry entry. Publisher-specific rules:
 
@@ -49,6 +50,9 @@ Sources added for #9892 run through per-source adapters in `scripts/lib/food-pri
 Report discovery follows publisher links. The PBS archive's annex date is authoritative, since post slugs can differ from the report date. PDF dates must agree with discovery dates. PDF layout checks, bounded response sizes and same-publisher HTTPS redirects prevent a changed or blocked document from becoming price data. Mexico requests the most recent completed weekday and the same date seven days earlier; missing holiday quotes stay absent. Paginated SNIIM responses fail rather than silently truncate.
 
 ## Storage and failure behavior
+
+When Insee marks all three French basket prices as missing (`OBS_STATUS="O"`) for the same month, the card replaces the prices with a dated notice.
+A failed request or an incomplete set of missing observations cannot clear the basket.
 
 Run `node scripts/seed-food-prices-<suffix>.mjs`. Each script uses `loadEnvFile()` and `runSeed()` and writes its own `economic:food-prices:<suffix>:v1`, `seed-meta:economic:food-prices-<suffix>` and activation marker. The macro bundle schedules each source as an independent job. Railway watch patterns include the entrypoints, shared registry and parser/fetch/seed helpers. No new credential is required.
 

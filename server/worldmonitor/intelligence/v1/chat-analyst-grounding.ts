@@ -250,10 +250,18 @@ function splitTables(text: string): { prose: string; tables: MarkdownTable[] } {
   return { prose: prose.join('\n'), tables };
 }
 
+const SCORE_BREAKDOWN_PROSE_RE = /\b(?:points?|pts|breakdown|baseline|drivers?|components?|contributions?|boosts?|floors?)\b/i;
+// Keep `points`/`pts` out of table header/row exclusion so total-score columns like
+// "Instability score (points)" stay checked while breakdown labels ("Baseline", "Drivers") skip.
+const SCORE_BREAKDOWN_CELL_RE = /\b(?:breakdown|baseline|drivers?|components?|contributions?|boosts?|floors?|unrest|conflict|security|information)\b/i;
+const SCORE_BREAKDOWN_COL_HEADER_RE = /\b(?:component|factor|breakdown|category|metric|driver|part|type|item)s?\b/i;
+const SCORE_COUNTRY_COL_HEADER_RE = /\b(?:country|countries|nation|nations|territory|territories)\b/i;
+
 function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: GroundFacts): string[] {
   const out: string[] = [];
   for (const sentence of sentencesOf(prose)) {
     for (const m of sentence.matchAll(SCORE_CLAIM_RE)) {
+      if (SCORE_BREAKDOWN_PROSE_RE.test(m[1] ?? '')) continue;
       const written = m[2]!;
       const figureAt = m.index! + m[0].length - written.length;
       const code = scoreClaimCountry(sentence, figureAt, figureAt + written.length);
@@ -262,13 +270,53 @@ function findUnsupportedScoresIn(prose: string, tables: MarkdownTable[], facts: 
     }
   }
   for (const table of tables) {
-    const col = table.header.findIndex((h) => /score|instability|\bcii\b/i.test(h) && !/forecast|probab|%|change|trend|movement|driver/i.test(h));
+    const col = table.header.findIndex((h) => /score|instability|\bcii\b/i.test(h) && !/forecast|probab|%|change|trend|movement|driver|breakdown|baseline|component|contribution|boost|floor/i.test(h));
     if (col < 0) continue;
+    const countryCols = table.header
+      .map((h, i) => (i !== col && SCORE_COUNTRY_COL_HEADER_RE.test(h) ? i : -1))
+      .filter((i) => i >= 0);
+    const countryCol = countryCols.length === 1 ? countryCols[0]! : -1;
     for (const row of table.rows) {
-      // The country is the first other cell that names exactly one, wherever
-      // the columns stand ("Instability Score | Country").
+      // Use an explicit Country column when present so a risk description column
+      // before Country ("| Score | Main risk | Country |") cannot hijack the row.
+      // Without a dedicated Country column, skip rows that name more than one
+      // country across their non-score cells. Inspect every non-score cell so a
+      // separate Component column ("Ukraine | Baseline | 20") is still detected
+      // as a breakdown row.
       let code: string | null = null;
-      for (let i = 0; i < row.length && !code; i += 1) if (i !== col) code = singleCountry(row[i] ?? '');
+      let ambiguous = false;
+      let isBreakdownRow = false;
+      const seenCodes = new Set<string>();
+      const countryCells: string[] = [];
+      for (let i = 0; i < row.length; i += 1) {
+        if (i === col) continue;
+        const cell = row[i] ?? '';
+        if (SCORE_BREAKDOWN_COL_HEADER_RE.test(table.header[i] ?? '') && SCORE_BREAKDOWN_CELL_RE.test(cell)) {
+          isBreakdownRow = true;
+        }
+        if (countryCol >= 0) {
+          if (i === countryCol) {
+            code = singleCountry(cell);
+            if (code && SCORE_BREAKDOWN_CELL_RE.test(cell)) isBreakdownRow = true;
+          }
+        } else {
+          const countries = resolveGeoScope(cell).countries;
+          if (countries.length > 1) {
+            ambiguous = true;
+          } else if (countries.length === 1) {
+            seenCodes.add(countries[0]!.code);
+            countryCells.push(cell);
+          }
+        }
+      }
+      if (countryCol < 0) {
+        if (ambiguous || seenCodes.size !== 1) continue;
+        code = [...seenCodes][0]!;
+        if (SCORE_BREAKDOWN_CELL_RE.test(countryCells[0]!)) {
+          isBreakdownRow = true;
+        }
+      }
+      if (isBreakdownRow) continue;
       // The whole number, then the % check: "85%" must not back off to "8".
       const written = /^\D{0,3}?(\d{1,3}(?:\.\d+)?)(?!\d|\.\d|\s*%)/.exec(row[col] ?? '')?.[1];
       const miss = code && written ? checkScore(code, written, facts) : null;

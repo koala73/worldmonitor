@@ -66,6 +66,7 @@ function makeContextDeps(overrides = {}) {
 function makeCheckoutDeps(overrides = {}) {
   const redis = new Map(overrides.redisEntries ?? []);
   const relayCalls = [];
+  const checkoutEvents = [];
   const deps = {
     validateBearerToken: async () => ({
       valid: true,
@@ -86,11 +87,12 @@ function makeCheckoutDeps(overrides = {}) {
     peekIdempotency: async () => ({ kind: 'disabled' }),
     beginIdempotency: async () => ({ kind: 'disabled' }),
     completeIdempotency: async (_handle, res) => res,
+    emitCheckoutEvent: (ev) => { checkoutEvents.push(ev); },
     now: () => Date.now(),
     backendConfigured: () => true,
     ...overrides,
   };
-  return { deps, relayCalls };
+  return { deps, relayCalls, checkoutEvents };
 }
 
 describe('isChatGptOAuthGrant', () => {
@@ -139,6 +141,9 @@ describe('GET /api/internal/mcp-upgrade-context', () => {
     assert.equal(body1.proof, 'redis_marker');
     assert.equal(body1.offer.planKey, 'pro_monthly_mcp');
     assert.equal(body1.offer.priceFormatted, (OFFER.priceCents / 100).toFixed(2));
+    assert.equal(body1.offer.standardPriceCents, 3999);
+    assert.equal(body1.offer.standardPriceFormatted, '39.99');
+    assert.equal(body1.offer.savingsPercent, Math.round((1 - OFFER.priceCents / 3999) * 100));
     assert.equal(r1.funnelEvents[0].verdict, 'eligible');
     assert.equal(r1.funnelEvents[0].surface, 'refusal');
 
@@ -303,6 +308,53 @@ describe('GET /api/internal/mcp-upgrade-context', () => {
     assert.equal(verifying.status, 503);
     assert.equal(verifying.headers.get('Retry-After'), '7');
     assert.equal(verifying.headers.get('X-Billing-Verification'), 'renewal_verification_pending');
+  });
+
+  it('oauth_nonce proof never writes the durable marker; a marker from an approved grant carries eligibility to another browser', async () => {
+    const nonce = 'nonce_cross_browser_12345';
+    const redis = new Map([
+      [`oauth:nonce:${nonce}`, { client_id: 'client_claude', redirect_uri: 'https://claude.ai/api/mcp/auth_callback', bind_hash: BIND_HASH }],
+      ['oauth:client:client_claude', { client_name: 'Claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] }],
+    ]);
+    const writes = [];
+    const deps = makeContextDeps({
+      redisGet: async (k) => redis.get(k) ?? null,
+      // Any marker write from this handler would be a regression: viewing
+      // /mcp-upgrade with a nonce is not an approved connection.
+      markMcpEligibleUser: async (uid) => { writes.push(uid); },
+    }).deps;
+
+    // Browser 1 (with the OAuth binding cookie) proves eligibility via the nonce only.
+    const res1 = await mcpUpgradeContextHandler(
+      new Request(`https://www.worldmonitor.app/api/internal/mcp-upgrade-context?nonce=${nonce}&utm_content=mcp-grant`, {
+        headers: { Cookie: `${OAUTH_BIND_COOKIE}=${BIND_SECRET}` },
+      }),
+      deps,
+    );
+    assert.equal(res1.status, 200);
+    const body1 = await res1.json();
+    assert.equal(body1.status, 'eligible');
+    assert.equal(body1.proof, 'oauth_nonce');
+    assert.deepEqual(writes, []);
+    assert.equal(redis.has(mcpEligibleUserKey(USER_ID)), false);
+
+    // Browser 2 before any approval: no cookie, no marker -> not eligible.
+    const res2 = await mcpUpgradeContextHandler(
+      new Request(`https://www.worldmonitor.app/api/internal/mcp-upgrade-context?nonce=${nonce}&utm_content=mcp-grant`),
+      deps,
+    );
+    assert.equal((await res2.json()).status, 'ineligible_no_mcp_connection');
+
+    // The grant mint writes the marker on approval; browser 2 then passes via redis_marker.
+    redis.set(mcpEligibleUserKey(USER_ID), '1');
+    const res3 = await mcpUpgradeContextHandler(
+      new Request(`https://www.worldmonitor.app/api/internal/mcp-upgrade-context?nonce=${nonce}&utm_content=mcp-grant`),
+      deps,
+    );
+    assert.equal(res3.status, 200);
+    const body3 = await res3.json();
+    assert.equal(body3.status, 'eligible');
+    assert.equal(body3.proof, 'redis_marker');
   });
 });
 
@@ -473,6 +525,9 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
     assert.equal((await rReplay.json()).checkout_url, 'https://checkout.dodopayments.com/session/replayed');
     assert.equal(rateLimitCalled, 0);
     assert.equal(replayed.relayCalls.length, 0);
+    assert.equal(replayed.checkoutEvents.length, 1);
+    assert.equal(replayed.checkoutEvents[0].reason, 'idempotent_replay');
+    assert.equal(replayed.checkoutEvents[0].status, 200);
 
     // 2. In-flight conflict returns 409 without calling Convex relay
     const conflicted = makeCheckoutDeps({
@@ -484,7 +539,7 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
       }),
     });
     const rConflict = await mcpUpgradeCheckoutHandler(
-      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout?utm_content=mcp-grant', {
         method: 'POST',
         headers: { Authorization: 'Bearer jwt', 'Idempotency-Key': 'idem-conflict-1' },
       }),
@@ -493,6 +548,9 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
     assert.equal(rConflict.status, 409);
     assert.equal((await rConflict.json()).error, 'idempotency_conflict');
     assert.equal(conflicted.relayCalls.length, 0);
+    assert.equal(conflicted.checkoutEvents.length, 1);
+    assert.equal(conflicted.checkoutEvents[0].reason, 'idempotency_conflict');
+    assert.equal(conflicted.checkoutEvents[0].surface, 'mcp-grant');
 
     // 3. Normal idempotent creation calls completeIdempotency with the handle and response
     const completed = [];
@@ -518,13 +576,124 @@ describe('POST /api/internal/mcp-upgrade-checkout', () => {
     assert.equal(completed[0].handle.key, 'idem-create-1');
     assert.equal(completed[0].status, 200);
   });
+
+  it('emits structured checkout telemetry with sanitized surface across created, ineligible, blocked, rate-limited, and unavailable outcomes', async () => {
+    // 1. Created (200) forwarding body.surface
+    const ok = makeCheckoutDeps({ redisEntries: [[mcpEligibleUserKey(USER_ID), '1']] });
+    const rOk = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ surface: 'mcp-grant' }),
+      }),
+      ok.deps,
+    );
+    assert.equal(rOk.status, 200);
+    assert.deepEqual(ok.checkoutEvents, [{
+      userId: USER_ID,
+      status: 200,
+      reason: 'mcp_upgrade_checkout_created',
+      surface: 'mcp-grant',
+      planKey: 'free',
+      offerPlan: 'pro_monthly_mcp',
+    }]);
+
+    // 2. Ineligible (403) with unknown surface normalized to 'other'
+    const inelig = makeCheckoutDeps();
+    const rInelig = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ surface: 'untrusted-utm' }),
+      }),
+      inelig.deps,
+    );
+    assert.equal(rInelig.status, 403);
+    assert.equal(inelig.checkoutEvents[0].reason, 'mcp_upgrade_checkout_ineligible');
+    assert.equal(inelig.checkoutEvents[0].surface, 'other');
+
+    // 3. Blocked (409) when already active
+    const blocked = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      getEntitlements: async () => ({
+        planKey: 'pro_monthly',
+        features: { tier: 1, mcpAccess: true, apiAccess: false },
+        validUntil: Date.now() + 86_400_000,
+      }),
+    });
+    const rBlocked = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout?utm_content=refusal', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt' },
+      }),
+      blocked.deps,
+    );
+    assert.equal(rBlocked.status, 409);
+    assert.equal(blocked.checkoutEvents[0].reason, 'mcp_upgrade_checkout_blocked');
+    assert.equal(blocked.checkoutEvents[0].surface, 'refusal');
+
+    // 4. Rate-limited (429) preserves utm_content query surface before body parse
+    const limited = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      checkRateLimit: async () => Response.json({ error: 'RATE_LIMITED' }, { status: 429 }),
+    });
+    const rLimited = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout?utm_content=refusal', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt' },
+      }),
+      limited.deps,
+    );
+    assert.equal(rLimited.status, 429);
+    assert.equal(limited.checkoutEvents[0].reason, 'mcp_upgrade_checkout_rate_limited');
+    assert.equal(limited.checkoutEvents[0].surface, 'refusal');
+
+    // 4b. Fail-closed rate limiter outage (503) maps to unavailable, not rate-limited
+    const limiterOutage = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      checkRateLimit: async () => Response.json({ error: 'SERVICE_UNAVAILABLE' }, { status: 503 }),
+    });
+    const rLimiterOutage = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout?utm_content=refusal', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt' },
+      }),
+      limiterOutage.deps,
+    );
+    assert.equal(rLimiterOutage.status, 503);
+    assert.equal(limiterOutage.checkoutEvents[0].reason, 'mcp_upgrade_checkout_unavailable');
+    assert.equal(limiterOutage.checkoutEvents[0].surface, 'refusal');
+
+    // 5. Upstream unavailable (503)
+    const unavail = makeCheckoutDeps({
+      redisEntries: [[mcpEligibleUserKey(USER_ID), '1']],
+      fetch: async () => Response.json({ error: 'BOOM' }, { status: 500 }),
+    });
+    const rUnavail = await mcpUpgradeCheckoutHandler(
+      new Request('https://www.worldmonitor.app/api/internal/mcp-upgrade-checkout', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer jwt' },
+      }),
+      unavail.deps,
+    );
+    assert.equal(rUnavail.status, 503);
+    assert.equal(unavail.checkoutEvents[0].reason, 'mcp_upgrade_checkout_unavailable');
+  });
 });
 
-describe('static /mcp-upgrade isolation invariant', () => {
-  it('static HTML and TS bundle source contain zero hardcoded $14.99 or pro_monthly_mcp literals', () => {
+describe('static /mcp-upgrade isolation & head-meta invariants', () => {
+  it('static HTML and TS bundle source contain zero hardcoded $14.99, $39.99, 63%, or pro_monthly_mcp literals', () => {
     for (const relPath of ['../mcp-upgrade.html', '../src/mcp-upgrade-main.ts']) {
       const source = readFileSync(new URL(relPath, import.meta.url), 'utf8');
-      assert.doesNotMatch(source, /\$14\.99|14\.99|pro_monthly_mcp/i, `${relPath} must not hardcode MCP-only offer`);
+      assert.doesNotMatch(source, /\$14\.99|14\.99|\$39\.99|39\.99|63%|pro_monthly_mcp/i, `${relPath} must not hardcode MCP-only offer or savings anchor`);
     }
+  });
+
+  it('vite html-variant plugin preserves standalone <title> for mcp-grant.html and mcp-upgrade.html', () => {
+    const viteConfig = readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
+    const match = viteConfig.match(/const PAGES_WITH_OWN_HEAD_META = new Set\(\[([\s\S]*?)\]\);/);
+    assert.ok(match, 'PAGES_WITH_OWN_HEAD_META must exist in vite.config.ts');
+    assert.match(match[1], /'mcp-grant\.html'/);
+    assert.match(match[1], /'mcp-upgrade\.html'/);
   });
 });

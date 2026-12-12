@@ -2,7 +2,7 @@ import type { GeoPoint } from '../../../shared/orbital/pass-geometry.js';
 import type { LoadedArchiveImage } from './archive-image';
 import { defaultFetch, type ArchiveFailure, type ArchiveId, type ArchiveRequestOptions, type FetchLike } from './archive-result';
 import { searchStacArchive, STAC_ARCHIVES, type ImagingProfileId, type StacArchiveId } from './archive-stac';
-import { cropBox, EUMETSAT_WMS_ENDPOINT, GIBS_WMS_ENDPOINT } from './crop-url';
+import { cropBox, DEFAULT_CROP_HALF_SIZE_KM, EUMETSAT_WMS_ENDPOINT, GIBS_WMS_ENDPOINT } from './crop-url';
 import { assembleEvidence, readAcquisitionConditions, type AcquisitionCondition, type MatchedAcquisition } from './match';
 import { BoundedCache, shareWork, type SharedWork } from './request-cache';
 
@@ -60,13 +60,13 @@ const historyCaches = new WeakMap<FetchLike, BoundedCache<HistoryEntry>>();
 const missionCollections = (archive: StacArchiveId, profileId: ImagingProfileId) =>
   Object.entries(STAC_ARCHIVES[archive].collections).filter(([, profile]) => profile === profileId).map(([collection]) => collection);
 
-async function fetchSceneHistory(point: GeoPoint, profileId: ImagingProfileId, window: { startMs: number; endMs: number }, options: ArchiveRequestOptions): Promise<FetchedHistory> {
+async function fetchSceneHistory(point: GeoPoint, profileId: ImagingProfileId, window: { startMs: number; endMs: number }, options: ArchiveRequestOptions & { cropHalfSizeKm?: number }): Promise<FetchedHistory> {
   const archive = HISTORY_ARCHIVE[profileId];
   const result = await searchStacArchive(archive, { ...options, point, window, collections: missionCollections(archive, profileId) });
   if (result.status === 'failed') return { status: 'failed', failure: result.failure };
   const items = result.items.filter((item) => item.profileId === profileId);
   const { conditions, failures } = await readAcquisitionConditions(items, point, options);
-  const { acquisitions } = assembleEvidence({ lookup: { point, nowMs: window.endMs, passes: [] }, stac: [{ ...result, items }], conditions, box: cropBox(point) });
+  const { acquisitions } = assembleEvidence({ lookup: { point, nowMs: window.endMs, passes: [] }, stac: [{ ...result, items }], conditions, box: cropBox(point, options.cropHalfSizeKm) });
   return { status: 'ok', scenes: acquisitions.filter((scene) => scene.imageUrl), pointReadFailed: failures.length > 0 };
 }
 
@@ -80,19 +80,22 @@ export async function searchSceneHistory(
   point: GeoPoint,
   profileId: ImagingProfileId,
   nowMs: number,
-  options: ArchiveRequestOptions = {},
+  options: ArchiveRequestOptions & { cropHalfSizeKm?: number } = {},
 ): Promise<SceneHistory> {
   const archive = HISTORY_ARCHIVE[profileId];
   const window = { startMs: nowMs - HISTORY_DAYS * DAY_MS, endMs: nowMs };
   const transport = options.fetch ?? defaultFetch;
   let cache = historyCaches.get(transport);
   if (!cache) historyCaches.set(transport, cache = new BoundedCache<HistoryEntry>(HISTORY_CACHE_ENTRIES));
-  const key = `${profileId}|${point.lat},${point.lon}`;
+  const halfKm = options.cropHalfSizeKm ?? DEFAULT_CROP_HALF_SIZE_KM;
+  const key = halfKm === DEFAULT_CROP_HALF_SIZE_KM
+    ? `${profileId}|${point.lat},${point.lon}`
+    : `${profileId}|${point.lat},${point.lon}|${halfKm}`;
   const clockMs = Date.now();
   let entry = cache.get(key, clockMs);
   if (!entry || entry.work.abandoned || entry.startMs > window.startMs || Math.abs(entry.endMs - window.endMs) > HISTORY_REUSE_MS) {
-    const { fetch, timeoutMs } = options;
-    const created: HistoryEntry = { ...window, work: shareWork((signal) => fetchSceneHistory(point, profileId, window, { fetch, timeoutMs, signal })) };
+    const { fetch, timeoutMs, cropHalfSizeKm } = options;
+    const created: HistoryEntry = { ...window, work: shareWork((signal) => fetchSceneHistory(point, profileId, window, { fetch, timeoutMs, cropHalfSizeKm, signal })) };
     entry = created;
     const owner = cache;
     owner.set(key, created, clockMs + HISTORY_REUSE_MS);

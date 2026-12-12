@@ -1740,6 +1740,41 @@ input.panel-input {
   color: var(--semantic-critical-text, var(--semantic-critical));
 }
 
+.oref-unavailable {
+  background: color-mix(in srgb, var(--semantic-elevated, #f59e0b) 14%, transparent);
+  color: var(--semantic-elevated-text, var(--semantic-elevated, #f59e0b));
+}
+
+.ukraine-unavailable-detail {
+  font-size: calc(var(--fs-sm) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  padding: 0 2px 6px;
+}
+
+.ukraine-sirens-footer {
+  margin-top: 8px;
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  color: var(--text-dim);
+  opacity: 0.8;
+}
+
+.ukraine-held-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  font-size: calc(var(--fs-2xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--semantic-elevated, #f59e0b) 18%, transparent);
+  color: var(--semantic-elevated-text, var(--semantic-elevated, #f59e0b));
+}
+
+.ukraine-alert-held {
+  opacity: 0.72;
+}
+
 .oref-status-icon {
   font-size: calc(16px * var(--wm-panel-effective-scale, 1));
 }
@@ -3639,6 +3674,44 @@ a.hub-top-story {
   text-align: center;
   color: var(--text-muted, #888);
   font-size: calc(var(--fs-body) * var(--wm-panel-effective-scale, 1));
+}
+.latest-brief-trial-badge {
+  display: inline-block;
+  margin-bottom: 8px;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--green) 38%, var(--border));
+  background: color-mix(in srgb, var(--green) 10%, var(--panel-bg));
+  color: var(--green-text, var(--green));
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  font-weight: var(--fw-strong);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.latest-brief-trial-badge--cover {
+  margin-top: 10px;
+  margin-bottom: 0;
+}
+.latest-brief-secondary-cta {
+  appearance: none;
+  -webkit-appearance: none;
+  margin-top: 8px;
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  font-size: calc(var(--fs-xs) * var(--wm-panel-effective-scale, 1));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+.latest-brief-secondary-cta:hover,
+.latest-brief-secondary-cta:focus-visible {
+  color: var(--text);
+}
+.latest-brief-secondary-cta:focus-visible {
+  outline: 2px solid var(--green-text, var(--green));
+  outline-offset: 2px;
 }
 
 /* ----------------------------------------------------------

@@ -91,8 +91,10 @@ setTrustedHtml(hotspot, trustedHtml('<div class="hotspot-marker high"></div>', "
 hotspot.addEventListener('click', (e) => {
   e.stopPropagation();
   const rect = app.getBoundingClientRect();
-  if (new URLSearchParams(window.location.search).has('datacenter')) {
-    popup.show({ type: 'datacenter', data: AI_DATA_CENTERS.find(dc => dc.id === 'dc-55')!,
+  const datacenterParam = new URLSearchParams(window.location.search).get('datacenter');
+  if (datacenterParam !== null) {
+    // `?datacenter` shows dc-55; `?datacenter=<id>` shows that row (e.g. a sai- index site).
+    popup.show({ type: 'datacenter', data: AI_DATA_CENTERS.find(dc => dc.id === (datacenterParam || 'dc-55'))!,
       x: e.clientX - rect.left, y: e.clientY - rect.top });
     return;
   }

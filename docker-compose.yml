@@ -146,6 +146,11 @@ services:
     # the redis service is bounded by --maxmemory. 512m leaves ~7x headroom over
     # one max-size publish (16MB body + concat + UTF-16 string ≈ 64MB transient).
     mem_limit: 512m
+    # The image runs as the unprivileged node user. Let it bind port 80 inside
+    # its own network namespace (Docker already defaults this to 0; Podman and
+    # other runtimes may not), so redis-rest:80 keeps working for every client.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
     ports:
       - "127.0.0.1:8079:80"
     environment:

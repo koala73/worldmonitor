@@ -27,7 +27,7 @@ before(async () => {
 
 const ddos = {
   protocol: [{ label: 'TCP', percentage: 80 }], vector: [],
-  dateRangeStart: '2026-09-01', dateRangeEnd: '2026-09-08', topTargetLocations: [],
+  dateRangeStart: '2026-09-01', dateRangeEnd: '2026-09-08', topTargetLocations: [], topLayer7TargetLocations: [],
 };
 const emptyDdos = { ...ddos, protocol: [] };
 const traffic = { anomalies: [{ id: 'traffic-us', locationCode: 'US' }], totalCount: 1 };
@@ -121,6 +121,16 @@ for (const kind of ['ddos', 'traffic', 'country'] as const) {
       await refresh({ anomalies: traffic.anomalies, totalCount: 2 }, 200);
       payload = { anomalies: [{ id: 'traffic-fr', locationCode: 'FR' }], totalCount: 1 };
       await refresh({ anomalies: [], totalCount: 1 }, 200);
+    }
+    if (kind === 'ddos') {
+      // A payload seeded before the L7 slice existed (#12330) has no
+      // topLayer7TargetLocations. It must still serve, with the L7 list empty.
+      const { topLayer7TargetLocations: _absent, ...legacy } = {
+        ...ddos,
+        topTargetLocations: [{ countryCode: 'US', countryName: 'United States', percentage: 41.2, latitude: 37.09, longitude: -95.71 }],
+      };
+      payload = legacy;
+      await refresh({ ...legacy, topLayer7TargetLocations: [] }, 200);
     }
   });
 }

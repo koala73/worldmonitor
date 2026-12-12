@@ -3,7 +3,9 @@ import {
   DOCS_PUBLIC_ORIGIN,
   DOCS_UPSTREAM_ORIGIN,
   DOCS_UPSTREAM_TIMEOUT_MS,
+  filterDocsSitemapXml,
   isDocsFullDocumentRequest,
+  isDocsGeneratedApiEndpointPath,
   isDocsHtmlDocumentPath,
   rewriteDocsLocaleHtml,
   shouldTransformDocsUpstreamHtml,
@@ -21,7 +23,7 @@ import {
   replaceChokepointLiveSection,
 } from './scripts/crawlable-chokepoint-live.mjs';
 import { liveTopicPageForPath, liveTopicReading } from './scripts/live-pages/index.mjs';
-import { liveHeaderSlug, renderLiveTopicHeader, replaceLiveSection } from './scripts/live-pages/common.mjs';
+import { liveHeaderSlug, renderLiveTopicHeader, replaceLiveSection, replaceLiveTopicHead } from './scripts/live-pages/common.mjs';
 import {
   PIZZA_INDEX_PAGE_PATH,
   PIZZA_INDEX_SLUG,
@@ -500,7 +502,7 @@ function route(request: Request) {
   }
 }
 
-function docsResponseHeaders(upstream: Response, host: string): Headers {
+function docsResponseHeaders(upstream: Response, host: string, pathname = ''): Headers {
   const headers = new Headers(upstream.headers);
   // Keep vendor cookies and routing directives out of the app response.
   for (const name of upstream.headers.keys()) {
@@ -508,9 +510,12 @@ function docsResponseHeaders(upstream: Response, host: string): Headers {
       headers.delete(name);
     }
   }
+  const existingRobots = headers.get('x-robots-tag');
   if (host !== new URL(DOCS_PUBLIC_ORIGIN).hostname) {
-    const robots = headers.get('x-robots-tag');
-    headers.set('x-robots-tag', robots ? `noindex, ${robots}` : 'noindex');
+    headers.set('x-robots-tag', existingRobots ? `noindex, ${existingRobots}` : 'noindex');
+  } else if (isDocsGeneratedApiEndpointPath(pathname)) {
+    const directive = 'noindex, follow';
+    headers.set('x-robots-tag', existingRobots ? `${directive}, ${existingRobots}` : directive);
   }
   const varyParts = new Set(
     (headers.get('vary') ?? '').split(',').map((part) => part.trim().toLowerCase()).filter(Boolean),
@@ -687,7 +692,9 @@ function liveTopicPage(url: URL, topic: LiveTopicPage): Promise<Response> {
     if (record === null) return null;
     const next = replaceLiveSection(html, topic.slug, topic.renderSection(record, { live: true }));
     if (next === null) return null;
-    return replaceLiveSection(next, liveHeaderSlug(topic.slug), renderLiveTopicHeader(topic, record, { live: true })) ?? next;
+    const withHeader = replaceLiveSection(next, liveHeaderSlug(topic.slug), renderLiveTopicHeader(topic, record, { live: true })) ?? next;
+    const meta = topic.liveMeta?.(record) ?? null;
+    return meta ? replaceLiveTopicHead(withHeader, meta) : withHeader;
   });
 }
 
@@ -741,9 +748,10 @@ function liveSituationPage(url: URL): Promise<Response> {
 async function proxyDocs(request: Request, url: URL, host: string): Promise<Response> {
   const upstreamUrl = `${DOCS_UPSTREAM_ORIGIN}${url.pathname}${url.search}`;
   const forwardHeaders = new Headers({ 'accept-encoding': 'identity' });
+  const isDocsSitemap = url.pathname === '/docs/sitemap.xml';
   for (const name of [
     'accept', 'accept-language', 'user-agent', 'content-type',
-    'if-none-match', 'if-modified-since', 'range', 'if-range',
+    ...(isDocsSitemap ? [] : ['if-none-match', 'if-modified-since', 'range', 'if-range']),
     'rsc', 'next-router-state-tree', 'next-router-prefetch', 'next-router-segment-prefetch',
     'next-url', 'next-action', 'origin',
   ]) {
@@ -774,21 +782,28 @@ async function proxyDocs(request: Request, url: URL, host: string): Promise<Resp
       options.duplex = 'half';
     }
     const upstream = await fetch(upstreamUrl, options);
-    const headers = docsResponseHeaders(upstream, host);
+    const headers = docsResponseHeaders(upstream, host, url.pathname);
     headers.delete('connection');
     headers.delete('transfer-encoding');
 
     const rewriteHtml = upstream.status === 200 && request.method === 'GET'
       && isDocsHtmlDocumentPath(url.pathname) && isDocsFullDocumentRequest(request)
       && shouldTransformDocsUpstreamHtml(url.pathname, headers.get('content-type'));
+    const rewriteSitemap = upstream.status === 200 && request.method === 'GET'
+      && url.pathname === '/docs/sitemap.xml'
+      && (headers.get('content-type') ?? '').toLowerCase().includes('xml');
 
-    if (rewriteHtml || (upstream.body && headers.has('content-encoding'))) {
+    if (rewriteHtml || rewriteSitemap || (upstream.body && headers.has('content-encoding'))) {
       // Fetch already decoded the body. Do not advertise the upstream framing
       // after decoding or rewriting the document.
       headers.delete('content-encoding');
       headers.delete('content-length');
     }
-    const body = rewriteHtml ? rewriteDocsLocaleHtml(await upstream.text(), url.pathname) : upstream.body;
+    const body = rewriteHtml
+      ? rewriteDocsLocaleHtml(await upstream.text(), url.pathname)
+      : rewriteSitemap
+        ? filterDocsSitemapXml(await upstream.text())
+        : upstream.body;
     if (rewriteHtml) headers.set('x-wm-docs-locale-seo', '1');
 
     return new Response(body, {

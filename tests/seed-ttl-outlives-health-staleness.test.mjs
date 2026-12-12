@@ -121,6 +121,13 @@ test('correlation health progresses from OK to STALE_SEED to EMPTY', () => {
     });
     assert.equal(entry.status, expectedStatus, `health status at ${ageSeconds}s`);
   }
+  const zeroCardFresh = classifyKey('correlationCards', redisKey, { allowOnDemand: false }, {
+    keyStrens: new Map([[redisKey, 128]]),
+    keyErrors: new Map(),
+    keyMetaValues: new Map([[config.key, JSON.stringify({ fetchedAt: now - 60_000, recordCount: 0 })]]),
+    keyMetaErrors: new Map(), now,
+  });
+  assert.equal(zeroCardFresh.status, 'OK');
 });
 
 test('every correlation key published by the run shares that one TTL', () => {
@@ -141,6 +148,16 @@ test('every correlation key published by the run shares that one TTL', () => {
     source,
     /ttlSeconds:\s*CACHE_TTL\b/,
     'the canonical key must take the same constant',
+  );
+  assert.match(
+    source,
+    /zeroIsValid:\s*true\b/,
+    'healthy complete-input zero-card cycles must be allowed to publish OK_ZERO',
+  );
+  assert.match(
+    source,
+    /emptyDataIsFailure:\s*true\b/,
+    'incomplete zero-card runs rejected by validateFn must not refresh seed-meta freshness',
   );
 });
 

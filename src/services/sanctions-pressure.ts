@@ -6,9 +6,16 @@ import { hasPremiumAccess } from '@/services/panel-gating';
 import { toApiUrl } from '@/services/runtime';
 import type { SanctionsEntry as ProtoSanctionsEntry, SanctionsEntityType as ProtoSanctionsEntityType, CountrySanctionsPressure as ProtoCountryPressure, ProgramSanctionsPressure as ProtoProgramPressure, ListSanctionsPressureResponse, UnattributedSanctionsPressure, FlagRegistrySanctionsPressure } from '@/generated/client/worldmonitor/sanctions/v1/service_client';
 import { SanctionsServiceClient } from '@/services/generated-rpc-clients';
-import { normalizeFlagRegistries, splitSanctionsAttribution } from '../../shared/sanctions-attribution';
+import {
+  SANCTIONS_AUTHORITIES,
+  authoritiesForSourceLists,
+  normalizeFlagRegistries,
+  splitSanctionsAttribution,
+  type SanctionsAuthority,
+} from '../../shared/sanctions-attribution';
 
-export type { FlagRegistrySanctionsPressure };
+export { SANCTIONS_AUTHORITIES, authoritiesForSourceLists };
+export type { FlagRegistrySanctionsPressure, SanctionsAuthority };
 
 export type SanctionsEntityType = 'entity' | 'individual' | 'vessel' | 'aircraft';
 
@@ -20,6 +27,7 @@ export interface SanctionsEntry {
   countryNames: string[];
   programs: string[];
   sourceLists: string[];
+  authorities: SanctionsAuthority[];
   effectiveAt: Date | null;
   isNew: boolean;
   note: string;
@@ -110,6 +118,7 @@ function reviveSanctionsPressureResult(result: SanctionsPressureResult): Sanctio
     datasetDate: reviveNullableDate(result.datasetDate),
     entries: result.entries.map((entry) => ({
       ...entry,
+      authorities: entry.authorities?.length ? entry.authorities : authoritiesForSourceLists(entry.sourceLists),
       effectiveAt: reviveNullableDate(entry.effectiveAt),
     })),
   };
@@ -136,6 +145,9 @@ function parseEpoch(value: string | number | null | undefined): Date | null {
 }
 
 function toEntry(raw: ProtoSanctionsEntry): SanctionsEntry {
+  const sourceLists = raw.sourceLists ?? [];
+  const rawAuthorities = (raw.authorities ?? []).filter((a): a is SanctionsAuthority =>
+    a === 'US' || a === 'EU' || a === 'UK' || a === 'UN' || a === 'CA');
   return {
     id: raw.id,
     name: raw.name,
@@ -143,7 +155,8 @@ function toEntry(raw: ProtoSanctionsEntry): SanctionsEntry {
     countryCodes: raw.countryCodes ?? [],
     countryNames: raw.countryNames ?? [],
     programs: raw.programs ?? [],
-    sourceLists: raw.sourceLists ?? [],
+    sourceLists,
+    authorities: rawAuthorities.length ? rawAuthorities : authoritiesForSourceLists(sourceLists),
     effectiveAt: parseEpoch(raw.effectiveAt as string | number | undefined),
     isNew: raw.isNew ?? false,
     note: raw.note ?? '',
@@ -195,6 +208,27 @@ function isCacheableSanctionsPressureResult(result: SanctionsPressureResult): bo
   return result.totalCount > 0 && result.semaError === null;
 }
 
+// Partial data (semaError) never enters the breaker cache, so every later load
+// in the session refetches it; boot alone runs two load passes. When such a
+// retry throws, keep the result this session already showed: replacing it with
+// emptyResult would blank the panel, the map layer and the signal aggregator
+// over a refetch of the same seed. With nothing shown yet, the breaker logs
+// the failure and falls back to emptyResult as before.
+async function executeKeepingShownResult(
+  fn: () => Promise<SanctionsPressureResult>,
+): Promise<SanctionsPressureResult> {
+  const shown = latestSanctionsPressureResult;
+  try {
+    return await breaker.execute(fn, emptyResult, {
+      shouldCache: isCacheableSanctionsPressureResult,
+      ignoreError: () => shown !== null && shown.totalCount > 0,
+    });
+  } catch (error) {
+    console.warn('[Sanctions Pressure] Retry failed; keeping the result already shown:', String(error));
+    return shown as SanctionsPressureResult;
+  }
+}
+
 export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult> {
   const hydrated = getHydratedData('sanctionsPressure') as ListSanctionsPressureResponse | undefined;
   if (hydrated?.entries?.length || hydrated?.countries?.length || hydrated?.programs?.length) {
@@ -219,7 +253,7 @@ export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult>
       return cached;
     }
 
-    const result = await breaker.execute(async () => {
+    const result = await executeKeepingShownResult(async () => {
       const resp = await fetch(toApiUrl('/api/bootstrap?keys=sanctionsPressure'), {
         signal: AbortSignal.timeout(5_000),
       });
@@ -235,16 +269,14 @@ export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult>
       }
       latestSanctionsPressureResult = emptyResult;
       return emptyResult;
-    }, emptyResult, {
-      shouldCache: isCacheableSanctionsPressureResult,
     });
     latestSanctionsPressureResult = result;
     return result;
   }
 
-  const result = await breaker.execute(async () => {
+  const result = await executeKeepingShownResult(async () => {
     const response = await client.listSanctionsPressure({
-      maxItems: 30,
+      maxItems: 60,
     }, {
       signal: AbortSignal.timeout(25_000),
     });
@@ -257,8 +289,6 @@ export async function fetchSanctionsPressure(): Promise<SanctionsPressureResult>
     }
     latestSanctionsPressureResult = liveResult;
     return liveResult;
-  }, emptyResult, {
-    shouldCache: isCacheableSanctionsPressureResult,
   });
   latestSanctionsPressureResult = result;
   return result;

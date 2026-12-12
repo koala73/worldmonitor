@@ -447,7 +447,7 @@ export function evaluateAlertPreclassifierLoss(
         : redoRows.length > 0
           ? "amber"
           : "green",
-    headers: ["Day", "Reference", "Lost", "Critical", "Coverage", "Status"],
+    headers: ["Day", "Reference", "Lost", "Critical", "Capture gap", "Google gap", "Status"],
     rows: state.rows.map((r) => {
       const x = r.summary;
       const statusText =
@@ -457,11 +457,14 @@ export function evaluateAlertPreclassifierLoss(
         x ? String(x.referenceStories.alertable) : "—",
         x ? String(x.lost.stories) : "—",
         x ? String(x.lost.critical) : "—",
-        x ? `${x.coverage.runs} runs, ${minutes(x.coverage.largestGapMs)} gap` : "—",
+        // Google gaps have their own limit, so a day can be incomplete while
+        // its capture gap is fine; both are shown.
+        x ? minutes(x.coverage.largestGapMs) : "—",
+        x ? minutes(x.coverage.googleLargestGapMs) : "—",
         statusText,
       ];
     }),
-    note: "Each UTC day settles 36h after the day ends and is audited at 12:15 UTC (D+2), so 02:00 UTC digests reflect through D−3.",
+    note: `A day is complete when its largest capture gap is at most ${minutes(MAX_CAPTURE_GAP_MS)} and its largest Google gap at most ${minutes(MAX_GOOGLE_GAP_MS)}. Each UTC day settles 36h after the day ends and is audited at 12:15 UTC (D+2), so 02:00 UTC digests reflect through D−3.`,
   });
 
   const allLostCritical = auditedRows.flatMap((r) =>

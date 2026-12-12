@@ -53,7 +53,7 @@ import type { McpUsage } from '../usage';
 import { evaluateFreshness } from '../freshness';
 import type { McpBudget } from '../quota';
 import { readAccountAllowance } from '../_account-allowance';
-import { markMcpEligibleUserInRedis } from '../auth';
+import { markMcpEligibleUserInRedis } from '../../_mcp-eligible-user';
 import { rpcError, rpcOk, withMcpNoStore } from '../rpc';
 import { readJsonFromUpstash } from '../../_upstash-json.js';
 import { isAppOwnedRedisKey } from '../../_redis-key-ownership.js';
