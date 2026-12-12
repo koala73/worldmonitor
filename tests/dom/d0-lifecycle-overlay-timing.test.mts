@@ -75,7 +75,7 @@ vi.mock('@/services/onboarding-prompt', async (importOriginal) => {
 const { EventHandlerManager } = await import('@/app/event-handlers');
 const { _resetD0PromptDecisionForTests, waitForD0PromptDecision } = await import('@/services/onboarding-prompt');
 const { capturePendingCountryFollow, consumePendingCountryFollow } = await import('@/services/soft-wall');
-const { dismissFollowConfirmToast, showFollowConfirmToast } = await import('@/components/FollowConfirmToast');
+const { dismissFollowConfirmToast, showFollowConfirmToast, showFollowRetryToast } = await import('@/components/FollowConfirmToast');
 const { SIGNUP_LIFECYCLE_OVERLAY_ID } = await import('@/components/SignupLifecycleOverlay');
 
 type D0Manager = {
@@ -173,6 +173,14 @@ describe('Day-0 overlay waits for the soft-wall Follow toast', () => {
 
     dismissFollowConfirmToast();
     await vi.waitFor(() => expect(d0Open()).toBe(true), { timeout: 2_000 });
+  });
+
+  it('does not hold for a retry toast, which carries no trial offer and never auto-dismisses', async () => {
+    showFollowRetryToast({ countryName: 'France', watchlistSaved: true, onRetry: () => {} });
+
+    await manager.maybeOpenD0LifecycleOverlay();
+    await vi.waitFor(() => expect(d0Open()).toBe(true), { timeout: 2_000 });
+    expect(document.querySelector('.wm-follow-confirm-toast [data-action="retry-weekly-email"]')).not.toBeNull();
   });
 
   it('holds while the follow is still resolving, across the hand-off to its toast', async () => {

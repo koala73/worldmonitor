@@ -1422,10 +1422,12 @@ export class EventHandlerManager implements AppModule {
    * entitlement snapshot, so without this they mount together and stack two
    * offers. The toast goes first; Day-0 opens once it is gone. The controller
    * consumes the intent and shows the toast in one tick, so there is no gap
-   * between the two checks.
+   * between the two checks. A retry toast carries no offer and stays until
+   * dismissed, so it does not hold Day-0.
    */
   private isD0HeldBySoftWallFollow(): boolean {
-    if (document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`) !== null) return true;
+    const toast = document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`);
+    if (toast !== null && toast.querySelector('[data-action^="retry-"]') === null) return true;
     const country = peekPendingCountryFollow();
     const beat = peekPendingBeatFollow();
     if (country === null && beat === null) return false;

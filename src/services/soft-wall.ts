@@ -356,8 +356,13 @@ export function claimPendingCountryFollow(
     return null;
   }
   const claimed = { ...intent, accountId };
-  safeSet(session, PENDING_FOLLOW_KEY, JSON.stringify(claimed));
-  return claimed;
+  const stamped = JSON.stringify(claimed);
+  safeSet(session, PENDING_FOLLOW_KEY, stamped);
+  if (safeGet(session, PENDING_FOLLOW_KEY) === stamped) return claimed;
+  // The stamp did not stick. Keep the follow for this account in memory only, so
+  // an unbound copy is never left for the next account on this tab to claim.
+  safeRemove(session, PENDING_FOLLOW_KEY);
+  return safeGet(session, PENDING_FOLLOW_KEY) === null ? claimed : null;
 }
 
 export function consumePendingCountryFollow(

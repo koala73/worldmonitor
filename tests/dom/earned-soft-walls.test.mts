@@ -518,6 +518,69 @@ describe('Earned soft-walls & pre-selected Day-0 digest trial (#12148)', () => {
     controller.destroy();
   });
 
+  it('does not re-follow a country the user unfollowed before pressing Retry weekly email', async () => {
+    const user = { id: 'user-a', name: 'A', email: 'a@example.com', role: 'free' as const };
+    let followed = true;
+    const addCountry = vi.fn()
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValue({ ok: true, weeklyEmailScheduled: true });
+    const controller = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => ({ user, isPending: false }),
+      loadFollowedCountries: async () => ({
+        addCountry,
+        isFollowed: (code: string) => followed && code === 'PT',
+        WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
+      }),
+    });
+    capturePendingCountryFollow('PT', 'Portugal');
+    controller.handleAuthState({ user, isPending: false });
+    const retry = await vi.waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-action="retry-weekly-email"]');
+      expect(button).not.toBeNull();
+      return button!;
+    });
+
+    followed = false; // e.g. unfollowed from Settings while the toast was up
+    retry.click();
+    await flush();
+    expect(addCountry).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(`.${FOLLOW_CONFIRM_TOAST_CLASS}`)).toBeNull();
+    controller.destroy();
+  });
+
+  it('keeps offering the weekly email retry when a saved-follow retry fails again', async () => {
+    const user = { id: 'user-a', name: 'A', email: 'a@example.com', role: 'free' as const };
+    const addCountry = vi.fn()
+      .mockResolvedValueOnce({ ok: true })
+      .mockRejectedValueOnce(new Error('network'));
+    const controller = new SoftWallController({
+      isDestroyed: () => false,
+      isDesktopApp: false,
+      getAuthState: () => ({ user, isPending: false }),
+      loadFollowedCountries: async () => ({
+        addCountry,
+        isFollowed: () => true,
+        WM_FOLLOWED_COUNTRIES_CHANGED: 'wm-followed-countries-changed',
+      }),
+    });
+    capturePendingCountryFollow('PT', 'Portugal');
+    controller.handleAuthState({ user, isPending: false });
+    const retry = await vi.waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-action="retry-weekly-email"]');
+      expect(button).not.toBeNull();
+      return button!;
+    });
+    retry.click();
+    await vi.waitFor(() => expect(addCountry).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-action="retry-weekly-email"]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-action="retry-follow"]')).toBeNull();
+    controller.destroy();
+  });
+
   it('offers retry after the signup follow handoff runs out of attempts', async () => {
     const user = { id: 'user-a', name: 'A', email: 'a@example.com', role: 'free' as const };
     const addCountry = vi.fn()

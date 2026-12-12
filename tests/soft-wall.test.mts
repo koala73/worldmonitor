@@ -119,6 +119,40 @@ describe('earned soft-wall state machine (#12148)', () => {
     assert.equal(consumePendingCountryFollow(stores), null);
   });
 
+  it('never leaves an unbound follow intent behind when the claim stamp cannot be written', () => {
+    const map = new Map<string, string>();
+    let writes = 0;
+    let removable = true;
+    const session: SoftWallStorage = {
+      getItem: (key) => map.get(key) ?? null,
+      setItem: (key, value) => {
+        writes += 1;
+        if (writes > 1) throw new Error('QuotaExceededError');
+        map.set(key, value);
+      },
+      removeItem: (key) => {
+        if (!removable) throw new Error('SecurityError');
+        map.delete(key);
+      },
+    };
+    const stores = { session, now: () => 1_700_000_000_000 };
+
+    capturePendingCountryFollow('pt', 'Portugal', stores);
+    // The signed-in account keeps its follow in memory, but no other account can claim it.
+    const claimed = claimPendingCountryFollow('account-a', stores);
+    assert.equal(claimed?.countryCode, 'PT');
+    assert.equal(claimed?.accountId, 'account-a');
+    assert.equal(peekPendingCountryFollow(stores), null);
+    assert.equal(claimPendingCountryFollow('account-b', stores), null);
+
+    // If the unbound copy cannot be removed either, nobody gets it.
+    writes = 0;
+    removable = false;
+    capturePendingCountryFollow('fr', 'France', stores);
+    assert.equal(claimPendingCountryFollow('account-a', stores), null);
+    assert.equal(claimPendingCountryFollow('account-b', stores), null);
+  });
+
   it('triggers workspace save nudge after 2 toggles or 1 mission preset with 7-day cooldown', () => {
     const session = createMemoryStorage();
     const local = createMemoryStorage();
