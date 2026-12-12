@@ -702,6 +702,7 @@ describe('threat clause in a roundup', () => {
     ['Evening recap: Houthis threaten strikes on Riyadh; Gaza strikes kill 10', 'Gaza strikes kill 10'],
     ['Iran threatens to close Strait of Hormuz; Gaza strikes kill 10', 'Gaza strikes kill 10'],
     ['Iran War Live: Tehran vows revenge on US bases; Gaza strikes kill 10', 'Gaza strikes kill 10'],
+    ['Israel-Hamas war latest: Hezbollah vows revenge on US bases; Gaza strikes kill 10', 'Gaza strikes kill 10'],
   ]) {
     it(`keeps the threat from the judge: ${title}`, async () => {
       assert.equal(await judged(title), shown);
@@ -743,6 +744,9 @@ describe('threat clause in a roundup', () => {
     'Assad flees Damascus: Iran warns Israel and Lebanon; Gaza strikes kill 10',
     'Maduro Captured: Venezuela vows retaliation on US; Gaza strikes kill 10',
     'Kabul Falls: Taliban warns US and British troops; Gaza strikes kill 10',
+    'Iran Declares War: Tehran vows revenge on US bases; Gaza strikes kill 10',
+    'Putin Dead Today: Kremlin vows revenge on US bases; Gaza strikes kill 10',
+    'Israel Won War: Hamas vows revenge on US bases; Gaza strikes kill 10',
     // The words after the infinitive report something done.
     'Taliban vows to hold captured Kabul; Gaza strikes kill 10 in Rafah',
     'Iran threatens to execute detained British sailors; Gaza strikes kill 10',
