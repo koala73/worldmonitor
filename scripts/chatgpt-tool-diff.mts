@@ -5,8 +5,10 @@
 //   npx tsx scripts/chatgpt-tool-diff.mts --write         record the current list as approved
 //   npx tsx scripts/chatgpt-tool-diff.mts --write --source tools.json --version 2.11.8 --commit <sha>
 //
-// The snapshot keeps a hash per tool field, not the definitions: the full
-// ChatGPT tools/list is about 700 KB.
+// The snapshot keeps a hash per tool field, not the definitions: the approved
+// ChatGPT tools/list was about 700 KB. It has since dropped each outputSchema
+// (Claude Connectors Directory 250 KB limit, constants.ts TOOL_LIST_MAX_BYTES),
+// so a report against that snapshot shows outputSchema as changed on every tool.
 
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';

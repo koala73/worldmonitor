@@ -27,7 +27,7 @@ async function freshMod() {
   return import(`../api/mcp.ts?t=${Date.now()}-${Math.random()}`);
 }
 
-function collectInvalidToolSchemas(tools) {
+function collectInvalidToolSchemas(tools, fields = ['inputSchema', 'outputSchema']) {
   const ajv = new Ajv2020({
     allErrors: true,
     allowUnionTypes: true,
@@ -38,7 +38,7 @@ function collectInvalidToolSchemas(tools) {
   const failures = [];
 
   for (const tool of tools) {
-    for (const field of ['inputSchema', 'outputSchema']) {
+    for (const field of fields) {
       const schema = tool[field];
       if (!schema || typeof schema !== 'object') {
         failures.push(`${tool.name}.${field}: missing or non-object schema`);
@@ -533,11 +533,24 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
   }
 
   // --------------------------------------------------------------------
-  // Test 3 — outputSchema is emitted on the wire for every tool in tools/list
+  // Test 3 — tools/list leaves outputSchema out; describe_tool carries it
   // --------------------------------------------------------------------
-  // Unconditional emit per decision-point-1 — we want LLM clients to see the
-  // schema on 2025-03-26 sessions too (clients ignore unknown fields per spec).
-  it('tools/list emits outputSchema on every tool, regardless of MCP_PROTOCOL_FLOOR_2025_06_18', async () => {
+  // The Claude Connectors Directory refused the listing on 2026-12-11 because
+  // tools/list was 775 KB against a 250 KB limit, 515 KB of it output schemas
+  // (constants.ts TOOL_LIST_MAX_BYTES). tools/list therefore ships none, and
+  // describe_tool returns the full schema for every tool, on every protocol
+  // floor (clients ignore unknown fields per spec, so nothing is conditional).
+  async function describeOnWire(name) {
+    const res = await mod.default(new Request('https://worldmonitor.app/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-WorldMonitor-Key': VALID_KEY },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'describe_tool', arguments: { tool_name: name } } }),
+    }));
+    assert.equal(res.status, 200);
+    return JSON.parse((await res.json()).result.content[0].text);
+  }
+
+  it('tools/list omits outputSchema and describe_tool carries it for every tool, regardless of MCP_PROTOCOL_FLOOR_2025_06_18', async () => {
     const res = await mod.default(new Request('https://worldmonitor.app/mcp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-WorldMonitor-Key': VALID_KEY },
@@ -552,16 +565,22 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
       mod.__testing__.TOOL_REGISTRY.map((tool) => tool.name).sort(),
       'tools/list names must match TOOL_REGISTRY exactly',
     );
-    const missing = tools.filter(t => !t.outputSchema || typeof t.outputSchema !== 'object'
-      || !documentedOutputSchema(t).properties || Object.keys(documentedOutputSchema(t).properties).length === 0)
-      .map(t => t.name);
-    assert.deepEqual(missing, [], `tools on the wire missing outputSchema:\n  ${missing.join('\n  ')}`);
+    const listedWithSchema = tools.filter((t) => t.outputSchema !== undefined).map((t) => t.name);
+    assert.deepEqual(listedWithSchema, [], `tools/list must not ship outputSchema:\n  ${listedWithSchema.join('\n  ')}`);
+    const missing = [];
+    for (const { name } of tools) {
+      const described = await describeOnWire(name);
+      const outputSchema = described.outputSchema;
+      if (!outputSchema || typeof outputSchema !== 'object'
+        || !documentedOutputSchema(described).properties || Object.keys(documentedOutputSchema(described).properties).length === 0) missing.push(name);
+    }
+    assert.deepEqual(missing, [], `describe_tool missing outputSchema:\n  ${missing.join('\n  ')}`);
   });
 
-  it('tools/list emits valid inputSchema and outputSchema values for every tool', async () => {
+  it('tools/list emits valid inputSchema values and describe_tool valid outputSchema values for every tool', async () => {
     const res = await mod.default(new Request('https://worldmonitor.app/mcp', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-WorldMonitor-Key': VALID_KEY },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
     }));
     assert.equal(res.status, 200);
@@ -569,9 +588,12 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
     const body = await res.json();
     const tools = body.result?.tools;
     assert.ok(Array.isArray(tools) && tools.length > 0, 'tools/list must emit a non-empty tools array');
-    const failures = collectInvalidToolSchemas(tools);
+    const failures = collectInvalidToolSchemas(tools, ['inputSchema']);
+    const described = [];
+    for (const { name } of tools) described.push({ name, ...(await describeOnWire(name)) });
+    failures.push(...collectInvalidToolSchemas(described, ['inputSchema', 'outputSchema']));
 
-    assert.deepEqual(failures, [], `tools/list emitted invalid JSON Schemas:\n  ${failures.join('\n  ')}`);
+    assert.deepEqual(failures, [], `tools/list or describe_tool emitted invalid JSON Schemas:\n  ${failures.join('\n  ')}`);
   });
 
   it('jsonResponse preserves scalar-array schema types at the MCP tools/list depth limit', async () => {
@@ -653,7 +675,7 @@ describe('api/mcp.ts — per-tool outputSchema coverage (v1.7.0)', () => {
   // --------------------------------------------------------------------
   it('buildPublicTool deep-clones outputSchema', () => {
     const tool = mod.__testing__.TOOL_REGISTRY.find(t => t.name === 'get_market_data');
-    const pub = mod.buildPublicTool(tool, { compressDescriptions: true });
+    const pub = mod.buildPublicTool(tool, { compressDescriptions: false });
     assert.notEqual(pub.outputSchema, tool.outputSchema, 'should not be the same object');
     // Mutate the public copy and confirm the registry value is unchanged.
     pub.outputSchema.poisoned = true;

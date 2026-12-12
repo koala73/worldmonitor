@@ -159,7 +159,7 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
       const tools = await getRegistry();
       const t = tools.find(t => t.name === 'get_cyber_threats');
       assert.ok(t, 'get_cyber_threats must be registered');
-      assert.deepEqual(Object.keys(t).sort(), ['_meta', 'annotations', 'description', 'inputSchema', 'name', 'outputSchema', 'title']);
+      assert.deepEqual(Object.keys(t).sort(), ['_meta', 'annotations', 'description', 'inputSchema', 'name', 'title']);
       assert.deepEqual(t._meta, {
         'worldmonitor/access': 'free-account',
         'worldmonitor/weight': 1,
@@ -169,7 +169,7 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
     it('every cache-tool result has inputSchema.properties.summary STRUCTURALLY equal to SUMMARY_SCHEMA (deepEqual not ===)', async () => {
       // We need an internal handle on SUMMARY_SCHEMA / JMESPATH_SCHEMA to
       // assert structural equality.
-      const SUMMARY_SCHEMA = { type: 'boolean', description: 'Return counts + 3-item samples instead of full lists. Useful when you only need shape/size or want to budget context before drilling in.' };
+      const SUMMARY_SCHEMA = { type: 'boolean', description: 'Return counts and 3-item samples instead of full lists.' };
       const tools = await getRegistry();
       const cacheTool = tools.find(t => t.name === 'get_market_data');
       assert.ok(cacheTool.inputSchema.properties.summary);
@@ -177,7 +177,7 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
     });
 
     it('EVERY data tool has the JMESPath schema (only start_upgrade omits it because checkout responses cannot be projected)', async () => {
-      const JMESPATH_SCHEMA = { type: 'string', description: 'JMESPath expression run server-side on this result to keep only the fields you select; omit for the full result. See initialize.instructions.' };
+      const JMESPATH_SCHEMA = { type: 'string', description: 'JMESPath projection: the result fields to keep.' };
       const NON_PROJECTABLE_TOOLS = new Set(['start_upgrade']);
       const tools = await getRegistry();
       for (const t of tools) {
@@ -535,21 +535,32 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
         'test premise: get_market_data carries more than a one-sentence description');
     });
 
-    it('describe_tool result has the SAME shape as a tools/list entry (name + description + inputSchema + annotations)', async () => {
+    // tools/list drops outputSchema (Claude Connectors Directory 250 KB limit,
+    // constants.ts TOOL_LIST_MAX_BYTES); describe_tool adds it back.
+    it('describe_tool result has the shape of a tools/list entry plus outputSchema', async () => {
       const tools = await getToolsList();
       const fromList = tools.find(t => t.name === 'get_market_data');
       const fromDescribe = await callDescribeTool('get_market_data');
-      assert.deepEqual(Object.keys(fromList).sort(), Object.keys(fromDescribe).sort());
+      assert.deepEqual(Object.keys(fromDescribe).sort(), [...Object.keys(fromList), 'outputSchema'].sort());
     });
 
-    it('describe_tool returns the complete country section definition, equal to its tools/list entry, within its budget', async () => {
+    it('describe_tool returns the complete country section definition, which tools/list shortens, within its budget', async () => {
       const tools = await getToolsList();
       const listed = tools.find(tool => tool.name === 'get_country_brief_section');
       const definition = await callDescribeTool('get_country_brief_section');
       const registered = TOOL_REGISTRY.find(tool => tool.name === 'get_country_brief_section');
       assert.equal(definition._budget_exceeded, undefined);
       assert.equal(definition.description, registered.description);
-      assert.deepEqual(definition, listed);
+      // tools/list names each section's keys in one line; describe_tool holds
+      // the per-section oneOf branches and the outputSchema.
+      const { inputSchema: listedInput, outputSchema: listedOutput, ...listedRest } = listed;
+      const { inputSchema: definedInput, outputSchema: definedOutput, ...definedRest } = definition;
+      assert.deepEqual(definedRest, listedRest);
+      assert.equal(listedOutput, undefined);
+      assert.ok(definedOutput, 'describe_tool keeps the outputSchema');
+      assert.equal(listedInput.oneOf, undefined);
+      assert.equal(definedInput.oneOf.length, registered.inputSchema.oneOf.length);
+      assert.deepEqual(definedInput.required, listedInput.required);
     });
 
     // describe_tool's own output budget must hold the largest full definition;
@@ -597,7 +608,7 @@ describe('api/mcp.ts — tools/list description budget (v1.34.0)', () => {
     });
 
     it('describe_tool result has inputSchema.properties.jmespath structurally equal to JMESPATH_SCHEMA (R7)', async () => {
-      const JMESPATH_SCHEMA = { type: 'string', description: 'JMESPath expression run server-side on this result to keep only the fields you select; omit for the full result. See initialize.instructions.' };
+      const JMESPATH_SCHEMA = { type: 'string', description: 'JMESPath projection: the result fields to keep.' };
       const full = await callDescribeTool('get_market_data');
       assert.deepEqual(full.inputSchema.properties.jmespath, JMESPATH_SCHEMA);
     });

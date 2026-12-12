@@ -111,7 +111,7 @@ export const TOOL_ALIASES = loadToolAliases(TOOL_REGISTRY, RETIRED_TOOLS, toolAc
 // RPC/_execute tools have bespoke response shapes and aren't covered.
 export const SUMMARY_SCHEMA = {
   type: 'boolean',
-  description: 'Return counts + 3-item samples instead of full lists. Useful when you only need shape/size or want to budget context before drilling in.',
+  description: 'Return counts and 3-item samples instead of full lists.',
 } as const;
 
 // Collision guard — fail fast at module load if a future PR hand-declares
@@ -195,6 +195,15 @@ export function buildPublicTool(
     clonedProperties.spoken_language = structuredClone(SPOKEN_LANGUAGE_SCHEMA);
   }
 
+  // tools/list (compressDescriptions) swaps in the compact form of a schema
+  // too large or deep for the list budgets and drops its oneOf branches.
+  const compactInput = opts.compressDescriptions && tool._listInputProperties !== undefined;
+  if (compactInput) {
+    for (const [key, value] of Object.entries(tool._listInputProperties ?? {})) {
+      clonedProperties[key] = structuredClone(value);
+    }
+  }
+
   const description = opts.compressDescriptions
     ? compressDescription(tool.description, TOOL_DESCRIPTION_MAX_BYTES)
     : tool.description;
@@ -207,7 +216,7 @@ export function buildPublicTool(
       type: tool.inputSchema.type,
       properties: clonedProperties,
       required: [...tool.inputSchema.required],
-      ...(tool.inputSchema.oneOf ? { oneOf: structuredClone(tool.inputSchema.oneOf) } : {}),
+      ...(tool.inputSchema.oneOf && !compactInput ? { oneOf: structuredClone(tool.inputSchema.oneOf) } : {}),
       ...(tool.inputSchema.additionalProperties === false ? { additionalProperties: false as const } : {}),
     },
     // Deep-clone for the same reason as inputSchema.properties — mutating the
@@ -215,9 +224,15 @@ export function buildPublicTool(
     // Advertised as `anyOf [documented shape, projection / soft-envelope
     // shapes]` so the `structuredContent` every call returns validates in a
     // strict client whatever the response kind (api/mcp/structured-content.ts).
-    outputSchema: advertisedOutputSchema(structuredClone(tool.outputSchema), {
-      permitDeprecation: TOOL_ALIASES.targetNames().has(tool.name),
-      permitSpoken: tool._spoken !== undefined,
+    // describe_tool only. tools/list leaves it out: the output schemas were
+    // 515 KB of a 775 KB list and nested up to 20 levels, past what the Claude
+    // Connectors Directory accepts (constants.ts TOOL_LIST_MAX_BYTES). The spec
+    // allows `structuredContent` without an advertised schema.
+    ...(opts.compressDescriptions ? {} : {
+      outputSchema: advertisedOutputSchema(structuredClone(tool.outputSchema), {
+        permitDeprecation: TOOL_ALIASES.targetNames().has(tool.name),
+        permitSpoken: tool._spoken !== undefined,
+      }),
     }),
     // Per-tool annotations declared on each registry entry (v1.7.0).
     // Deep-cloned so a mutating client can't poison the registry literal —
