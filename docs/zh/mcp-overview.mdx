@@ -52,7 +52,7 @@ WorldMonitor 位于 `/.well-known/mcp/server-card.json` 的静态服务器卡片
 - 无握手的 `2026-07-28` 版本默认关闭。关闭时，该版本的客户端会按上文回退到 `initialize`。
 - 设置 `MCP_PROTOCOL_2026_07_28=on` 后，`params._meta` 中带有 `io.modelcontextprotocol/protocolVersion` 的请求会按 `2026-07-28` 规则逐个处理：`server/discover`、必需的 `MCP-Protocol-Version`、`Mcp-Method` 和 `Mcp-Name` 请求头、结果中的 `resultType` 与缓存提示，以及最简的 `subscriptions/listen`。在 `/mcp` 上，匿名的 `2026-07-28` 请求会收到登录质询，免费的 `get_sources` 调用和 `ui://` 应用读取除外；机器发现别名保持匿名。不带该信封的请求保持上文行为。这些请求可能收到的错误代码见[错误目录](/zh/mcp-error-catalog#mcp-2026-07-28-请求)。
 
-无论协商出的协议版本如何，工具的 `outputSchema` 元数据都会在 `tools/list` 中发出。较旧的 `2025-03-26` 客户端应忽略未知字段，而较新的客户端可以立即使用该 schema。每次成功的 `tools/call` 还会以 `structuredContent` 返回载荷；一旦发布了 schema，严格的客户端就要求如此。投影与软信封的表示方式见[工具参考](/zh/mcp-tools-reference)。
+无论协商出的协议版本如何，工具的 `outputSchema` 元数据都由 `describe_tool` 返回；为了让列表保持在 Claude 连接器目录 250 KB 的上限之内，`tools/list` 不再包含它。较旧的 `2025-03-26` 客户端应忽略未知字段，而较新的客户端可以立即使用该 schema。每次成功的 `tools/call` 还会以 `structuredContent` 返回载荷；一旦客户端持有 schema，严格的客户端就要求如此。投影与软信封的表示方式见[工具参考](/zh/mcp-tools-reference)。
 
 ### Streamable HTTP 响应
 

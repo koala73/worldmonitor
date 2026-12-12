@@ -71,7 +71,7 @@ export async function readJsonFromUpstashWithStatus(key, timeoutMs = 3_000, raw 
 /**
  * Read several envelope-backed JSON values in one Upstash pipeline request.
  * Each command retains its own hit/miss/error result so one malformed cache
- * cannot make the remaining inputs look unavailable.
+ * or per-key Redis error cannot make the remaining inputs look unavailable.
  *
  * @param {readonly string[]} keys
  * @param {number} [timeoutMs=3000]

@@ -8,7 +8,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import { coverageGap, sealAliases } from '../api/mcp/alias.ts';
 import { dispatchToolsCall } from '../api/mcp/dispatch.ts';
 import { mcpHandler } from '../api/mcp.ts';
-import { RETIRED_TOOLS, TOOL_ALIASES, TOOL_LIST_RESPONSE, TOOL_REGISTRY } from '../api/mcp/registry/index.ts';
+import { RETIRED_TOOLS, TOOL_ALIASES, TOOL_REGISTRY, buildPublicTool } from '../api/mcp/registry/index.ts';
 import { MCP_TOOLCALL_TELEMETRY_KEYS } from '../api/mcp/telemetry.ts';
 import { createMcpUsage, setUsageRpc } from '../api/mcp/usage.ts';
 import { BASE_URL, HMAC_SECRET, callBody, makeProDeps, proReq } from './helpers/mcp-pro-deps.mjs';
@@ -71,10 +71,11 @@ function assertValid(schema, value, label) {
   assert.equal(validate(value), true, `${label}: ${JSON.stringify(validate.errors)}`);
 }
 
+// The schema a client reads from describe_tool; tools/list ships no outputSchema.
 function advertised(name) {
-  const tool = TOOL_LIST_RESPONSE.find((entry) => entry.name === name);
+  const tool = TOOL_REGISTRY.find((entry) => entry.name === name);
   assert.ok(tool, name);
-  return tool.outputSchema;
+  return buildPublicTool(tool, { compressDescriptions: false }).outputSchema;
 }
 
 function splitFamily(overrides = {}) {

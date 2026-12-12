@@ -53,9 +53,10 @@ describe('tools/call returns structuredContent a strict client accepts (#8328)',
     const mod = await import(`../api/mcp.ts?t=${Date.now()}-${Math.random()}`);
     mcpHandler = mod.mcpHandler;
     registry = mod.__testing__.TOOL_REGISTRY;
-    const { deps } = makeProDeps();
-    const listed = await mcpHandler(proReq('POST', { jsonrpc: '2.0', id: 1, method: 'tools/list' }), deps);
-    publicTools = new Map((await listed.json()).result.tools.map((t) => [t.name, t]));
+    // tools/list ships no outputSchema (Claude Connectors Directory 250 KB
+    // limit, constants.ts TOOL_LIST_MAX_BYTES); the schema a strict client
+    // validates against is the one describe_tool returns.
+    publicTools = new Map(registry.map((t) => [t.name, mod.buildPublicTool(t, { compressDescriptions: false })]));
   });
 
   afterEach(() => {
@@ -98,6 +99,17 @@ describe('tools/call returns structuredContent a strict client accepts (#8328)',
     ['an invalid expression', '[[[', /^invalid_expression/],
     ['nothing (no match)', 'nope.nothing', /^empty_projection/],
   ];
+
+  it('tools/list carries no outputSchema, so the describe_tool one is what a strict client validates against', async () => {
+    const { deps } = makeProDeps();
+    const listed = await mcpHandler(proReq('POST', { jsonrpc: '2.0', id: 1, method: 'tools/list' }), deps);
+    const tools = (await listed.json()).result.tools;
+    assert.equal(tools.length, registry.length);
+    assert.deepEqual(tools.filter((t) => t.outputSchema !== undefined).map((t) => t.name), []);
+    const described = await mcpHandler(proReq('POST', callBody('describe_tool', { tool_name: 'get_sources' })), deps);
+    const definition = JSON.parse((await described.json()).result.content[0].text);
+    assert.deepEqual(definition.outputSchema, publicTools.get('get_sources').outputSchema);
+  });
 
   it('every advertised outputSchema is an object whose first anyOf branch is the documented shape', () => {
     assert.ok(publicTools.size > 0);

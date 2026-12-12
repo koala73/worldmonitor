@@ -61,7 +61,8 @@ describe('callable authenticated allowance', () => {
     const listed = await invoke(deps, { jsonrpc: '2.0', id: 302, method: 'tools/list', params: { verbose: true } });
     const advertised = listed.body.result.tools.find(entry => entry.name === tool.name);
     assert.equal(advertised._meta['worldmonitor/access'], 'free-account');
-    assert.deepEqual(advertised.outputSchema, described.outputSchema);
+    // tools/list ships no outputSchema (constants.ts TOOL_LIST_MAX_BYTES); describe_tool above carries it.
+    assert.equal(advertised.outputSchema, undefined);
   });
 
   for (const kind of ['pro', 'user_key']) {

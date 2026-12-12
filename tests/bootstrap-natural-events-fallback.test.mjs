@@ -36,9 +36,11 @@ function installRedis(values) {
 
     const commands = JSON.parse(init.body);
     calls.push(commands);
-    return new Response(JSON.stringify(commands.map(([, key]) => ({
-      result: values.has(key) ? JSON.stringify(values.get(key)) : null,
-    }))));
+    return new Response(JSON.stringify(commands.map(([op, ...keys]) => (
+      op === 'MGET'
+        ? { result: keys.map((key) => (values.has(key) ? JSON.stringify(values.get(key)) : null)) }
+        : { result: values.has(keys[0]) ? JSON.stringify(values.get(keys[0])) : null }
+    ))));
   };
   return calls;
 }
@@ -90,7 +92,8 @@ test('public slow-tier Redis fallback returns a capped naturalEvents cone', asyn
 
   assert.equal(response.status, 200);
   assert.ok(calls.some((commands) => commands.some((command) => (
-    command[0] === 'GET' && command[1] === NATURAL_EVENTS_KEY
+    (command[0] === 'GET' && command[1] === NATURAL_EVENTS_KEY)
+    || (command[0] === 'MGET' && command.slice(1).includes(NATURAL_EVENTS_KEY))
   ))), 'handler must read the canonical naturalEvents Redis key');
 
   const event = body.data.naturalEvents.events[0];

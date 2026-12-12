@@ -43,9 +43,11 @@ beforeEach(() => {
         assert.deepEqual(body[0], ['EXISTS', `webcam:cameras:geo:${version}`, `webcam:cameras:meta:${version}`]);
         return Response.json([{ result: failure === 'expired-seed' ? 0 : 2 }]);
       }
-      if (body[0][0] === 'GET') {
-        responseKeys.push(...body.map((c: string[]) => c[1]));
-        return Response.json(body.map((c: string[]) => ({ result: cache.has(c[1]) ? JSON.stringify(cache.get(c[1])) : null })));
+      if (body[0][0] === 'MGET') {
+        return Response.json(body.map(([, ...keys]: string[]) => {
+          responseKeys.push(...keys);
+          return { result: keys.map(key => cache.has(key) ? JSON.stringify(cache.get(key)) : null) };
+        }));
       }
       if (body[0][0] === 'SET' && failure === 'SET') return Response.json(body.map(() => ({ error: 'OOM command not allowed when used memory > maxmemory' })));
       if (body[0][0] === 'SET') {

@@ -405,12 +405,15 @@ describe('redis caching behavior', { concurrency: 1 }, () => {
     globalThis.fetch = async (_url, init = {}) => {
       pipelineCalls += 1;
       const pipeline = JSON.parse(String(init.body));
-      assert.equal(pipeline.length, 3);
-      assert.deepEqual(pipeline.map((cmd) => cmd[0]), ['GET', 'GET', 'GET']);
+      assert.deepEqual(pipeline, [['MGET', 'k1', 'k2', 'k3']]);
       return jsonResponse([
-        { result: JSON.stringify({ details: { id: 'a1' } }) },
-        { result: '{ malformed json' },
-        { result: JSON.stringify({ details: { id: 'c3' } }) },
+        {
+          result: [
+            JSON.stringify({ details: { id: 'a1' } }),
+            '{ malformed json',
+            JSON.stringify({ details: { id: 'c3' } }),
+          ],
+        },
       ]);
     };
 
@@ -420,6 +423,176 @@ describe('redis caching behavior', { concurrency: 1 }, () => {
       assert.deepEqual(map.get('k1'), { details: { id: 'a1' } });
       assert.equal(map.has('k2'), false, 'malformed JSON entry should be skipped');
       assert.deepEqual(map.get('k3'), { details: { id: 'c3' } });
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+    }
+  });
+
+  it('chunks large getCachedJsonBatch requests into 100-key MGET commands and prefixes every key in runRedisPipeline MGET', async () => {
+    const redis = await importRedisFresh();
+    const restoreEnv = withEnv({
+      UPSTASH_REDIS_REST_URL: 'https://redis.test',
+      UPSTASH_REDIS_REST_TOKEN: 'token',
+      VERCEL_ENV: 'preview',
+      VERCEL_GIT_COMMIT_SHA: '1234567890abcdef',
+    });
+    const originalFetch = globalThis.fetch;
+    const seenPipelines = [];
+
+    globalThis.fetch = async (_url, init = {}) => {
+      const pipeline = JSON.parse(String(init.body));
+      seenPipelines.push(pipeline);
+      return jsonResponse(pipeline.map(([, ...keys]) => ({
+        result: keys.map((k) => JSON.stringify({ key: k })),
+      })));
+    };
+
+    try {
+      const keys = Array.from({ length: 105 }, (_, i) => `k${i}`);
+      const map = await redis.getCachedJsonBatch(keys);
+      assert.equal(seenPipelines.length, 2, '105 keys should issue two isolated per-chunk /pipeline requests (100 + 5)');
+      const chunkLengths = seenPipelines.map((p) => {
+        assert.equal(p.length, 1);
+        assert.equal(p[0][0], 'MGET');
+        return p[0].length - 1;
+      }).sort((a, b) => b - a);
+      assert.deepEqual(chunkLengths, [100, 5]);
+      assert.equal(map.size, 105);
+      assert.deepEqual(map.get('k104'), { key: 'preview:12345678:k104' });
+
+      await redis.runRedisPipeline([['MGET', 'a', 'b', 'c']]);
+      assert.deepEqual(seenPipelines[2], [
+        ['MGET', 'preview:12345678:a', 'preview:12345678:b', 'preview:12345678:c'],
+      ]);
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+    }
+  });
+
+  it('isolates per-chunk HTTP/timeout failures in getCachedJsonBatchWithStatus so healthy chunks stay confirmed', async () => {
+    const redis = await importRedisFresh();
+    const restoreEnv = withEnv({
+      UPSTASH_REDIS_REST_URL: 'https://redis.test',
+      UPSTASH_REDIS_REST_TOKEN: 'token',
+      VERCEL_ENV: undefined,
+      VERCEL_GIT_COMMIT_SHA: undefined,
+    });
+    const originalFetch = globalThis.fetch;
+    let active = 0;
+    let peakConcurrency = 0;
+
+    globalThis.fetch = async (_url, init = {}) => {
+      active += 1;
+      peakConcurrency = Math.max(peakConcurrency, active);
+      try {
+        const pipeline = JSON.parse(String(init.body));
+        const [, ...chunkKeys] = pipeline[0];
+        // Fail only the first chunk (containing k0) with an HTTP 503; other chunks succeed.
+        if (chunkKeys.includes('k0')) {
+          return new Response('overloaded', { status: 503 });
+        }
+        return jsonResponse([{
+          result: chunkKeys.map((k) => (k === 'k101' ? null : JSON.stringify({ key: k }))),
+        }]);
+      } finally {
+        active -= 1;
+      }
+    };
+
+    try {
+      const keys = Array.from({ length: 505 }, (_, i) => `k${i}`);
+      const { values, confirmed } = await redis.getCachedJsonBatchWithStatus(keys);
+      assert.ok(peakConcurrency <= 4, `expected concurrency <= 4, got ${peakConcurrency}`);
+      assert.equal(confirmed.has('k0'), false, 'keys in failed chunk must remain unconfirmed');
+      assert.equal(confirmed.has('k99'), false, 'all 100 keys in failed chunk must remain unconfirmed');
+      assert.equal(confirmed.has('k100'), true, 'keys in healthy chunks stay confirmed');
+      assert.equal(confirmed.has('k101'), true, 'confirmed miss in healthy chunk is recorded');
+      assert.equal(values.has('k101'), false, 'confirmed miss has no value');
+      assert.deepEqual(values.get('k504'), { key: 'k504' });
+      assert.equal(confirmed.size, 405);
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+    }
+  });
+
+  it('bounds multi-wave MGET batches to one shared timeoutMs deadline and stops launching later waves', async () => {
+    const redis = await importRedisFresh();
+    const restoreEnv = withEnv({
+      UPSTASH_REDIS_REST_URL: 'https://redis.test',
+      UPSTASH_REDIS_REST_TOKEN: 'token',
+      VERCEL_ENV: undefined,
+      VERCEL_GIT_COMMIT_SHA: undefined,
+    });
+    const originalFetch = globalThis.fetch;
+    let startedChunks = 0;
+
+    globalThis.fetch = async (_url, init = {}) => {
+      startedChunks += 1;
+      const signal = init.signal;
+      return await new Promise((_resolve, reject) => {
+        if (signal?.aborted) {
+          reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        signal?.addEventListener('abort', () => {
+          reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+      });
+    };
+
+    try {
+      // 900 keys = 9 chunks (3 sequential waves at MGET_MAX_CONCURRENCY=4).
+      // With a 60ms shared batch deadline, only wave 1 (4 chunks) starts and
+      // the batch finishes promptly instead of multiplying waves x timeout.
+      const keys = Array.from({ length: 900 }, (_, i) => `k${i}`);
+      const startedAt = Date.now();
+      const { values, confirmed } = await redis.getCachedJsonBatchWithStatus(keys, false, { timeoutMs: 60 });
+      const elapsedMs = Date.now() - startedAt;
+      assert.equal(startedChunks, 4, 'only the first wave of 4 chunks should start before the shared deadline expires');
+      assert.ok(elapsedMs < 500, `expected shared batch deadline to finish well below 500ms, took ${elapsedMs}ms`);
+      assert.equal(values.size, 0);
+      assert.equal(confirmed.size, 0, 'aborted and unstarted chunks must stay unconfirmed');
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+    }
+  });
+
+  it('stops starting new MGET waves immediately when caller signal aborts', async () => {
+    const redis = await importRedisFresh();
+    const restoreEnv = withEnv({
+      UPSTASH_REDIS_REST_URL: 'https://redis.test',
+      UPSTASH_REDIS_REST_TOKEN: 'token',
+      VERCEL_ENV: undefined,
+      VERCEL_GIT_COMMIT_SHA: undefined,
+    });
+    const originalFetch = globalThis.fetch;
+    const controller = new AbortController();
+    let startedChunks = 0;
+
+    globalThis.fetch = async (_url, init = {}) => {
+      startedChunks += 1;
+      const pipeline = JSON.parse(String(init.body));
+      const [, ...chunkKeys] = pipeline[0];
+      if (startedChunks === 4) {
+        controller.abort();
+      }
+      return jsonResponse([{ result: chunkKeys.map((k) => JSON.stringify({ key: k })) }]);
+    };
+
+    try {
+      const keys = Array.from({ length: 900 }, (_, i) => `k${i}`);
+      const { values, confirmed } = await redis.getCachedJsonBatchWithStatus(keys, false, {
+        timeoutMs: 5_000,
+        signal: controller.signal,
+      });
+      assert.equal(startedChunks, 4, 'no second-wave chunks may start after caller signal aborts');
+      assert.equal(confirmed.size, 400);
+      assert.equal(values.size, 400);
+      assert.equal(confirmed.has('k400'), false, 'unstarted wave-2 keys remain unconfirmed');
     } finally {
       globalThis.fetch = originalFetch;
       restoreEnv();
@@ -6025,6 +6198,56 @@ describe('getHashFieldsBatch empty-string handling (#3530)', { concurrency: 1 },
       assert.equal(map.has('missing'), false, 'null entries are omitted');
       assert.equal(map.get('real'), 'ok', 'non-empty value is kept');
       assert.equal(map.size, 3, 'map should contain only the three resolvable fields');
+    } finally {
+      globalThis.fetch = originalFetch;
+      restoreEnv();
+    }
+  });
+});
+
+describe('getCachedJsonBatchWithStatus per-chunk confirmation', { concurrency: 1 }, () => {
+  it('confirms all-miss chunks so cold builds do not repeat individual GETs, and leaves errored chunks unconfirmed', async () => {
+    const redis = await importRedisFresh();
+    const restoreEnv = withEnv({
+      UPSTASH_REDIS_REST_URL: 'https://redis.test',
+      UPSTASH_REDIS_REST_TOKEN: 'token',
+      VERCEL_ENV: undefined,
+      VERCEL_GIT_COMMIT_SHA: undefined,
+    });
+    const originalFetch = globalThis.fetch;
+
+    const keys = Array.from({ length: 105 }, (_, i) => `feed:key:${i}`);
+    let phase = 'cold';
+    globalThis.fetch = async (_url, init = {}) => {
+      const pipeline = JSON.parse(String(init.body));
+      assert.equal(pipeline.length, 1);
+      assert.equal(pipeline[0][0], 'MGET');
+      const chunkKeys = pipeline[0].slice(1);
+      if (phase === 'cold') {
+        // Cold cache: every key in both chunks is a confirmed miss.
+        return jsonResponse([{ result: chunkKeys.map(() => null) }]);
+      }
+      // Partial failure: chunk 1 (100 keys) succeeds with one hit, chunk 2 (5 keys) returns a Redis error.
+      if (chunkKeys.includes('feed:key:100')) {
+        return jsonResponse([{ error: 'ERR temporary chunk failure' }]);
+      }
+      return jsonResponse([
+        { result: chunkKeys.map((k) => (k === 'feed:key:0' ? JSON.stringify({ ok: true }) : null)) },
+      ]);
+    };
+
+    try {
+      const cold = await redis.getCachedJsonBatchWithStatus(keys);
+      assert.equal(cold.values.size, 0, 'all-miss cold batch returns zero hits');
+      assert.equal(cold.confirmed.size, 105, 'all-miss cold batch confirms every key');
+
+      phase = 'partial';
+      const partial = await redis.getCachedJsonBatchWithStatus(keys);
+      assert.deepEqual(partial.values.get('feed:key:0'), { ok: true });
+      assert.equal(partial.confirmed.has('feed:key:0'), true, 'hit key in healthy chunk is confirmed');
+      assert.equal(partial.confirmed.has('feed:key:99'), true, 'miss key in healthy chunk is confirmed');
+      assert.equal(partial.confirmed.has('feed:key:100'), false, 'keys in failed chunk stay unconfirmed for individual fallback');
+      assert.equal(partial.confirmed.size, 100);
     } finally {
       globalThis.fetch = originalFetch;
       restoreEnv();

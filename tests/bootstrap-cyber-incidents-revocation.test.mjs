@@ -24,14 +24,15 @@ const snapshot = {
 };
 
 /** `revoked` is the SMEMBERS reply; `null` makes that command fail. */
-function installRedis(revoked) {
+function installRedis(revoked, incidents = snapshot) {
   globalThis.fetch = async (input, init = {}) => {
     const url = input instanceof Request ? input.url : String(input);
     if (!url.includes('fake.upstash.io')) throw new Error(`unexpected fetch ${url}`);
     const commands = JSON.parse(init.body);
-    return new Response(JSON.stringify(commands.map(([cmd, key]) => {
+    return new Response(JSON.stringify(commands.map(([cmd, ...keys]) => {
       if (cmd === 'SMEMBERS') return revoked === null ? { error: 'ERR unavailable' } : { result: revoked };
-      return { result: key === CYBER_INCIDENTS_KEY ? JSON.stringify(snapshot) : null };
+      assert.equal(cmd, 'MGET');
+      return { result: keys.map(key => key === CYBER_INCIDENTS_KEY ? JSON.stringify(incidents) : null) };
     })));
   };
 }
@@ -81,12 +82,7 @@ test('bootstrap rebuilds the attack type and report times from the sources left'
       kind: 'ransomware', firstReportedAt: 10, lastReportedAt: 20,
     }],
   };
-  globalThis.fetch = async (input, init = {}) => {
-    const commands = JSON.parse(init.body);
-    return new Response(JSON.stringify(commands.map(([cmd, key]) => (cmd === 'SMEMBERS'
-      ? { result: ['https://example.com/revoked'] }
-      : { result: key === CYBER_INCIDENTS_KEY ? JSON.stringify(kinded) : null }))));
-  };
+  installRedis(['https://example.com/revoked'], kinded);
   const body = await (await handler(request())).json();
   const [only] = body.data.cyberIncidents.incidents;
   assert.deepEqual([only.kind, only.firstReportedAt, only.lastReportedAt], ['intrusion', 10, 10]);

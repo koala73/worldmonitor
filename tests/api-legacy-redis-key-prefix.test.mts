@@ -121,6 +121,16 @@ describe('api/_upstash-json.js deployment key prefix mechanics (#7674)', () => {
     ]);
   });
 
+  it('redisPipeline prefixes every key in MGET unless raw', async () => {
+    stubUpstash();
+    await upstash.redisPipeline([['MGET', 'app:a', 'app:b']]);
+    await upstash.redisPipeline([['MGET', 'seed:a', 'seed:b']], 5_000, true);
+    assert.deepEqual(pipelineBodies, [
+      [['MGET', `${PREFIX}app:a`, `${PREFIX}app:b`]],
+      [['MGET', 'seed:a', 'seed:b']],
+    ]);
+  });
+
   it('setCachedData writes prefixed by default and verbatim when raw', async () => {
     stubUpstash();
     await upstash.setCachedData('app:owned:v1', { x: 1 }, 60);

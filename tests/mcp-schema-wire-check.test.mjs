@@ -5,7 +5,7 @@ import {
   collectRequiredCapabilityFailures,
   collectToolSchemaWireFailures,
 } from '../scripts/mcp-schema-wire-check.mjs';
-import { TOOL_LIST_RESPONSE } from '../api/mcp/registry/index.ts';
+import { TOOL_LIST_RESPONSE, TOOL_REGISTRY, buildPublicTool } from '../api/mcp/registry/index.ts';
 
 describe('collectToolSchemaWireFailures', () => {
   it('accepts valid type strings and union arrays at arbitrary depth', () => {
@@ -38,8 +38,14 @@ describe('collectToolSchemaWireFailures', () => {
     assert.deepEqual(collectToolSchemaWireFailures(tools), []);
   });
 
-  it('accepts the complete first-party tool catalog', () => {
+  it('accepts the complete first-party tool list, which ships no outputSchema', () => {
+    assert.ok(TOOL_LIST_RESPONSE.every((tool) => tool.outputSchema === undefined));
     assert.deepEqual(collectToolSchemaWireFailures(TOOL_LIST_RESPONSE), []);
+  });
+
+  it('accepts the outputSchema of every first-party tool as describe_tool returns it', () => {
+    const described = TOOL_REGISTRY.map((tool) => buildPublicTool(tool, { compressDescriptions: false }));
+    assert.deepEqual(collectToolSchemaWireFailures(described, { requireOutputSchema: true }), []);
   });
 
   it('reports every invalid type keyword with its tool and JSON path', () => {
@@ -62,15 +68,19 @@ describe('collectToolSchemaWireFailures', () => {
   });
 
   it('reports truncation sentinels outside type keywords and missing schemas', () => {
-    const failures = collectToolSchemaWireFailures([
+    const tools = [
       { name: 'truncated_tool', inputSchema: { type: 'object' }, outputSchema: { items: '[truncated]' } },
       { name: 'missing_tool', inputSchema: { type: 'object' } },
       { name: 'empty_tool', inputSchema: {}, outputSchema: { type: 'object' } },
-    ]);
+    ];
+    const failures = collectToolSchemaWireFailures(tools, { requireOutputSchema: true });
 
     assert.ok(failures.some((failure) => failure.includes('truncated_tool.outputSchema.items')));
     assert.ok(failures.some((failure) => failure.includes('missing_tool.outputSchema')));
     assert.ok(failures.some((failure) => failure.includes('empty_tool.inputSchema')));
+    // tools/list leaves outputSchema out, so by default only a missing inputSchema fails.
+    assert.equal(collectToolSchemaWireFailures(tools).some((failure) => failure.includes('missing_tool')), false);
+    assert.ok(collectToolSchemaWireFailures([{ name: 'no_input' }]).some((failure) => failure.includes('no_input.inputSchema')));
   });
 
   it('reports truncation sentinels inside annotation data', () => {

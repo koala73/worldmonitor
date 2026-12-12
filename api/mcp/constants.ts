@@ -21,7 +21,8 @@
 // Version history (protocol floor — distinct from SERVER_VERSION below):
 //   - 2025-03-26 — initial floor; streamable HTTP transport.
 //   - 2025-06-18 (declared 2026-05-23; default-on since 2026-07-04) — unlocks
-//     spec-native `outputSchema` per tool. The server supports BOTH
+//     spec-native `outputSchema` per tool (describe_tool returns it;
+//     tools/list leaves it out, see TOOL_LIST_MAX_BYTES). The server supports BOTH
 //     2025-03-26 and 2025-06-18 so old and new clients are both served; set
 //     `MCP_PROTOCOL_FLOOR_2025_06_18=off` to pin back to the legacy floor.
 //   - 2025-11-25 (default since 2026-10-23) — the last handshake revision.
@@ -185,14 +186,29 @@ export { MAX_JSON_RPC_BODY_BYTES };
 export const TOOL_DESCRIPTION_MAX_BYTES = 1024;
 
 // Total budget for every tools/list description together. 70 KiB is about
-// 18k tokens, roughly a sixth of the tools/list envelope (the input and output
-// schemas are the rest). The 64 KiB cap was set at ~57 KB (#9302) to leave
+// 18k tokens, roughly a third of the tools/list envelope (the input schemas
+// are the rest). The 64 KiB cap was set at ~57 KB (#9302) to leave
 // headroom for a few more tools; the #9357 depth work spent that headroom on
 // existing descriptions, and get_no2_activity (#9722) reached ~66 KB, so the
 // cap moved to 68 KiB. Tools 97 to 102 left 52 B, less than any useful
 // description, so prepare_travel_risk_assessment (#10451) moves it to 70 KiB
 // rather than cutting other tools' descriptions. Test-enforced only.
 export const TOOL_DESCRIPTIONS_TOTAL_MAX_BYTES = 71680;
+
+// Budgets for the whole tools/list array, set by the Claude Connectors
+// Directory. Its review refused the listing on 2026-12-11 at 775 KB: listing
+// text and tool list may take 250 KB together, each tool 100 KB, and "tool
+// schemas can't nest very deep" (no number published). tools/list therefore
+// ships no outputSchema and no per-branch input schemas; describe_tool returns
+// both. 230 KB leaves 20 KB for the listing text (3.5 KB today) and for a
+// reader that re-serialises with spaces and escaped non-ASCII, which measured
+// 3.7% larger. Depth 7 is an array of objects holding an
+// array (prepare_travel_risk_assessment); every other schema is 5 or less. A
+// deeper one needs a reason.
+// Enforced by tests/mcp-tools-list-directory-size.test.mjs.
+export const TOOL_LIST_MAX_BYTES = 230_000;
+export const TOOL_LIST_TOOL_MAX_BYTES = 100_000;
+export const TOOL_LIST_SCHEMA_MAX_DEPTH = 7;
 
 // Session-level discovery instructions. Per MCP 2025-03-26 lifecycle spec,
 // servers MAY return an `instructions` string in the `initialize` result;
@@ -248,7 +264,7 @@ export const AGENT_GUIDE = [
   '',
   `Limits: request body ≤ ${MAX_JSON_RPC_BODY_BYTES}B (over-cap POSTs are rejected before parsing with HTTP 413 + -32600 and error.data.reason 'body-too-large'; shrink the payload, do not retry it), expr ≤ ${JMESPATH_MAX_EXPR_BYTES}B, output ≤ ${JMESPATH_MAX_OUTPUT_BYTES}B. Bad expressions, and projections that select nothing, soft-fail via {_jmespath_error, original_keys} envelope (consumes one daily quota unit on retry when that quota path applies — self-correct from original_keys; empty_projection names the unknown_fields and adds key_paths with the nested field names). Full envelope reference: https://www.worldmonitor.app/docs/mcp-error-catalog.`,
   '',
-  `tools/list ships each tool's complete description (≤${TOOL_DESCRIPTION_MAX_BYTES}B per tool) with its input and output schema. describe_tool({tool_name}) returns that same definition for one tool, for re-reading a single tool without re-listing all of them — quota-exempt (still counts toward the 60/min rate limit). describe_tool({tool_name: 'nonexistent'}) returns {error: 'unknown_tool', available: [...]} so you can self-correct. Full reference: https://www.worldmonitor.app/docs/mcp-tools-reference.`,
+  `tools/list ships each tool's complete description (≤${TOOL_DESCRIPTION_MAX_BYTES}B per tool) with its input schema. describe_tool({tool_name}) returns the full definition for one tool, adding the outputSchema and, for get_country_brief_section, each section's argument schema — quota-exempt (still counts toward the 60/min rate limit). describe_tool({tool_name: 'nonexistent'}) returns {error: 'unknown_tool', available: [...]} so you can self-correct. Full reference: https://www.worldmonitor.app/docs/mcp-tools-reference.`,
   '',
   'report_issue is credential-free and spends no daily allowance. Call it when a tool or REST call fails unexpectedly (pass the error\'s data.requestId as requestId), when a tool you need does not exist, or when data looks wrong. Do not put secrets, personal data, or vulnerability details in it.',
   '',

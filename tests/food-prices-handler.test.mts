@@ -133,8 +133,13 @@ test('RPC uses the real Redis batch reader and preserves unavailable source slot
   globalThis.fetch = async (url, init) => {
     assert.match(String(url), /\/pipeline$/);
     calls++;
-    const commands = JSON.parse(String(init?.body));
-    return new Response(JSON.stringify(commands.map(([, key]) => ({ result: key === 'economic:food-prices:da:v1' ? JSON.stringify({ _seed: { fetchedAt: now, recordCount: 1, sourceVersion: 'test', schemaVersion: 1, state: 'OK' }, data: snapshot() }) : null }))));
+    const commands = JSON.parse(String(init?.body)) as string[][];
+    const lookup = (key: string) => (key === 'economic:food-prices:da:v1'
+      ? JSON.stringify({ _seed: { fetchedAt: now, recordCount: 1, sourceVersion: 'test', schemaVersion: 1, state: 'OK' }, data: snapshot() })
+      : null);
+    return new Response(JSON.stringify(commands.map(([op, ...keys]) => (
+      op === 'MGET' ? { result: keys.map(lookup) } : { result: lookup(keys[0]!) }
+    ))));
   };
   const request = new Request('https://www.worldmonitor.app/api/economic/v1/get-food-prices');
   const result = await getFoodPrices({ request } as never, {});

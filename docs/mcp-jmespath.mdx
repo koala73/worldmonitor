@@ -24,7 +24,7 @@ The three response shapes used below are the captured fixtures under `tests/fixt
 
 ## MCP result channels
 
-WorldMonitor preserves raw projection text for existing clients. `structuredContent` must be a JSON object, so it wraps every successful projection, including object projections. The channels carry the same projected value but do not always have the same shape. Validate `structuredContent` against the tool's advertised `outputSchema`, not against the parsed text.
+WorldMonitor preserves raw projection text for existing clients. `structuredContent` must be a JSON object, so it wraps every successful projection, including object projections. The channels carry the same projected value but do not always have the same shape. Validate `structuredContent` against the tool's `outputSchema` from `describe_tool`, not against the parsed text. `describe_tool` needs a signed-in account (a free one works), so an anonymous client cannot read the schema.
 
 For example, call `get_sources` with `{"view":"summary","jmespath":"summary.providerCount"}`. If the provider count is `3`, the result contains:
 

@@ -661,6 +661,9 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
   let handler;
   let registry;
   let publicTools;
+  // tools/list ships no outputSchema (constants.ts TOOL_LIST_MAX_BYTES); the
+  // schema a strict client validates against is the describe_tool one.
+  let describedTools;
   const restore = [];
   const redisKeys = new Map();
 
@@ -716,6 +719,7 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
     }));
     publicTools = new Map((await listed.json()).result.tools.map((t) => [t.name, t]));
+    describedTools = new Map(registry.map((t) => [t.name, mod.buildPublicTool(t, { compressDescriptions: false })]));
   });
 
   afterEach(() => {
@@ -731,7 +735,8 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
       const expected = SPOKEN_TOOLS.includes(tool.name);
       assert.equal(tool._spoken !== undefined, expected, `${tool.name}: narrator roster`);
       assert.equal('response_mode' in pub.inputSchema.properties, expected, `${tool.name}: response_mode advertised`);
-      const hasBranch = pub.outputSchema.anyOf.some((b) => Array.isArray(b.required) && b.required.includes('spoken'));
+      assert.equal(pub.outputSchema, undefined, `${tool.name}: tools/list ships no outputSchema`);
+      const hasBranch = describedTools.get(tool.name).outputSchema.anyOf.some((b) => Array.isArray(b.required) && b.required.includes('spoken'));
       assert.equal(hasBranch, expected, `${tool.name}: spoken branch in outputSchema`);
       if (expected) {
         assert.deepEqual(pub.inputSchema.properties.response_mode.enum, ['full', 'spoken']);
@@ -789,7 +794,7 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
     assert.match(text.spoken, /^Iraq scores 62 out of 100/);
     assert.equal(text.cii, undefined, 'the full payload is omitted, as documented');
     assertSpeakable(text, 'dispatch country risk');
-    assert.equal(strictClientVerdict(publicTools.get('get_country_risk'), result), null);
+    assert.equal(strictClientVerdict(describedTools.get('get_country_risk'), result), null);
     assert.ok(result.content[0].text.length < 2048, 'a spoken answer stays small');
   });
 
@@ -800,7 +805,7 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
     const sentence = JSON.parse(body.result.content[0].text);
     assert.match(sentence, /^Iraq scores 62 out of 100/);
     assert.deepEqual(body.result.structuredContent, { projection: sentence });
-    assert.equal(strictClientVerdict(publicTools.get('get_country_risk'), body.result), null);
+    assert.equal(strictClientVerdict(describedTools.get('get_country_risk'), body.result), null);
   });
 
   it('a cache tool narrates from its freshness envelope and says when the seed is stale', async () => {
@@ -812,7 +817,7 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
     assertSpeakable(text, 'dispatch prediction markets');
     assert.match(text.spoken, /^Prediction markets as of about 30 minutes ago track 2 contracts: 2 geopolitical, none in tech and none in finance\. /);
     assert.equal(text.stale, false);
-    assert.equal(strictClientVerdict(publicTools.get('get_prediction_markets'), fresh.body.result), null);
+    assert.equal(strictClientVerdict(describedTools.get('get_prediction_markets'), fresh.body.result), null);
 
     redisKeys.set('seed-meta:prediction:markets', { fetchedAt: NOW - 4 * 60 * MIN, recordCount: 3 });
     const stale = await call('get_prediction_markets', { category: 'geopolitical', response_mode: 'spoken' });
@@ -870,7 +875,7 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
       + "Today's transit count is not available yet.");
     assert.equal(text.stale, false);
     assert.equal(text.asOf, iso(ago(3)));
-    assert.equal(strictClientVerdict(publicTools.get('get_chokepoint_status'), body.result), null);
+    assert.equal(strictClientVerdict(describedTools.get('get_chokepoint_status'), body.result), null);
 
     // The same bundle with the transit relay stalled: now the caveat names it.
     redisKeys.set('seed-meta:supply_chain:transit-summaries', { fetchedAt: ago(95), recordCount: 13 });
@@ -895,7 +900,7 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
       const text = JSON.parse(body.result.content[0].text);
       assertSpeakable(text, `dispatch ${name}`);
       assert.equal(text.tool, name);
-      assert.equal(strictClientVerdict(publicTools.get(name), body.result), null, name);
+      assert.equal(strictClientVerdict(describedTools.get(name), body.result), null, name);
     }
   });
 
@@ -918,7 +923,7 @@ describe('tools/call response_mode: "spoken" through the MCP handler', () => {
     const text = JSON.parse(body.result.content[0].text);
     assert.equal(text.language, 'ar');
     assert.match(text.spoken, /^درجة العراق على مؤشر عدم الاستقرار 62 من 100/);
-    assert.equal(strictClientVerdict(publicTools.get('get_country_risk'), body.result), null);
+    assert.equal(strictClientVerdict(describedTools.get('get_country_risk'), body.result), null);
   });
 
   it('spoken_language passes the strict prediction-market argument path', async () => {

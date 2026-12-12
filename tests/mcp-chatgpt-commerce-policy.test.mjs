@@ -22,7 +22,7 @@ import {
   SERVER_INSTRUCTIONS,
 } from '../api/mcp/constants.ts';
 import { applyChatGptCommercePolicy, CHATGPT_HIDDEN_TOOLS, isChatGptHost } from '../api/mcp/host-policy.ts';
-import { CHATGPT_TOOL_LIST_RESPONSE, TOOL_LIST_RESPONSE, TOOL_REGISTRY, toolAccess } from '../api/mcp/registry/index.ts';
+import { CHATGPT_TOOL_LIST_RESPONSE, TOOL_LIST_RESPONSE, TOOL_REGISTRY, buildPublicTool, informOnlyPublicTool, toolAccess } from '../api/mcp/registry/index.ts';
 import { AGENT_GUIDE, AGENT_GUIDE_RESOURCE_URI } from '../api/mcp/constants.ts';
 import { MCP_UPGRADE_URL } from '../shared/mcp-attribution.ts';
 import { stripBillingCopy } from '../api/mcp/chatgpt-copy.ts';
@@ -79,6 +79,13 @@ function assertInformsOnly(error, label) {
   assert.doesNotMatch(error.message, SELLING, `${label}: message`);
   assert.doesNotMatch(JSON.stringify(error), /\$\d|pro_monthly_mcp/, `${label}: no price or MCP-only plan`);
 }
+
+// tools/list ships no outputSchema (constants.ts TOOL_LIST_MAX_BYTES), so the
+// inform-only schema copy is read from describe_tool and compared with the
+// same rewrite applied to the full definition.
+const informOnlyOutputSchema = (name) => informOnlyPublicTool(
+  buildPublicTool(TOOL_REGISTRY.find((entry) => entry.name === name), { compressDescriptions: false }),
+).outputSchema;
 
 describe('ChatGPT host detection', () => {
   it('matches ChatGPT user agents and leaves Codex and other clients alone', () => {
@@ -181,12 +188,13 @@ describe('what ChatGPT is offered', () => {
     assert.equal(elsewhere.body.result.structuredContent.name, 'start_upgrade');
   });
 
-  it('describe_tool shows ChatGPT the same schema copy tools/list does', async () => {
+  it('describe_tool shows ChatGPT the inform-only schema copy, which tools/list leaves out', async () => {
     const described = await invoke(fixture().deps, callBody('describe_tool', { tool_name: 'get_market_data' }), CHATGPT_UA);
     const tool = described.body.result.structuredContent;
     assert.equal(tool.name, 'get_market_data', JSON.stringify(described.body).slice(0, 300));
     assert.doesNotMatch(JSON.stringify(tool), SELLING);
-    assert.deepEqual(tool.outputSchema, CHATGPT_TOOL_LIST_RESPONSE.find((entry) => entry.name === 'get_market_data').outputSchema);
+    assert.equal(CHATGPT_TOOL_LIST_RESPONSE.find((entry) => entry.name === 'get_market_data').outputSchema, undefined);
+    assert.deepEqual(tool.outputSchema, informOnlyOutputSchema('get_market_data'));
 
     const elsewhere = await invoke(fixture().deps, callBody('describe_tool', { tool_name: 'get_market_data' }), 'Claude-User');
     assert.match(JSON.stringify(elsewhere.body.result.structuredContent), /Upgrade at upgradeUrl/);
@@ -364,7 +372,7 @@ describe('denials sent to ChatGPT inform without selling', () => {
     const claudeResJson = JSON.parse(claudeRes.body.result.contents[0].text);
     assert.equal(claudeResJson.upgradeOffer.plan, 'pro_monthly_mcp');
 
-    // ChatGPT: zero upgradeOffer on tool, resource, and tools/list schema.
+    // ChatGPT: zero upgradeOffer on tool, resource, and describe_tool schema.
     const cgTool = await invoke(fixture({ planKey: 'free' }).deps, callBody('get_mcp_allowance', {}), CHATGPT_UA);
     assert.equal(cgTool.body.result.structuredContent.upgradeOffer, undefined);
     assert.doesNotMatch(JSON.stringify(cgTool.body), /\$\d|pro_monthly_mcp|mcp-upgrade|upgradeOffer|start_upgrade/i);
@@ -376,9 +384,8 @@ describe('denials sent to ChatGPT inform without selling', () => {
     );
     assert.doesNotMatch(JSON.stringify(cgRes.body), /\$\d|pro_monthly_mcp|mcp-upgrade|upgradeOffer|start_upgrade/i);
 
-    const cgAllowanceSchema = CHATGPT_TOOL_LIST_RESPONSE.find((t) => t.name === 'get_mcp_allowance');
-    assert.doesNotMatch(JSON.stringify(cgAllowanceSchema.outputSchema), /upgradeOffer/);
-    const claudeAllowanceSchema = TOOL_LIST_RESPONSE.find((t) => t.name === 'get_mcp_allowance');
+    assert.doesNotMatch(JSON.stringify(informOnlyOutputSchema('get_mcp_allowance')), /upgradeOffer/);
+    const claudeAllowanceSchema = buildPublicTool(TOOL_REGISTRY.find((t) => t.name === 'get_mcp_allowance'), { compressDescriptions: false });
     assert.match(JSON.stringify(claudeAllowanceSchema.outputSchema), /upgradeOffer/);
 
     // Paid subscriber & paymentFailed: zero upgradeOffer even for Claude.
