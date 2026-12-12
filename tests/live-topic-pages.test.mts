@@ -721,8 +721,8 @@ ${topic.renderSection(null, { live: false })}
       ],
     }, NOW);
     const radHtml = rad.renderSection(radRecord, { live: true });
-    assert.match(radHtml, /2 monitored locations in the United States and Japan from EPA RadNet and Safecast/);
-    assert.match(radHtml, /1 with EPA RadNet · 1 with Safecast/);
+    assert.match(radHtml, /2 locations in the United States and Japan from EPA RadNet and Safecast within the last 14 days/);
+    assert.match(radHtml, /1 EPA RadNet · 1 Safecast · 1 in last 6h/);
     assert.match(radHtml, /Highest-priority station: Station Alpha, United States at 95\.0 nSv\/h/);
     assert.match(radHtml, /Highest reading in the last 14 days: Station Normal High \(142\.5 nSv\/h\)/);
     assert.match(radHtml, /Station Alpha, United States<\/td><td>95\.0 nSv\/h<\/td><td>Elevated · Live \(&lt;=6h\)/);
@@ -826,7 +826,7 @@ ${topic.renderSection(null, { live: false })}
     assert.ok(recentMeta.description.length <= 160, recentMeta.description);
     const recentHtml = rad.renderSection(recentOnly, { live: true });
     assert.doesNotMatch(recentHtml, /worldwide/i);
-    assert.match(recentHtml, /3 monitored locations in the United States and Japan/);
+    assert.match(recentHtml, /3 locations in the United States and Japan/);
     assert.doesNotMatch(recentHtml, /Highest current/);
 
     // A historical (>14d) row with the strongest severity sorts first in the
@@ -849,7 +849,7 @@ ${topic.renderSection(null, { live: false })}
     assert.match(mixedMeta.description, /Seattle/);
     assert.doesNotMatch(mixedMeta.description, /Old Fukushima/);
     // Corroboration counts only anomalous rows a second network agrees with.
-    assert.match(mixedHtml, /1 anomalous reading in the last 14 days \(1 elevated, 0 spikes, 0 corroborated\)/);
+    assert.match(mixedHtml, /within the last 14 days, with 1 anomalous reading \(1 elevated, 0 spikes, 0 corroborated\)/);
 
     // An anomaly measured 2 days ago is reported, but not as live.
     const recentAnomaly = liveTopicReading(rad, {
@@ -871,6 +871,91 @@ ${topic.renderSection(null, { live: false })}
     assert.doesNotMatch(explainer, /tracks the same station anchor/);
     for (const text of [rad.title, rad.description, (rad as { publishedDescription: string }).publishedDescription, rad.question]) {
       assert.doesNotMatch(text, /worldwide|world map|anywhere in the world/i, text);
+    }
+  });
+
+  it('names only countries and networks with a reading in the last 14 days (#12395)', () => {
+    const rad = page('radiation-monitor');
+    const radLiveMeta = (rad as { liveMeta?: (record: unknown) => { title: string; description: string } | null }).liveMeta!;
+    const epaRow = (locationName: string, ageMs: number) => ({
+      locationName,
+      country: 'United States',
+      source: 'RADIATION_SOURCE_EPA_RADNET',
+      contributingSources: ['RADIATION_SOURCE_EPA_RADNET'],
+      unit: 'nSv/h',
+      value: 70,
+      observedAt: NOW - ageMs,
+      severity: 'RADIATION_SEVERITY_NORMAL',
+      zScore: 0.1,
+      zScoreAvailable: true,
+    });
+    // Production shape on 2026-12-12: EPA rows are live, and Safecast's only
+    // row is Fukushima from 2026-01-27 (HISTORICAL, ~319 days old).
+    const fukushima = {
+      locationName: 'Fukushima',
+      country: 'Japan',
+      source: 'RADIATION_SOURCE_SAFECAST',
+      contributingSources: ['RADIATION_SOURCE_SAFECAST'],
+      unit: 'nSv/h',
+      value: 120,
+      observedAt: NOW - 319 * 24 * HOUR,
+      freshness: 'RADIATION_FRESHNESS_HISTORICAL',
+      severity: 'RADIATION_SEVERITY_NORMAL',
+      zScoreAvailable: false,
+    };
+    const record = liveTopicReading(rad, {
+      fetchedAt: NOW - 10 * 60_000,
+      dataAvailable: true,
+      observations: [epaRow('Boston', 1 * HOUR), epaRow('Honolulu', 25 * HOUR), fukushima],
+    }, NOW);
+    const html = rad.renderSection(record, { live: true });
+    const answer = html.match(/World Monitor reads[^<]*/)?.[0] ?? '';
+    assert.match(answer, /2 locations in the United States from EPA RadNet within the last 14 days/, answer);
+    assert.doesNotMatch(answer.split('more monitored location')[0], /Japan|Safecast/, answer);
+    assert.match(answer, /1 more monitored location \(Fukushima, Japan\) has no reading in the last 14 days/, answer);
+    assert.match(html, /2 EPA RadNet · 0 Safecast · 1 in last 6h/);
+    const meta = radLiveMeta(record)!;
+    assert.doesNotMatch(`${meta.title} ${meta.description}`, /Japan|Safecast/, `${meta.title} | ${meta.description}`);
+    assert.match(meta.title, /\(2 Locations\)/);
+    assert.match(meta.description, /2 EPA RadNet locations in the US/);
+    // The historical row still appears in the table with its age label.
+    assert.match(html, /Fukushima, Japan<\/td>/);
+
+    // Positive control: a current Safecast reading in Japan is named.
+    const withTokyo = liveTopicReading(rad, {
+      fetchedAt: NOW - 10 * 60_000,
+      dataAvailable: true,
+      observations: [
+        epaRow('Boston', 1 * HOUR),
+        { ...fukushima, locationName: 'Tokyo', observedAt: NOW - 2 * HOUR, freshness: 'RADIATION_FRESHNESS_LIVE' },
+      ],
+    }, NOW);
+    const tokyoHtml = rad.renderSection(withTokyo, { live: true });
+    assert.match(tokyoHtml, /2 locations in the United States and Japan from EPA RadNet and Safecast within the last 14 days/);
+    assert.match(radLiveMeta(withTokyo)!.description, /EPA RadNet & Safecast locations in the US and Japan/);
+
+    // The seeder lists every network at an anchor in contributingSources but
+    // keeps only the primary reading's time, so a Safecast reading merged
+    // under a current EPA reading may be months old. Only the primary source
+    // has a known age, so only it counts toward the network claims.
+    const mergedOld = liveTopicReading(rad, {
+      fetchedAt: NOW - 10 * 60_000,
+      dataAvailable: true,
+      observations: [
+        { ...epaRow('Boston', 1 * HOUR), contributingSources: ['RADIATION_SOURCE_EPA_RADNET', 'RADIATION_SOURCE_SAFECAST'] },
+        { ...epaRow('Chicago', 2 * HOUR), contributingSources: ['RADIATION_SOURCE_EPA_RADNET', 'RADIATION_SOURCE_SAFECAST'] },
+      ],
+    }, NOW);
+    const mergedHtml = rad.renderSection(mergedOld, { live: true });
+    assert.match(mergedHtml, /2 locations in the United States from EPA RadNet within the last 14 days/);
+    assert.match(mergedHtml, /2 EPA RadNet · 0 Safecast · 2 in last 6h/);
+    const mergedMeta = radLiveMeta(mergedOld)!;
+    assert.doesNotMatch(`${mergedMeta.title} ${mergedMeta.description}`, /Safecast/);
+
+    // Static copy is built before any reading exists, so it names no
+    // coverage that depends on Safecast's sparse archive.
+    for (const text of [rad.title, rad.description, (rad as { publishedDescription: string }).publishedDescription, rad.question]) {
+      assert.doesNotMatch(text, /Japan/, text);
     }
   });
 
