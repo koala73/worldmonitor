@@ -23,7 +23,7 @@ import {
   TOOL_LIST_SCHEMA_MAX_DEPTH,
 } from '../api/mcp/constants.ts';
 import { COUNTRY_READERS } from '../shared/country-brief-host.ts';
-import { z } from 'zod';
+import * as z from 'zod';
 
 const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
 
