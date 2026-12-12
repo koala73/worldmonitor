@@ -199,7 +199,7 @@ const EXCLUDED_FROM_MCP_PARITY = new Map([
   ["GET /api/market/v1/list-stablecoin-markets",
     "fetch-on-miss: high-cardinality-input — caller-named CoinGecko IDs outside the seeded set fan out to the provider, not enumerable"],
 
-  // === manual-mapping (27) ===
+  // === manual-mapping ===
   ["POST /api/batch/v1/execute",
     "manual-mapping: REST-only transport multiplexer — fans out to documented GET RPCs that are each individually covered by a tool's _apiPaths or excluded here; the MCP equivalent is native parallel tool calls, so a batch tool would double-map every covered op"],
   ["GET /api/aviation/v1/search-flight-prices",
@@ -224,6 +224,14 @@ const EXCLUDED_FROM_MCP_PARITY = new Map([
     "manual-mapping: parameterized cache key not statically resolvable — equivalent data covered by sibling cache tool at the prefix level"],
   ["GET /api/intelligence/v1/list-telegram-feed",
     "manual-mapping: handler uses inline Redis or Convex (not server/_shared/redis) — manual triage"],
+  ["GET /api/market/v1/analyze-stock",
+    "manual-mapping: REST-only stock ratings and suggested actions are outside the MCP market quotes scope"],
+  ["GET /api/market/v1/backtest-stock",
+    "manual-mapping: REST-only simulation of stock trading signals"],
+  ["GET /api/market/v1/get-stock-analysis-history",
+    "manual-mapping: saved stock ratings have the same REST-only scope as current analysis"],
+  ["GET /api/market/v1/list-stored-stock-backtests",
+    "manual-mapping: saved simulations have the same REST-only scope as new backtests"],
   ["GET /api/military/v1/get-wingbits-status",
     "manual-mapping: handler uses inline Redis or Convex (not server/_shared/redis) — manual triage"],
   ["GET /api/news/v1/summarize-article-cache",

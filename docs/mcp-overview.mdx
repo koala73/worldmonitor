@@ -39,7 +39,7 @@ Pro subscribers can connect Claude Desktop / Cursor / claude.ai without ever pas
 | `https://worldmonitor.app/.well-known/oauth-protected-resource/mcp` | Resource server metadata for the MCP endpoint (RFC 9728), naming `https://worldmonitor.app/mcp`. This is where the `401` challenge points |
 | `https://worldmonitor.app/.well-known/oauth-protected-resource` | Resource server metadata for the origin (RFC 9728), kept for clients that discovered it before the path-scoped document existed |
 
-Server identifier: `worldmonitor` v1.61.0.
+Server identifier: `worldmonitor` v1.62.0.
 
 Registry listings: the server is published in the [official MCP registry](https://registry.modelcontextprotocol.io/v0/servers?search=worldmonitor) as `app.worldmonitor/mcp` — a domain-verified namespace, so clients that resolve servers through the registry get the same endpoint and metadata as the server card above — and listed on [Smithery](https://smithery.ai/servers/worldmonitor/wm-mcp), [mcp.so](https://mcp.so/server/world-monitor) and the [ChatGPT plugin directory](https://chatgpt.com/plugins/plugin_asdk_app_6ae6004c179c81918401363068a661ba).
 
@@ -326,7 +326,9 @@ npx @modelcontextprotocol/inspector https://worldmonitor.app/mcp
 
 The server exposes a live registry of tools — issue `tools/list` or check the [MCP Tools Reference](/mcp-tools-reference) for the complete current inventory (the tables below are a domain overview, not a fixed count). Most are cache-reads over pre-seeded Redis keys (sub-second). The slower, non-cache paths are the four live LLM/external-API tools (`get_country_brief`, `analyze_situation`, `search_flights`, `classify_event`) plus the live geo RPC tools (`get_airspace`, `get_maritime_activity`), the bounded canonical procurement proxy (`get_procurement_opportunities`), the corporate-intelligence proxy (`get_company_intelligence`), the canonical China decision-signal RPC (`get_china_decision_signals`), and the three durable-history RPCs (`search_intel_history`, `get_intel_timeline`, `get_similar_events`). `get_world_brief` reads the dashboard's precomputed, citation-grounded `news:insights:v1` snapshot and does not make a request-time LLM call. The on-demand NLP utilities (`classify_event`, `extract_entities`, `get_news_clusters`, `get_keyword_spikes`, `verify_claim`) accept bounded caller text or compute over live seeded data; all but `classify_event` are fully deterministic. Use `describe_tool` for full descriptions, input branches and output schemas. This lookup is exempt from the daily quota.
 
-Tools that were merged or retired keep answering under their old names, so a client that hard-coded one keeps working. The [seven names grouped in v1.61.0](/mcp-tools/discovery#grouped-operations) keep their original responses. Older aliases can return a `deprecation` notice naming the tool that ran. A retired tool, such as the two Toronto tools, returns its previous response unchanged. The [MCP Tools Reference](/mcp-tools-reference) lists every retired name and its replacement.
+Version 1.62.0 removed `get_stock_research` from MCP. Calls by that name return `Unknown tool`. Market quotes remain available through `get_market_data`.
+
+Tools with compatibility aliases still answer under their old names. The [seven names grouped in v1.61.0](/mcp-tools/discovery#grouped-operations) keep their original responses. Older aliases can return a `deprecation` notice naming the tool that ran. A retired tool, such as the two Toronto tools, returns its previous response unchanged. The [MCP Tools Reference](/mcp-tools-reference) lists every retired name and its replacement.
 
 <Tip>
 For per-tool parameters, freshness budgets, timeouts, and concrete `curl` examples, see the [MCP Tools Reference](/mcp-tools-reference). For payload projection — every tool accepts an optional `jmespath` argument that typically cuts response size by 80-95% — see the [JMESPath guide](/mcp-jmespath).

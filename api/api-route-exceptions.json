@@ -269,13 +269,6 @@
       "removal_issue": null
     },
     {
-      "path": "api/mcp/registry/stock-tools.ts",
-      "category": "external-protocol",
-      "reason": "MCP stock-research tool definition and fixed MarketService dispatch. Exports no standalone JSON data route.",
-      "owner": "@SebastienMelki",
-      "removal_issue": null
-    },
-    {
       "path": "api/mcp/registry/cost-shock-tools.ts",
       "category": "external-protocol",
       "reason": "MCP cost-shock tool definition and fixed SupplyChainService dispatch. Exports no standalone JSON data route.",

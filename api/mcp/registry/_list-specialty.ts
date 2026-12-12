@@ -79,15 +79,6 @@ export const SPECIALTY_COPY: Record<string, [string, Record<string, string>?]> =
       limit: 'Newest readings per series, oldest first. Defaults to 30, maximum 365.',
     },
   ],
-  get_stock_research: [
-    'Get a stock rating, simulate technical signals or read saved research with dates and provenance. Backtests exclude point-in-time fundamentals and cannot predict returns. Analysis may call an LLM and save a shared snapshot. No trades or account changes occur.',
-    {
-      operation: 'Current rating, technical backtest, saved rating history or stored backtests.',
-      symbols: 'Yahoo Finance tickers. One for analysis or backtest, a watchlist for saved results.',
-      include_news: 'Add recent headlines to analysis or select history snapshots saved with news.',
-      eval_window_days: 'Trading days to hold each signal in a new or stored backtest before scoring returns.',
-    },
-  ],
   get_supply_chain_cost_shock: [
     'Estimate chokepoint closure impacts from seeded imports. USD sector costs model freight and insurance over closure_days. hasEnergyModel requires both metrics. Missing values are unknown. unavailableReason may be absent for partial sector imports.',
     {
