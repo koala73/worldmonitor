@@ -328,6 +328,12 @@ export class BatchPacer {
     return this.lastCallAt === null ? null : this.lastCallAt + this.minIntervalMs;
   }
 
+  /** How long waitTurn() would sleep right now without mutating pacing state. */
+  remainingWaitMs(): number {
+    if (this.lastCallAt === null) return 0;
+    return Math.max(0, this.lastCallAt + this.minIntervalMs - this.now());
+  }
+
   async waitTurn(): Promise<boolean> {
     const current = this.now();
     let waited = false;
@@ -360,7 +366,13 @@ export type RejectedBatchRecipient = {
   body: string;
 };
 
-export type StillWantedReason = "active" | "stopped" | "lease_lost" | "recipients_changed";
+export type StillWantedReason =
+  | "active"
+  | "stopped"
+  | "lease_lost"
+  | "recipients_changed"
+  | "budget_exhausted"
+  | "rejection_breaker";
 export type StillWantedOutcome = boolean | StillWantedReason;
 
 export type BisectSendResult = {
@@ -369,6 +381,8 @@ export type BisectSendResult = {
   withdrawn: boolean;
   withdrawalReason?: Exclude<StillWantedReason, "active">;
   attempts: number;
+  rootRejectedBy422?: boolean;
+  nextBisectSliceSize?: number;
 };
 
 export class BatchPartialSendError extends Error {
@@ -423,13 +437,54 @@ export async function sendChunkWithBisect(args: {
     idempotencyKey: string;
     slice: readonly BroadcastBatchMessage[];
   }) => Promise<StillWantedOutcome>;
+  /**
+   * Optional wall-clock deadline (epoch ms). Checked before each non-root bisect
+   * sub-slice and before pacing waits so slow waves yield and persist progress
+   * before exceeding the action time limit.
+   */
+  deadlineAt?: number;
+  now?: () => number;
+  /**
+   * Resume a previously bisected chunk at a narrower initial batch size so slow
+   * waves make strictly monotonic progress across continuations.
+   */
+  initialSliceSize?: number;
+  /**
+   * Optional predicate checked after each rejected leaf inside bisect. Returning
+   * true stops further bisecting immediately with withdrawalReason
+   * "rejection_breaker" so the caller can halt without traversing the rest of
+   * the tree.
+   */
+  shouldAbortOnRejections?: (stats: {
+    sentCount: number;
+    rejectedCount: number;
+    remainingCount: number;
+  }) => boolean;
 }): Promise<BisectSendResult> {
-  const { transport, messages, baseIdempotencyKey, pacer, stillWanted, onBeforeFirstSend } = args;
+  const {
+    transport,
+    messages,
+    baseIdempotencyKey,
+    pacer,
+    stillWanted,
+    onBeforeFirstSend,
+    deadlineAt,
+    shouldAbortOnRejections,
+  } = args;
+  const now = args.now ?? (() => Date.now());
   const sent: SentBatchRecipient[] = [];
   const rejected: RejectedBatchRecipient[] = [];
   let withdrawn = false;
   let withdrawalReason: Exclude<StillWantedReason, "active"> | undefined;
   let attempts = 0;
+  let firstSendClaimed = false;
+  let rootRejectedBy422 = false;
+  let nextBisectSliceSize: number | undefined;
+
+  function hasBudgetFor(waitMs: number): boolean {
+    if (deadlineAt === undefined) return true;
+    return now() + Math.max(0, waitMs) < deadlineAt;
+  }
 
   async function checkStillWanted(
     slice: readonly BroadcastBatchMessage[],
@@ -442,27 +497,65 @@ export async function sendChunkWithBisect(args: {
     return reason;
   }
 
-  async function sendRange(start: number, end: number, isRoot: boolean): Promise<void> {
+  async function sendRange(
+    start: number,
+    end: number,
+    isFirstAttempt: boolean,
+  ): Promise<void> {
     if (withdrawn || start > end) return;
+    const sliceSize = end - start + 1;
+    const preWaitMs = pacer ? pacer.remainingWaitMs() : 0;
+    if (
+      deadlineAt !== undefined &&
+      (!isFirstAttempt || preWaitMs > 0) &&
+      !hasBudgetFor(preWaitMs)
+    ) {
+      withdrawn = true;
+      withdrawalReason = "budget_exhausted";
+      nextBisectSliceSize = sliceSize;
+      return;
+    }
+
     const slice = messages.slice(start, end + 1);
     if ((await checkStillWanted(slice)) !== "active") {
       withdrawn = true;
       return;
     }
 
-    const idempotencyKey = isRoot
-      ? baseIdempotencyKey
-      : buildBisectIdempotencyKey(baseIdempotencyKey, start, end);
+    const idempotencyKey =
+      start === 0 && end === messages.length - 1
+        ? baseIdempotencyKey
+        : buildBisectIdempotencyKey(baseIdempotencyKey, start, end);
 
     if (pacer) {
-      const waited = await pacer.waitTurn();
-      if (waited && (await checkStillWanted(slice)) !== "active") {
+      const waitMs = pacer.remainingWaitMs();
+      if (
+        deadlineAt !== undefined &&
+        (!isFirstAttempt || waitMs > 0) &&
+        !hasBudgetFor(waitMs)
+      ) {
         withdrawn = true;
+        withdrawalReason = "budget_exhausted";
+        nextBisectSliceSize = sliceSize;
         return;
+      }
+      const waited = await pacer.waitTurn();
+      if (waited) {
+        if (deadlineAt !== undefined && !isFirstAttempt && !hasBudgetFor(0)) {
+          withdrawn = true;
+          withdrawalReason = "budget_exhausted";
+          nextBisectSliceSize = sliceSize;
+          return;
+        }
+        if ((await checkStillWanted(slice)) !== "active") {
+          withdrawn = true;
+          return;
+        }
       }
     }
 
-    if (isRoot && onBeforeFirstSend) {
+    if (!firstSendClaimed && onBeforeFirstSend) {
+      firstSendClaimed = true;
       const beforeReason = normalizeStillWantedOutcome(
         await onBeforeFirstSend({ idempotencyKey, slice }),
       );
@@ -479,11 +572,22 @@ export async function sendChunkWithBisect(args: {
     attempts++;
 
     try {
+      const retryStillWanted =
+        stillWanted || deadlineAt !== undefined
+          ? async () => {
+              const retryWaitMs = pacer ? pacer.remainingWaitMs() : 0;
+              if (!hasBudgetFor(retryWaitMs)) {
+                withdrawalReason = "budget_exhausted";
+                nextBisectSliceSize = sliceSize;
+                return false;
+              }
+              if (!stillWanted) return true;
+              return (await checkStillWanted(slice)) === "active";
+            }
+          : undefined;
       const outcome = await transport.sendBatch(slice, {
         idempotencyKey,
-        stillWanted: stillWanted
-          ? async () => (await checkStillWanted(slice)) === "active"
-          : undefined,
+        stillWanted: retryStillWanted,
         onHttpAttempt: pacer ? () => pacer.waitTurn() : undefined,
         onFetchStart: pacer ? () => pacer.recordSendStart() : undefined,
       });
@@ -504,12 +608,25 @@ export async function sendChunkWithBisect(args: {
         (err.status === 422 || err.status === 400) &&
         isRecipientValidationError(err.body)
       ) {
+        if (isFirstAttempt) {
+          rootRejectedBy422 = true;
+        }
         if (slice.length === 1) {
           rejected.push({
             email: slice[0]!.to,
             status: err.status,
             body: err.body,
           });
+          if (
+            shouldAbortOnRejections?.({
+              sentCount: sent.length,
+              rejectedCount: rejected.length,
+              remainingCount: messages.length - sent.length - rejected.length,
+            })
+          ) {
+            withdrawn = true;
+            withdrawalReason = "rejection_breaker";
+          }
           return;
         }
         const mid = Math.floor((start + end) / 2);
@@ -525,8 +642,22 @@ export async function sendChunkWithBisect(args: {
   }
 
   if (messages.length > 0) {
+    const clampedInitialSliceSize =
+      args.initialSliceSize !== undefined &&
+      Number.isFinite(args.initialSliceSize) &&
+      args.initialSliceSize >= 1 &&
+      args.initialSliceSize < messages.length
+        ? Math.floor(args.initialSliceSize)
+        : undefined;
     try {
-      await sendRange(0, messages.length - 1, true);
+      if (clampedInitialSliceSize !== undefined) {
+        await sendRange(0, clampedInitialSliceSize - 1, true);
+        if (!withdrawn) {
+          await sendRange(clampedInitialSliceSize, messages.length - 1, false);
+        }
+      } else {
+        await sendRange(0, messages.length - 1, true);
+      }
     } catch (err) {
       if (err instanceof BatchPartialSendError) throw err;
       if (sent.length > 0 || rejected.length > 0) {
@@ -536,5 +667,13 @@ export async function sendChunkWithBisect(args: {
     }
   }
 
-  return { sent, rejected, withdrawn, ...(withdrawalReason ? { withdrawalReason } : {}), attempts };
+  return {
+    sent,
+    rejected,
+    withdrawn,
+    ...(withdrawalReason ? { withdrawalReason } : {}),
+    attempts,
+    ...(rootRejectedBy422 ? { rootRejectedBy422: true } : {}),
+    ...(nextBisectSliceSize !== undefined ? { nextBisectSliceSize } : {}),
+  };
 }

@@ -2004,6 +2004,19 @@ describe("batchBroadcastRunner", () => {
       bounceKillThreshold: 0.04,
       complaintKillThreshold: 0.0008,
     });
+    // Seed 94 prior sends so 5/104 (4.81%) is not yet guaranteed to trip the 5%
+    // rejection breaker if the right half succeeds, allowing the right half to
+    // run and fail with 500 — which then pushes projected rate to 5/99 (5.05%)
+    // and trips the breaker alongside the partial 500 error.
+    await t.run(async (ctx) => {
+      const run = await ctx.db
+        .query("batchBroadcastRuns")
+        .withIndex("by_runId", (q) => q.eq("runId", runId))
+        .first();
+      if (run) {
+        await ctx.db.patch(run._id, { sentCount: 94 });
+      }
+    });
 
     await expect(
       t.action(internal.broadcast.batchRunner.processBatchWaveChunks, { runId, leaseId }),
@@ -3860,5 +3873,310 @@ describe("batchBroadcastRunner", () => {
       expect(result.chunksSentThisInvocation).toBe(4);
     }
     expect(calls).toHaveLength(4);
+  });
+
+  it("yields and persists bisect progress within the invocation budget on slow waves (pacingMs=60000) and finishes across continuations without sleeping or duplicating sends", async () => {
+    const t = convexTest(schema, modules);
+    const attemptedSlices: string[][] = [];
+    const delivered: string[] = [];
+    const seenKeys = new Map<string, string>();
+    const sleeps: number[] = [];
+
+    restoreTransport = setBatchTransportForTests(() => ({
+      name: "slow-wave-bisect-mock",
+      maxBatchSize: 100,
+      async sendBatch(messages, { idempotencyKey }) {
+        const fp = messages.map((m) => m.to).join(",");
+        const prev = seenKeys.get(idempotencyKey);
+        if (prev !== undefined && prev !== fp) {
+          throw new ResendSendError(409, "idempotency_key_conflict");
+        }
+        seenKeys.set(idempotencyKey, fp);
+        attemptedSlices.push(messages.map((m) => m.to));
+        if (messages.some((m) => m.to === "slow0@realdomain.com")) {
+          throw new ResendSendError(422, "Invalid `to` field");
+        }
+        for (const m of messages) delivered.push(m.to);
+        return { status: "sent", ids: messages.map((m) => `ok_${m.to}`) };
+      },
+    }));
+    const restoreSleepOverride = setBatchPacingSleepForTests(async (ms) => {
+      sleeps.push(ms);
+    });
+    const restoreBudget = setInvocationBudgetForTests(30_000);
+
+    try {
+      await t.run(async (ctx) => {
+        const now = Date.now();
+        for (let i = 0; i < 4; i++) {
+          await ctx.db.insert("registrations", {
+            email: `slow${i}@realdomain.com`,
+            normalizedEmail: `slow${i}@realdomain.com`,
+            source: "waitlist",
+            registeredAt: now,
+          });
+        }
+      });
+
+      const runId = "batch-slow-bisect-yield";
+      const leaseId = "lease-slow-bisect-yield";
+      await t.mutation(internal.broadcast.batchRunner._createBatchRun, {
+        runId,
+        leaseId,
+        campaignId: "slow_bisect_campaign",
+        waveId: "wave_slow_bisect",
+        source: "registrations",
+        from: "WorldMonitor <news@mail.worldmonitor.app>",
+        replyTo: "support@worldmonitor.app",
+        subject: "Slow Bisect Yield",
+        htmlTemplate: HTML_TEMPLATE,
+        textTemplate: TEXT_TEMPLATE,
+        physicalAddress: PHYSICAL_ADDRESS,
+        chunkSize: 4,
+        pacingMs: 60_000,
+        killGateCheckIntervalChunks: 10,
+        bounceKillThreshold: 0.04,
+        complaintKillThreshold: 0.0008,
+      });
+
+      // Step 1: full 4-recipient root returns 422, then yields before sleeping 60s.
+      const step1 = await t.action(internal.broadcast.batchRunner.processBatchWaveChunks, {
+        runId,
+        leaseId,
+      });
+      expect(step1).toEqual({
+        status: "sending",
+        chunksSentThisInvocation: 0,
+        scheduledContinuation: true,
+      });
+      expect(sleeps).toEqual([]);
+      expect(attemptedSlices).toEqual([
+        [
+          "slow0@realdomain.com",
+          "slow1@realdomain.com",
+          "slow2@realdomain.com",
+          "slow3@realdomain.com",
+        ],
+      ]);
+
+      const afterStep1 = await t.run(async (ctx) =>
+        ctx.db
+          .query("batchBroadcastChunks")
+          .withIndex("by_runId_status", (q) => q.eq("runId", runId).eq("status", "pending"))
+          .first(),
+      );
+      expect(afterStep1?.bisectSliceSize).toBe(2);
+      expect(afterStep1?.dispatchedAt).toBeUndefined();
+
+      // Step 2..5: simulate each scheduled continuation firing after pacing window elapses.
+      let finalResult: { status: string; chunksSentThisInvocation: number; scheduledContinuation: boolean } = step1;
+      for (let round = 0; round < 6 && finalResult.status === "sending"; round++) {
+        finalResult = await t.action(internal.broadcast.batchRunner.processBatchWaveChunks, {
+          runId,
+          leaseId,
+          nextAllowedSendAt: Date.now() - 1_000,
+        });
+      }
+
+      expect(finalResult.status).toBe("completed");
+      expect(sleeps).toEqual([]);
+      // Strictly monotonic bisect progression: [4] -> [2] -> [1] (reject slow0) -> [3] (deliver all 3!).
+      expect(attemptedSlices.map((s) => s.length)).toEqual([4, 2, 1, 3]);
+      expect(delivered).toEqual([
+        "slow1@realdomain.com",
+        "slow2@realdomain.com",
+        "slow3@realdomain.com",
+      ]);
+
+      const state = await t.run(async (ctx) => ({
+        run: await ctx.db
+          .query("batchBroadcastRuns")
+          .withIndex("by_runId", (q) => q.eq("runId", runId))
+          .first(),
+        stamps: await ctx.db
+          .query("batchBroadcastStamps")
+          .withIndex("by_runId", (q) => q.eq("runId", runId))
+          .collect(),
+        suppressions: await ctx.db.query("emailSuppressions").collect(),
+      }));
+      expect(state.run?.status).toBe("completed");
+      expect(state.run?.sentCount).toBe(3);
+      expect(state.run?.rejectedCount).toBe(1);
+      expect(state.stamps.map((s) => s.normalizedEmail).sort()).toEqual([
+        "slow1@realdomain.com",
+        "slow2@realdomain.com",
+        "slow3@realdomain.com",
+      ]);
+      expect(state.suppressions).toHaveLength(1);
+      expect(state.suppressions[0]?.normalizedEmail).toBe("slow0@realdomain.com");
+      expect(state.suppressions[0]?.reason).toBe("unsubscribe");
+    } finally {
+      restoreBudget();
+      restoreSleepOverride();
+    }
+  });
+
+  it("short-circuits bisect on a 100-recipient all-422 chunk once the rejection circuit breaker is guaranteed to trip instead of making 199 calls", async () => {
+    const t = convexTest(schema, modules);
+    let calls = 0;
+
+    restoreTransport = setBatchTransportForTests(() => ({
+      name: "all-422-100-runner-mock",
+      maxBatchSize: 100,
+      async sendBatch() {
+        calls++;
+        throw new ResendSendError(422, "Invalid `to` field");
+      },
+    }));
+
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      for (let i = 0; i < 100; i++) {
+        await ctx.db.insert("registrations", {
+          email: `bad100-${i}@realdomain.com`,
+          normalizedEmail: `bad100-${i}@realdomain.com`,
+          source: "waitlist",
+          registeredAt: now,
+        });
+      }
+    });
+
+    const res = await t.action(internal.broadcast.batchRunner.startBatchBroadcast, {
+      campaignId: "short_circuit_100_campaign",
+      waveId: "wave_short_circuit_100",
+      source: "registrations",
+      subject: "Short Circuit 100",
+      htmlTemplate: HTML_TEMPLATE,
+      textTemplate: TEXT_TEMPLATE,
+      physicalAddress: PHYSICAL_ADDRESS,
+      chunkSize: 100,
+      pacingMs: 400,
+      dryRun: false,
+    });
+
+    expect(res.dryRun).toBe(false);
+    if (res.dryRun) return;
+    expect(res.status).toBe("failed");
+    // 6/100 = 6% > 5% trips the breaker early instead of traversing all 199 tree nodes.
+    expect(calls).toBeLessThan(25);
+
+    const status = await t.query(internal.broadcast.batchRunner.getBatchBroadcastStatus, {
+      runId: res.runId,
+    });
+    expect(status?.status).toBe("failed");
+    expect(status?.needsReconciliation).toBe(true);
+    expect(status?.lastError).toContain("rejection_circuit_breaker");
+    expect(status?.failedChunk?.recipientCount).toBe(100);
+
+    const suppressions = await t.run(async (ctx) => ctx.db.query("emailSuppressions").collect());
+    expect(suppressions).toHaveLength(0);
+  });
+
+  it("halts into needsReconciliation instead of rekeying when a replay of an already-dispatched chunk enters 422 bisect and hits budget_exhausted", async () => {
+    const t = convexTest(schema, modules);
+    const sleeps: number[] = [];
+
+    restoreTransport = setBatchTransportForTests(() => ({
+      name: "replay-budget-422-mock",
+      maxBatchSize: 100,
+      async sendBatch() {
+        throw new ResendSendError(422, "Invalid `to` field");
+      },
+    }));
+    const restoreSleepOverride = setBatchPacingSleepForTests(async (ms) => {
+      sleeps.push(ms);
+    });
+    const restoreBudget = setInvocationBudgetForTests(30_000);
+
+    try {
+      const runId = "batch-replay-budget-422";
+      const leaseId = "lease-replay-budget-422";
+      const originalKey = `wm-batch:${runId}:0`;
+
+      await t.run(async (ctx) => {
+        const now = Date.now();
+        const recipients = [];
+        for (let i = 0; i < 4; i++) {
+          const email = `repbudget${i}@realdomain.com`;
+          const regId = await ctx.db.insert("registrations", {
+            email,
+            normalizedEmail: email,
+            source: "waitlist",
+            registeredAt: now,
+          });
+          recipients.push({
+            normalizedEmail: email,
+            targetType: "registration" as const,
+            targetId: String(regId),
+          });
+        }
+        await ctx.db.insert("batchBroadcastRuns", {
+          runId,
+          campaignId: "replay_budget_campaign",
+          waveId: "wave_replay_budget",
+          source: "registrations",
+          status: "sending",
+          stopRequested: false,
+          from: "WorldMonitor <news@mail.worldmonitor.app>",
+          replyTo: "support@worldmonitor.app",
+          subject: "Replay Budget 422",
+          htmlTemplate: HTML_TEMPLATE,
+          textTemplate: TEXT_TEMPLATE,
+          physicalAddress: PHYSICAL_ADDRESS,
+          chunkSize: 4,
+          pacingMs: 60_000,
+          killGateCheckIntervalChunks: 10,
+          bounceKillThreshold: 0.04,
+          complaintKillThreshold: 0.0008,
+          nextChunkIndex: 1,
+          sourceExhausted: true,
+          sentCount: 0,
+          skippedInvalidCount: 0,
+          skippedSuppressedCount: 0,
+          skippedDeletingCount: 0,
+          skippedDuplicateCount: 0,
+          rejectedCount: 0,
+          chunksProcessed: 0,
+          activeLeaseId: leaseId,
+          activeLeaseExpiresAt: now + 15 * 60_000,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await ctx.db.insert("batchBroadcastChunks", {
+          runId,
+          chunkIndex: 0,
+          idempotencyKey: originalKey,
+          status: "pending",
+          recipients,
+          sentCount: 0,
+          rejectedCount: 0,
+          dispatchedAt: now - 5_000,
+          createdAt: now - 5_000,
+        });
+      });
+
+      const res = await t.action(internal.broadcast.batchRunner.processBatchWaveChunks, {
+        runId,
+        leaseId,
+      });
+      expect(res).toEqual({
+        status: "failed",
+        chunksSentThisInvocation: 0,
+        scheduledContinuation: false,
+      });
+      expect(sleeps).toEqual([]);
+
+      const status = await t.query(internal.broadcast.batchRunner.getBatchBroadcastStatus, {
+        runId,
+      });
+      expect(status?.status).toBe("failed");
+      expect(status?.needsReconciliation).toBe(true);
+      expect(status?.lastError).toContain("replay_withdrawn_with_unresolved_recipients");
+      expect(status?.failedChunk?.idempotencyKey).toBe(originalKey);
+      expect(status?.failedChunk?.recipientCount).toBe(4);
+    } finally {
+      restoreBudget();
+      restoreSleepOverride();
+    }
   });
 });

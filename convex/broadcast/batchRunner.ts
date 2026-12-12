@@ -290,6 +290,7 @@ function toRunSnapshot(
     chunksProcessed: run.chunksProcessed,
     lastKillGateCheckedChunk: run.lastKillGateCheckedChunk ?? 0,
     sentCount: run.sentCount,
+    rejectedCount: run.rejectedCount,
     sourceExhausted: overrides?.sourceExhausted ?? run.sourceExhausted,
     nextAllowedSendAt: run.nextAllowedSendAt ?? null,
   };
@@ -769,6 +770,7 @@ export const _prepareOrLoadNextChunk = internalMutation({
             recipients: [],
             status: "sent",
             sentCount: pendingChunk.sentCount,
+            bisectSliceSize: undefined,
             completedAt: now,
             recheckSeq: nextRecheckSeq,
           });
@@ -778,6 +780,7 @@ export const _prepareOrLoadNextChunk = internalMutation({
           recipients: filtered,
           idempotencyKey: derivedKey,
           recheckSeq: nextRecheckSeq,
+          bisectSliceSize: undefined,
         });
         return {
           action: "send_chunk" as const,
@@ -787,6 +790,7 @@ export const _prepareOrLoadNextChunk = internalMutation({
           recipients: filtered,
           wasAlreadyDispatched: false,
           dispatchedAt: undefined,
+          bisectSliceSize: undefined,
           runSnapshot: toRunSnapshot(run),
         };
       }
@@ -794,6 +798,7 @@ export const _prepareOrLoadNextChunk = internalMutation({
       if (pendingChunk.recipients.length === 0) {
         await ctx.db.patch(pendingChunk._id, {
           status: "sent",
+          bisectSliceSize: undefined,
           completedAt: now,
         });
         return { action: "continue" as const };
@@ -807,6 +812,7 @@ export const _prepareOrLoadNextChunk = internalMutation({
         recipients: pendingChunk.recipients,
         wasAlreadyDispatched: pendingChunk.dispatchedAt !== undefined,
         dispatchedAt: pendingChunk.dispatchedAt,
+        bisectSliceSize: pendingChunk.bisectSliceSize,
         runSnapshot: toRunSnapshot(run),
       };
     }
@@ -951,6 +957,7 @@ export const _prepareOrLoadNextChunk = internalMutation({
       recipients: picked,
       wasAlreadyDispatched: false,
       dispatchedAt: undefined,
+      bisectSliceSize: undefined,
       runSnapshot: toRunSnapshot(run, { sourceExhausted }),
     };
   },
@@ -1004,8 +1011,12 @@ export const _completeBatchChunk = internalMutation({
         v.literal("stopped"),
         v.literal("lease_lost"),
         v.literal("recipients_changed"),
+        v.literal("budget_exhausted"),
+        v.literal("rejection_breaker"),
       ),
     ),
+    rootRejectedBy422: v.optional(v.boolean()),
+    nextBisectSliceSize: v.optional(v.number()),
     failureError: v.optional(v.string()),
     failedIdempotencyKey: v.optional(v.string()),
     nextAllowedSendAt: v.optional(v.number()),
@@ -1096,6 +1107,7 @@ export const _completeBatchChunk = internalMutation({
         recipients: retainedRecipients,
         sentCount: totalChunkSent,
         rejectedCount: chunk.rejectedCount,
+        bisectSliceSize: undefined,
         ...(args.failedIdempotencyKey
           ? { failedIdempotencyKey: args.failedIdempotencyKey }
           : {}),
@@ -1144,6 +1156,7 @@ export const _completeBatchChunk = internalMutation({
         recipients: remainingRecipients,
         sentCount: totalChunkSent,
         rejectedCount: totalChunkRejected,
+        bisectSliceSize: undefined,
         failedIdempotencyKey:
           remainingRecipients.length > 0 ? args.failedIdempotencyKey : undefined,
         completedAt: now,
@@ -1167,13 +1180,14 @@ export const _completeBatchChunk = internalMutation({
     if (args.withdrawn && remainingRecipients.length > 0) {
       // On a replay of an already-dispatched chunk, a prior worker may have bisected
       // and submitted sub-slices before exiting. Never mint a fresh idempotency key
-      // for unresolved recipients after replay progress or a recipient change: persist
-      // confirmed results, preserve the original idempotency key, and require operator
-      // reconciliation for the remaining recipients.
+      // for unresolved recipients after replay progress, bisect entry, or a recipient
+      // change: persist confirmed results, preserve the original idempotency key, and
+      // require operator reconciliation for the remaining recipients.
       const replayNeedsReconciliation =
         args.wasReplay === true &&
         (args.sentEmails.length > 0 ||
           args.rejectedEmails.length > 0 ||
+          args.rootRejectedBy422 === true ||
           args.withdrawalReason === "recipients_changed");
       if (replayNeedsReconciliation) {
         await ctx.db.patch(args.chunkDocId, {
@@ -1181,6 +1195,7 @@ export const _completeBatchChunk = internalMutation({
           recipients: remainingRecipients,
           sentCount: totalChunkSent,
           rejectedCount: totalChunkRejected,
+          bisectSliceSize: undefined,
           completedAt: now,
         });
         await ctx.db.patch(run._id, {
@@ -1198,13 +1213,21 @@ export const _completeBatchChunk = internalMutation({
       }
 
       // If nothing in this chunk was settled AND a batch POST was already dispatched
-      // under chunk.idempotencyKey, preserve idempotencyKey/dispatchedAt/payloadHash
-      // so resume either replays under the exact same Idempotency-Key or halts for
-      // reconciliation instead of minting a fresh key and risking duplicate delivery.
+      // under chunk.idempotencyKey (and was not explicitly rejected with 422), preserve
+      // idempotencyKey/dispatchedAt/payloadHash so resume either replays under the exact
+      // same Idempotency-Key or halts for reconciliation instead of risking duplicates.
       const preserveDispatchedKey =
         args.sentEmails.length === 0 &&
         args.rejectedEmails.length === 0 &&
+        args.rootRejectedBy422 !== true &&
         chunk.dispatchedAt !== undefined;
+      const nextBisectSliceSize =
+        args.nextBisectSliceSize !== undefined &&
+        Number.isFinite(args.nextBisectSliceSize) &&
+        args.nextBisectSliceSize >= 1 &&
+        args.nextBisectSliceSize < remainingRecipients.length
+          ? Math.floor(args.nextBisectSliceSize)
+          : undefined;
       if (preserveDispatchedKey) {
         await ctx.db.patch(args.chunkDocId, {
           status: "pending",
@@ -1222,6 +1245,7 @@ export const _completeBatchChunk = internalMutation({
           rejectedCount: totalChunkRejected,
           recheckSeq: nextRecheckSeq,
           idempotencyKey: `${baseKey}:r${nextRecheckSeq}`,
+          bisectSliceSize: nextBisectSliceSize,
           dispatchedAt: undefined,
           payloadHash: undefined,
           failedIdempotencyKey: undefined,
@@ -1230,22 +1254,34 @@ export const _completeBatchChunk = internalMutation({
       }
       const shouldContinue =
         args.withdrawalReason === "recipients_changed" && !run.stopRequested;
+      const shouldYield =
+        args.withdrawalReason === "budget_exhausted" && !run.stopRequested;
+      const staySending = shouldContinue || shouldYield;
       await ctx.db.patch(run._id, {
         sentCount: projectedSent,
         rejectedCount: projectedRejected,
-        status: shouldContinue ? "sending" : "stopped",
-        ...(shouldContinue
+        status: staySending ? "sending" : "stopped",
+        ...(staySending
           ? { activeLeaseExpiresAt: now + LEASE_TTL_MS }
           : { activeLeaseId: undefined, activeLeaseExpiresAt: undefined }),
         ...pacingPatch,
         updatedAt: now,
       });
-      return { outcome: shouldContinue ? ("continue" as const) : ("stopped" as const) };
+      return {
+        outcome: shouldContinue
+          ? ("continue" as const)
+          : shouldYield
+            ? ("yield" as const)
+            : ("stopped" as const),
+      };
     }
 
     const chunkStatus = totalChunkRejected > 0 ? "partial" : "sent";
     const stopping =
-      (args.withdrawn && args.withdrawalReason !== "recipients_changed") || run.stopRequested;
+      (args.withdrawn &&
+        args.withdrawalReason !== "recipients_changed" &&
+        args.withdrawalReason !== "budget_exhausted") ||
+      run.stopRequested;
     const nextChunksProcessed = run.chunksProcessed + 1;
     const hasMoreWork =
       !run.sourceExhausted &&
@@ -1257,6 +1293,7 @@ export const _completeBatchChunk = internalMutation({
       recipients: [],
       sentCount: totalChunkSent,
       rejectedCount: totalChunkRejected,
+      bisectSliceSize: undefined,
       failedIdempotencyKey: undefined,
       scrubbedAfterDispatch: undefined,
       completedAt: now,
@@ -1460,6 +1497,7 @@ async function reconcileFailedChunk(
       status: failedChunk.rejectedCount > 0 ? "partial" : "sent",
       sentCount: failedChunk.sentCount + reconciledSentCount,
       recipients: [],
+      bisectSliceSize: undefined,
       failedIdempotencyKey: undefined,
       scrubbedAfterDispatch: undefined,
       completedAt: now,
@@ -1474,6 +1512,7 @@ async function reconcileFailedChunk(
       await ctx.db.patch(failedChunk._id, {
         status: "failed",
         recipients: [],
+        bisectSliceSize: undefined,
         dispatchedAt: undefined,
         payloadHash: undefined,
         failedIdempotencyKey: undefined,
@@ -1490,6 +1529,7 @@ async function reconcileFailedChunk(
       await ctx.db.patch(failedChunk._id, {
         status: failedChunk.rejectedCount > 0 ? "partial" : "sent",
         recipients: [],
+        bisectSliceSize: undefined,
         dispatchedAt: undefined,
         payloadHash: undefined,
         failedIdempotencyKey: undefined,
@@ -1505,6 +1545,7 @@ async function reconcileFailedChunk(
       recipients: activeRecipients,
       idempotencyKey: `${baseKey}:r${nextRecheckSeq}`,
       recheckSeq: nextRecheckSeq,
+      bisectSliceSize: undefined,
       dispatchedAt: undefined,
       payloadHash: undefined,
       failedIdempotencyKey: undefined,
@@ -1580,6 +1621,7 @@ async function reconcileFailedChunk(
         : "failed",
       sentCount: failedChunk.sentCount + reconciledSentCount,
       recipients: [],
+      bisectSliceSize: undefined,
       dispatchedAt: chunkCompleted ? failedChunk.dispatchedAt : undefined,
       payloadHash: chunkCompleted ? failedChunk.payloadHash : undefined,
       failedIdempotencyKey: undefined,
@@ -1600,6 +1642,7 @@ async function reconcileFailedChunk(
     sentCount: failedChunk.sentCount + reconciledSentCount,
     idempotencyKey: `${baseKey}:r${nextRecheckSeq}`,
     recheckSeq: nextRecheckSeq,
+    bisectSliceSize: undefined,
     dispatchedAt: undefined,
     payloadHash: undefined,
     failedIdempotencyKey: undefined,
@@ -2272,6 +2315,18 @@ async function runChunkLoop(
         messages,
         baseIdempotencyKey: next.idempotencyKey,
         pacer,
+        deadlineAt: invocationStartedAt + invocationBudgetMs,
+        initialSliceSize: next.bisectSliceSize,
+        shouldAbortOnRejections: ({ rejectedCount }) => {
+          const projectedRejected = runSnapshot.rejectedCount + rejectedCount;
+          const worstCaseAttempted =
+            runSnapshot.sentCount + runSnapshot.rejectedCount + messages.length;
+          return (
+            projectedRejected >= REJECTION_CIRCUIT_BREAKER_MIN_COUNT &&
+            worstCaseAttempted > 0 &&
+            projectedRejected / worstCaseAttempted > REJECTION_CIRCUIT_BREAKER_RATE
+          );
+        },
         stillWanted: (slice) => {
           if (
             next.dispatchedAt !== undefined &&
@@ -2339,6 +2394,10 @@ async function runChunkLoop(
           withdrawn: result.withdrawn,
           wasReplay: next.wasAlreadyDispatched,
           ...(result.withdrawalReason ? { withdrawalReason: result.withdrawalReason } : {}),
+          ...(result.rootRejectedBy422 ? { rootRejectedBy422: true } : {}),
+          ...(result.nextBisectSliceSize !== undefined
+            ? { nextBisectSliceSize: result.nextBisectSliceSize }
+            : {}),
           ...(pacer.nextAllowedAt !== null ? { nextAllowedSendAt: pacer.nextAllowedAt } : {}),
         },
       );
@@ -2355,6 +2414,12 @@ async function runChunkLoop(
       }
       if (completion.outcome === "continue") {
         continue;
+      }
+      if (completion.outcome === "yield") {
+        const waitNeededMs =
+          pacer.nextAllowedAt !== null ? Math.max(0, pacer.nextAllowedAt - Date.now()) : 0;
+        continuationDelayMs = Math.min(waitNeededMs, Math.floor(LEASE_TTL_MS / 2));
+        break;
       }
       if (completion.outcome === "stopped") {
         chunksSentThisInvocation++;

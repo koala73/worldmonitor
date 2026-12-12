@@ -2700,6 +2700,7 @@ export default defineSchema({
     sentCount: v.number(),
     rejectedCount: v.number(),
     recheckSeq: v.optional(v.number()),
+    bisectSliceSize: v.optional(v.number()),
     dispatchedAt: v.optional(v.number()),
     payloadHash: v.optional(v.string()),
     failedIdempotencyKey: v.optional(v.string()),

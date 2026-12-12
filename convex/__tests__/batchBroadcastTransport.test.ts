@@ -716,4 +716,165 @@ describe("ResendBatchTransport error, withdrawal, and pacing hooks", () => {
       /invalid_pacing_ms/,
     );
   });
+
+  test("sendChunkWithBisect yields with budget_exhausted and nextBisectSliceSize before sleeping past deadlineAt", async () => {
+    let clock = 10_000;
+    const sleeps: number[] = [];
+    const seenBatchSizes: number[] = [];
+    const pacer = new BatchPacer({
+      pacingMs: 60_000,
+      now: () => clock,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        clock += ms;
+      },
+    });
+    const transport: BroadcastBatchTransport = {
+      name: "slow-422-mock",
+      maxBatchSize: 100,
+      async sendBatch(messages) {
+        seenBatchSizes.push(messages.length);
+        throw new ResendSendError(422, "Invalid `to` field");
+      },
+    };
+    const messages = Array.from({ length: 100 }, (_, i) => makeMessage(`u${i}@acme.io`));
+
+    // Budget is 30_000ms while pacingMs is 60_000ms: root [0..99] runs and returns 422,
+    // then bisect must yield BEFORE sleeping 60s for [0..49].
+    const result = await sendChunkWithBisect({
+      transport,
+      messages,
+      baseIdempotencyKey: "wm-batch:slow-budget:0",
+      pacer,
+      deadlineAt: clock + 30_000,
+      now: () => clock,
+    });
+
+    expect(result.withdrawn).toBe(true);
+    expect(result.withdrawalReason).toBe("budget_exhausted");
+    expect(result.rootRejectedBy422).toBe(true);
+    expect(result.nextBisectSliceSize).toBe(50);
+    expect(result.attempts).toBe(1);
+    expect(seenBatchSizes).toEqual([100]);
+    expect(sleeps).toEqual([]);
+  });
+
+  test("sendChunkWithBisect resumes from initialSliceSize without re-sending the failing full chunk or colliding idempotency keys", async () => {
+    const badEmails = new Set(["u0@acme.io"]);
+    const seenKeys = new Map<string, string>();
+    const attemptedSlices: string[][] = [];
+    const transport: BroadcastBatchTransport = {
+      name: "resume-slice-mock",
+      maxBatchSize: 100,
+      async sendBatch(messages, { idempotencyKey }) {
+        const fp = messages.map((m) => m.to).join(",");
+        const prev = seenKeys.get(idempotencyKey);
+        if (prev !== undefined && prev !== fp) {
+          throw new ResendSendError(409, "idempotency_key_conflict");
+        }
+        seenKeys.set(idempotencyKey, fp);
+        attemptedSlices.push(messages.map((m) => m.to));
+        if (messages.some((m) => badEmails.has(m.to))) {
+          throw new ResendSendError(422, "Invalid `to` field");
+        }
+        return { status: "sent", ids: messages.map((_, i) => `ok_${i}`) };
+      },
+    };
+    const messages = Array.from({ length: 6 }, (_, i) => makeMessage(`u${i}@acme.io`));
+
+    const result = await sendChunkWithBisect({
+      transport,
+      messages,
+      baseIdempotencyKey: "wm-batch:resume-slice:0:r1",
+      initialSliceSize: 2,
+    });
+
+    expect(result.withdrawn).toBe(false);
+    expect(result.rejected.map((r) => r.email)).toEqual(["u0@acme.io"]);
+    expect(result.sent.map((s) => s.email)).toEqual([
+      "u1@acme.io",
+      "u2@acme.io",
+      "u3@acme.io",
+      "u4@acme.io",
+      "u5@acme.io",
+    ]);
+    // First attempt is [u0, u1] (size 2), never the full 6-recipient batch, and tail [u2..u5] sends in 1 batch.
+    expect(attemptedSlices[0]).toEqual(["u0@acme.io", "u1@acme.io"]);
+    expect(attemptedSlices[attemptedSlices.length - 1]).toEqual([
+      "u2@acme.io",
+      "u3@acme.io",
+      "u4@acme.io",
+      "u5@acme.io",
+    ]);
+  });
+
+  test("sendChunkWithBisect aborts immediately with rejection_breaker when shouldAbortOnRejections triggers", async () => {
+    let calls = 0;
+    const transport: BroadcastBatchTransport = {
+      name: "all-422-100-mock",
+      maxBatchSize: 100,
+      async sendBatch() {
+        calls++;
+        throw new ResendSendError(422, "Invalid `to` field");
+      },
+    };
+    const messages = Array.from({ length: 100 }, (_, i) => makeMessage(`bad${i}@acme.io`));
+
+    const result = await sendChunkWithBisect({
+      transport,
+      messages,
+      baseIdempotencyKey: "wm-batch:abort-breaker:0",
+      shouldAbortOnRejections: ({ rejectedCount }) => rejectedCount >= 6,
+    });
+
+    expect(result.withdrawn).toBe(true);
+    expect(result.withdrawalReason).toBe("rejection_breaker");
+    expect(result.rejected).toHaveLength(6);
+    expect(result.sent).toHaveLength(0);
+    // Must stop far below the unbounded 199-call full binary traversal.
+    expect(calls).toBeLessThan(25);
+  });
+
+  test("sendChunkWithBisect withdraws with budget_exhausted before a 429 retry pacing sleep past deadlineAt", async () => {
+    const restore = setResendRetrySleepForTests(async () => undefined);
+    try {
+      let clock = 5_000;
+      const sleeps: number[] = [];
+      let fetchCalls = 0;
+      const pacer = new BatchPacer({
+        pacingMs: 60_000,
+        now: () => clock,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+          clock += ms;
+        },
+      });
+      const transport = new ResendBatchTransport({
+        apiKey: "re_test_key",
+        fetchImpl: (async () => {
+          fetchCalls++;
+          return new Response("rate limited", {
+            status: 429,
+            headers: { "retry-after": "1" },
+          });
+        }) as typeof fetch,
+      });
+
+      const result = await sendChunkWithBisect({
+        transport,
+        messages: [makeMessage("retry-budget@acme.io")],
+        baseIdempotencyKey: "wm-batch:retry-budget:0",
+        pacer,
+        deadlineAt: clock + 30_000,
+        now: () => clock,
+      });
+
+      expect(fetchCalls).toBe(1);
+      expect(sleeps).toEqual([]);
+      expect(result.withdrawn).toBe(true);
+      expect(result.withdrawalReason).toBe("budget_exhausted");
+    } finally {
+      restore();
+    }
+  });
 });
