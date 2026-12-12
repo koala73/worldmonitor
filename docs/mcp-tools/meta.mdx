@@ -56,7 +56,7 @@ Reads the existing allowance snapshot for the current verified account. Use this
 
 Creates a personal checkout link for a paid plan, bound to the signed-in account. Call it after a denial whose `error.data` carries `checkoutTool: "start_upgrade"`, passing that denial's `recommendedPlan`. Only free accounts get `checkoutTool`; a paid caller's denial names `recommendedPlan` alone, because moving up within the same plan family goes through the billing portal. The user opens the link and pays in a browser; the tool never charges and the agent never handles payment details.
 
-The Claude Directory connection (`client=claude`) and ChatGPT omit this tool from `tools/list` and `describe_tool`. A direct call returns `Unknown tool` before checkout creation or any record of Terms acceptance. Codex and custom connections on the standard URL retain this tool.
+The Claude Directory connection (`/mcp/claude`) and ChatGPT omit this tool from `tools/list` and `describe_tool`. A direct call returns `Unknown tool` before checkout creation or any record of Terms acceptance. Codex and custom connections on the standard URL retain this tool.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|

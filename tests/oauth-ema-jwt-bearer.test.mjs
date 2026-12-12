@@ -206,7 +206,7 @@ describe('jwt-bearer grant: success', () => {
   });
 
   it('accepts a published resource and a single-element aud array', async () => {
-    for (const resource of ['https://api.worldmonitor.app/mcp', 'https://worldmonitor.app/mcp/', 'https://api.worldmonitor.app']) {
+    for (const resource of ['https://api.worldmonitor.app/mcp', 'https://worldmonitor.app/mcp/', 'https://worldmonitor.app/mcp/claude', 'https://api.worldmonitor.app']) {
       const { res, body } = await call({ assertion: await sign(baseClaims({ aud: [AS] })), resource });
       assert.equal(res.status, 200, `${resource}: ${JSON.stringify(body)}`);
     }

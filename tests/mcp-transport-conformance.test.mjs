@@ -640,7 +640,7 @@ describe('api/mcp.ts — transport conformance over real HTTP', () => {
   it('does not replay the default catalog into the same user’s Claude directory connection', async () => {
     admitTwoPrincipals();
     const owner = await openBufferedStream(PRO_BEARER);
-    const replay = await replayAs(PRO_BEARER, owner, server.url + '?client=claude');
+    const replay = await replayAs(PRO_BEARER, owner, server.url + '/claude');
     assert.equal(replay.status, 404);
   });
 
@@ -1000,6 +1000,21 @@ describe('api/mcp.ts — /.well-known/mcp dual-role alias', () => {
       if (!(k in originalEnv)) delete process.env[k];
     });
     Object.assign(process.env, originalEnv);
+  });
+
+  it('serves only the restricted directory guide on plain GET and HEAD, preserving SSE semantics', async () => {
+    const url = server.url + '/claude';
+    for (const method of ['GET', 'HEAD']) {
+      const res = await fetch(url, { method, headers: { Accept: 'text/html' } });
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('content-type'), /text\/markdown/);
+      assert.match(res.headers.get('cache-control'), /no-store/);
+      const text = await res.text();
+      if (method === 'HEAD') assert.equal(text, '');
+      else assert.match(text, /get_world_brief/);
+      assert.doesNotMatch(text, /start_upgrade|checkoutTool|get_stock_research/);
+      assert.equal((await fetch(url, { method, headers: { Accept: 'text/event-stream' } })).status, 405);
+    }
   });
 
   it('plain GET serves the server card (manifest role), even with a foreign Origin', async () => {

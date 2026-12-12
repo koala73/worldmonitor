@@ -1,7 +1,8 @@
-// The hosted product MCP transport has one public endpoint. Keep this policy
+// The hosted product MCP transport has one canonical origin. Keep this policy
 // dependency-free because it runs in both Vercel middleware and the Edge API
 // handler that receives rewritten and dotted well-known paths.
 export const MCP_CANONICAL_ENDPOINT = 'https://worldmonitor.app/mcp';
+export const MCP_CLAUDE_DIRECTORY_PATH = '/mcp/claude';
 export const MCP_CANONICAL_ORIGIN = 'https://worldmonitor.app';
 export const MCP_CANONICAL_LINK = `<${MCP_CANONICAL_ENDPOINT}>; rel="canonical"`;
 export const MCP_CANONICAL_ENDPOINT_ERROR_CODE = -32000;
@@ -47,10 +48,11 @@ const MCP_SERVED_ALIAS_HOSTS: ReadonlySet<string> = new Set(
   MCP_SERVED_ALIAS_LABELS.map((label) => `${label}.worldmonitor.app`),
 );
 
-const MCP_TRANSPORT_PATHS: ReadonlySet<string> = new Set(['/mcp', '/api/mcp']);
+const MCP_TRANSPORT_PATHS: ReadonlySet<string> = new Set(['/mcp', MCP_CLAUDE_DIRECTORY_PATH, '/api/mcp']);
 
 export const MCP_PRODUCT_PATHS = [
   '/mcp',
+  MCP_CLAUDE_DIRECTORY_PATH,
   '/api/mcp',
   '/.well-known/mcp',
   '/.well-known/mcp.json',
