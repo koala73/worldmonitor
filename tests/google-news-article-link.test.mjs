@@ -253,6 +253,21 @@ describe('createGoogleNewsTransport', () => {
     assert.ok(budgets.length >= 2 && budgets[1] < budgets[0], 'each hop gets what is left, not a fresh budget');
   });
 
+  it('cancels the hop in flight at the deadline and starts no hop after it', async () => {
+    const hops = [];
+    let inFlight;
+    const proxyFetchImpl = (url, _proxy, options) => {
+      hops.push(url);
+      inFlight = options.signal;
+      return new Promise((done) => setTimeout(() => done({ status: 302, location: `${url}x`, buffer: Buffer.from('') }), 60));
+    };
+    const transport = createGoogleNewsTransport({ fetchImpl: async () => response(429, ''), proxyFetchImpl, proxy: PROXY, proxyTimeoutMs: 30 });
+    await assert.rejects(transport('https://news.google.com/a', init), /deadline/);
+    assert.equal(inFlight?.aborted, true, 'the hop running at the deadline is aborted');
+    await new Promise((done) => setTimeout(done, 80));
+    assert.equal(hops.length, 1, 'a hop that answers after the deadline does not start another');
+  });
+
   it('does not retry an answer that is not a block', async () => {
     const proxy = proxied(200, 'via proxy');
     const transport = createGoogleNewsTransport({ fetchImpl: async () => response(404, 'gone'), proxyFetchImpl: proxy.impl, proxy: PROXY });

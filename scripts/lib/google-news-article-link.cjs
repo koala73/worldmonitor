@@ -177,26 +177,33 @@ function createGoogleNewsTransport({ fetchImpl, proxyFetchImpl, proxy, timeoutMs
     }
     if (direct && (!BLOCKED_STATUSES.has(direct.status) || !proxy || !proxyFetchImpl)) return direct;
     // proxyFetch times its tunnel and its response separately, and each
-    // redirect starts over, so one deadline bounds the whole attempt. A hop
-    // still running at the deadline is abandoned; its own timeouts end it.
+    // redirect starts over, so one deadline bounds the whole attempt. At the
+    // deadline the hop in flight is aborted (proxyFetch closes its tunnel) and
+    // no further hop starts.
     const deadline = Date.now() + proxyTimeoutMs;
+    const controller = new AbortController();
     let timer;
     const expired = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`proxy deadline of ${proxyTimeoutMs}ms passed`)), proxyTimeoutMs);
+      timer = setTimeout(() => {
+        const err = new Error(`proxy deadline of ${proxyTimeoutMs}ms passed`);
+        controller.abort(err);
+        reject(err);
+      }, proxyTimeoutMs);
     });
     try {
-      return await Promise.race([followProxied(url, { method, headers, body }, deadline), expired]);
+      return await Promise.race([followProxied(url, { method, headers, body }, deadline, controller.signal), expired]);
     } finally {
       clearTimeout(timer);
     }
   };
 
   // proxyFetch returns a redirect as-is; follow Google's own, nowhere else.
-  async function followProxied(url, init, deadline) {
+  async function followProxied(url, init, deadline, signal) {
     let target = url;
     for (let hop = 0; ; hop++) {
+      if (signal.aborted) throw signal.reason;
       const timeoutMs = Math.max(1, deadline - Date.now());
-      const res = await proxyFetchImpl(target, proxy, { method: init.method, headers: init.headers, body: init.body, accept: init.headers.Accept ?? '*/*', timeoutMs, maxResponseBytes: 2 * 1024 * 1024 });
+      const res = await proxyFetchImpl(target, proxy, { method: init.method, headers: init.headers, body: init.body, accept: init.headers.Accept ?? '*/*', timeoutMs, signal, maxResponseBytes: 2 * 1024 * 1024 });
       const next = REDIRECT_STATUSES.has(res.status) && res.location ? URL.parse(res.location, target) : null;
       if (next && hop < MAX_REDIRECTS && next.protocol === 'https:' && next.hostname === GOOGLE_NEWS_HOST) {
         target = next.href;
