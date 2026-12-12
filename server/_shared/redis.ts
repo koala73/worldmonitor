@@ -69,12 +69,45 @@ export interface RedisCallOptions {
   signal?: AbortSignal;
 }
 
-function buildRedisFetchSignal(defaultCapMs: number, options?: RedisCallOptions): AbortSignal {
+// Never AbortSignal.any on a fetch signal: it kills Vercel's edge worker (see
+// shared/abort-signal.js, which this mirrors). Kept local because this file
+// ships in Railway images whose COPY and watch lists pin every import.
+function linkAbortSignals(
+  signals: ReadonlyArray<AbortSignal | null | undefined>,
+): { signal: AbortSignal; release: () => void } {
+  const sources = signals.filter((signal): signal is AbortSignal => signal != null);
+  const noop = () => {};
+  const aborted = sources.find((signal) => signal.aborted);
+  if (aborted) return { signal: aborted, release: noop };
+  if (sources.length === 1) return { signal: sources[0]!, release: noop };
+
+  const controller = new AbortController();
+  let listeners: Array<[AbortSignal, () => void]> = [];
+  const release = () => {
+    for (const [source, onAbort] of listeners) source.removeEventListener('abort', onAbort);
+    listeners = [];
+  };
+  for (const source of sources) {
+    const onAbort = () => {
+      release();
+      controller.abort(source.reason);
+    };
+    source.addEventListener('abort', onAbort, { once: true });
+    listeners.push([source, onAbort]);
+  }
+  return { signal: controller.signal, release };
+}
+
+// Callers release() once the response body is read.
+function buildRedisFetchSignal(
+  defaultCapMs: number,
+  options?: RedisCallOptions,
+): { signal: AbortSignal; release: () => void } {
   const effectiveMs = typeof options?.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
     ? Math.min(defaultCapMs, Math.max(1, Math.ceil(options.timeoutMs)))
     : defaultCapMs;
   const timeoutSignal = AbortSignal.timeout(effectiveMs);
-  return options?.signal ? AbortSignal.any([timeoutSignal, options.signal]) : timeoutSignal;
+  return linkAbortSignals([timeoutSignal, options?.signal]);
 }
 
 /**
@@ -110,11 +143,12 @@ async function readCachedJsonInternal(
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return { status: 'miss' };
+  const redisSignal = buildRedisFetchSignal(REDIS_OP_TIMEOUT_MS, options);
   try {
     const finalKey = raw ? key : prefixKey(key);
     const resp = await fetch(`${url}/get/${encodeURIComponent(finalKey)}`, {
       headers: { Authorization: `Bearer ${token}` },
-      signal: buildRedisFetchSignal(REDIS_OP_TIMEOUT_MS, options),
+      signal: redisSignal.signal,
     });
     if (!resp.ok) throw new Error(`Redis HTTP ${resp.status}`);
     const data = (await resp.json()) as { result?: string; error?: string };
@@ -130,6 +164,8 @@ async function readCachedJsonInternal(
     };
   } catch (error) {
     return { status: 'error', error };
+  } finally {
+    redisSignal.release();
   }
 }
 
@@ -285,6 +321,7 @@ export async function setCachedJson(
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return false;
+  const redisSignal = buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, options);
   try {
     const finalKey = raw ? key : prefixKey(key);
     // Atomic SET with EX — single call avoids race between SET and EXPIRE (C-3 fix).
@@ -303,7 +340,7 @@ export async function setCachedJson(
         'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(['SET', finalKey, JSON.stringify(value), 'EX', String(ttlSeconds)]),
-      signal: buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, options),
+      signal: redisSignal.signal,
     });
     const data = (await resp.json().catch(() => null)) as {
       result?: string;
@@ -317,6 +354,8 @@ export async function setCachedJson(
   } catch (err) {
     console.warn('[redis] setCachedJson failed:', errMsg(err));
     return false;
+  } finally {
+    redisSignal.release();
   }
 }
 
@@ -344,6 +383,7 @@ export async function setCachedJsonIfAbsent(
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return false;
+  const redisSignal = buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, options);
   try {
     const finalKey = raw ? key : prefixKey(key);
     const resp = await fetch(`${url}/`, {
@@ -354,7 +394,7 @@ export async function setCachedJsonIfAbsent(
         'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(['SET', finalKey, JSON.stringify(value), 'EX', String(ttlSeconds), 'NX']),
-      signal: buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, options),
+      signal: redisSignal.signal,
     });
     const data = (await resp.json().catch(() => null)) as {
       result?: string | null;
@@ -370,6 +410,8 @@ export async function setCachedJsonIfAbsent(
     onError?.(err);
     console.warn('[redis] setCachedJsonIfAbsent failed:', errMsg(err));
     return false;
+  } finally {
+    redisSignal.release();
   }
 }
 
@@ -690,9 +732,7 @@ export async function getCachedJsonBatchWithStatus(
   const batchTimeoutMs = resolvePipelineTimeoutMs(options?.timeoutMs);
   const callerSignal = options?.signal;
   const batchTimeoutSignal = AbortSignal.timeout(batchTimeoutMs);
-  const fetchSignal = callerSignal
-    ? AbortSignal.any([batchTimeoutSignal, callerSignal])
-    : batchTimeoutSignal;
+  const { signal: fetchSignal, release: releaseFetchSignal } = linkAbortSignals([batchTimeoutSignal, callerSignal]);
 
   const chunks: string[][] = [];
   for (let offset = 0; offset < keys.length; offset += MGET_CHUNK_SIZE) {
@@ -772,6 +812,7 @@ export async function getCachedJsonBatchWithStatus(
       }
     }));
   }
+  releaseFetchSignal();
   return { values, confirmed };
 }
 
@@ -852,6 +893,7 @@ export async function runRedisPipeline(
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return [];
 
+  const redisSignal = buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, { timeoutMs, signal });
   try {
     const response = await fetch(`${url}/pipeline`, {
       method: 'POST',
@@ -860,7 +902,7 @@ export async function runRedisPipeline(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
-      signal: buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, { timeoutMs, signal }),
+      signal: redisSignal.signal,
     });
     if (!response.ok) {
       console.warn(`[redis] runRedisPipeline HTTP ${response.status}`);
@@ -870,6 +912,8 @@ export async function runRedisPipeline(
   } catch (err) {
     console.warn('[redis] runRedisPipeline failed:', errMsg(err));
     return [];
+  } finally {
+    redisSignal.release();
   }
 }
 
@@ -891,6 +935,7 @@ export async function runRedisTransaction(
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return [];
 
+  const redisSignal = buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, { timeoutMs, signal });
   try {
     const response = await fetch(`${url}/multi-exec`, {
       method: 'POST',
@@ -900,7 +945,7 @@ export async function runRedisTransaction(
         'User-Agent': 'worldmonitor-server/1.0 (redis)',
       },
       body: JSON.stringify(commands.map((command) => normalizePipelineCommand(command, raw))),
-      signal: buildRedisFetchSignal(REDIS_PIPELINE_TIMEOUT_MS, { timeoutMs, signal }),
+      signal: redisSignal.signal,
     });
     if (!response.ok) {
       console.warn(`[redis] runRedisTransaction HTTP ${response.status}`);
@@ -917,6 +962,8 @@ export async function runRedisTransaction(
     // transaction and preserve the previous cache generation.
     console.warn('[redis] runRedisTransaction failed:', errMsg(err));
     return [];
+  } finally {
+    redisSignal.release();
   }
 }
 
