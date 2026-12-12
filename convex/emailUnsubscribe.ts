@@ -23,6 +23,7 @@
 
 import { v } from "convex/values";
 import { internalMutation } from "./_generated/server";
+import { findEmailSuppression, upsertEmailSuppression } from "./emailSuppressions";
 
 function isDigestRule(digestMode: string | undefined): boolean {
   return digestMode !== undefined && digestMode !== "realtime";
@@ -144,19 +145,15 @@ export const applyContactUnsubscribe = internalMutation({
     if (typeof rawEmail !== "string" || !rawEmail.includes("@")) return { changed: 0 };
     const normalizedEmail = rawEmail.trim().toLowerCase();
 
-    const existing = await ctx.db
-      .query("emailSuppressions")
-      .withIndex("by_normalized_email", (q) => q.eq("normalizedEmail", normalizedEmail))
-      .first();
-    // Never downgrade a bounce/complaint/manual suppression to unsubscribe.
-    if (existing) return { changed: 0 };
-
-    await ctx.db.insert("emailSuppressions", {
-      normalizedEmail,
+    const existing = await findEmailSuppression(ctx, normalizedEmail);
+    const needsRecord = !existing || existing.unsubscribedAt === undefined;
+    // Never downgrade a bounce/complaint/manual suppression; upsertEmailSuppression
+    // records `unsubscribedAt` on new opt-outs and stronger existing rows alike.
+    await upsertEmailSuppression(ctx, {
+      email: normalizedEmail,
       reason: "unsubscribe",
-      suppressedAt: Date.now(),
       source: "one-click-unsubscribe:marketing:registration",
     });
-    return { changed: 1 };
+    return { changed: needsRecord ? 1 : 0 };
   },
 });

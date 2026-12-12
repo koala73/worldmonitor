@@ -580,6 +580,14 @@ describe("v2 non-account contact unsubscribe (RFC 8058)", () => {
       reason: "unsubscribe",
       source: "one-click-unsubscribe:marketing:registration",
     });
+    expect(typeof suppressions[0]?.unsubscribedAt).toBe("number");
+
+    const repeat = await t.mutation(internal.emailUnsubscribe.applyContactUnsubscribe, {
+      targetTable: "registration",
+      docId: regId,
+      list: "marketing",
+    });
+    expect(repeat).toEqual({ changed: 0 });
 
     const bouncedRegId = await t.run(async (ctx) => {
       await ctx.db.insert("emailSuppressions", {
@@ -607,5 +615,6 @@ describe("v2 non-account contact unsubscribe (RFC 8058)", () => {
         .first(),
     );
     expect(bouncedRow?.reason).toBe("bounce");
+    expect(typeof bouncedRow?.unsubscribedAt).toBe("number");
   });
 });
