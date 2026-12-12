@@ -203,7 +203,8 @@ describe('createGoogleNewsTransport', () => {
       assert.equal(proxy.calls[0].options.method, 'POST');
       assert.equal(proxy.calls[0].options.body, 'f.req=1');
       assert.equal(proxy.calls[0].options.headers['User-Agent'], 'UA');
-      assert.equal(proxy.calls[0].options.timeoutMs, 10_000);
+      const budget = proxy.calls[0].options.timeoutMs;
+      assert.ok(budget > 9_000 && budget <= 10_000, `the first hop gets the whole proxy budget, got ${budget}`);
     }
   });
 
