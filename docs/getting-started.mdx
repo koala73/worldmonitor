@@ -91,7 +91,7 @@ Variant dashboards run from the same checkout: `npm run dev:tech`, `dev:finance`
 
 ### 2. Contributor / full codegen dev
 
-Needed when you touch `.proto` contracts or regenerate clients. **Requires Go 1.21+** (for the `buf` CLI and sebuf protoc plugins) **and Node.js 22+**.
+Needed when you touch `.proto` contracts or regenerate clients. **Requires Go 1.21+** (for the `buf` CLI and sebuf protoc plugins) **and Node.js 24** (the version pinned in `.nvmrc`).
 
 ```bash
 make install         # buf, sebuf plugins, npm deps, proto deps, Playwright browsers
