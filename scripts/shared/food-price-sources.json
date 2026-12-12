@@ -318,7 +318,7 @@
     "contextOnly": false,
     "maxFetchAgeDays": 3,
     "maxContentAgeDays": 10,
-    "fetchBudgetMs": 60000,
+    "fetchBudgetMs": 90000,
     "attribution": "Taiwan Ministry of Agriculture, daily fruit and vegetable wholesale transaction average prices, TWD/kg. ROC dates converted to Gregorian dates."
   },
   {
